@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, HashMap, HashSet, Number, Option, Schema, String, Struct, Record, pipe} from 'effect'
+import {Array, DateTime, Duration, HashMap, HashSet, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {clockIn, inZone, spanOf} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
@@ -17,6 +17,7 @@ import {
 	departureOf,
 	gateAt,
 	mapsLink,
+	moved,
 	postOf,
 	titleOf
 } from '#flights/shared.ts'
@@ -35,6 +36,7 @@ export type TripDay = ReturnType<typeof daySection>
 export type TripDocument = {
 	readonly id: DocumentId
 	readonly label: string
+	readonly mime: FlightDocument['mime']
 	readonly saved: boolean
 	readonly symbol: SymbolName
 }
@@ -75,10 +77,6 @@ function legStatus(mode: Mode, phase: FlightPhase, options: {readonly stale: boo
 	if (phase === 'landed') return {state: 'inactive', text: ''} satisfies LegState
 	if (options.stale || phase === 'gate') return {state: 'progress', text: ''} satisfies LegState
 	return {state: 'progress', text: activePhaseWords(mode, phase)} satisfies LegState
-}
-
-function moved(booked: DateTime.Utc, latest: DateTime.Utc) {
-	return !DateTime.Equivalence(DateTime.startOf(booked, 'minute'), DateTime.startOf(latest, 'minute'))
 }
 
 export type UpdateOptions = {readonly current?: boolean; readonly renumbered?: readonly FlightId[]}
@@ -175,6 +173,7 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOp
 		duration,
 		from: flight.from.name,
 		fromMapUrl: mapsLink(flight.from, 'place'),
+		fromShort: Option.getOrElse(flight.from.code, () => flight.from.name),
 		gate,
 		id: flight.id,
 		inFlight: step.phase === 'airborne' || step.phase === 'taxiing',
@@ -195,8 +194,10 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOp
 				time: clockIn(stop.at, flight.from.timeZone)
 			}))
 		),
+		symbol: MODE_SYMBOLS[flight.mode],
 		to: flight.to.name,
 		toMapUrl: mapsLink(flight.to, 'place'),
+		toShort: Option.getOrElse(flight.to.code, () => flight.to.name),
 		trackUrl: Option.liftPredicate('https://www.flixbus.it/track/', () => flight.mode === 'bus')
 	}
 }
@@ -223,14 +224,8 @@ function sidebarBadge(legs: readonly Leg[]) {
 	)
 }
 
-// One travel day (trip): its date, destination, mode symbol, tickets, status, and all legs in order.
-function daySection(
-	day: Journey,
-	now: DateTime.Utc,
-	documents: Record.ReadonlyRecord<string, readonly FlightDocument[]>,
-	saved: HashSet.HashSet<DocumentId>,
-	options: UpdateOptions & {readonly coming: boolean}
-) {
+// One travel day (trip): its date, destination, mode symbol, status, and all legs in order.
+function daySection(day: Journey, now: DateTime.Utc, options: UpdateOptions & {readonly coming: boolean}) {
 	const first = Array.headNonEmpty(day)
 	const last = Array.lastNonEmpty(day)
 	const start = departureOf(first)
@@ -239,33 +234,12 @@ function daySection(
 	const sameCity = cityOf(first.from) === cityOf(last.to)
 	const destination = sameCity ? last.to.name : cityOf(last.to)
 	const title = dayWords(first, now)
-	const tickets = pipe(
-		day,
-		Array.flatMap(flight =>
-			pipe(
-				Record.get(documents, flight.id),
-				Option.getOrElse(Array.empty),
-				Array.map(doc => ({doc, number: titleOf(flight)}))
-			)
-		),
-		Array.dedupeWith((a, b) => a.doc.id === b.doc.id)
-	)
-	const docs = Array.map(tickets, (ticket, index) => {
-		const meta = DOCUMENT_KINDS[ticket.doc.mime]
-		const base = tickets.length === 1 ? meta.label : `${meta.label} ${Number.increment(index)}`
-		return {
-			id: ticket.doc.id,
-			label: day.length > 1 && tickets.length > 1 ? `${ticket.number} · ${base}` : base,
-			saved: HashSet.has(saved, ticket.doc.id),
-			symbol: meta.symbol
-		} satisfies TripDocument
-	})
 	const badge = options.coming ? sidebarBadge(legs) : Option.none<LegState>()
 	return {
+		active: activeFlight.id,
 		badge,
 		coming: options.coming,
 		destination,
-		documents: docs,
 		duration: spanOf(DateTime.distance(start, arrivalOf(last))),
 		id: first.id,
 		journey: day,
@@ -286,6 +260,25 @@ function daySection(
 	}
 }
 
+// A file can be linked to more than one leg. Only a link to this leg makes it a choice.
+function legDocuments(documents: readonly FlightDocument[], flight: Flight, saved: readonly DocumentId[]) {
+	const tickets = Array.filter(documents, doc => doc.flightId === flight.id)
+	if (Array.isReadonlyArrayEmpty(tickets)) return []
+	const kept = HashSet.fromIterable(saved)
+	const pass = flight.mode === 'flight' && Array.some(flight.travellers, Struct.get('boardingPass'))
+	return Array.map(tickets, (doc, index) => {
+		const meta = DOCUMENT_KINDS[doc.mime]
+		const label = pass && doc.mime !== 'application/vnd.apple.pkpass' ? 'Boarding pass' : meta.label
+		return {
+			id: doc.id,
+			label: tickets.length === 1 ? label : `${meta.label} ${Number.increment(index)}`,
+			mime: doc.mime,
+			saved: HashSet.has(kept, doc.id),
+			symbol: meta.symbol
+		} satisfies TripDocument
+	})
+}
+
 export type Itinerary = ReturnType<typeof itinerary>
 
 // Keep each travel day whole: coming trips soonest first, then past trips latest first under their own distinct group.
@@ -293,11 +286,13 @@ export function itinerary(
 	flights: FlightList,
 	now: DateTime.Utc,
 	documents: readonly FlightDocument[],
-	options: UpdateOptions & {readonly saved?: readonly DocumentId[]; readonly target?: Option.Option<FlightId>} = {}
+	options: UpdateOptions & {
+		readonly followDay?: boolean
+		readonly saved?: readonly DocumentId[]
+		readonly target?: Option.Option<FlightId>
+	} = {}
 ) {
-	const grouped = Array.groupBy(documents, Struct.get('flightId'))
 	const coming = comingOf(flights, now)
-	const saved = HashSet.fromIterable(options.saved ?? [])
 	const comingJourneys = pipe(
 		coming,
 		Array.map(flight => Option.getOrElse(journeyOf(flights, flight), () => [flight] as const)),
@@ -310,29 +305,35 @@ export function itinerary(
 		Array.map(flight => Option.getOrElse(journeyOf(flights, flight), () => [flight] as const)),
 		Array.dedupe
 	)
-	const upcoming = Array.map(comingJourneys, day => daySection(day, now, grouped, saved, {...options, coming: true}))
-	const past = Array.map(pastJourneys, day => daySection(day, now, grouped, saved, {...options, coming: false}))
+	const upcoming = Array.map(comingJourneys, day => daySection(day, now, {...options, coming: true}))
+	const past = Array.map(pastJourneys, day => daySection(day, now, {...options, coming: false}))
 	const sections = [...upcoming, ...past]
-	const selected = pipe(
+	const requested = pipe(
 		options.target ?? Option.none<FlightId>(),
-		Option.orElse(() => Option.flatMap(boardOf(flights, now), flight => openedDay(flights, flight.id))),
-		Option.match({
-			onNone: () => Array.head(sections),
-			onSome: id =>
-				pipe(
-					sections,
-					Array.findFirst(day => day.id === id),
-					Option.orElse(() =>
-						pipe(
-							flightIndex(flights).members,
-							HashMap.get(id),
-							Option.map(day => daySection(day, now, grouped, saved, {...options, coming: false}))
-						)
+		Option.orElse(() => Option.map(boardOf(flights, now), Struct.get('id'))),
+		Option.orElse(() => Option.map(Array.head(sections), Struct.get('active')))
+	)
+	const selected = pipe(
+		requested,
+		Option.flatMap(id => openedDay(flights, id)),
+		Option.flatMap(id =>
+			pipe(
+				sections,
+				Array.findFirst(day => day.id === id),
+				Option.orElse(() =>
+					pipe(
+						flightIndex(flights).members,
+						HashMap.get(id),
+						Option.map(day => daySection(day, now, {...options, coming: false}))
 					)
 				)
-		})
+			)
+		)
 	)
 
+	// A Live Activity links to its journey's stable first leg. Only a
+	// deliberate leg selection should pin a ticket through a connection.
+	const focus = options.followDay === true ? Option.map(selected, Struct.get('active')) : requested
 	const overdue = Array.flatMap(upcoming, day => Array.getSomes(Array.map(day.legs, Struct.get('overdue'))))
 	const notice = Option.liftPredicate(`Live updates overdue. ${Array.join(overdue, '. ')}.`, () =>
 		Array.isReadonlyArrayNonEmpty(overdue)
@@ -340,6 +341,12 @@ export function itinerary(
 	return {
 		coming: coming.length,
 		count: HashSet.size(active) + pastFlights.length,
+		documents: pipe(
+			focus,
+			Option.flatMap(id => HashMap.get(flightIndex(flights).byId, id)),
+			Option.match({onNone: () => [], onSome: flight => legDocuments(documents, flight, options.saved ?? [])})
+		),
+		focus,
 		notice,
 		past,
 		sections,

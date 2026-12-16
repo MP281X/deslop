@@ -1,18 +1,15 @@
-import {Array, Effect, Function, Option} from 'effect'
+import {Array, Function, Option, Predicate, Schema, String} from 'effect'
 
-import {Mount, Component} from 'effect/ui'
+import {Mount} from 'effect/ui'
 
-import {countOf} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
-import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
+import {watch} from '@deslop/components/web/layout'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
-import {list, section} from '@deslop/components/web/split'
+import {figureSection, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
-import {breaks} from '@deslop/components/web/styles'
-import {LogoTile} from '@deslop/components/web/tile'
 
 import type {StashScreen} from '#app'
 
@@ -20,9 +17,8 @@ import {absenceConfirmed} from './screen.ts'
 import type {ruleSections} from './screen.ts'
 
 import {sourceIcon} from '#notes/web.ts'
-import {entry} from '#saved/web.ts'
+import {entry, opens} from '#saved/web.ts'
 
-// The detail's one centred line, said only once the notes are read; until then it waits, or shows the read failure.
 function unavailable(screen: StashScreen, line: string) {
 	return {
 		content: Function.constUndefined,
@@ -31,76 +27,118 @@ function unavailable(screen: StashScreen, line: string) {
 	} satisfies ColumnOptions<never>
 }
 
-// A rule as one uniform row: its heading, what it says, and under it each note it cites as its own link. Every rule would wear the same mark, so none does.
-function rules(
+// A note can occur in several rules and again in Notes. Remember the actual link and
+// its position inside the detail, so reflow during a fold does not change the return point.
+function trackPosition(
+	node: HTMLElement,
+	pane: HTMLElement,
+	scroll: HTMLElement,
+	input: {readonly returning: boolean}
+) {
+	function position(link: HTMLElement) {
+		return link.getBoundingClientRect().top - scroll.getBoundingClientRect().top
+	}
+	function opened(event: Event) {
+		if (!(event.target instanceof HTMLAnchorElement)) return
+		const key = event.target.closest('[data-source]')?.getAttribute('data-source')
+		if (Predicate.isNotNullish(key)) {
+			pane.setAttribute('data-source-key', key)
+			pane.setAttribute('data-source-offset', `${position(event.target)}`)
+		}
+	}
+	const key = pane.dataset['sourceKey']
+	const offset = Option.getOrUndefined(
+		Schema.decodeUnknownOption(Schema.FiniteFromString)(pane.dataset['sourceOffset'])
+	)
+	pane.removeAttribute('data-source-key')
+	pane.removeAttribute('data-source-offset')
+	if (input.returning && Predicate.isNotUndefined(key) && Predicate.isNotUndefined(offset)) {
+		const link = node.querySelector<HTMLAnchorElement>(`[data-source="${CSS.escape(key)}"] a`)
+		if (Predicate.isNotNull(link)) {
+			scroll.scrollBy({behavior: 'instant', top: position(link) - offset})
+			if (
+				node.ownerDocument.activeElement === node.ownerDocument.body ||
+				node.ownerDocument.activeElement?.matches('[data-back]') === true
+			) {
+				link.focus({preventScroll: true})
+				link.scrollIntoView({block: 'nearest'})
+			}
+		}
+	}
+	node.addEventListener(ROW_OPEN, opened, true)
+	return () => {
+		node.removeEventListener(ROW_OPEN, opened, true)
+	}
+}
+
+const RulePosition = Mount.makeStream(
+	'Stash/RulePosition',
+	{args: {returning: Schema.Boolean}},
+	(node: HTMLElement, input) =>
+		watch<never>(() => {
+			const pane = node.closest<HTMLElement>('[data-pane]')
+			const scroll = node.closest<HTMLElement>('[data-scroll]')
+			if (Predicate.isNull(pane) || Predicate.isNull(scroll)) return Function.constVoid
+			return trackPosition(node, pane, scroll, {returning: input.returning})
+		})
+)
+
+function citation(
 	h: WebHost,
 	screen: StashScreen,
-	place: {readonly key: string; readonly title: string},
-	lines: ReturnType<typeof ruleSections>['added']
+	source: ReturnType<typeof ruleSections>['added'][number]['cited'][number]
 ) {
-	return (
-		Array.isReadonlyArrayNonEmpty(lines) &&
-		section(
-			h,
-			place.key,
-			place.title,
-			Array.map(lines, line =>
-				Row.Root(h, {key: `${place.key}:${line.key}`}).children(
-					Row.Content(h).children(
-						LogoTile(h, {symbol: 'doc.text', tint: colors.ink3}),
-						Row.Labels(h).children(
-							Row.Title(h, {text: `${line.title}: ${line.rule}`, wrap: true}),
-							...Array.map(line.cited, note => {
-								const mark = sourceIcon(h, note)
-								return Option.match(note.link, {
-									onNone: () =>
-										h.span
-											.key(note.id)
-											.class('stash-citation')
-											.style({...breaks, gap: '8px', minHeight: '44px'})
-											.children(mark, note.title),
-									onSome: href =>
-										screen.openNote(
-											RowLink(h, Option.some(href))
-												.key(note.id)
-												.class('stash-citation')
-												.style({...breaks, gap: '8px', minHeight: '44px'})
-												.attrs({'aria-label': `Open ${note.title} on ${note.mark.label}`, rel: 'noreferrer'})
-												.children(mark, h.span.children(note.title), Icon(h, 'arrow.up.right', 12)),
-											ROW_OPEN,
-											note.id
-										)
-								})
-							})
-						)
-					)
+	const target = opens(screen, source.note, Option.some(source.tag))
+	return h.div
+		.key(source.key)
+		.class('stash-citation')
+		.attr('data-source', source.key)
+		.children(
+			screen
+				.toggleSource(
+					h.button.attrs({'aria-expanded': source.expanded ? 'true' : 'false', type: 'button'}),
+					'click',
+					source.key,
+					source.note.id
 				)
+				.children(
+					sourceIcon(h, source.note),
+					Row.Labels(h).children(
+						Row.Title(h, {text: source.note.title, wrap: true}),
+						Row.Line(h).children(String.isNonEmpty(source.note.byline) ? source.note.byline : source.note.mark.label)
+					),
+					h.span.attr('aria-hidden', 'true').children(source.expanded ? '−' : '+')
+				),
+			source.expanded &&
+				h.div.class('stash-excerpt').children(
+					h.p.children(source.text),
+					target
+						.open(RowLink(h, Option.some(target.href)))
+						.attr('aria-label', `Open note, ${source.note.title}`)
+						.children('Open note')
+				)
+		)
+}
+
+function rules(h: WebHost, screen: StashScreen, title: string, lines: ReturnType<typeof ruleSections>['added']) {
+	return Array.map(lines, (line, index) =>
+		figureSection(
+			h,
+			line.key,
+			index === 0 ? title : '',
+			h.article.class('stash-rule').children(
+				h.h3.children(line.title),
+				h.p.children(line.rule),
+				Array.map(line.cited, source => citation(h, screen, source))
 			)
 		)
 	)
 }
 
-// Back can remount a tag’s notes after its page finishes loading. Leave focus alone if the user moved on.
-const ReturnedNote = Mount.make('Stash/ReturnedNote', {}, (node: unknown) =>
-	Effect.sync(() => {
-		if (node instanceof HTMLElement) {
-			if (
-				node.ownerDocument.activeElement === node.ownerDocument.body ||
-				node.ownerDocument.activeElement?.matches('[data-back]') === true
-			) {
-				node.querySelector('a')?.focus()
-			}
-		}
-		return Component.noop
-	})
-)
-
-// The detail beside or over the list: the tag chosen, else the one the rules changed in last, its saves, then the rules learned from them.
 export function detail(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 	return Option.match(screen.detail, {
 		onNone: () => unavailable(screen, 'No rules yet'),
 		onSome: found => {
-			// A tag in the route that no note carries.
 			if (Array.isReadonlyArrayEmpty(found.notes) && Option.isSome(screen.selection.id)) {
 				return unavailable(screen, 'Not found')
 			}
@@ -109,25 +147,24 @@ export function detail(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 					list(h, {
 						key: `rules:${found.tag}`,
 						rows: [
+							...rules(h, screen, 'Added', found.added),
+							...rules(h, screen, 'Changed', found.changed),
+							...rules(h, screen, found.added.length + found.changed.length > 0 ? 'Rules' : '', found.rest),
 							Array.isReadonlyArrayNonEmpty(found.notes) &&
 								section(
 									h,
 									'notes',
-									'',
-									Array.map(found.notes, note => {
-										const row = entry(h, screen, note)
-										return Option.contains(screen.returned, note.id) ? row.onMount(ReturnedNote({})) : row
-									})
-								),
-							rules(h, screen, {key: 'added', title: 'Added'}, found.added),
-							rules(h, screen, {key: 'changed', title: 'Changed'}, found.changed),
-							rules(h, screen, {key: 'rest', title: 'Rules'}, found.rest)
+									'Notes',
+									Array.map(found.notes, note =>
+										entry(h, screen, note, Option.some(found.tag)).attr('data-source', note.id)
+									)
+								)
 						]
-					}),
+					}).onMount(RulePosition({returning: Option.isSome(screen.returned)})),
 				lead: Icon(h, 'tag', 16),
 				read: screen.pageRead,
-				subtitle: countOf(found.notes.length, 'save', 'saves'),
-				title: found.tag
+				subtitle: Option.getOrUndefined(found.updated),
+				title: String.capitalize(found.tag)
 			}
 		}
 	})

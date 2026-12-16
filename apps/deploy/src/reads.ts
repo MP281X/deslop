@@ -48,6 +48,9 @@ export const DeployReadFailure = Schema.Union([
 	Schema.declare(Cause.isNoSuchElementError)
 ])
 
+export type Page = typeof Page.Type
+export const Page = Schema.Literals(['apps', 'jobs', 'previews', 'machine', 'exposures'])
+
 export type DeployRoute = typeof DeployRoute.Type
 export const DeployRoute = Route.union({
 	Home: Route.make('/', {
@@ -55,8 +58,8 @@ export const DeployRoute = Route.union({
 			app: Schema.OptionFromOptional(ItemId),
 			// The service a job was opened from: Back returns to it.
 			from: Schema.OptionFromOptional(ItemId),
-			// The sidebar page shown: Overview without it.
-			page: Schema.OptionFromOptional(Schema.Literal('exposures')),
+			// The default page is Apps.
+			page: Schema.OptionFromOptional(Page),
 			pane: Schema.OptionFromOptional(Schema.Literals(['apps', 'process']))
 		}
 	}),

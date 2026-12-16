@@ -13,14 +13,13 @@ import type {PersonAct} from '@deslop/runtime/shared/identity'
 
 import {GatewayRoute, REQUEST_WINDOW} from '#reads'
 
-import {NO_SESSIONS, SECTION_TITLES, axisLabels, sections, sessionName} from './screen.ts'
+import {ACTIVITY_TICKS, NO_SESSIONS, SECTION_TITLES, sections} from './screen.ts'
 import type {Board, BoardRow} from './screen.ts'
 
 import {keyRows} from '#ai-proxy/web.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 import {answerId} from '#people/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
-import {endId} from '#sessions/screen.ts'
 import {deviceSymbol} from '#sessions/shared.ts'
 
 export function home(h: WebHost, screen: ListedScreen) {
@@ -47,109 +46,127 @@ export function home(h: WebHost, screen: ListedScreen) {
 		)
 }
 
-function activity(h: WebHost, board: Board, session: BoardRow) {
-	if (!board.hasActivity) return Row.Value(h, {text: session.time.short})
+function activity(h: WebHost, screen: ListedScreen, board: Board, session: BoardRow) {
+	const history = Option.getOrUndefined(screen.home.activity)
+	if (Predicate.isUndefined(history)) return undefined
+	const block = h.div.class('gateway-activity')
+	const origin = h.span.class('gateway-origin').children(Icon(h, deviceSymbol(session.device), 14), session.endpoint)
+	if (!history.chart) return block.children(origin, h.span.children(history.label))
 	const allowed = Array.reduce(session.counts, 1, (peak, count) => Number.max(peak, count.allowed))
 	const denied = Array.reduce(session.counts, 1, (peak, count) => Number.max(peak, count.denied))
-	const totals = Array.reduce(session.counts, {allowed: 0, denied: 0}, (sum, count) => ({
-		allowed: sum.allowed + count.allowed,
-		denied: sum.denied + count.denied
-	}))
-	return h.span
-		.class('gateway-activity')
-		.attrs({'aria-label': `Last hour, ${totals.allowed} allowed, ${totals.denied} denied`, role: 'img'})
-		.children(
-			Array.map(session.counts, (count, index) =>
-				h.span
-					.key(`${index}`)
-					.attr(
-						'title',
-						`${momentLabel(board, REQUEST_WINDOW, index)} · ${count.allowed} allowed, ${count.denied} denied`
-					)
-					.children(
-						count.allowed > 0 && h.i.style({height: `${(count.allowed / allowed) * 13}px`}),
-						count.denied > 0 && h.b.style({height: `${(count.denied / denied) * 6}px`})
-					)
+	return block.children(
+		origin,
+		h.div.class('gateway-axis').children(Array.map(ACTIVITY_TICKS, label => h.span.key(label).children(label))),
+		h.div
+			.class('gateway-plot')
+			.attrs({'aria-label': history.label, role: 'img'})
+			.children(
+				Array.map(session.counts, (count, index) =>
+					h.span
+						.key(`${index}`)
+						.attr(
+							'title',
+							`${momentLabel(board, REQUEST_WINDOW, index)} · ${count.allowed} allowed, ${count.denied} denied`
+						)
+						.children(
+							count.allowed > 0 && h.i.style({height: `${(count.allowed / allowed) * 36}px`}),
+							count.denied > 0 && h.b.style({height: `${(count.denied / denied) * 16}px`})
+						)
+				)
 			)
-		)
+	)
 }
 
 function sessionRow(h: WebHost, screen: ListedScreen, board: Board, session: BoardRow) {
 	const pending = HashSet.has(screen.endPending, session.id)
-	const label = `${sessionName(session)} · ${session.address} · ${session.time.spoken}`
-	const marks = h.span
-		.class('gateway-marks')
-		.attrs({'aria-label': label, role: 'img', title: label})
-		.children(
-			Icon(h, deviceSymbol(session.device), 14),
-			Option.match(browserMark(session.browser), {
-				onNone: () => Icon(h, 'globe', 14),
-				onSome: src => h.img.attrs({alt: '', height: '14', src, width: '14'})
-			})
+	const expanded = Option.contains(screen.expanded, session.id)
+	const open = screen
+		.toggleActivity(
+			h.button
+				.class('design-row-content')
+				.attrs({
+					'aria-expanded': expanded ? 'true' : 'false',
+					'aria-label': `${session.activityLabel}, ${expanded ? 'Hide' : 'Show'} activity`,
+					type: 'button'
+				}),
+			'click',
+			session.id
 		)
-	const endpoint = session.current
-		? h.span.attr('title', 'This browser').children(session.endpoint)
-		: screen
-				.chooseSession(
-					h.button
-						.attrs({
-							'aria-label': `End ${sessionName(session)} session on ${session.endpoint}`,
-							title: 'End session',
-							type: 'button'
-						})
-						.disabled(pending || !screen.canEndSession),
-					'click',
-					() => Option.some(endId('list', session.id))
-				)
-				.children(session.endpoint)
+		.children(
+			Option.match(browserMark(session.browser), {
+				onNone: () => Icon(h, 'globe', 20),
+				onSome: src => h.img.attrs({alt: '', height: '20', src, width: '20'})
+			}),
+			Row.Labels(h).children(Row.Title(h, {text: session.title}), Row.Line(h).children(session.subtitle)),
+			session.current && h.span.class('gateway-current').children(Icon(h, 'checkmark', 10))
+		)
 	return Row.Root(h, {busy: pending, key: session.id})
 		.class('gateway-session')
-		.children(marks, endpoint, activity(h, board, session))
+		.children(
+			open,
+			!session.current &&
+				screen
+					.askEndSession(
+						Row.Action(h, {disabled: pending || !screen.canEndSession}).attr('aria-label', session.endLabel),
+						'click',
+						session.id
+					)
+					.children('End'),
+			expanded && activity(h, screen, board, session)
+		)
 }
 
 function personRow(h: WebHost, screen: ListedScreen, person: AuthRow) {
 	const disabled = screen.kind !== 'directory' || Option.isNone(screen.ask) || Option.isSome(screen.answering)
-	const check = h.span.class('gateway-circle').children(Icon(h, 'checkmark', 10))
 	function action(act: PersonAct) {
 		const label = `${ACTS[act].label} ${person.handle}`
 		return screen
 			.choose(Row.Action(h, {disabled}).attrs({'aria-label': label, 'data-act': act, title: label}), 'click', () =>
 				Option.some(answerId(act, person.id))
 			)
-			.children(
-				act === 'deny' ? h.span.class('gateway-circle').children(Icon(h, 'xmark', 10)) : check,
-				act === 'remove' && Icon(h, 'trash', 14)
-			)
+			.children(Icon(h, ACTS[act].symbol, 14))
 	}
-	const admitted = person.role === 'Member' ? action('remove') : h.span.attr('title', 'Admin').children(check)
 	return Row.Root(h, {busy: Option.contains(screen.answering, person.id), key: person.id})
 		.class('gateway-person')
 		.children(
-			Row.Content(h).children(
-				Row.Avatar(h, person.mark),
-				Row.Title(h, {text: person.handle}),
-				Row.Value(h, {text: person.age})
-			),
-			h.span.class('gateway-decisions').children(person.waiting ? [action('deny'), action('approve')] : admitted)
+			Row.Content(h)
+				.attr('title', person.age)
+				.children(
+					Row.Avatar(h, person.mark),
+					Row.Labels(h).children(
+						Row.Title(h, {text: person.name}),
+						Row.Line(h).children(person.source, person.role === 'Admin' && ' · Admin')
+					)
+				),
+			person.waiting
+				? h.span.class('gateway-decisions').children(action('deny'), action('approve'))
+				: person.role === 'Member' && action('remove')
 		)
 }
 
 export function detail(h: WebHost, screen: ListedScreen) {
-	const rows = h.div
-		.class('gateway-rows')
-		.key(screen.section)
-		.attrs({'aria-label': SECTION_TITLES[screen.section], role: 'list'})
-	if (screen.section === 'keys') return rows.children(keyRows(h, screen))
+	function rows(label: string) {
+		return h.div.class('gateway-rows').key(label).attrs({'aria-label': label, role: 'list'})
+	}
+	if (screen.section === 'keys') return rows(SECTION_TITLES.keys).children(keyRows(h, screen))
 	if (screen.section === 'people') {
-		return rows.children(Array.map([...screen.waiting, ...screen.members], person => personRow(h, screen, person)))
+		function group(label: string, people: readonly AuthRow[]) {
+			return (
+				Array.isReadonlyArrayNonEmpty(people) &&
+				h.section
+					.key(label)
+					.class('gateway-group')
+					.children(
+						h.h3.children(label),
+						rows(label).children(Array.map(people, person => personRow(h, screen, person)))
+					)
+			)
+		}
+		return [group('Requests', screen.waiting), group('Members', screen.members)]
 	}
 	const board = Option.getOrUndefined(screen.home.board)
 	if (Predicate.isUndefined(board) || Array.isReadonlyArrayEmpty(board.rows)) {
 		return h.p.class('split-state').children(NO_SESSIONS.title)
 	}
-	return [
-		rows.children(Array.map(board.rows, session => sessionRow(h, screen, board, session))),
-		board.hasActivity &&
-			h.div.class('gateway-axis').children(Array.map(axisLabels(board), label => h.span.key(label).children(label)))
-	]
+	return rows(SECTION_TITLES.sessions).children(Array.map(board.rows, session => sessionRow(h, screen, board, session)))
 }

@@ -3,8 +3,7 @@ import {Array, Equal, Option, Predicate, Record, Schema, Stream, Tuple, pipe} fr
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 
-import {chooseRow} from '@deslop/components/model'
-import type {ToolbarOptions} from '@deslop/components/model'
+import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import {missingSelectionMotion} from '@deslop/components/navigation'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -14,12 +13,12 @@ import {selection, workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {listRoute, routeDepth, selectRoute} from './app-detail/screen.ts'
-import {DeployReads, DeployRoute, appOf, isDetail} from './reads.ts'
-import {Model, Message, missingApp, screenOf, selectHistory} from './workspace/screen.ts'
+import {DeployReads, DeployRoute, Page, appOf, isDetail} from './reads.ts'
+import {Model, Message, missingApp, pageOf, pageSearch, screenOf, selectHistory} from './workspace/screen.ts'
 
-import {type Metric, inventoryHistory, nextSort, toggleCollapsed} from '#home/screen.ts'
+import {type Metric, inventoryHistory, nextSort, toggleRoot} from '#home/screen.ts'
 import {type AppId, ItemId} from '#inventory/contract.ts'
-import {rowsOf} from '#inventory/screen.ts'
+import {rowsOf, workloadPage} from '#inventory/screen.ts'
 import {historyApp, itemOwner} from '#inventory/shared.ts'
 import {serviceNotifications} from '#push/screen.ts'
 
@@ -32,12 +31,11 @@ const navigation = workspaceNavigation(DeployRoute, routeDepth, (previous, targe
 function subscriptions(model: Model) {
 	// Collapsing changes presentation only. The same read keeps its history across a fold or outage.
 	const overviewApps =
-		DeployRoute.isAnyOf(['Home'])(model.route) && Option.isNone(model.route.search.page)
+		DeployRoute.isAnyOf(['Home'])(model.route) && pageOf(model.route) === 'apps'
 			? pipe(
 					rowsOf(model.inventory),
 					Array.filter(
-						row =>
-							!Option.contains(row.item.scheduled, true) && row.item.kind !== 'port' && row.item.kind !== 'exposure'
+						row => workloadPage(row.item) === 'apps' && row.item.kind !== 'port' && row.item.kind !== 'exposure'
 					),
 					Array.flatMap(row => Option.toArray(historyApp(row.item))),
 					Array.dedupe
@@ -123,10 +121,10 @@ const Screen = Component.define({
 }).make({
 	init: $ => ({
 		appHistory: AsyncResult.initial(),
-		collapsed: [],
 		context: AsyncResult.initial(),
 		defaultApp: Option.none(),
 		effectiveApp: Option.none(),
+		expanded: [],
 		implicitDetailVisible: false,
 		inventory: AsyncResult.initial(),
 		metrics: AsyncResult.initial(),
@@ -139,31 +137,28 @@ const Screen = Component.define({
 	}),
 	parts: (p, model) => ({
 		...screenOf(model, p.props.now),
-		choose: p.part((el, event: string, id: Parameters<ToolbarOptions['choose']>[2]) =>
-			el.on(event, value => {
-				const action = Option.getOrUndefined(id(value))
-				if (Predicate.isUndefined(action)) return undefined
-				if (action === 'resources' || action === 'exposures') {
-					return Message.ShowPage({exposures: action === 'exposures'})
-				}
-				return undefined
-			})
-		),
+		choose: p.part(chooseToolbar(Page, choice => Message.ShowPage({page: choice.id}))),
 		chosen: p.part(
 			chooseRow<Message>({back: Message.Back(), open: id => Option.some(Message.Select({id: ItemId.make(id)}))})
 		),
-		collapsed: model.collapsed,
+		expanded: model.expanded,
 		openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
 		order: p.part((el, event: string, metric: Metric) => el.on(event, Message.Sort({metric}))),
+		pageChosen: p.part(
+			chooseRow<Message>({
+				open: id => Option.map(Schema.decodeUnknownOption(Page)(id), page => Message.ShowPage({page}))
+			})
+		),
 		selection: selection(p, {
 			back: Message.Back(),
 			id: appOf(model.route),
 			open: isDetail(model.route),
 			select: id => Message.Select({id: ItemId.make(id)})
 		}),
+		showPage: p.part((el, event: string, page: Page) => el.on(event, Message.ShowPage({page}))),
 		signOutAccount: model.signOutAccount,
 		sort: model.sort,
-		toggleCollapse: p.part((el, event: string, id: AppId) => el.on(event, Message.ToggleCollapse({id}))),
+		toggleRoot: p.part((el, event: string, id: string) => el.on(event, Message.ToggleRoot({key: id}))),
 		// Exposures keeps only the selected app's subscription alive.
 		track: (id: AppId) =>
 			Option.contains(model.effectiveApp, id) ? Option.some(model.appHistory) : Option.fromUndefinedOr(model.tracks[id])
@@ -191,7 +186,7 @@ const Screen = Component.define({
 				rowsOf(message.result),
 				Array.flatMap(row => {
 					if (row.item.kind !== 'service' && row.item.kind !== 'container') return []
-					if (Option.contains(row.item.scheduled, true)) return []
+					if (workloadPage(row.item) !== 'apps') return []
 					const id = itemOwner(row.item)
 					const previous = Record.get($.model.tracks, id)
 					return Option.toArray(
@@ -241,12 +236,7 @@ const Screen = Component.define({
 					Router.patchSearch(
 						DeployRoute,
 						$.model.route,
-						{
-							app: Option.none(),
-							from: Option.none(),
-							page: message.exposures ? Option.some('exposures' as const) : Option.none(),
-							pane: Option.none()
-						},
+						{app: Option.none(), from: Option.none(), page: pageSearch(message.page), pane: Option.none()},
 						{history: 'push', scroll: false}
 					)
 				)
@@ -254,7 +244,7 @@ const Screen = Component.define({
 		},
 		Sort: ($, message) => $.evolve({sort: nextSort($.model.sort, message.metric)}),
 		Starts: ($, message) => $.evolve({starts: message.result}),
-		ToggleCollapse: ($, message) => $.evolve({collapsed: toggleCollapsed($.model.collapsed, message.id)}),
+		ToggleRoot: ($, message) => $.evolve({expanded: toggleRoot($.model.expanded, message.key)}),
 		Tracks: ($, message) => $.evolve({tracks: {...$.model.tracks, [message.id]: message.result}})
 	}
 })

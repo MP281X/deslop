@@ -1,4 +1,4 @@
-import {Function, Option, Predicate, Struct, pipe} from 'effect'
+import {Function, Option, Predicate} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -13,7 +13,7 @@ import {LogoTile} from '@deslop/components/web/tile'
 
 import type {DeployScreen} from '#app'
 
-import {MACHINE, boardOfHistory, type Board} from './screen.ts'
+import {MACHINE, type Board} from './screen.ts'
 
 import {LIVE, type ProcessPick} from '#app-detail/screen.ts'
 import {resourceBands} from '#home/view.ts'
@@ -38,13 +38,7 @@ export function problemRow(h: WebHost, id: string, problem: Option.Option<string
 // The hour's history as a board, which both columns draw from.
 export type Directory = {readonly board: Option.Option<Board>}
 export function directoryOf(screen: DeployScreen) {
-	return {
-		board: pipe(
-			screen.machine,
-			Option.flatMap(Struct.get('history')),
-			Option.map(found => boardOfHistory(found, 'hour'))
-		)
-	} satisfies Directory
+	return {board: screen.board} satisfies Directory
 }
 
 // The signed-in account's menu: who it is and how to sign out.

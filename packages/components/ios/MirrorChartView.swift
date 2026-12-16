@@ -60,6 +60,7 @@ final class MirrorChartProps: UIBaseViewProps {
   @Field var span: String = ""
   @Field var label: String = ""
   @Field var history = false
+  @Field var verticalGuide = true
   @Field var activity = false
   @Field var line = false
   @Field var unit: MirrorUnit = .count
@@ -109,16 +110,21 @@ struct MirrorChartView: ExpoSwiftUI.View {
   // Static histories have no gesture, fitted axis or empty-state overlay. Even a quiet row keeps its guides.
   private var history: some View {
     let bars = props.line ? [] : props.up
+    let vertical = props.verticalGuide
     let slots = props.slots
     return Canvas { context, size in
       let guide = Color.primary.opacity(0.18)
       var path = Path()
       path.move(to: CGPoint(x: 0, y: size.height / 2))
       path.addLine(to: CGPoint(x: size.width, y: size.height / 2))
-      path.move(to: CGPoint(x: size.width - 0.5, y: 0))
-      path.addLine(to: CGPoint(x: size.width - 0.5, y: size.height))
+      if vertical {
+        path.move(to: CGPoint(x: size.width - 0.5, y: 0))
+        path.addLine(to: CGPoint(x: size.width - 0.5, y: size.height))
+      }
       context.stroke(path, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
-      context.fill(Path(CGRect(x: 0, y: size.height - 1, width: size.width, height: 1)), with: .color(.secondary.opacity(0.5)))
+      if vertical {
+        context.fill(Path(CGRect(x: 0, y: size.height - 1, width: size.width, height: 1)), with: .color(.secondary.opacity(0.5)))
+      }
       let slot = size.width / CGFloat(max(slots, 1))
       var previous = -1
       var top = size.height

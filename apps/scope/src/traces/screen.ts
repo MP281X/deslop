@@ -1,28 +1,11 @@
 import type {DateTime} from 'effect'
-import {
-	Predicate,
-	Array,
-	HashSet,
-	Duration,
-	Equal,
-	Function,
-	MutableList,
-	Number,
-	Option,
-	Order,
-	Record,
-	Schema,
-	String,
-	Struct,
-	Tuple,
-	pipe
-} from 'effect'
+import {Predicate, Array, HashSet, Duration, Equal, Function, Number, Option, Record, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Component, UiSchema} from 'effect/ui'
 
 import {
-	ageOf,
+	inZone,
 	Figure,
 	agoOf,
 	countFormat,
@@ -37,8 +20,8 @@ import type {Tone} from '@deslop/components/tokens'
 
 import {keptNotice, type ScopeReadFailure} from '#reads'
 
-import {Side, SpanLocator, TraceRead, TraceSpan, TraceId, appName, sideOf} from '#telemetry/contract.ts'
-import type {OperationTrace} from '#telemetry/contract.ts'
+import {SpanLocator, TraceId, TraceRead, appName, sideOf} from '#telemetry/contract.ts'
+import type {OperationTrace, Side, TraceSpan} from '#telemetry/contract.ts'
 import type {DiagnosticSelection} from '#telemetry/screen.ts'
 import {
 	changePage,
@@ -56,26 +39,22 @@ const SIDE = {mobile: 'iPhone', server: 'Server', web: 'Web'}
 const UNIT_FACTORS: Record<string, number> = {h: 3_600_000, min: 60_000, s: 1000}
 
 export type SpanState = typeof SpanState.Type
-export const SpanState = Schema.Literals(['failed', 'denied', 'passed'])
+export const SpanState = Schema.Literals(['failed', 'denied', 'passed', 'propagated'])
 
 // A span's state as every surface marks it, with the word and tone it takes.
 export const SPAN_STATES = {
 	denied: {label: 'Denied', tone: 'warning'},
 	failed: {label: 'Failed', tone: 'error'},
-	passed: {label: 'Passed', tone: 'healthy'}
+	passed: {label: 'Passed', tone: 'healthy'},
+	propagated: {label: 'Child failed', tone: 'inactive'}
 } as const satisfies Record<SpanState, {readonly label: string; readonly tone: Tone}>
 
-// Each span's one state on web, MCP and iPhone: failed where a failure began and on the root of that span's branch, denied where only a sign-in was missing, and passed otherwise, the spans a failure only passed through and other branches' roots included.
+// Mark the failure at its origin, not on wrappers propagating the same error.
 export function spanStates(spans: readonly TraceSpan[]) {
 	const broken = brokenSpans(spans)
-	// The walk lists each root before the spans under it, so the latest root seen is the one a span hangs from.
-	const failedRoots = Array.reduce(spans, {failed: HashSet.empty<string>(), root: ''}, (state, span) => {
-		const root = span.depth === 0 ? SpanLocator.key(span) : state.root
-		return {failed: HashSet.has(broken, SpanLocator.key(span)) ? HashSet.add(state.failed, root) : state.failed, root}
-	}).failed
 	return (span: TraceSpan) => {
-		const key = SpanLocator.key(span)
-		if (HashSet.has(broken, key) || HashSet.has(failedRoots, key)) return 'failed' as const
+		if (HashSet.has(broken, SpanLocator.key(span))) return 'failed' as const
+		if (span.status === 'failed') return 'propagated' as const
 		return span.status === 'denied' ? ('denied' as const) : ('passed' as const)
 	}
 }
@@ -102,23 +81,62 @@ export function runRow(trace: OperationTrace, now: DateTime.Utc, operation: Opti
 	}
 }
 
-export type Chart = {
-	duration: Duration.Duration
-	failure: Option.Option<string>
-	omitted: number
-	spans: readonly TraceSpan[]
-	width: number
+// Milliseconds to a tenth, as a trace measures a span; one too short to read as more than nothing says so.
+function millisecondDigits(ms: number) {
+	return ms > 0 && ms < 0.1 ? '<0.1' : fractionFormat.format(ms)
+}
+
+export function milliseconds(ms: number) {
+	return figureText(Figure.make({prefix: '', slot: 'duration', unit: 'ms', value: millisecondDigits(ms)}))
+}
+
+// Closed rows announce state and timing. Only the expanded panel includes a diagnosis.
+export function spanLabel(span: TraceSpan, state: SpanState, value: string, side: Option.Option<Side>) {
+	const runtime = Option.match(side, {onNone: Function.constant(''), onSome: known => ` ${SIDE[known]}`})
+	return `${span.name}, ${appName(span.service)}${runtime}, ${SPAN_STATES[state].label}, ${value} at ${milliseconds(Duration.toMillis(span.offsetMs))}`
+}
+
+// The ruler's unit and its figures.
+export function unitOf(duration: Duration.Duration) {
+	// The unit the trace's own duration reads in, so the ruler's last figure and the row's agree: `5 h` over `0 · 2.5 · 5 h`.
+	const label = durationFigure(duration).unit
+	const factor = UNIT_FACTORS[label] ?? 1
+	return {label, show: label === 'ms' ? millisecondDigits : (ms: number) => fractionFormat.format(ms / factor)}
+}
+
+// One trace clock for all services. Keep the server's parent-first walk intact,
+// including parallel work, instant events and children of linked traces.
+export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Duration, start: string) {
+	const end = Duration.toMillis(duration)
+	const unit = unitOf(duration)
+	const stateOf = spanStates(spans)
+	return {
+		rows: Array.map(spans, span => {
+			const state = stateOf(span)
+			const value = durationOf(span.durationMs)
+			return {
+				depth: Number.min(span.depth, 5),
+				fraction: end > 0 ? Duration.toMillis(span.durationMs) / end : 0,
+				id: SpanLocator.key(span),
+				label: spanLabel(span, state, value, sideOf(span.service, span.runtime)),
+				left: end > 0 ? Duration.toMillis(span.offsetMs) / end : 0,
+				span,
+				state,
+				value
+			}
+		}),
+		start,
+		ticks: Array.makeBy(5, index => (end === 0 && index > 0 ? '' : unit.show((end * index) / 4))),
+		unit: unit.label
+	}
 }
 
 // Paint the timeline while the independently keyed diagnostics catch up.
 export function detailOf(options: {
-	activeTrace: Option.Option<{id: TraceId; summary: Option.Option<OperationTrace>}>
-	chartWidth: number
+	activeTrace: Option.Option<{id: TraceId}>
 	diagnostics: DiagnosticSelection
 	failed: boolean
 	loading: boolean
-	now: DateTime.Utc
-	operation: Option.Option<string>
 	read: AsyncResult.AsyncResult<TraceRead, ScopeReadFailure>
 	unavailable: boolean
 }) {
@@ -131,38 +149,14 @@ export function detailOf(options: {
 	if (options.failed) return {state: 'problem' as const}
 	const result = Option.getOrUndefined(AsyncResult.value(options.read))
 	if (Predicate.isUndefined(result) || !TraceRead.isAnyOf(['Present'])(result)) return {state: 'loading' as const}
-	const trace = result.trace
-	const root = Array.findFirst(trace.spans, span => span.depth === 0)
-	// The trace's name: the source's own number when it has one, else the id's short form.
-	const label = pipe(
-		active.summary,
-		Option.flatMap(Struct.get('label')),
-		Option.getOrElse(() => shortHash(active.id))
-	)
-	const start = Option.match(active.summary, {onNone: () => trace.start, onSome: summary => summary.start})
-
+	const count = result.trace.spans.length + result.trace.omitted
 	return {
-		age: agoOf(start, options.now),
-		app: Option.map(root, span => appName(span.service)),
-		chart: {
-			duration: trace.durationMs,
-			failure: Option.map(trace.failure, SpanLocator.key),
-			omitted: trace.omitted,
-			spans: trace.spans,
-			width: options.chartWidth
-		} satisfies Chart,
-		line: pipe(
-			[label, ageOf(start, options.now), durationOf(trace.durationMs)],
-			Array.filter(String.isNonEmpty),
-			Array.join(' · ')
-		),
+		chart: timelineOf(result.trace.spans, result.trace.durationMs, inZone(result.trace.start, 'minute')),
+		count: `${countFormat.format(count)} ${count === 1 ? 'span' : 'spans'}`,
 		logs: logRows(options.diagnostics.trace),
+		page: result.page,
+		pages: result.pages,
 		state: 'ready' as const,
-		title: pipe(
-			options.operation,
-			Option.orElse(() => Option.map(root, Struct.get('name'))),
-			Option.getOrElse(Function.constant(label))
-		),
 		traceId: active.id
 	}
 }
@@ -179,218 +173,6 @@ export function detailReadOf(
 	if (detail.state === 'loading') return LOADING
 	if (detail.state === 'problem') return overview.traceRead
 	return READY
-}
-
-// Milliseconds to a tenth, as a trace measures a span; one too short to read as more than nothing says so.
-function millisecondDigits(ms: number) {
-	return ms > 0 && ms < 0.1 ? '<0.1' : fractionFormat.format(ms)
-}
-
-// A figure in a waterfall's unit, its digits and unit joined by the shared figure form.
-function inUnit(digits: string, unit: string) {
-	return figureText(Figure.make({prefix: '', slot: 'duration', unit, value: digits}))
-}
-
-export function milliseconds(ms: number) {
-	return inUnit(millisecondDigits(ms), 'ms')
-}
-
-// Closed rows announce state and timing. Only the expanded panel includes a diagnosis.
-export function spanLabel(span: TraceSpan, state: SpanState, value: string, side: Option.Option<Side>) {
-	const runtime = Option.match(side, {onNone: Function.constant(''), onSome: known => ` ${SIDE[known]}`})
-	return `${span.name}, ${appName(span.service)}${runtime}, ${SPAN_STATES[state].label}, ${value} at ${milliseconds(Duration.toMillis(span.offsetMs))}`
-}
-
-export function resize(payload: unknown) {
-	if (!Predicate.hasProperty(payload, 'onGeometryChange')) return Option.none<number>()
-	if (Predicate.hasProperty(payload.onGeometryChange, 'width') && Predicate.isNumber(payload.onGeometryChange.width)) {
-		return Option.some(payload.onGeometryChange.width)
-	}
-	return Option.none<number>()
-}
-
-export type Range = {end: number; start: number}
-
-// Where a span's bar sits along its row, as fractions of the row's window.
-export class Track extends Schema.Class<Track, {readonly brand: unique symbol}>('scope/Track')({
-	left: Schema.Finite,
-	width: Schema.Finite
-}) {
-	// A range's bar within a window; an empty window draws nothing.
-	static readonly within = (range: Range, window: Range) => {
-		const length = window.end - window.start
-		if (length <= 0) return Track.make({left: 0, width: 0})
-		return Track.make({left: (range.start - window.start) / length, width: (range.end - range.start) / length})
-	}
-}
-
-export type RowKey = typeof RowKey.Type
-// The key the waterfall draws a row by, and a span's row by its span's key.
-export const RowKey = Schema.String.pipe(Schema.brand('RowKey'))
-
-export type TimelineRow = typeof TimelineRow.Type
-export const TimelineRow = Schema.TaggedUnion({
-	Heading: {id: RowKey, label: Schema.String},
-	Scale: {end: Schema.Finite, id: RowKey, start: Schema.Finite},
-	Track: {
-		app: Schema.String,
-		id: RowKey,
-		label: Schema.String,
-		ms: Schema.Finite,
-		side: Schema.OptionFromUndefinedOr(Side),
-		span: Schema.OptionFromUndefinedOr(TraceSpan),
-		tracks: Schema.Array(Track)
-	}
-})
-
-function rangeOf(span: TraceSpan) {
-	const start = Duration.toMillis(span.offsetMs)
-	return {end: start + Duration.toMillis(span.durationMs), start}
-}
-
-// The ruler's unit and its figures.
-export function unitOf(duration: Duration.Duration) {
-	// The unit the trace's own duration reads in, so the ruler's last figure and the row's agree: `5 h` over `0 · 2.5 · 5 h`.
-	const label = durationFigure(duration).unit
-	if (label === 'ms') {
-		return {
-			factor: 1,
-			figure: (digits: string) => inUnit(digits, 'ms'),
-			label,
-			show: millisecondDigits,
-			tick: millisecondDigits
-		}
-	}
-	const factor = UNIT_FACTORS[label] ?? 1
-	function show(ms: number) {
-		return fractionFormat.format(ms / factor)
-	}
-	return {factor, figure: (digits: string) => inUnit(digits, label), label, show, tick: show}
-}
-
-// A ruler must reach both ends of the interval, even when its duration is not a round number.
-export function waterfallTicks(start: number, end: number) {
-	return Tuple.make(start, (start + end) / 2, end)
-}
-
-export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Duration) {
-	const whole = {end: Duration.toMillis(duration), start: 0}
-	const sources = pipe(
-		spans,
-		Array.groupBy<TraceSpan, string>(
-			span => `${appName(span.service)}:${Option.getOrUndefined(sideOf(span.service, span.runtime)) ?? ''}`
-		),
-		Record.toEntries,
-		Array.map(entry => {
-			const group = entry[1]
-			const first = Array.headNonEmpty(group)
-			const app = appName(first.service)
-			const side = sideOf(first.service, first.runtime)
-			const name = String.capitalize(app)
-			// Show the union of kept work, without painting gaps or counting nested work twice.
-			const ranges = MutableList.make<Range>()
-			const trailing = pipe(
-				group,
-				Array.map(rangeOf),
-				Array.sortWith(Struct.get('start'), Order.Number),
-				Array.reduce(Option.none<Range>(), (previous, interval) =>
-					Option.match(previous, {
-						onNone: () => Option.some(interval),
-						onSome: head => {
-							if (interval.start <= head.end) {
-								return Option.some({end: Number.max(head.end, interval.end), start: head.start})
-							}
-							MutableList.append(ranges, head)
-							return Option.some(interval)
-						}
-					})
-				)
-			)
-			return {
-				app,
-				id: entry[0],
-				name,
-				ranges: pipe(ranges, MutableList.takeAll, Array.appendAll(Option.toArray(trailing))),
-				rows: Array.map(group, span => ({range: rangeOf(span), span})),
-				server: Option.contains(side, 'server'),
-				side
-			}
-		})
-	)
-	const servers = Array.filter(sources, Struct.get('server'))
-	const backend = pipe(
-		servers,
-		Array.flatMap(Struct.get('ranges')),
-		Array.reduce({end: whole.start, start: whole.end}, (union, interval) => ({
-			end: Number.max(union.end, interval.end),
-			start: Number.min(union.start, interval.start)
-		}))
-	)
-	// Display and draw the very same window. Rounding outward keeps every backend span in it.
-	const zoom = {end: Math.ceil(backend.end), start: Math.floor(backend.start)}
-	const multi = sources.length > 1
-	const summary = multi
-		? Array.map(sources, source => {
-				const span = source.server || source.rows.length !== 1 ? Option.none() : Option.some(source.rows[0].span)
-				return TimelineRow.cases.Track.make({
-					app: source.app,
-					id: RowKey.make(Option.match(span, {onNone: () => source.id, onSome: SpanLocator.key})),
-					label: source.name,
-					ms: pipe(
-						source.ranges,
-						Array.map(range => range.end - range.start),
-						Number.sumAll
-					),
-					side: source.side,
-					span,
-					tracks: Array.map(source.ranges, range => Track.within(range, whole))
-				})
-			})
-		: Array.empty<TimelineRow>()
-	const details = Array.filter(sources, source => !multi || source.server || source.rows.length !== 1)
-	const serverDetail =
-		multi && Array.isReadonlyArrayNonEmpty(servers)
-			? [
-					TimelineRow.cases.Heading.make({id: RowKey.make('server'), label: 'Server detail'}),
-					TimelineRow.cases.Scale.make({...zoom, id: RowKey.make('server-scale')})
-				]
-			: Array.empty<TimelineRow>()
-	return [
-		TimelineRow.cases.Scale.make({...whole, id: RowKey.make('scale')}),
-		...summary,
-		...serverDetail,
-		...pipe(
-			details,
-			Array.sortWith(Struct.get('server'), Order.flip(Order.Boolean)),
-			Array.flatMap(source => {
-				const zoomed = multi && source.server
-				return [
-					...(multi && !zoomed
-						? [TimelineRow.cases.Scale.make({...whole, id: RowKey.make(`scale:${source.id}`)})]
-						: []),
-					...Array.map(source.rows, row =>
-						TimelineRow.cases.Track.make({
-							app: source.app,
-							id: RowKey.make(SpanLocator.key(row.span)),
-							label: row.span.name,
-							ms: Duration.toMillis(row.span.durationMs),
-							side: source.side,
-							span: Option.some(row.span),
-							tracks: [Track.within(row.range, zoomed ? zoom : whole)]
-						})
-					)
-				]
-			})
-		)
-	] satisfies readonly TimelineRow[]
-}
-
-// The deepest step a span's name takes in; deeper spans line up with it, so a long chain of nested spans keeps its names in view.
-export const INDENT_LEVELS = 5
-
-// The server reports spans beyond the timeline read budget.
-export function omittedLabel(count: number) {
-	return `${countFormat.format(count)} more ${count === 1 ? 'span' : 'spans'} not drawn`
 }
 
 // A disclosure reads only its own span. The trace id scopes linked spans whose ids belong to another trace.

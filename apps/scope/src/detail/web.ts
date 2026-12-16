@@ -125,23 +125,17 @@ function overview(h: WebHost, screen: ScopeScreen) {
 
 function tracePage(h: WebHost, screen: ScopeScreen) {
 	const found = screen.detail
-	const heading = Option.getOrUndefined(screen.operationHeading)
-	const app = heading?.app ?? (found.state === 'ready' ? Option.getOrUndefined(found.app) : undefined)
 	return {
 		code: true,
 		content: () =>
 			found.state === 'ready' &&
 			list(h, {
 				key: found.traceId,
-				rows: [
-					figureSection(h, 'waterfall', '', spanChart(h, screen, found.traceId, found.chart)),
-					...logs(h, screen, found.logs)
-				]
+				rows: [figureSection(h, 'waterfall', '', spanChart(h, screen, found)), ...logs(h, screen, found.logs)]
 			}),
-		controls: [found.state === 'ready' && h.span.class('scope-when').children(Icon(h, 'clock', 14), found.age)],
-		lead: Predicate.isUndefined(app) ? undefined : appTile(h, app),
+		controls: [found.state === 'ready' && h.span.class('scope-when').children(found.count)],
 		read: screen.detailRead,
-		title: heading?.name ?? (found.state === 'ready' ? found.title : 'Trace')
+		title: 'Trace'
 	} satisfies ColumnOptions<never>
 }
 

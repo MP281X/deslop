@@ -266,7 +266,13 @@ function deleteControl(id: string) {
 }
 
 // A saved note: the whole row opens the saved article, its age under its title; a swipe or a long press deletes it, and the row waits in place until it goes.
-export function noteLink(screen: StashScreen, theme: Theme, note: ReturnType<typeof noteRow>, key: string) {
+export function noteLink(
+	screen: StashScreen,
+	theme: Theme,
+	note: ReturnType<typeof noteRow>,
+	key: string,
+	tag: TagName
+) {
 	const pending = Array.contains(screen.waiting, note.id)
 	return swipeRow<never>(system, {
 		actions: screen.canCapture ? [deleteControl(`remove:${note.id}`)] : [],
@@ -283,7 +289,7 @@ export function noteLink(screen: StashScreen, theme: Theme, note: ReturnType<typ
 				pending,
 				subtitle: note.line
 			},
-			el => screen.openArticle(el, 'buttonPress', note.id)
+			el => screen.openSource(el, 'buttonPress', note.id, tag)
 		),
 		id: key,
 		pending
@@ -345,14 +351,67 @@ export function unsentRow(screen: StashScreen, theme: Theme, share: ReturnType<t
 	})
 }
 
+export function highlighted(screen: StashScreen, theme: Theme, value: string, style: TextStyle, lines: number) {
+	const palette = iphonePalettes[theme.scheme]
+	const highlight = Modifier.cases.foregroundStyle.make({
+		style: theme.scheme === 'dark' ? palette.highlight : palette.warning
+	})
+	const base = style === 'footnote' ? [SECONDARY] : []
+	return system
+		.Text<never>()
+		.key(`${theme.scheme}:${screen.searchText}:${style}`)
+		.prop('modifiers', [
+			Modifier.cases.font.make({textStyle: Option.some(style)}),
+			...(theme.large ? [] : [Modifier.cases.lineLimit.make({limit: lines})])
+		])
+		.children(...Array.map(screen.matchText(value), run => text(run.text, run.match ? [highlight] : base)))
+}
+function resultRow(
+	screen: StashScreen,
+	theme: Theme,
+	note: ReturnType<typeof libraryRow>,
+	key: string,
+	options: {readonly mark: ReturnType<typeof noteMark>; readonly pending: boolean}
+) {
+	return system
+		.Stack<never>()
+		.key(key)
+		.prop('spacing', 10)
+		.prop('modifiers', [
+			Modifier.cases.rowAnchor.make({key}),
+			Modifier.cases.tag.make({tag: key}),
+			Modifier.cases.contentShape.make({shape: 'rectangle'}),
+			Modifier.cases.disabled.make({disabled: options.pending})
+		])
+		.children(
+			options.mark,
+			system
+				.Column<never>()
+				.prop('alignment', 'leading')
+				.prop('spacing', 2)
+				.children(
+					highlighted(screen, theme, note.title, 'body', 2),
+					highlighted(
+						screen,
+						theme,
+						`${String.isNonEmpty(note.byline) ? note.byline : note.mark.label} · ${note.day}`,
+						'footnote',
+						1
+					)
+				),
+			options.pending && system.Progress<never>()
+		)
+}
+
 const LEADING = Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
 // Keep the same leading space while a thumbnail loads, fails or has no picture.
 export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<typeof libraryRow>, layout: ColumnLayout) {
 	const key = note.status === 'ready' ? `save:${note.id}` : `${note.status}:${note.id}`
 	const pending = Array.contains(screen.waiting, note.id)
+	const result = Option.isSome(screen.home.results)
 	const options = {
 		id: key,
-		mark: noteMark(screen, note, {side: 32}),
+		mark: noteMark(screen, note, {side: result ? 40 : 32}),
 		name: note.title,
 		nameLines: 2,
 		pending,
@@ -365,7 +424,8 @@ export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<type
 			figures: stateLabel<never>(system, theme.scheme, note.indicator.state, note.indicator.label)
 		})
 	}
-	const action = layout.beside ? undefined : opensMark<never>(system, 'inside')
+	const action = layout.beside || note.status === 'failed' ? undefined : opensMark<never>(system, 'inside')
+	const label = result ? resultRow(screen, theme, note, key, options) : row<never>(system, theme, {...options, action})
 	const content =
 		note.status === 'failed'
 			? system
@@ -374,7 +434,7 @@ export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<type
 					.prop('spacing', 4)
 					.children(
 						Option.match(note.link, {
-							onNone: () => row<never>(system, theme, options),
+							onNone: () => label,
 							onSome: () =>
 								linkRow<never>(system, theme, {...options, opens: 'outside'}, el =>
 									screen.openNote(
@@ -391,7 +451,7 @@ export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<type
 						}),
 						failure(screen, theme, note)
 					)
-			: row<never>(system, theme, {...options, action})
+			: label
 	const actions = [
 		...(note.indicator?.state === 'error'
 			? [

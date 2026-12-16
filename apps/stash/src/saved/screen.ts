@@ -90,17 +90,19 @@ export function shownRead(model: Model) {
 
 // The tag whose page the detail pane shows: the one chosen, else with no save to show the one the feed changed last, so the open Duo's second screen is never empty.
 export function shownTag(model: Model) {
+	const parent = sourceTag(model.route)
+	if (Option.isSome(parent)) return parent
 	if (Option.isSome(shownArticle(model)) || feedPending(model)) return Option.none<TagName>()
 	return Option.orElse(tagOf(model.route), () => newestTag(valueOf(model.feed), valueOf(model.notes)))
 }
 
 // A different tag's page starts unread.
 export function showing(model: Model, next: Model) {
-	if (!Equal.equals(shownArticle(next), shownArticle(model))) {
-		return {...next, article: AsyncResult.initial(), page: AsyncResult.initial()} satisfies Model
-	}
-	if (Equal.equals(shownTag(next), shownTag(model))) return next
-	return {...next, page: AsyncResult.initial()} satisfies Model
+	const changed = Equal.equals(shownArticle(next), shownArticle(model))
+		? next
+		: {...next, article: AsyncResult.initial()}
+	if (Equal.equals(shownTag(next), shownTag(model))) return changed
+	return {...changed, excerpts: {}, expanded: {}, page: AsyncResult.initial()} satisfies Model
 }
 
 export function articleSearch(model: Model) {
@@ -111,9 +113,9 @@ export function articleSearch(model: Model) {
 	return {range: Option.some(rangeOf(model.route)), tag}
 }
 
-export function openArticle($: Component.Step<Model, Message, never>, id: NoteId) {
+export function openArticle($: Component.Step<Model, Message, never>, id: NoteId, tag = articleSearch($.model).tag) {
 	if (Option.contains(articleOf($.model.route), id)) return $.model
-	const route = StashRoute.Article({params: {id}, search: articleSearch($.model)})
+	const route = StashRoute.Article({params: {id}, search: {range: Option.some(rangeOf($.model.route)), tag}})
 	return $.run(navigation.issue('select', $.model.route, route))
 }
 

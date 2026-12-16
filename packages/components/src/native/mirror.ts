@@ -29,6 +29,7 @@ export type MirrorOptions = {
 	// Things by default.
 	readonly unit?: MirrorUnit | undefined
 	readonly up: readonly PlotPoint[]
+	readonly verticalGuide?: boolean
 }
 
 // The finger can inspect every slot; on a phone only alternate ticks fit under the plot.
@@ -57,6 +58,7 @@ export function MirrorChart<M>(options: MirrorOptions) {
 		.prop('label', options.label ?? '')
 		.prop('activity', options.activity ?? false)
 		.prop('history', options.history ?? false)
+		.prop('verticalGuide', options.verticalGuide ?? true)
 		.prop('line', options.line ?? false)
 		.prop('unit', options.unit ?? 'count')
 }
@@ -83,16 +85,27 @@ export function historyReference(midpoint: string, options: {readonly hidden?: b
 		])
 }
 
-export function historyPlot(points: readonly PlotPoint[], slots: number, midpoint: string) {
+export function historyPlot(
+	points: readonly PlotPoint[],
+	slots: number,
+	midpoint: string,
+	options: {readonly verticalGuide?: boolean} = {}
+) {
 	return system
 		.Stack<never>()
 		.prop('spacing', 8)
 		.prop('modifiers', [Modifier.cases.accessibilityHidden.make({hidden: true})])
 		.children(
-			MirrorChart<never>({down: [], history: true, readouts: [], slots, span: 'hour', ticks: [], up: points}).prop(
-				'modifiers',
-				[Modifier.cases.frame.make({height: Option.some(42), maxWidth: Option.some(Infinity)})]
-			),
+			MirrorChart<never>({
+				down: [],
+				history: true,
+				readouts: [],
+				slots,
+				span: 'hour',
+				ticks: [],
+				up: points,
+				...options
+			}).prop('modifiers', [Modifier.cases.frame.make({height: Option.some(42), maxWidth: Option.some(Infinity)})]),
 			historyReference(midpoint)
 		)
 }

@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, DateTime, Option, String, Struct} from 'effect'
+import {Array, Cause, DateTime, Option, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -28,9 +28,11 @@ import {
 	writing
 } from './screen.ts'
 import type {Model} from './screen.ts'
+import {matchText, savedMatches} from './shared.ts'
 
-import {NoteId, NoteItem, Page, TagItem, TagName} from '#notes/contract.ts'
+import {NoteId, NoteItem, Page, Rule, TagItem, TagName} from '#notes/contract.ts'
 import {libraryRow} from '#notes/screen.ts'
+import {ruleSections} from '#rules/screen.ts'
 import {reading, showing, shownArticle, shownTag} from '#saved/screen.ts'
 
 const ID = NoteId.make('00000000-0000-4000-8000-000000000001')
@@ -388,4 +390,75 @@ it('keeps the summary and selection through a dropped article read and recovers 
 		[prior.note.id, prior.note.description, recovered.note.id, recovered.note.description, recovered.body],
 		[ID, post.summary, ID, post.summary, '## Marseille']
 	)
+})
+
+it('highlights literal search terms and tag names without changing the saved spelling', () => {
+	const parts = matchText('c++ #performance lat latency')('C++ Performance · LATENCY latency')
+	assert.deepStrictEqual(pipe(parts, Array.filter(Struct.get('match')), Array.map(Struct.get('text'))), [
+		'C++',
+		'Performance',
+		'LATENCY',
+		'latency'
+	])
+	assert.strictEqual(pipe(parts, Array.map(Struct.get('text')), Array.join('')), 'C++ Performance · LATENCY latency')
+})
+
+it('searches offline summaries and requires every requested tag', () => {
+	const row = NoteItem.make({...note('ready'), summary: 'Lower latency', tags: [TRAVEL]})
+	assert.deepStrictEqual(savedMatches([row], '#travel LAT'), [row])
+	const accented = NoteItem.make(Struct.assign(row, {title: 'Café concatenate'}))
+	assert.deepStrictEqual(savedMatches([accented], 'cafe'), [accented])
+	assert.deepStrictEqual(savedMatches([accented], 'cat'), [])
+	assert.deepStrictEqual(matchText('cafe')('Café'), [{match: true, text: 'Café'}])
+	assert.deepStrictEqual(savedMatches([row], '#travel #other LAT'), [])
+})
+
+it('keeps the expanded rule page while reading its source and drops it on a different tag', () => {
+	const page = Page.make({definition: Option.none(), revision: 2, rules: [], tag: TRAVEL, updatedAt: Option.none()})
+	const parent = StashRoute.Tag({params: {tag: TRAVEL}, search: {}})
+	const model = {
+		...initialModel(parent),
+		excerpts: {[ID]: 'Words'},
+		expanded: {source: ID},
+		page: AsyncResult.success(page)
+	}
+	const opened = showing(model, {
+		...model,
+		route: StashRoute.Article({params: {id: ID}, search: {tag: Option.some(TRAVEL)}})
+	})
+	const returned = showing(opened, {...opened, route: parentOf(opened.route)})
+	assert.strictEqual(returned.page, model.page)
+	assert.deepStrictEqual(returned.expanded, model.expanded)
+	assert.deepStrictEqual(returned.excerpts, model.excerpts)
+	const another = showing(returned, {
+		...returned,
+		route: StashRoute.Tag({params: {tag: TagName.make('another')}, search: {}})
+	})
+	assert.deepStrictEqual(another.expanded, {})
+	assert.deepStrictEqual(another.excerpts, {})
+})
+
+it('expands one citation without expanding another rule that cites the same save', () => {
+	const savedNote = NoteItem.make({...note('ready'), tags: [TRAVEL]})
+	const page = Page.make({
+		definition: Option.none(),
+		revision: 1,
+		rules: Array.map(['First', 'Second'], heading => Rule.make({heading, notes: [ID], rule: 'Use the timetable'})),
+		tag: TRAVEL,
+		updatedAt: Option.none()
+	})
+	function citations(expanded: Model['expanded']) {
+		return Array.flatMap(
+			ruleSections(Option.some(page), [], [savedNote], TRAVEL, '24h', {
+				excerpts: {[ID]: 'A departure at noon.'},
+				expanded,
+				now: savedNote.createdAt
+			}).rest,
+			Struct.get('cited')
+		)
+	}
+	const second = Option.getOrThrow(Array.last(citations({})))
+	const opened = citations({[second.key]: ID})
+	assert.deepStrictEqual(Array.map(opened, Struct.get('expanded')), [false, true])
+	assert.strictEqual(Option.getOrThrow(Array.last(opened)).text, 'A departure at noon.')
 })

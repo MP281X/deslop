@@ -368,6 +368,60 @@ it.layer(
 	)
 
 	test.effect(
+		'a connection refreshes the same activity, restores the full route and ends after the final arrival',
+		Effect.fnUntraced(function* () {
+			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const standIn = yield* running(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
+			const journey = Effect.map(DateTime.now, now => {
+				const first = flightAt(now, ID, Option.none())
+				return [
+					Flight.make({
+						...Struct.pick(first, Struct.keys(Flight.fields)),
+						arrives: DateTime.addDuration(now, Duration.minutes(1)),
+						departs: DateTime.subtractDuration(now, Duration.minutes(45))
+					}),
+					Flight.make({
+						...Struct.pick(first, Struct.keys(Flight.fields)),
+						arrives: DateTime.addDuration(now, Duration.minutes(50)),
+						departs: DateTime.addDuration(now, Duration.minutes(20)),
+						from: first.to,
+						id: OTHER,
+						number: '791',
+						to: Schema.decodeSync(Place)({code: 'DUB', name: 'Dublin', timeZone: 'Europe/Dublin'})
+					})
+				]
+			})
+			yield* serve(
+				folder,
+				standIn.layer,
+				journey,
+				Effect.gen(function* () {
+					const activities = yield* Activities
+					const rounds = yield* Rounds
+					yield* registered
+					const runningHere = activities.running({bundle: 'xyz.mp281x.trips', phone: STARTER.phone})
+					const original = yield* runningHere
+					assert.strictEqual(original[0]?.props.steps[0]?.leg, 0)
+					yield* TestClock.adjust('1 minute')
+					yield* rounds.tick
+					const connected = yield* runningHere
+					assert.strictEqual(connected[0]?.channel, original[0]?.channel)
+					assert.strictEqual(connected[0]?.props.steps[0]?.leg, 1)
+					assert.deepStrictEqual(Array.map(connected[0]?.props.legs ?? [], Struct.get('to')), ['LHR', 'DUB'])
+					assert.strictEqual(MutableRef.get(standIn.created), 1)
+					const attempts = MutableRef.get(standIn.attempts)
+					yield* rounds.tick
+					assert.strictEqual(MutableRef.get(standIn.attempts), attempts)
+					yield* TestClock.adjust('64 minutes')
+					yield* rounds.tick
+					assert.deepStrictEqual(yield* runningHere, [])
+					assert.strictEqual(yield* Queue.take(standIn.asked), 'c1')
+				})
+			)
+		})
+	)
+
+	test.effect(
 		'a gate change rides the Live Activity once, without a separate notification on either phone',
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()

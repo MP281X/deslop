@@ -6,6 +6,7 @@ import UIKit
 final class PaneSplitProps: UIBaseViewProps {
   @Field var scopedSearch = false
   @Field var single = false
+  @Field var listWidth: Double = 300
   @Field var compactDetail = false
   // What each column shows, so a split mounted in this one's place resumes
   // only the columns that still show the same thing.
@@ -267,7 +268,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
           NavigationStack { list }
             // Regular-width search scopes extend beyond a narrow column.
             .environment(\.horizontalSizeClass, props.scopedSearch ? .compact : .regular)
-            .frame(width: stacked ? nil : (bent ? halfWidth : 300), height: stacked ? max(0, halfHeight) : nil)
+            .frame(width: stacked ? nil : (bent ? halfWidth : props.listWidth), height: stacked ? max(0, halfHeight) : nil)
           Divider()
           NavigationStack { detail }
         }

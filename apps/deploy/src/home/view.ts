@@ -1,8 +1,8 @@
-import {Array, Number, Option, Predicate, String, Struct, pipe} from 'effect'
+import {Array, Number, Option, Predicate, String, Struct} from 'effect'
 
 import {SLOTS, momentLabel} from '@deslop/components/board'
 import {percentOf} from '@deslop/components/format'
-import {colors} from '@deslop/components/tokens'
+import {colors, resourceInks} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import {historyAxis, historyPlot} from '@deslop/components/web/mirror'
@@ -22,22 +22,20 @@ import {
 	sortLabel,
 	subtree,
 	peakSlot,
-	peakTone,
-	ranked,
-	timeline
+	trackAxis
 } from './screen.ts'
 import type {Metric, Series} from './screen.ts'
 import type {App, Machine} from './web.ts'
 
 import type {AppId, ItemId} from '#inventory/contract.ts'
 import {RESTART_SYMBOL, cornerOf, processMark, rowLabel} from '#inventory/screen.ts'
-import {itemOwner} from '#inventory/shared.ts'
 import {cover} from '#inventory/web.ts'
-import {MACHINE, RESOURCE_SYMBOLS} from '#machine/screen.ts'
 import type {Board} from '#machine/screen.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 
-const SYMBOL = {cpu: RESOURCE_SYMBOLS.CPU, memory: RESOURCE_SYMBOLS.RAM} as const
+function ink(metric: Metric) {
+	return `light-dark(${resourceInks.light[metric]}, ${resourceInks.dark[metric]})`
+}
 
 type Readings = Record<Metric, Series>
 type Lane = Readings & {readonly app: App}
@@ -76,7 +74,7 @@ export function processIcon(h: WebHost, name: string, title = '') {
 		)
 }
 
-// Fixed 0–100% of real capacity, peak highlighted, gaps preserved.
+// Fixed 0–100% of real capacity, gaps preserved.
 function sparkline(
 	h: WebHost,
 	points: Series,
@@ -87,7 +85,7 @@ function sparkline(
 	const measured = Array.getSomes(points)
 	const read = Array.isReadonlyArrayNonEmpty(measured) && capacity > 0
 	const best = peakSlot(points, capacity)
-	const tone = Option.getOrUndefined(Option.map(best, found => peakTone(found.fraction)))
+
 	const name = options.label
 	const plot = plotPaths(points, Number.max(1, capacity))
 	const status = options.pending === true ? 'reading' : 'not read'
@@ -103,14 +101,15 @@ function sparkline(
 	return h.span
 		.key(metric)
 		.class('deploy-track design-history-plot')
+		.style({color: ink(metric)})
 		.attrs({
 			'aria-label': aria,
 			'data-empty': !read && options.pending !== true ? '' : undefined,
 			'data-metric': metric,
-			'data-peak-tone': tone,
 			'data-pending': options.pending === true ? '' : undefined,
 			'data-single': read && measured.length === 1 ? '' : undefined,
-			role: 'img'
+			role: 'img',
+			title: aria
 		})
 		.children(
 			read &&
@@ -129,19 +128,11 @@ function sparkline(
 								'stroke-linejoin': 'round',
 								'vector-effect': 'non-scaling-stroke'
 							})
-					),
-			Option.getOrUndefined(
-				Option.map(best, found =>
-					h.i
-						.class('deploy-peak')
-						.attr('aria-hidden', 'true')
-						.style({'--x': String.String((found.index + 0.5) / SLOTS), '--y': String.String(found.fraction)})
-				)
-			)
+					)
 		)
 }
 
-function sortButton(h: WebHost, screen: DeployScreen, metric: Metric) {
+function sortButton(h: WebHost, screen: DeployScreen, metric: Metric, axis: readonly string[]) {
 	const sorted = Option.filter(screen.sort, current => current.metric === metric)
 	const ascending = Option.exists(sorted, Struct.get('ascending'))
 	const aria = sortLabel(sorted, metric)
@@ -150,11 +141,9 @@ function sortButton(h: WebHost, screen: DeployScreen, metric: Metric) {
 			.key(metric)
 			.attrs({'aria-label': aria, 'data-selected': Option.isSome(sorted) ? '' : undefined, title: aria, type: 'button'})
 			.children(
-				Icon(h, SYMBOL[metric], 14),
-				h.span
-					.class('deploy-direction')
-					.attr('aria-hidden', 'true')
-					.children(ascending ? '↑' : '↓')
+				h.span.children(axis[0]),
+				Option.isSome(sorted) && h.span.attr('aria-hidden', 'true').children(ascending ? '↑' : '↓'),
+				h.span.children(axis[1])
 			),
 		'click',
 		metric
@@ -165,15 +154,29 @@ function reference(h: WebHost) {
 	return h.span.class('design-history-midpoint').attr('aria-hidden', 'true').children(CAPACITY_MIDPOINT)
 }
 
-function descendants(h: WebHost, board: Board, machine: Machine, proc: ReturnType<typeof subtree>) {
+function descendants(
+	h: WebHost,
+	screen: DeployScreen,
+	board: Board,
+	machine: Machine,
+	proc: ReturnType<typeof subtree>
+) {
 	return h.div.class('deploy-processes').children(
 		proc.error && h.div.class('deploy-message').attr('role', 'status').children('Process history incomplete'),
 		Array.map(proc.rows, entry => {
 			const label = entry.row.stopped ? `${entry.title} · Stopped` : entry.title
-			return h.div
+			return Option.match(entry.toggle, {
+				onNone: () => h.div,
+				onSome: id =>
+					screen.toggleRoot(
+						h.button.attrs({'aria-expanded': entry.expanded ? 'true' : 'false', type: 'button'}),
+						'click',
+						id
+					)
+			})
 				.key(entry.row.key)
 				.class('deploy-lane deploy-process')
-				.style({'--depth': String.String(Number.increment(entry.depth))})
+				.style({'--depth': String.String(entry.depth)})
 				.attrs({'data-stopped': entry.row.stopped ? '' : undefined})
 				.children(
 					h.span
@@ -189,6 +192,7 @@ function descendants(h: WebHost, board: Board, machine: Machine, proc: ReturnTyp
 									.children(Icon(h, 'stop', 12))
 						),
 					sparkline(h, entry.row.cpu, 100, 'cpu', {board, label: `${entry.title} CPU`, pending: proc.pending}),
+					reference(h),
 					sparkline(h, entry.row.memory, machine.memoryTotal, 'memory', {
 						board,
 						label: `${entry.title} RAM`,
@@ -210,28 +214,20 @@ function workload(h: WebHost, screen: DeployScreen, board: Board, machine: Machi
 			h.span.class('deploy-label').attr('title', row.app.title).children(row.app.title),
 			restartBadge(h, row.app.restarts)
 		)
-	const cpu = sparkline(h, row.cpu, 100, 'cpu', {board, label: `${row.app.title} CPU`})
-	const ram = sparkline(h, row.memory, machine.memoryTotal, 'memory', {board, label: `${row.app.title} RAM`})
-	if (row.app.section === 'Previews') {
-		return h.div
-			.key(row.app.id)
-			.class('deploy-workload')
-			.children(
-				h.div
-					.class('deploy-main')
-					.children(
-						previewLink(h, row.app)
-							.class('deploy-lane deploy-root-link')
-							.attr('aria-label', rowLabel(row.app))
-							.children(identity, cpu, ram, reference(h))
-					),
-				(proc.expanded || proc.error) && descendants(h, board, machine, proc)
-			)
-	}
+	const cpu = sparkline(h, row.cpu, 100, 'cpu', {
+		board,
+		label: `${row.app.title} CPU`,
+		pending: screen.history === 'pending'
+	})
+	const ram = sparkline(h, row.memory, machine.memoryTotal, 'memory', {
+		board,
+		label: `${row.app.title} RAM`,
+		pending: screen.history === 'pending'
+	})
 	const details = link(h, screen, row.app.id)
 	const expanded = proc.expanded ? 'true' : 'false'
 	const root = proc.hasChildren
-		? screen.toggleCollapse(
+		? screen.toggleRoot(
 				h.button
 					.class('deploy-lane deploy-root-link')
 					.attrs({
@@ -239,14 +235,14 @@ function workload(h: WebHost, screen: DeployScreen, board: Board, machine: Machi
 						'aria-label': `${proc.action} processes, ${rowLabel(row.app)}`,
 						type: 'button'
 					})
-					.children(identity, cpu, ram, reference(h)),
+					.children(identity, cpu, reference(h), ram, reference(h)),
 				'click',
 				proc.id
 			)
 		: details
 				.class('deploy-lane deploy-root-link')
 				.attr('aria-label', rowLabel(row.app))
-				.children(identity, cpu, ram, reference(h))
+				.children(identity, cpu, reference(h), ram, reference(h))
 	return h.div
 		.key(row.app.id)
 		.class('deploy-workload')
@@ -259,26 +255,21 @@ function workload(h: WebHost, screen: DeployScreen, board: Board, machine: Machi
 						.attrs({'aria-label': `${row.app.title} details`, title: `${row.app.title} details`})
 						.children(Icon(h, 'info.circle', 14))
 			),
-			(proc.expanded || proc.error) && descendants(h, board, machine, proc)
+			(proc.expanded || proc.error) && descendants(h, screen, board, machine, proc)
 		)
-}
-
-export function caption(h: WebHost, screen: DeployScreen, machine: Machine) {
-	return h.div.class('deploy-caption').children(
-		link(h, screen, MACHINE)
-			.attr('title', machine.name)
-			.children(Icon(h, 'server.rack', 16), h.span.children(machine.name)),
-		Option.getOrUndefined(Option.map(screen.age, age => h.span.attr('role', 'status').children(age)))
-	)
 }
 
 export function resourceBands(h: WebHost, board: Board, machine: Machine, id: Option.Option<AppId>) {
 	const bands = capacityBands(board, machine, id)
 	if (!hasReadings(bands)) return h.div.class('deploy-message').children('No readings in the last hour')
 	return h.div.class('deploy-detail-bands').children(
+		historyAxis(h, capacityAxis(board)),
 		...Array.map(bands, band => {
 			const best = peakSlot(band.points, band.capacity)
-			const points = capacityPoints(band, colors)
+			const points = capacityPoints(band, {
+				...colors,
+				progress: band.metric === 'storage' ? colors.ink2 : ink(band.metric)
+			})
 			const label = Option.match(best, {
 				onNone: () => `${band.note}, ${Array.isReadonlyArrayEmpty(points) ? 'not read' : 'idle'}`,
 				onSome: found =>
@@ -289,58 +280,42 @@ export function resourceBands(h: WebHost, board: Board, machine: Machine, id: Op
 				.class('deploy-band')
 				.attrs({'aria-label': label, role: 'img'})
 				.children(
-					h.span
-						.class('deploy-band-icon')
-						.attr('title', band.note)
-						.children(Icon(h, RESOURCE_SYMBOLS[band.note], 16)),
+					h.span.class('deploy-band-label').attr('title', band.note).children(band.note),
 					historyPlot(h, points, SLOTS, CAPACITY_MIDPOINT)
 				)
-		}),
-		historyAxis(h, capacityAxis(board))
+		})
 	)
 }
 
-function processAxis(h: WebHost, board: Board) {
-	const axis = capacityAxis(board)
+function processAxis(h: WebHost, screen: DeployScreen, board: Board) {
+	const axis = trackAxis(board, screen)
 	return h.div
 		.class('deploy-lane deploy-time')
-		.children(h.span.attr('aria-hidden', 'true'), historyAxis(h, axis), historyAxis(h, axis))
+		.children(
+			h.span.attr('aria-hidden', 'true'),
+			sortButton(h, screen, 'cpu', axis),
+			h.span,
+			sortButton(h, screen, 'memory', axis)
+		)
 }
 
-export function detailHistories(h: WebHost, screen: DeployScreen, history: Option.Option<Board>) {
+export function detailHistories(h: WebHost, screen: DeployScreen) {
 	const machine = Option.getOrUndefined(screen.machine)
-	const board = Option.getOrUndefined(history)
-	if (Predicate.isUndefined(screen.detail) || Predicate.isUndefined(board) || Predicate.isUndefined(machine)) return
-	const processes = subtree(board, screen.detail.item, {collapsed: [], sort: screen.sort, track: screen.track})
+	if (Predicate.isUndefined(screen.detail) || !screen.detail.charted || Predicate.isUndefined(machine)) return
+	const processes = subtree(screen.processBoard, screen.detail.item, screen, {detail: true})
 	if (!processes.hasChildren) return
 	return h.div
 		.class('deploy-monitor')
 		.children(
-			h.div
-				.class('deploy-lane deploy-sort')
-				.children(h.span.attr('aria-hidden', 'true'), Icon(h, SYMBOL.cpu, 14), Icon(h, SYMBOL.memory, 14)),
-			descendants(h, board, machine, processes),
-			processAxis(h, board)
+			processAxis(h, screen, screen.processBoard),
+			descendants(h, screen, screen.processBoard, machine, processes)
 		)
 }
 
 export function monitor(h: WebHost, screen: DeployScreen, machine: Machine, board: Board) {
-	const rows = pipe(
-		screen.list,
-		Array.filter(app => !app.job && app.item.kind !== 'port'),
-		Array.map(app => ({...timeline(board, Option.some(itemOwner(app.item))), app}))
-	)
+	if (Array.isReadonlyArrayEmpty(screen.workloads)) return
 	return h.div.class('deploy-monitor').children(
-		resourceBands(h, board, machine, Option.none()),
-		Array.isReadonlyArrayNonEmpty(rows) &&
-			h.div
-				.class('deploy-lane deploy-sort')
-				.children(h.span.attr('aria-hidden', 'true'), sortButton(h, screen, 'cpu'), sortButton(h, screen, 'memory')),
-		pipe(
-			screen.sort,
-			Option.match({onNone: () => rows, onSome: sort => ranked(rows, sort)}),
-			Array.map(row => workload(h, screen, board, machine, row))
-		),
-		Array.isReadonlyArrayNonEmpty(rows) && processAxis(h, board)
+		processAxis(h, screen, board),
+		Array.map(screen.workloads, row => workload(h, screen, board, machine, row))
 	)
 }

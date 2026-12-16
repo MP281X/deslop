@@ -47,7 +47,7 @@ export const GatewayRoute = Route.union({
 
 export const isHome = GatewayRoute.isAnyOf(['Home'])
 
-export const REQUEST_WINDOW = '1h' satisfies TimeFrame
+export const REQUEST_WINDOW = '24h' satisfies TimeFrame
 
 export function isDetail(route: GatewayRoute) {
 	return (

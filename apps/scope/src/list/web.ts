@@ -4,6 +4,7 @@ import {inZone} from '@deslop/components/format'
 import '@deslop/components/web/scope.css'
 import type {SymbolName} from '@deslop/components/model'
 import {PaneRead} from '@deslop/components/panes'
+import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import type {RowLink} from '@deslop/components/web/menu'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -128,6 +129,27 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	if (filter.mode === 'logs') return list(h, {key: 'home', rows: logResults(h, screen, filter)})
 	if (filter.mode === 'metrics') return metricResults(h, screen, filter)
+	if (Predicate.isNotUndefined(screen.sidebar)) {
+		return list(h, {
+			key: 'operations',
+			rows: Array.map(screen.sidebar.rows, item =>
+				Row.Root(h, {key: item.id}).children(
+					Row.Content(h, {
+						current: Option.contains(screen.selection.id, item.id),
+						label: `${item.name}, ${item.state.label}, ${item.time}`,
+						target: {
+							href: screen.links.operation(item.key),
+							open: link => screen.openOperation(link, ROW_OPEN, item.key)
+						}
+					}).children(
+						Icon(h, item.state.symbol, 14, Option.some(colors[item.state.tone])),
+						Row.Title(h, {text: item.name, wrap: true}),
+						Row.Value(h, {text: item.time})
+					)
+				)
+			)
+		}).class('scope-operations')
+	}
 	return list(h, {
 		key: 'home',
 		rows: [

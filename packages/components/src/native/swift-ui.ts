@@ -37,6 +37,7 @@ export const Touches = Schema.Literals(['auto', 'box-none'])
 type RemoteImageEncoded = {
 	readonly fill?: boolean
 	readonly progress?: boolean
+	readonly scan?: boolean
 	readonly template?: boolean
 	readonly url?: string
 }
@@ -158,7 +159,7 @@ export const system = {
 	sourceImage<M>(
 		source: string,
 		modifiers: readonly Modifier[],
-		options: {readonly fill?: boolean; readonly progress?: boolean} = {}
+		options: {readonly fill?: boolean; readonly progress?: boolean; readonly scan?: boolean} = {}
 	) {
 		const fill = options.fill === true
 		if (Option.isNone(String.match(source, /^data:/iu))) {
@@ -167,6 +168,7 @@ export const system = {
 				.prop('template', false)
 				.prop('fill', fill)
 				.prop('progress', options.progress === true)
+				.prop('scan', options.scan === true)
 				.prop('modifiers', modifiers)
 		}
 		return image<M>()

@@ -11,6 +11,7 @@ import type {ColumnOptions} from '@deslop/components/web/split'
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
+import type {TagName} from '#notes/contract.ts'
 import {READING, READ_AGAIN, type libraryRow} from '#notes/screen.ts'
 import {inlineRuns, markdownBlocks} from '#notes/shared.ts'
 import {image, tagPill, thumbnail} from '#notes/web.ts'
@@ -33,30 +34,62 @@ function retry(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryR
 }
 
 // The save's own page beside the list, opened in place by a plain click.
-export function opens(screen: StashScreen, note: Pick<ReturnType<typeof libraryRow>, 'id'>) {
+export function opens(
+	screen: StashScreen,
+	note: Pick<ReturnType<typeof libraryRow>, 'id'>,
+	tag: Option.Option<TagName> = Option.none()
+) {
 	return {
-		href: StashRoute.Article.href({params: {id: note.id}, search: screen.source}),
-		open: (link: ReturnType<typeof RowLink<never>>) => screen.openArticle(link, ROW_OPEN, note.id)
+		href: StashRoute.Article.href({
+			params: {id: note.id},
+			search: Option.isNone(tag) ? screen.source : {...screen.source, tag}
+		}),
+		open: (link: ReturnType<typeof RowLink<never>>) =>
+			Option.match(tag, {
+				onNone: () => screen.openArticle(link, ROW_OPEN, note.id),
+				onSome: from => screen.openSource(link, ROW_OPEN, note.id, from)
+			})
 	}
 }
 
+function highlighted(h: WebHost, screen: StashScreen, value: string) {
+	return Array.map(screen.matchText(value), (run, index) =>
+		run.match ? h.mark.key(`${index}`).class('stash-match').children(run.text) : run.text
+	)
+}
+
+export function matchTitle(h: WebHost, screen: StashScreen, value: string) {
+	return h.span
+		.class('design-row-title')
+		.attr('title', value)
+		.children(highlighted(h, screen, value))
+}
+
 // A save in the list: its picture or, without one, its source's mark at the same size, so every row starts on one edge; then its title, and who posted it with its state at the line's end, so the title keeps the row's width. The open save explains a failed read.
-export function entry(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryRow>) {
+export function entry(
+	h: WebHost,
+	screen: StashScreen,
+	note: ReturnType<typeof libraryRow>,
+	tag: Option.Option<TagName> = Option.none()
+) {
+	const result = Option.isNone(tag) && Option.isSome(screen.home.results)
+	const label = String.isNonEmpty(note.byline) ? note.byline : note.mark.label
 	const current = Option.exists(screen.article, shown => shown.note.id === note.id)
 	const inReader = current && screen.articleOpen
 	return Row.Root(h, {busy: Array.contains(screen.waiting, note.id), key: note.id})
 		.class('stash-row')
+		.attr('data-result', result ? '' : undefined)
 		.children(
-			Row.Content(h, {current, target: opens(screen, note)}).children(
+			Row.Content(h, {current, target: opens(screen, note, tag)}).children(
 				thumbnail(h, screen, note),
 				Row.Labels(h).children(
-					Row.Title(h, {text: note.title}),
+					result ? matchTitle(h, screen, note.title) : Row.Title(h, {text: note.title}),
 					!inReader && note.status === 'failed' && Row.Line(h, {wrap: true}).children(note.line),
 
 					Row.Line(h)
 						.class('stash-byline')
 						.children(
-							h.span.children(String.isNonEmpty(note.byline) ? note.byline : note.mark.label),
+							h.span.children(result ? highlighted(h, screen, `${label} · ${note.day}`) : label),
 							!inReader && (Predicate.isNotUndefined(note.indicator) || Array.contains(screen.waiting, note.id))
 								? state(h, screen, note)
 								: undefined

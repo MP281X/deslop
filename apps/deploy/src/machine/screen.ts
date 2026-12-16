@@ -33,7 +33,6 @@ export const MACHINE = ItemId.make('machine')
 
 export type Resource = typeof Resource.Type
 export const Resource = Schema.Literals(['CPU', 'RAM', 'Disk used'])
-export const RESOURCE_SYMBOLS = {CPU: 'cpu', 'Disk used': 'internaldrive', RAM: 'memorychip'} as const
 // High utilization turns amber; near capacity turns red.
 export const HIGH_LOAD = 0.75
 export const NEARLY_FULL = 0.9

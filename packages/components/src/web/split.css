@@ -1132,6 +1132,8 @@
 }
 
 .split-leaf {
+	container-type: size;
+	overflow: clip;
 	display: grid;
 	grid-row: 1;
 	min-width: 0;

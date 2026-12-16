@@ -9,8 +9,8 @@ import {DeployRoute, isDetail, scopePath} from '#reads'
 
 import {ItemId} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
-import {accessLabel, host, shown, reasonOf, itemStatus, problemOf} from '#inventory/screen.ts'
-import {historyApp, ownerOf, workloadName} from '#inventory/shared.ts'
+import {accessLabel, host, shown, reasonOf, itemStatus, problemOf, workloadTitle} from '#inventory/screen.ts'
+import {historyApp, ownerOf} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
 import type {Sample} from '#metrics/contract.ts'
 import {appCpu, restartReason} from '#metrics/screen.ts'
@@ -162,7 +162,7 @@ export function appDetail(
 		}),
 		hourProblem: problems.hour ? Option.some('Couldn’t read the last hour') : Option.none(),
 		item: row.item,
-		name: workloadName(row.item),
+		name: workloadTitle(row.item),
 		// Device copies contain restarts but no process history.
 		processDays,
 		processHour: isSavedRead(read) ? Option.none() : app,

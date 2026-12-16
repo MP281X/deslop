@@ -1,5 +1,18 @@
 import type {DateTime} from 'effect'
-import {Array, Cause, Filter, Function, Option, Predicate, Schema, SchemaGetter, Struct, Tuple, pipe} from 'effect'
+import {
+	Array,
+	Cause,
+	Filter,
+	Function,
+	Option,
+	Predicate,
+	Schema,
+	SchemaGetter,
+	String,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -119,7 +132,9 @@ function personRow(person: ListedPerson, now: DateTime.Utc) {
 		id: person.id,
 		// Up to two initials, such as `NV` for Nora Vance, where they have no picture.
 		mark: {initial: ListedPerson.initials(person), url: Option.none<string>()},
+		name: person.name,
 		role: person.role,
+		source: String.startsWith(person.id, 'github:') ? 'GitHub' : 'Tailnet',
 		waiting
 	}
 }
@@ -148,7 +163,7 @@ export function peopleRows(people: readonly ListedPerson[], now: DateTime.Utc) {
 	return Array.map(people, person => personRow(person, now))
 }
 
-// A waiting person has an answer menu instead of opening a member page.
+// Keep requests separate from members without changing the order Auth returned.
 export function peopleGroups(people: readonly AuthRow[]) {
 	const [waiting, members] = Array.partition(
 		people,

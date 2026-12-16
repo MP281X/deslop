@@ -132,8 +132,11 @@ struct MirrorChart: View {
           let y = plotY(bar, raw: upRaw, axis: upFit)
           if line {
             // Each missing slot starts a new series, leaving a gap in the line.
+            AreaMark(x: .value("Time", bar.x), yStart: .value("Base", 0), yEnd: .value("Up", y), series: .value("Run", Int(bar.x) - index))
+              .foregroundStyle(bar.color.opacity(0.12))
             LineMark(x: .value("Time", bar.x), y: .value("Up", y), series: .value("Run", Int(bar.x) - index))
               .foregroundStyle(bar.color)
+              .lineStyle(StrokeStyle(lineWidth: 1.5, lineJoin: .round))
             if (index == 0 || up[index - 1].x < bar.x - 1) && (index + 1 == up.count || up[index + 1].x > bar.x + 1) {
               PointMark(x: .value("Time", bar.x), y: .value("Up", y))
                 .foregroundStyle(bar.color)

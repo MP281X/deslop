@@ -13,7 +13,6 @@ import {
 	ActOnShare,
 	CheckDistance,
 	CloseTrip,
-	DownloadDocument,
 	FlightsReadFailure,
 	OpenDocument,
 	OpenUrl,
@@ -32,7 +31,7 @@ import {titleOf} from '#flights/shared.ts'
 import {
 	LocalBoard,
 	TripsRoute,
-	dayRoute,
+	legRoute,
 	flightDisappeared,
 	hasFlight,
 	home,
@@ -73,9 +72,10 @@ export const Model = Schema.Struct({
 	board: BoardRead,
 	copy: Schema.OptionFromUndefinedOr(LocalBoard),
 	copyReady: Schema.Boolean,
+	detailVisible: Schema.Boolean,
+	details: Schema.Boolean,
 	dialog: Schema.OptionFromUndefinedOr(Dialog),
-	// Ticket currently being downloaded for offline use, so the row or menu can show progress.
-	downloadingDocument: Schema.OptionFromUndefinedOr(DocumentId),
+	document: Schema.OptionFromUndefinedOr(DocumentId),
 	error: Schema.OptionFromUndefinedOr(Schema.String),
 	// Legs whose intermediate stops are expanded in the timeline; preserved across folds.
 	expandedStops: Schema.Array(FlightId),
@@ -108,9 +108,9 @@ export const Message = UiSchema.TaggedEnum({
 	// The delete a row's question confirmed, named by its leg, so it holds whichever of the dialog's close and this arrives first.
 	ConfirmedDelete: {id: FlightId},
 	Deleted: {error: Schema.OptionFromUndefinedOr(WriteCause), saved: Schema.Boolean},
-	DocumentDownloaded: {error: Schema.OptionFromUndefinedOr(WriteCause), id: DocumentId},
+	DetailVisible: {visible: Schema.Boolean},
+	Details: {flightId: FlightId},
 	DocumentOpened: {error: Schema.OptionFromUndefinedOr(WriteCause), id: DocumentId},
-	DownloadDocument: {id: DocumentId},
 	DropShare: {id: ShareId},
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
 	OpenDocument: {id: DocumentId},
@@ -123,7 +123,7 @@ export const Message = UiSchema.TaggedEnum({
 	RetryShare: {id: ShareId},
 	Route: {route: TripsRoute},
 	SavedDocuments: {ids: Schema.Array(DocumentId)},
-	Select: {id: FlightId},
+	Select: {document: Schema.Option(DocumentId), id: FlightId},
 	Shares: {settled: SettledShares},
 	ShowList: {},
 	TogglePast: {open: Schema.Boolean},
@@ -150,8 +150,10 @@ export const definition = Component.define({
 			...model,
 			copy: Option.none(),
 			copyReady: false,
+			detailVisible: false,
+			details: false,
 			dialog: Option.none(),
-			downloadingDocument: Option.none(),
+			document: Option.none(),
 			openingDocument: Option.none(),
 			reachable: true
 		}) satisfies Model
@@ -169,6 +171,13 @@ function openFailure(error: WriteFailure) {
 	return Message.Reported({error: Cause.fail(error)})
 }
 
+function openWallet(id: DocumentId) {
+	return Command.match(OpenDocument.make({id}), {
+		onFailure: error => Message.DocumentOpened({error: Option.some(Cause.fail(error)), id}),
+		onSuccess: () => Message.DocumentOpened({error: Option.none(), id})
+	})
+}
+
 export const update = {
 	Account: ($, message) => {
 		if (Equal.equals(ownerOf($.model.account), ownerOf(message.result))) {
@@ -177,8 +186,9 @@ export const update = {
 		return $.evolve({
 			account: message.result,
 			board: AsyncResult.initial(),
+			details: false,
 			dialog: Option.none(),
-			downloadingDocument: Option.none(),
+			document: Option.none(),
 			expandedStops: [],
 			openingDocument: Option.none(),
 			pastOpen: Option.none(),
@@ -257,19 +267,10 @@ export const update = {
 					})
 			})
 		),
-	DocumentDownloaded: ($, message) => {
-		const cleared = Option.contains($.model.downloadingDocument, message.id)
-			? Option.none<DocumentId>()
-			: $.model.downloadingDocument
-		return Option.match(message.error, {
-			onNone: () => $.evolve({downloadingDocument: cleared, writes: Writes.after($.model.writes, 'success')}),
-			onSome: error =>
-				$.evolve({
-					downloadingDocument: cleared,
-					error: Option.some(writeProblem(error)),
-					writes: Writes.after($.model.writes, 'error')
-				})
-		})
+	DetailVisible: ($, message) => $.evolve({detailVisible: message.visible}),
+	Details: ($, message) => {
+		const step = $.evolve({details: !$.model.details})
+		return isOpen($.model.route) ? step : step.run(navigateTo($.model.route, legRoute(message.flightId)))
 	},
 	DocumentOpened: ($, message) => {
 		const cleared = Option.contains($.model.openingDocument, message.id)
@@ -280,13 +281,6 @@ export const update = {
 			onSome: error => $.evolve({error: Option.some(writeProblem(error)), openingDocument: cleared})
 		})
 	},
-	DownloadDocument: ($, message) =>
-		$.evolve({downloadingDocument: Option.some(message.id), error: Option.none()}).run(
-			Command.match(DownloadDocument.make({id: message.id}), {
-				onFailure: error => Message.DocumentDownloaded({error: Option.some(Cause.fail(error)), id: message.id}),
-				onSuccess: () => Message.DocumentDownloaded({error: Option.none(), id: message.id})
-			})
-		),
 	DropShare: ($, message) => $.run(actOnShare(ShareAction.cases.Drop.make({id: message.id}))),
 	GateExpired: ($, message) =>
 		$.evolve({
@@ -298,12 +292,7 @@ export const update = {
 			)
 		}),
 	OpenDocument: ($, message) =>
-		$.evolve({error: Option.none(), openingDocument: Option.some(message.id)}).run(
-			Command.match(OpenDocument.make({id: message.id}), {
-				onFailure: error => Message.DocumentOpened({error: Option.some(Cause.fail(error)), id: message.id}),
-				onSuccess: () => Message.DocumentOpened({error: Option.none(), id: message.id})
-			})
-		),
+		$.evolve({error: Option.none(), openingDocument: Option.some(message.id)}).run(openWallet(message.id)),
 	OpenUrl: ($, message) =>
 		$.run(Command.match(OpenUrl.make({url: message.url}), {onFailure: openFailure, onSuccess: () => Component.noop})),
 	OpenedDelete: ($, message) => {
@@ -341,6 +330,8 @@ export const update = {
 		slide(
 			$.evolve({
 				...(Option.exists($.model.dialog, Dialog.isAnyOf(['Failure'])) && {dialog: Option.none()}),
+				...(isOpen($.model.route) &&
+					!Equal.equals(targetOf($.model.route), targetOf(message.route)) && {details: false, document: Option.none()}),
 				route: message.route
 			}),
 			isOpen,
@@ -348,7 +339,35 @@ export const update = {
 			message.route
 		),
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
-	Select: ($, message) => $.run(navigateTo($.model.route, dayRoute(message.id))),
+	Select: ($, message) => {
+		const selected = $.evolve({details: false, document: message.document})
+		const step =
+			TripsRoute.isAnyOf(['Leg'])($.model.route) && Option.contains(targetOf($.model.route), message.id)
+				? selected
+				: selected.run(navigateTo($.model.route, legRoute(message.id)))
+		const read = shownBoard($.model)
+		return pipe(
+			read.snapshot,
+			Option.map(board =>
+				Array.filter(
+					board.documents,
+					doc =>
+						doc.flightId === message.id &&
+						(Option.isNone(message.document) || Option.contains(message.document, doc.id))
+				)
+			),
+			Option.filter(documents => documents.length === 1),
+			Option.flatMap(Array.head),
+			Option.filter(
+				doc =>
+					doc.mime === 'application/vnd.apple.pkpass' && (!read.local || Array.contains($.model.savedDocuments, doc.id))
+			),
+			Option.match({
+				onNone: () => step,
+				onSome: doc => step.evolve({openingDocument: Option.some(doc.id)}).run(openWallet(doc.id))
+			})
+		)
+	},
 	// A share the server took is a finished write, and so is one that newly failed.
 	Shares: ($, message) => {
 		const failed = Array.filter(

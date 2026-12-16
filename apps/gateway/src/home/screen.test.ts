@@ -15,6 +15,7 @@ import {GatewayRoute} from '#reads'
 import {homeOf, requestBoard, sectionOfRoute, sections, sessionBars, totalOf} from './screen.ts'
 
 import {Writes} from '#identity/screen.ts'
+import {endable} from '#sessions/screen.ts'
 
 const HOUR = 3_600_000
 const MINUTE = 60_000
@@ -62,6 +63,7 @@ function modelOf(sessions: readonly ListedSession[], requests: AsyncResult.Async
 		endFailed: Option.none(),
 		endPending: HashSet.empty(),
 		ending: Option.none(),
+		expanded: Option.none(),
 		keyBusy: false,
 		keyDraft: Option.none(),
 		keyError: Option.none(),
@@ -204,7 +206,7 @@ it('distinguishes a known sign-in from recorded requests, and a quiet browser fr
 
 it('draws each section once its own reads arrive, and says where one could not be read', () => {
 	const waiting = homeOf(modelOf([phone], AsyncResult.initial()), now, Option.some(viewer))
-	assert.deepStrictEqual(waiting.sectionReads.sessions, LOADING)
+	assert.deepStrictEqual(waiting.sectionReads.sessions, READY)
 	assert.deepStrictEqual(
 		homeOf(modelOf([phone], AsyncResult.success([])), now, Option.some(viewer)).sectionReads.sessions,
 		READY
@@ -243,11 +245,16 @@ it('draws each section once its own reads arrive, and says where one could not b
 it('keeps the rows of a read that failed to refresh and says the figures may be out of date', () => {
 	const stale = AsyncResult.failure(
 		Cause.fail(AuthError.make({message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})})),
-		{previousSuccess: Option.some(AsyncResult.success([]))}
+		{previousSuccess: Option.some(AsyncResult.success([sent('phone', 1, 25, 0)]))}
 	)
-	const home = homeOf({...modelOf([phone], AsyncResult.success([])), requests: stale}, now, Option.some(viewer))
+	const home = homeOf(
+		{...modelOf([phone], AsyncResult.success([])), expanded: Option.some(phone.id), requests: stale},
+		now,
+		Option.some(viewer)
+	)
 	assert.deepStrictEqual(home.sectionReads.sessions, READY)
 	assert.deepStrictEqual(home.stale, Option.some('Couldn’t refresh requests'))
+	assert.isFalse(Option.getOrThrow(home.activity).chart)
 	assert.isTrue(Option.isNone(homeOf(modelOf([phone], AsyncResult.success([])), now, Option.some(viewer)).stale))
 })
 
@@ -283,4 +290,26 @@ it('keeps host and IP rows without inventing counts when activity is unavailable
 			['10.0.0.1', []]
 		]
 	)
+})
+
+it('allows ending only a live session that is neither current nor pending', () => {
+	const current = ListedSession.make(Struct.assign(phone, {current: true}))
+	const sessions = AsyncResult.success([current, mac])
+	const board = boardOf([current, mac], [], '24h', now)
+	assert.strictEqual(board.rows[0]?.title, 'This iPhone')
+	assert.strictEqual(board.rows[0]?.subtitle, 'Safari · Here')
+	assert.strictEqual(board.rows[1]?.title, 'Mac')
+	assert.isTrue(Option.isNone(endable(sessions, HashSet.empty(), current.id)))
+	assert.isTrue(Option.isNone(endable(sessions, HashSet.make(mac.id), mac.id)))
+	assert.deepStrictEqual(endable(sessions, HashSet.empty(), mac.id), Option.some(mac))
+})
+
+it('only reports a chart for the expanded session with recorded activity', () => {
+	const model = modelOf([phone, mac], AsyncResult.success([sent('phone', 12, 4, 1)]))
+	function home(expanded: Option.Option<SessionId>) {
+		return homeOf({...model, expanded}, now, Option.some(viewer))
+	}
+	assert.isTrue(Option.isNone(home(Option.none()).activity))
+	assert.isFalse(Option.getOrThrow(home(Option.some(mac.id)).activity).chart)
+	assert.isTrue(Option.getOrThrow(home(Option.some(phone.id)).activity).chart)
 })

@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, String, Struct, pipe} from 'effect'
+import {Array, Function, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
 import type {SFSymbol} from '@deslop/components/model'
@@ -17,8 +17,9 @@ import type {TripsScreen} from '#app'
 
 import type {TripDetail} from './screen.ts'
 
-import {ticketButton} from '#home/iphone.ts'
+import {detailAction, ticketActions} from '#home/screen.ts'
 import type {Leg} from '#itinerary/screen.ts'
+import {ticketContent} from '#tickets/iphone.ts'
 import {Dialog} from '#workspace/screen.ts'
 
 const TIME_WIDTH = 68
@@ -301,7 +302,7 @@ function passList(screen: TripsScreen, theme: Theme, pass: TripDetail) {
 	})
 }
 
-export function detail(screen: TripsScreen, theme: Theme, layout: {readonly beside: boolean}) {
+export function detail(screen: TripsScreen, theme: Theme) {
 	return Option.match(screen.board, {
 		onNone: () =>
 			({
@@ -317,11 +318,21 @@ export function detail(screen: TripsScreen, theme: Theme, layout: {readonly besi
 			}) satisfies ColumnOptions<never>,
 		onSome: pass =>
 			({
-				accessory: !layout.beside && ticketButton(screen, pass.documents, pass.title),
-				content: () => passList(screen, theme, pass),
+				content: () => (screen.details ? passList(screen, theme, pass) : ticketContent(screen)),
 				place: screen.detailPlace,
 				read: READY,
-				title: layout.beside ? '' : pass.title
+				subtitle: !screen.details && Option.exists(screen.ticket, Struct.get('saved')) ? 'Saved offline' : undefined,
+				title: screen.details
+					? pass.title
+					: Option.match(screen.ticket, {onNone: Function.constant('Choose a ticket'), onSome: doc => doc.label}),
+				titleMenu:
+					!screen.details && screen.tickets.length > 1 && Option.isSome(screen.ticket)
+						? {choose: screen.legAction, items: ticketActions(screen)}
+						: undefined,
+				toolbar: {
+					actions: Array.isReadonlyArrayNonEmpty(screen.tickets) ? [detailAction(screen)] : [],
+					choose: screen.legAction
+				}
 			}) satisfies ColumnOptions<never>
 	})
 }

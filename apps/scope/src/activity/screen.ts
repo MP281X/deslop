@@ -22,7 +22,7 @@ export function readsOnRoute(model: Model, route: ScopeRoute) {
 export function subscriptionsOf(model: Model, now: DateTime.Utc) {
 	const traced = traceReadsOf(model)
 	const trace = Option.getOrUndefined(
-		Option.map(traced.id, id => TimelineQuery.make({id, span: traced.selected.pickedSpan}))
+		Option.map(traced.id, id => TimelineQuery.make({id, page: model.tracePageIndex, span: traced.selected.pickedSpan}))
 	)
 	const watching = Predicate.isNotUndefined(routeDepth(model.route))
 	const first = hourFirst(model, now)
@@ -83,11 +83,14 @@ export function subscriptionsOf(model: Model, now: DateTime.Utc) {
 			})
 		),
 		Predicate.isNotUndefined(trace) &&
-			Subscription.make('Scope/Trace', [trace.id, ...Option.toArray(Option.map(trace.span, SpanLocator.key))], () =>
-				observeRead(
-					ScopeReads.useSync(reads => reads.trace(trace)),
-					result => Message.TraceRead({query: trace, result})
-				)
+			Subscription.make(
+				'Scope/Trace',
+				[trace.id, trace.page, ...Option.toArray(Option.map(trace.span, SpanLocator.key))],
+				() =>
+					observeRead(
+						ScopeReads.useSync(reads => reads.trace(trace)),
+						result => Message.TraceRead({query: trace, result})
+					)
 			),
 		Router.subscription(ScopeRoute, model.route, route => Message.Route({route}))
 	]

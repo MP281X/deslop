@@ -106,8 +106,8 @@ it.layer(layer)(test =>
 				...records,
 				endTimeUnixNano: '4000000',
 				links: [],
-				name: 'work',
-				parentSpanId: SPAN,
+				name: index === TIMELINE_SPANS ? 'nested' : 'work',
+				parentSpanId: index === TIMELINE_SPANS ? SpanId.make('0000000000000001') : SPAN,
 				spanId: SpanId.make(String.padStart(`${Number.increment(index)}`, 16, '0')),
 				startTimeUnixNano: '3000000'
 			}))
@@ -146,6 +146,19 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(read.trace.failure, Option.some(failure))
 			assert.isTrue(Array.some(read.trace.spans, span => SpanLocator.same(span, pick)))
 			assert.isTrue(Array.some(read.trace.spans, span => span.name === 'linked' && span.depth === 1))
+			assert.strictEqual(read.pages, 2)
+			const next = Option.getOrThrow(
+				yield* Stream.runHead(telemetry.watchTrace(TimelineQuery.make({id: ID, page: 1, span: Option.some(pick)})))
+			)
+			if (!TraceRead.isAnyOf(['Present'])(next)) return assert.fail('Missing second page')
+			assert.strictEqual(next.page, 1)
+			assert.isTrue(Array.some(next.trace.spans, span => span.name === 'nested' && span.depth === 2))
+			assert.deepStrictEqual(next.trace.durationMs, read.trace.durationMs)
+			assert.isTrue(Array.some(next.trace.spans, span => SpanLocator.same(span, pick)))
+			assert.strictEqual(
+				Array.dedupe(Array.map([...read.trace.spans, ...next.trace.spans], SpanLocator.key)).length,
+				rows.length
+			)
 			const summary = yield* telemetry.readTimeline(ID, {slowest: true})
 			assert.isTrue(Array.some(summary.tree.spans, span => span.name === 'slow' && span.depth === 1))
 		})

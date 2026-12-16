@@ -6,7 +6,7 @@ import {Model} from 'effect/schema'
 import {RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {DurationFromMinutes, FlightId, FlightPhase} from '#flights/contract.ts'
+import {absent, DurationFromMinutes, FlightId, FlightPhase} from '#flights/contract.ts'
 import {Device, PhoneId, PushBundle, PushError} from '#push/contract.ts'
 
 // The symbols a step is drawn with, white on the Live Activity and in the day's list.
@@ -23,18 +23,22 @@ export const Glyph = Schema.Literals([
 	'train.side.front.car'
 ])
 
-// What the day's one Live Activity shows: the current leg and upcoming connections that fit, their steps and a progress line. The phone picks the step whose moment is next and counts down to it, so the countdown and the line keep running offline; an update only changes times, gates, platforms and problems. ActivityKit allows 4 KB per update.
+// What the day's one Live Activity shows: the whole route and as many upcoming countdowns as fit. The phone picks the step whose moment is next and counts down to it, so the countdown and the line keep running offline; an update only changes times, gates, platforms and problems. ActivityKit allows 4 KB per update.
 export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: unique symbol}>('trips/ActivityProps')({
 	delay: DurationFromMinutes,
 	// Once every step passed: how the day ended.
 	done: Schema.Struct({glyph: Glyph, verb: Schema.String}),
 	freshUntil: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
 	gate: Schema.OptionFromOptionalKey(Schema.String),
+	// A report still has this leg underway after its expected arrival. Wait for news before handing over.
+	held: absent(Schema.Int),
 	// Where each leg leaves from and arrives, at what time, and its service.
 	legs: Schema.Array(
 		Schema.Struct({
 			arrives: Schema.String,
+			arrivesChanged: Schema.OptionFromOptionalKey(Schema.Boolean),
 			departs: Schema.String,
+			departsChanged: Schema.OptionFromOptionalKey(Schema.Boolean),
 			from: Schema.String,
 			glyph: Glyph,
 			position: Schema.OptionFromOptionalKey(Schema.String),
@@ -66,6 +70,8 @@ export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: 
 			leg: Schema.Int,
 			// Beside the countdown: the connection after the leg, if any.
 			next: Schema.String,
+			// Separate from the seats so only the boarding point can change colour.
+			post: Schema.OptionFromOptionalKey(Schema.String),
 			problem: Schema.OptionFromOptionalKey(Schema.String),
 			verb: Schema.String
 		})

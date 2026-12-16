@@ -3,7 +3,7 @@ import {Array, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 import {inZone} from '@deslop/components/format'
 import type {SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {Modifier} from '@deslop/components/native/modifiers'
+import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {linkRow, list, opensMark, row, section} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
 import {listMessage, loadingSection, searching} from '@deslop/components/native/states'
@@ -148,6 +148,30 @@ function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 }
 
 function homeRows(screen: ScopeScreen, theme: Theme) {
+	if (Predicate.isNotUndefined(screen.sidebar)) {
+		return Array.map(screen.sidebar.rows, item =>
+			row<never>(system, theme, {
+				action: system
+					.Text<never>()
+					.prop('text', item.time)
+					.prop('modifiers', [
+						Modifier.cases.font.make({textStyle: Option.some('caption2')}),
+						Modifier.cases.monospacedDigit.make({}),
+						SECONDARY
+					]),
+				id: item.id,
+				label: `${item.name}, ${item.state.label}`,
+				mark: system
+					.Image<never>()
+					.prop('systemName', item.state.nativeSymbol)
+					.prop('modifiers', [
+						Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme][item.state.tone]})
+					]),
+				name: item.name,
+				wrap: true
+			})
+		)
+	}
 	return [
 		row<never>(system, theme, {
 			id: 'overview',

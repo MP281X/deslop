@@ -15,18 +15,19 @@ export type TripsRoute = typeof TripsRoute.Type
 export const TripsRoute = Route.union({
 	Day: Route.make('/day/:id', {params: {id: FlightId}, search}),
 	Home: Route.make('/', {search}),
+	Leg: Route.make('/leg/:id', {params: {id: FlightId}, search}),
 	NotFound: Route.make('/*')
 })
 
 export const home = TripsRoute.Home({search: {pane: Option.none()}})
 
-export function dayRoute(id: FlightId) {
-	return TripsRoute.Day({params: {id}, search: {pane: Option.none()}})
+export function legRoute(id: FlightId) {
+	return TripsRoute.Leg({params: {id}, search: {pane: Option.none()}})
 }
 
-// The trip a route opens: the id of any leg in that day, resolved to its whole travel day.
+// Keep the leg itself for its ticket. Its travel day supplies the surrounding itinerary.
 export function targetOf(route: TripsRoute) {
-	if (!TripsRoute.isAnyOf(['Day'])(route)) return Option.none<FlightId>()
+	if (!TripsRoute.isAnyOf(['Day', 'Leg'])(route)) return Option.none<FlightId>()
 	return Option.some(route.params.id)
 }
 

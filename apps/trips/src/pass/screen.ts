@@ -123,14 +123,5 @@ export function tripDetail(trip: TripDay, now: DateTime.Utc) {
 			}))
 		)
 	)
-	return {
-		details,
-		documents: trip.documents,
-		entries,
-		id: trip.id,
-		past: trip.past,
-		title: trip.title,
-		trackLinks,
-		travellers
-	}
+	return {details, entries, id: trip.id, past: trip.past, title: trip.title, trackLinks, travellers}
 }

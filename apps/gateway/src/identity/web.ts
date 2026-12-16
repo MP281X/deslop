@@ -15,7 +15,7 @@ import {GatewayRoute} from '#reads'
 import {accessProblem} from './screen.ts'
 
 import {replaceSheet} from '#ai-proxy/web.ts'
-import {SECTION_TITLES} from '#home/screen.ts'
+import {sectionTitle} from '#home/screen.ts'
 import {detail, home} from '#home/web.ts'
 import {AskSheet} from '#people/web.ts'
 import {EndingSheet} from '#sessions/web.ts'
@@ -55,7 +55,7 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 			detail: {
 				content: () => detail(h, screen),
 				read: screen.home.sectionReads[screen.section],
-				title: SECTION_TITLES[screen.section]
+				title: sectionTitle(screen.section)
 			},
 			detailKey: Option.some(screen.section),
 			list: {content: () => home(h, screen), controls: headerActions(h, screen.toolbar), read: READY, title: 'Gateway'},

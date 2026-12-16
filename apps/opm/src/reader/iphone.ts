@@ -46,7 +46,8 @@ function pageView(screen: OpmScreen, page: Page) {
 				.shape(
 					screen.shape(
 						system.sourceImage<never>(file, [Modifier.cases.accessibilityHidden.make({hidden: !page.visible}), label], {
-							progress: true
+							progress: true,
+							scan: true
 						}),
 						'error',
 						...location
@@ -76,8 +77,8 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	return screen
 		.turned(
 			pagerView<never>()
-				// A rotation can change every slot's width without changing any ID. Re-anchor the native scroll view at the selected page, keeping the decoded files and progress.
-				.key(`pager:${screen.renderer}:${screen.readerSize.width}`)
+				// Native layout re-anchors the slot on resize without losing pinch or pan.
+				.key(`pager:${screen.renderer}`)
 				.prop('renderer', screen.renderer)
 				.prop('selection', reader.selection)
 				.prop('placed', reader.placed)
@@ -85,7 +86,7 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 				.prop('mounted', [...Array.map(pages, Struct.get('slot')), ...tail])
 				// The edge fills its slot as a page alone does.
 				.prop('aspects', [...Array.map(pages, entry => entry.page.aspect), ...Array.map(tail, Function.constant(0))])
-				.prop('modifiers', [FILL, Modifier.cases.ignoreSafeArea.make({edges: Option.some('all')})]),
+				.prop('modifiers', [FILL]),
 			'settled'
 		)
 		.children(
@@ -107,19 +108,16 @@ function body(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	return failure(`Couldn’t Load ${reader.title}`)
 }
 
-// The reader fills the screen edge to edge with no bars: the system's edge swipe goes back.
+// The reader stays inside the display cutout without bars: the system's edge swipe goes back.
 export function Reader(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	return screen.readerBack(
 		system
 			.Group<never>()
 			.prop('modifiers', [
 				Modifier.cases.readerChrome.make({hidden: true}),
-				Modifier.cases.ignoreSafeArea.make({edges: Option.some('all')}),
-				// oxlint-disable-next-line @deslop/lint/app-styles -- Manga pages are white, so the reader's surround is always white.
-				Modifier.cases.background.make({style: '#ffffff'}),
-				// On that white, the spinners and messages take the light scheme's inks; dark mode's would vanish into it.
-				Modifier.cases.tint.make({tint: iphonePalettes.light.ink2}),
-				Modifier.cases.foregroundStyle.make({style: iphonePalettes.light.ink})
+				Modifier.cases.background.make({style: iphonePalettes.dark.canvas}),
+				Modifier.cases.tint.make({tint: iphonePalettes.dark.ink2}),
+				Modifier.cases.foregroundStyle.make({style: iphonePalettes.dark.ink})
 			])
 			.children(body(screen, reader)),
 		'globalEvent'

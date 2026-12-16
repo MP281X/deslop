@@ -221,6 +221,7 @@ const split = packageView<{
 	readonly compactDetail: boolean
 	readonly detailPlace: string
 	readonly listPlace: string
+	readonly listWidth: number
 	readonly scopedSearch: boolean
 	readonly single: boolean
 }>('PaneSplitView', {})
@@ -234,6 +235,7 @@ export function splitPane<M>(
 		readonly compactDetail?: boolean
 		readonly detail: ColumnOptions<M>
 		readonly list: ColumnOptions<M>
+		readonly listWidth?: number
 		readonly presentation?: Leaf<M> | undefined
 		readonly retry: Press
 		readonly scopedSearch?: boolean
@@ -282,6 +284,7 @@ export function splitPane<M>(
 							.prop('compactDetail', options.compactDetail === true)
 							.prop('single', options.single === true)
 							.prop('listPlace', options.list.place ?? '')
+							.prop('listWidth', options.listWidth ?? 300)
 							.prop('detailPlace', options.detail.place ?? '')
 							.children(
 								ui

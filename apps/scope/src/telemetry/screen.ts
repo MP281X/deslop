@@ -149,7 +149,9 @@ export function diagnosticReads(timeline: Option.Option<TraceRead>, diagnostics:
 			onSome: result =>
 				({
 					span: Option.none(),
-					trace: Option.some(diagnosticOf(result.trace.id, Option.none(), diagnostics.trace))
+					trace: Array.isReadonlyArrayEmpty(result.trace.spans)
+						? Option.some(diagnosticOf(result.trace.id, Option.none(), diagnostics.trace))
+						: Option.none()
 				}) satisfies DiagnosticSelection
 		})
 	)
@@ -372,7 +374,11 @@ export function spanDetail(span: TraceSpan, values: Attributes) {
 	const failing = span.status === 'failed'
 	const attributes = pipe(
 		Record.toEntries(values),
-		Array.filter(entry => entry[0] !== 'service.name'),
+		Array.filter(
+			entry =>
+				entry[0] !== 'service.name' &&
+				Option.isNone(String.match(entry[0], /(?:^|[._-])(?:parent[._-]?)?span[._-]?id$/iu))
+		),
 		Array.map(entry => {
 			if (Predicate.isString(entry[1]) || Predicate.isNumber(entry[1]) || Predicate.isBoolean(entry[1])) {
 				return {key: entry[0], value: `${entry[1]}`}
@@ -394,6 +400,7 @@ export function spanDetail(span: TraceSpan, values: Attributes) {
 			Array.filter(
 				attribute =>
 					attribute.value !== span.name &&
+					attribute.value !== span.spanId &&
 					attribute.key !== 'trace.label' &&
 					!(failing && Array.contains(HTTP_ATTRIBUTES, attribute.key)) &&
 					(attribute.key !== 'error.type' ||

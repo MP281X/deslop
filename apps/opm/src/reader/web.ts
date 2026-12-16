@@ -29,6 +29,7 @@ import {pageAspect, pageImage} from '#downloads/screen.ts'
 import {OpmRoute} from '#library/screen.ts'
 import {imaged, readerSized, Message} from '#navigation/screen.ts'
 import {spreadFrame} from '#reader/screen.ts'
+import {scanPath, scanBounds} from '#reader/shared.ts'
 
 export type ImageEvent = typeof ImageEvent.Type
 export const ImageEvent = Schema.Literals(['load', 'error'])
@@ -52,15 +53,51 @@ function imageEvents(image: HTMLImageElement, type: ImageEvent) {
 	)
 }
 
+function frameScan(image: HTMLImageElement) {
+	const width: number = image.naturalWidth
+	const height: number = image.naturalHeight
+	const original = pageAspect(width, height)
+	if (
+		width >= height ||
+		width * height > 16_000_000 ||
+		!String.startsWith(image.getAttribute('src') ?? '', '/api/scans/')
+	) {
+		return original
+	}
+	const canvas = document.createElement('canvas')
+	canvas.width = width
+	canvas.height = height
+	const context = canvas.getContext('2d')
+	if (Predicate.isNull(context)) return original
+	context.drawImage(image, 0, 0)
+	const frame = scanBounds(width, height, context.getImageData(0, 0, width, height).data)
+	canvas.width = 0
+	if (frame.width === width && frame.height === height) return original
+	const style: CSSStyleDeclaration = image.style
+	style.setProperty('--pixel', `min(100cqw / ${frame.width},100cqh / ${frame.height})`)
+	style.width = `calc(var(--pixel) * ${width})`
+	style.height = `calc(var(--pixel) * ${height})`
+	style.left = `calc(50% - var(--pixel) * ${frame.left + frame.width / 2})`
+	style.top = `calc(50% - var(--pixel) * ${frame.top + frame.height / 2})`
+	style.clipPath = `inset(${(100 * frame.top) / height}% ${(100 * (width - frame.width - frame.left)) / width}% ${(100 * (height - frame.height - frame.top)) / height}% ${(100 * frame.left) / width}%)`
+	return pageAspect(frame.width, frame.height)
+}
+
 // A page's shape once it loads, or none when it failed; a failed one drops its source.
-const PageShape = Mount.makeStream('Opm/PageShape', {args: {}}, (node: unknown) =>
+const PageShape = Mount.makeStream('Opm/PageShape', {args: {src: Schema.String}}, (node: unknown, params) =>
 	Stream.fromEffect(
 		Effect.acquireUseRelease(
 			Effect.succeed(mountedImage(node)),
 			image =>
 				imageEvents(image, 'load').pipe(
 					Stream.merge(imageEvents(image, 'error')),
-					Stream.map(() => pageAspect(image.naturalWidth, image.naturalHeight)),
+					Stream.filter(event => {
+						if (event.type !== 'error' || image.getAttribute('src') === params.src) return true
+						// The original still works when the same-origin reader is unreachable.
+						image.setAttribute('src', params.src)
+						return false
+					}),
+					Stream.map(() => frameScan(image)),
 					pageImage
 				),
 			(image, exit) =>
@@ -101,6 +138,7 @@ function navigation(node: HTMLElement, slot: Element, options: {readonly place: 
 	}
 	// A tap or click on the page's outer thirds turns it, within a thumb's reach on a folded phone; the middle third and any control keep theirs.
 	function click(event: MouseEvent) {
+		if ((window.visualViewport?.scale ?? 1) > 1) return
 		if (event.target instanceof Element && Predicate.isNotNull(event.target.closest('a, button'))) return
 		const frame = node.getBoundingClientRect()
 		if (frame.width <= 0) return
@@ -189,7 +227,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 			...clipped,
 			background: colors.canvas,
 			minHeight: '0',
-			touchAction: 'none',
+			touchAction: 'pan-x pinch-zoom',
 			userSelect: 'none'
 		})
 		.attrs({'aria-keyshortcuts': 'ArrowLeft ArrowRight', 'aria-label': reader.title, tabindex: '0'})
@@ -218,9 +256,10 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 					.style({
 						inset: '0',
 						overflowX: 'auto',
+						overflowY: 'hidden',
 						overscrollBehaviorX: 'contain',
 						scrollbarWidth: 'none',
-						touchAction: 'pan-x'
+						touchAction: 'pan-x pinch-zoom'
 					})
 					.attr('aria-label', 'Pages')
 					.children(
@@ -280,7 +319,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 																: screen
 																		.watch(
 																			h.img,
-																			Mount.map(PageShape({}), aspect =>
+																			Mount.map(PageShape({src: page.src}), aspect =>
 																				imaged(page.index, page.src, aspect, screen.renderer)
 																			)
 																		)
@@ -289,7 +328,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 																			alt: `Page ${Number.increment(page.page)}`,
 																			draggable: 'false',
 																			referrerpolicy: 'no-referrer',
-																			src: page.src
+																			src: scanPath(page.src)
 																		})
 														)
 												)

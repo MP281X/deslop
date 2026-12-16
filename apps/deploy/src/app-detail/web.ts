@@ -60,7 +60,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 		content: () =>
 			withChart(h, screen, directory, app, (chart, pick) => {
 				const processes = processSection(app, pick)
-				const histories = detailHistories(h, screen, directory.board)
+				const histories = detailHistories(h, screen)
 				return list(h, {
 					columns: true,
 					key: app.item.id,

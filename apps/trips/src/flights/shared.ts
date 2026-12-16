@@ -417,3 +417,7 @@ export function samePlace(left: Place, right: Place) {
 		String.toUpperCase(String.trim(left.name)) === String.toUpperCase(String.trim(right.name))
 	)
 }
+
+export function moved(booked: DateTime.Utc, latest: DateTime.Utc) {
+	return !DateTime.Equivalence(DateTime.startOf(booked, 'minute'), DateTime.startOf(latest, 'minute'))
+}

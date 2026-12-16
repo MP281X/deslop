@@ -59,7 +59,7 @@ const PROGRAMS = ${Formatter.formatJson(
 		Record.fromEntries
 	)
 )}
-const collapsed = new Set()
+const expanded = new Set()
 function processIcon(name) {
   const key = String(name).toLowerCase().replace(/ [0-9]+$/, '')
   if (!Object.hasOwn(PROGRAMS,key)) return iconTile(name)
@@ -146,13 +146,13 @@ function render(data) {
         button.type = 'button'
         button.append(main,meta)
         const update = () => {
-          tree.hidden = collapsed.has(item.id)
+          tree.hidden = !expanded.has(item.id)
           button.setAttribute('aria-expanded', String(!tree.hidden))
           button.setAttribute('aria-label', (tree.hidden ? 'Expand ' : 'Collapse ') + item.name + ' processes')
         }
         button.addEventListener('click', () => {
-          if (tree.hidden) collapsed.delete(item.id)
-          else collapsed.add(item.id)
+          if (tree.hidden) expanded.add(item.id)
+          else expanded.delete(item.id)
           update()
         })
         update()

@@ -168,3 +168,9 @@ export const brandInks = {
 export function brandInk(brand: InkedBrand) {
 	return `light-dark(${brandInks[brand].light}, ${brandInks[brand].dark})` as const
 }
+
+// Resource histories keep their identity even at high utilization.
+export const resourceInks = {
+	dark: {cpu: '#56aaff', memory: '#bba1ff'},
+	light: {cpu: '#1558b6', memory: '#7035be'}
+} as const

@@ -208,7 +208,9 @@ it('uses only an available web address for a preview, preserving its port and pa
 		InventoryItem.make({...linked, url: Option.some('file:///tmp/')}),
 		InventoryItem.make({...linked, url: Option.some(url)})
 	]
-	assert.strictEqual(listItem({exposures, item}, now, []).previewUrl, url)
+	const preview = listItem({exposures, item}, now, [])
+	assert.strictEqual(preview.page, 'previews')
+	assert.strictEqual(preview.previewUrl, url)
 	assert.isUndefined(listItem({exposures: [], item}, now, []).previewUrl)
 	assert.isUndefined(listItem({exposures, item: SERVICE}, now, []).previewUrl)
 })
@@ -217,6 +219,10 @@ it('uses only reported job times and preserves failures when the timer has no ne
 	const now = DateTime.makeUnsafe(0)
 	const item = InventoryItem.make({...SERVICE, active: false, scheduled: Option.some(true), state: 'inactive'})
 	assert.strictEqual(listItem({exposures: [], item}, now, []).trailing, '—')
+	const scheduled = InventoryItem.make({...item, next: Option.some(DateTime.add(now, {hours: 1})), running: false})
+	const running = InventoryItem.make({...scheduled, active: true, running: true, state: 'running'})
+	assert.isTrue(String.startsWith(listItem({exposures: [], item: scheduled}, now, []).trailing, 'Next '))
+	assert.strictEqual(listItem({exposures: [], item: running}, now, []).trailing, 'Running')
 	const failed = InventoryItem.make({...item, health: 'error'})
 	assert.strictEqual(listItem({exposures: [], item: failed}, now, []).trailing, 'Failed')
 })
@@ -238,8 +244,8 @@ it('keeps a failed job and its reason visible alongside its next run', () => {
 		[]
 	)
 	assert.deepStrictEqual(
-		[job.section, job.status, job.reason, job.title],
-		['Jobs', {text: 'Failed', tone: 'error'}, 'exit 137', 'app']
+		[job.page, job.status, job.reason, job.title],
+		['jobs', {text: 'Failed', tone: 'error'}, 'exit 137', 'app']
 	)
 	assert.isTrue(String.startsWith(job.next.text, 'Next '))
 })

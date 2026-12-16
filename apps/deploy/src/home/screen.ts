@@ -62,7 +62,14 @@ export function capacityAxis(board: Board) {
 	return Array.map([0, SLOTS / 2, SLOTS], offset => momentLabel(board, HOUR, Number.decrement(offset)))
 }
 
-export const CAPACITY_MIDPOINT = '50%'
+export const CAPACITY_MIDPOINT = '50'
+
+// A retained hour ends at the recorded time, not necessarily now.
+export function trackAxis(board: Board, state: {readonly stale: boolean}) {
+	return state.stale
+		? [momentLabel(board, HOUR, -1), momentLabel(board, HOUR, Number.decrement(SLOTS))]
+		: ['−1 h', 'Now']
+}
 
 export function capacityBands(
 	board: Board,
@@ -148,8 +155,8 @@ export function nextSort(current: Option.Option<Sort>, metric: Metric) {
 	})
 }
 
-export function toggleCollapsed(collapsed: readonly AppId[], id: AppId): readonly AppId[] {
-	return Array.contains(collapsed, id) ? Array.filter(collapsed, existing => existing !== id) : [...collapsed, id]
+export function toggleRoot(expanded: readonly string[], id: string) {
+	return Array.contains(expanded, id) ? Array.filter(expanded, existing => existing !== id) : [...expanded, id]
 }
 
 export type ProcessRowSeries = {
@@ -163,7 +170,12 @@ export type ProcessRowSeries = {
 
 // Inventory can lead history by a scan. Keep new children visible while their first sample arrives.
 // During a rollout an older executable summary can overlap several newer instance tracks.
-export function appProcesses(board: Board, item: InventoryItem, read: Option.Option<AppRead>) {
+function appProcesses(
+	board: Board,
+	item: InventoryItem,
+	read: Option.Option<AppRead>,
+	options: {readonly collapsed: boolean}
+) {
 	const hour = pipe(
 		read,
 		Option.filter(found => !isSavedRead(found)),
@@ -172,6 +184,10 @@ export function appProcesses(board: Board, item: InventoryItem, read: Option.Opt
 	const failed = Option.exists(read, found => AsyncResult.isFailure(found) && !found.waiting && !isSavedRead(found))
 	const error = failed || Option.exists(hour, found => Option.isSome(found.processError))
 	const pending = Option.isSome(historyApp(item)) && Option.isNone(hour) && !failed
+	// Skip minute projections when inventory alone establishes that the row opens.
+	if (options.collapsed && Option.exists(item.processes, Array.isReadonlyArrayNonEmpty)) {
+		return {error, pending, rows: Array.empty<ProcessRowSeries>()}
+	}
 	const tracks = Option.match(hour, {onNone: Array.empty<ProcessHistory>, onSome: Struct.get('processes')})
 	const live = Option.getOrElse(item.processes, Array.empty)
 	const current = Record.fromIterableBy(live, Struct.get('key'))
@@ -218,23 +234,44 @@ export function appProcesses(board: Board, item: InventoryItem, read: Option.Opt
 	}
 }
 
+// An app opens the entire forest. In its detail only a top-level process can open a branch.
 export function subtree(
 	board: Board,
 	item: InventoryItem,
 	state: {
-		readonly collapsed: readonly AppId[]
+		readonly expanded: readonly string[]
 		readonly sort: Option.Option<Sort>
 		readonly track: (id: AppId) => Option.Option<AppRead>
-	}
+	},
+	options: {readonly detail?: boolean} = {}
 ) {
 	const id = itemOwner(item)
-	const proc = appProcesses(board, item, state.track(id))
+	const detail = options.detail === true
+	const collapsed = !detail && !Array.contains(state.expanded, id)
+	const proc = appProcesses(board, item, state.track(id), {collapsed})
 	const visible = Array.filter(proc.rows, row => !row.stopped || Array.some(row.memory, Option.isSome))
-	const hasChildren = Array.isReadonlyArrayNonEmpty(visible)
-	const expanded = hasChildren && !Array.contains(state.collapsed, id)
-	const rows = expanded
+	const hasChildren =
+		Array.isReadonlyArrayNonEmpty(visible) ||
+		(collapsed && Option.exists(item.processes, Array.isReadonlyArrayNonEmpty))
+	const expanded = hasChildren && !collapsed
+	const entries = expanded
 		? processList(Option.match(state.sort, {onNone: () => visible, onSome: sort => ranked(visible, sort)}))
 		: []
+	const [, branches] = Array.mapAccum(entries, false, (shown, entry, index) => {
+		const root = entry.depth === 0
+		const key =
+			detail && root && (entries[Number.increment(index)]?.depth ?? 0) > 0
+				? Option.some(`${id}:${entry.row.key}`)
+				: Option.none<string>()
+		const open = root ? Option.exists(key, target => Array.contains(state.expanded, target)) : shown
+		return [
+			open,
+			Option.liftPredicate(
+				{...entry, depth: detail ? entry.depth : Number.increment(entry.depth), expanded: root && open, toggle: key},
+				() => !detail || root || open
+			)
+		]
+	})
 	return {
 		action: expanded ? 'Collapse' : 'Expand',
 		error: proc.error,
@@ -242,7 +279,7 @@ export function subtree(
 		hasChildren,
 		id,
 		pending: proc.pending,
-		rows
+		rows: Array.getSomes(branches)
 	}
 }
 

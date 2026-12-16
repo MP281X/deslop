@@ -1,110 +1,155 @@
-import {Array, HashSet, Number, Option, Predicate} from 'effect'
+import {Array, HashSet, Option, Predicate} from 'effect'
 
 import {browserMark} from '@deslop/components/marks'
-import {Control} from '@deslop/components/model'
-import {swipeRow} from '@deslop/components/native/commands'
-import type {AnchoredConfirmation} from '@deslop/components/native/confirmation'
+import {confirmFrom} from '@deslop/components/native/confirmation'
 import {MirrorChart, historyTicks} from '@deslop/components/native/mirror'
-import {Modifier} from '@deslop/components/native/modifiers'
+import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {fact} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {iphonePalettes} from '@deslop/components/tokens'
 
-import {endId} from './screen.ts'
-import type {Ending} from './screen.ts'
 import {deviceSymbol} from './shared.ts'
 
 import type {Board, BoardRow} from '#home/screen.ts'
-import {NO_SESSIONS, axisLabels, sessionBars, sessionName} from '#home/screen.ts'
+import {ACTIVITY_TICKS, NO_SESSIONS, sessionBars} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
-export function endItem(session: BoardRow, from: Ending['from']) {
-	return Control.cases.Command.make({
-		destructive: true,
-		id: endId(from, session.id),
-		label: from === 'list' ? 'End' : 'End Session',
-		symbol: Option.some('rectangle.portrait.and.arrow.right')
-	})
+function endButton(screen: ListedScreen, theme: Theme, session: BoardRow) {
+	if (session.current) return undefined
+	const asked = Option.filter(screen.ending, found => found.id === session.id)
+	return confirmFrom<never>(
+		system,
+		screen.askEndSession(
+			system
+				.Button<never>()
+				.prop('buttonRole', 'destructive')
+				.prop('modifiers', [
+					Modifier.cases.buttonStyle.make({style: 'plain'}),
+					Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].error}),
+					Modifier.cases.accessibilityLabel.make({label: session.endLabel}),
+					Modifier.cases.disabled.make({disabled: !screen.canEndSession})
+				])
+				.children(
+					system
+						.Text<never>()
+						.prop('text', 'End')
+						.prop('modifiers', [
+							Modifier.cases.frame.make({minHeight: Option.some(44), minWidth: Option.some(44)}),
+							Modifier.cases.contentShape.make({shape: 'rectangle'})
+						])
+				),
+			'buttonPress',
+			session.id
+		),
+		{
+			action: 'End Session',
+			asked: Option.isSome(asked),
+			confirm: (el, event) => screen.endSession(el, event, session.id),
+			dismiss: screen.endingCancel,
+			...Option.getOrUndefined(Option.map(asked, found => ({message: found.description}))),
+			title: 'End Session?'
+		}
+	)
 }
 
-// The question before a session ends, opened from where it was asked: its row in the list, or the button on its page.
-export function endQuestion(screen: ListedScreen, session: BoardRow, from: Ending['from']) {
-	return {
-		action: 'End Session',
-		asked: Option.exists(screen.ending, asked => asked.id === session.id && asked.from === from),
-		confirm: (el, event) => screen.endSession(el, event, session.id),
-		dismiss: screen.endingCancel,
-		title: `End ${sessionName(session)} session?`
-	} satisfies AnchoredConfirmation
-}
-
-function sessionRow(
-	screen: ListedScreen,
-	theme: Theme,
-	board: Board,
-	session: BoardRow,
-	options: {readonly last: boolean}
-) {
-	const pending = HashSet.has(screen.endPending, session.id)
+function activity(screen: ListedScreen, theme: Theme, board: Board, session: BoardRow) {
+	const detail = Option.getOrUndefined(screen.home.activity)
+	if (Predicate.isUndefined(detail)) return undefined
 	const palette = iphonePalettes[theme.scheme]
-	const ticks = axisLabels(board)
-	const label = `${sessionName(session)}, ${session.endpoint}, ${session.current ? 'This browser, ' : ''}${session.time.spoken}`
-	const source = browserMark(session.browser)
-	return swipeRow<never>(system, {
-		actions: session.current || !screen.canEndSession ? [] : [endItem(session, 'list')],
-		choose: screen.chooseSession,
-		confirmation: endQuestion(screen, session, 'list'),
-		content: system
-			.Stack<never>()
-			.key(session.id)
-			.prop('spacing', 8)
+	return system
+		.Column<never>()
+		.prop('spacing', 8)
+		.prop('modifiers', [
+			Modifier.cases.padding.make({all: Option.some(12)}),
+			Modifier.cases.background.make({
+				cornerRadius: Option.some(12),
+				shape: Option.some('roundedRectangle'),
+				style: palette.canvas
+			})
+		])
+		.children(
+			system
+				.Stack<never>()
+				.prop('modifiers', [SECONDARY, Modifier.cases.font.make({textStyle: Option.some('caption')})])
+				.children(
+					system.Image<never>().prop('systemName', deviceSymbol(session.device)),
+					system.Text<never>().prop('text', session.endpoint),
+					system.Spacer<never>().prop('minLength', 0)
+				),
+			detail.chart && historyTicks(ACTIVITY_TICKS),
+			detail.chart
+				? MirrorChart<never>({
+						...sessionBars(session, palette.new, palette.error),
+						activity: true,
+						readouts: [],
+						slots: board.slots,
+						span: screen.home.range,
+						ticks: []
+					}).prop('modifiers', [
+						Modifier.cases.frame.make({height: Option.some(56), maxWidth: Option.some(Infinity)}),
+						Modifier.cases.accessibilityElement.make({children: 'ignore'}),
+						Modifier.cases.accessibilityLabel.make({label: detail.label})
+					])
+				: system
+						.Text<never>()
+						.prop('text', detail.label)
+						.prop('modifiers', [SECONDARY, Modifier.cases.font.make({textStyle: Option.some('subheadline')})])
+		)
+}
+
+function sessionRow(screen: ListedScreen, theme: Theme, board: Board, session: BoardRow) {
+	const pending = HashSet.has(screen.endPending, session.id)
+	const expanded = Option.contains(screen.expanded, session.id)
+	const label = `${session.activityLabel}, ${expanded ? 'Hide' : 'Show'} activity`
+	const mark = Option.match(browserMark(session.browser), {
+		onNone: () => system.Image<never>().prop('systemName', 'globe'),
+		onSome: uri =>
+			system.sourceImage<never>(uri, [Modifier.cases.frame.make({height: Option.some(24), width: Option.some(24)})])
+	})
+	const open = screen.toggleActivity(
+		system
+			.Button<never>()
 			.prop('modifiers', [
-				Modifier.cases.accessibilityElement.make({children: 'combine'}),
+				Modifier.cases.buttonStyle.make({style: 'plain'}),
 				Modifier.cases.accessibilityLabel.make({label})
 			])
 			.children(
-				system
-					.Image<never>()
-					.prop('systemName', deviceSymbol(session.device))
-					.prop('modifiers', [Modifier.cases.frame.make({width: Option.some(18)})]),
-				Option.match(source, {
-					onNone: () => system.Image<never>().prop('systemName', 'globe'),
-					onSome: uri =>
-						system.sourceImage<never>(uri, [
-							Modifier.cases.frame.make({height: Option.some(18), width: Option.some(18)})
-						])
-				}),
-				system
-					.Text<never>()
-					.prop('text', session.endpoint)
-					.prop('modifiers', [
-						Modifier.cases.font.make({textStyle: Option.some('caption')}),
-						Modifier.cases.frame.make({alignment: Option.some('leading'), width: Option.some(92)})
-					]),
-				board.hasActivity
-					? system
-							.Column<never>()
-							.prop('spacing', 4)
-							.children(
-								MirrorChart<never>({
-									...sessionBars(session, palette.healthy, palette.error),
-									activity: true,
-									readouts: [],
-									slots: board.slots,
-									span: screen.home.range,
-									ticks: []
-								}).prop('modifiers', [
-									Modifier.cases.frame.make({height: Option.some(27), maxWidth: Option.some(Infinity)})
-								]),
-								options.last && historyTicks(Array.filter(ticks, (_tick, index) => index !== 1))
-							)
-					: system.Text<never>().prop('text', session.time.short),
-				pending && system.Progress<never>()
+				fact<never>(system, theme, {
+					action:
+						session.current &&
+						system
+							.Image<never>()
+							.prop('systemName', 'checkmark.circle')
+							.prop('modifiers', [Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].new})]),
+					id: session.id,
+					mark,
+					name: session.title,
+					subtitle: session.subtitle
+				}).prop('modifiers', [
+					Modifier.cases.frame.make({
+						alignment: Option.some('leading'),
+						maxWidth: Option.some(Infinity),
+						minHeight: Option.some(44)
+					}),
+					Modifier.cases.contentShape.make({shape: 'rectangle'})
+				])
 			),
-		id: session.id,
-		pending
-	})
+		'buttonPress',
+		session.id
+	)
+	return system
+		.Column<never>()
+		.key(session.id)
+		.prop('spacing', 8)
+		.prop('modifiers', [Modifier.cases.rowAnchor.make({key: session.id})])
+		.children(
+			system
+				.Stack<never>()
+				.prop('spacing', 8)
+				.children(open, pending ? system.Progress<never>() : endButton(screen, theme, session)),
+			expanded && activity(screen, theme, board, session)
+		)
 }
 
 export function sessionRows(screen: ListedScreen, theme: Theme) {
@@ -112,7 +157,5 @@ export function sessionRows(screen: ListedScreen, theme: Theme) {
 	if (Predicate.isUndefined(board) || Array.isReadonlyArrayEmpty(board.rows)) {
 		return [fact<never>(system, theme, {id: 'empty', name: NO_SESSIONS.title, wrap: true})]
 	}
-	return Array.map(board.rows, (session, index) =>
-		sessionRow(screen, theme, board, session, {last: index === Number.decrement(board.rows.length)})
-	)
+	return Array.map(board.rows, session => sessionRow(screen, theme, board, session))
 }

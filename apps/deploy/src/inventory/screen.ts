@@ -1,7 +1,6 @@
 import {
 	DateTime,
 	Duration,
-	Match,
 	Array,
 	Function,
 	Number,
@@ -17,6 +16,7 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {APP_TITLES} from '@deslop/components/apps'
 import {ageOf, inZone} from '@deslop/components/format'
 import {appMarks, brandMarks, executableMark} from '@deslop/components/marks'
 import type {State} from '@deslop/components/tokens'
@@ -99,7 +99,6 @@ export function problemOf(item: InventoryItem, now: DateTime.Utc) {
 	)
 }
 
-export const SECTIONS = ['Services', 'Apps', 'Previews', 'Containers', 'Jobs'] as const
 export const JOB_SYMBOL = 'clock' as const
 export const RESTART_SYMBOL = 'arrow.clockwise' as const
 
@@ -154,27 +153,37 @@ export function badgeOf(item: InventoryItem, now: DateTime.Utc, restarts: readon
 	return Option.some(Badge.make({label: reason, symbol: 'exclamationmark.triangle', text: reason, tone: item.health}))
 }
 
-// A row of the list: its section, when a job runs next and what its badge says.
+const TITLES: Readonly<Record<string, string>> = {...APP_TITLES, auth: 'Auth'}
+
+export function workloadTitle(item: InventoryItem) {
+	const name = workloadName(item)
+	return pipe(
+		TITLES,
+		Record.get(name),
+		Option.getOrElse(() => name)
+	)
+}
+
+export function workloadPage(item: InventoryItem) {
+	if (Option.contains(item.scheduled, true)) return 'jobs' as const
+	if (item.kind === 'service' && String.startsWith(item.name, 'preview-')) return 'previews' as const
+	return 'apps' as const
+}
+
 export function listItem(row: Omit<Row, 'listeners'>, now: DateTime.Utc, restarts: readonly DateTime.Utc[]) {
-	const job = Option.contains(row.item.scheduled, true)
+	const page = workloadPage(row.item)
+	const job = page === 'jobs'
 	const status = itemStatus(row.item)
 	const next = schedule(row.item.next)
-	const section = pipe(
-		Match.value(row.item),
-		Match.when(() => job, Function.constant('Jobs')),
-		Match.when({kind: 'container'}, Function.constant('Containers')),
-		Match.when({name: String.startsWith('preview-')}, Function.constant('Previews')),
-		Match.when({name: String.startsWith('deslop-')}, Function.constant('Apps')),
-		Match.orElse(Function.constant('Services'))
-	)
 	return {
 		badge: badgeOf(row.item, now, restarts),
 		id: row.item.id,
 		item: row.item,
 		job,
 		next,
+		page,
 		previewUrl:
-			section === 'Previews'
+			page === 'previews'
 				? pipe(
 						[row.item, ...row.exposures],
 						Array.map(Struct.get('url')),
@@ -185,9 +194,8 @@ export function listItem(row: Omit<Row, 'listeners'>, now: DateTime.Utc, restart
 				: undefined,
 		reason: problemOf(row.item, now),
 		restarts: restartsCount(restarts, now),
-		section,
 		status,
-		title: workloadName(row.item),
+		title: workloadTitle(row.item),
 		trailing: job && !row.item.running && Option.isSome(row.item.next) ? next.text : status.text
 	}
 }
@@ -237,7 +245,7 @@ export const brands = [
 // A workload's logo: our own app's icon, else the brand of the program it runs. A white `pale` mark needs a dark backing.
 export function markOf(name: string, item: Option.Option<InventoryItem>) {
 	const app = Option.getOrUndefined(
-		Record.get<string, string>(appMarks, Array.headNonEmpty(String.split(name, /[ -]/u)))
+		Record.get<string, string>(appMarks, String.toLowerCase(Array.headNonEmpty(String.split(name, /[ -]/u))))
 	)
 	if (Predicate.isNotUndefined(app)) return {pale: false, pixel: true, source: app}
 	const process = pipe(

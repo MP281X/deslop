@@ -1,10 +1,7 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Option, Schema} from 'effect'
+import {Option} from 'effect'
 
-import {SessionId} from '@deslop/runtime/shared/auth'
-
-import {EndAsk, endId} from './screen.ts'
 import {browserOf, deviceOf} from './shared.ts'
 
 describe('session clients', () => {
@@ -51,13 +48,4 @@ describe('session clients', () => {
 	])('%s', (agent, client) => {
 		assert.strictEqual(Option.getOrUndefined(deviceOf(agent)), client)
 	})
-})
-
-it('a session’s End names the session and where it was asked, whatever the id holds', () => {
-	const id = SessionId.make('a:b:c')
-	assert.deepStrictEqual(
-		Schema.decodeOption(EndAsk)(endId('page', id)),
-		Option.some(['end:', 'page', ':', id] as const)
-	)
-	assert.deepStrictEqual(Schema.decodeUnknownOption(EndAsk)(`end:${id}`), Option.none())
 })

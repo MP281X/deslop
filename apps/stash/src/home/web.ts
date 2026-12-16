@@ -1,8 +1,7 @@
-import {Array, Function, Option, Predicate, String, pipe} from 'effect'
+import {Array, Function, Option, Predicate, String} from 'effect'
 
 import {Mount} from 'effect/ui'
 
-import {countOf} from '@deslop/components/format'
 import {shellProblem} from '@deslop/components/shell'
 import '@deslop/components/web/library.css'
 import {ICON_SIZE, Icon} from '@deslop/components/web'
@@ -20,10 +19,10 @@ import {StashRoute} from '#reads'
 
 import {Message, tagRowId} from './screen.ts'
 
-import {libraryRow} from '#notes/screen.ts'
+import type {libraryRow} from '#notes/screen.ts'
 import {image, pile} from '#notes/web.ts'
 import {detail} from '#rules/web.ts'
-import {article, entry} from '#saved/web.ts'
+import {article, entry, matchTitle} from '#saved/web.ts'
 
 const components = webComponents<never>()
 
@@ -42,7 +41,7 @@ function tagRow(h: WebHost, screen: StashScreen, found: Tagged) {
 				}
 			}).children(
 				Array.isReadonlyArrayEmpty(found.previews) ? Icon(h, 'tag', 16) : pile(h, screen, found.previews),
-				Row.Title(h, {text: found.tag})
+				Option.isSome(screen.home.results) ? matchTitle(h, screen, found.tag) : Row.Title(h, {text: found.tag})
 			)
 		)
 }
@@ -85,7 +84,8 @@ function searchResults(h: WebHost, screen: StashScreen, results: Option.Option.V
 					.style(statusMessage)
 					.attr('role', 'status')
 					.children(results.read.message),
-			Array.isReadonlyArrayNonEmpty(notes) && section(h, 'notes', 'Saves', notes),
+			Array.isReadonlyArrayNonEmpty(notes) &&
+				section(h, 'notes', Array.isReadonlyArrayEmpty(tags) ? '' : 'Saves', notes),
 			!Predicate.isTagged(results.read, 'Failed') &&
 				(Predicate.isTagged(results.read, 'Loading') ||
 					(Array.isReadonlyArrayEmpty(tags) && Array.isReadonlyArrayEmpty(notes))) &&
@@ -107,14 +107,6 @@ function searchResults(h: WebHost, screen: StashScreen, results: Option.Option.V
 export function Stash(h: WebHost, screen: StashScreen) {
 	return Option.match(shellProblem(h, components, screen), {
 		onNone: () => {
-			const tagged = Option.map(screen.parent.tag, tag => ({
-				rows: pipe(
-					screen.home.notes,
-					Array.filter(note => Array.contains(note.tags, tag)),
-					Array.map(note => libraryRow(note, screen.now))
-				),
-				tag
-			}))
 			const empty = Array.isReadonlyArrayEmpty(screen.home.notes) && Option.isNone(screen.home.results)
 			return h.div.children(
 				splitPane(h, {
@@ -147,19 +139,9 @@ export function Stash(h: WebHost, screen: StashScreen) {
 							),
 							Option.match(screen.home.results, {
 								onNone: () =>
-									Option.match(tagged, {
-										onNone: () =>
-											screen.view === 'tags'
-												? tagList(h, screen)
-												: list(h, {key: 'saves', rows: section(h, 'saves', '', entries(h, screen, screen.home.rows))}),
-										onSome: found =>
-											list(h, {
-												key: found.tag,
-												rows: section(h, 'tagged', found.tag, entries(h, screen, found.rows), {
-													caption: countOf(found.rows.length, 'save', 'saves')
-												})
-											})
-									}),
+									screen.view === 'tags'
+										? tagList(h, screen)
+										: list(h, {key: 'saves', rows: section(h, 'saves', '', entries(h, screen, screen.home.rows))}),
 								onSome: results => searchResults(h, screen, results)
 							})
 						],
@@ -205,7 +187,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 									})
 									.value(screen.searchText)
 							),
-						title: screen.view === 'tags' && Option.isNone(tagged) ? 'Tags' : 'Stash'
+						title: screen.view === 'tags' ? 'Tags' : 'Stash'
 					},
 					notice: screen.saved,
 					retry: screen.retry

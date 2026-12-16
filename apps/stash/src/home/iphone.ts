@@ -23,9 +23,12 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 			h.view.style(frame(theme.scheme)).children(
 				splitPane<never>(h, system, {
 					// The chosen save, else the newest the list selects, else a tag's page.
-					detail: screen.articleOpen || Option.isSome(screen.article) ? article(screen, theme) : detail(screen, theme),
+					detail:
+						Option.isNone(screen.detail) && (screen.articleOpen || Option.isSome(screen.article))
+							? article(screen, theme)
+							: detail(screen, theme),
 					list: {
-						content: layout => saved(screen, theme, layout),
+						content: layout => saved(h, screen, theme, layout),
 						notice: screen.saved,
 						noun: 'Saves',
 						place: `stash:${screen.accountGeneration}:${screen.view}`,

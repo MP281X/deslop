@@ -398,6 +398,11 @@ export class StoredImport extends Model.Class<StoredImport>('StoredImport')({
 }
 
 export const FlightsRpcs = RpcGroup.make(
+	Rpc.make('flights.pages', {
+		error: FlightsError,
+		payload: {id: DocumentId},
+		success: Schema.Array(Schema.Uint8ArrayFromBase64)
+	}),
 	Rpc.make('flights.document', {error: FlightsError, payload: {id: DocumentId}, success: BookingDocument}),
 	Rpc.make('flights.events', {error: FlightsError, stream: true, success: BoardEvent}),
 	Rpc.make('flights.remove', {error: FlightsError, payload: {id: FlightId}, success: Schema.Boolean})

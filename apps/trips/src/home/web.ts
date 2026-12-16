@@ -1,19 +1,19 @@
-import {Array, Option, Predicate, String, Struct} from 'effect'
+import {Array, Option, Predicate, String} from 'effect'
 
 import {colors, webPalettes} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
-import {Menu, readNotice} from '@deslop/components/web/controls'
+import {readNotice} from '@deslop/components/web/controls'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row, stateMark} from '@deslop/components/web/row'
-import {list, rowList} from '@deslop/components/web/split'
+import {list} from '@deslop/components/web/split'
 
 import type {TripsScreen} from '#app'
 
-import {ticketActions} from './screen.ts'
+import {boardingOrder, cardOf} from './screen.ts'
 
-import {TripsRoute, dayRoute} from '#itinerary/contract.ts'
-import type {Itinerary, Leg, LegState, TripDay, TripDocument} from '#itinerary/screen.ts'
+import {TripsRoute, legRoute} from '#itinerary/contract.ts'
+import type {Itinerary, Leg, LegState, TripDay} from '#itinerary/screen.ts'
 
 export function legStatus(h: WebHost, state: LegState) {
 	return Row.Status(h, {tone: state.state}).children(
@@ -176,86 +176,55 @@ export function timelineLeg(
 		)
 }
 
-function ticketButton(h: WebHost, day: TripDay, doc: TripDocument, screen: TripsScreen) {
-	const busy = Option.contains(screen.openingDocument, doc.id) || Option.contains(screen.downloadingDocument, doc.id)
-	const label = doc.saved
-		? `Open ${doc.label} for ${day.title} ${day.destination} (saved offline)`
-		: `${doc.label} unavailable offline`
-	return screen
-		.openDocument(
-			h.button
-				.key(`ticket:${doc.id}`)
-				.class('trips-sidebar-ticket')
-				.attrs({
-					'aria-busy': busy ? 'true' : undefined,
-					'aria-label': label,
-					'data-saved': doc.saved ? '' : undefined,
-					title: label,
-					type: 'button'
-				})
-				.disabled(busy || !doc.saved),
-			'click',
-			doc.id
-		)
-		.children(Icon(h, doc.saved ? 'ticket' : 'arrow.down.circle', 16))
-}
-
-function ticketAction(h: WebHost, day: TripDay, screen: TripsScreen) {
-	if (!Array.isReadonlyArrayNonEmpty(day.documents)) return false
-	const first = Array.headNonEmpty(day.documents)
-	if (day.documents.length === 1 && (first.saved || screen.local)) return ticketButton(h, day, first, screen)
-	const menuId = `trips-tickets-${day.id}`
-	const items = ticketActions(screen, day.documents)
-	return h.div
-		.key(`tickets:${day.id}`)
-		.class('trips-sidebar-ticket-wrap')
-		.children(
-			h.button
-				.class('trips-sidebar-ticket')
-				.attrs({
-					'aria-controls': menuId,
-					'aria-label': `Tickets for ${day.title} ${day.destination}`,
-					popovertarget: menuId,
-					title: `Tickets for ${day.title} ${day.destination}`,
-					type: 'button'
-				})
-				.children(Icon(h, Array.every(day.documents, Struct.get('saved')) ? 'ticket' : 'arrow.down.circle', 16)),
-			Menu(h, {choose: screen.legAction, id: menuId, items, label: 'Tickets'}).attr('popover', 'auto')
-		)
-}
-
-function sidebarRow(h: WebHost, day: TripDay, screen: TripsScreen) {
-	const current = Option.contains(screen.defaultId, day.id)
-	const iconTone = Option.map(day.badge, badge => colors[badge.state])
-	return Row.Root(h, {key: day.id})
-		.class('trips-sidebar-row')
-		.attrs({
-			'data-past': day.past ? '' : undefined,
-			'data-state': Option.getOrUndefined(Option.map(day.badge, Struct.get('state')))
-		})
+function sidebarRow(h: WebHost, leg: Leg, screen: TripsScreen) {
+	const card = cardOf(leg)
+	return Row.Root(h, {key: leg.id})
+		.class('trips-leg-card')
 		.children(
 			Row.Content(h, {
-				current,
-				label: day.label,
+				current: Option.contains(screen.defaultId, leg.id),
 				target: {
-					href: TripsRoute.print(dayRoute(day.id)),
-					open: link => screen.selection.select(link, ROW_OPEN, day.id)
+					href: TripsRoute.print(legRoute(leg.id)),
+					open: link => screen.selection.select(link, ROW_OPEN, leg.id)
 				}
 			}).children(
-				Icon(h, day.symbol, 16, iconTone),
 				h.span
-					.class('trips-sidebar-text')
+					.class('trips-route')
 					.children(
-						h.b.class('trips-sidebar-dest').children(day.destination),
-						h.span.class('trips-sidebar-date').children(day.title)
+						h.b.children(leg.fromShort),
+						h.span.class('trips-direction').children(Icon(h, leg.symbol, 18)),
+						h.b.children(leg.toShort)
 					),
+				h.span
+					.class('trips-leg-times')
+					.children(
+						h.time.children(currentValue(h, leg.departs, {changed: leg.departsChanged})),
+						h.time.children(currentValue(h, leg.arrives, {changed: leg.arrivesChanged}))
+					),
+				h.span.class('trips-leg-number').children(currentValue(h, leg.number, {changed: leg.numberChanged})),
 				...Option.toArray(
-					Option.map(day.badge, badge =>
-						h.span.class('trips-sidebar-badge').style({color: colors[badge.state]}).children(badge.text)
+					Option.map(leg.gate, gate =>
+						h.span.class('trips-leg-gate').children(h.span.children(gate.label, ' '), currentValue(h, gate.value, gate))
+					)
+				),
+				...Option.toArray(Option.map(card.seat, seat => h.span.class('trips-leg-seat').children(seat))),
+				String.isNonEmpty(leg.state.text) && h.span.class('trips-leg-note').children(legStatus(h, leg.state)),
+				...Option.toArray(
+					Option.map(card.warning, change =>
+						h.span.class('trips-leg-note').style({color: colors.warning}).children(change.instruction)
 					)
 				)
-			),
-			ticketAction(h, day, screen)
+			)
+		)
+}
+
+function dayGroup(h: WebHost, day: TripDay, screen: TripsScreen) {
+	return h.section
+		.key(day.id)
+		.class('trips-day')
+		.children(
+			h.h2.children(day.title, ' · ', day.destination),
+			Array.map(boardingOrder(day), leg => sidebarRow(h, leg, screen))
 		)
 }
 
@@ -269,11 +238,7 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 	return list(h, {
 		key: 'home',
 		rows: [
-			Array.isReadonlyArrayNonEmpty(flights.upcoming) &&
-				rowList(h)
-					.key('upcoming')
-					.class('trips-sidebar-group')
-					.children(Array.map(flights.upcoming, day => sidebarRow(h, day, screen))),
+			...Array.map(flights.upcoming, day => dayGroup(h, day, screen)),
 			Array.isReadonlyArrayNonEmpty(flights.past) &&
 				h.div
 					.key('past-group')
@@ -287,11 +252,7 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 								'click'
 							)
 							.children(Icon(h, 'clock', 16), h.span.children('Past trips'), Row.Disclosure(h)),
-						screen.pastOpen &&
-							rowList(h)
-								.key('past-list')
-								.class('trips-sidebar-group trips-past-list')
-								.children(Array.map(flights.past, day => sidebarRow(h, day, screen)))
+						screen.pastOpen && Array.map(flights.past, day => dayGroup(h, day, screen))
 					)
 		]
 	})

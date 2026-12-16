@@ -143,24 +143,36 @@ function spanDetails(
 	const cause = span.status === 'ok' ? undefined : spanFailureText(span, page.attributes)
 	const missing = Option.exists(AsyncResult.value(page.result), DiagnosticRead.isAnyOf(['Missing']))
 	return [
-		fact<never>(system, theme, {
-			id: `timing:${key}`,
-			name: `+${milliseconds(Duration.toMillis(span.offsetMs))}`,
-			value: milliseconds(Duration.toMillis(span.durationMs))
-		}),
-		Predicate.isNotUndefined(cause) &&
-			fact<never>(system, theme, {
-				color: iphonePalettes[theme.scheme].error,
-				id: `cause:${key}`,
-				name: Array.join(Array.getSomes([cause.error, cause.detail]), ' · '),
-				wrap: true
-			}),
+		system
+			.Column<never>()
+			.key(`timing:${key}`)
+			.prop('alignment', 'leading')
+			.prop('spacing', 6)
+			.prop('modifiers', [NO_SEPARATOR])
+			.children(
+				Predicate.isNotUndefined(cause) &&
+					system
+						.Text<never>()
+						.prop('text', Array.join(Array.getSomes([cause.error, cause.detail]), ' · '))
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+							Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].error})
+						]),
+				system
+					.Text<never>()
+					.prop('text', `Start   +${milliseconds(Duration.toMillis(span.offsetMs))}`)
+					.prop('modifiers', [
+						Modifier.cases.font.make({textStyle: Option.some('caption')}),
+						Modifier.cases.monospacedDigit.make({}),
+						SECONDARY
+					])
+			),
 		AsyncResult.isInitial(page.result) && system.Progress<never>().key(`loading:${key}`),
 		missing &&
 			system
 				.Text<never>()
 				.key(`missing:${key}`)
-				.prop('text', 'No kept span has this locator')
+				.prop('text', 'This span is no longer available')
 				.prop('modifiers', [SECONDARY]),
 		...Array.map(fields, field => {
 			const id = `${key}:${field.id}`
@@ -196,17 +208,15 @@ function spanDetails(
 function waterfall(screen: ScopeScreen, theme: Theme, ready: Ready) {
 	const entries = logs(screen, theme, ready.logs)
 	return list<never>(system, {
-		key: ready.traceId,
+		key: `${ready.traceId}:${ready.page}`,
 		rows: [
-			Array.isReadonlyArrayEmpty(ready.chart.spans)
+			Array.isReadonlyArrayEmpty(ready.chart.rows)
 				? listMessage<never>(system, {symbol: 'list.bullet', title: 'No Spans Recorded'})
 				: section<never>(
 						system,
 						'waterfall',
-						'Spans',
-						spanRows(screen, ready.chart, {scheme: theme.scheme}, (span, page) =>
-							spanDetails(screen, theme, span, page)
-						)
+						'',
+						spanRows(screen, ready, theme.scheme, (span, page) => spanDetails(screen, theme, span, page))
 					),
 			Array.isReadonlyArrayNonEmpty(entries) && section<never>(system, 'trace-logs', 'Trace logs', entries)
 		]
@@ -288,10 +298,10 @@ export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> 
 		return {
 			accessory,
 			content: () => waterfall(screen, theme, found),
-			place: found.traceId,
+			place: `${found.traceId}:${found.page}`,
 			read: screen.detailRead,
-			subtitle: found.line,
-			title: heading?.name ?? found.title
+			subtitle: found.count,
+			title: 'Trace'
 		}
 	}
 	if (!screen.tracePage && Predicate.isNotUndefined(heading)) return runs(screen, theme, heading)
@@ -301,6 +311,6 @@ export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> 
 		content: Function.constUndefined,
 		place: Option.getOrUndefined(screen.route.search.trace),
 		read: screen.detailRead,
-		title: heading?.name ?? ''
+		title: screen.tracePage ? 'Trace' : (heading?.name ?? '')
 	}
 }

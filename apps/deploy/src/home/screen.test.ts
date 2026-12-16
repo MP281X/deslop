@@ -14,7 +14,8 @@ import {
 	peakTone,
 	processPeaks,
 	subtree,
-	toggleCollapsed
+	trackAxis,
+	toggleRoot
 } from './screen.ts'
 
 import {InventoryItem, ItemId, ProcessLabel, ProcessTrack, UnitId} from '#inventory/contract.ts'
@@ -54,7 +55,7 @@ it('locates peaks against capacity without turning gaps into readings', () => {
 	assert.strictEqual(peakTone(0.9), 'error')
 })
 
-it('merges new children with their sampled ancestors and collapses only the whole workload', () => {
+it('opens a whole workload or a detail root, keeping live and sampled descendants together', () => {
 	const time = DateTime.makeUnsafe(3_600_000)
 	const board = boardOf(
 		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
@@ -105,29 +106,42 @@ it('merges new children with their sampled ancestors and collapses only the whol
 		Option.none()
 	)
 	const history = inventoryHistory(item, first)
-	const observed = subtree(board, item, {collapsed: [], sort: Option.none(), track: () => history})
+	const state = {expanded: [], sort: Option.none(), track: () => Option.some(AsyncResult.success(hour))}
+	const closed = subtree(board, item, state)
+	assert.isTrue(closed.hasChildren)
+	assert.isFalse(closed.expanded)
+	assert.isEmpty(closed.rows)
+	const expanded = toggleRoot(state.expanded, closed.id)
+	const observed = subtree(board, item, {...state, expanded, track: () => history})
 	assert.deepStrictEqual(observed.rows[0]?.row.memory[57], Option.some(10))
 	assert.deepStrictEqual(observed.rows[0]?.row.memory[58], Option.none())
 	assert.deepStrictEqual(observed.rows[0]?.row.memory[59], Option.some(10))
-	const state = {collapsed: [], sort: Option.none(), track: () => Option.some(AsyncResult.success(hour))}
-	const open = subtree(board, item, state)
+	const open = subtree(board, item, {...state, expanded})
 	assert.deepStrictEqual(
 		Array.map(open.rows, entry => [entry.row.key, entry.depth]),
 		[
-			[parent.key, 0],
-			[child.key, 1],
-			[grandchild.key, 2]
+			[parent.key, 1],
+			[child.key, 2],
+			[grandchild.key, 3]
 		]
 	)
 	assert.deepStrictEqual(open.rows[0]?.row.cpu[59], Option.some(5))
 	assert.deepStrictEqual(open.rows[1]?.row.cpu[58], Option.some(3))
 	assert.deepStrictEqual(open.rows[2]?.row.memory[59], Option.some(10))
-	const collapsed = toggleCollapsed(state.collapsed, open.id)
-	const closed = subtree(board, {...item}, {...state, collapsed})
-	assert.isTrue(closed.hasChildren)
-	assert.isFalse(closed.expanded)
-	assert.isEmpty(closed.rows)
-	assert.lengthOf(subtree(board, item, {...state, collapsed: toggleCollapsed(collapsed, open.id)}).rows, 3)
+	assert.isTrue(Array.every(open.rows, entry => Option.isNone(entry.toggle)))
+	assert.isEmpty(subtree(board, item, {...state, expanded: toggleRoot(expanded, closed.id)}).rows)
+	const detail = subtree(board, item, {...state, expanded}, {detail: true})
+	assert.lengthOf(detail.rows, 1)
+	const key = Option.getOrThrow(detail.rows[0]?.toggle ?? Option.none())
+	const branch = subtree(board, item, {...state, expanded: toggleRoot(expanded, key)}, {detail: true})
+	assert.deepStrictEqual(
+		Array.map(branch.rows, entry => [entry.depth, Option.isSome(entry.toggle)]),
+		[
+			[0, true],
+			[1, false],
+			[2, false]
+		]
+	)
 	assert.isFalse(subtree(board, {...item, processes: Option.some([])}, {...state, track: Option.none}).hasChildren)
 })
 
@@ -140,6 +154,11 @@ it('labels the boundaries of end-stamped minutes, leaving missing slots blank an
 	assert.deepStrictEqual(
 		capacityAxis(board),
 		Array.map([0, 1_800_000, 3_600_000], ms => inZone(DateTime.makeUnsafe(ms), 'minute'))
+	)
+	assert.deepStrictEqual(trackAxis(board, {stale: false}), ['−1 h', 'Now'])
+	assert.deepStrictEqual(
+		trackAxis(board, {stale: true}),
+		Array.map([0, 3_600_000], ms => inZone(DateTime.makeUnsafe(ms), 'minute'))
 	)
 	const points = capacityPoints(
 		{

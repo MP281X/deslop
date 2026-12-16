@@ -1,4 +1,4 @@
-import {Function, Option} from 'effect'
+import {Function, Option, Predicate} from 'effect'
 
 import type {PhoneVocabulary} from '@deslop/components/native/app'
 import {nativeComponents} from '@deslop/components/native/components'
@@ -40,11 +40,12 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 										// Log search draws its own read state under the field.
 										notice: screen.notice ?? screen.disclosures.notice ?? filter.notice,
 										read: {logs: READY, metrics: screen.metricsRead, operations: screen.hour.read}[filter.mode],
-										title: 'Scope',
+										title: screen.sidebar?.title ?? 'Scope',
 										toolbar: toolbarOf(screen, filter.mode),
 										// The same list while a mode's first read lands, so the search keeps the keyboard and only the rows wait.
 										waiting: layout => home(h, screen, theme, filter, layout)
 									},
+									listWidth: Predicate.isNotUndefined(screen.sidebar) ? 208 : 300,
 									presentation: accountAlert<never>(system, screen.accountSignOut),
 									retry: screen.retry,
 									scopedSearch: true

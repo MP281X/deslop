@@ -122,7 +122,7 @@ export class Reload extends Command.Service<Reload>()('Trips/Reload', {args: {}}
 	)
 }
 
-// Opens a saved ticket on iPhone or in a browser tab on the web.
+// Opens a Wallet pass on the iPhone or downloads it on the web.
 export class OpenDocument extends Command.Service<OpenDocument>()('Trips/OpenDocument', {
 	args: {id: DocumentId},
 	error: WriteFailure
@@ -132,20 +132,6 @@ export class OpenDocument extends Command.Service<OpenDocument>()('Trips/OpenDoc
 			const reads = yield* TripsReads
 			const handset = yield* Handset
 			return request => handset.openDocument(request.id, reads.document(request.id))
-		})
-	)
-}
-
-// Downloads a ticket for offline access on this device without opening it.
-export class DownloadDocument extends Command.Service<DownloadDocument>()('Trips/DownloadDocument', {
-	args: {id: DocumentId},
-	error: WriteFailure
-}) {
-	static readonly layer = this.toLayer(
-		Effect.gen(function* () {
-			const reads = yield* TripsReads
-			const handset = yield* Handset
-			return request => handset.downloadDocument(request.id, reads.document(request.id))
 		})
 	)
 }
@@ -189,7 +175,6 @@ export const layerTrips = Layer.provideMerge(
 		ActOnShare.layer,
 		Reload.layer,
 		OpenDocument.layer,
-		DownloadDocument.layer,
 		CheckDistance.layer,
 		OpenUrl.layer,
 		CloseTrip.layer

@@ -276,11 +276,15 @@ export class TraceTree extends Schema.Class<TraceTree, {readonly brand: unique s
 
 export class TimelineQuery extends Schema.Class<TimelineQuery, {readonly brand: unique symbol}>('scope/TimelineQuery')({
 	id: TraceId,
+	page: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
 	span: Schema.OptionFromOptionalKey(SpanLocator)
 }) {}
 
 export type TraceRead = typeof TraceRead.Type
-export const TraceRead = Schema.TaggedUnion({Missing: {}, Present: {trace: TraceTree}})
+export const TraceRead = Schema.TaggedUnion({
+	Missing: {},
+	Present: {page: Schema.Natural, pages: Schema.Natural, trace: TraceTree}
+})
 
 // Where the next page of logs starts: after this record in time, then id, order.
 export class LogCursor extends Schema.Class<LogCursor, {readonly brand: unique symbol}>('scope/LogCursor')(

@@ -34,8 +34,8 @@ struct JourneyProps: Decodable {
         let detailWarn: Bool
         let glyph: String
         let leg: Int
+        let post: String?
         let problem: String?
-        let next: String
         let verb: String
     }
 
@@ -46,32 +46,20 @@ struct JourneyProps: Decodable {
 
     struct Leg: Decodable {
         let arrives: String
+        let arrivesChanged: Bool?
         let departs: String
+        let departsChanged: Bool?
         let from: String
         let glyph: String
         let position: String?
-        let status: String?
         let title: String
         let to: String
     }
 
-    struct Part: Decodable {
-        let from: Date
-        let moving: Bool
-        let to: Date
-    }
-
-    struct Line: Decodable {
-        let end: Date
-        let parts: [Part]
-        let start: Date
-        let ticks: [Date]
-    }
-
     let updatedAt: Date?
     let freshUntil: Date?
+    let held: Int?
     let done: Done
     let legs: [Leg]
-    let line: Line
     let steps: [Step]
 }

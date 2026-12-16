@@ -13,6 +13,8 @@ import {BookingSource, retryable} from './import.ts'
 import {passBooking} from './pkpass.ts'
 import {Flights} from './server.ts'
 
+import {boardingPages} from '#tickets/render.ts'
+
 // Booking imports by channel and how they ended.
 const imports = Metric.counter('trips.imports', {description: 'Booking imports by channel and outcome'})
 
@@ -20,6 +22,7 @@ export const flightsHandlers = FlightsRpcs.toLayer(
 	Effect.map(Flights, flights => ({
 		'flights.document': request => flights.document(request.id),
 		'flights.events': () => flights.events,
+		'flights.pages': request => Effect.flatMap(flights.document(request.id), boardingPages),
 		'flights.remove': request => flights.remove(request.id)
 	}))
 )

@@ -24,6 +24,7 @@ import type {Component} from 'effect/ui'
 
 import {ageOf, dayOf, inZone} from '@deslop/components/format'
 import {focusTarget} from '@deslop/components/keys'
+import {executableMark} from '@deslop/components/marks'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {blockingFailure, isDropped} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -45,6 +46,12 @@ import {
 	sourceOf
 } from '#notes/shared.ts'
 import {tagLabel} from '#rules/shared.ts'
+
+const SITES: Readonly<Record<string, string>> = {
+	'developer.chrome.com': 'Chrome',
+	'nodejs.org': 'Node.js',
+	'typescriptlang.org': 'TypeScript'
+}
 
 // The iPhone's estimate of a tag pill's parts, in points at the default text size: its padding and gap, its stacked previews, and each letter of its name.
 const PILL = {gap: 8, letter: 7, padding: 20, previews: 30}
@@ -85,6 +92,9 @@ export const Model = Schema.Struct({
 	capturing: Schema.Option(NoteId),
 	deleting: Schema.Option(NoteId),
 	duplicate: Schema.Option(NoteId),
+	// The same note may be cited by several different rules. Only expanded citations read its body.
+	excerpts: Schema.Record(NoteId, Schema.String),
+	expanded: Schema.Record(Schema.String, NoteId),
 	feed: AsyncResult.Schema({error: ReadFailure, success: Schema.Array(RuleChange.json)}),
 	// Whether the web's list is on screen, so `/` opens a search only where it can show.
 	listShown: Schema.Boolean,
@@ -118,6 +128,7 @@ export const Message = UiSchema.TaggedEnum({
 	DismissedProblem: {},
 	DropRead: {input: Schema.OptionFromOptional(DroppedItem), problem: Schema.OptionFromOptional(Schema.String)},
 	Dropped: {offer: CaptureOffer},
+	Excerpt: {id: NoteId, text: Schema.String},
 	Feed: {result: Model.fields.feed},
 	ListShown: {shown: Schema.Boolean},
 	LoadPicture: {key: Schema.String},
@@ -126,6 +137,7 @@ export const Message = UiSchema.TaggedEnum({
 	OpenArticle: {id: NoteId},
 	// `/` on the web, which shows the search field and moves focus to it.
 	OpenSearch: {},
+	OpenSource: {id: NoteId, tag: TagName},
 	Page: {result: Model.fields.page, tag: Schema.String},
 	Refused: {refused: Schema.Option(Schema.Array(Refused))},
 	RetryPictures: {},
@@ -138,6 +150,7 @@ export const Message = UiSchema.TaggedEnum({
 	ShowAs: {view: HomeView},
 	Tags: {result: Model.fields.tags},
 	Thumbnail: {file: Schema.Option(Schema.String), key: Schema.String},
+	ToggleSource: {id: NoteId, key: Schema.String},
 	Wake: {}
 })
 
@@ -156,6 +169,8 @@ export function initialModel(route: StashRoute): Model {
 		capturing: Option.none(),
 		deleting: Option.none(),
 		duplicate: Option.none(),
+		excerpts: {},
+		expanded: {},
 		feed: AsyncResult.initial(),
 		listShown: false,
 		notes: AsyncResult.initial(),
@@ -324,7 +339,12 @@ function sourceMark(link: Option.Option<string>, options: {readonly photo: boole
 			if (host === 'github.com' || host === 'gist.github.com') {
 				return {label: 'GitHub', pale: true, source: artwork.github}
 			}
-			return {label: host, symbol: 'link' as const}
+
+			return pipe(
+				Record.get(SITES, host),
+				Option.flatMap(name => Option.map(executableMark(name), source => ({label: name, source}))),
+				Option.getOrElse(() => ({label: host, symbol: 'link' as const}))
+			)
 		}
 	})
 }

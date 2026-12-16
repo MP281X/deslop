@@ -111,7 +111,6 @@ const layerActions = Layer.succeed(Handset, {
 		)
 	}),
 	clearDocuments: Effect.ignore(tickets.clear, {log: 'Warn', message: 'Could not clear offline tickets'}),
-	downloadDocument: tickets.download,
 	keepDocuments: tickets.keep,
 	openDocument: Effect.fn('Trips.openTicket')(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {
 		const uri = yield* tickets.open(id, read)
@@ -119,6 +118,9 @@ const layerActions = Layer.succeed(Handset, {
 	}),
 	openUrl: Effect.fnUntraced(function* (url: string) {
 		yield* nativeCall(() => Linking.openURL(url), 'The link could not be opened.')
+	}),
+	previewDocument: Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {
+		return {pages: [], uri: yield* tickets.open(id, read)}
 	}),
 	push: Option.some({
 		device: Effect.flatMap(

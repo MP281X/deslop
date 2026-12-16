@@ -216,6 +216,19 @@ it('trusts FlightAware over the clock: flying past its estimate, and on the grou
 	)
 })
 
+it('waits for a late landing before moving the activity to the next service', () => {
+	const now = at('11:40')
+	const journey = day(fresh(now, {state: 'airborne'}))
+	const props = projection(journey, stepOf(journey, now), now)
+	assert.deepStrictEqual(props.held, Option.some(0))
+	assert.deepStrictEqual(props.steps, [])
+	assert.strictEqual(props.done.verb, 'Check arrival')
+	const landed = day(fresh(now, {state: 'landed'}))
+	const next = projection(landed, stepOf(landed, now), now)
+	assert.deepStrictEqual(next.held, Option.none())
+	assert.strictEqual(next.steps[0]?.leg, 1)
+})
+
 it('covers every minute of a 28 hour day through repeated ActivityKit handovers', () => {
 	const long = Array.make(Flight.make({...FIRST, arrives: DateTime.addDuration(at('09:30'), Duration.hours(25))}))
 	assert.isTrue(
@@ -226,6 +239,66 @@ it('covers every minute of a 28 hour day through repeated ActivityKit handovers'
 			)
 		})
 	)
+})
+
+it('keeps the route through a handover and advances the same step indexes offline and on refresh', () => {
+	const now = at('08:50')
+	const flights = day(
+		fresh(now, {departureGate: 'K42', previousGate: 'K21', ...LATE, ...LANDS}),
+		fresh(now, {departureGate: 'D6'})
+	)
+	const start = projection(flights, stepOf(flights, now), now)
+	assert.deepStrictEqual(
+		Array.map(start.legs, leg => [leg.from, leg.to, leg.departsChanged, leg.arrivesChanged]),
+		[
+			['BGY', 'STN', Option.some(true), Option.some(true)],
+			['STN', 'DUB', Option.none(), Option.none()]
+		]
+	)
+	assert.deepStrictEqual(
+		Array.map(start.steps, step => [step.leg, step.post, step.detailWarn]),
+		[
+			[0, Option.some('K42'), true],
+			[0, Option.some('K42'), true],
+			[0, Option.none(), false],
+			[1, Option.some('D6'), false],
+			[1, Option.none(), false]
+		]
+	)
+	const later = at('12:30')
+	const connected = day(live({state: 'arrived', ...LANDS}), fresh(later, {departureGate: 'D7', previousGate: 'D6'}))
+	const refreshed = projection(connected, stepOf(connected, later), later)
+	assert.deepStrictEqual(
+		Array.map(refreshed.legs, leg => [leg.from, leg.to]),
+		[
+			['BGY', 'STN'],
+			['STN', 'DUB']
+		]
+	)
+	assert.deepStrictEqual(
+		Array.map(refreshed.steps, step => [step.leg, step.post, step.detailWarn]),
+		[
+			[1, Option.some('D7'), true],
+			[1, Option.none(), false]
+		]
+	)
+})
+
+it('only marks different displayed values and drops a stale boarding point', () => {
+	const now = at('08:50')
+	const flights = day(
+		fresh(now, {
+			departureEstimated: DateTime.toEpochMillis(at('09:30')) + 5000,
+			departureGate: 'K42',
+			previousGate: 'K42'
+		})
+	)
+	const props = projection(flights, stepOf(flights, now), now)
+	assert.deepStrictEqual(props.legs[0]?.departsChanged, Option.none())
+	assert.strictEqual(props.steps[0]?.detailWarn, false)
+	const later = at('09:10')
+	const stale = projection(flights, stepOf(flights, later), later)
+	assert.deepStrictEqual(stale.steps[1]?.post, Option.none())
 })
 
 it('projects an escaped multi-leg ticket within APNs limits while retaining leg position', () => {
@@ -245,7 +318,9 @@ it('projects an escaped multi-leg ticket within APNs limits while retaining leg 
 	)
 	const now = at('16:10')
 	const props = projection(journey, stepOf(journey, now), now)
-	assert.deepStrictEqual(Option.flatMap(Array.head(props.legs), Struct.get('position')), Option.some('6/9'))
+	assert.strictEqual(props.legs.length, 9)
+	assert.strictEqual(props.steps[0]?.leg, 5)
+	assert.deepStrictEqual(props.legs[5]?.position, Option.some('6/9'))
 	const channel = pipe('x', Array.replicate(128), Array.join(''))
 	const body = {
 		aps: {

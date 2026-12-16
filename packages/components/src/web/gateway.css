@@ -1,6 +1,5 @@
 [data-app='gateway'] {
 	--sidebar: 126px;
-	--session-label: clamp(128px, 26cqw, 220px);
 
 	.gateway-rows > .design-row {
 		border-radius: 0;
@@ -16,17 +15,20 @@
 		padding: 0;
 	}
 	.gateway-rows .design-row-avatar {
-		height: 21px;
-		width: 21px;
+		height: 28px;
+		width: 28px;
 		font-size: 12px;
 	}
-	.gateway-rows .design-row-value,
-	.gateway-axis {
+
+	.gateway-group h3 {
 		color: var(--ink3);
-		font-size: 12px;
+		font: inherit;
+		margin: 0 0 4px;
 	}
-	.gateway-rows .split-button,
-	.gateway-decisions > span {
+	.gateway-group + .gateway-group {
+		margin-block-start: 16px;
+	}
+	.gateway-rows .split-button {
 		align-items: center;
 		background: transparent;
 		border: 0;
@@ -36,32 +38,36 @@
 		margin: 0;
 		min-height: 32px;
 		padding: 0;
-		width: 30px;
+		width: 32px;
 	}
 	.gateway-decisions {
 		display: flex;
-		margin-inline-end: -8px;
+		gap: 8px;
 	}
-	.gateway-circle {
-		display: grid;
-		place-items: center;
-		width: 12px;
-		height: 12px;
-		border: 1px solid;
+	.gateway-decisions .split-button {
+		background: var(--tile);
 		border-radius: 50%;
 	}
-	[data-act='remove'] > .design-icon,
-	[data-act='remove']:is(:hover, :focus-visible) .gateway-circle {
-		display: none;
-	}
-	[data-act='remove']:is(:hover, :focus-visible) > .design-icon {
-		display: inline-block;
-	}
 	.gateway-decisions [data-act='approve'] {
-		color: var(--healthy);
+		background: var(--new);
+		color: var(--canvas);
 	}
-	.gateway-decisions :is([data-act='deny'], [data-act='remove']:is(:hover, :focus-visible)) {
+	.gateway-decisions [data-act='deny'],
+	.gateway-person [data-act='remove']:is(:hover, :focus-visible),
+	.gateway-session > .split-button {
 		color: var(--error);
+	}
+	.gateway-current {
+		display: grid;
+		place-items: center;
+		width: 14px;
+		height: 14px;
+		border: 1px solid;
+		border-radius: 50%;
+		color: var(--new);
+	}
+	.gateway-rows > :is(.gateway-person, .gateway-session) {
+		min-height: 52px;
 	}
 	.gateway-key img {
 		border-radius: 4px;
@@ -70,61 +76,65 @@
 		color: var(--progress);
 		margin-inline-end: -8px;
 	}
-	.gateway-rows > .gateway-session {
+
+	.gateway-session {
 		display: grid;
-		grid-template-columns: 52px calc(var(--session-label) - 52px) minmax(0, 1fr);
-		min-height: 34px;
+		grid-template-columns: minmax(0, 1fr) auto;
 	}
-	.gateway-marks {
-		align-items: center;
-		display: flex;
-		gap: 8px;
-	}
-	.gateway-session > :nth-child(2) {
-		background: none;
+	.gateway-session > .design-row-content {
+		background: transparent;
 		border: 0;
-		color: inherit;
-		font: inherit;
-		padding: 0 8px 0 0;
-		overflow: hidden;
-		text-align: start;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.gateway-session > button {
 		cursor: pointer;
-		min-height: 32px;
+		font: inherit;
+		min-height: 52px;
+		text-align: start;
 	}
-	.gateway-session > button:is(:hover, :focus-visible) {
+	.gateway-session > .design-row-content:hover .design-row-title {
 		text-decoration: underline;
 	}
 	.gateway-activity {
-		display: flex;
-		height: 22px;
-		background: linear-gradient(var(--hairline), var(--hairline)) 0 14px / 100% 1px no-repeat;
+		grid-column: 1/-1;
+		color: var(--ink3);
+		font-size: 12px;
+		margin-block-end: 8px;
+		padding: 12px;
+		border-radius: 10px;
+		background: var(--canvas);
 	}
-	.gateway-activity > span {
+	.gateway-origin {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		overflow-wrap: anywhere;
+		margin-block-end: 8px;
+	}
+	.gateway-plot {
+		display: flex;
+		height: 56px;
+		background: linear-gradient(var(--hairline), var(--hairline)) 0 39px / 100% 1px no-repeat;
+	}
+	.gateway-plot > span {
 		flex: 1;
 		position: relative;
 	}
-	.gateway-activity :is(i, b) {
+	.gateway-plot :is(i, b) {
 		position: absolute;
-		left: 0;
-		width: max(1px, 100% - 1px);
-		min-height: 2px;
+		left: 10%;
+		width: 80%;
+		min-height: 1px;
+		border-radius: 4px;
 	}
-	.gateway-activity i {
-		bottom: 8px;
-		background: var(--healthy);
+	.gateway-plot i {
+		bottom: 17px;
+		background: var(--new);
 	}
-	.gateway-activity b {
-		top: 15px;
+	.gateway-plot b {
+		top: 40px;
 		background: var(--error);
 	}
 	.gateway-axis {
 		display: flex;
 		justify-content: space-between;
-		margin-inline-start: var(--session-label);
 	}
 }
 @media (width >= 640px) {
@@ -152,7 +162,7 @@
 	}
 }
 @media (pointer: coarse) {
-	[data-app='gateway'] :is(.gateway-rows, .gateway-nav) > .design-row,
+	[data-app='gateway'] :is(.gateway-key, .gateway-nav > .design-row),
 	[data-app='gateway'] .gateway-rows .split-button {
 		min-height: 44px;
 	}

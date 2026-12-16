@@ -77,7 +77,7 @@ import {
 	questionOf
 } from '#people/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
-import {EndAsk, Ending, endingOf, isListed} from '#sessions/screen.ts'
+import {endable, endingOf, isListed} from '#sessions/screen.ts'
 
 function readKeyEntry(text: Parameters<ToolbarOptions['choose']>[2], message: (entry: KeyEntryDraft) => Message) {
 	return (payload: unknown) => Option.getOrUndefined(Option.map(text(payload), value => message(Redacted.make(value))))
@@ -92,6 +92,13 @@ function canReplace(model: Model) {
 	)
 }
 
+const resetSessions = {
+	endFailed: Option.none(),
+	endPending: HashSet.empty<SessionId>(),
+	ending: Option.none<SessionId>(),
+	expanded: Option.none<SessionId>()
+}
+
 const Screen = Component.define({
 	message: Message,
 	model: Model,
@@ -103,9 +110,7 @@ const Screen = Component.define({
 		account: AsyncResult.initial(),
 		admission: Option.none(),
 		asking: Option.none(),
-		endFailed: Option.none(),
-		endPending: HashSet.empty(),
-		ending: Option.none(),
+		...resetSessions,
 		keyBusy: false,
 		keyDraft: Option.none(),
 		keyError: Option.none(),
@@ -130,19 +135,15 @@ const Screen = Component.define({
 				return Message.Answer({answer: choice.id})
 			})
 		)
-		// A session's swipe, menu and row end action name the session to end and where they asked from.
-		const chooseSession = p.part(
-			chooseToolbar(EndAsk, chosen => Message.AskEndSession({from: chosen.id[1], id: chosen.id[3]}))
-		)
 		const ending = endingOf(model.ending, model.sessions, p.props.now)
 		const activeSection = sectionOfRoute(model.route, {admin: isAdmin})
 		const chosenSection = selectedSection(model.route, {admin: isAdmin})
 		const answered = {
 			account: pipe(viewer, Option.filter(Struct.get('signOut')), Option.map(Struct.get('name'))),
 			answering: pipe(model.admission, Option.filter(Struct.get('pending')), Option.map(Struct.get('id'))),
+			askEndSession: p.part((el, event: string, id: SessionId) => el.on(event, Message.AskEndSession({id}))),
 			canEndSession: AsyncResult.isSuccess(model.account) && AsyncResult.isSuccess(model.sessions),
 			choose,
-			chooseSession,
 			directory: {
 				back: p.part((el, event: string) => el.on(event, Message.Pick({section: Option.none()}))),
 				chosen: p.part(
@@ -159,6 +160,7 @@ const Screen = Component.define({
 			endPending: model.endPending,
 			endSession: p.part((el, event: string, id: SessionId) => el.on(event, Message.EndSession({id}))),
 			endingCancel: p.part((el, event: string) => el.on(event, Message.CancelEndSession())),
+			expanded: model.expanded,
 			failure: failureOf(model),
 			failureDismiss: p.part((el, event: string) => el.on(event, Message.DismissFailure())),
 			keys: {
@@ -189,6 +191,7 @@ const Screen = Component.define({
 			reads: [],
 			routeMissing: false,
 			section: activeSection,
+			toggleActivity: p.part((el, event: string, id: SessionId) => el.on(event, Message.ToggleActivity({id}))),
 			writes: model.writes
 		} as const
 		const route = model.route
@@ -277,6 +280,7 @@ const Screen = Component.define({
 					Option.getOrUndefined
 				),
 			home &&
+				Option.isSome($.model.expanded) &&
 				!isSavedRead($.model.account) &&
 				pipe(
 					member,
@@ -322,9 +326,7 @@ const Screen = Component.define({
 				account: message.result,
 				admission: Option.none(),
 				asking: Option.none(),
-				endFailed: Option.none(),
-				endPending: HashSet.empty(),
-				ending: Option.none(),
+				...resetSessions,
 				keyBusy: false,
 				keyDraft: Option.none(),
 				keyError: Option.none(),
@@ -361,7 +363,8 @@ const Screen = Component.define({
 					)
 				}
 			}),
-		AskEndSession: ($, message) => $.evolve({ending: Option.some(Ending.make({from: message.from, id: message.id}))}),
+		AskEndSession: ($, message) =>
+			$.evolve({ending: Option.map(endable($.model.sessions, $.model.endPending, message.id), Struct.get('id'))}),
 		Back: $ => $.run(Command.asNoop(Router.Replace.make({route: GatewayRoute.Home({search: {}})}))),
 		CancelAsk: $ => $.evolve({asking: Option.none()}),
 		CancelEndSession: $ => $.evolve({ending: Option.none()}),
@@ -382,16 +385,15 @@ const Screen = Component.define({
 				: $.evolve({keyDraft: Option.none(), keyError: Option.none(), replacing: Option.none()}),
 		EndSession: ($, message) =>
 			pipe(
-				signed($.model.account),
+				memberOf($.model.account),
 				Option.filter(
 					() =>
 						AsyncResult.isSuccess($.model.account) &&
-						AsyncResult.isSuccess($.model.sessions) &&
-						!HashSet.has($.model.endPending, message.id) &&
-						isListed($.model.sessions, message.id)
+						Option.contains($.model.ending, message.id) &&
+						Option.isSome(endable($.model.sessions, $.model.endPending, message.id))
 				),
 				Option.match({
-					onNone: () => $.model,
+					onNone: () => $.evolve({ending: Option.none()}),
 					onSome: viewer =>
 						$.evolve({
 							endFailed: Option.none(),
@@ -476,7 +478,7 @@ const Screen = Component.define({
 		Pick: ($, message) =>
 			Option.match(pickStep($.model, message.section), {onNone: () => $.model, onSome: step => $.run(step)}),
 		Requests: ($, message) => {
-			if (!isMember($.model.account, message.viewer)) return $.model
+			if (!isMember($.model.account, message.viewer) || Option.isNone($.model.expanded)) return $.model
 			return $.evolve({requests: message.result})
 		},
 		Route: ($, message) => {
@@ -487,6 +489,11 @@ const Screen = Component.define({
 			const next = $.evolve({
 				admission: moved ? Option.filter($.model.admission, Struct.get('pending')) : $.model.admission,
 				endFailed: moved ? Option.none() : $.model.endFailed,
+				...(moved && {
+					ending: Option.none<SessionId>(),
+					expanded: Option.none<SessionId>(),
+					requests: AsyncResult.initial()
+				}),
 				route: message.route
 			})
 			if (isDetail($.model.route) !== isDetail(message.route)) {
@@ -509,8 +516,12 @@ const Screen = Component.define({
 		},
 		Sessions: ($, message) => {
 			if (!isMember($.model.account, message.viewer)) return $.model
+			const expanded = Option.filter($.model.expanded, id => isListed(message.result, id))
 			return $.evolve({
 				endPending: HashSet.filter($.model.endPending, id => isListed(message.result, id)),
+				ending: Option.filter(id => Option.isSome(endable(message.result, $.model.endPending, id))),
+				expanded,
+				requests: Option.isSome(expanded) ? $.model.requests : AsyncResult.initial(),
 				sessions: message.result
 			}).run(...leaveGone($.model.route, {sessions: message.result}))
 		},
@@ -526,7 +537,13 @@ const Screen = Component.define({
 				)
 			)
 		},
-		SignInFailed: ($, message) => $.evolve({signInError: Option.some(message.error.message)})
+		SignInFailed: ($, message) => $.evolve({signInError: Option.some(message.error.message)}),
+		ToggleActivity: ($, message) => {
+			if (!isListed($.model.sessions, message.id)) return $.model
+			return Option.contains($.model.expanded, message.id)
+				? $.evolve({expanded: Option.none(), requests: AsyncResult.initial()})
+				: $.evolve({expanded: Option.some(message.id)})
+		}
 	}
 })
 

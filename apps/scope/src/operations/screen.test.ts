@@ -15,6 +15,7 @@ import {
 	traceSearch
 } from './screen.ts'
 
+import {operationSidebar} from '#directory/screen.ts'
 import {metricSearch} from '#metrics/screen.ts'
 import {AppName, OperationKey, OperationTrace, TraceId} from '#telemetry/contract.ts'
 import {runRow} from '#traces/screen.ts'
@@ -186,6 +187,10 @@ it('keeps the trace list distinct from a selected run, including a pass after a 
 		assert.strictEqual(summary.title, Option.isSome(trace.failure) ? 'read' : 'ListNotes')
 		assert.isFalse(String.includes(summary.label, 'Timeout'))
 		const page = traceSearch(listed, trace.id)
+		const picked = selectionOf(recovered, page, Option.none())
+		const sidebar = operationSidebar(Option.getOrThrow(picked.activeOperation))
+		assert.strictEqual(sidebar.title, 'Stash')
+		assert.strictEqual(sidebar.rows[0]?.id, OperationKey.id(operation))
 		assert.strictEqual(levelOf(page), 2)
 		assert.deepStrictEqual(
 			selectionOf(recovered, page, Option.none()).activeTrace,

@@ -205,7 +205,6 @@ export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- The Effect UI model, which updates apply by spreading records.
 export const Model = Schema.Struct({
 	account: AccountRead,
-	chartWidth: Schema.Finite,
 	diagnostics: DiagnosticStates,
 	// The hour the home draws, by its first minute or none for the last hour.
 	hour: Schema.Struct({first: Schema.Option(Schema.Int), result: HourRead}),
@@ -219,7 +218,8 @@ export const Model = Schema.Struct({
 	overview: OverviewRead,
 	route: ScopeRoute,
 	savedSignOut: Schema.Boolean,
-	trace: Schema.OptionFromOptionalKey(Schema.Struct({id: TraceId, result: TimelineResult}))
+	trace: Schema.OptionFromOptionalKey(Schema.Struct({id: TraceId, result: TimelineResult})),
+	tracePageIndex: Schema.Natural
 })
 
 export type Message = typeof Message.Type
@@ -242,9 +242,9 @@ export const Message = UiSchema.TaggedEnum({
 	Operation: {operation: OperationKey},
 	Overview: {range: TimeFrame, result: OverviewRead},
 	OverviewPage: {open: Schema.Boolean},
-	Resize: {width: Schema.Finite},
 	Route: {route: ScopeRoute},
 	Trace: {id: TraceId},
+	TracePage: {page: Schema.Natural},
 	TraceRead: {query: TimelineQuery, result: TimelineResult}
 })
 

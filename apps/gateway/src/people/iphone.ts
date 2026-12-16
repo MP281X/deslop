@@ -2,7 +2,7 @@ import {Option} from 'effect'
 
 import {iconModifiers, swipeRow} from '@deslop/components/native/commands'
 import type {AnchoredConfirmation} from '@deslop/components/native/confirmation'
-import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
+import {Modifier} from '@deslop/components/native/modifiers'
 import {row} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -34,7 +34,7 @@ function question(screen: ListedScreen, person: AuthRow, act: AskedAct) {
 
 function decision(screen: ListedScreen, theme: Theme, person: AuthRow, act: PersonAct) {
 	const label = `${ACTS[act].label} ${person.handle}`
-	const color = iphonePalettes[theme.scheme][act === 'approve' ? 'healthy' : 'error']
+	const palette = iphonePalettes[theme.scheme]
 	return screen.choose(
 		system
 			.Button<never>()
@@ -43,8 +43,12 @@ function decision(screen: ListedScreen, theme: Theme, person: AuthRow, act: Pers
 			.prop('systemImage', act === 'approve' ? 'checkmark' : 'xmark')
 			.prop('modifiers', [
 				...iconModifiers(label),
-				Modifier.cases.buttonStyle.make({style: 'glass'}),
-				Modifier.cases.foregroundStyle.make({style: color}),
+				Modifier.cases.buttonStyle.make({style: act === 'approve' ? 'glassProminent' : 'glass'}),
+				Modifier.cases.buttonBorderShape.make({shape: 'circle'}),
+				Modifier.cases.controlSize.make({size: 'large'}),
+				act === 'approve'
+					? Modifier.cases.tint.make({tint: iphonePalettes.light.new})
+					: Modifier.cases.foregroundStyle.make({style: palette.error}),
 				Modifier.cases.disabled.make({
 					disabled: Option.isSome(screen.answering) || screen.kind !== 'directory' || Option.isNone(screen.ask)
 				})
@@ -57,7 +61,7 @@ function decision(screen: ListedScreen, theme: Theme, person: AuthRow, act: Pers
 export function personEntry(screen: ListedScreen, theme: Theme, person: AuthRow) {
 	const id = paneId(Pane.cases.Person.make({id: person.id}))
 	const pending = Option.contains(screen.answering, person.id)
-	const frame = Modifier.cases.frame.make({height: Option.some(28), width: Option.some(28)})
+	const frame = Modifier.cases.frame.make({height: Option.some(34), width: Option.some(34)})
 	const mark = system
 		.Stack<never>()
 		.prop('modifiers', [
@@ -80,15 +84,13 @@ export function personEntry(screen: ListedScreen, theme: Theme, person: AuthRow)
 					.Stack<never>()
 					.prop('spacing', 8)
 					.children(decision(screen, theme, person, 'deny'), decision(screen, theme, person, 'approve'))
-			: system
-					.Image<never>()
-					.prop('systemName', 'checkmark.circle')
-					.prop('modifiers', [SECONDARY, Modifier.cases.accessibilityLabel.make({label: person.role})]),
+			: undefined,
 		id,
+		label: `${person.handle}, ${person.source}, ${person.role}, ${person.age}`,
 		mark,
-		name: person.handle,
+		name: person.name,
 		pending,
-		value: person.age
+		subtitle: person.role === 'Admin' ? `${person.source} · Admin` : person.source
 	})
 	if (person.role !== 'Member' || screen.kind !== 'directory' || Option.isNone(screen.ask)) return content
 	return swipeRow<never>(system, {

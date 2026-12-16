@@ -27,7 +27,7 @@ import {
 
 import {readsOnRoute, subscriptionsOf} from '#activity/screen.ts'
 import {appOperationHistories, overviewAppHistories, replayTitle} from '#activity/shared.ts'
-import {linksOf, operationHeading} from '#directory/screen.ts'
+import {linksOf, operationHeading, operationSidebar} from '#directory/screen.ts'
 import {chosenMetric, metricReadOf, metricSearch, metricStateOf, metricsUpdate, selectedRow} from '#metrics/screen.ts'
 import {
 	logSearch,
@@ -50,7 +50,7 @@ import {
 import {AppName, OperationKey, TraceRead, type OperationTrace, type SpanId, type TraceId} from '#telemetry/contract.ts'
 import type {LogScope} from '#telemetry/screen.ts'
 import {changePage, recordDiagnostic, traceReadState} from '#telemetry/screen.ts'
-import {detailOf, detailReadOf, resize, runRow} from '#traces/screen.ts'
+import {detailOf, detailReadOf, runRow} from '#traces/screen.ts'
 
 // The reads the route needs: the home draws from its own, and a page that is not found reads nothing.
 function readsOf(
@@ -67,7 +67,10 @@ function readsOf(
 function hourOf(model: Model, first: Option.Option<number>, now: Parameters<typeof replayTitle>[1]) {
 	const read = Equal.equals(model.hour.first, first) ? model.hour.result : AsyncResult.initial()
 	const value = AsyncResult.value(read)
+	const app = Option.filter(model.route.search.source, () => appPageOf(model.route.search))
 	return {
+		appHistory: Option.getOrUndefined(Option.zipWith(value, app, appOperationHistories)),
+		appPage: Option.getOrUndefined(app),
 		data: Option.getOrUndefined(value),
 		live: Option.isNone(model.route.search.incident),
 		notice: keptNotice(read, 'runs'),
@@ -95,7 +98,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 	}).make({
 		init: $ => ({
 			account: AsyncResult.initial(),
-			chartWidth: 0,
 			diagnostics: {span: Option.none(), trace: Option.none()},
 			hour: {first: Option.none(), result: AsyncResult.initial()},
 			incidents: AsyncResult.initial(),
@@ -105,13 +107,20 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			overview: AsyncResult.initial(),
 			route: $.props.route,
 			savedSignOut: false,
-			trace: Option.none()
+			trace: Option.none(),
+			tracePageIndex: 0
 		}),
 		parts: (p, model) => {
 			const traced = traceReadsOf(model)
 			const directory = directorySource(model.route.search)
 			const active = Option.map(traced.selected.activeKey, OperationKey.id)
 			const tracePage = Option.isSome(traced.id)
+			const sidebar = pipe(
+				traced.selected.activeOperation,
+				Option.filter(() => tracePage && viewOf(model.route.search) === 'operations'),
+				Option.map(operationSidebar),
+				Option.getOrUndefined
+			)
 			const depth = routeDepth(model.route)
 			const opened = (depth ?? 0) > 0
 			const traces: readonly OperationTrace[] = Option.match(traced.selected.activeOperation, {
@@ -123,16 +132,9 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			const notFound = Predicate.isUndefined(depth)
 			const home = !notFound && (overviewPageOf(model.route.search) || appPageOf(model.route.search))
 			const hour = hourOf(model, hourFirst(model, p.props.now), p.props.now)
-			const appPage = Option.getOrUndefined(
-				Option.filter(model.route.search.source, () => appPageOf(model.route.search))
-			)
 			const overviewActive = !notFound && overviewPageOf(model.route.search)
 			const activeApp = Option.getOrUndefined(activeAppOf(model.route.search))
-			const appHistory =
-				Predicate.isNotUndefined(appPage) && Predicate.isNotUndefined(hour.data)
-					? appOperationHistories(hour.data, appPage)
-					: undefined
-			const history = Predicate.isUndefined(appPage) ? hour.overview : appHistory
+			const history = Predicate.isUndefined(hour.appPage) ? hour.overview : hour.appHistory
 			const listRead = paneRead(model.overview, 'operations')
 			const overviewNotice = keptNotice(model.overview, 'operations')
 			const metrics = metricStateOf(model)
@@ -143,19 +145,16 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			}
 			const detail = detailOf({
 				activeTrace: traced.selected.activeTrace,
-				chartWidth: model.chartWidth,
 				diagnostics: traced.diagnostics,
 				failed: Option.contains(traceReads.traceState, 'failed'),
 				loading: PaneRead.is('Loading')(listRead),
-				now: p.props.now,
-				operation: Option.map(traced.selected.activeKey, Struct.get('name')),
 				read: traced.read,
 				unavailable: AsyncResult.isFailure(model.overview)
 			})
 			return {
 				activeApp,
 				// The app whose operations the detail lists.
-				appPage,
+				appPage: hour.appPage,
 				// The row a native list's selection opens: All apps overview, an app, an operation or a metric, or none after Back.
 				chosen: p.part(
 					chooseRow<Message>({
@@ -165,8 +164,10 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 								Option.liftPredicate(Message.OverviewPage({open: true}), () => id === 'overview'),
 								Option.orElse(() =>
 									pipe(
-										Option.fromUndefinedOr(appHistory),
-										Option.flatMap(view => Array.findFirst(view.rows, row => row.id === id)),
+										Option.fromUndefinedOr(sidebar ?? hour.appHistory),
+										Option.flatMap(view =>
+											Array.findFirst<{id: string; key: OperationKey}>(view.rows, row => row.id === id)
+										),
 										Option.map(row => Message.Operation({operation: row.key}))
 									)
 								),
@@ -220,9 +221,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				operationHeading: operationHeading(traced.selected.activeOperation),
 				range: rangeOf(model.route.search),
 				reads: readsOf(model, {home, notFound}, traceReads),
-				resize: p.part((el, event: string) =>
-					el.on(event, payload => Option.getOrUndefined(Option.map(resize(payload), width => Message.Resize({width}))))
-				),
 				// The route the search changes its view on, and back to the list from.
 				route: model.route,
 				routeMissing: notFound || Option.exists(timeline, TraceRead.isAnyOf(['Missing'])),
@@ -230,12 +228,14 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				searchOwner: Option.map(AsyncResult.value(model.account), Struct.get('id')),
 				selection: {
 					back: p.part((el, event: string) => el.on(event, Message.Back())),
-					id: selectedRow(model.route.search, {active, opened}),
+					id: Predicate.isUndefined(sidebar) ? selectedRow(model.route.search, {active, opened}) : active,
 					select: p.part((el, event: string, id: TraceId) => el.on(event, Message.Trace({id})))
 				},
+				sidebar,
 				signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
 				toolbar: {actions: [], choose: p.part(chooseToolbar(Action, Message.Action))},
-				tracePage
+				tracePage,
+				turnTrace: p.part((el, event: string, page: number) => el.on(event, Message.TracePage({page})))
 			}
 		},
 		subscriptions: $ => subscriptionsOf($.model, $.props.now),
@@ -297,22 +297,27 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				})
 			},
 			OverviewPage: ($, message) => navigate($, overviewSearch($.model.route.search, {open: message.open}), 'select'),
-			Resize: ($, message) => {
-				if (message.width === $.model.chartWidth) return $.model
-				return $.evolve({chartWidth: message.width})
-			},
 			Route: ($, message) =>
 				slide(
-					$.evolve({...readsOnRoute($.model, message.route), route: message.route}),
+					$.evolve({
+						...readsOnRoute($.model, message.route),
+						route: message.route,
+						trace: Option.filter($.model.trace, trace => Option.contains(message.route.search.trace, trace.id)),
+						tracePageIndex: Equal.equals($.model.route.search.trace, message.route.search.trace)
+							? $.model.tracePageIndex
+							: 0
+					}),
 					route => (routeDepth(route) ?? 0) > 0,
 					$.model.route,
 					message.route
 				),
 			Trace: ($, message) => navigate($, traceSearch($.model.route.search, message.id), 'select'),
+			TracePage: ($, message) => $.evolve({tracePageIndex: message.page}),
 			TraceRead: ($, message) => {
 				const traced = traceReadsOf($.model)
 				if (
 					!Option.contains(traced.id, message.query.id) ||
+					message.query.page !== $.model.tracePageIndex ||
 					!Equal.equals(traced.selected.pickedSpan, message.query.span)
 				) {
 					return $.model

@@ -8,6 +8,7 @@ final class RemoteImageProps: UIBaseViewProps {
   @Field var progress = false
   @Field var template = false
   @Field var fill = false
+  @Field var scan = false
   // The SF Symbol shown until the picture arrives, such as the account glyph under a profile picture; none leaves the space clear.
   @Field var placeholder: String?
   // The picture's size once it is ready to draw, as React Native's image reports it, or that it could not be read, so the screen can lay it out or ask for it again.
@@ -24,13 +25,13 @@ private enum DecodedImages {
     return cache
   }()
 
-  static func key(_ url: URL, fill: Bool) -> NSString {
-    "\(fill ? "fill" : "fit")#\(url.absoluteString)" as NSString
+  static func key(_ url: URL, frame: Frame) -> NSString {
+    "\(frame.scan ? "scan" : frame.fill ? "fill" : "fit")#\(url.absoluteString)" as NSString
   }
 
   // A picture decoded for a frame at least this large serves it, so a fitted picture that shrinks its frame to its own shape is not decoded again.
   static func serving(_ url: URL, frame: Frame) -> Decoded? {
-    guard let found = cache.object(forKey: key(url, fill: frame.fill)),
+    guard let found = cache.object(forKey: key(url, frame: frame)),
           found.frame.width >= frame.width, found.frame.height >= frame.height
     else { return nil }
     return found
@@ -55,6 +56,7 @@ private struct Frame: Equatable, Sendable {
   let width: Int
   let height: Int
   let fill: Bool
+  let scan: Bool
 }
 
 private struct LoadKey: Equatable {
@@ -79,7 +81,7 @@ struct RemoteImageView: ExpoSwiftUI.View {
     Frame(
       width: Int((size.width * scale).rounded(.up)),
       height: Int((size.height * scale).rounded(.up)),
-      fill: props.fill
+      fill: props.fill, scan: props.scan
     )
   }
 
@@ -129,7 +131,7 @@ struct RemoteImageView: ExpoSwiftUI.View {
     }
     if let shown = loaded, shown.url == url {
       // A frame that shrank, as on a fold, draws the picture it has.
-      if shown.frame.fill == frame.fill, shown.frame.width >= frame.width, shown.frame.height >= frame.height { return }
+      if shown.frame.scan == frame.scan, shown.frame.fill == frame.fill, shown.frame.width >= frame.width, shown.frame.height >= frame.height { return }
       // A frame that grows each step of a fold or a rotation decodes once it settles, not once per step: the picture it has stretches until then.
       try? await Task.sleep(for: .milliseconds(250))
       if Task.isCancelled { return }
@@ -139,7 +141,7 @@ struct RemoteImageView: ExpoSwiftUI.View {
       let decoded = try await Self.decode(data, frame: frame, scale: scale)
       if Task.isCancelled { return }
       let cost = decoded.image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
-      DecodedImages.cache.setObject(decoded, forKey: DecodedImages.key(url, fill: frame.fill), cost: cost)
+      DecodedImages.cache.setObject(decoded, forKey: DecodedImages.key(url, frame: frame), cost: cost)
       loaded = (url, decoded.image, frame)
       props.onLoad(["source": ["width": decoded.source.width, "height": decoded.source.height]])
     } catch {
@@ -168,15 +170,60 @@ struct RemoteImageView: ExpoSwiftUI.View {
         kCGImageSourceCreateThumbnailFromImageAlways: true,
         kCGImageSourceCreateThumbnailWithTransform: true,
         kCGImageSourceShouldCacheImmediately: true,
-        kCGImageSourceThumbnailMaxPixelSize: pixels
+        kCGImageSourceThumbnailMaxPixelSize: frame.scan ? min(longest, 3200) : pixels
       ]
       guard let drawn = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
       else { throw URLError(.cannotDecodeContentData) }
+      if frame.scan {
+        let page = paperBounds(drawn)
+        return Decoded(
+          frame: frame, image: UIImage(cgImage: page, scale: scale, orientation: .up),
+          source: CGSize(width: page.width, height: page.height)
+        )
+      }
       return Decoded(
         frame: frame,
         image: UIImage(cgImage: drawn, scale: scale, orientation: .up),
         source: longest > 0 ? upright : CGSize(width: drawn.width, height: drawn.height)
       )
     }.value
+  }
+}
+
+// A scan can have a white margin and a narrow printer's rule on any edge.
+// Match the web reader at pixel precision, before fitting the page or spread.
+// Even a single mark stops a cut. Never rewrite the cached file.
+private func paperBounds(_ page: CGImage) -> CGImage {
+  let w = page.width, h = page.height
+  guard w < h, w > 16,
+        let bitmap = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                               space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+        let pixels = bitmap.data?.assumingMemoryBound(to: UInt8.self)
+  else { return page }
+  bitmap.draw(page, in: CGRect(x: 0, y: 0, width: w, height: h))
+  func margin(_ start: Int, _ step: Int, _ stride: Int, _ length: Int, _ depth: Int) -> Int {
+    func line(_ at: Int, _ range: ClosedRange<UInt8>) -> Bool {
+      for p in 0..<length {
+        let index = 4 * (start + at * step + p * stride)
+        guard range.contains(pixels[index]), range.contains(pixels[index + 1]),
+              range.contains(pixels[index + 2]), pixels[index + 3] == 255 else { return false }
+      }
+      return true
+    }
+    var paper = 0
+    while paper * 9 < depth && line(paper, 225...255) { paper += 1 }
+    guard paper * 9 < depth else { return 0 }
+    let fringe = paper > 0 && line(paper, 160...255) && line(paper + 1, 0...110) &&
+      (0..<length).count { pixels[4 * (start + paper * step + $0 * stride)] < 225 } * 20 >= length
+    let rule = fringe ? paper + 1 : paper
+    var end = rule
+    let limit = max(2, (depth + 299) / 300)
+    while end - rule <= limit && line(end, 0...110) { end += 1 }
+    return end > rule && end - rule <= limit ? end : paper
+  }
+  return withExtendedLifetime(bitmap) {
+    let left = margin(0, 1, w, h, w), right = margin(w - 1, -1, w, h, w)
+    let top = margin(0, w, 1, w, h), bottom = margin((h - 1) * w, -w, 1, w, h)
+    return page.cropping(to: CGRect(x: left, y: top, width: w - left - right, height: h - top - bottom)) ?? page
   }
 }

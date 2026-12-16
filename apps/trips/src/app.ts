@@ -10,14 +10,14 @@ import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {observeRead} from '@deslop/runtime/client/shell'
+import {observeDetailPane, observeRead} from '@deslop/runtime/client/shell'
 import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {selection} from '@deslop/runtime/client/workspace'
 
 import {TripsReads, activated, keepBoard, registering, reopenBoard, savedDocuments} from './board/screen.ts'
-import {openedDay} from './connections/shared.ts'
 import {tripDetail} from './pass/screen.ts'
 import {Run, navigation} from './reads.ts'
+import {TicketPreview} from './tickets/view.ts'
 import {Message, Writes, definition, ownerOf, update} from './workspace/screen.ts'
 
 import {queuedShares} from '#capture/screen.ts'
@@ -25,6 +25,7 @@ import {DocumentId, FlightId} from '#flights/contract.ts'
 import {notCurrent, shownBoard} from '#flights/screen.ts'
 import type {ShareId} from '#flights/screen.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
+import {ticketOf} from '#home/screen.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {gateCutover} from '#tracking/screen.ts'
@@ -32,29 +33,16 @@ import {gateCutover} from '#tracking/screen.ts'
 // How long a saved board stands in quietly while the server still answers, so a normal launch never flashes a saved notice.
 const SETTLE = '2 seconds'
 
-// Row and menu action prefixes for opening or downloading tickets without colliding with delete leg IDs.
-const TICKET = 'ticket:'
-const DOWNLOAD = 'download:'
-
-// What a row or menu action asks for: opening a ticket, downloading one offline, else asking to delete a leg.
-function legChoice(chosen: string) {
-	if (String.startsWith(chosen, TICKET)) {
+function legChoice(chosen: string, flightId: FlightId) {
+	if (chosen === 'details') return Message.Details({flightId})
+	if (String.startsWith(chosen, 'ticket:')) {
 		return Option.getOrUndefined(
-			Option.map(Schema.decodeOption(DocumentId)(String.slice(chosen, TICKET.length)), ticket =>
-				Message.OpenDocument({id: ticket})
+			Option.map(Schema.decodeOption(DocumentId)(String.slice(chosen, 'ticket:'.length)), id =>
+				Message.Select({document: Option.some(id), id: flightId})
 			)
 		)
 	}
-	if (String.startsWith(chosen, DOWNLOAD)) {
-		return Option.getOrUndefined(
-			Option.map(Schema.decodeOption(DocumentId)(String.slice(chosen, DOWNLOAD.length)), ticket =>
-				Message.DownloadDocument({id: ticket})
-			)
-		)
-	}
-	return Option.getOrUndefined(
-		Option.map(Schema.decodeOption(FlightId)(chosen), leg => Message.OpenedDelete({id: leg}))
-	)
+	return Option.getOrUndefined(Option.map(Schema.decodeOption(FlightId)(chosen), id => Message.OpenedDelete({id})))
 }
 
 const Screen = definition.make({
@@ -63,8 +51,10 @@ const Screen = definition.make({
 		board: AsyncResult.initial(),
 		copy: Option.none(),
 		copyReady: false,
+		detailVisible: false,
+		details: false,
 		dialog: Option.none(),
-		downloadingDocument: Option.none(),
+		document: Option.none(),
 		error: Option.none(),
 		expandedStops: [],
 		openingDocument: Option.none(),
@@ -87,11 +77,7 @@ const Screen = definition.make({
 		const read = shownBoard(model)
 		const flights = Option.map(read.snapshot, Struct.get('flights'))
 		const documents = pipe(read.snapshot, Option.map(Struct.get('documents')), Option.getOrElse(Array.empty))
-		const target = targetOf(model.route)
-		const id = Option.match(Option.all({flights, target}), {
-			onNone: () => target,
-			onSome: pair => Option.orElse(openedDay(pair.flights, pair.target), () => Option.some(pair.target))
-		})
+		const id = targetOf(model.route)
 		const notFound = TripsRoute.isAnyOf(['NotFound'])(model.route)
 		const loaded = Option.isNone(read.problem) && Option.isSome(flights) && !notFound
 		const listed = pipe(
@@ -100,6 +86,7 @@ const Screen = definition.make({
 			Option.map(rows =>
 				itinerary(rows, now, documents, {
 					current: !read.local && !read.stale,
+					followDay: TripsRoute.isAnyOf(['Day'])(model.route),
 					renumbered: model.renumbered,
 					saved: model.savedDocuments,
 					target: id
@@ -107,9 +94,23 @@ const Screen = definition.make({
 			)
 		)
 		const selected = Option.flatMap(listed, Struct.get('selected'))
-		const missing = Option.isSome(target) && loaded && Option.isNone(selected)
+		const missing = Option.isSome(id) && loaded && Option.isNone(selected)
 		const board = Option.map(selected, day => tripDetail(day, now))
-		const defaultId = Option.map(selected, Struct.get('id'))
+		const defaultId = Option.flatMap(listed, Struct.get('focus'))
+		const tickets = pipe(listed, Option.map(Struct.get('documents')), Option.getOrElse(Array.empty))
+		const ticket = ticketOf(tickets, model.document)
+		const details = model.details || Array.isReadonlyArrayEmpty(tickets)
+		const previewId = pipe(
+			ticket,
+			Option.filter(
+				doc =>
+					!details &&
+					doc.mime !== 'application/vnd.apple.pkpass' &&
+					(model.detailVisible || Option.isSome(id)) &&
+					(!read.local || doc.saved)
+			),
+			Option.map(Struct.get('id'))
+		)
 		const failure = pipe(
 			read.problem,
 			Option.filter(problem => !isDeniedCause(problem)),
@@ -140,7 +141,10 @@ const Screen = definition.make({
 			chosen: p.part(
 				chooseRow<Message>({
 					back: Message.Back(),
-					open: row => Option.map(Schema.decodeOption(FlightId)(row), chosen => Message.Select({id: chosen}))
+					open: row =>
+						Option.map(Schema.decodeOption(FlightId)(row), chosen =>
+							Message.Select({document: Option.none(), id: chosen})
+						)
 				})
 			),
 			confirm: p.part((el, event: string, flightId: FlightId) => el.on(event, Message.ConfirmedDelete({id: flightId}))),
@@ -148,19 +152,21 @@ const Screen = definition.make({
 			detailPlace: Option.getOrUndefined(
 				Option.map(defaultId, dayId => `${Option.getOrElse(owner, Function.constant('local'))}:day:${dayId}`)
 			),
+			details,
 			dialog: model.dialog,
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
-			downloadDocument: p.part((el, event: string, docId: DocumentId) =>
-				el.on(event, Message.DownloadDocument({id: docId}))
-			),
-			downloadingDocument: model.downloadingDocument,
 			dropShare: p.part((el, event: string, shareId: ShareId) => el.on(event, Message.DropShare({id: shareId}))),
 			error: model.error,
 			expandedStops: model.expandedStops,
 			itinerary: listed,
-			// A row or menu action: open a ticket, download a ticket offline, or ask before deleting a leg.
+			// Actions in the selected leg and its journey.
 			legAction: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
-				el.on(event, payload => Option.match(idOf(payload), {onNone: Function.constUndefined, onSome: legChoice}))
+				el.on(event, payload =>
+					Option.match(Option.all([idOf(payload), defaultId]), {
+						onNone: Function.constUndefined,
+						onSome: choice => legChoice(choice[0], choice[1])
+					})
+				)
 			),
 			listPlace: `${Option.getOrElse(owner, Function.constant('local'))}:trips`,
 			// Waiting for the board, or the board failed with nothing saved to show; a refusal is the shell's.
@@ -177,6 +183,7 @@ const Screen = definition.make({
 			openingDocument: model.openingDocument,
 			pastOpen,
 			pending,
+			previewId,
 			// A route the page does not answer comes before whatever failed to load.
 			reads: notFound ? Array.empty<AsyncResult.AsyncResult<unknown, unknown>>() : [model.account, model.board],
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
@@ -200,7 +207,7 @@ const Screen = definition.make({
 										)
 						}),
 				open: true,
-				select: (rowId: FlightId) => Message.Select({id: rowId})
+				select: (rowId: FlightId) => Message.Select({document: Option.none(), id: rowId})
 			}),
 			// The shares that need a look, each with its cause, apart from the ones on their way.
 			shares: {
@@ -210,6 +217,8 @@ const Screen = definition.make({
 			showList: p.part((el, event: string) => el.on(event, Message.ShowList())),
 			signOutAccount: loaded ? signOutAccount({account: model.account, saved: read.signOut}) : Option.none(),
 			stale: read.stale,
+			ticket,
+			tickets,
 			togglePast: p.part((el, event: string) => el.on(event, Message.TogglePast({open: !pastOpen}))),
 			toggleStops: p.part((el, event: string, flightId: FlightId) => el.on(event, Message.ToggleStops({id: flightId}))),
 			writes: model.writes
@@ -224,6 +233,10 @@ const Screen = definition.make({
 		// The board on show, saved or live, so a gate it shows stops being advertised on time.
 		const expires = Option.flatMap(shownBoard($.model).snapshot, board => nextGateExpiry(board.flights, now))
 		return [
+			Subscription.make(
+				'detail-pane',
+				observeDetailPane(visible => Message.DetailVisible({visible}))
+			),
 			reopenBoard(copy => Message.Reopened({copy})),
 			keepBoard({ready: $.model.copyReady}),
 			Router.subscription(TripsRoute, $.model.route, route => Message.Route({route})),
@@ -275,7 +288,10 @@ const Screen = definition.make({
 	update
 })
 
-export type TripsScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {readonly toolbar: ToolbarOptions}
+export type TripsScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {
+	readonly preview: Component.Headless.Parts<typeof TicketPreview>
+	readonly toolbar: ToolbarOptions
+}
 
 const app = shellApp({
 	every: '1 minute',
@@ -290,17 +306,23 @@ export function TripsApp<V extends View.Elements, R>(
 	view: (h: View.WithTags<never, unknown, V>, screen: TripsScreen) => View.Content<never, R>
 ) {
 	return app(elements, (h, screen) =>
-		view(h, {
-			...screen,
-			reload: (el, event) => screen.retry(screen.reload(el, event), event),
-			toolbar: {
-				actions: accountMenu({
-					account: screen.signOutAccount,
-					app: 'Trips',
-					pending: screen.pending || screen.accountSignOut.pending
-				}),
-				choose: signOutChoice(screen.legAction, screen.accountSignOut.pressWhen)
-			}
+		TicketPreview(h, {
+			key: 'ticket-preview',
+			props: {id: screen.previewId, local: screen.local},
+			view: preview =>
+				view(h, {
+					...screen,
+					preview,
+					reload: (el, event) => screen.retry(screen.reload(el, event), event),
+					toolbar: {
+						actions: accountMenu({
+							account: screen.signOutAccount,
+							app: 'Trips',
+							pending: screen.pending || screen.accountSignOut.pending
+						}),
+						choose: signOutChoice(screen.legAction, screen.accountSignOut.pressWhen)
+					}
+				})
 		})
 	)
 }

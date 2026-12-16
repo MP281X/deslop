@@ -8,7 +8,7 @@ import type {Theme} from '@deslop/components/native/theme'
 import {shownItem} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
 
-import {SECTION_TITLES, sections} from './screen.ts'
+import {SECTION_TITLES, sectionTitle, sections} from './screen.ts'
 
 import {keyRows} from '#ai-proxy/iphone.ts'
 import type {ListedScreen} from '#identity/screen.ts'
@@ -61,14 +61,30 @@ export function home(screen: ListedScreen, theme: Theme, layout: ColumnLayout) {
 export function detail(screen: ListedScreen, theme: Theme) {
 	const id = screen.section
 	const draw = {
-		keys: () => keyRows(screen, theme),
-		people: () => Array.map([...screen.waiting, ...screen.members], person => personEntry(screen, theme, person)),
-		sessions: () => sessionRows(screen, theme)
+		keys: () => section<never>(system, id, '', keyRows(screen, theme)),
+		people: () => [
+			Array.isReadonlyArrayNonEmpty(screen.waiting) &&
+				section<never>(
+					system,
+					'requests',
+					'Requests',
+					Array.map(screen.waiting, person => personEntry(screen, theme, person))
+				),
+			Array.isReadonlyArrayNonEmpty(screen.members) &&
+				section<never>(
+					system,
+					'members',
+					'Members',
+					Array.map(screen.members, person => personEntry(screen, theme, person))
+				)
+		],
+		sessions: () => section<never>(system, id, '', sessionRows(screen, theme))
 	}
 	return {
-		content: () => list<never>(system, {key: id, rows: section<never>(system, id, '', draw[id]())}),
+		content: () => list<never>(system, {key: id, rows: draw[id]()}),
+		large: id !== 'keys',
 		place: `gateway:${screen.accountGeneration}:${id}`,
 		read: screen.home.sectionReads[id],
-		title: SECTION_TITLES[id]
+		title: sectionTitle(id)
 	}
 }

@@ -84,7 +84,7 @@ const keep = Effect.fnUntraced(
 		const cache = yield* openCache
 		const obsolete = HashSet.difference(registry.get(savedAtom), HashSet.fromIterable(retained))
 		for (const id of obsolete) {
-			yield* Effect.tryPromise({catch: storageError, try: () => cache.delete(cacheUrl(id))})
+			yield* Effect.tryPromise({catch: storageError, try: () => cache.delete(cacheUrl(id), {ignoreSearch: true})})
 			registry.update(savedAtom, HashSet.remove(id))
 		}
 		yield* Effect.forEach(
@@ -117,25 +117,63 @@ const openTicket = Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.
 		onSome: Effect.succeed
 	})
 	if (at !== MutableRef.get(epoch)) return yield* FlightsError.make({message: 'Session changed.'})
-	const url = URL.createObjectURL(new Blob([new Uint8Array(ticket.data)], {type: ticket.mime}))
-	// Browsers without a PDF viewer leave an empty tab when handed a PDF blob.
-	const pass = ticket.mime === 'application/vnd.apple.pkpass'
-	if (pass || (ticket.mime === 'application/pdf' && !navigator.pdfViewerEnabled)) {
-		const link = document.createElement('a')
-		link.href = url
-		link.download = `ticket-${id}.${pass ? 'pkpass' : 'pdf'}`
-		link.click()
-	} else {
-		// Use the browser’s zoomable document viewer. A blocked tab still opens the ticket in this window.
-		const tab = window.open('', '_blank')
-		if (Predicate.isNull(tab)) {
-			location.assign(url)
-		} else {
-			// oxlint-disable-next-line unicorn/no-null -- Window.opener only detaches on assignment of null.
-			tab.opener = null
-			tab.location.replace(url)
-		}
+	return new Blob([new Uint8Array(ticket.data)], {type: ticket.mime})
+})
+
+function leasedUrl(blob: Blob) {
+	return Effect.acquireRelease(
+		Effect.sync(() => URL.createObjectURL(blob)),
+		url => Effect.sync(() => URL.revokeObjectURL(url))
+	)
+}
+
+const cachedPages = Effect.fnUntraced(function* <E>(id: DocumentId, rendered: Effect.Effect<readonly Uint8Array[], E>) {
+	const at = MutableRef.get(epoch)
+	const cache = Option.getOrUndefined(yield* Effect.option(openCache))
+	const key = `${cacheUrl(id)}?pages`
+	const cached = Predicate.isUndefined(cache)
+		? undefined
+		: Option.getOrUndefined(yield* Effect.option(Effect.tryPromise({catch: storageError, try: () => cache.match(key)})))
+	const Pages = Schema.fromJsonString(Schema.Array(Schema.Uint8ArrayFromBase64))
+	if (Predicate.isNotUndefined(cached)) {
+		return yield* Schema.decodeEffect(Pages)(yield* Effect.tryPromise({catch: storageError, try: () => cached.text()}))
 	}
+	const pages = yield* rendered
+	if (at !== MutableRef.get(epoch)) return []
+	if (Predicate.isUndefined(cache) || !HashSet.has(registry.get(savedAtom), id)) return pages
+	if (Array.isReadonlyArrayNonEmpty(pages)) {
+		const encoded = yield* Schema.encodeEffect(Pages)(pages)
+		yield* Effect.ignore(Effect.tryPromise({catch: storageError, try: () => cache.put(key, new Response(encoded))}), {
+			log: 'Warn',
+			message: 'Ticket preview not saved'
+		})
+	}
+	return pages
+})
+
+const previewDocument = Effect.fnUntraced(function* <E>(
+	id: DocumentId,
+	read: Effect.Effect<BookingDocument, E>,
+	rendered: Effect.Effect<readonly Uint8Array[], E>
+) {
+	const origin = MutableRef.get(epoch)
+	const blob = yield* openTicket(id, read)
+	const uri = yield* leasedUrl(blob)
+	if (blob.type !== 'application/pdf' || navigator.pdfViewerEnabled) return {pages: [], uri}
+	const pages = yield* cachedPages(id, rendered).pipe(Effect.option, Effect.map(Option.getOrElse(() => [])))
+	if (origin !== MutableRef.get(epoch)) return yield* FlightsError.make({message: 'Session changed.'})
+	const urls = yield* Effect.forEach(pages, page => leasedUrl(new Blob([new Uint8Array(page)], {type: 'image/jpeg'})), {
+		concurrency: 1
+	})
+	return {pages: urls, uri}
+})
+
+const openWallet = Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {
+	const url = URL.createObjectURL(yield* openTicket(id, read))
+	const link = document.createElement('a')
+	link.href = url
+	link.download = `ticket-${id}.pkpass`
+	link.click()
 	yield* Effect.sync(() => URL.revokeObjectURL(url)).pipe(Effect.delay('1 minute'), Effect.forkDetach)
 })
 
@@ -152,12 +190,12 @@ const layerActions = Layer.succeed(Handset, {
 		return Effect.void
 	},
 	clearDocuments: Effect.ignore(clear, {log: 'Warn', message: 'Could not clear offline tickets'}),
-	downloadDocument: download,
 	keepDocuments: keep,
-	openDocument: openTicket,
+	openDocument: openWallet,
 	openUrl(url) {
 		return Effect.sync(() => location.assign(url))
 	},
+	previewDocument,
 	push: Option.none(),
 	restoreActivities: Option.none(),
 	savedDocuments: saved,
@@ -170,7 +208,7 @@ mountPage(TripsRoute, root =>
 		Layer.provideMerge(
 			layerTrips,
 			Layer.merge(
-				layerWebShell('trips', {signIn: 'manual', snapshots: ['/', '/day/']}),
+				layerWebShell('trips', {signIn: 'manual', snapshots: ['/', '/day/', '/leg/']}),
 				Layer.merge(
 					layerActions,
 					Layer.effectDiscard(Effect.ignore(scan, {log: 'Warn', message: 'Could not read offline tickets'}))

@@ -89,11 +89,18 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 	const listSpanMetadata = SqlSchema.findAll({
 		Request: Schema.Struct({
 			ids: TraceIds,
+			page: Schema.Natural,
 			pins: Schema.fromJsonString(Schema.Array(SpanLocator)),
 			slowest: Schema.Boolean,
 			spanId: Schema.OptionFromNullOr(SpanId)
 		}),
-		Result: Schema.Struct({...SpanMetadata.fields, failedChildOmitted: Schema.BooleanFromBit, total: Schema.Natural}),
+		Result: Schema.Struct({
+			...SpanMetadata.fields,
+			failedChildOmitted: Schema.BooleanFromBit,
+			page: Schema.Natural,
+			pages: Schema.Natural,
+			total: Schema.Natural
+		}),
 		execute: query => sql`
 			WITH RECURSIVE members AS MATERIALIZED (
 				SELECT id, traceId, root, broken, spans FROM traces WHERE traceId IN ${traceIds(query.ids)}
@@ -122,16 +129,35 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 				-- UNION breaks cycles. Even 64 linked traces leave room for every essential span.
 				LIMIT 384
 			), failures AS (
-				SELECT s.id FROM members m CROSS JOIN spans s INDEXED BY spans_by_trace_failure
-					ON s.trace = m.id AND s.status = 1 LIMIT 64
-			), chosen(id) AS MATERIALIZED (
-				SELECT id FROM ancestors
-				UNION ALL SELECT id FROM failures WHERE id NOT IN ancestors
-				UNION ALL SELECT s.id FROM members m CROSS JOIN spans s INDEXED BY spans_by_trace_start
-					ON s.trace = m.id WHERE s.id NOT IN ancestors AND s.id NOT IN failures
-				LIMIT ${TIMELINE_SPANS}
+				SELECT id FROM spans INDEXED BY spans_by_trace_failure
+					WHERE trace IN (SELECT id FROM members) AND status = 1 ORDER BY trace, start, id LIMIT 64
+			), anchors(id) AS MATERIALIZED (
+				-- Keep the clock, links and selection stable as the other spans page.
+				SELECT id FROM ancestors UNION SELECT id FROM failures
+			), budget AS (
+				SELECT (SELECT sum(spans) FROM members) AS total, count(*) AS fixed FROM anchors
+			), bounds AS (
+				SELECT total, ${TIMELINE_SPANS} - fixed AS size,
+					max(1, CAST((total - fixed + ${TIMELINE_SPANS} - fixed - 1) / (${TIMELINE_SPANS} - fixed) AS INTEGER)) AS pages FROM budget
+			), window AS (
+				SELECT *, min(${query.page}, pages - 1) AS page FROM bounds
+			), work AS (
+				SELECT id FROM spans INDEXED BY spans_by_trace_start
+					WHERE trace IN (SELECT id FROM members) AND id NOT IN anchors ORDER BY trace, start, id
+				LIMIT (SELECT size FROM window) OFFSET (SELECT size * page FROM window)
+			), visible(id) AS (
+        SELECT id FROM anchors UNION ALL SELECT id FROM work
+      ), chosen(id) AS (
+        -- Parents outside this window are context, never part of its offset.
+        -- UNION stops cycles. Limit additional context on pathological chains.
+        SELECT id FROM visible
+        UNION SELECT parent.id FROM chosen
+          JOIN spans child ON child.id = chosen.id
+          JOIN spans parent ON parent.trace = child.trace AND parent.span = child.parent
+        LIMIT ${TIMELINE_SPANS * 2}
 			)
-			SELECT ${spanColumns}, (SELECT sum(spans) FROM members) AS total,
+			SELECT ${spanColumns}, (SELECT total FROM window) AS total,
+				(SELECT page FROM window) AS page, (SELECT pages FROM window) AS pages,
 				spans.status = 1 AND EXISTS (
 					SELECT 1 FROM spans child WHERE child.trace = spans.trace AND child.parent = spans.span
 						AND child.status = 1 AND child.id NOT IN chosen
@@ -251,22 +277,32 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 	const timelineOf = Effect.fnUntraced(function* (
 		id: TraceId,
 		ids: readonly TraceId[],
-		options: {readonly slowest?: boolean; readonly span?: Option.Option<SpanLocator>; readonly spanId?: SpanId}
+		options: {
+			readonly page?: number
+			readonly slowest?: boolean
+			readonly span?: Option.Option<SpanLocator>
+			readonly spanId?: SpanId
+		}
 	) {
 		if (Array.isReadonlyArrayEmpty(ids)) return TraceRead.cases.Missing.make({})
 		const links = yield* listLinks(ids)
 		const spans = yield* listSpanMetadata({
 			ids,
+			page: options.page ?? 0,
 			pins: [...Option.toArray(options.span ?? Option.none()), ...Array.map(links, SpanLink.target)],
 			slowest: options.slowest ?? false,
 			spanId: Option.fromUndefinedOr(options.spanId)
 		})
 		if (Array.isReadonlyArrayNonEmpty(spans)) {
-			return TraceRead.cases.Present.make({trace: traceTree(id, spans, spans[0].start, links, spans[0].total)})
+			return TraceRead.cases.Present.make({
+				page: spans[0].page,
+				pages: spans[0].pages,
+				trace: traceTree(id, spans, spans[0].start, links, spans[0].total)
+			})
 		}
 		const start = (yield* earliestLog(ids)).at
 		if (Option.isNone(start)) return TraceRead.cases.Missing.make({})
-		return TraceRead.cases.Present.make({trace: traceTree(id, [], start.value, [])})
+		return TraceRead.cases.Present.make({page: 0, pages: 1, trace: traceTree(id, [], start.value, [])})
 	})
 	const attributesOf = Effect.fnUntraced(function* (ids: readonly TraceId[], span: SpanLocator) {
 		if (!Array.contains(ids, span.traceId)) return Option.none()

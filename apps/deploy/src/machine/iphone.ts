@@ -1,4 +1,4 @@
-import {Function, Option, Predicate, Struct, pipe} from 'effect'
+import {Function, Option, Predicate} from 'effect'
 
 import {text, type PhoneHost} from '@deslop/components/native/grouped'
 import {list, row, section} from '@deslop/components/native/pane'
@@ -9,7 +9,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
-import {MACHINE, boardOfHistory, type Board} from './screen.ts'
+import {MACHINE, type Board} from './screen.ts'
 
 import {LIVE, type ProcessPick} from '#app-detail/screen.ts'
 import {resourceBands} from '#home/iphone.ts'
@@ -19,14 +19,7 @@ import type {AppId} from '#inventory/contract.ts'
 export type Directory = {readonly board: Option.Option<Board>; readonly theme: Theme}
 
 export function directoryOf(screen: DeployScreen, theme: Theme) {
-	return {
-		board: pipe(
-			screen.machine,
-			Option.flatMap(Struct.get('history')),
-			Option.map(history => boardOfHistory(history, 'hour'))
-		),
-		theme
-	} satisfies Directory
+	return {board: screen.board, theme} satisfies Directory
 }
 
 export function problemRow(directory: Directory, id: string, problem: Option.Option<string>) {

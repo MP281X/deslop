@@ -27,6 +27,10 @@ private struct Placement: Equatable {
 struct ChapterPagerView: ExpoSwiftUI.View {
   @ObservedObject var props: ChapterPagerProps
   @State private var position: String?
+  @State private var zoom: CGFloat = 1
+  @State private var pan: CGSize = .zero
+  @GestureState private var pinch: MagnifyGesture.Value?
+  @GestureState private var drag: CGSize = .zero
   @State private var gesture: Placement?
   @State private var pending: [String] = []
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -54,6 +58,9 @@ struct ChapterPagerView: ExpoSwiftUI.View {
 
   var body: some View {
     GeometryReader { frame in
+      let size = frame.size
+      let scale = min(5, max(1, zoom * (pinch?.magnification ?? 1)))
+      let offset = translation(in: size, scale: scale, anchor: pinch?.startAnchor ?? .center, drag: drag)
       ScrollViewReader { proxy in
         ScrollView(.horizontal) {
           // The window includes the neighbouring turns so their images decode
@@ -65,6 +72,9 @@ struct ChapterPagerView: ExpoSwiftUI.View {
                 // Each slot lays its pages out from its own size, so a spread always fits the slot it stands in, through folds and rotations.
                 GeometryReader { slot in
                   artwork(key, in: slot.size)
+                    .scaleEffect(key == target ? scale : 1)
+                    .offset(key == target ? offset : .zero)
+                    .clipped()
                 }
                 .environment(\.layoutDirection, .leftToRight)
               }
@@ -75,10 +85,29 @@ struct ChapterPagerView: ExpoSwiftUI.View {
           .scrollTargetLayout()
         }
         .environment(\.layoutDirection, .rightToLeft)
+        .scrollDisabled(scale > 1)
+        .simultaneousGesture(MagnifyGesture()
+          .updating($pinch) { value, state, _ in state = value }
+          .onEnded { value in
+            let next = min(5, max(1, zoom * value.magnification))
+            pan = translation(in: size, scale: next, anchor: value.startAnchor, drag: .zero)
+            zoom = next
+          })
+        .highPriorityGesture(DragGesture()
+          .updating($drag) { value, state, _ in state = value.translation }
+          .onEnded { value in
+            pan = translation(in: size, scale: zoom, anchor: .center, drag: value.translation)
+          }, isEnabled: zoom > 1)
+        .onChange(of: frame.size) { old, new in
+          if old.width > 0, old.height > 0 {
+            pan = CGSize(width: pan.width * new.width / old.width, height: pan.height * new.height / old.height)
+          }
+          if gesture == nil { place(proxy, force: true) }
+        }
         // A tap on either outer third turns the page within a thumb's reach: pages read right to left, so the left goes forward. The middle third does nothing.
         .onTapGesture(coordinateSpace: .local) { location in
           let width = frame.size.width
-          guard width > 0 else { return }
+          guard width > 0, scale == 1, pinch == nil else { return }
           if location.x <= width / 3 {
             turn(proxy, by: 1)
           } else if location.x >= width * 2 / 3 {
@@ -88,8 +117,10 @@ struct ChapterPagerView: ExpoSwiftUI.View {
         .scrollIndicators(.hidden)
         .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
         .scrollPosition(id: $position, anchor: .center)
-        // Each slot is the whole screen: a scroll view inset by the safe area would size and snap its slots off the screen's centre.
-        .ignoresSafeArea()
+        // Give the scroll container fresh slot geometry on a fold. The outer
+        // pager retains the selection and zoom independently of this layout.
+        .id(frame.size)
+        .background(Color.black.ignoresSafeArea())
         .onChange(of: destination) { previous, next in
           // An acknowledgement can arrive during the following swipe.
           if previous.renderer == next.renderer, previous.placed == next.placed,
@@ -133,12 +164,25 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     }
   }
 
+  // Pinch around the fingers and keep the page inside the current slot.
+  private func translation(in size: CGSize, scale: CGFloat, anchor: UnitPoint, drag: CGSize) -> CGSize {
+    func bounded(_ old: CGFloat, _ length: CGFloat, _ point: CGFloat, _ travel: CGFloat) -> CGFloat {
+      let limit = length * (scale - 1) / 2
+      let next = old + (old + length * (0.5 - point)) * (scale / zoom - 1) + travel
+      return min(limit, max(-limit, next))
+    }
+    return CGSize(width: bounded(pan.width, size.width, anchor.x, drag.width),
+                  height: bounded(pan.height, size.height, anchor.y, drag.height))
+  }
+
   // A tapped turn settles as a swipe does: it reports the page it lands on, unless that is the next chapter's edge or the strip's end.
   private func turn(_ proxy: ScrollViewProxy, by step: Int) {
     guard gesture == nil, let origin = resolved(target), let index = props.keys.firstIndex(of: origin) else { return }
     let next = index + step
     guard props.keys.indices.contains(next), let page = Int(props.keys[next]) else { return }
     let slot = props.keys[next]
+    zoom = 1
+    pan = .zero
     pending.append(slot)
     withAnimation(reduceMotion ? nil : .default) {
       position = slot

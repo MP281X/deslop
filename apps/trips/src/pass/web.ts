@@ -15,47 +15,30 @@ import type {TripsScreen} from '#app'
 import type {TripDetail} from './screen.ts'
 
 import {line} from '#flights/shared.ts'
-import {ticketActions} from '#home/screen.ts'
+import {detailAction, ticketActions} from '#home/screen.ts'
 import {timelineLeg} from '#home/web.ts'
+import {ticketContent} from '#tickets/web.ts'
 
-// Detail header actions: tickets (kept reachable when folded and sidebar is hidden, plus explicit offline download), and Delete under More while the board is live.
 function controlsOf(h: WebHost, screen: TripsScreen, pass: TripDetail) {
-	const tickets = ticketActions(screen, pass.documents)
 	const deletes = Array.map(pass.entries, entry =>
 		Control.cases.Command.make({
 			...deleteItem(entry.leg.id, {disabled: screen.pending}),
 			label: pass.entries.length === 1 ? 'Delete' : `Delete ${entry.leg.number}`
 		})
 	)
-	const ticketControls = Array.match(pass.documents, {
-		onEmpty: () => [],
-		onNonEmpty: docs => {
-			if (docs.length === 1 && docs[0].saved) {
-				const doc = docs[0]
-				return [
-					Control.cases.Command.make({
-						disabled: Option.contains(screen.openingDocument, doc.id),
-						id: `ticket:${doc.id}`,
-						label: 'Ticket',
-						primary: false,
-						symbol: Option.some('ticket')
-					})
-				]
-			}
-			return [
-				Control.cases.Menu.make({
-					id: 'tickets',
-					items: tickets,
-					label: docs.length === 1 ? 'Ticket' : 'Tickets',
-					primary: false,
-					symbol: Option.some(Array.every(docs, Struct.get('saved')) ? 'ticket' : 'arrow.down.circle')
-				})
-			]
-		}
-	})
 	return headerActions(h, {
 		actions: [
-			...ticketControls,
+			...(Array.isReadonlyArrayNonEmpty(screen.tickets) ? [detailAction(screen)] : []),
+			...(!screen.details && screen.tickets.length > 1 && Option.isSome(screen.ticket)
+				? [
+						Control.cases.Menu.make({
+							id: 'tickets',
+							items: ticketActions(screen),
+							label: 'Choose a ticket',
+							symbol: Option.some('ticket')
+						})
+					]
+				: []),
 			...(screen.local || screen.stale
 				? []
 				: [Control.cases.Menu.make({id: 'more', items: deletes, label: 'More', symbol: Option.some('ellipsis')})])
@@ -68,7 +51,6 @@ function unavailable(read: PaneRead) {
 	return {content: Function.constUndefined, read, title: ''} satisfies ColumnOptions<never>
 }
 
-// The open trip beside or over the sidebar: its timeline card, and only when present any extra flight details or travellers.
 export function detail(h: WebHost, screen: TripsScreen) {
 	return Option.match(Option.all({board: screen.board, id: screen.defaultId}), {
 		onNone: () => {
@@ -79,6 +61,15 @@ export function detail(h: WebHost, screen: TripsScreen) {
 			)
 		},
 		onSome: found => {
+			if (!screen.details) {
+				return {
+					content: () => ticketContent(h, screen),
+					controls: controlsOf(h, screen, found.board),
+					read: READY,
+					subtitle: Option.exists(screen.ticket, Struct.get('saved')) ? 'Saved offline' : undefined,
+					title: Option.match(screen.ticket, {onNone: Function.constant('Choose a ticket'), onSome: doc => doc.label})
+				} satisfies ColumnOptions<never>
+			}
 			const expanded = HashSet.fromIterable(screen.expandedStops)
 			const extraFacts = [
 				...Array.map(found.board.details, fact => ({label: fact.label, symbol: fact.symbol, value: fact.value})),

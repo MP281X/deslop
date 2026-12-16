@@ -1,3 +1,4 @@
+import type {Scope} from 'effect'
 import {
 	Array,
 	Cause,
@@ -73,23 +74,24 @@ export class Handset extends Context.Service<
 		}) => Effect.Effect<void, FlightsError>
 		// Drops all locally kept ticket copies, such as when a session is refused or signed out.
 		readonly clearDocuments: Effect.Effect<void>
-		// Downloads and keeps one ticket locally without opening it.
-		readonly downloadDocument: <E>(
-			id: DocumentId,
-			read: Effect.Effect<BookingDocument, E>
-		) => Effect.Effect<void, E | FlightsError>
 		// Download current tickets and keep previously downloaded tickets until they leave the board.
 		readonly keepDocuments: <E>(
 			ids: readonly DocumentId[],
 			read: (id: DocumentId) => Effect.Effect<BookingDocument, E>,
 			retained: readonly DocumentId[]
 		) => Effect.Effect<void>
-		// Opens a ticket, from the local kept copy when one is available.
+		// Wallet opens in the system presenter.
 		readonly openDocument: <E>(
 			id: DocumentId,
 			read: Effect.Effect<BookingDocument, E>
 		) => Effect.Effect<void, E | FlightsError>
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
+		// Scoped local URL for an inline PDF or image.
+		readonly previewDocument: <E>(
+			id: DocumentId,
+			read: Effect.Effect<BookingDocument, E>,
+			rendered: Effect.Effect<readonly Uint8Array[], E>
+		) => Effect.Effect<{pages: readonly string[]; uri: string}, E | FlightsError, Scope.Scope>
 		readonly push: Option.Option<Parameters<typeof registerPhone>[0]>
 		// Refreshes existing Live Activities and restarts any iOS dropped.
 		readonly restoreActivities: Option.Option<
@@ -396,6 +398,13 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 					Effect.flatMap(call => call('flights.remove', {id})),
 					Effect.provideContext(context),
 					writeOutcome
+				)
+			}),
+			rendered: Effect.fn('TripsReads.rendered')(function* (id: DocumentId) {
+				const context = yield* shell.writeContext(Client.runtime)
+				return yield* Client.pipe(
+					Effect.flatMap(call => call('flights.pages', {id})),
+					Effect.provideContext(context)
 				)
 			}),
 			reopen

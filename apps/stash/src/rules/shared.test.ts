@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, HashSet, Option, Struct} from 'effect'
 
-import {ruleSections} from './screen.ts'
+import {excerpt, ruleSections} from './screen.ts'
 import {citingLive, ruleChanges} from './shared.ts'
 
 import {NoteId, Page, Rule, RuleChange, TagName} from '#notes/contract.ts'
@@ -79,9 +79,20 @@ it('groups only current lessons by their latest change and keeps unmarked rules 
 		[],
 		tag,
 		'24h',
-		now
+		{excerpts: {}, expanded: {}, now}
 	)
 	assert.deepStrictEqual(Array.map(sections.added, Struct.get('rule')), ['Compile'])
 	assert.deepStrictEqual(Array.map(sections.changed, Struct.get('rule')), ['Use vp'])
 	assert.deepStrictEqual(Array.map(sections.rest, Struct.get('rule')), ['Tabs'])
+})
+
+it('extracts the first readable source text without a heading, image or link destination', () => {
+	assert.strictEqual(
+		excerpt(
+			'## Timing\n\n![Trace](picture:0)\n\nCompare **slow taps** with [typical taps](https://example.com).',
+			FIRST
+		),
+		'Compare slow taps with typical taps.'
+	)
+	assert.strictEqual(excerpt('## Timing\n\n![Trace](picture:0)', FIRST), 'No excerpt available')
 })

@@ -1,4 +1,4 @@
-import {Function, Option} from 'effect'
+import {Function, Option, pipe} from 'effect'
 
 import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
@@ -59,9 +59,10 @@ export function ScopeWebApp(elements: WebVocabulary) {
 									onNone: () => detail(h, screen),
 									onSome: metric => metricDetail(h, metric, screen.range)
 								}),
-								detailKey: Option.orElseSome(
+								detailKey: pipe(
 									screen.route.search.trace,
-									() => screen.defaultId ?? Option.getOrUndefined(screen.selection.id) ?? 'overview'
+									Option.map(id => (screen.detail.state === 'ready' ? `${id}:${screen.detail.page}` : id)),
+									Option.orElseSome(() => screen.defaultId ?? Option.getOrUndefined(screen.selection.id) ?? 'overview')
 								),
 								list: {
 									content: () => home(h, screen, filter),
@@ -71,7 +72,7 @@ export function ScopeWebApp(elements: WebVocabulary) {
 									read: {logs: READY, metrics: screen.metricsRead, operations: screen.hour.read}[filter.mode],
 									// The field stays in the header while a mode's first read lands; only its rows wait.
 									search: filter.searching && searchField(h, filter),
-									title: 'Scope',
+									title: screen.sidebar?.title ?? 'Scope',
 									waiting: () => home(h, screen, filter)
 								},
 								notice: screen.notice ?? screen.disclosures.notice ?? filter.notice,

@@ -1,18 +1,15 @@
-import {Array, Option, Struct} from 'effect'
+import {Array, Option} from 'effect'
 
 import {Modifier} from '@deslop/components/native/modifiers'
 import {list, row, section} from '@deslop/components/native/pane'
-import type {ColumnLayout} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
-import {shownItem} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
-// Every HTTPS address under the service it reaches. A row selects its service as the overview's rows do, so folded the service's page pushes over the list and open it shows beside it; two addresses of one service select it together.
-export function exposuresList(screen: DeployScreen, theme: Theme, layout: ColumnLayout) {
+export function exposuresList(screen: DeployScreen, theme: Theme) {
 	return list<never>(system, {
 		key: 'exposures',
 		rows: [
@@ -45,13 +42,6 @@ export function exposuresList(screen: DeployScreen, theme: Theme, layout: Column
 						)
 			)
 		],
-		selection: {
-			id: shownItem<string>({
-				beside: layout.beside,
-				chosen: screen.selection.id,
-				opensOn: Option.map(Array.head(screen.exposures), Struct.get('opens'))
-			}),
-			select: screen.chosen
-		}
+		selection: {id: screen.selection.id, select: screen.chosen}
 	})
 }
