@@ -10,6 +10,7 @@ import {
 	HashMap,
 	Layer,
 	Option,
+	Predicate,
 	Redacted,
 	Ref,
 	Result,
@@ -265,6 +266,18 @@ export class Auth extends Context.Service<
 				Digest.layerWebCrypto
 			)
 		})
+	)
+}
+
+// A public surface may know its caller. Only an outage needs a policy decision from the app.
+// Subscriptions recheck without counting a use or relying on a cached answer.
+export function optionalUser(auth: Auth['Service'], headers: Headers.Headers, purpose: IdentifyPurpose = 'use') {
+	return (purpose === 'verify' ? auth.recheck(headers) : auth.user(headers)).pipe(
+		Effect.map(user => Option.some(User.make({admin: user.admin, id: user.id, name: user.name}))),
+		Effect.catchIf(
+			error => !Predicate.isTagged(error.reason, 'Unavailable'),
+			() => Effect.succeedNone
+		)
 	)
 }
 

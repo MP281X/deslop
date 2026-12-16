@@ -1,10 +1,11 @@
-import {ByteSize, Effect, FileSystem, Layer, Path} from 'effect'
+import {ByteSize, Effect, FileSystem, Layer, Path, Stream} from 'effect'
 
 import {McpServer} from 'effect/ai'
 import {HttpServerResponse} from 'effect/http'
 
 import {route} from '@deslop/runtime/server/auth'
 import {runApp} from '@deslop/runtime/server/cli'
+import {GuestSessions} from '@deslop/runtime/server/guests'
 import {layerHttp, layerMcp, layerRpc} from '@deslop/runtime/server/http'
 
 import icon from './web/icon.svg'
@@ -44,14 +45,18 @@ runApp({
 		disableTracing: true,
 		group: PresenceRpcs,
 		handlers: PresenceRpcs.toLayer(
-			Presence.useSync(presence =>
-				PresenceRpcs.of({
-					'presence.join': (payload, options) => presence.join(payload, options.client.id),
+			Effect.gen(function* () {
+				const presence = yield* Presence
+				const guests = yield* GuestSessions
+				return PresenceRpcs.of({
+					'presence.join': (payload, options) =>
+						Stream.switchMap(guests.watch(options.headers), guest => presence.join(payload, options.client.id, guest)),
 					'presence.move': (payload, options) => presence.move(payload, options.client.id)
 				})
-			)
+			})
 		)
 	}).pipe(
+		Layer.provide(GuestSessions.layer),
 		Layer.merge(visitorNotifications),
 		Layer.provide(Presence.layer),
 		Layer.merge(cvPage),

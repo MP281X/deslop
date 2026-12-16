@@ -3,7 +3,6 @@ import {
 	Cause,
 	Deferred,
 	Effect,
-	FiberSet,
 	Filter,
 	Function,
 	Option,
@@ -12,51 +11,21 @@ import {
 	Ref,
 	Schema,
 	Stream,
-	String,
 	Struct,
 	Tuple,
 	pipe
 } from 'effect'
 
-import {SecureRandom} from 'effect/crypto'
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Subscription, UiSchema} from 'effect/ui'
 
 import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
-import {layerPageProtocol} from '@deslop/runtime/web/client'
+import {layerGuestPageProtocol} from '@deslop/runtime/web/client'
 
-import {
-	Color,
-	GuestKey,
-	JoinVisitor,
-	MoveVisitor,
-	PresenceError,
-	PresenceRpcs,
-	Scene,
-	Visitor,
-	Visitors
-} from './contract.ts'
+import {Color, JoinVisitor, MoveVisitor, PresenceError, PresenceRpcs, Scene, Visitor, Visitors} from './contract.ts'
 import {appendTrails} from './shared.ts'
-
-// Where a tab keeps its guest, and the channel its sibling tabs share it on.
-const GUEST = 'portfolio.guest'
-
-// The guest a tab joins as, kept for the tab session and shared with sibling tabs; its name is the one the room accepts.
-class Identity extends Schema.Class<Identity, {readonly brand: unique symbol}>('portfolio/Identity')({
-	key: GuestKey,
-	name: Visitor.fields.name
-}) {
-	static fresh(this: void) {
-		return Identity.make({
-			key: GuestKey.make(SecureRandom.uuidV4Unsafe()),
-			name: `Guest-${String.slice(SecureRandom.uuidV4Unsafe(), 0, 3)}`
-		})
-	}
-
-	static readonly json = Schema.fromJsonString(Identity)
-}
 
 // Each join owns its sender. Only a meaningful move from the last acknowledged position can start it again.
 export const cursorPublisher = Effect.fn('Presence.cursorPublisher')(function* (
@@ -101,69 +70,8 @@ export const cursorPublisher = Effect.fn('Presence.cursorPublisher')(function* (
 
 class RpcClient extends AtomRpc.Service<RpcClient>()('@deslop/portfolio/presence/screen/RpcClient', {
 	group: PresenceRpcs.middleware(RpcStream),
-	protocol: layerPageProtocol
+	protocol: layerGuestPageProtocol
 }) {}
-
-// A tab without a guest of its own asks the open tabs for theirs, so a new tab joins as the same cursor; none answering in time makes a new guest.
-const askedIdentity = Effect.fnUntraced(function* (channel: Option.Option<BroadcastChannel>) {
-	if (Option.isNone(channel)) return Option.none<Identity>()
-	const open = channel.value
-	return yield* Effect.timeoutOption(
-		Effect.callback<Identity>(resume => {
-			function answered(event: MessageEvent) {
-				Option.map(Schema.decodeUnknownOption(Identity)(event.data), identity => resume(Effect.succeed(identity)))
-			}
-			open.addEventListener('message', answered)
-			// oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel reaches only this origin's tabs.
-			open.postMessage('ask')
-			return Effect.sync(() => open.removeEventListener('message', answered))
-		}),
-		'250 millis'
-	)
-})
-
-// Keep the guest only for the tab session. Storage and cross-tab coordination can both be denied.
-const joinGuest = Effect.fnUntraced(function* (channel: Option.Option<BroadcastChannel>) {
-	// The guest this tab kept before a reload.
-	const identity = yield* pipe(
-		Option.liftThrowable(() => sessionStorage.getItem(GUEST))(),
-		Option.flatMap(Option.fromNullOr),
-		Option.flatMap(Schema.decodeUnknownOption(Identity.json)),
-		Option.match({
-			onNone: () => Effect.map(askedIdentity(channel), Option.getOrElse(Identity.fresh)),
-			onSome: Effect.succeed
-		})
-	)
-	Option.flatMap(
-		Schema.encodeOption(Identity.json)(identity),
-		Option.liftThrowable(value => sessionStorage.setItem(GUEST, value))
-	)
-	// The page answers every sibling tab that asks for as long as it is open.
-	Option.map(channel, open =>
-		open.addEventListener('message', event => {
-			// oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel reaches only this origin's tabs.
-			if (event.data === 'ask') open.postMessage(Struct.pick(identity, ['key', 'name']))
-		})
-	)
-	return identity
-})
-
-// The first tab must be answering before the next one asks, even when both open together.
-const identityAtom = Atom.keepAlive(
-	Atom.make(
-		Effect.gen(function* () {
-			const channel = Option.liftThrowable(() => new BroadcastChannel(GUEST))()
-			const open = Option.getOrUndefined(channel)
-			if (Predicate.isNotUndefined(open)) yield* Effect.addFinalizer(() => Effect.sync(() => open.close()))
-			const run = yield* FiberSet.makeRuntimePromise()
-			const join = joinGuest(channel)
-			return yield* Effect.tryPromise({
-				catch: cause => new Cause.UnknownError(cause, 'Guest lock unavailable'),
-				try: signal => navigator.locks.request(GUEST, {signal}, () => run(join))
-			}).pipe(Effect.option, Effect.flatMap(Option.match({onNone: () => join, onSome: Effect.succeed})))
-		})
-	)
-)
 
 // The guest's colour; the joined scene overwrites the tab's random pick, so tabs of the same guest share it.
 const ownColorAtom = Atom.make(
@@ -183,7 +91,6 @@ const sceneAtom = Atom.keepAlive(
 	RpcClient.runtime.atom(get =>
 		Stream.unwrap(
 			Effect.gen(function* () {
-				const identity = yield* get.result(identityAtom)
 				const call = yield* RpcClient
 				const withMoves = yield* cursorPublisher(AtomRegistry.toStream(get.registry, ownCursorAtom))
 
@@ -193,15 +100,7 @@ const sceneAtom = Atom.keepAlive(
 					Stream.map(
 						withMoves(
 							Stream.suspend(() =>
-								call(
-									'presence.join',
-									JoinVisitor.make({
-										at: get.once(ownCursorAtom),
-										color: get.once(ownColorAtom),
-										key: identity.key,
-										name: identity.name
-									})
-								)
+								call('presence.join', JoinVisitor.make({at: get.once(ownCursorAtom), color: get.once(ownColorAtom)}))
 							),
 							cursor => call('presence.move', cursor)
 						),
@@ -226,10 +125,25 @@ export class Viewport extends Schema.Class<Viewport, {readonly brand: unique sym
 	height: Schema.Finite,
 	width: Schema.Finite
 }) {}
-export type CountRead = typeof CountRead.Type
-export const CountRead = AsyncResult.Schema({
+// Roster updates ignore pointer coordinates, bot movement and trails, including with Reduce Motion.
+class Person extends Schema.Class<Person, {readonly brand: unique symbol}>('portfolio/Person')(
+	Struct.pick(Visitor.fields, ['color', 'github', 'id', 'name'])
+) {
+	static roster(this: void, scene: Scene) {
+		return Array.map(scene.visitors, visitor =>
+			Person.make({
+				color: visitor.color,
+				github: visitor.id !== scene.own && visitor.github,
+				id: visitor.id,
+				name: visitor.id === scene.own ? 'You' : visitor.name
+			})
+		)
+	}
+}
+export type RosterRead = typeof RosterRead.Type
+export const RosterRead = AsyncResult.Schema({
 	error: Schema.Union([PresenceError, RpcClientError.RpcClientError, Schema.declare(Cause.isNoSuchElementError)]),
-	success: Schema.Int
+	success: Schema.Array(Person)
 })
 
 // A scene with the positions its cursors reached before, for as long as this tab joins as the same cursor.
@@ -268,8 +182,8 @@ export type PresenceModel = typeof PresenceModel.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- an Effect UI model is a plain struct that $.evolve copies field by field.
 export const PresenceModel = Schema.Struct({
 	color: Color,
-	count: CountRead,
 	cursor: Schema.Option(MoveVisitor),
+	roster: RosterRead,
 	scene: Schema.Option(Drawing),
 	viewport: Viewport
 })
@@ -277,9 +191,9 @@ export const PresenceModel = Schema.Struct({
 export type PresenceMessage = typeof PresenceMessage.Type
 export const PresenceMessage = UiSchema.TaggedEnum({
 	ColorChanged: {color: Color},
-	CountChanged: {count: CountRead},
 	CursorMoved: {cursor: MoveVisitor},
 	Resized: {viewport: Viewport},
+	RosterChanged: {roster: RosterRead},
 	SceneChanged: {scene: Schema.Option(Drawing)}
 })
 
@@ -294,8 +208,8 @@ export type PresenceHost = {
 export function initialPresence(host: PresenceHost): PresenceModel {
 	return {
 		color: Color.literals[0],
-		count: AsyncResult.initial(),
 		cursor: Option.none(),
+		roster: AsyncResult.initial(),
 		scene: Option.none(),
 		viewport: Viewport.make(host.viewport())
 	}
@@ -314,9 +228,17 @@ export function presenceSubscriptions(host: PresenceHost) {
 					return Stream.mergeAll<PresenceMessage, never, never>(
 						[
 							room.pipe(
-								Stream.map(read => AsyncResult.map(read, scene => scene.visitors.length)),
-								Stream.changes,
-								Stream.map(count => PresenceMessage.CountChanged({count}))
+								// A live id keeps its name and colour. Skip the room’s 20 Hz position updates before allocating rows.
+								Stream.changesWith(
+									(a, b) =>
+										AsyncResult.isSuccess(a) &&
+										AsyncResult.isSuccess(b) &&
+										a.value.own === b.value.own &&
+										a.value.visitors.length === b.value.visitors.length &&
+										Array.every(a.value.visitors, (visitor, index) => visitor.id === b.value.visitors[index]?.id)
+								),
+								Stream.map(read => AsyncResult.map(read, Person.roster)),
+								Stream.map(roster => PresenceMessage.RosterChanged({roster}))
 							),
 							Stream.map(drawings(host.motion, current), scene => PresenceMessage.SceneChanged({scene})),
 							pipe(

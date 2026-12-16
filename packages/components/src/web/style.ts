@@ -45,6 +45,7 @@ import lockMask from './symbols/lock.svg'
 import magnifyingglassMask from './symbols/magnifyingglass.svg'
 import mappinMask from './symbols/mappin.svg'
 import memorychipMask from './symbols/memorychip.svg'
+import accountMask from './symbols/person.crop.circle.svg'
 import photoMask from './symbols/photo.png'
 import playMask from './symbols/play.svg'
 import plusMask from './symbols/plus.png'
@@ -115,6 +116,7 @@ const images = {
 	magnifyingglass: embedded(magnifyingglassMask),
 	mappin: embedded(mappinMask),
 	memorychip: embedded(memorychipMask),
+	'person.crop.circle': embedded(accountMask),
 	photo: photoMask,
 	play: embedded(playMask),
 	plus: plusMask,

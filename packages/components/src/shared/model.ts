@@ -131,6 +131,7 @@ export const SymbolName = Schema.Literals([
 	'magnifyingglass',
 	'mappin',
 	'memorychip',
+	'person.crop.circle',
 	'photo',
 	'play',
 	'plus',
@@ -160,7 +161,7 @@ const ControlFields = {
 	// The iPhone's symbol, where SF Symbols has a closer one than the web's set.
 	nativeSymbol: optional(Schema.declare((input): input is SFSymbol => Predicate.isString(input))),
 	symbol: optional(SymbolName),
-	// What the web shows instead, where its header names the control otherwise, such as More for an app's account menu.
+	// What the web shows instead, where its header names the control otherwise, when space is tight.
 	webLabel: optional(Schema.String)
 }
 
@@ -215,6 +216,9 @@ export function checkedActions<A extends Control>(actions: readonly A[]) {
 export type SignOutAccount = typeof SignOutAccount.Type
 export const SignOutAccount = Schema.Union([Schema.String, Schema.Literal(true)])
 
+export function accountLabel(name: string) {
+	return `@${name}`
+}
 // Every app's account menu in its list toolbar: the name signed in, when known, and Sign out; none for an account that cannot end its session.
 export function accountMenu(options: {
 	readonly account: Option.Option<SignOutAccount>
@@ -225,10 +229,10 @@ export function accountMenu(options: {
 		onNone: Array.empty<ToolbarAction>,
 		onSome: signedIn => [
 			Control.cases.Menu.make({
-				id: 'options',
+				id: 'profile',
 				items: [
 					...(Predicate.isString(signedIn)
-						? [Control.cases.Command.make({disabled: true, id: 'account', label: `@${signedIn}`})]
+						? [Control.cases.Command.make({disabled: true, id: 'account', label: accountLabel(signedIn)})]
 						: []),
 					Control.cases.Command.make({
 						disabled: options.pending,
@@ -237,9 +241,8 @@ export function accountMenu(options: {
 						symbol: Option.some('rectangle.portrait.and.arrow.right')
 					})
 				],
-				label: `${options.app} controls`,
-				symbol: Option.some('ellipsis'),
-				webLabel: Option.some('More')
+				label: `${options.app} account`,
+				symbol: Option.some('person.crop.circle')
 			})
 		]
 	})

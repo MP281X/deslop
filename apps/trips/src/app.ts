@@ -4,13 +4,14 @@ import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 import type {View, Component} from 'effect/ui'
 
-import {Control, chooseRow, chooseToolbar} from '@deslop/components/model'
-import type {ToolbarOptions} from '@deslop/components/model'
+import {Control, chooseRow, chooseToolbar, accountMenu, signOutChoice} from '@deslop/components/model'
+import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
+import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {selection} from '@deslop/runtime/client/workspace'
 
 import {
@@ -145,7 +146,6 @@ const Screen = definition.make({
 		const presses = Array.flatMap(detailToolbar, Struct.get('messages'))
 		return {
 			board,
-			canSignOut: loaded && (Option.exists(AsyncResult.value(model.account), Struct.get('signOut')) || read.signOut),
 			cancel: p.part((el, event: string) =>
 				el.on(
 					event,
@@ -233,6 +233,7 @@ const Screen = definition.make({
 				sending: Array.countBy(model.shares, share => share.state === 'sending')
 			},
 			showList: p.part((el, event: string) => el.on(event, Message.ShowList())),
+			signOutAccount: loaded ? signOutAccount({account: model.account, saved: read.signOut}) : Option.none(),
 			stale: read.stale,
 			// The text typed in the sheet, else the failed booking tried again.
 			submit: p.part((el, event: string, typed: (payload: unknown) => Option.Option<string>) =>
@@ -249,7 +250,7 @@ const Screen = definition.make({
 			submitDisabled: pending,
 			// Bookings arrive by share, paste or drop.
 			toolbar: {
-				actions: Array.empty<typeof Control.cases.Command.Type>(),
+				actions: Array.empty<ToolbarAction>(),
 				choose: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
 					el.on(event, payload => {
 						const actionId = idOf(payload)
@@ -345,29 +346,18 @@ export function TripsApp<V extends View.Elements, R>(
 	elements: View.Vocabulary<V>,
 	view: (h: View.WithTags<never, unknown, V>, screen: TripsScreen) => View.Content<never, R>
 ) {
-	return app(elements, (h, screen) => {
-		const accountSignOut = screen.accountSignOut
-		const toolbar = screen.toolbar
-		return view(h, {
+	return app(elements, (h, screen) =>
+		view(h, {
 			...screen,
 			reload: (el, event) => screen.retry(screen.reload(el, event), event),
 			toolbar: {
-				actions: screen.canSignOut
-					? [
-							Control.cases.Command.make({
-								disabled: screen.pending || accountSignOut.pending,
-								id: 'sign-out',
-								label: 'Sign out',
-								symbol: Option.some('rectangle.portrait.and.arrow.right')
-							}),
-							...toolbar.actions
-						]
-					: toolbar.actions,
-				choose: (el, event, idOf) =>
-					accountSignOut.pressWhen(toolbar.choose(el, event, idOf), event, payload =>
-						Option.contains(idOf(payload), 'sign-out')
-					)
+				actions: accountMenu({
+					account: screen.signOutAccount,
+					app: 'Trips',
+					pending: screen.pending || screen.accountSignOut.pending
+				}),
+				choose: signOutChoice(screen.toolbar.choose, screen.accountSignOut.pressWhen)
 			}
 		})
-	})
+	)
 }

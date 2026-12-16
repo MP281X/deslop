@@ -114,7 +114,7 @@ function column<M>(
 		.prop('large', place.large && Predicate.isUndefined(pane.titleMenu))
 		.children(
 			// SwiftUI needs a view to host the rail even before a detail is selected.
-			content ?? ui.Spacer<M>(),
+			Predicate.isNullish(content) || content === false ? ui.Spacer<M>() : content,
 			...Option.toArray(
 				Option.map(heading, line => {
 					// The system's navigationSubtitle ignores the text colour. Both placements use the same legible ink.

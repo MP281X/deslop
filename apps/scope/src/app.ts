@@ -34,8 +34,8 @@ export function scopeApp() {
 				...screen,
 				toolbar: {
 					actions: [
-						...accountMenu({account: screen.signOutAccount, app: 'Scope', pending: screen.accountSignOut.pending}),
-						...screen.toolbar.actions
+						...screen.toolbar.actions,
+						...accountMenu({account: screen.signOutAccount, app: 'Scope', pending: screen.accountSignOut.pending})
 					],
 					choose: signOutChoice(screen.toolbar.choose, screen.accountSignOut.pressWhen)
 				}

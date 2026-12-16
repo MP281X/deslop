@@ -12,7 +12,7 @@ const ORANGE = [0xda, 0x70, 0x2c] as const
 const BLUE = [0x43, 0x85, 0xbe] as const
 
 function at(id: string, x: number, y: number, color: Visitor['color'] = '#da702c') {
-	return Visitor.make({color, id: VisitorId.make(id), name: id, x, y})
+	return Visitor.make({color, github: false, id: VisitorId.make(id), name: id, x, y})
 }
 
 it('adds only the cursors that moved or changed colour, keeping the latest 180 positions', () => {

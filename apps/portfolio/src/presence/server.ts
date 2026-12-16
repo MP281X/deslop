@@ -1,6 +1,7 @@
 import {
 	Number,
 	Array,
+	Config,
 	Context,
 	DateTime,
 	Duration,
@@ -14,6 +15,7 @@ import {
 	Predicate,
 	Record,
 	Schedule,
+	Schema,
 	Stream,
 	String,
 	Struct,
@@ -23,8 +25,19 @@ import {
 
 import {SecureRandom} from 'effect/crypto'
 
+import type {Guest} from '@deslop/runtime/server/guests'
+import {GitHubIdFromString, UserId} from '@deslop/runtime/shared/auth'
+
 import {Color, MoveVisitor, PresenceError, Scene, Visitor, VisitorId} from '#presence/contract.ts'
-import type {GuestKey, JoinVisitor, Visitors} from '#presence/contract.ts'
+import type {JoinVisitor, Visitors} from '#presence/contract.ts'
+
+// Only GitHub accounts with public login names have a label. Auth also names tailnet
+// logins, the local developer (github:0) and accounts with placeholder display names.
+export type GitHubLogin = typeof GitHubLogin.Type
+export const GitHubLogin = Schema.String.check(
+	Schema.isMaxLength(39),
+	Schema.isPattern(/^[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*$/u)
+)
 
 // A socket's moves average one per 50 ms, 20 a second; one may arrive a whole spacing early, since the network bunches the browser's evenly throttled moves.
 const MOVE_SPACING = Duration.millis(50)
@@ -33,7 +46,7 @@ const SERVER_BOTS = [
 	{
 		color: Color.literals[3],
 		id: VisitorId.make('server-alpha'),
-		name: 'Alpha',
+		name: 'Alpha · bot',
 		xFreq: 0.47,
 		xPhase: 0,
 		yFreq: 0.71,
@@ -42,7 +55,7 @@ const SERVER_BOTS = [
 	{
 		color: Color.literals[5],
 		id: VisitorId.make('server-beta'),
-		name: 'Beta',
+		name: 'Beta · bot',
 		xFreq: 0.83,
 		xPhase: Math.PI,
 		yFreq: 0.53,
@@ -58,6 +71,7 @@ function sceneAt(visitors: Visitors, seconds: number) {
 			: Array.map(SERVER_BOTS, bot =>
 					Visitor.make({
 						color: bot.color,
+						github: false,
 						id: bot.id,
 						name: bot.name,
 						x: 0.5 + 0.4 * Math.sin(seconds * bot.xFreq + bot.xPhase),
@@ -71,8 +85,9 @@ function sceneAt(visitors: Visitors, seconds: number) {
 export class Presence extends Context.Service<
 	Presence,
 	{
-		readonly join: (payload: JoinVisitor, connection: number) => Stream.Stream<Scene, PresenceError>
+		readonly join: (payload: JoinVisitor, connection: number, session: Guest) => Stream.Stream<Scene, PresenceError>
 		readonly move: (payload: MoveVisitor, connection: number) => Effect.Effect<void, PresenceError>
+		readonly owner: Option.Option<UserId>
 		readonly visits: Stream.Stream<void>
 	}
 >()('@deslop/portfolio/presence/server/Presence') {
@@ -80,15 +95,18 @@ export class Presence extends Context.Service<
 		this,
 		// Visitor state should not outlive the running room.
 		Effect.gen(function* () {
+			const owner = Option.map(yield* Config.option(Config.schema(GitHubIdFromString, 'PORTFOLIO_OWNER_ID')), id =>
+				UserId.make(`github:${id}`)
+			)
 			// Only the first meaningful move per live cursor signals a visit. Neither keys nor coordinates enter the queue.
-			const moved = MutableHashSet.empty<VisitorId>()
+			const silent = MutableHashSet.empty<VisitorId>()
 			const visits = yield* Queue.sliding<void>(1)
 			const random = yield* SecureRandom.SecureRandom
 			// At most 128 visitors and 256 joined sockets; each socket owns one cursor identity and its own move budget.
 			const connections = MutableHashMap.empty<number, {due: Option.Option<DateTime.Utc>; id: VisitorId}>()
 			// One cursor per guest key; a visitor remains until its last tab closes.
 			const room = yield* SubscriptionRef.make<{
-				guests: Record<GuestKey, {id: VisitorId; tabs: number}>
+				guests: Record<string, {id: VisitorId; tabs: number}>
 				visitors: Visitors
 			}>({guests: {}, visitors: []})
 			// What every joined socket reads: the room at most once per 50 ms, however many cursors changed in between.
@@ -128,11 +146,23 @@ export class Presence extends Context.Service<
 			})
 
 			return Presence.of({
-				join: (payload, connection) =>
+				join: (payload, connection, session) =>
 					// The lifetime of a visit stays in the room.
 					Stream.withSpan(
 						Stream.unwrap(
 							Effect.gen(function* () {
+								// A guest cookie alone must never move a signed-in cursor or inherit its label.
+								const github = Option.flatMap(session.user, user =>
+									Option.isSome(String.match(user.id, /^github:[1-9]\d*$/u))
+										? Schema.decodeOption(GitHubLogin)(user.name)
+										: Option.none()
+								)
+								const name = Option.getOrElse(github, () => `Guest-${String.slice(session.id, 0, 6)}`)
+								const key = Option.match(session.user, {
+									onNone: () => session.id,
+									onSome: user => `${session.id}:${user.id}:${name}`
+								})
+								const isOwner = Option.exists(session.user, user => Option.contains(owner, user.id))
 								// 48 random bits: unique among 128 visitors and unrelated to the key.
 								const fresh = VisitorId.make(
 									`v-${pipe(yield* random.uuidV4(), String.replace('-', ''), String.slice(0, 12))}`
@@ -140,7 +170,7 @@ export class Presence extends Context.Service<
 
 								const joined = yield* Effect.acquireRelease(
 									SubscriptionRef.modify(room, scene => {
-										const guest = Record.get(scene.guests, payload.key)
+										const guest = Record.get(scene.guests, key)
 										if (
 											MutableHashMap.has(connections, connection) ||
 											MutableHashMap.size(connections) >= 256 ||
@@ -149,6 +179,8 @@ export class Presence extends Context.Service<
 											return [Option.none(), scene]
 										}
 										const id = Option.match(guest, {onNone: () => fresh, onSome: present => present.id})
+										// During an outage Auth cannot rule out a self-visit.
+										if (isOwner || !session.authAvailable) MutableHashSet.add(silent, id)
 										MutableHashMap.set(connections, connection, {due: Option.none(), id})
 										return [
 											Option.some(id),
@@ -156,7 +188,7 @@ export class Presence extends Context.Service<
 												...scene,
 												guests: {
 													...scene.guests,
-													[payload.key]: {
+													[key]: {
 														id,
 														tabs: Option.match(guest, {
 															onNone: Function.constant(1),
@@ -169,8 +201,9 @@ export class Presence extends Context.Service<
 															scene.visitors,
 															Visitor.make({
 																color: payload.color,
+																github: Option.isSome(github),
 																id,
-																name: payload.name,
+																name,
 																...pipe(
 																	payload.at,
 																	Option.getOrElse(Function.constant({x: 0.5, y: 0.5})),
@@ -187,17 +220,17 @@ export class Presence extends Context.Service<
 										onSome: leaving =>
 											SubscriptionRef.update(room, scene => {
 												MutableHashMap.remove(connections, connection)
-												const guest = Option.getOrUndefined(Record.get(scene.guests, payload.key))
+												const guest = Option.getOrUndefined(Record.get(scene.guests, key))
 												if (Predicate.isUndefined(guest)) return scene
 												if (guest.tabs > 1) {
 													return {
 														...scene,
-														guests: {...scene.guests, [payload.key]: {id: leaving, tabs: Number.decrement(guest.tabs)}}
+														guests: {...scene.guests, [key]: {id: leaving, tabs: Number.decrement(guest.tabs)}}
 													}
 												}
-												MutableHashSet.remove(moved, leaving)
+												MutableHashSet.remove(silent, leaving)
 												const visitors = Array.filter(scene.visitors, Predicate.not(Visitor.withId(leaving)))
-												return {guests: Record.remove(scene.guests, payload.key), visitors}
+												return {guests: Record.remove(scene.guests, key), visitors}
 											})
 									})
 								)
@@ -234,13 +267,14 @@ export class Presence extends Context.Service<
 							Array.replace(scene.visitors, index, Visitor.moved(visitor, payload))
 						)
 						if (Predicate.isUndefined(visitors)) return Option.none()
-						if (!MutableHashSet.has(moved, id)) {
-							MutableHashSet.add(moved, id)
+						if (!MutableHashSet.has(silent, id)) {
+							MutableHashSet.add(silent, id)
 							Queue.offerUnsafe(visits, undefined)
 						}
 						return Option.some({...scene, visitors})
 					})
 				}),
+				owner,
 				visits: Stream.fromQueue(visits)
 			})
 		})

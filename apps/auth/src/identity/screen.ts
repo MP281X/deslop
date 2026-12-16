@@ -4,8 +4,8 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Subscription, UiSchema} from 'effect/ui'
 
 import type {MessageOptions} from '@deslop/components/components'
-import {Control} from '@deslop/components/model'
-import type {Press, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
+import {accountMenu, signOutChoice} from '@deslop/components/model'
+import type {Press} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -21,12 +21,6 @@ import {Asking, actsFor, isPending, peopleFields, peopleMessages, questionOf} fr
 import type {Answer, AskedAct, PeopleRead} from '#people/screen.ts'
 import {sessionsFields, sessionsMessages} from '#sessions/screen.ts'
 import type {SessionsRead} from '#sessions/screen.ts'
-
-const SIGN_OUT_ACTION = Control.cases.Command.make({
-	id: 'sign-out',
-	label: 'Sign out',
-	symbol: Option.some('rectangle.portrait.and.arrow.right')
-})
 
 export type AccountRead = typeof AccountRead.Type
 export const AccountRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Option(SignedAccount)})
@@ -161,11 +155,6 @@ export function actOn(viewer: UserId, answer: {readonly act: Answer['act']; read
 	return pipe(Admit.make({allow: answer.act === 'approve', id: answer.id}), Command.match(settle))
 }
 
-export function showSignOut(viewer: Option.Option<SignedAccount>) {
-	if (!Option.exists(viewer, Struct.get('signOut'))) return []
-	return [SIGN_OUT_ACTION]
-}
-
 export function accessState(account: AccountRead, viewer: Option.Option<SignedAccount>) {
 	if (Option.exists(viewer, found => found.role === 'Waiting')) return 'waiting'
 	// Auth shows its own sign-in for a refused account, rather than a shell gate.
@@ -176,36 +165,24 @@ export function accessState(account: AccountRead, viewer: Option.Option<SignedAc
 
 export function withSignOut(screen: ShellScreen) {
 	if (screen.kind === 'not-found') return screen
-	const signOut = screen.accountSignOut
-	const baseToolbar = screen.toolbar
-	function actions(items: readonly ToolbarAction[]) {
-		return Array.map(items, item => {
-			if (item.id === 'sign-out') return {...item, disabled: signOut.pending}
-			return item
-		})
-	}
+
 	const toolbar = {
-		actions: actions(baseToolbar.actions),
-		choose: (el, event, identify) =>
-			signOut.pressWhen(
-				baseToolbar.choose(el, event, payload => Option.filter(identify(payload), id => id !== 'sign-out')),
-				event,
-				payload => Option.contains(identify(payload), 'sign-out')
-			)
-	} satisfies ToolbarOptions
+		actions: accountMenu({account: screen.account, app: 'Auth', pending: screen.accountSignOut.pending}),
+		choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen)
+	}
 	if (screen.kind === 'access') {
 		// Auth draws its own access screen. With no other shell reads or missing route, a shell gate is a sign-out notice; the runtime retries an unconfirmed sign-out itself.
 		const notices = pipe(
-			signOut.problem,
+			screen.accountSignOut.problem,
 			Option.orElse(() => Option.map(screen.problem, Struct.get('text'))),
 			Option.map(text => ({retry: false, text})),
 			Option.toArray
 		)
-		const accessToolbar =
-			signOut.canEndRefusedSession && Array.isReadonlyArrayEmpty(toolbar.actions)
-				? {actions: actions([SIGN_OUT_ACTION]), choose: toolbar.choose}
-				: toolbar
-		return {...screen, entries: [...notices, ...screen.entries], toolbar: accessToolbar}
+		return {
+			...screen,
+			canSignOut: screen.accountSignOut.canEndRefusedSession || Option.isSome(screen.account),
+			entries: [...notices, ...screen.entries]
+		}
 	}
 	return {...screen, toolbar}
 }

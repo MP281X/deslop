@@ -185,6 +185,6 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 	} satisfies Record<SectionName, () => View.Input<M>>
 	return h.div
 		.class('portfolio-column')
-		.style({'--edge-gap': '1.5rem', '--visitor-bar': 'calc(2.5rem + 1px)', alignItems: 'center', zIndex: '10'})
+		.style({'--edge-gap': '1.5rem', alignItems: 'center', zIndex: '10'})
 		.children(Array.map(options.sections ?? SectionName.literals, name => sections[name]()))
 }

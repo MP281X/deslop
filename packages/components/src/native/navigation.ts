@@ -11,7 +11,7 @@ import {neutralTint} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
 
-import {Control, SheetKind, checkedActions} from '#src/shared/model.ts'
+import {Control, SheetKind, accountLabel, checkedActions} from '#src/shared/model.ts'
 import type {SheetOptions, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 
 const SIGN_OUT = 'sign-out'
@@ -86,11 +86,13 @@ export function withProfile<M, R = never>(
 	return ProfileModel(h, {
 		key: 'profile',
 		view: account => {
-			const name = Option.map(account.profile, Struct.get('name'))
+			const name = Option.map(account.profile, profile =>
+				Option.isSome(signOut) ? accountLabel(profile.name) : profile.name
+			)
 			const source = Option.flatMap(account.profile, Struct.get('avatar'))
-			// Only once the account is known, so the button is placed once with its final picture: a label that changes under a toolbar item sends it to the bottom bar for a moment.
+			// An offline session can still end while the name and picture are unavailable.
 			return view(
-				Option.isSome(account.profile) &&
+				(Option.isSome(account.profile) || Option.isSome(signOut)) &&
 					ui
 						.Menu<M>()
 						.key('profile')

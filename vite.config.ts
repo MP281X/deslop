@@ -50,6 +50,11 @@ const REPOSITORY_SYNTAX = [
 	}
 ]
 
+const ACCOUNT_SYNTAX = {
+	message: 'Use accountMenu and signOutChoice from @deslop/components/model for the shared profile menu.',
+	selector: 'Property[key.name="id"][value.value="sign-out"]'
+}
+
 // Apps reach one another through the runtime's origins, so a copy run under another domain or none never leaves for production.
 const ORIGIN_SYNTAX = {
 	message:
@@ -121,10 +126,16 @@ export default defineConfig({
 				rules: {'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX, ORIGIN_SYNTAX]}
 			},
 			{
+				excludeFiles: ['**/*.test.ts'],
+				files: ['apps/*/src/**/*.ts', 'tools/create/app/template/src/**/*.ts'],
+				rules: {'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX, ORIGIN_SYNTAX, ACCOUNT_SYNTAX]}
+			},
+			{
 				files: ['apps/*/src/*/{iphone,web}.ts', 'tools/create/app/template/src/*/{iphone,web}.ts'],
 				rules: {
 					'@deslop/lint/no-restricted-syntax': [
 						...RESTRICTED_SYNTAX,
+						ACCOUNT_SYNTAX,
 						ORIGIN_SYNTAX,
 						{
 							message:

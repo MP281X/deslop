@@ -1,9 +1,9 @@
-import {Number, Cache, Duration, Effect, Function, Predicate, Ref, Result, Schema, Tuple} from 'effect'
+import {Number, Cache, Duration, Effect, Option, Predicate, Ref, Result, Schema, Tuple} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 import {HttpMiddleware, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {Auth, route} from '@deslop/runtime/server/auth'
+import {Auth, optionalUser, route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 
@@ -48,15 +48,15 @@ export const ingestionHttp = layerHttp(
 				if (Predicate.isNotUndefined(request.headers['cookie'])) return 'cookie' as const
 				return 'none' as const
 			}
-			const person = yield* Effect.result(auth.user(request.headers))
-			if (Result.isFailure(person) && Predicate.isTagged(person.failure.reason, 'Unavailable')) {
+			const person = yield* Effect.result(optionalUser(auth, request.headers))
+			if (Result.isFailure(person)) {
 				yield* ingestion.reject(RejectedExport.make({credential: credential(), route: path, status: 503}))
 				return HttpServerResponse.jsonUnsafe({code: 14, message: 'Identity service unavailable'}, {status: 503})
 			}
 			// Exports per sender and minute. A missing or refused identity is still an admitted public sender, budgeted by its address, which several apps on one machine share; a request without one comes from this machine.
-			const [sender, budget] = Result.match(person, {
-				onFailure: () => Tuple.make(`address:${request.headers[CLIENT_HEADER] ?? 'local'}`, 600),
-				onSuccess: user => Tuple.make(`user:${user.id}`, 1200)
+			const [sender, budget] = Option.match(person.success, {
+				onNone: () => Tuple.make(`address:${request.headers[CLIENT_HEADER] ?? 'local'}`, 600),
+				onSome: user => Tuple.make(`user:${user.id}`, 1200)
 			})
 			if (!(yield* Ref.modify(yield* Cache.get(admissions, sender), used => [used < budget, Number.increment(used)]))) {
 				yield* ingestion.reject(RejectedExport.make({credential: credential(), route: path, status: 429}))
@@ -65,10 +65,7 @@ export const ingestionHttp = layerHttp(
 					{headers: {'retry-after': '60'}, status: 429}
 				)
 			}
-			const origin = Result.match(person, {
-				onFailure: Function.constant('anonymous' as const),
-				onSuccess: Function.constant('identified' as const)
-			})
+			const origin = Option.isSome(person.success) ? 'identified' : 'anonymous'
 			const response = yield* reply(path, schema, payload => save(payload, origin))
 			if (response.status >= 400) {
 				yield* ingestion.reject(RejectedExport.make({credential: credential(), route: path, status: response.status}))

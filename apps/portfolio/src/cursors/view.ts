@@ -11,12 +11,15 @@ import {Icon} from '#profile/view.ts'
 export type CursorKind = typeof CursorKind.Type
 export const CursorKind = Schema.Literals(['own', 'visitor', 'bot'])
 
+export function Name<M>(h: WebHost<M>, person: {readonly github: boolean; readonly name: string}) {
+	return h.span.class('portfolio-name').children(person.github && Icon(h, 'github'), person.name)
+}
+
 // Visitors use server positions; the hidden system pointer's replacement follows local CSS variables above them.
 export function Cursor<M>(h: WebHost<M>, cursor: Visitor, kind: CursorKind, size: Viewport) {
-	const label = kind === 'own' ? 'You' : cursor.name
 	const at = cursor.x * size.width
 	// An 8px glyph plus 28px for the icon and padding.
-	const width = label.length * 8 + 28
+	const width = cursor.name.length * 8 + (cursor.github ? 45 : 28)
 	// The label sits right of the cursor, or left of it near the screen's edge, and hides where it would cover the 768px column.
 	const flipped = at + width > size.width - 8
 	const start = flipped ? at - width : at
@@ -38,7 +41,7 @@ export function Cursor<M>(h: WebHost<M>, cursor: Visitor, kind: CursorKind, size
 			left: '0',
 			top: '0'
 		})
-		.children(Icon(h, 'cursor'), (!over || kind === 'bot') && h.span.children(label))
+		.children(Icon(h, 'cursor'), (!over || kind === 'bot') && Name(h, cursor))
 }
 
 // Before the first scene and through an outage, show the HUD, never a stale room.
