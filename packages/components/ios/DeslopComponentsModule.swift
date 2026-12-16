@@ -61,6 +61,9 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("keyboardDismiss") { params, appContext, _ in
         try KeyboardDismiss(from: params, appContext: appContext)
       }
+      ViewModifierRegistry.register("meterTrack") { _, _, _ in
+        MeterTrack()
+      }
       ViewModifierRegistry.register("meterRows") { _, _, _ in
         MeterRows()
       }

@@ -9,8 +9,7 @@ import {
 	capacityFigure,
 	figureText,
 	memoryFigure,
-	countFormat,
-	fractionFormat,
+	tickFormat,
 	percentFigure,
 	rangeLabel
 } from '@deslop/components/format'
@@ -201,7 +200,7 @@ export function contextSection(h: WebHost, directory: Directory, id: Option.Opti
 					chart: LinePlot(h, {
 						label: 'CPU, last 10 days',
 						points: cpus,
-						tickLabel: value => countFormat.format(value),
+						tickLabel: value => tickFormat.format(value),
 						ticks: machine ? [0, 50, 100] : capacityTicks(cpuTop),
 						times
 					}),
@@ -213,7 +212,7 @@ export function contextSection(h: WebHost, directory: Directory, id: Option.Opti
 					chart: LinePlot(h, {
 						label: 'RAM in GB, last 10 days',
 						points: memory,
-						tickLabel: value => fractionFormat.format(value),
+						tickLabel: value => tickFormat.format(value),
 						ticks: capacityTicks(ramTop),
 						times
 					}),
@@ -277,7 +276,10 @@ export function withChart(
 								text: `${time}, ${figureText(figure)}`,
 								watch: picked.watch
 							},
-							tickLabel: reading => (reading === 0 ? '0' : figureText(format(reading))),
+							tickLabel: reading => {
+								if (reading === 0) return '0'
+								return key === 'CPU' ? `${tickFormat.format(reading)} %` : figureText(format(reading))
+							},
 							ticks: capacityTicks(top),
 							times
 						}),
@@ -324,7 +326,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 									chart: LinePlot(h, {
 										label: `CPU, last ${rangeLabel(HOUR)}`,
 										points: cpus,
-										tickLabel: value => countFormat.format(value),
+										tickLabel: value => tickFormat.format(value),
 										ticks: [0, 50, 100],
 										times
 									}),
@@ -339,7 +341,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 											points: Array.map(board.moments, moment =>
 												Option.map(memoryAt(moment, Option.none()), bytes => bytes / 1e9)
 											),
-											tickLabel: value => fractionFormat.format(value),
+											tickLabel: value => tickFormat.format(value),
 											ticks: capacityTicks(ramTotal),
 											times
 										}),
@@ -358,7 +360,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 													Option.map(bytes => bytes / 1e9)
 												)
 											),
-											tickLabel: value => countFormat.format(value),
+											tickLabel: value => tickFormat.format(value),
 											ticks: capacityTicks(diskTotal),
 											times
 										}),

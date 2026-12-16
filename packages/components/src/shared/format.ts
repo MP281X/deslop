@@ -59,6 +59,8 @@ export function countOf(count: number, singular: string, plural: string) {
 export function countPart(count: number, singular: string, plural: string) {
 	return count === 0 ? '' : countOf(count, singular, plural)
 }
+// An axis can span a fraction of a percent or a few megabytes expressed in GB.
+export const tickFormat = new Intl.NumberFormat(NUMBERS, {maximumSignificantDigits: 3})
 export const fractionFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 1})
 // A count that may run large: "980", "1.2K", "3.4M". Hermes has no compact notation, so the step is chosen here; a count that rounds up to the next step takes it, as "1M" for 999,990.
 export const compactCountFormat = {

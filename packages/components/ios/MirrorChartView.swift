@@ -36,7 +36,7 @@ enum MirrorUnit: String, Enumerable {
     switch self {
     case .usd: value.formatted(.number.locale(Self.english).precision(.fractionLength(value > 0 && value < 1 ? 3...6 : 0...2)))
     case .count: value.formatted(.number.locale(Self.english).notation(.compactName).precision(.significantDigits(1...2)))
-    case .percent: value.formatted(.number.locale(Self.english).precision(.fractionLength(0...1))) + " %"
+    case .percent: value.formatted(.number.locale(Self.english).precision(.significantDigits(1...3))) + " %"
     case .bytes: Int64(value.rounded()).formatted(.byteCount(style: .decimal).locale(Self.english))
     }
   }
@@ -45,7 +45,7 @@ enum MirrorUnit: String, Enumerable {
     switch self {
     case .usd: "\(label(value)) US dollars"
     case .count: value.formatted(.number.locale(Self.english))
-    case .percent: value.formatted(.number.locale(Self.english).precision(.fractionLength(0...1))) + " %"
+    case .percent: label(value)
     case .bytes: Int64(value.rounded()).formatted(.byteCount(style: .decimal).locale(Self.english))
     }
   }
