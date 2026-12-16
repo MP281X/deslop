@@ -15,18 +15,20 @@ import type {BrowserMode} from '#search/screen.ts'
 import {TraceId} from '#telemetry/contract.ts'
 import type {AppName, OperationKey, SpanId} from '#telemetry/contract.ts'
 
-// Leave the other two destinations in the bar even while the search field is inactive.
+// Keep each SwiftUI toolbar item mounted when its icon changes to Runs. Replacing the item can lose it during a fold.
 export function toolbarOf(screen: ScopeScreen, current: BrowserMode) {
+	const [runs, ...tools] = MODES
 	return {
 		...screen.toolbar,
 		actions: [
-			...pipe(
-				MODES,
-				Array.filter(mode => mode.id !== current),
-				Array.map(mode =>
-					Control.cases.Command.make({id: `view:${mode.id}`, label: mode.label, symbol: Option.some(mode.symbol)})
-				)
-			),
+			...Array.map(tools, tool => {
+				const mode = tool.id === current ? runs : tool
+				return Control.cases.Command.make({
+					id: `toggle:${tool.id}`,
+					label: mode.label,
+					symbol: Option.some(mode.symbol)
+				})
+			}),
 			...screen.toolbar.actions
 		]
 	} satisfies ToolbarOptions

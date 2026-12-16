@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Duration, Option, Struct} from 'effect'
 
-import {ScopeRoute, levelOf, viewOf, viewSearch} from '#reads'
+import {ScopeRoute, levelOf, toggleView, viewOf, viewSearch} from '#reads'
 
 import {
 	appSearch,
@@ -99,6 +99,17 @@ it('keeps All independent of the selected operation source and still filters one
 function print(search: ScopeRoute['search']) {
 	return ScopeRoute.print(ScopeRoute.Home({search}))
 }
+
+it('toggles the active tool back to Runs and switches directly between tools', () => {
+	const home = Option.getOrThrow(ScopeRoute.parse('/')).search
+	const logs = toggleView(home, 'logs')
+	assert.strictEqual(viewOf(logs), 'logs')
+	assert.strictEqual(viewOf(toggleView(logs, 'logs')), 'operations')
+	const metrics = toggleView(logs, 'metrics')
+	assert.strictEqual(viewOf(metrics), 'metrics')
+	assert.strictEqual(viewOf(toggleView(metrics, 'logs')), 'logs')
+	assert.strictEqual(viewOf(toggleView(metrics, 'metrics')), 'operations')
+})
 
 it('puts the list’s view in the URL and returns to it from a metric or a log’s trace, never with the log text', () => {
 	const listed = Option.getOrThrow(ScopeRoute.parse('/?all=1&pane=Operations&range=1h')).search

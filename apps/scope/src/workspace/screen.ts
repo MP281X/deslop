@@ -12,7 +12,7 @@ import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {Action, ScopeRoute, appPageOf, keptNotice, paneRead, rangeOf, runsHome, viewSearch, type Search} from '#reads'
+import {Action, ScopeRoute, appPageOf, keptNotice, paneRead, rangeOf, runsHome, toggleView, type Search} from '#reads'
 
 import {activityRead, readsOnRoute, subscriptionsOf} from '#activity/screen.ts'
 import {incidentOf, incidentRows, linesOf, replayTitle} from '#activity/shared.ts'
@@ -294,7 +294,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			Action: ($, message) => {
 				if (message.id === 'dismissed') return back($, {dismissed: true})
 				const chosen = message.id
-				if (chosen[0] === 'view:') return navigate($, viewSearch($.model.route.search, chosen[1]))
+				if (chosen[0] === 'toggle:') return navigate($, toggleView($.model.route.search, chosen[1]))
 				return pipe(
 					selectionFor($.model).activeOperation,
 					Option.flatMap(active => Array.findFirst(active.operation.traces, current => current.id === chosen[1])),

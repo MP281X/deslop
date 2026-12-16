@@ -69,11 +69,14 @@ export function keptNotice(read: AsyncResult.AsyncResult<unknown, unknown>, noun
 	return undefined
 }
 
+export type ToolView = typeof ToolView.Type
+export const ToolView = Schema.Literals(['metrics', 'logs'])
+
 export type Action = typeof Action.Type
 // What Scope's toolbar and Back name: Back from a detail, the metrics or the logs, or a run of the operation.
 export const Action = Schema.Union([
 	Schema.Literal('dismissed'),
-	Schema.TemplateLiteralParser(['view:', Schema.Literals(['operations', 'metrics', 'logs'])]),
+	Schema.TemplateLiteralParser(['toggle:', ToolView]),
 	Schema.TemplateLiteralParser(['trace:', TraceId])
 ])
 
@@ -99,7 +102,7 @@ const fields = {
 	span: Schema.OptionFromOptionalKey(RouteSpan),
 	trace: Schema.OptionFromOptionalKey(TraceId),
 	// What the list shows besides the operations: the metrics or the log search, whose text stays out of the URL.
-	view: Schema.OptionFromOptionalKey(Schema.Literals(['metrics', 'logs']))
+	view: Schema.OptionFromOptionalKey(ToolView)
 }
 
 export const ScopeRoute = Route.union({
@@ -134,6 +137,11 @@ export function viewSearch(search: Search, view: ReturnType<typeof viewOf>): Sea
 		trace: Option.none(),
 		view: Option.some(view)
 	}
+}
+
+// Pressing the active tool returns to Runs. The other tool opens its own view.
+export function toggleView(search: Search, tool: ToolView) {
+	return viewSearch(search, viewOf(search) === tool ? 'operations' : tool)
 }
 
 // Whether the URL opens an app's operations beside the hour: an app chosen on the home, as Deploy's Traces link names one.
