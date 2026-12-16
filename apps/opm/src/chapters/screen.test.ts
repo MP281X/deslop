@@ -24,7 +24,16 @@ import type {ChaptersModel} from './screen.ts'
 import {Place, Progress, PlannedSave, PlaceState} from './shared.ts'
 
 import {OpmRoute, emptyLibrary} from '#library/screen.ts'
-import {chaptersScreen, imageOf, replaced, reshaped, rested, settleTurn, visibleSaves} from '#reader/screen.ts'
+import {
+	chaptersScreen,
+	imageOf,
+	replaced,
+	reshaped,
+	rested,
+	settleTurn,
+	spreadFrame,
+	visibleSaves
+} from '#reader/screen.ts'
 
 const TARGET = ChapterIdentity.make({number: ChapterNumber.make(253), series: 'manga'})
 
@@ -204,6 +213,11 @@ it('settles quick turns in either direction and ignores stale placements and imp
 	const model = {...open(manga(253, ['a', 'b', 'c', 'd', 'e', 'f'])), renderer: 1}
 	const swipe = {from: '0', page: 3, placed: 0, renderer: 1}
 	assert.strictEqual(pageOf(settleTurn(model, {...swipe, page: 5})), 5)
+	const sequence = Array.reduce([1, 2, 3, 4, 5], model, (at, page) =>
+		settleTurn(at, {...swipe, from: `${Number.decrement(page)}`, page})
+	)
+	assert.strictEqual(pageOf(sequence), 5)
+	assert.isTrue(Option.exists(sequence.reader, reader => reader.placed === 0))
 	const third = settleTurn(model, swipe)
 	assert.strictEqual(pageOf(third), 3)
 	assert.strictEqual(pageOf(settleTurn(third, {...swipe, from: '3', page: 0})), 0)
@@ -227,7 +241,7 @@ it('carries a verified run of turns to a pending chapter without saving skipped 
 	)
 })
 
-it('keeps a swipe on its way when a wide page further on decodes, and re-places the pager when the spread shown splits', () => {
+it('preserves a swipe when other turns reflow and resets it when the visible spread splits', () => {
 	const pages = ['a', 'b', 'c', 'd', 'e', 'f', 'g'] as const
 	const model = {...open(manga(253, pages)), readerSize: ReaderSize.make({height: 669, width: 951}), renderer: 1}
 	function decoded(from: typeof model, index: number) {
@@ -239,6 +253,11 @@ it('keeps a swipe on its way when a wide page further on decodes, and re-places 
 	assert.strictEqual(pageOf(settleTurn(ahead, swipe)), 1)
 	const spread = settleTurn(settleTurn(model, swipe), {...swipe, from: '1', page: 3})
 	assert.strictEqual(pageOf(spread), 3)
+	const behind = decoded(spread, 2)
+	// The same spread moved one slot. Either page still identifies the swipe's origin.
+	for (const from of ['3', '4']) {
+		assert.strictEqual(pageOf(settleTurn(behind, {...swipe, from, page: 5})), 6)
+	}
 	const split = decoded(spread, 4)
 	assert.isTrue(Option.exists(split.reader, reader => reader.placed === 1))
 	assert.strictEqual(settleTurn(split, {...swipe, from: '3', page: 5}), split)
@@ -308,14 +327,27 @@ it('marks a page drawn once its art loads and undrawn again when it fails', () =
 	assert.isTrue(firstPage(failed)?.failed)
 })
 
-it('does not save a closing spread until both visible pages have loaded', () => {
+it('borrows the loaded half’s shape but waits for both pages before saving a closing spread', () => {
 	const one = imageOf(
 		moved(
 			{...open(manga(253, ['253/1', '253/2', '253/3'])), readerSize: ReaderSize.make({height: 669, width: 951})},
 			1
 		),
-		{aspect: 0.71, index: 2, src: '253/3'}
+		{aspect: 0.62, index: 2, src: '253/3'}
 	)
+	const screen = chaptersScreen(one, DateTime.makeUnsafe(0), {shown: Option.none(), viewer: true})
+	const pages = screen.turns[1]?.pages ?? []
+	assert.deepStrictEqual(
+		Array.map(pages, page => [page.side, page.aspect, page.drawn]),
+		[
+			['right', 0.62, false],
+			['left', 0.62, true]
+		]
+	)
+	const frame = spreadFrame(pages, one.readerSize)
+	assert.isDefined(frame)
+	assert.strictEqual(frame.left.left + frame.left.width, frame.right.left)
+	assert.strictEqual(frame.left.height, frame.right.height)
 	assert.isEmpty(visibleSaves(one).updates)
 	assert.strictEqual(pageOf(one), 2)
 	assert.deepStrictEqual(visibleSaves(imageOf(one, {aspect: 0.71, index: 1, src: '253/2'})).updates, [turnSave(0, 2)])
@@ -424,7 +456,7 @@ it('uses a committed Unread for fresh turns without jumping the open reader', ()
 	])
 })
 
-it('settles one page per swipe across chapters and discards stale rests after folding or reopening', () => {
+it('settles swipes across chapters and discards stale rests after folding or reopening', () => {
 	const first = manga(253, ['a', 'b'])
 	const next = manga(254, ['c', 'd'])
 	const initial = {
@@ -443,6 +475,12 @@ it('settles one page per swipe across chapters and discards stale rests after fo
 		ReadingIntent.cases.Turn.make({chapter: TARGET_ID, page: 0})
 	])
 	const forward = {from: '0', page: 1, placed: 0, renderer: 3}
+	const skipped = settleTurn(opened.model, {...forward, page: 3})
+	assert.strictEqual(pageOf(skipped), 3)
+	assert.deepStrictEqual(
+		Array.map(visibleSaves(imageOf(skipped, {aspect: 0.7, index: 3, src: 'd'})).updates, Struct.get('intent')),
+		[ReadingIntent.cases.Turn.make({chapter: keyOf(next), page: 1})]
+	)
 	const broken = imageOf(opened.model, {aspect: 0, index: 1, src: 'b'})
 	const jumped = settleTurn(broken, {...forward, page: 2})
 	assert.deepStrictEqual(
