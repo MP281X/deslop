@@ -45,7 +45,7 @@ const SPANS = [
 	}
 ] as const
 
-it('finds peers in tree order and parents and children by full locator', () => {
+it('visits rows in visible order and finds parents and children by full locator', () => {
 	const root = {...SPANS[0], parent: Option.none()}
 	const first = {...SPANS[1], parent: Option.some(SpanLocator.of(root))}
 	const second = {...SPANS[2], parent: Option.some(SpanLocator.of(root))}
@@ -57,15 +57,16 @@ it('finds peers in tree order and parents and children by full locator', () => {
 	}
 	const other = {...SPANS[4], parent: Option.some(SpanLocator.of(second))}
 	const tree = [root, first, linked, second, other]
-	assert.deepStrictEqual(spanInDirection(tree, SpanLocator.key(linked), 'ArrowUp'), Option.some(first))
-	assert.deepStrictEqual(spanInDirection(tree, SpanLocator.key(first), 'ArrowDown'), Option.some(linked))
-	assert.deepStrictEqual(spanInDirection(tree, SpanLocator.key(linked), 'ArrowRight'), Option.some(other))
-	assert.deepStrictEqual(spanInDirection(tree, SpanLocator.key(other), 'ArrowLeft'), Option.some(linked))
-	assert.deepStrictEqual(spanInDirection(tree, SpanLocator.key(other), 'ArrowRight'), Option.none())
-	assert.deepStrictEqual(spanInDirection(tree, SpanLocator.key(linked), 'ArrowLeft'), Option.none())
+	assert.deepStrictEqual(spanInDirection(tree, SpanLocator.key(linked), 'ArrowLeft'), Option.some(first))
+	assert.deepStrictEqual(spanInDirection(tree, SpanLocator.key(first), 'ArrowRight'), Option.some(linked))
+	assert.deepStrictEqual(spanInDirection(tree, SpanLocator.key(linked), 'ArrowDown'), Option.some(second))
+	assert.deepStrictEqual(spanInDirection(tree, SpanLocator.key(second), 'ArrowUp'), Option.some(linked))
+	assert.deepStrictEqual(spanInDirection(tree, SpanLocator.key(other), 'ArrowDown'), Option.none())
+	assert.deepStrictEqual(spanInDirection(tree, SpanLocator.key(root), 'ArrowUp'), Option.none())
+	assert.deepStrictEqual(spanInDirection(tree, SpanLocator.key(linked), 'ArrowRight'), Option.none())
 	assert.deepStrictEqual(
 		spanInDirection([root, first, second, other], SpanLocator.key(first), 'ArrowDown'),
-		Option.none()
+		Option.some(second)
 	)
 	assert.deepStrictEqual(
 		spanInDirection([root, first, second, other], SpanLocator.key(linked), 'ArrowUp'),

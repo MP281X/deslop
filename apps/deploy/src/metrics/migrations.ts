@@ -75,5 +75,23 @@ export const migrations = {
 	'0005_app_cpu_coverage': Effect.flatMap(
 		SqlClient.SqlClient,
 		sql => sql`ALTER TABLE app_samples ADD COLUMN cpuCoverage INTEGER CHECK (cpuCoverage IS NULL OR cpuCoverage >= 0)`
-	)
+	),
+	'0006_process_hours': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`
+			CREATE TABLE process_hours (
+				app TEXT NOT NULL,
+				hour INTEGER NOT NULL,
+				name TEXT NOT NULL,
+				detail TEXT NOT NULL,
+				time INTEGER NOT NULL,
+				readings INTEGER NOT NULL,
+				cpu REAL NOT NULL,
+				unread INTEGER NOT NULL,
+				memory REAL NOT NULL,
+				PRIMARY KEY (app, hour, name, detail)
+			) STRICT, WITHOUT ROWID
+		`
+		yield* sql`CREATE INDEX process_hours_time ON process_hours (hour)`
+	})
 }

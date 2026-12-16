@@ -2,12 +2,13 @@ import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Layer, Queue, Schema, Stream, Struct} from 'effect'
+import {Array, Duration, Effect, Layer, Number, Option, Queue, Schema, Stream, String, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
 
-import {SpanId, TraceId, TraceRead} from './contract.ts'
+import {SpanId, SpanLocator, TimelineQuery, TraceId, TraceRead} from './contract.ts'
+import {TIMELINE_SPANS} from './diagnostics.ts'
 import {Telemetry} from './server.ts'
 
 import {LogsRequest, TracesRequest} from '#ingestion/contract.ts'
@@ -44,7 +45,7 @@ it.layer(layer)(test =>
 			const ingestion = yield* Ingestion
 			const views = [yield* Queue.unbounded<TraceRead>(), yield* Queue.unbounded<TraceRead>()]
 			for (const view of views) {
-				yield* telemetry.watchTrace(ID).pipe(
+				yield* telemetry.watchTrace(TimelineQuery.make({id: ID, span: Option.none()})).pipe(
 					Stream.runForEach(read => Queue.offer(view, read)),
 					Effect.forkChild
 				)
@@ -91,6 +92,62 @@ it.layer(layer)(test =>
 			yield* ingestion.ingestTraces(traces, 'identified')
 			yield* TestClock.adjust('2 seconds')
 			assert.deepStrictEqual(yield* marks, ['Present', 'Present'])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'budgets linked traces together and retains the selection, failure, time bounds and slowest work',
+		Effect.fnUntraced(function* () {
+			const telemetry = yield* Telemetry
+			const ingestion = yield* Ingestion
+			const work = Array.makeBy(TIMELINE_SPANS + 20, index => ({
+				...records,
+				endTimeUnixNano: '4000000',
+				links: [],
+				name: 'work',
+				parentSpanId: SPAN,
+				spanId: SpanId.make(String.padStart(`${Number.increment(index)}`, 16, '0')),
+				startTimeUnixNano: '3000000'
+			}))
+			const pick = SpanLocator.make({spanId: SpanId.make('1234567800000000'), traceId: ID})
+			const failure = SpanLocator.make({spanId: SpanId.make('1234567800000001'), traceId: LINKED})
+			const child = {...records, links: [], parentSpanId: SPAN, startTimeUnixNano: '5000000'}
+			const rows = [
+				{...records, links: [], status: {code: 2}},
+				...work,
+				{...child, endTimeUnixNano: '6000000', name: 'picked', spanId: pick.spanId},
+				{...child, endTimeUnixNano: '90000000', name: 'slow', spanId: '1234567800000002'},
+				{
+					...child,
+					endTimeUnixNano: '101000000',
+					name: 'last',
+					spanId: '1234567800000003',
+					startTimeUnixNano: '100000000'
+				},
+				{...records, links: [{spanId: SPAN, traceId: ID}], name: 'linked', status: {code: 2}, traceId: LINKED},
+				{
+					...child,
+					endTimeUnixNano: '6000000',
+					name: 'failure',
+					spanId: failure.spanId,
+					status: {code: 2},
+					traceId: LINKED
+				}
+			]
+			yield* ingestion.ingestTraces(yield* spans(rows), 'identified')
+			const query = TimelineQuery.make({id: ID, span: Option.some(pick)})
+			const read = Option.getOrThrow(yield* Stream.runHead(telemetry.watchTrace(query)))
+			if (!TraceRead.isAnyOf(['Present'])(read)) return assert.fail('Missing linked trace')
+			assert.strictEqual(read.trace.spans.length, TIMELINE_SPANS)
+			assert.strictEqual(read.trace.omitted, rows.length - TIMELINE_SPANS)
+			assert.strictEqual(Duration.toMillis(read.trace.durationMs), 100)
+			assert.deepStrictEqual(read.trace.failure, Option.some(failure))
+			assert.isTrue(Array.some(read.trace.spans, span => SpanLocator.same(span, pick)))
+			assert.isTrue(Array.some(read.trace.spans, span => span.name === 'linked' && span.depth === 1))
+			const summary = yield* telemetry.readTimeline(ID, {slowest: true})
+			assert.isTrue(Array.some(summary.tree.spans, span => span.name === 'slow' && span.depth === 1))
 		})
 	)
 )

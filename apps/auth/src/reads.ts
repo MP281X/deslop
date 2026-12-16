@@ -42,7 +42,7 @@ export const AuthRoute = Route.union({
 
 export const isHome = AuthRoute.isAnyOf(['Home'])
 
-export const REQUEST_WINDOW = '1h' satisfies TimeFrame
+export const REQUEST_WINDOW = '30d' satisfies TimeFrame
 
 export function isDetail(route: AuthRoute) {
 	return isHome(route) && (Option.isSome(route.search.person) || Option.isSome(route.search.session))

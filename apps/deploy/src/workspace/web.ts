@@ -1,4 +1,4 @@
-import {Function, Option} from 'effect'
+import {Array, Function, Option} from 'effect'
 
 import '@deslop/components/web/deploy.css'
 import {PaneRead} from '@deslop/components/panes'
@@ -9,7 +9,7 @@ import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, splitPane} from '@deslop/components/web/split'
 
 import type {DeployScreen} from '#app'
-import {DeployRoute} from '#reads'
+import {DeployRoute, isDetail} from '#reads'
 
 import {detail} from '#app-detail/web.ts'
 import {exposuresList} from '#exposures/web.ts'
@@ -29,13 +29,22 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 	return Option.match(shellProblem(h, ui, screen), {
 		onNone: () => {
 			const directory = directoryOf(screen)
+			const service = isDetail(screen.parent)
+				? Array.findFirst(screen.list, item => Option.contains(screen.parent.search.app, item.id))
+				: Option.none()
+			const listSymbol = screen.exposuresPage ? 'globe' : 'square.grid.2x2'
 			const label = screen.exposuresPage ? 'Resources' : 'Exposures'
 			return h.div.children(
 				splitPane(h, {
 					app: 'deploy',
 					back: Option.map(screen.selection.id, () => ({
-						href: pageHref({exposures: screen.exposuresPage}),
-						press: screen.selection.back
+						href: DeployRoute.print(screen.parent),
+						label: Option.match(service, {
+							onNone: () => (screen.exposuresPage ? 'Exposures' : 'Resources'),
+							onSome: item => item.title
+						}),
+						press: screen.selection.back,
+						symbol: Option.isSome(service) ? 'server.rack' : listSymbol
 					})),
 					beside: !screen.emptyExposures && PaneRead.is('Ready')(screen.inventoryRead),
 					detail: detail(h, screen, directory),

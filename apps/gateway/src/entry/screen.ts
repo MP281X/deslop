@@ -21,8 +21,8 @@ export type AddChoice = typeof AddChoice.Type
 export const AddChoice = Schema.Literals(['add-key', 'add-server'])
 
 export const ADD_ITEMS = [
-	Control.cases.Command.make({id: 'add-key', label: ADD_KEY}),
-	Control.cases.Command.make({id: 'add-server', label: ADD_SERVER})
+	Control.cases.Command.make({id: 'add-key', label: ADD_KEY, symbol: Option.some('key')}),
+	Control.cases.Command.make({id: 'add-server', label: ADD_SERVER, symbol: Option.some('server.rack')})
 ]
 
 // Native fields keep the same keyboard and masking for the entire edit. The web's inline field accepts either.

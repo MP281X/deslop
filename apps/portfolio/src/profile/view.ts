@@ -129,18 +129,9 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 					}).class('portfolio-job')
 				)
 			),
-		// The masthead is the first panel: the name is the one display statement, beside the printable CV; the role, summary and place set the stage, and the quick contacts follow.
 		profile: () =>
 			h.header.children(
-				h.div
-					.class('portfolio-mast')
-					.children(
-						h.h1.children(ProfileScreen.name, Predicate.isUndefined(options.sections) && ReadStatus(h, {})),
-						h.a
-							.class('portfolio-print')
-							.attrs({'aria-label': 'Printable CV', href: ProfileScreen.cvPath})
-							.children(Icon(h, 'printer'))
-					),
+				h.h1.children(ProfileScreen.name, Predicate.isUndefined(options.sections) && ReadStatus(h, {})),
 				h.span.style({color: 'var(--primary)'}).children(ProfileScreen.profile.title),
 				h.p.children(ProfileScreen.summary),
 				h.p.children(ProfileScreen.profile.location),

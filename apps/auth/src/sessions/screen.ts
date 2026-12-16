@@ -1,9 +1,8 @@
-import {Array, Function, Option, Schema, String, pipe} from 'effect'
-import type {DateTime} from 'effect'
+import {Array, DateTime, Function, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {agoOf} from '@deslop/components/format'
+import {agoOf, inZone} from '@deslop/components/format'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 
 import {AuthReadFailure, readValue} from '#reads'
@@ -33,6 +32,20 @@ export function endId(from: Ending['from'], id: SessionId) {
 	return `end:${from}:${id}` as const
 }
 
+// Older sessions predate activity tracking. A sign-in is known, even when no app request was recorded.
+export function sessionTime(session: ListedSession, now: DateTime.Utc) {
+	const at = Option.getOrElse(session.lastActivityAt, () => session.createdAt)
+	const signedIn = Option.isNone(session.lastActivityAt) || DateTime.Equivalence(at, session.createdAt)
+	const age = agoOf(at, now)
+	const label = signedIn ? 'Signed in' : 'Last active'
+	return {
+		label,
+		short: age,
+		spoken: `${label} ${age === 'Just now' ? 'just now' : age}`,
+		value: `${inZone(at, 'day')} · ${inZone(at, 'minute')}`
+	}
+}
+
 // What the question before a session ends says it is: its browser and device, where it is from, and when it last did anything.
 function sessionDescription(session: ListedSession, now: DateTime.Utc) {
 	return pipe(
@@ -41,7 +54,7 @@ function sessionDescription(session: ListedSession, now: DateTime.Utc) {
 			...Option.toArray(deviceOf(session.browser)),
 			Option.getOrElse(session.address, Function.constant('Unknown IP')),
 			session.current && 'This browser',
-			...Option.toArray(Option.map(session.lastActivityAt, at => `Last active: ${agoOf(at, now)}`))
+			sessionTime(session, now).spoken
 		],
 		Array.filter(String.isString),
 		Array.join(' · ')

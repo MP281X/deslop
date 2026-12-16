@@ -1,4 +1,4 @@
-import {Array, HashMap, Number, Option, Schema, SchemaTransformation, String, Struct, pipe} from 'effect'
+import {Array, Effect, HashMap, Number, Option, Schema, SchemaTransformation, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
@@ -251,6 +251,8 @@ export class TraceSpan extends Schema.Class<TraceSpan, {readonly brand: unique s
 	...Struct.omit(SpanMetadata.fields, ['parentSpanId']),
 	depth: Schema.Natural,
 	durationMs: DurationFromFiniteMillis,
+	// A propagated failure stays one even when the child that failed is outside this read.
+	failedChildOmitted: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	offsetMs: DurationFromFiniteMillis,
 	parent: Schema.OptionFromOptionalKey(SpanLocator)
 }) {}
@@ -259,8 +261,14 @@ export class TraceTree extends Schema.Class<TraceTree, {readonly brand: unique s
 	durationMs: DurationFromFiniteMillis,
 	failure: Schema.OptionFromOptionalKey(SpanLocator),
 	id: TraceId,
+	omitted: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
 	spans: Schema.Array(TraceSpan),
 	start: DateTimeUtcFromFiniteMillis
+}) {}
+
+export class TimelineQuery extends Schema.Class<TimelineQuery, {readonly brand: unique symbol}>('scope/TimelineQuery')({
+	id: TraceId,
+	span: Schema.OptionFromOptionalKey(SpanLocator)
 }) {}
 
 export type TraceRead = typeof TraceRead.Type
@@ -430,7 +438,7 @@ export class SourceLog extends Schema.Class<SourceLog, {readonly brand: unique s
 export const TelemetryRpcs = RpcGroup.make(
 	Rpc.make('telemetry.searchLogs', {error: TelemetryError, payload: SourceLogQuery, success: Schema.Array(SourceLog)}),
 	Rpc.make('telemetry.watch', {error: TelemetryError, payload: TimeFrame, stream: true, success: Overview}),
-	Rpc.make('telemetry.trace', {error: TelemetryError, payload: {id: TraceId}, stream: true, success: TraceRead}),
+	Rpc.make('telemetry.trace', {error: TelemetryError, payload: TimelineQuery, stream: true, success: TraceRead}),
 	Rpc.make('telemetry.diagnostic', {
 		error: TelemetryError,
 		payload: DiagnosticQuery,

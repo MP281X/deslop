@@ -145,6 +145,10 @@
 	grid-column: auto;
 	padding: 0;
 }
+/* The machine's row adds its disks as a third gauge. */
+.deploy-machine .deploy-row-content[data-overview] {
+	grid-template-columns: 24px repeat(3, minmax(0, 1fr));
+}
 /* The name gets the width of both gauges, even in a narrow sidebar. */
 .deploy-row-content[data-overview]:has(> .design-row-title) {
 	padding-block: 8px;
@@ -265,4 +269,11 @@
 		grid-template-columns: minmax(0, 1fr);
 		row-gap: 12px;
 	}
+}
+
+.deploy-picked {
+	color: var(--ink2);
+	font: 400 13px/18px var(--font-sans);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 }

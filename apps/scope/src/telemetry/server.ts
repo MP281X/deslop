@@ -388,8 +388,8 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				apps: yield* keptApps(DateTime.subtractDuration(now, Duration.minutes(1))),
 				cutoff: DateTime.subtractDuration(now, INCIDENT_DAYS),
 				gap: Duration.toMillis(INCIDENT_GAP),
-				// The newest fifty.
-				limit: 50
+				// The newest two hundred, which the home lists a page at a time.
+				limit: 200
 			})
 			return Incidents.make({
 				incidents: Array.map(rows, row =>

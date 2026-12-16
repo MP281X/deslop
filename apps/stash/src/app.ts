@@ -43,6 +43,7 @@ import {
 	changeSearch,
 	fetchedPicture,
 	initialModel,
+	viewOf,
 	keptFile,
 	landed,
 	loadPicture,
@@ -95,6 +96,7 @@ const Screen = Component.define({
 	init: $ => $.set(initialModel($.props.route)),
 	parts: (p, model) => {
 		const range = rangeOf(model.route)
+		const view = viewOf(model.route)
 		const notes = valueOf(model.notes)
 		const query = String.trim(model.search.text)
 		const searching = String.isNonEmpty(query)
@@ -152,9 +154,9 @@ const Screen = Component.define({
 						})
 					: Option.none(),
 				// Every save, newest first.
-				rows: searching || model.view !== 'saves' ? [] : Array.map(notes, note => libraryRow(note, p.props.now)),
+				rows: searching || view !== 'saves' ? [] : Array.map(notes, note => libraryRow(note, p.props.now)),
 				// Every tag over its newest pictures, the busiest first.
-				tags: searching || model.view !== 'tags' ? [] : Array.map(valueOf(model.tags), found => previews(found.name))
+				tags: searching || view !== 'tags' ? [] : Array.map(valueOf(model.tags), found => previews(found.name))
 			},
 			leaveSearch: p.part((el, event: string) =>
 				el.on(event, () => (String.isEmpty(model.search.text) ? Message.CloseSearch() : undefined))
@@ -176,7 +178,7 @@ const Screen = Component.define({
 			),
 			openTag: p.part((el, event: string, found: TagName) => el.on(event, Message.Open({tag: found}))),
 			pageRead: paneOf(model.page),
-			parent: {href: StashRoute.print(parentOf(model.route)), nested: Option.isSome(sourceTag(model.route))},
+			parent: {href: StashRoute.print(parentOf(model.route)), tag: sourceTag(model.route)},
 			pending: writing(model),
 			// The file this device keeps for a row's picture, by the picture's key.
 			picture: (note: Parameters<typeof availablePicture>[1]) => availablePicture(model.thumbnails, note),
@@ -218,7 +220,7 @@ const Screen = Component.define({
 			thumbnail: (key: string) => keptFile(model.thumbnails, key),
 			toolbarChoose: p.part(chooseToolbar(HomeView, input => Message.ShowAs({view: input.id}))),
 			// Saves or tags, which the list's toolbar switches between.
-			view: model.view,
+			view,
 			// The notes whose rows wait on a write.
 			waiting: waitingNotes(model),
 			// Whether the web's list is on screen, so `/` opens the search only there.
@@ -382,10 +384,18 @@ const Screen = Component.define({
 		SearchText: ($, input) => $.set(changeSearch($.model, input.text)),
 		Settled: settled,
 		// A switch of list leaves any search, and the detail it opens on follows the new list.
-		ShowAs: ($, input) =>
-			input.view === $.model.view
-				? $.model
-				: $.set(showing($.model, {...changeSearch($.model, ''), searchOpen: false, view: input.view})),
+		ShowAs: ($, input) => {
+			if (input.view === viewOf($.model.route)) return $.model
+			const home = StashRoute.Home({
+				search: {
+					range: Option.some(rangeOf($.model.route)),
+					view: input.view === 'tags' ? Option.some(input.view) : Option.none()
+				}
+			})
+			return $.set({...changeSearch($.model, ''), searchOpen: false}).run(
+				navigation.issue('change', $.model.route, home)
+			)
+		},
 		Tags: ($, input) => $.evolve({tags: input.result}),
 		Thumbnail: ($, input) => $.evolve({thumbnails: fetchedPicture($.model, input)}),
 		Wake: $ =>

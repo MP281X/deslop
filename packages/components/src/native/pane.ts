@@ -326,6 +326,8 @@ export function chartCell<M>(
 		readonly held?: boolean | undefined
 		readonly key?: string
 		readonly pick: View.Part<string, []>
+		// The glyph of what the chart measures, such as a resource, leading its figure as the web's chart leads with it.
+		readonly symbol?: SFSymbol | undefined
 		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
 	}
 ): NotDrawn | SectionElement<M> {
@@ -345,6 +347,15 @@ export function chartCell<M>(
 				)
 					.prop('spacing', 4)
 					.children(
+						Predicate.isNotUndefined(options.symbol) &&
+							ui
+								.Image<M>()
+								.prop('systemName', options.symbol)
+								.prop('modifiers', [
+									Modifier.cases.font.make({textStyle: Option.some('body')}),
+									SECONDARY,
+									Modifier.cases.accessibilityHidden.make({hidden: true})
+								]),
 						figureValue<M>(ui, total.value, {held}),
 						ui
 							.Text<M>()

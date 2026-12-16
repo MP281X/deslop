@@ -3,7 +3,6 @@ import {Array, DateTime, Duration, Function, Number, Option, Schema, String, Str
 import type {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, bars} from '@deslop/components/board'
-import {ageOf, agoOf} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
@@ -16,6 +15,7 @@ import type {SignedAccount} from '#identity/contract.ts'
 import type {ListedScreen, Model} from '#identity/screen.ts'
 import {problem} from '#people/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
+import {sessionTime} from '#sessions/screen.ts'
 import {IDLE_DAYS, SLOTS, SLOT_MINUTES, browserOf, deviceOf} from '#sessions/shared.ts'
 
 const NONE = {allowed: 0, denied: 0}
@@ -23,11 +23,7 @@ const NONE = {allowed: 0, denied: 0}
 export type Count = {readonly allowed: number; readonly denied: number}
 
 export type BoardRow = {
-	// It made requests in the selected range.
-	readonly active: boolean
 	readonly address: string
-	// How long ago it last did anything, as short as the list's line: `8m`, `2h`.
-	readonly age: Option.Option<string>
 	readonly browser: ReturnType<typeof browserOf>
 	readonly counts: readonly Count[]
 	readonly current: boolean
@@ -36,8 +32,11 @@ export type BoardRow = {
 	readonly device: string
 	// When it ends by itself.
 	readonly endsAt: DateTime.Utc
+	// It made requests in the selected range.
+	readonly hasRequests: boolean
 	readonly id: SessionId
-	readonly seen: Option.Option<string>
+	readonly recent: boolean
+	readonly time: ReturnType<typeof sessionTime>
 }
 
 // When a session last renewed its lease ends, and the whole days left until then.
@@ -52,12 +51,12 @@ export const SESSION_LABELS = {
 	address: 'Address',
 	browser: 'Browser',
 	device: 'Device',
-	lastActive: 'Last active'
+	empty: 'No requests recorded in 30 days'
 } as const
 
-// Whether a session made requests in the range, in one word and its tone, on every surface.
+// Whether a session was active within the last hour, in one word and its tone, on every surface.
 export function sessionState(session: BoardRow) {
-	return session.active ? ({label: 'Active', state: 'healthy'} as const) : ({label: 'Idle', state: 'inactive'} as const)
+	return session.recent ? ({label: 'Active', state: 'healthy'} as const) : ({label: 'Idle', state: 'inactive'} as const)
 }
 
 // A session leads with its browser and the device it runs on.
@@ -87,19 +86,17 @@ export function totalOf(count: Count) {
 	return count.allowed + count.denied
 }
 
-// The list shows all requests. A detail uses its own counts at the common session scale.
-export function sessionBars(board: Board, row: Option.Option<BoardRow>, allowed: string, denied: string) {
-	const counts = Option.match(row, {onNone: () => board.moments, onSome: found => found.counts})
-	const samples = Option.isNone(row) ? [counts] : Array.map(board.rows, Struct.get('counts'))
-	const rowAllowed = Array.reduce(samples, 1, (peak, series) =>
-		Array.reduce(series, peak, (best, count) => Number.max(best, count.allowed))
-	)
-	const rowDenied = Array.reduce(samples, 1, (peak, series) =>
-		Array.reduce(series, peak, (best, count) => Number.max(best, count.denied))
-	)
+// Only one session is plotted at a time. A busy browser must not flatten another's requests.
+export function sessionBars(row: BoardRow, allowed: string, denied: string) {
+	const rowAllowed = Array.reduce(row.counts, 1, (peak, count) => Number.max(peak, count.allowed))
+	const rowDenied = Array.reduce(row.counts, 1, (peak, count) => Number.max(peak, count.denied))
 	return {
-		down: Array.flatMap(counts, (count, at) => bars(at, [{color: denied, value: count.denied}], rowDenied * HEADROOM)),
-		up: Array.flatMap(counts, (count, at) => bars(at, [{color: allowed, value: count.allowed}], rowAllowed * HEADROOM))
+		down: Array.flatMap(row.counts, (count, at) =>
+			bars(at, [{color: denied, value: count.denied}], rowDenied * HEADROOM)
+		),
+		up: Array.flatMap(row.counts, (count, at) =>
+			bars(at, [{color: allowed, value: count.allowed}], rowAllowed * HEADROOM)
+		)
 	}
 }
 
@@ -160,15 +157,18 @@ export function requestBoard(model: Model, now: DateTime.Utc, viewer: Option.Opt
 		const device = Option.getOrElse(deviceOf(session.browser), Function.constant('Browser'))
 		const counts = Array.makeBy(slots, index => sum(slotted[String.String(index)] ?? []))
 		return {
-			active: totalOf(sum(counts)) > 0,
 			address: Option.getOrElse(session.address, Function.constant('Unknown IP')),
-			age: Option.map(session.lastActivityAt, at => ageOf(at, now)),
 			browser: browserOf(session.browser),
 			counts,
 			current: session.current,
 			device,
+			hasRequests: totalOf(sum(counts)) > 0,
 			id: session.id,
-			seen: Option.map(session.lastActivityAt, at => agoOf(at, now)),
+			recent: Option.exists(
+				session.lastActivityAt,
+				at => DateTime.toEpochMillis(at) > DateTime.toEpochMillis(now) - Duration.toMillis(Duration.hours(1))
+			),
+			time: sessionTime(session, now),
 			...leaseOf(session.lastSeenAt, now)
 		} satisfies BoardRow
 	})

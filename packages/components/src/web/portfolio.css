@@ -160,34 +160,6 @@ body,
 	}
 }
 
-/* The masthead: the name beside the printable CV, then the quick contacts in the accent. */
-.portfolio-mast {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 0.75rem;
-}
-.portfolio-print {
-	display: grid;
-	flex: none;
-	place-items: center;
-	width: 2.75rem;
-	height: 2.75rem;
-	border: 1px solid var(--border);
-	border-radius: 50%;
-	background: var(--muted);
-	color: var(--foreground);
-	& .portfolio-icon {
-		width: 1.25rem;
-		height: 1.25rem;
-		color: inherit;
-	}
-	@media (hover: hover) {
-		&:hover {
-			color: var(--primary);
-		}
-	}
-}
 .portfolio-quick {
 	display: flex;
 	flex-wrap: wrap;
@@ -535,44 +507,41 @@ body,
 	&.over-column span {
 		display: none;
 	}
+	& > svg {
+		stroke: var(--background);
+		stroke-width: 24;
+		stroke-linejoin: round;
+		paint-order: stroke fill;
+	}
 }
 @media screen and (prefers-reduced-motion: no-preference) {
 	/* Scenes arrive every 50 ms; the short ease hides the step without lagging the pointer. */
 	.portfolio-cursor:not(.own) {
 		transition: transform 90ms linear;
 	}
-	.portfolio-stage {
+	@media (240px <= width < 1024px) and (height >= 64px) {
+		.portfolio-stage + .portfolio-column {
+			padding-top: 4rem;
+		}
+		.portfolio-cursor.bot.over-column span {
+			display: block;
+		}
+	}
+	/* Every cursor sits where the room has it, at every width, so each one moves along its own trail. */
+	.portfolio-stage,
+	.portfolio-pointer {
 		display: contents;
 	}
 	@media (hover: hover) and (pointer: fine) {
-		.portfolio-pointer {
-			display: contents;
-		}
 		.portfolio-drawn-cursor,
 		.portfolio-drawn-cursor :is(a, button) {
 			cursor: none;
 		}
 	}
-	/* Reserve the row before the first scene so joining the room doesn't move the text. */
-	@media (width < 64rem), (pointer: coarse) {
-		.portfolio-stage {
-			display: flex;
-			justify-content: center;
-			align-items: center;
-			gap: 2rem;
-			height: 3rem;
-		}
-		.portfolio-stage + .portfolio-column {
-			padding-top: 0;
-		}
-		.portfolio-cursor.bot {
-			position: static;
-			flex-direction: row;
-			translate: none;
-			transform: var(--cursor-drift);
-			& span {
-				display: inline-flex;
-			}
+	/* A finger's cursor marks where it touches among the other visitors, under the text, rather than replacing a pointer above it. */
+	@media not all and (hover: hover) and (pointer: fine) {
+		.portfolio-cursor.own {
+			z-index: 5;
 		}
 	}
 }
@@ -614,7 +583,6 @@ body,
 		padding: 0;
 	}
 	.portfolio-page footer,
-	.portfolio-print,
 	.portfolio-column summary > .portfolio-icon {
 		display: none;
 	}

@@ -1,9 +1,18 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Number, Option, Struct} from 'effect'
+import {Array, DateTime, Number, Option, String, Struct} from 'effect'
 
 import {Count, Hour, Incident, MINUTE, SLOTS} from './contract.ts'
-import {incidentOf, incidentRows, linesOf, replayFirst, stretchesOf} from './shared.ts'
+import {
+	INCIDENT_PAGE,
+	incidentOf,
+	incidentPage,
+	incidentRows,
+	linesOf,
+	olderLabel,
+	replayFirst,
+	stretchesOf
+} from './shared.ts'
 
 import {AppName, TraceId} from '#telemetry/contract.ts'
 
@@ -98,4 +107,25 @@ it('says how long ago an incident last failed, and why only once', () => {
 	assert.deepStrictEqual(root?.cause, {line: undefined, name: 'The airline did not respond', span: false})
 	assert.isTrue(Option.isSome(incidentOf([incident], Option.some(trace))))
 	assert.isTrue(Option.isNone(incidentOf([incident], Option.none())))
+})
+
+it('lists the newest incidents a page at a time, reaching down to a chosen older one, out of two hundred', () => {
+	const held = Array.makeBy(200, index => ({trace: TraceId.make(String.padStart(index.toString(16), 32, '0'))}))
+	const first = incidentPage(held, INCIDENT_PAGE, Option.none())
+	assert.strictEqual(first.rows.length, INCIDENT_PAGE)
+	assert.strictEqual(first.older, 195)
+	assert.strictEqual(olderLabel(first.more), 'Show 5 older')
+	// A chosen incident past the page is listed with every newer one, so its row is never out of reach.
+	const chosen = incidentPage(
+		held,
+		INCIDENT_PAGE,
+		Option.some(TraceId.make(String.padStart((41).toString(16), 32, '0')))
+	)
+	assert.strictEqual(chosen.rows.length, 42)
+	const last = incidentPage(held, 198, Option.none())
+	assert.deepStrictEqual([last.older, last.more], [2, 2])
+	assert.deepStrictEqual(
+		[incidentPage(held, 400, Option.none()).older, incidentPage([], INCIDENT_PAGE, Option.none()).rows],
+		[0, []]
+	)
 })

@@ -49,6 +49,7 @@ const Screen = Component.define({
 		implicitDetailVisible: false,
 		inventory: AsyncResult.initial(),
 		metrics: AsyncResult.initial(),
+		processDays: AsyncResult.initial(),
 		route: $.props.route,
 		signOutAccount: Option.none(),
 		starts: AsyncResult.initial()
@@ -131,6 +132,16 @@ const Screen = Component.define({
 			),
 		Option.getOrUndefined(
 			Option.map($.model.effectiveApp, id =>
+				Subscription.make('processDays', id, app =>
+					observeRead(
+						DeployReads.useSync(reads => reads.processDays(app)),
+						result => Message.ProcessDays({id: app, result})
+					)
+				)
+			)
+		),
+		Option.getOrUndefined(
+			Option.map($.model.effectiveApp, id =>
 				Subscription.make('app', id, app =>
 					observeRead(
 						DeployReads.useSync(reads => reads.app(app)),
@@ -163,6 +174,10 @@ const Screen = Component.define({
 			),
 		Metrics: ($, message) => $.evolve({metrics: message.result}),
 		OpenedUrl: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
+		ProcessDays: ($, message) => {
+			if (!Option.contains($.model.effectiveApp, message.id)) return $.model
+			return $.evolve({processDays: message.result})
+		},
 		Route: ($, message) => {
 			const next = $.set({
 				...$.model,

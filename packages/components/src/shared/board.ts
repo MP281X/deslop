@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Number, Option, pipe} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Schema, pipe} from 'effect'
 
 import {durationOf, inZone} from '#src/shared/format.ts'
 
@@ -9,6 +9,11 @@ const TICKS = 5
 export const SLOTS = 60
 // Each scale stands this far above its highest bar.
 export const HEADROOM = 1.06
+
+// The native chart sends the slot under the finger, or -1 on release.
+export function isScrub(payload: unknown) {
+	return Schema.is(Schema.Struct({scrub: Schema.Int}))(payload)
+}
 
 export type BarPart = {readonly color: string; readonly value: number}
 

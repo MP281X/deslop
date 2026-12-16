@@ -193,6 +193,36 @@ export function incidentRows(incidents: readonly Incident[], now: DateTime.DateT
 	})
 }
 
+// How many incidents the home lists at first, and how many more each Show older adds.
+export const INCIDENT_PAGE = 5
+
+// The incidents the home lists: the newest `shown`, and down to the chosen one wherever it falls, with how many older wait and how many the next page adds.
+export function incidentPage<A extends {readonly trace: TraceId}>(
+	rows: readonly A[],
+	shown: number,
+	chosen: Option.Option<TraceId>
+) {
+	const listed = Array.take(
+		rows,
+		pipe(
+			chosen,
+			Option.flatMap(id => Array.findFirstIndex(rows, row => row.trace === id)),
+			Option.match({onNone: Function.constant(0), onSome: Number.increment}),
+			Number.max(shown)
+		)
+	)
+	return {
+		more: Number.min(rows.length - listed.length, INCIDENT_PAGE),
+		older: rows.length - listed.length,
+		rows: listed
+	}
+}
+
+// The row that lists a page more of the older incidents.
+export function olderLabel(more: number) {
+	return `Show ${countFormat.format(more)} older`
+}
+
 // The incident a trace names, among the ten days held.
 export function incidentOf(incidents: readonly Incident[], trace: Option.Option<TraceId>) {
 	return Option.flatMap(trace, id => Array.findFirst(incidents, incident => incident.trace === id))

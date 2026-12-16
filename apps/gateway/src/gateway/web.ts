@@ -101,9 +101,11 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 			return h.div.children(
 				splitPane(h, {
 					app: 'gateway',
-					back: Option.map(screen.directory.pane, () => ({
+					back: Option.map(screen.directory.pane, pane => ({
 						href: GatewayRoute.print(GatewayRoute.Home({search: {period: Option.some(screen.directory.period)}})),
-						press: screen.directory.selection.back
+						label: Predicate.isTagged(pane, 'Key') ? 'Keys' : 'Servers',
+						press: screen.directory.selection.back,
+						symbol: Predicate.isTagged(pane, 'Key') ? 'key' : 'server.rack'
 					})),
 					// A key or server is always open beside the list where it has room: the one chosen, else the one needing him, else the busiest key.
 					beside: !screen.directory.lists.empty,

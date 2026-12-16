@@ -6,6 +6,7 @@ import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {
 	chartCell,
 	fact,
+	linkRow,
 	list,
 	meter,
 	opensMark,
@@ -16,7 +17,7 @@ import {
 } from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {listMessage, loadingSection, unavailable} from '@deslop/components/native/states'
-import {neutralTint, system} from '@deslop/components/native/swift-ui'
+import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
@@ -75,7 +76,7 @@ function logs(screen: ScopeScreen, theme: Theme, scope: LogScope, title: string,
 	]
 }
 
-// The operation's slowest runs, a failed one naming its failing span under its age; the list's own selection marks the one under the waterfall.
+// The operation's slowest runs, a failed one naming its failing span under its age, each with its duration and a full row bar against the slowest; the list's own selection marks the one under the waterfall.
 function runs(screen: ScopeScreen, theme: Theme) {
 	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) return false
 	const palette = iphonePalettes[theme.scheme]
@@ -84,27 +85,25 @@ function runs(screen: ScopeScreen, theme: Theme) {
 		system,
 		'runs',
 		'Slowest runs',
-		Array.map(screen.runs, item =>
-			row<never>(system, theme, {
-				action: meter<never>(system, theme.scheme, Duration.toMillis(item.duration) / longest, {
-					label: Option.getOrElse(item.trailing, Function.constant('')),
+		Array.map(screen.runs, item => {
+			const duration = Option.getOrElse(item.trailing, Function.constant(''))
+			return row<never>(system, theme, {
+				figures: meter<never>(system, theme.scheme, Duration.toMillis(item.duration) / longest, {
+					label: duration,
 					tone: Option.isSome(item.problem) ? 'error' : 'healthy'
-				}).prop('modifiers', [Modifier.cases.frame.make({width: Option.some(72)})]),
+				}).prop('modifiers', [
+					Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
+					Modifier.cases.accessibilityHidden.make({hidden: true})
+				]),
 				id: item.id,
-				label: Array.join(
-					[
-						item.title,
-						Option.isSome(item.problem) ? item.line : 'Passed',
-						Option.getOrElse(item.trailing, Function.constant(''))
-					],
-					', '
-				),
+				label: Array.join([item.title, Option.isSome(item.problem) ? item.line : 'Passed'], ', '),
 				name: item.title,
 				subtitle: item.line,
 				// Only the line that names the failing span takes the error colour.
-				subtitleColor: Option.isSome(item.problem) ? palette.error : undefined
+				subtitleColor: Option.isSome(item.problem) ? palette.error : undefined,
+				value: duration
 			})
-		)
+		})
 	)
 }
 
@@ -130,27 +129,29 @@ function span(screen: ScopeScreen, theme: Theme, ready: Ready) {
 							)
 						),
 						...Array.map(found.fields, field =>
-							fact<never>(system, theme, {
-								action: Option.match(Option.fromUndefinedOr(field.url), {
-									onNone: Function.constUndefined,
-									onSome: url =>
-										screen.openLink(
-											system
-												.Button<never>()
-												.prop('label', field.value)
-												.prop('systemImage', 'arrow.up.right')
-												.prop('modifiers', [Modifier.cases.buttonStyle.make({style: 'plain'}), neutralTint]),
-											'buttonPress',
-											url
-										)
-								}),
-								id: field.id,
-								mark: LogoTile<never>(system, {
-									scheme: theme.scheme,
-									symbol: Predicate.isUndefined(field.url) ? 'tag' : 'link'
-								}),
-								name: field.label,
-								value: Predicate.isUndefined(field.url) ? field.value : undefined
+							Option.match(Option.fromUndefinedOr(field.url), {
+								onNone: () =>
+									fact<never>(system, theme, {
+										id: field.id,
+										mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: 'tag'}),
+										name: field.label,
+										value: field.value
+									}),
+								// A page's address: the whole row opens it outside the app, the address on one line under its name.
+								onSome: url =>
+									linkRow<never>(
+										system,
+										theme,
+										{
+											id: field.id,
+											label: `${field.label}, ${field.value}`,
+											mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: 'link'}),
+											name: field.label,
+											opens: 'outside',
+											subtitle: field.value
+										},
+										el => screen.openLink(el, 'buttonPress', url)
+									)
 							})
 						)
 					])

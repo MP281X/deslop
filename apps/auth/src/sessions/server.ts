@@ -162,7 +162,7 @@ export class Sessions extends Context.Service<
 						Result: CookieSession,
 						execute: () =>
 							sql`SELECT * FROM ${table} WHERE userId = ${user} AND lastSeenAt > ${since}
-								ORDER BY lastActivityAt DESC, createdAt DESC`
+								ORDER BY coalesce(lastActivityAt, createdAt) DESC, createdAt DESC`
 					})()
 				}, asAuthError('Cannot list sessions'))
 				const everyLive = Effect.gen(function* () {
@@ -178,7 +178,10 @@ export class Sessions extends Context.Service<
 				const counted = Effect.fnUntraced(function* (user: UserId, range: TimeFrame) {
 					const now = yield* DateTime.now
 					const slot = SLOT_MINUTES[range]
-					const first = (Math.floor(minuteOf(now) / slot) - Number.decrement(SLOTS[range])) * slot
+					const first =
+						range === '30d'
+							? minuteOf(DateTime.subtract(now, {days: KEPT_DAYS}))
+							: (Math.floor(minuteOf(now) / slot) - Number.decrement(SLOTS[range])) * slot
 					return yield* SqlSchema.findAll({
 						Request: Schema.Void,
 						Result: SlotRequests,
@@ -318,6 +321,7 @@ export class Sessions extends Context.Service<
 											ListedSession.make({
 												address: row.address,
 												browser: row.browser,
+												createdAt: row.createdAt,
 												current: Option.contains(own, row.id),
 												id: row.id,
 												lastActivityAt: row.lastActivityAt,

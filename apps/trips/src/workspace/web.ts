@@ -14,7 +14,7 @@ import {Dialog} from './screen.ts'
 import {bookingSheet} from '#capture/web.ts'
 import {notCurrent} from '#flights/screen.ts'
 import {directory} from '#home/web.ts'
-import {TripsRoute} from '#itinerary/contract.ts'
+import {TripsRoute, home} from '#itinerary/contract.ts'
 import {detail} from '#pass/web.ts'
 
 // Trips' one screen: the legs beside the one open, and over them what is asked of him.
@@ -73,8 +73,10 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 				splitPane(h, {
 					app: 'trips',
 					back: Option.map(screen.selection.id, () => ({
-						href: TripsRoute.print(TripsRoute.Home({search: {pane: Option.some('list' as const)}})),
-						press: screen.selection.back
+						href: TripsRoute.print(home),
+						label: 'Trips',
+						press: screen.showList,
+						symbol: 'list.bullet'
 					})),
 					// The next leg, or the latest past one, stands beside the list before any is chosen.
 					beside: Option.isSome(screen.board),
