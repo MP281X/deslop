@@ -78,7 +78,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
                 }
                 .environment(\.layoutDirection, .leftToRight)
               }
-              .containerRelativeFrame([.horizontal, .vertical])
+              .frame(width: size.width, height: size.height)
               .id(key)
             }
           }
@@ -119,6 +119,9 @@ struct ChapterPagerView: ExpoSwiftUI.View {
         .scrollPosition(id: $position, anchor: .center)
         // Give the scroll container fresh slot geometry on a fold. The outer
         // pager retains the selection and zoom independently of this layout.
+        .contentMargins(.all, 0, for: .scrollContent)
+        .frame(width: size.width, height: size.height)
+        .clipped()
         .id(frame.size)
         .background(Color.black.ignoresSafeArea())
         .onChange(of: destination) { previous, next in

@@ -40,7 +40,10 @@ const OPEN_SPAN = Schema.encodeSync(Span)(
 	})
 )
 function spanOf(fields: Partial<typeof Span.Encoded>) {
-	return Struct.assign(Schema.decodeSync(SpanMetadata)({...OPEN_SPAN, ...fields}), {failedChildOmitted: false})
+	return Struct.assign(Schema.decodeSync(SpanMetadata)({...OPEN_SPAN, ...fields}), {
+		failedChildOmitted: false,
+		visible: true
+	})
 }
 
 const SPANS = [

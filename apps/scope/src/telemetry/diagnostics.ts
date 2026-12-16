@@ -99,7 +99,8 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 			failedChildOmitted: Schema.BooleanFromBit,
 			page: Schema.Natural,
 			pages: Schema.Natural,
-			total: Schema.Natural
+			total: Schema.Natural,
+			visible: Schema.BooleanFromBit
 		}),
 		execute: query => sql`
 			WITH RECURSIVE members AS MATERIALIZED (
@@ -145,22 +146,21 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 				SELECT id FROM spans INDEXED BY spans_by_trace_start
 					WHERE trace IN (SELECT id FROM members) AND id NOT IN anchors ORDER BY trace, start, id
 				LIMIT (SELECT size FROM window) OFFSET (SELECT size * page FROM window)
-			), visible(id) AS (
-        SELECT id FROM anchors UNION ALL SELECT id FROM work
-      ), chosen(id) AS (
-        -- Parents outside this window are context, never part of its offset.
-        -- UNION stops cycles. Limit additional context on pathological chains.
-        SELECT id FROM visible
-        UNION SELECT parent.id FROM chosen
-          JOIN spans child ON child.id = chosen.id
-          JOIN spans parent ON parent.trace = child.trace AND parent.span = child.parent
-        LIMIT ${TIMELINE_SPANS * 2}
+			), visible(id) AS MATERIALIZED (
+				SELECT id FROM anchors UNION ALL SELECT id FROM work
+			), chosen(id) AS (
+				-- Walk every ancestor of this page. UNION breaks cycles and deduplicates
+				-- shared parents. Only visible spans go into the response frame.
+				SELECT id FROM visible
+				UNION SELECT parent.id FROM chosen
+					JOIN spans child ON child.id = chosen.id
+					JOIN spans parent ON parent.trace = child.trace AND parent.span = child.parent
 			)
-			SELECT ${spanColumns}, (SELECT total FROM window) AS total,
+			SELECT ${spanColumns}, spans.id IN visible AS visible, (SELECT total FROM window) AS total,
 				(SELECT page FROM window) AS page, (SELECT pages FROM window) AS pages,
 				spans.status = 1 AND EXISTS (
 					SELECT 1 FROM spans child WHERE child.trace = spans.trace AND child.parent = spans.span
-						AND child.status = 1 AND child.id NOT IN chosen
+						AND child.status = 1 AND child.id NOT IN visible
 				) AS failedChildOmitted
 			${spanFrom} ORDER BY spans.start, spans.id
 		`

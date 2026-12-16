@@ -38,7 +38,10 @@ function pendingOf(steps: readonly {depth: number; node: TreeNode}[], rest: Pend
 	return Array.reduceRight(steps, rest, (tail, step) => Option.some({...step, rest: tail}))
 }
 
-export type WalkSpan = Pick<SpanMetadata, keyof typeof SpanMetadata.fields> & {readonly failedChildOmitted: boolean}
+export type WalkSpan = Pick<SpanMetadata, keyof typeof SpanMetadata.fields> & {
+	readonly failedChildOmitted: boolean
+	readonly visible: boolean
+}
 
 // A trace and the traces its links join, as one tree. The read always retains both ends of the full time range.
 export function traceTree(
@@ -108,10 +111,10 @@ export function traceTree(
 							Option.getOrElse(() => []),
 							Array.map(entry => ({depth: Number.increment(top.depth), node: entry.child}))
 						)
-						return Tuple.make(Option.some(top), {
-							pending: pendingOf(next, top.rest),
-							seen: HashSet.add(state.seen, top.node.index)
-						})
+						return Tuple.make(
+							Option.liftPredicate(top, row => row.node.span.visible),
+							{pending: pendingOf(next, top.rest), seen: HashSet.add(state.seen, top.node.index)}
+						)
 					})
 			)
 		),

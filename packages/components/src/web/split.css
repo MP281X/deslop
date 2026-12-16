@@ -237,6 +237,7 @@
 }
 
 .split-column {
+	container-name: pane;
 	container-type: inline-size;
 	display: flex;
 }
@@ -577,7 +578,7 @@
 	}
 }
 
-@container (width < 440px) {
+@container pane (width < 480px) {
 	/* The first line keeps the header's own centring: (48 − 32) / 2 above its controls. */
 	.split-head:has(> .split-search) {
 		flex-wrap: wrap;
@@ -602,7 +603,7 @@
 		font-size: 16px;
 		line-height: 24px;
 	}
-	@container (width < 440px) {
+	@container pane (width < 480px) {
 		.split-head:has(> .split-search) {
 			padding-block-start: calc((48px + 8px - 44px) / 2);
 		}

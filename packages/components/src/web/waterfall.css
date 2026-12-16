@@ -25,7 +25,7 @@
 	min-height: 0;
 }
 .design-time-row {
-	--bar: light-dark(#006ec4, #65baff);
+	--bar: #65baff;
 	color: var(--ink);
 	background: none;
 	cursor: pointer;
@@ -37,7 +37,7 @@
 	width: 100%;
 }
 .design-time-row[data-root] {
-	--bar: light-dark(#5e50bc, #ada1ff);
+	--bar: #ada1ff;
 }
 .design-time-row[data-state='failed'] {
 	--bar: var(--error);
