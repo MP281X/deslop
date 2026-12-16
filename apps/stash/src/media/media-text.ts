@@ -3,7 +3,7 @@ import {Array, Duration, Function, Number, Option, Order, Predicate, Record, Sch
 import type {Comment, MediaMetadata} from './contract.ts'
 
 const BLOCKED =
-	/not a bot|requir(?:es|ing) login|login required|CONNECT tunnel failed|unable to connect to proxy|tunnel connection failed|ProxyError|HTTP Error (?:403|429|5\d\d)|Requested format is not available|timed out/iu
+	/Your IP address is blocked from accessing this post|not a bot|requir(?:es|ing) login|login required|CONNECT tunnel failed|unable to connect to proxy|tunnel connection failed|ProxyError|HTTP Error (?:403|429|5\d\d)|Requested format is not available|timed out/iu
 
 const byStanding = pipe(
 	Order.flip(Order.Boolean),
