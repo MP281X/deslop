@@ -19,7 +19,7 @@ import type {OpmReads} from '#reads'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
 import {chapterList, placeOf} from '#library/iphone.ts'
-import {RESUME, seriesMenu, toolbarOf} from '#navigation/screen.ts'
+import {RESUME, seriesMenu} from '#navigation/screen.ts'
 import {Reader} from '#reader/iphone.ts'
 
 // OPM's one screen: the chosen series' chapters, newest first, and a chapter pushed over them, where the edge swipe goes back.
@@ -52,7 +52,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 				toolbar: {
 					// The series menu switches the list; Resume leads as the primary action and opens the chapter to pick up.
 					actions: [
-						...toolbarOf(screen),
+						...screen.profile,
 						...Option.toArray(
 							Option.map(screen.resume, chapter =>
 								Control.cases.Command.make({

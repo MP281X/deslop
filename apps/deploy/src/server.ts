@@ -1,10 +1,10 @@
-import {Effect, Layer, String} from 'effect'
+import {Effect, Layer, Option, String} from 'effect'
 import type {Types} from 'effect'
 
 import {McpServer, Toolkit} from 'effect/ai'
 import {Headers, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {Auth} from '@deslop/runtime/server/auth'
+import {Auth, optionalUser} from '@deslop/runtime/server/auth'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
 import {ToolPath} from '@deslop/runtime/server/process'
@@ -39,7 +39,11 @@ const signedInFraming = Effect.gen(function* () {
 		const revalidating = response.status === 304 && response.headers['cache-control'] === 'no-cache'
 		if (!isPage(response) && !revalidating) return response
 		const request = yield* HttpServerRequest.HttpServerRequest
-		if (!(yield* Effect.isSuccess(auth.user(request.headers)))) return response
+		if (
+			Option.isNone(yield* Effect.catchTag(optionalUser(auth, request.headers), 'AuthError', () => Effect.succeedNone))
+		) {
+			return response
+		}
 
 		// Don't reuse a cached anonymous document when the same URL is now signed in.
 		const fresh = yield* revalidating

@@ -7,7 +7,7 @@ import type {HttpRouter} from 'effect/http'
 import type {Rpc, RpcGroup, RpcMiddleware} from 'effect/rpc'
 import {TestClock} from 'effect/testing'
 
-import {Auth, asAdmin, gate, refusedText} from './auth.ts'
+import {Auth, asAdmin, gate, optionalUser, refusedText} from './auth.ts'
 import type {AccessRoute} from './auth.ts'
 import type {Routes} from './cli.ts'
 import type {layerHttp, layerRpc} from './http.ts'
@@ -82,6 +82,16 @@ const gateAuth = Context.get(
 		return Effect.fail(AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})}))
 	}),
 	Auth
+)
+
+it.effect(
+	'optional identity leaves an outage to the app and never admits an anonymous caller as a member',
+	Effect.fnUntraced(function* () {
+		assert.isTrue(Option.isNone(yield* optionalUser(gateAuth, Headers.empty)))
+		assert.isTrue(Option.isSome(yield* optionalUser(gateAuth, Headers.fromInput({'x-caller': 'member'}))))
+		const outage = yield* Effect.flip(optionalUser(gateAuth, Headers.fromInput({'x-caller': 'outage'})))
+		assert.strictEqual(outage.reason._tag, 'Unavailable')
+	})
 )
 
 const admitted = Effect.as(CurrentUser, HttpServerResponse.empty({status: 200}))

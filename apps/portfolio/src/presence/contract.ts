@@ -13,10 +13,6 @@ export class PresenceError extends Schema.TaggedError<PresenceError, {readonly b
 export type VisitorId = typeof VisitorId.Type
 export const VisitorId = pipe(Schema.NonEmptyString.check(Schema.isMaxLength(32)), Schema.brand('PortfolioVisitorId'))
 
-// A tab's private guest key: tabs that hold it share one cursor, and no scene carries it.
-export type GuestKey = typeof GuestKey.Type
-export const GuestKey = pipe(Schema.String.check(Schema.isUUID(4)), Schema.brand('PortfolioGuestKey'))
-
 // A visitor's cursor and trail stay in the same palette.
 export type Color = typeof Color.Type
 export const Color = Schema.Literals(['#da702c', '#d0a215', '#3aa99f', '#4385be', '#8b7ec8', '#ce5d97'])
@@ -24,8 +20,9 @@ export const Color = Schema.Literals(['#da702c', '#d0a215', '#3aa99f', '#4385be'
 // Anyone can send a cursor, and every page draws and resends it: positions stay on the viewport and labels stay short.
 export class Visitor extends Schema.Class<Visitor, {readonly brand: unique symbol}>('portfolio/Visitor')({
 	color: Color,
+	github: Schema.Boolean,
 	id: VisitorId,
-	name: Schema.NonEmptyString.check(Schema.isMaxLength(32)),
+	name: Schema.NonEmptyString.check(Schema.isMaxLength(39)),
 	x: Schema.Finite.check(Schema.isBetween({maximum: 1, minimum: 0})),
 	y: Schema.Finite.check(Schema.isBetween({maximum: 1, minimum: 0}))
 }) {
@@ -61,12 +58,11 @@ export class MoveVisitor extends Schema.Class<MoveVisitor, {readonly brand: uniq
 }
 
 export class JoinVisitor extends Schema.Class<JoinVisitor, {readonly brand: unique symbol}>('portfolio/JoinVisitor')({
-	...Struct.pick(Visitor.fields, ['color', 'name']),
 	at: Schema.OptionFromOptionalKey(MoveVisitor),
-	key: GuestKey
+	color: Color
 }) {}
 
-// Visitors are guests, so the room needs no sign-in; a guest key, not the caller, decides whose cursor a socket moves.
+// The socket owns its cursor. Only the server names it.
 export const PresenceRpcs = RpcGroup.make(
 	Rpc.make('presence.join', {error: PresenceError, payload: JoinVisitor, stream: true, success: Scene}),
 	Rpc.make('presence.move', {error: PresenceError, payload: MoveVisitor})

@@ -1,4 +1,4 @@
-import {Array, Option, Struct} from 'effect'
+import {Option, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -34,15 +34,11 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 		})
 	}
 	if (screen.kind === 'access') {
-		const signOut = Array.findFirst(screen.toolbar.actions, action => action.id === 'sign-out')
 		return problemScreen<WebHost, WebLeaf, View.Content<never>>(h, ui, {
 			...accessProblem(screen),
-			signOut: Option.getOrUndefined(
-				Option.map(signOut, action => ({
-					pending: action.disabled,
-					press: (el, event) => screen.toolbar.choose(el, event, () => Option.some(action.id))
-				}))
-			)
+			signOut: screen.canSignOut
+				? {pending: screen.accountSignOut.pending, press: screen.accountSignOut.press}
+				: undefined
 		})
 	}
 	const directory = {board: screen.home.board, people: screen.people} satisfies Directory

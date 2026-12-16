@@ -3,11 +3,13 @@ import {Array, Cause, Effect, Option, Schema, Struct, pipe} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 
-import {Control} from '@deslop/components/model'
+import {Control, accountMenu, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import type {ReadState} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
+
+import type {ItemsScreen} from '#app'
 
 import {CreateItem, Item, ItemId, ItemsError} from './contract.ts'
 
@@ -109,7 +111,7 @@ export function shownDetail(
 export const ADD = 'add'
 export const SUBMIT = 'submit'
 
-export function addToolbar(screen: {readonly canAdd: boolean; readonly choose: ToolbarOptions['choose']}) {
+export function addToolbar(screen: ItemsScreen) {
 	return {
 		actions: [
 			Control.cases.Command.make({
@@ -118,8 +120,13 @@ export function addToolbar(screen: {readonly canAdd: boolean; readonly choose: T
 				label: 'Add item',
 				primary: true,
 				symbol: Option.some('plus')
+			}),
+			...accountMenu({
+				account: screen.accountSignOut.account,
+				app: 'template-app',
+				pending: screen.accountSignOut.pending || Option.exists(screen.draft, Struct.get('pending'))
 			})
 		],
-		choose: screen.choose
+		choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen)
 	} satisfies ToolbarOptions
 }

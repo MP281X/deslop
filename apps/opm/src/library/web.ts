@@ -19,7 +19,6 @@ import {SERIES_GLYPHS, OpmRoute, listedSeries} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
-import {toolbarOf} from '#navigation/screen.ts'
 
 // The bar's tone: blue while part read, green once read.
 const BAR_TONES = {new: 'inactive', read: 'healthy', reading: 'progress', unread: 'inactive'} as const satisfies Record<
@@ -152,7 +151,7 @@ export function chapterList(h: WebHost, screen: OpmScreen, read: PaneRead) {
 			}).class('opm-list'),
 		controls: [
 			Predicate.isNotUndefined(resume) && readLink(h, screen, resume, resume.number),
-			headerActions(h, {actions: toolbarOf(screen), choose: screen.choose})
+			headerActions(h, {actions: screen.profile, choose: screen.choose})
 		],
 		lead: Predicate.isUndefined(newest) ? undefined : cover(h, screen, newest, {height: 28, width: 20}),
 		read,

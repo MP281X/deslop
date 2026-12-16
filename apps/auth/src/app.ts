@@ -24,7 +24,6 @@ import {
 	leaveGone,
 	returnAfter,
 	sameSessionOwner,
-	showSignOut,
 	signed,
 	Model,
 	adminOf,
@@ -85,8 +84,10 @@ const Screen = Component.define({
 		const ending = endingOf(model.ending, model.sessions, p.props.now)
 		// Auth draws its own refusals and its own missing page, so the shell has none to put in their place.
 		const answered = {
+			account: pipe(viewer, Option.filter(Struct.get('signOut')), Option.map(Struct.get('name'))),
 			// The person whose answer is on its way, and the session whose end is: their rows wait in place.
 			answering: pipe(model.admission, Option.filter(Struct.get('pending')), Option.map(Struct.get('id'))),
+			choose,
 			chooseSession,
 			// The row a native list's selection opens, or none after Back.
 			directory: {
@@ -140,8 +141,7 @@ const Screen = Component.define({
 				home,
 				...groups,
 				people,
-				shown: shownPane(answered.directory.selected, home.board, defaults),
-				toolbar: {actions: showSignOut(viewer), choose}
+				shown: shownPane(answered.directory.selected, home.board, defaults)
 			}
 		}
 		if (AsyncResult.isInitial(model.account)) {
@@ -157,8 +157,7 @@ const Screen = Component.define({
 					kind: 'access',
 					signIn: p.part((el, event: string) => el.on(event, Message.SignIn())),
 					startingSignIn: p.isRunning(StartSignIn),
-					state,
-					toolbar: {actions: showSignOut(viewer), choose}
+					state
 				} as const
 			},
 			onSome: signedIn => {

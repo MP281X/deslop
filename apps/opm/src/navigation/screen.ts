@@ -19,9 +19,9 @@ import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
 import {Control, chooseRow, chooseToolbar} from '@deslop/components/model'
-import type {ToolbarAction} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
+import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {savedNotice} from '@deslop/runtime/client/snapshot'
 import {selection} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -344,7 +344,7 @@ export function chapterParts(
 				)
 			})
 		),
-		signOut: Option.getOrElse(model.offline, () => Option.exists(viewer, Struct.get('signOut'))),
+		signOutAccount: signOutAccount({account: model.account, saved: Option.contains(model.offline, true)}),
 		turned: p.part((el, event: string) =>
 			el.on(event, payload =>
 				pipe(Schema.decodeUnknownOption(PagerSelection)(payload), Option.map(Message.Turned), Option.getOrUndefined)
@@ -366,20 +366,6 @@ export function chapterParts(
 		watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount)),
 		writes: model.writes
 	}
-}
-
-// Sign out wherever it is available.
-export function toolbarOf(screen: {readonly busy: boolean; readonly signOut: boolean}) {
-	return screen.signOut
-		? [
-				Control.cases.Command.make({
-					disabled: screen.busy,
-					id: 'sign-out',
-					label: 'Sign out',
-					symbol: Option.some('rectangle.portrait.and.arrow.right')
-				})
-			]
-		: Array.empty<ToolbarAction>()
 }
 
 // The series to switch between, the one shown checked, where there is more than one.

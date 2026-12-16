@@ -43,6 +43,7 @@ export const AppVersion = Schema.String.check(Schema.isPattern(/^(?:0|[1-9]\d*)\
 export const RUNTIME_PATH = '/api/runtime'
 
 export const ACCOUNT_PATH = '/api/account'
+export const GUEST_PATH = '/api/guest'
 export const SIGN_OUT_PATH = '/auth/sign-out'
 
 export class RuntimeConfig extends Schema.Class<RuntimeConfig, {readonly brand: unique symbol}>(

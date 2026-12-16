@@ -23,6 +23,7 @@ import type {Scope} from 'effect'
 
 import {McpProtocol, McpSchema, McpServer} from 'effect/ai'
 import {
+	Cookies,
 	Headers,
 	HttpIncomingMessage,
 	HttpClientRequest,
@@ -43,7 +44,7 @@ import {McpStream, layerStructuredTools} from '#server/mcp.ts'
 import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata} from '#server/package.ts'
 import {AppRouter, OTLP_PATHS, httpMetrics, isStaticOrUpgrade} from '#server/router.ts'
-import {FRAME_HEADERS, failureOptions, isSignOutConfirmed, upgradeOnlyHeaders} from '#shared/auth.ts'
+import {FRAME_HEADERS, SESSION_COOKIE, failureOptions, isSignOutConfirmed, upgradeOnlyHeaders} from '#shared/auth.ts'
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
 import {layerOtlp} from '#shared/otlp.ts'
@@ -150,12 +151,15 @@ const signOutAtAuth = Effect.fnUntraced(function* (auth: string, app: string) {
 	if (request.headers['origin'] !== app) {
 		return HttpServerResponse.text('Invalid sign-out origin; no changes committed', {status: 403})
 	}
+	// Keep app-local cookies on this host. Auth needs only its shared session.
+	const session = request.cookies[SESSION_COOKIE]
+	const cookie = Predicate.isUndefined(session)
+		? ''
+		: Cookies.toCookieHeader(Cookies.setUnsafe(Cookies.empty, SESSION_COOKIE, session))
 	const target = new URL('/sign-out', auth)
 	target.search = new URLSearchParams({next: new URL(request.url, app).searchParams.get('next') ?? app}).toString()
 	const result = yield* fetchDecoded(
-		HttpClientRequest.post(target.href, {
-			headers: {cookie: request.headers['cookie'] ?? '', origin: new URL(auth).origin}
-		}),
+		HttpClientRequest.post(target.href, {headers: {cookie, origin: new URL(auth).origin}}),
 		response => Effect.succeed({confirmed: isSignOutConfirmed(response.status), cookies: response.cookies}),
 		'10 seconds'
 	).pipe(Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}), Effect.result)

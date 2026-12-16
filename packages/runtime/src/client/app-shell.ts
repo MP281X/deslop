@@ -5,16 +5,18 @@ import {AsyncResult, Atom} from 'effect/reactivity'
 import {Command, Component, Subscription, UiSchema} from 'effect/ui'
 import type {View, Router} from 'effect/ui'
 
+import {SignOutAccount} from '@deslop/components/model'
 import {DetailPane} from '@deslop/components/panes'
 
 import {observe} from '#client/atom.ts'
 import {clockAtom} from '#client/clock.ts'
 import {isDeniedCause, needsSignInCause} from '#client/live-stream.ts'
 import {Authenticate, Refresh, Shell, SignOut} from '#client/shell.ts'
-import {signOutPresentation} from '#client/sign-out.ts'
+import {signOutAccount, signOutPresentation} from '#client/sign-out.ts'
 import {DateTimeUtcFromFiniteMillis} from '#shared/time.ts'
 
 class SessionView extends Schema.Class<SessionView, {readonly brand: unique symbol}>('runtime/SessionView')({
+	account: Schema.OptionFromUndefinedOr(SignOutAccount),
 	generation: Schema.Int,
 	problem: Schema.OptionFromUndefinedOr(Schema.String),
 	saved: Schema.Boolean,
@@ -22,6 +24,7 @@ class SessionView extends Schema.Class<SessionView, {readonly brand: unique symb
 	signingOut: Schema.Boolean
 }) {
 	static readonly initial = SessionView.make({
+		account: Option.none(),
 		generation: 0,
 		problem: Option.none(),
 		saved: false,
@@ -81,6 +84,7 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 		parts: (p, model) => ({
 			accountGeneration: model.session.generation,
 			accountSignOut: {
+				account: model.session.account,
 				acknowledge: p.part((el, event: string) => el.on(event, ShellMessage.AcknowledgeSignOutProblem())),
 				canEndRefusedSession: model.session.saved,
 				pending: model.session.signingOut,
@@ -126,6 +130,7 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 						observe(
 							Atom.readable(get =>
 								SessionView.make({
+									account: signOutAccount({account: get(shell.account), saved: get(shell.savedSession)}),
 									generation: get(shell.credentials),
 									...signOutPresentation(get(shell.account), get(shell.outcome)),
 									saved: get(shell.savedSession),

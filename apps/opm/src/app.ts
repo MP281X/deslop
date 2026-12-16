@@ -4,6 +4,8 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router} from 'effect/ui'
 import type {View} from 'effect/ui'
 
+import {accountMenu, signOutChoice} from '@deslop/components/model'
+import type {ToolbarAction} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {goBack, openItem, slide, workspaceNavigation} from '@deslop/runtime/client/workspace'
@@ -342,7 +344,9 @@ const Screen = Component.define({
 	}
 })
 
-export type OpmScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {readonly busy: boolean}
+export type OpmScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {
+	readonly profile: readonly ToolbarAction[]
+}
 
 const app = shellApp({
 	every: '1 minute',
@@ -359,11 +363,8 @@ export function OpmApp<V extends View.Elements, R>(
 	return app(elements, (h, screen) =>
 		view(h, {
 			...screen,
-			busy: screen.accountSignOut.pending,
-			choose: (el, event, idOf) =>
-				screen.accountSignOut.pressWhen(screen.choose(el, event, idOf), event, payload =>
-					Option.contains(idOf(payload), 'sign-out')
-				)
+			choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen),
+			profile: accountMenu({account: screen.signOutAccount, app: 'OPM', pending: screen.accountSignOut.pending})
 		})
 	)
 }
