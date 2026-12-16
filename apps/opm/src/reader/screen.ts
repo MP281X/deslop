@@ -406,7 +406,7 @@ export function chaptersScreen(
 				: {count: visible.count, page: Number.increment(visible.page)},
 		saveProblem: pipe(
 			current,
-			Option.flatMap(number => HashMap.get(model.places, keyOf({number, series}))),
+			Option.flatMap(number => HashMap.get(model.places, keyOf({number, series: target?.series ?? series}))),
 			Option.filter(place => !PlaceState.isAnyOf(['Stale'])(place.state) || place.readerVisit === model.readerVisit),
 			Option.flatMap(problemOf),
 			Option.getOrUndefined

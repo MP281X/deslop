@@ -28,7 +28,7 @@ import {pictureReader} from './pictures.ts'
 
 import type {Still} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
-import {fitPictures, hasVideo} from '#notes/content.ts'
+import {fitPictures, hasVideo, parseUrl, webUrl} from '#notes/content.ts'
 import {Extraction, NoteId, NotesError, Organization, Picture, TagName} from '#notes/contract.ts'
 import type {Note} from '#notes/contract.ts'
 import {coverName} from '#notes/cover.ts'
@@ -110,13 +110,14 @@ function* makeReader() {
 							answer => Heard.make({info: found.info, transcript: Option.getOrElse(answer.text, Function.constant(''))})
 						)
 					),
-					Effect.mapError(cause =>
-						NotesError.make({
+					Effect.mapError(cause => {
+						const refused = Option.contains(cause.reason, 'Refused')
+						return NotesError.make({
 							cause: Option.some(cause),
-							message: 'Stash could not hear the video.',
-							reason: Option.some('Unreachable')
+							message: refused ? Struct.get(cause, 'message') : 'Stash could not hear the video.',
+							reason: Option.some(refused ? 'Unavailable' : 'Unreachable')
 						})
-					),
+					}),
 					effect => step(name, Heard, effect)
 				),
 				media.frames(budget, video).pipe(
@@ -136,29 +137,28 @@ function* makeReader() {
 		captured: string,
 		options: {readonly watching: Option.Option<Step>}
 	) {
+		const parsed = yield* webUrl(link)
 		const extraction = yield* timedRead(link, Effect.result(sources.extract(link, captured)))
-		const watched = yield* pipe(
-			Result.match(extraction, {
-				onFailure: () => Option.liftPredicate(link, hasVideo),
-				onSuccess: page =>
-					Option.orElse(page.video, () =>
-						Option.liftPredicate(page.url, () => hasVideo(page.url) && sourceOf(page.url) !== 'X')
-					)
-			}),
-			Option.flatMap(found => Option.map(options.watching, step => ({found, step}))),
-			Option.match({
-				onNone: () => Effect.succeedNone,
-				onSome: watching =>
-					Effect.asSome(
-						watch(
-							userId,
-							Result.match(extraction, {onFailure: () => link, onSuccess: page => page.url}),
-							watching.found,
-							watching.step
-						)
-					)
-			})
-		)
+		const watched = yield* Option.match(options.watching, {
+			onNone: () => Effect.succeedNone,
+			onSome: step => {
+				const url = Result.match(extraction, {onFailure: () => link, onSuccess: page => page.url})
+				return pipe(
+					extraction,
+					Result.match({
+						onFailure: () => Option.liftPredicate(link, hasVideo),
+						onSuccess: page =>
+							Option.orElse(page.video, () =>
+								Option.liftPredicate(page.url, () => hasVideo(page.url) && sourceOf(page.url) !== 'X')
+							)
+					}),
+					Option.match({
+						onNone: () => Effect.succeedNone,
+						onSome: found => Effect.asSome(watch(userId, url, found, step))
+					})
+				)
+			}
+		})
 		return yield* Result.match(extraction, {
 			onFailure: error =>
 				Option.match(watched, {
@@ -170,7 +170,7 @@ function* makeReader() {
 								image: Option.none(),
 								text: '',
 								title: link,
-								url: canonical(new URL(link)),
+								url: canonical(parsed),
 								video: Option.none()
 							}),
 							video: Option.some(seen)
@@ -189,7 +189,7 @@ function* makeReader() {
 	) {
 		const links = pipe(
 			linksOf(state.last),
-			Array.filter(link => !HashSet.has(state.seen, canonicalOf(link.url))),
+			Array.filter(link => Option.isSome(parseUrl(link.url)) && !HashSet.has(state.seen, canonicalOf(link.url))),
 			Array.take(150)
 		)
 		const asked = yield* chosen.step(
@@ -297,15 +297,7 @@ function* makeReader() {
 	return {
 		// A link read through the same extractors as a note, its pictures fetched, nothing saved.
 		readUrl: Effect.fn('Notes.readUrl')(function* (userId: UserId, link: string) {
-			const url = yield* Effect.try({
-				catch: cause =>
-					NotesError.make({
-						cause: Option.some(cause),
-						message: 'The link is not a web address.',
-						reason: Option.some('Invalid')
-					}),
-				try: () => new URL(link)
-			})
+			const url = yield* webUrl(link)
 			return yield* fetchPictures(
 				section(
 					{markdown: '', sources: []},

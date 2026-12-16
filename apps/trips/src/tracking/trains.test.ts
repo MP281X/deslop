@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, Schema, Struct} from 'effect'
+import {Array, DateTime, Effect, Option, Schema, Struct} from 'effect'
 
-import {Italo, TrenitaliaCall, TrenitaliaRun, italoTracking, trenitaliaTracking} from './trains.ts'
+import {Italo, TrenitaliaCall, TrenitaliaRun, italoTracking, lookupTrenitalia, trenitaliaTracking} from './trains.ts'
 
 import {Flight, FlightId, Place} from '#flights/contract.ts'
 
@@ -132,3 +132,21 @@ it('reads a blank platform as none and an early run as on time', () => {
 		Option.some([Option.none(), Option.some(DateTime.makeUnsafe(rome(6, 24)))])
 	)
 })
+
+it.effect(
+	'isolates unreadable runs while keeping a unique dated match and refusing ambiguity',
+	Effect.fnUntraced(function* () {
+		const ticket = train('Trenitalia', 'Rogoredo', rome(5, 20), rome(6, 24))
+		const today = `9505|9505-S1-${MIDNIGHT}`
+		const answer = `9505|9505-S2-${rome(-24, 0)}\n9505|broken\n9505|9505-S3-${rome(-48, 0)}\n${today}\r\n${today}`
+		const live = yield* lookupTrenitalia(ticket, NOW, answer, origin =>
+			origin === 'S2' ? Effect.fail('expired') : Effect.succeed(RUN)
+		)
+		assert.deepStrictEqual(Option.map(live, Struct.get('departureGate')), Option.some(Option.some('8')))
+		assert.deepStrictEqual(yield* lookupTrenitalia(ticket, NOW, answer, () => Effect.succeed(RUN)), Option.none())
+		assert.strictEqual(
+			yield* Effect.flip(lookupTrenitalia(ticket, NOW, answer, () => Effect.fail('offline'))),
+			'offline'
+		)
+	})
+)

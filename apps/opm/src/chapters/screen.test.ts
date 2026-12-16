@@ -382,7 +382,11 @@ it('shows a rejected turn only in the reader visit that sent it', () => {
 		)
 	])
 	const now = DateTime.makeUnsafe(0)
-	assert.strictEqual(chaptersScreen({...model, places}, now, {shown: Option.none(), viewer: true}).saveProblem, problem)
+	const other = ReadingChapter.make(Struct.assign(chapter, {series: 'webcomic' as const}))
+	const selected = catalogued({...model, places}, AsyncResult.success([entry(chapter), entry(other)]))
+	const screen = chaptersScreen(selected, now, {shown: Option.some('webcomic'), viewer: true})
+	assert.strictEqual(screen.series, 'webcomic')
+	assert.strictEqual(screen.saveProblem, problem)
 	assert.isUndefined(
 		chaptersScreen({...model, places, readerVisit: 1}, now, {shown: Option.none(), viewer: true}).saveProblem
 	)

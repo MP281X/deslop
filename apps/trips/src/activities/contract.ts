@@ -1,4 +1,4 @@
-import {Schema, pipe} from 'effect'
+import {Effect, Schema, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -69,6 +69,10 @@ export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: 
 			problem: Schema.OptionFromOptionalKey(Schema.String),
 			verb: Schema.String
 		})
+	),
+	// Only a broadcast carries a version. Older rows and the initial start have none.
+	updatedAt: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis).pipe(
+		Schema.withConstructorDefault(Effect.succeedNone)
 	)
 }) {}
 

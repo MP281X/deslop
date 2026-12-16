@@ -4,7 +4,7 @@ import {Array, Effect, Option, Result, String, Struct, pipe} from 'effect'
 
 import {Dns, NetAddress} from 'effect/net'
 
-import {fitPictures, fitText, longestSide, publicUrl} from './content.ts'
+import {fitPictures, fitText, hasVideo, longestSide, publicUrl, webUrl} from './content.ts'
 import type {PublicUrl} from './content.ts'
 import {Picture} from './contract.ts'
 import {Query, captureUrl} from './shared.ts'
@@ -133,5 +133,36 @@ it.effect(
 				'Only public web links can be read.'
 			]
 		)
+	})
+)
+
+it('reports no video for malformed links instead of throwing', () => {
+	assert.deepStrictEqual(
+		Array.map(
+			[
+				'https://www.youtube.com/watch?v=abc',
+				'https://www.tiktok.com/@cook/video/123',
+				'https://www.tiktok.com/@cook/photo/123',
+				'https://x.com/jack/status/20',
+				'https://example.com/article',
+				'https://[invalid',
+				'https://example.com:99999/video',
+				'not a link'
+			],
+			hasVideo
+		),
+		[true, true, false, true, false, false, false, false]
+	)
+})
+
+it.effect(
+	'resolves relative redirects and rejects invalid or credentialed provider links without retaining their input',
+	Effect.fnUntraced(function* () {
+		const base = new URL('https://example.com/start?signature=private')
+		assert.strictEqual((yield* webUrl('/post', {base})).href, 'https://example.com/post')
+		for (const link of ['https://[invalid', 'https://u:pass@youtu.be/id', 'ftp://www.tiktok.com/video/1']) {
+			const failure = yield* Effect.flip(webUrl(link, {base}))
+			assert.deepStrictEqual([failure.reason, failure.cause], [Option.some('Invalid'), Option.none()])
+		}
 	})
 )

@@ -1,4 +1,17 @@
-import {Array, DateTime, Duration, Function, Number, Option, Schema, SchemaGetter, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Effect,
+	Function,
+	Number,
+	Option,
+	Schema,
+	SchemaGetter,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -76,6 +89,17 @@ export class TrenitaliaRun extends Schema.Class<TrenitaliaRun, {readonly brand: 
 	late: Schema.OptionFromNullOr(Late),
 	measure: Schema.Finite
 }) {
+	static readonly key = Schema.TemplateLiteralParser([
+		Schema.String.check(Schema.isPattern(/^\d+$/u)),
+		'-',
+		Schema.String.check(Schema.isPattern(/^[A-Za-z0-9]+$/u)),
+		'-',
+		pipe(
+			Schema.String.check(Schema.isPattern(/^\d{13}$/u)),
+			Schema.decodeTo(Schema.FiniteFromString),
+			Schema.decodeTo(DateTimeUtcFromFiniteMillis)
+		)
+	])
 	static readonly fromTrenitalia = TrenitaliaRun.pipe(
 		Schema.encodeKeys({calls: 'fermate', late: 'ritardo', measure: 'provvedimento'})
 	)
@@ -243,6 +267,43 @@ export function trenitaliaTracking(run: TrenitaliaRun, train: Flight, key: strin
 		})
 	)
 }
+
+// A train can start the night before boarding. Match the actual stops after narrowing the operator's dated runs.
+export const lookupTrenitalia = Effect.fn('Trains.lookupTrenitalia')(function* <E, R>(
+	train: Flight,
+	now: DateTime.Utc,
+	answer: string,
+	read: (origin: string, day: number) => Effect.Effect<TrenitaliaRun, E, R>
+) {
+	const booked = localDate(train.departs, ROME)
+	const window = {maximum: booked, minimum: DateTime.subtractDuration(booked, Duration.days(1))}
+	const [answers, failures] = yield* pipe(
+		answer,
+		String.split('\n'),
+		Array.map(line => pipe(line, String.split('|'), Array.get(1))),
+		Array.getSomes,
+		Array.map(String.trim),
+		Array.dedupe,
+		Array.map(key =>
+			pipe(
+				Schema.decodeUnknownOption(TrenitaliaRun.key)(key),
+				Option.filter(parts => parts[0] === train.number && DateTime.between(localDate(parts[4], ROME), window)),
+				Option.map(parts => ({day: DateTime.toEpochMillis(parts[4]), key, origin: parts[2]}))
+			)
+		),
+		Array.getSomes,
+		Effect.partition(
+			candidate =>
+				Effect.map(read(candidate.origin, candidate.day), run => trenitaliaTracking(run, train, candidate.key, now)),
+			{concurrency: 1}
+		)
+	)
+	const found = Array.getSomes(answers)
+	if (Array.isReadonlyArrayEmpty(found) && Array.isReadonlyArrayNonEmpty(failures)) {
+		return yield* Effect.fail(failures[0])
+	}
+	return Option.filter(Array.head(found), () => found.length === 1)
+})
 
 // An Italo clock on the booked day, the next day when it reads more than twelve hours before the departure; a clock Rome skips or shows twice on that day says nothing.
 function italoAt(clock: Option.Option<string>, train: Flight) {

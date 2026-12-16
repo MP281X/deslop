@@ -75,14 +75,14 @@ const transcriptionAnswer = Effect.fnUntraced(function* (response: HttpClientRes
 		return yield* HttpClientResponse.schemaBodyJson(TranscriptionResponse)(response)
 	}
 	// Gateway's refusal carries its instruction, such as to save a key, which the person needs to see.
-	if (response.status === 401 || response.status === 402) {
+	if (Array.contains([401, 402, 403], response.status)) {
 		const instruction = yield* response.text.pipe(
 			Effect.flatMap(Schema.decodeEffect(Refusal)),
 			Effect.map(refusal => refusal.error.message),
 			Effect.result
 		)
 		return yield* MediaError.make({
-			cause: Option.some(instruction),
+			cause: Option.map(Result.getFailure(instruction), Redacted.make),
 			message: Result.getOrElse(instruction, Function.constant('Gateway refused the transcription.')),
 			reason: Option.some('Refused')
 		})

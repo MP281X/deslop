@@ -1,5 +1,4 @@
 import {
-	Predicate,
 	Array,
 	Context,
 	Effect,
@@ -28,7 +27,7 @@ import {readPublicArticle} from './reader.ts'
 import {conversationExtraction, conversationPlan, tikTokExtraction} from './x.ts'
 
 import {sourceProxy} from '#media/deadline.ts'
-import {publicUrl} from '#notes/content.ts'
+import {publicUrl, webUrl} from '#notes/content.ts'
 import {Extraction, Image, ImageType, NotesError} from '#notes/contract.ts'
 import {canonical, isYouTube, plainText, sourceOf} from '#notes/shared.ts'
 
@@ -58,10 +57,10 @@ function whole<A extends FxAnyPost>(post: A) {
 const resolve = Effect.fnUntraced(function* (url: URL, hops: number): Effect.fn.Return<URL, NotesError, Dns.Dns> {
 	if (!Array.contains(['vm.tiktok.com', 'vt.tiktok.com', 't.co'], url.hostname)) return url
 	const answer = yield* attempt(yield* publicUrl(url), () => Effect.void)
-	if (Predicate.isUndefined(answer.location) || hops === 5) {
+	if (Option.isNone(answer.location) || hops === 5) {
 		return yield* NotesError.make({message: 'The short link leads to no post.', reason: Option.none()})
 	}
-	return yield* resolve(new URL(answer.location, url), Number.increment(hops))
+	return yield* resolve(yield* webUrl(answer.location.value, {base: url}), Number.increment(hops))
 })
 
 const fetchOEmbed = Effect.fnUntraced(function* (endpoint: string, url: URL, title: (embed: OEmbed) => string) {
@@ -230,9 +229,9 @@ export class Sources extends Context.Service<
 			return Sources.of({
 				extract: Effect.fn('Sources.extract')(
 					function* (link, captured) {
-						const url = yield* resolve(new URL(link), 0)
+						const url = yield* resolve(yield* webUrl(link), 0)
 						const source = sourceOf(url.href)
-						if (sourceOf(url.href) === 'TikTok' && String.includes(url.pathname, '/photo/')) {
+						if (source === 'TikTok' && String.includes(url.pathname, '/photo/')) {
 							return yield* retriedTikTokPhotos(url)
 						}
 						if (source === 'TikTok') {
@@ -249,7 +248,7 @@ export class Sources extends Context.Service<
 								plainText(Option.getOrElse(embed.title, Function.constant('A YouTube video')))
 							)
 						}
-						const chosen = new URL(captured)
+						const chosen = yield* webUrl(captured)
 						const target = url.origin === chosen.origin ? chosen : url
 						if (url.hostname === 'github.com') {
 							return yield* Effect.catchTag(gitHub(url), 'NotesError', () => readPage(target, chosen))
@@ -261,19 +260,7 @@ export class Sources extends Context.Service<
 				),
 				image: Effect.fn('Sources.image')(
 					function* (link, remaining) {
-						const image = yield* follow(
-							yield* Effect.try({
-								catch: cause =>
-									NotesError.make({
-										cause: Option.some(cause),
-										message: 'The picture link is invalid.',
-										reason: Option.none()
-									}),
-								try: () => new URL(link)
-							}),
-							response => imageBytes(response, remaining),
-							0
-						)
+						const image = yield* follow(yield* webUrl(link), response => imageBytes(response, remaining), 0)
 						const type = yield* pipe(
 							image.type,
 							String.split(';'),

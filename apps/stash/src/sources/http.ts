@@ -2,7 +2,6 @@ import {NodeHttpClient} from '@effect/platform-node'
 
 import type {Duration} from 'effect'
 import {
-	Predicate,
 	Array,
 	ByteSize,
 	Context,
@@ -27,7 +26,7 @@ import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {sourceSpanAttributes} from './telemetry.ts'
 
-import {publicUrl, sticky} from '#notes/content.ts'
+import {publicUrl, sticky, webUrl} from '#notes/content.ts'
 import type {PublicUrl} from '#notes/content.ts'
 import {NotesError} from '#notes/contract.ts'
 
@@ -99,7 +98,7 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 				Effect.when(Effect.succeed(response.status === 200)),
 				Effect.map(body => ({
 					body,
-					location: response.headers['location'],
+					location: Option.fromUndefinedOr(response.headers['location']),
 					status: response.status,
 					type: response.headers['content-type'] ?? ''
 				}))
@@ -174,11 +173,11 @@ export const follow = Effect.fn('Http.follow')(function* <A, E>(
 		timeLimit('15 seconds', UNREACHABLE, Option.some('Unreachable')),
 		Effect.retry({times: proxied ? 2 : 0, while: error => Option.contains(error.reason, 'Unreachable')})
 	)
-	if (answer.status >= 300 && answer.status < 400 && Predicate.isNotUndefined(answer.location)) {
+	if (answer.status >= 300 && answer.status < 400 && Option.isSome(answer.location)) {
 		if (hops === 5) {
 			return yield* NotesError.make({message: 'The link redirects too often.', reason: Option.none()})
 		}
-		return yield* follow(new URL(answer.location, url), read, Number.increment(hops), visit)
+		return yield* follow(yield* webUrl(answer.location.value, {base: url}), read, Number.increment(hops), visit)
 	}
 	if (Option.isNone(answer.body)) {
 		return yield* NotesError.make({message: `The link answered with status ${answer.status}.`, reason: Option.none()})

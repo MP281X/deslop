@@ -68,6 +68,7 @@ struct JourneyProps: Decodable {
         let ticks: [Date]
     }
 
+    let updatedAt: Date?
     let freshUntil: Date?
     let done: Done
     let legs: [Leg]
