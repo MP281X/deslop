@@ -94,7 +94,10 @@ export function replaceDialog(h: WebHost, screen: ListedScreen) {
 					pending: false
 				}) satisfies DialogOptions<never>,
 			onSome: provider => {
-				const words = replaceWords(provider)
+				// A provider with no key yet is added, not replaced, as its button said.
+				const words = replaceWords(provider, {
+					saved: Array.some(keys.rows, row => row.provider === provider && row.saved)
+				})
 				const disabled = keys.busy || !keys.writable
 				return {
 					actions: [
