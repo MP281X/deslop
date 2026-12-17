@@ -23,7 +23,7 @@ import {Tool, Toolkit} from 'effect/ai'
 import {clockIn, countFormat, countOf, durationOf, inZone, noMatchOf, noneOf} from '@deslop/components/format'
 import {Waterfall} from '@deslop/components/web/chart'
 import {Button} from '@deslop/components/web/controls'
-import {Block, BlockLabel, Code, Facts} from '@deslop/components/web/detail'
+import {Block, BlockLabel, Code, Facts, Wrap} from '@deslop/components/web/detail'
 import {Empty, Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Cell, Meta, RowButton, Table, TableRow, Text} from '@deslop/components/web/table'
@@ -35,6 +35,7 @@ import {milliseconds, unitOf} from './screen.ts'
 import {logTable} from './web.ts'
 
 import {appTitle} from '#activity/shared.ts'
+import {appMark} from '#activity/web.ts'
 import {CompactLog, ToolAttributes} from '#search/contract.ts'
 import type {TraceRow, TracesAnswer} from '#search/contract.ts'
 import {attributesFlat, compactLog, diagnosticText} from '#search/results.ts'
@@ -157,7 +158,12 @@ export function tracesView(
 	const appLabel = sameApp ? appTitle(first.app) : 'Traces'
 	const title = sameOperation ? titled(Option.some(first.app), first.operation) : appLabel
 	return Block(h, {flush: true, key: 'traces', label: title}).children(
-		BlockLabel(h, {count: rows.length, label: title, trailing: 'UTC'}),
+		BlockLabel(h, {
+			count: rows.length,
+			label: title,
+			lead: sameApp ? appMark(h, first.app) : undefined,
+			trailing: 'UTC'
+		}),
 		Table(h, {
 			columns: [TRACE_COLUMNS.name, TRACE_COLUMNS.spans, TRACE_COLUMNS.duration],
 			key: 'traces',
@@ -196,7 +202,15 @@ export function waterfallView(h: WebHost, verdict: TraceVerdict, opens: readonly
 	const unit = unitOf(Duration.millis(verdict.ms))
 	const total = Number.max(verdict.ms, 0)
 	return Block(h, {flush: true, key: 'trace', label: title}).children(
-		BlockLabel(h, {label: title, trailing: durationOf(Duration.millis(verdict.ms))}),
+		BlockLabel(h, {
+			label: title,
+			lead: Option.getOrUndefined(Option.map(verdict.app, app => appMark(h, app))),
+			// The trace's id, its start shown and the whole of it kept for copy, then its length.
+			trailing: Wrap(h).children(
+				Text(h, {full: verdict.id, text: String.slice(verdict.id, 0, 7)}),
+				durationOf(Duration.millis(verdict.ms))
+			)
+		}),
 		Array.isReadonlyArrayEmpty(verdict.timeline)
 			? Notice(h, {text: noneOf('spans')})
 			: Waterfall.Root(h).children(
@@ -205,49 +219,46 @@ export function waterfallView(h: WebHost, verdict: TraceVerdict, opens: readonly
 						ticks: Array.makeBy(5, index => (total === 0 && index > 0 ? '' : unit.show((total * index) / 4))),
 						unit: unit.label
 					}),
-					Array.flatMap(verdict.timeline, (span, index) => {
+					// Each span opens in place what it holds: why it failed, its lines, where and when it ran; Attributes opens the whole span. A failed span starts open.
+					Array.map(verdict.timeline, (span, index) => {
 						const failed = Option.isSome(span.error)
 						const left = total > 0 ? Number.clamp(span.offsetMs / total, {maximum: 1, minimum: 0}) : 0
 						const exact = milliseconds(span.ms)
 						const key = `${Option.getOrElse(span.traceId, () => verdict.id)}:${span.spanId}`
 						const state = failed ? ', failed' : ''
-						return [
-							Waterfall.Row(
-								h,
-								{
-									depth: 0,
-									left,
-									name: span.name,
-									root: false,
-									state: failed ? 'error' : undefined,
-									value: durationOf(Duration.millis(span.ms)),
-									width: total > 0 ? Number.min(span.ms / total, 1 - left) : 1
-								},
-								button =>
-									button
-										.key(key)
-										.attrs({
-											'aria-label': `${span.name}, ${exact} at +${milliseconds(span.offsetMs)}${state}`,
-											'data-args': opens[index],
-											'data-call': OPEN_SPAN
-										})
-							),
-							(failed || Option.isSome(span.app)) &&
-								Waterfall.More(h, {depth: 0, id: `more-${key}`})
-									.key(`more:${key}`)
-									.children(
-										Option.getOrUndefined(Option.map(span.error, text => Notice(h, {text, tone: 'error'}))),
-										Option.getOrUndefined(Option.map(span.detail, text => Meta(h, text))),
-										Option.getOrUndefined(Option.map(span.app, app => Meta(h, appTitle(app)))),
-										Option.getOrUndefined(
-											pipe(
-												span.logs,
-												Option.filter(Array.isReadonlyArrayNonEmpty),
-												Option.map(lines => Code(h).children(Array.join(lines, '\n')))
-											)
-										)
+						return Waterfall.Fold(
+							h,
+							{
+								depth: 0,
+								key,
+								label: `${span.name}, ${exact} at +${milliseconds(span.offsetMs)}${state}`,
+								left,
+								name: span.name,
+								open: failed,
+								root: false,
+								state: failed ? 'error' : undefined,
+								value: durationOf(Duration.millis(span.ms)),
+								// A span of no length draws no bar, whatever the trace's length.
+								width: total > 0 ? Number.min(span.ms / total, 1 - left) : 0
+							},
+							[
+								Option.getOrUndefined(Option.map(span.error, text => Notice(h, {text, tone: 'error'}))),
+								Option.getOrUndefined(
+									pipe(
+										span.logs,
+										Option.filter(Array.isReadonlyArrayNonEmpty),
+										Option.map(lines => Code(h).children(Array.join(lines, '\n')))
 									)
-						]
+								),
+								Facts(h, 'facts', [
+									...Option.toArray(Option.map(span.app, app => ({label: 'App', value: appTitle(app)}))),
+									...Option.toArray(Option.map(span.detail, text => ({label: 'Detail', value: text}))),
+									{label: 'Start', value: `+${milliseconds(span.offsetMs)}`},
+									{label: 'Duration', value: exact}
+								]),
+								Button(h).attrs({'data-args': opens[index], 'data-call': OPEN_SPAN}).children('Attributes')
+							]
+						)
 					})
 				),
 		Option.getOrUndefined(
@@ -271,7 +282,11 @@ export function spanView(h: WebHost, span: SpanDetail, trace: string) {
 	return Block(h, {key: 'span', label: title}).children(
 		BlockLabel(h, {
 			label: title,
-			trailing: Button(h).attrs({'data-args': trace, 'data-call': OPEN_TRACE}).children('Trace')
+			lead: appMark(h, span.app),
+			trailing: Wrap(h).children(
+				Text(h, {full: span.traceId, text: String.slice(span.traceId, 0, 7)}),
+				Button(h).attrs({'data-args': trace, 'data-call': OPEN_TRACE}).children('Trace')
+			)
 		}),
 		Option.getOrUndefined(Option.map(headline, text => Notice(h, {text, tone: 'error'}))),
 		Facts(h, 'facts', [

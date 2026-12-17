@@ -172,10 +172,10 @@ export const SourceBrowser = Component.define({
 		const text = String.trim($.model.value)
 		const key = readKey($.props, text)
 		return [
-			// `/` opens the search only while its button is in the header.
+			// `/` opens the search wherever the web draws no field, the operations, even with text kept from an earlier search; where the field shows, the shared keys focus it.
 			$.props.web &&
 				pageKeys<SearchMessage>({
-					'/': searchShown($.model, $.props.route) ? Option.none() : Option.some(SearchMessage.Opened())
+					'/': viewOf($.props.route.search) === 'operations' ? Option.some(SearchMessage.Opened()) : Option.none()
 				}),
 			// A new app or time frame reads again, and what was read for another one is not shown meanwhile.
 			viewOf($.props.route.search) === 'logs' &&

@@ -181,6 +181,21 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 					h,
 					{depth: 1, left: 0.18, name: 'SELECT apps', root: false, state: 'error', value: '40 ms', width: 0.22},
 					Function.identity
+				),
+				Waterfall.Fold(
+					h,
+					{
+						depth: 1,
+						key: 'fold',
+						label: 'render apps, 12 ms at +150 ms',
+						left: 0.82,
+						name: 'render apps',
+						open: true,
+						root: false,
+						value: '12 ms',
+						width: 0.07
+					},
+					BlockLabel(h, {label: 'Opened in place, as in an MCP view'})
 				)
 			)
 		),

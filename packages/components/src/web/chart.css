@@ -318,8 +318,29 @@
 	}
 }
 
-.ui-waterfall-row[aria-expanded='true'] {
+.ui-waterfall-row[aria-expanded='true'],
+.ui-waterfall-fold[open] > .ui-waterfall-row {
 	background: var(--selected);
+}
+
+/* A span that opens in place: its row is the summary, so it takes the rows' grid and drops the browser's marker. */
+.ui-waterfall-fold {
+	display: grid;
+	grid-template-columns: subgrid;
+}
+
+.ui-waterfall-fold > summary {
+	list-style: none;
+	cursor: pointer;
+}
+
+.ui-waterfall-fold > summary::-webkit-details-marker {
+	display: none;
+}
+
+.ui-waterfall-fold > summary:focus-visible {
+	outline: 2px solid var(--ink);
+	outline-offset: -2px;
 }
 
 .ui-waterfall-row > :first-child {

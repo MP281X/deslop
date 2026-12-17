@@ -482,23 +482,49 @@ export type WaterfallRowOptions = {
 	readonly width: number
 }
 
+// A span's name, its bar on the scale and its duration, the cells of every kind of row.
+function waterfallCells<M>(h: Html.H<M>, options: WaterfallRowOptions) {
+	return [
+		h.span.children(options.name),
+		h.span
+			.class('ui-waterfall-track')
+			.attr('aria-hidden', 'true')
+			.children(h.i.style({'--left': `${options.left * 100}%`, '--width': `${options.width * 100}%`})),
+		h.span.children(options.value)
+	]
+}
+
 function waterfallButton<M>(h: Html.H<M>, options: WaterfallRowOptions) {
 	return h.button
 		.class('ui-waterfall-row')
 		.style({'--depth': `${options.depth}`})
 		.attrs({'data-root': options.root ? '' : undefined, 'data-state': options.state, type: 'button'})
-		.children(
-			h.span.children(options.name),
-			h.span
-				.class('ui-waterfall-track')
-				.attr('aria-hidden', 'true')
-				.children(h.i.style({'--left': `${options.left * 100}%`, '--width': `${options.width * 100}%`})),
-			h.span.children(options.value)
-		)
+		.children(waterfallCells(h, options))
 }
 
 // A waterfall: the scale's line, then a row per span, each opening what it holds beneath it.
 export const Waterfall = {
+	// One span that opens what it holds in place, under its row, with no script, such as in an MCP view; `open` starts it opened, such as a failed span.
+	Fold: <M>(
+		h: Html.H<M>,
+		options: WaterfallRowOptions & {readonly key: string; readonly label: string; readonly open?: boolean | undefined},
+		more: View.Input<M>
+	) =>
+		h.details
+			.key(options.key)
+			.class('ui-waterfall-fold')
+			.attr('open', options.open === true ? '' : undefined)
+			.children(
+				h.summary
+					.class('ui-waterfall-row')
+					.style({'--depth': `${options.depth}`})
+					.attrs({'aria-label': options.label, 'data-root': options.root ? '' : undefined, 'data-state': options.state})
+					.children(waterfallCells(h, options)),
+				h.div
+					.class('ui-waterfall-more')
+					.style({'--depth': `${options.depth}`})
+					.children(more)
+			),
 	// What a span holds, opened under its row.
 	More: <M>(h: Html.H<M>, options: {readonly depth: number; readonly id: string}) =>
 		h.div

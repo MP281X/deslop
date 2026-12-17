@@ -28,6 +28,8 @@ export function Block<M>(h: Html.H<M>, options: BlockOptions) {
 export type BlockLabelOptions<M> = {
 	readonly count?: number | undefined
 	readonly label?: string | undefined
+	// Before the label: what it belongs to, such as an app's mark.
+	readonly lead?: View.Input<M>
 	// At the label's end: what holds for the whole block, or its one control.
 	readonly trailing?: View.Input<M>
 }
@@ -38,6 +40,7 @@ export function BlockLabel<M>(h: Html.H<M>, options: BlockLabelOptions<M>) {
 	return h.h2
 		.class('ui-block-label')
 		.children(
+			options.lead,
 			Predicate.isNotUndefined(options.label) && h.span.children(options.label),
 			Predicate.isNotUndefined(options.count) && h.span.class('ui-count').children(countFormat.format(options.count)),
 			Predicate.isNotUndefined(options.trailing) && h.span.children(options.trailing)
