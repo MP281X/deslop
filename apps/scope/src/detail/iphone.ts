@@ -82,7 +82,7 @@ function runs(screen: ScopeScreen, theme: Theme, heading: Option.Option.Value<Sc
 	}
 	if (Array.isReadonlyArrayEmpty(screen.runs)) return emptyDetail(screen)
 	const longest = Array.reduce(screen.runs, 1, (time, item) => Number.max(time, item.ms))
-	// Beside the apps the runs have their own way back to the timeline they were opened from, as the web's Back link: an app's operations by the app's name, else All apps.
+	// Beside the apps the runs have their own way back to the timeline they were opened from, as the web's Back link does; the iPhone names it as the system's back does, by where it lands: the app, whose operations it opens, else All apps.
 	const back = parentSearch(screen.route.search, {dismissed: false})
 	const parent = appPageOf(back) ? Option.match(back.source, {onNone: () => ALL_APPS, onSome: appTitle}) : ALL_APPS
 	return {
