@@ -55,7 +55,10 @@ jobs:
         with:
           node-version: '26'
           run-install: true
+      # A stalled download only costs this batch its cache.
       - name: Restore the native cache
+        continue-on-error: true
+        timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -91,9 +94,10 @@ jobs:
         timeout-minutes: 5
         uses: actions/upload-artifact@v7
         with: *bases
+      # Not after a cancellation, which can stop a compile mid-write.
       - name: Pack the native cache
         id: cache
-        if: always()
+        if: success() || failure()
         continue-on-error: true
         run: |
           source .github/iphone.sh

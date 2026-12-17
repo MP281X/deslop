@@ -46,36 +46,50 @@ native_cache_name() {
   echo "native-cache-$1-$(xcodebuild -version | shasum -a 256 | cut -c1-16)"
 }
 
-# Before a batch: the newest cache this repository's own Simulator or release runs left for the platform.
-# Without one, or when it fails its digest, the batch compiles everything.
+# Before a batch: the newest cache this repository's own runs left for the platform, Simulator bases for the Simulator and releases for devices.
+# Without one, or when it fails its digest, the batch compiles everything. It extracts beside the store and replaces it only once whole.
 restore_native_cache() {
-  local repo=$GITHUB_REPOSITORY name run id digest source zip=$RUNNER_TEMP/native-cache.zip
+  local repo=$GITHUB_REPOSITORY name run id digest source workflow zip=$RUNNER_TEMP/native-cache.zip staging=$RUNNER_TEMP/native-cache.staging
   name=$(native_cache_name "$1")
+  case $1 in
+    iphonesimulator) workflow=.github/workflows/simulator.yaml ;;
+    iphoneos) workflow=.github/workflows/deploy.yaml ;;
+    *) echo "Unknown platform $1" >&2; return 1 ;;
+  esac
   mkdir -p "$RUNNER_TEMP/native-cache"
   while read -r run id digest; do
     [[ $run =~ ^[0-9]+$ && $id =~ ^[0-9]+$ && $digest =~ ^sha256:[0-9a-f]{64}$ ]] || continue
     source=$(gh api "repos/$repo/actions/runs/$run" --jq '"\(.path) \(.repository.full_name) \(.head_repository.full_name)"') || continue
-    [[ $source == ".github/workflows/simulator.yaml $repo $repo" || $source == ".github/workflows/deploy.yaml $repo $repo" ]] || continue
+    [[ $source == "$workflow $repo $repo" ]] || continue
     SECONDS=0
+    rm -rf "$staging"
+    mkdir -p "$staging"
     if gh api "repos/$repo/actions/artifacts/$id/zip" > "$zip" &&
       [[ sha256:$(shasum -a 256 < "$zip" | cut -c1-64) == "$digest" ]] &&
-      unzip -p "$zip" | tar -xf - -C "$RUNNER_TEMP/native-cache"; then
+      unzip -p "$zip" | tar -xf - -C "$staging"; then
+      rm -rf "$RUNNER_TEMP/native-cache"
+      mv "$staging" "$RUNNER_TEMP/native-cache"
       echo "Restore native cache: ${SECONDS}s"
       echo "- Native cache from run $run" >> "$GITHUB_STEP_SUMMARY"
     else
       echo "::warning::Native cache $id could not be restored; compiling without it"
-      rm -rf "$RUNNER_TEMP/native-cache"
-      mkdir -p "$RUNNER_TEMP/native-cache"
+      rm -rf "$staging"
     fi
     break
   done < <(gh api "repos/$repo/actions/artifacts?name=$name&per_page=20" |
     jq -r '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse[] | [.workflow_run.id, .id, .digest] | @tsv')
   rm -f "$zip"
+  # Packing compares against this to skip a store the batch never wrote to.
+  touch "$RUNNER_TEMP/native-cache.restored"
 }
 
-# After a batch, even a failed one: compilations are stored by their inputs, and JSI slices only after a successful build.
+# After a batch that ran to an end, even a failed one: compilations are stored by their inputs, and JSI slices only after a successful build.
 pack_native_cache() {
   [[ -d $RUNNER_TEMP/native-cache ]] || return 0
+  if [[ -f $RUNNER_TEMP/native-cache.restored && -z $(find "$RUNNER_TEMP/native-cache" -newer "$RUNNER_TEMP/native-cache.restored" -print -quit) ]]; then
+    echo "Native cache unchanged; not saving another copy"
+    return 0
+  fi
   du -sh "$RUNNER_TEMP/native-cache"/*
   # Uncompressed: the upload outpaces gzip on this Mac.
   TIMEFORMAT='Pack native cache: %3Rs'
