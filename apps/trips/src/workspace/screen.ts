@@ -1,4 +1,4 @@
-import {Array, Cause, DateTime, Equal, Number, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Cause, DateTime, Equal, HashSet, Number, Option, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
@@ -25,7 +25,7 @@ import {
 	writeProblem
 } from '#reads'
 
-import {DocumentId, FlightId, ReadBoard} from '#flights/contract.ts'
+import {Board, DocumentId, FlightId, ReadBoard} from '#flights/contract.ts'
 import {QueuedShare, SettledShares, ShareId, changedNumbers, shownBoard} from '#flights/screen.ts'
 import {titleOf} from '#flights/shared.ts'
 import {
@@ -85,6 +85,8 @@ export const Model = Schema.Struct({
 	pastOpen: Schema.OptionFromUndefinedOr(Schema.Boolean),
 	// Whether the latest attempt to reach the server got an answer.
 	reachable: Schema.Boolean,
+	// Legs whose delete is on its way: they leave the board as it is confirmed and come back only if the write fails.
+	removing: Schema.Array(FlightId),
 	renumbered: Schema.Array(FlightId),
 	route: TripsRoute,
 	// The tickets this device holds, so trips show which open with no connection.
@@ -107,7 +109,7 @@ export const Message = UiSchema.TaggedEnum({
 	ClosedDialog: {},
 	// The delete a row's question confirmed, named by its leg, so it holds whichever of the dialog's close and this arrives first.
 	ConfirmedDelete: {id: FlightId},
-	Deleted: {error: Schema.OptionFromUndefinedOr(WriteCause), saved: Schema.Boolean},
+	Deleted: {error: Schema.OptionFromUndefinedOr(WriteCause), id: FlightId, name: Schema.String, saved: Schema.Boolean},
 	DetailVisible: {visible: Schema.Boolean},
 	Details: {flightId: FlightId},
 	DocumentOpened: {error: Schema.OptionFromUndefinedOr(WriteCause), id: DocumentId},
@@ -140,6 +142,22 @@ function deleting(dialog: Model['dialog']) {
 	return Option.filter(dialog, Dialog.isAnyOf(['Delete']))
 }
 
+// The board as it stands once the deletes on their way have landed.
+export function shownWithout(model: Parameters<typeof shownBoard>[0] & {readonly removing: readonly FlightId[]}) {
+	const read = shownBoard(model)
+	if (Array.isReadonlyArrayEmpty(model.removing)) return read
+	const removing = HashSet.fromIterable(model.removing)
+	return {
+		...read,
+		snapshot: Option.map(read.snapshot, board =>
+			Board.make({
+				documents: Array.filter(board.documents, doc => !HashSet.has(removing, doc.flightId)),
+				flights: Array.filter(board.flights, flight => !HashSet.has(removing, flight.id))
+			})
+		)
+	}
+}
+
 export const definition = Component.define({
 	message: Message,
 	model: Model,
@@ -155,7 +173,8 @@ export const definition = Component.define({
 			dialog: Option.none(),
 			document: Option.none(),
 			openingDocument: Option.none(),
-			reachable: true
+			reachable: true,
+			removing: []
 		}) satisfies Model
 })
 
@@ -198,7 +217,7 @@ export const update = {
 	Back: $ => $.run(Command.asNoop(CloseTrip.make({}))),
 	Board: ($, message) => {
 		const board = message.result
-		const before = Option.map(shownBoard($.model).snapshot, Struct.get('flights'))
+		const before = Option.map(shownWithout($.model).snapshot, Struct.get('flights'))
 		const renumbered = AsyncResult.isSuccess(board)
 			? Option.match(before, {
 					onNone: () => $.model.renumbered,
@@ -229,44 +248,46 @@ export const update = {
 		if (Option.exists(deleting($.model.dialog), Struct.get('pending'))) return $.model
 		return $.evolve({dialog: Option.none()})
 	},
+	// The leg leaves the board as the delete is confirmed; an open leg closes with it.
 	ConfirmedDelete: ($, message) => {
 		if (!AsyncResult.isSuccess($.model.board)) return $.model
-		if (Option.exists(deleting($.model.dialog), Struct.get('pending'))) return $.model
+		const flights = $.model.board.value.flights
 		return pipe(
-			Array.findFirst($.model.board.value.flights, item => item.id === message.id),
-			Option.filter(() => Option.isSome(ownerOf($.model.account))),
+			Array.findFirst(flights, item => item.id === message.id),
+			Option.filter(() => Option.isSome(ownerOf($.model.account)) && !Array.contains($.model.removing, message.id)),
 			Option.match({
 				onNone: () => $.evolve({dialog: Option.none()}),
-				onSome: found =>
-					$.evolve({
-						dialog: Option.some(Dialog.cases.Delete.make({id: found.id, name: titleOf(found), pending: true}))
-					}).run(Command.map(Run.make({action: Action.cases.Delete.make({id: found.id})}), Message.Deleted))
+				onSome: found => {
+					const removing = Array.append($.model.removing, found.id)
+					const sent = $.evolve({dialog: Option.none(), removing}).run(
+						Command.map(Run.make({action: Action.cases.Delete.make({id: found.id})}), result =>
+							Message.Deleted({error: result.error, id: found.id, name: titleOf(found), saved: result.saved})
+						)
+					)
+					const after = Array.filter(flights, flight => flight.id !== found.id)
+					return flightDisappeared(after, Option.some(flights), targetOf($.model.route))
+						? sent.run(Command.asNoop(Router.replace(TripsRoute, home)))
+						: sent
+				}
 			})
 		)
 	},
-	Deleted: ($, message) =>
-		pipe(
-			deleting($.model.dialog),
-			Option.filter(Struct.get('pending')),
-			Option.match({
-				onNone: () => $.model,
-				onSome: dialog =>
-					Option.match(message.error, {
-						onNone: () =>
-							$.evolve({
-								dialog: message.saved ? Option.none() : Option.some({...dialog, pending: false}),
-								writes: message.saved ? Writes.after($.model.writes, 'success') : $.model.writes
-							}),
-						onSome: error =>
-							$.evolve({
-								dialog: Option.some(
-									Dialog.cases.Failure.make({text: writeProblem(error), title: `Couldn’t Delete ${dialog.name}`})
-								),
-								writes: Writes.after($.model.writes, 'error')
-							})
-					})
-			})
-		),
+	// A failed or unsaved delete puts the leg back; a failure says why.
+	Deleted: ($, message) => {
+		const removing = Array.filter($.model.removing, id => id !== message.id)
+		return Option.match(message.error, {
+			onNone: () =>
+				$.evolve({removing, writes: message.saved ? Writes.after($.model.writes, 'success') : $.model.writes}),
+			onSome: error =>
+				$.evolve({
+					dialog: Option.some(
+						Dialog.cases.Failure.make({text: writeProblem(error), title: `Couldn’t Delete ${message.name}`})
+					),
+					removing,
+					writes: Writes.after($.model.writes, 'error')
+				})
+		})
+	},
 	DetailVisible: ($, message) => $.evolve({detailVisible: message.visible}),
 	Details: ($, message) => {
 		const step = $.evolve({details: !$.model.details})
@@ -345,7 +366,7 @@ export const update = {
 			TripsRoute.isAnyOf(['Leg'])($.model.route) && Option.contains(targetOf($.model.route), message.id)
 				? selected
 				: selected.run(navigateTo($.model.route, legRoute(message.id)))
-		const read = shownBoard($.model)
+		const read = shownWithout($.model)
 		return pipe(
 			read.snapshot,
 			Option.map(board =>

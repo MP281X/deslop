@@ -33,7 +33,7 @@ export function sessionTime(session: ListedSession, now: DateTime.Utc) {
 export const sessionsFields = {
 	// The session whose end failed, which its page says until another is chosen or asked to end.
 	endFailed: Schema.OptionFromOptional(Schema.Struct({error: Schema.String, id: SessionId})),
-	// The sessions whose end is on its way: each row waits in place until the read drops it or its end fails.
+	// The sessions whose end is on its way: each leaves the list at once and returns only if its end fails.
 	endPending: Schema.HashSet(SessionId),
 	ending: Schema.OptionFromOptional(SessionId),
 	expanded: Schema.OptionFromOptional(SessionId),

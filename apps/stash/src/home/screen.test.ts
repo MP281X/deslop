@@ -23,6 +23,7 @@ import {
 	settle,
 	tagMatches,
 	tagPreviews,
+	valueOf,
 	viewOf,
 	waitingNotes,
 	writing
@@ -86,15 +87,36 @@ function asked(model: Model, action: Action) {
 	return Option.getOrThrow(begin(model, action))
 }
 
-it('keeps a deleted note waiting after its write succeeds, until the note leaves the list', () => {
+it('takes a deleted note out of the list as it is asked, even while the server still lists it', () => {
 	const remove = Action.cases.Remove.make({id: ID})
 	const shown = AsyncResult.success([note('ready')])
-	const answered = settle(asked(listing(shown), remove), remove, Option.none())
-	assert.deepStrictEqual(waitingNotes(answered), [ID])
-	assert.isFalse(writing(answered))
+	const sent = asked(listing(shown), remove)
+	assert.deepStrictEqual(valueOf(sent.notes), [])
+	assert.isTrue(writing(sent))
+	assert.deepStrictEqual(valueOf(landed(sent, shown).notes), [])
+	const answered = settle(sent, remove, Option.none())
+	assert.deepStrictEqual(waitingNotes(answered), [])
 	assert.deepStrictEqual(answered.writes, {count: 1, feedback: 'success'})
-	assert.deepStrictEqual(waitingNotes(landed(answered, shown)), [ID])
-	assert.deepStrictEqual(waitingNotes(landed(answered, AsyncResult.success([]))), [])
+	assert.deepStrictEqual(valueOf(landed(answered, AsyncResult.success([])).notes), [])
+})
+
+it('puts a note back where it stood when its delete fails, and says why', () => {
+	const remove = Action.cases.Remove.make({id: ID})
+	const newer = NoteItem.make({
+		...note('ready'),
+		createdAt: DateTime.makeUnsafe(2),
+		id: NoteId.make('00000000-0000-4000-8000-000000000002')
+	})
+	const older = NoteItem.make({
+		...note('ready'),
+		createdAt: DateTime.makeUnsafe(-1),
+		id: NoteId.make('00000000-0000-4000-8000-000000000003')
+	})
+	const sent = asked(listing(AsyncResult.success([newer, NoteItem.make(note('ready')), older])), remove)
+	const answered = settle(sent, remove, Option.some('Stash did not answer in time.'))
+	assert.deepStrictEqual(Array.map(valueOf(answered.notes), Struct.get('id')), [newer.id, ID, older.id])
+	assert.deepStrictEqual(waitingNotes(answered), [])
+	assert.deepStrictEqual(answered.problem, Option.some('Stash did not answer in time.'))
 })
 
 it('wakes a retried note at once when its write fails, and says why', () => {

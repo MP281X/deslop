@@ -115,6 +115,17 @@
 	width: 56%;
 }
 
+/* The table's header line: its height, with quieter labels. */
+.ui-bone[data-head] {
+	min-height: var(--control);
+}
+
+.ui-bone[data-head]::before,
+.ui-bone[data-head]::after {
+	width: 64px;
+	height: 6px;
+}
+
 /* A dialog: a raised surface over a scrim, its title, what it asks and its answers at the foot. */
 .ui-dialog {
 	box-sizing: border-box;

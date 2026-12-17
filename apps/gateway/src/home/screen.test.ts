@@ -355,3 +355,9 @@ it('opens an item beside the list it was chosen from, and closes back to that li
 	)
 	assert.strictEqual(sectionOfRoute(Option.getOrThrow(GatewayRoute.parse('/?key=openai')), {admin: false}), 'keys')
 })
+
+it('takes a session whose end is on its way off the board at once', () => {
+	const model = {...modelOf([phone, mac], AsyncResult.success([])), endPending: HashSet.make(mac.id)}
+	const board = Option.getOrThrow(requestBoard(model, now, Option.some(viewer), '24h'))
+	assert.deepStrictEqual(Array.map(board.rows, Struct.get('id')), [phone.id])
+})

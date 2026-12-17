@@ -45,9 +45,9 @@ export const PeopleRead = AsyncResult.Schema({
 
 export class AdmissionTarget extends Schema.Class<AdmissionTarget, {readonly brand: unique symbol}>(
 	'gateway/AdmissionTarget'
-)({id: UserId}) {}
+)({act: PersonAct, id: UserId}) {}
 
-// An admin's write to one person, approve, deny or remove, from when it is sent until it is acknowledged.
+// An admin's write to one person, approve, deny or remove, from when it is sent until the people read shows it. The list shows it done from the moment it is sent.
 export class Admission extends Schema.Class<Admission, {readonly brand: unique symbol}>('gateway/Admission')({
 	...AdmissionTarget.fields,
 	error: Schema.OptionFromOptionalKey(Schema.String),
@@ -55,12 +55,19 @@ export class Admission extends Schema.Class<Admission, {readonly brand: unique s
 }) {
 	// A write sent for this person, not yet acknowledged.
 	static sent(target: AdmissionTarget) {
-		return Admission.make({error: Option.none(), id: target.id, pending: true})
+		return Admission.make({act: target.act, error: Option.none(), id: target.id, pending: true})
 	}
 
-	// A write the server refused stays, with why, until dismissed; an accepted one is gone.
+	// A write the server refused stays, with why, until dismissed; an accepted one stays shown until the read catches up.
 	static settled(admission: Admission, error: Option.Option<string>) {
-		return Option.map(error, () => Admission.make({error, id: admission.id, pending: false}))
+		return Admission.make({act: admission.act, error, id: admission.id, pending: false})
+	}
+
+	// Whether the people read already shows the accepted write: an answered request no longer waits, and a removed member is gone.
+	static shown(admission: Admission, people: readonly ListedPerson[]) {
+		const person = Array.findFirst(people, found => found.id === admission.id)
+		if (admission.act === 'remove') return Option.isNone(person)
+		return !Option.exists(person, found => found.role === 'Waiting')
 	}
 }
 
@@ -161,6 +168,32 @@ export function questionOf(people: PeopleRead, asking: Option.Option<Asking>) {
 // Every person as a row, in the order read: those waiting first, then admins, then members.
 export function peopleRows(people: readonly ListedPerson[], now: DateTime.Utc) {
 	return Array.map(people, person => personRow(person, now))
+}
+
+// The rows as the admin's answer leaves them, from the moment it is sent until a refusal: an approved request joins the members after the admins, as Auth lists the newest member, and a denied request or a removed member leaves.
+export function answeredRows(rows: readonly AuthRow[], admission: Option.Option<Admission>, now: DateTime.Utc) {
+	return pipe(
+		admission,
+		Option.filter(found => Option.isNone(found.error)),
+		Option.match({
+			onNone: () => rows,
+			onSome: target => {
+				const others = Array.filter(rows, row => row.id !== target.id)
+				if (target.act !== 'approve') return others
+				return pipe(
+					Array.findFirst(rows, row => row.id === target.id && row.waiting),
+					Option.flatMap(row =>
+						Array.insertAt(
+							others,
+							Array.countBy(others, found => found.waiting || found.role === 'Admin'),
+							{...row, age: ageOf(now, now), role: 'Member' as const, waiting: false}
+						)
+					),
+					Option.getOrElse(() => rows)
+				)
+			}
+		})
+	)
 }
 
 // Keep requests separate from members without changing the order Auth returned.

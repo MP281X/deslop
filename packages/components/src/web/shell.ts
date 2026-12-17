@@ -271,7 +271,7 @@ export function Shell<M>(
 		// The app's name over its sidebar, such as Deploy.
 		readonly name: string
 		readonly notice?: string | undefined
-		// The app's own pages, in the sidebar.
+		// The app's own pages, in the sidebar. An app with a sidebar passes them even while they load, empty, so the sidebar holds its place and the columns never move when they land.
 		readonly pages?: readonly NavPage[] | undefined
 		readonly retry: Press
 		// The detail is what is read, such as an article or a trace, so it takes the width and the list keeps 360 px.
@@ -280,7 +280,7 @@ export function Shell<M>(
 ) {
 	const pages = options.pages ?? []
 	const detailKey = options.detailKey ?? Option.none()
-	const hasPages = Array.isReadonlyArrayNonEmpty(pages)
+	const hasPages = Predicate.isNotUndefined(options.pages)
 	return h.main
 		.class('ui-shell')
 		.onMount(KeepPlace({}))

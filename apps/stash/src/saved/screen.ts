@@ -125,13 +125,6 @@ export function back($: Component.Step<Model, Message, never>) {
 
 export function settled($: Component.Step<Model, Message, never>, input: Extract<Message, {_tag: 'Settled'}>) {
 	const next = $.set(settle($.model, input.action, input.problem))
-	if (
-		Action.isAnyOf(['Remove'])(input.action) &&
-		Option.isNone(input.problem) &&
-		Option.contains(articleOf($.model.route), input.action.id)
-	) {
-		return back(next)
-	}
 	if (!Action.isAnyOf(['Capture'])(input.action) || !Option.contains($.model.capturing, input.action.id)) {
 		return next
 	}

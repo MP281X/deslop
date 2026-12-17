@@ -6,9 +6,19 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {AuthError, AuthReason, UserId} from '@deslop/runtime/shared/auth'
 import {ListedPerson, PeopleReadError, actsFor} from '@deslop/runtime/shared/identity'
-import type {Role} from '@deslop/runtime/shared/identity'
+import type {PersonAct, Role} from '@deslop/runtime/shared/identity'
 
-import {actsOn, peopleGroups, peopleOf, peopleRows, problem} from './screen.ts'
+import {
+	Admission,
+	AdmissionTarget,
+	actsOn,
+	answeredRows,
+	peopleGroups,
+	peopleOf,
+	peopleRows,
+	problem
+} from './screen.ts'
+import type {AuthRow} from './screen.ts'
 
 const HOUR = 3_600_000
 
@@ -95,4 +105,49 @@ it('keeps actionable service failures visible', () => {
 	const message = 'Start Gateway with --auth-port for the local Auth service.'
 	const error = AuthError.make({message, reason: AuthReason.cases.Failed.make({})})
 	assert.deepStrictEqual(problem(AsyncResult.failure(Cause.fail(error)), 'people'), [{text: message}])
+})
+
+function sentAnswer(act: PersonAct, id: string) {
+	return Option.some(Admission.sent(AdmissionTarget.make({act, id: UserId.make(id)})))
+}
+
+function roles(shown: readonly AuthRow[]) {
+	return Array.map(shown, row => `${row.name}:${row.role}`)
+}
+
+it('shows an answer as done from the moment it is sent, and as it was again once refused', () => {
+	const rows = peopleRows(
+		[
+			personOf('github:2', 'ada', 'Waiting', {requestedAt: Option.some(hoursAgo(1))}),
+			personOf('github:1', 'admin', 'Admin'),
+			personOf('github:3', 'ken', 'Member')
+		],
+		NOW
+	)
+	assert.deepStrictEqual(roles(answeredRows(rows, sentAnswer('approve', 'github:2'), NOW)), [
+		'admin:Admin',
+		'ada:Member',
+		'ken:Member'
+	])
+	assert.deepStrictEqual(roles(answeredRows(rows, sentAnswer('deny', 'github:2'), NOW)), ['admin:Admin', 'ken:Member'])
+	assert.deepStrictEqual(roles(answeredRows(rows, sentAnswer('remove', 'github:3'), NOW)), [
+		'ada:Waiting',
+		'admin:Admin'
+	])
+	const refused = Option.map(sentAnswer('approve', 'github:2'), found =>
+		Admission.settled(found, Option.some('Refused'))
+	)
+	assert.deepStrictEqual(answeredRows(rows, refused, NOW), rows)
+})
+
+it('keeps an accepted answer shown until the people read reflects it', () => {
+	const accepted = Admission.settled(
+		Admission.sent(AdmissionTarget.make({act: 'approve', id: UserId.make('github:2')})),
+		Option.none()
+	)
+	assert.isFalse(Admission.shown(accepted, [personOf('github:2', 'ada', 'Waiting')]))
+	assert.isTrue(Admission.shown(accepted, [personOf('github:2', 'ada', 'Member')]))
+	const removed = Admission.make({act: 'remove', error: Option.none(), id: UserId.make('github:3'), pending: false})
+	assert.isFalse(Admission.shown(removed, [personOf('github:3', 'ken', 'Member')]))
+	assert.isTrue(Admission.shown(removed, []))
 })

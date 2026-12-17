@@ -24,7 +24,8 @@ import {
 	isDetail,
 	isHome,
 	isOpen,
-	navigation
+	navigation,
+	readValue
 } from './reads.ts'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
@@ -69,6 +70,7 @@ import {
 	AdmissionTarget,
 	Answer,
 	Asking,
+	answeredRows,
 	peopleGroups,
 	peopleOf,
 	problem,
@@ -237,7 +239,7 @@ const Screen = Component.define({
 			},
 			onSome: signedIn => {
 				if (signedIn.role !== 'Admin') return {...listedWith([]), kind: 'sessions'} as const
-				const listed = listedWith(peopleOf(model.people, p.props.now))
+				const listed = listedWith(answeredRows(peopleOf(model.people, p.props.now), model.admission, p.props.now))
 				const admin = answeringAdmin(model)
 				return {...listed, ask: Option.map(admin, () => ask), kind: 'directory'} as const
 			}
@@ -350,7 +352,7 @@ const Screen = Component.define({
 				return $.model
 			}
 			return $.evolve({
-				admission: Option.flatMap(found => Admission.settled(found, message.error)),
+				admission: Option.map(found => Admission.settled(found, message.error)),
 				writes: Writes.next($.model.writes, Option.isSome(message.error) ? 'error' : 'success')
 			})
 		},
@@ -362,9 +364,9 @@ const Screen = Component.define({
 					if (found.answer.act === 'remove') {
 						return $.evolve({asking: Option.some(Asking.make({act: 'remove', id: found.answer.id}))})
 					}
-					return $.evolve({admission: Option.some(Admission.sent(AdmissionTarget.make({id: found.answer.id})))}).run(
-						actOn(found.admin.id, found.answer)
-					)
+					return $.evolve({
+						admission: Option.some(Admission.sent(AdmissionTarget.make({act: found.answer.act, id: found.answer.id})))
+					}).run(actOn(found.admin.id, found.answer))
 				}
 			}),
 		AskEndSession: ($, message) =>
@@ -381,7 +383,7 @@ const Screen = Component.define({
 				onNone: () => $.evolve({asking: Option.none()}),
 				onSome: found =>
 					$.evolve({
-						admission: Option.some(Admission.sent(AdmissionTarget.make({id: found.target.id}))),
+						admission: Option.some(Admission.sent(AdmissionTarget.make({act: found.target.act, id: found.target.id}))),
 						asking: Option.none()
 					}).run(actOn(found.admin.id, found.target))
 			}),
@@ -484,6 +486,14 @@ const Screen = Component.define({
 		People: ($, message) => {
 			if (!Option.exists(adminOf($.model.account), found => found.id === message.viewer)) return $.model
 			return $.evolve({
+				// An accepted answer leaves once the read shows it.
+				admission: Option.filter(
+					$.model.admission,
+					found =>
+						found.pending ||
+						Option.isSome(found.error) ||
+						!Option.exists(readValue(message.result), people => Admission.shown(found, people))
+				),
 				asking: Option.filter(target => Option.isSome(questionOf(message.result, Option.some(target)))),
 				people: message.result
 			}).run(...leaveGone($.model.route, {people: message.result}))

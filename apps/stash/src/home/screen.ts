@@ -4,6 +4,7 @@ import {
 	DateTime,
 	Equal,
 	Function,
+	HashSet,
 	Iterable,
 	Number,
 	Option,
@@ -76,6 +77,8 @@ export const Thumbnail = Schema.Union([Schema.Literal('failed'), Schema.Struct({
 export class Waiting extends Schema.Class<Waiting, {readonly brand: unique symbol}>('stash/Waiting')({
 	before: Schema.Option(NoteItem.json),
 	id: NoteId,
+	// A delete takes its note out of the list as it is asked, and puts it back where it stood only if the write fails.
+	removal: Schema.Boolean,
 	settled: Schema.Boolean
 }) {}
 
@@ -222,22 +225,42 @@ function changed(waiting: Waiting, notes: readonly NoteItem[]) {
 	})
 }
 
-// A write sent: its note's row waits from now. A second write on a note already waiting is not sent.
+// The notes as listed, without those a delete is still taking away.
+function withoutRemoved(notes: Model['notes'], waiting: readonly Waiting[]) {
+	const removed = HashSet.fromIterable(
+		Array.filterMap(waiting, found => (found.removal ? Result.succeed(found.id) : Result.failVoid))
+	)
+	if (HashSet.size(removed) === 0) return notes
+	return AsyncResult.map(
+		notes,
+		Array.filter(note => !HashSet.has(removed, note.id))
+	)
+}
+
+// A write sent: its note's row waits from now, and a deleted note leaves the list at once. A second write on a note already waiting is not sent.
 export function begin(model: Model, action: Action) {
 	const capturing = Action.isAnyOf(['Capture'])(action) ? Option.some(action.id) : model.capturing
 	return Option.match(writtenNote(action), {
 		onNone: () => Option.some(model),
-		onSome: id =>
-			Array.some(model.waiting, found => found.id === id)
-				? Option.none<Model>()
-				: Option.some({
-						...model,
-						capturing,
-						waiting: [
-							...model.waiting,
-							Waiting.make({before: Array.findFirst(valueOf(model.notes), note => note.id === id), id, settled: false})
-						]
-					} satisfies Model)
+		onSome: id => {
+			if (Array.some(model.waiting, found => found.id === id)) return Option.none<Model>()
+			const waiting = [
+				...model.waiting,
+				Waiting.make({
+					before: Array.findFirst(valueOf(model.notes), note => note.id === id),
+					id,
+					removal: Action.isAnyOf(['Remove'])(action),
+					settled: false
+				})
+			]
+			return Option.some({
+				...model,
+				capturing,
+				deleting: Option.filter(model.deleting, asked => asked !== id),
+				notes: withoutRemoved(model.notes, waiting),
+				waiting
+			} satisfies Model)
+		}
 	})
 }
 
@@ -248,8 +271,29 @@ export function settle(model: Model, action: Action, problem: Option.Option<stri
 	const feedback = Option.isSome(problem) ? 'error' : 'success'
 	// A deleted share leaves its row only once its file is gone, so a failed delete keeps it listed.
 	const gone = Action.isAnyOf(['Discard'])(action) && Option.isNone(problem) ? Option.some(action.id) : Option.none()
+	const failed = Array.findFirst(
+		model.waiting,
+		found => found.removal && Option.isSome(problem) && Option.contains(id, found.id)
+	)
 	return {
 		...model,
+		// A failed delete puts its note back in the place the list orders it by, newest first.
+		notes: pipe(
+			failed,
+			Option.flatMap(Struct.get('before')),
+			Option.match({
+				onNone: () => model.notes,
+				onSome: note =>
+					AsyncResult.map(model.notes, listed =>
+						Array.some(listed, found => found.id === note.id)
+							? listed
+							: Array.sort(
+									[...listed, note],
+									Order.flip(Order.mapInput(DateTime.Order, (found: NoteItem) => found.createdAt))
+								)
+					)
+			})
+		),
 		problem: Option.orElse(problem, () => model.problem),
 		refused: Array.filter(model.refused, share => !Option.contains(gone, share.id)),
 		waiting: Array.filterMap(model.waiting, found => {
@@ -261,7 +305,7 @@ export function settle(model: Model, action: Action, problem: Option.Option<stri
 			) {
 				return Result.failVoid
 			}
-			return Result.succeed(Waiting.make({before: found.before, id: found.id, settled: true}))
+			return Result.succeed(Waiting.make({before: found.before, id: found.id, removal: found.removal, settled: true}))
 		}),
 		writes: isWrite ? {count: Number.increment(model.writes.count), feedback} : model.writes
 	} satisfies Model
@@ -292,9 +336,10 @@ export function fetchedPicture(model: Model, input: Extract<Message, {_tag: 'Thu
 	return {...model.thumbnails, [input.key]: result}
 }
 
-// New notes arrived: a row whose write was answered stops waiting once its note changed.
+// New notes arrived: a row whose write was answered stops waiting once its note changed, and a note being deleted stays out of the list.
 export function landed(model: Model, notes: Model['notes']) {
 	const listed = Option.getOrElse(AsyncResult.value(notes), Array.empty<NoteItem>)
+	const waiting = Array.filter(model.waiting, found => !found.settled || !changed(found, listed))
 	return {
 		...model,
 		deleting: Option.filter(model.deleting, id =>
@@ -306,10 +351,10 @@ export function landed(model: Model, notes: Model['notes']) {
 					Array.some(valueOf(model.notes), prior => prior.id === id && prior.status === note.status)
 			)
 		),
-		notes,
+		notes: withoutRemoved(notes, waiting),
 		thumbnails:
 			AsyncResult.isSuccess(notes) && !AsyncResult.isSuccess(model.notes) ? retryPictures(model) : model.thumbnails,
-		waiting: Array.filter(model.waiting, found => !found.settled || !changed(found, listed))
+		waiting
 	} satisfies Model
 }
 

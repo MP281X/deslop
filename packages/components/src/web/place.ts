@@ -8,26 +8,25 @@ import {ROW_OPEN} from './menu.ts'
 
 import {reportDetailPane} from '#src/shared/panes.ts'
 
-// Rows standing where a read's rows will land, at their height. They invent no header, mark or value, and appear only after 300 ms, so an answer that lands sooner replaces nothing that was drawn.
-export function bones<M>(h: Html.H<M>, key: string, rows: number) {
+// Rows standing where a read's rows will land, at their height, under the table's header line when `head` is set. They invent no header, mark or value, and appear only after 300 ms, so an answer that lands sooner replaces nothing that was drawn.
+export function bones<M>(h: Html.H<M>, key: string, rows: number, options: {readonly head?: boolean} = {}) {
 	return h.div
 		.key(key)
 		.class('ui-bones')
 		.attr('role', 'status')
 		.children(
 			h.span.key('label').class('ui-hidden').children('Loading'),
+			options.head === true && h.span.key('head').class('ui-bone').attrs({'aria-hidden': 'true', 'data-head': ''}),
 			Array.makeBy(rows, index => h.span.key(String.String(index)).class('ui-bone').attr('aria-hidden', 'true'))
 		)
 }
 
-// The same delay as the app launch indicator avoids a flash on fast reads.
+// A column waiting for its first answer holds the column table's layout, its header line and rows, rather than a spinner in the middle, so the rows land where the bones stood.
 export function loadingPane<M>(h: Html.H<M>) {
 	return h.div
 		.key('loading')
 		.class('ui-pane-body')
-		.children(
-			h.div.class('ui-empty').attrs({'aria-label': 'Loading', role: 'status'}).children(h.span.class('ui-spinner'))
-		)
+		.children(bones(h, 'bones', 16, {head: true}))
 }
 
 // While the detail column is drawn, beside the list or alone, the runtime hears the detail pane shown, so its reads load before a tap.

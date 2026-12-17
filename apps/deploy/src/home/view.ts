@@ -210,10 +210,13 @@ export function processTree(h: WebHost, screen: DeployScreen) {
 	]
 }
 
+// While history is read, the usage cells wait in place, so only a failed read puts a line above the table.
 export function emptyLine(h: WebHost, screen: DeployScreen) {
-	const status = screen.history === 'pending' ? 'Reading history…' : 'History unavailable'
 	return [
 		Array.isReadonlyArrayEmpty(screen.list) && Notice(h, {text: screen.emptyLabel}),
-		screen.page === 'apps' && Option.isNone(screen.board) && Notice(h, {text: status})
+		screen.page === 'apps' &&
+			Option.isNone(screen.board) &&
+			screen.history !== 'pending' &&
+			Notice(h, {text: 'History unavailable'})
 	]
 }

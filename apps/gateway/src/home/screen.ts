@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Function, Number, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, HashSet, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -280,7 +280,15 @@ export function requestBoard(model: Model, now: DateTime.Utc, viewer: Option.Opt
 	const sent = AsyncResult.isSuccess(model.requests)
 		? Option.some(model.requests.value)
 		: Option.none<readonly SlotRequests[]>()
-	return Option.map(listed, rows => buildBoard(rows, sent, now, range))
+	// A session whose end is on its way leaves the board at once; it returns only if the end fails.
+	return Option.map(listed, rows =>
+		buildBoard(
+			Array.filter(rows, row => !HashSet.has(model.endPending, row.id)),
+			sent,
+			now,
+			range
+		)
+	)
 }
 
 function readState(result: AsyncResult.AsyncResult<unknown, unknown>, reader: Reader) {
