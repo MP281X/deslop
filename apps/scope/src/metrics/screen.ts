@@ -79,12 +79,14 @@ export type MetricRow = {
 }
 
 // The list's rows, the ones whose outcome failed first, then by app and name; a search keeps those whose name matches.
-export function metricRows(metrics: Option.Option<MetricList>, query: string) {
+export function metricRows(metrics: Option.Option<MetricList>, query: string, app: Option.Option<AppName>) {
 	const text = String.toLowerCase(String.trim(query))
 	return pipe(
 		metrics,
 		Option.map(Struct.get('metrics')),
 		Option.getOrElse(Array.empty<MetricSummary>),
+		// An app's view lists only its own metrics.
+		Array.filter(metric => Option.isNone(app) || Option.contains(app, metric.app)),
 		Array.filter(metric => String.isEmpty(text) || String.includes(String.toLowerCase(metric.name), text)),
 		Array.sort(
 			Order.combineAll([

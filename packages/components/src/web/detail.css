@@ -96,7 +96,7 @@
 /* Several readouts side by side, each under its label. */
 .ui-readouts {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr));
 	gap: 16px;
 }
 

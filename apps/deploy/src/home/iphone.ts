@@ -34,18 +34,19 @@ import {
 	chipOf,
 	figuresOf,
 	subtree,
-	peakSlot
+	peakSlot,
+	PREVIEW
 } from './screen.ts'
 import type {Series, TimelineMetric} from './screen.ts'
 
 import type {AppId} from '#inventory/contract.ts'
-import {JOB_SYMBOL, markOf, processMark, symbolOf} from '#inventory/screen.ts'
+import {processMark, workloadCover} from '#inventory/screen.ts'
 import type {Board} from '#machine/screen.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 import {usageLabel} from '#processes/screen.ts'
 import {PAGES} from '#workspace/screen.ts'
 
-type App = DeployScreen['list'][number]
+export type App = DeployScreen['list'][number]
 export type Machine = Option.Option.Value<DeployScreen['machine']>
 
 // The newest reading of the hour, which a row's figures report.
@@ -214,20 +215,20 @@ export function subtreeRows(screen: DeployScreen, theme: Theme, proc: ReturnType
 }
 
 // A service, job or listener: a tap opens its detail, a preview opens its site. Its line describes it in words: how long it has run, or its restarts or why it stopped, then its CPU and memory. A chip appears only when it needs a look. A service with processes opens them with its own disclosure.
-function appRow(screen: DeployScreen, theme: Theme, app: App, usage: Option.Option<string>) {
+export function appRow(screen: DeployScreen, theme: Theme, app: App, usage: Option.Option<string>) {
 	// A preview among the apps says it is one in place of a state that needs no look, such as Running.
 	const preview = app.page === 'previews'
 	const chip: Option.Option<Chip> = pipe(
 		chipOf(app),
 		Option.filter(found => !preview || found.state !== 'muted'),
-		Option.orElse(() => Option.liftPredicate({label: 'preview', state: 'muted' as const}, () => preview))
+		Option.orElse(() => Option.liftPredicate({label: PREVIEW, state: 'muted' as const}, () => preview))
 	)
 	const subtitle = Option.getOrUndefined(appLine(app, usage))
 	const proc = Option.liftPredicate(
 		subtree(screen.processBoard, app.item, screen),
 		() => app.page === 'apps' && app.item.kind !== 'port'
 	)
-	const mark = app.job ? undefined : markOf(app.title, Option.some(app.item))
+	const cover = workloadCover(app.title, app.item)
 	const options = {
 		action: trailing(
 			theme,
@@ -245,9 +246,9 @@ function appRow(screen: DeployScreen, theme: Theme, app: App, usage: Option.Opti
 		chip: Option.getOrUndefined(chip),
 		id: app.id,
 		mark: LogoTile<never>(system, {
-			...(Predicate.isNotUndefined(mark) && {pale: mark.pale, source: mark.source}),
+			...(Predicate.isNotUndefined(cover.mark) && {pale: cover.mark.pale, source: cover.mark.source}),
 			scheme: theme.scheme,
-			symbol: app.job ? JOB_SYMBOL : symbolOf(app.title)
+			symbol: cover.symbol
 		}),
 		name: app.title,
 		// Services sharing a long prefix differ at their end.

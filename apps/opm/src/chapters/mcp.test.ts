@@ -2,9 +2,9 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, HashMap, Option, Struct, Tuple, pipe} from 'effect'
 
-import {ProgressPoint, ChapterEntry, ChapterNumber, Position, keyOf} from './contract.ts'
+import {ProgressPoint, ChapterEntry, ChapterNumber, Position, keyOf, ChapterRow} from './contract.ts'
 import type {Series} from './contract.ts'
-import {ChapterRow, chapterRows, latestOf} from './mcp.ts'
+import {chapterRows, latestOf} from './mcp.ts'
 
 function entry(series: Series, number: number) {
 	return ChapterEntry.make({

@@ -352,8 +352,8 @@ function shell<M>(
 		list: options.list,
 		name: 'Deploy',
 		notice: options.notice,
-		pages: options.pages,
-		retry: still
+		retry: still,
+		sidebar: {home: {current: false, href: '#home', press: still}, pages: options.pages}
 	})
 }
 
@@ -1146,8 +1146,16 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 									detailKey: Option.none(),
 									list: {content: Function.constUndefined, read: PaneRead.Loading(), title: 'Apps'},
 									name: 'Deploy',
-									pages: [nav('Apps', {count: 27, current: true}), nav('Jobs', {count: 4}), nav('Logs'), nav('Traces')],
-									retry: still
+									retry: still,
+									sidebar: {
+										home: {current: false, href: '#home', press: still},
+										pages: [
+											nav('Apps', {count: 27, current: true}),
+											nav('Jobs', {count: 4}),
+											nav('Logs'),
+											nav('Traces')
+										]
+									}
 								})
 							)
 						)
@@ -1579,7 +1587,15 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 			none: 'Not interactive; its action is a Button.',
 			states: [
 				{label: 'rest', view: toast(h, {action: Button(h, {variant: 'ghost'}).children('Undo'), text: 'Saved'})},
-				{label: 'failed', view: toast(h, {text: 'Sign-out was not confirmed', tone: 'error'})}
+				// A failed write, as `failureToast` draws every app's: its title and cause, OK, and Retry when asking again can help.
+				{
+					label: 'failed',
+					view: toast(h, {
+						action: [Button(h).children('OK'), Button(h).children('Retry')],
+						text: 'Couldn’t delete FR 206. The server refused the change.',
+						tone: 'error'
+					})
+				}
 			]
 		}),
 		primitive(h, {

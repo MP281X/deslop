@@ -1,8 +1,8 @@
-import {Effect, Schema, pipe, Array, Number, Option, Record, Struct} from 'effect'
+import {DateTime, Effect, Schema, pipe, Array, Number, Option, Record, Struct} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {appView, resultView} from '@deslop/runtime/server/mcp-app'
+import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 
 import {
 	FindTracesParams,
@@ -19,7 +19,8 @@ import {attributeWindow, sliceWhole, withinBudget} from './results.ts'
 import {Search} from './server.ts'
 
 import {LogCursor, TelemetryError} from '#telemetry/contract.ts'
-import {TRACES, drawTraces} from '#traces/mcp-app.ts'
+import {TRACES, tracesView} from '#traces/mcp-app.ts'
+import {foundRuns} from '#traces/screen.ts'
 
 // search_logs' bounds on one row's text and attributes, resumed with the same filters.
 class SearchLogsInput extends SearchLogsParams.extend<SearchLogsInput>('scope/SearchLogsInput')({
@@ -37,7 +38,8 @@ const searchTraces = Tool.make('search_traces', {
 		'Find requests or actions by app, operation, span or word-prefix text, newest or slowest first; rows include MCP server/tool identity when recorded. Continue with nextCursor and the same filters, or show_trace(id) for a selected trace.',
 	failure: TelemetryError,
 	parameters: FindTracesParams,
-	success: TracesAnswer
+	// The window searched as well, which the view's line for no runs names.
+	success: Schema.Struct({...TracesAnswer.fields, since: FindTracesParams.fields.since})
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
@@ -133,8 +135,16 @@ export const searchToolHandlers = searchTools.toLayer(
 			list_operations: search.listOperations,
 			measure_latency: search.measureLatency,
 			search_logs: input => searchLogPage(search, input),
-			search_traces: search.findTraces,
-			search_traces_view: input => drawTraces(input.result)
+			search_traces: input =>
+				Effect.map(search.findTraces(input), answer => ({
+					nextCursor: answer.nextCursor,
+					since: input.since,
+					traces: answer.traces
+				})),
+			search_traces_view: input =>
+				Effect.flatMap(DateTime.now, now =>
+					renderMcp(h => tracesView(h, foundRuns(input.result.traces, now), input.result.since))
+				)
 		})
 	})
 )

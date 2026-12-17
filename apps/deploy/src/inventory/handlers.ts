@@ -1,4 +1,4 @@
-import {Effect, Function, Option, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Effect, Function, HashSet, Option, Schema, Stream, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -11,6 +11,8 @@ import {inventoryPage} from './page.ts'
 
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
+import {pageRead, viewServices} from '#metrics/handlers.ts'
+import {readScreen} from '#workspace/screen.ts'
 
 export type PageLimit = typeof PageLimit.Type
 export const PageLimit = pipe(
@@ -51,13 +53,36 @@ export const inventoryTools = Toolkit.make(listApps, resultView(listApps, APPS))
 
 export const inventoryToolHandlers = inventoryTools.toLayer(
 	Effect.gen(function* () {
-		const machine = yield* Machine
+		const services = yield* viewServices
 		return inventoryTools.of({
 			// One page of the list: the apps, jobs and exposures after the cursor, focused on the matching app when one is named.
 			list_apps: Effect.fnUntraced(function* (input) {
-				return inventoryPage(yield* machine.snapshot, input, {includeProcesses: false})
+				return inventoryPage(yield* services.machine.snapshot, input, {includeProcesses: false})
 			}),
-			list_apps_view: input => renderMcp(h => appsView(h, input.result))
+			// The pages' own rows for what the model received: the machine's items it names and its last hour, read as the web reads them.
+			list_apps_view: Effect.fnUntraced(function* (input) {
+				const named = HashSet.fromIterable([
+					...Array.map(input.result.apps, Struct.get('id')),
+					...pipe(input.result.jobs, Option.getOrElse(Array.empty), Array.map(Struct.get('id'))),
+					...pipe(input.result.exposures, Option.getOrElse(Array.empty), Array.map(Struct.get('id')))
+				])
+				// Exposures stay, since an app's row reads its site from them.
+				const read = yield* pageRead(services, item => item.kind === 'exposure' || HashSet.has(named, item.id))
+				const pages = {
+					apps: readScreen(read, {page: 'apps'}),
+					exposures: pipe(
+						input.result.exposures,
+						Option.filter(Array.isReadonlyArrayNonEmpty),
+						Option.map(() => readScreen(read, {page: 'exposures'}))
+					),
+					jobs: pipe(
+						input.result.jobs,
+						Option.filter(Array.isReadonlyArrayNonEmpty),
+						Option.map(() => readScreen(read, {page: 'jobs'}))
+					)
+				}
+				return yield* renderMcp(h => appsView(h, pages))
+			})
 		})
 	})
 )

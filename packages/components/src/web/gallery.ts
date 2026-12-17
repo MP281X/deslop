@@ -293,16 +293,15 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 							waiting: undefined
 						},
 						name: 'Deploy',
-						pages: [
-							page('Apps', Option.some('square.grid.2x2'), {count: 27, current: true}),
-							page('Jobs', Option.some('clock'), {count: 4, current: false}),
-							{
-								...page('Machine', Option.some('server.rack'), {count: 0, current: false}),
-								count: Option.none(),
-								section: Option.some('Machine')
-							}
-						],
-						retry: still
+						retry: still,
+						sidebar: {
+							home: {current: false, href: '#home', press: still},
+							pages: [
+								page('Apps', Option.some('square.grid.2x2'), {count: 27, current: true}),
+								page('Jobs', Option.some('clock'), {count: 4, current: false}),
+								page('Exposures', Option.some('globe'), {count: 2, current: false})
+							]
+						}
 					}),
 					Shell(h, {
 						app: 'deploy',

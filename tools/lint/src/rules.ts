@@ -12,6 +12,7 @@ import {fixedOrFlexibleFrame} from '#lint/fixed-or-flexible-frame.ts'
 import {isolateItemFailure} from '#lint/isolate-item-failure.ts'
 import {libraryOperation} from '#lint/library-operation.ts'
 import {mcpViewPrimitives} from '#lint/mcp-view-primitives.ts'
+import {mcpViewRegion} from '#lint/mcp-view-region.ts'
 import {nameByKind} from '#lint/name-by-kind.ts'
 import {nativeFirst} from '#lint/native-first.ts'
 import {noAccumulatingCopy} from '#lint/no-accumulating-copy.ts'
@@ -37,6 +38,7 @@ import {noStoredSchemaOperation} from '#lint/no-stored-schema-operation.ts'
 import {noUnknownParameter} from '#lint/no-unknown-parameter.ts'
 import {noUnvalidatedJsonDecode} from '#lint/no-unvalidated-json-decode.ts'
 import {noWallClock} from '#lint/no-wall-clock.ts'
+import {oneFailureSurface} from '#lint/one-failure-surface.ts'
 import {optionEarlyReturn} from '#lint/option-early-return.ts'
 import {recoverNamedFailures} from '#lint/recover-named-failures.ts'
 import {retryPolicy} from '#lint/retry-policy.ts'
@@ -72,6 +74,7 @@ export const RULES = {
 	'isolate-item-failure': isolateItemFailure,
 	'library-operation': libraryOperation,
 	'mcp-view-primitives': mcpViewPrimitives,
+	'mcp-view-region': mcpViewRegion,
 	'name-by-kind': nameByKind,
 	'native-first': nativeFirst,
 	'no-accumulating-copy': noAccumulatingCopy,
@@ -97,6 +100,7 @@ export const RULES = {
 	'no-unknown-parameter': noUnknownParameter,
 	'no-unvalidated-json-decode': noUnvalidatedJsonDecode,
 	'no-wall-clock': noWallClock,
+	'one-failure-surface': oneFailureSurface,
 	'option-early-return': optionEarlyReturn,
 	'recover-named-failures': recoverNamedFailures,
 	'retry-policy': retryPolicy,

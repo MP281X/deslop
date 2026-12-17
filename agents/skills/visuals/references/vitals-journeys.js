@@ -257,23 +257,12 @@ export const journeys = {
 		]
 	},
 	portfolio: {
-		name: 'Expand two experience rows',
+		name: 'Open the CV from the profile',
 		servers: [{app: 'portfolio'}],
 		steps: [
-			// The no-script fallback also names every job and stays laid out (hidden) until the app renders, so targets are the app's own rows under #root.
-			{label: 'profile', wait: '#root details.portfolio-job:nth-of-type(1) > summary'},
-			{
-				click: '#root details.portfolio-job:nth-of-type(1) > summary',
-				label: 'expand',
-				result: true,
-				until: '#root details.portfolio-job:nth-of-type(1)[open]'
-			},
-			{idle: 800},
-			{
-				click: '#root details.portfolio-job:nth-of-type(2) > summary',
-				label: 'expand another',
-				until: '#root details.portfolio-job:nth-of-type(2)[open]'
-			}
+			// The no-script fallback also names every job and stays laid out (hidden) until the app renders, so targets are the app's own elements under #root.
+			{label: 'profile', wait: '#root .portfolio-column article'},
+			{click: '#root #contact-cv', label: 'open CV', result: true, until: '#root .portfolio-cv'}
 		]
 	},
 	scope: {

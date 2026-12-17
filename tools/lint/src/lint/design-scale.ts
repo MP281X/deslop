@@ -84,7 +84,7 @@ export function readout(h: WebHost) { return h.span.style({font: '500 24px/28px 
 					},
 					{'apps/stash/src/home/iphone.ts': "export const frame = {fontSize: '17px', padding: '15px'}"},
 					{
-						'apps/gateway/src/ai-proxy/mcp-app.ts':
+						'apps/gateway/src/ai-proxy/marker.ts':
 							"export const view = {style: `#out summary::before{content:'▸' / '';padding:8px}`}"
 					}
 				],

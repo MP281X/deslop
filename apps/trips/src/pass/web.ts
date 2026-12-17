@@ -9,7 +9,7 @@ import type {PaneRead} from '@deslop/components/panes'
 import {LOADING, READY} from '@deslop/components/panes'
 import {Icon} from '@deslop/components/web'
 import {Toolbar} from '@deslop/components/web/controls'
-import {Block, ExternalLink, Facts, Section, Stack, Wrap} from '@deslop/components/web/detail'
+import {ExternalLink, Facts, Section, Stack, Wrap} from '@deslop/components/web/detail'
 import type {FactOptions} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
@@ -19,7 +19,7 @@ import {Chip} from '@deslop/components/web/status'
 import type {TripsScreen} from '#app'
 
 import {line} from '#flights/shared.ts'
-import {dayTimeline} from '#home/web.ts'
+import {dayBlock} from '#home/web.ts'
 import {ticketBlock} from '#tickets/web.ts'
 
 function unavailable(read: PaneRead, content: () => View.Input<never> = Function.constUndefined) {
@@ -78,13 +78,15 @@ export function detail(h: WebHost, screen: TripsScreen) {
 			)
 			return {
 				content: () => [
-					Block(h, {key: `day:${found.id}`}).children(
-						dayTimeline(h, Array.map(found.board.entries, Struct.get('leg')), {
+					dayBlock(
+						h,
+						{id: found.id, legs: Array.map(found.board.entries, Struct.get('leg'))},
+						{
 							expanded: screen.expandedStops,
 							// A day of one leg deletes it from the bar alone; a day of several gives each its own.
 							...(Option.isSome(live) && found.board.entries.length > 1 && {onDelete: screen.legAction}),
 							onToggleStops: screen.toggleStops
-						})
+						}
 					),
 					Array.isReadonlyArrayNonEmpty(facts) &&
 						Section(h, {body: Facts(h, 'facts', facts), key: 'facts', label: 'Booking'}),

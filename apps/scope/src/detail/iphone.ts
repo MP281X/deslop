@@ -1,8 +1,8 @@
-import {Array, Duration, Number, Function, Option, Predicate, String} from 'effect'
+import {Array, Duration, Number, Function, Option, Predicate, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {NOT_FOUND} from '@deslop/components/format'
+import {NOT_FOUND, countFormat, durationOf} from '@deslop/components/format'
 import {iconModifiers} from '@deslop/components/native/commands'
 import {MirrorChart, historyTicks} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
@@ -17,9 +17,20 @@ import {iphonePalettes} from '@deslop/components/tokens'
 import type {ScopeScreen} from '#app'
 import {appPageOf} from '#reads'
 
-import {SLOTS} from '#activity/contract.ts'
+import {SLOTS, type Hour} from '#activity/contract.ts'
 import {appTile} from '#activity/iphone.ts'
-import {appTitle, durationPoints, STATE_INFO, type HistoryRow, ALL_APPS} from '#activity/shared.ts'
+import {
+	appFigures,
+	appTitle,
+	durationPoints,
+	figuresLine,
+	operationFigures,
+	FIGURE_WORDS,
+	STATE_INFO,
+	type Figures,
+	type HistoryRow,
+	ALL_APPS
+} from '#activity/shared.ts'
 import {operationLine} from '#directory/screen.ts'
 import {logRow} from '#list/iphone.ts'
 import {parentSearch} from '#operations/screen.ts'
@@ -218,8 +229,93 @@ function waterfall(screen: ScopeScreen, theme: Theme, ready: Ready) {
 	})
 }
 
-// An app or operation over the hour: its name on one line, what needs a look under it in the state's ink, and its runs on the shared axis under that, every chart as wide as the others.
-function historyRow(item: HistoryRow, theme: Theme) {
+// An app's hour in three figures, calls, p95 and failures, each over its minutes, as the web's strip draws them.
+function figureBand(theme: Theme, figures: Figures) {
+	const palette = iphonePalettes[theme.scheme]
+	const failedInk = figures.failed > 0 ? [Modifier.cases.foregroundStyle.make({style: palette.error})] : []
+	const tiles = [
+		{
+			color: palette.progress,
+			label: FIGURE_WORDS.calls,
+			points: figures.minutes.calls,
+			value: countFormat.format(figures.calls)
+		},
+		{
+			color: palette.progress,
+			label: FIGURE_WORDS.p95,
+			points: figures.minutes.p95,
+			value: Option.match(figures.p95, {onNone: Function.constant('—'), onSome: durationOf})
+		},
+		{
+			color: palette.error,
+			label: FIGURE_WORDS.failed,
+			points: figures.minutes.failed,
+			value: countFormat.format(figures.failed)
+		}
+	]
+	return system
+		.Stack<never>()
+		.key('figures')
+		.prop('alignment', 'top')
+		.prop('spacing', 12)
+		.prop('modifiers', [NO_SEPARATOR])
+		.children(
+			Array.map(tiles, tile =>
+				system
+					.Column<never>()
+					.key(tile.label)
+					.prop('alignment', 'leading')
+					.prop('spacing', 2)
+					.prop('modifiers', [
+						Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
+						Modifier.cases.accessibilityElement.make({children: 'ignore'}),
+						Modifier.cases.accessibilityLabel.make({label: `${tile.label} ${tile.value}`})
+					])
+					.children(
+						system
+							.Text<never>()
+							.prop('text', tile.label)
+							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')}), SECONDARY]),
+						system
+							.Text<never>()
+							.prop('text', tile.value)
+							.prop('modifiers', [
+								Modifier.cases.font.make({
+									design: Option.some('monospaced'),
+									textStyle: Option.some('title3'),
+									weight: Option.some('semibold')
+								}),
+								Modifier.cases.lineLimit.make({limit: 1}),
+								...(tile.label === FIGURE_WORDS.failed ? failedInk : [])
+							]),
+						MirrorChart<never>({
+							down: [],
+							history: true,
+							readouts: [],
+							slots: SLOTS,
+							span: 'hour',
+							ticks: [],
+							// Each minute against the busiest one.
+							up: Array.flatMap(tile.points, (point, x) =>
+								pipe(
+									point,
+									Option.filter(value => value > 0),
+									Option.map(value => ({
+										color: tile.color,
+										x,
+										y: value / Array.reduce(Array.getSomes(tile.points), 1, Number.max)
+									})),
+									Option.toArray
+								)
+							)
+						}).prop('modifiers', [Modifier.cases.frame.make({height: Option.some(24)})])
+					)
+			)
+		)
+}
+
+// An app or operation over the hour: its name on one line, what needs a look under it in the state's ink, else its calls and p95, and its runs on the shared axis under that, every chart as wide as the others.
+function historyRow(item: HistoryRow, theme: Theme, hour: Option.Option<Hour>) {
 	const palette = iphonePalettes[theme.scheme]
 	const state = STATE_INFO[item.state]
 	const flagged = state.tone !== 'healthy' && state.tone !== 'inactive'
@@ -241,7 +337,24 @@ function historyRow(item: HistoryRow, theme: Theme) {
 		label: item.label,
 		mark: String.startsWith(item.id, 'app:') ? appTile(system, theme.scheme, item.app) : undefined,
 		name: item.name,
-		subtitle: flagged ? state.label : undefined,
+		subtitle: flagged
+			? state.label
+			: pipe(
+					hour,
+					Option.flatMap(found =>
+						Predicate.hasProperty(item, 'key')
+							? pipe(
+									Array.findFirst(found.apps, app => app.name === item.app),
+									Option.flatMap(app =>
+										Array.findFirst(app.operations, op => op.name === item.key.name && op.runtime === item.key.runtime)
+									),
+									Option.map(op => operationFigures(found, op))
+								)
+							: appFigures(found, item.app)
+					),
+					Option.map(figuresLine),
+					Option.getOrUndefined
+				),
 		subtitleColor: flagged ? palette[state.tone] : undefined
 	})
 }
@@ -249,9 +362,16 @@ function historyRow(item: HistoryRow, theme: Theme) {
 function timeline(screen: ScopeScreen, theme: Theme) {
 	const rows: readonly HistoryRow[] = screen.history?.rows ?? []
 	const midpoint = screen.history?.midpoint ?? ''
+	const hour = Option.fromUndefinedOr(screen.hour.data)
+	const band = pipe(
+		Option.all({app: Option.fromUndefinedOr(screen.appPage), hour}),
+		Option.flatMap(found => appFigures(found.hour, found.app)),
+		Option.map(figures => section<never>(system, 'figures', '', figureBand(theme, figures)))
+	)
 	return list<never>(system, {
 		key: 'history',
 		rows: [
+			...Option.toArray(band),
 			// A replayed incident's hour, and the way back to the live one.
 			!screen.hour.live &&
 				fact<never>(system, theme, {
@@ -266,7 +386,7 @@ function timeline(screen: ScopeScreen, theme: Theme) {
 			Array.isReadonlyArrayEmpty(rows)
 				? listMessage<never>(system, {symbol: 'list.bullet', title: TRACE_WORDS.noRuns('1h')})
 				: section<never>(system, 'history', '', [
-						...Array.map(rows, item => historyRow(item, theme)),
+						...Array.map(rows, item => historyRow(item, theme, hour)),
 						// The hour's clock under every chart, once, and the duration the dashed midline marks.
 						system
 							.Column<never>()

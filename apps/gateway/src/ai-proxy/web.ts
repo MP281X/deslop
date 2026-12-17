@@ -42,21 +42,29 @@ function replaceButton(h: WebHost, screen: ListedScreen, row: FixedKeyRow, optio
 		.children(words.submit)
 }
 
-// The three providers, each with its masked key and why the provider refused it; the row opens the key and replaces it from its own button.
-export function keysTable(h: WebHost, screen: ListedScreen, link: (pane: Pane) => ReturnType<typeof RowTarget<never>>) {
+// The three providers, each with its masked key and why the provider refused it; on the page the row opens the key and replaces it from its own button. An MCP view passes the rows alone and draws them read-only.
+export function keysTable(
+	h: WebHost,
+	rows: readonly FixedKeyRow[],
+	options: {readonly link?: (pane: Pane) => ReturnType<typeof RowTarget<never>>; readonly screen?: ListedScreen} = {}
+) {
 	return Table(h, {
 		columns: [COLUMNS.provider, COLUMNS.key, COLUMNS.action],
 		key: 'keys',
 		label: SECTION_TITLES.keys,
-		rows: Array.map(screen.keys.rows, row =>
+		rows: Array.map(rows, row =>
 			TableRow(h, {key: row.provider}).children(
 				Cell(h, COLUMNS.provider, {name: true}).children(
 					Mark(h, {brand: row.provider}),
-					link(Pane.cases.Key.make({provider: row.provider})).children(row.name),
+					Predicate.isUndefined(options.link)
+						? Text(h, {text: row.name})
+						: options.link(Pane.cases.Key.make({provider: row.provider})).children(row.name),
 					Option.getOrUndefined(Option.map(row.problem, text => Chip(h, {label: text, tone: 'error'})))
 				),
 				Cell(h, COLUMNS.key, {code: true}).children(Text(h, {text: row.masked})),
-				Cell(h, COLUMNS.action).children(replaceButton(h, screen, row, {variant: 'default'}))
+				Cell(h, COLUMNS.action).children(
+					Predicate.isNotUndefined(options.screen) && replaceButton(h, options.screen, row, {variant: 'default'})
+				)
 			)
 		)
 	})

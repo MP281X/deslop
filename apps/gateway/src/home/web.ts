@@ -12,7 +12,7 @@ import {Block, BlockLabel, Facts} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import type {BackOptions, NavPage, PaneOptions} from '@deslop/components/web/shell'
+import type {BackOptions, HomeOptions, NavPage, PaneOptions} from '@deslop/components/web/shell'
 import {Avatar, Mark} from '@deslop/components/web/status'
 import {Cell, Meta, RowTarget, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions, Target} from '@deslop/components/web/table'
@@ -62,26 +62,34 @@ const PERSON = {
 	seen: {end: true, label: 'Active', optional: true, width: 'max-content'}
 } satisfies Record<string, ColumnOptions>
 
-// Gateway's own pages in the sidebar; People counts the sign-ins waiting for an answer.
-export function pages(screen: ListedScreen) {
-	return Array.map(
-		sections({admin: screen.kind === 'directory'}),
-		section =>
-			({
-				count:
-					section === 'people' && Array.isReadonlyArrayNonEmpty(screen.waiting)
-						? Option.some(screen.waiting.length)
-						: Option.none(),
-				current: screen.section === section,
-				href: GatewayRoute.Home.href({search: {section: Option.some(section)}}),
-				label: SECTION_TITLES[section],
-				mark: Option.none(),
-				press: Option.some((el, event) => screen.directory.open(el, event, section)),
-				section: Option.none(),
-				share: Option.none(),
-				symbol: Option.some(SECTION_SYMBOLS[section])
-			}) satisfies NavPage
-	)
+// Gateway's own pages in the sidebar under its mark, which opens the landing, My sessions; People counts the sign-ins waiting for an answer.
+export function sidebar(screen: ListedScreen) {
+	return {
+		home: {
+			// The landing keeps its own row, which says it is current.
+			current: false,
+			href: GatewayRoute.Home.href({search: {}}),
+			press: (el, event) => screen.directory.open(el, event, 'sessions')
+		},
+		pages: Array.map(
+			sections({admin: screen.kind === 'directory'}),
+			section =>
+				({
+					count:
+						section === 'people' && Array.isReadonlyArrayNonEmpty(screen.waiting)
+							? Option.some(screen.waiting.length)
+							: Option.none(),
+					current: screen.section === section,
+					href: GatewayRoute.Home.href({search: {section: Option.some(section)}}),
+					label: SECTION_TITLES[section],
+					mark: Option.none(),
+					press: Option.some((el, event) => screen.directory.open(el, event, section)),
+					section: Option.none(),
+					share: Option.none(),
+					symbol: Option.some(SECTION_SYMBOLS[section])
+				}) satisfies NavPage
+		)
+	} satisfies {readonly home: HomeOptions; readonly pages: readonly NavPage[]}
 }
 
 // A row's link to its item open beside the list, which a plain click opens in place; the open one is current.
@@ -135,7 +143,13 @@ function personActions(h: WebHost, screen: ListedScreen, person: PersonRow, opti
 	return person.role === 'Member' && personAction(h, screen, person, 'remove', options)
 }
 
-function peopleGroup(h: WebHost, screen: ListedScreen, title: string, people: readonly PersonRow[]) {
+function peopleGroup(
+	h: WebHost,
+	title: string,
+	people: readonly PersonRow[],
+	options: {readonly screen?: ListedScreen}
+) {
+	const screen = options.screen
 	return (
 		Array.isReadonlyArrayNonEmpty(people) &&
 		TableGroup(h, {
@@ -143,14 +157,21 @@ function peopleGroup(h: WebHost, screen: ListedScreen, title: string, people: re
 			key: title,
 			// A person: the row opens their detail; a request is answered and a member removed from the row or the detail.
 			rows: Array.map(people, person =>
-				TableRow(h, {busy: Option.contains(screen.answering, person.id), key: person.id}).children(
+				TableRow(h, {
+					busy: Predicate.isNotUndefined(screen) && Option.contains(screen.answering, person.id),
+					key: person.id
+				}).children(
 					Cell(h, PERSON.name, {name: true}).children(
 						Avatar(h, {initial: person.mark.initial, url: person.mark.url}),
-						rowLink(h, screen, Pane.cases.Person.make({id: person.id})).children(person.name),
+						Predicate.isUndefined(screen)
+							? Text(h, {text: person.name})
+							: rowLink(h, screen, Pane.cases.Person.make({id: person.id})).children(person.name),
 						Meta(h, personLine(person))
 					),
 					Cell(h, PERSON.seen).children(person.age),
-					Cell(h, PERSON.action).children(personActions(h, screen, person, {compact: true}))
+					Cell(h, PERSON.action).children(
+						Predicate.isNotUndefined(screen) && personActions(h, screen, person, {compact: true})
+					)
 				)
 			),
 			title
@@ -158,21 +179,30 @@ function peopleGroup(h: WebHost, screen: ListedScreen, title: string, people: re
 	)
 }
 
+// The sign-ins waiting, then everyone with access. On the page a row opens the person and answers from its own buttons; an MCP view passes the groups alone and draws them read-only.
+export function peopleTable(
+	h: WebHost,
+	people: {readonly members: readonly PersonRow[]; readonly waiting: readonly PersonRow[]},
+	options: {readonly screen?: ListedScreen} = {}
+) {
+	return Table(h, {
+		columns: [PERSON.name, PERSON.seen, PERSON.action],
+		groups: [
+			peopleGroup(h, PEOPLE_GROUPS.waiting, people.waiting, options),
+			peopleGroup(h, PEOPLE_GROUPS.members, people.members, options)
+		],
+		key: 'people',
+		label: 'People'
+	})
+}
+
 // The open page's table: this person's browser sessions; the sign-ins waiting, then everyone with access; the AI keys; or the AI spend.
 export function sectionTable(h: WebHost, screen: ListedScreen) {
-	if (screen.section === 'keys') return keysTable(h, screen, pane => rowLink(h, screen, pane))
-	if (screen.section === 'usage') return usageTable(h, screen)
-	if (screen.section === 'people') {
-		return Table(h, {
-			columns: [PERSON.name, PERSON.seen, PERSON.action],
-			groups: [
-				peopleGroup(h, screen, PEOPLE_GROUPS.waiting, screen.waiting),
-				peopleGroup(h, screen, PEOPLE_GROUPS.members, screen.members)
-			],
-			key: 'people',
-			label: 'People'
-		})
+	if (screen.section === 'keys') {
+		return keysTable(h, screen.keys.rows, {link: pane => rowLink(h, screen, pane), screen})
 	}
+	if (screen.section === 'usage') return usageTable(h, screen)
+	if (screen.section === 'people') return peopleTable(h, screen, {screen})
 	const rows = Option.match(screen.home.board, {onNone: Array.empty<BoardRow>, onSome: Struct.get('rows')})
 	if (Array.isReadonlyArrayEmpty(rows)) return Empty(h, {symbol: 'globe', title: NO_SESSIONS})
 	return Table(h, {

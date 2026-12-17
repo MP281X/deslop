@@ -34,9 +34,10 @@ export function ProfileIcon<M>(h: WebHost<M>, name: IconName, size = 16) {
 	return Icon(h, WEB_SYMBOLS[name], size)
 }
 
+// A section of the profile, named for assistive technology only: its rows say what they are, so no label sits over them.
 function Section<M>(h: WebHost<M>, title: string, body: View.Input<M>) {
 	// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
-	return h.section.children(h.h2.children(title), body)
+	return h.section.attr('aria-label', title).children(body)
 }
 
 // A heading's details follow its title after a space, so assistive technology reads them apart.
@@ -45,22 +46,14 @@ function Heading<M>(h: WebHost<M>, title: string, details: string) {
 	return h.h3.children(title, ' ', h.span.children(details))
 }
 
-// A grouped row that opens in place: its name over its line and the system's disclosure, then what it holds.
+// A job or project, always whole: its name over its line, then what it holds.
 function Entry<M>(
 	h: WebHost<M>,
 	options: {readonly body: View.Input<M>; readonly key: string; readonly line: string; readonly name: string}
 ) {
 	// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
-	return h.details.key(options.key).children(
-		// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
-		h.summary.children(
-			Heading(h, options.name, options.line),
-			// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
-			h.span
-				// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
-				.class('portfolio-caret')
-				.children(ProfileIcon(h, 'caretDown'))
-		),
+	return h.article.key(options.key).children(
+		Heading(h, options.name, options.line),
 		// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 		h.div.children(options.body)
 	)
@@ -116,7 +109,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 						)
 					)
 			]),
-		// Each job is a row naming the company and role; it opens in place to its period and what was done there.
+		// Each job names the company and role over its period and what was done there.
 		experience: () =>
 			Section(
 				h,
@@ -176,7 +169,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 						)
 					)
 			),
-		// Each project is a row naming it and what it is; it opens in place to its description, its stack and its source.
+		// Each project names itself and what it is over its description, its stack and its source.
 		projects: () =>
 			Section(
 				h,

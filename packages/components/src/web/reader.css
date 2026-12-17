@@ -65,6 +65,11 @@
 	outline-offset: -2px;
 }
 
+/* Focus the reader was handed as it opened draws no ring over the pages; the first key pressed in it, or focus arriving by Tab, draws it. */
+.ui-reader-page[data-handed]:focus-visible {
+	outline: none;
+}
+
 /* The strip scrolls right to left and snaps, a slot to a page or spread. */
 .ui-strip {
 	display: flex;

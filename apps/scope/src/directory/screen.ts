@@ -1,6 +1,6 @@
 import {Array, DateTime, Function, Option, Order, String, Struct, pipe} from 'effect'
 
-import {agoOf, inZone} from '@deslop/components/format'
+import {agoOf, durationOf, inZone} from '@deslop/components/format'
 
 import type {ListOverview, Search} from '#reads'
 import {ScopeRoute} from '#reads'
@@ -10,6 +10,7 @@ import {metricSearch} from '#metrics/screen.ts'
 import {SIDES, appSearch, logSearch, overviewSearch, select, traceSearch} from '#operations/screen.ts'
 import type {ActiveOperation} from '#operations/screen.ts'
 import {OperationKey, type AppName, type OperationState, type SpanId, type TraceId} from '#telemetry/contract.ts'
+import {failureWords} from '#telemetry/screen.ts'
 import {OPERATION_STATE_RANK} from '#telemetry/shared.ts'
 
 // The opened operation's heading over its runs: its app, name and runtime.
@@ -103,7 +104,10 @@ export function problemsOf(overview: Option.Option<ListOverview>, now: DateTime.
 		Array.map(found => ({
 			age: agoOf(found.trace.start, now),
 			app: appTitle(found.app),
-			cause: Array.join([found.failure.span, ...Option.toArray(found.failure.error)], ' · '),
+			appName: found.app,
+			cause: Array.join([found.failure.span, ...Option.toArray(Option.map(found.failure.error, failureWords))], ' · '),
+			// How long the failed run took, as the home's row ends.
+			duration: durationOf(found.trace.duration),
 			id: `problem:${found.trace.id}`,
 			name: found.operation.name,
 			state: STATE_INFO[found.operation.state],

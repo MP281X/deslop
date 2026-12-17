@@ -83,6 +83,14 @@ def system_css():
     keyframes = "".join(re.findall(r"@keyframes [\w-]+ \{(?:[^{}]|\{[^{}]*\})*\}", text))
     text = re.sub(r"@keyframes [\w-]+ \{(?:[^{}]|\{[^{}]*\})*\}", "", text)
     text = re.sub(r"(?::where\(:root\)|:root|html\[data-design='house'\])", ":scope", text)
+    # A mock's viewport is its frame, so a sheet's viewport units, such as a menu's 40dvh, measure the frame's height cap and the drawn width instead; the preview refuses the page's own viewport units.
+    text = re.sub(
+        r"(\d+(?:\.\d+)?)[dls]?v(h|w|min|max)\b",
+        lambda found: f"calc({found[1]} * {'100%' if found[2] == 'w' else 'var(--h)'} / 100)",
+        text,
+    )
+    if re.search(r"\d[dls]?v(?:h|w|min|max)\b", text):
+        raise SystemExit("A design-system sheet still uses a viewport unit")
     return keyframes + "\n@scope (.draw) {\n" + text + "}\n"
 
 

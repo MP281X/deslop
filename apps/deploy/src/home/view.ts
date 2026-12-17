@@ -3,17 +3,28 @@ import {Array, Option, Predicate} from 'effect'
 import {momentLabel} from '@deslop/components/board'
 import {STATUS, percentOf} from '@deslop/components/format'
 import {Spark} from '@deslop/components/web/chart'
-import {IconButton} from '@deslop/components/web/controls'
 import {Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Chip} from '@deslop/components/web/status'
-import {Cell, Ends, Meta, RowExternal, RowTarget, SortButton, Table, TableRow, Text} from '@deslop/components/web/table'
+import {
+	Cell,
+	Ends,
+	Meta,
+	RowExternal,
+	RowFold,
+	RowFoldGap,
+	RowTarget,
+	SortButton,
+	Table,
+	TableRow,
+	Text
+} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {DeployScreen} from '#app'
 import {HOUR} from '#reads'
 
-import {LABEL, peakSlot, peakTone, restartsLine, saysState, sortLabel, subtree, trackAxis} from './screen.ts'
+import {LABEL, PREVIEW, peakSlot, peakTone, restartsLine, saysState, sortLabel, subtree, trackAxis} from './screen.ts'
 import type {Metric, Series} from './screen.ts'
 
 import {rowLabel} from '#inventory/screen.ts'
@@ -23,6 +34,7 @@ import type {Board} from '#machine/screen.ts'
 import {opening} from '#machine/web.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 import {PAGES} from '#workspace/screen.ts'
+import type {screenOf} from '#workspace/screen.ts'
 
 const COLUMNS = {
 	cpu: {label: LABEL.cpu, optional: true, width: 'minmax(64px, 160px)'},
@@ -32,6 +44,13 @@ const COLUMNS = {
 } satisfies Record<string, ColumnOptions>
 
 type App = DeployScreen['list'][number]
+
+// The Apps table's screen model, with the page's handlers where it can be pressed. An MCP view passes the model alone and draws the same rows, read-only.
+export type AppsTableOptions = ReturnType<typeof screenOf> & {
+	readonly order?: DeployScreen['order']
+	readonly selection?: DeployScreen['selection']
+	readonly sort: DeployScreen['sort']
+}
 
 // What a spark of `name`'s readings says: its peak and when, or that it was idle or not read.
 function sparkLabel(
@@ -84,7 +103,8 @@ function usage(
 }
 
 // A metric's header: its name, which sorts the rows by its peak, the arrow saying which way.
-function sortHead(h: WebHost, screen: DeployScreen, metric: Metric) {
+function sortHead(h: WebHost, screen: AppsTableOptions, metric: Metric) {
+	if (Predicate.isUndefined(screen.order)) return COLUMNS[metric].label
 	const sorted = Option.filter(screen.sort, current => current.metric === metric)
 	const label = sortLabel(sorted, metric)
 	return screen.order(SortButton(h, {column: COLUMNS[metric].label, label, sorted}), 'click', metric)
@@ -93,7 +113,7 @@ function sortHead(h: WebHost, screen: DeployScreen, metric: Metric) {
 // One app's row: its mark, name and restarts, its state where it needs attention, and its last-hour CPU and RAM. The row opens the app's detail.
 function appRow(
 	h: WebHost,
-	screen: DeployScreen,
+	screen: AppsTableOptions,
 	app: App,
 	usageCells: Option.Option<readonly [ReturnType<typeof usage>, ReturnType<typeof usage>]>
 ) {
@@ -109,15 +129,18 @@ function appRow(
 	const name = app.page === 'previews' ? preview : internal
 	const restarts = restartsLine(app.restarts)
 	const cells = Option.getOrUndefined(usageCells)
+	const stateTone = app.status.tone === 'healthy' ? undefined : app.status.tone
 	return TableRow(h, {key: app.id}).children(
 		Cell(h, COLUMNS.name, {name: true}).children(
 			cover(h, app.item),
 			name,
 			Predicate.isNotUndefined(restarts) && Meta(h, restarts)
 		),
+		// A preview says it is one in place of a state that needs no look, as on the iPhone.
 		Cell(h, COLUMNS.status).children(
-			saysState(app) &&
-				Chip(h, {label: app.trailing, tone: app.status.tone === 'healthy' ? undefined : app.status.tone})
+			app.page === 'previews' && app.status.tone === 'healthy'
+				? Chip(h, {label: PREVIEW})
+				: saysState(app) && Chip(h, {label: app.trailing, tone: stateTone})
 		),
 		Predicate.isNotUndefined(cells) && [
 			Cell(h, COLUMNS.cpu).key('cpu').children(cells[0]),
@@ -127,7 +150,7 @@ function appRow(
 }
 
 // The Apps page: every workload with its last-hour CPU and RAM, sortable by either peak, then the listeners. Other pages list their items and states.
-export function appsTable(h: WebHost, screen: DeployScreen) {
+export function appsTable(h: WebHost, screen: AppsTableOptions) {
 	const machine = Option.getOrUndefined(screen.machine)
 	if (screen.page !== 'apps') {
 		return Table(h, {
@@ -168,7 +191,8 @@ export function appsTable(h: WebHost, screen: DeployScreen) {
 					] as const)
 				)
 			),
-			...Array.map(screen.simple, app => appRow(h, screen, app, Option.none()))
+			...Array.map(screen.simple, app => appRow(h, screen, app, Option.none())),
+			...Array.map(screen.previews, app => appRow(h, screen, app, Option.none()))
 		]
 	})
 }
@@ -197,18 +221,18 @@ export function processTree(h: WebHost, screen: DeployScreen) {
 			rows: Array.map(processes.rows, entry =>
 				TableRow(h, {key: entry.row.key}).children(
 					Cell(h, PROCESS_COLUMNS.name, {depth: entry.depth, name: true}).children(
-						Option.getOrUndefined(
-							Option.map(entry.toggle, key =>
+						Option.match(entry.toggle, {
+							onNone: () => RowFoldGap(h),
+							onSome: key =>
 								screen.toggleRoot(
-									IconButton(h, {
-										label: `${entry.expanded ? 'Collapse' : 'Expand'} ${entry.title}`,
-										symbol: entry.expanded ? 'chevron.down' : 'chevron.right'
-									}).attr('aria-expanded', entry.expanded ? 'true' : 'false'),
+									RowFold(h, {
+										expanded: entry.expanded,
+										label: `${entry.expanded ? 'Collapse' : 'Expand'} ${entry.title}`
+									}),
 									'click',
 									key
 								)
-							)
-						),
+						}),
 						processCover(h, entry.row.label.name, entry.title),
 						Text(h, {ends: true, text: entry.title}),
 						entry.row.stopped && Meta(h, STATUS.stopped)
@@ -238,7 +262,7 @@ export function processTree(h: WebHost, screen: DeployScreen) {
 }
 
 // While history is read, the usage cells wait in place, so only a failed read puts a line above the table.
-export function emptyLine(h: WebHost, screen: DeployScreen) {
+export function emptyLine(h: WebHost, screen: AppsTableOptions) {
 	return [
 		screen.page === 'apps' &&
 			Option.isNone(screen.board) &&

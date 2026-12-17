@@ -94,10 +94,13 @@ function navItem<M>(h: Html.H<M>, page: NavPage) {
 		)
 }
 
-// The app's mark and name over its pages, grouped under their labels.
+// Where the app's mark and name lead: its home, such as Deploy's machine or Scope's All apps, opened in place on a plain click.
+export type HomeOptions = {readonly current: boolean; readonly href: string; readonly press: Press}
+
+// The app's mark and name over its pages, grouped under their labels; the mark and name open the app's home.
 function sidebar<M>(
 	h: Html.H<M>,
-	options: {readonly app: string; readonly name: string; readonly pages: readonly NavPage[]}
+	options: {readonly app: string; readonly home: HomeOptions; readonly name: string; readonly pages: readonly NavPage[]}
 ) {
 	return h.nav
 		.key('pages')
@@ -106,19 +109,26 @@ function sidebar<M>(
 		.attrs({'aria-label': options.name, id: PAGES, popover: 'auto'})
 		.children(
 			h.div.class('ui-head').children(
-				h.span
-					.class('ui-mark')
-					.attr('data-plain', '')
+				options.home
+					.press(RowLink(h, Option.some(options.home.href)), ROW_OPEN)
+					.key('home')
+					.class('ui-home')
+					.attrs({'aria-current': options.home.current ? 'page' : undefined, 'data-menu-item': ''})
 					.children(
-						h.img.attrs({
-							alt: '',
-							'data-pixel': '',
-							height: '20',
-							src: appIcons[options.app] ?? '/apple-touch-icon.png',
-							width: '20'
-						})
-					),
-				h.h2.children(options.name)
+						h.span
+							.class('ui-mark')
+							.attr('data-plain', '')
+							.children(
+								h.img.attrs({
+									alt: '',
+									'data-pixel': '',
+									height: '20',
+									src: appIcons[options.app] ?? '/apple-touch-icon.png',
+									width: '20'
+								})
+							),
+						h.h2.children(options.name)
+					)
 			),
 			h.div.class('ui-sidebar-body').children(
 				Array.flatMap(options.pages, (page, index) => [
@@ -282,28 +292,25 @@ export function Shell<M>(
 		// The app's name over its sidebar, such as Deploy.
 		readonly name: string
 		readonly notice?: string | undefined
-		// The app's own pages, in the sidebar. An app with a sidebar passes them even while they load, empty, so the sidebar holds its place and the columns never move when they land.
-		readonly pages?: readonly NavPage[] | undefined
 		readonly retry: Press
-		// The detail is what is read, such as an article or a trace, so it takes the width and the list keeps 360 px.
-		readonly wide?: boolean | undefined
+		// The app's own pages, in the sidebar, under its mark and name, which lead to its home. An app with a sidebar passes them even while they load, empty, so the sidebar holds its place and the columns never move when they land.
+		readonly sidebar?: {readonly home: HomeOptions; readonly pages: readonly NavPage[]} | undefined
 	}
 ) {
-	const pages = options.pages ?? []
 	const detailKey = options.detailKey ?? Option.none()
-	const hasPages = Predicate.isNotUndefined(options.pages)
+	const hasPages = Predicate.isNotUndefined(options.sidebar)
 	return h.main
 		.class('ui-shell')
 		.onMount(KeepPlace({}))
 		.attrs({
 			'data-app': options.app,
 			'data-beside': options.beside === true ? '' : undefined,
-			'data-detail': options.wide === true ? 'wide' : undefined,
 			'data-open': Option.isSome(options.back) ? Option.getOrElse(detailKey, Function.constant('')) : undefined,
 			hidden: options.hidden === true ? '' : undefined
 		})
 		.children(
-			hasPages && sidebar(h, {app: options.app, name: options.name, pages}),
+			Predicate.isNotUndefined(options.sidebar) &&
+				sidebar(h, {app: options.app, home: options.sidebar.home, name: options.name, pages: options.sidebar.pages}),
 			column(h, options.list, {
 				back: Option.none(),
 				contentKey: 'content',

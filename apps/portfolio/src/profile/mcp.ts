@@ -2,14 +2,11 @@ import {Array, Effect, Function, Schema, Struct} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {Icon} from '@deslop/components/web'
-import {LinkButton} from '@deslop/components/web/controls'
-import {Prose, ProseText, Section, Wrap} from '@deslop/components/web/detail'
-import type {WebHost} from '@deslop/components/web/page'
 import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 
 import {PROFILE} from './mcp-app.ts'
 import {ProfileScreen} from './shared.ts'
+import {ReadingSections} from './view.ts'
 
 // The public profile only: who, what they build, where they worked and how to reach them. The room's visitors never appear.
 export class Summary extends Schema.Class<Summary, {readonly brand: unique symbol}>('portfolio/Summary')({
@@ -45,41 +42,12 @@ const showProfile = Tool.make('show_profile', {
 
 export const profileTools = Toolkit.make(showProfile, resultView(showProfile, PROFILE))
 
-// A link out of the view, which the host opens.
-function external(h: WebHost, link: {readonly href: string; readonly name: string}) {
-	return LinkButton(h, {external: true, href: link.href, variant: 'ghost'})
-		.key(link.href)
-		.children(link.name, Icon(h, 'arrow.up.right', 14))
-}
-
-// The summary the model received: who, what they build and where they work now, then the public links.
-export function profileView(h: WebHost, profile: Summary) {
-	return [
-		Section(h, {
-			body: Prose(h).children(
-				ProseText(h, 'paragraph').children(profile.summary),
-				ProseText(h, 'paragraph').children(profile.current)
-			),
-			key: 'profile',
-			label: `${profile.name} · ${profile.title}`,
-			trailing: Wrap(h).children(
-				external(h, {href: new URL('/', profile.cv).href, name: 'Portfolio'}),
-				external(h, {href: profile.cv, name: 'CV'})
-			)
-		}),
-		Section(h, {
-			body: Wrap(h).children(Array.map(profile.projects, project => external(h, project))),
-			key: 'projects',
-			label: 'Projects'
-		})
-	]
-}
-
 export const profileToolHandlers = profileTools.toLayer(
 	Effect.succeed(
 		profileTools.of({
 			show_profile: () => Effect.succeed(Summary.profile),
-			show_profile_view: input => renderMcp(h => profileView(h, input.result))
+			// The view is the public page's own reading column, which draws the same profile the summary names.
+			show_profile_view: () => renderMcp(ReadingSections)
 		})
 	)
 )

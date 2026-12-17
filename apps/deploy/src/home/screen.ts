@@ -423,6 +423,9 @@ export function appLine(app: ReturnType<typeof listItem>, figures: Option.Option
 	)
 }
 
+// What marks a preview among the apps, in place of a state that needs no look.
+export const PREVIEW = 'preview'
+
 // The state a row shows in a chip, only when it needs a look: a state that isn't running as it should in its own words, or repeated restarts of one that runs. A job waiting for its next run says when as its value instead.
 export function chipOf(app: {
 	readonly item: {readonly kind: string}

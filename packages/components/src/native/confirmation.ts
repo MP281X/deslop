@@ -4,6 +4,7 @@ import {Modifier} from './modifiers.ts'
 import type {Leaf} from './pane.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
+import {SIGN_OUT_FAILED} from '#src/shared/components.ts'
 import type {FailureOptions, Press, SFSymbol} from '#src/shared/model.ts'
 
 // A failed action, as the system's alert over the whole screen in Liquid Glass: what failed as its title, the cause under it, OK, and Retry when asking again can help.
@@ -39,9 +40,7 @@ export function accountAlert<M>(
 	account: {readonly acknowledge: Press; readonly problem: Option.Option<string>}
 ) {
 	return Option.getOrUndefined(
-		Option.map(account.problem, cause =>
-			systemFailure<M>(ui, 'Couldn’t finish signing out', account.acknowledge, {cause})
-		)
+		Option.map(account.problem, cause => systemFailure<M>(ui, SIGN_OUT_FAILED, account.acknowledge, {cause}))
 	)
 }
 

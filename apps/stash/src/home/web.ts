@@ -2,9 +2,10 @@ import {Array, Function, Number, Option, Predicate} from 'effect'
 
 import {Mount} from 'effect/ui'
 
+import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
 import {noneFor} from '@deslop/components/format'
 import {shellProblem} from '@deslop/components/shell'
-import {accountNotice, webComponents} from '@deslop/components/web/components'
+import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {Button, Search, SearchInput, Toolbar} from '@deslop/components/web/controls'
 import {Dialog, Empty, Notice} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
@@ -17,6 +18,7 @@ import {Mark} from '@deslop/components/web/status'
 import {Cell, Matched, RowTarget, Table, TableGroup, TableRow} from '@deslop/components/web/table'
 
 import type {StashScreen} from '#app'
+import {StashRoute} from '#reads'
 
 import {Message, tagRowId} from './screen.ts'
 import {PAGES, SEARCHING, SEARCH_PROMPT} from './shared.ts'
@@ -34,6 +36,14 @@ type Results = Option.Option.Value<StashScreen['home']['results']>
 // Whether the detail shows `tag`'s rules by choice, which its sidebar page and row mark.
 function chosen(screen: StashScreen, tag: TagName) {
 	return Option.contains(screen.selection.id, tagRowId(tag))
+}
+
+// What the list says with no save to show: how to save the first, or that a search found none.
+export function noSaves(h: WebHost, query: Option.Option<string>) {
+	return Option.match(query, {
+		onNone: () => Empty(h, {symbol: 'arrow.down.circle', title: 'Drop a link or photo to save it.'}),
+		onSome: text => Empty(h, {symbol: 'magnifyingglass', title: noneFor('saves', text)})
+	})
 }
 
 // A search shows the tags it names, then the saves it finds, in place of the list.
@@ -68,7 +78,7 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 					TableGroup(h, {
 						count: results.rows.length,
 						key: 'saves',
-						rows: Array.map(results.rows, note => entry(h, screen, note)),
+						rows: Array.map(results.rows, note => entry(h, note, {screen})),
 						title: PAGES.saves
 					})
 			],
@@ -78,11 +88,9 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 		}),
 		!Predicate.isTagged(results.read, 'Failed') &&
 			(loading || nothing) &&
-			Empty(h, {
-				busy: loading,
-				symbol: 'magnifyingglass',
-				title: loading ? SEARCHING : noneFor('saves', screen.searchText)
-			})
+			(loading
+				? Empty(h, {busy: true, symbol: 'magnifyingglass', title: SEARCHING})
+				: noSaves(h, Option.some(screen.searchText)))
 	]
 }
 
@@ -109,18 +117,9 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					detailKey: screen.selection.id,
 					list: {
 						content: () => [
-							...Option.toArray(
-								Option.map(screen.actionProblem, problem =>
-									Notice(h, {
-										action: screen.dismissProblem(Button(h), 'click').children('Dismiss'),
-										text: problem,
-										tone: 'error'
-									}).key('problem')
-								)
-							),
-							empty && Empty(h, {symbol: 'arrow.down.circle', title: 'Drop a link or photo to save it.'}),
+							empty && noSaves(h, Option.none()),
 							...Option.match(screen.home.results, {
-								onNone: () => [saves(h, screen, 'saves', screen.home.saves())],
+								onNone: () => [saves(h, screen.home.saves(), {key: 'saves', screen})],
 								onSome: results => searchResults(h, screen, results)
 							})
 						],
@@ -152,24 +151,32 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					},
 					name: 'Stash',
 					notice: screen.saved,
-					// Every tag in the sidebar, busiest first, each with its count of saves and its share of the busiest; one press opens its rules beside the list.
-					pages: Array.map(
-						screen.tagItems,
-						(item, index) =>
-							({
-								count: Option.some(item.count),
-								current: chosen(screen, item.name),
-								href: tagHref(screen, item.name),
-								label: item.name,
-								mark: Option.none(),
-								press: Option.some((el, event) => screen.openTag(el, event, item.name)),
-								section: Option.liftPredicate(PAGES.tags, () => index === 0),
-								share: Option.liftPredicate(item.count / busiest, () => busiest > 0),
-								symbol: Option.none()
-							}) satisfies NavPage
-					),
 					retry: screen.retry,
-					wide: true
+					// Every tag in the sidebar under the app's mark, which opens the saves; busiest first, each with its count of saves and its share of the busiest; one press opens its rules beside the list.
+					sidebar: {
+						home: {
+							current: !Array.some(screen.tagItems, item => chosen(screen, item.name)),
+							href: StashRoute.print(
+								StashRoute.Home({search: {q: Option.none(), range: Option.none(), view: Option.none()}})
+							),
+							press: screen.openHome
+						},
+						pages: Array.map(
+							screen.tagItems,
+							(item, index) =>
+								({
+									count: Option.some(item.count),
+									current: chosen(screen, item.name),
+									href: tagHref(screen, item.name),
+									label: item.name,
+									mark: Option.none(),
+									press: Option.some((el, event) => screen.openTag(el, event, item.name)),
+									section: Option.liftPredicate(PAGES.tags, () => index === 0),
+									share: Option.liftPredicate(item.count / busiest, () => busiest > 0),
+									symbol: Option.none()
+								}) satisfies NavPage
+						)
+					}
 				}),
 				// Delete's question over the page, over the save's picture so the right one goes; closed, it stays drawn so it can fade out.
 				Dialog(
@@ -200,7 +207,13 @@ export function Stash(h: WebHost, screen: StashScreen) {
 							}) satisfies DialogOptions<never>
 					})
 				),
-				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
+				...Option.toArray(
+					Option.match(screen.actionProblem, {
+						onNone: () => accountNotice(h, screen.accountSignOut),
+						onSome: cause =>
+							Option.some(failureToast(h, failureAlert({cause, dismiss: screen.dismissProblem, title: ACTION_FAILED})))
+					})
+				)
 			)
 		},
 		onSome: Function.identity

@@ -72,78 +72,77 @@ function scopeTraces() {
 }
 
 const uuid = n => `0193f0c2-7a3b-7c1d-8e2f-${String(n).padStart(12, '0')}`
+const hoursAhead = hours => Date.now() + hours * 3_600_000
 
-const ITINERARY_SUMMARY = {
-	changed: [
-		{changes: ['Gate D12', 'Departs 10:40'], date: 'Fri 18 Dec', route: 'VCE → AMS'},
-		{changes: ['Cancelled'], date: 'Sun 20 Dec', route: 'AMS → CPH'}
-	],
-	coming: 4,
-	next: {date: 'Fri 18 Dec', departs: '09:55', mode: 'flight', route: 'VCE → AMS'}
+// A train leg tomorrow on the scratch board, so the itinerary draws the page's own day rail.
+const SCRATCH_LEG = '00000000-0000-4000-8000-00000000beef'
+const PLACES = {
+	milan: JSON.stringify({city: 'Milan', name: 'Milano Centrale', timeZone: 'Europe/Rome'}),
+	rome: JSON.stringify({city: 'Rome', name: 'Roma Termini', timeZone: 'Europe/Rome'})
 }
-const UNREADABLE_LEG = '00000000-0000-4000-8000-00000000dead'
-
-// Each view draws the model's result through its served `<tool>_view`: `args` calls the real tool on the scratch server, `result` stands in for what the model received where scratch data is empty, `then` taps a control after the first draw, and `breaks` writes the app's scratch database for the captures, such as a row its read cannot decode, and undoes it after.
-const VIEWS = [
-	{app: 'gateway', result: {people: 4, waiting: 1}, tool: 'list_people'},
+// Three scratch saves the notes view reads again by id: one ready with tags, one still reading, one failed with a long title.
+const NOTES = [
 	{
-		app: 'gateway',
-		name: 'people_rows',
-		result: {people: 1, waiting: 0},
-		then: '[data-call=people_rows]',
-		tool: 'list_people'
+		id: uuid(1),
+		saved: '2026-12-16T09:12:00Z',
+		status: 'ready',
+		summary: 'Two base colours and one accent, only on the primary action.',
+		tags: ['design', 'color'],
+		title: 'Picking a palette for a dense tool',
+		url: 'https://example.com/palette'
 	},
+	{
+		id: uuid(2),
+		saved: '2026-12-15T18:40:00Z',
+		status: 'organizing',
+		summary: '',
+		tags: [],
+		title: 'Counting clicks per journey',
+		url: 'https://example.com/clicks'
+	},
+	{
+		id: uuid(3),
+		saved: '2026-12-14T07:05:00Z',
+		status: 'failed',
+		summary: 'The page answered 403.',
+		tags: ['web'],
+		title: 'A very long title that has to wrap or truncate when the host gives the reply a phone-sized width',
+		url: null
+	}
+]
+const quoted = value => (value === null ? 'NULL' : `'${String(value).replaceAll("'", "''")}'`)
+const NOTE_IDS = NOTES.map(note => quoted(note.id)).join(', ')
+
+// Each view draws the model's result through its served `<tool>_view`, which mounts the page's own region: `args` calls the real tool on the scratch server, `result` stands in for what the model received, and `scratch` writes the app's scratch database for the captures, such as rows the view reads, and undoes it after.
+const VIEWS = [
+	{app: 'gateway', args: {}, tool: 'list_people'},
 	{app: 'deploy', args: {}, tool: 'list_apps'},
 	{app: 'deploy', args: {series: true}, tool: 'read_resource_history'},
 	{app: 'scope', args: {}, tool: 'search_traces'},
 	{app: 'scope', args: seed => ({id: seed.failed}), tool: 'show_trace'},
 	{app: 'scope', args: seed => ({id: seed.failed, spanId: seed.failing}), tool: 'trace_span'},
-	{app: 'trips', result: ITINERARY_SUMMARY, tool: 'show_itinerary'},
-	// A stored leg that no longer decodes fails the live read the press asks for, so the view draws why with Try again; the leg is removed after the captures.
 	{
 		app: 'trips',
-		breaks: {
-			apply: `INSERT INTO flights (id, airline, airlineCode, number, "from", "to", departs, arrives, live, travellers, mode) VALUES ('${UNREADABLE_LEG}', 'Scratch Air', 'SA', '999', 'not a place', 'not a place', 0, 0, NULL, '[]', 'flight')`,
-			undo: `DELETE FROM flights WHERE id = '${UNREADABLE_LEG}'`
+		args: {},
+		scratch: {
+			apply: `INSERT INTO flights (id, airline, airlineCode, number, "from", "to", departs, arrives, live, travellers, mode) VALUES ('${SCRATCH_LEG}', 'Frecciarossa', 'FR', '9515', ${quoted(PLACES.milan)}, ${quoted(PLACES.rome)}, ${hoursAhead(20)}, ${hoursAhead(23)}, NULL, '[]', 'train')`,
+			undo: `DELETE FROM flights WHERE id = '${SCRATCH_LEG}'`
 		},
-		name: 'itinerary_failed',
-		result: ITINERARY_SUMMARY,
-		then: '[data-call=itinerary_legs]',
 		tool: 'show_itinerary'
 	},
 	{
 		app: 'stash',
-		result: {
-			notes: [
-				{
-					id: uuid(1),
-					saved: '2026-12-16T09:12:00Z',
-					status: 'ready',
-					summary: 'Two base colours and one accent, only on the primary action.',
-					tags: ['design', 'color'],
-					title: 'Picking a palette for a dense tool',
-					url: 'https://example.com/palette'
-				},
-				{
-					id: uuid(2),
-					saved: '2026-12-15T18:40:00Z',
-					status: 'organizing',
-					summary: '',
-					tags: [],
-					title: 'Counting clicks per journey',
-					url: 'https://example.com/clicks'
-				},
-				{
-					id: uuid(3),
-					saved: '2026-12-14T07:05:00Z',
-					status: 'failed',
-					summary: 'The page answered 403.',
-					tags: ['web'],
-					title: 'A very long title that has to wrap or truncate when the host gives the reply a phone-sized width',
-					url: null
-				}
-			],
-			total: 3
+		result: {notes: NOTES, total: NOTES.length},
+		scratch: {
+			apply: [
+				`INSERT INTO notes (id, createdAt, requester, source, status, title, summary, text, content, url, issue) VALUES ${NOTES.map(
+					note =>
+						`(${quoted(note.id)}, ${Date.parse(note.saved)}, 'scratch', 'Website', ${quoted(note.status)}, ${quoted(note.title)}, ${quoted(note.summary)}, '', '', ${quoted(note.url)}, ${note.status === 'failed' ? quoted('The link answered with status 403.') : 'NULL'})`
+				).join(', ')}`,
+				`INSERT OR IGNORE INTO tags (name) VALUES ('design'), ('color'), ('web')`,
+				`INSERT INTO note_tags (noteId, tag, position) VALUES (${quoted(uuid(1))}, 'design', 0), (${quoted(uuid(1))}, 'color', 1), (${quoted(uuid(3))}, 'web', 0)`
+			].join(';\n'),
+			undo: `DELETE FROM note_tags WHERE noteId IN (${NOTE_IDS}); DELETE FROM notes WHERE id IN (${NOTE_IDS})`
 		},
 		tool: 'search_notes'
 	},
@@ -502,13 +501,7 @@ async function load(browser, base, view, theme, width) {
 	await browser.page('Page.navigate', {
 		url: `${base}/host?view=${encodeURIComponent(viewName(view))}&theme=${theme}&width=${width}`
 	})
-	let state = await settled(browser)
-	if (view.then) {
-		await evaluate(browser, `document.querySelector(${JSON.stringify(view.then)}).click()`, state.world)
-		await sleep(1500)
-		state = await settled(browser)
-	}
-	return state
+	return settled(browser)
 }
 
 async function capture(browser, file, width, height) {
@@ -599,12 +592,14 @@ async function main() {
 	const profile = mkdtempSync(join(tmpdir(), 'mcp-views-browser-'))
 	let browser
 	let http
-	// The scratch row a view breaks on purpose, put back however the run ends, an interrupt included.
-	let broken
+	// The scratch rows the views write, taken out however the run ends, an interrupt included.
+	let written = []
 	const mend = () => {
-		broken?.database.exec(broken.undo)
-		broken?.database.close()
-		broken = undefined
+		for (const each of written) {
+			each.database.exec(each.undo)
+			each.database.close()
+		}
+		written = []
 	}
 	const stop = () => {
 		mend()
@@ -638,6 +633,14 @@ async function main() {
 				if (!answer.result?.isError) break
 				await sleep(500)
 			}
+		}
+		// Each view's scratch rows land before any tool reads them, so a real tool's answer and its view agree.
+		for (const view of views.filter(each => each.scratch)) {
+			const database = new DatabaseSync(join(root, '.deslop', view.app, 'data.sqlite'))
+			written.push({database, undo: view.scratch.undo})
+			// Rows an earlier run left behind are cleared first, so the write applies again.
+			database.exec(view.scratch.undo)
+			database.exec(view.scratch.apply)
 		}
 		const scenarios = new Map()
 		for (const view of views) {
@@ -681,24 +684,14 @@ async function main() {
 		browser = await openBrowser(profile)
 		const report = []
 		for (const view of views) {
-			try {
-				if (view.breaks) {
-					broken = {database: new DatabaseSync(join(root, '.deslop', view.app, 'data.sqlite')), undo: view.breaks.undo}
-					// A row an earlier run left behind is cleared first, so the break applies again.
-					broken.database.exec(view.breaks.undo)
-					broken.database.exec(view.breaks.apply)
+			for (const theme of THEMES) {
+				for (const [size, width] of Object.entries(WIDTHS)) {
+					const state = await load(browser, base, view, theme, width)
+					const file = join(out, `${viewName(view)}-${size}-${theme}.png`)
+					await capture(browser, file, width, await hostHeight(browser))
+					report.push({file, fonts: [...new Set(state.fonts)], problem: state.problem || undefined})
+					console.log(`${file}${state.problem ? `  PROBLEM: ${state.problem}` : ''}`)
 				}
-				for (const theme of THEMES) {
-					for (const [size, width] of Object.entries(WIDTHS)) {
-						const state = await load(browser, base, view, theme, width)
-						const file = join(out, `${viewName(view)}-${size}-${theme}.png`)
-						await capture(browser, file, width, await hostHeight(browser))
-						report.push({file, fonts: [...new Set(state.fonts)], problem: state.problem || undefined})
-						console.log(`${file}${state.problem ? `  PROBLEM: ${state.problem}` : ''}`)
-					}
-				}
-			} finally {
-				mend()
 			}
 		}
 		const [clipApp, clipTool] = clipName.split('/')

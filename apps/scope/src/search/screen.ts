@@ -3,7 +3,7 @@ import {Array, Function, Option, Predicate, Schema, String, pipe} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
 
-import {noneFor, noneWithin, rangeLabel} from '@deslop/components/format'
+import {noneFor, noneOf, noneWithin, rangeLabel} from '@deslop/components/format'
 import {focusTarget, ownKey, pageKeys} from '@deslop/components/keys'
 import type {SymbolName, ToolbarOptions} from '@deslop/components/model'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -22,8 +22,8 @@ export const PLACEHOLDERS = {
 
 // What the operation, log and metric searches say in place of rows, the same on the web and the iPhone.
 export const SEARCH_WORDS = {
-	empty: 'Enter text to search logs',
-	noLogs: (query: string) => noneFor('logs', query),
+	// With no text the view lists the newest lines, so nothing there means none at all.
+	noLogs: (query: string) => (String.isEmpty(query) ? noneOf('logs') : noneFor('logs', query)),
 	noMetrics: (range: string) => noneWithin('metrics', rangeLabel(range)),
 	noMetricsFor: (query: string) => noneFor('metrics', query),
 	noOperationsFor: (query: string) => noneFor('operations', query),
@@ -173,11 +173,16 @@ export const SourceBrowser = Component.define({
 				}),
 			// A new app or time frame reads again, and what was read for another one is not shown meanwhile.
 			viewOf($.props.route.search) === 'logs' &&
-				String.isNonEmpty(text) &&
 				Subscription.make('Scope/SearchLogs', key, () =>
 					observeSearch(
 						ScopeReads.useSync(reads =>
-							reads.sourceLogs(SourceLogQuery.make({app: $.props.app, range: $.props.range, text}))
+							reads.sourceLogs(
+								SourceLogQuery.make({
+									app: $.props.app,
+									range: $.props.range,
+									text: Option.liftPredicate(text, String.isNonEmpty)
+								})
+							)
 						),
 						result => SearchMessage.Read({key, result})
 					)

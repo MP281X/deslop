@@ -5,32 +5,26 @@ import {
 	Effect,
 	Function,
 	HashMap,
-	Number,
 	Option,
 	Order,
 	Predicate,
 	Schema,
 	Stream,
-	String,
 	Tuple,
 	pipe
 } from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {Figure, noneYetOf} from '@deslop/components/format'
-import type {WebHost} from '@deslop/components/web/page'
-import {Chip, quantity} from '@deslop/components/web/status'
-import {Cell, Meta, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
-import type {ColumnOptions} from '@deslop/components/web/table'
 import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 
 import {
+	ChapterRow,
+	SeriesLatest,
 	ChapterNumber,
 	ProgressVersion,
 	ReadingSave,
 	ChaptersError,
-	Reading,
 	ReadingError,
 	ReadingIntent,
 	SERIES_NAMES,
@@ -43,31 +37,10 @@ import {
 	Position
 } from './contract.ts'
 import type {ChapterEntry, ChapterKey, ProgressPoint} from './contract.ts'
-import {LATEST} from './mcp-app.ts'
+import {LATEST, latestView} from './mcp-app.ts'
 import {Chapters} from './server.ts'
-import {CHAPTER_STATES, pageLine} from './shared.ts'
 
-const CHAPTER = {label: 'Chapter', width: 'minmax(0, 1fr)'} satisfies ColumnOptions
-const STATUS = {end: true, label: 'Status', width: 'max-content'} satisfies ColumnOptions
-
-// A chapter as the model and the page see it: no page or cover links, only where reading stands.
-export class ChapterRow extends Schema.Class<ChapterRow, {readonly brand: unique symbol}>('opm/ChapterRow')({
-	number: ChapterNumber,
-	page: Schema.Natural,
-	pages: Schema.Natural,
-	posted: Schema.OptionFromOptionalKey(Schema.String),
-	reading: Reading,
-	series: Series,
-	title: Schema.String
-}) {}
-
-export class SeriesLatest extends Schema.Class<SeriesLatest, {readonly brand: unique symbol}>('opm/SeriesLatest')({
-	latest: Schema.OptionFromOptionalKey(ChapterRow),
-	name: Schema.String,
-	newer: Schema.Natural,
-	resume: Schema.OptionFromOptionalKey(ChapterRow),
-	series: Series
-}) {}
+import {latestShelves} from '#library/screen.ts'
 
 export class MarkInput extends Schema.Class<MarkInput, {readonly brand: unique symbol}>('opm/MarkInput')({
 	number: ChapterNumber,
@@ -149,60 +122,6 @@ export function latestOf(rows: readonly ChapterRow[]) {
 	})
 }
 
-// A new release is marked, a part-read chapter shows how far, and a read one says so quietly.
-function chapterStatus(h: WebHost, chapter: ChapterRow, options: {readonly fresh: boolean}) {
-	if (chapter.reading === 'reading' && chapter.pages > 0) {
-		// A revision can drop pages past the saved one: the shelf then stands on the last.
-		const page = Number.min(Number.increment(chapter.page), chapter.pages)
-		return quantity(
-			h,
-			page / chapter.pages,
-			Figure.make({prefix: '', slot: 'none', unit: `of ${chapter.pages}`, value: `${page}`}),
-			{label: pageLine(page, chapter.pages), ring: true, tone: 'progress'}
-		)
-	}
-	if (options.fresh) return Chip(h, {label: CHAPTER_STATES.new.label, tone: CHAPTER_STATES.new.state})
-	return chapter.reading === 'read' ? Meta(h, CHAPTER_STATES.read.label) : undefined
-}
-
-// Each series' newest chapter and, where it differs, the one to pick up next, as the model received them.
-export function latestView(h: WebHost, series: readonly SeriesLatest[]) {
-	return Table(h, {
-		columns: [CHAPTER, STATUS],
-		groups: Array.map(series, shelf =>
-			TableGroup(h, {
-				key: shelf.series,
-				rows: Option.match(shelf.latest, {
-					onNone: () => [
-						TableRow(h, {key: 'none'}).children(Cell(h, CHAPTER).children(Meta(h, noneYetOf('chapters'))))
-					],
-					onSome: latest =>
-						Array.map(Array.getSomes([Option.some(latest), shelf.resume]), chapter => {
-							const title = `Chapter ${chapter.number}`
-							const named = String.isNonEmpty(chapter.title) && chapter.title !== title
-							const next = chapter !== latest && chapter.reading === 'unread'
-							return TableRow(h, {key: `${chapter.number}`}).children(
-								Cell(h, CHAPTER, {name: true}).children(
-									Text(h, {text: next ? `Next · ${title}` : title}),
-									named && Meta(h, chapter.title)
-								),
-								Cell(h, STATUS).children(
-									chapterStatus(h, chapter, {
-										fresh: chapter === latest && chapter.reading === 'unread' && shelf.newer > 0
-									})
-								)
-							)
-						})
-				}),
-				title: shelf.name
-			})
-		),
-		headless: true,
-		key: 'latest',
-		label: 'Latest chapters'
-	})
-}
-
 export const latestToolHandlers = latestTools.toLayer(
 	Effect.gen(function* () {
 		const chapters = yield* Chapters
@@ -227,7 +146,8 @@ export const latestToolHandlers = latestTools.toLayer(
 		const latest = Effect.map(snapshot, read => latestOf(chapterRows(read.entries, read.positions)))
 		return latestTools.of({
 			latest_chapters: () => Effect.map(latest, series => ({series})),
-			latest_chapters_view: input => renderMcp(h => latestView(h, input.result.series)),
+			latest_chapters_view: input =>
+				Effect.flatMap(DateTime.now, now => renderMcp(h => latestView(h, latestShelves(input.result.series, now)))),
 			// A mark is written once, against the version it read; a commit from another reader in between is reported, not overwritten.
 			mark_chapter: Effect.fnUntraced(function* (input) {
 				const read = yield* snapshot

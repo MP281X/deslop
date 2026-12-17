@@ -435,7 +435,8 @@ export class SourceLogQuery extends Schema.Class<SourceLogQuery, {readonly brand
 	// None searches every app.
 	app: Schema.OptionFromOptionalKey(AppName),
 	range: TimeFrame,
-	text: Schema.NonEmptyString
+	// None lists the newest lines, so an app's logs read without a search.
+	text: Schema.OptionFromOptionalKey(Schema.NonEmptyString)
 }) {}
 
 export class SourceLog extends Schema.Class<SourceLog, {readonly brand: unique symbol}>('scope/SourceLog')({

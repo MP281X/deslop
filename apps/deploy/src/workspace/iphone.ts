@@ -1,4 +1,4 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {Array, Function, Option} from 'effect'
 
 import {Control, accountMenu, signOutChoice, type ToolbarAction} from '@deslop/components/model'
 import {nativeComponents} from '@deslop/components/native/components'
@@ -62,32 +62,28 @@ function page(screen: DeployScreen, theme: Theme) {
 	} satisfies ColumnOptions<never>
 }
 
-// The page's list beside the chosen service, or folded the list with the service pushed over it; the machine's page has no rows to choose from, so it fills the window alone.
+// The page's list beside the chosen service, or folded the list with the service pushed over it; the home's rows that need a look open theirs the same way.
 export function Workspace(h: PhoneHost, screen: DeployScreen) {
 	return NativeTheme(h, theme => {
 		const ui = nativeComponents<never>(theme.scheme)
 		return Option.match(shellProblem(h, ui, screen), {
 			onNone: () =>
-				h.view.style(frame(theme.scheme)).children(
-					splitPane<never>(h, system, {
-						detail: {...detail(screen, theme), place: Option.getOrElse(screen.selection.id, () => screen.page)},
-						list: page(screen, theme),
-						presentation: accountAlert<never>(system, screen.accountSignOut),
-						retry: screen.retry,
-						search: {input: screen.search, prompt: screen.searchPrompt, query: screen.query},
-						single: screen.page === 'machine',
-						tabs: {
-							choose: screen.choose,
-							// Previews are rows of Apps on the iPhone, marked as previews.
-							items: pipe(
-								Page.literals,
-								Array.filter(id => id !== 'previews'),
-								Array.map(id => ({id, label: PAGES[id].label, symbol: PAGES[id].symbol}))
-							),
-							selected: screen.page
-						}
-					})
-				),
+				h.view
+					.style(frame(theme.scheme))
+					.children(
+						splitPane<never>(h, system, {
+							detail: {...detail(screen, theme), place: Option.getOrElse(screen.selection.id, () => screen.page)},
+							list: page(screen, theme),
+							presentation: accountAlert<never>(system, screen.accountSignOut),
+							retry: screen.retry,
+							search: {input: screen.search, prompt: screen.searchPrompt, query: screen.query},
+							tabs: {
+								choose: screen.choose,
+								items: Array.map(Page.literals, id => ({id, label: PAGES[id].label, symbol: PAGES[id].symbol})),
+								selected: screen.page
+							}
+						})
+					),
 			onSome: Function.identity
 		})
 	})

@@ -15,7 +15,8 @@ import {searchToolHandlers, searchTools} from '#search/handlers.ts'
 import {Search} from '#search/server.ts'
 import {scopeNotifications} from '#telemetry/notifications.ts'
 import {Telemetry} from '#telemetry/server.ts'
-import {traceAppHandlers, traceAppResource, traceAppTools} from '#traces/mcp-app.ts'
+import {traceAppResource} from '#traces/mcp-app.ts'
+import {traceAppHandlers, traceAppTools} from '#traces/mcp.ts'
 import icon from '#web/icon.svg'
 
 const toolkit = Toolkit.merge(searchTools, ingestionTools, metricTools, traceAppTools)

@@ -1,4 +1,4 @@
-import {Option} from 'effect'
+import {Option, Predicate} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -9,8 +9,9 @@ import {Icon} from './icon.ts'
 import {Page} from './shell.ts'
 import {ReadStatus} from './status.ts'
 
+import {SIGN_OUT_FAILED, failureAlert} from '#src/shared/components.ts'
 import type {Components, MessageKind} from '#src/shared/components.ts'
-import type {PaneLeaf, SymbolName} from '#src/shared/model.ts'
+import type {FailureAlertOptions, PaneLeaf, Press, SymbolName} from '#src/shared/model.ts'
 
 // Each whole-screen message's symbol.
 const MESSAGE_SYMBOLS = {
@@ -47,7 +48,24 @@ export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>
 	}
 }
 
-// A sign-out the server did not confirm can leave an admitted account usable; the web keeps the warning over the content as a toast, where the iPhone shows `accountAlert`.
-export function accountNotice<M>(h: Html.H<M>, notice: Option.Option<string>) {
-	return Option.map(notice, text => Toast(h, {text, tone: 'error'}))
+// A failed write, the one way every app's web says so: the iPhone's `failureAlert` as a toast at the page's foot, its title and cause in one line, OK to close it and Retry when asking again can help.
+export function failureToast<M>(h: Html.H<M>, alert: FailureAlertOptions) {
+	return Toast(h, {
+		action: [
+			alert.dismiss(Button(h), 'click').children('OK'),
+			Predicate.isNotUndefined(alert.failure.retry) && alert.failure.retry(Button(h), 'click').children('Retry')
+		],
+		text: `${alert.label}. ${alert.failure.cause}`,
+		tone: 'error'
+	})
+}
+
+// A sign-out the server did not confirm can leave an admitted account usable: the failed write's toast, where the iPhone shows `accountAlert`.
+export function accountNotice<M>(
+	h: Html.H<M>,
+	account: {readonly acknowledge: Press; readonly problem: Option.Option<string>}
+) {
+	return Option.map(account.problem, cause =>
+		failureToast(h, failureAlert({cause, dismiss: account.acknowledge, title: SIGN_OUT_FAILED}))
+	)
 }

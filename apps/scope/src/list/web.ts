@@ -1,8 +1,9 @@
-import {Array, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Order, Predicate, Record, String, Struct, pipe} from 'effect'
 
-import {inZone} from '@deslop/components/format'
+import {NEEDS_LOOK, countFormat, durationOf, inZone} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
-import {Axis, Spark} from '@deslop/components/web/chart'
+import {Spark} from '@deslop/components/web/chart'
+import {Block, Readouts} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -13,18 +14,39 @@ import type {ColumnOptions, Target} from '@deslop/components/web/table'
 
 import type {ScopeScreen} from '#app'
 
-import {SLOTS} from '#activity/contract.ts'
-import {STATE_INFO, appOperationHistories, appTitle, type HistoryRow} from '#activity/shared.ts'
+import {
+	ALL_APPS,
+	APPS,
+	FIGURE_WORDS,
+	STATE_INFO,
+	appFigures,
+	appTitle,
+	figuresLine,
+	operationFigures
+} from '#activity/shared.ts'
 import {appMark} from '#activity/web.ts'
 import {metricRows, failingName} from '#metrics/screen.ts'
 import {SEARCH_WORDS} from '#search/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
+import {OperationKey, type AppName} from '#telemetry/contract.ts'
+import {OPERATION_STATE_RANK} from '#telemetry/shared.ts'
 import {TRACE_WORDS} from '#traces/screen.ts'
 import {logTable} from '#traces/web.ts'
 
 const METRIC = {
 	name: {label: 'Metric', width: 'minmax(0, 1fr)'},
 	value: {end: true, label: 'Latest', width: 'max-content'}
+} satisfies Record<string, ColumnOptions>
+
+const HOME = {
+	name: {label: 'Name', width: 'minmax(0, 1fr)'},
+	value: {end: true, label: 'Status', width: 'max-content'}
+} satisfies Record<string, ColumnOptions>
+
+const OPERATION = {
+	calls: {end: true, label: 'Calls', width: 'max-content'},
+	name: {label: 'Operation', width: 'minmax(0, 1fr)'},
+	p95: {end: true, label: 'p95', width: 'max-content'}
 } satisfies Record<string, ColumnOptions>
 
 const RUN = {
@@ -36,7 +58,6 @@ const RUN = {
 // What the log search found, newest first: an entry with a trace opens it; one without says all it has in its row.
 function logResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	const query = String.trim(filter.value)
-	if (String.isEmpty(query)) return Empty(h, {symbol: 'magnifyingglass', title: SEARCH_WORDS.empty})
 	if (Predicate.isNotUndefined(filter.problem)) return Empty(h, {title: filter.problem, tone: 'warning'})
 	if (filter.loading) return Empty(h, {busy: true, title: SEARCH_WORDS.searching})
 	if (Array.isReadonlyArrayEmpty(filter.rows)) return Empty(h, {title: SEARCH_WORDS.noLogs(query)})
@@ -63,7 +84,7 @@ function logResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 // The metrics the range holds, grouped by app, the failing ones first; a row opens its chart, facts and labels.
 function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	if (PaneRead.is('Loading')(screen.metricsRead)) return bones(h, 'metrics', 8)
-	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value)
+	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value, screen.directorySource)
 	if (Array.isReadonlyArrayEmpty(metrics)) {
 		return Empty(h, {
 			title: String.isEmpty(String.trim(filter.value))
@@ -112,93 +133,30 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	})
 }
 
-// A history's last hour as one spark per row: each minute's slowest run, its part over the usual in the warning hue, red where the row fails.
-function historySpark(h: WebHost, row: HistoryRow) {
-	const slots = Array.makeBy(SLOTS, slot => Array.findFirst(row.bars, bar => bar.at === slot))
-	return Spark(h, {
-		bars: true,
-		excess: Array.map(slots, found =>
-			pipe(
-				found,
-				Option.map(Struct.get('excess')),
-				Option.filter(value => value > 0)
-			)
-		),
-		label: row.label,
-		max: 1,
-		points: Array.map(slots, found => Option.map(found, Struct.get('base'))),
-		tall: true,
-		tone: row.state === 'failing' ? 'error' : undefined
-	})
+// What an operation's runs say when it has none in the range.
+export function noRuns(h: WebHost, range: string) {
+	return Empty(h, {symbol: 'list.bullet', title: TRACE_WORDS.noRuns(range)})
 }
 
-// The apps of the hour, or one app's operations, each with its state after its name where it needs attention and its minutes as a spark; a row opens the app or the operation.
-export function timeline(h: WebHost, screen: ScopeScreen) {
-	const app = Option.getOrUndefined(Option.map(screen.operationHeading, Struct.get('app'))) ?? screen.appPage
-	const history =
-		Predicate.isNotUndefined(app) && Predicate.isNotUndefined(screen.hour.data)
-			? appOperationHistories(screen.hour.data, app)
-			: screen.history
-	const rows: readonly HistoryRow[] = history?.rows ?? []
-	if (Array.isReadonlyArrayEmpty(rows)) {
-		return Empty(h, {symbol: 'waveform.path.ecg', title: TRACE_WORDS.noRuns('1h')})
-	}
-	const columns = {
-		history: {label: 'Last hour', width: 'minmax(96px, 1fr)'},
-		name: {label: Predicate.isUndefined(app) ? 'App' : 'Operation', width: 'minmax(0, 1fr)'}
-	} satisfies Record<string, ColumnOptions>
-	return Table(h, {
-		columns: [columns.name, columns.history],
-		head: [columns.name.label, Axis(h, history?.axis ?? [])],
-		key: Predicate.isUndefined(app) ? 'apps' : `operations:${app}`,
-		label: Predicate.isUndefined(app) ? 'Apps' : 'Operations',
-		rows: Array.map(rows, row => {
-			const state = STATE_INFO[row.state]
-			const target = Predicate.hasProperty(row, 'key')
-				? ({
-						current: Option.exists(
-							screen.operationHeading,
-							found =>
-								found.key.app === row.key.app &&
-								found.key.name === row.key.name &&
-								found.key.runtime === row.key.runtime
-						),
-						href: screen.links.operation(row.key),
-						open: link => screen.openOperation(link, ROW_OPEN, row.key)
-					} satisfies Target<never> & {readonly current: boolean})
-				: ({
-						current: false,
-						href: screen.links.app(row.app),
-						open: link => screen.openApp(link, ROW_OPEN, row.app)
-					} satisfies Target<never> & {readonly current: boolean})
-			return TableRow(h, {key: row.id}).children(
-				Cell(h, columns.name, {code: Predicate.isNotUndefined(app), name: true}).children(
-					Predicate.isUndefined(app) && appMark(h, row.app),
-					RowTarget(h, target, {current: target.current, label: row.label}).children(Text(h, {text: row.name})),
-					// A state that needs a look follows the name, as a failed run's does, so a narrow pane keeps it; healthy and quiet stay plain, as on the iPhone.
-					state.tone !== 'healthy' && state.tone !== 'inactive' && Chip(h, {label: state.label, tone: state.tone})
-				),
-				Cell(h, columns.history).children(historySpark(h, row))
-			)
-		})
-	})
-}
-
-// The open operation's runs, newest first: each names its failing span in red, its age, and its duration against the longest.
-export function runsTable(h: WebHost, screen: ScopeScreen) {
-	const longest = Array.reduce(screen.runs, 1, (most, item) => Number.max(most, item.ms))
+// The open operation's runs, newest first: each names its failing span in red, its age, and its duration against the longest. On the page a run opens its trace; an MCP view passes the runs alone and draws them read-only.
+export function runsTable(h: WebHost, runs: ScopeScreen['runs'], options: {readonly screen?: ScopeScreen} = {}) {
+	const longest = Array.reduce(runs, 1, (most, item) => Number.max(most, item.ms))
+	const screen = options.screen
 	return Table(h, {
 		columns: [RUN.name, RUN.age, RUN.duration],
 		key: 'runs',
 		label: 'Runs',
-		rows: Array.map(screen.runs, item =>
-			TableRow(h, {key: item.id}).children(
+		rows: Array.map(runs, item => {
+			const title = Text(h, {text: item.title, tone: item.state.tone === 'error' ? 'error' : undefined})
+			return TableRow(h, {key: item.id}).children(
 				Cell(h, RUN.name, {code: true, name: true}).children(
-					RowTarget(
-						h,
-						{href: screen.links.run(item.id), open: link => screen.selection.select(link, ROW_OPEN, item.id)},
-						{current: Option.contains(screen.route.search.trace, item.id), label: item.label}
-					).children(Text(h, {text: item.title, tone: item.state.tone === 'error' ? 'error' : undefined})),
+					Predicate.isUndefined(screen)
+						? title
+						: RowTarget(
+								h,
+								{href: screen.links.run(item.id), open: link => screen.selection.select(link, ROW_OPEN, item.id)},
+								{current: Option.contains(screen.route.search.trace, item.id), label: item.label}
+							).children(title),
 					// A failed run says so in words as well as red, so it stands out among runs of the same name.
 					item.state.tone === 'error' && Chip(h, {label: item.state.label, tone: 'error'})
 				),
@@ -207,14 +165,174 @@ export function runsTable(h: WebHost, screen: ScopeScreen) {
 					quantity(h, item.ms / longest, item.figure, item.state.tone === 'error' ? {tone: 'error'} : {})
 				)
 			)
-		)
+		})
 	})
 }
 
-// The list column's rows: the log search, the metrics, an operation's runs beside its trace, or the hour's timeline.
+// The home: what failed, worst first, each opening its trace with the failing span already open; then every app with its calls and p95, a row opening the app.
+export function homeRows(h: WebHost, screen: ScopeScreen) {
+	const hour = screen.hour.data
+	if (Predicate.isUndefined(hour) || screen.problemsLoading) return bones(h, 'home', 8)
+	const apps = screen.hour.overview?.rows ?? []
+	if (Array.isReadonlyArrayEmpty(apps) && Array.isReadonlyArrayEmpty(screen.problems)) {
+		return Empty(h, {symbol: 'waveform.path.ecg', title: TRACE_WORDS.noRuns('1h')})
+	}
+	return Table(h, {
+		columns: [HOME.name, HOME.value],
+		groups: [
+			Array.isReadonlyArrayNonEmpty(screen.problems) &&
+				TableGroup(h, {
+					count: screen.problems.length,
+					key: 'look',
+					rows: Array.map(screen.problems, problem =>
+						TableRow(h, {key: problem.id}).children(
+							Cell(h, HOME.name, {code: true, name: true}).children(
+								appMark(h, problem.appName),
+								RowTarget(
+									h,
+									{
+										href: screen.links.log(problem.trace, Option.none()),
+										open: link => screen.logTarget(link, ROW_OPEN, problem.trace, Option.none())
+									},
+									{
+										current: Option.contains(screen.route.search.trace, problem.trace),
+										label: `${problem.name}, ${problem.app}, ${problem.state.label}, ${problem.cause}, ${problem.duration}`
+									}
+								).children(Text(h, {text: problem.name, tone: 'error'})),
+								Meta(h, `${problem.app} · ${problem.cause}`)
+							),
+							Cell(h, HOME.value).children(problem.duration)
+						)
+					),
+					title: NEEDS_LOOK
+				}),
+			TableGroup(h, {
+				key: 'apps',
+				rows: Array.map(apps, row => {
+					const state = STATE_INFO[row.state]
+					return TableRow(h, {key: row.id}).children(
+						Cell(h, HOME.name, {name: true}).children(
+							appMark(h, row.app),
+							RowTarget(
+								h,
+								{href: screen.links.app(row.app), open: link => screen.openApp(link, ROW_OPEN, row.app)},
+								{label: row.label}
+							).children(Text(h, {text: row.name})),
+							...Option.toArray(Option.map(appFigures(hour, row.app), figures => Meta(h, figuresLine(figures))))
+						),
+						// A state that needs a look follows, as a failed run's does; healthy and quiet stay plain, as on the iPhone.
+						Cell(h, HOME.value).children(
+							state.tone !== 'healthy' && state.tone !== 'inactive' && Chip(h, {label: state.label, tone: state.tone})
+						)
+					)
+				}),
+				title: APPS
+			})
+		],
+		headless: true,
+		key: 'home',
+		label: ALL_APPS
+	})
+}
+
+// An app's hour in three figures over their minutes, calls, p95 and failures, then its operations with theirs; an operation opens its runs.
+export function appRows(h: WebHost, screen: ScopeScreen, app: AppName) {
+	const hour = screen.hour.data
+	if (Predicate.isUndefined(hour)) return bones(h, `app:${app}`, 6)
+	const operations = pipe(
+		hour.apps,
+		Array.findFirst(candidate => candidate.name === app),
+		Option.match({onNone: () => [], onSome: found => found.operations}),
+		Array.sortWith(operation => OPERATION_STATE_RANK[operation.state], Order.Number)
+	)
+	if (Array.isReadonlyArrayEmpty(operations)) {
+		return Empty(h, {symbol: 'waveform.path.ecg', title: TRACE_WORDS.noRuns('1h')})
+	}
+	const names = Array.groupBy(operations, Struct.get('name'))
+	return [
+		...Option.toArray(
+			Option.map(appFigures(hour, app), figures =>
+				Block(h, {key: 'figures', label: appTitle(app)}).children(
+					Readouts(h, 'figures', [
+						{
+							chart: Spark(h, {
+								bars: true,
+								label: `${FIGURE_WORDS.calls} per minute`,
+								max: Array.reduce(Array.getSomes(figures.minutes.calls), 1, Number.max),
+								points: figures.minutes.calls
+							}),
+							label: FIGURE_WORDS.calls,
+							value: countFormat.format(figures.calls)
+						},
+						{
+							chart: Spark(h, {
+								bars: true,
+								label: `${FIGURE_WORDS.p95} per minute`,
+								max: Array.reduce(Array.getSomes(figures.minutes.p95), 1, Number.max),
+								points: figures.minutes.p95
+							}),
+							label: FIGURE_WORDS.p95,
+							value: Option.match(figures.p95, {onNone: Function.constant('—'), onSome: durationOf})
+						},
+						{
+							chart: Spark(h, {
+								bars: true,
+								label: `${FIGURE_WORDS.failed} per minute`,
+								max: Array.reduce(Array.getSomes(figures.minutes.failed), 1, Number.max),
+								points: figures.minutes.failed,
+								tone: 'error'
+							}),
+							label: FIGURE_WORDS.failed,
+							tone: figures.failed > 0 ? 'error' : undefined,
+							value: countFormat.format(figures.failed)
+						}
+					])
+				)
+			)
+		),
+		Table(h, {
+			columns: [OPERATION.name, OPERATION.calls, OPERATION.p95],
+			key: `operations:${app}`,
+			label: 'Operations',
+			rows: Array.map(operations, operation => {
+				const key = OperationKey.make({app, name: operation.name, runtime: operation.runtime})
+				const figures = operationFigures(hour, operation)
+				const failing = operation.state === 'failing' || operation.state === 'partial'
+				const name =
+					(names[operation.name]?.length ?? 0) > 1 ? `${operation.name} · ${operation.runtime}` : operation.name
+				return TableRow(h, {key: OperationKey.id(key)}).children(
+					Cell(h, OPERATION.name, {code: true, name: true}).children(
+						RowTarget(
+							h,
+							{href: screen.links.operation(key), open: link => screen.openOperation(link, ROW_OPEN, key)},
+							{
+								current: Option.exists(
+									screen.operationHeading,
+									found => found.key.name === key.name && found.key.runtime === key.runtime && found.key.app === app
+								),
+								label: `${name}, ${STATE_INFO[operation.state].label}, ${figuresLine(figures)}`
+							}
+						).children(Text(h, {text: name, tone: failing ? 'error' : undefined}))
+					),
+					Cell(h, OPERATION.calls).children(
+						figures.failed > 0
+							? `${countFormat.format(figures.calls)} · ${countFormat.format(figures.failed)} ${FIGURE_WORDS.failed}`
+							: countFormat.format(figures.calls)
+					),
+					Cell(h, OPERATION.p95).children(
+						Option.match(figures.p95, {onNone: Function.constant('—'), onSome: durationOf})
+					)
+				)
+			})
+		})
+	]
+}
+
+// The list column's rows: the log search, the metrics, an operation's runs beside its trace, an app's figures and operations, or the home.
 export function listContent(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	if (filter.mode === 'logs') return logResults(h, screen, filter)
 	if (filter.mode === 'metrics') return metricResults(h, screen, filter)
-	if (screen.tracePage && Option.isSome(screen.operationHeading)) return runsTable(h, screen)
-	return timeline(h, screen)
+	if (screen.tracePage && Option.isSome(screen.operationHeading)) return runsTable(h, screen.runs, {screen})
+	const app = Option.getOrUndefined(Option.map(screen.operationHeading, Struct.get('app'))) ?? screen.appPage
+	return Predicate.isUndefined(app) ? homeRows(h, screen) : appRows(h, screen, app)
 }

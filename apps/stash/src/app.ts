@@ -208,6 +208,7 @@ const Screen = Component.define({
 			matchText: matchText(query),
 			notesRead: paneOf(model.notes),
 			openArticle: p.part((el, event: string, id: NoteId) => el.on(event, Message.OpenArticle({id}))),
+			openHome: p.part((el, event: string) => el.on(event, Message.Home())),
 			openNote: p.part((el, event: string, id: string) =>
 				el.on(event, () =>
 					pipe(
@@ -431,6 +432,14 @@ const Screen = Component.define({
 				? $.evolve({excerpts: {...$.model.excerpts, [input.id]: input.text}})
 				: $.model,
 		Feed: ($, input) => $.set(showing($.model, {...$.model, feed: input.result})),
+		Home: $ =>
+			$.run(
+				navigation.issue(
+					'select',
+					$.model.route,
+					StashRoute.Home({search: {q: queryParam($.model.search.text), range: Option.some(rangeOf($.model.route))}})
+				)
+			),
 		ListShown: ($, input) => (input.shown === $.model.listShown ? $.model : $.evolve({listShown: input.shown})),
 		LoadPicture: loadPicture,
 		Notes: ($, input) => {

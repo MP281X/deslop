@@ -34,7 +34,8 @@ it('lists failing metrics first, then by app and name', () => {
 				]
 			})
 		),
-		''
+		'',
+		Option.none()
 	)
 	assert.deepStrictEqual(Array.map(rows, Struct.get('id')), [
 		'metric:gateway:y.checks',

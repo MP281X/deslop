@@ -296,6 +296,15 @@ export function httpStatusLabel(code: string) {
 	return Predicate.isUndefined(reason) ? `HTTP ${code}` : `HTTP ${code} · ${reason}`
 }
 
+// A failure's message as every surface says it: a client's bare status error, such as `StatusCode error (502 Bad Gateway https://…)`, as its HTTP code and reason, anything else as written.
+export function failureWords(error: string) {
+	return pipe(
+		String.match(error, /^StatusCode error \((?<code>\d{3}) \w+ https?:\/\/[^\s)]+\)$/u),
+		Option.flatMap(found => Option.fromUndefinedOr(found.groups?.['code'])),
+		Option.match({onNone: () => error, onSome: httpStatusLabel})
+	)
+}
+
 function httpDetailFromUrl(name: string, method: Option.Option<string>, address: string) {
 	return Option.map(Option.fromUndefinedOr(httpUrl(address)), url => {
 		if (name === Option.match(method, {onNone: () => url.pathname, onSome: verb => `${verb} ${url.pathname}`})) {

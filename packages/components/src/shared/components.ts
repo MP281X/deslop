@@ -28,7 +28,13 @@ export function deleteItem(id: string, options: {disabled: boolean}) {
 	})
 }
 
-// A failed action as the iPhone's system alert: `title` names what failed, such as “Couldn’t delete FR 206”, the cause sits under it, OK closes it and Retry, when given, asks again.
+// What a failed write is titled when it has no name of its own, on every surface.
+export const ACTION_FAILED = 'Couldn’t complete the action'
+
+// What a sign-out the server did not confirm is titled, on every surface.
+export const SIGN_OUT_FAILED = 'Couldn’t finish signing out'
+
+// A failed action as the iPhone's system alert, and on the web as `failureToast`: `title` names what failed, such as “Couldn’t delete FR 206”, the cause sits under it, OK closes it and Retry, when given, asks again.
 export function failureAlert(options: {cause: string; dismiss: Press; retry?: Press | undefined; title: string}) {
 	return {
 		dismiss: options.dismiss,

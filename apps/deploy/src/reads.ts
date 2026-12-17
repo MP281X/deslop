@@ -49,7 +49,7 @@ export const DeployReadFailure = Schema.Union([
 ])
 
 export type Page = typeof Page.Type
-export const Page = Schema.Literals(['apps', 'jobs', 'previews', 'machine', 'exposures'])
+export const Page = Schema.Literals(['machine', 'apps', 'jobs', 'exposures'])
 
 export type DeployRoute = typeof DeployRoute.Type
 export const DeployRoute = Route.union({
@@ -58,7 +58,7 @@ export const DeployRoute = Route.union({
 			app: Schema.OptionFromOptional(ItemId),
 			// The service a job was opened from: Back returns to it.
 			from: Schema.OptionFromOptional(ItemId),
-			// The default page is Apps.
+			// The default page is the machine's, the home the app's mark opens.
 			page: Schema.OptionFromOptional(Page),
 			pane: Schema.OptionFromOptional(Schema.Literals(['apps', 'process']))
 		}

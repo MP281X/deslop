@@ -1,6 +1,6 @@
 import {Array, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
-import {inZone} from '@deslop/components/format'
+import {NEEDS_LOOK, inZone} from '@deslop/components/format'
 import {linkRow, list, opensMark, row, section, shownRow, stateMark} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
 import {listMessage, loadingSection} from '@deslop/components/native/states'
@@ -14,7 +14,7 @@ import type {Scheme, State, Tone} from '@deslop/components/tokens'
 import type {ScopeScreen} from '#app'
 
 import {appTile} from '#activity/iphone.ts'
-import {STATE_INFO, ALL_APPS, appTitle} from '#activity/shared.ts'
+import {STATE_INFO, ALL_APPS, APPS, appTitle} from '#activity/shared.ts'
 import {metricRows, failingName} from '#metrics/screen.ts'
 import type {MetricRow} from '#metrics/screen.ts'
 import {SEARCH_WORDS} from '#search/screen.ts'
@@ -48,9 +48,6 @@ export function logRow(
 // What the log search found, newest first: an entry with a trace opens it; one without says all it has in its row. Only an answer to this text, app and range is listed.
 function logResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 	const query = String.trim(filter.value)
-	if (String.isEmpty(query)) {
-		return [listMessage<never>(system, {symbol: 'magnifyingglass', title: SEARCH_WORDS.empty})]
-	}
 	if (Predicate.isNotUndefined(filter.problem)) {
 		return [listMessage<never>(system, {symbol: 'exclamationmark.triangle', title: filter.problem})]
 	}
@@ -100,7 +97,7 @@ function metricRow(theme: Theme, metric: MetricRow) {
 function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 	// Keep search attached while the first read is pending.
 	if (PaneRead.is('Loading')(screen.metricsRead)) return [loadingSection<never>(system, 'metrics')]
-	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value)
+	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value, screen.directorySource)
 
 	if (Array.isReadonlyArrayEmpty(metrics)) {
 		return String.isEmpty(String.trim(filter.value))
@@ -192,7 +189,7 @@ function homeRows(screen: ScopeScreen, theme: Theme, options: {readonly shownOnl
 			section<never>(
 				system,
 				'problems',
-				'Failures',
+				NEEDS_LOOK,
 				Array.map(screen.problems, problem =>
 					row<never>(system, theme, {
 						id: problem.id,
@@ -205,7 +202,7 @@ function homeRows(screen: ScopeScreen, theme: Theme, options: {readonly shownOnl
 				),
 				{count: screen.problems.length}
 			),
-		section<never>(system, 'apps', 'Apps', [
+		section<never>(system, 'apps', APPS, [
 			// All apps, the row the open Duo shows beside the list before any tap.
 			shownRow<never>(
 				system,

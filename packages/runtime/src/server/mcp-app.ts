@@ -1,4 +1,5 @@
 import {Array, Effect, FileSystem, Function, Layer, Option, Path, Schema, String, pipe} from 'effect'
+import type {Context} from 'effect'
 
 import {McpSchema, McpServer, Tool} from 'effect/ai'
 import type {View} from 'effect/ui'
@@ -101,12 +102,19 @@ export class McpFragment extends Schema.Class<McpFragment, {readonly brand: uniq
 	html: Schema.String
 }) {}
 
-// The app-only tool a server-drawn view draws its first answer with, named after the model's tool: it takes the structured result the model received, decoded with that tool's own success schema, so the view shows exactly that answer without reading it again, and fails as that tool does.
-export function resultView<const Name extends ToolName, Success extends Schema.Top, Failure extends Schema.Top>(
+// The app-only tool a server-drawn view draws its first answer with, named after the model's tool: it takes the structured result the model received, decoded with that tool's own success schema, so the view shows exactly that answer, and fails as that tool does. A view whose page rows are private to the caller, such as Gateway's people, names the services it reads them with; those rows reach only the view, never the model.
+export function resultView<
+	const Name extends ToolName,
+	Success extends Schema.Top,
+	Failure extends Schema.Top,
+	const Dependencies extends Context.Key<unknown, unknown>[] = []
+>(
 	tool: {readonly failureSchema: Failure; readonly name: Name; readonly successSchema: Success},
-	uri: AppUri
+	uri: AppUri,
+	options: {readonly dependencies?: Dependencies} = {}
 ) {
 	return Tool.make(`${tool.name}_view` as const, {
+		dependencies: options.dependencies,
 		description: `The ${tool.name} result the model received, drawn for its view.`,
 		failure: tool.failureSchema,
 		parameters: Schema.Struct({result: tool.successSchema}),
@@ -158,7 +166,7 @@ export const stylesheet = Effect.gen(function* () {
 	)
 })
 
-// The page draws the tool's result as it arrives: its `<tool>_view` builds it from the web primitives on the server and it comes back as markup, and a link or a `data-call` control inside it reaches the host.
+// The page draws the tool's result as it arrives: its `<tool>_view` draws the page's own region on the server and it comes back as markup. The view only reads; a link inside it opens through the host.
 const INLINE_RESULT = `
 function reset() {
   out.replaceChildren()
@@ -179,34 +187,9 @@ async function receive(result) {
 }
 out.addEventListener('click', event => {
   const link = event.target.closest('a[href]')
-  if (link && /^https?:/.test(link.href)) {
-    event.preventDefault()
-    app.open(link.href).catch(error => failed(error.message))
-    return
-  }
-  const control = event.target.closest('[data-call]')
-  if (!control) return
+  if (!link || !/^https?:/.test(link.href)) return
   event.preventDefault()
-  const {call, args = '{}'} = control.dataset
-  // One write at a time: every control waits while this one runs, so a second press cannot cross it.
-  const waiting = [...out.querySelectorAll('[data-call]:not(:disabled)')]
-  const place = [...out.querySelectorAll('[data-call]')].indexOf(control)
-  for (const each of waiting) each.disabled = true
-  out.setAttribute('aria-busy', 'true')
-  problemBox.textContent = ''
-  app.latest(app.call(call, JSON.parse(args)))
-    .then(view => {
-      if (typeof view?.html !== 'string') return
-      out.innerHTML = view.html
-      // The control that answered keeps focus when the new view still has it; otherwise the control now in its place takes it, such as the Cancel that asks before a Remove or the next person's answer, else the view itself.
-      const controls = [...out.querySelectorAll('[data-call]')]
-      const again = controls.find(next => next.dataset.call === call && (next.dataset.args || '{}') === args)
-      ;(again ?? controls[Math.min(place, controls.length - 1)] ?? out).focus()
-    }, error => failed(error.message))
-    .finally(() => {
-      out.setAttribute('aria-busy', 'false')
-      for (const each of waiting) if (each.isConnected) each.disabled = false
-    })
+  app.open(link.href).catch(error => failed(error.message))
 })
 `
 

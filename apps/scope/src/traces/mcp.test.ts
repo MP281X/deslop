@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Function, Number, Option, Order, String, Struct, pipe} from 'effect'
 
-import {verdictOf} from './mcp-app.ts'
+import {verdictOf} from './mcp.ts'
 
 import {AppName, ServiceName, SpanId, SpanLocator, TraceId, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 import {spanFailureText} from '#telemetry/screen.ts'
