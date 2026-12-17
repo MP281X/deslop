@@ -510,7 +510,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	function onKeyDown(event: KeyboardEvent) {
 		// A screen's own Escape, such as closing its search, still leaves an empty field for its rows.
 		if (event.isComposing || (event.defaultPrevented && event.key !== 'Escape')) return
-		if (paletteKeys(event) && !typing(event)) {
+		// A chord types nothing, so it opens the palette from a field as well, before the browser takes Ctrl+K for its own search.
+		if (paletteKeys(event)) {
 			event.preventDefault()
 			open()
 			return

@@ -19,6 +19,17 @@ export function mountWeb<Name extends string, Props, Model, Msg, Events, R, V ex
 	return Layer.merge(BrowserHost.mount(app(Html.vocabulary), props, root), layerKeyboard(root))
 }
 
+// Shows a page visitors open, such as the public profile: without the palette, which would list the private apps to them.
+export function mountPublicWeb<Name extends string, Props, Model, Msg, Events, R, V extends View.Elements, RP = never>(
+	app: (
+		elements: WebVocabulary
+	) => Component.Members<Name, Props, Model, Msg, Events, R, V, unknown> & BrowserHost.HtmlRoot<V>,
+	props: Component.PropsInput<Props, never, RP>,
+	root: HTMLElement
+) {
+	return BrowserHost.mount(app(Html.vocabulary), props, root)
+}
+
 export function mountPage(
 	routes: Router.Routes,
 	mount: (root: HTMLElement) => Layer.Layer<never, never, Router.Services>
