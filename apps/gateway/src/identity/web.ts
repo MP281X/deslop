@@ -1,9 +1,8 @@
-import {Function, Option, Struct, pipe} from 'effect'
+import {Option, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import type {PaneLeaf} from '@deslop/components/model'
-import {READY} from '@deslop/components/panes'
 import {problemScreen} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import {Toolbar} from '@deslop/components/web/controls'
@@ -16,8 +15,8 @@ import type {GatewayScreen} from '#app'
 import {accessProblem} from './screen.ts'
 
 import {replaceDialog} from '#ai-proxy/web.ts'
-import {SECTION_TITLES} from '#home/screen.ts'
-import {pages, sectionTable} from '#home/web.ts'
+import {SECTION_TITLES, paneId} from '#home/screen.ts'
+import {back, detail, pages, sectionTable} from '#home/web.ts'
 import {askDialog} from '#people/web.ts'
 import {endingDialog} from '#sessions/web.ts'
 
@@ -43,13 +42,13 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 				: undefined
 		})
 	}
-	// Each page is one table whose rows act in place; nothing opens beside it.
+	// Each page is one table whose rows open their item beside it.
 	return h.div.children(
 		Shell(h, {
 			app: 'gateway',
-			back: Option.none(),
-			detail: {content: Function.constUndefined, read: READY, title: ''},
-			detailKey: Option.none(),
+			back: back(screen),
+			detail: detail(h, screen),
+			detailKey: Option.map(screen.pane, paneId),
 			list: {
 				content: () => sectionTable(h, screen),
 				controls: Toolbar(h, screen.toolbar),

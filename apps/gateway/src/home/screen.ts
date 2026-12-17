@@ -10,9 +10,10 @@ import type {SignedAccount, ListedSession, SlotRequests} from '@deslop/runtime/s
 import {IDLE_DAYS, SLOTS, SLOT_MINUTES} from '@deslop/runtime/shared/identity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {GatewaySection, isDetail, isHome, REQUEST_WINDOW, readValue} from '#reads'
-import type {GatewayRoute, Reader} from '#reads'
+import {GatewayRoute, GatewaySection, isDetail, isHome, REQUEST_WINDOW, readValue} from '#reads'
+import type {Reader} from '#reads'
 
+import {AiProvider} from '#ai-proxy/contract.ts'
 import type {Model} from '#identity/screen.ts'
 import {problem} from '#people/screen.ts'
 import {sessionTime} from '#sessions/screen.ts'
@@ -85,6 +86,7 @@ function sum(counts: readonly Count[]) {
 	}
 }
 
+// The activity of one session, from the read for all of them.
 function activityOf(board: Board, session: BoardRow, model: Model) {
 	const totals = sum(session.counts)
 	const summary = `Last 24 hours, ${totals.allowed} allowed, ${totals.denied} denied`
@@ -120,21 +122,36 @@ export function sessionBars(row: BoardRow, allowed: string, denied: string) {
 	}
 }
 
-// What a row of the list opens beside it: a person or a browser session (kept for deep links).
+// What a row of the list opens beside it: a person, a browser session or a provider's key.
 export type Pane = typeof Pane.Type
-export const Pane = Schema.TaggedUnion({Person: {id: UserId}, Session: {id: SessionId}})
+export const Pane = Schema.TaggedUnion({Key: {provider: AiProvider}, Person: {id: UserId}, Session: {id: SessionId}})
 
 export function paneId(pane: Pane) {
-	return Pane.match(pane, {Person: person => `person:${person.id}`, Session: found => `session:${found.id}`})
+	return Pane.match(pane, {
+		Key: found => `key:${found.provider}`,
+		Person: person => `person:${person.id}`,
+		Session: found => `session:${found.id}`
+	})
 }
 
-// The row the route deep-linked to, if any.
+// The row the route opens, if any.
 export function paneOfRoute(route: GatewayRoute) {
 	if (!isHome(route)) return Option.none<Pane>()
 	return pipe(
 		route.search.person,
 		Option.map(id => Pane.cases.Person.make({id})),
-		Option.orElse(() => Option.map(route.search.session, id => Pane.cases.Session.make({id})))
+		Option.orElse(() => Option.map(route.search.session, id => Pane.cases.Session.make({id}))),
+		Option.orElse(() => Option.map(route.search.key, provider => Pane.cases.Key.make({provider})))
+	)
+}
+
+// The session whose activity is drawn: the one expanded in place on the iPhone, else the one open beside the list.
+export function activitySession(model: Model) {
+	return Option.orElse(model.expanded, () =>
+		Option.flatMap(
+			paneOfRoute(model.route),
+			Pane.match({Key: Option.none, Person: Option.none, Session: found => Option.some(found.id)})
+		)
 	)
 }
 
@@ -142,12 +159,52 @@ export function sectionFromId(id: string) {
 	return Schema.decodeUnknownOption(GatewaySection)(id)
 }
 
-// Active sidebar section: explicit search section, else People for a person deep-link, else My sessions.
+// Active sidebar section: explicit search section, else People for a person deep-link, AI keys for a key's, else My sessions.
 export function sectionOfRoute(route: GatewayRoute, options: {readonly admin: boolean}): GatewaySection {
 	if (!isHome(route)) return 'sessions'
 	return Option.match(route.search.section, {
-		onNone: () => (options.admin && Option.isSome(route.search.person) ? 'people' : 'sessions'),
+		onNone: () => {
+			if (options.admin && Option.isSome(route.search.person)) return 'people'
+			return Option.isSome(route.search.key) ? 'keys' : 'sessions'
+		},
 		onSome: found => (found === 'people' && !options.admin ? 'sessions' : found)
+	})
+}
+
+// The list with `pane` open beside it. The list stays the one shown, so a request opened from the landing keeps the sessions beside it.
+export function openRoute(
+	route: Extract<GatewayRoute, {_tag: 'Home'}>,
+	pane: Pane,
+	options: {readonly admin: boolean}
+) {
+	const search = {
+		...route.search,
+		key: Option.none<AiProvider>(),
+		person: Option.none<UserId>(),
+		session: Option.none<SessionId>(),
+		...Pane.match(pane, {
+			Key: found => ({key: Option.some(found.provider)}),
+			Person: found => ({person: Option.some(found.id)}),
+			Session: found => ({session: Option.some(found.id)})
+		})
+	}
+	const shown = sectionOfRoute(route, options)
+	const opened = GatewayRoute.Home({search})
+	return Option.isSome(route.search.section) || sectionOfRoute(opened, options) === shown
+		? opened
+		: GatewayRoute.Home({search: {...search, section: Option.some(shown)}})
+}
+
+// The list with nothing open beside it; the landing list needs no section of its own.
+export function closeRoute(route: Extract<GatewayRoute, {_tag: 'Home'}>) {
+	return GatewayRoute.Home({
+		search: {
+			...route.search,
+			key: Option.none<AiProvider>(),
+			person: Option.none<UserId>(),
+			section: Option.filter(route.search.section, section => section !== 'sessions'),
+			session: Option.none<SessionId>()
+		}
 	})
 }
 
@@ -276,7 +333,7 @@ export function homeOf(model: Model, now: DateTime.Utc, viewer: Option.Option<Si
 		activity: Option.flatMap(board, found =>
 			pipe(
 				found.rows,
-				Array.findFirst(row => Option.contains(model.expanded, row.id)),
+				Array.findFirst(row => Option.contains(activitySession(model), row.id)),
 				Option.map(row => activityOf(found, row, model))
 			)
 		),

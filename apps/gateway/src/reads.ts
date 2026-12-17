@@ -16,7 +16,7 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
-import {AiKeyEntry, AiSetKey} from '#ai-proxy/contract.ts'
+import {AiKeyEntry, AiProvider, AiSetKey} from '#ai-proxy/contract.ts'
 
 export type GatewayReadFailure = typeof GatewayReadFailure.Type
 export const GatewayReadFailure = Schema.Union([
@@ -36,6 +36,7 @@ export const GatewayRoute = Route.union({
 	Home: Route.make('/', {
 		search: {
 			error: Schema.OptionFromOptional(Schema.String),
+			key: Schema.OptionFromOptional(AiProvider),
 			next: Schema.OptionFromOptional(Schema.String),
 			person: Schema.OptionFromOptional(UserId),
 			section: Schema.OptionFromOptional(GatewaySection),
@@ -49,22 +50,32 @@ export const isHome = GatewayRoute.isAnyOf(['Home'])
 
 export const REQUEST_WINDOW = '24h' satisfies TimeFrame
 
-export function isDetail(route: GatewayRoute) {
+// A row's item is open: a person, a browser session or a key.
+export function isOpen(route: GatewayRoute) {
 	return (
 		isHome(route) &&
-		(Option.isSome(route.search.section) || Option.isSome(route.search.person) || Option.isSome(route.search.session))
+		(Option.isSome(route.search.person) || Option.isSome(route.search.session) || Option.isSome(route.search.key))
 	)
 }
 
-// The home with the list is one level, a person's or session's page over it another.
+export function isDetail(route: GatewayRoute) {
+	return isHome(route) && (Option.isSome(route.search.section) || isOpen(route))
+}
+
+// The home with the list is one level, a page of the sidebar another, and an item open over its list a third.
 function routeDepth(route: GatewayRoute) {
 	if (!isHome(route)) return Option.none<number>()
+	if (isOpen(route)) return Option.some(2)
 	return Option.some(isDetail(route) ? 1 : 0)
 }
 
-// Returning from an item to the list goes back in history when the list is the page before it.
-export const navigation = workspaceNavigation(GatewayRoute, routeDepth, previous =>
-	Option.contains(routeDepth(previous), 0)
+// Returning to a list goes back in history when that list is the page before it; the landing list and the list it returns to are the same page.
+export const navigation = workspaceNavigation(
+	GatewayRoute,
+	routeDepth,
+	(previous, target) =>
+		GatewayRoute.print(previous) === GatewayRoute.print(target) ||
+		(Option.contains(routeDepth(previous), 0) && Option.contains(routeDepth(target), 0))
 )
 
 // What a read shows: nothing while it holds a refusal, or an outage with nothing kept.

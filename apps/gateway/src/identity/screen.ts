@@ -28,6 +28,7 @@ import {
 	readValue
 } from '#reads'
 
+import type {AiProvider} from '#ai-proxy/contract.ts'
 import {keysFields, keysMessages} from '#ai-proxy/screen.ts'
 import {Pane, paneId, paneOfRoute} from '#home/screen.ts'
 import {Asking, isPending, peopleFields, peopleMessages, questionOf} from '#people/screen.ts'
@@ -75,6 +76,10 @@ export const Message = UiSchema.TaggedEnum({
 	...peopleMessages,
 	...sessionsMessages,
 	Back: {},
+	// The list alone again, with the open item closed.
+	Close: {},
+	// A row's item opened beside its list.
+	Open: {pane: Pane},
 	Pick: {section: Schema.Option(GatewaySection)},
 	Route: {route: GatewayRoute}
 })
@@ -237,7 +242,13 @@ export function accessProblem(screen: AccessScreen) {
 // The home with one sidebar section open, or none for the sidebar list on folded mobile.
 function homeWith(route: Extract<GatewayRoute, {_tag: 'Home'}>, section: Option.Option<GatewaySection>) {
 	return GatewayRoute.Home({
-		search: {...route.search, person: Option.none<UserId>(), section, session: Option.none<SessionId>()}
+		search: {
+			...route.search,
+			key: Option.none<AiProvider>(),
+			person: Option.none<UserId>(),
+			section,
+			session: Option.none<SessionId>()
+		}
 	})
 }
 
@@ -261,6 +272,8 @@ export function leaveGone(
 	if (!isHome(route)) return []
 	return Option.exists(paneOfRoute(route), pane =>
 		Pane.match(pane, {
+			// Every provider always has its row.
+			Key: Function.constFalse,
 			Person: found =>
 				pipe(
 					Option.fromUndefinedOr(reads.people),

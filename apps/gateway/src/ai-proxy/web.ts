@@ -1,56 +1,74 @@
 import {Array, Option, Predicate, String} from 'effect'
 
+import {READY} from '@deslop/components/panes'
 import {Button, Field, Input} from '@deslop/components/web/controls'
+import {Block, Facts} from '@deslop/components/web/detail'
 import {Dialog} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
+import type {PaneOptions} from '@deslop/components/web/shell'
 import {Chip, Mark} from '@deslop/components/web/status'
 import {Cell, Table, TableRow, Text} from '@deslop/components/web/table'
-import type {ColumnOptions} from '@deslop/components/web/table'
+import type {RowTarget, ColumnOptions} from '@deslop/components/web/table'
 
+import type {FixedKeyRow} from './contract.ts'
 import {inputValue, replaceWords} from './screen.ts'
 
+import {Pane} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
 const FORM = 'gateway-replace-key'
 const FIELD = 'gateway-key-entry'
 
 const COLUMNS = {
-	action: {end: true, label: '', width: 'max-content'},
 	key: {label: 'Key', width: 'minmax(64px, max-content)'},
 	provider: {label: 'Provider', width: 'minmax(0, 1fr)'}
 } satisfies Record<string, ColumnOptions>
 
-// The three providers, each with its masked key and why the provider refused it, and Replace beside it.
-export function keysTable(h: WebHost, screen: ListedScreen) {
-	const keys = screen.keys
+// The three providers, each with its masked key and why the provider refused it; the row opens the key, where it is replaced.
+export function keysTable(h: WebHost, screen: ListedScreen, link: (pane: Pane) => ReturnType<typeof RowTarget<never>>) {
 	return Table(h, {
-		columns: [COLUMNS.provider, COLUMNS.key, COLUMNS.action],
+		columns: [COLUMNS.provider, COLUMNS.key],
 		key: 'keys',
 		label: 'AI keys',
-		rows: Array.map(keys.rows, row =>
+		rows: Array.map(screen.keys.rows, row =>
 			TableRow(h, {key: row.provider}).children(
 				Cell(h, COLUMNS.provider, {name: true}).children(
 					Mark(h, {brand: row.provider}),
-					Text(h, {text: row.name}),
+					link(Pane.cases.Key.make({provider: row.provider})).children(row.name),
 					Option.getOrUndefined(Option.map(row.problem, text => Chip(h, {label: text, tone: 'error'})))
 				),
-				Cell(h, COLUMNS.key, {code: true}).children(Text(h, {text: row.masked})),
-				Cell(h, COLUMNS.action).children(
-					keys
-						.openReplace(
-							Button(h, {disabled: keys.busy || !keys.writable}).attr(
-								'aria-label',
-								`${row.saved ? 'Replace' : 'Add'} ${row.name} key`
-							),
-							'click',
-							row.provider
-						)
-						.children(row.saved ? 'Replace' : 'Add')
-				)
+				Cell(h, COLUMNS.key, {code: true}).children(Text(h, {text: row.masked}))
 			)
 		)
 	})
+}
+
+// A provider's key: masked, why the provider refused it, and Replace or Add in its bar.
+export function keyDetail(h: WebHost, screen: ListedScreen, row: FixedKeyRow) {
+	return {
+		content: () =>
+			Block(h, {key: 'facts', label: 'Details'}).children(
+				Facts(h, 'facts', [
+					{label: 'Key', value: Text(h, {text: row.masked})},
+					{label: 'Status', value: Option.getOrElse(row.problem, () => (row.saved ? 'Saved' : 'Not set'))}
+				])
+			),
+		controls: screen.keys
+			.openReplace(
+				Button(h, {disabled: screen.keys.busy || !screen.keys.writable, variant: 'primary'}).attr(
+					'aria-label',
+					`${row.saved ? 'Replace' : 'Add'} ${row.name} key`
+				),
+				'click',
+				row.provider
+			)
+			.children(row.saved ? 'Replace' : 'Add'),
+		lead: Mark(h, {brand: row.provider}),
+		read: READY,
+		status: Option.getOrUndefined(Option.map(row.problem, text => Chip(h, {label: text, tone: 'error'}))),
+		title: row.name
+	} satisfies PaneOptions<never>
 }
 
 // The paste field for a provider's new key: a pasted key saves at once, a typed one on Replace or Return.
