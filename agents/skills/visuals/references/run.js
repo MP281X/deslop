@@ -3,7 +3,8 @@
 import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {existsSync, chmodSync, mkdtempDisposableSync, readFileSync, writeFileSync} from 'node:fs'
-import {join, resolve} from 'node:path'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 
 const dir = import.meta.dirname
 const media = join(dir, '../../../../apps/stash/src/media')
@@ -17,15 +18,29 @@ function emit(content, outPath) {
 	}
 }
 
-function mediaEnv(binDir) {
-	// A killed process may leave scratch binaries and frames behind in the worktree.
-	writeFileSync(join(binDir, '.gitignore'), '*\n')
-	for (const name of ['ffmpeg', 'ffprobe']) {
-		const target = join(binDir, name)
-		execFileSync('zstd', ['-dq', join(media, `${name}.zst`), '-o', target], {stdio: 'inherit'})
-		chmodSync(target, 0o700)
+function hasBinary(name) {
+	try {
+		execFileSync('which', [name], {stdio: 'ignore'})
+		return true
+	} catch {
+		return false
 	}
-	return {...process.env, TMPDIR: binDir, PATH: `${binDir}:${process.env.PATH ?? ''}`}
+}
+
+function mediaEnv(binDir) {
+	// Keep scratch binaries in OS tmpdir so an interrupted run never dirties a git worktree.
+	const needsUnpack = !hasBinary('ffmpeg') || !hasBinary('ffprobe')
+	if (needsUnpack && existsSync(join(media, 'ffmpeg.zst'))) {
+		for (const name of ['ffmpeg', 'ffprobe']) {
+			const archive = join(media, `${name}.zst`)
+			if (!existsSync(archive)) continue
+			const target = join(binDir, name)
+			execFileSync('zstd', ['-dq', archive, '-o', target], {stdio: 'inherit'})
+			chmodSync(target, 0o700)
+		}
+		return {...process.env, TMPDIR: binDir, PATH: `${binDir}:${process.env.PATH ?? ''}`}
+	}
+	return {...process.env, TMPDIR: binDir}
 }
 
 const rawArgs = process.argv.slice(2)
@@ -46,7 +61,7 @@ if (cmd === 'audit') {
 		.join('\n')
 	emit(`const journeyBuild = ${JSON.stringify(build)}\n${bundle}\n`, out)
 } else if (cmd === 'cut') {
-	using scratch = mkdtempDisposableSync(resolve('.visuals-'))
+	using scratch = mkdtempDisposableSync(join(tmpdir(), 'visuals-'))
 	const env = mediaEnv(scratch.path)
 	execFileSync(process.execPath, [join(dir, 'compare.js'), ...args], {env, stdio: 'inherit'})
 } else if (cmd === 'crop') {
@@ -55,7 +70,7 @@ if (cmd === 'audit') {
 		console.error('Usage: run.js crop <video> <sec> <x,y,w,h> <viewportW> <out.png>')
 		process.exit(1)
 	}
-	using scratch = mkdtempDisposableSync(resolve('.visuals-'))
+	using scratch = mkdtempDisposableSync(join(tmpdir(), 'visuals-'))
 	const env = mediaEnv(scratch.path)
 	const probe = execFileSync(
 		'ffprobe',

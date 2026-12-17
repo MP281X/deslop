@@ -1,70 +1,147 @@
-# Duo
+# Duo HTML Shell
 
-Write trusted panels in a scratch JS file; a sibling CSS file styles its mocks and reaches nothing outside them. Build from the worktree with every image and clip as an argument, named by basename. Sections number on from `--first N`, one past the highest number already in the thread, decisions included. A revision needs a new `--out`, because an approved page is never overwritten.
+Write direct semantic HTML/SVG inside a thin [duo.css](duo.css) shell. Bundle with `build.py` from this skill’s `references/` directory (works in any repository; inlines `duo.css`, optional repo design-system CSS when `packages/components/src/web/system.css` exists, and local PNG/MP4/WOFF2 media):
 
 ```sh
-python3 agents/skills/visuals/references/build.py /tmp/read.js /tmp/new.png /tmp/old.png --first 52
+python3 <visuals-skill>/references/build.py /tmp/page.html /tmp/after.png /tmp/before.png --out /tmp/page.bundled.html
 ```
 
-A section is `panel(title, columns, note, pick)`, each call on its own line. A column is `[label, cell]`. Labels pick the pattern:
+Never overwrite an earlier approved `--out` path — pick a new filename on revisions.
 
-```js
-const server = action => crop(320, `<div class="row">Dualos ${action}</div>`)
-// Design question: 2–3 lettered variants side by side, with `pick` the letter you recommend. The builder refuses a mockup with one variant or no pick.
-panel(
-	'Expired server',
-	[
-		['Button in the row', server('<span class="button" data-mark="chg">Sign in</span>')],
-		['Text link', server('<a data-mark="chg">Sign in</a>')]
-	],
-	'Mockup',
-	'A'
-)
-// Rows: a column is [label, [row, cell], …]. Numbered rows run down with the variants side by side in each. Parts compared share row names; a flow whose steps differ names its own.
-panel(
-	'Sign in again',
-	[
-		[
-			'Button in the row',
-			['Tap Sign in', server('<span class="button" data-mark="tap">Sign in</span>')],
-			['Back in the list', server('<b data-mark="add">Connected</b>')]
-		],
-		[
-			'Row opens a page',
-			['Tap the row', crop(320, '<div class="row" data-mark="tap">Dualos</div>')],
-			['Connected', server('<b data-mark="add">Connected</b>')]
-		]
-	],
-	'Mockup',
-	'A'
-)
-// Before and After: real captures side by side, After first, each cropped to the compared area.
-panel('Find a save', [
-	['After', shot('new.png', 'Article title', 669, 951, ['area', 0, 0, 669, 420], ['add', 14, 120, 225, 42])],
-	['Before', shot('old.png', 'Time filters', 669, 951, ['area', 0, 0, 669, 420], ['del', 190, 8, 177, 32])]
-])
-// Video proof: the PR's cut clip on a poster of its end state, then the same run as numbered rows of stills.
-panel('Row stays put', [
-	['After', clip('after.mp4', 'after.png', 'Row stays put', 669, 951)],
-	['Before', clip('before.mp4', 'before.png', 'Row jumps', 669, 951)]
-])
+## Structure rules
+
+- **One integer per row.** Put each numbered decision or section in its own `<section data-section="N">` with `<header><b>N</b><h2>Title</h2><small>Context</small></header>`. Never put two numbers on one row and never use `17a/17b` sub-letters; use `A` / `B` / `C` (`data-choice="A"`) only for variants inside a row.
+- **Side-by-side scroll (flat height).** Use `.cols-2` or `.cols-3` — columns stay side-by-side across all widths with horizontal scroll and `14px` bottom scrollbar clearance, so T3’s `520`/`640` mobile height buckets never create empty black space.
+- **Marks.** Add `data-mark="add|chg|del|tap"` (green added, amber changed, red removed, blue tapped) on the changed element; add `data-inset` if the outline would clip.
+- **Locked video ratio.** Always wrap `<video>` in `<div class="vid-box" style="--r: 1440 / 440">` so playback never flickers or resizes the page.
+- **Theme chrome only.** Use T3 theme variables (`--foreground`, `--muted-foreground`, `--card`, `--secondary`, `--border`, `--success`, `--warning`, `--destructive`). No provenance, tabs, forms or autoplay.
+
+## Copy-paste patterns
+
+### 1. UI prototype variants & multi-step journeys
+
+```html
+<section data-section="1">
+	<header>
+		<b>1</b>
+		<h2>Expired server reconnect</h2>
+		<small>Mockup</small>
+	</header>
+	<div class="cols-2">
+		<div class="col pick" data-choice="A">
+			<div class="cap"><b>A</b> Inline reconnect · 1 tap <small>Pick</small></div>
+			<div class="frame">
+				<div data-step="1">
+					<div class="step"><b>1</b> Tap inline action</div>
+					<div class="draw"><!-- real app markup / ui-* classes with data-mark="tap" --></div>
+				</div>
+				<div data-step="2">
+					<div class="step"><b>2</b> Connected in place</div>
+					<div class="draw"><!-- post-action state with data-mark="add" --></div>
+				</div>
+			</div>
+		</div>
+		<div class="col" data-choice="B">
+			<div class="cap"><b>B</b> Row opens detail · 2 taps</div>
+			<div class="frame">
+				<div data-step="1">
+					<div class="step"><b>1</b> Tap row</div>
+					<div class="draw"><!-- variant B step 1 --></div>
+				</div>
+				<div data-step="2">
+					<div class="step"><b>2</b> Return to list</div>
+					<div class="draw"><!-- variant B step 2 --></div>
+				</div>
+			</div>
+		</div>
+	</div>
+</section>
 ```
 
-- **Frames.** No frame is taller than 320px, or 260px under 640px, and none sits in a card. Columns share the width but never shrink a mock below half its drawn width, held between 170px and 340px; past that the whole table scrolls sideways so rows stay aligned.
-- **Mocks.** `crop(width, html)` draws the real app UI at `width` px, the narrowest it holds, and scales to fit the frame. The page loads the web design system's own sheets inside each mock, so draw web UI with its `ui-*` classes on its tokens, as the gallery shows them; the sibling CSS adds only what the system lacks, with `:scope` as the mock's root. Label mockups with `note`.
-- **Captures.** `shot(key, alt, w, h, ...marks)` takes marks as `[tone, x, y, width, height]` in capture pixels; one `['area', x, y, width, height]` shows only that region so it stays legible. `clip(key, poster, alt, w, h)` gets one Play control per section. Match task, data, viewport, start and duration across sides. `file(key)` gives a mock a media URL. Pass the app's fonts as `.woff2` files named after their family, hyphens for spaces (the web's Geist Mono: copy `packages/components/src/web/fonts/geist-mono-latin-wght-normal.woff2` and pass it as `Geist-Mono-Variable.woff2`, the family `tokens.css` names), so mocks never render in a fallback.
-- **Marks.** `data-mark="add|chg|del|tap"` on the changed element: green added, amber changed, red removed, blue tapped. A mark that would be clipped turns inward.
-- **Variants.** Genuinely different approaches with equal polish, drawn from the same markup, data and order, changing only what the variant decides. Split a large screen into rows of the parts compared instead of one tall sheet. The preview warns when a shared row's content differs. For a blind comparison give empty labels, shuffle once and keep the mapping private.
-- **Chrome.** T3 theme variables only. No provenance, tabs, filters, forms or autoplay.
+### 2. Cropped Before & After captures (After first)
 
-Preview with `html_preview` at 382 and 728. Fix console errors and warnings, clipping and the last column, then pass `contentHeight` to `html_render`.
+```html
+<section data-section="2">
+	<header>
+		<b>2</b>
+		<h2>Find a save</h2>
+		<small>382 × 678</small>
+	</header>
+	<div class="cols-2">
+		<div class="col after" data-choice="After">
+			<div class="cap">
+				<svg
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2.2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+				>
+					<path d="M4 13l5 5L20 6" />
+				</svg>
+				After
+			</div>
+			<div class="frame">
+				<div class="shot" style="--r: 669 / 420"><img src="after.png" alt="After" /></div>
+			</div>
+		</div>
+		<div class="col before" data-choice="Before">
+			<div class="cap">
+				<svg
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2.2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+				>
+					<path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+					<path d="M3 3v5h5" />
+				</svg>
+				Before
+			</div>
+			<div class="frame">
+				<div class="shot" style="--r: 669 / 420"><img src="before.png" alt="Before" /></div>
+			</div>
+		</div>
+	</div>
+</section>
+```
+
+### 3. Multi-metric bars & behavior transcripts
+
+```html
+<section data-section="3">
+	<header>
+		<b>3</b>
+		<h2>Latency · p75</h2>
+		<small>Lower is better</small>
+	</header>
+	<div class="frame bars">
+		<div>
+			<div class="bar-top"><span>INP</span><span class="val after">-58%</span></div>
+			<div class="bar-track">
+				<div class="bar-fill after" style="width: 34%"></div>
+				<span class="val after">42 ms</span>
+			</div>
+			<div class="bar-track">
+				<div class="bar-fill before" style="width: 82%"></div>
+				<span class="val before">100 ms</span>
+			</div>
+		</div>
+	</div>
+</section>
+```
+
+Preview with `html_preview` at `382`, `520` and `728` (verify flat height across mobile buckets and zero clipping/console errors), then pass `contentHeight` to `html_render`. Never restate the visual in prose below it.
 
 ## Accepted frames
 
-Reuse an exact clean screenshot when there is one. Otherwise keep the approved Duo HTML until handoff and extract one still with the section number, its letter (`After`, or `Only` for a single result) and its one-based step, at the width it was reviewed:
+Reuse an exact clean screenshot when available. Otherwise extract one approved frame (add `--step S` for multi-step journeys) without marks or chrome from the approved Duo HTML at its reviewed width:
 
 ```sh
-python3 agents/skills/visuals/references/build.py /tmp/read.html --frame 52 B 2 --viewport 728
+python3 <visuals-skill>/references/build.py /tmp/page.bundled.html --frame 1 A --step 2 --viewport 728
 ```
 
-Preview the frame page at the intended width and check it against the approved state. Only the inspected PNG goes to the main thread. If the width or layout is uncertain, recover the approved capture first.
+Preview the extracted HTML at the target width, verify the PNG matches the approved state, and send only the inspected PNG to the main thread.

@@ -197,8 +197,8 @@ export default defineConfig({
 	lint: {
 		env: {browser: true, builtin: true, node: true},
 		extends: [lint],
-		// Skill scripts run inside an app's page through preview_evaluate, or in plain Node to cut a recording, outside the app stack the preset checks.
-		ignorePatterns: ['**/*.gen.ts', 'agents/**'],
+		// Skill and proof scripts run inside an app's page through preview_evaluate, or in plain Node outside the app stack.
+		ignorePatterns: ['**/*.gen.ts', 'agents/**', 'tools/proof/**'],
 		overrides: [
 			{
 				excludeFiles: ['**/*.test.ts', 'packages/runtime/src/{shared,server}/origins.ts'],

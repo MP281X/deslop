@@ -1,0 +1,356 @@
+/* Thin Duo HTML shell. Uses T3 theme variables only; never collapses columns across T3's 520/640 height buckets. */
+html {
+	--h: 320px;
+	-webkit-text-size-adjust: 100%;
+	text-size-adjust: 100%;
+}
+@media (width < 640px) {
+	html {
+		--h: 260px;
+	}
+}
+
+/* Chrome stops at .draw > * so app UI inside a mock renders with its own design system untouched. */
+@scope (:root) to (.draw > *) {
+	*,
+	*::before,
+	*::after {
+		box-sizing: border-box;
+	}
+	body,
+	h2,
+	p {
+		margin: 0;
+	}
+	body {
+		font: 12.5px/1.38 var(--font-sans, system-ui, sans-serif);
+		color: var(--foreground);
+	}
+	code {
+		font-family: var(--font-mono, monospace);
+		font-size: 11px;
+		background: var(--secondary);
+		padding: 1px 4px;
+		border-radius: 3px;
+	}
+
+	section {
+		--mark-add: var(--success);
+		--mark-chg: var(--warning);
+		--mark-del: var(--destructive);
+		--mark-tap: var(--info, #38bdf8);
+		padding: 16px 0;
+	}
+	section:first-of-type {
+		padding-top: 0;
+	}
+	section:last-of-type {
+		padding-bottom: 0;
+	}
+	section + section {
+		border-top: 1px solid var(--border);
+	}
+
+	header {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-bottom: 10px;
+		font: 600 15px/20px var(--font-sans, system-ui, sans-serif);
+	}
+	header b {
+		color: var(--muted-foreground);
+		font-family: var(--font-mono, monospace);
+		font-size: 13px;
+		white-space: nowrap;
+	}
+	h2 {
+		margin-right: auto;
+		font: inherit;
+	}
+	header small {
+		color: var(--muted-foreground);
+		font: 500 11px/16px var(--font-mono, monospace);
+		white-space: nowrap;
+	}
+
+	button.play {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		height: 26px;
+		padding: 0 10px;
+		border: 1px solid var(--border);
+		border-radius: calc(var(--radius, 8px) - 3px);
+		background: var(--secondary);
+		color: var(--secondary-foreground);
+		font: 600 11.5px/1 var(--font-sans, system-ui, sans-serif);
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	button.play svg {
+		width: 12px;
+		height: 12px;
+	}
+	:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: 2px;
+	}
+
+	/* Columns stay side-by-side with horizontal scroll; 14px bottom clearance keeps WebKit/iOS scrollbars off card borders. */
+	.cols-2,
+	.cols-3 {
+		display: grid;
+		gap: 12px;
+		overflow-x: auto;
+		scroll-snap-type: x proximity;
+		scrollbar-width: thin;
+		scrollbar-color: var(--border) transparent;
+		padding: 2px 2px 14px;
+	}
+	.cols-2 {
+		grid-template-columns: repeat(2, minmax(260px, 1fr));
+	}
+	.cols-3 {
+		grid-template-columns: repeat(3, minmax(220px, 1fr));
+	}
+	.col {
+		min-width: 0;
+		scroll-snap-align: start;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.cap {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		font: 600 13px/18px var(--font-sans, system-ui, sans-serif);
+	}
+	.cap svg {
+		flex: none;
+		width: 15px;
+		height: 15px;
+	}
+	.cap b {
+		display: grid;
+		flex: none;
+		place-items: center;
+		min-width: 20px;
+		height: 20px;
+		border-radius: 4px;
+		background: var(--secondary);
+		color: var(--secondary-foreground);
+		font: 700 11px/1 var(--font-mono, monospace);
+	}
+	.cap.pick b,
+	.col.pick .cap b {
+		background: var(--warning);
+		color: #111;
+	}
+	.cap.after,
+	.col.after .cap {
+		color: var(--success);
+	}
+	.cap.before,
+	.col.before .cap {
+		color: var(--destructive);
+	}
+	.cap small {
+		margin-left: auto;
+		color: var(--warning);
+		font: 600 10px/1 var(--font-mono, monospace);
+	}
+
+	.frame {
+		border-radius: var(--radius, 8px);
+		background: var(--card);
+		border: 1px solid var(--border);
+		padding: 10px 11px;
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 7px;
+	}
+	.col.pick .frame {
+		border-color: var(--warning);
+	}
+	.col.after .frame {
+		border-color: rgba(34, 197, 94, 0.42);
+	}
+	.col.before .frame {
+		border-color: rgba(239, 68, 68, 0.28);
+		opacity: 0.85;
+	}
+
+	.step {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		color: var(--muted-foreground);
+		font: 500 11px/16px var(--font-sans, system-ui, sans-serif);
+	}
+	.step b {
+		display: grid;
+		place-items: center;
+		min-width: 16px;
+		height: 16px;
+		border-radius: 3px;
+		background: var(--secondary);
+		color: var(--secondary-foreground);
+		font: 700 10px/1 var(--font-mono, monospace);
+	}
+
+	.crop {
+		max-height: var(--h);
+		overflow: hidden;
+		border-radius: calc(var(--radius, 8px) - 2px);
+	}
+	.draw {
+		width: 100%;
+	}
+
+	/* Captures and locked-ratio videos stay bounded and never reflow on play. */
+	.shot,
+	.vid-box {
+		position: relative;
+		width: 100%;
+		aspect-ratio: var(--r, 16 / 9);
+		overflow: hidden;
+		border-radius: calc(var(--radius, 8px) - 2px);
+		background: #0b0b0e;
+		border: 1px solid var(--border);
+	}
+	.shot {
+		width: min(100%, var(--h) * var(--r, 16 / 9));
+		max-height: var(--h);
+		margin-inline: auto;
+	}
+	.shot > img {
+		position: absolute;
+		inset: 0;
+		display: block;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+	.vid-box > video,
+	.vid-box > img {
+		position: absolute;
+		inset: 0;
+		display: block;
+		width: 100%;
+		height: 100%;
+		object-fit: contain;
+		cursor: pointer;
+	}
+
+	/* Proportional multi-metric bars */
+	.bars {
+		display: flex;
+		flex-direction: column;
+		gap: 7px;
+	}
+	.bar-top {
+		display: flex;
+		justify-content: space-between;
+		gap: 8px;
+		font-size: 11px;
+		margin-bottom: 3px;
+	}
+	.bar-track {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin-bottom: 2px;
+	}
+	.bar-fill {
+		height: 8px;
+		border-radius: 2px;
+		min-width: 4px;
+	}
+	.bar-fill.after {
+		background: var(--success);
+	}
+	.bar-fill.before {
+		background: var(--destructive);
+		opacity: 0.78;
+	}
+	.val {
+		font: 600 10px/1 var(--font-mono, monospace);
+		color: var(--muted-foreground);
+		white-space: nowrap;
+	}
+	.val.after {
+		color: var(--success);
+	}
+	.val.before {
+		color: var(--destructive);
+	}
+
+	/* Side-by-side behavior / transcript bubbles */
+	.chat {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+	.msg {
+		padding: 6px 8px;
+		border-radius: 6px;
+		background: var(--secondary);
+		font-size: 11.5px;
+		line-height: 1.35;
+	}
+	.msg b {
+		display: block;
+		font: 700 9.5px/1.2 var(--font-mono, monospace);
+		color: var(--muted-foreground);
+		margin-bottom: 2px;
+		text-transform: uppercase;
+	}
+	.msg.ok {
+		border-left: 2px solid var(--success);
+	}
+	.msg.err {
+		border-left: 2px solid var(--destructive);
+	}
+
+	@media (width < 640px) {
+		section {
+			padding: 13px 0;
+		}
+		header {
+			font-size: 14px;
+			line-height: 19px;
+		}
+		.cap {
+			font-size: 12.5px;
+		}
+	}
+}
+
+/* Change marks keep crisp screen weight even inside scaled mocks. */
+[data-mark] {
+	outline: calc(1.5px / var(--z, 1)) dashed;
+	outline-offset: calc(2px / var(--z, 1));
+}
+[data-mark][data-inset] {
+	outline-offset: calc(-2px / var(--z, 1));
+}
+:where([data-mark]) {
+	border-radius: 5px;
+}
+[data-mark='add'] {
+	outline-color: var(--mark-add);
+}
+[data-mark='chg'] {
+	outline-color: var(--mark-chg);
+}
+[data-mark='del'] {
+	outline-color: var(--mark-del);
+}
+[data-mark='tap'] {
+	outline-color: var(--mark-tap);
+}

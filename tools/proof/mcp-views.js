@@ -1,5 +1,5 @@
 // Serves every app's MCP views from its built server on scratch data and captures each in T3's place: light and dark at a narrow and a wide host width, plus one clip of a view following the host's theme and width live.
-// Usage, after `vp run build`: node agents/skills/visuals/references/mcp-views.js <out-dir> [app ...] [--clip <app>/<tool>]
+// Usage, after `vp run build`: node tools/proof/mcp-views.js <out-dir> [app ...] [--clip <app>/<tool>]
 // The servers keep their data in the checkout's `.deslop`, listen on scratch ports (20000–29999) and stop when the run ends. The browser is $CHROME, else Playwright's cached headless shell, else Chrome or Chromium.
 import {execFileSync, spawn} from 'node:child_process'
 import {randomBytes} from 'node:crypto'
@@ -10,7 +10,7 @@ import {homedir, tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 
-const root = resolve(import.meta.dirname, '../../../..')
+const root = resolve(import.meta.dirname, '../..')
 const WIDTHS = {narrow: 380, wide: 760}
 const THEMES = ['light', 'dark']
 // T3 paints the reply behind a view's transparent page and lists its tools as `<server>__<tool>`.
