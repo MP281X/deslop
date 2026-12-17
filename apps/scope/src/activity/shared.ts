@@ -258,13 +258,13 @@ export function appFigures(hour: Hour, app: AppName) {
 	)
 }
 
-// An app's or operation's figures in one line, such as `1,204 calls · p95 40 ms`, failures only when there are some.
+// An app's or operation's figures in one line, latency first so a narrow row keeps it, such as `p95 40 ms · 3 failed · 1,204 calls`, failures only when there are some.
 export function figuresLine(figures: Figures) {
 	return Array.join(
 		[
-			`${countFormat.format(figures.calls)} ${FIGURE_WORDS.calls}`,
 			...Option.toArray(Option.map(figures.p95, p95 => `${FIGURE_WORDS.p95} ${durationOf(p95)}`)),
-			...(figures.failed > 0 ? [`${countFormat.format(figures.failed)} ${FIGURE_WORDS.failed}`] : [])
+			...(figures.failed > 0 ? [`${countFormat.format(figures.failed)} ${FIGURE_WORDS.failed}`] : []),
+			`${countFormat.format(figures.calls)} ${FIGURE_WORDS.calls}`
 		],
 		' · '
 	)

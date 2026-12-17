@@ -35,7 +35,7 @@ const LEVELS = {
 const LEVEL_TONES: Partial<Record<LogLevel, Tone>> = {error: 'error', warn: 'warning'}
 
 const LOG = {
-	level: {label: 'Level', width: '16px'},
+	level: {label: 'Level', width: 'max-content'},
 	message: {label: 'Message', width: 'minmax(0, 1fr)'},
 	time: {end: true, label: 'Time', width: 'max-content'}
 } satisfies Record<string, ColumnOptions>

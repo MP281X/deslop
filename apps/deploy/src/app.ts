@@ -14,7 +14,7 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {listRoute, routeDepth, selectRoute} from './app-detail/screen.ts'
 import {DeployReads, DeployRoute, Page, appOf, isDetail} from './reads.ts'
-import {Model, Message, missingApp, pageOf, pageSearch, screenOf, selectHistory} from './workspace/screen.ts'
+import {HOME, Model, Message, missingApp, pageOf, pageSearch, screenOf, selectHistory} from './workspace/screen.ts'
 
 import {type Metric, SortChoice, inventoryHistory, nextSort, sortBy, toggleRoot} from '#home/screen.ts'
 import {type AppId, ItemId} from '#inventory/contract.ts'
@@ -229,9 +229,10 @@ const Screen = Component.define({
 				navigation.issue('select', $.model.route, selectRoute($.model.route, message.id, rowsOf($.model.inventory)))
 			)
 		},
+		// A page switch keeps the search; the mark's Home starts over without one.
 		ShowPage: ($, message) => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
-			return $.run(
+			return $.evolve({query: message.page === HOME ? '' : $.model.query}).run(
 				Command.asNoop(
 					Router.patchSearch(
 						DeployRoute,
