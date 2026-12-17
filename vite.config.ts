@@ -207,7 +207,8 @@ export default defineConfig({
 				}
 			},
 			{
-				files: ['apps/*/src/*/web.ts', 'tools/create/app/template/src/*/web.ts'],
+				// Every module that builds a web or MCP view keeps no module-level cache and words things alike.
+				files: ['apps/*/src/*/{mcp,mcp-app,view,web}.ts', 'tools/create/app/template/src/*/{mcp,mcp-app,view,web}.ts'],
 				rules: {
 					'@deslop/lint/no-restricted-syntax': [
 						...RESTRICTED_SYNTAX,

@@ -25,7 +25,7 @@ const RADII = [0]
 // The 4 px grid.
 const SPACE = [0, 4, 8, 12, 16, 24, 32]
 // The line 20, a segment 28 inside a control 32, a row 40, a touch target 44 and a header bar 48. A derived distance is written as its derivation from the steps, the line, the control heights and the 1 px hairline, as `calc((32px - 28px) / 2)`.
-const DERIVED = [...SPACE, 1, 20, 28, 32, 40, 44, 48]
+const DERIVED = [...SPACE, 1, 20, 28, 40, 44, 48]
 
 function listed(scale: readonly number[]) {
 	return pipe(
