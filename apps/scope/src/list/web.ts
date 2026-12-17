@@ -199,7 +199,9 @@ export function runsTable(h: WebHost, screen: ScopeScreen) {
 						h,
 						{href: screen.links.run(item.id), open: link => screen.selection.select(link, ROW_OPEN, item.id)},
 						{current: Option.contains(screen.route.search.trace, item.id), label: item.label}
-					).children(Text(h, {text: item.title, tone: item.state.tone === 'error' ? 'error' : undefined}))
+					).children(Text(h, {text: item.title, tone: item.state.tone === 'error' ? 'error' : undefined})),
+					// A failed run says so in words as well as red, so it stands out among runs of the same name.
+					item.state.tone === 'error' && Chip(h, {label: item.state.label, tone: 'error'})
 				),
 				Cell(h, RUN.age).children(item.age),
 				Cell(h, RUN.duration).children(
