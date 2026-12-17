@@ -17,7 +17,11 @@ describe('aiModelName', () => {
 					'gpt-4o',
 					'gpt-6.1-sol',
 					'o4-mini',
-					'deepseek-v4.1-flash'
+					'deepseek-v4.1-flash',
+					'gpt-4-0613',
+					'GPT-4o',
+					'gpt-oss-120b',
+					'chatgpt-4o-latest'
 				],
 				id => aiModelName(AiModelId.make(id))
 			),
@@ -30,7 +34,11 @@ describe('aiModelName', () => {
 				'GPT-4o',
 				'GPT-6.1 Sol',
 				'o4 Mini',
-				'DeepSeek V4.1 Flash'
+				'DeepSeek V4.1 Flash',
+				'GPT-4',
+				'GPT-4o',
+				'GPT Oss 120b',
+				'ChatGPT 4o Latest'
 			]
 		)
 	})

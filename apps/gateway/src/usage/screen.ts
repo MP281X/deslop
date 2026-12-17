@@ -112,7 +112,11 @@ export function usageOf(window: AiUsageWindow) {
 	return {
 		apps: linesBy(window.report.series, Struct.get('app'), appTitle),
 		empty: Array.isReadonlyArrayEmpty(window.report.series),
-		models: linesBy(window.report.series, bucket => Option.map(bucket.model, aiModelName), Function.identity),
+		models: linesBy(
+			window.report.series,
+			bucket => pipe(bucket.model, Option.map(aiModelName), Option.filter(String.isNonEmpty)),
+			Function.identity
+		),
 		total: lineOf('total', USAGE_WORDS.total, useOf(window.report.series))
 	}
 }

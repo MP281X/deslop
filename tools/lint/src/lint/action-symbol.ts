@@ -99,13 +99,16 @@ function propValue(props: readonly ChainedProp[], name: string) {
 	)
 }
 
-// A control handed to a column's toolbar as its `accessory`, outside any function that builds it later.
+// A control handed to a column's toolbar as its `accessory`, as the option itself or a binding of that name, outside any function that builds it later.
 function inAccessory(node: ESTree.Node): boolean {
 	if (Predicate.isNull(node.parent) || isFunction(node.parent)) return false
 	if (
-		node.parent.type === 'Property' &&
-		node.parent.key.type === 'Identifier' &&
-		node.parent.key.name === 'accessory'
+		(node.parent.type === 'Property' &&
+			node.parent.key.type === 'Identifier' &&
+			node.parent.key.name === 'accessory') ||
+		(node.parent.type === 'VariableDeclarator' &&
+			node.parent.id.type === 'Identifier' &&
+			node.parent.id.name === 'accessory')
 	) {
 		return true
 	}
@@ -116,6 +119,29 @@ function inAccessory(node: ESTree.Node): boolean {
 function systemSymbol(node: ESTree.Node): boolean {
 	if (node.type === 'ConditionalExpression') return systemSymbol(node.consequent) && systemSymbol(node.alternate)
 	return node.type === 'Literal' && Predicate.isString(node.value) && Array.contains(SYSTEM_CONTROL_SYMBOLS, node.value)
+}
+
+// Why a SwiftUI button or menu would show a word alone or a symbol alone, if it would. A menu may draw its own label, such as the account's picture; a button with a word needs its symbol.
+function controlFinding(context: Context, node: ESTree.CallExpression) {
+	const button = node.callee.type === 'MemberExpression' && Option.contains(memberName(node.callee), 'Button')
+	const props = chainedProps(node)
+	const names = Array.map(props, Struct.get('name'))
+	const system = Option.exists(propValue(props, 'systemImage'), systemSymbol)
+	if (button && Array.contains(names, 'label') && !Array.contains(names, 'systemImage')) {
+		return Option.some(
+			"Give the button its SF Symbol: set `.prop('systemImage', …)` beside its label, so it never shows a word alone."
+		)
+	}
+	// A bar draws a labelled button as its symbol alone, and the Duo moves it into the rail beside the screen.
+	if (Array.contains(names, 'label') && inAccessory(node) && !system) {
+		return Option.some(
+			"A toolbar shows a labelled button's symbol alone: draw its symbol and word as its content with `titledLabel`, as `toolbarControl` draws an action."
+		)
+	}
+	const symbolOnly = Option.exists(propValue(props, 'modifiers'), modifiers =>
+		Option.isSome(String.match(context.sourceCode.getText(modifiers), SYMBOL_ONLY))
+	)
+	return Option.liftPredicate(SYMBOL_ONLY_MESSAGE, () => symbolOnly && !system)
 }
 
 // Every action shows an SF Symbol beside its word, in a toolbar, a menu, a row or a swipe, and VoiceOver reads the word. Only a standard system control whose symbol is unambiguous, such as Close or Back, draws its symbol alone.
@@ -144,42 +170,7 @@ export const actionSymbol = defineRule({
 				Option.exists(memberName(node.callee), name => name === 'Button' || name === 'Menu') &&
 				Array.isReadonlyArrayEmpty(node.arguments)
 			) {
-				const props = chainedProps(node)
-				const names = Array.map(props, Struct.get('name'))
-				// A menu may draw its own label, such as the account's picture; a button with a word needs its symbol.
-				if (
-					Option.contains(memberName(node.callee), 'Button') &&
-					Array.contains(names, 'label') &&
-					!Array.contains(names, 'systemImage')
-				) {
-					context.report({
-						message:
-							"Give the button its SF Symbol: set `.prop('systemImage', …)` beside its label, so it never shows a word alone.",
-						node
-					})
-					return
-				}
-				// A bar draws a labelled button as its symbol alone, and the Duo moves it into the rail beside the screen.
-				if (
-					Array.contains(names, 'label') &&
-					inAccessory(node) &&
-					!Option.exists(propValue(props, 'systemImage'), systemSymbol)
-				) {
-					context.report({
-						message:
-							"A toolbar shows a labelled button's symbol alone: draw its symbol and word as its content with `titledLabel`, as `toolbarControl` draws an action.",
-						node
-					})
-					return
-				}
-				if (
-					Option.exists(propValue(props, 'modifiers'), modifiers =>
-						Option.isSome(String.match(context.sourceCode.getText(modifiers), SYMBOL_ONLY))
-					) &&
-					!Option.exists(propValue(props, 'systemImage'), systemSymbol)
-				) {
-					context.report({message: SYMBOL_ONLY_MESSAGE, node})
-				}
+				Option.map(controlFinding(context, node), message => context.report({message, node}))
 			}
 		}
 	}),
@@ -238,6 +229,12 @@ export const runs = ui.Button().prop('label', 'Runs').prop('systemImage', 'list.
 					{
 						'apps/gateway/src/people/iphone.ts': `declare const ui: {Button: () => {prop: (name: string, value: unknown) => ReturnType<typeof ui.Button>}}
 export const column = {accessory: ui.Button().prop('label', 'Open on YouTube').prop('systemImage', 'arrow.up.right'), title: ''}`
+					},
+					{
+						'apps/gateway/src/people/iphone.ts': `declare const ui: {Button: () => {prop: (name: string, value: unknown) => ReturnType<typeof ui.Button>}}
+declare const shown: boolean
+const accessory = shown && ui.Button().prop('label', 'Runs').prop('systemImage', 'list.bullet')
+export const column = {accessory, title: ''}`
 					},
 					{
 						'apps/gateway/src/people/iphone.ts': `declare const ui: {Menu: () => {prop: (name: string, value: unknown) => ReturnType<typeof ui.Menu>}}

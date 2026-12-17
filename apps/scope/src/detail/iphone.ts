@@ -3,7 +3,7 @@ import {Array, Duration, Number, Function, Option, Predicate, String, pipe} from
 import {AsyncResult} from 'effect/reactivity'
 
 import {NOT_FOUND, countFormat, durationOf} from '@deslop/components/format'
-import {iconModifiers} from '@deslop/components/native/commands'
+import {iconModifiers, titledLabel} from '@deslop/components/native/commands'
 import {MirrorChart, historyTicks} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {MONO_LINE, fact, linkRow, list, meter, row, rowAction, section} from '@deslop/components/native/pane'
@@ -421,7 +421,10 @@ export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> 
 		screen.tracePage &&
 		Option.isSome(screen.route.search.operation) &&
 		screen.selection.back(
-			system.Button<never>().prop('label', 'Runs').prop('systemImage', 'list.bullet').prop('modifiers', [neutralTint]),
+			system
+				.Button<never>()
+				.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: 'Runs'}), neutralTint])
+				.children(titledLabel<never>(system, 'Runs', Option.some('list.bullet'))),
 			'buttonPress'
 		)
 	if (found.state === 'ready') {

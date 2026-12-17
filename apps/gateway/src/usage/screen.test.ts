@@ -100,6 +100,11 @@ describe('usage', () => {
 		])
 	})
 
+	it('counts a model id that names nothing as Other', () => {
+		const usage = usageOf(windowOf([bucket({costUsd: 0.1, model: Option.some(AiModelId.make('anthropic/'))})]))
+		assert.deepStrictEqual(Array.map(usage.models, Struct.get('name')), ['Other'])
+	})
+
 	it('says when there were no calls', () => {
 		const usage = usageOf(windowOf([]))
 		assert.isTrue(usage.empty)
