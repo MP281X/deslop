@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Duration, Effect, Function, Option, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Duration, Effect, Function, Option, Predicate, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {Component, Mount, UiSchema} from 'effect/ui'
 
@@ -19,14 +19,8 @@ type PlaceState = {
 	readonly setValue: (input: {value: string}) => void
 }
 
-// When the place is set after a scroll view's id is bound: once it is on screen, then again for a scroll view a slow fold rebuilt, such as the first unfold after launch, whose panel lights seconds after the hinge stops, unless the reader has moved it since.
-const PLACINGS = [
-	Duration.millis(150),
-	Duration.millis(500),
-	Duration.millis(750),
-	Duration.seconds(1.5),
-	Duration.seconds(3)
-]
+// The waits between placings, one after another, after a scroll view's id is bound: once it is on screen, then again at about 0.65, 1.4 and 2.9 s for a scroll view a slow fold rebuilt, such as the first unfold after launch, whose panel lights seconds after the hinge stops, unless the reader has moved it since.
+const PLACINGS = [Duration.millis(150), Duration.millis(500), Duration.millis(750), Duration.millis(1500)]
 // A frame, so SwiftUI sees the place cleared before it is set again.
 const FRAME = Duration.millis(16)
 
@@ -48,7 +42,9 @@ const placeAfter = Effect.fnUntraced(function* (
 	if (!Array.contains(['', place.first, place.value], state.getValue())) return
 	state.setValue({value: ''})
 	yield* Effect.sleep(FRAME)
-	state.setValue({value: place.value})
+	// A jump or a scroll during that frame wins over the place.
+	const cleared = state.getValue()
+	if (Predicate.isString(cleared) && String.isEmpty(cleared)) state.setValue({value: place.value})
 })
 
 // The shared value holding the line at the page's top. The screen's place replaces it; the reader's scrolling writes it in Swift. SwiftUI ignores the place a scroll view appears with, often writes its own top instead, and a fold can rebuild the scroll view after it was placed. So the value starts empty and takes the place a few times after the scroll view appears, each time cleared for a frame first so SwiftUI sees a change, unless the reader has scrolled to another line; only then is the page placed.
