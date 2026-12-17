@@ -29,7 +29,7 @@ function pageView(screen: OpmScreen, page: Page) {
 	if (page.failed || page.downloadFailed) {
 		return (
 			page.offline
-				? unavailable<never>(system, {symbol: 'wifi.slash', title: 'This Page Needs the Network'})
+				? unavailable<never>(system, {symbol: 'wifi.slash', title: 'This page needs the network'})
 				: unavailable<never>(system, {symbol: 'arrow.clockwise', title: PAGE_WORDS.retrying(page.page)})
 		)
 			.prop('modifiers', [label])

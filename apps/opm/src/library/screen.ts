@@ -55,7 +55,7 @@ export function loadingChapter(number: number) {
 	return `Loading Chapter ${number}`
 }
 export function unloaded(title: string) {
-	return `Couldn’t Load ${title}`
+	return `Couldn’t load ${title}`
 }
 
 // The series as a glyph where a cover is missing or failed: a scroll for the manga and an eye for the webcomic.

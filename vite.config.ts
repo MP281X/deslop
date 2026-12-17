@@ -115,6 +115,13 @@ const WORDING_SYNTAX = [
 	}
 ]
 
+// Every title is in sentence case on every surface, the iPhone's alerts and empty states as the web's, so a shared word never reads two ways.
+const SENTENCE_CASE_SYNTAX = {
+	message:
+		'Word a title in sentence case, as the web and every shared word do: “Couldn’t load notes”, with only its first word and names capitalised.',
+	selector: ':matches(Literal[value=/Couldn’t [A-Z][a-z]/u], TemplateElement[value.raw=/Couldn’t [A-Z][a-z]/u])'
+}
+
 const ACCOUNT_SYNTAX = {
 	message: 'Use accountMenu and signOutChoice from @deslop/components/model for the shared profile menu.',
 	selector: 'Property[key.name="id"][value.value="sign-out"]'
@@ -194,13 +201,19 @@ export default defineConfig({
 			{
 				excludeFiles: ['**/*.test.ts', 'packages/runtime/src/{shared,server}/origins.ts'],
 				files: ['**/*'],
-				rules: {'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX, ORIGIN_SYNTAX]}
+				rules: {'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX, ORIGIN_SYNTAX, SENTENCE_CASE_SYNTAX]}
 			},
 			{
 				excludeFiles: ['**/*.test.ts'],
 				files: ['apps/*/src/**/*.ts', 'tools/create/app/template/src/**/*.ts'],
 				rules: {
-					'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX, ORIGIN_SYNTAX, ACCOUNT_SYNTAX, ...WORDING_SYNTAX]
+					'@deslop/lint/no-restricted-syntax': [
+						...RESTRICTED_SYNTAX,
+						ORIGIN_SYNTAX,
+						SENTENCE_CASE_SYNTAX,
+						ACCOUNT_SYNTAX,
+						...WORDING_SYNTAX
+					]
 				}
 			},
 			{
@@ -214,6 +227,7 @@ export default defineConfig({
 						...RESTRICTED_SYNTAX,
 						ACCOUNT_SYNTAX,
 						ORIGIN_SYNTAX,
+						SENTENCE_CASE_SYNTAX,
 						VIEW_CACHE_SYNTAX,
 						...WORDING_SYNTAX
 					]

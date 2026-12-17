@@ -309,7 +309,7 @@ export function failureOf(model: Model) {
 			cause: failure.error,
 			id: paneId(Pane.cases.Session.make({id: failure.id})),
 			text: failure.error,
-			title: 'Session Update'
+			title: 'Session update'
 		})),
 		Option.orElse(() =>
 			Option.flatMap(model.admission, found =>
@@ -317,7 +317,7 @@ export function failureOf(model: Model) {
 					cause: text,
 					id: paneId(Pane.cases.Person.make({id: found.id})),
 					text,
-					title: 'Access Update'
+					title: 'Access update'
 				}))
 			)
 		)

@@ -30,7 +30,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 					onNone: () =>
 						Option.getOrUndefined(
 							Option.map(screen.error, cause =>
-								failureAlert({cause, dismiss: screen.reload, title: 'Couldn’t Complete the Action'})
+								failureAlert({cause, dismiss: screen.reload, title: 'Couldn’t complete the action'})
 							)
 						),
 					onSome: active =>

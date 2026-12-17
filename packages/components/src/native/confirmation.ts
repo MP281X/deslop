@@ -36,7 +36,7 @@ export function accountAlert<M>(
 ) {
 	return Option.getOrUndefined(
 		Option.map(account.problem, cause =>
-			systemFailure<M>(ui, 'Couldn’t Finish Signing Out', account.acknowledge, {cause})
+			systemFailure<M>(ui, 'Couldn’t finish signing out', account.acknowledge, {cause})
 		)
 	)
 }

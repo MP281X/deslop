@@ -61,7 +61,7 @@ function messageOf(problem: {
 		return {cause: problem.text, kind: 'sign-in', title: 'Couldn’t sign in'} satisfies MessageOptions
 	}
 	if (problem.signIn) return {kind: 'sign-in', title: problem.text} satisfies MessageOptions
-	return {cause: problem.text, kind: 'refused', title: 'Access Denied'} satisfies MessageOptions
+	return {cause: problem.text, kind: 'refused', title: 'Access denied'} satisfies MessageOptions
 }
 
 // The shell's own problem as a screen, if the app has one: its sign-in, its refusal, or its link that leads nowhere.

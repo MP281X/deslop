@@ -16,7 +16,7 @@ import {inputValue, replaceWords} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
 
-// Each provider's key, masked, with Replace trailing; while a new key is on its way its row waits in place and says so.
+// Each provider's key, masked, with Replace trailing, or Add for a provider with no key yet; while a new key is on its way its row waits in place and says so.
 export function keyRows(screen: ListedScreen, theme: Theme) {
 	const keys = screen.keys
 	return Array.map(keys.rows, key => {

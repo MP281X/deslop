@@ -45,13 +45,13 @@ export function ticketContent(screen: TripsScreen, theme: Theme) {
 				return unavailable<never>(system, {
 					cause: TRIPS_WORDS.reconnect,
 					symbol: 'ticket',
-					title: 'Unavailable Offline'
+					title: 'Unavailable offline'
 				})
 			}
 			if (ticket.mime === WALLET) return list<never>(system, {key: 'tickets', rows: ticketRow(screen, theme, ticket)})
 			return Preview.match(screen.preview.result, {
 				Failed: failure =>
-					unavailable<never>(system, {cause: failure.message, symbol: 'ticket', title: 'Couldn’t Open Ticket'}),
+					unavailable<never>(system, {cause: failure.message, symbol: 'ticket', title: 'Couldn’t open ticket'}),
 				// The page the ticket will fill, worded as the web words it, so nothing moves but the ticket when it lands.
 				Loading: () => unavailable<never>(system, {symbol: 'ticket', title: OPENING_TICKET}),
 				Ready: ready => ticketView<never>().key(ticket.id).prop('label', ticket.label).prop('uri', ready.uri)

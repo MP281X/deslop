@@ -257,9 +257,9 @@ export function chapterParts(
 		saveAlert: Option.map(issue, place => ({
 			cause: Option.getOrElse(problemOf(place), Function.constant('Try again.')),
 			title: ReadingIntent.match(place.intent, {
-				Finish: finish => `Couldn’t Save Chapter ${finish.chapter.number}`,
-				Mark: mark => `Couldn’t Mark Chapter ${mark.chapter.number} ${mark.read ? 'Read' : 'Unread'}`,
-				Turn: turn => `Couldn’t Save Chapter ${turn.chapter.number}`
+				Finish: finish => `Couldn’t save chapter ${finish.chapter.number}`,
+				Mark: mark => `Couldn’t mark chapter ${mark.chapter.number} ${mark.read ? 'read' : 'unread'}`,
+				Turn: turn => `Couldn’t save chapter ${turn.chapter.number}`
 			})
 		})),
 		saveSeen: p.part((el, event: string) =>

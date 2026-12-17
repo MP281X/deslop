@@ -50,7 +50,7 @@ export const BoardRead = AsyncResult.Schema({error: FlightsReadFailure, success:
 export type Dialog = typeof Dialog.Type
 export const Dialog = Schema.TaggedUnion({
 	Delete: {id: FlightId, name: Schema.String},
-	// Writes that failed: the legs they named, what failed, such as “Couldn’t Delete FR 206 and FR 207”, and why.
+	// Writes that failed: the legs they named, what failed, such as “Couldn’t delete FR 206 and FR 207”, and why.
 	Failure: {failed: Schema.Array(Schema.String), text: Schema.String, title: Schema.String}
 })
 
@@ -170,7 +170,7 @@ export function failedDelete(dialog: Model['dialog'], name: string, reason: stri
 			onNone: () => reason,
 			onSome: found => (String.includes(found.text, reason) ? found.text : `${found.text} ${reason}`)
 		}),
-		title: `Couldn’t Delete ${listOf(failed)}`
+		title: `Couldn’t delete ${listOf(failed)}`
 	})
 }
 

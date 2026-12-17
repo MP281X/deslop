@@ -534,6 +534,7 @@ export function meter<M>(
 			.prop('symbol', options.ring.symbol)
 			.prop('tint', tint)
 			.prop('value', value)
+			.prop('modifiers', options.modifiers ?? [])
 	}
 	return ui
 		.Progress<M>()

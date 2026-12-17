@@ -10,16 +10,16 @@ const TIMED_OUT = 'Trips didn’t answer in time.'
 
 it('names every failed delete in one message, each distinct reason once', () => {
 	const first = failedDelete(Option.none(), 'FR 206', TIMED_OUT)
-	assert.deepStrictEqual([first.title, first.text], ['Couldn’t Delete FR 206', TIMED_OUT])
+	assert.deepStrictEqual([first.title, first.text], ['Couldn’t delete FR 206', TIMED_OUT])
 
 	const second = failedDelete(Option.some(first), 'FR 207', TIMED_OUT)
 	assert.deepStrictEqual(second.failed, ['FR 206', 'FR 207'])
-	assert.deepStrictEqual([second.title, second.text], ['Couldn’t Delete FR 206 and FR 207', TIMED_OUT])
+	assert.deepStrictEqual([second.title, second.text], ['Couldn’t delete FR 206 and FR 207', TIMED_OUT])
 
 	const third = failedDelete(Option.some(second), 'SA 501', 'The leg is gone.')
 	assert.deepStrictEqual(
 		[third.title, third.text],
-		['Couldn’t Delete FR 206, FR 207, and SA 501', `${TIMED_OUT} The leg is gone.`]
+		['Couldn’t delete FR 206, FR 207, and SA 501', `${TIMED_OUT} The leg is gone.`]
 	)
 })
 

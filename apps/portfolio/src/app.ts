@@ -99,8 +99,8 @@ const Screen = Component.define({
 		openProblem: Option.map(
 			model.failed,
 			Failure.match({
-				Link: link => ({cause: `This iPhone could not open ${link.url}.`, title: `Couldn’t Open ${link.name}`}),
-				Print: () => ({cause: 'This iPhone could not print the CV.', title: 'Couldn’t Print CV'})
+				Link: link => ({cause: `This iPhone could not open ${link.url}.`, title: `Couldn’t open ${link.name}`}),
+				Print: () => ({cause: 'This iPhone could not print the CV.', title: 'Couldn’t print the CV'})
 			})
 		),
 		place: model.place,

@@ -96,7 +96,7 @@ function rules(screen: StashScreen, theme: Theme, title: string, lines: ReturnTy
 function unavailableColumn(screen: StashScreen, options: Parameters<typeof unavailable<never>>[1]) {
 	return {
 		content: () => unavailable<never>(system, options),
-		noun: 'Notes',
+		noun: 'notes',
 		read: absenceConfirmed(screen.shownRead) ? READY : screen.shownRead,
 		title: ''
 	} satisfies ColumnOptions<never>
@@ -152,7 +152,7 @@ export function detail(screen: StashScreen, theme: Theme): ColumnOptions<never> 
 						reader?.accessory
 					),
 				large: !screen.articleOpen,
-				noun: 'Rules',
+				noun: 'rules',
 				place: `stash:${screen.accountGeneration}:tag:${tag}`,
 				// A saved article opens offline even if its parent page is absent from the device.
 				read: screen.articleOpen ? READY : screen.pageRead,

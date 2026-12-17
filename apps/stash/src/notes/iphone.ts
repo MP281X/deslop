@@ -438,7 +438,7 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 			content: screen.articleMissing
 				? () => unavailable<never>(system, {cause: SAVE_GONE, symbol: 'questionmark.folder', title: NOT_FOUND})
 				: Function.constUndefined,
-			noun: 'Save',
+			noun: 'save',
 			read: screen.articleRead,
 			title: ''
 		}),
@@ -501,7 +501,7 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 								)
 						]
 					}),
-				noun: 'Save',
+				noun: 'save',
 				place: `stash:${screen.accountGeneration}:save:${note.id}`,
 				read: screen.articleRead,
 				title: '',

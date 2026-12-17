@@ -75,6 +75,7 @@ function pastToggle(screen: TripsScreen, theme: Theme, count: number) {
 			.Button<never>()
 			.key('past-toggle')
 			.prop('modifiers', [
+				Modifier.cases.rowAnchor.make({key: 'past-toggle'}),
 				Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
 				Modifier.cases.accessibilityLabel.make({label: screen.pastOpen ? 'Collapse past trips' : 'Expand past trips'})
 			])
