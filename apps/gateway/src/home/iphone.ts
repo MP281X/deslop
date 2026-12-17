@@ -1,6 +1,6 @@
 import {Array, Option} from 'effect'
 
-import {list, opensMark, row, section} from '@deslop/components/native/pane'
+import {list, opensMark, row, section, shownOnlyRow} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
@@ -19,6 +19,7 @@ const SYMBOLS = {keys: 'key', people: 'person.2', sessions: 'macbook.and.iphone'
 
 // The home leads with the sign-ins waiting for an admin, each answered in place with one tap, then the sections.
 export function home(screen: ListedScreen, theme: Theme, layout: ColumnLayout) {
+	const shownOnly = layout.beside && Option.isNone(screen.directory.selected)
 	return list<never>(system, {
 		key: 'home',
 		rows: [
@@ -34,14 +35,18 @@ export function home(screen: ListedScreen, theme: Theme, layout: ColumnLayout) {
 				system,
 				'sections',
 				'',
-				Array.map(sections({admin: screen.kind === 'directory'}), id =>
-					row<never>(system, theme, {
+				Array.map(sections({admin: screen.kind === 'directory'}), id => {
+					const entry = row<never>(system, theme, {
 						action: !layout.beside && opensMark<never>(system, 'inside'),
 						id,
 						mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: SYMBOLS[id]}),
 						name: SECTION_TITLES[id]
 					})
-				)
+					// The section the open Duo shows before any tap: a tap on it chooses it, so it holds across a fold.
+					return shownOnly && id === screen.section
+						? shownOnlyRow<never>(system, entry, {id, press: (el, event) => screen.directory.open(el, event, id)})
+						: entry
+				})
 			)
 		],
 		selection: {

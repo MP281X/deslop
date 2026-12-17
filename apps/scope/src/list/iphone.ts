@@ -2,8 +2,7 @@ import {Array, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {Modifier} from '@deslop/components/native/modifiers'
-import {linkRow, list, opensMark, row, section, stateMark} from '@deslop/components/native/pane'
+import {linkRow, list, opensMark, row, section, shownOnlyRow, stateMark} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
 import {listMessage, loadingSection} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
@@ -137,7 +136,7 @@ function chipOf(state: {readonly label: string; readonly tone: Tone}) {
 	return state.tone === 'healthy' || state.tone === 'inactive' ? undefined : {label: state.label, state: state.tone}
 }
 
-// All apps, the row the open Duo shows beside the list before any tap. Selecting a row already selected changes nothing, so while it is only shown a tap opens it outright: the choice then holds across a fold, as any other row's does.
+// All apps, the row the open Duo shows beside the list before any tap.
 function allApps(screen: ScopeScreen, theme: Theme, options: {readonly shownOnly: boolean}) {
 	const overview = row<never>(system, theme, {
 		id: 'overview',
@@ -145,15 +144,10 @@ function allApps(screen: ScopeScreen, theme: Theme, options: {readonly shownOnly
 		name: ALL_APPS
 	})
 	if (!options.shownOnly) return overview
-	return screen.openOverview(
-		system
-			.Group<never>()
-			.key('overview:shown')
-			.prop('modifiers', [Modifier.cases.onTapGesture.make({})])
-			.children(overview),
-		'globalEvent',
-		true
-	)
+	return shownOnlyRow<never>(system, overview, {
+		id: 'overview',
+		press: (el, event) => screen.openOverview(el, event, true)
+	})
 }
 
 // The home leads with what failed, so a failing trace opens in one tap and its failing span in a second; then every app, a chip only on one that needs a look. It holds placeholders until both the hour and the range are read, so nothing moves when they land.
