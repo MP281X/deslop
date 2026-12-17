@@ -183,9 +183,10 @@ private final class TitleHold: ObservableObject {
     }
   }
   private var width: CGFloat = 0
-  // A page held at its top under its whole title, until it gets there or the reader takes it.
+  // A page held at its top under its whole title until the reader takes it, recovering the title a few times at most.
   private var pageHeld = false
   private var pageSized = false
+  private var pageRecoveries = 0
   private var pagePull = PagePull.none
   private var settleQueued = false
   private var pageObservation: NSKeyValueObservation?
@@ -302,14 +303,16 @@ private final class TitleHold: ObservableObject {
   // A page standing at its first line opens under its whole large title. The
   // hold settles on the page's own events — it laid out, it scrolled, it
   // marked its place — rather than for a while, so a page that marks its place
-  // late is held then. It lets go once the title is in and the page at its
-  // top, when the reader takes the page, or never acts once the page's place
-  // is a later line: a restore is never undone.
+  // late is held then. It lets go when the reader takes the page, and never
+  // acts while the page's place is a later line: a restore is never undone.
+  // A title the system collapses again after it came in is recovered again,
+  // a few times at most, so the hold never fights the system.
   private func holdPage() {
     guard let list, !(list is UICollectionView) else { return }
     pageHeld = true
     pageSized = false
     pagePull = .none
+    pageRecoveries = 0
     settleSoon()
   }
 
@@ -352,9 +355,15 @@ private final class TitleHold: ObservableObject {
     }
     guard list.contentOffset.y <= top + 1 else { return }
     if bar.frame.height >= Self.collapsedBar {
-      pageHeld = false
+      // The title is in: ready to recover it once more, should the system collapse it again.
+      if pageSized {
+        pageSized = false
+        pagePull = .none
+        pageRecoveries += 1
+      }
       return
     }
+    guard pageRecoveries < Self.recoveries else { return }
     // A bar laid out inline before its title turned large can stay collapsed
     // over a page at its top; sizing it lets the large title in, and failing
     // that, a pull past the top, as the reader's pull does.
@@ -390,6 +399,9 @@ private final class TitleHold: ObservableObject {
     observation = nil
     objectWillChange.send()
   }
+
+  // How often a page's title is recovered before the hold leaves the bar to the system.
+  private static let recoveries = 3
 
   // Taller than an inline bar, shorter than one showing its large title.
   private static let collapsedBar: CGFloat = 70
