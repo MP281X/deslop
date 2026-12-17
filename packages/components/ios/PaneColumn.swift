@@ -146,7 +146,7 @@ struct PaneColumnView: ExpoSwiftUI.View {
   }
 
   private var displayedLarge: Bool {
-    hold.large(props.large, position: position)
+    hold.large(props.large, position: position, folded: !beside)
   }
 
   private var content: [any ExpoSwiftUI.AnyChild] {
@@ -216,7 +216,7 @@ private final class TitleHold: ObservableObject {
   private(set) var held = false
   private var observation: NSKeyValueObservation?
 
-  func large(_ large: Bool, position: ReadingPosition?) -> Bool {
+  func large(_ large: Bool, position: ReadingPosition?, folded: Bool) -> Bool {
     if self.position !== position {
       self.position = position
       position?.settled = { [weak self] in
@@ -227,7 +227,12 @@ private final class TitleHold: ObservableObject {
       seen = large
       // Only a list the reader left scrolled, or one about to be restored,
       // holds; a list opening at its top shows its large title at once.
-      held = large && (position?.placed == true || list.map(Self.scrolled) == true)
+      // Folded, a column pushed over a list whose bar collapsed also holds
+      // until the push lands: a large title arriving under a collapsed bar
+      // stalls the system's push halfway.
+      held = large
+        && (position?.placed == true || list.map(Self.scrolled) == true
+          || folded && ReadingPosition.barCollapsed(below: Self.collapsedBar))
       observe()
     }
     let showing = large && !held
@@ -393,6 +398,13 @@ private final class TitleHold: ObservableObject {
 
   private func release(_ list: UIScrollView) {
     guard held, list === self.list, position?.resuming != true, !Self.scrolled(list) else { return }
+    // A column still being pushed lets its title go once it has landed.
+    if let coordinator = Self.navigation(of: list)?.transitionCoordinator {
+      coordinator.animate(alongsideTransition: nil) { [weak self, weak list] _ in
+        if let list { self?.release(list) }
+      }
+      return
+    }
     held = false
     released = true
     observation = nil
@@ -406,11 +418,15 @@ private final class TitleHold: ObservableObject {
   private static let collapsedBar: CGFloat = 70
 
   private static func bar(of list: UIScrollView) -> UINavigationBar? {
+    navigation(of: list)?.navigationBar
+  }
+
+  private static func navigation(of list: UIScrollView) -> UINavigationController? {
     var responder: UIResponder? = list
     while let current = responder, !(current is UIViewController) {
       responder = current.next
     }
-    return (responder as? UIViewController)?.navigationController?.navigationBar
+    return (responder as? UIViewController)?.navigationController
   }
 
   private static func scrolled(_ list: UIScrollView) -> Bool {

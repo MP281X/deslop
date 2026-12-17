@@ -114,6 +114,22 @@ final class ReadingPosition {
     return (index, (visible - frame.minY) / frame.height)
   }
 
+  // Whether a list on screen sits under a bar collapsed below `height`, as a
+  // scrolled list's is, so a column about to be pushed over it knows before
+  // its own list exists.
+  static func barCollapsed(below height: CGFloat) -> Bool {
+    live.allObjects.contains { position in
+      guard let list = position.list, list.window != nil else { return false }
+      var responder: UIResponder? = list
+      while let current = responder, !(current is UIViewController) {
+        responder = current.next
+      }
+      guard let bar = (responder as? UIViewController)?.navigationController?.navigationBar,
+        bar.window != nil, !bar.isHidden else { return false }
+      return bar.frame.height < height
+    }
+  }
+
   func attach(_ scroll: UIScrollView?) {
     guard let view = scroll as? UICollectionView, view !== list else { return }
     list = view
