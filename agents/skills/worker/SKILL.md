@@ -36,4 +36,4 @@ Tailnet HTTPS: `<host>.tailnet-8c4c.ts.net`. Reuse existing sessions and keep-aw
 - `matteopaludgnach@macbook-pro`: Duo Simulator. Scratch builds use `xyz.mp281x.scratch.<app>` and matching extension IDs. Re-sign with `codesign -f -s -`, extensions first, to drop restricted entitlements.
 - Project `preview` and `stop` scripts use isolated data and ports 20000–29999. Deslop needs `APP=<app>` at the worktree root. Expose phone previews only on the tailnet.
 
-[Dual](references/dual.md) for personal access, previews and traces. [Provisioning](references/provisioning.md) for machine setup. [Maintenance](references/maintenance.md) for updates, cleanup, health checks and agent links.
+[Dual](references/dual.md) for personal access, previews and traces. [Maintenance](references/maintenance.md) for machine setup, updates, cleanup, health checks and agent links.

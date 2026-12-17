@@ -47,4 +47,12 @@ Ask what the walker could identify or accomplish unaided and what evidence led t
 
 Publish inspected real-build proof on the relevant PR/MR. Verify the journey at every viewport required by the repo. For visual changes, match screenshots by task, data, viewport and crop. Identify builds there and nowhere else: provenance belongs on the PR/MR, never in a chat visual. Mark changed controls. Show After first and Before last, or just the result for a new flow. For interaction changes include both screenshots and video through the result, even for a single click. Synchronize comparisons in fixed full viewports without zooms or pans.
 
-For [recording and cuts](references/recording.md) use the worktree helpers. For standalone or stacked reviews use [upload commands and playback checks](../worker/SKILL.md#screenshots-and-video). Flag missing proof.
+Flag missing proof.
+
+### Recording
+
+Use safe data. Inspect the whole capture for private information. Use the [worker publishing commands](../worker/SKILL.md#screenshots-and-video) for hosted proof.
+
+- **Web:** for each recording, match the running entry to its local artifact or commit. Pass the bundle from `node agents/skills/visuals/references/run.js journey <artifact-or-commit>` plus `play([...steps])`. Give each step a safe `label`; use `see` on the action for newly visible text. A separate `see` only checks presence. Mark changes with `add`, `chg` and `del` selectors. See [step syntax](references/journey-step.js).
+- **Cut:** write `{out, before: {video, startedAt, result}, after: {…}}` and run `node agents/skills/visuals/references/run.js cut <file.json>`. The cut puts After on the left and Before on the right with no text drawn in; caption it “After · Before” in the PR. It prints full commit IDs or SHA-256 digests for the PR/MR’s provenance line. Omit `before` for head only. For stills and clip posters: `node agents/skills/visuals/references/run.js crop <video> <sec> <x,y,w,h> <viewportW> <out.png>`.
+- **Chat:** show the cut as a [clip](references/duo.md) on a poster cropped from its end state, then its steps as numbered rows of stills from the same run. Play it before sharing.
