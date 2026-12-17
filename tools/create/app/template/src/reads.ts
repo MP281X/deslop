@@ -1,6 +1,6 @@
 import {Cause, Context, Effect, Layer, Option, Schema, Stream} from 'effect'
 
-import {AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {AtomRpc} from 'effect/reactivity'
 import type {AsyncResult, Atom} from 'effect/reactivity'
 import {Command, Route} from 'effect/ui'
 
@@ -46,10 +46,12 @@ const makeReads = Effect.gen(function* () {
 			: Option.none()
 	)
 	return {
-		create: (input: CreateItem) => Client.use(call => writeOutcome(call('items.create', input))),
+		// A write waits for the shell's runtime and uses one client snapshot, so a changed or blocked account never sends it.
+		create: Effect.fnUntraced(function* (input: CreateItem) {
+			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('items.create', input))
+		}),
 		// Cache first: the saved list stands in until the live one answers, and only a live list takes writes.
-		items: saved.read(items, copy => Option.some(copy.items)),
-		runtime: Client.runtime
+		items: saved.read(items, copy => Option.some(copy.items))
 	}
 })
 
@@ -64,11 +66,7 @@ export class AddItem extends Command.Service<AddItem>()('Items/AddItem', {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* Reads
-			const registry = yield* AtomRegistry.AtomRegistry
-			return Effect.fnUntraced(function* (input: {readonly item: CreateItem}) {
-				const context = yield* AtomRegistry.getResult(registry, reads.runtime)
-				yield* Effect.provideContext(reads.create(input.item), context)
-			})
+			return (input: {readonly item: CreateItem}) => reads.create(input.item)
 		})
 	)
 }
