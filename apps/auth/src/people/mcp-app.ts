@@ -107,8 +107,8 @@ export function peopleView(
 		label: 'People',
 		rows: Array.map(people, entry => {
 			const person = entry[0]
-			// A name and its handle take the lines they need beside the buttons rather than losing their ends.
-			return TableRow(h, {key: person.id, wrap: true}).children(
+			// A name and its handle take up to two lines beside the buttons rather than losing their ends, and no more, so a very long name never stretches the row.
+			return TableRow(h, {key: person.id, lines: 2, wrap: true}).children(
 				Cell(h, COLUMNS.person, {name: true}).children(
 					Avatar(h, person.mark),
 					Text(h, {text: person.name}),

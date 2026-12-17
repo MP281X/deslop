@@ -107,16 +107,23 @@ export function TableGroup<M>(
 		)
 }
 
-// A row: its cells, one per column, dimmed while a write on it runs; `wrap` lets a sentence, such as a log line, take the lines it needs.
+// A row: its cells, one per column, dimmed while a write on it runs; `wrap` lets a sentence, such as a log line, take the lines it needs, and `lines` caps each name and quiet line at that many, such as a person's name beside their buttons, so one very long name cannot stretch the row.
 export function TableRow<M>(
 	h: Html.H<M>,
-	options: {readonly busy?: boolean | undefined; readonly key: string; readonly wrap?: boolean | undefined}
+	options: {
+		readonly busy?: boolean | undefined
+		readonly key: string
+		readonly lines?: number | undefined
+		readonly wrap?: boolean | undefined
+	}
 ) {
 	return h.div
 		.key(options.key)
 		.class('ui-tr')
+		.style({'--lines': Predicate.isUndefined(options.lines) ? undefined : `${options.lines}`})
 		.attrs({
 			'aria-busy': options.busy === true ? 'true' : undefined,
+			'data-lines': Predicate.isUndefined(options.lines) ? undefined : '',
 			'data-wrap': options.wrap === true ? '' : undefined,
 			role: 'listitem'
 		})

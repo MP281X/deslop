@@ -187,17 +187,25 @@ out.addEventListener('click', event => {
   if (!control) return
   event.preventDefault()
   const {call, args = '{}'} = control.dataset
-  control.disabled = true
+  // One write at a time: every control waits while this one runs, so a second press cannot cross it.
+  const waiting = [...out.querySelectorAll('[data-call]:not(:disabled)')]
+  const place = [...out.querySelectorAll('[data-call]')].indexOf(control)
+  for (const each of waiting) each.disabled = true
+  out.setAttribute('aria-busy', 'true')
   problemBox.textContent = ''
   app.latest(app.call(call, JSON.parse(args)))
     .then(view => {
       if (typeof view?.html !== 'string') return
       out.innerHTML = view.html
-      // The control that answered keeps focus when the new view still has it; otherwise the view itself takes it.
-      const again = [...out.querySelectorAll('[data-call]')].find(next => next.dataset.call === call && (next.dataset.args || '{}') === args)
-      ;(again ?? out).focus()
+      // The control that answered keeps focus when the new view still has it; otherwise the control now in its place takes it, such as the Keep that asks before a Remove or the next person's answer, else the view itself.
+      const controls = [...out.querySelectorAll('[data-call]')]
+      const again = controls.find(next => next.dataset.call === call && (next.dataset.args || '{}') === args)
+      ;(again ?? controls[Math.min(place, controls.length - 1)] ?? out).focus()
     }, error => failed(error.message))
-    .finally(() => { control.disabled = false })
+    .finally(() => {
+      out.setAttribute('aria-busy', 'false')
+      for (const each of waiting) if (each.isConnected) each.disabled = false
+    })
 })
 `
 

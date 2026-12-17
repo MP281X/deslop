@@ -253,6 +253,15 @@ button.ui-tr-link {
 	max-width: 100%;
 }
 
+/* A wrapping row with a cap: each name and quiet line stops at its lines, ending in an ellipsis, the whole of it on hover. */
+.ui-tr[data-wrap][data-lines] .ui-cell > :is(.ui-text, .ui-meta) {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: var(--lines);
+	line-clamp: var(--lines);
+}
+
 /* Rows under a group's name and count. */
 .ui-group {
 	display: flex;
