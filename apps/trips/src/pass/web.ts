@@ -89,9 +89,10 @@ export function detail(h: WebHost, screen: TripsScreen) {
 					actions: Option.match(open, {
 						onNone: () => [],
 						onSome: entry => [
+							// Another delete still running does not hold this one: deletes queue behind each other.
 							Control.cases.Command.make({
 								destructive: true,
-								disabled: screen.pending,
+								disabled: false,
 								id: entry.leg.id,
 								label: `Delete ${entry.leg.number}`,
 								symbol: Option.some('trash')

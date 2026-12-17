@@ -56,10 +56,21 @@ function first(scope: ParentNode, selector: string) {
 	return Option.fromNullishOr(scope.querySelector<HTMLElement>(selector))
 }
 
-// What an element is called: its label, else its title, else its words.
+// What an element is called: its label, else its title, else its words with a space between its parts, so a page and its count read "cycling 2", not "cycling2".
 function nameOf(element: Element) {
 	return pipe(
-		[element.getAttribute('aria-label'), element.getAttribute('title'), element.textContent],
+		[
+			element.getAttribute('aria-label'),
+			element.getAttribute('title'),
+			Array.join(
+				Array.unfold(document.createTreeWalker(element, NodeFilter.SHOW_TEXT), walker =>
+					Predicate.isNull(walker.nextNode())
+						? Option.none()
+						: Option.some([walker.currentNode.textContent ?? '', walker] as const)
+				),
+				' '
+			)
+		],
 		Array.map(text => String.trim(String.replaceAll(text ?? '', /\s+/gu, ' '))),
 		Array.findFirst(String.isNonEmpty),
 		Option.getOrElse(Function.constant(''))
@@ -468,7 +479,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			Array.flatMap(bar =>
 				elements(
 					bar,
-					':is(button, a[href]):not(:disabled, [popovertarget], [popover] *), [data-menu] [data-menu-item]:not(:disabled)'
+					// The bar's own palette button is where the palette came from, not an action in it.
+					':is(button, a[href]):not(:disabled, [popovertarget], [popover] *, [data-palette-open]), [data-menu] [data-menu-item]:not(:disabled)'
 				)
 			),
 			Array.map(
