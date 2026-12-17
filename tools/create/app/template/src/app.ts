@@ -81,11 +81,7 @@ const Screen = Component.define({
 			listProblem,
 			loading: AsyncResult.isInitial(model.items),
 			// Only a live list confirms an item is gone; a saved or stale one may lack an item added since.
-			missing:
-				Option.isSome(explicitId) &&
-				Option.isNone(item) &&
-				AsyncResult.isSuccess(model.items) &&
-				!isSavedRead(model.items),
+			missing: Option.isSome(explicitId) && Option.isNone(item) && AsyncResult.isSuccess(model.items),
 			reads: [model.items],
 			routeMissing: AppRoute.isAnyOf(['NotFound'])(model.route),
 			selection: selection(p, {

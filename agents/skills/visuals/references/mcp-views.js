@@ -599,7 +599,15 @@ async function main() {
 	const profile = mkdtempSync(join(tmpdir(), 'mcp-views-browser-'))
 	let browser
 	let http
+	// The scratch row a view breaks on purpose, put back however the run ends, an interrupt included.
+	let broken
+	const mend = () => {
+		broken?.database.exec(broken.undo)
+		broken?.database.close()
+		broken = undefined
+	}
 	const stop = () => {
+		mend()
 		browser?.close()
 		http?.close()
 		for (const server of servers.values()) server.child.kill()
@@ -676,9 +684,13 @@ async function main() {
 		browser = await openBrowser(profile)
 		const report = []
 		for (const view of views) {
-			const database = view.breaks && new DatabaseSync(join(root, '.deslop', view.app, 'data.sqlite'))
-			database?.exec(view.breaks.apply)
 			try {
+				if (view.breaks) {
+					broken = {database: new DatabaseSync(join(root, '.deslop', view.app, 'data.sqlite')), undo: view.breaks.undo}
+					// A row an earlier run left behind is cleared first, so the break applies again.
+					broken.database.exec(view.breaks.undo)
+					broken.database.exec(view.breaks.apply)
+				}
 				for (const theme of THEMES) {
 					for (const [size, width] of Object.entries(WIDTHS)) {
 						const state = await load(browser, base, view, theme, width)
@@ -689,8 +701,7 @@ async function main() {
 					}
 				}
 			} finally {
-				database?.exec(view.breaks.undo)
-				database?.close()
+				mend()
 			}
 		}
 		const [clipApp, clipTool] = clipName.split('/')
