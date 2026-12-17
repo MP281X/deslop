@@ -21,6 +21,7 @@ import type {ScopeReadFailure, Search} from '#reads'
 
 import type {MetricDetail, MetricFigure, MetricKind, MetricList, MetricSummary} from './contract.ts'
 
+import {appTitle} from '#activity/shared.ts'
 import {Message} from '#operations/screen.ts'
 import type {Model} from '#operations/screen.ts'
 import type {AppName} from '#telemetry/contract.ts'
@@ -205,7 +206,7 @@ export function metricFigures(detail: MetricDetail) {
 // The line under a metric's name: its app, its kind and its unit, as `trips · histogram · ms`.
 export function metricLine(metric: {readonly app: AppName; readonly kind: MetricKind; readonly unit: string}) {
 	return pipe(
-		[metric.app, metric.kind, metric.unit === '1' ? '' : metric.unit],
+		[appTitle(metric.app), metric.kind, metric.unit === '1' ? '' : metric.unit],
 		Array.filter(String.isNonEmpty),
 		Array.join(' · ')
 	)

@@ -17,6 +17,8 @@ import type {MetricDetail, MetricList} from './contract.ts'
 import {chartBars, metricFigures, metricLine, figureText, noSamples, failingName} from './screen.ts'
 import type {ScopeMetric} from './screen.ts'
 
+import {appTitle} from '#activity/shared.ts'
+
 // The one figure block: each figure once over the chart of the range, and the count they rest on under it.
 function chart(detail: MetricDetail, range: TimeFrame, color: string) {
 	const shown = metricFigures(detail)
@@ -108,7 +110,7 @@ export function metricDetail(
 					Array.findFirst(found.metrics, summary => summary.app === metric.app && summary.name === metric.name)
 				)
 			),
-			Option.match({onNone: () => metric.app, onSome: metricLine})
+			Option.match({onNone: () => appTitle(metric.app), onSome: metricLine})
 		),
 		title: metric.name
 	}

@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Number, Function, Option, Order, Predicate, String, Struct, pipe} from 'effect'
+import {Array, Duration, Number, Function, Option, Predicate, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -80,46 +80,52 @@ function runs(screen: ScopeScreen, theme: Theme, heading: Option.Option.Value<Sc
 	}
 	if (Array.isReadonlyArrayEmpty(screen.runs)) return emptyDetail(screen)
 	const longest = Array.reduce(screen.runs, 1, (time, item) => Number.max(time, item.ms))
+	// Beside the apps the runs have their own way back to the timeline they were opened from, as the web's Back link.
+	const parent = Predicate.isUndefined(screen.appPage) ? ALL_APPS : appTitle(screen.appPage)
 	return {
+		accessory: screen.selection.back(
+			system
+				.Button<never>()
+				.prop('label', parent)
+				.prop('systemImage', 'chevron.backward')
+				.prop('modifiers', [...iconModifiers(parent), neutralTint]),
+			'buttonPress'
+		),
 		content: () =>
 			list<never>(system, {
 				key: 'runs',
 				rows: [
-					// Newest first, each told apart by when it ran, what failed in it and how long it took; only a failed one is marked.
+					// Newest first, as the screen orders them, each told apart by when it ran, what failed in it and how long it took; only a failed one is marked.
 					section<never>(
 						system,
 						'runs',
-						'Traces',
-						pipe(
-							screen.runs,
-							Array.sortWith(Struct.get('start'), Order.flip(DateTime.Order)),
-							Array.map(item => {
-								const failed = item.state === SPAN_STATES.failed
-								return linkRow<never>(
-									system,
-									theme,
-									{
-										chip: failed ? {label: item.state.label, state: 'error'} : undefined,
-										figures: meter<never>(system, theme.scheme, item.ms / longest, {
-											label: item.duration,
-											modifiers: [
-												Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
-												Modifier.cases.accessibilityHidden.make({hidden: true})
-											],
-											...(failed && {tone: 'error'})
-										}),
-										id: item.id,
-										label: item.label,
-										name: item.age,
-										opens: 'inside',
-										subtitle: String.isEmpty(item.detail) ? undefined : item.detail,
-										subtitleMono: true,
-										value: item.duration
-									},
-									el => screen.selection.select(el, 'buttonPress', item.id)
-								)
-							})
-						),
+						'Runs',
+						Array.map(screen.runs, item => {
+							const failed = item.state === SPAN_STATES.failed
+							return linkRow<never>(
+								system,
+								theme,
+								{
+									chip: failed ? {label: item.state.label, state: 'error'} : undefined,
+									figures: meter<never>(system, theme.scheme, item.ms / longest, {
+										label: item.duration,
+										modifiers: [
+											Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
+											Modifier.cases.accessibilityHidden.make({hidden: true})
+										],
+										...(failed && {tone: 'error'})
+									}),
+									id: item.id,
+									label: item.label,
+									name: item.age,
+									opens: 'inside',
+									subtitle: String.isEmpty(item.detail) ? undefined : item.detail,
+									subtitleMono: true,
+									value: item.duration
+								},
+								el => screen.selection.select(el, 'buttonPress', item.id)
+							)
+						}),
 						{count: screen.runs.length}
 					)
 				]
@@ -292,9 +298,9 @@ export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> 
 		screen.selection.back(
 			system
 				.Button<never>()
-				.prop('label', 'Traces')
+				.prop('label', 'Runs')
 				.prop('systemImage', 'list.bullet')
-				.prop('modifiers', [...iconModifiers('Traces'), neutralTint]),
+				.prop('modifiers', [...iconModifiers('Runs'), neutralTint]),
 			'buttonPress'
 		)
 	if (found.state === 'ready') {

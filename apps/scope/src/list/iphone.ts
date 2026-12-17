@@ -15,7 +15,7 @@ import type {Scheme, State, Tone} from '@deslop/components/tokens'
 import type {ScopeScreen} from '#app'
 
 import {appTile} from '#activity/iphone.ts'
-import {STATE_INFO, ALL_APPS} from '#activity/shared.ts'
+import {STATE_INFO, ALL_APPS, appTitle} from '#activity/shared.ts'
 import {metricRows, failingName} from '#metrics/screen.ts'
 import type {MetricRow} from '#metrics/screen.ts'
 import {MODES, PLACEHOLDERS, SEARCH_WORDS} from '#search/screen.ts'
@@ -123,7 +123,7 @@ function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 				section<never>(
 					system,
 					`metric:${group[0]}`,
-					String.capitalize(group[0]),
+					appTitle(group[0]),
 					Array.map(group[1], metric => metricRow(theme, metric))
 				)
 			)
@@ -206,11 +206,11 @@ function homeRows(screen: ScopeScreen, theme: Theme, options: {readonly shownOnl
 
 // Keep one list and its search binding across modes and reads.
 export function home(h: PhoneHost, screen: ScopeScreen, theme: Theme, filter: BrowserParts, layout: ColumnLayout) {
-	// A trace opened from the failures keeps its row selected beside it.
+	// A trace opened from the failures keeps its row selected beside it; beside an app's operations the operation stays selected.
 	const chosen = pipe(
-		Option.flatMap(screen.route.search.trace, trace =>
-			Array.findFirst(screen.problems, problem => problem.trace === trace)
-		),
+		screen.route.search.trace,
+		Option.filter(() => Predicate.isUndefined(screen.sidebar)),
+		Option.flatMap(trace => Array.findFirst(screen.problems, problem => problem.trace === trace)),
 		Option.map(Struct.get('id')),
 		Option.orElse(() => screen.selection.id)
 	)
