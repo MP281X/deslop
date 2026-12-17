@@ -1,72 +1,70 @@
 import {Function, Option} from 'effect'
 
-import '@deslop/components/web/trips.css'
-import {appMarks} from '@deslop/components/marks'
+import type {Press} from '@deslop/components/model'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
+import {Button, Toolbar} from '@deslop/components/web/controls'
+import {Dialog as Modal} from '@deslop/components/web/feedback'
+import type {DialogOptions} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
-import {headerActions, sheet, splitPane} from '@deslop/components/web/split'
-import type {Sheet} from '@deslop/components/web/split'
-import {LogoTile} from '@deslop/components/web/tile'
+import {Shell} from '@deslop/components/web/shell'
 
 import type {TripsScreen} from '#app'
 
 import {Dialog} from './screen.ts'
 
-import {directory} from '#home/web.ts'
+import {directory, tripFilters} from '#home/web.ts'
 import {TripsRoute, home} from '#itinerary/contract.ts'
 import {detail} from '#pass/web.ts'
 
-// Trips' one screen: the sidebar trips beside the open trip timeline, and delete/failure sheets when needed. No plus/editor.
+// Trips' one screen: the trips beside the open day, its timeline and ticket together. Bookings arrive by sharing them, so there is no Add.
 export function TripsPage(h: WebHost, screen: TripsScreen) {
 	const ui = webComponents<never>()
 	return Option.match(shellProblem(h, ui, screen), {
 		onNone: () => {
-			function failureSheet(text: string, dismiss: Sheet<never>['dismiss']) {
+			function failure(text: string, dismiss: Press) {
 				return {
-					actions: [dismiss(h.button.class('split-button').attr('type', 'button'), 'click').children('Close')],
-					body: [h.p.children(text)],
+					actions: dismiss(Button(h), 'click').children('Close'),
+					body: h.p.children(text),
 					dismiss,
 					label: 'Couldn’t complete the action',
 					open: true,
 					pending: false
-				} satisfies Sheet<never>
+				} satisfies DialogOptions<never>
 			}
-			const asked: Option.Option<Sheet<never>> = Option.match(screen.dialog, {
-				onNone: () => Option.map(screen.error, text => failureSheet(text, screen.reload)),
+			const asked = Option.match(screen.dialog, {
+				onNone: () =>
+					Option.match(screen.error, {
+						onNone: () => ({
+							actions: [],
+							body: [],
+							dismiss: screen.dismiss,
+							label: 'Trips',
+							open: false,
+							pending: false
+						}),
+						onSome: text => failure(text, screen.reload)
+					}),
 				onSome: active =>
-					Option.some(
-						Dialog.match(active, {
-							Delete: dialog =>
-								({
-									actions: [
-										screen
-											.dismiss(h.button.class('split-button').attr('type', 'button').disabled(dialog.pending), 'click')
-											.children('Cancel'),
-										screen
-											.confirm(
-												h.button
-													.class('split-button')
-													.attrs({'data-danger': '', type: 'button'})
-													.disabled(dialog.pending),
-												'click',
-												dialog.id
-											)
-											.children(dialog.pending ? 'Deleting…' : 'Delete')
-									],
-									body: [],
-									dismiss: screen.dismiss,
-									label: `Delete ${dialog.name}?`,
-									open: true,
-									pending: dialog.pending
-								}) satisfies Sheet<never>,
-							Failure: dialog => failureSheet(dialog.text, screen.dismiss)
-						})
-					)
+					Dialog.match(active, {
+						Delete: dialog => ({
+							actions: [
+								screen.dismiss(Button(h, {disabled: dialog.pending}), 'click').children('Cancel'),
+								screen
+									.confirm(Button(h, {disabled: dialog.pending, variant: 'danger'}), 'click', dialog.id)
+									.children(dialog.pending ? 'Deleting…' : 'Delete')
+							],
+							body: [],
+							dismiss: screen.dismiss,
+							label: `Delete ${dialog.name}?`,
+							open: true,
+							pending: dialog.pending
+						}),
+						Failure: dialog => failure(dialog.text, screen.dismiss)
+					})
 			})
-
 			return h.div.children(
-				splitPane(h, {
+				Shell(h, {
 					app: 'trips',
 					back: Option.map(screen.selection.id, () => ({
 						href: TripsRoute.print(home),
@@ -83,15 +81,16 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 								onNone: Function.constUndefined,
 								onSome: flights => directory(h, flights, screen)
 							}),
-						controls: headerActions(h, screen.toolbar),
-						lead: LogoTile(h, {pixel: true, source: appMarks.trips}),
+						controls: Toolbar(h, screen.toolbar),
+						filters: Option.getOrUndefined(Option.map(screen.itinerary, flights => tripFilters(h, flights, screen))),
 						read: screen.listRead,
 						title: 'Trips'
 					},
+					name: 'Trips',
 					notice: screen.notice,
 					retry: screen.reload
 				}),
-				...Option.toArray(Option.map(asked, modal => sheet(h, modal))),
+				Modal(h, asked),
 				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
 			)
 		},

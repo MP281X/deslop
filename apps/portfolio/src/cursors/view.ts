@@ -1,18 +1,28 @@
 import {Array, Option, Predicate, Schema, pipe} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
-import {passive} from '@deslop/components/web/styles'
 
 import type {Visitor} from '#presence/contract.ts'
 import type {PresenceModel, Viewport} from '#presence/screen.ts'
 import {cursorLayout, trailCells} from '#presence/shared.ts'
-import {Icon} from '#profile/view.ts'
+import {ProfileIcon} from '#profile/view.ts'
 
 export type CursorKind = typeof CursorKind.Type
 export const CursorKind = Schema.Literals(['own', 'visitor', 'bot'])
 
+// A visitor's name, after GitHub's mark where they signed in with it; the mark says so to VoiceOver.
 export function Name<M>(h: WebHost<M>, person: {readonly github: boolean; readonly name: string}) {
-	return h.span.class('portfolio-name').children(person.github && Icon(h, 'github'), person.name)
+	return h.span
+		.class('portfolio-name')
+		.children(
+			person.github && h.span.attrs({'aria-label': 'GitHub', role: 'img'}).children(ProfileIcon(h, 'github', 14)),
+			person.name
+		)
+}
+
+// A visitor's arrow in their colour.
+export function Arrow<M>(h: WebHost<M>) {
+	return h.span.class('portfolio-arrow').children(ProfileIcon(h, 'cursor'))
 }
 
 // Visitors use server positions; the hidden system pointer's replacement follows local CSS variables above them.
@@ -26,16 +36,8 @@ export function Cursor<M>(h: WebHost<M>, cursor: Visitor, kind: CursorKind, size
 		.key(cursor.id)
 		.attr('aria-hidden', 'true')
 		.class('portfolio-cursor', kind, layout.flipped && 'flipped', layout.upward && 'upward')
-		.style({
-			...passive,
-			'--cursor-color': cursor.color,
-			'--cursor-transform': transform,
-			alignItems: 'center',
-			gap: '0.25rem',
-			left: '0',
-			top: '0'
-		})
-		.children(Icon(h, 'cursor'), !layout.over && Name(h, cursor))
+		.style({'--cursor-color': cursor.color, '--cursor-transform': transform})
+		.children(Arrow(h), !layout.over && Name(h, cursor))
 }
 
 // Before the first scene and through an outage, show the HUD, never a stale room.
@@ -45,7 +47,7 @@ export function PresenceLayer<M>(draw: WebHost<M>, read: PresenceModel['scene'],
 	const scene = Option.getOrUndefined(read)
 	if (Predicate.isUndefined(scene)) return stage
 	return stage.children(
-		draw.div.class('portfolio-grid').style({isolation: 'isolate'}),
+		draw.div.class('portfolio-grid'),
 		draw
 			.el('svg')
 			.attrs({'aria-hidden': 'true', class: 'portfolio-trails', 'shape-rendering': 'crispEdges'})

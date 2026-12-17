@@ -4,15 +4,14 @@ import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Component, Mount} from 'effect/ui'
 
 import type {WebVocabulary, WebHost} from '@deslop/components/web/page'
-import {truncate, visuallyHidden} from '@deslop/components/web/styles'
 
 import {Visitor, VisitorId} from './contract.ts'
 import {PresenceMessage, PresenceModel, initialPresence, presenceSubscriptions} from './screen.ts'
 import type {PresenceHost} from './screen.ts'
 
-import {Cursor, Name, PresenceLayer} from '#cursors/view.ts'
+import {Arrow, Cursor, Name, PresenceLayer} from '#cursors/view.ts'
 import {ProfileScreen} from '#profile/shared.ts'
-import {Icon, ReadingSections} from '#profile/view.ts'
+import {ReadingSections} from '#profile/view.ts'
 
 // Italian law asks a VAT holder's website to show the number on its home page.
 const YEAR = DateTime.getPartUtc(DateTime.nowUnsafe(), 'year')
@@ -104,7 +103,9 @@ function Footer<M>(h: WebHost<M>, roster: PresenceModel['roster'], color: Presen
 	if (Predicate.isUndefined(visitors)) {
 		return h.footer.children(
 			h.div.children(
-				h.span.style(truncate).children(AsyncResult.isFailure(roster) ? 'presence unavailable' : 'presence connecting'),
+				h.span
+					.class('portfolio-status')
+					.children(AsyncResult.isFailure(roster) ? 'presence unavailable' : 'presence connecting'),
 				legal
 			)
 		)
@@ -124,14 +125,7 @@ function Footer<M>(h: WebHost<M>, roster: PresenceModel['roster'], color: Presen
 						.attrs({'aria-label': 'Visitors', hidden: '', tabindex: '0'})
 						.children(
 							Array.map(visitors, person =>
-								h.li
-									.key(person.id)
-									.style({'--cursor-color': person.color})
-									.children(
-										Icon(h, 'cursor'),
-										person.github && h.span.style(visuallyHidden).children('GitHub '),
-										Name(h, person)
-									)
+								h.li.key(person.id).style({'--cursor-color': person.color}).children(Arrow(h), Name(h, person))
 							)
 						)
 				),

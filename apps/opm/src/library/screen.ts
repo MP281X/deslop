@@ -94,7 +94,7 @@ function rowOf(
 		Option.filter(position => entry.pageCount !== 0 && !position.done),
 		Option.map(position => {
 			const page = Number.min(Number.increment(position.page), entry.pageCount)
-			return {line: `Page ${page} of ${entry.pageCount}`, ratio: page / entry.pageCount}
+			return {line: `Page ${page} of ${entry.pageCount}`, page, ratio: page / entry.pageCount}
 		}),
 		Option.getOrUndefined
 	)

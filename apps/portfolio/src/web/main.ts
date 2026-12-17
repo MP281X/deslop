@@ -15,7 +15,7 @@ import {
 
 import {Command, Component, Head, Mount} from 'effect/ui'
 
-import '@deslop/components/web/fonts.css'
+import '@deslop/components/web/system.css'
 import '@deslop/components/web/portfolio.css'
 import {mountWeb} from '@deslop/components/web/page'
 import {addPageTelemetry, enableOfflineShell} from '@deslop/runtime/web/client'

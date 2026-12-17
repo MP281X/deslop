@@ -134,7 +134,7 @@ const Screen = Component.define({
 			dismissDelete: p.part((el, event: string) => el.on(event, Message.DismissDelete())),
 			// OK on the alert that says why an action failed.
 			dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissedProblem())),
-			// The home's lists are built only while the field is empty and their view shows, and the search's only while it holds text.
+			// The home's lists are built only while the field is empty, the tags only while their view shows, and the search's only while it holds text.
 			home: {
 				deleting: pipe(
 					notes,
@@ -151,8 +151,8 @@ const Screen = Component.define({
 							tags: Array.map(tagMatches(notes, query), previews)
 						})
 					: Option.none(),
-				// Every save, newest first.
-				rows: searching || view !== 'saves' ? [] : Array.map(notes, note => libraryRow(note, p.props.now)),
+				// Every save, newest first; the web lists them whichever view the iPhone shows, its sidebar holding the tags.
+				rows: searching ? [] : Array.map(notes, note => libraryRow(note, p.props.now)),
 				// Every tag over its newest pictures, the busiest first.
 				tags: searching || view !== 'tags' ? [] : Array.map(valueOf(model.tags), found => previews(found.name))
 			},
@@ -220,6 +220,8 @@ const Screen = Component.define({
 			shownRead: shownRead(model),
 			signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
 			source: articleSearch(model),
+			// Every tag with its count of saves, the busiest first, for the web's sidebar.
+			tagItems: valueOf(model.tags),
 			thumbnail: (key: string) => keptFile(model.thumbnails, key),
 			toggleSource: p.part((el, event: string, key: string, id: NoteId) =>
 				el.on(event, Message.ToggleSource({id, key}))
@@ -460,7 +462,11 @@ const Screen = Component.define({
 	}
 })
 
-export type StashScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {readonly toolbar: ToolbarOptions}
+export type StashScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {
+	// The account alone, for the web, whose sidebar holds the tags in place of the switch.
+	readonly account: ToolbarOptions
+	readonly toolbar: ToolbarOptions
+}
 
 const app = shellApp({
 	every: '1 minute',
@@ -475,23 +481,26 @@ export function StashApp<V extends View.Elements, R>(
 	elements: View.Vocabulary<V>,
 	view: (h: View.WithTags<never, unknown, V>, screen: StashScreen) => View.Content<never, R>
 ) {
-	return app(elements, (h, screen) =>
-		view(h, {
+	return app(elements, (h, screen) => {
+		const account = accountMenu({
+			account: screen.signOutAccount,
+			app: 'Stash',
+			pending: screen.pending || screen.accountSignOut.pending
+		})
+		const choose = signOutChoice(screen.toolbarChoose, screen.accountSignOut.pressWhen)
+		return view(h, {
 			...screen,
+			account: {actions: account, choose},
 			toolbar: {
 				actions: [
 					// The list's one switch names the list it opens: the tags from the saves, the saves from the tags.
 					screen.view === 'saves'
 						? Control.cases.Command.make({id: 'tags', label: 'Tags', symbol: Option.some('tag')})
 						: Control.cases.Command.make({id: 'saves', label: 'Saves', symbol: Option.some('list.bullet')}),
-					...accountMenu({
-						account: screen.signOutAccount,
-						app: 'Stash',
-						pending: screen.pending || screen.accountSignOut.pending
-					})
+					...account
 				],
-				choose: signOutChoice(screen.toolbarChoose, screen.accountSignOut.pressWhen)
+				choose
 			}
 		})
-	)
+	})
 }

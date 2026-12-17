@@ -1,8 +1,9 @@
 import {
 	Array,
+	DateTime,
 	Duration,
 	Effect,
-	Formatter,
+	Function,
 	HashSet,
 	Layer,
 	Number,
@@ -19,13 +20,25 @@ import {
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {APP_TITLES} from '@deslop/components/apps'
-import {appMarks} from '@deslop/components/marks'
-import {appView, layerMcpView} from '@deslop/runtime/server/mcp-app'
+import {clockIn, countFormat, durationOf, inZone} from '@deslop/components/format'
+import {Waterfall} from '@deslop/components/web/chart'
+import {Button} from '@deslop/components/web/controls'
+import {Block, BlockLabel, Code, Facts} from '@deslop/components/web/detail'
+import {Empty, Notice} from '@deslop/components/web/feedback'
+import type {WebHost} from '@deslop/components/web/page'
+import {Cell, Meta, RowButton, Table, TableRow, Text} from '@deslop/components/web/table'
+import type {ColumnOptions} from '@deslop/components/web/table'
+import {McpFragment, appOnly, appView, layerMcpView, renderMcp} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
-import {CompactLog, ToolAttributes} from '#search/contract.ts'
+import {milliseconds, unitOf} from './screen.ts'
+import {logTable} from './web.ts'
+
+import {appTitle} from '#activity/shared.ts'
+import {CompactLog, FindTracesParams, ToolAttributes} from '#search/contract.ts'
+import type {TraceRow} from '#search/contract.ts'
 import {attributesFlat, compactLog, diagnosticText} from '#search/results.ts'
+import {Search} from '#search/server.ts'
 import {AppName, SpanId, SpanLocator, TelemetryError, TraceId, appName} from '#telemetry/contract.ts'
 import type {Attributes, DiagnosticLog, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 import {HTTP_REASONS, spanFailureText} from '#telemetry/screen.ts'
@@ -41,342 +54,11 @@ const SPAN_LOGS = 50
 const TIMELINE_CAP = 12
 const FAILURE_CAP = 8
 
-const INLINE_STYLE = `
-#out .scope-mcp{font:400 13px/20px var(--font-sans,system-ui,sans-serif);color:var(--ink);font-variant-numeric:tabular-nums;min-width:0}
-#out .scope-mcp [hidden]{display:none}
-#out .scope-head{display:flex;align-items:center;gap:8px;min-height:36px;border-bottom:1px solid var(--hairline);font-weight:500;min-width:0}
-#out .scope-head-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#out .scope-head-meta{margin-inline-start:auto;color:var(--ink3);font-weight:400;white-space:nowrap;flex:none}
-#out .scope-logo{width:16px;height:16px;display:block;flex:none;image-rendering:pixelated;object-fit:contain}
-#out .scope-rows{display:flex;flex-direction:column}
-#out .scope-spanrow,#out .scope-tracerow{appearance:none;background:none;border:0;color:inherit;cursor:pointer;display:grid;align-items:center;width:100%;min-width:0;text-align:start;font:400 13px/20px var(--font-sans,system-ui,sans-serif);letter-spacing:inherit;padding:0 4px;border-radius:4px;min-height:32px}
-#out .scope-spanrow{grid-template-columns:clamp(88px,26%,156px) minmax(0,1fr);gap:8px}
-#out .scope-spanrow>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#out .scope-spanrow:hover,#out .scope-spanrow[aria-expanded='true'],#out .scope-tracerow:hover,#out .scope-tracerow[aria-expanded='true']{background:var(--hover)}
-#out .scope-spanrow:focus-visible,#out .scope-tracerow:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
-#out .scope-scale{height:10px;position:relative;display:block;min-width:0;background:linear-gradient(to right,var(--hairline) 1px,transparent 1px) 0 0/25% 100%,var(--track);border-inline-end:1px solid var(--hairline)}
-#out .scope-scale>i{display:block;position:absolute;top:1px;bottom:1px;min-width:4px;background:var(--ink3);border-radius:4px}
-#out .scope-scale>i.scope-failed-bar{background:repeating-linear-gradient(120deg,var(--error) 0 4px,color-mix(in srgb,var(--error) 55%,transparent) 4px 5px)}
-#out .scope-attr{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px 12px;min-height:28px;padding:4px;font:400 12px/16px var(--font-mono,ui-monospace,monospace);color:var(--ink2);min-width:0}
-#out .scope-attr>b{margin-inline-end:auto;font-weight:500;color:var(--error);overflow-wrap:anywhere}
-#out .scope-attr>.scope-detail{color:var(--ink3);overflow-wrap:anywhere}
-#out .scope-tracerow{grid-template-columns:minmax(0,1fr) auto 76px;gap:8px;border-top:1px solid var(--hairline);border-radius:0;font:400 12px/20px var(--font-mono,ui-monospace,monospace)}
-#out .scope-tracerow:first-child{border-top:0}
-#out .scope-tracerow>.scope-trace-main{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#out .scope-tracerow>.scope-trace-sub{color:var(--ink3);font:400 12px/16px var(--font-sans,system-ui,sans-serif);white-space:nowrap}
-#out .scope-tracerow>.scope-trace-dur{text-align:end;font-weight:500;white-space:nowrap}
-#out .scope-tracerow[data-failed]>.scope-trace-dur{color:var(--error)}
-#out .scope-err-line{padding:8px 0 4px;font-weight:500;color:var(--error);overflow-wrap:anywhere}
-#out .scope-kv{display:grid;grid-template-columns:minmax(88px,32%) minmax(0,1fr);gap:4px 8px;padding:4px 0;border-top:1px solid var(--hairline);font:400 12px/16px var(--font-mono,ui-monospace,monospace);align-items:baseline}
-#out .scope-kv:first-child{border-top:0}
-#out .scope-kv>span:first-child{color:var(--ink3);overflow-wrap:anywhere}
-#out .scope-kv>span:last-child{color:var(--ink);overflow-wrap:anywhere}
-#out .scope-log{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 8px;padding:4px 0;border-top:1px solid var(--hairline);font:400 12px/16px var(--font-mono,ui-monospace,monospace);align-items:baseline}
-#out .scope-log>span:first-child{color:var(--ink3);white-space:nowrap}
-#out .scope-log>span:last-child{overflow-wrap:anywhere}
-#out .scope-log[data-level='error']>span:last-child{color:var(--error)}
-#out .scope-log[data-level='warn']>span:last-child{color:var(--warning)}
-#out .scope-note{margin:4px 0 0;padding:4px;color:var(--ink3);font:400 12px/16px var(--font-sans,system-ui,sans-serif)}
-@container view (width < 385px){
-#out .scope-mcp,#out .scope-spanrow{font-size:12px}
-#out .scope-attr{gap:4px 8px}
-#out .scope-tracerow{grid-template-columns:minmax(0,1fr) auto 64px;gap:4px}
-#out .scope-kv{grid-template-columns:minmax(0,1fr)}
-}
-@media (pointer:coarse){
-#out .scope-spanrow,#out .scope-tracerow{min-height:44px}
-}
-`
-
-const INLINE_HELPERS = `
-const MARKS = ${Formatter.formatJson(appMarks)}
-const TITLES = ${Formatter.formatJson(APP_TITLES)}
-const REASONS = ${Formatter.formatJson(HTTP_REASONS)}
-const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
-const NBSP = '\\u00a0'
-const el = (tag, cls, text) => {
-  const node = document.createElement(tag)
-  if (cls) node.className = cls
-  if (text !== undefined) node.textContent = text
-  return node
-}
-const appKey = name => typeof name === 'string' ? name.replace(/-(?:server|web|iphone|client|ios)$/u, '') : ''
-const titleOf = name => {
-  const key = appKey(name)
-  return TITLES[key] ?? (key ? key[0].toUpperCase() + key.slice(1) : '')
-}
-const logoOf = (name, label) => {
-  const src = MARKS[appKey(name)]
-  if (!src) return null
-  const img = el('img', 'scope-logo')
-  img.src = src
-  img.width = 16
-  img.height = 16
-  img.alt = label ?? ''
-  return img
-}
-const fmtNum = (value, decimals) => Number(value.toFixed(decimals)).toLocaleString('en-US', {maximumFractionDigits: decimals})
-const exactTime = ms => (ms > 0 && ms < 0.001 ? '<0.001' : Number(ms.toFixed(3))) + NBSP + 'ms'
-const fmtDur = raw => {
-  const ms = Number(raw)
-  if (!Number.isFinite(ms) || ms <= 0) return '0' + NBSP + 'ms'
-  if (ms < 0.1) return '<0.1' + NBSP + 'ms'
-  if (ms < 1000) return fmtNum(ms, ms < 1 ? 2 : 1) + NBSP + 'ms'
-  if (ms < 60000) return fmtNum(ms / 1000, 1) + NBSP + 's'
-  if (ms < 3600000) {
-    const mins = Math.floor(ms / 60000)
-    const secs = Math.round((ms % 60000) / 1000)
-    return secs > 0 ? mins + NBSP + 'min ' + secs + NBSP + 's' : mins + NBSP + 'min'
-  }
-  return fmtNum(ms / 3600000, 1) + NBSP + 'h'
-}
-const fmtUtc = iso => {
-  const m = typeof iso === 'string' && /^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}:\\d{2}:\\d{2})/u.exec(iso)
-  if (!m) return String(iso ?? '')
-  const day = Number(m[3])
-  const month = MONTHS[Number(m[2]) - 1] ?? m[2]
-  return day + ' ' + month + ' · ' + m[4]
-}
-const fmtTime = iso => {
-  const m = typeof iso === 'string' && /T(\\d{2}:\\d{2}:\\d{2})/u.exec(iso)
-  return m ? m[1] : String(iso ?? '')
-}
-const fmtHttp = code => {
-  const text = String(code)
-  return REASONS[text] ? 'HTTP ' + text + ' · ' + REASONS[text] : 'HTTP ' + text
-}
-const fmtFailure = (text, operation) => {
-  if (typeof text !== 'string' || !text) return ''
-  let span = '', body = text
-  const sep = text.indexOf(': ')
-  if (sep > 0) { span = text.slice(0, sep); body = text.slice(sep + 2) }
-  const http = /^StatusCode error \\((\\d{3}) (\\w+) (https?:\\/\\/[^\\s)]+)\\)$/u.exec(body)
-  if (http) {
-    const status = fmtHttp(http[1])
-    return span && span !== operation ? span + ' · ' + status : status
-  }
-  if (span && span === operation) return body
-  return text
-}
-const bindExpandable = root => {
-  root.addEventListener('click', event => {
-    const button = event.target.closest('button[aria-controls]')
-    if (!button) return
-    const pane = document.getElementById(button.getAttribute('aria-controls'))
-    if (!pane) return
-    const opening = pane.hidden
-    pane.hidden = !opening
-    button.setAttribute('aria-expanded', String(opening))
-  })
-  root.addEventListener('keydown', event => {
-    const button = event.target.closest('button[aria-controls]')
-    if (!button) return
-    if (event.key === 'Escape') {
-      const pane = document.getElementById(button.getAttribute('aria-controls'))
-      if (pane && !pane.hidden) {
-        pane.hidden = true
-        button.setAttribute('aria-expanded', 'false')
-        event.preventDefault()
-      }
-      return
-    }
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      const buttons = [...root.querySelectorAll('button[aria-controls]')]
-      const idx = buttons.indexOf(button)
-      const next = buttons[idx + (event.key === 'ArrowDown' ? 1 : -1)]
-      if (next) { next.focus(); event.preventDefault() }
-    }
-  })
-}
-bindExpandable(out)
-`
-
-const WATERFALL_SCRIPT = `
-${INLINE_HELPERS}
-function render(data) {
-  const root = el('div', 'scope-mcp')
-  const title = data.operation || (typeof data.id === 'string' ? data.id.slice(0, 7) : 'Trace')
-  const head = el('header', 'scope-head')
-  const appLabel = titleOf(data.app)
-  const logo = logoOf(data.app, appLabel && !title.toLowerCase().startsWith(appLabel.toLowerCase()) ? appLabel : '')
-  if (logo) head.append(logo)
-  const titleNode = el('span', 'scope-head-title', title)
-  titleNode.title = title
-  head.append(titleNode, el('span', 'scope-head-meta', fmtDur(data.ms)))
-  root.append(head)
-  const rows = Array.isArray(data.timeline) ? data.timeline : []
-  if (rows.length === 0) {
-    root.append(el('p', 'scope-note', 'No spans recorded'))
-    return root
-  }
-  const total = Number(data.ms) > 0 ? Number(data.ms) : 0
-  const list = el('div', 'scope-rows')
-  list.setAttribute('role', 'group')
-  list.setAttribute('aria-label', 'Spans')
-  rows.forEach((span, index) => {
-    const id = 'scope-attr-' + index
-    const offset = Math.max(0, Number(span.offsetMs) || 0)
-    const ms = Math.max(0, Number(span.ms) || 0)
-    const left = total > 0 ? Math.min(100, Math.max(0, (offset / total) * 100)) : 0
-    const width = total > 0 ? Math.min(100 - left, Math.max(0, (ms / total) * 100)) : (ms > 0 ? 100 : 0)
-    const button = el('button', 'scope-spanrow')
-    button.type = 'button'
-    button.setAttribute('aria-expanded', 'false')
-    button.setAttribute('aria-controls', id)
-    const aria = span.name + ', ' + exactTime(ms) + ' at +' + exactTime(offset) + (span.error ? ', failed' : '')
-    button.setAttribute('aria-label', aria)
-    const nameNode = el('span', '', span.name)
-    nameNode.title = span.name
-    const scale = el('span', 'scope-scale')
-    scale.setAttribute('aria-hidden', 'true')
-    const bar = el('i', span.error ? 'scope-failed-bar' : '')
-    bar.style.left = 'min(' + left.toFixed(2) + '%, calc(100% - 4px))'
-    bar.style.width = width.toFixed(2) + '%'
-    scale.append(bar)
-    button.append(nameNode, scale)
-    const attr = el('div', 'scope-attr')
-    attr.id = id
-    attr.hidden = true
-    if (span.error) attr.append(el('b', '', span.error))
-    for(const log of span.logs ?? []) attr.append(el('span','scope-detail',log))
-    if (span.detail) attr.append(el('span', 'scope-detail', span.detail))
-    if (span.app && span.app !== data.app) attr.append(el('span', 'scope-detail', titleOf(span.app)))
-    attr.append(el('span', '', '+' + exactTime(offset)), el('span', '', exactTime(ms)))
-    list.append(button, attr)
-  })
-  root.append(list)
-  if (Number(data.omitted) > 0) {
-    const omitted = Number(data.omitted)
-    const note = el('p', 'scope-note', omitted.toLocaleString('en-US') + ' ' + (omitted === 1 ? 'span' : 'spans') + ' omitted')
-    note.setAttribute('role', 'note')
-    root.append(note)
-  }
-  return root
-}
-`
-
-const TRACES_SCRIPT = `
-${INLINE_HELPERS}
-function render(data) {
-  const root = el('div', 'scope-mcp')
-  const traces = Array.isArray(data.traces) ? data.traces : []
-  if (traces.length === 0) {
-    root.append(el('p', 'scope-note', 'No matching traces'))
-    return root
-  }
-  const firstApp = traces[0].app
-  const firstOp = traces[0].operation
-  const sameApp = traces.every(row => row.app === firstApp)
-  const sameOp = sameApp && traces.every(row => row.operation === firstOp)
-  const head = el('header', 'scope-head')
-  const headerTitle = sameOp ? firstOp : (sameApp ? titleOf(firstApp) : 'Traces')
-  if (sameApp) {
-    const appLabel = titleOf(firstApp)
-    const logo = logoOf(firstApp, sameOp && appLabel && !firstOp.toLowerCase().startsWith(appLabel.toLowerCase()) ? appLabel : '')
-    if (logo) head.append(logo)
-  }
-  const titleNode = el('span', 'scope-head-title', headerTitle)
-  titleNode.title = headerTitle
-  head.append(titleNode, el('span', 'scope-head-meta', 'UTC'))
-  root.append(head)
-  const list = el('div', 'scope-rows')
-  list.setAttribute('role', 'list')
-  traces.forEach((row, index) => {
-    const id = 'scope-trace-' + index
-    const when = fmtUtc(row.at)
-    const dur = fmtDur(row.ms)
-    const spanCount = Number(row.spans) + ' ' + (Number(row.spans) === 1 ? 'span' : 'spans')
-    const button = el('button', 'scope-tracerow')
-    button.type = 'button'
-    button.setAttribute('role', 'listitem')
-    button.setAttribute('aria-expanded', 'false')
-    button.setAttribute('aria-controls', id)
-    if (row.failure) button.setAttribute('data-failed', '')
-    const mainText = sameOp ? when : (sameApp ? row.operation : (titleOf(row.app) + ' · ' + row.operation))
-    const subText = sameOp ? spanCount : when
-    const mainNode = el('span', 'scope-trace-main', mainText)
-    mainNode.title = mainText
-    button.append(mainNode, el('span', 'scope-trace-sub', subText), el('span', 'scope-trace-dur', dur))
-    const failureText = fmtFailure(row.failure, row.operation)
-    button.setAttribute('aria-label', (sameOp ? when : mainText + ', ' + when) + ', ' + spanCount + ', ' + dur + (failureText ? ', failed' : ''))
-    const attr = el('div', 'scope-attr')
-    attr.id = id
-    attr.hidden = true
-    if (failureText) attr.append(el('b', '', failureText))
-    const relay = [row.server, row.tool].filter(Boolean).join('/')
-    if (relay) attr.append(el('span', 'scope-detail', relay))
-    if (!sameOp) attr.append(el('span', 'scope-detail', spanCount))
-    const idNode = el('span', 'scope-detail', typeof row.id === 'string' ? row.id.slice(0, 8) : '')
-    if (row.id) idNode.title = row.id
-    attr.append(idNode)
-    list.append(button, attr)
-  })
-  root.append(list)
-  if (data.nextCursor) {
-    const note = el('p', 'scope-note', 'More available')
-    note.setAttribute('role', 'note')
-    root.append(note)
-  }
-  return root
-}
-`
-
-const SPAN_SCRIPT = `
-${INLINE_HELPERS}
-function render(data) {
-  const root = el('div', 'scope-mcp')
-  const title = data.name || 'Span'
-  const head = el('header', 'scope-head')
-  const appLabel = titleOf(data.app)
-  const logo = logoOf(data.app, appLabel && !title.toLowerCase().startsWith(appLabel.toLowerCase()) ? appLabel : '')
-  if (logo) head.append(logo)
-  const titleNode = el('span', 'scope-head-title', title)
-  titleNode.title = title
-  const timing = (Number(data.offsetMs) > 0 ? '+' + exactTime(data.offsetMs) + ' · ' : '') + exactTime(data.ms)
-  head.append(titleNode, el('span', 'scope-head-meta', timing))
-  root.append(head)
-  const attrs = data.attributes && typeof data.attributes === 'object' ? data.attributes : {}
-  const statusCode = attrs['http.response.status_code']
-  const headline = data.error || (Number(statusCode) >= 400 ? fmtHttp(statusCode) : '')
-  if (headline) root.append(el('div', 'scope-err-line', headline))
-  const statusText = statusCode !== undefined ? String(statusCode) : ''
-  const entries = Object.entries(attrs).filter(([key, value]) => {
-    if (!headline || !statusText) return true
-    if (key === 'http.response.status_code' && headline.includes(statusText)) return false
-    if (key === 'error.type' && String(value) === statusText && headline.includes(statusText)) return false
-    return true
-  })
-  if (entries.length > 0) {
-    const list = el('div', 'scope-rows')
-    for (const [key, value] of entries) {
-      const row = el('div', 'scope-kv')
-      row.append(el('span', '', key), el('span', '', String(value)))
-      list.append(row)
-    }
-    root.append(list)
-  }
-  const logs = Array.isArray(data.logs) ? data.logs : []
-  if (logs.length > 0) {
-    const list = el('div', 'scope-rows')
-    for (const log of logs) {
-      const row = el('div', 'scope-log')
-      if (log.level) row.setAttribute('data-level', log.level)
-      row.append(el('span', '', fmtTime(log.at)), el('span', '', String(log.message ?? '')))
-      list.append(row)
-    }
-    root.append(list)
-  }
-  if (data.more) {
-    const note = el('p', 'scope-note', 'Showing first ' + logs.length + ' logs · More available')
-    note.setAttribute('role', 'note')
-    root.append(note)
-  }
-  if (!headline && entries.length === 0 && logs.length === 0) {
-    root.append(el('p', 'scope-note', 'No attributes or logs'))
-  }
-  return root
-}
-`
+const TRACE_COLUMNS = {
+	duration: {end: true, label: 'Duration', width: 'max-content'},
+	name: {label: 'Trace', width: 'minmax(0, 1fr)'},
+	spans: {end: true, label: 'Spans', optional: true, width: 'max-content'}
+} satisfies Record<string, ColumnOptions>
 
 export const TRACES: AppUri = 'ui://scope/traces'
 
@@ -385,6 +67,9 @@ class TraceInput extends Schema.Class<TraceInput, {readonly brand: unique symbol
 		description: 'The full 32-hex trace id from list_operations, search_traces or search_logs.'
 	})(TraceId)
 }) {}
+
+// trace_span's input: a span of a trace show_trace drew.
+class SpanInput extends TraceInput.extend<SpanInput>('scope/SpanInput')({spanId: SpanId}) {}
 
 // One bounded span on the trace's timeline: timing offset, duration, failure detail when broken, and its spanId for trace_span.
 class TimelineSpan extends Schema.Class<TimelineSpan, {readonly brand: unique symbol}>('scope/TimelineSpan')({
@@ -399,7 +84,7 @@ class TimelineSpan extends Schema.Class<TimelineSpan, {readonly brand: unique sy
 	traceId: Schema.OptionFromOptionalKey(TraceId)
 }) {}
 
-class TraceVerdict extends Schema.Class<TraceVerdict, {readonly brand: unique symbol}>('scope/TraceVerdict')({
+export class TraceVerdict extends Schema.Class<TraceVerdict, {readonly brand: unique symbol}>('scope/TraceVerdict')({
 	app: Schema.OptionFromOptionalKey(AppName),
 	id: TraceId,
 	ms: Schema.Finite,
@@ -410,7 +95,7 @@ class TraceVerdict extends Schema.Class<TraceVerdict, {readonly brand: unique sy
 	timeline: Schema.Array(TimelineSpan)
 }) {}
 
-class SpanDetail extends Schema.Class<SpanDetail, {readonly brand: unique symbol}>('scope/SpanDetail')({
+export class SpanDetail extends Schema.Class<SpanDetail, {readonly brand: unique symbol}>('scope/SpanDetail')({
 	app: AppName,
 	attributes: ToolAttributes,
 	error: Schema.OptionFromOptionalKey(Schema.String),
@@ -420,6 +105,217 @@ class SpanDetail extends Schema.Class<SpanDetail, {readonly brand: unique symbol
 	name: Schema.String,
 	offsetMs: Schema.Finite
 }) {}
+
+// What a view leads with: the app's name before an operation that does not already say it.
+function titled(app: Option.Option<AppName>, name: string) {
+	return Option.match(app, {
+		onNone: () => name,
+		onSome: found => {
+			const title = appTitle(found)
+			return String.startsWith(String.toLowerCase(name), String.toLowerCase(title)) ? name : `${title} · ${name}`
+		}
+	})
+}
+
+function httpLine(code: string) {
+	return pipe(
+		HTTP_REASONS,
+		Record.get(code),
+		Option.match({onNone: () => `HTTP ${code}`, onSome: reason => `HTTP ${code} · ${reason}`})
+	)
+}
+
+function utc(at: DateTime.Utc) {
+	return `${inZone(DateTime.makeZonedUnsafe(at, {timeZone: 'UTC'}), 'day')} · ${clockIn(at, 'UTC', 'second')}`
+}
+
+function spanCount(count: number) {
+	const noun = count === 1 ? 'span' : 'spans'
+	return `${countFormat.format(count)} ${noun}`
+}
+
+// A trace row's failure, `span: message`, without what the row already says: the operation's own name, or a bare HTTP status line.
+export function failureLine(text: string, operation: string) {
+	const parts = Option.getOrUndefined(String.match(text, /^(?<span>[^:]+): (?<body>[\s\S]*)$/u))?.groups
+	const span = parts?.['span'] ?? ''
+	const body = parts?.['body'] ?? text
+	return pipe(
+		body,
+		String.match(/^StatusCode error \((?<code>\d{3}) \w+ https?:\/\/[^\s)]+\)$/u),
+		Option.flatMap(found => Option.fromUndefinedOr(found.groups?.['code'])),
+		Option.match({
+			onNone: () => (span === operation ? body : text),
+			onSome: code => (String.isEmpty(span) || span === operation ? httpLine(code) : `${span} · ${httpLine(code)}`)
+		})
+	)
+}
+
+// search_traces' rows, each with the arguments that open its waterfall: its start in UTC, its operation and duration, a failure in red under it.
+export function tracesView(
+	h: WebHost,
+	rows: readonly (readonly [row: TraceRow, open: string])[],
+	options: {readonly more: boolean}
+) {
+	if (!Array.isReadonlyArrayNonEmpty(rows)) return Empty(h, {symbol: 'magnifyingglass', title: 'No matching traces'})
+	const first = Array.headNonEmpty(rows)[0]
+	const sameApp = Array.every(rows, entry => entry[0].app === first.app)
+	const sameOperation = sameApp && Array.every(rows, entry => entry[0].operation === first.operation)
+	function nameOf(row: TraceRow) {
+		if (sameOperation) return utc(row.at)
+		return sameApp ? row.operation : `${appTitle(row.app)} · ${row.operation}`
+	}
+	const appLabel = sameApp ? appTitle(first.app) : 'Traces'
+	const title = sameOperation ? titled(Option.some(first.app), first.operation) : appLabel
+	return Block(h, {flush: true, key: 'traces', label: title}).children(
+		BlockLabel(h, {count: rows.length, label: title, trailing: 'UTC'}),
+		Table(h, {
+			columns: [TRACE_COLUMNS.name, TRACE_COLUMNS.spans, TRACE_COLUMNS.duration],
+			key: 'traces',
+			label: title,
+			rows: Array.map(rows, entry => {
+				const row = entry[0]
+				const failure = Option.map(row.failure, text => failureLine(text, row.operation))
+				const relay = Array.join(Array.getSomes([row.server, row.tool]), '/')
+				const failed = Option.isSome(failure) ? ', failed' : ''
+				return TableRow(h, {key: row.id, wrap: Option.isSome(failure)}).children(
+					Cell(h, TRACE_COLUMNS.name, {name: true}).children(
+						RowButton(h, {label: `${nameOf(row)}, ${durationOf(row.ms)}${failed}`})
+							.attrs({'data-args': entry[1], 'data-call': 'trace_view'})
+							.children(Text(h, {text: nameOf(row), tone: Option.isSome(failure) ? 'error' : undefined})),
+						!sameOperation && Meta(h, utc(row.at)),
+						!String.isEmpty(relay) && Meta(h, relay),
+						Option.getOrUndefined(Option.map(failure, text => Text(h, {text, tone: 'error'})))
+					),
+					Cell(h, TRACE_COLUMNS.spans).children(countFormat.format(row.spans)),
+					Cell(h, TRACE_COLUMNS.duration).children(durationOf(row.ms))
+				)
+			})
+		}),
+		options.more && Meta(h, 'More available').attr('role', 'note')
+	)
+}
+
+// show_trace's timeline on one clock, each span with the arguments that open it: a failing span says why under its row, with the lines it wrote.
+export function waterfallView(h: WebHost, verdict: TraceVerdict, opens: readonly string[]) {
+	const title = titled(
+		verdict.app,
+		Option.getOrElse(verdict.operation, () => String.slice(verdict.id, 0, 7))
+	)
+	const unit = unitOf(Duration.millis(verdict.ms))
+	const total = Number.max(verdict.ms, 0)
+	return Block(h, {flush: true, key: 'trace', label: title}).children(
+		BlockLabel(h, {label: title, trailing: durationOf(Duration.millis(verdict.ms))}),
+		Array.isReadonlyArrayEmpty(verdict.timeline)
+			? Notice(h, {text: 'No spans recorded'})
+			: Waterfall.Root(h).children(
+					Waterfall.Scale(h, {
+						start: spanCount(verdict.spans),
+						ticks: Array.makeBy(5, index => (total === 0 && index > 0 ? '' : unit.show((total * index) / 4))),
+						unit: unit.label
+					}),
+					Array.flatMap(verdict.timeline, (span, index) => {
+						const failed = Option.isSome(span.error)
+						const left = total > 0 ? Number.clamp(span.offsetMs / total, {maximum: 1, minimum: 0}) : 0
+						const exact = milliseconds(span.ms)
+						const key = `${Option.getOrElse(span.traceId, () => verdict.id)}:${span.spanId}`
+						const state = failed ? ', failed' : ''
+						return [
+							Waterfall.Row(
+								h,
+								{
+									depth: 0,
+									left,
+									name: span.name,
+									root: false,
+									state: failed ? 'error' : undefined,
+									value: durationOf(Duration.millis(span.ms)),
+									width: total > 0 ? Number.min(span.ms / total, 1 - left) : 1
+								},
+								button =>
+									button
+										.key(key)
+										.attrs({
+											'aria-label': `${span.name}, ${exact} at +${milliseconds(span.offsetMs)}${state}`,
+											'data-args': opens[index],
+											'data-call': 'span_view'
+										})
+							),
+							(failed || Option.isSome(span.app)) &&
+								Waterfall.More(h, {depth: 0, id: `more-${key}`})
+									.key(`more:${key}`)
+									.children(
+										Option.getOrUndefined(Option.map(span.error, text => Notice(h, {text, tone: 'error'}))),
+										Option.getOrUndefined(Option.map(span.detail, text => Meta(h, text))),
+										Option.getOrUndefined(Option.map(span.app, app => Meta(h, appTitle(app)))),
+										Option.getOrUndefined(
+											pipe(
+												span.logs,
+												Option.filter(Array.isReadonlyArrayNonEmpty),
+												Option.map(lines => Code(h).children(Array.join(lines, '\n')))
+											)
+										)
+									)
+						]
+					})
+				),
+		Option.getOrUndefined(
+			Option.map(verdict.omitted, omitted => Meta(h, `${spanCount(omitted)} omitted`).attr('role', 'note'))
+		)
+	)
+}
+
+// trace_span's span, with the arguments that open its trace: why it failed, when it ran, its attributes and its first lines.
+export function spanView(h: WebHost, span: SpanDetail, trace: string) {
+	const status = pipe(
+		span.attributes,
+		Record.get('http.response.status_code'),
+		Option.map(code => `${code}`),
+		Option.filter(code => Option.exists(Number.parse(code), found => found >= 400))
+	)
+	const headline = Option.orElse(span.error, () => Option.map(status, httpLine))
+	const title = titled(Option.some(span.app), span.name)
+	return Block(h, {key: 'span', label: title}).children(
+		BlockLabel(h, {
+			label: title,
+			trailing: Button(h).attrs({'data-args': trace, 'data-call': 'trace_view'}).children('Trace')
+		}),
+		Option.getOrUndefined(Option.map(headline, text => Notice(h, {text, tone: 'error'}))),
+		Facts(h, 'facts', [
+			...(span.offsetMs > 0 ? [{label: 'Start', value: `+${milliseconds(span.offsetMs)}`}] : []),
+			{label: 'Duration', value: milliseconds(span.ms)},
+			...pipe(
+				Record.toEntries(span.attributes),
+				// What the headline already says is not repeated among the attributes.
+				Array.filter(
+					entry =>
+						!pipe(
+							headline,
+							Option.zipWith(status, (line, code) => Tuple.make(line, code)),
+							Option.exists(
+								said =>
+									String.includes(said[0], said[1]) &&
+									(entry[0] === 'http.response.status_code' || (entry[0] === 'error.type' && `${entry[1]}` === said[1]))
+							)
+						)
+				),
+				Array.map(entry => ({label: entry[0], value: Text(h, {text: `${entry[1]}`})}))
+			)
+		]),
+		Array.isReadonlyArrayNonEmpty(span.logs) &&
+			logTable(h, {
+				key: 'logs',
+				rows: Array.map(span.logs, (log, index) => ({
+					failed: log.level === 'error',
+					id: `${index}`,
+					level: log.level,
+					target: Option.none(),
+					text: log.message,
+					time: clockIn(log.at, 'UTC', 'second')
+				}))
+			}),
+		span.more && Meta(h, `Showing first ${span.logs.length} logs · More available`).attr('role', 'note')
+	)
+}
 
 export const traceAppTools = Toolkit.make(
 	Tool.make('show_trace', {
@@ -435,12 +331,39 @@ export const traceAppTools = Toolkit.make(
 	Tool.make('trace_span', {
 		description: `One span from show_trace. Use its traceId as id when present, otherwise the top-level id. Returns its timing, failure text, attributes and first ${SPAN_LOGS} log lines; more says it has further lines, which search_logs reads by trace.`,
 		failure: TelemetryError,
-		parameters: Schema.Struct({...TraceInput.fields, spanId: SpanId}),
+		parameters: SpanInput,
 		success: SpanDetail
 	})
 		.annotate(Tool.Readonly, true)
 		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appView(SPAN_VIEW))
+		.annotate(Tool.Meta, appView(SPAN_VIEW)),
+	Tool.make('traces_view', {
+		description: 'The rows of search_traces for the same arguments, drawn for the traces view.',
+		failure: TelemetryError,
+		parameters: FindTracesParams,
+		success: McpFragment
+	})
+		.annotate(Tool.Readonly, true)
+		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appOnly(TRACES)),
+	Tool.make('trace_view', {
+		description: 'The timeline of show_trace for the same arguments, drawn for the waterfall view.',
+		failure: TelemetryError,
+		parameters: TraceInput,
+		success: McpFragment
+	})
+		.annotate(Tool.Readonly, true)
+		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appOnly(WATERFALL)),
+	Tool.make('span_view', {
+		description: 'The span of trace_span for the same arguments, drawn for the span view.',
+		failure: TelemetryError,
+		parameters: SpanInput,
+		success: McpFragment
+	})
+		.annotate(Tool.Readonly, true)
+		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appOnly(SPAN_VIEW))
 )
 
 const chronologicalOrder: Order.Order<TraceSpan> = pipe(
@@ -561,6 +484,7 @@ export function verdictOf(
 export const traceAppHandlers = traceAppTools.toLayer(
 	Effect.gen(function* () {
 		const telemetry = yield* Telemetry
+		const search = yield* Search
 		function logsOf(ids: readonly TraceId[], span: SpanLocator, limit: number) {
 			return telemetry.readLogs(ids, Option.some(span), Option.none(), limit, {orphans: false})
 		}
@@ -592,57 +516,72 @@ export const traceAppHandlers = traceAppTools.toLayer(
 			}
 			return verdictOf(read.tree, logs, Record.fromEntries(Array.getSomes(attributeRows)))
 		}, asTelemetryError)
+		const spanDetail = Effect.fnUntraced(function* (input: SpanInput) {
+			const read = yield* telemetry.readTimeline(input.id, {spanId: input.spanId})
+			const found = Array.findFirst(read.tree.spans, span => span.spanId === input.spanId && span.traceId === input.id)
+			if (Option.isNone(found)) {
+				return yield* TelemetryError.make({
+					message: `Trace ${input.id} has no span ${input.spanId}; take one from show_trace.`
+				})
+			}
+			const span = SpanLocator.of(found.value)
+			const kept = yield* telemetry.readAttributes(read.ids, span)
+			if (Option.isNone(kept)) {
+				return yield* TelemetryError.make({
+					message: `Span ${input.spanId} is no longer kept; show_trace the trace again.`
+				})
+			}
+			const page = yield* logsOf(read.ids, span, SPAN_LOGS)
+			const broken = brokenSetOf(read.tree)
+			const failed = found.value.status === 'failed' || HashSet.has(broken, SpanLocator.key(found.value))
+			return SpanDetail.make({
+				app: appName(found.value.service),
+				attributes: Option.getOrElse(
+					attributesFlat(kept.value.attributes, kept.value.name, {failedSpan: kept.value.failed}),
+					() => ({})
+				),
+				error: failed
+					? Option.map(spanFailureText(found.value, Option.some(kept.value.attributes)).error, diagnosticText)
+					: Option.none(),
+				logs: Array.map(page.logs, compactLog),
+				more: Option.isSome(page.next),
+				ms: Duration.toMillis(found.value.durationMs),
+				name: diagnosticText(found.value.name),
+				offsetMs: Number.max(0, Duration.toMillis(found.value.offsetMs))
+			})
+		}, asTelemetryError)
 		return traceAppTools.of({
 			show_trace: showTrace,
-			trace_span: Effect.fnUntraced(function* (input) {
-				const read = yield* telemetry.readTimeline(input.id, {spanId: input.spanId})
-				const found = Array.findFirst(
-					read.tree.spans,
-					span => span.spanId === input.spanId && span.traceId === input.id
+			span_view: Effect.fnUntraced(function* (input) {
+				const span = yield* spanDetail(input)
+				const trace = yield* Schema.encodeEffect(Schema.fromJsonString(TraceInput))(TraceInput.make({id: input.id}))
+				return yield* renderMcp(h => spanView(h, span, trace))
+			}, asTelemetryError),
+			trace_span: spanDetail,
+			trace_view: Effect.fnUntraced(function* (input) {
+				const verdict = yield* showTrace(input)
+				const opens = yield* Schema.encodeEffect(Schema.Array(Schema.fromJsonString(SpanInput)))(
+					Array.map(verdict.timeline, span =>
+						SpanInput.make({id: Option.getOrElse(span.traceId, Function.constant(verdict.id)), spanId: span.spanId})
+					)
 				)
-				if (Option.isNone(found)) {
-					return yield* TelemetryError.make({
-						message: `Trace ${input.id} has no span ${input.spanId}; take one from show_trace.`
-					})
-				}
-				const span = SpanLocator.of(found.value)
-				const kept = yield* telemetry.readAttributes(read.ids, span)
-				if (Option.isNone(kept)) {
-					return yield* TelemetryError.make({
-						message: `Span ${input.spanId} is no longer kept; show_trace the trace again.`
-					})
-				}
-				const page = yield* logsOf(read.ids, span, SPAN_LOGS)
-				const broken = brokenSetOf(read.tree)
-				const failed = found.value.status === 'failed' || HashSet.has(broken, SpanLocator.key(found.value))
-				return SpanDetail.make({
-					app: appName(found.value.service),
-					attributes: Option.getOrElse(
-						attributesFlat(kept.value.attributes, kept.value.name, {failedSpan: kept.value.failed}),
-						() => ({})
-					),
-					error: failed
-						? Option.map(spanFailureText(found.value, Option.some(kept.value.attributes)).error, diagnosticText)
-						: Option.none(),
-					logs: Array.map(page.logs, compactLog),
-					more: Option.isSome(page.next),
-					ms: Duration.toMillis(found.value.durationMs),
-					name: diagnosticText(found.value.name),
-					offsetMs: Number.max(0, Duration.toMillis(found.value.offsetMs))
-				})
+				return yield* renderMcp(h => waterfallView(h, verdict, opens))
+			}, asTelemetryError),
+			traces_view: Effect.fnUntraced(function* (input) {
+				const answer = yield* search.findTraces(input)
+				const opens = yield* Schema.encodeEffect(Schema.Array(Schema.fromJsonString(TraceInput)))(
+					Array.map(answer.traces, row => TraceInput.make({id: row.id}))
+				)
+				return yield* renderMcp(h =>
+					tracesView(h, Array.zip(answer.traces, opens), {more: Option.isSome(answer.nextCursor)})
+				)
 			}, asTelemetryError)
 		})
 	})
 )
 
 export const traceAppResource = Layer.mergeAll(
-	layerMcpView({name: 'Scope traces', script: TRACES_SCRIPT, style: INLINE_STYLE, tool: 'search_traces', uri: TRACES}),
-	layerMcpView({
-		name: 'Trace waterfall',
-		script: WATERFALL_SCRIPT,
-		style: INLINE_STYLE,
-		tool: 'show_trace',
-		uri: WATERFALL
-	}),
-	layerMcpView({name: 'Trace span', script: SPAN_SCRIPT, style: INLINE_STYLE, tool: 'trace_span', uri: SPAN_VIEW})
+	layerMcpView({fragment: 'traces_view', name: 'Scope traces', tool: 'search_traces', uri: TRACES}),
+	layerMcpView({fragment: 'trace_view', name: 'Trace waterfall', tool: 'show_trace', uri: WATERFALL}),
+	layerMcpView({fragment: 'span_view', name: 'Trace span', tool: 'trace_span', uri: SPAN_VIEW})
 )

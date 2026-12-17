@@ -1,74 +1,83 @@
+import {Array, Option, String} from 'effect'
+
+import {Button} from '@deslop/components/web/controls'
+import {Block, BlockLabel, Facts} from '@deslop/components/web/detail'
+import {Empty, Notice} from '@deslop/components/web/feedback'
+import type {WebHost} from '@deslop/components/web/page'
+import {Cell, Table, TableRow, Text} from '@deslop/components/web/table'
+import type {ColumnOptions} from '@deslop/components/web/table'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
+import type {Summary} from './mcp.ts'
+
+import {MODE_SYMBOLS} from '#home/screen.ts'
+import {dayTimeline} from '#home/web.ts'
+import type {Itinerary} from '#itinerary/screen.ts'
+
+const CHANGED_DATE = {label: 'Date', width: '112px'} satisfies ColumnOptions
+const CHANGED_ROUTE = {label: 'Route', width: 'minmax(0, 1fr)'} satisfies ColumnOptions
+const CHANGED_WHAT = {label: 'Changes', optional: true, width: 'minmax(0, 2fr)'} satisfies ColumnOptions
+
 export const ITINERARY: AppUri = 'ui://trips/itinerary'
 
-// Draw the exact summary the model received. Only an explicit expansion asks for the private live board.
-const SCRIPT = `
-function render({coming, next, changed}) {
-  const view = document.createDocumentFragment()
-  if (!coming) {
-    view.append('No upcoming trips')
-    return view
-  }
-  const route = document.createElement('b')
-  route.textContent = next.route
-  view.append(route, ' · ' + next.date + ' · ' + next.departs + ' · ' + next.mode)
-  for (const leg of changed) {
-    const row = document.createElement('div')
-    row.textContent = leg.date + ' · ' + leg.route + ' · ' + leg.changes.join(' · ')
-    view.append(row)
-  }
-  const days = document.createElement('details')
-  const heading = document.createElement('summary')
-  const label = 'live itinerary · ' + coming + (coming === 1 ? ' leg' : ' legs')
-  heading.textContent = 'Show ' + label
-  days.append(heading)
-  let delay = 1000
-  let timer
-  const board = document.createElement('div')
-  async function load() {
-    if (!days.open || !days.isConnected) return
-    try {
-      const result = await app.latest(app.call('itinerary_legs', {}))
-      if (typeof result?.html !== 'string') {
-        board.textContent = 'Open Trips to view this itinerary.'
-        return
-      }
-      board.innerHTML = result.html
-    } catch (error) {
-      if (!days.open || !days.isConnected) return
-      if (/sign.in|denied|refused|forbidden|unauthorized|permission|not found|unknown tool/i.test(error.message)) {
-        board.textContent = 'Check your Trips sign-in and reopen the itinerary.'
-        return
-      }
-      board.textContent = 'Reconnecting…'
-      timer = setTimeout(load, delay)
-      delay = Math.min(delay * 2, 30000)
-    }
-  }
-  board.onclick = event => {
-    const link = event.target.closest('a.trips-map')
-    if (!link) return
-    event.preventDefault()
-    app.open(link.href)
-  }
-  days.ontoggle = () => {
-    heading.textContent = (days.open ? 'Hide ' : 'Show ') + label
-    clearTimeout(timer)
-    if (!days.open || board.childElementCount) return
-    board.textContent = 'Loading…'
-    days.append(board)
-    load()
-  }
-  view.append(days)
-  return view
+// The summary the model reads, then the whole itinerary by day only once the reader opens it: the live board is private and read on that press alone.
+export function itineraryView(h: WebHost, summary: Summary, board: Option.Option<Itinerary>) {
+	return Option.match(summary.next, {
+		onNone: () => Empty(h, {symbol: 'airplane', title: 'No upcoming trips'}),
+		onSome: next => {
+			const legs = `${summary.coming} ${summary.coming === 1 ? 'leg' : 'legs'}`
+			return [
+				Block(h, {key: 'next'}).children(
+					Facts(h, 'next', [
+						{label: 'Next', symbol: MODE_SYMBOLS[next.mode], value: next.route},
+						{label: 'Leaves', value: `${next.date} · ${next.departs}`}
+					])
+				),
+				Array.isReadonlyArrayNonEmpty(summary.changed) &&
+					Block(h, {flush: true, key: 'changed', label: 'Changed'}).children(
+						BlockLabel(h, {count: summary.changed.length, label: 'Changed'}),
+						Table(h, {
+							columns: [CHANGED_DATE, CHANGED_ROUTE, CHANGED_WHAT],
+							key: 'changed',
+							label: 'Changed legs',
+							rows: Array.map(summary.changed, (leg, index) =>
+								TableRow(h, {key: `${index}`, wrap: true}).children(
+									Cell(h, CHANGED_DATE).children(Text(h, {text: leg.date})),
+									Cell(h, CHANGED_ROUTE, {name: true}).children(Text(h, {text: leg.route})),
+									Cell(h, CHANGED_WHAT).children(Text(h, {text: Array.join(leg.changes, ' · '), tone: 'warning'}))
+								)
+							)
+						})
+					),
+				...Option.match(board, {
+					onNone: () => [],
+					onSome: flights => [
+						...Option.toArray(Option.map(flights.notice, text => Notice(h, {text, tone: 'warning'}))),
+						...Array.map(flights.upcoming, day =>
+							Block(h, {key: day.id, label: day.title}).children(
+								BlockLabel(h, {
+									label: `${day.title} · ${day.destination}`,
+									trailing: String.isNonEmpty(day.duration) ? day.duration : undefined
+								}),
+								dayTimeline(h, day.legs)
+							)
+						)
+					]
+				}),
+				Block(h, {key: 'more'}).children(
+					Button(h)
+						.attr('data-call', Option.isSome(board) ? 'itinerary_summary' : 'itinerary_legs')
+						.children(Option.isSome(board) ? 'Hide live itinerary' : `Show live itinerary · ${legs}`)
+				)
+			]
+		}
+	})
 }
-`
 
 export const itineraryResource = layerMcpView({
+	fragment: 'itinerary_summary',
 	name: 'Itinerary',
-	script: SCRIPT,
 	tool: 'show_itinerary',
 	uri: ITINERARY
 })

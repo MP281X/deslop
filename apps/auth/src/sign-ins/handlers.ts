@@ -2,9 +2,11 @@ import {Array, Effect, Option, Redacted, pipe} from 'effect'
 
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {webPalettes} from '@deslop/components/tokens'
+import {Empty} from '@deslop/components/web/feedback'
+import {Page} from '@deslop/components/web/shell'
 import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
+import {renderMcp, stylesheet} from '@deslop/runtime/server/mcp-app'
 import {Origins} from '@deslop/runtime/server/origins'
 import {SESSION_COOKIE} from '@deslop/runtime/shared/auth'
 import {bundleIds} from '@deslop/runtime/shared/bundle-id'
@@ -16,18 +18,6 @@ import {AppSignIn} from '#github/contract.ts'
 import {authResponse} from '#identity/handlers.ts'
 
 const COOKIE = {httpOnly: true, path: '/', sameSite: 'lax', secure: true} as const
-
-function waitingPage(options: {readonly unavailable: boolean}) {
-	const text = options.unavailable ? 'Couldn’t check your sign-in. Retrying…' : 'Waiting for an admin'
-	return HttpServerResponse.html(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="${webPalettes.dark.canvas}">
-<meta http-equiv="refresh" content="5"><title>Gateway</title></head>
-<body style="display:grid;place-items:center;min-height:100dvh;margin:0;
-background:${webPalettes.dark.canvas};color:${webPalettes.dark.ink3};
-font:13px/18px system-ui"><p role="status">${text}</p></body></html>`)
-}
 
 const association = {
 	webcredentials: {
@@ -42,6 +32,23 @@ export const signInsHttp = layerHttp(
 	Effect.gen(function* () {
 		const signIns = yield* SignIns
 		const origins = yield* Origins
+		const css = yield* stylesheet
+		// The page a sign-in for another app waits on, drawn with the web's primitives; it asks again every 5 s.
+		const waitingPage = Effect.fnUntraced(function* (options: {readonly unavailable: boolean}) {
+			const rendered = yield* renderMcp(h =>
+				Page(h, {
+					content: Empty(h, {
+						busy: true,
+						title: options.unavailable ? 'Couldn’t check your sign-in. Retrying…' : 'Waiting for an admin'
+					}),
+					title: 'Sign in'
+				})
+			)
+			return HttpServerResponse.html(`<!doctype html>
+<html lang="en" data-design="house"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark"><meta http-equiv="refresh" content="5"><title>Sign in</title>
+<style>${css}</style></head><body>${rendered.html}</body></html>`)
+		})
 		const sessionCookie = {
 			...COOKIE,
 			...(Option.isNone(origins.domain) ? {} : {domain: parentDomain(origins.app.origin)}),
@@ -103,14 +110,14 @@ export const signInsHttp = layerHttp(
 					Effect.gen(function* () {
 						const request = yield* HttpServerRequest.HttpServerRequest
 						const finished = yield* signIns.wait(new URL(request.url, origins.app.origin).searchParams, request.headers)
-						if (Option.isNone(finished)) return waitingPage({unavailable: false})
+						if (Option.isNone(finished)) return yield* waitingPage({unavailable: false})
 						return HttpServerResponse.expireCookieUnsafe(
 							HttpServerResponse.redirect(finished.value.target),
 							loginCookie(finished.value.state),
 							COOKIE
 						)
 					}).pipe(
-						Effect.catchReason('AuthError', 'Unavailable', () => Effect.succeed(waitingPage({unavailable: true}))),
+						Effect.catchReason('AuthError', 'Unavailable', () => waitingPage({unavailable: true})),
 						Effect.map(HttpServerResponse.setHeader('referrer-policy', 'no-referrer'))
 					)
 				)

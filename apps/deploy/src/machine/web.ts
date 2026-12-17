@@ -1,24 +1,29 @@
-import {Function, Option, Predicate} from 'effect'
+import {Array, Function, Option, Predicate} from 'effect'
 
-import type {View} from 'effect/ui'
-
+import {momentLabel} from '@deslop/components/board'
+import {percentOf} from '@deslop/components/format'
 import {accountMenu, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
+import {Axis, Spark} from '@deslop/components/web/chart'
+import {Block, BlockLabel, Readout} from '@deslop/components/web/detail'
+import {Notice} from '@deslop/components/web/feedback'
 import type {RowLink} from '@deslop/components/web/menu'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row} from '@deslop/components/web/row'
-import type {ColumnOptions, list} from '@deslop/components/web/split'
-import {LogoTile} from '@deslop/components/web/tile'
+import type {PaneOptions} from '@deslop/components/web/shell'
+import {Mark} from '@deslop/components/web/status'
 
 import type {DeployScreen} from '#app'
+import {HOUR} from '#reads'
 
 import {MACHINE, type Board} from './screen.ts'
 
-import {LIVE, type ProcessPick} from '#app-detail/screen.ts'
-import {resourceBands} from '#home/view.ts'
-import type {ItemId} from '#inventory/contract.ts'
+import {capacityAxis, capacityBands, hasReadings, peakSlot, peakTone} from '#home/screen.ts'
+import type {AppId, ItemId} from '#inventory/contract.ts'
 import {itemOwner} from '#inventory/shared.ts'
+import {bytesLabel} from '#metrics/screen.ts'
+
+export type Machine = Option.Option.Value<DeployScreen['machine']>
 
 // Colour is for state only: a quiet row has none.
 export function toneOf(health: string) {
@@ -28,11 +33,7 @@ export function toneOf(health: string) {
 }
 
 export function problemRow(h: WebHost, id: string, problem: Option.Option<string>) {
-	return Option.getOrUndefined(
-		Option.map(problem, text =>
-			Row.Root(h, {key: id}).children(Row.Content(h).children(Row.Title(h, {text, tone: 'warning'})))
-		)
-	)
+	return Option.getOrUndefined(Option.map(problem, text => Notice(h, {text, tone: 'warning'}).key(id)))
 }
 
 // The hour's history as a board, which both columns draw from.
@@ -61,34 +62,57 @@ export function opening(screen: DeployScreen, id: ItemId) {
 	} as const
 }
 
-// Last-hour CPU and RAM histories on fixed 0–100% of real machine capacity.
-export function withChart(
+// The machine's or one app's last hour: a block per resource, its peak and its spark on the hour's axis.
+export function resourceBands(h: WebHost, board: Board, machine: Machine, id: Option.Option<AppId>) {
+	const bands = capacityBands(board, machine, id)
+	if (!hasReadings(bands)) return [Notice(h, {text: 'No readings in the last hour'})]
+	const ticks = capacityAxis(board)
+	return Array.map(bands, band => {
+		const best = peakSlot(band.points, band.capacity)
+		const percent = band.metric === 'cpu'
+		return Block(h, {key: band.metric, label: `${band.note} · 1 h`}).children(
+			BlockLabel(h, {label: `${band.note} · 1 h`}),
+			Readout(h, {
+				context: Option.match(best, {
+					onNone: () => (Array.some(band.points, Option.isSome) ? 'idle' : 'not read'),
+					onSome: found => `peak at ${momentLabel(board, HOUR, found.index)}`
+				}),
+				value: Option.match(best, {
+					onNone: Function.constant('—'),
+					onSome: found => (percent ? percentOf(found.value) : bytesLabel(found.value))
+				})
+			}),
+			Spark(h, {
+				bars: true,
+				label: Option.match(best, {
+					onNone: () => `${band.note}, idle`,
+					onSome: found =>
+						`${band.note}, peak ${percent ? percentOf(found.value) : bytesLabel(found.value)} at ${momentLabel(board, HOUR, found.index)}`
+				}),
+				max: band.capacity,
+				points: band.points,
+				tall: true,
+				tone: Option.getOrUndefined(Option.flatMap(best, found => Option.fromUndefinedOr(peakTone(found.fraction))))
+			}),
+			Axis(h, ticks)
+		)
+	})
+}
+
+// Last-hour CPU and RAM on fixed 0–100% of real machine capacity, or why there are none.
+export function usageBlocks(
 	h: WebHost,
 	screen: DeployScreen,
 	directory: Directory,
-	app: NonNullable<DeployScreen['detail']>,
-	rows: (chart: readonly View.Content<never>[], pick: ProcessPick) => ReturnType<typeof list<never>>
+	app: NonNullable<DeployScreen['detail']>
 ) {
 	const board = Option.getOrUndefined(directory.board)
 	const machine = Option.getOrUndefined(screen.machine)
-	if (!app.charted) return rows([], LIVE)
+	if (!app.charted) return []
 	if (Predicate.isUndefined(board) || Predicate.isUndefined(machine)) {
-		const text = screen.history === 'pending' ? 'Reading history…' : 'History unavailable'
-		return rows(
-			[Row.Root(h, {key: 'usage'}).children(Row.Content(h).children(Row.Title(h, {text, tone: 'inactive'})))],
-			LIVE
-		)
+		return [Notice(h, {text: screen.history === 'pending' ? 'Reading history…' : 'History unavailable'}).key('usage')]
 	}
-	const id = Option.some(itemOwner(app.item))
-	return rows(
-		[
-			h.div
-				.key('usage')
-				.class('split-chart')
-				.children(resourceBands(h, board, machine, id))
-		],
-		LIVE
-	)
+	return resourceBands(h, board, machine, Option.some(itemOwner(app.item)))
 }
 
 // The machine's page: last-hour CPU, RAM and Disk histories on fixed 0–100% of real capacity.
@@ -100,11 +124,11 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 				content: () =>
 					Option.match(directory.board, {
 						onNone: Function.constUndefined,
-						onSome: board => resourceBands(h, board, machine, Option.none()).key(MACHINE)
+						onSome: board => h.div.key(MACHINE).children(resourceBands(h, board, machine, Option.none()))
 					}),
-				lead: LogoTile(h, {symbol: 'server.rack'}),
+				lead: Mark(h, {symbol: 'server.rack'}),
 				read: screen.historyRead,
 				title: machine.name
-			}) satisfies ColumnOptions<never>
+			}) satisfies PaneOptions<never>
 	})
 }

@@ -16,12 +16,10 @@ import {
 
 import {Component, Mount} from 'effect/ui'
 
-import {colors} from '@deslop/components/tokens'
-import {Icon} from '@deslop/components/web'
+import {Empty, Spinner} from '@deslop/components/web/feedback'
 import {WatchLayout, watch} from '@deslop/components/web/layout'
-import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {clipped, container, fill, grid, muted, passive, positioned, statusMessage} from '@deslop/components/web/styles'
+import {Leaf, PageStatus, Paper, Reader, ReaderPage, Strip} from '@deslop/components/web/reader'
 
 import type {OpmScreen} from '#app'
 
@@ -218,50 +216,24 @@ const ReaderFocus = Mount.make('Opm/ReaderFocus', {}, (node: unknown) =>
 // The chapter's pages in a strip, one page or the two of a spread to a slot, turned by swipe, by a tap on either side and by the arrow keys.
 function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	return screen
-		.watch(h.div, Mount.map(WatchLayout({}), readerSized))
+		.watch(ReaderPage(h, reader.title), Mount.map(WatchLayout({}), readerSized))
 		.onMount(ReaderFocus({}))
 		.key(reader.id)
-		.class('split-page')
-		.style({
-			...positioned,
-			...clipped,
-			background: colors.canvas,
-			minHeight: '0',
-			touchAction: 'pan-x pinch-zoom',
-			userSelect: 'none'
-		})
-		.attrs({'aria-keyshortcuts': 'ArrowLeft ArrowRight', 'aria-label': reader.title, tabindex: '0'})
 		.children(
 			!reader.ready &&
 				(reader.waiting
-					? h.span.class('opm-spinner').attrs({'aria-label': `Loading ${reader.title}`, role: 'status'})
-					: h.div
-							.class('split-state')
-							.style(statusMessage)
-							.children(
-								h.span.style({color: colors.error}).children(Icon(h, 'exclamationmark.triangle', 24)),
-								h.p.attr('role', 'status').children(`Couldn’t Load ${reader.title}`)
-							)),
+					? Spinner(h, `Loading ${reader.title}`)
+					: Empty(h, {symbol: 'exclamationmark.triangle', title: `Couldn’t Load ${reader.title}`, tone: 'error'})),
 			reader.ready &&
 				screen
 					.watch(
-						h.div,
+						Strip(h),
 						Mount.map(
 							Pager({placed: reader.placed, renderer: screen.renderer, selection: reader.selection}),
 							Message.Turned
 						)
 					)
 					.key(`strip:${screen.renderer}`)
-					.class('split-strip')
-					.style({
-						inset: '0',
-						overflowX: 'auto',
-						overflowY: 'hidden',
-						overscrollBehaviorX: 'contain',
-						scrollbarWidth: 'none',
-						touchAction: 'pan-x pinch-zoom'
-					})
-					.attr('aria-label', 'Pages')
 					.children(
 						Array.map(screen.turns, turn =>
 							h.div
@@ -269,53 +241,30 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 								.attrs({'aria-hidden': turn.key === reader.selection ? undefined : 'true', 'data-turn': turn.key})
 								.children(
 									// A slot whose pages are not mounted yet, as after a run of quick turns, waits visibly.
-									Array.isReadonlyArrayEmpty(turn.pages) &&
-										h.span.key('wait').class('opm-spinner').attrs({'aria-label': 'Loading page', role: 'status'}),
+									Array.isReadonlyArrayEmpty(turn.pages) && Spinner(h, 'Loading page').key('wait'),
 									Array.isReadonlyArrayNonEmpty(turn.pages) &&
-										// The turn's pages laid out as a spread, or alone.
-										h.div
-											.class('split-paper')
-											.style({
-												...fill,
-												...grid,
-												...passive,
-												'--spread-columns': Option.getOrUndefined(
-													Option.map(Option.fromUndefinedOr(spreadFrame(turn.pages, screen.readerSize)), found => {
-														const width = found.left.width + found.right.width
-														const available = `min(calc(100% - var(--reader-seam)), ${width}px)`
-														return `calc(${available} * ${found.left.width / width}) calc(${available} * ${found.right.width / width})`
-													})
-												),
-												columnGap: 'var(--reader-seam)',
-												gridTemplateColumns: 'var(--spread-columns, minmax(0, 1fr) minmax(0, 1fr))',
-												gridTemplateRows: 'minmax(0, 1fr)',
-												justifyContent: 'center'
+										Paper(
+											h,
+											Option.map(Option.fromUndefinedOr(spreadFrame(turn.pages, screen.readerSize)), found => {
+												const width = found.left.width + found.right.width
+												const available = `min(calc(100% - var(--reader-seam)), ${width}px)`
+												return `calc(${available} * ${found.left.width / width}) calc(${available} * ${found.right.width / width})`
 											})
+										)
 											.key('paper')
 											.children(
 												Array.map(turn.pages, page =>
-													h.div
+													Leaf(h, page.side)
 														.key(`${page.index}`)
-														.class('split-leaf')
-														.style({minHeight: '0', placeItems: 'center'})
-														.attr('data-side', page.side)
 														.children(
 															// The spinner stands where the page will, until the page draws over it.
-															!page.failed &&
-																!page.drawn &&
-																h.span
-																	.key('wait')
-																	.class('opm-spinner')
-																	.attrs({'aria-label': 'Loading page', role: 'status'}),
+															!page.failed && !page.drawn && Spinner(h, 'Loading page').key('wait'),
 															page.failed
-																? h.span
-																		.class('split-page-status')
-																		.style({...statusMessage, gap: '8px', margin: '0'})
-																		.attrs({role: 'status'})
-																		.children(
-																			h.span.style({color: colors.progress}).children(Icon(h, 'arrow.clockwise', 20)),
-																			`Retrying Page ${Number.increment(page.page)}`
-																		)
+																? PageStatus(h, {
+																		symbol: 'arrow.clockwise',
+																		text: `Retrying Page ${Number.increment(page.page)}`,
+																		tone: 'progress'
+																	})
 																: screen
 																		.watch(
 																			h.img,
@@ -337,73 +286,36 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 						),
 						// Until the next chapter's pages arrive, its place at the end of the strip names it.
 						Predicate.isNotUndefined(screen.edge) &&
-							h.span
+							PageStatus(h, {
+								symbol: screen.edge.failed ? 'exclamationmark.triangle' : undefined,
+								text: screen.edge.failed
+									? `Couldn’t Load Chapter ${screen.edge.number}`
+									: `Loading Chapter ${screen.edge.number}`,
+								tone: screen.edge.failed ? 'error' : undefined
+							})
 								.key('edge')
-								.class('split-page-status')
-								.style({
-									...statusMessage,
-									color: screen.edge.failed ? colors.error : undefined,
-									gap: '8px',
-									margin: '0'
-								})
-								.attrs({
-									'aria-hidden': screen.edge.selected ? undefined : 'true',
-									'data-turn': screen.edge.key,
-									role: 'status'
-								})
-								.children(
-									screen.edge.failed && Icon(h, 'exclamationmark.triangle', 20),
-									screen.edge.failed
-										? `Couldn’t Load Chapter ${screen.edge.number}`
-										: `Loading Chapter ${screen.edge.number}`
-								)
+								.attrs({'aria-hidden': screen.edge.selected ? undefined : 'true', 'data-turn': screen.edge.key})
 					)
 		)
 }
 
-// The reader fills the screen: Back, the chapter and where you are in it over the pages.
-export function ReaderPage<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
+// The reader fills the screen with the chapter's pages; Back stays in the corner, the chapter and where you are in it show over the pages on hover.
+export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	const place = Predicate.isUndefined(screen.reading) ? '' : `${screen.reading.page} of ${screen.reading.count}`
 	const line =
 		screen.saveProblem ?? pipe([screen.notice ?? '', place], Array.filter(String.isNonEmpty), Array.join(' · '))
-	return h.main
-		.class('split-reader')
-		.attr('data-opm', '')
-		.style({
-			...clipped,
-			background: colors.canvas,
-			color: colors.ink,
-			flexDirection: 'column',
-			fontFamily: 'var(--font-sans)',
-			fontSize: '13px',
-			lineHeight: '19px'
-		})
-		.children(
-			h.header
-				.class('split-head')
-				.style(container)
-				.children(
-					screen.selection
-						.back(RowLink(h, Option.some(OpmRoute.print(OpmRoute.Library({params: {}, search: {}})))), ROW_OPEN)
-						.class('split-back')
-						.attr('aria-label', 'Back')
-						.children(Icon(h, 'chevron.left', 16)),
-					h.h1.children(reader.title),
-					!String.isEmpty(line) &&
-						h.span
-							.attr('role', Predicate.isNotUndefined(screen.saveProblem ?? screen.notice) ? 'alert' : 'status')
-							.style({
-								...muted,
-								...clipped,
-								flex: '1 1 0',
-								fontFamily: 'var(--font-mono)',
-								fontSize: '12px',
-								fontVariantNumeric: 'tabular-nums',
-								minWidth: '0',
-								textOverflow: 'ellipsis'
-							})
-							.children(line)
-				),
-			strip(h, screen, reader)
-		)
+	return Reader(h, {
+		back: {
+			href: OpmRoute.print(OpmRoute.Library({params: {}, search: {}})),
+			label: 'Chapters',
+			press: screen.selection.back,
+			symbol: 'chevron.left'
+		},
+		line: Option.liftPredicate(
+			{alert: Predicate.isNotUndefined(screen.saveProblem ?? screen.notice), text: line},
+			found => String.isNonEmpty(found.text)
+		),
+		page: strip(h, screen, reader),
+		title: reader.title
+	})
 }

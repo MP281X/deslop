@@ -1,56 +1,27 @@
-import {Array, Function, HashSet, Option, Struct} from 'effect'
+import {Array, Function, Option, String, Struct, pipe} from 'effect'
 
-import {deleteItem} from '@deslop/components/components'
 import {Control} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
-import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
+import {Toolbar} from '@deslop/components/web/controls'
+import {Block, Facts, Section, Stack} from '@deslop/components/web/detail'
+import type {FactOptions} from '@deslop/components/web/detail'
 import type {WebHost} from '@deslop/components/web/page'
-import {facts, headerActions, list} from '@deslop/components/web/split'
-import type {ColumnOptions} from '@deslop/components/web/split'
+import type {PaneOptions} from '@deslop/components/web/shell'
+import {Chip} from '@deslop/components/web/status'
 
 import type {TripsScreen} from '#app'
 
-import type {TripDetail} from './screen.ts'
-
 import {line} from '#flights/shared.ts'
-import {detailAction, ticketActions} from '#home/screen.ts'
-import {timelineLeg} from '#home/web.ts'
-import {ticketContent} from '#tickets/web.ts'
-
-function controlsOf(h: WebHost, screen: TripsScreen, pass: TripDetail) {
-	const deletes = Array.map(pass.entries, entry =>
-		Control.cases.Command.make({
-			...deleteItem(entry.leg.id, {disabled: screen.pending}),
-			label: pass.entries.length === 1 ? 'Delete' : `Delete ${entry.leg.number}`
-		})
-	)
-	return headerActions(h, {
-		actions: [
-			...(Array.isReadonlyArrayNonEmpty(screen.tickets) ? [detailAction(screen)] : []),
-			...(!screen.details && screen.tickets.length > 1 && Option.isSome(screen.ticket)
-				? [
-						Control.cases.Menu.make({
-							id: 'tickets',
-							items: ticketActions(screen),
-							label: 'Choose a ticket',
-							symbol: Option.some('ticket')
-						})
-					]
-				: []),
-			...(screen.local || screen.stale
-				? []
-				: [Control.cases.Menu.make({id: 'more', items: deletes, label: 'More', symbol: Option.some('ellipsis')})])
-		],
-		choose: screen.legAction
-	} satisfies ToolbarOptions)
-}
+import {dayTimeline} from '#home/web.ts'
+import {ticketBlock} from '#tickets/web.ts'
 
 function unavailable(read: PaneRead) {
-	return {content: Function.constUndefined, read, title: ''} satisfies ColumnOptions<never>
+	return {content: Function.constUndefined, read, title: ''} satisfies PaneOptions<never>
 }
 
+// The open day: its legs down one rail, what else the booking says, and the open leg's ticket, all in one place.
 export function detail(h: WebHost, screen: TripsScreen) {
 	return Option.match(Option.all({board: screen.board, id: screen.defaultId}), {
 		onNone: () => {
@@ -61,24 +32,14 @@ export function detail(h: WebHost, screen: TripsScreen) {
 			)
 		},
 		onSome: found => {
-			if (!screen.details) {
-				return {
-					content: () => ticketContent(h, screen),
-					controls: controlsOf(h, screen, found.board),
-					read: READY,
-					subtitle: Option.exists(screen.ticket, Struct.get('saved')) ? 'Saved offline' : undefined,
-					title: Option.match(screen.ticket, {onNone: Function.constant('Choose a ticket'), onSome: doc => doc.label})
-				} satisfies ColumnOptions<never>
-			}
-			const expanded = HashSet.fromIterable(screen.expandedStops)
-			const extraFacts = [
+			const day = Option.flatMap(screen.itinerary, Struct.get('selected'))
+			const facts = [
 				...Array.map(found.board.details, fact => ({label: fact.label, symbol: fact.symbol, value: fact.value})),
 				...Array.map(found.board.trackLinks, link => ({
 					label: 'Live tracker',
 					symbol: 'bus' as const,
 					value: h.a
 						.key(link.id)
-						.class('trips-link')
 						.attrs({href: link.url, rel: 'noreferrer', target: '_blank', title: link.subtitle})
 						.children(link.name, Icon(h, 'arrow.up.right', 14))
 				})),
@@ -88,55 +49,61 @@ export function detail(h: WebHost, screen: TripsScreen) {
 						{
 							label: 'Travellers',
 							symbol: 'chair' as const,
-							value: Array.map(travellers, traveller =>
-								h.span
-									.key(traveller.id)
-									.class('trips-pair')
-									.children(
-										h.span
-											.style(
-												Option.match(traveller.status, {
-													onNone: () => ({}),
-													onSome: status => ({color: colors[status]})
-												})
-											)
-											.children(line([Option.some(traveller.name), traveller.value])),
-										h.span.children(traveller.subtitle)
-									)
+							value: Stack(h).children(
+								Array.map(travellers, traveller =>
+									h.span
+										.key(traveller.id)
+										.children(
+											line([
+												Option.some(traveller.name),
+												traveller.value,
+												Option.liftPredicate(traveller.subtitle, String.isNonEmpty)
+											]),
+											...Option.toArray(Option.map(traveller.status, tone => Chip(h, {label: 'Cancelled', tone})))
+										)
+								)
 							)
 						}
 					]
 				})
-			]
+			] satisfies readonly FactOptions<never>[]
+			// Delete sits in the open leg's bar: the day may hold several legs, and each opens from its own row.
+			const open = pipe(
+				screen.defaultId,
+				Option.flatMap(id => Array.findFirst(found.board.entries, entry => entry.leg.id === id)),
+				Option.filter(() => !screen.local && !screen.stale)
+			)
 			return {
-				content: () =>
-					list(h, {
-						key: `day:${found.id}`,
-						rows: [
-							h.div
-								.key('timeline')
-								.class('trips-card')
-								.attrs({'data-past': found.board.past ? '' : undefined})
-								.children(
-									Array.map(found.board.entries, entry =>
-										timelineLeg(h, entry.leg, {
-											expandedStops: HashSet.has(expanded, entry.leg.id),
-											...(screen.local || screen.stale || screen.pending ? {} : {onDelete: screen.legAction}),
-											onToggleStops: screen.toggleStops
-										})
-									)
-								),
-							Array.isReadonlyArrayNonEmpty(extraFacts) &&
-								h.div
-									.key('extra')
-									.class('trips-extra')
-									.children(facts(h, 'facts', extraFacts))
+				content: () => [
+					Block(h, {key: `day:${found.id}`}).children(
+						dayTimeline(h, Array.map(found.board.entries, Struct.get('leg')), {
+							expanded: screen.expandedStops,
+							onToggleStops: screen.toggleStops
+						})
+					),
+					Array.isReadonlyArrayNonEmpty(facts) &&
+						Section(h, {body: Facts(h, 'facts', facts), key: 'facts', label: 'Booking'}),
+					ticketBlock(h, screen)
+				],
+				controls: Toolbar(h, {
+					actions: Option.match(open, {
+						onNone: () => [],
+						onSome: entry => [
+							Control.cases.Command.make({
+								destructive: true,
+								disabled: screen.pending,
+								id: entry.leg.id,
+								label: `Delete ${entry.leg.number}`,
+								symbol: Option.some('trash')
+							})
 						]
 					}),
-				controls: controlsOf(h, screen, found.board),
+					choose: screen.legAction
+				} satisfies ToolbarOptions),
 				read: READY,
+				subtitle: Option.getOrUndefined(Option.map(day, Struct.get('route'))),
 				title: found.board.title
-			} satisfies ColumnOptions<never>
+			} satisfies PaneOptions<never>
 		}
 	})
 }

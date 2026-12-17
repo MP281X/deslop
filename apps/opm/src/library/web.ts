@@ -1,12 +1,12 @@
-import {Array, HashSet, Option, Predicate, String, pipe} from 'effect'
+import {Array, HashSet, Option, Predicate, String, Struct, pipe} from 'effect'
 
-import {Icon} from '@deslop/components/web'
-import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
+import {Figure} from '@deslop/components/format'
+import {Segmented, SegmentLink} from '@deslop/components/web/controls'
+import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row, meter} from '@deslop/components/web/row'
-import {list, section} from '@deslop/components/web/split'
-import {thumbnail} from '@deslop/components/web/tile'
-import '@deslop/components/web/opm.css'
+import {Chip, Mark, Picture, quantity} from '@deslop/components/web/status'
+import {Cell, Meta, RowTarget, Table, TableRow} from '@deslop/components/web/table'
+import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {OpmScreen} from '#app'
 
@@ -14,6 +14,10 @@ import {SERIES_GLYPHS, OpmRoute, listedSeries} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
+
+const CHAPTER = {label: 'Chapter', width: 'minmax(0, 1fr)'} satisfies ColumnOptions
+const STATUS = {label: 'Status', width: '112px'} satisfies ColumnOptions
+const POSTED = {end: true, label: 'Posted', optional: true, width: '112px'} satisfies ColumnOptions
 
 // The row's link says the chapter once, with its status, where the cover and ring only decorate.
 function spokenRow(chapter: ChapterRow) {
@@ -29,33 +33,40 @@ function spokenRow(chapter: ChapterRow) {
 	)
 }
 
-// A chapter's cover at the size given, or its series' glyph where it has none or it failed.
+// A chapter's cover, or its series' glyph where it has none or it failed.
 function cover(h: WebHost, screen: OpmScreen, chapter: ChapterRow) {
 	const src: ChapterRow['cover'] = chapter.cover
 	if (Predicate.isUndefined(src) || String.isEmpty(src) || HashSet.has(screen.failedArt, src)) {
-		return h.span
-			.key(`none:${chapter.data.id}`)
-			.class('opm-cover')
-			.attr('data-missing', '')
-			.attr('aria-hidden', 'true')
-			.children(Icon(h, SERIES_GLYPHS[chapter.series], 14))
+		return Mark(h, {symbol: SERIES_GLYPHS[chapter.series]}).key(`none:${chapter.data.id}`)
 	}
-	return screen.coverFailed(
-		thumbnail(h, src, {height: 48, width: 34}).class('opm-cover'),
-		'error',
-		chapter.identity,
-		src
+	return screen.coverFailed(Picture(h, src, {height: 28, width: 20}), 'error', chapter.identity, src)
+}
+
+// A release is highlighted only while new; a part-read chapter shows how far, and a read one says so quietly.
+function status(h: WebHost, chapter: ChapterRow) {
+	if (chapter.state === 'new') return Chip(h, {label: chapter.status, tone: 'new'})
+	if (chapter.state === 'read') return Meta(h, chapter.status)
+	return pipe(
+		Option.fromUndefinedOr(chapter.progress),
+		Option.map(progress =>
+			quantity(
+				h,
+				progress.ratio,
+				Figure.make({prefix: '', slot: 'none', unit: `of ${chapter.pages}`, value: `${progress.page}`}),
+				{label: progress.line, ring: true, tone: 'progress'}
+			)
+		),
+		Option.getOrUndefined
 	)
 }
 
 function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow) {
-	return Row.Root(h, {key: chapter.data.id})
-		.class('opm-chapter')
-		.attr('data-state', chapter.state)
-		.children(
-			Row.Content(h, {
-				label: spokenRow(chapter),
-				target: {
+	return TableRow(h, {key: chapter.data.id}).children(
+		Cell(h, CHAPTER, {name: true}).children(
+			cover(h, screen, chapter),
+			RowTarget(
+				h,
+				{
 					href: OpmRoute.print(
 						OpmRoute.Library({
 							params: {},
@@ -63,50 +74,42 @@ function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow) {
 						})
 					),
 					open: link => screen.selection.select(link, ROW_OPEN, chapter.data.id)
-				}
-			}).children(
-				cover(h, screen, chapter),
-				Row.Labels(h).children(
-					Row.Title(h, {text: chapter.data.title}),
-					String.isNonEmpty(chapter.date) && Row.Line(h).children(chapter.date)
-				),
-				chapter.state === 'reading' && meter(h, chapter.ratio, {ring: 16, thickness: 0.3, tone: 'progress'}),
-				chapter.fresh && h.span.class('opm-new').attr('aria-hidden', 'true')
-			)
-		)
+				},
+				{label: spokenRow(chapter)}
+			).children(chapter.data.title),
+			chapter.name !== chapter.data.title && Meta(h, chapter.name)
+		),
+		Cell(h, STATUS).children(status(h, chapter)),
+		Cell(h, POSTED).children(chapter.date)
+	)
 }
 
-export function seriesList(h: WebHost, screen: OpmScreen) {
-	return h.nav
-		.class('opm-series')
-		.attr('aria-label', 'Series')
-		.children(
-			Array.map(listedSeries(screen.shelves), series =>
-				screen
-					.choose(
-						RowLink(
-							h,
-							Option.some(OpmRoute.print(OpmRoute.Library({params: {}, search: {series: Option.some(series)}})))
-						)
-							.key(series)
-							.class('split-nav')
-							.attrs({'aria-current': series === screen.series ? 'page' : undefined}),
-						ROW_OPEN,
-						() => Option.some(series)
-					)
-					.children(Icon(h, SERIES_GLYPHS[series], 14), SERIES_NAMES[series])
-			)
-		)
+// The series as one segmented choice, each with its count of new chapters.
+export function seriesFilter(h: WebHost, screen: OpmScreen) {
+	return Segmented(h, 'Series').children(
+		Array.map(listedSeries(screen.shelves), series => {
+			const fresh = Array.countBy(screen.shelves[series], Struct.get('fresh'))
+			return screen
+				.choose(
+					SegmentLink(h, {
+						count: fresh > 0 ? fresh : undefined,
+						current: series === screen.series,
+						href: OpmRoute.print(OpmRoute.Library({params: {}, search: {series: Option.some(series)}})),
+						label: SERIES_NAMES[series]
+					}).key(series),
+					ROW_OPEN,
+					() => Option.some(series)
+				)
+				.attr('title', fresh > 0 ? `${fresh} new` : SERIES_NAMES[series])
+		})
+	)
 }
 
-export function chapterList(h: WebHost, screen: OpmScreen) {
-	return list(h, {
+export function chapterTable(h: WebHost, screen: OpmScreen) {
+	return Table(h, {
+		columns: [CHAPTER, STATUS, POSTED],
 		key: screen.series,
-		rows: section(
-			h,
-			'chapters',
-			'',
-			Array.map(screen.chapters.rows, chapter => chapterRow(h, screen, chapter))
-		)
+		label: SERIES_NAMES[screen.series],
+		rows: Array.map(screen.chapters.rows, chapter => chapterRow(h, screen, chapter))
 	})
 }

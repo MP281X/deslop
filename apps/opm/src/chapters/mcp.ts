@@ -5,18 +5,25 @@ import {
 	Effect,
 	Function,
 	HashMap,
+	Number,
 	Option,
 	Order,
 	Predicate,
 	Schema,
 	Stream,
+	String,
 	Tuple,
 	pipe
 } from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {appView} from '@deslop/runtime/server/mcp-app'
+import {Figure} from '@deslop/components/format'
+import type {WebHost} from '@deslop/components/web/page'
+import {Chip, quantity} from '@deslop/components/web/status'
+import {Cell, Meta, Table, TableGroup, TableRow} from '@deslop/components/web/table'
+import type {ColumnOptions} from '@deslop/components/web/table'
+import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
 
 import {
 	ChapterNumber,
@@ -38,6 +45,9 @@ import {
 import type {ChapterEntry, ChapterKey, ProgressPoint} from './contract.ts'
 import {LATEST} from './mcp-app.ts'
 import {Chapters} from './server.ts'
+
+const CHAPTER = {label: 'Chapter', width: 'minmax(0, 1fr)'} satisfies ColumnOptions
+const STATUS = {end: true, label: 'Status', width: '112px'} satisfies ColumnOptions
 
 // A chapter as the model and the page see it: no page or cover links, only where reading stands.
 export class ChapterRow extends Schema.Class<ChapterRow, {readonly brand: unique symbol}>('opm/ChapterRow')({
@@ -74,6 +84,15 @@ export const latestTools = Toolkit.make(
 		.annotate(Tool.Readonly, true)
 		.annotate(Tool.Strict, true)
 		.annotate(Tool.Meta, appView(LATEST)),
+	Tool.make('latest_chapters_view', {
+		description: 'latest_chapters drawn for the latest chapters view.',
+		failure: ChaptersError,
+		parameters: Tool.EmptyParams,
+		success: McpFragment
+	})
+		.annotate(Tool.Readonly, true)
+		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appOnly(LATEST)),
 	Tool.make('mark_chapter', {
 		description:
 			'Mark one chapter read or unread, only when the user asks; unread forgets where reading stood, so it opens from its first page.',
@@ -135,6 +154,57 @@ export function latestOf(rows: readonly ChapterRow[]) {
 	})
 }
 
+// A new release is marked, a part-read chapter shows how far, and a read one says so quietly.
+function chapterStatus(h: WebHost, chapter: ChapterRow, options: {readonly fresh: boolean}) {
+	if (chapter.reading === 'reading' && chapter.pages > 0) {
+		const page = Number.increment(chapter.page)
+		return quantity(
+			h,
+			page / chapter.pages,
+			Figure.make({prefix: '', slot: 'none', unit: `of ${chapter.pages}`, value: `${page}`}),
+			{label: `Page ${page} of ${chapter.pages}`, ring: true, tone: 'progress'}
+		)
+	}
+	if (options.fresh) return Chip(h, {label: 'New', tone: 'new'})
+	return chapter.reading === 'read' ? Meta(h, 'Read') : undefined
+}
+
+// Each series' newest chapter and, where it differs, the one to pick up next, as the model received them.
+export function latestView(h: WebHost, series: readonly SeriesLatest[]) {
+	return Table(h, {
+		columns: [CHAPTER, STATUS],
+		groups: Array.map(series, shelf =>
+			TableGroup(h, {
+				key: shelf.series,
+				rows: Option.match(shelf.latest, {
+					onNone: () => [TableRow(h, {key: 'none'}).children(Cell(h, CHAPTER).children(Meta(h, 'No chapters yet')))],
+					onSome: latest =>
+						Array.map(Array.getSomes([Option.some(latest), shelf.resume]), chapter => {
+							const title = `Chapter ${chapter.number}`
+							const named = String.isNonEmpty(chapter.title) && chapter.title !== title
+							const next = chapter !== latest && chapter.reading === 'unread'
+							return TableRow(h, {key: `${chapter.number}`}).children(
+								Cell(h, CHAPTER, {name: true}).children(
+									h.span.children(next ? `Next · ${title}` : title),
+									named && Meta(h, chapter.title)
+								),
+								Cell(h, STATUS).children(
+									chapterStatus(h, chapter, {
+										fresh: chapter === latest && chapter.reading === 'unread' && shelf.newer > 0
+									})
+								)
+							)
+						})
+				}),
+				title: shelf.name
+			})
+		),
+		headless: true,
+		key: 'latest',
+		label: 'Latest chapters'
+	})
+}
+
 export const latestToolHandlers = latestTools.toLayer(
 	Effect.gen(function* () {
 		const chapters = yield* Chapters
@@ -156,9 +226,10 @@ export const latestToolHandlers = latestTools.toLayer(
 			'NoSuchElementError',
 			cause => Effect.fail(ChaptersError.make({cause: Option.some(cause), message: 'The chapters could not be read.'}))
 		)
+		const latest = Effect.map(snapshot, read => latestOf(chapterRows(read.entries, read.positions)))
 		return latestTools.of({
-			latest_chapters: () =>
-				Effect.map(snapshot, read => ({series: latestOf(chapterRows(read.entries, read.positions))})),
+			latest_chapters: () => Effect.map(latest, series => ({series})),
+			latest_chapters_view: () => Effect.flatMap(latest, series => renderMcp(h => latestView(h, series))),
 			// A mark is written once, against the version it read; a commit from another reader in between is reported, not overwritten.
 			mark_chapter: Effect.fnUntraced(function* (input) {
 				const read = yield* snapshot

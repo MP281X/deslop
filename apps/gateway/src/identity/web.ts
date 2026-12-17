@@ -1,4 +1,4 @@
-import {Option, Struct, pipe} from 'effect'
+import {Function, Option, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -6,19 +6,20 @@ import type {PaneLeaf} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import {problemScreen} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
+import {Toolbar} from '@deslop/components/web/controls'
+import {Dialog} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
-import {headerActions, sheet, splitPane} from '@deslop/components/web/split'
+import {Shell} from '@deslop/components/web/shell'
 
 import type {GatewayScreen} from '#app'
-import {GatewayRoute} from '#reads'
 
 import {accessProblem} from './screen.ts'
 
-import {replaceSheet} from '#ai-proxy/web.ts'
-import {sectionTitle} from '#home/screen.ts'
-import {detail, home} from '#home/web.ts'
-import {AskSheet} from '#people/web.ts'
-import {EndingSheet} from '#sessions/web.ts'
+import {replaceDialog} from '#ai-proxy/web.ts'
+import {SECTION_TITLES} from '#home/screen.ts'
+import {pages, sectionTable} from '#home/web.ts'
+import {askDialog} from '#people/web.ts'
+import {endingDialog} from '#sessions/web.ts'
 
 type WebLeaf = PaneLeaf<View.Input<never>>
 
@@ -42,30 +43,30 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 				: undefined
 		})
 	}
+	// Each page is one table whose rows act in place; nothing opens beside it.
 	return h.div.children(
-		splitPane(h, {
+		Shell(h, {
 			app: 'gateway',
-			back: Option.map(screen.directory.selected, () => ({
-				href: GatewayRoute.Home.href({search: {}}),
-				label: 'Gateway',
-				press: screen.directory.back,
-				symbol: 'lock'
-			})),
-			beside: true,
-			detail: {
-				content: () => detail(h, screen),
+			back: Option.none(),
+			detail: {content: Function.constUndefined, read: READY, title: ''},
+			detailKey: Option.none(),
+			list: {
+				content: () => sectionTable(h, screen),
+				controls: Toolbar(h, screen.toolbar),
 				read: screen.home.sectionReads[screen.section],
-				title: sectionTitle(screen.section)
+				title: SECTION_TITLES[screen.section]
 			},
-			detailKey: Option.some(screen.section),
-			list: {content: () => home(h, screen), controls: headerActions(h, screen.toolbar), read: READY, title: 'Gateway'},
+			name: 'Gateway',
 			notice: Option.getOrUndefined(screen.home.stale),
+			pages: pages(screen),
 			retry: screen.retry
 		}),
-		...Option.toArray(replaceSheet(h, screen)),
-		sheet(
+		replaceDialog(h, screen),
+		Dialog(
 			h,
-			Option.getOrElse(screen.kind === 'directory' ? AskSheet(h, screen) : Option.none(), () => EndingSheet(h, screen))
+			Option.getOrElse(screen.kind === 'directory' ? askDialog(h, screen) : Option.none(), () =>
+				endingDialog(h, screen)
+			)
 		),
 		...Option.toArray(
 			accountNotice(

@@ -119,13 +119,6 @@ export function selectedRow(
 	)
 }
 
-// The headline figure beside the chart: latest for gauges, p95 for histograms, total delta for counters.
-export function metricHeadline(detail: MetricDetail) {
-	if (detail.kind === 'gauge') return figureText(detail.latest, detail.unit)
-	if (detail.kind === 'histogram') return figureText(detail.p95, detail.unit)
-	return figureText(detail.total, detail.unit)
-}
-
 // The three headline figures at the top of a metric's detail (no textual p50).
 export function metricKpis(detail: MetricDetail) {
 	if (detail.kind === 'histogram') {

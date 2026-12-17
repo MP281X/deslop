@@ -2,11 +2,11 @@ import {Effect, Function, Option, Schema, Stream, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {appView} from '@deslop/runtime/server/mcp-app'
+import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
 import {Origins} from '@deslop/runtime/server/origins'
 
 import {AppList, InventoryCursor, InventoryQuery, InventoryRpcs, InventoryWatch, ManagedApp} from './contract.ts'
-import {APPS} from './mcp-app.ts'
+import {APPS, appsView} from './mcp-app.ts'
 import {inventoryPage} from './page.ts'
 
 import {DeployError} from '#machine/contract.ts'
@@ -46,13 +46,26 @@ export const inventoryTools = Toolkit.make(
 	})
 		.annotate(Tool.Readonly, true)
 		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appView(APPS))
+		.annotate(Tool.Meta, appView(APPS)),
+	Tool.make('apps_view', {
+		description: 'The page of list_apps for the same arguments, drawn for the apps view.',
+		failure: DeployError,
+		parameters: PageInput,
+		success: McpFragment
+	})
+		.annotate(Tool.Readonly, true)
+		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appOnly(APPS))
 )
 
 export const inventoryToolHandlers = inventoryTools.toLayer(
 	Effect.gen(function* () {
 		const machine = yield* Machine
 		return inventoryTools.of({
+			apps_view: Effect.fnUntraced(function* (input) {
+				const page = inventoryPage(yield* machine.snapshot, input, {includeProcesses: false})
+				return yield* renderMcp(h => appsView(h, page))
+			}),
 			// One page of the list: the apps, jobs and exposures after the cursor, focused on the matching app when one is named.
 			list_apps: Effect.fnUntraced(function* (input) {
 				return inventoryPage(yield* machine.snapshot, input, {includeProcesses: false})

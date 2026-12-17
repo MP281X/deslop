@@ -7,12 +7,11 @@ import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/m
 
 import {FlightsError, Mode} from './contract.ts'
 import type {FlightList} from './contract.ts'
-import {ITINERARY} from './mcp-app.ts'
+import {ITINERARY, itineraryView} from './mcp-app.ts'
 import {Flights} from './server.ts'
 import {arrived, cancelledOf, departureOf, gateAt, postOf, routeOf} from './shared.ts'
 
 import {comingOf, feederOf} from '#connections/shared.ts'
-import {itineraryReply} from '#home/web.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {changeWords, troubleOf} from '#itinerary/shared.ts'
 import {delayOf, landingDelayOf} from '#journey/shared.ts'
@@ -52,8 +51,17 @@ export const itineraryTools = Toolkit.make(
 		.annotate(Tool.Readonly, true)
 		.annotate(Tool.Strict, true)
 		.annotate(Tool.Meta, appView(ITINERARY)),
+	Tool.make('itinerary_summary', {
+		description: 'The itinerary summary, for the itinerary page.',
+		failure: FlightsError,
+		parameters: Tool.EmptyParams,
+		success: McpFragment
+	})
+		.annotate(Tool.Readonly, true)
+		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appOnly(ITINERARY)),
 	Tool.make('itinerary_legs', {
-		description: 'Every coming leg by day, for the itinerary page.',
+		description: 'The itinerary summary with every coming leg by day, for the itinerary page.',
 		failure: FlightsError,
 		parameters: Tool.EmptyParams,
 		success: McpFragment
@@ -121,11 +129,17 @@ export function summaryOf(legs: readonly SummaryLeg[]) {
 export const itineraryToolHandlers = itineraryTools.toLayer(
 	Effect.gen(function* () {
 		const flights = yield* Flights
+		// The page's views read the same flights the model's summary came from.
+		const view = Effect.fnUntraced(function* (options: {readonly expanded: boolean}) {
+			const list = yield* flights.list
+			const now = yield* DateTime.now
+			const summary = summaryOf(legsOf(list, now))
+			const board = options.expanded ? Option.some(itinerary(list, now, [])) : Option.none()
+			return yield* renderMcp(h => itineraryView(h, summary, board))
+		})
 		return itineraryTools.of({
-			itinerary_legs: Effect.fnUntraced(function* () {
-				const board = itinerary(yield* flights.list, yield* DateTime.now, [])
-				return yield* renderMcp(h => itineraryReply(h, board))
-			}),
+			itinerary_legs: () => view({expanded: true}),
+			itinerary_summary: () => view({expanded: false}),
 			show_itinerary: () => flights.list.pipe(Effect.zipWith(DateTime.now, legsOf), Effect.map(summaryOf))
 		})
 	})

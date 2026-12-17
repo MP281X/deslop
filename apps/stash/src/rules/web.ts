@@ -4,27 +4,28 @@ import {Mount} from 'effect/ui'
 
 import {PaneRead} from '@deslop/components/panes'
 import {Icon} from '@deslop/components/web'
+import {IconButton} from '@deslop/components/web/controls'
+import {Prose} from '@deslop/components/web/detail'
 import {watch} from '@deslop/components/web/layout'
-import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
+import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row} from '@deslop/components/web/row'
-import {figureSection, list, section} from '@deslop/components/web/split'
-import type {ColumnOptions} from '@deslop/components/web/split'
+import type {PaneOptions} from '@deslop/components/web/shell'
+import {Cell, Meta, RowMore, RowTarget, Table, TableGroup, TableRow} from '@deslop/components/web/table'
 
 import type {StashScreen} from '#app'
 
 import {absenceConfirmed} from './screen.ts'
 import type {ruleSections} from './screen.ts'
 
-import {sourceIcon} from '#notes/web.ts'
-import {entry, opens} from '#saved/web.ts'
+import {noteMark, COLUMNS} from '#notes/web.ts'
+import {TRACKS, entry, opens} from '#saved/web.ts'
 
 function unavailable(screen: StashScreen, line: string) {
 	return {
 		content: Function.constUndefined,
 		read: absenceConfirmed(screen.shownRead) ? PaneRead.Failed({message: line, retry: false}) : screen.shownRead,
 		title: ''
-	} satisfies ColumnOptions<never>
+	} satisfies PaneOptions<never>
 }
 
 // A note can occur in several rules and again in Notes. Remember the actual link and
@@ -83,59 +84,59 @@ const RulePosition = Mount.makeStream(
 		})
 )
 
+// A note a rule cites: the row opens the note, and its chevron shows the passage the rule draws on under it.
 function citation(
 	h: WebHost,
 	screen: StashScreen,
 	source: ReturnType<typeof ruleSections>['added'][number]['cited'][number]
 ) {
-	const target = opens(screen, source.note, Option.some(source.tag))
-	return h.div
-		.key(source.key)
-		.class('stash-citation')
-		.attr('data-source', source.key)
-		.children(
-			screen
-				.toggleSource(
-					h.button.attrs({'aria-expanded': source.expanded ? 'true' : 'false', type: 'button'}),
-					'click',
-					source.key,
-					source.note.id
-				)
-				.children(
-					sourceIcon(h, source.note),
-					Row.Labels(h).children(
-						Row.Title(h, {text: source.note.title, wrap: true}),
-						Row.Line(h).children(String.isNonEmpty(source.note.byline) ? source.note.byline : source.note.mark.label)
-					),
-					h.span.attr('aria-hidden', 'true').children(source.expanded ? '−' : '+')
+	return [
+		TableRow(h, {key: source.key})
+			.attr('data-source', source.key)
+			.children(
+				Cell(h, COLUMNS.name, {name: true}).children(
+					noteMark(h, screen, source.note),
+					RowTarget(h, opens(screen, source.note, Option.some(source.tag)), {
+						label: `Open note, ${source.note.title}`
+					}).children(source.note.title),
+					Meta(h, String.isNonEmpty(source.note.byline) ? source.note.byline : source.note.mark.label)
 				),
-			source.expanded &&
-				h.div.class('stash-excerpt').children(
-					h.p.children(source.text),
-					target
-						.open(RowLink(h, Option.some(target.href)))
-						.attr('aria-label', `Open note, ${source.note.title}`)
-						.children('Open note')
-				)
-		)
+				Cell(h, COLUMNS.state).children(
+					screen.toggleSource(
+						IconButton(h, {
+							label: `${source.expanded ? 'Hide' : 'Show'} the passage from ${source.note.title}`,
+							symbol: source.expanded ? 'chevron.down' : 'chevron.right'
+						}).attr('aria-expanded', source.expanded ? 'true' : 'false'),
+						'click',
+						source.key,
+						source.note.id
+					)
+				),
+				Cell(h, COLUMNS.saved).children(source.note.day)
+			),
+		source.expanded &&
+			RowMore(h, `${source.key}:passage`).children(Prose(h).children(h.blockquote.children(source.text)))
+	]
 }
 
+// A group of rules, each its title and words over the notes it cites.
 function rules(h: WebHost, screen: StashScreen, title: string, lines: ReturnType<typeof ruleSections>['added']) {
-	return Array.map(lines, (line, index) =>
-		figureSection(
-			h,
-			line.key,
-			index === 0 ? title : '',
-			h.article.class('stash-rule').children(
-				h.h3.children(line.title),
-				h.p.children(line.rule),
-				Array.map(line.cited, source => citation(h, screen, source))
-			)
-		)
+	return (
+		Array.isReadonlyArrayNonEmpty(lines) &&
+		TableGroup(h, {
+			count: lines.length,
+			key: title,
+			rows: Array.flatMap(lines, line => [
+				RowMore(h, line.key).children(Prose(h).children(h.h3.children(line.title), h.p.children(line.rule))),
+				...Array.flatMap(line.cited, source => citation(h, screen, source))
+			]),
+			title
+		})
 	)
 }
 
-export function detail(h: WebHost, screen: StashScreen): ColumnOptions<never> {
+// A tag's rules beside the list: what was added and changed over the range, every other rule, then the tag's notes.
+export function detail(h: WebHost, screen: StashScreen): PaneOptions<never> {
 	return Option.match(screen.detail, {
 		onNone: () => unavailable(screen, 'No rules yet'),
 		onSome: found => {
@@ -144,22 +145,25 @@ export function detail(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 			}
 			return {
 				content: () =>
-					list(h, {
-						key: `rules:${found.tag}`,
-						rows: [
-							...rules(h, screen, 'Added', found.added),
-							...rules(h, screen, 'Changed', found.changed),
-							...rules(h, screen, found.added.length + found.changed.length > 0 ? 'Rules' : '', found.rest),
+					Table(h, {
+						columns: TRACKS,
+						groups: [
+							rules(h, screen, 'Added', found.added),
+							rules(h, screen, 'Changed', found.changed),
+							rules(h, screen, 'Rules', found.rest),
 							Array.isReadonlyArrayNonEmpty(found.notes) &&
-								section(
-									h,
-									'notes',
-									'Notes',
-									Array.map(found.notes, note =>
+								TableGroup(h, {
+									count: found.notes.length,
+									key: 'notes',
+									rows: Array.map(found.notes, note =>
 										entry(h, screen, note, Option.some(found.tag)).attr('data-source', note.id)
-									)
-								)
-						]
+									),
+									title: 'Notes'
+								})
+						],
+						headless: true,
+						key: `rules:${found.tag}`,
+						label: String.capitalize(found.tag)
 					}).onMount(RulePosition({returning: Option.isSome(screen.returned)})),
 				lead: Icon(h, 'tag', 16),
 				read: screen.pageRead,

@@ -1,47 +1,43 @@
 import {Array, Option} from 'effect'
 
-import {colors} from '@deslop/components/tokens'
+import {Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row} from '@deslop/components/web/row'
-import {list, section} from '@deslop/components/web/split'
-import {LogoTile} from '@deslop/components/web/tile'
+import {Chip, Mark} from '@deslop/components/web/status'
+import {Cell, Meta, RowTarget, Table, TableRow} from '@deslop/components/web/table'
+import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {DeployScreen} from '#app'
 
 import {opening} from '#machine/web.ts'
 
-// The Exposures page: every HTTPS address under the service it reaches, who reaches it, or why the machine does not serve it in its colour. A row opens its service beside the list.
+const COLUMNS = {
+	host: {label: 'Address', width: 'minmax(0, 1fr)'},
+	state: {label: 'State', width: 'max-content'}
+} satisfies Record<string, ColumnOptions>
+
+// The Exposures page: every HTTPS address, who reaches it and its state, or why the machine does not serve it. A row opens its service beside the list.
 export function exposuresList(h: WebHost, screen: DeployScreen) {
-	return list(h, {
+	if (Array.isReadonlyArrayEmpty(screen.exposures)) return Notice(h, {text: 'No exposures'})
+	return Table(h, {
+		columns: [COLUMNS.host, COLUMNS.state],
 		key: 'exposures',
-		rows: [
-			Array.isReadonlyArrayNonEmpty(screen.exposures)
-				? section(
-						h,
-						'https',
-						'HTTPS',
-						Array.map(screen.exposures, site => {
-							const open = opening(screen, site.opens)
-							return Row.Root(h, {key: site.id}).children(
-								Row.Content(h, {current: open.active, target: open.link}).children(
-									LogoTile(h, {...site.mark, symbol: 'globe'}),
-									Row.Labels(h).children(
-										Row.Title(h, {text: site.host}),
-										Option.getOrUndefined(
-											Option.map(site.line, line =>
-												Row.Line(h, {wrap: true})
-													.style(site.state.state === 'healthy' ? {} : {color: colors[site.state.state]})
-													.children(line)
-											)
-										)
-									),
-									Row.Value(h, {text: site.state.text})
-								)
-							)
-						}),
-						{count: screen.exposures.length}
-					)
-				: Row.Root(h, {key: 'empty'}).children(Row.Content(h).children(Row.Title(h, {text: 'No exposures'})))
-		]
+		label: 'Exposures',
+		rows: Array.map(screen.exposures, site => {
+			const open = opening(screen, site.opens)
+			const name = Option.match(Option.fromUndefinedOr(open.link), {
+				onNone: () => h.span,
+				onSome: link => RowTarget(h, link, {current: open.active})
+			})
+			return TableRow(h, {key: site.id}).children(
+				Cell(h, COLUMNS.host, {name: true}).children(
+					Mark(h, {...site.mark, symbol: 'globe'}),
+					name.children(site.host),
+					Option.getOrUndefined(Option.map(site.line, line => Meta(h, line)))
+				),
+				Cell(h, COLUMNS.state).children(
+					Chip(h, {label: site.state.text, tone: site.state.state === 'healthy' ? undefined : site.state.state})
+				)
+			)
+		})
 	})
 }

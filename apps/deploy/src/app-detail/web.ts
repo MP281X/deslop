@@ -1,21 +1,25 @@
 import {String, Array, Function, Option, Predicate} from 'effect'
 
 import {PaneRead, READY} from '@deslop/components/panes'
-import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
+import {Tree, TreeRow} from '@deslop/components/web/chart'
+import {BlockLabel, Block, Facts} from '@deslop/components/web/detail'
+import {Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row} from '@deslop/components/web/row'
-import {list, section} from '@deslop/components/web/split'
-import type {ColumnOptions} from '@deslop/components/web/split'
+import type {PaneOptions} from '@deslop/components/web/shell'
+import {Chip} from '@deslop/components/web/status'
+import {Cell, Meta, RowExternal, Table, TableRow, Text} from '@deslop/components/web/table'
 
 import type {DeployScreen} from '#app'
 
-import {processSection, tracesSite} from './screen.ts'
+import {LIVE, processSection, tracesSite} from './screen.ts'
 
-import {detailHistories, processIcon} from '#home/view.ts'
+import {processTree} from '#home/view.ts'
 import {cover} from '#inventory/web.ts'
-import {machinePage, problemRow, toneOf, withChart} from '#machine/web.ts'
+import {machinePage, problemRow, toneOf, usageBlocks} from '#machine/web.ts'
 import type {Directory} from '#machine/web.ts'
+
+const LINK = {label: 'Link', width: 'minmax(0, 1fr)'}
 
 // A detail with nothing to show: one centred line.
 function unavailable(line: string) {
@@ -23,7 +27,7 @@ function unavailable(line: string) {
 		content: Function.constUndefined,
 		read: PaneRead.Failed({message: line, retry: false}),
 		title: ''
-	} satisfies ColumnOptions<never>
+	} satisfies PaneOptions<never>
 }
 
 // The detail beside or over the list: the machine or the service chosen, else the first service.
@@ -56,95 +60,68 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 				: [{id: site.id, line: site.line, name: site.label, tone, url: site.url}]
 		})
 	]
+	const processes = processSection(app, LIVE)
+	const tree = processTree(h, screen)
 	return {
-		content: () =>
-			withChart(h, screen, directory, app, (chart, pick) => {
-				const processes = processSection(app, pick)
-				const histories = detailHistories(h, screen)
-				return list(h, {
-					columns: true,
-					key: app.item.id,
-					rows: [
-						Predicate.isNotUndefined(app.reason) &&
-							h.div
-								.key('problem')
-								.class('split-chart')
-								.style({color: colors[app.status.tone], overflowWrap: 'anywhere'})
-								.children(app.reason),
-						...chart,
-
-						Option.isSome(app.hourProblem) && section(h, 'hour', '', problemRow(h, 'hour-problem', app.hourProblem)),
-						(Predicate.isNotUndefined(histories) ||
-							Array.isReadonlyArrayNonEmpty(processes.rows) ||
-							Option.isSome(processes.note) ||
-							Option.isSome(processes.problem)) &&
-							section(h, 'processes', 'Processes', [
-								...(Predicate.isNotUndefined(histories)
-									? [histories]
-									: Array.map(processes.rows, process =>
-											Row.Root(h, {key: process.key})
-												.style({'--depth': `${process.depth}`})
-												.attr('data-process', '')
-												.children(
-													Row.Content(h).children(
-														processIcon(h, process.name, process.label),
-														Row.Title(h, {
-															text: process.label,
-															tone: process.stopped ? 'inactive' : undefined,
-															wrap: true
-														}),
-														process.stopped && Icon(h, 'stop', 12)
-													)
-												)
-										)),
-								Option.getOrUndefined(
-									Option.map(processes.note, text =>
-										Row.Root(h, {key: 'processes-note'}).children(
-											Row.Content(h).children(Row.Title(h, {text, tone: 'inactive'}))
-										)
-									)
-								),
-								problemRow(h, 'processes-problem', processes.problem)
-							]),
-						Array.isReadonlyArrayNonEmpty(links) &&
-							section(
-								h,
-								'links',
-								'',
-								// Each row is its link out, marked as leaving the app, as a pass's journey links are.
-								Array.map(links, link =>
-									Row.Root(h, {key: link.id}).children(
-										Row.External(h, {href: link.url}).children(
-											Predicate.isUndefined(link.line) || String.isEmpty(link.line)
-												? Row.Title(h, {text: link.name, tone: link.tone})
-												: Row.Labels(h).children(
-														Row.Title(h, {text: link.name, tone: link.tone}),
-														Row.Line(h, {wrap: true}).children(link.line)
-													),
-											Icon(h, 'arrow.up.right', 14)
-										)
-									)
+		content: () => [
+			Predicate.isNotUndefined(app.reason) &&
+				Notice(h, {text: app.reason, tone: app.status.tone === 'error' ? 'error' : 'warning'}).key('problem'),
+			...usageBlocks(h, screen, directory, app),
+			problemRow(h, 'hour-problem', app.hourProblem),
+			(Predicate.isNotUndefined(tree) ||
+				Array.isReadonlyArrayNonEmpty(processes.rows) ||
+				Option.isSome(processes.note) ||
+				Option.isSome(processes.problem)) &&
+				Block(h, {key: 'processes', label: 'Processes'}).children(
+					BlockLabel(h, {count: processes.rows.length, label: 'Processes'}),
+					tree ??
+						Tree(h, 'Processes').children(
+							Array.map(processes.rows, process =>
+								TreeRow(h, {
+									depth: process.depth,
+									key: process.key,
+									meta: process.stopped ? 'Stopped' : undefined,
+									name: process.label,
+									symbol: process.stopped ? 'stop' : 'terminal'
+								})
+							)
+						),
+					Option.getOrUndefined(Option.map(processes.note, text => Meta(h, text))),
+					problemRow(h, 'processes-problem', processes.problem)
+				),
+			Array.isReadonlyArrayNonEmpty(links) &&
+				Block(h, {flush: true, key: 'links', label: 'Links'}).children(
+					BlockLabel(h, {label: 'Links'}),
+					// Each row is its link out, marked as leaving the app.
+					Table(h, {
+						columns: [LINK],
+						headless: true,
+						key: 'links',
+						label: 'Links',
+						rows: Array.map(links, link =>
+							TableRow(h, {key: link.id}).children(
+								Cell(h, LINK, {name: true}).children(
+									RowExternal(h, {href: link.url}).children(Text(h, {text: link.name, tone: link.tone})),
+									Predicate.isNotUndefined(link.line) && !String.isEmpty(link.line) && Meta(h, link.line),
+									Icon(h, 'arrow.up.right', 14)
 								)
-							),
-						(Array.isReadonlyArrayNonEmpty(app.facts) || Option.isSome(app.restartProblem)) &&
-							section(h, 'facts', 'Details', [
-								problemRow(h, 'restarts-problem', app.restartProblem),
-								...Array.map(app.facts, fact =>
-									Row.Root(h, {key: fact.id}).children(
-										Row.Content(h).children(
-											Row.Title(h, {text: fact.label}),
-											!String.isEmpty(fact.value) && Row.Value(h, {text: fact.value, wrap: true})
-										)
-									)
-								)
-							])
-					]
-				})
-			}),
+							)
+						)
+					})
+				),
+			(Array.isReadonlyArrayNonEmpty(app.facts) || Option.isSome(app.restartProblem)) &&
+				Block(h, {key: 'facts', label: 'Details'}).children(
+					problemRow(h, 'restarts-problem', app.restartProblem),
+					Facts(
+						h,
+						'facts',
+						Array.map(app.facts, fact => ({label: fact.label, value: fact.value}))
+					)
+				)
+		],
 		lead: cover(h, app.item),
 		read: READY,
-		status: app.status.tone === 'healthy' ? undefined : Row.State(h, app.status.tone, app.status.text),
-
+		status: app.status.tone === 'healthy' ? undefined : Chip(h, {label: app.status.text, tone: app.status.tone}),
 		title: app.name
-	} satisfies ColumnOptions<never>
+	} satisfies PaneOptions<never>
 }

@@ -3,10 +3,8 @@ import {String, Array, Effect, Function, MutableRef, Option, Schema, Stream, pip
 import {Mount} from 'effect/ui'
 
 import type {Press} from '@deslop/components/model'
-import {ICON_SIZE, Icon} from '@deslop/components/web'
+import {Search} from '@deslop/components/web/controls'
 import type {WebHost} from '@deslop/components/web/page'
-import {searchField as sharedSearchField} from '@deslop/components/web/split'
-import type {NavPage} from '@deslop/components/web/split'
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {ScopeRoute, viewSearch} from '#reads'
@@ -72,36 +70,21 @@ export const SaveSearch = Mount.makeStream(
 		)
 )
 
-// The app sidebar links directly to the tools. The tools share the same destinations in their header.
+// The views in the sidebar's foot: the logs and the metrics, each with its own search.
 export function viewLinks(route: ScopeRoute, filter: BrowserParts) {
 	return Array.map(MODES, mode => ({
 		current: filter.mode === mode.id,
 		href: ScopeRoute.print(ScopeRoute.Home({search: viewSearch(route.search, mode.id)})),
+		id: mode.id,
 		label: mode.label,
 		press: ((el, event) => filter.changeMode(el, event, mode.id)) satisfies Press,
 		symbol: mode.symbol
 	}))
 }
 
-export function viewPages(route: ScopeRoute, filter: BrowserParts) {
-	return Array.map(
-		viewLinks(route, filter),
-		link =>
-			({
-				...link,
-				count: Option.none(),
-				mark: Option.none(),
-				press: Option.some(link.press),
-				share: Option.none(),
-				symbol: Option.some(link.symbol),
-				tint: Option.none()
-			}) satisfies NavPage
-	)
-}
-
-// The search field in the header, the shared one with its mark inside it. Escape closes it.
+// The search field in the list's bar, its glass inside it. Escape closes it.
 export function searchField(h: WebHost, filter: BrowserParts) {
-	return sharedSearchField(
+	return Search(
 		h,
 		filter
 			.closeKeys(filter.input(h.input, 'input'), 'keydown')
@@ -117,17 +100,4 @@ export function searchField(h: WebHost, filter: BrowserParts) {
 			})
 			.value(filter.value)
 	)
-}
-
-// The one control that clears the search and returns to the operations, where the search button stood.
-export function closeButton(h: WebHost, filter: BrowserParts) {
-	return filter
-		.close(
-			h.button
-				.key('search-close')
-				.class('design-control design-icon-control')
-				.attrs({'aria-label': 'Close search', title: 'Close search', type: 'button'}),
-			'click'
-		)
-		.children(Icon(h, 'xmark', ICON_SIZE))
 }
