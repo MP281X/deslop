@@ -34,6 +34,6 @@ On the finished head, give a fresh walker only the goal, the approved screenshot
 
 Prove real builds on the PR: screenshots matched by task, data, viewport and crop, with changed controls marked. Interaction changes also need video through the result; a new flow shows After only. Use safe data and inspect every frame for private information.
 
-- **Video.** Record each build with `preview_recording_start` / `preview_recording_stop`, same data, viewport and steps. Upload both and put them in a `| Before | After |` table; a bare video URL in a cell plays inline.
+- **Video.** Record each build with `preview_recording_start` / `preview_recording_stop`, same data, viewport and steps. For an existing flow, upload both and put them in a `| Before | After |` table (a bare video URL in a cell plays inline); a new flow needs only the After clip.
 - **Stills.** `preview_snapshot` with `save: true`.
 - **Upload.** See [worker](../worker/SKILL.md#screenshots-and-video).
