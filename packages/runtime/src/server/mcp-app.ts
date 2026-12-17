@@ -158,7 +158,7 @@ export const stylesheet = Effect.gen(function* () {
 	)
 })
 
-// The page draws the tool's result as it arrives: a view built from the web primitives on the server comes back as markup, and a link or a `data-call` control inside it reaches the host.
+// The page draws the tool's result as it arrives: its `<tool>_view` builds it from the web primitives on the server and it comes back as markup, and a link or a `data-call` control inside it reaches the host.
 const INLINE_RESULT = `
 function reset() {
   out.replaceChildren()
@@ -170,9 +170,7 @@ async function receive(result) {
   if (result?.isError) return failed(app.textOf(result) || 'The request failed.')
   try {
     const data = result?.structuredContent ?? JSON.parse(app.textOf(result))
-    const view = await render(data)
-    if (typeof view === 'string') out.innerHTML = view
-    else out.replaceChildren(view)
+    out.innerHTML = await render(data)
     out.setAttribute('aria-busy', 'false')
   } catch (error) {
     failed(error?.message || 'The tool returned an incomplete result.')
@@ -203,13 +201,11 @@ out.addEventListener('click', event => {
 })
 `
 
-// A view draws the model's result either through its own `script` or, without one, through the tool's `resultView`, which returns `renderMcp` markup.
+// A view draws the model's result through the tool's `resultView`, which returns `renderMcp` markup built from the web primitives; it has no script or stylesheet of its own.
 export type McpViewOptions = {
 	name: string
 	// Origins the view loads pictures from, such as a series' cover host; the host's sandbox blocks any other.
 	resourceDomains?: readonly string[]
-	script?: string
-	style?: string
 	tool: ToolName
 	uri: AppUri
 }
@@ -228,7 +224,6 @@ export function layerMcpView(options: McpViewOptions) {
 <style>
 ${css}
 ${MCP_STYLE}
-${options.style ?? ''}
 </style></head>
 <body><div id="problem" role="alert"></div><main id="out" class="ui-mcp" aria-busy="true" tabindex="-1"></main>
 <script>const TOOL = '${options.tool}'
@@ -240,12 +235,9 @@ function failed(message) {
 }
 ${INLINE_RESULT}
 app.started.catch(error => failed(error.message))
-${
-	options.script ??
-	`async function render(result) {
+async function render(result) {
   const view = await app.latest(app.call(TOOL + '_view', {result}))
   return view.html
-}`
 }
 </script></body></html>`
 			return McpServer.resource({

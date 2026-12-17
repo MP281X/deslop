@@ -1153,6 +1153,50 @@ export const sample = Effect.gen(function* () {
 		})
 	)
 	testApi.effect(
+		"reports an MCP view's own script and style, accepts the view drawn by its tool's _view, and leaves both unchanged under a second fix",
+		Effect.fnUntraced(function* () {
+			const declaration = `declare module '@deslop/runtime/server/mcp-app' {
+	export function layerMcpView(options: object): object
+}`
+			const old = Array.join(
+				[
+					"import {layerMcpView} from '@deslop/runtime/server/mcp-app'",
+					'export const keysResource = layerMcpView({',
+					"	name: 'AI keys',",
+					"	script: 'function render(result) { return result }', // reported",
+					"	style: '#out .ai-key{min-height:32px}', // reported",
+					"	tool: 'list_ai_keys',",
+					"	uri: 'ui://gateway/ai-keys'",
+					'})'
+				],
+				'\n'
+			)
+			const replacement = Array.join(
+				[
+					"import {layerMcpView} from '@deslop/runtime/server/mcp-app'",
+					"export const keysResource = layerMcpView({name: 'AI keys', tool: 'list_ai_keys', uri: 'ui://gateway/ai-keys'})"
+				],
+				'\n'
+			)
+			const name = 'apps/gateway/src/ai-proxy/mcp-app.ts'
+			const lines = reportedLines(yield* lintSource({[name]: old, 'mcp-app.d.ts': declaration}), 'mcp-view-primitives')
+			assert.isNotEmpty(lines.reported)
+			assert.deepStrictEqual(lines.reported, lines.marked)
+			const after = yield* lintSource({[name]: replacement, 'mcp-app.d.ts': declaration})
+			assert.deepStrictEqual(reportedLines(after, 'mcp-view-primitives').reported, [])
+			// Deleting the script would leave a view that calls a missing _view, so the rule has no fix: a fix run keeps the old form failing, and a second changes nothing.
+			for (const source of [old, replacement]) {
+				const first = yield* lintSource({[name]: source, 'mcp-app.d.ts': declaration}, ['--fix'])
+				const second = yield* lintSource({[name]: first.sources[0] ?? '', 'mcp-app.d.ts': declaration}, ['--fix'])
+				assert.deepStrictEqual(second.sources, first.sources)
+				assert.deepStrictEqual(
+					reportedLines(second, 'mcp-view-primitives').reported,
+					reportedLines(first, 'mcp-view-primitives').reported
+				)
+			}
+		})
+	)
+	testApi.effect(
 		'fixes shorthand service arrows into properties and converges on the second fix',
 		Effect.fnUntraced(function* () {
 			const name = 'services/svc/service.ts'

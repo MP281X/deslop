@@ -8,6 +8,7 @@ import {effectOperators} from '#lint/effect-operators.ts'
 import {featureRpc} from '#lint/feature-rpc.ts'
 import {isolateItemFailure} from '#lint/isolate-item-failure.ts'
 import {libraryOperation} from '#lint/library-operation.ts'
+import {mcpViewPrimitives} from '#lint/mcp-view-primitives.ts'
 import {nameByKind} from '#lint/name-by-kind.ts'
 import {noAccumulatingCopy} from '#lint/no-accumulating-copy.ts'
 import {noBarrelModule} from '#lint/no-barrel-module.ts'
@@ -62,6 +63,7 @@ export const RULES = {
 	'feature-rpc': featureRpc,
 	'isolate-item-failure': isolateItemFailure,
 	'library-operation': libraryOperation,
+	'mcp-view-primitives': mcpViewPrimitives,
 	'name-by-kind': nameByKind,
 	'no-accumulating-copy': noAccumulatingCopy,
 	'no-barrel-module': noBarrelModule,
