@@ -6,13 +6,14 @@ import {Axis, Bars, Spark, Stop, Timeline, Tree, TreeRow, Waterfall} from './cha
 import {Button, IconButton, Input, Field, Kbd, LinkButton, Search, SegmentButton, Segmented} from './controls.ts'
 import {Block, BlockLabel, Code, Facts, Prose, Readout, Readouts, Stack} from './detail.ts'
 import {Empty, Notice, Spinner, Toast} from './feedback.ts'
+import {States} from './gallery-states.ts'
 import {Icon} from './icon.ts'
 import {Shell} from './shell.ts'
 import type {NavPage} from './shell.ts'
 import {Chip, Mark, meter} from './status.ts'
 import {Cell, Meta, RowTarget, Table, TableGroup, TableRow, Text} from './table.ts'
 
-import type {Press} from '#src/shared/model.ts'
+import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import {LOADING, READY} from '#src/shared/panes.ts'
 import {Tone} from '#src/shared/tokens.ts'
 
@@ -47,8 +48,8 @@ function page(label: string, symbol: NavPage['symbol'], options: {readonly count
 	} satisfies NavPage
 }
 
-// Every primitive in the light and the dark scheme, side by side, each at rest: `vp run --filter @deslop/components gallery`. `still` is the press every control gets, which goes nowhere.
-export function Gallery<M>(h: Html.H<M>, still: Press) {
+// Every primitive in the light and the dark scheme, side by side, at rest in an app's shell and then in each state it has and under hostile data: `vp run --filter @deslop/components gallery`. `still` is the press every control gets and `choose` every menu's choice, neither going anywhere.
+export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['choose']) {
 	const controls = Block(h, {key: 'controls', label: 'Controls'}).children(
 		BlockLabel(h, {label: 'Controls'}),
 		Stack(h).children(
@@ -297,7 +298,8 @@ export function Gallery<M>(h: Html.H<M>, still: Press) {
 						list: {content: Function.constUndefined, read: LOADING, title: 'Loading'},
 						name: 'Deploy',
 						retry: still
-					})
+					}),
+					States(h, still, choose)
 				)
 		)
 	)
