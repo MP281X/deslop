@@ -5,6 +5,7 @@
 // Build first (`vp run build`, or `deslop-web` in each app). Every run starts the app's dist/server.js from a copy outside the checkout with its own HOME, seeds it, drives a fresh headless Chromium with trusted input and reads the page's own PerformanceObserver entries.
 import {spawn} from 'node:child_process'
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
+import {createServer} from 'node:net'
 import {homedir, tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
@@ -219,8 +220,13 @@ function stage(apps, builds) {
 	return home
 }
 
-function freePort() {
-	return 23000 + Math.floor(Math.random() * 6000)
+// A port the system just handed out, so a busy machine's other servers never collide with a run.
+async function freePort() {
+	const server = createServer()
+	await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+	const {port} = server.address()
+	await new Promise(resolve => server.close(resolve))
+	return port
 }
 
 async function serve(home, server, ports) {
@@ -248,8 +254,10 @@ async function serve(home, server, ports) {
 	}
 }
 
-function portsOf(journey) {
-	return Object.fromEntries(journey.servers.map(server => [server.app, freePort()]))
+async function portsOf(journey) {
+	const ports = {}
+	for (const server of journey.servers) ports[server.app] = await freePort()
+	return ports
 }
 
 // Seeds each database once its migrations have run, while its app is stopped.
@@ -258,7 +266,7 @@ async function seeded(journey, builds) {
 		journey.servers.map(server => server.app),
 		builds
 	)
-	const ports = portsOf(journey)
+	const ports = await portsOf(journey)
 	for (const server of journey.servers) {
 		if (!server.seed) continue
 		const stop = await serve(home, server, ports)
@@ -273,7 +281,7 @@ async function seeded(journey, builds) {
 async function runOnce(app, journey, seed, options, run) {
 	const home = mkdtempSync(join(tmpdir(), `vitals-${app}-run-`))
 	cpSync(seed, home, {recursive: true})
-	const ports = portsOf(journey)
+	const ports = await portsOf(journey)
 	const stops = []
 	const profile = mkdtempSync(join(tmpdir(), 'vitals-chrome-'))
 	let chrome
