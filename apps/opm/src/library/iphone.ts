@@ -19,19 +19,10 @@ import {SERIES_NAMES} from '#chapters/contract.ts'
 import type {Series} from '#chapters/contract.ts'
 import {CONTINUED} from '#navigation/screen.ts'
 
-// A chapter's cover in its row, the web's 34 by 48, large enough to tell chapters apart at a glance.
+// A chapter's cover in its row, large enough to tell chapters apart at a glance.
 const COVER = {height: 48, width: 34}
 
 const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
-
-// The row says the chapter once, with its state and where it stands; its cover and ring only decorate.
-function spoken(chapter: ChapterRow) {
-	return pipe(
-		[chapter.display, chapter.status, chapter.progress?.line ?? chapter.date],
-		Array.filter(String.isNonEmpty),
-		Array.join(', ')
-	)
-}
 
 // A chapter: its cover, its title, then where the reader stands in it, else the day it came out, in mono. A chapter part read ends in its ring; a new one in the web's New chip. A read one recedes.
 function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow, id: string) {
@@ -44,7 +35,7 @@ function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow, id: st
 		chip: chapter.fresh ? {label: chapter.status, state: chapter.indicator} : undefined,
 		color: chapter.muted ? iphonePalettes[theme.scheme].ink2 : undefined,
 		id,
-		label: spoken(chapter),
+		label: chapter.spoken,
 		// Its cover, or the series' glyph on the shared tile in a frame of that size while it has none, so the row keeps its height whichever it draws. A cover that does not load asks for the chapter's art again. A read chapter's cover recedes.
 		mark: pipe(
 			Option.fromUndefinedOr(chapter.cover),

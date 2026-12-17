@@ -246,7 +246,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     } else {
       // A slot the screen has not mounted yet, as after a run of quick swipes, waits visibly where its pages will stand.
       ProgressView()
-        .accessibilityLabel(Int(key).map { "Loading page \($0 + 1)" } ?? "Loading page")
+        .accessibilityLabel("Loading page")
         .frame(width: size.width, height: size.height)
     }
   }

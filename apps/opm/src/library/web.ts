@@ -20,20 +20,6 @@ const CHAPTER = {label: 'Chapter', width: 'minmax(0, 1fr)'} satisfies ColumnOpti
 const STATUS = {label: 'Status', width: 'max-content'} satisfies ColumnOptions
 const POSTED = {end: true, label: 'Posted', optional: true, width: '112px'} satisfies ColumnOptions
 
-// The row's link says the chapter once, with its status, where the cover and ring only decorate.
-function spokenRow(chapter: ChapterRow) {
-	return pipe(
-		[
-			chapter.data.title,
-			chapter.name === chapter.data.title ? '' : chapter.name,
-			chapter.status,
-			chapter.progress?.line ?? chapter.date
-		],
-		Array.filter(String.isNonEmpty),
-		Array.join(', ')
-	)
-}
-
 // A chapter's cover, or its series' glyph where it has none or it failed.
 function cover(h: WebHost, screen: OpmScreen, chapter: ChapterRow) {
 	const src: ChapterRow['cover'] = chapter.cover
@@ -76,7 +62,7 @@ function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow) {
 					),
 					open: link => screen.selection.select(link, ROW_OPEN, chapter.data.id)
 				},
-				{label: spokenRow(chapter)}
+				{label: chapter.spoken}
 			).children(chapter.data.title),
 			chapter.name !== chapter.data.title && Meta(h, chapter.name)
 		),

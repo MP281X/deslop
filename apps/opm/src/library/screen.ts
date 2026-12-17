@@ -128,6 +128,12 @@ function rowOf(
 		// How far into the chapter the saved page is: none before it was opened, all of it once read.
 		ratio: done ? 1 : (progress?.ratio ?? 0),
 		series: entry.series,
+		// What VoiceOver and the web's link say for the row: the chapter once, its state and where it stands.
+		spoken: pipe(
+			[title, named ? name : '', CHAPTER_STATES[state].label, progress?.line ?? date],
+			Array.filter(String.isNonEmpty),
+			Array.join(', ')
+		),
 		state,
 		status: CHAPTER_STATES[state].label
 	}
