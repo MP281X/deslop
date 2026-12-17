@@ -83,7 +83,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 							),
 							presentation
 						)
-			return sized.style(frame(theme.scheme)).children(stack)
+			return sized.style(frame(theme)).children(stack)
 		})
 	})
 }

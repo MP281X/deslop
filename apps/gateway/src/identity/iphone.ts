@@ -34,7 +34,7 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 				: undefined
 		})
 	}
-	return h.view.style(frame(theme.scheme)).children(
+	return h.view.style(frame(theme)).children(
 		// One page at a time under the tab bar, folded or open: its rows act in place, so nothing opens beside them.
 		splitPane<never>(h, system, {
 			detail: {content: Function.constUndefined, read: READY, title: ''},

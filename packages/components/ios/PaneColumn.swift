@@ -176,11 +176,37 @@ private final class TitleHold: ObservableObject {
       if list !== oldValue {
         width = list?.bounds.width ?? 0
         observe()
+        watchPage()
         pin()
+        holdPage()
       }
     }
   }
   private var width: CGFloat = 0
+  // A page held at its top under its whole title, until it gets there or the reader takes it.
+  private var pageHeld = false
+  private var pageSized = false
+  private var pagePull = PagePull.none
+  private var settleQueued = false
+  private var pageObservation: NSKeyValueObservation?
+  private var marks: NSObjectProtocol?
+
+  private enum PagePull {
+    case none, pending, done
+  }
+
+  deinit {
+    if let marks { NotificationCenter.default.removeObserver(marks) }
+  }
+
+  init() {
+    marks = NotificationCenter.default.addObserver(forName: PageTop.changed, object: nil, queue: .main) {
+      [weak self] note in
+      MainActor.assumeIsolated {
+        if let self, let page = note.object as? UIScrollView, page === self.list { self.settleSoon() }
+      }
+    }
+  }
   private var shown = false
   // A hold let go with the reader at the top, whatever place it restored.
   private var released = false
@@ -207,7 +233,10 @@ private final class TitleHold: ObservableObject {
     let showing = large && !held
     if showing != shown {
       shown = showing
-      if showing { pin() }
+      if showing {
+        pin()
+        holdPage()
+      }
     }
     return showing
   }
@@ -216,9 +245,8 @@ private final class TitleHold: ObservableObject {
   // its title turns large, which reads as scrolled and leaves the title
   // collapsed. For a moment after it opens or its title turns large, a list
   // with no place to restore that the reader has not touched is kept at its
-  // top, under the whole title, once the bar has grown into it. A scrolling
-  // page restores its own place, so it is held at its top only while that
-  // place is its first line, and only from its top: a restore is never undone.
+  // top, under the whole title, once the bar has grown into it. A page
+  // restores its own place, so it is held by `settlePage` instead.
   private func pin() {
     pinning?.cancel()
     let atTop = released
@@ -230,8 +258,7 @@ private final class TitleHold: ObservableObject {
         try? await Task.sleep(for: .milliseconds(16))
         guard !Task.isCancelled, let self, self.shown else { return }
         guard let list = self.list else { continue }
-        let page = !(list is UICollectionView)
-        if page ? !PageTop.opensAtTop(list) : !atTop && self.position?.placed == true { return }
+        if !(list is UICollectionView) || !atTop && self.position?.placed == true { return }
         if list.isTracking || list.isDecelerating { return }
         // A bar laid out inline before its title turned large can stay
         // collapsed over a list at its top; sizing it lets the large title in,
@@ -252,20 +279,94 @@ private final class TitleHold: ObservableObject {
         let top = -list.adjustedContentInset.top
         if pulled, list.contentOffset.y < top - 1 {
           list.setContentOffset(CGPoint(x: list.contentOffset.x, y: top), animated: false)
-        } else if !page, list.contentOffset.y > top + 1, list.contentOffset.y < top + 120 {
+        } else if list.contentOffset.y > top + 1, list.contentOffset.y < top + 120 {
           list.setContentOffset(CGPoint(x: list.contentOffset.x, y: top), animated: false)
         }
       }
     }
   }
 
-  // A fold moves a page to the other panel without remounting it, and the
-  // system lays it out again under a collapsed bar, so a page standing at its
-  // first line is held at its top again whenever its width changes.
-  func resized() {
-    guard let list, !(list is UICollectionView), list.bounds.width != width else { return }
-    width = list.bounds.width
-    pin()
+  // The column laid out. A fold moves a page to the other panel without
+  // remounting it, and the system lays it out again under a collapsed bar, so
+  // a new width holds the page afresh.
+  func laidOut() {
+    guard let list, !(list is UICollectionView) else { return }
+    if list.bounds.width != width {
+      width = list.bounds.width
+      holdPage()
+    } else {
+      settleSoon()
+    }
+  }
+
+  // A page standing at its first line opens under its whole large title. The
+  // hold settles on the page's own events — it laid out, it scrolled, it
+  // marked its place — rather than for a while, so a page that marks its place
+  // late is held then. It lets go once the title is in and the page at its
+  // top, when the reader takes the page, or never acts once the page's place
+  // is a later line: a restore is never undone.
+  private func holdPage() {
+    guard let list, !(list is UICollectionView) else { return }
+    pageHeld = true
+    pageSized = false
+    pagePull = .none
+    settleSoon()
+  }
+
+  private func watchPage() {
+    pageHeld = false
+    guard let list, !(list is UICollectionView) else {
+      pageObservation = nil
+      return
+    }
+    pageObservation = list.observe(\.contentOffset) { [weak self] _, _ in
+      MainActor.assumeIsolated { self?.settleSoon() }
+    }
+  }
+
+  // Once per turn of the main loop, after the change that asked has laid out.
+  private func settleSoon() {
+    guard pageHeld, !settleQueued else { return }
+    settleQueued = true
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      self.settleQueued = false
+      self.settlePage()
+    }
+  }
+
+  private func settlePage() {
+    guard pageHeld, shown, let list, PageTop.opensAtTop(list), let bar = Self.bar(of: list) else { return }
+    if list.isTracking || list.isDecelerating {
+      pageHeld = false
+      return
+    }
+    let top = -list.adjustedContentInset.top
+    // The pull let the large title in: back to the top under it.
+    if pagePull == .pending {
+      pagePull = .done
+      if list.contentOffset.y < top - 1 {
+        list.setContentOffset(CGPoint(x: list.contentOffset.x, y: top), animated: false)
+      }
+      return
+    }
+    guard list.contentOffset.y <= top + 1 else { return }
+    if bar.frame.height >= Self.collapsedBar {
+      pageHeld = false
+      return
+    }
+    // A bar laid out inline before its title turned large can stay collapsed
+    // over a page at its top; sizing it lets the large title in, and failing
+    // that, a pull past the top, as the reader's pull does.
+    if !pageSized {
+      pageSized = true
+      bar.sizeToFit()
+      list.layoutIfNeeded()
+      if bar.frame.height >= Self.collapsedBar { return settleSoon() }
+    }
+    guard pagePull == .none else { return }
+    pagePull = .pending
+    list.setContentOffset(CGPoint(x: list.contentOffset.x, y: top - 60), animated: false)
   }
 
   private func observe() {
@@ -320,7 +421,7 @@ private struct ListFinder: UIViewRepresentable {
       let list = columnScrollView
       position?.attach(list)
       hold?.list = list
-      hold?.resized()
+      hold?.laidOut()
     }
   }
 

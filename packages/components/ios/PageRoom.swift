@@ -51,13 +51,18 @@ struct PageTail: ViewModifier {
   }
 }
 
-// Which page scroll views stand at their first line, so a title hold pins those alone.
+// Which page scroll views stand at their first line, so a title hold holds those alone, told as each changes.
 @MainActor
 enum PageTop {
   private static let pages = NSMapTable<UIScrollView, NSNumber>.weakToStrongObjects()
 
+  // Posted with the page whose place moved to or from its first line.
+  static let changed = Notification.Name("DeslopPageTopChanged")
+
   static func set(_ atTop: Bool, for page: UIScrollView) {
+    guard opensAtTop(page) != atTop || pages.object(forKey: page) == nil else { return }
     pages.setObject(NSNumber(value: atTop), forKey: page)
+    NotificationCenter.default.post(name: changed, object: page)
   }
 
   static func opensAtTop(_ scroll: UIScrollView) -> Bool {

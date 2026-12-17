@@ -68,7 +68,7 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 		const ui = nativeComponents<never>(theme.scheme)
 		return Option.match(shellProblem(h, ui, screen), {
 			onNone: () =>
-				h.view.style(frame(theme.scheme)).children(
+				h.view.style(frame(theme)).children(
 					splitPane<never>(h, system, {
 						detail: {...detail(screen, theme), place: Option.getOrElse(screen.selection.id, () => screen.page)},
 						list: page(screen, theme),

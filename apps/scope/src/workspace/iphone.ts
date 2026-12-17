@@ -27,7 +27,7 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 					const ui = nativeComponents<never>(theme.scheme)
 					return Option.match(shellProblem(h, ui, screen), {
 						onNone: () =>
-							h.view.style(frame(theme.scheme)).children(
+							h.view.style(frame(theme)).children(
 								splitPane<never>(h, system, {
 									detail: Option.match(screen.metric, {
 										onNone: () => detail(screen, theme),

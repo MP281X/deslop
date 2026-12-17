@@ -191,15 +191,19 @@ const checkStyles = Effect.gen(function* () {
 		Effect.forEach(
 			Effect.fnUntraced(function* (file) {
 				if (!(yield* fs.exists(file))) return []
-				const lines = String.split(yield* fs.readFileString(file), '\n')
+				const text = yield* fs.readFileString(file)
 				return [
-					...Array.flatMap(lines, (line, index) =>
-						Option.isSome(String.match(String.trim(line), /^(?:\/\/|\/\*|\*)/u)) || Option.isNone(blueColour(line))
-							? []
-							: [`${file}:${Number.increment(index)}: ${BLUE_MESSAGE}`]
+					...pipe(
+						text,
+						String.split('\n'),
+						Array.flatMap((line, index) =>
+							Option.isSome(String.match(String.trim(line), /^(?:\/\/|\/\*|\*)/u)) || Option.isNone(blueColour(line))
+								? []
+								: [`${file}:${Number.increment(index)}: ${BLUE_MESSAGE}`]
+						)
 					),
 					// A Swift control shows its word beside its symbol, as `action-symbol` asks of the TypeScript ones.
-					...(String.endsWith(file, '.swift') ? swiftSymbolOnly(file, lines) : [])
+					...(String.endsWith(file, '.swift') ? swiftSymbolOnly(file, text) : [])
 				]
 			}),
 			{concurrency: 1}

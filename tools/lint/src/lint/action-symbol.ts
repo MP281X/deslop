@@ -67,27 +67,33 @@ function actionMake(node: ESTree.CallExpression) {
 }
 
 type ChainedProp = {readonly name: string; readonly value: Option.Option<ESTree.Node>}
+type ChainedCall = {readonly args: readonly ESTree.Node[]; readonly name: string}
 
-// The `.prop(name, value)` calls on a SwiftUI builder, following its chain and any call that wraps it, such as `press(ui.Button(), 'buttonPress').prop('label', …)`.
-function chainedProps(node: ESTree.Node): readonly ChainedProp[] {
+// The calls on a SwiftUI builder, following its chain and any call that wraps it, such as `press(ui.Button(), 'buttonPress').prop('label', …)`.
+function chainedCalls(node: ESTree.Node): readonly ChainedCall[] {
 	if (Predicate.isNull(node.parent)) return []
-	if (
-		node.parent.type === 'MemberExpression' &&
-		node.parent.object === node &&
-		node.parent.parent.type === 'CallExpression'
-	) {
-		const first = node.parent.parent.arguments[0]
+	const call = node.parent.parent
+	if (node.parent.type === 'MemberExpression' && node.parent.object === node && call?.type === 'CallExpression') {
 		return [
-			...(Option.contains(memberName(node.parent), 'prop') &&
-			first?.type === 'Literal' &&
-			Predicate.isString(first.value)
-				? [{name: first.value, value: Option.fromUndefinedOr(node.parent.parent.arguments[1])}]
-				: []),
-			...chainedProps(node.parent.parent)
+			...Option.toArray(Option.map(memberName(node.parent), name => ({args: call.arguments, name}))),
+			...chainedCalls(call)
 		]
 	}
-	if (node.parent.type === 'CallExpression' && node.parent.arguments[0] === node) return chainedProps(node.parent)
+	if (node.parent.type === 'CallExpression' && node.parent.arguments[0] === node) return chainedCalls(node.parent)
 	return []
+}
+
+// The symbol of an `Image()` builder handed in as content, such as `ui.Image().prop('systemName', 'trash')`, read down its own chain; none for anything else.
+function imageSymbol(node: ESTree.Node): Option.Option<Option.Option<ESTree.Node>> {
+	if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return Option.none()
+	const name = memberName(node.callee)
+	if (Option.contains(name, 'Image') && Array.isReadonlyArrayEmpty(node.arguments)) return Option.some(Option.none())
+	const first = node.arguments[0]
+	return Option.map(imageSymbol(node.callee.object), symbol =>
+		Option.contains(name, 'prop') && first?.type === 'Literal' && first.value === 'systemName'
+			? Option.fromUndefinedOr(node.arguments[1])
+			: symbol
+	)
 }
 
 // The value a chain sets a prop to, when it sets it.
@@ -121,10 +127,30 @@ function systemSymbol(node: ESTree.Node): boolean {
 	return node.type === 'Literal' && Predicate.isString(node.value) && Array.contains(SYSTEM_CONTROL_SYMBOLS, node.value)
 }
 
+// A button whose whole content is images, so it draws symbols alone, unless each is a standard system control's.
+function imagesAlone(node: ESTree.CallExpression) {
+	const content = pipe(
+		chainedCalls(node),
+		Array.filter(call => call.name === 'children'),
+		Array.flatMap(Struct.get('args'))
+	)
+	const images = Array.map(content, imageSymbol)
+	return (
+		Array.isReadonlyArrayNonEmpty(content) &&
+		Array.every(images, Option.isSome) &&
+		!Array.every(images, image => Option.exists(Option.flatten(image), systemSymbol))
+	)
+}
+
 // Why a SwiftUI button or menu would show a word alone or a symbol alone, if it would. A menu may draw its own label, such as the account's picture; a button with a word needs its symbol.
 function controlFinding(context: Context, node: ESTree.CallExpression) {
 	const button = node.callee.type === 'MemberExpression' && Option.contains(memberName(node.callee), 'Button')
-	const props = chainedProps(node)
+	const props = Array.flatMap(chainedCalls(node), call => {
+		const first = call.args[0]
+		return call.name === 'prop' && first?.type === 'Literal' && Predicate.isString(first.value)
+			? [{name: first.value, value: Option.fromUndefinedOr(call.args[1])}]
+			: []
+	})
 	const names = Array.map(props, Struct.get('name'))
 	const system = Option.exists(propValue(props, 'systemImage'), systemSymbol)
 	if (button && Array.contains(names, 'label') && !Array.contains(names, 'systemImage')) {
@@ -141,7 +167,7 @@ function controlFinding(context: Context, node: ESTree.CallExpression) {
 	const symbolOnly = Option.exists(propValue(props, 'modifiers'), modifiers =>
 		Option.isSome(String.match(context.sourceCode.getText(modifiers), SYMBOL_ONLY))
 	)
-	return Option.liftPredicate(SYMBOL_ONLY_MESSAGE, () => symbolOnly && !system)
+	return Option.liftPredicate(SYMBOL_ONLY_MESSAGE, () => (symbolOnly && !system) || (button && imagesAlone(node)))
 }
 
 // Every action shows an SF Symbol beside its word, in a toolbar, a menu, a row or a swipe, and VoiceOver reads the word. Only a standard system control whose symbol is unambiguous, such as Close or Back, draws its symbol alone.
@@ -197,6 +223,10 @@ export const more = ui
 	.prop('modifiers', [Modifier.cases.labelStyle.make({style: 'iconOnly'})])`
 					},
 					{
+						'apps/gateway/src/people/iphone.ts': `declare const ui: {Button: () => {children: (...content: object[]) => object}; Image: () => {prop: (name: string, value: string) => ReturnType<typeof ui.Image>}}
+export const dismiss = ui.Button().children(ui.Image().prop('systemName', 'xmark'))`
+					},
+					{
 						'apps/gateway/src/people/iphone.ts': `declare const ui: {Button: () => {children: (label: object) => object}}
 declare function titledLabel(label: string, symbol: string): object
 export const column = {accessory: ui.Button().children(titledLabel('Open on YouTube', 'arrow.up.right')), title: ''}`
@@ -241,6 +271,10 @@ export const column = {accessory, title: ''}`
 declare const symbol: string
 declare const Modifier: {cases: {labelStyle: {make: (options: object) => object}}}
 export const sort = ui.Menu().prop('label', 'Sort').prop('systemImage', symbol).prop('modifiers', [Modifier.cases.labelStyle.make({style: 'iconOnly'})])`
+					},
+					{
+						'apps/gateway/src/people/iphone.ts': `declare const ui: {Button: () => {children: (...content: object[]) => object}; Image: () => {prop: (name: string, value: string) => ReturnType<typeof ui.Image>}}
+export const refresh = ui.Button().children(ui.Image().prop('systemName', 'arrow.clockwise'))`
 					}
 				]
 			}
