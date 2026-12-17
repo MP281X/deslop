@@ -124,6 +124,22 @@
 	outline-offset: 2px;
 }
 
+.ui-bars-slots {
+	display: grid;
+	position: absolute;
+	inset: 0;
+	grid-auto-columns: 1fr;
+	grid-auto-flow: column;
+}
+
+.ui-bars-slots > span:hover {
+	background: var(--fill);
+}
+
+.ui-bars-plot:has(> .ui-bars-slots) > .ui-bars-half {
+	pointer-events: none;
+}
+
 .ui-bars-scrub {
 	position: absolute;
 	inset: 0;

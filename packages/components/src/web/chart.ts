@@ -82,6 +82,8 @@ export type BarsOptions = {
 	readonly moment?: {readonly index: number; readonly text: string}
 	// The slot a tap chose, marked behind its bar.
 	readonly picked?: number | undefined
+	// What each slot reads, such as 14:00 · 3 allowed, 1 denied, shown over its bar on hover when the chart is a picture.
+	readonly readouts?: readonly string[]
 	readonly slots: number
 	// A summary keeps the full chart scale and omits the axes.
 	readonly summary?: boolean
@@ -243,6 +245,16 @@ export function Bars<M>(h: Html.H<M>, options: BarsOptions) {
 					.class('ui-bars-picked')
 					.attr('aria-hidden', 'true')
 					.style({'--at': String.String(options.picked / options.slots), '--width': String.String(1 / options.slots)}),
+			// Behind the bars, so a hovered slot's band never covers them.
+			Predicate.isUndefined(options.moment) &&
+				Predicate.isNotUndefined(options.readouts) &&
+				h.div
+					.key('slots')
+					.class('ui-bars-slots')
+					.attr('aria-hidden', 'true')
+					.children(
+						Array.map(options.readouts, (readout, index) => h.span.key(String.String(index)).attr('title', readout))
+					),
 			upperHalf,
 			lowerHalf,
 			// A held chart keeps its slider in place, so focus on it survives the next read; it reads as updating and moves no more.

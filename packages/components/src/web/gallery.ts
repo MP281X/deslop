@@ -1,4 +1,4 @@
-import {Array, Function, Option} from 'effect'
+import {Array, Function, Option, String} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
@@ -154,6 +154,10 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 				down: Array.makeBy(24, index => ({color: 'var(--error)', value: index % 5, x: index, y: (index % 5) / 20})),
 				height: '96px',
 				label: 'Requests per hour',
+				readouts: Array.makeBy(
+					24,
+					index => `${String.padStart(String.String(index), 2, '0')}:00 · ${40 + index} allowed, ${index % 5} denied`
+				),
 				slots: 24,
 				ticks: [
 					{label: '−24 h', x: 0},

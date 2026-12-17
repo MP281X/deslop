@@ -314,6 +314,11 @@ function readOf(reads: readonly ReturnType<typeof readState>[]) {
 	})
 }
 
+// A live read that has landed: an item it lacks is gone, not still loading or left out of a saved copy, such as a request.
+function settled(result: AsyncResult.AsyncResult<unknown, unknown>) {
+	return AsyncResult.isSuccess(result) && !isSavedRead(result)
+}
+
 // A section's outage never hides navigation or another section's data.
 function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 	const admin = Option.exists(viewer, found => found.role === 'Admin')
@@ -331,6 +336,7 @@ function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 	}
 	return {
 		sectionReads: reads,
+		settled: {keys: settled(model.keys), people: settled(model.people), sessions: settled(model.sessions)},
 		stale: pipe(
 			{keys: [keys], people: [people], sessions: Option.isSome(model.expanded) ? [sessions, requests] : [sessions]}[
 				section
@@ -357,6 +363,7 @@ export function homeOf(model: Model, now: DateTime.Utc, viewer: Option.Option<Si
 		board,
 		range: REQUEST_WINDOW,
 		sectionReads: reads.sectionReads,
+		settled: reads.settled,
 		stale: isSavedRead(model.account) ? savedNotice(model.account) : reads.stale
 	}
 }

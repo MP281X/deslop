@@ -1,8 +1,9 @@
 import {Array, Function, HashSet, Number, Option, Predicate, Struct, pipe} from 'effect'
 
-import {countOf, inZone, noneOf, rangeLabel} from '@deslop/components/format'
+import {momentLabel} from '@deslop/components/board'
+import {countFormat, countOf, inZone, noneOf, rangeLabel} from '@deslop/components/format'
 import {browserMark} from '@deslop/components/marks'
-import {PaneRead, READY} from '@deslop/components/panes'
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {colors} from '@deslop/components/tokens'
 import {Bars, Key} from '@deslop/components/web/chart'
 import {Button, IconButton} from '@deslop/components/web/controls'
@@ -19,6 +20,7 @@ import {ACTS} from '@deslop/runtime/shared/identity'
 import type {PersonAct} from '@deslop/runtime/shared/identity'
 
 import {GatewayRoute} from '#reads'
+import type {GatewaySection} from '#reads'
 
 import {ACTIVITY_TICKS, Pane, SECTION_TITLES, paneId, sessionBars, sections} from './screen.ts'
 import type {BoardRow} from './screen.ts'
@@ -124,24 +126,6 @@ function personActions(h: WebHost, screen: ListedScreen, person: AuthRow, option
 	return person.role === 'Member' && personAction(h, screen, person, 'remove', options)
 }
 
-// A browser session: the row opens its detail and ends from its own button.
-function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow) {
-	return TableRow(h, {busy: HashSet.has(screen.endPending, session.id), key: session.id}).children(
-		Cell(h, SESSION.name, {name: true}).children(
-			Option.match(browserMark(session.browser), {
-				onNone: () => Mark(h, {symbol: 'globe'}),
-				onSome: source => Mark(h, {plain: true, source})
-			}),
-			rowLink(h, screen, Pane.cases.Session.make({id: session.id}), {label: session.activityLabel}).children(
-				session.title
-			),
-			Meta(h, session.subtitle)
-		),
-		Cell(h, SESSION.endpoint).children(Text(h, {text: session.endpoint})),
-		Cell(h, SESSION.action).children(endButton(h, screen, session, 'End'))
-	)
-}
-
 // A person: the row opens their detail; a request is answered and a member removed from the row or the detail.
 function personRow(h: WebHost, screen: ListedScreen, person: AuthRow) {
 	return TableRow(h, {busy: Option.contains(screen.answering, person.id), key: person.id}).children(
@@ -179,38 +163,49 @@ export function sectionTable(h: WebHost, screen: ListedScreen) {
 		})
 	}
 	const rows = Option.match(screen.home.board, {onNone: Array.empty<BoardRow>, onSome: Struct.get('rows')})
-	// An admin answers a request from the landing: its row opens the person beside the sessions.
-	if (Array.isReadonlyArrayNonEmpty(screen.waiting)) {
-		return Table(h, {
-			columns: [SESSION.name, SESSION.endpoint, SESSION.action],
-			groups: [
-				peopleGroup(h, screen, 'Requests', screen.waiting),
-				Array.isReadonlyArrayNonEmpty(rows) &&
-					TableGroup(h, {
-						count: rows.length,
-						key: 'sessions',
-						rows: Array.map(rows, session => sessionRow(h, screen, session)),
-						title: 'Sessions'
-					})
-			],
-			headless: true,
-			key: 'sessions',
-			label: 'Sessions'
-		})
+	if (Array.isReadonlyArrayEmpty(screen.waiting) && Array.isReadonlyArrayEmpty(rows)) {
+		return Empty(h, {symbol: 'globe', title: noneOf('browser sessions')})
 	}
-	if (Array.isReadonlyArrayEmpty(rows)) return Empty(h, {symbol: 'globe', title: noneOf('browser sessions')})
+	// An admin answers a request from the landing: its row opens the person beside the sessions. The sessions keep their group once the last request is answered, so nothing under it moves.
 	return Table(h, {
 		columns: [SESSION.name, SESSION.endpoint, SESSION.action],
+		groups: [
+			peopleGroup(h, screen, 'Requests', screen.waiting),
+			Array.isReadonlyArrayNonEmpty(rows) &&
+				TableGroup(h, {
+					count: rows.length,
+					key: 'sessions',
+					// A browser session: the row opens its detail and ends from its own button.
+					rows: Array.map(rows, session =>
+						TableRow(h, {busy: HashSet.has(screen.endPending, session.id), key: session.id}).children(
+							Cell(h, SESSION.name, {name: true}).children(
+								Option.match(browserMark(session.browser), {
+									onNone: () => Mark(h, {symbol: 'globe'}),
+									onSome: source => Mark(h, {plain: true, source})
+								}),
+								rowLink(h, screen, Pane.cases.Session.make({id: session.id}), {label: session.activityLabel}).children(
+									session.title
+								),
+								Meta(h, session.subtitle)
+							),
+							Cell(h, SESSION.endpoint).children(Text(h, {text: session.endpoint})),
+							Cell(h, SESSION.action).children(endButton(h, screen, session, 'End'))
+						)
+					),
+					title: 'Sessions'
+				})
+		],
+		headless: true,
 		key: 'sessions',
-		label: 'Sessions',
-		rows: Array.map(rows, session => sessionRow(h, screen, session))
+		label: 'Sessions'
 	})
 }
 
 // A session's last 24 hours: accepted requests above the line, refused ones below it.
 function activity(h: WebHost, screen: ListedScreen, session: BoardRow) {
 	const history = Option.getOrUndefined(screen.home.activity)
-	if (Predicate.isUndefined(history)) return undefined
+	const board = Option.getOrUndefined(screen.home.board)
+	if (Predicate.isUndefined(history) || Predicate.isUndefined(board)) return undefined
 	const bars = sessionBars(session, colors.muted, colors.error)
 	return Block(h, {key: 'activity', label: 'Activity'}).children(
 		BlockLabel(h, {label: `Activity · ${rangeLabel('24h')}`}),
@@ -224,6 +219,11 @@ function activity(h: WebHost, screen: ListedScreen, session: BoardRow) {
 						down: bars.down,
 						height: '64px',
 						label: history.label,
+						readouts: Array.map(
+							session.counts,
+							(count, index) =>
+								`${momentLabel(board, screen.home.range, index)} · ${countFormat.format(count.allowed)} allowed, ${countFormat.format(count.denied)} denied`
+						),
 						slots: session.counts.length,
 						ticks: [
 							{label: ACTIVITY_TICKS[0], x: 0},
@@ -263,12 +263,21 @@ function sessionDetail(h: WebHost, screen: ListedScreen, session: BoardRow) {
 	} satisfies PaneOptions<never>
 }
 
-// Nothing open, or the open item is gone: the column says so once its read has landed.
-function nothing(screen: ListedScreen, options: {readonly open: boolean}) {
-	const read = screen.home.sectionReads[screen.section]
+// Nothing open, or the open item is not in its read: gone once that live read has landed, else still loading, whichever list is showing.
+function nothing(screen: ListedScreen, open: Option.Option<GatewaySection>) {
 	return {
 		content: Function.constUndefined,
-		read: options.open && PaneRead.is('Ready')(read) ? PaneRead.Failed({message: 'Not found', retry: false}) : read,
+		read: Option.match(open, {
+			onNone: () => screen.home.sectionReads[screen.section],
+			onSome: section => {
+				const read = screen.home.sectionReads[section]
+				// Only an admin reads people, so a member's open person is gone at once.
+				if (screen.home.settled[section] || (section === 'people' && screen.kind === 'sessions')) {
+					return PaneRead.Failed({message: 'Not found', retry: false})
+				}
+				return PaneRead.is('Ready')(read) ? LOADING : read
+			}
+		}),
 		title: ''
 	} satisfies PaneOptions<never>
 }
@@ -276,20 +285,20 @@ function nothing(screen: ListedScreen, options: {readonly open: boolean}) {
 // The open row's item beside the list, with its actions in its bar.
 export function detail(h: WebHost, screen: ListedScreen): PaneOptions<never> {
 	return Option.match(screen.pane, {
-		onNone: () => nothing(screen, {open: false}),
+		onNone: () => nothing(screen, Option.none()),
 		onSome: Pane.match({
 			Key: found =>
 				pipe(
 					screen.keys.rows,
 					Array.findFirst(row => row.provider === found.provider),
-					Option.match({onNone: () => nothing(screen, {open: true}), onSome: row => keyDetail(h, screen, row)})
+					Option.match({onNone: () => nothing(screen, Option.some('keys')), onSome: row => keyDetail(h, screen, row)})
 				),
 			Person: found =>
 				pipe(
 					screen.people,
 					Array.findFirst(person => person.id === found.id),
 					Option.match({
-						onNone: () => nothing(screen, {open: true}),
+						onNone: () => nothing(screen, Option.some('people')),
 						onSome: person =>
 							({
 								content: () =>
@@ -313,7 +322,7 @@ export function detail(h: WebHost, screen: ListedScreen): PaneOptions<never> {
 					screen.home.board,
 					Option.flatMap(board => Array.findFirst(board.rows, row => row.id === found.id)),
 					Option.match({
-						onNone: () => nothing(screen, {open: true}),
+						onNone: () => nothing(screen, Option.some('sessions')),
 						onSome: session => sessionDetail(h, screen, session)
 					})
 				)

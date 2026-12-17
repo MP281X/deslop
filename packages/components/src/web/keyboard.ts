@@ -29,7 +29,7 @@ const SEARCH = '[role="search"] > input'
 // The most a query draws; more matches wait for a narrower one.
 const SHOWN = 50
 
-// What the palette offers: a row of the current list, an action on this page, a page of this app or another app, collected in that order.
+// What the palette offers: a row of the current list, an action on this page or on one of its rows, a page of this app or another app, collected in that order.
 export type Entry = {
 	readonly kind: string
 	readonly label: string
@@ -534,11 +534,27 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 					}) satisfies Entry
 			)
 		)
+		// A row's own write, such as Approve or End beside its link, named for its item; disclosure and toggles stay on the row.
+		const rowActions = pipe(
+			first(document, LIST),
+			Option.match({
+				onNone: Array.empty<HTMLElement>,
+				onSome: pane =>
+					elements(
+						pane,
+						'[role="listitem"] button[aria-label]:not(:disabled, [data-row-link], [popovertarget], [aria-expanded], [aria-pressed])'
+					)
+			}),
+			Array.map(
+				element =>
+					({kind: 'Action', label: nameOf(element), mark: markOf(element), run: () => element.click()}) satisfies Entry
+			)
+		)
 		const pages = Array.map(
 			elements(document, 'nav[popover] [data-menu-item]:not([aria-current="page"])'),
 			link => ({kind: 'Page', label: nameOf(link), mark: markOf(link), run: () => link.click()}) satisfies Entry
 		)
-		MutableRef.set(all, entriesOf([...rows, ...actions, ...pages, ...otherApps()]))
+		MutableRef.set(all, entriesOf([...rows, ...actions, ...rowActions, ...pages, ...otherApps()]))
 		draw()
 	}
 
