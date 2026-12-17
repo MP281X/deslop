@@ -87,7 +87,7 @@ jobs:
         run: |
           source .github/iphone.sh
           pack_native_cache iphoneos
-      # A lost cache only costs the next release its compile time.
+      # Only the newest is read. A lost cache only costs the next release its compile time.
       - name: Save the native cache
         if: always() && steps.cache.outputs.name != ''
         continue-on-error: true
@@ -97,7 +97,7 @@ jobs:
           name: ${{ steps.cache.outputs.name }}
           path: ${{ runner.temp }}/native-cache.tar
           compression-level: 0
-          retention-days: 14
+          retention-days: 7
           if-no-files-found: error
 
   # Each accepted app gets its own receipt, named by its fingerprint as the planner and the recheck look it up; one job uploads one per step.
