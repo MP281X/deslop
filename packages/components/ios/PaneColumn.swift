@@ -111,9 +111,7 @@ struct PaneColumnView: ExpoSwiftUI.View {
     }
     .toolbar {
       // A large title never collapses into a centred one: scrolled, or held collapsed across a fold, the bar keeps only its actions.
-      // Only beside, where the bar would centre it: folded the system draws none, and a principal item there stalls the push
-      // from a list scrolled to its end halfway.
-      if props.large && beside {
+      if props.large {
         ToolbarItem(placement: .principal) {
           Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
         }
