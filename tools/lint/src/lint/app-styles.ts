@@ -58,6 +58,41 @@ function overrideOf(context: Context, method: string, value: ESTree.Node) {
 	return undefined
 }
 
+// Whether a DOM query finds its element by a class name.
+function findsByClass(context: Context, method: string, value: ESTree.Node) {
+	if (!Array.contains(['closest', 'matches', 'querySelector', 'querySelectorAll'], method)) return false
+	const selector = resolveBinding(context, value)
+	return (
+		selector.type === 'Literal' &&
+		Predicate.isString(selector.value) &&
+		Option.isSome(String.match(selector.value, /(?:^|[\s,>+~])\.[a-zA-Z_-]/u))
+	)
+}
+
+// A class or style set as an attribute is the same override by another door: `.attr('class', …)` or `.attrs({style: …})`.
+function attributeOverrides(context: Context, method: string, args: ESTree.CallExpression['arguments']) {
+	const value = args[0]
+	if (method === 'attr' && value?.type === 'Literal' && Predicate.isString(value.value)) {
+		return Option.toArray(
+			Option.map(Option.fromUndefinedOr(overrideOf(context, value.value, args[1] ?? value)), message => ({
+				message,
+				node: value
+			}))
+		)
+	}
+	if (method !== 'attrs' || value?.type !== 'ObjectExpression') return []
+	return Array.flatMap(value.properties, prop =>
+		prop.type === 'Property'
+			? pipe(
+					propertyKey(prop),
+					Option.flatMap(name => Option.fromUndefinedOr(overrideOf(context, name, prop.value))),
+					Option.map(message => ({message, node: prop.key})),
+					Option.toArray
+				)
+			: []
+	)
+}
+
 export const appStyles = defineRule({
 	create: context => {
 		const file = appSource(context.filename)
@@ -86,24 +121,7 @@ export const appStyles = defineRule({
 					context.report({message: overridden, node: node.callee.property})
 					return
 				}
-				// A class or style set as an attribute is the same override by another door.
-				if (composes && method === 'attr' && value.type === 'Literal' && Predicate.isString(value.value)) {
-					Option.map(Option.fromUndefinedOr(overrideOf(context, value.value, node.arguments[1] ?? value)), message => {
-						context.report({message, node: value})
-					})
-				}
-				if (composes && method === 'attrs' && value.type === 'ObjectExpression') {
-					Array.forEach(value.properties, prop => {
-						if (prop.type !== 'Property') return
-						pipe(
-							propertyKey(prop),
-							Option.flatMap(name => Option.fromUndefinedOr(overrideOf(context, name, prop.value))),
-							Option.map(message => {
-								context.report({message, node: prop.key})
-							})
-						)
-					})
-				}
+				if (composes) Array.forEach(attributeOverrides(context, method, node.arguments), found => context.report(found))
 				if (method === 'style') {
 					if (styled(context, node.callee.object)) {
 						context.report({
@@ -128,19 +146,12 @@ export const appStyles = defineRule({
 					)
 					return
 				}
-				if (Array.contains(['closest', 'matches', 'querySelector', 'querySelectorAll'], method)) {
-					const selector = resolveBinding(context, value)
-					if (
-						selector.type === 'Literal' &&
-						Predicate.isString(selector.value) &&
-						Option.isSome(String.match(selector.value, /(?:^|[\s,>+~])\.[a-zA-Z_-]/u))
-					) {
-						context.report({
-							message:
-								'Use an Effect ref or a semantic attribute to find this control. CSS class names belong to its presentation.',
-							node
-						})
-					}
+				if (findsByClass(context, method, value)) {
+					context.report({
+						message:
+							'Use an Effect ref or a semantic attribute to find this control. CSS class names belong to its presentation.',
+						node
+					})
 				}
 			},
 			Literal: node => {
