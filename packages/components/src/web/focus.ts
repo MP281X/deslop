@@ -10,6 +10,8 @@ import {observeByFrame, watch} from './layout.ts'
 const MENU_STOPS = '[data-menu-item]:not(:disabled)'
 // A table's row.
 const ROW_ITEM = '[role="listitem"]'
+// The link of the row whose item the detail shows.
+const OPEN_ROW = '[data-row-link][aria-current="true"]'
 
 // The focused item's index, or -1, and the index an arrow key moves focus to from it.
 function arrowed(key: string, items: readonly HTMLElement[], orientation: ListNavigation.Orientation) {
@@ -117,9 +119,11 @@ export const NavigateMenu = Mount.makeStream(
 
 type FocusedField = {field: HTMLInputElement; form: HTMLFormElement}
 
-// Where focus goes once a row's own control, or a dialog it opened, takes the row away: the row itself while it stays, else the row now standing where it stood, else the one above it. Read the rows when the control is pressed; resolve after the answer redraws them.
+// Where focus goes once a row's own control, or a dialog it opened, takes the row away: the row itself while it stays; for the open row, the row the app opens in its place, so focus and the open row agree; else the row now standing where it stood, else the one above it. Read the rows when the control is pressed; resolve after the answer redraws them.
 export function rowAfter(row: Element) {
-	const rows = Array.fromIterable(row.closest('[data-pane]')?.querySelectorAll(ROW_ITEM) ?? [])
+	const pane = row.closest('[data-pane]')
+	const rows = Array.fromIterable(pane?.querySelectorAll(ROW_ITEM) ?? [])
+	const open = Predicate.isNotNull(row.querySelector(OPEN_ROW))
 	const at = pipe(
 		rows,
 		Array.findFirstIndex(found => found === row),
@@ -128,9 +132,15 @@ export function rowAfter(row: Element) {
 	const around = pipe(rows, Array.take(at), Array.reverse, Array.prependAll(Array.drop(rows, Number.increment(at))))
 	return () =>
 		pipe(
-			row.isConnected ? [row] : around,
-			Array.findFirst(found => found.isConnected && found.checkVisibility()),
-			Option.flatMapNullishOr(found => found.querySelector<HTMLElement>('[data-row-link]'))
+			row.isConnected || !open ? Option.none() : Option.fromNullishOr(pane?.querySelector<HTMLElement>(OPEN_ROW)),
+			Option.filter(found => found.checkVisibility()),
+			Option.orElse(() =>
+				pipe(
+					row.isConnected ? [row] : around,
+					Array.findFirst(found => found.isConnected && found.checkVisibility()),
+					Option.flatMapNullishOr(found => found.querySelector<HTMLElement>('[data-row-link]'))
+				)
+			)
 		)
 }
 
