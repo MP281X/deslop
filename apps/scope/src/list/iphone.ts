@@ -1,4 +1,5 @@
-import {Array, Option, Predicate, Record, String, Struct, pipe} from 'effect'
+import type {Record} from 'effect'
+import {Array, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {NEEDS_LOOK, inZone} from '@deslop/components/format'
 import {linkRow, list, opensMark, row, section, shownRow, stateMark} from '@deslop/components/native/pane'
@@ -110,19 +111,13 @@ export function metricResults(screen: ScopeScreen, theme: Theme, filter: Browser
 				]
 	}
 
+	// The app names itself in the title above, so its metrics stand in one section without a header.
 	return [
-		...pipe(
-			metrics,
-			Array.groupBy(Struct.get('app')),
-			Record.toEntries,
-			Array.map(group =>
-				section<never>(
-					system,
-					`metric:${group[0]}`,
-					appTitle(group[0]),
-					Array.map(group[1], metric => metricRow(theme, metric))
-				)
-			)
+		section<never>(
+			system,
+			'metrics',
+			'',
+			Array.map(metrics, metric => metricRow(theme, metric))
 		)
 	]
 }
