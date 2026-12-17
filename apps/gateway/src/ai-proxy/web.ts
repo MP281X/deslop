@@ -103,7 +103,7 @@ export function replaceDialog(h: WebHost, screen: ListedScreen) {
 					actions: [
 						keys.dismiss(Button(h, {disabled: keys.busy}), 'click').children('Cancel'),
 						Button(h, {disabled: disabled || String.isEmpty(keys.draft), form: FORM, variant: 'primary'}).children(
-							keys.busy ? 'Saving…' : words.submit
+							keys.busy ? words.saving : words.submit
 						)
 					],
 					body: keys

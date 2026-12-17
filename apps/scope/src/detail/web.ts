@@ -1,6 +1,6 @@
 import {Array, Function, Number, Option, Predicate} from 'effect'
 
-import {NOT_FOUND, noneWithin, rangeLabel} from '@deslop/components/format'
+import {NOT_FOUND} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import {IconButton} from '@deslop/components/web/controls'
@@ -13,6 +13,7 @@ import type {ScopeScreen} from '#app'
 import {appMark} from '#activity/web.ts'
 import {runsTable} from '#list/web.ts'
 import {appName} from '#telemetry/contract.ts'
+import {TRACE_WORDS} from '#traces/screen.ts'
 import {spanChart, traceLogs} from '#traces/web.ts'
 
 // A detail with nothing to show: a quiet state, not a failure, as the iPhone draws it.
@@ -29,7 +30,7 @@ function runs(h: WebHost, screen: ScopeScreen, heading: Option.Option.Value<Scop
 		return {content: Function.constUndefined, read: screen.detailRead, title: heading.name}
 	}
 	if (Array.isReadonlyArrayEmpty(screen.runs)) {
-		return unavailable(h, {symbol: 'list.bullet', title: noneWithin('runs', rangeLabel(screen.range))})
+		return unavailable(h, {symbol: 'list.bullet', title: TRACE_WORDS.noRuns(screen.range)})
 	}
 	return {
 		code: true,

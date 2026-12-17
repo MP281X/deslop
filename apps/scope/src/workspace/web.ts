@@ -20,6 +20,7 @@ import {parentSearch} from '#operations/screen.ts'
 import {MODE_LABELS, SourceBrowser} from '#search/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import {reloadSearch, SaveSearch, searchField, viewLinks} from '#search/web.ts'
+import {TRACE_WORDS} from '#traces/screen.ts'
 
 const ui = webComponents<never>()
 
@@ -112,7 +113,7 @@ function list(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	const app = heading?.app ?? screen.appPage
 	return {
 		content: () => listContent(h, screen, filter),
-		controls: [!screen.hour.live && screen.live(Button(h), 'click').key('live').children('Live'), toolbar],
+		controls: [!screen.hour.live && screen.live(Button(h), 'click').key('live').children(TRACE_WORDS.live), toolbar],
 		lead: Predicate.isUndefined(app) ? undefined : appMark(h, app),
 		read: screen.hour.read,
 		subtitle: screen.hour.title,

@@ -79,7 +79,7 @@ export function detail(screen: ListedScreen, theme: Theme) {
 		content: () => {
 			// With no browser signed in, the pane says so in the system's empty state rather than a row.
 			if (id === 'sessions' && !Option.exists(screen.home.board, board => Array.isReadonlyArrayNonEmpty(board.rows))) {
-				return unavailable<never>(system, {symbol: 'macbook.and.iphone', title: NO_SESSIONS.title})
+				return unavailable<never>(system, {symbol: 'macbook.and.iphone', title: NO_SESSIONS})
 			}
 			return list<never>(system, {
 				key: id,

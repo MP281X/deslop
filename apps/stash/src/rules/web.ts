@@ -2,7 +2,6 @@ import {Array, Function, Option, Predicate, Schema, String} from 'effect'
 
 import {Mount} from 'effect/ui'
 
-import {NOT_FOUND, noneYetOf} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import {Icon} from '@deslop/components/web'
@@ -19,6 +18,7 @@ import type {StashScreen} from '#app'
 
 import {absenceConfirmed} from './screen.ts'
 import type {ruleSections} from './screen.ts'
+import {NOT_FOUND, NO_RULES} from './shared.ts'
 
 import {noteMark, COLUMNS} from '#notes/web.ts'
 import {TRACKS, entry, opens} from '#saved/web.ts'
@@ -145,7 +145,7 @@ function rules(h: WebHost, screen: StashScreen, title: string, lines: ReturnType
 // A tag's rules beside the list: what was added and changed over the range, every other rule, then the tag's notes.
 export function detail(h: WebHost, screen: StashScreen): PaneOptions<never> {
 	return Option.match(screen.detail, {
-		onNone: () => unavailable(h, screen, {symbol: 'book.closed.fill', title: noneYetOf('rules')}),
+		onNone: () => unavailable(h, screen, {symbol: 'book.closed.fill', title: NO_RULES}),
 		onSome: found => {
 			if (Array.isReadonlyArrayEmpty(found.notes) && Option.isSome(screen.selection.id)) {
 				return unavailable(h, screen, {symbol: 'doc.text', title: NOT_FOUND})

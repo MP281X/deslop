@@ -7,6 +7,10 @@ import type {RuleChangeKind} from '#notes/contract.ts'
 
 const KINDS = {added: 'added', changed: 'changed', removed: 'removed'} as const satisfies Record<string, RuleChangeKind>
 
+// A tag's page that has nothing to show, as the web titles it.
+export const NO_RULES = noneYetOf('rules')
+export const NOT_FOUND = 'Not found'
+
 // Past this many notes a tag splits in two; under the other it folds into its nearest, once it had time to grow.
 export const SPLIT_ABOVE = 60
 export const FOLD_UNDER = 5
@@ -84,15 +88,11 @@ export function pageMarkdown(
 					)
 				)
 			),
-			...Array.match(page.rules, {onEmpty: () => [`${noneYetOf('rules')}.`], onNonEmpty: () => []})
+			...Array.match(page.rules, {onEmpty: () => [`${NO_RULES}.`], onNonEmpty: () => []})
 		],
 		'\n\n'
 	)
 }
-
-// A tag's page that has nothing to show, as the web titles it.
-export const NO_RULES = 'No rules yet'
-export const NOT_FOUND = 'Not found'
 
 // A tag as the organizer writes it: lowercase, without a leading #, words joined by hyphens, and c++ or c# keeping its marks.
 export function tagLabel(tag: string) {

@@ -1,5 +1,6 @@
 import {Array, Option, Predicate, pipe} from 'effect'
 
+import {noneFor} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {list, section} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
@@ -11,7 +12,7 @@ import {shownItem} from '@deslop/components/panes'
 import type {StashScreen} from '#app'
 
 import {tagRowId} from '#home/screen.ts'
-import {NO_TAGS, SEARCHING, noResults} from '#home/shared.ts'
+import {NO_TAGS, SEARCHING} from '#home/shared.ts'
 import {saveRow, tagRow, unsentRow} from '#notes/iphone.ts'
 
 type Home = StashScreen['home']
@@ -42,7 +43,7 @@ function browse(screen: StashScreen, theme: Theme, home: Home) {
 				listMessage<never>(system, {symbol: 'exclamationmark.triangle', title: results.read.message}),
 			empty &&
 				Predicate.isTagged(results.read, 'Ready') &&
-				listMessage<never>(system, {symbol: 'magnifyingglass', title: noResults(screen.searchText)})
+				listMessage<never>(system, {symbol: 'magnifyingglass', title: noneFor('saves', screen.searchText)})
 		]
 	}
 	const answer = Array.map(home.refused, share => unsentRow(screen, theme, share))
@@ -65,7 +66,7 @@ export function saved(h: PhoneHost, screen: StashScreen, theme: Theme, layout: C
 		return unavailable<never>(system, {cause: 'Share a link to Stash from any app.', symbol: 'tray', title: 'No saves'})
 	}
 	if (Option.isNone(screen.home.results) && screen.view === 'tags' && Array.isReadonlyArrayEmpty(screen.home.tags)) {
-		return unavailable<never>(system, {cause: NO_TAGS, symbol: 'tag', title: 'No tags'})
+		return unavailable<never>(system, {...NO_TAGS, symbol: 'tag'})
 	}
 	return list<never>(system, {
 		key: 'home',

@@ -3,7 +3,7 @@ import {String, Array, Function, Option} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {ticksOf} from '@deslop/components/board'
-import {compactCountFormat, countPart, noneWithin, rangeLabel, shortHash} from '@deslop/components/format'
+import {compactCountFormat, countPart, shortHash} from '@deslop/components/format'
 import {colors} from '@deslop/components/tokens'
 import {ChartBlock} from '@deslop/components/web/chart'
 import {Block, BlockLabel, Facts, Readouts} from '@deslop/components/web/detail'
@@ -14,7 +14,7 @@ import {Cell, Meta, Table, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {chartBars, metricFacts, metricKpis, figureText} from './screen.ts'
+import {chartBars, metricFacts, metricKpis, figureText, noSamples} from './screen.ts'
 import type {ScopeMetric} from './screen.ts'
 
 import {appTitle} from '#activity/shared.ts'
@@ -33,7 +33,7 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame):
 		onSome: detail => ({
 			content: () => [
 				detail.count === 0
-					? Empty(h, {title: noneWithin('samples', rangeLabel(range))}).key('none')
+					? Empty(h, {title: noSamples(range)}).key('none')
 					: Block(h, {key: 'chart'}).children(
 							Readouts(h, 'kpis', metricKpis(detail)),
 							ChartBlock(h, {

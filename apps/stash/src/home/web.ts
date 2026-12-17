@@ -19,6 +19,7 @@ import {Cell, Matched, RowTarget, Table, TableGroup, TableRow} from '@deslop/com
 import type {StashScreen} from '#app'
 
 import {Message, tagRowId} from './screen.ts'
+import {SEARCHING} from './shared.ts'
 
 import type {TagName} from '#notes/contract.ts'
 import {COLUMNS, image, tagHref} from '#notes/web.ts'
@@ -79,7 +80,7 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 			Empty(h, {
 				busy: loading,
 				symbol: 'magnifyingglass',
-				title: loading ? 'Searching saves…' : noneFor('saves', screen.searchText)
+				title: loading ? SEARCHING : noneFor('saves', screen.searchText)
 			})
 	]
 }

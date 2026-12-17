@@ -3,7 +3,15 @@ import {Array, Duration, Function, Number, Option, Order, Predicate, String, Str
 import {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, bars} from '@deslop/components/board'
-import {Figure, compactCountFormat, countPart, durationFigure, figureText as textOf} from '@deslop/components/format'
+import {
+	Figure,
+	compactCountFormat,
+	countPart,
+	durationFigure,
+	figureText as textOf,
+	noneWithin,
+	rangeLabel
+} from '@deslop/components/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
@@ -130,7 +138,9 @@ export function selectedRow(
 }
 
 // What a metric's pane says in place of its chart, the same on the web and the iPhone.
-export const NO_SAMPLES = 'No samples in this range'
+export function noSamples(range: string) {
+	return noneWithin('samples', rangeLabel(range))
+}
 
 // The three headline figures at the top of a metric's detail (no textual p50).
 export function metricKpis(detail: MetricDetail) {

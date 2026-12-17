@@ -1,6 +1,6 @@
 import {Array, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
-import {inZone, noneFor, noneWithin, rangeLabel} from '@deslop/components/format'
+import {inZone} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import {Axis, Spark} from '@deslop/components/web/chart'
 import {Empty} from '@deslop/components/web/feedback'
@@ -17,7 +17,9 @@ import {SLOTS} from '#activity/contract.ts'
 import {STATE_INFO, appOperationHistories, appTitle, type HistoryRow} from '#activity/shared.ts'
 import {appMark} from '#activity/web.ts'
 import {metricRows} from '#metrics/screen.ts'
+import {SEARCH_WORDS} from '#search/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
+import {TRACE_WORDS} from '#traces/screen.ts'
 import {logTable} from '#traces/web.ts'
 
 const METRIC = {
@@ -34,10 +36,10 @@ const RUN = {
 // What the log search found, newest first: an entry with a trace opens it; one without says all it has in its row.
 function logResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	const query = String.trim(filter.value)
-	if (String.isEmpty(query)) return Empty(h, {symbol: 'magnifyingglass', title: 'Enter text to search logs'})
+	if (String.isEmpty(query)) return Empty(h, {symbol: 'magnifyingglass', title: SEARCH_WORDS.empty})
 	if (Predicate.isNotUndefined(filter.problem)) return Empty(h, {title: filter.problem, tone: 'warning'})
-	if (filter.loading) return Empty(h, {busy: true, title: 'Searching logs…'})
-	if (Array.isReadonlyArrayEmpty(filter.rows)) return Empty(h, {title: noneFor('logs', query)})
+	if (filter.loading) return Empty(h, {busy: true, title: SEARCH_WORDS.searching})
+	if (Array.isReadonlyArrayEmpty(filter.rows)) return Empty(h, {title: SEARCH_WORDS.noLogs(query)})
 	return logTable(h, {
 		key: 'logs',
 		rows: Array.map(filter.rows, log => ({
@@ -65,8 +67,8 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	if (Array.isReadonlyArrayEmpty(metrics)) {
 		return Empty(h, {
 			title: String.isEmpty(String.trim(filter.value))
-				? noneWithin('metrics', rangeLabel(screen.range))
-				: noneFor('metrics', filter.value)
+				? SEARCH_WORDS.noMetrics(screen.range)
+				: SEARCH_WORDS.noMetricsFor(filter.value)
 		})
 	}
 	const chosen = Option.all({app: screen.route.search.source, name: screen.route.search.metric})
@@ -139,7 +141,7 @@ export function timeline(h: WebHost, screen: ScopeScreen) {
 			: screen.history
 	const rows: readonly HistoryRow[] = history?.rows ?? []
 	if (Array.isReadonlyArrayEmpty(rows)) {
-		return Empty(h, {symbol: 'waveform.path.ecg', title: noneWithin('runs', rangeLabel('1h'))})
+		return Empty(h, {symbol: 'waveform.path.ecg', title: TRACE_WORDS.noRuns('1h')})
 	}
 	const columns = {
 		history: {label: 'Last hour', width: 'minmax(96px, 1fr)'},

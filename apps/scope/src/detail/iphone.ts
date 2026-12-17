@@ -251,7 +251,7 @@ function timeline(screen: ScopeScreen, theme: Theme) {
 					name: screen.hour.title ?? ''
 				}),
 			Array.isReadonlyArrayEmpty(rows)
-				? listMessage<never>(system, {symbol: 'list.bullet', title: TRACE_WORDS.noRunsHour})
+				? listMessage<never>(system, {symbol: 'list.bullet', title: TRACE_WORDS.noRuns('1h')})
 				: section<never>(system, 'history', '', [
 						...Array.map(rows, item => historyRow(item, theme)),
 						// The hour's clock under every chart, once, and the duration the dashed midline marks.

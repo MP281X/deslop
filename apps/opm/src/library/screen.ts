@@ -17,7 +17,7 @@ import {
 
 import {Route} from 'effect/ui'
 
-import {dayOf, isSameDay} from '@deslop/components/format'
+import {dayOf, isSameDay, noneYetOf} from '@deslop/components/format'
 
 import {
 	ChapterNumberFromString,
@@ -50,7 +50,7 @@ export const emptyLibrary = Library.make({adjacent: HashMap.empty(), entries: Ha
 // What the chapters' pane and reader say, as the web says them.
 export const CONTINUE_READING = 'Continue reading'
 export const CHAPTERS_FAILED = 'Couldn’t load chapters'
-export const NO_CHAPTERS = 'No chapters'
+export const NO_CHAPTERS = noneYetOf('chapters')
 export function loadingChapter(number: number) {
 	return `Loading Chapter ${number}`
 }

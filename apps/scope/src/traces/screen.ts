@@ -14,6 +14,8 @@ import {
 	durationOf,
 	figureText,
 	fractionFormat,
+	noneOf,
+	noneWithin,
 	rangeLabel,
 	shortHash
 } from '@deslop/components/format'
@@ -42,10 +44,9 @@ const UNIT_FACTORS: Record<string, number> = {h: 3_600_000, min: 60_000, s: 1000
 
 // What a trace's panes say in place of rows, the same on the web and the iPhone.
 export const TRACE_WORDS = {
-	live: 'Live',
-	noRuns: (range: string) => `No runs in the last ${rangeLabel(range)}`,
-	noRunsHour: 'No runs this hour',
-	noSpans: 'No spans recorded',
+	live: STATUS.live,
+	noRuns: (range: string) => noneWithin('runs', rangeLabel(range)),
+	noSpans: noneOf('spans'),
 	spanMissing: 'This span is no longer available',
 	traceLogs: 'Trace logs'
 } as const

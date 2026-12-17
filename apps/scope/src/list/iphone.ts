@@ -106,7 +106,7 @@ function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 
 	if (Array.isReadonlyArrayEmpty(metrics)) {
 		return String.isEmpty(String.trim(filter.value))
-			? [listMessage<never>(system, {symbol: 'chart.bar', title: SEARCH_WORDS.noMetrics})]
+			? [listMessage<never>(system, {symbol: 'chart.bar', title: SEARCH_WORDS.noMetrics(screen.range)})]
 			: [
 					listMessage<never>(system, {
 						symbol: 'magnifyingglass',

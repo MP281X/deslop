@@ -14,7 +14,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {MetricDetail, MetricList} from './contract.ts'
-import {NO_SAMPLES, chartBars, metricFigures, metricLine, figureText} from './screen.ts'
+import {chartBars, metricFigures, metricLine, figureText, noSamples} from './screen.ts'
 import type {ScopeMetric} from './screen.ts'
 
 // The one figure block: each figure once over the chart of the range, and the count they rest on under it.
@@ -125,7 +125,7 @@ export function metricDetail(
 					key: `metric:${metric.app}:${metric.name}`,
 					rows: [
 						detail.count === 0
-							? listMessage<never>(system, {symbol: 'chart.bar', title: NO_SAMPLES})
+							? listMessage<never>(system, {symbol: 'chart.bar', title: noSamples(look.range)})
 							: chart(detail, look.range, palette.ink2),
 						...Array.map(detail.labels, label =>
 							section<never>(

@@ -24,7 +24,7 @@ import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Strip, Turn} from '@d
 import type {OpmScreen} from '#app'
 
 import {pageAspect, pageImage} from '#downloads/screen.ts'
-import {OpmRoute} from '#library/screen.ts'
+import {OpmRoute, loadingChapter, unloaded} from '#library/screen.ts'
 import {imaged, readerSized, Message} from '#navigation/screen.ts'
 import {spreadFrame} from '#reader/screen.ts'
 import {scanPath, scanBounds} from '#reader/shared.ts'
@@ -223,7 +223,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 			!reader.ready &&
 				(reader.waiting
 					? Spinner(h, `Loading ${reader.title}`)
-					: Empty(h, {symbol: 'exclamationmark.triangle', title: `Couldn’t Load ${reader.title}`, tone: 'error'})),
+					: Empty(h, {symbol: 'exclamationmark.triangle', title: unloaded(reader.title), tone: 'error'})),
 			reader.ready &&
 				screen
 					.watch(
@@ -280,8 +280,8 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 							PageStatus(h, {
 								symbol: screen.edge.failed ? 'exclamationmark.triangle' : undefined,
 								text: screen.edge.failed
-									? `Couldn’t Load Chapter ${screen.edge.number}`
-									: `Loading Chapter ${screen.edge.number}`,
+									? unloaded(`Chapter ${screen.edge.number}`)
+									: loadingChapter(screen.edge.number),
 								tone: screen.edge.failed ? 'error' : undefined
 							})
 								.key('edge')

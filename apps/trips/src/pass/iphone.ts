@@ -1,6 +1,7 @@
 import {Array, Function, Option, String, Struct, pipe} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
+import {countOf} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
@@ -17,7 +18,7 @@ import type {TripsScreen} from '#app'
 
 import type {TripDetail} from './screen.ts'
 
-import {cardOf, changedTo, stopsLabel, ticketActions, ticketNote} from '#home/screen.ts'
+import {cardOf, changedTo, ticketActions, ticketNote} from '#home/screen.ts'
 import type {Leg} from '#itinerary/screen.ts'
 import {ticketContent, ticketRows} from '#tickets/iphone.ts'
 import {Dialog} from '#workspace/screen.ts'
@@ -149,7 +150,7 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 				screen.toggleStops(
 					system
 						.Button<never>()
-						.prop('label', stopsLabel(leg.stops.length))
+						.prop('label', countOf(leg.stops.length, 'stop', 'stops'))
 						.prop('systemImage', expanded ? 'chevron.down' : 'chevron.right')
 						.prop('modifiers', [PLAIN, SMALL, SECONDARY]),
 					'buttonPress',

@@ -122,7 +122,7 @@ it('puts a note back where it stood when its delete fails, and says why', () => 
 	})
 	const sent = asked(listing(AsyncResult.success([newer, NoteItem.make(note('ready')), older])), remove)
 	const answered = settle(sent, remove, Option.some('Stash did not answer in time.'))
-	assert.deepStrictEqual(Array.mapshownNotes(answered), Struct.get('id'), [newer.id, ID, older.id])
+	assert.deepStrictEqual(Array.map(shownNotes(answered), Struct.get('id')), [newer.id, ID, older.id])
 	assert.deepStrictEqual(waitingNotes(answered), [])
 	assert.deepStrictEqual(answered.problem, Option.some('Stash did not answer in time.'))
 })
