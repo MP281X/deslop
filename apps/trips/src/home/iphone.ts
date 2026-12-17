@@ -15,6 +15,7 @@ import {boardingOrder, cardOf, changedTo} from './screen.ts'
 import {shareSection} from '#capture/iphone.ts'
 import {PLACE_WORDS} from '#flights/shared.ts'
 import type {Itinerary, Leg, TripDay} from '#itinerary/screen.ts'
+import {TIGHT_CHANGE} from '#itinerary/screen.ts'
 
 const MODE_NAMES = {airplane: 'Flight', bus: 'Bus', 'train.side.front.car': 'Train'} as const satisfies Record<
 	Leg['symbol'],
@@ -37,7 +38,7 @@ function legSignals(leg: Leg) {
 		chip: Option.firstSomeOf([
 			state,
 			Option.map(moved, found => ({label: found.text, state: 'warning' as const})),
-			Option.map(cardOf(leg).warning, () => ({label: 'Tight', state: 'warning' as const}))
+			Option.map(cardOf(leg).warning, () => ({label: TIGHT_CHANGE, state: 'warning' as const}))
 		]),
 		value: Option.isSome(state) || Option.isNone(moved) ? Option.map(gate, Struct.get('text')) : Option.none()
 	}

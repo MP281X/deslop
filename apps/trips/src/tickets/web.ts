@@ -16,7 +16,7 @@ import type {WebHost} from '@deslop/components/web/page'
 
 import type {TripsScreen} from '#app'
 
-import {Preview} from './view.ts'
+import {OPENING_TICKET, Preview} from './view.ts'
 
 import {TRIPS_WORDS} from '#home/screen.ts'
 import type {TripDocument} from '#itinerary/screen.ts'
@@ -56,7 +56,7 @@ function ticketView(h: WebHost, screen: TripsScreen, ticket: TripDocument) {
 	}
 	return Preview.match(screen.preview.result, {
 		Failed: failure => Notice(h, {text: failure.message, tone: 'error'}),
-		Loading: () => Empty(h, {busy: true, title: 'Opening ticket…'}),
+		Loading: () => Empty(h, {busy: true, title: OPENING_TICKET}),
 		Ready: ready => {
 			const pane = PreviewPane(h, {zoomed: ready.zoomed}).key(ticket.id)
 			function image(uri: string, page: number) {

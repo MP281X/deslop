@@ -8,7 +8,7 @@ import type {TripsScreen} from '#app'
 import type {DocumentId} from '#flights/contract.ts'
 import type {Leg, TripDay, TripDocument} from '#itinerary/screen.ts'
 
-// What a changed value says to VoiceOver and, on the web, beside its highlight.
+// What a changed value says to VoiceOver on the iPhone; the web says `· changed` beside its highlight.
 export function changedTo(value: string) {
 	return `Changed to ${value}`
 }

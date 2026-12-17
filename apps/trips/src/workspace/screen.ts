@@ -74,7 +74,6 @@ export const Model = Schema.Struct({
 	copy: Schema.OptionFromUndefinedOr(LocalBoard),
 	copyReady: Schema.Boolean,
 	detailVisible: Schema.Boolean,
-	details: Schema.Boolean,
 	dialog: Schema.OptionFromUndefinedOr(Dialog),
 	document: Schema.OptionFromUndefinedOr(DocumentId),
 	error: Schema.OptionFromUndefinedOr(Schema.String),
@@ -114,7 +113,6 @@ export const Message = UiSchema.TaggedEnum({
 	ConfirmedDelete: {id: FlightId},
 	Deleted: {error: Schema.OptionFromUndefinedOr(WriteCause), id: FlightId, name: Schema.String, saved: Schema.Boolean},
 	DetailVisible: {visible: Schema.Boolean},
-	Details: {flightId: FlightId},
 	DocumentOpened: {error: Schema.OptionFromUndefinedOr(WriteCause), id: DocumentId},
 	DropShare: {id: ShareId},
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
@@ -187,7 +185,6 @@ export const definition = Component.define({
 			copy: Option.none(),
 			copyReady: false,
 			detailVisible: false,
-			details: false,
 			dialog: Option.none(),
 			document: Option.none(),
 			openingDocument: Option.none(),
@@ -223,7 +220,6 @@ export const update = {
 		return $.evolve({
 			account: message.result,
 			board: AsyncResult.initial(),
-			details: false,
 			dialog: Option.none(),
 			document: Option.none(),
 			expandedStops: [],
@@ -314,10 +310,6 @@ export const update = {
 		})
 	},
 	DetailVisible: ($, message) => $.evolve({detailVisible: message.visible}),
-	Details: ($, message) => {
-		const step = $.evolve({details: !$.model.details})
-		return isOpen($.model.route) ? step : step.run(navigateTo($.model.route, legRoute(message.flightId)))
-	},
 	DocumentOpened: ($, message) => {
 		const cleared = Option.contains($.model.openingDocument, message.id)
 			? Option.none<DocumentId>()
@@ -380,7 +372,7 @@ export const update = {
 			$.evolve({
 				...(Option.exists($.model.dialog, Dialog.isAnyOf(['Failure'])) && {dialog: Option.none()}),
 				...(isOpen($.model.route) &&
-					!Equal.equals(targetOf($.model.route), targetOf(message.route)) && {details: false, document: Option.none()}),
+					!Equal.equals(targetOf($.model.route), targetOf(message.route)) && {document: Option.none()}),
 				route: message.route
 			}),
 			isOpen,
@@ -389,7 +381,7 @@ export const update = {
 		),
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
 	Select: ($, message) => {
-		const selected = $.evolve({details: false, document: message.document})
+		const selected = $.evolve({document: message.document})
 		const step =
 			TripsRoute.isAnyOf(['Leg'])($.model.route) && Option.contains(targetOf($.model.route), message.id)
 				? selected
