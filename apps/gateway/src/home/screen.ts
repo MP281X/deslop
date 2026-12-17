@@ -16,7 +16,7 @@ import type {Reader} from '#reads'
 
 import {AiProvider} from '#ai-proxy/contract.ts'
 import type {Model} from '#identity/screen.ts'
-import {problem} from '#people/screen.ts'
+import {problem, shownAnswers} from '#people/screen.ts'
 import {sessionTime} from '#sessions/screen.ts'
 import {browserOf, deviceOf} from '#sessions/shared.ts'
 
@@ -145,6 +145,19 @@ export function paneOfRoute(route: GatewayRoute) {
 		Option.map(id => Pane.cases.Person.make({id})),
 		Option.orElse(() => Option.map(route.search.session, id => Pane.cases.Session.make({id}))),
 		Option.orElse(() => Option.map(route.search.key, provider => Pane.cases.Key.make({provider})))
+	)
+}
+
+// The row the route opens, unless a write is taking it off its list: its detail closes with its row in the same frame, rather than read Not found until the route follows.
+export function openPane(model: Model) {
+	const answers = shownAnswers(model.answered, model.admission)
+	return Option.filter(
+		paneOfRoute(model.route),
+		Pane.match({
+			Key: Function.constTrue,
+			Person: person => !Array.some(answers, answer => answer.id === person.id && answer.act !== 'approve'),
+			Session: session => !HashSet.has(model.endPending, session.id)
+		})
 	)
 }
 

@@ -51,7 +51,7 @@ import {
 	closeRoute,
 	homeOf,
 	openRoute,
-	paneOfRoute,
+	openPane,
 	sectionFromId,
 	sectionOfRoute,
 	selectedSection
@@ -207,7 +207,7 @@ const Screen = Component.define({
 			},
 			open: p.part((el, event: string, pane: Pane) => el.on(event, Message.Open({pane}))),
 			// The row's item open beside the list, and the list alone again, as addresses a modified click keeps.
-			pane: paneOfRoute(model.route),
+			pane: openPane(model),
 			paneBack: isHome(model.route) ? GatewayRoute.print(closeRoute(model.route)) : '/',
 			paneHref: (pane: Pane) =>
 				isHome(model.route) ? GatewayRoute.print(openRoute(model.route, pane, {admin: isAdmin})) : '/',

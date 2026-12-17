@@ -18,6 +18,7 @@ import {
 	closeOpened,
 	closeRoute,
 	homeOf,
+	openPane,
 	openRoute,
 	paneOfRoute,
 	requestBoard,
@@ -28,6 +29,7 @@ import {
 } from './screen.ts'
 
 import {Writes} from '#identity/screen.ts'
+import {Admission, AdmissionTarget} from '#people/screen.ts'
 import {endable} from '#sessions/screen.ts'
 
 const HOUR = 3_600_000
@@ -369,4 +371,35 @@ it('closes the open detail when a write takes its item off the list, and leaves 
 	assert.strictEqual(closeOpened(open, Pane.cases.Session.make({id: mac.id})).length, 1)
 	assert.strictEqual(closeOpened(open, Pane.cases.Session.make({id: phone.id})).length, 0)
 	assert.strictEqual(closeOpened(GatewayRoute.Home({search: {}}), Pane.cases.Session.make({id: mac.id})).length, 0)
+})
+
+it('closes the open item with its row as a write takes it off the list, before the route follows', () => {
+	const person = UserId.make('github:2')
+	const base = modelOf([phone, mac], AsyncResult.success([]))
+	const onSession = {...base, route: GatewayRoute.Home({search: {session: Option.some(mac.id)}})}
+	const onPerson = {...base, route: GatewayRoute.Home({search: {person: Option.some(person)}})}
+	const deny = AdmissionTarget.make({act: 'deny', id: person})
+	assert.deepStrictEqual(
+		[
+			openPane(onSession),
+			openPane({...onSession, endPending: HashSet.make(mac.id)}),
+			openPane({...onSession, endPending: HashSet.make(phone.id)}),
+			openPane({...onPerson, admission: Option.some(Admission.sent(deny))}),
+			openPane({...onPerson, answered: [AdmissionTarget.make({act: 'remove', id: person})]}),
+			openPane({
+				...onPerson,
+				admission: Option.some(Admission.sent(AdmissionTarget.make({act: 'approve', id: person})))
+			}),
+			openPane({...onPerson, admission: Option.some(Admission.settled(Admission.sent(deny), Option.some('Refused')))})
+		],
+		[
+			Option.some(Pane.cases.Session.make({id: mac.id})),
+			Option.none(),
+			Option.some(Pane.cases.Session.make({id: mac.id})),
+			Option.none(),
+			Option.none(),
+			Option.some(Pane.cases.Person.make({id: person})),
+			Option.some(Pane.cases.Person.make({id: person}))
+		]
+	)
 })
