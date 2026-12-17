@@ -114,8 +114,8 @@ export const Modifier = Schema.TaggedUnion({
 	imageScale: {scale: Schema.Literals(['small', 'medium', 'large'])},
 	keyboardDismiss: {},
 	keyboardType: {keyboardType: Schema.Literals(['decimal-pad', 'url'])},
-	// A label's symbol alone, for a standard system control only, or its symbol and word, as every action in a toolbar draws.
-	labelStyle: {style: Schema.Literals(['iconOnly', 'titleAndIcon'])},
+	// A label's symbol alone, for a standard system control only.
+	labelStyle: {style: Schema.Literal('iconOnly')},
 	labelsHidden: {},
 	// The label enlarged on a long press at the accessibility sizes, for a control that keeps its size, as the system's tab bar does.
 	largeContentViewer: {},

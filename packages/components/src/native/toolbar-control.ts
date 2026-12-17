@@ -1,6 +1,6 @@
-import {Array} from 'effect'
+import {Array, Option} from 'effect'
 
-import {TITLE_AND_ICON, command, symbolOf} from './commands.ts'
+import {command, titledLabel} from './commands.ts'
 import {Modifier} from './modifiers.ts'
 import {neutralTint} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
@@ -21,12 +21,22 @@ export function toolbarControl<M>(
 	return ui
 		.Menu<M>()
 		.key(action.id)
-		.prop('label', action.label)
-		.prop('systemImage', symbolOf(action))
 		.prop('modifiers', [
-			TITLE_AND_ICON,
+			Modifier.cases.accessibilityLabel.make({label: action.label}),
 			...(look.neutral === true ? [neutralTint] : Array.empty()),
 			Modifier.cases.disabled.make({disabled: action.disabled})
 		])
-		.children(Array.map(action.items, item => command<M>(ui, item, choose)))
+		.children(
+			ui
+				.Slot<M>()
+				.prop('name', 'label')
+				.children(
+					titledLabel<M>(
+						ui,
+						action.label,
+						Option.orElse(action.nativeSymbol, () => action.symbol)
+					)
+				),
+			...Array.map(action.items, item => command<M>(ui, item, choose))
+		)
 }

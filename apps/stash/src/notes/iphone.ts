@@ -2,7 +2,7 @@ import {Array, Function, Number, Option, Predicate, Result, String, pipe} from '
 
 import {NOT_FOUND} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
-import {TITLE_AND_ICON, swipeRow} from '@deslop/components/native/commands'
+import {swipeRow, titledLabel} from '@deslop/components/native/commands'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import type {FontWeight, TextStyle} from '@deslop/components/native/modifiers'
@@ -610,10 +610,8 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 							system
 								.Button<never>()
 								.key('original')
-								.prop('label', openOn(note.mark.label))
-								.prop('systemImage', 'arrow.up.right')
-								// The rules' reader draws it in its own bar, which would show the symbol alone.
-								.prop('modifiers', [TITLE_AND_ICON]),
+								.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: openOn(note.mark.label)})])
+								.children(titledLabel<never>(system, openOn(note.mark.label), Option.some('arrow.up.right'))),
 							'buttonPress',
 							note.id
 						)

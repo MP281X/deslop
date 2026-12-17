@@ -3,7 +3,7 @@ import {Array, Option, Predicate, String, Struct, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {memberName, propertyKey, resolveBinding} from '#lib/ast.ts'
+import {isFunction, memberName, propertyKey, resolveBinding} from '#lib/ast.ts'
 import {SYMBOL_ONLY_MESSAGE, SYSTEM_CONTROL_SYMBOLS} from '#lib/system-controls.ts'
 
 const SYMBOL_KEYS = ['nativeSymbol', 'symbol']
@@ -99,6 +99,19 @@ function propValue(props: readonly ChainedProp[], name: string) {
 	)
 }
 
+// A control handed to a column's toolbar as its `accessory`, outside any function that builds it later.
+function inAccessory(node: ESTree.Node): boolean {
+	if (Predicate.isNull(node.parent) || isFunction(node.parent)) return false
+	if (
+		node.parent.type === 'Property' &&
+		node.parent.key.type === 'Identifier' &&
+		node.parent.key.name === 'accessory'
+	) {
+		return true
+	}
+	return inAccessory(node.parent)
+}
+
 // A symbol every way the value can turn out is a standard system control's: a literal, or each branch of a choice between them.
 function systemSymbol(node: ESTree.Node): boolean {
 	if (node.type === 'ConditionalExpression') return systemSymbol(node.consequent) && systemSymbol(node.alternate)
@@ -146,6 +159,19 @@ export const actionSymbol = defineRule({
 					})
 					return
 				}
+				// A bar draws a labelled button as its symbol alone, and the Duo moves it into the rail beside the screen.
+				if (
+					Array.contains(names, 'label') &&
+					inAccessory(node) &&
+					!Option.exists(propValue(props, 'systemImage'), systemSymbol)
+				) {
+					context.report({
+						message:
+							"A toolbar shows a labelled button's symbol alone: draw its symbol and word as its content with `titledLabel`, as `toolbarControl` draws an action.",
+						node
+					})
+					return
+				}
 				if (
 					Option.exists(propValue(props, 'modifiers'), modifiers =>
 						Option.isSome(String.match(context.sourceCode.getText(modifiers), SYMBOL_ONLY))
@@ -178,6 +204,11 @@ export const more = ui
 	.prop('label', 'Show more')
 	.prop('systemImage', expanded ? 'chevron.up' : 'chevron.down')
 	.prop('modifiers', [Modifier.cases.labelStyle.make({style: 'iconOnly'})])`
+					},
+					{
+						'apps/gateway/src/people/iphone.ts': `declare const ui: {Button: () => {children: (label: object) => object}}
+declare function titledLabel(label: string, symbol: string): object
+export const column = {accessory: ui.Button().children(titledLabel('Open on YouTube', 'arrow.up.right')), title: ''}`
 					}
 				],
 				rejected: [
@@ -203,6 +234,10 @@ export const retry = press(ui.Button(), 'buttonPress').prop('label', 'Retry')`
 						'apps/gateway/src/people/iphone.ts': `declare const ui: {Button: () => {prop: (name: string, value: unknown) => ReturnType<typeof ui.Button>}}
 declare function iconModifiers(label: string): readonly object[]
 export const runs = ui.Button().prop('label', 'Runs').prop('systemImage', 'list.bullet').prop('modifiers', [...iconModifiers('Runs')])`
+					},
+					{
+						'apps/gateway/src/people/iphone.ts': `declare const ui: {Button: () => {prop: (name: string, value: unknown) => ReturnType<typeof ui.Button>}}
+export const column = {accessory: ui.Button().prop('label', 'Open on YouTube').prop('systemImage', 'arrow.up.right'), title: ''}`
 					},
 					{
 						'apps/gateway/src/people/iphone.ts': `declare const ui: {Menu: () => {prop: (name: string, value: unknown) => ReturnType<typeof ui.Menu>}}

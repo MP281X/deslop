@@ -3,7 +3,6 @@ import type {Native} from '@effect/ui-native'
 import {Array, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {Beside} from './beside.ts'
-import {TITLE_AND_ICON} from './commands.ts'
 import {Modifier, SECONDARY} from './modifiers.ts'
 import type {WriteFeedback} from './modifiers.ts'
 import {signOutOf, withProfile, withoutAccount} from './navigation.ts'
@@ -166,10 +165,7 @@ function column<M>(
 			),
 			...Option.toArray(
 				Option.map(accessory, control =>
-					// An app's own control in the bar, such as Open on YouTube, shows its word too.
-					toolbarItem<M>('accessory', {placement: 'topBarTrailing', prominent: false})
-						.prop('modifiers', [TITLE_AND_ICON])
-						.children(control)
+					toolbarItem<M>('accessory', {placement: 'topBarTrailing', prominent: false}).children(control)
 				)
 			),
 			...Option.toArray(
