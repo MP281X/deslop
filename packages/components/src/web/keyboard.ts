@@ -32,6 +32,8 @@ const SHOWN = 50
 
 // What the palette offers: a row of the current list, an action on this page or on one of its rows, a page of this app or another app, collected in that order.
 export type Entry = {
+	// The control a row, or a row's own write, runs: two of one name stay two, and the chosen one stays chosen as the page redraws.
+	readonly control: Option.Option<Element>
 	readonly kind: string
 	readonly label: string
 	readonly mark: Option.Option<Node>
@@ -381,6 +383,7 @@ function otherApps() {
 		Array.map(
 			app =>
 				({
+					control: Option.none(),
 					kind: 'App',
 					label: APP_TITLES[app],
 					// A new app has no mark until its artwork is drawn.
@@ -404,12 +407,12 @@ function otherApps() {
 	)
 }
 
-// Every entry once, in the order collected, each with a name. An action both columns draw is one entry; two rows of the same name, such as two saves of one title, stay two.
+// Every entry once, in the order collected, each with a name. An action both columns draw is one entry; two rows of the same name, such as two saves of one title, and their own writes stay two.
 function entriesOf(found: readonly Entry[]) {
 	return pipe(
 		found,
 		Array.filter(entry => String.isNonEmpty(entry.label)),
-		Array.dedupeWith((one, other) => one.kind !== 'Row' && one.kind === other.kind && one.label === other.label)
+		Array.dedupeWith((one, other) => Option.isNone(one.control) && one.kind === other.kind && one.label === other.label)
 	)
 }
 
@@ -477,7 +480,15 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			pipe(
 				before,
 				Option.flatMap(entry =>
-					Array.findFirstIndex(matches, match => match.kind === entry.kind && match.label === entry.label)
+					pipe(
+						matches,
+						Array.findFirstIndex(match =>
+							Option.exists(entry.control, control => Option.contains(match.control, control))
+						),
+						Option.orElse(() =>
+							Array.findFirstIndex(matches, match => match.kind === entry.kind && match.label === entry.label)
+						)
+					)
 				),
 				Option.getOrElse(Function.constant(0))
 			)
@@ -492,6 +503,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			Array.map(link => {
 				const item = Option.fromNullishOr(link.closest('[role="listitem"]'))
 				return {
+					control: Option.some<Element>(link),
 					kind: 'Row',
 					// The link's label, else the row's name cell, else what the row says.
 					label: pipe(
@@ -529,6 +541,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			Array.map(
 				element =>
 					({
+						control: Option.none(),
 						kind: 'Action',
 						// A menu's or filter's item reads with its group's name, such as Sort › Newest.
 						label: pipe(
@@ -556,12 +569,25 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			}),
 			Array.map(
 				element =>
-					({kind: 'Action', label: nameOf(element), mark: markOf(element), run: () => element.click()}) satisfies Entry
+					({
+						control: Option.some<Element>(element),
+						kind: 'Action',
+						label: nameOf(element),
+						mark: markOf(element),
+						run: () => element.click()
+					}) satisfies Entry
 			)
 		)
 		const pages = Array.map(
 			elements(document, 'nav[popover] [data-menu-item]:not([aria-current="page"])'),
-			link => ({kind: 'Page', label: nameOf(link), mark: markOf(link), run: () => link.click()}) satisfies Entry
+			link =>
+				({
+					control: Option.none(),
+					kind: 'Page',
+					label: nameOf(link),
+					mark: markOf(link),
+					run: () => link.click()
+				}) satisfies Entry
 		)
 		MutableRef.set(all, entriesOf([...rows, ...actions, ...rowActions, ...pages, ...otherApps()]))
 		draw()

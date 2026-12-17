@@ -608,6 +608,7 @@ export function drawPalettes(root: ParentNode) {
 			stillPalette(
 				place.dataset['galleryPalette'] ?? '',
 				Array.map(Array.fromIterable(place.children), entry => ({
+					control: Option.none(),
 					kind: entry.getAttribute('data-kind') ?? '',
 					label: entry.getAttribute('data-label') ?? '',
 					mark: Option.map(Option.fromNullishOr(entry.firstElementChild), mark => mark.cloneNode(true))
