@@ -15,7 +15,7 @@
 
 			import {Html, HtmlServer} from 'effect/ui/html'
 
-			import {forcedStates} from '#src/web/gallery-states.ts'
+			import {drawPalettes, forcedStates} from '#src/web/gallery-states.ts'
 			import {Gallery} from '#src/web/gallery.ts'
 
 			const still = (element, event) => element.attr('data-press', event)
@@ -25,6 +25,8 @@
 				view: h => Gallery(h, still, still)
 			})
 			document.body.innerHTML = (await Effect.runPromise(HtmlServer.renderToHtml(gallery, {}, {static: true}))).html
+			// The palette, built by its own code outside the view, opens where the gallery holds its place.
+			drawPalettes(document)
 			// Parts a primitive builds inside itself take the state their wrapper names.
 			for (const wrapper of document.querySelectorAll('[data-force-state]')) {
 				for (const part of wrapper.querySelectorAll(wrapper.dataset.forceTarget)) {

@@ -243,8 +243,8 @@ function matching(all: readonly Entry[], text: string) {
 	)
 }
 
-// ⌘K (Ctrl+K off Apple) opens the palette over any app: one field over the entries it matches, arrows choose, Enter runs, Escape closes.
-function install(root: HTMLElement, options: {readonly arrived: boolean}) {
+// The palette's parts: the dialog, its search bar and the list its entries draw in.
+function paletteParts() {
 	const dialog = document.createElement('dialog')
 	dialog.className = 'ui-dialog ui-palette'
 	dialog.setAttribute('aria-label', 'Go to')
@@ -278,6 +278,109 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	list.setAttribute('role', 'listbox')
 	list.setAttribute('aria-label', 'Matches')
 	dialog.append(search, list)
+	return {dialog, field, list}
+}
+
+// The matches as options, each its mark, its label and its kind, or No matches.
+function drawMatches(parts: ReturnType<typeof paletteParts>, matches: readonly Entry[]) {
+	if (Array.isReadonlyArrayEmpty(matches)) {
+		const none = document.createElement('div')
+		none.className = 'ui-menu-note'
+		none.textContent = 'No matches'
+		parts.list.replaceChildren(none)
+		parts.field.removeAttribute('aria-activedescendant')
+		return []
+	}
+	const rows = Array.map(matches, (entry, index) => {
+		const row = document.createElement('div')
+		row.className = 'ui-menu-item'
+		row.id = `ui-palette-${index}`
+		row.setAttribute('role', 'option')
+		const label = document.createElement('span')
+		label.textContent = entry.label
+		const kind = document.createElement('small')
+		kind.className = 'ui-palette-kind'
+		kind.textContent = entry.kind
+		row.append(
+			// An entry without a symbol keeps its label on the same edge.
+			Option.getOrElse(entry.mark, () => {
+				const space = document.createElement('i')
+				space.className = 'ui-palette-blank'
+				return space
+			}),
+			label,
+			kind
+		)
+		return row
+	})
+	parts.list.replaceChildren(...rows)
+	return rows
+}
+
+// The option at `index` chosen, and the field pointing at it.
+function markChosen(parts: ReturnType<typeof paletteParts>, index: number) {
+	const options = elements(parts.list, '[role="option"]')
+	Array.forEach(options, (option, at) => {
+		option.setAttribute('aria-selected', at === index ? 'true' : 'false')
+	})
+	return pipe(
+		options,
+		Array.get(index),
+		Option.map(option => {
+			parts.field.setAttribute('aria-activedescendant', option.id)
+			return option
+		})
+	)
+}
+
+// The other apps, each opening with its palette.
+function otherApps() {
+	return pipe(
+		APP_NAMES,
+		Array.filter(app => appOrigin(app, APP_PORTS[app]) !== location.origin),
+		Array.map(app => {
+			const image = document.createElement('img')
+			image.className = 'ui-mark'
+			image.alt = ''
+			image.width = 16
+			image.height = 16
+			image.src = appMarks[app]
+			image.setAttribute('data-pixel', '')
+			return {
+				kind: 'App',
+				label: APP_TITLES[app],
+				mark: Option.some(image),
+				run: () => location.assign(`${appOrigin(app, APP_PORTS[app])}/${ARRIVE}`)
+			} satisfies Entry
+		})
+	)
+}
+
+// Every entry once, in the order collected, each with a name.
+function entriesOf(found: readonly Entry[]) {
+	return pipe(
+		found,
+		Array.filter(entry => String.isNonEmpty(entry.label)),
+		Array.dedupeWith((one, other) => one.kind === other.kind && one.label === other.label)
+	)
+}
+
+// The palette as it opens with `query` typed over `entries` and the other apps, the best match chosen, drawn still and open in place for the gallery.
+export function stillPalette(query: string, entries: readonly Omit<Entry, 'run'>[]) {
+	const parts = paletteParts()
+	parts.field.value = query
+	drawMatches(
+		parts,
+		matching(entriesOf([...Array.map(entries, entry => ({...entry, run: Function.constVoid})), ...otherApps()]), query)
+	)
+	markChosen(parts, 0)
+	parts.dialog.setAttribute('open', '')
+	return parts.dialog
+}
+
+// ⌘K (Ctrl+K off Apple) opens the palette over any app: one field over the entries it matches, arrows choose, Enter runs, Escape closes.
+function install(root: HTMLElement, options: {readonly arrived: boolean}) {
+	const parts = paletteParts()
 
 	const all = MutableRef.make(Array.empty<Entry>())
 	const shown = MutableRef.make(Array.empty<Entry>())
@@ -286,16 +389,13 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 
 	function choose(index: number) {
 		MutableRef.set(active, index)
-		Array.forEach(elements(list, '[role="option"]'), (option, at) => {
-			option.setAttribute('aria-selected', at === index ? 'true' : 'false')
-			if (at !== index) return
+		Option.map(markChosen(parts, index), option => {
 			option.scrollIntoView({block: 'nearest'})
-			field.setAttribute('aria-activedescendant', option.id)
 		})
 	}
 
 	function close() {
-		if (dialog.open) dialog.close()
+		if (parts.dialog.open) parts.dialog.close()
 	}
 
 	function run(index: number) {
@@ -307,46 +407,18 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	function draw() {
 		// The chosen entry stays chosen while the list under it changes.
 		const before = Array.get(MutableRef.get(shown), MutableRef.get(active))
-		const matches = matching(MutableRef.get(all), field.value)
+		const matches = matching(MutableRef.get(all), parts.field.value)
 		MutableRef.set(shown, matches)
-		if (Array.isReadonlyArrayEmpty(matches)) {
-			const none = document.createElement('div')
-			none.className = 'ui-menu-note'
-			none.textContent = 'No matches'
-			list.replaceChildren(none)
-			field.removeAttribute('aria-activedescendant')
-			return
-		}
-		list.replaceChildren(
-			...Array.map(matches, (entry, index) => {
-				const row = document.createElement('div')
-				row.className = 'ui-menu-item'
-				row.id = `ui-palette-${index}`
-				row.setAttribute('role', 'option')
-				const label = document.createElement('span')
-				label.textContent = entry.label
-				const kind = document.createElement('small')
-				kind.className = 'ui-palette-kind'
-				kind.textContent = entry.kind
-				row.append(
-					// An entry without a symbol keeps its label on the same edge.
-					Option.getOrElse(entry.mark, () => {
-						const space = document.createElement('i')
-						space.className = 'ui-palette-blank'
-						return space
-					}),
-					label,
-					kind
-				)
-				row.addEventListener('pointermove', () => {
-					if (MutableRef.get(active) !== index) choose(index)
-				})
-				row.addEventListener('click', () => {
-					run(index)
-				})
-				return row
+		const rows = drawMatches(parts, matches)
+		if (Array.isReadonlyArrayEmpty(rows)) return
+		Array.forEach(rows, (row, index) => {
+			row.addEventListener('pointermove', () => {
+				if (MutableRef.get(active) !== index) choose(index)
 			})
-		)
+			row.addEventListener('click', () => {
+				run(index)
+			})
+		})
 		choose(
 			pipe(
 				before,
@@ -420,33 +492,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			elements(document, 'nav[popover] [data-menu-item]:not([aria-current="page"])'),
 			link => ({kind: 'Page', label: nameOf(link), mark: markOf(link), run: () => link.click()}) satisfies Entry
 		)
-		const apps = pipe(
-			APP_NAMES,
-			Array.filter(app => appOrigin(app, APP_PORTS[app]) !== location.origin),
-			Array.map(app => {
-				const image = document.createElement('img')
-				image.className = 'ui-mark'
-				image.alt = ''
-				image.width = 16
-				image.height = 16
-				image.src = appMarks[app]
-				image.setAttribute('data-pixel', '')
-				return {
-					kind: 'App',
-					label: APP_TITLES[app],
-					mark: Option.some(image),
-					run: () => location.assign(`${appOrigin(app, APP_PORTS[app])}/${ARRIVE}`)
-				} satisfies Entry
-			})
-		)
-		MutableRef.set(
-			all,
-			pipe(
-				[...rows, ...actions, ...pages, ...apps],
-				Array.filter(entry => String.isNonEmpty(entry.label)),
-				Array.dedupeWith((one, other) => one.kind === other.kind && one.label === other.label)
-			)
-		)
+		MutableRef.set(all, entriesOf([...rows, ...actions, ...pages, ...otherApps()]))
 		draw()
 	}
 
@@ -454,14 +500,14 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	const observer = observeByFrame(collect)
 
 	function open() {
-		if (dialog.open) return
-		if (!dialog.isConnected) document.body.append(dialog)
-		field.value = ''
+		if (parts.dialog.open) return
+		if (!parts.dialog.isConnected) document.body.append(parts.dialog)
+		parts.field.value = ''
 		MutableRef.set(active, 0)
 		collect()
-		dialog.showModal()
-		field.focus()
-		MutableRef.set(release, HtmlSubscription.holdModal(dialog))
+		parts.dialog.showModal()
+		parts.field.focus()
+		MutableRef.set(release, HtmlSubscription.holdModal(parts.dialog))
 		observer.observe(root, {
 			attributeFilter: ['aria-current', 'aria-pressed', 'disabled'],
 			childList: true,
@@ -503,7 +549,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 
 	// A press on the scrim, outside the dialog's box, closes it.
 	function onScrim(event: MouseEvent) {
-		if (event.target === dialog) close()
+		if (event.target === parts.dialog) close()
 	}
 
 	// App keys come first: a key a screen already took, such as its own `/` or Escape, is not taken again.
@@ -525,21 +571,21 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		}
 	}
 
-	field.addEventListener('keydown', onFieldKey)
-	field.addEventListener('input', onInput)
-	dialog.addEventListener('close', onClose)
-	dialog.addEventListener('click', onScrim)
+	parts.field.addEventListener('keydown', onFieldKey)
+	parts.field.addEventListener('input', onInput)
+	parts.dialog.addEventListener('close', onClose)
+	parts.dialog.addEventListener('click', onScrim)
 	addEventListener('keydown', onKeyDown)
 	if (options.arrived) open()
 	return () => {
 		removeEventListener('keydown', onKeyDown)
-		field.removeEventListener('keydown', onFieldKey)
-		field.removeEventListener('input', onInput)
-		dialog.removeEventListener('click', onScrim)
+		parts.field.removeEventListener('keydown', onFieldKey)
+		parts.field.removeEventListener('input', onInput)
+		parts.dialog.removeEventListener('click', onScrim)
 		close()
-		dialog.removeEventListener('close', onClose)
+		parts.dialog.removeEventListener('close', onClose)
 		onClose()
-		dialog.remove()
+		parts.dialog.remove()
 	}
 }
 

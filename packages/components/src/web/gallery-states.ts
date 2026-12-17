@@ -1,34 +1,77 @@
-import {Array, Function, Number, Option, Schema, String, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {Axis, Bars, Key, Spark, Stop, Timeline, Tree, TreeRow, Waterfall} from './chart.ts'
+import {Axis, Bars, ChartBlock, Key, Spark, Stop, Timeline, Tree, TreeRow, Waterfall} from './chart.ts'
+import type {BarsOptions} from './chart.ts'
 import {
 	Button,
 	Field,
+	Form,
 	IconButton,
 	Input,
 	Kbd,
 	LinkButton,
 	Menu,
 	Search,
+	SearchInput,
 	SegmentButton,
+	SegmentLink,
 	Segmented,
 	Toolbar
 } from './controls.ts'
-import {Block, BlockLabel, Code, Facts, Placeholder, Prose, Readout, Readouts} from './detail.ts'
+import {
+	Block,
+	BlockLabel,
+	Code,
+	ExternalLink,
+	Facts,
+	Placeholder,
+	Preview,
+	PreviewFrame,
+	PreviewImage,
+	Prose,
+	ProseCode,
+	ProseItem,
+	ProseList,
+	ProseRule,
+	ProseStyled,
+	ProseText,
+	Readout,
+	Readouts,
+	Section,
+	Stack,
+	Wrap
+} from './detail.ts'
 import {Empty, Notice, Spinner, Toast} from './feedback.ts'
 import {Icon} from './icon.ts'
-import {PageStatus, Reader} from './reader.ts'
+import {stillPalette} from './keyboard.ts'
+import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Strip, Turn} from './reader.ts'
+import type {LeafSide} from './reader.ts'
 import {Page, Shell} from './shell.ts'
 import type {NavPage, PaneOptions} from './shell.ts'
-import {Avatar, Chip, Mark, meter, quantity} from './status.ts'
-import {Cell, Meta, RowTarget, Table, TableGroup, TableRow, Text} from './table.ts'
+import {Avatar, Chip, Mark, Picture, meter, quantity} from './status.ts'
+import {
+	Cell,
+	Matched,
+	Meta,
+	RowButton,
+	RowDisclosure,
+	RowExternal,
+	RowMore,
+	RowTarget,
+	SortButton,
+	Table,
+	TableGroup,
+	TableRow,
+	Text
+} from './table.ts'
+import type {Runs} from './table.ts'
 
 import {capacityFigure} from '#src/shared/format.ts'
 import {Control} from '#src/shared/model.ts'
-import type {MenuItem, Press, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
+import type {MenuItem, Press, SymbolName, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead, READY} from '#src/shared/panes.ts'
 import {Tone} from '#src/shared/tokens.ts'
 
@@ -38,6 +81,7 @@ const SENTENCE =
 	'The machine did not answer within 30 seconds after three attempts, so the last reading from 2 h ago is shown until it does'
 // A picture that fails to load.
 const MISSING_PICTURE = '/gallery-missing-picture.png'
+
 // A dialog's question.
 const DIALOG_BODY = 'The note and its pictures are removed for good.'
 // How many items make a list long.
@@ -63,13 +107,38 @@ const FORCES = [
 // A state the gallery draws without a pointer or keyboard: the system's own `:hover`, `:focus-visible` and `:active` rules, copied onto `[data-force~=…]` by `forcedStates`. Pressing with a mouse also hovers.
 export type Forced = typeof Forced.Type
 export const Forced = Schema.Literals(['hover', 'focus', 'hover active'])
+// What a reader page's leaf holds in the gallery: its scan, a spinner while it loads, or Retrying once it failed.
+export type LeafState = typeof LeafState.Type
+export const LeafState = Schema.Literals(['drawn', 'failed', 'loading'])
 
+const NAMED = [COLUMNS.name, COLUMNS.status] as const
+// What a page offers the palette, each kind with the mark its row or action draws.
+const PALETTE_ENTRIES: readonly PaletteEntryOptions[] = [
+	{kind: 'Row', label: 'Auth', symbol: 'terminal'},
+	{kind: 'Row', label: 'Gateway', symbol: 'terminal'},
+	{kind: 'Row', label: 'nightly-backup', symbol: 'clock'},
+	{kind: 'Row', label: LONG, symbol: 'terminal'},
+	{kind: 'Action', label: 'Refresh', symbol: 'arrow.clockwise'},
+	{kind: 'Action', label: 'Sort › By CPU'},
+	{kind: 'Action', label: 'Add'},
+	{kind: 'Page', label: 'Jobs', symbol: 'clock'}
+]
 const WAVE = Array.makeBy(60, index => Option.some(30 + 25 * Math.sin(index / 6) + (index % 7) * 3))
 const ACTIONS: readonly ToolbarAction[] = [
 	Control.cases.Command.make({id: 'refresh', label: 'Refresh', symbol: Option.some('arrow.clockwise')}),
 	Control.cases.Command.make({destructive: true, id: 'delete', label: 'Delete', symbol: Option.some('trash')}),
 	Control.cases.Command.make({id: 'add', label: 'Add', primary: true})
 ]
+
+// A picture of `width` × `height` that says its size, so a case shows how a primitive fits a picture of that shape.
+function sketch(width: number, height: number, text = `${width} × ${height}`) {
+	const size = Number.round(Number.min(width, height) / 6, 0)
+	return `data:image/svg+xml,${encodeURIComponent(
+		`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="#d8d4cc"/><rect x="4%" y="4%" width="92%" height="92%" fill="none" stroke="#8c867c" stroke-width="${Number.max(2, size / 12)}"/><text x="50%" y="50%" fill="#5c574f" font-family="sans-serif" font-size="${size}" text-anchor="middle" dominant-baseline="middle">${text}</text></svg>`
+	)}`
+}
+// An entry the palette offers, with the symbol its row or action draws.
+type PaletteEntryOptions = {readonly kind: string; readonly label: string; readonly symbol?: SymbolName}
 
 // One labelled case: what it shows, then the primitive in it. `wide` gives it the board's whole width, as a table or a shell needs.
 type CaseOptions<M> = {readonly label: string; readonly view: View.Input<M>; readonly wide?: boolean}
@@ -150,18 +219,22 @@ function segments<M>(h: Html.H<M>, options: {readonly force?: Forced} = {}) {
 	)
 }
 
+function segmentLinks<M>(h: Html.H<M>, options: {readonly force?: Forced} = {}) {
+	return Segmented(h, 'Series').children(
+		SegmentLink(h, {count: 2, current: true, href: '#one-piece', label: 'One Piece'}),
+		SegmentLink(h, {current: false, href: '#berserk', label: 'Berserk'}).attr('data-force', options.force)
+	)
+}
+
 function search<M>(
 	h: Html.H<M>,
 	options: {readonly disabled?: boolean; readonly force?: Forced; readonly value?: string}
 ) {
 	return Search(
 		h,
-		h.input.attrs({
-			'aria-label': 'Search',
+		SearchInput(h, {label: 'Search'}).attrs({
 			'data-force': options.force,
 			disabled: options.disabled === true ? '' : undefined,
-			placeholder: 'Search',
-			type: 'search',
 			value: options.value
 		}),
 		{shortcut: '/'}
@@ -284,10 +357,10 @@ function shell<M>(
 	})
 }
 
-function bars<M>(h: Html.H<M>, options: {readonly held?: boolean; readonly slots?: number; readonly zero?: boolean}) {
+function barsOf(options: {readonly held?: boolean; readonly slots?: number; readonly zero?: boolean}) {
 	const slots = options.slots ?? 24
 	const zero = options.zero === true
-	return Bars(h, {
+	return {
 		down: Array.makeBy(slots, index => ({
 			color: 'var(--error)',
 			value: index % 5,
@@ -309,7 +382,11 @@ function bars<M>(h: Html.H<M>, options: {readonly held?: boolean; readonly slots
 			x: index,
 			y: zero ? 0 : 0.3 + 0.6 * Math.abs(Math.sin(index / 4))
 		}))
-	})
+	} satisfies BarsOptions
+}
+
+function bars<M>(h: Html.H<M>, options: Parameters<typeof barsOf>[0]) {
+	return Bars(h, barsOf(options))
 }
 
 type SpanOptions = {readonly force?: Forced; readonly name: string; readonly state?: string}
@@ -358,7 +435,42 @@ function dialog<M>(
 		)
 }
 
-function reader<M>(h: Html.H<M>, still: Press, options: {readonly alert?: string; readonly title?: string} = {}) {
+type LeafOptions = {readonly side: LeafSide; readonly state: LeafState}
+
+// The pages turned in the reader: the strip of its slots, the first one showing.
+function pages<M>(h: Html.H<M>, slots: readonly (readonly LeafOptions[])[], options: {readonly force?: Forced} = {}) {
+	return ReaderPage(h, 'Chapter 12')
+		.attr('data-force', options.force)
+		.children(
+			Strip(h).children(
+				// One slot of the strip: its pages alone or as a spread, each its scan or what stands in its place.
+				Array.map(slots, (leaves, index) => {
+					const key = `${Number.increment(index)}`
+					return Turn(h, {current: index === 0, key}).children(
+						Paper(h, Option.none()).children(
+							Array.map(leaves, (leaf, at) => {
+								const page = `Page ${key}${leaves.length > 1 ? `-${Number.increment(at)}` : ''}`
+								return Leaf(h, leaf.side)
+									.key(`${at}`)
+									.children(
+										leaf.state === 'loading' && Spinner(h, 'Loading page'),
+										leaf.state === 'failed' &&
+											PageStatus(h, {symbol: 'arrow.clockwise', text: `Retrying ${page}`, tone: 'progress'}),
+										leaf.state === 'drawn' && Scan(h, {alt: page, src: sketch(600, 900, page)})
+									)
+							})
+						)
+					)
+				})
+			)
+		)
+}
+
+function reader<M>(
+	h: Html.H<M>,
+	still: Press,
+	options: {readonly alert?: string; readonly page?: View.Input<M>; readonly title?: string} = {}
+) {
 	return Reader(h, {
 		back: {href: '#', label: 'Series', press: still, symbol: 'chevron.left'},
 		line: Option.some(
@@ -367,7 +479,7 @@ function reader<M>(h: Html.H<M>, still: Press, options: {readonly alert?: string
 				onSome: text => ({alert: true, text})
 			})
 		),
-		page: h.div.class('ui-reader-page').children(PageStatus(h, {symbol: 'doc.text', text: 'Page 3'})),
+		page: options.page ?? pages(h, [[{side: 'single', state: 'drawn'}]]),
 		title: options.title ?? 'Chapter 12'
 	})
 }
@@ -375,6 +487,134 @@ function reader<M>(h: Html.H<M>, still: Press, options: {readonly alert?: string
 // A toast where the page would float it, so it sits in its case.
 function toast<M>(h: Html.H<M>, options: Parameters<typeof Toast<M>>[1]) {
 	return Toast(h, options).style({position: 'static', transform: 'none'})
+}
+
+// A table of `rows` under a name and a status column; `head` puts controls, such as sort buttons, in place of the labels.
+function rowsTable<M>(
+	h: Html.H<M>,
+	key: string,
+	rows: View.Input<M>,
+	options: {readonly head?: readonly View.Input<M>[]} = {}
+) {
+	return Table(h, {columns: NAMED, key, label: 'Apps', rows, ...options})
+}
+
+// A row whose name cell holds `name`, its link or button, then `after`, such as its disclosure.
+function namedRow<M>(
+	h: Html.H<M>,
+	key: string,
+	name: View.Input<M>,
+	options: {readonly after?: View.Input<M>; readonly status?: View.Input<M>; readonly wrap?: boolean} = {}
+) {
+	return TableRow(h, {key, wrap: options.wrap}).children(
+		Cell(h, COLUMNS.name, {name: true}).children(Mark(h, {symbol: 'terminal'}), name),
+		Cell(h, COLUMNS.status).children(options.status),
+		options.after
+	)
+}
+
+// Rows of each kind of target, each forced to `force`: one opening in place, one in a new tab, one doing one thing.
+function rowKinds<M>(h: Html.H<M>, key: string, options: {readonly force?: Forced} = {}) {
+	return rowsTable(h, key, [
+		namedRow(
+			h,
+			'target',
+			RowTarget(h, {href: '#auth', open: Function.identity})
+				.attr('data-force', options.force)
+				.children(Text(h, {text: 'Opens in place'})),
+			{status: Meta(h, 'RowTarget')}
+		),
+		namedRow(
+			h,
+			'external',
+			RowExternal(h, {href: 'https://example.com', label: 'Opens a new tab'})
+				.attr('data-force', options.force)
+				.children(Text(h, {text: 'Opens a new tab'})),
+			{status: Meta(h, 'RowExternal')}
+		),
+		namedRow(
+			h,
+			'button',
+			RowButton(h, {label: 'Does one thing'})
+				.attr('data-force', options.force)
+				.children(Text(h, {text: 'Does one thing'})),
+			{status: Meta(h, 'RowButton')}
+		)
+	])
+}
+
+// Headers that sort the rows: by name, rising, and the status unsorted; `force` is the status header's state.
+function sorted<M>(h: Html.H<M>, key: string, options: {readonly descending?: boolean; readonly force?: Forced} = {}) {
+	return rowsTable(
+		h,
+		key,
+		[namedRow(h, 'auth', Text(h, {text: 'Auth'})), namedRow(h, 'caddy', Text(h, {text: 'caddy'}))],
+		{
+			head: [
+				SortButton(h, {
+					column: 'Name',
+					label: options.descending === true ? 'Sort by name, rising' : 'Sort by name, falling',
+					sorted: Option.some({ascending: options.descending !== true})
+				}),
+				SortButton(h, {column: 'Status', label: 'Sort by status', sorted: Option.none()}).attr(
+					'data-force',
+					options.force
+				)
+			]
+		}
+	)
+}
+
+// A name split into what a search found, in any case, and the rest.
+function runs(text: string, query: string) {
+	return pipe(
+		text,
+		String.split(new RegExp(`(${query})`, 'iu')),
+		Array.filter(String.isNonEmpty),
+		Array.map(part => ({match: String.toLowerCase(part) === String.toLowerCase(query), text: part})),
+		found => found satisfies Runs
+	)
+}
+
+// A row as a search found it: the query marked in its name and in its quiet words.
+function foundRow<M>(h: Html.H<M>, name: string, meta: string, query: string) {
+	return namedRow(h, name, [
+		RowTarget(h, {href: `#${name}`, open: Function.identity}).children(
+			h.span
+				.class('ui-text')
+				.attr('title', name)
+				.children(Matched(h, runs(name, query)))
+		),
+		Meta(h, meta, Option.some(runs(meta, query)))
+	])
+}
+
+// A palette as the page would open it, with `query` typed: once drawn, `drawPalettes` puts the palette's own markup in its place over these entries, each with the mark its row or action draws.
+function palette<M>(h: Html.H<M>, query: string, entries: readonly PaletteEntryOptions[]) {
+	return h.div.attr('data-gallery-palette', query).children(
+		Array.map(entries, (entry, index) =>
+			h.span
+				.key(`${index}`)
+				.attrs({'data-kind': entry.kind, 'data-label': entry.label})
+				.children(Predicate.isUndefined(entry.symbol) ? undefined : Icon(h, entry.symbol, 14))
+		)
+	)
+}
+
+// The palettes the gallery holds a place for, each drawn by the palette's own code over the entries its place names, open where it stands.
+export function drawPalettes(root: ParentNode) {
+	for (const place of root.querySelectorAll<HTMLElement>('[data-gallery-palette]')) {
+		place.replaceWith(
+			stillPalette(
+				place.dataset['galleryPalette'] ?? '',
+				Array.map(Array.fromIterable(place.children), entry => ({
+					kind: entry.getAttribute('data-kind') ?? '',
+					label: entry.getAttribute('data-label') ?? '',
+					mark: Option.map(Option.fromNullishOr(entry.firstElementChild), mark => mark.cloneNode(true))
+				}))
+			)
+		)
+	}
 }
 
 // Every shared primitive in each state it has, forced so nothing needs a pointer, and under hostile data: empty, one, many, long and a failed read.
@@ -443,11 +683,13 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 					)
 				}
 			],
-			label: 'Segmented',
-			none: 'No disabled, loading or failed state: a filter with nothing in it shows its count of 0.',
+			label: 'Segmented · SegmentLink',
+			none: 'No disabled, loading or failed state: a filter with nothing in it shows its count of 0. SegmentLink is a segment that is a link, such as a series, styled as the button.',
 			states: [
 				{label: 'rest', view: segments(h)},
-				...Array.map(PRESSES, press => ({label: press.label, view: segments(h, {force: press.force})}))
+				...Array.map(PRESSES, press => ({label: press.label, view: segments(h, {force: press.force})})),
+				{label: 'links: rest', view: segmentLinks(h)},
+				...Array.map(PRESSES, press => ({label: `links: ${press.label}`, view: segmentLinks(h, {force: press.force})}))
 			]
 		}),
 		primitive(h, {
@@ -455,7 +697,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 				{label: 'empty', view: search(h, {})},
 				{label: 'long', view: search(h, {value: LONG})}
 			],
-			label: 'Search',
+			label: 'Search · SearchInput',
 			none: 'No pressed, loading or failed state: a search that finds nothing shows the list’s empty state.',
 			states: [
 				{label: 'rest', view: search(h, {value: 'auth'})},
@@ -469,14 +711,28 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 				{label: 'empty', view: field(h, 'empty', {value: ''})},
 				{label: 'long', view: field(h, 'long', {error: SENTENCE, value: LONG})}
 			],
-			label: 'Field · Input',
-			none: 'No pressed or loading state: a form waits on its submit button.',
+			label: 'Form · Field · Input',
+			none: 'No pressed or loading state: a form waits on its submit button. Form checks its fields through the screen, not the browser, and a button outside it submits it.',
 			states: [
 				{label: 'rest', view: field(h, 'rest', {value: '8080'})},
 				{label: 'hovered', view: field(h, 'hover', {force: 'hover', value: '8080'})},
 				{label: 'focused', view: field(h, 'focus', {force: 'focus', value: '8080'})},
 				{label: 'disabled', view: field(h, 'disabled', {disabled: true, value: '8080'})},
-				{label: 'failed', view: field(h, 'failed', {error: 'Choose a port above 1024', value: '80'})}
+				{label: 'failed', view: field(h, 'failed', {error: 'Choose a port above 1024', value: '80'})},
+				{
+					label: 'form: submitted from outside, a field refused',
+					view: Stack(h).children(
+						Form(h, 'gallery-form').children(
+							Field(h, {
+								control: Input(h, {id: 'gallery-form-name'}).attr('value', 'deploy-caddy'),
+								id: 'gallery-form-name',
+								label: 'Name'
+							}),
+							field(h, 'form-port', {error: 'Choose a port above 1024', value: '80'})
+						),
+						Button(h, {form: 'gallery-form', variant: 'primary'}).children('Save')
+					)
+				}
 			]
 		}),
 		primitive(h, {
@@ -607,6 +863,28 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 		}),
 		primitive(h, {
 			data: [
+				{
+					label: 'sized: a cover at 48 × 72',
+					view: Picture(h, sketch(480, 720, 'cover'), {alt: 'Cover', size: {height: 72, width: 48}})
+				},
+				{label: 'size-less, tall: capped at 320 px', view: Picture(h, sketch(600, 1400), {alt: 'A tall picture'})},
+				{label: 'size-less, wide: the column’s width', view: Picture(h, sketch(1600, 500), {alt: 'A wide picture'})},
+				{label: 'size-less, small: its own size', view: Picture(h, sketch(120, 80), {alt: 'A small picture'})},
+				{
+					label: 'failed read',
+					view: row(
+						h,
+						Picture(h, MISSING_PICTURE, {size: {height: 72, width: 48}}),
+						Picture(h, `${MISSING_PICTURE}?size-less`)
+					)
+				}
+			],
+			label: 'Picture',
+			none: 'Not interactive and no loading state: a sized picture holds its box on the fill until it lands, and a size-less one takes no room until then.',
+			states: []
+		}),
+		primitive(h, {
+			data: [
 				{label: 'empty', view: quantity(h, 0, capacityFigure(0), {label: 'Disk'})},
 				{label: 'over', view: quantity(h, 1.4, capacityFigure(1433), {label: 'Disk', tone: 'error'})},
 				{label: 'ring', view: row(h, meter(h, 0.25, {ring: true}), meter(h, 0.9, {ring: true, tone: 'error'}))}
@@ -667,6 +945,139 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 		primitive(h, {
 			data: [
 				{
+					label: 'long',
+					view: rowsTable(h, 'kinds-long', [
+						namedRow(h, 'long', [
+							RowExternal(h, {href: `https://${LONG}`}).children(Text(h, {text: LONG})),
+							Meta(h, SENTENCE)
+						])
+					]),
+					wide: true
+				}
+			],
+			label: 'RowTarget · RowExternal · RowButton',
+			none: 'Each covers its row: pressed equals hovered, and none has a disabled or loading state; the row’s busy state is the Table’s. RowLink is the plain link under RowTarget, SegmentLink and Back, with nothing of its own to draw.',
+			states: [
+				{label: 'rest', view: rowKinds(h, 'kinds'), wide: true},
+				...Array.map(PRESSES, press => ({
+					label: press.label,
+					view: rowKinds(h, `kinds-${press.force}`, {force: press.force}),
+					wide: true
+				}))
+			]
+		}),
+		primitive(h, {
+			data: [],
+			label: 'SortButton',
+			none: 'No hover, press, disabled or loading style: the sorted column reads in the text colour, the others quiet.',
+			states: [
+				{label: 'sorted rising', view: sorted(h, 'sort-up'), wide: true},
+				{
+					label: 'sorted falling · status focused',
+					view: sorted(h, 'sort-down', {descending: true, force: 'focus'}),
+					wide: true
+				}
+			]
+		}),
+		primitive(h, {
+			data: [
+				{
+					label: 'many',
+					view: rowsTable(h, 'more-many', [
+						namedRow(h, 'auth', Text(h, {text: 'Auth'}), {
+							after: RowDisclosure(h, {key: 'processes', summary: `${MANY} processes`})
+								.attr('open', '')
+								.children(
+									Tree(h, 'Processes').children(
+										...Array.makeBy(MANY, index =>
+											TreeRow(h, {
+												depth: index === 0 ? 0 : 1,
+												key: `${index}`,
+												name: `worker ${index}`,
+												trailing: `${index * 4} MB`
+											})
+										)
+									)
+								)
+						})
+					]),
+					wide: true
+				},
+				{
+					label: 'long',
+					view: rowsTable(h, 'more-long', [
+						namedRow(h, 'quote', Text(h, {text: LONG}), {
+							after: RowDisclosure(h, {key: 'processes', summary: SENTENCE}),
+							wrap: true
+						}),
+						RowMore(h, 'quote:more').children(Prose(h).children(ProseText(h, 'quote').children(`${SENTENCE} ${LONG}`)))
+					]),
+					wide: true
+				}
+			],
+			label: 'RowDisclosure · RowMore',
+			none: 'The summary opens and closes with the browser’s own disclosure; neither has a disabled, loading or failed state.',
+			states: [
+				{
+					label: 'closed · open · more under a row',
+					view: rowsTable(h, 'more', [
+						namedRow(h, 'closed', Text(h, {text: 'Auth'}), {
+							after: RowDisclosure(h, {key: 'processes', summary: '2 processes'}).children(
+								Tree(h, 'Processes').children(TreeRow(h, {depth: 0, key: 'node', name: 'Node.js', trailing: '146 MB'}))
+							)
+						}),
+						namedRow(h, 'open', Text(h, {text: 'Gateway'}), {
+							after: RowDisclosure(h, {key: 'processes', summary: '2 processes'})
+								.attr('open', '')
+								.children(
+									Tree(h, 'Processes').children(
+										TreeRow(h, {depth: 0, key: 'node', name: 'Node.js', trailing: '146 MB'}),
+										TreeRow(h, {depth: 1, key: 'worker', meta: '--worker', name: 'Node.js', trailing: '48 MB'})
+									)
+								)
+						}),
+						namedRow(h, 'cited', Text(h, {text: 'Saved post'}), {status: Meta(h, 'expanded')}),
+						RowMore(h, 'cited:more').children(
+							Prose(h).children(ProseText(h, 'quote').children('Keep the reader’s place across a fold.'))
+						)
+					]),
+					wide: true
+				}
+			]
+		}),
+		primitive(h, {
+			data: [
+				{
+					label: 'no match',
+					view: rowsTable(h, 'match-none', [foundRow(h, 'Gateway', 'deslop-gateway.service', 'zz')]),
+					wide: true
+				},
+				{
+					label: 'many matches',
+					view: rowsTable(h, 'match-many', [
+						foundRow(h, 'a banana and a papaya', 'a bandana at a gala', 'a'),
+						foundRow(h, 'Auth', 'deslop-auth.service', 'a')
+					]),
+					wide: true
+				},
+				{label: 'long', view: rowsTable(h, 'match-long', [foundRow(h, LONG, SENTENCE, 'tailnet')]), wide: true}
+			],
+			label: 'Matched · Meta',
+			none: 'Not interactive: the runs a search found, marked inside the words of a name or its quiet line.',
+			states: [
+				{
+					label: 'rest: “auth” found',
+					view: rowsTable(h, 'match', [
+						foundRow(h, 'Auth', 'deslop-auth.service', 'auth'),
+						foundRow(h, 'Gateway', 'routes auth and mcp', 'auth')
+					]),
+					wide: true
+				}
+			]
+		}),
+		primitive(h, {
+			data: [
+				{
 					label: 'many pages · long title',
 					view: shell(h, still, {
 						list: {
@@ -686,7 +1097,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 				}
 			],
 			label: 'Shell',
-			none: 'Sidebar pages have no disabled state. Its empty and failed reads are the Table’s above.',
+			none: 'Sidebar pages have no disabled state. Its empty and failed reads are the Table’s above. Screen is the page’s plain wrapper around a shell or a reader and what opens over it, with nothing of its own to draw.',
 			states: [
 				{
 					label: 'pages: current · hovered · focused · pressed — columns: loading',
@@ -799,6 +1210,138 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 		}),
 		primitive(h, {
 			data: [
+				{label: 'empty', view: Prose(h)},
+				{
+					label: 'many',
+					view: Prose(h).children(
+						ProseList(h, 'ordered').children(
+							...Array.makeBy(MANY, index =>
+								ProseItem(h)
+									.key(`${index}`)
+									.children(`Step ${Number.increment(index)}`)
+							)
+						)
+					)
+				},
+				{
+					label: 'long',
+					view: Prose(h).children(
+						ProseText(h, 'heading').children(SENTENCE),
+						ProseText(h, 'paragraph').children(
+							`${SENTENCE} `,
+							ExternalLink(h, {href: `https://${LONG}`}).children(`https://${LONG}/a/very/long/path`),
+							' ',
+							ProseStyled(h, 'code').children(LONG)
+						),
+						ProseCode(h, `curl https://${LONG}/api/apps?filter=${String.repeat('x', 80)}`)
+					)
+				}
+			],
+			label: 'Prose parts · ExternalLink',
+			none: 'Only links are interactive: they read as the text they sit in, underlined, and open a new tab, with no hover or press style of their own, so only focus shows. No disabled, loading or failed state.',
+			states: [
+				{
+					label: 'article: title, headings, paragraph, styles, quote, lists, code, rule',
+					view: Prose(h).children(
+						ProseText(h, 'title').children('Keeping a place across a fold'),
+						ProseText(h, 'paragraph').children(
+							'A ',
+							ProseStyled(h, 'bold').children('fold'),
+							' keeps selection, scroll and ',
+							ProseStyled(h, 'italic').children('pending work'),
+							', and ',
+							ProseStyled(h, 'code').children('KeepPlace'),
+							' restores it. Read ',
+							ExternalLink(h, {href: 'https://example.com'}).children('the post'),
+							'.'
+						),
+						ProseText(h, 'heading').children('What stays'),
+						ProseList(h, 'list').children(ProseItem(h).children('Selection'), ProseItem(h).children('Scroll offset')),
+						ProseText(h, 'subheading').children('In order'),
+						ProseList(h, 'ordered').children(ProseItem(h).children('Fold'), ProseItem(h).children('Unfold')),
+						ProseText(h, 'quote').children('Design for one hand folded.'),
+						ProseCode(h, 'node --env-file=.env dist/server.js'),
+						ProseRule(h),
+						ProseText(h, 'paragraph').children('After the break.')
+					),
+					wide: true
+				},
+				...Array.map(PRESSES, press => ({
+					label: `link ${press.label}`,
+					view: Prose(h).children(
+						ProseText(h, 'paragraph').children(
+							'Read ',
+							ExternalLink(h, {href: 'https://example.com'}).attr('data-force', press.force).children('the post'),
+							'.'
+						)
+					)
+				})),
+				{
+					label: 'link in facts',
+					view: Facts(h, 'links', [
+						{label: 'Source', value: ExternalLink(h, {href: 'https://example.com'}).children('example.com')}
+					])
+				}
+			]
+		}),
+		primitive(h, {
+			data: [
+				{label: 'empty', view: Section(h, {body: undefined, key: 'empty', label: 'Ports'})},
+				{label: 'one', view: Wrap(h).children(Chip(h, {label: ':5101'}))},
+				{
+					label: 'many',
+					view: Wrap(h).children(
+						...Array.makeBy(MANY * 2, index => Chip(h, {label: `:${5100 + index}`}).key(`${index}`))
+					)
+				},
+				{label: 'long', view: Wrap(h).children(Chip(h, {label: LONG}), Chip(h, {label: SENTENCE, tone: 'warning'}))}
+			],
+			label: 'Section · Wrap',
+			none: 'Not interactive: a section is a block with its label line, and a wrap is a line of chips or links that wraps.',
+			states: [
+				{
+					label: 'rest: label, count and trailing over a wrap',
+					view: Section(h, {
+						body: Wrap(h).children(
+							Chip(h, {label: ':5101'}),
+							Chip(h, {label: ':5102'}),
+							Chip(h, {label: ':443', tone: 'healthy'})
+						),
+						count: 3,
+						key: 'ports',
+						label: 'Ports',
+						trailing: 'TCP'
+					}),
+					wide: true
+				}
+			]
+		}),
+		primitive(h, {
+			data: [
+				{
+					label: 'failed read',
+					view: Preview(h).children(PreviewImage(h, {alt: 'Ticket that did not load', src: MISSING_PICTURE}))
+				}
+			],
+			label: 'Preview · PreviewImage · PreviewFrame',
+			none: 'No hover or focus style: a press zooms the picture to its own size and back. No loading state: the pane’s read covers it.',
+			states: [
+				{
+					label: 'picture, fitted',
+					view: Preview(h).children(PreviewImage(h, {alt: 'Ticket', src: sketch(800, 1100, 'ticket')}))
+				},
+				{
+					label: 'zoomed: its own size',
+					view: Preview(h, {zoomed: true}).children(PreviewImage(h, {alt: 'Ticket', src: sketch(800, 1100, 'ticket')}))
+				},
+				{
+					label: 'document the browser draws',
+					view: Preview(h).children(PreviewFrame(h, {src: sketch(800, 1100, 'PDF'), title: 'Ticket'}))
+				}
+			]
+		}),
+		primitive(h, {
+			data: [
 				{label: 'empty', view: Spark(h, {label: 'CPU', max: 100, points: []})},
 				{label: 'one', view: Spark(h, {label: 'CPU', max: 100, points: [Option.some(40)]})},
 				{
@@ -843,6 +1386,35 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 				{label: 'focused', view: inside(h, {state: 'focus', target: '.ui-bars-scrub'}).children(bars(h, {}))},
 				{label: 'loading', view: bars(h, {held: true})},
 				{label: 'axis', view: Axis(h, ['01:05', '01:35', '02:05'])}
+			]
+		}),
+		primitive(h, {
+			data: [
+				{label: 'empty: draws nothing', view: ChartBlock(h, {chart: barsOf({slots: 0}), total: Option.none()})},
+				{
+					label: 'total, no chart',
+					view: ChartBlock(h, {chart: barsOf({slots: 0}), total: Option.some({unit: 'tokens', value: '0'})})
+				},
+				{
+					label: 'long',
+					view: ChartBlock(h, {
+						caption: SENTENCE,
+						chart: barsOf({slots: 168}),
+						total: Option.some({unit: 'requests', value: '1,204,312,009'})
+					})
+				}
+			],
+			label: 'ChartBlock',
+			none: 'Its chart is Bars, with the states above.',
+			states: [
+				{
+					label: 'rest: total, chart and caption',
+					view: ChartBlock(h, {
+						caption: 'Requests per hour over 24 h',
+						chart: barsOf({}),
+						total: Option.some({unit: 'requests', value: '7,104'})
+					})
+				}
 			]
 		}),
 		primitive(h, {
@@ -989,6 +1561,50 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 			data: [
 				{label: 'long', view: reader(h, still, {title: SENTENCE}), wide: true},
 				{
+					label: 'spread: two pages meet at the spine',
+					view: reader(h, still, {
+						page: pages(h, [
+							[
+								{side: 'left', state: 'drawn'},
+								{side: 'right', state: 'drawn'}
+							]
+						])
+					})
+				},
+				{
+					label: 'many pages: the first shows',
+					view: reader(h, still, {
+						page: pages(
+							h,
+							Array.makeBy(20, () => [{side: 'single', state: 'drawn'}])
+						)
+					})
+				},
+				{
+					label: 'page loading',
+					view: reader(h, still, {
+						page: pages(h, [
+							[
+								{side: 'left', state: 'loading'},
+								{side: 'right', state: 'drawn'}
+							]
+						])
+					})
+				},
+				{
+					label: 'page failed: retrying',
+					view: reader(h, still, {page: pages(h, [[{side: 'single', state: 'failed'}]])})
+				},
+				{
+					label: 'failed read: the chapter',
+					view: reader(h, still, {
+						alert: 'Couldn’t load Chapter 12',
+						page: ReaderPage(h, 'Chapter 12').children(
+							Empty(h, {symbol: 'exclamationmark.triangle', title: 'Couldn’t Load Chapter 12', tone: 'error'})
+						)
+					})
+				},
+				{
 					label: 'page status',
 					view: row(
 						h,
@@ -997,8 +1613,8 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 					)
 				}
 			],
-			label: 'Reader',
-			none: 'No disabled or loading state of its own: a page still loading is a PageStatus.',
+			label: 'Reader · ReaderPage · Strip · Turn · Paper · Leaf · Scan',
+			none: 'No disabled state. The strip turns right to left, one slot a page or a spread; a page still loading shows a spinner in its leaf, and one that failed a PageStatus.',
 			states: [
 				{label: 'rest: the bar hides', view: reader(h, still)},
 				{
@@ -1006,7 +1622,24 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 					view: inside(h, {state: 'hover', target: '.ui-reader > .ui-head'}).children(reader(h, still))
 				},
 				{label: 'focused', view: inside(h, {state: 'focus', target: '.ui-back'}).children(reader(h, still))},
+				{
+					label: 'page focused: the arrow keys turn it',
+					view: reader(h, still, {page: pages(h, [[{side: 'single', state: 'drawn'}]], {force: 'focus'})})
+				},
 				{label: 'failed: an alert stays', view: reader(h, still, {alert: 'Page 4 did not load'})}
+			]
+		}),
+		primitive(h, {
+			data: [
+				{label: 'empty: no matches', view: palette(h, 'kubernetes', PALETTE_ENTRIES)},
+				{label: 'one: a long query', view: palette(h, 'deslop-auth-production-eu-central-1.internal', PALETTE_ENTRIES)},
+				{label: 'long: a query no entry holds', view: palette(h, `${SENTENCE} ${LONG}`, PALETTE_ENTRIES)}
+			],
+			label: 'Palette (⌘K)',
+			none: 'The arrows choose and a pointer chooses as it moves, so the chosen entry is its only state; it has no disabled, loading or failed state. Drawn by the palette’s own code, open in place.',
+			states: [
+				{label: 'open: rows, actions, pages and apps', view: palette(h, '', PALETTE_ENTRIES)},
+				{label: 'a query: best match first', view: palette(h, 'ga', PALETTE_ENTRIES)}
 			]
 		})
 	)

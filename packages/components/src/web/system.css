@@ -217,7 +217,7 @@ html[data-design='house'] #root {
 	position: static;
 }
 
-.ui-gallery-case > :is(.ui-shell, .ui-reader, [data-force-state]) {
+.ui-gallery-case > :is(.ui-shell, .ui-reader, .ui-tree, .ui-wrap, [data-force-state]) {
 	align-self: stretch;
 }
 
@@ -228,4 +228,16 @@ html[data-design='house'] #root {
 
 .ui-gallery-case .ui-reader {
 	height: 240px;
+}
+
+.ui-gallery-case > .ui-preview {
+	align-self: stretch;
+	height: 320px;
+	border: 1px solid var(--line);
+}
+
+/* The palette open where it stands, rather than over the page. */
+.ui-gallery-case > .ui-palette {
+	position: static;
+	margin: 0;
 }
