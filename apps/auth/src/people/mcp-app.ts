@@ -65,11 +65,11 @@ export function peopleSummary(h: WebHost, counts: {readonly people: number; read
 	)
 }
 
-// A person's buttons: Deny and Approve while they wait, Remove for a member, none for an admin. Removing asks once more, naming the handle.
+// A person's buttons: Deny and Approve while they wait, Remove for a member, none for an admin. Removing asks once more in the row, with Gateway's Cancel; the confirmation's label names the handle.
 function actions(h: WebHost, person: AuthRow, calls: PersonCalls, options: {readonly asking: boolean}) {
 	if (options.asking) {
 		return [
-			Button(h).attr('data-call', 'people_rows').children('Keep'),
+			Button(h).attr('data-call', 'people_rows').children('Cancel'),
 			// The row already names the person, so a long handle never widens the button past the name.
 			Button(h, {variant: 'danger'})
 				.attrs({
@@ -106,12 +106,15 @@ export function peopleView(
 		label: 'People',
 		rows: Array.map(people, entry => {
 			const person = entry[0]
+			// Only a member can be removed, so a request never shows the confirmation, whatever id the call names.
+			const asking = Option.contains(options.asking, person.id) && Array.contains(person.acts, 'remove')
 			// A name and its handle take up to two lines beside the buttons rather than losing their ends, and no more, so a very long name never stretches the row.
 			return TableRow(h, {key: person.id, lines: 2, wrap: true}).children(
 				Cell(h, COLUMNS.person, {name: true}).children(
 					Avatar(h, person.mark),
 					Text(h, {text: person.name}),
-					Meta(h, person.line),
+					// While Remove asks, the line under the name says what removing does, as Gateway's question does.
+					Meta(h, asking ? QUESTIONS.remove.note : person.line),
 					Chip(h, {label: person.state.text, tone: person.state.tone})
 				),
 				Cell(h, COLUMNS.sessions).children(
@@ -124,9 +127,7 @@ export function peopleView(
 							)
 				),
 				Cell(h, COLUMNS.since).children(person.since),
-				Cell(h, COLUMNS.action).children(
-					actions(h, person, entry[1], {asking: Option.contains(options.asking, person.id)})
-				)
+				Cell(h, COLUMNS.action).children(actions(h, person, entry[1], {asking}))
 			)
 		})
 	})

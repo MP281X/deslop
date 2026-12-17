@@ -32,16 +32,8 @@ export function stateOf(role: Role, sessions: PersonSessions, now: DateTime.Utc)
 	)
 }
 
-// Each fact's one word, in lists, columns and a person's page alike.
-export const PERSON_LABELS = {
-	handle: 'Handle',
-	person: 'Person',
-	role: 'Role',
-	sessions: 'Active sessions',
-	signIn: 'Sign-in',
-	since: 'Since',
-	state: 'State'
-} as const
+// The people table's column headings.
+export const PERSON_LABELS = {person: 'Person', sessions: 'Active sessions', since: 'Since'} as const
 
 // How many of a person's sessions made a request in the last day, out of all of them.
 export function sessionsText(sessions: PersonSessions) {
