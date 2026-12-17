@@ -298,10 +298,11 @@ export function settle(model: Model, action: Action, problem: Option.Option<stri
 		refused: Array.filter(model.refused, share => !Option.contains(gone, share.id)),
 		waiting: Array.filterMap(model.waiting, found => {
 			if (!Option.contains(id, found.id)) return Result.succeed(found)
+			// A delete already took its note out of the shown list, so only a landed list that omits it ends the wait; until then a late list cannot bring it back.
 			if (
 				Option.isSome(problem) ||
 				Action.isAnyOf(['Capture', 'Retry'])(action) ||
-				changed(found, valueOf(model.notes))
+				(!found.removal && changed(found, valueOf(model.notes)))
 			) {
 				return Result.failVoid
 			}

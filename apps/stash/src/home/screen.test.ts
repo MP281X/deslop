@@ -96,9 +96,14 @@ it('takes a deleted note out of the list as it is asked, even while the server s
 	assert.isTrue(writing(sent))
 	assert.deepStrictEqual(valueOf(landed(sent, shown).notes), [])
 	const answered = settle(sent, remove, Option.none())
-	assert.deepStrictEqual(waitingNotes(answered), [])
+	assert.deepStrictEqual(waitingNotes(answered), [ID])
 	assert.deepStrictEqual(answered.writes, {count: 1, feedback: 'success'})
-	assert.deepStrictEqual(valueOf(landed(answered, AsyncResult.success([])).notes), [])
+	// A list read before the delete landed still names the note: it stays out until a list omits it.
+	const late = landed(answered, shown)
+	assert.deepStrictEqual(valueOf(late.notes), [])
+	const gone = landed(late, AsyncResult.success([]))
+	assert.deepStrictEqual(valueOf(gone.notes), [])
+	assert.deepStrictEqual(waitingNotes(gone), [])
 })
 
 it('hides a save being deleted from search results too, and shows it again where it stood if the delete fails', () => {
