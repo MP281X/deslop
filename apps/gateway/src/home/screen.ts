@@ -11,7 +11,7 @@ import type {SignedAccount, ListedSession, SlotRequests} from '@deslop/runtime/s
 import {IDLE_DAYS, SLOTS, SLOT_MINUTES} from '@deslop/runtime/shared/identity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {GatewayRoute, GatewaySection, isDetail, isHome, REQUEST_WINDOW, readValue} from '#reads'
+import {GatewayRoute, GatewaySection, isDetail, isHome, navigation, REQUEST_WINDOW, readValue} from '#reads'
 import type {Reader} from '#reads'
 
 import {AiProvider} from '#ai-proxy/contract.ts'
@@ -209,6 +209,12 @@ export function closeRoute(route: Extract<GatewayRoute, {_tag: 'Home'}>) {
 			session: Option.none<SessionId>()
 		}
 	})
+}
+
+// A write that takes an item off its list at once, such as ending a session, closes its open detail with it rather than leave it reading Not found.
+export function closeOpened(route: GatewayRoute, pane: Pane) {
+	if (!isHome(route) || !Option.exists(paneOfRoute(route), open => paneId(open) === paneId(pane))) return []
+	return [navigation.issue('back', route, closeRoute(route))]
 }
 
 // Folded mobile only opens detail once a section or deep-linked item is selected.

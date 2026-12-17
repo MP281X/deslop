@@ -15,6 +15,7 @@ import {GatewayRoute} from '#reads'
 import {
 	Pane,
 	activitySession,
+	closeOpened,
 	closeRoute,
 	homeOf,
 	openRoute,
@@ -360,4 +361,11 @@ it('takes a session whose end is on its way off the board at once', () => {
 	const model = {...modelOf([phone, mac], AsyncResult.success([])), endPending: HashSet.make(mac.id)}
 	const board = Option.getOrThrow(requestBoard(model, now, Option.some(viewer), '24h'))
 	assert.deepStrictEqual(Array.map(board.rows, Struct.get('id')), [phone.id])
+})
+
+it('closes the open detail when a write takes its item off the list, and leaves another open item alone', () => {
+	const open = GatewayRoute.Home({search: {session: Option.some(mac.id)}})
+	assert.strictEqual(closeOpened(open, Pane.cases.Session.make({id: mac.id})).length, 1)
+	assert.strictEqual(closeOpened(open, Pane.cases.Session.make({id: phone.id})).length, 0)
+	assert.strictEqual(closeOpened(GatewayRoute.Home({search: {}}), Pane.cases.Session.make({id: mac.id})).length, 0)
 })

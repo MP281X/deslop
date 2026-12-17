@@ -31,9 +31,10 @@ import {
 import type {AiProvider} from '#ai-proxy/contract.ts'
 import {PASTED_LENGTH, keysOf, replaceOutcome} from '#ai-proxy/screen.ts'
 import type {KeyEntryDraft} from '#ai-proxy/screen.ts'
-import type {Pane} from '#home/screen.ts'
 import {
+	Pane,
 	activitySession,
+	closeOpened,
 	closeRoute,
 	homeOf,
 	openRoute,
@@ -364,9 +365,15 @@ const Screen = Component.define({
 					if (found.answer.act === 'remove') {
 						return $.evolve({asking: Option.some(Asking.make({act: 'remove', id: found.answer.id}))})
 					}
+					// A denied request leaves the list; an approved one stays, as a member.
 					return $.evolve({
 						admission: Option.some(Admission.sent(AdmissionTarget.make({act: found.answer.act, id: found.answer.id})))
-					}).run(actOn(found.admin.id, found.answer))
+					}).run(
+						actOn(found.admin.id, found.answer),
+						...(found.answer.act === 'deny'
+							? closeOpened($.model.route, Pane.cases.Person.make({id: found.answer.id}))
+							: [])
+					)
 				}
 			}),
 		AskEndSession: ($, message) =>
@@ -385,7 +392,10 @@ const Screen = Component.define({
 					$.evolve({
 						admission: Option.some(Admission.sent(AdmissionTarget.make({act: found.target.act, id: found.target.id}))),
 						asking: Option.none()
-					}).run(actOn(found.admin.id, found.target))
+					}).run(
+						actOn(found.admin.id, found.target),
+						...closeOpened($.model.route, Pane.cases.Person.make({id: found.target.id}))
+					)
 			}),
 		DismissFailure: $ =>
 			$.evolve({admission: Option.filter($.model.admission, Struct.get('pending')), endFailed: Option.none()}),
@@ -413,7 +423,8 @@ const Screen = Component.define({
 							Command.match(EndSession.make({id: message.id}), {
 								onFailure: error => Message.SessionEndFailed({error: error.message, id: message.id, viewer: viewer.id}),
 								onSuccess: () => Message.SessionEnded({viewer: viewer.id})
-							})
+							}),
+							...closeOpened($.model.route, Pane.cases.Session.make({id: message.id}))
 						)
 				})
 			),
