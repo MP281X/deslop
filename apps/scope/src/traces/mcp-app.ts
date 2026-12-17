@@ -28,17 +28,16 @@ import {Empty, Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Cell, Meta, RowButton, Table, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
-import {McpFragment, appOnly, appView, layerMcpView, renderMcp} from '@deslop/runtime/server/mcp-app'
+import {McpFragment, appOnly, appView, layerMcpView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
 import {milliseconds, unitOf} from './screen.ts'
 import {logTable} from './web.ts'
 
 import {appTitle} from '#activity/shared.ts'
-import {CompactLog, FindTracesParams, ToolAttributes} from '#search/contract.ts'
-import type {TraceRow} from '#search/contract.ts'
+import {CompactLog, ToolAttributes} from '#search/contract.ts'
+import type {TraceRow, TracesAnswer} from '#search/contract.ts'
 import {attributesFlat, compactLog, diagnosticText} from '#search/results.ts'
-import {Search} from '#search/server.ts'
 import {AppName, SpanId, SpanLocator, TelemetryError, TraceId, appName} from '#telemetry/contract.ts'
 import type {Attributes, DiagnosticLog, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 import {HTTP_REASONS, spanFailureText} from '#telemetry/screen.ts'
@@ -47,6 +46,8 @@ import {brokenSpans, diagnosis} from '#telemetry/shared.ts'
 
 const WATERFALL: AppUri = 'ui://scope/trace-waterfall'
 const SPAN_VIEW: AppUri = 'ui://scope/trace-span'
+const OPEN_TRACE = 'open_trace'
+const OPEN_SPAN = 'open_span'
 // The failing span's own lines the model reads; the page shows every span's.
 const FAILURE_LOGS = 10
 const SPAN_LOGS = 50
@@ -103,7 +104,8 @@ export class SpanDetail extends Schema.Class<SpanDetail, {readonly brand: unique
 	more: Schema.Boolean,
 	ms: Schema.Finite,
 	name: Schema.String,
-	offsetMs: Schema.Finite
+	offsetMs: Schema.Finite,
+	traceId: TraceId
 }) {}
 
 // What a view leads with: the app's name before an operation that does not already say it.
@@ -180,7 +182,7 @@ export function tracesView(
 				return TableRow(h, {key: row.id, wrap: Option.isSome(failure)}).children(
 					Cell(h, TRACE_COLUMNS.name, {name: true}).children(
 						RowButton(h, {label: `${nameOf(row)}, ${durationOf(row.ms)}${failed}`})
-							.attrs({'data-args': entry[1], 'data-call': 'trace_view'})
+							.attrs({'data-args': entry[1], 'data-call': OPEN_TRACE})
 							.children(Text(h, {text: nameOf(row), tone: Option.isSome(failure) ? 'error' : undefined})),
 						!sameOperation && Meta(h, utc(row.at)),
 						!String.isEmpty(relay) && Meta(h, relay),
@@ -237,7 +239,7 @@ export function waterfallView(h: WebHost, verdict: TraceVerdict, opens: readonly
 										.attrs({
 											'aria-label': `${span.name}, ${exact} at +${milliseconds(span.offsetMs)}${state}`,
 											'data-args': opens[index],
-											'data-call': 'span_view'
+											'data-call': OPEN_SPAN
 										})
 							),
 							(failed || Option.isSome(span.app)) &&
@@ -277,7 +279,7 @@ export function spanView(h: WebHost, span: SpanDetail, trace: string) {
 	return Block(h, {key: 'span', label: title}).children(
 		BlockLabel(h, {
 			label: title,
-			trailing: Button(h).attrs({'data-args': trace, 'data-call': 'trace_view'}).children('Trace')
+			trailing: Button(h).attrs({'data-args': trace, 'data-call': OPEN_TRACE}).children('Trace')
 		}),
 		Option.getOrUndefined(Option.map(headline, text => Notice(h, {text, tone: 'error'}))),
 		Facts(h, 'facts', [
@@ -317,37 +319,35 @@ export function spanView(h: WebHost, span: SpanDetail, trace: string) {
 	)
 }
 
+const showTrace = Tool.make('show_trace', {
+	description:
+		'Trace timeline in ms, prioritizing failed and slow spans. Primary failure includes logs. Use trace_span for attributes or more logs.',
+	failure: TelemetryError,
+	parameters: TraceInput,
+	success: TraceVerdict
+})
+	.annotate(Tool.Readonly, true)
+	.annotate(Tool.Strict, true)
+	.annotate(Tool.Meta, appView(WATERFALL))
+
+const traceSpan = Tool.make('trace_span', {
+	description: `One span from show_trace. Use its traceId as id when present, otherwise the top-level id. Returns its timing, failure text, attributes and first ${SPAN_LOGS} log lines; more says it has further lines, which search_logs reads by trace.`,
+	failure: TelemetryError,
+	parameters: SpanInput,
+	success: SpanDetail
+})
+	.annotate(Tool.Readonly, true)
+	.annotate(Tool.Strict, true)
+	.annotate(Tool.Meta, appView(SPAN_VIEW))
+
 export const traceAppTools = Toolkit.make(
-	Tool.make('show_trace', {
-		description:
-			'Trace timeline in ms, prioritizing failed and slow spans. Primary failure includes logs. Use trace_span for attributes or more logs.',
-		failure: TelemetryError,
-		parameters: TraceInput,
-		success: TraceVerdict
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appView(WATERFALL)),
-	Tool.make('trace_span', {
-		description: `One span from show_trace. Use its traceId as id when present, otherwise the top-level id. Returns its timing, failure text, attributes and first ${SPAN_LOGS} log lines; more says it has further lines, which search_logs reads by trace.`,
-		failure: TelemetryError,
-		parameters: SpanInput,
-		success: SpanDetail
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appView(SPAN_VIEW)),
-	Tool.make('traces_view', {
-		description: 'The rows of search_traces for the same arguments, drawn for the traces view.',
-		failure: TelemetryError,
-		parameters: FindTracesParams,
-		success: McpFragment
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appOnly(TRACES)),
-	Tool.make('trace_view', {
-		description: 'The timeline of show_trace for the same arguments, drawn for the waterfall view.',
+	showTrace,
+	traceSpan,
+	resultView(showTrace, WATERFALL),
+	resultView(traceSpan, SPAN_VIEW),
+	// A view's drill-downs read again by id: a trace row or a span's Trace button opens the waterfall, a waterfall row its span.
+	Tool.make(OPEN_TRACE, {
+		description: 'The timeline of show_trace read for a trace id, drawn for the waterfall view.',
 		failure: TelemetryError,
 		parameters: TraceInput,
 		success: McpFragment
@@ -355,8 +355,8 @@ export const traceAppTools = Toolkit.make(
 		.annotate(Tool.Readonly, true)
 		.annotate(Tool.Strict, true)
 		.annotate(Tool.Meta, appOnly(WATERFALL)),
-	Tool.make('span_view', {
-		description: 'The span of trace_span for the same arguments, drawn for the span view.',
+	Tool.make(OPEN_SPAN, {
+		description: 'The span of trace_span read for a span, drawn for the span view.',
 		failure: TelemetryError,
 		parameters: SpanInput,
 		success: McpFragment
@@ -481,10 +481,33 @@ export function verdictOf(
 	})
 }
 
+// The waterfall with each span's arguments for open_span.
+const drawWaterfall = Effect.fnUntraced(function* (verdict: TraceVerdict) {
+	const opens = yield* Schema.encodeEffect(Schema.Array(Schema.fromJsonString(SpanInput)))(
+		Array.map(verdict.timeline, span =>
+			SpanInput.make({id: Option.getOrElse(span.traceId, Function.constant(verdict.id)), spanId: span.spanId})
+		)
+	)
+	return yield* renderMcp(h => waterfallView(h, verdict, opens))
+}, asTelemetryError)
+
+// The span with its trace's arguments for open_trace.
+const drawSpan = Effect.fnUntraced(function* (span: SpanDetail) {
+	const trace = yield* Schema.encodeEffect(Schema.fromJsonString(TraceInput))(TraceInput.make({id: span.traceId}))
+	return yield* renderMcp(h => spanView(h, span, trace))
+}, asTelemetryError)
+
+// search_traces' rows, each with its arguments for open_trace.
+export const drawTraces = Effect.fn('McpApp.drawTraces')(function* (answer: TracesAnswer) {
+	const opens = yield* Schema.encodeEffect(Schema.Array(Schema.fromJsonString(TraceInput)))(
+		Array.map(answer.traces, row => TraceInput.make({id: row.id}))
+	)
+	return yield* renderMcp(h => tracesView(h, Array.zip(answer.traces, opens), {more: Option.isSome(answer.nextCursor)}))
+}, asTelemetryError)
+
 export const traceAppHandlers = traceAppTools.toLayer(
 	Effect.gen(function* () {
 		const telemetry = yield* Telemetry
-		const search = yield* Search
 		function logsOf(ids: readonly TraceId[], span: SpanLocator, limit: number) {
 			return telemetry.readLogs(ids, Option.some(span), Option.none(), limit, {orphans: false})
 		}
@@ -494,7 +517,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 				Option.map(row => Tuple.make(SpanLocator.key(span), row.attributes))
 			)
 		})
-		const showTrace = Effect.fnUntraced(function* (input: TraceInput) {
+		const verdict = Effect.fnUntraced(function* (input: TraceInput) {
 			const read = yield* telemetry.readTimeline(input.id, {slowest: true})
 			const logs = yield* Option.match(read.tree.failure, {
 				onNone: () => Effect.succeed(Array.empty<DiagnosticLog>()),
@@ -547,41 +570,23 @@ export const traceAppHandlers = traceAppTools.toLayer(
 				more: Option.isSome(page.next),
 				ms: Duration.toMillis(found.value.durationMs),
 				name: diagnosticText(found.value.name),
-				offsetMs: Number.max(0, Duration.toMillis(found.value.offsetMs))
+				offsetMs: Number.max(0, Duration.toMillis(found.value.offsetMs)),
+				traceId: input.id
 			})
 		}, asTelemetryError)
 		return traceAppTools.of({
-			show_trace: showTrace,
-			span_view: Effect.fnUntraced(function* (input) {
-				const span = yield* spanDetail(input)
-				const trace = yield* Schema.encodeEffect(Schema.fromJsonString(TraceInput))(TraceInput.make({id: input.id}))
-				return yield* renderMcp(h => spanView(h, span, trace))
-			}, asTelemetryError),
+			[OPEN_SPAN]: input => Effect.flatMap(spanDetail(input), drawSpan),
+			[OPEN_TRACE]: input => Effect.flatMap(verdict(input), drawWaterfall),
+			show_trace: verdict,
+			show_trace_view: input => drawWaterfall(input.result),
 			trace_span: spanDetail,
-			trace_view: Effect.fnUntraced(function* (input) {
-				const verdict = yield* showTrace(input)
-				const opens = yield* Schema.encodeEffect(Schema.Array(Schema.fromJsonString(SpanInput)))(
-					Array.map(verdict.timeline, span =>
-						SpanInput.make({id: Option.getOrElse(span.traceId, Function.constant(verdict.id)), spanId: span.spanId})
-					)
-				)
-				return yield* renderMcp(h => waterfallView(h, verdict, opens))
-			}, asTelemetryError),
-			traces_view: Effect.fnUntraced(function* (input) {
-				const answer = yield* search.findTraces(input)
-				const opens = yield* Schema.encodeEffect(Schema.Array(Schema.fromJsonString(TraceInput)))(
-					Array.map(answer.traces, row => TraceInput.make({id: row.id}))
-				)
-				return yield* renderMcp(h =>
-					tracesView(h, Array.zip(answer.traces, opens), {more: Option.isSome(answer.nextCursor)})
-				)
-			}, asTelemetryError)
+			trace_span_view: input => drawSpan(input.result)
 		})
 	})
 )
 
 export const traceAppResource = Layer.mergeAll(
-	layerMcpView({fragment: 'traces_view', name: 'Scope traces', tool: 'search_traces', uri: TRACES}),
-	layerMcpView({fragment: 'trace_view', name: 'Trace waterfall', tool: 'show_trace', uri: WATERFALL}),
-	layerMcpView({fragment: 'span_view', name: 'Trace span', tool: 'trace_span', uri: SPAN_VIEW})
+	layerMcpView({name: 'Scope traces', tool: 'search_traces', uri: TRACES}),
+	layerMcpView({name: 'Trace waterfall', tool: 'show_trace', uri: WATERFALL}),
+	layerMcpView({name: 'Trace span', tool: 'trace_span', uri: SPAN_VIEW})
 )

@@ -3,9 +3,4 @@ import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
 export const PROFILE: AppUri = 'ui://portfolio/profile'
 
-export const profileResource = layerMcpView({
-	fragment: 'profile_view',
-	name: 'Profile',
-	tool: 'show_profile',
-	uri: PROFILE
-})
+export const profileResource = layerMcpView({name: 'Profile', tool: 'show_profile', uri: PROFILE})

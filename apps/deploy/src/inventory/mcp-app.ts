@@ -1,4 +1,5 @@
 import {Array, Function, Number, Option, Predicate, Record, String, pipe} from 'effect'
+import type {Schema} from 'effect'
 
 import {inZone} from '@deslop/components/format'
 import {Tree, TreeRow} from '@deslop/components/web/chart'
@@ -10,7 +11,6 @@ import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
 import type {HttpsExposure, Job, ManagedApp, ProcessSummary} from './contract.ts'
-import type {inventoryPage} from './page.ts'
 import {JOB_SYMBOL, markOf, symbolOf} from './screen.ts'
 
 const COLUMNS = {
@@ -23,8 +23,11 @@ const STOPPED = ['inactive', 'dead', 'exited', 'stopped']
 
 export const APPS: AppUri = 'ui://deploy/apps'
 
+// An app as list_apps answers it: the unit's fields, whatever else its page adds.
+export type AppRow = Schema.Struct.Type<typeof ManagedApp.fields>
+
 // What the machine reports for a unit, in the words and state colours the web uses.
-function appStatus(app: ManagedApp) {
+function appStatus(app: AppRow) {
 	const state = String.toLowerCase(app.state)
 	if (Option.isSome(app.failure)) return {label: 'Failed', tone: 'error'} as const
 	if (state === 'running' || state === 'active') return {label: 'Running', tone: 'healthy'} as const
@@ -75,7 +78,7 @@ function processLines(nodes: readonly ProcessSummary[], depth: number, key: stri
 	])
 }
 
-function appRow(h: WebHost, app: ManagedApp) {
+function appRow(h: WebHost, app: AppRow) {
 	const mark = markOf(app.name, Option.none())
 	const processes = Option.getOrElse(app.processes, Array.empty)
 	return TableRow(h, {key: app.id}).children(
@@ -144,7 +147,15 @@ function exposureRow(h: WebHost, site: HttpsExposure) {
 }
 
 // The page of list_apps the model received, drawn with the web's table, chips and process tree.
-export function appsView(h: WebHost, page: ReturnType<typeof inventoryPage>) {
+export function appsView(
+	h: WebHost,
+	page: {
+		readonly apps: readonly AppRow[]
+		readonly errors: Option.Option<readonly string[]>
+		readonly exposures: Option.Option<readonly HttpsExposure[]>
+		readonly jobs: Option.Option<readonly Job[]>
+	}
+) {
 	const sections = Array.filter(
 		[
 			{key: 'apps', rows: Array.map(page.apps, app => appRow(h, app)), title: 'Apps'},
@@ -194,4 +205,4 @@ export function appsView(h: WebHost, page: ReturnType<typeof inventoryPage>) {
 	]
 }
 
-export const appsResource = layerMcpView({fragment: 'apps_view', name: 'Deploy apps', tool: 'list_apps', uri: APPS})
+export const appsResource = layerMcpView({name: 'Deploy apps', tool: 'list_apps', uri: APPS})

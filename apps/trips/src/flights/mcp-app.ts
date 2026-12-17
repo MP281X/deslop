@@ -75,9 +75,4 @@ export function itineraryView(h: WebHost, summary: Summary, board: Option.Option
 	})
 }
 
-export const itineraryResource = layerMcpView({
-	fragment: 'itinerary_summary',
-	name: 'Itinerary',
-	tool: 'show_itinerary',
-	uri: ITINERARY
-})
+export const itineraryResource = layerMcpView({name: 'Itinerary', tool: 'show_itinerary', uri: ITINERARY})

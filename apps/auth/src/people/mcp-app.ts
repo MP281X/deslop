@@ -30,9 +30,6 @@ const COLUMNS = {
 
 export const PEOPLE: AppUri = 'ui://auth/people'
 
-// The app-only read the page draws first: the counts the model received, and the tap that opens the private rows.
-export const PEOPLE_SUMMARY = 'people_summary'
-
 // A person's buttons' arguments: approve, deny, ask before removing, and remove.
 export type PersonCalls = {
 	readonly approve: string
@@ -128,4 +125,4 @@ export function peopleView(
 }
 
 // The exact list_people count in T3, with private management on demand.
-export const peopleResource = layerMcpView({fragment: PEOPLE_SUMMARY, name: 'People', tool: 'list_people', uri: PEOPLE})
+export const peopleResource = layerMcpView({name: 'People', tool: 'list_people', uri: PEOPLE})

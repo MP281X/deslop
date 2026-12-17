@@ -23,7 +23,7 @@ import type {WebHost} from '@deslop/components/web/page'
 import {Chip, quantity} from '@deslop/components/web/status'
 import {Cell, Meta, Table, TableGroup, TableRow} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
-import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
+import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 
 import {
 	ChapterNumber,
@@ -74,25 +74,19 @@ export class MarkInput extends Schema.Class<MarkInput, {readonly brand: unique s
 	series: Series
 }) {}
 
+const latestChapters = Tool.make('latest_chapters', {
+	description: 'Newest manga and webcomic chapters, new counts and where to resume. Page indexes start at zero.',
+	failure: ChaptersError,
+	parameters: Tool.EmptyParams,
+	success: Schema.Struct({series: Schema.Array(SeriesLatest)})
+})
+	.annotate(Tool.Readonly, true)
+	.annotate(Tool.Strict, true)
+	.annotate(Tool.Meta, appView(LATEST))
+
 export const latestTools = Toolkit.make(
-	Tool.make('latest_chapters', {
-		description: 'Newest manga and webcomic chapters, new counts and where to resume. Page indexes start at zero.',
-		failure: ChaptersError,
-		parameters: Tool.EmptyParams,
-		success: Schema.Struct({series: Schema.Array(SeriesLatest)})
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appView(LATEST)),
-	Tool.make('latest_chapters_view', {
-		description: 'latest_chapters drawn for the latest chapters view.',
-		failure: ChaptersError,
-		parameters: Tool.EmptyParams,
-		success: McpFragment
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appOnly(LATEST)),
+	latestChapters,
+	resultView(latestChapters, LATEST),
 	Tool.make('mark_chapter', {
 		description:
 			'Mark one chapter read or unread, only when the user asks; unread forgets where reading stood, so it opens from its first page.',
@@ -229,7 +223,7 @@ export const latestToolHandlers = latestTools.toLayer(
 		const latest = Effect.map(snapshot, read => latestOf(chapterRows(read.entries, read.positions)))
 		return latestTools.of({
 			latest_chapters: () => Effect.map(latest, series => ({series})),
-			latest_chapters_view: () => Effect.flatMap(latest, series => renderMcp(h => latestView(h, series))),
+			latest_chapters_view: input => renderMcp(h => latestView(h, input.result.series)),
 			// A mark is written once, against the version it read; a commit from another reader in between is reported, not overwritten.
 			mark_chapter: Effect.fnUntraced(function* (input) {
 				const read = yield* snapshot

@@ -5,48 +5,33 @@ import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {requireAdmin, route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
-import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
+import {McpFragment, appOnly, appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 import {AuthError, AuthReason, CurrentAdmin, CurrentUser, UserId} from '@deslop/runtime/shared/auth'
 import {APPROVALS_PATH, ApprovalKeys, AdmitParams, PeopleReadError, PeopleRpcs} from '@deslop/runtime/shared/identity'
 
-import {PEOPLE, PEOPLE_SUMMARY, peopleSummary, peopleView, personCalls} from './mcp-app.ts'
+import {PEOPLE, peopleSummary, peopleView, personCalls} from './mcp-app.ts'
 import {peopleRows} from './screen.ts'
 import {pendingApprovals, People} from './server.ts'
 
 import {authResponse} from '#identity/handlers.ts'
 import {machineCaller} from '#tailnet/server.ts'
 
-// A read only the people page makes, drawn with the web's primitives; it proves an admin like every people tool.
-function pageRead<const Name extends string, Parameters extends Schema.Top>(
-	name: Name,
-	description: string,
-	parameters: Parameters
-) {
-	return Tool.make(name, {
-		dependencies: [CurrentUser],
-		description,
-		failure: Schema.Union([AuthError, PeopleReadError]),
-		parameters,
-		success: McpFragment
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Destructive, false)
-		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appOnly(PEOPLE))
-}
+const listPeople = Tool.make('list_people', {
+	dependencies: [CurrentUser],
+	description: 'Count people and waiting access requests. Only admins may open the private directory.',
+	failure: Schema.Union([AuthError, PeopleReadError]),
+	parameters: Tool.EmptyParams,
+	success: Schema.Struct({people: Schema.Natural, waiting: Schema.Natural})
+})
+	.annotate(Tool.Readonly, true)
+	.annotate(Tool.Destructive, false)
+	.annotate(Tool.Strict, true)
+	.annotate(Tool.Meta, appView(PEOPLE))
 
 export const peopleTools = Toolkit.make(
-	Tool.make('list_people', {
-		dependencies: [CurrentUser],
-		description: 'Count people and waiting access requests. Only admins may open the private directory.',
-		failure: Schema.Union([AuthError, PeopleReadError]),
-		parameters: Tool.EmptyParams,
-		success: Schema.Struct({people: Schema.Natural, waiting: Schema.Natural})
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Destructive, false)
-		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appView(PEOPLE)),
+	listPeople,
+	// The people page's first view: list_people's counts and the tap that opens the rows, which proves an admin.
+	resultView(listPeople, PEOPLE),
 	// Only the people page offers it, after the user's own tap; hiding it from the model is no permission, so it proves an admin like every people tool.
 	Tool.make('admit_person', {
 		dependencies: [CurrentUser],
@@ -58,18 +43,22 @@ export const peopleTools = Toolkit.make(
 		.annotate(Tool.Destructive, true)
 		.annotate(Tool.Strict, true)
 		.annotate(Tool.Meta, appOnly(PEOPLE)),
-	// The people page's first view: list_people's counts and the tap that opens the rows.
-	pageRead(PEOPLE_SUMMARY, 'The people page’s counts, for the people page.', Tool.EmptyParams),
-	// The people page's rows, drawn with the web's primitives; an admin's like list_people.
-	pageRead(
-		'people_rows',
-		'The people page’s rows, for the people page.',
-		Schema.Struct({
+	// The people page's rows, a read only it makes, drawn with the web's primitives; it proves an admin like every people tool.
+	Tool.make('people_rows', {
+		dependencies: [CurrentUser],
+		description: 'The people page’s rows, for the people page.',
+		failure: Schema.Union([AuthError, PeopleReadError]),
+		parameters: Schema.Struct({
 			remove: Schema.OptionFromOptionalKey(
 				UserId.annotate({description: 'The member whose removal is being confirmed.'})
 			)
-		})
-	),
+		}),
+		success: McpFragment
+	})
+		.annotate(Tool.Readonly, true)
+		.annotate(Tool.Destructive, false)
+		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appOnly(PEOPLE)),
 	Tool.make('remove_person', {
 		dependencies: [CurrentUser],
 		description:
@@ -120,7 +109,7 @@ export const peopleToolHandlers = peopleTools.toLayer(
 			}),
 			// Identity and activity are only read by the private view.
 			list_people: () => counts,
-			[PEOPLE_SUMMARY]: () => Effect.flatMap(counts, found => renderMcp(h => peopleSummary(h, found))),
+			list_people_view: input => renderMcp(h => peopleSummary(h, input.result)),
 			people_rows: input => rows(input.remove),
 			remove_person: Effect.fnUntraced(function* (input) {
 				yield* people.remove(input.id, yield* peopleAdmin)

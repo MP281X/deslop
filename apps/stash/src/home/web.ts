@@ -122,7 +122,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 							),
 							empty && Empty(h, {symbol: 'arrow.down.circle', title: 'Drop a link or photo to save it.'}),
 							...Option.match(screen.home.results, {
-								onNone: () => [saves(h, screen, 'saves', screen.home.rows)],
+								onNone: () => [saves(h, screen, 'saves', screen.home.saves())],
 								onSome: results => searchResults(h, screen, results)
 							})
 						],

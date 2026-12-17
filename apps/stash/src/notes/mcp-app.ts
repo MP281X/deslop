@@ -1,5 +1,4 @@
-import {Array, Function, Option, String} from 'effect'
-import type {DateTime} from 'effect'
+import {Array, DateTime, Function, Option, Schema, String, Struct} from 'effect'
 
 import {countFormat, dayOf} from '@deslop/components/format'
 import {Stack} from '@deslop/components/web/detail'
@@ -10,11 +9,17 @@ import {Cell, Meta, RowExternal, Table, TableRow, Text} from '@deslop/components
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
-import type {NoteItem} from './contract.ts'
-import {openTarget, sourceOf} from './shared.ts'
+import {NoteItem} from './contract.ts'
+import {sourceOf} from './shared.ts'
 import {COLUMNS} from './web.ts'
 
 export const NOTES: AppUri = 'ui://stash/notes'
+
+// A note as search_notes answers it: the link it opens and the UTC day it was saved.
+export class NoteSummary extends Schema.Class<NoteSummary, {readonly brand: unique symbol}>('stash/NoteSummary')({
+	...Struct.pick(NoteItem.json.fields, ['id', 'status', 'summary', 'tags', 'title', 'url']),
+	saved: Schema.String
+}) {}
 
 // Where a save is from: X or TikTok by name, any other site by its host.
 function sourceLabel(link: Option.Option<string>) {
@@ -30,33 +35,25 @@ function sourceLabel(link: Option.Option<string>) {
 // The page of search_notes the model received, drawn with the web's rows: each save's title opens the post, then where it is from, what Stash kept and its tags; a read still running or failed says so.
 export function notesView(
 	h: WebHost,
-	page: {readonly items: readonly NoteItem[]; readonly total: number},
-	options: {readonly now: DateTime.Utc; readonly query: string}
+	page: {readonly notes: readonly NoteSummary[]; readonly total: number},
+	now: DateTime.Utc
 ) {
-	if (Array.isReadonlyArrayEmpty(page.items)) {
-		return Empty(h, {
-			symbol: 'magnifyingglass',
-			title: String.isEmpty(String.trim(options.query))
-				? 'No notes yet'
-				: `No results for “${String.trim(options.query)}”`
-		})
-	}
+	if (Array.isReadonlyArrayEmpty(page.notes)) return Empty(h, {symbol: 'magnifyingglass', title: 'No matching notes'})
 	return [
 		Table(h, {
 			columns: [COLUMNS.name, COLUMNS.state, COLUMNS.saved],
 			key: 'notes',
 			label: 'Notes',
-			rows: Array.map(page.items, note => {
-				const link = openTarget(note)
-				const title = String.isNonEmpty(String.trim(note.title)) ? note.title : sourceLabel(link)
+			rows: Array.map(page.notes, note => {
+				const title = String.isNonEmpty(String.trim(note.title)) ? note.title : sourceLabel(note.url)
 				return TableRow(h, {key: note.id, wrap: true}).children(
 					Cell(h, COLUMNS.name, {name: true}).children(
 						Stack(h).children(
-							Option.match(link, {
+							Option.match(note.url, {
 								onNone: () => Text(h, {text: title}),
 								onSome: href => RowExternal(h, {href, label: title}).children(title)
 							}),
-							Meta(h, Array.join([sourceLabel(link), ...Array.map(note.tags, tag => `#${tag}`)], ' · ')),
+							Meta(h, Array.join([sourceLabel(note.url), ...Array.map(note.tags, tag => `#${tag}`)], ' · ')),
 							String.isNonEmpty(note.summary) && note.summary !== title && Meta(h, note.summary)
 						)
 					),
@@ -64,19 +61,20 @@ export function notesView(
 						note.status === 'organizing' && Chip(h, {label: 'Reading', tone: 'progress'}),
 						note.status === 'failed' && Chip(h, {label: 'Failed', tone: 'error'})
 					),
-					Cell(h, COLUMNS.saved).children(dayOf(note.createdAt, options.now))
+					Cell(h, COLUMNS.saved).children(
+						Option.match(DateTime.make(note.saved), {
+							onNone: () => note.saved,
+							// The day it names, in UTC, wherever the server runs.
+							onSome: day => dayOf(DateTime.makeZonedUnsafe(day, {timeZone: 'UTC'}), now)
+						})
+					)
 				)
 			})
 		}),
-		page.total > page.items.length &&
-			Meta(h, `${countFormat.format(page.items.length)} of ${countFormat.format(page.total)}`)
+		page.total > page.notes.length &&
+			Meta(h, `${countFormat.format(page.notes.length)} of ${countFormat.format(page.total)}`)
 	]
 }
 
 // The view T3 shows beside search_notes: the same page, drawn on the server from the web's primitives; a title opens its post through the host.
-export const notesResource = layerMcpView({
-	fragment: 'search_notes_view',
-	name: 'Stash notes',
-	tool: 'search_notes',
-	uri: NOTES
-})
+export const notesResource = layerMcpView({name: 'Stash notes', tool: 'search_notes', uri: NOTES})

@@ -3,7 +3,7 @@ import {Array, DateTime, Duration, Effect, Option, Schema, Struct, pipe} from 'e
 import {Tool, Toolkit} from 'effect/ai'
 
 import {clockIn, inZone, spanOf} from '@deslop/components/format'
-import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
+import {McpFragment, appOnly, appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 
 import {FlightsError, Mode} from './contract.ts'
 import type {FlightList} from './contract.ts'
@@ -41,18 +41,21 @@ export const Summary = Schema.Struct({
 	)
 })
 
+const showItinerary = Tool.make('show_itinerary', {
+	description: 'Next departure and up to eight changed legs. The page shows all upcoming connections by day.',
+	failure: FlightsError,
+	parameters: Tool.EmptyParams,
+	success: Summary
+})
+	.annotate(Tool.Readonly, true)
+	.annotate(Tool.Strict, true)
+	.annotate(Tool.Meta, appView(ITINERARY))
+
 export const itineraryTools = Toolkit.make(
-	Tool.make('show_itinerary', {
-		description: 'Next departure and up to eight changed legs. The page shows all upcoming connections by day.',
-		failure: FlightsError,
-		parameters: Tool.EmptyParams,
-		success: Summary
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appView(ITINERARY)),
+	showItinerary,
+	resultView(showItinerary, ITINERARY),
 	Tool.make('itinerary_summary', {
-		description: 'The itinerary summary, for the itinerary page.',
+		description: 'The itinerary summary read again, for the itinerary page once it hides the live legs.',
 		failure: FlightsError,
 		parameters: Tool.EmptyParams,
 		success: McpFragment
@@ -129,7 +132,7 @@ export function summaryOf(legs: readonly SummaryLeg[]) {
 export const itineraryToolHandlers = itineraryTools.toLayer(
 	Effect.gen(function* () {
 		const flights = yield* Flights
-		// The page's views read the same flights the model's summary came from.
+		// Opening or hiding the live legs reads the flights again.
 		const view = Effect.fnUntraced(function* (options: {readonly expanded: boolean}) {
 			const list = yield* flights.list
 			const now = yield* DateTime.now
@@ -140,7 +143,8 @@ export const itineraryToolHandlers = itineraryTools.toLayer(
 		return itineraryTools.of({
 			itinerary_legs: () => view({expanded: true}),
 			itinerary_summary: () => view({expanded: false}),
-			show_itinerary: () => flights.list.pipe(Effect.zipWith(DateTime.now, legsOf), Effect.map(summaryOf))
+			show_itinerary: () => flights.list.pipe(Effect.zipWith(DateTime.now, legsOf), Effect.map(summaryOf)),
+			show_itinerary_view: input => renderMcp(h => itineraryView(h, input.result, Option.none()))
 		})
 	})
 )

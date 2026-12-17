@@ -134,7 +134,7 @@ const Screen = Component.define({
 			dismissDelete: p.part((el, event: string) => el.on(event, Message.DismissDelete())),
 			// OK on the alert that says why an action failed.
 			dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissedProblem())),
-			// The home's lists are built only while the field is empty, the tags only while their view shows, and the search's only while it holds text.
+			// The home's lists are built only while the field is empty and their view shows, and the search's only while it holds text.
 			home: {
 				deleting: pipe(
 					notes,
@@ -151,8 +151,10 @@ const Screen = Component.define({
 							tags: Array.map(tagMatches(notes, query), previews)
 						})
 					: Option.none(),
-				// Every save, newest first; the web lists them whichever view the iPhone shows, its sidebar holding the tags.
-				rows: searching ? [] : Array.map(notes, note => libraryRow(note, p.props.now)),
+				// Every save, newest first, built only while its view shows.
+				rows: searching || view !== 'saves' ? [] : Array.map(notes, note => libraryRow(note, p.props.now)),
+				// Every save for the web, which lists them beside the tags in its sidebar; built only when its list draws.
+				saves: () => Array.map(notes, note => libraryRow(note, p.props.now)),
 				// Every tag over its newest pictures, the busiest first.
 				tags: searching || view !== 'tags' ? [] : Array.map(valueOf(model.tags), found => previews(found.name))
 			},

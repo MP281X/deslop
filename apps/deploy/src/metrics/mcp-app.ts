@@ -1,4 +1,4 @@
-import {Array, Function, Option, Order, String, pipe} from 'effect'
+import {Array, Duration, Function, Option, Order, pipe} from 'effect'
 
 import {durationOf, figureText, memoryFigure, percentOf} from '@deslop/components/format'
 import {Spark} from '@deslop/components/web/chart'
@@ -11,7 +11,7 @@ import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
 import type {MetricSeries} from './contract.ts'
-import type {AppSeries, ResourceHistoryInput, ResourceSummary} from './mcp.ts'
+import type {AppSeries, ResourceSummary} from './mcp.ts'
 
 const COLUMNS = {
 	cpu: {end: true, label: 'Avg CPU', width: 'max-content'},
@@ -75,15 +75,16 @@ function band(h: WebHost, options: SeriesOptions) {
 }
 
 // The read_resource_history result the model received: the machine's series as the web's resource blocks, an app's series as rows of sparks as in the web's list, else the ranked apps as a table.
-export function resourcesView(h: WebHost, summary: ResourceSummary, input: ResourceHistoryInput) {
-	const window = durationOf(input.minutes)
+export function resourcesView(h: WebHost, summary: ResourceSummary) {
+	// Its 60 slots span the window it was read over.
+	const window = durationOf(Duration.times(summary.stepSeconds, 60))
 	const memoryCapacity = Option.match(summary.now, {
 		onNone: Function.constant(0),
 		onSome: now => now.memoryTotalGiB * 1024
 	})
 	const unmatched = Empty(h, {
 		symbol: 'magnifyingglass',
-		title: Option.match(input.app, {
+		title: Option.match(summary.app, {
 			onNone: Function.constant('No readings in this window'),
 			onSome: app => `No matching apps for ${app}`
 		})
@@ -91,7 +92,7 @@ export function resourcesView(h: WebHost, summary: ResourceSummary, input: Resou
 	const ranked = Table(h, {
 		columns: [COLUMNS.name, COLUMNS.cpu, COLUMNS.memory],
 		key: 'apps',
-		label: `Apps by ${input.sort === 'cpu' ? 'CPU' : 'RAM'} · ${window}`,
+		label: `Apps by ${summary.sort === 'cpu' ? 'CPU' : 'RAM'} · ${window}`,
 		rows: Array.map(summary.apps, app =>
 			TableRow(h, {key: app.name}).children(
 				Cell(h, COLUMNS.name, {name: true}).children(Text(h, {text: app.name})),
@@ -114,7 +115,7 @@ export function resourcesView(h: WebHost, summary: ResourceSummary, input: Resou
 					Option.getOrElse(Array.empty<AppSeries>),
 					Array.match({
 						onEmpty: () =>
-							Option.isSome(Option.filter(input.app, String.isNonEmpty))
+							Option.isSome(summary.app)
 								? [unmatched]
 								: [
 										band(h, {format: percentOf, label: `CPU · ${window}`, max: 100, points: series.cpuPct}),
@@ -145,9 +146,4 @@ export function resourcesView(h: WebHost, summary: ResourceSummary, input: Resou
 	]
 }
 
-export const resourcesResource = layerMcpView({
-	fragment: 'resources_view',
-	name: 'Deploy resources',
-	tool: 'read_resource_history',
-	uri: RESOURCES
-})
+export const resourcesResource = layerMcpView({name: 'Deploy resources', tool: 'read_resource_history', uri: RESOURCES})

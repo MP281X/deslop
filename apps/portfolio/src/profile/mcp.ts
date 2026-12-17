@@ -6,7 +6,7 @@ import {Icon} from '@deslop/components/web'
 import {LinkButton} from '@deslop/components/web/controls'
 import {Prose, Section, Wrap} from '@deslop/components/web/detail'
 import type {WebHost} from '@deslop/components/web/page'
-import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
+import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 
 import {PROFILE} from './mcp-app.ts'
 import {ProfileScreen} from './shared.ts'
@@ -33,25 +33,17 @@ export class Summary extends Schema.Class<Summary, {readonly brand: unique symbo
 	})
 }
 
-export const profileTools = Toolkit.make(
-	Tool.make('show_profile', {
-		description:
-			'The public portfolio in short: name, title, summary, current role, public project links and the CV link.',
-		parameters: Tool.EmptyParams,
-		success: Summary
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appView(PROFILE)),
-	Tool.make('profile_view', {
-		description: 'show_profile drawn for the profile view.',
-		parameters: Tool.EmptyParams,
-		success: McpFragment
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appOnly(PROFILE))
-)
+const showProfile = Tool.make('show_profile', {
+	description:
+		'The public portfolio in short: name, title, summary, current role, public project links and the CV link.',
+	parameters: Tool.EmptyParams,
+	success: Summary
+})
+	.annotate(Tool.Readonly, true)
+	.annotate(Tool.Strict, true)
+	.annotate(Tool.Meta, appView(PROFILE))
+
+export const profileTools = Toolkit.make(showProfile, resultView(showProfile, PROFILE))
 
 // A link out of the view, which the host opens.
 function external(h: WebHost, link: {readonly href: string; readonly name: string}) {
@@ -83,8 +75,8 @@ export function profileView(h: WebHost, profile: Summary) {
 export const profileToolHandlers = profileTools.toLayer(
 	Effect.succeed(
 		profileTools.of({
-			profile_view: () => renderMcp(h => profileView(h, Summary.profile)),
-			show_profile: () => Effect.succeed(Summary.profile)
+			show_profile: () => Effect.succeed(Summary.profile),
+			show_profile_view: input => renderMcp(h => profileView(h, input.result))
 		})
 	)
 )
