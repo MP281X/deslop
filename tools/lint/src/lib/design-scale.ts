@@ -53,7 +53,7 @@ function firstOff(scale: readonly number[], found: readonly number[]) {
 }
 
 // A colour written out, rather than a token's name.
-function colourLiteral(value: string) {
+export function colourLiteral(value: string) {
 	return Option.isSome(
 		String.match(
 			value,
@@ -175,20 +175,6 @@ export function stylesheetFindings(css: string) {
 					Option.fromUndefinedOr(found.groups?.['property']),
 					Option.flatMap(property => {
 						const value = found.groups?.['value'] ?? ''
-						if (
-							property === 'grid-template-columns' &&
-							Option.isSome(String.match(value, /^(?:minmax\([^,]+,\s*[\d.]+fr\)|[\d.]+fr)\s+\S/u)) &&
-							pipe(
-								String.slice(css, 0, found.index),
-								String.match(RULE_HEAD),
-								Option.flatMapNullishOr(head => head.groups?.['selector']),
-								Option.exists(selector => Option.isSome(String.match(selector, /\.split(?:$|[:.\s[])/u)))
-							)
-						) {
-							return Option.some(
-								'Cap the list track in the shared split view. A fractional sidebar keeps growing with the desktop.'
-							)
-						}
 						if (property === 'color-scheme') return schemeOffRoot(String.slice(css, 0, found.index))
 						if (property === 'content' && SPOKEN_GLYPH.test(String.trim(value))) {
 							return Option.some(

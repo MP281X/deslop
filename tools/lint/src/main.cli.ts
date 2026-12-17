@@ -11,11 +11,9 @@ import {checkManifests} from '#manifests.ts'
 
 import {stylesheetFindings} from '#lib/design-scale.ts'
 
-// The one token sheet, where every colour is declared.
-const TOKENS = 'packages/components/src/web/tokens.css'
-
-// Portfolio is a public document with its own layout: its sheets keep to the shared tokens, fonts and icons.
-const CREATIVE = ['portfolio']
+// The design system's sheets, and its one token sheet, where every colour is declared.
+const SYSTEM_DIR = 'packages/components/src/web/'
+const TOKENS = `${SYSTEM_DIR}tokens.css`
 
 function nativePlacement(relative: string, name: string) {
 	const module = `src/modules/${name}-native/`
@@ -153,26 +151,39 @@ const checkAgentText = Effect.gen(function* () {
 	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
 })
 
-// Why a stylesheet may not exist: an app's look is the primitives', so a sheet named for an app restyles them.
-function appStylesheet(file: string, apps: readonly string[]) {
-	const name = Option.getOrUndefined(String.match(file, /^packages\/components\/src\/web\/(?<name>[a-z]+)[^/]*\.css$/u))
-		?.groups?.['name']
-	if (Predicate.isUndefined(name) || !Array.contains(apps, name) || Array.contains(CREATIVE, name)) return undefined
-	return `${file}: an app stylesheet restyles the primitives. Compose them from @deslop/components/web, and add a missing one to the system there.`
+// Why a stylesheet may not exist: the system is the sheets system.css imports, and an app's look is the primitives' (a creative app keeps its own sheet beside them), so any other sheet restyles them.
+function strayStylesheet(file: string, system: readonly string[]) {
+	const name = String.slice(file, SYSTEM_DIR.length)
+	if (
+		String.startsWith(file, SYSTEM_DIR) &&
+		// Portfolio is a public document with its own layout: its sheets keep to the shared tokens, fonts and icons.
+		(Array.contains(system, name) || String.startsWith(name, 'portfolio'))
+	) {
+		return undefined
+	}
+	return `${file}: a stylesheet outside the system restyles the primitives. Compose them from @deslop/components/web, and add a missing one to the system there.`
 }
 
 // Every stylesheet's sizes, weights, radii, spacing and colours sit on the design scale and the tokens, and no app has its own; a stylesheet a module writes is checked by the design-scale rule.
 const checkStyles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
-	const apps = Array.map(yield* workspaceFiles('apps/*/package.json'), file => String.split(file, '/')[1] ?? '')
+	const system = [
+		'system.css',
+		...Array.flatMap(
+			Array.fromIterable(
+				String.matchAll(yield* fs.readFileString(`${SYSTEM_DIR}system.css`), /@import '\.\/(?<name>[^']+)'/gu)
+			),
+			found => Option.toArray(Option.fromUndefinedOr(found.groups?.['name']))
+		)
+	]
 	const findings = yield* pipe(
-		yield* workspaceFiles('packages/*/src/**/*.css', 'tools/create/**/*.css'),
+		yield* workspaceFiles('apps/**/*.css', 'packages/*/src/**/*.css', 'tools/create/**/*.css'),
 		Effect.forEach(
 			Effect.fnUntraced(function* (file) {
 				if (file === TOKENS || !(yield* fs.exists(file))) return []
 				const css = yield* fs.readFileString(file)
 				return [
-					...Option.toArray(Option.fromUndefinedOr(appStylesheet(file, apps))),
+					...Option.toArray(Option.fromUndefinedOr(strayStylesheet(file, system))),
 					...Array.map(stylesheetFindings(css), finding => `${file}:${finding.line}: ${finding.message}`)
 				]
 			}),
