@@ -113,21 +113,34 @@ function keepMarks(edge, scale) {
 		mark.style.borderRadius = radius ? radius + 'px' : ''
 	}
 }
-// Scale a mock to its column. Marks are measured unscaled, where every browser reports the same boxes.
-function fit(frame) {
+// A mock's own scale in its column. Marks are measured unscaled, where every browser reports the same boxes.
+function measure(frame) {
 	const inner = frame.firstElementChild
-	if (!inner.dataset.w) return keepMarks(inner, 1)
+	if (!inner.dataset.w) return 1
 	inner.style.zoom = ''
 	inner.style.width = inner.dataset.w + 'px'
-	const scale = Math.min(
+	return Math.min(
 		1,
 		frame.clientWidth / inner.dataset.w,
 		parseFloat(getComputedStyle(frame).maxHeight) / inner.scrollHeight
 	)
+}
+function scaleTo(frame, scale) {
+	const inner = frame.firstElementChild
+	if (!inner.dataset.w) return keepMarks(inner, 1)
 	inner.style.width = scale < 1 ? inner.dataset.w + 'px' : ''
 	inner.style.setProperty('--z', scale)
 	keepMarks(inner, scale)
 	inner.style.zoom = scale
+}
+// Frames in one row share the smallest scale, so compared mocks keep their true relative size.
+function fit(frame) {
+	const cell = frame.closest('[data-row]')
+	const frames = cell
+		? [...cell.parentElement.querySelectorAll(':scope > [data-row="' + cell.dataset.row + '"] > .crop')]
+		: [frame]
+	const scale = Math.min(...frames.map(measure))
+	for (const each of frames) scaleTo(each, scale)
 }
 // Crop widths follow the viewport, and a late image can move a mark.
 function fitAll() {
@@ -199,7 +212,9 @@ function panel(title, columns, note = '', pick = '') {
 					cells
 						.map(
 							column =>
-								'<div class="cell">' +
+								'<div class="cell" data-row="' +
+								row +
+								'">' +
 								(step === null ? '<p class="own">' + text(column[row][0]) + '</p>' : '') +
 								column[row][1] +
 								'</div>'
