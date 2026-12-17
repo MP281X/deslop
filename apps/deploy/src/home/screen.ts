@@ -3,7 +3,7 @@ import {Array, DateTime, HashSet, Number, Option, Order, Predicate, Record, Sche
 import {AsyncResult} from 'effect/reactivity'
 
 import {SLOTS, momentLabel} from '@deslop/components/board'
-import {rangeLabel} from '@deslop/components/format'
+import {countOf, rangeLabel} from '@deslop/components/format'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
 import {HOUR} from '#reads'
@@ -336,4 +336,19 @@ export function inventoryHistory(item: InventoryItem, previous: Option.Option<Ap
 			})
 		)
 	)
+}
+
+// A workload's restarts in the last hour, as its row says them on the web and the iPhone.
+export function restartsLine(count: number) {
+	return count <= 0 ? undefined : `${countOf(count, 'restart', 'restarts')} in ${rangeLabel('1h')}`
+}
+
+// Whether a row says its state in words: when it isn't running as it should, and always for a job, a listener or another page's item, which have no meters to show instead.
+export function saysState(app: {
+	readonly item: {readonly kind: string}
+	readonly job: boolean
+	readonly page: string
+	readonly status: {readonly tone: string}
+}) {
+	return app.status.tone !== 'healthy' || app.job || app.page !== 'apps' || app.item.kind === 'port'
 }

@@ -42,7 +42,11 @@ function page(screen: DeployScreen, theme: Theme) {
 			choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen)
 		}
 	}
-	if (screen.page === 'machine') return {...machinePage(screen, theme), ...column} satisfies ColumnOptions<never>
+	// The Machine page is titled by the machine's hostname, as on the web.
+	if (screen.page === 'machine') {
+		const machine = machinePage(screen, theme)
+		return {...machine, ...column, title: machine.title} satisfies ColumnOptions<never>
+	}
 	return {
 		...column,
 		content: () => {

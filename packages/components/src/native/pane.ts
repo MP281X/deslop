@@ -439,7 +439,21 @@ export function linkRow<M>(
 				Modifier.cases.disabled.make({disabled: options.pending === true})
 			])
 			// The row opens, never selects: it carries no selection tag.
-			.children(row(ui, theme, {...options, action: opensMark<M>(ui, options.opens), role: 'label'}))
+			// Its state chip stays beside the mark that says where it opens.
+			.children(
+				row(ui, theme, {
+					...options,
+					action: Option.match(Option.fromUndefinedOr(options.chip), {
+						onNone: () => opensMark<M>(ui, options.opens),
+						onSome: found =>
+							ui
+								.Stack<M>()
+								.prop('spacing', 8)
+								.children(statusChip<M>(ui, theme.scheme, found.state, found.label), opensMark<M>(ui, options.opens))
+					}),
+					role: 'label'
+				})
+			)
 	)
 }
 

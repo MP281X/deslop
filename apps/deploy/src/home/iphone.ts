@@ -1,7 +1,7 @@
 import {Array, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {SLOTS} from '@deslop/components/board'
-import {percentOf, STATUS, countOf} from '@deslop/components/format'
+import {percentOf, STATUS} from '@deslop/components/format'
 import {text} from '@deslop/components/native/grouped'
 import {historyAxis, historyPlot} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
@@ -14,7 +14,17 @@ import {iphonePalettes, resourceInks, type State} from '@deslop/components/token
 
 import type {DeployScreen} from '#app'
 
-import {CAPACITY_MIDPOINT, capacityAxis, capacityBands, capacityPoints, LABEL, subtree, peakSlot} from './screen.ts'
+import {
+	CAPACITY_MIDPOINT,
+	capacityAxis,
+	capacityBands,
+	capacityPoints,
+	LABEL,
+	subtree,
+	peakSlot,
+	restartsLine,
+	saysState
+} from './screen.ts'
 import type {Series, TimelineMetric} from './screen.ts'
 
 import type {AppId} from '#inventory/contract.ts'
@@ -191,9 +201,10 @@ export function subtreeRows(screen: DeployScreen, theme: Theme, proc: ReturnType
 // A service, job or listener: a tap opens its detail, a preview opens its site. Its state shows in words only when it isn't running as it should, why under its name in the state's ink; otherwise its figures. A service with processes opens them with its own disclosure.
 function appRow(screen: DeployScreen, theme: Theme, app: App, usage: Option.Option<string>) {
 	const palette = iphonePalettes[theme.scheme]
+	// The state in words where the web says it, its own words; a job waiting for its next run says when as its value instead.
 	const chip = Option.liftPredicate(
-		{label: app.status.text, state: app.status.tone} satisfies Chip,
-		found => found.state !== 'healthy' && found.state !== 'scheduled' && found.label !== '—'
+		{label: app.trailing, state: app.status.tone} satisfies Chip,
+		found => saysState(app) && found.state !== 'scheduled' && found.label !== '—'
 	)
 	// A healthy row with a reason is a quiet warning.
 	const ink = palette[app.status.tone === 'healthy' ? 'warning' : app.status.tone]
@@ -208,7 +219,7 @@ function appRow(screen: DeployScreen, theme: Theme, app: App, usage: Option.Opti
 					onNone: () => ({subtitle: Option.getOrUndefined(usage)}),
 					// Repeated restarts are the warning the web's restart badge gives.
 					onSome: count => ({
-						subtitle: countOf(count, 'restart', 'restarts'),
+						subtitle: restartsLine(count),
 						subtitleColor: count > 1 ? palette.warning : undefined,
 						subtitleDetail: Option.getOrUndefined(Option.map(usage, figures => ` · ${figures}`))
 					})

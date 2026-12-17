@@ -180,8 +180,6 @@ export function appDetail(
 	}
 }
 
-// What a detail says when its route names a service the machine no longer has, in the web's words.
-
 // A minute uses raw observations. The same absolute slot on both ten-day
 // plots identifies one coverage-weighted process average.
 export type ProcessPick = typeof ProcessPick.Type

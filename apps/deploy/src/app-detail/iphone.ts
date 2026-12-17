@@ -26,7 +26,6 @@ function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
 function processRows(screen: DeployScreen, theme: Theme, app: NonNullable<DeployScreen['detail']>) {
 	const hour = subtree(screen.processBoard, app.item, screen, {detail: true})
 	const live = processSection(app, LIVE)
-	const palette = iphonePalettes[theme.scheme]
 	return [
 		...(app.charted && Option.isSome(screen.machine) && hour.hasChildren
 			? subtreeRows(screen, theme, hour)
@@ -41,9 +40,6 @@ function processRows(screen: DeployScreen, theme: Theme, app: NonNullable<Deploy
 						usage: process.stopped ? '' : process.value
 					})
 				)),
-		Option.getOrUndefined(
-			Option.map(live.note, name => fact<never>(system, theme, {color: palette.ink2, id: 'processes-note', name}))
-		),
 		problemRow(theme, 'processes-problem', live.problem)
 	]
 }
