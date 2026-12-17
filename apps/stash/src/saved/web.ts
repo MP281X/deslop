@@ -7,8 +7,8 @@ import {Notice} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import type {PaneOptions} from '@deslop/components/web/shell'
-import {Chip, Mark} from '@deslop/components/web/status'
-import {Cell, Meta, RowTarget, Table, TableRow} from '@deslop/components/web/table'
+import {Chip, Mark, Picture} from '@deslop/components/web/status'
+import {Cell, Matched, Meta, RowTarget, Table, TableRow} from '@deslop/components/web/table'
 import type {Target} from '@deslop/components/web/table'
 
 import type {StashScreen} from '#app'
@@ -50,7 +50,7 @@ export function opens(
 	} satisfies Target<never>
 }
 
-// A save's row: its picture or source, its title, who posted it or why its read failed, then its state with Read again, and the day it was saved. The row opens the save beside the list.
+// A save's row: its picture or source, its title, who posted it or why its read failed, each with what a search found marked, then its state with Read again, and the day it was saved. The row opens the save beside the list.
 export function entry(
 	h: WebHost,
 	screen: StashScreen,
@@ -58,15 +58,22 @@ export function entry(
 	tag: Option.Option<TagName> = Option.none()
 ) {
 	const indicator = indicatorOf(screen, note)
-	const label = String.isNonEmpty(note.byline) ? note.byline : note.mark.label
+	const byline = String.isNonEmpty(note.byline) ? note.byline : note.mark.label
+	const label = note.status === 'failed' ? note.line : byline
+	// A search's results mark what it found in each save's title and byline.
+	const found = Option.isNone(tag) && Option.isSome(screen.home.results)
 	return TableRow(h, {busy: Array.contains(screen.waiting, note.id), key: note.id}).children(
 		Cell(h, COLUMNS.name, {name: true}).children(
 			noteMark(h, screen, note),
 			RowTarget(h, opens(screen, note, tag), {
 				current: Option.exists(screen.article, shown => shown.note.id === note.id),
 				label: note.title
-			}).children(note.title),
-			Meta(h, note.status === 'failed' ? note.line : label)
+			}).children(found ? Matched(h, screen.matchText(note.title)) : note.title),
+			Meta(
+				h,
+				label,
+				Option.liftPredicate(screen.matchText(label), () => found)
+			)
 		),
 		Cell(h, COLUMNS.state).children(
 			Predicate.isNotUndefined(indicator) && Chip(h, {label: indicator.label, tone: indicator.state}),
@@ -91,11 +98,7 @@ function inline(h: WebHost, screen: StashScreen, text: string, note: ReturnType<
 		const picture = Option.getOrUndefined(run.image)
 		if (Predicate.isNotUndefined(picture)) {
 			if (screen.pictureUnavailable(picture.src)) return h.span.key(`${index}`).children(picture.alt)
-			return screen.pictureFailed(
-				h.img.key(`${index}`).attrs({...picture, decoding: 'async', loading: 'lazy', referrerpolicy: 'no-referrer'}),
-				'error',
-				picture.src
-			)
+			return screen.pictureFailed(Picture(h, picture.src, {alt: picture.alt}).key(`${index}`), 'error', picture.src)
 		}
 		const href = Option.getOrUndefined(run.href)
 		if (Predicate.isNotUndefined(href)) {

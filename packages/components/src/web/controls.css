@@ -391,6 +391,14 @@
 	object-fit: cover;
 }
 
+/* A picture at its own shape keeps it, inside the column and no taller than 320 px or 40 % of a short screen. */
+.ui-picture:not([height]) {
+	align-self: flex-start;
+	width: auto;
+	max-height: min(40dvh, 320px);
+	background: none;
+}
+
 /* Menus: a raised list over the page, its destructive commands after a separator. */
 .ui-menu {
 	box-sizing: border-box;

@@ -39,7 +39,7 @@ function cover(h: WebHost, screen: OpmScreen, chapter: ChapterRow) {
 	if (Predicate.isUndefined(src) || String.isEmpty(src) || HashSet.has(screen.failedArt, src)) {
 		return Mark(h, {symbol: SERIES_GLYPHS[chapter.series]}).key(`none:${chapter.data.id}`)
 	}
-	return screen.coverFailed(Picture(h, src, {height: 28, width: 20}), 'error', chapter.identity, src)
+	return screen.coverFailed(Picture(h, src, {size: {height: 28, width: 20}}), 'error', chapter.identity, src)
 }
 
 // A release is highlighted only while new; a part-read chapter shows how far, and a read one says so quietly.

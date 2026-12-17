@@ -13,7 +13,7 @@ import type {WebHost} from '@deslop/components/web/page'
 import {Shell} from '@deslop/components/web/shell'
 import type {NavPage} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
-import {Cell, RowTarget, Table, TableGroup, TableRow} from '@deslop/components/web/table'
+import {Cell, Matched, RowTarget, Table, TableGroup, TableRow} from '@deslop/components/web/table'
 
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
@@ -21,7 +21,7 @@ import {StashRoute} from '#reads'
 import {Message, tagRowId} from './screen.ts'
 
 import type {TagName} from '#notes/contract.ts'
-import {COLUMNS} from '#notes/web.ts'
+import {COLUMNS, image} from '#notes/web.ts'
 import {detail} from '#rules/web.ts'
 import {TRACKS, article, entry, saves} from '#saved/web.ts'
 
@@ -59,8 +59,8 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 									RowTarget(
 										h,
 										{href: tagHref(screen, found.tag), open: link => screen.openTag(link, ROW_OPEN, found.tag)},
-										{current: chosen(screen, found.tag)}
-									).children(found.tag)
+										{current: chosen(screen, found.tag), label: found.tag}
+									).children(Matched(h, screen.matchText(found.tag)))
 								)
 							)
 						),
@@ -176,7 +176,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					retry: screen.retry,
 					wide: true
 				}),
-				// Delete's question over the page; closed, it stays drawn so it can fade out.
+				// Delete's question over the page, over the save's picture so the right one goes; closed, it stays drawn so it can fade out.
 				Dialog(
 					h,
 					Option.match(screen.home.deleting, {
@@ -195,7 +195,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 									screen.dismissDelete(Button(h), 'click').children('Cancel'),
 									screen.confirmDelete(Button(h, {variant: 'danger'}), 'click', note.id).children('Delete')
 								],
-								body: h.p.children('This permanently deletes the original from Stash.'),
+								body: [image(h, screen, note), h.p.children('This permanently deletes the original from Stash.')],
 								dismiss: screen.dismissDelete,
 								label: `Delete ${note.title}?`,
 								open: true,

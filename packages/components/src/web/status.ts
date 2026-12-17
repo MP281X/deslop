@@ -119,17 +119,25 @@ export function Avatar<M>(h: Html.H<M>, options: {readonly initial: string; read
 		)
 }
 
-// A picture at its own size, such as a cover or a page.
-export function Picture<M>(h: Html.H<M>, source: string, options: {readonly height: number; readonly width: number}) {
+// A picture at the size it is given, such as a chapter's cover; without one, at its own shape no wider than its column and no taller than 320 px, such as a saved post's picture.
+export function Picture<M>(
+	h: Html.H<M>,
+	source: string,
+	options: {
+		readonly alt?: string | undefined
+		readonly size?: {readonly height: number; readonly width: number} | undefined
+	} = {}
+) {
 	return h.img
 		.key(source)
 		.class('ui-picture')
 		.attrs({
-			alt: '',
-			height: String.String(options.height),
+			alt: options.alt ?? '',
+			decoding: 'async',
+			height: Predicate.isUndefined(options.size) ? undefined : String.String(options.size.height),
 			loading: 'lazy',
 			referrerpolicy: 'no-referrer',
 			src: source,
-			width: String.String(options.width)
+			width: Predicate.isUndefined(options.size) ? undefined : String.String(options.size.width)
 		})
 }

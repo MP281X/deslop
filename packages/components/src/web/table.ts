@@ -202,7 +202,20 @@ export function Text<M>(h: Html.H<M>, options: TextOptions) {
 		)
 }
 
-// The quiet words after a name, such as where it runs.
-export function Meta<M>(h: Html.H<M>, text: string) {
-	return h.span.class('ui-meta').attr('title', text).children(text)
+// Text split into the runs a search found and the rest, such as a save's title under its query.
+export type Runs = readonly {readonly match: boolean; readonly text: string}[]
+
+// The runs a search found, marked in the attention colour inside the words they belong to.
+export function Matched<M>(h: Html.H<M>, runs: Runs) {
+	return Array.map(runs, (run, index) =>
+		run.match ? h.mark.key(`${index}`).class('ui-match').children(run.text) : run.text
+	)
+}
+
+// The quiet words after a name, such as where it runs, with what a search found in them marked.
+export function Meta<M>(h: Html.H<M>, text: string, runs: Option.Option<Runs> = Option.none()) {
+	return h.span
+		.class('ui-meta')
+		.attr('title', text)
+		.children(Option.match(runs, {onNone: () => text, onSome: found => Matched(h, found)}))
 }

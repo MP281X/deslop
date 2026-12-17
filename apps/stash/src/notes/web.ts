@@ -1,7 +1,7 @@
 import {Option, Predicate} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
-import {Mark} from '@deslop/components/web/status'
+import {Mark, Picture} from '@deslop/components/web/status'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {StashScreen} from '#app'
@@ -32,15 +32,9 @@ export function noteMark(h: WebHost, screen: StashScreen, note: ReturnType<typeo
 	})
 }
 
-// A save's picture at its own size, such as the cover over its page; one that fails gives way to the next the save keeps.
+// A save's picture at its own shape, no taller than 320 px, such as the cover over its page or the one Delete asks about; one that fails gives way to the next the save keeps.
 export function image(h: WebHost, screen: StashScreen, note: ReturnType<typeof noteRow>, alt = '') {
 	return Option.getOrUndefined(
-		Option.map(screen.picture(note), src =>
-			screen.pictureFailed(
-				h.img.key(src).attrs({alt, decoding: 'async', loading: 'lazy', referrerpolicy: 'no-referrer', src}),
-				'error',
-				src
-			)
-		)
+		Option.map(screen.picture(note), src => screen.pictureFailed(Picture(h, src, {alt}), 'error', src))
 	)
 }
