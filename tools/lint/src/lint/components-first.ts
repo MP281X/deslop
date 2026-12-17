@@ -16,9 +16,6 @@ const HELPER = ['id', 'isRunning', 'lazy', 'props']
 // The view helper's type, as a web view names it.
 const HOST_TYPES = ['H', 'WebHost', 'WebVocabulary']
 
-// Portfolio's public document lays itself out; its MCP views compose the primitives like every other app's.
-const DOCUMENT = /\/apps\/portfolio\/src\/[^/]+\/view\.ts$/u
-
 // A type naming the view helper, such as WebHost or Html.H<M>.
 function hostType(type: ESTree.TSType) {
 	if (type.type !== 'TSTypeReference') return false
@@ -41,15 +38,14 @@ function viewHelper(context: Context, node: ESTree.IdentifierReference) {
 	)
 }
 
-// A view file of an app or the app template, outside the iPhone, the tests and portfolio's public document.
+// A view file of an app or the app template, outside the iPhone and the tests. A page that truly lays itself out, such as Portfolio's printable CV, says why on each line that builds an element.
 function appView(filename: string) {
 	const file = appSource(filename)
 	return (
 		Predicate.isNotUndefined(file) &&
 		!String.startsWith(file, 'src/iphone/') &&
 		!String.endsWith(file, '/iphone.ts') &&
-		!String.endsWith(file, '.test.ts') &&
-		!DOCUMENT.test(String.replaceAll(filename, '\\', '/'))
+		!String.endsWith(file, '.test.ts')
 	)
 }
 
@@ -59,7 +55,8 @@ export const componentsFirst = defineRule({
 		return {
 			MemberExpression: node => {
 				if (node.object.type !== 'Identifier' || !viewHelper(context, node.object)) return
-				if (Option.exists(memberName(node), name => !Array.contains(HELPER, name))) {
+				// A computed name, such as `h[tag]`, can be any element.
+				if (!Option.exists(memberName(node), name => Array.contains(HELPER, name))) {
 					context.report({message: MESSAGE, node})
 				}
 			},
@@ -93,7 +90,10 @@ export function ask(h: {readonly id: (name: string) => string}, note: string) { 
 					},
 					{
 						'apps/portfolio/src/cv/view.ts': `import type {WebHost} from '@deslop/components/web/page'
-export function title(draw: WebHost) { return [draw.h1, draw.span] }`
+export function title(draw: WebHost) {
+	// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
+	return [draw.h1, draw.span]
+}`
 					},
 					{
 						'apps/stash/src/home/iphone.ts': `declare const h: {readonly text: (text: string) => object}
@@ -132,6 +132,14 @@ export function quote(h: WebHost) { const {blockquote} = h; return blockquote }`
 					{
 						'apps/scope/src/workspace/web.ts': `import type {WebVocabulary} from '@deslop/components/web/page'
 export function frame(elements: WebVocabulary) { return elements.div }`
+					},
+					{
+						'apps/portfolio/src/cv/view.ts': `import type {WebHost} from '@deslop/components/web/page'
+export function title(draw: WebHost) { return [draw.h1, draw.span] }`
+					},
+					{
+						'apps/stash/src/saved/web.ts': `import type {WebHost} from '@deslop/components/web/page'
+export function any(h: WebHost, tag: 'p' | 'blockquote') { return h[tag] }`
 					}
 				]
 			}

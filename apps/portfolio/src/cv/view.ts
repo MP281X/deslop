@@ -10,10 +10,12 @@ import {CvScreen} from './screen.ts'
 import {ProfileIcon} from '#profile/view.ts'
 
 function WebLink(h: WebHost<'Print'>, contact: {href: string; value: string}) {
+	// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 	return h.a.attr('href', contact.href).children(contact.value)
 }
 
 function WebSection(h: WebHost<'Print'>, title: string, body: View.Input<'Print'>) {
+	// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 	return h.section.children(h.h2.children(title), body)
 }
 
@@ -28,15 +30,21 @@ function Entry(
 		title: string
 	}
 ) {
+	// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 	return h.div
 		.key(input.title)
 		.class('cv-entry')
 		.children(
+			// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 			h.div.children(
+				// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 				h.h3.children(
+					// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 					h.strong.children(input.title),
+					// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 					Array.map(input.details, detail => h.span.key(detail).children(` · ${detail}`))
 				),
+				// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 				h.span.class(input.period === true && 'cv-number').children(input.aside)
 			),
 			input.body
@@ -44,26 +52,34 @@ function Entry(
 }
 
 export function WebCv(h: WebHost<'Print'>) {
+	// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 	return h.main
 		.attrs({tabindex: '0'})
 		.class('portfolio-cv')
 		.children(
+			// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 			h.header.class('portfolio-cv-bar').children(
 				// The whole bar's height is the link's target.
+				// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 				h.a.attr('href', CvScreen.homePath).children('← Portfolio'),
+				// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 				h.button
 					.attrs({'aria-label': 'Print or save as PDF', type: 'button'})
 					.on('click', 'Print')
 					.children(ProfileIcon(h, 'printer'), 'Print')
 			),
+			// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 			h.article.attr('lang', 'en').children(
+				// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 				h.header.children(
+					// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 					h
 						// Draw the grid as lines so PDF viewers cannot drop background tiles.
 						.el('svg')
 						.attrs({'aria-hidden': 'true', class: 'cv-grid'})
 						.children(
 							Array.makeBy(31, column =>
+								// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 								h
 									.el('line')
 									.key(`column-${column}`)
@@ -76,6 +92,7 @@ export function WebCv(h: WebHost<'Print'>) {
 									})
 							),
 							Array.makeBy(11, line =>
+								// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 								h
 									.el('line')
 									.key(`row-${line}`)
@@ -88,33 +105,42 @@ export function WebCv(h: WebHost<'Print'>) {
 									})
 							)
 						),
+					// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 					h.h1.children(`${CvScreen.profile.firstName} `, h.span.children(CvScreen.profile.lastName)),
-					h.div
-						.class('cv-intro')
-						.children(
-							h.div.children(h.p.class('cv-role').children(CvScreen.profile.title), h.p.children(CvScreen.summary)),
-							h.address.children(
-								`${CvScreen.profile.location} · `,
-								h.span.class('cv-number').children(WebLink(h, CvScreen.contacts.phone)),
-								h.br,
-								WebLink(h, CvScreen.contacts.email),
-								' · ',
-								WebLink(h, CvScreen.contacts.github),
-								h.br,
-								'PEC ',
-								WebLink(h, CvScreen.contacts.pec),
-								h.br,
-								WebLink(h, CvScreen.website),
-								' · VAT ',
-								h.span.class('cv-number').children(CvScreen.profile.vat)
-							)
+					// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
+					h.div.class('cv-intro').children(
+						// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
+						h.div.children(h.p.class('cv-role').children(CvScreen.profile.title), h.p.children(CvScreen.summary)),
+						// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
+						h.address.children(
+							`${CvScreen.profile.location} · `,
+							// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
+							h.span.class('cv-number').children(WebLink(h, CvScreen.contacts.phone)),
+							// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
+							h.br,
+							WebLink(h, CvScreen.contacts.email),
+							' · ',
+							WebLink(h, CvScreen.contacts.github),
+							// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
+							h.br,
+							'PEC ',
+							WebLink(h, CvScreen.contacts.pec),
+							// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
+							h.br,
+							WebLink(h, CvScreen.website),
+							' · VAT ',
+							// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
+							h.span.class('cv-number').children(CvScreen.profile.vat)
 						)
+					)
 				),
 				WebSection(
 					h,
 					'Technical Skills',
+					// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 					h.dl.children(
 						Array.map(CvScreen.skills, skill =>
+							// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 							h.div.key(skill.area).children(h.dt.children(`${skill.area}:`), h.dd.children(skill.items))
 						)
 					)
@@ -122,36 +148,37 @@ export function WebCv(h: WebHost<'Print'>) {
 				WebSection(
 					h,
 					'Work Experience',
-					h.div
-						.class('cv-entries')
-						.children(
-							Array.map(CvScreen.experience, job =>
-								Entry(h, {
-									...job,
-									body: h.ul.children(Array.map(job.highlights, item => h.li.key(item).children(item))),
-									period: true
-								})
-							)
+					// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
+					h.div.class('cv-entries').children(
+						Array.map(CvScreen.experience, job =>
+							Entry(h, {
+								...job,
+								// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
+								body: h.ul.children(Array.map(job.highlights, item => h.li.key(item).children(item))),
+								period: true
+							})
 						)
+					)
 				),
 				WebSection(
 					h,
 					'Projects',
-					h.div
-						.class('cv-entries')
-						.children(
-							Array.map(CvScreen.projects, project =>
-								Entry(h, {
-									aside: WebLink(h, project.repository),
-									body: h.p.children(project.description),
-									details: project.details,
-									title: project.title
-								})
-							)
+					// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
+					h.div.class('cv-entries').children(
+						Array.map(CvScreen.projects, project =>
+							Entry(h, {
+								aside: WebLink(h, project.repository),
+								// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
+								body: h.p.children(project.description),
+								details: project.details,
+								title: project.title
+							})
 						)
+					)
 				),
 				WebSection(h, 'Education & Languages', [
 					...Array.map(CvScreen.education, entry => Entry(h, {...entry, period: true})),
+					// oxlint-disable-next-line @deslop/lint/components-first -- the printable CV lays out its own text so ATS parsers read it in order
 					h.p.children(h.strong.children('Languages:'), ' ', CvScreen.languages)
 				])
 			)

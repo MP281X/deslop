@@ -98,12 +98,17 @@ const Roster = Mount.make('Portfolio/Roster', {}, (root: HTMLElement) =>
 
 function Footer<M>(h: WebHost<M>, roster: PresenceModel['roster'], color: PresenceModel['color']) {
 	const visitors = Option.getOrUndefined(AsyncResult.value(roster))
+	// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 	const legal = h.span
 		.class('portfolio-legal')
+		// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 		.children(h.span.children(LEGAL_LINE), h.span.children(LEGAL_LINE_NARROW))
 	if (Predicate.isUndefined(visitors)) {
+		// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 		return h.footer.children(
+			// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 			h.div.children(
+				// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 				h.span
 					.class('portfolio-status')
 					.children(AsyncResult.isFailure(roster) ? 'presence unavailable' : 'presence connecting'),
@@ -111,24 +116,31 @@ function Footer<M>(h: WebHost<M>, roster: PresenceModel['roster'], color: Presen
 			)
 		)
 	}
+	// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 	return h.footer.children(
+		// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 		h.div.children(
+			// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 			h.div
 				.class('portfolio-presence')
 				.onMount(Roster({}))
 				.children(
+					// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 					h.button
 						.attrs({'aria-controls': 'portfolio-roster', 'aria-expanded': 'false', type: 'button'})
 						.style({'--identity-color': color})
 						.children(
+							// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 							h.span.children(countFormat.format(visitors.length)),
 							` ${nounOf(visitors.length, 'visitor', 'visitors')}`
 						),
+					// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 					h.ul
 						.id('portfolio-roster')
 						.attrs({'aria-label': 'Visitors', hidden: '', tabindex: '0'})
 						.children(
 							Array.map(visitors, person =>
+								// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 								h.li.key(person.id).style({'--cursor-color': person.color}).children(Arrow(h), Name(h, person))
 							)
 						)
@@ -155,6 +167,7 @@ export function ProfilePage(
 				SceneChanged: ($, message) => $.evolve({scene: message.scene})
 			},
 			view: (h, model) =>
+				// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 				h.main
 					.id('portfolio-page')
 					.attrs({'aria-label': 'Portfolio', tabindex: '0'})
@@ -166,6 +179,7 @@ export function ProfilePage(
 						Option.match(model.cursor, {
 							onNone: Function.constUndefined,
 							onSome: cursor =>
+								// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 								h.div
 									.class('portfolio-pointer')
 									.children(

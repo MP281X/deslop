@@ -35,11 +35,13 @@ export function ProfileIcon<M>(h: WebHost<M>, name: IconName, size = 16) {
 }
 
 function Section<M>(h: WebHost<M>, title: string, body: View.Input<M>) {
+	// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 	return h.section.children(h.h2.children(title), body)
 }
 
 // A heading's details follow its title after a space, so assistive technology reads them apart.
 function Heading<M>(h: WebHost<M>, title: string, details: string) {
+	// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 	return h.h3.children(title, ' ', h.span.children(details))
 }
 
@@ -48,15 +50,17 @@ function Entry<M>(
 	h: WebHost<M>,
 	options: {readonly body: View.Input<M>; readonly key: string; readonly line: string; readonly name: string}
 ) {
-	return h.details
-		.key(options.key)
-		.children(
-			h.summary.children(
-				Heading(h, options.name, options.line),
-				h.span.class('portfolio-caret').children(ProfileIcon(h, 'caretDown'))
-			),
-			h.div.children(options.body)
-		)
+	// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
+	return h.details.key(options.key).children(
+		// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
+		h.summary.children(
+			Heading(h, options.name, options.line),
+			// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
+			h.span.class('portfolio-caret').children(ProfileIcon(h, 'caretDown'))
+		),
+		// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
+		h.div.children(options.body)
+	)
 }
 
 export function ReadingSections<M>(h: WebHost<M>) {
@@ -66,6 +70,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 				h,
 				'contact',
 				Array.map(ProfileScreen.contactRows, item =>
+					// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 					h.a
 						.key(item.label)
 						.attrs({
@@ -75,27 +80,30 @@ export function ReadingSections<M>(h: WebHost<M>) {
 							...(String.startsWith(item.href, 'https://') ? {rel: 'noopener noreferrer', target: '_blank'} : {})
 						})
 						.class('portfolio-contact')
+						// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 						.children(ProfileIcon(h, item.icon), h.span.children(item.label), h.span.children(item.value))
 				)
 			),
 		education: () =>
 			Section(h, 'education and languages', [
 				...Array.map(ProfileScreen.education, entry =>
+					// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 					h.div
 						.key(entry.title)
 						.class('portfolio-education')
 						.children(
 							Heading(h, entry.title, Array.join(entry.details, ' · ')),
+							// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 							h.span.class('portfolio-period').children(entry.period)
 						)
 				),
-				h.div
-					.class('portfolio-languages')
-					.children(
-						Array.map(ProfileScreen.languages, lang =>
-							h.span.key(lang.language).children(h.span.children(lang.language), h.span.children(lang.level))
-						)
+				// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
+				h.div.class('portfolio-languages').children(
+					Array.map(ProfileScreen.languages, lang =>
+						// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
+						h.span.key(lang.language).children(h.span.children(lang.language), h.span.children(lang.level))
 					)
+				)
 			]),
 		// Each job is a row naming the company and role; it opens in place to its period and what was done there.
 		experience: () =>
@@ -105,7 +113,9 @@ export function ReadingSections<M>(h: WebHost<M>) {
 				Array.map(ProfileScreen.experience, job =>
 					Entry(h, {
 						body: [
+							// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 							h.p.class('portfolio-period').children(job.period),
+							// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 							h.ul.children(Array.map(job.highlights, highlight => h.li.key(highlight).children(highlight)))
 						],
 						key: job.company,
@@ -115,11 +125,17 @@ export function ReadingSections<M>(h: WebHost<M>) {
 				)
 			),
 		profile: () =>
+			// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 			h.header.children(
+				// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 				h.h1.children(ProfileScreen.name, ReadStatus(h, {})),
+				// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 				h.span.class('portfolio-title').children(ProfileScreen.profile.title),
+				// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 				h.p.children(ProfileScreen.summary),
+				// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 				h.p.children(ProfileScreen.profile.location),
+				// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 				h.nav
 					.class('portfolio-quick')
 					.attr('aria-label', 'Contact')
@@ -127,6 +143,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 						Array.map(
 							[...ProfileScreen.quickContacts, {href: ProfileScreen.cvPath, icon: 'fileText', label: 'CV'} as const],
 							contact =>
+								// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 								h.a
 									.key(contact.label)
 									.attrs({
@@ -147,8 +164,11 @@ export function ReadingSections<M>(h: WebHost<M>) {
 				Array.map(ProfileScreen.projects, project =>
 					Entry(h, {
 						body: [
+							// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 							h.p.children(project.description),
+							// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 							h.p.class('portfolio-period').children(project.stack),
+							// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 							h.a
 								.class('portfolio-source')
 								.attrs({href: project.href, rel: 'noopener noreferrer', target: '_blank'})
@@ -165,12 +185,15 @@ export function ReadingSections<M>(h: WebHost<M>) {
 				h,
 				'skills',
 				Array.map(ProfileScreen.skills, skill =>
+					// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 					h.div
 						.key(skill.area)
 						.class('portfolio-skill')
+						// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 						.children(h.h3.children(ProfileIcon(h, skill.icon), skill.area), h.p.children(skill.items))
 				)
 			)
 	} satisfies Record<SectionName, () => View.Input<M>>
+	// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 	return h.div.class('portfolio-column').children(Array.map(SectionName.literals, name => sections[name]()))
 }
