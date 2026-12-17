@@ -50,7 +50,7 @@ export function keyDetail(h: WebHost, screen: ListedScreen, row: FixedKeyRow) {
 		content: () =>
 			Block(h, {key: 'facts', label: 'Details'}).children(
 				Facts(h, 'facts', [
-					{label: 'Key', value: Text(h, {text: row.masked})},
+					...(row.saved ? [{label: 'Key', value: Text(h, {text: row.masked})}] : []),
 					{label: 'Status', value: Option.getOrElse(row.problem, () => (row.saved ? 'Saved' : 'Not set'))}
 				])
 			),
@@ -66,7 +66,6 @@ export function keyDetail(h: WebHost, screen: ListedScreen, row: FixedKeyRow) {
 			.children(row.saved ? 'Replace' : 'Add'),
 		lead: Mark(h, {brand: row.provider}),
 		read: READY,
-		status: Option.getOrUndefined(Option.map(row.problem, text => Chip(h, {label: text, tone: 'error'}))),
 		title: row.name
 	} satisfies PaneOptions<never>
 }
