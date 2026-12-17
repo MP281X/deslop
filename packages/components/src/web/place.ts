@@ -113,7 +113,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 			const prior = pane === state.pane || pane.getAttribute('data-pane') === 'list' ? focused.get(pane) : undefined
 			Option.map(Option.fromNullishOr(prior?.isConnected === true ? prior : fallback(pane)), focusStop)
 		}
-		function restore(options: {next?: () => Option.Option<HTMLElement>; removed?: HTMLButtonElement} = {}) {
+		function restore(options: {next?: () => Option.Option<HTMLElement>; removed?: HTMLElement} = {}) {
 			cancelAnimationFrame(state.frame)
 			state.frame = requestAnimationFrame(() => {
 				if (
@@ -185,12 +185,18 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 				restore()
 			}
 		})
-		// Removing a focused retry button can leave focus on the document without resizing a pane.
+		// Removing the focused control leaves focus on the document without resizing a pane: a row's answer takes its button, and a run opened in the detail, such as a Scope trace from its runs, replaces the link that opened it.
 		function focusOut(event: FocusEvent) {
-			if (event.target instanceof HTMLButtonElement && Predicate.isNull(event.relatedTarget)) {
-				const row = event.target.closest('[role="listitem"]')
-				restore({next: Predicate.isNull(row) ? Option.none : rowAfter(row), removed: event.target})
-			}
+			if (!(event.target instanceof HTMLElement) || Predicate.isNotNull(event.relatedTarget)) return
+			restore({
+				next: Option.match(
+					Option.fromNullishOr(
+						event.target instanceof HTMLButtonElement ? event.target.closest('[role="listitem"]') : undefined
+					),
+					{onNone: () => Option.none, onSome: rowAfter}
+				),
+				removed: event.target
+			})
 		}
 		for (const pane of node.querySelectorAll(':scope > [data-pane]')) resized.observe(pane)
 		node.addEventListener('scroll', scrolled, {capture: true, passive: true})
