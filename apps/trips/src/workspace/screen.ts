@@ -159,6 +159,24 @@ export function shownWithout(model: Parameters<typeof shownBoard>[0] & {readonly
 	}
 }
 
+// A failed delete's message: a delete queued behind one that failed can fail too, so one message names every failed leg and each distinct reason.
+export function failedDelete(dialog: Model['dialog'], name: string, reason: string) {
+	const earlier = Option.filter(dialog, Dialog.isAnyOf(['Failure']))
+	const failed = pipe(
+		earlier,
+		Option.match({onNone: Array.empty<string>, onSome: Struct.get('failed')}),
+		Array.append(name)
+	)
+	return Dialog.cases.Failure.make({
+		failed,
+		text: Option.match(earlier, {
+			onNone: () => reason,
+			onSome: found => (String.includes(found.text, reason) ? found.text : `${found.text} ${reason}`)
+		}),
+		title: `Couldn’t Delete ${listFormat.format(failed)}`
+	})
+}
+
 export const definition = Component.define({
 	message: Message,
 	model: Model,
@@ -289,30 +307,12 @@ export const update = {
 					removing: message.saved && listed ? $.model.removing : removing,
 					writes: message.saved ? Writes.after($.model.writes, 'success') : $.model.writes
 				}),
-			onSome: error => {
-				// A delete queued behind one that failed can fail too: one message names both legs and every reason.
-				const earlier = Option.filter($.model.dialog, Dialog.isAnyOf(['Failure']))
-				const failed = pipe(
-					earlier,
-					Option.match({onNone: Array.empty<string>, onSome: Struct.get('failed')}),
-					Array.append(message.name)
-				)
-				const reason = writeProblem(error)
-				return $.evolve({
-					dialog: Option.some(
-						Dialog.cases.Failure.make({
-							failed,
-							text: Option.match(earlier, {
-								onNone: () => reason,
-								onSome: found => (String.includes(found.text, reason) ? found.text : `${found.text} ${reason}`)
-							}),
-							title: `Couldn’t Delete ${listFormat.format(failed)}`
-						})
-					),
+			onSome: error =>
+				$.evolve({
+					dialog: Option.some(failedDelete($.model.dialog, message.name, writeProblem(error))),
 					removing,
 					writes: Writes.after($.model.writes, 'error')
 				})
-			}
 		})
 	},
 	DetailVisible: ($, message) => $.evolve({detailVisible: message.visible}),
