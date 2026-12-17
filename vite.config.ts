@@ -199,31 +199,11 @@ export default defineConfig({
 				}
 			},
 			{
+				// Every module that builds a view, on the web, the iPhone or in an MCP App, keeps no module-level cache.
 				files: [
-					'apps/*/src/**/iphone.ts',
-					'apps/*/src/iphone/**/*.ts',
-					'tools/create/app/template/src/**/iphone.ts',
-					'tools/create/app/template/src/iphone/**/*.ts'
+					'apps/*/src/*/{iphone,mcp,mcp-app,view,web}.ts',
+					'tools/create/app/template/src/*/{iphone,mcp,mcp-app,view,web}.ts'
 				],
-				rules: {
-					'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX, ORIGIN_SYNTAX, ACCOUNT_SYNTAX, ...WORDING_SYNTAX]
-				}
-			},
-			{
-				files: ['apps/*/src/*/{iphone,web}.ts', 'tools/create/app/template/src/*/{iphone,web}.ts'],
-				rules: {
-					'@deslop/lint/no-restricted-syntax': [
-						...RESTRICTED_SYNTAX,
-						ACCOUNT_SYNTAX,
-						ORIGIN_SYNTAX,
-						VIEW_CACHE_SYNTAX,
-						...WORDING_SYNTAX
-					]
-				}
-			},
-			{
-				// Every module that builds a web or MCP view keeps no module-level cache and words things alike.
-				files: ['apps/*/src/*/{mcp,mcp-app,view,web}.ts', 'tools/create/app/template/src/*/{mcp,mcp-app,view,web}.ts'],
 				rules: {
 					'@deslop/lint/no-restricted-syntax': [
 						...RESTRICTED_SYNTAX,
