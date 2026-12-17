@@ -6,7 +6,7 @@ import {Icon} from '@deslop/components/web'
 import {Timeline, Stop} from '@deslop/components/web/chart'
 import type {StopPlaceOptions} from '@deslop/components/web/chart'
 import {Button, IconButton, SegmentButton, Segmented} from '@deslop/components/web/controls'
-import {Wrap} from '@deslop/components/web/detail'
+import {Block, BlockLabel, Wrap} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -155,6 +155,23 @@ export function dayTimeline(
 	)
 }
 
+// A travel day's whole rail in its own block, as the open day shows it; among several days, titled as the list titles its group.
+export function dayBlock(
+	h: WebHost,
+	day: {readonly id: string; readonly legs: readonly Leg[]},
+	options: {
+		readonly expanded?: readonly string[]
+		readonly onDelete?: TripsScreen['legAction']
+		readonly onToggleStops?: TripsScreen['toggleStops']
+		readonly title?: string
+	} = {}
+) {
+	return Block(h, {key: `day:${day.id}`, label: options.title}).children(
+		Predicate.isNotUndefined(options.title) && BlockLabel(h, {label: options.title}),
+		dayTimeline(h, day.legs, options)
+	)
+}
+
 function legRow(h: WebHost, leg: Leg, screen: TripsScreen) {
 	const card = cardOf(leg)
 	const timeTone = leg.state.state === 'error' ? 'error' : undefined
@@ -203,12 +220,24 @@ export function tripFilters(h: WebHost, flights: Itinerary, screen: TripsScreen)
 	)
 }
 
+// What the list says with no leg to show: no trips saved at all, or none coming.
+export function noTrips(h: WebHost, flights: Pick<Itinerary, 'count'>) {
+	return flights.count === 0
+		? Empty(h, {...TRIPS_WORDS.noTrips, symbol: 'ticket'})
+		: Empty(h, {symbol: 'ticket', title: noneOf('upcoming trips')})
+}
+
+// Every coming travel day's rail, each titled as the list titles its group, or the list's own line when nothing is coming.
+export function upcomingDays(h: WebHost, flights: Itinerary) {
+	return Array.match(flights.upcoming, {
+		onEmpty: () => noTrips(h, flights),
+		onNonEmpty: days => Array.map(days, day => dayBlock(h, day, {title: PLACE_WORDS.day(day)}))
+	})
+}
+
 export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
-	if (flights.count === 0) {
-		return Empty(h, {...TRIPS_WORDS.noTrips, symbol: 'ticket'})
-	}
 	const days = screen.pastOpen && Array.isReadonlyArrayNonEmpty(flights.past) ? flights.past : flights.upcoming
-	if (Array.isReadonlyArrayEmpty(days)) return Empty(h, {symbol: 'ticket', title: noneOf('upcoming trips')})
+	if (flights.count === 0 || Array.isReadonlyArrayEmpty(days)) return noTrips(h, flights)
 	return Table(h, {
 		columns: [ROUTE, TIME, GATE, STATUS],
 		groups: Array.map(days, day =>

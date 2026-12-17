@@ -8,7 +8,8 @@ import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
 import {RpcContracts} from '#contracts'
 
 import {itemsHandlers} from '#items/handlers.ts'
-import {itemResource, itemToolHandlers, itemTools} from '#items/mcp.ts'
+import {itemResource} from '#items/mcp-app.ts'
+import {itemToolHandlers, itemTools} from '#items/mcp.ts'
 import {Items} from '#items/server.ts'
 import icon from '#web/icon.svg'
 

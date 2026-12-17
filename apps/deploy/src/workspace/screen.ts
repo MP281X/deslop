@@ -17,7 +17,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
 
-import {agoOf, noneFor, noneOf} from '@deslop/components/format'
+import {agoOf, countOf, noneFor, noneOf} from '@deslop/components/format'
 import {SignOutAccount} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {blockingFailure, isDeniedCause, isDropped} from '@deslop/runtime/client/live-stream'
@@ -29,7 +29,7 @@ import {DeployRoute, Page, appOf, isDetail} from '#reads'
 import {appDetail, listRoute, routeDepth, selectRoute} from '#app-detail/screen.ts'
 import {exposureRows} from '#exposures/screen.ts'
 import {Metric, Sort, SortChoice, lookRank, ranked, sortChoices, timeline} from '#home/screen.ts'
-import {AppId, ItemId} from '#inventory/contract.ts'
+import {AppId, ItemId, type InventoryItem, type InventoryWatch} from '#inventory/contract.ts'
 import {
 	absenceConfirmed,
 	listItem,
@@ -42,6 +42,7 @@ import {
 import type {InventoryRead} from '#inventory/screen.ts'
 import {historyApp, itemOwner} from '#inventory/shared.ts'
 import {MACHINE, boardOf, boardOfHistory, historyNotice, machineDetail} from '#machine/screen.ts'
+import type {MachineHistory} from '#metrics/contract.ts'
 import {
 	metricsFields,
 	metricsMessages,
@@ -56,22 +57,23 @@ const LIST_STATUS = {
 	stale: 'Couldn’t refresh apps. Check the Deploy service.'
 } as const
 
+// Each page's name, symbol, and what its search looks through: the home finds any workload, not the machine.
 export const PAGES = {
-	apps: {label: 'Apps', symbol: 'square.grid.2x2'},
-	exposures: {label: 'Exposures', symbol: 'globe'},
-	jobs: {label: 'Jobs', symbol: 'clock'},
-	machine: {label: 'Machine', symbol: 'server.rack'},
-	previews: {label: 'Previews', symbol: 'eye'}
-} as const
+	apps: {label: 'Apps', searched: 'apps', symbol: 'square.grid.2x2'},
+	exposures: {label: 'Exposures', searched: 'exposures', symbol: 'globe'},
+	jobs: {label: 'Jobs', searched: 'jobs', symbol: 'clock'},
+	machine: {label: 'Machine', searched: 'apps and jobs', symbol: 'server.rack'}
+} as const satisfies Record<Page, unknown>
+
+// The machine's page is the home: what an empty address and the app's mark open.
+export const HOME: Page = 'machine'
 
 export function pageOf(route: DeployRoute): Page {
-	return DeployRoute.isAnyOf(['Home'])(route)
-		? Option.getOrElse(route.search.page, Function.constant('apps' as const))
-		: 'apps'
+	return DeployRoute.isAnyOf(['Home'])(route) ? Option.getOrElse(route.search.page, Function.constant(HOME)) : HOME
 }
 
 export function pageSearch(page: Page) {
-	return Option.liftPredicate(page, value => value !== 'apps')
+	return Option.liftPredicate(page, value => value !== HOME)
 }
 
 export type Model = typeof Model.Type
@@ -200,14 +202,19 @@ export function matchesQuery(query: string, words: readonly string[]) {
 	return String.isEmpty(wanted) || Array.some(words, word => String.includes(String.toLowerCase(word), wanted))
 }
 
-// A page's workloads the search finds, those needing a look first.
-function itemsOf(model: Model, rows: ReturnType<typeof rowsOf>, page: Page, now: DateTime.Utc) {
+// A page's workloads the search finds, those needing a look first; previews are their own kind, listed among the apps.
+function itemsOf(
+	model: Model,
+	rows: ReturnType<typeof rowsOf>,
+	belongs: (item: InventoryItem) => boolean,
+	now: DateTime.Utc
+) {
 	return pipe(
 		rows,
 		Array.filter(
 			entry =>
 				entry.item.kind !== 'exposure' &&
-				workloadPage(entry.item) === page &&
+				belongs(entry.item) &&
 				matchesQuery(model.query, [workloadTitle(entry.item), entry.item.name])
 		),
 		Array.map(entry => listItem(entry, now, startsOf(model.starts, entry.item))),
@@ -215,9 +222,9 @@ function itemsOf(model: Model, rows: ReturnType<typeof rowsOf>, page: Page, now:
 	)
 }
 
-// The iPhone has no Previews page: its Apps list carries each preview the search finds, marked as one.
+// There is no Previews page: the Apps list carries each preview the search finds, marked as one.
 function previewsOf(model: Model, rows: ReturnType<typeof rowsOf>, page: Page, now: DateTime.Utc) {
-	return page === 'apps' ? itemsOf(model, rows, 'previews', now) : []
+	return page === 'apps' ? itemsOf(model, rows, item => workloadPage(item) === 'previews', now) : []
 }
 
 export function screenOf(model: Model, now: DateTime.Utc) {
@@ -233,6 +240,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	const page = pageOf(model.route)
 	const exposuresPage = page === 'exposures'
 	const searching = String.isNonEmpty(String.trim(model.query))
+	const searched = PAGES[page].searched
 	const exposures = Array.filter(exposureRows(rows), site =>
 		matchesQuery(model.query, [site.host, Option.getOrElse(site.line, Function.constant(''))])
 	)
@@ -241,7 +249,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		AsyncResult.isFailure(model.starts) ||
 		Option.exists(AsyncResult.value(model.starts), found => Option.isSome(found.error))
 	const age = denied ? Option.none<string>() : inventoryAge(model.inventory, now)
-	const list = itemsOf(model, rows, page, now)
+	const list = itemsOf(model, rows, item => workloadPage(item) === page, now)
 	const previews = previewsOf(model, rows, page, now)
 	// Inventory and process history can arrive before machine samples. Keep the same roots and tap targets while they load.
 	const board = Option.map(history, hour => boardOfHistory(hour, 'hour'))
@@ -283,9 +291,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			)
 		),
 		emptyExposures: exposuresPage && Array.isReadonlyArrayEmpty(exposures) && Option.isNone(id),
-		emptyLabel: searching
-			? noneFor(String.toLowerCase(PAGES[page].label), model.query)
-			: noneOf(String.toLowerCase(PAGES[page].label)),
+		emptyLabel: searching ? noneFor(searched, model.query) : noneOf(searched),
 		// Every HTTPS address Deploy owns, for the Exposures page.
 		exposures,
 		exposuresPage,
@@ -304,6 +310,8 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 				})
 			}
 		}),
+		// The home's rows: what needs a look, or while searching every app, job and preview the search finds.
+		homeRows: Array.filter(itemsOf(model, rows, Function.constTrue, now), app => searching || lookRank(app) < 2),
 		// The link a row opens: the route Select goes to.
 		href: (target: ItemId) =>
 			Option.getOrUndefined(
@@ -316,6 +324,27 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			: Option.match(listStatus, {onNone: () => LOADING, onSome: message => PaneRead.Failed({message, retry: false})}),
 		list,
 		machine: Option.map(snapshot, value => machineDetail(value, history)),
+		// The home's line under the machine's name: how many apps, previews among them, jobs and exposures it runs.
+		machineCounts: Array.join(
+			[
+				countOf(
+					Array.countBy(rows, entry => entry.item.kind !== 'exposure' && workloadPage(entry.item) !== 'jobs'),
+					'app',
+					'apps'
+				),
+				countOf(
+					Array.countBy(rows, entry => entry.item.kind !== 'exposure' && workloadPage(entry.item) === 'jobs'),
+					'job',
+					'jobs'
+				),
+				countOf(
+					Array.countBy(rows, entry => entry.item.kind === 'exposure'),
+					'exposure',
+					'exposures'
+				)
+			],
+			' · '
+		),
 		machineSelected: Option.contains(id, MACHINE),
 		// An old list's age says enough: its history is as old.
 		notice: Option.isSome(snapshot)
@@ -344,12 +373,44 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		rows,
 		scopeOrigin: Option.flatMap(snapshot, Struct.get('scopeOrigin')),
 		// The bar's search prompt, for the page it searches.
-		searchPrompt: `Search ${String.toLowerCase(PAGES[page].label)}`,
+		searchPrompt: `Search ${searched}`,
+		searching,
 		simple: Array.filter(list, app => page !== 'apps' || app.item.kind === 'port'),
 		// The iPhone's sort menu, on the page whose rows carry meters.
 		sortChoices: page === 'apps' ? sortChoices(model.sort) : [],
 		stale: Option.isSome(age) || Option.isSome(warning),
 		title: PAGES[page].label,
 		workloads: Option.match(model.sort, {onNone: () => workloads, onSome: sort => ranked(workloads, sort)})
+	}
+}
+
+// One page's screen model from a single read of the machine and its last hour, with nothing selected: what an MCP view draws the page's own regions from. A search and a sort read as the page's bar and headers set them.
+export function readScreen(
+	read: {readonly history: MachineHistory; readonly inventory: InventoryWatch; readonly now: DateTime.Utc},
+	options: {readonly page: Page; readonly query?: string; readonly sort?: Option.Option<Sort>}
+) {
+	const sort = options.sort ?? Option.none<Sort>()
+	return {
+		...screenOf(
+			{
+				appHistory: AsyncResult.initial(),
+				context: AsyncResult.initial(),
+				defaultApp: Option.none(),
+				effectiveApp: Option.none(),
+				expanded: [],
+				implicitDetailVisible: false,
+				inventory: AsyncResult.success(read.inventory),
+				metrics: AsyncResult.success(read.history),
+				processDays: AsyncResult.initial(),
+				query: options.query ?? '',
+				route: DeployRoute.Home({search: {page: Option.some(options.page)}}),
+				signOutAccount: Option.none(),
+				sort,
+				starts: AsyncResult.initial(),
+				tracks: {}
+			},
+			read.now
+		),
+		sort
 	}
 }

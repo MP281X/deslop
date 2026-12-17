@@ -204,11 +204,16 @@ const Pager = Mount.makeStream(
 		)
 )
 
-// The reader takes focus as it opens, so the arrow keys turn pages without a click; a field being typed in keeps it.
+// The reader takes focus as it opens, so the arrow keys turn pages without a click; a field being typed in keeps it. Focus it was handed draws no ring until a key is pressed in it, and focus that arrives by Tab draws it at once.
 const ReaderFocus = Mount.make('Opm/ReaderFocus', {}, (node: unknown) =>
 	Effect.sync(() => {
 		if (!(node instanceof HTMLElement)) return Component.noop
-		if (node.ownerDocument.activeElement?.matches('input, textarea, select') !== true) node.focus({preventScroll: true})
+		if (node.ownerDocument.activeElement?.matches('input, textarea, select') === true) return Component.noop
+		node.setAttribute('data-handed', '')
+		for (const event of ['keydown', 'blur']) {
+			node.addEventListener(event, () => node.removeAttribute('data-handed'), {once: true})
+		}
+		node.focus({preventScroll: true})
 		return Component.noop
 	})
 )

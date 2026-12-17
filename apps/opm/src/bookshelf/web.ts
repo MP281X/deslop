@@ -1,8 +1,9 @@
 import {Function, Option, Predicate} from 'effect'
 
+import {failureAlert} from '@deslop/components/components'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
-import {accountNotice, webComponents} from '@deslop/components/web/components'
+import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {Toolbar} from '@deslop/components/web/controls'
 import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
@@ -40,13 +41,16 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 						title: 'OPM'
 					},
 					name: 'OPM',
-					notice:
-						screen.notice ??
-						Option.getOrUndefined(Option.map(screen.saveAlert, issue => `${issue.title}. ${issue.cause}`)),
+					notice: screen.notice,
 					retry: screen.retry
 				}).key('library'),
 				Predicate.isNotUndefined(screen.reader) && ChapterReader(h, screen, screen.reader),
-				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
+				...Option.toArray(
+					Option.match(screen.saveAlert, {
+						onNone: () => accountNotice(h, screen.accountSignOut),
+						onSome: issue => Option.some(failureToast(h, failureAlert({...issue, dismiss: screen.saveSeen})))
+					})
+				)
 			),
 		onSome: Function.identity
 	})

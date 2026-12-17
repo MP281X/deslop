@@ -11,7 +11,7 @@ import {Icon} from './icon.ts'
 import {Shell} from './shell.ts'
 import type {NavPage} from './shell.ts'
 import {Chip, Mark, meter} from './status.ts'
-import {Cell, Meta, RowTarget, Table, TableGroup, TableRow, Text} from './table.ts'
+import {Cell, Meta, RowFold, RowFoldGap, RowTarget, Table, TableGroup, TableRow, Text} from './table.ts'
 
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import {LOADING, READY} from '#src/shared/panes.ts'
@@ -32,6 +32,13 @@ const ROWS = [
 	{cpu: GAPPED, name: 'Gateway', tone: 'warning'},
 	{cpu: Array.makeBy(60, () => Option.none<number>()), name: 'nightly-backup', tone: 'scheduled'},
 	{cpu: WAVE, name: 'minecraft', tone: 'error'}
+] as const
+
+const PROCESSES = [
+	{depth: 0, expanded: true, name: 'node server.js'},
+	{depth: 1, expanded: false, name: 'worker 1'},
+	{depth: 1, expanded: undefined, name: 'worker 2'},
+	{depth: 0, expanded: undefined, name: 'sqlite3'}
 ] as const
 
 function page(label: string, symbol: NavPage['symbol'], options: {readonly count: number; readonly current: boolean}) {
@@ -136,6 +143,25 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 		key: 'table',
 		label: 'Apps'
 	})
+	// A process tree: a parent open over its children, one closed, and a leaf in the place a disclosure would take, so the marks line up.
+	const tree = Table(h, {
+		columns: [COLUMNS.name, COLUMNS.cpu],
+		key: 'tree',
+		label: 'Processes',
+		rows: Array.map(PROCESSES, process =>
+			TableRow(h, {key: process.name}).children(
+				Cell(h, COLUMNS.name, {depth: process.depth, name: true}).children(
+					Option.match(Option.fromUndefinedOr(process.expanded), {
+						onNone: () => RowFoldGap(h),
+						onSome: expanded => RowFold(h, {expanded, label: `${expanded ? 'Collapse' : 'Expand'} ${process.name}`})
+					}),
+					Mark(h, {symbol: 'terminal'}),
+					Text(h, {text: process.name})
+				),
+				Cell(h, COLUMNS.cpu).children(Spark(h, {label: `${process.name} CPU`, max: 100, points: WAVE}))
+			)
+		)
+	})
 	const charts = [
 		Block(h, {key: 'readout', label: 'CPU · 1 h'}).children(
 			BlockLabel(h, {label: 'CPU · 1 h'}),
@@ -146,8 +172,17 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 		Block(h, {key: 'readouts', label: 'Requests'}).children(
 			BlockLabel(h, {label: 'Requests'}),
 			Readouts(h, 'figures', [
-				{label: 'Count', value: '1,204'},
-				{label: 'Errors', tone: 'error', value: '12'},
+				{
+					chart: Spark(h, {bars: true, label: 'Count per minute', max: 100, points: WAVE}),
+					label: 'Count',
+					value: '1,204'
+				},
+				{
+					chart: Spark(h, {bars: true, label: 'Errors per minute', max: 90, points: GAPPED, tone: 'error'}),
+					label: 'Errors',
+					tone: 'error',
+					value: '12'
+				},
 				{label: 'p95', value: '182 ms'}
 			]),
 			Bars(h, {
@@ -279,7 +314,7 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 						},
 						detailKey: Option.some('scope'),
 						list: {
-							content: () => [table, controls, status, feedback],
+							content: () => [table, tree, controls, status, feedback],
 							controls: Button(h, {variant: 'primary'}).children('Add'),
 							filters: Segmented(h, 'Filter').children(
 								SegmentButton(h, {count: 4, current: true, label: 'All'}),
@@ -293,16 +328,15 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 							waiting: undefined
 						},
 						name: 'Deploy',
-						pages: [
-							page('Apps', Option.some('square.grid.2x2'), {count: 27, current: true}),
-							page('Jobs', Option.some('clock'), {count: 4, current: false}),
-							{
-								...page('Machine', Option.some('server.rack'), {count: 0, current: false}),
-								count: Option.none(),
-								section: Option.some('Machine')
-							}
-						],
-						retry: still
+						retry: still,
+						sidebar: {
+							home: {current: false, href: '#home', press: still},
+							pages: [
+								page('Apps', Option.some('square.grid.2x2'), {count: 27, current: true}),
+								page('Jobs', Option.some('clock'), {count: 4, current: false}),
+								page('Exposures', Option.some('globe'), {count: 2, current: false})
+							]
+						}
 					}),
 					Shell(h, {
 						app: 'deploy',

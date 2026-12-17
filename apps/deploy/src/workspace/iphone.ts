@@ -1,4 +1,4 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {Array, Function, Option} from 'effect'
 
 import {Control, accountMenu, signOutChoice, type ToolbarAction} from '@deslop/components/model'
 import {nativeComponents} from '@deslop/components/native/components'
@@ -13,7 +13,7 @@ import {shellProblem} from '@deslop/components/shell'
 import type {DeployScreen} from '#app'
 import {Page} from '#reads'
 
-import {PAGES} from './screen.ts'
+import {HOME, PAGES} from './screen.ts'
 
 import {detail} from '#app-detail/iphone.ts'
 import {exposuresList} from '#exposures/iphone.ts'
@@ -62,7 +62,7 @@ function page(screen: DeployScreen, theme: Theme) {
 	} satisfies ColumnOptions<never>
 }
 
-// The page's list beside the chosen service, or folded the list with the service pushed over it; the machine's page has no rows to choose from, so it fills the window alone.
+// The page's list beside the chosen service, or folded the list with the service pushed over it; the home fills the window alone until one of its rows opens a service beside it.
 export function Workspace(h: PhoneHost, screen: DeployScreen) {
 	return NativeTheme(h, theme => {
 		const ui = nativeComponents<never>(theme.scheme)
@@ -75,15 +75,11 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 						presentation: accountAlert<never>(system, screen.accountSignOut),
 						retry: screen.retry,
 						search: {input: screen.search, prompt: screen.searchPrompt, query: screen.query},
-						single: screen.page === 'machine',
+						// The home fills the window until one of its rows is chosen, so the machine isn't drawn twice side by side.
+						single: screen.page === HOME && Option.isNone(screen.selection.id),
 						tabs: {
 							choose: screen.choose,
-							// Previews are rows of Apps on the iPhone, marked as previews.
-							items: pipe(
-								Page.literals,
-								Array.filter(id => id !== 'previews'),
-								Array.map(id => ({id, label: PAGES[id].label, symbol: PAGES[id].symbol}))
-							),
+							items: Array.map(Page.literals, id => ({id, label: PAGES[id].label, symbol: PAGES[id].symbol})),
 							selected: screen.page
 						}
 					})

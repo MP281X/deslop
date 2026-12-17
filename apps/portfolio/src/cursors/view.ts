@@ -51,7 +51,8 @@ export function Cursor<M>(h: WebHost<M>, cursor: Visitor, kind: CursorKind, size
 			// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
 			.class('portfolio-cursor', kind, layout.flipped && 'flipped', layout.upward && 'upward')
 			.style({'--cursor-color': cursor.color, '--cursor-transform': transform})
-			.children(Arrow(h), !layout.over && Name(h, cursor))
+			// The visitor's own cursor is the arrow alone: it is where they point, so it needs no name.
+			.children(Arrow(h), kind !== 'own' && !layout.over && Name(h, cursor))
 	)
 }
 

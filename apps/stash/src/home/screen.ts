@@ -131,6 +131,8 @@ export const Message = UiSchema.TaggedEnum({
 	Dropped: {offer: CaptureOffer},
 	Excerpt: {id: NoteId, text: Schema.String},
 	Feed: {result: Model.fields.feed},
+	// The app's mark: the saves with nothing open.
+	Home: {},
 	ListShown: {shown: Schema.Boolean},
 	LoadPicture: {key: Schema.String},
 	Notes: {result: Model.fields.notes},

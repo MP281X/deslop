@@ -1,6 +1,6 @@
 import {Option} from 'effect'
 
-import {failureAlert} from '@deslop/components/components'
+import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
@@ -41,7 +41,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 						overlay(h, system, {
 							sheet: Option.getOrUndefined(
 								Option.map(screen.actionProblem, cause =>
-									failureAlert({cause, dismiss: screen.dismissProblem, title: 'Couldn’t complete the action'})
+									failureAlert({cause, dismiss: screen.dismissProblem, title: ACTION_FAILED})
 								)
 							)
 						}) ?? accountAlert<never>(system, screen.accountSignOut),

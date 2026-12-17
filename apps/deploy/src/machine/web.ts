@@ -1,17 +1,19 @@
 import {Array, Function, Option, Predicate} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
-import {percentOf, rangeLabel} from '@deslop/components/format'
+import {NEEDS_LOOK, percentOf, rangeLabel} from '@deslop/components/format'
 import {accountMenu, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {Axis, Spark} from '@deslop/components/web/chart'
 import {Block, BlockLabel, Readout} from '@deslop/components/web/detail'
-import {Notice} from '@deslop/components/web/feedback'
+import {Empty, Notice} from '@deslop/components/web/feedback'
 import type {RowLink} from '@deslop/components/web/menu'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import type {PaneOptions} from '@deslop/components/web/shell'
-import {Mark} from '@deslop/components/web/status'
+import {Chip, Mark} from '@deslop/components/web/status'
+import {Cell, Ends, Meta, RowTarget, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
+import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {DeployScreen} from '#app'
 import {HOUR} from '#reads'
@@ -19,12 +21,19 @@ import {HOUR} from '#reads'
 import type {Board} from './screen.ts'
 import {HISTORY_UNAVAILABLE, NO_READINGS} from './screen.ts'
 
-import {capacityAxis, capacityBands, hasReadings, peakSlot, peakTone} from '#home/screen.ts'
+import {appLine, capacityAxis, capacityBands, chipOf, hasReadings, peakSlot, peakTone} from '#home/screen.ts'
 import type {AppId, ItemId} from '#inventory/contract.ts'
+import {rowLabel} from '#inventory/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
+import {cover} from '#inventory/web.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 
-type Machine = Option.Option.Value<DeployScreen['machine']>
+const LOOK_COLUMNS = {
+	name: {label: 'Name', width: 'minmax(0, 1fr)'},
+	status: {label: 'Status', width: 'max-content'}
+} satisfies Record<string, ColumnOptions>
+
+export type Machine = Option.Option.Value<DeployScreen['machine']>
 
 // Colour is for state only: a quiet row has none.
 export function toneOf(health: string) {
@@ -52,19 +61,28 @@ export function accountToolbar(screen: DeployScreen) {
 }
 
 // The row's address, and whether it is the one the detail shows.
-export function opening(screen: DeployScreen, id: ItemId) {
+// What a row opens, from the page's screen model: its link where the page can select it, none in a read-only MCP view.
+export type OpeningOptions = {
+	readonly href: DeployScreen['href']
+	readonly id: DeployScreen['id']
+	readonly selection?: DeployScreen['selection']
+}
+
+export function opening(screen: OpeningOptions, id: ItemId) {
 	const href = screen.href(id)
+	const selection = screen.selection
 	return {
 		active: Option.contains(screen.id, id),
 		id,
-		link: Predicate.isUndefined(href)
-			? undefined
-			: {href, open: (link: ReturnType<typeof RowLink<never>>) => screen.selection.select(link, ROW_OPEN, id)}
+		link:
+			Predicate.isUndefined(href) || Predicate.isUndefined(selection)
+				? undefined
+				: {href, open: (link: ReturnType<typeof RowLink<never>>) => selection.select(link, ROW_OPEN, id)}
 	} as const
 }
 
 // The machine's or one app's last hour: a block per resource, its peak and its spark on the hour's axis.
-function resourceBands(h: WebHost, board: Board, machine: Machine, id: Option.Option<AppId>) {
+export function resourceBands(h: WebHost, board: Board, machine: Machine, id: Option.Option<AppId>) {
 	const bands = capacityBands(board, machine, id)
 	if (!hasReadings(bands)) return [Notice(h, {text: NO_READINGS})]
 	const ticks = capacityAxis(board)
@@ -117,19 +135,62 @@ export function usageBlocks(
 	return resourceBands(h, board, machine, Option.some(itemOwner(app.item)))
 }
 
-// The machine's page: last-hour CPU, RAM and Disk histories on fixed 0–100% of real capacity.
+// What needs a look, as the home's first rows: each app, job or preview that failed, warns or keeps restarting, with why in its line and its state in a chip; a row opens its detail beside the home.
+export function lookRows(h: WebHost, screen: DeployScreen) {
+	const rows = Array.map(screen.homeRows, app => {
+		const open = opening(screen, app.id)
+		const chip = Option.getOrUndefined(chipOf(app))
+		return TableRow(h, {key: app.id}).children(
+			Cell(h, LOOK_COLUMNS.name, {name: true}).children(
+				cover(h, app.item),
+				Predicate.isUndefined(open.link)
+					? Text(h, {ends: true, text: app.title})
+					: RowTarget(h, open.link, {current: open.active, label: rowLabel(app)}).children(Ends(h, app.title)),
+				...Option.toArray(Option.map(appLine(app, Option.none()), line => Meta(h, line)))
+			),
+			Cell(h, LOOK_COLUMNS.status).children(
+				Predicate.isNotUndefined(chip) &&
+					Chip(h, {label: chip.label, tone: chip.state === 'muted' ? undefined : chip.state})
+			)
+		)
+	})
+	return (
+		Array.isReadonlyArrayNonEmpty(rows) &&
+		Table(h, {
+			columns: [LOOK_COLUMNS.name, LOOK_COLUMNS.status],
+			// What a search found stands alone; what needs a look sits under its title.
+			...(screen.searching ? {rows} : {groups: [TableGroup(h, {key: 'look', rows, title: NEEDS_LOOK})]}),
+			headless: true,
+			key: 'look',
+			label: NEEDS_LOOK
+		})
+	)
+}
+
+// The machine's page, the app's home: what needs a look, then last-hour CPU, RAM and Disk histories on fixed 0–100% of real capacity.
 export function machinePage(h: WebHost, screen: DeployScreen, directory: Directory) {
 	return Option.match(screen.machine, {
 		onNone: () => ({content: Function.constUndefined, controls: undefined, read: screen.inventoryRead, title: ''}),
 		onSome: machine =>
 			({
-				content: () =>
-					Option.match(directory.board, {
-						onNone: Function.constUndefined,
-						onSome: board => resourceBands(h, board, machine, Option.none())
-					}),
+				content: () => [
+					lookRows(h, screen),
+					// A search shows only what it finds, or says it found nothing, as on the iPhone; the charts wait until it clears.
+					screen.searching &&
+						Array.isReadonlyArrayEmpty(screen.homeRows) &&
+						Empty(h, {symbol: 'magnifyingglass', title: screen.emptyLabel}),
+					// The hour lands after the inventory: until then the rows stand alone, and a history that failed says so under them.
+					...(screen.searching
+						? []
+						: Option.match(directory.board, {
+								onNone: () =>
+									screen.history === 'failed' ? [Notice(h, {text: HISTORY_UNAVAILABLE}).key('history')] : [],
+								onSome: board => resourceBands(h, board, machine, Option.none())
+							}))
+				],
 				lead: Mark(h, {symbol: 'server.rack'}),
-				read: screen.historyRead,
+				read: screen.inventoryRead,
+				subtitle: screen.machineCounts,
 				title: machine.name
 			}) satisfies PaneOptions<never>
 	})

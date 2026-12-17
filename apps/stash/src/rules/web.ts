@@ -168,7 +168,7 @@ export function detail(h: WebHost, screen: StashScreen): PaneOptions<never> {
 									count: found.notes.length,
 									key: 'notes',
 									rows: Array.map(found.notes, note =>
-										entry(h, screen, note, Option.some(found.tag)).attr('data-source', note.id)
+										entry(h, note, {screen, tag: Option.some(found.tag)}).attr('data-source', note.id)
 									),
 									title: 'Notes'
 								})

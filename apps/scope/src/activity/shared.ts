@@ -1,7 +1,7 @@
 import {Array, DateTime, Duration, Number, Option, Order, Record, String, Struct, pipe} from 'effect'
 
 import {APP_TITLES} from '@deslop/components/apps'
-import {dayOf, durationOf, inZone, isSameDay} from '@deslop/components/format'
+import {countFormat, dayOf, durationOf, inZone, isSameDay} from '@deslop/components/format'
 import {appMarks} from '@deslop/components/marks'
 import type {SymbolName} from '@deslop/components/model'
 import type {Tone} from '@deslop/components/tokens'
@@ -182,5 +182,90 @@ export function incidentOf(incidents: readonly Incident[], trace: Option.Option<
 	return Option.flatMap(trace, id => Array.findFirst(incidents, incident => incident.trace === id))
 }
 
-// Every app of the hour together, as the sidebar and the iPhone's first row name it.
+// Every app of the hour together, as the home's title names it.
 export const ALL_APPS = 'All apps'
+
+// The home's group of every app, under what needs a look.
+export const APPS = 'Apps'
+
+// The three figures an app or operation leads with, in the words both surfaces use.
+export const FIGURE_WORDS = {calls: 'calls', failed: 'failed', p95: 'p95'} as const
+
+type Minute = {readonly at: number; readonly failures: number; readonly ms: number; readonly runs: number}
+
+// An hour of minutes as figures: the calls, the p95 and the failures, each with its minute series on the hour's 60 slots. The p95 is the 95th percentile of runs from each minute's own p95, weighted by its runs: as close to the hour's as minute summaries allow.
+function figuresOf(first: number, minutes: readonly Minute[]) {
+	const shown = Array.filter(minutes, minute => minute.at >= first && minute.at < first + SLOTS)
+	const calls = Number.sumAll(Array.map(shown, Struct.get('runs')))
+	function series(value: (found: readonly Minute[]) => number) {
+		return Array.makeBy(SLOTS, slot =>
+			pipe(
+				Array.filter(shown, minute => minute.at === first + slot),
+				Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
+				Option.map(value)
+			)
+		)
+	}
+	return {
+		calls,
+		failed: Number.sumAll(Array.map(shown, Struct.get('failures'))),
+		minutes: {
+			calls: series(found => Number.sumAll(Array.map(found, Struct.get('runs')))),
+			failed: series(found => Number.sumAll(Array.map(found, Struct.get('failures')))),
+			// A minute's slowest operation stands for it, as the home's history draws it.
+			p95: series(found => Array.reduce(found, 0, (most, minute) => Number.max(most, minute.ms)))
+		},
+		p95: pipe(
+			shown,
+			Array.filter(minute => minute.runs > 0),
+			Array.sortWith(Struct.get('ms'), Order.Number),
+			Array.reduce({found: Option.none<number>(), runs: 0}, (state, minute) =>
+				Option.isSome(state.found)
+					? state
+					: {
+							found: Option.liftPredicate(minute.ms, () => state.runs + minute.runs >= calls * 0.95),
+							runs: state.runs + minute.runs
+						}
+			),
+			Struct.get('found'),
+			Option.map(Duration.millis)
+		)
+	}
+}
+
+function operationMinutes(operation: HourOperation) {
+	return Array.map(operation.slots, slot => ({
+		at: slot.at,
+		failures: slot.failures,
+		ms: Duration.toMillis(slot.durationMs),
+		runs: slot.runs
+	}))
+}
+
+export type Figures = ReturnType<typeof figuresOf>
+
+// One operation's hour as figures.
+export function operationFigures(hour: Hour, operation: HourOperation) {
+	return figuresOf(hour.first, operationMinutes(operation))
+}
+
+// An app's hour as figures, from its operations' minutes; a quiet app has none.
+export function appFigures(hour: Hour, app: AppName) {
+	return pipe(
+		hour.apps,
+		Array.findFirst(candidate => candidate.name === app),
+		Option.map(found => figuresOf(hour.first, Array.flatMap(found.operations, operationMinutes)))
+	)
+}
+
+// An app's or operation's figures in one line, latency first so a narrow row keeps it, such as `p95 40 ms · 3 failed · 1,204 calls`, failures only when there are some.
+export function figuresLine(figures: Figures) {
+	return Array.join(
+		[
+			...Option.toArray(Option.map(figures.p95, p95 => `${FIGURE_WORDS.p95} ${durationOf(p95)}`)),
+			...(figures.failed > 0 ? [`${countFormat.format(figures.failed)} ${FIGURE_WORDS.failed}`] : []),
+			`${countFormat.format(figures.calls)} ${FIGURE_WORDS.calls}`
+		],
+		' · '
+	)
+}

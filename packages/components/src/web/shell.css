@@ -43,8 +43,8 @@
 }
 
 .ui-head > :is(h1, h2) {
-	/* The title gives way last: a search field and the subtitle narrow first, so a short title such as Stash is never cut. */
-	flex: 0 0.001 auto;
+	/* The title gives way last: a search field and the subtitle narrow first, so a short title such as Stash is never cut. Its factor is a whole one: below 1, flex hands it only that fraction of the overflow once it is the last to give, and a long name runs out of the bar uncut instead of ending in an ellipsis. */
+	flex: 0 1 auto;
 	min-width: 0;
 	margin: 0;
 	overflow: hidden;
@@ -57,6 +57,15 @@
 	outline-offset: 2px;
 }
 
+/* The open item's mark keeps its size beside a long title. */
+.ui-head > .ui-lead {
+	flex: none;
+}
+
+.ui-head > .ui-search {
+	flex-shrink: 1000;
+}
+
 .ui-head > .ui-subtitle {
 	flex: 0 1000 auto;
 	min-width: 0;
@@ -64,6 +73,13 @@
 	color: var(--faint);
 	font: 400 12px/16px var(--font);
 	text-overflow: ellipsis;
+}
+
+/* A folded pane's bar with a search field keeps the title and the field whole: the subtitle, a summary the rows repeat, steps aside. */
+@container pane (width < 480px) {
+	.ui-head:has(> .ui-search) > .ui-subtitle {
+		display: none;
+	}
 }
 
 /* Whatever follows the spacer sits at the bar's end, where the primary action is last. */
@@ -135,6 +151,34 @@
 	border-bottom-color: transparent;
 }
 
+/* The app's mark and name, one link to its home: plain words in the bar, the name cut before the mark ever is. */
+.ui-home {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	height: var(--control);
+	margin-inline: -8px;
+	padding: 0 8px;
+	color: var(--fg);
+	text-decoration: none;
+}
+
+.ui-home > h2 {
+	min-width: 0;
+	margin: 0;
+	overflow: hidden;
+	font: 600 13px/20px var(--font);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+@media (hover: hover) {
+	.ui-home:not([aria-current='page']):hover {
+		background: var(--fill);
+	}
+}
+
 .ui-sidebar-body {
 	display: flex;
 	flex: 1;
@@ -204,13 +248,10 @@
 	font: 400 12px/16px var(--font);
 }
 
-/* Beside the list where it has room: the detail as a 360 px inspector, or the wide reading column with the list at 360 px. */
+/* Beside the list where it has room: the list keeps the width its rows need and the detail takes the rest, so no thin row stretches across the screen while the item it opens is squeezed. */
 @media (width >= 640px) {
 	.ui-shell:is([data-open], [data-beside]) {
-		grid-template-columns: minmax(0, 1fr) min(var(--detail), 50%);
-	}
-	.ui-shell:is([data-open], [data-beside])[data-detail='wide'] {
-		grid-template-columns: min(var(--detail), 45%) minmax(0, 1fr);
+		grid-template-columns: min(var(--list), 50%) minmax(0, 1fr);
 	}
 	.ui-shell[data-open] > [data-pane='list'],
 	.ui-shell[data-beside] > [data-pane='detail'] {
@@ -230,10 +271,7 @@
 		grid-template-columns: var(--sidebar) minmax(0, 1fr);
 	}
 	.ui-shell:has(> .ui-sidebar):is([data-open], [data-beside]) {
-		grid-template-columns: var(--sidebar) minmax(0, 1fr) var(--detail);
-	}
-	.ui-shell:has(> .ui-sidebar):is([data-open], [data-beside])[data-detail='wide'] {
-		grid-template-columns: var(--sidebar) var(--detail) minmax(0, 1fr);
+		grid-template-columns: var(--sidebar) min(var(--list), 40%) minmax(0, 1fr);
 	}
 	.ui-shell > .ui-sidebar {
 		position: static;

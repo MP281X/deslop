@@ -1,7 +1,6 @@
 import {Array, Function, Number, Option, Predicate} from 'effect'
 
 import {NOT_FOUND} from '@deslop/components/format'
-import type {SymbolName} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import {IconButton} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
@@ -11,18 +10,9 @@ import type {PaneOptions} from '@deslop/components/web/shell'
 import type {ScopeScreen} from '#app'
 
 import {appMark} from '#activity/web.ts'
-import {runsTable} from '#list/web.ts'
+import {noRuns, runsTable} from '#list/web.ts'
 import {appName} from '#telemetry/contract.ts'
-import {TRACE_WORDS} from '#traces/screen.ts'
-import {spanChart, traceLogs} from '#traces/web.ts'
-
-// A detail with nothing to show: a quiet state, not a failure, as the iPhone draws it.
-function unavailable(
-	h: WebHost,
-	options: {readonly cause?: string; readonly symbol: SymbolName; readonly title: string}
-) {
-	return {content: () => Empty(h, options), read: READY, title: ''} satisfies PaneOptions<never>
-}
+import {traceContent} from '#traces/web.ts'
 
 // The open operation's runs; a run opens its trace.
 function runs(h: WebHost, screen: ScopeScreen, heading: Option.Option.Value<ScopeScreen['operationHeading']>) {
@@ -30,11 +20,11 @@ function runs(h: WebHost, screen: ScopeScreen, heading: Option.Option.Value<Scop
 		return {content: Function.constUndefined, read: screen.detailRead, title: heading.name}
 	}
 	if (Array.isReadonlyArrayEmpty(screen.runs)) {
-		return unavailable(h, {symbol: 'list.bullet', title: TRACE_WORDS.noRuns(screen.range)})
+		return {content: () => noRuns(h, screen.range), read: READY, title: ''} satisfies PaneOptions<never>
 	}
 	return {
 		code: true,
-		content: () => runsTable(h, screen),
+		content: () => runsTable(h, screen.runs, {screen}),
 		lead: appMark(h, heading.app),
 		read: READY,
 		subtitle: heading.side,
@@ -50,7 +40,7 @@ function tracePage(h: WebHost, screen: ScopeScreen) {
 	const page = Number.increment(found.page)
 	return {
 		code: true,
-		content: () => [...spanChart(h, screen, found), traceLogs(h, screen, found.logs)],
+		content: () => traceContent(h, found, {page: screen.disclosures.page, screen}),
 		controls: found.pages > 1 && [
 			screen
 				.turnTrace(
@@ -90,11 +80,13 @@ export function detail(h: WebHost, screen: ScopeScreen): PaneOptions<never> {
 	if (Predicate.isNotUndefined(heading)) return runs(h, screen, heading)
 	if (screen.detail.state !== 'empty') return {content: Function.constUndefined, read: screen.detailRead, title: ''}
 	if (detailOpen(screen)) {
-		return unavailable(h, {
-			cause: 'Choose another operation from the app timeline.',
-			symbol: 'doc.text',
-			title: NOT_FOUND
-		})
+		// A missing trace is a quiet state, not a failure, as the iPhone draws it.
+		return {
+			content: () =>
+				Empty(h, {cause: 'Choose another operation from the app timeline.', symbol: 'doc.text', title: NOT_FOUND}),
+			read: READY,
+			title: ''
+		} satisfies PaneOptions<never>
 	}
 	return {content: Function.constUndefined, read: READY, title: ''}
 }

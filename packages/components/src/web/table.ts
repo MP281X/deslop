@@ -185,6 +185,24 @@ export function RowDisclosure<M>(h: Html.H<M>, options: {readonly key: string; r
 	return h.details.key(options.key).children(h.summary.children(options.summary))
 }
 
+// A tree row's disclosure before its mark, such as a process's children: a plain chevron in the text's quiet ink, pointing down while they show. Every row of the tree starts with one or with `RowFoldGap`, so the marks line up down the column.
+export function RowFold<M>(h: Html.H<M>, options: {readonly expanded: boolean; readonly label: string}) {
+	return h.button
+		.class('ui-fold')
+		.attrs({
+			'aria-expanded': options.expanded ? 'true' : 'false',
+			'aria-label': options.label,
+			title: options.label,
+			type: 'button'
+		})
+		.children(Icon(h, options.expanded ? 'chevron.down' : 'chevron.right', 14))
+}
+
+// A tree row without children, in the place its disclosure would take.
+export function RowFoldGap<M>(h: Html.H<M>) {
+	return h.span.class('ui-fold').attr('aria-hidden', 'true')
+}
+
 // A column's header that sorts the rows by it, the arrow saying which way; `label` says what a press does.
 export function SortButton<M>(
 	h: Html.H<M>,

@@ -1,17 +1,18 @@
-import {Function, Option, Predicate} from 'effect'
+import {Array, Function, Option, Predicate} from 'effect'
 
+import {NEEDS_LOOK} from '@deslop/components/format'
 import {fact, list, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
+import {listMessage} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {PaneRead, READY} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
 import {MACHINE, HISTORY_UNAVAILABLE, NO_READINGS} from './screen.ts'
 
-import {resourceBands} from '#home/iphone.ts'
+import {appRow, resourceBands} from '#home/iphone.ts'
 import {capacityBands, hasReadings} from '#home/screen.ts'
 import type {AppId} from '#inventory/contract.ts'
 
@@ -46,15 +47,36 @@ export function chartSection(screen: DeployScreen, theme: Theme, id: Option.Opti
 	)
 }
 
-// The machine's page: CPU, RAM and Disk over the last hour on fixed 0–100% of real capacity.
+// The machine's page, the app's home: what needs a look, each row opening its detail, then CPU, RAM and Disk over the last hour on fixed 0–100% of real capacity.
 export function machinePage(screen: DeployScreen, theme: Theme) {
 	return Option.match(screen.machine, {
 		onNone: () => ({content: Function.constUndefined, read: screen.inventoryRead, title: ''}),
 		onSome: machine =>
 			({
-				content: () => list<never>(system, {key: MACHINE, rows: chartSection(screen, theme, Option.none())}),
-				// The page draws the hour's first read itself, as redacted bands.
-				read: PaneRead.is('Loading')(screen.historyRead) ? READY : screen.historyRead,
+				content: () => {
+					const found =
+						Array.isReadonlyArrayEmpty(screen.homeRows) &&
+						listMessage<never>(system, {symbol: 'magnifyingglass', title: screen.emptyLabel})
+					const title = screen.searching ? '' : NEEDS_LOOK
+					return list<never>(system, {
+						key: MACHINE,
+						rows: [
+							Array.isReadonlyArrayNonEmpty(screen.homeRows)
+								? section<never>(
+										system,
+										'look',
+										title,
+										Array.flatMap(screen.homeRows, app => appRow(screen, theme, app, Option.none()))
+									)
+								: undefined,
+							// A search shows only what it finds, or says it found nothing; the charts wait until it clears.
+							screen.searching ? found : chartSection(screen, theme, Option.none())
+						],
+						selection: {id: screen.selection.id, select: screen.chosen}
+					})
+				},
+				// The rows stand on the inventory; the page draws the hour's first read itself, as redacted bands.
+				read: screen.inventoryRead,
 				title: machine.name
 			}) satisfies ColumnOptions<never>
 	})

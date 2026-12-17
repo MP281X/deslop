@@ -95,10 +95,16 @@ export function Readout<M>(
 		)
 }
 
-export type ReadoutOptions = {readonly label: string; readonly tone?: Tone | undefined; readonly value: string}
+export type ReadoutOptions<M = never> = {
+	// Its minutes under it, such as a Spark of calls per minute.
+	readonly chart?: View.Input<M>
+	readonly label: string
+	readonly tone?: Tone | undefined
+	readonly value: string
+}
 
-// Several figures side by side, each under its label, such as a metric's count, sum and rate.
-export function Readouts<M>(h: Html.H<M>, key: string, items: readonly ReadoutOptions[]) {
+// Several figures side by side, each under its label and over its chart where it has one, such as a metric's count, sum and rate, or an app's calls, p95 and failures over the hour.
+export function Readouts<M>(h: Html.H<M>, key: string, items: readonly ReadoutOptions<M>[]) {
 	if (Array.isReadonlyArrayEmpty(items)) return false
 	return h.div
 		.key(key)
@@ -109,7 +115,8 @@ export function Readouts<M>(h: Html.H<M>, key: string, items: readonly ReadoutOp
 					.key(item.label)
 					.children(
 						h.small.children(item.label),
-						h.p.class('ui-readout').children(h.b.attr('data-tone', item.tone).children(item.value))
+						h.p.class('ui-readout').children(h.b.attr('data-tone', item.tone).children(item.value)),
+						item.chart
 					)
 			)
 		)

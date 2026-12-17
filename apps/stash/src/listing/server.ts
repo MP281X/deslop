@@ -5,7 +5,7 @@ import {SqlClient} from 'effect/sql'
 import {listingQueries} from './queries.ts'
 
 import {NotesCursor, NotesEvent} from '#notes/contract.ts'
-import type {NoteId} from '#notes/contract.ts'
+import type {NoteId, NoteItem} from '#notes/contract.ts'
 import {Notes} from '#notes/server.ts'
 import {Query} from '#notes/shared.ts'
 import {asNotesError, asStorageNotesError} from '#notes/writes.ts'
@@ -56,6 +56,11 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		return {
 			article: (id: NoteId) => sql.reactive({noteDetail: [id]}, notes.get(id)),
 			events: events(Option.none()),
+			// The notes with these ids, newest first, as a page lists them; an id no longer saved is left out.
+			items: Effect.fn('Listing.items')(function* (ids: readonly NoteId[]) {
+				if (Array.isReadonlyArrayEmpty(ids)) return Array.empty<NoteItem>()
+				return yield* asNotesError(sql.withTransaction(queries.changedItems({ids, query: Option.none()})))
+			}),
 			// A page of the notes matching a query, newest first, and how many match in all.
 			list: Effect.fn('Listing.list')(function* (input: {
 				cursor: Option.Option<NotesCursor>

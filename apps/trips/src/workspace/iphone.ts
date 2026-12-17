@@ -1,6 +1,6 @@
 import {Array, Function, Option, pipe} from 'effect'
 
-import {failureAlert} from '@deslop/components/components'
+import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
@@ -29,9 +29,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 				const sheet = Option.match(screen.dialog, {
 					onNone: () =>
 						Option.getOrUndefined(
-							Option.map(screen.error, cause =>
-								failureAlert({cause, dismiss: screen.reload, title: 'Couldn’t complete the action'})
-							)
+							Option.map(screen.error, cause => failureAlert({cause, dismiss: screen.reload, title: ACTION_FAILED}))
 						),
 					onSome: active =>
 						Dialog.match(active, {

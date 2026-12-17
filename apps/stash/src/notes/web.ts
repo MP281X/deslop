@@ -20,7 +20,7 @@ export const COLUMNS = {
 } satisfies Record<string, ColumnOptions>
 
 // A save's source: its logo, or its kind's symbol where the site has none.
-function sourceMark(h: WebHost, note: ReturnType<typeof noteRow>) {
+export function sourceLogo(h: WebHost, note: ReturnType<typeof noteRow>) {
 	return Mark(h, {
 		...(Predicate.hasProperty(note.mark, 'source') && {source: note.mark.source}),
 		pale: Predicate.hasProperty(note.mark, 'pale') && note.mark.pale,
@@ -31,7 +31,7 @@ function sourceMark(h: WebHost, note: ReturnType<typeof noteRow>) {
 // A save's mark: its picture cropped square, or its source's while it has none or the picture fails, so every row starts on one edge.
 export function noteMark(h: WebHost, screen: StashScreen, note: ReturnType<typeof noteRow>) {
 	return Option.match(screen.picture(note), {
-		onNone: () => sourceMark(h, note),
+		onNone: () => sourceLogo(h, note),
 		onSome: src => Mark(h, {failed: (el, event) => screen.pictureFailed(el, event, src), picture: src})
 	})
 }

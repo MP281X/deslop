@@ -3,10 +3,11 @@ import {Array, Function, Option, Order, Predicate, Struct, pipe} from 'effect'
 import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
-import {Button, Toolbar} from '@deslop/components/web/controls'
+import {Button, SegmentLink, Segmented, Toolbar} from '@deslop/components/web/controls'
+import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost, WebVocabulary} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
-import type {BackOptions, NavPage, PaneOptions} from '@deslop/components/web/shell'
+import type {BackOptions, HomeOptions, NavPage, PaneOptions} from '@deslop/components/web/shell'
 
 import {scopeApp, type ScopeScreen} from '#app'
 import {appPageOf, ScopeRoute, viewOf, type Search} from '#reads'
@@ -20,6 +21,7 @@ import {parentSearch} from '#operations/screen.ts'
 import {MODE_LABELS, SourceBrowser} from '#search/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import {reloadSearch, SaveSearch, searchField, viewLinks} from '#search/web.ts'
+import type {AppName} from '#telemetry/contract.ts'
 import {TRACE_WORDS} from '#traces/screen.ts'
 
 const ui = webComponents<never>()
@@ -35,70 +37,68 @@ function parent(search: Search, press: BackOptions['press']) {
 	return {...link, label: ALL_APPS, symbol: 'waveform.path.ecg' as const}
 }
 
-// The sidebar: All apps, each app of the hour by name, then the logs and the metrics.
-function pages(screen: ScopeScreen, filter: BrowserParts) {
-	const operations = filter.mode === 'operations'
+// The sidebar: each app of the hour by name under Scope's mark, which opens the home, All apps.
+function sidebar(screen: ScopeScreen, filter: BrowserParts) {
 	const open = Option.getOrUndefined(Option.map(screen.operationHeading, Struct.get('app'))) ?? screen.activeApp
-	const page = {count: Option.none(), mark: Option.none(), section: Option.none(), share: Option.none()}
-	return [
-		{
-			...page,
-			current: operations && screen.overviewActive,
+	return {
+		home: {
+			current: filter.mode === 'operations' && screen.overviewActive,
 			href: screen.links.overview(false),
-			label: ALL_APPS,
-			press: Option.some((el, event) => screen.openOverview(el, event, false)),
-			symbol: Option.some('waveform.path.ecg')
-		} satisfies NavPage,
-		...pipe(
+			press: (el, event) => screen.openOverview(el, event, false)
+		},
+		pages: pipe(
 			screen.hour.overview?.rows ?? [],
 			Array.sortWith(Struct.get('name'), Order.String),
 			Array.map(
 				row =>
 					({
-						...page,
-						current: operations && !screen.overviewActive && open === row.app,
+						count: Option.none(),
+						current: !screen.overviewActive && open === row.app,
 						href: screen.links.app(row.app),
 						label: row.name,
 						mark: Option.fromUndefinedOr(sourceMark(row.app)),
 						press: Option.some((el, event) => screen.openApp(el, event, row.app)),
+						section: Option.none(),
+						share: Option.none(),
 						symbol: Option.some('terminal')
 					}) satisfies NavPage
 			)
-		),
-		...pipe(
-			viewLinks(screen.route, filter),
-			Array.drop(1),
-			Array.map(
-				(link, index) =>
-					({
-						...page,
-						current: link.current,
-						href: link.href,
-						label: link.label,
-						press: Option.some(link.press),
-						section: Option.liftPredicate('Tools', () => index === 0),
-						symbol: Option.some(link.symbol)
-					}) satisfies NavPage
-			)
 		)
-	]
+	} satisfies {readonly home: HomeOptions; readonly pages: readonly NavPage[]}
 }
 
-// The list column: the log search or the metrics under their field, an operation's runs beside its trace, or the hour's timeline with Live while it replays.
+// An app's mark and its Runs · Logs · Metrics switch at the head of its list; the home has neither.
+function appHead(h: WebHost, screen: ScopeScreen, filter: BrowserParts, app: Option.Option<AppName>) {
+	return Option.match(app, {
+		onNone: () => ({}),
+		onSome: found => ({
+			filters: Segmented(h, 'Views').children(
+				Array.map(viewLinks(screen.route, filter), link =>
+					link.press(SegmentLink(h, {current: link.current, href: link.href, label: link.label}), ROW_OPEN).key(link.id)
+				)
+			),
+			lead: appMark(h, found)
+		})
+	})
+}
+
+// The list column: the home, an app's runs, logs or metrics under its views, or an operation's runs beside its trace.
 function list(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	const toolbar = Toolbar(h, screen.toolbar)
+	const heading = Option.getOrUndefined(screen.operationHeading)
+	const source = Option.getOrUndefined(screen.directorySource)
 	if (filter.mode !== 'operations') {
 		return {
 			content: () => listContent(h, screen, filter),
 			controls: toolbar,
+			...appHead(h, screen, filter, screen.directorySource),
 			// The log search draws its own state under the field, which stays while it reads.
 			read: filter.mode === 'logs' ? READY : screen.metricsRead,
 			search: searchField(h, filter),
-			title: MODE_LABELS[filter.mode],
+			title: Predicate.isUndefined(source) ? MODE_LABELS[filter.mode] : appTitle(source),
 			waiting: () => listContent(h, screen, filter)
 		} satisfies PaneOptions<never>
 	}
-	const heading = Option.getOrUndefined(screen.operationHeading)
 	if (screen.tracePage && Predicate.isNotUndefined(heading)) {
 		return {
 			code: true,
@@ -114,9 +114,9 @@ function list(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	return {
 		content: () => listContent(h, screen, filter),
 		controls: [!screen.hour.live && screen.live(Button(h), 'click').key('live').children(TRACE_WORDS.live), toolbar],
-		lead: Predicate.isUndefined(app) ? undefined : appMark(h, app),
+		...appHead(h, screen, filter, Option.fromUndefinedOr(app)),
 		read: screen.hour.read,
-		subtitle: screen.hour.title,
+		subtitle: screen.hour.title ?? (Predicate.isUndefined(app) ? TRACE_WORDS.lastHour : undefined),
 		title: Predicate.isUndefined(app) ? ALL_APPS : appTitle(app)
 	} satisfies PaneOptions<never>
 }
@@ -175,11 +175,10 @@ export function ScopeWebApp(elements: WebVocabulary) {
 									list: list(h, screen, filter),
 									name: 'Scope',
 									notice: screen.notice ?? screen.disclosures.notice ?? filter.notice,
-									pages: pages(screen, filter),
 									retry: screen.retry,
-									wide: screen.tracePage
+									sidebar: sidebar(screen, filter)
 								}),
-								...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
+								...Option.toArray(accountNotice(h, screen.accountSignOut))
 							),
 					onSome: Function.identity
 				})

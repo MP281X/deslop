@@ -194,6 +194,34 @@ button.ui-tr-link {
 	padding-inline-start: calc(var(--depth) * 20px);
 }
 
+/* A tree row's disclosure: a bare chevron the width of a mark, its press reaching past it to the row's height. */
+.ui-fold {
+	position: relative;
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 14px;
+	height: 14px;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--faint);
+	cursor: pointer;
+}
+
+button.ui-fold::before {
+	content: '';
+	position: absolute;
+	inset: -12px -4px;
+}
+
+@media (hover: hover) {
+	button.ui-fold:hover {
+		color: var(--fg);
+	}
+}
+
 .ui-cell[data-align='end'] {
 	justify-content: flex-end;
 	color: var(--muted);

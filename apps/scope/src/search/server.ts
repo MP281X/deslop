@@ -161,7 +161,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 			Request: Schema.Struct({
 				cutoff: LatencyQuery.fields.cutoff,
 				services: Schema.OptionFromNullOr(Schema.Array(Span.fields.service)),
-				text: Schema.String
+				text: Schema.OptionFromNullOr(Schema.String)
 			}),
 			Result: Schema.Struct({...Struct.omit(SourceLog.fields, ['level']), severity: Schema.Int}),
 			execute: query => sql`
@@ -171,10 +171,14 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				LEFT JOIN spans AS named ON named.trace = logs.trace AND named.span = logs.span
 				WHERE ${sql.and([
 					...Array.getSomes([
-						Option.map(Option.fromNullOr(query.services), services => sql`resources.service IN ${sql.in(services)}`)
+						Option.map(Option.fromNullOr(query.services), services => sql`resources.service IN ${sql.in(services)}`),
+						Option.map(
+							Option.fromNullOr(query.text),
+							text =>
+								sql`logs.id IN (SELECT rowid FROM log_search WHERE log_search MATCH ${`message : ${phrase(text)}`})`
+						)
 					]),
-					sql`logs.time >= ${query.cutoff}`,
-					sql`logs.id IN (SELECT rowid FROM log_search WHERE log_search MATCH ${`message : ${phrase(query.text)}`})`
+					sql`logs.time >= ${query.cutoff}`
 				])}
 				ORDER BY logs.time DESC, logs.id LIMIT 50
 			`

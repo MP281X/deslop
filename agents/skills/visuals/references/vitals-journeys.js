@@ -208,19 +208,63 @@ async function ingestScope(base) {
 							depth === 0 ? undefined : `${String(s)}${String(t).padStart(2, '0')}${depth - 1}`.padStart(16, '0'),
 						spanId: `${String(s)}${String(t).padStart(2, '0')}${depth}`.padStart(16, '0'),
 						startTimeUnixNano: String(start + depth * 5e6),
-						status: {code: t % 9 === 0 && depth === 3 ? 2 : 1},
+						// Every ninth run fails at its deepest step, with why, what it called and the lines it wrote, as a real failure reads.
+						...(failing(t, depth) && {
+							attributes: [
+								{key: 'upstream', value: {stringValue: 'origin'}},
+								{key: 'attempt', value: {intValue: '2'}}
+							]
+						}),
+						status: failing(t, depth) ? {code: 2, message: 'Upstream answered 502'} : {code: 1},
 						traceId
 					}))
 				}).flat()
 			}
 		]
 	}))
-	const response = await fetch(`${base}/v1/traces`, {
-		body: JSON.stringify({resourceSpans}),
-		headers: {'content-type': 'application/json'},
-		method: 'POST'
-	})
-	if (!response.ok) throw new Error(`Scope refused the scratch traces: ${response.status} ${await response.text()}`)
+	const resourceLogs = resourceSpans.map(resource => ({
+		resource: resource.resource,
+		scopeLogs: [
+			{
+				scope: {name: 'scratch'},
+				logRecords: resource.scopeSpans[0].spans
+					.filter(span => span.status.code === 2)
+					.flatMap(span => [
+						{
+							body: {stringValue: 'retrying after 800 ms'},
+							severityNumber: 13,
+							severityText: 'WARN',
+							spanId: span.spanId,
+							timeUnixNano: span.startTimeUnixNano,
+							traceId: span.traceId
+						},
+						{
+							body: {stringValue: 'upstream closed the stream'},
+							severityNumber: 17,
+							severityText: 'ERROR',
+							spanId: span.spanId,
+							timeUnixNano: span.endTimeUnixNano,
+							traceId: span.traceId
+						}
+					])
+			}
+		]
+	}))
+	for (const [path, body] of [
+		['traces', {resourceSpans}],
+		['logs', {resourceLogs}]
+	]) {
+		const response = await fetch(`${base}/v1/${path}`, {
+			body: JSON.stringify(body),
+			headers: {'content-type': 'application/json'},
+			method: 'POST'
+		})
+		if (!response.ok) throw new Error(`Scope refused the scratch ${path}: ${response.status} ${await response.text()}`)
+	}
+}
+
+function failing(run, depth) {
+	return run % 9 === 0 && depth === 3
 }
 
 // Steps with `result` add the time from their input to what they wait for to the run's time to result; `folded: true` runs a step only below 700 px, where the shell shows one column.
@@ -257,23 +301,12 @@ export const journeys = {
 		]
 	},
 	portfolio: {
-		name: 'Expand two experience rows',
+		name: 'Open the CV from the profile',
 		servers: [{app: 'portfolio'}],
 		steps: [
-			// The no-script fallback also names every job and stays laid out (hidden) until the app renders, so targets are the app's own rows under #root.
-			{label: 'profile', wait: '#root details.portfolio-job:nth-of-type(1) > summary'},
-			{
-				click: '#root details.portfolio-job:nth-of-type(1) > summary',
-				label: 'expand',
-				result: true,
-				until: '#root details.portfolio-job:nth-of-type(1)[open]'
-			},
-			{idle: 800},
-			{
-				click: '#root details.portfolio-job:nth-of-type(2) > summary',
-				label: 'expand another',
-				until: '#root details.portfolio-job:nth-of-type(2)[open]'
-			}
+			// The no-script fallback also names every job and stays laid out (hidden) until the app renders, so targets are the app's own elements under #root.
+			{label: 'profile', wait: '#root .portfolio-column article'},
+			{click: '#root #contact-cv', label: 'open CV', result: true, until: '#root .portfolio-cv'}
 		]
 	},
 	scope: {

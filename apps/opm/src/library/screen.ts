@@ -1,9 +1,10 @@
-import type {DateTime} from 'effect'
 import {
+	DateTime,
 	Effect,
 	Array,
 	Function,
 	HashMap,
+	HashSet,
 	Number,
 	Option,
 	Order,
@@ -29,7 +30,8 @@ import {
 	keyOf,
 	readingAt,
 	Position,
-	ChapterIdentity
+	ChapterIdentity,
+	type SeriesLatest
 } from '#chapters/contract.ts'
 import {CHAPTER_STATES, PlaceState, pageLine, shownReading} from '#chapters/shared.ts'
 import type {Progress, Places} from '#chapters/shared.ts'
@@ -138,6 +140,34 @@ function rowOf(
 }
 
 export type ChapterRow = ReturnType<typeof rowOf>
+
+// latest_chapters' answer as the chapter list's screen model, one per series: its newest chapter and where to pick up, the rows the library draws for them. The answer carries no cover, so each row shows its series' glyph.
+export function latestShelves(shelves: readonly SeriesLatest[], now: DateTime.Utc) {
+	return Array.map(shelves, shelf => {
+		const rows = Array.map(Array.getSomes([shelf.latest, shelf.resume]), chapter =>
+			rowOf(
+				ChapterEntry.make({
+					cover: Option.none(),
+					number: chapter.number,
+					pageCount: chapter.pages,
+					postedAt: Option.flatMap(chapter.posted, DateTime.make),
+					series: chapter.series,
+					title: chapter.title
+				}),
+				now,
+				chapter.reading === 'unread'
+					? Option.none()
+					: Option.some(Position.make({done: chapter.reading === 'read', page: chapter.page})),
+				{fresh: chapter.reading === 'unread' && shelf.newer > 0}
+			)
+		)
+		return {
+			chapters: {empty: Array.isReadonlyArrayEmpty(rows), rows},
+			failedArt: HashSet.empty<string>(),
+			series: shelf.series
+		}
+	})
+}
 
 // The home's series in its one order: those with a new chapter first, then the rest, each in the catalogue's order; a series with no chapters is not listed.
 export function shelfOrder(shelves: Record<Series, readonly ChapterRow[]>): readonly Series[] {

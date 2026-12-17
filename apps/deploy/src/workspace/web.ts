@@ -1,9 +1,9 @@
-import {Array, Function, Option} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import {PaneRead} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
-import {Toolbar} from '@deslop/components/web/controls'
+import {Search, SearchInput, Toolbar} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell, type NavPage} from '@deslop/components/web/shell'
@@ -11,20 +11,23 @@ import {Screen, Shell, type NavPage} from '@deslop/components/web/shell'
 import type {DeployScreen} from '#app'
 import {DeployRoute, Page, isDetail} from '#reads'
 
-import {PAGES, pageSearch} from './screen.ts'
+import {HOME, PAGES, pageSearch} from './screen.ts'
 
 import {detail} from '#app-detail/web.ts'
 import {exposuresList} from '#exposures/web.ts'
 import {appsTable, emptyLine} from '#home/view.ts'
+import type {AppsTableOptions} from '#home/view.ts'
 import {accountToolbar, directoryOf, machinePage} from '#machine/web.ts'
 
-// The machine's own pages sit under its label at the sidebar's foot.
-const MACHINE_PAGES: readonly Page[] = ['machine', 'exposures']
+// A page's own address, which a plain click opens in place.
+function pageLink(page: Page) {
+	return DeployRoute.print(DeployRoute.Home({search: {page: pageSearch(page)}}))
+}
 
 // An apps page, or with nothing to list its empty state in the list's place.
-function appsPage(h: WebHost, screen: DeployScreen) {
-	if (Array.isReadonlyArrayEmpty(screen.list)) {
-		return Empty(h, {symbol: PAGES[screen.page].symbol, title: screen.emptyLabel})
+export function appsPage(h: WebHost, screen: AppsTableOptions) {
+	if (Array.isReadonlyArrayEmpty(screen.list) && Array.isReadonlyArrayEmpty(screen.previews)) {
+		return [Empty(h, {symbol: PAGES[screen.page].symbol, title: screen.emptyLabel})]
 	}
 	return [...emptyLine(h, screen), appsTable(h, screen)]
 }
@@ -37,20 +40,24 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 			const service = isDetail(screen.parent)
 				? Array.findFirst(screen.list, item => Option.contains(screen.parent.search.app, item.id))
 				: Option.none()
-			const pages = Array.map(
-				[...Array.filter(Page.literals, id => !Array.contains(MACHINE_PAGES, id)), ...MACHINE_PAGES],
-				id =>
-					({
-						count: Option.none(),
-						current: screen.page === id,
-						href: DeployRoute.print(DeployRoute.Home({search: {page: pageSearch(id)}})),
-						label: PAGES[id].label,
-						mark: Option.none(),
-						press: Option.some((el, event) => screen.showPage(el, event, id)),
-						section: Option.liftPredicate('Machine', () => id === MACHINE_PAGES[0]),
-						share: Option.none(),
-						symbol: Option.some(PAGES[id].symbol)
-					}) satisfies NavPage
+			// The machine is the home the mark opens, so the sidebar lists only the pages under it.
+			const pages = pipe(
+				Page.literals,
+				Array.filter(id => id !== HOME),
+				Array.map(
+					id =>
+						({
+							count: Option.none(),
+							current: screen.page === id,
+							href: pageLink(id),
+							label: PAGES[id].label,
+							mark: Option.none(),
+							press: Option.some((el, event) => screen.showPage(el, event, id)),
+							section: Option.none(),
+							share: Option.none(),
+							symbol: Option.some(PAGES[id].symbol)
+						}) satisfies NavPage
+				)
 			)
 			const page =
 				screen.page === 'machine'
@@ -73,13 +80,31 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 					beside: screen.exposuresPage && !screen.emptyExposures && PaneRead.is('Ready')(screen.inventoryRead),
 					detail: detail(h, screen, directory),
 					detailKey: screen.selection.id,
-					list: {...page, controls: Toolbar(h, accountToolbar(screen))},
+					list: {
+						...page,
+						controls: Toolbar(h, accountToolbar(screen)),
+						// The same search the iPhone's bar sends: the page's rows, and on the home every app and job.
+						search: Search(
+							h,
+							screen
+								.search(SearchInput(h, {label: screen.searchPrompt}), 'input')
+								.attr('name', 'search')
+								.value(screen.query)
+						)
+					},
 					name: 'Deploy',
 					notice: screen.notice,
-					pages,
-					retry: screen.retry
+					retry: screen.retry,
+					sidebar: {
+						home: {
+							current: screen.page === HOME,
+							href: pageLink(HOME),
+							press: (el, event) => screen.showPage(el, event, HOME)
+						},
+						pages
+					}
 				}),
-				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
+				...Option.toArray(accountNotice(h, screen.accountSignOut))
 			)
 		},
 		onSome: Function.identity

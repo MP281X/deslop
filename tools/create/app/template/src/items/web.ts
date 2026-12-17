@@ -1,4 +1,4 @@
-import {Array, Function, Option} from 'effect'
+import {Array, Function, Option, Predicate} from 'effect'
 
 import {NOT_FOUND, noneOf} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
@@ -13,7 +13,7 @@ import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
 import type {PaneOptions} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
-import {Cell, Meta, RowTarget, Table, TableRow} from '@deslop/components/web/table'
+import {Cell, Meta, RowTarget, Table, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {ItemsScreen} from '#app'
@@ -30,6 +30,37 @@ const NAME = {label: 'Item', width: 'minmax(0, 1fr)'} satisfies ColumnOptions
 // An item that is gone, or none to open, is a quiet state rather than a failure.
 function unavailable(h: WebHost, title: string) {
 	return {content: () => Empty(h, {symbol: 'doc.text', title}), read: READY, title: ''} satisfies PaneOptions<never>
+}
+
+// The items as rows, or the list's quiet empty state; without the screen the rows only read, as the MCP view draws them.
+export function itemsList(h: WebHost, list: ItemsScreen['list'], options: {readonly screen?: ItemsScreen} = {}) {
+	const screen = options.screen
+	if (Array.isReadonlyArrayEmpty(list)) return Empty(h, {symbol: 'doc.text', title: noneOf('items')})
+	return Table(h, {
+		columns: [NAME],
+		key: 'items',
+		label: 'Items',
+		rows: Array.map(list, item =>
+			TableRow(h, {key: item.id}).children(
+				Cell(h, NAME, {name: true}).children(
+					Mark(h, {symbol: 'doc.text'}),
+					Predicate.isUndefined(screen)
+						? Text(h, {text: item.title})
+						: RowTarget(
+								h,
+								{
+									href: AppRoute.print(
+										AppRoute.Home({search: {item: Option.some(item.id), pane: Option.some('item')}})
+									),
+									open: link => screen.selection.select(link, ROW_OPEN, item.id)
+								},
+								{current: Option.contains(screen.selection.id, item.id)}
+							).children(item.title),
+					Meta(h, item.line)
+				)
+			)
+		)
+	})
 }
 
 // The items screen drawn for the web: the items beside the one chosen, and Add's dialog over them.
@@ -68,32 +99,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 									Notice(h, {action: screen.retry(Button(h), 'click').children('Retry'), text, tone: 'warning'})
 								)
 							),
-							// With nothing to list the list says so in its place, a quiet state rather than a failure.
-							Array.isReadonlyArrayEmpty(screen.list)
-								? Empty(h, {symbol: 'doc.text', title: noneOf('items')})
-								: Table(h, {
-										columns: [NAME],
-										key: 'items',
-										label: 'Items',
-										rows: Array.map(screen.list, item =>
-											TableRow(h, {key: item.id}).children(
-												Cell(h, NAME, {name: true}).children(
-													Mark(h, {symbol: 'doc.text'}),
-													RowTarget(
-														h,
-														{
-															href: AppRoute.print(
-																AppRoute.Home({search: {item: Option.some(item.id), pane: Option.some('item')}})
-															),
-															open: link => screen.selection.select(link, ROW_OPEN, item.id)
-														},
-														{current: Option.contains(screen.selection.id, item.id)}
-													).children(item.title),
-													Meta(h, item.line)
-												)
-											)
-										)
-									})
+							itemsList(h, screen.list, {screen})
 						],
 						controls: Toolbar(h, addToolbar(screen)),
 						read,
@@ -142,7 +148,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 							}) satisfies DialogOptions<never>
 					})
 				),
-				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
+				...Option.toArray(accountNotice(h, screen.accountSignOut))
 			)
 		},
 		onSome: Function.identity

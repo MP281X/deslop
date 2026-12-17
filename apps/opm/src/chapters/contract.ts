@@ -270,3 +270,22 @@ export class DeadLink extends Schema.Class<DeadLink, {readonly brand: unique sym
 	key: ChapterKey,
 	link: Schema.String
 }) {}
+
+// A chapter as the model and the page see it: no page or cover links, only where reading stands.
+export class ChapterRow extends Schema.Class<ChapterRow, {readonly brand: unique symbol}>('opm/ChapterRow')({
+	number: ChapterNumber,
+	page: Schema.Natural,
+	pages: Schema.Natural,
+	posted: Schema.OptionFromOptionalKey(Schema.String),
+	reading: Reading,
+	series: Series,
+	title: Schema.String
+}) {}
+
+export class SeriesLatest extends Schema.Class<SeriesLatest, {readonly brand: unique symbol}>('opm/SeriesLatest')({
+	latest: Schema.OptionFromOptionalKey(ChapterRow),
+	name: Schema.String,
+	newer: Schema.Natural,
+	resume: Schema.OptionFromOptionalKey(ChapterRow),
+	series: Series
+}) {}

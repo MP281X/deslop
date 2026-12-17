@@ -319,3 +319,11 @@ export function symbolOf(name: string) {
 	if (Option.isSome(String.match(name, /preview/iu))) return 'rectangle.on.rectangle'
 	return 'terminal'
 }
+
+// A workload's mark on every surface: our own app's icon, such as Deploy's on deploy-update, else the brand of the program it runs, and the symbol drawn where it has neither, a clock for a job.
+export function workloadCover(name: string, item: InventoryItem) {
+	return {
+		mark: markOf(name, Option.some(item)),
+		symbol: Option.contains(item.scheduled, true) ? JOB_SYMBOL : symbolOf(name)
+	} as const
+}

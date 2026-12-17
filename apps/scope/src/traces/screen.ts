@@ -1,5 +1,18 @@
 import type {DateTime} from 'effect'
-import {Predicate, Array, HashSet, Duration, Equal, Function, Number, Option, Record, Schema, pipe} from 'effect'
+import {
+	Predicate,
+	Array,
+	HashSet,
+	Duration,
+	Equal,
+	Function,
+	Number,
+	Option,
+	Record,
+	Schema,
+	String,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Component, UiSchema} from 'effect/ui'
@@ -24,8 +37,9 @@ import type {Tone} from '@deslop/components/tokens'
 import {keptNotice, type ScopeReadFailure} from '#reads'
 
 import {SIDES} from '#operations/screen.ts'
-import {SpanLocator, TraceId, TraceRead, appName, sideOf} from '#telemetry/contract.ts'
-import type {OperationTrace, Side, TraceSpan, TraceTree} from '#telemetry/contract.ts'
+import type {TraceRow} from '#search/contract.ts'
+import {DiagnosticQuery, OperationTrace, SpanLocator, TraceId, TraceRead, appName, sideOf} from '#telemetry/contract.ts'
+import type {DiagnosticRead, Side, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 import type {DiagnosticSelection} from '#telemetry/screen.ts'
 import {
 	changePage,
@@ -43,6 +57,8 @@ const UNIT_FACTORS: Record<string, number> = {h: 3_600_000, min: 60_000, s: 1000
 
 // What a trace's panes say in place of rows, the same on the web and the iPhone.
 export const TRACE_WORDS = {
+	// The home's live hour, under its title.
+	lastHour: 'last hour',
 	live: STATUS.live,
 	noRuns: (range: string) => noneWithin('runs', rangeLabel(range)),
 	noSpans: noneOf('spans'),
@@ -103,6 +119,33 @@ export function runRow(trace: OperationTrace, now: DateTime.Utc, operation: Opti
 		state,
 		title
 	}
+}
+
+// search_traces' rows as an operation's runs: each names the span that failed and why, else its operation, with its start and length.
+export function foundRuns(rows: readonly TraceRow[], now: DateTime.Utc) {
+	return Array.map(rows, row =>
+		runRow(
+			OperationTrace.make({
+				duration: row.ms,
+				// A row's failure reads `span: why`, or the span alone.
+				failure: Option.map(row.failure, text =>
+					pipe(
+						text,
+						String.indexOf(': '),
+						Option.match({
+							onNone: () => ({error: Option.none<string>(), span: text}),
+							onSome: at => ({error: Option.some(String.slice(text, at + 2)), span: String.slice(text, 0, at)})
+						})
+					)
+				),
+				id: row.id,
+				label: Option.some(row.operation),
+				start: row.at
+			}),
+			now,
+			Option.some(row.operation)
+		)
+	)
 }
 
 // Milliseconds to a tenth, as a trace measures a span; one too short to read as more than nothing says so.
@@ -207,6 +250,38 @@ export function detailOf(options: {
 		pages: result.pages,
 		state: 'ready' as const,
 		traceId: active.id
+	}
+}
+
+// One landed read of a trace's or a span's details, as the page holds it once its first page arrives.
+export function landedPage(id: TraceId, span: Option.Option<SpanLocator>, read: DiagnosticRead) {
+	const scope = diagnosticOf(id, span, Option.none()).scope
+	return diagnosticOf(
+		id,
+		span,
+		Option.some({
+			earlier: [],
+			history: [],
+			scope,
+			value: Option.some({
+				key: DiagnosticQuery.make({after: Option.none(), id, span}),
+				result: AsyncResult.success(read)
+			})
+		})
+	)
+}
+
+// A trace read once, as its page draws it: its spans on one clock, its own logs and where it broke. An MCP view draws the page's trace from it.
+export function landedTrace(trace: TraceTree, logs: DiagnosticRead) {
+	return {
+		chart: timelineOf(trace.spans, trace.durationMs, inZone(trace.start, 'minute')),
+		failure: trace.failure,
+		heading: traceHeading(trace),
+		logs: logRows(Option.some(landedPage(trace.id, Option.none(), logs))),
+		page: 0,
+		pages: 1,
+		state: 'ready' as const,
+		traceId: trace.id
 	}
 }
 

@@ -6,7 +6,7 @@ import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 
-import {NO_SESSIONS, PEOPLE_GROUPS, SECTION_SYMBOLS, SECTION_TITLES, sections} from './screen.ts'
+import {NO_SESSIONS, PEOPLE_GROUPS, SECTION_SYMBOLS, SECTION_TITLES, paneNotice, sections} from './screen.ts'
 
 import {keyRows} from '#ai-proxy/iphone.ts'
 import type {ListedScreen} from '#identity/screen.ts'
@@ -72,8 +72,8 @@ export function page(screen: ListedScreen, theme: Theme) {
 				selection: id === 'sessions' ? {id: screen.expanded, select: screen.toggleChosen} : undefined
 			})
 		},
-		// A failed refresh keeps its notice; nothing else belongs above the title.
-		notice: Option.getOrUndefined(screen.home.stale),
+		// A failed refresh or read keeps its notice; nothing else belongs above the title.
+		notice: paneNotice(screen),
 		place: `gateway:${screen.accountGeneration}:${id}`,
 		read: screen.home.sectionReads[id],
 		subtitle: id === 'usage' ? USAGE_WORDS.range : undefined,

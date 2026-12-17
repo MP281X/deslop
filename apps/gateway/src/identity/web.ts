@@ -1,10 +1,11 @@
-import {Option, Struct, pipe} from 'effect'
+import {Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
+import {failureAlert} from '@deslop/components/components'
 import type {PaneLeaf} from '@deslop/components/model'
 import {problemScreen} from '@deslop/components/shell'
-import {accountNotice, webComponents} from '@deslop/components/web/components'
+import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {Toolbar} from '@deslop/components/web/controls'
 import {Dialog} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
@@ -15,8 +16,8 @@ import type {GatewayScreen} from '#app'
 import {MISSING_PAGE, accessProblem} from './screen.ts'
 
 import {replaceDialog} from '#ai-proxy/web.ts'
-import {SECTION_TITLES, paneId} from '#home/screen.ts'
-import {back, detail, pages, sectionTable} from '#home/web.ts'
+import {SECTION_TITLES, paneId, paneNotice} from '#home/screen.ts'
+import {back, detail, sectionTable, sidebar} from '#home/web.ts'
 import {askDialog} from '#people/web.ts'
 import {endingDialog} from '#sessions/web.ts'
 import {USAGE_WORDS} from '#usage/screen.ts'
@@ -57,9 +58,9 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 				title: SECTION_TITLES[screen.section]
 			},
 			name: 'Gateway',
-			notice: Option.getOrUndefined(screen.home.stale),
-			pages: pages(screen),
-			retry: screen.retry
+			notice: paneNotice(screen),
+			retry: screen.retry,
+			sidebar: sidebar(screen)
 		}),
 		replaceDialog(h, screen),
 		Dialog(
@@ -68,17 +69,15 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 				endingDialog(h, screen)
 			)
 		),
+		// A failed write first, else a sign-out the server did not confirm, as the iPhone's alerts; a failed read is the pane's notice.
 		...Option.toArray(
-			accountNotice(
-				h,
-				Option.orElse(screen.accountSignOut.problem, () =>
-					pipe(
-						screen.failure,
-						Option.orElse(() => screen.problem),
-						Option.map(Struct.get('text'))
+			Option.match(screen.failure, {
+				onNone: () => accountNotice(h, screen.accountSignOut),
+				onSome: found =>
+					Option.some(
+						failureToast(h, failureAlert({cause: found.cause, dismiss: screen.failureDismiss, title: found.title}))
 					)
-				)
-			)
+			})
 		)
 	)
 }

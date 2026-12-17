@@ -15,6 +15,7 @@ import {
 	NoteId,
 	NotesCursor,
 	NotesError,
+	NoteItem,
 	NotesRpcs,
 	Source,
 	TagName,
@@ -22,7 +23,8 @@ import {
 } from './contract.ts'
 import type {Image} from './contract.ts'
 import {articleOf, documentOf} from './document.ts'
-import {NOTES, NoteSummary, notesView} from './mcp-app.ts'
+import {NOTES, notesView} from './mcp-app.ts'
+import {libraryRow} from './screen.ts'
 import {Notes} from './server.ts'
 import {openTarget} from './shared.ts'
 
@@ -90,6 +92,12 @@ class ReadNoteParams extends Schema.Class<ReadNoteParams, {readonly brand: uniqu
 	)
 }) {}
 
+// A note as search_notes answers it: the link it opens and the UTC day it was saved.
+export class NoteSummary extends Schema.Class<NoteSummary, {readonly brand: unique symbol}>('stash/NoteSummary')({
+	...Struct.pick(NoteItem.json.fields, ['id', 'status', 'summary', 'tags', 'title', 'url']),
+	saved: Schema.String
+}) {}
+
 class SearchParams extends Schema.Class<SearchParams, {readonly brand: unique symbol}>('stash/SearchParams')({
 	cursor: Schema.OptionFromOptionalKey(NotesCursor),
 	limit: pipe(
@@ -111,6 +119,8 @@ const searchNotes = Tool.make('search_notes', {
 	success: Schema.Struct({
 		nextCursor: Schema.OptionFromOptionalKey(NotesCursor),
 		notes: Schema.Array(NoteSummary),
+		// The words searched for, which the view's line for no saves names.
+		query: Schema.OptionFromOptionalKey(Schema.String),
 		total: Schema.Int
 	})
 })
@@ -268,12 +278,17 @@ export const notesToolHandlers = notesTools.toLayer(
 								url: openTarget(note)
 							})
 						),
+						query: input.query,
 						total: page.total
 					})
 				),
+			// The library's own rows for the notes the model received, read again by id so each keeps its byline and state.
 			search_notes_view: Effect.fnUntraced(function* (input) {
 				const now = yield* DateTime.now
-				return yield* renderMcp(h => notesView(h, input.result, now))
+				const rows = Array.map(yield* listing.items(Array.map(input.result.notes, Struct.get('id'))), note =>
+					libraryRow(note, now)
+				)
+				return yield* renderMcp(h => notesView(h, rows, input.result))
 			})
 		})
 	})

@@ -1,8 +1,8 @@
-import {Function, Option} from 'effect'
+import {Function, Option, pipe} from 'effect'
 
-import type {Press} from '@deslop/components/model'
+import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
 import {shellProblem} from '@deslop/components/shell'
-import {accountNotice, webComponents} from '@deslop/components/web/components'
+import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {Button, Toolbar} from '@deslop/components/web/controls'
 import {Dialog as Modal} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
@@ -22,46 +22,44 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 	const ui = webComponents<never>()
 	return Option.match(shellProblem(h, ui, screen), {
 		onNone: () => {
-			function failure(text: string, dismiss: Press, label = 'Couldn’t complete the action') {
-				return {
-					actions: dismiss(Button(h), 'click').children('Close'),
-					dismiss,
-					label,
-					open: true,
-					pending: false,
-					text
-				} satisfies DialogOptions<never>
-			}
-			const asked = Option.match(screen.dialog, {
-				onNone: () =>
-					Option.match(screen.error, {
-						onNone: () => ({
+			// The delete asks over the page; what failed shows as the iPhone's alert does, the failed write's toast.
+			const asked = pipe(
+				screen.dialog,
+				Option.filter(Dialog.isAnyOf(['Delete'])),
+				Option.match({
+					onNone: () =>
+						({
 							actions: [],
 							body: [],
 							dismiss: screen.dismiss,
 							label: 'Trips',
 							open: false,
 							pending: false
-						}),
-						onSome: text => failure(text, screen.reload)
-					}),
-				onSome: active =>
-					Dialog.match(active, {
-						Delete: dialog => ({
-							// The leg leaves as Delete is pressed, so the dialog closes at once and never waits.
-							actions: [
-								screen.dismiss(Button(h), 'click').children('Cancel'),
-								screen.confirm(Button(h, {variant: 'danger'}), 'click', dialog.id).children('Delete')
-							],
-							body: [],
-							dismiss: screen.dismiss,
-							label: `Delete ${dialog.name}?`,
-							open: true,
-							pending: false
-						}),
-						Failure: dialog => failure(dialog.text, screen.dismiss, dialog.title)
+						}) satisfies DialogOptions<never>,
+					onSome: dialog => ({
+						// The leg leaves as Delete is pressed, so the dialog closes at once and never waits.
+						actions: [
+							screen.dismiss(Button(h), 'click').children('Cancel'),
+							screen.confirm(Button(h, {variant: 'danger'}), 'click', dialog.id).children('Delete')
+						],
+						body: [],
+						dismiss: screen.dismiss,
+						label: `Delete ${dialog.name}?`,
+						open: true,
+						pending: false
 					})
-			})
+				})
+			)
+			const failed = pipe(
+				screen.dialog,
+				Option.filter(Dialog.isAnyOf(['Failure'])),
+				Option.match({
+					onNone: () =>
+						Option.map(screen.error, cause => failureAlert({cause, dismiss: screen.reload, title: ACTION_FAILED})),
+					onSome: dialog =>
+						Option.some(failureAlert({cause: dialog.text, dismiss: screen.dismiss, title: dialog.title}))
+				})
+			)
 			return Screen(h).children(
 				Shell(h, {
 					app: 'trips',
@@ -90,7 +88,12 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 					retry: screen.reload
 				}),
 				Modal(h, asked),
-				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
+				...Option.toArray(
+					Option.match(failed, {
+						onNone: () => accountNotice(h, screen.accountSignOut),
+						onSome: alert => Option.some(failureToast(h, alert))
+					})
+				)
 			)
 		},
 		onSome: Function.identity

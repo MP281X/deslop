@@ -35,7 +35,7 @@ const LEVELS = {
 const LEVEL_TONES: Partial<Record<LogLevel, Tone>> = {error: 'error', warn: 'warning'}
 
 const LOG = {
-	level: {label: 'Level', width: '16px'},
+	level: {label: 'Level', width: 'max-content'},
 	message: {label: 'Message', width: 'minmax(0, 1fr)'},
 	time: {end: true, label: 'Time', width: 'max-content'}
 } satisfies Record<string, ColumnOptions>
@@ -130,37 +130,49 @@ const NavigateSpans = Mount.makeStream(
 		)
 )
 
-// The log entries read so far, oldest first, with More beneath while there are others.
-function logLines(h: WebHost, screen: ScopeScreen, page: ReturnType<typeof logRows>, options: {span?: string} = {}) {
+// A trace's screen model beside its spans: the open span's details by its key, from the page's disclosures or the one span an MCP view opens, and the page's handlers where it can be pressed.
+export type TraceContentOptions = {readonly page: Disclosures['page']; readonly screen?: ScopeScreen}
+
+// The log entries read so far, oldest first, with More beneath while there are others on the page.
+function logLines(
+	h: WebHost,
+	page: ReturnType<typeof logRows>,
+	options: {readonly screen?: ScopeScreen; readonly span?: string}
+) {
 	return [
 		Array.isReadonlyArrayNonEmpty(page.entries) &&
 			logTable(h, {key: 'lines', rows: Array.map(page.entries, entry => ({...entry, target: Option.none()}))}),
-		page.more &&
-			(Predicate.isUndefined(options.span)
-				? screen.logPage(Button(h), 'click', 'trace')
-				: screen.disclosures.more(Button(h), 'click', options.span)
-			)
-				.key('more')
-				.children('More logs'),
+		// More beneath them on the page: the trace's next page, or the open span's.
+		Option.match(Option.fromUndefinedOr(options.screen), {
+			onNone: Function.constUndefined,
+			onSome: screen =>
+				page.more &&
+				Option.match(Option.fromUndefinedOr(options.span), {
+					onNone: () => screen.logPage(Button(h), 'click', 'trace'),
+					onSome: key => screen.disclosures.more(Button(h), 'click', key)
+				})
+					.key('more')
+					.children('More logs')
+		}),
 		Predicate.isNotUndefined(page.problem) && Notice(h, {text: page.problem, tone: 'warning'}).key('problem')
 	]
 }
 
 // The trace's own log lines, under the waterfall.
-export function traceLogs(h: WebHost, screen: ScopeScreen, page: ReturnType<typeof logRows>) {
+function traceLogs(h: WebHost, page: ReturnType<typeof logRows>, options: TraceContentOptions) {
 	if (!Array.isReadonlyArrayNonEmpty(page.entries) && Predicate.isUndefined(page.problem)) return false
 	return Block(h, {flush: true, key: 'logs', label: 'Trace logs'}).children(
 		BlockLabel(h, {count: page.entries.length, label: TRACE_WORDS.traceLogs}),
-		logLines(h, screen, page)
+		logLines(h, page, {...(Predicate.isNotUndefined(options.screen) && {screen: options.screen})})
 	)
 }
 
 // What an opened span holds: why it failed, when it started, its attributes, a page one names as its link out, and its own log lines.
 function attributes(
 	h: WebHost,
-	screen: ScopeScreen,
 	span: TraceSpan,
-	page: NonNullable<ReturnType<Disclosures['page']>>
+	page: NonNullable<ReturnType<Disclosures['page']>>,
+	options: TraceContentOptions
 ) {
 	const fields = spanDetail(
 		span,
@@ -186,19 +198,25 @@ function attributes(
 		]),
 		(Array.isReadonlyArrayNonEmpty(lines.entries) || Predicate.isNotUndefined(lines.problem)) &&
 			BlockLabel(h, {count: lines.entries.length, label: 'Logs'}),
-		...logLines(h, screen, lines, {span: SpanLocator.key(span)})
+		...logLines(h, lines, {
+			...(Predicate.isNotUndefined(options.screen) && {screen: options.screen}),
+			span: SpanLocator.key(span)
+		})
 	]
 }
 
-// The trace's spans on one clock: each row opens what its span holds beneath it, the arrow keys walk the tree and Escape closes a row.
-export function spanChart(h: WebHost, screen: ScopeScreen, ready: Extract<ScopeScreen['detail'], {state: 'ready'}>) {
+// The trace's spans on one clock: each row opens what its span holds beneath it, the arrow keys walk the tree and Escape closes a row. An MCP view draws the spans with the one it opens already open.
+function spanChart(h: WebHost, ready: TraceReady, options: TraceContentOptions) {
 	if (Array.isReadonlyArrayEmpty(ready.chart.rows)) {
 		return [Empty(h, {symbol: 'list.bullet', title: TRACE_WORDS.noSpans}).key('none')]
 	}
 	const spans = Array.map(ready.chart.rows, Struct.get('span'))
 	return [
-		Option.exists(screen.route.search.span, locator => !Array.some(spans, span => SpanLocator.same(span, locator))) &&
-			Notice(h, {text: TRACE_WORDS.spanMissing, tone: 'warning'}).key('gone'),
+		Option.exists(Option.fromUndefinedOr(options.screen), screen =>
+			Option.exists(screen.route.search.span, locator => !Array.some(spans, span => SpanLocator.same(span, locator)))
+		)
+			? Notice(h, {text: TRACE_WORDS.spanMissing, tone: 'warning'}).key('gone')
+			: undefined,
 		Waterfall.Root(h)
 			.key(`${ready.traceId}:${ready.page}`)
 			.onMount(NavigateSpans({spans}))
@@ -206,7 +224,7 @@ export function spanChart(h: WebHost, screen: ScopeScreen, ready: Extract<ScopeS
 				Waterfall.Scale(h, {start: ready.chart.start, ticks: ready.chart.ticks, unit: ready.chart.unit}),
 				Array.flatMap(ready.chart.rows, row => {
 					const panel = `scope-details-${row.id}`
-					const read = screen.disclosures.page(row.id)
+					const read = options.page(row.id)
 					const tone = SPAN_STATES[row.state].tone
 					return [
 						Waterfall.Row(
@@ -221,8 +239,10 @@ export function spanChart(h: WebHost, screen: ScopeScreen, ready: Extract<ScopeS
 								width: row.fraction
 							},
 							button =>
-								screen.disclosures
-									.toggle(button, 'click', SpanLocator.of(row.span))
+								(Predicate.isUndefined(options.screen)
+									? button
+									: options.screen.disclosures.toggle(button, 'click', SpanLocator.of(row.span))
+								)
 									.key(row.id)
 									.attrs({
 										'aria-controls': panel,
@@ -234,9 +254,17 @@ export function spanChart(h: WebHost, screen: ScopeScreen, ready: Extract<ScopeS
 						Predicate.isNotUndefined(read) &&
 							Waterfall.More(h, {depth: row.depth, id: panel})
 								.key(`more:${row.id}`)
-								.children(attributes(h, screen, row.span, read))
+								.children(attributes(h, row.span, read, options))
 					]
 				})
 			)
 	]
+}
+
+// A trace's ready screen model: its spans on one clock, its logs, and where it broke.
+export type TraceReady = Extract<ScopeScreen['detail'], {state: 'ready'}>
+
+// A trace's spans on one clock with its own log lines beneath, as its page draws them.
+export function traceContent(h: WebHost, ready: TraceReady, options: TraceContentOptions) {
+	return [...spanChart(h, ready, options), traceLogs(h, ready.logs, options)] as const
 }

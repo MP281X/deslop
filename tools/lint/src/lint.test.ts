@@ -1255,6 +1255,92 @@ export const sample = Effect.gen(function* () {
 		})
 	)
 	testApi.effect(
+		"reports an mcp-app.ts that draws its own rows, accepts one that only chooses the page's region, and leaves both unchanged under a second fix",
+		Effect.fnUntraced(function* () {
+			const declarations = {
+				'mcp-app.d.ts': `declare module '@deslop/runtime/server/mcp-app' {
+	export type AppUri = \`ui://\${string}\`
+	export function layerMcpView(options: object): object
+}
+declare module '@deslop/components/web/table' {
+	export function Cell(h: object, column: object): {readonly children: (...nodes: readonly unknown[]) => object}
+	export function Table(h: object, options: object): object
+	export function TableRow(h: object, options: object): {readonly children: (...nodes: readonly unknown[]) => object}
+}
+declare module '@deslop/components/web/controls' {
+	export function Button(h: object): {readonly attr: (name: string, value: string) => object}
+}
+declare module '@deslop/components/web/page' {
+	export type WebHost = object
+}`,
+				'web.d.ts': `declare module '#home/web.ts' {
+	export function peopleTable(h: object, people: readonly {readonly id: string; readonly name: string}[]): object
+}`
+			}
+			const old = Array.join(
+				[
+					"import {Array} from 'effect'",
+					"import {Button} from '@deslop/components/web/controls' // reported",
+					"import {Cell, Table, TableRow} from '@deslop/components/web/table' // reported",
+					"import type {WebHost} from '@deslop/components/web/page'",
+					"import {layerMcpView} from '@deslop/runtime/server/mcp-app'",
+					"import type {AppUri} from '@deslop/runtime/server/mcp-app'",
+					"export const PEOPLE: AppUri = 'ui://gateway/people'",
+					'export function peopleView(h: WebHost, people: readonly {readonly id: string; readonly name: string}[]) {',
+					'	return Table(h, {',
+					'		columns: [],',
+					"		key: 'people', // reported",
+					"		label: 'People', // reported",
+					'		rows: Array.map(people, person =>',
+					'			TableRow(h, {key: person.id}).children( // reported',
+					'				Cell(h, {}).children(person.name), // reported',
+					"				Button(h).attr('data-call', 'admit_person') // reported",
+					'			)',
+					'		)',
+					'	})',
+					'}',
+					"export const peopleResource = layerMcpView({name: 'People', tool: 'list_people', uri: PEOPLE})"
+				],
+				'\n'
+			)
+			const replacement = Array.join(
+				[
+					"import type {WebHost} from '@deslop/components/web/page'",
+					"import {layerMcpView} from '@deslop/runtime/server/mcp-app'",
+					"import type {AppUri} from '@deslop/runtime/server/mcp-app'",
+					"import {peopleTable} from '#home/web.ts'",
+					"export const PEOPLE: AppUri = 'ui://gateway/people'",
+					'export function peopleView(h: WebHost, people: readonly {readonly id: string; readonly name: string}[]) {',
+					'	return peopleTable(h, people)',
+					'}',
+					"export const peopleResource = layerMcpView({name: 'People', tool: 'list_people', uri: PEOPLE})"
+				],
+				'\n'
+			)
+			const name = 'apps/gateway/src/people/mcp-app.ts'
+			const lines = reportedLines(yield* lintSource({[name]: old, ...declarations}), 'mcp-view-region')
+			assert.isNotEmpty(lines.reported)
+			assert.deepStrictEqual(lines.reported, lines.marked)
+			const after = yield* lintSource({[name]: replacement, ...declarations})
+			assert.deepStrictEqual(reportedLines(after, 'mcp-view-region').reported, [])
+			// Which page region replaces the rows is the author's choice, so the rule has no fix: a fix run keeps the old form failing, and a second changes nothing.
+			for (const source of [old, replacement]) {
+				const first = yield* lintSource({[name]: source, ...declarations}, ['--fix'])
+				const second = yield* lintSource({[name]: first.sources[0] ?? '', ...declarations}, ['--fix'])
+				const settled = yield* lintSource({[name]: first.sources[0] ?? '', ...declarations})
+				assert.deepStrictEqual(second.sources, first.sources)
+				assert.deepStrictEqual(
+					reportedLines(second, 'mcp-view-region').reported,
+					reportedLines(settled, 'mcp-view-region').reported
+				)
+				assert.strictEqual(
+					Array.isReadonlyArrayEmpty(reportedLines(settled, 'mcp-view-region').reported),
+					source === replacement
+				)
+			}
+		})
+	)
+	testApi.effect(
 		"reports an app view's own elements, accepts the primitives that replace them, and leaves both unchanged under a second fix",
 		Effect.fnUntraced(function* () {
 			const declarations = {
