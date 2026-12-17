@@ -35,10 +35,8 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 					.children(
 						Shell(h, {
 							app: 'opm',
+							// A chapter has no detail of its own: it opens in the reader, so the list takes the width.
 							back: Option.none(),
-							// A chapter has no detail of its own: it opens in the reader.
-							detail: {content: Function.constUndefined, read: READY, title: ''},
-							detailKey: Option.none(),
 							list: {
 								content: () => chapterTable(h, screen),
 								controls: Toolbar(h, {actions: screen.profile, choose: screen.choose}),

@@ -256,9 +256,10 @@ export function Shell<M>(
 		readonly back: Option.Option<BackOptions>
 		// The detail has a default, such as the machine, so wherever the list has room the detail draws it beside the list before any item is chosen. Folded, the list stands alone.
 		readonly beside?: boolean | undefined
-		readonly detail: PaneOptions<M>
+		// What an item shows beside the list; an app whose rows open elsewhere, such as a reader, has none, and the list takes the width.
+		readonly detail?: PaneOptions<M> | undefined
 		// A fold retains the element and scroll offset. A different selection starts at the top.
-		readonly detailKey: Option.Option<string>
+		readonly detailKey?: Option.Option<string> | undefined
 		readonly list: PaneOptions<M>
 		// The app's name over its sidebar, such as Deploy.
 		readonly name: string
@@ -271,6 +272,7 @@ export function Shell<M>(
 	}
 ) {
 	const pages = options.pages ?? []
+	const detailKey = options.detailKey ?? Option.none()
 	const hasPages = Array.isReadonlyArrayNonEmpty(pages)
 	return h.main
 		.class('ui-shell')
@@ -279,7 +281,7 @@ export function Shell<M>(
 			'data-app': options.app,
 			'data-beside': options.beside === true ? '' : undefined,
 			'data-detail': options.wide === true ? 'wide' : undefined,
-			'data-open': Option.isSome(options.back) ? Option.getOrElse(options.detailKey, Function.constant('')) : undefined
+			'data-open': Option.isSome(options.back) ? Option.getOrElse(detailKey, Function.constant('')) : undefined
 		})
 		.children(
 			hasPages && sidebar(h, {app: options.app, name: options.name, pages}),
@@ -291,17 +293,15 @@ export function Shell<M>(
 				pages: hasPages,
 				retry: options.retry
 			}),
-			column(h, options.detail, {
-				back: options.back,
-				contentKey: Option.match(options.detailKey, {
-					onNone: Function.constant('default'),
-					onSome: key => `detail:${key}`
-				}),
-				name: 'detail',
-				notice: options.notice,
-				pages: false,
-				retry: options.retry
-			}).onMount(DetailDrawn({}))
+			Predicate.isNotUndefined(options.detail) &&
+				column(h, options.detail, {
+					back: options.back,
+					contentKey: Option.match(detailKey, {onNone: Function.constant('default'), onSome: key => `detail:${key}`}),
+					name: 'detail',
+					notice: options.notice,
+					pages: false,
+					retry: options.retry
+				}).onMount(DetailDrawn({}))
 		)
 }
 
