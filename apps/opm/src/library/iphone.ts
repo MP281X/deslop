@@ -36,13 +36,10 @@ function spoken(chapter: ChapterRow) {
 // A chapter: its cover, its title, then where the reader stands in it, else the day it came out, in mono. A chapter part read ends in its ring; a new one in the web's New chip. A read one recedes.
 function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow, id: string) {
 	return row<never>(system, theme, {
+		// The row's label already says where the reader stands, so the ring carries none and VoiceOver skips it.
 		action:
 			chapter.state === 'reading'
-				? meter<never>(system, theme.scheme, chapter.ratio, {
-						label: chapter.progress?.line ?? chapter.status,
-						ring: {size: 20, symbol: ''},
-						tone: 'progress'
-					}).prop('modifiers', [HIDDEN])
+				? meter<never>(system, theme.scheme, chapter.ratio, {label: '', ring: {size: 20, symbol: ''}, tone: 'progress'})
 				: undefined,
 		chip: chapter.fresh ? {label: chapter.status, state: chapter.indicator} : undefined,
 		color: chapter.muted ? iphonePalettes[theme.scheme].ink2 : undefined,

@@ -76,7 +76,17 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("writeHaptic") { params, appContext, _ in
         try WriteHaptic(from: params, appContext: appContext)
       }
+      ViewModifierRegistry.register("largeContentViewer") { _, _, _ in
+        LargeContentViewer()
+      }
     }
+  }
+}
+
+// A control that keeps its size at any reader's text size, as the system's tab bar does, shows its label enlarged on a long press at the accessibility sizes.
+struct LargeContentViewer: ViewModifier {
+  func body(content: Content) -> some View {
+    content.accessibilityShowsLargeContentViewer()
   }
 }
 

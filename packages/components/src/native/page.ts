@@ -174,7 +174,7 @@ export function jumpBar<M, Id extends string>(
 		.prop('spacing', 6)
 		.prop('modifiers', [
 			Modifier.cases.padding.make({bottom: Option.some(8), leading: Option.some(16), trailing: Option.some(16)}),
-			// A bar, as the system's tab bar: its labels keep the default text size, so every part stays named at any reader's size.
+			// A bar, as the system's tab bar: its labels keep the default text size, so every part stays named at any reader's size, and a long press shows a part's name enlarged at the accessibility sizes.
 			Modifier.cases.dynamicTypeSize.make({max: 'large'})
 		])
 		.children(
@@ -190,6 +190,7 @@ export function jumpBar<M, Id extends string>(
 							Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('medium')}),
 							Modifier.cases.lineLimit.make({limit: 1}),
 							Modifier.cases.minimumScaleFactor.make({factor: 0.7}),
+							Modifier.cases.largeContentViewer.make({}),
 							// The chosen part as a row's one action: the neutral fill, its word in the background's ink, legible in light and dark.
 							...(part.id === options.selected
 								? [...PROMINENT_ACTION, Modifier.cases.accessibilityAddTraits.make({traits: ['isSelected']})]
