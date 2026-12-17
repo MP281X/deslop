@@ -65,7 +65,7 @@ for path in args.assets:
     if path.suffix == ".html":
         parser.error(f"Pass the page as --out {path}, not as media")
     mime = mimetypes.guess_type(path.name)[0]
-    if path.name in files or not mime or not mime.startswith(("image/", "video/")):
+    if path.name in files or not mime or not mime.startswith(("image/", "video/", "font/")):
         parser.error(f"Duplicate or unsupported media name: {path.name}")
     files[path.name] = f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
 

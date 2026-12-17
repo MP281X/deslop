@@ -135,6 +135,12 @@ function fitAll() {
 	const page = document.documentElement
 	if (page.scrollWidth > page.clientWidth) console.warn('The page scrolls sideways at ' + page.clientWidth + 'px')
 }
+// A font file named after its family, hyphens for spaces, draws the mocks in the real typeface instead of a fallback.
+for (const key of Object.keys(files).filter(key => key.endsWith('.woff2')))
+	document.fonts.add(
+		new FontFace(key.slice(0, -6).replaceAll('-', ' '), 'url(' + files[key] + ')', {weight: '100 900'})
+	)
+document.fonts.ready.then(fitAll)
 addEventListener('load', fitAll)
 addEventListener('resize', fitAll)
 // Safari on a fold resizes the window at the panel's width and settles its columns later, with no resize of its own, so each crop refits whenever its own box changes.
