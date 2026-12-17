@@ -1,56 +1,49 @@
 import {Array, Option} from 'effect'
 
-import {Modifier} from '@deslop/components/native/modifiers'
 import {list, opensMark, row, section} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
+import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
+import {LogoTile} from '@deslop/components/native/tile'
 import {shownItem} from '@deslop/components/panes'
-import {iphonePalettes} from '@deslop/components/tokens'
 
-import {SECTION_TITLES, sectionTitle, sections} from './screen.ts'
+import {NO_SESSIONS, PEOPLE_GROUPS, SECTION_TITLES, sectionTitle, sections} from './screen.ts'
 
 import {keyRows} from '#ai-proxy/iphone.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 import {personEntry} from '#people/iphone.ts'
 import {sessionRows} from '#sessions/iphone.ts'
 
-const SYMBOLS = {keys: 'key', people: 'person.2', sessions: 'iphone'} as const
+const SYMBOLS = {keys: 'key', people: 'person.2', sessions: 'macbook.and.iphone'} as const
 
+// The home leads with the sign-ins waiting for an admin, each answered in place with one tap, then the sections.
 export function home(screen: ListedScreen, theme: Theme, layout: ColumnLayout) {
 	return list<never>(system, {
 		key: 'home',
-		rows: section<never>(
-			system,
-			'sections',
-			'',
-			Array.map(sections({admin: screen.kind === 'directory'}), id =>
-				row<never>(system, theme, {
-					action:
-						id === 'people' && Array.isReadonlyArrayNonEmpty(screen.waiting)
-							? system
-									.Text<never>()
-									.prop('text', `${screen.waiting.length}`)
-									.prop('modifiers', [
-										Modifier.cases.font.make({textStyle: Option.some('caption'), weight: Option.some('bold')}),
-										Modifier.cases.foregroundStyle.make({style: iphonePalettes.dark.ink}),
-										Modifier.cases.frame.make({minHeight: Option.some(20), minWidth: Option.some(20)}),
-										Modifier.cases.background.make({shape: Option.some('circle'), style: iphonePalettes.light.error}),
-										Modifier.cases.accessibilityLabel.make({label: `${screen.waiting.length} waiting`})
-									])
-							: !layout.beside && opensMark<never>(system, 'inside'),
-					id,
-					mark: system
-						.Image<never>()
-						.prop('systemName', SYMBOLS[id])
-						.prop('modifiers', [
-							Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].new}),
-							Modifier.cases.frame.make({width: Option.some(22)})
-						]),
-					name: SECTION_TITLES[id]
-				})
+		rows: [
+			Array.isReadonlyArrayNonEmpty(screen.waiting) &&
+				section<never>(
+					system,
+					'requests',
+					PEOPLE_GROUPS.waiting,
+					Array.map(screen.waiting, person => personEntry(screen, theme, person)),
+					{count: screen.waiting.length}
+				),
+			section<never>(
+				system,
+				'sections',
+				'',
+				Array.map(sections({admin: screen.kind === 'directory'}), id =>
+					row<never>(system, theme, {
+						action: !layout.beside && opensMark<never>(system, 'inside'),
+						id,
+						mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: SYMBOLS[id]}),
+						name: SECTION_TITLES[id]
+					})
+				)
 			)
-		),
+		],
 		selection: {
 			id: shownItem({beside: layout.beside, chosen: screen.directory.selected, opensOn: Option.some(screen.section)}),
 			select: screen.directory.chosen
@@ -67,21 +60,34 @@ export function detail(screen: ListedScreen, theme: Theme) {
 				section<never>(
 					system,
 					'requests',
-					'Requests',
-					Array.map(screen.waiting, person => personEntry(screen, theme, person))
+					PEOPLE_GROUPS.waiting,
+					Array.map(screen.waiting, person => personEntry(screen, theme, person)),
+					{count: screen.waiting.length}
 				),
 			Array.isReadonlyArrayNonEmpty(screen.members) &&
 				section<never>(
 					system,
 					'members',
-					'Members',
-					Array.map(screen.members, person => personEntry(screen, theme, person))
+					PEOPLE_GROUPS.members,
+					Array.map(screen.members, person => personEntry(screen, theme, person)),
+					{count: screen.members.length}
 				)
 		],
-		sessions: () => section<never>(system, id, '', sessionRows(screen, theme))
+		sessions: () => sessionRows(screen, theme)
 	}
 	return {
-		content: () => list<never>(system, {key: id, rows: draw[id]()}),
+		content: () => {
+			// With no browser signed in, the pane says so in the system's empty state rather than a row.
+			if (id === 'sessions' && !Option.exists(screen.home.board, board => Array.isReadonlyArrayNonEmpty(board.rows))) {
+				return unavailable<never>(system, {symbol: 'macbook.and.iphone', title: NO_SESSIONS.title})
+			}
+			return list<never>(system, {
+				key: id,
+				rows: draw[id](),
+				// Selecting a session shows its last day under it.
+				selection: id === 'sessions' ? {id: screen.expanded, select: screen.toggleChosen} : undefined
+			})
+		},
 		large: id !== 'keys',
 		place: `gateway:${screen.accountGeneration}:${id}`,
 		read: screen.home.sectionReads[id],

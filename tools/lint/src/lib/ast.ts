@@ -124,6 +124,17 @@ export function memberName(node: ESTree.MemberExpression) {
 	return Option.none()
 }
 
+// `<…>.<name>.make(…)`, one case of the native Modifier union.
+export function modifierCase(node: ESTree.Node, name: string) {
+	return (
+		node.type === 'CallExpression' &&
+		node.callee.type === 'MemberExpression' &&
+		Option.contains(memberName(node.callee), 'make') &&
+		node.callee.object.type === 'MemberExpression' &&
+		Option.contains(memberName(node.callee.object), name)
+	)
+}
+
 export function isFunction(node: ESTree.Node) {
 	return Array.contains(['ArrowFunctionExpression', 'FunctionDeclaration', 'FunctionExpression'], node.type)
 }

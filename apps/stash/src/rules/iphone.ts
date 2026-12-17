@@ -1,12 +1,10 @@
 import {Array, Option, Predicate, String} from 'effect'
 
-import {PlatformColor} from 'react-native'
-
 import {text} from '@deslop/components/native/grouped'
 import {SECONDARY, Modifier} from '@deslop/components/native/modifiers'
-import {list, section} from '@deslop/components/native/pane'
+import {linkRow, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
-import {loadingView, unavailable} from '@deslop/components/native/states'
+import {unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {PaneRead, READY} from '@deslop/components/panes'
@@ -16,16 +14,15 @@ import type {StashScreen} from '#app'
 import {article, noteLink, sourceIcon} from '#notes/iphone.ts'
 import {absenceConfirmed} from '#rules/screen.ts'
 import type {ruleSections} from '#rules/screen.ts'
+import {NOT_FOUND, NO_RULES} from '#rules/shared.ts'
 
-const leading = Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
-const plain = Modifier.cases.buttonStyle.make({style: 'plain'})
-const blue = Modifier.cases.foregroundStyle.make({style: PlatformColor('link')})
 const sourceView = packageView<{reading: boolean}>(
 	'StashSourceView',
 	{topBack: (node, payload: unknown, host) => host.fire(node, 'back', payload)},
 	'StashNative'
 )
 
+// A note a rule cites: a row that shows or hides the passage it was drawn from, then the passage and a row that opens the note.
 function citation(
 	screen: StashScreen,
 	theme: Theme,
@@ -35,88 +32,46 @@ function citation(
 	const toggle = screen.toggleSource(
 		system
 			.Button<never>()
+			.key(source.key)
 			.prop('modifiers', [
-				plain,
+				Modifier.cases.rowAnchor.make({key: source.key}),
+				Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
 				Modifier.cases.accessibilityLabel.make({
 					label: `${source.expanded ? 'Collapse' : 'Expand'} ${source.note.title}, ${byline}`
 				})
 			])
 			.children(
-				system
-					.Stack<never>()
-					.prop('spacing', 10)
-					.prop('modifiers', [
-						Modifier.cases.frame.make({minHeight: Option.some(44)}),
-						Modifier.cases.contentShape.make({shape: 'rectangle'})
-					])
-					.children(
-						sourceIcon(theme.scheme, source.note),
-						system
-							.Column<never>()
-							.prop('alignment', 'leading')
-							.prop('spacing', 2)
-							.children(
-								text(source.note.title, [
-									Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-									...(theme.large ? [] : [Modifier.cases.lineLimit.make({limit: 2})])
-								]),
-								text(byline, [Modifier.cases.font.make({textStyle: Option.some('caption')}), SECONDARY])
-							),
-						system.Spacer<never>().prop('minLength', 0),
-						system
-							.Image<never>()
-							.prop('systemName', source.expanded ? 'minus' : 'plus')
-							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')}), blue])
-					)
+				row<never>(system, theme, {
+					action: system
+						.Image<never>()
+						.prop('systemName', source.expanded ? 'chevron.up' : 'chevron.down')
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
+							Modifier.cases.foregroundStyle.make({style: {hierarchical: 'tertiary'}})
+						]),
+					id: `${source.key}:row`,
+					mark: sourceIcon(theme.scheme, source.note),
+					name: source.note.title,
+					subtitle: byline
+				})
 			),
 		'buttonPress',
 		source.key,
 		source.note.id
 	)
-	return system
-		.Column<never>()
-		.key(source.key)
-		.prop('alignment', 'leading')
-		.prop('spacing', 6)
-		.prop('modifiers', [Modifier.cases.rowAnchor.make({key: source.key})])
-		.children(
-			toggle,
-			source.expanded &&
-				system
-					.Column<never>()
-					.prop('alignment', 'leading')
-					.prop('spacing', 0)
-					.prop('modifiers', [
-						leading,
-						Modifier.cases.padding.make({leading: Option.some(12), top: Option.some(12), trailing: Option.some(12)}),
-						Modifier.cases.background.make({
-							cornerRadius: Option.some(12),
-							shape: Option.some('roundedRectangle'),
-							style: PlatformColor('systemGroupedBackground')
-						})
-					])
-					.children(
-						text(source.text, [Modifier.cases.font.make({textStyle: Option.some('subheadline')})]),
-						screen.openSource(
-							system
-								.Button<never>()
-								.prop('modifiers', [
-									plain,
-									blue,
-									Modifier.cases.accessibilityLabel.make({label: `Open note, ${source.note.title}`})
-								])
-								.children(
-									text('Open note', [
-										Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-										Modifier.cases.frame.make({minHeight: Option.some(44)})
-									])
-								),
-							'buttonPress',
-							source.note.id,
-							source.tag
-						)
-					)
+	if (!source.expanded) return [toggle]
+	return [
+		toggle,
+		text(source.text, [
+			Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+			SECONDARY,
+			Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
+			Modifier.cases.rowAnchor.make({key: `${source.key}:text`})
+		]).key(`${source.key}:text`),
+		linkRow<never>(system, theme, {id: `${source.key}:open`, name: 'Open note', opens: 'inside'}, el =>
+			screen.openSource(el, 'buttonPress', source.note.id, source.tag)
 		)
+	]
 }
 
 function rules(screen: StashScreen, theme: Theme, title: string, lines: ReturnType<typeof ruleSections>['added']) {
@@ -132,7 +87,7 @@ function rules(screen: StashScreen, theme: Theme, title: string, lines: ReturnTy
 					text(line.title, [Modifier.cases.font.make({textStyle: Option.some('title3'), weight: Option.some('bold')})]),
 					text(line.rule, [Modifier.cases.font.make({textStyle: Option.some('body')})])
 				),
-			...Array.map(line.cited, source => citation(screen, theme, source))
+			...Array.flatMap(line.cited, source => citation(screen, theme, source))
 		])
 	)
 }
@@ -152,7 +107,7 @@ export function detail(screen: StashScreen, theme: Theme): ColumnOptions<never> 
 			unavailableColumn(screen, {
 				cause: 'Rules appear once Stash tags a saved link.',
 				symbol: 'text.book.closed',
-				title: 'No Rules Yet'
+				title: NO_RULES
 			}),
 		onSome: found => {
 			const tag = found.tag
@@ -160,7 +115,7 @@ export function detail(screen: StashScreen, theme: Theme): ColumnOptions<never> 
 				return unavailableColumn(screen, {
 					cause: 'No saved note carries this tag.',
 					symbol: 'questionmark.folder',
-					title: 'Not Found'
+					title: NOT_FOUND
 				})
 			}
 			const reader = screen.articleOpen ? article(screen, theme) : undefined
@@ -186,7 +141,8 @@ export function detail(screen: StashScreen, theme: Theme): ColumnOptions<never> 
 							PaneRead.match(reader.read, {
 								Failed: failed =>
 									unavailable<never>(system, {symbol: 'exclamationmark.triangle', title: failed.message}),
-								Loading: () => loadingView<never>(system),
+								// The open save's summary stands while its body is read.
+								Loading: () => (reader.waiting ?? reader.content)(layout),
 								Ready: () => reader.content(layout)
 							}),
 						reader?.accessory

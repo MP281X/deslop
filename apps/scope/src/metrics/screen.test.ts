@@ -4,7 +4,7 @@ import {Array, Option, Struct} from 'effect'
 
 import {ScopeRoute} from '#reads'
 
-import {metricRows, selectedRow} from './screen.ts'
+import {figureText, metricRows, selectedRow} from './screen.ts'
 
 import {MetricFigure, MetricList, MetricSummary} from '#metrics/contract.ts'
 import {AppName} from '#telemetry/contract.ts'
@@ -55,4 +55,11 @@ it('selects the open metric’s row, and nothing on the list itself', () => {
 		selectedRow(home, {active: Option.some('operation:trips:server:Push.round'), opened: false}),
 		Option.none()
 	)
+})
+
+it('keeps a figure’s unit after one unbreakable space, durations and counts alike', () => {
+	assert.strictEqual(figureText(Option.some(1500), 'B'), '1.5K\u00a0B')
+	assert.strictEqual(figureText(Option.some(MetricFigure.make({atLeast: true, value: 120})), 'ms'), '≥120\u00a0ms')
+	assert.strictEqual(figureText(Option.some(3), '1'), '3')
+	assert.strictEqual(figureText(Option.none(), 'ms'), '—')
 })

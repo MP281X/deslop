@@ -13,11 +13,20 @@ import {ScopeReads, ScopeReadFailure, ScopeRoute, keptNotice, readProblem, viewO
 
 import {AppName, SourceLog, SourceLogQuery} from '#telemetry/contract.ts'
 
-const PLACEHOLDERS = {
+export const PLACEHOLDERS = {
 	logs: 'Search log text',
 	metrics: 'Search metrics',
 	operations: 'Search operations'
 } satisfies Record<BrowserMode, string>
+
+// What the log and metric searches say in place of rows, the same on the web and the iPhone.
+export const SEARCH_WORDS = {
+	empty: 'Enter text to search logs',
+	noLogs: (query: string) => `No logs for “${query}”`,
+	noMetrics: 'No metrics in this time frame',
+	noMetricsFor: (query: string) => `No metrics for “${query}”`,
+	searching: 'Searching logs…'
+} as const
 
 export type BrowserMode = typeof BrowserMode.Type
 export const BrowserMode = Schema.Literals(['operations', 'logs', 'metrics'])

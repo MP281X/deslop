@@ -7,6 +7,9 @@ import {writeProblem} from '#reads'
 import {Handset, TripsReads} from '#board/screen.ts'
 import {DocumentId} from '#flights/contract.ts'
 
+// What the ticket's page says while its file opens, on the web and the iPhone.
+export const OPENING_TICKET = 'Opening ticket…'
+
 export type Preview = typeof Preview.Type
 export const Preview = UiSchema.TaggedEnum({
 	Failed: {message: Schema.String},

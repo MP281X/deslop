@@ -108,6 +108,8 @@ export const Message = UiSchema.TaggedEnum({
 	Board: {result: BoardRead},
 	CheckDistance: {latitude: Schema.Finite, longitude: Schema.Finite, name: Schema.String},
 	ClosedDialog: {},
+	// The iPhone's way back from a ticket to its leg's page.
+	ClosedTicket: {},
 	// The delete a row's question confirmed, named by its leg, so it holds whichever of the dialog's close and this arrives first.
 	ConfirmedDelete: {id: FlightId},
 	Deleted: {error: Schema.OptionFromUndefinedOr(WriteCause), id: FlightId, name: Schema.String, saved: Schema.Boolean},
@@ -119,6 +121,8 @@ export const Message = UiSchema.TaggedEnum({
 	OpenDocument: {id: DocumentId},
 	OpenUrl: {url: Schema.String},
 	OpenedDelete: {id: FlightId},
+	// The iPhone opens a leg on its page, which lists its tickets; a ticket opens only when chosen there.
+	OpenedLeg: {id: FlightId},
 	Reachable: {reachable: Schema.Boolean},
 	Reopened: {copy: Schema.OptionFromUndefinedOr(LocalBoard)},
 	Reported: {error: WriteCause},
@@ -272,6 +276,7 @@ export const update = {
 		if (Option.exists(deleting($.model.dialog), Struct.get('pending'))) return $.model
 		return $.evolve({dialog: Option.none()})
 	},
+	ClosedTicket: $ => $.evolve({document: Option.none()}),
 	// The leg leaves the board as the delete is confirmed; an open leg closes with it.
 	ConfirmedDelete: ($, message) => {
 		if (!AsyncResult.isSuccess($.model.board)) return $.model
@@ -359,6 +364,12 @@ export const update = {
 					})
 			})
 		)
+	},
+	OpenedLeg: ($, message) => {
+		const page = $.evolve({document: Option.none()})
+		return TripsRoute.isAnyOf(['Leg'])($.model.route) && Option.contains(targetOf($.model.route), message.id)
+			? page
+			: page.run(navigateTo($.model.route, legRoute(message.id)))
 	},
 	Reachable: ($, message) => $.evolve({reachable: message.reachable}),
 	Reopened: ($, message) => $.evolve({copy: message.copy, copyReady: true}),

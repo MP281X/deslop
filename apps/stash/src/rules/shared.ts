@@ -90,6 +90,10 @@ export function pageMarkdown(
 	)
 }
 
+// A tag's page that has nothing to show, as the web titles it.
+export const NO_RULES = 'No rules yet'
+export const NOT_FOUND = 'Not found'
+
 // A tag as the organizer writes it: lowercase, without a leading #, words joined by hyphens, and c++ or c# keeping its marks.
 export function tagLabel(tag: string) {
 	return pipe(

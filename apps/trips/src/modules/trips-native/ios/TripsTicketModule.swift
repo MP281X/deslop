@@ -11,6 +11,8 @@ public final class TripsTicketModule: Module {
 
 final class TripsTicketProps: ExpoSwiftUI.ViewProps {
     @Field var uri = ""
+    // What VoiceOver reads for the ticket: its name, never the file it was saved to.
+    @Field var label = ""
     // The split replaces its SwiftUI subtree on a fold. The ticket owns the
     // native viewer so its document, scroll offset and pinch stay together.
     @MainActor fileprivate var viewer: (url: URL, view: UIView)?
@@ -22,10 +24,14 @@ private final class PhotoScroll: UIScrollView, UIScrollViewDelegate {
     private let photo = UIImageView()
     private var fitted = CGSize.zero
 
-    init(image: UIImage) {
+    init(image: UIImage, label: String) {
         super.init(frame: .zero)
         delegate = self
         photo.image = image
+        // VoiceOver reads the ticket's name; an image loaded from a file is otherwise read as its path.
+        photo.isAccessibilityElement = true
+        photo.accessibilityLabel = label
+        photo.accessibilityTraits = .image
         photo.frame = CGRect(origin: .zero, size: image.size)
         contentSize = image.size
         addSubview(photo)
@@ -85,7 +91,7 @@ private struct TicketPages: UIViewRepresentable {
 
     private func makeViewer() -> UIView {
         if url.pathExtension == "jpg", let image = UIImage(contentsOfFile: url.path) {
-            return PhotoScroll(image: image)
+            return PhotoScroll(image: image, label: ticket.label)
         }
         let view = PDFView()
         view.backgroundColor = .clear

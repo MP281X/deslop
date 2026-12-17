@@ -1,39 +1,16 @@
-import {Array, DateTime, Function, Option, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Function, Option, Order, String, Struct, pipe} from 'effect'
 
-import {inZone} from '@deslop/components/format'
-import {Control} from '@deslop/components/model'
-import type {ToolbarOptions} from '@deslop/components/model'
+import {agoOf, inZone} from '@deslop/components/format'
 
-import type {ScopeScreen} from '#app'
-import type {Search} from '#reads'
+import type {ListOverview, Search} from '#reads'
 import {ScopeRoute} from '#reads'
 
 import {STATE_INFO, appTitle} from '#activity/shared.ts'
 import {metricSearch} from '#metrics/screen.ts'
 import {SIDES, appSearch, logSearch, overviewSearch, select, traceSearch} from '#operations/screen.ts'
 import type {ActiveOperation} from '#operations/screen.ts'
-import {MODES} from '#search/screen.ts'
-import type {BrowserMode} from '#search/screen.ts'
-import {OperationKey, type AppName, type SpanId, type TraceId} from '#telemetry/contract.ts'
-
-// Keep each SwiftUI toolbar item mounted when its icon changes to Runs. Replacing the item can lose it during a fold.
-export function toolbarOf(screen: ScopeScreen, current: BrowserMode) {
-	const [runs, ...tools] = MODES
-	return {
-		...screen.toolbar,
-		actions: [
-			...Array.map(tools, tool => {
-				const mode = tool.id === current ? runs : tool
-				return Control.cases.Command.make({
-					id: `toggle:${tool.id}`,
-					label: mode.label,
-					symbol: Option.some(mode.symbol)
-				})
-			}),
-			...screen.toolbar.actions
-		]
-	} satisfies ToolbarOptions
-}
+import {OperationKey, type AppName, type OperationState, type SpanId, type TraceId} from '#telemetry/contract.ts'
+import {OPERATION_STATE_RANK} from '#telemetry/shared.ts'
 
 // The opened operation's heading over its runs: its app, name and runtime.
 export function operationHeading(active: Option.Option<ActiveOperation>) {
@@ -88,4 +65,42 @@ export function linksOf(search: Search) {
 		overview: (open = true) => ScopeRoute.print(ScopeRoute.Home({search: overviewSearch(search, {open})})),
 		run: (id: TraceId) => ScopeRoute.print(ScopeRoute.Home({search: traceSearch(search, id)}))
 	}
+}
+
+// What failed in the range, the worst first and then the latest: each failing operation once, by its latest failed trace, which opens at once with the failing span named.
+export function problemsOf(overview: Option.Option<ListOverview>, now: DateTime.Utc) {
+	return pipe(
+		overview,
+		Option.match({onNone: Array.empty<ListOverview['apps'][number]>, onSome: Struct.get('apps')}),
+		Array.flatMap(app => Array.map(app.operations, operation => ({app: app.name, operation}))),
+		Array.flatMap(found =>
+			Array.flatMap(found.operation.traces, trace =>
+				pipe(
+					trace.failure,
+					Option.map(failure => ({...found, failure, trace})),
+					Option.toArray
+				)
+			)
+		),
+		Array.sortBy(
+			Order.mapInput(
+				Order.Number,
+				(found: {readonly operation: {readonly state: OperationState}}) => OPERATION_STATE_RANK[found.operation.state]
+			),
+			Order.mapInput(
+				Order.flip(DateTime.Order),
+				(found: {readonly trace: {readonly start: DateTime.Utc}}) => found.trace.start
+			)
+		),
+		Array.dedupeWith((one, other) => one.app === other.app && one.operation === other.operation),
+		Array.map(found => ({
+			age: agoOf(found.trace.start, now),
+			app: appTitle(found.app),
+			cause: Array.join([found.failure.span, ...Option.toArray(found.failure.error)], ' · '),
+			id: `problem:${found.trace.id}`,
+			name: found.operation.name,
+			state: STATE_INFO[found.operation.state],
+			trace: found.trace.id
+		}))
+	)
 }

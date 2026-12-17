@@ -19,8 +19,8 @@ import {
 	landed,
 	noteRow,
 	paneOf,
-	pillLines,
 	settle,
+	shownNotes,
 	tagMatches,
 	tagPreviews,
 	valueOf,
@@ -72,14 +72,6 @@ function saved(id: string, options: {readonly picture: boolean; readonly tags: r
 	})
 }
 
-function pill(tag: string) {
-	return {previews: [tag], tag}
-}
-
-function pillNames(lines: readonly (readonly ReturnType<typeof pill>[])[]) {
-	return Array.map(lines, Array.map(Struct.get('tag')))
-}
-
 function listing(notes: Model['notes']) {
 	return {...initialModel(StashRoute.Home({search: {range: Option.none()}})), notes} satisfies Model
 }
@@ -88,21 +80,21 @@ function asked(model: Model, action: Action) {
 	return Option.getOrThrow(begin(model, action))
 }
 
-it('takes a deleted note out of the list as it is asked, even while the server still lists it', () => {
+it('takes a deleted note out of every list as it is asked, until the server stops listing it', () => {
 	const remove = Action.cases.Remove.make({id: ID})
 	const shown = AsyncResult.success([note('ready')])
 	const sent = asked(listing(shown), remove)
-	assert.deepStrictEqual(valueOf(sent.notes), [])
+	assert.deepStrictEqual(shownNotes(sent), [])
 	assert.isTrue(writing(sent))
-	assert.deepStrictEqual(valueOf(landed(sent, shown).notes), [])
+	assert.deepStrictEqual(shownNotes(landed(sent, shown)), [])
 	const answered = settle(sent, remove, Option.none())
 	assert.deepStrictEqual(waitingNotes(answered), [ID])
 	assert.deepStrictEqual(answered.writes, {count: 1, feedback: 'success'})
 	// A list read before the delete landed still names the note: it stays out until a list omits it.
 	const late = landed(answered, shown)
-	assert.deepStrictEqual(valueOf(late.notes), [])
+	assert.deepStrictEqual(shownNotes(late), [])
 	const gone = landed(late, AsyncResult.success([]))
-	assert.deepStrictEqual(valueOf(gone.notes), [])
+	assert.deepStrictEqual(shownNotes(gone), [])
 	assert.deepStrictEqual(waitingNotes(gone), [])
 })
 
@@ -130,7 +122,7 @@ it('puts a note back where it stood when its delete fails, and says why', () => 
 	})
 	const sent = asked(listing(AsyncResult.success([newer, NoteItem.make(note('ready')), older])), remove)
 	const answered = settle(sent, remove, Option.some('Stash did not answer in time.'))
-	assert.deepStrictEqual(Array.map(valueOf(answered.notes), Struct.get('id')), [newer.id, ID, older.id])
+	assert.deepStrictEqual(Array.mapshownNotes(answered), Struct.get('id'), [newer.id, ID, older.id])
 	assert.deepStrictEqual(waitingNotes(answered), [])
 	assert.deepStrictEqual(answered.problem, Option.some('Stash did not answer in time.'))
 })
@@ -370,18 +362,6 @@ it('stacks a tag over its newest saves that still have a picture, newest first',
 	}
 	assert.deepStrictEqual(ids({}), ['1', '4', '5'])
 	assert.deepStrictEqual(ids({[`/api/notes/${notes[3]?.id}/pictures/0`]: 'failed'}), ['1', '5', '6'])
-})
-
-it('sets tag pills in lines as wide as they fit, a long name on a line of its own, and one a line at a budget of none', () => {
-	assert.deepStrictEqual(pillNames(pillLines([], 290)), [])
-	assert.deepStrictEqual(pillNames(pillLines([pill('swift'), pill('design'), pill('travel')], 290)), [
-		['swift', 'design', 'travel']
-	])
-	assert.deepStrictEqual(
-		pillNames(pillLines([pill('swift'), pill('a very long tag about photography at night'), pill('travel')], 290)),
-		[['swift'], ['a very long tag about photography at night'], ['travel']]
-	)
-	assert.deepStrictEqual(pillNames(pillLines([pill('swift'), pill('travel')], 0)), [['swift'], ['travel']])
 })
 
 it('names the author without a status on completed saves', () => {

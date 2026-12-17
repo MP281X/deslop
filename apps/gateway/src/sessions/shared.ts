@@ -42,3 +42,6 @@ export function deviceSymbol(device: string) {
 	if (device === 'Mac') return 'laptopcomputer' as const
 	return 'desktopcomputer' as const
 }
+
+// What ending a browser session says, on the web and the iPhone alike: the row's action, and the question before it.
+export const END_WORDS = {action: 'End', confirm: 'End session', title: 'End session?'} as const

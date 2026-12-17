@@ -489,6 +489,48 @@ export function sized(h: WebHost) { return h.div.attrs({'aria-hidden': 'true', r
 		})
 	)
 	testApi.effect(
+		'reports point sizes and one-scheme palette reads on iPhone screens, wherever they sit in a screen',
+		Effect.fnUntraced(function* () {
+			const lines = reportedLines(
+				yield* lintSource({
+					'apps/trips/src/pass/iphone.ts': `declare const Modifier: {cases: {font: {make: (value: object) => object}; frame: {make: (value: object) => object}}}
+declare const iphonePalettes: Record<string, {ink: string; warning: string}>
+export function leg(scheme: string) {
+	return [
+		Modifier.cases.font.make({textStyle: 'headline'}),
+		Modifier.cases.frame.make({size: 20}),
+		iphonePalettes[scheme]?.ink,
+		Modifier.cases.font.make({size: 13, weight: 'semibold'}), // reported
+		iphonePalettes.light?.warning, // reported
+		iphonePalettes['dark']?.ink // reported
+	]
+}`
+				}),
+				'native-first'
+			)
+			assert.deepStrictEqual(lines.reported, lines.marked)
+		})
+	)
+	testApi.effect(
+		'reports frames mixing a fixed size with flexible bounds',
+		Effect.fnUntraced(function* () {
+			const lines = reportedLines(
+				yield* lintSource({
+					'packages/components/src/native/mirror.ts': `declare const Modifier: {cases: {frame: {make: (value: object) => object}}}
+export const chart = [
+	Modifier.cases.frame.make({height: 42}),
+	Modifier.cases.frame.make({maxWidth: Infinity, minWidth: 0}),
+	Modifier.cases.frame.make({height: 42, width: 80}),
+	Modifier.cases.frame.make({height: 42, maxWidth: Infinity}), // reported
+	Modifier.cases.frame.make({maxHeight: Infinity, width: 12}) // reported
+]`
+				}),
+				'fixed-or-flexible-frame'
+			)
+			assert.deepStrictEqual(lines.reported, lines.marked)
+		})
+	)
+	testApi.effect(
 		'keeps single-use snapshots on their execution path and fixed-arity forwarders transparent',
 		Effect.fnUntraced(function* () {
 			const lines = reportedLines(

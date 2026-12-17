@@ -39,6 +39,8 @@ export const ACTIVITY_TICKS = [`${rangeLabel('24h')} ago`, 'Now'] as const
 // The iPhone's empty sessions, titled in its own case as its other empty states are; the web words its own with noneOf.
 // oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- Only the iPhone reads this title, and it titles every empty state in title case.
 export const NO_SESSIONS = {title: 'No Browser Sessions'} as const
+// The groups of people, as the web's People heads them: waiting sign-ins, which the iPhone's home also leads with, and members.
+export const PEOPLE_GROUPS = {members: 'Members', waiting: 'Requests'} as const
 
 export type Count = {readonly allowed: number; readonly denied: number}
 

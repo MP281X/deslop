@@ -14,6 +14,7 @@ import {
 	durationOf,
 	figureText,
 	fractionFormat,
+	rangeLabel,
 	shortHash
 } from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
@@ -21,6 +22,7 @@ import type {Tone} from '@deslop/components/tokens'
 
 import {keptNotice, type ScopeReadFailure} from '#reads'
 
+import {SIDES} from '#operations/screen.ts'
 import {SpanLocator, TraceId, TraceRead, appName, sideOf} from '#telemetry/contract.ts'
 import type {OperationTrace, Side, TraceSpan} from '#telemetry/contract.ts'
 import type {DiagnosticSelection} from '#telemetry/screen.ts'
@@ -35,9 +37,18 @@ import {
 } from '#telemetry/screen.ts'
 import {brokenSpans} from '#telemetry/shared.ts'
 
-const SIDE = {mobile: 'iPhone', server: 'Server', web: 'Web'}
 // Milliseconds in each unit a duration reads in.
 const UNIT_FACTORS: Record<string, number> = {h: 3_600_000, min: 60_000, s: 1000}
+
+// What a trace's panes say in place of rows, the same on the web and the iPhone.
+export const TRACE_WORDS = {
+	live: 'Live',
+	noRuns: (range: string) => `No runs in the last ${rangeLabel(range)}`,
+	noRunsHour: 'No runs this hour',
+	noSpans: 'No spans recorded',
+	spanMissing: 'This span is no longer available',
+	traceLogs: 'Trace logs'
+} as const
 
 export type SpanState = typeof SpanState.Type
 export const SpanState = Schema.Literals(['failed', 'denied', 'passed', 'propagated'])
@@ -72,11 +83,23 @@ export function runRow(trace: OperationTrace, now: DateTime.Utc, operation: Opti
 	const duration = durationOf(trace.duration)
 	return {
 		age,
+		// What tells this run apart besides when it ran and how long it took: the span that failed and why, else its own label when it differs from the operation's name.
+		detail: Option.match(trace.failure, {
+			onNone: () =>
+				pipe(
+					trace.label,
+					Option.filter(label => !Option.contains(operation, label)),
+					Option.getOrElse(Function.constant(''))
+				),
+			onSome: failure => Array.join([failure.span, ...Option.toArray(failure.error)], ' · ')
+		}),
 		duration,
 		figure: durationFigure(trace.duration),
 		id: trace.id,
 		label: Array.join([state.label, title, age, duration], ', '),
 		ms: Duration.toMillis(trace.duration),
+		// When it started, which orders a list newest first.
+		start: trace.start,
 		state,
 		title
 	}
@@ -93,7 +116,7 @@ export function milliseconds(ms: number) {
 
 // Closed rows announce state and timing. Only the expanded panel includes a diagnosis.
 export function spanLabel(span: TraceSpan, state: SpanState, value: string, side: Option.Option<Side>) {
-	const runtime = Option.match(side, {onNone: Function.constant(''), onSome: known => ` ${SIDE[known]}`})
+	const runtime = Option.match(side, {onNone: Function.constant(''), onSome: known => ` ${SIDES[known]}`})
 	return `${span.name}, ${appName(span.service)}${runtime}, ${SPAN_STATES[state].label}, ${value} at ${milliseconds(Duration.toMillis(span.offsetMs))}`
 }
 

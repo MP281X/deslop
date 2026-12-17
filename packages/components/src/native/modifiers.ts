@@ -21,7 +21,7 @@ export const ShapeStyle = Schema.Union([
 export type Shape = typeof Shape.Type
 export const Shape = Schema.Literals(['capsule', 'circle', 'rectangle', 'roundedRectangle'])
 export type Edges = typeof Edges.Type
-export const Edges = Schema.Literals(['all', 'vertical'])
+export const Edges = Schema.Literals(['all', 'bottom', 'top', 'vertical'])
 export type TextStyle = typeof TextStyle.Type
 export const TextStyle = Schema.Literals([
 	'body',
@@ -59,7 +59,7 @@ function optional<S extends Schema.Top>(schema: S) {
 // Every SwiftUI modifier a Deslop view applies, by the name and parameters Swift reads; build one with `Modifier.cases.<name>.make`.
 export type Modifier = typeof Modifier.Type
 export const Modifier = Schema.TaggedUnion({
-	accessibilityAddTraits: {traits: Schema.Array(Schema.Literal('isSelected'))},
+	accessibilityAddTraits: {traits: Schema.Array(Schema.Literals(['isHeader', 'isSelected']))},
 	// A view VoiceOver reads as one element: `ignore` drops what is inside for the view's own label, `combine` joins it.
 	accessibilityElement: {children: Schema.Literals(['combine', 'ignore'])},
 	accessibilityHidden: {hidden: Schema.Boolean},
@@ -78,12 +78,12 @@ export const Modifier = Schema.TaggedUnion({
 	cornerRadius: {radius: Schema.Finite},
 	// Where a scroll view opens, and where it stays as its content grows: at the bottom, the newest line in view.
 	defaultScrollAnchor: {anchor: Schema.Literal('bottom')},
-	delayedProgress: {},
 	disabled: {disabled: Schema.Boolean},
-	dynamicTypeSize: {max: Schema.Literal('xxxLarge')},
+	dynamicTypeSize: {max: Schema.Literals(['large', 'xxxLarge'])},
 	// Deslop's own: a sheet's list sets the sheet as tall as its content, and lets a long one reach the full height.
 	fittedSheet: {},
-	fixedSize: {horizontal: Schema.Boolean},
+	// `vertical` keeps a wrapping text at its full height where a flexible sibling, such as a timeline's line, would squeeze it.
+	fixedSize: {horizontal: Schema.Boolean, vertical: optional(Schema.Boolean)},
 	font: {
 		design: optional(Schema.Literals(['default', 'monospaced'])),
 		size: optional(Schema.Finite),
@@ -102,15 +102,27 @@ export const Modifier = Schema.TaggedUnion({
 		minWidth: optional(Schema.Finite),
 		width: optional(Schema.Finite)
 	},
+	// Liquid Glass behind a control that floats over content, such as the jump bar at the foot of a page.
+	glassEffect: {
+		glass: Schema.Struct({interactive: Schema.Boolean, variant: Schema.Literal('regular')}),
+		shape: Schema.Literal('capsule')
+	},
+	// A child of a scrolling page that its position names, such as `experience`.
+	// oxlint-disable-next-line @deslop/lint/typed-id -- Swift names the part by this id and each page decodes its own part union
+	id: {id: Schema.String},
 	ignoreSafeArea: {edges: optional(Edges)},
+	imageScale: {scale: Schema.Literals(['small', 'medium', 'large'])},
 	keyboardDismiss: {},
 	keyboardType: {keyboardType: Schema.Literals(['decimal-pad', 'url'])},
 	labelStyle: {style: Schema.Literal('iconOnly')},
 	labelsHidden: {},
+	// Which sibling a stack sizes first when they cannot all fit, such as a name over the date beside it.
+	layoutPriority: {priority: Schema.Finite},
 	lineLimit: {limit: Schema.Finite},
 	listRowBackground: {color: Color},
 	listRowSeparator: {visibility: Schema.Literal('hidden')},
-	listStyle: {style: Schema.Literal('insetGrouped')},
+	// A screen's list is plain, rows full-bleed between hairlines as Mail and Linear draw them; a sheet's form stays inset grouped.
+	listStyle: {style: Schema.Literals(['insetGrouped', 'plain'])},
 	meterRows: {},
 	meterTrack: {},
 	minimumScaleFactor: {factor: Schema.Finite},
@@ -136,10 +148,14 @@ export const Modifier = Schema.TaggedUnion({
 	presentationDetents: {detents: Schema.Array(Schema.Literals(['medium', 'large']))},
 	// Deslop's own: the reader hides the navigation bars and the home indicator.
 	readerChrome: {hidden: Schema.Boolean},
-	// The system's placeholder look: text and pictures drawn as grey shapes of their size.
+	// The system's placeholder look: text and pictures drawn as grey shapes of their size, so a first read keeps the rows it will fill.
+	redacted: {reasons: Schema.Array(Schema.Literal('placeholder'))},
 	resizable: {},
 	rowAnchor: {key: Schema.String},
-	scrollEdgeEffectStyle: {edges: Edges, style: Schema.Literal('soft')},
+	scrollEdgeEffectStyle: {edges: Edges, style: Schema.Literals(['hard', 'soft'])},
+	// The child of a scrolling page at its top, as the id of the shared text object holding its `id`: scrolling writes it, and setting it scrolls there. A fold keeps the same child at the top.
+	scrollPosition: {anchor: Schema.Literal('top'), id: Schema.Finite},
+	scrollTargetLayout: {},
 	searchScopes: {
 		// oxlint-disable-next-line @deslop/lint/typed-id -- Swift echoes the id as a searchScope event and the screen decodes its own scope union
 		scopes: Schema.Array(Schema.Struct({id: Schema.String, label: Schema.String})),
@@ -154,6 +170,8 @@ export const Modifier = Schema.TaggedUnion({
 	textInputAutocapitalization: {autocapitalization: Schema.Literal('never')},
 	timelineMark: {first: Schema.Boolean, inset: Schema.Finite, last: Schema.Boolean, stop: Schema.Boolean},
 	tint: {tint: ShapeStyle},
+	// Where a line too long to fit gives way: the middle keeps an identifier's distinct end in view, such as the last part of a service name.
+	truncationMode: {mode: Schema.Literals(['middle', 'tail'])},
 	// Deslop's own: the system's success or error haptic, played each time `count` changes.
 	writeHaptic: {count: Schema.Finite, feedback: WriteFeedback}
 })
@@ -166,7 +184,7 @@ export const SECONDARY = Modifier.cases.foregroundStyle.make({
 })
 
 export const LIST_SURFACE = [
-	Modifier.cases.listStyle.make({style: 'insetGrouped'}),
+	Modifier.cases.listStyle.make({style: 'plain'}),
 	Modifier.cases.scrollEdgeEffectStyle.make({edges: 'vertical', style: 'soft'})
 ] as const
 

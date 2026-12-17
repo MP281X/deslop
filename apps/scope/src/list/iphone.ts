@@ -1,59 +1,46 @@
 import {Array, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
-import type {SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {linkRow, list, opensMark, row, section} from '@deslop/components/native/pane'
+import {Modifier} from '@deslop/components/native/modifiers'
+import {linkRow, list, opensMark, row, section, stateMark} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
-import {listMessage, loadingSection, searching} from '@deslop/components/native/states'
+import {listMessage, loadingSection} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
+import {LogoTile} from '@deslop/components/native/tile'
 import {PaneRead, shownItem} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
-import type {Scheme} from '@deslop/components/tokens'
+import type {Scheme, State, Tone} from '@deslop/components/tokens'
 
 import type {ScopeScreen} from '#app'
 
 import {appTile} from '#activity/iphone.ts'
+import {STATE_INFO} from '#activity/shared.ts'
 import {metricRows} from '#metrics/screen.ts'
 import type {MetricRow} from '#metrics/screen.ts'
-import {MODES} from '#search/screen.ts'
+import {MODES, PLACEHOLDERS, SEARCH_WORDS} from '#search/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
 
-// Each level's mark.
-const LEVELS = {
-	debug: 'ant',
-	error: 'xmark.octagon',
-	info: 'info.circle',
-	trace: 'point.topleft.down.to.point.bottomright.curvepath',
-	warn: 'exclamationmark.triangle'
-} as const satisfies Record<LogLevel, SFSymbol>
+// Each level's state, which its square mark takes: errors and warnings in their ink, the rest an outline.
+const LEVEL_STATES = {
+	debug: 'inactive',
+	error: 'error',
+	info: 'inactive',
+	trace: 'inactive',
+	warn: 'warning'
+} as const satisfies Record<LogLevel, State>
 
-const PROMPTS = {logs: 'Search Logs', metrics: 'Search Metrics'} as const
-
-// One log entry's row, the same in the search and under a trace: its level's mark in the level's colour, the whole message, red when it is an error, and the second it was written.
+// One log entry's row, the same in the search and under a trace: its level's square, the whole message, red when it is an error, and the second it was written.
 export function logRow(
 	scheme: Scheme,
 	log: {readonly id: string; readonly level: LogLevel; readonly message: string; readonly time: string}
 ) {
-	const palette = iphonePalettes[scheme]
-	const tone = {error: palette.error, warn: palette.warning}
 	return {
-		color: log.level === 'error' ? palette.error : undefined,
+		color: log.level === 'error' ? iphonePalettes[scheme].error : undefined,
 		id: log.id,
-		mark: system
-			.Image<never>()
-			.prop('systemName', LEVELS[log.level])
-			.prop('modifiers', [
-				Modifier.cases.font.make({textStyle: Option.some('body')}),
-				Modifier.cases.foregroundStyle.make({
-					style: log.level === 'error' || log.level === 'warn' ? tone[log.level] : palette.ink2
-				}),
-				Modifier.cases.frame.make({width: Option.some(24)}),
-				Modifier.cases.accessibilityLabel.make({label: String.capitalize(log.level)})
-			]),
+		mark: stateMark<never>(system, scheme, LEVEL_STATES[log.level], String.capitalize(log.level)),
 		name: log.message,
 		value: log.time,
 		wrap: true
@@ -64,17 +51,15 @@ export function logRow(
 function logResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 	const query = String.trim(filter.value)
 	if (String.isEmpty(query)) {
-		return [listMessage<never>(system, {symbol: 'magnifyingglass', title: 'Enter text to search logs'})]
+		return [listMessage<never>(system, {symbol: 'magnifyingglass', title: SEARCH_WORDS.empty})]
 	}
 	if (Predicate.isNotUndefined(filter.problem)) {
 		return [listMessage<never>(system, {symbol: 'exclamationmark.triangle', title: filter.problem})]
 	}
-	// Until the answer lands the list says it is searching, so waiting never reads as no results.
-	if (filter.loading) {
-		return [searching<never>(system, theme, 'Searching Logs')]
-	}
+	// Until the answer lands the list holds placeholder rows, so waiting never reads as no results.
+	if (filter.loading) return [loadingSection<never>(system, 'logs')]
 	if (Array.isReadonlyArrayEmpty(filter.rows)) {
-		return [listMessage<never>(system, {symbol: 'magnifyingglass', title: `No Results for “${query}”`})]
+		return [listMessage<never>(system, {symbol: 'magnifyingglass', title: SEARCH_WORDS.noLogs(query)})]
 	}
 	return [
 		section<never>(
@@ -100,13 +85,13 @@ function logResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 	]
 }
 
-// A metric's row, which the list's selection opens: its app's mark, its name, red while an outcome fails, its kind under it, and its figure.
+// A metric's row, which the list's selection opens: its app's mark, its name, red while an outcome fails, its kind under it, and its figure. A healthy metric carries no mark of its state.
 function metricRow(theme: Theme, metric: MetricRow) {
 	return row<never>(system, theme, {
 		action: opensMark<never>(system, 'inside'),
 		color: metric.failing ? iphonePalettes[theme.scheme].error : undefined,
 		id: metric.id,
-		mark: appTile(system, theme.scheme, metric.app, {failing: metric.failing}),
+		mark: appTile(system, theme.scheme, metric.app, metric.failing ? {failing: true} : {}),
 		name: metric.failing ? `Failed · ${metric.name}` : metric.name,
 		subtitle: metric.kind,
 		value: metric.value
@@ -121,11 +106,11 @@ function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 
 	if (Array.isReadonlyArrayEmpty(metrics)) {
 		return String.isEmpty(String.trim(filter.value))
-			? [listMessage<never>(system, {symbol: 'chart.bar', title: 'No Metrics in This Time Frame'})]
+			? [listMessage<never>(system, {symbol: 'chart.bar', title: SEARCH_WORDS.noMetrics})]
 			: [
 					listMessage<never>(system, {
 						symbol: 'magnifyingglass',
-						title: `No Results for “${String.trim(filter.value)}”`
+						title: SEARCH_WORDS.noMetricsFor(String.trim(filter.value))
 					})
 				]
 	}
@@ -147,54 +132,104 @@ function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 	]
 }
 
-function homeRows(screen: ScopeScreen, theme: Theme) {
+// An app's or operation's state as the problem list words it: only what needs a look is marked, healthy and quiet stay plain.
+function chipOf(state: {readonly label: string; readonly tone: Tone}) {
+	return state.tone === 'healthy' || state.tone === 'inactive' ? undefined : {label: state.label, state: state.tone}
+}
+
+// All apps, the row the open Duo shows beside the list before any tap. Selecting a row already selected changes nothing, so while it is only shown a tap opens it outright: the choice then holds across a fold, as any other row's does.
+function allApps(screen: ScopeScreen, theme: Theme, options: {readonly shownOnly: boolean}) {
+	const overview = row<never>(system, theme, {
+		id: 'overview',
+		mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: 'waveform.path.ecg'}),
+		name: 'All apps'
+	})
+	if (!options.shownOnly) return overview
+	return screen.openOverview(
+		system
+			.Group<never>()
+			.key('overview:shown')
+			.prop('modifiers', [Modifier.cases.onTapGesture.make({})])
+			.children(overview),
+		'globalEvent',
+		true
+	)
+}
+
+// The home leads with what failed, so a failing trace opens in one tap and its failing span in a second; then every app, a chip only on one that needs a look. It holds placeholders until both the hour and the range are read, so nothing moves when they land.
+function homeRows(screen: ScopeScreen, theme: Theme, options: {readonly shownOnly: boolean}) {
+	// Beside a trace, the app's operations: each name on one line, the minute it last ran, and a square only on one that needs a look.
 	if (Predicate.isNotUndefined(screen.sidebar)) {
-		return Array.map(screen.sidebar.rows, item =>
-			row<never>(system, theme, {
-				action: system
-					.Text<never>()
-					.prop('text', item.time)
-					.prop('modifiers', [
-						Modifier.cases.font.make({textStyle: Option.some('caption2')}),
-						Modifier.cases.monospacedDigit.make({}),
-						SECONDARY
-					]),
-				id: item.id,
-				label: `${item.name}, ${item.state.label}`,
-				mark: system
-					.Image<never>()
-					.prop('systemName', item.state.nativeSymbol)
-					.prop('modifiers', [
-						Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme][item.state.tone]})
-					]),
-				name: item.name,
-				wrap: true
-			})
-		)
+		return [
+			section<never>(
+				system,
+				'operations',
+				'',
+				Array.map(screen.sidebar.rows, item =>
+					row<never>(system, theme, {
+						action: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(chipOf(item.state)), found =>
+								stateMark<never>(system, theme.scheme, found.state, found.label)
+							)
+						),
+						id: item.id,
+						label: `${item.name}, ${item.state.label}`,
+						name: item.name,
+						value: item.time
+					})
+				)
+			)
+		]
 	}
+	const apps = screen.hour.overview?.rows
+	if (Predicate.isUndefined(apps) || screen.problemsLoading) return [loadingSection<never>(system, 'apps', 8)]
 	return [
-		row<never>(system, theme, {
-			id: 'overview',
-			mark: system.Image<never>().prop('systemName', 'waveform.path.ecg'),
-			name: 'All apps'
-		}),
-		...Array.map(screen.hour.overview?.rows ?? [], app =>
-			row<never>(system, theme, {id: app.id, mark: appTile(system, theme.scheme, app.app), name: app.name})
-		)
+		Array.isReadonlyArrayNonEmpty(screen.problems) &&
+			section<never>(
+				system,
+				'problems',
+				'Failures',
+				Array.map(screen.problems, problem =>
+					row<never>(system, theme, {
+						id: problem.id,
+						label: `${problem.name}, ${problem.app}, ${problem.state.label}, ${problem.cause}, ${problem.age}`,
+						mark: stateMark<never>(system, theme.scheme, problem.state.tone, problem.state.label),
+						name: problem.name,
+						subtitle: `${problem.app} · ${problem.cause}`,
+						value: problem.age
+					})
+				),
+				{count: screen.problems.length}
+			),
+		section<never>(system, 'apps', 'Apps', [
+			allApps(screen, theme, options),
+			...Array.map(apps, app =>
+				row<never>(system, theme, {
+					chip: chipOf(STATE_INFO[app.state]),
+					id: app.id,
+					mark: appTile(system, theme.scheme, app.app),
+					name: app.name
+				})
+			)
+		])
 	]
 }
 
 // Keep one list and its search binding across modes and reads.
 export function home(h: PhoneHost, screen: ScopeScreen, theme: Theme, filter: BrowserParts, layout: ColumnLayout) {
-	const id = shownItem<string>({
-		beside: layout.beside,
-		chosen: screen.selection.id,
-		opensOn: Option.fromUndefinedOr(screen.defaultId)
-	})
+	// A trace opened from the failures keeps its row selected beside it.
+	const chosen = pipe(
+		Option.flatMap(screen.route.search.trace, trace =>
+			Array.findFirst(screen.problems, problem => problem.trace === trace)
+		),
+		Option.map(Struct.get('id')),
+		Option.orElse(() => screen.selection.id)
+	)
+	const id = shownItem<string>({beside: layout.beside, chosen, opensOn: Option.fromUndefinedOr(screen.defaultId)})
 	const rows = {
 		logs: () => logResults(screen, theme, filter),
 		metrics: () => metricResults(screen, theme, filter),
-		operations: () => homeRows(screen, theme)
+		operations: () => homeRows(screen, theme, {shownOnly: Option.isNone(chosen) && Option.contains(id, 'overview')})
 	}
 	return list<never>(system, {
 		key: 'home',
@@ -206,7 +241,7 @@ export function home(h: PhoneHost, screen: ScopeScreen, theme: Theme, filter: Br
 				: {
 						host: h,
 						input: filter.input,
-						prompt: PROMPTS[filter.mode],
+						prompt: PLACEHOLDERS[filter.mode],
 						query: filter.value,
 						scopes: {choose: filter.chooseMode, options: MODES, selected: filter.mode}
 					},

@@ -1,145 +1,91 @@
 import {Array, Function, HashSet, Option, Predicate, String, pipe} from 'effect'
 
 import {Modifier} from '@deslop/components/native/modifiers'
-import {MARK_GAP, list, meter, row, section} from '@deslop/components/native/pane'
+import {jumpBar} from '@deslop/components/native/page'
+import {list, meter, row, section} from '@deslop/components/native/pane'
+import type {ColumnLayout} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
-import {system} from '@deslop/components/native/swift-ui'
+import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile, thumbnail} from '@deslop/components/native/tile'
 import {iphonePalettes} from '@deslop/components/tokens'
-import type {Scheme} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
-import {SERIES_GLYPHS, listedSeries} from './screen.ts'
+import {CONTINUE_READING, NO_CHAPTERS, SERIES_GLYPHS, continued, listedSeries} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
+import type {Series} from '#chapters/contract.ts'
+import {CONTINUED} from '#navigation/screen.ts'
 
-// A cover's size in every chapter row, large enough to tell chapters apart at a glance.
-const CHAPTER_COVER = {height: 61, width: 42}
+// A chapter's cover in its row, the web's 34 by 48, large enough to tell chapters apart at a glance.
+const COVER = {height: 48, width: 34}
 
-// A read chapter recedes: its cover dims and its title turns secondary.
-const RECEDED = Modifier.cases.opacity.make({value: 0.45})
 const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
 
-const SUBHEADLINE = Modifier.cases.font.make({textStyle: Option.some('subheadline')})
-// A row's name shrinks a little before it gives up its end, where a chapter keeps its number.
-const NAME_FIT = Modifier.cases.minimumScaleFactor.make({factor: 0.83})
-
-// A chapter's cover at its row's size, or the series' glyph in a frame of that size while it has none, so the row keeps its height whichever it draws. A cover that does not load asks for the chapter's art again.
-function coverMark(
-	screen: OpmScreen,
-	scheme: Scheme,
-	chapter: ChapterRow,
-	options: {readonly quiet: boolean; readonly size: typeof CHAPTER_COVER}
-) {
-	const frame = Modifier.cases.frame.make({
-		height: Option.some(options.size.height),
-		width: Option.some(options.size.width)
-	})
-	// The row says its chapter once; its cover only decorates.
-	const quiet = options.quiet ? [RECEDED, HIDDEN] : [HIDDEN]
+// The row says the chapter once, with its state and where it stands; its cover and ring only decorate.
+function spoken(chapter: ChapterRow) {
 	return pipe(
-		Option.fromUndefinedOr(chapter.cover),
-		Option.filter(src => String.isNonEmpty(src) && !HashSet.has(screen.failedArt, src)),
-		Option.match({
-			onNone: () =>
-				system
-					.Stack<never>()
-					.prop('modifiers', [frame, ...quiet])
-					.children(
-						LogoTile<never>(system, {scheme, symbol: SERIES_GLYPHS[chapter.series], tint: iphonePalettes[scheme].ink2})
-					),
-			onSome: src =>
-				screen.coverFailed(
-					thumbnail<never>(system, src, {
-						...options.size,
-						background: iphonePalettes[scheme].tile,
-						dim: options.quiet,
-						progress: true
-					}),
-					'error',
-					chapter.identity,
-					src
-				)
-		})
+		[chapter.display, chapter.status, chapter.progress?.line ?? chapter.date],
+		Array.filter(String.isNonEmpty),
+		Array.join(', ')
 	)
 }
 
-// One line of a row, ending in an ellipsis so the rows beside it keep their height. At accessibility sizes it keeps the whole text.
-function line(theme: Theme, value: string, modifiers: readonly Modifier[] = []) {
-	return system
-		.Text<never>()
-		.prop('text', value)
-		.prop('modifiers', theme.large ? modifiers : [...modifiers, Modifier.cases.lineLimit.make({limit: 1})])
-}
-
-// Progress is a ring beside the date. VoiceOver also gets the exact saved page.
-function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
-	const palette = iphonePalettes[theme.scheme]
-	const reading = chapter.state === 'reading'
-
-	const text = system
-		.Column<never>()
-		.prop('alignment', 'leading')
-		.prop('spacing', 2)
-		.prop('modifiers', [
-			Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
-			// VoiceOver reads the chapter, its state and where it stands as one, as a Settings row.
-			Modifier.cases.accessibilityElement.make({children: 'combine'}),
-			Modifier.cases.accessibilityLabel.make({
-				label: pipe(
-					[chapter.display, chapter.status, chapter.progress?.line ?? chapter.date],
-					Array.filter(String.isNonEmpty),
-					Array.join(', ')
-				)
+// A chapter: its cover, its title, then where the reader stands in it, else the day it came out, in mono. A chapter part read ends in its ring; a new one in the web's New chip. A read one recedes.
+function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow, id: string) {
+	return row<never>(system, theme, {
+		action:
+			chapter.state === 'reading'
+				? meter<never>(system, theme.scheme, chapter.ratio, {
+						label: chapter.progress?.line ?? chapter.status,
+						ring: {size: 20, symbol: ''},
+						tone: 'progress'
+					}).prop('modifiers', [HIDDEN])
+				: undefined,
+		chip: chapter.fresh ? {label: chapter.status, state: chapter.indicator} : undefined,
+		color: chapter.muted ? iphonePalettes[theme.scheme].ink2 : undefined,
+		id,
+		label: spoken(chapter),
+		// Its cover, or the series' glyph on the shared tile in a frame of that size while it has none, so the row keeps its height whichever it draws. A cover that does not load asks for the chapter's art again. A read chapter's cover recedes.
+		mark: pipe(
+			Option.fromUndefinedOr(chapter.cover),
+			Option.filter(src => String.isNonEmpty(src) && !HashSet.has(screen.failedArt, src)),
+			Option.match({
+				onNone: () =>
+					system
+						.Stack<never>()
+						.prop('modifiers', [
+							Modifier.cases.frame.make({height: Option.some(COVER.height), width: Option.some(COVER.width)}),
+							Modifier.cases.opacity.make({value: chapter.muted ? 0.45 : 1}),
+							HIDDEN
+						])
+						.children(
+							LogoTile<never>(system, {
+								scheme: theme.scheme,
+								symbol: SERIES_GLYPHS[chapter.series],
+								tint: iphonePalettes[theme.scheme].ink2
+							})
+						),
+				onSome: src =>
+					screen.coverFailed(
+						thumbnail<never>(system, src, {
+							...COVER,
+							background: iphonePalettes[theme.scheme].tile,
+							dim: chapter.muted,
+							progress: true
+						}),
+						'error',
+						chapter.identity,
+						src
+					)
 			})
-		])
-		.children(
-			line(theme, chapter.data.title, [
-				...(chapter.muted ? [Modifier.cases.foregroundStyle.make({style: palette.ink2})] : []),
-				NAME_FIT
-			]),
-			String.isNonEmpty(chapter.date) &&
-				line(theme, chapter.date, [
-					SUBHEADLINE,
-					Modifier.cases.monospacedDigit.make({}),
-					Modifier.cases.foregroundStyle.make({style: palette.ink2})
-				])
-		)
-	const fresh =
-		chapter.fresh &&
-		system
-			.Image<never>()
-			.prop('systemName', 'circle.fill')
-			.prop('modifiers', [
-				Modifier.cases.font.make({size: Option.some(9)}),
-				Modifier.cases.foregroundStyle.make({style: palette[chapter.indicator]}),
-				HIDDEN
-			])
-	return (
-		theme.large
-			? system.Column<never>().prop('alignment', 'leading').prop('spacing', 8)
-			: system.Stack<never>().prop('spacing', MARK_GAP)
-	)
-		.key(chapter.data.id)
-		.prop('modifiers', [
-			Modifier.cases.rowAnchor.make({key: chapter.data.id}),
-			Modifier.cases.tag.make({tag: chapter.data.id}),
-			Modifier.cases.contentShape.make({shape: 'rectangle'})
-		])
-		.children(
-			coverMark(screen, theme.scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER}),
-			text,
-			fresh,
-			reading &&
-				meter<never>(system, theme.scheme, chapter.ratio, {
-					label: chapter.progress?.line ?? chapter.status,
-					ring: {size: 20, symbol: ''},
-					tone: 'progress'
-				}).prop('modifiers', [HIDDEN])
-		)
+		),
+		name: chapter.data.title,
+		subtitle: chapter.progress?.line ?? chapter.date,
+		subtitleMono: true
+	})
 }
 
 export function seriesList(screen: OpmScreen, theme: Theme) {
@@ -173,17 +119,52 @@ export function placeOf(screen: OpmScreen, shown: string) {
 	return String.isEmpty(screen.owner) ? '' : `${screen.owner}:${shown}`
 }
 
-// The series chosen, else the one to pick up: every chapter, newest first, under the series' name.
-export function chapterList(screen: OpmScreen, theme: Theme) {
-	if (screen.chapters.empty) return unavailable<never>(system, {symbol: 'book.closed', title: 'No Chapters'})
-	return list<never>(system, {
+// Folded, the series sit at the thumb as glass capsules over the list's foot; open, the sidebar lists them.
+function seriesBar(screen: OpmScreen) {
+	const listed = listedSeries(screen.shelves)
+	if (listed.length < 2) return undefined
+	return jumpBar<never, Series>(system, {
+		choose: (el, series) => screen.choose(el, 'buttonPress', () => Option.some(series)),
+		parts: Array.map(listed, series => ({id: series, label: SERIES_NAMES[series]})),
+		selected: screen.series
+	})
+}
+
+// The series chosen, else the one to pick up: the chapter to continue pinned first, then every chapter, newest first, under the series' name.
+export function chapterList(screen: OpmScreen, theme: Theme, layout: ColumnLayout) {
+	if (screen.chapters.empty) return unavailable<never>(system, {symbol: 'book.closed', title: NO_CHAPTERS})
+	const resume = continued(screen.chapters.rows)
+	const bar = layout.beside ? undefined : seriesBar(screen)
+	// Room under the last chapter for the series bar floating over it.
+	const foot =
+		Predicate.isNotUndefined(bar) &&
+		system
+			.Spacer<never>()
+			.key('foot')
+			.prop('modifiers', [Modifier.cases.frame.make({height: Option.some(56)}), NO_SEPARATOR, HIDDEN])
+	const chapters = list<never>(system, {
 		key: `chapters:${screen.series}`,
-		rows: section<never>(
-			system,
-			'chapters',
-			'',
-			Array.map(coveredRows(screen), chapter => chapterRow(screen, theme, chapter))
-		),
+		rows: [
+			...Option.toArray(
+				Option.map(resume, chapter =>
+					section<never>(
+						system,
+						'continue',
+						CONTINUE_READING,
+						chapterRow(screen, theme, chapter, `${CONTINUED}${chapter.data.id}`)
+					)
+				)
+			),
+			section<never>(
+				system,
+				'chapters',
+				Option.isSome(resume) ? 'Chapters' : '',
+				[...Array.map(coveredRows(screen), chapter => chapterRow(screen, theme, chapter, chapter.data.id)), foot],
+				Option.isSome(resume) ? {count: screen.chapters.rows.length} : {}
+			)
+		],
 		selection: {id: Option.none(), select: screen.chapterChosen}
 	})
+	if (Predicate.isUndefined(bar)) return chapters
+	return system.Overlay<never>().prop('alignment', 'bottom').children(chapters, bar)
 }

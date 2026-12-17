@@ -5,17 +5,16 @@ import {AsyncResult} from 'effect/reactivity'
 import {countPart, shortHash} from '@deslop/components/format'
 import {MirrorChart, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {CHART_HEIGHT, list, row, section} from '@deslop/components/native/pane'
+import {CHART_HEIGHT, MONO_LINE, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {listMessage} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {LogoTile} from '@deslop/components/native/tile'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {MetricDetail, MetricList} from './contract.ts'
-import {chartBars, metricFigures, metricLine, figureText} from './screen.ts'
+import {NO_SAMPLES, chartBars, metricFigures, metricLine, figureText} from './screen.ts'
 import type {ScopeMetric} from './screen.ts'
 
 // The one figure block: each figure once over the chart of the range, and the count they rest on under it.
@@ -59,19 +58,18 @@ function chart(detail: MetricDetail, range: TimeFrame, color: string) {
 												.Text<never>()
 												.prop('text', item.value)
 												.prop('modifiers', [
-													Modifier.cases.font.make({textStyle: Option.some('title3'), weight: Option.some('bold')}),
-													Modifier.cases.monospacedDigit.make({}),
+													Modifier.cases.font.make({
+														design: Option.some('monospaced'),
+														textStyle: Option.some('title3'),
+														weight: Option.some('semibold')
+													}),
 													Modifier.cases.lineLimit.make({limit: 1}),
 													Modifier.cases.contentTransition.make({transitionType: 'numericText'})
 												]),
 											system
 												.Text<never>()
 												.prop('text', item.unit)
-												.prop('modifiers', [
-													Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-													SECONDARY,
-													Modifier.cases.lineLimit.make({limit: 1})
-												])
+												.prop('modifiers', [MONO_LINE, SECONDARY, Modifier.cases.lineLimit.make({limit: 1})])
 										)
 								)
 						)
@@ -91,14 +89,7 @@ function chart(detail: MetricDetail, range: TimeFrame, color: string) {
 						})
 					),
 				!String.isEmpty(shown.count) &&
-					system
-						.Text<never>()
-						.prop('text', shown.count)
-						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('footnote')}),
-							Modifier.cases.monospacedDigit.make({}),
-							SECONDARY
-						])
+					system.Text<never>().prop('text', shown.count).prop('modifiers', [MONO_LINE, SECONDARY])
 			)
 	])
 }
@@ -134,7 +125,7 @@ export function metricDetail(
 					key: `metric:${metric.app}:${metric.name}`,
 					rows: [
 						detail.count === 0
-							? listMessage<never>(system, {symbol: 'chart.bar', title: 'No Samples in This Range'})
+							? listMessage<never>(system, {symbol: 'chart.bar', title: NO_SAMPLES})
 							: chart(detail, look.range, palette.ink2),
 						...Array.map(detail.labels, label =>
 							section<never>(
@@ -145,11 +136,6 @@ export function metricDetail(
 									row<never>(system, look.theme, {
 										color: entry.failing ? palette.error : undefined,
 										id: `label:${label.key}:${entry.value}`,
-										mark: LogoTile<never>(system, {
-											scheme: look.theme.scheme,
-											symbol: 'tag',
-											...(entry.failing && {state: 'error'})
-										}),
 										name: entry.failing ? `Failed · ${shortHash(entry.value)}` : shortHash(entry.value),
 										subtitle: entry.count > 0 ? countPart(entry.count, 'observation', 'observations') : undefined,
 										value: figureText(entry.figure, detail.unit)

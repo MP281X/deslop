@@ -52,6 +52,8 @@ import {
 	paneOf,
 	retryPictures,
 	shareRow,
+	shownNotes,
+	shownShares,
 	tagMatches,
 	tagPreviews,
 	tagRowId,
@@ -130,11 +132,11 @@ const Screen = Component.define({
 	parts: (p, model) => {
 		const range = rangeOf(model.route)
 		const view = viewOf(model.route)
-		const notes = valueOf(model.notes)
+		// A delete takes its save off every list at once; a failed one puts it back where the read lists it.
+		const notes = shownNotes(model)
 		const query = String.trim(model.search.text)
 		const searching = String.isNonEmpty(query)
 
-		// A save being deleted leaves the results with it, and comes back in its place if the delete fails.
 		const matches = withoutRemoved(
 			isSavedRead(model.notes) && searching ? AsyncResult.success(savedMatches(notes, query)) : model.search.result,
 			model.waiting
@@ -179,7 +181,7 @@ const Screen = Component.define({
 				),
 				notes,
 				range,
-				refused: searching ? [] : Array.map(model.refused, shareRow),
+				refused: searching ? [] : Array.map(shownShares(model), shareRow),
 				results: searching
 					? Option.some({
 							read: paneOf(matches),

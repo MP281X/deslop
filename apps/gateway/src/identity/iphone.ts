@@ -51,6 +51,8 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 				title: 'Gateway',
 				toolbar: screen.toolbar
 			},
+			// Three sections and any waiting sign-ins need no more than this beside the open detail.
+			listWidth: 260,
 			presentation:
 				overlay(h, system, {
 					sheet: Option.match(screen.keys.replacing, {
@@ -60,7 +62,7 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 									failureAlert({cause: found.cause, dismiss: screen.failureDismiss, title: found.title})
 								)
 							),
-						onSome: provider => replaceSheet(h, screen, theme.scheme, provider)
+						onSome: provider => replaceSheet(h, screen, theme, provider)
 					})
 				}) ??
 				accountAlert<never>(system, {

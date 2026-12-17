@@ -2,12 +2,23 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Option} from 'effect'
 
-import {Modifier} from './modifiers.ts'
+import {LIST_SURFACE, Modifier} from './modifiers.ts'
 import {row, section} from './pane.ts'
+import {NO_SEPARATOR} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 import type {Theme} from './theme.ts'
 
 import type {Press, SFSymbol} from '#src/shared/model.ts'
+
+// The rows a first read will fill, drawn as the system's placeholder: grey shapes of a name, its line and a value, so nothing moves when the read lands. Widths vary so the column reads as a list, not a grid.
+const PLACEHOLDER_NAMES = [
+	'Placeholder service',
+	'Placeholder',
+	'Placeholder name here',
+	'Placeholder row',
+	'Placeholder item'
+]
+const PLACEHOLDER_LINES = ['placeholder · line', 'placeholder line here', 'placeholder', 'placeholder · placeholder']
 
 const FILL = Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)})
 
@@ -59,11 +70,11 @@ export function unavailable<M>(
 	)
 }
 
-// Keep search attached to its list while waiting, after an empty answer and through Retry.
+// Keep search attached to its list while waiting, after an empty answer and through Retry. The message stands alone, centred across the row with no separator above or below it, as a pane's own state does.
 export function listMessage<M>(ui: SwiftUI, options: Parameters<typeof unavailable<M>>[1]) {
 	return unavailable<M>(ui, options)
 		.key('none')
-		.prop('modifiers', [Modifier.cases.listRowBackground.make({color: '#00000000'})])
+		.prop('modifiers', [Modifier.cases.listRowBackground.make({color: '#00000000'}), NO_SEPARATOR])
 }
 
 export function searching<M>(ui: SwiftUI, theme: Theme, title: string) {
@@ -75,27 +86,68 @@ export function searching<M>(ui: SwiftUI, theme: Theme, title: string) {
 	)
 }
 
-const PROGRESS = [Modifier.cases.accessibilityLabel.make({label: 'Loading'}), Modifier.cases.delayedProgress.make({})]
-
-// Keep search attached to the same list through the first read.
-export function loadingSection<M>(ui: SwiftUI, key: string) {
-	return section<M>(
-		ui,
-		key,
-		'',
-		ui
-			.Progress<M>()
-			.prop('modifiers', [
-				Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
-				Modifier.cases.listRowBackground.make({color: '#00000000'}),
-				...PROGRESS
-			])
-	)
+function placeholderRow<M>(ui: SwiftUI, index: number) {
+	return ui
+		.Stack<M>()
+		.key(`placeholder:${index}`)
+		.prop('spacing', 12)
+		.prop('modifiers', [Modifier.cases.accessibilityHidden.make({hidden: true})])
+		.children(
+			ui
+				.Column<M>()
+				.prop('alignment', 'leading')
+				.prop('spacing', 2)
+				.children(
+					ui.Text<M>().prop('text', PLACEHOLDER_NAMES[index % PLACEHOLDER_NAMES.length] ?? ''),
+					ui
+						.Text<M>()
+						.prop('text', PLACEHOLDER_LINES[index % PLACEHOLDER_LINES.length] ?? '')
+						.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')})])
+				),
+			ui.Spacer<M>(),
+			ui
+				.Text<M>()
+				.prop('text', '000 MB')
+				.prop('modifiers', [
+					Modifier.cases.font.make({design: Option.some('monospaced'), textStyle: Option.some('subheadline')})
+				])
+		)
 }
 
+const PLACEHOLDER = [
+	Modifier.cases.redacted.make({reasons: ['placeholder']}),
+	Modifier.cases.disabled.make({disabled: true}),
+	Modifier.cases.accessibilityLabel.make({label: 'Loading'})
+]
+
+// Keep search attached to the same list through the first read: the section holds placeholder rows.
+export function loadingSection<M>(ui: SwiftUI, key: string, count = 6) {
+	return ui
+		.Section<M>()
+		.key(key)
+		.prop('modifiers', PLACEHOLDER)
+		.children(
+			ui
+				.Slot<M>()
+				.prop('name', 'content')
+				.children(Array.makeBy(count, index => placeholderRow<M>(ui, index)))
+		)
+}
+
+// One placeholder row among rows already read, such as the next page's place at a list's foot or a span's details on their way; `modifiers` can make it read that page once it comes on screen.
+export function placeholder<M>(ui: SwiftUI, key: string, modifiers: readonly Modifier[] = []) {
+	return ui
+		.Group<M>()
+		.key(key)
+		.prop('modifiers', [...PLACEHOLDER, ...modifiers])
+		.children(placeholderRow<M>(ui, 0))
+}
+
+// A pane's first read: the plain list it will become, its rows as placeholders.
 export function loadingView<M>(ui: SwiftUI) {
 	return ui
-		.Progress<M>()
+		.List<M>()
 		.key('loading')
-		.prop('modifiers', [FILL, ...PROGRESS])
+		.prop('modifiers', [...LIST_SURFACE, ...PLACEHOLDER])
+		.children(Array.makeBy(10, index => placeholderRow<M>(ui, index)))
 }

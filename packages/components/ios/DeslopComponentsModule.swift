@@ -49,9 +49,6 @@ public class DeslopComponentsModule: Module {
 
     // Never unregistered: after an update reload the old module is destroyed after the new one registered, and would remove it.
     OnCreate {
-      ViewModifierRegistry.register("delayedProgress") { _, _, _ in
-        DelayedProgress()
-      }
       ViewModifierRegistry.register("readerChrome") { params, appContext, eventDispatcher in
         try ReaderChrome(from: params, appContext: appContext, eventDispatcher: eventDispatcher)
       }
@@ -111,6 +108,8 @@ struct ReaderChrome: ViewModifier, Record {
       .background(
         ReaderBackSwipe(onBack: { eventDispatcher?(["readerBack": [:]]) }).accessibilityHidden(true)
       )
+      // VoiceOver's escape scrub is the swipe's equivalent while the bars, and their back button, are hidden.
+      .accessibilityAction(.escape) { eventDispatcher?(["readerBack": [:]]) }
   }
 }
 
@@ -307,18 +306,3 @@ private enum ReaderStatusBar {
   }
 }
 
-// Keep the spinner's space, but don't flash it for a read that finishes immediately.
-private struct DelayedProgress: ViewModifier {
-  @State private var visible = false
-
-  func body(content: Content) -> some View {
-    content
-      .opacity(visible ? 1 : 0)
-      .accessibilityHidden(!visible)
-      .task {
-        do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
-        visible = true
-      }
-      .onDisappear { visible = false }
-  }
-}

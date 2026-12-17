@@ -22,7 +22,17 @@ import {
 	rangeOf
 } from '#reads'
 
-import {Message, paneOf, settle, tagOfRowId, tagPreviews, valueOf, viewOf} from '#home/screen.ts'
+import {
+	Message,
+	paneOf,
+	settle,
+	shownNotes,
+	tagOfRowId,
+	tagPreviews,
+	valueOf,
+	viewOf,
+	withoutRemoved
+} from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
 import {savedMatches} from '#home/shared.ts'
 import {NoteId} from '#notes/contract.ts'
@@ -39,8 +49,8 @@ export function selected(id: string): Option.Option<Message> {
 function searchFound(model: Model) {
 	const query = String.trim(model.search.text)
 	if (String.isEmpty(query)) return Option.none<readonly NoteItem[]>()
-	if (isSavedRead(model.notes)) return Option.some(savedMatches(valueOf(model.notes), query))
-	return AsyncResult.value(model.search.result)
+	if (isSavedRead(model.notes)) return Option.some(savedMatches(shownNotes(model), query))
+	return AsyncResult.value(withoutRemoved(model.search.result, model.waiting))
 }
 
 // The save the detail shows: the one chosen, else on the home's saves the newest ready one, the list's first row that opens, so the open Duo's second screen is the row the list selects. Over the tags, the detail opens on a tag. A search narrows both to what it found: no match leaves the detail empty, as the list is.
@@ -54,7 +64,7 @@ export function shownArticle(model: Model) {
 		Option.orElse(() =>
 			StashRoute.isAnyOf(['Home'])(model.route) && viewOf(model.route) === 'saves'
 				? pipe(
-						Option.getOrElse(matches, () => valueOf(model.notes)),
+						Option.getOrElse(matches, () => shownNotes(model)),
 						Array.findFirst(note => note.status === 'ready'),
 						Option.map(Struct.get('id'))
 					)
@@ -66,7 +76,7 @@ export function shownArticle(model: Model) {
 // An opened save shows its summary at once and its body in place when it lands; the summary is all there is only when the body will not come.
 export function reading(model: Model, now: DateTime.Utc) {
 	const id = shownArticle(model)
-	const item = Array.findFirst(valueOf(model.notes), note => Option.contains(id, note.id))
+	const item = Array.findFirst(shownNotes(model), note => Option.contains(id, note.id))
 	const read = paneOf(model.notes)
 	const body = AsyncResult.value(model.article)
 	const offline =
@@ -98,7 +108,7 @@ export function reading(model: Model, now: DateTime.Utc) {
 					note.status === 'ready' && !offline && Option.isNone(body)
 						? []
 						: Array.map(note.tags, tag => ({
-								previews: tagPreviews(valueOf(model.notes), model.thumbnails, {count: 2, now, tag}),
+								previews: tagPreviews(shownNotes(model), model.thumbnails, {count: 2, now, tag}),
 								tag
 							}))
 			}
@@ -127,7 +137,7 @@ export function shownTag(model: Model) {
 	if (Option.isSome(shownArticle(model)) || feedPending(model)) return Option.none<TagName>()
 	return Option.orElse(tagOf(model.route), () =>
 		Option.match(searchFound(model), {
-			onNone: () => newestTag(valueOf(model.feed), valueOf(model.notes)),
+			onNone: () => newestTag(valueOf(model.feed), shownNotes(model)),
 			// A search opens on what it found: its first match's tag, none when nothing matched.
 			onSome: found => Array.findFirst(found, note => Array.head(note.tags))
 		})

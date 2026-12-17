@@ -60,6 +60,8 @@ export function replaceWords(provider: AiProvider, options: {readonly saved?: bo
 	return {
 		field: `New ${meta.name} key`,
 		hint: `Paste a key starting with ${meta.prefix}`,
+		// What the key's row says while the new key is on its way.
+		saving: 'Saving…',
 		submit: verb,
 		title: `${verb} ${meta.name} key`
 	}

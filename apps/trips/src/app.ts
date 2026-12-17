@@ -35,6 +35,7 @@ const SETTLE = '2 seconds'
 
 function legChoice(chosen: string, flightId: FlightId) {
 	if (chosen === 'details') return Message.Details({flightId})
+	if (chosen === 'page') return Message.ClosedTicket()
 	if (String.startsWith(chosen, 'ticket:')) {
 		return Option.getOrUndefined(
 			Option.map(Schema.decodeOption(DocumentId)(String.slice(chosen, 'ticket:'.length)), id =>
@@ -142,10 +143,7 @@ const Screen = definition.make({
 			chosen: p.part(
 				chooseRow<Message>({
 					back: Message.Back(),
-					open: row =>
-						Option.map(Schema.decodeOption(FlightId)(row), chosen =>
-							Message.Select({document: Option.none(), id: chosen})
-						)
+					open: row => Option.map(Schema.decodeOption(FlightId)(row), chosen => Message.OpenedLeg({id: chosen}))
 				})
 			),
 			confirm: p.part((el, event: string, flightId: FlightId) => el.on(event, Message.ConfirmedDelete({id: flightId}))),
@@ -219,6 +217,8 @@ const Screen = definition.make({
 			signOutAccount: loaded ? signOutAccount({account: model.account, saved: read.signOut}) : Option.none(),
 			stale: read.stale,
 			ticket,
+			// A ticket was chosen on the leg's page, so the iPhone shows it in the page's place.
+			ticketChosen: Option.isSome(model.document),
 			tickets,
 			togglePast: p.part((el, event: string) => el.on(event, Message.TogglePast({open: !pastOpen}))),
 			toggleStops: p.part((el, event: string, flightId: FlightId) => el.on(event, Message.ToggleStops({id: flightId}))),

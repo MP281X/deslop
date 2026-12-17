@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Predicate, Schema, String, pipe} from 'effect'
 
 const CV_PATH = '/cv'
 // The single source for the home page and the CV, cut to what fits one printed A4 page.
@@ -130,50 +130,6 @@ const JOBS = Array.map(EXPERIENCE, job => ({
 
 const name = `${PROFILE.firstName} ${PROFILE.lastName}`
 
-// What the iPhone list names and its detail reads: one row per job, project and skill area. `caption` is the row's line under the name and `line` the detail's under its title; a job's lines are a bulleted list, the others paragraphs.
-const ITEMS = [
-	...Array.map(JOBS, job => ({
-		bulleted: true,
-		caption: Option.some(job.role),
-		footnote: Option.none<string>(),
-		id: `experience:${job.company}`,
-		line: Option.some(Array.join([...job.details, job.period], ' · ')),
-		lines: job.highlights,
-		link: Option.none<{href: string; label: string; value: string}>(),
-		name: job.company,
-		// A job and a project open in place to what they hold; a skill area's one line fits its row.
-		opens: true,
-		section: 'Experience',
-		value: Option.some(job.period)
-	})),
-	...Array.map(PROJECTS, project => ({
-		bulleted: false,
-		caption: Option.some(project.role),
-		footnote: Option.some(project.stack),
-		id: `project:${project.name}`,
-		line: Option.some(project.role),
-		lines: [project.description],
-		link: Option.some({href: project.href, label: 'GitHub', value: String.replace(project.href, 'https://', '')}),
-		name: project.name,
-		opens: true,
-		section: 'Projects',
-		value: Option.none<string>()
-	})),
-	...Array.map(SKILLS, skill => ({
-		bulleted: false,
-		caption: Option.some<string>(skill.items),
-		footnote: Option.none<string>(),
-		id: `skills:${skill.area}`,
-		line: Option.none<string>(),
-		lines: [skill.items],
-		link: Option.none<{href: string; label: string; value: string}>(),
-		name: skill.area,
-		opens: false,
-		section: 'Skills',
-		value: Option.none<string>()
-	}))
-]
-
 export const ProfileScreen = {
 	contactRows: [
 		{...CONTACTS.email, icon: 'envelope'},
@@ -188,7 +144,6 @@ export const ProfileScreen = {
 	experience: JOBS,
 	// The two letters the iPhone's profile row draws in its circle.
 	initials: `${String.slice(PROFILE.firstName, 0, 1)}${String.slice(PROFILE.lastName, 0, 1)}`,
-	items: ITEMS,
 	languageSummary: pipe(
 		LANGUAGES,
 		Array.map(entry => `${entry.language} (${entry.level})`),

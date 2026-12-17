@@ -133,7 +133,8 @@ struct ChapterPagerView: ExpoSwiftUI.View {
           position = resolved(target)
           activation += 1
         }
-        .background(Color.black.ignoresSafeArea())
+        // The page follows the appearance on the same grouped canvas as the reader's loading and edge states, so nothing flashes as pages arrive.
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .onChange(of: destination) { previous, next in
           // An acknowledgement can arrive during the following swipe.
           if previous.renderer == next.renderer, previous.placed == next.placed,
@@ -245,7 +246,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     } else {
       // A slot the screen has not mounted yet, as after a run of quick swipes, waits visibly where its pages will stand.
       ProgressView()
-        .accessibilityLabel("Loading page \((Int(key) ?? 0) + 1)")
+        .accessibilityLabel(Int(key).map { "Loading page \($0 + 1)" } ?? "Loading page")
         .frame(width: size.width, height: size.height)
     }
   }

@@ -47,6 +47,17 @@ export function coverOf(model: {library: Library}, id: ChapterKey) {
 
 export const emptyLibrary = Library.make({adjacent: HashMap.empty(), entries: HashMap.empty(), manga: [], webcomic: []})
 
+// What the chapters' pane and reader say, as the web says them.
+export const CONTINUE_READING = 'Continue reading'
+export const CHAPTERS_FAILED = 'Couldn’t load chapters'
+export const NO_CHAPTERS = 'No chapters'
+export function loadingChapter(number: number) {
+	return `Loading Chapter ${number}`
+}
+export function unloaded(title: string) {
+	return `Couldn’t Load ${title}`
+}
+
 // The series as a glyph where a cover is missing or failed: a scroll for the manga and an eye for the webcomic.
 export const SERIES_GLYPHS = {manga: 'scroll', webcomic: 'eye'} as const
 
@@ -145,6 +156,11 @@ export function resumeOf(rows: readonly ChapterRow[]) {
 		Option.orElse(() => Array.findLast(rows, Struct.get('fresh'))),
 		Option.orElse(() => Array.head(rows))
 	)
+}
+
+// The chapter a launch offers to pick up, pinned over the series' list: the one part read, else the next new one; none once every chapter is read.
+export function continued(rows: readonly ChapterRow[]) {
+	return Option.filter(resumeOf(rows), row => row.state === 'reading' || row.state === 'new')
 }
 
 // The series to pick up first: the first with a chapter part read, else the first listed.

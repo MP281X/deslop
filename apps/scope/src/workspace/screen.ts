@@ -27,7 +27,7 @@ import {
 
 import {readsOnRoute, subscriptionsOf} from '#activity/screen.ts'
 import {appOperationHistories, overviewAppHistories, replayTitle} from '#activity/shared.ts'
-import {linksOf, operationHeading, operationSidebar} from '#directory/screen.ts'
+import {linksOf, operationHeading, operationSidebar, problemsOf} from '#directory/screen.ts'
 import {chosenMetric, metricReadOf, metricSearch, metricStateOf, metricsUpdate, selectedRow} from '#metrics/screen.ts'
 import {
 	logSearch,
@@ -138,6 +138,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			const listRead = paneRead(model.overview, 'operations')
 			const overviewNotice = keptNotice(model.overview, 'operations')
 			const metrics = metricStateOf(model)
+			const problems = problemsOf(AsyncResult.value(model.overview), p.props.now)
 			const notices = {
 				logs: undefined,
 				metrics: Option.getOrUndefined(metrics.metric)?.notice ?? metrics.metricsNotice,
@@ -162,6 +163,13 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 						open: id =>
 							pipe(
 								Option.liftPredicate(Message.OverviewPage({open: true}), () => id === 'overview'),
+								Option.orElse(() =>
+									pipe(
+										problems,
+										Array.findFirst(problem => problem.id === id),
+										Option.map(problem => Message.LogTarget({span: Option.none(), trace: problem.trace}))
+									)
+								),
 								Option.orElse(() =>
 									pipe(
 										Option.fromUndefinedOr(sidebar ?? hour.appHistory),
@@ -219,6 +227,9 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				openOverview: p.part((el, event: string, open: boolean) => el.on(event, Message.OverviewPage({open}))),
 				// The operation open (never auto-selected at launch).
 				operationHeading: operationHeading(traced.selected.activeOperation),
+				// What failed in the range, which the iPhone's home leads with; held as placeholders until the range is first read.
+				problems,
+				problemsLoading: AsyncResult.isInitial(model.overview),
 				range: rangeOf(model.route.search),
 				reads: readsOf(model, {home, notFound}, traceReads),
 				// The route the search changes its view on, and back to the list from.

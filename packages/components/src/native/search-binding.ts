@@ -111,6 +111,8 @@ export function searchable<M>(
 					list.prop('modifiers', [
 						...listSurface(options),
 						Modifier.cases.searchable.make({placement: 'automatic', prompt: search.prompt, text}),
+						// A tap on a result lowers the keyboard, so a save opened beside the list is not left under it.
+						Modifier.cases.keyboardDismiss.make({}),
 						...Option.toArray(
 							Option.map(scopes, found =>
 								Modifier.cases.searchScopes.make({
