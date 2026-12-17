@@ -402,7 +402,7 @@ const Screen = Component.define({
 			Option.contains(shownArticle($.model), input.id) ? $.evolve({article: input.result}) : $.model,
 		AskDelete: ($, input) => $.evolve({deleting: Option.some(input.id)}),
 		Back: back,
-		CloseSearch: $ => keepQuery($.set(changeSearch($.model, '')), $.model.route, ''),
+		CloseSearch: $ => keepQuery($.set(showing($.model, changeSearch($.model, ''))), $.model.route, ''),
 		ConfirmDelete: ($, input) =>
 			Option.contains($.model.deleting, input.id)
 				? start($.evolve({deleting: Option.none()}), Action.cases.Remove.make({id: input.id}))
@@ -472,9 +472,11 @@ const Screen = Component.define({
 		SavedSignOut: ($, input) => $.evolve({savedSignOut: input.value}),
 		Search: ($, input) => {
 			if (input.revision !== $.model.search.revision) return $.model
-			return $.evolve({search: {...$.model.search, result: input.result}})
+			// What a search finds can open another tag beside it, whose rules are read afresh.
+			return $.set(showing($.model, {...$.model, search: {...$.model.search, result: input.result}}))
 		},
-		SearchText: ($, input) => keepQuery($.set(changeSearch($.model, input.text)), $.model.route, input.text),
+		SearchText: ($, input) =>
+			keepQuery($.set(showing($.model, changeSearch($.model, input.text))), $.model.route, input.text),
 		Settled: settled,
 		// A switch of list leaves any search, and the detail it opens on follows the new list.
 		ShowAs: ($, input) => {
@@ -485,7 +487,7 @@ const Screen = Component.define({
 					view: input.view === 'tags' ? Option.some(input.view) : Option.none()
 				}
 			})
-			return $.set(changeSearch($.model, '')).run(navigation.issue('change', $.model.route, home))
+			return $.set(showing($.model, changeSearch($.model, ''))).run(navigation.issue('change', $.model.route, home))
 		},
 		Tags: ($, input) => $.evolve({tags: input.result}),
 		Thumbnail: ($, input) => $.evolve({thumbnails: fetchedPicture($.model, input)}),
