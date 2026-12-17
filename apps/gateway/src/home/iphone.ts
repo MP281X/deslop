@@ -1,6 +1,6 @@
 import {Array, Option} from 'effect'
 
-import {list, opensMark, row, section, shownOnlyRow} from '@deslop/components/native/pane'
+import {list, opensMark, row, section, shownRow} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
@@ -43,9 +43,11 @@ export function home(screen: ListedScreen, theme: Theme, layout: ColumnLayout) {
 						name: SECTION_TITLES[id]
 					})
 					// The section the open Duo shows before any tap: a tap on it chooses it, so it holds across a fold.
-					return shownOnly && id === screen.section
-						? shownOnlyRow<never>(system, entry, {id, press: (el, event) => screen.directory.open(el, event, id)})
-						: entry
+					return shownRow<never>(system, entry, {
+						id,
+						press: (el, event) => screen.directory.open(el, event, id),
+						shown: shownOnly && id === screen.section
+					})
 				})
 			)
 		],

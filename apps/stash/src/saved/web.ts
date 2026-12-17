@@ -28,7 +28,7 @@ import {StashRoute} from '#reads'
 import {OFFLINE_SUMMARY} from './screen.ts'
 
 import type {TagName} from '#notes/contract.ts'
-import {READING, READ_AGAIN, type libraryRow} from '#notes/screen.ts'
+import {READING, READ_AGAIN, type libraryRow, NOTE_WORDS} from '#notes/screen.ts'
 import {inlineRuns, markdownBlocks} from '#notes/shared.ts'
 import {COLUMNS, image, noteMark, tagHref} from '#notes/web.ts'
 
@@ -165,7 +165,10 @@ function problem(h: WebHost, screen: StashScreen, note: ReturnType<typeof librar
 	return Notice(h, {
 		action:
 			canRetry(screen, note) &&
-			screen.retryNote(Button(h), 'click', note.id).attr('aria-label', `Read ${note.title} again`).children(READ_AGAIN),
+			screen
+				.retryNote(Button(h), 'click', note.id)
+				.attr('aria-label', NOTE_WORDS.readAgain(note.title))
+				.children(READ_AGAIN),
 		text: note.status === 'failed' && !Array.contains(screen.waiting, note.id) ? note.line : kept,
 		tone: indicator.state === 'error' ? 'error' : undefined
 	}).key('problem')

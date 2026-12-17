@@ -1,7 +1,7 @@
 import {Array, Function, Option, String, pipe} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
-import {countOf} from '@deslop/components/format'
+import {countOf, NOT_FOUND} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
@@ -18,6 +18,7 @@ import type {TripsScreen} from '#app'
 
 import type {TripDetail} from './screen.ts'
 
+import {PLACE_WORDS} from '#flights/shared.ts'
 import {cardOf, changedTo, ticketActions, ticketNote, TRIPS_WORDS} from '#home/screen.ts'
 import type {Leg} from '#itinerary/screen.ts'
 import {ticketContent, ticketRows} from '#tickets/iphone.ts'
@@ -74,7 +75,7 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 					PLAIN,
 					HEADING,
 					Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
-					Modifier.cases.accessibilityLabel.make({label: `Open ${name} in Apple Maps`}),
+					Modifier.cases.accessibilityLabel.make({label: PLACE_WORDS.maps(name)}),
 					Modifier.cases.frame.make({minHeight: Option.some(44)})
 				]),
 			'buttonPress',
@@ -119,7 +120,7 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 			])
 			.children(column, content)
 	}
-	const places = Array.getSomes([Option.map(leg.carriage, value => `Coach ${value}`), cardOf(leg).seat])
+	const places = Array.getSomes([Option.map(leg.carriage, PLACE_WORDS.coach), cardOf(leg).seat])
 	const service = system
 		.Column<never>()
 		.prop('alignment', 'leading')
@@ -294,7 +295,7 @@ export function detail(screen: TripsScreen, theme: Theme) {
 					unavailable<never>(system, {
 						cause: 'This trip is no longer on the board.',
 						symbol: 'questionmark.folder',
-						title: 'Not Found'
+						title: NOT_FOUND
 					}),
 				read: screen.loading ? LOADING : READY,
 				title: ''

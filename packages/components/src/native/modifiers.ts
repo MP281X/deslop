@@ -116,9 +116,9 @@ export const Modifier = Schema.TaggedUnion({
 	keyboardType: {keyboardType: Schema.Literals(['decimal-pad', 'url'])},
 	labelStyle: {style: Schema.Literal('iconOnly')},
 	labelsHidden: {},
-	// Which sibling a stack sizes first when they cannot all fit, such as a name over the date beside it.
 	// The label enlarged on a long press at the accessibility sizes, for a control that keeps its size, as the system's tab bar does.
 	largeContentViewer: {},
+	// Which sibling a stack sizes first when they cannot all fit, such as a name over the date beside it.
 	layoutPriority: {priority: Schema.Finite},
 	lineLimit: {limit: Schema.Finite},
 	listRowBackground: {color: Color},

@@ -9,7 +9,7 @@ import {Socket} from 'effect/socket'
 import {dayOf, inZone} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 
-import {Action, SavedArticle, SavedStash, StashRoute, parentOf} from '#reads'
+import {Action, Refused, SavedArticle, SavedStash, ShareId, StashRoute, parentOf} from '#reads'
 
 import {
 	availablePicture,
@@ -17,10 +17,12 @@ import {
 	initialModel,
 	keptFile,
 	landed,
+	landedShares,
 	noteRow,
 	paneOf,
 	settle,
 	shownNotes,
+	shownShares,
 	tagMatches,
 	tagPreviews,
 	valueOf,
@@ -96,6 +98,23 @@ it('takes a deleted note out of every list as it is asked, until the server stop
 	const gone = landed(late, AsyncResult.success([]))
 	assert.deepStrictEqual(shownNotes(gone), [])
 	assert.deepStrictEqual(waitingNotes(gone), [])
+})
+
+it('keeps a deleted share hidden until a read of the shares omits it, and shows it again if the delete fails', () => {
+	const share = Refused.make({
+		id: ShareId.make('share-1'),
+		refusal: Option.none(),
+		sending: Option.none(),
+		text: 'https://example.com'
+	})
+	const discard = Action.cases.Discard.make({id: share.id})
+	const sent = asked({...listing(AsyncResult.success([])), refused: [share]}, discard)
+	assert.deepStrictEqual(shownShares(sent), [])
+	assert.isTrue(Option.isNone(begin(sent, discard)))
+	const answered = settle(sent, discard, Option.none())
+	assert.deepStrictEqual(shownShares(landedShares(answered, [share])), [])
+	assert.deepStrictEqual(landedShares(answered, []).discarding, [])
+	assert.deepStrictEqual(shownShares(settle(sent, discard, Option.some('The file is busy.'))), [share])
 })
 
 it('hides a save being deleted from search results too, and shows it again where it stood if the delete fails', () => {

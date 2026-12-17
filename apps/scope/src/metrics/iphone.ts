@@ -14,7 +14,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {MetricDetail, MetricList} from './contract.ts'
-import {chartBars, metricFigures, metricLine, figureText, noSamples} from './screen.ts'
+import {chartBars, metricFigures, metricLine, figureText, noSamples, failingName} from './screen.ts'
 import type {ScopeMetric} from './screen.ts'
 
 // The one figure block: each figure once over the chart of the range, and the count they rest on under it.
@@ -136,7 +136,7 @@ export function metricDetail(
 									row<never>(system, look.theme, {
 										color: entry.failing ? palette.error : undefined,
 										id: `label:${label.key}:${entry.value}`,
-										name: entry.failing ? `Failed · ${shortHash(entry.value)}` : shortHash(entry.value),
+										name: failingName(shortHash(entry.value), {failing: entry.failing}),
 										subtitle: entry.count > 0 ? countPart(entry.count, 'observation', 'observations') : undefined,
 										value: figureText(entry.figure, detail.unit)
 									})

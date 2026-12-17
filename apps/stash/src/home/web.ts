@@ -22,6 +22,7 @@ import {Message, tagRowId} from './screen.ts'
 import {SEARCHING} from './shared.ts'
 
 import type {TagName} from '#notes/contract.ts'
+import {NOTE_WORDS} from '#notes/screen.ts'
 import {COLUMNS, image, tagHref} from '#notes/web.ts'
 import {detail} from '#rules/web.ts'
 import {TRACKS, article, entry, saves} from '#saved/web.ts'
@@ -192,7 +193,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 								],
 								body: image(h, screen, note),
 								dismiss: screen.dismissDelete,
-								label: `Delete ${note.title}?`,
+								label: NOTE_WORDS.delete(note.title),
 								open: true,
 								pending: false,
 								text: 'This permanently deletes the original from Stash.'

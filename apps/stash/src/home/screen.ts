@@ -238,11 +238,12 @@ export function withoutRemoved(notes: Model['notes'], waiting: readonly Waiting[
 export function begin(model: Model, action: Action) {
 	const capturing = Action.isAnyOf(['Capture'])(action) ? Option.some(action.id) : model.capturing
 	return Option.match(writtenNote(action), {
-		// A share being deleted leaves the list at once; a failed delete brings it back.
-		onNone: () =>
-			Option.some(
-				Action.isAnyOf(['Discard'])(action) ? {...model, discarding: [...model.discarding, action.id]} : model
-			),
+		// A share being deleted leaves the list at once, and a second delete of it is not sent; a failed delete brings it back.
+		onNone: () => {
+			if (!Action.isAnyOf(['Discard'])(action)) return Option.some(model)
+			if (Array.contains(model.discarding, action.id)) return Option.none<Model>()
+			return Option.some({...model, discarding: [...model.discarding, action.id]} satisfies Model)
+		},
 		onSome: id =>
 			Array.some(model.waiting, found => found.id === id)
 				? Option.none<Model>()
@@ -268,13 +269,14 @@ export function settle(model: Model, action: Action, problem: Option.Option<stri
 	const id = writtenNote(action)
 	const isWrite = !Action.isAnyOf(['OpenLink'])(action)
 	const feedback = Option.isSome(problem) ? 'error' : 'success'
-	// A deleted share leaves the shares once its file is gone; until then `discarding` hides it, and a failed delete shows it again.
+	// A deleted share leaves the shares once its file is gone, and `discarding` keeps it hidden until a read of the shares omits it too; a failed delete shows it again.
 	const gone = Action.isAnyOf(['Discard'])(action) && Option.isNone(problem) ? Option.some(action.id) : Option.none()
 	return {
 		...model,
-		discarding: Action.isAnyOf(['Discard'])(action)
-			? Array.filter(model.discarding, share => share !== action.id)
-			: model.discarding,
+		discarding:
+			Action.isAnyOf(['Discard'])(action) && Option.isSome(problem)
+				? Array.filter(model.discarding, share => share !== action.id)
+				: model.discarding,
 		problem: Option.orElse(problem, () => model.problem),
 		refused: Array.filter(model.refused, share => !Option.contains(gone, share.id)),
 		waiting: Array.filterMap(model.waiting, found => {
@@ -352,6 +354,12 @@ export function waitingNotes(model: Model) {
 // Every list's notes and shares, web and iPhone alike: without those a delete is taking away.
 export function shownNotes(model: Model) {
 	return valueOf(withoutRemoved(model.notes, model.waiting))
+}
+
+// New shares read: a deleted one stays hidden while a read started before its delete still lists it.
+export function landedShares(model: Model, refused: readonly Refused[]) {
+	const listed = HashSet.fromIterable(Array.map(refused, Struct.get('id')))
+	return {...model, discarding: Array.filter(model.discarding, id => HashSet.has(listed, id)), refused} satisfies Model
 }
 
 export function shownShares(model: Model) {

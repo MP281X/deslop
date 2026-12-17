@@ -1,5 +1,6 @@
 import {Array, Function, Option, Predicate} from 'effect'
 
+import {NOT_FOUND} from '@deslop/components/format'
 import {fact, linkRow, list, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
@@ -10,7 +11,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
-import {LIVE, NOT_FOUND, processSection, tracesSite} from './screen.ts'
+import {LIVE, processSection, tracesSite} from './screen.ts'
 
 import {processRow, subtreeRows} from '#home/iphone.ts'
 import {subtree} from '#home/screen.ts'

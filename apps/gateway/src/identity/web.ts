@@ -12,7 +12,7 @@ import {Screen, Shell} from '@deslop/components/web/shell'
 
 import type {GatewayScreen} from '#app'
 
-import {accessProblem, NOT_FOUND} from './screen.ts'
+import {MISSING_PAGE, accessProblem} from './screen.ts'
 
 import {replaceDialog} from '#ai-proxy/web.ts'
 import {SECTION_TITLES, paneId} from '#home/screen.ts'
@@ -29,7 +29,7 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 	if (screen.kind === 'not-found') {
 		return problemScreen<WebHost, WebLeaf, View.Content<never>>(h, ui, {
 			back: screen.back,
-			...NOT_FOUND,
+			...MISSING_PAGE,
 			kind: 'missing'
 		})
 	}

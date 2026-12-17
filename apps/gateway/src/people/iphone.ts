@@ -8,7 +8,7 @@ import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {ACTS, type PersonAct} from '@deslop/runtime/shared/identity'
 
-import {answerId, personCommands} from './screen.ts'
+import {answerId, personCommands, personLine} from './screen.ts'
 import type {AuthRow} from './screen.ts'
 
 import {Pane, paneId} from '#home/screen.ts'
@@ -32,7 +32,6 @@ export function personEntry(screen: ListedScreen, theme: Theme, person: AuthRow)
 	const id = paneId(Pane.cases.Person.make({id: person.id}))
 	const pending = Option.contains(screen.answering, person.id)
 	// A request says how long it has waited; a member, where they signed in from and whether they administer.
-	const role = person.role === 'Admin' ? ' · Admin' : ''
 	const content = row<never>(system, theme, {
 		action: person.waiting
 			? system
@@ -45,7 +44,7 @@ export function personEntry(screen: ListedScreen, theme: Theme, person: AuthRow)
 		mark: LogoTile<never>(system, {letter: person.mark.initial, scheme: theme.scheme}),
 		name: person.name,
 		pending,
-		subtitle: person.waiting ? `${person.source} · ${person.age}` : `${person.source}${role}`
+		subtitle: person.waiting ? `${person.source} · ${person.age}` : personLine(person)
 	})
 	if (person.role !== 'Member' || screen.kind !== 'directory') return content
 	return Option.match(screen.ask, {

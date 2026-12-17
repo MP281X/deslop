@@ -2,7 +2,7 @@ import {Array, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {linkRow, list, opensMark, row, section, shownOnlyRow, stateMark} from '@deslop/components/native/pane'
+import {linkRow, list, opensMark, row, section, shownRow, stateMark} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
 import {listMessage, loadingSection} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
@@ -16,7 +16,7 @@ import type {ScopeScreen} from '#app'
 
 import {appTile} from '#activity/iphone.ts'
 import {STATE_INFO, ALL_APPS} from '#activity/shared.ts'
-import {metricRows} from '#metrics/screen.ts'
+import {metricRows, failingName} from '#metrics/screen.ts'
 import type {MetricRow} from '#metrics/screen.ts'
 import {MODES, PLACEHOLDERS, SEARCH_WORDS} from '#search/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
@@ -91,7 +91,7 @@ function metricRow(theme: Theme, metric: MetricRow) {
 		color: metric.failing ? iphonePalettes[theme.scheme].error : undefined,
 		id: metric.id,
 		mark: appTile(system, theme.scheme, metric.app, metric.failing ? {failing: true} : {}),
-		name: metric.failing ? `Failed · ${metric.name}` : metric.name,
+		name: failingName(metric.name, {failing: metric.failing}),
 		subtitle: metric.kind,
 		value: metric.value
 	})
@@ -134,20 +134,6 @@ function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 // An app's or operation's state as the problem list words it: only what needs a look is marked, healthy and quiet stay plain.
 function chipOf(state: {readonly label: string; readonly tone: Tone}) {
 	return state.tone === 'healthy' || state.tone === 'inactive' ? undefined : {label: state.label, state: state.tone}
-}
-
-// All apps, the row the open Duo shows beside the list before any tap.
-function allApps(screen: ScopeScreen, theme: Theme, options: {readonly shownOnly: boolean}) {
-	const overview = row<never>(system, theme, {
-		id: 'overview',
-		mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: 'waveform.path.ecg'}),
-		name: ALL_APPS
-	})
-	if (!options.shownOnly) return overview
-	return shownOnlyRow<never>(system, overview, {
-		id: 'overview',
-		press: (el, event) => screen.openOverview(el, event, true)
-	})
 }
 
 // The home leads with what failed, so a failing trace opens in one tap and its failing span in a second; then every app, a chip only on one that needs a look. It holds placeholders until both the hour and the range are read, so nothing moves when they land.
@@ -196,7 +182,16 @@ function homeRows(screen: ScopeScreen, theme: Theme, options: {readonly shownOnl
 				{count: screen.problems.length}
 			),
 		section<never>(system, 'apps', 'Apps', [
-			allApps(screen, theme, options),
+			// All apps, the row the open Duo shows beside the list before any tap.
+			shownRow<never>(
+				system,
+				row<never>(system, theme, {
+					id: 'overview',
+					mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: 'waveform.path.ecg'}),
+					name: ALL_APPS
+				}),
+				{id: 'overview', press: (el, event) => screen.openOverview(el, event, true), shown: options.shownOnly}
+			),
 			...Array.map(apps, app =>
 				row<never>(system, theme, {
 					chip: chipOf(STATE_INFO[app.state]),

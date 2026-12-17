@@ -13,6 +13,7 @@ import type {TripsScreen} from '#app'
 import {boardingOrder, cardOf, changedTo} from './screen.ts'
 
 import {shareSection} from '#capture/iphone.ts'
+import {PLACE_WORDS} from '#flights/shared.ts'
 import type {Itinerary, Leg, TripDay} from '#itinerary/screen.ts'
 
 const MODE_NAMES = {airplane: 'Flight', bus: 'Bus', 'train.side.front.car': 'Train'} as const satisfies Record<
@@ -99,7 +100,7 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 		return section<never>(
 			system,
 			day.id,
-			`${day.title} · ${day.destination}`,
+			PLACE_WORDS.day(day),
 			Array.map(boardingOrder(day), leg => legRow(leg, theme))
 		)
 	}

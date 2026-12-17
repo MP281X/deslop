@@ -1,5 +1,6 @@
 import {Array, Option, Predicate, String} from 'effect'
 
+import {NOT_FOUND} from '@deslop/components/format'
 import {text} from '@deslop/components/native/grouped'
 import {SECONDARY, Modifier} from '@deslop/components/native/modifiers'
 import {linkRow, list, row, section} from '@deslop/components/native/pane'
@@ -14,7 +15,7 @@ import type {StashScreen} from '#app'
 import {article, noteLink, sourceIcon} from '#notes/iphone.ts'
 import {absenceConfirmed} from '#rules/screen.ts'
 import type {ruleSections} from '#rules/screen.ts'
-import {NOT_FOUND, NO_RULES} from '#rules/shared.ts'
+import {NO_RULES, RULE_GROUPS} from '#rules/shared.ts'
 
 const sourceView = packageView<{reading: boolean}>(
 	'StashSourceView',
@@ -125,8 +126,8 @@ export function detail(screen: StashScreen, theme: Theme): ColumnOptions<never> 
 						list<never>(system, {
 							key: `rules:${tag}`,
 							rows: [
-								...rules(screen, theme, 'Added', found.added),
-								...rules(screen, theme, 'Changed', found.changed),
+								...rules(screen, theme, RULE_GROUPS.added, found.added),
+								...rules(screen, theme, RULE_GROUPS.changed, found.changed),
 								...rules(screen, theme, found.added.length + found.changed.length > 0 ? 'Rules' : '', found.rest),
 								Array.isReadonlyArrayNonEmpty(found.notes) &&
 									section<never>(

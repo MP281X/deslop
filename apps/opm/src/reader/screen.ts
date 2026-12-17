@@ -432,3 +432,9 @@ export function chaptersScreen(
 
 // What a page says while it loads, on the web and the iPhone.
 export const LOADING_PAGE = 'Loading page'
+
+// A page as VoiceOver and the web's picture name it, and its slot while it is fetched again.
+export const PAGE_WORDS = {
+	page: (index: number) => `Page ${Number.increment(index)}`,
+	retrying: (index: number) => `Retrying Page ${Number.increment(index)}`
+} as const

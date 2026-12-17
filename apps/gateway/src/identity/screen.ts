@@ -4,6 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Subscription, UiSchema} from 'effect/ui'
 
 import type {MessageOptions} from '@deslop/components/components'
+import {NOT_FOUND} from '@deslop/components/format'
 import {accountMenu, signOutChoice} from '@deslop/components/model'
 import type {Press} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
@@ -337,4 +338,4 @@ export const sealedSignOut = Subscription.make(
 )
 
 // What an address with nothing behind it says, on the web and the iPhone.
-export const NOT_FOUND = {cause: 'Nothing is at this link.', title: 'Not Found'} as const
+export const MISSING_PAGE = {cause: 'Nothing is at this link.', title: NOT_FOUND} as const

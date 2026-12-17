@@ -1,4 +1,4 @@
-import {Number, Array, Function, Option, Predicate, Struct} from 'effect'
+import {Array, Function, Option, Predicate, Struct} from 'effect'
 
 import {Modifier} from '@deslop/components/native/modifiers'
 import {unavailable} from '@deslop/components/native/states'
@@ -8,7 +8,7 @@ import type {Scheme} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
-import {LOADING_PAGE} from './screen.ts'
+import {LOADING_PAGE, PAGE_WORDS} from './screen.ts'
 
 import {loadingChapter, unloaded} from '#library/screen.ts'
 
@@ -24,13 +24,13 @@ function waiting(label: string) {
 // One page of a slot. The pager frames it from the slot's own size, alone or at its side of the spread, so it carries no frame of its own.
 function pageView(screen: OpmScreen, page: Page) {
 	const key = `${screen.renderer}:${page.index}:${page.src}`
-	const label = Modifier.cases.accessibilityLabel.make({label: `Page ${Number.increment(page.page)}`})
+	const label = Modifier.cases.accessibilityLabel.make({label: PAGE_WORDS.page(page.page)})
 	// Download retries keep their slot while the other pages remain readable.
 	if (page.failed || page.downloadFailed) {
 		return (
 			page.offline
 				? unavailable<never>(system, {symbol: 'wifi.slash', title: 'This Page Needs the Network'})
-				: unavailable<never>(system, {symbol: 'arrow.clockwise', title: `Retrying Page ${Number.increment(page.page)}`})
+				: unavailable<never>(system, {symbol: 'arrow.clockwise', title: PAGE_WORDS.retrying(page.page)})
 		)
 			.prop('modifiers', [label])
 			.key(key)

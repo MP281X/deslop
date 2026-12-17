@@ -238,3 +238,8 @@ export function personCommands(
 		})
 	)
 }
+
+// The line under a person's name: where they signed in from, and Admin for an admin.
+export function personLine(person: {readonly role: string; readonly source: string}) {
+	return person.role === 'Admin' ? `${person.source} · Admin` : person.source
+}

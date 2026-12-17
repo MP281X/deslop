@@ -181,7 +181,6 @@ export function appDetail(
 }
 
 // What a detail says when its route names a service the machine no longer has, in the web's words.
-export const NOT_FOUND = 'Not found'
 
 // A minute uses raw observations. The same absolute slot on both ten-day
 // plots identifies one coverage-weighted process average.

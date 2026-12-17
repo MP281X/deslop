@@ -9,7 +9,8 @@ const KINDS = {added: 'added', changed: 'changed', removed: 'removed'} as const 
 
 // A tag's page that has nothing to show, as the web titles it.
 export const NO_RULES = noneYetOf('rules')
-export const NOT_FOUND = 'Not found'
+// The groups of a change's rules, on the web and the iPhone.
+export const RULE_GROUPS = {added: 'Added', changed: 'Changed'} as const
 
 // Past this many notes a tag splits in two; under the other it folds into its nearest, once it had time to grow.
 export const SPLIT_ABOVE = 60

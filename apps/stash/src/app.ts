@@ -52,6 +52,7 @@ import {
 	paneOf,
 	retryPictures,
 	shareRow,
+	landedShares,
 	shownNotes,
 	shownShares,
 	tagMatches,
@@ -446,7 +447,8 @@ const Screen = Component.define({
 			if (!Option.contains(shownTag($.model), input.tag)) return $.model
 			return $.evolve({page: input.result})
 		},
-		Refused: ($, input) => Option.match(input.refused, {onNone: () => $.model, onSome: refused => $.evolve({refused})}),
+		Refused: ($, input) =>
+			Option.match(input.refused, {onNone: () => $.model, onSome: refused => $.set(landedShares($.model, refused))}),
 		RetryPictures: $ => $.evolve({thumbnails: retryPictures($.model)}),
 		Route: ($, input) => {
 			// A search the address brings, through Back, Forward or a link, replaces the one typed; the address's echo of what was typed never does, since typing only replaces the address's `q`.

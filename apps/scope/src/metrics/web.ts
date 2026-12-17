@@ -14,7 +14,7 @@ import {Cell, Meta, Table, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {chartBars, metricFacts, metricKpis, figureText, noSamples} from './screen.ts'
+import {chartBars, metricFacts, metricKpis, figureText, noSamples, failingName} from './screen.ts'
 import type {ScopeMetric} from './screen.ts'
 
 import {appTitle} from '#activity/shared.ts'
@@ -64,7 +64,7 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame):
 									Cell(h, LABEL.value, {code: true, name: true}).children(
 										Text(h, {
 											full: entry.value,
-											text: entry.failing ? `Failed · ${shortHash(entry.value)}` : shortHash(entry.value),
+											text: failingName(shortHash(entry.value), {failing: entry.failing}),
 											tone: entry.failing ? 'error' : undefined
 										}),
 										entry.count > 0 && Meta(h, countPart(entry.count, 'observation', 'observations'))

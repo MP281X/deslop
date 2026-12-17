@@ -2,6 +2,7 @@ import {Array, Function, Option, Predicate, Schema, String} from 'effect'
 
 import {Mount} from 'effect/ui'
 
+import {NOT_FOUND} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import {Icon} from '@deslop/components/web'
@@ -18,7 +19,7 @@ import type {StashScreen} from '#app'
 
 import {absenceConfirmed} from './screen.ts'
 import type {ruleSections} from './screen.ts'
-import {NOT_FOUND, NO_RULES} from './shared.ts'
+import {NO_RULES, RULE_GROUPS} from './shared.ts'
 
 import {noteMark, COLUMNS} from '#notes/web.ts'
 import {TRACKS, entry, opens} from '#saved/web.ts'
@@ -155,8 +156,8 @@ export function detail(h: WebHost, screen: StashScreen): PaneOptions<never> {
 					Table(h, {
 						columns: TRACKS,
 						groups: [
-							rules(h, screen, 'Added', found.added),
-							rules(h, screen, 'Changed', found.changed),
+							rules(h, screen, RULE_GROUPS.added, found.added),
+							rules(h, screen, RULE_GROUPS.changed, found.changed),
 							rules(h, screen, 'Rules', found.rest),
 							Array.isReadonlyArrayNonEmpty(found.notes) &&
 								TableGroup(h, {

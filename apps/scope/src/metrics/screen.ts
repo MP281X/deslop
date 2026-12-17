@@ -10,7 +10,8 @@ import {
 	durationFigure,
 	figureText as textOf,
 	noneWithin,
-	rangeLabel
+	rangeLabel,
+	STATUS
 } from '@deslop/components/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -295,4 +296,9 @@ export function metricsUpdate(model: Model, range: TimeFrame, result: Model['met
 		return {metrics: AsyncResult.waiting(model.metrics)}
 	}
 	return {metrics: result}
+}
+
+// A metric or label value that failed, named as the web and the iPhone list it.
+export function failingName(name: string, options: {readonly failing: boolean}) {
+	return options.failing ? `${STATUS.failed} · ${name}` : name
 }

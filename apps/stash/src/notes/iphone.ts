@@ -17,7 +17,7 @@ import type {Scheme} from '@deslop/components/tokens'
 import type {StashScreen} from '#app'
 
 import type {TagName} from './contract.ts'
-import {ALREADY_SAVED, READ_AGAIN, SAVED_COPY, openOn, type libraryRow} from './screen.ts'
+import {ALREADY_SAVED, READ_AGAIN, SAVED_COPY, openOn, type libraryRow, NOTE_WORDS} from './screen.ts'
 import {inlineRuns, markdownBlocks, runsText} from './shared.ts'
 import type {MarkdownBlock, MarkdownRun} from './shared.ts'
 
@@ -251,8 +251,10 @@ export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<type
 	const content = row<never>(system, theme, {
 		action:
 			failed && screen.canCapture
-				? rowAction<never>(system, {disabled: pending, label: READ_AGAIN, spoken: `Read ${note.title} again`}, el =>
-						screen.retryNote(el, 'buttonPress', note.id)
+				? rowAction<never>(
+						system,
+						{disabled: pending, label: READ_AGAIN, spoken: NOTE_WORDS.readAgain(note.title)},
+						el => screen.retryNote(el, 'buttonPress', note.id)
 					)
 				: undefined,
 		chip: note.indicator,
@@ -278,7 +280,7 @@ export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<type
 			asked: Option.contains(screen.deleting, note.id),
 			confirm: (el, event) => screen.confirmDelete(el, event, note.id),
 			dismiss: screen.dismissDelete,
-			title: `Delete ${note.title}?`
+			title: NOTE_WORDS.delete(note.title)
 		},
 		content,
 		id: key,

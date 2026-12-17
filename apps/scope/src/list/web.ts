@@ -16,7 +16,7 @@ import type {ScopeScreen} from '#app'
 import {SLOTS} from '#activity/contract.ts'
 import {STATE_INFO, appOperationHistories, appTitle, type HistoryRow} from '#activity/shared.ts'
 import {appMark} from '#activity/web.ts'
-import {metricRows} from '#metrics/screen.ts'
+import {metricRows, failingName} from '#metrics/screen.ts'
 import {SEARCH_WORDS} from '#search/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import {TRACE_WORDS} from '#traces/screen.ts'
@@ -94,7 +94,7 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 									{current: Option.exists(chosen, found => found.app === metric.app && found.name === metric.name)}
 								).children(
 									Text(h, {
-										text: metric.failing ? `Failed · ${metric.name}` : metric.name,
+										text: failingName(metric.name, {failing: metric.failing}),
 										tone: metric.failing ? 'error' : undefined
 									})
 								),

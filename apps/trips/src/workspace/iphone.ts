@@ -51,8 +51,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 									// A shared booking that needs a look keeps the list, even before any trip.
 									Option.filter(flights => flights.count > 0 || Array.isReadonlyArrayNonEmpty(screen.shares.answered)),
 									Option.match({
-										onNone: () =>
-											unavailable<never>(system, {cause: TRIPS_WORDS.noTrips, symbol: 'suitcase', title: 'No Trips'}),
+										onNone: () => unavailable<never>(system, {...TRIPS_WORDS.noTrips, symbol: 'suitcase'}),
 										onSome: flights => home(screen, theme, flights, layout)
 									})
 								),

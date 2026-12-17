@@ -36,7 +36,7 @@ import type {BoardRow} from './screen.ts'
 
 import {keyDetail, keysTable} from '#ai-proxy/web.ts'
 import type {ListedScreen} from '#identity/screen.ts'
-import {answerId} from '#people/screen.ts'
+import {answerId, personLine} from '#people/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
 import {END_WORDS} from '#sessions/shared.ts'
 
@@ -135,26 +135,24 @@ function personActions(h: WebHost, screen: ListedScreen, person: AuthRow, option
 	return person.role === 'Member' && personAction(h, screen, person, 'remove', options)
 }
 
-// A person: the row opens their detail; a request is answered and a member removed from the row or the detail.
-function personRow(h: WebHost, screen: ListedScreen, person: AuthRow) {
-	return TableRow(h, {busy: Option.contains(screen.answering, person.id), key: person.id}).children(
-		Cell(h, PERSON.name, {name: true}).children(
-			Avatar(h, {initial: person.mark.initial, url: person.mark.url}),
-			rowLink(h, screen, Pane.cases.Person.make({id: person.id})).children(person.name),
-			Meta(h, person.role === 'Admin' ? `${person.source} · Admin` : person.source)
-		),
-		Cell(h, PERSON.seen).children(person.age),
-		Cell(h, PERSON.action).children(personActions(h, screen, person, {compact: true}))
-	)
-}
-
 function peopleGroup(h: WebHost, screen: ListedScreen, title: string, people: readonly AuthRow[]) {
 	return (
 		Array.isReadonlyArrayNonEmpty(people) &&
 		TableGroup(h, {
 			count: people.length,
 			key: title,
-			rows: Array.map(people, person => personRow(h, screen, person)),
+			// A person: the row opens their detail; a request is answered and a member removed from the row or the detail.
+			rows: Array.map(people, person =>
+				TableRow(h, {busy: Option.contains(screen.answering, person.id), key: person.id}).children(
+					Cell(h, PERSON.name, {name: true}).children(
+						Avatar(h, {initial: person.mark.initial, url: person.mark.url}),
+						rowLink(h, screen, Pane.cases.Person.make({id: person.id})).children(person.name),
+						Meta(h, personLine(person))
+					),
+					Cell(h, PERSON.seen).children(person.age),
+					Cell(h, PERSON.action).children(personActions(h, screen, person, {compact: true}))
+				)
+			),
 			title
 		})
 	)

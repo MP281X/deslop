@@ -2,6 +2,7 @@ import {Array, DateTime, Duration, Number, Function, Option, Order, Predicate, S
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {NOT_FOUND} from '@deslop/components/format'
 import {iconModifiers} from '@deslop/components/native/commands'
 import {MirrorChart, historyTicks} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
@@ -67,7 +68,7 @@ function emptyDetail(screen: ScopeScreen) {
 		return unavailableColumn({
 			cause: 'Choose another operation from the app timeline.',
 			symbol: 'questionmark.folder',
-			title: 'Not Found'
+			title: NOT_FOUND
 		})
 	}
 	return {content: Function.constUndefined, read: READY, title: ''}
