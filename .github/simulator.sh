@@ -100,6 +100,7 @@ stage_simulator_app() {
   local app=$1 native=$2 javascript=$3 staged=$4 apps work
   prepare_iphone
   build_simulator_app "$RUNNER_TEMP/derived-$app"
+  keep_jsi_slice
   apps=("$products"/*.app)
   [[ ${#apps[@]} == 1 && -d ${apps[0]} ]] || { echo "Expected one Simulator app" >&2; return 1; }
   work=$(mktemp -d)
