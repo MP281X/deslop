@@ -1,7 +1,8 @@
-import {Array, Duration, Function, Option, Order, Predicate, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Order, Predicate, pipe} from 'effect'
 
+import {SLOTS, momentLabel} from '@deslop/components/board'
 import {noneFor, noneWithin, percentOf, windowOf} from '@deslop/components/format'
-import {Spark} from '@deslop/components/web/chart'
+import {Axis, Spark} from '@deslop/components/web/chart'
 import {Block, BlockLabel, Readout, Section} from '@deslop/components/web/detail'
 import {Empty, Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
@@ -75,25 +76,44 @@ function appName(h: WebHost, name: string) {
 	)
 }
 
-// One machine resource over the window: its peak as the readout over its bars.
-function band(h: WebHost, options: SeriesOptions) {
+// When each of the window's slots began, as the web's resource blocks name them.
+function slotsOf(summary: ResourceSummary) {
+	const slot = Duration.toMillis(summary.stepSeconds)
+	const board = {first: Number.round(DateTime.toEpochMillis(summary.from) / slot, 0), slot}
+	// A window of a week or more names its slots by day.
+
+	const range = pipe(summary.stepSeconds, Duration.times(SLOTS), Duration.isGreaterThanOrEqualTo(Duration.days(7)))
+		? '7d'
+		: '1h'
+	return {
+		moment: (index: number) => momentLabel(board, range, index),
+		ticks: Array.map([0, SLOTS / 2, SLOTS], offset => momentLabel(board, range, Number.decrement(offset)))
+	}
+}
+
+// One machine resource over the window: its peak and when, as the readout over its bars on the window's axis.
+function band(h: WebHost, options: SeriesOptions & {readonly slots: ReturnType<typeof slotsOf>}) {
+	const peak = peakOf(options.points)
+	const at = Option.flatMap(peak, value => Array.findFirstIndex(options.points, Option.contains(value)))
 	return Block(h, {key: options.label, label: options.label}).children(
 		BlockLabel(h, {label: options.label}),
 		Readout(h, {
-			context: Option.match(peakOf(options.points), {
+			context: Option.match(at, {
 				onNone: Function.constant('not read'),
-				onSome: Function.constant('peak')
+				onSome: index => `peak at ${options.slots.moment(index)}`
 			}),
-			value: Option.match(peakOf(options.points), {onNone: Function.constant('—'), onSome: options.format})
+			value: Option.match(peak, {onNone: Function.constant('—'), onSome: options.format})
 		}),
-		spark(h, {...options, tall: true})
+		spark(h, {...options, tall: true}),
+		Axis(h, options.slots.ticks)
 	)
 }
 
 // The read_resource_history result the model received: the machine's series as the web's resource blocks, an app's series as rows of sparks as in the web's list, else the ranked apps as a table.
 export function resourcesView(h: WebHost, summary: ResourceSummary) {
 	// Its 60 slots span the window it was read over.
-	const window = windowOf(Duration.times(summary.stepSeconds, 60))
+	const window = windowOf(Duration.times(summary.stepSeconds, SLOTS))
+	const slots = slotsOf(summary)
 	const memoryCapacity = Option.match(summary.now, {
 		onNone: Function.constant(0),
 		onSome: now => now.memoryTotalGiB * 1024
@@ -146,9 +166,15 @@ export function resourcesView(h: WebHost, summary: ResourceSummary) {
 							Option.isSome(summary.app)
 								? [unmatched]
 								: [
-										band(h, {format: percentOf, label: `CPU · ${window}`, max: 100, points: series.cpuPct}),
-										band(h, {format: percentOf, label: `RAM · ${window}`, max: 100, points: series.memoryPct}),
-										band(h, {format: percentOf, label: `Disk used · ${window}`, max: 100, points: series.diskPct})
+										band(h, {format: percentOf, label: `CPU · ${window}`, max: 100, points: series.cpuPct, slots}),
+										band(h, {format: percentOf, label: `RAM · ${window}`, max: 100, points: series.memoryPct, slots}),
+										band(h, {
+											format: percentOf,
+											label: `Disk used · ${window}`,
+											max: 100,
+											points: series.diskPct,
+											slots
+										})
 									],
 						onNonEmpty: apps => [
 							Section(h, {
