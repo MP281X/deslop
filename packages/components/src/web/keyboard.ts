@@ -30,7 +30,7 @@ const SEARCH = '[role="search"] > input'
 const SHOWN = 50
 
 // What the palette offers: a row of the current list, an action on this page, a page of this app or another app, collected in that order.
-type Entry = {
+export type Entry = {
 	readonly kind: string
 	readonly label: string
 	readonly mark: Option.Option<Node>
