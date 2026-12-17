@@ -84,7 +84,7 @@ export function Scan<M>(h: Html.H<M>, options: {readonly alt: string; readonly s
 	return h.img.attrs({alt: options.alt, draggable: 'false', referrerpolicy: 'no-referrer', src: options.src})
 }
 
-// What stands where a page will, such as Retrying Page 4, its symbol in the state's tone.
+// What stands where a page will, such as Retrying page 4, its symbol in the state's tone.
 export function PageStatus<M>(
 	h: Html.H<M>,
 	options: {readonly symbol?: SymbolName | undefined; readonly text: string; readonly tone?: Tone | undefined}

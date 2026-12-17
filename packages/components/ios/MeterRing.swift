@@ -39,5 +39,7 @@ struct MeterRingView: ExpoSwiftUI.View {
     .frame(width: size, height: size)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text(props.label))
+    // A ring with no label only decorates a row that already says where it stands, so VoiceOver never reads it twice.
+    .accessibilityHidden(props.label.isEmpty)
   }
 }

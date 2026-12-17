@@ -18,6 +18,13 @@ import {clockIn} from '@deslop/components/format'
 
 import type {Flight, FlightList, FlightTracking, Mode, Place, Traveller} from './contract.ts'
 
+// A coach, a place on a map and a day's heading as every surface words them.
+export const PLACE_WORDS = {
+	coach: (coach: string) => `Coach ${coach}`,
+	day: (day: {readonly destination: string; readonly title: string}) => `${day.title} · ${day.destination}`,
+	maps: (name: string) => `Open ${name} in Apple Maps`
+} as const
+
 export const HOUR = Duration.hours(1)
 
 export function isBooked(traveller: Pick<Traveller, 'status'>) {
@@ -51,7 +58,9 @@ export function placeLabel(traveller: Traveller, mode: Mode) {
 	return Option.match(place.coach, {
 		onNone: () => place.seat,
 		onSome: coach =>
-			Option.some(Option.match(place.seat, {onNone: () => `Coach ${coach}`, onSome: seat => `${coach} ${seat}`}))
+			Option.some(
+				Option.match(place.seat, {onNone: () => PLACE_WORDS.coach(coach), onSome: seat => `${coach} ${seat}`})
+			)
 	})
 }
 

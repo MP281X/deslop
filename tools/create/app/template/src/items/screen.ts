@@ -113,6 +113,8 @@ export function shownDetail(
 
 // The list's Add, and the Add that submits the sheet on the iPhone.
 export const ADD = 'add'
+// What Add says on its button, its dialog and its sheet.
+export const ADD_ITEM = 'Add item'
 export const SUBMIT = 'submit'
 
 export function addToolbar(screen: ItemsScreen) {
@@ -121,7 +123,7 @@ export function addToolbar(screen: ItemsScreen) {
 			Control.cases.Command.make({
 				disabled: !screen.canAdd,
 				id: ADD,
-				label: 'Add item',
+				label: ADD_ITEM,
 				primary: true,
 				symbol: Option.some('plus')
 			}),

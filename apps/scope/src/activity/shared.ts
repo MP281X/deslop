@@ -3,7 +3,7 @@ import {Array, DateTime, Duration, Number, Option, Order, Record, String, Struct
 import {APP_TITLES} from '@deslop/components/apps'
 import {dayOf, durationOf, inZone, isSameDay} from '@deslop/components/format'
 import {appMarks} from '@deslop/components/marks'
-import type {SFSymbol, SymbolName} from '@deslop/components/model'
+import type {SymbolName} from '@deslop/components/model'
 import type {Tone} from '@deslop/components/tokens'
 
 import {MINUTE, SLOTS} from './contract.ts'
@@ -15,21 +15,13 @@ import {APP_STATE_RANK, excessOverUsual} from '#telemetry/shared.ts'
 
 // Accessible labels, icons and tones for every health state across web and iPhone.
 export const STATE_INFO = {
-	failing: {label: 'Failing', nativeSymbol: 'xmark.circle', symbol: 'xmark.octagon', tone: 'error'},
-	healthy: {label: 'Healthy', nativeSymbol: 'checkmark.circle', symbol: 'checkmark', tone: 'healthy'},
-	partial: {
-		label: 'Partial failure',
-		nativeSymbol: 'exclamationmark.circle',
-		symbol: 'exclamationmark.circle',
-		tone: 'warning'
-	},
-	quiet: {label: 'Quiet', nativeSymbol: 'minus.circle', symbol: 'stop', tone: 'inactive'},
-	recovered: {label: 'Recovered', nativeSymbol: 'arrow.2.circlepath', symbol: 'arrow.clockwise', tone: 'warning'},
-	slow: {label: 'Slower than usual', nativeSymbol: 'clock', symbol: 'clock', tone: 'warning'}
-} as const satisfies Record<
-	AppState,
-	{readonly label: string; readonly nativeSymbol: SFSymbol; readonly symbol: SymbolName; readonly tone: Tone}
->
+	failing: {label: 'Failing', symbol: 'xmark.octagon', tone: 'error'},
+	healthy: {label: 'Healthy', symbol: 'checkmark', tone: 'healthy'},
+	partial: {label: 'Partial failure', symbol: 'exclamationmark.circle', tone: 'warning'},
+	quiet: {label: 'Quiet', symbol: 'stop', tone: 'inactive'},
+	recovered: {label: 'Recovered', symbol: 'arrow.clockwise', tone: 'warning'},
+	slow: {label: 'Slower than usual', symbol: 'clock', tone: 'warning'}
+} as const satisfies Record<AppState, {readonly label: string; readonly symbol: SymbolName; readonly tone: Tone}>
 
 export function sourceMark(app: string) {
 	return Option.getOrUndefined(
@@ -189,3 +181,6 @@ export function replayTitle(first: number, now: DateTime.DateTime) {
 export function incidentOf(incidents: readonly Incident[], trace: Option.Option<TraceId>) {
 	return Option.flatMap(trace, id => Array.findFirst(incidents, incident => incident.trace === id))
 }
+
+// Every app of the hour together, as the sidebar and the iPhone's first row name it.
+export const ALL_APPS = 'All apps'

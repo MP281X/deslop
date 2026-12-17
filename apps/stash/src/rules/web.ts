@@ -2,7 +2,7 @@ import {Array, Function, Option, Predicate, Schema, String} from 'effect'
 
 import {Mount} from 'effect/ui'
 
-import {NOT_FOUND, noneYetOf} from '@deslop/components/format'
+import {NOT_FOUND} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import {Icon} from '@deslop/components/web'
@@ -19,6 +19,7 @@ import type {StashScreen} from '#app'
 
 import {absenceConfirmed} from './screen.ts'
 import type {ruleSections} from './screen.ts'
+import {NO_RULES, RULE_GROUPS} from './shared.ts'
 
 import {noteMark, COLUMNS} from '#notes/web.ts'
 import {TRACKS, entry, opens} from '#saved/web.ts'
@@ -145,7 +146,11 @@ function rules(h: WebHost, screen: StashScreen, title: string, lines: ReturnType
 // A tag's rules beside the list: what was added and changed over the range, every other rule, then the tag's notes.
 export function detail(h: WebHost, screen: StashScreen): PaneOptions<never> {
 	return Option.match(screen.detail, {
-		onNone: () => unavailable(h, screen, {symbol: 'book.closed.fill', title: noneYetOf('rules')}),
+		// A search that found nothing leaves the detail empty, as the list says why; otherwise no tag has rules yet.
+		onNone: () =>
+			String.isEmpty(String.trim(screen.searchText))
+				? unavailable(h, screen, {symbol: 'book.closed.fill', title: NO_RULES})
+				: {content: Function.constUndefined, read: READY, title: ''},
 		onSome: found => {
 			if (Array.isReadonlyArrayEmpty(found.notes) && Option.isSome(screen.selection.id)) {
 				return unavailable(h, screen, {symbol: 'doc.text', title: NOT_FOUND})
@@ -155,8 +160,8 @@ export function detail(h: WebHost, screen: StashScreen): PaneOptions<never> {
 					Table(h, {
 						columns: TRACKS,
 						groups: [
-							rules(h, screen, 'Added', found.added),
-							rules(h, screen, 'Changed', found.changed),
+							rules(h, screen, RULE_GROUPS.added, found.added),
+							rules(h, screen, RULE_GROUPS.changed, found.changed),
 							rules(h, screen, 'Rules', found.rest),
 							Array.isReadonlyArrayNonEmpty(found.notes) &&
 								TableGroup(h, {

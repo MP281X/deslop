@@ -9,7 +9,7 @@ import {Socket} from 'effect/socket'
 import {dayOf, inZone} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 
-import {Action, SavedArticle, SavedStash, StashRoute, parentOf} from '#reads'
+import {Action, Refused, SavedArticle, SavedStash, ShareId, StashRoute, parentOf} from '#reads'
 
 import {
 	availablePicture,
@@ -17,10 +17,12 @@ import {
 	initialModel,
 	keptFile,
 	landed,
+	landedShares,
 	noteRow,
 	paneOf,
-	pillLines,
 	settle,
+	shownNotes,
+	shownShares,
 	tagMatches,
 	tagPreviews,
 	valueOf,
@@ -72,14 +74,6 @@ function saved(id: string, options: {readonly picture: boolean; readonly tags: r
 	})
 }
 
-function pill(tag: string) {
-	return {previews: [tag], tag}
-}
-
-function pillNames(lines: readonly (readonly ReturnType<typeof pill>[])[]) {
-	return Array.map(lines, Array.map(Struct.get('tag')))
-}
-
 function listing(notes: Model['notes']) {
 	return {...initialModel(StashRoute.Home({search: {range: Option.none()}})), notes} satisfies Model
 }
@@ -88,22 +82,39 @@ function asked(model: Model, action: Action) {
 	return Option.getOrThrow(begin(model, action))
 }
 
-it('takes a deleted note out of the list as it is asked, even while the server still lists it', () => {
+it('takes a deleted note out of every list as it is asked, until the server stops listing it', () => {
 	const remove = Action.cases.Remove.make({id: ID})
 	const shown = AsyncResult.success([note('ready')])
 	const sent = asked(listing(shown), remove)
-	assert.deepStrictEqual(valueOf(sent.notes), [])
+	assert.deepStrictEqual(shownNotes(sent), [])
 	assert.isTrue(writing(sent))
-	assert.deepStrictEqual(valueOf(landed(sent, shown).notes), [])
+	assert.deepStrictEqual(shownNotes(landed(sent, shown)), [])
 	const answered = settle(sent, remove, Option.none())
 	assert.deepStrictEqual(waitingNotes(answered), [ID])
 	assert.deepStrictEqual(answered.writes, {count: 1, feedback: 'success'})
 	// A list read before the delete landed still names the note: it stays out until a list omits it.
 	const late = landed(answered, shown)
-	assert.deepStrictEqual(valueOf(late.notes), [])
+	assert.deepStrictEqual(shownNotes(late), [])
 	const gone = landed(late, AsyncResult.success([]))
-	assert.deepStrictEqual(valueOf(gone.notes), [])
+	assert.deepStrictEqual(shownNotes(gone), [])
 	assert.deepStrictEqual(waitingNotes(gone), [])
+})
+
+it('keeps a deleted share hidden until a read of the shares omits it, and shows it again if the delete fails', () => {
+	const share = Refused.make({
+		id: ShareId.make('share-1'),
+		refusal: Option.none(),
+		sending: Option.none(),
+		text: 'https://example.com'
+	})
+	const discard = Action.cases.Discard.make({id: share.id})
+	const sent = asked({...listing(AsyncResult.success([])), refused: [share]}, discard)
+	assert.deepStrictEqual(shownShares(sent), [])
+	assert.isTrue(Option.isNone(begin(sent, discard)))
+	const answered = settle(sent, discard, Option.none())
+	assert.deepStrictEqual(shownShares(landedShares(answered, [share])), [])
+	assert.deepStrictEqual(landedShares(answered, []).discarding, [])
+	assert.deepStrictEqual(shownShares(settle(sent, discard, Option.some('The file is busy.'))), [share])
 })
 
 it('hides a save being deleted from search results too, and shows it again where it stood if the delete fails', () => {
@@ -130,7 +141,7 @@ it('puts a note back where it stood when its delete fails, and says why', () => 
 	})
 	const sent = asked(listing(AsyncResult.success([newer, NoteItem.make(note('ready')), older])), remove)
 	const answered = settle(sent, remove, Option.some('Stash did not answer in time.'))
-	assert.deepStrictEqual(Array.map(valueOf(answered.notes), Struct.get('id')), [newer.id, ID, older.id])
+	assert.deepStrictEqual(Array.map(shownNotes(answered), Struct.get('id')), [newer.id, ID, older.id])
 	assert.deepStrictEqual(waitingNotes(answered), [])
 	assert.deepStrictEqual(answered.problem, Option.some('Stash did not answer in time.'))
 })
@@ -252,7 +263,7 @@ it('uses only bundled marks and retains the original target when a title or byli
 		post.createdAt
 	)
 	assert.strictEqual(row.mark.label, 'YouTube')
-	assert.strictEqual(row.title, 'Saved Link')
+	assert.strictEqual(row.title, 'Saved link')
 	assert.deepStrictEqual(row.link, Option.some(title))
 	assert.deepStrictEqual(row.author, Option.none())
 	const other = noteRow(
@@ -370,18 +381,6 @@ it('stacks a tag over its newest saves that still have a picture, newest first',
 	}
 	assert.deepStrictEqual(ids({}), ['1', '4', '5'])
 	assert.deepStrictEqual(ids({[`/api/notes/${notes[3]?.id}/pictures/0`]: 'failed'}), ['1', '5', '6'])
-})
-
-it('sets tag pills in lines as wide as they fit, a long name on a line of its own, and one a line at a budget of none', () => {
-	assert.deepStrictEqual(pillNames(pillLines([], 290)), [])
-	assert.deepStrictEqual(pillNames(pillLines([pill('swift'), pill('design'), pill('travel')], 290)), [
-		['swift', 'design', 'travel']
-	])
-	assert.deepStrictEqual(
-		pillNames(pillLines([pill('swift'), pill('a very long tag about photography at night'), pill('travel')], 290)),
-		[['swift'], ['a very long tag about photography at night'], ['travel']]
-	)
-	assert.deepStrictEqual(pillNames(pillLines([pill('swift'), pill('travel')], 0)), [['swift'], ['travel']])
 })
 
 it('names the author without a status on completed saves', () => {
@@ -505,7 +504,7 @@ function searched(model: Model, found: readonly NoteItem[]) {
 	return {...model, search: {...model.search, result: AsyncResult.success(found), text: 'paella'}}
 }
 
-it('narrows the detail to what a search found: its first match’s tag, nothing when it found nothing, and an empty pane for an open save it leaves out', () => {
+it('narrows the detail to what a search found: the tag it names, else its first match’s tag, nothing when it found nothing, an empty pane for an open save it leaves out, and a quiet not-found for one that is gone', () => {
 	const cooking = TagName.make('cooking')
 	const tagged = {...note('ready'), tags: [cooking]}
 	const tags = {
@@ -515,9 +514,14 @@ it('narrows the detail to what a search found: its first match’s tag, nothing 
 	}
 	assert.deepStrictEqual(shownTag(tags), Option.some(cooking))
 	assert.deepStrictEqual(shownTag(searched(tags, [])), Option.none())
+	const named = searched(tags, [])
+	assert.deepStrictEqual(shownTag({...named, search: {...named.search, text: 'cook'}}), Option.some(cooking))
 	assert.deepStrictEqual(shownTag(searched(tags, [NoteItem.make({...tagged, tags: [TRAVEL]})])), Option.some(TRAVEL))
 	const open = {...tags, route: StashRoute.Article({params: {id: ID}, search: {}})}
-	assert.isTrue(PaneRead.is('Ready')(reading(searched(open, []), tagged.createdAt).articleRead))
-	const gone = {...open, notes: AsyncResult.success([])}
-	assert.isTrue(PaneRead.is('Failed')(reading(gone, tagged.createdAt).articleRead))
+	const hidden = reading(searched(open, []), tagged.createdAt)
+	assert.isTrue(PaneRead.is('Ready')(hidden.articleRead))
+	assert.isFalse(hidden.articleMissing)
+	const gone = reading({...open, notes: AsyncResult.success([])}, tagged.createdAt)
+	assert.isTrue(PaneRead.is('Ready')(gone.articleRead))
+	assert.isTrue(gone.articleMissing)
 })

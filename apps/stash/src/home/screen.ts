@@ -14,7 +14,6 @@ import {
 	Schema,
 	String,
 	Struct,
-	Tuple,
 	pipe
 } from 'effect'
 
@@ -31,7 +30,7 @@ import {blockingFailure, isDropped} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
-import {Action, LoadPicture, Refused, StashRoute, problemText, queryOf, sourceTag, tagOf} from '#reads'
+import {Action, LoadPicture, Refused, ShareId, StashRoute, problemText, queryOf, sourceTag, tagOf} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
 
@@ -54,9 +53,6 @@ const SITES: Readonly<Record<string, string>> = {
 	'typescriptlang.org': 'TypeScript'
 }
 
-// The iPhone's estimate of a tag pill's parts, in points at the default text size: its padding and gap, its stacked previews, and each letter of its name.
-const PILL = {gap: 8, letter: 7, padding: 20, previews: 30}
-
 export type ReadFailure = typeof ReadFailure.Type
 export const ReadFailure = Schema.Union([
 	AuthError,
@@ -77,7 +73,7 @@ export const Thumbnail = Schema.Union([Schema.Literal('failed'), Schema.Struct({
 export class Waiting extends Schema.Class<Waiting, {readonly brand: unique symbol}>('stash/Waiting')({
 	before: Schema.Option(NoteItem.json),
 	id: NoteId,
-	// A delete takes its note out of the list as it is asked, and puts it back where it stood only if the write fails.
+	// A delete: its note leaves every list at once, and comes back only if the delete fails.
 	removal: Schema.Boolean,
 	settled: Schema.Boolean
 }) {}
@@ -94,6 +90,8 @@ export const Model = Schema.Struct({
 	article: AsyncResult.Schema({error: ReadFailure, success: Schema.String}),
 	capturing: Schema.Option(NoteId),
 	deleting: Schema.Option(NoteId),
+	// The shares whose delete is in flight, gone from the list until it fails.
+	discarding: Schema.Array(ShareId),
 	duplicate: Schema.Option(NoteId),
 	// The same note may be cited by several different rules. Only expanded citations read its body.
 	excerpts: Schema.Record(NoteId, Schema.String),
@@ -169,6 +167,7 @@ export function initialModel(route: StashRoute): Model {
 		article: AsyncResult.initial(),
 		capturing: Option.none(),
 		deleting: Option.none(),
+		discarding: [],
 		duplicate: Option.none(),
 		excerpts: {},
 		expanded: {},
@@ -223,7 +222,7 @@ function changed(waiting: Waiting, notes: readonly NoteItem[]) {
 	})
 }
 
-// The notes as listed or found, without those a delete is still taking away.
+// The notes as listed or found, without those a delete is still taking away. A failed delete drops its wait, so the note is back where the read lists it.
 export function withoutRemoved(notes: Model['notes'], waiting: readonly Waiting[]) {
 	const removed = HashSet.fromIterable(
 		Array.filterMap(waiting, found => (found.removal ? Result.succeed(found.id) : Result.failVoid))
@@ -239,26 +238,29 @@ export function withoutRemoved(notes: Model['notes'], waiting: readonly Waiting[
 export function begin(model: Model, action: Action) {
 	const capturing = Action.isAnyOf(['Capture'])(action) ? Option.some(action.id) : model.capturing
 	return Option.match(writtenNote(action), {
-		onNone: () => Option.some(model),
-		onSome: id => {
-			if (Array.some(model.waiting, found => found.id === id)) return Option.none<Model>()
-			const waiting = [
-				...model.waiting,
-				Waiting.make({
-					before: Array.findFirst(valueOf(model.notes), note => note.id === id),
-					id,
-					removal: Action.isAnyOf(['Remove'])(action),
-					settled: false
-				})
-			]
-			return Option.some({
-				...model,
-				capturing,
-				deleting: Option.filter(model.deleting, asked => asked !== id),
-				notes: withoutRemoved(model.notes, waiting),
-				waiting
-			} satisfies Model)
-		}
+		// A share being deleted leaves the list at once, and a second delete of it is not sent; a failed delete brings it back.
+		onNone: () => {
+			if (!Action.isAnyOf(['Discard'])(action)) return Option.some(model)
+			if (Array.contains(model.discarding, action.id)) return Option.none<Model>()
+			return Option.some({...model, discarding: [...model.discarding, action.id]} satisfies Model)
+		},
+		onSome: id =>
+			Array.some(model.waiting, found => found.id === id)
+				? Option.none<Model>()
+				: Option.some({
+						...model,
+						capturing,
+						deleting: Option.filter(model.deleting, asked => asked !== id),
+						waiting: [
+							...model.waiting,
+							Waiting.make({
+								before: Array.findFirst(valueOf(model.notes), note => note.id === id),
+								id,
+								removal: Action.isAnyOf(['Remove'])(action),
+								settled: false
+							})
+						]
+					} satisfies Model)
 	})
 }
 
@@ -267,31 +269,14 @@ export function settle(model: Model, action: Action, problem: Option.Option<stri
 	const id = writtenNote(action)
 	const isWrite = !Action.isAnyOf(['OpenLink'])(action)
 	const feedback = Option.isSome(problem) ? 'error' : 'success'
-	// A deleted share leaves its row only once its file is gone, so a failed delete keeps it listed.
+	// A deleted share leaves the shares once its file is gone, and `discarding` keeps it hidden until a read of the shares omits it too; a failed delete shows it again.
 	const gone = Action.isAnyOf(['Discard'])(action) && Option.isNone(problem) ? Option.some(action.id) : Option.none()
-	const failed = Array.findFirst(
-		model.waiting,
-		found => found.removal && Option.isSome(problem) && Option.contains(id, found.id)
-	)
 	return {
 		...model,
-		// A failed delete puts its note back in the place the list orders it by, newest first.
-		notes: pipe(
-			failed,
-			Option.flatMap(Struct.get('before')),
-			Option.match({
-				onNone: () => model.notes,
-				onSome: note =>
-					AsyncResult.map(model.notes, listed =>
-						Array.some(listed, found => found.id === note.id)
-							? listed
-							: Array.sort(
-									[...listed, note],
-									Order.flip(Order.mapInput(DateTime.Order, (found: NoteItem) => found.createdAt))
-								)
-					)
-			})
-		),
+		discarding:
+			Action.isAnyOf(['Discard'])(action) && Option.isSome(problem)
+				? Array.filter(model.discarding, share => share !== action.id)
+				: model.discarding,
 		problem: Option.orElse(problem, () => model.problem),
 		refused: Array.filter(model.refused, share => !Option.contains(gone, share.id)),
 		waiting: Array.filterMap(model.waiting, found => {
@@ -335,10 +320,14 @@ export function fetchedPicture(model: Model, input: Extract<Message, {_tag: 'Thu
 	return {...model.thumbnails, [input.key]: result}
 }
 
-// New notes arrived: a row whose write was answered stops waiting once its note changed, and a note being deleted stays out of the list.
+// New notes arrived: a row whose write was answered stops waiting once its note changed, and a deleted note stays hidden until the read drops it.
 export function landed(model: Model, notes: Model['notes']) {
 	const listed = Option.getOrElse(AsyncResult.value(notes), Array.empty<NoteItem>)
-	const waiting = Array.filter(model.waiting, found => !found.settled || !changed(found, listed))
+	const ids = HashSet.fromIterable(Array.map(listed, Struct.get('id')))
+	const waiting = Array.filter(
+		model.waiting,
+		found => !found.settled || (found.removal ? HashSet.has(ids, found.id) : !changed(found, listed))
+	)
 	return {
 		...model,
 		deleting: Option.filter(model.deleting, id =>
@@ -350,7 +339,7 @@ export function landed(model: Model, notes: Model['notes']) {
 					Array.some(valueOf(model.notes), prior => prior.id === id && prior.status === note.status)
 			)
 		),
-		notes: withoutRemoved(notes, waiting),
+		notes,
 		thumbnails:
 			AsyncResult.isSuccess(notes) && !AsyncResult.isSuccess(model.notes) ? retryPictures(model) : model.thumbnails,
 		waiting
@@ -360,6 +349,22 @@ export function landed(model: Model, notes: Model['notes']) {
 // The notes whose rows wait on a write.
 export function waitingNotes(model: Model) {
 	return Array.map(model.waiting, Struct.get('id'))
+}
+
+// Every list's notes and shares, web and iPhone alike: without those a delete is taking away.
+export function shownNotes(model: Model) {
+	return valueOf(withoutRemoved(model.notes, model.waiting))
+}
+
+// New shares read: a deleted one stays hidden while a read started before its delete still lists it.
+export function landedShares(model: Model, refused: readonly Refused[]) {
+	const listed = HashSet.fromIterable(Array.map(refused, Struct.get('id')))
+	return {...model, discarding: Array.filter(model.discarding, id => HashSet.has(listed, id)), refused} satisfies Model
+}
+
+export function shownShares(model: Model) {
+	const discarding = HashSet.fromIterable(model.discarding)
+	return Array.filter(model.refused, share => !HashSet.has(discarding, share.id))
 }
 
 // Whether any write is still unanswered, which sign-out waits for.
@@ -446,7 +451,7 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		title:
 			photo && note.status !== 'ready'
 				? `Photo · ${day} ${inZone(note.createdAt, 'second')}`
-				: Option.getOrElse(caption(note.title), () => (Option.isSome(link) ? 'Saved Link' : mark.label))
+				: Option.getOrElse(caption(note.title), () => (Option.isSome(link) ? 'Saved link' : mark.label))
 	}
 }
 
@@ -474,31 +479,6 @@ export function tagPreviews(
 	)
 }
 
-// A save's tag pills set in lines no wider than `budget`, in order: a pill joins the line while it fits, else starts the next, where a long name wraps on its own. SwiftUI has no flowing row, so this stands in for one.
-export function pillLines<A extends {readonly previews: readonly unknown[]; readonly tag: string}>(
-	pills: readonly A[],
-	budget: number
-) {
-	const [, placed] = Array.mapAccum(pills, {line: -1, width: Infinity}, (at, pill) => {
-		const width =
-			PILL.padding +
-			String.length(pill.tag) * PILL.letter +
-			(Array.isReadonlyArrayNonEmpty(pill.previews) ? PILL.previews : 0)
-		const next =
-			at.width + PILL.gap + width <= budget
-				? {line: at.line, width: at.width + PILL.gap + width}
-				: {line: Number.increment(at.line), width}
-		return Tuple.make(next, {line: next.line, pill})
-	})
-	return Array.isReadonlyArrayNonEmpty(placed)
-		? pipe(
-				placed,
-				Array.groupWith((first, second) => first.line === second.line),
-				Array.map(Array.map(Struct.get('pill')))
-			)
-		: []
-}
-
 export function shareRow(share: Refused) {
 	const sending = Option.isSome(share.sending)
 	const link = Option.fromUndefinedOr(captureTarget(share.text))
@@ -507,7 +487,7 @@ export function shareRow(share: Refused) {
 		line: sending ? 'Sending' : Option.getOrElse(share.refusal, Function.constant('Not sent · retrying')),
 		mark: sourceMark(link, {photo: share.text === 'Photo'}),
 		sending,
-		title: Option.isSome(link) ? 'Shared Link' : share.text
+		title: Option.isSome(link) ? 'Shared link' : share.text
 	}
 }
 

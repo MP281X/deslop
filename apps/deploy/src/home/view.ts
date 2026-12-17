@@ -1,7 +1,7 @@
 import {Array, Option, Predicate} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
-import {STATUS, countOf, percentOf, rangeLabel} from '@deslop/components/format'
+import {STATUS, percentOf} from '@deslop/components/format'
 import {Spark} from '@deslop/components/web/chart'
 import {IconButton} from '@deslop/components/web/controls'
 import {Notice} from '@deslop/components/web/feedback'
@@ -13,11 +13,12 @@ import type {ColumnOptions} from '@deslop/components/web/table'
 import type {DeployScreen} from '#app'
 import {HOUR} from '#reads'
 
-import {LABEL, peakSlot, peakTone, sortLabel, subtree, trackAxis} from './screen.ts'
+import {LABEL, peakSlot, peakTone, restartsLine, saysState, sortLabel, subtree, trackAxis} from './screen.ts'
 import type {Metric, Series} from './screen.ts'
 
 import {rowLabel} from '#inventory/screen.ts'
 import {cover, processCover} from '#inventory/web.ts'
+import {HISTORY_UNAVAILABLE} from '#machine/screen.ts'
 import type {Board} from '#machine/screen.ts'
 import {opening} from '#machine/web.ts'
 import {bytesLabel} from '#metrics/screen.ts'
@@ -31,11 +32,6 @@ const COLUMNS = {
 } satisfies Record<string, ColumnOptions>
 
 type App = DeployScreen['list'][number]
-
-// A workload's restarts in the last hour, after its name.
-function restartsLine(count: number) {
-	return count <= 0 ? undefined : `${countOf(count, 'restart', 'restarts')} in ${rangeLabel('1h')}`
-}
 
 // What a spark of `name`'s readings says: its peak and when, or that it was idle or not read.
 function sparkLabel(
@@ -120,8 +116,7 @@ function appRow(
 			Predicate.isNotUndefined(restarts) && Meta(h, restarts)
 		),
 		Cell(h, COLUMNS.status).children(
-			// A listener has no meters, so its state always says what it is doing.
-			(app.status.tone !== 'healthy' || app.job || app.page !== 'apps' || app.item.kind === 'port') &&
+			saysState(app) &&
 				Chip(h, {label: app.trailing, tone: app.status.tone === 'healthy' ? undefined : app.status.tone})
 		),
 		Predicate.isNotUndefined(cells) && [
@@ -248,6 +243,6 @@ export function emptyLine(h: WebHost, screen: DeployScreen) {
 		screen.page === 'apps' &&
 			Option.isNone(screen.board) &&
 			screen.history !== 'pending' &&
-			Notice(h, {text: 'History unavailable'})
+			Notice(h, {text: HISTORY_UNAVAILABLE})
 	]
 }

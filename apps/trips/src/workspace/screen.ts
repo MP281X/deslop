@@ -49,8 +49,8 @@ export const BoardRead = AsyncResult.Schema({error: FlightsReadFailure, success:
 
 export type Dialog = typeof Dialog.Type
 export const Dialog = Schema.TaggedUnion({
-	Delete: {id: FlightId, name: Schema.String, pending: Schema.Boolean},
-	// Writes that failed: the legs they named, what failed, such as “Couldn’t Delete FR 206 and FR 207”, and why.
+	Delete: {id: FlightId, name: Schema.String},
+	// Writes that failed: the legs they named, what failed, such as “Couldn’t delete FR 206 and FR 207”, and why.
 	Failure: {failed: Schema.Array(Schema.String), text: Schema.String, title: Schema.String}
 })
 
@@ -74,7 +74,6 @@ export const Model = Schema.Struct({
 	copy: Schema.OptionFromUndefinedOr(LocalBoard),
 	copyReady: Schema.Boolean,
 	detailVisible: Schema.Boolean,
-	details: Schema.Boolean,
 	dialog: Schema.OptionFromUndefinedOr(Dialog),
 	document: Schema.OptionFromUndefinedOr(DocumentId),
 	error: Schema.OptionFromUndefinedOr(Schema.String),
@@ -108,17 +107,20 @@ export const Message = UiSchema.TaggedEnum({
 	Board: {result: BoardRead},
 	CheckDistance: {latitude: Schema.Finite, longitude: Schema.Finite, name: Schema.String},
 	ClosedDialog: {},
+	// The iPhone's way back from a ticket to its leg's page.
+	ClosedTicket: {},
 	// The delete a row's question confirmed, named by its leg, so it holds whichever of the dialog's close and this arrives first.
 	ConfirmedDelete: {id: FlightId},
 	Deleted: {error: Schema.OptionFromUndefinedOr(WriteCause), id: FlightId, name: Schema.String, saved: Schema.Boolean},
 	DetailVisible: {visible: Schema.Boolean},
-	Details: {flightId: FlightId},
 	DocumentOpened: {error: Schema.OptionFromUndefinedOr(WriteCause), id: DocumentId},
 	DropShare: {id: ShareId},
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
 	OpenDocument: {id: DocumentId},
 	OpenUrl: {url: Schema.String},
 	OpenedDelete: {id: FlightId},
+	// The iPhone opens a leg on its page, which lists its tickets; a ticket opens only when chosen there.
+	OpenedLeg: {id: FlightId},
 	Reachable: {reachable: Schema.Boolean},
 	Reopened: {copy: Schema.OptionFromUndefinedOr(LocalBoard)},
 	Reported: {error: WriteCause},
@@ -136,11 +138,6 @@ export const Message = UiSchema.TaggedEnum({
 
 export function ownerOf(account: Model['account']) {
 	return Option.map(AsyncResult.value(account), Struct.get('id'))
-}
-
-// The delete question on show, if any.
-function deleting(dialog: Model['dialog']) {
-	return Option.filter(dialog, Dialog.isAnyOf(['Delete']))
 }
 
 // The board as it stands once the deletes on their way have landed.
@@ -173,7 +170,7 @@ export function failedDelete(dialog: Model['dialog'], name: string, reason: stri
 			onNone: () => reason,
 			onSome: found => (String.includes(found.text, reason) ? found.text : `${found.text} ${reason}`)
 		}),
-		title: `Couldn’t Delete ${listOf(failed)}`
+		title: `Couldn’t delete ${listOf(failed)}`
 	})
 }
 
@@ -188,7 +185,6 @@ export const definition = Component.define({
 			copy: Option.none(),
 			copyReady: false,
 			detailVisible: false,
-			details: false,
 			dialog: Option.none(),
 			document: Option.none(),
 			openingDocument: Option.none(),
@@ -224,7 +220,6 @@ export const update = {
 		return $.evolve({
 			account: message.result,
 			board: AsyncResult.initial(),
-			details: false,
 			dialog: Option.none(),
 			document: Option.none(),
 			expandedStops: [],
@@ -250,8 +245,9 @@ export const update = {
 			: $.model.removing
 		const step = $.evolve({board, removing, renumbered})
 		const next = Option.exists(
-			deleting($.model.dialog),
-			dialog => !dialog.pending && AsyncResult.isSuccess(board) && !hasFlight(board.value.flights, dialog.id)
+			$.model.dialog,
+			dialog =>
+				Dialog.isAnyOf(['Delete'])(dialog) && AsyncResult.isSuccess(board) && !hasFlight(board.value.flights, dialog.id)
 		)
 			? step.evolve({dialog: Option.none()})
 			: step
@@ -268,10 +264,8 @@ export const update = {
 				{onFailure: openFailure, onSuccess: () => Component.noop}
 			)
 		),
-	ClosedDialog: $ => {
-		if (Option.exists(deleting($.model.dialog), Struct.get('pending'))) return $.model
-		return $.evolve({dialog: Option.none()})
-	},
+	ClosedDialog: $ => $.evolve({dialog: Option.none()}),
+	ClosedTicket: $ => $.evolve({document: Option.none()}),
 	// The leg leaves the board as the delete is confirmed; an open leg closes with it.
 	ConfirmedDelete: ($, message) => {
 		if (!AsyncResult.isSuccess($.model.board)) return $.model
@@ -316,10 +310,6 @@ export const update = {
 		})
 	},
 	DetailVisible: ($, message) => $.evolve({detailVisible: message.visible}),
-	Details: ($, message) => {
-		const step = $.evolve({details: !$.model.details})
-		return isOpen($.model.route) ? step : step.run(navigateTo($.model.route, legRoute(message.flightId)))
-	},
 	DocumentOpened: ($, message) => {
 		const cleared = Option.contains($.model.openingDocument, message.id)
 			? Option.none<DocumentId>()
@@ -353,12 +343,15 @@ export const update = {
 			Array.findFirst(item => item.id === message.id),
 			Option.match({
 				onNone: () => $.model,
-				onSome: found =>
-					$.evolve({
-						dialog: Option.some(Dialog.cases.Delete.make({id: found.id, name: titleOf(found), pending: false}))
-					})
+				onSome: found => $.evolve({dialog: Option.some(Dialog.cases.Delete.make({id: found.id, name: titleOf(found)}))})
 			})
 		)
+	},
+	OpenedLeg: ($, message) => {
+		const page = $.evolve({document: Option.none()})
+		return TripsRoute.isAnyOf(['Leg'])($.model.route) && Option.contains(targetOf($.model.route), message.id)
+			? page
+			: page.run(navigateTo($.model.route, legRoute(message.id)))
 	},
 	Reachable: ($, message) => $.evolve({reachable: message.reachable}),
 	Reopened: ($, message) => $.evolve({copy: message.copy, copyReady: true}),
@@ -379,7 +372,7 @@ export const update = {
 			$.evolve({
 				...(Option.exists($.model.dialog, Dialog.isAnyOf(['Failure'])) && {dialog: Option.none()}),
 				...(isOpen($.model.route) &&
-					!Equal.equals(targetOf($.model.route), targetOf(message.route)) && {details: false, document: Option.none()}),
+					!Equal.equals(targetOf($.model.route), targetOf(message.route)) && {document: Option.none()}),
 				route: message.route
 			}),
 			isOpen,
@@ -388,7 +381,7 @@ export const update = {
 		),
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
 	Select: ($, message) => {
-		const selected = $.evolve({details: false, document: message.document})
+		const selected = $.evolve({document: message.document})
 		const step =
 			TripsRoute.isAnyOf(['Leg'])($.model.route) && Option.contains(targetOf($.model.route), message.id)
 				? selected

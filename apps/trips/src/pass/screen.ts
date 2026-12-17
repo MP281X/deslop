@@ -92,7 +92,6 @@ export function tripDetail(trip: TripDay, now: DateTime.Utc) {
 			const cancelled = several && traveller.status === 'cancelled'
 			const subtitle = line([
 				Option.liftPredicate(prefix, () => String.isNonEmpty(prefix)),
-				Option.liftPredicate('Cancelled', () => cancelled),
 				labelled(
 					'Group',
 					Option.filter(traveller.boardingGroup, () => several)

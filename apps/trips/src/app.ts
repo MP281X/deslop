@@ -34,7 +34,7 @@ import {gateCutover} from '#tracking/screen.ts'
 const SETTLE = '2 seconds'
 
 function legChoice(chosen: string, flightId: FlightId) {
-	if (chosen === 'details') return Message.Details({flightId})
+	if (chosen === 'page') return Message.ClosedTicket()
 	if (String.startsWith(chosen, 'ticket:')) {
 		return Option.getOrUndefined(
 			Option.map(Schema.decodeOption(DocumentId)(String.slice(chosen, 'ticket:'.length)), id =>
@@ -52,7 +52,6 @@ const Screen = definition.make({
 		copy: Option.none(),
 		copyReady: false,
 		detailVisible: false,
-		details: false,
 		dialog: Option.none(),
 		document: Option.none(),
 		error: Option.none(),
@@ -100,12 +99,10 @@ const Screen = definition.make({
 		const defaultId = Option.flatMap(listed, Struct.get('focus'))
 		const tickets = pipe(listed, Option.map(Struct.get('documents')), Option.getOrElse(Array.empty))
 		const ticket = ticketOf(tickets, model.document)
-		const details = model.details || Array.isReadonlyArrayEmpty(tickets)
 		const previewId = pipe(
 			ticket,
 			Option.filter(
 				doc =>
-					!details &&
 					doc.mime !== 'application/vnd.apple.pkpass' &&
 					(model.detailVisible || Option.isSome(id)) &&
 					(!read.local || doc.saved)
@@ -142,10 +139,7 @@ const Screen = definition.make({
 			chosen: p.part(
 				chooseRow<Message>({
 					back: Message.Back(),
-					open: row =>
-						Option.map(Schema.decodeOption(FlightId)(row), chosen =>
-							Message.Select({document: Option.none(), id: chosen})
-						)
+					open: row => Option.map(Schema.decodeOption(FlightId)(row), chosen => Message.OpenedLeg({id: chosen}))
 				})
 			),
 			confirm: p.part((el, event: string, flightId: FlightId) => el.on(event, Message.ConfirmedDelete({id: flightId}))),
@@ -153,7 +147,6 @@ const Screen = definition.make({
 			detailPlace: Option.getOrUndefined(
 				Option.map(defaultId, dayId => `${Option.getOrElse(owner, Function.constant('local'))}:day:${dayId}`)
 			),
-			details,
 			dialog: model.dialog,
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			dropShare: p.part((el, event: string, shareId: ShareId) => el.on(event, Message.DropShare({id: shareId}))),
@@ -219,6 +212,8 @@ const Screen = definition.make({
 			signOutAccount: loaded ? signOutAccount({account: model.account, saved: read.signOut}) : Option.none(),
 			stale: read.stale,
 			ticket,
+			// A ticket was chosen on the leg's page, so the iPhone shows it in the page's place.
+			ticketChosen: Option.isSome(model.document),
 			tickets,
 			togglePast: p.part((el, event: string) => el.on(event, Message.TogglePast({open: !pastOpen}))),
 			toggleStops: p.part((el, event: string, flightId: FlightId) => el.on(event, Message.ToggleStops({id: flightId}))),

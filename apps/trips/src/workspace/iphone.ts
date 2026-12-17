@@ -17,6 +17,7 @@ import {Dialog} from './screen.ts'
 
 import {shareStatus} from '#capture/iphone.ts'
 import {home} from '#home/iphone.ts'
+import {TRIPS_WORDS} from '#home/screen.ts'
 import {detail} from '#pass/iphone.ts'
 
 // Trips' one screen: the legs beside the one open, shared bookings that need a look above them, and over them a failure when one asks to be read.
@@ -29,7 +30,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 					onNone: () =>
 						Option.getOrUndefined(
 							Option.map(screen.error, cause =>
-								failureAlert({cause, dismiss: screen.reload, title: 'Couldn’t Complete the Action'})
+								failureAlert({cause, dismiss: screen.reload, title: 'Couldn’t complete the action'})
 							)
 						),
 					onSome: active =>
@@ -50,12 +51,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 									// A shared booking that needs a look keeps the list, even before any trip.
 									Option.filter(flights => flights.count > 0 || Array.isReadonlyArrayNonEmpty(screen.shares.answered)),
 									Option.match({
-										onNone: () =>
-											unavailable<never>(system, {
-												cause: 'Share a booking email, PDF or Wallet pass to Trips.',
-												symbol: 'suitcase',
-												title: 'No Trips'
-											}),
+										onNone: () => unavailable<never>(system, {...TRIPS_WORDS.noTrips, symbol: 'suitcase'}),
 										onSome: flights => home(screen, theme, flights, layout)
 									})
 								),

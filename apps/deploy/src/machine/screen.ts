@@ -17,7 +17,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import {SLOTS} from '@deslop/components/board'
-import {inZone} from '@deslop/components/format'
+import {inZone, noneWithin, rangeLabel} from '@deslop/components/format'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
@@ -243,3 +243,9 @@ export function linePoints(
 		capacity
 	)
 }
+
+// What the machine's bands say when their history cannot be read, on the web and the iPhone.
+export const HISTORY_UNAVAILABLE = 'History unavailable'
+
+// What the machine's bands say over an hour with no readings, on the web and the iPhone.
+export const NO_READINGS = noneWithin('readings', rangeLabel('1h'))

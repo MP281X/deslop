@@ -3,6 +3,7 @@ import {Array, Function, Option, Predicate, Schema, String} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
 
+import {noneFor, noneWithin, rangeLabel} from '@deslop/components/format'
 import {focusTarget, ownKey, pageKeys} from '@deslop/components/keys'
 import type {SymbolName} from '@deslop/components/model'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -13,11 +14,20 @@ import {ScopeReads, ScopeReadFailure, ScopeRoute, keptNotice, readProblem, viewO
 
 import {AppName, SourceLog, SourceLogQuery} from '#telemetry/contract.ts'
 
-const PLACEHOLDERS = {
+export const PLACEHOLDERS = {
 	logs: 'Search log text',
 	metrics: 'Search metrics',
 	operations: 'Search operations'
 } satisfies Record<BrowserMode, string>
+
+// What the log and metric searches say in place of rows, the same on the web and the iPhone.
+export const SEARCH_WORDS = {
+	empty: 'Enter text to search logs',
+	noLogs: (query: string) => noneFor('logs', query),
+	noMetrics: (range: string) => noneWithin('metrics', rangeLabel(range)),
+	noMetricsFor: (query: string) => noneFor('metrics', query),
+	searching: 'Searching logs…'
+} as const
 
 export type BrowserMode = typeof BrowserMode.Type
 export const BrowserMode = Schema.Literals(['operations', 'logs', 'metrics'])

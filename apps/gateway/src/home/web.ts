@@ -1,7 +1,7 @@
-import {Array, Function, HashSet, Number, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
-import {NOT_FOUND, countFormat, countOf, inZone, noneOf, rangeLabel} from '@deslop/components/format'
+import {NOT_FOUND, countFormat, countOf, inZone, rangeLabel} from '@deslop/components/format'
 import {browserMark} from '@deslop/components/marks'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {colors} from '@deslop/components/tokens'
@@ -22,13 +22,23 @@ import type {PersonAct} from '@deslop/runtime/shared/identity'
 import {GatewayRoute} from '#reads'
 import type {GatewaySection} from '#reads'
 
-import {ACTIVITY_TICKS, Pane, SECTION_TITLES, paneId, sessionBars, sections} from './screen.ts'
+import {
+	ACTIVITY_TICKS,
+	NO_SESSIONS,
+	PEOPLE_GROUPS,
+	Pane,
+	SECTION_TITLES,
+	paneId,
+	sessionBars,
+	sections
+} from './screen.ts'
 import type {BoardRow} from './screen.ts'
 
 import {keyDetail, keysTable} from '#ai-proxy/web.ts'
 import type {ListedScreen} from '#identity/screen.ts'
-import {answerId} from '#people/screen.ts'
+import {answerId, personLine} from '#people/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
+import {END_WORDS} from '#sessions/shared.ts'
 
 const SYMBOLS = {keys: 'key', people: 'person.crop.circle', sessions: 'laptopcomputer'} as const
 
@@ -85,16 +95,15 @@ function rowLink(h: WebHost, screen: ListedScreen, pane: Pane, options: {readonl
 
 // Ends a session other than this browser's, after its question; this browser signs out through the account menu.
 function endButton(h: WebHost, screen: ListedScreen, session: BoardRow, label: string) {
-	const pending = HashSet.has(screen.endPending, session.id)
 	return (
 		!session.current &&
 		screen
 			.askEndSession(
-				Button(h, {disabled: pending || !screen.canEndSession, variant: 'danger'}).attr('aria-label', session.endLabel),
+				Button(h, {disabled: !screen.canEndSession, variant: 'danger'}).attr('aria-label', session.endLabel),
 				'click',
 				session.id
 			)
-			.children(pending ? 'Ending…' : label)
+			.children(label)
 	)
 }
 
@@ -126,26 +135,24 @@ function personActions(h: WebHost, screen: ListedScreen, person: AuthRow, option
 	return person.role === 'Member' && personAction(h, screen, person, 'remove', options)
 }
 
-// A person: the row opens their detail; a request is answered and a member removed from the row or the detail.
-function personRow(h: WebHost, screen: ListedScreen, person: AuthRow) {
-	return TableRow(h, {busy: Option.contains(screen.answering, person.id), key: person.id}).children(
-		Cell(h, PERSON.name, {name: true}).children(
-			Avatar(h, {initial: person.mark.initial, url: person.mark.url}),
-			rowLink(h, screen, Pane.cases.Person.make({id: person.id})).children(person.name),
-			Meta(h, person.role === 'Admin' ? `${person.source} · Admin` : person.source)
-		),
-		Cell(h, PERSON.seen).children(person.age),
-		Cell(h, PERSON.action).children(personActions(h, screen, person, {compact: true}))
-	)
-}
-
 function peopleGroup(h: WebHost, screen: ListedScreen, title: string, people: readonly AuthRow[]) {
 	return (
 		Array.isReadonlyArrayNonEmpty(people) &&
 		TableGroup(h, {
 			count: people.length,
 			key: title,
-			rows: Array.map(people, person => personRow(h, screen, person)),
+			// A person: the row opens their detail; a request is answered and a member removed from the row or the detail.
+			rows: Array.map(people, person =>
+				TableRow(h, {busy: Option.contains(screen.answering, person.id), key: person.id}).children(
+					Cell(h, PERSON.name, {name: true}).children(
+						Avatar(h, {initial: person.mark.initial, url: person.mark.url}),
+						rowLink(h, screen, Pane.cases.Person.make({id: person.id})).children(person.name),
+						Meta(h, personLine(person))
+					),
+					Cell(h, PERSON.seen).children(person.age),
+					Cell(h, PERSON.action).children(personActions(h, screen, person, {compact: true}))
+				)
+			),
 			title
 		})
 	)
@@ -157,27 +164,30 @@ export function sectionTable(h: WebHost, screen: ListedScreen) {
 	if (screen.section === 'people') {
 		return Table(h, {
 			columns: [PERSON.name, PERSON.seen, PERSON.action],
-			groups: [peopleGroup(h, screen, 'Requests', screen.waiting), peopleGroup(h, screen, 'Members', screen.members)],
+			groups: [
+				peopleGroup(h, screen, PEOPLE_GROUPS.waiting, screen.waiting),
+				peopleGroup(h, screen, PEOPLE_GROUPS.members, screen.members)
+			],
 			key: 'people',
 			label: 'People'
 		})
 	}
 	const rows = Option.match(screen.home.board, {onNone: Array.empty<BoardRow>, onSome: Struct.get('rows')})
 	if (Array.isReadonlyArrayEmpty(screen.waiting) && Array.isReadonlyArrayEmpty(rows)) {
-		return Empty(h, {symbol: 'globe', title: noneOf('browser sessions')})
+		return Empty(h, {symbol: 'globe', title: NO_SESSIONS})
 	}
 	// An admin answers a request from the landing: its row opens the person beside the sessions. The sessions keep their group once the last request is answered, so nothing under it moves.
 	return Table(h, {
 		columns: [SESSION.name, SESSION.endpoint, SESSION.action],
 		groups: [
-			peopleGroup(h, screen, 'Requests', screen.waiting),
+			peopleGroup(h, screen, PEOPLE_GROUPS.waiting, screen.waiting),
 			Array.isReadonlyArrayNonEmpty(rows) &&
 				TableGroup(h, {
 					count: rows.length,
 					key: 'sessions',
 					// A browser session: the row opens its detail and ends from its own button.
 					rows: Array.map(rows, session =>
-						TableRow(h, {busy: HashSet.has(screen.endPending, session.id), key: session.id}).children(
+						TableRow(h, {key: session.id}).children(
 							Cell(h, SESSION.name, {name: true}).children(
 								Option.match(browserMark(session.browser), {
 									onNone: () => Mark(h, {symbol: 'globe'}),
@@ -189,7 +199,7 @@ export function sectionTable(h: WebHost, screen: ListedScreen) {
 								Meta(h, session.subtitle)
 							),
 							Cell(h, SESSION.endpoint).children(Text(h, {text: session.endpoint})),
-							Cell(h, SESSION.action).children(endButton(h, screen, session, 'End'))
+							Cell(h, SESSION.action).children(endButton(h, screen, session, END_WORDS.action))
 						)
 					),
 					title: 'Sessions'
@@ -253,7 +263,7 @@ function sessionDetail(h: WebHost, screen: ListedScreen, session: BoardRow) {
 				])
 			)
 		],
-		controls: endButton(h, screen, session, 'End session'),
+		controls: endButton(h, screen, session, END_WORDS.confirm),
 		lead: Option.match(browserMark(session.browser), {
 			onNone: () => Mark(h, {symbol: 'globe'}),
 			onSome: source => Mark(h, {plain: true, source})

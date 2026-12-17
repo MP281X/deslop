@@ -144,11 +144,6 @@ const Screen = Component.define({
 		expanded: model.expanded,
 		openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
 		order: p.part((el, event: string, metric: Metric) => el.on(event, Message.Sort({metric}))),
-		pageChosen: p.part(
-			chooseRow<Message>({
-				open: id => Option.map(Schema.decodeUnknownOption(Page)(id), page => Message.ShowPage({page}))
-			})
-		),
 		selection: selection(p, {
 			back: Message.Back(),
 			id: appOf(model.route),

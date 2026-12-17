@@ -35,10 +35,5 @@ export function browserOf(userAgent: string) {
 	)
 }
 
-// The SF Symbol for the kind of device a session runs on.
-export function deviceSymbol(device: string) {
-	if (device === 'iPhone' || device === 'Android') return 'iphone' as const
-	if (device === 'iPad') return 'ipad' as const
-	if (device === 'Mac') return 'laptopcomputer' as const
-	return 'desktopcomputer' as const
-}
+// What ending a browser session says, on the web and the iPhone alike: the row's action, and the question before it.
+export const END_WORDS = {action: 'End', confirm: 'End session', title: 'End session?'} as const

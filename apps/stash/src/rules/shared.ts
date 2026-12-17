@@ -7,6 +7,11 @@ import type {RuleChangeKind} from '#notes/contract.ts'
 
 const KINDS = {added: 'added', changed: 'changed', removed: 'removed'} as const satisfies Record<string, RuleChangeKind>
 
+// A tag's page that has nothing to show, as the web titles it.
+export const NO_RULES = noneYetOf('rules')
+// The groups of a change's rules, on the web and the iPhone.
+export const RULE_GROUPS = {added: 'Added', changed: 'Changed'} as const
+
 // Past this many notes a tag splits in two; under the other it folds into its nearest, once it had time to grow.
 export const SPLIT_ABOVE = 60
 export const FOLD_UNDER = 5
@@ -84,7 +89,7 @@ export function pageMarkdown(
 					)
 				)
 			),
-			...Array.match(page.rules, {onEmpty: () => [`${noneYetOf('rules')}.`], onNonEmpty: () => []})
+			...Array.match(page.rules, {onEmpty: () => [`${NO_RULES}.`], onNonEmpty: () => []})
 		],
 		'\n\n'
 	)

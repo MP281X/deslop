@@ -1,5 +1,6 @@
 import {Array, Function, Option} from 'effect'
 
+import {NOT_FOUND, noneOf} from '@deslop/components/format'
 import {Control, SheetKind} from '@deslop/components/model'
 import type {SheetOptions} from '@deslop/components/model'
 import {overlay} from '@deslop/components/native'
@@ -10,6 +11,7 @@ import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {Content} from '@deslop/components/native/pane'
 import {splitPane} from '@deslop/components/native/split'
 import type {ColumnOptions} from '@deslop/components/native/split'
+import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -19,11 +21,12 @@ import {shellProblem} from '@deslop/components/shell'
 
 import type {ItemsScreen} from '#app'
 
-import {STALE, SUBMIT, Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
+import {ADD_ITEM, STALE, SUBMIT, Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
 
-function unavailable(title: string) {
+// A missing item, or none to open, as every pane's own state.
+function missing(title: string) {
 	return {
-		content: () => system.Unavailable<never>().prop('title', title).prop('systemImage', 'tray'),
+		content: () => unavailable<never>(system, {symbol: title === NOT_FOUND ? 'questionmark.folder' : 'tray', title}),
 		read: READY,
 		title: ''
 	} satisfies ColumnOptions<never>
@@ -55,14 +58,14 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 								subtitle: found.item.line,
 								title: found.item.title
 							}),
-							Missing: () => unavailable('Not Found'),
-							Nothing: () => unavailable('No Items'),
+							Missing: () => missing(NOT_FOUND),
+							Nothing: () => missing(noneOf('items')),
 							Read: () => ({content: Function.constUndefined, read, title: ''})
 						}),
 						list: {
 							content: () =>
 								Array.isReadonlyArrayEmpty(screen.list) && Option.isNone(stale)
-									? system.Unavailable<never>().prop('title', 'No Items').prop('systemImage', 'tray')
+									? unavailable<never>(system, {symbol: 'tray', title: noneOf('items')})
 									: list<never>(system, {
 											key: 'items',
 											rows: [
@@ -106,6 +109,7 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 													.Group<never>()
 													.children(
 														formField(h, system, {
+															autoFocus: true,
 															disabled: draft.pending,
 															input: screen.editTitle,
 															key: 'title',
@@ -134,7 +138,7 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 														choose: screen.choose
 													}
 												}),
-												label: 'Add Item',
+												label: ADD_ITEM,
 												open: true
 											}) satisfies SheetOptions<Content<never>>
 									)

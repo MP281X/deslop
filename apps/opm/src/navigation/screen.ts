@@ -10,6 +10,7 @@ import {
 	Predicate,
 	Schema,
 	Stream,
+	String,
 	Struct,
 	pipe
 } from 'effect'
@@ -18,7 +19,7 @@ import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
-import {Control, chooseRow, chooseToolbar} from '@deslop/components/model'
+import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
 import {signOutAccount} from '@deslop/runtime/client/sign-out'
@@ -30,13 +31,16 @@ import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {OpmReads, watchManifest} from '#reads'
 
-import {ChapterKey, ChapterIdentity, ReadingIntent, SERIES_NAMES, Series, keyOf} from '#chapters/contract.ts'
+import {ChapterKey, ChapterIdentity, ReadingIntent, Series, keyOf} from '#chapters/contract.ts'
 import {ReaderSize, chaptersFields, chaptersMessages, nextTargetOf} from '#chapters/screen.ts'
 import {problemOf} from '#chapters/shared.ts'
 import {nativeArtFields, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
-import {OpmRoute, listedSeries, targetOf} from '#library/screen.ts'
+import {OpmRoute, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chapterView, chaptersScreen, readingWindow, undrawnPages, windowOf} from '#reader/screen.ts'
+
+// The prefix of the row pinned to continue a chapter, which opens the chapter as its own row does.
+export const CONTINUED = 'continue:'
 
 export class Layout extends Schema.Class<Layout, {readonly brand: unique symbol}>('opm/Layout')({layout: ReaderSize}) {}
 
@@ -199,10 +203,13 @@ export function chapterParts(
 	)
 	return {
 		...chapters,
-		// The chapter a native list's selection opens.
+		// The chapter a native list's selection opens, from its row or from the one pinned to continue it.
 		chapterChosen: p.part(
 			chooseRow<Message>({
-				open: id => Option.some(Message.Select({chapter: Schema.decodeUnknownOption(ChapterKey)(id)}))
+				open: id =>
+					Option.some(
+						Message.Select({chapter: Schema.decodeUnknownOption(ChapterKey)(String.replace(id, CONTINUED, ''))})
+					)
 			})
 		),
 		choose: p.part(chooseToolbar(Step, choice => Message.Chosen({id: choice.id}))),
@@ -250,9 +257,9 @@ export function chapterParts(
 		saveAlert: Option.map(issue, place => ({
 			cause: Option.getOrElse(problemOf(place), Function.constant('Try again.')),
 			title: ReadingIntent.match(place.intent, {
-				Finish: finish => `Couldn’t Save Chapter ${finish.chapter.number}`,
-				Mark: mark => `Couldn’t Mark Chapter ${mark.chapter.number} ${mark.read ? 'Read' : 'Unread'}`,
-				Turn: turn => `Couldn’t Save Chapter ${turn.chapter.number}`
+				Finish: finish => `Couldn’t save chapter ${finish.chapter.number}`,
+				Mark: mark => `Couldn’t mark chapter ${mark.chapter.number} ${mark.read ? 'read' : 'unread'}`,
+				Turn: turn => `Couldn’t save chapter ${turn.chapter.number}`
 			})
 		})),
 		saveSeen: p.part((el, event: string) =>
@@ -315,15 +322,6 @@ export function chapterParts(
 		})),
 		watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
 	}
-}
-
-// The series to switch between, the one shown checked, where there is more than one.
-export function seriesMenu(screen: {readonly series: Series; readonly shelves: Parameters<typeof listedSeries>[0]}) {
-	const listed = listedSeries(screen.shelves)
-	if (listed.length < 2) return undefined
-	return Array.map(listed, series =>
-		Control.cases.Choice.make({checked: series === screen.series, id: series, label: SERIES_NAMES[series]})
-	)
 }
 
 // The reader measures its own size, which decides whether it pairs pages into spreads.

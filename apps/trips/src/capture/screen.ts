@@ -63,3 +63,8 @@ export function queuedShares<M>(options: {readonly sending: boolean}, show: (sha
 		)
 	)
 }
+
+// While shared bookings are read: how many are on their way.
+export function sendingLabel(count: number) {
+	return count === 1 ? 'Adding booking…' : `Adding ${count} bookings…`
+}

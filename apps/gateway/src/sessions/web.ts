@@ -5,6 +5,8 @@ import {Button} from '@deslop/components/web/controls'
 import type {DialogOptions} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 
+import {END_WORDS} from './shared.ts'
+
 import type {ListedScreen} from '#identity/screen.ts'
 
 // The question before a browser session ends; it stays drawn while closed.
@@ -16,10 +18,10 @@ export function endingDialog(h: WebHost, screen: ListedScreen) {
 	return {
 		actions: [
 			screen.endingCancel(Button(h), 'click').children('Cancel'),
-			confirm(Button(h, {variant: 'danger'}), 'click').children('End session')
+			confirm(Button(h, {variant: 'danger'}), 'click').children(END_WORDS.confirm)
 		],
 		dismiss: screen.endingCancel,
-		label: 'End session?',
+		label: END_WORDS.title,
 		open: Option.isSome(screen.ending),
 		pending: false,
 		text: Option.getOrUndefined(Option.map(screen.ending, Struct.get('description')))

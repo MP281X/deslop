@@ -104,7 +104,6 @@ export function problemOf(item: InventoryItem, now: DateTime.Utc) {
 }
 
 export const JOB_SYMBOL = 'clock' as const
-export const RESTART_SYMBOL = 'arrow.clockwise' as const
 
 export function restartsCount(restarts: readonly DateTime.Utc[], now: DateTime.Utc) {
 	return Array.countBy(restarts, at => Duration.toHours(DateTime.distance(at, now)) <= 1)
@@ -273,11 +272,6 @@ export function markOf(name: string, item: Option.Option<InventoryItem>) {
 		Option.map(entry => ({pale: entry.pale, pixel: false, source: entry.source})),
 		Option.getOrUndefined
 	)
-}
-
-// What the list says at first glance, in the mark's corner: a failure or warning as a dot. Recorded starts appear beside the name with their count.
-export function cornerOf(app: {readonly status: Status}) {
-	return {state: app.status.tone === 'error' || app.status.tone === 'warning' ? app.status.tone : undefined}
 }
 
 function executableArtwork(name: string) {

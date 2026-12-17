@@ -73,7 +73,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
             ForEach(props.keys, id: \.self) { key in
               ZStack {
                 Color.clear
-                artwork(pages[key] ?? [], key: key, in: size)
+                artwork(pages[key] ?? [], in: size)
                   .scaleEffect(key == target ? scale : 1)
                   .offset(key == target ? offset : .zero)
                   .clipped()
@@ -133,7 +133,8 @@ struct ChapterPagerView: ExpoSwiftUI.View {
           position = resolved(target)
           activation += 1
         }
-        .background(Color.black.ignoresSafeArea())
+        // The page follows the appearance on the same grouped canvas as the reader's loading and edge states, so nothing flashes as pages arrive.
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .onChange(of: destination) { previous, next in
           // An acknowledgement can arrive during the following swipe.
           if previous.renderer == next.renderer, previous.placed == next.placed,
@@ -230,7 +231,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
 
   // A page alone fills its slot. A spread's two pages share one height, as large as the slot allows, and meet at the spine in its middle: the left page first, as the slot reads left to right.
   @ViewBuilder
-  private func artwork(_ found: [Leaf], key: String, in size: CGSize) -> some View {
+  private func artwork(_ found: [Leaf], in size: CGSize) -> some View {
     if found.count == 2, found.allSatisfy({ $0.aspect > 0 }), size.width > 0, size.height > 0 {
       let right = found[0]
       let left = found[1]
@@ -245,7 +246,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     } else {
       // A slot the screen has not mounted yet, as after a run of quick swipes, waits visibly where its pages will stand.
       ProgressView()
-        .accessibilityLabel("Loading page \((Int(key) ?? 0) + 1)")
+        .accessibilityLabel("Loading page")
         .frame(width: size.width, height: size.height)
     }
   }

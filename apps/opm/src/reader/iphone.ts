@@ -1,45 +1,41 @@
-import {Number, Array, Function, Option, Predicate, Struct} from 'effect'
+import {Array, Function, Option, Predicate, Struct} from 'effect'
 
 import {Modifier} from '@deslop/components/native/modifiers'
 import {unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
 import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
+
+import {LOADING_PAGE, PAGE_WORDS} from './screen.ts'
+
+import {loadingChapter, unloaded} from '#library/screen.ts'
 
 const FILL = Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)})
 
 type Page = OpmScreen['turns'][number]['pages'][number]
 
-// The system's spinner where a page will stand.
+// The system's spinner where a page will stand, centred in the page's place so the page draws over it without a jump.
 function waiting(label: string) {
 	return system.Progress<never>().prop('modifiers', [FILL, Modifier.cases.accessibilityLabel.make({label})])
-}
-
-function failure(title: string) {
-	return unavailable<never>(system, {symbol: 'exclamationmark.triangle', title})
 }
 
 // One page of a slot. The pager frames it from the slot's own size, alone or at its side of the spread, so it carries no frame of its own.
 function pageView(screen: OpmScreen, page: Page) {
 	const key = `${screen.renderer}:${page.index}:${page.src}`
-	const label = Modifier.cases.accessibilityLabel.make({label: `Page ${Number.increment(page.page)}`})
+	const label = Modifier.cases.accessibilityLabel.make({label: PAGE_WORDS.page(page.page)})
 	// Download retries keep their slot while the other pages remain readable.
 	if (page.failed || page.downloadFailed) {
-		return (
-			page.offline
-				? unavailable<never>(system, {symbol: 'wifi.slash', title: 'This Page Needs the Network'})
-				: unavailable<never>(system, {symbol: 'arrow.clockwise', title: `Retrying Page ${Number.increment(page.page)}`})
-		)
-			.prop('modifiers', [label])
-			.key(key)
+		return unavailable<never>(system, {
+			modifiers: [label],
+			...(page.offline
+				? {symbol: 'wifi.slash', title: 'This page needs the network'}
+				: {symbol: 'arrow.clockwise', title: PAGE_WORDS.retrying(page.page)})
+		}).key(key)
 	}
 	return Option.match(page.file, {
-		onNone: () =>
-			system
-				.Progress<never>()
-				.key(key)
-				.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: 'Loading page'})]),
+		onNone: () => waiting(LOADING_PAGE).key(key),
 		onSome: file => {
 			const location = [page.index, page.src, screen.renderer, file] as const
 			return screen
@@ -96,7 +92,12 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 					.Group<never>()
 					.key('edge')
 					.children(
-						edge.failed ? failure(`Couldn’t Load Chapter ${edge.number}`) : waiting(`Loading chapter ${edge.number}`)
+						edge.failed
+							? unavailable<never>(system, {
+									symbol: 'exclamationmark.triangle',
+									title: unloaded(`Chapter ${edge.number}`)
+								})
+							: waiting(loadingChapter(edge.number))
 					)
 		)
 }
@@ -105,19 +106,19 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 function body(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	if (reader.waiting || (reader.ready && screen.readerSize.width <= 0)) return waiting(`Loading ${reader.title}`)
 	if (reader.ready) return pager(screen, reader)
-	return failure(`Couldn’t Load ${reader.title}`)
+	return unavailable<never>(system, {symbol: 'exclamationmark.triangle', title: unloaded(reader.title)})
 }
 
-// The reader stays inside the display cutout without bars: the system's edge swipe goes back.
-export function Reader(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
+// The reader stays inside the display cutout without bars, on the canvas of the phone's appearance: the system's edge swipe goes back.
+export function Reader(screen: OpmScreen, scheme: Scheme, reader: NonNullable<OpmScreen['reader']>) {
 	return screen.readerBack(
 		system
 			.Group<never>()
 			.prop('modifiers', [
 				Modifier.cases.readerChrome.make({hidden: true}),
-				Modifier.cases.background.make({style: iphonePalettes.dark.canvas}),
-				Modifier.cases.tint.make({tint: iphonePalettes.dark.ink2}),
-				Modifier.cases.foregroundStyle.make({style: iphonePalettes.dark.ink})
+				Modifier.cases.background.make({style: iphonePalettes[scheme].canvas}),
+				Modifier.cases.tint.make({tint: iphonePalettes[scheme].ink2}),
+				Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme].ink})
 			])
 			.children(body(screen, reader)),
 		'globalEvent'

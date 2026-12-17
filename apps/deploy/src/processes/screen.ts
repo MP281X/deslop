@@ -16,6 +16,11 @@ const heaviest = pipe(
 	Order.combine(Order.mapInput(Order.flip(Order.Number), (role: ProcessTrack) => role.memory))
 )
 
+// What a process or service uses: its CPU share, then its memory, a dash for a reading it lacks.
+export function usageLabel(cpu: Option.Option<number>, memory: Option.Option<number>) {
+	return `${Option.match(cpu, {onNone: Function.constant('—'), onSome: percentOf})} · ${Option.match(memory, {onNone: Function.constant('—'), onSome: bytesLabel})}`
+}
+
 function roleRow(entry: {depth: number; row: ProcessTrack; title: string}, options: {stopped: boolean}) {
 	return {
 		depth: entry.depth,
@@ -23,9 +28,7 @@ function roleRow(entry: {depth: number; row: ProcessTrack; title: string}, optio
 		label: entry.title,
 		name: entry.row.label.name,
 		stopped: options.stopped,
-		value: options.stopped
-			? STATUS.stopped
-			: `${Option.match(entry.row.cpu, {onNone: Function.constant('—'), onSome: percentOf})} · ${bytesLabel(entry.row.memory)}`
+		value: options.stopped ? STATUS.stopped : usageLabel(entry.row.cpu, Option.some(entry.row.memory))
 	}
 }
 

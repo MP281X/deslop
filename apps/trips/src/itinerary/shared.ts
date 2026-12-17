@@ -13,7 +13,8 @@ import {
 	postOf,
 	labelled,
 	placeOf,
-	isBooked
+	isBooked,
+	PLACE_WORDS
 } from '#flights/shared.ts'
 import {changeOf} from '#journey/shared.ts'
 
@@ -100,7 +101,7 @@ export function bookedPlaces(flight: Flight) {
 			groups,
 			Array.filter(g => Option.isSome(g.coach) || Array.isReadonlyArrayNonEmpty(g.seats)),
 			Array.map(g => {
-				const label = Option.map(g.coach, coach => `Coach ${coach}`)
+				const label = Option.map(g.coach, PLACE_WORDS.coach)
 				const separator = Option.isSome(g.coach) ? ' · ' : ' · '
 				return Array.join([...Option.toArray(label), ...g.seats], separator)
 			}),

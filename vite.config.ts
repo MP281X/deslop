@@ -56,13 +56,19 @@ const REPOSITORY_SYNTAX = [
 	},
 	{
 		message:
+			"Setting modifiers on what a helper returned replaces the helper's own, such as a row's selection tag, a meter's tint or an empty state's fill: pass them to the helper, which appends them.",
+		selector:
+			'CallExpression[callee.property.name="prop"][arguments.0.value="modifiers"] > MemberExpression.callee > CallExpression.object:matches([callee.type="Identifier"][arguments.0.name=/^(?:system|ui)$/u], [callee.property.name="key"][callee.object.callee.type="Identifier"][callee.object.arguments.0.name=/^(?:system|ui)$/u]), CallExpression[callee.property.name="prop"][arguments.0.value="modifiers"] > MemberExpression.callee > ConditionalExpression.object > CallExpression[callee.type="Identifier"][arguments.0.name=/^(?:system|ui)$/u]'
+	},
+	{
+		message:
 			"A table's State or Status column holds chips of different lengths, so it sizes to its widest with width: 'max-content'; a fixed width cuts the longest, such as Tight change.",
 		selector:
 			'ObjectExpression:has(> Property[key.name="label"][value.value=/^(?:State|Status)$/u]) > Property[key.name="width"]:not([value.value="max-content"])'
 	}
 ]
 
-// What a person reads on the web and in an MCP view comes from @deslop/components/format, so one thing reads one way on both. The iPhone titles its empty states in its own case and keeps its own literals.
+// What a person reads on the web, in an MCP view and on the iPhone comes from @deslop/components/format or the feature's shared screen module, so one thing reads one way everywhere.
 const WORDING_SYNTAX = [
 	{
 		message:
@@ -91,6 +97,11 @@ const WORDING_SYNTAX = [
 			'CallExpression[callee.object.name="PaneRead"][callee.property.name="Failed"] Property[key.name="message"] > :matches(Identifier[name="NOT_FOUND"], CallExpression[callee.name=/^no(?:ne|Match)/u]), :matches(FunctionDeclaration[id.name=/^(?:unavailable|nothing|missing|empty)/iu], VariableDeclarator[id.name=/^(?:unavailable|nothing|missing|empty)/iu]) CallExpression[callee.object.name="PaneRead"][callee.property.name="Failed"]'
 	},
 	{
+		message:
+			"Draw an empty or failed state with unavailable from @deslop/components/native/states, which fills the pane and offers Retry, never the system's Unavailable view directly.",
+		selector: 'CallExpression[callee.property.name="Unavailable"]'
+	},
+	{
 		message: 'Write a count with its noun through countOf, countPart or nounOf from @deslop/components/format.',
 		selector:
 			'ConditionalExpression[test.operator="==="][test.right.value=1] > :matches(Literal.consequent[value=/^ ?(?:1 )?[a-z]+$/u], TemplateLiteral.alternate > TemplateElement:last-child[value.raw=/^ [a-z]+$/u])'
@@ -103,6 +114,15 @@ const WORDING_SYNTAX = [
 			'Literal[value=/\\d (?:ms|s|min|h|d|KB|MB|GB|TB|%)(?![\\w])/u], TemplateElement[value.raw=/\\d (?:ms|s|min|h|d|KB|MB|GB|TB|%)(?![\\w])/u], TemplateElement:not(:first-child)[value.raw=/^ ?(?:KB|MB|GB|TB)(?![\\w])/u], TemplateElement:not(:first-child)[value.raw=/^ %/u]'
 	}
 ]
+
+// Every title is in sentence case on every surface, the iPhone's alerts and empty states as the web's, so a shared word never reads two ways.
+const SENTENCE_CASE_SYNTAX = {
+	message:
+		'Word a title in sentence case, as the web and every shared word do: “Couldn’t load notes”, with only its first word and names capitalised.',
+	// The words a state's title starts with, then a capitalised word, such as `Loading Chapter 3` or `Access Denied`; an HTTP status's own reason phrase, `'404': 'Not Found'`, names the code.
+	selector:
+		':matches(Literal[value=/^(?:Access|Couldn[’\\u0027]t|Loading|No|Not|Nothing|Opening|Removing|Retrying|Saved|Saving|Send|Session|Shared|Unavailable) [A-Z][a-z]/u], TemplateElement:first-child[value.raw=/^(?:Access|Couldn[’\\u0027]t|Loading|No|Not|Nothing|Opening|Removing|Retrying|Saved|Saving|Send|Session|Shared|Unavailable) [A-Z][a-z]/u], TemplateElement[value.raw=/Couldn[’\\u0027]t [A-Z][a-z]/u], Literal[value=/Couldn[’\\u0027]t [A-Z][a-z]/u]):not(Property[key.value=/^\\d+$/u] > Literal)'
+}
 
 const ACCOUNT_SYNTAX = {
 	message: 'Use accountMenu and signOutChoice from @deslop/components/model for the shared profile menu.',
@@ -183,38 +203,33 @@ export default defineConfig({
 			{
 				excludeFiles: ['**/*.test.ts', 'packages/runtime/src/{shared,server}/origins.ts'],
 				files: ['**/*'],
-				rules: {'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX, ORIGIN_SYNTAX]}
+				rules: {'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX, ORIGIN_SYNTAX, SENTENCE_CASE_SYNTAX]}
 			},
 			{
 				excludeFiles: ['**/*.test.ts'],
 				files: ['apps/*/src/**/*.ts', 'tools/create/app/template/src/**/*.ts'],
 				rules: {
-					'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX, ORIGIN_SYNTAX, ACCOUNT_SYNTAX, ...WORDING_SYNTAX]
+					'@deslop/lint/no-restricted-syntax': [
+						...RESTRICTED_SYNTAX,
+						ORIGIN_SYNTAX,
+						SENTENCE_CASE_SYNTAX,
+						ACCOUNT_SYNTAX,
+						...WORDING_SYNTAX
+					]
 				}
 			},
 			{
+				// Every module that builds a view, on the web, the iPhone or in an MCP App, keeps no module-level cache.
 				files: [
-					'apps/*/src/**/iphone.ts',
-					'apps/*/src/iphone/**/*.ts',
-					'tools/create/app/template/src/**/iphone.ts',
-					'tools/create/app/template/src/iphone/**/*.ts'
+					'apps/*/src/*/{iphone,mcp,mcp-app,view,web}.ts',
+					'tools/create/app/template/src/*/{iphone,mcp,mcp-app,view,web}.ts'
 				],
-				rules: {'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX, ORIGIN_SYNTAX, ACCOUNT_SYNTAX]}
-			},
-			{
-				files: ['apps/*/src/*/{iphone,web}.ts', 'tools/create/app/template/src/*/{iphone,web}.ts'],
-				rules: {
-					'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX, ACCOUNT_SYNTAX, ORIGIN_SYNTAX, VIEW_CACHE_SYNTAX]
-				}
-			},
-			{
-				// Every module that builds a web or MCP view keeps no module-level cache and words things alike.
-				files: ['apps/*/src/*/{mcp,mcp-app,view,web}.ts', 'tools/create/app/template/src/*/{mcp,mcp-app,view,web}.ts'],
 				rules: {
 					'@deslop/lint/no-restricted-syntax': [
 						...RESTRICTED_SYNTAX,
 						ACCOUNT_SYNTAX,
 						ORIGIN_SYNTAX,
+						SENTENCE_CASE_SYNTAX,
 						VIEW_CACHE_SYNTAX,
 						...WORDING_SYNTAX
 					]

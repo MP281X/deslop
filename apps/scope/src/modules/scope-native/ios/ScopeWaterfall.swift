@@ -22,7 +22,6 @@ final class WaterfallRowProps: UIBaseViewProps {
 // again during the fold, including when the axis has already scrolled away.
 struct WaterfallRowView: ExpoSwiftUI.View {
   @ObservedObject var props: WaterfallRowProps
-  @Environment(\.colorScheme) private var scheme
   @Environment(\.dynamicTypeSize) private var typeSize
 
   init(props: WaterfallRowProps) {
@@ -34,11 +33,8 @@ struct WaterfallRowView: ExpoSwiftUI.View {
     case "failed": .red
     case "denied": .orange
     default:
-      if props.depth == 0 {
-        scheme == .dark ? Color(red: 0.67, green: 0.62, blue: 1) : .indigo
-      } else {
-        scheme == .dark ? Color(red: 0.35, green: 0.72, blue: 1) : .blue
-      }
+      // A healthy span is drawn in the label inks: colour belongs to the failed and denied ones.
+      props.depth == 0 ? Color.primary : Color.secondary
     }
   }
 
@@ -47,10 +43,13 @@ struct WaterfallRowView: ExpoSwiftUI.View {
       if props.ticks.isEmpty {
         RoundedRectangle(cornerRadius: 2).fill(tint).frame(width: 7, height: 7)
       }
+      // An operation name such as `Exposures.expose` stays on one line, never hyphenated; a long one gives way in the middle, keeping its service and method ends.
       Text(verbatim: props.name)
         .font(props.ticks.isEmpty ? .footnote : .caption)
         .foregroundStyle(props.ticks.isEmpty ? Color.primary : Color.secondary)
-        .fixedSize(horizontal: false, vertical: true)
+        .lineLimit(1)
+        .truncationMode(.middle)
+        .minimumScaleFactor(0.85)
     }
     .padding(.leading, CGFloat(props.depth) * 8)
   }

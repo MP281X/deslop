@@ -7,6 +7,7 @@ import type {State} from '@deslop/components/tokens'
 import {bookedPlaces, postMove, stationChange} from './shared.ts'
 
 import {boardOf, comingOf, flightIndex, journeyOf, openedDay, pastOf} from '#connections/shared.ts'
+import {MODE_GLYPHS} from '#day/shared.ts'
 import type {DocumentId, Flight, FlightDocument, FlightId, FlightList, FlightPhase, Mode} from '#flights/contract.ts'
 import {
 	arrivalClockOf,
@@ -21,7 +22,6 @@ import {
 	postOf,
 	titleOf
 } from '#flights/shared.ts'
-import {MODE_SYMBOLS} from '#home/screen.ts'
 import {boardsAt, changeOf, legIndexOf, stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 
@@ -194,7 +194,7 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOp
 				time: clockIn(stop.at, flight.from.timeZone)
 			}))
 		),
-		symbol: MODE_SYMBOLS[flight.mode],
+		symbol: MODE_GLYPHS[flight.mode],
 		to: flight.to.name,
 		toMapUrl: mapsLink(flight.to, 'place'),
 		toShort: Option.getOrElse(flight.to.code, () => flight.to.name),
@@ -258,7 +258,7 @@ function daySection(day: Journey, now: DateTime.Utc, options: UpdateOptions & {r
 		legs,
 		past: !options.coming,
 		route: sameCity ? `${first.from.name} → ${last.to.name}` : `${cityOf(first.from)} → ${cityOf(last.to)}`,
-		symbol: MODE_SYMBOLS[activeFlight.mode],
+		symbol: MODE_GLYPHS[activeFlight.mode],
 		title
 	}
 }

@@ -22,7 +22,7 @@ export function deleteItem(id: string, options: {disabled: boolean}) {
 	return Control.cases.Command.make({destructive: true, disabled: options.disabled, id, label: 'Delete'})
 }
 
-// A failed action as the iPhone's system alert: `title` names what failed, such as “Couldn’t Delete FR 206”, the cause sits under it, OK closes it and Retry, when given, asks again.
+// A failed action as the iPhone's system alert: `title` names what failed, such as “Couldn’t delete FR 206”, the cause sits under it, OK closes it and Retry, when given, asks again.
 export function failureAlert(options: {cause: string; dismiss: Press; retry?: Press | undefined; title: string}) {
 	return {
 		dismiss: options.dismiss,

@@ -20,7 +20,8 @@ import {bookedPlaces, boardingPost, stationChange} from '#itinerary/shared.ts'
 import {boardsAt, changeOf, delayOf, divertedOf, landingDelayOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 
-const MODE_GLYPHS = {bus: 'bus', flight: 'airplane', train: 'train.side.front.car'} satisfies Record<Mode, Glyph>
+// Each mode's symbol, the same on the Live Activity, the list and the web.
+export const MODE_GLYPHS = {bus: 'bus', flight: 'airplane', train: 'train.side.front.car'} satisfies Record<Mode, Glyph>
 
 // One thing the day waits for: its moment, its leg, and the words the countdown to it is told with.
 export type DayStep = {

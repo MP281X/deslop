@@ -4,6 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Subscription, UiSchema} from 'effect/ui'
 
 import type {MessageOptions} from '@deslop/components/components'
+import {NOT_FOUND} from '@deslop/components/format'
 import {accountMenu, signOutChoice} from '@deslop/components/model'
 import type {Press} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
@@ -308,7 +309,7 @@ export function failureOf(model: Model) {
 			cause: failure.error,
 			id: paneId(Pane.cases.Session.make({id: failure.id})),
 			text: failure.error,
-			title: 'Session Update'
+			title: 'Session update'
 		})),
 		Option.orElse(() =>
 			Option.flatMap(model.admission, found =>
@@ -316,7 +317,7 @@ export function failureOf(model: Model) {
 					cause: text,
 					id: paneId(Pane.cases.Person.make({id: found.id})),
 					text,
-					title: 'Access Update'
+					title: 'Access update'
 				}))
 			)
 		)
@@ -335,3 +336,6 @@ export const sealedSignOut = Subscription.make(
 		)
 	)
 )
+
+// What an address with nothing behind it says, on the web and the iPhone.
+export const MISSING_PAGE = {cause: 'Nothing is at this link.', title: NOT_FOUND} as const

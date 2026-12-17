@@ -1,57 +1,60 @@
 import {Array, Option} from 'effect'
 
-import {command} from '@deslop/components/native/commands'
-import {Modifier} from '@deslop/components/native/modifiers'
-import {list} from '@deslop/components/native/pane'
+import {fact, linkRow, list} from '@deslop/components/native/pane'
 import {unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
+import type {Theme} from '@deslop/components/native/theme'
 
 import type {TripsScreen} from '#app'
 
-import {Preview} from './view.ts'
+import {OPENING_TICKET, Preview} from './view.ts'
 
-import {ticketActions} from '#home/screen.ts'
+import {ticketNote, TRIPS_WORDS} from '#home/screen.ts'
+import type {TripDocument} from '#itinerary/screen.ts'
 
-const ticketView = packageView<{uri: string}>('TripsTicketView', {}, 'TripsTicket')
+const WALLET = 'application/vnd.apple.pkpass'
 
-export function ticketContent(screen: TripsScreen) {
+const ticketView = packageView<{label: string; uri: string}>('TripsTicketView', {}, 'TripsTicket')
+
+// A ticket as a row on its leg's page: a Wallet pass opens Wallet, any other file opens here; one this device can't reach says so and opens nothing.
+function ticketRow(screen: TripsScreen, theme: Theme, doc: TripDocument) {
+	const options = {id: `ticket:${doc.id}`, name: doc.label, subtitle: Option.getOrUndefined(ticketNote(screen, doc))}
+	if (screen.local && !doc.saved) return fact<never>(system, theme, options)
+	if (doc.mime === WALLET) {
+		return linkRow<never>(
+			system,
+			theme,
+			{...options, opens: 'outside', pending: Option.contains(screen.openingDocument, doc.id)},
+			el => screen.openDocument(el, 'buttonPress', doc.id)
+		)
+	}
+	return linkRow<never>(system, theme, {...options, opens: 'inside'}, el =>
+		screen.legAction(el, 'buttonPress', () => Option.some(`ticket:${doc.id}`))
+	)
+}
+
+export function ticketRows(screen: TripsScreen, theme: Theme) {
+	return Array.map(screen.tickets, doc => ticketRow(screen, theme, doc))
+}
+
+export function ticketContent(screen: TripsScreen, theme: Theme) {
 	return Option.match(screen.ticket, {
-		onNone: () =>
-			list<never>(system, {
-				key: 'tickets',
-				rows: Array.map(ticketActions(screen), item => command<never>(system, item, screen.legAction))
-			}),
+		onNone: () => list<never>(system, {key: 'tickets', rows: ticketRows(screen, theme)}),
 		onSome: ticket => {
 			if (screen.local && !ticket.saved) {
 				return unavailable<never>(system, {
-					cause: 'Reconnect to load this ticket.',
+					cause: TRIPS_WORDS.reconnect,
 					symbol: 'ticket',
-					title: 'Unavailable Offline'
+					title: 'Unavailable offline'
 				})
 			}
-			if (ticket.mime === 'application/vnd.apple.pkpass') {
-				return Option.contains(screen.openingDocument, ticket.id)
-					? system.Progress<never>()
-					: screen.openDocument(
-							system
-								.Button<never>()
-								.prop('label', 'Open in Wallet')
-								.prop('systemImage', 'ticket')
-								.prop('modifiers', [Modifier.cases.buttonStyle.make({style: 'glass'})]),
-							'buttonPress',
-							ticket.id
-						)
-			}
+			if (ticket.mime === WALLET) return list<never>(system, {key: 'tickets', rows: ticketRow(screen, theme, ticket)})
 			return Preview.match(screen.preview.result, {
 				Failed: failure =>
-					unavailable<never>(system, {
-						cause: failure.message,
-
-						symbol: 'ticket',
-						title: 'Couldn’t Open Ticket'
-					}),
-				Loading: () => system.Progress<never>(),
-				Ready: ready => ticketView<never>().key(ticket.id).prop('uri', ready.uri)
+					unavailable<never>(system, {cause: failure.message, symbol: 'ticket', title: 'Couldn’t open ticket'}),
+				// The page the ticket will fill, worded as the web words it, so nothing moves but the ticket when it lands.
+				Loading: () => unavailable<never>(system, {symbol: 'ticket', title: OPENING_TICKET}),
+				Ready: ready => ticketView<never>().key(ticket.id).prop('label', ticket.label).prop('uri', ready.uri)
 			})
 		}
 	})

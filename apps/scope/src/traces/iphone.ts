@@ -1,12 +1,15 @@
 import {Array, Number, Option, Predicate} from 'effect'
 
-import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
+import {Modifier} from '@deslop/components/native/modifiers'
+import {fact, rowAction} from '@deslop/components/native/pane'
 import type {Leaf} from '@deslop/components/native/pane'
 import {NO_SEPARATOR, packageView, system} from '@deslop/components/native/swift-ui'
-import {iphonePalettes, type Scheme} from '@deslop/components/tokens'
+import type {Theme} from '@deslop/components/native/theme'
+import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {ScopeScreen} from '#app'
 
+import {TRACE_WORDS} from './screen.ts'
 import type {Disclosures, SpanState} from './screen.ts'
 
 import {SpanLocator, type TraceSpan} from '#telemetry/contract.ts'
@@ -25,44 +28,33 @@ const waterfallRow = packageView<WaterfallRowEncoded>('WaterfallRowView', {}, 'S
 export function spanRows(
 	screen: ScopeScreen,
 	ready: Extract<ScopeScreen['detail'], {state: 'ready'}>,
-	scheme: Scheme,
+	theme: Theme,
 	details: (span: TraceSpan, page: NonNullable<ReturnType<Disclosures['page']>>) => readonly Leaf<never>[]
 ) {
-	const palette = iphonePalettes[scheme]
+	const palette = iphonePalettes[theme.scheme]
 	function turn(label: string, index: number) {
-		return screen.turnTrace(
-			system
-				.Button<never>()
-				.prop('label', label)
-				.prop('modifiers', [Modifier.cases.buttonStyle.make({style: 'bordered'})]),
-			'buttonPress',
-			index
+		return rowAction<never>(system, {disabled: false, label, secondary: true}, el =>
+			screen.turnTrace(el, 'buttonPress', index)
 		)
 	}
 	return [
+		// A long trace reads a page of spans at a time: where this page is, and the pages either side.
 		ready.pages > 1 &&
-			system
-				.Stack<never>()
-				.key('pages')
-				.children(
-					ready.page > 0 && turn('Previous', Number.decrement(ready.page)),
-					system.Spacer<never>(),
-					system
-						.Text<never>()
-						.prop('text', `Page ${Number.increment(ready.page)} of ${ready.pages}`)
-						.prop('modifiers', [SECONDARY]),
-					system.Spacer<never>(),
-					Number.increment(ready.page) < ready.pages && turn('Next', Number.increment(ready.page))
-				),
+			fact<never>(system, theme, {
+				action: system
+					.Stack<never>()
+					.prop('spacing', 8)
+					.children(
+						ready.page > 0 && turn('Previous', Number.decrement(ready.page)),
+						Number.increment(ready.page) < ready.pages && turn('Next', Number.increment(ready.page))
+					),
+				id: 'pages',
+				name: `Page ${Number.increment(ready.page)} of ${ready.pages}`
+			}),
 		Option.exists(
 			screen.route.search.span,
 			locator => !Array.some(ready.chart.rows, row => SpanLocator.same(row.span, locator))
-		) &&
-			system
-				.Text<never>()
-				.key('missing')
-				.prop('text', 'This span is no longer available')
-				.prop('modifiers', [SECONDARY]),
+		) && fact<never>(system, theme, {color: palette.ink2, id: 'missing', name: TRACE_WORDS.spanMissing}),
 		waterfallRow<never>()
 			.key('scale')
 			.prop('name', ready.chart.start)

@@ -30,7 +30,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 					list: {
 						content: layout => saved(h, screen, theme, layout),
 						notice: screen.saved,
-						noun: 'Saves',
+						noun: 'saves',
 						place: `stash:${screen.accountGeneration}:${screen.view}`,
 						read: screen.notesRead,
 						title: screen.view === 'tags' ? 'Tags' : 'Stash',
@@ -40,7 +40,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 						overlay(h, system, {
 							sheet: Option.getOrUndefined(
 								Option.map(screen.actionProblem, cause =>
-									failureAlert({cause, dismiss: screen.dismissProblem, title: 'Couldn’t Complete the Action'})
+									failureAlert({cause, dismiss: screen.dismissProblem, title: 'Couldn’t complete the action'})
 								)
 							)
 						}) ?? accountAlert<never>(system, screen.accountSignOut),

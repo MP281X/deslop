@@ -2,7 +2,6 @@ import {Option, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import {NOT_FOUND} from '@deslop/components/format'
 import type {PaneLeaf} from '@deslop/components/model'
 import {problemScreen} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
@@ -13,7 +12,7 @@ import {Screen, Shell} from '@deslop/components/web/shell'
 
 import type {GatewayScreen} from '#app'
 
-import {accessProblem} from './screen.ts'
+import {MISSING_PAGE, accessProblem} from './screen.ts'
 
 import {replaceDialog} from '#ai-proxy/web.ts'
 import {SECTION_TITLES, paneId} from '#home/screen.ts'
@@ -30,9 +29,8 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 	if (screen.kind === 'not-found') {
 		return problemScreen<WebHost, WebLeaf, View.Content<never>>(h, ui, {
 			back: screen.back,
-			cause: 'Nothing is at this link.',
-			kind: 'missing',
-			title: NOT_FOUND
+			...MISSING_PAGE,
+			kind: 'missing'
 		})
 	}
 	if (screen.kind === 'access') {

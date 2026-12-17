@@ -105,7 +105,10 @@ export function historyPlot(
 				ticks: [],
 				up: points,
 				...options
-			}).prop('modifiers', [Modifier.cases.frame.make({height: Option.some(42), maxWidth: Option.some(Infinity)})]),
+			}).prop('modifiers', [
+				Modifier.cases.frame.make({height: Option.some(42)}),
+				Modifier.cases.frame.make({maxWidth: Option.some(Infinity)})
+			]),
 			historyReference(midpoint)
 		)
 }

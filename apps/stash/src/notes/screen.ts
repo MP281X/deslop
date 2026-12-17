@@ -46,6 +46,19 @@ const SHOWN_REASONS = [
 export const READING = {label: STATUS.reading, state: 'progress'} as const
 export const FAILED = {label: STATUS.failed, state: 'error'} as const
 export const READ_AGAIN = 'Read again'
+// The question before a save is deleted, and Read again as VoiceOver and the web's label name it, both by the save's title.
+export const NOTE_WORDS = {
+	delete: (title: string) => `Delete ${title}?`,
+	readAgain: (title: string) => `Read ${title} again`
+} as const
+// The web's words, which the iPhone says the same way.
+export const ALREADY_SAVED = 'Already saved'
+// Why an opened save is not found.
+export const SAVE_GONE = 'It may have been deleted.'
+export const SAVED_COPY = 'Saved copy'
+export function openOn(source: string) {
+	return `Open on ${source}`
+}
 
 // The drop target takes saves under the same signed-in account.
 export function admittedToStash(account: Model['account']) {

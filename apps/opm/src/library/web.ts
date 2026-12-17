@@ -1,6 +1,6 @@
 import {Array, HashSet, Option, Predicate, String, Struct, pipe} from 'effect'
 
-import {Figure, noneYetOf} from '@deslop/components/format'
+import {Figure} from '@deslop/components/format'
 import {Segmented, SegmentLink} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -11,7 +11,7 @@ import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {OpmScreen} from '#app'
 
-import {SERIES_GLYPHS, OpmRoute, listedSeries} from './screen.ts'
+import {NO_CHAPTERS, SERIES_GLYPHS, OpmRoute, listedSeries} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
@@ -19,20 +19,6 @@ import {SERIES_NAMES} from '#chapters/contract.ts'
 const CHAPTER = {label: 'Chapter', width: 'minmax(0, 1fr)'} satisfies ColumnOptions
 const STATUS = {label: 'Status', width: 'max-content'} satisfies ColumnOptions
 const POSTED = {end: true, label: 'Posted', optional: true, width: '112px'} satisfies ColumnOptions
-
-// The row's link says the chapter once, with its status, where the cover and ring only decorate.
-function spokenRow(chapter: ChapterRow) {
-	return pipe(
-		[
-			chapter.data.title,
-			chapter.name === chapter.data.title ? '' : chapter.name,
-			chapter.status,
-			chapter.progress?.line ?? chapter.date
-		],
-		Array.filter(String.isNonEmpty),
-		Array.join(', ')
-	)
-}
 
 // A chapter's cover, or its series' glyph where it has none or it failed.
 function cover(h: WebHost, screen: OpmScreen, chapter: ChapterRow) {
@@ -76,7 +62,7 @@ function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow) {
 					),
 					open: link => screen.selection.select(link, ROW_OPEN, chapter.data.id)
 				},
-				{label: spokenRow(chapter)}
+				{label: chapter.spoken}
 			).children(chapter.data.title),
 			chapter.name !== chapter.data.title && Meta(h, chapter.name)
 		),
@@ -109,7 +95,7 @@ export function seriesFilter(h: WebHost, screen: OpmScreen) {
 export function chapterTable(h: WebHost, screen: OpmScreen) {
 	// An empty series is a quiet state, as on the iPhone, not a failure.
 	if (Array.isReadonlyArrayEmpty(screen.chapters.rows)) {
-		return Empty(h, {symbol: 'book.closed.fill', title: noneYetOf('chapters')})
+		return Empty(h, {symbol: 'book.closed.fill', title: NO_CHAPTERS})
 	}
 	return Table(h, {
 		columns: [CHAPTER, STATUS, POSTED],

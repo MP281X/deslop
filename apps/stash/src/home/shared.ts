@@ -1,7 +1,13 @@
 import {Array, HashSet, Number, Function, Option, Order, String, pipe} from 'effect'
 
+import {noneOf} from '@deslop/components/format'
+
 import type {NoteItem} from '#notes/contract.ts'
 import {Query, searchable} from '#notes/shared.ts'
+
+// What a search says while it runs and when it finds nothing, and why the tag list is empty, as the web says them.
+export const SEARCHING = 'Searching saves…'
+export const NO_TAGS = {cause: 'Tags appear once Stash reads a save.', title: noneOf('tags')}
 
 // The unicode61 index ignores Latin diacritics. Match the same token
 // prefixes in cached summaries without rewriting the spelling on screen.
@@ -84,3 +90,6 @@ export function savedMatches(notes: readonly NoteItem[], query: string) {
 		return true
 	})
 }
+
+// What the search field says while empty, on the web and the iPhone.
+export const SEARCH_PROMPT = 'Search or #tag'

@@ -16,9 +16,9 @@ import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {TripsScreen} from '#app'
 
-import {boardingOrder, cardOf} from './screen.ts'
+import {boardingOrder, cardOf, TRIPS_WORDS} from './screen.ts'
 
-import {line} from '#flights/shared.ts'
+import {line, PLACE_WORDS} from '#flights/shared.ts'
 import {TripsRoute, legRoute} from '#itinerary/contract.ts'
 import {TIGHT_CHANGE} from '#itinerary/screen.ts'
 import type {Itinerary, Leg, LegState} from '#itinerary/screen.ts'
@@ -39,10 +39,7 @@ function changed(text: string, options: {readonly moved: boolean}) {
 }
 
 function mapPlace(name: string, href: string) {
-	return {
-		link: {href, label: `Open ${name} in Apple Maps`, title: `${name} · Apple Maps`},
-		name
-	} satisfies StopPlaceOptions
+	return {link: {href, label: PLACE_WORDS.maps(name), title: `${name} · Apple Maps`}, name} satisfies StopPlaceOptions
 }
 
 function stopTone(state: State, options: {readonly moved: boolean}) {
@@ -66,7 +63,7 @@ export function legStops(
 		Array.getSomes([
 			Option.some(changed(leg.number, {moved: leg.numberChanged})),
 			Option.liftPredicate(leg.duration, String.isNonEmpty),
-			Option.map(leg.carriage, value => `Coach ${value}`),
+			Option.map(leg.carriage, PLACE_WORDS.coach),
 			Option.map(leg.seat, value => `Seat ${value}`),
 			Option.map(leg.boarding, time => changed(`Boards ${time}`, {moved: leg.boardingChanged}))
 		]),
@@ -208,11 +205,7 @@ export function tripFilters(h: WebHost, flights: Itinerary, screen: TripsScreen)
 
 export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 	if (flights.count === 0) {
-		return Empty(h, {
-			cause: 'Share a booking email, PDF or Wallet pass to Trips.',
-			symbol: 'ticket',
-			title: noneOf('trips')
-		})
+		return Empty(h, {...TRIPS_WORDS.noTrips, symbol: 'ticket'})
 	}
 	const days = screen.pastOpen && Array.isReadonlyArrayNonEmpty(flights.past) ? flights.past : flights.upcoming
 	if (Array.isReadonlyArrayEmpty(days)) return Empty(h, {symbol: 'ticket', title: noneOf('upcoming trips')})
@@ -222,7 +215,7 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 			TableGroup(h, {
 				key: day.id,
 				rows: Array.map(boardingOrder(day), leg => legRow(h, leg, screen)),
-				title: `${day.title} · ${day.destination}`,
+				title: PLACE_WORDS.day(day),
 				trailing: day.duration
 			})
 		),

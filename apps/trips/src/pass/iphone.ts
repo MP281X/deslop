@@ -1,10 +1,12 @@
-import {Array, Function, Option, Predicate, String, Struct, pipe} from 'effect'
+import {Array, Function, Option, String, pipe} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
-import type {SFSymbol} from '@deslop/components/model'
+import {countOf, NOT_FOUND, STATUS} from '@deslop/components/format'
+import {Control} from '@deslop/components/model'
 import {swipeRow} from '@deslop/components/native/commands'
+import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {fact, linkRow, list, section} from '@deslop/components/native/pane'
+import {MONO_LINE, MONO_VALUE, fact, linkRow, list, section, statusChip} from '@deslop/components/native/pane'
 import type {Leaf} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
@@ -17,33 +19,30 @@ import type {TripsScreen} from '#app'
 
 import type {TripDetail} from './screen.ts'
 
-import {detailAction, ticketActions} from '#home/screen.ts'
+import {PLACE_WORDS} from '#flights/shared.ts'
+import {cardOf, changedTo, ticketActions, ticketNote, TRIPS_WORDS} from '#home/screen.ts'
+import {TIGHT_CHANGE} from '#itinerary/screen.ts'
 import type {Leg} from '#itinerary/screen.ts'
-import {ticketContent} from '#tickets/iphone.ts'
+import {ticketContent, ticketRows} from '#tickets/iphone.ts'
 import {Dialog} from '#workspace/screen.ts'
 
 const TIME_WIDTH = 68
 const TRACK = 36
-const DIGITS = Modifier.cases.monospacedDigit.make({})
 const LEADING = Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
 const SMALL = Modifier.cases.font.make({textStyle: Option.some('footnote')})
-const BODY = Modifier.cases.font.make({textStyle: Option.some('subheadline')})
 const HEADING = Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('semibold')})
+const CLOCK = Modifier.cases.font.make({design: Option.some('monospaced'), textStyle: Option.some('body')})
 const PLAIN = Modifier.cases.buttonStyle.make({style: 'plain'})
+const ONE_LINE = Modifier.cases.lineLimit.make({limit: 1})
 
-function text(value: string, modifiers: readonly Modifier[] = []) {
-	return system.Text<never>().prop('text', value).prop('modifiers', modifiers)
-}
-
-function place(symbol: SFSymbol, label: string, value: string) {
-	return system
-		.Stack<never>()
-		.prop('spacing', 4)
-		.prop('modifiers', [
-			Modifier.cases.accessibilityElement.make({children: 'ignore'}),
-			Modifier.cases.accessibilityLabel.make({label: `${label} ${value}`})
-		])
-		.children(system.Image<never>().prop('systemName', symbol).prop('modifiers', [BODY]), text(value, [BODY, DIGITS]))
+// A tight change's instruction with its own chip, as the web's timeline draws it; at accessibility sizes the chip goes under it, as the line itself stacks.
+function tightChange(theme: Theme, instruction: string) {
+	return (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
+		.prop('spacing', 6)
+		.children(
+			text(instruction, [SMALL, SECONDARY, LEADING]),
+			statusChip<never>(system, theme.scheme, 'warning', TIGHT_CHANGE)
+		)
 }
 
 function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
@@ -52,29 +51,28 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 	const past = leg.past ? [SECONDARY] : []
 	const inset = (theme.large ? 0 : TIME_WIDTH) + TRACK / 2
 	const expanded = Array.contains(screen.expandedStops, leg.id)
-	function currentValue(value: string, options: {readonly changed: boolean}, modifiers: readonly Modifier[] = []) {
+	// A value that moved in the warning ink, as the board's row draws it, and says so to VoiceOver.
+	function current(value: string, options: {readonly changed: boolean}, modifiers: readonly Modifier[]) {
 		if (!options.changed) return text(value, modifiers)
 		return text(value, [
-			...modifiers,
-			Modifier.cases.foregroundStyle.make({style: iphonePalettes.light.ink}),
-			Modifier.cases.background.make({
-				cornerRadius: Option.some(4),
-				shape: Option.some('roundedRectangle'),
-				style: palette.highlight
-			}),
-			Modifier.cases.accessibilityLabel.make({label: `Changed to ${value}`})
+			...Array.filter(modifiers, modifier => modifier !== SECONDARY),
+			warning,
+			Modifier.cases.accessibilityLabel.make({label: changedTo(value)})
 		])
 	}
+	// A post or a time beside its name, such as Boards 20:30.
 	function labelled(label: string, value: string, options: {readonly changed: boolean}) {
 		return system
 			.Stack<never>()
 			.prop('alignment', 'firstTextBaseline')
 			.prop('spacing', 4)
 			.prop('modifiers', [Modifier.cases.accessibilityElement.make({children: 'combine'})])
-			.children(
-				text(label, [SMALL, SECONDARY]),
-				currentValue(value, options, options.changed ? [SMALL, DIGITS] : [SMALL, DIGITS, SECONDARY])
-			)
+			.children(text(label, [SMALL, SECONDARY]), current(value, options, [MONO_LINE, SECONDARY, ONE_LINE]))
+	}
+	// A gate or platform; one that moved is the board's warning chip.
+	function post(label: string, value: string, options: {readonly changed: boolean}) {
+		if (!options.changed) return labelled(label, value, options)
+		return statusChip<never>(system, theme.scheme, 'warning', `${label} ${value}`, `${label} ${changedTo(value)}`)
 	}
 	function station(name: string, url: string) {
 		return screen.openUrl(
@@ -84,8 +82,8 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 				.prop('modifiers', [
 					PLAIN,
 					HEADING,
-					Modifier.cases.foregroundStyle.make({style: palette.progress}),
-					Modifier.cases.accessibilityLabel.make({label: `Open ${name} in Apple Maps`}),
+					Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
+					Modifier.cases.accessibilityLabel.make({label: PLACE_WORDS.maps(name)}),
 					Modifier.cases.frame.make({minHeight: Option.some(44)})
 				]),
 			'buttonPress',
@@ -94,14 +92,13 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 	}
 	function line(id: string, time: string, content: Leaf<never>) {
 		const small = id !== 'from' && id !== 'to'
-		const timeCell = currentValue(
+		const timeCell = current(
 			time,
 			{changed: (id === 'from' && leg.departsChanged) || (id === 'to' && leg.arrivesChanged)},
 			[
-				DIGITS,
-				...(small ? [SMALL, SECONDARY] : past),
+				...(small ? [MONO_LINE, SECONDARY] : [CLOCK, ...past]),
 				Modifier.cases.minimumScaleFactor.make({factor: 0.8}),
-				Modifier.cases.lineLimit.make({limit: 1})
+				ONE_LINE
 			]
 		)
 		const column = system
@@ -131,27 +128,38 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 			])
 			.children(column, content)
 	}
-	const places = [
-		...Option.toArray(Option.map(leg.carriage, value => place('train.side.front.car', 'Carriage', value))),
-		...Option.toArray(Option.map(leg.seat, value => place('chair', 'Seat', value)))
-	]
+	const places = Array.getSomes([Option.map(leg.carriage, PLACE_WORDS.coach), cardOf(leg).seat])
 	const service = system
 		.Column<never>()
 		.prop('alignment', 'leading')
 		.prop('spacing', 6)
 		.prop('modifiers', [LEADING, ...past])
 		.children(
-			(theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
-				.prop('spacing', 12)
-				.children(currentValue(leg.number, {changed: leg.numberChanged}, [BODY]), ...places),
+			// The service and its places on one line; at accessibility sizes each takes its own.
+			(theme.large
+				? system.Column<never>().prop('alignment', 'leading')
+				: system.Stack<never>().prop('alignment', 'firstTextBaseline')
+			)
+				.prop('spacing', 0)
+				.prop('modifiers', [
+					Modifier.cases.accessibilityElement.make({children: 'ignore'}),
+					// Read as words, without the separator drawn between them.
+					Modifier.cases.accessibilityLabel.make({
+						label: Array.join([leg.numberChanged ? changedTo(leg.number) : leg.number, ...places], ', ')
+					})
+				])
+				.children(
+					current(leg.number, {changed: leg.numberChanged}, [MONO_VALUE, ONE_LINE]),
+					Array.isReadonlyArrayNonEmpty(places) &&
+						text(theme.large ? Array.join(places, ' · ') : ` · ${Array.join(places, ' · ')}`, [MONO_VALUE, SECONDARY])
+				),
 			...Option.toArray(Option.map(leg.boarding, at => labelled('Boards', at, {changed: leg.boardingChanged}))),
-			String.isNonEmpty(leg.state.text) &&
-				text(leg.state.text, [SMALL, Modifier.cases.foregroundStyle.make({style: palette[leg.state.state]})]),
+			String.isNonEmpty(leg.state.text) && statusChip<never>(system, theme.scheme, leg.state.state, leg.state.text),
 			Array.isReadonlyArrayNonEmpty(leg.stops) &&
 				screen.toggleStops(
 					system
 						.Button<never>()
-						.prop('label', `${leg.stops.length} ${leg.stops.length === 1 ? 'stop' : 'stops'}`)
+						.prop('label', countOf(leg.stops.length, 'stop', 'stops'))
 						.prop('systemImage', expanded ? 'chevron.down' : 'chevron.right')
 						.prop('modifiers', [PLAIN, SMALL, SECONDARY]),
 					'buttonPress',
@@ -174,7 +182,7 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 					.prop('modifiers', [LEADING])
 					.children(
 						station(leg.from, leg.fromMapUrl),
-						...Option.toArray(Option.map(leg.gate, gate => labelled(gate.label, gate.value, gate)))
+						...Option.toArray(Option.map(leg.gate, gate => post(gate.label, gate.value, gate)))
 					)
 			),
 			line('service', leg.duration, service),
@@ -190,12 +198,19 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 					.prop('modifiers', [LEADING])
 					.children(
 						station(leg.to, leg.toMapUrl),
-						...Option.toArray(Option.map(leg.arrivalPlatform, value => labelled('Platform', value, {changed: false})))
+						...Option.toArray(Option.map(leg.arrivalPlatform, value => post('Platform', value, {changed: false})))
 					)
 			),
 			...Option.toArray(
 				Option.map(leg.onward, change =>
-					line('change', change.wait, text(change.instruction, [SMALL, change.tight ? warning : SECONDARY, LEADING]))
+					line(
+						'change',
+						change.wait,
+						// A tight change says so in its own chip beside the instruction, as the web's timeline does.
+						change.tight
+							? tightChange(theme, change.instruction)
+							: text(change.instruction, [SMALL, SECONDARY, LEADING])
+					)
 				)
 			)
 		)
@@ -205,53 +220,29 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 		Option.filter(dialog => dialog.id === leg.id)
 	)
 	return swipeRow<never>(system, {
-		actions: screen.local || screen.stale ? [] : [deleteItem(leg.id, {disabled: screen.pending})],
+		actions: screen.local || screen.stale ? [] : [deleteItem(leg.id, {disabled: false})],
 		choose: screen.legAction,
 		confirmation: {
 			action: 'Delete',
-			asked: Option.exists(ask, dialog => !dialog.pending),
+			asked: Option.isSome(ask),
 			confirm: (el, event) => screen.confirm(el, event, leg.id),
 			dismiss: screen.dismiss,
 			title: `Delete ${leg.number}?`
 		},
 		content: route,
-		id: leg.id,
-		pending: Option.exists(ask, Struct.get('pending'))
+		id: leg.id
 	})
 }
 
+// The day's page: its legs on the timeline with each change's distance and the open leg's tickets, then its facts and who travels.
 function passList(screen: TripsScreen, theme: Theme, pass: TripDetail) {
-	const only = pass.entries[0]
-	if (
-		!theme.large &&
-		pass.entries.length === 1 &&
-		Predicate.isNotUndefined(only) &&
-		Array.isReadonlyArrayEmpty(pass.details) &&
-		Array.isReadonlyArrayEmpty(pass.trackLinks) &&
-		Array.isReadonlyArrayEmpty(pass.travellers) &&
-		!Array.contains(screen.expandedStops, only.leg.id)
-	) {
-		return system
-			.Column<never>()
-			.key(`day:${pass.id}`)
-			.prop('modifiers', [
-				Modifier.cases.frame.make({maxWidth: Option.some(276)}),
-				Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)})
-			])
-			.children(timeline(screen, theme, only.leg))
-	}
-
 	return list<never>(system, {
 		key: `day:${pass.id}`,
 		rows: [
-			section<never>(
-				system,
-				'timeline',
-				'',
-				Array.map(pass.entries, entry => timeline(screen, theme, entry.leg))
-			),
-			...Array.flatMap(pass.entries, entry =>
-				Option.toArray(
+			// Each leg on the timeline, then how far the change after it is and, under the open leg, its tickets, so they show without a scroll.
+			...Array.flatMap(pass.entries, entry => [
+				section<never>(system, `leg:${entry.leg.id}`, '', timeline(screen, theme, entry.leg)),
+				...Option.toArray(
 					Option.map(entry.transfer, point =>
 						linkRow<never>(
 							system,
@@ -266,8 +257,16 @@ function passList(screen: TripsScreen, theme: Theme, pass: TripDetail) {
 							el => screen.checkDistance(el, 'buttonPress', point)
 						)
 					)
-				)
-			),
+				),
+				Option.contains(screen.defaultId, entry.leg.id) &&
+					Array.isReadonlyArrayNonEmpty(screen.tickets) &&
+					section<never>(
+						system,
+						'tickets',
+						pass.entries.length > 1 ? `${entry.leg.number} tickets` : 'Tickets',
+						ticketRows(screen, theme)
+					)
+			]),
 			Array.isReadonlyArrayNonEmpty(pass.details) &&
 				section<never>(
 					system,
@@ -289,7 +288,7 @@ function passList(screen: TripsScreen, theme: Theme, pass: TripDetail) {
 					'Travellers',
 					Array.map(pass.travellers, item =>
 						fact<never>(system, theme, {
-							color: Option.getOrUndefined(Option.map(item.status, status => iphonePalettes[theme.scheme][status])),
+							chip: Option.getOrUndefined(Option.map(item.status, state => ({label: STATUS.cancelled, state}))),
 							id: item.id,
 							name: item.name,
 							subtitle: item.subtitle,
@@ -311,26 +310,31 @@ export function detail(screen: TripsScreen, theme: Theme) {
 					unavailable<never>(system, {
 						cause: 'This trip is no longer on the board.',
 						symbol: 'questionmark.folder',
-						title: 'Not Found'
+						title: NOT_FOUND
 					}),
 				read: screen.loading ? LOADING : READY,
 				title: ''
 			}) satisfies ColumnOptions<never>,
+		// A leg opens on its page; a ticket chosen there takes the page, with the way back to the trip.
 		onSome: pass =>
 			({
-				content: () => (screen.details ? passList(screen, theme, pass) : ticketContent(screen)),
+				content: () => (screen.ticketChosen ? ticketContent(screen, theme) : passList(screen, theme, pass)),
 				place: screen.detailPlace,
 				read: READY,
-				subtitle: !screen.details && Option.exists(screen.ticket, Struct.get('saved')) ? 'Saved offline' : undefined,
-				title: screen.details
-					? pass.title
-					: Option.match(screen.ticket, {onNone: Function.constant('Choose a ticket'), onSome: doc => doc.label}),
+				subtitle: screen.ticketChosen
+					? Option.getOrUndefined(Option.flatMap(screen.ticket, doc => ticketNote(screen, doc)))
+					: undefined,
+				title: screen.ticketChosen
+					? Option.match(screen.ticket, {onNone: Function.constant(TRIPS_WORDS.chooseTicket), onSome: doc => doc.label})
+					: pass.title,
 				titleMenu:
-					!screen.details && screen.tickets.length > 1 && Option.isSome(screen.ticket)
+					screen.ticketChosen && screen.tickets.length > 1 && Option.isSome(screen.ticket)
 						? {choose: screen.legAction, items: ticketActions(screen)}
 						: undefined,
 				toolbar: {
-					actions: Array.isReadonlyArrayNonEmpty(screen.tickets) ? [detailAction(screen)] : [],
+					actions: screen.ticketChosen
+						? [Control.cases.Command.make({id: 'page', label: 'Trip details', symbol: Option.some('info.circle')})]
+						: [],
 					choose: screen.legAction
 				}
 			}) satisfies ColumnOptions<never>

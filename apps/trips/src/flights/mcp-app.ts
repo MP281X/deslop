@@ -11,8 +11,9 @@ import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
 import type {Summary} from './mcp.ts'
+import {PLACE_WORDS} from './shared.ts'
 
-import {MODE_SYMBOLS} from '#home/screen.ts'
+import {MODE_GLYPHS} from '#day/shared.ts'
 import {dayTimeline} from '#home/web.ts'
 import type {Itinerary} from '#itinerary/screen.ts'
 
@@ -42,7 +43,7 @@ export function itineraryView(h: WebHost, summary: Summary, board: Option.Option
 			return [
 				Block(h, {key: 'next'}).children(
 					Facts(h, 'next', [
-						{label: 'Next', symbol: MODE_SYMBOLS[next.mode], value: next.route},
+						{label: 'Next', symbol: MODE_GLYPHS[next.mode], value: next.route},
 						{label: 'Leaves', value: `${next.date} · ${next.departs}`}
 					])
 				),
@@ -71,7 +72,7 @@ export function itineraryView(h: WebHost, summary: Summary, board: Option.Option
 						...Array.map(flights.upcoming, day =>
 							Block(h, {key: day.id, label: day.title}).children(
 								BlockLabel(h, {
-									label: `${day.title} · ${day.destination}`,
+									label: PLACE_WORDS.day(day),
 									trailing: String.isNonEmpty(day.duration) ? day.duration : undefined
 								}),
 								dayTimeline(h, day.legs)

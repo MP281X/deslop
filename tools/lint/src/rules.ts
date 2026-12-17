@@ -7,10 +7,12 @@ import {designScale} from '#lint/design-scale.ts'
 import {effectCallForm} from '#lint/effect-call-form.ts'
 import {effectOperators} from '#lint/effect-operators.ts'
 import {featureRpc} from '#lint/feature-rpc.ts'
+import {fixedOrFlexibleFrame} from '#lint/fixed-or-flexible-frame.ts'
 import {isolateItemFailure} from '#lint/isolate-item-failure.ts'
 import {libraryOperation} from '#lint/library-operation.ts'
 import {mcpViewPrimitives} from '#lint/mcp-view-primitives.ts'
 import {nameByKind} from '#lint/name-by-kind.ts'
+import {nativeFirst} from '#lint/native-first.ts'
 import {noAccumulatingCopy} from '#lint/no-accumulating-copy.ts'
 import {noBarrelModule} from '#lint/no-barrel-module.ts'
 import {noBooleanParameter} from '#lint/no-boolean-parameter.ts'
@@ -63,10 +65,12 @@ export const RULES = {
 	'effect-call-form': effectCallForm,
 	'effect-operators': effectOperators,
 	'feature-rpc': featureRpc,
+	'fixed-or-flexible-frame': fixedOrFlexibleFrame,
 	'isolate-item-failure': isolateItemFailure,
 	'library-operation': libraryOperation,
 	'mcp-view-primitives': mcpViewPrimitives,
 	'name-by-kind': nameByKind,
+	'native-first': nativeFirst,
 	'no-accumulating-copy': noAccumulatingCopy,
 	'no-barrel-module': noBarrelModule,
 	'no-boolean-parameter': noBooleanParameter,

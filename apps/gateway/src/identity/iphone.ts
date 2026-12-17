@@ -16,7 +16,7 @@ import {problemScreen} from '@deslop/components/shell'
 
 import type {GatewayScreen} from '#app'
 
-import {accessProblem} from './screen.ts'
+import {MISSING_PAGE, accessProblem} from './screen.ts'
 
 import {replaceSheet} from '#ai-proxy/iphone.ts'
 import {detail, home} from '#home/iphone.ts'
@@ -24,12 +24,7 @@ import {detail, home} from '#home/iphone.ts'
 export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): View.Content<never> {
 	const ui = nativeComponents<never>(theme.scheme)
 	if (screen.kind === 'not-found') {
-		return problemScreen(h, ui, {
-			back: screen.back,
-			cause: 'Nothing is at this link.',
-			kind: 'missing',
-			title: 'Not Found'
-		})
+		return problemScreen(h, ui, {back: screen.back, ...MISSING_PAGE, kind: 'missing'})
 	}
 	if (screen.kind === 'access') {
 		return problemScreen(h, ui, {
@@ -51,6 +46,8 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 				title: 'Gateway',
 				toolbar: screen.toolbar
 			},
+			// Three sections and any waiting sign-ins need no more than this beside the open detail.
+			listWidth: 260,
 			presentation:
 				overlay(h, system, {
 					sheet: Option.match(screen.keys.replacing, {
@@ -60,7 +57,7 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 									failureAlert({cause: found.cause, dismiss: screen.failureDismiss, title: found.title})
 								)
 							),
-						onSome: provider => replaceSheet(h, screen, theme.scheme, provider)
+						onSome: provider => replaceSheet(h, screen, theme, provider)
 					})
 				}) ??
 				accountAlert<never>(system, {

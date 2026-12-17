@@ -17,7 +17,7 @@ import {
 
 import {Route} from 'effect/ui'
 
-import {dayOf, isSameDay} from '@deslop/components/format'
+import {dayOf, isSameDay, noneYetOf} from '@deslop/components/format'
 
 import {
 	ChapterNumberFromString,
@@ -46,6 +46,17 @@ export function coverOf(model: {library: Library}, id: ChapterKey) {
 }
 
 export const emptyLibrary = Library.make({adjacent: HashMap.empty(), entries: HashMap.empty(), manga: [], webcomic: []})
+
+// What the chapters' pane and reader say, as the web says them.
+export const CONTINUE_READING = 'Continue reading'
+export const CHAPTERS_FAILED = 'Couldn’t load chapters'
+export const NO_CHAPTERS = noneYetOf('chapters')
+export function loadingChapter(number: number) {
+	return `Loading chapter ${number}`
+}
+export function unloaded(title: string) {
+	return `Couldn’t load ${title}`
+}
 
 // The series as a glyph where a cover is missing or failed: a scroll for the manga and an eye for the webcomic.
 export const SERIES_GLYPHS = {manga: 'scroll', webcomic: 'eye'} as const
@@ -102,7 +113,6 @@ function rowOf(
 		cover: Option.getOrUndefined(entry.cover),
 		data: {id: ChapterIdentity.format(entry), number: entry.number, title},
 		date,
-		display: named ? `${entry.number}  ${name}` : title,
 		// A chapter newer than any opened and not opened itself.
 		fresh: options.fresh,
 		identity: keyOf(entry),
@@ -117,6 +127,12 @@ function rowOf(
 		// How far into the chapter the saved page is: none before it was opened, all of it once read.
 		ratio: done ? 1 : (progress?.ratio ?? 0),
 		series: entry.series,
+		// What VoiceOver and the web's link say for the row: the chapter once, its state and where it stands.
+		spoken: pipe(
+			[title, named ? name : '', CHAPTER_STATES[state].label, progress?.line ?? date],
+			Array.filter(String.isNonEmpty),
+			Array.join(', ')
+		),
 		state,
 		status: CHAPTER_STATES[state].label
 	}
@@ -145,6 +161,11 @@ export function resumeOf(rows: readonly ChapterRow[]) {
 		Option.orElse(() => Array.findLast(rows, Struct.get('fresh'))),
 		Option.orElse(() => Array.head(rows))
 	)
+}
+
+// The chapter a launch offers to pick up, pinned over the series' list: the one part read, else the next new one; none once every chapter is read.
+export function continued(rows: readonly ChapterRow[]) {
+	return Option.filter(resumeOf(rows), row => row.state === 'reading' || row.state === 'new')
 }
 
 // The series to pick up first: the first with a chapter part read, else the first listed.

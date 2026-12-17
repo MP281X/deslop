@@ -8,6 +8,7 @@ import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {splitPane} from '@deslop/components/native/split'
+import type {ColumnLayout} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
@@ -18,17 +19,17 @@ import type {OpmReads} from '#reads'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
 import {chapterList, placeOf, seriesList} from '#library/iphone.ts'
-import {seriesMenu} from '#navigation/screen.ts'
+import {CHAPTERS_FAILED} from '#library/screen.ts'
 import {Reader} from '#reader/iphone.ts'
 
-// OPM's one screen: the chosen series' chapters, newest first, and a chapter pushed over them, where the edge swipe goes back.
+// OPM's one screen: the chosen series' chapters, newest first, the one to continue pinned over them, and a chapter pushed over them, where the edge swipe goes back.
 export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 	return NativeTheme<never, AtomRegistry.AtomRegistry | OpmReads>(h, theme => {
 		const ui = nativeComponents<never>(theme.scheme)
 		return Option.getOrElse(shellProblem(h, ui, screen), () => {
 			// Until the chapters are read there is nothing to list.
 			const waited = screen.waiting ? LOADING : READY
-			const read = screen.failed ? PaneRead.Failed({message: 'Couldn’t Load Chapters', retry: false}) : waited
+			const read = screen.failed ? PaneRead.Failed({message: CHAPTERS_FAILED, retry: false}) : waited
 			const page: OpmScreen['reader'] = screen.reader
 			// The page's size is the screen's, so a fold or a rotation keeps the place.
 			const view = Predicate.isUndefined(page) ? h.view : screen.readerLayout(h.view, 'layout')
@@ -40,14 +41,12 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 						Option.map(screen.saveAlert, issue => failureAlert({...issue, dismiss: screen.saveSeen}))
 					)
 				}) ?? accountAlert<never>(system, screen.accountSignOut)
-			const series = seriesMenu(screen)
 			const chapters = {
-				content: () => chapterList(screen, theme),
+				content: (layout: ColumnLayout) => chapterList(screen, theme, layout),
 				notice: screen.notice,
 				place: placeOf(screen, `chapters:${screen.series}`),
 				read,
-				title: screen.chapters.empty ? 'OPM' : SERIES_NAMES[screen.series],
-				titleMenu: Predicate.isUndefined(series) ? undefined : {choose: screen.choose, items: series}
+				title: screen.chapters.empty ? 'OPM' : SERIES_NAMES[screen.series]
 			}
 			const pane = splitPane<never>(h, system, {
 				compactDetail: true,
@@ -82,7 +81,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 											.key('chapter')
 											.prop('name', 'destination')
 											.prop('extraProps', {value: page.id})
-											.children(Reader(screen, page))
+											.children(Reader(screen, theme.scheme, page))
 									),
 								'pathChange'
 							),

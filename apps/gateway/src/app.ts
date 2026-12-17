@@ -166,7 +166,15 @@ const Screen = Component.define({
 				chosen: p.part(
 					chooseRow<Message>({
 						back: Message.Pick({section: Option.none()}),
-						open: id => Option.some(Message.Pick({section: sectionFromId(id)}))
+						// A waiting sign-in on the home opens People, where the person is listed.
+						open: id =>
+							Option.some(
+								Message.Pick({
+									section: Option.orElse(sectionFromId(id), () =>
+										Option.liftPredicate('people' as const, () => String.startsWith(id, 'person:'))
+									)
+								})
+							)
 					})
 				),
 				open: p.part((el, event: string, section: GatewaySection) =>
@@ -174,7 +182,6 @@ const Screen = Component.define({
 				),
 				selected: chosenSection
 			},
-			endPending: model.endPending,
 			endSession: p.part((el, event: string, id: SessionId) => el.on(event, Message.EndSession({id}))),
 			endingCancel: p.part((el, event: string) => el.on(event, Message.CancelEndSession())),
 			expanded: model.expanded,
@@ -215,6 +222,17 @@ const Screen = Component.define({
 			routeMissing: false,
 			section: activeSection,
 			toggleActivity: p.part((el, event: string, id: SessionId) => el.on(event, Message.ToggleActivity({id}))),
+			// The iPhone's session list selects the session whose activity it shows under it.
+			toggleChosen: p.part(
+				chooseRow<Message>({
+					open: id =>
+						pipe(
+							readValue(model.sessions),
+							Option.flatMap(rows => Array.findFirst(rows, session => session.id === id)),
+							Option.map(session => Message.ToggleActivity({id: session.id}))
+						)
+				})
+			),
 			writes: model.writes
 		} as const
 		const route = model.route

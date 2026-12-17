@@ -24,9 +24,9 @@ import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Strip, Turn} from '@d
 import type {OpmScreen} from '#app'
 
 import {pageAspect, pageImage} from '#downloads/screen.ts'
-import {OpmRoute} from '#library/screen.ts'
+import {OpmRoute, loadingChapter, unloaded} from '#library/screen.ts'
 import {imaged, readerSized, Message} from '#navigation/screen.ts'
-import {spreadFrame} from '#reader/screen.ts'
+import {spreadFrame, LOADING_PAGE, PAGE_WORDS} from '#reader/screen.ts'
 import {scanPath, scanBounds} from '#reader/shared.ts'
 
 export type ImageEvent = typeof ImageEvent.Type
@@ -223,7 +223,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 			!reader.ready &&
 				(reader.waiting
 					? Spinner(h, `Loading ${reader.title}`)
-					: Empty(h, {symbol: 'exclamationmark.triangle', title: `Couldn’t Load ${reader.title}`, tone: 'error'})),
+					: Empty(h, {symbol: 'exclamationmark.triangle', title: unloaded(reader.title), tone: 'error'})),
 			reader.ready &&
 				screen
 					.watch(
@@ -238,7 +238,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 						Array.map(screen.turns, turn =>
 							Turn(h, {current: turn.key === reader.selection, key: turn.key}).children(
 								// A slot whose pages are not mounted yet, as after a run of quick turns, waits visibly.
-								Array.isReadonlyArrayEmpty(turn.pages) && Spinner(h, 'Loading page').key('wait'),
+								Array.isReadonlyArrayEmpty(turn.pages) && Spinner(h, LOADING_PAGE).key('wait'),
 								Array.isReadonlyArrayNonEmpty(turn.pages) &&
 									Paper(
 										h,
@@ -255,16 +255,16 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 													.key(`${page.index}`)
 													.children(
 														// The spinner stands where the page will, until the page draws over it.
-														!page.failed && !page.drawn && Spinner(h, 'Loading page').key('wait'),
+														!page.failed && !page.drawn && Spinner(h, LOADING_PAGE).key('wait'),
 														page.failed
 															? PageStatus(h, {
 																	symbol: 'arrow.clockwise',
-																	text: `Retrying Page ${Number.increment(page.page)}`,
+																	text: PAGE_WORDS.retrying(page.page),
 																	tone: 'progress'
 																})
 															: screen
 																	.watch(
-																		Scan(h, {alt: `Page ${Number.increment(page.page)}`, src: scanPath(page.src)}),
+																		Scan(h, {alt: PAGE_WORDS.page(page.page), src: scanPath(page.src)}),
 																		Mount.map(PageShape({src: page.src}), aspect =>
 																			imaged(page.index, page.src, aspect, screen.renderer)
 																		)
@@ -280,8 +280,8 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 							PageStatus(h, {
 								symbol: screen.edge.failed ? 'exclamationmark.triangle' : undefined,
 								text: screen.edge.failed
-									? `Couldn’t Load Chapter ${screen.edge.number}`
-									: `Loading Chapter ${screen.edge.number}`,
+									? unloaded(`Chapter ${screen.edge.number}`)
+									: loadingChapter(screen.edge.number),
 								tone: screen.edge.failed ? 'error' : undefined
 							})
 								.key('edge')

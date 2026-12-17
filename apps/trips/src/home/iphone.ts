@@ -1,149 +1,102 @@
-import {Array, Option, String} from 'effect'
+import {Array, Option, String, Struct} from 'effect'
 
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {list, section} from '@deslop/components/native/pane'
+import {list, row, section} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
-import type {ColumnAlignment} from '@deslop/components/native/swift-ui'
-import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
+import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {shownItem} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
-import {boardingOrder, cardOf} from './screen.ts'
+import {boardingOrder, cardOf, changedTo} from './screen.ts'
 
 import {shareSection} from '#capture/iphone.ts'
+import {PLACE_WORDS} from '#flights/shared.ts'
 import type {Itinerary, Leg, TripDay} from '#itinerary/screen.ts'
+import {TIGHT_CHANGE} from '#itinerary/screen.ts'
 
-const DIGITS = Modifier.cases.monospacedDigit.make({})
-const LEADING = Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
-const BODY = Modifier.cases.font.make({textStyle: Option.some('subheadline')})
-const SMALL = Modifier.cases.font.make({textStyle: Option.some('footnote')})
-const CODE = Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('bold')})
-const STRONG = Modifier.cases.font.make({textStyle: Option.some('headline')})
+const MODE_NAMES = {airplane: 'Flight', bus: 'Bus', 'train.side.front.car': 'Train'} as const satisfies Record<
+	Leg['symbol'],
+	string
+>
 
-function text(value: string, modifiers: readonly Modifier[] = []) {
-	return system.Text<never>().prop('text', value).prop('modifiers', modifiers)
+// What a leg's row says in its chip: what went wrong or what is under way, else a gate that moved, else a tight change; a gate the chip does not name stays the row's value.
+function legSignals(leg: Leg) {
+	const gate = Option.map(leg.gate, found => ({...found, text: `${found.label} ${found.value}`}))
+	const moved = Option.filter(gate, Struct.get('changed'))
+	const state = Option.liftPredicate({label: leg.state.text, state: leg.state.state}, () =>
+		String.isNonEmpty(leg.state.text)
+	)
+	return {
+		// What moved, said to VoiceOver with the row's words.
+		changes: Array.getSomes([
+			Option.liftPredicate(changedTo(`${leg.departs}–${leg.arrives}`), () => leg.departsChanged || leg.arrivesChanged),
+			Option.map(moved, found => `${found.label} ${changedTo(found.value)}`)
+		]),
+		chip: Option.firstSomeOf([
+			state,
+			Option.map(moved, found => ({label: found.text, state: 'warning' as const})),
+			Option.map(cardOf(leg).warning, () => ({label: TIGHT_CHANGE, state: 'warning' as const}))
+		]),
+		value: Option.isSome(state) || Option.isNone(moved) ? Option.map(gate, Struct.get('text')) : Option.none()
+	}
 }
 
-function legCard(leg: Leg, theme: Theme, layout: ColumnLayout) {
-	const palette = iphonePalettes[theme.scheme]
-	const short = layout.beside && !theme.large
+// One leg as a row: its route, its times with the service and seat under it in mono, and its gate trailing.
+function legRow(leg: Leg, theme: Theme) {
 	const card = cardOf(leg)
-	const highlight = theme.scheme === 'dark' ? palette.highlight : palette.warning
-	function value(label: string, options: {readonly changed: boolean}, modifiers: readonly Modifier[]) {
-		return text(
-			label,
-			options.changed
-				? [
-						...Array.filter(modifiers, modifier => modifier !== SECONDARY),
-						Modifier.cases.foregroundStyle.make({style: highlight}),
-						Modifier.cases.accessibilityLabel.make({label: `Changed to ${label}`})
-					]
-				: modifiers
-		)
-	}
-	function endpoint(alignment: ColumnAlignment, name: string, time: string, options: {readonly changed: boolean}) {
-		return system
-			.Column<never>()
-			.prop('alignment', alignment)
-			.prop('spacing', 4)
-			.children(text(name, [CODE]), value(time, options, [BODY, DIGITS, SECONDARY]))
-	}
-	function rule() {
-		return system
-			.Spacer<never>()
-			.prop('minLength', 0)
+	const signals = legSignals(leg)
+	const times = `${leg.departs}–${leg.arrives}`
+	const detail = ` · ${Array.join([leg.number, ...Option.toArray(leg.seat)], ' · ')}`
+	return row<never>(system, theme, {
+		chip: Option.getOrUndefined(signals.chip),
+		id: leg.id,
+		// The seat is a bare code on screen, where the line has no room for its word, and named to VoiceOver.
+		label: Array.join([card.route, times, leg.number, ...Option.toArray(card.seat), ...signals.changes], ', '),
+		mark: system
+			.Image<never>()
+			.prop('systemName', leg.symbol)
+			.prop('modifiers', [SECONDARY, Modifier.cases.accessibilityLabel.make({label: MODE_NAMES[leg.symbol]})]),
+		name: card.route,
+		subtitle: times,
+		subtitleColor: leg.departsChanged || leg.arrivesChanged ? iphonePalettes[theme.scheme].warning : undefined,
+		subtitleDetail: detail,
+		subtitleMono: true,
+		value: Option.getOrUndefined(signals.value)
+	})
+}
+
+// The past trips under one row that opens and closes them, its count trailing.
+function pastToggle(screen: TripsScreen, theme: Theme, count: number) {
+	return screen.togglePast(
+		system
+			.Button<never>()
+			.key('past-toggle')
 			.prop('modifiers', [
-				Modifier.cases.frame.make({height: Option.some(1)}),
-				Modifier.cases.background.make({style: palette.hairline})
+				Modifier.cases.rowAnchor.make({key: 'past-toggle'}),
+				Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
+				Modifier.cases.accessibilityLabel.make({label: screen.pastOpen ? 'Collapse past trips' : 'Expand past trips'})
 			])
-	}
-	const gate = Option.getOrUndefined(
-		Option.map(leg.gate, post =>
-			value(short ? post.value : `${post.label} ${post.value}`, post, short ? [STRONG, SECONDARY] : [BODY])
-		)
+			.children(
+				row<never>(system, theme, {
+					action: system
+						.Image<never>()
+						.prop('systemName', screen.pastOpen ? 'chevron.down' : 'chevron.right')
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
+							Modifier.cases.foregroundStyle.make({style: {hierarchical: 'tertiary'}})
+						]),
+					id: 'past-toggle',
+					name: 'Past trips',
+					// The button around it carries the row's place.
+					role: 'label',
+					value: String.String(count)
+				})
+			),
+		'buttonPress'
 	)
-	const route = short
-		? system
-				.Stack<never>()
-				.prop('spacing', 6)
-				.children(text(card.route, [STRONG, LEADING]), gate)
-		: system
-				.Stack<never>()
-				.prop('spacing', 8)
-				.children(
-					endpoint('leading', leg.fromShort, leg.departs, {changed: leg.departsChanged}),
-					system
-						.Stack<never>()
-						.prop('spacing', 0)
-						.children(
-							rule(),
-							system
-								.Image<never>()
-								.prop('systemName', leg.symbol)
-								.prop('modifiers', [SECONDARY, Modifier.cases.accessibilityHidden.make({hidden: true})]),
-							rule()
-						),
-					endpoint('trailing', leg.toShort, leg.arrives, {changed: leg.arrivesChanged})
-				)
-	const facts = theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>()
-	const service = short
-		? system
-				.Stack<never>()
-				.prop('spacing', 2)
-				.children(
-					value(leg.number, {changed: leg.numberChanged}, [SMALL, SECONDARY]),
-					text(' · ', [SMALL, SECONDARY]),
-					value(leg.departs, {changed: leg.departsChanged}, [SMALL, DIGITS, SECONDARY]),
-					text('–', [SMALL, SECONDARY]),
-					value(leg.arrives, {changed: leg.arrivesChanged}, [SMALL, DIGITS, SECONDARY])
-				)
-		: facts
-				.prop('spacing', 6)
-				.children(
-					value(leg.number, {changed: leg.numberChanged}, [BODY]),
-					!theme.large && system.Spacer<never>(),
-					gate,
-					!theme.large && system.Spacer<never>(),
-					...Option.toArray(Option.map(card.seat, seat => text(seat, [BODY, SECONDARY])))
-				)
-	return system
-		.Column<never>()
-		.key(leg.id)
-		.prop('alignment', 'leading')
-		.prop('spacing', short ? 3 : 12)
-		.prop('modifiers', [
-			LEADING,
-			Modifier.cases.padding.make(short ? {bottom: Option.some(3), top: Option.some(3)} : {all: Option.some(16)}),
-			...(short
-				? []
-				: [
-						Modifier.cases.background.make({
-							cornerRadius: Option.some(20),
-							shape: Option.some('roundedRectangle'),
-							style: palette.group
-						}),
-						Modifier.cases.listRowBackground.make({color: palette.canvas})
-					]),
-			NO_SEPARATOR,
-			Modifier.cases.rowAnchor.make({key: leg.id}),
-			Modifier.cases.tag.make({tag: leg.id}),
-			Modifier.cases.contentShape.make({shape: 'rectangle'}),
-			Modifier.cases.accessibilityElement.make({children: 'combine'})
-		])
-		.children(
-			route,
-			service,
-			String.isNonEmpty(leg.state.text) &&
-				text(leg.state.text, [SMALL, Modifier.cases.foregroundStyle.make({style: palette[leg.state.state]})]),
-			...Option.toArray(
-				Option.map(card.warning, change =>
-					text(change.instruction, [SMALL, Modifier.cases.foregroundStyle.make({style: palette.warning})])
-				)
-			)
-		)
 }
 
 export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layout: ColumnLayout) {
@@ -151,8 +104,8 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 		return section<never>(
 			system,
 			day.id,
-			`${day.title} · ${day.destination}`,
-			Array.map(boardingOrder(day), leg => legCard(leg, theme, layout))
+			PLACE_WORDS.day(day),
+			Array.map(boardingOrder(day), leg => legRow(leg, theme))
 		)
 	}
 	return list<never>(system, {
@@ -161,20 +114,7 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 			shareSection(screen, theme),
 			...Array.map(flights.upcoming, dayRow),
 			Array.isReadonlyArrayNonEmpty(flights.past) &&
-				screen.togglePast(
-					system
-						.Button<never>()
-						.key('past-toggle')
-						.prop('label', 'Past trips')
-						.prop('systemImage', screen.pastOpen ? 'chevron.down' : 'chevron.right')
-						.prop('modifiers', [
-							SECONDARY,
-							Modifier.cases.accessibilityLabel.make({
-								label: screen.pastOpen ? 'Collapse past trips' : 'Expand past trips'
-							})
-						]),
-					'buttonPress'
-				),
+				section<never>(system, 'past', '', pastToggle(screen, theme, flights.past.length)),
 			...(screen.pastOpen ? Array.map(flights.past, dayRow) : [])
 		],
 		selection: {

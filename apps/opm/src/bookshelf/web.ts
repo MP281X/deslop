@@ -9,12 +9,13 @@ import {Screen, Shell} from '@deslop/components/web/shell'
 
 import type {OpmScreen} from '#app'
 
+import {CHAPTERS_FAILED} from '#library/screen.ts'
 import {chapterTable, seriesFilter} from '#library/web.ts'
 import {ChapterReader} from '#reader/web.ts'
 
 // What the chapters' read stands at: waiting, failed or ready.
 function chaptersRead(screen: OpmScreen) {
-	if (screen.failed) return PaneRead.Failed({message: 'Couldn’t load chapters', retry: false})
+	if (screen.failed) return PaneRead.Failed({message: CHAPTERS_FAILED, retry: false})
 	if (screen.waiting) return LOADING
 	return READY
 }

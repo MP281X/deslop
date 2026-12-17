@@ -1,4 +1,4 @@
-import {Array, Number, Option, Struct} from 'effect'
+import {Array, Function, Number, Option} from 'effect'
 
 import {Icon} from '@deslop/components/web'
 import {Button, IconButton, LinkButton, SegmentButton, Segmented} from '@deslop/components/web/controls'
@@ -16,11 +16,12 @@ import type {WebHost} from '@deslop/components/web/page'
 
 import type {TripsScreen} from '#app'
 
-import {Preview} from './view.ts'
+import {OPENING_TICKET, Preview} from './view.ts'
 
+import {TRIPS_WORDS, ticketNote} from '#home/screen.ts'
 import type {TripDocument} from '#itinerary/screen.ts'
 
-// Several tickets for the open leg are a choice in the block's label; one shows as it is.
+// Several tickets for the open leg are a choice in the block's label, each by its short name so the row fits a folded pane; one shows as it is. One that can't open offline can't be chosen.
 function chooser(h: WebHost, screen: TripsScreen) {
 	if (screen.tickets.length < 2) return undefined
 	return Segmented(h, 'Tickets').children(
@@ -37,7 +38,7 @@ function chooser(h: WebHost, screen: TripsScreen) {
 }
 
 function ticketView(h: WebHost, screen: TripsScreen, ticket: TripDocument) {
-	if (screen.local && !ticket.saved) return Notice(h, {text: 'Reconnect to load this ticket.', tone: 'warning'})
+	if (screen.local && !ticket.saved) return Notice(h, {text: TRIPS_WORDS.reconnect, tone: 'warning'})
 	if (ticket.mime === 'application/vnd.apple.pkpass') {
 		return Empty(h, {
 			actions: [
@@ -55,7 +56,7 @@ function ticketView(h: WebHost, screen: TripsScreen, ticket: TripDocument) {
 	}
 	return Preview.match(screen.preview.result, {
 		Failed: failure => Notice(h, {text: failure.message, tone: 'error'}),
-		Loading: () => Empty(h, {busy: true, title: 'Opening ticket…'}),
+		Loading: () => Empty(h, {busy: true, title: OPENING_TICKET}),
 		Ready: ready => {
 			const pane = PreviewPane(h, {zoomed: ready.zoomed}).key(ticket.id)
 			function image(uri: string, page: number) {
@@ -80,12 +81,13 @@ export function ticketBlock(h: WebHost, screen: TripsScreen) {
 		doc => doc.mime !== 'application/vnd.apple.pkpass' && Preview.is('Ready')(screen.preview.result)
 	)
 	const zoomed = Preview.is('Ready')(screen.preview.result) && screen.preview.result.zoomed
-	// Several tickets name themselves in the chooser, which takes the label's place.
+	// Several tickets name themselves in the chooser, which takes the label's place, leaving whether the chosen one opens offline, in the iPhone's words.
 	const several = screen.tickets.length > 1
-	const saved = Option.exists(screen.ticket, Struct.get('saved')) ? 'Ticket · saved' : 'Ticket'
+	const note = Option.flatMap(screen.ticket, doc => ticketNote(screen, doc))
+	const saved = Option.match(note, {onNone: Function.constant('Ticket'), onSome: found => `Ticket · ${found}`})
 	return Block(h, {flush: true, key: 'ticket', label: 'Ticket'}).children(
 		BlockLabel(h, {
-			label: several ? undefined : saved,
+			label: several ? Option.getOrUndefined(note) : saved,
 			trailing: Wrap(h).children(
 				chooser(h, screen),
 				zoomable &&
@@ -96,7 +98,7 @@ export function ticketBlock(h: WebHost, screen: TripsScreen) {
 			)
 		}),
 		Option.match(screen.ticket, {
-			onNone: () => Placeholder(h, 'Choose a ticket'),
+			onNone: () => Placeholder(h, TRIPS_WORDS.chooseTicket),
 			onSome: ticket => ticketView(h, screen, ticket)
 		})
 	)

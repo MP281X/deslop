@@ -3,7 +3,16 @@ import {Array, Duration, Function, Number, Option, Order, Predicate, String, Str
 import {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, bars} from '@deslop/components/board'
-import {compactCountFormat, countPart, durationOf} from '@deslop/components/format'
+import {
+	Figure,
+	compactCountFormat,
+	countPart,
+	durationFigure,
+	figureText as textOf,
+	noneWithin,
+	rangeLabel,
+	STATUS
+} from '@deslop/components/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
@@ -12,6 +21,7 @@ import type {ScopeReadFailure, Search} from '#reads'
 
 import type {MetricDetail, MetricFigure, MetricKind, MetricList, MetricSummary} from './contract.ts'
 
+import {appTitle} from '#activity/shared.ts'
 import {Message} from '#operations/screen.ts'
 import type {Model} from '#operations/screen.ts'
 import type {AppName} from '#telemetry/contract.ts'
@@ -25,22 +35,32 @@ function kindOf(kind: MetricKind) {
 	return 'Histogram'
 }
 
-// A metric's figure in the unit it reports: milliseconds as a duration, counts as a compact number.
-function metricValue(value: number, unit: string) {
-	if (unit === 'ms') return durationOf(Duration.millis(value))
-	const formatted = compactCountFormat.format(value)
-	return String.isEmpty(unit) || unit === '1' ? formatted : `${formatted} ${unit}`
+// A metric's figure in the unit it reports: milliseconds as a duration, counts as a compact number, its unit apart so a surface can set it dimmer.
+function metricFigure(value: number, unit: string) {
+	if (unit === 'ms') return durationFigure(Duration.millis(value))
+	return Figure.make({
+		prefix: '',
+		slot: 'none',
+		unit: unit === '1' ? '' : unit,
+		value: compactCountFormat.format(value)
+	})
 }
 
 // A figure as far as the range bounds it: a dash when it bounds nothing, and `≥` before one only known from below.
-export function figureText(figure: Option.Option<MetricFigure | number>, unit: string) {
+function boundedFigure(figure: Option.Option<MetricFigure | number>, unit: string) {
 	return Option.match(figure, {
-		onNone: Function.constant('—'),
+		onNone: () => Figure.make({prefix: '', slot: 'none', unit: '', value: '—'}),
 		onSome: found => {
-			if (Predicate.isNumber(found)) return metricValue(found, unit)
-			return found.atLeast ? `≥${metricValue(found.value, unit)}` : metricValue(found.value, unit)
+			if (Predicate.isNumber(found)) return metricFigure(found, unit)
+			const shown = metricFigure(found.value, unit)
+			return found.atLeast ? Figure.make({prefix: '≥', slot: shown.slot, unit: shown.unit, value: shown.value}) : shown
 		}
 	})
+}
+
+// The figure as one line of text, its unit after a space no line breaks.
+export function figureText(figure: Option.Option<MetricFigure | number>, unit: string) {
+	return textOf(boundedFigure(figure, unit))
 }
 
 // A metric's row id, which the list's selection carries.
@@ -119,6 +139,11 @@ export function selectedRow(
 	)
 }
 
+// What a metric's pane says in place of its chart, the same on the web and the iPhone.
+export function noSamples(range: string) {
+	return noneWithin('samples', rangeLabel(range))
+}
+
 // The three headline figures at the top of a metric's detail (no textual p50).
 export function metricKpis(detail: MetricDetail) {
 	if (detail.kind === 'histogram') {
@@ -144,8 +169,8 @@ export function metricKpis(detail: MetricDetail) {
 
 // One figure over a metric's chart: its name, the number large and its unit beside it.
 function figureOf(label: string, figure: Option.Option<MetricFigure | number>, unit: string) {
-	const parts = String.split(figureText(figure, unit), ' ')
-	return {label, unit: pipe(parts, Array.drop(1), Array.join(' ')), value: Array.headNonEmpty(parts)}
+	const shown = boundedFigure(figure, unit)
+	return {label, unit: shown.unit, value: `${shown.prefix}${shown.value}`}
 }
 
 // The iPhone's figures over a metric's chart, each fact once, and the count they rest on under it: a histogram's percentiles and extremes, a gauge's latest and range, a counter's total and latest.
@@ -181,7 +206,7 @@ export function metricFigures(detail: MetricDetail) {
 // The line under a metric's name: its app, its kind and its unit, as `trips · histogram · ms`.
 export function metricLine(metric: {readonly app: AppName; readonly kind: MetricKind; readonly unit: string}) {
 	return pipe(
-		[metric.app, metric.kind, metric.unit === '1' ? '' : metric.unit],
+		[appTitle(metric.app), metric.kind, metric.unit === '1' ? '' : metric.unit],
 		Array.filter(String.isNonEmpty),
 		Array.join(' · ')
 	)
@@ -272,4 +297,9 @@ export function metricsUpdate(model: Model, range: TimeFrame, result: Model['met
 		return {metrics: AsyncResult.waiting(model.metrics)}
 	}
 	return {metrics: result}
+}
+
+// A metric or label value that failed, named as the web and the iPhone list it.
+export function failingName(name: string, options: {readonly failing: boolean}) {
+	return options.failing ? `${STATUS.failed} · ${name}` : name
 }

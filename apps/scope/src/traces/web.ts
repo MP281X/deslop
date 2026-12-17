@@ -3,7 +3,6 @@ import {Array, Duration, Effect, Function, MutableRef, Option, Predicate, Schema
 import {AsyncResult} from 'effect/reactivity'
 import {Mount} from 'effect/ui'
 
-import {noneOf} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import type {Tone} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
@@ -17,7 +16,7 @@ import type {ColumnOptions, Target} from '@deslop/components/web/table'
 
 import type {ScopeScreen} from '#app'
 
-import {milliseconds, SPAN_STATES, type Disclosures} from './screen.ts'
+import {milliseconds, SPAN_STATES, TRACE_WORDS, type Disclosures} from './screen.ts'
 import {SpanDirection, SpanNode, spanInDirection} from './shared.ts'
 
 import {DiagnosticRead, SpanLocator, type LogLevel, type TraceSpan} from '#telemetry/contract.ts'
@@ -151,7 +150,7 @@ function logLines(h: WebHost, screen: ScopeScreen, page: ReturnType<typeof logRo
 export function traceLogs(h: WebHost, screen: ScopeScreen, page: ReturnType<typeof logRows>) {
 	if (!Array.isReadonlyArrayNonEmpty(page.entries) && Predicate.isUndefined(page.problem)) return false
 	return Block(h, {flush: true, key: 'logs', label: 'Trace logs'}).children(
-		BlockLabel(h, {count: page.entries.length, label: 'Trace logs'}),
+		BlockLabel(h, {count: page.entries.length, label: TRACE_WORDS.traceLogs}),
 		logLines(h, screen, page)
 	)
 }
@@ -174,7 +173,7 @@ function attributes(
 		Predicate.isNotUndefined(cause) &&
 			Notice(h, {text: Array.join(Array.getSomes([cause.error, cause.detail]), ' · '), tone: 'error'}).key('cause'),
 		AsyncResult.isInitial(page.result) && Meta(h, 'Loading details…').key('loading').attr('role', 'status'),
-		missing && Meta(h, 'This span is no longer available').key('missing').attr('role', 'status'),
+		missing && Meta(h, TRACE_WORDS.spanMissing).key('missing').attr('role', 'status'),
 		Facts(h, 'fields', [
 			{label: 'Start', value: `+${milliseconds(Duration.toMillis(span.offsetMs))}`},
 			...Array.map(fields, field => ({
@@ -194,12 +193,12 @@ function attributes(
 // The trace's spans on one clock: each row opens what its span holds beneath it, the arrow keys walk the tree and Escape closes a row.
 export function spanChart(h: WebHost, screen: ScopeScreen, ready: Extract<ScopeScreen['detail'], {state: 'ready'}>) {
 	if (Array.isReadonlyArrayEmpty(ready.chart.rows)) {
-		return [Empty(h, {symbol: 'list.bullet', title: noneOf('spans')}).key('none')]
+		return [Empty(h, {symbol: 'list.bullet', title: TRACE_WORDS.noSpans}).key('none')]
 	}
 	const spans = Array.map(ready.chart.rows, Struct.get('span'))
 	return [
 		Option.exists(screen.route.search.span, locator => !Array.some(spans, span => SpanLocator.same(span, locator))) &&
-			Notice(h, {text: 'This span is no longer available', tone: 'warning'}).key('gone'),
+			Notice(h, {text: TRACE_WORDS.spanMissing, tone: 'warning'}).key('gone'),
 		Waterfall.Root(h)
 			.key(`${ready.traceId}:${ready.page}`)
 			.onMount(NavigateSpans({spans}))

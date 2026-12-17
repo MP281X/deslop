@@ -95,7 +95,12 @@ export function swipeRow<M>(
 		readonly tint?: string | undefined
 	}
 ) {
-	if (Array.isReadonlyArrayEmpty(checkedActions(options.actions))) return options.content
+	// A row that loses its actions, such as a leg whose connection dropped, keeps a question already asked open, so its Cancel still answers it, and its action can no longer be pressed.
+	if (Array.isReadonlyArrayEmpty(checkedActions(options.actions))) {
+		return Predicate.isNotUndefined(options.confirmation) && options.confirmation.asked
+			? confirmFrom<M>(ui, options.content, {...options.confirmation, withdrawn: true})
+			: options.content
+	}
 	const items =
 		options.pending === true ? Array.map(options.actions, item => ({...item, disabled: true})) : options.actions
 	return ui

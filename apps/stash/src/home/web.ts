@@ -19,8 +19,10 @@ import {Cell, Matched, RowTarget, Table, TableGroup, TableRow} from '@deslop/com
 import type {StashScreen} from '#app'
 
 import {Message, tagRowId} from './screen.ts'
+import {SEARCHING, SEARCH_PROMPT} from './shared.ts'
 
 import type {TagName} from '#notes/contract.ts'
+import {NOTE_WORDS} from '#notes/screen.ts'
 import {COLUMNS, image, tagHref} from '#notes/web.ts'
 import {detail} from '#rules/web.ts'
 import {TRACKS, article, entry, saves} from '#saved/web.ts'
@@ -79,7 +81,7 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 			Empty(h, {
 				busy: loading,
 				symbol: 'magnifyingglass',
-				title: loading ? 'Searching saves…' : noneFor('saves', screen.searchText)
+				title: loading ? SEARCHING : noneFor('saves', screen.searchText)
 			})
 	]
 }
@@ -133,7 +135,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 										.searchInput(
 											screen.closeSearch(
 												screen.leaveSearch(
-													screen.searchField(SearchInput(h, {label: 'Search saves', placeholder: 'Search or #tag'})),
+													screen.searchField(SearchInput(h, {label: 'Search saves', placeholder: SEARCH_PROMPT})),
 													'blur'
 												),
 												'keydown'
@@ -191,7 +193,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 								],
 								body: image(h, screen, note),
 								dismiss: screen.dismissDelete,
-								label: `Delete ${note.title}?`,
+								label: NOTE_WORDS.delete(note.title),
 								open: true,
 								pending: false,
 								text: 'This permanently deletes the original from Stash.'

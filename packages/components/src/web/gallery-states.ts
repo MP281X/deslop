@@ -1628,9 +1628,9 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 				{
 					label: 'failed read: the chapter',
 					view: reader(h, still, {
-						alert: 'Couldn’t load Chapter 12',
+						alert: 'Couldn’t load chapter 12',
 						page: ReaderPage(h, 'Chapter 12').children(
-							Empty(h, {symbol: 'exclamationmark.triangle', title: 'Couldn’t Load Chapter 12', tone: 'error'})
+							Empty(h, {symbol: 'exclamationmark.triangle', title: 'Couldn’t load chapter 12', tone: 'error'})
 						)
 					})
 				},

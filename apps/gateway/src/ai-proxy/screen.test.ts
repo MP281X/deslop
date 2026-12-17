@@ -31,7 +31,7 @@ it('accepts only a key whose prefix matches the fixed provider being replaced', 
 		Result.fail('Paste an Anthropic key (sk-ant-).')
 	)
 	assert.deepStrictEqual(replaceOutcome('openai', 'not-a-key'), Result.fail('Paste an OpenAI key (sk-).'))
-	assert.strictEqual(replaceWords('opencode').title, 'Replace OpenCode key')
+	assert.strictEqual(replaceWords('opencode', {saved: true}).title, 'Replace OpenCode key')
 	assert.deepStrictEqual(
 		[replaceWords('opencode', {saved: false}).title, replaceWords('opencode', {saved: false}).submit],
 		['Add OpenCode key', 'Add']

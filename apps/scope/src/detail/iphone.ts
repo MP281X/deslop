@@ -1,30 +1,32 @@
-import {Array, Duration, Number, Function, Option, Predicate} from 'effect'
+import {Array, Duration, Number, Function, Option, Predicate, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {historyAxis, historyPlot} from '@deslop/components/native/mirror'
+import {NOT_FOUND} from '@deslop/components/format'
+import {iconModifiers} from '@deslop/components/native/commands'
+import {MirrorChart, historyTicks} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {fact, linkRow, list, meter, section, stateMark} from '@deslop/components/native/pane'
+import {MONO_LINE, fact, linkRow, list, meter, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
-import {listMessage, unavailable} from '@deslop/components/native/states'
-import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
+import {listMessage, placeholder, unavailable} from '@deslop/components/native/states'
+import {NO_SEPARATOR, neutralTint, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {ScopeScreen} from '#app'
+import {appPageOf} from '#reads'
 
 import {SLOTS} from '#activity/contract.ts'
-import {appTitle, durationPoints, STATE_INFO, type HistoryRow} from '#activity/shared.ts'
+import {appTile} from '#activity/iphone.ts'
+import {appTitle, durationPoints, STATE_INFO, type HistoryRow, ALL_APPS} from '#activity/shared.ts'
 import {operationLine} from '#directory/screen.ts'
 import {logRow} from '#list/iphone.ts'
+import {parentSearch} from '#operations/screen.ts'
 import {DiagnosticRead, SpanLocator, type TraceSpan} from '#telemetry/contract.ts'
 import {logRows, spanDetail, spanFailureText} from '#telemetry/screen.ts'
 import {spanRows} from '#traces/iphone.ts'
-import {milliseconds, type Disclosures} from '#traces/screen.ts'
-
-const LABEL_WIDTH = 120
+import {SPAN_STATES, TRACE_WORDS, milliseconds, type Disclosures} from '#traces/screen.ts'
 
 type Ready = Extract<ScopeScreen['detail'], {state: 'ready'}>
 
@@ -36,15 +38,8 @@ function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
 function logs(screen: ScopeScreen, theme: Theme, page: ReturnType<typeof logRows>, options: {span?: string} = {}) {
 	if (!Array.isReadonlyArrayNonEmpty(page.entries) && Predicate.isUndefined(page.problem)) return []
 	const key = options.span ?? 'trace'
-	const more = system
-		.Column<never>()
-		.key(`more:${key}:${page.pages}`)
-		.prop('modifiers', [
-			Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
-			Modifier.cases.onAppear.make({}),
-			Modifier.cases.accessibilityLabel.make({label: 'Loading more logs'})
-		])
-		.children(system.Progress<never>())
+	// The next page's place, a placeholder row that reads it once it comes on screen.
+	const more = placeholder<never>(system, `more:${key}:${page.pages}`, [Modifier.cases.onAppear.make({})])
 	return [
 		...Array.map(page.entries, log =>
 			fact<never>(
@@ -69,13 +64,13 @@ function logs(screen: ScopeScreen, theme: Theme, page: ReturnType<typeof logRows
 // What an empty detail says: no runs in the range for a known operation, an unknown chosen name, else nothing.
 function emptyDetail(screen: ScopeScreen) {
 	if (Option.isSome(screen.operationHeading)) {
-		return unavailableColumn({symbol: 'list.bullet', title: 'No Runs in This Time Frame'})
+		return unavailableColumn({symbol: 'list.bullet', title: TRACE_WORDS.noRuns(screen.range)})
 	}
 	if (Option.isSome(screen.selection.id)) {
 		return unavailableColumn({
 			cause: 'Choose another operation from the app timeline.',
 			symbol: 'questionmark.folder',
-			title: 'Not Found'
+			title: NOT_FOUND
 		})
 	}
 	return {content: Function.constUndefined, read: READY, title: ''}
@@ -87,38 +82,54 @@ function runs(screen: ScopeScreen, theme: Theme, heading: Option.Option.Value<Sc
 	}
 	if (Array.isReadonlyArrayEmpty(screen.runs)) return emptyDetail(screen)
 	const longest = Array.reduce(screen.runs, 1, (time, item) => Number.max(time, item.ms))
+	// Beside the apps the runs have their own way back to the timeline they were opened from, as the web's Back link does; the iPhone names it as the system's back does, by where it lands: the app, whose operations it opens, else All apps.
+	const back = parentSearch(screen.route.search, {dismissed: false})
+	const parent = appPageOf(back) ? Option.match(back.source, {onNone: () => ALL_APPS, onSome: appTitle}) : ALL_APPS
 	return {
+		accessory: screen.selection.back(
+			system
+				.Button<never>()
+				.prop('label', parent)
+				.prop('systemImage', 'chevron.backward')
+				.prop('modifiers', [...iconModifiers(parent), neutralTint]),
+			'buttonPress'
+		),
 		content: () =>
 			list<never>(system, {
 				key: 'runs',
 				rows: [
+					// Newest first, as the screen orders them, each told apart by when it ran, what failed in it and how long it took; only a failed one is marked.
 					section<never>(
 						system,
 						'runs',
-						'Traces',
-						Array.map(screen.runs, item =>
-							linkRow<never>(
+						'Runs',
+						Array.map(screen.runs, item => {
+							const failed = item.state === SPAN_STATES.failed
+							return linkRow<never>(
 								system,
 								theme,
 								{
+									chip: failed ? {label: item.state.label, state: 'error'} : undefined,
 									figures: meter<never>(system, theme.scheme, item.ms / longest, {
 										label: item.duration,
-										tone: item.state.tone
-									}).prop('modifiers', [
-										Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
-										Modifier.cases.accessibilityHidden.make({hidden: true})
-									]),
+										modifiers: [
+											Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
+											Modifier.cases.accessibilityHidden.make({hidden: true})
+										],
+										...(failed && {tone: 'error'})
+									}),
 									id: item.id,
 									label: item.label,
-									mark: stateMark<never>(system, theme.scheme, item.state.tone, item.state.label),
-									name: item.title,
+									name: item.age,
 									opens: 'inside',
-									subtitle: item.age,
+									subtitle: String.isEmpty(item.detail) ? undefined : item.detail,
+									subtitleMono: true,
 									value: item.duration
 								},
 								el => screen.selection.select(el, 'buttonPress', item.id)
 							)
-						)
+						}),
+						{count: screen.runs.length}
 					)
 				]
 			}),
@@ -143,48 +154,32 @@ function spanDetails(
 	const cause = span.status === 'ok' ? undefined : spanFailureText(span, page.attributes)
 	const missing = Option.exists(AsyncResult.value(page.result), DiagnosticRead.isAnyOf(['Missing']))
 	return [
-		system
-			.Column<never>()
-			.key(`timing:${key}`)
-			.prop('alignment', 'leading')
-			.prop('spacing', 6)
-			.prop('modifiers', [NO_SEPARATOR])
-			.children(
-				Predicate.isNotUndefined(cause) &&
-					system
-						.Text<never>()
-						.prop('text', Array.join(Array.getSomes([cause.error, cause.detail]), ' · '))
-						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('footnote')}),
-							Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].error})
-						]),
-				system
-					.Text<never>()
-					.prop('text', `Start   +${milliseconds(Duration.toMillis(span.offsetMs))}`)
-					.prop('modifiers', [
-						Modifier.cases.font.make({textStyle: Option.some('caption')}),
-						Modifier.cases.monospacedDigit.make({}),
-						SECONDARY
-					])
-			),
-		AsyncResult.isInitial(page.result) && system.Progress<never>().key(`loading:${key}`),
+		// Why it failed, in the error's ink, then where it started on the trace's clock.
+		Predicate.isNotUndefined(cause) &&
+			fact<never>(system, theme, {
+				color: iphonePalettes[theme.scheme].error,
+				id: `cause:${key}`,
+				name: Option.getOrElse(cause.error, Function.constant(SPAN_STATES.failed.label)),
+				subtitle: Option.getOrUndefined(cause.detail),
+				wrap: true
+			}),
+		fact<never>(system, theme, {
+			id: `start:${key}`,
+			name: 'Start',
+			value: `+${milliseconds(Duration.toMillis(span.offsetMs))}`
+		}),
+		AsyncResult.isInitial(page.result) && placeholder<never>(system, `loading:${key}`),
 		missing &&
-			system
-				.Text<never>()
-				.key(`missing:${key}`)
-				.prop('text', 'This span is no longer available')
-				.prop('modifiers', [SECONDARY]),
+			fact<never>(system, theme, {
+				color: iphonePalettes[theme.scheme].ink2,
+				id: `missing:${key}`,
+				name: TRACE_WORDS.spanMissing
+			}),
 		...Array.map(fields, field => {
 			const id = `${key}:${field.id}`
 			const url = field.url
 			if (Predicate.isUndefined(url)) {
-				return fact<never>(system, theme, {
-					id,
-					mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: 'tag'}),
-					name: field.label,
-					subtitle: field.full,
-					wrap: true
-				})
+				return fact<never>(system, theme, {id, name: field.label, subtitle: field.full, subtitleMono: true, wrap: true})
 			}
 			return linkRow<never>(
 				system,
@@ -192,10 +187,10 @@ function spanDetails(
 				{
 					id,
 					label: `${field.label}, ${field.value}`,
-					mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: 'link'}),
 					name: field.label,
 					opens: 'outside',
 					subtitle: field.value,
+					subtitleMono: true,
 					wrap: true
 				},
 				el => screen.openLink(el, 'buttonPress', url)
@@ -211,64 +206,77 @@ function waterfall(screen: ScopeScreen, theme: Theme, ready: Ready) {
 		key: `${ready.traceId}:${ready.page}`,
 		rows: [
 			Array.isReadonlyArrayEmpty(ready.chart.rows)
-				? listMessage<never>(system, {symbol: 'list.bullet', title: 'No Spans Recorded'})
+				? listMessage<never>(system, {symbol: 'list.bullet', title: TRACE_WORDS.noSpans})
 				: section<never>(
 						system,
 						'waterfall',
 						'',
-						spanRows(screen, ready, theme.scheme, (span, page) => spanDetails(screen, theme, span, page))
+						spanRows(screen, ready, theme, (span, page) => spanDetails(screen, theme, span, page))
 					),
-			Array.isReadonlyArrayNonEmpty(entries) && section<never>(system, 'trace-logs', 'Trace logs', entries)
+			Array.isReadonlyArrayNonEmpty(entries) && section<never>(system, 'trace-logs', TRACE_WORDS.traceLogs, entries)
 		]
 	})
 }
 
-function historyRow(item: HistoryRow, theme: Theme, midpoint: string) {
+// An app or operation over the hour: its name on one line, what needs a look under it in the state's ink, and its runs on the shared axis under that, every chart as wide as the others.
+function historyRow(item: HistoryRow, theme: Theme) {
 	const palette = iphonePalettes[theme.scheme]
 	const state = STATE_INFO[item.state]
-	const name = system
-		.Stack<never>()
-		.prop('spacing', 6)
-		.prop('modifiers', [
-			Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-			...(theme.large
-				? []
-				: [Modifier.cases.frame.make({alignment: Option.some('leading'), width: Option.some(LABEL_WIDTH)})])
-		])
-		.children(
-			system
-				.Image<never>()
-				.prop('systemName', state.nativeSymbol)
-				.prop('modifiers', [Modifier.cases.foregroundStyle.make({style: palette[state.tone]})]),
-			system.Text<never>().prop('text', item.name)
-		)
-	const bars = historyPlot(durationPoints(item, palette), SLOTS, midpoint)
-	const modifiers = [
-		NO_SEPARATOR,
-		Modifier.cases.rowAnchor.make({key: item.id}),
-		Modifier.cases.tag.make({tag: item.id}),
-		Modifier.cases.contentShape.make({shape: 'rectangle'}),
-		Modifier.cases.accessibilityElement.make({children: 'ignore'}),
-		Modifier.cases.accessibilityLabel.make({label: item.label})
-	]
-	return theme.large
-		? system.Column<never>().key(item.id).prop('alignment', 'leading').prop('modifiers', modifiers).children(name, bars)
-		: system.Stack<never>().key(item.id).prop('spacing', 0).prop('modifiers', modifiers).children(name, bars)
+	const flagged = state.tone !== 'healthy' && state.tone !== 'inactive'
+	return row<never>(system, theme, {
+		figures: MirrorChart<never>({
+			down: [],
+			history: true,
+			readouts: [],
+			slots: SLOTS,
+			span: 'hour',
+			ticks: [],
+			up: durationPoints(item, palette)
+		}).prop('modifiers', [
+			Modifier.cases.frame.make({height: Option.some(42)}),
+			Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
+			Modifier.cases.accessibilityHidden.make({hidden: true})
+		]),
+		id: item.id,
+		label: item.label,
+		mark: String.startsWith(item.id, 'app:') ? appTile(system, theme.scheme, item.app) : undefined,
+		name: item.name,
+		subtitle: flagged ? state.label : undefined,
+		subtitleColor: flagged ? palette[state.tone] : undefined
+	})
 }
 
 function timeline(screen: ScopeScreen, theme: Theme) {
 	const rows: readonly HistoryRow[] = screen.history?.rows ?? []
 	const midpoint = screen.history?.midpoint ?? ''
-	const leading = theme.large ? 0 : LABEL_WIDTH
 	return list<never>(system, {
 		key: 'history',
 		rows: [
-			!screen.hour.live && screen.live(system.Button<never>().prop('label', 'Live'), 'buttonPress'),
+			// A replayed incident's hour, and the way back to the live one.
+			!screen.hour.live &&
+				fact<never>(system, theme, {
+					action: rowAction<never>(system, {disabled: false, label: TRACE_WORDS.live}, el =>
+						screen.live(el, 'buttonPress')
+					),
+					id: 'replay',
+					name: screen.hour.title ?? ''
+				}),
 			Array.isReadonlyArrayEmpty(rows)
-				? listMessage<never>(system, {symbol: 'list.bullet', title: 'No Runs This Hour'})
+				? listMessage<never>(system, {symbol: 'list.bullet', title: TRACE_WORDS.noRuns('1h')})
 				: section<never>(system, 'history', '', [
-						...Array.map(rows, item => historyRow(item, theme, midpoint)),
-						historyAxis(screen.history?.axis ?? [], leading, midpoint)
+						...Array.map(rows, item => historyRow(item, theme)),
+						// The hour's clock under every chart, once, and the duration the dashed midline marks.
+						system
+							.Column<never>()
+							.key('axis')
+							.prop('alignment', 'leading')
+							.prop('spacing', 4)
+							.prop('modifiers', [NO_SEPARATOR])
+							.children(
+								historyTicks(screen.history?.axis ?? []),
+								!String.isEmpty(midpoint) &&
+									system.Text<never>().prop('text', `Midline ${midpoint}`).prop('modifiers', [MONO_LINE, SECONDARY])
+							)
 					])
 		],
 		selection: {id: Option.none(), select: screen.chosen}
@@ -282,7 +290,7 @@ export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> 
 			place: screen.appPage ?? 'overview',
 			read: screen.hour.read,
 			subtitle: screen.hour.title,
-			title: Predicate.isUndefined(screen.appPage) ? 'All apps' : appTitle(screen.appPage)
+			title: Predicate.isUndefined(screen.appPage) ? ALL_APPS : appTitle(screen.appPage)
 		}
 	}
 	const heading = Option.getOrUndefined(screen.operationHeading)
@@ -291,7 +299,11 @@ export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> 
 		screen.tracePage &&
 		Option.isSome(screen.route.search.operation) &&
 		screen.selection.back(
-			system.Button<never>().prop('label', 'Traces').prop('systemImage', 'list.bullet'),
+			system
+				.Button<never>()
+				.prop('label', 'Runs')
+				.prop('systemImage', 'list.bullet')
+				.prop('modifiers', [...iconModifiers('Runs'), neutralTint]),
 			'buttonPress'
 		)
 	if (found.state === 'ready') {

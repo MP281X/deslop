@@ -27,7 +27,7 @@ export type ColumnOptions<M> = {
 	readonly content: (layout: ColumnLayout) => Leaf<M>
 	// A detail titled large, as a list is, when its title names all its rows, such as a series over its chapters.
 	readonly large?: boolean | undefined
-	// What the column lists, such as `Notes`: a failed read is then titled “Couldn’t Load Notes”, its problem the cause under it. Without one, the problem is the title.
+	// What the column lists, such as `notes`: a failed read is then titled “Couldn’t load notes”, its problem the cause under it. Without one, the problem is the title.
 	readonly notice?: string | undefined
 	readonly noun?: string | undefined
 	// What the column shows under whose account, such as `github:5:chapters:one-piece`. A split mounted in this one's place, such as after OPM's reader, resumes the column only at the same place; a title can repeat across items and accounts. Without one, the column opens at its top.
@@ -91,7 +91,7 @@ function column<M>(
 			unavailable<M>(ui, {
 				...(Predicate.isUndefined(pane.noun)
 					? {title: failed.message}
-					: {cause: failed.message, title: `Couldn’t Load ${pane.noun}`}),
+					: {cause: failed.message, title: `Couldn’t load ${pane.noun}`}),
 				retry: failed.retry ? place.retry : undefined,
 				symbol: 'exclamationmark.triangle'
 			}),

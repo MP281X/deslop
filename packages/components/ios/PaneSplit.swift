@@ -160,6 +160,7 @@ struct RowAnchor: ViewModifier, Record {
 }
 
 // Each stop draws to its own edges, so a wrapping label lengthens the line between stops.
+// The route is drawn in the label inks: colour on a timeline belongs to state, which its rows carry.
 struct TimelineMark: ViewModifier, Record {
   @Field var inset: Double = 0
   @Field var first = false
@@ -182,10 +183,10 @@ struct TimelineMark: ViewModifier, Record {
             line.move(to: CGPoint(x: inset, y: middle + gap))
             line.addLine(to: CGPoint(x: inset, y: size.height))
           }
-          context.stroke(line, with: .color(Color(uiColor: .systemBlue)), lineWidth: 1.5)
+          context.stroke(line, with: .color(Color(uiColor: .tertiaryLabel)), lineWidth: 1.5)
           if stop {
             let ring = CGRect(x: inset - gap, y: middle - gap, width: 2 * gap, height: 2 * gap)
-            context.stroke(Path(ellipseIn: ring), with: .color(Color(uiColor: .systemBlue)), lineWidth: 2)
+            context.stroke(Path(ellipseIn: ring), with: .color(Color(uiColor: .label)), lineWidth: 2)
           }
         }
         .accessibilityHidden(true)
