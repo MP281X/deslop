@@ -119,7 +119,9 @@ const WORDING_SYNTAX = [
 const SENTENCE_CASE_SYNTAX = {
 	message:
 		'Word a title in sentence case, as the web and every shared word do: “Couldn’t load notes”, with only its first word and names capitalised.',
-	selector: ':matches(Literal[value=/Couldn’t [A-Z][a-z]/u], TemplateElement[value.raw=/Couldn’t [A-Z][a-z]/u])'
+	// The words a state's title starts with, then a capitalised word, such as `Loading Chapter 3` or `Access Denied`; an HTTP status's own reason phrase, `'404': 'Not Found'`, names the code.
+	selector:
+		':matches(Literal[value=/^(?:Access|Couldn[’\\u0027]t|Loading|No|Not|Nothing|Opening|Removing|Saving|Session|Unavailable) [A-Z][a-z]/u], TemplateElement:first-child[value.raw=/^(?:Access|Couldn[’\\u0027]t|Loading|No|Not|Nothing|Opening|Removing|Saving|Session|Unavailable) [A-Z][a-z]/u], TemplateElement[value.raw=/Couldn[’\\u0027]t [A-Z][a-z]/u], Literal[value=/Couldn[’\\u0027]t [A-Z][a-z]/u]):not(Property[key.value=/^\\d+$/u] > Literal)'
 }
 
 const ACCOUNT_SYNTAX = {

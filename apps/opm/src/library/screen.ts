@@ -52,7 +52,7 @@ export const CONTINUE_READING = 'Continue reading'
 export const CHAPTERS_FAILED = 'Couldn’t load chapters'
 export const NO_CHAPTERS = noneYetOf('chapters')
 export function loadingChapter(number: number) {
-	return `Loading Chapter ${number}`
+	return `Loading chapter ${number}`
 }
 export function unloaded(title: string) {
 	return `Couldn’t load ${title}`
