@@ -1,0 +1,227 @@
+/* The detail: blocks parted by hairlines, each under a quiet label, with facts, readouts and prose on the gutter. */
+.ui-block {
+	box-sizing: border-box;
+	min-width: 0;
+	padding: var(--gutter);
+	border-bottom: 1px solid var(--line);
+}
+
+.ui-block:last-child {
+	border-bottom: 0;
+}
+
+/* A block of rows or a table runs to the column's edges; its label keeps the gutter. */
+.ui-block[data-flush] {
+	padding: 0;
+}
+
+.ui-block[data-flush] > .ui-block-label {
+	margin: 0;
+	padding: var(--gutter) var(--gutter) 8px;
+}
+
+.ui-block-label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 20px;
+	margin: 0 0 8px;
+	color: var(--faint);
+	font: 400 12px/16px var(--font);
+}
+
+.ui-block-label > :last-child:not(:first-child, .ui-count) {
+	margin-inline-start: auto;
+}
+
+/* Facts: each label in its column and its value beside it. */
+.ui-facts {
+	display: grid;
+	grid-template-columns: minmax(88px, max-content) minmax(0, 1fr);
+	gap: 4px 16px;
+	margin: 0;
+}
+
+.ui-facts > dt {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--faint);
+}
+
+.ui-facts > dd {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 8px;
+	min-width: 0;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+/* A readout: the figure at 24 px with its context beside it. */
+.ui-readout {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 8px;
+	min-width: 0;
+}
+
+.ui-readout > b {
+	color: var(--fg);
+	font: 500 24px/28px var(--font);
+	letter-spacing: -0.02em;
+}
+
+.ui-readout > b > i {
+	margin-inline-start: 4px;
+	color: var(--faint);
+	font: 400 13px/20px var(--font);
+	font-style: normal;
+	letter-spacing: 0;
+}
+
+.ui-readout > b[data-tone='error'] {
+	color: color-mix(in srgb, var(--error), var(--ink) var(--tone-ink));
+}
+.ui-readout > b[data-tone='warning'] {
+	color: color-mix(in srgb, var(--warning), var(--ink) var(--tone-ink));
+}
+.ui-readout > b[data-tone='healthy'] {
+	color: color-mix(in srgb, var(--healthy), var(--ink) var(--tone-ink));
+}
+
+/* Several readouts side by side, each under its label. */
+.ui-readouts {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
+	gap: 16px;
+}
+
+.ui-readouts > div {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.ui-readouts small {
+	color: var(--faint);
+	font: 400 12px/16px var(--font);
+}
+
+/* Prose an item carries, such as a saved article, set for reading. */
+.ui-prose {
+	max-width: 72ch;
+	color: var(--fg);
+	overflow-wrap: anywhere;
+}
+
+.ui-prose :is(h1, h2, h3, h4) {
+	margin: 24px 0 8px;
+	font: 600 13px/20px var(--font);
+}
+
+.ui-prose :is(p, ul, ol, blockquote, pre, figure) {
+	margin: 0 0 12px;
+}
+
+.ui-prose :is(ul, ol) {
+	padding-inline-start: 24px;
+}
+
+.ui-prose blockquote {
+	padding-inline-start: 12px;
+	border-left: 2px solid var(--line);
+	color: var(--muted);
+}
+
+.ui-prose pre,
+.ui-code {
+	padding: 8px 12px;
+	background: var(--fill);
+	font: 400 12px/16px var(--font);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+/* A link inside prose, facts or a timeline's stop reads as the text it sits in, underlined. */
+.ui-prose a,
+.ui-facts a,
+.ui-stop-body a {
+	color: inherit;
+	text-decoration-color: var(--faint);
+	text-underline-offset: 4px;
+}
+
+.ui-prose img {
+	max-width: 100%;
+	height: auto;
+}
+
+.ui-prose :first-child {
+	margin-block-start: 0;
+}
+
+/* A line of chips or links that wraps as it needs. */
+.ui-wrap {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	min-width: 0;
+}
+
+/* Items stacked on the 4 px grid, such as a form's fields or a block's lines. */
+.ui-stack {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+}
+
+/* A detail without a selection, centred in its column. */
+.ui-placeholder {
+	display: grid;
+	place-items: center;
+	box-sizing: border-box;
+	min-height: 100%;
+	padding: 24px var(--gutter);
+	color: var(--faint);
+	font: 400 12px/16px var(--font);
+	text-align: center;
+}
+
+/* A picture that fills the detail, such as a ticket, centred and scaled to fit; a press zooms it to its own size. */
+.ui-preview {
+	display: grid;
+	place-items: center;
+	box-sizing: border-box;
+	min-height: 100%;
+	padding: var(--gutter);
+	background: var(--canvas);
+	overflow: auto;
+}
+
+.ui-preview > :is(img, iframe, embed, object) {
+	display: block;
+	max-width: 100%;
+	max-height: calc(100dvh - var(--bar) - 2 * var(--gutter));
+	border: 0;
+	background: var(--panel);
+}
+
+.ui-preview > :is(iframe, embed, object) {
+	width: 100%;
+	height: calc(100dvh - var(--bar) - 2 * var(--gutter));
+}
+
+.ui-preview[data-zoomed] {
+	place-items: start;
+}
+
+.ui-preview[data-zoomed] > img {
+	max-width: none;
+	max-height: none;
+}

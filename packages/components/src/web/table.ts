@@ -1,0 +1,208 @@
+import {Array, Option, Predicate, String, Struct, pipe} from 'effect'
+
+import type {View} from 'effect/ui'
+import type {Html} from 'effect/ui/html'
+
+import {RoveRows} from './focus.ts'
+import {RowLink} from './menu.ts'
+
+import {countFormat} from '#src/shared/format.ts'
+import type {Tone} from '#src/shared/tokens.ts'
+
+// One column: its header, its track, such as `minmax(0, 1fr)` for the name or `96px` for a figure, and whether a narrow column drops it.
+export type ColumnOptions = {
+	// Its figures end on the right edge, as numbers do.
+	readonly end?: boolean | undefined
+	readonly label: string
+	readonly optional?: boolean | undefined
+	readonly width: string
+}
+
+// Where a row leads: its item's address, which a plain click opens in place through `open`.
+export type Target<M> = {
+	readonly href: string
+	readonly open: (link: ReturnType<typeof RowLink<M>>) => ReturnType<typeof RowLink<M>>
+}
+
+// Rows the arrow keys move through with one Tab stop.
+export function Rows<M>(h: Html.H<M>, options: {readonly label?: string | undefined} = {}) {
+	return h.div.class('ui-rows').attrs({'aria-label': options.label, role: 'list'}).onMount(RoveRows({}))
+}
+
+function tracks(columns: readonly ColumnOptions[]) {
+	return pipe(columns, Array.map(Struct.get('width')), Array.join(' '))
+}
+
+// The column table: the header line, then the rows, or groups of rows under their names.
+export function Table<M>(
+	h: Html.H<M>,
+	options: {
+		readonly columns: readonly ColumnOptions[]
+		readonly groups?: readonly View.Input<M>[]
+		// Controls in place of the header's labels, one per column, such as sort buttons.
+		readonly head?: readonly View.Input<M>[]
+		// No header line, for a table whose rows say what they are.
+		readonly headless?: boolean
+		readonly key: string
+		readonly label?: string
+		readonly rows?: View.Input<M>
+	}
+) {
+	const narrow = Array.filter(options.columns, column => column.optional !== true)
+	return h.div
+		.key(options.key)
+		.class('ui-table')
+		.style({
+			'--columns': tracks(options.columns),
+			'--narrow': narrow.length === options.columns.length ? undefined : tracks(narrow)
+		})
+		.children(
+			options.headless !== true &&
+				h.div
+					.key('head')
+					.class('ui-tr')
+					.attrs({'aria-hidden': Predicate.isUndefined(options.head) ? 'true' : undefined, 'data-head': ''})
+					.children(
+						Array.map(options.columns, (column, index) =>
+							h.span
+								.key(`${index}`)
+								.class('ui-cell')
+								.attrs({
+									'data-align': column.end === true ? 'end' : undefined,
+									'data-optional': column.optional === true ? '' : undefined
+								})
+								.children(options.head?.[index] ?? column.label)
+						)
+					),
+			Predicate.isNotUndefined(options.rows) && Rows(h, {label: options.label}).key('rows').children(options.rows),
+			...(options.groups ?? [])
+		)
+}
+
+// Rows under their group's name and count, and at its end what holds for all of them, such as All passing.
+export function TableGroup<M>(
+	h: Html.H<M>,
+	options: {
+		readonly count?: number | undefined
+		readonly key: string
+		readonly rows: View.Input<M>
+		readonly title: string
+		readonly trailing?: View.Input<M>
+	}
+) {
+	return h.div
+		.key(options.key)
+		.class('ui-rowgroup')
+		.children(
+			h.div
+				.class('ui-group')
+				.children(
+					h.span.children(options.title),
+					Predicate.isNotUndefined(options.count) &&
+						h.span.class('ui-count').children(countFormat.format(options.count)),
+					Predicate.isNotUndefined(options.trailing) && h.span.children(options.trailing)
+				),
+			Rows(h, {label: options.title}).children(options.rows)
+		)
+}
+
+// A row: its cells, one per column, dimmed while a write on it runs; `wrap` lets a sentence, such as a log line, take the lines it needs.
+export function TableRow<M>(
+	h: Html.H<M>,
+	options: {readonly busy?: boolean | undefined; readonly key: string; readonly wrap?: boolean | undefined}
+) {
+	return h.div
+		.key(options.key)
+		.class('ui-tr')
+		.attrs({
+			'aria-busy': options.busy === true ? 'true' : undefined,
+			'data-wrap': options.wrap === true ? '' : undefined,
+			role: 'listitem'
+		})
+}
+
+// A cell of `column`; the row's name cell is `name`, in the text's full weight.
+export function Cell<M>(
+	h: Html.H<M>,
+	column: ColumnOptions,
+	options: {readonly code?: boolean | undefined; readonly name?: boolean | undefined} = {}
+) {
+	return h.span
+		.class('ui-cell')
+		.attrs({
+			'data-align': column.end === true ? 'end' : undefined,
+			'data-code': options.code === true ? '' : undefined,
+			'data-name': options.name === true ? '' : undefined,
+			'data-optional': column.optional === true ? '' : undefined
+		})
+}
+
+// The row's link to its item, inside the name cell; it covers the row, so the whole row opens the item while a cell's own action stays separate.
+export function RowTarget<M>(
+	h: Html.H<M>,
+	target: Target<M>,
+	options: {readonly current?: boolean | undefined; readonly label?: string | undefined} = {}
+) {
+	return target.open(
+		RowLink(h, Option.some(target.href))
+			.class('ui-tr-link')
+			.attrs({
+				'aria-current': options.current === true ? 'true' : undefined,
+				'aria-label': options.label,
+				'data-row-link': ''
+			})
+	)
+}
+
+// The row's link to a page elsewhere, which the browser opens in a new tab.
+export function RowExternal<M>(h: Html.H<M>, options: {readonly href: string; readonly label?: string | undefined}) {
+	return h.a
+		.class('ui-tr-link')
+		.attrs({'aria-label': options.label, 'data-row-link': '', href: options.href, rel: 'noreferrer', target: '_blank'})
+}
+
+// A row that opens what it holds in place, such as its processes, instead of leading anywhere; the caller wires the press.
+export function RowToggle<M>(h: Html.H<M>, options: {readonly label?: string | undefined; readonly open: boolean}) {
+	return h.button
+		.class('ui-tr-link')
+		.attrs({
+			'aria-expanded': options.open ? 'true' : 'false',
+			'aria-label': options.label,
+			'data-row-link': '',
+			type: 'button'
+		})
+}
+
+// A row that does one thing when pressed, such as an MCP App's row opening its item's view; the caller wires the press.
+export function RowButton<M>(h: Html.H<M>, options: {readonly label?: string | undefined} = {}) {
+	return h.button.class('ui-tr-link').attrs({'aria-label': options.label, 'data-row-link': '', type: 'button'})
+}
+
+// What opens under a row, across every column.
+export function RowMore<M>(h: Html.H<M>, key: string) {
+	return h.div.key(key).class('ui-tr-more')
+}
+
+export type TextOptions = {
+	// The whole identifier, for hover, selection and copy, where `text` shows its start.
+	readonly full?: string | undefined
+	readonly text: string
+	readonly tone?: Tone | undefined
+}
+
+// A name or value on one line that ellipsises with the whole of it on hover; a shortened identifier keeps the rest for selection and copy.
+export function Text<M>(h: Html.H<M>, options: TextOptions) {
+	const full = options.full ?? options.text
+	return h.span
+		.attrs({'data-tone': options.tone, title: full})
+		.children(
+			full === options.text || !String.startsWith(full, options.text)
+				? options.text
+				: [options.text, h.span.class('ui-hidden').children(String.slice(full, options.text.length))]
+		)
+}
+
+// The quiet words after a name, such as where it runs.
+export function Meta<M>(h: Html.H<M>, text: string) {
+	return h.span.class('ui-meta').attr('title', text).children(text)
+}

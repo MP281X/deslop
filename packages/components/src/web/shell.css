@@ -1,0 +1,293 @@
+/* The shell: one full-bleed surface split by hairlines into sidebar · list · detail. Every column's header is one 48 px bar on one line. Folded, one column shows at a time and the detail is pushed over the list; the list and the detail stay mounted so a fold keeps their scroll, focus and pending work. */
+.ui-shell {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	box-sizing: border-box;
+	/* The root pads the viewport by its safe areas. */
+	height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+	overflow: hidden;
+	background: var(--panel);
+	color: var(--fg);
+	font: 400 13px/20px var(--font);
+	font-variant-numeric: tabular-nums;
+}
+
+.ui-shell:not([data-open]) > [data-pane='detail'],
+.ui-shell[data-open] > [data-pane='list'] {
+	display: none;
+}
+
+/* A column: its header bar, then what scrolls under it. */
+.ui-pane {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	container: pane / inline-size;
+}
+
+.ui-head {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	box-sizing: border-box;
+	height: var(--bar);
+	padding: 0 8px 0 var(--gutter);
+	border-bottom: 1px solid var(--line);
+	white-space: nowrap;
+}
+
+.ui-head > :is(h1, h2) {
+	flex: 0 1 auto;
+	min-width: 0;
+	margin: 0;
+	overflow: hidden;
+	color: var(--fg);
+	font: 600 13px/20px var(--font);
+	text-overflow: ellipsis;
+}
+
+.ui-head > :is(h1, h2):focus-visible {
+	outline-offset: 2px;
+}
+
+.ui-head > .ui-subtitle {
+	flex: 0 1000 auto;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--faint);
+	font: 400 12px/16px var(--font);
+	text-overflow: ellipsis;
+}
+
+/* Whatever follows the spacer sits at the bar's end, where the primary action is last. */
+.ui-head > .ui-end {
+	flex: 1 0 0;
+}
+
+.ui-pane-body {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior-y: contain;
+}
+
+/* The title opens the app's pages where the sidebar is out of sight. */
+.ui-switch {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	max-width: 100%;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.ui-switch > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.ui-switch > .ui-icon {
+	color: var(--faint);
+}
+
+/* Folded, the detail leads back to where it was opened from. */
+.ui-back {
+	margin-inline-start: -8px;
+}
+
+/* The sidebar: the app's mark and pages on the canvas. Out of sight it opens as a drawer from the title. */
+.ui-sidebar {
+	box-sizing: border-box;
+	flex-direction: column;
+	background: var(--canvas);
+	color: var(--fg);
+}
+
+.ui-sidebar:popover-open {
+	display: flex;
+	width: min(var(--sidebar), 100dvw - 48px);
+	height: 100dvh;
+	max-height: none;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-right: 1px solid var(--line);
+	inset: 0 auto 0 0;
+	overflow-y: auto;
+}
+
+.ui-sidebar::backdrop {
+	background: var(--scrim);
+}
+
+.ui-sidebar > .ui-head {
+	border-bottom-color: transparent;
+}
+
+.ui-sidebar-body {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	padding: 0 8px 8px;
+}
+
+/* The pages after a label, such as the machine's, sit apart at the foot when they are the last group. */
+.ui-sidebar-foot {
+	margin-top: auto;
+}
+
+.ui-nav {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	box-sizing: border-box;
+	min-width: 0;
+	height: var(--control);
+	padding: 0 8px;
+	color: var(--muted);
+	font: 500 13px/20px var(--font);
+	text-decoration: none;
+}
+
+.ui-nav > span:not(.ui-icon, .ui-meter, .ui-count) {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ui-nav > .ui-icon {
+	color: var(--faint);
+}
+
+.ui-nav[aria-current='page'] {
+	background: var(--press);
+	color: var(--fg);
+}
+
+.ui-nav[aria-current='page'] > .ui-icon {
+	color: var(--fg);
+}
+
+@media (hover: hover) {
+	.ui-nav:not([aria-current='page']):hover {
+		background: var(--fill);
+		color: var(--fg);
+	}
+}
+
+.ui-nav > .ui-count {
+	flex: none;
+	font-size: 12px;
+}
+
+.ui-nav > .ui-meter {
+	width: 32px;
+}
+
+.ui-nav-label {
+	padding: 16px 8px 4px;
+	color: var(--faint);
+	font: 400 12px/16px var(--font);
+}
+
+/* Beside the list where it has room: the detail as a 360 px inspector, or the wide reading column with the list at 360 px. */
+@media (width >= 640px) {
+	.ui-shell:is([data-open], [data-beside]) {
+		grid-template-columns: minmax(0, 1fr) min(var(--detail), 50%);
+	}
+	.ui-shell:is([data-open], [data-beside])[data-detail='wide'] {
+		grid-template-columns: min(var(--detail), 45%) minmax(0, 1fr);
+	}
+	.ui-shell[data-open] > [data-pane='list'],
+	.ui-shell[data-beside] > [data-pane='detail'] {
+		display: flex;
+	}
+	.ui-shell > [data-pane='detail'] {
+		border-left: 1px solid var(--line);
+	}
+	.ui-shell .ui-back {
+		display: none;
+	}
+}
+
+/* The sidebar takes its own column once the list and the detail both fit beside it. */
+@media (width >= 1100px) {
+	.ui-shell:has(> .ui-sidebar) {
+		grid-template-columns: var(--sidebar) minmax(0, 1fr);
+	}
+	.ui-shell:has(> .ui-sidebar):is([data-open], [data-beside]) {
+		grid-template-columns: var(--sidebar) minmax(0, 1fr) var(--detail);
+	}
+	.ui-shell:has(> .ui-sidebar):is([data-open], [data-beside])[data-detail='wide'] {
+		grid-template-columns: var(--sidebar) var(--detail) minmax(0, 1fr);
+	}
+	.ui-shell > .ui-sidebar {
+		position: static;
+		display: flex;
+		width: auto;
+		height: auto;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		border-right: 1px solid var(--line);
+		inset: auto;
+		overflow-y: auto;
+	}
+	.ui-shell:has(> .ui-sidebar) .ui-switch {
+		pointer-events: none;
+	}
+	.ui-shell:has(> .ui-sidebar) .ui-switch > .ui-icon {
+		display: none;
+	}
+}
+
+/* A read that failed again since the column drew: a mark in its bar that opens why. */
+.ui-head-notice {
+	display: flex;
+}
+
+.ui-head-notice > button {
+	display: grid;
+	place-items: center;
+	width: var(--control);
+	height: var(--control);
+	padding: 0;
+	border: 0;
+	background: none;
+	cursor: pointer;
+}
+
+.ui-head-notice > button::after {
+	content: '';
+	width: 6px;
+	height: 6px;
+	background: var(--error);
+}
+
+.ui-head-notice > [popover] {
+	box-sizing: border-box;
+	max-width: min(320px, 80vw);
+	margin: 0;
+	padding: 8px 12px;
+	border: 1px solid var(--line);
+	inset: calc(var(--bar) + 4px) auto auto var(--gutter);
+	background: var(--raised);
+	color: var(--fg);
+	font: 400 12px/16px var(--font);
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+/* A page that is all one picture, such as a reader, fills the shell without columns. */
+.ui-shell[data-bare] {
+	display: flex;
+}

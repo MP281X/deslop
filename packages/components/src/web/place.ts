@@ -7,29 +7,16 @@ import {watch} from './layout.ts'
 import {ROW_OPEN} from './menu.ts'
 
 import {reportDetailPane} from '#src/shared/panes.ts'
-import {row, stack, visuallyHidden} from '#src/web/styles.ts'
 
 // Rows standing where a read's rows will land, at their height. They invent no header, mark or value, and appear only after 300 ms, so an answer that lands sooner replaces nothing that was drawn.
 export function bones<M>(h: Html.H<M>, key: string, rows: number) {
 	return h.div
 		.key(key)
-		.style({...stack, animation: '1ms linear 300ms backwards split-wait'})
+		.class('ui-bones')
 		.attr('role', 'status')
 		.children(
-			h.span.key('label').style(visuallyHidden).children('Loading'),
-			Array.makeBy(rows, index =>
-				h.span
-					.key(String.String(index))
-					.class('split-bone')
-					.style({
-						...row,
-						borderBlockEnd: '1px solid var(--hairline)',
-						boxSizing: 'border-box',
-						minHeight: '37px',
-						paddingInline: '12px'
-					})
-					.attr('aria-hidden', 'true')
-			)
+			h.span.key('label').class('ui-hidden').children('Loading'),
+			Array.makeBy(rows, index => h.span.key(String.String(index)).class('ui-bone').attr('aria-hidden', 'true'))
 		)
 }
 
@@ -37,9 +24,10 @@ export function bones<M>(h: Html.H<M>, key: string, rows: number) {
 export function loadingPane<M>(h: Html.H<M>) {
 	return h.div
 		.key('loading')
-		.class('split-state')
-		.attrs({'aria-label': 'Loading', role: 'status'})
-		.children(h.span.class('split-spinner'))
+		.class('ui-pane-body')
+		.children(
+			h.div.class('ui-empty').attrs({'aria-label': 'Loading', role: 'status'}).children(h.span.class('ui-spinner'))
+		)
 }
 
 // While the detail column is drawn, beside the list or alone, the runtime hears the detail pane shown, so its reads load before a tap.

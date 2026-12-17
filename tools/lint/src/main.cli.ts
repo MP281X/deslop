@@ -11,6 +11,12 @@ import {checkManifests} from '#manifests.ts'
 
 import {stylesheetFindings} from '#lib/design-scale.ts'
 
+// The one token sheet, where every colour is declared.
+const TOKENS = 'packages/components/src/web/tokens.css'
+
+// Portfolio is a public document with its own layout: its sheets keep to the shared tokens, fonts and icons.
+const CREATIVE = ['portfolio']
+
 function nativePlacement(relative: string, name: string) {
 	const module = `src/modules/${name}-native/`
 	if (
@@ -147,16 +153,28 @@ const checkAgentText = Effect.gen(function* () {
 	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
 })
 
-// Every stylesheet's sizes, weights, radii and spacing sit on the design scale; a stylesheet a module writes is checked by the design-scale rule.
+// Why a stylesheet may not exist: an app's look is the primitives', so a sheet named for an app restyles them.
+function appStylesheet(file: string, apps: readonly string[]) {
+	const name = Option.getOrUndefined(String.match(file, /^packages\/components\/src\/web\/(?<name>[a-z]+)[^/]*\.css$/u))
+		?.groups?.['name']
+	if (Predicate.isUndefined(name) || !Array.contains(apps, name) || Array.contains(CREATIVE, name)) return undefined
+	return `${file}: an app stylesheet restyles the primitives. Compose them from @deslop/components/web, and add a missing one to the system there.`
+}
+
+// Every stylesheet's sizes, weights, radii, spacing and colours sit on the design scale and the tokens, and no app has its own; a stylesheet a module writes is checked by the design-scale rule.
 const checkStyles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
+	const apps = Array.map(yield* workspaceFiles('apps/*/package.json'), file => String.split(file, '/')[1] ?? '')
 	const findings = yield* pipe(
 		yield* workspaceFiles('packages/*/src/**/*.css', 'tools/create/**/*.css'),
 		Effect.forEach(
 			Effect.fnUntraced(function* (file) {
-				if (!(yield* fs.exists(file))) return []
+				if (file === TOKENS || !(yield* fs.exists(file))) return []
 				const css = yield* fs.readFileString(file)
-				return Array.map(stylesheetFindings(css), finding => `${file}:${finding.line}: ${finding.message}`)
+				return [
+					...Option.toArray(Option.fromUndefinedOr(appStylesheet(file, apps))),
+					...Array.map(stylesheetFindings(css), finding => `${file}:${finding.line}: ${finding.message}`)
+				]
 			}),
 			{concurrency: 1}
 		),

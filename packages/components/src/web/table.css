@@ -1,0 +1,232 @@
+/* The column table: a 32 px header line over 40 px rows whose cells align in columns, the first column on the gutter so headings, names and detail text share one edge. A row opens its item; the open item's row is tinted. */
+.ui-table {
+	display: grid;
+	grid-template-columns: var(--columns);
+	align-content: start;
+	min-width: 0;
+}
+
+.ui-rows,
+.ui-rowgroup {
+	display: contents;
+}
+
+/* A value in a state's colour, such as a failing count. */
+.ui-tr [data-tone='error'] {
+	color: color-mix(in srgb, var(--error), var(--ink) var(--tone-ink));
+}
+.ui-tr [data-tone='warning'] {
+	color: color-mix(in srgb, var(--warning), var(--ink) var(--tone-ink));
+}
+.ui-tr [data-tone='healthy'] {
+	color: color-mix(in srgb, var(--healthy), var(--ink) var(--tone-ink));
+}
+.ui-tr [data-tone='progress'] {
+	color: color-mix(in srgb, var(--progress), var(--ink) var(--tone-ink));
+}
+
+.ui-tr {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+	align-items: center;
+	column-gap: 16px;
+	box-sizing: border-box;
+	min-width: 0;
+	min-height: var(--row);
+	padding: 0 var(--gutter);
+	border-bottom: 1px solid var(--line);
+	position: relative;
+	white-space: nowrap;
+}
+
+/* The row's link names its item and covers the whole row, so the row opens it while any action in a cell stays its own control. */
+.ui-tr-link {
+	min-width: 0;
+	overflow: hidden;
+	color: inherit;
+	text-decoration: none;
+	text-overflow: ellipsis;
+}
+
+.ui-tr-link::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+}
+
+button.ui-tr-link {
+	padding: 0;
+	border: 0;
+	background: none;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+
+.ui-tr:has(.ui-tr-link:focus-visible) {
+	outline: 2px solid var(--ink);
+	outline-offset: -2px;
+}
+
+.ui-tr-link:focus-visible {
+	outline: none;
+}
+
+/* A row's disclosure, such as its processes: the summary in the row's quiet words, the content across the whole row beneath its cells. */
+.ui-tr > details {
+	grid-column: 1 / -1;
+	padding-bottom: 8px;
+	white-space: normal;
+}
+
+.ui-tr > details > summary {
+	color: var(--muted);
+	font: 400 12px/16px var(--font);
+	cursor: pointer;
+}
+
+.ui-tr[data-head] {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	min-height: var(--control);
+	background: var(--panel);
+	color: var(--faint);
+	font: 400 12px/16px var(--font);
+}
+
+.ui-tr[data-head] button {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.ui-tr[data-head] button[aria-sort]:not([aria-sort='none']) {
+	color: var(--fg);
+}
+
+.ui-tr:has(.ui-tr-link:is([aria-current='true'], [aria-current='page'], [aria-expanded='true'])) {
+	background: var(--selected);
+}
+
+@media (hover: hover) {
+	.ui-tr:has(.ui-tr-link:hover):not(:has(.ui-tr-link[aria-current='true'])) {
+		background: var(--fill);
+	}
+}
+
+.ui-tr[aria-busy='true'] {
+	opacity: 0.6;
+}
+
+/* A row that has more to say: its content wraps onto the lines it needs instead of ellipsising. */
+.ui-tr[data-wrap] {
+	padding-block: 8px;
+	white-space: normal;
+}
+
+.ui-cell {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.ui-cell > span:not(.ui-chip, .ui-icon, .ui-mark, .ui-meter, .ui-kbd) {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.ui-cell[data-name] {
+	color: var(--fg);
+	font-weight: 500;
+}
+
+.ui-cell[data-name] > .ui-meta {
+	flex: 0 1000 auto;
+}
+
+.ui-cell[data-align='end'] {
+	justify-content: flex-end;
+	color: var(--muted);
+	font-size: 12px;
+	text-align: right;
+}
+
+.ui-cell[data-code] {
+	font-weight: 400;
+}
+
+.ui-meta {
+	color: var(--faint);
+	font: 400 12px/16px var(--font);
+}
+
+.ui-tr[data-wrap] .ui-cell {
+	flex-wrap: wrap;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+/* Rows under a group's name and count. */
+.ui-group {
+	display: flex;
+	grid-column: 1 / -1;
+	align-items: center;
+	gap: 8px;
+	box-sizing: border-box;
+	min-height: var(--control);
+	padding: 0 var(--gutter);
+	border-bottom: 1px solid var(--line);
+	color: var(--faint);
+	font: 400 12px/16px var(--font);
+}
+
+.ui-group > :last-child:not(:first-child) {
+	margin-inline-start: auto;
+}
+
+button.ui-group {
+	width: 100%;
+	border-inline: 0;
+	border-top: 0;
+	background: none;
+	text-align: start;
+	cursor: pointer;
+}
+
+/* What opens under a row, such as its processes or its activity, across every column. */
+.ui-tr-more {
+	grid-column: 1 / -1;
+	box-sizing: border-box;
+	min-width: 0;
+	padding: 8px var(--gutter) 16px;
+	border-bottom: 1px solid var(--line);
+}
+
+/* A narrow column keeps the name and the columns marked essential. */
+@container pane (width < 480px) {
+	.ui-table {
+		grid-template-columns: var(--narrow, var(--columns));
+	}
+	.ui-table [data-optional] {
+		display: none;
+	}
+}
+
+/* An action inside a row stays above the row's own link. */
+.ui-cell > :is(button, a, label):not(.ui-tr-link) {
+	position: relative;
+	z-index: 1;
+}

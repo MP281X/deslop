@@ -8,10 +8,7 @@ import {build} from 'vite-plus'
 import type {Plugin, PluginOption} from 'vite-plus'
 import {build as pack} from 'vite-plus/pack'
 
-import {designVariables, webPalettes} from '@deslop/components/tokens'
 import {offlineWorker} from '@deslop/runtime/web/offline'
-
-const HOUSE = 'html[data-design="house"]'
 
 const ICON_LINKS = [
 	'<link rel="icon" href="/src/web/icon.svg" />',
@@ -54,6 +51,7 @@ function escaped(value: string) {
 function houseHead(web: Web) {
 	return [
 		'<meta charset="UTF-8" />',
+		'<meta name="color-scheme" content="light dark" />',
 		`<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover${
 			Option.contains(web.interactiveWidget, 'default') ? '' : ', interactive-widget=resizes-content'
 		}" />`,
@@ -70,16 +68,9 @@ function frameOf(web: Web) {
 	return {
 		head: houseHead(web),
 		html: '<html data-design="house" lang="en">',
-		root: `<div id="root"></div><div class="design-startup" role="status" aria-label="Loading ${escaped(web.title)}"></div>`
+		root: `<div id="root"></div><div class="ui-startup" role="status" aria-label="Loading ${escaped(web.title)}"></div>`
 	}
 }
-
-const FIRST_PAINT = `${HOUSE}{${pipe(
-	designVariables('dark'),
-	Array.map(entry => `${entry[0]}:${entry[1]}`),
-	Array.join(';')
-)};color-scheme:dark;background:var(--canvas);color:var(--ink)}
-${HOUSE} body{margin:0}`
 
 class WebBuildError extends Schema.TaggedError<WebBuildError, {readonly brand: unique symbol}>()('WebBuildError', {
 	cause: Schema.Defect(),
@@ -103,9 +94,8 @@ ${frame.html}
 `
 	const icon = yield* fs.readFile('src/web/apple-touch-icon.png')
 	const fontLicense = yield* fs.readFile('../../packages/components/src/web/fonts/OFL.txt')
-	const license = Option.contains(web.document, 'profile')
-		? Option.some(yield* fs.readFile('src/profile/phosphor-license.txt'))
-		: Option.none()
+	// Every web page draws Phosphor's icons, so each ships its licence.
+	const iconLicense = yield* fs.readFile('../../packages/components/node_modules/@phosphor-icons/core/LICENSE')
 	const indexPath = path.resolve('index.html')
 	const plugins = Option.contains(web.document, 'profile')
 		? (yield* Effect.tryPromise<{profilePlugins: PluginOption[]}, WebBuildError>({
@@ -117,9 +107,7 @@ ${frame.html}
 		buildStart() {
 			this.emitFile({fileName: 'OFL.txt', source: fontLicense, type: 'asset'})
 			this.emitFile({fileName: 'apple-touch-icon.png', source: icon, type: 'asset'})
-			for (const source of Option.toArray(license)) {
-				this.emitFile({fileName: 'phosphor-license.txt', source, type: 'asset'})
-			}
+			this.emitFile({fileName: 'phosphor-license.txt', source: iconLicense, type: 'asset'})
 		},
 		generateBundle: {
 			handler(_options, bundle) {
@@ -140,14 +128,7 @@ ${frame.html}
 		},
 		load: id => (id === indexPath ? html : undefined),
 		name: 'app-document',
-		resolveId: id => (id === indexPath ? id : undefined),
-		transformIndexHtml() {
-			if (Option.contains(web.document, 'profile')) return []
-			return [
-				{children: FIRST_PAINT, injectTo: 'head', tag: 'style'},
-				{attrs: {content: webPalettes.dark.canvas, name: 'theme-color'}, injectTo: 'head', tag: 'meta'}
-			]
-		}
+		resolveId: id => (id === indexPath ? id : undefined)
 	}
 	yield* Effect.tryPromise({
 		catch: cause => WebBuildError.make({cause, message: 'Vite build failed'}),

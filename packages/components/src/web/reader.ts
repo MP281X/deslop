@@ -1,0 +1,83 @@
+import {Option, Predicate, Schema} from 'effect'
+
+import type {View} from 'effect/ui'
+import type {Html} from 'effect/ui/html'
+
+import {Icon} from './icon.ts'
+import {ROW_OPEN, RowLink} from './menu.ts'
+import type {BackOptions} from './shell.ts'
+
+import type {SymbolName} from '#src/shared/model.ts'
+import type {Tone} from '#src/shared/tokens.ts'
+
+// The reader: whole pages on the canvas without bars. Back always floats in the corner; the title and where the reader stands show on hover or focus, and an alert always shows.
+export function Reader<M>(
+	h: Html.H<M>,
+	options: {
+		readonly back: BackOptions
+		// Where the reader stands, such as 3 of 20, or what went wrong, which an alert announces and keeps in sight.
+		readonly line: Option.Option<{readonly alert: boolean; readonly text: string}>
+		readonly page: View.Input<M>
+		readonly title: string
+	}
+) {
+	return h.main.class('ui-reader').children(
+		h.header.class('ui-head').children(
+			options.back
+				.press(
+					RowLink(h, Option.some(options.back.href))
+						.class('ui-icon-button ui-back')
+						.attrs({'aria-label': `Back to ${options.back.label}`, title: options.back.label}),
+					ROW_OPEN
+				)
+				.children(Icon(h, options.back.symbol)),
+			h.h1.children(options.title),
+			Option.getOrUndefined(
+				Option.map(options.line, line =>
+					h.span
+						.class('ui-subtitle')
+						.attrs({role: line.alert ? 'alert' : 'status', title: line.text})
+						.children(line.text)
+				)
+			)
+		),
+		options.page
+	)
+}
+
+// Where the pages turn: it takes focus so the arrow keys turn them, and holds the strip or what stands in its place.
+export function ReaderPage<M>(h: Html.H<M>, label: string) {
+	return h.div
+		.class('ui-reader-page')
+		.attrs({'aria-keyshortcuts': 'ArrowLeft ArrowRight', 'aria-label': label, tabindex: '0'})
+}
+
+// The pages right to left, a slot to a page or a spread, each slot a child with its `data-turn`.
+export function Strip<M>(h: Html.H<M>) {
+	return h.div.class('ui-strip').attr('aria-label', 'Pages')
+}
+
+// A slot's pages laid out alone or as a spread; `columns` gives a spread's two tracks so both pages share one scale and meet at the spine.
+export function Paper<M>(h: Html.H<M>, columns: Option.Option<string>) {
+	return h.div.class('ui-paper').style({'--spread-columns': Option.getOrUndefined(columns)})
+}
+
+// Where a page stands in its slot: alone, or the left or right of a spread.
+export type LeafSide = typeof LeafSide.Type
+export const LeafSide = Schema.Literals(['left', 'right', 'single'])
+
+// One page of a slot.
+export function Leaf<M>(h: Html.H<M>, side: LeafSide) {
+	return h.div.class('ui-leaf').attr('data-side', side)
+}
+
+// What stands where a page will, such as Retrying Page 4, its symbol in the state's tone.
+export function PageStatus<M>(
+	h: Html.H<M>,
+	options: {readonly symbol?: SymbolName | undefined; readonly text: string; readonly tone?: Tone | undefined}
+) {
+	return h.span
+		.class('ui-page-status')
+		.attrs({'data-tone': options.tone, role: 'status'})
+		.children(Predicate.isUndefined(options.symbol) ? undefined : Icon(h, options.symbol, 20), options.text)
+}

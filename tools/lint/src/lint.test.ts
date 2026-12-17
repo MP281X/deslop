@@ -455,7 +455,9 @@ it.layer(NodeServices.layer, {concurrent: true})('deslop Oxlint plugin', testApi
 		Effect.fnUntraced(function* () {
 			const lines = reportedLines(
 				yield* lintSource({
-					'apps/scope/src/web/main.ts': `declare const span: {style(value: object): {style(value: object): unknown}}
+					'packages/components/src/web/line.ts': `import type {Html} from 'effect/ui/html'
+export type Host = Html.H<never>
+declare const span: {style(value: object): {style(value: object): unknown}}
 const row = {alignItems: 'center', display: 'flex'} as const
 const stack = {display: 'flex', flexDirection: 'column'} as const
 const tight = {...row, gap: '4px'} as const

@@ -1,0 +1,304 @@
+import {Array, Function, Option} from 'effect'
+
+import type {Html} from 'effect/ui/html'
+
+import {Axis, Bars, Spark, Stop, Timeline, Tree, TreeRow, Waterfall} from './chart.ts'
+import {Button, IconButton, Input, Field, Kbd, LinkButton, Search, SegmentButton, Segmented} from './controls.ts'
+import {Block, BlockLabel, Code, Facts, Prose, Readout, Readouts, Stack} from './detail.ts'
+import {Empty, Notice, Spinner, Toast} from './feedback.ts'
+import {Icon} from './icon.ts'
+import {Shell} from './shell.ts'
+import type {NavPage} from './shell.ts'
+import {Chip, Mark, meter} from './status.ts'
+import {Cell, Meta, RowTarget, Table, TableGroup, TableRow, Text} from './table.ts'
+
+import type {Press} from '#src/shared/model.ts'
+import {LOADING, READY} from '#src/shared/panes.ts'
+import {Tone} from '#src/shared/tokens.ts'
+
+const COLUMNS = {
+	cpu: {label: 'CPU', optional: true, width: 'minmax(64px, 160px)'},
+	name: {label: 'Name', width: 'minmax(0, 1fr)'},
+	status: {label: 'Status', width: 'max-content'}
+} as const
+
+const WAVE = Array.makeBy(60, index => Option.some(30 + 25 * Math.sin(index / 6) + (index % 7) * 3))
+
+const GAPPED = Array.makeBy(60, index => (index > 20 && index < 28 ? Option.none() : Option.some((index * 37) % 90)))
+
+const ROWS = [
+	{cpu: WAVE, name: 'Auth', tone: undefined},
+	{cpu: GAPPED, name: 'Gateway', tone: 'warning'},
+	{cpu: Array.makeBy(60, () => Option.none<number>()), name: 'nightly-backup', tone: 'scheduled'},
+	{cpu: WAVE, name: 'minecraft', tone: 'error'}
+] as const
+
+function page(label: string, symbol: NavPage['symbol'], options: {readonly count: number; readonly current: boolean}) {
+	return {
+		count: Option.some(options.count),
+		current: options.current,
+		href: `#${label}`,
+		label,
+		mark: Option.none(),
+		press: Option.none(),
+		section: Option.none(),
+		share: Option.none(),
+		symbol
+	} satisfies NavPage
+}
+
+// Every primitive in the light and the dark scheme, side by side, each at rest: `vp run --filter @deslop/components gallery`. `still` is the press every control gets, which goes nowhere.
+export function Gallery<M>(h: Html.H<M>, still: Press) {
+	const controls = Block(h, {key: 'controls', label: 'Controls'}).children(
+		BlockLabel(h, {label: 'Controls'}),
+		Stack(h).children(
+			h.div
+				.class('ui-wrap')
+				.children(
+					Button(h, {variant: 'primary'}).children('Add item'),
+					Button(h).children('Cancel'),
+					Button(h, {variant: 'ghost'}).children('Details'),
+					Button(h, {variant: 'danger'}).children('Delete'),
+					Button(h, {disabled: true}).children('Disabled'),
+					LinkButton(h, {href: '#'}).children(Icon(h, 'arrow.down.circle'), 'Download'),
+					IconButton(h, {label: 'Refresh', symbol: 'arrow.clockwise'}),
+					IconButton(h, {danger: true, label: 'Delete', symbol: 'trash'}),
+					IconButton(h, {label: 'Starred', pressed: true, symbol: 'eye'}),
+					Kbd(h, '/')
+				),
+			Segmented(h, 'Filter').children(
+				SegmentButton(h, {count: 12, current: true, label: 'All'}),
+				SegmentButton(h, {count: 3, current: false, label: 'Failing'}),
+				SegmentButton(h, {current: false, label: 'Jobs'})
+			),
+			Search(h, h.input.attrs({'aria-label': 'Search', placeholder: 'Search', type: 'search'}), {shortcut: '/'}),
+			Field(h, {
+				control: Input(h, {id: 'gallery-name'}).attr('value', 'deploy-caddy'),
+				id: 'gallery-name',
+				label: 'Name'
+			}),
+			Field(h, {
+				control: Input(h, {id: 'gallery-port', invalid: true}).attr('value', '80'),
+				error: 'Choose a port above 1024',
+				id: 'gallery-port',
+				label: 'Port'
+			})
+		)
+	)
+	const status = Block(h, {key: 'status', label: 'Status'}).children(
+		BlockLabel(h, {label: 'Status'}),
+		h.div
+			.class('ui-wrap')
+			.children(Chip(h, {label: 'Plain'}), ...Array.map(Tone.literals, tone => Chip(h, {label: tone, tone}).key(tone))),
+		h.div
+			.class('ui-wrap')
+			.children(
+				Mark(h, {symbol: 'terminal'}),
+				Mark(h, {symbol: 'globe'}),
+				Mark(h, {symbol: 'clock'}),
+				meter(h, 0.42, {label: 'Disk'}),
+				meter(h, 0.91, {label: 'Memory', tone: 'error'})
+			)
+	)
+	const table = Table(h, {
+		columns: [COLUMNS.name, COLUMNS.status, COLUMNS.cpu],
+		groups: [
+			TableGroup(h, {
+				count: ROWS.length,
+				key: 'apps',
+				rows: Array.map(ROWS, (row, index) =>
+					TableRow(h, {key: row.name}).children(
+						Cell(h, COLUMNS.name, {name: true}).children(
+							Mark(h, {symbol: 'terminal'}),
+							RowTarget(h, {href: `#${row.name}`, open: link => link}, {current: index === 0}).children(row.name),
+							Meta(h, index === 1 ? '3 restarts' : '')
+						),
+						Cell(h, COLUMNS.status).children(
+							Option.match(Option.fromUndefinedOr(row.tone), {
+								onNone: Function.constUndefined,
+								onSome: tone => Chip(h, {label: tone === 'scheduled' ? 'Next 03:00' : tone, tone})
+							})
+						),
+						Cell(h, COLUMNS.cpu).children(
+							Spark(h, {
+								label: `${row.name} CPU`,
+								max: 100,
+								points: row.cpu,
+								tone: row.tone === 'error' ? 'error' : undefined
+							})
+						)
+					)
+				),
+				title: 'Apps'
+			})
+		],
+		key: 'table',
+		label: 'Apps'
+	})
+	const charts = [
+		Block(h, {key: 'readout', label: 'CPU · 1 h'}).children(
+			BlockLabel(h, {label: 'CPU · 1 h'}),
+			Readout(h, {context: 'peak at 01:45', value: '62 %'}),
+			Spark(h, {bars: true, label: 'CPU, peak 62 %', max: 100, points: WAVE, tall: true}),
+			Axis(h, ['01:05', '01:35', '02:05'])
+		),
+		Block(h, {key: 'readouts', label: 'Requests'}).children(
+			BlockLabel(h, {label: 'Requests'}),
+			Readouts(h, 'figures', [
+				{label: 'Count', value: '1,204'},
+				{label: 'Errors', tone: 'error', value: '12'},
+				{label: 'p95', value: '182 ms'}
+			]),
+			Bars(h, {
+				down: Array.makeBy(24, index => ({color: 'var(--error)', value: index % 5, x: index, y: (index % 5) / 20})),
+				height: '96px',
+				label: 'Requests per hour',
+				slots: 24,
+				ticks: [
+					{label: '−24 h', x: 0},
+					{label: '−12 h', x: 12},
+					{label: 'now', x: 23}
+				],
+				up: Array.makeBy(24, index => ({
+					color: 'var(--muted)',
+					value: 40 + index,
+					x: index,
+					y: 0.3 + 0.6 * Math.abs(Math.sin(index / 4))
+				}))
+			})
+		),
+		Block(h, {key: 'waterfall', label: 'Trace'}).children(
+			BlockLabel(h, {label: 'Trace'}),
+			Waterfall.Root(h).children(
+				Waterfall.Scale(h, {start: '0', ticks: ['50', '100', '150', '182'], unit: 'ms'}),
+				Waterfall.Row(
+					h,
+					{depth: 0, left: 0, name: 'GET /api/apps', root: true, value: '182 ms', width: 1},
+					Function.identity
+				),
+				Waterfall.Row(
+					h,
+					{depth: 1, left: 0.18, name: 'SELECT apps', root: false, state: 'error', value: '40 ms', width: 0.22},
+					Function.identity
+				)
+			)
+		),
+		Block(h, {key: 'tree', label: 'Processes'}).children(
+			BlockLabel(h, {count: 3, label: 'Processes'}),
+			Tree(h, 'Processes').children(
+				TreeRow(h, {depth: 0, key: 'node', name: 'Node.js', symbol: 'terminal', trailing: '146 MB'}),
+				TreeRow(h, {depth: 1, key: 'worker', meta: '--worker', name: 'Node.js', trailing: '48 MB'}),
+				TreeRow(h, {depth: 1, key: 'caddy', name: 'caddy', trailing: '12 MB'})
+			)
+		),
+		Block(h, {key: 'timeline', label: 'Timeline'}).children(
+			BlockLabel(h, {label: 'Timeline'}),
+			Timeline(h, 'Trip').children(
+				Stop(h, {body: [h.b.children('Zürich HB'), h.span.children('Platform 7')], key: 'from', time: '07:02'}),
+				Stop(h, {body: [h.span.children('Olten')], key: 'via', minor: true, time: '07:28'}),
+				Stop(h, {
+					body: [h.b.children('Bern'), h.span.children('2 min late')],
+					key: 'to',
+					time: '07:58',
+					tone: 'warning'
+				})
+			)
+		)
+	]
+	const feedback = Block(h, {key: 'feedback', label: 'Feedback'}).children(
+		BlockLabel(h, {label: 'Feedback'}),
+		Notice(h, {text: 'Showing the last reading from 2 min ago', tone: 'warning'}),
+		Notice(h, {action: Button(h).children('Retry'), text: 'The machine did not answer', tone: 'error'}),
+		Toast(h, {text: 'Saved'}).style({position: 'static', transform: 'none'}),
+		Empty(h, {symbol: 'doc.text', title: 'Nothing saved yet'}),
+		Empty(h, {
+			cause: 'connect ECONNREFUSED',
+			symbol: 'exclamationmark.triangle',
+			title: 'Deploy is unreachable',
+			tone: 'error'
+		}),
+		Spinner(h, 'Loading'),
+		h.dialog
+			.class('ui-dialog')
+			.attrs({'aria-label': 'Delete item', open: ''})
+			.style({position: 'static'})
+			.children(
+				h.h2.children('Delete item'),
+				Prose(h).children(h.p.children('The note and its pictures are removed for good.')),
+				h.div
+					.class('ui-dialog-actions')
+					.children(Button(h).children('Cancel'), Button(h, {variant: 'danger'}).children('Delete'))
+			)
+	)
+	return h.div.class('ui-galleries').children(
+		Array.map(['light', 'dark'] as const, name =>
+			h.section
+				.key(name)
+				.class('ui-gallery')
+				.attrs({'aria-label': name, 'data-scheme': name})
+				.style({colorScheme: name})
+				.children(
+					Shell(h, {
+						app: 'deploy',
+						back: Option.some({href: '#', label: 'Apps', press: still, symbol: 'chevron.left'}),
+						detail: {
+							content: () => [
+								...charts,
+								Block(h, {flush: true, key: 'facts', label: 'Details'}).children(
+									BlockLabel(h, {label: 'Details'}),
+									Facts(h, 'facts', [
+										{label: 'Unit', value: 'deslop-auth.service'},
+										{label: 'Port', value: '5101'},
+										{label: 'Restarts', value: Text(h, {text: '3 in 1 h', tone: 'warning'})}
+									])
+								),
+								Block(h, {key: 'code', label: 'Command'}).children(
+									BlockLabel(h, {label: 'Command'}),
+									Code(h).children('node --env-file=.env dist/server.js')
+								)
+							],
+							lead: Mark(h, {symbol: 'terminal'}),
+							read: READY,
+							status: Chip(h, {label: 'Failed', tone: 'error'}),
+							title: 'Auth'
+						},
+						detailKey: Option.some('auth'),
+						list: {
+							content: () => [table, controls, status, feedback],
+							controls: Button(h, {variant: 'primary'}).children('Add'),
+							filters: Segmented(h, 'Filter').children(
+								SegmentButton(h, {count: 4, current: true, label: 'All'}),
+								SegmentButton(h, {count: 1, current: false, label: 'Failing'})
+							),
+							read: READY,
+							search: Search(h, h.input.attrs({'aria-label': 'Search apps', placeholder: 'Search', type: 'search'}), {
+								shortcut: '/'
+							}),
+							title: 'Apps',
+							waiting: undefined
+						},
+						name: 'Deploy',
+						pages: [
+							page('Apps', Option.some('square.grid.2x2'), {count: 27, current: true}),
+							page('Jobs', Option.some('clock'), {count: 4, current: false}),
+							{
+								...page('Machine', Option.some('server.rack'), {count: 0, current: false}),
+								count: Option.none(),
+								section: Option.some('Machine')
+							}
+						],
+						retry: still
+					}),
+					Shell(h, {
+						app: 'deploy',
+						back: Option.none(),
+						detail: {content: Function.constUndefined, read: LOADING, title: 'Loading'},
+						detailKey: Option.none(),
+						list: {content: Function.constUndefined, read: LOADING, title: 'Loading'},
+						name: 'Deploy',
+						retry: still
+					})
+				)
+		)
+	)
+}

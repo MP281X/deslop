@@ -44,7 +44,7 @@ export function dropTarget(label: string, options: {available: boolean}) {
 			const target = document.createElement('div')
 			target.popover = 'manual'
 			target.setAttribute('role', 'status')
-			target.className = 'design-drop'
+			target.className = 'ui-drop'
 			target.textContent = label
 			document.body.append(target)
 			const depth = MutableRef.make(0)

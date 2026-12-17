@@ -1,0 +1,517 @@
+/* Charts: monochrome marks on hairline grids, the axis in 11 px, a state's hue only where the data is in that state. */
+
+/* A spark: a small series in a row's cell, as a line over its faint area or as bars, drawn at the cell's width. */
+.ui-spark {
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	min-width: 48px;
+	height: 16px;
+	color: var(--muted);
+}
+
+.ui-spark[data-tall] {
+	height: 24px;
+	border-bottom: 1px solid var(--line);
+}
+
+.ui-spark > svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+}
+
+.ui-spark [data-line] {
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.25px;
+	stroke-linecap: square;
+	stroke-linejoin: round;
+	vector-effect: non-scaling-stroke;
+}
+
+.ui-spark [data-area] {
+	fill: currentColor;
+	opacity: 0.12;
+}
+
+.ui-spark [data-bars] {
+	fill: currentColor;
+}
+
+.ui-spark [data-excess] {
+	fill: var(--warning);
+}
+
+/* Nothing measured yet, or nothing ever: a dashed baseline instead of a flat line. */
+.ui-spark:is([data-empty], [data-pending]) {
+	background: repeating-linear-gradient(to right, var(--line) 0 4px, transparent 4px 8px) bottom / 100% 1px no-repeat;
+}
+
+.ui-spark[data-pending] {
+	animation: ui-pulse 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes ui-pulse {
+	to {
+		opacity: 0.4;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ui-spark[data-pending] {
+		animation: none;
+	}
+}
+
+.ui-spark[data-tone='error'] {
+	color: var(--error);
+}
+.ui-spark[data-tone='warning'] {
+	color: var(--warning);
+}
+
+/* A column's time axis, over or under the sparks it labels. */
+.ui-axis {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+	min-width: 0;
+	color: var(--faint);
+	font: 400 11px/16px var(--font);
+	white-space: nowrap;
+}
+
+/* In a table's header, the axis spans its column, over the sparks beneath it. */
+.ui-cell > .ui-axis {
+	flex: 1;
+}
+
+/* Bars: one chart over the range, or two back to back about a centre line, such as CPU above and memory below. */
+.ui-bars {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: var(--bars-height) auto;
+	min-width: 0;
+	color: var(--muted);
+	font: 400 11px/16px var(--font);
+}
+
+.ui-bars[data-summary] {
+	grid-template-rows: var(--bars-height);
+}
+
+.ui-bars[data-grid] {
+	/* The label gutter, room for a tick label such as "1,836". */
+	padding-inline-end: 32px;
+}
+
+.ui-bars[data-held] {
+	opacity: 0.4;
+	pointer-events: none;
+}
+
+.ui-bars-plot {
+	display: flex;
+	flex-direction: column;
+	position: relative;
+	min-width: 0;
+}
+
+.ui-bars-plot:has(> .ui-bars-scrub:focus-visible) {
+	outline: 2px solid var(--ink);
+	outline-offset: 2px;
+}
+
+.ui-bars-scrub {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	appearance: none;
+	background: transparent;
+	opacity: 0;
+	cursor: crosshair;
+	touch-action: pan-y;
+}
+
+.ui-bars-picked {
+	position: absolute;
+	inset-block: 0;
+	left: calc(var(--at) * 100%);
+	width: calc(var(--width) * 100%);
+	background: var(--fill);
+	pointer-events: none;
+}
+
+.ui-bars-half {
+	display: flex;
+	flex: 1 1 0;
+	position: relative;
+	min-height: 0;
+}
+
+.ui-bars-lower {
+	flex: 0.45 1 0;
+	border-block-start: 1px solid var(--line);
+}
+
+.ui-bars-half > svg {
+	display: block;
+	flex: 1 1 0;
+	position: relative;
+	width: 100%;
+	height: 100%;
+	min-height: 0;
+}
+
+.ui-bars-grid {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+
+.ui-bars-grid > span {
+	position: absolute;
+	inset-inline: 0;
+	bottom: calc(var(--at) * 100%);
+	border-block-start: 1px solid var(--line);
+}
+
+.ui-bars-lower .ui-bars-grid > span {
+	top: calc(var(--at) * 100%);
+	bottom: auto;
+	border-block-start: 0;
+	border-block-end: 1px solid var(--line);
+}
+
+.ui-bars-grid > span > span {
+	position: absolute;
+	left: 100%;
+	padding-inline-start: 4px;
+	color: var(--faint);
+	transform: translateY(-50%);
+	white-space: nowrap;
+}
+
+.ui-bars-ticks {
+	position: relative;
+	height: 20px;
+}
+
+.ui-bars-ticks > span {
+	position: absolute;
+	left: calc(var(--at) * 100%);
+	padding-top: 4px;
+	color: var(--faint);
+	transform: translateX(-50%);
+	white-space: nowrap;
+}
+
+.ui-bars-ticks > [data-edge='start'] {
+	left: 0;
+	transform: none;
+}
+
+.ui-bars-ticks > [data-edge='end'] {
+	right: 0;
+	left: auto;
+	transform: none;
+}
+
+@container (width < 480px) {
+	/* The last tick, such as Now, always stays. */
+	.ui-bars-ticks > :nth-child(2):not(:last-child),
+	.ui-bars-ticks > :nth-child(4):not(:last-child) {
+		display: none;
+	}
+}
+
+/* A chart's key: a square of each series' colour beside its quiet name. */
+.ui-key {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+	color: var(--faint);
+	font: 400 12px/16px var(--font);
+}
+
+.ui-key > span {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.ui-key > span::before {
+	content: '';
+	width: 8px;
+	height: 8px;
+	background: var(--key, currentColor);
+}
+
+/* A waterfall: each span's name, indented by its depth, its bar on one time scale and its duration. */
+.ui-waterfall {
+	display: grid;
+	grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 64px;
+	min-width: 0;
+}
+
+.ui-waterfall > * {
+	grid-column: 1 / -1;
+}
+
+.ui-waterfall-scale,
+.ui-waterfall-row {
+	display: grid;
+	grid-template-columns: subgrid;
+	align-items: center;
+	column-gap: 16px;
+	box-sizing: border-box;
+	min-width: 0;
+	padding: 0 var(--gutter);
+}
+
+.ui-waterfall-scale {
+	min-height: var(--control);
+	border-bottom: 1px solid var(--line);
+	color: var(--faint);
+	font: 400 11px/16px var(--font);
+}
+
+.ui-waterfall-ticks {
+	position: relative;
+	height: 16px;
+}
+
+.ui-waterfall-ticks > span {
+	position: absolute;
+	left: var(--tick);
+	transform: translateX(-50%);
+}
+
+.ui-waterfall-ticks > span:first-child {
+	transform: none;
+}
+
+.ui-waterfall-ticks > span:last-child {
+	transform: translateX(-100%);
+}
+
+.ui-waterfall-row {
+	width: 100%;
+	min-height: var(--control);
+	margin: 0;
+	border: 0;
+	background: none;
+	color: var(--fg);
+	font: 400 12px/16px var(--font);
+	text-align: start;
+	cursor: pointer;
+}
+
+@media (hover: hover) {
+	.ui-waterfall-row:hover {
+		background: var(--fill);
+	}
+}
+
+.ui-waterfall-row[aria-expanded='true'] {
+	background: var(--selected);
+}
+
+.ui-waterfall-row > :first-child {
+	min-width: 0;
+	padding-inline-start: calc(var(--depth, 0) * 12px);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ui-waterfall-row[data-root] > :first-child {
+	font-weight: 500;
+}
+
+.ui-waterfall-row[data-state='error'] > :first-child,
+.ui-waterfall-row[data-state='error'] > :last-child {
+	color: color-mix(in srgb, var(--error), var(--ink) var(--tone-ink));
+}
+
+.ui-waterfall-track {
+	position: relative;
+	height: 8px;
+}
+
+.ui-waterfall-track > i {
+	position: absolute;
+	inset-block: 0;
+	left: var(--left);
+	width: max(var(--width), 1px);
+	background: var(--muted);
+}
+
+.ui-waterfall-row[data-root] .ui-waterfall-track > i {
+	background: var(--fg);
+}
+
+.ui-waterfall-row[data-state='error'] .ui-waterfall-track > i {
+	background: var(--error);
+}
+
+.ui-waterfall-row > :last-child {
+	color: var(--muted);
+	text-align: right;
+	white-space: nowrap;
+}
+
+/* What opens under a span: its timing, fields and logs. */
+.ui-waterfall-more {
+	padding: 8px var(--gutter) 16px calc(var(--gutter) + var(--depth, 0) * 12px);
+	border-bottom: 1px solid var(--line);
+}
+
+@container pane (width < 480px) {
+	.ui-waterfall {
+		grid-template-columns: minmax(0, 1fr) 64px;
+	}
+	.ui-waterfall-track,
+	.ui-waterfall-ticks {
+		display: none;
+	}
+}
+
+/* A process tree: each process under its parent, its icon, name, arguments and memory. */
+.ui-tree {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.ui-tree-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	box-sizing: border-box;
+	min-width: 0;
+	min-height: 28px;
+	padding-inline-start: calc(var(--depth, 0) * 20px);
+	white-space: nowrap;
+}
+
+.ui-tree-row > .ui-icon,
+.ui-tree-row > .ui-tree-gap {
+	flex: none;
+	width: 14px;
+	color: var(--faint);
+}
+
+.ui-tree-row > span:not(.ui-icon) {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.ui-tree-row > .ui-meta:last-child {
+	flex: none;
+	margin-inline-start: auto;
+}
+
+/* A timeline: stops down a rail, each with its time, place and what happens there. */
+.ui-timeline {
+	display: grid;
+	grid-template-columns: 48px 16px minmax(0, 1fr);
+	column-gap: 12px;
+	min-width: 0;
+}
+
+.ui-stop {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+	min-width: 0;
+}
+
+.ui-stop > time,
+.ui-stop > .ui-stop-time {
+	padding-block: calc((20px - 16px) / 2);
+	color: var(--muted);
+	font: 400 12px/16px var(--font);
+	text-align: right;
+}
+
+.ui-stop > .ui-stop-rail {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+}
+
+.ui-stop > .ui-stop-rail::before {
+	content: '';
+	flex: none;
+	width: 8px;
+	height: 8px;
+	margin-block: calc((20px - 8px) / 2);
+	background: var(--fg);
+}
+
+.ui-stop[data-minor] > .ui-stop-rail::before {
+	width: 4px;
+	height: 4px;
+	margin-block: calc((20px - 4px) / 2);
+	background: var(--faint);
+}
+
+.ui-stop > .ui-stop-rail::after {
+	content: '';
+	flex: 1;
+	width: 1px;
+	background: var(--line);
+}
+
+.ui-stop:last-child > .ui-stop-rail::after {
+	display: none;
+}
+
+.ui-stop[data-tone='error'] > .ui-stop-rail::before {
+	background: var(--error);
+}
+.ui-stop[data-tone='warning'] > .ui-stop-rail::before {
+	background: var(--warning);
+}
+.ui-stop[data-tone='progress'] > .ui-stop-rail::before {
+	background: var(--progress);
+}
+
+.ui-stop > .ui-stop-body {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	padding-block-end: 16px;
+}
+
+.ui-stop-body > strong {
+	color: var(--fg);
+	font-weight: 500;
+}
+
+.ui-stop-body > span {
+	color: var(--muted);
+	font: 400 12px/16px var(--font);
+}
+
+/* A leg between stops: how long it takes, in the rail's gap. */
+.ui-leg {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+	min-width: 0;
+}
+
+.ui-leg > :last-child {
+	grid-column: 3;
+	padding-block-end: 16px;
+	color: var(--faint);
+	font: 400 12px/16px var(--font);
+}

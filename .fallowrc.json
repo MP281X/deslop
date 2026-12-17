@@ -8,7 +8,9 @@
 		"tools/create/src/{app,package}.cli.ts",
 		"tools/create/app/template/src/server.ts",
 		"tools/create/package/template/src/shared/schema.ts",
-		"apps/portfolio/src/profile/document.ts"
+		"apps/portfolio/src/profile/document.ts",
+		// The gallery page draws every primitive from this module.
+		"packages/components/src/web/gallery.ts"
 	],
 	"includeEntryExports": true,
 	// Domain schemas and their inferred types are exported together even when only their defining module uses them.
@@ -32,7 +34,14 @@
 				]
 			},
 			// Web and MCP render the same views. Services still cannot import views, or views any service.
-			{"name": "view", "patterns": ["apps/*/src/*/{screen,view,web}.ts", "packages/components/src/web/**"]},
+			{
+				"name": "view",
+				"patterns": [
+					"apps/*/src/*/{screen,view,web}.ts",
+					"packages/components/src/web/**",
+					"packages/components/src/gallery/**"
+				]
+			},
 			// An app organised by feature: each feature folder holds its contract and shared logic, its screen and view, and its server.
 			{
 				"name": "client",
