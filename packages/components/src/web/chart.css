@@ -396,8 +396,10 @@
 	.ui-waterfall {
 		grid-template-columns: minmax(0, 1fr) 64px;
 	}
+	/* Without the bars the scale has nothing to measure: each duration carries its own unit. */
 	.ui-waterfall-track,
-	.ui-waterfall-ticks {
+	.ui-waterfall-ticks,
+	.ui-waterfall-scale {
 		display: none;
 	}
 }
