@@ -11,6 +11,7 @@ import {neutralTint, packageView} from './swift-ui.ts'
 import type {SwiftUI, SwiftUIViewEncoded} from './swift-ui.ts'
 import type {Theme} from './theme.ts'
 
+import {countFormat} from '#src/shared/format.ts'
 import type {Press, SFSymbol} from '#src/shared/model.ts'
 import {iphonePalettes, type State, type Scheme, type MeterTone} from '#src/shared/tokens.ts'
 
@@ -152,7 +153,10 @@ export function section<M>(
 								ui.Text<M>().prop('text', title).prop('modifiers', [HEADER, SECONDARY]),
 								Predicate.isNotUndefined(options.count) && ui.Spacer<M>(),
 								Predicate.isNotUndefined(options.count) &&
-									ui.Text<M>().prop('text', String.String(options.count)).prop('modifiers', [MONO_HEADER, SECONDARY])
+									ui
+										.Text<M>()
+										.prop('text', countFormat.format(options.count))
+										.prop('modifiers', [MONO_HEADER, SECONDARY])
 							)
 					),
 			ui.Slot<M>().prop('name', 'content').children(rows)
@@ -267,6 +271,10 @@ const paneRow = packageView<{readonly acting: boolean; readonly gap: number; rea
 )
 
 // A system row: its mark, its name in the colour of its state, a line under the name when it needs one, at most one number and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and can move below a long label. Names and subtitles keep one line, so comparable rows keep one height, and end in an ellipsis; accessibility sizes and `wrap` keep the whole text.
+// What a tap on a row does: a list row selects, so it carries the selection tag; a fact says something and opens nothing, so it carries none; a button's label leaves its anchor to the button.
+export type RowRole = typeof RowRole.Type
+export const RowRole = Schema.Literals(['fact', 'label', 'select'])
+
 export function row<M>(
 	ui: SwiftUI,
 	theme: Theme,
@@ -289,6 +297,9 @@ export function row<M>(
 		readonly nameMiddle?: boolean | undefined
 		// An action on this row is in flight: the row waits in place, dimmed, a spinner in its trailing place, until the write lands or fails; every other row stays usable.
 		readonly pending?: boolean | undefined
+		readonly role?: RowRole | undefined
+		// The tag a tap selects when it is another row's, such as the service an address reaches; the row's own id by default.
+		readonly selects?: string | undefined
 		// A quiet line under the name, such as a train number or last active time.
 		readonly subtitle?: string | undefined
 		// The line under the name in the colour of what it reports, such as why a key was refused in the error colour; the name keeps its own.
@@ -306,9 +317,10 @@ export function row<M>(
 	const lines = theme.large ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 1})]
 	const pending = options.pending === true
 	const trailing = rowTrailing<M>(ui, theme, options, lines)
+	const role = options.role ?? 'select'
 	const modifiers = [
-		Modifier.cases.rowAnchor.make({key: options.id}),
-		Modifier.cases.tag.make({tag: options.id}),
+		...(role === 'label' ? [] : [Modifier.cases.rowAnchor.make({key: options.id})]),
+		...(role === 'select' ? [Modifier.cases.tag.make({tag: options.selects ?? options.id})] : []),
 		Modifier.cases.contentShape.make({shape: 'rectangle'}),
 		// Both stay in the list whether or not a write waits: SwiftUI keeps a modifier the list drops, so a row that waited would stay dimmed. Changing their values keeps the row's identity, and with it VoiceOver's focus and the list's selection.
 		Modifier.cases.opacity.make({value: pending ? 0.45 : 1}),
@@ -362,7 +374,7 @@ export function row<M>(
 
 // A row that says something and opens nothing, such as a span's attribute or a log line: it carries no selection tag, so a tap in a list that selects leaves the selection where it was.
 export function fact<M>(ui: SwiftUI, theme: Theme, options: Omit<Parameters<typeof row<M>>[2], 'pending'>) {
-	return row<M>(ui, theme, options).prop('modifiers', [Modifier.cases.rowAnchor.make({key: options.id})])
+	return row<M>(ui, theme, {...options, role: 'fact'})
 }
 
 // A row's one action, iOS 26's prominent Liquid Glass pill in the label colour, such as Sign In: the one control the row asks for.
@@ -422,14 +434,12 @@ export function linkRow<M>(
 			.key(options.id)
 			.prop('modifiers', [
 				Modifier.cases.rowAnchor.make({key: options.id}),
-				Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}})
+				Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
+				// A pending row waits dimmed with its spinner, and its button takes no second tap.
+				Modifier.cases.disabled.make({disabled: options.pending === true})
 			])
 			// The row opens, never selects: it carries no selection tag.
-			.children(
-				row(ui, theme, {...options, action: opensMark<M>(ui, options.opens)}).prop('modifiers', [
-					Modifier.cases.contentShape.make({shape: 'rectangle'})
-				])
-			)
+			.children(row(ui, theme, {...options, action: opensMark<M>(ui, options.opens), role: 'label'}))
 	)
 }
 
@@ -495,6 +505,8 @@ export function meter<M>(
 	fraction: number,
 	options: {
 		readonly label: string
+		// Placed after the meter's own, such as a frame or hiding it from VoiceOver beside words that say it.
+		readonly modifiers?: readonly Modifier[]
 		readonly ring?: {readonly size: number; readonly symbol: string}
 		readonly tone?: MeterTone
 	}
@@ -515,6 +527,7 @@ export function meter<M>(
 		.prop('modifiers', [
 			Modifier.cases.meterTrack.make({}),
 			Modifier.cases.tint.make({tint}),
-			Modifier.cases.accessibilityLabel.make({label: options.label})
+			Modifier.cases.accessibilityLabel.make({label: options.label}),
+			...(options.modifiers ?? [])
 		])
 }

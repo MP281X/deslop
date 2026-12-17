@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Option} from 'effect'
+import {Array} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -58,16 +58,6 @@ export function nativeComponents<M>(
 				)
 			),
 		// A notice reads in the secondary colour, as on the web.
-		notice: (_h, text) =>
-			mount(
-				system
-					.Column<M>()
-					.children(
-						systemText<M>(system, text, 'callout').prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('callout')}),
-							SECONDARY
-						])
-					)
-			)
+		notice: (_h, text) => mount(system.Column<M>().children(systemText<M>(system, text, 'callout', [SECONDARY])))
 	}
 }

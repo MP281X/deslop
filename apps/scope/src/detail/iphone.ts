@@ -102,11 +102,12 @@ function runs(screen: ScopeScreen, theme: Theme, heading: Option.Option.Value<Sc
 										chip: failed ? {label: item.state.label, state: 'error'} : undefined,
 										figures: meter<never>(system, theme.scheme, item.ms / longest, {
 											label: item.duration,
+											modifiers: [
+												Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
+												Modifier.cases.accessibilityHidden.make({hidden: true})
+											],
 											...(failed && {tone: 'error'})
-										}).prop('modifiers', [
-											Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
-											Modifier.cases.accessibilityHidden.make({hidden: true})
-										]),
+										}),
 										id: item.id,
 										label: item.label,
 										name: item.age,

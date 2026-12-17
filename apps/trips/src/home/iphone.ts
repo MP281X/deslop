@@ -89,8 +89,10 @@ function pastToggle(screen: TripsScreen, theme: Theme, count: number) {
 						]),
 					id: 'past-toggle',
 					name: 'Past trips',
+					// The button around it carries the row's place.
+					role: 'label',
 					value: String.String(count)
-				}).prop('modifiers', [Modifier.cases.contentShape.make({shape: 'rectangle'})])
+				})
 			),
 		'buttonPress'
 	)

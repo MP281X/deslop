@@ -25,7 +25,13 @@ const FILL = Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWid
 // The system's empty or failed state filling its pane, with any buttons under it.
 export function unavailableView<M>(
 	ui: SwiftUI,
-	options: {readonly cause?: string | undefined; readonly symbol?: SFSymbol | undefined; readonly title: string},
+	options: {
+		readonly cause?: string | undefined
+		// Placed after the state's own fill, such as a list row's clear background.
+		readonly modifiers?: readonly Modifier[] | undefined
+		readonly symbol?: SFSymbol | undefined
+		readonly title: string
+	},
 	actions: readonly Native.NoTextInput<M>[]
 ) {
 	return ui
@@ -33,7 +39,7 @@ export function unavailableView<M>(
 		.prop('title', options.title)
 		.prop('description', options.cause)
 		.prop('systemImage', options.symbol)
-		.prop('modifiers', [FILL])
+		.prop('modifiers', [FILL, ...(options.modifiers ?? [])])
 		.children(
 			Array.isReadonlyArrayNonEmpty(actions) &&
 				ui
@@ -48,6 +54,7 @@ export function unavailable<M>(
 	ui: SwiftUI,
 	options: {
 		readonly cause?: string | undefined
+		readonly modifiers?: readonly Modifier[] | undefined
 		readonly retry?: Press | undefined
 		readonly symbol?: SFSymbol | undefined
 		readonly title: string
@@ -72,9 +79,10 @@ export function unavailable<M>(
 
 // Keep search attached to its list while waiting, after an empty answer and through Retry. The message stands alone, centred across the row with no separator above or below it, as a pane's own state does.
 export function listMessage<M>(ui: SwiftUI, options: Parameters<typeof unavailable<M>>[1]) {
-	return unavailable<M>(ui, options)
-		.key('none')
-		.prop('modifiers', [Modifier.cases.listRowBackground.make({color: '#00000000'}), NO_SEPARATOR])
+	return unavailable<M>(ui, {
+		...options,
+		modifiers: [Modifier.cases.listRowBackground.make({color: '#00000000'}), NO_SEPARATOR]
+	}).key('none')
 }
 
 export function searching<M>(ui: SwiftUI, theme: Theme, title: string) {
