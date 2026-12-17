@@ -9,19 +9,16 @@ import {countFormat} from '#src/shared/format.ts'
 import type {SymbolName} from '#src/shared/model.ts'
 import type {Tone} from '#src/shared/tokens.ts'
 
-export type BlockOptions<M> = {
-	readonly count?: number | undefined
+export type BlockOptions = {
 	// Rows or a table that run to the column's edges, the label keeping the gutter.
 	readonly flush?: boolean | undefined
 	readonly key: string
 	// What the block is, in a quiet line over it, such as CPU · 24 h.
 	readonly label?: string | undefined
-	// At the label's end: what holds for the whole block, or its one control.
-	readonly trailing?: View.Input<M>
 }
 
 // A block of the detail, parted from the next by a hairline.
-export function Block<M>(h: Html.H<M>, options: BlockOptions<M>) {
+export function Block<M>(h: Html.H<M>, options: BlockOptions) {
 	return h.section
 		.key(options.key)
 		.class('ui-block')
@@ -31,6 +28,7 @@ export function Block<M>(h: Html.H<M>, options: BlockOptions<M>) {
 export type BlockLabelOptions<M> = {
 	readonly count?: number | undefined
 	readonly label?: string | undefined
+	// At the label's end: what holds for the whole block, or its one control.
 	readonly trailing?: View.Input<M>
 }
 
@@ -47,7 +45,10 @@ export function BlockLabel<M>(h: Html.H<M>, options: BlockLabelOptions<M>) {
 }
 
 // A block with its label and what it holds.
-export function Section<M>(h: Html.H<M>, options: BlockOptions<M> & {readonly body: View.Input<M>}) {
+export function Section<M>(
+	h: Html.H<M>,
+	options: BlockOptions & BlockLabelOptions<M> & {readonly body: View.Input<M>}
+) {
 	return Block(h, options).children(BlockLabel(h, options), options.body)
 }
 

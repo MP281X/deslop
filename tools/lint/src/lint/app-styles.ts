@@ -5,7 +5,7 @@ import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
 import {appSource} from '#lib/app-file.ts'
 import {memberName, propertyKey, resolveBinding} from '#lib/ast.ts'
-import {literalColour} from '#lib/design-scale.ts'
+import {colourLiteral, literalColour} from '#lib/design-scale.ts'
 
 // A web component module or stylesheet: a file importing one draws web views.
 const WEB_MODULE = /^@deslop\/components\/web(?:\/|$)/u
@@ -131,18 +131,17 @@ export const appStyles = defineRule({
 				}
 			},
 			Literal: node => {
+				// Read once, so the string check narrows it inside the callback.
+				const text = node.value
 				if (
-					Predicate.isString(node.value) &&
-					((Predicate.isNotUndefined(file) &&
-						Option.isSome(
-							String.match(
-								node.value,
-								/^var\(--(?:canvas|edge|error|hairline|healthy|hover|inactive|ink[23]?|mark|overlay|pressed|progress|scrim|selected|tile|track|warning)\)$/u
-							)
-						)) ||
+					Predicate.isString(text) &&
+					((Predicate.isNotUndefined(file) && Option.isSome(String.match(text, /^var\(--[\w-]+\)$/u))) ||
 						(node.parent.type === 'Property' &&
 							node.parent.value === node &&
-							literalColour(Option.getOrElse(propertyKey(node.parent), Function.constant('')), node.value)))
+							Option.exists(
+								propertyKey(node.parent),
+								key => literalColour(key, text) || (String.startsWith(key, '--') && colourLiteral(text))
+							)))
 				) {
 					context.report({message: 'Use the typed colors from @deslop/components/tokens.', node})
 				}
@@ -205,7 +204,8 @@ export function clipped() { return name.style(truncate) }`
 export function line(h: Html.H<never>) {return h.span.style({gap:'8px'}).class('title').style({opacity:'0.5'})}`
 					},
 					{'apps/stash/src/web/main.ts': "export function open() {return document.querySelector('.stash-search')}"},
-					{'apps/auth/src/web/main.ts': "export const color = 'var(--ink2)'"},
+					{'apps/auth/src/web/main.ts': "export const color = 'var(--muted)'"},
+					{'apps/auth/src/web/main.ts': "export const style = {'--accent': '#ff0000'}"},
 					{'apps/auth/src/web/main.ts': "export const style = {color: '#141414'}"},
 					{
 						'apps/stash/src/home/web.ts': `import type {WebHost} from '@deslop/components/web/page'
