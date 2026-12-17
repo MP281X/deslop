@@ -4,4 +4,4 @@ Gateway shows your browser sessions and masked AI keys. Admins can approve GitHu
 
 For local development, start Auth and pass its listening port to Gateway with `--auth-port` or `AUTH_PORT`. Hosted Gateway uses the Auth origin from `--domain`.
 
-Manage MCP connections through Gateway’s MCP tools. Providers must advertise compatible OAuth discovery and authorization.
+Gateway’s MCP server lists your AI keys and removes one. Agents reach other MCP servers through T3, not Gateway.

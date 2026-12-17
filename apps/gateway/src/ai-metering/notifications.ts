@@ -1,4 +1,4 @@
-import {Array, Clock, Effect, Function, Option, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Clock, Effect, Function, Option, Schema, Stream, pipe} from 'effect'
 
 import {HttpClientRequest} from 'effect/http'
 import {SqlClient, SqlSchema} from 'effect/sql'
@@ -23,12 +23,6 @@ export const gatewayNotifications = layerNotifications({
 		const sql = yield* SqlClient.SqlClient
 		const now = yield* Clock.currentTimeMillis
 		const since = now - 3_600_000
-		const expired = yield* SqlSchema.findAll({
-			Request: Schema.Void,
-			Result: Schema.Struct({generation: Schema.String}),
-			execute: () => sql`SELECT generation FROM connections JOIN connection_grants ON id = serverId
-				WHERE mode = 'oauth' AND expiresAt <= ${now} AND refreshToken IS NULL AND renewalPending = 0`
-		})()
 		const spend = yield* SqlSchema.findAll({
 			Request: Schema.Void,
 			Result: Schema.Struct({
@@ -56,12 +50,6 @@ export const gatewayNotifications = layerNotifications({
 				keys: pending,
 				path: Option.some('/?section=people'),
 				title: 'Access requested'
-			}),
-			Notice.make({
-				audience: 'admin',
-				body: 'Reconnect an expired server.',
-				keys: Array.map(expired, Struct.get('generation')),
-				title: 'Authorization expired'
 			}),
 			...pipe(
 				spend,

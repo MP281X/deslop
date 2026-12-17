@@ -231,6 +231,8 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					Stream.provideService(Reactivity.Reactivity, reactivity),
 					Stream.withSpan('AiProxy.key', {attributes: {'rpc.stream': true, userId: id}})
 				),
+			// One read of the person's keys, for a tool result rather than a live page.
+			keys: Effect.fn('AiProxy.keys')((id: UserId) => asAuthError(listKeys(id))),
 			proxy: Effect.fn('AiProxy.proxy')(
 				function* (person: User, rest: string) {
 					const request = yield* HttpServerRequest.HttpServerRequest

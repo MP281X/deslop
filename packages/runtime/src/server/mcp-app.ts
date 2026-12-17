@@ -22,7 +22,7 @@ const HOST_VARIABLES: Record<string, string> = {
 	'--warning': '--color-text-warning'
 }
 
-// The page's half of the host bridge, as `app`: the theme and height follow the host, and `app.call` reaches a sibling tool under whatever prefix the host lists it, such as a gateway's `scope__`.
+// The page's half of the host bridge, as `app`: the theme and height follow the host, and `app.call` reaches a sibling tool under whatever prefix the host lists it, such as `scope__`.
 const BRIDGE = `
 const app = (() => {
   let next = 1, own, named, generation = 0, input = {}

@@ -2,8 +2,8 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Option, Result} from 'effect'
 
-import {AiKeyEntry} from './contract.ts'
-import {fixedKeyRows, replaceOutcome, replaceWords} from './screen.ts'
+import {AiKeyEntry, fixedKeyRows} from './contract.ts'
+import {replaceOutcome, replaceWords} from './screen.ts'
 
 const at = DateTime.makeUnsafe('2026-12-16T15:00:00Z')
 

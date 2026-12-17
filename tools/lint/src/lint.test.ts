@@ -628,7 +628,7 @@ export type InventoryRead = typeof InventoryRead.Type
 export const InventoryRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Struct({name: Schema.String})})`
 			const rejected = yield* lintSource({
 				'apps/deploy/src/inventory/screen.ts': source,
-				'apps/gateway/src/connections/screen.ts': source
+				'apps/gateway/src/ai-proxy/screen.ts': source
 			})
 			assert.strictEqual(rejected.exitCode, ChildProcessSpawner.ExitCode(1))
 			assert.deepStrictEqual(customCodes(rejected.stdout), [

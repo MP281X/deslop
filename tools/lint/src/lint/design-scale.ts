@@ -83,13 +83,13 @@ export function inset(h: WebHost) { return h.span.style({borderRadius: '6px', pa
 					},
 					{'apps/stash/src/home/iphone.ts': "export const frame = {fontSize: '17px', padding: '15px'}"},
 					{
-						'apps/gateway/src/connections/mcp-app.ts':
+						'apps/gateway/src/ai-proxy/mcp-app.ts':
 							"export const view = {style: `#out summary::before{content:'▸' / '';padding:8px}`}"
 					}
 				],
 				rejected: [
 					{
-						'apps/gateway/src/connections/mcp-app.ts':
+						'apps/gateway/src/ai-proxy/mcp-app.ts':
 							"export const view = {style: `#out summary::before{content:'▸';color:var(--ink3)}`}"
 					},
 					{'packages/runtime/src/server/mcp-app.ts': 'const MCP_STYLE = `#out .row{padding:10px}`\nexport {MCP_STYLE}'},
