@@ -264,10 +264,20 @@ export const journeys = {
 		name: 'Expand two experience rows',
 		servers: [{app: 'portfolio'}],
 		steps: [
-			{label: 'profile', wait: '~Datapizza'},
-			{click: '~Datapizza', label: 'expand'},
+			// The no-script fallback also names every job and stays laid out (hidden) until the app renders, so targets are the app's own rows under #root.
+			{label: 'profile', wait: '#root details.portfolio-job:nth-of-type(1) > summary'},
+			{
+				click: '#root details.portfolio-job:nth-of-type(1) > summary',
+				label: 'expand',
+				result: true,
+				until: '#root details.portfolio-job:nth-of-type(1)[open]'
+			},
 			{idle: 800},
-			{click: '~Humans.Tech', label: 'expand another'}
+			{
+				click: '#root details.portfolio-job:nth-of-type(2) > summary',
+				label: 'expand another',
+				until: '#root details.portfolio-job:nth-of-type(2)[open]'
+			}
 		]
 	},
 	scope: {
