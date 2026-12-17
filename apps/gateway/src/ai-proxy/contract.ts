@@ -1,10 +1,12 @@
-import {Schema, String, Struct} from 'effect'
+import {Array, HashMap, Option, Schema, String, Struct, Tuple, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {AuthError, RpcMember, User} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
+
+const REFUSED_STATUSES = [401, 403]
 
 export type AiProvider = typeof AiProvider.Type
 export const AiProvider = Schema.Literals(['anthropic', 'openai', 'opencode'])
@@ -18,6 +20,13 @@ export const AiKeySecret = Schema.String.check(
 // One saved key, which the calls made with it name; a replaced key gets a new one.
 export type AiKeyId = typeof AiKeyId.Type
 export const AiKeyId = Schema.NonEmptyString.pipe(Schema.brand('AiKeyId'))
+
+// Each fixed provider's name and required secret prefix.
+export const PROVIDERS = {
+	anthropic: {name: 'Anthropic', prefix: 'sk-ant-'},
+	openai: {name: 'OpenAI', prefix: 'sk-'},
+	opencode: {name: 'OpenCode', prefix: 'oc_sk_'}
+} as const satisfies Record<AiProvider, {readonly name: string; readonly prefix: string}>
 
 export function keyProvider(secret: AiKeySecret): AiProvider {
 	if (String.startsWith(secret, 'oc_sk_')) return 'opencode'
@@ -35,6 +44,60 @@ export class AiKeyEntry extends Schema.Class<AiKeyEntry, {readonly brand: unique
 	last4: Schema.String,
 	lastStatus: Schema.OptionFromNullOr(Schema.Int),
 	provider: AiProvider
+}) {}
+
+// Why a saved key no longer works, from the provider's last answer to it.
+export function keyProblem(entry: AiKeyEntry) {
+	return pipe(
+		entry.lastStatus,
+		Option.filter(status => Array.contains(REFUSED_STATUSES, status)),
+		Option.map(status => `Key refused (${status})`)
+	)
+}
+
+export type FixedKeyRow = {
+	readonly masked: string
+	readonly name: string
+	readonly problem: Option.Option<string>
+	readonly provider: AiProvider
+	readonly saved: boolean
+}
+
+// Always lists all three fixed providers, masked when present.
+export function fixedKeyRows(keys: readonly AiKeyEntry[]): readonly FixedKeyRow[] {
+	const byProvider = HashMap.fromIterable(Array.map(keys, entry => Tuple.make(entry.provider, entry)))
+	return Array.map(AiProvider.literals, provider =>
+		pipe(
+			byProvider,
+			HashMap.get(provider),
+			Option.match({
+				onNone: () =>
+					({
+						masked: 'Not set',
+						name: PROVIDERS[provider].name,
+						problem: Option.none(),
+						provider,
+						saved: false
+					}) satisfies FixedKeyRow,
+				onSome: entry =>
+					({
+						masked: String.isEmpty(entry.last4) ? '••••' : `•••• ${entry.last4}`,
+						name: PROVIDERS[provider].name,
+						problem: keyProblem(entry),
+						provider,
+						saved: true
+					}) satisfies FixedKeyRow
+			})
+		)
+	)
+}
+
+// A key as an agent sees it: whether it is saved and was last accepted, never any of its characters.
+export class AiKeyState extends Schema.Class<AiKeyState, {readonly brand: unique symbol}>('gateway/AiKeyState')({
+	name: Schema.String,
+	problem: Schema.OptionFromOptionalKey(Schema.String),
+	provider: AiProvider,
+	saved: Schema.Boolean
 }) {}
 
 export const AiProxyRpcs = RpcGroup.make(

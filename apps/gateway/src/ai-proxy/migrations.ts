@@ -169,5 +169,18 @@ export const migrations = {
 		yield* sql`CREATE UNIQUE INDEX ai_calls_id ON ai_calls (id) WHERE id IS NOT NULL`
 	}),
 	// The usage sweep deletes by call time, not by owner or key.
-	'0015_ai_calls_at': Effect.flatMap(SqlClient.SqlClient, sql => sql`CREATE INDEX ai_calls_at ON ai_calls (at)`)
+	'0015_ai_calls_at': Effect.flatMap(SqlClient.SqlClient, sql => sql`CREATE INDEX ai_calls_at ON ai_calls (at)`),
+	// T3 now connects agents to each MCP server itself, so Gateway's MCP connections, their grants, tool lists and call counts go, children first.
+	'0016_drop_mcp_connections': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		for (const table of [
+			'connection_tools',
+			'connection_grants',
+			'mcp_calls',
+			'connections',
+			'connections_migrations'
+		]) {
+			yield* sql`DROP TABLE IF EXISTS ${sql(table)}`
+		}
+	})
 }

@@ -1,16 +1,29 @@
-import {Effect, Schema, Stream, String} from 'effect'
+import {Array, Effect, Schema, Stream, String, Struct} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
+import {appView} from '@deslop/runtime/server/mcp-app'
 import {AuthError, CurrentUser, failureOptions} from '@deslop/runtime/shared/auth'
 
-import {AiProvider, AiProxyRpcs} from './contract.ts'
+import {AiKeyState, AiProvider, AiProxyRpcs, fixedKeyRows} from './contract.ts'
+import {KEYS} from './mcp-app.ts'
 import {AiProxy} from './server.ts'
 
 export const aiProxyTools = Toolkit.make(
+	Tool.make('list_ai_keys', {
+		dependencies: [CurrentUser],
+		description:
+			'Use when the user asks which AI provider keys they saved in Gateway or why their AI calls are refused; lists OpenCode, Anthropic and OpenAI with whether each key is saved and was last accepted.',
+		failure: AuthError,
+		parameters: Tool.EmptyParams,
+		success: Schema.Struct({keys: Schema.Array(AiKeyState)})
+	})
+		.annotate(Tool.Readonly, true)
+		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appView(KEYS)),
 	Tool.make('remove_ai_key', {
 		dependencies: [CurrentUser],
 		description:
@@ -25,6 +38,13 @@ export const aiProxyTools = Toolkit.make(
 
 export const aiProxyToolHandlers = aiProxyTools.toLayer(
 	Effect.map(AiProxy, ai => ({
+		list_ai_keys: Effect.fnUntraced(function* () {
+			return {
+				keys: Array.map(fixedKeyRows(yield* ai.keys((yield* CurrentUser).id)), row =>
+					AiKeyState.make(Struct.pick(row, ['name', 'problem', 'provider', 'saved']))
+				)
+			}
+		}),
 		remove_ai_key: Effect.fnUntraced(function* (input) {
 			yield* ai.removeKey((yield* CurrentUser).id, input.provider)
 			return {provider: input.provider}
