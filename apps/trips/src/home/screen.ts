@@ -12,10 +12,6 @@ export function changedTo(value: string) {
 	return `Changed to ${value}`
 }
 
-export function stopsLabel(count: number) {
-	return `${count} ${count === 1 ? 'stop' : 'stops'}`
-}
-
 export function ticketOf(documents: readonly TripDocument[], chosen: Option.Option<DocumentId>) {
 	if (documents.length === 1) return Array.head(documents)
 	return Array.findFirst(documents, doc => Option.contains(chosen, doc.id))
@@ -32,14 +28,6 @@ export function cardOf(leg: Leg) {
 		seat: Option.map(leg.seat, seat => `Seat ${seat}`),
 		warning: Option.filter(leg.onward, Struct.get('tight'))
 	}
-}
-
-export function detailAction(screen: TripsScreen) {
-	return Control.cases.Command.make({
-		id: 'details',
-		label: screen.details ? 'Show ticket' : 'Trip details',
-		symbol: Option.some(screen.details ? 'ticket' : 'info.circle')
-	})
 }
 
 // Whether a ticket opens here: kept on this device, or the server answers.
