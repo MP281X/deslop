@@ -8,6 +8,7 @@ import {createServer} from 'node:http'
 import {createServer as createNetServer} from 'node:net'
 import {homedir, tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
+import {DatabaseSync} from 'node:sqlite'
 
 const root = resolve(import.meta.dirname, '../../../..')
 const WIDTHS = {narrow: 380, wide: 760}
@@ -72,7 +73,17 @@ function scopeTraces() {
 
 const uuid = n => `0193f0c2-7a3b-7c1d-8e2f-${String(n).padStart(12, '0')}`
 
-// Each view draws the model's result through its served `<tool>_view`: `args` calls the real tool on the scratch server, `result` stands in for what the model received where scratch data is empty, and `then` taps a control after the first draw.
+const ITINERARY_SUMMARY = {
+	changed: [
+		{changes: ['Gate D12', 'Departs 10:40'], date: 'Fri 18 Dec', route: 'VCE → AMS'},
+		{changes: ['Cancelled'], date: 'Sun 20 Dec', route: 'AMS → CPH'}
+	],
+	coming: 4,
+	next: {date: 'Fri 18 Dec', departs: '09:55', mode: 'flight', route: 'VCE → AMS'}
+}
+const UNREADABLE_LEG = '00000000-0000-4000-8000-00000000dead'
+
+// Each view draws the model's result through its served `<tool>_view`: `args` calls the real tool on the scratch server, `result` stands in for what the model received where scratch data is empty, `then` taps a control after the first draw, and `breaks` writes the app's scratch database for the captures, such as a row its read cannot decode, and undoes it after.
 const VIEWS = [
 	{app: 'auth', result: {people: 4, waiting: 1}, tool: 'list_people'},
 	{
@@ -87,16 +98,17 @@ const VIEWS = [
 	{app: 'scope', args: {}, tool: 'search_traces'},
 	{app: 'scope', args: seed => ({id: seed.failed}), tool: 'show_trace'},
 	{app: 'scope', args: seed => ({id: seed.failed, spanId: seed.failing}), tool: 'trace_span'},
+	{app: 'trips', result: ITINERARY_SUMMARY, tool: 'show_itinerary'},
+	// A stored leg that no longer decodes fails the live read the press asks for, so the view draws why with Try again; the leg is removed after the captures.
 	{
 		app: 'trips',
-		result: {
-			changed: [
-				{changes: ['Gate D12', 'Departs 10:40'], date: 'Fri 18 Dec', route: 'VCE → AMS'},
-				{changes: ['Cancelled'], date: 'Sun 20 Dec', route: 'AMS → CPH'}
-			],
-			coming: 4,
-			next: {date: 'Fri 18 Dec', departs: '09:55', mode: 'flight', route: 'VCE → AMS'}
+		breaks: {
+			apply: `INSERT INTO flights (id, airline, airlineCode, number, "from", "to", departs, arrives, live, travellers, mode) VALUES ('${UNREADABLE_LEG}', 'Scratch Air', 'SA', '999', 'not a place', 'not a place', 0, 0, NULL, '[]', 'flight')`,
+			undo: `DELETE FROM flights WHERE id = '${UNREADABLE_LEG}'`
 		},
+		name: 'itinerary_failed',
+		result: ITINERARY_SUMMARY,
+		then: '[data-call=itinerary_legs]',
 		tool: 'show_itinerary'
 	},
 	{
@@ -664,14 +676,21 @@ async function main() {
 		browser = await openBrowser(profile)
 		const report = []
 		for (const view of views) {
-			for (const theme of THEMES) {
-				for (const [size, width] of Object.entries(WIDTHS)) {
-					const state = await load(browser, base, view, theme, width)
-					const file = join(out, `${viewName(view)}-${size}-${theme}.png`)
-					await capture(browser, file, width, await hostHeight(browser))
-					report.push({file, fonts: [...new Set(state.fonts)], problem: state.problem || undefined})
-					console.log(`${file}${state.problem ? `  PROBLEM: ${state.problem}` : ''}`)
+			const database = view.breaks && new DatabaseSync(join(root, '.deslop', view.app, 'data.sqlite'))
+			database?.exec(view.breaks.apply)
+			try {
+				for (const theme of THEMES) {
+					for (const [size, width] of Object.entries(WIDTHS)) {
+						const state = await load(browser, base, view, theme, width)
+						const file = join(out, `${viewName(view)}-${size}-${theme}.png`)
+						await capture(browser, file, width, await hostHeight(browser))
+						report.push({file, fonts: [...new Set(state.fonts)], problem: state.problem || undefined})
+						console.log(`${file}${state.problem ? `  PROBLEM: ${state.problem}` : ''}`)
+					}
 				}
+			} finally {
+				database?.exec(view.breaks.undo)
+				database?.close()
 			}
 		}
 		const [clipApp, clipTool] = clipName.split('/')
