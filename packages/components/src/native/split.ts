@@ -39,6 +39,8 @@ export type ColumnOptions<M> = {
 	// The column's name, large over its rows folded and open; a detail's names what it shows, such as a leg's route. Empty, the column has no title.
 	readonly title: string
 	readonly toolbar?: ToolbarOptions | undefined
+	// The views of what the column shows, as a segmented switch under its title, such as an app's Runs · Logs · Metrics, as the web's segmented filters at a list's head: one tap shows another, heard by `choose` with its id.
+	readonly views?: TabsOptions | undefined
 	// What the column draws while its read loads, when it has more than rows to wait for: its search, static rows and what it already holds, with progress only where data is still on its way. The same list as its content, so search keeps the keyboard when the read lands.
 	readonly waiting?: ((layout: ColumnLayout) => Leaf<M>) | undefined
 }
@@ -50,6 +52,7 @@ export const ToolbarPlacement = Schema.Literals([
 	'largeSubtitle',
 	'primaryAction',
 	'principal',
+	'range',
 	'topBarLeading',
 	'topBarTrailing'
 ])
@@ -133,6 +136,39 @@ function column<M>(
 								Modifier.cases.lineLimit.make({limit: 1}),
 								Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
 							])
+					)
+				)
+			),
+			...Option.toArray(
+				Option.map(Option.fromUndefinedOr(pane.views), views =>
+					toolbarItem<M>('views', {placement: 'range', prominent: false}).children(
+						views.choose(
+							ui
+								.Picker<M>()
+								.prop('label', 'Views')
+								.prop('selection', views.selected)
+								.prop('modifiers', [Modifier.cases.pickerStyle.make({style: 'segmented'})])
+								.children(
+									ui
+										.Slot<M>()
+										.prop('name', 'content')
+										.children(
+											...Array.map(views.items, item =>
+												ui
+													.Text<M>()
+													.key(item.id)
+													.prop('text', item.label)
+													.prop('modifiers', [Modifier.cases.tag.make({tag: item.id})])
+											)
+										)
+								),
+							'selectionChange',
+							payload =>
+								Option.map(
+									Schema.decodeUnknownOption(Schema.Struct({selection: Schema.NonEmptyString}))(payload),
+									Struct.get('selection')
+								)
+						)
 					)
 				)
 			),

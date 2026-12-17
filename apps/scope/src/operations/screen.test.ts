@@ -63,13 +63,14 @@ function print(search: ScopeRoute['search']) {
 	return ScopeRoute.print(ScopeRoute.Home({search}))
 }
 
-it('puts the list’s view in the URL and returns to it from a metric or a log’s trace, never with the log text', () => {
+it('puts an app’s view in the URL and returns to it from a metric or a log’s trace, never with the log text', () => {
 	const listed = Option.getOrThrow(ScopeRoute.parse('/?all=1&pane=Operations&range=1h')).search
 	const metrics = viewSearch(listed, 'metrics')
 	assert.strictEqual(print(metrics), '/?all=1&range=1h&view=metrics')
 	const metric = metricSearch(metrics, {app: source, name: 'rpc.requests'})
 	assert.strictEqual(viewOf(metric), 'metrics')
-	assert.strictEqual(print(parentSearch(metric, {dismissed: false})), '/?range=1h&view=metrics')
+	// A metric opened from every app's metrics returns to the home: no view lists every app's.
+	assert.strictEqual(print(parentSearch(metric, {dismissed: false})), '/?range=1h')
 	assert.strictEqual(
 		print(viewSearch(metric, 'operations')),
 		print({...metric, metric: Option.none(), view: Option.none()})
@@ -80,7 +81,13 @@ it('puts the list’s view in the URL and returns to it from a metric or a log�
 	const chosen = Option.getOrThrow(
 		ScopeRoute.parse('/?source=stash&operation=ListNotes&side=server&pane=Traces&range=1h')
 	).search
-	assert.strictEqual(print(viewSearch(chosen, 'logs')), '/?range=1h&source=stash&view=logs')
+	const appLogs = viewSearch(chosen, 'logs')
+	assert.strictEqual(print(appLogs), '/?range=1h&source=stash&view=logs')
+	// An app's logs are a level down, as its runs are; a trace a log opens returns to them, and they return to the home.
+	assert.strictEqual(levelOf(appLogs), 1)
+	const logged = logSearch(appLogs, {span: Option.none(), trace: TraceId.make('0123456789abcdef0123456789abcdef')})
+	assert.strictEqual(print(parentSearch(logged, {dismissed: true})), print(appLogs))
+	assert.strictEqual(print(parentSearch(appLogs, {dismissed: true})), '/?range=1h')
 	const listing = Option.some({
 		apps: [
 			{
@@ -103,10 +110,10 @@ it('puts the list’s view in the URL and returns to it from a metric or a log�
 	})
 	assert.isTrue(Option.isSome(selectionOf(listing, chosen, Option.none()).activeOperation))
 	assert.isTrue(Option.isNone(selectionOf(listing, logs, Option.none()).activeOperation))
-	// A metric a link opened without a view still lists the metrics, and Back lands on them.
+	// A metric a link opened without a view still lists its app's metrics, and Back lands on them.
 	const linked = Option.getOrThrow(ScopeRoute.parse('/?source=stash&metric=rpc.requests')).search
 	assert.strictEqual(viewOf(linked), 'metrics')
-	assert.strictEqual(print(parentSearch(linked, {dismissed: true})), '/?view=metrics')
+	assert.strictEqual(print(parentSearch(linked, {dismissed: true})), '/?source=stash&view=metrics')
 })
 
 it('opens an app’s operations a level down and keeps a replayed incident through its trace and back', () => {
