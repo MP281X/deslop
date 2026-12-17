@@ -1,4 +1,4 @@
-import {Array, Effect, Function, Number, Option, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Effect, Function, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {InventoryItem, ItemId} from './contract.ts'
 import type {Command} from './sources.ts'
@@ -21,8 +21,29 @@ function healthOf(row: {readonly State: string; readonly Status: string}) {
 	return 'quiet' as const
 }
 
-// One JSON container per line of `docker ps --format '{{json .}}'`.
+// When each container's current run began, by the ID `docker ps` shows, from one `docker inspect --format '{{.Id}} {{.State.StartedAt}}'` line per container. Docker's full ID starts with the short one.
+export function containerStarts(text: string, ids: readonly string[]) {
+	return pipe(
+		text,
+		String.split('\n'),
+		Array.flatMap(line =>
+			pipe(
+				String.match(String.trim(line), /^(?<full>[0-9a-f]+) (?<at>\S+)$/u),
+				Option.flatMap(found =>
+					Option.all([
+						Array.findFirst(ids, id => String.isNonEmpty(id) && String.startsWith(found.groups?.['full'] ?? '', id)),
+						Option.map(DateTime.make(found.groups?.['at'] ?? ''), DateTime.toUtc)
+					])
+				),
+				Option.filter(entry => DateTime.toEpochMillis(entry[1]) > 0),
+				Option.toArray
+			)
+		),
+		Record.fromEntries
+	)
+}
 
+// One JSON container per line of `docker ps --format '{{json .}}'`, then when each running one started; unread, no start is known.
 export function dockerSource(command: Command) {
 	return command('docker', ['ps', '--all', '--format', '{{json .}}']).pipe(
 		Effect.flatMap((listing: string) =>
@@ -33,8 +54,31 @@ export function dockerSource(command: Command) {
 				Effect.forEach(line => Schema.decodeEffect(Schema.fromJsonString(Container))(line), {concurrency: 1})
 			)
 		),
-		Effect.map(rows =>
-			Array.map(rows, row =>
+		Effect.flatMap(rows =>
+			Array.match(
+				pipe(
+					rows,
+					Array.filter(row => row.State === 'running'),
+					Array.map(Struct.get('ID'))
+				),
+				{
+					onEmpty: () => Effect.succeed({rows, starts: Record.empty<string, DateTime.Utc>()}),
+					onNonEmpty: ids =>
+						command('docker', ['inspect', '--format', '{{.Id}} {{.State.StartedAt}}', ...ids], '3 seconds').pipe(
+							Effect.option,
+							Effect.map(text => ({
+								rows,
+								starts: Option.match(text, {
+									onNone: () => Record.empty<string, DateTime.Utc>(),
+									onSome: found => containerStarts(found, ids)
+								})
+							}))
+						)
+				}
+			)
+		),
+		Effect.map(read =>
+			Array.map(read.rows, row =>
 				InventoryItem.make({
 					active: Array.contains(['running', 'restarting', 'paused'], row.State),
 					bindings: Option.some(
@@ -86,6 +130,7 @@ export function dockerSource(command: Command) {
 					name: row.Names,
 					// A restarting container is between runs, as an activating unit is.
 					running: Array.contains(['running', 'restarting'], row.State),
+					started: Record.get(read.starts, row.ID),
 					state: String.includes(row.Status, 'unhealthy') ? 'unhealthy' : row.State,
 					url: Option.none()
 				})

@@ -1,4 +1,4 @@
-import {Option, Struct} from 'effect'
+import {Function, Option, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -19,7 +19,7 @@ import type {GatewayScreen} from '#app'
 import {MISSING_PAGE, accessProblem} from './screen.ts'
 
 import {replaceSheet} from '#ai-proxy/iphone.ts'
-import {detail, home} from '#home/iphone.ts'
+import {page, sectionTabs} from '#home/iphone.ts'
 
 export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): View.Content<never> {
 	const ui = nativeComponents<never>(theme.scheme)
@@ -35,19 +35,10 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 		})
 	}
 	return h.view.style(frame(theme.scheme)).children(
+		// One page at a time under the tab bar, folded or open: its rows act in place, so nothing opens beside them.
 		splitPane<never>(h, system, {
-			detail: detail(screen, theme),
-			list: {
-				content: layout => home(screen, theme, layout),
-				// A failed refresh keeps its notice; nothing else belongs above the title.
-				notice: Option.getOrUndefined(screen.home.stale),
-				place: `gateway:${screen.accountGeneration}:sections`,
-				read: READY,
-				title: 'Gateway',
-				toolbar: screen.toolbar
-			},
-			// Three sections and any waiting sign-ins need no more than this beside the open detail.
-			listWidth: 260,
+			detail: {content: Function.constUndefined, read: READY, title: ''},
+			list: page(screen, theme),
 			presentation:
 				overlay(h, system, {
 					sheet: Option.match(screen.keys.replacing, {
@@ -65,6 +56,8 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 					problem: Option.orElse(screen.accountSignOut.problem, () => Option.map(screen.problem, Struct.get('text')))
 				}),
 			retry: screen.retry,
+			single: true,
+			tabs: sectionTabs(screen),
 			writes: screen.writes
 		})
 	)

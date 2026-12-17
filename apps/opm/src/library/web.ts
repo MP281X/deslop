@@ -1,11 +1,10 @@
 import {Array, HashSet, Option, Predicate, String, Struct, pipe} from 'effect'
 
-import {Figure} from '@deslop/components/format'
 import {Segmented, SegmentLink} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Chip, Mark, Picture, quantity} from '@deslop/components/web/status'
+import {Chip, Mark, Picture} from '@deslop/components/web/status'
 import {Cell, Meta, RowTarget, Table, TableRow} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
@@ -29,20 +28,13 @@ function cover(h: WebHost, screen: OpmScreen, chapter: ChapterRow) {
 	return screen.coverFailed(Picture(h, src, {size: {height: 28, width: 20}}), 'error', chapter.identity, src)
 }
 
-// A release is highlighted only while new; a part-read chapter shows how far, and a read one says so quietly.
+// A release is highlighted only while new; a part-read chapter says its page, as "Page 4 of 12", and a read one says so quietly.
 function status(h: WebHost, chapter: ChapterRow) {
 	if (chapter.state === 'new') return Chip(h, {label: chapter.status, tone: 'new'})
 	if (chapter.state === 'read') return Meta(h, chapter.status)
 	return pipe(
 		Option.fromUndefinedOr(chapter.progress),
-		Option.map(progress =>
-			quantity(
-				h,
-				progress.ratio,
-				Figure.make({prefix: '', slot: 'none', unit: `of ${chapter.pages}`, value: `${progress.page}`}),
-				{label: progress.line, ring: true, tone: 'progress'}
-			)
-		),
+		Option.map(progress => Meta(h, progress.line)),
 		Option.getOrUndefined
 	)
 }

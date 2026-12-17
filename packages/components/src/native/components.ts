@@ -36,6 +36,7 @@ export function nativeComponents<M>(
 				options
 					.press(system.Button<M>(), 'buttonPress')
 					.prop('label', options.label)
+					.prop('systemImage', options.symbol)
 					.prop('buttonRole', options.destructive === true ? 'destructive' : undefined)
 					.prop('modifiers', [
 						Modifier.cases.buttonStyle.make({style: 'glass'}),

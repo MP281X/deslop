@@ -46,12 +46,19 @@ struct JourneyProps: Decodable {
 
     struct Leg: Decodable {
         let arrives: String
+        // When the leg arrives and leaves, so the line fills on the phone's clock; older payloads carry only the clocks.
+        let arrivesAt: Date?
         let arrivesChanged: Bool?
         let departs: String
+        let departsAt: Date?
         let departsChanged: Bool?
         let from: String
         let glyph: String
+        // The wait before this leg leaves, such as `1 h 20`, at the stop it leaves from.
+        let layover: String?
         let position: String?
+        // The booked seat, with its coach on a train: `22C`, `Coach 7 · 12C`.
+        let seat: String?
         let title: String
         let to: String
     }

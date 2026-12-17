@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect} from 'effect'
+import {Array, DateTime, Effect, Option, String, pipe} from 'effect'
 
-import {dockerSource} from './docker.ts'
+import {containerStarts, dockerSource} from './docker.ts'
 
 // `docker ps --all --format '{{json .}}'`, one container per line, as Docker wrote it for a running, healthy, restarting, exited and paused container.
 const LISTING = `{"ID":"a","Names":"web","Ports":"","State":"running","Status":"Up 4 minutes"}
@@ -25,5 +25,30 @@ it.effect(
 				['held', false]
 			]
 		)
+	})
+)
+
+it.effect(
+	'says when each running container started, by the ID the listing shows, and none when Docker can’t say',
+	Effect.fnUntraced(function* () {
+		const inspected = 'a0f1 2026-12-14T10:00:00.123456789Z\nb0e2 0001-01-01T00:00:00Z'
+		const items = yield* dockerSource((_, args) =>
+			Effect.succeed(
+				args[0] === 'inspect'
+					? inspected
+					: pipe(LISTING, String.replace('"ID":"a"', '"ID":"a0"'), String.replace('"ID":"b"', '"ID":"b0"'))
+			)
+		)
+		assert.deepStrictEqual(
+			Array.map(items, item => [item.name, Option.map(item.started, DateTime.formatIso)]),
+			[
+				['web', Option.some('2026-12-14T10:00:00.123Z')],
+				['db', Option.none()],
+				['flaky', Option.none()],
+				['old', Option.none()],
+				['held', Option.none()]
+			]
+		)
+		assert.deepStrictEqual(containerStarts('garbage\n', ['a0']), {})
 	})
 )

@@ -1,5 +1,6 @@
 import {Function, Option, Struct} from 'effect'
 
+import type {SFSymbol} from '@deslop/components/model'
 import {swipeRow} from '@deslop/components/native/commands'
 import type {AnchoredConfirmation} from '@deslop/components/native/confirmation'
 import {row, rowAction} from '@deslop/components/native/pane'
@@ -14,15 +15,22 @@ import type {PersonRow} from './screen.ts'
 import {Pane, paneId} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
-// A waiting sign-in's answer, sent at once: Approve leads, Deny beside it in clear glass. The row waits in place, dimmed, until the answer lands.
+// Each answer's SF Symbol beside its word.
+const ACT_SYMBOLS = {approve: 'checkmark', deny: 'xmark', remove: 'person.badge.minus'} as const satisfies Record<
+	PersonAct,
+	SFSymbol
+>
+
+// A waiting sign-in's answer, sent at once: Approve filled in the text colour, Deny beside it in red. The row waits in place, dimmed, until the answer lands.
 function decision(screen: ListedScreen, person: PersonRow, act: PersonAct) {
 	return rowAction<never>(
 		system,
 		{
+			destructive: act !== 'approve',
 			disabled: Option.isSome(screen.answering) || screen.kind !== 'directory' || Option.isNone(screen.ask),
 			label: ACTS[act].label,
-			secondary: act !== 'approve',
-			spoken: `${ACTS[act].label} ${person.handle}`
+			spoken: `${ACTS[act].label} ${person.handle}`,
+			symbol: ACT_SYMBOLS[act]
 		},
 		el => screen.choose(el.key(act), 'buttonPress', () => Option.some(answerId(act, person.id)))
 	)
@@ -58,6 +66,7 @@ export function personEntry(screen: ListedScreen, theme: Theme, person: PersonRo
 				confirm: (el, event) => ask.confirm(el, event, {act: 'remove', id: person.id}),
 				dismiss: ask.cancel,
 				message: Option.match(asked, {onNone: Function.constant(''), onSome: Struct.get('note')}),
+				symbol: ACT_SYMBOLS.remove,
 				title: Option.match(asked, {onNone: Function.constant(''), onSome: Struct.get('label')})
 			} satisfies AnchoredConfirmation & {readonly message: string}
 			return swipeRow<never>(system, {

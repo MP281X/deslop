@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, DateTime, Option, String, Struct, pipe} from 'effect'
+import {Array, Cause, DateTime, Option, Record, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -23,6 +23,7 @@ import {
 	settle,
 	shownNotes,
 	shownShares,
+	stackedPictures,
 	tagMatches,
 	tagPreviews,
 	valueOf,
@@ -52,6 +53,7 @@ function note(status: NoteItem['status']) {
 		issue: Option.none(),
 		openUrl: Option.none(),
 		picture: Option.none(),
+		pictures: 0,
 		reread: 'none',
 		retryAt: Option.none(),
 		status,
@@ -290,6 +292,35 @@ it('tries the saved cover when a picture fails and keeps a fresh revision indepe
 	assert.deepStrictEqual(availablePicture({...warm, [path]: 'failed'}, row), Option.some(cover))
 	assert.deepStrictEqual(keptFile(warm, cover), Option.some('file:///original.jpg'))
 	assert.deepStrictEqual(availablePicture({[cover]: 'failed', [path]: 'failed'}, row), Option.none())
+})
+
+it('stacks a save’s first three pictures of its read, says how many it has, and falls back to its cover', () => {
+	const post = note('ready')
+	const first = `/api/notes/${ID}/pictures/1?v=.read-A1`
+	const row = noteRow(
+		NoteItem.make({...post, coverRevision: Option.some('original'), picture: Option.some(first), pictures: 5}),
+		post.createdAt
+	)
+	assert.deepStrictEqual(row.pictures, [
+		first,
+		`/api/notes/${ID}/pictures/2?v=.read-A1`,
+		`/api/notes/${ID}/pictures/3?v=.read-A1`
+	])
+	assert.strictEqual(row.pictureCount, '5 pictures')
+	assert.deepStrictEqual(stackedPictures({[first]: 'failed'}, row), Array.drop(row.pictures, 1))
+	assert.deepStrictEqual(
+		stackedPictures(
+			Record.fromIterableWith(row.pictures, key => [key, 'failed' as const]),
+			row
+		),
+		[`/api/images/${ID}/original`]
+	)
+	const single = noteRow(
+		NoteItem.make({...post, picture: Option.some(`/api/notes/${ID}/pictures/0`), pictures: 1}),
+		post.createdAt
+	)
+	assert.deepStrictEqual(single.pictures, [`/api/notes/${ID}/pictures/0`])
+	assert.strictEqual(single.pictureCount, '')
 })
 
 it('opens the home on the newest save that opens, keeps its body when that save is chosen, and shows no tag beside it', () => {

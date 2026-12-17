@@ -1,9 +1,23 @@
-import {Array, Cause, DateTime, Duration, Equal, Function, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Cause,
+	DateTime,
+	Duration,
+	Equal,
+	Function,
+	Option,
+	Order,
+	Record,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
 
-import {agoOf, noneOf} from '@deslop/components/format'
+import {agoOf, noneFor, noneOf} from '@deslop/components/format'
 import {SignOutAccount} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {blockingFailure, isDeniedCause, isDropped} from '@deslop/runtime/client/live-stream'
@@ -14,12 +28,13 @@ import {DeployRoute, Page, appOf, isDetail} from '#reads'
 
 import {appDetail, listRoute, routeDepth, selectRoute} from '#app-detail/screen.ts'
 import {exposureRows} from '#exposures/screen.ts'
-import {Metric, Sort, ranked, timeline} from '#home/screen.ts'
+import {Metric, Sort, SortChoice, lookRank, ranked, sortChoices, timeline} from '#home/screen.ts'
 import {AppId, ItemId} from '#inventory/contract.ts'
 import {
 	absenceConfirmed,
 	listItem,
 	workloadPage,
+	workloadTitle,
 	rowsOf,
 	inventoryFields,
 	inventoryMessages
@@ -68,6 +83,8 @@ export const Model = Schema.Struct({
 	effectiveApp: Schema.Option(AppId),
 	expanded: Schema.Array(Schema.String),
 	implicitDetailVisible: Schema.Boolean,
+	// What the bar's search looks for on the page shown.
+	query: Schema.String,
 	route: DeployRoute,
 	signOutAccount: Schema.OptionFromUndefinedOr(SignOutAccount),
 	sort: Schema.Option(Sort),
@@ -83,8 +100,10 @@ export const Message = UiSchema.TaggedEnum({
 	ImplicitDetailVisibility: {visible: Schema.Boolean},
 	OpenedUrl: {url: Schema.String},
 	Route: {route: DeployRoute},
+	SearchText: {value: Schema.String},
 	ShowPage: {page: Page},
 	Sort: {metric: Metric},
+	SortBy: {choice: SortChoice},
 	ToggleRoot: {key: Schema.String},
 	Tracks: {id: AppId, result: AppRead}
 })
@@ -175,6 +194,32 @@ function historyState(read: MetricsRead) {
 	return 'read' as const
 }
 
+// Whether a row holds what the search looks for, in any of its words, ignoring case; an empty search holds everything.
+export function matchesQuery(query: string, words: readonly string[]) {
+	const wanted = String.toLowerCase(String.trim(query))
+	return String.isEmpty(wanted) || Array.some(words, word => String.includes(String.toLowerCase(word), wanted))
+}
+
+// A page's workloads the search finds, those needing a look first.
+function itemsOf(model: Model, rows: ReturnType<typeof rowsOf>, page: Page, now: DateTime.Utc) {
+	return pipe(
+		rows,
+		Array.filter(
+			entry =>
+				entry.item.kind !== 'exposure' &&
+				workloadPage(entry.item) === page &&
+				matchesQuery(model.query, [workloadTitle(entry.item), entry.item.name])
+		),
+		Array.map(entry => listItem(entry, now, startsOf(model.starts, entry.item))),
+		Array.sortWith(lookRank, Order.Number)
+	)
+}
+
+// The iPhone has no Previews page: its Apps list carries each preview the search finds, marked as one.
+function previewsOf(model: Model, rows: ReturnType<typeof rowsOf>, page: Page, now: DateTime.Utc) {
+	return page === 'apps' ? itemsOf(model, rows, 'previews', now) : []
+}
+
 export function screenOf(model: Model, now: DateTime.Utc) {
 	const denied = Option.exists(blockingFailure(model.inventory), isDeniedCause)
 	const snapshot = denied ? Option.none() : AsyncResult.value(model.inventory)
@@ -187,17 +232,17 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	const home = Option.liftPredicate(model.route, DeployRoute.isAnyOf(['Home']))
 	const page = pageOf(model.route)
 	const exposuresPage = page === 'exposures'
-	const exposures = exposureRows(rows)
+	const searching = String.isNonEmpty(String.trim(model.query))
+	const exposures = Array.filter(exposureRows(rows), site =>
+		matchesQuery(model.query, [site.host, Option.getOrElse(site.line, Function.constant(''))])
+	)
 	const listStatus = denied ? Option.some('Inventory access denied') : inventoryStatus(model.inventory)
 	const startsFailure =
 		AsyncResult.isFailure(model.starts) ||
 		Option.exists(AsyncResult.value(model.starts), found => Option.isSome(found.error))
 	const age = denied ? Option.none<string>() : inventoryAge(model.inventory, now)
-	const list = pipe(
-		rows,
-		Array.filter(entry => entry.item.kind !== 'exposure' && workloadPage(entry.item) === page),
-		Array.map(entry => listItem(entry, now, startsOf(model.starts, entry.item)))
-	)
+	const list = itemsOf(model, rows, page, now)
+	const previews = previewsOf(model, rows, page, now)
 	// Inventory and process history can arrive before machine samples. Keep the same roots and tap targets while they load.
 	const board = Option.map(history, hour => boardOfHistory(hour, 'hour'))
 	const processBoard = Option.getOrElse(board, () =>
@@ -238,7 +283,9 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			)
 		),
 		emptyExposures: exposuresPage && Array.isReadonlyArrayEmpty(exposures) && Option.isNone(id),
-		emptyLabel: noneOf(String.toLowerCase(PAGES[page].label)),
+		emptyLabel: searching
+			? noneFor(String.toLowerCase(PAGES[page].label), model.query)
+			: noneOf(String.toLowerCase(PAGES[page].label)),
 		// Every HTTPS address Deploy owns, for the Exposures page.
 		exposures,
 		exposuresPage,
@@ -283,7 +330,9 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			: undefined,
 		page,
 		parent: listRoute(model.route, {missing: missingApp(model.route, model.inventory)}),
+		previews,
 		processBoard,
+		query: model.query,
 		reads: [
 			model.inventory,
 			model.metrics,
@@ -294,7 +343,11 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),
 		rows,
 		scopeOrigin: Option.flatMap(snapshot, Struct.get('scopeOrigin')),
+		// The bar's search prompt, for the page it searches.
+		searchPrompt: `Search ${String.toLowerCase(PAGES[page].label)}`,
 		simple: Array.filter(list, app => page !== 'apps' || app.item.kind === 'port'),
+		// The iPhone's sort menu, on the page whose rows carry meters.
+		sortChoices: page === 'apps' ? sortChoices(model.sort) : [],
 		stale: Option.isSome(age) || Option.isSome(warning),
 		title: PAGES[page].label,
 		workloads: Option.match(model.sort, {onNone: () => workloads, onSome: sort => ranked(workloads, sort)})

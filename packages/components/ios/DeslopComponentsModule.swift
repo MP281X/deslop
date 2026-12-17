@@ -49,6 +49,13 @@ public class DeslopComponentsModule: Module {
 
     // Never unregistered: after an update reload the old module is destroyed after the new one registered, and would remove it.
     OnCreate {
+      // Every app's tint is the text colour, so nothing the system draws falls back to blue; colour belongs to state and identity, which set their own.
+      DispatchQueue.main.async {
+        UIWindow.appearance().tintColor = .label
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+          for window in scene.windows { window.tintColor = .label }
+        }
+      }
       ViewModifierRegistry.register("readerChrome") { params, appContext, eventDispatcher in
         try ReaderChrome(from: params, appContext: appContext, eventDispatcher: eventDispatcher)
       }
@@ -66,6 +73,9 @@ public class DeslopComponentsModule: Module {
       }
       ViewModifierRegistry.register("timelineMark") { params, appContext, _ in
         try TimelineMark(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register("paneList") { params, appContext, _ in
+        try PaneList(from: params, appContext: appContext)
       }
       ViewModifierRegistry.register("rowAnchor") { params, appContext, _ in
         try RowAnchor(from: params, appContext: appContext)

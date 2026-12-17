@@ -90,9 +90,11 @@ export function stateMark<M>(ui: SwiftUI, scheme: Scheme, state: State, label: s
 export type ChipState = typeof ChipState.Type
 export const ChipState = Schema.Literals([...State.literals, 'muted'])
 
-// A named state, the web's chip: its square and word in the state's ink on a 13% tint of it, square-cornered. `spoken` is what VoiceOver reads when the word alone does not say what changed, such as `Changed to B12`.
+// A named state, the web's chip: its square and word in the state's ink on a 13% tint of it, square-cornered. New is the one filled chip, its word in the canvas on the text colour with the fill as its mark. `spoken` is what VoiceOver reads when the word alone does not say what changed, such as `Changed to B12`.
 export function statusChip<M>(ui: SwiftUI, scheme: Scheme, state: ChipState, label: string, spoken: string = label) {
-	const ink = iphonePalettes[scheme][state === 'muted' ? 'ink2' : state]
+	const filled = state === 'new'
+	const tone = state === 'muted' ? 'ink2' : state
+	const ink = filled ? iphonePalettes[scheme].canvas : iphonePalettes[scheme][tone]
 	return ui
 		.Stack<M>()
 		.key(`chip:${state}`)
@@ -107,21 +109,22 @@ export function statusChip<M>(ui: SwiftUI, scheme: Scheme, state: ChipState, lab
 			Modifier.cases.background.make({
 				cornerRadius: Option.some(3),
 				shape: Option.some('roundedRectangle'),
-				style: `${ink}21`
+				style: filled ? iphonePalettes[scheme].ink : `${ink}21`
 			}),
 			Modifier.cases.fixedSize.make({horizontal: true}),
 			Modifier.cases.accessibilityElement.make({children: 'ignore'}),
 			Modifier.cases.accessibilityLabel.make({label: spoken})
 		])
 		.children(
-			ui
-				.Image<M>()
-				.prop('systemName', state === 'inactive' ? 'square' : 'square.fill')
-				.prop('modifiers', [
-					Modifier.cases.font.make({textStyle: Option.some('caption2'), weight: Option.some('heavy')}),
-					Modifier.cases.imageScale.make({scale: 'small'}),
-					Modifier.cases.foregroundStyle.make({style: ink})
-				]),
+			!filled &&
+				ui
+					.Image<M>()
+					.prop('systemName', state === 'inactive' ? 'square' : 'square.fill')
+					.prop('modifiers', [
+						Modifier.cases.font.make({textStyle: Option.some('caption2'), weight: Option.some('heavy')}),
+						Modifier.cases.imageScale.make({scale: 'small'}),
+						Modifier.cases.foregroundStyle.make({style: ink})
+					]),
 			ui
 				.Text<M>()
 				.prop('text', label)
@@ -131,6 +134,45 @@ export function statusChip<M>(ui: SwiftUI, scheme: Scheme, state: ChipState, lab
 					Modifier.cases.lineLimit.make({limit: 1})
 				])
 		)
+}
+
+// A tag that opens its page, as the web's tag link: its name in mono on a quiet fill, the whole chip a plain button, sized to its word so several sit in a row.
+export function tagChip<M>(
+	ui: SwiftUI,
+	scheme: Scheme,
+	options: {readonly label: string; readonly spoken: string},
+	press: (el: ButtonElement<M>) => Leaf<M>
+) {
+	return press(
+		ui
+			.Button<M>()
+			.prop('modifiers', [
+				Modifier.cases.buttonStyle.make({style: 'plain'}),
+				Modifier.cases.fixedSize.make({horizontal: true}),
+				Modifier.cases.accessibilityLabel.make({label: options.spoken})
+			])
+			.children(
+				ui
+					.Text<M>()
+					.prop('text', options.label)
+					.prop('modifiers', [
+						MONO_HEADER,
+						Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme].ink}),
+						Modifier.cases.lineLimit.make({limit: 1}),
+						Modifier.cases.padding.make({
+							bottom: Option.some(3),
+							leading: Option.some(7),
+							top: Option.some(3),
+							trailing: Option.some(7)
+						}),
+						Modifier.cases.background.make({
+							cornerRadius: Option.some(4),
+							shape: Option.some('roundedRectangle'),
+							style: `${iphonePalettes[scheme].ink}14`
+						})
+					])
+			)
+	)
 }
 
 // A list's section: an optional header over its rows, as the web heads a group: its name in the secondary ink, and how many it holds in mono at the trailing edge.
@@ -323,7 +365,14 @@ export function row<M>(
 	const trailing = rowTrailing<M>(ui, theme, options, lines)
 	const role = options.role ?? 'select'
 	const modifiers = [
-		...(role === 'label' ? [] : [Modifier.cases.rowAnchor.make({key: options.id})]),
+		...(role === 'label'
+			? []
+			: [
+					Modifier.cases.rowAnchor.make({
+						key: options.id,
+						selects: Option.liftPredicate(options.selects ?? options.id, () => role === 'select')
+					})
+				]),
 		...(role === 'select' ? [Modifier.cases.tag.make({tag: options.selects ?? options.id})] : []),
 		Modifier.cases.contentShape.make({shape: 'rectangle'}),
 		// Both stay in the list whether or not a write waits: SwiftUI keeps a modifier the list drops, so a row that waited would stay dimmed. Changing their values keeps the row's identity, and with it VoiceOver's focus and the list's selection.
@@ -390,38 +439,58 @@ export const PROMINENT_ACTION = [
 	neutralTint
 ]
 
+// The capsule a row's action draws: filled in the neutral tint, else clear glass, its word in red for a refusal and in the label colour otherwise.
+function actionLook(options: {readonly destructive?: boolean | undefined; readonly secondary?: boolean | undefined}) {
+	if (options.destructive !== true && options.secondary !== true) return PROMINENT_ACTION
+	return [
+		Modifier.cases.buttonStyle.make({style: 'glass'}),
+		Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
+		Modifier.cases.foregroundStyle.make({
+			style: options.destructive === true ? PlatformColor('systemRed') : {hierarchical: 'primary'}
+		}),
+		neutralTint
+	]
+}
+
 export function rowAction<M>(
 	ui: SwiftUI,
 	options: {
+		// The answer that refuses, such as Deny beside Approve: the clear glass capsule, its symbol and word in red.
+		readonly destructive?: boolean | undefined
 		readonly disabled: boolean
 		readonly label: string
-		// The quieter of two actions side by side, such as Deny beside Approve: the same capsule in clear glass, its word in the label colour.
+		// The quieter of two actions side by side, such as Hide beside a chart: the same capsule in clear glass, its word in the label colour.
 		readonly secondary?: boolean | undefined
 		// A full label for VoiceOver when the word alone does not say whom it acts on, such as `Approve @nora`.
 		readonly spoken?: string | undefined
+		// The SF Symbol drawn before the word, such as `checkmark` for Approve.
+		readonly symbol: SFSymbol
 	},
 	press: (el: ButtonElement<M>) => Leaf<M>
 ) {
+	// The symbol and word drawn as the label itself: the system's label for a title and image lays out by its context, and inside a row it stood the image alone in a capsule the row's height.
 	return press(
 		ui
 			.Button<M>()
-			.prop('label', options.label)
 			.prop('modifiers', [
 				Modifier.cases.disabled.make({disabled: options.disabled}),
-				...(options.secondary === true
-					? [
-							Modifier.cases.buttonStyle.make({style: 'glass'}),
-							Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
-							Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
-							neutralTint
-						]
-					: PROMINENT_ACTION),
-				...(Predicate.isUndefined(options.spoken)
-					? Array.empty<Modifier>()
-					: [Modifier.cases.accessibilityLabel.make({label: options.spoken})]),
+				...actionLook(options),
+				Modifier.cases.accessibilityLabel.make({label: options.spoken ?? options.label}),
 				Modifier.cases.controlSize.make({size: 'small'}),
-				Modifier.cases.fixedSize.make({horizontal: true})
+				Modifier.cases.fixedSize.make({horizontal: true, vertical: Option.some(true)})
 			])
+			.children(
+				ui
+					.Stack<M>()
+					.prop('spacing', 4)
+					.children(
+						ui.Image<M>().prop('systemName', options.symbol),
+						ui
+							.Text<M>()
+							.prop('text', options.label)
+							.prop('modifiers', [Modifier.cases.lineLimit.make({limit: 1})])
+					)
+			)
 	)
 }
 
@@ -494,21 +563,19 @@ export function list<M>(
 		readonly selection?: {readonly id: Option.Option<string> | readonly string[]; readonly select: Press} | undefined
 	}
 ) {
-	const base = ui
-		.List<M>()
-		.key(options.key)
-		.prop('modifiers', listSurface({meterRows: options.meterRows === true}))
+	const ids = Option.match(Option.fromUndefinedOr(options.selection), {
+		onNone: () => Array.empty<string>(),
+		onSome: selection => (Option.isOption(selection.id) ? Option.toArray(selection.id) : selection.id)
+	})
+	const surface = {meterRows: options.meterRows === true, selected: ids}
+	const base = ui.List<M>().key(options.key).prop('modifiers', listSurface(surface))
 	const selected = Option.match(Option.fromUndefinedOr(options.selection), {
 		onNone: () => base,
-		onSome: selection =>
-			selection.select(
-				base.prop('selection', Option.isOption(selection.id) ? Option.toArray(selection.id) : selection.id),
-				'selectionChange'
-			)
+		onSome: selection => selection.select(base.prop('selection', ids), 'selectionChange')
 	})
 	return Option.match(Option.fromUndefinedOr(options.search), {
 		onNone: () => selected.children(options.rows),
-		onSome: search => searchable(selected, search, options.rows, {meterRows: options.meterRows === true})
+		onSome: search => searchable(selected, search, options.rows, surface)
 	})
 }
 

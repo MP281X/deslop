@@ -36,12 +36,19 @@ export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: 
 	legs: Schema.Array(
 		Schema.Struct({
 			arrives: Schema.String,
+			// When it arrives and leaves, so the line fills on the phone's clock. Rows saved before carry only the clocks.
+			arrivesAt: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
 			arrivesChanged: Schema.OptionFromOptionalKey(Schema.Boolean),
 			departs: Schema.String,
+			departsAt: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
 			departsChanged: Schema.OptionFromOptionalKey(Schema.Boolean),
 			from: Schema.String,
 			glyph: Glyph,
+			// The wait before it leaves, such as `1 h 20`, at the stop it leaves from.
+			layover: Schema.OptionFromOptionalKey(Schema.String),
 			position: Schema.OptionFromOptionalKey(Schema.String),
+			// The booked seat, its coach first on a train: `22C`, `Coach 7 · 12C`.
+			seat: Schema.OptionFromOptionalKey(Schema.String),
 			status: Schema.OptionFromOptionalKey(Schema.String),
 			title: Schema.String,
 			to: Schema.String

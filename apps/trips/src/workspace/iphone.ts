@@ -63,6 +63,15 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 						},
 						presentation: overlay(host, system, {sheet}) ?? accountAlert<never>(system, screen.accountSignOut),
 						retry: screen.reload,
+						search: {input: screen.searchInput, prompt: 'Route, city or service', query: screen.query},
+						tabs: {
+							choose: screen.tripsTab,
+							items: [
+								{id: 'upcoming', label: 'Upcoming', symbol: 'calendar'},
+								{id: 'past', label: 'Past', symbol: 'clock.arrow.circlepath'}
+							],
+							selected: screen.pastOpen ? 'past' : 'upcoming'
+						},
 						writes: screen.writes
 					})
 				)

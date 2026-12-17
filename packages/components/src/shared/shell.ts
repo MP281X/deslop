@@ -22,22 +22,31 @@ export function problemScreen<H, C, S>(
 			...pipe(
 				Option.fromUndefinedOr(problem.signIn),
 				Option.filter(() => !signingIn),
-				Option.map(signIn => ui.button(host, {label: 'Continue with GitHub', press: signIn.press})),
+				Option.map(signIn =>
+					ui.button(host, {label: 'Continue with GitHub', press: signIn.press, symbol: 'person.crop.circle'})
+				),
 				Option.toArray
 			),
 			...pipe(
 				Option.fromUndefinedOr(problem.retry),
-				Option.map(press => ui.button(host, {label: 'Retry', press})),
+				Option.map(press => ui.button(host, {label: 'Retry', press, symbol: 'arrow.clockwise'})),
 				Option.toArray
 			),
 			...pipe(
 				Option.fromUndefinedOr(problem.back),
-				Option.map(press => ui.button(host, {label: 'Back', press})),
+				Option.map(press => ui.button(host, {label: 'Back', press, symbol: 'chevron.left'})),
 				Option.toArray
 			),
 			...pipe(
 				Option.fromUndefinedOr(problem.signOut),
-				Option.map(action => ui.button(host, {disabled: action.pending, label: 'Sign out', press: action.press})),
+				Option.map(action =>
+					ui.button(host, {
+						disabled: action.pending,
+						label: 'Sign out',
+						press: action.press,
+						symbol: 'rectangle.portrait.and.arrow.right'
+					})
+				),
 				Option.toArray
 			),
 			...pipe(

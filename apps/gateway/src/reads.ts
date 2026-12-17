@@ -26,10 +26,10 @@ export const GatewayReadFailure = Schema.Union([
 ])
 
 export type Reader = typeof Reader.Type
-export const Reader = Schema.Literals(['account', 'keys', 'people', 'requests', 'sessions'])
+export const Reader = Schema.Literals(['account', 'keys', 'people', 'requests', 'sessions', 'usage'])
 
 export type GatewaySection = typeof GatewaySection.Type
-export const GatewaySection = Schema.Literals(['sessions', 'people', 'keys'])
+export const GatewaySection = Schema.Literals(['sessions', 'people', 'keys', 'usage'])
 
 export type GatewayRoute = typeof GatewayRoute.Type
 export const GatewayRoute = Route.union({
@@ -159,7 +159,9 @@ const makeReads = Effect.fnUntraced(function* () {
 			)
 		),
 		// Once sign-out settles, a sealed host cannot read its own account to show the sign-in screen.
-		signedOut: Atom.readable(get => get(shell.blocked) && Option.isSome(get(shell.outcome)))
+		signedOut: Atom.readable(get => get(shell.blocked) && Option.isSome(get(shell.outcome))),
+		// The viewer's AI spend over the request window, read live only while Usage is shown; no copy is kept.
+		usage: Atom.family((_viewer: UserId) => liveAtom(shell, Client, 'ai-metering.usage', REQUEST_WINDOW))
 	}
 })
 

@@ -12,22 +12,11 @@ import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {
-	Action,
-	ScopeRoute,
-	appPageOf,
-	keptNotice,
-	paneRead,
-	rangeOf,
-	overviewPageOf,
-	toggleView,
-	viewOf,
-	type Search
-} from '#reads'
+import {Action, ScopeRoute, appPageOf, keptNotice, paneRead, rangeOf, overviewPageOf, viewOf, type Search} from '#reads'
 
 import {readsOnRoute, subscriptionsOf} from '#activity/screen.ts'
 import {appOperationHistories, overviewAppHistories, replayTitle} from '#activity/shared.ts'
-import {linksOf, operationHeading, operationSidebar, problemsOf} from '#directory/screen.ts'
+import {linksOf, operationHeading, operationRows, operationSidebar, problemsOf} from '#directory/screen.ts'
 import {chosenMetric, metricReadOf, metricSearch, metricStateOf, metricsUpdate, selectedRow} from '#metrics/screen.ts'
 import {
 	logSearch,
@@ -179,6 +168,14 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 										Option.map(row => Message.Operation({operation: row.key}))
 									)
 								),
+								// An operation the Runs page's search found in any app.
+								Option.orElse(() =>
+									pipe(
+										operationRows(AsyncResult.value(model.overview), ''),
+										Array.findFirst(row => row.id === id),
+										Option.map(row => Message.Operation({operation: row.key}))
+									)
+								),
 								Option.orElse(() => chosenMetric(id, AsyncResult.value(model.metrics))),
 								Option.orElse(() =>
 									pipe(
@@ -227,6 +224,8 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				openOverview: p.part((el, event: string, open: boolean) => el.on(event, Message.OverviewPage({open}))),
 				// The operation open (never auto-selected at launch).
 				operationHeading: operationHeading(traced.selected.activeOperation),
+				// The operations of the range whose name or app holds the Runs page's search.
+				operationsFor: (query: string) => operationRows(AsyncResult.value(model.overview), query),
 				// What failed in the range, which the iPhone's home leads with; held as placeholders until the range is first read.
 				problems,
 				problemsLoading: AsyncResult.isInitial(model.overview),
@@ -257,10 +256,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 		subscriptions: $ => subscriptionsOf($.model, $.props.now),
 		update: {
 			Account: ($, message) => $.evolve({account: message.result, savedSignOut: message.savedSignOut}),
-			Action: ($, message) => {
-				if (message.id === 'dismissed') return back($, {dismissed: true})
-				return navigate($, toggleView($.model.route.search, message.id[1]))
-			},
+			Action: $ => back($, {dismissed: true}),
 			App: ($, message) => navigate($, appSearch($.model.route.search, message.app), 'select'),
 			Back: $ => back($, {dismissed: false}),
 			Diagnostic: ($, message) =>

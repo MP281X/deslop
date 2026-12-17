@@ -27,6 +27,7 @@ import {
 	NO_SESSIONS,
 	PEOPLE_GROUPS,
 	Pane,
+	SECTION_SYMBOLS,
 	SECTION_TITLES,
 	paneId,
 	sessionBars,
@@ -39,10 +40,9 @@ import type {ListedScreen} from '#identity/screen.ts'
 import {answerId, personLine} from '#people/screen.ts'
 import type {PersonRow} from '#people/screen.ts'
 import {END_WORDS} from '#sessions/shared.ts'
+import {usageTable} from '#usage/web.ts'
 
-const SYMBOLS = {keys: 'key', people: 'person.crop.circle', sessions: 'laptopcomputer'} as const
-
-const VARIANTS = {approve: 'primary', deny: 'default', remove: 'danger'} as const satisfies Record<
+const VARIANTS = {approve: 'primary', deny: 'danger', remove: 'danger'} as const satisfies Record<
 	PersonAct,
 	ButtonVariant
 >
@@ -62,7 +62,7 @@ const PERSON = {
 	seen: {end: true, label: 'Active', optional: true, width: 'max-content'}
 } satisfies Record<string, ColumnOptions>
 
-// Gateway's own pages in the sidebar; People carries the requests waiting for an answer.
+// Gateway's own pages in the sidebar; People counts the sign-ins waiting for an answer.
 export function pages(screen: ListedScreen) {
 	return Array.map(
 		sections({admin: screen.kind === 'directory'}),
@@ -79,7 +79,7 @@ export function pages(screen: ListedScreen) {
 				press: Option.some((el, event) => screen.directory.open(el, event, section)),
 				section: Option.none(),
 				share: Option.none(),
-				symbol: Option.some(SYMBOLS[section])
+				symbol: Option.some(SECTION_SYMBOLS[section])
 			}) satisfies NavPage
 	)
 }
@@ -158,9 +158,10 @@ function peopleGroup(h: WebHost, screen: ListedScreen, title: string, people: re
 	)
 }
 
-// The open page's table: this person's browser sessions, under the requests waiting for an admin; everyone with access; or the AI keys.
+// The open page's table: this person's browser sessions; the sign-ins waiting, then everyone with access; the AI keys; or the AI spend.
 export function sectionTable(h: WebHost, screen: ListedScreen) {
 	if (screen.section === 'keys') return keysTable(h, screen, pane => rowLink(h, screen, pane))
+	if (screen.section === 'usage') return usageTable(h, screen)
 	if (screen.section === 'people') {
 		return Table(h, {
 			columns: [PERSON.name, PERSON.seen, PERSON.action],
@@ -173,41 +174,29 @@ export function sectionTable(h: WebHost, screen: ListedScreen) {
 		})
 	}
 	const rows = Option.match(screen.home.board, {onNone: Array.empty<BoardRow>, onSome: Struct.get('rows')})
-	if (Array.isReadonlyArrayEmpty(screen.waiting) && Array.isReadonlyArrayEmpty(rows)) {
-		return Empty(h, {symbol: 'globe', title: NO_SESSIONS})
-	}
-	// An admin answers a request from the landing: its row opens the person beside the sessions. The sessions keep their group once the last request is answered, so nothing under it moves.
+	if (Array.isReadonlyArrayEmpty(rows)) return Empty(h, {symbol: 'globe', title: NO_SESSIONS})
 	return Table(h, {
 		columns: [SESSION.name, SESSION.endpoint, SESSION.action],
-		groups: [
-			peopleGroup(h, screen, PEOPLE_GROUPS.waiting, screen.waiting),
-			Array.isReadonlyArrayNonEmpty(rows) &&
-				TableGroup(h, {
-					count: rows.length,
-					key: 'sessions',
-					// A browser session: the row opens its detail and ends from its own button.
-					rows: Array.map(rows, session =>
-						TableRow(h, {key: session.id}).children(
-							Cell(h, SESSION.name, {name: true}).children(
-								Option.match(browserMark(session.browser), {
-									onNone: () => Mark(h, {symbol: 'globe'}),
-									onSome: source => Mark(h, {plain: true, source})
-								}),
-								rowLink(h, screen, Pane.cases.Session.make({id: session.id}), {label: session.activityLabel}).children(
-									session.title
-								),
-								Meta(h, session.subtitle)
-							),
-							Cell(h, SESSION.endpoint).children(Text(h, {text: session.endpoint})),
-							Cell(h, SESSION.action).children(endButton(h, screen, session, END_WORDS.action))
-						)
-					),
-					title: 'Sessions'
-				})
-		],
 		headless: true,
 		key: 'sessions',
-		label: 'Sessions'
+		label: 'Sessions',
+		// A browser session: the row opens its detail and ends from its own button.
+		rows: Array.map(rows, session =>
+			TableRow(h, {key: session.id}).children(
+				Cell(h, SESSION.name, {name: true}).children(
+					Option.match(browserMark(session.browser), {
+						onNone: () => Mark(h, {symbol: 'globe'}),
+						onSome: source => Mark(h, {plain: true, source})
+					}),
+					rowLink(h, screen, Pane.cases.Session.make({id: session.id}), {label: session.activityLabel}).children(
+						session.title
+					),
+					Meta(h, session.subtitle)
+				),
+				Cell(h, SESSION.endpoint).children(Text(h, {text: session.endpoint})),
+				Cell(h, SESSION.action).children(endButton(h, screen, session, END_WORDS.action))
+			)
+		)
 	})
 }
 
@@ -354,7 +343,7 @@ export function back(screen: ListedScreen) {
 				href: screen.paneBack,
 				label: SECTION_TITLES[screen.section],
 				press: screen.close,
-				symbol: SYMBOLS[screen.section]
+				symbol: SECTION_SYMBOLS[screen.section]
 			}) satisfies BackOptions
 	)
 }

@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, HashSet, Option, Struct} from 'effect'
 
 import {excerpt, ruleSections} from './screen.ts'
-import {citingLive, ruleChanges} from './shared.ts'
+import {citingLive, ruleChanges, rulesCiting} from './shared.ts'
 
 import {NoteId, Page, Rule, RuleChange, TagName} from '#notes/contract.ts'
 
@@ -95,4 +95,27 @@ it('extracts the first readable source text without a heading, image or link des
 		'Compare slow taps with typical taps.'
 	)
 	assert.strictEqual(excerpt('## Timing\n\n![Trace](picture:0)', FIRST), 'No excerpt')
+})
+
+function pageOf(tag: string, rules: readonly Rule[]) {
+	return Page.make({definition: Option.none(), revision: 1, rules, tag: TagName.make(tag), updatedAt: Option.none()})
+}
+
+it('finds the rules a note added on each page that cites it, with their place there', () => {
+	const found = rulesCiting(
+		[
+			pageOf('mobile', [rule('Reach', 'Thumb zone', [SECOND]), rule('Taps', 'Bottom third', [SECOND, FIRST])]),
+			pageOf('interface', [rule('Pages', 'Keep it together')]),
+			pageOf('cooking', [rule('Bread', 'Feed daily', [SECOND])])
+		],
+		FIRST
+	)
+	assert.deepStrictEqual(
+		Array.map(found, line => [line.tag, line.rule, line.place]),
+		[
+			['mobile', 'Bottom third', '2 of 2'],
+			['interface', 'Keep it together', '1 of 1']
+		]
+	)
+	assert.deepStrictEqual(rulesCiting([pageOf('mobile', [rule('Reach', 'Thumb zone', [SECOND])])], FIRST), [])
 })

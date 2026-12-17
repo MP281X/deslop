@@ -173,10 +173,22 @@ function serviceStatus(flight: Flight, now: DateTime.Utc) {
 export function dayLegsOf(journey: Journey, now: DateTime.Utc) {
 	return Array.map(journey, (flight, index) => ({
 		arrives: arrivalClockOf(flight),
+		arrivesAt: Option.some(arrivalOf(flight)),
 		departs: clockIn(departureOf(flight), flight.from.timeZone),
+		departsAt: Option.some(departureOf(flight)),
 		...endsOf(flight),
 		glyph: MODE_GLYPHS[flight.mode],
+		// The wait at the stop this leg leaves from, as the line shows it while it lasts.
+		layover: pipe(
+			Array.get(journey, Number.decrement(index)),
+			Option.filter(() => index > 0),
+			Option.flatMap(feeder => changeOf(feeder, flight)),
+			Option.map(Struct.get('now')),
+			Option.filter(Duration.isPositive),
+			Option.map(spanOf)
+		),
 		position: Option.some(`${Number.increment(index)}/${journey.length}`),
+		seat: Option.liftPredicate(bookedPlaces(flight).text, String.isNonEmpty),
 		status: Option.some(serviceStatus(flight, now)),
 		title: titleOf(flight)
 	}))

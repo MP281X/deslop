@@ -255,8 +255,10 @@ function timeline(screen: ScopeScreen, theme: Theme) {
 			// A replayed incident's hour, and the way back to the live one.
 			!screen.hour.live &&
 				fact<never>(system, theme, {
-					action: rowAction<never>(system, {disabled: false, label: TRACE_WORDS.live}, el =>
-						screen.live(el, 'buttonPress')
+					action: rowAction<never>(
+						system,
+						{disabled: false, label: TRACE_WORDS.live, symbol: 'dot.radiowaves.left.and.right'},
+						el => screen.live(el, 'buttonPress')
 					),
 					id: 'replay',
 					name: screen.hour.title ?? ''
@@ -312,8 +314,8 @@ export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> 
 			content: () => waterfall(screen, theme, found),
 			place: `${found.traceId}:${found.page}`,
 			read: screen.detailRead,
-			subtitle: found.count,
-			title: 'Trace'
+			subtitle: found.heading.subtitle,
+			title: found.heading.title
 		}
 	}
 	if (!screen.tracePage && Predicate.isNotUndefined(heading)) return runs(screen, theme, heading)

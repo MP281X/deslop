@@ -69,6 +69,7 @@ export function unavailable<M>(
 					ui
 						.Button<M>()
 						.prop('label', 'Retry')
+						.prop('systemImage', 'arrow.clockwise')
 						.prop('modifiers', [Modifier.cases.buttonStyle.make({style: 'glass'})]),
 					'buttonPress'
 				)

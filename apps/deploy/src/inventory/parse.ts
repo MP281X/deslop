@@ -100,13 +100,30 @@ export function ownedUnits(text: string) {
 	}
 }
 
-// The units whose unit file a system package installed under /usr, from `systemctl show -p Id,FragmentPath`.
+// The units whose unit file a system package installed under /usr, from `systemctl show -p Id,FragmentPath,ActiveEnterTimestamp`.
 export function packagedUnits(text: string) {
 	return pipe(
 		unitProperties(text),
 		Array.filter(fields => String.startsWith(fields['FragmentPath'] ?? '', '/usr/')),
 		Array.map(fields => UnitId.make(fields['Id'] ?? '')),
 		HashSet.fromIterable
+	)
+}
+
+// When each unit's current run began, by unit, from `systemctl show -p Id,ActiveEnterTimestamp --timestamp=unix`: `@<seconds>`, empty or `@0` for a unit that never entered its active state.
+export function unitStarts(text: string) {
+	return pipe(
+		unitProperties(text),
+		Array.flatMap(fields =>
+			pipe(
+				Number.parse(String.replace(fields['ActiveEnterTimestamp'] ?? '', /^@/u, '')),
+				Option.filter(seconds => seconds > 0),
+				Option.filter(() => String.isNonEmpty(fields['Id'] ?? '')),
+				Option.map(seconds => Tuple.make(UnitId.make(fields['Id'] ?? ''), DateTime.makeUnsafe(seconds * 1000))),
+				Option.toArray
+			)
+		),
+		Record.fromEntries
 	)
 }
 

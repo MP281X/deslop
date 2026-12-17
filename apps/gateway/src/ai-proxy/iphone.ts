@@ -25,7 +25,13 @@ export function keyRows(screen: ListedScreen, theme: Theme) {
 		return row<never>(system, theme, {
 			action: rowAction<never>(
 				system,
-				{disabled: keys.busy || !keys.writable, label: words.submit, secondary: true, spoken: words.title},
+				{
+					disabled: keys.busy || !keys.writable,
+					label: words.submit,
+					secondary: true,
+					spoken: words.title,
+					symbol: key.saved ? 'arrow.triangle.2.circlepath' : 'plus'
+				},
 				el => keys.openReplace(el, 'buttonPress', key.provider)
 			),
 			id: key.provider,

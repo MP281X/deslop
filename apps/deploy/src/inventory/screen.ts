@@ -17,7 +17,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import {APP_TITLES} from '@deslop/components/apps'
-import {STATUS, ageOf, countOf, inZone, rangeLabel} from '@deslop/components/format'
+import {STATUS, ageOf, countOf, inZone, rangeLabel, windowOf} from '@deslop/components/format'
 import {appMarks, brandMarks, executableMark} from '@deslop/components/marks'
 import type {State} from '@deslop/components/tokens'
 
@@ -167,6 +167,15 @@ export function workloadPage(item: InventoryItem) {
 	return 'apps' as const
 }
 
+// How long a running workload has run since its current start, as its row says it: "up 3 d"; none while it isn't running or the start wasn't read.
+export function uptimeOf(item: InventoryItem, now: DateTime.Utc) {
+	return pipe(
+		item.started,
+		Option.filter(() => item.running),
+		Option.map(started => `up ${windowOf(DateTime.distance(started, now))}`)
+	)
+}
+
 export function listItem(row: Omit<Row, 'listeners'>, now: DateTime.Utc, restarts: readonly DateTime.Utc[]) {
 	const page = workloadPage(row.item)
 	const job = page === 'jobs'
@@ -193,7 +202,8 @@ export function listItem(row: Omit<Row, 'listeners'>, now: DateTime.Utc, restart
 		restarts: restartsCount(restarts, now),
 		status,
 		title: workloadTitle(row.item),
-		trailing: job && !row.item.running && Option.isSome(row.item.next) ? next.text : status.text
+		trailing: job && !row.item.running && Option.isSome(row.item.next) ? next.text : status.text,
+		uptime: uptimeOf(row.item, now)
 	}
 }
 

@@ -5,7 +5,7 @@ import {Command, Component, Router, Subscription} from 'effect/ui'
 import type {Mount, View} from 'effect/ui'
 
 import {ownKey, pageKeys} from '@deslop/components/keys'
-import {Control, accountMenu, chooseRow, chooseToolbar, signOutChoice} from '@deslop/components/model'
+import {accountMenu, chooseRow, chooseToolbar, searchEdit, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -55,6 +55,7 @@ import {
 	landedShares,
 	shownNotes,
 	shownShares,
+	stackedPictures,
 	tagMatches,
 	tagPreviews,
 	tagRowId,
@@ -79,6 +80,7 @@ import {
 	showing,
 	shownArticle,
 	shownRead,
+	shownArticleTags,
 	shownTag,
 	articleSearch
 } from '#saved/screen.ts'
@@ -153,6 +155,8 @@ const Screen = Component.define({
 			actionProblem: model.problem,
 			askDelete: p.part((el, event: string, id: NoteId) => el.on(event, Message.AskDelete({id}))),
 			canCapture: admittedToStash(model.account) && AsyncResult.isSuccess(model.notes),
+			// A page chosen in the iPhone's tab bar, by its id.
+			choosePage: p.part(chooseToolbar(HomeView, input => Message.ShowAs({view: input.id}))),
 			// The row a native list's selection opens, or none after Back.
 			chosen: p.part(chooseRow<Message>({back: Message.Back(), open: selected})),
 			// Escape in the web's search field closes it, as does leaving it empty.
@@ -237,14 +241,7 @@ const Screen = Component.define({
 			rowChoice: p.part(chooseToolbar(RowChoice, chosen => rowMessage(chosen.id))),
 			saved: Option.getOrUndefined(savedNotice(model.notes)),
 			searchField: p.part(el => el.ref(SearchField.ref)),
-			searchInput: p.part((el, event: string) =>
-				el.on(event, payload => {
-					if (Schema.is(Schema.Struct({value: Schema.String}))(payload)) {
-						return Message.SearchText({text: payload.value})
-					}
-					return undefined
-				})
-			),
+			searchInput: p.part(searchEdit(text => Message.SearchText({text}))),
 			searchText: model.search.text,
 			selection: selection(p, {
 				back: Message.Back(),
@@ -259,14 +256,15 @@ const Screen = Component.define({
 			shownRead: shownRead(model),
 			signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
 			source: articleSearch(model),
+			// A row's pictures to stack, at most three, without those this device could not keep.
+			stack: (note: Parameters<typeof stackedPictures>[1]) => stackedPictures(model.thumbnails, note),
 			// Every tag with its count of saves, the busiest first, for the web's sidebar.
 			tagItems: valueOf(model.tags),
 			thumbnail: (key: string) => keptFile(model.thumbnails, key),
 			toggleSource: p.part((el, event: string, key: string, id: NoteId) =>
 				el.on(event, Message.ToggleSource({id, key}))
 			),
-			toolbarChoose: p.part(chooseToolbar(HomeView, input => Message.ShowAs({view: input.id}))),
-			// Saves or tags, which the list's toolbar switches between.
+			// Saves or tags, the page the iPhone's tab bar shows and its search searches.
 			view,
 			// The notes whose rows wait on a write.
 			waiting: waitingNotes(model),
@@ -350,6 +348,16 @@ const Screen = Component.define({
 									onSome: body => excerpt(body, id)
 								})
 							})
+					)
+				)
+			),
+			// Each tag's page of the opened save, so it lists the rules it added; another save reads them afresh, as its model starts without them.
+			...Array.map(readable ? Option.getOrElse(shownArticleTags($.model), Array.empty) : [], found =>
+				Subscription.make(
+					`rules:${Option.getOrElse(shownArticle($.model), Function.constant(''))}:${found}`,
+					observeRead(
+						StashReads.useSync(reads => reads.page(found)),
+						result => Message.RulePage({result, tag: found})
 					)
 				)
 			),
@@ -472,6 +480,15 @@ const Screen = Component.define({
 			)
 			return slide(next, isDetail, $.model.route, input.route)
 		},
+		// A page of the opened save's tags, kept while that save stays open.
+		RulePage: ($, input) =>
+			Option.match(AsyncResult.value(input.result), {
+				onNone: () => $.model,
+				onSome: page =>
+					Option.exists(shownArticleTags($.model), tags => Array.contains(tags, input.tag))
+						? $.evolve({rulePages: {...$.model.rulePages, [input.tag]: page}})
+						: $.model
+			}),
 		Run: ($, input) => start($, input.action),
 		SavedSignOut: ($, input) => $.evolve({savedSignOut: input.value}),
 		Search: ($, input) => {
@@ -514,9 +531,8 @@ const Screen = Component.define({
 })
 
 export type StashScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {
-	// The account alone, for the web, whose sidebar holds the tags in place of the switch.
+	// The account's menu, the list's one toolbar item; its pages are the web's sidebar and the iPhone's tab bar.
 	readonly account: ToolbarOptions
-	readonly toolbar: ToolbarOptions
 }
 
 const app = shellApp({
@@ -538,20 +554,9 @@ export function StashApp<V extends View.Elements, R>(
 			app: 'Stash',
 			pending: screen.pending || screen.accountSignOut.pending
 		})
-		const choose = signOutChoice(screen.toolbarChoose, screen.accountSignOut.pressWhen)
 		return view(h, {
 			...screen,
-			account: {actions: account, choose},
-			toolbar: {
-				actions: [
-					// The list's one switch names the list it opens: the tags from the saves, the saves from the tags.
-					screen.view === 'saves'
-						? Control.cases.Command.make({id: 'tags', label: 'Tags', symbol: Option.some('tag')})
-						: Control.cases.Command.make({id: 'saves', label: 'Saves', symbol: Option.some('list.bullet')}),
-					...account
-				],
-				choose
-			}
+			account: {actions: account, choose: signOutChoice(screen.choosePage, screen.accountSignOut.pressWhen)}
 		})
 	})
 }

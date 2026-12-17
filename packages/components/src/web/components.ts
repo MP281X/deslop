@@ -5,6 +5,7 @@ import type {Html} from 'effect/ui/html'
 
 import {Button} from './controls.ts'
 import {Empty, Notice, Toast} from './feedback.ts'
+import {Icon} from './icon.ts'
 import {Page} from './shell.ts'
 import {ReadStatus} from './status.ts'
 
@@ -30,7 +31,7 @@ export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>
 					Button(h, {disabled: options.disabled, variant: options.destructive === true ? 'danger' : undefined}),
 					'click'
 				)
-				.children(options.label),
+				.children(Icon(h, options.symbol), options.label),
 		layout: (h, options) => Page(h, {content: options.content, status: ReadStatus(h, {}), title: document.title}),
 		// A message with nothing to press is one the screen waits on, such as a sign-in; failed and empty states sit centred in their column.
 		message: (h, options, actions) =>

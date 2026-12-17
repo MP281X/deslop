@@ -33,6 +33,8 @@ export function scopeApp<V extends View.Elements, R>(
 		TraceDisclosures(h, {
 			key: 'disclosures',
 			props: {
+				// A trace opens with the span where it broke already expanded, on the web and the iPhone.
+				failure: screen.detail.state === 'ready' ? screen.detail.failure : Option.none(),
 				id: screen.detail.state === 'ready' ? Option.some(screen.detail.traceId) : Option.none(),
 				pinned: screen.route.search.span
 			},

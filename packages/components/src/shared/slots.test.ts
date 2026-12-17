@@ -6,9 +6,9 @@ import {mirrorSpans} from '#src/shared/slots.ts'
 
 it('stacks a slot’s bars outward from the centre line and starts the next slot over', () => {
 	const spans = mirrorSpans([
-		{color: 'blue', value: 1, x: 0, y: 0.25},
+		{color: 'ink', value: 1, x: 0, y: 0.25},
 		{color: 'gray', value: 1, x: 0, y: 0.5},
-		{color: 'blue', value: 1, x: 1, y: 0.4},
+		{color: 'ink', value: 1, x: 1, y: 0.4},
 		{color: 'gray', value: 1, x: 1, y: 0.9}
 	])
 	assert.deepStrictEqual(

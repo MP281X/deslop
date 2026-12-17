@@ -1,4 +1,5 @@
 import {absenceIsOption} from '#lint/absence-is-option.ts'
+import {actionSymbol} from '#lint/action-symbol.ts'
 import {appLayout} from '#lint/app-layout.ts'
 import {appStyles} from '#lint/app-styles.ts'
 import {choicesAreSchemas} from '#lint/choices-are-schemas.ts'
@@ -15,6 +16,7 @@ import {nameByKind} from '#lint/name-by-kind.ts'
 import {nativeFirst} from '#lint/native-first.ts'
 import {noAccumulatingCopy} from '#lint/no-accumulating-copy.ts'
 import {noBarrelModule} from '#lint/no-barrel-module.ts'
+import {noBlue} from '#lint/no-blue.ts'
 import {noBooleanParameter} from '#lint/no-boolean-parameter.ts'
 import {noCollectingLoop} from '#lint/no-collecting-loop.ts'
 import {noDestructuredParameter} from '#lint/no-destructured-parameter.ts'
@@ -57,6 +59,7 @@ import {valueChoice} from '#lint/value-choice.ts'
 
 export const RULES = {
 	'absence-is-option': absenceIsOption,
+	'action-symbol': actionSymbol,
 	'app-layout': appLayout,
 	'app-styles': appStyles,
 	'choices-are-schemas': choicesAreSchemas,
@@ -73,6 +76,7 @@ export const RULES = {
 	'native-first': nativeFirst,
 	'no-accumulating-copy': noAccumulatingCopy,
 	'no-barrel-module': noBarrelModule,
+	'no-blue': noBlue,
 	'no-boolean-parameter': noBooleanParameter,
 	'no-collecting-loop': noCollectingLoop,
 	'no-destructured-parameter': noDestructuredParameter,

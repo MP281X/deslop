@@ -13,6 +13,8 @@ import type {TagName} from '#notes/contract.ts'
 // A save's columns, on the web and in the notes view: its mark, title and who posted it; its state where it needs a look; the day it was saved where the column has room.
 export const COLUMNS = {
 	name: {label: 'Save', width: 'minmax(0, 1fr)'},
+	// Where a rule stands on its tag's page, as "2 of 14".
+	place: {end: true, label: 'Place', width: 'max-content'},
 	saved: {end: true, label: 'Saved', optional: true, width: 'max-content'},
 	state: {label: 'State', width: 'max-content'}
 } satisfies Record<string, ColumnOptions>

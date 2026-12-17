@@ -98,7 +98,7 @@ export function searchable<M>(
 	list: ListElement<M>,
 	search: SearchOptions<M>,
 	rows: Native.NoTextInput<M>,
-	options: {readonly meterRows: boolean}
+	options: {readonly meterRows: boolean; readonly selected: readonly string[]}
 ) {
 	return NativeField(search.host, {
 		key: 'search',

@@ -9,7 +9,7 @@ import {Scene, Visitor, VisitorId} from '#presence/contract.ts'
 
 const VIEWPORT = {height: 1040, width: 2600}
 const ORANGE = [0xda, 0x70, 0x2c] as const
-const BLUE = [0x43, 0x85, 0xbe] as const
+const GREEN = [0x87, 0x9a, 0x39] as const
 
 function at(id: string, x: number, y: number, color: Visitor['color'] = '#da702c') {
 	return Visitor.make({color, github: false, id: VisitorId.make(id), name: id, x, y})
@@ -17,8 +17,8 @@ function at(id: string, x: number, y: number, color: Visitor['color'] = '#da702c
 
 it('adds only the cursors that moved or changed colour, keeping the latest 180 positions', () => {
 	const previous = {bots: [at('server-alpha', 0.1, 0.1)], visitors: [at('a', 0.5, 0.5), at('b', 0.2, 0.2)]}
-	const update = {bots: [at('server-alpha', 0.1, 0.1)], visitors: [at('a', 0.6, 0.5), at('b', 0.2, 0.2, '#4385be')]}
-	assert.deepStrictEqual(appendTrails([], previous, update), [at('a', 0.6, 0.5), at('b', 0.2, 0.2, '#4385be')])
+	const update = {bots: [at('server-alpha', 0.1, 0.1)], visitors: [at('a', 0.6, 0.5), at('b', 0.2, 0.2, '#879a39')]}
+	assert.deepStrictEqual(appendTrails([], previous, update), [at('a', 0.6, 0.5), at('b', 0.2, 0.2, '#879a39')])
 	assert.strictEqual(
 		Array.length(
 			appendTrails(
@@ -32,7 +32,7 @@ it('adds only the cursors that moved or changed colour, keeping the latest 180 p
 })
 
 it('paints one cell per grid step, blending every pass over it as stacked translucent squares do', () => {
-	const cells = trailCells([at('a', 0, 0), at('a', 0.04, 0, '#4385be'), at('a', 0, 0, '#4385be')], VIEWPORT)
+	const cells = trailCells([at('a', 0, 0), at('a', 0.04, 0, '#879a39'), at('a', 0, 0, '#879a39')], VIEWPORT)
 	assert.deepStrictEqual(
 		Array.map(cells, cell => [cell.x, cell.y]),
 		[
@@ -43,14 +43,14 @@ it('paints one cell per grid step, blending every pass over it as stacked transl
 			[105, 1]
 		]
 	)
-	// Oldest pass first: the first cell was crossed orange, orange, then blue; the middle ones orange then blue; the last blue twice.
+	// Oldest pass first: the first cell was crossed orange, orange, then green; the middle ones orange then green; the last green twice.
 
 	for (const pass of Array.zip(cells, [
-		[ORANGE, ORANGE, BLUE],
-		[ORANGE, BLUE],
-		[ORANGE, BLUE],
-		[ORANGE, BLUE],
-		[BLUE, BLUE]
+		[ORANGE, ORANGE, GREEN],
+		[ORANGE, GREEN],
+		[ORANGE, GREEN],
+		[ORANGE, GREEN],
+		[GREEN, GREEN]
 	])) {
 		const [cell, colors] = pass
 		const channels = pipe(cell.fill, String.slice(4, -1), String.split(' '))

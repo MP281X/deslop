@@ -167,16 +167,16 @@ it('labels the boundaries of end-stamped minutes, leaving missing slots blank an
 			note: 'CPU',
 			points: [Option.some(0), Option.none(), Option.some(50), Option.some(75), Option.some(105)]
 		},
-		{error: 'red', progress: 'blue', warning: 'orange'}
+		{error: 'red', progress: 'ink', warning: 'orange'}
 	)
 	assert.deepStrictEqual(
 		Array.map(points, p => [p.x, p.y, p.color]),
 		[
-			[0, 1 / 42, 'blue'],
-			[2, 0.5, 'blue'],
-			[3, 0.65, 'blue'],
+			[0, 1 / 42, 'ink'],
+			[2, 0.5, 'ink'],
+			[3, 0.65, 'ink'],
 			[3, 0.1, 'orange'],
-			[4, 0.9, 'blue'],
+			[4, 0.9, 'ink'],
 			[4, 0.1, 'red']
 		]
 	)

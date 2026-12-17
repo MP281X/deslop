@@ -30,7 +30,7 @@ import {InventoryItem, ItemId, Process, ProcessIdFromString, Timer, UnitId} from
 import type {AppId, ServiceScope} from './contract.ts'
 import {executableLabel} from './labels.ts'
 import {statFields} from './listeners.ts'
-import {appUnitName, jobUnit, ownedUnits, packagedUnits, unitFailures} from './parse.ts'
+import {appUnitName, jobUnit, ownedUnits, packagedUnits, unitFailures, unitStarts} from './parse.ts'
 
 import {DeployError} from '#machine/contract.ts'
 
@@ -160,21 +160,28 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 					)
 				})
 			}),
-			owned: Array.match(names, {
-				onEmpty: () => Effect.succeed(HashSet.empty<UnitId>()),
-				onNonEmpty: listedNames => appDetails(command, listedNames)
-			}),
-			// Where each unit file came from; unread, every unit counts as the user's own.
-			packaged: Effect.option(
+			// Where each unit file came from and when its current run began; unread, every unit counts as the user's own and no start is known.
+			files: Effect.option(
 				Effect.map(
 					command(
 						'systemctl',
-						[...scopeFlags, 'show', '--property=Id,FragmentPath', '--', ...Array.map(listed.rows, Struct.get('unit'))],
+						[
+							...scopeFlags,
+							'show',
+							'--property=Id,FragmentPath,ActiveEnterTimestamp',
+							'--timestamp=unix',
+							'--',
+							...Array.map(listed.rows, Struct.get('unit'))
+						],
 						'3 seconds'
 					),
-					packagedUnits
+					text => ({packaged: packagedUnits(text), starts: unitStarts(text)})
 				)
-			)
+			),
+			owned: Array.match(names, {
+				onEmpty: () => Effect.succeed(HashSet.empty<UnitId>()),
+				onNonEmpty: listedNames => appDetails(command, listedNames)
+			})
 		},
 		{concurrency: 'unbounded'}
 	)
@@ -189,13 +196,18 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 			name: row.unit,
 			next: Option.flatten(HashMap.get(listed.scheduled, row.unit)),
 			owned: Option.liftPredicate(true, () => HashSet.has(metadata.owned, row.unit)),
-			packaged: Option.map(metadata.packaged, HashSet.has(row.unit)),
+			packaged: Option.map(metadata.files, files => HashSet.has(files.packaged, row.unit)),
 			running:
 				row.active === 'activating' ||
 				row.active === 'deactivating' ||
 				(row.active === 'active' && row.sub === 'running'),
 			scheduled: pipe(listed.scheduled, HashMap.get(row.unit), Option.map(Function.constTrue)),
 			scope: Option.some(scope),
+			started: pipe(
+				metadata.files,
+				Option.filter(() => row.active === 'active'),
+				Option.flatMap(files => Record.get(files.starts, row.unit))
+			),
 			state: row.active === 'active' || row.active === row.sub ? row.sub : `${row.active} · ${row.sub}`,
 			url: Option.none()
 		})

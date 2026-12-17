@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, String} from 'effect'
+import {Array, Function, Option, Predicate, String, pipe} from 'effect'
 
 import {NOT_FOUND} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
@@ -41,6 +41,7 @@ import {
 } from '#notes/screen.ts'
 import {inlineRuns, markdownBlocks} from '#notes/shared.ts'
 import {COLUMNS, image, noteMark, tagHref} from '#notes/web.ts'
+import {ADDED_RULES} from '#rules/shared.ts'
 
 export const TRACKS = [COLUMNS.name, COLUMNS.state, COLUMNS.saved]
 
@@ -82,7 +83,10 @@ export function entry(
 ) {
 	const indicator = indicatorOf(screen, note)
 	const byline = String.isNonEmpty(note.byline) ? note.byline : note.mark.label
-	const label = note.status === 'failed' ? note.line : byline
+	const label =
+		note.status === 'failed'
+			? note.line
+			: pipe([byline, note.pictureCount], Array.filter(String.isNonEmpty), Array.join(' · '))
 	// A search's results mark what it found in each save's title and byline.
 	const found = Option.isNone(tag) && Option.isSome(screen.home.results)
 	return TableRow(h, {busy: Array.contains(screen.waiting, note.id), key: note.id}).children(
@@ -184,8 +188,42 @@ function problem(h: WebHost, screen: StashScreen, note: ReturnType<typeof librar
 	}).key('problem')
 }
 
+// The rules the open save added, each where it stands on its tag's page; a row opens that page.
+function addedRows(
+	h: WebHost,
+	screen: StashScreen,
+	rules: NonNullable<Option.Option.Value<StashScreen['article']>>['rules']
+) {
+	return (
+		Array.isReadonlyArrayNonEmpty(rules) &&
+		Block(h, {flush: true, key: 'rules', label: ADDED_RULES}).children(
+			BlockLabel(h, {count: rules.length, label: ADDED_RULES}),
+			Table(h, {
+				columns: [COLUMNS.name, COLUMNS.place],
+				headless: true,
+				key: 'rules',
+				label: ADDED_RULES,
+				rows: Array.map(rules, rule =>
+					TableRow(h, {key: rule.key}).children(
+						Cell(h, COLUMNS.name, {name: true}).children(
+							Mark(h, {symbol: 'list.bullet'}),
+							RowTarget(
+								h,
+								{href: tagHref(screen, rule.tag), open: link => screen.openTag(link, ROW_OPEN, rule.tag)},
+								{label: `${rule.rule}, ${rule.tag}, rule ${rule.place}`}
+							).children(rule.rule),
+							Meta(h, rule.tag)
+						),
+						Cell(h, COLUMNS.place).children(rule.place)
+					)
+				)
+			})
+		)
+	)
+}
+
 // The open save's tags, each a row that opens the tag's rules beside the list.
-function tagRows(h: WebHost, screen: StashScreen, tags: readonly {readonly tag: TagName}[]) {
+function tagRows(h: WebHost, screen: StashScreen, tags: readonly TagName[]) {
 	return (
 		Array.isReadonlyArrayNonEmpty(tags) &&
 		Block(h, {flush: true, key: 'tags', label: 'Tags'}).children(
@@ -195,14 +233,13 @@ function tagRows(h: WebHost, screen: StashScreen, tags: readonly {readonly tag: 
 				headless: true,
 				key: 'tags',
 				label: 'Tags',
-				rows: Array.map(tags, found =>
-					TableRow(h, {key: found.tag}).children(
+				rows: Array.map(tags, tag =>
+					TableRow(h, {key: tag}).children(
 						Cell(h, COLUMNS.name, {name: true}).children(
 							Mark(h, {symbol: 'tag'}),
-							RowTarget(h, {
-								href: tagHref(screen, found.tag),
-								open: link => screen.openTag(link, ROW_OPEN, found.tag)
-							}).children(found.tag)
+							RowTarget(h, {href: tagHref(screen, tag), open: link => screen.openTag(link, ROW_OPEN, tag)}).children(
+								tag
+							)
 						)
 					)
 				)
@@ -240,7 +277,8 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 							body
 						)
 					),
-					tagRows(h, screen, found.tags)
+					tagRows(h, screen, found.tags),
+					addedRows(h, screen, found.rules)
 				],
 				controls: Toolbar(h, {
 					actions: [

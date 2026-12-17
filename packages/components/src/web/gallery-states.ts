@@ -127,7 +127,7 @@ const WAVE = Array.makeBy(60, index => Option.some(30 + 25 * Math.sin(index / 6)
 const ACTIONS: readonly ToolbarAction[] = [
 	Control.cases.Command.make({id: 'refresh', label: 'Refresh', symbol: Option.some('arrow.clockwise')}),
 	Control.cases.Command.make({destructive: true, id: 'delete', label: 'Delete', symbol: Option.some('trash')}),
-	Control.cases.Command.make({id: 'add', label: 'Add', primary: true})
+	Control.cases.Command.make({id: 'add', label: 'Add', primary: true, symbol: Option.some('plus')})
 ]
 
 // A picture of `width` × `height` that says its size, so a case shows how a primitive fits a picture of that shape.
@@ -803,7 +803,12 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 									symbol: Option.some('terminal')
 								})
 							),
-							Control.cases.Command.make({id: 'add', label: 'Add a machine to the tailnet', primary: true})
+							Control.cases.Command.make({
+								id: 'add',
+								label: 'Add a machine to the tailnet',
+								primary: true,
+								symbol: Option.some('plus')
+							})
 						],
 						choose
 					})

@@ -267,6 +267,7 @@ const Screen = Component.define({
 			return slide(result, isChapter, $.model.route, next.route)
 		},
 		SaveSeen: ($, next) => $.evolve({seenSave: Number.max($.model.seenSave, next.sequence)}),
+		Searched: ($, next) => ($.model.query === next.query ? $.model : $.evolve({query: next.query})),
 		Select: ($, next) => {
 			if (!OpmRoute.isAnyOf(['Library'])($.model.route)) return $.model
 			return pipe(

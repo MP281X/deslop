@@ -2,7 +2,6 @@ import {Array, Function, Option, String, pipe} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
 import {countOf, NOT_FOUND, STATUS} from '@deslop/components/format'
-import {Control} from '@deslop/components/model'
 import {swipeRow} from '@deslop/components/native/commands'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
@@ -20,10 +19,10 @@ import type {TripsScreen} from '#app'
 import type {TripDetail} from './screen.ts'
 
 import {PLACE_WORDS} from '#flights/shared.ts'
-import {cardOf, changedTo, ticketActions, ticketNote, TRIPS_WORDS} from '#home/screen.ts'
+import {cardOf, changedTo, ticketNote, TRIPS_WORDS} from '#home/screen.ts'
 import {TIGHT_CHANGE} from '#itinerary/screen.ts'
 import type {Leg} from '#itinerary/screen.ts'
-import {ticketContent, ticketRows} from '#tickets/iphone.ts'
+import {WALLET, ticketContent, ticketRows} from '#tickets/iphone.ts'
 import {Dialog} from '#workspace/screen.ts'
 
 const TIME_WIDTH = 68
@@ -79,6 +78,7 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 			system
 				.Button<never>()
 				.prop('label', name)
+				.prop('systemImage', 'mappin')
 				.prop('modifiers', [
 					PLAIN,
 					HEADING,
@@ -227,6 +227,7 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 			asked: Option.isSome(ask),
 			confirm: (el, event) => screen.confirm(el, event, leg.id),
 			dismiss: screen.dismiss,
+			symbol: 'trash',
 			title: `Delete ${leg.number}?`
 		},
 		content: route,
@@ -234,67 +235,73 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 	})
 }
 
-// The day's page: its legs on the timeline with each change's distance and the open leg's tickets, then its facts and who travels.
-function passList(screen: TripsScreen, theme: Theme, pass: TripDetail) {
+// The leg's page: only that leg, its timeline with the seat and gate inside it, then the document shared for it, saved offline and the same on every leg it covers. Its facts and who travels follow, under the fold when they are there at all.
+function legList(screen: TripsScreen, theme: Theme, pass: TripDetail, entry: TripDetail['entries'][number]) {
+	function own(id: string) {
+		return String.startsWith(id, `${entry.leg.id}:`)
+	}
+	const documents = Array.filter(screen.tickets, doc => doc.mime !== WALLET)
 	return list<never>(system, {
-		key: `day:${pass.id}`,
+		key: `leg:${entry.leg.id}`,
 		rows: [
-			// Each leg on the timeline, then how far the change after it is and, under the open leg, its tickets, so they show without a scroll.
-			...Array.flatMap(pass.entries, entry => [
-				section<never>(system, `leg:${entry.leg.id}`, '', timeline(screen, theme, entry.leg)),
-				...Option.toArray(
-					Option.map(entry.transfer, point =>
-						linkRow<never>(
-							system,
-							theme,
-							{
-								id: `distance:${entry.leg.id}`,
-								name: 'Check distance',
-								opens: 'inside',
-								subtitle: point.name,
-								wrap: true
-							},
-							el => screen.checkDistance(el, 'buttonPress', point)
-						)
-					)
-				),
-				Option.contains(screen.defaultId, entry.leg.id) &&
-					Array.isReadonlyArrayNonEmpty(screen.tickets) &&
-					section<never>(
+			section<never>(system, `leg:${entry.leg.id}`, '', timeline(screen, theme, entry.leg)),
+			...Option.toArray(
+				Option.map(entry.transfer, point =>
+					linkRow<never>(
 						system,
-						'tickets',
-						pass.entries.length > 1 ? `${entry.leg.number} tickets` : 'Tickets',
-						ticketRows(screen, theme)
+						theme,
+						{id: `distance:${entry.leg.id}`, name: 'Check distance', opens: 'inside', subtitle: point.name, wrap: true},
+						el => screen.checkDistance(el, 'buttonPress', point)
 					)
-			]),
-			Array.isReadonlyArrayNonEmpty(pass.details) &&
+				)
+			),
+			Array.isReadonlyArrayNonEmpty(documents) &&
+				section<never>(
+					system,
+					'tickets',
+					documents.length > 1 ? 'Tickets' : 'Ticket',
+					ticketRows(screen, theme, documents)
+				),
+			Array.some(pass.details, item => own(item.id)) &&
 				section<never>(
 					system,
 					'facts',
 					'',
-					Array.map(pass.details, item =>
-						fact<never>(system, theme, {id: item.id, name: item.label, value: item.value, wrap: true})
+					pipe(
+						pass.details,
+						Array.filter(item => own(item.id)),
+						Array.map(item =>
+							fact<never>(system, theme, {id: item.id, name: item.label, value: item.value, wrap: true})
+						)
 					)
 				),
-			...Array.map(pass.trackLinks, item =>
-				linkRow<never>(system, theme, {id: item.id, name: item.name, opens: 'outside', wrap: true}, el =>
-					screen.openUrl(el, 'buttonPress', item.url)
+			...pipe(
+				pass.trackLinks,
+				Array.filter(item => own(item.id)),
+				Array.map(item =>
+					linkRow<never>(system, theme, {id: item.id, name: item.name, opens: 'outside', wrap: true}, el =>
+						screen.openUrl(el, 'buttonPress', item.url)
+					)
 				)
 			),
-			Array.isReadonlyArrayNonEmpty(pass.travellers) &&
+			Array.some(pass.travellers, item => own(item.id)) &&
 				section<never>(
 					system,
 					'travellers',
 					'Travellers',
-					Array.map(pass.travellers, item =>
-						fact<never>(system, theme, {
-							chip: Option.getOrUndefined(Option.map(item.status, state => ({label: STATUS.cancelled, state}))),
-							id: item.id,
-							name: item.name,
-							subtitle: item.subtitle,
-							value: Option.getOrUndefined(item.value),
-							wrap: true
-						})
+					pipe(
+						pass.travellers,
+						Array.filter(item => own(item.id)),
+						Array.map(item =>
+							fact<never>(system, theme, {
+								chip: Option.getOrUndefined(Option.map(item.status, state => ({label: STATUS.cancelled, state}))),
+								id: item.id,
+								name: item.name,
+								subtitle: item.subtitle,
+								value: Option.getOrUndefined(item.value),
+								wrap: true
+							})
+						)
 					)
 				)
 		]
@@ -315,28 +322,34 @@ export function detail(screen: TripsScreen, theme: Theme) {
 				read: screen.loading ? LOADING : READY,
 				title: ''
 			}) satisfies ColumnOptions<never>,
-		// A leg opens on its page; a ticket chosen there takes the page, with the way back to the trip.
-		onSome: pass =>
-			({
-				content: () => (screen.ticketChosen ? ticketContent(screen, theme) : passList(screen, theme, pass)),
+		// A leg opens on its own page, named by its route over its day and number; its document opens in the page's place, with Back to the leg.
+		onSome: pass => {
+			const entry = pipe(
+				pass.entries,
+				Array.findFirst(found => Option.contains(screen.defaultId, found.leg.id)),
+				Option.orElse(() => Array.head(pass.entries))
+			)
+			const route = Option.match(entry, {onNone: () => pass.title, onSome: found => cardOf(found.leg).route})
+			return {
+				back: screen.ticketChosen
+					? {label: route, press: (el, event) => screen.legAction(el, event, () => Option.some('page'))}
+					: undefined,
+				content: () =>
+					screen.ticketChosen
+						? ticketContent(screen, theme)
+						: Option.match(entry, {
+								onNone: Function.constUndefined,
+								onSome: found => legList(screen, theme, pass, found)
+							}),
 				place: screen.detailPlace,
 				read: READY,
 				subtitle: screen.ticketChosen
 					? Option.getOrUndefined(Option.flatMap(screen.ticket, doc => ticketNote(screen, doc)))
-					: undefined,
+					: Option.getOrUndefined(Option.map(entry, found => `${pass.title} · ${found.leg.number}`)),
 				title: screen.ticketChosen
 					? Option.match(screen.ticket, {onNone: Function.constant(TRIPS_WORDS.chooseTicket), onSome: doc => doc.label})
-					: pass.title,
-				titleMenu:
-					screen.ticketChosen && screen.tickets.length > 1 && Option.isSome(screen.ticket)
-						? {choose: screen.legAction, items: ticketActions(screen)}
-						: undefined,
-				toolbar: {
-					actions: screen.ticketChosen
-						? [Control.cases.Command.make({id: 'page', label: 'Trip details', symbol: Option.some('info.circle')})]
-						: [],
-					choose: screen.legAction
-				}
-			}) satisfies ColumnOptions<never>
+					: route
+			} satisfies ColumnOptions<never>
+		}
 	})
 }

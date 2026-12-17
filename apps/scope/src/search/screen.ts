@@ -1,11 +1,11 @@
-import {Array, Function, Option, Predicate, Schema, String} from 'effect'
+import {Array, Function, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
 
 import {noneFor, noneWithin, rangeLabel} from '@deslop/components/format'
 import {focusTarget, ownKey, pageKeys} from '@deslop/components/keys'
-import type {SymbolName} from '@deslop/components/model'
+import type {SymbolName, ToolbarOptions} from '@deslop/components/model'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeSearch} from '@deslop/runtime/client/shell'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -20,12 +20,13 @@ export const PLACEHOLDERS = {
 	operations: 'Search operations'
 } satisfies Record<BrowserMode, string>
 
-// What the log and metric searches say in place of rows, the same on the web and the iPhone.
+// What the operation, log and metric searches say in place of rows, the same on the web and the iPhone.
 export const SEARCH_WORDS = {
 	empty: 'Enter text to search logs',
 	noLogs: (query: string) => noneFor('logs', query),
 	noMetrics: (range: string) => noneWithin('metrics', rangeLabel(range)),
 	noMetricsFor: (query: string) => noneFor('metrics', query),
+	noOperationsFor: (query: string) => noneFor('operations', query),
 	searching: 'Searching logs…'
 } as const
 
@@ -58,11 +59,9 @@ export const SearchMessage = UiSchema.TaggedEnum({
 	Closed: {},
 	// The logs' page is open, so its field takes focus.
 	Logs: {},
-	// A scope chosen under the iPhone's field: the same text searched in another view, a page of its own in the history.
-	Mode: {mode: BrowserMode},
 	// `/` asks for the search: on the operations it opens the logs' page, elsewhere it focuses the field.
 	Opened: {},
-	// A page chosen from the web's sidebar: another view with its own search, so the text stays behind.
+	// A page chosen from the web's sidebar or the iPhone's tab bar: another view with its own search, so the text stays behind.
 	Page: {mode: BrowserMode},
 	Read: {key: Schema.String, result: LogRead},
 	Resume: SearchDraft.fields
@@ -127,12 +126,16 @@ export const SourceBrowser = Component.define({
 		const view = viewOf(p.props.route.search)
 		return {
 			changeMode: p.part((el, event: string, mode: BrowserMode) => el.on(event, SearchMessage.Page({mode}))),
-			// The search's scope chosen under the iPhone's field: `operations`, `logs` or `metrics`.
-			chooseMode: p.part((el, event: string) =>
-				el.on(event, payload => {
-					if (Schema.is(Schema.Struct({value: BrowserMode}))(payload)) return SearchMessage.Mode({mode: payload.value})
-					return undefined
-				})
+			// A page chosen in the iPhone's tab bar, by the id its tab names: `operations`, `logs` or `metrics`.
+			choosePage: p.part((el, event: string, identify: Parameters<ToolbarOptions['choose']>[2]) =>
+				el.on(event, payload =>
+					pipe(
+						identify(payload),
+						Option.flatMap(Schema.decodeUnknownOption(BrowserMode)),
+						Option.map(mode => SearchMessage.Page({mode})),
+						Option.getOrUndefined
+					)
+				)
 			),
 			close: p.part((el, event: string) => el.on(event, SearchMessage.Closed())),
 			// The search form's keydown: Escape closes it from the field or its buttons.
@@ -188,9 +191,6 @@ export const SourceBrowser = Component.define({
 				? $.evolve({value: ''})
 				: $.evolve({value: ''}).run(changeView($.props.route, 'operations')),
 		Logs: $ => $.run(SearchField.focus),
-		// The text stays across a change of scope, as the system's scope bar searches the same text.
-		Mode: ($, input) =>
-			viewOf($.props.route.search) === input.mode ? $.model : $.run(changeView($.props.route, input.mode)),
 		// The home has no search of its own: `/`, heard only there, opens the logs' search.
 		Opened: $ => $.run(changeView($.props.route, 'logs')),
 		Page: ($, input) =>

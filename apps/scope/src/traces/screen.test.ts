@@ -2,13 +2,22 @@ import {assert, it} from '@effect/vitest'
 
 import {Number, Array, DateTime, Duration, Function, HashSet, Option, Record, String, Struct} from 'effect'
 
-import {milliseconds, spanLabel, spanStates, timelineOf, toggleSpan, unitOf} from './screen.ts'
+import {durationOf} from '@deslop/components/format'
 
-import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan} from '#telemetry/contract.ts'
+import {milliseconds, spanLabel, spanStates, timelineOf, toggleSpan, traceHeading, unitOf} from './screen.ts'
+
+import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 import {failureOf, spanDetail} from '#telemetry/screen.ts'
 import {brokenSpans} from '#telemetry/shared.ts'
 
-function span(id: number, service: string, start: number, duration: number, parent: Option.Option<TraceSpan>) {
+function span(
+	id: number,
+	service: string,
+	start: number,
+	duration: number,
+	parent: Option.Option<TraceSpan>,
+	look: {readonly name?: string; readonly status?: TraceSpan['status']} = {}
+) {
 	const time = Duration.millis(duration)
 	return TraceSpan.make({
 		depth: Option.match(parent, {onNone: Function.constant(0), onSome: current => Number.increment(current.depth)}),
@@ -16,7 +25,7 @@ function span(id: number, service: string, start: number, duration: number, pare
 		durationMs: time,
 		error: Option.none(),
 		exception: Option.none(),
-		name: `Span ${id}`,
+		name: look.name ?? `Span ${id}`,
 		offsetMs: Duration.millis(start),
 		parent: Option.map(parent, SpanLocator.of),
 		run: Option.none(),
@@ -24,7 +33,7 @@ function span(id: number, service: string, start: number, duration: number, pare
 		service: ServiceName.make(service),
 		spanId: SpanId.make(String.padStart(`${id}`, 16, '0')),
 		start: DateTime.makeUnsafe(start),
-		status: 'ok',
+		status: look.status ?? 'ok',
 		traceId: TraceId.make('00000000000000000000000000000150'),
 		version: Option.none()
 	})
@@ -209,4 +218,20 @@ it('keeps independent failure origins ahead of the wrappers that carry them', ()
 	const origins = brokenSpans([...wrappers, second])
 	assert.isTrue(HashSet.has(origins, SpanLocator.key(Option.getOrThrow(Array.last(wrappers)))))
 	assert.isTrue(HashSet.has(origins, SpanLocator.key(second)))
+})
+
+it('names a trace by its root operation, then its service, duration and how it ended', () => {
+	const root = span(1, '@deslop/gateway-server', 0, 2400, Option.none(), {name: 'POST /ai/messages'})
+	const proxy = span(2, '@deslop/gateway-server', 140, 2200, Option.some(root), {status: 'failed'})
+	function trace(spans: readonly TraceSpan[], failure: Option.Option<SpanLocator>) {
+		return TraceTree.make({durationMs: root.durationMs, failure, id: root.traceId, spans, start: root.start})
+	}
+	// The figure keeps its digits and unit together with the format's own space.
+	const took = durationOf(root.durationMs)
+	assert.deepStrictEqual(traceHeading(trace([root, proxy], Option.some(SpanLocator.of(proxy)))), {
+		subtitle: `gateway · ${took} · Failed`,
+		title: 'POST /ai/messages'
+	})
+	assert.strictEqual(traceHeading(trace([root], Option.none())).subtitle, `gateway · ${took} · Passed`)
+	assert.deepStrictEqual(traceHeading(trace([], Option.none())), {subtitle: `${took} · Passed`, title: 'Trace'})
 })

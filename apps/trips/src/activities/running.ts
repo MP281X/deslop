@@ -17,8 +17,9 @@ export const contentState = Effect.fn('Running.contentState')(function* (channel
 })
 
 // The day's link: the phone opens the flight the day is at.
+// The Live Activity's tap opens the day at the leg underway or next, with that leg's document open.
 export function dayUrl(bundle: string, id: FlightId) {
-	return `${schemeOf(bundle)}://day/${id}`
+	return `${schemeOf(bundle)}://day/${id}?ticket=open`
 }
 
 // What the server keeps running and updating on one phone's app, for the phone to start again what iOS dropped and end what it no longer updates.

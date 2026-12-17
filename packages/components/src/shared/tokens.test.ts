@@ -151,9 +151,8 @@ it('defines every colour role in tokens.css and names its variable as stylesheet
 	)
 })
 
-it('keeps body and secondary text at 4.5:1 and quiet meta at 3:1 on every surface', () => {
-	assert.deepStrictEqual(failing(['ink', 'fg', 'muted'], 4.5, resolve), [])
-	assert.deepStrictEqual(failing(['faint'], 3, resolve), [])
+it('keeps body, secondary text and quiet meta at 4.5:1 on every surface', () => {
+	assert.deepStrictEqual(failing(['ink', 'fg', 'muted', 'faint'], 4.5, resolve), [])
 })
 
 it("keeps every state's words at 4.5:1 on every surface", () => {

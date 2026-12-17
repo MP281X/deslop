@@ -1,5 +1,7 @@
 import {Array, Number, Option, String, pipe} from 'effect'
 
+import {BLUE_MESSAGE, blueColour} from './blue.ts'
+
 const CALC = /calc\((?:[^()]|\([^()]*\))*\)/gu
 const LENGTH = /(?<![\w.#-])-?(?<number>\d*\.?\d+)(?<unit>px|rem)\b/gu
 const SHORTHAND = /^(?:(?<weight>\d{3}|bold)\s+)?(?<size>\d*\.?\d+(?:px|rem))/u
@@ -189,6 +191,7 @@ export function stylesheetFindings(css: string) {
 								`${property} passes light-dark() something other than a colour, which browsers reject. Choose between two colours instead, such as light-dark(color-mix(…, 35%), …).`
 							)
 						}
+						if (Option.isSome(blueColour(value))) return Option.some(`${property}: ${BLUE_MESSAGE}`)
 						if (String.startsWith(property, '--') && colourLiteral(value)) {
 							return Option.some(
 								`${property} names a new colour. Colours are tokens: declare it once in packages/components/src/web/tokens.css.`

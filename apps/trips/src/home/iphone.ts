@@ -1,8 +1,10 @@
 import {Array, Option, String, Struct} from 'effect'
 
+import {noneFor, noneOf} from '@deslop/components/format'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {list, row, section} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
+import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {shownItem} from '@deslop/components/panes'
@@ -10,7 +12,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
-import {boardingOrder, cardOf, changedTo} from './screen.ts'
+import {boardingOrder, cardOf, changedTo, matchingDays} from './screen.ts'
 
 import {shareSection} from '#capture/iphone.ts'
 import {PLACE_WORDS} from '#flights/shared.ts'
@@ -68,54 +70,30 @@ function legRow(leg: Leg, theme: Theme) {
 	})
 }
 
-// The past trips under one row that opens and closes them, its count trailing.
-function pastToggle(screen: TripsScreen, theme: Theme, count: number) {
-	return screen.togglePast(
-		system
-			.Button<never>()
-			.key('past-toggle')
-			.prop('modifiers', [
-				Modifier.cases.rowAnchor.make({key: 'past-toggle'}),
-				Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
-				Modifier.cases.accessibilityLabel.make({label: screen.pastOpen ? 'Collapse past trips' : 'Expand past trips'})
-			])
-			.children(
-				row<never>(system, theme, {
-					action: system
-						.Image<never>()
-						.prop('systemName', screen.pastOpen ? 'chevron.down' : 'chevron.right')
-						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
-							Modifier.cases.foregroundStyle.make({style: {hierarchical: 'tertiary'}})
-						]),
-					id: 'past-toggle',
-					name: 'Past trips',
-					// The button around it carries the row's place.
-					role: 'label',
-					value: String.String(count)
-				})
-			),
-		'buttonPress'
-	)
-}
-
 export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layout: ColumnLayout) {
-	function dayRow(day: TripDay) {
-		return section<never>(
-			system,
-			day.id,
-			PLACE_WORDS.day(day),
-			Array.map(boardingOrder(day), leg => legRow(leg, theme))
-		)
+	const searching = String.isNonEmpty(String.trim(screen.query))
+	const shown = screen.pastOpen ? flights.past : flights.upcoming
+	// A search looks through upcoming and past trips alike; otherwise the tab bar's choice shows.
+	const days = searching ? matchingDays([...flights.upcoming, ...flights.past], screen.query) : shown
+	const nothing = noneOf(screen.pastOpen ? 'past trips' : 'upcoming trips')
+	if (Array.isReadonlyArrayEmpty(days) && Array.isReadonlyArrayEmpty(screen.shares.answered)) {
+		return unavailable<never>(system, {
+			symbol: 'magnifyingglass',
+			title: searching ? noneFor('trips', screen.query) : nothing
+		})
 	}
 	return list<never>(system, {
-		key: 'home',
+		key: screen.pastOpen ? 'past' : 'home',
 		rows: [
 			shareSection(screen, theme),
-			...Array.map(flights.upcoming, dayRow),
-			Array.isReadonlyArrayNonEmpty(flights.past) &&
-				section<never>(system, 'past', '', pastToggle(screen, theme, flights.past.length)),
-			...(screen.pastOpen ? Array.map(flights.past, dayRow) : [])
+			...Array.map(days, (day: TripDay) =>
+				section<never>(
+					system,
+					day.id,
+					PLACE_WORDS.day(day),
+					Array.map(boardingOrder(day), leg => legRow(leg, theme))
+				)
+			)
 		],
 		selection: {
 			id: shownItem<string>({beside: layout.beside, chosen: screen.selection.id, opensOn: screen.defaultId}),

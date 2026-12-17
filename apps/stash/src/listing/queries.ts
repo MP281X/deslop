@@ -9,7 +9,7 @@ import {Query} from '#notes/shared.ts'
 // What the person reads of the notes: the list and its changes, a note's text, and the pictures its post shows.
 export function listingQueries(sql: SqlClient.SqlClient) {
 	// Repeated TikTok title slides use the next image when available. Documents keep their original order.
-	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['picture', 'reread'])))},
+	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['picture', 'pictures', 'reread'])))},
 			CASE WHEN status != 'ready' OR document IS NOT NULL THEN 'none'
 				WHEN rereadIssue IS NOT NULL THEN 'failed' ELSE 'reading' END AS reread,
 			(SELECT '/api/notes/' || id || '/pictures/' ||
@@ -17,7 +17,8 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 					SELECT 1 FROM note_pictures peer WHERE peer.fingerprint = first.fingerprint AND peer.noteId != first.noteId
 				) AND EXISTS (SELECT 1 FROM note_pictures WHERE noteId = notes.id AND position = 1)
 				THEN '1' ELSE '0' END || coalesce('?v=' || first.folder, '')
-			 FROM note_pictures first WHERE first.noteId = notes.id AND first.position = 0) AS picture, (
+			 FROM note_pictures first WHERE first.noteId = notes.id AND first.position = 0) AS picture,
+			(SELECT count(*) FROM note_pictures WHERE noteId = notes.id) AS pictures, (
 			SELECT json_group_array(tag) FROM (SELECT tag FROM note_tags WHERE noteId = notes.id ORDER BY position)
 		) AS tags`
 

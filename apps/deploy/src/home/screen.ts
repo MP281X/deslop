@@ -1,19 +1,37 @@
-import {Array, DateTime, HashSet, Number, Option, Order, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Function,
+	HashSet,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Record,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {SLOTS, momentLabel} from '@deslop/components/board'
-import {countOf, rangeLabel} from '@deslop/components/format'
+import {countOf, percentOf, rangeLabel} from '@deslop/components/format'
+import {Control} from '@deslop/components/model'
+import type {State} from '@deslop/components/tokens'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
 import {HOUR} from '#reads'
 
 import type {AppId, InventoryItem, ProcessLabel, ProcessTrack} from '#inventory/contract.ts'
 import {INSTANCE_TRACK_PREFIX} from '#inventory/contract.ts'
+import type {listItem} from '#inventory/screen.ts'
 import {historyApp, itemOwner} from '#inventory/shared.ts'
 import type {Board} from '#machine/screen.ts'
 import {HIGH_LOAD, NEARLY_FULL, cpuAt, memoryAt, fixedLinePoints} from '#machine/screen.ts'
 import {AppHour, ProcessUsage, ProcessHistory} from '#metrics/contract.ts'
+import {bytesLabel} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
 import {checkedSince} from '#processes/screen.ts'
 import {processList} from '#processes/shared.ts'
@@ -154,6 +172,36 @@ export function nextSort(current: Option.Option<Sort>, metric: Metric) {
 			return Option.none<Sort>()
 		}
 	})
+}
+
+// The iPhone's sort menu: problems first, as the inventory orders rows, or by a metric's peak.
+export type SortChoice = typeof SortChoice.Type
+export const SortChoice = Schema.Literals(['problems', 'cpu', 'memory'])
+
+// The order a sort choice leaves: the chosen metric again turns its direction and a third time returns to problems first, as the web's header does.
+export function sortBy(current: Option.Option<Sort>, choice: SortChoice) {
+	return choice === 'problems' ? Option.none<Sort>() : nextSort(current, choice)
+}
+
+// The sort menu's choices, the current one checked, a metric's chevron saying which way it runs.
+export function sortChoices(sort: Option.Option<Sort>) {
+	return [
+		Control.cases.Choice.make({
+			checked: Option.isNone(sort),
+			id: 'problems',
+			label: 'Problems first',
+			symbol: Option.some('exclamationmark.triangle')
+		}),
+		...Array.map(Metric.literals, metric => {
+			const sorted = Option.filter(sort, current => current.metric === metric)
+			return Control.cases.Choice.make({
+				checked: Option.isSome(sorted),
+				id: metric,
+				label: `${LABEL[metric]} peak`,
+				symbol: Option.some(Option.exists(sorted, Struct.get('ascending')) ? 'chevron.up' : 'chevron.down')
+			})
+		})
+	]
 }
 
 export function toggleRoot(expanded: readonly string[], id: string) {
@@ -351,4 +399,54 @@ export function saysState(app: {
 	readonly status: {readonly tone: string}
 }) {
 	return app.status.tone !== 'healthy' || app.job || app.page !== 'apps' || app.item.kind === 'port'
+}
+
+// A row's newest CPU and memory in words: "CPU 3 % · 96 MB", a dash for a reading it lacks.
+export function figuresOf(cpu: Option.Option<number>, memory: Option.Option<number>) {
+	return `${LABEL.cpu} ${Option.match(cpu, {onNone: Function.constant('—'), onSome: percentOf})} · ${Option.match(memory, {onNone: Function.constant('—'), onSome: bytesLabel})}`
+}
+
+// What an app's row says of it in words: how long it has run, or, needing a look, its restarts in the hour or why it stopped; then its figures when it has them.
+export function appLine(app: ReturnType<typeof listItem>, figures: Option.Option<string>) {
+	const restarts = Option.fromUndefinedOr(restartsLine(app.restarts))
+	const reason = Option.fromUndefinedOr(app.reason)
+	return pipe(
+		[
+			app.status.tone === 'healthy'
+				? Option.orElse(app.uptime, () => Option.orElse(restarts, () => reason))
+				: Option.orElse(restarts, () => Option.orElse(reason, () => app.uptime)),
+			figures
+		],
+		Array.getSomes,
+		Array.join(' · '),
+		Option.liftPredicate(String.isNonEmpty)
+	)
+}
+
+// The state a row shows in a chip, only when it needs a look: a state that isn't running as it should in its own words, or repeated restarts of one that runs. A job waiting for its next run says when as its value instead.
+export function chipOf(app: {
+	readonly item: {readonly kind: string}
+	readonly job: boolean
+	readonly page: string
+	readonly restarts: number
+	readonly status: {readonly tone: State}
+	readonly trailing: string
+}) {
+	if (saysState(app) && app.status.tone !== 'scheduled' && app.trailing !== '—') {
+		return Option.some({
+			label: app.trailing,
+			state: app.status.tone === 'healthy' ? ('muted' as const) : app.status.tone
+		})
+	}
+	if (app.restarts > 1) {
+		return Option.some({label: countOf(app.restarts, 'restart', 'restarts'), state: 'warning' as const})
+	}
+	return Option.none()
+}
+
+// Rows that need a look lead the page: failures, then warnings and repeated restarts, each group keeping the inventory's order.
+export function lookRank(app: {readonly restarts: number; readonly status: {readonly tone: State}}) {
+	if (app.status.tone === 'error') return 0
+	if (app.status.tone === 'warning' || app.restarts > 1) return 1
+	return 2
 }

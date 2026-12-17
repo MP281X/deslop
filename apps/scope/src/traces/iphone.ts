@@ -1,5 +1,6 @@
-import {Array, Number, Option, Predicate} from 'effect'
+import {Array, Number, Option, Predicate, pipe} from 'effect'
 
+import type {SFSymbol} from '@deslop/components/model'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {fact, rowAction} from '@deslop/components/native/pane'
 import type {Leaf} from '@deslop/components/native/pane'
@@ -25,6 +26,7 @@ type WaterfallRowEncoded = {
 }
 const waterfallRow = packageView<WaterfallRowEncoded>('WaterfallRowView', {}, 'ScopeWaterfall')
 
+// The trace's ruler and spans; a tap expands a span in place, its details on the tile's fill under its row.
 export function spanRows(
 	screen: ScopeScreen,
 	ready: Extract<ScopeScreen['detail'], {state: 'ready'}>,
@@ -32,9 +34,9 @@ export function spanRows(
 	details: (span: TraceSpan, page: NonNullable<ReturnType<Disclosures['page']>>) => readonly Leaf<never>[]
 ) {
 	const palette = iphonePalettes[theme.scheme]
-	function turn(label: string, index: number) {
-		return rowAction<never>(system, {disabled: false, label, secondary: true}, el =>
-			screen.turnTrace(el, 'buttonPress', index)
+	function turn(page: {readonly index: number; readonly label: string; readonly symbol: SFSymbol}) {
+		return rowAction<never>(system, {disabled: false, label: page.label, secondary: true, symbol: page.symbol}, el =>
+			screen.turnTrace(el, 'buttonPress', page.index)
 		)
 	}
 	return [
@@ -45,8 +47,9 @@ export function spanRows(
 					.Stack<never>()
 					.prop('spacing', 8)
 					.children(
-						ready.page > 0 && turn('Previous', Number.decrement(ready.page)),
-						Number.increment(ready.page) < ready.pages && turn('Next', Number.increment(ready.page))
+						ready.page > 0 && turn({index: Number.decrement(ready.page), label: 'Previous', symbol: 'chevron.left'}),
+						Number.increment(ready.page) < ready.pages &&
+							turn({index: Number.increment(ready.page), label: 'Next', symbol: 'chevron.right'})
 					),
 				id: 'pages',
 				name: `Page ${Number.increment(ready.page)} of ${ready.pages}`
@@ -74,7 +77,6 @@ export function spanRows(
 					NO_SEPARATOR,
 					Modifier.cases.buttonStyle.make({style: 'plain'}),
 					Modifier.cases.rowAnchor.make({key: row.id}),
-					...(open ? [Modifier.cases.listRowBackground.make({color: palette.tile})] : []),
 					Modifier.cases.accessibilityLabel.make({label: `${row.label}, ${open ? 'expanded' : 'collapsed'}`})
 				])
 				.children(
@@ -89,7 +91,20 @@ export function spanRows(
 				)
 			return [
 				screen.disclosures.toggle(button, 'buttonPress', SpanLocator.of(row.span)),
-				...(open ? details(row.span, read) : [])
+				// Its error, attributes and logs in place under its row, together on the tile's fill.
+				...(open
+					? pipe(
+							details(row.span, read),
+							Array.filter(Predicate.isTruthy),
+							Array.map((leaf, index) =>
+								system
+									.Group<never>()
+									.key(`details:${row.id}:${index}`)
+									.prop('modifiers', [Modifier.cases.listRowBackground.make({color: palette.tile})])
+									.children(leaf)
+							)
+						)
+					: [])
 			]
 		})
 	]

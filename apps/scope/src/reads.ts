@@ -95,8 +95,8 @@ export type ToolView = typeof ToolView.Type
 export const ToolView = Schema.Literals(['metrics', 'logs'])
 
 export type Action = typeof Action.Type
-// What Scope's toolbar and Back name: Back from a detail, the metrics or the logs.
-export const Action = Schema.Union([Schema.Literal('dismissed'), Schema.TemplateLiteralParser(['toggle:', ToolView])])
+// What Scope's toolbar and Back name: Back from a detail. The pages are the tab bar's and the sidebar's, never toolbar actions.
+export const Action = Schema.Literal('dismissed')
 
 export type RouteSpan = typeof RouteSpan.Type
 export const RouteSpan = pipe(
@@ -155,11 +155,6 @@ export function viewSearch(search: Search, view: ReturnType<typeof viewOf>): Sea
 		trace: Option.none(),
 		view: Option.some(view)
 	}
-}
-
-// Pressing the active tool returns to Runs. The other tool opens its own view.
-export function toggleView(search: Search, tool: ToolView) {
-	return viewSearch(search, viewOf(search) === tool ? 'operations' : tool)
 }
 
 // Whether the URL shows the All apps timeline overview (at root or explicitly opened on folded screens).

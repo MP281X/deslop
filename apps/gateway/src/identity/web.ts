@@ -19,6 +19,7 @@ import {SECTION_TITLES, paneId} from '#home/screen.ts'
 import {back, detail, pages, sectionTable} from '#home/web.ts'
 import {askDialog} from '#people/web.ts'
 import {endingDialog} from '#sessions/web.ts'
+import {USAGE_WORDS} from '#usage/screen.ts'
 
 type WebLeaf = PaneLeaf<View.Input<never>>
 
@@ -52,6 +53,7 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 				content: () => sectionTable(h, screen),
 				controls: Toolbar(h, screen.toolbar),
 				read: screen.home.sectionReads[screen.section],
+				subtitle: screen.section === 'usage' ? USAGE_WORDS.range : undefined,
 				title: SECTION_TITLES[screen.section]
 			},
 			name: 'Gateway',

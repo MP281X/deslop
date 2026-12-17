@@ -13,22 +13,33 @@ export class PresenceError extends Schema.TaggedError<PresenceError, {readonly b
 export type VisitorId = typeof VisitorId.Type
 export const VisitorId = pipe(Schema.NonEmptyString.check(Schema.isMaxLength(32)), Schema.brand('PortfolioVisitorId'))
 
-// A visitor's cursor and trail stay in the same palette; the server bots hold two of its colours.
-export const BOT_COLORS = ['#4385be', '#ce5d97'] as const
+// A visitor's cursor and trail stay in the same palette; the server bots hold two of its colours. Nothing is blue.
+export const BOT_COLORS = ['#879a39', '#ce5d97'] as const
 export const PREFERRED = ['#da702c', '#d0a215', '#3aa99f', '#8b7ec8'] as const
 export const ROOM_SIZE = 128
 
-// Keep the site's four original visitor colours first. Spread overflow around the hue circle.
-export const extraColors = Array.makeBy(ROOM_SIZE - PREFERRED.length, index => {
-	const hue = index * 2.399963229728653
-	function channel(phase: number) {
-		return Number.round(144 + 78 * Math.cos(hue + phase), 0)
-	}
-	const red = channel(0)
-	const green = channel((-2 * Math.PI) / 3)
-	const blue = channel((2 * Math.PI) / 3)
-	return {blue, green, hex: `#${String.padStart((red * 65_536 + green * 256 + blue).toString(16), 6, '0')}`, red}
-})
+// Keep the site's four original visitor colours first. Spread overflow around the hue circle, skipping the blues, hues 190–245° as the lint rule reads them.
+export const extraColors = pipe(
+	Array.makeBy(2 * ROOM_SIZE, index => {
+		const hue = index * 2.399963229728653
+		function channel(phase: number) {
+			return Number.round(144 + 78 * Math.cos(hue + phase), 0)
+		}
+		const red = channel(0)
+		const green = channel((-2 * Math.PI) / 3)
+		const blue = channel((2 * Math.PI) / 3)
+		return {blue, green, hex: `#${String.padStart((red * 65_536 + green * 256 + blue).toString(16), 6, '0')}`, red}
+	}),
+	Array.filter(colour => {
+		const top = Number.max(colour.blue, Number.max(colour.red, colour.green))
+		const spread = top - Number.min(colour.blue, Number.min(colour.red, colour.green))
+		return !Number.between(top === colour.blue && spread > 0 ? 240 + (60 * (colour.red - colour.green)) / spread : 0, {
+			maximum: 245,
+			minimum: 190
+		})
+	}),
+	Array.take(ROOM_SIZE - PREFERRED.length)
+)
 export type Color = typeof Color.Type
 export const Color = Schema.Literals([...PREFERRED, ...BOT_COLORS, ...Array.map(extraColors, Struct.get('hex'))])
 

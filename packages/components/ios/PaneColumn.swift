@@ -45,6 +45,8 @@ struct PaneToolbarItemView: ExpoSwiftUI.View {
 
 final class PaneColumnProps: UIBaseViewProps {
   @Field var large = false
+  // Something opened in the column's place leads with its own Back, so the system's would leave the column instead.
+  @Field var hidesBack = false
   @Field var title = ""
   @Field var notice = ""
 }
@@ -109,6 +111,13 @@ struct PaneColumnView: ExpoSwiftUI.View {
       }
     }
     .toolbar {
+      // A large title never collapses into a centred one: scrolled, or held collapsed across a fold, the bar keeps only its actions.
+      if props.large {
+        ToolbarItem(placement: .principal) {
+          Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+        }
+        .sharedBackgroundVisibility(.hidden)
+      }
       if !props.notice.isEmpty {
         ToolbarItem(placement: .topBarTrailing) {
           Button {
@@ -129,10 +138,16 @@ struct PaneColumnView: ExpoSwiftUI.View {
       }
     }
     .navigationTitle(props.title)
+    .navigationBarBackButtonHidden(props.hidesBack)
+    // A list's title is large folded and open, as is a detail's that names it.
     // The props arrive after a fold, so a large title held over from the cover
     // would lay the list out under it and cost the open list its top margin.
-    .navigationBarTitleDisplayMode(hold.large(props.large && !beside, position: position) ? .large : .inline)
+    .navigationBarTitleDisplayMode(displayedLarge ? .large : .inline)
     .background(ListFinder(hold: hold))
+  }
+
+  private var displayedLarge: Bool {
+    hold.large(props.large, position: position)
   }
 
   private var content: [any ExpoSwiftUI.AnyChild] {
@@ -157,8 +172,17 @@ struct PaneColumnView: ExpoSwiftUI.View {
 @MainActor
 private final class TitleHold: ObservableObject {
   weak var list: UIScrollView? {
-    didSet { if list !== oldValue { observe() } }
+    didSet {
+      if list !== oldValue {
+        observe()
+        pin()
+      }
+    }
   }
+  private var shown = false
+  // A hold let go with the reader at the top, whatever place it restored.
+  private var released = false
+  private var pinning: Task<Void, Never>?
   weak var position: ReadingPosition?
   private var seen = false
   private(set) var held = false
@@ -178,7 +202,55 @@ private final class TitleHold: ObservableObject {
       held = large && (position?.placed == true || list.map(Self.scrolled) == true)
       observe()
     }
-    return large && !held
+    let showing = large && !held
+    if showing != shown {
+      shown = showing
+      if showing { pin() }
+    }
+    return showing
+  }
+
+  // A list the system lays out under a collapsed bar keeps that offset when
+  // its title turns large, which reads as scrolled and leaves the title
+  // collapsed. For a moment after it opens or its title turns large, a list
+  // with no place to restore that the reader has not touched is kept at its
+  // top, under the whole title, once the bar has grown into it.
+  private func pin() {
+    pinning?.cancel()
+    let atTop = released
+    released = false
+    pinning = Task { @MainActor [weak self] in
+      var sized = false
+      var pulled = false
+      for _ in 0..<60 {
+        try? await Task.sleep(for: .milliseconds(16))
+        guard !Task.isCancelled, let self, self.shown, atTop || self.position?.placed != true else { return }
+        guard let list = self.list as? UICollectionView else { continue }
+        if list.isTracking || list.isDecelerating { return }
+        // A bar laid out inline before its title turned large can stay
+        // collapsed over a list at its top; sizing it lets the large title in,
+        // and failing that, a pull past the top, as the reader's pull does.
+        if list.contentOffset.y <= 1 - list.adjustedContentInset.top, let bar = Self.bar(of: list),
+          bar.frame.height < Self.collapsedBar {
+          if !sized {
+            sized = true
+            bar.sizeToFit()
+            list.layoutIfNeeded()
+          } else if !pulled {
+            pulled = true
+            list.setContentOffset(
+              CGPoint(x: list.contentOffset.x, y: -list.adjustedContentInset.top - 60), animated: false)
+            continue
+          }
+        }
+        let top = -list.adjustedContentInset.top
+        if pulled, list.contentOffset.y < top - 1 {
+          list.setContentOffset(CGPoint(x: list.contentOffset.x, y: top), animated: false)
+        } else if list.contentOffset.y > top + 1, list.contentOffset.y < top + 120 {
+          list.setContentOffset(CGPoint(x: list.contentOffset.x, y: top), animated: false)
+        }
+      }
+    }
   }
 
   private func observe() {
@@ -198,8 +270,20 @@ private final class TitleHold: ObservableObject {
   private func release(_ list: UIScrollView) {
     guard held, list === self.list, position?.resuming != true, !Self.scrolled(list) else { return }
     held = false
+    released = true
     observation = nil
     objectWillChange.send()
+  }
+
+  // Taller than an inline bar, shorter than one showing its large title.
+  private static let collapsedBar: CGFloat = 70
+
+  private static func bar(of list: UIScrollView) -> UINavigationBar? {
+    var responder: UIResponder? = list
+    while let current = responder, !(current is UIViewController) {
+      responder = current.next
+    }
+    return (responder as? UIViewController)?.navigationController?.navigationBar
   }
 
   private static func scrolled(_ list: UIScrollView) -> Bool {
