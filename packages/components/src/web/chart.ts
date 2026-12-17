@@ -351,8 +351,13 @@ export type SparkOptions = {
 	readonly tone?: Tone | undefined
 }
 
-// One bar per slot read, each standing on what `under` holds in its slot.
-function barPath(points: readonly Option.Option<number>[], top: number, under: readonly Option.Option<number>[]) {
+// One bar per slot read, each standing on what `under` holds in its slot; a reading above zero keeps at least `least` of the height, so a slot read small never looks unread.
+function barPath(
+	points: readonly Option.Option<number>[],
+	top: number,
+	under: readonly Option.Option<number>[],
+	least = 0
+) {
 	function height(value: number) {
 		return (Number.clamp(value, {maximum: top, minimum: 0}) / top) * 100
 	}
@@ -366,7 +371,7 @@ function barPath(points: readonly Option.Option<number>[], top: number, under: r
 					onNone: Function.constant(''),
 					onSome: value => {
 						const floor = pipe(Array.get(under, index), Option.flatten, Option.getOrElse(Function.constant(0)), height)
-						const tall = Number.min(height(value), 100 - floor)
+						const tall = pipe(height(value), Number.max(least), Number.min(100 - floor))
 						// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- an SVG path's h command after a coordinate, not an hour.
 						return `M${(index + 0.15).toFixed(2)} ${(100 - floor - tall).toFixed(2)}h0.7v${tall.toFixed(2)}h-0.7z`
 					}
@@ -383,6 +388,8 @@ export function Spark<M>(h: Html.H<M>, options: SparkOptions) {
 	const top = Number.max(options.max, 1e-9)
 	const plot = plotPaths(options.points, top)
 	const slots = Number.max(1, options.points.length)
+	// One pixel of the spark's 16 or 24 px height, in its 100-unit viewBox.
+	const pixel = 100 / (options.tall === true ? 24 : 16)
 	return h.span
 		.class('ui-spark')
 		.attrs({
@@ -409,7 +416,7 @@ export function Spark<M>(h: Html.H<M>, options: SparkOptions) {
 									h
 										.el('path')
 										.key('bars')
-										.attrs({d: barPath(options.points, top, []), 'data-bars': ''}),
+										.attrs({d: barPath(options.points, top, [], pixel), 'data-bars': ''}),
 									Predicate.isNotUndefined(options.excess) &&
 										h
 											.el('path')
