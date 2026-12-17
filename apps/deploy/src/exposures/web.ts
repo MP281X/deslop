@@ -1,7 +1,7 @@
 import {Array, Option} from 'effect'
 
 import {noneOf} from '@deslop/components/format'
-import {Notice} from '@deslop/components/web/feedback'
+import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Chip, Mark} from '@deslop/components/web/status'
 import {Cell, Meta, RowTarget, Table, TableRow, Text} from '@deslop/components/web/table'
@@ -18,7 +18,7 @@ const COLUMNS = {
 
 // The Exposures page: every HTTPS address, who reaches it and its state, or why the machine does not serve it. A row opens its service beside the list.
 export function exposuresList(h: WebHost, screen: DeployScreen) {
-	if (Array.isReadonlyArrayEmpty(screen.exposures)) return Notice(h, {text: noneOf('exposures')})
+	if (Array.isReadonlyArrayEmpty(screen.exposures)) return Empty(h, {symbol: 'globe', title: noneOf('exposures')})
 	return Table(h, {
 		columns: [COLUMNS.host, COLUMNS.state],
 		key: 'exposures',

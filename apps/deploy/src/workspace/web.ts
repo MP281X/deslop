@@ -4,6 +4,7 @@ import {PaneRead} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import {Toolbar} from '@deslop/components/web/controls'
+import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell, type NavPage} from '@deslop/components/web/shell'
 
@@ -19,6 +20,14 @@ import {accountToolbar, directoryOf, machinePage} from '#machine/web.ts'
 
 // The machine's own pages sit under its label at the sidebar's foot.
 const MACHINE_PAGES: readonly Page[] = ['machine', 'exposures']
+
+// An apps page, or with nothing to list its empty state in the list's place.
+function appsPage(h: WebHost, screen: DeployScreen) {
+	if (Array.isReadonlyArrayEmpty(screen.list)) {
+		return Empty(h, {symbol: PAGES[screen.page].symbol, title: screen.emptyLabel})
+	}
+	return [...emptyLine(h, screen), appsTable(h, screen)]
+}
 
 export function DeployPage(h: WebHost, screen: DeployScreen) {
 	const ui = webComponents<never>()
@@ -47,9 +56,8 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 				screen.page === 'machine'
 					? machinePage(h, screen, directory)
 					: {
-							// The Exposures page says its own empty state; the apps' empty line names the other pages.
-							content: () =>
-								screen.exposuresPage ? exposuresList(h, screen) : [...emptyLine(h, screen), appsTable(h, screen)],
+							// The Exposures page says its own empty state; another page with nothing to list says so in the list's place.
+							content: () => (screen.exposuresPage ? exposuresList(h, screen) : appsPage(h, screen)),
 							read: screen.inventoryRead,
 							title: screen.title
 						}
