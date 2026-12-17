@@ -157,10 +157,35 @@ button.ui-tr-link {
 	font-weight: 500;
 }
 
-/* The line beside a name gives way first, but never entirely: up to 16 characters of it, such as a save’s domain, stay in view next to a long title. */
+/* The line beside a name gives way first, but never entirely: up to 12 characters of it, such as a save’s domain, stay in view next to a long title. */
 .ui-cell[data-name] > .ui-meta {
 	flex: 0 1000 auto;
-	min-width: min(16ch, 40%);
+	min-width: min(12ch, 40%);
+}
+
+/* A state after a name, such as a failed run's, gives way before the name, down to its square, so a narrow pane keeps both the name and its tone. */
+.ui-cell[data-name] > .ui-chip {
+	flex: 0 1000 auto;
+	min-width: 22px;
+}
+
+/* The name itself never shrinks while what follows it still can, so a short name stays whole instead of losing letters to a sub-pixel; it gives way only past the follower's floor. */
+.ui-cell[data-name] {
+	--hang: 0px;
+}
+
+.ui-cell[data-name]:has(> .ui-mark:first-child) {
+	--hang: 28px;
+}
+
+.ui-tr:not([data-wrap]) .ui-cell[data-name] > :not(.ui-mark, .ui-meta):has(+ .ui-chip) {
+	flex-shrink: 0;
+	max-width: calc(100% - var(--hang) - 30px);
+}
+
+.ui-tr:not([data-wrap]) .ui-cell[data-name] > :not(.ui-mark):has(+ .ui-meta) {
+	flex-shrink: 0;
+	max-width: calc(100% - var(--hang) - 8px - min(12ch, 40%));
 }
 
 .ui-cell[data-align='end'] {
@@ -197,6 +222,7 @@ button.ui-tr-link {
 }
 
 .ui-tr[data-wrap] .ui-cell[data-name] > .ui-mark:first-child {
+	align-self: flex-start;
 	margin-inline-start: -28px;
 }
 

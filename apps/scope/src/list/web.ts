@@ -142,7 +142,7 @@ export function timeline(h: WebHost, screen: ScopeScreen) {
 		return Empty(h, {symbol: 'waveform.path.ecg', title: noneWithin('runs', rangeLabel('1h'))})
 	}
 	const columns = {
-		history: {label: 'Last hour', width: 'minmax(96px, 2fr)'},
+		history: {label: 'Last hour', width: 'minmax(96px, 1fr)'},
 		name: {label: Predicate.isUndefined(app) ? 'App' : 'Operation', width: 'minmax(0, 1fr)'}
 	} satisfies Record<string, ColumnOptions>
 	return Table(h, {
