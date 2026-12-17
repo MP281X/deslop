@@ -403,3 +403,17 @@ it('closes the open item with its row as a write takes it off the list, before t
 		]
 	)
 })
+
+it('says the requests could not refresh for a session open beside the list as for one expanded in place', () => {
+	const stale = AsyncResult.failure(
+		Cause.fail(AuthError.make({message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})})),
+		{previousSuccess: Option.some(AsyncResult.success([sent('phone', 1, 25, 0)]))}
+	)
+	const open = GatewayRoute.Home({search: {session: Option.some(phone.id)}})
+	const home = homeOf(
+		{...modelOf([phone], AsyncResult.success([])), requests: stale, route: open},
+		now,
+		Option.some(viewer)
+	)
+	assert.deepStrictEqual(home.stale, Option.some('Couldn’t refresh requests'))
+})

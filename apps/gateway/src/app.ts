@@ -230,7 +230,7 @@ const Screen = Component.define({
 			confirm: p.part((el, event: string, asked: {readonly act: AskedAct; readonly id: UserId}) =>
 				el.on(event, Message.Confirm({act: asked.act, id: asked.id}))
 			),
-			prompt: questionOf(model.people, model.asking)
+			prompt: questionOf(model.people, model.asking, shownAnswers(model.answered, model.admission))
 		}
 		const home = homeOf(model, p.props.now, viewer)
 		function listedWith(people: readonly AuthRow[]) {
@@ -533,7 +533,11 @@ const Screen = Component.define({
 					$.model.answered,
 					found => !Option.exists(readValue(message.result), people => Admission.shown(found, people))
 				),
-				asking: Option.filter(target => Option.isSome(questionOf(message.result, Option.some(target)))),
+				asking: Option.filter(target =>
+					Option.isSome(
+						questionOf(message.result, Option.some(target), shownAnswers($.model.answered, $.model.admission))
+					)
+				),
 				people: message.result
 			}).run(...leaveGone($.model.route, {people: message.result}))
 		},

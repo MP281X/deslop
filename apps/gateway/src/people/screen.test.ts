@@ -11,8 +11,11 @@ import type {PersonAct, Role} from '@deslop/runtime/shared/identity'
 import {
 	Admission,
 	AdmissionTarget,
+	Asking,
 	actsOn,
 	answeredRows,
+	fits,
+	questionOf,
 	shownAnswers,
 	peopleGroups,
 	peopleOf,
@@ -171,4 +174,20 @@ it('keeps an accepted answer shown until the people read reflects it', () => {
 	const removed = Admission.make({act: 'remove', error: Option.none(), id: UserId.make('github:3'), pending: false})
 	assert.isFalse(Admission.shown(removed, [personOf('github:3', 'ken', 'Member')]))
 	assert.isTrue(Admission.shown(removed, []))
+})
+
+it('lets an admin remove a request they approved before the read shows it as a member', () => {
+	const person = personOf('github:2', 'ada', 'Waiting')
+	const approved = [AdmissionTarget.make({act: 'approve', id: person.id})]
+	assert.deepStrictEqual(
+		[fits(person, 'remove', []), fits(person, 'remove', approved), fits(person, 'approve', approved)],
+		[false, true, false]
+	)
+	const asking = Option.some(Asking.make({act: 'remove', id: person.id}))
+	const people = AsyncResult.success([person])
+	assert.isTrue(Option.isNone(questionOf(people, asking, [])))
+	assert.deepStrictEqual(
+		Option.map(questionOf(people, asking, approved), Struct.get('label')),
+		Option.some('Remove @ada?')
+	)
 })

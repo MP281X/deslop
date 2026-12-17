@@ -12,7 +12,7 @@ import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import type {SessionId, UserId} from '@deslop/runtime/shared/auth'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import type {AskedAct} from '@deslop/runtime/shared/identity'
-import {SignedAccount, actsFor} from '@deslop/runtime/shared/identity'
+import {SignedAccount} from '@deslop/runtime/shared/identity'
 
 import type {GatewayScreen, ShellScreen} from '#app'
 import {
@@ -31,7 +31,7 @@ import {
 import type {AiProvider} from '#ai-proxy/contract.ts'
 import {keysFields, keysMessages} from '#ai-proxy/screen.ts'
 import {Pane, paneId, paneOfRoute} from '#home/screen.ts'
-import {Asking, isPending, peopleFields, peopleMessages, questionOf} from '#people/screen.ts'
+import {Asking, fits, isPending, peopleFields, peopleMessages, questionOf, shownAnswers} from '#people/screen.ts'
 import type {Answer, PeopleRead} from '#people/screen.ts'
 import {sessionsFields, sessionsMessages} from '#sessions/screen.ts'
 import type {SessionsRead} from '#sessions/screen.ts'
@@ -152,7 +152,10 @@ export function answerOf(model: Model, answer: Answer) {
 			found =>
 				!isPending(model.admission) &&
 				Option.exists(readValue(model.people), rows =>
-					Array.some(rows, person => person.id === found.id && Array.contains(actsFor(person.role), found.act))
+					Array.some(
+						rows,
+						person => person.id === found.id && fits(person, found.act, shownAnswers(model.answered, model.admission))
+					)
 				)
 		)
 	})
@@ -164,7 +167,9 @@ export function confirmable(model: Model, asked: {readonly act: AskedAct; readon
 		admin: answeringAdmin(model),
 		target: Option.liftPredicate(
 			Asking.make(asked),
-			target => !isPending(model.admission) && Option.isSome(questionOf(model.people, Option.some(target)))
+			target =>
+				!isPending(model.admission) &&
+				Option.isSome(questionOf(model.people, Option.some(target), shownAnswers(model.answered, model.admission)))
 		)
 	})
 }

@@ -147,13 +147,20 @@ function personRow(person: ListedPerson, now: DateTime.Utc) {
 	}
 }
 
-// The question before an admin denies or removes someone, for as long as that act still fits them.
-export function questionOf(people: PeopleRead, asking: Option.Option<Asking>) {
+// Whether an act fits a person as the rows show them: a request approved and not refused is a member until the read says so, so Remove already fits.
+export function fits(person: {readonly id: UserId; readonly role: Role}, act: PersonAct, answers: readonly Answer[]) {
+	const approved =
+		person.role === 'Waiting' && Array.some(answers, answer => answer.id === person.id && answer.act === 'approve')
+	return Array.contains(actsFor(approved ? 'Member' : person.role), act)
+}
+
+// The question before an admin denies or removes someone, for as long as that act still fits them as the rows show them.
+export function questionOf(people: PeopleRead, asking: Option.Option<Asking>, answers: readonly Answer[]) {
 	return Option.flatMap(asking, asked =>
 		pipe(
 			readValue(people),
 			Option.flatMap(rows =>
-				Array.findFirst(rows, person => person.id === asked.id && Array.contains(actsFor(person.role), asked.act))
+				Array.findFirst(rows, person => person.id === asked.id && fits(person, asked.act, answers))
 			),
 			Option.map(person => ({
 				act: asked.act,

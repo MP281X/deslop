@@ -327,11 +327,6 @@ function readOf(reads: readonly ReturnType<typeof readState>[]) {
 	})
 }
 
-// A live read that has landed: an item it lacks is gone, not still loading or left out of a saved copy, such as a request.
-function settled(result: AsyncResult.AsyncResult<unknown, unknown>) {
-	return AsyncResult.isSuccess(result) && !isSavedRead(result)
-}
-
 // A section's outage never hides navigation or another section's data.
 function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 	const admin = Option.exists(viewer, found => found.role === 'Admin')
@@ -349,11 +344,19 @@ function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 	}
 	return {
 		sectionReads: reads,
-		settled: {keys: settled(model.keys), people: settled(model.people), sessions: settled(model.sessions)},
+		// A live read that has landed: an item it lacks is gone, not still loading or left out of a saved copy, which is a failure.
+		settled: {
+			keys: AsyncResult.isSuccess(model.keys),
+			people: AsyncResult.isSuccess(model.people),
+			sessions: AsyncResult.isSuccess(model.sessions)
+		},
 		stale: pipe(
-			{keys: [keys], people: [people], sessions: Option.isSome(model.expanded) ? [sessions, requests] : [sessions]}[
-				section
-			],
+			{
+				keys: [keys],
+				people: [people],
+				// A session's activity is drawn whether it is expanded in place or open beside the list.
+				sessions: Option.isSome(activitySession(model)) ? [sessions, requests] : [sessions]
+			}[section],
 			Array.filter(found => !found.missing || PaneRead.is('Ready')(reads[section])),
 			Array.flatMap(Struct.get('notices')),
 			Array.head,
