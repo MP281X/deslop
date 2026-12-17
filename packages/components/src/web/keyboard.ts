@@ -515,6 +515,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		if (parts.dialog.open) return
 		if (!parts.dialog.isConnected) document.body.append(parts.dialog)
 		parts.field.value = ''
+		// A fresh palette chooses its first entry, not the last query's.
+		MutableRef.set(shown, Array.empty())
 		MutableRef.set(active, 0)
 		collect()
 		parts.dialog.showModal()

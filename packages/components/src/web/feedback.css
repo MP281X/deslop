@@ -25,6 +25,11 @@
 	color: var(--error);
 }
 
+.ui-empty[data-tone='warning'] > .ui-mark {
+	background: color-mix(in srgb, var(--warning) 13%, transparent);
+	color: var(--warning);
+}
+
 .ui-empty > h2,
 .ui-empty > [role='status'] {
 	margin: 0;
