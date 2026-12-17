@@ -158,9 +158,10 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 			// A resize within a visible pane leaves focus where the user put it.
 			if (
 				Array.reduce(entries, false, (found, entry) => {
+					// A fold that hides the focused column, such as the list under a pushed detail, drops focus on the page: the column still showing takes it.
 					if (!entry.target.checkVisibility()) {
 						hidden.add(entry.target)
-						return found
+						return true
 					}
 					if (!hidden.delete(entry.target)) return found
 					const scroller = entry.target.querySelector('[data-scroll]')
