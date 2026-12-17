@@ -26,6 +26,7 @@ import {
 	valueOf,
 	viewOf,
 	waitingNotes,
+	withoutRemoved,
 	writing
 } from './screen.ts'
 import type {Model} from './screen.ts'
@@ -98,6 +99,16 @@ it('takes a deleted note out of the list as it is asked, even while the server s
 	assert.deepStrictEqual(waitingNotes(answered), [])
 	assert.deepStrictEqual(answered.writes, {count: 1, feedback: 'success'})
 	assert.deepStrictEqual(valueOf(landed(answered, AsyncResult.success([])).notes), [])
+})
+
+it('hides a save being deleted from search results too, and shows it again where it stood if the delete fails', () => {
+	const remove = Action.cases.Remove.make({id: ID})
+	const other = NoteItem.make({...note('ready'), id: NoteId.make('00000000-0000-4000-8000-000000000002')})
+	const found = AsyncResult.success([NoteItem.make(note('ready')), other])
+	const sent = asked(listing(found), remove)
+	assert.deepStrictEqual(Array.map(valueOf(withoutRemoved(found, sent.waiting)), Struct.get('id')), [other.id])
+	const failed = settle(sent, remove, Option.some('Stash did not answer in time.'))
+	assert.deepStrictEqual(Array.map(valueOf(withoutRemoved(found, failed.waiting)), Struct.get('id')), [ID, other.id])
 })
 
 it('puts a note back where it stood when its delete fails, and says why', () => {

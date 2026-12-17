@@ -55,6 +55,7 @@ import {
 	tagRowId,
 	valueOf,
 	waitingNotes,
+	withoutRemoved,
 	writing
 } from '#home/screen.ts'
 import {matchText, savedMatches} from '#home/shared.ts'
@@ -106,8 +107,11 @@ const Screen = Component.define({
 		const query = String.trim(model.search.text)
 		const searching = String.isNonEmpty(query)
 
-		const matches =
-			isSavedRead(model.notes) && searching ? AsyncResult.success(savedMatches(notes, query)) : model.search.result
+		// A save being deleted leaves the results with it, and comes back in its place if the delete fails.
+		const matches = withoutRemoved(
+			isSavedRead(model.notes) && searching ? AsyncResult.success(savedMatches(notes, query)) : model.search.result,
+			model.waiting
+		)
 		const tag = tagOf(model.route)
 		const shown = shownTag(model)
 		const notFound = StashRoute.isAnyOf(['NotFound'])(model.route)

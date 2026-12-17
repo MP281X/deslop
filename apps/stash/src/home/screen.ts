@@ -225,8 +225,8 @@ function changed(waiting: Waiting, notes: readonly NoteItem[]) {
 	})
 }
 
-// The notes as listed, without those a delete is still taking away.
-function withoutRemoved(notes: Model['notes'], waiting: readonly Waiting[]) {
+// The notes as listed or found, without those a delete is still taking away.
+export function withoutRemoved(notes: Model['notes'], waiting: readonly Waiting[]) {
 	const removed = HashSet.fromIterable(
 		Array.filterMap(waiting, found => (found.removal ? Result.succeed(found.id) : Result.failVoid))
 	)
