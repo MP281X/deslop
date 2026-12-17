@@ -3,20 +3,20 @@ import {Array, Record, Schema, String} from 'effect'
 import type {View} from 'effect/ui'
 
 import type {SymbolName} from '@deslop/components/model'
-import {Icon} from '@deslop/components/web'
+import {Icon, type LogoName} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
 import {ReadStatus} from '@deslop/components/web/status'
 
 import {ProfileScreen, SectionName} from './shared.ts'
 
-// The profile's icons by the names its data uses, drawn with the shared symbols; the iPhone maps the same names to SF Symbols.
+// The profile's icons by the names its data uses, drawn with the shared symbols and GitHub's own mark; the iPhone maps the same names to SF Symbols.
 const WEB_SYMBOLS = {
 	arrowUpRight: 'arrow.up.right',
 	caretDown: 'chevron.down',
 	cursor: 'cursorarrow',
 	envelope: 'envelope',
 	fileText: 'doc.text',
-	github: 'chevron.left.forwardslash.chevron.right',
+	github: 'github',
 	hardDrives: 'server.rack',
 	monitor: 'display',
 	phone: 'phone',
@@ -24,7 +24,7 @@ const WEB_SYMBOLS = {
 	sealCheck: 'checkmark.seal',
 	sparkle: 'sparkles',
 	stack: 'square.stack.3d.up'
-} as const satisfies Record<string, SymbolName>
+} as const satisfies Record<string, SymbolName | LogoName>
 
 export type IconName = typeof IconName.Type
 export const IconName = Schema.Literals(Record.keys(WEB_SYMBOLS))

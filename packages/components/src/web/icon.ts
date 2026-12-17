@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Option, String, type Record} from 'effect'
+import {Option, Schema, String, type Record} from 'effect'
 
 import airplaneLandingSvg from '@phosphor-icons/core/regular/airplane-landing.svg'
 import airplaneTakeoffSvg from '@phosphor-icons/core/regular/airplane-takeoff.svg'
@@ -34,6 +34,7 @@ import exportSvg from '@phosphor-icons/core/regular/export.svg'
 import eyeSvg from '@phosphor-icons/core/regular/eye.svg'
 import fileTextSvg from '@phosphor-icons/core/regular/file-text.svg'
 import funnelSimpleSvg from '@phosphor-icons/core/regular/funnel-simple.svg'
+import githubLogoSvg from '@phosphor-icons/core/regular/github-logo.svg'
 import globeSvg from '@phosphor-icons/core/regular/globe.svg'
 import hardDriveSvg from '@phosphor-icons/core/regular/hard-drive.svg'
 import hardDrivesSvg from '@phosphor-icons/core/regular/hard-drives.svg'
@@ -157,10 +158,18 @@ const images = {
 	'xmark.octagon': embedded(xCircleSvg)
 } satisfies Record.ReadonlyRecord<SymbolName, string>
 
-// A symbol in the text's colour at 16 px, 14 px beside small text, or another size a primitive gives it.
-export function Icon<M>(h: Html.H<M>, name: SymbolName, size = 16, color = Option.none<string>()) {
+// A brand's own mark, such as GitHub's, which no shared symbol names: the web draws Phosphor's logo, and the iPhone, without one in SF Symbols, keeps a generic symbol.
+export type LogoName = typeof LogoName.Type
+export const LogoName = Schema.Literal('github')
+
+const logos = {github: embedded(githubLogoSvg)} satisfies Record.ReadonlyRecord<LogoName, string>
+
+const marks: Record.ReadonlyRecord<SymbolName | LogoName, string> = {...images, ...logos}
+
+// A symbol or a brand's mark in the text's colour at 16 px, 14 px beside small text, or another size a primitive gives it.
+export function Icon<M>(h: Html.H<M>, name: SymbolName | LogoName, size = 16, color = Option.none<string>()) {
 	return h.span
 		.class('ui-icon')
 		.attrs({'aria-hidden': 'true'})
-		.style({'--icon': `url("${images[name]}")`, '--size': `${size}px`, color: Option.getOrUndefined(color)})
+		.style({'--icon': `url("${marks[name]}")`, '--size': `${size}px`, color: Option.getOrUndefined(color)})
 }

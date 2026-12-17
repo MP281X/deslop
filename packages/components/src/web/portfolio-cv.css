@@ -77,7 +77,7 @@
 			gap: 1rem;
 		}
 		& article a {
-			color: var(--ink);
+			color: var(--accent);
 		}
 	}
 	@media screen and (width < 40rem) {
