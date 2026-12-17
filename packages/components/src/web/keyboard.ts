@@ -142,6 +142,31 @@ function focusRow(row: HTMLElement) {
 	row.scrollIntoView({block: 'nearest'})
 }
 
+// An address as the page keeps it: its path and its search in any order.
+function addressKey(url: URL) {
+	return `${url.pathname}?${pipe([...url.searchParams], Array.map(String.String), Array.sort(Order.String), Array.join('&'))}`
+}
+
+// The page moves a frame or more after Back; the row whose address it left is looked for once it has.
+function settleBack(left: URL, frames: number) {
+	requestAnimationFrame(() => {
+		if (document.URL === left.href && frames > 0) {
+			settleBack(left, Number.decrement(frames))
+			return
+		}
+		requestAnimationFrame(() => {
+			pipe(
+				elements(document, 'a[data-row-link][href]'),
+				Array.findFirst(
+					link =>
+						link.checkVisibility() && addressKey(new URL(link.getAttribute('href') ?? '', left)) === addressKey(left)
+				),
+				Option.map(focusRow)
+			)
+		})
+	})
+}
+
 // j and k walk the column's rows across its groups; from outside them they start at the open row.
 function stepRow(step: number) {
 	return Option.flatMap(activePane(), pane => {
@@ -392,6 +417,12 @@ export function stillPalette(query: string, entries: readonly Omit<Entry, 'run'>
 	return parts.dialog
 }
 
+// Back, pressed or reached by Escape, returns focus to the row that opened what it leaves, such as a run's row after its trace, wherever that row is drawn once the page has moved.
+function onBack(event: MouseEvent) {
+	if (!(event.target instanceof Element) || Predicate.isNull(event.target.closest('[data-back]'))) return
+	settleBack(new URL(document.URL), 30)
+}
+
 // ⌘K (Ctrl+K off Apple) opens the palette over any app: one field over the entries it matches, arrows choose, Enter runs, Escape closes.
 function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	const parts = paletteParts()
@@ -599,10 +630,12 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	parts.dialog.addEventListener('click', onScrim)
 	addEventListener('keydown', onKeyDown)
 	root.addEventListener('click', onPress)
+	root.addEventListener('click', onBack)
 	if (options.arrived) open()
 	return () => {
 		removeEventListener('keydown', onKeyDown)
 		root.removeEventListener('click', onPress)
+		root.removeEventListener('click', onBack)
 		parts.field.removeEventListener('keydown', onFieldKey)
 		parts.field.removeEventListener('input', onInput)
 		parts.dialog.removeEventListener('click', onScrim)
