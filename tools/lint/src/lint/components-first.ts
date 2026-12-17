@@ -6,11 +6,15 @@ import type {Context, ESTree} from 'vite-plus/lint/plugins'
 import {appSource} from '#lib/app-file.ts'
 import {memberName, variableOf} from '#lib/ast.ts'
 
+// What the rule says wherever an app's view builds an element.
+const MESSAGE =
+	"Compose a primitive from @deslop/components/web, extending one there when none fits: an app's view builds no element of its own."
+
 // What the view helper offers besides elements: element ids, a Command's run, a cached node and the props.
 const HELPER = ['id', 'isRunning', 'lazy', 'props']
 
 // The view helper's type, as a web view names it.
-const HOST_TYPES = ['H', 'WebHost']
+const HOST_TYPES = ['H', 'WebHost', 'WebVocabulary']
 
 // Portfolio's public document lays itself out; its MCP views compose the primitives like every other app's.
 const DOCUMENT = /\/apps\/portfolio\/src\/[^/]+\/view\.ts$/u
@@ -56,11 +60,20 @@ export const componentsFirst = defineRule({
 			MemberExpression: node => {
 				if (node.object.type !== 'Identifier' || !viewHelper(context, node.object)) return
 				if (Option.exists(memberName(node), name => !Array.contains(HELPER, name))) {
-					context.report({
-						message:
-							"Compose a primitive from @deslop/components/web, extending one there when none fits: an app's view builds no element of its own.",
-						node
-					})
+					context.report({message: MESSAGE, node})
+				}
+			},
+			// Taking elements out of the helper, as in \`const {div} = h\`, builds them all the same.
+			VariableDeclarator: node => {
+				if (node.id.type !== 'ObjectPattern' || node.init?.type !== 'Identifier' || !viewHelper(context, node.init)) {
+					return
+				}
+				for (const property of node.id.properties) {
+					const name =
+						property.type === 'Property' && property.key.type === 'Identifier' ? property.key.name : undefined
+					if (Predicate.isUndefined(name) || !Array.contains(HELPER, name)) {
+						context.report({message: MESSAGE, node: property})
+					}
 				}
 			}
 		}
@@ -111,6 +124,14 @@ export function summary(h: Html.H<never>) { return h['p'] }`
 					{
 						'tools/create/app/template/src/items/web.ts': `import type {Html} from 'effect/ui/html'
 export const root = (h: Html.H<never>) => h.div`
+					},
+					{
+						'apps/stash/src/saved/web.ts': `import type {WebHost} from '@deslop/components/web/page'
+export function quote(h: WebHost) { const {blockquote} = h; return blockquote }`
+					},
+					{
+						'apps/scope/src/workspace/web.ts': `import type {WebVocabulary} from '@deslop/components/web/page'
+export function frame(elements: WebVocabulary) { return elements.div }`
 					}
 				]
 			}
