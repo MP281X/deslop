@@ -1,0 +1,306 @@
+// Each app's main web journey for vitals.js, with the scratch data it runs on. Every run starts from the same seed; only timestamps follow the clock, so "this hour" and "upcoming" stay true.
+// A journey lists its servers, the last of which the page opens; a server may seed its stopped database and ingest over HTTP once listening.
+import {randomUUID} from 'node:crypto'
+
+const DAY = 86_400_000
+const HOUR = 3_600_000
+
+// Stable ids, so every run and both builds address the same rows.
+function uuid(n) {
+	return `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+}
+
+const TOPICS = ['design', 'typography', 'agents', 'swift', 'performance', 'web']
+
+function seedStash(db, now) {
+	const tag = db.prepare('INSERT OR IGNORE INTO tags (name, definition, createdAt) VALUES (?, NULL, ?)')
+	for (const name of TOPICS) tag.run(name, now - 40 * DAY)
+	const note = db.prepare(
+		`INSERT INTO notes (id, createdAt, requester, source, status, title, summary, text, content, url, identity, readAt, document)
+		VALUES (?, ?, 'github:0', 'Website', 'ready', ?, ?, ?, ?, ?, ?, ?, ?)`
+	)
+	const tagged = db.prepare('INSERT INTO note_tags (noteId, tag, position) VALUES (?, ?, ?)')
+	for (let index = 0; index < 40; index++) {
+		const id = uuid(index + 1)
+		const topic = TOPICS[index % TOPICS.length]
+		const title = `Scratch save ${String(index + 1).padStart(2, '0')}: ${topic} notes worth keeping`
+		const summary = `A synthetic ${topic} article saved for measurement. It has a summary long enough to wrap onto a second line in the detail pane.`
+		const text = `${summary}\n\n${'Paragraph of scratch body text. '.repeat(30)}`
+		note.run(
+			id,
+			now - index * 5 * HOUR,
+			title,
+			summary,
+			text,
+			text,
+			`https://example.com/${topic}/${index + 1}`,
+			`scratch:${index + 1}`,
+			now - index * 5 * HOUR,
+			`# ${title}\n\n${text}`
+		)
+		tagged.run(id, topic, 0)
+		tagged.run(id, TOPICS[(index + 2) % TOPICS.length], 1)
+	}
+}
+
+const PLACES = {
+	MXP: {city: 'Milan', code: 'MXP', latitude: 45.63, longitude: 8.72, name: 'Milan Malpensa', timeZone: 'Europe/Rome'},
+	LHR: {
+		city: 'London',
+		code: 'LHR',
+		latitude: 51.47,
+		longitude: -0.45,
+		name: 'London Heathrow',
+		timeZone: 'Europe/London'
+	},
+	CDG: {
+		city: 'Paris',
+		code: 'CDG',
+		latitude: 49.01,
+		longitude: 2.55,
+		name: 'Paris Charles de Gaulle',
+		timeZone: 'Europe/Paris'
+	},
+	VCE: {
+		city: 'Venice',
+		code: 'VCE',
+		latitude: 45.5,
+		longitude: 12.35,
+		name: 'Venice Marco Polo',
+		timeZone: 'Europe/Rome'
+	},
+	TRS: {city: 'Trieste', code: 'TRS', latitude: 45.83, longitude: 13.47, name: 'Trieste', timeZone: 'Europe/Rome'}
+}
+
+function seedTrips(db, now) {
+	const insert = db.prepare(
+		`INSERT INTO flights (id, airline, airlineCode, number, "from", "to", departs, arrives, boardingAt, live, travellers, mode)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, 'flight')`
+	)
+	const traveller = JSON.stringify([
+		{boardingPass: false, confirmation: 'SCR4TC', name: 'Scratch Traveller', seat: '12A', status: 'confirmed'}
+	])
+	// Three upcoming trips of three legs and two past ones, each leg a day apart.
+	const trips = [
+		[40, ['MXP', 'LHR'], ['LHR', 'CDG'], ['CDG', 'MXP']],
+		[60, ['VCE', 'CDG'], ['CDG', 'LHR'], ['LHR', 'VCE']],
+		[90, ['TRS', 'LHR'], ['LHR', 'MXP'], ['MXP', 'TRS']],
+		[-60, ['MXP', 'CDG'], ['CDG', 'MXP']],
+		[-120, ['VCE', 'LHR'], ['LHR', 'VCE']]
+	]
+	let n = 100
+	for (const [offset, ...legs] of trips) {
+		const day = Math.floor((now + offset * DAY) / DAY) * DAY
+		legs.forEach(([from, to], leg) => {
+			const departs = day + leg * DAY + 9 * HOUR
+			insert.run(
+				uuid(++n),
+				'Scratch Air',
+				'SA',
+				String(400 + n),
+				JSON.stringify(PLACES[from]),
+				JSON.stringify(PLACES[to]),
+				departs,
+				departs + 2 * HOUR,
+				traveller
+			)
+		})
+	}
+}
+
+// Pages are inline pictures of a fixed size, so the reader never leaves the machine.
+function page(n) {
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1200"><rect width="800" height="1200" fill="#eee"/><text x="400" y="600" font-size="96" text-anchor="middle">${n}</text></svg>`
+	return `data:image/svg+xml,${encodeURIComponent(svg)}`
+}
+
+function seedOpm(db, now) {
+	const insert = db.prepare(
+		'INSERT INTO chapters (series, number, title, pages, notified, revisedAt, source, postedAt) VALUES (?, ?, ?, ?, 1, NULL, ?, ?)'
+	)
+	for (let number = 1; number <= 30; number++) {
+		insert.run(
+			'manga',
+			number,
+			`Scratch chapter ${number}`,
+			JSON.stringify(Array.from({length: 12}, (_, index) => page(index + 1))),
+			'https://example.com/scratch',
+			now - (31 - number) * 7 * DAY
+		)
+	}
+	const read = db.prepare('INSERT INTO reading (series, number, done, page) VALUES (?, ?, 1, 11)')
+	for (let number = 1; number <= 20; number++) read.run('manga', number)
+}
+
+function seedAuth(db, now) {
+	const member = db.prepare(
+		'INSERT INTO members (id, name, fullName, since, status, tailnet, requestedAt) VALUES (?, ?, ?, ?, ?, 0, ?)'
+	)
+	const names = ['ada', 'grace', 'linus', 'margaret', 'ken', 'barbara', 'dennis', 'frances']
+	names.forEach((name, index) => {
+		const waiting = index < 3
+		member.run(
+			`github:${1000 + index}`,
+			name,
+			`${name[0].toUpperCase()}${name.slice(1)} Scratch`,
+			waiting ? null : now - (index + 1) * 30 * DAY,
+			waiting ? 'Waiting' : 'Allowed',
+			waiting ? now - (index + 1) * HOUR : null
+		)
+	})
+	const session = db.prepare(
+		'INSERT INTO cookie_sessions (id, userId, address, browser, createdAt, lastSeenAt, lastActivityAt) VALUES (?, ?, ?, ?, ?, ?, ?)'
+	)
+	const browsers = [
+		'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+		'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36',
+		'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1',
+		'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:150.0) Gecko/20100101 Firefox/150.0'
+	]
+	for (let index = 0; index < 8; index++) {
+		session.run(
+			`scratch-session-${index}`,
+			'github:0',
+			`192.0.2.${10 + index}`,
+			browsers[index % browsers.length],
+			now - (index + 1) * DAY,
+			now - index * HOUR,
+			now - index * HOUR
+		)
+	}
+	const minute = db.prepare('INSERT INTO session_requests (sessionId, minute, allowed, denied) VALUES (?, ?, ?, ?)')
+	for (let index = 0; index < 8; index++) {
+		for (let step = 0; step < 24; step++)
+			minute.run(
+				`scratch-session-${index}`,
+				Math.floor((now - step * HOUR) / 60_000),
+				10 + ((step * 7 + index) % 30),
+				step % 5 === 0 ? 2 : 0
+			)
+	}
+}
+
+// OTLP/JSON traces from four services, posted once the server listens so they land in the current hour.
+async function ingestScope(base) {
+	const now = Date.now()
+	const services = ['stash', 'trips', 'deploy', 'opm']
+	const resourceSpans = services.map((service, s) => ({
+		resource: {attributes: [{key: 'service.name', value: {stringValue: `@deslop/${service}`}}]},
+		scopeSpans: [
+			{
+				scope: {name: 'scratch'},
+				spans: Array.from({length: 30}, (_, t) => {
+					const traceId = randomUUID().replaceAll('-', '')
+					const start = (now - (t + 1) * 60_000 - s * 1000) * 1e6
+					const operation = ['notes.list', 'board.read', 'inventory.list', 'chapters.read'][s]
+					return [0, 1, 2, 3].map(depth => ({
+						endTimeUnixNano: String(start + (120 - depth * 20 + (t % 7) * 15) * 1e6),
+						kind: depth === 0 ? 2 : 1,
+						name: depth === 0 ? `RPC ${operation}` : `${operation}.step${depth}`,
+						parentSpanId:
+							depth === 0 ? undefined : `${String(s)}${String(t).padStart(2, '0')}${depth - 1}`.padStart(16, '0'),
+						spanId: `${String(s)}${String(t).padStart(2, '0')}${depth}`.padStart(16, '0'),
+						startTimeUnixNano: String(start + depth * 5e6),
+						status: {code: t % 9 === 0 && depth === 3 ? 2 : 1},
+						traceId
+					}))
+				}).flat()
+			}
+		]
+	}))
+	const response = await fetch(`${base}/v1/traces`, {
+		body: JSON.stringify({resourceSpans}),
+		headers: {'content-type': 'application/json'},
+		method: 'POST'
+	})
+	if (!response.ok) throw new Error(`Scope refused the scratch traces: ${response.status} ${await response.text()}`)
+}
+
+const authWithGateway = [
+	{app: 'auth', seed: seedAuth},
+	{app: 'gateway', flags: ports => ['--auth-port', String(ports.auth)]}
+]
+
+// Steps with `result` add the time from their input to what they wait for to the run's time to result; `folded: true` runs a step only below 700 px, where the shell shows one column.
+export const journeys = {
+	auth: {
+		name: 'Approve a waiting request in People (Auth through Gateway)',
+		path: '/?section=people',
+		servers: authWithGateway,
+		steps: [
+			{label: 'people', wait: 'Approve @ada'},
+			{click: 'Approve @ada', label: 'approve', gone: 'Approve @ada', result: true}
+		]
+	},
+	deploy: {
+		name: 'Open an app row, then another',
+		servers: [{app: 'deploy'}],
+		steps: [
+			{label: 'apps', wait: 'Auth'},
+			{click: 'Auth', label: 'open Auth', result: true, until: '~deslop-auth.service'},
+			// Folded, the detail stands alone, so the list is a Back away.
+			{click: 'Back to Apps', folded: true, label: 'back', until: 'Gateway'},
+			{click: 'Gateway', label: 'open Gateway', result: true, until: '~deslop-gateway.service'}
+		]
+	},
+	gateway: {
+		name: 'End a browser session',
+		servers: authWithGateway,
+		steps: [
+			{label: 'sessions', wait: 'End Safari session on 192.0.2.10'},
+			{click: 'End Safari session on 192.0.2.10', label: 'end'},
+			{click: 'End session', gone: 'End Safari session on 192.0.2.10', label: 'confirm', result: true}
+		]
+	},
+	opm: {
+		name: 'Open the next unread chapter',
+		servers: [{app: 'opm', seed: seedOpm}],
+		steps: [
+			{label: 'library', wait: 'Scratch chapter 21'},
+			{click: 'Scratch chapter 21', label: 'open', result: true, until: 'img[src^="data:"]'}
+		]
+	},
+	portfolio: {
+		name: 'Expand two experience rows',
+		servers: [{app: 'portfolio'}],
+		steps: [
+			{label: 'profile', wait: '~Datapizza'},
+			{click: '~Datapizza', label: 'expand'},
+			{idle: 800},
+			{click: '~Humans.Tech', label: 'expand another'}
+		]
+	},
+	scope: {
+		name: "Open an app's operations",
+		servers: [{app: 'scope', ingest: ingestScope}],
+		steps: [
+			{label: 'apps', wait: '~Partial failure'},
+			{click: 'Stash', label: 'open app', result: true, until: '~RPC notes.list'}
+		]
+	},
+	stash: {
+		name: 'Open a save and delete it',
+		servers: [{app: 'stash', seed: seedStash}],
+		steps: [
+			{label: 'list', wait: 'Scratch save 01: design notes worth keeping'},
+			{click: 'Scratch save 02: typography notes worth keeping', label: 'open'},
+			{click: 'Delete', label: 'delete'},
+			{
+				click: 'dialog button:last-child',
+				gone: 'Scratch save 02: typography notes worth keeping',
+				label: 'confirm',
+				result: true
+			}
+		]
+	},
+	trips: {
+		name: 'Open a leg and delete it',
+		servers: [{app: 'trips', seed: seedTrips}],
+		steps: [
+			{label: 'legs', wait: '~MXP → LHR'},
+			{click: '~MXP → LHR', label: 'open leg'},
+			{click: 'Delete SA501', label: 'delete'},
+			{click: 'dialog button:last-child', gone: '~MXP → LHR', label: 'confirm', result: true}
+		]
+	}
+}

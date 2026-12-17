@@ -11,7 +11,7 @@ Use the smallest example from the user's work that makes the decision clear. Kee
 
 - **Code.** Show the proposed edit and current code in copyable blocks. Include the call site when judging an abstraction.
 - **Behavior.** Show the trigger and result. For “has this happened?”, link the actual change or say you found none. Distinguish simulations and risks from observed failures.
-- **Measurements.** Compare the same input under the same conditions. Give units and any limitation that changes the conclusion.
+- **Measurements.** Compare the same input under the same conditions. Give units and any limitation that changes the conclusion. For web speed, keep the old builds with `node agents/skills/visuals/references/vitals.js --keep <dir>`, build the change, then run `node agents/skills/visuals/references/vitals.js --before <dir> [--viewport 382x678]`: it alternates both builds on each app's [journey](references/vitals-journeys.js) and prints INP, CLS and time to result at p75.
 - **UI.** Use a compact HTML prototype for a proposal and real captures for implementation proof.
 
 ## Design
