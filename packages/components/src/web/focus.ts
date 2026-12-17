@@ -159,9 +159,22 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 			const opener = openers.get(dialog)
 			openers.delete(dialog)
 			if (Predicate.isUndefined(opener)) return
+			// The columns around the opener, read now: the answer can take the opener away, such as a row a delete removed at once.
+			const panes = Array.fromIterable(
+				opener.closest('[data-pane]')?.parentElement?.querySelectorAll<HTMLElement>(':scope > [data-pane]') ?? []
+			)
 			requestAnimationFrame(() => {
-				if (opener.isConnected && document.activeElement === document.body) {
-					opener.focus({preventScroll: true})
+				if (document.activeElement !== document.body) return
+				if (opener.isConnected) return opener.focus({preventScroll: true})
+				// Focus stays in the column still showing: on its open row, else its first row, else its title.
+				for (const pane of panes) {
+					if (pane.checkVisibility()) {
+						return (
+							pane.querySelector<HTMLElement>('a[aria-current="true"]') ??
+							pane.querySelector<HTMLElement>('[data-scroll] :is(a[href], button:enabled)') ??
+							pane.querySelector<HTMLElement>('header > h1[tabindex]')
+						)?.focus({preventScroll: true})
+					}
 				}
 			})
 		}
