@@ -1,4 +1,4 @@
-import {Array, Option, Result} from 'effect'
+import {Array, Option} from 'effect'
 
 import {IpNetwork, NetAddress} from 'effect/net'
 
@@ -33,7 +33,11 @@ const BLOCKED = Array.map(
 	IpNetwork.fromStringUnsafe
 )
 
-export function isPublicIp(ip: NetAddress.IpAddress) {
+// An address the internet routes to, with an IPv4-mapped IPv6 address, such as `::ffff:127.0.0.1`, read as that IPv4 address.
+export function isPublicIp(address: NetAddress.IpAddress) {
+	const ip = NetAddress.isIpv6Address(address)
+		? Option.getOrElse(NetAddress.fromIpv4Mapped(address), () => address)
+		: address
 	if (NetAddress.isIpv4Address(ip)) {
 		if (NetAddress.isPrivate(ip) || NetAddress.isBroadcast(ip)) return false
 	} else if (NetAddress.isUniqueLocal(ip)) {
@@ -46,14 +50,4 @@ export function isPublicIp(ip: NetAddress.IpAddress) {
 		!NetAddress.isMulticast(ip) &&
 		!Array.some(BLOCKED, network => IpNetwork.contains(network, ip))
 	)
-}
-
-// An address the internet routes to, with an IPv4-mapped IPv6 address read as that IPv4 address.
-export function isPublicAddress(address: string) {
-	return Option.exists(Result.getSuccess(NetAddress.ipFromString(address)), ip => {
-		if (NetAddress.isIpv6Address(ip)) {
-			return isPublicIp(Option.getOrElse(NetAddress.fromIpv4Mapped(ip), () => ip))
-		}
-		return isPublicIp(ip)
-	})
 }
