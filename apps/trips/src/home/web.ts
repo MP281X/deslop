@@ -182,11 +182,11 @@ function legRow(h: WebHost, leg: Leg, screen: TripsScreen) {
 				)
 			)
 		),
+		// The leg's own state first, such as Cancelled or Diverted, as the iPhone's row puts it; a tight change only when the leg has none.
 		Cell(h, STATUS).children(
-			Option.match(card.warning, {
-				onNone: () => stateChip(h, leg.state),
-				onSome: () => Chip(h, {label: TIGHT_CHANGE, tone: 'warning'})
-			})
+			String.isNonEmpty(leg.state.text)
+				? stateChip(h, leg.state)
+				: Option.isSome(card.warning) && Chip(h, {label: TIGHT_CHANGE, tone: 'warning'})
 		)
 	)
 }
