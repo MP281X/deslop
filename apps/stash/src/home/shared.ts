@@ -90,3 +90,6 @@ export function savedMatches(notes: readonly NoteItem[], query: string) {
 		return true
 	})
 }
+
+// What the search field says while empty, on the web and the iPhone.
+export const SEARCH_PROMPT = 'Search or #tag'

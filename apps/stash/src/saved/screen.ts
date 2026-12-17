@@ -83,13 +83,12 @@ export function reading(model: Model, now: DateTime.Utc) {
 		isSavedRead(model.notes) ||
 		isSavedRead(model.article) ||
 		(AsyncResult.isFailure(model.article) && isDropped(Cause.squash(model.article.cause)))
-	// A save the search leaves out empties the detail, as it does the list; only one the notes lack is unavailable.
-	const searchedAway = Option.exists(articleOf(model.route), open =>
-		Array.some(valueOf(model.notes), note => note.id === open)
-	)
+	// A save the search leaves out empties the detail, as it does the list; one the notes lack is gone, a quiet state each platform words.
+	const missing =
+		PaneRead.is('Ready')(read) &&
+		Option.exists(articleOf(model.route), open => !Array.some(valueOf(model.notes), note => note.id === open))
 	const loaded = Option.match(item, {
-		onNone: () =>
-			PaneRead.is('Ready')(read) && !searchedAway ? PaneRead.Failed({message: 'Save unavailable', retry: false}) : read,
+		onNone: Function.constant(read),
 		onSome: () => (offline || AsyncResult.isInitial(model.article) ? READY : paneOf(model.article))
 	})
 	return {
@@ -113,6 +112,7 @@ export function reading(model: Model, now: DateTime.Utc) {
 							}))
 			}
 		}),
+		articleMissing: missing,
 		articleOpen: Option.isSome(articleOf(model.route)),
 		articleRead: loaded
 	}

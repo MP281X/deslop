@@ -19,7 +19,7 @@ import {Cell, Matched, RowTarget, Table, TableGroup, TableRow} from '@deslop/com
 import type {StashScreen} from '#app'
 
 import {Message, tagRowId} from './screen.ts'
-import {SEARCHING} from './shared.ts'
+import {SEARCHING, SEARCH_PROMPT} from './shared.ts'
 
 import type {TagName} from '#notes/contract.ts'
 import {NOTE_WORDS} from '#notes/screen.ts'
@@ -135,7 +135,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 										.searchInput(
 											screen.closeSearch(
 												screen.leaveSearch(
-													screen.searchField(SearchInput(h, {label: 'Search saves', placeholder: 'Search or #tag'})),
+													screen.searchField(SearchInput(h, {label: 'Search saves', placeholder: SEARCH_PROMPT})),
 													'blur'
 												),
 												'keydown'

@@ -1,5 +1,6 @@
 import {Array, Function, Option, Predicate, String} from 'effect'
 
+import {NOT_FOUND} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import {Button, IconButton, Toolbar} from '@deslop/components/web/controls'
 import {
@@ -14,7 +15,7 @@ import {
 	ProseStyled,
 	ProseText
 } from '@deslop/components/web/detail'
-import {Notice} from '@deslop/components/web/feedback'
+import {Empty, Notice} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import type {PaneOptions} from '@deslop/components/web/shell'
@@ -28,7 +29,16 @@ import {StashRoute} from '#reads'
 import {OFFLINE_SUMMARY} from './screen.ts'
 
 import type {TagName} from '#notes/contract.ts'
-import {READING, READ_AGAIN, type libraryRow, NOTE_WORDS} from '#notes/screen.ts'
+import {
+	ALREADY_SAVED,
+	NOTE_WORDS,
+	READING,
+	READ_AGAIN,
+	SAVED_COPY,
+	SAVE_GONE,
+	openOn,
+	type libraryRow
+} from '#notes/screen.ts'
 import {inlineRuns, markdownBlocks} from '#notes/shared.ts'
 import {COLUMNS, image, noteMark, tagHref} from '#notes/web.ts'
 
@@ -92,7 +102,7 @@ export function entry(
 			Predicate.isNotUndefined(indicator) && Chip(h, {label: indicator.label, tone: indicator.state}),
 			canRetry(screen, note) &&
 				screen.retryNote(
-					IconButton(h, {label: `${READ_AGAIN}: ${note.title}`, symbol: 'arrow.clockwise'}),
+					IconButton(h, {label: NOTE_WORDS.readAgain(note.title), symbol: 'arrow.clockwise'}),
 					'click',
 					note.id
 				)
@@ -161,7 +171,7 @@ function block(
 function problem(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryRow>) {
 	const indicator = indicatorOf(screen, note)
 	if (Predicate.isUndefined(indicator)) return false
-	const kept = note.status === 'ready' ? `${indicator.label} · Showing the saved copy` : indicator.label
+	const kept = note.status === 'ready' ? `${indicator.label} · ${SAVED_COPY}` : indicator.label
 	return Notice(h, {
 		action:
 			canRetry(screen, note) &&
@@ -204,7 +214,14 @@ function tagRows(h: WebHost, screen: StashScreen, tags: readonly {readonly tag: 
 // The open save: where it is from and when it was saved in the bar, with Open and Delete at its end; then why it needs a look, its picture, title, the post's own words, and its tags.
 export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 	return Option.match(screen.article, {
-		onNone: () => ({content: Function.constUndefined, read: screen.articleRead, title: ''}),
+		// A save that is gone says so; one a search leaves out leaves the detail empty, as the list is.
+		onNone: () => ({
+			content: screen.articleMissing
+				? () => Empty(h, {cause: SAVE_GONE, symbol: 'doc.text', title: NOT_FOUND})
+				: Function.constUndefined,
+			read: screen.articleRead,
+			title: ''
+		}),
 		onSome: found => {
 			const note = found.note
 			const body = Array.map(markdownBlocks(found.body, {owner: note}), (content, index) =>
@@ -212,7 +229,7 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 			)
 			return {
 				content: () => [
-					found.duplicate && Notice(h, {text: 'Already saved'}).key('duplicate'),
+					found.duplicate && Notice(h, {text: ALREADY_SAVED}).key('duplicate'),
 					problem(h, screen, note),
 					Block(h, {key: `story:${note.id}`}).children(
 						found.summaryOnly && BlockLabel(h, {label: OFFLINE_SUMMARY}),
@@ -232,7 +249,7 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 								Control.cases.Link.make({
 									href,
 									id: 'open',
-									label: `Open on ${note.mark.label}`,
+									label: openOn(note.mark.label),
 									primary: false,
 									symbol: Option.some('arrow.up.right'),
 									webLabel: Option.none()

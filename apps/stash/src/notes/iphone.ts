@@ -1,5 +1,6 @@
-import {Array, Number, Option, Predicate, String, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, String, pipe} from 'effect'
 
+import {NOT_FOUND} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import {swipeRow} from '@deslop/components/native/commands'
 import {text} from '@deslop/components/native/grouped'
@@ -17,7 +18,7 @@ import type {Scheme} from '@deslop/components/tokens'
 import type {StashScreen} from '#app'
 
 import type {TagName} from './contract.ts'
-import {ALREADY_SAVED, READ_AGAIN, SAVED_COPY, openOn, type libraryRow, NOTE_WORDS} from './screen.ts'
+import {ALREADY_SAVED, READ_AGAIN, SAVED_COPY, SAVE_GONE, openOn, type libraryRow, NOTE_WORDS} from './screen.ts'
 import {inlineRuns, markdownBlocks, runsText} from './shared.ts'
 import type {MarkdownBlock, MarkdownRun} from './shared.ts'
 
@@ -149,7 +150,7 @@ export function tagRow(
 	)
 }
 
-// A saved note under a tag's rules: the whole row opens the saved article, its age under its title; a swipe or a long press deletes it.
+// A saved note under a tag's rules: the whole row opens the saved article, its age under its title; a swipe or a long press asks before deleting it, as the saves list and the web ask.
 export function noteLink(
 	screen: StashScreen,
 	theme: Theme,
@@ -159,8 +160,15 @@ export function noteLink(
 ) {
 	const pending = Array.contains(screen.waiting, note.id)
 	return swipeRow<never>(system, {
-		actions: screen.canCapture ? [deleteControl(`remove:${note.id}`)] : [],
+		actions: screen.canCapture ? [deleteControl(`ask:${note.id}`)] : [],
 		choose: screen.rowChoice,
+		confirmation: {
+			action: 'Delete',
+			asked: Option.contains(screen.deleting, note.id),
+			confirm: (el, event) => screen.confirmDelete(el, event, note.id),
+			dismiss: screen.dismissDelete,
+			title: NOTE_WORDS.delete(note.title)
+		},
 		content: linkRow<never>(
 			system,
 			theme,
@@ -425,13 +433,11 @@ function articleBlock(
 // A saved article read whole: that it was saved before, its picture, where it is from and when it was saved, its title, what Stash kept of it, then its tags, each a row that opens its rules, with the original post in the toolbar. While its body is on its way the summary shows, and the body lands in place.
 export function article(screen: StashScreen, theme: Theme): ColumnOptions<never> {
 	return Option.match(screen.article, {
+		// A save that is gone says so; one a search leaves out leaves the detail empty, as the list is.
 		onNone: () => ({
-			content: () =>
-				unavailable<never>(system, {
-					cause: 'It may have been deleted.',
-					symbol: 'doc.questionmark',
-					title: 'Save not found'
-				}),
+			content: screen.articleMissing
+				? () => unavailable<never>(system, {cause: SAVE_GONE, symbol: 'questionmark.folder', title: NOT_FOUND})
+				: Function.constUndefined,
 			noun: 'Save',
 			read: screen.articleRead,
 			title: ''
@@ -439,6 +445,7 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 		onSome: found => {
 			const note = found.note
 			const blocks = markdownBlocks(found.body, {owner: note})
+			const source = String.isNonEmpty(note.byline) ? `${note.mark.label} · ${note.byline} · ` : `${note.mark.label} · `
 			const head = system
 				.Column<never>()
 				.prop('alignment', 'leading')
@@ -456,14 +463,10 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 						.children(
 							system
 								.Text<never>()
-								.key(found.saved)
+								// Keyed by the whole line, as SwiftUI keeps a nested Text's first words: a byline a retry brings refreshes it.
+								.key(`${source}${found.saved}`)
 								.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')}), SECONDARY])
-								.children(
-									text(
-										String.isNonEmpty(note.byline) ? `${note.mark.label} · ${note.byline} · ` : `${note.mark.label} · `
-									),
-									text(found.saved, [MONO_LINE])
-								),
+								.children(text(source), text(found.saved, [MONO_LINE])),
 							text(note.title, [
 								Modifier.cases.font.make({textStyle: Option.some('title3'), weight: Option.some('bold')})
 							]),

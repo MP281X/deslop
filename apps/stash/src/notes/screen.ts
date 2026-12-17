@@ -53,6 +53,8 @@ export const NOTE_WORDS = {
 } as const
 // The web's words, which the iPhone says the same way.
 export const ALREADY_SAVED = 'Already saved'
+// Why an opened save is not found.
+export const SAVE_GONE = 'It may have been deleted.'
 export const SAVED_COPY = 'Saved copy'
 export function openOn(source: string) {
 	return `Open on ${source}`
