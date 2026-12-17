@@ -9,7 +9,7 @@ export class NotificationToken extends Schema.Class<NotificationToken, {readonly
 	'runtime/NotificationToken'
 )({token: Schema.RedactedFromValue(ApnsToken.check(Schema.isLowercased()))}) {}
 
-// Only the hash of a browser session travels to Auth. No token, cookie or notification content.
+// Only the hash of a browser session travels to Gateway. No token, cookie or notification content.
 export class Recipient extends Schema.Class<Recipient, {readonly brand: unique symbol}>('runtime/Recipient')({
 	owner: UserId,
 	session: Schema.OptionFromNullOr(SessionId)

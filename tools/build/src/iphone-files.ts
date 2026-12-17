@@ -19,7 +19,6 @@ export const NativeManifest = Schema.fromJsonString(
 	Schema.Struct({
 		config: Schema.Struct({
 			iphone: Schema.Struct({
-				auth: Schema.OptionFromOptional(Schema.Boolean),
 				icon: Schema.OptionFromOptional(Schema.String),
 				inlineModule: Schema.OptionFromOptional(Schema.Boolean),
 				ios: Schema.Record(Schema.String, Schema.Unknown),
@@ -28,6 +27,7 @@ export const NativeManifest = Schema.fromJsonString(
 				serverPlist: Schema.OptionFromOptional(Schema.Boolean),
 				shareIcon: Schema.OptionFromOptional(Schema.String),
 				sharedSwift: Schema.OptionFromOptional(Schema.Record(Schema.String, Schema.Array(Schema.String))),
+				signIn: Schema.OptionFromOptional(Schema.Boolean),
 				style: Schema.OptionFromOptional(Schema.Literal('dark'))
 			})
 		}),
@@ -55,7 +55,7 @@ export default {
 	${Option.contains(options.inlineModule, true) ? `experiments: { inlineModules: { watchedDirectories: ['${module}/ios'] } },` : ''}
 	${Option.match(options.icon, {onNone: Function.constant(''), onSome: icon => `icon: ${encode(icon)},`})}
 	ios: {
-		${Option.contains(options.auth, true) ? 'associatedDomains: [`webcredentials:${new URL(origins.authOrigin).hostname}`],' : ''}
+		${Option.contains(options.signIn, true) ? 'associatedDomains: [`webcredentials:${new URL(origins.gatewayOrigin).hostname}`],' : ''}
 		bundleIdentifier: ${encode(bundleIds(slug).release)},
 		...ios,
 		...variant.ios,

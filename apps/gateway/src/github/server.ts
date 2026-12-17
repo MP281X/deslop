@@ -14,7 +14,7 @@ import type {PendingSignIn, SignInParams, WaitingSignIn} from './contract.ts'
 import {pendingSignIns} from './pending.ts'
 import {accessTokenOf} from './token.ts'
 
-const HEADERS = {accept: 'application/vnd.github+json', 'user-agent': '@deslop/auth'}
+const HEADERS = {accept: 'application/vnd.github+json', 'user-agent': '@deslop/gateway'}
 const DEVELOPER_PROFILE = GitHubUser.make({id: GitHubId.make(0), login: DEVELOPER.name, name: Option.none()})
 
 function unavailable(message: string) {
@@ -23,7 +23,7 @@ function unavailable(message: string) {
 	)
 }
 
-// A sign-in's pending step travels sealed in the browser's own login cookie for ten minutes, so no sign-in can push out another; an Auth restart drops the key and cancels it.
+// A sign-in's pending step travels sealed in the browser's own login cookie for ten minutes, so no sign-in can push out another; a Gateway restart drops the key and cancels it.
 export class GitHub extends Context.Service<
 	GitHub,
 	{
@@ -36,7 +36,7 @@ export class GitHub extends Context.Service<
 			flow: SignInParams
 		) => Effect.Effect<{sealed: string; state: GitHubOAuthState; url: string}, AuthError>
 	}
->()('@deslop/auth/github/server/GitHub') {
+>()('@deslop/gateway/github/server/GitHub') {
 	static readonly layer = Layer.effect(
 		GitHub,
 		Effect.gen(function* () {

@@ -233,16 +233,16 @@ export function tight() { return row.style({minHeight: '36px', padding: '0 12px'
 declare const name: {style: (value: object) => object}
 export function clipped() { return name.style(truncate) }`
 					},
-					{'apps/auth/src/home/iphone.ts': "export const tint = {style: '#dd3322'}"},
+					{'apps/gateway/src/home/iphone.ts': "export const tint = {style: '#dd3322'}"},
 					{'apps/scope/src/web/main.ts': "export const tone = 'var(--healthy)'"},
 					{
 						'packages/components/src/web/read.ts': `import type {Html} from 'effect/ui/html'
 export function line(h: Html.H<never>) {return h.span.style({gap:'8px'}).class('title').style({opacity:'0.5'})}`
 					},
 					{'apps/stash/src/web/main.ts': "export function open() {return document.querySelector('.stash-search')}"},
-					{'apps/auth/src/web/main.ts': "export const color = 'var(--muted)'"},
-					{'apps/auth/src/web/main.ts': "export const style = {'--accent': '#ff0000'}"},
-					{'apps/auth/src/web/main.ts': "export const style = {color: '#141414'}"},
+					{'apps/gateway/src/web/main.ts': "export const color = 'var(--muted)'"},
+					{'apps/gateway/src/web/main.ts': "export const style = {'--accent': '#ff0000'}"},
+					{'apps/gateway/src/web/main.ts': "export const style = {color: '#141414'}"},
 					{
 						'apps/stash/src/home/web.ts': `import type {WebHost} from '@deslop/components/web/page'
 const row = {alignItems: 'center', display: 'flex'} as const

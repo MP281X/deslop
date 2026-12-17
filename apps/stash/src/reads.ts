@@ -292,7 +292,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		feed: saved.read(feedAtom, Struct.get('feed')),
 		notes: saved.read(notes, copy => Option.some(copy.notes)),
 		page: Atom.family((tag: TagName) => saved.read(pageAtoms(tag), SavedStash.page(tag))),
-		// Asks Auth again unless a check for this account is already on its way, as on every activation.
+		// Asks Gateway again unless a check for this account is already on its way, as on every activation.
 		recheck: shell.recheck,
 		remove: Effect.fnUntraced(function* (id: NoteId) {
 			const context = yield* shell.writeContext(Client.runtime)

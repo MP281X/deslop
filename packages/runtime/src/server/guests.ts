@@ -49,7 +49,7 @@ export const makeGuests = Effect.fn('Guests.makeGuests')(function* (app: string)
 		)
 	}
 	// Sibling tabs must see the same recheck, even when their five-minute timers differ.
-	// Only equal Auth inputs can share answers. The last socket releases the entry.
+	// Only equal Gateway inputs can share answers. The last socket releases the entry.
 	const peers = yield* RcMap.make({lookup: (_key: string) => SubscriptionRef.make(Option.none<Guest>())})
 	return {
 		start: Effect.fnUntraced(function* (cookies: Readonly<Record<string, string>>) {

@@ -1,20 +1,15 @@
 import {Array, DateTime, Effect, Option, Schema, Stream, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
-import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {requireAdmin, route} from '@deslop/runtime/server/auth'
-import {layerHttp} from '@deslop/runtime/server/http'
+import {requireAdmin} from '@deslop/runtime/server/auth'
 import {McpFragment, appOnly, appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 import {AuthError, AuthReason, CurrentAdmin, CurrentUser, UserId} from '@deslop/runtime/shared/auth'
-import {APPROVALS_PATH, ApprovalKeys, AdmitParams, PeopleReadError, PeopleRpcs} from '@deslop/runtime/shared/identity'
+import {AdmitParams, PeopleReadError, PeopleRpcs} from '@deslop/runtime/shared/identity'
 
 import {PEOPLE, peopleSummary, peopleView, personCalls} from './mcp-app.ts'
 import {peopleRows} from './screen.ts'
-import {pendingApprovals, People} from './server.ts'
-
-import {authResponse} from '#identity/handlers.ts'
-import {machineCaller} from '#tailnet/server.ts'
+import {People} from './server.ts'
 
 const listPeople = Tool.make('list_people', {
 	dependencies: [CurrentUser],
@@ -133,21 +128,3 @@ export const peopleHandlers = PeopleRpcs.toLayer(
 		}
 	})
 )
-
-// Gateway owns the device registrations. It only needs a stable key per pending request.
-export const approvalsHttp = layerHttp([
-	route.public(
-		'GET',
-		APPROVALS_PATH,
-		authResponse(
-			Effect.gen(function* () {
-				yield* machineCaller(
-					(yield* HttpServerRequest.HttpServerRequest).headers,
-					'Only this machine may check approval notifications'
-				)
-				const keys = yield* pendingApprovals
-				return yield* HttpServerResponse.schemaJson(ApprovalKeys)(keys)
-			})
-		)
-	)
-])

@@ -9,19 +9,19 @@ function exactNumbers(_key: string, value: unknown, context: {readonly source?: 
 export type TailnetUserId = typeof TailnetUserId.Type
 export const TailnetUserId = Schema.String.check(Schema.isPattern(/^\d+$/u))
 
-export class Profile extends Schema.Class<Profile, {readonly brand: unique symbol}>('auth/Profile')({
+export class Profile extends Schema.Class<Profile, {readonly brand: unique symbol}>('gateway/Profile')({
 	DisplayName: Schema.String,
 	ID: TailnetUserId,
 	LoginName: Schema.String
 }) {}
 
-export class Node extends Schema.Class<Node, {readonly brand: unique symbol}>('auth/Node')({
+export class Node extends Schema.Class<Node, {readonly brand: unique symbol}>('gateway/Node')({
 	ComputedName: Schema.OptionFromOptionalNullOr(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	Name: Schema.OptionFromOptionalNullOr(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	Tags: Schema.OptionFromOptionalNullOr(Schema.Array(Schema.String))
 }) {}
 
-export class Whois extends Schema.Class<Whois, {readonly brand: unique symbol}>('auth/Whois')({
+export class Whois extends Schema.Class<Whois, {readonly brand: unique symbol}>('gateway/Whois')({
 	Node,
 	UserProfile: Profile
 }) {}
@@ -29,12 +29,12 @@ export class Whois extends Schema.Class<Whois, {readonly brand: unique symbol}>(
 export type WhoisJson = typeof WhoisJson.Type
 export const WhoisJson = Schema.fromJsonString(Whois, {reviver: exactNumbers})
 
-export class SelfNode extends Schema.Class<SelfNode, {readonly brand: unique symbol}>('auth/SelfNode')({
+export class SelfNode extends Schema.Class<SelfNode, {readonly brand: unique symbol}>('gateway/SelfNode')({
 	...Node.fields,
 	UserID: TailnetUserId
 }) {}
 
-export class Status extends Schema.Class<Status, {readonly brand: unique symbol}>('auth/Status')({
+export class Status extends Schema.Class<Status, {readonly brand: unique symbol}>('gateway/Status')({
 	Self: SelfNode,
 	User: Schema.Record(TailnetUserId, Profile)
 }) {}

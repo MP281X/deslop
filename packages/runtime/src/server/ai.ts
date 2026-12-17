@@ -86,7 +86,7 @@ export class AiGateway extends Context.Service<
 			)
 			const authorize = Effect.fn('AiGateway.authorize')(function* (userId: UserId) {
 				yield* Effect.annotateCurrentSpan('userId', userId)
-				// Gateway trusts this claim only from an app on Auth's machine, and charges the person's own key.
+				// Gateway trusts this claim only from an app on its own machine, and charges the person's own key.
 				return (client: HttpClient.HttpClient) =>
 					HttpClient.mapRequest(client, request => {
 						const authorized = HttpClientRequest.setHeader(request, ON_BEHALF_HEADER, userId)

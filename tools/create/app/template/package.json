@@ -50,7 +50,7 @@
 	},
 	"config": {
 		"iphone": {
-			"auth": true,
+			"signIn": true,
 			"ios": {
 				"icon": "./src/iphone/app.icon",
 				"supportsTablet": true

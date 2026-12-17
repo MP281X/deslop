@@ -44,9 +44,9 @@ export function isMachine(address: string) {
 	)
 }
 
-const Asked = Symbol('@deslop/auth/tailnet/server/Machine')
+const Asked = Symbol('@deslop/gateway/tailnet/server/Machine')
 
-// Proof that an app on this machine is asking. Only machineCaller makes one, so Auth's machine-only answers cannot be served to anyone else.
+// Proof that an app on this machine is asking. Only machineCaller makes one, so Gateway's machine-only answers cannot be served to anyone else.
 export type Machine = {readonly [Asked]: true}
 
 export const machineCaller = Effect.fn('Tailnet.machineCaller')(function* (headers: Headers.Headers, message: string) {
@@ -74,7 +74,7 @@ export class Tailnet extends Context.Service<
 		readonly status: Effect.Effect<Status, AuthError>
 		readonly whois: (address: string) => Effect.Effect<Whois, AuthError>
 	}
->()('@deslop/auth/tailnet/server/Tailnet') {
+>()('@deslop/gateway/tailnet/server/Tailnet') {
 	static readonly layer = Layer.effect(
 		Tailnet,
 		Effect.gen(function* () {

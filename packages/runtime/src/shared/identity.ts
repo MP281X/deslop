@@ -9,16 +9,11 @@ import {LocalCause} from '#shared/cause.ts'
 import {Account as Caller} from '#shared/schema.ts'
 import {TimeFrame} from '#shared/time.ts'
 
-export const APPROVALS_PATH = '/api/approvals'
-export type ApprovalKeys = typeof ApprovalKeys.Type
-export const ApprovalKeys = Schema.Array(Schema.String)
-export const GATEWAY_ADDRESS = 'x-deslop-gateway-address'
-
 // Admins come from GITHUB_ADMINS; a member is someone the tailnet has seen or a GitHub account an admin allowed; anyone else who signed in from a browser waits for one.
 export type Role = typeof Role.Type
 export const Role = Schema.Literals(['Admin', 'Member', 'Waiting'])
 
-export class Account extends Schema.Class<Account, {readonly brand: unique symbol}>('auth/Account')({
+export class Account extends Schema.Class<Account, {readonly brand: unique symbol}>('gateway/Account')({
 	...User.fields,
 	fullName: Schema.OptionFromOptionalKey(Schema.String),
 	role: Role
@@ -30,7 +25,7 @@ export class Account extends Schema.Class<Account, {readonly brand: unique symbo
 }
 
 // A person returned after an admin decision, without session activity.
-export class Person extends Schema.Class<Person, {readonly brand: unique symbol}>('auth/Person')({
+export class Person extends Schema.Class<Person, {readonly brand: unique symbol}>('gateway/Person')({
 	...Account.fields,
 	requestedAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
 	since: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
@@ -83,7 +78,7 @@ export function personSessions(activity: readonly Option.Option<DateTime.Utc>[],
 }
 
 // A person as the people page lists them, with when each of their live browser sessions last made a request, if it has.
-export class ListedPerson extends Schema.Class<ListedPerson, {readonly brand: unique symbol}>('auth/ListedPerson')({
+export class ListedPerson extends Schema.Class<ListedPerson, {readonly brand: unique symbol}>('gateway/ListedPerson')({
 	...Person.fields,
 	sessions: Schema.Array(Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis))
 }) {
@@ -100,7 +95,7 @@ export class ListedPerson extends Schema.Class<ListedPerson, {readonly brand: un
 	}
 }
 
-export class AdmitParams extends Schema.Class<AdmitParams, {readonly brand: unique symbol}>('auth/AdmitParams')({
+export class AdmitParams extends Schema.Class<AdmitParams, {readonly brand: unique symbol}>('gateway/AdmitParams')({
 	allow: Schema.Boolean,
 	id: UserId
 }) {}
@@ -119,10 +114,9 @@ export const PeopleRpcs = RpcGroup.make(
 ).middleware(RpcMember)
 
 // The account asking for itself, and whether this browser can sign out of it.
-export class SignedAccount extends Schema.Class<SignedAccount, {readonly brand: unique symbol}>('auth/SignedAccount')({
-	...Account.fields,
-	signOut: Schema.Boolean
-}) {
+export class SignedAccount extends Schema.Class<SignedAccount, {readonly brand: unique symbol}>(
+	'gateway/SignedAccount'
+)({...Account.fields, signOut: Schema.Boolean}) {
 	static of(account: Account, options: {readonly signOut: boolean}) {
 		return SignedAccount.make({
 			admin: account.admin,
@@ -138,7 +132,7 @@ export class SignedAccount extends Schema.Class<SignedAccount, {readonly brand: 
 		return Account.make(Struct.omit(signed, ['signOut']))
 	}
 
-	// The caller as every app's runtime knows it, without Auth's own role and name.
+	// The caller as every app's runtime knows it, without Gateway's own role and name.
 	static runtimeAccount(signed: SignedAccount) {
 		return Caller.make({admin: signed.admin, id: signed.id, name: signed.name, signOut: signed.signOut})
 	}
@@ -161,8 +155,8 @@ export class ListedSession extends Model.Class<ListedSession>('ListedSession')({
 	lastSeenAt: Schema.DateTimeUtcFromMillis
 }) {}
 
-// What one session sent in one slot of a range, counted as the apps asked Auth who the caller was; `at` is the slot's start.
-export class SlotRequests extends Schema.Class<SlotRequests, {readonly brand: unique symbol}>('auth/SlotRequests')({
+// What one session sent in one slot of a range, counted as the apps asked Gateway who the caller was; `at` is the slot's start.
+export class SlotRequests extends Schema.Class<SlotRequests, {readonly brand: unique symbol}>('gateway/SlotRequests')({
 	allowed: Schema.Int,
 	at: Schema.DateTimeUtcFromMillis,
 	denied: Schema.Int,

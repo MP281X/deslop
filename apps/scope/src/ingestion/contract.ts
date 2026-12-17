@@ -319,7 +319,7 @@ export const MetricsRequest = Schema.Struct({
 	})
 })
 
-// Who wrote an export: a caller Auth identified by tailnet device or sign-in, or an anonymous OTLP exporter.
+// Who wrote an export: a caller Gateway identified by tailnet device or sign-in, or an anonymous OTLP exporter.
 export type Origin = typeof Origin.Type
 export const Origin = Schema.Literals(['identified', 'anonymous'])
 

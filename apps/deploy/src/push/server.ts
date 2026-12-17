@@ -54,7 +54,7 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 		const previous = yield* Ref.make<readonly Observation[]>([])
 		const apns = yield* Apns
 		const http = yield* Effect.context<HttpClient.HttpClient>()
-		const issuer = Option.map((yield* Origins).domain, Struct.get('auth'))
+		const issuer = Option.map((yield* Origins).domain, Struct.get('gateway'))
 		const digest = yield* Digest.Digest
 		const targets = SqlSchema.findAll({
 			Request: Schema.Void,

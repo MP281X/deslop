@@ -36,17 +36,17 @@ it('keeps identity headers and the session cookie from the upgrade request and d
 
 const named: Effect.Effect<User, AuthError> = Effect.succeed(DEVELOPER)
 const unavailable = Effect.fail(
-	AuthError.make({message: 'Auth is down', reason: AuthReason.cases.Unavailable.make({})})
+	AuthError.make({message: 'Gateway is down', reason: AuthReason.cases.Unavailable.make({})})
 )
 const refused = Effect.fail(AuthError.make({message: 'Not allowed', reason: AuthReason.cases.Refused.make({})}))
 
-// A stream whose caller Auth answers as the test sets it.
+// A stream whose caller Gateway answers as the test sets it.
 function openStream(answer: Ref.Ref<Effect.Effect<User, AuthError>>) {
 	return Effect.forkChild(recheckUser(Effect.flatten(Ref.get(answer)), DEVELOPER))
 }
 
 it.effect(
-	'keeps a stream when Auth answers again within fifteen minutes of its last answer',
+	'keeps a stream when Gateway answers again within fifteen minutes of its last answer',
 	Effect.fnUntraced(function* () {
 		const answer = yield* Ref.make(named)
 		const stream = yield* openStream(answer)
@@ -60,7 +60,7 @@ it.effect(
 )
 
 it.effect(
-	'ends a stream with temporarily unavailable once Auth stays unreachable past fifteen minutes',
+	'ends a stream with temporarily unavailable once Gateway stays unreachable past fifteen minutes',
 	Effect.fnUntraced(function* () {
 		const answer = yield* Ref.make(named)
 		const stream = yield* openStream(answer)
@@ -87,7 +87,7 @@ it.effect(
 )
 
 it.effect(
-	'ends a stream at the next check when Auth refuses its caller',
+	'ends a stream at the next check when Gateway refuses its caller',
 	Effect.fnUntraced(function* () {
 		const answer = yield* Ref.make(named)
 		const stream = yield* openStream(answer)

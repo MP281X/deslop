@@ -67,7 +67,7 @@ export type MetricRow = {
 	readonly bounds: readonly number[]
 	readonly buckets: readonly number[]
 	readonly count: Option.Option<number>
-	// Whether Auth identified a sender of the series' definition.
+	// Whether Gateway identified a sender of the series' definition.
 	readonly identified: boolean
 	readonly kind: MetricKindNumber
 	readonly max: Option.Option<number>

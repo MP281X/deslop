@@ -54,7 +54,7 @@ function finishedAt(
 	} satisfies FinishedSignIn
 }
 
-class WaitingQuery extends Schema.Class<WaitingQuery, {readonly brand: unique symbol}>('auth/WaitingQuery')({
+class WaitingQuery extends Schema.Class<WaitingQuery, {readonly brand: unique symbol}>('gateway/WaitingQuery')({
 	...AppSignIn.fields,
 	state: GitHubOAuthState
 }) {}
@@ -76,7 +76,7 @@ export class SignIns extends Context.Service<
 			headers: Headers.Headers
 		) => Effect.Effect<Option.Option<{state: GitHubOAuthState; target: string}>, AuthError>
 	}
->()('@deslop/auth/sign-ins/server/SignIns') {
+>()('@deslop/gateway/sign-ins/server/SignIns') {
 	static readonly layer = Layer.effect(
 		SignIns,
 		Effect.gen(function* () {

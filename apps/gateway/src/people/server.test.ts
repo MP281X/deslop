@@ -39,9 +39,8 @@ function layer(forgotten = MutableRef.make(Array.empty<UserId>())) {
 			Layer.succeed(
 				Origins,
 				Origins.of({
-					app: new URL('https://auth.example.test'),
+					app: new URL('https://gateway.example.test'),
 					domain: Option.some({
-						auth: new URL('https://auth.example.test'),
 						gateway: new URL('https://gateway.example.test'),
 						traces: new URL('https://scope.example.test')
 					})
@@ -228,6 +227,27 @@ it.layer(layer())(test =>
 			assert.deepStrictEqual((yield* people.register(approved, Option.none(), false)).status, Option.some('Allowed'))
 			assert.deepStrictEqual((yield* people.register(approved, Option.none(), true)).status, Option.some('Allowed'))
 			assert.deepStrictEqual((yield* people.register(admin, Option.none(), false)).status, Option.none())
+		})
+	)
+)
+
+it.layer(layer())(test =>
+	test.effect(
+		'a waiting person cannot be removed, only denied, and stays waiting',
+		Effect.fnUntraced(function* () {
+			const people = yield* People
+			const admin = yield* requireAdmin(
+				User.make({admin: true, id: UserId.make('github:1'), name: 'admin'}),
+				'Admin required'
+			)
+			const waiting = {id: UserId.make('github:8'), name: 'waiting'}
+			yield* people.register(waiting, Option.none(), false)
+			const refused = yield* Effect.flip(people.remove(waiting.id, admin))
+			assert.equal(refused.reason._tag, 'Failed')
+			assert.deepStrictEqual(
+				Option.flatMap(yield* people.find(waiting.id), Struct.get('status')),
+				Option.some('Waiting')
+			)
 		})
 	)
 )

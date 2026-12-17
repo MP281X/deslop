@@ -60,7 +60,7 @@ it('sends him back to the app that asked only once he is in', () => {
 	assert.deepStrictEqual(returnAfter(GatewayRoute.Home({search: {}}), permitted), [])
 })
 
-it('leaves a person’s page only when Auth answers without them, not on the saved copy that omits people waiting to join', () => {
+it('leaves a person’s page only when Gateway answers without them, not on the saved copy that omits people waiting to join', () => {
 	const waiting = UserId.make('tailnet:waiting')
 	const route = GatewayRoute.Home({
 		search: {error: Option.none(), next: Option.none(), person: Option.some(waiting), session: Option.none()}

@@ -257,7 +257,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 						message: `Nothing listens on 127.0.0.1:${reach.port}; start it before publishing it`
 					})
 				}
-				// The tailnet address is this machine's Tailscale name; the public one the app's own name on its Auth domain.
+				// The tailnet address is this machine's Tailscale name; the public one the app's own name on its domain.
 				const tailnet = reach.kind === 'tailnet'
 				const hostname = yield* Option.match(
 					yield* tailnet ? proxies.tailnetName : Effect.succeed(Option.flatMap(found.runtime, publicHost)),
@@ -266,7 +266,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 							DeployError.make({
 								message: tailnet
 									? 'This machine has no Tailscale DNS name'
-									: 'Only an app with Auth can be public, at its own name on the Auth domain'
+									: 'Only an app that runs with a domain can be public, at its own name on that domain'
 							}),
 						onSome: Effect.succeed
 					}

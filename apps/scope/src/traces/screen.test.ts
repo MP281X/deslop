@@ -35,7 +35,7 @@ it('keeps parallel services and gaps on one clock in parent-first order', () => 
 	const server = span(2, '@deslop/stash-server', 402, 4, Option.some(phone))
 	const nested = span(3, '@deslop/stash-server', 403, 2, Option.some(server))
 	const separate = span(4, '@deslop/stash-server', 408, 6, Option.some(phone))
-	const spans = [phone, server, nested, span(5, '@deslop/auth-server', 405, 10, Option.some(nested)), separate]
+	const spans = [phone, server, nested, span(5, '@deslop/gateway-server', 405, 10, Option.some(nested)), separate]
 	const chart = timelineOf(spans, phone.durationMs, '14:42')
 	assert.deepStrictEqual(Array.map(chart.rows, Struct.get('id')), Array.map(spans, SpanLocator.key))
 	assert.deepStrictEqual(

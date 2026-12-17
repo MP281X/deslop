@@ -104,7 +104,7 @@ From a Debian netinst, in order:
 
 ### Keyring and MCP
 
-Enable T3’s MCP gateway. Register each `https://<host>/mcp` once with `t3_mcp_server_update`: `auth`, `deploy`, `scope`, `stash` at `<name>.mp281x.xyz` (tailnet), `dualos` at `app.dualos.ai` and `mobbin` at `api.mobbin.com` (sign in through T3). No harness registrations.
+Enable T3’s MCP gateway. Register each `https://<host>/mcp` once with `t3_mcp_server_update`: `deploy`, `gateway`, `scope`, `stash` at `<name>.mp281x.xyz` (tailnet), `dualos` at `app.dualos.ai` and `mobbin` at `api.mobbin.com` (sign in through T3). No harness registrations.
 
 If DualOS rejects T3 registration, set `oauth.clientId` to a public client registered with `application_type: native`, `token_endpoint_auth_method: none` and `http://127.0.0.1/callback`. T3 varies the port, not the path.
 

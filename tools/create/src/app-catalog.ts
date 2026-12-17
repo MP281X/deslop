@@ -11,7 +11,7 @@ export const AppManifest = Schema.fromJsonString(
 		config: Schema.Union([
 			Schema.Struct({port: Port, service: Schema.Literal(true)}),
 			Schema.Struct({
-				iphone: Schema.Struct({auth: Schema.OptionFromOptionalKey(Schema.Boolean)}),
+				iphone: Schema.Struct({signIn: Schema.OptionFromOptionalKey(Schema.Boolean)}),
 				port: Port,
 				web: Schema.Struct({title: Schema.String})
 			})
@@ -46,7 +46,7 @@ const appManifest = Effect.fnUntraced(function* (apps: string, app: string) {
 		app,
 		port: manifest.config.port,
 		service: false,
-		signIn: Option.contains(manifest.config.iphone.auth, true),
+		signIn: Option.contains(manifest.config.iphone.signIn, true),
 		title: manifest.config.web.title
 	})
 })
@@ -84,7 +84,7 @@ export const SERVICE_NAMES = ${tuple(Array.map(services, Struct.get('app')))}
 // Apps with a web client and an iPhone target.
 export const APP_NAMES = ${tuple(Array.map(entries, Struct.get('app')))}
 
-// The apps whose iPhone app signs in through Auth: \`config.iphone.auth\` in their manifest.
+// The apps whose iPhone app signs in through Gateway: \`config.iphone.signIn\` in their manifest.
 export const SIGN_IN_APPS = ${tuple(pipe(entries, Array.filter(Struct.get('signIn')), Array.map(Struct.get('app'))))}
 
 // Each app's name as a person reads it: \`config.web.title\` in its manifest.

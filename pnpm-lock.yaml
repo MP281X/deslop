@@ -240,24 +240,6 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@26.6.12)(terser@5.51.4))
 
-  apps/auth:
-    devDependencies:
-      '@deslop/build':
-        specifier: workspace:*
-        version: link:../../tools/build
-      '@deslop/components':
-        specifier: workspace:*
-        version: link:../../packages/components
-      '@deslop/runtime':
-        specifier: workspace:*
-        version: link:../../packages/runtime
-      '@effect/platform-node':
-        specifier: latest
-        version: 4.2.1(effect@4.2.1)(redis@6.4.0)
-      effect:
-        specifier: latest
-        version: 4.2.1
-
   apps/deploy:
     devDependencies:
       '@deslop/build':

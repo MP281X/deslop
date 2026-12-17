@@ -55,7 +55,7 @@ export const layerRpcStreamClient = RpcMiddleware.layerClient(RpcStream, options
 	})
 )
 
-// A caller is named by Auth alone, never by a field it fills in.
+// A caller is named by Gateway alone, never by a field it fills in.
 export type CallerField = typeof CallerField.Type
 export const CallerField = Schema.Literals([
 	'actingFor',

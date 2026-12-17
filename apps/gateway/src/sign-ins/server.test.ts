@@ -126,9 +126,8 @@ function layer(
 			Layer.succeed(
 				Origins,
 				Origins.of({
-					app: new URL('https://auth.example.test'),
+					app: new URL('https://gateway.example.test'),
 					domain: Option.some({
-						auth: new URL('https://auth.example.test'),
 						gateway: new URL('https://gateway.example.test'),
 						traces: new URL('https://scope.example.test')
 					})
@@ -140,20 +139,20 @@ function layer(
 
 it.layer(layer())(test => {
 	test.effect.each(AppSignIn.fields.app.literals)(
-		'hands %s only to Auth HTTPS, never a browser cookie, and a refusal or cancel there too',
+		'hands %s only to Gateway HTTPS, never a browser cookie, and a refusal or cancel there too',
 		Effect.fnUntraced(function* (app) {
 			const signIns = yield* SignIns
 			const cookie = Headers.fromInput({cookie: `${loginCookie(app)}=${app}; ${loginCookie('second')}=second`})
 			const result = yield* signIns.finish(new URLSearchParams({code: 'code', state: app}), cookie)
-			assert.equal(result.target, `https://auth.example.test/signed-in/${app}?session=secret`)
+			assert.equal(result.target, `https://gateway.example.test/signed-in/${app}?session=secret`)
 			assert.isTrue(Option.isNone(result.session))
 			assert.equal(
 				(yield* signIns.finish(new URLSearchParams({code: 'refused', state: app}), cookie)).target,
-				`https://auth.example.test/signed-in/${app}?${new URLSearchParams({error: 'The sign-in expired; sign in again'})}`
+				`https://gateway.example.test/signed-in/${app}?${new URLSearchParams({error: 'The sign-in expired; sign in again'})}`
 			)
 			assert.equal(
 				(yield* signIns.finish(new URLSearchParams({error: 'access_denied', state: app}), cookie)).target,
-				`https://auth.example.test/signed-in/${app}?${new URLSearchParams({error: 'GitHub sign-in was cancelled'})}`
+				`https://gateway.example.test/signed-in/${app}?${new URLSearchParams({error: 'GitHub sign-in was cancelled'})}`
 			)
 		})
 	)
@@ -200,7 +199,7 @@ it.layer(layer())(test => {
 				)
 			}
 			assert.equal(
-				yield* signIns.signOut(new URLSearchParams(), Headers.fromInput({origin: 'https://auth.example.test'})),
+				yield* signIns.signOut(new URLSearchParams(), Headers.fromInput({origin: 'https://gateway.example.test'})),
 				'https://gateway.example.test/'
 			)
 		})
@@ -233,7 +232,7 @@ it.layer(layer(admission, forgotten, purposes))(test =>
 				new URLSearchParams({code: 'code', state: 'gateway'}),
 				Headers.fromInput({cookie: `${loginCookie('gateway')}=gateway`})
 			)
-			assert.equal(ownGateway.target, 'https://auth.example.test/signed-in/gateway?session=secret')
+			assert.equal(ownGateway.target, 'https://gateway.example.test/signed-in/gateway?session=secret')
 			assert.equal(awaiting.target, '/auth/github/wait?app=stash&state=stash')
 			assert.isTrue(Option.isNone(awaiting.session))
 			const sealed = Option.getOrThrow(awaiting.waiting)
@@ -251,7 +250,7 @@ it.layer(layer(admission, forgotten, purposes))(test =>
 			MutableRef.set(admission, 'Member')
 			assert.equal(
 				Option.getOrUndefined(yield* wait)?.target,
-				'https://auth.example.test/signed-in/stash?session=secret'
+				'https://gateway.example.test/signed-in/stash?session=secret'
 			)
 			MutableRef.set(admission, 'Denied')
 			assert.equal(

@@ -16,7 +16,7 @@ export type SessionIds = typeof SessionIds.Type
 export const SessionIds = Schema.Array(SessionId)
 
 export const pushSessions = Effect.gen(function* () {
-	const issuer = Option.map((yield* Origins).domain, Struct.get('auth'))
+	const issuer = Option.map((yield* Origins).domain, Struct.get('gateway'))
 	const http = yield* Effect.context<HttpClient.HttpClient>()
 	const digest = yield* Digest.Digest
 	const sql = yield* SqlClient.SqlClient
@@ -40,7 +40,7 @@ export const pushSessions = Effect.gen(function* () {
 			)
 		},
 		Effect.mapError(cause =>
-			PushError.make({cause: Option.some(cause), message: 'Auth could not verify the push sessions.'})
+			PushError.make({cause: Option.some(cause), message: 'Gateway could not verify the push sessions.'})
 		)
 	)
 
@@ -58,7 +58,7 @@ export const pushSessions = Effect.gen(function* () {
 		}),
 		prune: Effect.gen(function* () {
 			const ids = Array.map(yield* sessions(), Struct.get('sessionId'))
-			// During an Auth outage, keep the last known targets. A refusal already seen was removed from SQL.
+			// During a Gateway outage, keep the last known targets. A refusal already seen was removed from SQL.
 			const revoked = Option.match(yield* Effect.option(active(ids)), {
 				onNone: () => [],
 				onSome: checked => Array.difference(ids, checked)

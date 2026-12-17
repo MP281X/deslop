@@ -21,7 +21,7 @@ import {Outcome, report, runBatch} from './mac-batch.ts'
 import {ReleaseError} from './release-steps.ts'
 
 const SCENARIOS: Record<string, Scenario> = {
-	auth: 'skipped',
+	atlas: 'skipped',
 	deploy: 'archive fails',
 	gateway: 'upload stalls',
 	opm: 'upload fails',
@@ -104,7 +104,7 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const batch = yield* simulated()
 		assert.deepStrictEqual(batch.outcomes, [
-			Outcome.cases.Skipped.make({app: 'auth', reason: 'built elsewhere'}),
+			Outcome.cases.Skipped.make({app: 'atlas', reason: 'built elsewhere'}),
 			Outcome.cases.Failed.make({app: 'deploy', message: 'archive_iphone exited with 65', stage: 'Archive'}),
 			Outcome.cases.Failed.make({app: 'gateway', message: 'timed out after 20m', stage: 'Sign and upload'}),
 			Outcome.cases.Failed.make({app: 'opm', message: 'export_iphone exited with 70', stage: 'Sign and upload'}),
@@ -144,7 +144,7 @@ it.effect(
 		const fs = FileSystem.makeNoop({writeFileString: (_path, text) => Ref.update(written, Array.append(text))})
 		const failure = yield* report(
 			[
-				Outcome.cases.Skipped.make({app: 'auth', reason: 'already has this build in TestFlight'}),
+				Outcome.cases.Skipped.make({app: 'atlas', reason: 'already has this build in TestFlight'}),
 				Outcome.cases.Failed.make({app: 'gateway', message: 'timed out after 20m', stage: 'Sign and upload'}),
 				Outcome.cases.Done.make({app: 'stash'})
 			],
@@ -159,7 +159,7 @@ it.effect(
 		)
 		assert.instanceOf(failure, ReleaseError)
 		assert.deepStrictEqual(yield* Ref.get(written), [
-			'- auth already has this build in TestFlight; skipped\n',
+			'- atlas already has this build in TestFlight; skipped\n',
 			'- gateway failed at Sign and upload: timed out after 20m\n',
 			'- stash uploaded to TestFlight\n'
 		])

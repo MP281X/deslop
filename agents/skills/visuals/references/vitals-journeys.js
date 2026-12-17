@@ -139,7 +139,7 @@ function seedOpm(db, now) {
 	for (let number = 1; number <= 20; number++) read.run('manga', number)
 }
 
-function seedAuth(db, now) {
+function seedGateway(db, now) {
 	const member = db.prepare(
 		'INSERT INTO members (id, name, fullName, since, status, tailnet, requestedAt) VALUES (?, ?, ?, ?, ?, 0, ?)'
 	)
@@ -223,37 +223,26 @@ async function ingestScope(base) {
 	if (!response.ok) throw new Error(`Scope refused the scratch traces: ${response.status} ${await response.text()}`)
 }
 
-const authWithGateway = [
-	{app: 'auth', seed: seedAuth},
-	{app: 'gateway', flags: ports => ['--auth-port', String(ports.auth)]}
-]
-
 // Steps with `result` add the time from their input to what they wait for to the run's time to result; `folded: true` runs a step only below 700 px, where the shell shows one column.
 export const journeys = {
-	auth: {
-		name: 'Approve a waiting request in People (Auth through Gateway)',
-		path: '/?section=people',
-		servers: authWithGateway,
-		steps: [
-			{label: 'people', wait: 'Approve @ada'},
-			{click: 'Approve @ada', label: 'approve', gone: 'Approve @ada', result: true}
-		]
-	},
 	deploy: {
 		name: 'Open an app row, then another',
 		servers: [{app: 'deploy'}],
 		steps: [
-			{label: 'apps', wait: 'Auth'},
-			{click: 'Auth', label: 'open Auth', result: true, until: '~deslop-auth.service'},
+			{label: 'apps', wait: 'Scope'},
+			{click: 'Scope', label: 'open Scope', result: true, until: '~deslop-scope.service'},
 			// Folded, the detail stands alone, so the list is a Back away.
 			{click: 'Back to Apps', folded: true, label: 'back', until: 'Gateway'},
 			{click: 'Gateway', label: 'open Gateway', result: true, until: '~deslop-gateway.service'}
 		]
 	},
 	gateway: {
-		name: 'End a browser session',
-		servers: authWithGateway,
+		name: 'Approve a waiting request, then end a browser session',
+		servers: [{app: 'gateway', seed: seedGateway}],
 		steps: [
+			// The landing lists requests above the sessions, so both answers start there.
+			{label: 'requests', wait: 'Approve @ada'},
+			{click: 'Approve @ada', label: 'approve', gone: 'Approve @ada', result: true},
 			{label: 'sessions', wait: 'End Safari session on 192.0.2.10'},
 			{click: 'End Safari session on 192.0.2.10', label: 'end'},
 			{click: 'End session', gone: 'End Safari session on 192.0.2.10', label: 'confirm', result: true}

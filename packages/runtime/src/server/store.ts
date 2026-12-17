@@ -32,7 +32,7 @@ export const dataDirectory = Effect.gen(function* () {
 	return directory
 })
 
-// Every app's database once held its own sign-ins; Auth's cookie replaced them.
+// Every app's database once held its own sign-ins; Gateway's cookie replaced them.
 const retiredSessions = Layer.effectDiscard(
 	Migrator.make({})({
 		loader: Migrator.fromRecord({

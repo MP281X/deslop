@@ -18,7 +18,7 @@ import type {RpcAdmin, RpcMember, User} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
 
 it.effect(
-	'verification reuses its answer but two uses by the same browser both reach Auth',
+	'verification reuses its answer but two uses by the same browser both reach Gateway',
 	Effect.fnUntraced(function* () {
 		const lookups = yield* Ref.make(0)
 		const Identify = Schema.fromJsonString(Schema.Struct({purpose: Schema.String}))
@@ -48,7 +48,6 @@ it.effect(
 						Origins.of({
 							app: new URL('https://app.example.test'),
 							domain: Option.some({
-								auth: new URL('https://auth.example.test'),
 								gateway: new URL('https://gateway.example.test'),
 								traces: new URL('https://scope.example.test')
 							})
@@ -69,12 +68,12 @@ it.effect(
 	})
 )
 
-// One stand-in Auth: no header is anonymous, `member` and `admin` name people, `outage` cannot be answered.
+// One stand-in Gateway: no header is anonymous, `member` and `admin` name people, `outage` cannot be answered.
 const gateAuth = Context.get(
 	Auth.makeContext(headers => {
 		const caller = headers['x-caller']
 		if (caller === 'outage') {
-			return Effect.fail(AuthError.make({message: 'Auth is down', reason: AuthReason.cases.Unavailable.make({})}))
+			return Effect.fail(AuthError.make({message: 'Gateway is down', reason: AuthReason.cases.Unavailable.make({})}))
 		}
 		if (caller === 'member' || caller === 'admin') {
 			return Effect.succeed(Account.make(Struct.assign(DEVELOPER, {admin: caller === 'admin', signOut: false})))

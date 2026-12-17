@@ -94,7 +94,7 @@ it.effect(
 )
 
 it.effect(
-	'an Auth refusal stops token registration, and the same account can register in a new generation',
+	'a Gateway refusal stops token registration, and the same account can register in a new generation',
 	Effect.fnUntraced(function* () {
 		const phone = yield* handset
 		const called = MutableRef.make(Array.empty<readonly [number, string, string]>())

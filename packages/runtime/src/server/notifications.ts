@@ -52,7 +52,7 @@ export class Notice extends Schema.Class<Notice, {readonly brand: unique symbol}
 	),
 	title: Schema.String
 }) {
-	// Whether a phone of this owner, whose account Auth checked as this role, may show the notice.
+	// Whether a phone of this owner, whose account Gateway checked as this role, may show the notice.
 	static reaches(notice: Notice, owner: UserId, role: RecipientRoles[number]) {
 		if (notice.audience === 'members') return true
 		if (notice.audience === 'admin') return role === 'admin'
@@ -99,7 +99,7 @@ export class Registered extends Schema.Class<Registered, {readonly brand: unique
 export const notificationStore = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
 	const apns = yield* Apns
-	// The worker runs one batch at a time. Skip only phones registered again while Auth was answering.
+	// The worker runs one batch at a time. Skip only phones registered again while Gateway was answering.
 	const changed = MutableHashSet.empty<ApnsToken>()
 	const register = SqlSchema.void({
 		Request: Schema.Struct({...NotificationToken.fields, owner: UserId, session: Registered.fields.session}),
@@ -181,7 +181,7 @@ export const notificationStore = Effect.gen(function* () {
 	}
 })
 
-// One scan per app and one machine-only Auth check for the batch. A failed read leaves all receipts alone.
+// One scan per app and one machine-only Gateway check for the batch. A failed read leaves all receipts alone.
 export function layerNotifications<E, R>(options: {
 	readonly app: string
 	readonly cooldown: Duration.Input
@@ -216,12 +216,12 @@ export function layerNotifications<E, R>(options: {
 					if (Array.isReadonlyArrayEmpty(candidates)) return
 					const recipients = Array.map(candidates, Registered.recipient)
 					const request = yield* HttpClientRequest.bodyJson(
-						HttpClientRequest.post(new URL(RECIPIENTS_PATH, (yield* Effect.fromOption(domain)).auth)),
+						HttpClientRequest.post(new URL(RECIPIENTS_PATH, (yield* Effect.fromOption(domain)).gateway)),
 						yield* Schema.encodeEffect(Recipients)(recipients)
 					)
 					const roles = yield* fetchDecoded(request, okJson(RecipientRoles), '10 seconds')
 					if (roles.length !== candidates.length) {
-						return yield* Effect.logWarning('Auth returned an incomplete device check')
+						return yield* Effect.logWarning('Gateway returned an incomplete device check')
 					}
 					// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- store.deliver logs and recovers inside the device callback, so delivery to another device can continue.
 					yield* Effect.forEach(

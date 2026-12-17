@@ -41,7 +41,7 @@ export class MetricAttributes extends Schema.Opaque<MetricAttributes, {readonly 
 export class StoredMetric extends Model.Class<StoredMetric>('StoredMetric')({
 	attributes: Model.JsonFromString(MetricAttributes),
 	id: Schema.Int,
-	// Whether Auth identified any sender of this definition; an identified export's definition outranks an anonymous one.
+	// Whether Gateway identified any sender of this definition; an identified export's definition outranks an anonymous one.
 	identified: Model.BooleanSqlite,
 	kind: MetricKindNumber,
 	monotonic: Model.BooleanSqlite,
@@ -61,7 +61,7 @@ export class StoredMetricPoint extends Model.Class<StoredMetricPoint>('StoredMet
 	// A histogram's observations and their total, least and greatest.
 	count: Model.FieldOption(Schema.Finite),
 	id: Schema.Int,
-	// Whether Auth identified the point's sender; an identified point replaces an anonymous one at the same time, never the reverse.
+	// Whether Gateway identified the point's sender; an identified point replaces an anonymous one at the same time, never the reverse.
 	identified: Model.BooleanSqlite,
 	max: Model.FieldOption(Schema.Finite),
 	metric: Schema.Int,

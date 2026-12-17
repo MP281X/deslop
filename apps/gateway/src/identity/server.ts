@@ -69,7 +69,7 @@ function requireUntagged(tags: Option.Option<readonly string[]>) {
 export class Identity extends Context.Service<
 	Identity,
 	{
-		// Auth's own caller, from the headers the runtime derived.
+		// Gateway's own caller, from the headers the runtime derived.
 		readonly caller: (
 			headers: Headers.Headers,
 			purpose: IdentifyPurpose,
@@ -84,7 +84,7 @@ export class Identity extends Context.Service<
 		// A browser by its session alone.
 		readonly session: (secret: Redacted.Redacted, purpose: IdentifyPurpose) => Effect.Effect<SignedAccount, AuthError>
 	}
->()('@deslop/auth/identity/server/Identity') {
+>()('@deslop/gateway/identity/server/Identity') {
 	static readonly layer = Layer.effect(
 		Identity,
 		Effect.gen(function* () {

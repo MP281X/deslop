@@ -9,13 +9,13 @@ import {LogoTile} from '@deslop/components/native/tile'
 import {ACTS, type PersonAct} from '@deslop/runtime/shared/identity'
 
 import {answerId, personCommands, personLine} from './screen.ts'
-import type {AuthRow} from './screen.ts'
+import type {PersonRow} from './screen.ts'
 
 import {Pane, paneId} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
 // A waiting sign-in's answer, sent at once: Approve leads, Deny beside it in clear glass. The row waits in place, dimmed, until the answer lands.
-function decision(screen: ListedScreen, person: AuthRow, act: PersonAct) {
+function decision(screen: ListedScreen, person: PersonRow, act: PersonAct) {
 	return rowAction<never>(
 		system,
 		{
@@ -28,7 +28,7 @@ function decision(screen: ListedScreen, person: AuthRow, act: PersonAct) {
 	)
 }
 
-export function personEntry(screen: ListedScreen, theme: Theme, person: AuthRow) {
+export function personEntry(screen: ListedScreen, theme: Theme, person: PersonRow) {
 	const id = paneId(Pane.cases.Person.make({id: person.id}))
 	const pending = Option.contains(screen.answering, person.id)
 	// A request says how long it has waited; a member, where they signed in from and whether they administer.

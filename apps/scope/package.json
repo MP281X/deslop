@@ -63,7 +63,7 @@
 	},
 	"config": {
 		"iphone": {
-			"auth": true,
+			"signIn": true,
 			"icon": "./src/iphone/app.icon",
 			"inlineModule": true,
 			"ios": {

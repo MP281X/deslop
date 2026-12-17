@@ -15,7 +15,7 @@ function app(name: string, domain: Option.Option<string>) {
 	return Option.some(
 		RuntimeConfig.make(
 			{
-				auth: Option.map(domain, value => `https://auth.${value}`),
+				gateway: Option.map(domain, value => `https://gateway.${value}`),
 				name,
 				traces: Option.none(),
 				version: AppVersion.make('0.1.1')
@@ -55,7 +55,7 @@ it('refuses another app’s port, and an app that runs without a domain', () => 
 		Option.isSome(
 			refusal(
 				exposure('stash', 'stash.example.com'),
-				found('user:deslop-auth.service', app('auth', Option.some('example.com')))
+				found('user:deslop-trips.service', app('trips', Option.some('example.com')))
 			)
 		)
 	)
@@ -75,14 +75,14 @@ it('refuses another app’s port, and an app that runs without a domain', () => 
 	)
 })
 
-it('refuses a Deslop unit that does not say how it runs, and makes only an app with Auth public', () => {
+it('refuses a Deslop unit that does not say how it runs, and makes only an app with a domain public', () => {
 	const grafana = exposure('grafana', 'grafana.example.com')
 	assert.isTrue(Option.isSome(refusal(exposure('stash', 'stash.example.com'), found('user:deslop-stash.service'))))
 	assert.isTrue(Option.isSome(refusal(grafana, found('container:grafana'))))
 	assert.isTrue(Option.isNone(refusal({...grafana, kind: 'tailnet'}, found('container:grafana'))))
 })
 
-it('serves a public app at its own name on its Auth domain, and an app without Auth nowhere', () => {
+it('serves a public app at its own name on its domain, and an app without one nowhere', () => {
 	assert.deepStrictEqual(
 		publicHost(Option.getOrThrow(app('stash', Option.some('example.com')))),
 		Option.some('stash.example.com')

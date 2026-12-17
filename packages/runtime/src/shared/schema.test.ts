@@ -16,8 +16,8 @@ it.each([
 	'https://example.test/#fragment',
 	'https://example.test/path',
 	'https://example.test/?query'
-])('rejects %s as an app origin', auth => {
-	assert.isTrue(Option.isNone(Schema.decodeOption(RuntimeConfig)({...CONFIG, auth})))
+])('rejects %s as an app origin', gateway => {
+	assert.isTrue(Option.isNone(Schema.decodeOption(RuntimeConfig)({...CONFIG, gateway})))
 })
 
 it.each(['Bad_App', '-name', 'app-', 'a.b', String.repeat('a', 64)])('rejects invalid service label %s', name => {

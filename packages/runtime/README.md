@@ -24,7 +24,7 @@ On the Mac, in the app: `vp exec deslop-iphone prepare`, `pod install` in the ge
 - Handle every `ApnsAnswer`. `ChannelGone`: nothing is owed for that channel. `TooLarge` (over Apple's 4 KB, never sent): never forget a token for it. Delete a channel again only after `deleteChannel` answers `Retry` or fails without an answer.
 - A Live Activity start is three calls, so the app writes the channel down before the phone hears of it: `startHeld` (a start just told to retry or too large), `createChannel`, `startActivity(target, leg, channel, body)`. The app deletes channels; the runtime never does.
 
-Auth, Gateway, Stash, Scope and Portfolio use ordinary device alerts. Each installed server needs `APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`, a domain and the updated Auth recipient check. Release profiles need Push Notifications for each bundle. The server verifies current access in one batch before sending. Checkout and preview servers leave delivery off.
+Gateway, Stash, Scope and Portfolio use ordinary device alerts. Each installed server needs `APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`, a domain and Gateway's recipient check. Release profiles need Push Notifications for each bundle. The server verifies current access in one batch before sending. Checkout and preview servers leave delivery off.
 
 ## Client
 

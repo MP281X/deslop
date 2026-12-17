@@ -37,7 +37,7 @@ import type {BoardRow} from './screen.ts'
 import {keyDetail, keysTable} from '#ai-proxy/web.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 import {answerId, personLine} from '#people/screen.ts'
-import type {AuthRow} from '#people/screen.ts'
+import type {PersonRow} from '#people/screen.ts'
 import {END_WORDS} from '#sessions/shared.ts'
 
 const SYMBOLS = {keys: 'key', people: 'person.crop.circle', sessions: 'laptopcomputer'} as const
@@ -111,7 +111,7 @@ function endButton(h: WebHost, screen: ListedScreen, session: BoardRow, label: s
 function personAction(
 	h: WebHost,
 	screen: ListedScreen,
-	person: AuthRow,
+	person: PersonRow,
 	act: PersonAct,
 	options: {readonly compact: boolean}
 ) {
@@ -128,14 +128,14 @@ function personAction(
 	)
 }
 
-function personActions(h: WebHost, screen: ListedScreen, person: AuthRow, options: {readonly compact: boolean}) {
+function personActions(h: WebHost, screen: ListedScreen, person: PersonRow, options: {readonly compact: boolean}) {
 	if (person.waiting) {
 		return [personAction(h, screen, person, 'deny', options), personAction(h, screen, person, 'approve', options)]
 	}
 	return person.role === 'Member' && personAction(h, screen, person, 'remove', options)
 }
 
-function peopleGroup(h: WebHost, screen: ListedScreen, title: string, people: readonly AuthRow[]) {
+function peopleGroup(h: WebHost, screen: ListedScreen, title: string, people: readonly PersonRow[]) {
 	return (
 		Array.isReadonlyArrayNonEmpty(people) &&
 		TableGroup(h, {

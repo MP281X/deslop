@@ -122,7 +122,7 @@ export function problem(result: AsyncResult.AsyncResult<unknown, unknown>, reade
 	return [{text: Option.isSome(blockingFailure(result)) ? 'Reconnecting…' : `Couldn’t refresh ${reader}`}]
 }
 
-export type AuthRow = ReturnType<typeof personRow>
+export type PersonRow = ReturnType<typeof personRow>
 
 function personRow(person: ListedPerson, now: DateTime.Utc) {
 	const waiting = person.role === 'Waiting'
@@ -185,8 +185,8 @@ export function shownAnswers(answered: readonly AdmissionTarget[], admission: Op
 	)
 }
 
-// The rows as the admin's answers leave them, from the moment each is sent until a refusal: an approved request joins the members after the admins, as Auth lists the newest member, and a denied request or a removed member leaves.
-export function answeredRows(rows: readonly AuthRow[], answers: readonly Answer[], now: DateTime.Utc) {
+// The rows as the admin's answers leave them, from the moment each is sent until a refusal: an approved request joins the members after the admins, as Gateway lists the newest member, and a denied request or a removed member leaves.
+export function answeredRows(rows: readonly PersonRow[], answers: readonly Answer[], now: DateTime.Utc) {
 	return Array.reduce(answers, rows, (shown, target) => {
 		const others = Array.filter(shown, row => row.id !== target.id)
 		if (target.act !== 'approve') return others
@@ -204,11 +204,11 @@ export function answeredRows(rows: readonly AuthRow[], answers: readonly Answer[
 	})
 }
 
-// Keep requests separate from members without changing the order Auth returned.
-export function peopleGroups(people: readonly AuthRow[]) {
+// Keep requests separate from members without changing the order Gateway returned.
+export function peopleGroups(people: readonly PersonRow[]) {
 	const [waiting, members] = Array.partition(
 		people,
-		Filter.fromPredicate((person: AuthRow) => person.waiting)
+		Filter.fromPredicate((person: PersonRow) => person.waiting)
 	)
 	return {members, waiting}
 }

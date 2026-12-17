@@ -112,7 +112,7 @@ export const migrations = {
 				FROM spans AS root WHERE root.trace = traces.id AND root.span = traces.root
 			`
 	}),
-	// Whether Auth identified each row's sender; rows stored before it was recorded stay identified, so they show and correct as they did.
+	// Whether Gateway identified each row's sender; rows stored before it was recorded stay identified, so they show and correct as they did.
 	'0007_identified_senders': Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`ALTER TABLE spans ADD COLUMN identified INTEGER NOT NULL DEFAULT 1`
@@ -218,7 +218,7 @@ export const migrations = {
 			WHEN (old.resource, old.name, old.waits, old.broken) IS NOT (new.resource, new.name, new.waits, new.broken)
 			BEGIN ${remove} ${add} END`
 	}),
-	// A series is also its kind and temporality, so a conflicting definition starts its own series instead of reinterpreting stored points. Series and points record whether Auth identified their sender; stored rows stay identified, as 0007 kept spans and logs.
+	// A series is also its kind and temporality, so a conflicting definition starts its own series instead of reinterpreting stored points. Series and points record whether Gateway identified their sender; stored rows stay identified, as 0007 kept spans and logs.
 	'0015_metric_provenance': Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`

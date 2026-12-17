@@ -21,7 +21,7 @@ import {
 	peopleRows,
 	problem
 } from './screen.ts'
-import type {AuthRow} from './screen.ts'
+import type {PersonRow} from './screen.ts'
 
 const HOUR = 3_600_000
 
@@ -103,7 +103,7 @@ it('only waiting people go to the request menu, preserving the order of the othe
 })
 
 it('keeps actionable service failures visible', () => {
-	const message = 'Start Gateway with --auth-port for the local Auth service.'
+	const message = 'This account is asking for access; deny the request instead'
 	const error = AuthError.make({message, reason: AuthReason.cases.Failed.make({})})
 	assert.deepStrictEqual(problem(AsyncResult.failure(Cause.fail(error)), 'people'), [{text: message}])
 })
@@ -116,7 +116,7 @@ function shownAfter(act: PersonAct, id: string) {
 	return shownAnswers([], sentAnswer(act, id))
 }
 
-function roles(shown: readonly AuthRow[]) {
+function roles(shown: readonly PersonRow[]) {
 	return Array.map(shown, row => `${row.name}:${row.role}`)
 }
 

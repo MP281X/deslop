@@ -126,7 +126,7 @@ export const InventoryFields = Schema.Struct({
 		Schema.withConstructorDefault(Effect.succeedNone)
 	),
 	publicAccess: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
-	// Where Public would serve a listener: its Deslop app's own name on the Auth domain, only for an app with Auth.
+	// Where Public would serve a listener: its Deslop app's own name on its domain, only for an app that runs with one.
 	publicHost: pipe(Schema.OptionFromOptionalKey(Schema.String), Schema.withConstructorDefault(Effect.succeedNone)),
 	running: pipe(Schema.Boolean, Schema.withConstructorDefault(Effect.succeed(false))),
 	scheduled: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
