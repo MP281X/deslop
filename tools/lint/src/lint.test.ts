@@ -473,6 +473,22 @@ export function chained() { return span.style(row).style(stack) } // reported`
 		})
 	)
 	testApi.effect(
+		'reports an app view that names a class or sets a style through attrs or attr, as through class and style',
+		Effect.fnUntraced(function* () {
+			const lines = reportedLines(
+				yield* lintSource({
+					'apps/portfolio/src/cv/view.ts': `import type {WebHost} from '@deslop/components/web/page'
+export function grid(h: WebHost) { return h.div.attrs({'aria-hidden': 'true', class: 'cv-grid'}) } // reported
+export function tinted(h: WebHost) { return h.div.attrs({style: 'color: red'}) } // reported
+export function named(h: WebHost) { return h.div.attr('class', 'cv-grid') } // reported
+export function sized(h: WebHost) { return h.div.attrs({'aria-hidden': 'true', role: 'img'}).style({'--width': '4px'}) }`
+				}),
+				'app-styles'
+			)
+			assert.deepStrictEqual(lines.reported, lines.marked)
+		})
+	)
+	testApi.effect(
 		'keeps single-use snapshots on their execution path and fixed-arity forwarders transparent',
 		Effect.fnUntraced(function* () {
 			const lines = reportedLines(

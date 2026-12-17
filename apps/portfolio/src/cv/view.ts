@@ -87,6 +87,7 @@ export function WebCv(h: WebHost<'Print'>) {
 						h
 							// Draw the grid as lines so PDF viewers cannot drop background tiles.
 							.el('svg')
+							// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
 							.attrs({'aria-hidden': 'true', class: 'cv-grid'})
 							.children(
 								Array.makeBy(31, column =>

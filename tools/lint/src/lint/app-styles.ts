@@ -86,6 +86,24 @@ export const appStyles = defineRule({
 					context.report({message: overridden, node: node.callee.property})
 					return
 				}
+				// A class or style set as an attribute is the same override by another door.
+				if (composes && method === 'attr' && value.type === 'Literal' && Predicate.isString(value.value)) {
+					Option.map(Option.fromUndefinedOr(overrideOf(context, value.value, node.arguments[1] ?? value)), message => {
+						context.report({message, node: value})
+					})
+				}
+				if (composes && method === 'attrs' && value.type === 'ObjectExpression') {
+					Array.forEach(value.properties, prop => {
+						if (prop.type !== 'Property') return
+						pipe(
+							propertyKey(prop),
+							Option.flatMap(name => Option.fromUndefinedOr(overrideOf(context, name, prop.value))),
+							Option.map(message => {
+								context.report({message, node: prop.key})
+							})
+						)
+					})
+				}
 				if (method === 'style') {
 					if (styled(context, node.callee.object)) {
 						context.report({

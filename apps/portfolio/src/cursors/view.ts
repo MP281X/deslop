@@ -72,6 +72,7 @@ export function PresenceLayer<M>(draw: WebHost<M>, read: PresenceModel['scene'],
 		// oxlint-disable-next-line @deslop/lint/components-first -- visitors' cursors are drawn on the public page's own stage
 		draw
 			.el('svg')
+			// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
 			.attrs({'aria-hidden': 'true', class: 'portfolio-trails', 'shape-rendering': 'crispEdges'})
 			.children(
 				Array.map(trailCells(scene.trails, viewport), cell =>
