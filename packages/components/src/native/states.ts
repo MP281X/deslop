@@ -32,7 +32,7 @@ export function unavailableView<M>(
 		)
 }
 
-// Every pane's one empty or failed state, Apple's ContentUnavailableView: a short title in title case, such as “No Trips”, “Couldn’t Load Notes”, “Not Found” or “No Results for “q””, the one-line cause under it, and Retry when asking again can help. `questionmark.folder` is for Not Found alone.
+// Every pane's one empty or failed state, Apple's ContentUnavailableView: a short title in sentence case, as the web words it, such as “No trips yet”, “Couldn’t load notes”, “Not found” or “No results for “q””, the one-line cause under it, and Retry when asking again can help. `questionmark.folder` is for Not found alone.
 export function unavailable<M>(
 	ui: SwiftUI,
 	options: {

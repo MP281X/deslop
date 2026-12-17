@@ -1,90 +1,79 @@
+import {Array, Option, Schema} from 'effect'
+
+import {Button} from '@deslop/components/web/controls'
+import type {WebHost} from '@deslop/components/web/page'
+import {Chip, Mark} from '@deslop/components/web/status'
+import {Cell, Table, TableRow, Text} from '@deslop/components/web/table'
+import type {ColumnOptions} from '@deslop/components/web/table'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
+import type {AiKeyState, AiProvider} from './contract.ts'
+import {keyStatus} from './screen.ts'
+
+const COLUMNS = {
+	action: {end: true, label: '', width: 'max-content'},
+	provider: {label: 'Provider', width: 'minmax(0, 1fr)'},
+	state: {label: 'Key', width: 'max-content'}
+} satisfies Record<string, ColumnOptions>
+
 export const KEYS: AppUri = 'ui://gateway/ai-keys'
 
-// Removing asks again, naming the provider, before it acts; the list read afterwards is the one drawn.
-const SCRIPT = `
-function render({keys}) {
-  const list = document.createElement('div')
-  list.setAttribute('role', 'list')
-  for (const key of keys) {
-    const row = document.createElement('div')
-    row.className = 'ai-key'
-    row.setAttribute('role', 'listitem')
-    row.dataset.provider = key.provider
-    row.dataset.name = key.name
-    const name = document.createElement('span')
-    name.className = 'ai-key-name'
-    name.textContent = key.name
-    const status = document.createElement('span')
-    status.className = 'ai-key-status'
-    status.textContent = key.problem ?? (key.saved ? 'Saved' : 'Not set')
-    status.style.color = key.problem ? 'var(--error)' : key.saved ? 'var(--healthy)' : 'var(--ink3)'
-    const actions = document.createElement('span')
-    actions.className = 'ai-key-actions'
-    if (key.saved) actions.append(button('ask', 'Remove'))
-    row.append(name, status, actions)
-    list.append(row)
-  }
-  return list
+export type CallArgs = typeof CallArgs.Type
+// A button's arguments, as the JSON the page passes back.
+export const CallArgs = Schema.fromJsonString(Schema.Unknown)
+
+// A saved key's button: Remove asks once more in place, naming the provider, with Cancel beside it, as the people view asks.
+function actions(h: WebHost, key: AiKeyState, options: {readonly asking: boolean; readonly calls: KeyCalls}) {
+	if (!key.saved) return undefined
+	if (!options.asking) {
+		return Button(h)
+			.attrs({'aria-label': `Remove ${key.name} key`, 'data-args': options.calls.ask, 'data-call': 'ai_key_rows'})
+			.children('Remove')
+	}
+	return [
+		Button(h).key('keep').attrs({'data-args': options.calls.keep, 'data-call': 'ai_key_rows'}).children('Cancel'),
+		Button(h, {variant: 'danger'})
+			.key('remove')
+			.attrs({'data-args': options.calls.remove, 'data-call': 'remove_ai_key_rows'})
+			.children(`Remove ${key.name} key`)
+	]
 }
 
-function button(act, label, danger) {
-  const item = document.createElement('button')
-  item.type = 'button'
-  item.className = 'split-button'
-  item.dataset.act = act
-  if (danger) item.dataset.danger = ''
-  item.textContent = label
-  return item
+// What a key's buttons send, as the JSON the page passes back: ask before removing, keep it, and remove it.
+export type KeyCalls = {readonly ask: string; readonly keep: string; readonly remove: string}
+
+export function keyCalls(provider: AiProvider) {
+	return Schema.encodeEffect(Schema.Struct({ask: CallArgs, keep: CallArgs, remove: CallArgs}))({
+		ask: {remove: provider},
+		keep: {},
+		remove: {provider}
+	})
 }
 
-out.addEventListener('click', async event => {
-  const pressed = event.target.closest('[data-act]')
-  if (!pressed || pressed.disabled) return
-  const row = pressed.closest('[data-provider]'), actions = row.querySelector('.ai-key-actions'), {act} = pressed.dataset
-  if (act === 'ask') {
-    actions.replaceChildren(button('keep', 'Keep'), button('remove', 'Remove ' + row.dataset.name + ' key', true))
-    return actions.querySelector('[data-act=keep]').focus()
-  }
-  if (act === 'keep') {
-    actions.replaceChildren(button('ask', 'Remove'))
-    return actions.querySelector('button').focus()
-  }
-  out.setAttribute('aria-busy', 'true')
-  problemBox.textContent = ''
-  out.querySelectorAll('button').forEach(item => { item.disabled = true })
-  try {
-    await app.latest(app.call('remove_ai_key', {provider: row.dataset.provider}))
-  } catch (error) {
-    problemBox.textContent = error.message
-  }
-  try {
-    out.replaceChildren(render(await app.latest(app.call(TOOL, {}))))
-  } catch (error) {
-    failed(error.message)
-  } finally {
-    out.setAttribute('aria-busy', 'false')
-  }
-})
-`
+// The three providers as list_ai_keys answers them, drawn with the web's table and chips; a saved key is removable in place.
+export function keysView(
+	h: WebHost,
+	keys: readonly (readonly [key: AiKeyState, calls: KeyCalls])[],
+	options: {readonly asking: Option.Option<AiProvider>}
+) {
+	return Table(h, {
+		columns: [COLUMNS.provider, COLUMNS.state, COLUMNS.action],
+		key: 'keys',
+		label: 'AI keys',
+		rows: Array.map(keys, entry => {
+			const key = entry[0]
+			return TableRow(h, {key: key.provider}).children(
+				Cell(h, COLUMNS.provider, {name: true}).children(Mark(h, {brand: key.provider}), Text(h, {text: key.name})),
+				// Why the provider refused the key, else whether it is saved.
+				Cell(h, COLUMNS.state).children(Chip(h, keyStatus(key))),
+				Cell(h, COLUMNS.action).children(
+					actions(h, key, {asking: Option.contains(options.asking, key.provider), calls: entry[1]})
+				)
+			)
+		})
+	})
+}
 
 // The person's three provider keys in T3, removable from the reply.
-export const keysResource = layerMcpView({
-	name: 'AI keys',
-	script: SCRIPT,
-	style: `
-#out .ai-key{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:center;column-gap:12px;min-height:32px}
-#out .ai-key+.ai-key{border-top:1px solid var(--hairline)}
-#out .ai-key-name{font-weight:500}
-#out .ai-key-actions{display:flex;gap:8px;justify-content:flex-end}
-@container view (width < 560px){
- #out .ai-key{grid-template-columns:minmax(0,1fr) auto}
- #out .ai-key-status{grid-row:2;grid-column:1}
- #out .ai-key-actions{grid-row:1 / span 2;grid-column:2}
-}
-`,
-	tool: 'list_ai_keys',
-	uri: KEYS
-})
+export const keysResource = layerMcpView({name: 'AI keys', tool: 'list_ai_keys', uri: KEYS})

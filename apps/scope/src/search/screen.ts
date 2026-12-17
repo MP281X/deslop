@@ -22,10 +22,16 @@ const PLACEHOLDERS = {
 export type BrowserMode = typeof BrowserMode.Type
 export const BrowserMode = Schema.Literals(['operations', 'logs', 'metrics'])
 
+// What each view is called wherever it is named: its segment, its title and the Back that returns to it.
+export const MODE_LABELS = {logs: 'Logs', metrics: 'Metrics', operations: 'Runs'} as const satisfies Record<
+	BrowserMode,
+	string
+>
+
 export const MODES = [
-	{id: 'operations', label: 'Runs', symbol: 'square.grid.2x2'},
-	{id: 'logs', label: 'Logs', symbol: 'doc.text'},
-	{id: 'metrics', label: 'Metrics', symbol: 'waveform.path.ecg'}
+	{id: 'operations', label: MODE_LABELS.operations, symbol: 'square.grid.2x2'},
+	{id: 'logs', label: MODE_LABELS.logs, symbol: 'doc.text'},
+	{id: 'metrics', label: MODE_LABELS.metrics, symbol: 'waveform.path.ecg'}
 ] as const satisfies readonly {id: BrowserMode; label: string; symbol: SymbolName}[]
 
 export type SearchDraft = typeof SearchDraft.Type
@@ -38,30 +44,22 @@ export const LogRead = AsyncResult.Schema({error: ScopeReadFailure, success: Sch
 export type SearchMessage = typeof SearchMessage.Type
 export const SearchMessage = UiSchema.TaggedEnum({
 	Changed: {value: Schema.String},
-	// The search folded back into the header: its text cleared, back to the operations.
+	// Escape in the field: its text cleared, back to the operations.
 	Closed: {},
 	// The logs' page is open, so its field takes focus.
 	Logs: {},
 	// A scope chosen under the iPhone's field: the same text searched in another view, a page of its own in the history.
 	Mode: {mode: BrowserMode},
-	// The header's search opened over the list.
+	// `/` asks for the search: on the operations it opens the logs' page, elsewhere it focuses the field.
 	Opened: {},
-	// A page chosen from the web's sidebar: another view with its own search, so the text and an opened field stay behind.
+	// A page chosen from the web's sidebar: another view with its own search, so the text stays behind.
 	Page: {mode: BrowserMode},
 	Read: {key: Schema.String, result: LogRead},
-	Resume: SearchDraft.fields,
-	// The list is back on the operations after a close, so the header's search button can take focus.
-	Returned: {}
+	Resume: SearchDraft.fields
 })
 
-// The web's field takes focus when it opens, and the header's button takes it back when the search closes.
+// The web's field takes focus when its page opens.
 const SearchField = focusTarget('ScopeSearchField')
-const SearchButton = focusTarget('ScopeSearchButton')
-
-// The web draws the field while it is opened, holds text, or searches metrics or logs.
-function searchShown(model: {readonly opened: boolean; readonly value: string}, route: ScopeRoute) {
-	return model.opened || !String.isEmpty(model.value) || viewOf(route.search) !== 'operations'
-}
 
 // What one read asks: the text over the chosen app and range. A result answers it only under this key.
 function readKey(props: {readonly app: Option.Option<AppName>; readonly range: TimeFrame}, text: string) {
@@ -92,13 +90,7 @@ function changeView(route: ScopeRoute, mode: BrowserMode) {
 export const SourceBrowser = Component.define({
 	message: SearchMessage,
 	// `answers` is the key of the read `result` holds, so a result of another text, app or range is never shown as this one's.
-	model: Schema.Struct({
-		answers: Schema.String,
-		opened: Schema.Boolean,
-		result: LogRead,
-		returning: Schema.Boolean,
-		value: Schema.String
-	}),
+	model: Schema.Struct({answers: Schema.String, result: LogRead, value: Schema.String}),
 	name: 'ScopeSourceBrowser',
 	props: Schema.Struct({
 		app: Schema.OptionFromUndefinedOr(AppName),
@@ -109,21 +101,12 @@ export const SourceBrowser = Component.define({
 	}),
 	restore: false
 }).make({
-	init: $ => ({
-		answers: '',
-		opened: false,
-		result: AsyncResult.initial(),
-		returning: false,
-		value: Option.getOrUndefined($.props.draft)?.value ?? ''
-	}),
+	init: $ => ({answers: '', result: AsyncResult.initial(), value: Option.getOrUndefined($.props.draft)?.value ?? ''}),
 	onPropsChange: (props, previous) => {
 		// Native search owns its focus. A DOM focus command needs the web renderer.
 		if (!props.web) return undefined
 		if (Option.isNone(previous.draft) && Option.isSome(props.draft)) {
 			return Option.getOrUndefined(Option.map(props.draft, SearchMessage.Resume))
-		}
-		if (viewOf(previous.route.search) !== 'operations' && viewOf(props.route.search) === 'operations') {
-			return SearchMessage.Returned()
 		}
 		if (viewOf(previous.route.search) !== 'logs' && viewOf(props.route.search) === 'logs') return SearchMessage.Logs()
 		return undefined
@@ -158,13 +141,11 @@ export const SourceBrowser = Component.define({
 			loading: !current || AsyncResult.isInitial(model.result),
 			mode: view,
 			notice: current && view === 'logs' ? keptNotice(model.result, 'logs') : undefined,
-			open: p.part((el, event: string) => el.ref(SearchButton.ref).on(event, SearchMessage.Opened())),
 			problem:
 				current && Option.isNone(AsyncResult.value(model.result)) ? readProblem(model.result, 'logs') : undefined,
 			rows: current
 				? Option.getOrElse(AsyncResult.value(model.result), Array.empty<SourceLog>)
 				: Array.empty<SourceLog>(),
-			searching: searchShown(model, p.props.route),
 			value: model.value
 		}
 	},
@@ -172,10 +153,10 @@ export const SourceBrowser = Component.define({
 		const text = String.trim($.model.value)
 		const key = readKey($.props, text)
 		return [
-			// `/` opens the search only while its button is in the header.
+			// `/` opens the search wherever the web draws no field, the operations, even with text kept from an earlier search; where the field shows, the shared keys focus it.
 			$.props.web &&
 				pageKeys<SearchMessage>({
-					'/': searchShown($.model, $.props.route) ? Option.none() : Option.some(SearchMessage.Opened())
+					'/': viewOf($.props.route.search) === 'operations' ? Option.some(SearchMessage.Opened()) : Option.none()
 				}),
 			// A new app or time frame reads again, and what was read for another one is not shown meanwhile.
 			viewOf($.props.route.search) === 'logs' &&
@@ -192,28 +173,20 @@ export const SourceBrowser = Component.define({
 	},
 	update: {
 		Changed: ($, input) => $.evolve({value: input.value}),
-		// The button returns once the header draws it again: now on the operations, or after the route has changed back.
-		Closed: $ => {
-			if (viewOf($.props.route.search) === 'operations') {
-				return $.evolve({opened: false, value: ''}).run(SearchButton.focus)
-			}
-			return $.evolve({opened: false, returning: true, value: ''}).run(changeView($.props.route, 'operations'))
-		},
+		Closed: $ =>
+			viewOf($.props.route.search) === 'operations'
+				? $.evolve({value: ''})
+				: $.evolve({value: ''}).run(changeView($.props.route, 'operations')),
 		Logs: $ => $.run(SearchField.focus),
 		// The text stays across a change of scope, as the system's scope bar searches the same text.
 		Mode: ($, input) =>
-			viewOf($.props.route.search) === input.mode
-				? $.model
-				: $.evolve({returning: false}).run(changeView($.props.route, input.mode)),
-		// The home has no search of its own: `/` there opens the logs' search.
-		Opened: $ =>
-			viewOf($.props.route.search) === 'operations'
-				? $.evolve({opened: false, returning: false}).run(changeView($.props.route, 'logs'))
-				: $.evolve({opened: true, returning: false}).run(SearchField.focus),
+			viewOf($.props.route.search) === input.mode ? $.model : $.run(changeView($.props.route, input.mode)),
+		// The home has no search of its own: `/`, heard only there, opens the logs' search.
+		Opened: $ => $.run(changeView($.props.route, 'logs')),
 		Page: ($, input) =>
 			viewOf($.props.route.search) === input.mode
 				? $.model
-				: $.evolve({opened: false, returning: false, value: ''}).run(changeView($.props.route, input.mode)),
+				: $.evolve({value: ''}).run(changeView($.props.route, input.mode)),
 		Read: ($, input) => {
 			if (viewOf($.props.route.search) !== 'logs' || input.key !== readKey($.props, $.model.value)) return $.model
 			// A repeated search keeps its matching rows during an outage, never across a refusal.
@@ -230,8 +203,7 @@ export const SourceBrowser = Component.define({
 		Resume: ($, input) => {
 			if (!String.isEmpty($.model.value)) return $.model
 			return $.evolve({value: input.value})
-		},
-		Returned: $ => ($.model.returning ? $.evolve({returning: false}).run(SearchButton.focus) : $.model)
+		}
 	}
 })
 

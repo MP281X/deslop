@@ -1,121 +1,103 @@
-import {Array, Function, Option, Predicate, String} from 'effect'
+import {Array, Function, Number, Option, Predicate} from 'effect'
 
 import {Mount} from 'effect/ui'
 
+import {noneFor} from '@deslop/components/format'
 import {shellProblem} from '@deslop/components/shell'
-import '@deslop/components/web/library.css'
-import {ICON_SIZE, Icon} from '@deslop/components/web'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
+import {Button, Search, SearchInput, Toolbar} from '@deslop/components/web/controls'
+import {Dialog, Empty, Notice} from '@deslop/components/web/feedback'
+import type {DialogOptions} from '@deslop/components/web/feedback'
 import {WatchLayout} from '@deslop/components/web/layout'
 import {ROW_OPEN} from '@deslop/components/web/menu'
-import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row} from '@deslop/components/web/row'
-import {headerActions, list, searchField, section, sheet, splitPane} from '@deslop/components/web/split'
-import {breaks, statusMessage} from '@deslop/components/web/styles'
+import {Screen, Shell} from '@deslop/components/web/shell'
+import type {NavPage} from '@deslop/components/web/shell'
+import {Mark} from '@deslop/components/web/status'
+import {Cell, Matched, RowTarget, Table, TableGroup, TableRow} from '@deslop/components/web/table'
 
 import type {StashScreen} from '#app'
-import {StashRoute} from '#reads'
 
 import {Message, tagRowId} from './screen.ts'
 
-import type {libraryRow} from '#notes/screen.ts'
-import {image, pile} from '#notes/web.ts'
+import type {TagName} from '#notes/contract.ts'
+import {COLUMNS, image, tagHref} from '#notes/web.ts'
 import {detail} from '#rules/web.ts'
-import {article, entry, matchTitle} from '#saved/web.ts'
+import {TRACKS, article, entry, saves} from '#saved/web.ts'
 
 const components = webComponents<never>()
 
-type Tagged = StashScreen['home']['tags'][number]
+type Results = Option.Option.Value<StashScreen['home']['results']>
 
-// A tag's row: its newest pictures stacked before its name, which opens its page beside the list and stands out while the detail shows it.
-function tagRow(h: WebHost, screen: StashScreen, found: Tagged) {
-	return Row.Root(h, {key: tagRowId(found.tag)})
-		.class('stash-tag-row')
-		.children(
-			Row.Content(h, {
-				current: Option.isSome(screen.selection.id) && Option.exists(screen.detail, shown => shown.tag === found.tag),
-				target: {
-					href: StashRoute.Tag.href({params: {tag: found.tag}, search: {range: Option.some(screen.home.range)}}),
-					open: (link: ReturnType<typeof RowLink<never>>) => screen.openTag(link, ROW_OPEN, found.tag)
-				}
-			}).children(
-				Array.isReadonlyArrayEmpty(found.previews) ? Icon(h, 'tag', 16) : pile(h, screen, found.previews),
-				Option.isSome(screen.home.results) ? matchTitle(h, screen, found.tag) : Row.Title(h, {text: found.tag})
-			)
-		)
+// Whether the detail shows `tag`'s rules by choice, which its sidebar page and row mark.
+function chosen(screen: StashScreen, tag: TagName) {
+	return Option.contains(screen.selection.id, tagRowId(tag))
 }
 
-function entries(h: WebHost, screen: StashScreen, notes: readonly ReturnType<typeof libraryRow>[]) {
-	return Array.map(notes, note => entry(h, screen, note))
+// A search shows the tags it names, then the saves it finds, in place of the list.
+function searchResults(h: WebHost, screen: StashScreen, results: Results) {
+	const loading = Predicate.isTagged(results.read, 'Loading')
+	const nothing = Array.isReadonlyArrayEmpty(results.tags) && Array.isReadonlyArrayEmpty(results.rows)
+	return [
+		Predicate.isTagged(results.read, 'Failed') && Notice(h, {text: results.read.message, tone: 'error'}).key('failed'),
+		Table(h, {
+			columns: TRACKS,
+			groups: [
+				Array.isReadonlyArrayNonEmpty(results.tags) &&
+					TableGroup(h, {
+						count: results.tags.length,
+						key: 'tags',
+						// Each tag the search names opens its rules.
+						rows: Array.map(results.tags, found =>
+							TableRow(h, {key: tagRowId(found.tag)}).children(
+								Cell(h, COLUMNS.name, {name: true}).children(
+									Mark(h, {symbol: 'tag'}),
+									RowTarget(
+										h,
+										{href: tagHref(screen, found.tag), open: link => screen.openTag(link, ROW_OPEN, found.tag)},
+										{current: chosen(screen, found.tag), label: found.tag}
+									).children(Matched(h, screen.matchText(found.tag)))
+								)
+							)
+						),
+						title: 'Tags'
+					}),
+				Array.isReadonlyArrayNonEmpty(results.rows) &&
+					TableGroup(h, {
+						count: results.rows.length,
+						key: 'saves',
+						rows: Array.map(results.rows, note => entry(h, screen, note)),
+						title: 'Saves'
+					})
+			],
+			headless: true,
+			key: 'found',
+			label: 'Results'
+		}),
+		!Predicate.isTagged(results.read, 'Failed') &&
+			(loading || nothing) &&
+			Empty(h, {
+				busy: loading,
+				symbol: 'magnifyingglass',
+				title: loading ? 'Searching saves…' : noneFor('saves', screen.searchText)
+			})
+	]
 }
 
-// Every tag over its newest pictures; with saves but none tagged yet, why the list is empty.
-function tagList(h: WebHost, screen: StashScreen) {
-	if (Array.isReadonlyArrayNonEmpty(screen.home.tags)) {
-		return list(h, {
-			key: 'tags',
-			rows: section(
-				h,
-				'tags',
-				'',
-				Array.map(screen.home.tags, found => tagRow(h, screen, found))
-			)
-		})
-	}
-	return (
-		Array.isReadonlyArrayNonEmpty(screen.home.notes) &&
-		h.p.key('no-tags').class('split-state').style(statusMessage).children('Tags appear once Stash reads a save.')
-	)
-}
-
-// A search shows the tags it names, then the notes it finds, in place of the home.
-function searchResults(h: WebHost, screen: StashScreen, results: Option.Option.Value<StashScreen['home']['results']>) {
-	const tags = Array.map(results.tags, tag => tagRow(h, screen, tag))
-	const notes = entries(h, screen, results.rows)
-	return list(h, {
-		key: 'found',
-		rows: [
-			Array.isReadonlyArrayNonEmpty(tags) && section(h, 'tags', 'Tags', tags),
-			Predicate.isTagged(results.read, 'Failed') &&
-				h.p
-					.key('search-failed')
-					.class('split-state')
-					.style(statusMessage)
-					.attr('role', 'status')
-					.children(results.read.message),
-			Array.isReadonlyArrayNonEmpty(notes) &&
-				section(h, 'notes', Array.isReadonlyArrayEmpty(tags) ? '' : 'Saves', notes),
-			!Predicate.isTagged(results.read, 'Failed') &&
-				(Predicate.isTagged(results.read, 'Loading') ||
-					(Array.isReadonlyArrayEmpty(tags) && Array.isReadonlyArrayEmpty(notes))) &&
-				h.p
-					.key('state')
-					.class('split-state')
-					.style(statusMessage)
-					.attr('role', 'status')
-					.children(
-						Predicate.isTagged(results.read, 'Loading')
-							? 'Searching notes…'
-							: `No results for “${String.trim(screen.searchText)}”`
-					)
-		]
-	})
-}
-
-// A tag's rules sit beside the list, so the home and a tag's page are one screen. The list holds every save, or every tag when the toolbar switches to them; search is also reachable with `/`.
+// The saves beside the open save or a tag's rules, the tags in the sidebar. Saving is a drop anywhere on the page; search is in the list's bar and on `/`.
 export function Stash(h: WebHost, screen: StashScreen) {
 	return Option.match(shellProblem(h, components, screen), {
 		onNone: () => {
 			const empty = Array.isReadonlyArrayEmpty(screen.home.notes) && Option.isNone(screen.home.results)
-			return h.div.children(
-				splitPane(h, {
+			const busiest = Array.reduce(screen.tagItems, 0, (most, item) => Number.max(most, item.count))
+			return Screen(h).children(
+				Shell(h, {
 					app: 'stash',
 					back: Option.map(screen.selection.id, () => ({
 						href: screen.parent.href,
-						label: Option.getOrElse(screen.parent.tag, () => (screen.view === 'tags' ? 'Tags' : 'Stash')),
+						label: Option.getOrElse(screen.parent.tag, Function.constant('Stash')),
 						press: screen.selection.back,
-						symbol: Option.isSome(screen.parent.tag) || screen.view === 'tags' ? 'tag' : 'list.bullet'
+						symbol: Option.isSome(screen.parent.tag) ? 'tag' : 'list.bullet'
 					})),
 					beside:
 						Predicate.isTagged(screen.notesRead, 'Loading') ||
@@ -125,102 +107,96 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					detailKey: screen.selection.id,
 					list: {
 						content: () => [
-							empty &&
-								h.p.key('empty').class('split-state').style(statusMessage).children('Drop a link or photo to save it.'),
 							...Option.toArray(
 								Option.map(screen.actionProblem, problem =>
-									Row.Root(h, {key: 'problem'})
-										.attr('role', 'alert')
-										.children(
-											Row.Content(h).children(Row.Title(h, {text: problem, tone: 'error', wrap: true})),
-											screen.dismissProblem(Row.Action(h), 'click').children('Dismiss')
-										)
+									Notice(h, {
+										action: screen.dismissProblem(Button(h), 'click').children('Dismiss'),
+										text: problem,
+										tone: 'error'
+									}).key('problem')
 								)
 							),
-							Option.match(screen.home.results, {
-								onNone: () =>
-									screen.view === 'tags'
-										? tagList(h, screen)
-										: list(h, {key: 'saves', rows: section(h, 'saves', '', entries(h, screen, screen.home.rows))}),
+							empty && Empty(h, {symbol: 'arrow.down.circle', title: 'Drop a link or photo to save it.'}),
+							...Option.match(screen.home.results, {
+								onNone: () => [saves(h, screen, 'saves', screen.home.saves())],
 								onSome: results => searchResults(h, screen, results)
 							})
 						],
-						controls: [
-							screen
-								.watchList(
-									h.div.class('design-toolbar'),
-									Mount.map(WatchLayout({}), bounds => Message.ListShown({shown: bounds.width > 0}))
-								)
-								.children(
-									!empty &&
-										!screen.searchOpen &&
-										screen
-											.openSearch(
-												h.button
-													.class('design-control design-icon-control design-toolbar-symbol')
-													.attrs({'aria-label': 'Search saves', title: 'Search saves (/)', type: 'button'}),
-												'click'
-											)
-											.children(Icon(h, 'magnifyingglass', ICON_SIZE))
-								),
-							headerActions(h, screen.toolbar)
-						],
+						controls: Toolbar(h, screen.account),
 						read: screen.notesRead,
 						search:
-							screen.searchOpen &&
-							searchField(
-								h,
-								screen
-									.searchInput(
-										screen.closeSearch(screen.leaveSearch(screen.searchField(h.input), 'blur'), 'keydown'),
-										'input'
-									)
-									.attrs({
-										'aria-label': 'Search saves',
-										autocapitalize: 'none',
-										autocomplete: 'off',
-										enterkeyhint: 'search',
-										name: 'search',
-										placeholder: 'Search saves or #tag',
-										spellcheck: 'false',
-										type: 'search'
-									})
-									.value(screen.searchText)
-							),
-						title: screen.view === 'tags' ? 'Tags' : 'Stash'
-					},
-					notice: screen.saved,
-					retry: screen.retry
-				}).attr('data-stash', ''),
-				...Option.toArray(
-					Option.map(screen.home.deleting, note =>
-						sheet(
-							h,
-							{
-								actions: [
+							!empty &&
+							screen.watchList(
+								Search(
+									h,
 									screen
-										.dismissDelete(h.button.class('split-button').attr('type', 'button'), 'click')
-										.children('Cancel'),
-									screen
-										.confirmDelete(
-											h.button.class('split-button').attrs({'data-danger': '', type: 'button'}),
-											'click',
-											note.id
+										.searchInput(
+											screen.closeSearch(
+												screen.leaveSearch(
+													screen.searchField(SearchInput(h, {label: 'Search saves', placeholder: 'Search or #tag'})),
+													'blur'
+												),
+												'keydown'
+											),
+											'input'
 										)
-										.children('Delete')
+										.attr('name', 'search')
+										.value(screen.searchText),
+									{shortcut: '/'}
+								),
+								Mount.map(WatchLayout({}), bounds => Message.ListShown({shown: bounds.width > 0}))
+							),
+						title: 'Stash'
+					},
+					name: 'Stash',
+					notice: screen.saved,
+					// Every tag in the sidebar, busiest first, each with its count of saves and its share of the busiest; one press opens its rules beside the list.
+					pages: Array.map(
+						screen.tagItems,
+						(item, index) =>
+							({
+								count: Option.some(item.count),
+								current: chosen(screen, item.name),
+								href: tagHref(screen, item.name),
+								label: item.name,
+								mark: Option.none(),
+								press: Option.some((el, event) => screen.openTag(el, event, item.name)),
+								section: Option.liftPredicate('Tags', () => index === 0),
+								share: Option.liftPredicate(item.count / busiest, () => busiest > 0),
+								symbol: Option.none()
+							}) satisfies NavPage
+					),
+					retry: screen.retry,
+					wide: true
+				}),
+				// Delete's question over the page, over the save's picture so the right one goes; closed, it stays drawn so it can fade out.
+				Dialog(
+					h,
+					Option.match(screen.home.deleting, {
+						onNone: () =>
+							({
+								actions: [],
+								body: [],
+								dismiss: screen.dismissDelete,
+								label: 'Delete',
+								open: false,
+								pending: false,
+								text: 'This permanently deletes the original from Stash.'
+							}) satisfies DialogOptions<never>,
+						onSome: note =>
+							({
+								actions: [
+									screen.dismissDelete(Button(h), 'click').children('Cancel'),
+									screen.confirmDelete(Button(h, {variant: 'danger'}), 'click', note.id).children('Delete')
 								],
-								body: [
-									image(h, screen, note, note.title)?.class('stash-preview'),
-									h.p.children('This permanently deletes the original from Stash.')
-								],
+								body: image(h, screen, note),
 								dismiss: screen.dismissDelete,
 								label: `Delete ${note.title}?`,
 								open: true,
-								pending: false
-							},
-							{...breaks}
-						)
-					)
+								pending: false,
+								text: 'This permanently deletes the original from Stash.'
+							}) satisfies DialogOptions<never>
+					})
 				),
 				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
 			)

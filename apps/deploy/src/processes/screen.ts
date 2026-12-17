@@ -1,7 +1,7 @@
 import {Array, DateTime, Function, HashSet, Number, Option, Order, Record, String, Struct, pipe} from 'effect'
 
 import {axisPosition} from '@deslop/components/chart'
-import {percentOf} from '@deslop/components/format'
+import {STATUS, percentOf} from '@deslop/components/format'
 
 import {processList} from './shared.ts'
 
@@ -24,7 +24,7 @@ function roleRow(entry: {depth: number; row: ProcessTrack; title: string}, optio
 		name: entry.row.label.name,
 		stopped: options.stopped,
 		value: options.stopped
-			? 'Stopped'
+			? STATUS.stopped
 			: `${Option.match(entry.row.cpu, {onNone: Function.constant('—'), onSome: percentOf})} · ${bytesLabel(entry.row.memory)}`
 	}
 }

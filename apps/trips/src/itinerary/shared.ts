@@ -1,7 +1,7 @@
 import {Array, Duration, Equal, Option, Schema, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
-import {clockIn, spanOf} from '@deslop/components/format'
+import {STATUS, clockIn, spanOf} from '@deslop/components/format'
 
 import type {Flight} from '#flights/contract.ts'
 import {
@@ -38,7 +38,7 @@ export function changeWords(feeder: Flight, flight: Flight) {
 
 // Only a problem marks a row: a cancellation, a diversion, or live data that stopped updating before the leg arrived, said as its reason: "No update since 23:51".
 export function troubleOf(flight: Flight, now: DateTime.Utc) {
-	if (cancelledOf(flight)) return Option.some<ListProblem>({reason: 'Cancelled', status: 'error'})
+	if (cancelledOf(flight)) return Option.some<ListProblem>({reason: STATUS.cancelled, status: 'error'})
 	return Option.flatMap(flight.live, live => {
 		if (live.state === 'diverted') return Option.some<ListProblem>({reason: 'Diverted', status: 'error'})
 		return Option.liftPredicate<ListProblem>(

@@ -2,41 +2,43 @@ import {Effect, Function} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {appView} from '@deslop/runtime/server/mcp-app'
+import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 
 import {HistoryQuery, MetricsRpcs} from './contract.ts'
-import {RESOURCES} from './mcp-app.ts'
+import {RESOURCES, resourcesView} from './mcp-app.ts'
 import {ResourceHistoryInput, ResourceSummary, focusedResourceHistory} from './mcp.ts'
 import {Metrics} from './server.ts'
 
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
 
-export const metricsTools = Toolkit.make(
-	Tool.make('read_resource_history', {
-		description:
-			'Inspect window-weighted CPU and RAM consumers, machine capacity and min/mean/max/last percentages over minutes (default 60). Filter with app, rank with sort (memory or cpu) and cap with limit. Set series=true for aligned 60-point history (including matched apps when app is set).',
-		failure: DeployError,
-		parameters: ResourceHistoryInput,
-		success: ResourceSummary
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appView(RESOURCES))
-)
+const readResourceHistory = Tool.make('read_resource_history', {
+	description:
+		'Inspect window-weighted CPU and RAM consumers, machine capacity and min/mean/max/last percentages over minutes (default 60). Filter with app, rank with sort (memory or cpu) and cap with limit. Set series=true for aligned 60-point history (including matched apps when app is set).',
+	failure: DeployError,
+	parameters: ResourceHistoryInput,
+	success: ResourceSummary
+})
+	.annotate(Tool.Readonly, true)
+	.annotate(Tool.Strict, true)
+	.annotate(Tool.Meta, appView(RESOURCES))
+
+export const metricsTools = Toolkit.make(readResourceHistory, resultView(readResourceHistory, RESOURCES))
 
 export const metricsToolHandlers = metricsTools.toLayer(
 	Effect.gen(function* () {
 		const machine = yield* Machine
 		const metrics = yield* Metrics
+		const summary = Effect.fnUntraced(function* (input: ResourceHistoryInput) {
+			const read = yield* Effect.all(
+				{history: metrics.read(HistoryQuery.make({minutes: input.minutes})), snapshot: machine.snapshot},
+				{concurrency: 'unbounded'}
+			)
+			return focusedResourceHistory(read, input)
+		})
 		return metricsTools.of({
-			read_resource_history: Effect.fnUntraced(function* (input) {
-				const read = yield* Effect.all(
-					{history: metrics.read(HistoryQuery.make({minutes: input.minutes})), snapshot: machine.snapshot},
-					{concurrency: 'unbounded'}
-				)
-				return focusedResourceHistory(read, input)
-			})
+			read_resource_history: summary,
+			read_resource_history_view: input => renderMcp(h => resourcesView(h, input.result))
 		})
 	})
 )

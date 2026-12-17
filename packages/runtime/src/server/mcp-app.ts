@@ -1,31 +1,17 @@
-import {Array, Effect, FileSystem, Function, Layer, Option, Path, Record, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Function, Layer, Option, Path, Schema, String, pipe} from 'effect'
 
-import {McpSchema, McpServer} from 'effect/ai'
+import {McpSchema, McpServer, Tool} from 'effect/ai'
 import type {View} from 'effect/ui'
 import {Html, HtmlServer} from 'effect/ui/html'
 
-import {designVariables} from '@deslop/components/tokens'
+import monoLatinExt from '@deslop/components/web/fonts/geist-mono-latin-ext-wght-normal.woff2'
+import monoLatin from '@deslop/components/web/fonts/geist-mono-latin-wght-normal.woff2'
 import type {WebHost} from '@deslop/components/web/page'
 
-// The host's variable for each role, as T3 Code hands them to an MCP App; a host without one falls back to the house palette.
-const HOST_VARIABLES: Record<string, string> = {
-	'--edge': '--color-border-primary',
-	'--error': '--color-text-danger',
-	'--hairline': '--color-border-primary',
-	'--healthy': '--color-text-success',
-	'--inactive': '--color-text-secondary',
-	'--ink': '--color-text-primary',
-	'--ink2': '--color-text-secondary',
-	'--ink3': '--color-text-secondary',
-	'--overlay': '--color-background-tertiary',
-	'--progress': '--color-text-info',
-	'--warning': '--color-text-warning'
-}
-
-// The page's half of the host bridge, as `app`: the theme and height follow the host, and `app.call` reaches a sibling tool under whatever prefix the host lists it, such as `scope__`.
+// The page's half of the host bridge, as `app`: the scheme, surface and height follow the host, and `app.call` reaches a sibling tool under whatever prefix the host lists it, such as `scope__`.
 const BRIDGE = `
 const app = (() => {
-  let next = 1, own, named, generation = 0, input = {}
+  let next = 1, own, named, generation = 0
   const pending = new Map()
   // The host may name the opening tool after initialize; a sibling call waits a moment for that name.
   const naming = new Promise(resolve => { named = resolve })
@@ -37,9 +23,15 @@ const app = (() => {
     pending.set(id, {reject: error => { clearTimeout(timer); reject(error) }, resolve: value => { clearTimeout(timer); resolve(value) }})
     post({id, method, params})
   })
-  function theme(context) {
-    for (const [key, value] of Object.entries(context?.styles?.variables ?? {})) document.documentElement.style.setProperty(key, value)
-    if (context?.theme) document.documentElement.style.colorScheme = context.theme
+  // The host's theme is the scheme every Signal token resolves in, and its surface is the panel the primitives paint, so the view reads as part of the reply. Ink, fills and state hues stay Signal's, and the frame's own width is the pane every primitive measures. A change carries only what changed.
+  function follow(context) {
+    const root = document.documentElement.style
+    if (context?.theme === 'light' || context?.theme === 'dark') root.colorScheme = context.theme
+    if (context?.styles) {
+      const surface = context.styles.variables?.['--color-background-primary']
+      if (surface) root.setProperty('--panel', surface)
+      else root.removeProperty('--panel')
+    }
     own = context?.toolInfo?.tool?.name ?? own
     if (own) named()
   }
@@ -54,20 +46,18 @@ const app = (() => {
     }
     if (data.method === 'ui/notifications/tool-input') {
       generation++
-      input = data.params?.arguments ?? {}
       reset()
     }
     if (data.method === 'ui/notifications/tool-result') {
       generation++
-      receive(data.params, input)
-      input = {}
+      receive(data.params)
     }
-    if (data.method === 'ui/notifications/host-context-changed') theme(data.params)
+    if (data.method === 'ui/notifications/host-context-changed') follow(data.params)
   })
   new ResizeObserver(() => post({method: 'ui/notifications/size-changed', params: {height: Math.ceil(document.documentElement.getBoundingClientRect().height)}})).observe(document.body)
   const textOf = result => (result?.content ?? []).map(part => part.text ?? '').join('')
   const started = request('ui/initialize', {appCapabilities: {availableDisplayModes: ['inline', 'fullscreen']}, appInfo: {name: document.title, version: '1'}, protocolVersion: '2026-01-26'})
-    .then(result => { theme(result?.hostContext); post({method: 'ui/notifications/initialized'}) })
+    .then(result => { follow(result?.hostContext); post({method: 'ui/notifications/initialized'}) })
   return {
     started,
     textOf,
@@ -111,68 +101,45 @@ export class McpFragment extends Schema.Class<McpFragment, {readonly brand: uniq
 	html: Schema.String
 }) {}
 
+// The app-only tool a server-drawn view draws its first answer with, named after the model's tool: it takes the structured result the model received, decoded with that tool's own success schema, so the view shows exactly that answer without reading it again, and fails as that tool does.
+export function resultView<const Name extends ToolName, Success extends Schema.Top, Failure extends Schema.Top>(
+	tool: {readonly failureSchema: Failure; readonly name: Name; readonly successSchema: Success},
+	uri: AppUri
+) {
+	return Tool.make(`${tool.name}_view` as const, {
+		description: `The ${tool.name} result the model received, drawn for its view.`,
+		failure: tool.failureSchema,
+		parameters: Schema.Struct({result: tool.successSchema}),
+		success: McpFragment
+	})
+		.annotate(Tool.Readonly, true)
+		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appOnly(uri))
+}
+
 // Only app-only reads carry markup. Hydration state stays on the server.
 export function renderMcp(view: (h: WebHost) => View.Input<never>) {
 	const content = Html.component({message: Schema.Never, model: Schema.Null, name: 'McpView'}).make({
 		init: Function.constNull,
 		update: Function.constNull,
-		view: h => h.div.class('mcp-view').children(view(h))
+		view: h => h.div.class('ui-mcp').children(view(h))
 	})
 	return Effect.map(HtmlServer.renderToHtml(content, {}, {static: true}), rendered =>
 		McpFragment.make({html: rendered.html})
 	)
 }
 
-// The view inside T3 Code's frame: host colours and a single panel. A reply is about 728 px wide on a desktop and 360 px on a phone; under 560 px rows take the phone's layout, a value that no longer fits moving under its name.
+// The view inside T3 Code's frame draws with the web's own tokens and primitives; the host's theme sets the scheme and its surface the panel. A reply is about 728 px wide on a desktop and 360 px on a phone, and every primitive adapts to the frame's width as it does to a column's.
 const MCP_STYLE = `
-:root{color-scheme:light dark;${pipe(
-	designVariables('light'),
-	Array.zipWith(designVariables('dark'), (light, dark) =>
-		pipe(
-			HOST_VARIABLES,
-			Record.get(light[0]),
-			Option.match({
-				onNone: () => `${light[0]}:light-dark(${light[1]},${dark[1]})`,
-				onSome: host => `${light[0]}:var(${host},light-dark(${light[1]},${dark[1]}))`
-			})
-		)
-	),
-	Array.join(';')
-)};--canvas:transparent}
-html,body{margin:0;background:transparent;color:var(--ink);font:400 13px/20px var(--font-sans,system-ui,sans-serif);letter-spacing:0;font-variant-numeric:tabular-nums;height:auto}
-*{box-sizing:border-box}
-#out.split{display:block;width:100%;max-width:none;min-width:0;container:view/inline-size;height:auto;overflow:visible;color:inherit;background:var(--panel);padding:8px 12px;border-radius:10px;font:inherit;letter-spacing:inherit;--gutter:0px}
-#out .split-list{padding:0}
-#out .split-section{padding-block-start:8px}
-#out .split-section:first-child{padding-block-start:0}
-#out .split-section>h2{min-height:24px;font:400 12px/16px var(--font-sans,system-ui,sans-serif);color:var(--ink3)}
-#out .design-row{margin-inline:0;min-height:28px;border-radius:0}
-#out .design-row:has(>[aria-current='true']),#out .design-row:has(>a:hover){background:none}
-#out .design-row-content{padding-inline:0;column-gap:12px}
-#out .design-row[data-code] :is(.design-row-title,.design-row-value){font:400 12px/20px var(--font-mono,ui-monospace,monospace);letter-spacing:0}
-#out summary{display:flex;align-items:center;cursor:pointer;list-style:none}
-#out summary::-webkit-details-marker{display:none}
-#out .split-button{min-height:28px;font-size:12px}
-#out .design-row>.split-button{min-height:24px}
-#out .design-tile{width:20px;height:20px;border-radius:4px}
-#out .design-tile:not([data-brand])>img{width:14px;height:14px}
-#out .design-row-status{font-size:12px}
-#out .split-section+.split-section{border-top:1px solid var(--hairline)}
-#out .design-row-content{min-width:0}
-#out img{max-width:100%}
-#problem{color:var(--error);overflow-wrap:anywhere}
-#out[aria-busy=true]:empty::before{content:'Loading…';color:var(--ink3)}
-@container view (width < 560px){
-#out .design-row,#out .split-button{min-height:32px}
-#out .design-row>.split-button{min-height:28px}
-#out .design-row-content{flex-wrap:wrap}
-#out .design-row-content>.design-row-title{flex:1 1 12em}
-#out .split-list[data-columns]>*{flex-basis:100%}
-}
+html,body{margin:0;background:transparent;height:auto}
+#out{display:block;container:pane/inline-size;color:var(--fg);font:400 13px/20px var(--font);font-variant-numeric:tabular-nums}
+#out:focus{outline:none}
+#problem{color:var(--error);font:400 12px/16px var(--font);overflow-wrap:anywhere}
+#out[aria-busy=true]:empty::before{content:'Loading…';color:var(--faint)}
 `
 
-// The sandbox uses the built web styles with the host’s fonts.
-const stylesheet = Effect.gen(function* () {
+// The built web styles, for a page the app draws on the server.
+export const stylesheet = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const assets = path.join(import.meta.dirname, 'client', 'assets')
@@ -187,51 +154,87 @@ const stylesheet = Effect.gen(function* () {
 	return yield* pipe(
 		files,
 		Effect.forEach(name => fs.readFileString(name), {concurrency: 1}),
-		Effect.map(Array.join('\n')),
-		Effect.map(String.replaceAll(/@font-face\s*\{[^}]*\}/gu, ''))
+		Effect.map(Array.join('\n'))
 	)
 })
 
-// A result-only view needs neither a follow-up read nor write/refresh state.
-// The host can replay the same resource for a new invocation.
+// The page draws the tool's result as it arrives: its `<tool>_view` builds it from the web primitives on the server and it comes back as markup, and a link or a `data-call` control inside it reaches the host.
 const INLINE_RESULT = `
 function reset() {
   out.replaceChildren()
   problemBox.textContent = ''
   out.setAttribute('aria-busy', 'true')
 }
-function receive(result, args) {
+async function receive(result) {
   reset()
   if (result?.isError) return failed(app.textOf(result) || 'The request failed.')
   try {
     const data = result?.structuredContent ?? JSON.parse(app.textOf(result))
-    out.replaceChildren(render(data, args))
+    out.innerHTML = await render(data)
     out.setAttribute('aria-busy', 'false')
-  } catch {
-    failed('The tool returned an incomplete result.')
+  } catch (error) {
+    // A view call that failed says why; a result that will not parse or draw says the same fixed line, never a script's own error.
+    failed(error instanceof SyntaxError || error instanceof TypeError || !error?.message ? 'The tool returned an incomplete result.' : error.message)
   }
 }
+out.addEventListener('click', event => {
+  const link = event.target.closest('a[href]')
+  if (link && /^https?:/.test(link.href)) {
+    event.preventDefault()
+    app.open(link.href).catch(error => failed(error.message))
+    return
+  }
+  const control = event.target.closest('[data-call]')
+  if (!control) return
+  event.preventDefault()
+  const {call, args = '{}'} = control.dataset
+  // One write at a time: every control waits while this one runs, so a second press cannot cross it.
+  const waiting = [...out.querySelectorAll('[data-call]:not(:disabled)')]
+  const place = [...out.querySelectorAll('[data-call]')].indexOf(control)
+  for (const each of waiting) each.disabled = true
+  out.setAttribute('aria-busy', 'true')
+  problemBox.textContent = ''
+  app.latest(app.call(call, JSON.parse(args)))
+    .then(view => {
+      if (typeof view?.html !== 'string') return
+      out.innerHTML = view.html
+      // The control that answered keeps focus when the new view still has it; otherwise the control now in its place takes it, such as the Cancel that asks before a Remove or the next person's answer, else the view itself.
+      const controls = [...out.querySelectorAll('[data-call]')]
+      const again = controls.find(next => next.dataset.call === call && (next.dataset.args || '{}') === args)
+      ;(again ?? controls[Math.min(place, controls.length - 1)] ?? out).focus()
+    }, error => failed(error.message))
+    .finally(() => {
+      out.setAttribute('aria-busy', 'false')
+      for (const each of waiting) if (each.isConnected) each.disabled = false
+    })
+})
 `
 
-export function layerMcpView(options: {
+// A view draws the model's result through the tool's `resultView`, which returns `renderMcp` markup built from the web primitives; it has no script or stylesheet of its own.
+export type McpViewOptions = {
 	name: string
 	// Origins the view loads pictures from, such as a series' cover host; the host's sandbox blocks any other.
 	resourceDomains?: readonly string[]
-	script: string
-	style?: string
 	tool: ToolName
 	uri: AppUri
-}) {
+}
+
+export function layerMcpView(options: McpViewOptions) {
 	return Layer.unwrap(
 		Effect.gen(function* () {
-			const css = yield* stylesheet
+			// The sandbox loads fonts only from data: URLs, so Geist Mono travels inside the page and every face it cannot reach is dropped.
+			const css = pipe(
+				yield* stylesheet,
+				String.replaceAll(/url\([^)]*geist-mono-latin-wght-normal[^)]*\)/gu, `url(${monoLatin})`),
+				String.replaceAll(/url\([^)]*geist-mono-latin-ext-wght-normal[^)]*\)/gu, `url(${monoLatinExt})`),
+				String.replaceAll(/@font-face\s*\{(?:(?!url\(data:)[^}])*\}/gu, '')
+			)
 			const document = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${options.name}</title>
 <style>
 ${css}
 ${MCP_STYLE}
-${options.style ?? ''}
 </style></head>
-<body><div id="problem" role="alert"></div><main id="out" class="split" aria-busy="true"></main>
+<body><div id="problem" role="alert"></div><main id="out" class="ui-mcp" aria-busy="true" tabindex="-1"></main>
 <script>const TOOL = '${options.tool}'
 ${BRIDGE}
 const out = document.getElementById('out'), problemBox = document.getElementById('problem')
@@ -241,7 +244,10 @@ function failed(message) {
 }
 ${INLINE_RESULT}
 app.started.catch(error => failed(error.message))
-${options.script}
+async function render(result) {
+  const view = await app.latest(app.call(TOOL + '_view', {result}))
+  return view.html
+}
 </script></body></html>`
 			return McpServer.resource({
 				content: Effect.succeed(

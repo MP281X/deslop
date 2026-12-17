@@ -46,13 +46,13 @@ export function writeProblem(cause: WriteCause) {
 	})
 }
 
-// Neither a failure nor a save when another write already held the lock.
+// How a write ended: saved, or the failure that stopped it.
 class Written extends Schema.Class<Written, {readonly brand: unique symbol}>('trips/Written')({
 	error: Schema.OptionFromUndefinedOr(WriteCause),
 	saved: Schema.Boolean
 }) {}
 
-// Runs what the person asked: one at a time, and only while someone is signed in.
+// Runs what the person asked: one at a time, in the order asked, and only while someone is signed in.
 export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Action}, success: Written}) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
@@ -75,8 +75,8 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 								}
 							)
 					}),
-					reads.exclusive.withPermitsIfAvailable(1),
-					Effect.map(Option.getOrElse(() => Written.make({error: Option.none(), saved: false})))
+					// A delete confirmed while another runs waits its turn: the leg already left the board, so dropping it would bring it back unsaved.
+					reads.exclusive.withPermits(1)
 				)
 		})
 	)

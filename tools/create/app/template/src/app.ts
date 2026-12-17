@@ -80,7 +80,8 @@ const Screen = Component.define({
 			list: items,
 			listProblem,
 			loading: AsyncResult.isInitial(model.items),
-			missing: Option.isSome(explicitId) && Option.isNone(item),
+			// Only a live list confirms an item is gone; a saved or stale one may lack an item added since.
+			missing: Option.isSome(explicitId) && Option.isNone(item) && AsyncResult.isSuccess(model.items),
 			reads: [model.items],
 			routeMissing: AppRoute.isAnyOf(['NotFound'])(model.route),
 			selection: selection(p, {
@@ -155,7 +156,11 @@ const Screen = Component.define({
 		},
 		Route: ($, message) => {
 			const step = slide(
-				$.evolve({hasListBehind: isDetail(message.route) && $.model.hasListBehind, route: message.route}),
+				// Forward from the list into an item puts the list behind it again, as opening one does.
+				$.evolve({
+					hasListBehind: isDetail(message.route) && ($.model.hasListBehind || !isDetail($.model.route)),
+					route: message.route
+				}),
 				isDetail,
 				$.model.route,
 				message.route

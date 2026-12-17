@@ -1,34 +1,90 @@
-import {
-	Array,
-	Duration,
-	Effect,
-	Function,
-	MutableRef,
-	Number,
-	Option,
-	Predicate,
-	Schema,
-	Stream,
-	Struct,
-	String
-} from 'effect'
+import {Array, Duration, Effect, Function, MutableRef, Option, Predicate, Schema, Stream, String, Struct} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Mount} from 'effect/ui'
 
+import {noneOf} from '@deslop/components/format'
+import type {SymbolName} from '@deslop/components/model'
+import type {Tone} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
+import {Waterfall} from '@deslop/components/web/chart'
+import {Button} from '@deslop/components/web/controls'
+import {Block, BlockLabel, ExternalLink, Facts} from '@deslop/components/web/detail'
+import {Empty, Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row} from '@deslop/components/web/row'
-import {section} from '@deslop/components/web/split'
+import {Cell, Meta, RowTarget, Table, TableRow, Text} from '@deslop/components/web/table'
+import type {ColumnOptions, Target} from '@deslop/components/web/table'
 
 import type {ScopeScreen} from '#app'
 
-import {milliseconds, type Disclosures} from './screen.ts'
+import {milliseconds, SPAN_STATES, type Disclosures} from './screen.ts'
 import {SpanDirection, SpanNode, spanInDirection} from './shared.ts'
 
-import {levelMark} from '#list/web.ts'
-import {DiagnosticRead, SpanLocator, type TraceSpan} from '#telemetry/contract.ts'
+import {DiagnosticRead, SpanLocator, type LogLevel, type TraceSpan} from '#telemetry/contract.ts'
 import {logRows, spanDetail, spanFailureText} from '#telemetry/screen.ts'
+
+// Each level's mark, the same as the iPhone's.
+const LEVELS = {
+	debug: 'ant',
+	error: 'xmark.octagon',
+	info: 'info.circle',
+	trace: 'point.topleft.down.to.point.bottomright.curvepath',
+	warn: 'exclamationmark.triangle'
+} as const satisfies Record<LogLevel, SymbolName>
+
+// Only an error or a warning takes its hue.
+const LEVEL_TONES: Partial<Record<LogLevel, Tone>> = {error: 'error', warn: 'warning'}
+
+const LOG = {
+	level: {label: 'Level', width: '16px'},
+	message: {label: 'Message', width: 'minmax(0, 1fr)'},
+	time: {end: true, label: 'Time', width: 'max-content'}
+} satisfies Record<string, ColumnOptions>
+
+// A log entry's level as its mark: red for an error, amber for a warning, quiet otherwise, and named for a screen reader.
+export function levelMark(h: WebHost, level: LogLevel) {
+	const name = String.capitalize(level)
+	return Icon(h, LEVELS[level], 14).attrs({
+		'aria-hidden': undefined,
+		'aria-label': name,
+		'data-tone': LEVEL_TONES[level],
+		role: 'img',
+		title: name
+	})
+}
+
+// Log lines in a table that says what they are: each one's level, its words wrapped whole, and its time; a line written in a trace opens it.
+export function logTable(
+	h: WebHost,
+	options: {
+		readonly key: string
+		readonly rows: readonly {
+			readonly failed: boolean
+			readonly id: string
+			readonly level: LogLevel
+			readonly target: Option.Option<Target<never>>
+			readonly text: string
+			readonly time: string
+		}[]
+	}
+) {
+	return Table(h, {
+		columns: [LOG.level, LOG.message, LOG.time],
+		headless: true,
+		key: options.key,
+		label: 'Logs',
+		rows: Array.map(options.rows, log => {
+			const text = Text(h, {text: log.text, tone: log.failed ? 'error' : undefined})
+			return TableRow(h, {key: log.id, wrap: true}).children(
+				Cell(h, LOG.level).children(levelMark(h, log.level)),
+				Cell(h, LOG.message, {code: true, name: true}).children(
+					Option.match(log.target, {onNone: () => text, onSome: target => RowTarget(h, target).children(text)})
+				),
+				Cell(h, LOG.time).children(log.time)
+			)
+		})
+	})
+}
 
 const NavigateSpans = Mount.makeStream(
 	'NavigateScopeSpans',
@@ -76,140 +132,112 @@ const NavigateSpans = Mount.makeStream(
 )
 
 // The log entries read so far, oldest first, with More beneath while there are others.
-export function logs(h: WebHost, screen: ScopeScreen, page: ReturnType<typeof logRows>, options: {span?: string} = {}) {
-	if (!Array.isReadonlyArrayNonEmpty(page.entries) && Predicate.isUndefined(page.problem)) return []
+function logLines(h: WebHost, screen: ScopeScreen, page: ReturnType<typeof logRows>, options: {span?: string} = {}) {
 	return [
-		section(h, 'logs', Predicate.isUndefined(options.span) ? 'Trace logs' : 'Logs', [
-			...Array.map(page.entries, log =>
-				Row.Root(h, {code: true, key: log.id}).children(
-					Row.Content(h).children(
-						levelMark(h, log.level),
-						Row.Title(h, {text: log.text, tone: log.failed ? 'error' : undefined, wrap: true}),
-						!String.isEmpty(log.time) && Row.Value(h, {text: log.time, wrap: true})
-					)
-				)
-			),
-			page.more &&
-				Row.Root(h, {key: 'pager'}).children(
-					Row.Content(h),
-					(Predicate.isUndefined(options.span)
-						? screen.logPage(Row.Action(h, {prominent: true}), 'click', 'trace')
-						: screen.disclosures.more(Row.Action(h, {prominent: true}), 'click', options.span)
-					).children('More logs')
-				),
-			Predicate.isNotUndefined(page.problem) &&
-				Row.Root(h, {key: 'pager'}).children(Row.Content(h).children(Row.Title(h, {text: page.problem, wrap: true})))
-		])
+		Array.isReadonlyArrayNonEmpty(page.entries) &&
+			logTable(h, {key: 'lines', rows: Array.map(page.entries, entry => ({...entry, target: Option.none()}))}),
+		page.more &&
+			(Predicate.isUndefined(options.span)
+				? screen.logPage(Button(h), 'click', 'trace')
+				: screen.disclosures.more(Button(h), 'click', options.span)
+			)
+				.key('more')
+				.children('More logs'),
+		Predicate.isNotUndefined(page.problem) && Notice(h, {text: page.problem, tone: 'warning'}).key('problem')
 	]
 }
 
+// The trace's own log lines, under the waterfall.
+export function traceLogs(h: WebHost, screen: ScopeScreen, page: ReturnType<typeof logRows>) {
+	if (!Array.isReadonlyArrayNonEmpty(page.entries) && Predicate.isUndefined(page.problem)) return false
+	return Block(h, {flush: true, key: 'logs', label: 'Trace logs'}).children(
+		BlockLabel(h, {count: page.entries.length, label: 'Trace logs'}),
+		logLines(h, screen, page)
+	)
+}
+
+// What an opened span holds: why it failed, when it started, its attributes, a page one names as its link out, and its own log lines.
 function attributes(
 	h: WebHost,
 	screen: ScopeScreen,
 	span: TraceSpan,
 	page: NonNullable<ReturnType<Disclosures['page']>>
 ) {
-	const rows = Array.map(
-		spanDetail(
-			span,
-			Option.getOrElse(page.attributes, () => ({}))
-		).fields,
-		field =>
-			Row.Root(h, {code: true, key: field.id}).children(
-				// A field that names a page is its link out, marked as leaving the app.
-				(Predicate.isUndefined(field.url) ? Row.Content(h) : Row.External(h, {href: field.url})).children(
-					Row.Title(h, {text: field.label, wrap: true}),
-					!String.isEmpty(field.value) && Row.Value(h, {full: field.full, text: field.value, wrap: true}),
-					Predicate.isNotUndefined(field.url) && Icon(h, 'arrow.up.right', 14)
-				)
-			)
-	)
+	const fields = spanDetail(
+		span,
+		Option.getOrElse(page.attributes, () => ({}))
+	).fields
 	const cause = span.status === 'ok' ? undefined : spanFailureText(span, page.attributes)
 	const missing = Option.exists(AsyncResult.value(page.result), DiagnosticRead.isAnyOf(['Missing']))
-	return h.div
-		.class('scope-attributes')
-		.children(
-			h.div
-				.class('scope-timing')
-				.children(
-					Predicate.isNotUndefined(cause) &&
-						h.strong.children(Array.join(Array.getSomes([cause.error, cause.detail]), ' · ')),
-					h.span.children(`Start   +${milliseconds(Duration.toMillis(span.offsetMs))}`)
-				),
-			AsyncResult.isInitial(page.result) && h.span.attr('role', 'status').children('Loading details…'),
-			missing && h.span.attr('role', 'status').children('This span is no longer available'),
-			Array.isReadonlyArrayNonEmpty(rows) && section(h, 'fields', '', rows),
-			...logs(h, screen, logRows(Option.some(page)), {span: SpanLocator.key(span)})
-		)
+	const lines = logRows(Option.some(page))
+	return [
+		Predicate.isNotUndefined(cause) &&
+			Notice(h, {text: Array.join(Array.getSomes([cause.error, cause.detail]), ' · '), tone: 'error'}).key('cause'),
+		AsyncResult.isInitial(page.result) && Meta(h, 'Loading details…').key('loading').attr('role', 'status'),
+		missing && Meta(h, 'This span is no longer available').key('missing').attr('role', 'status'),
+		Facts(h, 'fields', [
+			{label: 'Start', value: `+${milliseconds(Duration.toMillis(span.offsetMs))}`},
+			...Array.map(fields, field => ({
+				label: field.label,
+				// A field that names a page is its link out, marked as leaving the app.
+				value: Predicate.isUndefined(field.url)
+					? Text(h, {full: field.full, text: field.value})
+					: ExternalLink(h, {href: field.url, title: field.full}).children(field.value, Icon(h, 'arrow.up.right', 14))
+			}))
+		]),
+		(Array.isReadonlyArrayNonEmpty(lines.entries) || Predicate.isNotUndefined(lines.problem)) &&
+			BlockLabel(h, {count: lines.entries.length, label: 'Logs'}),
+		...logLines(h, screen, lines, {span: SpanLocator.key(span)})
+	]
 }
 
+// The trace's spans on one clock: each row opens what its span holds beneath it, the arrow keys walk the tree and Escape closes a row.
 export function spanChart(h: WebHost, screen: ScopeScreen, ready: Extract<ScopeScreen['detail'], {state: 'ready'}>) {
-	if (Array.isReadonlyArrayEmpty(ready.chart.rows)) return h.p.children('No spans recorded')
-	const spans = Array.map(ready.chart.rows, Struct.get('span'))
-	function turn(text: string, index: number) {
-		return screen.turnTrace(Row.Action(h), 'click', index).children(text)
+	if (Array.isReadonlyArrayEmpty(ready.chart.rows)) {
+		return [Empty(h, {symbol: 'list.bullet', title: noneOf('spans')}).key('none')]
 	}
-	return h.div
-		.key(`${ready.traceId}:${ready.page}`)
-		.onMount(NavigateSpans({spans}))
-		.class('design-time-waterfall')
-		.attrs({'aria-label': 'Spans', role: 'group'})
-		.children(
-			ready.pages > 1 &&
-				h.div
-					.class('scope-pages')
-					.children(
-						ready.page > 0 && turn('Previous', Number.decrement(ready.page)),
-						h.span.attr('role', 'status').children(`Page ${Number.increment(ready.page)} of ${ready.pages}`),
-						Number.increment(ready.page) < ready.pages && turn('Next', Number.increment(ready.page))
-					),
-			Option.exists(screen.route.search.span, locator => !Array.some(spans, span => SpanLocator.same(span, locator))) &&
-				h.p.attr('role', 'status').children('This span is no longer available'),
-			h.div
-				.key('scale')
-				.class('design-time-scale')
-				.children(
-					h.span.children(ready.chart.start),
-					h.span.class('design-time-ticks').children(
-						Array.map(ready.chart.ticks, (tick, i) =>
-							h.span
-								.key(`tick:${i}`)
-								.style({'--tick': `${i * 25}%`})
-								.children(tick)
-						)
-					),
-					h.span.children(ready.chart.unit)
-				),
-			Array.map(ready.chart.rows, row => {
-				const panel = `scope-details-${row.id}`
-				const read = screen.disclosures.page(row.id)
-				return h.div
-					.key(row.id)
-					.class('scope-span')
-					.children(
-						screen.disclosures
-							.toggle(h.button, 'click', SpanLocator.of(row.span))
-							.class('design-time-row')
-							.style({'--depth': `${row.depth}`})
-							.attrs({
-								'aria-controls': panel,
-								'aria-expanded': Predicate.isNotUndefined(read) ? 'true' : 'false',
-								'aria-label': row.label,
-								'data-root': row.span.depth === 0 ? '' : undefined,
-								'data-span-key': row.id,
-								'data-state': row.state,
-								type: 'button'
-							})
-							.children(
-								h.span.class('design-time-label').children(h.span.children(row.span.name)),
-								h.span
-									.class('design-time-track')
-									.attr('aria-hidden', 'true')
-									.children(h.i.style({'--left': `${row.left * 100}%`, '--width': `${row.fraction * 100}%`})),
-								h.span.class('design-time-value').children(row.value)
-							),
-						h.div.attr('id', panel).children(Predicate.isNotUndefined(read) && attributes(h, screen, row.span, read))
-					)
-			})
-		)
+	const spans = Array.map(ready.chart.rows, Struct.get('span'))
+	return [
+		Option.exists(screen.route.search.span, locator => !Array.some(spans, span => SpanLocator.same(span, locator))) &&
+			Notice(h, {text: 'This span is no longer available', tone: 'warning'}).key('gone'),
+		Waterfall.Root(h)
+			.key(`${ready.traceId}:${ready.page}`)
+			.onMount(NavigateSpans({spans}))
+			.children(
+				Waterfall.Scale(h, {start: ready.chart.start, ticks: ready.chart.ticks, unit: ready.chart.unit}),
+				Array.flatMap(ready.chart.rows, row => {
+					const panel = `scope-details-${row.id}`
+					const read = screen.disclosures.page(row.id)
+					const tone = SPAN_STATES[row.state].tone
+					return [
+						Waterfall.Row(
+							h,
+							{
+								depth: row.depth,
+								left: row.left,
+								name: row.span.name,
+								root: row.span.depth === 0,
+								state: tone === 'error' || tone === 'warning' ? tone : undefined,
+								value: row.value,
+								width: row.fraction
+							},
+							button =>
+								screen.disclosures
+									.toggle(button, 'click', SpanLocator.of(row.span))
+									.key(row.id)
+									.attrs({
+										'aria-controls': panel,
+										'aria-expanded': Predicate.isNotUndefined(read) ? 'true' : 'false',
+										'aria-label': row.label,
+										'data-span-key': row.id
+									})
+						),
+						Predicate.isNotUndefined(read) &&
+							Waterfall.More(h, {depth: row.depth, id: panel})
+								.key(`more:${row.id}`)
+								.children(attributes(h, screen, row.span, read))
+					]
+				})
+			)
+	]
 }

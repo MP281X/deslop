@@ -165,6 +165,8 @@ export type ProcessNode = {
 	key: string
 	label: ProcessLabel
 	memory: number
+	// The executable it runs, such as `claude`, whose brand marks it however its title is numbered beside its siblings.
+	program: string
 	small: boolean
 }
 
@@ -200,6 +202,7 @@ export function processTree(rows: readonly ProcessTrack[]) {
 			key: branch.row.key,
 			label: ProcessLabel.make({detail: '', name: branch.title}),
 			memory: branch.row.memory,
+			program: branch.row.label.name,
 			small: false
 		}
 		return {...self, ...usage([self, ...children]), children}

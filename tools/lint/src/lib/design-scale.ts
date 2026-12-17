@@ -11,18 +11,21 @@ const RULE_HEAD = /(?<selector>[^{};]*)\{[^{}]*$/u
 // The document root: the house page sets its scheme there and an MCP App's host replaces it there.
 const DOCUMENT_ROOT = /^(?:html(?:\[[^\]]*\])*|:root)$/u
 // Generated content that is only a glyph, such as a disclosure triangle, with no alternative text after it.
+// light-dark() whose first branch is not a colour, such as a percentage: no browser accepts it, so whatever reads the value falls back.
+const SCHEMED_NUMBER = /light-dark\(\s*-?[\d.]+(?:%|px|em|rem)?\s*,/u
+
 const SPOKEN_GLYPH = /^(?<quote>['"])[^\p{L}\p{N}'"]+\k<quote>$/u
 
-// Deslop's design scale, the one every web view, stylesheet and MCP App uses. Type roles: label 12/16, mono 13/20, body 14/20 (16/24 folded), title 20/28, large navigation title 28/32.
-const FONT_SIZES = [12, 13, 14, 15, 16, 20, 28]
+// Deslop's design scale, the one every web view, stylesheet and MCP App uses, in Geist Mono. Type roles: axis and key 11/16, meta and controls 12/16, body 13/20, readout 24/28.
+const FONT_SIZES = [11, 12, 13, 24]
 // Regular text, a strong word or a control's label, and a heading.
 const FONT_WEIGHTS = [400, 500, 600]
-// Concentric: a 4 px segment inside a 6 px control, a 6 px item inset 4 px inside a 10 px overlay, 16 px around a group.
-const RADII = [0, 4, 6, 8, 10, 16]
-// Five steps on a 4 px grid.
-const SPACE = [0, 4, 8, 12, 16, 24]
-// A small control 28, a row 32, a touch target 44 and a header bar 48. A derived distance is written as its derivation from the steps, the control heights and the 1 px hairline, as `calc((48px - 28px) / 2)`.
-const DERIVED = [...SPACE, 1, 28, 32, 44, 48]
+// Square corners; a circle is 50%.
+const RADII = [0]
+// The 4 px grid.
+const SPACE = [0, 4, 8, 12, 16, 24, 32]
+// The line 20, a segment 28 inside a control 32, a row 40, a touch target 44 and a header bar 48. A derived distance is written as its derivation from the steps, the line, the control heights and the 1 px hairline, as `calc((32px - 28px) / 2)`.
+const DERIVED = [...SPACE, 1, 20, 28, 40, 44, 48]
 
 function listed(scale: readonly number[]) {
 	return pipe(
@@ -52,6 +55,16 @@ function firstOff(scale: readonly number[], found: readonly number[]) {
 	return Array.findFirst(found, length => !Array.contains(scale, Math.abs(length)))
 }
 
+// A colour written out, rather than a token's name.
+export function colourLiteral(value: string) {
+	return Option.isSome(
+		String.match(
+			value,
+			/(?:#[a-f0-9]{3,8}\b|(?:rgba?|hsla?|oklch|oklab)\(|^(?:red|green|blue|orange|yellow|white|black)$)/iu
+		)
+	)
+}
+
 export function literalColour(property: string, value: string) {
 	return (
 		Option.isSome(
@@ -59,13 +72,7 @@ export function literalColour(property: string, value: string) {
 				pipe(property, String.replaceAll('-', ''), String.toLowerCase),
 				/^(?:background.*|.*color|border.*|boxshadow|fill|stroke|style|tint)$/u
 			)
-		) &&
-		Option.isSome(
-			String.match(
-				value,
-				/(?:#[a-f0-9]{3,8}\b|(?:rgba?|hsla?|oklch|oklab)\(|^(?:red|green|blue|orange|yellow|white|black)$)/iu
-			)
-		)
+		) && colourLiteral(value)
 	)
 }
 
@@ -119,8 +126,7 @@ export function offScale(property: string, value: string): Option.Option<string>
 		return pipe(
 			firstOff(RADII, plain),
 			Option.map(
-				length =>
-					`${property} ${length}px is off the scale. Use ${listed(RADII)} (inner = outer − inset), or 50% for a circle.`
+				length => `${property} ${length}px is off the scale. Corners are square (${listed(RADII)}); a circle is 50%.`
 			),
 			Option.orElse(() => derivation)
 		)
@@ -172,24 +178,20 @@ export function stylesheetFindings(css: string) {
 					Option.fromUndefinedOr(found.groups?.['property']),
 					Option.flatMap(property => {
 						const value = found.groups?.['value'] ?? ''
-						if (
-							property === 'grid-template-columns' &&
-							Option.isSome(String.match(value, /^(?:minmax\([^,]+,\s*[\d.]+fr\)|[\d.]+fr)\s+\S/u)) &&
-							pipe(
-								String.slice(css, 0, found.index),
-								String.match(RULE_HEAD),
-								Option.flatMapNullishOr(head => head.groups?.['selector']),
-								Option.exists(selector => Option.isSome(String.match(selector, /\.split(?:$|[:.\s[])/u)))
-							)
-						) {
-							return Option.some(
-								'Cap the list track in the shared split view. A fractional sidebar keeps growing with the desktop.'
-							)
-						}
 						if (property === 'color-scheme') return schemeOffRoot(String.slice(css, 0, found.index))
 						if (property === 'content' && SPOKEN_GLYPH.test(String.trim(value))) {
 							return Option.some(
 								`content ${String.trim(value)} is read aloud as part of its element's name. Give the glyph empty alternative text: content: ${String.trim(value)} / ''.`
+							)
+						}
+						if (SCHEMED_NUMBER.test(value)) {
+							return Option.some(
+								`${property} passes light-dark() something other than a colour, which browsers reject. Choose between two colours instead, such as light-dark(color-mix(…, 35%), …).`
+							)
+						}
+						if (String.startsWith(property, '--') && colourLiteral(value)) {
+							return Option.some(
+								`${property} names a new colour. Colours are tokens: declare it once in packages/components/src/web/tokens.css.`
 							)
 						}
 						return literalColour(property, value)

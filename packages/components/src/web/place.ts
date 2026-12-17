@@ -1,45 +1,33 @@
-import {Array, Predicate, Queue, Stream, String} from 'effect'
+import {Array, Option, Predicate, Queue, Stream, String} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import {rowAfter} from './focus.ts'
 import {watch} from './layout.ts'
 import {ROW_OPEN} from './menu.ts'
 
 import {reportDetailPane} from '#src/shared/panes.ts'
-import {row, stack, visuallyHidden} from '#src/web/styles.ts'
 
-// Rows standing where a read's rows will land, at their height. They invent no header, mark or value, and appear only after 300 ms, so an answer that lands sooner replaces nothing that was drawn.
-export function bones<M>(h: Html.H<M>, key: string, rows: number) {
+// Rows standing where a read's rows will land, at their height, under the table's header line when `head` is set. They invent no header, mark or value, and appear only after 300 ms, so an answer that lands sooner replaces nothing that was drawn.
+export function bones<M>(h: Html.H<M>, key: string, rows: number, options: {readonly head?: boolean} = {}) {
 	return h.div
 		.key(key)
-		.style({...stack, animation: '1ms linear 300ms backwards split-wait'})
+		.class('ui-bones')
 		.attr('role', 'status')
 		.children(
-			h.span.key('label').style(visuallyHidden).children('Loading'),
-			Array.makeBy(rows, index =>
-				h.span
-					.key(String.String(index))
-					.class('split-bone')
-					.style({
-						...row,
-						borderBlockEnd: '1px solid var(--hairline)',
-						boxSizing: 'border-box',
-						minHeight: '37px',
-						paddingInline: '12px'
-					})
-					.attr('aria-hidden', 'true')
-			)
+			h.span.key('label').class('ui-hidden').children('Loading'),
+			options.head === true && h.span.key('head').class('ui-bone').attrs({'aria-hidden': 'true', 'data-head': ''}),
+			Array.makeBy(rows, index => h.span.key(String.String(index)).class('ui-bone').attr('aria-hidden', 'true'))
 		)
 }
 
-// The same delay as the app launch indicator avoids a flash on fast reads.
+// A column waiting for its first answer holds the column table's layout, its header line and rows, rather than a spinner in the middle, so the rows land where the bones stood.
 export function loadingPane<M>(h: Html.H<M>) {
 	return h.div
 		.key('loading')
-		.class('split-state')
-		.attrs({'aria-label': 'Loading', role: 'status'})
-		.children(h.span.class('split-spinner'))
+		.class('ui-pane-body')
+		.children(bones(h, 'bones', 16, {head: true}))
 }
 
 // While the detail column is drawn, beside the list or alone, the runtime hears the detail pane shown, so its reads load before a tap.
@@ -64,6 +52,11 @@ function fallback(pane: HTMLElement) {
 		pane.querySelector<HTMLElement>('a[aria-current="true"]') ??
 		pane.querySelector<HTMLElement>('header > h1[tabindex], [data-back]')
 	)
+}
+
+function focusStop(target: HTMLElement) {
+	target.focus({preventScroll: true})
+	target.scrollIntoView({block: 'nearest', inline: 'nearest'})
 }
 
 // Both keyed columns stay mounted. Restore only the pane that CSS just revealed.
@@ -118,11 +111,9 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 		// Returning to a list or the same pane restores its link. A fold can leave it off screen.
 		function focusPane(pane: HTMLElement) {
 			const prior = pane === state.pane || pane.getAttribute('data-pane') === 'list' ? focused.get(pane) : undefined
-			const target = prior?.isConnected === true ? prior : fallback(pane)
-			target?.focus({preventScroll: true})
-			target?.scrollIntoView({block: 'nearest', inline: 'nearest'})
+			Option.map(Option.fromNullishOr(prior?.isConnected === true ? prior : fallback(pane)), focusStop)
 		}
-		function restore(options: {removed?: HTMLButtonElement} = {}) {
+		function restore(options: {next?: () => Option.Option<HTMLElement>; removed?: HTMLElement} = {}) {
 			cancelAnimationFrame(state.frame)
 			state.frame = requestAnimationFrame(() => {
 				if (
@@ -133,10 +124,16 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 				) {
 					return
 				}
-				if (state.pane.checkVisibility()) return focusPane(state.pane)
-				for (const pane of node.querySelectorAll<HTMLElement>(':scope > [data-pane]')) {
-					if (pane.checkVisibility()) return focusPane(pane)
-				}
+				// A row's own answer, such as Approve, took its button away: the row standing in its place takes focus.
+				Option.match(options.next?.() ?? Option.none(), {
+					onNone: () => {
+						if (state.pane.checkVisibility()) return focusPane(state.pane)
+						for (const pane of node.querySelectorAll<HTMLElement>(':scope > [data-pane]')) {
+							if (pane.checkVisibility()) return focusPane(pane)
+						}
+					},
+					onSome: focusStop
+				})
 			})
 		}
 		// At desktop widths closing a detail can leave both panes visible. No resize fires.
@@ -171,9 +168,10 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 			// A resize within a visible pane leaves focus where the user put it.
 			if (
 				Array.reduce(entries, false, (found, entry) => {
+					// A fold that hides the focused column, such as the list under a pushed detail, drops focus on the page: the column still showing takes it.
 					if (!entry.target.checkVisibility()) {
 						hidden.add(entry.target)
-						return found
+						return true
 					}
 					if (!hidden.delete(entry.target)) return found
 					const scroller = entry.target.querySelector('[data-scroll]')
@@ -187,11 +185,18 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 				restore()
 			}
 		})
-		// Removing a focused retry button can leave focus on the document without resizing a pane.
+		// Removing the focused control leaves focus on the document without resizing a pane: a row's answer takes its button, and a run opened in the detail, such as a Scope trace from its runs, replaces the link that opened it.
 		function focusOut(event: FocusEvent) {
-			if (event.target instanceof HTMLButtonElement && Predicate.isNull(event.relatedTarget)) {
-				restore({removed: event.target})
-			}
+			if (!(event.target instanceof HTMLElement) || Predicate.isNotNull(event.relatedTarget)) return
+			restore({
+				next: Option.match(
+					Option.fromNullishOr(
+						event.target instanceof HTMLButtonElement ? event.target.closest('[role="listitem"]') : undefined
+					),
+					{onNone: () => Option.none, onSome: rowAfter}
+				),
+				removed: event.target
+			})
 		}
 		for (const pane of node.querySelectorAll(':scope > [data-pane]')) resized.observe(pane)
 		node.addEventListener('scroll', scrolled, {capture: true, passive: true})

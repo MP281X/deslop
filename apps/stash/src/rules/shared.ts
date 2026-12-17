@@ -1,5 +1,7 @@
 import {Array, Function, HashSet, Option, Record, String, Struct, pipe} from 'effect'
 
+import {noneYetOf} from '@deslop/components/format'
+
 import {Lesson, Rule} from '#notes/contract.ts'
 import type {RuleChangeKind} from '#notes/contract.ts'
 
@@ -82,7 +84,7 @@ export function pageMarkdown(
 					)
 				)
 			),
-			...Array.match(page.rules, {onEmpty: () => ['No rules yet.'], onNonEmpty: () => []})
+			...Array.match(page.rules, {onEmpty: () => [`${noneYetOf('rules')}.`], onNonEmpty: () => []})
 		],
 		'\n\n'
 	)

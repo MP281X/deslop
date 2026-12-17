@@ -1,4 +1,4 @@
-import {Array, Option, Record, Schema, Stream, String, pipe} from 'effect'
+import {Array, Function, Option, Record, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -28,6 +28,8 @@ import {
 	dropped,
 	navigation,
 	parentOf,
+	queryOf,
+	queryParam,
 	rangeOf,
 	sourceTag,
 	tagOf
@@ -55,6 +57,7 @@ import {
 	tagRowId,
 	valueOf,
 	waitingNotes,
+	withoutRemoved,
 	writing
 } from '#home/screen.ts'
 import {matchText, savedMatches} from '#home/shared.ts'
@@ -79,12 +82,42 @@ import {
 
 type Step = Component.Step<Model, Message, never>
 
-// Sends a write; its note's row waits until the write fails or the note changes, and every other row stays usable.
+// Sends a write; its note's row waits until the write fails or the note changes, and every other row stays usable. A deleted save leaves at once, so the detail that showed it goes Back with it.
 function start($: Step, action: Action) {
+	const send = Command.map(Run.make({action}), answer => Message.Settled({action, ...answer}))
+	const leaving = Action.isAnyOf(['Remove'])(action) && Option.contains(articleOf($.model.route), action.id)
 	return Option.match(begin($.model, action), {
 		onNone: () => $.model,
-		onSome: next => $.set(next).run(Command.map(Run.make({action}), answer => Message.Settled({action, ...answer})))
+		onSome: next =>
+			leaving
+				? $.set(next).run(send, navigation.issue('back', $.model.route, parentOf($.model.route)))
+				: $.set(next).run(send)
 	})
+}
+
+// The route without its search's `q`, the only part typing changes.
+function withoutQuery(route: StashRoute) {
+	return StashRoute.match(route, {
+		Article: found => StashRoute.Article({params: found.params, search: {...found.search, q: Option.none()}}),
+		Home: found => StashRoute.Home({search: {...found.search, q: Option.none()}}),
+		NotFound: found => found,
+		Tag: found => StashRoute.Tag({params: found.params, search: {...found.search, q: Option.none()}})
+	})
+}
+
+// The address keeps the search typed as `q`, replacing its entry so typing never fills Back. It patches on every keystroke: the route it holds can lag one still on its way.
+function keepQuery(step: Step, route: StashRoute, text: string) {
+	if (StashRoute.isAnyOf(['NotFound'])(route)) return step
+	return step.run(
+		Command.asNoop(
+			Router.patchSearch(
+				StashRoute,
+				route,
+				{q: Option.getOrUndefined(Option.map(queryParam(text), Option.some))},
+				{history: 'replace', scroll: false}
+			)
+		)
+	)
 }
 
 const Screen = Component.define({
@@ -101,8 +134,11 @@ const Screen = Component.define({
 		const query = String.trim(model.search.text)
 		const searching = String.isNonEmpty(query)
 
-		const matches =
-			isSavedRead(model.notes) && searching ? AsyncResult.success(savedMatches(notes, query)) : model.search.result
+		// A save being deleted leaves the results with it, and comes back in its place if the delete fails.
+		const matches = withoutRemoved(
+			isSavedRead(model.notes) && searching ? AsyncResult.success(savedMatches(notes, query)) : model.search.result,
+			model.waiting
+		)
 		const tag = tagOf(model.route)
 		const shown = shownTag(model)
 		const notFound = StashRoute.isAnyOf(['NotFound'])(model.route)
@@ -151,8 +187,10 @@ const Screen = Component.define({
 							tags: Array.map(tagMatches(notes, query), previews)
 						})
 					: Option.none(),
-				// Every save, newest first.
+				// Every save, newest first, built only while its view shows.
 				rows: searching || view !== 'saves' ? [] : Array.map(notes, note => libraryRow(note, p.props.now)),
+				// Every save for the web, which lists them beside the tags in its sidebar; built only when its list draws.
+				saves: () => Array.map(notes, note => libraryRow(note, p.props.now)),
 				// Every tag over its newest pictures, the busiest first.
 				tags: searching || view !== 'tags' ? [] : Array.map(valueOf(model.tags), found => previews(found.name))
 			},
@@ -174,7 +212,6 @@ const Screen = Component.define({
 					)
 				)
 			),
-			openSearch: p.part((el, event: string) => el.on(event, Message.OpenSearch())),
 			openSource: p.part((el, event: string, id: NoteId, from: TagName) =>
 				el.on(event, Message.OpenSource({id, tag: from}))
 			),
@@ -205,7 +242,6 @@ const Screen = Component.define({
 					return undefined
 				})
 			),
-			searchOpen: model.searchOpen,
 			searchText: model.search.text,
 			selection: selection(p, {
 				back: Message.Back(),
@@ -220,6 +256,8 @@ const Screen = Component.define({
 			shownRead: shownRead(model),
 			signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
 			source: articleSearch(model),
+			// Every tag with its count of saves, the busiest first, for the web's sidebar.
+			tagItems: valueOf(model.tags),
 			thumbnail: (key: string) => keptFile(model.thumbnails, key),
 			toggleSource: p.part((el, event: string, key: string, id: NoteId) =>
 				el.on(event, Message.ToggleSource({id, key}))
@@ -241,8 +279,8 @@ const Screen = Component.define({
 		const readable = admitted || isSavedRead($.model.notes)
 		const query = String.trim($.model.search.text)
 		const tag = shownTag($.model)
-		// `/` opens the web's search over saved notes, and Escape goes Back while a tag or save is open.
-		const searchable = Array.isReadonlyArrayNonEmpty(valueOf($.model.notes)) && !$.model.searchOpen
+		// `/` opens the web's search over saved notes, or returns to it once open, such as after it found nothing; Escape goes Back while a tag or save is open.
+		const searchable = Array.isReadonlyArrayNonEmpty(valueOf($.model.notes))
 
 		return [
 			pageKeys<Message>({
@@ -364,7 +402,7 @@ const Screen = Component.define({
 			Option.contains(shownArticle($.model), input.id) ? $.evolve({article: input.result}) : $.model,
 		AskDelete: ($, input) => $.evolve({deleting: Option.some(input.id)}),
 		Back: back,
-		CloseSearch: $ => $.set({...changeSearch($.model, ''), searchOpen: false}),
+		CloseSearch: $ => keepQuery($.set(showing($.model, changeSearch($.model, ''))), $.model.route, ''),
 		ConfirmDelete: ($, input) =>
 			Option.contains($.model.deleting, input.id)
 				? start($.evolve({deleting: Option.none()}), Action.cases.Remove.make({id: input.id}))
@@ -393,11 +431,14 @@ const Screen = Component.define({
 		},
 		Open: ($, input) => {
 			if (Option.contains(tagOf($.model.route), input.tag)) return $.model
-			const route = StashRoute.Tag({params: {tag: input.tag}, search: {range: Option.some(rangeOf($.model.route))}})
+			const route = StashRoute.Tag({
+				params: {tag: input.tag},
+				search: {q: queryParam($.model.search.text), range: Option.some(rangeOf($.model.route))}
+			})
 			return $.run(navigation.issue('select', $.model.route, route))
 		},
 		OpenArticle: ($, input) => openArticle($, input.id),
-		OpenSearch: $ => $.evolve({searchOpen: true}).run(SearchField.focus),
+		OpenSearch: $ => $.run(SearchField.focus),
 		OpenSource: ($, input) => openArticle($, input.id, Option.some(input.tag)),
 		Page: ($, input) => {
 			if (!Option.contains(shownTag($.model), input.tag)) return $.model
@@ -406,9 +447,17 @@ const Screen = Component.define({
 		Refused: ($, input) => Option.match(input.refused, {onNone: () => $.model, onSome: refused => $.evolve({refused})}),
 		RetryPictures: $ => $.evolve({thumbnails: retryPictures($.model)}),
 		Route: ($, input) => {
+			// A search the address brings, through Back, Forward or a link, replaces the one typed; the address's echo of what was typed never does, since typing only replaces the address's `q`.
+			const brought = Option.getOrElse(queryOf(input.route), Function.constant(''))
+			const adopted =
+				// Typing changes only the address's `q`, so an address that differs in more came from elsewhere.
+				StashRoute.print(withoutQuery($.model.route)) !== StashRoute.print(withoutQuery(input.route)) &&
+				brought !== String.trim($.model.search.text)
+					? changeSearch($.model, brought)
+					: $.model
 			const next = $.set(
 				showing($.model, {
-					...$.model,
+					...adopted,
 					capturing: Option.none(),
 					duplicate: Option.filter($.model.duplicate, id => Option.contains(articleOf(input.route), id)),
 					returned: Option.filter(articleOf($.model.route), () =>
@@ -423,9 +472,11 @@ const Screen = Component.define({
 		SavedSignOut: ($, input) => $.evolve({savedSignOut: input.value}),
 		Search: ($, input) => {
 			if (input.revision !== $.model.search.revision) return $.model
-			return $.evolve({search: {...$.model.search, result: input.result}})
+			// What a search finds can open another tag beside it, whose rules are read afresh.
+			return $.set(showing($.model, {...$.model, search: {...$.model.search, result: input.result}}))
 		},
-		SearchText: ($, input) => $.set(changeSearch($.model, input.text)),
+		SearchText: ($, input) =>
+			keepQuery($.set(showing($.model, changeSearch($.model, input.text))), $.model.route, input.text),
 		Settled: settled,
 		// A switch of list leaves any search, and the detail it opens on follows the new list.
 		ShowAs: ($, input) => {
@@ -436,9 +487,7 @@ const Screen = Component.define({
 					view: input.view === 'tags' ? Option.some(input.view) : Option.none()
 				}
 			})
-			return $.set({...changeSearch($.model, ''), searchOpen: false}).run(
-				navigation.issue('change', $.model.route, home)
-			)
+			return $.set(showing($.model, changeSearch($.model, ''))).run(navigation.issue('change', $.model.route, home))
 		},
 		Tags: ($, input) => $.evolve({tags: input.result}),
 		Thumbnail: ($, input) => $.evolve({thumbnails: fetchedPicture($.model, input)}),
@@ -460,7 +509,11 @@ const Screen = Component.define({
 	}
 })
 
-export type StashScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {readonly toolbar: ToolbarOptions}
+export type StashScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {
+	// The account alone, for the web, whose sidebar holds the tags in place of the switch.
+	readonly account: ToolbarOptions
+	readonly toolbar: ToolbarOptions
+}
 
 const app = shellApp({
 	every: '1 minute',
@@ -475,23 +528,26 @@ export function StashApp<V extends View.Elements, R>(
 	elements: View.Vocabulary<V>,
 	view: (h: View.WithTags<never, unknown, V>, screen: StashScreen) => View.Content<never, R>
 ) {
-	return app(elements, (h, screen) =>
-		view(h, {
+	return app(elements, (h, screen) => {
+		const account = accountMenu({
+			account: screen.signOutAccount,
+			app: 'Stash',
+			pending: screen.pending || screen.accountSignOut.pending
+		})
+		const choose = signOutChoice(screen.toolbarChoose, screen.accountSignOut.pressWhen)
+		return view(h, {
 			...screen,
+			account: {actions: account, choose},
 			toolbar: {
 				actions: [
 					// The list's one switch names the list it opens: the tags from the saves, the saves from the tags.
 					screen.view === 'saves'
 						? Control.cases.Command.make({id: 'tags', label: 'Tags', symbol: Option.some('tag')})
 						: Control.cases.Command.make({id: 'saves', label: 'Saves', symbol: Option.some('list.bullet')}),
-					...accountMenu({
-						account: screen.signOutAccount,
-						app: 'Stash',
-						pending: screen.pending || screen.accountSignOut.pending
-					})
+					...account
 				],
-				choose: signOutChoice(screen.toolbarChoose, screen.accountSignOut.pressWhen)
+				choose
 			}
 		})
-	)
+	})
 }

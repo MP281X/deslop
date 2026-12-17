@@ -61,6 +61,10 @@ export class NotesError extends Schema.TaggedError<NotesError, {readonly brand: 
 	)
 }) {}
 
+// A photo over the upload limit, said once for the drop and the server alike.
+// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- A saved note's issue holds this exact text, and the screen matches it to show the reason.
+export const PHOTO_TOO_LARGE = 'The photo is larger than 20 MB.'
+
 // What a failed read can expect from asking again, decided where it failed: never a read again, once the AI is set up, or soon.
 export type Failure = typeof Failure.Type
 export const Failure = Schema.Literals(['Permanent', 'Unavailable', 'Transient'])

@@ -97,12 +97,16 @@ export type Shown = typeof Shown.Type
 export const Shown = Schema.TaggedUnion({Item: {item: Item}, Missing: {}, Nothing: {}, Read: {}})
 
 export function shownDetail(
-	screen: {readonly detail: Option.Option<Item>; readonly missing: boolean},
+	screen: {readonly detail: Option.Option<Item>; readonly list: readonly Item[]; readonly missing: boolean},
 	read: PaneRead
 ): Shown {
 	if (!PaneRead.is('Ready')(read)) return Shown.cases.Read.make({})
 	return Option.match(screen.detail, {
-		onNone: () => (screen.missing ? Shown.cases.Missing.make({}) : Shown.cases.Nothing.make({})),
+		// A list with rows always shows one, so no item beside it is a link a saved or stale copy cannot yet confirm: it waits rather than saying the list is empty.
+		onNone: () => {
+			if (screen.missing) return Shown.cases.Missing.make({})
+			return Array.isReadonlyArrayNonEmpty(screen.list) ? Shown.cases.Read.make({}) : Shown.cases.Nothing.make({})
+		},
 		onSome: item => Shown.cases.Item.make({item})
 	})
 }

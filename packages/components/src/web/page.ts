@@ -3,11 +3,24 @@ import {Effect, Layer, Predicate} from 'effect'
 import type {Component, Router, View} from 'effect/ui'
 import {BrowserHost, BrowserRouter, Html} from 'effect/ui/html'
 
+import {layerKeyboard} from './keyboard.ts'
+
 export type WebHost<M = never> = Html.H<M>
 export type WebVocabulary = View.Vocabulary<Html.Elements>
 
-// Shows the component `app` builds from the HTML elements in `root`.
+// Shows the component `app` builds from the HTML elements in `root`, with the palette and table keys every app shares.
 export function mountWeb<Name extends string, Props, Model, Msg, Events, R, V extends View.Elements, RP = never>(
+	app: (
+		elements: WebVocabulary
+	) => Component.Members<Name, Props, Model, Msg, Events, R, V, unknown> & BrowserHost.HtmlRoot<V>,
+	props: Component.PropsInput<Props, never, RP>,
+	root: HTMLElement
+) {
+	return Layer.merge(BrowserHost.mount(app(Html.vocabulary), props, root), layerKeyboard(root))
+}
+
+// Shows a page visitors open, such as the public profile: without the palette, which would list the private apps to them.
+export function mountPublicWeb<Name extends string, Props, Model, Msg, Events, R, V extends View.Elements, RP = never>(
 	app: (
 		elements: WebVocabulary
 	) => Component.Members<Name, Props, Model, Msg, Events, R, V, unknown> & BrowserHost.HtmlRoot<V>,

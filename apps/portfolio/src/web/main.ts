@@ -15,9 +15,9 @@ import {
 
 import {Command, Component, Head, Mount} from 'effect/ui'
 
-import '@deslop/components/web/fonts.css'
+import '@deslop/components/web/system.css'
 import '@deslop/components/web/portfolio.css'
-import {mountWeb} from '@deslop/components/web/page'
+import {mountPublicWeb} from '@deslop/components/web/page'
 import {addPageTelemetry, enableOfflineShell} from '@deslop/runtime/web/client'
 
 import {PortfolioRoute} from '#app'
@@ -136,7 +136,7 @@ Effect.gen(function* () {
 	if (PortfolioRoute.isAnyOf(['Cv'])(route)) {
 		const drawing = yield* Effect.promise(() => import('#cv/view.ts'))
 		return yield* Layer.launch(
-			mountWeb(
+			mountPublicWeb(
 				elements =>
 					Component.withElements(elements)({
 						message: Schema.Literal('Print'),
@@ -159,7 +159,7 @@ Effect.gen(function* () {
 		Effect.promise(() => import('#presence/view.ts')),
 		view =>
 			Layer.launch(
-				mountWeb(
+				mountPublicWeb(
 					elements =>
 						view.ProfilePage(
 							elements,

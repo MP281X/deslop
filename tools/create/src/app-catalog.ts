@@ -93,6 +93,13 @@ export const APP_TITLES = {${pipe(
 		Array.map(entry => `'${entry.app}': '${entry.title}'`),
 		Array.join(', ')
 	)}} as const satisfies Record<(typeof APP_NAMES)[number], string>
+
+// Each app's port: \`config.port\` in its manifest. On a host without a domain the apps share the host, one port each.
+export const APP_PORTS = {${pipe(
+		entries,
+		Array.map(entry => `'${entry.app}': ${entry.port}`),
+		Array.join(', ')
+	)}} as const satisfies Record<(typeof APP_NAMES)[number], number>
 `
 })
 

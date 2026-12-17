@@ -1,18 +1,17 @@
-import {Array, DateTime, Duration, Effect, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Option, Result, Schema, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
 import {clockIn, inZone, spanOf} from '@deslop/components/format'
-import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
+import {McpFragment, appOnly, appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 
 import {FlightsError, Mode} from './contract.ts'
 import type {FlightList} from './contract.ts'
-import {ITINERARY} from './mcp-app.ts'
+import {ITINERARY, itineraryFailed, itineraryView} from './mcp-app.ts'
 import {Flights} from './server.ts'
 import {arrived, cancelledOf, departureOf, gateAt, postOf, routeOf} from './shared.ts'
 
 import {comingOf, feederOf} from '#connections/shared.ts'
-import {itineraryReply} from '#home/web.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {changeWords, troubleOf} from '#itinerary/shared.ts'
 import {delayOf, landingDelayOf} from '#journey/shared.ts'
@@ -42,18 +41,30 @@ export const Summary = Schema.Struct({
 	)
 })
 
+const showItinerary = Tool.make('show_itinerary', {
+	description: 'Next departure and up to eight changed legs. The page shows all upcoming connections by day.',
+	failure: FlightsError,
+	parameters: Tool.EmptyParams,
+	success: Summary
+})
+	.annotate(Tool.Readonly, true)
+	.annotate(Tool.Strict, true)
+	.annotate(Tool.Meta, appView(ITINERARY))
+
 export const itineraryTools = Toolkit.make(
-	Tool.make('show_itinerary', {
-		description: 'Next departure and up to eight changed legs. The page shows all upcoming connections by day.',
+	showItinerary,
+	resultView(showItinerary, ITINERARY),
+	Tool.make('itinerary_summary', {
+		description: 'The itinerary summary read again, for the itinerary page once it hides the live legs.',
 		failure: FlightsError,
 		parameters: Tool.EmptyParams,
-		success: Summary
+		success: McpFragment
 	})
 		.annotate(Tool.Readonly, true)
 		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appView(ITINERARY)),
+		.annotate(Tool.Meta, appOnly(ITINERARY)),
 	Tool.make('itinerary_legs', {
-		description: 'Every coming leg by day, for the itinerary page.',
+		description: 'The itinerary summary with every coming leg by day, for the itinerary page.',
 		failure: FlightsError,
 		parameters: Tool.EmptyParams,
 		success: McpFragment
@@ -121,12 +132,23 @@ export function summaryOf(legs: readonly SummaryLeg[]) {
 export const itineraryToolHandlers = itineraryTools.toLayer(
 	Effect.gen(function* () {
 		const flights = yield* Flights
+		// Opening or hiding the live legs reads the flights again.
+		// A read that fails draws why with a retry, so the reader is never left with a bare error.
+		const view = Effect.fnUntraced(function* (options: {readonly expanded: boolean}) {
+			const read = yield* Effect.result(flights.list)
+			if (Result.isFailure(read)) {
+				return yield* renderMcp(h => itineraryFailed(h, {expanded: options.expanded, message: read.failure.message}))
+			}
+			const now = yield* DateTime.now
+			const summary = summaryOf(legsOf(read.success, now))
+			const board = options.expanded ? Option.some(itinerary(read.success, now, [])) : Option.none()
+			return yield* renderMcp(h => itineraryView(h, summary, board))
+		})
 		return itineraryTools.of({
-			itinerary_legs: Effect.fnUntraced(function* () {
-				const board = itinerary(yield* flights.list, yield* DateTime.now, [])
-				return yield* renderMcp(h => itineraryReply(h, board))
-			}),
-			show_itinerary: () => flights.list.pipe(Effect.zipWith(DateTime.now, legsOf), Effect.map(summaryOf))
+			itinerary_legs: () => view({expanded: true}),
+			itinerary_summary: () => view({expanded: false}),
+			show_itinerary: () => flights.list.pipe(Effect.zipWith(DateTime.now, legsOf), Effect.map(summaryOf)),
+			show_itinerary_view: input => renderMcp(h => itineraryView(h, input.result, Option.none()))
 		})
 	})
 )

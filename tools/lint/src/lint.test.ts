@@ -455,7 +455,9 @@ it.layer(NodeServices.layer, {concurrent: true})('deslop Oxlint plugin', testApi
 		Effect.fnUntraced(function* () {
 			const lines = reportedLines(
 				yield* lintSource({
-					'apps/scope/src/web/main.ts': `declare const span: {style(value: object): {style(value: object): unknown}}
+					'packages/components/src/web/line.ts': `import type {Html} from 'effect/ui/html'
+export type Host = Html.H<never>
+declare const span: {style(value: object): {style(value: object): unknown}}
 const row = {alignItems: 'center', display: 'flex'} as const
 const stack = {display: 'flex', flexDirection: 'column'} as const
 const tight = {...row, gap: '4px'} as const
@@ -464,6 +466,22 @@ export function size(width: number) { return span.style({...row, display: 'grid'
 export function column() { return span.style({...row, ...stack}) } // reported
 export function nested() { return span.style({...tight, ...stack}) } // reported
 export function chained() { return span.style(row).style(stack) } // reported`
+				}),
+				'app-styles'
+			)
+			assert.deepStrictEqual(lines.reported, lines.marked)
+		})
+	)
+	testApi.effect(
+		'reports an app view that names a class or sets a style through attrs or attr, as through class and style',
+		Effect.fnUntraced(function* () {
+			const lines = reportedLines(
+				yield* lintSource({
+					'apps/portfolio/src/cv/view.ts': `import type {WebHost} from '@deslop/components/web/page'
+export function grid(h: WebHost) { return h.div.attrs({'aria-hidden': 'true', class: 'cv-grid'}) } // reported
+export function tinted(h: WebHost) { return h.div.attrs({style: 'color: red'}) } // reported
+export function named(h: WebHost) { return h.div.attr('class', 'cv-grid') } // reported
+export function sized(h: WebHost) { return h.div.attrs({'aria-hidden': 'true', role: 'img'}).style({'--width': '4px'}) }`
 				}),
 				'app-styles'
 			)
@@ -1148,6 +1166,115 @@ export const sample = Effect.gen(function* () {
 			assert.include(fixed.sources[0] ?? '', "'Sessions.wrongSpan'")
 			assert.include(fixed.sources[0] ?? '', "'Sessions.wrongPipe'")
 			assert.deepStrictEqual(reportedLines(fixed, 'service-method-span').reported, [])
+		})
+	)
+	testApi.effect(
+		"reports an MCP view's own script and style, accepts the view drawn by its tool's _view, and leaves both unchanged under a second fix",
+		Effect.fnUntraced(function* () {
+			const declaration = `declare module '@deslop/runtime/server/mcp-app' {
+	export function layerMcpView(options: object): object
+}`
+			const old = Array.join(
+				[
+					"import {layerMcpView} from '@deslop/runtime/server/mcp-app'",
+					'export const keysResource = layerMcpView({',
+					"	name: 'AI keys',",
+					"	script: 'function render(result) { return result }', // reported",
+					"	style: '#out .ai-key{min-height:32px}', // reported",
+					"	tool: 'list_ai_keys',",
+					"	uri: 'ui://gateway/ai-keys'",
+					'})'
+				],
+				'\n'
+			)
+			const replacement = Array.join(
+				[
+					"import {layerMcpView} from '@deslop/runtime/server/mcp-app'",
+					"export const keysResource = layerMcpView({name: 'AI keys', tool: 'list_ai_keys', uri: 'ui://gateway/ai-keys'})"
+				],
+				'\n'
+			)
+			const name = 'apps/gateway/src/ai-proxy/mcp-app.ts'
+			const lines = reportedLines(yield* lintSource({[name]: old, 'mcp-app.d.ts': declaration}), 'mcp-view-primitives')
+			assert.isNotEmpty(lines.reported)
+			assert.deepStrictEqual(lines.reported, lines.marked)
+			const after = yield* lintSource({[name]: replacement, 'mcp-app.d.ts': declaration})
+			assert.deepStrictEqual(reportedLines(after, 'mcp-view-primitives').reported, [])
+			// Deleting the script would leave a view that calls a missing _view, so the rule has no fix: a fix run keeps the old form failing, and a second changes nothing.
+			for (const source of [old, replacement]) {
+				const first = yield* lintSource({[name]: source, 'mcp-app.d.ts': declaration}, ['--fix'])
+				const second = yield* lintSource({[name]: first.sources[0] ?? '', 'mcp-app.d.ts': declaration}, ['--fix'])
+				assert.deepStrictEqual(second.sources, first.sources)
+				assert.deepStrictEqual(
+					reportedLines(second, 'mcp-view-primitives').reported,
+					reportedLines(first, 'mcp-view-primitives').reported
+				)
+			}
+		})
+	)
+	testApi.effect(
+		"reports an app view's own elements, accepts the primitives that replace them, and leaves both unchanged under a second fix",
+		Effect.fnUntraced(function* () {
+			const declarations = {
+				'components.d.ts': `declare module '@deslop/components/web/page' {
+	export type WebHost = {
+		readonly div: {readonly children: (...nodes: readonly unknown[]) => object}
+		readonly id: (name: string) => string
+		readonly p: {readonly children: (text: string) => object}
+	}
+}
+declare module '@deslop/components/web/shell' {
+	export function Screen(h: object): {readonly children: (...nodes: readonly unknown[]) => object}
+	export function Shell(h: object, options: object): object
+}
+declare module '@deslop/components/web/feedback' {
+	export function Dialog(h: object, options: object): object
+}`
+			}
+			const old = Array.join(
+				[
+					"import {Dialog} from '@deslop/components/web/feedback'",
+					"import type {WebHost} from '@deslop/components/web/page'",
+					"import {Shell} from '@deslop/components/web/shell'",
+					'',
+					'export function page(h: WebHost, note: string) {',
+					'	const body = h.p.children(note) // reported',
+					"	return h.div.children(Shell(h, {app: 'trips'}), Dialog(h, {body, label: 'Failed'})) // reported",
+					'}',
+					''
+				],
+				'\n'
+			)
+			const replacement = Array.join(
+				[
+					"import {Dialog} from '@deslop/components/web/feedback'",
+					"import type {WebHost} from '@deslop/components/web/page'",
+					"import {Screen, Shell} from '@deslop/components/web/shell'",
+					'',
+					'export function page(h: WebHost, note: string) {',
+					"	return Screen(h).children(Shell(h, {app: 'trips'}), Dialog(h, {label: 'Failed', text: note}))",
+					'}',
+					''
+				],
+				'\n'
+			)
+			const name = 'apps/trips/src/workspace/web.ts'
+			const lines = reportedLines(yield* lintSource({[name]: old, ...declarations}), 'components-first')
+			assert.isNotEmpty(lines.reported)
+			assert.deepStrictEqual(lines.reported, lines.marked)
+			const after = yield* lintSource({[name]: replacement, ...declarations})
+			assert.deepStrictEqual(reportedLines(after, 'components-first').reported, [])
+			// Which primitive replaces an element depends on what it means, so the rule has no fix: a fix run keeps the old form failing, and a second changes nothing.
+			for (const source of [old, replacement]) {
+				const first = yield* lintSource({[name]: source, ...declarations}, ['--fix'])
+				const second = yield* lintSource({[name]: first.sources[0] ?? '', ...declarations}, ['--fix'])
+				assert.strictEqual(first.sources[0], source)
+				assert.deepStrictEqual(second.sources, first.sources)
+				assert.deepStrictEqual(
+					reportedLines(second, 'components-first').reported,
+					reportedLines(first, 'components-first').reported
+				)
+			}
 		})
 	)
 	testApi.effect(

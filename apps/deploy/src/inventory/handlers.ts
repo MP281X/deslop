@@ -2,11 +2,11 @@ import {Effect, Function, Option, Schema, Stream, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {appView} from '@deslop/runtime/server/mcp-app'
+import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 import {Origins} from '@deslop/runtime/server/origins'
 
 import {AppList, InventoryCursor, InventoryQuery, InventoryRpcs, InventoryWatch, ManagedApp} from './contract.ts'
-import {APPS} from './mcp-app.ts'
+import {APPS, appsView} from './mcp-app.ts'
 import {inventoryPage} from './page.ts'
 
 import {DeployError} from '#machine/contract.ts'
@@ -26,28 +26,28 @@ class PageInput extends InventoryQuery.extend<PageInput>('deploy/PageInput')({
 	processOffset: pipe(Schema.Natural, Schema.withDecodingDefaultTypeKey(Effect.succeed(0)))
 }) {}
 
-export const inventoryTools = Toolkit.make(
-	Tool.make('list_apps', {
-		description:
-			'Inspect the apps, jobs and owned HTTPS exposures on the machine Deploy runs on; app focuses on matching names and includes process trees with CPU and RAM totals for each subtree. Continue with nextCursor; processOffset pages a focused app’s tree, retaining ancestors of selected nodes.',
-		failure: DeployError,
-		parameters: PageInput,
-		success: AppList.mapFields(fields => ({
-			...fields,
-			apps: Schema.Array(
-				Schema.Struct({
-					...ManagedApp.fields,
-					nextProcessOffset: Schema.OptionFromOptionalKey(Schema.Natural),
-					processesOmitted: Schema.OptionFromOptionalKey(Schema.Natural)
-				})
-			),
-			nextCursor: Schema.OptionFromOptionalKey(InventoryCursor)
-		}))
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appView(APPS))
-)
+const listApps = Tool.make('list_apps', {
+	description:
+		'Inspect the apps, jobs and owned HTTPS exposures on the machine Deploy runs on; app focuses on matching names and includes process trees with CPU and RAM totals for each subtree. Continue with nextCursor; processOffset pages a focused app’s tree, retaining ancestors of selected nodes.',
+	failure: DeployError,
+	parameters: PageInput,
+	success: AppList.mapFields(fields => ({
+		...fields,
+		apps: Schema.Array(
+			Schema.Struct({
+				...ManagedApp.fields,
+				nextProcessOffset: Schema.OptionFromOptionalKey(Schema.Natural),
+				processesOmitted: Schema.OptionFromOptionalKey(Schema.Natural)
+			})
+		),
+		nextCursor: Schema.OptionFromOptionalKey(InventoryCursor)
+	}))
+})
+	.annotate(Tool.Readonly, true)
+	.annotate(Tool.Strict, true)
+	.annotate(Tool.Meta, appView(APPS))
+
+export const inventoryTools = Toolkit.make(listApps, resultView(listApps, APPS))
 
 export const inventoryToolHandlers = inventoryTools.toLayer(
 	Effect.gen(function* () {
@@ -56,7 +56,8 @@ export const inventoryToolHandlers = inventoryTools.toLayer(
 			// One page of the list: the apps, jobs and exposures after the cursor, focused on the matching app when one is named.
 			list_apps: Effect.fnUntraced(function* (input) {
 				return inventoryPage(yield* machine.snapshot, input, {includeProcesses: false})
-			})
+			}),
+			list_apps_view: input => renderMcp(h => appsView(h, input.result))
 		})
 	})
 )

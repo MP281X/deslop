@@ -4,10 +4,14 @@ import {Mount} from 'effect/ui'
 import {HtmlSubscription} from 'effect/ui/html'
 import {ListNavigation} from 'effect/ui/kit'
 
-import {watch} from './layout.ts'
+import {observeByFrame, watch} from './layout.ts'
 
 // What the arrows walk: the menu's items.
 const MENU_STOPS = '[data-menu-item]:not(:disabled)'
+// A table's row.
+const ROW_ITEM = '[role="listitem"]'
+// The link of the row whose item the detail shows.
+const OPEN_ROW = '[data-row-link][aria-current="true"]'
 
 // The focused item's index, or -1, and the index an arrow key moves focus to from it.
 function arrowed(key: string, items: readonly HTMLElement[], orientation: ListNavigation.Orientation) {
@@ -74,6 +78,12 @@ export const NavigateMenu = Mount.makeStream(
 					unhold()
 					return
 				}
+				// A menu already drawn in place, such as the sidebar in its own column, opens no drawer over itself: its trigger moves focus into it.
+				if (node.checkVisibility()) {
+					event.preventDefault()
+					node.querySelector<HTMLElement>(MENU_STOPS)?.focus()
+					return
+				}
 				unhold()
 				MutableRef.set(release, HtmlSubscription.holdModal(node))
 				// Handle activation before the host's document listener can disable the chosen item.
@@ -115,10 +125,54 @@ export const NavigateMenu = Mount.makeStream(
 
 type FocusedField = {field: HTMLInputElement; form: HTMLFormElement}
 
-// Capture the opener before the browser closes its popover and moves focus into the dialog.
+// Where focus goes once a row's own control, or a dialog it opened, takes the row away: the row itself while it stays; for the open row, the row the app opens in its place, so focus and the open row agree; else the row now standing where it stood, else the one above it. Read the rows when the control is pressed; resolve after the answer redraws them.
+export function rowAfter(row: Element) {
+	const pane = row.closest('[data-pane]')
+	const rows = Array.fromIterable(pane?.querySelectorAll(ROW_ITEM) ?? [])
+	const open = Predicate.isNotNull(row.querySelector(OPEN_ROW))
+	const at = pipe(
+		rows,
+		Array.findFirstIndex(found => found === row),
+		Option.getOrElse(Function.constant(0))
+	)
+	const around = pipe(rows, Array.take(at), Array.reverse, Array.prependAll(Array.drop(rows, Number.increment(at))))
+	return () =>
+		pipe(
+			row.isConnected || !open ? Option.none() : Option.fromNullishOr(pane?.querySelector<HTMLElement>(OPEN_ROW)),
+			Option.filter(found => found.checkVisibility()),
+			Option.orElse(() =>
+				pipe(
+					row.isConnected ? [row] : around,
+					Array.findFirst(found => found.isConnected && found.checkVisibility()),
+					Option.flatMapNullishOr(found => found.querySelector<HTMLElement>('[data-row-link]'))
+				)
+			)
+		)
+}
+
+// What a dialog's opener stands among, read as the dialog opens: the columns around it and the row it acts on, which the answer can take away before the dialog closes.
+function opened(opener: HTMLElement) {
+	const columns = opener.closest('[data-pane]')?.parentElement
+	const acted = opener.closest(ROW_ITEM) ?? columns?.querySelector('a[aria-current="true"]')?.closest(ROW_ITEM)
+	return {
+		next: Predicate.isNullish(acted) ? Function.constant(Option.none<HTMLElement>()) : rowAfter(acted),
+		opener,
+		panes: Array.fromIterable(columns?.querySelectorAll<HTMLElement>(':scope > [data-pane]') ?? [])
+	}
+}
+
+// On a dialog: capture its opener before the browser moves focus into it, and on its answer give focus back, or to the row in the opener's place.
 export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {args: {}}, (node: HTMLElement) =>
 	watch<never>(() => {
-		const openers = new WeakMap<HTMLDialogElement, HTMLElement>()
+		// What opened each dialog and what it stood among, such as a row a delete removes at once.
+		const openers = new WeakMap<
+			HTMLDialogElement,
+			{
+				readonly next: () => Option.Option<HTMLElement>
+				readonly opener: HTMLElement
+				readonly panes: readonly HTMLElement[]
+			}
+		>()
 		const focusedField = MutableRef.make(Option.none<FocusedField>())
 		function rememberField(event: FocusEvent) {
 			const field: Event['target'] = event.target
@@ -152,24 +206,38 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 				)
 				Option.match(Option.exists(active, element => element === node.ownerDocument.body) ? replacement : focused, {
 					onNone: Function.constVoid,
-					onSome: element => openers.set(dialog, element)
+					onSome: element => openers.set(dialog, opened(element))
 				})
 				return
 			}
-			const opener = openers.get(dialog)
+			const asked = openers.get(dialog)
 			openers.delete(dialog)
-			if (Predicate.isUndefined(opener)) return
+			if (Predicate.isUndefined(asked)) return
 			requestAnimationFrame(() => {
-				if (opener.isConnected && document.activeElement === document.body) {
-					opener.focus({preventScroll: true})
+				// Focus left on the closed dialog's own button is as lost as focus on the page.
+				if (document.activeElement !== document.body && !dialog.contains(document.activeElement)) return
+				if (asked.opener.isConnected) return asked.opener.focus({preventScroll: true})
+				// Focus stays in the column still showing: on the row that took the acted row's place, else its open row, else its first row, else its title.
+				const following = Option.getOrUndefined(asked.next())
+				if (Predicate.isNotUndefined(following)) return following.focus({preventScroll: true})
+				for (const pane of asked.panes) {
+					if (pane.checkVisibility()) {
+						return (
+							pane.querySelector<HTMLElement>('a[aria-current="true"]') ??
+							pane.querySelector<HTMLElement>('[data-scroll] :is(a[href], button:enabled)') ??
+							pane.querySelector<HTMLElement>('header > h1[tabindex]')
+						)?.focus({preventScroll: true})
+					}
 				}
 			})
 		}
+		// The field that last had focus is the page's, outside the dialog.
+		const page = node.ownerDocument
 		node.addEventListener('beforetoggle', beforeToggle, true)
-		node.addEventListener('focusin', rememberField)
+		page.addEventListener('focusin', rememberField)
 		return () => {
 			node.removeEventListener('beforetoggle', beforeToggle, true)
-			node.removeEventListener('focusin', rememberField)
+			page.removeEventListener('focusin', rememberField)
 		}
 	})
 )
@@ -178,9 +246,7 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 export const RoveRows = Mount.makeStream('RoveSplitRows', {args: {}}, (node: HTMLElement) =>
 	watch<never>(() => {
 		function items() {
-			return Array.fromIterable(
-				node.querySelectorAll<HTMLElement>(':scope > [role="listitem"] > :is(a[href], button):not(.split-button)')
-			)
+			return Array.fromIterable(node.querySelectorAll<HTMLElement>(':scope > [role="listitem"] [data-row-link]'))
 		}
 		function settle() {
 			const all = items()
@@ -203,28 +269,12 @@ export const RoveRows = Mount.makeStream('RoveSplitRows', {args: {}}, (node: HTM
 			all[move.next]?.focus()
 			settle()
 		}
-		const frame = MutableRef.make(Option.none<number>())
-		const observer = new MutationObserver(() => {
-			if (Option.isSome(MutableRef.get(frame))) return
-			MutableRef.set(
-				frame,
-				Option.some(
-					requestAnimationFrame(() => {
-						MutableRef.set(frame, Option.none())
-						settle()
-					})
-				)
-			)
-		})
+		const observer = observeByFrame(settle)
 		observer.observe(node, {attributeFilter: ['aria-current', 'aria-pressed'], childList: true, subtree: true})
 		node.addEventListener('keydown', onKeyDown)
 		node.addEventListener('focusin', settle)
 		settle()
 		return () => {
-			Option.match(MutableRef.get(frame), {
-				onNone: Function.constVoid,
-				onSome: pending => cancelAnimationFrame(pending)
-			})
 			observer.disconnect()
 			node.removeEventListener('keydown', onKeyDown)
 			node.removeEventListener('focusin', settle)

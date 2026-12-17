@@ -12,9 +12,24 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {GatewayRoute} from '#reads'
 
-import {homeOf, requestBoard, sectionOfRoute, sections, sessionBars, totalOf} from './screen.ts'
+import {
+	Pane,
+	activitySession,
+	closeOpened,
+	closeRoute,
+	homeOf,
+	openPane,
+	openRoute,
+	paneOfRoute,
+	requestBoard,
+	sectionOfRoute,
+	sections,
+	sessionBars,
+	totalOf
+} from './screen.ts'
 
 import {Writes} from '#identity/screen.ts'
+import {Admission, AdmissionTarget} from '#people/screen.ts'
 import {endable} from '#sessions/screen.ts'
 
 const HOUR = 3_600_000
@@ -59,6 +74,7 @@ function modelOf(sessions: readonly ListedSession[], requests: AsyncResult.Async
 	return {
 		account: AsyncResult.success(Option.some(viewer)),
 		admission: Option.none(),
+		answered: [],
 		asking: Option.none(),
 		endFailed: Option.none(),
 		endPending: HashSet.empty(),
@@ -312,4 +328,100 @@ it('only reports a chart for the expanded session with recorded activity', () =>
 	assert.isTrue(Option.isNone(home(Option.none()).activity))
 	assert.isFalse(Option.getOrThrow(home(Option.some(mac.id)).activity).chart)
 	assert.isTrue(Option.getOrThrow(home(Option.some(phone.id)).activity).chart)
+})
+
+it('draws the activity of the session open beside the list, and an expanded one first', () => {
+	const model = modelOf([phone, mac], AsyncResult.success([sent('phone', 12, 4, 1)]))
+	const open = GatewayRoute.Home({search: {session: Option.some(phone.id)}})
+	assert.deepStrictEqual(activitySession({...model, route: open}), Option.some(phone.id))
+	assert.isTrue(Option.getOrThrow(homeOf({...model, route: open}, now, Option.some(viewer)).activity).chart)
+	assert.deepStrictEqual(activitySession({...model, expanded: Option.some(mac.id), route: open}), Option.some(mac.id))
+	const person = GatewayRoute.Home({search: {person: Option.some(UserId.make('github:2'))}})
+	assert.isTrue(Option.isNone(activitySession({...model, route: person})))
+})
+
+it('opens an item beside the list it was chosen from, and closes back to that list', () => {
+	const landing = GatewayRoute.Home({search: {}})
+	const waiting = Pane.cases.Person.make({id: UserId.make('github:2')})
+	const fromLanding = openRoute(landing, waiting, {admin: true})
+	assert.strictEqual(GatewayRoute.print(fromLanding), '/?person=github%3A2&section=sessions')
+	assert.strictEqual(sectionOfRoute(fromLanding, {admin: true}), 'sessions')
+	assert.strictEqual(GatewayRoute.print(closeRoute(fromLanding, {admin: true})), '/')
+	const people = GatewayRoute.Home({search: {section: Option.some('people')}})
+	const fromPeople = openRoute(people, waiting, {admin: true})
+	assert.strictEqual(GatewayRoute.print(fromPeople), '/?person=github%3A2&section=people')
+	assert.strictEqual(GatewayRoute.print(closeRoute(fromPeople, {admin: true})), '/?section=people')
+	const linked = GatewayRoute.Home({search: {key: Option.some('openai')}})
+	assert.strictEqual(GatewayRoute.print(closeRoute(linked, {admin: false})), '/?section=keys')
+	const personLink = GatewayRoute.Home({search: {person: Option.some(UserId.make('github:2'))}})
+	assert.strictEqual(GatewayRoute.print(closeRoute(personLink, {admin: true})), '/?section=people')
+	assert.strictEqual(GatewayRoute.print(closeRoute(personLink, {admin: false})), '/')
+	const key = openRoute(fromPeople, Pane.cases.Key.make({provider: 'openai'}), {admin: true})
+	assert.deepStrictEqual(paneOfRoute(key), Option.some(Pane.cases.Key.make({provider: 'openai'})))
+	assert.strictEqual(
+		GatewayRoute.print(openRoute(landing, Pane.cases.Session.make({id: mac.id}), {admin: true})),
+		'/?session=mac'
+	)
+	assert.strictEqual(sectionOfRoute(Option.getOrThrow(GatewayRoute.parse('/?key=openai')), {admin: false}), 'keys')
+})
+
+it('takes a session whose end is on its way off the board at once', () => {
+	const model = {...modelOf([phone, mac], AsyncResult.success([])), endPending: HashSet.make(mac.id)}
+	const board = Option.getOrThrow(requestBoard(model, now, Option.some(viewer), '24h'))
+	assert.deepStrictEqual(Array.map(board.rows, Struct.get('id')), [phone.id])
+})
+
+it('closes the open detail when a write takes its item off the list, and leaves another open item alone', () => {
+	const open = GatewayRoute.Home({search: {session: Option.some(mac.id)}})
+	assert.strictEqual(closeOpened(open, Pane.cases.Session.make({id: mac.id}), {admin: false}).length, 1)
+	assert.strictEqual(closeOpened(open, Pane.cases.Session.make({id: phone.id}), {admin: false}).length, 0)
+	assert.strictEqual(
+		closeOpened(GatewayRoute.Home({search: {}}), Pane.cases.Session.make({id: mac.id}), {admin: false}).length,
+		0
+	)
+})
+
+it('closes the open item with its row as a write takes it off the list, before the route follows', () => {
+	const person = UserId.make('github:2')
+	const base = modelOf([phone, mac], AsyncResult.success([]))
+	const onSession = {...base, route: GatewayRoute.Home({search: {session: Option.some(mac.id)}})}
+	const onPerson = {...base, route: GatewayRoute.Home({search: {person: Option.some(person)}})}
+	const deny = AdmissionTarget.make({act: 'deny', id: person})
+	assert.deepStrictEqual(
+		[
+			openPane(onSession),
+			openPane({...onSession, endPending: HashSet.make(mac.id)}),
+			openPane({...onSession, endPending: HashSet.make(phone.id)}),
+			openPane({...onPerson, admission: Option.some(Admission.sent(deny))}),
+			openPane({...onPerson, answered: [AdmissionTarget.make({act: 'remove', id: person})]}),
+			openPane({
+				...onPerson,
+				admission: Option.some(Admission.sent(AdmissionTarget.make({act: 'approve', id: person})))
+			}),
+			openPane({...onPerson, admission: Option.some(Admission.settled(Admission.sent(deny), Option.some('Refused')))})
+		],
+		[
+			Option.some(Pane.cases.Session.make({id: mac.id})),
+			Option.none(),
+			Option.some(Pane.cases.Session.make({id: mac.id})),
+			Option.none(),
+			Option.none(),
+			Option.some(Pane.cases.Person.make({id: person})),
+			Option.some(Pane.cases.Person.make({id: person}))
+		]
+	)
+})
+
+it('says the requests could not refresh for a session open beside the list as for one expanded in place', () => {
+	const stale = AsyncResult.failure(
+		Cause.fail(AuthError.make({message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})})),
+		{previousSuccess: Option.some(AsyncResult.success([sent('phone', 1, 25, 0)]))}
+	)
+	const open = GatewayRoute.Home({search: {session: Option.some(phone.id)}})
+	const home = homeOf(
+		{...modelOf([phone], AsyncResult.success([])), requests: stale, route: open},
+		now,
+		Option.some(viewer)
+	)
+	assert.deepStrictEqual(home.stale, Option.some('Couldn’t refresh requests'))
 })

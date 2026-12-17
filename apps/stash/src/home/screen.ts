@@ -4,6 +4,7 @@ import {
 	DateTime,
 	Equal,
 	Function,
+	HashSet,
 	Iterable,
 	Number,
 	Option,
@@ -30,7 +31,7 @@ import {blockingFailure, isDropped} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
-import {Action, LoadPicture, Refused, StashRoute, problemText, sourceTag, tagOf} from '#reads'
+import {Action, LoadPicture, Refused, StashRoute, problemText, queryOf, sourceTag, tagOf} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
 
@@ -76,6 +77,8 @@ export const Thumbnail = Schema.Union([Schema.Literal('failed'), Schema.Struct({
 export class Waiting extends Schema.Class<Waiting, {readonly brand: unique symbol}>('stash/Waiting')({
 	before: Schema.Option(NoteItem.json),
 	id: NoteId,
+	// A delete takes its note out of the list as it is asked, and puts it back where it stood only if the write fails.
+	removal: Schema.Boolean,
 	settled: Schema.Boolean
 }) {}
 
@@ -83,7 +86,7 @@ export class Waiting extends Schema.Class<Waiting, {readonly brand: unique symbo
 export type HomeView = typeof HomeView.Type
 export const HomeView = Schema.Literals(['saves', 'tags'])
 
-// What the screen keeps: the reads, the search typed and whether the web shows its field, the pictures kept on the device, the saves the share extension could not hand over, the writes in flight, how many writes ended and how the last one did, and what the last failed action said.
+// What the screen keeps: the reads, the search typed, the pictures kept on the device, the saves the share extension could not hand over, the writes in flight, how many writes ended and how the last one did, and what the last failed action said.
 export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- an effect/ui Model, whose evolve updates drop a class prototype
 export const Model = Schema.Struct({
@@ -106,8 +109,6 @@ export const Model = Schema.Struct({
 	route: StashRoute,
 	savedSignOut: Schema.Boolean,
 	search: Schema.Struct({result: ReadNotes, revision: Schema.Int, text: Schema.String}),
-	// The web's search field, hidden until `/` opens it.
-	searchOpen: Schema.Boolean,
 	tags: ReadTags,
 	// The rows' pictures this device keeps, by their picture's key, as local files: the iPhone draws them offline and never sends its session to fetch them while drawing.
 	thumbnails: Schema.Record(Schema.String, Thumbnail),
@@ -180,8 +181,8 @@ export function initialModel(route: StashRoute): Model {
 		returned: Option.none(),
 		route,
 		savedSignOut: false,
-		search: {result: AsyncResult.initial(), revision: 0, text: ''},
-		searchOpen: false,
+		// A reload or a link keeps the search its address carries.
+		search: {result: AsyncResult.initial(), revision: 0, text: Option.getOrElse(queryOf(route), Function.constant(''))},
 		tags: AsyncResult.initial(),
 		thumbnails: {},
 		waiting: [],
@@ -222,22 +223,42 @@ function changed(waiting: Waiting, notes: readonly NoteItem[]) {
 	})
 }
 
-// A write sent: its note's row waits from now. A second write on a note already waiting is not sent.
+// The notes as listed or found, without those a delete is still taking away.
+export function withoutRemoved(notes: Model['notes'], waiting: readonly Waiting[]) {
+	const removed = HashSet.fromIterable(
+		Array.filterMap(waiting, found => (found.removal ? Result.succeed(found.id) : Result.failVoid))
+	)
+	if (HashSet.size(removed) === 0) return notes
+	return AsyncResult.map(
+		notes,
+		Array.filter(note => !HashSet.has(removed, note.id))
+	)
+}
+
+// A write sent: its note's row waits from now, and a deleted note leaves the list at once. A second write on a note already waiting is not sent.
 export function begin(model: Model, action: Action) {
 	const capturing = Action.isAnyOf(['Capture'])(action) ? Option.some(action.id) : model.capturing
 	return Option.match(writtenNote(action), {
 		onNone: () => Option.some(model),
-		onSome: id =>
-			Array.some(model.waiting, found => found.id === id)
-				? Option.none<Model>()
-				: Option.some({
-						...model,
-						capturing,
-						waiting: [
-							...model.waiting,
-							Waiting.make({before: Array.findFirst(valueOf(model.notes), note => note.id === id), id, settled: false})
-						]
-					} satisfies Model)
+		onSome: id => {
+			if (Array.some(model.waiting, found => found.id === id)) return Option.none<Model>()
+			const waiting = [
+				...model.waiting,
+				Waiting.make({
+					before: Array.findFirst(valueOf(model.notes), note => note.id === id),
+					id,
+					removal: Action.isAnyOf(['Remove'])(action),
+					settled: false
+				})
+			]
+			return Option.some({
+				...model,
+				capturing,
+				deleting: Option.filter(model.deleting, asked => asked !== id),
+				notes: withoutRemoved(model.notes, waiting),
+				waiting
+			} satisfies Model)
+		}
 	})
 }
 
@@ -248,20 +269,42 @@ export function settle(model: Model, action: Action, problem: Option.Option<stri
 	const feedback = Option.isSome(problem) ? 'error' : 'success'
 	// A deleted share leaves its row only once its file is gone, so a failed delete keeps it listed.
 	const gone = Action.isAnyOf(['Discard'])(action) && Option.isNone(problem) ? Option.some(action.id) : Option.none()
+	const failed = Array.findFirst(
+		model.waiting,
+		found => found.removal && Option.isSome(problem) && Option.contains(id, found.id)
+	)
 	return {
 		...model,
+		// A failed delete puts its note back in the place the list orders it by, newest first.
+		notes: pipe(
+			failed,
+			Option.flatMap(Struct.get('before')),
+			Option.match({
+				onNone: () => model.notes,
+				onSome: note =>
+					AsyncResult.map(model.notes, listed =>
+						Array.some(listed, found => found.id === note.id)
+							? listed
+							: Array.sort(
+									[...listed, note],
+									Order.flip(Order.mapInput(DateTime.Order, (found: NoteItem) => found.createdAt))
+								)
+					)
+			})
+		),
 		problem: Option.orElse(problem, () => model.problem),
 		refused: Array.filter(model.refused, share => !Option.contains(gone, share.id)),
 		waiting: Array.filterMap(model.waiting, found => {
 			if (!Option.contains(id, found.id)) return Result.succeed(found)
+			// A delete already took its note out of the shown list, so only a landed list that omits it ends the wait; until then a late list cannot bring it back.
 			if (
 				Option.isSome(problem) ||
 				Action.isAnyOf(['Capture', 'Retry'])(action) ||
-				changed(found, valueOf(model.notes))
+				(!found.removal && changed(found, valueOf(model.notes)))
 			) {
 				return Result.failVoid
 			}
-			return Result.succeed(Waiting.make({before: found.before, id: found.id, settled: true}))
+			return Result.succeed(Waiting.make({before: found.before, id: found.id, removal: found.removal, settled: true}))
 		}),
 		writes: isWrite ? {count: Number.increment(model.writes.count), feedback} : model.writes
 	} satisfies Model
@@ -292,9 +335,10 @@ export function fetchedPicture(model: Model, input: Extract<Message, {_tag: 'Thu
 	return {...model.thumbnails, [input.key]: result}
 }
 
-// New notes arrived: a row whose write was answered stops waiting once its note changed.
+// New notes arrived: a row whose write was answered stops waiting once its note changed, and a note being deleted stays out of the list.
 export function landed(model: Model, notes: Model['notes']) {
 	const listed = Option.getOrElse(AsyncResult.value(notes), Array.empty<NoteItem>)
+	const waiting = Array.filter(model.waiting, found => !found.settled || !changed(found, listed))
 	return {
 		...model,
 		deleting: Option.filter(model.deleting, id =>
@@ -306,10 +350,10 @@ export function landed(model: Model, notes: Model['notes']) {
 					Array.some(valueOf(model.notes), prior => prior.id === id && prior.status === note.status)
 			)
 		),
-		notes,
+		notes: withoutRemoved(notes, waiting),
 		thumbnails:
 			AsyncResult.isSuccess(notes) && !AsyncResult.isSuccess(model.notes) ? retryPictures(model) : model.thumbnails,
-		waiting: Array.filter(model.waiting, found => !found.settled || !changed(found, listed))
+		waiting
 	} satisfies Model
 }
 
@@ -323,8 +367,8 @@ export function writing(model: Model) {
 	return Array.some(model.waiting, found => !found.settled)
 }
 
-// Source marks are bundled. Never send a saved URL to an icon service.
-function sourceMark(link: Option.Option<string>, options: {readonly photo: boolean}) {
+// Source marks are bundled. Never send a saved URL to an icon service. The notes view names a save's source with the same words.
+export function sourceMark(link: Option.Option<string>, options: {readonly photo: boolean}) {
 	return Option.match(link, {
 		onNone: () => ({
 			label: options.photo ? 'Photo' : 'Note',

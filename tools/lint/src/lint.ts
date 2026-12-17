@@ -101,9 +101,9 @@ export const lint: OxlintConfig & {
 		{
 			files: [
 				'**/apps/*/src/app.ts',
-				'**/apps/*/src/*/{screen,view}.ts',
+				'**/apps/*/src/*/{mcp,mcp-app,screen,view}.ts',
 				'**/tools/create/app/template/src/app.ts',
-				'**/tools/create/app/template/src/*/{screen,view}.ts'
+				'**/tools/create/app/template/src/*/{mcp,mcp-app,screen,view}.ts'
 			],
 			rules: {
 				'eslint/no-restricted-globals': [

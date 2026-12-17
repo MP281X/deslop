@@ -47,7 +47,8 @@ export function select(search: Search, selection: Selection, pane: Option.Option
 		operation: Option.some(selection.operation.name),
 		pane: Option.some(pane),
 		range: search.range,
-		side: Option.some(selection.operation.runtime),
+		// A runtime Scope could not tell is no side, so the address never says `side=unknown`.
+		side: Option.liftPredicate(selection.operation.runtime, runtime => runtime !== 'unknown'),
 		source: Option.some(selection.operation.app),
 		span: selection.spanId,
 		trace: selection.traceId,
@@ -136,7 +137,12 @@ export type ActiveOperation = {
 export function selectionOf(overview: Option.Option<ListOverview>, search: Search, opened: Option.Option<AppName>) {
 	const requested = search.trace
 	const selection = Option.map(
-		Option.all({app: Option.orElse(search.source, () => opened), name: search.operation, runtime: search.side}),
+		Option.all({
+			app: Option.orElse(search.source, () => opened),
+			name: search.operation,
+			// An address without a side names an operation whose runtime Scope could not tell.
+			runtime: Option.orElse(search.side, () => Option.some('unknown' as const))
+		}),
 		key => ({operation: OperationKey.of(key), spanId: search.span, traceId: search.trace}) satisfies Selection
 	)
 	const source = pipe(

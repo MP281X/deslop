@@ -11,7 +11,7 @@ Use the smallest example from the user's work that makes the decision clear. Kee
 
 - **Code.** Show the proposed edit and current code in copyable blocks. Include the call site when judging an abstraction.
 - **Behavior.** Show the trigger and result. For “has this happened?”, link the actual change or say you found none. Distinguish simulations and risks from observed failures.
-- **Measurements.** Compare the same input under the same conditions. Give units and any limitation that changes the conclusion.
+- **Measurements.** Compare the same input under the same conditions. Give units and any limitation that changes the conclusion. For web speed, keep the old builds with `node agents/skills/visuals/references/vitals.js --keep <dir>`, build the change, then run `node agents/skills/visuals/references/vitals.js --before <dir> [--viewport 382x678]`: it alternates both builds on each app's [journey](references/vitals-journeys.js) and prints INP, CLS and time to result at p75.
 - **UI.** Use a compact HTML prototype for a proposal and real captures for implementation proof.
 
 ## Design
@@ -54,5 +54,6 @@ Flag missing proof.
 Use safe data. Inspect the whole capture for private information. Use the [worker publishing commands](../worker/SKILL.md#screenshots-and-video) for hosted proof.
 
 - **Web:** for each recording, match the running entry to its local artifact or commit. Pass the bundle from `node agents/skills/visuals/references/run.js journey <artifact-or-commit>` plus `play([...steps])`. Give each step a safe `label`; use `see` on the action for newly visible text. A separate `see` only checks presence. Mark changes with `add`, `chg` and `del` selectors. See [step syntax](references/journey-step.js).
+- **MCP views:** after `vp run build`, `node agents/skills/visuals/references/mcp-views.js <out-dir> [app ...] [--clip <app>/<tool>]` serves every app's views from its built server on scratch data inside a T3-like host, captures each light and dark at 380 and 760 px, and records one view following a live theme and width change. Its report lists any view that drew a failure.
 - **Cut:** write `{out, before: {video, startedAt, result}, after: {…}}` and run `node agents/skills/visuals/references/run.js cut <file.json>`. The cut puts After on the left and Before on the right with no text drawn in; caption it “After · Before” in the PR. It prints full commit IDs or SHA-256 digests for the PR/MR’s provenance line. Omit `before` for head only. For stills and clip posters: `node agents/skills/visuals/references/run.js crop <video> <sec> <x,y,w,h> <viewportW> <out.png>`.
 - **Chat:** show the cut as a [clip](references/duo.md) on a poster cropped from its end state, then its steps as numbered rows of stills from the same run. Play it before sharing.

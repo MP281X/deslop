@@ -1,0 +1,564 @@
+/* Controls: 32 px, square, told apart by fill and weight rather than borders. The primary action alone is filled in the ink. */
+.ui-button,
+.ui-icon-button {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	box-sizing: border-box;
+	height: var(--control);
+	padding: 0 12px;
+	border: 0;
+	background: var(--press);
+	color: var(--fg);
+	font: 500 12px/16px var(--font);
+	text-decoration: none;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.ui-button[data-variant='primary'] {
+	background: var(--ink);
+	color: var(--panel);
+}
+
+.ui-button[data-variant='ghost'] {
+	background: none;
+}
+
+.ui-button[data-variant='danger'] {
+	color: var(--error);
+}
+
+.ui-icon-button {
+	width: var(--control);
+	padding: 0;
+	background: none;
+	color: var(--muted);
+}
+
+.ui-icon-button[data-danger] {
+	color: var(--error);
+}
+
+.ui-icon-button:is([aria-expanded='true'], [aria-pressed='true']) {
+	background: var(--press);
+	color: var(--fg);
+}
+
+@media (hover: hover) {
+	.ui-button:hover:not(:disabled, [aria-disabled='true']) {
+		background: color-mix(in srgb, var(--ink) 14%, transparent);
+	}
+	.ui-button[data-variant='primary']:hover:not(:disabled, [aria-disabled='true']) {
+		background: var(--fg);
+	}
+	.ui-icon-button:hover:not(:disabled, [aria-disabled='true']),
+	.ui-button[data-variant='ghost']:hover:not(:disabled, [aria-disabled='true']) {
+		background: var(--fill);
+		color: var(--fg);
+	}
+}
+
+/* Pressed: one step past hover, on touch as well, where no hover comes first. */
+.ui-button:active:not(:disabled, [aria-disabled='true']) {
+	background: color-mix(in srgb, var(--ink) 18%, transparent);
+}
+.ui-button[data-variant='primary']:active:not(:disabled, [aria-disabled='true']) {
+	background: var(--muted);
+}
+.ui-icon-button:active:not(:disabled, [aria-disabled='true']),
+.ui-button[data-variant='ghost']:active:not(:disabled, [aria-disabled='true']),
+.ui-segmented > :is(a, button):active {
+	background: var(--press);
+	color: var(--fg);
+}
+
+.ui-button:is(:disabled, [aria-disabled='true']),
+.ui-icon-button:is(:disabled, [aria-disabled='true']) {
+	background: var(--fill);
+	color: var(--faint);
+	cursor: default;
+}
+
+.ui-icon-button:is(:disabled, [aria-disabled='true']) {
+	background: none;
+}
+
+/* A file chosen through a button: the input covers it, unseen. */
+.ui-button:has(> input[type='file']) {
+	position: relative;
+}
+
+.ui-button > input[type='file'] {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	opacity: 0;
+	cursor: inherit;
+}
+
+.ui-button:has(> input[type='file']:focus-visible) {
+	outline: 2px solid var(--ink);
+	outline-offset: -2px;
+}
+
+/* A choice of views or ranges, each with its count. */
+.ui-segmented {
+	display: inline-flex;
+	flex: none;
+	box-sizing: border-box;
+	height: var(--control);
+	padding: calc((32px - 28px) / 2);
+	background: var(--fill);
+}
+
+.ui-segmented > :is(a, button) {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0 8px;
+	border: 0;
+	background: none;
+	color: var(--muted);
+	font: 500 12px/16px var(--font);
+	text-decoration: none;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.ui-segmented > :is([aria-current='page'], [aria-current='true'], [aria-pressed='true']) {
+	background: var(--raised);
+	color: var(--fg);
+}
+
+.ui-count {
+	color: var(--faint);
+	font-weight: 400;
+}
+
+/* Search: the field under its glass, with the key that focuses it where a keyboard is likely. */
+.ui-search {
+	display: flex;
+	flex: 0 1 auto;
+	width: 240px;
+	min-width: 64px;
+	align-items: center;
+	gap: 8px;
+	box-sizing: border-box;
+	height: var(--control);
+	padding: 0 8px;
+	background: var(--fill);
+	color: var(--faint);
+	cursor: text;
+}
+
+@media (hover: hover) {
+	.ui-segmented > :is(a, button):hover:not([aria-current='page'], [aria-current='true'], [aria-pressed='true']) {
+		color: var(--fg);
+	}
+	.ui-search:hover:not(:has(> input:disabled)),
+	.ui-input:hover:not(:disabled, [readonly]) {
+		background: var(--press);
+	}
+}
+
+/* A search that cannot be used yet, such as while its list loads. */
+.ui-search:has(> input:disabled) {
+	cursor: default;
+}
+.ui-search > input:disabled,
+.ui-search > input:disabled::placeholder {
+	color: var(--faint);
+	opacity: 0.6;
+}
+
+.ui-search:has(:focus-visible) {
+	outline: 2px solid var(--ink);
+	outline-offset: -2px;
+}
+
+.ui-search > input {
+	flex: 1;
+	min-width: 0;
+	padding: 0;
+	border: 0;
+	outline: none;
+	appearance: none;
+	background: none;
+	color: var(--fg);
+	font: 400 12px/16px var(--font);
+}
+
+.ui-search > input::placeholder {
+	color: var(--faint);
+}
+
+.ui-search:focus-within > .ui-kbd {
+	display: none;
+}
+
+@media (hover: none), (pointer: coarse) {
+	.ui-search > .ui-kbd {
+		display: none;
+	}
+}
+
+.ui-kbd {
+	flex: none;
+	padding: 0 4px;
+	background: var(--press);
+	color: var(--muted);
+	font: 400 11px/20px var(--font);
+}
+
+/* A form's field: its label over the input, and why the value was refused under it. */
+.ui-field {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+	border: 0;
+	margin: 0;
+	padding: 0;
+}
+
+.ui-field > :is(label, legend) {
+	padding: 0;
+	color: var(--muted);
+	font: 400 12px/16px var(--font);
+}
+
+.ui-input {
+	box-sizing: border-box;
+	width: 100%;
+	min-width: 0;
+	height: var(--control);
+	padding: 0 8px;
+	border: 0;
+	background: var(--fill);
+	color: var(--fg);
+	font: 400 13px/20px var(--font);
+}
+
+.ui-input:focus-visible {
+	outline: 2px solid var(--ink);
+	outline-offset: -2px;
+}
+
+/* A focused invalid field keeps the focus ring; its alert says what is wrong. */
+.ui-input[aria-invalid='true']:not(:focus-visible) {
+	outline: 1px solid var(--error);
+	outline-offset: -1px;
+}
+
+.ui-field > [role='alert'] {
+	margin: 0;
+	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
+	font: 400 12px/16px var(--font);
+}
+
+/* A status: the state's hue on a 13 % tint of it, after a small square mark, so the colour never stands alone. */
+.ui-chip {
+	--tone: var(--muted);
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 4px;
+	box-sizing: border-box;
+	max-width: 100%;
+	height: 20px;
+	padding: 0 8px;
+	background: color-mix(in srgb, var(--tone) 13%, transparent);
+	color: light-dark(color-mix(in srgb, var(--tone), var(--ink) 35%), var(--tone));
+	font: 500 12px/16px var(--font);
+	white-space: nowrap;
+}
+
+.ui-chip::before {
+	content: '';
+	flex: none;
+	width: 6px;
+	height: 6px;
+	background: var(--tone);
+}
+
+.ui-chip > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.ui-chip[data-tone='healthy'] {
+	--tone: var(--healthy);
+}
+.ui-chip[data-tone='warning'] {
+	--tone: var(--warning);
+}
+.ui-chip[data-tone='error'] {
+	--tone: var(--error);
+}
+.ui-chip[data-tone='progress'] {
+	--tone: var(--progress);
+}
+.ui-chip[data-tone='new'] {
+	--tone: var(--new);
+}
+.ui-chip[data-tone='scheduled'] {
+	--tone: var(--scheduled);
+}
+
+.ui-chip:is([data-tone='inactive'], :not([data-tone])) {
+	background: var(--fill);
+	color: var(--muted);
+}
+
+.ui-chip[data-tone='inactive']::before {
+	background: none;
+	outline: 1px solid currentColor;
+	outline-offset: -1px;
+}
+
+/* A plain label with no state, such as a tag. */
+.ui-chip:not([data-tone])::before {
+	display: none;
+}
+
+/* A share of a whole: a bar, or a ring for a share of a capacity. */
+.ui-meter {
+	--amount: 0%;
+	display: inline-block;
+	flex: none;
+	width: 48px;
+	height: 4px;
+	background: linear-gradient(to right, currentColor var(--amount), var(--fill) var(--amount));
+	color: var(--muted);
+}
+
+.ui-meter[data-tone='healthy'] {
+	color: var(--healthy);
+}
+.ui-meter[data-tone='warning'] {
+	color: var(--warning);
+}
+.ui-meter[data-tone='error'] {
+	color: var(--error);
+}
+.ui-meter[data-tone='progress'] {
+	color: var(--progress);
+}
+.ui-meter[data-tone='ink'] {
+	color: var(--fg);
+}
+
+/* A ring is a filled share inside its whole outline, so it reads as how far along, never as a spinner's open arc. */
+.ui-meter[data-ring] {
+	box-sizing: border-box;
+	width: 16px;
+	height: 16px;
+	border: 1px solid currentColor;
+	border-radius: 50%;
+	background: conic-gradient(currentColor var(--amount), transparent var(--amount));
+	background-clip: content-box;
+	/* A gap of the outline's width between the outline and the share. */
+	padding: calc(1px * 2);
+}
+
+/* A quantity drawn and said: its bar, then its number. */
+.ui-quantity {
+	display: inline-flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
+	color: var(--muted);
+	font: 400 12px/16px var(--font);
+}
+
+/* An item's mark: a logo, a glyph or a person, square except for a person's picture. */
+.ui-mark {
+	display: inline-grid;
+	flex: none;
+	place-items: center;
+	box-sizing: border-box;
+	width: 20px;
+	height: 20px;
+	background: var(--fill);
+	color: var(--muted);
+	overflow: hidden;
+}
+
+.ui-mark > img {
+	width: 14px;
+	height: 14px;
+	object-fit: contain;
+}
+
+.ui-mark > img[data-pixel] {
+	image-rendering: pixelated;
+}
+
+.ui-mark[data-picture] > img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.ui-mark[data-person] {
+	border-radius: 50%;
+	font: 500 11px/16px var(--font);
+}
+
+.ui-mark[data-plain] {
+	background: none;
+}
+
+/* A white logo keeps a dark square in light mode. */
+.ui-mark[data-pale] {
+	background: light-dark(var(--ink), var(--fill));
+}
+
+/* A picture at the size it is given, such as a cover or a ticket. */
+/* A picture given a size, such as a cover, fills exactly that box, cropped to it. */
+.ui-picture {
+	display: block;
+	flex: none;
+	max-width: 100%;
+	background: var(--fill);
+	object-fit: cover;
+}
+
+/* A picture at its own shape keeps it, inside the column and no taller than 320 px or 40 % of a short screen. */
+.ui-picture:not([height]) {
+	align-self: flex-start;
+	width: auto;
+	max-height: min(40dvh, 320px);
+	background: none;
+}
+
+/* Menus: a raised list over the page, its destructive commands after a separator. */
+.ui-menu {
+	box-sizing: border-box;
+	min-inline-size: min(176px, 100dvw - 24px);
+	max-inline-size: calc(100dvw - 24px);
+	max-block-size: calc(100dvh - 24px);
+	inline-size: max-content;
+	margin: 4px 0;
+	padding: 4px;
+	border: 1px solid var(--line);
+	inset: auto;
+	overflow-y: auto;
+	overscroll-behavior-y: contain;
+	background: var(--raised);
+	color: var(--fg);
+	font: 400 12px/16px var(--font);
+	position-area: block-end span-inline-start;
+	position-try-fallbacks:
+		flip-block,
+		flip-inline,
+		flip-block flip-inline;
+}
+
+.ui-menu-note {
+	max-width: 240px;
+	padding: 8px;
+	color: var(--muted);
+	overflow-wrap: anywhere;
+}
+
+.ui-menu-note + .ui-menu-item,
+.ui-menu-account {
+	margin-block-start: 4px;
+}
+
+.ui-menu-account {
+	margin-block: 0 4px;
+	padding: 4px 8px 8px;
+	border-bottom: 1px solid var(--line);
+	color: var(--faint);
+	overflow-wrap: anywhere;
+}
+
+.ui-menu-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	box-sizing: border-box;
+	width: 100%;
+	min-height: var(--control);
+	padding: 0 8px;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.ui-menu-item > span:not(.ui-icon) {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.ui-menu-item > .ui-icon {
+	color: var(--faint);
+}
+
+.ui-menu-item[data-danger],
+.ui-menu-item[data-danger] > .ui-icon {
+	color: var(--error);
+}
+
+.ui-menu-item:is(:hover, :focus-visible, [aria-pressed='true']):not(:disabled) {
+	background: var(--press);
+}
+
+.ui-menu-item:disabled {
+	color: var(--faint);
+	cursor: default;
+}
+
+.ui-menu-separator {
+	height: 1px;
+	margin: 4px -4px;
+	background: var(--line);
+}
+
+/* A header's actions. A narrow header keeps its first and folds the rest into one More menu. */
+.ui-toolbar {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+}
+
+.ui-toolbar-overflow {
+	display: none;
+}
+
+@container pane (width < 560px) {
+	.ui-toolbar > [data-folds] {
+		display: none;
+	}
+	.ui-toolbar-overflow {
+		display: contents;
+	}
+}
+
+/* Touch screens get a 44 px target around each 32 px control. */
+@media (pointer: coarse) {
+	.ui-button,
+	.ui-icon-button,
+	.ui-menu-item,
+	.ui-segmented > :is(a, button) {
+		min-height: 44px;
+	}
+	.ui-icon-button {
+		min-width: 44px;
+	}
+	.ui-segmented {
+		height: auto;
+	}
+}

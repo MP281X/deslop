@@ -1,33 +1,37 @@
-import {Array, DateTime, Effect, Schema, Stream} from 'effect'
+import {Array, DateTime, Effect, Option, Schema, Stream, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {requireAdmin, route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
-import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
-import {AuthError, CurrentAdmin, CurrentUser, UserId} from '@deslop/runtime/shared/auth'
+import {McpFragment, appOnly, appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
+import {AuthError, AuthReason, CurrentAdmin, CurrentUser, UserId} from '@deslop/runtime/shared/auth'
 import {APPROVALS_PATH, ApprovalKeys, AdmitParams, PeopleReadError, PeopleRpcs} from '@deslop/runtime/shared/identity'
 
-import {PEOPLE, peopleView} from './mcp-app.ts'
+import {PEOPLE, peopleSummary, peopleView, personCalls} from './mcp-app.ts'
 import {peopleRows} from './screen.ts'
 import {pendingApprovals, People} from './server.ts'
 
 import {authResponse} from '#identity/handlers.ts'
 import {machineCaller} from '#tailnet/server.ts'
 
+const listPeople = Tool.make('list_people', {
+	dependencies: [CurrentUser],
+	description: 'Count people and waiting access requests. Only admins may open the private directory.',
+	failure: Schema.Union([AuthError, PeopleReadError]),
+	parameters: Tool.EmptyParams,
+	success: Schema.Struct({people: Schema.Natural, waiting: Schema.Natural})
+})
+	.annotate(Tool.Readonly, true)
+	.annotate(Tool.Destructive, false)
+	.annotate(Tool.Strict, true)
+	.annotate(Tool.Meta, appView(PEOPLE))
+
 export const peopleTools = Toolkit.make(
-	Tool.make('list_people', {
-		dependencies: [CurrentUser],
-		description: 'Count people and waiting access requests. Only admins may open the private directory.',
-		failure: Schema.Union([AuthError, PeopleReadError]),
-		parameters: Tool.EmptyParams,
-		success: Schema.Struct({people: Schema.Natural, waiting: Schema.Natural})
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Destructive, false)
-		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appView(PEOPLE)),
+	listPeople,
+	// The people page's first view: list_people's counts and the tap that opens the rows, which proves an admin.
+	resultView(listPeople, PEOPLE),
 	// Only the people page offers it, after the user's own tap; hiding it from the model is no permission, so it proves an admin like every people tool.
 	Tool.make('admit_person', {
 		dependencies: [CurrentUser],
@@ -39,12 +43,16 @@ export const peopleTools = Toolkit.make(
 		.annotate(Tool.Destructive, true)
 		.annotate(Tool.Strict, true)
 		.annotate(Tool.Meta, appOnly(PEOPLE)),
-	// The people page's rows, drawn as the web app draws them; an admin's like list_people.
+	// The people page's rows, a read only it makes, drawn with the web's primitives; it proves an admin like every people tool.
 	Tool.make('people_rows', {
 		dependencies: [CurrentUser],
 		description: 'The people page’s rows, for the people page.',
 		failure: Schema.Union([AuthError, PeopleReadError]),
-		parameters: Tool.EmptyParams,
+		parameters: Schema.Struct({
+			remove: Schema.OptionFromOptionalKey(
+				UserId.annotate({description: 'The member whose removal is being confirmed.'})
+			)
+		}),
 		success: McpFragment
 	})
 		.annotate(Tool.Readonly, true)
@@ -70,29 +78,42 @@ const peopleAdmin = CurrentUser.use(user => requireAdmin(user, 'Only an admin ca
 export const peopleToolHandlers = peopleTools.toLayer(
 	Effect.gen(function* () {
 		const people = yield* People
-		const rows = Effect.gen(function* () {
-			const listed = yield* Effect.flatMap(peopleAdmin, people.list)
-			const now = yield* DateTime.now
-			return yield* renderMcp(h => peopleView(h, peopleRows(listed, now)))
+		const counts = pipe(
+			peopleAdmin,
+			Effect.flatMap(people.list),
+			Effect.map(listed => ({
+				people: listed.length,
+				waiting: Array.countBy(listed, person => person.role === 'Waiting')
+			}))
+		)
+		const rows = Effect.fnUntraced(function* (asking: Option.Option<UserId>) {
+			const shown = peopleRows(yield* Effect.flatMap(peopleAdmin, people.list), yield* DateTime.now)
+			// Each button's arguments, as the JSON the page sends back.
+			const calls = yield* pipe(
+				shown,
+				Effect.forEach(person => personCalls(person.id), {concurrency: 1}),
+				Effect.mapError(cause =>
+					AuthError.make({
+						cause: Option.some(cause),
+						message: 'Cannot draw the people page',
+						reason: AuthReason.cases.Failed.make({})
+					})
+				)
+			)
+			return yield* renderMcp(h => peopleView(h, Array.zip(shown, calls), {asking}))
 		})
 		return {
 			admit_person: Effect.fnUntraced(function* (input) {
 				yield* people.admit(input, yield* peopleAdmin)
-				return yield* rows
+				return yield* rows(Option.none())
 			}),
-			list_people: () =>
-				peopleAdmin.pipe(
-					Effect.flatMap(people.list),
-					// Identity and activity are only read by the private view.
-					Effect.map(listed => ({
-						people: listed.length,
-						waiting: Array.countBy(listed, person => person.role === 'Waiting')
-					}))
-				),
-			people_rows: () => rows,
+			// Identity and activity are only read by the private view.
+			list_people: () => counts,
+			list_people_view: input => renderMcp(h => peopleSummary(h, input.result)),
+			people_rows: input => rows(input.remove),
 			remove_person: Effect.fnUntraced(function* (input) {
 				yield* people.remove(input.id, yield* peopleAdmin)
-				return yield* rows
+				return yield* rows(Option.none())
 			})
 		}
 	})

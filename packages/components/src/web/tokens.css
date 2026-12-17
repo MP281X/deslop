@@ -1,0 +1,42 @@
+/* The one token source for the web, MCP Apps and visuals prototypes: Dual's Signal palette, light and dark, monochrome with colour only for state. Elevation is a lighter surface; nothing casts a shadow, glows or fades. */
+:root {
+	color-scheme: light dark;
+
+	/* Surfaces: the sidebar sits on the canvas, columns on the panel, a chosen segment or an overlay on the raised surface. */
+	--canvas: light-dark(oklch(0.982 0 0), oklch(0.08 0 0));
+	--panel: light-dark(oklch(1 0 0), oklch(0.145 0 0));
+	--raised: light-dark(oklch(1 0 0), oklch(0.21 0 0));
+	/* The text colour, which also fills the primary action. */
+	--ink: light-dark(oklch(0.145 0 0), oklch(0.96 0 0));
+
+	/* Text at 92, 66 and 46 % of the ink. */
+	--fg: color-mix(in srgb, var(--ink) 92%, transparent);
+	--muted: color-mix(in srgb, var(--ink) 66%, transparent);
+	--faint: color-mix(in srgb, var(--ink) 46%, transparent);
+	/* Fills for a control at rest and a pressed or current one, the hairline between groups and a selected row. */
+	--fill: color-mix(in srgb, var(--ink) 5%, transparent);
+	--press: color-mix(in srgb, var(--ink) 9%, transparent);
+	--line: color-mix(in srgb, var(--ink) 9%, transparent);
+	--selected: color-mix(in srgb, var(--ink) 7%, var(--panel));
+	--scrim: oklch(0.08 0 0 / 50%);
+
+	/* State: green healthy, amber needs attention, red failed, blue in progress or new, teal scheduled, grey inactive. */
+	--healthy: light-dark(oklch(0.6 0.16 150), oklch(0.74 0.17 150));
+	--warning: light-dark(oklch(0.72 0.16 70), oklch(0.8 0.15 75));
+	--error: light-dark(oklch(0.58 0.22 27), oklch(0.7 0.19 25));
+	--progress: light-dark(oklch(0.57 0.2 255), oklch(0.72 0.15 255));
+	--new: light-dark(oklch(0.57 0.2 255), oklch(0.72 0.15 255));
+	--scheduled: light-dark(oklch(0.55 0.1 195), oklch(0.78 0.11 195));
+	--inactive: var(--muted);
+
+	/* Geist Mono for every word; 13 px body, 12 px meta and controls, 11 px axes and keys, 24 px readouts. */
+	--font: 'Geist Mono Variable', ui-monospace, monospace;
+
+	/* One 4 px grid: 32 px controls, 48 px column bars, 40 px rows, a 16 px gutter, a 240 px sidebar and a 360 px detail. */
+	--control: 32px;
+	--bar: 48px;
+	--row: 40px;
+	--gutter: 16px;
+	--sidebar: 240px;
+	--detail: 360px;
+}

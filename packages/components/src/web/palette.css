@@ -1,0 +1,62 @@
+/* The palette: the dialog's raised surface near the top of the page, one search bar over the entries it matches, the chosen one pressed. */
+.ui-palette {
+	width: min(calc(100% - 32px), 560px);
+	max-height: min(calc(100dvh - 32px), 480px);
+	margin: min(12dvh, calc(var(--bar) * 2)) auto auto;
+	padding: 0;
+	gap: 0;
+}
+
+.ui-palette > .ui-search {
+	width: auto;
+	height: var(--bar);
+	padding: 0 var(--gutter);
+	border-bottom: 1px solid var(--line);
+	background: none;
+}
+
+.ui-palette > .ui-search:has(:focus-visible) {
+	outline: none;
+}
+
+.ui-palette > .ui-search > input {
+	font: 400 13px/20px var(--font);
+}
+
+.ui-palette-list {
+	min-height: 0;
+	padding: 4px;
+	overflow-y: auto;
+	overscroll-behavior-y: contain;
+}
+
+.ui-palette-list > [aria-selected='true'] {
+	background: var(--press);
+}
+
+.ui-palette-list > .ui-menu-item > span:not(.ui-icon) {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* An entry without a symbol keeps its label on the same edge. */
+.ui-palette-blank {
+	flex: none;
+	width: 16px;
+	height: 16px;
+}
+
+.ui-palette-kind {
+	flex: none;
+	color: var(--faint);
+	font: 400 11px/16px var(--font);
+}
+
+/* A row's own mark, copied from where the row draws it, at the size of a symbol. */
+.ui-palette-list > .ui-menu-item > img {
+	flex: none;
+	width: 16px;
+	height: 16px;
+	object-fit: contain;
+}

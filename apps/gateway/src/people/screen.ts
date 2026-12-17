@@ -18,7 +18,6 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {ageOf} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
-import type {CommandControl} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {savedNotice, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError, UserId} from '@deslop/runtime/shared/auth'
@@ -45,9 +44,9 @@ export const PeopleRead = AsyncResult.Schema({
 
 export class AdmissionTarget extends Schema.Class<AdmissionTarget, {readonly brand: unique symbol}>(
 	'gateway/AdmissionTarget'
-)({id: UserId}) {}
+)({act: PersonAct, id: UserId}) {}
 
-// An admin's write to one person, approve, deny or remove, from when it is sent until it is acknowledged.
+// An admin's write to one person, approve, deny or remove, from when it is sent until the people read shows it. The list shows it done from the moment it is sent.
 export class Admission extends Schema.Class<Admission, {readonly brand: unique symbol}>('gateway/Admission')({
 	...AdmissionTarget.fields,
 	error: Schema.OptionFromOptionalKey(Schema.String),
@@ -55,12 +54,19 @@ export class Admission extends Schema.Class<Admission, {readonly brand: unique s
 }) {
 	// A write sent for this person, not yet acknowledged.
 	static sent(target: AdmissionTarget) {
-		return Admission.make({error: Option.none(), id: target.id, pending: true})
+		return Admission.make({act: target.act, error: Option.none(), id: target.id, pending: true})
 	}
 
-	// A write the server refused stays, with why, until dismissed; an accepted one is gone.
+	// A write the server refused stays, with why, until dismissed; an accepted one stays shown until the read catches up.
 	static settled(admission: Admission, error: Option.Option<string>) {
-		return Option.map(error, () => Admission.make({error, id: admission.id, pending: false}))
+		return Admission.make({act: admission.act, error, id: admission.id, pending: false})
+	}
+
+	// Whether the people read already shows the accepted write: an answered request no longer waits, and a removed member is gone.
+	static shown(admission: Answer, people: readonly ListedPerson[]) {
+		const person = Array.findFirst(people, found => found.id === admission.id)
+		if (admission.act === 'remove') return Option.isNone(person)
+		return !Option.exists(person, found => found.role === 'Waiting')
 	}
 }
 
@@ -79,9 +85,10 @@ export class Asking extends Schema.Class<Asking, {readonly brand: unique symbol}
 	id: UserId
 }) {}
 
-// The people an admin sees, their write to one and the person they are asked to confirm denying or removing, with the messages that fill them.
+// The people an admin sees, their write to one, the writes accepted but not yet in the read, and the person they are asked to confirm denying or removing, with the messages that fill them.
 export const peopleFields = {
 	admission: Schema.OptionFromOptional(Admission),
+	answered: Schema.Array(AdmissionTarget),
 	asking: Schema.OptionFromOptional(Asking),
 	people: PeopleRead
 }
@@ -139,13 +146,20 @@ function personRow(person: ListedPerson, now: DateTime.Utc) {
 	}
 }
 
-// The question before an admin denies or removes someone, for as long as that act still fits them.
-export function questionOf(people: PeopleRead, asking: Option.Option<Asking>) {
+// Whether an act fits a person as the rows show them: a request approved and not refused is a member until the read says so, so Remove already fits.
+export function fits(person: {readonly id: UserId; readonly role: Role}, act: PersonAct, answers: readonly Answer[]) {
+	const approved =
+		person.role === 'Waiting' && Array.some(answers, answer => answer.id === person.id && answer.act === 'approve')
+	return Array.contains(actsFor(approved ? 'Member' : person.role), act)
+}
+
+// The question before an admin denies or removes someone, for as long as that act still fits them as the rows show them.
+export function questionOf(people: PeopleRead, asking: Option.Option<Asking>, answers: readonly Answer[]) {
 	return Option.flatMap(asking, asked =>
 		pipe(
 			readValue(people),
 			Option.flatMap(rows =>
-				Array.findFirst(rows, person => person.id === asked.id && Array.contains(actsFor(person.role), asked.act))
+				Array.findFirst(rows, person => person.id === asked.id && fits(person, asked.act, answers))
 			),
 			Option.map(person => ({
 				act: asked.act,
@@ -161,6 +175,33 @@ export function questionOf(people: PeopleRead, asking: Option.Option<Asking>) {
 // Every person as a row, in the order read: those waiting first, then admins, then members.
 export function peopleRows(people: readonly ListedPerson[], now: DateTime.Utc) {
 	return Array.map(people, person => personRow(person, now))
+}
+
+// The writes the rows show done: every accepted one the read does not show yet, and the one on its way unless refused.
+export function shownAnswers(answered: readonly AdmissionTarget[], admission: Option.Option<Admission>) {
+	return Array.appendAll<Answer, Answer>(
+		answered,
+		Option.toArray(Option.filter(admission, found => Option.isNone(found.error)))
+	)
+}
+
+// The rows as the admin's answers leave them, from the moment each is sent until a refusal: an approved request joins the members after the admins, as Auth lists the newest member, and a denied request or a removed member leaves.
+export function answeredRows(rows: readonly AuthRow[], answers: readonly Answer[], now: DateTime.Utc) {
+	return Array.reduce(answers, rows, (shown, target) => {
+		const others = Array.filter(shown, row => row.id !== target.id)
+		if (target.act !== 'approve') return others
+		return pipe(
+			Array.findFirst(shown, row => row.id === target.id && row.waiting),
+			Option.flatMap(row =>
+				Array.insertAt(
+					others,
+					Array.countBy(others, found => found.waiting || found.role === 'Admin'),
+					{...row, age: ageOf(now, now), role: 'Member' as const, waiting: false}
+				)
+			),
+			Option.getOrElse(() => shown)
+		)
+	})
 }
 
 // Keep requests separate from members without changing the order Auth returned.
@@ -195,15 +236,5 @@ export function personCommands(
 			primary: true,
 			symbol: Option.some(ACTS[act].symbol)
 		})
-	)
-}
-
-// An admin's acts on a person as controls, each with its word, disabled while a write is on its way; each ID names the person it acts on.
-export function actsOn(people: PeopleRead, id: UserId, admission: Option.Option<Admission>) {
-	const pending = isPending(admission)
-	return pipe(
-		readValue(people),
-		Option.flatMap(rows => Array.findFirst(rows, person => person.id === id)),
-		Option.match({onNone: Array.empty<CommandControl>, onSome: person => personCommands(person, {disabled: pending})})
 	)
 }

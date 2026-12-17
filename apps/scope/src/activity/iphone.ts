@@ -5,7 +5,7 @@ import {LogoTile} from '@deslop/components/native/tile'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
 
-import {sourceMark} from './shared.ts'
+import {STATE_INFO, sourceMark} from './shared.ts'
 
 // An app's logo on the neutral tile every row shares, or a terminal glyph in the app's colour.
 export function appTile(system: SwiftUI, scheme: Scheme, app: string, options: {readonly failing?: boolean} = {}) {
@@ -14,7 +14,7 @@ export function appTile(system: SwiftUI, scheme: Scheme, app: string, options: {
 		scheme,
 		...(Predicate.isNotUndefined(options.failing) && {
 			state: options.failing ? ('error' as const) : ('healthy' as const),
-			stateLabel: options.failing ? 'Failing' : 'Healthy'
+			stateLabel: STATE_INFO[options.failing ? 'failing' : 'healthy'].label
 		}),
 		symbol: 'terminal',
 		tint: iphonePalettes[scheme].ink2

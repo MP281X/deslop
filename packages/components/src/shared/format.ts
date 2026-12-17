@@ -1,4 +1,16 @@
-import {Array, DateTime, Duration, MutableHashMap, Number, Option, Predicate, Schema, String, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Function,
+	MutableHashMap,
+	Number,
+	Option,
+	Predicate,
+	Schema,
+	String,
+	pipe
+} from 'effect'
 
 // A content hash or id, such as a commit, a trace id or a digest: hex with at least one letter, so a long number such as a nanosecond time stays whole, alone or after its algorithm's name, or a UUID.
 const HASH = /^(?<algorithm>[a-z0-9]+:)?(?:(?=[0-9]*[a-f])[0-9a-f]{16,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/iu
@@ -50,9 +62,30 @@ export function shortHash(value: string) {
 
 export const countFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 0})
 
+// The noun a count takes, for a surface that sets the figure apart from it: `note` for one, `notes` for any other count.
+export function nounOf(count: number, singular: string, plural: string) {
+	return count === 1 ? singular : plural
+}
+
 // A count with its noun, such as `1 note` or `1,204 notes`.
 export function countOf(count: number, singular: string, plural: string) {
-	return `${countFormat.format(count)} ${count === 1 ? singular : plural}`
+	return `${countFormat.format(count)} ${nounOf(count, singular, plural)}`
+}
+
+// How often something happened, in words up to two: "once", "twice", "3 times".
+export function timesOf(count: number) {
+	if (count === 1) return 'once'
+	if (count === 2) return 'twice'
+	return countOf(count, 'time', 'times')
+}
+
+// Names as a sentence lists them, such as `SA501 and SA502` or `SA501, SA502, and SA503`. Hermes on the iPhone has no Intl.ListFormat.
+export function listOf(names: readonly string[]) {
+	return Array.matchRight(names, {
+		onEmpty: Function.constant(''),
+		onNonEmpty: (init, last) =>
+			init.length < 2 ? Array.join([...init, last], ' and ') : `${Array.join(init, ', ')}, and ${last}`
+	})
 }
 
 // A count for a line of several, such as a list's subtitle: none leaves it out.
@@ -113,13 +146,18 @@ function withUnit(value: number | string, unit: string) {
 	return `${value}${UNIT_SPACE}${unit}`
 }
 
-// How long ago, in its largest whole unit, in the units a duration reads in: "now" within the first minute, then "5 min", "3 h", "2 d".
-export function ageOf(since: DateTime.DateTime, now: DateTime.DateTime) {
-	const minutes = Number.max(0, Math.floor(Duration.toMinutes(DateTime.distance(since, now))))
-	if (minutes < 1) return 'now'
+// A stretch of time in its largest whole unit: "5 min", "3 h", "7 d", as a window such as "the last 7 d" reads.
+export function windowOf(span: Duration.Duration) {
+	const minutes = Number.max(0, Math.floor(Duration.toMinutes(span)))
 	if (minutes < 60) return withUnit(minutes, 'min')
 	if (minutes < 1440) return withUnit(Math.floor(minutes / 60), 'h')
 	return withUnit(Math.floor(minutes / 1440), 'd')
+}
+
+// How long ago, in its largest whole unit, in the units a duration reads in: "now" within the first minute, then "5 min", "3 h", "2 d".
+export function ageOf(since: DateTime.DateTime, now: DateTime.DateTime) {
+	const distance = DateTime.distance(since, now)
+	return Duration.toMinutes(distance) < 1 ? 'now' : windowOf(distance)
 }
 
 // How long ago as a sentence reads it: "Just now", "5 min ago", "3 h ago".
@@ -249,4 +287,47 @@ export function dayOf(at: DateTime.DateTime, now: DateTime.DateTime) {
 
 export function percentOf(value: number) {
 	return figureText(percentFigure(value))
+}
+
+// The word each state takes on every surface, so a state never reads two ways: a chip on the web, its row in an MCP view and its label on the iPhone. An app's own states, such as a span that passed, stay in its screen model.
+export const STATUS = {
+	cancelled: 'Cancelled',
+	failed: 'Failed',
+	idle: 'Idle',
+	live: 'Live',
+	new: 'New',
+	reading: 'Reading',
+	running: 'Running',
+	starting: 'Starting',
+	stopped: 'Stopped',
+	stopping: 'Stopping',
+	waiting: 'Waiting'
+} as const
+
+// What an address or a chosen item that is gone says on every surface.
+export const NOT_FOUND = 'Not found'
+
+// An empty list as every surface words it, by the plural it would hold: "No exposures".
+export function noneOf(plural: string) {
+	return `No ${plural}`
+}
+
+// A list that fills over time and has nothing in it yet: "No people yet".
+export function noneYetOf(plural: string) {
+	return `No ${plural} yet`
+}
+
+// A search or filter that found nothing: "No matching saves".
+export function noMatchOf(plural: string) {
+	return `No matching ${plural}`
+}
+
+// A search that found nothing for the words searched for: "No logs for “timeout”".
+export function noneFor(plural: string, query: string) {
+	return `No ${plural} for “${String.trim(query)}”`
+}
+
+// A range with nothing in it, by the span `rangeLabel` or `durationOf` names: "No runs in the last 1 h".
+export function noneWithin(plural: string, span: string) {
+	return `No ${plural} in the last ${span}`
 }

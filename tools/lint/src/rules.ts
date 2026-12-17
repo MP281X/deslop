@@ -2,12 +2,14 @@ import {absenceIsOption} from '#lint/absence-is-option.ts'
 import {appLayout} from '#lint/app-layout.ts'
 import {appStyles} from '#lint/app-styles.ts'
 import {choicesAreSchemas} from '#lint/choices-are-schemas.ts'
+import {componentsFirst} from '#lint/components-first.ts'
 import {designScale} from '#lint/design-scale.ts'
 import {effectCallForm} from '#lint/effect-call-form.ts'
 import {effectOperators} from '#lint/effect-operators.ts'
 import {featureRpc} from '#lint/feature-rpc.ts'
 import {isolateItemFailure} from '#lint/isolate-item-failure.ts'
 import {libraryOperation} from '#lint/library-operation.ts'
+import {mcpViewPrimitives} from '#lint/mcp-view-primitives.ts'
 import {nameByKind} from '#lint/name-by-kind.ts'
 import {noAccumulatingCopy} from '#lint/no-accumulating-copy.ts'
 import {noBarrelModule} from '#lint/no-barrel-module.ts'
@@ -56,12 +58,14 @@ export const RULES = {
 	'app-layout': appLayout,
 	'app-styles': appStyles,
 	'choices-are-schemas': choicesAreSchemas,
+	'components-first': componentsFirst,
 	'design-scale': designScale,
 	'effect-call-form': effectCallForm,
 	'effect-operators': effectOperators,
 	'feature-rpc': featureRpc,
 	'isolate-item-failure': isolateItemFailure,
 	'library-operation': libraryOperation,
+	'mcp-view-primitives': mcpViewPrimitives,
 	'name-by-kind': nameByKind,
 	'no-accumulating-copy': noAccumulatingCopy,
 	'no-barrel-module': noBarrelModule,

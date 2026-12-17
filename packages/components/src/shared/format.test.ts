@@ -3,23 +3,41 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, Duration} from 'effect'
 
 import {
+	listOf,
 	capacityFigure,
 	clockIn,
 	inZone,
 	compactCountFormat,
+	countOf,
 	durationFigure,
 	figureText,
 	agoOf,
 	isSameDay,
 	memoryFigure,
 	middle,
+	noMatchOf,
+	noneFor,
+	noneOf,
+	noneWithin,
+	noneYetOf,
+	nounOf,
 	percentFigure,
 	rangeLabel,
 	shortHash,
 	spanOf,
 	tickFormat,
+	timesOf,
 	usdFigure
 } from '#src/shared/format.ts'
+
+it('lists names as a sentence, without Intl.ListFormat, which Hermes lacks', () => {
+	assert.deepStrictEqual(Array.map([[], ['SA501'], ['SA501', 'SA502'], ['SA501', 'SA502', 'SA503']], listOf), [
+		'',
+		'SA501',
+		'SA501 and SA502',
+		'SA501, SA502, and SA503'
+	])
+})
 
 it('reads a 24-hour clock in the zone given, not this device’s', () => {
 	const at = DateTime.makeUnsafe('2026-11-29T23:05:00Z')
@@ -149,4 +167,33 @@ it('keeps small chart ticks distinct at the scale of the data', () => {
 		Array.map([0, 0.0025, 0.005, 0.0075, 0.01, 100], value => tickFormat.format(value)),
 		['0', '0.0025', '0.005', '0.0075', '0.01', '100']
 	)
+})
+
+it('words an empty list one way for every kind of empty', () => {
+	assert.deepStrictEqual(
+		[
+			noneOf('exposures'),
+			noneYetOf('people'),
+			noMatchOf('saves'),
+			noneFor('logs', '  timeout '),
+			noneWithin('runs', rangeLabel('1h'))
+		],
+		['No exposures', 'No people yet', 'No matching saves', 'No logs for “timeout”', 'No runs in the last 1\u00a0h']
+	)
+})
+
+it('gives a count its noun, one singular and every other count plural', () => {
+	assert.deepStrictEqual(
+		[
+			countOf(0, 'leg', 'legs'),
+			countOf(1, 'leg', 'legs'),
+			countOf(1204, 'leg', 'legs'),
+			nounOf(2, 'visitor', 'visitors')
+		],
+		['0 legs', '1 leg', '1,204 legs', 'visitors']
+	)
+})
+
+it('says how often in words up to twice', () => {
+	assert.deepStrictEqual(Array.map([1, 2, 3, 12], timesOf), ['once', 'twice', '3 times', '12 times'])
 })

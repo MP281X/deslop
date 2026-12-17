@@ -1,21 +1,29 @@
 import {Option, Predicate} from 'effect'
 
-import type {Tone} from '@deslop/components/tokens'
 import type {WebHost} from '@deslop/components/web/page'
-import {LogoTile} from '@deslop/components/web/tile'
+import {Mark} from '@deslop/components/web/status'
 
 import type {InventoryItem} from './contract.ts'
-import {JOB_SYMBOL, markOf, symbolOf} from './screen.ts'
+import {JOB_SYMBOL, markOf, processMark, symbolOf} from './screen.ts'
 import {workloadName} from './shared.ts'
 
-// A workload's logo on the neutral tile: our own app's icon, else the brand of the program it runs, else a symbol. A list row marks the tile's corner with a failure or warning state dot.
-export function cover(h: WebHost, item: InventoryItem, corner: {readonly state?: Tone | undefined} = {}) {
-	if (item.kind === 'exposure') return LogoTile(h, {symbol: 'globe'})
+// A workload's mark: our own app's icon, else the brand of the program it runs, else a symbol.
+export function cover(h: WebHost, item: InventoryItem) {
+	if (item.kind === 'exposure') return Mark(h, {symbol: 'globe'})
 	const name = workloadName(item)
 	const mark = Option.contains(item.scheduled, true) ? undefined : markOf(name, Option.some(item))
-	return LogoTile(h, {
+	return Mark(h, {
 		...(Predicate.isNotUndefined(mark) && {pale: mark.pale, pixel: mark.pixel, source: mark.source}),
-		...(Predicate.isNotUndefined(corner.state) ? {state: corner.state} : {}),
 		symbol: Option.contains(item.scheduled, true) ? JOB_SYMBOL : symbolOf(name)
+	})
+}
+
+// A process's mark: the brand of the program it runs, else a symbol for its kind.
+export function processCover(h: WebHost, name: string, title = '') {
+	const mark = processMark(name, title)
+	return Mark(h, {
+		pale: mark.pale,
+		...Option.match(mark.source, {onNone: () => ({}), onSome: source => ({source})}),
+		symbol: mark.symbol
 	})
 }

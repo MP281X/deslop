@@ -13,6 +13,6 @@ import {Workspace} from '#items/web.ts'
 mountPage(AppRoute, root =>
 	Layer.provide(
 		mountWeb(elements => ItemsApp(elements, Workspace), Router.props(AppRoute), root),
-		Layer.provideMerge(layerReads, layerWebShell('template-app'))
+		Layer.provideMerge(layerReads, layerWebShell('template-app', {snapshots: ['/']}))
 	)
 )

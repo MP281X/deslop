@@ -7,8 +7,9 @@ import {Component, UiSchema} from 'effect/ui'
 import {
 	inZone,
 	Figure,
+	STATUS,
 	agoOf,
-	countFormat,
+	countOf,
 	durationFigure,
 	durationOf,
 	figureText,
@@ -44,7 +45,7 @@ export const SpanState = Schema.Literals(['failed', 'denied', 'passed', 'propaga
 // A span's state as every surface marks it, with the word and tone it takes.
 export const SPAN_STATES = {
 	denied: {label: 'Denied', tone: 'warning'},
-	failed: {label: 'Failed', tone: 'error'},
+	failed: {label: STATUS.failed, tone: 'error'},
 	passed: {label: 'Passed', tone: 'healthy'},
 	propagated: {label: 'Child failed', tone: 'inactive'}
 } as const satisfies Record<SpanState, {readonly label: string; readonly tone: Tone}>
@@ -152,7 +153,7 @@ export function detailOf(options: {
 	const count = result.trace.spans.length + result.trace.omitted
 	return {
 		chart: timelineOf(result.trace.spans, result.trace.durationMs, inZone(result.trace.start, 'minute')),
-		count: `${countFormat.format(count)} ${count === 1 ? 'span' : 'spans'}`,
+		count: countOf(count, 'span', 'spans'),
 		logs: logRows(options.diagnostics.trace),
 		page: result.page,
 		pages: result.pages,

@@ -18,7 +18,7 @@ import {TripsReads, activated, keepBoard, registering, reopenBoard, savedDocumen
 import {tripDetail} from './pass/screen.ts'
 import {Run, navigation} from './reads.ts'
 import {TicketPreview} from './tickets/view.ts'
-import {Message, Writes, definition, ownerOf, update} from './workspace/screen.ts'
+import {Message, Writes, definition, ownerOf, shownWithout, update} from './workspace/screen.ts'
 
 import {queuedShares} from '#capture/screen.ts'
 import {DocumentId, FlightId} from '#flights/contract.ts'
@@ -60,6 +60,7 @@ const Screen = definition.make({
 		openingDocument: Option.none(),
 		pastOpen: Option.none(),
 		reachable: true,
+		removing: [],
 		renumbered: [],
 		route: $.props.route,
 		savedDocuments: [],
@@ -74,7 +75,7 @@ const Screen = definition.make({
 			p.props.now,
 			Option.getOrElse(model.woke, () => p.props.now)
 		)
-		const read = shownBoard(model)
+		const read = shownWithout(model)
 		const flights = Option.map(read.snapshot, Struct.get('flights'))
 		const documents = pipe(read.snapshot, Option.map(Struct.get('documents')), Option.getOrElse(Array.empty))
 		const id = targetOf(model.route)

@@ -123,12 +123,15 @@ export class ResourceSummary extends Schema.Class<ResourceSummary, {readonly bra
 )(
 	ResourceHistory.mapFields(fields => ({
 		...fields,
+		// The focus and ranking it was read with, so its view titles it without the call's arguments.
+		app: Schema.OptionFromOptionalKey(Schema.String),
 		apps: Schema.Array(AppResourceUsage),
 		cpuPct: MetricSummary,
 		diskPct: MetricSummary,
 		host: Schema.OptionFromOptionalKey(Schema.String),
 		memoryPct: MetricSummary,
-		series: Schema.OptionFromOptionalKey(ResourceSeries)
+		series: Schema.OptionFromOptionalKey(ResourceSeries),
+		sort: ResourceSort
 	}))
 ) {}
 
@@ -278,6 +281,7 @@ export function focusedResourceHistory(
 			: Option.none<readonly AppSeries[]>()
 
 	return ResourceSummary.make({
+		app: Option.filter(input.app, String.isNonEmpty),
 		apps: Array.map(rankedApps, Struct.get('usage')),
 		cpuPct: MetricSummary.of(cpuSeries, value.history.slots, Struct.get('cpuCoverage')),
 		diskPct: MetricSummary.of(diskSeries, value.history.slots, Struct.get('storageCoverage')),
@@ -303,6 +307,7 @@ export function focusedResourceHistory(
 			ResourceSeries.make({apps: focusedSeries, cpuPct: cpuSeries, diskPct: diskSeries, memoryPct: memorySeries}),
 			() => input.series
 		),
+		sort: input.sort,
 		stale: Option.liftPredicate(true as const, () => value.history.stale),
 		stepSeconds: Duration.divideUnsafe(input.minutes, 60)
 	})

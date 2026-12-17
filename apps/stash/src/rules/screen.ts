@@ -13,7 +13,7 @@ import {
 	pipe
 } from 'effect'
 
-import {dayOf} from '@deslop/components/format'
+import {dayOf, noneOf} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -123,7 +123,7 @@ export function excerpt(body: string, id: NoteId) {
 		Array.map(line => plainText(runsText(inlineRuns(line, owner)))),
 		Array.findFirst(String.isNonEmpty),
 		Option.match({
-			onNone: Function.constant('No excerpt available'),
+			onNone: () => noneOf('excerpt'),
 			onSome: line => (line.length <= 240 ? line : `${String.trimEnd(String.slice(line, 0, 240))}…`)
 		})
 	)

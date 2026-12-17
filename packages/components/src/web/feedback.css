@@ -1,0 +1,246 @@
+/* Feedback: empty, failed and waiting states centred in their place, a notice on the line it concerns, a dialog for a question and a toast for what just happened. */
+.ui-empty {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	box-sizing: border-box;
+	min-height: 100%;
+	padding: 32px var(--gutter);
+	color: var(--fg);
+	text-align: center;
+}
+
+.ui-empty > .ui-mark {
+	width: 32px;
+	height: 32px;
+	margin-block-end: 8px;
+	color: var(--muted);
+}
+
+.ui-empty[data-tone='error'] > .ui-mark {
+	background: color-mix(in srgb, var(--error) 13%, transparent);
+	color: var(--error);
+}
+
+.ui-empty[data-tone='warning'] > .ui-mark {
+	background: color-mix(in srgb, var(--warning) 13%, transparent);
+	color: var(--warning);
+}
+
+.ui-empty > h2,
+.ui-empty > [role='status'] {
+	margin: 0;
+	font: 500 13px/20px var(--font);
+}
+
+.ui-empty > p {
+	max-width: 320px;
+	margin: 0;
+	color: var(--faint);
+	font: 400 12px/16px var(--font);
+	overflow-wrap: anywhere;
+}
+
+.ui-empty > .ui-empty-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 8px;
+	margin-block-start: 16px;
+}
+
+/* A notice: a quiet line about the data under it, such as a saved copy, with its one action. */
+.ui-notice {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	box-sizing: border-box;
+	min-height: var(--control);
+	padding: 4px 4px 4px 12px;
+	background: var(--fill);
+	color: var(--muted);
+	font: 400 12px/16px var(--font);
+}
+
+.ui-notice > p {
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.ui-notice[data-tone='error'] > .ui-icon {
+	color: var(--error);
+}
+
+.ui-notice[data-tone='warning'] > .ui-icon {
+	color: var(--warning);
+}
+
+/* A notice across a column's top runs edge to edge under its bar. */
+.ui-pane-body > .ui-notice:first-child {
+	padding-inline-start: var(--gutter);
+}
+
+/* Loading: bones in the rows' own places, shown only after 300 ms, so the layout never jumps. */
+.ui-bones {
+	animation: ui-delay 0s 300ms backwards;
+}
+
+.ui-bone {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	box-sizing: border-box;
+	min-height: var(--row);
+	padding: 0 var(--gutter);
+	border-bottom: 1px solid var(--line);
+}
+
+.ui-bone::before,
+.ui-bone::after {
+	content: '';
+	height: 8px;
+	background: var(--fill);
+}
+
+.ui-bone::before {
+	width: 40%;
+}
+
+.ui-bone::after {
+	width: 16%;
+	margin-inline-start: auto;
+}
+
+.ui-bone:nth-child(even)::before {
+	width: 56%;
+}
+
+/* The table's header line: its height, with quieter labels. */
+.ui-bone[data-head] {
+	min-height: var(--control);
+}
+
+.ui-bone[data-head]::before,
+.ui-bone[data-head]::after {
+	width: 64px;
+	height: 6px;
+}
+
+/* A dialog: a raised surface over a scrim, its title, what it asks and its answers at the foot. */
+.ui-dialog {
+	box-sizing: border-box;
+	flex-direction: column;
+	gap: 12px;
+	width: min(calc(100% - 32px), 400px);
+	max-height: calc(100dvh - 32px);
+	padding: var(--gutter);
+	border: 1px solid var(--line);
+	background: var(--raised);
+	color: var(--fg);
+	font: 400 13px/20px var(--font);
+}
+
+.ui-dialog[open] {
+	display: flex;
+}
+
+.ui-dialog::backdrop {
+	background: var(--scrim);
+}
+
+.ui-dialog > h2 {
+	margin: 0;
+	font: 600 13px/20px var(--font);
+}
+
+.ui-dialog p {
+	margin: 0;
+	color: var(--muted);
+	text-wrap: pretty;
+}
+
+.ui-dialog p[role='alert'] {
+	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
+}
+
+.ui-dialog pre {
+	min-height: 0;
+	margin: 0;
+	padding: 8px;
+	overflow-y: auto;
+	background: var(--fill);
+	font: 400 12px/16px var(--font);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.ui-dialog form {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.ui-dialog-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	padding-block-start: 4px;
+}
+
+.ui-dialog-actions:empty {
+	display: none;
+}
+
+/* A toast: what just happened, at the foot of the page, with its one action. */
+.ui-toast {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	position: fixed;
+	bottom: calc(var(--gutter) + env(safe-area-inset-bottom));
+	left: 50%;
+	z-index: 10;
+	box-sizing: border-box;
+	max-width: calc(100% - 32px);
+	min-height: var(--row);
+	padding: 4px 4px 4px 12px;
+	border: 1px solid var(--line);
+	background: var(--raised);
+	color: var(--fg);
+	font: 400 12px/16px var(--font);
+	transform: translateX(-50%);
+}
+
+.ui-toast > p {
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.ui-toast[data-tone='error'] > .ui-icon {
+	color: var(--error);
+}
+
+/* A drop over the whole page: what it would do, inside a dashed edge. */
+.ui-drop:popover-open {
+	display: grid;
+	place-items: center;
+	box-sizing: border-box;
+	width: auto;
+	height: auto;
+	margin: 0;
+	padding: 24px;
+	border: 1px dashed var(--muted);
+	inset: 12px;
+	background: var(--raised);
+	color: var(--fg);
+	font: 500 13px/20px var(--font);
+	text-align: center;
+	pointer-events: none;
+}

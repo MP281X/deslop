@@ -3,11 +3,12 @@ import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {STATUS} from '@deslop/components/format'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 
 import {Action, ShareId} from '#reads'
 
-import {NoteId} from './contract.ts'
+import {NoteId, PHOTO_TOO_LARGE} from './contract.ts'
 import type {NoteItem} from './contract.ts'
 import {ORGANIZER_DENIED, ORGANIZER_FAILED, UNCONFIRMED} from './shared.ts'
 
@@ -35,14 +36,15 @@ const SHOWN_REASONS = [
 	'The link is not a web address.',
 	'The link points to a private network.',
 	'The link redirects too often.',
-	'The photo is larger than 20 MB.',
+	PHOTO_TOO_LARGE,
 	'The site answered with a bot check.',
 	'The site blocks automated reading.',
 	'The source is too large to read.',
 	'This note was deleted after it was saved.'
 ]
 
-export const READING = {label: 'Reading', state: 'progress'} as const
+export const READING = {label: STATUS.reading, state: 'progress'} as const
+export const FAILED = {label: STATUS.failed, state: 'error'} as const
 export const READ_AGAIN = 'Read again'
 
 // The drop target takes saves under the same signed-in account.
@@ -76,9 +78,7 @@ function reasonOf(note: NoteItem) {
 function makeRow(note: NoteItem, now: DateTime.Utc) {
 	const row = noteRow(note, now)
 	if (note.status === 'failed') {
-		const indicator = Option.isSome(note.retryAt)
-			? ({label: 'Waiting to read', state: 'progress'} as const)
-			: ({label: 'Failed', state: 'error'} as const)
+		const indicator = Option.isSome(note.retryAt) ? ({label: 'Waiting to read', state: 'progress'} as const) : FAILED
 		return {...row, indicator, line: reasonOf(note), status: note.status}
 	}
 	if (note.status === 'organizing') return {...row, indicator: READING, status: note.status}

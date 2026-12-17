@@ -2,7 +2,7 @@ import {Effect, Schema, pipe, Array, Number, Option, Record, Struct} from 'effec
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {appView} from '@deslop/runtime/server/mcp-app'
+import {appView, resultView} from '@deslop/runtime/server/mcp-app'
 
 import {
 	FindTracesParams,
@@ -19,7 +19,7 @@ import {attributeWindow, sliceWhole, withinBudget} from './results.ts'
 import {Search} from './server.ts'
 
 import {LogCursor, TelemetryError} from '#telemetry/contract.ts'
-import {TRACES} from '#traces/mcp-app.ts'
+import {TRACES, drawTraces} from '#traces/mcp-app.ts'
 
 // search_logs' bounds on one row's text and attributes, resumed with the same filters.
 class SearchLogsInput extends SearchLogsParams.extend<SearchLogsInput>('scope/SearchLogsInput')({
@@ -32,6 +32,17 @@ class SearchLogsInput extends SearchLogsParams.extend<SearchLogsInput>('scope/Se
 	textOffset: pipe(Schema.Natural, Schema.withDecodingDefaultTypeKey(Effect.succeed(0)))
 }) {}
 
+const searchTraces = Tool.make('search_traces', {
+	description:
+		'Find requests or actions by app, operation, span or word-prefix text, newest or slowest first; rows include MCP server/tool identity when recorded. Continue with nextCursor and the same filters, or show_trace(id) for a selected trace.',
+	failure: TelemetryError,
+	parameters: FindTracesParams,
+	success: TracesAnswer
+})
+	.annotate(Tool.Readonly, true)
+	.annotate(Tool.Strict, true)
+	.annotate(Tool.Meta, appView(TRACES))
+
 export const searchTools = Toolkit.make(
 	Tool.make('list_operations', {
 		description:
@@ -42,16 +53,8 @@ export const searchTools = Toolkit.make(
 	})
 		.annotate(Tool.Readonly, true)
 		.annotate(Tool.Strict, true),
-	Tool.make('search_traces', {
-		description:
-			'Find requests or actions by app, operation, span or word-prefix text, newest or slowest first; rows include MCP server/tool identity when recorded. Continue with nextCursor and the same filters, or show_trace(id) for a selected trace.',
-		failure: TelemetryError,
-		parameters: FindTracesParams,
-		success: TracesAnswer
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appView(TRACES)),
+	searchTraces,
+	resultView(searchTraces, TRACES),
 	Tool.make('search_logs', {
 		description:
 			'Find logs by text, app, severity or trace, newest first, including correlation ids for show_trace. Continue with nextCursor; textOffset and attributeCursor resume bounded messages and attributes with the same filters.',
@@ -130,7 +133,8 @@ export const searchToolHandlers = searchTools.toLayer(
 			list_operations: search.listOperations,
 			measure_latency: search.measureLatency,
 			search_logs: input => searchLogPage(search, input),
-			search_traces: search.findTraces
+			search_traces: search.findTraces,
+			search_traces_view: input => drawTraces(input.result)
 		})
 	})
 )

@@ -1,85 +1,49 @@
-import {Array, Function, HashSet, Option, Struct} from 'effect'
+import {Array, Function, Option, String, Struct} from 'effect'
 
-import {deleteItem} from '@deslop/components/components'
+import type {View} from 'effect/ui'
+
+import {NOT_FOUND, STATUS} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
-import {LOADING, PaneRead, READY} from '@deslop/components/panes'
-import {colors} from '@deslop/components/tokens'
+import type {PaneRead} from '@deslop/components/panes'
+import {LOADING, READY} from '@deslop/components/panes'
 import {Icon} from '@deslop/components/web'
+import {Toolbar} from '@deslop/components/web/controls'
+import {Block, ExternalLink, Facts, Section, Stack, Wrap} from '@deslop/components/web/detail'
+import type {FactOptions} from '@deslop/components/web/detail'
+import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
-import {facts, headerActions, list} from '@deslop/components/web/split'
-import type {ColumnOptions} from '@deslop/components/web/split'
+import type {PaneOptions} from '@deslop/components/web/shell'
+import {Chip} from '@deslop/components/web/status'
 
 import type {TripsScreen} from '#app'
 
-import type {TripDetail} from './screen.ts'
-
 import {line} from '#flights/shared.ts'
-import {detailAction, ticketActions} from '#home/screen.ts'
-import {timelineLeg} from '#home/web.ts'
-import {ticketContent} from '#tickets/web.ts'
+import {dayTimeline} from '#home/web.ts'
+import {ticketBlock} from '#tickets/web.ts'
 
-function controlsOf(h: WebHost, screen: TripsScreen, pass: TripDetail) {
-	const deletes = Array.map(pass.entries, entry =>
-		Control.cases.Command.make({
-			...deleteItem(entry.leg.id, {disabled: screen.pending}),
-			label: pass.entries.length === 1 ? 'Delete' : `Delete ${entry.leg.number}`
-		})
-	)
-	return headerActions(h, {
-		actions: [
-			...(Array.isReadonlyArrayNonEmpty(screen.tickets) ? [detailAction(screen)] : []),
-			...(!screen.details && screen.tickets.length > 1 && Option.isSome(screen.ticket)
-				? [
-						Control.cases.Menu.make({
-							id: 'tickets',
-							items: ticketActions(screen),
-							label: 'Choose a ticket',
-							symbol: Option.some('ticket')
-						})
-					]
-				: []),
-			...(screen.local || screen.stale
-				? []
-				: [Control.cases.Menu.make({id: 'more', items: deletes, label: 'More', symbol: Option.some('ellipsis')})])
-		],
-		choose: screen.legAction
-	} satisfies ToolbarOptions)
+function unavailable(read: PaneRead, content: () => View.Input<never> = Function.constUndefined) {
+	return {content, read, title: ''} satisfies PaneOptions<never>
 }
 
-function unavailable(read: PaneRead) {
-	return {content: Function.constUndefined, read, title: ''} satisfies ColumnOptions<never>
-}
-
+// The open day: its legs down one rail, what else the booking says, and the open leg's ticket, all in one place.
 export function detail(h: WebHost, screen: TripsScreen) {
 	return Option.match(Option.all({board: screen.board, id: screen.defaultId}), {
 		onNone: () => {
 			if (screen.loading) return unavailable(LOADING)
-			if (screen.missing) return unavailable(PaneRead.Failed({message: 'Not found', retry: false}))
-			return unavailable(
-				PaneRead.Failed({message: 'Share a booking email, PDF or Wallet pass to Trips.', retry: false})
-			)
+			// A missing day is a quiet state rather than a failure; with no trips the list beside already says so.
+			if (screen.missing) return unavailable(READY, () => Empty(h, {symbol: 'doc.text', title: NOT_FOUND}))
+			return unavailable(READY)
 		},
 		onSome: found => {
-			if (!screen.details) {
-				return {
-					content: () => ticketContent(h, screen),
-					controls: controlsOf(h, screen, found.board),
-					read: READY,
-					subtitle: Option.exists(screen.ticket, Struct.get('saved')) ? 'Saved offline' : undefined,
-					title: Option.match(screen.ticket, {onNone: Function.constant('Choose a ticket'), onSome: doc => doc.label})
-				} satisfies ColumnOptions<never>
-			}
-			const expanded = HashSet.fromIterable(screen.expandedStops)
-			const extraFacts = [
+			const day = Option.flatMap(screen.itinerary, Struct.get('selected'))
+			const facts = [
 				...Array.map(found.board.details, fact => ({label: fact.label, symbol: fact.symbol, value: fact.value})),
 				...Array.map(found.board.trackLinks, link => ({
 					label: 'Live tracker',
 					symbol: 'bus' as const,
-					value: h.a
+					value: ExternalLink(h, {href: link.url, title: link.subtitle})
 						.key(link.id)
-						.class('trips-link')
-						.attrs({href: link.url, rel: 'noreferrer', target: '_blank', title: link.subtitle})
 						.children(link.name, Icon(h, 'arrow.up.right', 14))
 				})),
 				...Array.match(found.board.travellers, {
@@ -88,55 +52,64 @@ export function detail(h: WebHost, screen: TripsScreen) {
 						{
 							label: 'Travellers',
 							symbol: 'chair' as const,
-							value: Array.map(travellers, traveller =>
-								h.span
-									.key(traveller.id)
-									.class('trips-pair')
-									.children(
-										h.span
-											.style(
-												Option.match(traveller.status, {
-													onNone: () => ({}),
-													onSome: status => ({color: colors[status]})
-												})
-											)
-											.children(line([Option.some(traveller.name), traveller.value])),
-										h.span.children(traveller.subtitle)
-									)
+							value: Stack(h).children(
+								Array.map(travellers, traveller =>
+									Wrap(h)
+										.key(traveller.id)
+										.children(
+											line([
+												Option.some(traveller.name),
+												traveller.value,
+												Option.liftPredicate(traveller.subtitle, String.isNonEmpty)
+											]),
+											...Option.toArray(Option.map(traveller.status, tone => Chip(h, {label: STATUS.cancelled, tone})))
+										)
+								)
 							)
 						}
 					]
 				})
-			]
+			] satisfies readonly FactOptions<never>[]
+			// Only a live board deletes: a saved one may no longer hold what it shows.
+			const live = Option.liftPredicate(found.board, () => !screen.local && !screen.stale)
+			// The open leg's Delete sits in its bar, where the palette finds it; on a day of several legs, each also has its own on the rail.
+			const open = Option.flatMap(live, board =>
+				Option.flatMap(screen.defaultId, id => Array.findFirst(board.entries, entry => entry.leg.id === id))
+			)
 			return {
-				content: () =>
-					list(h, {
-						key: `day:${found.id}`,
-						rows: [
-							h.div
-								.key('timeline')
-								.class('trips-card')
-								.attrs({'data-past': found.board.past ? '' : undefined})
-								.children(
-									Array.map(found.board.entries, entry =>
-										timelineLeg(h, entry.leg, {
-											expandedStops: HashSet.has(expanded, entry.leg.id),
-											...(screen.local || screen.stale || screen.pending ? {} : {onDelete: screen.legAction}),
-											onToggleStops: screen.toggleStops
-										})
-									)
-								),
-							Array.isReadonlyArrayNonEmpty(extraFacts) &&
-								h.div
-									.key('extra')
-									.class('trips-extra')
-									.children(facts(h, 'facts', extraFacts))
+				content: () => [
+					Block(h, {key: `day:${found.id}`}).children(
+						dayTimeline(h, Array.map(found.board.entries, Struct.get('leg')), {
+							expanded: screen.expandedStops,
+							// A day of one leg deletes it from the bar alone; a day of several gives each its own.
+							...(Option.isSome(live) && found.board.entries.length > 1 && {onDelete: screen.legAction}),
+							onToggleStops: screen.toggleStops
+						})
+					),
+					Array.isReadonlyArrayNonEmpty(facts) &&
+						Section(h, {body: Facts(h, 'facts', facts), key: 'facts', label: 'Booking'}),
+					ticketBlock(h, screen)
+				],
+				controls: Toolbar(h, {
+					actions: Option.match(open, {
+						onNone: () => [],
+						onSome: entry => [
+							// Another delete still running does not hold this one: deletes queue behind each other.
+							Control.cases.Command.make({
+								destructive: true,
+								disabled: false,
+								id: entry.leg.id,
+								label: `Delete ${entry.leg.number}`,
+								symbol: Option.some('trash')
+							})
 						]
 					}),
-				controls: controlsOf(h, screen, found.board),
+					choose: screen.legAction
+				} satisfies ToolbarOptions),
 				read: READY,
+				subtitle: Option.getOrUndefined(Option.map(day, Struct.get('route'))),
 				title: found.board.title
-			} satisfies ColumnOptions<never>
+			} satisfies PaneOptions<never>
 		}
 	})
 }

@@ -217,10 +217,22 @@ function journeyPointer(layer, targets) {
 		].filter(element => !layer.contains(element) && !element.matches(':disabled') && targets.shown(element))
 		return order.at((order.indexOf(from) + 1) % order.length)
 	}
-	function press(key) {
+	// A chord names its modifiers before the key, such as `Meta+k` or `Control+Enter`.
+	function press(chord) {
+		const parts = chord.length > 1 ? chord.split('+') : [chord]
+		const key = parts.at(-1) || '+'
+		const held = new Set(parts.slice(0, -1))
+		const init = {
+			altKey: held.has('Alt'),
+			bubbles: true,
+			ctrlKey: held.has('Control'),
+			key,
+			metaKey: held.has('Meta'),
+			shiftKey: held.has('Shift')
+		}
 		const target = document.activeElement || document.body
-		const proceed = target.dispatchEvent(new KeyboardEvent('keydown', {bubbles: true, cancelable: true, key}))
-		target.dispatchEvent(new KeyboardEvent('keyup', {bubbles: true, key}))
+		const proceed = target.dispatchEvent(new KeyboardEvent('keydown', {...init, cancelable: true}))
+		target.dispatchEvent(new KeyboardEvent('keyup', init))
 		// Synthetic keys run no browser default, so the two defaults a flow relies on are done here unless the app cancelled the key.
 		if (proceed && key === 'Enter') {
 			if (target.form && target.matches('input')) target.form.requestSubmit()

@@ -1,0 +1,243 @@
+/* The web design system: tokens, fonts and every primitive's styles in one sheet. Apps compose the primitives and add no CSS. */
+@import './tokens.css';
+@import './fonts.css';
+@import './controls.css';
+@import './shell.css';
+@import './table.css';
+@import './detail.css';
+@import './chart.css';
+@import './feedback.css';
+@import './palette.css';
+@import './reader.css';
+
+html[data-design='house'] {
+	background: var(--panel);
+	color: var(--fg);
+	font: 400 13px/20px var(--font);
+	font-variant-numeric: tabular-nums;
+	-webkit-font-smoothing: antialiased;
+}
+
+html[data-design='house'] body {
+	margin: 0;
+}
+
+html[data-design='house'] #root {
+	height: 100dvh;
+}
+
+/* A symbol through its mask in the text's colour, at the size it is given. */
+.ui-icon {
+	display: inline-block;
+	flex: none;
+	width: var(--size, 16px);
+	height: var(--size, 16px);
+	background-color: currentColor;
+	mask: var(--icon) center / contain no-repeat;
+}
+
+/* One focus ring for every control: the ink, inside its box so neighbours never cover it. */
+:where(.ui-shell, .ui-reader, .ui-dialog, .ui-menu, .ui-gallery, .ui-mcp) :focus-visible {
+	outline: 2px solid var(--ink);
+	outline-offset: -2px;
+}
+
+.ui-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* The page waits behind one spinner, shown only after 300 ms. */
+#root:empty + .ui-startup {
+	position: fixed;
+	inset: 0;
+	margin: auto;
+}
+
+#root:empty + .ui-startup,
+.ui-spinner {
+	display: block;
+	box-sizing: border-box;
+	width: 16px;
+	height: 16px;
+	border: 2px solid var(--press);
+	border-top-color: var(--ink);
+	border-radius: 50%;
+	animation:
+		ui-delay 0s 300ms backwards,
+		ui-spin 800ms linear infinite;
+}
+
+#root:not(:empty) + .ui-startup {
+	display: none;
+}
+
+@keyframes ui-spin {
+	to {
+		transform: rotate(1turn);
+	}
+}
+
+@keyframes ui-delay {
+	from {
+		visibility: hidden;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	#root:empty + .ui-startup,
+	.ui-spinner {
+		animation: ui-delay 0s 300ms backwards;
+	}
+}
+
+/* A page swapped for another, or for a problem, cross-fades quickly. */
+:active-view-transition-type(design-page) {
+	&::view-transition-group(root),
+	&::view-transition-old(root),
+	&::view-transition-new(root) {
+		animation-duration: 160ms;
+	}
+}
+
+:active-view-transition {
+	&::view-transition-new(*):only-child {
+		animation: 160ms ease-out both ui-fade-in;
+	}
+	&::view-transition-old(*):only-child {
+		animation: 160ms ease-out both ui-fade-out;
+	}
+}
+
+/* Leaving a selection that no longer exists crossfades the workspace quickly, without the page's own crossfade. */
+:active-view-transition-type(design-selection-return) {
+	view-transition-name: none;
+	&::view-transition {
+		pointer-events: none;
+	}
+	&::view-transition-group(*) {
+		animation-duration: 120ms;
+	}
+	&::view-transition-old(*),
+	&::view-transition-new(*) {
+		animation-delay: 0ms;
+		animation-duration: 120ms;
+	}
+}
+
+@keyframes ui-fade-in {
+	from {
+		opacity: 0;
+	}
+}
+
+@keyframes ui-fade-out {
+	to {
+		opacity: 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	::view-transition-group(*) {
+		animation-duration: 110ms;
+	}
+}
+
+/* The gallery: every primitive in each scheme, the light beside the dark where they fit, split by hairlines. */
+.ui-galleries {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 1200px), 1fr));
+}
+
+.ui-gallery {
+	display: grid;
+	align-content: start;
+	border-inline-start: 1px solid var(--line);
+	color: var(--fg);
+}
+
+.ui-gallery > .ui-shell {
+	height: 960px;
+}
+
+.ui-gallery > .ui-shell + .ui-shell {
+	height: 240px;
+	border-top: 1px solid var(--line);
+}
+
+/* Under each scheme's shells: every primitive in each state it has, then under hostile data, each case under its caption. */
+.ui-gallery-board {
+	border-top: 1px solid var(--line);
+	background: var(--panel);
+	container: pane / inline-size;
+}
+
+.ui-gallery-title {
+	margin: 0;
+	padding: 12px var(--gutter);
+	border-bottom: 1px solid var(--line);
+	font: 600 13px/20px var(--font);
+}
+
+.ui-gallery-cases {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+	gap: 16px;
+}
+
+.ui-gallery-cases + .ui-gallery-cases {
+	padding-block-start: 16px;
+	border-top: 1px dashed var(--line);
+}
+
+.ui-gallery-case {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 8px;
+	min-width: 0;
+	margin: 0;
+}
+
+.ui-gallery-case[data-wide] {
+	grid-column: 1 / -1;
+	align-items: stretch;
+}
+
+.ui-gallery-case > figcaption {
+	color: var(--faint);
+	font: 400 11px/16px var(--font);
+}
+
+.ui-gallery-case > .ui-menu {
+	position: static;
+}
+
+.ui-gallery-case > :is(.ui-shell, .ui-reader, .ui-tree, .ui-wrap, [data-force-state]) {
+	align-self: stretch;
+}
+
+.ui-gallery-case :is(.ui-shell, .ui-reader) {
+	height: 320px;
+	border: 1px solid var(--line);
+}
+
+.ui-gallery-case .ui-reader {
+	height: 240px;
+}
+
+.ui-gallery-case > .ui-preview {
+	align-self: stretch;
+	height: 320px;
+	border: 1px solid var(--line);
+}
+
+/* The palette open where it stands, rather than over the page. */
+.ui-gallery-case > .ui-palette {
+	position: static;
+	margin: 0;
+}

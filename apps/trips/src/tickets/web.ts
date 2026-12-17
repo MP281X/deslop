@@ -1,72 +1,103 @@
-import {Array, Number, Option} from 'effect'
+import {Array, Number, Option, Struct} from 'effect'
 
+import {Icon} from '@deslop/components/web'
+import {Button, IconButton, LinkButton, SegmentButton, Segmented} from '@deslop/components/web/controls'
+import {
+	Block,
+	BlockLabel,
+	Placeholder,
+	Preview as PreviewPane,
+	PreviewFrame,
+	PreviewImage,
+	Wrap
+} from '@deslop/components/web/detail'
+import {Empty, Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
-import {list} from '@deslop/components/web/split'
 
 import type {TripsScreen} from '#app'
 
 import {Preview} from './view.ts'
 
-import {ticketActions} from '#home/screen.ts'
+import type {TripDocument} from '#itinerary/screen.ts'
 
-export function ticketContent(h: WebHost, screen: TripsScreen) {
-	return Option.match(screen.ticket, {
-		onNone: () =>
-			list(h, {
-				key: 'tickets',
-				rows: Array.map(ticketActions(screen), item =>
-					screen
-						.legAction(
-							h.button.key(item.id).class('split-button trips-choice').attr('type', 'button').disabled(item.disabled),
-							'click',
-							() => Option.some(item.id)
-						)
-						.children(item.label)
-				)
-			}),
-		onSome: ticket => {
-			if (screen.local && !ticket.saved) return h.p.children('Reconnect to load this ticket.')
-			if (ticket.mime === 'application/vnd.apple.pkpass') {
-				return screen
+// Several tickets for the open leg are a choice in the block's label; one shows as it is.
+function chooser(h: WebHost, screen: TripsScreen) {
+	if (screen.tickets.length < 2) return undefined
+	return Segmented(h, 'Tickets').children(
+		Array.map(screen.tickets, doc =>
+			screen.legAction(
+				SegmentButton(h, {current: Option.exists(screen.ticket, chosen => chosen.id === doc.id), label: doc.label})
+					.key(doc.id)
+					.disabled(screen.local && !doc.saved),
+				'click',
+				() => Option.some(`ticket:${doc.id}`)
+			)
+		)
+	)
+}
+
+function ticketView(h: WebHost, screen: TripsScreen, ticket: TripDocument) {
+	if (screen.local && !ticket.saved) return Notice(h, {text: 'Reconnect to load this ticket.', tone: 'warning'})
+	if (ticket.mime === 'application/vnd.apple.pkpass') {
+		return Empty(h, {
+			actions: [
+				screen
 					.openDocument(
-						h.button
-							.class('split-button')
-							.attr('type', 'button')
-							.disabled(Option.contains(screen.openingDocument, ticket.id)),
+						Button(h, {disabled: Option.contains(screen.openingDocument, ticket.id), variant: 'primary'}),
 						'click',
 						ticket.id
 					)
-					.children('Download Wallet pass')
+					.children(Icon(h, 'ticket', 14), 'Download Wallet pass')
+			],
+			symbol: 'ticket',
+			title: ticket.label
+		})
+	}
+	return Preview.match(screen.preview.result, {
+		Failed: failure => Notice(h, {text: failure.message, tone: 'error'}),
+		Loading: () => Empty(h, {busy: true, title: 'Opening ticket…'}),
+		Ready: ready => {
+			const pane = PreviewPane(h, {zoomed: ready.zoomed}).key(ticket.id)
+			function image(uri: string, page: number) {
+				return PreviewImage(h, {alt: page === 0 ? ticket.label : `${ticket.label}, page ${page}`, src: uri})
 			}
-			return Preview.match(screen.preview.result, {
-				Failed: failure => h.p.attr('role', 'alert').children(failure.message),
-				Loading: () => h.p.attr('role', 'status').children('Opening ticket…'),
-				Ready: ready => {
-					const view = h.div.key(ticket.id).class('trips-preview')
-					function image(uri: string, page: number) {
-						return screen.preview
-							.zoom(
-								h.button.attrs({
-									'aria-label': ready.zoomed ? 'Fit ticket' : 'Zoom ticket',
-									'aria-pressed': ready.zoomed ? 'true' : 'false',
-									type: 'button'
-								}),
-								'click'
-							)
-							.children(h.img.attrs({alt: page === 0 ? ticket.label : `${ticket.label}, page ${page}`, src: uri}))
-					}
-					if (ticket.mime === 'image/jpeg') return view.children(image(ready.uri, 0))
-					return view.children(
-						...Array.map(ready.pages, (uri, index) => image(uri, Number.increment(index)).key(uri)),
-						navigator.pdfViewerEnabled
-							? h.iframe.attrs({src: `${ready.uri}#view=Fit`, title: ticket.label})
-							: h.a
-									.class('split-button')
-									.attrs({download: 'ticket.pdf', href: ready.uri})
-									.children('Download ticket PDF')
-					)
-				}
-			})
+			if (ticket.mime === 'image/jpeg') return pane.children(image(ready.uri, 0))
+			return pane.children(
+				...Array.map(ready.pages, (uri, index) => image(uri, Number.increment(index)).key(uri)),
+				navigator.pdfViewerEnabled
+					? PreviewFrame(h, {src: `${ready.uri}#view=Fit`, title: ticket.label})
+					: LinkButton(h, {href: ready.uri}).attr('download', 'ticket.pdf').children('Download ticket PDF')
+			)
 		}
 	})
+}
+
+// The open leg's ticket under its timeline: a Wallet pass to add, or the PDF or picture itself.
+export function ticketBlock(h: WebHost, screen: TripsScreen) {
+	if (Array.isReadonlyArrayEmpty(screen.tickets)) return false
+	const zoomable = Option.exists(
+		screen.ticket,
+		doc => doc.mime !== 'application/vnd.apple.pkpass' && Preview.is('Ready')(screen.preview.result)
+	)
+	const zoomed = Preview.is('Ready')(screen.preview.result) && screen.preview.result.zoomed
+	// Several tickets name themselves in the chooser, which takes the label's place.
+	const several = screen.tickets.length > 1
+	const saved = Option.exists(screen.ticket, Struct.get('saved')) ? 'Ticket · saved' : 'Ticket'
+	return Block(h, {flush: true, key: 'ticket', label: 'Ticket'}).children(
+		BlockLabel(h, {
+			label: several ? undefined : saved,
+			trailing: Wrap(h).children(
+				chooser(h, screen),
+				zoomable &&
+					screen.preview.zoom(
+						IconButton(h, {label: zoomed ? 'Fit ticket' : 'Zoom ticket', pressed: zoomed, symbol: 'magnifyingglass'}),
+						'click'
+					)
+			)
+		}),
+		Option.match(screen.ticket, {
+			onNone: () => Placeholder(h, 'Choose a ticket'),
+			onSome: ticket => ticketView(h, screen, ticket)
+		})
+	)
 }

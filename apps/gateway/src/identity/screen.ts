@@ -12,7 +12,7 @@ import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import type {SessionId, UserId} from '@deslop/runtime/shared/auth'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import type {AskedAct} from '@deslop/runtime/shared/identity'
-import {SignedAccount, actsFor} from '@deslop/runtime/shared/identity'
+import {SignedAccount} from '@deslop/runtime/shared/identity'
 
 import type {GatewayScreen, ShellScreen} from '#app'
 import {
@@ -28,9 +28,10 @@ import {
 	readValue
 } from '#reads'
 
+import type {AiProvider} from '#ai-proxy/contract.ts'
 import {keysFields, keysMessages} from '#ai-proxy/screen.ts'
-import {Pane, paneId, paneOfRoute} from '#home/screen.ts'
-import {Asking, isPending, peopleFields, peopleMessages, questionOf} from '#people/screen.ts'
+import {closeRoute, Pane, paneId, paneOfRoute} from '#home/screen.ts'
+import {Asking, fits, isPending, peopleFields, peopleMessages, questionOf, shownAnswers} from '#people/screen.ts'
 import type {Answer, PeopleRead} from '#people/screen.ts'
 import {sessionsFields, sessionsMessages} from '#sessions/screen.ts'
 import type {SessionsRead} from '#sessions/screen.ts'
@@ -75,6 +76,10 @@ export const Message = UiSchema.TaggedEnum({
 	...peopleMessages,
 	...sessionsMessages,
 	Back: {},
+	// The list alone again, with the open item closed.
+	Close: {},
+	// A row's item opened beside its list.
+	Open: {pane: Pane},
 	Pick: {section: Schema.Option(GatewaySection)},
 	Route: {route: GatewayRoute}
 })
@@ -147,7 +152,10 @@ export function answerOf(model: Model, answer: Answer) {
 			found =>
 				!isPending(model.admission) &&
 				Option.exists(readValue(model.people), rows =>
-					Array.some(rows, person => person.id === found.id && Array.contains(actsFor(person.role), found.act))
+					Array.some(
+						rows,
+						person => person.id === found.id && fits(person, found.act, shownAnswers(model.answered, model.admission))
+					)
 				)
 		)
 	})
@@ -159,7 +167,9 @@ export function confirmable(model: Model, asked: {readonly act: AskedAct; readon
 		admin: answeringAdmin(model),
 		target: Option.liftPredicate(
 			Asking.make(asked),
-			target => !isPending(model.admission) && Option.isSome(questionOf(model.people, Option.some(target)))
+			target =>
+				!isPending(model.admission) &&
+				Option.isSome(questionOf(model.people, Option.some(target), shownAnswers(model.answered, model.admission)))
 		)
 	})
 }
@@ -237,7 +247,13 @@ export function accessProblem(screen: AccessScreen) {
 // The home with one sidebar section open, or none for the sidebar list on folded mobile.
 function homeWith(route: Extract<GatewayRoute, {_tag: 'Home'}>, section: Option.Option<GatewaySection>) {
 	return GatewayRoute.Home({
-		search: {...route.search, person: Option.none<UserId>(), section, session: Option.none<SessionId>()}
+		search: {
+			...route.search,
+			key: Option.none<AiProvider>(),
+			person: Option.none<UserId>(),
+			section,
+			session: Option.none<SessionId>()
+		}
 	})
 }
 
@@ -253,14 +269,17 @@ export function pickStep(model: Model, picked: Option.Option<GatewaySection>) {
 	})
 }
 
-// Clear stale deep-link search params when a referenced person or session disappears from live reads.
+// Close a deep-linked person or session that disappears from live reads, back to the list it was opened from, as Close does.
 export function leaveGone(
 	route: GatewayRoute,
-	reads: {readonly people?: PeopleRead; readonly sessions?: SessionsRead}
+	reads: {readonly people?: PeopleRead; readonly sessions?: SessionsRead},
+	options: {readonly admin: boolean}
 ) {
 	if (!isHome(route)) return []
 	return Option.exists(paneOfRoute(route), pane =>
 		Pane.match(pane, {
+			// Every provider always has its row.
+			Key: Function.constFalse,
 			Person: found =>
 				pipe(
 					Option.fromUndefinedOr(reads.people),
@@ -277,7 +296,7 @@ export function leaveGone(
 				)
 		})
 	)
-		? [navigation.issue('back', route, homeWith(route, route.search.section))]
+		? [navigation.issue('back', route, closeRoute(route, options))]
 		: []
 }
 

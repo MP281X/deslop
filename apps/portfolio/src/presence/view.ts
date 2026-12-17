@@ -3,16 +3,16 @@ import {Array, DateTime, Effect, Function, Option, Predicate, Schema, pipe} from
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Component, Mount} from 'effect/ui'
 
+import {countFormat, nounOf} from '@deslop/components/format'
 import type {WebVocabulary, WebHost} from '@deslop/components/web/page'
-import {truncate, visuallyHidden} from '@deslop/components/web/styles'
 
 import {Visitor, VisitorId} from './contract.ts'
 import {PresenceMessage, PresenceModel, initialPresence, presenceSubscriptions} from './screen.ts'
 import type {PresenceHost} from './screen.ts'
 
-import {Cursor, Name, PresenceLayer} from '#cursors/view.ts'
+import {Arrow, Cursor, Name, PresenceLayer} from '#cursors/view.ts'
 import {ProfileScreen} from '#profile/shared.ts'
-import {Icon, ReadingSections} from '#profile/view.ts'
+import {ReadingSections} from '#profile/view.ts'
 
 // Italian law asks a VAT holder's website to show the number on its home page.
 const YEAR = DateTime.getPartUtc(DateTime.nowUnsafe(), 'year')
@@ -98,40 +98,53 @@ const Roster = Mount.make('Portfolio/Roster', {}, (root: HTMLElement) =>
 
 function Footer<M>(h: WebHost<M>, roster: PresenceModel['roster'], color: PresenceModel['color']) {
 	const visitors = Option.getOrUndefined(AsyncResult.value(roster))
+	// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 	const legal = h.span
+		// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
 		.class('portfolio-legal')
+		// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 		.children(h.span.children(LEGAL_LINE), h.span.children(LEGAL_LINE_NARROW))
 	if (Predicate.isUndefined(visitors)) {
+		// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 		return h.footer.children(
+			// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 			h.div.children(
-				h.span.style(truncate).children(AsyncResult.isFailure(roster) ? 'presence unavailable' : 'presence connecting'),
+				// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
+				h.span
+					// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
+					.class('portfolio-status')
+					.children(AsyncResult.isFailure(roster) ? 'presence unavailable' : 'presence connecting'),
 				legal
 			)
 		)
 	}
+	// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 	return h.footer.children(
+		// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 		h.div.children(
+			// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 			h.div
+				// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
 				.class('portfolio-presence')
 				.onMount(Roster({}))
 				.children(
+					// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 					h.button
 						.attrs({'aria-controls': 'portfolio-roster', 'aria-expanded': 'false', type: 'button'})
 						.style({'--identity-color': color})
-						.children(h.span.children(visitors.length.toString()), visitors.length === 1 ? ' visitor' : ' visitors'),
+						.children(
+							// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
+							h.span.children(countFormat.format(visitors.length)),
+							` ${nounOf(visitors.length, 'visitor', 'visitors')}`
+						),
+					// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 					h.ul
 						.id('portfolio-roster')
 						.attrs({'aria-label': 'Visitors', hidden: '', tabindex: '0'})
 						.children(
 							Array.map(visitors, person =>
-								h.li
-									.key(person.id)
-									.style({'--cursor-color': person.color})
-									.children(
-										Icon(h, 'cursor'),
-										person.github && h.span.style(visuallyHidden).children('GitHub '),
-										Name(h, person)
-									)
+								// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
+								h.li.key(person.id).style({'--cursor-color': person.color}).children(Arrow(h), Name(h, person))
 							)
 						)
 				),
@@ -157,10 +170,12 @@ export function ProfilePage(
 				SceneChanged: ($, message) => $.evolve({scene: message.scene})
 			},
 			view: (h, model) =>
+				// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 				h.main
 					.id('portfolio-page')
 					.attrs({'aria-label': 'Portfolio', tabindex: '0'})
 					.onMount(keepContactCvVisible)
+					// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
 					.class('portfolio-page', Option.isSome(model.cursor) && 'portfolio-drawn-cursor')
 					.children(
 						h.lazy(PresenceLayer, model.scene, model.viewport),
@@ -168,7 +183,9 @@ export function ProfilePage(
 						Option.match(model.cursor, {
 							onNone: Function.constUndefined,
 							onSome: cursor =>
+								// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 								h.div
+									// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
 									.class('portfolio-pointer')
 									.children(
 										Cursor(

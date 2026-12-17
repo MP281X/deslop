@@ -1,5 +1,5 @@
 import {
-	Equal,
+	Array,
 	Function,
 	HashSet,
 	Number,
@@ -36,13 +36,26 @@ import {
 	StartSignIn,
 	isDetail,
 	isHome,
-	navigation
+	isOpen,
+	navigation,
+	readValue
 } from './reads.ts'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
 import {PASTED_LENGTH, keysOf, replaceOutcome} from '#ai-proxy/screen.ts'
 import type {KeyEntryDraft} from '#ai-proxy/screen.ts'
-import {homeOf, sectionFromId, sectionOfRoute, selectedSection} from '#home/screen.ts'
+import {
+	Pane,
+	activitySession,
+	closeOpened,
+	closeRoute,
+	homeOf,
+	openRoute,
+	openPane,
+	sectionFromId,
+	sectionOfRoute,
+	selectedSection
+} from '#home/screen.ts'
 import {
 	Message,
 	Model,
@@ -71,6 +84,8 @@ import {
 	AdmissionTarget,
 	Answer,
 	Asking,
+	answeredRows,
+	shownAnswers,
 	peopleGroups,
 	peopleOf,
 	problem,
@@ -109,6 +124,7 @@ const Screen = Component.define({
 	init: $ => ({
 		account: AsyncResult.initial(),
 		admission: Option.none(),
+		answered: [],
 		asking: Option.none(),
 		...resetSessions,
 		keyBusy: false,
@@ -144,6 +160,7 @@ const Screen = Component.define({
 			askEndSession: p.part((el, event: string, id: SessionId) => el.on(event, Message.AskEndSession({id}))),
 			canEndSession: AsyncResult.isSuccess(model.account) && AsyncResult.isSuccess(model.sessions),
 			choose,
+			close: p.part((el, event: string) => el.on(event, Message.Close())),
 			directory: {
 				back: p.part((el, event: string) => el.on(event, Message.Pick({section: Option.none()}))),
 				chosen: p.part(
@@ -188,6 +205,12 @@ const Screen = Component.define({
 				version: String.String(model.keyVersion),
 				writable: canReplace(model)
 			},
+			open: p.part((el, event: string, pane: Pane) => el.on(event, Message.Open({pane}))),
+			// The row's item open beside the list, and the list alone again, as addresses a modified click keeps.
+			pane: openPane(model),
+			paneBack: isHome(model.route) ? GatewayRoute.print(closeRoute(model.route, {admin: isAdmin})) : '/',
+			paneHref: (pane: Pane) =>
+				isHome(model.route) ? GatewayRoute.print(openRoute(model.route, pane, {admin: isAdmin})) : '/',
 			reads: [],
 			routeMissing: false,
 			section: activeSection,
@@ -207,7 +230,7 @@ const Screen = Component.define({
 			confirm: p.part((el, event: string, asked: {readonly act: AskedAct; readonly id: UserId}) =>
 				el.on(event, Message.Confirm({act: asked.act, id: asked.id}))
 			),
-			prompt: questionOf(model.people, model.asking)
+			prompt: questionOf(model.people, model.asking, shownAnswers(model.answered, model.admission))
 		}
 		const home = homeOf(model, p.props.now, viewer)
 		function listedWith(people: readonly AuthRow[]) {
@@ -232,7 +255,9 @@ const Screen = Component.define({
 			},
 			onSome: signedIn => {
 				if (signedIn.role !== 'Admin') return {...listedWith([]), kind: 'sessions'} as const
-				const listed = listedWith(peopleOf(model.people, p.props.now))
+				const listed = listedWith(
+					answeredRows(peopleOf(model.people, p.props.now), shownAnswers(model.answered, model.admission), p.props.now)
+				)
 				const admin = answeringAdmin(model)
 				return {...listed, ask: Option.map(admin, () => ask), kind: 'directory'} as const
 			}
@@ -265,8 +290,7 @@ const Screen = Component.define({
 					),
 					Option.getOrUndefined
 				),
-			isHome($.model.route) &&
-				Option.contains($.model.route.search.section, 'keys') &&
+			sectionOfRoute($.model.route, {admin: false}) === 'keys' &&
 				pipe(
 					member,
 					Option.map(found =>
@@ -280,7 +304,7 @@ const Screen = Component.define({
 					Option.getOrUndefined
 				),
 			home &&
-				Option.isSome($.model.expanded) &&
+				Option.isSome(activitySession($.model)) &&
 				!isSavedRead($.model.account) &&
 				pipe(
 					member,
@@ -325,6 +349,7 @@ const Screen = Component.define({
 			return $.evolve({
 				account: message.result,
 				admission: Option.none(),
+				answered: [],
 				asking: Option.none(),
 				...resetSessions,
 				keyBusy: false,
@@ -345,9 +370,22 @@ const Screen = Component.define({
 			) {
 				return $.model
 			}
+			const writes = Writes.next($.model.writes, Option.isSome(message.error) ? 'error' : 'success')
+			if (Option.isSome(message.error)) {
+				return $.evolve({admission: Option.map(found => Admission.settled(found, message.error)), writes})
+			}
+			// An accepted write joins the others the read has yet to show, so answering the next request keeps this one done.
 			return $.evolve({
-				admission: Option.flatMap(found => Admission.settled(found, message.error)),
-				writes: Writes.next($.model.writes, Option.isSome(message.error) ? 'error' : 'success')
+				admission: Option.none(),
+				answered: Array.appendAll(
+					$.model.answered,
+					pipe(
+						Option.toArray($.model.admission),
+						Array.map(found => AdmissionTarget.make({act: found.act, id: found.id})),
+						Array.filter(target => !Option.exists(readValue($.model.people), people => Admission.shown(target, people)))
+					)
+				),
+				writes
 			})
 		},
 		Answer: ($, message) =>
@@ -358,8 +396,14 @@ const Screen = Component.define({
 					if (found.answer.act === 'remove') {
 						return $.evolve({asking: Option.some(Asking.make({act: 'remove', id: found.answer.id}))})
 					}
-					return $.evolve({admission: Option.some(Admission.sent(AdmissionTarget.make({id: found.answer.id})))}).run(
-						actOn(found.admin.id, found.answer)
+					// A denied request leaves the list; an approved one stays, as a member.
+					return $.evolve({
+						admission: Option.some(Admission.sent(AdmissionTarget.make({act: found.answer.act, id: found.answer.id})))
+					}).run(
+						actOn(found.admin.id, found.answer),
+						...(found.answer.act === 'deny'
+							? closeOpened($.model.route, Pane.cases.Person.make({id: found.answer.id}), {admin: true})
+							: [])
 					)
 				}
 			}),
@@ -368,14 +412,27 @@ const Screen = Component.define({
 		Back: $ => $.run(Command.asNoop(Router.Replace.make({route: GatewayRoute.Home({search: {}})}))),
 		CancelAsk: $ => $.evolve({asking: Option.none()}),
 		CancelEndSession: $ => $.evolve({ending: Option.none()}),
+		Close: $ => {
+			if (!isHome($.model.route) || !isOpen($.model.route)) return $.model
+			return $.run(
+				navigation.issue(
+					'back',
+					$.model.route,
+					closeRoute($.model.route, {admin: Option.isSome(adminOf($.model.account))})
+				)
+			)
+		},
 		Confirm: ($, message) =>
 			Option.match(confirmable($.model, message), {
 				onNone: () => $.evolve({asking: Option.none()}),
 				onSome: found =>
 					$.evolve({
-						admission: Option.some(Admission.sent(AdmissionTarget.make({id: found.target.id}))),
+						admission: Option.some(Admission.sent(AdmissionTarget.make({act: found.target.act, id: found.target.id}))),
 						asking: Option.none()
-					}).run(actOn(found.admin.id, found.target))
+					}).run(
+						actOn(found.admin.id, found.target),
+						...closeOpened($.model.route, Pane.cases.Person.make({id: found.target.id}), {admin: true})
+					)
 			}),
 		DismissFailure: $ =>
 			$.evolve({admission: Option.filter($.model.admission, Struct.get('pending')), endFailed: Option.none()}),
@@ -403,6 +460,9 @@ const Screen = Component.define({
 							Command.match(EndSession.make({id: message.id}), {
 								onFailure: error => Message.SessionEndFailed({error: error.message, id: message.id, viewer: viewer.id}),
 								onSuccess: () => Message.SessionEnded({viewer: viewer.id})
+							}),
+							...closeOpened($.model.route, Pane.cases.Session.make({id: message.id}), {
+								admin: Option.isSome(adminOf($.model.account))
 							})
 						)
 				})
@@ -459,6 +519,11 @@ const Screen = Component.define({
 			if (!isMember($.model.account, message.viewer)) return $.model
 			return $.evolve({keys: message.result})
 		},
+		Open: ($, message) => {
+			if (!isHome($.model.route)) return $.model
+			const admin = Option.isSome(adminOf($.model.account))
+			return $.run(navigation.issue('select', $.model.route, openRoute($.model.route, message.pane, {admin})))
+		},
 		OpenReplaceKey: ($, message) => {
 			if ($.model.keyBusy || !canReplace($.model)) return $.model
 			return $.evolve({
@@ -471,21 +536,30 @@ const Screen = Component.define({
 		People: ($, message) => {
 			if (!Option.exists(adminOf($.model.account), found => found.id === message.viewer)) return $.model
 			return $.evolve({
-				asking: Option.filter(target => Option.isSome(questionOf(message.result, Option.some(target)))),
+				// An accepted answer leaves once the read shows it.
+				answered: Array.filter(
+					$.model.answered,
+					found => !Option.exists(readValue(message.result), people => Admission.shown(found, people))
+				),
+				asking: Option.filter(target =>
+					Option.isSome(
+						questionOf(message.result, Option.some(target), shownAnswers($.model.answered, $.model.admission))
+					)
+				),
 				people: message.result
-			}).run(...leaveGone($.model.route, {people: message.result}))
+			}).run(...leaveGone($.model.route, {people: message.result}, {admin: Option.isSome(adminOf($.model.account))}))
 		},
 		Pick: ($, message) =>
 			Option.match(pickStep($.model, message.section), {onNone: () => $.model, onSome: step => $.run(step)}),
 		Requests: ($, message) => {
-			if (!isMember($.model.account, message.viewer) || Option.isNone($.model.expanded)) return $.model
+			if (!isMember($.model.account, message.viewer) || Option.isNone(activitySession($.model))) return $.model
 			return $.evolve({requests: message.result})
 		},
 		Route: ($, message) => {
-			const moved = !Equal.equals(
-				isHome($.model.route) ? $.model.route.search.section : Option.none(),
-				isHome(message.route) ? message.route.search.section : Option.none()
-			)
+			const admin = {admin: Option.isSome(adminOf($.model.account))}
+			const moved =
+				sectionOfRoute($.model.route, admin) !== sectionOfRoute(message.route, admin) ||
+				isHome($.model.route) !== isHome(message.route)
 			const next = $.evolve({
 				admission: moved ? Option.filter($.model.admission, Struct.get('pending')) : $.model.admission,
 				endFailed: moved ? Option.none() : $.model.endFailed,
@@ -496,6 +570,7 @@ const Screen = Component.define({
 				}),
 				route: message.route
 			})
+			if (isOpen($.model.route) !== isOpen(message.route)) return slide(next, isOpen, $.model.route, message.route)
 			if (isDetail($.model.route) !== isDetail(message.route)) {
 				return slide(next, isDetail, $.model.route, message.route)
 			}
@@ -521,9 +596,9 @@ const Screen = Component.define({
 				endPending: HashSet.filter($.model.endPending, id => isListed(message.result, id)),
 				ending: Option.filter(id => Option.isSome(endable(message.result, $.model.endPending, id))),
 				expanded,
-				requests: Option.isSome(expanded) ? $.model.requests : AsyncResult.initial(),
+				requests: Option.isSome(activitySession({...$.model, expanded})) ? $.model.requests : AsyncResult.initial(),
 				sessions: message.result
-			}).run(...leaveGone($.model.route, {sessions: message.result}))
+			}).run(...leaveGone($.model.route, {sessions: message.result}, {admin: Option.isSome(adminOf($.model.account))}))
 		},
 		SignIn: $ => {
 			if (!isHome($.model.route)) return $.model
@@ -540,9 +615,12 @@ const Screen = Component.define({
 		SignInFailed: ($, message) => $.evolve({signInError: Option.some(message.error.message)}),
 		ToggleActivity: ($, message) => {
 			if (!isListed($.model.sessions, message.id)) return $.model
-			return Option.contains($.model.expanded, message.id)
-				? $.evolve({expanded: Option.none(), requests: AsyncResult.initial()})
-				: $.evolve({expanded: Option.some(message.id)})
+			if (!Option.contains($.model.expanded, message.id)) return $.evolve({expanded: Option.some(message.id)})
+			const collapsed = {...$.model, expanded: Option.none<SessionId>()}
+			return $.evolve({
+				expanded: Option.none(),
+				requests: Option.isSome(activitySession(collapsed)) ? $.model.requests : AsyncResult.initial()
+			})
 		}
 	}
 })
