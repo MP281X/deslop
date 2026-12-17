@@ -1,7 +1,7 @@
 import {Array, Option, Predicate, String} from 'effect'
 
 import {READY} from '@deslop/components/panes'
-import {Button, Field, Input} from '@deslop/components/web/controls'
+import {Button, Field, Form, Input} from '@deslop/components/web/controls'
 import type {ButtonVariant} from '@deslop/components/web/controls'
 import {Block, Facts} from '@deslop/components/web/detail'
 import {Dialog} from '@deslop/components/web/feedback'
@@ -104,13 +104,12 @@ export function replaceDialog(h: WebHost, screen: ListedScreen) {
 						)
 					],
 					body: keys
-						.submit(h.form, 'submit', payload => {
+						.submit(Form(h, FORM), 'submit', payload => {
 							if (!Predicate.hasProperty(payload, 'fields') || !Predicate.hasProperty(payload.fields, 'entry')) {
 								return Option.none()
 							}
 							return Option.liftPredicate(payload.fields.entry, Predicate.isString)
 						})
-						.attrs({id: FORM, novalidate: ''})
 						.children(
 							Field(h, {
 								control: keys

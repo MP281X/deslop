@@ -5,7 +5,7 @@ import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import {Toolbar} from '@deslop/components/web/controls'
 import type {WebHost} from '@deslop/components/web/page'
-import {Shell} from '@deslop/components/web/shell'
+import {Screen, Shell} from '@deslop/components/web/shell'
 
 import type {OpmScreen} from '#app'
 
@@ -27,30 +27,26 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 	const ui = webComponents<never>()
 	return Option.match(shellProblem(h, ui, screen), {
 		onNone: () =>
-			h.div.children(
-				// Keep the chapter list mounted so Back restores its scroll position.
-				h.div
-					.key('library')
-					.attr('hidden', Predicate.isUndefined(screen.reader) ? undefined : '')
-					.children(
-						Shell(h, {
-							app: 'opm',
-							// A chapter has no detail of its own: it opens in the reader, so the list takes the width.
-							back: Option.none(),
-							list: {
-								content: () => chapterTable(h, screen),
-								controls: Toolbar(h, {actions: screen.profile, choose: screen.choose}),
-								filters: seriesFilter(h, screen),
-								read: chaptersRead(screen),
-								title: 'OPM'
-							},
-							name: 'OPM',
-							notice:
-								screen.notice ??
-								Option.getOrUndefined(Option.map(screen.saveAlert, issue => `${issue.title}. ${issue.cause}`)),
-							retry: screen.retry
-						})
-					),
+			Screen(h).children(
+				Shell(h, {
+					app: 'opm',
+					// A chapter has no detail of its own: it opens in the reader, so the list takes the width.
+					back: Option.none(),
+					// Keep the chapter list mounted so Back restores its scroll position.
+					hidden: Predicate.isNotUndefined(screen.reader),
+					list: {
+						content: () => chapterTable(h, screen),
+						controls: Toolbar(h, {actions: screen.profile, choose: screen.choose}),
+						filters: seriesFilter(h, screen),
+						read: chaptersRead(screen),
+						title: 'OPM'
+					},
+					name: 'OPM',
+					notice:
+						screen.notice ??
+						Option.getOrUndefined(Option.map(screen.saveAlert, issue => `${issue.title}. ${issue.cause}`)),
+					retry: screen.retry
+				}).key('library'),
 				Predicate.isNotUndefined(screen.reader) && ChapterReader(h, screen, screen.reader),
 				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
 			),

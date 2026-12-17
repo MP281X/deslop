@@ -2,7 +2,18 @@ import {Array, Function, Option, Predicate, String} from 'effect'
 
 import {Control} from '@deslop/components/model'
 import {Button, IconButton, Toolbar} from '@deslop/components/web/controls'
-import {Block, BlockLabel, Prose} from '@deslop/components/web/detail'
+import {
+	Block,
+	BlockLabel,
+	ExternalLink,
+	Prose,
+	ProseCode,
+	ProseItem,
+	ProseList,
+	ProseRule,
+	ProseStyled,
+	ProseText
+} from '@deslop/components/web/detail'
 import {Notice} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -97,16 +108,14 @@ function inline(h: WebHost, screen: StashScreen, text: string, note: ReturnType<
 	return Array.map(inlineRuns(text, note), (run, index) => {
 		const picture = Option.getOrUndefined(run.image)
 		if (Predicate.isNotUndefined(picture)) {
-			if (screen.pictureUnavailable(picture.src)) return h.span.key(`${index}`).children(picture.alt)
+			if (screen.pictureUnavailable(picture.src)) return picture.alt
 			return screen.pictureFailed(Picture(h, picture.src, {alt: picture.alt}).key(`${index}`), 'error', picture.src)
 		}
 		const href = Option.getOrUndefined(run.href)
-		if (Predicate.isNotUndefined(href)) {
-			return h.a.key(`${index}`).attrs({href, rel: 'noopener noreferrer', target: '_blank'}).children(run.text)
-		}
-		if (run.bold) return h.strong.key(`${index}`).children(run.text)
-		if (run.code) return h.code.key(`${index}`).children(run.text)
-		if (run.italic) return h.em.key(`${index}`).children(run.text)
+		if (Predicate.isNotUndefined(href)) return ExternalLink(h, {href}).key(`${index}`).children(run.text)
+		if (run.bold) return ProseStyled(h, 'bold').key(`${index}`).children(run.text)
+		if (run.code) return ProseStyled(h, 'code').key(`${index}`).children(run.text)
+		if (run.italic) return ProseStyled(h, 'italic').key(`${index}`).children(run.text)
 		return run.text
 	})
 }
@@ -118,18 +127,32 @@ function block(
 	content: ReturnType<typeof markdownBlocks>[number],
 	index: number
 ) {
-	if (content.kind === 'rule') return h.hr.key(`${index}`)
+	if (content.kind === 'rule') return ProseRule(h).key(`${index}`)
 	if (content.kind === 'heading') {
-		return (content.level <= 2 ? h.h3 : h.h4).key(`${index}`).children(inline(h, screen, content.text, note))
+		return ProseText(h, content.level <= 2 ? 'heading' : 'subheading')
+			.key(`${index}`)
+			.children(inline(h, screen, content.text, note))
 	}
 	if (content.kind === 'list' || content.kind === 'ordered') {
-		return (content.kind === 'ordered' ? h.ol : h.ul)
+		return ProseList(h, content.kind)
 			.key(`${index}`)
-			.children(...Array.map(content.items, (item, at) => h.li.key(`${at}`).children(inline(h, screen, item, note))))
+			.children(
+				...Array.map(content.items, (item, at) =>
+					ProseItem(h)
+						.key(`${at}`)
+						.children(inline(h, screen, item, note))
+				)
+			)
 	}
-	if (content.kind === 'quote') return h.blockquote.key(`${index}`).children(inline(h, screen, content.text, note))
-	if (content.kind === 'code') return h.pre.key(`${index}`).children(h.code.children(content.text))
-	return h.p.key(`${index}`).children(inline(h, screen, content.text, note))
+	if (content.kind === 'quote') {
+		return ProseText(h, 'quote')
+			.key(`${index}`)
+			.children(inline(h, screen, content.text, note))
+	}
+	if (content.kind === 'code') return ProseCode(h, content.text).key(`${index}`)
+	return ProseText(h, 'paragraph')
+		.key(`${index}`)
+		.children(inline(h, screen, content.text, note))
 }
 
 // Why the open save needs a look, with Read again where it can help: a failed read, one still running, or an update of a kept copy.
@@ -190,8 +213,8 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 						found.summaryOnly && BlockLabel(h, {label: 'Offline · Summary'}),
 						Prose(h).children(
 							image(h, screen, note, note.title),
-							h.h2.children(note.title),
-							String.isNonEmpty(note.description) && h.p.children(note.description),
+							ProseText(h, 'title').children(note.title),
+							String.isNonEmpty(note.description) && ProseText(h, 'paragraph').children(note.description),
 							body
 						)
 					),

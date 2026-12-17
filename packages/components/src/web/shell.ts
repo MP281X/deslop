@@ -246,6 +246,11 @@ function column<M>(
 		.children(head(h, pane, {...place, heading: Option.fromUndefinedOr(heading)}), paneBody)
 }
 
+// An app's page: its shell, or a reader, and what opens over it, such as a dialog or a toast.
+export function Screen<M>(h: Html.H<M>) {
+	return h.div
+}
+
 // The shell: sidebar · list · detail on one surface. Folded, the list stands alone and an open item's detail is pushed over it with Back; both stay mounted, so a fold keeps each one's scroll, focus and pending work.
 export function Shell<M>(
 	h: Html.H<M>,
@@ -260,6 +265,8 @@ export function Shell<M>(
 		readonly detail?: PaneOptions<M> | undefined
 		// A fold retains the element and scroll offset. A different selection starts at the top.
 		readonly detailKey?: Option.Option<string> | undefined
+		// Kept mounted while something covers it, such as the list under a reader, so Back restores its scroll.
+		readonly hidden?: boolean | undefined
 		readonly list: PaneOptions<M>
 		// The app's name over its sidebar, such as Deploy.
 		readonly name: string
@@ -281,7 +288,8 @@ export function Shell<M>(
 			'data-app': options.app,
 			'data-beside': options.beside === true ? '' : undefined,
 			'data-detail': options.wide === true ? 'wide' : undefined,
-			'data-open': Option.isSome(options.back) ? Option.getOrElse(detailKey, Function.constant('')) : undefined
+			'data-open': Option.isSome(options.back) ? Option.getOrElse(detailKey, Function.constant('')) : undefined,
+			hidden: options.hidden === true ? '' : undefined
 		})
 		.children(
 			hasPages && sidebar(h, {app: options.app, name: options.name, pages}),

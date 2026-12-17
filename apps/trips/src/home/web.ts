@@ -3,6 +3,7 @@ import {Array, Number, Option, Predicate, String, Struct} from 'effect'
 import type {State} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {Timeline, Stop} from '@deslop/components/web/chart'
+import type {StopPlaceOptions} from '@deslop/components/web/chart'
 import {Button, SegmentButton, Segmented} from '@deslop/components/web/controls'
 import {Wrap} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
@@ -35,18 +36,11 @@ function changed(text: string, options: {readonly moved: boolean}) {
 	return options.moved ? `${text} · changed` : text
 }
 
-function mapLink(h: WebHost, name: string, href: string) {
-	return h.strong.children(
-		h.a
-			.attrs({
-				'aria-label': `Open ${name} in Apple Maps`,
-				href,
-				rel: 'noreferrer',
-				target: '_blank',
-				title: `${name} · Apple Maps`
-			})
-			.children(name)
-	)
+function mapPlace(name: string, href: string) {
+	return {
+		link: {href, label: `Open ${name} in Apple Maps`, title: `${name} · Apple Maps`},
+		name
+	} satisfies StopPlaceOptions
 }
 
 function stopTone(state: State, options: {readonly moved: boolean}) {
@@ -76,55 +70,49 @@ export function legStops(
 		leg.departsChanged || leg.numberChanged || leg.boardingChanged || Option.exists(leg.gate, Struct.get('changed'))
 	return [
 		Stop(h, {
-			body: [
-				mapLink(h, leg.from, leg.fromMapUrl),
-				...Option.toArray(
-					Option.map(leg.gate, gate => h.span.children(changed(`${gate.label} ${gate.value}`, {moved: gate.changed})))
-				),
-				leg.departsChanged && h.span.children('Departure time changed'),
-				h.span.children(service),
-				(String.isNonEmpty(leg.state.text) || toggles) &&
-					Wrap(h).children(
-						stateChip(h, leg.state),
-						toggles &&
-							options
-								.onToggleStops(
-									Button(h, {variant: 'ghost'}).attr('aria-expanded', stopsOpen ? 'true' : 'false'),
-									'click',
-									leg.id
-								)
-								.children(
-									`${leg.stops.length} ${leg.stops.length === 1 ? 'stop' : 'stops'}`,
-									Icon(h, 'chevron.down', 14)
-								)
-					)
-			],
 			key: `${leg.id}:from`,
+			lines: Array.getSomes([
+				Option.map(leg.gate, gate => changed(`${gate.label} ${gate.value}`, {moved: gate.changed})),
+				Option.liftPredicate('Departure time changed', () => leg.departsChanged),
+				Option.some(service)
+			]),
+			place: mapPlace(leg.from, leg.fromMapUrl),
 			time: leg.departs,
-			tone: stopTone(leg.state.state, {moved: departureMoved})
+			tone: stopTone(leg.state.state, {moved: departureMoved}),
+			trailing:
+				(String.isNonEmpty(leg.state.text) || toggles) &&
+				Wrap(h).children(
+					stateChip(h, leg.state),
+					toggles &&
+						options
+							.onToggleStops(
+								Button(h, {variant: 'ghost'}).attr('aria-expanded', stopsOpen ? 'true' : 'false'),
+								'click',
+								leg.id
+							)
+							.children(`${leg.stops.length} ${leg.stops.length === 1 ? 'stop' : 'stops'}`, Icon(h, 'chevron.down', 14))
+				)
 		}),
 		...(stopsOpen
 			? Array.map(leg.stops, stop =>
-					Stop(h, {body: h.span.children(stop.name), key: `${leg.id}:${stop.id}`, minor: true, time: stop.time})
+					Stop(h, {key: `${leg.id}:${stop.id}`, lines: [stop.name], minor: true, time: stop.time})
 				)
 			: []),
 		Stop(h, {
-			body: [
-				mapLink(h, leg.to, leg.toMapUrl),
-				leg.arrivesChanged && h.span.children('Arrival time changed'),
-				...Option.toArray(Option.map(leg.arrivalPlatform, platform => h.span.children(`Platform ${platform}`)))
-			],
 			key: `${leg.id}:to`,
+			lines: Array.getSomes([
+				Option.liftPredicate('Arrival time changed', () => leg.arrivesChanged),
+				Option.map(leg.arrivalPlatform, platform => `Platform ${platform}`)
+			]),
+			place: mapPlace(leg.to, leg.toMapUrl),
 			time: leg.arrives,
 			tone: stopTone(leg.state.state, {moved: leg.arrivesChanged})
 		}),
 		...Option.toArray(
 			Option.map(leg.onward, change =>
 				Stop(h, {
-					body: h.span.children(
-						line([Option.some(change.instruction), Option.liftPredicate(change.wait, String.isNonEmpty)])
-					),
 					key: `${leg.id}:change`,
+					lines: [line([Option.some(change.instruction), Option.liftPredicate(change.wait, String.isNonEmpty)])],
 					minor: true,
 					time: '',
 					tone: change.tight ? 'warning' : undefined

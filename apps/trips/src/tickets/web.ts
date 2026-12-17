@@ -2,7 +2,15 @@ import {Array, Number, Option, Struct} from 'effect'
 
 import {Icon} from '@deslop/components/web'
 import {Button, IconButton, LinkButton, SegmentButton, Segmented} from '@deslop/components/web/controls'
-import {Block, BlockLabel, Placeholder, Preview as PreviewPane, Wrap} from '@deslop/components/web/detail'
+import {
+	Block,
+	BlockLabel,
+	Placeholder,
+	Preview as PreviewPane,
+	PreviewFrame,
+	PreviewImage,
+	Wrap
+} from '@deslop/components/web/detail'
 import {Empty, Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 
@@ -51,13 +59,13 @@ function ticketView(h: WebHost, screen: TripsScreen, ticket: TripDocument) {
 		Ready: ready => {
 			const pane = PreviewPane(h, {zoomed: ready.zoomed}).key(ticket.id)
 			function image(uri: string, page: number) {
-				return h.img.attrs({alt: page === 0 ? ticket.label : `${ticket.label}, page ${page}`, src: uri})
+				return PreviewImage(h, {alt: page === 0 ? ticket.label : `${ticket.label}, page ${page}`, src: uri})
 			}
 			if (ticket.mime === 'image/jpeg') return pane.children(image(ready.uri, 0))
 			return pane.children(
 				...Array.map(ready.pages, (uri, index) => image(uri, Number.increment(index)).key(uri)),
 				navigator.pdfViewerEnabled
-					? h.iframe.attrs({src: `${ready.uri}#view=Fit`, title: ticket.label})
+					? PreviewFrame(h, {src: `${ready.uri}#view=Fit`, title: ticket.label})
 					: LinkButton(h, {href: ready.uri}).attr('download', 'ticket.pdf').children('Download ticket PDF')
 			)
 		}

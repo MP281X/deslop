@@ -8,7 +8,7 @@ import type {Tone} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {Waterfall} from '@deslop/components/web/chart'
 import {Button} from '@deslop/components/web/controls'
-import {Block, BlockLabel, Facts} from '@deslop/components/web/detail'
+import {Block, BlockLabel, ExternalLink, Facts} from '@deslop/components/web/detail'
 import {Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Cell, Meta, RowTarget, Table, TableRow, Text} from '@deslop/components/web/table'
@@ -181,9 +181,7 @@ function attributes(
 				// A field that names a page is its link out, marked as leaving the app.
 				value: Predicate.isUndefined(field.url)
 					? Text(h, {full: field.full, text: field.value})
-					: h.a
-							.attrs({href: field.url, rel: 'noreferrer', target: '_blank', title: field.full})
-							.children(field.value, Icon(h, 'arrow.up.right', 14))
+					: ExternalLink(h, {href: field.url, title: field.full}).children(field.value, Icon(h, 'arrow.up.right', 14))
 			}))
 		]),
 		(Array.isReadonlyArrayNonEmpty(lines.entries) || Predicate.isNotUndefined(lines.problem)) &&

@@ -19,11 +19,11 @@ export function askDialog(h: WebHost, screen: DirectoryScreen) {
 							.confirm(Button(h, {variant: 'danger'}), 'click', {act: prompt.act, id: prompt.id})
 							.children(prompt.confirm)
 					],
-					body: h.p.children(prompt.note),
 					dismiss: ask.cancel,
 					label: prompt.label,
 					open: true,
-					pending: false
+					pending: false,
+					text: prompt.note
 				}) satisfies DialogOptions<never>
 		)
 	)

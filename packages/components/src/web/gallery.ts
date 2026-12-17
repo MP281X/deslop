@@ -195,14 +195,9 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 		Block(h, {key: 'timeline', label: 'Timeline'}).children(
 			BlockLabel(h, {label: 'Timeline'}),
 			Timeline(h, 'Trip').children(
-				Stop(h, {body: [h.b.children('Zürich HB'), h.span.children('Platform 7')], key: 'from', time: '07:02'}),
-				Stop(h, {body: [h.span.children('Olten')], key: 'via', minor: true, time: '07:28'}),
-				Stop(h, {
-					body: [h.b.children('Bern'), h.span.children('2 min late')],
-					key: 'to',
-					time: '07:58',
-					tone: 'warning'
-				})
+				Stop(h, {key: 'from', lines: ['Platform 7'], place: {name: 'Zürich HB'}, time: '07:02'}),
+				Stop(h, {key: 'via', lines: ['Olten'], minor: true, time: '07:28'}),
+				Stop(h, {key: 'to', lines: ['2 min late'], place: {name: 'Bern'}, time: '07:58', tone: 'warning'})
 			)
 		)
 	]

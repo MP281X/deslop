@@ -5,7 +5,7 @@ import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import {Button, Toolbar} from '@deslop/components/web/controls'
 import type {WebHost, WebVocabulary} from '@deslop/components/web/page'
-import {Shell} from '@deslop/components/web/shell'
+import {Screen, Shell} from '@deslop/components/web/shell'
 import type {BackOptions, NavPage, PaneOptions} from '@deslop/components/web/shell'
 
 import {scopeApp, type ScopeScreen} from '#app'
@@ -139,45 +139,47 @@ export function ScopeWebApp(elements: WebVocabulary) {
 			view: filter =>
 				Option.match(shellProblem(h, ui, screen), {
 					onNone: () =>
-						h.div.onMount(SaveSearch({owner: screen.searchOwner, value: filter.value})).children(
-							Shell(h, {
-								app: 'scope',
-								back: detailOpen(screen)
-									? Option.some(parent(screen.route.search, screen.selection.back))
-									: Option.none(),
-								detail: Option.match(screen.metric, {
-									onNone: () => detail(h, screen),
-									onSome: metric => metricDetail(h, metric, screen.range)
-								}),
-								// What the detail holds, so a fold keeps its place and another one starts at the top.
-								detailKey: pipe(
-									Option.map(screen.route.search.trace, id =>
-										screen.detail.state === 'ready' ? `${id}:${screen.detail.page}` : id
-									),
-									Option.orElse(() => Option.map(screen.metric, metric => `metric:${metric.app}:${metric.name}`)),
-									Option.orElse(() =>
-										Option.map(screen.route.search.operation, operation =>
-											Array.join(
-												[
-													'operation',
-													...Option.toArray(screen.route.search.source),
-													operation,
-													...Option.toArray(screen.route.search.side)
-												],
-												':'
+						Screen(h)
+							.onMount(SaveSearch({owner: screen.searchOwner, value: filter.value}))
+							.children(
+								Shell(h, {
+									app: 'scope',
+									back: detailOpen(screen)
+										? Option.some(parent(screen.route.search, screen.selection.back))
+										: Option.none(),
+									detail: Option.match(screen.metric, {
+										onNone: () => detail(h, screen),
+										onSome: metric => metricDetail(h, metric, screen.range)
+									}),
+									// What the detail holds, so a fold keeps its place and another one starts at the top.
+									detailKey: pipe(
+										Option.map(screen.route.search.trace, id =>
+											screen.detail.state === 'ready' ? `${id}:${screen.detail.page}` : id
+										),
+										Option.orElse(() => Option.map(screen.metric, metric => `metric:${metric.app}:${metric.name}`)),
+										Option.orElse(() =>
+											Option.map(screen.route.search.operation, operation =>
+												Array.join(
+													[
+														'operation',
+														...Option.toArray(screen.route.search.source),
+														operation,
+														...Option.toArray(screen.route.search.side)
+													],
+													':'
+												)
 											)
 										)
-									)
-								),
-								list: list(h, screen, filter),
-								name: 'Scope',
-								notice: screen.notice ?? screen.disclosures.notice ?? filter.notice,
-								pages: pages(screen, filter),
-								retry: screen.retry,
-								wide: screen.tracePage
-							}),
-							...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
-						),
+									),
+									list: list(h, screen, filter),
+									name: 'Scope',
+									notice: screen.notice ?? screen.disclosures.notice ?? filter.notice,
+									pages: pages(screen, filter),
+									retry: screen.retry,
+									wide: screen.tracePage
+								}),
+								...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
+							),
 					onSome: Function.identity
 				})
 		})

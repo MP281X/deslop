@@ -8,7 +8,7 @@ import {accountNotice, webComponents} from '@deslop/components/web/components'
 import {Toolbar} from '@deslop/components/web/controls'
 import {Dialog} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
-import {Shell} from '@deslop/components/web/shell'
+import {Screen, Shell} from '@deslop/components/web/shell'
 
 import type {GatewayScreen} from '#app'
 
@@ -43,7 +43,7 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 		})
 	}
 	// Each page is one table whose rows open their item beside it.
-	return h.div.children(
+	return Screen(h).children(
 		Shell(h, {
 			app: 'gateway',
 			back: back(screen),

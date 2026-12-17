@@ -3,7 +3,7 @@ import {Array, Option} from 'effect'
 import {Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Chip, Mark} from '@deslop/components/web/status'
-import {Cell, Meta, RowTarget, Table, TableRow} from '@deslop/components/web/table'
+import {Cell, Meta, RowTarget, Table, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {DeployScreen} from '#app'
@@ -25,13 +25,13 @@ export function exposuresList(h: WebHost, screen: DeployScreen) {
 		rows: Array.map(screen.exposures, site => {
 			const open = opening(screen, site.opens)
 			const name = Option.match(Option.fromUndefinedOr(open.link), {
-				onNone: () => h.span,
-				onSome: link => RowTarget(h, link, {current: open.active})
+				onNone: () => Text(h, {text: site.host}),
+				onSome: link => RowTarget(h, link, {current: open.active}).children(site.host)
 			})
 			return TableRow(h, {key: site.id}).children(
 				Cell(h, COLUMNS.host, {name: true}).children(
 					Mark(h, {...site.mark, symbol: 'globe'}),
-					name.children(site.host),
+					name,
 					Option.getOrUndefined(Option.map(site.line, line => Meta(h, line)))
 				),
 				Cell(h, COLUMNS.state).children(

@@ -1,4 +1,4 @@
-import {Array, Option, Predicate} from 'effect'
+import {Array, Match, Option, Predicate, Schema} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -110,9 +110,74 @@ export function Readouts<M>(h: Html.H<M>, key: string, items: readonly ReadoutOp
 		)
 }
 
-// Prose an item carries, such as a saved article, set for reading.
+// A link out of the app inside prose, facts or a stop, which reads as the text it sits in and opens in a new tab.
+export function ExternalLink<M>(
+	h: Html.H<M>,
+	options: {readonly href: string; readonly label?: string | undefined; readonly title?: string | undefined}
+) {
+	return h.a.attrs({
+		'aria-label': options.label,
+		href: options.href,
+		rel: 'noreferrer',
+		target: '_blank',
+		title: options.title
+	})
+}
+
+// Prose an item carries, such as a saved article, set for reading, built from the Prose parts below.
 export function Prose<M>(h: Html.H<M>) {
 	return h.div.class('ui-prose')
+}
+
+// What a block of prose is: the item's title, a heading, a subheading, a paragraph or a quote.
+export type ProseKind = typeof ProseKind.Type
+export const ProseKind = Schema.Literals(['title', 'heading', 'subheading', 'paragraph', 'quote'])
+
+// A block of prose of its kind, holding its words.
+export function ProseText<M>(h: Html.H<M>, kind: ProseKind) {
+	return Match.value(kind).pipe(
+		Match.when('title', () => h.h2),
+		Match.when('heading', () => h.h3),
+		Match.when('subheading', () => h.h4),
+		Match.when('paragraph', () => h.p),
+		Match.when('quote', () => h.blockquote),
+		Match.exhaustive
+	)
+}
+
+// A list in prose, bulleted or numbered, each item a `ProseItem`.
+export type ProseListKind = typeof ProseListKind.Type
+export const ProseListKind = Schema.Literals(['list', 'ordered'])
+
+export function ProseList<M>(h: Html.H<M>, kind: ProseListKind) {
+	return kind === 'ordered' ? h.ol : h.ul
+}
+
+export function ProseItem<M>(h: Html.H<M>) {
+	return h.li
+}
+
+// Words set apart inside a line of prose: bold, italic or code.
+export type ProseStyle = typeof ProseStyle.Type
+export const ProseStyle = Schema.Literals(['bold', 'code', 'italic'])
+
+export function ProseStyled<M>(h: Html.H<M>, style: ProseStyle) {
+	return Match.value(style).pipe(
+		Match.when('bold', () => h.strong),
+		Match.when('code', () => h.code),
+		Match.when('italic', () => h.em),
+		Match.exhaustive
+	)
+}
+
+// Code inside prose, kept as written.
+export function ProseCode<M>(h: Html.H<M>, text: string) {
+	return h.pre.children(h.code.children(text))
+}
+
+// A break between parts of prose.
+export function ProseRule<M>(h: Html.H<M>) {
+	return h.hr
 }
 
 // A line of chips or links that wraps as it needs.
@@ -138,4 +203,14 @@ export function Placeholder<M>(h: Html.H<M>, text: string) {
 // A picture or document that fills the detail, such as a ticket; zoomed, it shows at its own size.
 export function Preview<M>(h: Html.H<M>, options: {readonly zoomed?: boolean} = {}) {
 	return h.div.class('ui-preview').attr('data-zoomed', options.zoomed === true ? '' : undefined)
+}
+
+// A page of a preview drawn as a picture, such as a ticket's scan.
+export function PreviewImage<M>(h: Html.H<M>, options: {readonly alt: string; readonly src: string}) {
+	return h.img.attrs({alt: options.alt, src: options.src})
+}
+
+// A document the browser draws in the preview, such as a ticket's PDF.
+export function PreviewFrame<M>(h: Html.H<M>, options: {readonly src: string; readonly title: string}) {
+	return h.iframe.attrs({src: options.src, title: options.title})
 }

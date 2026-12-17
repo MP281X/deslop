@@ -7,7 +7,7 @@ import {Button, Toolbar} from '@deslop/components/web/controls'
 import {Dialog as Modal} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
-import {Shell} from '@deslop/components/web/shell'
+import {Screen, Shell} from '@deslop/components/web/shell'
 
 import type {TripsScreen} from '#app'
 
@@ -25,11 +25,11 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 			function failure(text: string, dismiss: Press) {
 				return {
 					actions: dismiss(Button(h), 'click').children('Close'),
-					body: h.p.children(text),
 					dismiss,
 					label: 'Couldn’t complete the action',
 					open: true,
-					pending: false
+					pending: false,
+					text
 				} satisfies DialogOptions<never>
 			}
 			const asked = Option.match(screen.dialog, {
@@ -63,7 +63,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 						Failure: dialog => failure(dialog.text, screen.dismiss)
 					})
 			})
-			return h.div.children(
+			return Screen(h).children(
 				Shell(h, {
 					app: 'trips',
 					back: Option.map(screen.selection.id, () => ({

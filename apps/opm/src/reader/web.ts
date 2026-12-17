@@ -19,7 +19,7 @@ import {Component, Mount} from 'effect/ui'
 import {Empty, Spinner} from '@deslop/components/web/feedback'
 import {WatchLayout, watch} from '@deslop/components/web/layout'
 import type {WebHost} from '@deslop/components/web/page'
-import {Leaf, PageStatus, Paper, Reader, ReaderPage, Strip} from '@deslop/components/web/reader'
+import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Strip, Turn} from '@deslop/components/web/reader'
 
 import type {OpmScreen} from '#app'
 
@@ -236,53 +236,44 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 					.key(`strip:${screen.renderer}`)
 					.children(
 						Array.map(screen.turns, turn =>
-							h.div
-								.key(turn.key)
-								.attrs({'aria-hidden': turn.key === reader.selection ? undefined : 'true', 'data-turn': turn.key})
-								.children(
-									// A slot whose pages are not mounted yet, as after a run of quick turns, waits visibly.
-									Array.isReadonlyArrayEmpty(turn.pages) && Spinner(h, 'Loading page').key('wait'),
-									Array.isReadonlyArrayNonEmpty(turn.pages) &&
-										Paper(
-											h,
-											Option.map(Option.fromUndefinedOr(spreadFrame(turn.pages, screen.readerSize)), found => {
-												const width = found.left.width + found.right.width
-												const available = `min(calc(100% - var(--reader-seam)), ${width}px)`
-												return `calc(${available} * ${found.left.width / width}) calc(${available} * ${found.right.width / width})`
-											})
-										)
-											.key('paper')
-											.children(
-												Array.map(turn.pages, page =>
-													Leaf(h, page.side)
-														.key(`${page.index}`)
-														.children(
-															// The spinner stands where the page will, until the page draws over it.
-															!page.failed && !page.drawn && Spinner(h, 'Loading page').key('wait'),
-															page.failed
-																? PageStatus(h, {
-																		symbol: 'arrow.clockwise',
-																		text: `Retrying Page ${Number.increment(page.page)}`,
-																		tone: 'progress'
-																	})
-																: screen
-																		.watch(
-																			h.img,
-																			Mount.map(PageShape({src: page.src}), aspect =>
-																				imaged(page.index, page.src, aspect, screen.renderer)
-																			)
+							Turn(h, {current: turn.key === reader.selection, key: turn.key}).children(
+								// A slot whose pages are not mounted yet, as after a run of quick turns, waits visibly.
+								Array.isReadonlyArrayEmpty(turn.pages) && Spinner(h, 'Loading page').key('wait'),
+								Array.isReadonlyArrayNonEmpty(turn.pages) &&
+									Paper(
+										h,
+										Option.map(Option.fromUndefinedOr(spreadFrame(turn.pages, screen.readerSize)), found => {
+											const width = found.left.width + found.right.width
+											const available = `min(calc(100% - var(--reader-seam)), ${width}px)`
+											return `calc(${available} * ${found.left.width / width}) calc(${available} * ${found.right.width / width})`
+										})
+									)
+										.key('paper')
+										.children(
+											Array.map(turn.pages, page =>
+												Leaf(h, page.side)
+													.key(`${page.index}`)
+													.children(
+														// The spinner stands where the page will, until the page draws over it.
+														!page.failed && !page.drawn && Spinner(h, 'Loading page').key('wait'),
+														page.failed
+															? PageStatus(h, {
+																	symbol: 'arrow.clockwise',
+																	text: `Retrying Page ${Number.increment(page.page)}`,
+																	tone: 'progress'
+																})
+															: screen
+																	.watch(
+																		Scan(h, {alt: `Page ${Number.increment(page.page)}`, src: scanPath(page.src)}),
+																		Mount.map(PageShape({src: page.src}), aspect =>
+																			imaged(page.index, page.src, aspect, screen.renderer)
 																		)
-																		.key(page.src)
-																		.attrs({
-																			alt: `Page ${Number.increment(page.page)}`,
-																			draggable: 'false',
-																			referrerpolicy: 'no-referrer',
-																			src: scanPath(page.src)
-																		})
-														)
-												)
+																	)
+																	.key(page.src)
+													)
 											)
-								)
+										)
+							)
 						),
 						// Until the next chapter's pages arrive, its place at the end of the strip names it.
 						Predicate.isNotUndefined(screen.edge) &&

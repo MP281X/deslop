@@ -3,7 +3,7 @@ import {Array, Effect, Option, Schema, String, Tuple, pipe} from 'effect'
 import {Tool, Toolkit} from 'effect/ai'
 
 import {Button} from '@deslop/components/web/controls'
-import {Prose} from '@deslop/components/web/detail'
+import {Prose, ProseText} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Cell, RowMore, Table, TableRow, Text} from '@deslop/components/web/table'
@@ -47,7 +47,7 @@ function itemsView(
 				),
 				Option.getOrUndefined(
 					Option.map(body, shown =>
-						RowMore(h, `${shown.id}:body`).children(Prose(h).children(h.p.children(shown.body)))
+						RowMore(h, `${shown.id}:body`).children(Prose(h).children(ProseText(h, 'paragraph').children(shown.body)))
 					)
 				)
 			]

@@ -4,6 +4,7 @@ import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import {ExternalLink} from './detail.ts'
 import {Icon} from './icon.ts'
 import {watch} from './layout.ts'
 
@@ -565,15 +566,23 @@ export function Timeline<M>(h: Html.H<M>, label: string) {
 	return h.div.class('ui-timeline').attrs({'aria-label': label, role: 'list'})
 }
 
-// One stop: its time, its mark on the rail, and what happens there; minor stops, such as a change, draw a smaller mark.
+// Where a stop is, in the text's full weight; with a link, it leads there on a map, `label` saying so.
+export type StopPlaceOptions = {
+	readonly link?: {readonly href: string; readonly label: string; readonly title: string} | undefined
+	readonly name: string
+}
+
+// One stop: its time, its mark on the rail, and what happens there: its place, its quiet lines, such as its platform, then what acts on it; minor stops, such as a change, draw a smaller mark.
 export function Stop<M>(
 	h: Html.H<M>,
 	options: {
-		readonly body: View.Input<M>
 		readonly key: string
+		readonly lines?: readonly string[]
 		readonly minor?: boolean
+		readonly place?: StopPlaceOptions | undefined
 		readonly time: string
 		readonly tone?: Tone | undefined
+		readonly trailing?: View.Input<M>
 	}
 ) {
 	return h.div
@@ -583,6 +592,15 @@ export function Stop<M>(
 		.children(
 			h.span.class('ui-stop-time').children(options.time),
 			h.span.class('ui-stop-rail').attr('aria-hidden', 'true'),
-			h.div.class('ui-stop-body').children(options.body)
+			h.div.class('ui-stop-body').children(
+				Predicate.isNotUndefined(options.place) &&
+					h.strong.children(
+						Predicate.isUndefined(options.place.link)
+							? options.place.name
+							: ExternalLink(h, options.place.link).children(options.place.name)
+					),
+				Array.map(options.lines ?? [], line => h.span.children(line)),
+				options.trailing
+			)
 		)
 }

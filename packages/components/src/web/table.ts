@@ -4,6 +4,7 @@ import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {RoveRows} from './focus.ts'
+import {Icon} from './icon.ts'
 import {RowLink} from './menu.ts'
 
 import {countFormat} from '#src/shared/format.ts'
@@ -164,6 +165,35 @@ export function RowExternal<M>(h: Html.H<M>, options: {readonly href: string; re
 // A row that does one thing when pressed, such as an MCP App's row opening its item's view; the caller wires the press.
 export function RowButton<M>(h: Html.H<M>, options: {readonly label?: string | undefined} = {}) {
 	return h.button.class('ui-tr-link').attrs({'aria-label': options.label, 'data-row-link': '', type: 'button'})
+}
+
+// A row's disclosure, such as its processes: the summary in the row's quiet words, what it holds across the row beneath its cells.
+export function RowDisclosure<M>(h: Html.H<M>, options: {readonly key: string; readonly summary: string}) {
+	return h.details.key(options.key).children(h.summary.children(options.summary))
+}
+
+// A column's header that sorts the rows by it, the arrow saying which way; `label` says what a press does.
+export function SortButton<M>(
+	h: Html.H<M>,
+	options: {
+		readonly column: string
+		readonly label: string
+		readonly sorted: Option.Option<{readonly ascending: boolean}>
+	}
+) {
+	const ascending = Option.exists(options.sorted, Struct.get('ascending'))
+	const direction = ascending ? 'ascending' : 'descending'
+	return h.button
+		.attrs({
+			'aria-label': options.label,
+			'aria-sort': Option.isNone(options.sorted) ? 'none' : direction,
+			title: options.label,
+			type: 'button'
+		})
+		.children(
+			options.column,
+			Option.isSome(options.sorted) && Icon(h, ascending ? 'chevron.right' : 'chevron.down', 12)
+		)
 }
 
 // What opens under a row, across every column.

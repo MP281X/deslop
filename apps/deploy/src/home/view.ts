@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, Struct} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
 import {percentOf} from '@deslop/components/format'
@@ -8,7 +8,7 @@ import {IconButton} from '@deslop/components/web/controls'
 import {Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Chip} from '@deslop/components/web/status'
-import {Cell, Meta, RowExternal, RowTarget, Table, TableRow} from '@deslop/components/web/table'
+import {Cell, Meta, RowExternal, RowTarget, SortButton, Table, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {DeployScreen} from '#app'
@@ -92,25 +92,7 @@ function usage(
 function sortHead(h: WebHost, screen: DeployScreen, metric: Metric) {
 	const sorted = Option.filter(screen.sort, current => current.metric === metric)
 	const label = sortLabel(sorted, metric)
-	return screen.order(
-		h.button
-			.attrs({
-				'aria-label': label,
-				'aria-sort': Option.match(sorted, {
-					onNone: Function.constant('none' as const),
-					onSome: found => (found.ascending ? ('ascending' as const) : ('descending' as const))
-				}),
-				title: label,
-				type: 'button'
-			})
-			.children(
-				COLUMNS[metric].label,
-				Option.isSome(sorted) &&
-					Icon(h, Option.exists(sorted, Struct.get('ascending')) ? 'chevron.right' : 'chevron.down', 12)
-			),
-		'click',
-		metric
-	)
+	return screen.order(SortButton(h, {column: COLUMNS[metric].label, label, sorted}), 'click', metric)
 }
 
 // One app's row: its mark, name and restarts, its state where it needs attention, and its last-hour CPU and RAM. The row opens the app's detail.
@@ -122,18 +104,18 @@ function appRow(
 ) {
 	const open = opening(screen, app.id)
 	const internal = Predicate.isUndefined(open.link)
-		? h.span
-		: RowTarget(h, open.link, {current: open.active, label: rowLabel(app)})
+		? Text(h, {text: app.title})
+		: RowTarget(h, open.link, {current: open.active, label: rowLabel(app)}).children(app.title)
 	const name =
 		app.page === 'previews' && Predicate.isNotUndefined(app.previewUrl)
-			? RowExternal(h, {href: app.previewUrl, label: rowLabel(app)})
+			? RowExternal(h, {href: app.previewUrl, label: rowLabel(app)}).children(app.title)
 			: internal
 	const restarts = restartsLine(app.restarts)
 	const cells = Option.getOrUndefined(usageCells)
 	return TableRow(h, {key: app.id}).children(
 		Cell(h, COLUMNS.name, {name: true}).children(
 			cover(h, app.item),
-			name.children(app.title),
+			name,
 			Predicate.isNotUndefined(restarts) && Meta(h, restarts)
 		),
 		Cell(h, COLUMNS.status).children(

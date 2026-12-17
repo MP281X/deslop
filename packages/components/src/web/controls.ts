@@ -139,6 +139,24 @@ export function Field<M>(
 		)
 }
 
+// The search field a screen wires inside `Search`, named by `label`, which is its placeholder unless it has one.
+export function SearchInput<M>(h: Html.H<M>, options: {readonly label: string; readonly placeholder?: string}) {
+	return h.input.attrs({
+		'aria-label': options.label,
+		autocapitalize: 'none',
+		autocomplete: 'off',
+		enterkeyhint: 'search',
+		placeholder: options.placeholder ?? options.label,
+		spellcheck: 'false',
+		type: 'search'
+	})
+}
+
+// A form a screen wires, its fields checked by the screen rather than the browser; a button outside it submits it through `id`.
+export function Form<M>(h: Html.H<M>, id: string) {
+	return h.form.attrs({id, novalidate: ''})
+}
+
 // The text field a screen wires.
 export function Input<M>(h: Html.H<M>, options: {readonly id?: string; readonly invalid?: boolean} = {}) {
 	return h.input

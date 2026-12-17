@@ -4,7 +4,7 @@ import {Tool, Toolkit} from 'effect/ai'
 
 import {Icon} from '@deslop/components/web'
 import {LinkButton} from '@deslop/components/web/controls'
-import {Prose, Section, Wrap} from '@deslop/components/web/detail'
+import {Prose, ProseText, Section, Wrap} from '@deslop/components/web/detail'
 import type {WebHost} from '@deslop/components/web/page'
 import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 
@@ -56,7 +56,10 @@ function external(h: WebHost, link: {readonly href: string; readonly name: strin
 export function profileView(h: WebHost, profile: Summary) {
 	return [
 		Section(h, {
-			body: Prose(h).children(h.p.children(profile.summary), h.p.children(profile.current)),
+			body: Prose(h).children(
+				ProseText(h, 'paragraph').children(profile.summary),
+				ProseText(h, 'paragraph').children(profile.current)
+			),
 			key: 'profile',
 			label: `${profile.name} · ${profile.title}`,
 			trailing: Wrap(h).children(

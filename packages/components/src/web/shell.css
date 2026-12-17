@@ -12,6 +12,10 @@
 	font-variant-numeric: tabular-nums;
 }
 
+.ui-shell[hidden] {
+	display: none;
+}
+
 .ui-shell:not([data-open]) > [data-pane='detail'],
 .ui-shell[data-open] > [data-pane='list'] {
 	display: none;

@@ -1,4 +1,4 @@
-import {Option} from 'effect'
+import {Option, Struct} from 'effect'
 
 import type {Press} from '@deslop/components/model'
 import {Button} from '@deslop/components/web/controls'
@@ -18,10 +18,10 @@ export function endingDialog(h: WebHost, screen: ListedScreen) {
 			screen.endingCancel(Button(h), 'click').children('Cancel'),
 			confirm(Button(h, {variant: 'danger'}), 'click').children('End session')
 		],
-		body: Option.getOrUndefined(Option.map(screen.ending, asked => h.p.children(asked.description))),
 		dismiss: screen.endingCancel,
 		label: 'End session?',
 		open: Option.isSome(screen.ending),
-		pending: false
+		pending: false,
+		text: Option.getOrUndefined(Option.map(screen.ending, Struct.get('description')))
 	} satisfies DialogOptions<never>
 }

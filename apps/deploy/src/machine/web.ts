@@ -16,7 +16,7 @@ import {Mark} from '@deslop/components/web/status'
 import type {DeployScreen} from '#app'
 import {HOUR} from '#reads'
 
-import {MACHINE, type Board} from './screen.ts'
+import type {Board} from './screen.ts'
 
 import {capacityAxis, capacityBands, hasReadings, peakSlot, peakTone} from '#home/screen.ts'
 import type {AppId, ItemId} from '#inventory/contract.ts'
@@ -124,7 +124,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 				content: () =>
 					Option.match(directory.board, {
 						onNone: Function.constUndefined,
-						onSome: board => h.div.key(MACHINE).children(resourceBands(h, board, machine, Option.none()))
+						onSome: board => resourceBands(h, board, machine, Option.none())
 					}),
 				lead: Mark(h, {symbol: 'server.rack'}),
 				read: screen.historyRead,

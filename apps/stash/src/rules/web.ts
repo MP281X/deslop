@@ -5,7 +5,7 @@ import {Mount} from 'effect/ui'
 import {PaneRead} from '@deslop/components/panes'
 import {Icon} from '@deslop/components/web'
 import {IconButton} from '@deslop/components/web/controls'
-import {Prose} from '@deslop/components/web/detail'
+import {Prose, ProseText} from '@deslop/components/web/detail'
 import {watch} from '@deslop/components/web/layout'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -115,7 +115,7 @@ function citation(
 				Cell(h, COLUMNS.saved).children(source.note.day)
 			),
 		source.expanded &&
-			RowMore(h, `${source.key}:passage`).children(Prose(h).children(h.blockquote.children(source.text)))
+			RowMore(h, `${source.key}:passage`).children(Prose(h).children(ProseText(h, 'quote').children(source.text)))
 	]
 }
 
@@ -127,7 +127,9 @@ function rules(h: WebHost, screen: StashScreen, title: string, lines: ReturnType
 			count: lines.length,
 			key: title,
 			rows: Array.flatMap(lines, line => [
-				RowMore(h, line.key).children(Prose(h).children(h.h3.children(line.title), h.p.children(line.rule))),
+				RowMore(h, line.key).children(
+					Prose(h).children(ProseText(h, 'heading').children(line.title), ProseText(h, 'paragraph').children(line.rule))
+				),
 				...Array.flatMap(line.cited, source => citation(h, screen, source))
 			]),
 			title

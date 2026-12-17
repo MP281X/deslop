@@ -898,17 +898,14 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 		}),
 		primitive(h, {
 			data: [
-				{
-					label: 'one',
-					view: Timeline(h, 'Trip').children(Stop(h, {body: [h.b.children('Bern')], key: 'a', time: '07:58'}))
-				},
+				{label: 'one', view: Timeline(h, 'Trip').children(Stop(h, {key: 'a', place: {name: 'Bern'}, time: '07:58'}))},
 				{
 					label: 'many',
 					view: Timeline(h, 'Trip').children(
 						...Array.makeBy(8, index =>
 							Stop(h, {
-								body: [h.span.children(`Stop ${Number.increment(index)}`)],
 								key: `${index}`,
+								lines: [`Stop ${Number.increment(index)}`],
 								minor: index % 2 === 1,
 								time: `07:${10 + index * 5}`
 							})
@@ -918,18 +915,8 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 				{
 					label: 'long · failed',
 					view: Timeline(h, 'Trip').children(
-						Stop(h, {
-							body: [h.b.children(LONG), h.span.children(SENTENCE)],
-							key: 'long',
-							time: '07:02',
-							tone: 'warning'
-						}),
-						Stop(h, {
-							body: [h.b.children('Bern'), h.span.children('Cancelled')],
-							key: 'x',
-							time: '07:58',
-							tone: 'error'
-						})
+						Stop(h, {key: 'long', lines: [SENTENCE], place: {name: LONG}, time: '07:02', tone: 'warning'}),
+						Stop(h, {key: 'x', lines: ['Cancelled'], place: {name: 'Bern'}, time: '07:58', tone: 'error'})
 					)
 				}
 			],

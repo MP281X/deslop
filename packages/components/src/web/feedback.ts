@@ -77,12 +77,15 @@ export function Toast<M>(
 // What is asked over the page: a titled modal with its answers at the foot.
 export type DialogOptions<M> = {
 	readonly actions: View.Input<M>
-	readonly body: View.Input<M>
+	// What the question carries beyond its words, such as the picture of what it deletes.
+	readonly body?: View.Input<M>
 	readonly dismiss: Press
 	readonly label: string
 	readonly open: boolean
 	// A write in flight, during which Escape and a click outside leave the dialog open.
 	readonly pending: boolean
+	// What the answer does, in a sentence under the body, such as This permanently deletes the original.
+	readonly text?: string | undefined
 }
 
 // The one dialog, a modal over the page.
@@ -94,5 +97,10 @@ export function Dialog<M>(h: Html.H<M>, options: DialogOptions<M>) {
 	return (options.pending ? dialog : options.dismiss(dialog, 'cancel'))
 		.class('ui-dialog')
 		.attr('aria-label', options.label)
-		.children(h.h2.children(options.label), options.body, h.div.class('ui-dialog-actions').children(options.actions))
+		.children(
+			h.h2.children(options.label),
+			options.body,
+			Predicate.isNotUndefined(options.text) && h.p.children(options.text),
+			h.div.class('ui-dialog-actions').children(options.actions)
+		)
 }

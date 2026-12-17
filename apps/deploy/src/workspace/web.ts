@@ -5,7 +5,7 @@ import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import {Toolbar} from '@deslop/components/web/controls'
 import type {WebHost} from '@deslop/components/web/page'
-import {Shell, type NavPage} from '@deslop/components/web/shell'
+import {Screen, Shell, type NavPage} from '@deslop/components/web/shell'
 
 import type {DeployScreen} from '#app'
 import {DeployRoute, Page, isDetail} from '#reads'
@@ -54,7 +54,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 							read: screen.inventoryRead,
 							title: screen.title
 						}
-			return h.div.children(
+			return Screen(h).children(
 				Shell(h, {
 					app: 'deploy',
 					back: Option.map(screen.selection.id, () => ({

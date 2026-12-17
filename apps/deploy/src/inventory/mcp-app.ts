@@ -6,7 +6,7 @@ import {Tree, TreeRow} from '@deslop/components/web/chart'
 import {Empty, Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Chip, Mark} from '@deslop/components/web/status'
-import {Cell, Meta, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
+import {Cell, Meta, RowDisclosure, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
@@ -111,23 +111,23 @@ function appRow(h: WebHost, app: AppRow) {
 		// Running is the normal state: only a state that needs a look gets its chip, as on the web.
 		Cell(h, COLUMNS.status).children(appStatus(app).tone !== 'healthy' && Chip(h, appStatus(app))),
 		Array.isReadonlyArrayNonEmpty(processes) &&
-			h.details
-				.key('processes')
-				.children(
-					h.summary.children(`${processes.length} ${processes.length === 1 ? 'process' : 'processes'}`),
-					Tree(h, `${app.name} processes`).children(
-						Array.map(processLines(processes, 0, app.id), line =>
-							TreeRow(h, {
-								depth: line.depth,
-								key: line.key,
-								meta: Option.getOrUndefined(line.node.detail),
-								name: line.node.name,
-								symbol: symbolOf(line.node.name),
-								trailing: `${line.node.mib} MB`
-							})
-						)
+			RowDisclosure(h, {
+				key: 'processes',
+				summary: `${processes.length} ${processes.length === 1 ? 'process' : 'processes'}`
+			}).children(
+				Tree(h, `${app.name} processes`).children(
+					Array.map(processLines(processes, 0, app.id), line =>
+						TreeRow(h, {
+							depth: line.depth,
+							key: line.key,
+							meta: Option.getOrUndefined(line.node.detail),
+							name: line.node.name,
+							symbol: symbolOf(line.node.name),
+							trailing: `${line.node.mib} MB`
+						})
 					)
 				)
+			)
 	)
 }
 

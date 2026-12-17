@@ -3,7 +3,7 @@ import {String, Array, Effect, Function, MutableRef, Option, Schema, Stream, pip
 import {Mount} from 'effect/ui'
 
 import type {Press} from '@deslop/components/model'
-import {Search} from '@deslop/components/web/controls'
+import {Search, SearchInput} from '@deslop/components/web/controls'
 import type {WebHost} from '@deslop/components/web/page'
 import {UserId} from '@deslop/runtime/shared/auth'
 
@@ -87,17 +87,8 @@ export function searchField(h: WebHost, filter: BrowserParts) {
 	return Search(
 		h,
 		filter
-			.closeKeys(filter.input(h.input, 'input'), 'keydown')
+			.closeKeys(filter.input(SearchInput(h, {label: filter.label}), 'input'), 'keydown')
 			.key('search')
-			.attrs({
-				'aria-label': filter.label,
-				autocapitalize: 'none',
-				autocomplete: 'off',
-				enterkeyhint: 'search',
-				placeholder: filter.label,
-				spellcheck: 'false',
-				type: 'search'
-			})
 			.value(filter.value)
 	)
 }

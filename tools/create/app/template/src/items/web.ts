@@ -3,13 +3,13 @@ import {Array, Function, Option} from 'effect'
 import {PaneRead, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
-import {Button, Field, Input, Toolbar} from '@deslop/components/web/controls'
+import {Button, Field, Form, Input, Toolbar} from '@deslop/components/web/controls'
 import {Block, Prose} from '@deslop/components/web/detail'
 import {Dialog, Notice} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Shell} from '@deslop/components/web/shell'
+import {Screen, Shell} from '@deslop/components/web/shell'
 import type {PaneOptions} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
 import {Cell, Meta, RowTarget, Table, TableRow} from '@deslop/components/web/table'
@@ -41,7 +41,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 		onNone: () => {
 			const read = paneRead(screen)
 			const stale = staleLine(screen)
-			return h.div.children(
+			return Screen(h).children(
 				Shell(h, {
 					app: 'template-app',
 					back: Option.map(screen.selection.id, () => ({
@@ -126,21 +126,18 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 										draft.pending ? 'Adding…' : 'Add'
 									)
 								],
-								body: screen
-									.add(h.form, 'submit')
-									.attr('id', ADD_FORM)
-									.children(
-										Field(h, {
-											control: screen
-												.editTitle(Input(h, {id: TITLE_FIELD, invalid: Option.isSome(draft.problem)}), 'input')
-												.attrs({autocomplete: 'off', placeholder: 'Item title', type: 'text'})
-												.disabled(draft.pending)
-												.value(draft.title),
-											error: Option.getOrUndefined(draft.problem),
-											id: TITLE_FIELD,
-											label: 'Title'
-										})
-									),
+								body: screen.add(Form(h, ADD_FORM), 'submit').children(
+									Field(h, {
+										control: screen
+											.editTitle(Input(h, {id: TITLE_FIELD, invalid: Option.isSome(draft.problem)}), 'input')
+											.attrs({autocomplete: 'off', placeholder: 'Item title', type: 'text'})
+											.disabled(draft.pending)
+											.value(draft.title),
+										error: Option.getOrUndefined(draft.problem),
+										id: TITLE_FIELD,
+										label: 'Title'
+									})
+								),
 								dismiss: screen.cancelAdd,
 								label: 'Add item',
 								open: true,

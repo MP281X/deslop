@@ -21,7 +21,7 @@ import {Tool, Toolkit} from 'effect/ai'
 import {Figure} from '@deslop/components/format'
 import type {WebHost} from '@deslop/components/web/page'
 import {Chip, quantity} from '@deslop/components/web/status'
-import {Cell, Meta, Table, TableGroup, TableRow} from '@deslop/components/web/table'
+import {Cell, Meta, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 
@@ -179,7 +179,7 @@ export function latestView(h: WebHost, series: readonly SeriesLatest[]) {
 							const next = chapter !== latest && chapter.reading === 'unread'
 							return TableRow(h, {key: `${chapter.number}`}).children(
 								Cell(h, CHAPTER, {name: true}).children(
-									h.span.children(next ? `Next · ${title}` : title),
+									Text(h, {text: next ? `Next · ${title}` : title}),
 									named && Meta(h, chapter.title)
 								),
 								Cell(h, STATUS).children(

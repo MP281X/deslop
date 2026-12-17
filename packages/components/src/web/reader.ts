@@ -57,6 +57,11 @@ export function Strip<M>(h: Html.H<M>) {
 	return h.div.class('ui-strip').attr('aria-label', 'Pages')
 }
 
+// One slot of the strip, a page or a spread, keyed by its `data-turn`; VoiceOver reads only the current one.
+export function Turn<M>(h: Html.H<M>, options: {readonly current: boolean; readonly key: string}) {
+	return h.div.key(options.key).attrs({'aria-hidden': options.current ? undefined : 'true', 'data-turn': options.key})
+}
+
 // A slot's pages laid out alone or as a spread; `columns` gives a spread's two tracks so both pages share one scale and meet at the spine.
 export function Paper<M>(h: Html.H<M>, columns: Option.Option<string>) {
 	return h.div.class('ui-paper').style({'--spread-columns': Option.getOrUndefined(columns)})
@@ -69,6 +74,11 @@ export const LeafSide = Schema.Literals(['left', 'right', 'single'])
 // One page of a slot.
 export function Leaf<M>(h: Html.H<M>, side: LeafSide) {
 	return h.div.class('ui-leaf').attr('data-side', side)
+}
+
+// A page's scan inside its leaf, which a drag never lifts out.
+export function Scan<M>(h: Html.H<M>, options: {readonly alt: string; readonly src: string}) {
+	return h.img.attrs({alt: options.alt, draggable: 'false', referrerpolicy: 'no-referrer', src: options.src})
 }
 
 // What stands where a page will, such as Retrying Page 4, its symbol in the state's tone.

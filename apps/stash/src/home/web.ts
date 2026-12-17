@@ -4,13 +4,13 @@ import {Mount} from 'effect/ui'
 
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
-import {Button, Search, Toolbar} from '@deslop/components/web/controls'
+import {Button, Search, SearchInput, Toolbar} from '@deslop/components/web/controls'
 import {Dialog, Empty, Notice} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
 import {WatchLayout} from '@deslop/components/web/layout'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Shell} from '@deslop/components/web/shell'
+import {Screen, Shell} from '@deslop/components/web/shell'
 import type {NavPage} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
 import {Cell, Matched, RowTarget, Table, TableGroup, TableRow} from '@deslop/components/web/table'
@@ -94,7 +94,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 		onNone: () => {
 			const empty = Array.isReadonlyArrayEmpty(screen.home.notes) && Option.isNone(screen.home.results)
 			const busiest = Array.reduce(screen.tagItems, 0, (most, item) => Number.max(most, item.count))
-			return h.div.children(
+			return Screen(h).children(
 				Shell(h, {
 					app: 'stash',
 					back: Option.map(screen.selection.id, () => ({
@@ -135,19 +135,16 @@ export function Stash(h: WebHost, screen: StashScreen) {
 									h,
 									screen
 										.searchInput(
-											screen.closeSearch(screen.leaveSearch(screen.searchField(h.input), 'blur'), 'keydown'),
+											screen.closeSearch(
+												screen.leaveSearch(
+													screen.searchField(SearchInput(h, {label: 'Search saves', placeholder: 'Search or #tag'})),
+													'blur'
+												),
+												'keydown'
+											),
 											'input'
 										)
-										.attrs({
-											'aria-label': 'Search saves',
-											autocapitalize: 'none',
-											autocomplete: 'off',
-											enterkeyhint: 'search',
-											name: 'search',
-											placeholder: 'Search or #tag',
-											spellcheck: 'false',
-											type: 'search'
-										})
+										.attr('name', 'search')
 										.value(screen.searchText),
 									{shortcut: '/'}
 								),
@@ -187,7 +184,8 @@ export function Stash(h: WebHost, screen: StashScreen) {
 								dismiss: screen.dismissDelete,
 								label: 'Delete',
 								open: false,
-								pending: false
+								pending: false,
+								text: 'This permanently deletes the original from Stash.'
 							}) satisfies DialogOptions<never>,
 						onSome: note =>
 							({
@@ -195,11 +193,12 @@ export function Stash(h: WebHost, screen: StashScreen) {
 									screen.dismissDelete(Button(h), 'click').children('Cancel'),
 									screen.confirmDelete(Button(h, {variant: 'danger'}), 'click', note.id).children('Delete')
 								],
-								body: [image(h, screen, note), h.p.children('This permanently deletes the original from Stash.')],
+								body: image(h, screen, note),
 								dismiss: screen.dismissDelete,
 								label: `Delete ${note.title}?`,
 								open: true,
-								pending: false
+								pending: false,
+								text: 'This permanently deletes the original from Stash.'
 							}) satisfies DialogOptions<never>
 					})
 				),

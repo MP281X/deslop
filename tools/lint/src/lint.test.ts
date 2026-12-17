@@ -1197,6 +1197,71 @@ export const sample = Effect.gen(function* () {
 		})
 	)
 	testApi.effect(
+		"reports an app view's own elements, accepts the primitives that replace them, and leaves both unchanged under a second fix",
+		Effect.fnUntraced(function* () {
+			const declarations = {
+				'components.d.ts': `declare module '@deslop/components/web/page' {
+	export type WebHost = {
+		readonly div: {readonly children: (...nodes: readonly unknown[]) => object}
+		readonly id: (name: string) => string
+		readonly p: {readonly children: (text: string) => object}
+	}
+}
+declare module '@deslop/components/web/shell' {
+	export function Screen(h: object): {readonly children: (...nodes: readonly unknown[]) => object}
+	export function Shell(h: object, options: object): object
+}
+declare module '@deslop/components/web/feedback' {
+	export function Dialog(h: object, options: object): object
+}`
+			}
+			const old = Array.join(
+				[
+					"import {Dialog} from '@deslop/components/web/feedback'",
+					"import type {WebHost} from '@deslop/components/web/page'",
+					"import {Shell} from '@deslop/components/web/shell'",
+					'',
+					'export function page(h: WebHost, note: string) {',
+					'	const body = h.p.children(note) // reported',
+					"	return h.div.children(Shell(h, {app: 'trips'}), Dialog(h, {body, label: 'Failed'})) // reported",
+					'}',
+					''
+				],
+				'\n'
+			)
+			const replacement = Array.join(
+				[
+					"import {Dialog} from '@deslop/components/web/feedback'",
+					"import type {WebHost} from '@deslop/components/web/page'",
+					"import {Screen, Shell} from '@deslop/components/web/shell'",
+					'',
+					'export function page(h: WebHost, note: string) {',
+					"	return Screen(h).children(Shell(h, {app: 'trips'}), Dialog(h, {label: 'Failed', text: note}))",
+					'}',
+					''
+				],
+				'\n'
+			)
+			const name = 'apps/trips/src/workspace/web.ts'
+			const lines = reportedLines(yield* lintSource({[name]: old, ...declarations}), 'components-first')
+			assert.isNotEmpty(lines.reported)
+			assert.deepStrictEqual(lines.reported, lines.marked)
+			const after = yield* lintSource({[name]: replacement, ...declarations})
+			assert.deepStrictEqual(reportedLines(after, 'components-first').reported, [])
+			// Which primitive replaces an element depends on what it means, so the rule has no fix: a fix run keeps the old form failing, and a second changes nothing.
+			for (const source of [old, replacement]) {
+				const first = yield* lintSource({[name]: source, ...declarations}, ['--fix'])
+				const second = yield* lintSource({[name]: first.sources[0] ?? '', ...declarations}, ['--fix'])
+				assert.strictEqual(first.sources[0], source)
+				assert.deepStrictEqual(second.sources, first.sources)
+				assert.deepStrictEqual(
+					reportedLines(second, 'components-first').reported,
+					reportedLines(first, 'components-first').reported
+				)
+			}
+		})
+	)
+	testApi.effect(
 		'fixes shorthand service arrows into properties and converges on the second fix',
 		Effect.fnUntraced(function* () {
 			const name = 'services/svc/service.ts'

@@ -5,7 +5,7 @@ import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {Icon} from '@deslop/components/web'
 import {Toolbar} from '@deslop/components/web/controls'
-import {Block, Facts, Section, Stack} from '@deslop/components/web/detail'
+import {Block, ExternalLink, Facts, Section, Stack, Wrap} from '@deslop/components/web/detail'
 import type {FactOptions} from '@deslop/components/web/detail'
 import type {WebHost} from '@deslop/components/web/page'
 import type {PaneOptions} from '@deslop/components/web/shell'
@@ -38,9 +38,8 @@ export function detail(h: WebHost, screen: TripsScreen) {
 				...Array.map(found.board.trackLinks, link => ({
 					label: 'Live tracker',
 					symbol: 'bus' as const,
-					value: h.a
+					value: ExternalLink(h, {href: link.url, title: link.subtitle})
 						.key(link.id)
-						.attrs({href: link.url, rel: 'noreferrer', target: '_blank', title: link.subtitle})
 						.children(link.name, Icon(h, 'arrow.up.right', 14))
 				})),
 				...Array.match(found.board.travellers, {
@@ -51,7 +50,7 @@ export function detail(h: WebHost, screen: TripsScreen) {
 							symbol: 'chair' as const,
 							value: Stack(h).children(
 								Array.map(travellers, traveller =>
-									h.span
+									Wrap(h)
 										.key(traveller.id)
 										.children(
 											line([
