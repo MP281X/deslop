@@ -3,7 +3,7 @@ import {Array, Function, Option, Predicate, String} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {Button} from './controls.ts'
+import {Button, IconButton} from './controls.ts'
 import {Empty} from './feedback.ts'
 import {NavigateMenu} from './focus.ts'
 import {Icon} from './icon.ts'
@@ -200,6 +200,11 @@ function head<M>(
 		pane.filters,
 		h.span.class('ui-end'),
 		pane.search,
+		// The list's bar names the palette, so its shortcut can be found without knowing it.
+		place.name === 'list' &&
+			IconButton(h, {label: 'Jump to an app, row or action (⌘K, or Ctrl+K)', symbol: 'magnifyingglass'})
+				.key('palette')
+				.attr('data-palette-open', ''),
 		pane.controls
 	)
 }

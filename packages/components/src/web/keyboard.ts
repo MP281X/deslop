@@ -552,6 +552,11 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		if (event.target === parts.dialog) close()
 	}
 
+	// A control that names the palette, such as the list bar's, opens it.
+	function onPress(event: MouseEvent) {
+		if (event.target instanceof Element && Predicate.isNotNull(event.target.closest('[data-palette-open]'))) open()
+	}
+
 	// App keys come first: a key a screen already took, such as its own `/` or Escape, is not taken again.
 	function onKeyDown(event: KeyboardEvent) {
 		// A screen's own Escape, such as closing its search, still leaves an empty field for its rows.
@@ -576,9 +581,11 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	parts.dialog.addEventListener('close', onClose)
 	parts.dialog.addEventListener('click', onScrim)
 	addEventListener('keydown', onKeyDown)
+	root.addEventListener('click', onPress)
 	if (options.arrived) open()
 	return () => {
 		removeEventListener('keydown', onKeyDown)
+		root.removeEventListener('click', onPress)
 		parts.field.removeEventListener('keydown', onFieldKey)
 		parts.field.removeEventListener('input', onInput)
 		parts.dialog.removeEventListener('click', onScrim)
