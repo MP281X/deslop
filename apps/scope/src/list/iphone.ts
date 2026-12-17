@@ -16,7 +16,7 @@ import type {Scheme, State, Tone} from '@deslop/components/tokens'
 import type {ScopeScreen} from '#app'
 
 import {appTile} from '#activity/iphone.ts'
-import {STATE_INFO} from '#activity/shared.ts'
+import {STATE_INFO, ALL_APPS} from '#activity/shared.ts'
 import {metricRows} from '#metrics/screen.ts'
 import type {MetricRow} from '#metrics/screen.ts'
 import {MODES, PLACEHOLDERS, SEARCH_WORDS} from '#search/screen.ts'
@@ -142,7 +142,7 @@ function allApps(screen: ScopeScreen, theme: Theme, options: {readonly shownOnly
 	const overview = row<never>(system, theme, {
 		id: 'overview',
 		mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: 'waveform.path.ecg'}),
-		name: 'All apps'
+		name: ALL_APPS
 	})
 	if (!options.shownOnly) return overview
 	return screen.openOverview(

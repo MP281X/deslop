@@ -17,7 +17,7 @@ import type {ScopeScreen} from '#app'
 
 import {SLOTS} from '#activity/contract.ts'
 import {appTile} from '#activity/iphone.ts'
-import {appTitle, durationPoints, STATE_INFO, type HistoryRow} from '#activity/shared.ts'
+import {appTitle, durationPoints, STATE_INFO, type HistoryRow, ALL_APPS} from '#activity/shared.ts'
 import {operationLine} from '#directory/screen.ts'
 import {logRow} from '#list/iphone.ts'
 import {DiagnosticRead, SpanLocator, type TraceSpan} from '#telemetry/contract.ts'
@@ -279,7 +279,7 @@ export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> 
 			place: screen.appPage ?? 'overview',
 			read: screen.hour.read,
 			subtitle: screen.hour.title,
-			title: Predicate.isUndefined(screen.appPage) ? 'All apps' : appTitle(screen.appPage)
+			title: Predicate.isUndefined(screen.appPage) ? ALL_APPS : appTitle(screen.appPage)
 		}
 	}
 	const heading = Option.getOrUndefined(screen.operationHeading)

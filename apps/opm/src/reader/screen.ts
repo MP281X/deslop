@@ -429,3 +429,6 @@ export function chaptersScreen(
 		waiting
 	}
 }
+
+// What a page says while it loads, on the web and the iPhone.
+export const LOADING_PAGE = 'Loading page'

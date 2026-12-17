@@ -16,7 +16,7 @@ import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {TripsScreen} from '#app'
 
-import {boardingOrder, cardOf} from './screen.ts'
+import {boardingOrder, cardOf, TRIPS_WORDS} from './screen.ts'
 
 import {line} from '#flights/shared.ts'
 import {TripsRoute, legRoute} from '#itinerary/contract.ts'
@@ -208,11 +208,7 @@ export function tripFilters(h: WebHost, flights: Itinerary, screen: TripsScreen)
 
 export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 	if (flights.count === 0) {
-		return Empty(h, {
-			cause: 'Share a booking email, PDF or Wallet pass to Trips.',
-			symbol: 'ticket',
-			title: noneOf('trips')
-		})
+		return Empty(h, {cause: TRIPS_WORDS.noTrips, symbol: 'ticket', title: noneOf('trips')})
 	}
 	const days = screen.pastOpen && Array.isReadonlyArrayNonEmpty(flights.past) ? flights.past : flights.upcoming
 	if (Array.isReadonlyArrayEmpty(days)) return Empty(h, {symbol: 'ticket', title: noneOf('upcoming trips')})

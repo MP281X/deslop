@@ -11,7 +11,7 @@ import type {BackOptions, NavPage, PaneOptions} from '@deslop/components/web/she
 import {scopeApp, type ScopeScreen} from '#app'
 import {appPageOf, ScopeRoute, viewOf, type Search} from '#reads'
 
-import {appTitle, sourceMark} from '#activity/shared.ts'
+import {appTitle, sourceMark, ALL_APPS} from '#activity/shared.ts'
 import {appMark} from '#activity/web.ts'
 import {detail, detailOpen} from '#detail/web.ts'
 import {listContent} from '#list/web.ts'
@@ -32,7 +32,7 @@ function parent(search: Search, press: BackOptions['press']) {
 	if (appPageOf(target)) return {...link, label: 'Operations', symbol: 'list.bullet' as const}
 	if (viewOf(target) === 'logs') return {...link, label: MODE_LABELS.logs, symbol: 'doc.text' as const}
 	if (viewOf(target) === 'metrics') return {...link, label: MODE_LABELS.metrics, symbol: 'waveform.path.ecg' as const}
-	return {...link, label: 'All apps', symbol: 'waveform.path.ecg' as const}
+	return {...link, label: ALL_APPS, symbol: 'waveform.path.ecg' as const}
 }
 
 // The sidebar: All apps, each app of the hour by name, then the logs and the metrics.
@@ -45,7 +45,7 @@ function pages(screen: ScopeScreen, filter: BrowserParts) {
 			...page,
 			current: operations && screen.overviewActive,
 			href: screen.links.overview(false),
-			label: 'All apps',
+			label: ALL_APPS,
 			press: Option.some((el, event) => screen.openOverview(el, event, false)),
 			symbol: Option.some('waveform.path.ecg')
 		} satisfies NavPage,
@@ -117,7 +117,7 @@ function list(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 		lead: Predicate.isUndefined(app) ? undefined : appMark(h, app),
 		read: screen.hour.read,
 		subtitle: screen.hour.title,
-		title: Predicate.isUndefined(app) ? 'All apps' : appTitle(app)
+		title: Predicate.isUndefined(app) ? ALL_APPS : appTitle(app)
 	} satisfies PaneOptions<never>
 }
 

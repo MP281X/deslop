@@ -26,7 +26,7 @@ import type {OpmScreen} from '#app'
 import {pageAspect, pageImage} from '#downloads/screen.ts'
 import {OpmRoute, loadingChapter, unloaded} from '#library/screen.ts'
 import {imaged, readerSized, Message} from '#navigation/screen.ts'
-import {spreadFrame} from '#reader/screen.ts'
+import {spreadFrame, LOADING_PAGE} from '#reader/screen.ts'
 import {scanPath, scanBounds} from '#reader/shared.ts'
 
 export type ImageEvent = typeof ImageEvent.Type
@@ -238,7 +238,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 						Array.map(screen.turns, turn =>
 							Turn(h, {current: turn.key === reader.selection, key: turn.key}).children(
 								// A slot whose pages are not mounted yet, as after a run of quick turns, waits visibly.
-								Array.isReadonlyArrayEmpty(turn.pages) && Spinner(h, 'Loading page').key('wait'),
+								Array.isReadonlyArrayEmpty(turn.pages) && Spinner(h, LOADING_PAGE).key('wait'),
 								Array.isReadonlyArrayNonEmpty(turn.pages) &&
 									Paper(
 										h,
@@ -255,7 +255,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 													.key(`${page.index}`)
 													.children(
 														// The spinner stands where the page will, until the page draws over it.
-														!page.failed && !page.drawn && Spinner(h, 'Loading page').key('wait'),
+														!page.failed && !page.drawn && Spinner(h, LOADING_PAGE).key('wait'),
 														page.failed
 															? PageStatus(h, {
 																	symbol: 'arrow.clockwise',

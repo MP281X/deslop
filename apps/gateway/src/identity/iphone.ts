@@ -16,7 +16,7 @@ import {problemScreen} from '@deslop/components/shell'
 
 import type {GatewayScreen} from '#app'
 
-import {accessProblem} from './screen.ts'
+import {accessProblem, NOT_FOUND} from './screen.ts'
 
 import {replaceSheet} from '#ai-proxy/iphone.ts'
 import {detail, home} from '#home/iphone.ts'
@@ -24,12 +24,7 @@ import {detail, home} from '#home/iphone.ts'
 export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): View.Content<never> {
 	const ui = nativeComponents<never>(theme.scheme)
 	if (screen.kind === 'not-found') {
-		return problemScreen(h, ui, {
-			back: screen.back,
-			cause: 'Nothing is at this link.',
-			kind: 'missing',
-			title: 'Not Found'
-		})
+		return problemScreen(h, ui, {back: screen.back, ...NOT_FOUND, kind: 'missing'})
 	}
 	if (screen.kind === 'access') {
 		return problemScreen(h, ui, {

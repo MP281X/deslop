@@ -18,7 +18,7 @@ import type {TripsScreen} from '#app'
 
 import type {TripDetail} from './screen.ts'
 
-import {cardOf, changedTo, ticketActions, ticketNote} from '#home/screen.ts'
+import {cardOf, changedTo, ticketActions, ticketNote, TRIPS_WORDS} from '#home/screen.ts'
 import type {Leg} from '#itinerary/screen.ts'
 import {ticketContent, ticketRows} from '#tickets/iphone.ts'
 import {Dialog} from '#workspace/screen.ts'
@@ -310,7 +310,7 @@ export function detail(screen: TripsScreen, theme: Theme) {
 					? Option.getOrUndefined(Option.flatMap(screen.ticket, doc => ticketNote(screen, doc)))
 					: undefined,
 				title: screen.ticketChosen
-					? Option.match(screen.ticket, {onNone: Function.constant('Choose a ticket'), onSome: doc => doc.label})
+					? Option.match(screen.ticket, {onNone: Function.constant(TRIPS_WORDS.chooseTicket), onSome: doc => doc.label})
 					: pass.title,
 				titleMenu:
 					screen.ticketChosen && screen.tickets.length > 1 && Option.isSome(screen.ticket)

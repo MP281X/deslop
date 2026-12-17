@@ -22,6 +22,7 @@ import {inlineRuns, markdownBlocks, runsText} from './shared.ts'
 import type {MarkdownBlock, MarkdownRun} from './shared.ts'
 
 import type {noteRow, shareRow} from '#home/screen.ts'
+import {OFFLINE_SUMMARY} from '#saved/screen.ts'
 
 // A row's mark: a save's picture, or its source's logo on the shared tile beneath it until the picture draws, so every row starts its text on one edge.
 const MARK = 32
@@ -466,7 +467,7 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 							]),
 							String.isNonEmpty(note.description) &&
 								text(note.description, [Modifier.cases.font.make({textStyle: Option.some('body')})]),
-							found.summaryOnly && text('Offline · Summary', [SECONDARY])
+							found.summaryOnly && text(OFFLINE_SUMMARY, [SECONDARY])
 						)
 				)
 			const body = Array.map(blocks, (block, index) =>

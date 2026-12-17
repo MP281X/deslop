@@ -17,6 +17,7 @@ import type {DeployScreen} from '#app'
 import {HOUR} from '#reads'
 
 import type {Board} from './screen.ts'
+import {HISTORY_UNAVAILABLE} from './screen.ts'
 
 import {capacityAxis, capacityBands, hasReadings, peakSlot, peakTone} from '#home/screen.ts'
 import type {AppId, ItemId} from '#inventory/contract.ts'
@@ -111,7 +112,7 @@ export function usageBlocks(
 	const machine = Option.getOrUndefined(screen.machine)
 	if (!app.charted) return []
 	if (Predicate.isUndefined(board) || Predicate.isUndefined(machine)) {
-		return [Notice(h, {text: screen.history === 'pending' ? 'Reading history…' : 'History unavailable'}).key('usage')]
+		return [Notice(h, {text: screen.history === 'pending' ? 'Reading history…' : HISTORY_UNAVAILABLE}).key('usage')]
 	}
 	return resourceBands(h, board, machine, Option.some(itemOwner(app.item)))
 }

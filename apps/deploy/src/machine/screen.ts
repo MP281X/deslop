@@ -243,3 +243,6 @@ export function linePoints(
 		capacity
 	)
 }
+
+// What the machine's bands say when their history cannot be read, on the web and the iPhone.
+export const HISTORY_UNAVAILABLE = 'History unavailable'

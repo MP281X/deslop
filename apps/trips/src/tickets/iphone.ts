@@ -9,7 +9,7 @@ import type {TripsScreen} from '#app'
 
 import {OPENING_TICKET, Preview} from './view.ts'
 
-import {ticketNote} from '#home/screen.ts'
+import {ticketNote, TRIPS_WORDS} from '#home/screen.ts'
 import type {TripDocument} from '#itinerary/screen.ts'
 
 const WALLET = 'application/vnd.apple.pkpass'
@@ -43,7 +43,7 @@ export function ticketContent(screen: TripsScreen, theme: Theme) {
 		onSome: ticket => {
 			if (screen.local && !ticket.saved) {
 				return unavailable<never>(system, {
-					cause: 'Reconnect to load this ticket.',
+					cause: TRIPS_WORDS.reconnect,
 					symbol: 'ticket',
 					title: 'Unavailable Offline'
 				})

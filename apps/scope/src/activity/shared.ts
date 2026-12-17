@@ -181,3 +181,6 @@ export function replayTitle(first: number, now: DateTime.DateTime) {
 export function incidentOf(incidents: readonly Incident[], trace: Option.Option<TraceId>) {
 	return Option.flatMap(trace, id => Array.findFirst(incidents, incident => incident.trace === id))
 }
+
+// Every app of the hour together, as the sidebar and the iPhone's first row name it.
+export const ALL_APPS = 'All apps'

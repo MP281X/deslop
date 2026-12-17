@@ -8,6 +8,8 @@ import type {Scheme} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
+import {LOADING_PAGE} from './screen.ts'
+
 import {loadingChapter, unloaded} from '#library/screen.ts'
 
 const FILL = Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)})
@@ -34,7 +36,7 @@ function pageView(screen: OpmScreen, page: Page) {
 			.key(key)
 	}
 	return Option.match(page.file, {
-		onNone: () => waiting('Loading page').key(key),
+		onNone: () => waiting(LOADING_PAGE).key(key),
 		onSome: file => {
 			const location = [page.index, page.src, screen.renderer, file] as const
 			return screen

@@ -46,3 +46,10 @@ export function ticketActions(screen: TripsScreen) {
 		})
 	)
 }
+
+// What Trips says with no trip yet, and in a ticket's place when none is chosen or it needs the server, on the web and the iPhone.
+export const TRIPS_WORDS = {
+	chooseTicket: 'Choose a ticket',
+	noTrips: 'Share a booking email, PDF or Wallet pass to Trips.',
+	reconnect: 'Reconnect to load this ticket.'
+} as const

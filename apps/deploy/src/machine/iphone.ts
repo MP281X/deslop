@@ -9,7 +9,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
-import {MACHINE} from './screen.ts'
+import {MACHINE, HISTORY_UNAVAILABLE} from './screen.ts'
 
 import {resourceBands} from '#home/iphone.ts'
 import {capacityBands, hasReadings} from '#home/screen.ts'
@@ -27,7 +27,7 @@ export function chartSection(screen: DeployScreen, theme: Theme, id: Option.Opti
 	if (Predicate.isUndefined(machine)) return undefined
 	const key = `chart:${Option.getOrElse(id, () => MACHINE)}`
 	if (screen.history === 'failed') {
-		return section<never>(system, key, '', problemRow(theme, 'history', Option.some('History unavailable')))
+		return section<never>(system, key, '', problemRow(theme, 'history', Option.some(HISTORY_UNAVAILABLE)))
 	}
 	// A read hour with nothing in it says so, where a pending one holds the bands' place.
 	if (screen.history === 'read' && !hasReadings(capacityBands(screen.processBoard, machine, id))) {

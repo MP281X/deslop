@@ -186,3 +186,6 @@ export function settled($: Component.Step<Model, Message, never>, input: Extract
 		onSome: id => openArticle(done.evolve({duplicate: input.saved}), id)
 	})
 }
+
+// The label over a save's summary when only the summary was kept for offline reading.
+export const OFFLINE_SUMMARY = 'Offline · Summary'

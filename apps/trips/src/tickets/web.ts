@@ -18,6 +18,7 @@ import type {TripsScreen} from '#app'
 
 import {Preview} from './view.ts'
 
+import {TRIPS_WORDS} from '#home/screen.ts'
 import type {TripDocument} from '#itinerary/screen.ts'
 
 // Several tickets for the open leg are a choice in the block's label; one shows as it is.
@@ -37,7 +38,7 @@ function chooser(h: WebHost, screen: TripsScreen) {
 }
 
 function ticketView(h: WebHost, screen: TripsScreen, ticket: TripDocument) {
-	if (screen.local && !ticket.saved) return Notice(h, {text: 'Reconnect to load this ticket.', tone: 'warning'})
+	if (screen.local && !ticket.saved) return Notice(h, {text: TRIPS_WORDS.reconnect, tone: 'warning'})
 	if (ticket.mime === 'application/vnd.apple.pkpass') {
 		return Empty(h, {
 			actions: [
@@ -96,7 +97,7 @@ export function ticketBlock(h: WebHost, screen: TripsScreen) {
 			)
 		}),
 		Option.match(screen.ticket, {
-			onNone: () => Placeholder(h, 'Choose a ticket'),
+			onNone: () => Placeholder(h, TRIPS_WORDS.chooseTicket),
 			onSome: ticket => ticketView(h, screen, ticket)
 		})
 	)

@@ -25,6 +25,8 @@ import type {Target} from '@deslop/components/web/table'
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
+import {OFFLINE_SUMMARY} from './screen.ts'
+
 import type {TagName} from '#notes/contract.ts'
 import {READING, READ_AGAIN, type libraryRow} from '#notes/screen.ts'
 import {inlineRuns, markdownBlocks} from '#notes/shared.ts'
@@ -210,7 +212,7 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 					found.duplicate && Notice(h, {text: 'Already saved'}).key('duplicate'),
 					problem(h, screen, note),
 					Block(h, {key: `story:${note.id}`}).children(
-						found.summaryOnly && BlockLabel(h, {label: 'Offline · Summary'}),
+						found.summaryOnly && BlockLabel(h, {label: OFFLINE_SUMMARY}),
 						Prose(h).children(
 							image(h, screen, note, note.title),
 							ProseText(h, 'title').children(note.title),

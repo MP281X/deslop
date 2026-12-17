@@ -335,3 +335,6 @@ export const sealedSignOut = Subscription.make(
 		)
 	)
 )
+
+// What an address with nothing behind it says, on the web and the iPhone.
+export const NOT_FOUND = {cause: 'Nothing is at this link.', title: 'Not Found'} as const

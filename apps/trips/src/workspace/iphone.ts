@@ -17,6 +17,7 @@ import {Dialog} from './screen.ts'
 
 import {shareStatus} from '#capture/iphone.ts'
 import {home} from '#home/iphone.ts'
+import {TRIPS_WORDS} from '#home/screen.ts'
 import {detail} from '#pass/iphone.ts'
 
 // Trips' one screen: the legs beside the one open, shared bookings that need a look above them, and over them a failure when one asks to be read.
@@ -51,11 +52,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 									Option.filter(flights => flights.count > 0 || Array.isReadonlyArrayNonEmpty(screen.shares.answered)),
 									Option.match({
 										onNone: () =>
-											unavailable<never>(system, {
-												cause: 'Share a booking email, PDF or Wallet pass to Trips.',
-												symbol: 'suitcase',
-												title: 'No Trips'
-											}),
+											unavailable<never>(system, {cause: TRIPS_WORDS.noTrips, symbol: 'suitcase', title: 'No Trips'}),
 										onSome: flights => home(screen, theme, flights, layout)
 									})
 								),
