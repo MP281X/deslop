@@ -500,3 +500,24 @@ it('expands one citation without expanding another rule that cites the same save
 	assert.deepStrictEqual(Array.map(opened, Struct.get('expanded')), [false, true])
 	assert.strictEqual(Option.getOrThrow(Array.last(opened)).text, 'A departure at noon.')
 })
+
+function searched(model: Model, found: readonly NoteItem[]) {
+	return {...model, search: {...model.search, result: AsyncResult.success(found), text: 'paella'}}
+}
+
+it('narrows the detail to what a search found: its first match’s tag, nothing when it found nothing, and an empty pane for an open save it leaves out', () => {
+	const cooking = TagName.make('cooking')
+	const tagged = {...note('ready'), tags: [cooking]}
+	const tags = {
+		...listing(AsyncResult.success([tagged])),
+		feed: AsyncResult.success([]),
+		route: StashRoute.Home({search: {range: Option.none(), view: Option.some('tags' as const)}})
+	}
+	assert.deepStrictEqual(shownTag(tags), Option.some(cooking))
+	assert.deepStrictEqual(shownTag(searched(tags, [])), Option.none())
+	assert.deepStrictEqual(shownTag(searched(tags, [NoteItem.make({...tagged, tags: [TRAVEL]})])), Option.some(TRAVEL))
+	const open = {...tags, route: StashRoute.Article({params: {id: ID}, search: {}})}
+	assert.isTrue(PaneRead.is('Ready')(reading(searched(open, []), tagged.createdAt).articleRead))
+	const gone = {...open, notes: AsyncResult.success([])}
+	assert.isTrue(PaneRead.is('Failed')(reading(gone, tagged.createdAt).articleRead))
+})

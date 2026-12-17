@@ -28,7 +28,7 @@ import {StashRoute} from '#reads'
 import type {TagName} from '#notes/contract.ts'
 import {READING, READ_AGAIN, type libraryRow} from '#notes/screen.ts'
 import {inlineRuns, markdownBlocks} from '#notes/shared.ts'
-import {COLUMNS, image, noteMark} from '#notes/web.ts'
+import {COLUMNS, image, noteMark, tagHref} from '#notes/web.ts'
 
 export const TRACKS = [COLUMNS.name, COLUMNS.state, COLUMNS.saved]
 
@@ -185,7 +185,7 @@ function tagRows(h: WebHost, screen: StashScreen, tags: readonly {readonly tag: 
 						Cell(h, COLUMNS.name, {name: true}).children(
 							Mark(h, {symbol: 'tag'}),
 							RowTarget(h, {
-								href: StashRoute.Tag.href({params: {tag: found.tag}, search: {range: Option.some(screen.home.range)}}),
+								href: tagHref(screen, found.tag),
 								open: link => screen.openTag(link, ROW_OPEN, found.tag)
 							}).children(found.tag)
 						)

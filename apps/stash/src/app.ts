@@ -95,14 +95,19 @@ function start($: Step, action: Action) {
 	})
 }
 
-// The address keeps the search typed as `q`, replacing its entry so typing never fills Back.
+// The route without its search's `q`, the only part typing changes.
+function withoutQuery(route: StashRoute) {
+	return StashRoute.match(route, {
+		Article: found => StashRoute.Article({params: found.params, search: {...found.search, q: Option.none()}}),
+		Home: found => StashRoute.Home({search: {...found.search, q: Option.none()}}),
+		NotFound: found => found,
+		Tag: found => StashRoute.Tag({params: found.params, search: {...found.search, q: Option.none()}})
+	})
+}
+
+// The address keeps the search typed as `q`, replacing its entry so typing never fills Back. It patches on every keystroke: the route it holds can lag one still on its way.
 function keepQuery(step: Step, route: StashRoute, text: string) {
-	if (
-		StashRoute.isAnyOf(['NotFound'])(route) ||
-		Option.getOrElse(route.search.q, Function.constant('')) === String.trim(text)
-	) {
-		return step
-	}
+	if (StashRoute.isAnyOf(['NotFound'])(route)) return step
 	return step.run(
 		Command.asNoop(
 			Router.patchSearch(
@@ -207,7 +212,6 @@ const Screen = Component.define({
 					)
 				)
 			),
-			openSearch: p.part((el, event: string) => el.on(event, Message.OpenSearch())),
 			openSource: p.part((el, event: string, id: NoteId, from: TagName) =>
 				el.on(event, Message.OpenSource({id, tag: from}))
 			),
@@ -447,8 +451,7 @@ const Screen = Component.define({
 			const brought = Option.getOrElse(queryOf(input.route), Function.constant(''))
 			const adopted =
 				// Typing changes only the address's `q`, so an address that differs in more came from elsewhere.
-				String.replace(StashRoute.print($.model.route), /[?&]q=[^&]*/u, '') !==
-					String.replace(StashRoute.print(input.route), /[?&]q=[^&]*/u, '') &&
+				StashRoute.print(withoutQuery($.model.route)) !== StashRoute.print(withoutQuery(input.route)) &&
 				brought !== String.trim($.model.search.text)
 					? changeSearch($.model, brought)
 					: $.model

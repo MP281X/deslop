@@ -73,8 +73,13 @@ export function reading(model: Model, now: DateTime.Utc) {
 		isSavedRead(model.notes) ||
 		isSavedRead(model.article) ||
 		(AsyncResult.isFailure(model.article) && isDropped(Cause.squash(model.article.cause)))
+	// A save the search leaves out empties the detail, as it does the list; only one the notes lack is unavailable.
+	const searchedAway = Option.exists(articleOf(model.route), open =>
+		Array.some(valueOf(model.notes), note => note.id === open)
+	)
 	const loaded = Option.match(item, {
-		onNone: () => (PaneRead.is('Ready')(read) ? PaneRead.Failed({message: 'Save unavailable', retry: false}) : read),
+		onNone: () =>
+			PaneRead.is('Ready')(read) && !searchedAway ? PaneRead.Failed({message: 'Save unavailable', retry: false}) : read,
 		onSome: () => (offline || AsyncResult.isInitial(model.article) ? READY : paneOf(model.article))
 	})
 	return {
@@ -115,12 +120,18 @@ export function shownRead(model: Model) {
 	return feedPending(model) && !PaneRead.is('Failed')(notes) ? LOADING : notes
 }
 
-// The tag whose page the detail pane shows: the one chosen, else with no save to show the one the feed changed last, so the open Duo's second screen is never empty.
+// The tag whose page the detail pane shows: the one chosen, else with no save to show the one the feed changed last, so the open Duo's second screen is never empty unless a search found nothing.
 export function shownTag(model: Model) {
 	const parent = sourceTag(model.route)
 	if (Option.isSome(parent)) return parent
 	if (Option.isSome(shownArticle(model)) || feedPending(model)) return Option.none<TagName>()
-	return Option.orElse(tagOf(model.route), () => newestTag(valueOf(model.feed), valueOf(model.notes)))
+	return Option.orElse(tagOf(model.route), () =>
+		Option.match(searchFound(model), {
+			onNone: () => newestTag(valueOf(model.feed), valueOf(model.notes)),
+			// A search opens on what it found: its first match's tag, none when nothing matched.
+			onSome: found => Array.findFirst(found, note => Array.head(note.tags))
+		})
+	)
 }
 
 // A different tag's page starts unread.

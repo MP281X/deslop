@@ -17,22 +17,17 @@ import {Mark} from '@deslop/components/web/status'
 import {Cell, Matched, RowTarget, Table, TableGroup, TableRow} from '@deslop/components/web/table'
 
 import type {StashScreen} from '#app'
-import {StashRoute} from '#reads'
 
 import {Message, tagRowId} from './screen.ts'
 
 import type {TagName} from '#notes/contract.ts'
-import {COLUMNS, image} from '#notes/web.ts'
+import {COLUMNS, image, tagHref} from '#notes/web.ts'
 import {detail} from '#rules/web.ts'
 import {TRACKS, article, entry, saves} from '#saved/web.ts'
 
 const components = webComponents<never>()
 
 type Results = Option.Option.Value<StashScreen['home']['results']>
-
-function tagHref(screen: StashScreen, tag: TagName) {
-	return StashRoute.Tag.href({params: {tag}, search: {range: Option.some(screen.home.range)}})
-}
 
 // Whether the detail shows `tag`'s rules by choice, which its sidebar page and row mark.
 function chosen(screen: StashScreen, tag: TagName) {

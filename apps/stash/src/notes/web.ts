@@ -5,8 +5,10 @@ import {Mark, Picture} from '@deslop/components/web/status'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {StashScreen} from '#app'
+import {StashRoute, queryParam} from '#reads'
 
 import type {noteRow} from '#home/screen.ts'
+import type {TagName} from '#notes/contract.ts'
 
 // A save's columns, on the web and in the notes view: its mark, title and who posted it; its state where it needs a look; the day it was saved where the column has room.
 export const COLUMNS = {
@@ -37,4 +39,12 @@ export function image(h: WebHost, screen: StashScreen, note: ReturnType<typeof n
 	return Option.getOrUndefined(
 		Option.map(screen.picture(note), src => screen.pictureFailed(Picture(h, src, {alt}), 'error', src))
 	)
+}
+
+// A tag's address keeps the search and range, as opening it in place does.
+export function tagHref(screen: StashScreen, tag: TagName) {
+	return StashRoute.Tag.href({
+		params: {tag},
+		search: {q: queryParam(screen.searchText), range: Option.some(screen.home.range)}
+	})
 }
