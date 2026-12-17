@@ -181,11 +181,8 @@ export const SourceBrowser = Component.define({
 		// The text stays across a change of scope, as the system's scope bar searches the same text.
 		Mode: ($, input) =>
 			viewOf($.props.route.search) === input.mode ? $.model : $.run(changeView($.props.route, input.mode)),
-		// The home has no search of its own: `/` there opens the logs' search.
-		Opened: $ =>
-			viewOf($.props.route.search) === 'operations'
-				? $.run(changeView($.props.route, 'logs'))
-				: $.run(SearchField.focus),
+		// The home has no search of its own: `/`, heard only there, opens the logs' search.
+		Opened: $ => $.run(changeView($.props.route, 'logs')),
 		Page: ($, input) =>
 			viewOf($.props.route.search) === input.mode
 				? $.model
