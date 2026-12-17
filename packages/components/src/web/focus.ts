@@ -145,7 +145,7 @@ function opened(opener: HTMLElement) {
 	}
 }
 
-// Capture the opener before the browser closes its popover and moves focus into the dialog.
+// On a dialog: capture its opener before the browser moves focus into it, and on its answer give focus back, or to the row in the opener's place.
 export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {args: {}}, (node: HTMLElement) =>
 	watch<never>(() => {
 		// What opened each dialog and what it stood among, such as a row a delete removes at once.
@@ -198,7 +198,8 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 			openers.delete(dialog)
 			if (Predicate.isUndefined(asked)) return
 			requestAnimationFrame(() => {
-				if (document.activeElement !== document.body) return
+				// Focus left on the closed dialog's own button is as lost as focus on the page.
+				if (document.activeElement !== document.body && !dialog.contains(document.activeElement)) return
 				if (asked.opener.isConnected) return asked.opener.focus({preventScroll: true})
 				// Focus stays in the column still showing: on the row that took the acted row's place, else its open row, else its first row, else its title.
 				const following = Option.getOrUndefined(asked.next())
@@ -214,11 +215,13 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 				}
 			})
 		}
+		// The field that last had focus is the page's, outside the dialog.
+		const page = node.ownerDocument
 		node.addEventListener('beforetoggle', beforeToggle, true)
-		node.addEventListener('focusin', rememberField)
+		page.addEventListener('focusin', rememberField)
 		return () => {
 			node.removeEventListener('beforetoggle', beforeToggle, true)
-			node.removeEventListener('focusin', rememberField)
+			page.removeEventListener('focusin', rememberField)
 		}
 	})
 )

@@ -3,6 +3,7 @@ import {Array, Function, Option, Predicate} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import {RestoreSheetFocus} from './focus.ts'
 import {Icon} from './icon.ts'
 
 import type {Press, SymbolName} from '#src/shared/model.ts'
@@ -94,13 +95,17 @@ export function Dialog<M>(h: Html.H<M>, options: DialogOptions<M>) {
 		.modal(options.open)
 		.attr('closedby', options.pending ? 'none' : 'any')
 		.on('cancel', Function.constUndefined, {preventDefault: 'always'})
-	return (options.pending ? dialog : options.dismiss(dialog, 'cancel'))
-		.class('ui-dialog')
-		.attr('aria-label', options.label)
-		.children(
-			h.h2.children(options.label),
-			options.body,
-			Predicate.isNotUndefined(options.text) && h.p.children(options.text),
-			h.div.class('ui-dialog-actions').children(options.actions)
-		)
+	return (
+		(options.pending ? dialog : options.dismiss(dialog, 'cancel'))
+			// Its answer returns focus to what opened it, or to the row in its place when the answer took the opener away.
+			.onMount(RestoreSheetFocus({}))
+			.class('ui-dialog')
+			.attr('aria-label', options.label)
+			.children(
+				h.h2.children(options.label),
+				options.body,
+				Predicate.isNotUndefined(options.text) && h.p.children(options.text),
+				h.div.class('ui-dialog-actions').children(options.actions)
+			)
+	)
 }
