@@ -190,10 +190,7 @@ export function SortButton<M>(
 			title: options.label,
 			type: 'button'
 		})
-		.children(
-			options.column,
-			Option.isSome(options.sorted) && Icon(h, ascending ? 'chevron.right' : 'chevron.down', 12)
-		)
+		.children(options.column, Option.isSome(options.sorted) && Icon(h, ascending ? 'chevron.up' : 'chevron.down', 12))
 }
 
 // What opens under a row, across every column.

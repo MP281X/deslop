@@ -108,6 +108,7 @@ export const SymbolName = Schema.Literals([
 	'chevron.left',
 	'chevron.left.forwardslash.chevron.right',
 	'chevron.right',
+	'chevron.up',
 	'circle.fill',
 	'clock',
 	'cpu',
