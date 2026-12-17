@@ -247,6 +247,7 @@ type ProcessSummaryEncoded = {
 	readonly detail?: string
 	readonly mib: number
 	readonly name: string
+	readonly program: string
 }
 export class ProcessSummary extends Schema.Class<ProcessSummary, {readonly brand: unique symbol}>(
 	'deploy/ProcessSummary'

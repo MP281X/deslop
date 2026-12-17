@@ -10,7 +10,7 @@ import {Icon} from '@deslop/components/web'
 import {Waterfall} from '@deslop/components/web/chart'
 import {Button} from '@deslop/components/web/controls'
 import {Block, BlockLabel, ExternalLink, Facts} from '@deslop/components/web/detail'
-import {Notice} from '@deslop/components/web/feedback'
+import {Empty, Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Cell, Meta, RowTarget, Table, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions, Target} from '@deslop/components/web/table'
@@ -193,7 +193,9 @@ function attributes(
 
 // The trace's spans on one clock: each row opens what its span holds beneath it, the arrow keys walk the tree and Escape closes a row.
 export function spanChart(h: WebHost, screen: ScopeScreen, ready: Extract<ScopeScreen['detail'], {state: 'ready'}>) {
-	if (Array.isReadonlyArrayEmpty(ready.chart.rows)) return [Notice(h, {text: noneOf('spans')}).key('none')]
+	if (Array.isReadonlyArrayEmpty(ready.chart.rows)) {
+		return [Empty(h, {symbol: 'list.bullet', title: noneOf('spans')}).key('none')]
+	}
 	const spans = Array.map(ready.chart.rows, Struct.get('span'))
 	return [
 		Option.exists(screen.route.search.span, locator => !Array.some(spans, span => SpanLocator.same(span, locator))) &&
