@@ -254,8 +254,8 @@ const Screen = Component.define({
 		const readable = admitted || isSavedRead($.model.notes)
 		const query = String.trim($.model.search.text)
 		const tag = shownTag($.model)
-		// `/` opens the web's search over saved notes, and Escape goes Back while a tag or save is open.
-		const searchable = Array.isReadonlyArrayNonEmpty(valueOf($.model.notes)) && !$.model.searchOpen
+		// `/` opens the web's search over saved notes, or returns to it once open, such as after it found nothing; Escape goes Back while a tag or save is open.
+		const searchable = Array.isReadonlyArrayNonEmpty(valueOf($.model.notes))
 
 		return [
 			pageKeys<Message>({
