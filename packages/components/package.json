@@ -33,6 +33,7 @@
 		"./web/drop": "./src/web/drop.ts",
 		"./web/feedback": "./src/web/feedback.ts",
 		"./web/fonts.css": "./src/web/fonts.css",
+		"./web/fonts/*": "./src/web/fonts/*",
 		"./web/layout": "./src/web/layout.ts",
 		"./web/menu": "./src/web/menu.ts",
 		"./web/page": "./src/web/page.ts",

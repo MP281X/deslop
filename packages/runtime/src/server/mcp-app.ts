@@ -4,9 +4,11 @@ import {McpSchema, McpServer, Tool} from 'effect/ai'
 import type {View} from 'effect/ui'
 import {Html, HtmlServer} from 'effect/ui/html'
 
+import monoLatinExt from '@deslop/components/web/fonts/geist-mono-latin-ext-wght-normal.woff2'
+import monoLatin from '@deslop/components/web/fonts/geist-mono-latin-wght-normal.woff2'
 import type {WebHost} from '@deslop/components/web/page'
 
-// The page's half of the host bridge, as `app`: the theme and height follow the host, and `app.call` reaches a sibling tool under whatever prefix the host lists it, such as `scope__`.
+// The page's half of the host bridge, as `app`: the scheme, surface and height follow the host, and `app.call` reaches a sibling tool under whatever prefix the host lists it, such as `scope__`.
 const BRIDGE = `
 const app = (() => {
   let next = 1, own, named, generation = 0
@@ -21,9 +23,15 @@ const app = (() => {
     pending.set(id, {reject: error => { clearTimeout(timer); reject(error) }, resolve: value => { clearTimeout(timer); resolve(value) }})
     post({id, method, params})
   })
-  function theme(context) {
-    for (const [key, value] of Object.entries(context?.styles?.variables ?? {})) document.documentElement.style.setProperty(key, value)
-    if (context?.theme) document.documentElement.style.colorScheme = context.theme
+  // The host's theme is the scheme every Signal token resolves in, and its surface is the panel the primitives paint, so the view reads as part of the reply. Ink, fills and state hues stay Signal's, and the frame's own width is the pane every primitive measures. A change carries only what changed.
+  function follow(context) {
+    const root = document.documentElement.style
+    if (context?.theme === 'light' || context?.theme === 'dark') root.colorScheme = context.theme
+    if (context?.styles) {
+      const surface = context.styles.variables?.['--color-background-primary']
+      if (surface) root.setProperty('--panel', surface)
+      else root.removeProperty('--panel')
+    }
     own = context?.toolInfo?.tool?.name ?? own
     if (own) named()
   }
@@ -44,12 +52,12 @@ const app = (() => {
       generation++
       receive(data.params)
     }
-    if (data.method === 'ui/notifications/host-context-changed') theme(data.params)
+    if (data.method === 'ui/notifications/host-context-changed') follow(data.params)
   })
   new ResizeObserver(() => post({method: 'ui/notifications/size-changed', params: {height: Math.ceil(document.documentElement.getBoundingClientRect().height)}})).observe(document.body)
   const textOf = result => (result?.content ?? []).map(part => part.text ?? '').join('')
   const started = request('ui/initialize', {appCapabilities: {availableDisplayModes: ['inline', 'fullscreen']}, appInfo: {name: document.title, version: '1'}, protocolVersion: '2026-01-26'})
-    .then(result => { theme(result?.hostContext); post({method: 'ui/notifications/initialized'}) })
+    .then(result => { follow(result?.hostContext); post({method: 'ui/notifications/initialized'}) })
   return {
     started,
     textOf,
@@ -121,7 +129,7 @@ export function renderMcp(view: (h: WebHost) => View.Input<never>) {
 	)
 }
 
-// The view inside T3 Code's frame draws with the web's own tokens and primitives; the host's theme sets the scheme. A reply is about 728 px wide on a desktop and 360 px on a phone, and every primitive adapts to the frame's width as it does to a column's.
+// The view inside T3 Code's frame draws with the web's own tokens and primitives; the host's theme sets the scheme and its surface the panel. A reply is about 728 px wide on a desktop and 360 px on a phone, and every primitive adapts to the frame's width as it does to a column's.
 const MCP_STYLE = `
 html,body{margin:0;background:transparent;height:auto}
 #out{display:block;container:pane/inline-size;color:var(--fg);font:400 13px/20px var(--font);font-variant-numeric:tabular-nums}
@@ -209,8 +217,13 @@ export type McpViewOptions = {
 export function layerMcpView(options: McpViewOptions) {
 	return Layer.unwrap(
 		Effect.gen(function* () {
-			// The sandbox loads no fonts from the app, so the view uses the host’s.
-			const css = String.replaceAll(yield* stylesheet, /@font-face\s*\{[^}]*\}/gu, '')
+			// The sandbox loads fonts only from data: URLs, so Geist Mono travels inside the page and every face it cannot reach is dropped.
+			const css = pipe(
+				yield* stylesheet,
+				String.replaceAll(/url\([^)]*geist-mono-latin-wght-normal[^)]*\)/gu, `url(${monoLatin})`),
+				String.replaceAll(/url\([^)]*geist-mono-latin-ext-wght-normal[^)]*\)/gu, `url(${monoLatinExt})`),
+				String.replaceAll(/@font-face\s*\{(?:(?!url\(data:)[^}])*\}/gu, '')
+			)
 			const document = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${options.name}</title>
 <style>
 ${css}

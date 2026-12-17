@@ -132,7 +132,12 @@ ${frame.html}
 	}
 	yield* Effect.tryPromise({
 		catch: cause => WebBuildError.make({cause, message: 'Vite build failed'}),
-		try: () => build({build: {outDir: 'dist/client'}, plugins: [document, ...plugins]})
+		// Browsers with a native light-dark(): an older target lowers it to a prefers-color-scheme query, so a page whose scheme its host or gallery sets would still follow the device.
+		try: () =>
+			build({
+				build: {cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'], outDir: 'dist/client'},
+				plugins: [document, ...plugins]
+			})
 	})
 })
 
@@ -152,8 +157,8 @@ const buildApp = Effect.gen(function* () {
 				copy: Array.map(server.tools, from => ({from, to: 'bin'})),
 				deps: {alwaysBundle: [/./u], onlyBundle: false},
 				entry: ['src/server.ts'],
-				// The icon a server serves at /icon, as its SVG markup.
-				loader: {'.css': 'empty', '.png': 'dataurl', '.svg': 'text'},
+				// The icon a server serves at /icon, as its SVG markup, and the fonts an MCP view carries inside its sandboxed page.
+				loader: {'.css': 'empty', '.png': 'dataurl', '.svg': 'text', '.woff2': 'dataurl'},
 				outputOptions: {entryFileNames: 'server.js'}
 			})
 	})
