@@ -1,7 +1,7 @@
 import {Array, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {SLOTS} from '@deslop/components/board'
-import {percentOf} from '@deslop/components/format'
+import {percentOf, STATUS, countOf} from '@deslop/components/format'
 import {text} from '@deslop/components/native/grouped'
 import {historyAxis, historyPlot} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
@@ -135,7 +135,7 @@ export function processRow(
 	}
 ) {
 	const mark = processMark(process.name, process.title)
-	const chip = Option.liftPredicate({label: 'Stopped', state: 'inactive'} satisfies Chip, () => process.stopped)
+	const chip = Option.liftPredicate({label: STATUS.stopped, state: 'inactive'} satisfies Chip, () => process.stopped)
 	const toggle = Option.map(process.toggle, found =>
 		disclosure<never>(
 			system,
@@ -208,7 +208,7 @@ function appRow(screen: DeployScreen, theme: Theme, app: App, usage: Option.Opti
 					onNone: () => ({subtitle: Option.getOrUndefined(usage)}),
 					// Repeated restarts are the warning the web's restart badge gives.
 					onSome: count => ({
-						subtitle: count === 1 ? '1 restart' : `${count} restarts`,
+						subtitle: countOf(count, 'restart', 'restarts'),
 						subtitleColor: count > 1 ? palette.warning : undefined,
 						subtitleDetail: Option.getOrUndefined(Option.map(usage, figures => ` · ${figures}`))
 					})

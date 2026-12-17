@@ -1,7 +1,7 @@
 import {Array, Function, Option, Predicate} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
-import {noneWithin, percentOf, rangeLabel} from '@deslop/components/format'
+import {percentOf, rangeLabel} from '@deslop/components/format'
 import {accountMenu, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {Axis, Spark} from '@deslop/components/web/chart'
@@ -17,7 +17,7 @@ import type {DeployScreen} from '#app'
 import {HOUR} from '#reads'
 
 import type {Board} from './screen.ts'
-import {HISTORY_UNAVAILABLE} from './screen.ts'
+import {HISTORY_UNAVAILABLE, NO_READINGS} from './screen.ts'
 
 import {capacityAxis, capacityBands, hasReadings, peakSlot, peakTone} from '#home/screen.ts'
 import type {AppId, ItemId} from '#inventory/contract.ts'
@@ -66,7 +66,7 @@ export function opening(screen: DeployScreen, id: ItemId) {
 // The machine's or one app's last hour: a block per resource, its peak and its spark on the hour's axis.
 function resourceBands(h: WebHost, board: Board, machine: Machine, id: Option.Option<AppId>) {
 	const bands = capacityBands(board, machine, id)
-	if (!hasReadings(bands)) return [Notice(h, {text: noneWithin('readings', rangeLabel('1h'))})]
+	if (!hasReadings(bands)) return [Notice(h, {text: NO_READINGS})]
 	const ticks = capacityAxis(board)
 	return Array.map(bands, band => {
 		const best = peakSlot(band.points, band.capacity)

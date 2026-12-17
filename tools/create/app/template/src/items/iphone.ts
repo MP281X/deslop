@@ -1,5 +1,6 @@
 import {Array, Function, Option} from 'effect'
 
+import {NOT_FOUND, noneOf} from '@deslop/components/format'
 import {Control, SheetKind} from '@deslop/components/model'
 import type {SheetOptions} from '@deslop/components/model'
 import {overlay} from '@deslop/components/native'
@@ -55,14 +56,14 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 								subtitle: found.item.line,
 								title: found.item.title
 							}),
-							Missing: () => unavailable('Not Found'),
-							Nothing: () => unavailable('No Items'),
+							Missing: () => unavailable(NOT_FOUND),
+							Nothing: () => unavailable(noneOf('items')),
 							Read: () => ({content: Function.constUndefined, read, title: ''})
 						}),
 						list: {
 							content: () =>
 								Array.isReadonlyArrayEmpty(screen.list) && Option.isNone(stale)
-									? system.Unavailable<never>().prop('title', 'No Items').prop('systemImage', 'tray')
+									? system.Unavailable<never>().prop('title', noneOf('items')).prop('systemImage', 'tray')
 									: list<never>(system, {
 											key: 'items',
 											rows: [

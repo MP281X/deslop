@@ -9,7 +9,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
-import {MACHINE, HISTORY_UNAVAILABLE} from './screen.ts'
+import {MACHINE, HISTORY_UNAVAILABLE, NO_READINGS} from './screen.ts'
 
 import {resourceBands} from '#home/iphone.ts'
 import {capacityBands, hasReadings} from '#home/screen.ts'
@@ -35,11 +35,7 @@ export function chartSection(screen: DeployScreen, theme: Theme, id: Option.Opti
 			system,
 			key,
 			'',
-			fact<never>(system, theme, {
-				color: iphonePalettes[theme.scheme].ink2,
-				id: 'no-readings',
-				name: 'No readings in the last hour'
-			})
+			fact<never>(system, theme, {color: iphonePalettes[theme.scheme].ink2, id: 'no-readings', name: NO_READINGS})
 		)
 	}
 	return section<never>(

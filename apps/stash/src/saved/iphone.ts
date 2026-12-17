@@ -1,6 +1,6 @@
 import {Array, Option, Predicate, pipe} from 'effect'
 
-import {noneFor} from '@deslop/components/format'
+import {noneFor, noneOf} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {list, section} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
@@ -63,7 +63,11 @@ function browse(screen: StashScreen, theme: Theme, home: Home) {
 // The home's list. Beside the open detail, the save or tag it shows is selected before any tap; only the rows of the one shown are built.
 export function saved(h: PhoneHost, screen: StashScreen, theme: Theme, layout: ColumnLayout) {
 	if (Array.isReadonlyArrayEmpty(screen.home.notes) && Array.isReadonlyArrayEmpty(screen.home.refused)) {
-		return unavailable<never>(system, {cause: 'Share a link to Stash from any app.', symbol: 'tray', title: 'No saves'})
+		return unavailable<never>(system, {
+			cause: 'Share a link to Stash from any app.',
+			symbol: 'tray',
+			title: noneOf('saves')
+		})
 	}
 	if (Option.isNone(screen.home.results) && screen.view === 'tags' && Array.isReadonlyArrayEmpty(screen.home.tags)) {
 		return unavailable<never>(system, {...NO_TAGS, symbol: 'tag'})

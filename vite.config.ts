@@ -62,7 +62,7 @@ const REPOSITORY_SYNTAX = [
 	}
 ]
 
-// What a person reads on the web and in an MCP view comes from @deslop/components/format, so one thing reads one way on both. The iPhone titles its empty states in its own case and keeps its own literals.
+// What a person reads on the web, in an MCP view and on the iPhone comes from @deslop/components/format or the feature's shared screen module, so one thing reads one way everywhere.
 const WORDING_SYNTAX = [
 	{
 		message:
@@ -199,12 +199,20 @@ export default defineConfig({
 					'tools/create/app/template/src/**/iphone.ts',
 					'tools/create/app/template/src/iphone/**/*.ts'
 				],
-				rules: {'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX, ORIGIN_SYNTAX, ACCOUNT_SYNTAX]}
+				rules: {
+					'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX, ORIGIN_SYNTAX, ACCOUNT_SYNTAX, ...WORDING_SYNTAX]
+				}
 			},
 			{
 				files: ['apps/*/src/*/{iphone,web}.ts', 'tools/create/app/template/src/*/{iphone,web}.ts'],
 				rules: {
-					'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX, ACCOUNT_SYNTAX, ORIGIN_SYNTAX, VIEW_CACHE_SYNTAX]
+					'@deslop/lint/no-restricted-syntax': [
+						...RESTRICTED_SYNTAX,
+						ACCOUNT_SYNTAX,
+						ORIGIN_SYNTAX,
+						VIEW_CACHE_SYNTAX,
+						...WORDING_SYNTAX
+					]
 				}
 			},
 			{

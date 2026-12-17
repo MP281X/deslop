@@ -1,5 +1,6 @@
 import {Array, Option} from 'effect'
 
+import {STATUS} from '@deslop/components/format'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {fact, rowAction, section, stateMark} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
@@ -65,7 +66,7 @@ export function shareSection(screen: TripsScreen, theme: Theme) {
 				return fact<never>(system, theme, {
 					action: shareActions(screen, share),
 					id: `share:${share.id}`,
-					mark: stateMark<never>(system, theme.scheme, state, share.state === 'taken' ? 'Needs a look' : 'Failed'),
+					mark: stateMark<never>(system, theme.scheme, state, share.state === 'taken' ? 'Needs a look' : STATUS.failed),
 					name: share.title,
 					subtitle: share.cause,
 					subtitleColor: palette[state],

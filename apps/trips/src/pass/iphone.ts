@@ -1,7 +1,7 @@
 import {Array, Function, Option, String, pipe} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
-import {countOf, NOT_FOUND} from '@deslop/components/format'
+import {countOf, NOT_FOUND, STATUS} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
@@ -273,7 +273,7 @@ function passList(screen: TripsScreen, theme: Theme, pass: TripDetail) {
 					'Travellers',
 					Array.map(pass.travellers, item =>
 						fact<never>(system, theme, {
-							chip: Option.getOrUndefined(Option.map(item.status, state => ({label: 'Cancelled', state}))),
+							chip: Option.getOrUndefined(Option.map(item.status, state => ({label: STATUS.cancelled, state}))),
 							id: item.id,
 							name: item.name,
 							subtitle: item.subtitle,
