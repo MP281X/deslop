@@ -547,7 +547,7 @@ const Screen = Component.define({
 					)
 				),
 				people: message.result
-			}).run(...leaveGone($.model.route, {people: message.result}))
+			}).run(...leaveGone($.model.route, {people: message.result}, {admin: Option.isSome(adminOf($.model.account))}))
 		},
 		Pick: ($, message) =>
 			Option.match(pickStep($.model, message.section), {onNone: () => $.model, onSome: step => $.run(step)}),
@@ -598,7 +598,7 @@ const Screen = Component.define({
 				expanded,
 				requests: Option.isSome(activitySession({...$.model, expanded})) ? $.model.requests : AsyncResult.initial(),
 				sessions: message.result
-			}).run(...leaveGone($.model.route, {sessions: message.result}))
+			}).run(...leaveGone($.model.route, {sessions: message.result}, {admin: Option.isSome(adminOf($.model.account))}))
 		},
 		SignIn: $ => {
 			if (!isHome($.model.route)) return $.model

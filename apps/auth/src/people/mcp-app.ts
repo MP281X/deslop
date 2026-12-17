@@ -113,8 +113,8 @@ export function peopleView(
 				Cell(h, COLUMNS.person, {name: true}).children(
 					Avatar(h, person.mark),
 					Text(h, {text: person.name}),
-					// While Remove asks, the line under the name says what removing does, as Gateway's question does.
-					Meta(h, asking ? QUESTIONS.remove.note : person.line),
+					// While Remove asks, the line under the name keeps the handle that tells two people of one name apart and says what removing does, as Gateway's question does.
+					Meta(h, asking ? `${person.handle} · ${QUESTIONS.remove.note}` : person.line),
 					Chip(h, {label: person.state.text, tone: person.state.tone})
 				),
 				Cell(h, COLUMNS.sessions).children(

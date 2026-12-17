@@ -198,7 +198,7 @@ out.addEventListener('click', event => {
     .then(view => {
       if (typeof view?.html !== 'string') return
       out.innerHTML = view.html
-      // The control that answered keeps focus when the new view still has it; otherwise the control now in its place takes it, such as the Keep that asks before a Remove or the next person's answer, else the view itself.
+      // The control that answered keeps focus when the new view still has it; otherwise the control now in its place takes it, such as the Cancel that asks before a Remove or the next person's answer, else the view itself.
       const controls = [...out.querySelectorAll('[data-call]')]
       const again = controls.find(next => next.dataset.call === call && (next.dataset.args || '{}') === args)
       ;(again ?? controls[Math.min(place, controls.length - 1)] ?? out).focus()

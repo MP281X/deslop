@@ -30,7 +30,7 @@ import {
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
 import {keysFields, keysMessages} from '#ai-proxy/screen.ts'
-import {Pane, paneId, paneOfRoute} from '#home/screen.ts'
+import {closeRoute, Pane, paneId, paneOfRoute} from '#home/screen.ts'
 import {Asking, fits, isPending, peopleFields, peopleMessages, questionOf, shownAnswers} from '#people/screen.ts'
 import type {Answer, PeopleRead} from '#people/screen.ts'
 import {sessionsFields, sessionsMessages} from '#sessions/screen.ts'
@@ -269,10 +269,11 @@ export function pickStep(model: Model, picked: Option.Option<GatewaySection>) {
 	})
 }
 
-// Clear stale deep-link search params when a referenced person or session disappears from live reads.
+// Close a deep-linked person or session that disappears from live reads, back to the list it was opened from, as Close does.
 export function leaveGone(
 	route: GatewayRoute,
-	reads: {readonly people?: PeopleRead; readonly sessions?: SessionsRead}
+	reads: {readonly people?: PeopleRead; readonly sessions?: SessionsRead},
+	options: {readonly admin: boolean}
 ) {
 	if (!isHome(route)) return []
 	return Option.exists(paneOfRoute(route), pane =>
@@ -295,7 +296,7 @@ export function leaveGone(
 				)
 		})
 	)
-		? [navigation.issue('back', route, homeWith(route, route.search.section))]
+		? [navigation.issue('back', route, closeRoute(route, options))]
 		: []
 }
 

@@ -23,7 +23,7 @@ export type CallArgs = typeof CallArgs.Type
 // A button's arguments, as the JSON the page passes back.
 export const CallArgs = Schema.fromJsonString(Schema.Unknown)
 
-// A saved key's button: Remove asks once more in place, naming the provider, with Keep beside it.
+// A saved key's button: Remove asks once more in place, naming the provider, with Cancel beside it, as the people view asks.
 function actions(h: WebHost, key: AiKeyState, options: {readonly asking: boolean; readonly calls: KeyCalls}) {
 	if (!key.saved) return undefined
 	if (!options.asking) {
@@ -32,7 +32,7 @@ function actions(h: WebHost, key: AiKeyState, options: {readonly asking: boolean
 			.children('Remove')
 	}
 	return [
-		Button(h).key('keep').attrs({'data-args': options.calls.keep, 'data-call': 'ai_key_rows'}).children('Keep'),
+		Button(h).key('keep').attrs({'data-args': options.calls.keep, 'data-call': 'ai_key_rows'}).children('Cancel'),
 		Button(h, {variant: 'danger'})
 			.key('remove')
 			.attrs({'data-args': options.calls.remove, 'data-call': 'remove_ai_key_rows'})

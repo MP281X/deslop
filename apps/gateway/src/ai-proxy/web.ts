@@ -78,7 +78,7 @@ export function keyDetail(h: WebHost, screen: ListedScreen, row: FixedKeyRow) {
 	} satisfies PaneOptions<never>
 }
 
-// The paste field for a provider's new key: a pasted key saves at once, a typed one on Replace or Return.
+// The paste field for a provider's new key: a pasted key saves at once, a typed one on its Add or Replace, or Return.
 export function replaceDialog(h: WebHost, screen: ListedScreen) {
 	const keys = screen.keys
 	return Dialog(
