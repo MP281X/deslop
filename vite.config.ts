@@ -97,6 +97,11 @@ const WORDING_SYNTAX = [
 			'CallExpression[callee.object.name="PaneRead"][callee.property.name="Failed"] Property[key.name="message"] > :matches(Identifier[name="NOT_FOUND"], CallExpression[callee.name=/^no(?:ne|Match)/u]), :matches(FunctionDeclaration[id.name=/^(?:unavailable|nothing|missing|empty)/iu], VariableDeclarator[id.name=/^(?:unavailable|nothing|missing|empty)/iu]) CallExpression[callee.object.name="PaneRead"][callee.property.name="Failed"]'
 	},
 	{
+		message:
+			"Draw an empty or failed state with unavailable from @deslop/components/native/states, which fills the pane and offers Retry, never the system's Unavailable view directly.",
+		selector: 'CallExpression[callee.property.name="Unavailable"]'
+	},
+	{
 		message: 'Write a count with its noun through countOf, countPart or nounOf from @deslop/components/format.',
 		selector:
 			'ConditionalExpression[test.operator="==="][test.right.value=1] > :matches(Literal.consequent[value=/^ ?(?:1 )?[a-z]+$/u], TemplateLiteral.alternate > TemplateElement:last-child[value.raw=/^ [a-z]+$/u])'

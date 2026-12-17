@@ -19,7 +19,7 @@ import type {ColumnOptions} from '@deslop/components/web/table'
 import type {ItemsScreen} from '#app'
 import {AppRoute} from '#reads'
 
-import {Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
+import {ADD_ITEM, Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
 
 const ADD_FORM = 'add-item'
 const TITLE_FIELD = 'add-item-title'
@@ -111,7 +111,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 								actions: [],
 								body: [],
 								dismiss: screen.cancelAdd,
-								label: 'Add item',
+								label: ADD_ITEM,
 								open: false,
 								pending: false
 							}) satisfies DialogOptions<never>,
@@ -136,7 +136,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 									})
 								),
 								dismiss: screen.cancelAdd,
-								label: 'Add item',
+								label: ADD_ITEM,
 								open: true,
 								pending: draft.pending
 							}) satisfies DialogOptions<never>
