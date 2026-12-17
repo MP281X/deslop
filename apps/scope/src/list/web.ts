@@ -1,6 +1,6 @@
 import {Array, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
-import {inZone, noneFor, noneOf, noneWithin, rangeLabel} from '@deslop/components/format'
+import {inZone, noneFor, noneWithin, rangeLabel} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import {Axis, Spark} from '@deslop/components/web/chart'
 import {Empty} from '@deslop/components/web/feedback'
@@ -139,7 +139,7 @@ export function timeline(h: WebHost, screen: ScopeScreen) {
 			: screen.history
 	const rows: readonly HistoryRow[] = history?.rows ?? []
 	if (Array.isReadonlyArrayEmpty(rows)) {
-		return Empty(h, {symbol: 'waveform.path.ecg', title: `${noneOf('runs')} this hour`})
+		return Empty(h, {symbol: 'waveform.path.ecg', title: noneWithin('runs', rangeLabel('1h'))})
 	}
 	const columns = {
 		history: {label: 'Last hour', width: 'minmax(96px, 2fr)'},

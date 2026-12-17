@@ -60,6 +60,13 @@ export function countOf(count: number, singular: string, plural: string) {
 	return `${countFormat.format(count)} ${nounOf(count, singular, plural)}`
 }
 
+// How often something happened, in words up to two: "once", "twice", "3 times".
+export function timesOf(count: number) {
+	if (count === 1) return 'once'
+	if (count === 2) return 'twice'
+	return countOf(count, 'time', 'times')
+}
+
 // A count for a line of several, such as a list's subtitle: none leaves it out.
 export function countPart(count: number, singular: string, plural: string) {
 	return count === 0 ? '' : countOf(count, singular, plural)

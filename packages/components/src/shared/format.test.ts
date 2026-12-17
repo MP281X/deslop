@@ -25,6 +25,7 @@ import {
 	shortHash,
 	spanOf,
 	tickFormat,
+	timesOf,
 	usdFigure
 } from '#src/shared/format.ts'
 
@@ -181,4 +182,8 @@ it('gives a count its noun, one singular and every other count plural', () => {
 		],
 		['0 legs', '1 leg', '1,204 legs', 'visitors']
 	)
+})
+
+it('says how often in words up to twice', () => {
+	assert.deepStrictEqual(Array.map([1, 2, 3, 12], timesOf), ['once', 'twice', '3 times', '12 times'])
 })
