@@ -1,159 +1,225 @@
 /* The template's chrome. Colours, fonts and radii come from T3's theme variables only. Breakpoints sit only at the widths T3 samples: 320, 375, 430, 520, 640, 728, 860, 1000 and 1144. */
-* {
-	box-sizing: border-box;
-}
 /* Safari enlarges small text in scaled mocks unless told not to. */
 html {
+	/* No frame grows past one height, so a tall capture never takes over the reply. An extracted frame keeps it outside its section. */
+	--h: 320px;
 	-webkit-text-size-adjust: 100%;
 	text-size-adjust: 100%;
 }
-body,
-h2,
-p {
-	margin: 0;
+@media (width < 640px) {
+	html {
+		--h: 260px;
+	}
 }
-/* Change colours resolve here, outside the mocks, so an app theme that defines its own --success cannot recolour a mark. */
-section {
-	--mark-add: var(--success);
-	--mark-chg: var(--warning);
-	--mark-del: var(--destructive);
-	--mark-tap: var(--info);
-	--gap: 12px;
-	padding: 20px 0;
-}
-section:first-of-type {
-	padding-top: 0;
-}
-section:last-of-type {
-	padding-bottom: 0;
-}
-section + section {
-	border-top: 1px solid var(--border);
-}
-header {
-	display: flex;
-	align-items: baseline;
-	gap: 10px;
-	margin-bottom: 12px;
-	font: 600 18px/24px var(--font-sans);
-}
-header b {
-	color: var(--muted-foreground);
-}
-h2 {
-	margin-right: auto;
-	font: inherit;
-}
-header small {
-	color: var(--muted-foreground);
-	font: 400 13px/18px var(--font-sans);
-}
-button {
-	display: flex;
-	align-items: center;
-	align-self: center;
-	gap: 6px;
-	height: 30px;
-	padding: 0 12px;
-	border: 1px solid var(--border);
-	border-radius: calc(var(--radius) - 3px);
-	background: var(--secondary);
-	color: var(--secondary-foreground);
-	font: 500 13px/1 var(--font-sans);
-	white-space: nowrap;
-	cursor: pointer;
-}
-button svg {
-	width: 14px;
-	height: 14px;
-}
-:focus-visible {
-	outline: 2px solid var(--ring);
-	outline-offset: 2px;
-}
+/* Chrome stops at a mock's content, so no template rule restyles the app UI it draws. */
+@scope (:root) to (.draw > *) {
+	* {
+		box-sizing: border-box;
+	}
+	body,
+	h2,
+	p {
+		margin: 0;
+	}
+	/* Change colours resolve here, outside the mocks, so an app theme that defines its own --success cannot recolour a mark. */
+	section {
+		--mark-add: var(--success);
+		--mark-chg: var(--warning);
+		--mark-del: var(--destructive);
+		--mark-tap: var(--info);
+		--gap: 12px;
+		padding: 20px 0;
+	}
+	section:first-of-type {
+		padding-top: 0;
+	}
+	section:last-of-type {
+		padding-bottom: 0;
+	}
+	section + section {
+		border-top: 1px solid var(--border);
+	}
+	header {
+		display: flex;
+		align-items: baseline;
+		gap: 10px;
+		margin-bottom: 12px;
+		font: 600 18px/24px var(--font-sans);
+	}
+	header b {
+		color: var(--muted-foreground);
+	}
+	h2 {
+		margin-right: auto;
+		font: inherit;
+	}
+	header small {
+		color: var(--muted-foreground);
+		font: 400 13px/18px var(--font-sans);
+	}
+	button {
+		display: flex;
+		align-items: center;
+		align-self: center;
+		gap: 6px;
+		height: 30px;
+		padding: 0 12px;
+		border: 1px solid var(--border);
+		border-radius: calc(var(--radius) - 3px);
+		background: var(--secondary);
+		color: var(--secondary-foreground);
+		font: 500 13px/1 var(--font-sans);
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	button svg {
+		width: 14px;
+		height: 14px;
+	}
+	:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: 2px;
+	}
 
-/* One column per alternative, filled top to bottom: its caption, then its steps. Rows of 1fr give every step the same height. */
-.grid {
-	display: grid;
-	grid-auto-flow: column;
-	grid-auto-columns: minmax(0, 1fr);
-	column-gap: var(--gap);
-}
-/* Variants share the width while each keeps 320px. Past that they snap sideways with the next one in view. */
-.rail {
-	grid-auto-columns: max(min(320px, 78%), calc((100% - (var(--n) - 1) * var(--gap)) / var(--n)));
-	overflow-x: auto;
-	scroll-snap-type: x mandatory;
-	scrollbar-width: thin;
-	scrollbar-color: var(--border) transparent;
-}
-.rail > * {
-	scroll-snap-align: start;
-}
-.cap {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	padding-bottom: 6px;
-	font: 600 15px/20px var(--font-sans);
-}
-.cap:empty {
-	padding: 0;
-}
-.cap.after {
-	color: var(--success);
-}
-.cap.before {
-	color: var(--destructive);
-}
-.cap svg {
-	flex: none;
-	width: 16px;
-	height: 16px;
-}
-.cap b {
-	display: grid;
-	flex: none;
-	place-items: center;
-	min-width: 22px;
-	height: 22px;
-	border-radius: calc(var(--radius) - 4px);
-	background: var(--secondary);
-	color: var(--secondary-foreground);
-	font: 600 13px/1 var(--font-sans);
-}
-.step {
-	padding-bottom: 4px;
-	color: var(--muted-foreground);
-	font: 500 13px/18px var(--font-sans);
-}
-.arrow {
-	padding: 6px 0;
-	color: var(--muted-foreground);
-	font: 400 18px/1 var(--font-sans);
-	text-align: center;
-}
+	/* Variants are columns and the compared parts are rows, so one element sits side by side across variants. Columns share the width but never shrink a mock below half its drawn width, at least 170px; past that the whole table scrolls sideways so rows stay aligned. */
+	.table {
+		--col: max(calc((100% - (var(--n) - 1) * var(--gap)) / var(--n)), clamp(170px, var(--w, 340px) / 2, 340px));
+		display: grid;
+		grid-template-columns: repeat(var(--n), var(--col));
+		gap: 6px var(--gap);
+		overflow-x: auto;
+		scroll-snap-type: x proximity;
+		scrollbar-width: thin;
+		scrollbar-color: var(--border) transparent;
+	}
+	.table > .cap,
+	.cell {
+		min-width: 0;
+		scroll-snap-align: start;
+	}
+	.cap {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		font: 600 15px/20px var(--font-sans);
+	}
+	.cap:empty {
+		padding: 0;
+	}
+	.cap.after {
+		color: var(--success);
+	}
+	.cap.before {
+		color: var(--destructive);
+	}
+	.cap svg {
+		flex: none;
+		width: 16px;
+		height: 16px;
+	}
+	.cap small {
+		margin-left: auto;
+		color: var(--muted-foreground);
+		font: 500 12px/16px var(--font-sans);
+	}
+	.cap b,
+	.step b {
+		display: grid;
+		flex: none;
+		place-items: center;
+		min-width: 22px;
+		height: 22px;
+		border-radius: calc(var(--radius) - 4px);
+		background: var(--secondary);
+		color: var(--secondary-foreground);
+		font: 600 13px/1 var(--font-sans);
+	}
+	.own {
+		padding-bottom: 4px;
+		color: var(--muted-foreground);
+		font: 500 13px/18px var(--font-sans);
+	}
+	/* A row label stays in view while the table scrolls sideways. */
+	.step {
+		grid-column: 1 / -1;
+		position: sticky;
+		left: 0;
+		justify-self: start;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding-top: 6px;
+		color: var(--muted-foreground);
+		font: 500 13px/18px var(--font-sans);
+	}
+	.step b {
+		min-width: 18px;
+		height: 18px;
+		font-size: 11px;
+	}
 
-/* A crop clips to its border. Inside it a mock may use its own app's theme. */
-.crop {
-	display: grid;
-	overflow: hidden;
-	border: 1px solid var(--border);
-	border-radius: var(--radius);
-	background: var(--background);
-}
-.shot {
-	position: relative;
-	align-self: start;
-}
-.shot > img,
-.shot > video {
-	display: block;
-	width: 100%;
-	height: 100%;
-}
-.shot > i {
-	position: absolute;
+	/* A frame clips its content at the section's height cap, with no card around it. Inside it a mock may use its own app's theme. */
+	.crop {
+		display: grid;
+		justify-items: center;
+		align-items: start;
+		max-height: var(--h);
+		overflow: hidden;
+		border-radius: var(--radius);
+	}
+	.draw {
+		width: 100%;
+	}
+	/* A capture or clip fits inside the frame whole, at its own aspect ratio. */
+	.shot {
+		position: relative;
+		width: min(100%, var(--h) * var(--r));
+		aspect-ratio: var(--r);
+		overflow: hidden;
+		border-radius: var(--radius);
+	}
+	.shot > video,
+	.view {
+		position: absolute;
+		inset: 0;
+		display: block;
+		width: 100%;
+		height: 100%;
+	}
+	.view {
+		overflow: hidden;
+	}
+	.view > img {
+		position: absolute;
+		display: block;
+		height: auto;
+		max-width: none;
+	}
+	.shot > i {
+		position: absolute;
+	}
+
+	@media (width < 640px) {
+		section {
+			--gap: 8px;
+			padding: 14px 0;
+		}
+		header {
+			font-size: 15px;
+			line-height: 20px;
+		}
+		header small {
+			font-size: 12px;
+		}
+		.cap {
+			font-size: 13px;
+		}
+		.cap b {
+			min-width: 18px;
+			height: 18px;
+			font-size: 11px;
+		}
+	}
 }
 
 /* A change mark keeps its screen weight whatever its crop's scale. */
@@ -178,27 +244,4 @@ button svg {
 }
 [data-mark='tap'] {
 	outline-color: var(--mark-tap);
-}
-
-@media (width < 640px) {
-	section {
-		--gap: 8px;
-		padding: 14px 0;
-	}
-	header {
-		font-size: 15px;
-		line-height: 20px;
-	}
-	header small {
-		font-size: 12px;
-	}
-	.cap {
-		padding-bottom: 4px;
-		font-size: 13px;
-	}
-	.cap b {
-		min-width: 18px;
-		height: 18px;
-		font-size: 11px;
-	}
 }

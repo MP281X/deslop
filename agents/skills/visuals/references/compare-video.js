@@ -5,7 +5,7 @@ import {join} from 'node:path'
 import {HOLD} from './compare-align.js'
 /** @typedef {import('./compare-align.js').Column} Column */
 /** @typedef {import('./compare-align.js').Side} Side */
-import {ADD, BACKGROUND, GAP, dashed, dir, even, channel} from './compare-draw.js'
+import {ADD, BACKGROUND, GAP, KINDS, dashed, dir, even, channel} from './compare-draw.js'
 
 const FPS = 30
 
@@ -74,7 +74,7 @@ function filterLines(plan) {
 				y: Math.round(y - gap)
 			}
 		}
-		// The tap, dashed blue for a moment from the press, then what the step adds and changes from when its boxes were measured, once the page settled, to the end of the step's held last frame, and what it removes from the start until the page settles without it.
+		// The gesture, dashed in the template's tap blue for a moment from the press, then what the step adds and changes from when its boxes were measured, once the page settled, to the end of the step's held last frame, and what it removes from the start until the page settles without it.
 		const marked = plan.timeline.flatMap((col, n) => {
 			const step = steps[n]
 			if (step === undefined) return []
@@ -91,7 +91,7 @@ function filterLines(plan) {
 						...outlined(
 							`r${s}_${n}`,
 							rect,
-							mark.kind === 'tap' ? '0x80baff' : '0xffc669',
+							KINDS.tap,
 							255,
 							Math.round(1.5 * thickness),
 							3 * Number(boxes.some(box => box.every((v, i) => Math.abs(v - rect[i]) <= 2)))
@@ -127,16 +127,11 @@ function filterLines(plan) {
 	})
 }
 
+// After on the left, Before on the right, with no text drawn into the video: the PR and the template label the sides.
 /** @param {Side[]} sides @returns {string} */
 function joined(sides) {
 	if (sides.length === 1) return '[v0]format=yuv420p[out]'
-	const labels = ['After', 'Before']
-		.map(
-			(label, index) =>
-				`[v${index}]pad=iw:ih+40:0:40:${BACKGROUND},drawtext=font=sans:fontsize=22:fontcolor=white:x=8:y=6:text=${label}[label${index}]`
-		)
-		.join(';')
-	return `${labels};[label0]pad=iw+${GAP}:ih:0:0:${BACKGROUND}[l];[l][label1]hstack=inputs=2,format=yuv420p[out]`
+	return `[v0]pad=iw+${GAP}:ih:0:0:${BACKGROUND}[l];[l][v1]hstack=inputs=2,format=yuv420p[out]`
 }
 
 // Cuts the kept steps of every side into one video at `out`.

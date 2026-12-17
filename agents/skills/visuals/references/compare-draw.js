@@ -9,9 +9,10 @@ export const BACKGROUND = '0x0a0a0a'
 export const FOREGROUND = '0xf5f5f5'
 export const MUTED = '0x818181'
 export const ADD = '0x56d9aa'
-// What a step touched is outlined in its kind's colour, the tap in the cut's blue.
+// Every gesture is outlined in the template's tap blue, so it never reads as a change mark.
+const TAP = '0x80baff'
 /** @type {Record<string, string>} */
-export const KINDS = {drag: '0x06b6d4', hold: '0xf59e0b', swipe: '0xec4899', tap: '0x80baff', type: '0xa855f7'}
+export const KINDS = {drag: TAP, hold: TAP, swipe: TAP, tap: TAP, type: TAP}
 export const GAP = 8 * K
 export const FONT = 13 * K
 export const ROW = 22 * K
