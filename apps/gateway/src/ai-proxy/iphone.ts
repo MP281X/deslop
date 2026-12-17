@@ -20,7 +20,7 @@ import type {ListedScreen} from '#identity/screen.ts'
 export function keyRows(screen: ListedScreen, theme: Theme) {
 	const keys = screen.keys
 	return Array.map(keys.rows, key => {
-		const words = replaceWords(key.provider)
+		const words = replaceWords(key.provider, {saved: key.saved})
 		const saving = keys.busy && Option.contains(keys.replacing, key.provider)
 		return row<never>(system, theme, {
 			action: rowAction<never>(
@@ -40,8 +40,9 @@ export function keyRows(screen: ListedScreen, theme: Theme) {
 }
 
 export function replaceSheet(h: PhoneHost, screen: ListedScreen, theme: Theme, provider: AiProvider) {
-	const words = replaceWords(provider)
 	const keys = screen.keys
+	// A provider with no key yet is added, not replaced, as on the web.
+	const words = replaceWords(provider, {saved: Array.some(keys.rows, key => key.provider === provider && key.saved)})
 	return {
 		body: system
 			.Group<never>()

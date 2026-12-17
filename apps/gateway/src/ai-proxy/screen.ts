@@ -54,9 +54,9 @@ export function keysOf(keys: KeysRead) {
 	return Option.match(readValue(keys), {onNone: Array.empty<FixedKeyRow>, onSome: fixedKeyRows})
 }
 
-export function replaceWords(provider: AiProvider, options: {readonly saved?: boolean} = {}) {
+export function replaceWords(provider: AiProvider, options: {readonly saved: boolean}) {
 	const meta = PROVIDERS[provider]
-	const verb = options.saved === false ? 'Add' : 'Replace'
+	const verb = options.saved ? 'Replace' : 'Add'
 	return {
 		field: `New ${meta.name} key`,
 		hint: `Paste a key starting with ${meta.prefix}`,

@@ -29,16 +29,17 @@ const COLUMNS = {
 
 // Replace or Add opens the paste field for the provider's key.
 function replaceButton(h: WebHost, screen: ListedScreen, row: FixedKeyRow, options: {readonly variant: ButtonVariant}) {
+	const words = replaceWords(row.provider, {saved: row.saved})
 	return screen.keys
 		.openReplace(
 			Button(h, {disabled: screen.keys.busy || !screen.keys.writable, variant: options.variant}).attr(
 				'aria-label',
-				`${row.saved ? 'Replace' : 'Add'} ${row.name} key`
+				words.title
 			),
 			'click',
 			row.provider
 		)
-		.children(row.saved ? 'Replace' : 'Add')
+		.children(words.submit)
 }
 
 // The three providers, each with its masked key and why the provider refused it; the row opens the key and replaces it from its own button.
