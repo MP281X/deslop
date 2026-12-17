@@ -384,7 +384,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 		primitive(h, {
 			data: [{label: 'long', view: Button(h).children('Remove every saved session from this machine')}],
 			label: 'Button',
-			none: 'No loading or failed state: a screen disables the button while its write runs and says what failed in a notice.',
+			none: 'No loading or failed state of its own: a write changes the list as it is pressed, and a refusal brings the row back with why in a notice.',
 			states: [
 				{label: 'rest', view: buttons(h)},
 				...Array.map(PRESSES, press => ({label: press.label, view: buttons(h, {force: press.force})})),
