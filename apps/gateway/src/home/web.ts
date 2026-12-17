@@ -1,4 +1,4 @@
-import {Array, Function, HashSet, Number, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
 import {NOT_FOUND, countFormat, countOf, inZone, rangeLabel} from '@deslop/components/format'
@@ -95,16 +95,15 @@ function rowLink(h: WebHost, screen: ListedScreen, pane: Pane, options: {readonl
 
 // Ends a session other than this browser's, after its question; this browser signs out through the account menu.
 function endButton(h: WebHost, screen: ListedScreen, session: BoardRow, label: string) {
-	const pending = HashSet.has(screen.endPending, session.id)
 	return (
 		!session.current &&
 		screen
 			.askEndSession(
-				Button(h, {disabled: pending || !screen.canEndSession, variant: 'danger'}).attr('aria-label', session.endLabel),
+				Button(h, {disabled: !screen.canEndSession, variant: 'danger'}).attr('aria-label', session.endLabel),
 				'click',
 				session.id
 			)
-			.children(pending ? 'Ending…' : label)
+			.children(label)
 	)
 }
 
@@ -190,7 +189,7 @@ export function sectionTable(h: WebHost, screen: ListedScreen) {
 					key: 'sessions',
 					// A browser session: the row opens its detail and ends from its own button.
 					rows: Array.map(rows, session =>
-						TableRow(h, {busy: HashSet.has(screen.endPending, session.id), key: session.id}).children(
+						TableRow(h, {key: session.id}).children(
 							Cell(h, SESSION.name, {name: true}).children(
 								Option.match(browserMark(session.browser), {
 									onNone: () => Mark(h, {symbol: 'globe'}),

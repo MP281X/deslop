@@ -1,4 +1,4 @@
-import {Array, Function, Option, String, Struct, pipe} from 'effect'
+import {Array, Function, Option, String, pipe} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
 import {countOf} from '@deslop/components/format'
@@ -204,18 +204,17 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 		Option.filter(dialog => dialog.id === leg.id)
 	)
 	return swipeRow<never>(system, {
-		actions: screen.local || screen.stale ? [] : [deleteItem(leg.id, {disabled: screen.pending})],
+		actions: screen.local || screen.stale ? [] : [deleteItem(leg.id, {disabled: false})],
 		choose: screen.legAction,
 		confirmation: {
 			action: 'Delete',
-			asked: Option.exists(ask, dialog => !dialog.pending),
+			asked: Option.isSome(ask),
 			confirm: (el, event) => screen.confirm(el, event, leg.id),
 			dismiss: screen.dismiss,
 			title: `Delete ${leg.number}?`
 		},
 		content: route,
-		id: leg.id,
-		pending: Option.exists(ask, Struct.get('pending'))
+		id: leg.id
 	})
 }
 

@@ -182,7 +182,6 @@ const Screen = Component.define({
 				),
 				selected: chosenSection
 			},
-			endPending: model.endPending,
 			endSession: p.part((el, event: string, id: SessionId) => el.on(event, Message.EndSession({id}))),
 			endingCancel: p.part((el, event: string) => el.on(event, Message.CancelEndSession())),
 			expanded: model.expanded,

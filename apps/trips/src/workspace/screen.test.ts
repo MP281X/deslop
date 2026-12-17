@@ -24,10 +24,6 @@ it('names every failed delete in one message, each distinct reason once', () => 
 })
 
 it('starts a new message when the dialog on show is the delete question, not a failure', () => {
-	const asked = Dialog.cases.Delete.make({
-		id: FlightId.make('00000000-0000-4000-8000-000000000001'),
-		name: 'FR 206',
-		pending: false
-	})
+	const asked = Dialog.cases.Delete.make({id: FlightId.make('00000000-0000-4000-8000-000000000001'), name: 'FR 206'})
 	assert.deepStrictEqual(failedDelete(Option.some(asked), 'FR 207', TIMED_OUT).failed, ['FR 207'])
 })

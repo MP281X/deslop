@@ -299,12 +299,10 @@ export function row<M>(
 		Modifier.cases.rowAnchor.make({key: options.id}),
 		Modifier.cases.tag.make({tag: options.id}),
 		Modifier.cases.contentShape.make({shape: 'rectangle'}),
-		...(pending
-			? [Modifier.cases.opacity.make({value: 0.45}), Modifier.cases.disabled.make({disabled: true})]
-			: Array.empty<Modifier>())
+		// Both stay in the list whether or not a write waits: SwiftUI keeps a modifier the list drops, so a row that waited would stay dimmed. Changing their values keeps the row's identity, and with it VoiceOver's focus and the list's selection.
+		Modifier.cases.opacity.make({value: pending ? 0.45 : 1}),
+		Modifier.cases.disabled.make({disabled: pending})
 	]
-	// SwiftUI keeps a row dimmed and disabled after its write lands, so the row that waited is drawn anew under its own identity.
-	const key = pending ? `${options.id}:pending` : options.id
 	const text = ui
 		.Column<M>()
 		.prop('alignment', 'leading')
@@ -320,7 +318,7 @@ export function row<M>(
 	if (theme.large) {
 		return ui
 			.Column<M>()
-			.key(key)
+			.key(options.id)
 			.prop('alignment', 'leading')
 			.prop('spacing', 8)
 			.prop('modifiers', modifiers)
@@ -329,7 +327,7 @@ export function row<M>(
 	// An action stays trailing while the name keeps half the row, as a disclosure or ring always does; a column too narrow for both sets a wide one, such as Deny and Approve, under the name.
 	if (Predicate.isNotUndefined(trailing.action) && Predicate.isUndefined(trailing.value)) {
 		return paneRow<M>()
-			.key(key)
+			.key(options.id)
 			.prop('modifiers', modifiers)
 			.prop('acting', true)
 			.prop('gap', MARK_GAP)
@@ -338,7 +336,7 @@ export function row<M>(
 	}
 	// Beside a detail the value moves under the name, so the name keeps the width it has folded.
 	return paneRow<M>()
-		.key(key)
+		.key(options.id)
 		.prop('modifiers', modifiers)
 		.prop('gap', MARK_GAP)
 		.prop('marked', Predicate.isNotUndefined(options.mark) && options.mark !== false)

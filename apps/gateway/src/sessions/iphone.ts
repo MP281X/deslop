@@ -1,4 +1,4 @@
-import {Array, HashSet, Option, Predicate} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import {browserMark} from '@deslop/components/marks'
 import {confirmFrom} from '@deslop/components/native/confirmation'
@@ -112,7 +112,6 @@ function sessionRow(screen: ListedScreen, theme: Theme, board: Board, session: B
 				symbol: 'globe'
 			}),
 			name: session.title,
-			pending: HashSet.has(screen.endPending, session.id),
 			subtitle: session.subtitle
 		}),
 		Option.contains(screen.expanded, session.id) && activity(screen, theme, board, session)

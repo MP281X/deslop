@@ -49,7 +49,7 @@ export const BoardRead = AsyncResult.Schema({error: FlightsReadFailure, success:
 
 export type Dialog = typeof Dialog.Type
 export const Dialog = Schema.TaggedUnion({
-	Delete: {id: FlightId, name: Schema.String, pending: Schema.Boolean},
+	Delete: {id: FlightId, name: Schema.String},
 	// Writes that failed: the legs they named, what failed, such as “Couldn’t Delete FR 206 and FR 207”, and why.
 	Failure: {failed: Schema.Array(Schema.String), text: Schema.String, title: Schema.String}
 })
@@ -140,11 +140,6 @@ export const Message = UiSchema.TaggedEnum({
 
 export function ownerOf(account: Model['account']) {
 	return Option.map(AsyncResult.value(account), Struct.get('id'))
-}
-
-// The delete question on show, if any.
-function deleting(dialog: Model['dialog']) {
-	return Option.filter(dialog, Dialog.isAnyOf(['Delete']))
 }
 
 // The board as it stands once the deletes on their way have landed.
@@ -254,8 +249,9 @@ export const update = {
 			: $.model.removing
 		const step = $.evolve({board, removing, renumbered})
 		const next = Option.exists(
-			deleting($.model.dialog),
-			dialog => !dialog.pending && AsyncResult.isSuccess(board) && !hasFlight(board.value.flights, dialog.id)
+			$.model.dialog,
+			dialog =>
+				Dialog.isAnyOf(['Delete'])(dialog) && AsyncResult.isSuccess(board) && !hasFlight(board.value.flights, dialog.id)
 		)
 			? step.evolve({dialog: Option.none()})
 			: step
@@ -272,10 +268,7 @@ export const update = {
 				{onFailure: openFailure, onSuccess: () => Component.noop}
 			)
 		),
-	ClosedDialog: $ => {
-		if (Option.exists(deleting($.model.dialog), Struct.get('pending'))) return $.model
-		return $.evolve({dialog: Option.none()})
-	},
+	ClosedDialog: $ => $.evolve({dialog: Option.none()}),
 	ClosedTicket: $ => $.evolve({document: Option.none()}),
 	// The leg leaves the board as the delete is confirmed; an open leg closes with it.
 	ConfirmedDelete: ($, message) => {
@@ -358,10 +351,7 @@ export const update = {
 			Array.findFirst(item => item.id === message.id),
 			Option.match({
 				onNone: () => $.model,
-				onSome: found =>
-					$.evolve({
-						dialog: Option.some(Dialog.cases.Delete.make({id: found.id, name: titleOf(found), pending: false}))
-					})
+				onSome: found => $.evolve({dialog: Option.some(Dialog.cases.Delete.make({id: found.id, name: titleOf(found)}))})
 			})
 		)
 	},
