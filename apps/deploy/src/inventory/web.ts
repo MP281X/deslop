@@ -13,7 +13,7 @@ export function cover(h: WebHost, item: InventoryItem) {
 	const name = workloadName(item)
 	const mark = Option.contains(item.scheduled, true) ? undefined : markOf(name, Option.some(item))
 	return Mark(h, {
-		...(Predicate.isNotUndefined(mark) && {pixel: mark.pixel, source: mark.source}),
+		...(Predicate.isNotUndefined(mark) && {pale: mark.pale, pixel: mark.pixel, source: mark.source}),
 		symbol: Option.contains(item.scheduled, true) ? JOB_SYMBOL : symbolOf(name)
 	})
 }

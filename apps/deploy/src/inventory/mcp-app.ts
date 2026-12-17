@@ -25,8 +25,8 @@ const RUNNING = ['active', 'running']
 
 export const APPS: AppUri = 'ui://deploy/apps'
 
-// An app as list_apps answers it: the unit's fields, whatever else its page adds.
-export type AppRow = Schema.Struct.Type<typeof ManagedApp.fields>
+// An app as list_apps answers it: the unit's fields and how many of its processes the page left out.
+export type AppRow = Schema.Struct.Type<typeof ManagedApp.fields> & {readonly processesOmitted: Option.Option<number>}
 
 // What the machine reports for a unit, in the words and state colours the web uses: any state that is not running reads as stopped there.
 function appStatus(app: AppRow) {
@@ -80,12 +80,12 @@ function processLines(nodes: readonly ProcessSummary[], depth: number, key: stri
 
 function appRow(h: WebHost, app: AppRow) {
 	const mark = markOf(app.name, Option.none())
-	const processes = Option.getOrElse(app.processes, Array.empty)
+	const lines = processLines(Option.getOrElse(app.processes, Array.empty), 0, app.id)
 	return TableRow(h, {key: app.id}).children(
 		nameCell(h, {
 			failure: app.failure,
 			mark: Mark(h, {
-				...(Predicate.isNotUndefined(mark) && {pixel: mark.pixel, source: mark.source}),
+				...(Predicate.isNotUndefined(mark) && {pale: mark.pale, pixel: mark.pixel, source: mark.source}),
 				symbol: String.startsWith(app.id, 'docker:') ? 'cube' : symbolOf(app.name)
 			}),
 			name: app.name
@@ -110,10 +110,11 @@ function appRow(h: WebHost, app: AppRow) {
 		),
 		// Running is the normal state: only a state that needs a look gets its chip, as on the web.
 		Cell(h, COLUMNS.status).children(appStatus(app).tone !== 'healthy' && Chip(h, appStatus(app))),
-		Array.isReadonlyArrayNonEmpty(processes) &&
-			RowDisclosure(h, {key: 'processes', summary: countOf(processes.length, 'process', 'processes')}).children(
+		// The summary counts every process the tree draws, children included, and says how many the page left out.
+		Array.isReadonlyArrayNonEmpty(lines) &&
+			RowDisclosure(h, {key: 'processes', summary: countOf(lines.length, 'process', 'processes')}).children(
 				Tree(h, `${app.name} processes`).children(
-					Array.map(processLines(processes, 0, app.id), line =>
+					Array.map(lines, line =>
 						TreeRow(h, {
 							depth: line.depth,
 							key: line.key,
@@ -123,7 +124,11 @@ function appRow(h: WebHost, app: AppRow) {
 							trailing: bytesLabel(line.node.mib * 1_048_576)
 						})
 					)
-				)
+				),
+				Option.match(app.processesOmitted, {
+					onNone: Function.constUndefined,
+					onSome: omitted => Meta(h, countOf(omitted, 'more process', 'more processes'))
+				})
 			)
 	)
 }

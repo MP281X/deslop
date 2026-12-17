@@ -70,11 +70,12 @@ export function resourceBands(h: WebHost, board: Board, machine: Machine, id: Op
 	return Array.map(bands, band => {
 		const best = peakSlot(band.points, band.capacity)
 		const percent = band.metric === 'cpu'
+		const quiet = Array.some(band.points, Option.isSome) ? 'idle' : 'not read'
 		return Block(h, {key: band.metric, label: `${band.note} · ${rangeLabel('1h')}`}).children(
 			BlockLabel(h, {label: `${band.note} · ${rangeLabel('1h')}`}),
 			Readout(h, {
 				context: Option.match(best, {
-					onNone: () => (Array.some(band.points, Option.isSome) ? 'idle' : 'not read'),
+					onNone: () => quiet,
 					onSome: found => `peak at ${momentLabel(board, HOUR, found.index)}`
 				}),
 				value: Option.match(best, {
@@ -85,7 +86,7 @@ export function resourceBands(h: WebHost, board: Board, machine: Machine, id: Op
 			Spark(h, {
 				bars: true,
 				label: Option.match(best, {
-					onNone: () => `${band.note}, idle`,
+					onNone: () => `${band.note}, ${quiet}`,
 					onSome: found =>
 						`${band.note}, peak ${percent ? percentOf(found.value) : bytesLabel(found.value)} at ${momentLabel(board, HOUR, found.index)}`
 				}),

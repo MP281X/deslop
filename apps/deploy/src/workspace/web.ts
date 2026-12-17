@@ -47,10 +47,9 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 				screen.page === 'machine'
 					? machinePage(h, screen, directory)
 					: {
-							content: () => [
-								...emptyLine(h, screen),
-								screen.exposuresPage ? exposuresList(h, screen) : appsTable(h, screen)
-							],
+							// The Exposures page says its own empty state; the apps' empty line names the other pages.
+							content: () =>
+								screen.exposuresPage ? exposuresList(h, screen) : [...emptyLine(h, screen), appsTable(h, screen)],
 							read: screen.inventoryRead,
 							title: screen.title
 						}

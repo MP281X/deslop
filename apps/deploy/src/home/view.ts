@@ -118,7 +118,8 @@ function appRow(
 			Predicate.isNotUndefined(restarts) && Meta(h, restarts)
 		),
 		Cell(h, COLUMNS.status).children(
-			(app.status.tone !== 'healthy' || app.job || app.page !== 'apps') &&
+			// A listener has no meters, so its state always says what it is doing.
+			(app.status.tone !== 'healthy' || app.job || app.page !== 'apps' || app.item.kind === 'port') &&
 				Chip(h, {label: app.trailing, tone: app.status.tone === 'healthy' ? undefined : app.status.tone})
 		),
 		Predicate.isNotUndefined(cells) && [

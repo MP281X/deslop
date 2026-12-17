@@ -1,11 +1,11 @@
-import {Array, Duration, Function, Option, Order, pipe} from 'effect'
+import {Array, Duration, Function, Option, Order, Predicate, pipe} from 'effect'
 
-import {durationOf, noneFor, noneWithin, percentOf} from '@deslop/components/format'
+import {noneFor, noneWithin, percentOf, windowOf} from '@deslop/components/format'
 import {Spark} from '@deslop/components/web/chart'
-import {Block, BlockLabel, Readout} from '@deslop/components/web/detail'
+import {Block, BlockLabel, Readout, Section} from '@deslop/components/web/detail'
 import {Empty, Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
-import {Chip} from '@deslop/components/web/status'
+import {Chip, Mark} from '@deslop/components/web/status'
 import {Cell, Table, TableRow, Text} from '@deslop/components/web/table'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
@@ -14,6 +14,7 @@ import type {MetricSeries} from './contract.ts'
 import type {AppSeries, ResourceSummary} from './mcp.ts'
 import {bytesLabel} from './screen.ts'
 
+import {markOf, symbolOf} from '#inventory/screen.ts'
 import {OUT_OF_DATE} from '#machine/screen.ts'
 
 const COLUMNS = {
@@ -62,6 +63,18 @@ function spark(h: WebHost, options: SeriesOptions & {readonly tall?: boolean}) {
 	})
 }
 
+// An app's name after its mark, as the web's list draws it.
+function appName(h: WebHost, name: string) {
+	const mark = markOf(name, Option.none())
+	return Cell(h, COLUMNS.name, {name: true}).children(
+		Mark(h, {
+			...(Predicate.isNotUndefined(mark) && {pale: mark.pale, pixel: mark.pixel, source: mark.source}),
+			symbol: symbolOf(name)
+		}),
+		Text(h, {text: name})
+	)
+}
+
 // One machine resource over the window: its peak as the readout over its bars.
 function band(h: WebHost, options: SeriesOptions) {
 	return Block(h, {key: options.label, label: options.label}).children(
@@ -80,7 +93,7 @@ function band(h: WebHost, options: SeriesOptions) {
 // The read_resource_history result the model received: the machine's series as the web's resource blocks, an app's series as rows of sparks as in the web's list, else the ranked apps as a table.
 export function resourcesView(h: WebHost, summary: ResourceSummary) {
 	// Its 60 slots span the window it was read over.
-	const window = durationOf(Duration.times(summary.stepSeconds, 60))
+	const window = windowOf(Duration.times(summary.stepSeconds, 60))
 	const memoryCapacity = Option.match(summary.now, {
 		onNone: Function.constant(0),
 		onSome: now => now.memoryTotalGiB * 1024
@@ -92,13 +105,15 @@ export function resourcesView(h: WebHost, summary: ResourceSummary) {
 			onSome: app => noneFor('apps', app)
 		})
 	})
+	// The table says what it ranks, over what window and on which machine, as its heading.
+	const rankedLabel = `Apps by ${summary.sort === 'cpu' ? 'CPU' : 'RAM'} · ${window}`
 	const ranked = Table(h, {
 		columns: [COLUMNS.name, COLUMNS.cpu, COLUMNS.memory],
 		key: 'apps',
-		label: `Apps by ${summary.sort === 'cpu' ? 'CPU' : 'RAM'} · ${window}`,
+		label: rankedLabel,
 		rows: Array.map(summary.apps, app =>
 			TableRow(h, {key: app.name}).children(
-				Cell(h, COLUMNS.name, {name: true}).children(Text(h, {text: app.name})),
+				appName(h, app.name),
 				Cell(h, COLUMNS.cpu).children(Option.match(app.cpu, {onNone: Function.constant('—'), onSome: percentOf})),
 				Cell(h, COLUMNS.memory).children(megabytes(app.mib))
 			)
@@ -111,7 +126,17 @@ export function resourcesView(h: WebHost, summary: ResourceSummary) {
 		}),
 		Option.isSome(summary.stale) && Chip(h, {label: OUT_OF_DATE, tone: 'warning'}),
 		...Option.match(summary.series, {
-			onNone: () => [Array.isReadonlyArrayNonEmpty(summary.apps) ? ranked : unmatched],
+			onNone: () => [
+				Array.isReadonlyArrayNonEmpty(summary.apps)
+					? Section(h, {
+							body: ranked,
+							flush: true,
+							key: 'ranked',
+							label: rankedLabel,
+							trailing: Option.getOrUndefined(summary.host)
+						})
+					: unmatched
+			],
 			onSome: series =>
 				pipe(
 					series.apps,
@@ -126,21 +151,27 @@ export function resourcesView(h: WebHost, summary: ResourceSummary) {
 										band(h, {format: percentOf, label: `Disk used · ${window}`, max: 100, points: series.diskPct})
 									],
 						onNonEmpty: apps => [
-							Table(h, {
-								columns: [COLUMNS.name, COLUMNS.cpuSeries, COLUMNS.memorySeries],
-								key: 'series',
-								label: `Apps · ${window}`,
-								rows: Array.map(apps, row =>
-									TableRow(h, {key: row.name}).children(
-										Cell(h, COLUMNS.name, {name: true}).children(Text(h, {text: row.name})),
-										Cell(h, COLUMNS.cpuSeries).children(
-											spark(h, {format: percentOf, label: `${row.name} CPU`, max: 100, points: row.cpuPct})
-										),
-										Cell(h, COLUMNS.memorySeries).children(
-											spark(h, {format: megabytes, label: `${row.name} RAM`, max: memoryCapacity, points: row.mib})
+							Section(h, {
+								body: Table(h, {
+									columns: [COLUMNS.name, COLUMNS.cpuSeries, COLUMNS.memorySeries],
+									key: 'series',
+									label: `Apps · ${window}`,
+									rows: Array.map(apps, row =>
+										TableRow(h, {key: row.name}).children(
+											appName(h, row.name),
+											Cell(h, COLUMNS.cpuSeries).children(
+												spark(h, {format: percentOf, label: `${row.name} CPU`, max: 100, points: row.cpuPct})
+											),
+											Cell(h, COLUMNS.memorySeries).children(
+												spark(h, {format: megabytes, label: `${row.name} RAM`, max: memoryCapacity, points: row.mib})
+											)
 										)
 									)
-								)
+								}),
+								flush: true,
+								key: 'series',
+								label: `Apps · ${window}`,
+								trailing: Option.getOrUndefined(summary.host)
 							})
 						]
 					})

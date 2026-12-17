@@ -67,6 +67,9 @@ export function timesOf(count: number) {
 	return countOf(count, 'time', 'times')
 }
 
+// Names as a sentence lists them, such as `SA501 and SA502`.
+export const listFormat = new Intl.ListFormat(NUMBERS, {type: 'conjunction'})
+
 // A count for a line of several, such as a list's subtitle: none leaves it out.
 export function countPart(count: number, singular: string, plural: string) {
 	return count === 0 ? '' : countOf(count, singular, plural)
@@ -125,13 +128,18 @@ function withUnit(value: number | string, unit: string) {
 	return `${value}${UNIT_SPACE}${unit}`
 }
 
-// How long ago, in its largest whole unit, in the units a duration reads in: "now" within the first minute, then "5 min", "3 h", "2 d".
-export function ageOf(since: DateTime.DateTime, now: DateTime.DateTime) {
-	const minutes = Number.max(0, Math.floor(Duration.toMinutes(DateTime.distance(since, now))))
-	if (minutes < 1) return 'now'
+// A stretch of time in its largest whole unit: "5 min", "3 h", "7 d", as a window such as "the last 7 d" reads.
+export function windowOf(span: Duration.Duration) {
+	const minutes = Number.max(0, Math.floor(Duration.toMinutes(span)))
 	if (minutes < 60) return withUnit(minutes, 'min')
 	if (minutes < 1440) return withUnit(Math.floor(minutes / 60), 'h')
 	return withUnit(Math.floor(minutes / 1440), 'd')
+}
+
+// How long ago, in its largest whole unit, in the units a duration reads in: "now" within the first minute, then "5 min", "3 h", "2 d".
+export function ageOf(since: DateTime.DateTime, now: DateTime.DateTime) {
+	const distance = DateTime.distance(since, now)
+	return Duration.toMinutes(distance) < 1 ? 'now' : windowOf(distance)
 }
 
 // How long ago as a sentence reads it: "Just now", "5 min ago", "3 h ago".
