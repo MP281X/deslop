@@ -7,12 +7,19 @@ import {
 	clockIn,
 	inZone,
 	compactCountFormat,
+	countOf,
 	durationFigure,
 	figureText,
 	agoOf,
 	isSameDay,
 	memoryFigure,
 	middle,
+	noMatchOf,
+	noneFor,
+	noneOf,
+	noneWithin,
+	noneYetOf,
+	nounOf,
 	percentFigure,
 	rangeLabel,
 	shortHash,
@@ -148,5 +155,30 @@ it('keeps small chart ticks distinct at the scale of the data', () => {
 	assert.deepStrictEqual(
 		Array.map([0, 0.0025, 0.005, 0.0075, 0.01, 100], value => tickFormat.format(value)),
 		['0', '0.0025', '0.005', '0.0075', '0.01', '100']
+	)
+})
+
+it('words an empty list one way for every kind of empty', () => {
+	assert.deepStrictEqual(
+		[
+			noneOf('exposures'),
+			noneYetOf('people'),
+			noMatchOf('saves'),
+			noneFor('logs', '  timeout '),
+			noneWithin('runs', rangeLabel('1h'))
+		],
+		['No exposures', 'No people yet', 'No matching saves', 'No logs for “timeout”', 'No runs in the last 1\u00a0h']
+	)
+})
+
+it('gives a count its noun, one singular and every other count plural', () => {
+	assert.deepStrictEqual(
+		[
+			countOf(0, 'leg', 'legs'),
+			countOf(1, 'leg', 'legs'),
+			countOf(1204, 'leg', 'legs'),
+			nounOf(2, 'visitor', 'visitors')
+		],
+		['0 legs', '1 leg', '1,204 legs', 'visitors']
 	)
 })

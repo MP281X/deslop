@@ -17,7 +17,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import {APP_TITLES} from '@deslop/components/apps'
-import {ageOf, inZone} from '@deslop/components/format'
+import {STATUS, ageOf, countOf, inZone, rangeLabel} from '@deslop/components/format'
 import {appMarks, brandMarks, executableMark} from '@deslop/components/marks'
 import type {State} from '@deslop/components/tokens'
 
@@ -67,11 +67,15 @@ export function reasonOf(item: InventoryItem) {
 
 export type Status = {readonly text: string; readonly tone: State}
 
+// Who can reach an exposure, in the one word every surface gives it.
+export const ACCESS = {public: 'Public', tailnet: 'Tailnet'} as const
+
 export function accessLabel(site: InventoryItem) {
-	return Option.contains(site.publicAccess, true) ? 'Public' : 'Tailnet'
+	return Option.contains(site.publicAccess, true) ? ACCESS.public : ACCESS.tailnet
 }
 
-function schedule(next: Option.Option<DateTime.Utc>) {
+// A job's next run, or a dash while none is planned.
+export function schedule(next: Option.Option<DateTime.Utc>) {
 	return Option.match(next, {
 		onNone: () => ({text: '—', tone: 'inactive'}) as const,
 		onSome: at => ({text: `Next ${inZone(at, 'minute')}`, tone: 'scheduled'}) as const
@@ -79,15 +83,15 @@ function schedule(next: Option.Option<DateTime.Utc>) {
 }
 
 export function itemStatus(item: InventoryItem): Status {
-	if (item.health === 'error') return {text: 'Failed', tone: 'error'}
+	if (item.health === 'error') return {text: STATUS.failed, tone: 'error'}
 	if (item.health === 'warning') return {text: 'Warning', tone: 'warning'}
 	if (item.kind === 'exposure') return {text: 'Online', tone: 'healthy'}
 	if (item.kind === 'port') return {text: 'Listening', tone: 'healthy'}
-	if (String.startsWith(item.state, 'activating')) return {text: 'Starting', tone: 'progress'}
-	if (String.startsWith(item.state, 'deactivating')) return {text: 'Stopping', tone: 'progress'}
-	if (item.running) return {text: 'Running', tone: 'healthy'}
+	if (String.startsWith(item.state, 'activating')) return {text: STATUS.starting, tone: 'progress'}
+	if (String.startsWith(item.state, 'deactivating')) return {text: STATUS.stopping, tone: 'progress'}
+	if (item.running) return {text: STATUS.running, tone: 'healthy'}
 	if (Option.contains(item.scheduled, true)) return schedule(item.next)
-	return {text: 'Stopped', tone: 'inactive'}
+	return {text: STATUS.stopped, tone: 'inactive'}
 }
 
 export function problemOf(item: InventoryItem, now: DateTime.Utc) {
@@ -124,7 +128,7 @@ export function badgeOf(item: InventoryItem, now: DateTime.Utc, restarts: readon
 			Badge.make({
 				label: Array.join(
 					[
-						`${recent.length === 1 ? '1 restart' : `${recent.length} restarts`} in 1 h, last ${time}`,
+						`${countOf(recent.length, 'restart', 'restarts')} in ${rangeLabel('1h')}, last ${time}`,
 						...(Predicate.isUndefined(reason) ? [] : [reason])
 					],
 					' · '
@@ -141,11 +145,11 @@ export function badgeOf(item: InventoryItem, now: DateTime.Utc, restarts: readon
 		return Option.some(
 			Badge.make({
 				label: Option.match(at, {
-					onNone: () => `Failed · ${reason}`,
-					onSome: found => `Failed · ${reason} · ${ageOf(found, now)}`
+					onNone: () => `${STATUS.failed} · ${reason}`,
+					onSome: found => `${STATUS.failed} · ${reason} · ${ageOf(found, now)}`
 				}),
 				symbol: 'xmark.octagon',
-				text: Option.match(at, {onNone: Function.constant('Failed'), onSome: found => inZone(found, 'minute')}),
+				text: Option.match(at, {onNone: Function.constant(STATUS.failed), onSome: found => inZone(found, 'minute')}),
 				tone: item.health
 			})
 		)

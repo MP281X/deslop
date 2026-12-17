@@ -9,6 +9,7 @@ import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
 import type {AiKeyState, AiProvider} from './contract.ts'
+import {keyStatus} from './screen.ts'
 
 const COLUMNS = {
 	action: {end: true, label: '', width: 'max-content'},
@@ -65,18 +66,7 @@ export function keysView(
 			return TableRow(h, {key: key.provider}).children(
 				Cell(h, COLUMNS.provider, {name: true}).children(Mark(h, {brand: key.provider}), Text(h, {text: key.name})),
 				// Why the provider refused the key, else whether it is saved.
-				Cell(h, COLUMNS.state).children(
-					Chip(
-						h,
-						Option.match(key.problem, {
-							onNone: () =>
-								key.saved
-									? ({label: 'Saved', tone: 'healthy'} as const)
-									: ({label: 'Not set', tone: 'inactive'} as const),
-							onSome: label => ({label, tone: 'error'}) as const
-						})
-					)
-				),
+				Cell(h, COLUMNS.state).children(Chip(h, keyStatus(key))),
 				Cell(h, COLUMNS.action).children(
 					actions(h, key, {asking: Option.contains(options.asking, key.provider), calls: entry[1]})
 				)

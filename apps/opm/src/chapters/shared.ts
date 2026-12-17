@@ -15,6 +15,9 @@ import {
 	pipe
 } from 'effect'
 
+import {STATUS, countFormat} from '@deslop/components/format'
+import type {State} from '@deslop/components/tokens'
+
 import {
 	ReadingChapter,
 	ChapterEntry,
@@ -29,6 +32,19 @@ import {
 	readingAt
 } from './contract.ts'
 import type {ChapterList, ChapterNumber, ProgressEvent} from './contract.ts'
+
+// Where reading a chapter stands, in the word and state each surface marks it with: the shelf on the web and the iPhone, and the latest chapters in an MCP view.
+export const CHAPTER_STATES = {
+	new: {label: STATUS.new, state: 'new'},
+	read: {label: 'Read', state: 'healthy'},
+	reading: {label: STATUS.reading, state: 'progress'},
+	unread: {label: 'Unread', state: 'inactive'}
+} as const satisfies Record<string, {readonly label: string; readonly state: State}>
+
+// How far into a chapter, counting pages from one: "Page 3 of 20".
+export function pageLine(page: number, pages: number) {
+	return `Page ${countFormat.format(page)} of ${countFormat.format(pages)}`
+}
 
 // Whether the reader is wide enough to lay two pages side by side, like a book.
 export function bookOf(size: {height: number; width: number}) {

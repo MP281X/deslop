@@ -50,6 +50,35 @@ const REPOSITORY_SYNTAX = [
 	}
 ]
 
+// What a person reads on the web and in an MCP view comes from @deslop/components/format, so one thing reads one way on both. The iPhone titles its empty states in its own case and keeps its own literals.
+const WORDING_SYNTAX = [
+	{
+		message:
+			'Word an empty list with noneOf, noneYetOf, noMatchOf, noneFor or noneWithin from @deslop/components/format, so the web and an MCP view say it alike.',
+		// A short phrase with no full stop, as a title or note reads, or one built around its noun, `No ${plural}`, `No logs for “${query}”`; a sentence or a log message names its own cause.
+		selector:
+			':matches(Literal[value=/^(?:No|Nobody|Nothing)(?: [\\w’“”-]+){0,6}$/u], TemplateElement:first-child[value.raw=/^(?:No|Nobody|Nothing) (?:matching |[\\w ]+ (?:for “|in the last ))?$/u]):not(CallExpression[callee.object.name="Effect"] > *, CallExpression[callee.object.name="Effect"] > TemplateLiteral > *, TemplateLiteral:has(TemplateElement[value.raw=/\\./u]) > *)'
+	},
+	{
+		message:
+			'Name a state with STATUS from @deslop/components/format, or with the screen model that derives it, so a chip reads the same on the web and in an MCP view.',
+		selector:
+			':matches(Property[key.name=/^(?:label|meta|note|reason|status|text|title|value|verb)$/] > Literal.value, ReturnStatement > Literal, ConditionalExpression > Literal, CallExpression[callee.property.name="constant"] > Literal)[value=/^(?:Cancell?ed|Error|Errored|Failed|Failure|Idle|Live|New|Reading|Running|Starting|Stopped|Stopping|Waiting)$/u]'
+	},
+	{
+		message: 'Write a count with its noun through countOf, countPart or nounOf from @deslop/components/format.',
+		selector:
+			'ConditionalExpression[test.operator="==="][test.right.value=1] > :matches(Literal.consequent[value=/^ ?(?:1 )?[a-z]+$/u], TemplateLiteral.alternate > TemplateElement:last-child[value.raw=/^ [a-z]+$/u])'
+	},
+	{
+		message:
+			'Write a figure with its formatter from @deslop/components/format, such as rangeLabel, spanOf, memoryFigure or percentOf: it joins the number and its unit with a no-break space, so a line never splits them.',
+		// A number written out with its unit, `in 1 h`, or a unit after an interpolated number, `${mib} MB`.
+		selector:
+			'Literal[value=/\\d (?:ms|s|min|h|d|KB|MB|GB|TB|%)(?![\\w])/u], TemplateElement[value.raw=/\\d (?:ms|s|min|h|d|KB|MB|GB|TB|%)(?![\\w])/u], TemplateElement:not(:first-child)[value.raw=/^ ?(?:KB|MB|GB|TB)(?![\\w])/u], TemplateElement:not(:first-child)[value.raw=/^ %/u]'
+	}
+]
+
 const ACCOUNT_SYNTAX = {
 	message: 'Use accountMenu and signOutChoice from @deslop/components/model for the shared profile menu.',
 	selector: 'Property[key.name="id"][value.value="sign-out"]'
@@ -62,6 +91,12 @@ const ORIGIN_SYNTAX = {
 	selector:
 		// esquery ends a pattern at its first slash, so the scheme's slashes are written \x2F.
 		':matches(Literal[value=/https?:\\x2F\\x2F(?:[\\w-]+\\.)*mp281x\\.xyz/u], TemplateElement[value.raw=/https?:\\x2F\\x2F(?:[\\w-]+\\.)*mp281x\\.xyz/u]), TemplateElement[value.raw=/https?:\\x2F\\x2F[\\w.-]*$/u] + TemplateElement[value.raw=/^\\.(?:[\\w-]+\\.)*mp281x\\.xyz/u]'
+}
+
+const VIEW_CACHE_SYNTAX = {
+	message: "Derive once in the feature's screen.ts, keyed by every input; a view keeps no module-level cache.",
+	selector:
+		':matches(Program, ExportNamedDeclaration) > VariableDeclaration > VariableDeclarator > :matches(NewExpression[callee.name="WeakMap"], CallExpression[callee.object.name=/^Mutable(?:HashMap|HashSet)$/])'
 }
 
 // Restricted syntax keeps one option list, so each override restates the preset's and the repository's selectors before its own.
@@ -128,21 +163,34 @@ export default defineConfig({
 			{
 				excludeFiles: ['**/*.test.ts'],
 				files: ['apps/*/src/**/*.ts', 'tools/create/app/template/src/**/*.ts'],
+				rules: {
+					'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX, ORIGIN_SYNTAX, ACCOUNT_SYNTAX, ...WORDING_SYNTAX]
+				}
+			},
+			{
+				files: [
+					'apps/*/src/**/iphone.ts',
+					'apps/*/src/iphone/**/*.ts',
+					'tools/create/app/template/src/**/iphone.ts',
+					'tools/create/app/template/src/iphone/**/*.ts'
+				],
 				rules: {'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX, ORIGIN_SYNTAX, ACCOUNT_SYNTAX]}
 			},
 			{
 				files: ['apps/*/src/*/{iphone,web}.ts', 'tools/create/app/template/src/*/{iphone,web}.ts'],
 				rules: {
+					'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX, ACCOUNT_SYNTAX, ORIGIN_SYNTAX, VIEW_CACHE_SYNTAX]
+				}
+			},
+			{
+				files: ['apps/*/src/*/web.ts', 'tools/create/app/template/src/*/web.ts'],
+				rules: {
 					'@deslop/lint/no-restricted-syntax': [
 						...RESTRICTED_SYNTAX,
 						ACCOUNT_SYNTAX,
 						ORIGIN_SYNTAX,
-						{
-							message:
-								"Derive once in the feature's screen.ts, keyed by every input; a view keeps no module-level cache.",
-							selector:
-								':matches(Program, ExportNamedDeclaration) > VariableDeclaration > VariableDeclarator > :matches(NewExpression[callee.name="WeakMap"], CallExpression[callee.object.name=/^Mutable(?:HashMap|HashSet)$/])'
-						}
+						VIEW_CACHE_SYNTAX,
+						...WORDING_SYNTAX
 					]
 				}
 			}

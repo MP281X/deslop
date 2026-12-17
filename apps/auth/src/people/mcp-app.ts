@@ -1,6 +1,6 @@
 import {Array, Effect, Option, Schema} from 'effect'
 
-import {Figure} from '@deslop/components/format'
+import {Figure, countFormat, countOf, noneYetOf} from '@deslop/components/format'
 import {Button} from '@deslop/components/web/controls'
 import {Wrap} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
@@ -53,10 +53,10 @@ export const personCalls = Effect.fn('McpApp.personCalls')(function* (id: UserId
 
 // How many people and requests there are, and the one button that opens the directory; nothing private until it is tapped.
 export function peopleSummary(h: WebHost, counts: {readonly people: number; readonly waiting: number}) {
-	if (counts.people === 0) return Empty(h, {symbol: 'person.crop.circle', title: 'Nobody yet'})
+	if (counts.people === 0) return Empty(h, {symbol: 'person.crop.circle', title: noneYetOf('people')})
 	return Wrap(h).children(
-		Text(h, {text: counts.people === 1 ? '1 person' : `${counts.people} people`}),
-		counts.waiting > 0 && Chip(h, {label: `${counts.waiting} waiting`, tone: 'warning'}),
+		Text(h, {text: countOf(counts.people, 'person', 'people')}),
+		counts.waiting > 0 && Chip(h, {label: `${countFormat.format(counts.waiting)} waiting`, tone: 'warning'}),
 		Button(h, {variant: counts.waiting > 0 ? 'primary' : undefined})
 			.attr('data-call', 'people_rows')
 			.children(counts.waiting > 0 ? 'Review requests' : 'Manage people')
@@ -92,7 +92,7 @@ export function peopleView(
 	people: readonly (readonly [person: AuthRow, calls: PersonCalls])[],
 	options: {readonly asking: Option.Option<UserId>}
 ) {
-	if (Array.isReadonlyArrayEmpty(people)) return Empty(h, {symbol: 'person.crop.circle', title: 'Nobody yet'})
+	if (Array.isReadonlyArrayEmpty(people)) return Empty(h, {symbol: 'person.crop.circle', title: noneYetOf('people')})
 	return Table(h, {
 		columns: [COLUMNS.person, COLUMNS.state, COLUMNS.sessions, COLUMNS.since, COLUMNS.action],
 		key: 'people',

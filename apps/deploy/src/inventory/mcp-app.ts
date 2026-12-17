@@ -1,7 +1,7 @@
 import {Array, Function, Number, Option, Predicate, Record, String, pipe} from 'effect'
 import type {Schema} from 'effect'
 
-import {inZone} from '@deslop/components/format'
+import {STATUS, countOf, noMatchOf} from '@deslop/components/format'
 import {Tree, TreeRow} from '@deslop/components/web/chart'
 import {Empty, Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
@@ -11,7 +11,9 @@ import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
 import type {HttpsExposure, Job, ManagedApp, ProcessSummary} from './contract.ts'
-import {JOB_SYMBOL, markOf, symbolOf} from './screen.ts'
+import {ACCESS, JOB_SYMBOL, markOf, schedule, symbolOf} from './screen.ts'
+
+import {bytesLabel} from '#metrics/screen.ts'
 
 const COLUMNS = {
 	name: {label: 'Name', width: 'minmax(0, 1fr)'},
@@ -19,31 +21,29 @@ const COLUMNS = {
 	status: {label: 'Status', width: 'max-content'}
 } as const
 
-const STOPPED = ['inactive', 'dead', 'exited', 'stopped']
+const RUNNING = ['active', 'running']
 
 export const APPS: AppUri = 'ui://deploy/apps'
 
 // An app as list_apps answers it: the unit's fields, whatever else its page adds.
 export type AppRow = Schema.Struct.Type<typeof ManagedApp.fields>
 
-// What the machine reports for a unit, in the words and state colours the web uses.
+// What the machine reports for a unit, in the words and state colours the web uses: any state that is not running reads as stopped there.
 function appStatus(app: AppRow) {
 	const state = String.toLowerCase(app.state)
-	if (Option.isSome(app.failure)) return {label: 'Failed', tone: 'error'} as const
-	if (state === 'running' || state === 'active') return {label: 'Running', tone: 'healthy'} as const
-	if (String.startsWith(state, 'activating')) return {label: 'Starting', tone: 'progress'} as const
-	if (String.startsWith(state, 'deactivating')) return {label: 'Stopping', tone: 'progress'} as const
-	if (Array.contains(STOPPED, state)) return {label: 'Stopped', tone: 'inactive'} as const
-	return {label: String.isEmpty(app.state) ? 'Unknown' : app.state, tone: 'inactive'} as const
+	if (Option.isSome(app.failure)) return {label: STATUS.failed, tone: 'error'} as const
+	if (String.startsWith(state, 'activating')) return {label: STATUS.starting, tone: 'progress'} as const
+	if (String.startsWith(state, 'deactivating')) return {label: STATUS.stopping, tone: 'progress'} as const
+	if (Array.contains(RUNNING, state)) return {label: STATUS.running, tone: 'healthy'} as const
+	return {label: STATUS.stopped, tone: 'inactive'} as const
 }
 
+// A job as the web's list reads it: failed, running, else its next run or a dash.
 function jobStatus(job: Job) {
-	if (Option.isSome(job.failure)) return {label: 'Failed', tone: 'error'} as const
-	if (job.running) return {label: 'Running', tone: 'progress'} as const
-	return Option.match(job.next, {
-		onNone: () => ({label: 'Idle', tone: 'inactive'}) as const,
-		onSome: next => ({label: `Next ${inZone(next, 'minute')}`, tone: 'scheduled'}) as const
-	})
+	if (Option.isSome(job.failure)) return {label: STATUS.failed, tone: 'error'} as const
+	if (job.running) return {label: STATUS.running, tone: 'healthy'} as const
+	const next = schedule(job.next)
+	return {label: next.text, tone: next.tone}
 }
 
 function hostOf(url: string) {
@@ -111,10 +111,7 @@ function appRow(h: WebHost, app: AppRow) {
 		// Running is the normal state: only a state that needs a look gets its chip, as on the web.
 		Cell(h, COLUMNS.status).children(appStatus(app).tone !== 'healthy' && Chip(h, appStatus(app))),
 		Array.isReadonlyArrayNonEmpty(processes) &&
-			RowDisclosure(h, {
-				key: 'processes',
-				summary: `${processes.length} ${processes.length === 1 ? 'process' : 'processes'}`
-			}).children(
+			RowDisclosure(h, {key: 'processes', summary: countOf(processes.length, 'process', 'processes')}).children(
 				Tree(h, `${app.name} processes`).children(
 					Array.map(processLines(processes, 0, app.id), line =>
 						TreeRow(h, {
@@ -123,7 +120,7 @@ function appRow(h: WebHost, app: AppRow) {
 							meta: Option.getOrUndefined(line.node.detail),
 							name: line.node.name,
 							symbol: symbolOf(line.node.name),
-							trailing: `${line.node.mib} MB`
+							trailing: bytesLabel(line.node.mib * 1_048_576)
 						})
 					)
 				)
@@ -139,7 +136,7 @@ function exposureRow(h: WebHost, site: HttpsExposure) {
 		),
 		Cell(h, COLUMNS.status).children(
 			Chip(h, {
-				label: site.access === 'public' ? 'Public' : 'Tailnet',
+				label: site.access === 'public' ? ACCESS.public : ACCESS.tailnet,
 				tone: Option.isSome(site.failure) ? 'error' : undefined
 			})
 		)
@@ -201,7 +198,7 @@ export function appsView(
 					key: 'apps',
 					label: 'Deploy apps'
 				})
-			: Empty(h, {symbol: 'magnifyingglass', title: 'No matching items'})
+			: Empty(h, {symbol: 'magnifyingglass', title: noMatchOf('apps')})
 	]
 }
 

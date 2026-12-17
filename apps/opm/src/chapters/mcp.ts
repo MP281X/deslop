@@ -18,7 +18,7 @@ import {
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {Figure} from '@deslop/components/format'
+import {Figure, noneYetOf} from '@deslop/components/format'
 import type {WebHost} from '@deslop/components/web/page'
 import {Chip, quantity} from '@deslop/components/web/status'
 import {Cell, Meta, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
@@ -45,6 +45,7 @@ import {
 import type {ChapterEntry, ChapterKey, ProgressPoint} from './contract.ts'
 import {LATEST} from './mcp-app.ts'
 import {Chapters} from './server.ts'
+import {CHAPTER_STATES, pageLine} from './shared.ts'
 
 const CHAPTER = {label: 'Chapter', width: 'minmax(0, 1fr)'} satisfies ColumnOptions
 const STATUS = {end: true, label: 'Status', width: '112px'} satisfies ColumnOptions
@@ -156,11 +157,11 @@ function chapterStatus(h: WebHost, chapter: ChapterRow, options: {readonly fresh
 			h,
 			page / chapter.pages,
 			Figure.make({prefix: '', slot: 'none', unit: `of ${chapter.pages}`, value: `${page}`}),
-			{label: `Page ${page} of ${chapter.pages}`, ring: true, tone: 'progress'}
+			{label: pageLine(page, chapter.pages), ring: true, tone: 'progress'}
 		)
 	}
-	if (options.fresh) return Chip(h, {label: 'New', tone: 'new'})
-	return chapter.reading === 'read' ? Meta(h, 'Read') : undefined
+	if (options.fresh) return Chip(h, {label: CHAPTER_STATES.new.label, tone: CHAPTER_STATES.new.state})
+	return chapter.reading === 'read' ? Meta(h, CHAPTER_STATES.read.label) : undefined
 }
 
 // Each series' newest chapter and, where it differs, the one to pick up next, as the model received them.
@@ -171,7 +172,9 @@ export function latestView(h: WebHost, series: readonly SeriesLatest[]) {
 			TableGroup(h, {
 				key: shelf.series,
 				rows: Option.match(shelf.latest, {
-					onNone: () => [TableRow(h, {key: 'none'}).children(Cell(h, CHAPTER).children(Meta(h, 'No chapters yet')))],
+					onNone: () => [
+						TableRow(h, {key: 'none'}).children(Cell(h, CHAPTER).children(Meta(h, noneYetOf('chapters'))))
+					],
 					onSome: latest =>
 						Array.map(Array.getSomes([Option.some(latest), shelf.resume]), chapter => {
 							const title = `Chapter ${chapter.number}`

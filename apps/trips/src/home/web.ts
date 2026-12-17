@@ -1,5 +1,6 @@
 import {Array, Number, Option, Predicate, String, Struct} from 'effect'
 
+import {countOf, noneOf} from '@deslop/components/format'
 import type {State} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {Timeline, Stop} from '@deslop/components/web/chart'
@@ -19,6 +20,7 @@ import {boardingOrder, cardOf} from './screen.ts'
 
 import {line} from '#flights/shared.ts'
 import {TripsRoute, legRoute} from '#itinerary/contract.ts'
+import {TIGHT_CHANGE} from '#itinerary/screen.ts'
 import type {Itinerary, Leg, LegState} from '#itinerary/screen.ts'
 
 const ROUTE = {label: 'Route', width: 'minmax(0, 1fr)'} satisfies ColumnOptions
@@ -90,7 +92,7 @@ export function legStops(
 								'click',
 								leg.id
 							)
-							.children(`${leg.stops.length} ${leg.stops.length === 1 ? 'stop' : 'stops'}`, Icon(h, 'chevron.down', 14))
+							.children(countOf(leg.stops.length, 'stop', 'stops'), Icon(h, 'chevron.down', 14))
 				)
 		}),
 		...(stopsOpen
@@ -165,7 +167,7 @@ function legRow(h: WebHost, leg: Leg, screen: TripsScreen) {
 		Cell(h, STATUS).children(
 			Option.match(card.warning, {
 				onNone: () => stateChip(h, leg.state),
-				onSome: () => Chip(h, {label: 'Tight change', tone: 'warning'})
+				onSome: () => Chip(h, {label: TIGHT_CHANGE, tone: 'warning'})
 			})
 		)
 	)
@@ -188,10 +190,14 @@ export function tripFilters(h: WebHost, flights: Itinerary, screen: TripsScreen)
 
 export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 	if (flights.count === 0) {
-		return Empty(h, {cause: 'Share a booking email, PDF or Wallet pass to Trips.', symbol: 'ticket', title: 'No trips'})
+		return Empty(h, {
+			cause: 'Share a booking email, PDF or Wallet pass to Trips.',
+			symbol: 'ticket',
+			title: noneOf('trips')
+		})
 	}
 	const days = screen.pastOpen && Array.isReadonlyArrayNonEmpty(flights.past) ? flights.past : flights.upcoming
-	if (Array.isReadonlyArrayEmpty(days)) return Empty(h, {symbol: 'ticket', title: 'No upcoming trips'})
+	if (Array.isReadonlyArrayEmpty(days)) return Empty(h, {symbol: 'ticket', title: noneOf('upcoming trips')})
 	return Table(h, {
 		columns: [ROUTE, TIME, GATE, STATUS],
 		groups: Array.map(days, day =>

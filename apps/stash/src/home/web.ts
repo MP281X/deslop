@@ -1,7 +1,8 @@
-import {Array, Function, Number, Option, Predicate, String} from 'effect'
+import {Array, Function, Number, Option, Predicate} from 'effect'
 
 import {Mount} from 'effect/ui'
 
+import {noneFor} from '@deslop/components/format'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import {Button, Search, SearchInput, Toolbar} from '@deslop/components/web/controls'
@@ -83,7 +84,7 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 			Empty(h, {
 				busy: loading,
 				symbol: 'magnifyingglass',
-				title: loading ? 'Searching notes…' : `No results for “${String.trim(screen.searchText)}”`
+				title: loading ? 'Searching saves…' : noneFor('saves', screen.searchText)
 			})
 	]
 }

@@ -171,11 +171,14 @@ export function boardOfHistory(history: HistoryFields, span: Span) {
 	return board
 }
 
+// A history whose newest reading is late, in the words the web's notice and the MCP view share.
+export const OUT_OF_DATE = 'History may be out of date'
+
 export function historyWarning(history: HistoryFields, now: DateTime.Utc) {
 	const problem = Option.getOrUndefined(history.error)
 	if (Predicate.isNotUndefined(problem)) return Option.some(problem)
 	if (history.stale || Duration.toSeconds(DateTime.distance(history.time, now)) > 90) {
-		return Option.some('History may be out of date')
+		return Option.some(OUT_OF_DATE)
 	}
 	return Option.none()
 }

@@ -15,7 +15,7 @@ import {StashApp} from '#app'
 import {Device, StashRoute, layerStash} from '#reads'
 
 import {Stash} from '#home/web.ts'
-import {NotesError, NoteId} from '#notes/contract.ts'
+import {NotesError, NoteId, PHOTO_TOO_LARGE} from '#notes/contract.ts'
 import {CaptureInput, DroppedItem, droppedLink} from '#notes/shared.ts'
 
 function imageReadError(cause: Option.Option<unknown>) {
@@ -31,7 +31,7 @@ const readImage = Effect.fnUntraced(function* (image: Blob) {
 		readError: imageReadError
 	})
 	if (jpeg.size > 20_000_000) {
-		return yield* NotesError.make({message: 'The photo is larger than 20 MB.', reason: Option.none()})
+		return yield* NotesError.make({message: PHOTO_TOO_LARGE, reason: Option.none()})
 	}
 	return DroppedItem.cases.Photo.make({jpeg})
 })

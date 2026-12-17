@@ -1,7 +1,7 @@
 import {Array, Function, Option, Predicate} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
-import {percentOf} from '@deslop/components/format'
+import {noneWithin, percentOf, rangeLabel} from '@deslop/components/format'
 import {accountMenu, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {Axis, Spark} from '@deslop/components/web/chart'
@@ -65,13 +65,13 @@ export function opening(screen: DeployScreen, id: ItemId) {
 // The machine's or one app's last hour: a block per resource, its peak and its spark on the hour's axis.
 export function resourceBands(h: WebHost, board: Board, machine: Machine, id: Option.Option<AppId>) {
 	const bands = capacityBands(board, machine, id)
-	if (!hasReadings(bands)) return [Notice(h, {text: 'No readings in the last hour'})]
+	if (!hasReadings(bands)) return [Notice(h, {text: noneWithin('readings', rangeLabel('1h'))})]
 	const ticks = capacityAxis(board)
 	return Array.map(bands, band => {
 		const best = peakSlot(band.points, band.capacity)
 		const percent = band.metric === 'cpu'
-		return Block(h, {key: band.metric, label: `${band.note} · 1 h`}).children(
-			BlockLabel(h, {label: `${band.note} · 1 h`}),
+		return Block(h, {key: band.metric, label: `${band.note} · ${rangeLabel('1h')}`}).children(
+			BlockLabel(h, {label: `${band.note} · ${rangeLabel('1h')}`}),
 			Readout(h, {
 				context: Option.match(best, {
 					onNone: () => (Array.some(band.points, Option.isSome) ? 'idle' : 'not read'),

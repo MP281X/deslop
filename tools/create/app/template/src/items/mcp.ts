@@ -2,6 +2,7 @@ import {Array, Effect, Option, Schema, String, Tuple, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
+import {noneOf} from '@deslop/components/format'
 import {Button} from '@deslop/components/web/controls'
 import {Prose, ProseText} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
@@ -25,7 +26,7 @@ function itemsView(
 	items: readonly (readonly [item: Listed, read: Option.Option<string>])[],
 	open: Option.Option<{readonly body: string; readonly id: ItemId}>
 ) {
-	if (Array.isReadonlyArrayEmpty(items)) return Empty(h, {symbol: 'magnifyingglass', title: 'No items'})
+	if (Array.isReadonlyArrayEmpty(items)) return Empty(h, {symbol: 'magnifyingglass', title: noneOf('items')})
 	return Table(h, {
 		columns: [TITLE],
 		headless: true,

@@ -155,7 +155,7 @@ it('labels the boundaries of end-stamped minutes, leaving missing slots blank an
 		capacityAxis(board),
 		Array.map([0, 1_800_000, 3_600_000], ms => inZone(DateTime.makeUnsafe(ms), 'minute'))
 	)
-	assert.deepStrictEqual(trackAxis(board, {stale: false}), ['−1 h', 'Now'])
+	assert.deepStrictEqual(trackAxis(board, {stale: false}), ['−1\u00a0h', 'Now'])
 	assert.deepStrictEqual(
 		trackAxis(board, {stale: true}),
 		Array.map([0, 3_600_000], ms => inZone(DateTime.makeUnsafe(ms), 'minute'))

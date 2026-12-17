@@ -9,6 +9,15 @@ import {GatewayReadFailure, readValue} from '#reads'
 import {AiKeyEntry, AiKeySecret, AiProvider, AiSetKey, PROVIDERS, fixedKeyRows, keyProvider} from './contract.ts'
 import type {FixedKeyRow} from './contract.ts'
 
+// A key's state in one word on every surface: why the provider refused it, else whether it is saved.
+export function keyStatus(key: {readonly problem: Option.Option<string>; readonly saved: boolean}) {
+	return Option.match(key.problem, {
+		onNone: () =>
+			key.saved ? ({label: 'Saved', tone: 'healthy'} as const) : ({label: 'Not set', tone: 'inactive'} as const),
+		onSome: label => ({label, tone: 'error'}) as const
+	})
+}
+
 export function inputValue(payload: unknown) {
 	if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) return Option.some(payload.value)
 	return Option.none<string>()

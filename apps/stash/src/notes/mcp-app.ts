@@ -1,6 +1,6 @@
 import {Array, DateTime, Function, Option, Schema, String, Struct} from 'effect'
 
-import {countFormat, dayOf} from '@deslop/components/format'
+import {countFormat, dayOf, noMatchOf} from '@deslop/components/format'
 import {Stack} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
@@ -10,6 +10,7 @@ import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
 import {NoteItem} from './contract.ts'
+import {FAILED, READING} from './screen.ts'
 import {sourceOf} from './shared.ts'
 import {COLUMNS} from './web.ts'
 
@@ -38,7 +39,7 @@ export function notesView(
 	page: {readonly notes: readonly NoteSummary[]; readonly total: number},
 	now: DateTime.Utc
 ) {
-	if (Array.isReadonlyArrayEmpty(page.notes)) return Empty(h, {symbol: 'magnifyingglass', title: 'No matching notes'})
+	if (Array.isReadonlyArrayEmpty(page.notes)) return Empty(h, {symbol: 'magnifyingglass', title: noMatchOf('saves')})
 	return [
 		Table(h, {
 			columns: [COLUMNS.name, COLUMNS.state, COLUMNS.saved],
@@ -58,8 +59,8 @@ export function notesView(
 						)
 					),
 					Cell(h, COLUMNS.state).children(
-						note.status === 'organizing' && Chip(h, {label: 'Reading', tone: 'progress'}),
-						note.status === 'failed' && Chip(h, {label: 'Failed', tone: 'error'})
+						note.status === 'organizing' && Chip(h, {label: READING.label, tone: READING.state}),
+						note.status === 'failed' && Chip(h, {label: FAILED.label, tone: FAILED.state})
 					),
 					Cell(h, COLUMNS.saved).children(
 						Option.match(DateTime.make(note.saved), {

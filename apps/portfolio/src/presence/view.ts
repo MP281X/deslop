@@ -3,6 +3,7 @@ import {Array, DateTime, Effect, Function, Option, Predicate, Schema, pipe} from
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Component, Mount} from 'effect/ui'
 
+import {countFormat, nounOf} from '@deslop/components/format'
 import type {WebVocabulary, WebHost} from '@deslop/components/web/page'
 
 import {Visitor, VisitorId} from './contract.ts'
@@ -119,7 +120,10 @@ function Footer<M>(h: WebHost<M>, roster: PresenceModel['roster'], color: Presen
 					h.button
 						.attrs({'aria-controls': 'portfolio-roster', 'aria-expanded': 'false', type: 'button'})
 						.style({'--identity-color': color})
-						.children(h.span.children(visitors.length.toString()), visitors.length === 1 ? ' visitor' : ' visitors'),
+						.children(
+							h.span.children(countFormat.format(visitors.length)),
+							` ${nounOf(visitors.length, 'visitor', 'visitors')}`
+						),
 					h.ul
 						.id('portfolio-roster')
 						.attrs({'aria-label': 'Visitors', hidden: '', tabindex: '0'})

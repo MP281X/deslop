@@ -20,7 +20,7 @@ import {
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {clockIn, countFormat, durationOf, inZone} from '@deslop/components/format'
+import {clockIn, countFormat, countOf, durationOf, inZone, noMatchOf, noneOf} from '@deslop/components/format'
 import {Waterfall} from '@deslop/components/web/chart'
 import {Button} from '@deslop/components/web/controls'
 import {Block, BlockLabel, Code, Facts} from '@deslop/components/web/detail'
@@ -40,7 +40,7 @@ import type {TraceRow, TracesAnswer} from '#search/contract.ts'
 import {attributesFlat, compactLog, diagnosticText} from '#search/results.ts'
 import {AppName, SpanId, SpanLocator, TelemetryError, TraceId, appName} from '#telemetry/contract.ts'
 import type {Attributes, DiagnosticLog, TraceSpan, TraceTree} from '#telemetry/contract.ts'
-import {HTTP_REASONS, spanFailureText} from '#telemetry/screen.ts'
+import {httpStatusLabel, spanFailureText} from '#telemetry/screen.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 import {brokenSpans, diagnosis} from '#telemetry/shared.ts'
 
@@ -119,21 +119,8 @@ function titled(app: Option.Option<AppName>, name: string) {
 	})
 }
 
-function httpLine(code: string) {
-	return pipe(
-		HTTP_REASONS,
-		Record.get(code),
-		Option.match({onNone: () => `HTTP ${code}`, onSome: reason => `HTTP ${code} · ${reason}`})
-	)
-}
-
 function utc(at: DateTime.Utc) {
 	return `${inZone(DateTime.makeZonedUnsafe(at, {timeZone: 'UTC'}), 'day')} · ${clockIn(at, 'UTC', 'second')}`
-}
-
-function spanCount(count: number) {
-	const noun = count === 1 ? 'span' : 'spans'
-	return `${countFormat.format(count)} ${noun}`
 }
 
 // A trace row's failure, `span: message`, without what the row already says: the operation's own name, or a bare HTTP status line.
@@ -147,7 +134,8 @@ export function failureLine(text: string, operation: string) {
 		Option.flatMap(found => Option.fromUndefinedOr(found.groups?.['code'])),
 		Option.match({
 			onNone: () => (span === operation ? body : text),
-			onSome: code => (String.isEmpty(span) || span === operation ? httpLine(code) : `${span} · ${httpLine(code)}`)
+			onSome: code =>
+				String.isEmpty(span) || span === operation ? httpStatusLabel(code) : `${span} · ${httpStatusLabel(code)}`
 		})
 	)
 }
@@ -158,7 +146,7 @@ export function tracesView(
 	rows: readonly (readonly [row: TraceRow, open: string])[],
 	options: {readonly more: boolean}
 ) {
-	if (!Array.isReadonlyArrayNonEmpty(rows)) return Empty(h, {symbol: 'magnifyingglass', title: 'No matching traces'})
+	if (!Array.isReadonlyArrayNonEmpty(rows)) return Empty(h, {symbol: 'magnifyingglass', title: noMatchOf('traces')})
 	const first = Array.headNonEmpty(rows)[0]
 	const sameApp = Array.every(rows, entry => entry[0].app === first.app)
 	const sameOperation = sameApp && Array.every(rows, entry => entry[0].operation === first.operation)
@@ -208,10 +196,10 @@ export function waterfallView(h: WebHost, verdict: TraceVerdict, opens: readonly
 	return Block(h, {flush: true, key: 'trace', label: title}).children(
 		BlockLabel(h, {label: title, trailing: durationOf(Duration.millis(verdict.ms))}),
 		Array.isReadonlyArrayEmpty(verdict.timeline)
-			? Notice(h, {text: 'No spans recorded'})
+			? Notice(h, {text: noneOf('spans')})
 			: Waterfall.Root(h).children(
 					Waterfall.Scale(h, {
-						start: spanCount(verdict.spans),
+						start: countOf(verdict.spans, 'span', 'spans'),
 						ticks: Array.makeBy(5, index => (total === 0 && index > 0 ? '' : unit.show((total * index) / 4))),
 						unit: unit.label
 					}),
@@ -261,7 +249,9 @@ export function waterfallView(h: WebHost, verdict: TraceVerdict, opens: readonly
 					})
 				),
 		Option.getOrUndefined(
-			Option.map(verdict.omitted, omitted => Meta(h, `${spanCount(omitted)} omitted`).attr('role', 'note'))
+			Option.map(verdict.omitted, omitted =>
+				Meta(h, `${countOf(omitted, 'span', 'spans')} omitted`).attr('role', 'note')
+			)
 		)
 	)
 }
@@ -274,7 +264,7 @@ export function spanView(h: WebHost, span: SpanDetail, trace: string) {
 		Option.map(code => `${code}`),
 		Option.filter(code => Option.exists(Number.parse(code), found => found >= 400))
 	)
-	const headline = Option.orElse(span.error, () => Option.map(status, httpLine))
+	const headline = Option.orElse(span.error, () => Option.map(status, httpStatusLabel))
 	const title = titled(Option.some(span.app), span.name)
 	return Block(h, {key: 'span', label: title}).children(
 		BlockLabel(h, {

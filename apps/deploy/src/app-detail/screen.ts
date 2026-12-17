@@ -2,7 +2,7 @@ import {Array, DateTime, Equal, Function, Option, Predicate, Schema, String, Str
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {durationOf, inZone} from '@deslop/components/format'
+import {countFormat, countOf, durationOf, inZone, noneOf, rangeLabel} from '@deslop/components/format'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
 import {DeployRoute, isDetail, scopePath} from '#reads'
@@ -75,7 +75,7 @@ function appFacts(
 	}
 ) {
 	const item = row.item
-	const empty = context.restartPending ? 'Reading…' : 'None in 1 h'
+	const empty = context.restartPending ? 'Reading…' : `None in ${rangeLabel('1h')}`
 	const restart = restartReason(context.restarts, context.now)
 	const scheduled = Option.contains(item.scheduled, true)
 	const ports = context.endpoints.ports
@@ -86,7 +86,7 @@ function appFacts(
 			? [fact('Restarts', empty)]
 			: []),
 		...(Array.isReadonlyArrayNonEmpty(context.restarts)
-			? [fact('Restarts', restart ?? `${context.restarts.length} in 1 h`)]
+			? [fact('Restarts', restart ?? `${countFormat.format(context.restarts.length)} in ${rangeLabel('1h')}`)]
 			: []),
 		...pipe(
 			Array.last(context.restarts),
@@ -171,8 +171,8 @@ export function appDetail(
 			onNone: Function.constant('Processes'),
 			onSome: rows =>
 				context.processesCurrent
-					? `${rows.length} active · CPU / RAM`
-					: `Last read · ${rows.length} processes · CPU / RAM`
+					? `${countFormat.format(rows.length)} active · CPU / RAM`
+					: `Last read · ${countOf(rows.length, 'process', 'processes')} · CPU / RAM`
 		}),
 		processes: charted ? processRows(row.item, context.now, app) : [],
 		reason: problemOf(row.item, context.now),
@@ -216,7 +216,7 @@ export function processSection(app: ReturnType<typeof appDetail>, pick: ProcessP
 	const rows = Option.getOrElse(result, Array.empty)
 	if (Array.isReadonlyArrayEmpty(rows)) {
 		return {
-			note: Option.liftPredicate(Option.isNone(result) ? 'Reading…' : 'No process readings', () => !failed),
+			note: Option.liftPredicate(Option.isNone(result) ? 'Reading…' : noneOf('process readings'), () => !failed),
 			problem: Option.liftPredicate(
 				'Couldn’t read process history',
 				() => failed && (day || Option.isNone(app.hourProblem))

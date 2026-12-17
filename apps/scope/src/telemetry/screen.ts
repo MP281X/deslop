@@ -17,7 +17,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 import {Subscription} from 'effect/ui'
 
-import {inZone, shortHash} from '@deslop/components/format'
+import {STATUS, inZone, shortHash} from '@deslop/components/format'
 import {blockingFailure, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
 
@@ -291,7 +291,7 @@ export function failureOf(span: TraceSpan) {
 	)
 }
 
-function httpStatusLabel(code: string) {
+export function httpStatusLabel(code: string) {
 	const reason = HTTP_REASONS[code]
 	return Predicate.isUndefined(reason) ? `HTTP ${code}` : `HTTP ${code} · ${reason}`
 }
@@ -356,7 +356,7 @@ export function spanFailureText(span: TraceSpan, attributes: Option.Option<Attri
 						pipe(
 							attributes,
 							Option.flatMap(httpStatusFromAttributes),
-							Option.match({onNone: Function.constant('Failed'), onSome: httpStatusLabel})
+							Option.match({onNone: Function.constant(STATUS.failed), onSome: httpStatusLabel})
 						)
 					)
 				}),

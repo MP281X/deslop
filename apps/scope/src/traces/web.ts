@@ -3,6 +3,7 @@ import {Array, Duration, Effect, Function, MutableRef, Option, Predicate, Schema
 import {AsyncResult} from 'effect/reactivity'
 import {Mount} from 'effect/ui'
 
+import {noneOf} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import type {Tone} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
@@ -192,7 +193,7 @@ function attributes(
 
 // The trace's spans on one clock: each row opens what its span holds beneath it, the arrow keys walk the tree and Escape closes a row.
 export function spanChart(h: WebHost, screen: ScopeScreen, ready: Extract<ScopeScreen['detail'], {state: 'ready'}>) {
-	if (Array.isReadonlyArrayEmpty(ready.chart.rows)) return [Notice(h, {text: 'No spans recorded'}).key('none')]
+	if (Array.isReadonlyArrayEmpty(ready.chart.rows)) return [Notice(h, {text: noneOf('spans')}).key('none')]
 	const spans = Array.map(ready.chart.rows, Struct.get('span'))
 	return [
 		Option.exists(screen.route.search.span, locator => !Array.some(spans, span => SpanLocator.same(span, locator))) &&

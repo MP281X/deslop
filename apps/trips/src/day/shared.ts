@@ -1,6 +1,6 @@
 import {Number, Array, DateTime, Duration, Function, Option, String, Struct, pipe} from 'effect'
 
-import {clockIn, spanOf} from '@deslop/components/format'
+import {STATUS, clockIn, spanOf} from '@deslop/components/format'
 
 import type {Glyph} from '#activities/contract.ts'
 import type {Flight, Mode} from '#flights/contract.ts'
@@ -161,7 +161,7 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 }
 
 function serviceStatus(flight: Flight, now: DateTime.Utc) {
-	if (Option.isSome(reported(flight, now))) return 'Live'
+	if (Option.isSome(reported(flight, now))) return STATUS.live
 	return Option.match(flight.live, {
 		onNone: Function.constant('Scheduled'),
 		onSome: report => `Updated ${clockIn(report.checkedAt, flight.from.timeZone)}`
@@ -190,7 +190,7 @@ export function dayEndOf(journey: Journey) {
 export function dayDoneOf(journey: Journey) {
 	const last = Array.lastNonEmpty(journey)
 	if (cancelledOf(last) || divertedOf(last)) {
-		return {glyph: 'exclamationmark.triangle.fill' as const, verb: cancelledOf(last) ? 'Cancelled' : 'Diverted'}
+		return {glyph: 'exclamationmark.triangle.fill' as const, verb: cancelledOf(last) ? STATUS.cancelled : 'Diverted'}
 	}
 	const finished = last.mode === 'flight' ? 'Landed' : 'Arrived'
 	const confirmed = Option.exists(last.live, live => live.state === 'arrived' || live.state === 'landed')

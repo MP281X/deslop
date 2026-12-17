@@ -1,7 +1,7 @@
 import type {DateTime} from 'effect'
 import {Array, Function, Option, Schema, String, pipe} from 'effect'
 
-import {agoOf, countFormat, dayOf} from '@deslop/components/format'
+import {STATUS, agoOf, countFormat, dayOf, noneOf} from '@deslop/components/format'
 import type {State} from '@deslop/components/tokens'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import {
@@ -21,12 +21,12 @@ export const SignInWay = Schema.Literals(['GitHub', 'Tailnet'])
 export type PersonState = {readonly text: string; readonly tone: State}
 
 export function stateOf(role: Role, sessions: PersonSessions, now: DateTime.Utc): PersonState {
-	if (role === 'Waiting') return {text: 'Waiting', tone: 'warning'}
+	if (role === 'Waiting') return {text: STATUS.waiting, tone: 'warning'}
 	return pipe(
 		sessions.lastActive,
 		Option.filter(() => sessions.active > 0),
 		Option.match({
-			onNone: () => ({text: 'Idle', tone: 'inactive' as const}),
+			onNone: () => ({text: STATUS.idle, tone: 'inactive' as const}),
 			onSome: at => ({text: `Active ${agoOf(at, now)}`, tone: 'healthy' as const})
 		})
 	)
@@ -45,7 +45,7 @@ export const PERSON_LABELS = {
 
 // How many of a person's sessions made a request in the last day, out of all of them.
 export function sessionsText(sessions: PersonSessions) {
-	if (sessions.total === 0) return 'No sessions'
+	if (sessions.total === 0) return noneOf('sessions')
 	return `${countFormat.format(sessions.active)} of ${countFormat.format(sessions.total)}`
 }
 

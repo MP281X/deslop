@@ -1,6 +1,6 @@
 import {Array, DateTime, Duration, HashMap, HashSet, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
-import {clockIn, inZone, spanOf} from '@deslop/components/format'
+import {STATUS, clockIn, inZone, spanOf} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import type {State} from '@deslop/components/tokens'
 
@@ -72,7 +72,7 @@ function activePhaseWords(mode: Mode, phase: FlightPhase) {
 }
 
 function legStatus(mode: Mode, phase: FlightPhase, options: {readonly stale: boolean}) {
-	if (phase === 'cancelled') return {state: 'error', text: 'Cancelled'} satisfies LegState
+	if (phase === 'cancelled') return {state: 'error', text: STATUS.cancelled} satisfies LegState
 	if (phase === 'diverted') return {state: 'error', text: 'Diverted'} satisfies LegState
 	if (phase === 'landed') return {state: 'inactive', text: ''} satisfies LegState
 	if (options.stale || phase === 'gate') return {state: 'progress', text: ''} satisfies LegState
@@ -210,12 +210,15 @@ function dayWords(flight: Flight, now: DateTime.Utc) {
 	return inZone(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: flight.from.timeZone}), 'weekday')
 }
 
+// A change too short to make safely, in the words the sidebar and the leg's row share.
+export const TIGHT_CHANGE = 'Tight change'
+
 // Short sidebar status indicator, only when a coming trip needs attention or is currently under way.
 function sidebarBadge(legs: readonly Leg[]) {
 	const failed = Array.findFirst(legs, leg => leg.state.state === 'error')
 	if (Option.isSome(failed)) return Option.map(failed, Struct.get('state'))
 	if (Array.some(legs, leg => Option.exists(leg.onward, Struct.get('tight')))) {
-		return Option.some<LegState>({state: 'warning', text: 'Tight'})
+		return Option.some<LegState>({state: 'warning', text: TIGHT_CHANGE})
 	}
 	return pipe(
 		legs,

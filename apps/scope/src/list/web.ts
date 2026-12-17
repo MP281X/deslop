@@ -1,6 +1,6 @@
 import {Array, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
-import {inZone} from '@deslop/components/format'
+import {inZone, noneFor, noneOf, noneWithin, rangeLabel} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import {Axis, Spark} from '@deslop/components/web/chart'
 import {Empty} from '@deslop/components/web/feedback'
@@ -37,7 +37,7 @@ function logResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	if (String.isEmpty(query)) return Empty(h, {symbol: 'magnifyingglass', title: 'Enter text to search logs'})
 	if (Predicate.isNotUndefined(filter.problem)) return Empty(h, {title: filter.problem, tone: 'warning'})
 	if (filter.loading) return Empty(h, {busy: true, title: 'Searching logs…'})
-	if (Array.isReadonlyArrayEmpty(filter.rows)) return Empty(h, {title: `No logs for “${query}”`})
+	if (Array.isReadonlyArrayEmpty(filter.rows)) return Empty(h, {title: noneFor('logs', query)})
 	return logTable(h, {
 		key: 'logs',
 		rows: Array.map(filter.rows, log => ({
@@ -62,7 +62,13 @@ function logResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	if (PaneRead.is('Loading')(screen.metricsRead)) return bones(h, 'metrics', 8)
 	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value)
-	if (Array.isReadonlyArrayEmpty(metrics)) return Empty(h, {title: 'No metrics in this time frame'})
+	if (Array.isReadonlyArrayEmpty(metrics)) {
+		return Empty(h, {
+			title: String.isEmpty(String.trim(filter.value))
+				? noneWithin('metrics', rangeLabel(screen.range))
+				: noneFor('metrics', filter.value)
+		})
+	}
 	const chosen = Option.all({app: screen.route.search.source, name: screen.route.search.metric})
 	return Table(h, {
 		columns: [METRIC.name, METRIC.value],
@@ -132,7 +138,9 @@ export function timeline(h: WebHost, screen: ScopeScreen) {
 			? appOperationHistories(screen.hour.data, app)
 			: screen.history
 	const rows: readonly HistoryRow[] = history?.rows ?? []
-	if (Array.isReadonlyArrayEmpty(rows)) return Empty(h, {symbol: 'waveform.path.ecg', title: 'No runs this hour'})
+	if (Array.isReadonlyArrayEmpty(rows)) {
+		return Empty(h, {symbol: 'waveform.path.ecg', title: `${noneOf('runs')} this hour`})
+	}
 	const columns = {
 		history: {label: 'Last hour', width: 'minmax(96px, 2fr)'},
 		name: {label: Predicate.isUndefined(app) ? 'App' : 'Operation', width: 'minmax(0, 1fr)'},

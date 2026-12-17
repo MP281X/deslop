@@ -50,9 +50,14 @@ export function shortHash(value: string) {
 
 export const countFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 0})
 
+// The noun a count takes, for a surface that sets the figure apart from it: `note` for one, `notes` for any other count.
+export function nounOf(count: number, singular: string, plural: string) {
+	return count === 1 ? singular : plural
+}
+
 // A count with its noun, such as `1 note` or `1,204 notes`.
 export function countOf(count: number, singular: string, plural: string) {
-	return `${countFormat.format(count)} ${count === 1 ? singular : plural}`
+	return `${countFormat.format(count)} ${nounOf(count, singular, plural)}`
 }
 
 // A count for a line of several, such as a list's subtitle: none leaves it out.
@@ -249,4 +254,44 @@ export function dayOf(at: DateTime.DateTime, now: DateTime.DateTime) {
 
 export function percentOf(value: number) {
 	return figureText(percentFigure(value))
+}
+
+// The word each state takes on every surface, so a state never reads two ways: a chip on the web, its row in an MCP view and its label on the iPhone. An app's own states, such as a span that passed, stay in its screen model.
+export const STATUS = {
+	cancelled: 'Cancelled',
+	failed: 'Failed',
+	idle: 'Idle',
+	live: 'Live',
+	new: 'New',
+	reading: 'Reading',
+	running: 'Running',
+	starting: 'Starting',
+	stopped: 'Stopped',
+	stopping: 'Stopping',
+	waiting: 'Waiting'
+} as const
+
+// An empty list as every surface words it, by the plural it would hold: "No exposures".
+export function noneOf(plural: string) {
+	return `No ${plural}`
+}
+
+// A list that fills over time and has nothing in it yet: "No people yet".
+export function noneYetOf(plural: string) {
+	return `No ${plural} yet`
+}
+
+// A search or filter that found nothing: "No matching saves".
+export function noMatchOf(plural: string) {
+	return `No matching ${plural}`
+}
+
+// A search that found nothing for the words searched for: "No logs for “timeout”".
+export function noneFor(plural: string, query: string) {
+	return `No ${plural} for “${String.trim(query)}”`
+}
+
+// A range with nothing in it, by the span `rangeLabel` or `durationOf` names: "No runs in the last 1 h".
+export function noneWithin(plural: string, span: string) {
+	return `No ${plural} in the last ${span}`
 }

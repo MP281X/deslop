@@ -18,7 +18,6 @@ import {
 import {Route} from 'effect/ui'
 
 import {dayOf, isSameDay} from '@deslop/components/format'
-import type {State} from '@deslop/components/tokens'
 
 import {
 	ChapterNumberFromString,
@@ -32,15 +31,8 @@ import {
 	Position,
 	ChapterIdentity
 } from '#chapters/contract.ts'
-import {PlaceState, shownReading} from '#chapters/shared.ts'
+import {CHAPTER_STATES, PlaceState, pageLine, shownReading} from '#chapters/shared.ts'
 import type {Progress, Places} from '#chapters/shared.ts'
-
-const STATES = {
-	new: {label: 'New', state: 'new'},
-	read: {label: 'Read', state: 'healthy'},
-	reading: {label: 'Reading', state: 'progress'},
-	unread: {label: 'Unread', state: 'inactive'}
-} as const satisfies Record<ReturnType<typeof stateOf>, {readonly label: string; readonly state: State}>
 
 export class Library extends Schema.Class<Library, {readonly brand: unique symbol}>('opm/Library')({
 	adjacent: Schema.HashMap(ChapterKey, ChapterEntry),
@@ -94,7 +86,7 @@ function rowOf(
 		Option.filter(position => entry.pageCount !== 0 && !position.done),
 		Option.map(position => {
 			const page = Number.min(Number.increment(position.page), entry.pageCount)
-			return {line: `Page ${page} of ${entry.pageCount}`, page, ratio: page / entry.pageCount}
+			return {line: pageLine(page, entry.pageCount), page, ratio: page / entry.pageCount}
 		}),
 		Option.getOrUndefined
 	)
@@ -114,7 +106,7 @@ function rowOf(
 		// A chapter newer than any opened and not opened itself.
 		fresh: options.fresh,
 		identity: keyOf(entry),
-		indicator: STATES[state].state,
+		indicator: CHAPTER_STATES[state].state,
 		muted: done,
 		// The chapter's own name, or its number alone where the source gives none.
 		name: named ? name : title,
@@ -126,7 +118,7 @@ function rowOf(
 		ratio: done ? 1 : (progress?.ratio ?? 0),
 		series: entry.series,
 		state,
-		status: STATES[state].label
+		status: CHAPTER_STATES[state].label
 	}
 }
 

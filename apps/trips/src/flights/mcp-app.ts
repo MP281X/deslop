@@ -1,5 +1,6 @@
 import {Array, Option, String} from 'effect'
 
+import {countOf, noneOf} from '@deslop/components/format'
 import {Button} from '@deslop/components/web/controls'
 import {Block, BlockLabel, Facts} from '@deslop/components/web/detail'
 import {Empty, Notice} from '@deslop/components/web/feedback'
@@ -24,9 +25,9 @@ export const ITINERARY: AppUri = 'ui://trips/itinerary'
 // The summary the model reads, then the whole itinerary by day only once the reader opens it: the live board is private and read on that press alone.
 export function itineraryView(h: WebHost, summary: Summary, board: Option.Option<Itinerary>) {
 	return Option.match(summary.next, {
-		onNone: () => Empty(h, {symbol: 'airplane', title: 'No upcoming trips'}),
+		onNone: () => Empty(h, {symbol: 'airplane', title: noneOf('upcoming trips')}),
 		onSome: next => {
-			const legs = `${summary.coming} ${summary.coming === 1 ? 'leg' : 'legs'}`
+			const legs = countOf(summary.coming, 'leg', 'legs')
 			return [
 				Block(h, {key: 'next'}).children(
 					Facts(h, 'next', [

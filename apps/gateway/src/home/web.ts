@@ -1,6 +1,6 @@
 import {Array, Function, HashSet, Number, Option, Predicate, Struct, pipe} from 'effect'
 
-import {inZone} from '@deslop/components/format'
+import {countOf, inZone, noneOf, rangeLabel} from '@deslop/components/format'
 import {browserMark} from '@deslop/components/marks'
 import {PaneRead, READY} from '@deslop/components/panes'
 import {colors} from '@deslop/components/tokens'
@@ -20,7 +20,7 @@ import type {PersonAct} from '@deslop/runtime/shared/identity'
 
 import {GatewayRoute} from '#reads'
 
-import {ACTIVITY_TICKS, NO_SESSIONS, Pane, SECTION_TITLES, paneId, sessionBars, sections} from './screen.ts'
+import {ACTIVITY_TICKS, Pane, SECTION_TITLES, paneId, sessionBars, sections} from './screen.ts'
 import type {BoardRow} from './screen.ts'
 
 import {keyDetail, keysTable} from '#ai-proxy/web.ts'
@@ -198,7 +198,7 @@ export function sectionTable(h: WebHost, screen: ListedScreen) {
 			label: 'Sessions'
 		})
 	}
-	if (Array.isReadonlyArrayEmpty(rows)) return Empty(h, {symbol: 'globe', title: NO_SESSIONS.title})
+	if (Array.isReadonlyArrayEmpty(rows)) return Empty(h, {symbol: 'globe', title: noneOf('browser sessions')})
 	return Table(h, {
 		columns: [SESSION.name, SESSION.endpoint, SESSION.action],
 		key: 'sessions',
@@ -213,7 +213,7 @@ function activity(h: WebHost, screen: ListedScreen, session: BoardRow) {
 	if (Predicate.isUndefined(history)) return undefined
 	const bars = sessionBars(session, colors.muted, colors.error)
 	return Block(h, {key: 'activity', label: 'Activity'}).children(
-		BlockLabel(h, {label: 'Activity · 24 h'}),
+		BlockLabel(h, {label: `Activity · ${rangeLabel('24h')}`}),
 		history.chart
 			? [
 					Key(h, [
@@ -237,7 +237,9 @@ function activity(h: WebHost, screen: ListedScreen, session: BoardRow) {
 }
 
 function sessionDetail(h: WebHost, screen: ListedScreen, session: BoardRow) {
-	const days = session.daysLeft === 1 ? 'day' : 'days'
+	const ends = session.current
+		? 'When you sign out'
+		: `${inZone(session.endsAt, 'day')} · in ${countOf(session.daysLeft, 'day', 'days')}`
 	return {
 		content: () => [
 			activity(h, screen, session),
@@ -247,12 +249,7 @@ function sessionDetail(h: WebHost, screen: ListedScreen, session: BoardRow) {
 					{label: 'Device', value: session.device},
 					{label: 'Address', value: session.endpoint},
 					{label: session.time.label, value: session.time.value},
-					{
-						label: 'Ends',
-						value: session.current
-							? 'When you sign out'
-							: `${inZone(session.endsAt, 'day')} · in ${session.daysLeft} ${days}`
-					}
+					{label: 'Ends', value: ends}
 				])
 			)
 		],

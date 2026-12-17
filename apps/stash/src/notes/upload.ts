@@ -1,9 +1,9 @@
 import {ByteSize, Effect, Stream, Option} from 'effect'
 import type {FileSystem} from 'effect'
 
-import {NotesError} from './contract.ts'
+import {NotesError, PHOTO_TOO_LARGE} from './contract.ts'
 
-const tooLarge = NotesError.make({message: 'The photo is larger than 20 MB.', reason: Option.some('TooLarge')})
+const tooLarge = NotesError.make({message: PHOTO_TOO_LARGE, reason: Option.some('TooLarge')})
 
 // A shared photo, written beside its note's folder until the note that owns it commits.
 export const stageUpload = Effect.fn('Upload.stageUpload')(function* (

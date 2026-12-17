@@ -3,6 +3,7 @@ import {Array, DateTime, HashSet, Number, Option, Order, Predicate, Record, Sche
 import {AsyncResult} from 'effect/reactivity'
 
 import {SLOTS, momentLabel} from '@deslop/components/board'
+import {rangeLabel} from '@deslop/components/format'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
 import {HOUR} from '#reads'
@@ -68,7 +69,7 @@ export const CAPACITY_MIDPOINT = '50'
 export function trackAxis(board: Board, state: {readonly stale: boolean}) {
 	return state.stale
 		? [momentLabel(board, HOUR, -1), momentLabel(board, HOUR, Number.decrement(SLOTS))]
-		: ['−1 h', 'Now']
+		: [`−${rangeLabel('1h')}`, 'Now']
 }
 
 export function capacityBands(

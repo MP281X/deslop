@@ -3,7 +3,7 @@ import {Array, Cause, DateTime, Duration, Equal, Function, Option, Record, Schem
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
 
-import {agoOf} from '@deslop/components/format'
+import {agoOf, noneOf} from '@deslop/components/format'
 import {SignOutAccount} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {blockingFailure, isDeniedCause, isDropped} from '@deslop/runtime/client/live-stream'
@@ -238,7 +238,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			)
 		),
 		emptyExposures: exposuresPage && Array.isReadonlyArrayEmpty(exposures) && Option.isNone(id),
-		emptyLabel: `No ${String.toLowerCase(PAGES[page].label)}`,
+		emptyLabel: noneOf(String.toLowerCase(PAGES[page].label)),
 		// Every HTTPS address Deploy owns, for the Exposures page.
 		exposures,
 		exposuresPage,

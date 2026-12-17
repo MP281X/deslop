@@ -1,5 +1,6 @@
 import {Array, Function, Option} from 'effect'
 
+import {noneOf} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
@@ -59,7 +60,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 								title: found.item.title
 							}) satisfies PaneOptions<never>,
 						Missing: () => unavailable('Item not found'),
-						Nothing: () => unavailable('No items'),
+						Nothing: () => unavailable(noneOf('items')),
 						Read: () => ({content: Function.constUndefined, read, title: ''}) satisfies PaneOptions<never>
 					}),
 					detailKey: screen.id,
@@ -98,7 +99,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 						// With nothing to list, and no stale line to show, the list says so in its place.
 						read:
 							Array.isReadonlyArrayEmpty(screen.list) && Option.isNone(stale) && PaneRead.is('Ready')(read)
-								? PaneRead.Failed({message: 'No items', retry: false})
+								? PaneRead.Failed({message: noneOf('items'), retry: false})
 								: read,
 						title: 'template-app'
 					},

@@ -13,7 +13,7 @@ import {Cell, Table, TableRow, Text} from '@deslop/components/web/table'
 import type {RowTarget, ColumnOptions} from '@deslop/components/web/table'
 
 import type {FixedKeyRow} from './contract.ts'
-import {inputValue, replaceWords} from './screen.ts'
+import {inputValue, keyStatus, replaceWords} from './screen.ts'
 
 import {Pane} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
@@ -68,7 +68,7 @@ export function keyDetail(h: WebHost, screen: ListedScreen, row: FixedKeyRow) {
 			Block(h, {key: 'facts', label: 'Details'}).children(
 				Facts(h, 'facts', [
 					...(row.saved ? [{label: 'Key', value: Text(h, {text: row.masked})}] : []),
-					{label: 'Status', value: Option.getOrElse(row.problem, () => (row.saved ? 'Saved' : 'Not set'))}
+					{label: 'Status', value: keyStatus(row).label}
 				])
 			),
 		controls: replaceButton(h, screen, row, {variant: 'primary'}),

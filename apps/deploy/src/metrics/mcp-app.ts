@@ -1,6 +1,6 @@
 import {Array, Duration, Function, Option, Order, pipe} from 'effect'
 
-import {durationOf, figureText, memoryFigure, percentOf} from '@deslop/components/format'
+import {durationOf, noneFor, noneWithin, percentOf} from '@deslop/components/format'
 import {Spark} from '@deslop/components/web/chart'
 import {Block, BlockLabel, Readout} from '@deslop/components/web/detail'
 import {Empty, Notice} from '@deslop/components/web/feedback'
@@ -12,6 +12,9 @@ import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
 import type {MetricSeries} from './contract.ts'
 import type {AppSeries, ResourceSummary} from './mcp.ts'
+import {bytesLabel} from './screen.ts'
+
+import {OUT_OF_DATE} from '#machine/screen.ts'
 
 const COLUMNS = {
 	cpu: {end: true, label: 'Avg CPU', width: 'max-content'},
@@ -24,7 +27,7 @@ const COLUMNS = {
 export const RESOURCES: AppUri = 'ui://deploy/resources'
 
 function megabytes(mib: number) {
-	return figureText(memoryFigure(mib * 1.048576))
+	return bytesLabel(mib * 1_048_576)
 }
 
 function peakOf(points: MetricSeries) {
@@ -85,8 +88,8 @@ export function resourcesView(h: WebHost, summary: ResourceSummary) {
 	const unmatched = Empty(h, {
 		symbol: 'magnifyingglass',
 		title: Option.match(summary.app, {
-			onNone: Function.constant('No readings in this window'),
-			onSome: app => `No matching apps for ${app}`
+			onNone: () => noneWithin('readings', window),
+			onSome: app => noneFor('apps', app)
 		})
 	})
 	const ranked = Table(h, {
@@ -106,7 +109,7 @@ export function resourcesView(h: WebHost, summary: ResourceSummary) {
 			onNone: Function.constUndefined,
 			onSome: text => Notice(h, {text, tone: 'error'}).key('error')
 		}),
-		Option.isSome(summary.stale) && Chip(h, {label: 'Stale', tone: 'warning'}),
+		Option.isSome(summary.stale) && Chip(h, {label: OUT_OF_DATE, tone: 'warning'}),
 		...Option.match(summary.series, {
 			onNone: () => [Array.isReadonlyArrayNonEmpty(summary.apps) ? ranked : unmatched],
 			onSome: series =>

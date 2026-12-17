@@ -3,6 +3,7 @@ import {Array, DateTime, Duration, Function, HashSet, Number, Option, Schema, St
 import {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, bars} from '@deslop/components/board'
+import {countFormat, noneWithin, rangeLabel} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
@@ -34,7 +35,9 @@ export function sections(options: {readonly admin: boolean}) {
 	return Array.filter(GatewaySection.literals, section => section !== 'people' || options.admin)
 }
 
-export const ACTIVITY_TICKS = ['24h ago', 'Now'] as const
+export const ACTIVITY_TICKS = [`${rangeLabel('24h')} ago`, 'Now'] as const
+// The iPhone's empty sessions, titled in its own case as its other empty states are; the web words its own with noneOf.
+// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- Only the iPhone reads this title, and it titles every empty state in title case.
 export const NO_SESSIONS = {title: 'No Browser Sessions'} as const
 
 export type Count = {readonly allowed: number; readonly denied: number}
@@ -89,11 +92,11 @@ function sum(counts: readonly Count[]) {
 // The activity of one session, from the read for all of them.
 function activityOf(board: Board, session: BoardRow, model: Model) {
 	const totals = sum(session.counts)
-	const summary = `Last 24 hours, ${totals.allowed} allowed, ${totals.denied} denied`
+	const summary = `Last ${rangeLabel('24h')}, ${countFormat.format(totals.allowed)} allowed, ${countFormat.format(totals.denied)} denied`
 	if (board.hasActivity) {
 		return session.hasRequests
 			? {chart: true, label: summary}
-			: {chart: false, label: 'No requests recorded in the last 24 hours'}
+			: {chart: false, label: noneWithin('requests', rangeLabel('24h'))}
 	}
 	return {
 		chart: false,

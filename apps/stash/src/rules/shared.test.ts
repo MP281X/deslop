@@ -94,5 +94,5 @@ it('extracts the first readable source text without a heading, image or link des
 		),
 		'Compare slow taps with typical taps.'
 	)
-	assert.strictEqual(excerpt('## Timing\n\n![Trace](picture:0)', FIRST), 'No excerpt available')
+	assert.strictEqual(excerpt('## Timing\n\n![Trace](picture:0)', FIRST), 'No excerpt')
 })

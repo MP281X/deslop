@@ -2,6 +2,7 @@ import {Array, Function, Option, Predicate, Schema, String} from 'effect'
 
 import {Mount} from 'effect/ui'
 
+import {noneYetOf} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import {Icon} from '@deslop/components/web'
 import {IconButton} from '@deslop/components/web/controls'
@@ -140,7 +141,7 @@ function rules(h: WebHost, screen: StashScreen, title: string, lines: ReturnType
 // A tag's rules beside the list: what was added and changed over the range, every other rule, then the tag's notes.
 export function detail(h: WebHost, screen: StashScreen): PaneOptions<never> {
 	return Option.match(screen.detail, {
-		onNone: () => unavailable(screen, 'No rules yet'),
+		onNone: () => unavailable(screen, noneYetOf('rules')),
 		onSome: found => {
 			if (Array.isReadonlyArrayEmpty(found.notes) && Option.isSome(screen.selection.id)) {
 				return unavailable(screen, 'Not found')

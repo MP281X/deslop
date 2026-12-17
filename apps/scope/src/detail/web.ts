@@ -1,6 +1,6 @@
 import {Array, Function, Number, Option, Predicate} from 'effect'
 
-import {rangeLabel} from '@deslop/components/format'
+import {noneWithin, rangeLabel} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import {IconButton} from '@deslop/components/web/controls'
 import type {WebHost} from '@deslop/components/web/page'
@@ -27,7 +27,7 @@ function runs(h: WebHost, screen: ScopeScreen, heading: Option.Option.Value<Scop
 	if (screen.detail.state === 'unavailable' && Array.isReadonlyArrayEmpty(screen.runs)) {
 		return {content: Function.constUndefined, read: screen.detailRead, title: heading.name}
 	}
-	if (Array.isReadonlyArrayEmpty(screen.runs)) return unavailable(`No runs in the last ${rangeLabel(screen.range)}`)
+	if (Array.isReadonlyArrayEmpty(screen.runs)) return unavailable(noneWithin('runs', rangeLabel(screen.range)))
 	return {
 		code: true,
 		content: () => runsTable(h, screen),

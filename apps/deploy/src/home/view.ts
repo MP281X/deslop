@@ -1,7 +1,7 @@
 import {Array, Option, Predicate} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
-import {percentOf} from '@deslop/components/format'
+import {STATUS, countOf, percentOf, rangeLabel} from '@deslop/components/format'
 import {Icon} from '@deslop/components/web'
 import {Spark, Tree, TreeRow} from '@deslop/components/web/chart'
 import {IconButton} from '@deslop/components/web/controls'
@@ -34,8 +34,7 @@ export type App = DeployScreen['list'][number]
 
 // A workload's restarts in the last hour, after its name.
 function restartsLine(count: number) {
-	const restarts = count === 1 ? '1 restart' : `${count} restarts`
-	return count <= 0 ? undefined : `${restarts} in 1 h`
+	return count <= 0 ? undefined : `${countOf(count, 'restart', 'restarts')} in ${rangeLabel('1h')}`
 }
 
 // What a spark of `name`'s readings says: its peak and when, or that it was idle or not read.
@@ -201,7 +200,7 @@ export function processTree(h: WebHost, screen: DeployScreen) {
 								key
 							)
 					}),
-					meta: entry.row.stopped ? 'Stopped' : undefined,
+					meta: entry.row.stopped ? STATUS.stopped : undefined,
 					name: entry.title,
 					trailing: Option.getOrUndefined(Option.map(memory, bytesLabel))
 				})

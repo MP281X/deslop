@@ -1,5 +1,6 @@
 import {Array, Function, Option, String, Struct, pipe} from 'effect'
 
+import {STATUS} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
@@ -58,7 +59,7 @@ export function detail(h: WebHost, screen: TripsScreen) {
 												traveller.value,
 												Option.liftPredicate(traveller.subtitle, String.isNonEmpty)
 											]),
-											...Option.toArray(Option.map(traveller.status, tone => Chip(h, {label: 'Cancelled', tone})))
+											...Option.toArray(Option.map(traveller.status, tone => Chip(h, {label: STATUS.cancelled, tone})))
 										)
 								)
 							)
