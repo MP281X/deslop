@@ -78,6 +78,12 @@ export const NavigateMenu = Mount.makeStream(
 					unhold()
 					return
 				}
+				// A menu already drawn in place, such as the sidebar in its own column, opens no drawer over itself: its trigger moves focus into it.
+				if (node.checkVisibility()) {
+					event.preventDefault()
+					node.querySelector<HTMLElement>(MENU_STOPS)?.focus()
+					return
+				}
 				unhold()
 				MutableRef.set(release, HtmlSubscription.holdModal(node))
 				// Handle activation before the host's document listener can disable the chosen item.

@@ -1,6 +1,6 @@
 import {String, Array, Function, Option, Predicate} from 'effect'
 
-import {STATUS, noneOf} from '@deslop/components/format'
+import {NOT_FOUND, STATUS, noneOf} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import {Icon} from '@deslop/components/web'
 import {Tree, TreeRow} from '@deslop/components/web/chart'
@@ -41,7 +41,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 		if (screen.exposuresPage && Option.isNone(screen.id)) {
 			return {content: Function.constUndefined, read: READY, title: ''}
 		}
-		if (Option.isSome(screen.id) && screen.routeMissing) return unavailable('Not found')
+		if (Option.isSome(screen.id) && screen.routeMissing) return unavailable(NOT_FOUND)
 		return unavailable(noneOf('apps'))
 	}
 	const links = [

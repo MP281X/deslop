@@ -1,6 +1,7 @@
 import {Option, Struct, pipe} from 'effect'
 
 import type {Components, MessageOptions} from '#src/shared/components.ts'
+import {NOT_FOUND} from '#src/shared/format.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
 
 // The screen in place of an app's content when the shell finds a refusal or a sign-in to make, a link that leads nowhere, or the app has a read to retry.
@@ -55,9 +56,9 @@ function messageOf(problem: {
 	readonly signInFailed: boolean
 	readonly text: string
 }) {
-	if (problem.back) return {cause: problem.text, kind: 'missing', title: 'Not Found'} satisfies MessageOptions
+	if (problem.back) return {cause: problem.text, kind: 'missing', title: NOT_FOUND} satisfies MessageOptions
 	if (problem.signIn && problem.signInFailed) {
-		return {cause: problem.text, kind: 'sign-in', title: 'Couldn’t Sign In'} satisfies MessageOptions
+		return {cause: problem.text, kind: 'sign-in', title: 'Couldn’t sign in'} satisfies MessageOptions
 	}
 	if (problem.signIn) return {kind: 'sign-in', title: problem.text} satisfies MessageOptions
 	return {cause: problem.text, kind: 'refused', title: 'Access Denied'} satisfies MessageOptions

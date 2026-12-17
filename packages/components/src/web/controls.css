@@ -247,7 +247,8 @@
 	outline-offset: -2px;
 }
 
-.ui-input[aria-invalid='true'] {
+/* A focused invalid field keeps the focus ring; its alert says what is wrong. */
+.ui-input[aria-invalid='true']:not(:focus-visible) {
 	outline: 1px solid var(--error);
 	outline-offset: -1px;
 }
@@ -414,11 +415,6 @@
 /* A white logo keeps a dark square in light mode. */
 .ui-mark[data-pale] {
 	background: light-dark(var(--ink), var(--fill));
-}
-
-.ui-mark[data-logo] {
-	background: var(--ink);
-	color: var(--panel);
 }
 
 /* A picture at the size it is given, such as a cover or a ticket. */

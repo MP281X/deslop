@@ -1,6 +1,6 @@
 import {Array, Function, Option, String, Struct} from 'effect'
 
-import {STATUS} from '@deslop/components/format'
+import {NOT_FOUND, STATUS} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
@@ -27,7 +27,7 @@ export function detail(h: WebHost, screen: TripsScreen) {
 	return Option.match(Option.all({board: screen.board, id: screen.defaultId}), {
 		onNone: () => {
 			if (screen.loading) return unavailable(LOADING)
-			if (screen.missing) return unavailable(PaneRead.Failed({message: 'Not found', retry: false}))
+			if (screen.missing) return unavailable(PaneRead.Failed({message: NOT_FOUND, retry: false}))
 			return unavailable(
 				PaneRead.Failed({message: 'Share a booking email, PDF or Wallet pass to Trips.', retry: false})
 			)

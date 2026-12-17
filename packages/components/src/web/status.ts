@@ -58,7 +58,7 @@ export function meter<M>(h: Html.H<M>, fraction: number, options: MeterOptions =
 }
 
 // A number with its unit, so a column's digits end on one edge.
-export function figure<M>(h: Html.H<M>, value: Figure) {
+function figure<M>(h: Html.H<M>, value: Figure) {
 	return h.span.children(value.prefix, value.value, !String.isEmpty(value.unit) && ` ${value.unit}`)
 }
 

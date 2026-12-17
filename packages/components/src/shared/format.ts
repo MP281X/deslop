@@ -304,6 +304,9 @@ export const STATUS = {
 	waiting: 'Waiting'
 } as const
 
+// What an address or a chosen item that is gone says on every surface.
+export const NOT_FOUND = 'Not found'
+
 // An empty list as every surface words it, by the plural it would hold: "No exposures".
 export function noneOf(plural: string) {
 	return `No ${plural}`

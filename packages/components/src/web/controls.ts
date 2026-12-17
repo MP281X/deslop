@@ -224,7 +224,7 @@ export function Menu<M>(
 }
 
 // A narrow header keeps its first action and folds the rest into one More menu, as the system toolbar does; an existing More gives up its items to it.
-export function narrowOverflow(actions: readonly ToolbarAction[]) {
+function narrowOverflow(actions: readonly ToolbarAction[]) {
 	const kept = Option.getOrUndefined(
 		Array.findFirst(
 			actions,

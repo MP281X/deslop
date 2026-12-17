@@ -78,6 +78,12 @@ const WORDING_SYNTAX = [
 			':matches(Property[key.name=/^(?:label|meta|note|reason|status|text|title|value|verb)$/] > Literal.value, ReturnStatement > Literal, ConditionalExpression > Literal, CallExpression[callee.property.name="constant"] > Literal)[value=/^(?:Cancell?ed|Error|Errored|Failed|Failure|Idle|Live|New|Reading|Running|Starting|Stopped|Stopping|Waiting)$/u]'
 	},
 	{
+		message:
+			'Say a missing address or item with NOT_FOUND from @deslop/components/format, so it reads one way on every surface.',
+		// An HTTP status's own reason phrase, `'404': 'Not Found'`, names the code, not the item.
+		selector: 'Literal[value=/^(?:Item |Page )?not found$/iu]:not(Property[key.value=/^\\d+$/u] > Literal)'
+	},
+	{
 		message: 'Write a count with its noun through countOf, countPart or nounOf from @deslop/components/format.',
 		selector:
 			'ConditionalExpression[test.operator="==="][test.right.value=1] > :matches(Literal.consequent[value=/^ ?(?:1 )?[a-z]+$/u], TemplateLiteral.alternate > TemplateElement:last-child[value.raw=/^ [a-z]+$/u])'

@@ -2,7 +2,7 @@ import {Array, Function, Option, Predicate, Schema, String} from 'effect'
 
 import {Mount} from 'effect/ui'
 
-import {noneYetOf} from '@deslop/components/format'
+import {NOT_FOUND, noneYetOf} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import {Icon} from '@deslop/components/web'
 import {IconButton} from '@deslop/components/web/controls'
@@ -144,7 +144,7 @@ export function detail(h: WebHost, screen: StashScreen): PaneOptions<never> {
 		onNone: () => unavailable(screen, noneYetOf('rules')),
 		onSome: found => {
 			if (Array.isReadonlyArrayEmpty(found.notes) && Option.isSome(screen.selection.id)) {
-				return unavailable(screen, 'Not found')
+				return unavailable(screen, NOT_FOUND)
 			}
 			return {
 				content: () =>

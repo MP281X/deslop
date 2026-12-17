@@ -404,12 +404,12 @@ function otherApps() {
 	)
 }
 
-// Every entry once, in the order collected, each with a name.
+// Every entry once, in the order collected, each with a name. An action both columns draw is one entry; two rows of the same name, such as two saves of one title, stay two.
 function entriesOf(found: readonly Entry[]) {
 	return pipe(
 		found,
 		Array.filter(entry => String.isNonEmpty(entry.label)),
-		Array.dedupeWith((one, other) => one.kind === other.kind && one.label === other.label)
+		Array.dedupeWith((one, other) => one.kind !== 'Row' && one.kind === other.kind && one.label === other.label)
 	)
 }
 

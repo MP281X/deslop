@@ -2,6 +2,7 @@ import {Option, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
+import {NOT_FOUND} from '@deslop/components/format'
 import type {PaneLeaf} from '@deslop/components/model'
 import {problemScreen} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
@@ -31,7 +32,7 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 			back: screen.back,
 			cause: 'Nothing is at this link.',
 			kind: 'missing',
-			title: 'Not Found'
+			title: NOT_FOUND
 		})
 	}
 	if (screen.kind === 'access') {

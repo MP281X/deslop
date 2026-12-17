@@ -2,7 +2,7 @@ import {Array, Effect, Option, Schema, String, Tuple, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {noneOf} from '@deslop/components/format'
+import {NOT_FOUND, noneOf} from '@deslop/components/format'
 import {Button} from '@deslop/components/web/controls'
 import {Prose, ProseText} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
@@ -118,7 +118,7 @@ export const itemToolHandlers = itemTools.toLayer(
 				const body = yield* Effect.flatMap(
 					items.detail(input.id),
 					Option.match({
-						onNone: () => Effect.fail(ItemsError.make({message: 'Item not found'})),
+						onNone: () => Effect.fail(ItemsError.make({message: NOT_FOUND})),
 						onSome: item => Effect.succeed(item.body)
 					})
 				)

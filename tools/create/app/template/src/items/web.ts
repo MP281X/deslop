@@ -1,6 +1,6 @@
 import {Array, Function, Option} from 'effect'
 
-import {noneOf} from '@deslop/components/format'
+import {NOT_FOUND, noneOf} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
@@ -59,7 +59,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 								subtitle: found.item.line,
 								title: found.item.title
 							}) satisfies PaneOptions<never>,
-						Missing: () => unavailable('Item not found'),
+						Missing: () => unavailable(NOT_FOUND),
 						Nothing: () => unavailable(noneOf('items')),
 						Read: () => ({content: Function.constUndefined, read, title: ''}) satisfies PaneOptions<never>
 					}),

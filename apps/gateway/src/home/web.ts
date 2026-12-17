@@ -1,7 +1,7 @@
 import {Array, Function, HashSet, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
-import {countFormat, countOf, inZone, noneOf, rangeLabel} from '@deslop/components/format'
+import {NOT_FOUND, countFormat, countOf, inZone, noneOf, rangeLabel} from '@deslop/components/format'
 import {browserMark} from '@deslop/components/marks'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {colors} from '@deslop/components/tokens'
@@ -273,7 +273,7 @@ function nothing(screen: ListedScreen, open: Option.Option<GatewaySection>) {
 				const read = screen.home.sectionReads[section]
 				// Only an admin reads people, so a member's open person is gone at once.
 				if (screen.home.settled[section] || (section === 'people' && screen.kind === 'sessions')) {
-					return PaneRead.Failed({message: 'Not found', retry: false})
+					return PaneRead.Failed({message: NOT_FOUND, retry: false})
 				}
 				return PaneRead.is('Ready')(read) ? LOADING : read
 			}

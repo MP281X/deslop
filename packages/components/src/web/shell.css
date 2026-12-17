@@ -302,8 +302,3 @@
 	white-space: normal;
 	overflow-wrap: anywhere;
 }
-
-/* A page that is all one picture, such as a reader, fills the shell without columns. */
-.ui-shell[data-bare] {
-	display: flex;
-}
