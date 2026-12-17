@@ -10,7 +10,7 @@ A section is `panel(title, columns, note, pick)`, each call on its own line. A c
 
 ```js
 const server = action => crop(320, `<div class="row">Dualos ${action}</div>`)
-// Design question: 2–3 lettered variants on one rail, with `pick` the letter you recommend. The builder refuses a mockup with one variant or no pick.
+// Design question: 2–3 lettered variants side by side, with `pick` the letter you recommend. The builder refuses a mockup with one variant or no pick.
 panel(
 	'Expired server',
 	[
@@ -20,7 +20,7 @@ panel(
 	'Mockup',
 	'A'
 )
-// Journey: a column is [label, [step, cell], …]. Each variant is a row; its numbered steps run sideways.
+// Rows: a column is [label, [row, cell], …]. Numbered rows run down with the variants side by side in each. Parts compared share row names; a flow whose steps differ names its own.
 panel(
 	'Sign in again',
 	[
@@ -43,21 +43,21 @@ panel('Find a save', [
 	['After', shot('new.png', 'Article title', 669, 951, ['area', 0, 0, 669, 420], ['add', 14, 120, 225, 42])],
 	['Before', shot('old.png', 'Time filters', 669, 951, ['area', 0, 0, 669, 420], ['del', 190, 8, 177, 32])]
 ])
-// Video proof: the PR's cut clip on a poster of its end state, then the same run as a one-row journey of stills.
+// Video proof: the PR's cut clip on a poster of its end state, then the same run as numbered rows of stills.
 panel('Row stays put', [
 	['After', clip('after.mp4', 'after.png', 'Row stays put', 669, 951)],
 	['Before', clip('before.mp4', 'before.png', 'Row jumps', 669, 951)]
 ])
 ```
 
-- **Frames.** No frame is taller than 420px, or 300px under 640px, and none sits in a card. Variants and steps keep the width their mock was drawn at, or 280px, and snap sideways past that. After and Before always share the width.
+- **Frames.** No frame is taller than 320px, or 260px under 640px, and none sits in a card. Columns share the width but never shrink a mock below half its drawn width, at least 170px; past that the whole table scrolls sideways so rows stay aligned.
 - **Mocks.** `crop(width, html)` draws the real app UI at `width` px, the narrowest it holds, and scales to fit the frame. In the sibling CSS, `:scope` is the mock's root: set the app's background, colour and padding there. Label mockups with `note`.
 - **Captures.** `shot(key, alt, w, h, ...marks)` takes marks as `[tone, x, y, width, height]` in capture pixels; one `['area', x, y, width, height]` shows only that region so it stays legible. `clip(key, poster, alt, w, h)` gets one Play control per section. Match task, data, viewport, start and duration across sides. `file(key)` gives a mock a media URL.
 - **Marks.** `data-mark="add|chg|del|tap"` on the changed element: green added, amber changed, red removed, blue tapped. A mark that would be clipped turns inward.
-- **Variants.** Genuinely different approaches with equal polish and the same states. For a blind comparison give empty labels, shuffle once and keep the mapping private.
+- **Variants.** Genuinely different approaches with equal polish, drawn from the same markup, data and order, changing only what the variant decides. Split a large screen into rows of the parts compared instead of one tall sheet. The preview warns when a shared row's content differs. For a blind comparison give empty labels, shuffle once and keep the mapping private.
 - **Chrome.** T3 theme variables only. No provenance, tabs, filters, forms or autoplay.
 
-Preview with `html_preview` at 382 and 728. Fix console errors, clipping and the last item of each rail, then pass `contentHeight` to `html_render`.
+Preview with `html_preview` at 382 and 728. Fix console errors and warnings, clipping and the last column, then pass `contentHeight` to `html_render`.
 
 ## Accepted frames
 

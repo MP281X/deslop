@@ -142,7 +142,7 @@ const refit = new ResizeObserver(entries => entries.forEach(entry => fit(entry.t
 
 if (FRAME && (FRAME.section < FIRST || FRAME.section >= FIRST + COUNT)) throw Error('Section outside this page')
 let cursor = 0
-// A column is [label, cell] or, for a journey, [label, [step, cell], …]. After and Before sit side by side; other labels are lettered variants on one rail. A journey gives each column a row whose steps run sideways. A mockup is a design question: it needs 2–3 variants and `pick`, the letter you recommend.
+// A column is [label, cell] or [label, [row, cell], …]. Columns sit side by side: After before Before, otherwise lettered variants. Rows are a journey's steps or the parts compared, named the same in every column. A mockup is a design question: it needs 2–3 variants and `pick`, the letter you recommend.
 function panel(title, columns, note = '', pick = '') {
 	const no = FIRST + cursor++
 	if (cursor > COUNT) throw Error('Section count exceeds the allocated range')
@@ -172,35 +172,36 @@ function panel(title, columns, note = '', pick = '') {
 		const mine = labels[index] === pick ? '<small>My pick</small>' : ''
 		return '<p class="cap' + side + '">' + badge + text(label) + mine + '</p>'
 	}
-	const body = journey
-		? list
-				.map(
-					([label, ...rest], index) =>
-						'<div class="journey">' +
-						caption(label, index) +
-						'<div class="rail" tabindex="0" role="group" aria-label="' +
-						text(label) +
-						'" style="--n:' +
-						steps +
-						'">' +
-						rest
-							.map(
-								(cell, step) =>
-									'<div><p class="step"><b>' + (step + 1) + '</b>' + text(cell[0]) + '</p>' + cell[1] + '</div>'
-							)
-							.join('') +
-						'</div></div>'
-				)
-				.join('')
-		: '<div class="grid' +
-			(named.length ? ' rail" tabindex="0' : '') +
-			'" role="group" aria-label="' +
-			text(title) +
-			'" style="--n:' +
-			list.length +
-			'">' +
-			list.map(([label, cell], index) => '<div>' + caption(label, index) + cell + '</div>').join('') +
-			'</div>'
+	// Variants are columns and steps or parts are rows, so the same element sits side by side across variants.
+	const cells = list.map(([, ...rest]) => (journey ? rest : rest.map(cell => ['', cell])))
+	// A row label is shared when every column takes the same step; otherwise each cell names its own.
+	const rows = cells[0].map((_, row) => {
+		const names = new Set(cells.map(column => column[row][0]))
+		return names.size === 1 ? [...names][0] : null
+	})
+	const body =
+		'<div class="table" tabindex="0" role="group" aria-label="' +
+		text(title) +
+		'" style="--n:' +
+		list.length +
+		'">' +
+		list.map(([label], index) => caption(label, index)).join('') +
+		rows
+			.map(
+				(step, row) =>
+					(journey ? '<p class="step"><b>' + (row + 1) + '</b>' + text(step ?? '') + '</p>' : '') +
+					cells
+						.map(
+							column =>
+								'<div class="cell">' +
+								(step === null ? '<p class="own">' + text(column[row][0]) + '</p>' : '') +
+								column[row][1] +
+								'</div>'
+						)
+						.join('')
+			)
+			.join('') +
+		'</div>'
 	const section = document.createElement('section')
 	if (FRAME) section.style.setProperty('--gap', FRAME.viewport < 640 ? '8px' : '12px')
 	section.innerHTML =
@@ -212,15 +213,36 @@ function panel(title, columns, note = '', pick = '') {
 		(note ? '<small>' + text(note) + '</small>' : '') +
 		'</header>' +
 		body
-	// A rail shows each mock at the width it was drawn, so a wide sheet stays legible and the next variant peeks in.
-	for (const rail of section.querySelectorAll('.rail')) {
-		const widths = [...rail.querySelectorAll('.draw')].map(mock => Number(mock.dataset.w))
-		if (widths.length) rail.style.setProperty('--w', Math.max(...widths) + 'px')
-	}
+	// Columns never shrink a mock below half its drawn width; past that the whole table scrolls sideways as one.
+	const table = section.querySelector('.table')
+	const widths = [...table.querySelectorAll('.draw')].map(mock => Number(mock.dataset.w))
+	if (widths.length) table.style.setProperty('--w', Math.max(...widths) + 'px')
+	// Variants compare one change at a time, so a shared row shows the same elements and data in the same order.
+	if (variants)
+		rows.forEach((step, row) => {
+			if (step === null) return
+			// Labels unique to one variant are fine; a row that mostly differs compares different things.
+			const words = cells.map(column => {
+				const probe = document.createElement('template')
+				probe.innerHTML = column[row][1]
+				const walker = document.createTreeWalker(probe.content, NodeFilter.SHOW_TEXT)
+				let words = ''
+				while (walker.nextNode()) words += ' ' + walker.currentNode.data
+				return new Set(words.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
+			})
+			const shared = [...words[0]].filter(word => words.every(set => set.has(word))).length
+			const all = new Set(words.flatMap(set => [...set])).size
+			if (all && shared / all < 0.6)
+				console.warn(
+					no +
+						(journey ? ' row ' + (row + 1) : '') +
+						': variants show different content; keep the same elements, data and order'
+				)
+		})
 	if (FRAME) {
 		if (labels.filter(label => label === FRAME.choice).length !== 1) throw Error('Expected one accepted column')
 		if (FRAME.step > steps) throw Error('Missing accepted frame')
-		const index = labels.indexOf(FRAME.choice) * steps + FRAME.step - 1
+		const index = (FRAME.step - 1) * list.length + labels.indexOf(FRAME.choice)
 		const frames = section.querySelectorAll('.crop')
 		const frame = frames[index]
 		if (frames.length !== list.length * steps || !frame || frame.querySelector('video')) {
