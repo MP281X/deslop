@@ -224,7 +224,11 @@ export const update = {
 					onSome: flights => changedNumbers(flights, board.value.flights, $.model.renumbered)
 				})
 			: $.model.renumbered
-		const step = $.evolve({board, renumbered})
+		// A deleted leg stays hidden until the board itself drops it.
+		const removing = AsyncResult.isSuccess(board)
+			? Array.filter($.model.removing, id => hasFlight(board.value.flights, id))
+			: $.model.removing
+		const step = $.evolve({board, removing, renumbered})
 		const next = Option.exists(
 			deleting($.model.dialog),
 			dialog => !dialog.pending && AsyncResult.isSuccess(board) && !hasFlight(board.value.flights, dialog.id)
@@ -272,12 +276,16 @@ export const update = {
 			})
 		)
 	},
-	// A failed or unsaved delete puts the leg back; a failure says why.
+	// A failed delete puts the leg back and says why; a saved one stays hidden until the board drops it, so it never flashes back.
 	Deleted: ($, message) => {
 		const removing = Array.filter($.model.removing, id => id !== message.id)
+		const listed = AsyncResult.isSuccess($.model.board) && hasFlight($.model.board.value.flights, message.id)
 		return Option.match(message.error, {
 			onNone: () =>
-				$.evolve({removing, writes: message.saved ? Writes.after($.model.writes, 'success') : $.model.writes}),
+				$.evolve({
+					removing: message.saved && listed ? $.model.removing : removing,
+					writes: message.saved ? Writes.after($.model.writes, 'success') : $.model.writes
+				}),
 			onSome: error =>
 				$.evolve({
 					dialog: Option.some(
