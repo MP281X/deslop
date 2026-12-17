@@ -18,7 +18,6 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {ageOf} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
-import type {CommandControl} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {savedNotice, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError, UserId} from '@deslop/runtime/shared/auth'
@@ -237,15 +236,5 @@ export function personCommands(
 			primary: true,
 			symbol: Option.some(ACTS[act].symbol)
 		})
-	)
-}
-
-// An admin's acts on a person as controls, each with its word, disabled while a write is on its way; each ID names the person it acts on.
-export function actsOn(people: PeopleRead, id: UserId, admission: Option.Option<Admission>) {
-	const pending = isPending(admission)
-	return pipe(
-		readValue(people),
-		Option.flatMap(rows => Array.findFirst(rows, person => person.id === id)),
-		Option.match({onNone: Array.empty<CommandControl>, onSome: person => personCommands(person, {disabled: pending})})
 	)
 }

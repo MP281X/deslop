@@ -211,23 +211,23 @@ export function openRoute(
 		: GatewayRoute.Home({search: {...search, section: Option.some(shown)}})
 }
 
-// The list with nothing open beside it; the landing list needs no section of its own.
-export function closeRoute(route: Extract<GatewayRoute, {_tag: 'Home'}>) {
+// The list with nothing open beside it, the one the open item was shown beside even when its address only implied it; the landing list needs no section of its own.
+export function closeRoute(route: Extract<GatewayRoute, {_tag: 'Home'}>, options: {readonly admin: boolean}) {
 	return GatewayRoute.Home({
 		search: {
 			...route.search,
 			key: Option.none<AiProvider>(),
 			person: Option.none<UserId>(),
-			section: Option.filter(route.search.section, section => section !== 'sessions'),
+			section: Option.liftPredicate(sectionOfRoute(route, options), section => section !== 'sessions'),
 			session: Option.none<SessionId>()
 		}
 	})
 }
 
 // A write that takes an item off its list at once, such as ending a session, closes its open detail with it rather than leave it reading Not found.
-export function closeOpened(route: GatewayRoute, pane: Pane) {
+export function closeOpened(route: GatewayRoute, pane: Pane, options: {readonly admin: boolean}) {
 	if (!isHome(route) || !Option.exists(paneOfRoute(route), open => paneId(open) === paneId(pane))) return []
-	return [navigation.issue('back', route, closeRoute(route))]
+	return [navigation.issue('back', route, closeRoute(route, options))]
 }
 
 // Folded mobile only opens detail once a section or deep-linked item is selected.

@@ -346,11 +346,16 @@ it('opens an item beside the list it was chosen from, and closes back to that li
 	const fromLanding = openRoute(landing, waiting, {admin: true})
 	assert.strictEqual(GatewayRoute.print(fromLanding), '/?person=github%3A2&section=sessions')
 	assert.strictEqual(sectionOfRoute(fromLanding, {admin: true}), 'sessions')
-	assert.strictEqual(GatewayRoute.print(closeRoute(fromLanding)), '/')
+	assert.strictEqual(GatewayRoute.print(closeRoute(fromLanding, {admin: true})), '/')
 	const people = GatewayRoute.Home({search: {section: Option.some('people')}})
 	const fromPeople = openRoute(people, waiting, {admin: true})
 	assert.strictEqual(GatewayRoute.print(fromPeople), '/?person=github%3A2&section=people')
-	assert.strictEqual(GatewayRoute.print(closeRoute(fromPeople)), '/?section=people')
+	assert.strictEqual(GatewayRoute.print(closeRoute(fromPeople, {admin: true})), '/?section=people')
+	const linked = GatewayRoute.Home({search: {key: Option.some('openai')}})
+	assert.strictEqual(GatewayRoute.print(closeRoute(linked, {admin: false})), '/?section=keys')
+	const personLink = GatewayRoute.Home({search: {person: Option.some(UserId.make('github:2'))}})
+	assert.strictEqual(GatewayRoute.print(closeRoute(personLink, {admin: true})), '/?section=people')
+	assert.strictEqual(GatewayRoute.print(closeRoute(personLink, {admin: false})), '/')
 	const key = openRoute(fromPeople, Pane.cases.Key.make({provider: 'openai'}), {admin: true})
 	assert.deepStrictEqual(paneOfRoute(key), Option.some(Pane.cases.Key.make({provider: 'openai'})))
 	assert.strictEqual(
@@ -368,9 +373,12 @@ it('takes a session whose end is on its way off the board at once', () => {
 
 it('closes the open detail when a write takes its item off the list, and leaves another open item alone', () => {
 	const open = GatewayRoute.Home({search: {session: Option.some(mac.id)}})
-	assert.strictEqual(closeOpened(open, Pane.cases.Session.make({id: mac.id})).length, 1)
-	assert.strictEqual(closeOpened(open, Pane.cases.Session.make({id: phone.id})).length, 0)
-	assert.strictEqual(closeOpened(GatewayRoute.Home({search: {}}), Pane.cases.Session.make({id: mac.id})).length, 0)
+	assert.strictEqual(closeOpened(open, Pane.cases.Session.make({id: mac.id}), {admin: false}).length, 1)
+	assert.strictEqual(closeOpened(open, Pane.cases.Session.make({id: phone.id}), {admin: false}).length, 0)
+	assert.strictEqual(
+		closeOpened(GatewayRoute.Home({search: {}}), Pane.cases.Session.make({id: mac.id}), {admin: false}).length,
+		0
+	)
 })
 
 it('closes the open item with its row as a write takes it off the list, before the route follows', () => {

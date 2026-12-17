@@ -208,7 +208,7 @@ const Screen = Component.define({
 			open: p.part((el, event: string, pane: Pane) => el.on(event, Message.Open({pane}))),
 			// The row's item open beside the list, and the list alone again, as addresses a modified click keeps.
 			pane: openPane(model),
-			paneBack: isHome(model.route) ? GatewayRoute.print(closeRoute(model.route)) : '/',
+			paneBack: isHome(model.route) ? GatewayRoute.print(closeRoute(model.route, {admin: isAdmin})) : '/',
 			paneHref: (pane: Pane) =>
 				isHome(model.route) ? GatewayRoute.print(openRoute(model.route, pane, {admin: isAdmin})) : '/',
 			reads: [],
@@ -402,7 +402,7 @@ const Screen = Component.define({
 					}).run(
 						actOn(found.admin.id, found.answer),
 						...(found.answer.act === 'deny'
-							? closeOpened($.model.route, Pane.cases.Person.make({id: found.answer.id}))
+							? closeOpened($.model.route, Pane.cases.Person.make({id: found.answer.id}), {admin: true})
 							: [])
 					)
 				}
@@ -414,7 +414,13 @@ const Screen = Component.define({
 		CancelEndSession: $ => $.evolve({ending: Option.none()}),
 		Close: $ => {
 			if (!isHome($.model.route) || !isOpen($.model.route)) return $.model
-			return $.run(navigation.issue('back', $.model.route, closeRoute($.model.route)))
+			return $.run(
+				navigation.issue(
+					'back',
+					$.model.route,
+					closeRoute($.model.route, {admin: Option.isSome(adminOf($.model.account))})
+				)
+			)
 		},
 		Confirm: ($, message) =>
 			Option.match(confirmable($.model, message), {
@@ -425,7 +431,7 @@ const Screen = Component.define({
 						asking: Option.none()
 					}).run(
 						actOn(found.admin.id, found.target),
-						...closeOpened($.model.route, Pane.cases.Person.make({id: found.target.id}))
+						...closeOpened($.model.route, Pane.cases.Person.make({id: found.target.id}), {admin: true})
 					)
 			}),
 		DismissFailure: $ =>
@@ -455,7 +461,9 @@ const Screen = Component.define({
 								onFailure: error => Message.SessionEndFailed({error: error.message, id: message.id, viewer: viewer.id}),
 								onSuccess: () => Message.SessionEnded({viewer: viewer.id})
 							}),
-							...closeOpened($.model.route, Pane.cases.Session.make({id: message.id}))
+							...closeOpened($.model.route, Pane.cases.Session.make({id: message.id}), {
+								admin: Option.isSome(adminOf($.model.account))
+							})
 						)
 				})
 			),

@@ -12,7 +12,6 @@ import {
 	Admission,
 	AdmissionTarget,
 	Asking,
-	actsOn,
 	answeredRows,
 	fits,
 	questionOf,
@@ -53,14 +52,12 @@ it('a failed directory refresh keeps the permitted person but an actual refusal 
 		previousSuccess
 	})
 	assert.deepStrictEqual(Array.map(peopleOf(stale, DateTime.makeUnsafe(0)), Struct.get('id')), [person.id])
-	assert.lengthOf(actsOn(stale, person.id, Option.none()), 2)
 	assert.deepStrictEqual(problem(stale, 'people'), [{text: 'Couldn’t refresh people'}])
 	const refused = AsyncResult.failure(
 		Cause.fail(AuthError.make({message: 'Refused', reason: AuthReason.cases.Refused.make({})})),
 		{previousSuccess}
 	)
 	assert.deepStrictEqual(peopleOf(refused, DateTime.makeUnsafe(0)), [])
-	assert.deepStrictEqual(actsOn(refused, person.id, Option.none()), [])
 	assert.deepStrictEqual(problem(refused, 'people'), [{text: 'This account does not have access.'}])
 })
 
