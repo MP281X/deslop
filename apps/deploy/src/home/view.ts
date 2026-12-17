@@ -29,7 +29,7 @@ const COLUMNS = {
 	status: {label: 'Status', width: 'max-content'}
 } satisfies Record<string, ColumnOptions>
 
-export type App = DeployScreen['list'][number]
+type App = DeployScreen['list'][number]
 
 // A workload's restarts in the last hour, after its name.
 function restartsLine(count: number) {
@@ -101,13 +101,15 @@ function appRow(
 	usageCells: Option.Option<readonly [ReturnType<typeof usage>, ReturnType<typeof usage>]>
 ) {
 	const open = opening(screen, app.id)
+	const plain = Text(h, {ends: true, text: app.title})
 	const internal = Predicate.isUndefined(open.link)
-		? Text(h, {ends: true, text: app.title})
+		? plain
 		: RowTarget(h, open.link, {current: open.active, label: rowLabel(app)}).children(Ends(h, app.title))
-	const name =
-		app.page === 'previews' && Predicate.isNotUndefined(app.previewUrl)
-			? RowExternal(h, {href: app.previewUrl, label: rowLabel(app)}).children(Ends(h, app.title))
-			: internal
+	// A preview opens its site; one without a site opens nothing, as on the iPhone.
+	const preview = Predicate.isUndefined(app.previewUrl)
+		? plain
+		: RowExternal(h, {href: app.previewUrl, label: rowLabel(app)}).children(Ends(h, app.title))
+	const name = app.page === 'previews' ? preview : internal
 	const restarts = restartsLine(app.restarts)
 	const cells = Option.getOrUndefined(usageCells)
 	return TableRow(h, {key: app.id}).children(

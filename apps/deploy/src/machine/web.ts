@@ -23,7 +23,7 @@ import type {AppId, ItemId} from '#inventory/contract.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 
-export type Machine = Option.Option.Value<DeployScreen['machine']>
+type Machine = Option.Option.Value<DeployScreen['machine']>
 
 // Colour is for state only: a quiet row has none.
 export function toneOf(health: string) {
@@ -63,7 +63,7 @@ export function opening(screen: DeployScreen, id: ItemId) {
 }
 
 // The machine's or one app's last hour: a block per resource, its peak and its spark on the hour's axis.
-export function resourceBands(h: WebHost, board: Board, machine: Machine, id: Option.Option<AppId>) {
+function resourceBands(h: WebHost, board: Board, machine: Machine, id: Option.Option<AppId>) {
 	const bands = capacityBands(board, machine, id)
 	if (!hasReadings(bands)) return [Notice(h, {text: noneWithin('readings', rangeLabel('1h'))})]
 	const ticks = capacityAxis(board)

@@ -32,6 +32,7 @@ function megabytes(mib: number) {
 	return bytesLabel(mib * 1_048_576)
 }
 
+// A series' peak, none when nothing was read or every reading was zero, as the web's peakSlot reads it.
 function peakOf(points: MetricSeries) {
 	return pipe(
 		points,
@@ -39,8 +40,14 @@ function peakOf(points: MetricSeries) {
 		Array.match({
 			onEmpty: () => Option.none<number>(),
 			onNonEmpty: values => Option.some(Array.max(values, Order.Number))
-		})
+		}),
+		Option.filter(value => value > 0)
 	)
+}
+
+// What a series without a peak says: idle when it was read, as the web's blocks say.
+function quietOf(points: MetricSeries) {
+	return Array.some(points, Option.isSome) ? 'idle' : 'not read'
 }
 
 type SeriesOptions = {
@@ -55,7 +62,7 @@ function spark(h: WebHost, options: SeriesOptions & {readonly tall?: boolean}) {
 	return Spark(h, {
 		bars: options.tall,
 		label: Option.match(peakOf(options.points), {
-			onNone: () => `${options.label}, not read`,
+			onNone: () => `${options.label}, ${quietOf(options.points)}`,
 			onSome: value => `${options.label}, peak ${options.format(value)}`
 		}),
 		max: options.max,
@@ -79,9 +86,9 @@ function appName(h: WebHost, name: string) {
 // When each of the window's slots began, as the web's resource blocks name them.
 function slotsOf(summary: ResourceSummary) {
 	const slot = Duration.toMillis(summary.stepSeconds)
-	const board = {first: Number.round(DateTime.toEpochMillis(summary.from) / slot, 0), slot}
+	// The window ends at the history's time, whose slot is the board's last, as the server and the web count them.
+	const board = {first: Number.increment(Math.ceil(DateTime.toEpochMillis(summary.from) / slot)), slot}
 	// A window of a week or more names its slots by day.
-
 	const range = pipe(summary.stepSeconds, Duration.times(SLOTS), Duration.isGreaterThanOrEqualTo(Duration.days(7)))
 		? '7d'
 		: '1h'
@@ -99,7 +106,7 @@ function band(h: WebHost, options: SeriesOptions & {readonly slots: ReturnType<t
 		BlockLabel(h, {label: options.label}),
 		Readout(h, {
 			context: Option.match(at, {
-				onNone: Function.constant('not read'),
+				onNone: () => quietOf(options.points),
 				onSome: index => `peak at ${options.slots.moment(index)}`
 			}),
 			value: Option.match(peak, {onNone: Function.constant('—'), onSome: options.format})

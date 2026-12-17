@@ -13,6 +13,7 @@ import type {AppUri} from '@deslop/runtime/server/mcp-app'
 import type {HttpsExposure, Job, ManagedApp, ProcessSummary} from './contract.ts'
 import {ACCESS, JOB_SYMBOL, markOf, schedule, symbolOf} from './screen.ts'
 
+import {processCover} from '#inventory/web.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 
 const COLUMNS = {
@@ -118,9 +119,10 @@ function appRow(h: WebHost, app: AppRow) {
 						TreeRow(h, {
 							depth: line.depth,
 							key: line.key,
+							// Each process carries the brand of the program it runs, as the web's tree draws it.
+							lead: processCover(h, line.node.name),
 							meta: Option.getOrUndefined(line.node.detail),
 							name: line.node.name,
-							symbol: symbolOf(line.node.name),
 							trailing: bytesLabel(line.node.mib * 1_048_576)
 						})
 					)
