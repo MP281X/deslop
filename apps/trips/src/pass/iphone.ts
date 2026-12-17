@@ -4,6 +4,7 @@ import {deleteItem} from '@deslop/components/components'
 import {countOf, NOT_FOUND, STATUS} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import {swipeRow} from '@deslop/components/native/commands'
+import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {MONO_LINE, MONO_VALUE, fact, linkRow, list, section, statusChip} from '@deslop/components/native/pane'
 import type {Leaf} from '@deslop/components/native/pane'
@@ -20,6 +21,7 @@ import type {TripDetail} from './screen.ts'
 
 import {PLACE_WORDS} from '#flights/shared.ts'
 import {cardOf, changedTo, ticketActions, ticketNote, TRIPS_WORDS} from '#home/screen.ts'
+import {TIGHT_CHANGE} from '#itinerary/screen.ts'
 import type {Leg} from '#itinerary/screen.ts'
 import {ticketContent, ticketRows} from '#tickets/iphone.ts'
 import {Dialog} from '#workspace/screen.ts'
@@ -32,10 +34,6 @@ const HEADING = Modifier.cases.font.make({textStyle: Option.some('body'), weight
 const CLOCK = Modifier.cases.font.make({design: Option.some('monospaced'), textStyle: Option.some('body')})
 const PLAIN = Modifier.cases.buttonStyle.make({style: 'plain'})
 const ONE_LINE = Modifier.cases.lineLimit.make({limit: 1})
-
-function text(value: string, modifiers: readonly Modifier[] = []) {
-	return system.Text<never>().prop('text', value).prop('modifiers', modifiers)
-}
 
 function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 	const palette = iphonePalettes[theme.scheme]
@@ -195,7 +193,16 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 			),
 			...Option.toArray(
 				Option.map(leg.onward, change =>
-					line('change', change.wait, text(change.instruction, [SMALL, change.tight ? warning : SECONDARY, LEADING]))
+					line(
+						'change',
+						change.wait,
+						// A tight change says so in words, as the list's chip does, not by its colour alone.
+						text(change.tight ? `${TIGHT_CHANGE} · ${change.instruction}` : change.instruction, [
+							SMALL,
+							change.tight ? warning : SECONDARY,
+							LEADING
+						])
+					)
 				)
 			)
 		)

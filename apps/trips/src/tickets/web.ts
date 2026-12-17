@@ -1,4 +1,4 @@
-import {Array, Number, Option, Struct} from 'effect'
+import {Array, Function, Number, Option, pipe} from 'effect'
 
 import {Icon} from '@deslop/components/web'
 import {Button, IconButton, LinkButton, SegmentButton, Segmented} from '@deslop/components/web/controls'
@@ -18,7 +18,7 @@ import type {TripsScreen} from '#app'
 
 import {OPENING_TICKET, Preview} from './view.ts'
 
-import {TRIPS_WORDS} from '#home/screen.ts'
+import {TRIPS_WORDS, ticketNote} from '#home/screen.ts'
 import type {TripDocument} from '#itinerary/screen.ts'
 
 // Several tickets for the open leg are a choice in the block's label; one shows as it is.
@@ -83,7 +83,12 @@ export function ticketBlock(h: WebHost, screen: TripsScreen) {
 	const zoomed = Preview.is('Ready')(screen.preview.result) && screen.preview.result.zoomed
 	// Several tickets name themselves in the chooser, which takes the label's place.
 	const several = screen.tickets.length > 1
-	const saved = Option.exists(screen.ticket, Struct.get('saved')) ? 'Ticket · saved' : 'Ticket'
+	// Whether the ticket opens offline, in the iPhone's words.
+	const saved = pipe(
+		screen.ticket,
+		Option.flatMap(doc => ticketNote(screen, doc)),
+		Option.match({onNone: Function.constant('Ticket'), onSome: note => `Ticket · ${note}`})
+	)
 	return Block(h, {flush: true, key: 'ticket', label: 'Ticket'}).children(
 		BlockLabel(h, {
 			label: several ? undefined : saved,
