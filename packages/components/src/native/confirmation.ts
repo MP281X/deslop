@@ -4,7 +4,7 @@ import {Modifier} from './modifiers.ts'
 import type {Leaf} from './pane.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
-import type {FailureOptions, Press} from '#src/shared/model.ts'
+import type {FailureOptions, Press, SFSymbol} from '#src/shared/model.ts'
 
 // A failed action, as the system's alert over the whole screen in Liquid Glass: what failed as its title, the cause under it, OK, and Retry when asking again can help.
 export function systemFailure<M>(ui: SwiftUI, title: string, dismiss: Press, failure: FailureOptions) {
@@ -19,10 +19,13 @@ export function systemFailure<M>(ui: SwiftUI, title: string, dismiss: Press, fai
 				.Slot<M>()
 				.prop('name', 'actions')
 				.children(
-					dismiss(ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'OK'), 'buttonPress'),
+					dismiss(
+						ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'OK').prop('systemImage', 'checkmark'),
+						'buttonPress'
+					),
 					...Option.toArray(
 						Option.map(Option.fromUndefinedOr(failure.retry), retry =>
-							retry(ui.Button<M>().prop('label', 'Retry'), 'buttonPress')
+							retry(ui.Button<M>().prop('label', 'Retry').prop('systemImage', 'arrow.clockwise'), 'buttonPress')
 						)
 					)
 				),
@@ -48,6 +51,8 @@ export type AnchoredConfirmation = {
 	readonly asked: boolean
 	readonly confirm: Press
 	readonly dismiss: Press
+	// The action's SF Symbol beside its word, such as `trash` for Delete.
+	readonly symbol: SFSymbol
 	readonly title: string
 }
 
@@ -82,10 +87,14 @@ export function confirmFrom<M>(
 							.Button<M>()
 							.prop('buttonRole', 'destructive')
 							.prop('label', confirmation.action)
+							.prop('systemImage', confirmation.symbol)
 							.prop('modifiers', [Modifier.cases.disabled.make({disabled: confirmation.withdrawn === true})]),
 						'buttonPress'
 					),
-					confirmation.dismiss(ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'Cancel'), 'buttonPress')
+					confirmation.dismiss(
+						ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'Cancel').prop('systemImage', 'xmark'),
+						'buttonPress'
+					)
 				)
 		)
 }

@@ -303,6 +303,13 @@
 }
 .ui-chip[data-tone='new'] {
 	--tone: var(--new);
+	background: var(--new);
+	color: var(--canvas);
+}
+
+/* New is the one filled chip: the fill is its mark. */
+.ui-chip[data-tone='new']::before {
+	display: none;
 }
 .ui-chip[data-tone='scheduled'] {
 	--tone: var(--scheduled);

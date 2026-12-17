@@ -13,7 +13,7 @@ export const Tone = Schema.Literals(['healthy', 'warning', 'error', 'progress', 
 export type MeterTone = typeof MeterTone.Type
 export const MeterTone = Schema.Literals([...Tone.literals, 'ink'])
 
-// Every state has its own tone: new work is blue, scheduled work teal, beside the five shared tones.
+// Every state has its own tone beside the five shared ones: scheduled work is teal, and new work takes the text colour as a filled mark.
 export type State = typeof State.Type
 export const State = Schema.Literals(['healthy', 'warning', 'error', 'progress', 'inactive', 'new', 'scheduled'])
 
@@ -54,8 +54,8 @@ export const iphonePalettes = {
 		ink: '#ffffff',
 		ink2: '#b0b0b7',
 		ink3: '#5a5a5e',
-		new: '#56aaff',
-		progress: '#56aaff',
+		new: '#ffffff',
+		progress: '#ffffff',
 		scheduled: '#66e0d5',
 		tile: '#2c2c2e',
 		warning: '#ff9f0a'
@@ -71,8 +71,8 @@ export const iphonePalettes = {
 		ink: '#000000',
 		ink2: '#545459',
 		ink3: '#c4c4c7',
-		new: '#0040dd',
-		progress: '#0040dd',
+		new: '#000000',
+		progress: '#000000',
 		scheduled: '#005f5f',
 		tile: '#e5e5ea',
 		warning: '#a62a00'
@@ -122,8 +122,8 @@ export function brandInk(brand: InkedBrand) {
 	return `light-dark(${brandInks[brand].light}, ${brandInks[brand].dark})` as const
 }
 
-// The iPhone's resource histories keep their identity even at high utilization.
+// The iPhone's resource histories: CPU in the text colour, memory in grey, so neither reads as a state.
 export const resourceInks = {
-	dark: {cpu: '#56aaff', memory: '#bba1ff'},
-	light: {cpu: '#1558b6', memory: '#7035be'}
+	dark: {cpu: '#ffffff', memory: '#b0b0b7'},
+	light: {cpu: '#000000', memory: '#545459'}
 } as const

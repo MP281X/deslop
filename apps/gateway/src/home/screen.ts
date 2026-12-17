@@ -4,6 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, bars} from '@deslop/components/board'
 import {countFormat, noneOf, noneWithin, rangeLabel} from '@deslop/components/format'
+import type {SymbolName} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
@@ -11,7 +12,7 @@ import type {SignedAccount, ListedSession, SlotRequests} from '@deslop/runtime/s
 import {IDLE_DAYS, SLOTS, SLOT_MINUTES} from '@deslop/runtime/shared/identity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {GatewayRoute, GatewaySection, isDetail, isHome, navigation, REQUEST_WINDOW, readValue} from '#reads'
+import {GatewayRoute, GatewaySection, isHome, navigation, REQUEST_WINDOW, readValue} from '#reads'
 import type {Reader} from '#reads'
 
 import {AiProvider} from '#ai-proxy/contract.ts'
@@ -22,14 +23,20 @@ import {browserOf, deviceOf} from '#sessions/shared.ts'
 
 const NONE = {allowed: 0, denied: 0}
 
-export const SECTION_TITLES = {keys: 'AI keys', people: 'People', sessions: 'My sessions'} as const satisfies Record<
-	GatewaySection,
-	string
->
+export const SECTION_TITLES = {
+	keys: 'AI keys',
+	people: 'People',
+	sessions: 'My sessions',
+	usage: 'Usage'
+} as const satisfies Record<GatewaySection, string>
 
-export function sectionTitle(section: GatewaySection) {
-	return section === 'sessions' ? 'Sessions' : SECTION_TITLES[section]
-}
+// Each page's symbol, beside its title in the web's sidebar and over it in the iPhone's tab bar.
+export const SECTION_SYMBOLS = {
+	keys: 'key',
+	people: 'person.crop.circle',
+	sessions: 'laptopcomputer',
+	usage: 'sparkles'
+} as const satisfies Record<GatewaySection, SymbolName>
 
 export function sections(options: {readonly admin: boolean}) {
 	return Array.filter(GatewaySection.literals, section => section !== 'people' || options.admin)
@@ -38,8 +45,8 @@ export function sections(options: {readonly admin: boolean}) {
 export const ACTIVITY_TICKS = [`${rangeLabel('24h')} ago`, 'Now'] as const
 // What the sessions list says when it has none, on the web and the iPhone.
 export const NO_SESSIONS = noneOf('browser sessions')
-// The groups of people, as the web's People heads them: waiting sign-ins, which the iPhone's home also leads with, and members.
-export const PEOPLE_GROUPS = {members: 'Members', waiting: 'Requests'} as const
+// The groups of people, as People heads them on the web and the iPhone: the sign-ins waiting for an answer, then members.
+export const PEOPLE_GROUPS = {members: 'Members', waiting: 'Waiting'} as const
 
 export type Count = {readonly allowed: number; readonly denied: number}
 
@@ -172,10 +179,6 @@ export function activitySession(model: Model) {
 	)
 }
 
-export function sectionFromId(id: string) {
-	return Schema.decodeUnknownOption(GatewaySection)(id)
-}
-
 // Active sidebar section: explicit search section, else People for a person deep-link, AI keys for a key's, else My sessions.
 export function sectionOfRoute(route: GatewayRoute, options: {readonly admin: boolean}): GatewaySection {
 	if (!isHome(route)) return 'sessions'
@@ -229,15 +232,6 @@ export function closeRoute(route: Extract<GatewayRoute, {_tag: 'Home'}>, options
 export function closeOpened(route: GatewayRoute, pane: Pane, options: {readonly admin: boolean}) {
 	if (!isHome(route) || !Option.exists(paneOfRoute(route), open => paneId(open) === paneId(pane))) return []
 	return [navigation.issue('back', route, closeRoute(route, options))]
-}
-
-// Folded mobile only opens detail once a section or deep-linked item is selected.
-export function selectedSection(
-	route: GatewayRoute,
-	options: {readonly admin: boolean}
-): Option.Option<GatewaySection> {
-	if (!isDetail(route)) return Option.none()
-	return Option.some(sectionOfRoute(route, options))
 }
 
 function buildBoard(
@@ -336,12 +330,14 @@ function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 	const requests = readState(model.requests, 'requests')
 	const people = readState(model.people, 'people')
 	const keys = readState(model.keys, 'keys')
+	const usage = readState(model.usage, 'usage')
 	const saved = isSavedRead(model.account) && !model.account.waiting
 	const offline = PaneRead.Failed({message: 'Waiting for a connection…', retry: false})
 	const reads = {
 		keys: saved && keys.missing ? offline : readOf([keys]),
 		people: saved && people.missing ? offline : readOf([people]),
-		sessions: saved && sessions.missing ? offline : readOf([sessions])
+		sessions: saved && sessions.missing ? offline : readOf([sessions]),
+		usage: saved && usage.missing ? offline : readOf([usage])
 	}
 	return {
 		sectionReads: reads,
@@ -349,14 +345,16 @@ function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 		settled: {
 			keys: AsyncResult.isSuccess(model.keys),
 			people: AsyncResult.isSuccess(model.people),
-			sessions: AsyncResult.isSuccess(model.sessions)
+			sessions: AsyncResult.isSuccess(model.sessions),
+			usage: AsyncResult.isSuccess(model.usage)
 		},
 		stale: pipe(
 			{
 				keys: [keys],
 				people: [people],
 				// A session's activity is drawn whether it is expanded in place or open beside the list.
-				sessions: Option.isSome(activitySession(model)) ? [sessions, requests] : [sessions]
+				sessions: Option.isSome(activitySession(model)) ? [sessions, requests] : [sessions],
+				usage: [usage]
 			}[section],
 			Array.filter(found => !found.missing || PaneRead.is('Ready')(reads[section])),
 			Array.flatMap(Struct.get('notices')),

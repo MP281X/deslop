@@ -132,6 +132,11 @@ export const InventoryFields = Schema.Struct({
 	scheduled: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
 	scope: pipe(Schema.OptionFromOptionalKey(ServiceScope), Schema.withConstructorDefault(Effect.succeedNone)),
 	self: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
+	// When its current run began, in epoch milliseconds; absent while it isn't running or the start wasn't read.
+	started: pipe(
+		Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
+		Schema.withConstructorDefault(Effect.succeedNone)
+	),
 	state: Schema.String,
 	ui: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
 	unit: pipe(

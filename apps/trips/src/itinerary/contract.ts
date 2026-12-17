@@ -10,7 +10,11 @@ import type {FlightList} from '#flights/contract.ts'
 // The most flights a saved board holds.
 const SAVED_FLIGHTS = 1000
 
-const search = {pane: Schema.OptionFromOptionalKey(Schema.Literals(['list', 'detail']))}
+const search = {
+	pane: Schema.OptionFromOptionalKey(Schema.Literals(['list', 'detail'])),
+	// The Live Activity's tap: open the leg's document, the one shared for it.
+	ticket: Schema.OptionFromOptionalKey(Schema.Literal('open'))
+}
 export type TripsRoute = typeof TripsRoute.Type
 export const TripsRoute = Route.union({
 	Day: Route.make('/day/:id', {params: {id: FlightId}, search}),
@@ -19,10 +23,10 @@ export const TripsRoute = Route.union({
 	NotFound: Route.make('/*')
 })
 
-export const home = TripsRoute.Home({search: {pane: Option.none()}})
+export const home = TripsRoute.Home({search: {pane: Option.none(), ticket: Option.none()}})
 
 export function legRoute(id: FlightId) {
-	return TripsRoute.Leg({params: {id}, search: {pane: Option.none()}})
+	return TripsRoute.Leg({params: {id}, search: {pane: Option.none(), ticket: Option.none()}})
 }
 
 // Keep the leg itself for its ticket. Its travel day supplies the surrounding itinerary.

@@ -76,8 +76,10 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 															system,
 															STALE,
 															text,
-															rowAction<never>(system, {disabled: false, label: 'Retry'}, el =>
-																screen.retry(el, 'buttonPress')
+															rowAction<never>(
+																system,
+																{disabled: false, label: 'Retry', symbol: 'arrow.clockwise'},
+																el => screen.retry(el, 'buttonPress')
 															)
 														)
 													)

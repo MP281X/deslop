@@ -152,7 +152,6 @@ export function detail(screen: StashScreen, theme: Theme): ColumnOptions<never> 
 							}),
 						reader?.accessory
 					),
-				large: !screen.articleOpen,
 				noun: 'rules',
 				place: `stash:${screen.accountGeneration}:tag:${tag}`,
 				// A saved article opens offline even if its parent page is absent from the device.

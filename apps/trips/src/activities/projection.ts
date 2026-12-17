@@ -85,6 +85,7 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 			legs: Array.map(route, leg => ({
 				...leg,
 				from: brief(leg.from, limit),
+				seat: Option.map(leg.seat, text => brief(text, limit)),
 				status: compact ? Option.none() : leg.status,
 				title: brief(leg.title, limit),
 				to: brief(leg.to, limit)

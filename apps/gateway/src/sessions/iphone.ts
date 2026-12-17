@@ -27,7 +27,13 @@ function endAction(screen: ListedScreen, session: BoardRow) {
 		system,
 		rowAction<never>(
 			system,
-			{disabled: !screen.canEndSession, label: END_WORDS.action, secondary: true, spoken: session.endLabel},
+			{
+				disabled: !screen.canEndSession,
+				label: END_WORDS.action,
+				secondary: true,
+				spoken: session.endLabel,
+				symbol: 'rectangle.portrait.and.arrow.right'
+			},
 			el => screen.askEndSession(el, 'buttonPress', session.id)
 		),
 		{
@@ -35,6 +41,7 @@ function endAction(screen: ListedScreen, session: BoardRow) {
 			asked: Option.isSome(asked),
 			confirm: (el, event) => screen.endSession(el, event, session.id),
 			dismiss: screen.endingCancel,
+			symbol: 'rectangle.portrait.and.arrow.right',
 			...Option.getOrUndefined(Option.map(asked, found => ({message: found.description}))),
 			title: END_WORDS.title
 		}
@@ -64,8 +71,10 @@ function activity(screen: ListedScreen, theme: Theme, board: Board, session: Boa
 				.children(
 					system.Text<never>().prop('text', session.endpoint).prop('modifiers', [MONO_LINE, SECONDARY]),
 					system.Spacer<never>(),
-					rowAction<never>(system, {disabled: false, label: 'Hide', secondary: true, spoken: 'Hide activity'}, el =>
-						screen.toggleActivity(el, 'buttonPress', session.id)
+					rowAction<never>(
+						system,
+						{disabled: false, label: 'Hide', secondary: true, spoken: 'Hide activity', symbol: 'chevron.up'},
+						el => screen.toggleActivity(el, 'buttonPress', session.id)
 					)
 				),
 			system

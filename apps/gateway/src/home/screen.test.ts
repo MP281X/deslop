@@ -91,6 +91,7 @@ function modelOf(sessions: readonly ListedSession[], requests: AsyncResult.Async
 		route: GatewayRoute.Home({search: {}}),
 		sessions: AsyncResult.success(sessions),
 		signInError: Option.none(),
+		usage: AsyncResult.initial(),
 		writes: Writes.make({count: 0, feedback: 'success'})
 	}
 }
@@ -275,8 +276,8 @@ it('keeps the rows of a read that failed to refresh and says the figures may be 
 })
 
 it('keeps People for admins, including notifications, and opens keys for members', () => {
-	assert.deepStrictEqual(sections({admin: true}), ['sessions', 'people', 'keys'])
-	assert.deepStrictEqual(sections({admin: false}), ['sessions', 'keys'])
+	assert.deepStrictEqual(sections({admin: true}), ['sessions', 'people', 'keys', 'usage'])
+	assert.deepStrictEqual(sections({admin: false}), ['sessions', 'keys', 'usage'])
 	const notification = Option.getOrThrow(GatewayRoute.parse('/?section=people'))
 	assert.strictEqual(sectionOfRoute(notification, {admin: true}), 'people')
 	assert.strictEqual(sectionOfRoute(notification, {admin: false}), 'sessions')

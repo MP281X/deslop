@@ -19,7 +19,7 @@ import {Cell, Matched, RowTarget, Table, TableGroup, TableRow} from '@deslop/com
 import type {StashScreen} from '#app'
 
 import {Message, tagRowId} from './screen.ts'
-import {SEARCHING, SEARCH_PROMPT} from './shared.ts'
+import {PAGES, SEARCHING, SEARCH_PROMPT} from './shared.ts'
 
 import type {TagName} from '#notes/contract.ts'
 import {NOTE_WORDS} from '#notes/screen.ts'
@@ -62,14 +62,14 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 								)
 							)
 						),
-						title: 'Tags'
+						title: PAGES.tags
 					}),
 				Array.isReadonlyArrayNonEmpty(results.rows) &&
 					TableGroup(h, {
 						count: results.rows.length,
 						key: 'saves',
 						rows: Array.map(results.rows, note => entry(h, screen, note)),
-						title: 'Saves'
+						title: PAGES.saves
 					})
 			],
 			headless: true,
@@ -163,7 +163,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 								label: item.name,
 								mark: Option.none(),
 								press: Option.some((el, event) => screen.openTag(el, event, item.name)),
-								section: Option.liftPredicate('Tags', () => index === 0),
+								section: Option.liftPredicate(PAGES.tags, () => index === 0),
 								share: Option.liftPredicate(item.count / busiest, () => busiest > 0),
 								symbol: Option.none()
 							}) satisfies NavPage

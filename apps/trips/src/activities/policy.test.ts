@@ -229,6 +229,19 @@ it('waits for a late landing before moving the activity to the next service', ()
 	assert.strictEqual(next.steps[0]?.leg, 1)
 })
 
+it('gives each leg its seats, its times on the clock and the wait at the stop it leaves from, so the island draws the line offline', () => {
+	const now = at('08:50')
+	const flights = day(fresh(now, {...LATE, ...LANDS}))
+	const props = projection(flights, stepOf(flights, now), now)
+	assert.deepStrictEqual(
+		Array.map(props.legs, leg => [leg.seat, leg.layover, leg.departsAt, leg.arrivesAt]),
+		[
+			[Option.some('14C\u2009·\u200914D'), Option.none(), Option.some(at('10:20')), Option.some(at('12:25'))],
+			[Option.none(), Option.some('1\u00a0h\u00a015\u00a0min'), Option.some(at('13:40')), Option.some(at('15:00'))]
+		]
+	)
+})
+
 it('covers every minute of a 28 hour day through repeated ActivityKit handovers', () => {
 	const long = Array.make(Flight.make({...FIRST, arrives: DateTime.addDuration(at('09:30'), Duration.hours(25))}))
 	assert.isTrue(

@@ -14,7 +14,7 @@ const CHANNELS: Record<Color, {blue: number; green: number; red: number}> = {
 	...Record.fromIterableBy(extraColors, Struct.get('hex')),
 	'#3aa99f': {blue: 0x9f, green: 0xa9, red: 0x3a},
 	'#8b7ec8': {blue: 0xc8, green: 0x7e, red: 0x8b},
-	'#4385be': {blue: 0xbe, green: 0x85, red: 0x43},
+	'#879a39': {blue: 0x39, green: 0x9a, red: 0x87},
 	'#ce5d97': {blue: 0x97, green: 0x5d, red: 0xce},
 	'#d0a215': {blue: 0x15, green: 0xa2, red: 0xd0},
 	'#da702c': {blue: 0x2c, green: 0x70, red: 0xda}

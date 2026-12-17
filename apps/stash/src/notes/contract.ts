@@ -1,4 +1,4 @@
-import {Result, Array, Function, HashSet, Schema, String, Struct, pipe, Option} from 'effect'
+import {Result, Array, Effect, Function, HashSet, Schema, String, Struct, pipe, Option} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -195,6 +195,8 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	]),
 	// The first picture of the document, the cover of a note not read whole yet.
 	picture: Model.FieldOption(Schema.String),
+	// How many pictures the read document keeps, counted from its pictures; none before it is read whole. A copy saved before the count was sent reads as none, so it still opens offline.
+	pictures: Schema.Int.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
 	// Only the state of a saved copy's update goes over the wire. The provider's message stays private.
 	reread: Schema.Literals(['none', 'reading', 'failed']),
 	// The scheduler alone decides whether another attempt is due.

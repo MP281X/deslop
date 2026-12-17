@@ -30,10 +30,11 @@ import {
 	capacityBands,
 	capacityPoints,
 	LABEL,
+	appLine,
+	chipOf,
+	figuresOf,
 	subtree,
-	peakSlot,
-	restartsLine,
-	saysState
+	peakSlot
 } from './screen.ts'
 import type {Series, TimelineMetric} from './screen.ts'
 
@@ -52,11 +53,15 @@ function latest(series: Series) {
 	return Option.flatten(Array.findLast(series, Option.isSome))
 }
 
-// A row's figures: the newest CPU and RAM, such as the inventory's own reading while the hour loads, or that the hour is still being read when nothing is read yet, so the line holds its place either way.
-function usageOf(series: {readonly cpu: Series; readonly memory: Series}, options: {readonly pending: boolean}) {
+// A row's figures: the newest CPU and RAM, such as the inventory's own reading while the hour loads, or that the hour is still being read when nothing is read yet, so the line holds its place either way. A process reads its figures bare; an app names its CPU.
+function usageOf(
+	series: {readonly cpu: Series; readonly memory: Series},
+	options: {readonly named?: boolean; readonly pending: boolean}
+) {
 	const cpu = latest(series.cpu)
 	const memory = latest(series.memory)
-	return options.pending && Option.isNone(cpu) && Option.isNone(memory) ? 'Reading…' : usageLabel(cpu, memory)
+	if (options.pending && Option.isNone(cpu) && Option.isNone(memory)) return 'Reading…'
+	return options.named === true ? figuresOf(cpu, memory) : usageLabel(cpu, memory)
 }
 
 function seriesSummary(metric: TimelineMetric, points: Series, capacity: number) {
@@ -208,42 +213,22 @@ export function subtreeRows(screen: DeployScreen, theme: Theme, proc: ReturnType
 	]
 }
 
-// A service, job or listener: a tap opens its detail, a preview opens its site. Its state shows in words only when it isn't running as it should, why under its name in the state's ink; otherwise its figures. A service with processes opens them with its own disclosure.
+// A service, job or listener: a tap opens its detail, a preview opens its site. Its line describes it in words: how long it has run, or its restarts or why it stopped, then its CPU and memory. A chip appears only when it needs a look. A service with processes opens them with its own disclosure.
 function appRow(screen: DeployScreen, theme: Theme, app: App, usage: Option.Option<string>) {
-	const palette = iphonePalettes[theme.scheme]
-	// The state in words where the web says it, its own words; a job waiting for its next run says when as its value instead.
-	const chip = Option.liftPredicate(
-		{label: app.trailing, state: app.status.tone === 'healthy' ? 'muted' : app.status.tone} satisfies Chip,
-		found => saysState(app) && found.state !== 'scheduled' && found.label !== '—'
+	// A preview among the apps says it is one in place of a state that needs no look, such as Running.
+	const preview = app.page === 'previews'
+	const chip: Option.Option<Chip> = pipe(
+		chipOf(app),
+		Option.filter(found => !preview || found.state !== 'muted'),
+		Option.orElse(() => Option.liftPredicate({label: 'preview', state: 'muted' as const}, () => preview))
 	)
-	// A healthy row with a reason is a quiet warning.
-	const ink = palette[app.status.tone === 'healthy' ? 'warning' : app.status.tone]
-	const line = pipe(
-		Option.fromUndefinedOr(app.reason),
-		Option.map(reason => ({subtitle: reason, subtitleColor: ink})),
-		Option.getOrElse(() =>
-			pipe(
-				app.restarts,
-				Option.liftPredicate(count => count > 0),
-				Option.match({
-					onNone: () => ({subtitle: Option.getOrUndefined(usage)}),
-					// Repeated restarts are the warning the web's restart badge gives.
-					onSome: count => ({
-						subtitle: restartsLine(count),
-						subtitleColor: count > 1 ? palette.warning : undefined,
-						subtitleDetail: Option.getOrUndefined(Option.map(usage, figures => ` · ${figures}`))
-					})
-				})
-			)
-		)
-	)
+	const subtitle = Option.getOrUndefined(appLine(app, usage))
 	const proc = Option.liftPredicate(
 		subtree(screen.processBoard, app.item, screen),
 		() => app.page === 'apps' && app.item.kind !== 'port'
 	)
 	const mark = app.job ? undefined : markOf(app.title, Option.some(app.item))
 	const options = {
-		...line,
 		action: trailing(
 			theme,
 			chip,
@@ -267,7 +252,8 @@ function appRow(screen: DeployScreen, theme: Theme, app: App, usage: Option.Opti
 		name: app.title,
 		// Services sharing a long prefix differ at their end.
 		nameMiddle: true,
-		subtitleMono: Predicate.isUndefined(app.reason),
+		subtitle,
+		subtitleMono: true,
 		// A job waiting for its next run says when.
 		value: app.job && app.status.tone === 'scheduled' ? app.trailing : undefined
 	}
@@ -293,18 +279,19 @@ function appRow(screen: DeployScreen, theme: Theme, app: App, usage: Option.Opti
 
 // A page's rows, problems first as the inventory orders them; a tap opens the row's detail beside the list or over it.
 export function home(screen: DeployScreen, theme: Theme) {
-	if (Array.isReadonlyArrayEmpty(screen.list)) {
+	if (Array.isReadonlyArrayEmpty(screen.list) && Array.isReadonlyArrayEmpty(screen.previews)) {
 		return unavailable<never>(system, {symbol: PAGES[screen.page].symbol, title: screen.emptyLabel})
 	}
 	const pending = screen.history === 'pending'
 	const workloads = Array.flatMap(screen.workloads, found =>
-		appRow(screen, theme, found.app, Option.some(usageOf(found, {pending})))
+		appRow(screen, theme, found.app, Option.some(usageOf(found, {named: true, pending})))
 	)
 	return list<never>(system, {
 		key: screen.page,
 		rows: section<never>(system, 'workloads', '', [
 			...workloads,
-			...Array.flatMap(screen.simple, app => appRow(screen, theme, app, Option.none()))
+			...Array.flatMap(screen.simple, app => appRow(screen, theme, app, Option.none())),
+			...Array.flatMap(screen.previews, app => appRow(screen, theme, app, Option.none()))
 		]),
 		selection: {id: screen.selection.id, select: screen.chosen}
 	})

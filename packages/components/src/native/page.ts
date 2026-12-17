@@ -182,6 +182,7 @@ export function jumpBar<M, Id extends string>(
 		.children(
 			Array.map(options.parts, part =>
 				options.choose(
+					// oxlint-disable-next-line @deslop/lint/action-symbol -- a section bar's segment names a place on the page, as a tab does, not an action.
 					ui
 						.Button<M>()
 						.key(part.id)

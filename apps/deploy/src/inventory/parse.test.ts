@@ -11,7 +11,8 @@ import {
 	restartTimes,
 	socketLine,
 	startsByApp,
-	unitFailures
+	unitFailures,
+	unitStarts
 } from './parse.ts'
 import {ipv4Reachable} from './shared.ts'
 
@@ -167,4 +168,22 @@ it('reads a quoted process name and keeps a dual-stack wildcard within loopback 
 	assert.isTrue(ipv4Reachable(socket.address))
 	assert.isFalse(ipv4Reachable('[::]:31000'))
 	assert.isFalse(ipv4Reachable('[::1]:31000'))
+})
+
+it('reads when each unit’s current run began, skipping units that never entered their active state', () => {
+	const starts = unitStarts(
+		Array.join(
+			[
+				'Id=scope.service\nFragmentPath=/home/me/scope.service\nActiveEnterTimestamp=@1765900800',
+				'Id=idle.service\nFragmentPath=/home/me/idle.service\nActiveEnterTimestamp=',
+				'Id=never.service\nActiveEnterTimestamp=@0'
+			],
+			'\n\n'
+		)
+	)
+	assert.deepStrictEqual(Record.keys(starts), ['scope.service'])
+	assert.strictEqual(
+		DateTime.toEpochMillis(starts[UnitId.make('scope.service')] ?? DateTime.makeUnsafe(0)),
+		1_765_900_800_000
+	)
 })

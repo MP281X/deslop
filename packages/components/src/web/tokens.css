@@ -9,10 +9,10 @@
 	/* The text colour, which also fills the primary action. */
 	--ink: light-dark(oklch(0.145 0 0), oklch(0.96 0 0));
 
-	/* Text at 92, 66 and 46 % of the ink. */
+	/* Text at 92, 66 and 57 % of the ink: quiet meta still reads at 4.5:1 on the light canvas, where 56 % falls just short. */
 	--fg: color-mix(in srgb, var(--ink) 92%, transparent);
 	--muted: color-mix(in srgb, var(--ink) 66%, transparent);
-	--faint: color-mix(in srgb, var(--ink) 46%, transparent);
+	--faint: color-mix(in srgb, var(--ink) 57%, transparent);
 	/* Fills for a control at rest and a pressed or current one, the hairline between groups and a selected row. */
 	--fill: color-mix(in srgb, var(--ink) 5%, transparent);
 	--press: color-mix(in srgb, var(--ink) 9%, transparent);
@@ -20,12 +20,12 @@
 	--selected: color-mix(in srgb, var(--ink) 7%, var(--panel));
 	--scrim: oklch(0.08 0 0 / 50%);
 
-	/* State: green healthy, amber needs attention, red failed, blue in progress or new, teal scheduled, grey inactive. */
+	/* State: green healthy, amber needs attention, red failed, teal scheduled, grey inactive. Work in progress and new work take the text colour; new is the one filled mark. Nothing is blue. */
 	--healthy: light-dark(oklch(0.6 0.16 150), oklch(0.74 0.17 150));
 	--warning: light-dark(oklch(0.72 0.16 70), oklch(0.8 0.15 75));
 	--error: light-dark(oklch(0.58 0.22 27), oklch(0.7 0.19 25));
-	--progress: light-dark(oklch(0.57 0.2 255), oklch(0.72 0.15 255));
-	--new: light-dark(oklch(0.57 0.2 255), oklch(0.72 0.15 255));
+	--progress: var(--ink);
+	--new: var(--ink);
 	--scheduled: light-dark(oklch(0.55 0.1 195), oklch(0.78 0.11 195));
 	--inactive: var(--muted);
 

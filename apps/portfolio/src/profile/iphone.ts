@@ -475,7 +475,8 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 							]
 						}),
 					read: READY,
-					title: 'Contact'
+					// The rail's sections name themselves, and the CV beside it carries the name as its large title.
+					title: ''
 				},
 				listWidth: 260,
 				presentation: overlay(h, system, {

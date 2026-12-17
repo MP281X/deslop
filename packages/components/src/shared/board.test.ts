@@ -19,7 +19,7 @@ it('labels a historical range with the time of its final slot', () => {
 it("stacks a slot's parts in order, leaving out empty ones", () => {
 	const stack = [
 		{color: 'red', value: 2},
-		{color: 'blue', value: 0},
+		{color: 'grey', value: 0},
 		{color: 'green', value: 1}
 	]
 	assert.deepStrictEqual(

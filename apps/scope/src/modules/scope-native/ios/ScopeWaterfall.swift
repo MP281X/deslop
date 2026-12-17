@@ -28,30 +28,26 @@ struct WaterfallRowView: ExpoSwiftUI.View {
     self.props = props
   }
 
+  private var failed: Bool { props.state == "failed" }
+
+  // Every bar is grey: red marks only the span where the trace broke, orange a denied one.
   private var tint: Color {
     switch props.state {
     case "failed": .red
     case "denied": .orange
-    default:
-      // A healthy span is drawn in the label inks: colour belongs to the failed and denied ones.
-      props.depth == 0 ? Color.primary : Color.secondary
+    default: Color.secondary
     }
   }
 
   private var name: some View {
-    HStack(spacing: 6) {
-      if props.ticks.isEmpty {
-        RoundedRectangle(cornerRadius: 2).fill(tint).frame(width: 7, height: 7)
-      }
-      // An operation name such as `Exposures.expose` stays on one line, never hyphenated; a long one gives way in the middle, keeping its service and method ends.
-      Text(verbatim: props.name)
-        .font(props.ticks.isEmpty ? .footnote : .caption)
-        .foregroundStyle(props.ticks.isEmpty ? Color.primary : Color.secondary)
-        .lineLimit(1)
-        .truncationMode(.middle)
-        .minimumScaleFactor(0.85)
-    }
-    .padding(.leading, CGFloat(props.depth) * 8)
+    // An operation name such as `Exposures.expose` stays on one line, never hyphenated; a long one gives way in the middle, keeping its service and method ends.
+    Text(verbatim: props.name)
+      .font(props.ticks.isEmpty ? .footnote : .caption)
+      .foregroundStyle(props.ticks.isEmpty ? (failed ? Color.red : Color.primary) : Color.secondary)
+      .lineLimit(1)
+      .truncationMode(.middle)
+      .minimumScaleFactor(0.85)
+      .padding(.leading, CGFloat(props.depth) * 8)
   }
 
   private var track: some View {
@@ -87,7 +83,7 @@ struct WaterfallRowView: ExpoSwiftUI.View {
 
   var body: some View {
     let value = Text(verbatim: props.value).font(.caption).monospacedDigit()
-      .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
+      .foregroundStyle(failed ? Color.red : Color.secondary).lineLimit(1).minimumScaleFactor(0.75)
     if typeSize >= .xxLarge {
       VStack(spacing: 2) {
         HStack {

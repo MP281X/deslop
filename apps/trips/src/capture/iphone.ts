@@ -37,7 +37,7 @@ export function shareStatus(screen: TripsScreen) {
 function shareActions(screen: TripsScreen, share: QueuedShare) {
 	const drop = rowAction<never>(
 		system,
-		{disabled: false, label: share.state === 'failed' ? 'Discard' : 'Dismiss', secondary: true},
+		{disabled: false, label: share.state === 'failed' ? 'Discard' : 'Dismiss', secondary: true, symbol: 'xmark'},
 		el => screen.dropShare(el, 'buttonPress', share.id)
 	)
 	if (share.state !== 'failed') return drop
@@ -46,7 +46,7 @@ function shareActions(screen: TripsScreen, share: QueuedShare) {
 		.prop('spacing', 8)
 		.children(
 			drop,
-			rowAction<never>(system, {disabled: false, label: 'Send again'}, el =>
+			rowAction<never>(system, {disabled: false, label: 'Send again', symbol: 'arrow.clockwise'}, el =>
 				screen.retryShare(el, 'buttonPress', share.id)
 			)
 		)

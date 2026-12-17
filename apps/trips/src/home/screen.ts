@@ -1,7 +1,6 @@
-import {Array, Option, Order, Struct} from 'effect'
+import {Array, Option, Order, Schema, String, Struct} from 'effect'
 
 import {noneOf} from '@deslop/components/format'
-import {Control} from '@deslop/components/model'
 
 import type {TripsScreen} from '#app'
 
@@ -37,25 +36,25 @@ export function ticketNote(screen: TripsScreen, doc: TripDocument) {
 	return Option.liftPredicate('Unavailable offline', () => screen.local)
 }
 
-// A ticket by its name and whether it opens offline, such as `Outbound · Saved offline`.
-export function ticketLabel(screen: TripsScreen, doc: TripDocument) {
-	return Option.match(ticketNote(screen, doc), {onNone: () => doc.label, onSome: note => `${doc.label} · ${note}`})
-}
-
-export function ticketActions(screen: TripsScreen) {
-	return Array.map(screen.tickets, doc =>
-		Control.cases.Command.make({
-			disabled: screen.local && !doc.saved,
-			id: `ticket:${doc.id}`,
-			label: ticketLabel(screen, doc),
-			symbol: Option.some(doc.symbol)
-		})
-	)
-}
-
 // What Trips says with no trip yet, and in a ticket's place when none is chosen or it needs the server, on the web and the iPhone.
 export const TRIPS_WORDS = {
 	chooseTicket: 'Choose a ticket',
 	noTrips: {cause: 'Share a booking email, PDF or Wallet pass to Trips.', title: noneOf('trips')},
 	reconnect: 'Reconnect to load this ticket.'
 } as const
+
+// The trips the iPhone's tab bar shows: upcoming or past, as the web's segments name them.
+export type TripsTab = typeof TripsTab.Type
+export const TripsTab = Schema.Literals(['upcoming', 'past'])
+
+// What the search narrows the trips to: each travel day, kept whole, with a leg whose places or service hold the text, in the order given; every day while the search is empty.
+export function matchingDays(days: readonly TripDay[], query: string) {
+	const text = String.toLowerCase(String.trim(query))
+	return Array.filter(days, day =>
+		Array.some(day.legs, leg =>
+			Array.some([leg.from, leg.to, leg.fromShort, leg.toShort, leg.number], field =>
+				String.includes(String.toLowerCase(field), text)
+			)
+		)
+	)
+}

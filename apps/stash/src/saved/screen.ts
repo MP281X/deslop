@@ -1,4 +1,4 @@
-import {Array, Cause, Equal, Function, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, Cause, Equal, Function, Option, Record, Result, Schema, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -29,7 +29,6 @@ import {
 	shownNotes,
 	tagMatches,
 	tagOfRowId,
-	tagPreviews,
 	valueOf,
 	viewOf,
 	withoutRemoved
@@ -39,6 +38,7 @@ import {savedMatches} from '#home/shared.ts'
 import {NoteId} from '#notes/contract.ts'
 import type {NoteItem, TagName} from '#notes/contract.ts'
 import {libraryRow} from '#notes/screen.ts'
+import {rulesCiting} from '#rules/shared.ts'
 
 export function selected(id: string): Option.Option<Message> {
 	if (String.startsWith(id, 'save:')) {
@@ -74,6 +74,15 @@ export function shownArticle(model: Model) {
 	)
 }
 
+// The tags of the save the detail shows, whose pages say which rules it added.
+export function shownArticleTags(model: Model) {
+	return pipe(
+		shownArticle(model),
+		Option.flatMap(id => Array.findFirst(shownNotes(model), note => note.id === id)),
+		Option.map(Struct.get('tags'))
+	)
+}
+
 // An opened save shows its summary at once and its body in place when it lands; the summary is all there is only when the body will not come.
 export function reading(model: Model, now: DateTime.Utc) {
 	const id = shownArticle(model)
@@ -101,16 +110,17 @@ export function reading(model: Model, now: DateTime.Utc) {
 				body: summary === String.trim(content) ? '' : content,
 				duplicate: note.status === 'ready' && Option.contains(model.duplicate, note.id),
 				note: {...row, description: summary === String.trim(row.title) ? '' : row.description},
+				// The rules this save added on its tags' pages, each in its place there.
+				rules: rulesCiting(
+					Array.filterMap(note.tags, tag =>
+						pipe(model.rulePages, Record.get(tag), Result.fromOption(Function.constVoid))
+					),
+					note.id
+				),
 				saved: `${row.day} · ${inZone(note.createdAt, 'minute')}`,
 				summaryOnly: note.status === 'ready' && offline && Option.isNone(body),
-				// Each tag as a pill over its two newest pictures, which opens its rules and sources.
-				tags:
-					note.status === 'ready' && !offline && Option.isNone(body)
-						? []
-						: Array.map(note.tags, tag => ({
-								previews: tagPreviews(shownNotes(model), model.thumbnails, {count: 2, now, tag}),
-								tag
-							}))
+				// Its tags, each opening its rules and sources, which land with the body.
+				tags: note.status === 'ready' && !offline && Option.isNone(body) ? [] : note.tags
 			}
 		}),
 		articleMissing: missing,
@@ -152,7 +162,7 @@ export function shownTag(model: Model) {
 export function showing(model: Model, next: Model) {
 	const changed = Equal.equals(shownArticle(next), shownArticle(model))
 		? next
-		: {...next, article: AsyncResult.initial()}
+		: {...next, article: AsyncResult.initial(), rulePages: {}}
 	if (Equal.equals(shownTag(next), shownTag(model))) return changed
 	return {...changed, excerpts: {}, expanded: {}, page: AsyncResult.initial()} satisfies Model
 }

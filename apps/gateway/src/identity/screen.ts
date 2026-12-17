@@ -36,6 +36,7 @@ import {Asking, fits, isPending, peopleFields, peopleMessages, questionOf, shown
 import type {Answer, PeopleRead} from '#people/screen.ts'
 import {sessionsFields, sessionsMessages} from '#sessions/screen.ts'
 import type {SessionsRead} from '#sessions/screen.ts'
+import {usageFields, usageMessages} from '#usage/screen.ts'
 
 export type AccountRead = typeof AccountRead.Type
 export const AccountRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Option(SignedAccount)})
@@ -67,6 +68,7 @@ export const Model = Schema.Struct({
 	...keysFields,
 	...peopleFields,
 	...sessionsFields,
+	...usageFields,
 	route: GatewayRoute
 })
 
@@ -76,12 +78,14 @@ export const Message = UiSchema.TaggedEnum({
 	...keysMessages,
 	...peopleMessages,
 	...sessionsMessages,
+	...usageMessages,
 	Back: {},
 	// The list alone again, with the open item closed.
 	Close: {},
 	// A row's item opened beside its list.
 	Open: {pane: Pane},
-	Pick: {section: Schema.Option(GatewaySection)},
+	// A page chosen from the web's sidebar or the iPhone's tab bar.
+	Pick: {section: GatewaySection},
 	Route: {route: GatewayRoute}
 })
 
@@ -245,29 +249,25 @@ export function accessProblem(screen: AccessScreen) {
 	} satisfies AccessProblemOptions
 }
 
-// The home with one sidebar section open, or none for the sidebar list on folded mobile.
-function homeWith(route: Extract<GatewayRoute, {_tag: 'Home'}>, section: Option.Option<GatewaySection>) {
-	return GatewayRoute.Home({
-		search: {
-			...route.search,
-			key: Option.none<AiProvider>(),
-			person: Option.none<UserId>(),
-			section,
-			session: Option.none<SessionId>()
-		}
-	})
-}
-
-export function pickStep(model: Model, picked: Option.Option<GatewaySection>) {
+// The home with one page open and nothing open beside it; only an admin opens People.
+export function pickStep(model: Model, section: GatewaySection) {
 	const route = model.route
 	if (!isHome(route)) return Option.none()
-	return Option.match(picked, {
-		onNone: () => Option.some(navigation.issue('back', route, homeWith(route, Option.none()))),
-		onSome: section =>
-			Option.map(section === 'people' ? adminOf(model.account) : memberOf(model.account), () =>
-				navigation.issue('select', route, homeWith(route, Option.some(section)))
-			)
-	})
+	return Option.map(section === 'people' ? adminOf(model.account) : memberOf(model.account), () =>
+		navigation.issue(
+			'select',
+			route,
+			GatewayRoute.Home({
+				search: {
+					...route.search,
+					key: Option.none<AiProvider>(),
+					person: Option.none<UserId>(),
+					section: Option.some(section),
+					session: Option.none<SessionId>()
+				}
+			})
+		)
+	)
 }
 
 // Close a deep-linked person or session that disappears from live reads, back to the list it was opened from, as Close does.

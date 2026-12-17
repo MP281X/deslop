@@ -67,12 +67,19 @@ export function linksOf(search: Search) {
 	}
 }
 
-// What failed in the range, the worst first and then the latest: each failing operation once, by its latest failed trace, which opens at once with the failing span named.
-export function problemsOf(overview: Option.Option<ListOverview>, now: DateTime.Utc) {
+// Every operation of the range beside its app's name.
+function operationsOf(overview: Option.Option<ListOverview>) {
 	return pipe(
 		overview,
 		Option.match({onNone: Array.empty<ListOverview['apps'][number]>, onSome: Struct.get('apps')}),
-		Array.flatMap(app => Array.map(app.operations, operation => ({app: app.name, operation}))),
+		Array.flatMap(app => Array.map(app.operations, operation => ({app: app.name, operation})))
+	)
+}
+
+// What failed in the range, the worst first and then the latest: each failing operation once, by its latest failed trace, which opens at once with the failing span named.
+export function problemsOf(overview: Option.Option<ListOverview>, now: DateTime.Utc) {
+	return pipe(
+		operationsOf(overview),
 		Array.flatMap(found =>
 			Array.flatMap(found.operation.traces, trace =>
 				pipe(
@@ -102,5 +109,38 @@ export function problemsOf(overview: Option.Option<ListOverview>, now: DateTime.
 			state: STATE_INFO[found.operation.state],
 			trace: found.trace.id
 		}))
+	)
+}
+
+// What the Runs page's search finds: every operation of the range whose name or app holds the text, the worst first, then by app and name, each opening its runs.
+export function operationRows(overview: Option.Option<ListOverview>, query: string) {
+	const text = String.toLowerCase(String.trim(query))
+	return pipe(
+		operationsOf(overview),
+		Array.map(found => {
+			const key = OperationKey.make({app: found.app, name: found.operation.name, runtime: found.operation.runtime})
+			return {
+				app: found.app,
+				id: OperationKey.id(key),
+				key,
+				name: found.operation.name,
+				side: SIDES[found.operation.runtime],
+				state: found.operation.state
+			}
+		}),
+		Array.filter(
+			found =>
+				String.isEmpty(text) ||
+				String.includes(String.toLowerCase(found.name), text) ||
+				String.includes(String.toLowerCase(appTitle(found.app)), text)
+		),
+		Array.sort(
+			Order.combineAll<{readonly app: AppName; readonly name: string; readonly state: OperationState}>([
+				Order.mapInput(Order.Number, found => OPERATION_STATE_RANK[found.state]),
+				Order.mapInput(Order.String, found => found.app),
+				Order.mapInput(Order.String, found => found.name)
+			])
+		),
+		Array.map(found => ({...found, state: STATE_INFO[found.state]}))
 	)
 }

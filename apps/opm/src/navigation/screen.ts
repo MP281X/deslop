@@ -10,7 +10,6 @@ import {
 	Predicate,
 	Schema,
 	Stream,
-	String,
 	Struct,
 	pipe
 } from 'effect'
@@ -19,7 +18,7 @@ import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
-import {chooseRow, chooseToolbar} from '@deslop/components/model'
+import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
 import {signOutAccount} from '@deslop/runtime/client/sign-out'
@@ -39,9 +38,6 @@ import {OpmRoute, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chapterView, chaptersScreen, readingWindow, undrawnPages, windowOf} from '#reader/screen.ts'
 
-// The prefix of the row pinned to continue a chapter, which opens the chapter as its own row does.
-export const CONTINUED = 'continue:'
-
 export class Layout extends Schema.Class<Layout, {readonly brand: unique symbol}>('opm/Layout')({layout: ReaderSize}) {}
 
 export type AccountRead = typeof AccountRead.Type
@@ -58,6 +54,8 @@ export const Model = Schema.Struct({
 	implicitSeries: Schema.Option(Series).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	...nativeArtFields,
 	offline: Schema.OptionFromUndefinedOr(Schema.Boolean).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	// What the tab bar's search looks for among the series' chapters, by number or name.
+	query: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(''))),
 	reported: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty<string>()))),
 	route: OpmRoute,
 	// The last failed save the reader was told of, by its write's sequence.
@@ -86,6 +84,7 @@ export const Message = UiSchema.TaggedEnum({
 	ReaderLayout: {size: ReaderSize},
 	Route: {route: OpmRoute},
 	SaveSeen: {sequence: Schema.Natural},
+	Searched: {query: Schema.String},
 	Select: {chapter: Schema.Option(ChapterKey)}
 })
 
@@ -203,13 +202,10 @@ export function chapterParts(
 	)
 	return {
 		...chapters,
-		// The chapter a native list's selection opens, from its row or from the one pinned to continue it.
+		// The chapter a native list's selection opens.
 		chapterChosen: p.part(
 			chooseRow<Message>({
-				open: id =>
-					Option.some(
-						Message.Select({chapter: Schema.decodeUnknownOption(ChapterKey)(String.replace(id, CONTINUED, ''))})
-					)
+				open: id => Option.some(Message.Select({chapter: Schema.decodeUnknownOption(ChapterKey)(id)}))
 			})
 		),
 		choose: p.part(chooseToolbar(Step, choice => Message.Chosen({id: choice.id}))),
@@ -229,6 +225,8 @@ export function chapterParts(
 		offline: Option.isSome(model.offline),
 		// Whose library is on screen, so a split mounted in this one's place resumes a column only for the same account; none until the account is read.
 		owner: pipe(viewer, Option.map(Struct.get('id')), Option.getOrElse(Function.constant(''))),
+		// What the chapter list's search narrows it to.
+		query: model.query,
 		// The reader's edge swipe, as the shared chrome reports it: a synthesized one never starts the system's, so this goes back.
 		readerBack: p.part((el, event: string) =>
 			el.on(event, payload => (Predicate.hasProperty(payload, 'readerBack') ? Message.Chosen({id: 'back'}) : undefined))
@@ -270,17 +268,14 @@ export function chapterParts(
 				})
 			)
 		),
+		// Each edit of the tab bar's search.
+		searchInput: p.part(searchEdit(query => Message.Searched({query}))),
 		selection: selection(p, {
 			back: Message.Back(),
 			id: Option.map(Option.fromUndefinedOr(target), ChapterIdentity.format),
 			open: Predicate.isNotUndefined(target),
 			select: id => Message.Select({chapter: Schema.decodeUnknownOption(ChapterKey)(id)})
 		}),
-		seriesChosen: p.part(
-			chooseRow<Message>({
-				open: id => Option.map(Schema.decodeUnknownOption(Series)(id), series => Message.Chosen({id: series}))
-			})
-		),
 		shape: p.part((el, event: string, index: number, src: string, renderer: number, uri: string) =>
 			el.on(event, payload => {
 				if (event === 'error') {

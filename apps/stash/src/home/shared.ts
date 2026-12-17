@@ -93,3 +93,9 @@ export function savedMatches(notes: readonly NoteItem[], query: string) {
 
 // What the search field says while empty, on the web and the iPhone.
 export const SEARCH_PROMPT = 'Search or #tag'
+
+// What the tags page's search field says while empty: it finds tags by name.
+export const TAG_SEARCH_PROMPT = 'Search tags'
+
+// The home's two pages by their names, the web's sidebar groups and the iPhone's tabs.
+export const PAGES = {saves: 'Saves', tags: 'Tags'} as const

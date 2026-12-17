@@ -9,6 +9,7 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 import {checkManifests} from '#manifests.ts'
 
+import {BLUE_MESSAGE, blueColour} from '#lib/blue.ts'
 import {stylesheetFindings} from '#lib/design-scale.ts'
 
 // The design system's sheets, and its one token sheet, where every colour is declared.
@@ -171,7 +172,7 @@ function strayStylesheet(file: string, system: readonly string[]) {
 	return `${file}: a stylesheet outside the system restyles the primitives. Compose them from @deslop/components/web, and add a missing one to the system there.`
 }
 
-// Every stylesheet's sizes, weights, radii, spacing and colours sit on the design scale and the tokens, and no app has its own; a stylesheet a module writes is checked by the design-scale rule.
+// Every stylesheet's sizes, weights, radii, spacing and colours sit on the design scale and the tokens, and no app has its own; a stylesheet a module writes is checked by the design-scale rule. No stylesheet or Swift source is blue.
 const checkStyles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const system = [
@@ -183,6 +184,26 @@ const checkStyles = Effect.gen(function* () {
 			found => Option.toArray(Option.fromUndefinedOr(found.groups?.['name']))
 		)
 	]
+	// The token sheet and every Swift source write colours too, and none of them is blue.
+	const blue = yield* pipe(
+		[TOKENS, ...(yield* workspaceFiles('apps/**/*.swift', 'packages/*/ios/**/*.swift', 'tools/create/**/*.swift'))],
+		Effect.forEach(
+			Effect.fnUntraced(function* (file) {
+				if (!(yield* fs.exists(file))) return []
+				return pipe(
+					yield* fs.readFileString(file),
+					String.split('\n'),
+					Array.flatMap((line, index) =>
+						Option.isSome(String.match(String.trim(line), /^(?:\/\/|\/\*|\*)/u)) || Option.isNone(blueColour(line))
+							? []
+							: [`${file}:${Number.increment(index)}: ${BLUE_MESSAGE}`]
+					)
+				)
+			}),
+			{concurrency: 1}
+		),
+		Effect.map(Array.flatten)
+	)
 	const findings = yield* pipe(
 		yield* workspaceFiles('apps/**/*.css', 'packages/*/src/**/*.css', 'tools/create/**/*.css'),
 		Effect.forEach(
@@ -196,7 +217,8 @@ const checkStyles = Effect.gen(function* () {
 			}),
 			{concurrency: 1}
 		),
-		Effect.map(Array.flatten)
+		Effect.map(Array.flatten),
+		Effect.map(Array.appendAll(blue))
 	)
 	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
 })

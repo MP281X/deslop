@@ -146,6 +146,8 @@ export const Modifier = Schema.TaggedUnion({
 		top: optional(Schema.Finite),
 		trailing: optional(Schema.Finite)
 	},
+	// The list's style, plain and without cards. Beside the detail its rows lose their lines and the `selected` ones take a rounded fill, as the web's sidebar.
+	paneList: {selected: Schema.Array(Schema.String)},
 	pickerStyle: {style: Schema.Literals(['inline', 'segmented'])},
 	presentationDetents: {detents: Schema.Array(Schema.Literals(['medium', 'large']))},
 	// Deslop's own: the reader hides the navigation bars and the home indicator.
@@ -153,7 +155,8 @@ export const Modifier = Schema.TaggedUnion({
 	// The system's placeholder look: text and pictures drawn as grey shapes of their size, so a first read keeps the rows it will fill.
 	redacted: {reasons: Schema.Array(Schema.Literal('placeholder'))},
 	resizable: {},
-	rowAnchor: {key: Schema.String},
+	// `selects` is the selection tag the row carries, so the list's selection can fill it.
+	rowAnchor: {key: Schema.String, selects: optional(Schema.String)},
 	scrollEdgeEffectStyle: {edges: Edges, style: Schema.Literals(['hard', 'soft'])},
 	// The child of a scrolling page at its top, as the id of the shared text object holding its `id`: scrolling writes it, and setting it scrolls there. A fold keeps the same child at the top.
 	scrollPosition: {anchor: Schema.Literal('top'), id: Schema.Finite},
@@ -186,11 +189,15 @@ export const SECONDARY = Modifier.cases.foregroundStyle.make({
 })
 
 export const LIST_SURFACE = [
-	Modifier.cases.listStyle.make({style: 'plain'}),
+	Modifier.cases.paneList.make({selected: []}),
 	Modifier.cases.scrollEdgeEffectStyle.make({edges: 'vertical', style: 'soft'})
 ] as const
 
-// A list's base surface, with taller rows where a row draws its meters.
-export function listSurface(options: {readonly meterRows: boolean}) {
-	return options.meterRows ? [...LIST_SURFACE, Modifier.cases.meterRows.make({})] : LIST_SURFACE
+// A list's base surface with the rows it selects, and taller rows where a row draws its meters.
+export function listSurface(options: {readonly meterRows: boolean; readonly selected: readonly string[]}) {
+	return [
+		Modifier.cases.paneList.make({selected: options.selected}),
+		LIST_SURFACE[1],
+		...(options.meterRows ? [Modifier.cases.meterRows.make({})] : [])
+	]
 }

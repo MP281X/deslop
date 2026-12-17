@@ -12,6 +12,7 @@ import {shellProblem} from '@deslop/components/shell'
 
 import type {StashScreen} from '#app'
 
+import {PAGES, SEARCH_PROMPT, TAG_SEARCH_PROMPT} from '#home/shared.ts'
 import {article} from '#notes/iphone.ts'
 import {detail} from '#rules/iphone.ts'
 import {saved} from '#saved/iphone.ts'
@@ -28,13 +29,13 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 							? article(screen, theme)
 							: detail(screen, theme),
 					list: {
-						content: layout => saved(h, screen, theme, layout),
+						content: layout => saved(screen, theme, layout),
 						notice: screen.saved,
 						noun: 'saves',
 						place: `stash:${screen.accountGeneration}:${screen.view}`,
 						read: screen.notesRead,
-						title: screen.view === 'tags' ? 'Tags' : 'Stash',
-						toolbar: screen.toolbar
+						title: PAGES[screen.view],
+						toolbar: screen.account
 					},
 					presentation:
 						overlay(h, system, {
@@ -45,6 +46,20 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 							)
 						}) ?? accountAlert<never>(system, screen.accountSignOut),
 					retry: screen.retry,
+					// The bar's search searches the page shown: saves by their words or a #tag, tags by name.
+					search: {
+						input: screen.searchInput,
+						prompt: screen.view === 'tags' ? TAG_SEARCH_PROMPT : SEARCH_PROMPT,
+						query: screen.searchText
+					},
+					tabs: {
+						choose: screen.choosePage,
+						items: [
+							{id: 'saves', label: PAGES.saves, symbol: 'doc.text'},
+							{id: 'tags', label: PAGES.tags, symbol: 'tag'}
+						],
+						selected: screen.view
+					},
 					writes: screen.writes
 				})
 			)

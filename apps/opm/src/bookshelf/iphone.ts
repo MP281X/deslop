@@ -1,4 +1,4 @@
-import {Option, Predicate} from 'effect'
+import {Function, Option, Predicate} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
@@ -8,7 +8,6 @@ import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {splitPane} from '@deslop/components/native/split'
-import type {ColumnLayout} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
@@ -18,11 +17,11 @@ import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
-import {chapterList, placeOf, seriesList} from '#library/iphone.ts'
+import {chapterList, placeOf, seriesTabs} from '#library/iphone.ts'
 import {CHAPTERS_FAILED} from '#library/screen.ts'
 import {Reader} from '#reader/iphone.ts'
 
-// OPM's one screen: the chosen series' chapters, newest first, the one to continue pinned over them, and a chapter pushed over them, where the edge swipe goes back.
+// OPM's one screen: the chosen series' chapters, newest first, one column folded or open under the series' tabs and search, and a chapter pushed over them full-screen, where the edge swipe goes back.
 export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 	return NativeTheme<never, AtomRegistry.AtomRegistry | OpmReads>(h, theme => {
 		const ui = nativeComponents<never>(theme.scheme)
@@ -41,24 +40,21 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 						Option.map(screen.saveAlert, issue => failureAlert({...issue, dismiss: screen.saveSeen}))
 					)
 				}) ?? accountAlert<never>(system, screen.accountSignOut)
-			const chapters = {
-				content: (layout: ColumnLayout) => chapterList(screen, theme, layout),
-				notice: screen.notice,
-				place: placeOf(screen, `chapters:${screen.series}`),
-				read,
-				title: screen.chapters.empty ? 'OPM' : SERIES_NAMES[screen.series]
-			}
 			const pane = splitPane<never>(h, system, {
-				compactDetail: true,
-				detail: chapters,
+				detail: {content: Function.constUndefined, read: READY, title: ''},
 				list: {
-					content: () => seriesList(screen, theme),
-					read: READY,
-					title: 'OPM',
+					content: () => chapterList(screen, theme),
+					notice: screen.notice,
+					place: placeOf(screen, `chapters:${screen.series}`),
+					read,
+					title: screen.chapters.empty ? 'OPM' : SERIES_NAMES[screen.series],
 					toolbar: {actions: screen.profile, choose: screen.choose}
 				},
 				presentation: Predicate.isUndefined(page) ? presentation : undefined,
-				retry: screen.retry
+				retry: screen.retry,
+				search: {input: screen.searchInput, prompt: 'Chapter number or name', query: screen.query},
+				single: true,
+				tabs: seriesTabs(screen)
 			})
 			// The stack is there to push a chapter. Without one it would hold the split alone, and a cold launch on a folded Duo would draw nothing until a resize.
 			const stack = Predicate.isUndefined(page)

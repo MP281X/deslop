@@ -83,6 +83,8 @@ export const Model = Schema.Struct({
 	openingDocument: Schema.OptionFromUndefinedOr(DocumentId),
 	// Explicit Past trips disclosure state; None collapses when upcoming trips exist and opens when only past trips exist. Preserved across folds.
 	pastOpen: Schema.OptionFromUndefinedOr(Schema.Boolean),
+	// What the tab bar's search narrows the legs to, across upcoming and past trips.
+	query: Schema.String,
 	// Whether the latest attempt to reach the server got an answer.
 	reachable: Schema.Boolean,
 	// Legs whose delete is on its way: they leave the board as it is confirmed and come back only if the write fails.
@@ -128,6 +130,7 @@ export const Message = UiSchema.TaggedEnum({
 	RetryShare: {id: ShareId},
 	Route: {route: TripsRoute},
 	SavedDocuments: {ids: Schema.Array(DocumentId)},
+	Searched: {query: Schema.String},
 	Select: {document: Schema.Option(DocumentId), id: FlightId},
 	Shares: {settled: SettledShares},
 	ShowList: {},
@@ -265,7 +268,12 @@ export const update = {
 			)
 		),
 	ClosedDialog: $ => $.evolve({dialog: Option.none()}),
-	ClosedTicket: $ => $.evolve({document: Option.none()}),
+	// Back from the document to its leg; one the Live Activity opened leaves its link too.
+	ClosedTicket: $ => {
+		const closed = $.evolve({document: Option.none()})
+		if (!TripsRoute.isAnyOf(['Day', 'Leg'])($.model.route) || Option.isNone($.model.route.search.ticket)) return closed
+		return closed.run(Command.asNoop(Router.patchSearch(TripsRoute, $.model.route, {ticket: Option.none()})))
+	},
 	// The leg leaves the board as the delete is confirmed; an open leg closes with it.
 	ConfirmedDelete: ($, message) => {
 		if (!AsyncResult.isSuccess($.model.board)) return $.model
@@ -380,6 +388,7 @@ export const update = {
 			message.route
 		),
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
+	Searched: ($, message) => $.evolve({query: message.query}),
 	Select: ($, message) => {
 		const selected = $.evolve({document: message.document})
 		const step =

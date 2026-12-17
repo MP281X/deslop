@@ -134,7 +134,7 @@ export function peopleView(
 	options: {readonly asking: Option.Option<UserId>}
 ) {
 	if (Array.isReadonlyArrayEmpty(people)) return Empty(h, {symbol: 'person.crop.circle', title: noneYetOf('people')})
-	// Requests apart from members, in the order read.
+	// The sign-ins waiting apart from members, in the order read.
 	const [waiting, members] = Array.partition(
 		people,
 		Filter.fromPredicate((entry: PersonEntry) => entry[0].waiting)

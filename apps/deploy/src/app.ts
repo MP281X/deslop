@@ -3,7 +3,7 @@ import {Array, Equal, Option, Predicate, Record, Schema, Stream, Tuple, pipe} fr
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 
-import {chooseRow, chooseToolbar} from '@deslop/components/model'
+import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
 import {missingSelectionMotion} from '@deslop/components/navigation'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -16,7 +16,7 @@ import {listRoute, routeDepth, selectRoute} from './app-detail/screen.ts'
 import {DeployReads, DeployRoute, Page, appOf, isDetail} from './reads.ts'
 import {Model, Message, missingApp, pageOf, pageSearch, screenOf, selectHistory} from './workspace/screen.ts'
 
-import {type Metric, inventoryHistory, nextSort, toggleRoot} from '#home/screen.ts'
+import {type Metric, SortChoice, inventoryHistory, nextSort, sortBy, toggleRoot} from '#home/screen.ts'
 import {type AppId, ItemId} from '#inventory/contract.ts'
 import {rowsOf, workloadPage} from '#inventory/screen.ts'
 import {historyApp, itemOwner} from '#inventory/shared.ts'
@@ -129,6 +129,7 @@ const Screen = Component.define({
 		inventory: AsyncResult.initial(),
 		metrics: AsyncResult.initial(),
 		processDays: AsyncResult.initial(),
+		query: '',
 		route: $.props.route,
 		signOutAccount: Option.none(),
 		sort: Option.none(),
@@ -144,6 +145,8 @@ const Screen = Component.define({
 		expanded: model.expanded,
 		openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
 		order: p.part((el, event: string, metric: Metric) => el.on(event, Message.Sort({metric}))),
+		// The bar's search: each edit's text, as Swift sends it.
+		search: p.part(searchEdit(value => Message.SearchText({value}))),
 		selection: selection(p, {
 			back: Message.Back(),
 			id: appOf(model.route),
@@ -153,6 +156,7 @@ const Screen = Component.define({
 		showPage: p.part((el, event: string, page: Page) => el.on(event, Message.ShowPage({page}))),
 		signOutAccount: model.signOutAccount,
 		sort: model.sort,
+		sortBy: p.part(chooseToolbar(SortChoice, choice => Message.SortBy({choice: choice.id}))),
 		toggleRoot: p.part((el, event: string, id: string) => el.on(event, Message.ToggleRoot({key: id}))),
 		// Exposures keeps only the selected app's subscription alive.
 		track: (id: AppId) =>
@@ -218,6 +222,7 @@ const Screen = Component.define({
 			if (fade === false || Predicate.isUndefined(fade)) return next
 			return next.viewTransition([fade])
 		},
+		SearchText: ($, message) => $.evolve({query: message.value}),
 		Select: ($, message) => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
 			return $.run(
@@ -238,6 +243,7 @@ const Screen = Component.define({
 			)
 		},
 		Sort: ($, message) => $.evolve({sort: nextSort($.model.sort, message.metric)}),
+		SortBy: ($, message) => $.evolve({sort: sortBy($.model.sort, message.choice)}),
 		Starts: ($, message) => $.evolve({starts: message.result}),
 		ToggleRoot: ($, message) => $.evolve({expanded: toggleRoot($.model.expanded, message.key)}),
 		Tracks: ($, message) => $.evolve({tracks: {...$.model.tracks, [message.id]: message.result}})

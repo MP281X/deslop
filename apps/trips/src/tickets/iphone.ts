@@ -12,7 +12,7 @@ import {OPENING_TICKET, Preview} from './view.ts'
 import {ticketNote, TRIPS_WORDS} from '#home/screen.ts'
 import type {TripDocument} from '#itinerary/screen.ts'
 
-const WALLET = 'application/vnd.apple.pkpass'
+export const WALLET = 'application/vnd.apple.pkpass'
 
 const ticketView = packageView<{label: string; uri: string}>('TripsTicketView', {}, 'TripsTicket')
 
@@ -33,13 +33,13 @@ function ticketRow(screen: TripsScreen, theme: Theme, doc: TripDocument) {
 	)
 }
 
-export function ticketRows(screen: TripsScreen, theme: Theme) {
-	return Array.map(screen.tickets, doc => ticketRow(screen, theme, doc))
+export function ticketRows(screen: TripsScreen, theme: Theme, documents: readonly TripDocument[]) {
+	return Array.map(documents, doc => ticketRow(screen, theme, doc))
 }
 
 export function ticketContent(screen: TripsScreen, theme: Theme) {
 	return Option.match(screen.ticket, {
-		onNone: () => list<never>(system, {key: 'tickets', rows: ticketRows(screen, theme)}),
+		onNone: () => list<never>(system, {key: 'tickets', rows: ticketRows(screen, theme, screen.tickets)}),
 		onSome: ticket => {
 			if (screen.local && !ticket.saved) {
 				return unavailable<never>(system, {

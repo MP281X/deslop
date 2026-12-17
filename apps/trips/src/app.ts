@@ -4,7 +4,7 @@ import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 import type {Component, View} from 'effect/ui'
 
-import {accountMenu, chooseRow, signOutChoice} from '@deslop/components/model'
+import {accountMenu, chooseRow, chooseToolbar, searchEdit, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
@@ -25,7 +25,7 @@ import {DocumentId, FlightId} from '#flights/contract.ts'
 import {notCurrent, shownBoard} from '#flights/screen.ts'
 import type {ShareId} from '#flights/screen.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
-import {ticketOf} from '#home/screen.ts'
+import {TripsTab, ticketOf} from '#home/screen.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {gateCutover} from '#tracking/screen.ts'
@@ -58,6 +58,7 @@ const Screen = definition.make({
 		expandedStops: [],
 		openingDocument: Option.none(),
 		pastOpen: Option.none(),
+		query: '',
 		reachable: true,
 		removing: [],
 		renumbered: [],
@@ -98,7 +99,11 @@ const Screen = definition.make({
 		const board = Option.map(selected, day => tripDetail(day, now))
 		const defaultId = Option.flatMap(listed, Struct.get('focus'))
 		const tickets = pipe(listed, Option.map(Struct.get('documents')), Option.getOrElse(Array.empty))
-		const ticket = ticketOf(tickets, model.document)
+		// A document chosen on the leg's page, or the one the Live Activity's tap opens: the leg's first that is not a Wallet pass.
+		const linked = TripsRoute.isAnyOf(['Day', 'Leg'])(model.route) && Option.isSome(model.route.search.ticket)
+		const ticket = Option.orElse(ticketOf(tickets, model.document), () =>
+			Array.findFirst(tickets, doc => linked && doc.mime !== 'application/vnd.apple.pkpass')
+		)
 		const previewId = pipe(
 			ticket,
 			Option.filter(
@@ -178,11 +183,15 @@ const Screen = definition.make({
 			pastOpen,
 			pending,
 			previewId,
+			// What the tab bar's search narrows the legs to.
+			query: model.query,
 			// A route the page does not answer comes before whatever failed to load.
 			reads: notFound ? Array.empty<AsyncResult.AsyncResult<unknown, unknown>>() : [model.account, model.board],
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
 			retryShare: p.part((el, event: string, shareId: ShareId) => el.on(event, Message.RetryShare({id: shareId}))),
 			routeMissing: notFound,
+			// Each edit of the tab bar's search.
+			searchInput: p.part(searchEdit(query => Message.Searched({query}))),
 			selection: selection(p, {
 				back: Message.Back(),
 				id: TripsRoute.isAnyOf(['NotFound'])(model.route)
@@ -213,10 +222,12 @@ const Screen = definition.make({
 			stale: read.stale,
 			ticket,
 			// A ticket was chosen on the leg's page, so the iPhone shows it in the page's place.
-			ticketChosen: Option.isSome(model.document),
+			ticketChosen: Option.isSome(model.document) || (linked && Option.isSome(ticket)),
 			tickets,
 			togglePast: p.part((el, event: string) => el.on(event, Message.TogglePast({open: !pastOpen}))),
 			toggleStops: p.part((el, event: string, flightId: FlightId) => el.on(event, Message.ToggleStops({id: flightId}))),
+			// Upcoming or past trips, chosen in the iPhone's tab bar by its id.
+			tripsTab: p.part(chooseToolbar(TripsTab, input => Message.TogglePast({open: input.id === 'past'}))),
 			writes: model.writes
 		}
 	},

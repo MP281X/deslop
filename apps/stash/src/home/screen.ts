@@ -22,7 +22,7 @@ import {RpcClientError} from 'effect/rpc'
 import {Command, UiSchema} from 'effect/ui'
 import type {Component} from 'effect/ui'
 
-import {ageOf, dayOf, inZone} from '@deslop/components/format'
+import {ageOf, countOf, dayOf, inZone} from '@deslop/components/format'
 import {focusTarget} from '@deslop/components/keys'
 import {executableMark} from '@deslop/components/marks'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
@@ -105,6 +105,8 @@ export const Model = Schema.Struct({
 	refused: Schema.Array(Refused),
 	returned: Schema.Option(NoteId),
 	route: StashRoute,
+	// The pages of the opened save's tags as last read, so it lists the rules it added.
+	rulePages: Schema.Record(TagName, Page),
 	savedSignOut: Schema.Boolean,
 	search: Schema.Struct({result: ReadNotes, revision: Schema.Int, text: Schema.String}),
 	tags: ReadTags,
@@ -141,6 +143,7 @@ export const Message = UiSchema.TaggedEnum({
 	Refused: {refused: Schema.Option(Schema.Array(Refused))},
 	RetryPictures: {},
 	Route: {route: StashRoute},
+	RulePage: {result: Model.fields.page, tag: TagName},
 	Run: {action: Action},
 	SavedSignOut: {value: Schema.Boolean},
 	Search: {result: Model.fields.notes, revision: Schema.Int},
@@ -179,6 +182,7 @@ export function initialModel(route: StashRoute): Model {
 		refused: [],
 		returned: Option.none(),
 		route,
+		rulePages: {},
 		savedSignOut: false,
 		// A reload or a link keeps the search its address carries.
 		search: {result: AsyncResult.initial(), revision: 0, text: Option.getOrElse(queryOf(route), Function.constant(''))},
@@ -448,11 +452,41 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		link,
 		mark,
 		picture,
+		// The save's own pictures a list stacks, the first and the next two read with it, else its cover.
+		// What the line under the title says of its pictures when it has several, as "3 pictures".
+		pictureCount: note.pictures > 1 ? countOf(note.pictures, 'picture', 'pictures') : '',
+		// The save's own pictures a list stacks: the first and the next two of its read, which share its revision and follow it by position; else its cover.
+		pictures: Option.match(picture, {
+			onNone: () => Option.toArray(cover),
+			onSome: first =>
+				pipe(
+					first,
+					String.match(/^(?<path>.*\/pictures\/)(?<at>\d{1,4})(?<revision>\?v=\.read-[a-zA-Z0-9]+)?$/u),
+					Option.match({
+						onNone: () => [first],
+						onSome: parts => {
+							const position = Option.getOrElse(Number.parse(parts.groups?.['at'] ?? ''), Function.constant(0))
+							return Array.map(
+								Array.range(position, Number.min(position + 2, Number.decrement(note.pictures))),
+								at => `${parts.groups?.['path'] ?? ''}${at}${parts.groups?.['revision'] ?? ''}`
+							)
+						}
+					})
+				)
+		}),
 		title:
 			photo && note.status !== 'ready'
 				? `Photo · ${day} ${inZone(note.createdAt, 'second')}`
 				: Option.getOrElse(caption(note.title), () => (Option.isSome(link) ? 'Saved link' : mark.label))
 	}
+}
+
+// A row's pictures to stack, at most three: its own that drew or wait to, else its cover while it has one.
+export function stackedPictures(thumbnails: Model['thumbnails'], note: ReturnType<typeof noteRow>) {
+	const own = Array.filter(note.pictures, key => thumbnails[key] !== 'failed')
+	return Array.isReadonlyArrayNonEmpty(own)
+		? own
+		: Array.filter(Option.toArray(note.cover), key => thumbnails[key] !== 'failed')
 }
 
 // On a failed document picture, try the independently kept original cover before the source mark.

@@ -48,7 +48,6 @@ export function coverOf(model: {library: Library}, id: ChapterKey) {
 export const emptyLibrary = Library.make({adjacent: HashMap.empty(), entries: HashMap.empty(), manga: [], webcomic: []})
 
 // What the chapters' pane and reader say, as the web says them.
-export const CONTINUE_READING = 'Continue reading'
 export const CHAPTERS_FAILED = 'Couldn’t load chapters'
 export const NO_CHAPTERS = noneYetOf('chapters')
 export function loadingChapter(number: number) {
@@ -163,9 +162,13 @@ export function resumeOf(rows: readonly ChapterRow[]) {
 	)
 }
 
-// The chapter a launch offers to pick up, pinned over the series' list: the one part read, else the next new one; none once every chapter is read.
-export function continued(rows: readonly ChapterRow[]) {
-	return Option.filter(resumeOf(rows), row => row.state === 'reading' || row.state === 'new')
+// The chapters a search names: by number, as `214` or `Chapter 214`, or by a word of their name; every chapter for an empty search.
+export function matchingChapters(rows: readonly ChapterRow[], query: string) {
+	const words = String.toLowerCase(String.trim(query))
+	if (String.isEmpty(words)) return rows
+	return Array.filter(rows, row =>
+		Array.some([row.data.title, row.name, row.number], text => String.includes(String.toLowerCase(text), words))
+	)
 }
 
 // The series to pick up first: the first with a chapter part read, else the first listed.

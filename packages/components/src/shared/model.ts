@@ -22,6 +22,8 @@ export type ButtonOptions = {
 	disabled?: boolean | undefined
 	label: string
 	press: Press
+	// Drawn before the word on both platforms: no action shows a word alone.
+	symbol: SymbolName
 }
 
 // A key a constructor may leave out, absent unless given.
@@ -231,7 +233,14 @@ export function accountMenu(options: {
 				id: 'profile',
 				items: [
 					...(Predicate.isString(signedIn)
-						? [Control.cases.Command.make({disabled: true, id: 'account', label: accountLabel(signedIn)})]
+						? [
+								Control.cases.Command.make({
+									disabled: true,
+									id: 'account',
+									label: accountLabel(signedIn),
+									symbol: Option.some('person.crop.circle')
+								})
+							]
 						: []),
 					Control.cases.Command.make({
 						disabled: options.pending,
@@ -272,6 +281,18 @@ export function chooseToolbar<M, Id>(
 				identify(payload),
 				Option.flatMap(Schema.decodeOption(id)),
 				Option.map(chosen => message({id: chosen})),
+				Option.getOrUndefined
+			)
+		)
+}
+
+// Each edit of the tab bar's search as the screen's message, made from the text the field holds.
+export function searchEdit<M>(message: (text: string) => NoInfer<M>) {
+	return (el: View.ContainerBuilder<M>, event: string) =>
+		el.on(event, payload =>
+			pipe(
+				Schema.decodeUnknownOption(Schema.Struct({value: Schema.String}))(payload),
+				Option.map(edit => message(edit.value)),
 				Option.getOrUndefined
 			)
 		)

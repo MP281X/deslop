@@ -1,9 +1,9 @@
-import {Array, Function, HashSet, Option, Record, String, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, Number, Option, Record, Result, String, Struct, pipe} from 'effect'
 
 import {noneYetOf} from '@deslop/components/format'
 
 import {Lesson, Rule} from '#notes/contract.ts'
-import type {RuleChangeKind} from '#notes/contract.ts'
+import type {NoteId, Page, RuleChangeKind} from '#notes/contract.ts'
 
 const KINDS = {added: 'added', changed: 'changed', removed: 'removed'} as const satisfies Record<string, RuleChangeKind>
 
@@ -53,6 +53,26 @@ export function citingLive(rules: readonly Rule[], live: HashSet.HashSet<string>
 		Rule.citing(
 			rule,
 			Array.filter(rule.notes, id => HashSet.has(live, id))
+		)
+	)
+}
+
+// What an opened save heads the rules it added with, on the web and the iPhone.
+export const ADDED_RULES = 'Rules it added'
+
+// The rules a note added: each rule of the pages given that cites it, with its place among its page's rules, as "2 of 14", in the pages' order.
+export function rulesCiting(pages: readonly Page[], id: NoteId) {
+	return Array.flatMap(pages, page =>
+		Array.filterMap(page.rules, (rule, index) =>
+			Array.contains(rule.notes, id)
+				? Result.succeed({
+						heading: rule.heading,
+						key: `${page.tag}:${index}`,
+						place: `${Number.increment(index)} of ${page.rules.length}`,
+						rule: rule.rule,
+						tag: page.tag
+					})
+				: Result.failVoid
 		)
 	)
 }

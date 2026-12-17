@@ -30,7 +30,7 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {
 	GatewayReads,
 	GatewayRoute,
-	type GatewaySection,
+	GatewaySection,
 	EndSession,
 	ReplaceKey,
 	StartSignIn,
@@ -52,9 +52,7 @@ import {
 	homeOf,
 	openRoute,
 	openPane,
-	sectionFromId,
-	sectionOfRoute,
-	selectedSection
+	sectionOfRoute
 } from '#home/screen.ts'
 import {
 	Message,
@@ -93,6 +91,7 @@ import {
 } from '#people/screen.ts'
 import type {PersonRow} from '#people/screen.ts'
 import {endable, endingOf, isListed} from '#sessions/screen.ts'
+import {usageShown} from '#usage/screen.ts'
 
 function readKeyEntry(text: Parameters<ToolbarOptions['choose']>[2], message: (entry: KeyEntryDraft) => Message) {
 	return (payload: unknown) => Option.getOrUndefined(Option.map(text(payload), value => message(Redacted.make(value))))
@@ -138,6 +137,7 @@ const Screen = Component.define({
 		route: $.props.route,
 		sessions: AsyncResult.initial(),
 		signInError: Option.none(),
+		usage: AsyncResult.initial(),
 		writes: Writes.make({count: 0, feedback: 'success'})
 	}),
 	parts: (p, model) => {
@@ -153,7 +153,6 @@ const Screen = Component.define({
 		)
 		const ending = endingOf(model.ending, model.sessions, p.props.now)
 		const activeSection = sectionOfRoute(model.route, {admin: isAdmin})
-		const chosenSection = selectedSection(model.route, {admin: isAdmin})
 		const answered = {
 			account: pipe(viewer, Option.filter(Struct.get('signOut')), Option.map(Struct.get('name'))),
 			answering: pipe(model.admission, Option.filter(Struct.get('pending')), Option.map(Struct.get('id'))),
@@ -162,25 +161,9 @@ const Screen = Component.define({
 			choose,
 			close: p.part((el, event: string) => el.on(event, Message.Close())),
 			directory: {
-				back: p.part((el, event: string) => el.on(event, Message.Pick({section: Option.none()}))),
-				chosen: p.part(
-					chooseRow<Message>({
-						back: Message.Pick({section: Option.none()}),
-						// A waiting sign-in on the home opens People, where the person is listed.
-						open: id =>
-							Option.some(
-								Message.Pick({
-									section: Option.orElse(sectionFromId(id), () =>
-										Option.liftPredicate('people' as const, () => String.startsWith(id, 'person:'))
-									)
-								})
-							)
-					})
-				),
-				open: p.part((el, event: string, section: GatewaySection) =>
-					el.on(event, Message.Pick({section: Option.some(section)}))
-				),
-				selected: chosenSection
+				// A page chosen in the web's sidebar, and in the iPhone's tab bar by its id.
+				open: p.part((el, event: string, section: GatewaySection) => el.on(event, Message.Pick({section}))),
+				tab: p.part(chooseToolbar(GatewaySection, choice => Message.Pick({section: choice.id})))
 			},
 			endSession: p.part((el, event: string, id: SessionId) => el.on(event, Message.EndSession({id}))),
 			endingCancel: p.part((el, event: string) => el.on(event, Message.CancelEndSession())),
@@ -233,6 +216,7 @@ const Screen = Component.define({
 						)
 				})
 			),
+			usage: usageShown(model.usage),
 			writes: model.writes
 		} as const
 		const route = model.route
@@ -321,6 +305,19 @@ const Screen = Component.define({
 					),
 					Option.getOrUndefined
 				),
+			sectionOfRoute($.model.route, {admin: false}) === 'usage' &&
+				pipe(
+					member,
+					Option.map(found =>
+						Subscription.make('usage', found.id, id =>
+							observeRead(
+								GatewayReads.useSync(reads => reads.usage(id)),
+								result => Message.Usage({result, viewer: id})
+							)
+						)
+					),
+					Option.getOrUndefined
+				),
 			home &&
 				Option.isSome(activitySession($.model)) &&
 				!isSavedRead($.model.account) &&
@@ -378,7 +375,8 @@ const Screen = Component.define({
 				replacing: Option.none(),
 				requests: AsyncResult.initial(),
 				sessions: sameSessionOwner(previous, next) ? $.model.sessions : AsyncResult.initial(),
-				signInError: Option.none()
+				signInError: Option.none(),
+				usage: sameSessionOwner(previous, next) ? $.model.usage : AsyncResult.initial()
 			}).run(...returning, ...refresh)
 		},
 		Admission: ($, message) => {
@@ -639,6 +637,10 @@ const Screen = Component.define({
 				expanded: Option.none(),
 				requests: Option.isSome(activitySession(collapsed)) ? $.model.requests : AsyncResult.initial()
 			})
+		},
+		Usage: ($, message) => {
+			if (!isMember($.model.account, message.viewer)) return $.model
+			return $.evolve({usage: message.result})
 		}
 	}
 })

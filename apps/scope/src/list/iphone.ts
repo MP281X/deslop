@@ -1,7 +1,6 @@
 import {Array, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
-import type {PhoneHost} from '@deslop/components/native/grouped'
 import {linkRow, list, opensMark, row, section, shownRow, stateMark} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
 import {listMessage, loadingSection} from '@deslop/components/native/states'
@@ -18,7 +17,7 @@ import {appTile} from '#activity/iphone.ts'
 import {STATE_INFO, ALL_APPS, appTitle} from '#activity/shared.ts'
 import {metricRows, failingName} from '#metrics/screen.ts'
 import type {MetricRow} from '#metrics/screen.ts'
-import {MODES, PLACEHOLDERS, SEARCH_WORDS} from '#search/screen.ts'
+import {SEARCH_WORDS} from '#search/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
 
@@ -136,6 +135,31 @@ function chipOf(state: {readonly label: string; readonly tone: Tone}) {
 	return state.tone === 'healthy' || state.tone === 'inactive' ? undefined : {label: state.label, state: state.tone}
 }
 
+// What the Runs page's search found: each operation by name, its app and side under it, a chip only on one that needs a look; a row opens its runs.
+function operationResults(screen: ScopeScreen, theme: Theme, query: string) {
+	if (screen.problemsLoading) return [loadingSection<never>(system, 'operations')]
+	const found = screen.operationsFor(query)
+	if (Array.isReadonlyArrayEmpty(found)) {
+		return [listMessage<never>(system, {symbol: 'magnifyingglass', title: SEARCH_WORDS.noOperationsFor(query)})]
+	}
+	return [
+		section<never>(
+			system,
+			'operations',
+			'',
+			Array.map(found, item =>
+				row<never>(system, theme, {
+					chip: chipOf(item.state),
+					id: item.id,
+					mark: appTile(system, theme.scheme, item.app),
+					name: item.name,
+					subtitle: pipe([appTitle(item.app), item.side], Array.filter(String.isNonEmpty), Array.join(' · '))
+				})
+			)
+		)
+	]
+}
+
 // The home leads with what failed, so a failing trace opens in one tap and its failing span in a second; then every app, a chip only on one that needs a look. It holds placeholders until both the hour and the range are read, so nothing moves when they land.
 function homeRows(screen: ScopeScreen, theme: Theme, options: {readonly shownOnly: boolean}) {
 	// Beside a trace, the app's operations: each name on one line, the minute it last ran, and a square only on one that needs a look.
@@ -204,8 +228,8 @@ function homeRows(screen: ScopeScreen, theme: Theme, options: {readonly shownOnl
 	]
 }
 
-// Keep one list and its search binding across modes and reads.
-export function home(h: PhoneHost, screen: ScopeScreen, theme: Theme, filter: BrowserParts, layout: ColumnLayout) {
+// One list across pages and reads, so the bar's search keeps the keyboard while rows land.
+export function home(screen: ScopeScreen, theme: Theme, filter: BrowserParts, layout: ColumnLayout) {
 	// A trace opened from the failures keeps its row selected beside it; beside an app's operations the operation stays selected.
 	const chosen = pipe(
 		screen.route.search.trace,
@@ -214,26 +238,15 @@ export function home(h: PhoneHost, screen: ScopeScreen, theme: Theme, filter: Br
 		Option.map(Struct.get('id')),
 		Option.orElse(() => screen.selection.id)
 	)
+	const query = String.trim(filter.value)
 	const id = shownItem<string>({beside: layout.beside, chosen, opensOn: Option.fromUndefinedOr(screen.defaultId)})
 	const rows = {
 		logs: () => logResults(screen, theme, filter),
 		metrics: () => metricResults(screen, theme, filter),
-		operations: () => homeRows(screen, theme, {shownOnly: Option.isNone(chosen) && Option.contains(id, 'overview')})
+		operations: () =>
+			String.isEmpty(query)
+				? homeRows(screen, theme, {shownOnly: Option.isNone(chosen) && Option.contains(id, 'overview')})
+				: operationResults(screen, theme, query)
 	}
-	return list<never>(system, {
-		key: 'home',
-		rows: rows[filter.mode](),
-		// The logs and metrics search in place; the home has no search of its own.
-		search:
-			filter.mode === 'operations'
-				? undefined
-				: {
-						host: h,
-						input: filter.input,
-						prompt: PLACEHOLDERS[filter.mode],
-						query: filter.value,
-						scopes: {choose: filter.chooseMode, options: MODES, selected: filter.mode}
-					},
-		selection: {id, select: screen.chosen}
-	})
+	return list<never>(system, {key: 'home', rows: rows[filter.mode](), selection: {id, select: screen.chosen}})
 }

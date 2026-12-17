@@ -42,7 +42,7 @@ function runs(h: WebHost, screen: ScopeScreen, heading: Option.Option.Value<Scop
 	} satisfies PaneOptions<never>
 }
 
-// A trace: its root span's name and app, its spans on one clock with a page turn where it has several, then its logs.
+// A trace: its root operation, then its service, duration and how it ended, its spans on one clock with a page turn where it has several, then its logs.
 function tracePage(h: WebHost, screen: ScopeScreen) {
 	const found = screen.detail
 	if (found.state !== 'ready') return {content: Function.constUndefined, read: screen.detailRead, title: 'Trace'}
@@ -69,8 +69,8 @@ function tracePage(h: WebHost, screen: ScopeScreen) {
 		],
 		lead: Predicate.isUndefined(root) ? undefined : appMark(h, appName(root.service)),
 		read: screen.detailRead,
-		subtitle: found.pages > 1 ? `${found.count} · page ${page} of ${found.pages}` : found.count,
-		title: root?.name ?? 'Trace'
+		subtitle: found.pages > 1 ? `${found.heading.subtitle} · page ${page} of ${found.pages}` : found.heading.subtitle,
+		title: found.heading.title
 	} satisfies PaneOptions<never>
 }
 

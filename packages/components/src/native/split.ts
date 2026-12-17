@@ -1,20 +1,19 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {Beside} from './beside.ts'
-import {command} from './commands.ts'
 import {Modifier, SECONDARY} from './modifiers.ts'
 import type {WriteFeedback} from './modifiers.ts'
 import {signOutOf, withProfile, withoutAccount} from './navigation.ts'
 import type {Leaf} from './pane.ts'
 import {loadingView, unavailable} from './states.ts'
-import {packageView} from './swift-ui.ts'
+import {neutralTint, packageView} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
 
 import {checkedActions} from '#src/shared/model.ts'
-import type {MenuItem, Press, ToolbarOptions} from '#src/shared/model.ts'
+import type {Press, SFSymbol, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead} from '#src/shared/panes.ts'
 
 export type ColumnLayout = {readonly beside: boolean}
@@ -23,10 +22,10 @@ export type ColumnLayout = {readonly beside: boolean}
 export type ColumnOptions<M> = {
 	// An extra toolbar item, such as a ticket or the status of an import.
 	readonly accessory?: Leaf<M> | undefined
+	// Something opened in the column's place, such as a leg's document: its leading glass button goes back to what the column showed, named by it, in place of the system's Back.
+	readonly back?: {readonly label: string; readonly press: Press} | undefined
 	// The column's rows, told whether the detail stands beside the list, so the list can select the item the detail shows.
 	readonly content: (layout: ColumnLayout) => Leaf<M>
-	// A detail titled large, as a list is, when its title names all its rows, such as a series over its chapters.
-	readonly large?: boolean | undefined
 	// What the column lists, such as `notes`: a failed read is then titled “Couldn’t load notes”, its problem the cause under it. Without one, the problem is the title.
 	readonly notice?: string | undefined
 	readonly noun?: string | undefined
@@ -37,8 +36,8 @@ export type ColumnOptions<M> = {
 	readonly subtitle?: string | undefined
 	// A list that counts its rows under its large title keeps that line while its first read loads, so the title does not grow when the count lands.
 	readonly subtitled?: boolean | undefined
+	// The column's name, large over its rows folded and open; a detail's names what it shows, such as a leg's route. Empty, the column has no title.
 	readonly title: string
-	readonly titleMenu?: {readonly choose: ToolbarOptions['choose']; readonly items: readonly MenuItem[]} | undefined
 	readonly toolbar?: ToolbarOptions | undefined
 	// What the column draws while its read loads, when it has more than rows to wait for: its search, static rows and what it already holds, with progress only where data is still on its way. The same list as its content, so search keeps the keyboard when the read lands.
 	readonly waiting?: ((layout: ColumnLayout) => Leaf<M>) | undefined
@@ -56,7 +55,12 @@ export const ToolbarPlacement = Schema.Literals([
 ])
 
 // A column's props as Swift reads them: its title and whether the title is large.
-type PaneColumnEncoded = {readonly large: boolean; readonly notice: string; readonly title: string}
+type PaneColumnEncoded = {
+	readonly hidesBack: boolean
+	readonly large: boolean
+	readonly notice: string
+	readonly title: string
+}
 type PaneToolbarItemEncoded = {readonly placement: ToolbarPlacement; readonly prominent: boolean}
 
 // A column in Swift: its content under its title and toolbar items, built the same way whatever they are, so a fold, a rotation or an action arriving never rebuilds the list under it.
@@ -79,9 +83,7 @@ function column<M>(
 	pane: ColumnOptions<M>,
 	place: {
 		readonly beside: boolean
-		readonly compactMenu?: boolean | undefined
 		readonly extra?: Option.Option<ToolbarOptions> | undefined
-		readonly large: boolean
 		readonly profile: Option.Option<Leaf<M>>
 		readonly retry: Press
 	}
@@ -100,11 +102,11 @@ function column<M>(
 	})
 	const toolbar = withoutAccount(Option.fromUndefinedOr(pane.toolbar))
 	const extra = place.extra ?? Option.none()
+	const large = String.isNonEmpty(pane.title)
 	const heading = pipe(
 		Option.fromUndefinedOr(pane.subtitle),
 		Option.orElse(() => Option.liftPredicate(' ', () => pane.subtitled === true && PaneRead.is('Loading')(pane.read))),
-		Option.orElse(() => Option.liftPredicate('', () => place.beside)),
-		Option.filter(() => Predicate.isUndefined(pane.titleMenu))
+		Option.filter(line => large && String.isNonEmpty(line))
 	)
 	const accessory = Option.liftPredicate(
 		pane.accessory,
@@ -113,75 +115,38 @@ function column<M>(
 	return paneColumn<M>()
 		.prop('title', pane.title)
 		.prop('notice', pane.notice ?? '')
-		.prop('large', place.large && Predicate.isUndefined(pane.titleMenu))
+		.prop('large', large)
+		.prop('hidesBack', Predicate.isNotUndefined(pane.back))
 		.children(
 			// SwiftUI needs a view to host the rail even before a detail is selected.
 			Predicate.isNullish(content) || content === false ? ui.Spacer<M>() : content,
 			...Option.toArray(
-				Option.map(heading, line => {
-					// The system's navigationSubtitle ignores the text colour. Both placements use the same legible ink.
-					const caption = ui
-						.Text<M>()
-						.prop('text', line)
-						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-							SECONDARY,
-							Modifier.cases.lineLimit.make({limit: 1})
-						])
-					if (place.large) {
-						return toolbarItem<M>('subtitle', {placement: 'largeSubtitle', prominent: false}).children(caption)
-					}
-					return toolbarItem<M>('principal', {placement: 'principal', prominent: false}).children(
+				Option.map(heading, line =>
+					// Under the large title, leading as the title is. The system's navigationSubtitle would also draw it centred in the collapsed bar.
+					toolbarItem<M>('subtitle', {placement: 'largeSubtitle', prominent: false}).children(
 						ui
-							.Column<M>()
-							.prop('spacing', 0)
-							.children(
-								ui
-									.Text<M>()
-									.prop('text', pane.title)
-									.prop('modifiers', [
-										Modifier.cases.font.make({textStyle: Option.some('title3'), weight: Option.some('semibold')}),
-										Modifier.cases.minimumScaleFactor.make({factor: 0.83}),
-										Modifier.cases.lineLimit.make({limit: 1})
-									]),
-								String.isNonEmpty(line) && caption
-							)
+							.Text<M>()
+							.prop('text', line)
+							.prop('modifiers', [
+								Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+								SECONDARY,
+								Modifier.cases.lineLimit.make({limit: 1}),
+								Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
+							])
 					)
-				})
+				)
 			),
 			...Option.toArray(
-				Option.map(Option.fromUndefinedOr(pane.titleMenu), menu =>
-					toolbarItem<M>('title-menu', {
-						placement: place.compactMenu === true ? 'compactPrincipal' : 'principal',
-						prominent: true
-					}).children(
-						ui
-							.Menu<M>()
-							.prop('label', pane.title)
-							.children(
-								ui
-									.Slot<M>()
-									.prop('name', 'label')
-									.children(
-										ui
-											.Stack<M>()
-											.prop('spacing', 6)
-											.children(
-												ui
-													.Text<M>()
-													.prop('text', pane.title)
-													.prop('modifiers', [
-														Modifier.cases.font.make({textStyle: Option.some('headline')}),
-														Modifier.cases.lineLimit.make({limit: 1})
-													]),
-												ui
-													.Image<M>()
-													.prop('systemName', 'chevron.down')
-													.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('caption')}), SECONDARY])
-											)
-									),
-								Array.map(menu.items, item => command<M>(ui, item, menu.choose))
-							)
+				Option.map(Option.fromUndefinedOr(pane.back), back =>
+					toolbarItem<M>('back', {placement: 'topBarLeading', prominent: true}).children(
+						back.press(
+							ui
+								.Button<M>()
+								.prop('label', back.label)
+								.prop('systemImage', 'chevron.backward')
+								.prop('modifiers', [neutralTint, Modifier.cases.lineLimit.make({limit: 1})]),
+							'buttonPress'
+						)
 					)
 				)
 			),
@@ -216,22 +181,80 @@ function column<M>(
 		)
 }
 
+// One page of an app's tab bar: its word, its SF Symbol and a count it waits on, such as sign-ins to approve.
+export type TabOptions = {
+	readonly badge?: number
+	readonly id: string
+	readonly label: string
+	readonly symbol: SFSymbol
+}
+type PaneTabEncoded = {readonly badge: number; readonly id: string; readonly label: string; readonly symbol: string}
+
+// The app's pages as the tab bar at the foot of its list, folded or open: one tap switches page. `choose` hears the page chosen by its id, as a title menu's did.
+export type TabsOptions = {
+	readonly choose: ToolbarOptions['choose']
+	readonly items: readonly TabOptions[]
+	readonly selected: string
+}
+
+// The bar's search tab: its field takes the bar's place and searches the page shown. Each edit reaches `input` as a `searchText` event with its `value`; leaving the tab clears the query.
+export type TabSearch = {readonly input: Press; readonly prompt: string; readonly query: string}
+
 // The system's split in Swift, its first child the list and its second the detail.
 const split = packageView<{
 	readonly compactDetail: boolean
 	readonly detailPlace: string
 	readonly listPlace: string
 	readonly listWidth: number
+	readonly prompt: string
+	readonly query: string
 	readonly scopedSearch: boolean
+	readonly search: boolean
 	readonly single: boolean
-}>('PaneSplitView', {})
+	readonly tab: string
+	readonly tabs: readonly PaneTabEncoded[]
+}>('PaneSplitView', {
+	topSearchText: (node, payload: unknown, host) => host.fire(node, 'searchText', payload),
+	topTab: (node, payload: unknown, host) => host.fire(node, 'tab', payload)
+})
+
+// What the Swift split is given, each option with its default.
+function splitProps(options: {
+	readonly compactDetail?: boolean
+	readonly detail: Pick<ColumnOptions<never>, 'place'>
+	readonly list: Pick<ColumnOptions<never>, 'place'>
+	readonly listWidth?: number
+	readonly scopedSearch?: boolean
+	readonly search?: TabSearch | undefined
+	readonly single?: boolean
+	readonly tabs?: TabsOptions | undefined
+}) {
+	return {
+		compactDetail: options.compactDetail === true,
+		detailPlace: options.detail.place ?? '',
+		listPlace: options.list.place ?? '',
+		listWidth: options.listWidth ?? 300,
+		prompt: options.search?.prompt ?? '',
+		query: options.search?.query ?? '',
+		scopedSearch: options.scopedSearch === true,
+		search: Predicate.isNotUndefined(options.search),
+		single: options.single === true,
+		tab: options.tabs?.selected ?? '',
+		tabs: Array.map(options.tabs?.items ?? [], item => ({
+			badge: item.badge ?? 0,
+			id: item.id,
+			label: item.label,
+			symbol: item.symbol
+		}))
+	}
+}
 
 // One SwiftUI tree for the whole screen: the system's split view, the list beside its detail when there is room and the detail pushed over the list when there is not. The split owns its columns, scroll, search, rotation and the fold, and anchors each list across changes in orientation; the screen gives only what each column shows and how its writes ended.
 export function splitPane<M>(
 	h: Native.H<M>,
 	ui: SwiftUI,
 	options: {
-		// A fixed sidebar switches the detail via its title menu when folded.
+		// A fixed sidebar, such as Portfolio's rail, gives way to the detail alone when folded.
 		readonly compactDetail?: boolean
 		readonly detail: ColumnOptions<M>
 		readonly list: ColumnOptions<M>
@@ -239,7 +262,9 @@ export function splitPane<M>(
 		readonly presentation?: Leaf<M> | undefined
 		readonly retry: Press
 		readonly scopedSearch?: boolean
+		readonly search?: TabSearch | undefined
 		readonly single?: boolean
+		readonly tabs?: TabsOptions | undefined
 		readonly writes?: Writes | undefined
 	}
 ) {
@@ -257,7 +282,6 @@ export function splitPane<M>(
 				const rail = (beside.rail && options.single !== true) || (!beside.beside && options.compactDetail === true)
 				const listColumn = column(ui, rail ? {...options.list, toolbar: undefined} : options.list, {
 					beside: beside.beside,
-					large: !beside.beside,
 					profile: rail ? Option.none() : profile,
 					retry: options.retry
 				})
@@ -267,41 +291,58 @@ export function splitPane<M>(
 					beside.beside ? options.detail : {...options.detail, notice: options.detail.notice ?? options.list.notice},
 					{
 						beside: beside.beside,
-						compactMenu: options.compactDetail,
 						extra: rail ? listActions : Option.none(),
-						large: !beside.beside && options.detail.large === true,
 						profile: rail ? profile : Option.none(),
 						retry: options.retry
 					}
 				)
+				const props = splitProps(options)
+				const pane = split<M>()
+					.prop('scopedSearch', props.scopedSearch)
+					.prop('tabs', props.tabs)
+					.prop('tab', props.tab)
+					.prop('search', props.search)
+					.prop('query', props.query)
+					.prop('prompt', props.prompt)
+					.prop('compactDetail', props.compactDetail)
+					.prop('single', props.single)
+					.prop('listPlace', props.listPlace)
+					.prop('listWidth', props.listWidth)
+					.prop('detailPlace', props.detailPlace)
+					.children(
+						ui
+							.Group<M>()
+							.key('list')
+							.prop(
+								'modifiers',
+								// The list stays in the hierarchy folded or open, so it plays each write's haptic.
+								Option.toArray(
+									Option.map(Option.fromUndefinedOr(options.writes), writes => Modifier.cases.writeHaptic.make(writes))
+								)
+							)
+							.children(listColumn),
+						ui.Group<M>().key('detail').children(detailColumn)
+					)
+				// The split hears a page chosen in its tab bar, by its id, and each edit of the bar's search.
+				const chosen = Option.match(Option.fromUndefinedOr(options.tabs), {
+					onNone: () => pane,
+					onSome: tabs =>
+						tabs.choose(pane, 'tab', payload =>
+							Option.map(
+								Schema.decodeUnknownOption(Schema.Struct({tab: Schema.NonEmptyString}))(payload),
+								Struct.get('tab')
+							)
+						)
+				})
 				return ui
 					.Host<M>()
 					.key('pane')
 					.style({flex: 1})
 					.children(
-						split<M>()
-							.prop('scopedSearch', options.scopedSearch === true)
-							.prop('compactDetail', options.compactDetail === true)
-							.prop('single', options.single === true)
-							.prop('listPlace', options.list.place ?? '')
-							.prop('listWidth', options.listWidth ?? 300)
-							.prop('detailPlace', options.detail.place ?? '')
-							.children(
-								ui
-									.Group<M>()
-									.key('list')
-									.prop(
-										'modifiers',
-										// The list stays in the hierarchy folded or open, so it plays each write's haptic.
-										Option.toArray(
-											Option.map(Option.fromUndefinedOr(options.writes), writes =>
-												Modifier.cases.writeHaptic.make(writes)
-											)
-										)
-									)
-									.children(listColumn),
-								ui.Group<M>().key('detail').children(detailColumn)
-							),
+						Option.match(Option.fromUndefinedOr(options.search), {
+							onNone: () => chosen,
+							onSome: search => search.input(chosen, 'searchText')
+						}),
 						options.presentation
 					)
 			}

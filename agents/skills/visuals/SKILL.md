@@ -20,7 +20,7 @@ Before showing a proposal, try to answer the user's question from it without nar
 
 Start design exploration with the user's examples and relevant production screens or flows from Mobbin on the target platform. Discover Mobbin’s `search_screens` and `search_flows` tools even when deferred. Inspect the images. Look for what makes the task easy, then prototype with the product’s own data. Credit references shown. If Mobbin is unavailable, say so and use available examples. Never present an invented reference as observed.
 
-- Make the important difference visible at a glance. Use meaningful colour, real marks, thumbnails and recognizable symbols. Pair state colours with another cue. Green means healthy, amber needs attention, red failed, blue in progress or new and grey inactive.
+- Make the important difference visible at a glance. Use meaningful colour, real marks, thumbnails and recognizable symbols. Pair state colours with another cue. Green means healthy, amber needs attention, red failed and grey inactive. In progress and new take the text colour, new as the one filled mark. Nothing in a product is blue.
 - Prefer one flat canvas, native controls, clear hierarchy, consistent spacing and a prominent primary action. Cut text, chrome and controls that do no useful work. Use space for content. Check contrast and fit on the actual device.
 - Prefer recognizable row icons, hairlines between groups, equal heights for peers, three type weights, concentric radii and primary actions in the header or toolbar.
 - Every design question shows 2–3 genuinely different variants on the same task and data, with your pick. Challenge the pick against the examples and replace weak variants rather than padding them.

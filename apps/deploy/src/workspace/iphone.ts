@@ -1,6 +1,6 @@
-import {Array, Function, Option} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
-import {Control, accountMenu, signOutChoice} from '@deslop/components/model'
+import {Control, accountMenu, signOutChoice, type ToolbarAction} from '@deslop/components/model'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -20,26 +20,28 @@ import {exposuresList} from '#exposures/iphone.ts'
 import {home} from '#home/iphone.ts'
 import {machinePage} from '#machine/iphone.ts'
 
-// The page's own rows, folded or beside the detail, under the title menu that switches page.
+// The page's own rows, folded or beside the detail, under its large title; the tab bar switches page. The Apps page sorts its rows from the toolbar.
 function page(screen: DeployScreen, theme: Theme) {
 	const column = {
 		notice: screen.notice,
 		place: screen.page,
 		title: screen.title,
-		titleMenu: {
-			choose: screen.choose,
-			items: Array.map(Page.literals, id =>
-				Control.cases.Choice.make({
-					checked: id === screen.page,
-					id,
-					label: PAGES[id].label,
-					symbol: Option.some(PAGES[id].symbol)
-				})
-			)
-		},
 		toolbar: {
-			actions: accountMenu({account: screen.signOutAccount, app: 'Deploy', pending: screen.accountSignOut.pending}),
-			choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen)
+			actions: [
+				...Array.match(screen.sortChoices, {
+					onEmpty: Array.empty<ToolbarAction>,
+					onNonEmpty: items => [
+						Control.cases.Menu.make({
+							id: 'sort',
+							items,
+							label: 'Sort',
+							nativeSymbol: Option.some('arrow.up.arrow.down')
+						})
+					]
+				}),
+				...accountMenu({account: screen.signOutAccount, app: 'Deploy', pending: screen.accountSignOut.pending})
+			],
+			choose: signOutChoice(screen.sortBy, screen.accountSignOut.pressWhen)
 		}
 	}
 	// The Machine page is titled by the machine's hostname, as on the web.
@@ -66,17 +68,26 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 		const ui = nativeComponents<never>(theme.scheme)
 		return Option.match(shellProblem(h, ui, screen), {
 			onNone: () =>
-				h.view
-					.style(frame(theme.scheme))
-					.children(
-						splitPane<never>(h, system, {
-							detail: {...detail(screen, theme), place: Option.getOrElse(screen.selection.id, () => screen.page)},
-							list: page(screen, theme),
-							presentation: accountAlert<never>(system, screen.accountSignOut),
-							retry: screen.retry,
-							single: screen.page === 'machine'
-						})
-					),
+				h.view.style(frame(theme.scheme)).children(
+					splitPane<never>(h, system, {
+						detail: {...detail(screen, theme), place: Option.getOrElse(screen.selection.id, () => screen.page)},
+						list: page(screen, theme),
+						presentation: accountAlert<never>(system, screen.accountSignOut),
+						retry: screen.retry,
+						search: {input: screen.search, prompt: screen.searchPrompt, query: screen.query},
+						single: screen.page === 'machine',
+						tabs: {
+							choose: screen.choose,
+							// Previews are rows of Apps on the iPhone, marked as previews.
+							items: pipe(
+								Page.literals,
+								Array.filter(id => id !== 'previews'),
+								Array.map(id => ({id, label: PAGES[id].label, symbol: PAGES[id].symbol}))
+							),
+							selected: screen.page
+						}
+					})
+				),
 			onSome: Function.identity
 		})
 	})

@@ -124,6 +124,7 @@ export function withProfile<M, R = never>(
 										.Button<M>()
 										.key('account')
 										.prop('label', label)
+										.prop('systemImage', 'person.crop.circle')
 										.prop('modifiers', [Modifier.cases.disabled.make({disabled: true})])
 								)
 							),

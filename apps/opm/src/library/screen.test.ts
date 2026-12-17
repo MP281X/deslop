@@ -3,7 +3,15 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, HashMap, Option, Struct, Tuple} from 'effect'
 
 import {ProgressPoint, ChapterEntry, ChapterNumber, Position, keyOf} from '#chapters/contract.ts'
-import {indexLibrary, libraryRows, listedSeries, resumeOf, resumeSeries, shelfOrder} from '#library/screen.ts'
+import {
+	indexLibrary,
+	libraryRows,
+	listedSeries,
+	matchingChapters,
+	resumeOf,
+	resumeSeries,
+	shelfOrder
+} from '#library/screen.ts'
 
 const library = indexLibrary(
 	Array.map([245, 244, 243, 242], number =>
@@ -71,6 +79,15 @@ it('lists the series in the catalogue order and leaves out a series with none', 
 	assert.deepStrictEqual(listedSeries({manga: rows, webcomic: []}), ['manga'])
 	assert.deepStrictEqual(listedSeries({manga: rows, webcomic: rows}), ['manga', 'webcomic'])
 	assert.deepStrictEqual(listedSeries({manga: [], webcomic: rows}), ['webcomic'])
+})
+
+it('finds chapters by number, written alone or as the title, and lists every chapter for an empty search', () => {
+	const rows = libraryRows(library, 'manga', DateTime.makeUnsafe(2), saved([]))
+	assert.deepStrictEqual(Array.map(matchingChapters(rows, ' 244 '), Struct.get('number')), ['244'])
+	assert.deepStrictEqual(Array.map(matchingChapters(rows, 'chapter 243'), Struct.get('number')), ['243'])
+	assert.deepStrictEqual(Array.map(matchingChapters(rows, '24'), Struct.get('number')), ['245', '244', '243', '242'])
+	assert.strictEqual(matchingChapters(rows, ''), rows)
+	assert.deepStrictEqual(matchingChapters(rows, 'zoro'), [])
 })
 
 function numberOf(rows: ReturnType<typeof libraryRows>) {
