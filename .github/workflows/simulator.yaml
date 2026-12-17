@@ -55,6 +55,15 @@ jobs:
         with:
           node-version: '26'
           run-install: true
+      # A stalled download only costs this batch its cache.
+      - name: Restore the native cache
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source .github/iphone.sh
+          restore_native_cache iphonesimulator
       - name: Build and verify the bases
         env:
           APPLE_TEAM_ID: 99K7MQUK7F
@@ -85,3 +94,23 @@ jobs:
         timeout-minutes: 5
         uses: actions/upload-artifact@v7
         with: *bases
+      # Not after a cancellation, which can stop a compile mid-write.
+      - name: Pack the native cache
+        id: cache
+        if: success() || failure()
+        continue-on-error: true
+        run: |
+          source .github/iphone.sh
+          pack_native_cache iphonesimulator
+      # Only the newest is read. A lost cache only costs the next batch its compile time.
+      - name: Save the native cache
+        if: always() && steps.cache.outputs.name != ''
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.cache.outputs.name }}
+          path: ${{ runner.temp }}/native-cache.tar
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error

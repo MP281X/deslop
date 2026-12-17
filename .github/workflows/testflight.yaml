@@ -39,6 +39,15 @@ jobs:
         with:
           node-version: '26'
           run-install: true
+      # A stalled download only costs this batch its cache.
+      - name: Restore the native cache
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source .github/iphone.sh
+          restore_native_cache iphoneos
       # Archives run one after another, sharing this checkout, install and CocoaPods downloads; each upload overlaps the next archive.
       # One app's failure leaves the others to ship.
       - name: Archive, sign and upload to TestFlight
@@ -74,6 +83,26 @@ jobs:
         timeout-minutes: 3
         uses: actions/upload-artifact@v7
         with: *attempt
+      # Not after a cancellation, which can stop a compile mid-write.
+      - name: Pack the native cache
+        id: cache
+        if: success() || failure()
+        continue-on-error: true
+        run: |
+          source .github/iphone.sh
+          pack_native_cache iphoneos
+      # Only the newest is read. A lost cache only costs the next release its compile time.
+      - name: Save the native cache
+        if: always() && steps.cache.outputs.name != ''
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.cache.outputs.name }}
+          path: ${{ runner.temp }}/native-cache.tar
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
 
   # Each accepted app gets its own receipt, named by its fingerprint as the planner and the recheck look it up; one job uploads one per step.
   receipts:
