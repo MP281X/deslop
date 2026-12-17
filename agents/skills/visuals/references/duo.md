@@ -42,7 +42,14 @@ Check it with `html_preview` at widths `382` and `728` (no clipping, no console 
 		<div class="col">
 			<div class="cap"><b>B</b> Row opens detail · 2 taps</div>
 			<div class="frame">
-				<div class="shot" style="--r: 382 / 678"><img src="/abs/b-1.png" alt="B step 1" /></div>
+				<div>
+					<div class="step"><b>1</b> Tap row</div>
+					<div class="shot" style="--r: 382 / 678"><img src="/abs/b-1.png" alt="B step 1" /></div>
+				</div>
+				<div>
+					<div class="step"><b>2</b> Reconnect in detail</div>
+					<div class="shot" style="--r: 382 / 678"><img src="/abs/b-2.png" alt="B step 2" /></div>
+				</div>
 			</div>
 		</div>
 	</div>
@@ -64,13 +71,13 @@ Use the same task, data, viewport and crop on both sides. The same shape works f
 		<div class="col before">
 			<div class="cap">Before</div>
 			<div class="frame">
-				<div class="shot" style="--r: 669 / 420"><img src="/abs/before.png" alt="Before" /></div>
+				<div class="shot" style="--r: 382 / 678"><img src="/abs/before.png" alt="Before" /></div>
 			</div>
 		</div>
 		<div class="col after">
 			<div class="cap">After</div>
 			<div class="frame">
-				<div class="shot" style="--r: 669 / 420"><img src="/abs/after.png" alt="After" /></div>
+				<div class="shot" style="--r: 382 / 678"><img src="/abs/after.png" alt="After" /></div>
 			</div>
 		</div>
 	</div>

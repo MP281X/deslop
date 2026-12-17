@@ -5,11 +5,11 @@ Define the outcome, constraints and proof of success; keep technical choices ope
 ## T3 Code
 
 - **Topology.** One T3 group per initiative. The Hub thread stays free for direction, design and review; spawn grouped Exec threads only for independent deliverables. Roll the Hub over near 2,000 items.
-- **Worktrees.** One worktree owns one PR or a native stack of at most three layers. Read-only delegates use `isolation: "shared"`. T3 settles the thread and deletes its worktree on merge but keeps any worktree with tracked changes, so commit or `git reset --hard && git clean -fd` before finishing, and keep scratch and caches in gitignored directories.
+- **Worktrees.** One worktree owns one PR or a native stack of at most three layers. Read-only delegates use `isolation: "shared"`. Never settle threads: T3 settles on merge and deletes the worktree, but keeps one with tracked changes. Before finishing in your own isolated worktree, commit or discard your tracked changes; never reset or clean a shared checkout. Keep scratch and caches in gitignored directories.
 - **Output.** Show expected results, behavior or UI, not what you did or how. At most 8 lines of prose; put comparisons in one visual, routed by the `visuals` skill. Never restate a visual, a PR or what the T3 UI already shows. Before is always left or first, After right or second.
 - **Questions.** Ask in chat; no question tools, forms or preselected answers. Number each item in one ascending thread sequence, one number per row; letters `A` / `B` / `C` only for variants inside a row. On revisions show only the changes.
 - **Recovery.** Look up missing facts by item ID with short excerpts; never infer approval from a summary. Never wake another thread just to acknowledge it.
-- **Status.** End with one status line when the state changes. The label is the state; the text after `·` says what happens next and names each open question in a few words, so it never points “above” and the reply never repeats it. Link PRs inline. Use 🔵 only while a registered background task or child will resume this thread.
+- **Status.** End with one status line when the state or the open questions change; stay silent on unchanged events and ask each question once. The label is the state; the text after `·` says what happens next and names each open question in a few words, so it never points “above” and the reply never repeats it. Link PRs inline. Use 🔵 only while a registered background task or child will resume this thread.
 
 ```text
 🟡 **YOUR DECISION NEEDED** · 41 status wording? · 43 column order?
@@ -28,15 +28,15 @@ Stay read-only while planning, including mid-task; feedback and picks refine the
 
 Act only on these exact words, never on casual phrasing or feedback. A direct implementation request outside planning works like `proceed`.
 
-- `proceed` — implement the shown plan, verify it, get one independent review and one re-check, and leave a green draft PR. Never merges.
-- `merge` — merge through the merge gate in the `worker` skill, then stop.
+- `proceed` — implement the shown plan, verify changed journeys in the T3 browser including visible backend effects, get one independent review and one re-check, and leave a green draft PR. Never merges.
+- `merge` — merge through the merge gate in the `worker` skill, then stop. The user promotes releases.
 - `review` — deep review by another model family, plus a blind UI walk for UI changes; apply diff-capped fixes without merging.
-- `align` — fetch the remote’s default branch. If the change already landed or is superseded, close the PR with the reason; otherwise rebase, rerun checks, push and give a one-line verdict.
+- `align` — fetch the remote’s default branch. If the change already landed or is superseded, close your PR with the reason (someone else’s needs `approve`); otherwise rebase, rerun checks, push and give a one-line verdict.
 - `approve <N|group>` — authorizes exactly the listed high-impact items.
 
 ## Permissions
 
-Stay in the assigned checkout; the lead commits shared edits and delegates publish only from their own checkout. These need `approve`: pushing or merging to the default branch outside `merge`, production releases, spending money, creating or deleting cloud resources, changing shared access, disclosing private data, disrupting live services, deleting non-reproducible data and editing someone else’s PR. Give each item the thread’s next number, exact target, action and impact. Accept a bare `approve` only when one item was offered; never extend or reuse an approval.
+Stay in the assigned checkout; the lead commits shared edits and delegates publish only from their own checkout. These need `approve`: pushing or merging to the default branch outside `merge`, spending money, creating or deleting cloud resources, changing shared access, disclosing private data, disrupting live services, deleting non-reproducible data and editing or closing someone else’s PR. Give each item the thread’s next number, exact target, action and impact. Accept a bare `approve` only when one item was offered; never extend or reuse an approval.
 
 ## Delegation
 

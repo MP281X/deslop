@@ -82,10 +82,6 @@ header small {
 	gap: 6px;
 	font: 600 13px/18px var(--font-sans, system-ui, sans-serif);
 }
-.cap svg {
-	width: 15px;
-	height: 15px;
-}
 .cap b,
 .step b {
 	display: grid;
