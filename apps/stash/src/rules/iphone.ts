@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, String} from 'effect'
+import {Array, Function, Option, Predicate, String} from 'effect'
 
 import {NOT_FOUND} from '@deslop/components/format'
 import {text} from '@deslop/components/native/grouped'
@@ -104,12 +104,15 @@ function unavailableColumn(screen: StashScreen, options: Parameters<typeof unava
 
 export function detail(screen: StashScreen, theme: Theme): ColumnOptions<never> {
 	return Option.match(screen.detail, {
+		// A search that found nothing leaves the detail empty, as the list says why; otherwise no tag has rules yet.
 		onNone: () =>
-			unavailableColumn(screen, {
-				cause: 'Rules appear once Stash tags a saved link.',
-				symbol: 'text.book.closed',
-				title: NO_RULES
-			}),
+			String.isEmpty(String.trim(screen.searchText))
+				? unavailableColumn(screen, {
+						cause: 'Rules appear once Stash tags a saved link.',
+						symbol: 'text.book.closed',
+						title: NO_RULES
+					})
+				: {content: Function.constUndefined, read: READY, title: ''},
 		onSome: found => {
 			const tag = found.tag
 			if (!screen.articleOpen && Array.isReadonlyArrayEmpty(found.notes) && Option.isSome(screen.selection.id)) {

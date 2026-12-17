@@ -504,7 +504,7 @@ function searched(model: Model, found: readonly NoteItem[]) {
 	return {...model, search: {...model.search, result: AsyncResult.success(found), text: 'paella'}}
 }
 
-it('narrows the detail to what a search found: its first match’s tag, nothing when it found nothing, an empty pane for an open save it leaves out, and a quiet not-found for one that is gone', () => {
+it('narrows the detail to what a search found: the tag it names, else its first match’s tag, nothing when it found nothing, an empty pane for an open save it leaves out, and a quiet not-found for one that is gone', () => {
 	const cooking = TagName.make('cooking')
 	const tagged = {...note('ready'), tags: [cooking]}
 	const tags = {
@@ -514,6 +514,8 @@ it('narrows the detail to what a search found: its first match’s tag, nothing 
 	}
 	assert.deepStrictEqual(shownTag(tags), Option.some(cooking))
 	assert.deepStrictEqual(shownTag(searched(tags, [])), Option.none())
+	const named = searched(tags, [])
+	assert.deepStrictEqual(shownTag({...named, search: {...named.search, text: 'cook'}}), Option.some(cooking))
 	assert.deepStrictEqual(shownTag(searched(tags, [NoteItem.make({...tagged, tags: [TRAVEL]})])), Option.some(TRAVEL))
 	const open = {...tags, route: StashRoute.Article({params: {id: ID}, search: {}})}
 	const hidden = reading(searched(open, []), tagged.createdAt)

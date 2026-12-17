@@ -27,6 +27,7 @@ import {
 	paneOf,
 	settle,
 	shownNotes,
+	tagMatches,
 	tagOfRowId,
 	tagPreviews,
 	valueOf,
@@ -138,8 +139,11 @@ export function shownTag(model: Model) {
 	return Option.orElse(tagOf(model.route), () =>
 		Option.match(searchFound(model), {
 			onNone: () => newestTag(valueOf(model.feed), shownNotes(model)),
-			// A search opens on what it found: its first match's tag, none when nothing matched.
-			onSome: found => Array.findFirst(found, note => Array.head(note.tags))
+			// A search opens on what it found: the first tag it names, else its first match's tag, none when nothing matched.
+			onSome: found =>
+				Option.orElse(Array.head<TagName>(tagMatches(valueOf(model.notes), String.trim(model.search.text))), () =>
+					Array.findFirst(found, note => Array.head(note.tags))
+				)
 		})
 	)
 }

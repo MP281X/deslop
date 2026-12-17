@@ -146,7 +146,11 @@ function rules(h: WebHost, screen: StashScreen, title: string, lines: ReturnType
 // A tag's rules beside the list: what was added and changed over the range, every other rule, then the tag's notes.
 export function detail(h: WebHost, screen: StashScreen): PaneOptions<never> {
 	return Option.match(screen.detail, {
-		onNone: () => unavailable(h, screen, {symbol: 'book.closed.fill', title: NO_RULES}),
+		// A search that found nothing leaves the detail empty, as the list says why; otherwise no tag has rules yet.
+		onNone: () =>
+			String.isEmpty(String.trim(screen.searchText))
+				? unavailable(h, screen, {symbol: 'book.closed.fill', title: NO_RULES})
+				: {content: Function.constUndefined, read: READY, title: ''},
 		onSome: found => {
 			if (Array.isReadonlyArrayEmpty(found.notes) && Option.isSome(screen.selection.id)) {
 				return unavailable(h, screen, {symbol: 'doc.text', title: NOT_FOUND})
