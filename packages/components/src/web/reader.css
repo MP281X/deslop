@@ -1,0 +1,169 @@
+/* The reader: whole pages on the canvas without bars. Back always floats in the corner; the title and progress show on hover or focus. */
+.ui-reader {
+	display: flex;
+	position: relative;
+	box-sizing: border-box;
+	/* The root pads the viewport by its safe areas. */
+	height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+	background: var(--canvas);
+	color: var(--fg);
+	font: 400 13px/20px var(--font);
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.ui-reader > .ui-head {
+	position: absolute;
+	inset: 0 0 auto;
+	z-index: 1;
+	border-bottom-color: transparent;
+	background: none;
+	pointer-events: none;
+}
+
+.ui-reader > .ui-head > * {
+	pointer-events: auto;
+}
+
+.ui-reader > .ui-head > :not(.ui-back, [role='alert']) {
+	opacity: 0;
+}
+
+.ui-reader > .ui-head:is(:hover, :focus-within) {
+	background: var(--canvas);
+}
+
+.ui-reader > .ui-head:is(:hover, :focus-within) > * {
+	opacity: 1;
+}
+
+.ui-reader > .ui-head > .ui-back {
+	display: inline-flex;
+	margin-inline-start: -8px;
+	background: var(--canvas);
+}
+
+.ui-reader-page {
+	display: grid;
+	position: relative;
+	flex: 1;
+	place-items: center;
+	min-width: 0;
+	min-height: 0;
+	overflow: hidden;
+	outline: none;
+	touch-action: pan-x pinch-zoom;
+	user-select: none;
+}
+
+.ui-reader-page:focus-visible {
+	outline: 2px solid var(--ink);
+	outline-offset: -2px;
+}
+
+/* The strip scrolls right to left and snaps, a slot to a page or spread. */
+.ui-strip {
+	display: flex;
+	position: absolute;
+	inset: 0;
+	direction: rtl;
+	overflow: auto hidden;
+	overscroll-behavior-x: contain;
+	scroll-snap-type: x mandatory;
+	scrollbar-width: none;
+	touch-action: pan-x pinch-zoom;
+}
+
+.ui-strip > [data-turn] {
+	flex: 0 0 100%;
+	position: relative;
+	direction: ltr;
+	scroll-snap-align: start;
+	scroll-snap-stop: always;
+}
+
+.ui-strip > [data-turn] > .ui-spinner {
+	position: absolute;
+	inset: 0;
+	margin: auto;
+}
+
+.ui-page-status {
+	display: grid;
+	align-content: center;
+	justify-items: center;
+	gap: 8px;
+	color: var(--muted);
+	font: 400 12px/16px var(--font);
+	text-align: center;
+}
+
+.ui-page-status[data-tone='error'] > .ui-icon {
+	color: var(--error);
+}
+
+.ui-page-status[data-tone='progress'] > .ui-icon {
+	color: var(--progress);
+}
+
+/* A slot's pages: alone across both tracks, or a spread on the tracks its `--spread-columns` gives. */
+.ui-paper {
+	--reader-seam: 0px;
+	display: grid;
+	position: absolute;
+	inset: 0;
+	grid-template-columns: var(--spread-columns, minmax(0, 1fr) minmax(0, 1fr));
+	grid-template-rows: minmax(0, 1fr);
+	justify-content: center;
+	column-gap: var(--reader-seam);
+	pointer-events: none;
+}
+
+@media (horizontal-viewport-segments: 2) {
+	.ui-paper {
+		--reader-seam: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
+	}
+}
+
+.ui-leaf {
+	display: grid;
+	position: relative;
+	grid-row: 1;
+	place-items: center;
+	min-width: 0;
+	min-height: 0;
+	overflow: clip;
+	container-type: size;
+}
+
+.ui-leaf[hidden] {
+	display: none;
+}
+
+.ui-leaf[data-side='single'] {
+	grid-column: 1 / -1;
+}
+
+.ui-leaf[data-side='left'] {
+	grid-column: 1;
+}
+
+.ui-leaf[data-side='right'] {
+	grid-column: 2;
+}
+
+.ui-leaf img {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+}
+
+.ui-leaf[data-side='left'] img {
+	object-position: right center;
+}
+
+.ui-leaf[data-side='right'] img {
+	object-position: left center;
+}

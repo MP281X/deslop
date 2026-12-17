@@ -10,6 +10,9 @@ import {literalColour} from '#lib/design-scale.ts'
 // A web component module or stylesheet: a file importing one draws web views.
 const WEB_MODULE = /^@deslop\/components\/web(?:\/|$)/u
 
+// Portfolio is a public document with its own layout; every other app composes the primitives as they are.
+const CREATIVE = /\/apps\/portfolio\//u
+
 // Follow only the receiver. A styled child passed to .children() has its own style.
 function styled(context: Context, receiver: ESTree.Node, seen: readonly ESTree.Node[] = []): boolean {
 	const node = resolveBinding(context, receiver)
@@ -36,6 +39,28 @@ function declared(context: Context, value: ESTree.Node, seen: readonly ESTree.No
 	)
 }
 
+// A style that sets only CSS variables, where this file spells out every key, through the objects it spreads.
+function onlyVariables(context: Context, value: ESTree.Node, seen: readonly ESTree.Node[] = []): boolean {
+	const style = resolveBinding(context, value)
+	if (style.type !== 'ObjectExpression' || Array.some(seen, previous => previous === style)) return false
+	return Array.every(style.properties, prop =>
+		prop.type === 'SpreadElement'
+			? onlyVariables(context, prop.argument, [...seen, style])
+			: Option.exists(propertyKey(prop), String.startsWith('--'))
+	)
+}
+
+// Why an app's call restyles the system, if it does: a class it names, or a style beyond a primitive's documented variables.
+function overrideOf(context: Context, method: string, value: ESTree.Node) {
+	if (method === 'class') {
+		return 'Compose a primitive from @deslop/components/web instead of naming a class: an app has no stylesheet, and a system class belongs to its primitive.'
+	}
+	if (method === 'style' && !onlyVariables(context, value)) {
+		return 'Compose a primitive from @deslop/components/web instead of restyling it: an app sets only the CSS variables a primitive documents.'
+	}
+	return undefined
+}
+
 export const appStyles = defineRule({
 	create: context => {
 		const file = appSource(context.filename)
@@ -50,12 +75,22 @@ export const appStyles = defineRule({
 		) {
 			return {}
 		}
+		// An app's web view: its look is the system's, so it neither names classes nor sets styles beyond a primitive's documented variables.
+		const composes =
+			Predicate.isNotUndefined(file) &&
+			!String.endsWith(file, '/iphone.ts') &&
+			!CREATIVE.test(String.replaceAll(context.filename, '\\', '/'))
 		return {
 			CallExpression: node => {
 				if (node.callee.type !== 'MemberExpression') return
 				const method = Option.getOrUndefined(memberName(node.callee))
 				const value = node.arguments[0]
 				if (Predicate.isUndefined(method) || Predicate.isUndefined(value)) return
+				const overridden = composes ? overrideOf(context, method, value) : undefined
+				if (Predicate.isNotUndefined(overridden)) {
+					context.report({message: overridden, node})
+					return
+				}
 				if (method === 'style') {
 					if (styled(context, node.callee.object)) {
 						context.report({
@@ -119,12 +154,21 @@ export const appStyles = defineRule({
 			examples: {
 				accepted: [
 					{
-						'apps/scope/src/list/web.ts': `import {row} from '@deslop/components/web/styles'
-declare const title: {style: (value: object) => object}
-export function heading() { return title.style({...row, gap: '8px'}) }`,
-						'styles.d.ts': `declare module '@deslop/components/web/styles' {
-	export const row: {readonly alignItems: 'center'; readonly display: 'flex'}
+						'apps/scope/src/list/web.ts': `import {Meta} from '@deslop/components/web/table'
+export function span(h: object, from: string) { return [Meta(h, from), Meta(h, 'now')] }`,
+						'table.d.ts': `declare module '@deslop/components/web/table' {
+	export function Meta(h: object, text: string): object
 }`
+					},
+					{
+						'apps/scope/src/bars/web.ts': `import {Meta} from '@deslop/components/web/table'
+declare const bars: {style: (value: object) => object}
+export function tall(h: object, height: number) { return [Meta(h, 'peak'), bars.style({'--bars-height': \`\${height}px\`})] }`
+					},
+					{
+						'apps/portfolio/src/title/view.ts': `import {Meta} from '@deslop/components/web/table'
+declare const title: {class: (value: string) => {style: (value: object) => object}}
+export function heading(h: object, gap: string) { return [Meta(h, 'role'), title.class('portfolio-title').style({gap})] }`
 					},
 					{
 						'packages/components/src/web/read.ts': `import type {Html} from 'effect/ui/html'
@@ -137,6 +181,23 @@ export function frame() { return view.style({flex: 1}) }`
 					}
 				],
 				rejected: [
+					{
+						'apps/scope/src/axis/web.ts': `import {Meta} from '@deslop/components/web/table'
+export const quiet = Meta
+declare const when: {class: (value: string) => object}
+export function axis() { return when.class('ui-meta') }`
+					},
+					{
+						'apps/stash/src/row/web.ts': `import {Meta} from '@deslop/components/web/table'
+export const quiet = Meta
+declare const row: {style: (value: object) => object}
+export function tight() { return row.style({minHeight: '36px', padding: '0 12px'}) }`
+					},
+					{
+						'apps/scope/src/clip/web.ts': `import {truncate} from '@deslop/components/web/table'
+declare const name: {style: (value: object) => object}
+export function clipped() { return name.style(truncate) }`
+					},
 					{'apps/auth/src/home/iphone.ts': "export const tint = {style: '#dd3322'}"},
 					{'apps/scope/src/web/main.ts': "export const tone = 'var(--healthy)'"},
 					{

@@ -1,30 +1,8 @@
 /* design-scale: off -- The public portfolio and its CV are documents with their own typography, read by visitors outside the house apps. */
-:root {
-	--background: #ffffff;
-	--foreground: #0a0a0a;
-	--muted: #f5f4f1;
-	--muted-foreground: #64625d;
-	--border: #e6e4de;
-	--input: #d8d6cf;
-	--ring: oklch(0.705 0.015 285.286);
-	--primary: oklch(from #bd4630 l c h);
-}
-
-@media screen and (prefers-color-scheme: dark) {
-	:root {
-		--background: #0d0c0c;
-		--foreground: #e3e1db;
-		--muted: #242323;
-		--muted-foreground: #a19e96;
-		--border: #262523;
-		--input: #2c2a27;
-		--ring: oklch(0.552 0.016 285.938);
-		--primary: oklch(from #fd7357 l c h);
-	}
-}
+/* Colours come only from the shared tokens (tokens.css), so the profile and CV follow the system's light and dark palette. */
 html {
-	background: var(--background);
-	color: var(--foreground);
+	background: var(--panel);
+	color: var(--fg);
 	font: 1rem/1.5 var(--font-sans);
 	overscroll-behavior: none;
 	touch-action: manipulation;
@@ -37,7 +15,7 @@ body,
 ::before,
 ::after {
 	box-sizing: border-box;
-	outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
+	outline-color: var(--ink);
 	margin: 0;
 	padding: 0;
 }
@@ -50,7 +28,7 @@ body,
 		text-decoration: inherit;
 	}
 	& :is(a, button):focus-visible {
-		outline: 2px solid var(--primary);
+		outline: 2px solid var(--ink);
 		outline-offset: 2px;
 	}
 	& ul {
@@ -59,10 +37,6 @@ body,
 	& svg {
 		display: block;
 	}
-}
-.portfolio-icon {
-	width: 1rem;
-	height: 1rem;
 }
 .portfolio-shell:not(:empty) {
 	display: flex;
@@ -83,14 +57,17 @@ body,
 		}
 	}
 	&:focus-visible {
-		box-shadow: inset 0 0 0 1px var(--border);
+		box-shadow: inset 0 0 0 1px var(--line);
 	}
 }
 .portfolio-column {
+	--edge-gap: 1.5rem;
 	--visitor-bar: calc(2.75rem + 1px);
 	position: relative;
+	z-index: 10;
 	display: flex;
 	flex-direction: column;
+	align-items: center;
 	gap: 0.75rem;
 	padding: var(--edge-gap) 0.75rem calc(var(--edge-gap) + var(--visitor-bar) + env(safe-area-inset-bottom));
 	font-size: 0.875rem;
@@ -101,9 +78,9 @@ body,
 		width: 100%;
 		max-width: 48rem;
 		padding: 0.75rem 1rem;
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		user-select: text;
-		background: color-mix(in srgb, var(--background) 66%, transparent);
+		background: color-mix(in srgb, var(--panel) 66%, transparent);
 		-webkit-backdrop-filter: blur(28px) saturate(2.2);
 		backdrop-filter: blur(28px) saturate(2.2);
 	}
@@ -125,7 +102,7 @@ body,
 		font-size: 0.8125rem;
 		line-height: 1.25rem;
 		font-weight: 500;
-		color: var(--primary);
+		color: var(--muted);
 		margin-block-end: 0.25rem;
 	}
 	& h3 {
@@ -136,25 +113,30 @@ body,
 		font-weight: 400;
 	}
 	& :is(h3 span, .portfolio-skill p, .portfolio-contact span:first-of-type) {
-		color: var(--muted-foreground);
+		color: var(--muted);
+	}
+	& .portfolio-title {
+		color: var(--ink);
+		font-weight: 500;
 	}
 	& header > p,
 	& li {
-		color: color-mix(in oklab, var(--foreground) 90%, transparent);
+		color: var(--fg);
 	}
 	& header > p:last-of-type,
 	& .portfolio-period,
 	& .portfolio-languages span span:last-child {
 		font-size: 0.75rem;
 		line-height: 1rem;
-		color: var(--muted-foreground);
+		color: var(--muted);
+	}
+	& .portfolio-period {
+		font-family: var(--font-mono);
+		font-variant-numeric: tabular-nums;
 	}
 	& section > div {
 		display: flex;
 		padding-block: 0.5rem;
-	}
-	& .portfolio-icon {
-		color: var(--primary);
 	}
 }
 
@@ -167,13 +149,8 @@ body,
 		align-items: center;
 		gap: 0.25rem;
 		min-height: 2.75rem;
-		color: var(--primary);
+		color: var(--ink);
 		font-weight: 500;
-		& .portfolio-icon {
-			width: 1rem;
-			height: 1rem;
-			color: inherit;
-		}
 	}
 }
 
@@ -182,7 +159,7 @@ body,
 	padding-block-end: 0.25rem;
 }
 .portfolio-column details + details {
-	border-top: 1px solid var(--border);
+	border-top: 1px solid var(--line);
 }
 .portfolio-column summary {
 	display: flex;
@@ -200,24 +177,25 @@ body,
 		display: block;
 		margin: 0.125rem 0 0;
 	}
-	& > .portfolio-icon {
+	& > .portfolio-caret {
+		display: flex;
 		flex: none;
-		color: var(--muted-foreground);
+		color: var(--muted);
 		@media (prefers-reduced-motion: no-preference) {
 			transition: rotate 150ms;
 		}
 	}
 	@media (hover: hover) {
-		&:hover > .portfolio-icon {
-			color: var(--foreground);
+		&:hover > .portfolio-caret {
+			color: var(--ink);
 		}
 	}
 	&:focus-visible {
-		outline: 2px solid var(--primary);
+		outline: 2px solid var(--ink);
 		outline-offset: 2px;
 	}
 }
-.portfolio-column details[open] > summary > .portfolio-icon {
+.portfolio-column details[open] > summary > .portfolio-caret {
 	rotate: 180deg;
 }
 .portfolio-column details > div {
@@ -226,7 +204,7 @@ body,
 	gap: 0.5rem;
 	padding: 0 0 1rem;
 	& > p:not(.portfolio-period) {
-		color: color-mix(in oklab, var(--foreground) 90%, transparent);
+		color: var(--fg);
 	}
 }
 .portfolio-source {
@@ -235,10 +213,7 @@ body,
 	gap: 0.375rem;
 	align-self: flex-start;
 	min-height: 2.75rem;
-	color: var(--primary);
-	& .portfolio-icon {
-		color: inherit;
-	}
+	color: var(--ink);
 }
 .portfolio-skill {
 	flex-direction: column;
@@ -262,7 +237,7 @@ body,
 		height: 0.25rem;
 		margin-top: 0.5rem;
 		border-radius: 50%;
-		background: var(--muted-foreground);
+		background: var(--muted);
 	}
 }
 
@@ -274,7 +249,15 @@ body,
 	flex: none;
 }
 
+.portfolio-education {
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 0.25rem 1rem;
+}
 .portfolio-languages {
+	flex-wrap: wrap;
+	gap: 0.25rem 1.5rem;
 	& span span:first-child {
 		font-weight: 500;
 	}
@@ -283,10 +266,10 @@ body,
 	}
 }
 .portfolio-contact {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
 	min-height: 2rem;
-	& .portfolio-icon {
-		flex: none;
-	}
 	& span:last-child {
 		margin-left: auto;
 		text-align: right;
@@ -296,7 +279,7 @@ body,
 	}
 	@media (hover: hover) {
 		&:hover {
-			color: var(--primary);
+			color: var(--ink);
 		}
 	}
 	@media (any-pointer: coarse) {
@@ -309,12 +292,12 @@ body,
 	z-index: 50;
 	pointer-events: none;
 	padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-	border-top: 1px solid var(--border);
-	background: color-mix(in oklab, var(--background) 95%, transparent);
+	border-top: 1px solid var(--line);
+	background: color-mix(in srgb, var(--panel) 95%, transparent);
 	backdrop-filter: blur(8px);
 	font-size: 0.75rem;
 	line-height: 1rem;
-	color: var(--muted-foreground);
+	color: var(--muted);
 	& > div {
 		display: flex;
 		min-height: 2.75rem;
@@ -325,6 +308,12 @@ body,
 	}
 }
 .portfolio-legal {
+	white-space: nowrap;
+}
+.portfolio-status {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 .portfolio-presence {
@@ -343,7 +332,7 @@ body,
 		& span {
 			font-family: var(--font-mono);
 			font-variant-numeric: tabular-nums;
-			color: var(--foreground);
+			color: var(--ink);
 		}
 		&::before {
 			content: '';
@@ -353,7 +342,7 @@ body,
 			background: var(--identity-color);
 		}
 		&:is(:hover, [aria-expanded='true']) {
-			color: var(--foreground);
+			color: var(--ink);
 		}
 	}
 	& ul {
@@ -367,11 +356,9 @@ body,
 		overflow: auto;
 		overscroll-behavior: contain;
 		padding: 0.375rem 0.75rem;
-		border: 1px solid var(--border);
-		border-radius: 0.75rem;
-		background: var(--background);
-		color: var(--foreground);
-		box-shadow: 0 0.25rem 1.5rem #0002;
+		border: 1px solid var(--line);
+		background: var(--raised);
+		color: var(--fg);
 	}
 	& li {
 		display: flex;
@@ -386,19 +373,20 @@ body,
 	align-items: center;
 	gap: 0.25rem;
 	font: 0.75rem/1 var(--font-mono);
-	& svg {
-		flex: none;
-		width: 0.875rem;
-		height: 0.875rem;
+	& > span {
+		display: flex;
 	}
 }
-:is(.portfolio-cursor, .portfolio-presence li) > svg {
+/* A visitor's arrow in their colour, outlined in the page's so it reads over any text. */
+.portfolio-arrow {
+	display: flex;
 	flex: none;
 	color: var(--cursor-color);
+	filter: drop-shadow(0 0 1px var(--panel)) drop-shadow(0 0 1px var(--panel));
 }
 .portfolio-cursor .portfolio-name {
-	background: #0d0c0c;
-	color: #f5f4f1;
+	background: var(--ink);
+	color: var(--panel);
 	border: 1px solid var(--cursor-color);
 	padding: 0.1875rem 0.375rem;
 	white-space: nowrap;
@@ -465,27 +453,26 @@ body,
 }
 .portfolio-cursor {
 	position: fixed;
+	top: 0;
+	left: 0;
 	z-index: 5;
 	transform: var(--cursor-transform);
 	display: flex;
+	align-items: center;
+	gap: 0.25rem;
+	pointer-events: none;
 	&.own {
 		z-index: 60;
 	}
 	&.upward {
 		margin-top: -20px;
-		& > svg {
+		& > .portfolio-arrow {
 			scale: 1 -1;
 		}
 	}
 	&.flipped {
 		translate: -100%;
 		flex-direction: row-reverse;
-	}
-	& > svg {
-		stroke: var(--background);
-		stroke-width: 24;
-		stroke-linejoin: round;
-		paint-order: stroke fill;
 	}
 }
 @media screen and (prefers-reduced-motion: no-preference) {
@@ -520,27 +507,24 @@ body,
 	inset: 0;
 	z-index: 1;
 }
+/* The room's 26 px grid in the ink: the lines are a mask, so the colour follows the scheme. */
 .portfolio-grid {
+	isolation: isolate;
 	&::before {
 		content: '';
 		position: absolute;
 		inset: 0;
 		z-index: -1;
 		opacity: 3%;
-		background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26'%3E%3Cpath d='M.5 0v26M0 .5h26' stroke='black'/%3E%3C/svg%3E")
+		background: var(--ink);
+		mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26'%3E%3Cpath d='M.5 0v26M0 .5h26' stroke='black'/%3E%3C/svg%3E")
 			0 0 / 26px 26px;
-	}
-
-	@media screen and (prefers-color-scheme: dark) {
-		&::before {
-			background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26'%3E%3Cpath d='M.5 0v26M0 .5h26' stroke='white'/%3E%3C/svg%3E");
-		}
 	}
 }
 @media screen and (prefers-reduced-transparency: reduce) {
 	.portfolio-column > :is(header, section),
 	.portfolio-page footer {
-		background: var(--background);
+		background: var(--panel);
 		-webkit-backdrop-filter: none;
 		backdrop-filter: none;
 	}
@@ -557,7 +541,7 @@ body,
 		padding: 0;
 	}
 	.portfolio-page footer,
-	.portfolio-column summary > .portfolio-icon {
+	.portfolio-column summary > .portfolio-caret {
 		display: none;
 	}
 	/* A printed profile shows every job and project whole. */
@@ -568,7 +552,7 @@ body,
 	.portfolio-column {
 		padding-bottom: var(--edge-gap);
 		& > :is(header, section) {
-			background: var(--background);
+			background: var(--panel);
 			-webkit-backdrop-filter: none;
 			backdrop-filter: none;
 		}

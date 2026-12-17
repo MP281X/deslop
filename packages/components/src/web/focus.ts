@@ -178,9 +178,7 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 export const RoveRows = Mount.makeStream('RoveSplitRows', {args: {}}, (node: HTMLElement) =>
 	watch<never>(() => {
 		function items() {
-			return Array.fromIterable(
-				node.querySelectorAll<HTMLElement>(':scope > [role="listitem"] > :is(a[href], button):not(.split-button)')
-			)
+			return Array.fromIterable(node.querySelectorAll<HTMLElement>(':scope > [role="listitem"] [data-row-link]'))
 		}
 		function settle() {
 			const all = items()

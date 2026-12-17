@@ -1,26 +1,10 @@
-import {Array, Effect, FileSystem, Function, Layer, Option, Path, Record, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Function, Layer, Option, Path, Predicate, Schema, String, pipe} from 'effect'
 
 import {McpSchema, McpServer} from 'effect/ai'
 import type {View} from 'effect/ui'
 import {Html, HtmlServer} from 'effect/ui/html'
 
-import {designVariables} from '@deslop/components/tokens'
 import type {WebHost} from '@deslop/components/web/page'
-
-// The host's variable for each role, as T3 Code hands them to an MCP App; a host without one falls back to the house palette.
-const HOST_VARIABLES: Record<string, string> = {
-	'--edge': '--color-border-primary',
-	'--error': '--color-text-danger',
-	'--hairline': '--color-border-primary',
-	'--healthy': '--color-text-success',
-	'--inactive': '--color-text-secondary',
-	'--ink': '--color-text-primary',
-	'--ink2': '--color-text-secondary',
-	'--ink3': '--color-text-secondary',
-	'--overlay': '--color-background-tertiary',
-	'--progress': '--color-text-info',
-	'--warning': '--color-text-warning'
-}
 
 // The page's half of the host bridge, as `app`: the theme and height follow the host, and `app.call` reaches a sibling tool under whatever prefix the host lists it, such as `scope__`.
 const BRIDGE = `
@@ -116,63 +100,23 @@ export function renderMcp(view: (h: WebHost) => View.Input<never>) {
 	const content = Html.component({message: Schema.Never, model: Schema.Null, name: 'McpView'}).make({
 		init: Function.constNull,
 		update: Function.constNull,
-		view: h => h.div.class('mcp-view').children(view(h))
+		view: h => h.div.class('ui-mcp').children(view(h))
 	})
 	return Effect.map(HtmlServer.renderToHtml(content, {}, {static: true}), rendered =>
 		McpFragment.make({html: rendered.html})
 	)
 }
 
-// The view inside T3 Code's frame: host colours and a single panel. A reply is about 728 px wide on a desktop and 360 px on a phone; under 560 px rows take the phone's layout, a value that no longer fits moving under its name.
+// The view inside T3 Code's frame draws with the web's own tokens and primitives; the host's theme sets the scheme. A reply is about 728 px wide on a desktop and 360 px on a phone, and every primitive adapts to the frame's width as it does to a column's.
 const MCP_STYLE = `
-:root{color-scheme:light dark;${pipe(
-	designVariables('light'),
-	Array.zipWith(designVariables('dark'), (light, dark) =>
-		pipe(
-			HOST_VARIABLES,
-			Record.get(light[0]),
-			Option.match({
-				onNone: () => `${light[0]}:light-dark(${light[1]},${dark[1]})`,
-				onSome: host => `${light[0]}:var(${host},light-dark(${light[1]},${dark[1]}))`
-			})
-		)
-	),
-	Array.join(';')
-)};--canvas:transparent}
-html,body{margin:0;background:transparent;color:var(--ink);font:400 13px/20px var(--font-sans,system-ui,sans-serif);letter-spacing:0;font-variant-numeric:tabular-nums;height:auto}
-*{box-sizing:border-box}
-#out.split{display:block;width:100%;max-width:none;min-width:0;container:view/inline-size;height:auto;overflow:visible;color:inherit;background:var(--panel);padding:8px 12px;border-radius:10px;font:inherit;letter-spacing:inherit;--gutter:0px}
-#out .split-list{padding:0}
-#out .split-section{padding-block-start:8px}
-#out .split-section:first-child{padding-block-start:0}
-#out .split-section>h2{min-height:24px;font:400 12px/16px var(--font-sans,system-ui,sans-serif);color:var(--ink3)}
-#out .design-row{margin-inline:0;min-height:28px;border-radius:0}
-#out .design-row:has(>[aria-current='true']),#out .design-row:has(>a:hover){background:none}
-#out .design-row-content{padding-inline:0;column-gap:12px}
-#out .design-row[data-code] :is(.design-row-title,.design-row-value){font:400 12px/20px var(--font-mono,ui-monospace,monospace);letter-spacing:0}
-#out summary{display:flex;align-items:center;cursor:pointer;list-style:none}
-#out summary::-webkit-details-marker{display:none}
-#out .split-button{min-height:28px;font-size:12px}
-#out .design-row>.split-button{min-height:24px}
-#out .design-tile{width:20px;height:20px;border-radius:4px}
-#out .design-tile:not([data-brand])>img{width:14px;height:14px}
-#out .design-row-status{font-size:12px}
-#out .split-section+.split-section{border-top:1px solid var(--hairline)}
-#out .design-row-content{min-width:0}
-#out img{max-width:100%}
-#problem{color:var(--error);overflow-wrap:anywhere}
-#out[aria-busy=true]:empty::before{content:'Loading…';color:var(--ink3)}
-@container view (width < 560px){
-#out .design-row,#out .split-button{min-height:32px}
-#out .design-row>.split-button{min-height:28px}
-#out .design-row-content{flex-wrap:wrap}
-#out .design-row-content>.design-row-title{flex:1 1 12em}
-#out .split-list[data-columns]>*{flex-basis:100%}
-}
+html,body{margin:0;background:transparent;height:auto}
+#out{display:block;container:pane/inline-size;color:var(--fg);font:400 13px/20px var(--font);font-variant-numeric:tabular-nums}
+#problem{color:var(--error);font:400 12px/16px var(--font);overflow-wrap:anywhere}
+#out[aria-busy=true]:empty::before{content:'Loading…';color:var(--faint)}
 `
 
-// The sandbox uses the built web styles with the host’s fonts.
-const stylesheet = Effect.gen(function* () {
+// The built web styles without their fonts, for a page the app draws on the server: the sandbox uses the host’s fonts.
+export const stylesheet = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const assets = path.join(import.meta.dirname, 'client', 'assets')
@@ -192,36 +136,56 @@ const stylesheet = Effect.gen(function* () {
 	)
 })
 
-// A result-only view needs neither a follow-up read nor write/refresh state.
-// The host can replay the same resource for a new invocation.
+// The page draws the tool's result as it arrives: a view built from the web primitives on the server comes back as markup, and a link or a `data-call` control inside it reaches the host.
 const INLINE_RESULT = `
 function reset() {
   out.replaceChildren()
   problemBox.textContent = ''
   out.setAttribute('aria-busy', 'true')
 }
-function receive(result, args) {
+async function receive(result, args) {
   reset()
   if (result?.isError) return failed(app.textOf(result) || 'The request failed.')
   try {
     const data = result?.structuredContent ?? JSON.parse(app.textOf(result))
-    out.replaceChildren(render(data, args))
+    const view = await render(data, args)
+    if (typeof view === 'string') out.innerHTML = view
+    else out.replaceChildren(view)
     out.setAttribute('aria-busy', 'false')
-  } catch {
-    failed('The tool returned an incomplete result.')
+  } catch (error) {
+    failed(error?.message || 'The tool returned an incomplete result.')
   }
 }
+out.addEventListener('click', event => {
+  const link = event.target.closest('a[href]')
+  if (link && /^https?:/.test(link.href)) {
+    event.preventDefault()
+    app.open(link.href)
+    return
+  }
+  const control = event.target.closest('[data-call]')
+  if (!control) return
+  event.preventDefault()
+  control.disabled = true
+  app.latest(app.call(control.dataset.call, JSON.parse(control.dataset.args || '{}')))
+    .then(view => { if (typeof view?.html === 'string') out.innerHTML = view.html }, error => failed(error.message))
+    .finally(() => { control.disabled = false })
+})
 `
 
-export function layerMcpView(options: {
+// A view draws either through `fragment`, an app-only tool returning `renderMcp` markup that the page asks for with the same arguments the model's tool ran with, or through its own `script`.
+export type McpViewOptions = {
+	fragment?: ToolName
 	name: string
 	// Origins the view loads pictures from, such as a series' cover host; the host's sandbox blocks any other.
 	resourceDomains?: readonly string[]
-	script: string
+	script?: string
 	style?: string
 	tool: ToolName
 	uri: AppUri
-}) {
+}
+
+export function layerMcpView(options: McpViewOptions) {
 	return Layer.unwrap(
 		Effect.gen(function* () {
 			const css = yield* stylesheet
@@ -231,7 +195,7 @@ ${css}
 ${MCP_STYLE}
 ${options.style ?? ''}
 </style></head>
-<body><div id="problem" role="alert"></div><main id="out" class="split" aria-busy="true"></main>
+<body><div id="problem" role="alert"></div><main id="out" class="ui-mcp" aria-busy="true"></main>
 <script>const TOOL = '${options.tool}'
 ${BRIDGE}
 const out = document.getElementById('out'), problemBox = document.getElementById('problem')
@@ -241,7 +205,14 @@ function failed(message) {
 }
 ${INLINE_RESULT}
 app.started.catch(error => failed(error.message))
-${options.script}
+${
+	Predicate.isUndefined(options.fragment)
+		? (options.script ?? '')
+		: `async function render(data, args) {
+  const view = await app.latest(app.call('${options.fragment}', args))
+  return view.html
+}`
+}
 </script></body></html>`
 			return McpServer.resource({
 				content: Effect.succeed(

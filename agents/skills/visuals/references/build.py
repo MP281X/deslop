@@ -69,7 +69,24 @@ for path in args.assets:
         parser.error(f"Duplicate or unsupported media name: {path.name}")
     files[path.name] = f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
 
-css = (kit / "ui.css").read_text()
+def system_css():
+    """The web design system's own sheets, scoped to the mocks so a mock composes the real primitives (`ui-*` classes) on the real tokens."""
+    web = kit.parents[3] / "packages/components/src/web"
+
+    def inline(name):
+        text = (web / name).read_text()
+        # Fonts arrive as media named after their family; every other import is inlined in order.
+        return re.sub(r"@import '\./([a-z-]+\.css)';", lambda found: "" if found[1] == "fonts.css" else inline(found[1]), text)
+
+    text = inline("system.css")
+    # Keyframes stay global; the page root of the app is the mock's root.
+    keyframes = "".join(re.findall(r"@keyframes [\w-]+ \{(?:[^{}]|\{[^{}]*\})*\}", text))
+    text = re.sub(r"@keyframes [\w-]+ \{(?:[^{}]|\{[^{}]*\})*\}", "", text)
+    text = re.sub(r"(?::where\(:root\)|:root|html\[data-design='house'\])", ":scope", text)
+    return keyframes + "\n@scope (.draw) {\n" + text + "}\n"
+
+
+css = (kit / "ui.css").read_text() + system_css()
 custom = source.with_suffix(".css")
 if custom.exists():
     # The mock's own styles reach nothing outside a crop.

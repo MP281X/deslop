@@ -73,9 +73,10 @@ export const designScale = defineRule({
 			examples: {
 				accepted: [
 					{
-						'apps/scope/src/list/web.ts': `import type {WebHost} from '@deslop/components/web/page'
-export function label(h: WebHost) { return h.span.style({font: '500 12px/16px var(--font-sans)', gap: '8px', padding: '0 24px'}) }
-export function inset(h: WebHost) { return h.span.style({borderRadius: '6px', paddingBlockStart: 'calc((48px - 28px) / 2)'}) }`,
+						'packages/components/src/web/label.ts': `import type {WebHost} from '@deslop/components/web/page'
+export function label(h: WebHost) { return h.span.style({font: '500 12px/16px var(--font)', gap: '8px', padding: '0 24px'}) }
+export function inset(h: WebHost) { return h.span.style({borderRadius: '0', paddingBlockStart: 'calc((48px - 28px) / 2)'}) }
+export function readout(h: WebHost) { return h.span.style({font: '500 24px/28px var(--font)', paddingInline: '32px'}) }`,
 						'page.d.ts': `declare module '@deslop/components/web/page' {
 	type Element = {readonly style: (value: object) => object}
 	export type WebHost = {readonly div: Element; readonly h1: Element; readonly span: Element}
@@ -88,6 +89,22 @@ export function inset(h: WebHost) { return h.span.style({borderRadius: '6px', pa
 					}
 				],
 				rejected: [
+					{
+						'packages/components/src/web/label.ts': `import type {WebHost} from '@deslop/components/web/page'
+export function body(h: WebHost) { return h.span.style({fontSize: '14px'}) }`,
+						'page.d.ts': `declare module '@deslop/components/web/page' {
+	type Element = {readonly style: (value: object) => object}
+	export type WebHost = {readonly div: Element; readonly h1: Element; readonly span: Element}
+}`
+					},
+					{
+						'packages/components/src/web/label.ts': `import type {WebHost} from '@deslop/components/web/page'
+export function control(h: WebHost) { return h.span.style({borderRadius: '6px'}) }`,
+						'page.d.ts': `declare module '@deslop/components/web/page' {
+	type Element = {readonly style: (value: object) => object}
+	export type WebHost = {readonly div: Element; readonly h1: Element; readonly span: Element}
+}`
+					},
 					{
 						'apps/gateway/src/ai-proxy/mcp-app.ts':
 							"export const view = {style: `#out summary::before{content:'▸';color:var(--ink3)}`}"

@@ -174,6 +174,8 @@ export default defineConfig({
 	},
 	staged: {'*': 'vp check --no-error-on-unmatched-pattern'},
 	test: {
+		// The token test reads the one token sheet as text.
+		css: {include: [/\/web\/tokens\.css/u]},
 		hookTimeout: 30_000,
 		include: ['{apps,packages,tools}/*/src/**/*.test.ts'],
 		// Let the concurrent lint scenarios reach the same Effect request batch. Other suites run sequentially within each file.
