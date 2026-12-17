@@ -1,4 +1,4 @@
-import {Array, Equal, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Equal, Option, Order, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component} from 'effect/ui'
@@ -224,7 +224,12 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				// The route the search changes its view on, and back to the list from.
 				route: model.route,
 				routeMissing: notFound || Option.exists(timeline, TraceRead.isAnyOf(['Missing'])),
-				runs: Array.map(traces, item => runRow(item, p.props.now, model.route.search.operation)),
+				// The overview keeps an operation's slowest runs; the list shows them newest first.
+				runs: pipe(
+					traces,
+					Array.sortWith(Struct.get('start'), Order.flip(DateTime.Order)),
+					Array.map(item => runRow(item, p.props.now, model.route.search.operation))
+				),
 				searchOwner: Option.map(AsyncResult.value(model.account), Struct.get('id')),
 				selection: {
 					back: p.part((el, event: string) => el.on(event, Message.Back())),

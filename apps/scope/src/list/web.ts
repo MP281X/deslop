@@ -173,9 +173,8 @@ export function timeline(h: WebHost, screen: ScopeScreen) {
 				Cell(h, columns.name, {code: Predicate.isNotUndefined(app), name: true}).children(
 					Predicate.isUndefined(app) && appMark(h, row.app),
 					RowTarget(h, target, {current: target.current, label: row.label}).children(Text(h, {text: row.name})),
-					// A state that needs a look follows the name, as a failed run's does, so a narrow pane keeps it.
-					row.state !== 'healthy' &&
-						Chip(h, {label: state.label, tone: state.tone === 'healthy' ? undefined : state.tone})
+					// A state that needs a look follows the name, as a failed run's does, so a narrow pane keeps it; healthy and quiet stay plain, as on the iPhone.
+					state.tone !== 'healthy' && state.tone !== 'inactive' && Chip(h, {label: state.label, tone: state.tone})
 				),
 				Cell(h, columns.history).children(historySpark(h, row))
 			)
