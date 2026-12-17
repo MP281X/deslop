@@ -58,7 +58,7 @@ const FAILURE_CAP = 8
 const TRACE_COLUMNS = {
 	duration: {end: true, label: 'Duration', width: 'max-content'},
 	name: {label: 'Trace', width: 'minmax(0, 1fr)'},
-	spans: {end: true, label: 'Spans', optional: true, width: 'max-content'}
+	spans: {end: true, label: 'Spans', width: 'max-content'}
 } satisfies Record<string, ColumnOptions>
 
 export const TRACES: AppUri = 'ui://scope/traces'
@@ -169,7 +169,9 @@ export function tracesView(
 				const failed = Option.isSome(failure) ? ', failed' : ''
 				return TableRow(h, {key: row.id, wrap: Option.isSome(failure)}).children(
 					Cell(h, TRACE_COLUMNS.name, {name: true}).children(
-						RowButton(h, {label: `${nameOf(row)}, ${durationOf(row.ms)}${failed}`})
+						RowButton(h, {
+							label: `${nameOf(row)}, ${countOf(row.spans, 'span', 'spans')}, ${durationOf(row.ms)}${failed}`
+						})
 							.attrs({'data-args': entry[1], 'data-call': OPEN_TRACE})
 							.children(Text(h, {text: nameOf(row), tone: Option.isSome(failure) ? 'error' : undefined})),
 						!sameOperation && Meta(h, utc(row.at)),

@@ -16,6 +16,9 @@ import {ACTS, QUESTIONS} from '@deslop/runtime/shared/identity'
 import {PERSON_LABELS, sessionsText} from './screen.ts'
 import type {AuthRow} from './screen.ts'
 
+// Approving is the answer a request ends on, as on Gateway's rows; removing is the one that cannot be undone.
+const VARIANTS = {approve: 'primary', deny: 'default', remove: 'danger'} as const
+
 export type CallArgs = typeof CallArgs.Type
 // A button's arguments, as the JSON the page passes back.
 export const CallArgs = Schema.fromJsonString(Schema.Unknown)
@@ -68,14 +71,19 @@ function actions(h: WebHost, person: AuthRow, calls: PersonCalls, options: {read
 	if (options.asking) {
 		return [
 			Button(h).attr('data-call', 'people_rows').children('Keep'),
+			// The row already names the person, so a long handle never widens the button past the name.
 			Button(h, {variant: 'danger'})
-				.attrs({'data-args': calls.remove, 'data-call': 'remove_person'})
-				.children(`${QUESTIONS.remove.confirm} ${person.handle}`)
+				.attrs({
+					'aria-label': `${QUESTIONS.remove.confirm} ${person.handle}`,
+					'data-args': calls.remove,
+					'data-call': 'remove_person'
+				})
+				.children(QUESTIONS.remove.confirm)
 		]
 	}
 	// A request's answer ends on Approve, as a dialog ends on its confirmation.
 	return Array.map(person.waiting ? (['deny', 'approve'] as const) : person.acts, act =>
-		Button(h, {variant: act === 'remove' ? 'danger' : undefined})
+		Button(h, {variant: VARIANTS[act]})
 			.key(act)
 			.attrs({
 				'aria-label': `${ACTS[act].label} ${person.handle}`,
@@ -99,7 +107,8 @@ export function peopleView(
 		label: 'People',
 		rows: Array.map(people, entry => {
 			const person = entry[0]
-			return TableRow(h, {key: person.id}).children(
+			// A name and its handle take the lines they need beside the buttons rather than losing their ends.
+			return TableRow(h, {key: person.id, wrap: true}).children(
 				Cell(h, COLUMNS.person, {name: true}).children(
 					Avatar(h, person.mark),
 					Text(h, {text: person.name}),

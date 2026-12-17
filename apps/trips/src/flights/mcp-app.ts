@@ -17,8 +17,8 @@ import {dayTimeline} from '#home/web.ts'
 import type {Itinerary} from '#itinerary/screen.ts'
 
 const CHANGED_DATE = {label: 'Date', width: '112px'} satisfies ColumnOptions
+// The route and what changed on it, side by side while they fit and the changes beneath on a narrow reply, so no width drops them.
 const CHANGED_ROUTE = {label: 'Route', width: 'minmax(0, 1fr)'} satisfies ColumnOptions
-const CHANGED_WHAT = {label: 'Changes', optional: true, width: 'minmax(0, 2fr)'} satisfies ColumnOptions
 
 export const ITINERARY: AppUri = 'ui://trips/itinerary'
 
@@ -39,14 +39,16 @@ export function itineraryView(h: WebHost, summary: Summary, board: Option.Option
 					Block(h, {flush: true, key: 'changed', label: 'Changed'}).children(
 						BlockLabel(h, {count: summary.changed.length, label: 'Changed'}),
 						Table(h, {
-							columns: [CHANGED_DATE, CHANGED_ROUTE, CHANGED_WHAT],
+							columns: [CHANGED_DATE, CHANGED_ROUTE],
 							key: 'changed',
 							label: 'Changed legs',
 							rows: Array.map(summary.changed, (leg, index) =>
 								TableRow(h, {key: `${index}`, wrap: true}).children(
 									Cell(h, CHANGED_DATE).children(Text(h, {text: leg.date})),
-									Cell(h, CHANGED_ROUTE, {name: true}).children(Text(h, {text: leg.route})),
-									Cell(h, CHANGED_WHAT).children(Text(h, {text: Array.join(leg.changes, ' · '), tone: 'warning'}))
+									Cell(h, CHANGED_ROUTE, {name: true}).children(
+										Text(h, {text: leg.route}),
+										Text(h, {text: Array.join(leg.changes, ' · '), tone: 'warning'})
+									)
 								)
 							)
 						})

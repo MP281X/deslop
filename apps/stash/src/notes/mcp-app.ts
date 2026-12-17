@@ -42,7 +42,8 @@ export function notesView(
 	if (Array.isReadonlyArrayEmpty(page.notes)) return Empty(h, {symbol: 'magnifyingglass', title: noMatchOf('saves')})
 	return [
 		Table(h, {
-			columns: [COLUMNS.name, COLUMNS.state, COLUMNS.saved],
+			// The day it was saved reads in the line under the title, so a phone-width reply keeps it.
+			columns: [COLUMNS.name, COLUMNS.state],
 			key: 'notes',
 			label: 'Notes',
 			rows: Array.map(page.notes, note => {
@@ -54,20 +55,27 @@ export function notesView(
 								onNone: () => Text(h, {text: title}),
 								onSome: href => RowExternal(h, {href, label: title}).children(title)
 							}),
-							Meta(h, Array.join([sourceLabel(note.url), ...Array.map(note.tags, tag => `#${tag}`)], ' · ')),
+							Meta(
+								h,
+								Array.join(
+									[
+										sourceLabel(note.url),
+										Option.match(DateTime.make(note.saved), {
+											onNone: () => note.saved,
+											// The day it names, in UTC, wherever the server runs.
+											onSome: day => dayOf(DateTime.makeZonedUnsafe(day, {timeZone: 'UTC'}), now)
+										}),
+										...Array.map(note.tags, tag => `#${tag}`)
+									],
+									' · '
+								)
+							),
 							String.isNonEmpty(note.summary) && note.summary !== title && Meta(h, note.summary)
 						)
 					),
 					Cell(h, COLUMNS.state).children(
 						note.status === 'organizing' && Chip(h, {label: READING.label, tone: READING.state}),
 						note.status === 'failed' && Chip(h, {label: FAILED.label, tone: FAILED.state})
-					),
-					Cell(h, COLUMNS.saved).children(
-						Option.match(DateTime.make(note.saved), {
-							onNone: () => note.saved,
-							// The day it names, in UTC, wherever the server runs.
-							onSome: day => dayOf(DateTime.makeZonedUnsafe(day, {timeZone: 'UTC'}), now)
-						})
 					)
 				)
 			})

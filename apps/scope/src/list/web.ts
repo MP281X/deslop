@@ -26,7 +26,7 @@ const METRIC = {
 } satisfies Record<string, ColumnOptions>
 
 const RUN = {
-	age: {label: 'Started', optional: true, width: 'max-content'},
+	age: {label: 'Started', width: 'max-content'},
 	duration: {end: true, label: 'Duration', width: '112px'},
 	name: {label: 'Run', width: 'minmax(0, 1fr)'}
 } satisfies Record<string, ColumnOptions>
@@ -130,7 +130,7 @@ function historySpark(h: WebHost, row: HistoryRow) {
 	})
 }
 
-// The apps of the hour, or one app's operations, each with its state where it needs attention and its minutes as a spark; a row opens the app or the operation.
+// The apps of the hour, or one app's operations, each with its state after its name where it needs attention and its minutes as a spark; a row opens the app or the operation.
 export function timeline(h: WebHost, screen: ScopeScreen) {
 	const app = Option.getOrUndefined(Option.map(screen.operationHeading, Struct.get('app'))) ?? screen.appPage
 	const history =
@@ -143,12 +143,11 @@ export function timeline(h: WebHost, screen: ScopeScreen) {
 	}
 	const columns = {
 		history: {label: 'Last hour', width: 'minmax(96px, 2fr)'},
-		name: {label: Predicate.isUndefined(app) ? 'App' : 'Operation', width: 'minmax(0, 1fr)'},
-		state: {label: 'State', optional: true, width: 'max-content'}
+		name: {label: Predicate.isUndefined(app) ? 'App' : 'Operation', width: 'minmax(0, 1fr)'}
 	} satisfies Record<string, ColumnOptions>
 	return Table(h, {
-		columns: [columns.name, columns.state, columns.history],
-		head: [columns.name.label, columns.state.label, Axis(h, history?.axis ?? [])],
+		columns: [columns.name, columns.history],
+		head: [columns.name.label, Axis(h, history?.axis ?? [])],
 		key: Predicate.isUndefined(app) ? 'apps' : `operations:${app}`,
 		label: Predicate.isUndefined(app) ? 'Apps' : 'Operations',
 		rows: Array.map(rows, row => {
@@ -173,9 +172,8 @@ export function timeline(h: WebHost, screen: ScopeScreen) {
 			return TableRow(h, {key: row.id}).children(
 				Cell(h, columns.name, {code: Predicate.isNotUndefined(app), name: true}).children(
 					Predicate.isUndefined(app) && appMark(h, row.app),
-					RowTarget(h, target, {current: target.current, label: row.label}).children(Text(h, {text: row.name}))
-				),
-				Cell(h, columns.state).children(
+					RowTarget(h, target, {current: target.current, label: row.label}).children(Text(h, {text: row.name})),
+					// A state that needs a look follows the name, as a failed run's does, so a narrow pane keeps it.
 					row.state !== 'healthy' &&
 						Chip(h, {label: state.label, tone: state.tone === 'healthy' ? undefined : state.tone})
 				),

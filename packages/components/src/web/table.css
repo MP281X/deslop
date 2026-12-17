@@ -157,8 +157,10 @@ button.ui-tr-link {
 	font-weight: 500;
 }
 
+/* The line beside a name gives way first, but never entirely: up to 16 characters of it, such as a save’s domain, stay in view next to a long title. */
 .ui-cell[data-name] > .ui-meta {
 	flex: 0 1000 auto;
+	min-width: min(16ch, 40%);
 }
 
 .ui-cell[data-align='end'] {
@@ -187,6 +189,19 @@ button.ui-tr-link {
 	flex-wrap: wrap;
 	white-space: normal;
 	overflow-wrap: anywhere;
+}
+
+/* A wrapping name hangs its mark beside the words, so a long name or line wraps under itself, never under the mark. */
+.ui-tr[data-wrap] .ui-cell[data-name]:has(> .ui-mark:first-child) {
+	padding-inline-start: 28px;
+}
+
+.ui-tr[data-wrap] .ui-cell[data-name] > .ui-mark:first-child {
+	margin-inline-start: -28px;
+}
+
+.ui-tr[data-wrap] .ui-cell[data-name] > * {
+	max-width: 100%;
 }
 
 /* Rows under a group's name and count. */
