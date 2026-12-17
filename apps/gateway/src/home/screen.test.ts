@@ -72,6 +72,7 @@ function modelOf(sessions: readonly ListedSession[], requests: AsyncResult.Async
 	return {
 		account: AsyncResult.success(Option.some(viewer)),
 		admission: Option.none(),
+		answered: [],
 		asking: Option.none(),
 		endFailed: Option.none(),
 		endPending: HashSet.empty(),

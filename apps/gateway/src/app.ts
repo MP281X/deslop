@@ -1,4 +1,17 @@
-import {Function, HashSet, Number, Option, Predicate, Redacted, Result, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Function,
+	HashSet,
+	Number,
+	Option,
+	Predicate,
+	Redacted,
+	Result,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -72,6 +85,7 @@ import {
 	Answer,
 	Asking,
 	answeredRows,
+	shownAnswers,
 	peopleGroups,
 	peopleOf,
 	problem,
@@ -110,6 +124,7 @@ const Screen = Component.define({
 	init: $ => ({
 		account: AsyncResult.initial(),
 		admission: Option.none(),
+		answered: [],
 		asking: Option.none(),
 		...resetSessions,
 		keyBusy: false,
@@ -240,7 +255,9 @@ const Screen = Component.define({
 			},
 			onSome: signedIn => {
 				if (signedIn.role !== 'Admin') return {...listedWith([]), kind: 'sessions'} as const
-				const listed = listedWith(answeredRows(peopleOf(model.people, p.props.now), model.admission, p.props.now))
+				const listed = listedWith(
+					answeredRows(peopleOf(model.people, p.props.now), shownAnswers(model.answered, model.admission), p.props.now)
+				)
 				const admin = answeringAdmin(model)
 				return {...listed, ask: Option.map(admin, () => ask), kind: 'directory'} as const
 			}
@@ -332,6 +349,7 @@ const Screen = Component.define({
 			return $.evolve({
 				account: message.result,
 				admission: Option.none(),
+				answered: [],
 				asking: Option.none(),
 				...resetSessions,
 				keyBusy: false,
@@ -352,9 +370,22 @@ const Screen = Component.define({
 			) {
 				return $.model
 			}
+			const writes = Writes.next($.model.writes, Option.isSome(message.error) ? 'error' : 'success')
+			if (Option.isSome(message.error)) {
+				return $.evolve({admission: Option.map(found => Admission.settled(found, message.error)), writes})
+			}
+			// An accepted write joins the others the read has yet to show, so answering the next request keeps this one done.
 			return $.evolve({
-				admission: Option.map(found => Admission.settled(found, message.error)),
-				writes: Writes.next($.model.writes, Option.isSome(message.error) ? 'error' : 'success')
+				admission: Option.none(),
+				answered: Array.appendAll(
+					$.model.answered,
+					pipe(
+						Option.toArray($.model.admission),
+						Array.map(found => AdmissionTarget.make({act: found.act, id: found.id})),
+						Array.filter(target => !Option.exists(readValue($.model.people), people => Admission.shown(target, people)))
+					)
+				),
+				writes
 			})
 		},
 		Answer: ($, message) =>
@@ -498,12 +529,9 @@ const Screen = Component.define({
 			if (!Option.exists(adminOf($.model.account), found => found.id === message.viewer)) return $.model
 			return $.evolve({
 				// An accepted answer leaves once the read shows it.
-				admission: Option.filter(
-					$.model.admission,
-					found =>
-						found.pending ||
-						Option.isSome(found.error) ||
-						!Option.exists(readValue(message.result), people => Admission.shown(found, people))
+				answered: Array.filter(
+					$.model.answered,
+					found => !Option.exists(readValue(message.result), people => Admission.shown(found, people))
 				),
 				asking: Option.filter(target => Option.isSome(questionOf(message.result, Option.some(target)))),
 				people: message.result
