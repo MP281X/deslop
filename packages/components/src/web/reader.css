@@ -25,16 +25,20 @@
 	pointer-events: auto;
 }
 
+/* Hidden, the title and progress let a tap through to the page, which turns it. */
 .ui-reader > .ui-head > :not(.ui-back, [role='alert']) {
 	opacity: 0;
+	pointer-events: none;
 }
 
-.ui-reader > .ui-head:is(:hover, :focus-within) {
+/* Hover, focus or an alert, such as a save that failed, shows the whole line on the canvas, so the words never sit on a scan. */
+.ui-reader > .ui-head:is(:hover, :focus-within, :has([role='alert'])) {
 	background: var(--canvas);
 }
 
-.ui-reader > .ui-head:is(:hover, :focus-within) > * {
+.ui-reader > .ui-head:is(:hover, :focus-within, :has([role='alert'])) > * {
 	opacity: 1;
+	pointer-events: auto;
 }
 
 .ui-reader > .ui-head > .ui-back {

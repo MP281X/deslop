@@ -314,7 +314,8 @@
 
 .ui-chip[data-tone='inactive']::before {
 	background: none;
-	box-shadow: inset 0 0 0 1px currentColor;
+	outline: 1px solid currentColor;
+	outline-offset: -1px;
 }
 
 /* A plain label with no state, such as a tag. */
@@ -416,11 +417,11 @@
 }
 
 /* A picture at the size it is given, such as a cover or a ticket. */
+/* A picture given a size, such as a cover, fills exactly that box, cropped to it. */
 .ui-picture {
 	display: block;
 	flex: none;
 	max-width: 100%;
-	height: auto;
 	background: var(--fill);
 	object-fit: cover;
 }
