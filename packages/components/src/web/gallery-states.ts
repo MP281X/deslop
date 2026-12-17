@@ -24,7 +24,7 @@ import {PageStatus, Reader} from './reader.ts'
 import {Page, Shell} from './shell.ts'
 import type {NavPage, PaneOptions} from './shell.ts'
 import {Avatar, Chip, Mark, meter, quantity} from './status.ts'
-import {Cell, Meta, RowTarget, RowToggle, Table, TableGroup, TableRow, Text} from './table.ts'
+import {Cell, Meta, RowTarget, Table, TableGroup, TableRow, Text} from './table.ts'
 
 import {capacityFigure} from '#src/shared/format.ts'
 import {Control} from '#src/shared/model.ts'
@@ -208,7 +208,6 @@ type RowOptions = {
 	readonly force?: Forced
 	readonly meta?: string
 	readonly name: string
-	readonly toggle?: boolean
 	readonly tone?: Tone
 }
 
@@ -217,9 +216,7 @@ function tableRow<M>(h: Html.H<M>, item: RowOptions) {
 	return TableRow(h, {busy: item.busy, key: item.name}).children(
 		Cell(h, COLUMNS.name, {name: true}).children(
 			Mark(h, {symbol: 'terminal'}),
-			(item.toggle === true ? RowToggle(h, {open: true}) : target)
-				.attr('data-force', item.force)
-				.children(Text(h, {text: item.name})),
+			target.attr('data-force', item.force).children(Text(h, {text: item.name})),
 			Meta(h, item.meta ?? '')
 		),
 		Cell(h, COLUMNS.status).children(
@@ -653,14 +650,13 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 			none: 'Rows have no disabled state and no press style of their own: pressed equals hovered.',
 			states: [
 				{
-					label: 'rest · hovered · focused · pressed · current · expanded · loading · failed',
+					label: 'rest · hovered · focused · pressed · current · loading · failed',
 					view: table(h, 'states', [
 						{name: 'rest'},
 						{force: 'hover', name: 'hovered'},
 						{force: 'focus', name: 'focused'},
 						{force: 'hover active', name: 'pressed'},
 						{current: true, name: 'current'},
-						{name: 'expanded', toggle: true},
 						{busy: true, meta: 'restarting', name: 'loading'},
 						{meta: 'exited 1', name: 'failed', tone: 'error'}
 					]),
