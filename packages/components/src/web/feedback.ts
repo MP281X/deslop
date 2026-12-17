@@ -70,7 +70,8 @@ export function Toast<M>(
 		.attr('data-tone', options.tone)
 		.children(
 			Predicate.isNotUndefined(options.tone) && Icon(h, 'exclamationmark.triangle', 14),
-			h.p.attr('role', 'status').children(options.text),
+			// A failure interrupts, as the iPhone's alert does; anything else waits its turn.
+			h.p.attr('role', options.tone === 'error' ? 'alert' : 'status').children(options.text),
 			options.action
 		)
 }

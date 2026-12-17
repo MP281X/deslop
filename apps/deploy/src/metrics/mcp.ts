@@ -130,6 +130,8 @@ export class ResourceSummary extends Schema.Class<ResourceSummary, {readonly bra
 		diskPct: MetricSummary,
 		host: Schema.OptionFromOptionalKey(Schema.String),
 		memoryPct: MetricSummary,
+		// The window it was read over, so its view reads the same one.
+		minutes: HistoryQuery.fields.minutes,
 		series: Schema.OptionFromOptionalKey(ResourceSeries),
 		sort: ResourceSort
 	}))
@@ -289,6 +291,7 @@ export function focusedResourceHistory(
 		from: chartWindow(input.minutes, value.history.time).start,
 		host: Option.map(machineHost(value.snapshot), hostname => Array.headNonEmpty(String.split(hostname, '.'))),
 		memoryPct: MetricSummary.of(memorySeries, value.history.slots, Struct.get('memoryCoverage')),
+		minutes: input.minutes,
 		now: Option.map(latest, point =>
 			MachineNow.make({
 				cpuPct: pipe(

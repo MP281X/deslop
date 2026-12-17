@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, String} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -26,10 +26,12 @@ declare module '@deslop/components/web/feedback' {
 const MESSAGE =
 	"Draw a failed write as failureToast(h, failureAlert({title, cause, dismiss, retry})) from @deslop/components, the web's side of the iPhone's alert: one surface for every app."
 
-// A failure's title, as every surface words one: "Couldn’t delete FR 206".
+// A failure's title, as every surface words one: "Couldn’t delete FR 206", with either apostrophe.
+const FAILURE_TITLE = /^Couldn[’']t /u
+
 function failureTitle(node: ESTree.Node) {
-	if (node.type === 'Literal') return Predicate.isString(node.value) && String.startsWith(node.value, 'Couldn’t ')
-	if (node.type === 'TemplateLiteral') return String.startsWith(node.quasis[0]?.value.cooked ?? '', 'Couldn’t ')
+	if (node.type === 'Literal') return Predicate.isString(node.value) && FAILURE_TITLE.test(node.value)
+	if (node.type === 'TemplateLiteral') return FAILURE_TITLE.test(node.quasis[0]?.value.cooked ?? '')
 	return false
 }
 
@@ -147,6 +149,7 @@ export function failed(h: object, problem: string, dismiss: object) {
 	return {label, open: true, text}
 }`
 					},
+					{'apps/trips/src/workspace/web.ts': 'export const failed = {label: "Couldn\'t save the leg", open: true}'},
 					{
 						'apps/trips/src/workspace/web.ts': `export function asked(names: string) {
 	return {label: \`Couldn’t delete \${names}\`, open: true}

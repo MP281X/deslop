@@ -6,7 +6,7 @@ import {Icon} from '@deslop/components/web'
 import {Timeline, Stop} from '@deslop/components/web/chart'
 import type {StopPlaceOptions} from '@deslop/components/web/chart'
 import {Button, IconButton, SegmentButton, Segmented} from '@deslop/components/web/controls'
-import {Block, Wrap} from '@deslop/components/web/detail'
+import {Block, BlockLabel, Wrap} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -155,7 +155,7 @@ export function dayTimeline(
 	)
 }
 
-// A travel day's whole rail in its own block, as the open day shows it.
+// A travel day's whole rail in its own block, as the open day shows it; among several days, titled as the list titles its group.
 export function dayBlock(
 	h: WebHost,
 	day: {readonly id: string; readonly legs: readonly Leg[]},
@@ -163,9 +163,13 @@ export function dayBlock(
 		readonly expanded?: readonly string[]
 		readonly onDelete?: TripsScreen['legAction']
 		readonly onToggleStops?: TripsScreen['toggleStops']
+		readonly title?: string
 	} = {}
 ) {
-	return Block(h, {key: `day:${day.id}`}).children(dayTimeline(h, day.legs, options))
+	return Block(h, {key: `day:${day.id}`, label: options.title}).children(
+		Predicate.isNotUndefined(options.title) && BlockLabel(h, {label: options.title}),
+		dayTimeline(h, day.legs, options)
+	)
 }
 
 function legRow(h: WebHost, leg: Leg, screen: TripsScreen) {
@@ -221,6 +225,14 @@ export function noTrips(h: WebHost, flights: Pick<Itinerary, 'count'>) {
 	return flights.count === 0
 		? Empty(h, {...TRIPS_WORDS.noTrips, symbol: 'ticket'})
 		: Empty(h, {symbol: 'ticket', title: noneOf('upcoming trips')})
+}
+
+// Every coming travel day's rail, each titled as the list titles its group, or the list's own line when nothing is coming.
+export function upcomingDays(h: WebHost, flights: Itinerary) {
+	return Array.match(flights.upcoming, {
+		onEmpty: () => noTrips(h, flights),
+		onNonEmpty: days => Array.map(days, day => dayBlock(h, day, {title: PLACE_WORDS.day(day)}))
+	})
 }
 
 export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {

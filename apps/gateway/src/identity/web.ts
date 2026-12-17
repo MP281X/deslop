@@ -1,4 +1,4 @@
-import {Option, Struct} from 'effect'
+import {Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -7,7 +7,7 @@ import type {PaneLeaf} from '@deslop/components/model'
 import {problemScreen} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {Toolbar} from '@deslop/components/web/controls'
-import {Dialog} from '@deslop/components/web/feedback'
+import {Dialog, Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
 
@@ -69,14 +69,13 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 				endingDialog(h, screen)
 			)
 		),
-		// The same alerts the iPhone shows: a failed write first, else a sign-out the server did not confirm.
+		// A failed write first, else a sign-out the server did not confirm, as the iPhone's alerts; else a failed read as the page's notice, with nothing to acknowledge.
 		...Option.toArray(
 			Option.match(screen.failure, {
 				onNone: () =>
-					accountNotice(h, {
-						acknowledge: screen.accountSignOut.acknowledge,
-						problem: Option.orElse(screen.accountSignOut.problem, () => Option.map(screen.problem, Struct.get('text')))
-					}),
+					Option.orElse(accountNotice(h, screen.accountSignOut), () =>
+						Option.map(screen.problem, found => Notice(h, {text: found.text, tone: 'error'}))
+					),
 				onSome: found =>
 					Option.some(
 						failureToast(h, failureAlert({cause: found.cause, dismiss: screen.failureDismiss, title: found.title}))

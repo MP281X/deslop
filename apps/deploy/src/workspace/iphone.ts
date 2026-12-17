@@ -13,7 +13,7 @@ import {shellProblem} from '@deslop/components/shell'
 import type {DeployScreen} from '#app'
 import {Page} from '#reads'
 
-import {PAGES} from './screen.ts'
+import {HOME, PAGES} from './screen.ts'
 
 import {detail} from '#app-detail/iphone.ts'
 import {exposuresList} from '#exposures/iphone.ts'
@@ -62,28 +62,28 @@ function page(screen: DeployScreen, theme: Theme) {
 	} satisfies ColumnOptions<never>
 }
 
-// The page's list beside the chosen service, or folded the list with the service pushed over it; the home's rows that need a look open theirs the same way.
+// The page's list beside the chosen service, or folded the list with the service pushed over it; the home fills the window alone until one of its rows opens a service beside it.
 export function Workspace(h: PhoneHost, screen: DeployScreen) {
 	return NativeTheme(h, theme => {
 		const ui = nativeComponents<never>(theme.scheme)
 		return Option.match(shellProblem(h, ui, screen), {
 			onNone: () =>
-				h.view
-					.style(frame(theme.scheme))
-					.children(
-						splitPane<never>(h, system, {
-							detail: {...detail(screen, theme), place: Option.getOrElse(screen.selection.id, () => screen.page)},
-							list: page(screen, theme),
-							presentation: accountAlert<never>(system, screen.accountSignOut),
-							retry: screen.retry,
-							search: {input: screen.search, prompt: screen.searchPrompt, query: screen.query},
-							tabs: {
-								choose: screen.choose,
-								items: Array.map(Page.literals, id => ({id, label: PAGES[id].label, symbol: PAGES[id].symbol})),
-								selected: screen.page
-							}
-						})
-					),
+				h.view.style(frame(theme.scheme)).children(
+					splitPane<never>(h, system, {
+						detail: {...detail(screen, theme), place: Option.getOrElse(screen.selection.id, () => screen.page)},
+						list: page(screen, theme),
+						presentation: accountAlert<never>(system, screen.accountSignOut),
+						retry: screen.retry,
+						search: {input: screen.search, prompt: screen.searchPrompt, query: screen.query},
+						// The home fills the window until one of its rows is chosen, so the machine isn't drawn twice side by side.
+						single: screen.page === HOME && Option.isNone(screen.selection.id),
+						tabs: {
+							choose: screen.choose,
+							items: Array.map(Page.literals, id => ({id, label: PAGES[id].label, symbol: PAGES[id].symbol})),
+							selected: screen.page
+						}
+					})
+				),
 			onSome: Function.identity
 		})
 	})

@@ -298,6 +298,7 @@ export function appRows(h: WebHost, screen: ScopeScreen, app: AppName) {
 				const key = OperationKey.make({app, name: operation.name, runtime: operation.runtime})
 				const figures = operationFigures(hour, operation)
 				const failing = operation.state === 'failing' || operation.state === 'partial'
+				const state = STATE_INFO[operation.state]
 				const name =
 					(names[operation.name]?.length ?? 0) > 1 ? `${operation.name} · ${operation.runtime}` : operation.name
 				return TableRow(h, {key: OperationKey.id(key)}).children(
@@ -312,7 +313,9 @@ export function appRows(h: WebHost, screen: ScopeScreen, app: AppName) {
 								),
 								label: `${name}, ${STATE_INFO[operation.state].label}, ${figuresLine(figures)}`
 							}
-						).children(Text(h, {text: name, tone: failing ? 'error' : undefined}))
+						).children(Text(h, {text: name, tone: failing ? 'error' : undefined})),
+						// A state that needs a look follows the name, so a narrow pane keeps it; a healthy one stays plain, as on the iPhone.
+						state.tone !== 'healthy' && Chip(h, {label: state.label, tone: state.tone})
 					),
 					Cell(h, OPERATION.calls).children(
 						figures.failed > 0

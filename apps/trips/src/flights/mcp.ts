@@ -7,11 +7,12 @@ import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 
 import {FlightsError, Mode} from './contract.ts'
 import type {FlightList} from './contract.ts'
-import {ITINERARY, itineraryView} from './mcp-app.ts'
+import {ITINERARY} from './mcp-app.ts'
 import {Flights} from './server.ts'
 import {arrived, cancelledOf, departureOf, gateAt, postOf, routeOf} from './shared.ts'
 
 import {comingOf, feederOf} from '#connections/shared.ts'
+import {upcomingDays} from '#home/web.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {changeWords, troubleOf} from '#itinerary/shared.ts'
 import {delayOf, landingDelayOf} from '#journey/shared.ts'
@@ -118,7 +119,7 @@ export const itineraryToolHandlers = itineraryTools.toLayer(
 			show_itinerary: () => flights.list.pipe(Effect.zipWith(DateTime.now, legsOf), Effect.map(summaryOf)),
 			show_itinerary_view: Effect.fnUntraced(function* () {
 				const board = itinerary(yield* flights.list, yield* DateTime.now, [])
-				return yield* renderMcp(h => itineraryView(h, board))
+				return yield* renderMcp(h => upcomingDays(h, board))
 			})
 		})
 	)

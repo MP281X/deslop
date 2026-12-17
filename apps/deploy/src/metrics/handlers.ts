@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Effect, Function, Option} from 'effect'
+import {Array, DateTime, Duration, Effect, Function, HashSet, Option, Struct} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -13,6 +13,7 @@ import {Metrics} from './server.ts'
 import {Sort} from '#home/screen.ts'
 import {InventoryWatch} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
+import {workloadName} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
 import {readScreen} from '#workspace/screen.ts'
@@ -86,15 +87,21 @@ export const metricsToolHandlers = metricsTools.toLayer(
 		})
 		return metricsTools.of({
 			read_resource_history: summary,
-			// The machine's own last hour and its Apps page, searched for the app the model focused on and sorted by the measure it ranked, as Deploy draws them.
+			// Deploy's Apps page with only the apps the model was given, sorted by the measure it ranked, under the machine's hour when that is the window it read, as Deploy draws them.
 			read_resource_history_view: Effect.fnUntraced(function* (input) {
-				const read = yield* pageRead(services, Function.constTrue)
+				const named = HashSet.fromIterable(Array.map(input.result.apps, Struct.get('name')))
+				// Exposures stay, since an app's row reads its site from them.
+				const read = yield* pageRead(
+					services,
+					item => item.kind === 'exposure' || HashSet.has(named, workloadName(item))
+				)
 				const apps = readScreen(read, {
 					page: 'apps',
-					query: Option.getOrElse(input.result.app, Function.constant('')),
 					sort: Option.some(Sort.make({ascending: false, metric: input.result.sort}))
 				})
-				return yield* renderMcp(h => resourcesView(h, apps))
+				return yield* renderMcp(h =>
+					resourcesView(h, apps, {hour: Duration.equals(input.result.minutes, Duration.hours(1))})
+				)
 			})
 		})
 	})
