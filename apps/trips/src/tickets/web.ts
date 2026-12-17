@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, pipe} from 'effect'
+import {Array, Function, Number, Option} from 'effect'
 
 import {Icon} from '@deslop/components/web'
 import {Button, IconButton, LinkButton, SegmentButton, Segmented} from '@deslop/components/web/controls'
@@ -18,19 +18,16 @@ import type {TripsScreen} from '#app'
 
 import {OPENING_TICKET, Preview} from './view.ts'
 
-import {TRIPS_WORDS, ticketLabel, ticketNote} from '#home/screen.ts'
+import {TRIPS_WORDS, ticketNote} from '#home/screen.ts'
 import type {TripDocument} from '#itinerary/screen.ts'
 
-// Several tickets for the open leg are a choice in the block's label; one shows as it is. Offline each says whether it opens, as the iPhone's menu does; online their names stay short enough for one row.
+// Several tickets for the open leg are a choice in the block's label, each by its short name so the row fits a folded pane; one shows as it is. One that can't open offline can't be chosen.
 function chooser(h: WebHost, screen: TripsScreen) {
 	if (screen.tickets.length < 2) return undefined
 	return Segmented(h, 'Tickets').children(
 		Array.map(screen.tickets, doc =>
 			screen.legAction(
-				SegmentButton(h, {
-					current: Option.exists(screen.ticket, chosen => chosen.id === doc.id),
-					label: screen.local ? ticketLabel(screen, doc) : doc.label
-				})
+				SegmentButton(h, {current: Option.exists(screen.ticket, chosen => chosen.id === doc.id), label: doc.label})
 					.key(doc.id)
 					.disabled(screen.local && !doc.saved),
 				'click',
@@ -84,17 +81,13 @@ export function ticketBlock(h: WebHost, screen: TripsScreen) {
 		doc => doc.mime !== 'application/vnd.apple.pkpass' && Preview.is('Ready')(screen.preview.result)
 	)
 	const zoomed = Preview.is('Ready')(screen.preview.result) && screen.preview.result.zoomed
-	// Several tickets name themselves in the chooser, which takes the label's place.
+	// Several tickets name themselves in the chooser, which takes the label's place, leaving whether the chosen one opens offline, in the iPhone's words.
 	const several = screen.tickets.length > 1
-	// Whether the ticket opens offline, in the iPhone's words.
-	const saved = pipe(
-		screen.ticket,
-		Option.flatMap(doc => ticketNote(screen, doc)),
-		Option.match({onNone: Function.constant('Ticket'), onSome: note => `Ticket · ${note}`})
-	)
+	const note = Option.flatMap(screen.ticket, doc => ticketNote(screen, doc))
+	const saved = Option.match(note, {onNone: Function.constant('Ticket'), onSome: found => `Ticket · ${found}`})
 	return Block(h, {flush: true, key: 'ticket', label: 'Ticket'}).children(
 		BlockLabel(h, {
-			label: several ? undefined : saved,
+			label: several ? Option.getOrUndefined(note) : saved,
 			trailing: Wrap(h).children(
 				chooser(h, screen),
 				zoomable &&

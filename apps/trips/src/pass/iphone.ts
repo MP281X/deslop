@@ -35,6 +35,16 @@ const CLOCK = Modifier.cases.font.make({design: Option.some('monospaced'), textS
 const PLAIN = Modifier.cases.buttonStyle.make({style: 'plain'})
 const ONE_LINE = Modifier.cases.lineLimit.make({limit: 1})
 
+// A tight change's instruction with its own chip, as the web's timeline draws it; at accessibility sizes the chip goes under it, as the line itself stacks.
+function tightChange(theme: Theme, instruction: string) {
+	return (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
+		.prop('spacing', 6)
+		.children(
+			text(instruction, [SMALL, SECONDARY, LEADING]),
+			statusChip<never>(system, theme.scheme, 'warning', TIGHT_CHANGE)
+		)
+}
+
 function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 	const palette = iphonePalettes[theme.scheme]
 	const warning = Modifier.cases.foregroundStyle.make({style: palette.warning})
@@ -198,13 +208,7 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 						change.wait,
 						// A tight change says so in its own chip beside the instruction, as the web's timeline does.
 						change.tight
-							? system
-									.Stack<never>()
-									.prop('spacing', 6)
-									.children(
-										text(change.instruction, [SMALL, SECONDARY, LEADING]),
-										statusChip<never>(system, theme.scheme, 'warning', TIGHT_CHANGE)
-									)
+							? tightChange(theme, change.instruction)
 							: text(change.instruction, [SMALL, SECONDARY, LEADING])
 					)
 				)
