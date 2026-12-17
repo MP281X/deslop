@@ -22,6 +22,17 @@ const CHANGED_ROUTE = {label: 'Route', width: 'minmax(0, 1fr)'} satisfies Column
 
 export const ITINERARY: AppUri = 'ui://trips/itinerary'
 
+// A live read that failed: why, and the same press again, in place of the itinerary it could not read.
+export function itineraryFailed(h: WebHost, options: {readonly expanded: boolean; readonly message: string}) {
+	return Notice(h, {
+		action: Button(h)
+			.attr('data-call', options.expanded ? 'itinerary_legs' : 'itinerary_summary')
+			.children('Try again'),
+		text: `Couldn’t read the itinerary. ${options.message}`,
+		tone: 'error'
+	})
+}
+
 // The summary the model reads, then the whole itinerary by day only once the reader opens it: the live board is private and read on that press alone.
 export function itineraryView(h: WebHost, summary: Summary, board: Option.Option<Itinerary>) {
 	return Option.match(summary.next, {

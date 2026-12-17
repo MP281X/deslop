@@ -48,17 +48,16 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 				onSome: active =>
 					Dialog.match(active, {
 						Delete: dialog => ({
+							// The leg leaves as Delete is pressed, so the dialog closes at once and never waits.
 							actions: [
-								screen.dismiss(Button(h, {disabled: dialog.pending}), 'click').children('Cancel'),
-								screen
-									.confirm(Button(h, {disabled: dialog.pending, variant: 'danger'}), 'click', dialog.id)
-									.children(dialog.pending ? 'Deleting…' : 'Delete')
+								screen.dismiss(Button(h), 'click').children('Cancel'),
+								screen.confirm(Button(h, {variant: 'danger'}), 'click', dialog.id).children('Delete')
 							],
 							body: [],
 							dismiss: screen.dismiss,
 							label: `Delete ${dialog.name}?`,
 							open: true,
-							pending: dialog.pending
+							pending: false
 						}),
 						Failure: dialog => failure(dialog.text, screen.dismiss, dialog.title)
 					})

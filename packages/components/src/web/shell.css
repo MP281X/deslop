@@ -255,27 +255,38 @@
 	}
 }
 
-/* A read that failed again since the column drew: a mark in its bar that opens why. */
+/* A read that failed again since the column drew, such as a lost connection: a warning in its bar, its words giving way to the title and controls down to the mark, which opens why. */
 .ui-head-notice {
 	display: flex;
+	flex: 0 100 auto;
+	min-width: var(--control);
 }
 
 .ui-head-notice > button {
-	display: grid;
-	place-items: center;
-	width: var(--control);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	box-sizing: border-box;
+	min-width: var(--control);
+	max-width: 100%;
 	height: var(--control);
-	padding: 0;
+	padding: 0 8px;
 	border: 0;
 	background: none;
+	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
+	font: 400 12px/16px var(--font);
 	cursor: pointer;
 }
 
-.ui-head-notice > button::after {
-	content: '';
-	width: 6px;
-	height: 6px;
-	background: var(--error);
+.ui-head-notice > button > .ui-icon {
+	flex: none;
+}
+
+.ui-head-notice > button > span {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .ui-head-notice > [popover] {

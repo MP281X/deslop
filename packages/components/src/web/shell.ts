@@ -183,18 +183,24 @@ function head<M>(
 		Predicate.isNotUndefined(pane.subtitle) &&
 			!String.isEmpty(pane.subtitle) &&
 			h.span.class('ui-subtitle').children(pane.subtitle),
-		// A refresh that failed after the column drew: a mark in its bar that opens why, so the rows stay where they are.
+		// A refresh that failed after the column drew, such as a lost connection: a warning in its bar, saying why in the list's and opening the whole of it, so the rows stay where they are.
 		Predicate.isNotUndefined(place.notice) &&
 			h.span
 				.key('notice')
 				.class('ui-head-notice')
 				.children(
-					h.button.attrs({
-						'aria-label': place.notice,
-						popovertarget: `ui-notice-${place.name}`,
-						title: place.notice,
-						type: 'button'
-					}),
+					h.button
+						.attrs({
+							'aria-label': place.notice,
+							popovertarget: `ui-notice-${place.name}`,
+							title: place.notice,
+							type: 'button'
+						})
+						.children(
+							Icon(h, 'exclamationmark.triangle', 14),
+							// The detail beside the list leaves the words to the list's bar, so they show once.
+							place.name === 'list' && h.span.attr('aria-hidden', 'true').children(place.notice)
+						),
 					h.span.attrs({id: `ui-notice-${place.name}`, popover: 'auto', role: 'status'}).children(place.notice)
 				),
 		pane.filters,

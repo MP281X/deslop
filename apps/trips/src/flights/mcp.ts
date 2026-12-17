@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Effect, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Option, Result, Schema, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -7,7 +7,7 @@ import {McpFragment, appOnly, appView, renderMcp, resultView} from '@deslop/runt
 
 import {FlightsError, Mode} from './contract.ts'
 import type {FlightList} from './contract.ts'
-import {ITINERARY, itineraryView} from './mcp-app.ts'
+import {ITINERARY, itineraryFailed, itineraryView} from './mcp-app.ts'
 import {Flights} from './server.ts'
 import {arrived, cancelledOf, departureOf, gateAt, postOf, routeOf} from './shared.ts'
 
@@ -133,11 +133,15 @@ export const itineraryToolHandlers = itineraryTools.toLayer(
 	Effect.gen(function* () {
 		const flights = yield* Flights
 		// Opening or hiding the live legs reads the flights again.
+		// A read that fails draws why with a retry, so the reader is never left with a bare error.
 		const view = Effect.fnUntraced(function* (options: {readonly expanded: boolean}) {
-			const list = yield* flights.list
+			const read = yield* Effect.result(flights.list)
+			if (Result.isFailure(read)) {
+				return yield* renderMcp(h => itineraryFailed(h, {expanded: options.expanded, message: read.failure.message}))
+			}
 			const now = yield* DateTime.now
-			const summary = summaryOf(legsOf(list, now))
-			const board = options.expanded ? Option.some(itinerary(list, now, [])) : Option.none()
+			const summary = summaryOf(legsOf(read.success, now))
+			const board = options.expanded ? Option.some(itinerary(read.success, now, [])) : Option.none()
 			return yield* renderMcp(h => itineraryView(h, summary, board))
 		})
 		return itineraryTools.of({

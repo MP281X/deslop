@@ -1,4 +1,4 @@
-import {Array, Function, Option, String, Struct, pipe} from 'effect'
+import {Array, Function, Option, String, Struct} from 'effect'
 
 import {STATUS} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
@@ -67,17 +67,19 @@ export function detail(h: WebHost, screen: TripsScreen) {
 					]
 				})
 			] satisfies readonly FactOptions<never>[]
-			// Delete sits in the open leg's bar: the day may hold several legs, and each opens from its own row.
-			const open = pipe(
-				screen.defaultId,
-				Option.flatMap(id => Array.findFirst(found.board.entries, entry => entry.leg.id === id)),
-				Option.filter(() => !screen.local && !screen.stale)
+			// Only a live board deletes: a saved one may no longer hold what it shows.
+			const live = Option.liftPredicate(found.board, () => !screen.local && !screen.stale)
+			// The open leg's Delete sits in its bar, where the palette finds it; on a day of several legs, each also has its own on the rail.
+			const open = Option.flatMap(live, board =>
+				Option.flatMap(screen.defaultId, id => Array.findFirst(board.entries, entry => entry.leg.id === id))
 			)
 			return {
 				content: () => [
 					Block(h, {key: `day:${found.id}`}).children(
 						dayTimeline(h, Array.map(found.board.entries, Struct.get('leg')), {
 							expanded: screen.expandedStops,
+							// A day of one leg deletes it from the bar alone; a day of several gives each its own.
+							...(Option.isSome(live) && found.board.entries.length > 1 && {onDelete: screen.legAction}),
 							onToggleStops: screen.toggleStops
 						})
 					),

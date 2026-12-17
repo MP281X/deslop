@@ -75,12 +75,12 @@ const PLACES = {
 function seedTrips(db, now) {
 	const insert = db.prepare(
 		`INSERT INTO flights (id, airline, airlineCode, number, "from", "to", departs, arrives, boardingAt, live, travellers, mode)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, 'flight')`
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 'flight')`
 	)
 	const traveller = JSON.stringify([
 		{boardingPass: false, confirmation: 'SCR4TC', name: 'Scratch Traveller', seat: '12A', status: 'confirmed'}
 	])
-	// Three upcoming trips of three legs and two past ones, each leg a day apart.
+	// Three upcoming trips of three legs and two past ones, each leg a day apart, except the third trip's first change: the same day, booked 90 minutes apart, and running 40 minutes late, so one day holds two deletable legs and a tight change.
 	const trips = [
 		[40, ['MXP', 'LHR'], ['LHR', 'CDG'], ['CDG', 'MXP']],
 		[60, ['VCE', 'CDG'], ['CDG', 'LHR'], ['LHR', 'VCE']],
@@ -91,8 +91,14 @@ function seedTrips(db, now) {
 	let n = 100
 	for (const [offset, ...legs] of trips) {
 		const day = Math.floor((now + offset * DAY) / DAY) * DAY
+		const connected = offset === 90
 		legs.forEach(([from, to], leg) => {
-			const departs = day + leg * DAY + 9 * HOUR
+			const departs =
+				connected && leg === 1 ? day + 12.5 * HOUR : day + (connected && leg > 1 ? leg - 1 : leg) * DAY + 9 * HOUR
+			const late =
+				connected && leg === 0
+					? JSON.stringify({arrivalEstimated: departs + 2 * HOUR + 40 * 60_000, checkedAt: now, state: 'scheduled'})
+					: null
 			insert.run(
 				uuid(++n),
 				'Scratch Air',
@@ -102,6 +108,7 @@ function seedTrips(db, now) {
 				JSON.stringify(PLACES[to]),
 				departs,
 				departs + 2 * HOUR,
+				late,
 				traveller
 			)
 		})

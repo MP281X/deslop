@@ -5,7 +5,7 @@ import type {State} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {Timeline, Stop} from '@deslop/components/web/chart'
 import type {StopPlaceOptions} from '@deslop/components/web/chart'
-import {Button, SegmentButton, Segmented} from '@deslop/components/web/controls'
+import {Button, IconButton, SegmentButton, Segmented} from '@deslop/components/web/controls'
 import {Wrap} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -54,7 +54,11 @@ function stopTone(state: State, options: {readonly moved: boolean}) {
 export function legStops(
 	h: WebHost,
 	leg: Leg,
-	options: {readonly expandedStops?: boolean; readonly onToggleStops?: TripsScreen['toggleStops']} = {}
+	options: {
+		readonly expandedStops?: boolean
+		readonly onDelete?: TripsScreen['legAction']
+		readonly onToggleStops?: TripsScreen['toggleStops']
+	} = {}
 ) {
 	const stopsOpen = options.expandedStops === true
 	const toggles = Array.isReadonlyArrayNonEmpty(leg.stops) && Predicate.isNotUndefined(options.onToggleStops)
@@ -82,7 +86,7 @@ export function legStops(
 			time: leg.departs,
 			tone: stopTone(leg.state.state, {moved: departureMoved}),
 			trailing:
-				(String.isNonEmpty(leg.state.text) || toggles) &&
+				(String.isNonEmpty(leg.state.text) || toggles || Predicate.isNotUndefined(options.onDelete)) &&
 				Wrap(h).children(
 					stateChip(h, leg.state),
 					toggles &&
@@ -92,7 +96,14 @@ export function legStops(
 								'click',
 								leg.id
 							)
-							.children(countOf(leg.stops.length, 'stop', 'stops'), Icon(h, 'chevron.down', 14))
+							.children(countOf(leg.stops.length, 'stop', 'stops'), Icon(h, 'chevron.down', 14)),
+					// Each leg of the day deletes on its own, without opening it first.
+					Predicate.isNotUndefined(options.onDelete) &&
+						options.onDelete(
+							IconButton(h, {danger: true, label: `Delete ${leg.number}`, symbol: 'trash'}),
+							'click',
+							() => Option.some(leg.id)
+						)
 				)
 		}),
 		...(stopsOpen
@@ -117,7 +128,9 @@ export function legStops(
 					lines: [line([Option.some(change.instruction), Option.liftPredicate(change.wait, String.isNonEmpty)])],
 					minor: true,
 					time: '',
-					tone: change.tight ? 'warning' : undefined
+					tone: change.tight ? 'warning' : undefined,
+					// A change that shrank says so in words, as the leg's row in the list does.
+					trailing: change.tight && Wrap(h).children(Chip(h, {label: TIGHT_CHANGE, tone: 'warning'}))
 				})
 			)
 		)
@@ -128,12 +141,17 @@ export function legStops(
 export function dayTimeline(
 	h: WebHost,
 	legs: readonly Leg[],
-	options: {readonly expanded?: readonly string[]; readonly onToggleStops?: TripsScreen['toggleStops']} = {}
+	options: {
+		readonly expanded?: readonly string[]
+		readonly onDelete?: TripsScreen['legAction']
+		readonly onToggleStops?: TripsScreen['toggleStops']
+	} = {}
 ) {
 	return Timeline(h, 'Timeline').children(
 		Array.flatMap(legs, leg =>
 			legStops(h, leg, {
 				expandedStops: Array.contains(options.expanded ?? [], leg.id),
+				...(Predicate.isNotUndefined(options.onDelete) && {onDelete: options.onDelete}),
 				...(Predicate.isNotUndefined(options.onToggleStops) && {onToggleStops: options.onToggleStops})
 			})
 		)
