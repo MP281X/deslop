@@ -180,6 +180,8 @@ extension EnvironmentValues {
   @Entry var readingPosition: ReadingPosition? = nil
   // Both columns show side by side.
   @Entry var paneBeside = false
+  // The column is on screen: beside, both are; folded, the detail only once pushed.
+  @Entry var paneShown = true
   // The list beside the detail: a sidebar, whose rows have no lines between them and whose selection is its fill.
   @Entry var paneSidebar = false
   // The selection tags of the rows the list selects.
@@ -492,6 +494,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
       AnyView(view)
         .environment(\.readingPosition, position)
         .environment(\.paneBeside, width == .regular)
+        .environment(\.paneShown, index == 0 || width == .regular || props.single || preferredColumn == .detail)
         .environment(\.paneSidebar, index == 0 && width == .regular && !props.single)
         // The list beside the detail is narrower than the folded screen.
         .environment(\.paneNarrow, index == 0 && width == .regular && !(bent && portrait))

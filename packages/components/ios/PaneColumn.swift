@@ -58,6 +58,7 @@ struct PaneColumnView: ExpoSwiftUI.View {
   @StateObject private var hold = TitleHold()
   @Environment(\.readingPosition) private var position
   @Environment(\.paneBeside) private var beside
+  @Environment(\.paneShown) private var paneShown
 
   init(props: PaneColumnProps) {
     self.props = props
@@ -146,7 +147,7 @@ struct PaneColumnView: ExpoSwiftUI.View {
   }
 
   private var displayedLarge: Bool {
-    hold.large(props.large, position: position, folded: !beside)
+    hold.large(props.large, position: position, pushed: paneShown)
   }
 
   private var content: [any ExpoSwiftUI.AnyChild] {
@@ -214,9 +215,13 @@ private final class TitleHold: ObservableObject {
   weak var position: ReadingPosition?
   private var seen = false
   private(set) var held = false
+  // Whether the column was on screen when its title was last read.
+  private var arrived = true
+  // A push the held title waits on to land.
+  private var landing = false
   private var observation: NSKeyValueObservation?
 
-  func large(_ large: Bool, position: ReadingPosition?, folded: Bool) -> Bool {
+  func large(_ large: Bool, position: ReadingPosition?, pushed: Bool) -> Bool {
     if self.position !== position {
       self.position = position
       position?.settled = { [weak self] in
@@ -227,13 +232,18 @@ private final class TitleHold: ObservableObject {
       seen = large
       // Only a list the reader left scrolled, or one about to be restored,
       // holds; a list opening at its top shows its large title at once.
-      // Folded, a column pushed over a list whose bar collapsed also holds
-      // until the push lands: a large title arriving under a collapsed bar
-      // stalls the system's push halfway.
-      held = large
-        && (position?.placed == true || list.map(Self.scrolled) == true
-          || folded && ReadingPosition.barCollapsed(below: Self.collapsedBar))
+      held = large && (position?.placed == true || list.map(Self.scrolled) == true)
       observe()
+    }
+    // A column pushed over a list whose bar collapsed holds its title inline
+    // until the push lands: a large title arriving under a collapsed bar
+    // stalls the system's push halfway.
+    if pushed != arrived {
+      arrived = pushed
+      if pushed, large, !held, ReadingPosition.barCollapsed(below: Self.collapsedBar) {
+        held = true
+        observe()
+      }
     }
     let showing = large && !held
     if showing != shown {
@@ -295,7 +305,12 @@ private final class TitleHold: ObservableObject {
   // remounting it, and the system lays it out again under a collapsed bar, so
   // a new width holds the page afresh.
   func laidOut() {
-    guard let list, !(list is UICollectionView) else { return }
+    guard let list else { return }
+    // A list held while it was off screen, such as a folded detail being pushed, lets go once it is laid out on screen.
+    if list is UICollectionView {
+      release(list)
+      return
+    }
     if list.bounds.width != width {
       width = list.bounds.width
       holdPage()
@@ -397,10 +412,13 @@ private final class TitleHold: ObservableObject {
   }
 
   private func release(_ list: UIScrollView) {
-    guard held, list === self.list, position?.resuming != true, !Self.scrolled(list) else { return }
+    guard held, list === self.list, list.window != nil, position?.resuming != true, !Self.scrolled(list) else { return }
     // A column still being pushed lets its title go once it has landed.
     if let coordinator = Self.navigation(of: list)?.transitionCoordinator {
+      guard !landing else { return }
+      landing = true
       coordinator.animate(alongsideTransition: nil) { [weak self, weak list] _ in
+        self?.landing = false
         if let list { self?.release(list) }
       }
       return
