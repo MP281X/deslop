@@ -1,11 +1,12 @@
 import {String, Array, Function, Option, Predicate} from 'effect'
 
 import {NOT_FOUND, STATUS, noneOf} from '@deslop/components/format'
-import {PaneRead, READY} from '@deslop/components/panes'
+import type {SymbolName} from '@deslop/components/model'
+import {READY} from '@deslop/components/panes'
 import {Icon} from '@deslop/components/web'
 import {Tree, TreeRow} from '@deslop/components/web/chart'
 import {BlockLabel, Block, Facts} from '@deslop/components/web/detail'
-import {Notice} from '@deslop/components/web/feedback'
+import {Empty, Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import type {PaneOptions} from '@deslop/components/web/shell'
 import {Chip} from '@deslop/components/web/status'
@@ -22,13 +23,12 @@ import type {Directory} from '#machine/web.ts'
 
 const LINK = {label: 'Link', width: 'minmax(0, 1fr)'}
 
-// A detail with nothing to show: one centred line.
-function unavailable(line: string) {
-	return {
-		content: Function.constUndefined,
-		read: PaneRead.Failed({message: line, retry: false}),
-		title: ''
-	} satisfies PaneOptions<never>
+// A detail with nothing to show: a quiet state, not a failure, as the iPhone draws it.
+function unavailable(
+	h: WebHost,
+	options: {readonly cause?: string; readonly symbol: SymbolName; readonly title: string}
+) {
+	return {content: () => Empty(h, options), read: READY, title: ''} satisfies PaneOptions<never>
 }
 
 // The detail beside or over the list: the machine or the service chosen, else the first service.
@@ -41,8 +41,10 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 		if (screen.exposuresPage && Option.isNone(screen.id)) {
 			return {content: Function.constUndefined, read: READY, title: ''}
 		}
-		if (Option.isSome(screen.id) && screen.routeMissing) return unavailable(NOT_FOUND)
-		return unavailable(noneOf('apps'))
+		if (Option.isSome(screen.id) && screen.routeMissing) {
+			return unavailable(h, {symbol: 'doc.text', title: NOT_FOUND})
+		}
+		return unavailable(h, {symbol: 'square.grid.2x2', title: noneOf('apps')})
 	}
 	const links = [
 		...Option.toArray(

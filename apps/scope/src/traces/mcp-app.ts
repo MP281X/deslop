@@ -212,7 +212,7 @@ export function waterfallView(h: WebHost, verdict: TraceVerdict, opens: readonly
 			)
 		}),
 		Array.isReadonlyArrayEmpty(verdict.timeline)
-			? Notice(h, {text: noneOf('spans')})
+			? Empty(h, {symbol: 'list.bullet', title: noneOf('spans')})
 			: Waterfall.Root(h).children(
 					Waterfall.Scale(h, {
 						start: countOf(verdict.spans, 'span', 'spans'),

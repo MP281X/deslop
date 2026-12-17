@@ -79,8 +79,8 @@ export function capacityBands(
 ) {
 	const totals = timeline(board, id)
 	return [
-		{capacity: 100, metric: 'cpu', note: 'CPU', points: totals.cpu},
-		{capacity: machine.memoryTotal, metric: 'memory', note: 'RAM', points: totals.memory},
+		{capacity: 100, metric: 'cpu', note: LABEL.cpu, points: totals.cpu},
+		{capacity: machine.memoryTotal, metric: 'memory', note: LABEL.memory, points: totals.memory},
 		...(Option.isSome(id)
 			? []
 			: [

@@ -10,6 +10,7 @@ import type {ColumnOptions} from '@deslop/components/web/table'
 import type {DeployScreen} from '#app'
 
 import {opening} from '#machine/web.ts'
+import {PAGES} from '#workspace/screen.ts'
 
 const COLUMNS = {
 	host: {label: 'Address', width: 'minmax(0, 1fr)'},
@@ -22,7 +23,7 @@ export function exposuresList(h: WebHost, screen: DeployScreen) {
 	return Table(h, {
 		columns: [COLUMNS.host, COLUMNS.state],
 		key: 'exposures',
-		label: 'Exposures',
+		label: PAGES.exposures.label,
 		rows: Array.map(screen.exposures, site => {
 			const open = opening(screen, site.opens)
 			const name = Option.match(Option.fromUndefinedOr(open.link), {

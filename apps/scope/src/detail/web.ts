@@ -1,8 +1,10 @@
 import {Array, Function, Number, Option, Predicate} from 'effect'
 
-import {noneWithin, rangeLabel} from '@deslop/components/format'
-import {PaneRead, READY} from '@deslop/components/panes'
+import {NOT_FOUND, noneWithin, rangeLabel} from '@deslop/components/format'
+import type {SymbolName} from '@deslop/components/model'
+import {READY} from '@deslop/components/panes'
 import {IconButton} from '@deslop/components/web/controls'
+import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import type {PaneOptions} from '@deslop/components/web/shell'
 
@@ -13,13 +15,12 @@ import {runsTable} from '#list/web.ts'
 import {appName} from '#telemetry/contract.ts'
 import {spanChart, traceLogs} from '#traces/web.ts'
 
-// A detail with nothing to show: one centred line.
-function unavailable(line: string) {
-	return {
-		content: Function.constUndefined,
-		read: PaneRead.Failed({message: line, retry: false}),
-		title: ''
-	} satisfies PaneOptions<never>
+// A detail with nothing to show: a quiet state, not a failure, as the iPhone draws it.
+function unavailable(
+	h: WebHost,
+	options: {readonly cause?: string; readonly symbol: SymbolName; readonly title: string}
+) {
+	return {content: () => Empty(h, options), read: READY, title: ''} satisfies PaneOptions<never>
 }
 
 // The open operation's runs; a run opens its trace.
@@ -27,7 +28,9 @@ function runs(h: WebHost, screen: ScopeScreen, heading: Option.Option.Value<Scop
 	if (screen.detail.state === 'unavailable' && Array.isReadonlyArrayEmpty(screen.runs)) {
 		return {content: Function.constUndefined, read: screen.detailRead, title: heading.name}
 	}
-	if (Array.isReadonlyArrayEmpty(screen.runs)) return unavailable(noneWithin('runs', rangeLabel(screen.range)))
+	if (Array.isReadonlyArrayEmpty(screen.runs)) {
+		return unavailable(h, {symbol: 'list.bullet', title: noneWithin('runs', rangeLabel(screen.range))})
+	}
 	return {
 		code: true,
 		content: () => runsTable(h, screen),
@@ -85,6 +88,12 @@ export function detail(h: WebHost, screen: ScopeScreen): PaneOptions<never> {
 	const heading = Option.getOrUndefined(screen.operationHeading)
 	if (Predicate.isNotUndefined(heading)) return runs(h, screen, heading)
 	if (screen.detail.state !== 'empty') return {content: Function.constUndefined, read: screen.detailRead, title: ''}
-	if (detailOpen(screen)) return unavailable('Operation unavailable. Choose another operation from the app timeline.')
+	if (detailOpen(screen)) {
+		return unavailable(h, {
+			cause: 'Choose another operation from the app timeline.',
+			symbol: 'doc.text',
+			title: NOT_FOUND
+		})
+	}
 	return {content: Function.constUndefined, read: READY, title: ''}
 }

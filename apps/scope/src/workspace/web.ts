@@ -17,7 +17,7 @@ import {detail, detailOpen} from '#detail/web.ts'
 import {listContent} from '#list/web.ts'
 import {metricDetail} from '#metrics/web.ts'
 import {parentSearch} from '#operations/screen.ts'
-import {SourceBrowser} from '#search/screen.ts'
+import {MODE_LABELS, SourceBrowser} from '#search/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import {reloadSearch, SaveSearch, searchField, viewLinks} from '#search/web.ts'
 
@@ -29,8 +29,8 @@ function parent(search: Search, press: BackOptions['press']) {
 	if (Option.isSome(target.operation)) return {...link, label: 'Runs', symbol: 'list.bullet' as const}
 	if (Option.isSome(target.trace)) return {...link, label: 'Trace', symbol: 'list.bullet' as const}
 	if (appPageOf(target)) return {...link, label: 'Operations', symbol: 'list.bullet' as const}
-	if (viewOf(target) === 'logs') return {...link, label: 'Logs', symbol: 'doc.text' as const}
-	if (viewOf(target) === 'metrics') return {...link, label: 'Metrics', symbol: 'waveform.path.ecg' as const}
+	if (viewOf(target) === 'logs') return {...link, label: MODE_LABELS.logs, symbol: 'doc.text' as const}
+	if (viewOf(target) === 'metrics') return {...link, label: MODE_LABELS.metrics, symbol: 'waveform.path.ecg' as const}
 	return {...link, label: 'All apps', symbol: 'waveform.path.ecg' as const}
 }
 
@@ -93,7 +93,7 @@ function list(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 			// The log search draws its own state under the field, which stays while it reads.
 			read: filter.mode === 'logs' ? READY : screen.metricsRead,
 			search: searchField(h, filter),
-			title: filter.mode === 'logs' ? 'Logs' : 'Metrics',
+			title: MODE_LABELS[filter.mode],
 			waiting: () => listContent(h, screen, filter)
 		} satisfies PaneOptions<never>
 	}

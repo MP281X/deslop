@@ -15,7 +15,7 @@ import type {RowTarget, ColumnOptions} from '@deslop/components/web/table'
 import type {FixedKeyRow} from './contract.ts'
 import {inputValue, keyStatus, replaceWords} from './screen.ts'
 
-import {Pane} from '#home/screen.ts'
+import {Pane, SECTION_TITLES} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
 const FORM = 'gateway-replace-key'
@@ -46,7 +46,7 @@ export function keysTable(h: WebHost, screen: ListedScreen, link: (pane: Pane) =
 	return Table(h, {
 		columns: [COLUMNS.provider, COLUMNS.key, COLUMNS.action],
 		key: 'keys',
-		label: 'AI keys',
+		label: SECTION_TITLES.keys,
 		rows: Array.map(screen.keys.rows, row =>
 			TableRow(h, {key: row.provider}).children(
 				Cell(h, COLUMNS.provider, {name: true}).children(

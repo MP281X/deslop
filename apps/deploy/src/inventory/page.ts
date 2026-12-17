@@ -37,7 +37,8 @@ function summaryOf(node: ProcessNode): ProcessSummary {
 		cpu: Option.map(node.cpu, cpu => Number.round(cpu, 1)),
 		detail: Option.liftPredicate(node.label.detail, String.isNonEmpty),
 		mib: Number.round(node.memory / 1024 ** 2, 0),
-		name: node.label.name
+		name: node.label.name,
+		program: node.program
 	})
 }
 

@@ -13,7 +13,7 @@ import type {ColumnOptions} from '@deslop/components/web/table'
 import type {DeployScreen} from '#app'
 import {HOUR} from '#reads'
 
-import {peakSlot, peakTone, sortLabel, subtree, trackAxis} from './screen.ts'
+import {LABEL, peakSlot, peakTone, sortLabel, subtree, trackAxis} from './screen.ts'
 import type {Metric, Series} from './screen.ts'
 
 import {rowLabel} from '#inventory/screen.ts'
@@ -21,10 +21,11 @@ import {cover, processCover} from '#inventory/web.ts'
 import type {Board} from '#machine/screen.ts'
 import {opening} from '#machine/web.ts'
 import {bytesLabel} from '#metrics/screen.ts'
+import {PAGES} from '#workspace/screen.ts'
 
 const COLUMNS = {
-	cpu: {label: 'CPU', optional: true, width: 'minmax(64px, 160px)'},
-	memory: {label: 'RAM', optional: true, width: 'minmax(64px, 160px)'},
+	cpu: {label: LABEL.cpu, optional: true, width: 'minmax(64px, 160px)'},
+	memory: {label: LABEL.memory, optional: true, width: 'minmax(64px, 160px)'},
 	name: {label: 'Name', width: 'minmax(0, 1fr)'},
 	status: {label: 'Status', width: 'max-content'}
 } satisfies Record<string, ColumnOptions>
@@ -70,7 +71,7 @@ function usage(
 			{
 				capacity: options.capacity,
 				metric: options.metric,
-				name: `${options.name} ${options.metric === 'cpu' ? 'CPU' : 'RAM'}`,
+				name: `${options.name} ${LABEL[options.metric]}`,
 				points: options.points
 			},
 			{pending: options.pending}
@@ -153,7 +154,7 @@ export function appsTable(h: WebHost, screen: DeployScreen) {
 			sortHead(h, screen, 'memory')
 		],
 		key: 'apps',
-		label: 'Apps',
+		label: PAGES.apps.label,
 		rows: [
 			...Array.map(screen.workloads, row =>
 				appRow(

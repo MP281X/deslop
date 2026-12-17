@@ -120,7 +120,7 @@ function appRow(h: WebHost, app: AppRow) {
 							depth: line.depth,
 							key: line.key,
 							// Each process carries the brand of the program it runs, as the web's tree draws it.
-							lead: processCover(h, line.node.name),
+							lead: processCover(h, line.node.program, line.node.name),
 							meta: Option.getOrUndefined(line.node.detail),
 							name: line.node.name,
 							trailing: bytesLabel(line.node.mib * 1_048_576)

@@ -22,10 +22,16 @@ const PLACEHOLDERS = {
 export type BrowserMode = typeof BrowserMode.Type
 export const BrowserMode = Schema.Literals(['operations', 'logs', 'metrics'])
 
+// What each view is called wherever it is named: its segment, its title and the Back that returns to it.
+export const MODE_LABELS = {logs: 'Logs', metrics: 'Metrics', operations: 'Runs'} as const satisfies Record<
+	BrowserMode,
+	string
+>
+
 export const MODES = [
-	{id: 'operations', label: 'Runs', symbol: 'square.grid.2x2'},
-	{id: 'logs', label: 'Logs', symbol: 'doc.text'},
-	{id: 'metrics', label: 'Metrics', symbol: 'waveform.path.ecg'}
+	{id: 'operations', label: MODE_LABELS.operations, symbol: 'square.grid.2x2'},
+	{id: 'logs', label: MODE_LABELS.logs, symbol: 'doc.text'},
+	{id: 'metrics', label: MODE_LABELS.metrics, symbol: 'waveform.path.ecg'}
 ] as const satisfies readonly {id: BrowserMode; label: string; symbol: SymbolName}[]
 
 export type SearchDraft = typeof SearchDraft.Type

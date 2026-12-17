@@ -257,7 +257,9 @@ export class ProcessSummary extends Schema.Class<ProcessSummary, {readonly brand
 	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
 	detail: Schema.OptionFromOptionalKey(Schema.String),
 	mib: Schema.Int,
-	name: Schema.String
+	name: Schema.String,
+	// The executable behind the name, so a numbered `Claude Code 2` keeps Claude's brand.
+	program: Schema.String
 }) {}
 
 export class ManagedApp extends Schema.Class<ManagedApp, {readonly brand: unique symbol}>('deploy/ManagedApp')({
