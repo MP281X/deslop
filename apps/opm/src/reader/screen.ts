@@ -382,6 +382,8 @@ export function chaptersScreen(
 	)
 	const atEdge = edge?.selected === true
 	const visible = reading?.pages[reading.turns[turn]?.[0] ?? -1]
+	// A spread shows two pages: the place runs to the turn's last one.
+	const through = reading?.pages[Option.getOrElse(Array.last(reading.turns[turn] ?? []), Function.constant(-1))]
 	return {
 		chapters: {empty: Array.isReadonlyArrayEmpty(chapters), rows: chapters},
 		edge,
@@ -402,7 +404,11 @@ export function chaptersScreen(
 		reading:
 			Predicate.isUndefined(visible) || atEdge
 				? undefined
-				: {count: visible.count, page: Number.increment(visible.page)},
+				: {
+						count: visible.count,
+						last: Number.increment(Number.max(visible.page, through?.page ?? visible.page)),
+						page: Number.increment(Number.min(visible.page, through?.page ?? visible.page))
+					},
 		saveProblem: pipe(
 			current,
 			Option.flatMap(number => HashMap.get(model.places, keyOf({number, series: target?.series ?? series}))),

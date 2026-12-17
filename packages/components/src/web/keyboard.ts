@@ -192,7 +192,10 @@ const KEYS: Readonly<Record<string, (event: KeyboardEvent) => Option.Option<void
 					if (typing(event) || event.defaultPrevented) return Option.none()
 					// The open row, read before Back closes it.
 					const opened: Option.Option<HTMLElement> = Option.flatMap(first(document, LIST), homeRow)
-					const backed = Option.map(first(document, '[data-app][data-open] [data-back]'), back => back.click())
+					// An open item's Back, or a reader's, which covers the whole page.
+					const backed = Option.map(first(document, ':is([data-app][data-open], [data-reader]) [data-back]'), back =>
+						back.click()
+					)
 					if (Option.isSome(backed)) {
 						requestAnimationFrame(() => {
 							if (

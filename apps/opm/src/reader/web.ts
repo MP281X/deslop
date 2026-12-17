@@ -292,7 +292,11 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 
 // The reader fills the screen with the chapter's pages; Back stays in the corner, the chapter and where you are in it show over the pages on hover.
 export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	const place = Predicate.isUndefined(screen.reading) ? '' : `${screen.reading.page} of ${screen.reading.count}`
+	// One page, 3 of 20, or a spread, 3–4 of 20.
+	const pages = Predicate.isUndefined(screen.reading)
+		? ''
+		: Array.join(Array.dedupe([`${screen.reading.page}`, `${screen.reading.last}`]), '–')
+	const place = Predicate.isUndefined(screen.reading) ? '' : `${pages} of ${screen.reading.count}`
 	const line =
 		screen.saveProblem ?? pipe([screen.notice ?? '', place], Array.filter(String.isNonEmpty), Array.join(' · '))
 	return Reader(h, {

@@ -350,12 +350,17 @@
 	color: var(--fg);
 }
 
+/* A ring is a filled share inside its whole outline, so it reads as how far along, never as a spinner's open arc. */
 .ui-meter[data-ring] {
+	box-sizing: border-box;
 	width: 16px;
 	height: 16px;
+	border: 1px solid currentColor;
 	border-radius: 50%;
-	background: conic-gradient(currentColor var(--amount), var(--press) var(--amount));
-	mask: radial-gradient(circle, transparent 50%, black calc(50% + 1px));
+	background: conic-gradient(currentColor var(--amount), transparent var(--amount));
+	background-clip: content-box;
+	/* A gap of the outline's width between the outline and the share. */
+	padding: calc(1px * 2);
 }
 
 /* A quantity drawn and said: its bar, then its number. */

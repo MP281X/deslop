@@ -21,28 +21,31 @@ export function Reader<M>(
 		readonly title: string
 	}
 ) {
-	return h.main.class('ui-reader').children(
-		h.header.class('ui-head').children(
-			options.back
-				.press(
-					RowLink(h, Option.some(options.back.href))
-						.class('ui-icon-button ui-back')
-						.attrs({'aria-label': `Back to ${options.back.label}`, title: options.back.label}),
-					ROW_OPEN
+	return h.main
+		.class('ui-reader')
+		.attr('data-reader', '')
+		.children(
+			h.header.class('ui-head').children(
+				options.back
+					.press(
+						RowLink(h, Option.some(options.back.href))
+							.class('ui-icon-button ui-back')
+							.attrs({'aria-label': `Back to ${options.back.label}`, 'data-back': '', title: options.back.label}),
+						ROW_OPEN
+					)
+					.children(Icon(h, options.back.symbol)),
+				h.h1.children(options.title),
+				Option.getOrUndefined(
+					Option.map(options.line, line =>
+						h.span
+							.class('ui-subtitle')
+							.attrs({role: line.alert ? 'alert' : 'status', title: line.text})
+							.children(line.text)
+					)
 				)
-				.children(Icon(h, options.back.symbol)),
-			h.h1.children(options.title),
-			Option.getOrUndefined(
-				Option.map(options.line, line =>
-					h.span
-						.class('ui-subtitle')
-						.attrs({role: line.alert ? 'alert' : 'status', title: line.text})
-						.children(line.text)
-				)
-			)
-		),
-		options.page
-	)
+			),
+			options.page
+		)
 }
 
 // Where the pages turn: it takes focus so the arrow keys turn them, and holds the strip or what stands in its place.
