@@ -8,6 +8,8 @@ import {observeByFrame, watch} from './layout.ts'
 
 // What the arrows walk: the menu's items.
 const MENU_STOPS = '[data-menu-item]:not(:disabled)'
+// A table's row.
+const ROW_ITEM = '[role="listitem"]'
 
 // The focused item's index, or -1, and the index an arrow key moves focus to from it.
 function arrowed(key: string, items: readonly HTMLElement[], orientation: ListNavigation.Orientation) {
@@ -115,10 +117,46 @@ export const NavigateMenu = Mount.makeStream(
 
 type FocusedField = {field: HTMLInputElement; form: HTMLFormElement}
 
+// Where focus goes once a row's own control, or a dialog it opened, takes the row away: the row itself while it stays, else the row now standing where it stood, else the one above it. Read the rows when the control is pressed; resolve after the answer redraws them.
+export function rowAfter(row: Element) {
+	const rows = Array.fromIterable(row.closest('[data-pane]')?.querySelectorAll(ROW_ITEM) ?? [])
+	const at = pipe(
+		rows,
+		Array.findFirstIndex(found => found === row),
+		Option.getOrElse(Function.constant(0))
+	)
+	const around = pipe(rows, Array.take(at), Array.reverse, Array.prependAll(Array.drop(rows, Number.increment(at))))
+	return () =>
+		pipe(
+			row.isConnected ? [row] : around,
+			Array.findFirst(found => found.isConnected && found.checkVisibility()),
+			Option.flatMapNullishOr(found => found.querySelector<HTMLElement>('[data-row-link]'))
+		)
+}
+
+// What a dialog's opener stands among, read as the dialog opens: the columns around it and the row it acts on, which the answer can take away before the dialog closes.
+function opened(opener: HTMLElement) {
+	const columns = opener.closest('[data-pane]')?.parentElement
+	const acted = opener.closest(ROW_ITEM) ?? columns?.querySelector('a[aria-current="true"]')?.closest(ROW_ITEM)
+	return {
+		next: Predicate.isNullish(acted) ? Function.constant(Option.none<HTMLElement>()) : rowAfter(acted),
+		opener,
+		panes: Array.fromIterable(columns?.querySelectorAll<HTMLElement>(':scope > [data-pane]') ?? [])
+	}
+}
+
 // Capture the opener before the browser closes its popover and moves focus into the dialog.
 export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {args: {}}, (node: HTMLElement) =>
 	watch<never>(() => {
-		const openers = new WeakMap<HTMLDialogElement, HTMLElement>()
+		// What opened each dialog and what it stood among, such as a row a delete removes at once.
+		const openers = new WeakMap<
+			HTMLDialogElement,
+			{
+				readonly next: () => Option.Option<HTMLElement>
+				readonly opener: HTMLElement
+				readonly panes: readonly HTMLElement[]
+			}
+		>()
 		const focusedField = MutableRef.make(Option.none<FocusedField>())
 		function rememberField(event: FocusEvent) {
 			const field: Event['target'] = event.target
@@ -152,22 +190,20 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 				)
 				Option.match(Option.exists(active, element => element === node.ownerDocument.body) ? replacement : focused, {
 					onNone: Function.constVoid,
-					onSome: element => openers.set(dialog, element)
+					onSome: element => openers.set(dialog, opened(element))
 				})
 				return
 			}
-			const opener = openers.get(dialog)
+			const asked = openers.get(dialog)
 			openers.delete(dialog)
-			if (Predicate.isUndefined(opener)) return
-			// The columns around the opener, read now: the answer can take the opener away, such as a row a delete removed at once.
-			const panes = Array.fromIterable(
-				opener.closest('[data-pane]')?.parentElement?.querySelectorAll<HTMLElement>(':scope > [data-pane]') ?? []
-			)
+			if (Predicate.isUndefined(asked)) return
 			requestAnimationFrame(() => {
 				if (document.activeElement !== document.body) return
-				if (opener.isConnected) return opener.focus({preventScroll: true})
-				// Focus stays in the column still showing: on its open row, else its first row, else its title.
-				for (const pane of panes) {
+				if (asked.opener.isConnected) return asked.opener.focus({preventScroll: true})
+				// Focus stays in the column still showing: on the row that took the acted row's place, else its open row, else its first row, else its title.
+				const following = Option.getOrUndefined(asked.next())
+				if (Predicate.isNotUndefined(following)) return following.focus({preventScroll: true})
+				for (const pane of asked.panes) {
 					if (pane.checkVisibility()) {
 						return (
 							pane.querySelector<HTMLElement>('a[aria-current="true"]') ??

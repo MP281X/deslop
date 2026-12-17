@@ -5,7 +5,7 @@ import type {Html} from 'effect/ui/html'
 
 import {Button, IconButton} from './controls.ts'
 import {Empty} from './feedback.ts'
-import {NavigateMenu} from './focus.ts'
+import {NavigateMenu, RestoreSheetFocus} from './focus.ts'
 import {Icon} from './icon.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import {DetailDrawn, KeepPlace, loadingPane} from './place.ts'
@@ -253,7 +253,8 @@ function column<M>(
 
 // An app's page: its shell, or a reader, and what opens over it, such as a dialog or a toast.
 export function Screen<M>(h: Html.H<M>) {
-	return h.div
+	// A dialog's answer returns focus to what opened it, or to the row in its place when the answer took the opener away.
+	return h.div.onMount(RestoreSheetFocus({}))
 }
 
 // The shell: sidebar · list · detail on one surface. Folded, the list stands alone and an open item's detail is pushed over it with Back; both stay mounted, so a fold keeps each one's scroll, focus and pending work.

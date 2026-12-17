@@ -1,8 +1,9 @@
-import {Array, Predicate, Queue, Stream, String} from 'effect'
+import {Array, Option, Predicate, Queue, Stream, String} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import {rowAfter} from './focus.ts'
 import {watch} from './layout.ts'
 import {ROW_OPEN} from './menu.ts'
 
@@ -51,6 +52,11 @@ function fallback(pane: HTMLElement) {
 		pane.querySelector<HTMLElement>('a[aria-current="true"]') ??
 		pane.querySelector<HTMLElement>('header > h1[tabindex], [data-back]')
 	)
+}
+
+function focusStop(target: HTMLElement) {
+	target.focus({preventScroll: true})
+	target.scrollIntoView({block: 'nearest', inline: 'nearest'})
 }
 
 // Both keyed columns stay mounted. Restore only the pane that CSS just revealed.
@@ -105,11 +111,9 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 		// Returning to a list or the same pane restores its link. A fold can leave it off screen.
 		function focusPane(pane: HTMLElement) {
 			const prior = pane === state.pane || pane.getAttribute('data-pane') === 'list' ? focused.get(pane) : undefined
-			const target = prior?.isConnected === true ? prior : fallback(pane)
-			target?.focus({preventScroll: true})
-			target?.scrollIntoView({block: 'nearest', inline: 'nearest'})
+			Option.map(Option.fromNullishOr(prior?.isConnected === true ? prior : fallback(pane)), focusStop)
 		}
-		function restore(options: {removed?: HTMLButtonElement} = {}) {
+		function restore(options: {next?: () => Option.Option<HTMLElement>; removed?: HTMLButtonElement} = {}) {
 			cancelAnimationFrame(state.frame)
 			state.frame = requestAnimationFrame(() => {
 				if (
@@ -120,10 +124,16 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 				) {
 					return
 				}
-				if (state.pane.checkVisibility()) return focusPane(state.pane)
-				for (const pane of node.querySelectorAll<HTMLElement>(':scope > [data-pane]')) {
-					if (pane.checkVisibility()) return focusPane(pane)
-				}
+				// A row's own answer, such as Approve, took its button away: the row standing in its place takes focus.
+				Option.match(options.next?.() ?? Option.none(), {
+					onNone: () => {
+						if (state.pane.checkVisibility()) return focusPane(state.pane)
+						for (const pane of node.querySelectorAll<HTMLElement>(':scope > [data-pane]')) {
+							if (pane.checkVisibility()) return focusPane(pane)
+						}
+					},
+					onSome: focusStop
+				})
 			})
 		}
 		// At desktop widths closing a detail can leave both panes visible. No resize fires.
@@ -178,7 +188,8 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 		// Removing a focused retry button can leave focus on the document without resizing a pane.
 		function focusOut(event: FocusEvent) {
 			if (event.target instanceof HTMLButtonElement && Predicate.isNull(event.relatedTarget)) {
-				restore({removed: event.target})
+				const row = event.target.closest('[role="listitem"]')
+				restore({next: Predicate.isNull(row) ? Option.none : rowAfter(row), removed: event.target})
 			}
 		}
 		for (const pane of node.querySelectorAll(':scope > [data-pane]')) resized.observe(pane)

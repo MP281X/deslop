@@ -37,7 +37,7 @@ html[data-design='house'] #root {
 }
 
 /* One focus ring for every control: the ink, inside its box so neighbours never cover it. */
-:where(.ui-shell, .ui-dialog, .ui-menu, .ui-gallery, .ui-mcp) :focus-visible {
+:where(.ui-shell, .ui-reader, .ui-dialog, .ui-menu, .ui-gallery, .ui-mcp) :focus-visible {
 	outline: 2px solid var(--ink);
 	outline-offset: -2px;
 }
