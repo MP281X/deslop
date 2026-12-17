@@ -19,7 +19,6 @@ import {Chip} from '@deslop/components/web/status'
 import type {TripsScreen} from '#app'
 
 import {line} from '#flights/shared.ts'
-import {TRIPS_WORDS} from '#home/screen.ts'
 import {dayTimeline} from '#home/web.ts'
 import {ticketBlock} from '#tickets/web.ts'
 
