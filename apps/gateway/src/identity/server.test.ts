@@ -62,9 +62,8 @@ const configuration = Layer.merge(
 	Layer.succeed(
 		Origins,
 		Origins.of({
-			app: new URL('https://auth.example.test'),
+			app: new URL('https://gateway.example.test'),
 			domain: Option.some({
-				auth: new URL('https://auth.example.test'),
 				gateway: new URL('https://gateway.example.test'),
 				traces: new URL('https://scope.example.test')
 			})
@@ -283,7 +282,7 @@ const waitingLookups = lookupsOf()
 
 it.layer(layer([], {lookups: waitingLookups, status: Option.some('Waiting')}))(test =>
 	test.effect(
-		'waiting sessions can see Auth but cannot enter apps, and what they send is counted by its answer',
+		'waiting sessions can see Gateway but cannot enter apps, and what they send is counted by its answer',
 		Effect.fnUntraced(function* () {
 			const identity = yield* Identity
 			const request = IdentifyRequest.make({

@@ -33,7 +33,7 @@ export type IPhoneSessionStore = {
 	write: (secret: string) => Effect.Effect<void, AuthError>
 }
 
-export type IPhoneOrigins = {appOrigin: string; authOrigin: string; scheme: string}
+export type IPhoneOrigins = {appOrigin: string; gatewayOrigin: string; scheme: string}
 
 export type AuthSessionResult = typeof AuthSessionResult.Type
 export const AuthSessionResult = Schema.Union([
@@ -192,26 +192,26 @@ export const iphoneSession = Effect.fn('Session.iphoneSession')(function* (
 		)
 	)
 
-	const callback = `${origins.authOrigin}/signed-in/${origins.scheme}`
-	const start = `${origins.authOrigin}/sign-in?${new URLSearchParams({app: origins.scheme})}`
+	const callback = `${origins.gatewayOrigin}/signed-in/${origins.scheme}`
+	const start = `${origins.gatewayOrigin}/sign-in?${new URLSearchParams({app: origins.scheme})}`
 
 	return {
-		// Accept the session only from Auth's own HTTPS result, never from an app deep link.
+		// Accept the session only from Gateway's own HTTPS result, never from an app deep link.
 		acceptSignIn: Effect.gen(function* () {
-			if (!String.startsWith(origins.authOrigin, 'https://')) return yield* signInFailure('Auth requires HTTPS')
+			if (!String.startsWith(origins.gatewayOrigin, 'https://')) return yield* signInFailure('Gateway requires HTTPS')
 			const result = yield* Effect.tryPromise({
 				catch: signInFailure,
 				try: () => openAuthSession(start, callback, {preferUniversalLinks: true})
 			})
 			if (result.type !== 'success') return Option.none()
-			if (!String.startsWith(result.url, `${callback}?`)) return yield* signInFailure('Unexpected Auth callback')
+			if (!String.startsWith(result.url, `${callback}?`)) return yield* signInFailure('Unexpected Gateway callback')
 			const query = new URLSearchParams(String.slice(result.url, Number.increment(callback.length)))
 			const refusal = query.get('error')
 			if (Predicate.isNotNull(refusal)) {
 				return yield* AuthError.make({message: refusal, reason: AuthReason.cases.Refused.make({})})
 			}
 			const secret = query.get('session')
-			if (!Schema.is(Session)(secret)) return yield* signInFailure('Auth did not return a session')
+			if (!Schema.is(Session)(secret)) return yield* signInFailure('Gateway did not return a session')
 			return Option.some(
 				Effect.uninterruptible(
 					Effect.gen(function* () {
@@ -258,15 +258,15 @@ export const iphoneSession = Effect.fn('Session.iphoneSession')(function* (
 					if (Option.isNone(credential.success)) {
 						return SignOutOutcome.make({local, remote: 'not_needed'})
 					}
-					if (!String.startsWith(origins.authOrigin, 'https://')) {
+					if (!String.startsWith(origins.gatewayOrigin, 'https://')) {
 						return SignOutOutcome.make({local, remote: 'unconfirmed'})
 					}
 
 					if (
 						yield* askAgainUnanswered(
 							fetchDecoded(
-								HttpClientRequest.post(`${origins.authOrigin}/sign-out`, {
-									headers: Headers.set(sessionCookie(credential.success), 'origin', origins.authOrigin)
+								HttpClientRequest.post(`${origins.gatewayOrigin}/sign-out`, {
+									headers: Headers.set(sessionCookie(credential.success), 'origin', origins.gatewayOrigin)
 								}),
 								response => Effect.succeed(isSignOutConfirmed(response.status)),
 								'10 seconds'
@@ -275,7 +275,7 @@ export const iphoneSession = Effect.fn('Session.iphoneSession')(function* (
 							Effect.provideService(FetchHttpClient.Fetch, fetch),
 							Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'omit', redirect: 'manual'}),
 							Effect.interruptible,
-							Effect.catch(error => Effect.as(Effect.logWarning('Auth did not confirm sign-out', error), false))
+							Effect.catch(error => Effect.as(Effect.logWarning('Gateway did not confirm sign-out', error), false))
 						)
 					) {
 						return SignOutOutcome.make({local, remote: 'confirmed'})

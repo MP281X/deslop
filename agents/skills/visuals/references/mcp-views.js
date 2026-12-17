@@ -85,9 +85,9 @@ const UNREADABLE_LEG = '00000000-0000-4000-8000-00000000dead'
 
 // Each view draws the model's result through its served `<tool>_view`: `args` calls the real tool on the scratch server, `result` stands in for what the model received where scratch data is empty, `then` taps a control after the first draw, and `breaks` writes the app's scratch database for the captures, such as a row its read cannot decode, and undoes it after.
 const VIEWS = [
-	{app: 'auth', result: {people: 4, waiting: 1}, tool: 'list_people'},
+	{app: 'gateway', result: {people: 4, waiting: 1}, tool: 'list_people'},
 	{
-		app: 'auth',
+		app: 'gateway',
 		name: 'people_rows',
 		result: {people: 1, waiting: 0},
 		then: '[data-call=people_rows]',
@@ -618,11 +618,8 @@ async function main() {
 		process.exit(130)
 	})
 	try {
-		// Gateway asks the scratch Auth who is calling.
-		if (apps.includes('gateway') && !apps.includes('auth')) apps.unshift('auth')
-		for (const app of apps.sort((a, b) => (a === 'auth' ? -1 : b === 'auth' ? 1 : 0))) {
-			const extra = app === 'gateway' ? ['--auth-port', String(servers.get('auth').port)] : []
-			servers.set(app, await startApp(app, extra))
+		for (const app of apps) {
+			servers.set(app, await startApp(app))
 			console.log(`${app} serving on ${servers.get(app).port}`)
 		}
 		let seed = {}

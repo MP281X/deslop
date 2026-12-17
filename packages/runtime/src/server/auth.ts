@@ -51,7 +51,6 @@ import {
 	outageUnlessRefused,
 	recheckUser,
 	RpcAdmin,
-	Forwarded,
 	RpcMember,
 	RpcPublic,
 	SESSION_COOKIE,
@@ -77,7 +76,7 @@ export const requireAdmin = Effect.fn('Auth.requireAdmin')(function* (user: User
 	return yield* AuthError.make({message, reason: AuthReason.cases.Refused.make({})})
 })
 
-// What a request carries for Auth: the address the runtime derived, the shared browser cookie and an app's on-behalf claim.
+// What a request carries for Gateway: the address the runtime derived, the shared browser cookie and an app's on-behalf claim.
 export function identifyRequestOf(headers: Headers.Headers, purpose: IdentifyPurpose) {
 	return IdentifyRequest.make({
 		address: Option.fromNullishOr(headers[CLIENT_HEADER]),
@@ -109,8 +108,8 @@ export const clientAddress = HttpMiddleware.make(app =>
 )
 
 // Subscriptions may be opened again by the runtime without the browser doing anything.
-function purposeOf(success: Schema.Constraint, options: {readonly forwarded: boolean}) {
-	if (options.forwarded || RpcSchema.isStreamSchema(success)) return 'verify'
+function purposeOf(success: Schema.Constraint) {
+	if (RpcSchema.isStreamSchema(success)) return 'verify'
 	return 'use'
 }
 
@@ -122,7 +121,7 @@ export class Auth extends Context.Service<
 		readonly user: (headers: Headers.Headers) => Effect.Effect<User, AuthError>
 	}
 >()('@deslop/runtime/server/auth') {
-	// A socket stays its person's only while Auth keeps naming them, checked again every five minutes.
+	// A socket stays its person's only while Gateway keeps naming them, checked again every five minutes.
 	static readonly makeContext = (
 		identify: (headers: Headers.Headers, purpose: IdentifyPurpose) => Effect.Effect<Account, AuthError>,
 		refresh = identify
@@ -147,16 +146,11 @@ export class Auth extends Context.Service<
 			Context.add(
 				RpcMember,
 				RpcMember.of((effect, request) =>
-					Effect.flatMap(
-						user(
-							request.headers,
-							purposeOf(request.rpc.successSchema, {forwarded: Context.get(request.rpc.annotations, Forwarded)})
-						),
-						found =>
-							effect.pipe(
-								Effect.provideService(CurrentUser, found),
-								Effect.raceFirst(recheckUser(user(request.headers, 'verify', {root: true}), found))
-							)
+					Effect.flatMap(user(request.headers, purposeOf(request.rpc.successSchema)), found =>
+						effect.pipe(
+							Effect.provideService(CurrentUser, found),
+							Effect.raceFirst(recheckUser(user(request.headers, 'verify', {root: true}), found))
+						)
 					)
 				)
 			),
@@ -176,7 +170,7 @@ export class Auth extends Context.Service<
 		)
 	}
 
-	// Auth names every caller. Verification may reuse an answer; each use of a browser session is recorded.
+	// Gateway names every caller. Verification may reuse an answer; each use of a browser session is recorded.
 	static readonly layer = Layer.unwrap(
 		Effect.gen(function* () {
 			const domain = (yield* Origins).domain
@@ -188,7 +182,7 @@ export class Auth extends Context.Service<
 					)
 				)
 			}
-			const issuer = domain.value.auth
+			const issuer = domain.value.gateway
 			return Layer.provide(
 				Layer.effectContext(
 					Effect.gen(function* () {
@@ -220,11 +214,11 @@ export class Auth extends Context.Service<
 								'10 seconds'
 							).pipe(
 								Effect.provideService(HttpClient.HttpClient, client),
-								// Only Auth's 401 or 403 refuses a caller.
+								// Only Gateway's 401 or 403 refuses a caller.
 								outageUnlessRefused('The authorization service is temporarily unavailable')
 							)
 						}
-						// The cache receives the safe key, not the request; the bodies map resolves the key to the JSON sent to Auth.
+						// The cache receives the safe key, not the request; the bodies map resolves the key to the JSON sent to Gateway.
 						const bodies = yield* Ref.make(HashMap.empty<string, string>())
 						const answers = yield* Cache.makeWith(
 							Effect.fnUntraced(function* (key: string) {
@@ -287,14 +281,14 @@ export function optionalUser(auth: Auth['Service'], headers: Headers.Headers, pu
 	)
 }
 
-// How a refused or unverifiable caller is answered: plain text with Auth's status unless the route speaks another protocol.
+// How a refused or unverifiable caller is answered: plain text with Gateway's status unless the route speaks another protocol.
 export type Refusal = (error: AuthError) => HttpServerResponse.HttpServerResponse
 
 export function refusedText(error: AuthError) {
 	return HttpServerResponse.text(error.message, failureOptions(error))
 }
 
-// The one gate every member and admin surface shares: Auth names the caller before the handler runs, and a refusal or an outage answers instead.
+// The one gate every member and admin surface shares: Gateway names the caller before the handler runs, and a refusal or an outage answers instead.
 export const gate = Effect.fn('Auth.gate')(function* <E, R>(
 	auth: Auth['Service'],
 	headers: Headers.Headers,
@@ -306,7 +300,7 @@ export const gate = Effect.fn('Auth.gate')(function* <E, R>(
 	return yield* handler(user.success)
 })
 
-// Behind the member gate, a handler only an admin reaches; a member is refused as Auth refuses.
+// Behind the member gate, a handler only an admin reaches; a member is refused as Gateway refuses.
 export function asAdmin<E, R>(handler: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>, refused: Refusal) {
 	return Effect.fnUntraced(function* (user: User) {
 		const found = yield* Effect.result(requireAdmin(user, ADMIN_ONLY))
@@ -328,7 +322,7 @@ export const HttpAuth = HttpRouter.middleware<{provides: CurrentUser}>()(
 	)
 )
 
-// Who may call a route: anyone, a member Auth names, or an admin among them.
+// Who may call a route: anyone, a member Gateway names, or an admin among them.
 export type Access = typeof Access.Type
 export const Access = Schema.Literals(['admin', 'member', 'public'])
 

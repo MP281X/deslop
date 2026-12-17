@@ -6,8 +6,8 @@ import {lint} from './tools/lint/src/lint.ts'
 const REPOSITORY_SYNTAX = [
 	{
 		message:
-			"Read this app's address and Auth's, Gateway's and Scope's from the runtime's Origins; runApp derives them from --domain and nothing configures them.",
-		selector: 'CallExpression[callee.object.name="Config"] > Literal[value=/^(?:APP|AUTH|GATEWAY|OTEL)_URL$/]'
+			"Read this app's address and Gateway's and Scope's from the runtime's Origins; runApp derives them from --domain and nothing configures them.",
+		selector: 'CallExpression[callee.object.name="Config"] > Literal[value=/^(?:APP|GATEWAY|OTEL)_URL$/]'
 	},
 	{
 		message: "Name an RPC '<service folder>.<verb>', as in 'metrics.history'.",

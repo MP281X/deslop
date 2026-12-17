@@ -79,7 +79,7 @@ export class Sessions extends Context.Service<
 		readonly requests: (user: UserId, range: TimeFrame) => Stream.Stream<readonly SlotRequests[], AuthError>
 		readonly watch: (user: UserId, secret: Option.Option<string>) => Stream.Stream<readonly ListedSession[], AuthError>
 	}
->()('@deslop/auth/sessions/server/Sessions') {
+>()('@deslop/gateway/sessions/server/Sessions') {
 	static readonly migrations = sessionsMigrations
 
 	static readonly layer = Layer.provide(

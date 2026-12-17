@@ -160,7 +160,7 @@ it.effect(
 		const ended = yield* Fiber.join(signingOut)
 		assert.deepStrictEqual(
 			SignOutOutcome.problem(ended),
-			Option.some('Signed out on this iPhone. Auth did not confirm ending the shared session.')
+			Option.some('Signed out on this iPhone. Gateway did not confirm ending the shared session.')
 		)
 		yield* Queue.offer(answers, Effect.succeed(tailnet))
 		yield* Deferred.succeed(late, github)
@@ -197,7 +197,7 @@ it.effect(
 )
 
 it.effect(
-	'an unconfirmed browser sign-out cannot reuse its cookie even when Auth still accepts it',
+	'an unconfirmed browser sign-out cannot reuse its cookie even when Gateway still accepts it',
 	Effect.fnUntraced(function* () {
 		const identity = yield* Ref.make(github)
 		const readAccounts = yield* Queue.unbounded<typeof github>()
@@ -223,7 +223,7 @@ it.effect(
 		yield* Effect.yieldNow
 		assert.deepStrictEqual(
 			SignOutOutcome.problem(ended),
-			Option.some('Auth did not confirm ending the shared session.')
+			Option.some('Gateway did not confirm ending the shared session.')
 		)
 		assert.isTrue(app.registry.get(app.lifecycle.blocked))
 		assert.isTrue(AsyncResult.isInitial(app.registry.get(app.lifecycle.account)))
@@ -298,7 +298,7 @@ it.effect(
 		)
 		assert.instanceOf(yield* Effect.flip(AtomRegistry.getResult(app.registry, app.lifecycle.account)), AuthError)
 		assert.isFalse(app.registry.get(app.lifecycle.blocked))
-		const text = 'Signed out on this iPhone. Auth did not confirm ending the shared session.'
+		const text = 'Signed out on this iPhone. Gateway did not confirm ending the shared session.'
 		assert.deepStrictEqual(
 			signOutPresentation(app.registry.get(app.lifecycle.account), app.registry.get(app.lifecycle.outcome)),
 			{problem: Option.none(), signOutGate: Option.some(text)}
@@ -319,7 +319,7 @@ it.effect(
 )
 
 it.effect(
-	'a saved view can appear before Auth but never admits a caller and is erased when Auth names another owner',
+	'a saved view can appear before Gateway but never admits a caller and is erased when Gateway names another owner',
 	Effect.fnUntraced(function* () {
 		const fixture = snapshotFixture()
 		const host = {
@@ -399,7 +399,7 @@ it.effect(
 )
 
 it.effect(
-	'a browser sign-in leaves for Auth only after retiring the previous copy',
+	'a browser sign-in leaves for Gateway only after retiring the previous copy',
 	Effect.fnUntraced(function* () {
 		const fixture = snapshotFixture()
 		const departing = yield* Deferred.make<void>()
@@ -425,7 +425,7 @@ it.effect(
 )
 
 it.effect(
-	'a browser reopening during sign-out does not reuse the cookie that Auth has not cleared yet',
+	'a browser reopening during sign-out does not reuse the cookie that Gateway has not cleared yet',
 	Effect.fnUntraced(function* () {
 		const fixture = snapshotFixture()
 		const started = yield* Deferred.make<void>()

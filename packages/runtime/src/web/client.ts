@@ -28,7 +28,7 @@ export const endPageSession = askAgainUnanswered(
 ).pipe(
 	Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'same-origin', redirect: 'error'}),
 	Effect.interruptible,
-	Effect.catch(error => Effect.as(Effect.logWarning('Auth did not confirm sign-out', error), false)),
+	Effect.catch(error => Effect.as(Effect.logWarning('Gateway did not confirm sign-out', error), false)),
 	Effect.map(confirmed => {
 		if (confirmed) return SignOutOutcome.make({local: 'ended', remote: 'confirmed'})
 		return SignOutOutcome.make({local: 'unconfirmed', remote: 'unconfirmed'})

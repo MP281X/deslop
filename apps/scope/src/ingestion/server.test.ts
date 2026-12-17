@@ -296,13 +296,13 @@ it.layer(layer)(test =>
 			const other = TraceId.make('fffffffffffffffffffffffffffffff6')
 			yield* ingestion.ingestTraces(TRACES, 'identified')
 			yield* ingestion.ingestTraces(
-				yield* serverExport('@deslop/auth-server', [
+				yield* serverExport('@deslop/gateway-server', [
 					{...span, links: [{spanId: '1111111111111111', traceId: ID}], name: 'real'}
 				]),
 				'identified'
 			)
 			yield* ingestion.ingestTraces(
-				yield* serverExport('@deslop/auth-server', [
+				yield* serverExport('@deslop/gateway-server', [
 					{...span, links: [{spanId: '1111111111111111', traceId: other}], name: 'forged'}
 				]),
 				'anonymous'
@@ -310,14 +310,14 @@ it.layer(layer)(test =>
 			// The identified span keeps its name and its link; the forged link to the trace stored below never shows.
 			assert.deepStrictEqual(yield* names, ['Notes.capture', 'real'])
 			const anonymous = {...span, name: 'guess', traceId: other}
-			yield* ingestion.ingestTraces(yield* serverExport('@deslop/auth-server', [anonymous]), 'anonymous')
+			yield* ingestion.ingestTraces(yield* serverExport('@deslop/gateway-server', [anonymous]), 'anonymous')
 			yield* ingestion.ingestTraces(
-				yield* serverExport('@deslop/auth-server', [{...anonymous, name: 'real'}]),
+				yield* serverExport('@deslop/gateway-server', [{...anonymous, name: 'real'}]),
 				'identified'
 			)
 			assert.deepStrictEqual(Array.map((yield* readTree(telemetry, other)).spans, Struct.get('name')), ['real'])
 			yield* ingestion.ingestTraces(
-				yield* serverExport('@deslop/auth-server', [{...anonymous, name: 'forged'}]),
+				yield* serverExport('@deslop/gateway-server', [{...anonymous, name: 'forged'}]),
 				'anonymous'
 			)
 			assert.deepStrictEqual(Array.map((yield* readTree(telemetry, other)).spans, Struct.get('name')), ['real'])
@@ -340,9 +340,12 @@ it.layer(layer)(test =>
 				startTimeUnixNano: '0',
 				traceId: id
 			}
-			yield* ingestion.ingestTraces(yield* serverExport('@deslop/auth-server', [span]), 'anonymous')
+			yield* ingestion.ingestTraces(yield* serverExport('@deslop/gateway-server', [span]), 'anonymous')
 			yield* TestClock.adjust('29 days')
-			yield* ingestion.ingestTraces(yield* serverExport('@deslop/auth-server', [{...span, name: 'real'}]), 'identified')
+			yield* ingestion.ingestTraces(
+				yield* serverExport('@deslop/gateway-server', [{...span, name: 'real'}]),
+				'identified'
+			)
 			yield* TestClock.adjust('2 days')
 			assert.deepStrictEqual(Array.map((yield* readTree(telemetry, id)).spans, Struct.get('name')), ['real'])
 		})
@@ -358,7 +361,7 @@ it.layer(layer)(test =>
 			const logs = yield* Schema.decodeEffect(LogsRequest)({
 				resourceLogs: [
 					{
-						resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/auth-server'}}]},
+						resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/gateway-server'}}]},
 						// Without a time of its own the record happened when its export arrived.
 						scopeLogs: [{logRecords: [{body: {stringValue: 'kept'}}]}]
 					}

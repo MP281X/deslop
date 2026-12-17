@@ -69,7 +69,7 @@
 	},
 	"config": {
 		"iphone": {
-			"auth": true,
+			"signIn": true,
 			"ios": {
 				"deploymentTarget": "26.0",
 				"icon": "./src/iphone/app.icon",

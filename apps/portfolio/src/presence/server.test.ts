@@ -270,7 +270,7 @@ it.effect(
 )
 
 it.effect(
-	'only a GitHub login supplied by Auth can label a cursor, even when two sockets carry the same guest cookie',
+	'only a GitHub login supplied by Gateway can label a cursor, even when two sockets carry the same guest cookie',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
 		const account = User.make({admin: false, id: UserId.make('github:7'), name: 'public-login'})
@@ -479,7 +479,7 @@ it.effect(
 )
 
 it.effect(
-	'keeps an anonymous cursor in place through an Auth outage and counts only one visit',
+	'keeps an anonymous cursor in place through a Gateway outage and counts only one visit',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
 		const seen = yield* Ref.make(0)

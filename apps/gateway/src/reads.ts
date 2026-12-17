@@ -136,7 +136,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		keys: Atom.family((viewer: UserId) =>
 			saved.read(keyAtoms(viewer), copy => (copy.viewer.id === viewer ? copy.keys : Option.none()), 'afterAdmission')
 		),
-		// The saved directory draws before Auth answers; answering a request still waits for a live admin and list.
+		// The saved directory draws before Gateway answers; answering a request still waits for a live admin and list.
 		people: Atom.family((viewer: UserId) =>
 			saved.read(
 				peopleAtoms(viewer),

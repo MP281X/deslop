@@ -138,7 +138,7 @@ export class People extends Context.Service<
 		readonly remove: (id: UserId, admin: Admin) => Effect.Effect<Person, AuthError>
 		readonly watch: (admin: Admin) => Stream.Stream<readonly ListedPerson[], PeopleReadError>
 	}
->()('@deslop/auth/people/server/People') {
+>()('@deslop/gateway/people/server/People') {
 	static readonly migrations = peopleMigrations
 
 	static readonly layer = Layer.provide(
@@ -317,6 +317,13 @@ export class People extends Context.Service<
 								})
 							}
 							const row = yield* existing(id)
+							// Only a member is removed; a request is answered with Deny, which keeps what the tailnet lets them do.
+							if (personOf(admins, row).role !== 'Member') {
+								return yield* AuthError.make({
+									message: 'This account is asking for access; deny the request instead',
+									reason: AuthReason.cases.Failed.make({})
+								})
+							}
 							yield* removeRow(id)
 							return personOf(admins, row)
 						},

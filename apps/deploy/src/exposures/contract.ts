@@ -4,7 +4,7 @@ import {Model} from 'effect/schema'
 
 import {ExposureName} from '#inventory/contract.ts'
 
-// Who can reach a port: Deploy picks the address, the machine's tailnet name or a public app's own name on its Auth domain.
+// Who can reach a port: Deploy picks the address, the machine's tailnet name or a public app's own name on its domain.
 export class ReachInput extends Schema.Class<ReachInput, {readonly brand: unique symbol}>('deploy/ReachInput')({
 	kind: Schema.Literals(['tailnet', 'public']),
 	port: Schema.Int.check(Schema.isBetween({maximum: 65_535, minimum: 1024}))

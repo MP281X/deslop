@@ -43,7 +43,7 @@ struct StashServer: Sendable {
     request.httpMethod = method
     request.setValue(type, forHTTPHeaderField: "Content-Type")
     request.httpShouldHandleCookies = false
-    // Auth already recognizes a tailnet device; otherwise both targets read the session from the shared Keychain.
+    // Gateway already recognizes a tailnet device; otherwise both targets read the session from the shared Keychain.
     if origin.scheme == "https", let secret = try? secret() {
       request.setValue("__Secure-deslop-session=\(secret)", forHTTPHeaderField: "Cookie")
     }

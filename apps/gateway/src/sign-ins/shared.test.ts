@@ -16,7 +16,7 @@ describe('browser return URLs', () => {
 		['https://person@gateway.mp281x.xyz/', undefined],
 		['/relative', undefined]
 	])('%s', (next, target) => {
-		assert.strictEqual(Option.getOrUndefined(returnTarget(next, 'https://auth.mp281x.xyz', 'public')), target)
+		assert.strictEqual(Option.getOrUndefined(returnTarget(next, 'https://gateway.mp281x.xyz', 'public')), target)
 	})
 
 	it('limits local sign-in to the same origin', () => {

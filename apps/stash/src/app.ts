@@ -278,7 +278,7 @@ const Screen = Component.define({
 	},
 	subscriptions: $ => {
 		const admitted = admittedToStash($.model.account)
-		// A saved copy is read before Auth answers and while it cannot be reached, so the feed, pages and articles it kept open offline.
+		// A saved copy is read before Gateway answers and while it cannot be reached, so the feed, pages and articles it kept open offline.
 		const readable = admitted || isSavedRead($.model.notes)
 		const query = String.trim($.model.search.text)
 		const tag = shownTag($.model)

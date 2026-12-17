@@ -17,7 +17,7 @@ import {
 } from '#web/client.ts'
 import {layerWebTelemetry} from '#web/telemetry.ts'
 
-// The page's part of the shell: the telemetry it sends to Scope unless `telemetry` is off, its account and socket, and the sign-in that leaves for Auth, which it does by itself unless `signIn` is `manual` and the app draws a link instead.
+// The page's part of the shell: the telemetry it sends to Scope unless `telemetry` is off, its account and socket, and the sign-in that leaves for Gateway, which it does by itself unless `signIn` is `manual` and the app draws a link instead.
 export function layerWebShell(
 	name: string,
 	options: {readonly signIn?: SignInMode; readonly snapshots?: readonly string[]; readonly telemetry?: false} = {}

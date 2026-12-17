@@ -53,7 +53,7 @@ function availableColor(visitors: readonly Visitor[], preferred: Color) {
 	)
 }
 
-// Only GitHub accounts with public login names have a label. Auth also names tailnet
+// Only GitHub accounts with public login names have a label. Gateway also names tailnet
 // logins, the local developer (github:0) and accounts with placeholder display names.
 export type GitHubLogin = typeof GitHubLogin.Type
 export const GitHubLogin = Schema.String.check(
@@ -284,7 +284,7 @@ export class Presence extends Context.Service<
 			return Presence.of({
 				join: (payload, connection, sessions) =>
 					Stream.suspend(() => {
-						// Auth can change the label or the room key, but it doesn't start a new visit.
+						// Gateway can change the label or the room key, but it doesn't start a new visit.
 						const socket: Socket = {
 							connection,
 							counted: MutableRef.make(false),

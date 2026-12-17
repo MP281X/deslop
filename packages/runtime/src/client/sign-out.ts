@@ -8,7 +8,7 @@ import type {SignOutAccount} from '@deslop/components/model'
 import type {AuthError} from '#shared/auth.ts'
 import type {Account} from '#shared/schema.ts'
 
-// Ending the credentials this host uses, ending the shared session at Auth, and erasing offline data are separate facts.
+// Ending the credentials this host uses, ending the shared session at Gateway, and erasing offline data are separate facts.
 export class SignOutOutcome extends Schema.Class<SignOutOutcome, {readonly brand: unique symbol}>(
 	'runtime/SignOutOutcome'
 )({
@@ -21,7 +21,7 @@ export class SignOutOutcome extends Schema.Class<SignOutOutcome, {readonly brand
 
 	// What the person still has to know, none once everything ended.
 	static problem(this: void, outcome: SignOutOutcome) {
-		const remote = 'Auth did not confirm ending the shared session.'
+		const remote = 'Gateway did not confirm ending the shared session.'
 		if (outcome.local === 'ended' && Option.isNone(outcome.cleanup) && outcome.remote === 'unconfirmed') {
 			return Option.some(`Signed out on this iPhone. ${remote}`)
 		}
@@ -44,7 +44,7 @@ export class LocalSignOut extends Schema.Class<LocalSignOut, {readonly brand: un
 	sealed: Schema.Boolean
 }) {}
 
-// Asks Auth again when the sign-out request timed out or never connected, 2 seconds later and doubling, five times: an unconfirmed sign-out mends itself, never by a button. An answer, even a refusal, is final.
+// Asks Gateway again when the sign-out request timed out or never connected, 2 seconds later and doubling, five times: an unconfirmed sign-out mends itself, never by a button. An answer, even a refusal, is final.
 export function askAgainUnanswered<A, R>(
 	ask: Effect.Effect<A, Cause.TimeoutError | HttpClientError.HttpClientError, R>
 ) {

@@ -76,7 +76,7 @@ import {PaneRead, READY} from '#src/shared/panes.ts'
 import {Tone} from '#src/shared/tokens.ts'
 
 // Values that strain a primitive: an identifier with no break in it, and a sentence.
-const LONG = 'deslop-auth-production-eu-central-1.internal.tailnet-2f9c.ts.net'
+const LONG = 'deslop-scope-production-eu-central-1.internal.tailnet-2f9c.ts.net'
 const SENTENCE =
 	'The machine did not answer within 30 seconds after three attempts, so the last reading from 2 h ago is shown until it does'
 // A picture that fails to load.
@@ -114,7 +114,7 @@ export const LeafState = Schema.Literals(['drawn', 'failed', 'loading'])
 const NAMED = [COLUMNS.name, COLUMNS.status] as const
 // What a page offers the palette, each kind with the mark its row or action draws.
 const PALETTE_ENTRIES: readonly PaletteEntryOptions[] = [
-	{kind: 'Row', label: 'Auth', symbol: 'terminal'},
+	{kind: 'Row', label: 'Scope', symbol: 'terminal'},
 	{kind: 'Row', label: 'Gateway', symbol: 'terminal'},
 	{kind: 'Row', label: 'nightly-backup', symbol: 'clock'},
 	{kind: 'Row', label: LONG, symbol: 'terminal'},
@@ -519,7 +519,7 @@ function rowKinds<M>(h: Html.H<M>, key: string, options: {readonly force?: Force
 		namedRow(
 			h,
 			'target',
-			RowTarget(h, {href: '#auth', open: Function.identity})
+			RowTarget(h, {href: '#scope', open: Function.identity})
 				.attr('data-force', options.force)
 				.children(Text(h, {text: 'Opens in place'})),
 			{status: Meta(h, 'RowTarget')}
@@ -548,7 +548,7 @@ function sorted<M>(h: Html.H<M>, key: string, options: {readonly descending?: bo
 	return rowsTable(
 		h,
 		key,
-		[namedRow(h, 'auth', Text(h, {text: 'Auth'})), namedRow(h, 'caddy', Text(h, {text: 'caddy'}))],
+		[namedRow(h, 'scope', Text(h, {text: 'Scope'})), namedRow(h, 'caddy', Text(h, {text: 'caddy'}))],
 		{
 			head: [
 				SortButton(h, {
@@ -701,10 +701,10 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 			label: 'Search · SearchInput',
 			none: 'No pressed, loading or failed state: a search that finds nothing shows the list’s empty state.',
 			states: [
-				{label: 'rest', view: search(h, {value: 'auth'})},
-				{label: 'hovered', view: search(h, {force: 'hover', value: 'auth'})},
-				{label: 'focused', view: search(h, {force: 'focus', value: 'auth'})},
-				{label: 'disabled', view: search(h, {disabled: true, value: 'auth'})}
+				{label: 'rest', view: search(h, {value: 'scope'})},
+				{label: 'hovered', view: search(h, {force: 'hover', value: 'scope'})},
+				{label: 'focused', view: search(h, {force: 'focus', value: 'scope'})},
+				{label: 'disabled', view: search(h, {disabled: true, value: 'scope'})}
 			]
 		}),
 		primitive(h, {
@@ -901,7 +901,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 					view: table(h, 'empty', [], {empty: Empty(h, {symbol: 'doc.text', title: 'No apps yet'})}),
 					wide: true
 				},
-				{label: 'one', view: table(h, 'one', [{name: 'Auth'}]), wide: true},
+				{label: 'one', view: table(h, 'one', [{name: 'Scope'}]), wide: true},
 				{
 					label: 'many',
 					view: table(
@@ -985,7 +985,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 				{
 					label: 'many',
 					view: rowsTable(h, 'more-many', [
-						namedRow(h, 'auth', Text(h, {text: 'Auth'}), {
+						namedRow(h, 'scope', Text(h, {text: 'Scope'}), {
 							after: RowDisclosure(h, {key: 'processes', summary: `${MANY} processes`})
 								.attr('open', '')
 								.children(
@@ -1022,7 +1022,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 				{
 					label: 'closed · open · more under a row',
 					view: rowsTable(h, 'more', [
-						namedRow(h, 'closed', Text(h, {text: 'Auth'}), {
+						namedRow(h, 'closed', Text(h, {text: 'Scope'}), {
 							after: RowDisclosure(h, {key: 'processes', summary: '2 processes'}).children(
 								Tree(h, 'Processes').children(TreeRow(h, {depth: 0, key: 'node', name: 'Node.js', trailing: '146 MB'}))
 							)
@@ -1086,7 +1086,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 					label: 'many matches',
 					view: rowsTable(h, 'match-many', [
 						foundRow(h, 'a banana and a papaya', 'a bandana at a gala', 'a'),
-						foundRow(h, 'Auth', 'deslop-auth.service', 'a')
+						foundRow(h, 'Scope', 'deslop-scope.service', 'a')
 					]),
 					wide: true
 				},
@@ -1096,10 +1096,10 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 			none: 'Not interactive: the runs a search found, marked inside the words of a name or its quiet line.',
 			states: [
 				{
-					label: 'rest: “auth” found',
+					label: 'rest: “scope” found',
 					view: rowsTable(h, 'match', [
-						foundRow(h, 'Auth', 'deslop-auth.service', 'auth'),
-						foundRow(h, 'Gateway', 'routes auth and mcp', 'auth')
+						foundRow(h, 'Scope', 'deslop-scope.service', 'scope'),
+						foundRow(h, 'Gateway', 'sends traces to scope', 'scope')
 					]),
 					wide: true
 				}
@@ -1111,7 +1111,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 					label: 'many pages · long title',
 					view: shell(h, still, {
 						list: {
-							content: () => table(h, 'shell', [{name: 'Auth'}]),
+							content: () => table(h, 'shell', [{name: 'Scope'}]),
 							read: READY,
 							subtitle: '1,204 apps on 3 machines',
 							title: 'Applications running on every machine in the tailnet'
@@ -1137,7 +1137,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 								Shell(h, {
 									app: 'deploy',
 									back: Option.none(),
-									detail: {content: Function.constUndefined, read: PaneRead.Loading(), title: 'Auth'},
+									detail: {content: Function.constUndefined, read: PaneRead.Loading(), title: 'Scope'},
 									detailKey: Option.none(),
 									list: {content: Function.constUndefined, read: PaneRead.Loading(), title: 'Apps'},
 									name: 'Deploy',
@@ -1152,7 +1152,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 				{
 					label: 'failed refresh: the mark in each bar opens why',
 					view: shell(h, still, {
-						list: {content: () => table(h, 'stale', [{name: 'Auth'}]), read: READY, title: 'Apps'},
+						list: {content: () => table(h, 'stale', [{name: 'Scope'}]), read: READY, title: 'Apps'},
 						notice: 'Could not refresh: connect ECONNREFUSED 100.64.0.3:5101',
 						pages: []
 					}),
@@ -1662,7 +1662,10 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 		primitive(h, {
 			data: [
 				{label: 'empty: no matches', view: palette(h, 'kubernetes', PALETTE_ENTRIES)},
-				{label: 'one: a long query', view: palette(h, 'deslop-auth-production-eu-central-1.internal', PALETTE_ENTRIES)},
+				{
+					label: 'one: a long query',
+					view: palette(h, 'deslop-scope-production-eu-central-1.internal', PALETTE_ENTRIES)
+				},
 				{label: 'long: a query no entry holds', view: palette(h, `${SENTENCE} ${LONG}`, PALETTE_ENTRIES)}
 			],
 			label: 'Palette (⌘K)',

@@ -29,17 +29,17 @@ it('lists failing metrics first, then by app and name', () => {
 				metrics: [
 					summary('trips', 'b.calls', {failing: false}),
 					summary('trips', 'a.calls', {failing: true}),
-					summary('auth', 'z.checks', {failing: false}),
-					summary('auth', 'y.checks', {failing: true})
+					summary('gateway', 'z.checks', {failing: false}),
+					summary('gateway', 'y.checks', {failing: true})
 				]
 			})
 		),
 		''
 	)
 	assert.deepStrictEqual(Array.map(rows, Struct.get('id')), [
-		'metric:auth:y.checks',
+		'metric:gateway:y.checks',
 		'metric:trips:a.calls',
-		'metric:auth:z.checks',
+		'metric:gateway:z.checks',
 		'metric:trips:b.calls'
 	])
 })

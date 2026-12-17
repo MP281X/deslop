@@ -8,7 +8,7 @@ import {SignOutOutcome} from '#client/sign-out.ts'
 import {iphoneSession} from '#iphone/session.ts'
 import {AuthError, AuthReason, SESSION_COOKIE} from '#shared/auth.ts'
 
-const ORIGINS = {appOrigin: 'https://app.example.test', authOrigin: 'https://auth.example.test', scheme: 'app'}
+const ORIGINS = {appOrigin: 'https://app.example.test', gatewayOrigin: 'https://gateway.example.test', scheme: 'app'}
 const SECRET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ'
 
 it.effect(
@@ -56,7 +56,7 @@ it.effect(
 		assert.deepStrictEqual(
 			SignOutOutcome.problem(ended),
 			Option.some(
-				'This iPhone stopped using the session, but could not clear it from Keychain. Auth did not confirm ending the shared session.'
+				'This iPhone stopped using the session, but could not clear it from Keychain. Gateway did not confirm ending the shared session.'
 			)
 		)
 		assert.isFalse(yield* session.hasSession)

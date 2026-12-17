@@ -106,7 +106,7 @@ it('splits one journal read into each owned app’s starts, leaving out others a
 	const journal = Array.join(
 		[
 			ofUnit('deslop-scope.service', entry(stopped, 300, 'old')),
-			ofUnit('deslop-auth.service', entry(stopped, 310, 'old')),
+			ofUnit('deslop-opm.service', entry(stopped, 310, 'old')),
 			ofUnit('minecraft.service', entry(stopped, 320, 'old')),
 			ofUnit('deslop-scope.service', entry(started, 432, 'new')),
 			ofUnit('minecraft.service', entry(started, 440, 'new')),

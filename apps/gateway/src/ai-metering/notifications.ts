@@ -1,13 +1,11 @@
 import {Array, Clock, Effect, Function, Option, Schema, Stream, pipe} from 'effect'
 
-import {HttpClientRequest} from 'effect/http'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {Notice, layerNotifications} from '@deslop/runtime/server/notifications'
-import {Origins} from '@deslop/runtime/server/origins'
 import {UserId} from '@deslop/runtime/shared/auth'
-import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
-import {APPROVALS_PATH, ApprovalKeys} from '@deslop/runtime/shared/identity'
+
+import {pendingApprovals} from '#people/server.ts'
 
 // Compare the last hour to the previous day's hourly average. Use only priced calls, including final provider estimates.
 export function unusualSpend(recent: number, previous: number) {
@@ -37,12 +35,7 @@ export const gatewayNotifications = layerNotifications({
 				WHERE owner IN ${sql.in(owners)} AND at >= ${since - 86_400_000} AND at <= ${now}
 				AND costKnown AND spendSource IN ('balance', 'byok', 'openai') GROUP BY owner`
 		})()
-		const domain = yield* Effect.fromOption((yield* Origins).domain)
-		const pending = yield* fetchDecoded(
-			HttpClientRequest.get(new URL(APPROVALS_PATH, domain.auth)),
-			okJson(ApprovalKeys),
-			'10 seconds'
-		)
+		const pending = yield* pendingApprovals
 		return [
 			Notice.make({
 				audience: 'admin',

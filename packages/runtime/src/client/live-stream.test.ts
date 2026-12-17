@@ -14,7 +14,7 @@ import type {FirstValue} from '#shared/telemetry.ts'
 
 type Read = Stream.Stream<string, AuthError>
 
-const unavailable = AuthError.make({message: 'Auth is down', reason: AuthReason.cases.Unavailable.make({})})
+const unavailable = AuthError.make({message: 'Gateway is down', reason: AuthReason.cases.Unavailable.make({})})
 const denied = AuthError.make({message: 'Not allowed', reason: AuthReason.cases.Refused.make({})})
 const dropped = Stream.fail(unavailable)
 

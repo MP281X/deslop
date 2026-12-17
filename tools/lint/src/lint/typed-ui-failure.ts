@@ -55,7 +55,7 @@ export const typedRpcReadFailure = defineRule({
 			const schema = failureSchema(context, 'Unknown', options)
 			if (Predicate.isNotUndefined(schema)) {
 				context.report({
-					message: 'Use the typed RPC read failure schema here; preserve domain, Auth and client failures.',
+					message: 'Use the typed RPC read failure schema here; preserve domain, AuthError and client failures.',
 					node: schema
 				})
 			}
@@ -119,10 +119,10 @@ export const typedCommandFailure = defineRule({
 			examples: {
 				accepted: [
 					{
-						'apps/auth/src/reads.ts': `import {Command} from 'effect/ui'
+						'apps/gateway/src/reads.ts': `import {Command} from 'effect/ui'
 import {Schema} from 'effect'
 class AuthError extends Schema.TaggedError<AuthError, {readonly brand: unique symbol}>()('AuthError', {message: Schema.String}) {}
-export class Admit extends Command.Service<Admit>()('Auth/Admit', {args: {}, error: AuthError}) {}`,
+export class Admit extends Command.Service<Admit>()('Gateway/Admit', {args: {}, error: AuthError}) {}`,
 						'command.d.ts': `declare module 'effect/ui' {
 	export const Command: {
 		Service: <Self>() => (key: string, options: {args: object; error: object}) => new () => {readonly instance: (value: Self) => Self}
@@ -132,9 +132,9 @@ export class Admit extends Command.Service<Admit>()('Auth/Admit', {args: {}, err
 				],
 				rejected: [
 					{
-						'apps/auth/src/reads.ts': `import {Command} from 'effect/ui'
+						'apps/gateway/src/reads.ts': `import {Command} from 'effect/ui'
 import {Schema} from 'effect'
-export class Admit extends Command.Service<Admit>()('Auth/Admit', {args: {}, error: Schema.String}) {}`,
+export class Admit extends Command.Service<Admit>()('Gateway/Admit', {args: {}, error: Schema.String}) {}`,
 						'command.d.ts': `declare module 'effect/ui' {
 	export const Command: {
 		Service: <Self>() => (key: string, options: {args: object; error: object}) => new () => {readonly instance: (value: Self) => Self}

@@ -237,7 +237,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			)
 		})
 
-		// A foreground asks Auth again, where an outage retains the old account, not a new approval; or the board's socket came back after a drop.
+		// A foreground asks Gateway again, where an outage retains the old account, not a new approval; or the board's socket came back after a drop.
 		const recovered = Stream.merge(
 			Atom.toStream(shell.account).pipe(
 				Stream.filter(AsyncResult.isSuccess),

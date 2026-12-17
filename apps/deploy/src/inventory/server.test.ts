@@ -38,12 +38,12 @@ import {scratchControlRefusal} from '#machine/controls.ts'
 
 const APP = 'deslop-example.service'
 const HELPER = 'deslop-deploy-caddy.service'
-const AUTH = 'deslop-auth.service'
+const OPM = 'deslop-opm.service'
 const FOREIGN = 'foreign.service'
 const JOB = 'fixture-job.service'
 
 const LISTING = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(
-	Array.map([APP, HELPER, AUTH, FOREIGN, JOB], unit => ({
+	Array.map([APP, HELPER, OPM, FOREIGN, JOB], unit => ({
 		active: 'active',
 		description: unit,
 		sub: unit === APP ? 'running' : 'exited',
@@ -52,7 +52,7 @@ const LISTING = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(
 )
 const MALFORMED_LISTING = String.replace(LISTING, '"sub":"exited"', '"sub":7')
 const TIMERS = `[{"activates":"${JOB}","next":3000000},{"activates":48,"next":null},{"activates":"${JOB}","next":1000000},
-	{"activates":"${JOB}","next":18446744073709551615},{"activates":"${AUTH}","next":null}]`
+	{"activates":"${JOB}","next":18446744073709551615},{"activates":"${OPM}","next":null}]`
 
 const Status = Data.taggedEnum<ChildProcessSpawner.ExitStatus>()
 
@@ -96,7 +96,7 @@ const fixtureHost = Effect.fnUntraced(function* () {
 			const user = Array.contains(args, '--user')
 			const properties = pipe(
 				args,
-				Array.filter(name => Array.contains([APP, HELPER, AUTH], name)),
+				Array.filter(name => Array.contains([APP, HELPER, OPM], name)),
 				Array.map(name => `Id=${name}\nLoadState=loaded\nSlice=deslop.slice\nTriggeredBy=\nType=simple`),
 				Array.join('\n\n')
 			)

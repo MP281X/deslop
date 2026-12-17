@@ -26,11 +26,11 @@ export const Listener = Schema.TaggedUnion({
 	Unavailable: PortOwner.cases.Unavailable.fields
 })
 
-// Where a public app is served: its own name on its Auth domain; none for an app without Auth.
+// Where a public app is served: its own name on the domain its Gateway answers on; none for an app without a domain.
 export function publicHost(runtime: RuntimeConfig) {
 	return pipe(
-		runtime.auth,
-		Option.flatMap(String.match(/^https:\/\/auth\.(?<domain>[^/]+)\/?$/u)),
+		runtime.gateway,
+		Option.flatMap(String.match(/^https:\/\/gateway\.(?<domain>[^/]+)\/?$/u)),
 		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['domain'])),
 		Option.map(domain => `${runtime.name}.${domain}`)
 	)
@@ -78,7 +78,7 @@ export function refusal(
 	}
 	const own = Option.flatMap(listener.runtime, publicHost)
 	if (exposure.kind === 'public' && Option.isNone(own)) {
-		return Option.some('Only an app with Auth can be public, at its own name on the Auth domain')
+		return Option.some('Only an app that runs with a domain can be public, at its own name on that domain')
 	}
 
 	return pipe(
@@ -89,7 +89,7 @@ export function refusal(
 			Option.match(listener.runtime, {
 				onNone: () => Option.some(`${name} did not say how it runs; publish it once it answers`),
 				onSome: runtime =>
-					Option.match(runtime.auth, {
+					Option.match(runtime.gateway, {
 						// Without a domain the app treats every caller as its developer.
 						onNone: () => Option.some(`${name} runs without a domain, so Deploy never publishes it`),
 						onSome: () => {

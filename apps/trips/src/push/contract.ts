@@ -26,7 +26,7 @@ export const PhoneId = pipe(Schema.NonEmptyString, Schema.brand('PhoneId'))
 // An alert or push-to-start token of one iPhone's app.
 export class Device extends Model.Class<Device>('Device')({...Model.fields(ApnsDevice), phone: PhoneId}) {}
 
-// Only the server records when a token was registered and which Auth session owned it.
+// Only the server records when a token was registered and which Gateway session owned it.
 export class RegisteredDevice extends Model.Class<RegisteredDevice>('RegisteredDevice')({
 	...Model.fields(Device),
 	registeredAt: Model.FieldOption(Schema.Int),

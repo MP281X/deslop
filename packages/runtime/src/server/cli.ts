@@ -79,7 +79,6 @@ const deriveOrigins = Effect.fnUntraced(function* (given: Record<string, string>
 	return Origins.of({
 		app: new URL(`https://${yield* appName}.${domain.value}`),
 		domain: Option.some({
-			auth: new URL(`https://auth.${domain.value}`),
 			gateway: new URL(`https://gateway.${domain.value}`),
 			traces: new URL(`https://scope.${domain.value}`)
 		})
@@ -156,7 +155,7 @@ function server<A, E>(app: AppOptions<A, E>) {
 		layerAppRouter
 	)
 	const auth: NonNullable<AppOptions<A, E | Config.ConfigError>['auth']> = app.auth ?? Auth.layer
-	// Outside the router: member routes ask Auth on each request, and the layers that serve them ask it once.
+	// Outside the router: member routes ask Gateway on each request, and the layers that serve them ask it once.
 	return HttpRouter.serve(routes, {disableLogger: true, middleware: serverMiddleware}).pipe(
 		Layer.provide(auth),
 		Layer.provide(app.store === false ? layerMemoryStore : Layer.unwrap(Effect.map(dataDirectory, layerDataStore))),
@@ -183,7 +182,7 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 			Command.make(name),
 			Record.map(settings, (setting, key) => {
 				const flag = pipe(Flag.String(setting.flag), Flag.withSchema(setting.schema))
-				// The domain sends telemetry to the live Scope and signs callers in at the live Auth, so only an explicit `--domain` sets it: whatever a shell exports, a checkout or scratch server stays local. Installed units carry the flag.
+				// The domain sends telemetry to the live Scope and signs callers in at the live Gateway, so only an explicit `--domain` sets it: whatever a shell exports, a checkout or scratch server stays local. Installed units carry the flag.
 				if (key === 'DOMAIN') return pipe(flag, Flag.withDescription(setting.description), Flag.optional)
 				return pipe(
 					flag,

@@ -63,7 +63,7 @@
 	},
 	"config": {
 		"iphone": {
-			"auth": true,
+			"signIn": true,
 			"ios": {
 				"appleTeamId": "99K7MQUK7F",
 				"deploymentTarget": "26.0",

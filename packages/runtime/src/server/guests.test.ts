@@ -48,7 +48,7 @@ it.layer(NodeCrypto.layer)(test => {
 	)
 
 	test.effect(
-		'an open guest stream uses fresh Auth answers, drops an unverified name and recovers on the same guest',
+		'an open guest stream uses fresh Gateway answers, drops an unverified name and recovers on the same guest',
 		Effect.fnUntraced(function* () {
 			const member = Account.make({admin: false, id: UserId.make('github:7'), name: 'public', signOut: true})
 			const answer = yield* Ref.make<Effect.Effect<Account, AuthError>>(Effect.succeed(member))

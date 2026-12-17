@@ -91,7 +91,7 @@ import {
 	problem,
 	questionOf
 } from '#people/screen.ts'
-import type {AuthRow} from '#people/screen.ts'
+import type {PersonRow} from '#people/screen.ts'
 import {endable, endingOf, isListed} from '#sessions/screen.ts'
 
 function readKeyEntry(text: Parameters<ToolbarOptions['choose']>[2], message: (entry: KeyEntryDraft) => Message) {
@@ -251,7 +251,7 @@ const Screen = Component.define({
 			prompt: questionOf(model.people, model.asking, shownAnswers(model.answered, model.admission))
 		}
 		const home = homeOf(model, p.props.now, viewer)
-		function listedWith(people: readonly AuthRow[]) {
+		function listedWith(people: readonly PersonRow[]) {
 			const groups = peopleGroups(people)
 			return {...answered, ending, home, ...groups, people}
 		}

@@ -107,7 +107,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 							app: options.name,
 							clearFiles: options.files?.clear ?? Effect.void,
 							hasSession: Option.some(session.hasSession),
-							origin: `${origins.appOrigin}\n${origins.authOrigin}`,
+							origin: `${origins.appOrigin}\n${origins.gatewayOrigin}`,
 							storage
 						})
 					},

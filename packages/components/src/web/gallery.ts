@@ -28,7 +28,7 @@ const WAVE = Array.makeBy(60, index => Option.some(30 + 25 * Math.sin(index / 6)
 const GAPPED = Array.makeBy(60, index => (index > 20 && index < 28 ? Option.none() : Option.some((index * 37) % 90)))
 
 const ROWS = [
-	{cpu: WAVE, name: 'Auth', tone: undefined},
+	{cpu: WAVE, name: 'Scope', tone: undefined},
 	{cpu: GAPPED, name: 'Gateway', tone: 'warning'},
 	{cpu: Array.makeBy(60, () => Option.none<number>()), name: 'nightly-backup', tone: 'scheduled'},
 	{cpu: WAVE, name: 'minecraft', tone: 'error'}
@@ -262,7 +262,7 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 								Block(h, {flush: true, key: 'facts', label: 'Details'}).children(
 									BlockLabel(h, {label: 'Details'}),
 									Facts(h, 'facts', [
-										{label: 'Unit', value: 'deslop-auth.service'},
+										{label: 'Unit', value: 'deslop-scope.service'},
 										{label: 'Port', value: '5101'},
 										{label: 'Restarts', value: Text(h, {text: '3 in 1 h', tone: 'warning'})}
 									])
@@ -275,9 +275,9 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 							lead: Mark(h, {symbol: 'terminal'}),
 							read: READY,
 							status: Chip(h, {label: 'Failed', tone: 'error'}),
-							title: 'Auth'
+							title: 'Scope'
 						},
-						detailKey: Option.some('auth'),
+						detailKey: Option.some('scope'),
 						list: {
 							content: () => [table, controls, status, feedback],
 							controls: Button(h, {variant: 'primary'}).children('Add'),

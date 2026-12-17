@@ -53,7 +53,7 @@ struct ShareQueue: Sendable {
     request.httpShouldHandleCookies = false
     request.setValue(type, forHTTPHeaderField: "Content-Type")
     request.setValue(body.deletingPathExtension().lastPathComponent, forHTTPHeaderField: "Idempotency-Key")
-    // Auth names the caller from the session cookie the app saved in the Keychain; a device on the tailnet has none and needs none.
+    // Gateway names the caller from the session cookie the app saved in the Keychain; a device on the tailnet has none and needs none.
     if server.scheme == "https", let secret = secret() {
       request.setValue("__Secure-deslop-session=\(secret)", forHTTPHeaderField: "Cookie")
     }

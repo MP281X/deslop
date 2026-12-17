@@ -44,9 +44,9 @@ import {Proxies} from '#proxies/server.ts'
 
 const WEB = ExposeInput.make({kind: 'public', name: ExposureName.make('web'), port: 5173})
 
-// A Deslop app with Auth on example.com, which Public serves at `<name>.example.com`.
-function app(name: string, auth = Option.some('https://auth.example.com')) {
-	return RuntimeConfig.make({auth, name, traces: Option.none(), version: AppVersion.make('0.1.1')})
+// A Deslop app on example.com, which Public serves at `<name>.example.com`.
+function app(name: string, gateway = Option.some('https://gateway.example.com')) {
+	return RuntimeConfig.make({gateway, name, traces: Option.none(), version: AppVersion.make('0.1.1')})
 }
 
 function listening(unit: string, port = 5173) {
@@ -220,7 +220,7 @@ function states(items: Effect.Success<typeof Exposures.Service.items>) {
 
 it.layer(NodeServices.layer)(test => {
 	test.effect(
-		'Reach saves a fixture app under its own name at its Auth-domain address, and makes public only an app with Auth',
+		'Reach saves a fixture app under its own name at its domain address, and makes public only an app with a domain',
 		Effect.fnUntraced(function* () {
 			const host = yield* worker()
 			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)

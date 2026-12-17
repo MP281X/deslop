@@ -156,15 +156,9 @@ export function badgeOf(item: InventoryItem, now: DateTime.Utc, restarts: readon
 	return Option.some(Badge.make({label: reason, symbol: 'exclamationmark.triangle', text: reason, tone: item.health}))
 }
 
-const TITLES: Readonly<Record<string, string>> = {...APP_TITLES, auth: 'Auth'}
-
 export function workloadTitle(item: InventoryItem) {
 	const name = workloadName(item)
-	return pipe(
-		TITLES,
-		Record.get(name),
-		Option.getOrElse(() => name)
-	)
+	return Option.getOrUndefined(Record.get<string, string>(APP_TITLES, name)) ?? name
 }
 
 export function workloadPage(item: InventoryItem) {

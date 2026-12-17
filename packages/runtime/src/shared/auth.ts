@@ -1,17 +1,4 @@
-import {
-	Array,
-	Context,
-	Duration,
-	Effect,
-	Function,
-	Match,
-	Option,
-	Predicate,
-	Schedule,
-	Schema,
-	String,
-	pipe
-} from 'effect'
+import {Array, Context, Duration, Effect, Match, Option, Predicate, Schedule, Schema, String, pipe} from 'effect'
 import type {Brand} from 'effect'
 
 import {HttpClient} from 'effect/http'
@@ -19,7 +6,7 @@ import {RpcMiddleware} from 'effect/rpc'
 
 import {LocalCause} from '#shared/cause.ts'
 
-// Why there is no answer, each its own case: the caller must sign in, Auth named the caller and refused them, Auth or its storage cannot answer now, or the request failed on its own terms. Only `SignIn` asks for a sign-in.
+// Why there is no answer, each its own case: the caller must sign in, Gateway named the caller and refused them, Gateway or its storage cannot answer now, or the request failed on its own terms. Only `SignIn` asks for a sign-in.
 export type AuthReason = typeof AuthReason.Type
 export const AuthReason = Schema.TaggedUnion({Failed: {}, Refused: {}, SignIn: {}, Unavailable: {}})
 
@@ -48,7 +35,7 @@ export function avatarOf(id: UserId) {
 	)
 }
 
-// A browser session at Auth, named by the hash of the secret its cookie holds; an app that pushes to a phone keeps it to ask Auth whether the session still stands.
+// A browser session at Gateway, named by the hash of the secret its cookie holds; an app that pushes to a phone keeps it to ask Gateway whether the session still stands.
 export type SessionId = typeof SessionId.Type
 export const SessionId = Schema.String.pipe(Schema.brand('SessionId'))
 
@@ -79,7 +66,7 @@ export const SESSION_COOKIE = '__Secure-deslop-session'
 // The client address the runtime derived from its proxy, replacing any value a caller sent.
 export const CLIENT_HEADER = 'x-deslop-client'
 
-// A Deslop app on Auth's machine acting for a person, as Gateway does for an agent and an app does for its AI calls.
+// A Deslop app on Gateway's machine acting for a person, as an app does for its AI calls.
 export const ON_BEHALF_HEADER = 'x-deslop-user'
 
 // Effect appends each frame's headers to the upgrade request's; this entry marks where a client's own begin.
@@ -101,7 +88,7 @@ export const IDENTIFY_PATH = '/api/identify'
 export type IdentifyPurpose = typeof IdentifyPurpose.Type
 export const IdentifyPurpose = Schema.Literals(['use', 'verify'])
 
-// What an app forwards for Auth to name the caller.
+// What an app forwards for Gateway to name the caller.
 export class IdentifyRequest extends Schema.Class<IdentifyRequest, {readonly brand: unique symbol}>(
 	'runtime/IdentifyRequest'
 )({
@@ -113,12 +100,12 @@ export class IdentifyRequest extends Schema.Class<IdentifyRequest, {readonly bra
 
 export const DEVELOPER = User.make({admin: true, id: UserId.make('github:0'), name: 'dev'})
 
-// The app's own route, which hands the browser to Auth and back.
+// The app's own route, which hands the browser to Gateway and back.
 export function signInUrl(next: string) {
 	return `${new URL(next).origin}/auth/sign-in?${new URLSearchParams({next})}`
 }
 
-// Auth will not answer this caller until they sign in again: a sign-in request or a refusal, never an outage or a failed request.
+// Gateway will not answer this caller until they sign in again: a sign-in request or a refusal, never an outage or a failed request.
 export function isDenied(error: AuthError) {
 	return Predicate.isTagged(error.reason, 'SignIn') || Predicate.isTagged(error.reason, 'Refused')
 }
@@ -155,7 +142,7 @@ export function failureOptions(error: AuthError) {
 export const IDENTITY_RECHECK = Duration.minutes(5)
 const IDENTITY_LEASE = Duration.minutes(15)
 
-// Fails once Auth refuses the caller, names someone else or changes their access (a new display name is the same person), or stays unreachable until its last answer is fifteen minutes old, counting the time an unanswered check is in flight.
+// Fails once Gateway refuses the caller, names someone else or changes their access (a new display name is the same person), or stays unreachable until its last answer is fifteen minutes old, counting the time an unanswered check is in flight.
 export function recheckUser(current: Effect.Effect<User, AuthError>, found: User) {
 	return current.pipe(
 		Effect.retry({
@@ -169,7 +156,7 @@ export function recheckUser(current: Effect.Effect<User, AuthError>, found: User
 			orElse: () =>
 				Effect.fail(
 					AuthError.make({
-						message: 'Auth did not answer for fifteen minutes',
+						message: 'Gateway did not answer for fifteen minutes',
 						reason: AuthReason.cases.Unavailable.make({})
 					})
 				)
@@ -202,12 +189,7 @@ export class RpcAdmin extends RpcMiddleware.Service<RpcAdmin, {provides: Current
 	{error: AuthError}
 ) {}
 
-// Auth ends the session before returning a 303; an arbitrary redirect is not confirmation.
+// Gateway ends the session before returning a 303; an arbitrary redirect is not confirmation.
 export function isSignOutConfirmed(status: number) {
 	return status === 303 || (status >= 200 && status < 300)
 }
-
-// The destination service records the use. Both services still check the caller.
-export const Forwarded = Context.Reference<boolean>('@deslop/runtime/shared/auth/Forwarded', {
-	defaultValue: Function.constFalse
-})

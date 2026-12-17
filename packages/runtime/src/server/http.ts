@@ -145,30 +145,30 @@ export const layerTelemetry = Layer.unwrap(
 	})
 )
 
-// A sign-out from this app's page, relayed to Auth, whose cookie every app on its domain reads.
-const signOutAtAuth = Effect.fnUntraced(function* (auth: string, app: string) {
+// A sign-out from this app's page, relayed to Gateway, whose cookie every app on its domain reads.
+const signOutAtGateway = Effect.fnUntraced(function* (gateway: string, app: string) {
 	const request = yield* HttpServerRequest.HttpServerRequest
 	if (request.headers['origin'] !== app) {
 		return HttpServerResponse.text('Invalid sign-out origin; no changes committed', {status: 403})
 	}
-	// Keep app-local cookies on this host. Auth needs only its shared session.
+	// Keep app-local cookies on this host. Gateway needs only its shared session.
 	const session = request.cookies[SESSION_COOKIE]
 	const cookie = Predicate.isUndefined(session)
 		? ''
 		: Cookies.toCookieHeader(Cookies.setUnsafe(Cookies.empty, SESSION_COOKIE, session))
-	const target = new URL('/sign-out', auth)
+	const target = new URL('/sign-out', gateway)
 	target.search = new URLSearchParams({next: new URL(request.url, app).searchParams.get('next') ?? app}).toString()
 	const result = yield* fetchDecoded(
-		HttpClientRequest.post(target.href, {headers: {cookie, origin: new URL(auth).origin}}),
+		HttpClientRequest.post(target.href, {headers: {cookie, origin: new URL(gateway).origin}}),
 		response => Effect.succeed({confirmed: isSignOutConfirmed(response.status), cookies: response.cookies}),
 		'10 seconds'
 	).pipe(Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}), Effect.result)
 	if (Result.isFailure(result)) {
-		yield* Effect.logWarning('Auth did not confirm sign-out')
-		return HttpServerResponse.text('Auth sign-out was not confirmed; the shared session may remain', {status: 503})
+		yield* Effect.logWarning('Gateway did not confirm sign-out')
+		return HttpServerResponse.text('Gateway sign-out was not confirmed; the shared session may remain', {status: 503})
 	}
 	if (!result.success.confirmed) return HttpServerResponse.empty({status: 503})
-	// Fetch masks redirects, including their status. The proxy has seen Auth's answer and can attest to it.
+	// Fetch masks redirects, including their status. The proxy has seen Gateway's answer and can attest to it.
 	return HttpServerResponse.mergeCookies(
 		HttpServerResponse.empty({headers: {'cache-control': 'no-store'}, status: 204}),
 		result.success.cookies
@@ -179,12 +179,12 @@ export const layerRoutes = layerHttp(
 	Effect.gen(function* () {
 		const auth = yield* Auth
 		const origins = yield* Origins
-		const issuer = Option.map(origins.domain, domain => domain.auth.origin)
+		const issuer = Option.map(origins.domain, domain => domain.gateway.origin)
 		const traces = Option.map(origins.domain, domain => domain.traces.origin)
 		const metadata = yield* Effect.cached(packageMetadata)
 		const client = Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
 		return [
-			// Sign-in and sign-out happen at Auth, whose cookie every app on its domain reads.
+			// Sign-in and sign-out happen at Gateway, whose cookie every app on its domain reads.
 			...Array.flatMap(Option.toArray(issuer), origin => [
 				route.public(
 					'GET',
@@ -200,7 +200,7 @@ export const layerRoutes = layerHttp(
 				route.public(
 					'POST',
 					SIGN_OUT_PATH,
-					Effect.provideService(signOutAtAuth(origin, origins.app.origin), HttpClient.HttpClient, client)
+					Effect.provideService(signOutAtGateway(origin, origins.app.origin), HttpClient.HttpClient, client)
 				)
 			]),
 			route.public(
@@ -210,7 +210,7 @@ export const layerRoutes = layerHttp(
 					const release = yield* metadata
 					return yield* HttpServerResponse.schemaJson(RuntimeConfig)(
 						RuntimeConfig.make({
-							auth: issuer,
+							gateway: issuer,
 							name: String.replace(release.name, '@deslop/', ''),
 							traces,
 							version: release.version
@@ -335,7 +335,7 @@ export function layerRpc<Rpcs extends Rpc.Any, E, R>(options: {
 	).pipe(Layer.provide(options.handlers), Layer.provide(layerRpcStream), Layer.provide(layerRpcMetrics))
 }
 
-// Codex speaks MCP's stateless 2026-07-28 revision; Claude still opens a session, which it ends with DELETE. Every tool is a member's: callers are named as on every route, by tailnet, Auth's cookie or an app's on-behalf claim, and an admin tool proves its caller with `requireAdmin`.
+// Codex speaks MCP's stateless 2026-07-28 revision; Claude still opens a session, which it ends with DELETE. Every tool is a member's: callers are named as on every route, by tailnet, Gateway's cookie or an app's on-behalf claim, and an admin tool proves its caller with `requireAdmin`.
 export function layerMcp<E, R>(options: {instructions: string; registrations: Layer.Layer<never, E, R>}) {
 	return Layer.unwrap(
 		Effect.gen(function* () {

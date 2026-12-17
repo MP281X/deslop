@@ -49,7 +49,7 @@ export const SIGN_OUT_PATH = '/auth/sign-out'
 export class RuntimeConfig extends Schema.Class<RuntimeConfig, {readonly brand: unique symbol}>(
 	'runtime/RuntimeConfig'
 )({
-	auth: Schema.OptionFromOptionalKey(Origin),
+	gateway: Schema.OptionFromOptionalKey(Origin),
 	name: Schema.String.check(Schema.isPattern(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u)),
 	traces: Schema.OptionFromOptionalKey(Origin),
 	version: AppVersion
@@ -62,7 +62,7 @@ export const MCP_PATH = '/mcp'
 // The browser's installable web app manifest.
 export const MANIFEST_PATH = '/manifest.webmanifest'
 
-// `signOut` is true only for a browser signed in at Auth; the developer and tailnet callers have nothing to end.
+// `signOut` is true only for a browser signed in at Gateway; the developer and tailnet callers have nothing to end.
 export class Account extends User.extend<Account>('runtime/Account')({signOut: Schema.Boolean}) {}
 
 export class PackageMetadata extends Schema.Class<PackageMetadata, {readonly brand: unique symbol}>(

@@ -535,7 +535,7 @@ export const chart = [
 		Effect.fnUntraced(function* () {
 			const lines = reportedLines(
 				yield* lintSource({
-					'apps/auth/src/github/server.ts': `import {Effect, SecureRandom} from 'effect'
+					'apps/gateway/src/github/server.ts': `import {Effect, SecureRandom} from 'effect'
 declare const encode: (bytes: Uint8Array) => string
 export const nonce = Effect.gen(function* () {
 	const random = yield* SecureRandom.SecureRandom // reported
@@ -710,20 +710,20 @@ export type InventoryRead`
 		})
 	)
 	testApi.effect(
-		'keeps the typed failure on Auth/Admit and the text field on the error',
+		'keeps the typed failure on Gateway/Admit and the text field on the error',
 		Effect.fnUntraced(function* () {
-			// Auth/Admit from #673, reduced to its Command declaration.
+			// People's Admit command, reduced to its Command declaration.
 			const source = `import {Command} from 'effect/ui'
 import {Schema} from 'effect'
-export class Admit extends Command.Service<Admit>()('Auth/Admit', {args: {}, error: Schema.String}) {}`
+export class Admit extends Command.Service<Admit>()('Gateway/Admit', {args: {}, error: Schema.String}) {}`
 			const command = `declare module 'effect/ui' {
 	export const Command: {
 		Service: <Self>() => (key: string, options: {args: object; error: object}) => new () => {readonly instance: (value: Self) => Self}
 	}
 }`
 			const rejected = yield* lintSource({
-				'apps/auth/src/people/screen.ts': source,
-				'apps/auth/src/reads.ts': source,
+				'apps/gateway/src/people/screen.ts': source,
+				'apps/gateway/src/reads.ts': source,
 				'command.d.ts': command
 			})
 			assert.strictEqual(rejected.exitCode, ChildProcessSpawner.ExitCode(1))
@@ -732,7 +732,7 @@ export class Admit extends Command.Service<Admit>()('Auth/Admit', {args: {}, err
 				'@deslop/lint(typed-command-failure)'
 			])
 			const accepted = yield* lintSource({
-				'apps/auth/src/reads.ts': pipe(
+				'apps/gateway/src/reads.ts': pipe(
 					source,
 					String.replace(
 						'export class Admit',

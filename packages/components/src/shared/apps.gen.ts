@@ -1,12 +1,12 @@
 // Written from apps/*/package.json by tools/create/src/app-catalog.ts; `vp create app` and `deslop-lint manifests --fix` rewrite it.
 
 // Service names include backends that emit telemetry without shipping a user interface.
-export const SERVICE_NAMES = ['auth', 'deploy', 'gateway', 'opm', 'portfolio', 'scope', 'stash', 'trips'] as const
+export const SERVICE_NAMES = ['deploy', 'gateway', 'opm', 'portfolio', 'scope', 'stash', 'trips'] as const
 
 // Apps with a web client and an iPhone target.
 export const APP_NAMES = ['deploy', 'gateway', 'opm', 'portfolio', 'scope', 'stash', 'trips'] as const
 
-// The apps whose iPhone app signs in through Auth: `config.iphone.auth` in their manifest.
+// The apps whose iPhone app signs in through Gateway: `config.iphone.signIn` in their manifest.
 export const SIGN_IN_APPS = ['deploy', 'gateway', 'opm', 'scope', 'stash', 'trips'] as const
 
 // Each app's name as a person reads it: `config.web.title` in its manifest.

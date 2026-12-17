@@ -27,11 +27,14 @@
 		"#ai-proxy/*": "./src/ai-proxy/*",
 		"#app": "./src/app.ts",
 		"#contracts": "./src/contracts.ts",
+		"#github/*": "./src/github/*",
 		"#home/*": "./src/home/*",
 		"#identity/*": "./src/identity/*",
 		"#people/*": "./src/people/*",
 		"#reads": "./src/reads.ts",
 		"#sessions/*": "./src/sessions/*",
+		"#sign-ins/*": "./src/sign-ins/*",
+		"#tailnet/*": "./src/tailnet/*",
 		"#usage/*": "./src/usage/*",
 		"#web/*": "./src/web/*"
 	},
@@ -58,7 +61,7 @@
 	},
 	"config": {
 		"iphone": {
-			"auth": true,
+			"signIn": true,
 			"icon": "./src/iphone/app.icon",
 			"ios": {
 				"deploymentTarget": "26.0",
