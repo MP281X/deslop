@@ -3,6 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, Duration} from 'effect'
 
 import {
+	listOf,
 	capacityFigure,
 	clockIn,
 	inZone,
@@ -28,6 +29,15 @@ import {
 	timesOf,
 	usdFigure
 } from '#src/shared/format.ts'
+
+it('lists names as a sentence, without Intl.ListFormat, which Hermes lacks', () => {
+	assert.deepStrictEqual(Array.map([[], ['SA501'], ['SA501', 'SA502'], ['SA501', 'SA502', 'SA503']], listOf), [
+		'',
+		'SA501',
+		'SA501 and SA502',
+		'SA501, SA502, and SA503'
+	])
+})
 
 it('reads a 24-hour clock in the zone given, not this device’s', () => {
 	const at = DateTime.makeUnsafe('2026-11-29T23:05:00Z')

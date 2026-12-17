@@ -47,6 +47,12 @@ const REPOSITORY_SYNTAX = [
 		// After a space, ` min`, or straight after the number, `+${minutes}m`.
 		selector:
 			'TemplateElement[value.raw=/^ (?:min|h|d|ms)(?![\\w])/u], TemplateElement:not(:first-child)[value.raw=/^(?:m|min|h|d|ms)(?![\\w])/u]'
+	},
+	{
+		message:
+			'Hermes on the iPhone has Intl.Collator, DateTimeFormat and NumberFormat only: any other Intl constructor is undefined there and throws as its module loads. Word it with a helper in @deslop/components/format.',
+		selector:
+			'MemberExpression[object.name="Intl"][property.name=/^(?:DisplayNames|DurationFormat|ListFormat|Locale|PluralRules|RelativeTimeFormat|Segmenter)$/u]'
 	}
 ]
 

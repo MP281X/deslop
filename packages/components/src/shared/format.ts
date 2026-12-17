@@ -1,4 +1,16 @@
-import {Array, DateTime, Duration, MutableHashMap, Number, Option, Predicate, Schema, String, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Function,
+	MutableHashMap,
+	Number,
+	Option,
+	Predicate,
+	Schema,
+	String,
+	pipe
+} from 'effect'
 
 // A content hash or id, such as a commit, a trace id or a digest: hex with at least one letter, so a long number such as a nanosecond time stays whole, alone or after its algorithm's name, or a UUID.
 const HASH = /^(?<algorithm>[a-z0-9]+:)?(?:(?=[0-9]*[a-f])[0-9a-f]{16,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/iu
@@ -67,8 +79,14 @@ export function timesOf(count: number) {
 	return countOf(count, 'time', 'times')
 }
 
-// Names as a sentence lists them, such as `SA501 and SA502`.
-export const listFormat = new Intl.ListFormat(NUMBERS, {type: 'conjunction'})
+// Names as a sentence lists them, such as `SA501 and SA502` or `SA501, SA502, and SA503`. Hermes on the iPhone has no Intl.ListFormat.
+export function listOf(names: readonly string[]) {
+	return Array.matchRight(names, {
+		onEmpty: Function.constant(''),
+		onNonEmpty: (init, last) =>
+			init.length < 2 ? Array.join([...init, last], ' and ') : `${Array.join(init, ', ')}, and ${last}`
+	})
+}
 
 // A count for a line of several, such as a list's subtitle: none leaves it out.
 export function countPart(count: number, singular: string, plural: string) {

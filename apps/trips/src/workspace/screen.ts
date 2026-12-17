@@ -3,7 +3,7 @@ import {Array, Cause, DateTime, Equal, HashSet, Number, Option, Schema, String, 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
-import {listFormat} from '@deslop/components/format'
+import {listOf} from '@deslop/components/format'
 import {slide} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -173,7 +173,7 @@ export function failedDelete(dialog: Model['dialog'], name: string, reason: stri
 			onNone: () => reason,
 			onSome: found => (String.includes(found.text, reason) ? found.text : `${found.text} ${reason}`)
 		}),
-		title: `Couldn’t Delete ${listFormat.format(failed)}`
+		title: `Couldn’t Delete ${listOf(failed)}`
 	})
 }
 
