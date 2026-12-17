@@ -263,7 +263,7 @@ it('uses only bundled marks and retains the original target when a title or byli
 		post.createdAt
 	)
 	assert.strictEqual(row.mark.label, 'YouTube')
-	assert.strictEqual(row.title, 'Saved Link')
+	assert.strictEqual(row.title, 'Saved link')
 	assert.deepStrictEqual(row.link, Option.some(title))
 	assert.deepStrictEqual(row.author, Option.none())
 	const other = noteRow(

@@ -33,7 +33,7 @@ export function shareStatus(screen: TripsScreen) {
 	)
 }
 
-// The share's own way out: Send Again with Discard when sending again can help, else Dismiss once it has been read.
+// The share's own way out: Send again with Discard when sending again can help, else Dismiss once it has been read.
 function shareActions(screen: TripsScreen, share: QueuedShare) {
 	const drop = rowAction<never>(
 		system,
@@ -46,7 +46,7 @@ function shareActions(screen: TripsScreen, share: QueuedShare) {
 		.prop('spacing', 8)
 		.children(
 			drop,
-			rowAction<never>(system, {disabled: false, label: 'Send Again'}, el =>
+			rowAction<never>(system, {disabled: false, label: 'Send again'}, el =>
 				screen.retryShare(el, 'buttonPress', share.id)
 			)
 		)

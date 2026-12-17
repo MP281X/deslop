@@ -451,7 +451,7 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		title:
 			photo && note.status !== 'ready'
 				? `Photo · ${day} ${inZone(note.createdAt, 'second')}`
-				: Option.getOrElse(caption(note.title), () => (Option.isSome(link) ? 'Saved Link' : mark.label))
+				: Option.getOrElse(caption(note.title), () => (Option.isSome(link) ? 'Saved link' : mark.label))
 	}
 }
 
@@ -487,7 +487,7 @@ export function shareRow(share: Refused) {
 		line: sending ? 'Sending' : Option.getOrElse(share.refusal, Function.constant('Not sent · retrying')),
 		mark: sourceMark(link, {photo: share.text === 'Photo'}),
 		sending,
-		title: Option.isSome(link) ? 'Shared Link' : share.text
+		title: Option.isSome(link) ? 'Shared link' : share.text
 	}
 }
 
