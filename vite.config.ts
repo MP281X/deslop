@@ -88,7 +88,7 @@ const WORDING_SYNTAX = [
 			'An empty list or a missing item is a quiet state, not a failure: draw it with Empty under a READY read, as the iPhone draws it with unavailable, so the web never shows it as a red error.',
 		// A helper named for an empty or missing state, such as `unavailable(line)`, hides the word behind a parameter.
 		selector:
-			'CallExpression[callee.object.name="PaneRead"][callee.property.name="Failed"] Property[key.name="message"] > :matches(Identifier[name="NOT_FOUND"], CallExpression[callee.name=/^no(?:ne|Match)/u]), FunctionDeclaration[id.name=/^(?:unavailable|nothing|missing|empty)/iu] CallExpression[callee.object.name="PaneRead"][callee.property.name="Failed"]'
+			'CallExpression[callee.object.name="PaneRead"][callee.property.name="Failed"] Property[key.name="message"] > :matches(Identifier[name="NOT_FOUND"], CallExpression[callee.name=/^no(?:ne|Match)/u]), :matches(FunctionDeclaration[id.name=/^(?:unavailable|nothing|missing|empty)/iu], VariableDeclarator[id.name=/^(?:unavailable|nothing|missing|empty)/iu]) CallExpression[callee.object.name="PaneRead"][callee.property.name="Failed"]'
 	},
 	{
 		message: 'Write a count with its noun through countOf, countPart or nounOf from @deslop/components/format.',
