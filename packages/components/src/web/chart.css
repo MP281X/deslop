@@ -345,6 +345,11 @@
 	grid-template-columns: subgrid;
 }
 
+.ui-waterfall-fold > summary,
+.ui-waterfall-fold::details-content {
+	grid-column: 1 / -1;
+}
+
 .ui-waterfall-fold > summary {
 	list-style: none;
 	cursor: pointer;

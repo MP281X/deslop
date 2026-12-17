@@ -27,8 +27,7 @@ const COLUMNS = {
 	action: {end: true, label: '', width: 'max-content'},
 	person: {label: PERSON_LABELS.person, width: 'minmax(0, 1fr)'},
 	sessions: {label: PERSON_LABELS.sessions, optional: true, width: 'max-content'},
-	since: {end: true, label: PERSON_LABELS.since, optional: true, width: 'max-content'},
-	state: {label: PERSON_LABELS.state, width: 'max-content'}
+	since: {end: true, label: PERSON_LABELS.since, optional: true, width: 'max-content'}
 } satisfies Record<string, ColumnOptions>
 
 export const PEOPLE: AppUri = 'ui://auth/people'
@@ -94,7 +93,7 @@ function actions(h: WebHost, person: AuthRow, calls: PersonCalls, options: {read
 	)
 }
 
-// Only the app sees these rows: each person's face and name over the line that tells them apart, their state, their active sessions, since when, and their acts. Initials keep the view free of remote requests.
+// Only the app sees these rows: each person's face and name over the line that tells them apart and their state beside it, their active sessions, since when, and their acts. Initials keep the view free of remote requests.
 export function peopleView(
 	h: WebHost,
 	people: readonly (readonly [person: AuthRow, calls: PersonCalls])[],
@@ -102,7 +101,7 @@ export function peopleView(
 ) {
 	if (Array.isReadonlyArrayEmpty(people)) return Empty(h, {symbol: 'person.crop.circle', title: noneYetOf('people')})
 	return Table(h, {
-		columns: [COLUMNS.person, COLUMNS.state, COLUMNS.sessions, COLUMNS.since, COLUMNS.action],
+		columns: [COLUMNS.person, COLUMNS.sessions, COLUMNS.since, COLUMNS.action],
 		key: 'people',
 		label: 'People',
 		rows: Array.map(people, entry => {
@@ -112,9 +111,9 @@ export function peopleView(
 				Cell(h, COLUMNS.person, {name: true}).children(
 					Avatar(h, person.mark),
 					Text(h, {text: person.name}),
-					Meta(h, person.line)
+					Meta(h, person.line),
+					Chip(h, {label: person.state.text, tone: person.state.tone})
 				),
-				Cell(h, COLUMNS.state).children(Chip(h, {label: person.state.text, tone: person.state.tone})),
 				Cell(h, COLUMNS.sessions).children(
 					person.sessions.total === 0
 						? Meta(h, sessionsText(person.sessions))
