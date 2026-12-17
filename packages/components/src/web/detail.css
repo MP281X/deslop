@@ -83,13 +83,13 @@
 }
 
 .ui-readout > b[data-tone='error'] {
-	color: color-mix(in srgb, var(--error), var(--ink) var(--tone-ink));
+	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
 }
 .ui-readout > b[data-tone='warning'] {
-	color: color-mix(in srgb, var(--warning), var(--ink) var(--tone-ink));
+	color: light-dark(color-mix(in srgb, var(--warning), var(--ink) 35%), var(--warning));
 }
 .ui-readout > b[data-tone='healthy'] {
-	color: color-mix(in srgb, var(--healthy), var(--ink) var(--tone-ink));
+	color: light-dark(color-mix(in srgb, var(--healthy), var(--ink) 35%), var(--healthy));
 }
 
 /* Several readouts side by side, each under its label. */

@@ -104,7 +104,7 @@ function contrast(ink: Rgb, surface: Rgb) {
 	)
 }
 
-// A state's words take on `--tone-ink` of the ink, as a chip draws them.
+// A state's words take on 35 % ink in light, so amber still reads on white, and none in dark, as a chip draws them.
 function toned(role: string, scheme: Scheme, surface: Rgb) {
 	return mix(resolve('ink', scheme, surface), scheme === 'light' ? 0.35 : 0, resolve(role, scheme, surface))
 }

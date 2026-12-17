@@ -14,19 +14,19 @@
 /* A value in a state's colour, such as a failing count, in a row or among a detail's facts. */
 .ui-tr [data-tone='error'],
 .ui-text[data-tone='error'] {
-	color: color-mix(in srgb, var(--error), var(--ink) var(--tone-ink));
+	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
 }
 .ui-tr [data-tone='warning'],
 .ui-text[data-tone='warning'] {
-	color: color-mix(in srgb, var(--warning), var(--ink) var(--tone-ink));
+	color: light-dark(color-mix(in srgb, var(--warning), var(--ink) 35%), var(--warning));
 }
 .ui-tr [data-tone='healthy'],
 .ui-text[data-tone='healthy'] {
-	color: color-mix(in srgb, var(--healthy), var(--ink) var(--tone-ink));
+	color: light-dark(color-mix(in srgb, var(--healthy), var(--ink) 35%), var(--healthy));
 }
 .ui-tr [data-tone='progress'],
 .ui-text[data-tone='progress'] {
-	color: color-mix(in srgb, var(--progress), var(--ink) var(--tone-ink));
+	color: light-dark(color-mix(in srgb, var(--progress), var(--ink) 35%), var(--progress));
 }
 
 .ui-tr {
@@ -180,7 +180,7 @@ button.ui-tr-link {
 /* What a search found, in the attention colour, inside the words it belongs to. */
 .ui-match {
 	background: none;
-	color: color-mix(in srgb, var(--warning), var(--ink) var(--tone-ink));
+	color: light-dark(color-mix(in srgb, var(--warning), var(--ink) 35%), var(--warning));
 }
 
 .ui-tr[data-wrap] .ui-cell {

@@ -160,7 +160,7 @@
 }
 
 .ui-dialog p[role='alert'] {
-	color: color-mix(in srgb, var(--error), var(--ink) var(--tone-ink));
+	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
 }
 
 .ui-dialog pre {

@@ -28,8 +28,6 @@
 	--new: light-dark(oklch(0.57 0.2 255), oklch(0.72 0.15 255));
 	--scheduled: light-dark(oklch(0.55 0.1 195), oklch(0.78 0.11 195));
 	--inactive: var(--muted);
-	/* How much ink a state's words take on, so amber text still reads on white. */
-	--tone-ink: light-dark(35%, 0%);
 
 	/* Geist Mono for every word; 13 px body, 12 px meta and controls, 11 px axes and keys, 24 px readouts. */
 	--font: 'Geist Mono Variable', ui-monospace, monospace;
