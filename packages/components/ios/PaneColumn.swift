@@ -101,13 +101,12 @@ struct PaneColumnView: ExpoSwiftUI.View {
       let view: any View = child.childView
       AnyView(view)
     }
-    .safeAreaInset(edge: .top, spacing: 0) {
+    // A switch between the column's views, such as an app's Runs · Logs · Metrics, stays under the title as the rows scroll beneath it, behind the system's scroll edge.
+    .safeAreaBar(edge: .top, spacing: 0) {
       ForEach(items.filter { $0.view.props.placement == .range }) { item in
         item.view
           .padding(.horizontal, 16)
           .padding(.vertical, 6)
-          // Keep the picker opaque over scrolling rows without tinting the title or Duo's status rail.
-          .background(Color(uiColor: .systemGroupedBackground), ignoresSafeAreaEdges: .top)
       }
     }
     .toolbar {
