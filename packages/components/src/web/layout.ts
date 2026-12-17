@@ -1,5 +1,5 @@
 import type {Cause} from 'effect'
-import {Effect, Queue, Stream} from 'effect'
+import {Effect, MutableRef, Option, Queue, Stream} from 'effect'
 
 import {Mount} from 'effect/ui'
 
@@ -22,3 +22,30 @@ export const WatchLayout = Mount.makeStream('WatchDesignLayout', {args: {}}, (no
 		return () => observer.disconnect()
 	})
 )
+
+// Watches a subtree and calls `settle` once a frame, however many changes the frame brings; `disconnect` also drops a call still waiting.
+export function observeByFrame(settle: () => void) {
+	const frame = MutableRef.make(Option.none<number>())
+	const observer = new MutationObserver(() => {
+		if (Option.isSome(MutableRef.get(frame))) return
+		MutableRef.set(
+			frame,
+			Option.some(
+				requestAnimationFrame(() => {
+					MutableRef.set(frame, Option.none())
+					settle()
+				})
+			)
+		)
+	})
+	return {
+		disconnect: () => {
+			observer.disconnect()
+			Option.map(MutableRef.get(frame), cancelAnimationFrame)
+			MutableRef.set(frame, Option.none())
+		},
+		observe: (node: Node, options: MutationObserverInit) => {
+			observer.observe(node, options)
+		}
+	}
+}

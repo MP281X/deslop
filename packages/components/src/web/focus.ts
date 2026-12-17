@@ -4,7 +4,7 @@ import {Mount} from 'effect/ui'
 import {HtmlSubscription} from 'effect/ui/html'
 import {ListNavigation} from 'effect/ui/kit'
 
-import {watch} from './layout.ts'
+import {observeByFrame, watch} from './layout.ts'
 
 // What the arrows walk: the menu's items.
 const MENU_STOPS = '[data-menu-item]:not(:disabled)'
@@ -201,28 +201,12 @@ export const RoveRows = Mount.makeStream('RoveSplitRows', {args: {}}, (node: HTM
 			all[move.next]?.focus()
 			settle()
 		}
-		const frame = MutableRef.make(Option.none<number>())
-		const observer = new MutationObserver(() => {
-			if (Option.isSome(MutableRef.get(frame))) return
-			MutableRef.set(
-				frame,
-				Option.some(
-					requestAnimationFrame(() => {
-						MutableRef.set(frame, Option.none())
-						settle()
-					})
-				)
-			)
-		})
+		const observer = observeByFrame(settle)
 		observer.observe(node, {attributeFilter: ['aria-current', 'aria-pressed'], childList: true, subtree: true})
 		node.addEventListener('keydown', onKeyDown)
 		node.addEventListener('focusin', settle)
 		settle()
 		return () => {
-			Option.match(MutableRef.get(frame), {
-				onNone: Function.constVoid,
-				onSome: pending => cancelAnimationFrame(pending)
-			})
 			observer.disconnect()
 			node.removeEventListener('keydown', onKeyDown)
 			node.removeEventListener('focusin', settle)
