@@ -35,7 +35,7 @@ function browse(screen: StashScreen, theme: Theme, home: Home) {
 				section<never>(
 					system,
 					'matching-saves',
-					Array.isReadonlyArrayNonEmpty(results.tags) ? 'Saves' : '',
+					'Saves',
 					Array.map(results.rows, note => saveRow(screen, theme, note)),
 					{count: results.rows.length}
 				),

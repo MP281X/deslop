@@ -37,12 +37,17 @@ export function ticketNote(screen: TripsScreen, doc: TripDocument) {
 	return Option.liftPredicate('Unavailable offline', () => screen.local)
 }
 
+// A ticket by its name and whether it opens offline, such as `Outbound · Saved offline`.
+export function ticketLabel(screen: TripsScreen, doc: TripDocument) {
+	return Option.match(ticketNote(screen, doc), {onNone: () => doc.label, onSome: note => `${doc.label} · ${note}`})
+}
+
 export function ticketActions(screen: TripsScreen) {
 	return Array.map(screen.tickets, doc =>
 		Control.cases.Command.make({
 			disabled: screen.local && !doc.saved,
 			id: `ticket:${doc.id}`,
-			label: Option.match(ticketNote(screen, doc), {onNone: () => doc.label, onSome: note => `${doc.label} · ${note}`}),
+			label: ticketLabel(screen, doc),
 			symbol: Option.some(doc.symbol)
 		})
 	)

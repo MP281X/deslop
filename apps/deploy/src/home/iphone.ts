@@ -5,12 +5,22 @@ import {percentOf, STATUS} from '@deslop/components/format'
 import {text} from '@deslop/components/native/grouped'
 import {historyAxis, historyPlot} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {disclosure, fact, linkRow, list, row, section, statusChip, type Leaf} from '@deslop/components/native/pane'
+import {
+	disclosure,
+	fact,
+	linkRow,
+	list,
+	row,
+	section,
+	statusChip,
+	type ChipState,
+	type Leaf
+} from '@deslop/components/native/pane'
 import {unavailable} from '@deslop/components/native/states'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
-import {iphonePalettes, resourceInks, type State} from '@deslop/components/tokens'
+import {iphonePalettes, resourceInks} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
@@ -110,8 +120,8 @@ export function resourceBands(
 		)
 }
 
-// A state a row reports in words, as the web's chip.
-type Chip = {readonly label: string; readonly state: State}
+// A state a row reports in words, as the web's chip; a healthy one is muted, as the web leaves it untoned.
+type Chip = {readonly label: string; readonly state: ChipState}
 
 // What trails a row with a disclosure: its state in words, then the disclosure. Without one the row trails its chip alone.
 function trailing(theme: Theme, chip: Option.Option<Chip>, toggle: Option.Option<Leaf<never>>) {
@@ -203,7 +213,7 @@ function appRow(screen: DeployScreen, theme: Theme, app: App, usage: Option.Opti
 	const palette = iphonePalettes[theme.scheme]
 	// The state in words where the web says it, its own words; a job waiting for its next run says when as its value instead.
 	const chip = Option.liftPredicate(
-		{label: app.trailing, state: app.status.tone} satisfies Chip,
+		{label: app.trailing, state: app.status.tone === 'healthy' ? 'muted' : app.status.tone} satisfies Chip,
 		found => saysState(app) && found.state !== 'scheduled' && found.label !== '—'
 	)
 	// A healthy row with a reason is a quiet warning.

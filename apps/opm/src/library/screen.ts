@@ -113,7 +113,6 @@ function rowOf(
 		cover: Option.getOrUndefined(entry.cover),
 		data: {id: ChapterIdentity.format(entry), number: entry.number, title},
 		date,
-		display: named ? `${entry.number}  ${name}` : title,
 		// A chapter newer than any opened and not opened itself.
 		fresh: options.fresh,
 		identity: keyOf(entry),

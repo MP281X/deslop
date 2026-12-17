@@ -73,7 +73,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
             ForEach(props.keys, id: \.self) { key in
               ZStack {
                 Color.clear
-                artwork(pages[key] ?? [], key: key, in: size)
+                artwork(pages[key] ?? [], in: size)
                   .scaleEffect(key == target ? scale : 1)
                   .offset(key == target ? offset : .zero)
                   .clipped()
@@ -231,7 +231,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
 
   // A page alone fills its slot. A spread's two pages share one height, as large as the slot allows, and meet at the spine in its middle: the left page first, as the slot reads left to right.
   @ViewBuilder
-  private func artwork(_ found: [Leaf], key: String, in size: CGSize) -> some View {
+  private func artwork(_ found: [Leaf], in size: CGSize) -> some View {
     if found.count == 2, found.allSatisfy({ $0.aspect > 0 }), size.width > 0, size.height > 0 {
       let right = found[0]
       let left = found[1]

@@ -27,13 +27,12 @@ function pageView(screen: OpmScreen, page: Page) {
 	const label = Modifier.cases.accessibilityLabel.make({label: PAGE_WORDS.page(page.page)})
 	// Download retries keep their slot while the other pages remain readable.
 	if (page.failed || page.downloadFailed) {
-		return (
-			page.offline
-				? unavailable<never>(system, {symbol: 'wifi.slash', title: 'This page needs the network'})
-				: unavailable<never>(system, {symbol: 'arrow.clockwise', title: PAGE_WORDS.retrying(page.page)})
-		)
-			.prop('modifiers', [label])
-			.key(key)
+		return unavailable<never>(system, {
+			modifiers: [label],
+			...(page.offline
+				? {symbol: 'wifi.slash', title: 'This page needs the network'}
+				: {symbol: 'arrow.clockwise', title: PAGE_WORDS.retrying(page.page)})
+		}).key(key)
 	}
 	return Option.match(page.file, {
 		onNone: () => waiting(LOADING_PAGE).key(key),

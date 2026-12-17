@@ -207,8 +207,10 @@ function failure(screen: StashScreen, theme: Theme, note: ReturnType<typeof libr
 					system.Spacer<never>().prop('minLength', 0),
 					screen.canCapture &&
 						note.indicator.state === 'error' &&
-						rowAction<never>(system, {disabled: pending, label: READ_AGAIN}, el =>
-							screen.retryNote(el, 'buttonPress', note.id)
+						rowAction<never>(
+							system,
+							{disabled: pending, label: READ_AGAIN, spoken: NOTE_WORDS.readAgain(note.title)},
+							el => screen.retryNote(el, 'buttonPress', note.id)
 						)
 				),
 			text(note.status === 'ready' ? SAVED_COPY : note.line, [

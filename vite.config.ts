@@ -58,7 +58,7 @@ const REPOSITORY_SYNTAX = [
 		message:
 			"Setting modifiers on what a helper returned replaces the helper's own, such as a row's selection tag, a meter's tint or an empty state's fill: pass them to the helper, which appends them.",
 		selector:
-			'CallExpression[callee.property.name="prop"][arguments.0.value="modifiers"] > MemberExpression.callee > CallExpression.object:matches([callee.type="Identifier"][arguments.0.name=/^(?:system|ui)$/u], [callee.property.name="key"][callee.object.callee.type="Identifier"][callee.object.arguments.0.name=/^(?:system|ui)$/u])'
+			'CallExpression[callee.property.name="prop"][arguments.0.value="modifiers"] > MemberExpression.callee > CallExpression.object:matches([callee.type="Identifier"][arguments.0.name=/^(?:system|ui)$/u], [callee.property.name="key"][callee.object.callee.type="Identifier"][callee.object.arguments.0.name=/^(?:system|ui)$/u]), CallExpression[callee.property.name="prop"][arguments.0.value="modifiers"] > MemberExpression.callee > ConditionalExpression.object > CallExpression[callee.type="Identifier"][arguments.0.name=/^(?:system|ui)$/u]'
 	},
 	{
 		message:

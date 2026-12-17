@@ -444,7 +444,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 								jumpBar<never, Part>(system, {
 									choose: screen.jump,
 									parts: Array.map(JUMPS[pose], part => ({id: part, label: LABELS[part]})),
-									selected: MARKED[pose][place.part]
+									selected: MARKED[pose][screen.place.part]
 								})
 							)
 					},

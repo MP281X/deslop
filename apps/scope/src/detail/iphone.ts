@@ -15,12 +15,14 @@ import {READY} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {ScopeScreen} from '#app'
+import {appPageOf} from '#reads'
 
 import {SLOTS} from '#activity/contract.ts'
 import {appTile} from '#activity/iphone.ts'
 import {appTitle, durationPoints, STATE_INFO, type HistoryRow, ALL_APPS} from '#activity/shared.ts'
 import {operationLine} from '#directory/screen.ts'
 import {logRow} from '#list/iphone.ts'
+import {parentSearch} from '#operations/screen.ts'
 import {DiagnosticRead, SpanLocator, type TraceSpan} from '#telemetry/contract.ts'
 import {logRows, spanDetail, spanFailureText} from '#telemetry/screen.ts'
 import {spanRows} from '#traces/iphone.ts'
@@ -80,8 +82,9 @@ function runs(screen: ScopeScreen, theme: Theme, heading: Option.Option.Value<Sc
 	}
 	if (Array.isReadonlyArrayEmpty(screen.runs)) return emptyDetail(screen)
 	const longest = Array.reduce(screen.runs, 1, (time, item) => Number.max(time, item.ms))
-	// Beside the apps the runs have their own way back to the timeline they were opened from, as the web's Back link.
-	const parent = Predicate.isUndefined(screen.appPage) ? ALL_APPS : appTitle(screen.appPage)
+	// Beside the apps the runs have their own way back to the timeline they were opened from, as the web's Back link: an app's operations by the app's name, else All apps.
+	const back = parentSearch(screen.route.search, {dismissed: false})
+	const parent = appPageOf(back) ? Option.match(back.source, {onNone: () => ALL_APPS, onSome: appTitle}) : ALL_APPS
 	return {
 		accessory: screen.selection.back(
 			system

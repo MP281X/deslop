@@ -5,7 +5,7 @@ import {text} from '@deslop/components/native/grouped'
 import {SECONDARY, Modifier} from '@deslop/components/native/modifiers'
 import {linkRow, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
-import {unavailable} from '@deslop/components/native/states'
+import {loadingView, unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {PaneRead, READY} from '@deslop/components/panes'
@@ -145,8 +145,9 @@ export function detail(screen: StashScreen, theme: Theme): ColumnOptions<never> 
 							PaneRead.match(reader.read, {
 								Failed: failed =>
 									unavailable<never>(system, {symbol: 'exclamationmark.triangle', title: failed.message}),
-								// The open save's summary stands while its body is read.
-								Loading: () => (reader.waiting ?? reader.content)(layout),
+								// The open save's summary stands while its body is read; a save not yet known waits as any pane does.
+								Loading: () =>
+									Predicate.isUndefined(reader.waiting) ? loadingView<never>(system) : reader.waiting(layout),
 								Ready: () => reader.content(layout)
 							}),
 						reader?.accessory

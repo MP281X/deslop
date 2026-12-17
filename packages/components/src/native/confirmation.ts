@@ -1,5 +1,6 @@
 import {Option} from 'effect'
 
+import {Modifier} from './modifiers.ts'
 import type {Leaf} from './pane.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
@@ -50,11 +51,11 @@ export type AnchoredConfirmation = {
 	readonly title: string
 }
 
-// The question before a destructive action, as the system's glass dialog grown out of what asked, never a centred alert over the whole screen. The trigger stays wrapped whether or not it asks, so its row keeps its identity.
+// The question before a destructive action, as the system's glass dialog grown out of what asked, never a centred alert over the whole screen. The trigger stays wrapped whether or not it asks, so its row keeps its identity. A question whose action was withdrawn since, such as a delete when the connection drops, stays open with only Cancel answering.
 export function confirmFrom<M>(
 	ui: SwiftUI,
 	trigger: Leaf<M>,
-	confirmation: AnchoredConfirmation & {readonly message?: string}
+	confirmation: AnchoredConfirmation & {readonly message?: string; readonly withdrawn?: boolean}
 ) {
 	return confirmation
 		.dismiss(
@@ -77,7 +78,11 @@ export function confirmFrom<M>(
 				.prop('name', 'actions')
 				.children(
 					confirmation.confirm(
-						ui.Button<M>().prop('buttonRole', 'destructive').prop('label', confirmation.action),
+						ui
+							.Button<M>()
+							.prop('buttonRole', 'destructive')
+							.prop('label', confirmation.action)
+							.prop('modifiers', [Modifier.cases.disabled.make({disabled: confirmation.withdrawn === true})]),
 						'buttonPress'
 					),
 					confirmation.dismiss(ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'Cancel'), 'buttonPress')

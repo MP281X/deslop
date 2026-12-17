@@ -13,7 +13,7 @@ import type {Theme} from './theme.ts'
 
 import {countFormat} from '#src/shared/format.ts'
 import type {Press, SFSymbol} from '#src/shared/model.ts'
-import {iphonePalettes, type State, type Scheme, type MeterTone} from '#src/shared/tokens.ts'
+import {State, iphonePalettes, type Scheme, type MeterTone} from '#src/shared/tokens.ts'
 
 const OPENS_SYMBOL = {inside: 'chevron.forward', outside: 'arrow.up.right'} as const satisfies Record<Opens, SFSymbol>
 
@@ -86,9 +86,13 @@ export function stateMark<M>(ui: SwiftUI, scheme: Scheme, state: State, label: s
 		])
 }
 
+// What a chip says its state in: a state's own ink, or muted, as the web's chip without a tone, such as a listener's Listening.
+export type ChipState = typeof ChipState.Type
+export const ChipState = Schema.Literals([...State.literals, 'muted'])
+
 // A named state, the web's chip: its square and word in the state's ink on a 13% tint of it, square-cornered. `spoken` is what VoiceOver reads when the word alone does not say what changed, such as `Changed to B12`.
-export function statusChip<M>(ui: SwiftUI, scheme: Scheme, state: State, label: string, spoken: string = label) {
-	const ink = iphonePalettes[scheme][state]
+export function statusChip<M>(ui: SwiftUI, scheme: Scheme, state: ChipState, label: string, spoken: string = label) {
+	const ink = iphonePalettes[scheme][state === 'muted' ? 'ink2' : state]
 	return ui
 		.Stack<M>()
 		.key(`chip:${state}`)
@@ -281,7 +285,7 @@ export function row<M>(
 	options: {
 		readonly action?: Leaf<M> | undefined
 		// The state the row reports in words, as the web's chip: trailing, tinted, beside any value.
-		readonly chip?: {readonly label: string; readonly state: State} | undefined
+		readonly chip?: {readonly label: string; readonly state: ChipState} | undefined
 		readonly color?: string | undefined
 		// Figures on their own line under the name, such as a service's readings in a column too narrow to set them beside it.
 		readonly figures?: Leaf<M> | undefined

@@ -18,16 +18,19 @@ import type {TripsScreen} from '#app'
 
 import {OPENING_TICKET, Preview} from './view.ts'
 
-import {TRIPS_WORDS, ticketNote} from '#home/screen.ts'
+import {TRIPS_WORDS, ticketLabel, ticketNote} from '#home/screen.ts'
 import type {TripDocument} from '#itinerary/screen.ts'
 
-// Several tickets for the open leg are a choice in the block's label; one shows as it is.
+// Several tickets for the open leg are a choice in the block's label; one shows as it is. Offline each says whether it opens, as the iPhone's menu does; online their names stay short enough for one row.
 function chooser(h: WebHost, screen: TripsScreen) {
 	if (screen.tickets.length < 2) return undefined
 	return Segmented(h, 'Tickets').children(
 		Array.map(screen.tickets, doc =>
 			screen.legAction(
-				SegmentButton(h, {current: Option.exists(screen.ticket, chosen => chosen.id === doc.id), label: doc.label})
+				SegmentButton(h, {
+					current: Option.exists(screen.ticket, chosen => chosen.id === doc.id),
+					label: screen.local ? ticketLabel(screen, doc) : doc.label
+				})
 					.key(doc.id)
 					.disabled(screen.local && !doc.saved),
 				'click',

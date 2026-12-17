@@ -196,12 +196,16 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 					line(
 						'change',
 						change.wait,
-						// A tight change says so in words, as the list's chip does, not by its colour alone.
-						text(change.tight ? `${TIGHT_CHANGE} · ${change.instruction}` : change.instruction, [
-							SMALL,
-							change.tight ? warning : SECONDARY,
-							LEADING
-						])
+						// A tight change says so in its own chip beside the instruction, as the web's timeline does.
+						change.tight
+							? system
+									.Stack<never>()
+									.prop('spacing', 6)
+									.children(
+										text(change.instruction, [SMALL, SECONDARY, LEADING]),
+										statusChip<never>(system, theme.scheme, 'warning', TIGHT_CHANGE)
+									)
+							: text(change.instruction, [SMALL, SECONDARY, LEADING])
 					)
 				)
 			)
