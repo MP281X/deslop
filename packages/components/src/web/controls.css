@@ -61,6 +61,20 @@
 	}
 }
 
+/* Pressed: one step past hover, on touch as well, where no hover comes first. */
+.ui-button:active:not(:disabled, [aria-disabled='true']) {
+	background: color-mix(in srgb, var(--ink) 18%, transparent);
+}
+.ui-button[data-variant='primary']:active:not(:disabled, [aria-disabled='true']) {
+	background: var(--muted);
+}
+.ui-icon-button:active:not(:disabled, [aria-disabled='true']),
+.ui-button[data-variant='ghost']:active:not(:disabled, [aria-disabled='true']),
+.ui-segmented > :is(a, button):active {
+	background: var(--press);
+	color: var(--fg);
+}
+
 .ui-button:is(:disabled, [aria-disabled='true']),
 .ui-icon-button:is(:disabled, [aria-disabled='true']) {
 	background: var(--fill);
@@ -138,6 +152,26 @@
 	background: var(--fill);
 	color: var(--faint);
 	cursor: text;
+}
+
+@media (hover: hover) {
+	.ui-segmented > :is(a, button):hover:not([aria-current='page'], [aria-current='true'], [aria-pressed='true']) {
+		color: var(--fg);
+	}
+	.ui-search:hover:not(:has(> input:disabled)),
+	.ui-input:hover:not(:disabled, [readonly]) {
+		background: var(--press);
+	}
+}
+
+/* A search that cannot be used yet, such as while its list loads. */
+.ui-search:has(> input:disabled) {
+	cursor: default;
+}
+.ui-search > input:disabled,
+.ui-search > input:disabled::placeholder {
+	color: var(--faint);
+	opacity: 0.6;
 }
 
 .ui-search:has(:focus-visible) {

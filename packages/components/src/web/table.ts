@@ -182,6 +182,7 @@ export type TextOptions = {
 export function Text<M>(h: Html.H<M>, options: TextOptions) {
 	const full = options.full ?? options.text
 	return h.span
+		.class('ui-text')
 		.attrs({'data-tone': options.tone, title: full})
 		.children(
 			full === options.text || !String.startsWith(full, options.text)
