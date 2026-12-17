@@ -175,12 +175,13 @@ button.ui-tr-link {
 }
 
 .ui-cell[data-name]:has(> .ui-mark:first-child) {
-	--hang: 28px;
+	/* The mark and the gap after it. */
+	--hang: calc(20px + 8px);
 }
 
 .ui-tr:not([data-wrap]) .ui-cell[data-name] > :not(.ui-mark, .ui-meta):has(+ .ui-chip) {
 	flex-shrink: 0;
-	max-width: calc(100% - var(--hang) - 30px);
+	max-width: calc(100% - var(--hang) - 8px - 22px);
 }
 
 .ui-tr:not([data-wrap]) .ui-cell[data-name] > :not(.ui-mark):has(+ .ui-meta) {
@@ -218,12 +219,12 @@ button.ui-tr-link {
 
 /* A wrapping name hangs its mark beside the words, so a long name or line wraps under itself, never under the mark. */
 .ui-tr[data-wrap] .ui-cell[data-name]:has(> .ui-mark:first-child) {
-	padding-inline-start: 28px;
+	padding-inline-start: var(--hang);
 }
 
 .ui-tr[data-wrap] .ui-cell[data-name] > .ui-mark:first-child {
 	align-self: flex-start;
-	margin-inline-start: -28px;
+	margin-inline-start: calc(-1 * var(--hang));
 }
 
 .ui-tr[data-wrap] .ui-cell[data-name] > * {
