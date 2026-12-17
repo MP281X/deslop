@@ -1,4 +1,4 @@
-import {Array, Option, Record, Schema, Stream, String, pipe} from 'effect'
+import {Array, Function, Option, Record, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -28,6 +28,8 @@ import {
 	dropped,
 	navigation,
 	parentOf,
+	queryOf,
+	queryParam,
 	rangeOf,
 	sourceTag,
 	tagOf
@@ -91,6 +93,26 @@ function start($: Step, action: Action) {
 				? $.set(next).run(send, navigation.issue('back', $.model.route, parentOf($.model.route)))
 				: $.set(next).run(send)
 	})
+}
+
+// The address keeps the search typed as `q`, replacing its entry so typing never fills Back.
+function keepQuery(step: Step, route: StashRoute, text: string) {
+	if (
+		StashRoute.isAnyOf(['NotFound'])(route) ||
+		Option.getOrElse(route.search.q, Function.constant('')) === String.trim(text)
+	) {
+		return step
+	}
+	return step.run(
+		Command.asNoop(
+			Router.patchSearch(
+				StashRoute,
+				route,
+				{q: Option.getOrUndefined(Option.map(queryParam(text), Option.some))},
+				{history: 'replace', scroll: false}
+			)
+		)
+	)
 }
 
 const Screen = Component.define({
@@ -216,7 +238,6 @@ const Screen = Component.define({
 					return undefined
 				})
 			),
-			searchOpen: model.searchOpen,
 			searchText: model.search.text,
 			selection: selection(p, {
 				back: Message.Back(),
@@ -377,7 +398,7 @@ const Screen = Component.define({
 			Option.contains(shownArticle($.model), input.id) ? $.evolve({article: input.result}) : $.model,
 		AskDelete: ($, input) => $.evolve({deleting: Option.some(input.id)}),
 		Back: back,
-		CloseSearch: $ => $.set({...changeSearch($.model, ''), searchOpen: false}),
+		CloseSearch: $ => keepQuery($.set(changeSearch($.model, '')), $.model.route, ''),
 		ConfirmDelete: ($, input) =>
 			Option.contains($.model.deleting, input.id)
 				? start($.evolve({deleting: Option.none()}), Action.cases.Remove.make({id: input.id}))
@@ -406,11 +427,14 @@ const Screen = Component.define({
 		},
 		Open: ($, input) => {
 			if (Option.contains(tagOf($.model.route), input.tag)) return $.model
-			const route = StashRoute.Tag({params: {tag: input.tag}, search: {range: Option.some(rangeOf($.model.route))}})
+			const route = StashRoute.Tag({
+				params: {tag: input.tag},
+				search: {q: queryParam($.model.search.text), range: Option.some(rangeOf($.model.route))}
+			})
 			return $.run(navigation.issue('select', $.model.route, route))
 		},
 		OpenArticle: ($, input) => openArticle($, input.id),
-		OpenSearch: $ => $.evolve({searchOpen: true}).run(SearchField.focus),
+		OpenSearch: $ => $.run(SearchField.focus),
 		OpenSource: ($, input) => openArticle($, input.id, Option.some(input.tag)),
 		Page: ($, input) => {
 			if (!Option.contains(shownTag($.model), input.tag)) return $.model
@@ -419,9 +443,18 @@ const Screen = Component.define({
 		Refused: ($, input) => Option.match(input.refused, {onNone: () => $.model, onSome: refused => $.evolve({refused})}),
 		RetryPictures: $ => $.evolve({thumbnails: retryPictures($.model)}),
 		Route: ($, input) => {
+			// A search the address brings, through Back, Forward or a link, replaces the one typed; the address's echo of what was typed never does, since typing only replaces the address's `q`.
+			const brought = Option.getOrElse(queryOf(input.route), Function.constant(''))
+			const adopted =
+				// Typing changes only the address's `q`, so an address that differs in more came from elsewhere.
+				String.replace(StashRoute.print($.model.route), /[?&]q=[^&]*/u, '') !==
+					String.replace(StashRoute.print(input.route), /[?&]q=[^&]*/u, '') &&
+				brought !== String.trim($.model.search.text)
+					? changeSearch($.model, brought)
+					: $.model
 			const next = $.set(
 				showing($.model, {
-					...$.model,
+					...adopted,
 					capturing: Option.none(),
 					duplicate: Option.filter($.model.duplicate, id => Option.contains(articleOf(input.route), id)),
 					returned: Option.filter(articleOf($.model.route), () =>
@@ -438,7 +471,7 @@ const Screen = Component.define({
 			if (input.revision !== $.model.search.revision) return $.model
 			return $.evolve({search: {...$.model.search, result: input.result}})
 		},
-		SearchText: ($, input) => $.set(changeSearch($.model, input.text)),
+		SearchText: ($, input) => keepQuery($.set(changeSearch($.model, input.text)), $.model.route, input.text),
 		Settled: settled,
 		// A switch of list leaves any search, and the detail it opens on follows the new list.
 		ShowAs: ($, input) => {
@@ -449,9 +482,7 @@ const Screen = Component.define({
 					view: input.view === 'tags' ? Option.some(input.view) : Option.none()
 				}
 			})
-			return $.set({...changeSearch($.model, ''), searchOpen: false}).run(
-				navigation.issue('change', $.model.route, home)
-			)
+			return $.set(changeSearch($.model, '')).run(navigation.issue('change', $.model.route, home))
 		},
 		Tags: ($, input) => $.evolve({tags: input.result}),
 		Thumbnail: ($, input) => $.evolve({thumbnails: fetchedPicture($.model, input)}),

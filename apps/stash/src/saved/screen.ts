@@ -9,12 +9,24 @@ import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isDropped} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
-import {Action, StashRoute, articleOf, navigation, parentOf, sourceTag, newestTag, tagOf, rangeOf} from '#reads'
+import {
+	Action,
+	StashRoute,
+	articleOf,
+	navigation,
+	parentOf,
+	queryParam,
+	sourceTag,
+	newestTag,
+	tagOf,
+	rangeOf
+} from '#reads'
 
 import {Message, paneOf, settle, tagOfRowId, tagPreviews, valueOf, viewOf} from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
+import {savedMatches} from '#home/shared.ts'
 import {NoteId} from '#notes/contract.ts'
-import type {TagName} from '#notes/contract.ts'
+import type {NoteItem, TagName} from '#notes/contract.ts'
 import {libraryRow} from '#notes/screen.ts'
 
 export function selected(id: string): Option.Option<Message> {
@@ -23,16 +35,31 @@ export function selected(id: string): Option.Option<Message> {
 	}
 	return Option.map(tagOfRowId(id), tag => Message.Open({tag}))
 }
-// The save the detail shows: the one chosen, else on the home's saves the newest ready one, the list's first row that opens, so the open Duo's second screen is the row the list selects. Over the tags, the detail opens on a tag.
+// What a finished search found, none while nothing is searched or the search still runs, so the detail keeps its save until the matches land.
+function searchFound(model: Model) {
+	const query = String.trim(model.search.text)
+	if (String.isEmpty(query)) return Option.none<readonly NoteItem[]>()
+	if (isSavedRead(model.notes)) return Option.some(savedMatches(valueOf(model.notes), query))
+	return AsyncResult.value(model.search.result)
+}
+
+// The save the detail shows: the one chosen, else on the home's saves the newest ready one, the list's first row that opens, so the open Duo's second screen is the row the list selects. Over the tags, the detail opens on a tag. A search narrows both to what it found: no match leaves the detail empty, as the list is.
 export function shownArticle(model: Model) {
-	return Option.orElse(articleOf(model.route), () =>
-		StashRoute.isAnyOf(['Home'])(model.route) && viewOf(model.route) === 'saves'
-			? pipe(
-					valueOf(model.notes),
-					Array.findFirst(note => note.status === 'ready'),
-					Option.map(Struct.get('id'))
-				)
-			: Option.none<NoteId>()
+	const matches = searchFound(model)
+	return pipe(
+		articleOf(model.route),
+		Option.filter(id =>
+			Option.match(matches, {onNone: Function.constTrue, onSome: Array.some(note => note.id === id)})
+		),
+		Option.orElse(() =>
+			StashRoute.isAnyOf(['Home'])(model.route) && viewOf(model.route) === 'saves'
+				? pipe(
+						Option.getOrElse(matches, () => valueOf(model.notes)),
+						Array.findFirst(note => note.status === 'ready'),
+						Option.map(Struct.get('id'))
+					)
+				: Option.none<NoteId>()
+		)
 	)
 }
 
@@ -110,12 +137,15 @@ export function articleSearch(model: Model) {
 	const tag = String.isEmpty(String.trim(model.search.text))
 		? Option.orElse(sourceTag(model.route), () => shownTag(model))
 		: Option.none<TagName>()
-	return {range: Option.some(rangeOf(model.route)), tag}
+	return {q: queryParam(model.search.text), range: Option.some(rangeOf(model.route)), tag}
 }
 
 export function openArticle($: Component.Step<Model, Message, never>, id: NoteId, tag = articleSearch($.model).tag) {
 	if (Option.contains(articleOf($.model.route), id)) return $.model
-	const route = StashRoute.Article({params: {id}, search: {range: Option.some(rangeOf($.model.route)), tag}})
+	const route = StashRoute.Article({
+		params: {id},
+		search: {q: queryParam($.model.search.text), range: Option.some(rangeOf($.model.route)), tag}
+	})
 	return $.run(navigation.issue('select', $.model.route, route))
 }
 

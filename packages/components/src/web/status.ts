@@ -97,9 +97,17 @@ export function Mark<M>(h: Html.H<M>, options: MarkTileOptions) {
 			Option.match(source, {
 				onNone: () => Icon(h, options.symbol ?? 'app', 14),
 				onSome: src => {
+					// A long list loads only the marks in view, as a picture does.
 					const img = h.img
 						.key(src)
-						.attrs({alt: '', 'data-pixel': options.pixel === true ? '' : undefined, referrerpolicy: 'no-referrer', src})
+						.attrs({
+							alt: '',
+							'data-pixel': options.pixel === true ? '' : undefined,
+							decoding: 'async',
+							loading: 'lazy',
+							referrerpolicy: 'no-referrer',
+							src
+						})
 					return Predicate.isUndefined(options.failed) ? img : options.failed(img, 'error')
 				}
 			})

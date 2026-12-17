@@ -1,6 +1,6 @@
-import {Array, DateTime, Function, Option, Schema, String, Struct} from 'effect'
+import {Array, DateTime, Option, Schema, String, Struct} from 'effect'
 
-import {countFormat, dayOf, noMatchOf} from '@deslop/components/format'
+import {countFormat, countOf, dayOf, noMatchOf} from '@deslop/components/format'
 import {Stack} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
@@ -11,8 +11,9 @@ import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
 import {NoteItem} from './contract.ts'
 import {FAILED, READING} from './screen.ts'
-import {sourceOf} from './shared.ts'
 import {COLUMNS} from './web.ts'
+
+import {sourceMark} from '#home/screen.ts'
 
 export const NOTES: AppUri = 'ui://stash/notes'
 
@@ -22,15 +23,9 @@ export class NoteSummary extends Schema.Class<NoteSummary, {readonly brand: uniq
 	saved: Schema.String
 }) {}
 
-// Where a save is from: X or TikTok by name, any other site by its host.
+// Where a save is from, in the web's words: X, TikTok, YouTube, GitHub or a known site by name, any other site by its host.
 function sourceLabel(link: Option.Option<string>) {
-	return Option.match(link, {
-		onNone: Function.constant('Note'),
-		onSome: href => {
-			const site = sourceOf(href)
-			return site === 'Website' ? String.replace(new URL(href).hostname, /^www\./u, '') : site
-		}
-	})
+	return sourceMark(link, {photo: false}).label
 }
 
 // The page of search_notes the model received, drawn with the web's rows: each save's title opens the post, then where it is from, what Stash kept and its tags; a read still running or failed says so.
@@ -45,7 +40,7 @@ export function notesView(
 			// The day it was saved reads in the line under the title, so a phone-width reply keeps it.
 			columns: [COLUMNS.name, COLUMNS.state],
 			key: 'notes',
-			label: 'Notes',
+			label: 'Saves',
 			rows: Array.map(page.notes, note => {
 				const title = String.isNonEmpty(String.trim(note.title)) ? note.title : sourceLabel(note.url)
 				return TableRow(h, {key: note.id, wrap: true}).children(
@@ -81,7 +76,7 @@ export function notesView(
 			})
 		}),
 		page.total > page.notes.length &&
-			Meta(h, `${countFormat.format(page.notes.length)} of ${countFormat.format(page.total)}`)
+			Meta(h, `${countFormat.format(page.notes.length)} of ${countOf(page.total, 'save', 'saves')}`)
 	]
 }
 

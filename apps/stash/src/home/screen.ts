@@ -31,7 +31,7 @@ import {blockingFailure, isDropped} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
-import {Action, LoadPicture, Refused, StashRoute, problemText, sourceTag, tagOf} from '#reads'
+import {Action, LoadPicture, Refused, StashRoute, problemText, queryOf, sourceTag, tagOf} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
 
@@ -86,7 +86,7 @@ export class Waiting extends Schema.Class<Waiting, {readonly brand: unique symbo
 export type HomeView = typeof HomeView.Type
 export const HomeView = Schema.Literals(['saves', 'tags'])
 
-// What the screen keeps: the reads, the search typed and whether the web shows its field, the pictures kept on the device, the saves the share extension could not hand over, the writes in flight, how many writes ended and how the last one did, and what the last failed action said.
+// What the screen keeps: the reads, the search typed, the pictures kept on the device, the saves the share extension could not hand over, the writes in flight, how many writes ended and how the last one did, and what the last failed action said.
 export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- an effect/ui Model, whose evolve updates drop a class prototype
 export const Model = Schema.Struct({
@@ -109,8 +109,6 @@ export const Model = Schema.Struct({
 	route: StashRoute,
 	savedSignOut: Schema.Boolean,
 	search: Schema.Struct({result: ReadNotes, revision: Schema.Int, text: Schema.String}),
-	// The web's search field, hidden until `/` opens it.
-	searchOpen: Schema.Boolean,
 	tags: ReadTags,
 	// The rows' pictures this device keeps, by their picture's key, as local files: the iPhone draws them offline and never sends its session to fetch them while drawing.
 	thumbnails: Schema.Record(Schema.String, Thumbnail),
@@ -183,8 +181,8 @@ export function initialModel(route: StashRoute): Model {
 		returned: Option.none(),
 		route,
 		savedSignOut: false,
-		search: {result: AsyncResult.initial(), revision: 0, text: ''},
-		searchOpen: false,
+		// A reload or a link keeps the search its address carries.
+		search: {result: AsyncResult.initial(), revision: 0, text: Option.getOrElse(queryOf(route), Function.constant(''))},
 		tags: AsyncResult.initial(),
 		thumbnails: {},
 		waiting: [],
@@ -369,8 +367,8 @@ export function writing(model: Model) {
 	return Array.some(model.waiting, found => !found.settled)
 }
 
-// Source marks are bundled. Never send a saved URL to an icon service.
-function sourceMark(link: Option.Option<string>, options: {readonly photo: boolean}) {
+// Source marks are bundled. Never send a saved URL to an icon service. The notes view names a save's source with the same words.
+export function sourceMark(link: Option.Option<string>, options: {readonly photo: boolean}) {
 	return Option.match(link, {
 		onNone: () => ({
 			label: options.photo ? 'Photo' : 'Note',

@@ -35,18 +35,39 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import {NoteId, NotesError, NotesRpcs, NoteItem, Page, RuleChange, TagItem, TagName} from '#notes/contract.ts'
 import {CaptureOffer, DroppedItem} from '#notes/shared.ts'
 
+export type SearchQuery = typeof SearchQuery.Type
+// The search typed travels in every route as `q`, so a reload or a shared link keeps it.
+export const SearchQuery = Schema.OptionFromOptional(Schema.NonEmptyString)
+
 export type StashRoute = typeof StashRoute.Type
 export const StashRoute = Route.union({
 	Article: Route.make('/saves/:id', {
 		params: {id: NoteId},
-		search: {range: Schema.OptionFromOptional(TimeFrame), tag: Schema.OptionFromOptional(TagName)}
+		search: {q: SearchQuery, range: Schema.OptionFromOptional(TimeFrame), tag: Schema.OptionFromOptional(TagName)}
 	}),
 	Home: Route.make('/', {
-		search: {range: Schema.OptionFromOptional(TimeFrame), view: Schema.OptionFromOptional(Schema.Literal('tags'))}
+		search: {
+			q: SearchQuery,
+			range: Schema.OptionFromOptional(TimeFrame),
+			view: Schema.OptionFromOptional(Schema.Literal('tags'))
+		}
 	}),
 	NotFound: Route.make('/*'),
-	Tag: Route.make('/tags/:tag', {params: {tag: TagName}, search: {range: Schema.OptionFromOptional(TimeFrame)}})
+	Tag: Route.make('/tags/:tag', {
+		params: {tag: TagName},
+		search: {q: SearchQuery, range: Schema.OptionFromOptional(TimeFrame)}
+	})
 })
+
+// The search a route carries, none on a page that has no list.
+export function queryOf(route: StashRoute) {
+	return StashRoute.isAnyOf(['NotFound'])(route) ? Option.none<string>() : route.search.q
+}
+
+// A search as a route keeps it: none for an empty one.
+export function queryParam(text: string) {
+	return Option.liftPredicate(String.trim(text), String.isNonEmpty)
+}
 
 export function rangeOf(route: StashRoute): TimeFrame {
 	return StashRoute.match(route, {
@@ -466,7 +487,7 @@ export function sourceTag(route: StashRoute) {
 }
 
 export function parentOf(route: StashRoute) {
-	const search = {range: Option.some(rangeOf(route))}
+	const search = {q: queryOf(route), range: Option.some(rangeOf(route))}
 	return Option.match(sourceTag(route), {
 		onNone: () =>
 			StashRoute.Home({search: {...search, view: Option.map(tagOf(route), Function.constant('tags' as const))}}),
