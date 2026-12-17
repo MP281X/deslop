@@ -11,6 +11,9 @@ const RULE_HEAD = /(?<selector>[^{};]*)\{[^{}]*$/u
 // The document root: the house page sets its scheme there and an MCP App's host replaces it there.
 const DOCUMENT_ROOT = /^(?:html(?:\[[^\]]*\])*|:root)$/u
 // Generated content that is only a glyph, such as a disclosure triangle, with no alternative text after it.
+// light-dark() whose first branch is not a colour, such as a percentage: no browser accepts it, so whatever reads the value falls back.
+const SCHEMED_NUMBER = /light-dark\(\s*-?[\d.]+(?:%|px|em|rem)?\s*,/u
+
 const SPOKEN_GLYPH = /^(?<quote>['"])[^\p{L}\p{N}'"]+\k<quote>$/u
 
 // Deslop's design scale, the one every web view, stylesheet and MCP App uses, in Geist Mono. Type roles: axis and key 11/16, meta and controls 12/16, body 13/20, readout 24/28.
@@ -179,6 +182,11 @@ export function stylesheetFindings(css: string) {
 						if (property === 'content' && SPOKEN_GLYPH.test(String.trim(value))) {
 							return Option.some(
 								`content ${String.trim(value)} is read aloud as part of its element's name. Give the glyph empty alternative text: content: ${String.trim(value)} / ''.`
+							)
+						}
+						if (SCHEMED_NUMBER.test(value)) {
+							return Option.some(
+								`${property} passes light-dark() something other than a colour, which browsers reject. Choose between two colours instead, such as light-dark(color-mix(…, 35%), …).`
 							)
 						}
 						if (String.startsWith(property, '--') && colourLiteral(value)) {
