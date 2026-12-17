@@ -43,7 +43,8 @@
 }
 
 .ui-head > :is(h1, h2) {
-	flex: 0 1 auto;
+	/* The title gives way last: a search field and the subtitle narrow first, so a short title such as Stash is never cut. */
+	flex: 0 0.001 auto;
 	min-width: 0;
 	margin: 0;
 	overflow: hidden;

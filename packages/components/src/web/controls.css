@@ -143,10 +143,10 @@
 	display: flex;
 	flex: 0 1 auto;
 	width: 240px;
+	min-width: 64px;
 	align-items: center;
 	gap: 8px;
 	box-sizing: border-box;
-	min-width: 0;
 	height: var(--control);
 	padding: 0 8px;
 	background: var(--fill);
