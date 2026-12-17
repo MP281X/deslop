@@ -7,33 +7,28 @@ description: 'Delivery, PR/MR tracking, stacks, cleanup, CI, releases, Worker, M
 
 ## Delivery
 
-Reuse the branch and draft. Split a large feature only for a clear reviewer benefit. Keep [native stacks](references/stacks.md) small, at most three layers. Shared files and frequent restacking favour one draft.
+One worktree and branch per deliverable, one draft PR by default. Split into a native stack (at most three layers, same worktree) only when reviewers benefit. Restack with `git rebase --update-refs` and push only your branches, with `--force-with-lease=refs/heads/BRANCH:SHA` on rewrites.
 
-- **Publish.** Let pre-commit run local checks once. Retry after fixes. Use T3’s PR and CI tools first. Use host APIs for missing capabilities. Push only your branches, with `--force-with-lease=refs/heads/BRANCH:EXPECTED_SHA` for rewrites. Use the repo template for observable results, evidence and material risks only.
-- **Track.** T3’s `pull_request_create` links automatically. Immediately link adopted, externally created or updated PRs, including every stack layer. Verify the main thread’s `list_thread_pull_requests` against the host. Watch pending checks or reviews once the heads are current. Stop watching before handback.
-- **Replace.** Close your superseded drafts once the linked replacement covers their work and no open delivery depends on them. Record the replacement URL and superseded tip on the old draft before closing. Preserve unique work, evidence and review feedback. Stop obsolete watches, clear stale links for those drafts and verify the host and T3 agree. Unlinking alone leaves drafts open.
-- Keep the body to an outcome table, one video per changed journey and one line for checks. Lead the affected PR/MR with the shortest proof of each distinct outcome. A green check alone proves only that the check passed. Match performance measurements on identical inputs, diagram architecture, show accepted and rejected lint examples and give observable backend outputs. For UI follow [visuals](../visuals/SKILL.md#evidence). For uploads see [Screenshots and video](#screenshots-and-video).
-- Keep drafts until owner approval or complete verified proof that the change is bug free. Before marking ready, refresh the default branch and verify jobs and reviews on the exact heads. Restack and recheck the tip after a partial merge. Diagnose releases from the default-branch run. After merging, do the authorized follow-up from the repo’s `.github/releasing.md` in the T3 Code browser.
+- **Tools.** Use T3's PR and CI tools. Use `gh` / `glab` only for media uploads and release workflow runs.
+- **PR body.** Follow `.github/pull_request_template.md`.
+- **Draft.** Stay in draft until the owner approves or the proof is complete. On pushback, return to draft and prefix the title with `WIP:`.
+- **Merge gate.** Proof covers the diff, CI is green on the exact HEAD with no auto-merge race, zero blockers, rebased on base, never `--admin`. Merge with `pull_request_merge` (`stack: true` for stacks).
+- **Replace.** Before closing a superseded draft, link its replacement and keep unique work and feedback.
 
 ## Screenshots and video
 
-Use inspected, sanitized files on the intended review only. Use T3 where supported. With permission and local CLI support, repeat `--attach FILE` for each still or clip.
-
-- GitHub [upload](https://cli.github.com/manual/gh_pr_edit) with `gh pr edit N --attach ./after.png --attach ./proof.mp4`. Read `body_html` from `GET /repos/{owner}/{repo}/pulls/N` with `Accept: application/vnd.github.html+json`.
-- GitLab [upload](https://docs.gitlab.com/cli/mr/update/) with `glab mr update N --attach ./after.png --attach ./proof.mp4` (experimental). Read `description_html` from `GET /projects/:id/merge_requests/:iid?render_html=true`.
-
-After partial failure, reread the body and retry only missing files. Keep hosted URLs when arranging the template. Never leave local paths. Reopen the rendered review, check every image against its build and play each hosted video through the outcome.
+Publish only inspected, sanitized files: `gh pr edit N --attach FILE` or `glab mr update N --attach FILE`, once per file. Keep the hosted URLs, never leave local paths, and reopen the PR to check each image renders and each video plays.
 
 ## Cleanup
 
-Release your own temporary files, previews, processes and scratch resources as soon as their last consumer finishes. Keep published proof usable. Give the lead the integrated result before releasing an isolated checkout. Leave active checkouts and unique work intact. For obsolete branches and worktrees use the [maintenance safeguards](references/maintenance.md#reconcile). Nightly maintenance catches leftovers. Never settle a user thread just to make it eligible.
+Stop your own previews, containers and processes when their last consumer finishes. Keep tracked files clean so T3 can delete the worktree on merge. Use [Maintenance](references/maintenance.md) only when asked for a manual host pass.
 
 ## Hosts
 
 Tailnet HTTPS: `<host>.tailnet-8c4c.ts.net`. Reuse existing sessions and keep-awake processes.
 
 - `mp281x@worker`: production and previews. Search Git history with `--branches --remotes` to skip T3 checkpoints.
-- `matteopaludgnach@macbook-pro`: Duo Simulator. Scratch builds use `xyz.mp281x.scratch.<app>` and matching extension IDs. Re-sign with `codesign -f -s -`, extensions first, to drop restricted entitlements.
-- Project `preview` and `stop` scripts use isolated data and ports 20000–29999. Deslop needs `APP=<app>` at the worktree root. Expose phone previews only on the tailnet.
+- `matteopaludgnach@macbook-pro`: Duo Simulator. Scratch builds use `xyz.mp281x.scratch.<app>` and matching extension IDs; re-sign with `codesign -f -s -` (extensions first) to drop restricted entitlements.
+- Project `preview`, `stop` and `settle` scripts isolate data and ports 20000–29999 locally (`127.0.0.1`). Deslop needs `APP=<app>` at the worktree root. Expose phone previews externally on demand via the `deploy` MCP (tailnet only).
 
-[Dual](references/dual.md) for personal access, previews and traces. [Maintenance](references/maintenance.md) for machine setup, updates, cleanup, health checks and agent links.
+[Dual](references/dual.md) for Dual accounts, Jira, previews and traces. [Maintenance](references/maintenance.md) for manual host maintenance, agent links and machine provisioning.

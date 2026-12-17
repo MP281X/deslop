@@ -1,16 +1,12 @@
-<!-- Show only this change’s observable result, evidence and material risks. Remove these comments. -->
+<!-- GFM-first irrefutable proof only. Delete these comments. Zero file inventories, check-command logs or CI recaps. -->
 
-<!-- Choose the proof that demonstrates the change.
-Performance — same inputs and conditions, before/after with units.
-Architecture — diagram the affected boundaries and flow.
-Lint — rejected and accepted code with diagnostics or fixed output.
-Backend — observable outputs for the same input. -->
-
-<!-- UI — publish inspected real-build screenshots here. Identify builds and mark the change.
-Match task, data, viewport and crop. New flows need only the result.
-| After | Before |
-|---|---|
-| … | … |
-Interactions also require video. Synchronize full viewports through the result.
-Put each hosted video in its own paragraph. Use safe data. Reopen the rendered body
-and verify the images and hosted playback. -->
+<!-- Lead with the observable outcome (1–2 lines), then the decisive Before / After proof:
+- Interactions / UI: Before and After clips side by side (a bare video URL in a table cell plays inline), plus matched captures:
+| Before | After |
+| --- | --- |
+| ![Before](...) | ![After](...) |
+- Architecture / flows: Mermaid diagram (`flowchart LR` / `sequenceDiagram`).
+- Lint / conventions: rejected vs accepted code blocks with diagnostic/fixed output.
+- Performance: same inputs & conditions table with units and delta.
+- Backend / contracts: observable output for identical input.
+- Real risks, migrations or unverified gaps: use GFM alerts (`> [!WARNING]` or `> [!IMPORTANT]`). -->

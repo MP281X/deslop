@@ -1,6 +1,6 @@
 // INP and CLS of each app's main web journey, under fixed viewport, CPU and network conditions, on scratch data.
-// Usage: node agents/skills/visuals/references/vitals.js [--runs 5] [--viewport 1512x982] [--out results.json] [--shots dir] [--builds dir] [--before dir] [app ...]
-//        node agents/skills/visuals/references/vitals.js --keep dir
+// Usage: node tools/proof/vitals.js [--runs 5] [--viewport 1512x982] [--out results.json] [--shots dir] [--builds dir] [--before dir] [app ...]
+//        node tools/proof/vitals.js --keep dir
 // `--keep` copies this checkout's builds, <app>/{dist,bin,package.json}, into dir; `--before dir` compares those with the checkout's (or `--builds dir`) run by run, alternating.
 // Build first (`vp run build`, or `deslop-web` in each app). Every run starts the app's dist/server.js from a copy outside the checkout with its own HOME, seeds it, drives a fresh headless Chromium with trusted input and reads the page's own PerformanceObserver entries.
 import {spawn} from 'node:child_process'
@@ -13,7 +13,7 @@ import {setTimeout as sleep} from 'node:timers/promises'
 
 import {journeys} from './vitals-journeys.js'
 
-const root = join(import.meta.dirname, '../../../..')
+const root = join(import.meta.dirname, '../..')
 
 // The conditions every run shares: a mid-range phone's CPU, a remote server's round trip and a fast mobile link.
 const CONDITIONS = {cpu: 4, downKbps: 9000, latencyMs: 150, socketMs: 150, upKbps: 3000}

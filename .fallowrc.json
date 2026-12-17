@@ -141,7 +141,7 @@
 		// Portfolio contributes its document plugin when its manifest selects the profile.
 		{"file": "apps/portfolio/src/profile/document.ts", "exports": ["profilePlugins"]}
 	],
-	"ignorePatterns": ["**/*.gen.ts", "agents/**", "!tools/build/**"],
+	"ignorePatterns": ["**/*.gen.ts", "agents/**", "tools/proof/**", "!tools/build/**"],
 	"rules": {
 		"deprecated-exports-in-use": "error",
 		"dev-dependencies-in-production": "error",

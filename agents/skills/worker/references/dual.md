@@ -12,16 +12,16 @@ For an expired default profile, run `aws sso login --sso-session datapizza --use
 
 ## Jira and Google
 
-Project `DOS`, board 1053, `https://datapizza.atlassian.net/browse/<key>`; the user's account ID is `712020:87e4f57e-6b5d-40ab-8dfa-faf159ead71a`.
+Project `DOS`, board 1053, `https://datapizza.atlassian.net/browse/<key>`; the user’s account ID is `712020:87e4f57e-6b5d-40ab-8dfa-faf159ead71a`.
 
 - **Tools.** DualOS signs in as a service account, so use the account ID instead of `currentUser()` or `@me` for “mine”. For “all issues”, paginate every status and assignee, including unassigned. `To Do` is `status = "To Do"`; `statusCategory` also returns Backlog.
 - **Triage is read-only.** When choosing new work, rank unassigned To Do Epics, Tasks, Stories and Bugs by priority (P1 highest), size and fit with the code, and propose them. For a ticket the user takes, only assign it to them and transition to Doing (21).
 - **A ticket key** in a request, branch or commit: check the requirements against shipped code.
-- **Google.** Read only the user's work calendar and mail, `matteopaludgnach@datapizza.tech` (`google-api.*`, calendar `primary`), in `Europe/Rome`. Its sandbox has no `Intl`: convert by the zone's offset.
+- **Google.** Read only the user’s work calendar and mail, `matteopaludgnach@datapizza.tech` (`google-api.*`, calendar `primary`), in `Europe/Rome`. Its sandbox has no `Intl`: convert by the zone’s offset.
 
 ## VPN
 
-For GitLab access or a reconnect request only, probe from `worker`: `curl -fsS --max-time 5 https://git.datapizza.tech/users/sign_in >/dev/null`. Don't reset a working session. If unreachable, reconnect below. Give the printed URL once, end the turn and probe again after confirmation.
+For GitLab access or a reconnect request only, probe from `worker`: `curl -fsS --max-time 5 https://git.datapizza.tech/users/sign_in >/dev/null`. Don’t reset a working session. If unreachable, reconnect below. Give the printed URL once, end the turn and probe again after confirmation.
 
 ```bash
 openvpn3 session-manage --config datapizza --disconnect
@@ -32,11 +32,11 @@ timeout 55 bash -c 'until openvpn3 session-auth | rg -o "https://\S+"; do sleep 
 
 ## Preview
 
-The Dual project's `preview` script rewrites Dual's own preview stack to production builds without watchers, under the same stack and stage, so Dual's `stop` and `settle` still apply. When Dual changes a rewritten line, the script's check stops it: propose fixing the project script via `t3_project_update`, not editing Dual.
+Dual’s T3 `preview` script serves production builds locally on `127.0.0.1` without watchers or Tailscale rewrites; `stop` stops the systemd unit and `settle` stops the unit and runs `bun run preview:destroy`. Expose a preview for remote/phone testing on demand via the `deploy` MCP (`create_exposure` / `remove_exposure`), never by rewriting Dual or running `sudo tailscale serve`. When Dual changes a rewritten line in the preview script, propose updating it via `t3_project_update`.
 
 ## Tracing
 
-Add this to a development API or worker launch's environment to send it to Scope; production PostHog configuration stays:
+Add this to a development API or worker launch’s environment to send it to Scope; production PostHog configuration stays:
 
 ```bash
 OTEL_RESOURCE_ATTRIBUTES="scope.runtime=server,scope.run.started_unix_nano=$(date +%s%N)" \
