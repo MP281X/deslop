@@ -10,9 +10,6 @@ import {colourLiteral, literalColour} from '#lib/design-scale.ts'
 // A web component module or stylesheet: a file importing one draws web views.
 const WEB_MODULE = /^@deslop\/components\/web(?:\/|$)/u
 
-// Portfolio is a public document with its own layout; every other app composes the primitives as they are.
-const CREATIVE = /\/apps\/portfolio\//u
-
 // Follow only the receiver. A styled child passed to .children() has its own style.
 function styled(context: Context, receiver: ESTree.Node, seen: readonly ESTree.Node[] = []): boolean {
 	const node = resolveBinding(context, receiver)
@@ -76,10 +73,7 @@ export const appStyles = defineRule({
 			return {}
 		}
 		// An app's web view: its look is the system's, so it neither names classes nor sets styles beyond a primitive's documented variables.
-		const composes =
-			Predicate.isNotUndefined(file) &&
-			!String.endsWith(file, '/iphone.ts') &&
-			!CREATIVE.test(String.replaceAll(context.filename, '\\', '/'))
+		const composes = Predicate.isNotUndefined(file) && !String.endsWith(file, '/iphone.ts')
 		return {
 			CallExpression: node => {
 				if (node.callee.type !== 'MemberExpression') return
@@ -88,7 +82,8 @@ export const appStyles = defineRule({
 				if (Predicate.isUndefined(method) || Predicate.isUndefined(value)) return
 				const overridden = composes ? overrideOf(context, method, value) : undefined
 				if (Predicate.isNotUndefined(overridden)) {
-					context.report({message: overridden, node})
+					// At the method itself, so a page that truly styles itself, such as Portfolio's printable CV, can say why on that line alone, apart from the line that builds the element.
+					context.report({message: overridden, node: node.callee.property})
 					return
 				}
 				if (method === 'style') {
@@ -166,8 +161,15 @@ export function tall(h: object, height: number) { return [Meta(h, 'peak'), bars.
 					},
 					{
 						'apps/portfolio/src/title/view.ts': `import {Meta} from '@deslop/components/web/table'
-declare const title: {class: (value: string) => {style: (value: object) => object}}
-export function heading(h: object, gap: string) { return [Meta(h, 'role'), title.class('portfolio-title').style({gap})] }`
+declare const title: {class: (value: string) => object}
+export function heading(h: object) {
+	return [
+		Meta(h, 'role'),
+		title
+			// oxlint-disable-next-line @deslop/lint/app-styles -- the public page lays itself out from the shared portfolio sheet
+			.class('portfolio-title')
+	]
+}`
 					},
 					{
 						'packages/components/src/web/read.ts': `import type {Html} from 'effect/ui/html'
@@ -180,6 +182,11 @@ export function frame() { return view.style({flex: 1}) }`
 					}
 				],
 				rejected: [
+					{
+						'apps/portfolio/src/title/view.ts': `import {Meta} from '@deslop/components/web/table'
+declare const title: {class: (value: string) => object}
+export function heading(h: object) { return [Meta(h, 'role'), title.class('portfolio-title')] }`
+					},
 					{
 						'apps/scope/src/axis/web.ts': `import {Meta} from '@deslop/components/web/table'
 export const quiet = Meta

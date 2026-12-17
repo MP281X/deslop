@@ -56,7 +56,10 @@ function Entry<M>(
 		h.summary.children(
 			Heading(h, options.name, options.line),
 			// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
-			h.span.class('portfolio-caret').children(ProfileIcon(h, 'caretDown'))
+			h.span
+				// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
+				.class('portfolio-caret')
+				.children(ProfileIcon(h, 'caretDown'))
 		),
 		// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 		h.div.children(options.body)
@@ -79,6 +82,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 							// Mail, phone and the CV open in place; only web pages get a new tab.
 							...(String.startsWith(item.href, 'https://') ? {rel: 'noopener noreferrer', target: '_blank'} : {})
 						})
+						// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
 						.class('portfolio-contact')
 						// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 						.children(ProfileIcon(h, item.icon), h.span.children(item.label), h.span.children(item.value))
@@ -90,20 +94,27 @@ export function ReadingSections<M>(h: WebHost<M>) {
 					// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 					h.div
 						.key(entry.title)
+						// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
 						.class('portfolio-education')
 						.children(
 							Heading(h, entry.title, Array.join(entry.details, ' · ')),
 							// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
-							h.span.class('portfolio-period').children(entry.period)
+							h.span
+								// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
+								.class('portfolio-period')
+								.children(entry.period)
 						)
 				),
 				// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
-				h.div.class('portfolio-languages').children(
-					Array.map(ProfileScreen.languages, lang =>
-						// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
-						h.span.key(lang.language).children(h.span.children(lang.language), h.span.children(lang.level))
+				h.div
+					// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
+					.class('portfolio-languages')
+					.children(
+						Array.map(ProfileScreen.languages, lang =>
+							// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
+							h.span.key(lang.language).children(h.span.children(lang.language), h.span.children(lang.level))
+						)
 					)
-				)
 			]),
 		// Each job is a row naming the company and role; it opens in place to its period and what was done there.
 		experience: () =>
@@ -114,14 +125,19 @@ export function ReadingSections<M>(h: WebHost<M>) {
 					Entry(h, {
 						body: [
 							// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
-							h.p.class('portfolio-period').children(job.period),
+							h.p
+								// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
+								.class('portfolio-period')
+								.children(job.period),
 							// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 							h.ul.children(Array.map(job.highlights, highlight => h.li.key(highlight).children(highlight)))
 						],
 						key: job.company,
 						line: Array.join(job.details, ' · '),
 						name: job.company
-					}).class('portfolio-job')
+					})
+						// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
+						.class('portfolio-job')
 				)
 			),
 		profile: () =>
@@ -130,13 +146,17 @@ export function ReadingSections<M>(h: WebHost<M>) {
 				// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 				h.h1.children(ProfileScreen.name, ReadStatus(h, {})),
 				// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
-				h.span.class('portfolio-title').children(ProfileScreen.profile.title),
+				h.span
+					// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
+					.class('portfolio-title')
+					.children(ProfileScreen.profile.title),
 				// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 				h.p.children(ProfileScreen.summary),
 				// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 				h.p.children(ProfileScreen.profile.location),
 				// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 				h.nav
+					// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
 					.class('portfolio-quick')
 					.attr('aria-label', 'Contact')
 					.children(
@@ -167,9 +187,13 @@ export function ReadingSections<M>(h: WebHost<M>) {
 							// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 							h.p.children(project.description),
 							// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
-							h.p.class('portfolio-period').children(project.stack),
+							h.p
+								// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
+								.class('portfolio-period')
+								.children(project.stack),
 							// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 							h.a
+								// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
 								.class('portfolio-source')
 								.attrs({href: project.href, rel: 'noopener noreferrer', target: '_blank'})
 								.children(ProfileIcon(h, 'github'), `View ${project.name} on GitHub`, ProfileIcon(h, 'arrowUpRight'))
@@ -177,7 +201,9 @@ export function ReadingSections<M>(h: WebHost<M>) {
 						key: project.name,
 						line: project.role,
 						name: project.name
-					}).class('portfolio-project')
+					})
+						// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
+						.class('portfolio-project')
 				)
 			),
 		skills: () =>
@@ -188,12 +214,18 @@ export function ReadingSections<M>(h: WebHost<M>) {
 					// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 					h.div
 						.key(skill.area)
+						// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
 						.class('portfolio-skill')
 						// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 						.children(h.h3.children(ProfileIcon(h, skill.icon), skill.area), h.p.children(skill.items))
 				)
 			)
 	} satisfies Record<SectionName, () => View.Input<M>>
-	// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
-	return h.div.class('portfolio-column').children(Array.map(SectionName.literals, name => sections[name]()))
+	return (
+		// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
+		h.div
+			// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
+			.class('portfolio-column')
+			.children(Array.map(SectionName.literals, name => sections[name]()))
+	)
 }

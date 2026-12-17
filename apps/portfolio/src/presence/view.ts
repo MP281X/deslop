@@ -100,6 +100,7 @@ function Footer<M>(h: WebHost<M>, roster: PresenceModel['roster'], color: Presen
 	const visitors = Option.getOrUndefined(AsyncResult.value(roster))
 	// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 	const legal = h.span
+		// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
 		.class('portfolio-legal')
 		// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 		.children(h.span.children(LEGAL_LINE), h.span.children(LEGAL_LINE_NARROW))
@@ -110,6 +111,7 @@ function Footer<M>(h: WebHost<M>, roster: PresenceModel['roster'], color: Presen
 			h.div.children(
 				// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 				h.span
+					// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
 					.class('portfolio-status')
 					.children(AsyncResult.isFailure(roster) ? 'presence unavailable' : 'presence connecting'),
 				legal
@@ -122,6 +124,7 @@ function Footer<M>(h: WebHost<M>, roster: PresenceModel['roster'], color: Presen
 		h.div.children(
 			// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 			h.div
+				// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
 				.class('portfolio-presence')
 				.onMount(Roster({}))
 				.children(
@@ -172,6 +175,7 @@ export function ProfilePage(
 					.id('portfolio-page')
 					.attrs({'aria-label': 'Portfolio', tabindex: '0'})
 					.onMount(keepContactCvVisible)
+					// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
 					.class('portfolio-page', Option.isSome(model.cursor) && 'portfolio-drawn-cursor')
 					.children(
 						h.lazy(PresenceLayer, model.scene, model.viewport),
@@ -181,6 +185,7 @@ export function ProfilePage(
 							onSome: cursor =>
 								// oxlint-disable-next-line @deslop/lint/components-first -- the public page's stage draws visitors' presence over the document
 								h.div
+									// oxlint-disable-next-line @deslop/lint/app-styles -- Portfolio's public page lays itself out from the shared portfolio sheet, which keeps to the system tokens
 									.class('portfolio-pointer')
 									.children(
 										Cursor(
