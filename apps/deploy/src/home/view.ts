@@ -2,13 +2,12 @@ import {Array, Option, Predicate} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
 import {STATUS, countOf, percentOf, rangeLabel} from '@deslop/components/format'
-import {Icon} from '@deslop/components/web'
-import {Spark, Tree, TreeRow} from '@deslop/components/web/chart'
+import {Spark} from '@deslop/components/web/chart'
 import {IconButton} from '@deslop/components/web/controls'
 import {Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Chip} from '@deslop/components/web/status'
-import {Cell, Meta, RowExternal, RowTarget, SortButton, Table, TableRow, Text} from '@deslop/components/web/table'
+import {Cell, Ends, Meta, RowExternal, RowTarget, SortButton, Table, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {DeployScreen} from '#app'
@@ -18,7 +17,7 @@ import {peakSlot, peakTone, sortLabel, subtree, trackAxis} from './screen.ts'
 import type {Metric, Series} from './screen.ts'
 
 import {rowLabel} from '#inventory/screen.ts'
-import {cover} from '#inventory/web.ts'
+import {cover, processCover} from '#inventory/web.ts'
 import type {Board} from '#machine/screen.ts'
 import {opening} from '#machine/web.ts'
 import {bytesLabel} from '#metrics/screen.ts'
@@ -103,11 +102,11 @@ function appRow(
 ) {
 	const open = opening(screen, app.id)
 	const internal = Predicate.isUndefined(open.link)
-		? Text(h, {text: app.title})
-		: RowTarget(h, open.link, {current: open.active, label: rowLabel(app)}).children(app.title)
+		? Text(h, {ends: true, text: app.title})
+		: RowTarget(h, open.link, {current: open.active, label: rowLabel(app)}).children(Ends(h, app.title))
 	const name =
 		app.page === 'previews' && Predicate.isNotUndefined(app.previewUrl)
-			? RowExternal(h, {href: app.previewUrl, label: rowLabel(app)}).children(app.title)
+			? RowExternal(h, {href: app.previewUrl, label: rowLabel(app)}).children(Ends(h, app.title))
 			: internal
 	const restarts = restartsLine(app.restarts)
 	const cells = Option.getOrUndefined(usageCells)
@@ -176,37 +175,67 @@ export function appsTable(h: WebHost, screen: DeployScreen) {
 	})
 }
 
-// An app's processes as a tree: each under its parent, its current memory at the end; a parent opens and closes its children.
+const PROCESS_COLUMNS = {
+	cpu: {label: COLUMNS.cpu.label, width: '56px'},
+	memory: {label: COLUMNS.memory.label, width: '56px'},
+	name: COLUMNS.name
+} satisfies Record<string, ColumnOptions>
+
+// An app's processes as a tree of rows: each under its parent with its program's mark, then its last-hour CPU and RAM, sortable by either peak; a parent opens and closes its children.
 export function processTree(h: WebHost, screen: DeployScreen) {
-	if (Predicate.isUndefined(screen.detail) || !screen.detail.charted) return
-	const processes = subtree(screen.processBoard, screen.detail.item, screen, {detail: true})
+	const machine = Option.getOrUndefined(screen.machine)
+	if (Predicate.isUndefined(screen.detail) || !screen.detail.charted || Predicate.isUndefined(machine)) return
+	const board = screen.processBoard
+	const processes = subtree(board, screen.detail.item, screen, {detail: true})
 	if (!processes.hasChildren) return
+	const axis = trackAxis(board, screen)
 	return [
 		processes.error && Notice(h, {text: 'Process history incomplete', tone: 'warning'}),
-		Tree(h, 'Processes').children(
-			Array.map(processes.rows, entry => {
-				const memory = Array.last(Array.getSomes(entry.row.memory))
-				return TreeRow(h, {
-					depth: entry.depth,
-					key: entry.row.key,
-					lead: Option.match(entry.toggle, {
-						onNone: () => Icon(h, entry.row.stopped ? 'stop' : 'terminal', 14),
-						onSome: key =>
-							screen.toggleRoot(
-								IconButton(h, {
-									label: `${entry.expanded ? 'Collapse' : 'Expand'} ${entry.title}`,
-									symbol: entry.expanded ? 'chevron.down' : 'chevron.right'
-								}).attr('aria-expanded', entry.expanded ? 'true' : 'false'),
-								'click',
-								key
+		Table(h, {
+			columns: [PROCESS_COLUMNS.name, PROCESS_COLUMNS.cpu, PROCESS_COLUMNS.memory],
+			head: [Meta(h, `${axis[0]}–${axis[1]}`), sortHead(h, screen, 'cpu'), sortHead(h, screen, 'memory')],
+			key: 'processes',
+			label: 'Processes',
+			rows: Array.map(processes.rows, entry =>
+				TableRow(h, {key: entry.row.key}).children(
+					Cell(h, PROCESS_COLUMNS.name, {depth: entry.depth, name: true}).children(
+						Option.getOrUndefined(
+							Option.map(entry.toggle, key =>
+								screen.toggleRoot(
+									IconButton(h, {
+										label: `${entry.expanded ? 'Collapse' : 'Expand'} ${entry.title}`,
+										symbol: entry.expanded ? 'chevron.down' : 'chevron.right'
+									}).attr('aria-expanded', entry.expanded ? 'true' : 'false'),
+									'click',
+									key
+								)
 							)
-					}),
-					meta: entry.row.stopped ? STATUS.stopped : undefined,
-					name: entry.title,
-					trailing: Option.getOrUndefined(Option.map(memory, bytesLabel))
-				})
-			})
-		)
+						),
+						processCover(h, entry.row.label.name, entry.title),
+						Text(h, {ends: true, text: entry.title}),
+						entry.row.stopped && Meta(h, STATUS.stopped)
+					),
+					Cell(h, PROCESS_COLUMNS.cpu).children(
+						usage(h, board, {
+							capacity: 100,
+							metric: 'cpu',
+							name: entry.title,
+							pending: processes.pending,
+							points: entry.row.cpu
+						})
+					),
+					Cell(h, PROCESS_COLUMNS.memory).children(
+						usage(h, board, {
+							capacity: machine.memoryTotal,
+							metric: 'memory',
+							name: entry.title,
+							pending: processes.pending,
+							points: entry.row.memory
+						})
+					)
+				)
+			)
+		})
 	]
 }
 

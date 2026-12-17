@@ -122,17 +122,23 @@ export function TableRow<M>(
 		})
 }
 
-// A cell of `column`; the row's name cell is `name`, in the text's full weight.
+// A cell of `column`; the row's name cell is `name`, in the text's full weight, indented by its `depth` under a parent row, such as a child process.
 export function Cell<M>(
 	h: Html.H<M>,
 	column: ColumnOptions,
-	options: {readonly code?: boolean | undefined; readonly name?: boolean | undefined} = {}
+	options: {
+		readonly code?: boolean | undefined
+		readonly depth?: number | undefined
+		readonly name?: boolean | undefined
+	} = {}
 ) {
 	return h.span
 		.class('ui-cell')
+		.style({'--depth': Predicate.isUndefined(options.depth) ? undefined : `${options.depth}`})
 		.attrs({
 			'data-align': column.end === true ? 'end' : undefined,
 			'data-code': options.code === true ? '' : undefined,
+			'data-depth': Predicate.isUndefined(options.depth) ? undefined : '',
 			'data-name': options.name === true ? '' : undefined,
 			'data-optional': column.optional === true ? '' : undefined
 		})
@@ -198,7 +204,27 @@ export function RowMore<M>(h: Html.H<M>, key: string) {
 	return h.div.key(key).class('ui-tr-more')
 }
 
+// A name that, when cut, loses its middle instead of its end, so names that differ only in their last part, such as two previews, stay apart in a narrow column.
+export function Ends<M>(h: Html.H<M>, text: string) {
+	// Its last part starts after its last separator, when that part is short enough to always show, such as the `-20001` of `stash-preview-20001`.
+	return pipe(
+		String.match(text, /[\s\-_.·/:@][^\s\-_.·/:@]{1,20}$/u),
+		Option.map(found => found.index ?? 0),
+		Option.filter(index => index > 0),
+		Option.match({
+			onNone: () => text,
+			onSome: index =>
+				h.span
+					.class('ui-ends')
+					.attr('title', text)
+					.children(h.span.children(String.slice(text, 0, index)), h.span.children(String.slice(text, index)))
+		})
+	)
+}
+
 export type TextOptions = {
+	// Cut in the middle, keeping the last part, where names differ only at their end.
+	readonly ends?: boolean | undefined
 	// The whole identifier, for hover, selection and copy, where `text` shows its start.
 	readonly full?: string | undefined
 	readonly text: string
@@ -208,12 +234,13 @@ export type TextOptions = {
 // A name or value on one line that ellipsises with the whole of it on hover; a shortened identifier keeps the rest for selection and copy.
 export function Text<M>(h: Html.H<M>, options: TextOptions) {
 	const full = options.full ?? options.text
+	const shown = options.ends === true ? Ends(h, options.text) : options.text
 	return h.span
 		.class('ui-text')
 		.attrs({'data-tone': options.tone, title: full})
 		.children(
 			full === options.text || !String.startsWith(full, options.text)
-				? options.text
+				? shown
 				: [options.text, h.span.class('ui-hidden').children(String.slice(full, options.text.length))]
 		)
 }

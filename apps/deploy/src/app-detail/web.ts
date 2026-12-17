@@ -16,7 +16,7 @@ import type {DeployScreen} from '#app'
 import {LIVE, processSection, tracesSite} from './screen.ts'
 
 import {processTree} from '#home/view.ts'
-import {cover} from '#inventory/web.ts'
+import {cover, processCover} from '#inventory/web.ts'
 import {machinePage, problemRow, toneOf, usageBlocks} from '#machine/web.ts'
 import type {Directory} from '#machine/web.ts'
 
@@ -73,7 +73,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 				Array.isReadonlyArrayNonEmpty(processes.rows) ||
 				Option.isSome(processes.note) ||
 				Option.isSome(processes.problem)) &&
-				Block(h, {key: 'processes', label: 'Processes'}).children(
+				Block(h, {flush: Predicate.isNotUndefined(tree), key: 'processes', label: 'Processes'}).children(
 					BlockLabel(h, {count: processes.rows.length, label: 'Processes'}),
 					tree ??
 						Tree(h, 'Processes').children(
@@ -81,9 +81,9 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 								TreeRow(h, {
 									depth: process.depth,
 									key: process.key,
+									lead: processCover(h, process.name, process.label),
 									meta: process.stopped ? STATUS.stopped : undefined,
-									name: process.label,
-									symbol: process.stopped ? 'stop' : 'terminal'
+									name: process.label
 								})
 							)
 						),
@@ -116,7 +116,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 					Facts(
 						h,
 						'facts',
-						Array.map(app.facts, fact => ({label: fact.label, value: fact.value}))
+						Array.map(app.facts, fact => ({key: fact.id, label: fact.label, value: fact.value}))
 					)
 				)
 		],

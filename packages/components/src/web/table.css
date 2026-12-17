@@ -189,6 +189,11 @@ button.ui-tr-link {
 	max-width: calc(100% - var(--hang) - 8px - min(12ch, 40%));
 }
 
+/* A child row's name sits under its parent's, one step in per level. */
+.ui-cell[data-depth] {
+	padding-inline-start: calc(var(--depth) * 20px);
+}
+
 .ui-cell[data-align='end'] {
 	justify-content: flex-end;
 	color: var(--muted);
@@ -198,6 +203,23 @@ button.ui-tr-link {
 
 .ui-cell[data-code] {
 	font-weight: 400;
+}
+
+/* A name cut in its middle: its start gives way, its last part always shows. */
+.ui-ends {
+	display: flex;
+	min-width: 0;
+}
+
+.ui-ends > :first-child {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.ui-ends > :last-child {
+	flex: none;
+	white-space: pre;
 }
 
 .ui-meta {

@@ -1048,6 +1048,35 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 		primitive(h, {
 			data: [
 				{
+					label: 'names that differ at their end',
+					view: rowsTable(h, 'ends-many', [
+						namedRow(h, 'a', Text(h, {ends: true, text: 'deslop-stash-preview-worktree-20001'})),
+						namedRow(h, 'b', Text(h, {ends: true, text: 'deslop-stash-preview-worktree-20002'})),
+						namedRow(h, 'c', Text(h, {ends: true, text: LONG}))
+					])
+				}
+			],
+			label: 'Ends · Cell depth',
+			none: 'Not interactive: a name cut in its middle keeps its last part; a child row’s name sits one step in.',
+			states: [
+				{
+					label: 'rest',
+					view: rowsTable(h, 'ends', [
+						namedRow(h, 'short', Text(h, {ends: true, text: 'stash-20001'})),
+						TableRow(h, {key: 'child'}).children(
+							Cell(h, COLUMNS.name, {depth: 1, name: true}).children(
+								Mark(h, {symbol: 'terminal'}),
+								Text(h, {ends: true, text: 'node --worker'})
+							),
+							Cell(h, COLUMNS.status)
+						)
+					])
+				}
+			]
+		}),
+		primitive(h, {
+			data: [
+				{
 					label: 'no match',
 					view: rowsTable(h, 'match-none', [foundRow(h, 'Gateway', 'deslop-gateway.service', 'zz')]),
 					wide: true

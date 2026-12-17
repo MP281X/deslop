@@ -54,6 +54,8 @@ export function Section<M>(
 
 // One fact: its label, after the symbol that names its kind where it has one, and its value.
 export type FactOptions<M> = {
+	// What tells the fact apart where labels repeat, such as each of an app's ports; the label otherwise.
+	readonly key?: string | undefined
 	readonly label: string
 	readonly symbol?: SymbolName | undefined
 	readonly value: View.Input<M>
@@ -67,12 +69,12 @@ export function Facts<M>(h: Html.H<M>, key: string, rows: readonly FactOptions<M
 		.children(
 			Array.flatMap(rows, fact => [
 				h.dt
-					.key(`${fact.label}:label`)
+					.key(`${fact.key ?? fact.label}:label`)
 					.children(
 						Option.getOrUndefined(Option.map(Option.fromUndefinedOr(fact.symbol), symbol => Icon(h, symbol, 14))),
 						fact.label
 					),
-				h.dd.key(fact.label).children(fact.value)
+				h.dd.key(fact.key ?? fact.label).children(fact.value)
 			])
 		)
 }
