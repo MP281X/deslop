@@ -36,14 +36,14 @@ const LABELS = {
 	skills: 'Skills',
 	top: 'Top'
 } as const satisfies Record<Part, string>
-// The part the jump bar marks for the part at the top: itself, else the last one before it that the bar names.
+// The part the jump bar marks for the part at the top: itself, else the last one before it that the bar names. Open, the skills and contacts stand in the rail and the page stands at the education instead, so the bar marks it.
 const MARKED = {
 	beside: {
 		contact: 'education',
 		education: 'education',
 		experience: 'experience',
 		projects: 'projects',
-		skills: 'projects',
+		skills: 'education',
 		top: 'experience'
 	},
 	folded: {
@@ -444,7 +444,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 								jumpBar<never, Part>(system, {
 									choose: screen.jump,
 									parts: Array.map(JUMPS[pose], part => ({id: part, label: LABELS[part]})),
-									selected: MARKED[pose][screen.place.part]
+									selected: MARKED[pose][place.part]
 								})
 							)
 					},

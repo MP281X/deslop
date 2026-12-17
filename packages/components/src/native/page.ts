@@ -19,8 +19,14 @@ type PlaceState = {
 	readonly setValue: (input: {value: string}) => void
 }
 
-// When the place is set after a scroll view's id is bound: once it is on screen, then twice more for a scroll view a slow fold rebuilt, unless the reader has moved it since.
-const PLACINGS = [Duration.millis(150), Duration.millis(500), Duration.millis(750)]
+// When the place is set after a scroll view's id is bound: once it is on screen, then again for a scroll view a slow fold rebuilt, such as the first unfold after launch, whose panel lights seconds after the hinge stops, unless the reader has moved it since.
+const PLACINGS = [
+	Duration.millis(150),
+	Duration.millis(500),
+	Duration.millis(750),
+	Duration.seconds(1.5),
+	Duration.seconds(3)
+]
 // A frame, so SwiftUI sees the place cleared before it is set again.
 const FRAME = Duration.millis(16)
 
@@ -38,14 +44,14 @@ const placeAfter = Effect.fnUntraced(function* (
 	wait: Duration.Duration
 ) {
 	yield* Effect.sleep(wait)
-	// Only SwiftUI's own writes are undone: nothing yet, or the top a rebuilt scroll view reports. A reader's scroll, even within the same line, stays.
-	if (!Array.contains(['', place.first], state.getValue())) return
+	// Only SwiftUI's own writes are undone: nothing yet, the top a rebuilt scroll view reports, or the place itself, which a scroll view built after it was set ignores without writing its own top, as the first unfold after launch does. A reader's scroll to another line stays.
+	if (!Array.contains(['', place.first, place.value], state.getValue())) return
 	state.setValue({value: ''})
 	yield* Effect.sleep(FRAME)
 	state.setValue({value: place.value})
 })
 
-// The shared value holding the line at the page's top. The screen's place replaces it; the reader's scrolling writes it in Swift. SwiftUI ignores the place a scroll view appears with, writes its own top instead, and a fold can rebuild the scroll view after it was placed. So the value starts empty and takes the place a few times after the scroll view appears, each time cleared for a frame first so SwiftUI sees a change, unless the reader has scrolled to another line; only then is the page placed.
+// The shared value holding the line at the page's top. The screen's place replaces it; the reader's scrolling writes it in Swift. SwiftUI ignores the place a scroll view appears with, often writes its own top instead, and a fold can rebuild the scroll view after it was placed. So the value starts empty and takes the place a few times after the scroll view appears, each time cleared for a frame first so SwiftUI sees a change, unless the reader has scrolled to another line; only then is the page placed.
 const Attach = Mount.makeStream(
 	'NativePagePlace',
 	{args: {first: Schema.String, value: Schema.String}},
