@@ -1,10 +1,10 @@
 <!-- GFM-first irrefutable proof only. Delete these comments. Zero file inventories, check-command logs or CI recaps. -->
 
 <!-- Lead with the observable outcome (1–2 lines), then the decisive Before / After proof:
-- Interactions / UI: host the After | Before MP4 on its own line (GitHub/GitLab renders an inline player), plus matched captures:
-| After | Before |
+- Interactions / UI: Before and After clips side by side (a bare video URL in a table cell plays inline), plus matched captures:
+| Before | After |
 | --- | --- |
-| ![After](...) | ![Before](...) |
+| ![Before](...) | ![After](...) |
 - Architecture / flows: Mermaid diagram (`flowchart LR` / `sequenceDiagram`).
 - Lint / conventions: rejected vs accepted code blocks with diagnostic/fixed output.
 - Performance: same inputs & conditions table with units and delta.
