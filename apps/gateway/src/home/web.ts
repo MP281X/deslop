@@ -5,7 +5,8 @@ import {browserMark} from '@deslop/components/marks'
 import {PaneRead, READY} from '@deslop/components/panes'
 import {colors} from '@deslop/components/tokens'
 import {Bars, Key} from '@deslop/components/web/chart'
-import {Button} from '@deslop/components/web/controls'
+import {Button, IconButton} from '@deslop/components/web/controls'
+import type {ButtonVariant} from '@deslop/components/web/controls'
 import {Block, BlockLabel, Facts} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -29,12 +30,22 @@ import type {AuthRow} from '#people/screen.ts'
 
 const SYMBOLS = {keys: 'key', people: 'person.crop.circle', sessions: 'laptopcomputer'} as const
 
+const VARIANTS = {approve: 'primary', deny: 'default', remove: 'danger'} as const satisfies Record<
+	PersonAct,
+	ButtonVariant
+>
+
+// A row's own write beside its link, so the common answer skips the detail.
+const ACTION = {end: true, label: '', width: 'max-content'} satisfies ColumnOptions
+
 const SESSION = {
+	action: ACTION,
 	endpoint: {label: 'Address', optional: true, width: 'minmax(0, 200px)'},
 	name: {label: 'Session', width: 'minmax(0, 1fr)'}
 } satisfies Record<string, ColumnOptions>
 
 const PERSON = {
+	action: ACTION,
 	name: {label: 'Person', width: 'minmax(0, 1fr)'},
 	seen: {end: true, label: 'Active', optional: true, width: 'max-content'}
 } satisfies Record<string, ColumnOptions>
@@ -70,7 +81,50 @@ function rowLink(h: WebHost, screen: ListedScreen, pane: Pane, options: {readonl
 	})
 }
 
-// A browser session: the row opens its detail, where it ends.
+// Ends a session other than this browser's, after its question; this browser signs out through the account menu.
+function endButton(h: WebHost, screen: ListedScreen, session: BoardRow, label: string) {
+	const pending = HashSet.has(screen.endPending, session.id)
+	return (
+		!session.current &&
+		screen
+			.askEndSession(
+				Button(h, {disabled: pending || !screen.canEndSession, variant: 'danger'}).attr('aria-label', session.endLabel),
+				'click',
+				session.id
+			)
+			.children(pending ? 'Ending…' : label)
+	)
+}
+
+// Approving or denying answers a request at once; removing a member asks first.
+function personAction(
+	h: WebHost,
+	screen: ListedScreen,
+	person: AuthRow,
+	act: PersonAct,
+	options: {readonly compact: boolean}
+) {
+	const disabled = screen.kind !== 'directory' || Option.isNone(screen.ask) || Option.isSome(screen.answering)
+	const label = `${ACTS[act].label} ${person.handle}`
+	function choose(el: ReturnType<typeof Button<never>>) {
+		return screen.choose(el.key(act), 'click', () => Option.some(answerId(act, person.id)))
+	}
+	if (act === 'remove' && options.compact) {
+		return choose(IconButton(h, {danger: true, disabled, label, symbol: ACTS[act].symbol}))
+	}
+	return choose(Button(h, {disabled, variant: VARIANTS[act]}).attrs({'aria-label': label, title: label})).children(
+		ACTS[act].label
+	)
+}
+
+function personActions(h: WebHost, screen: ListedScreen, person: AuthRow, options: {readonly compact: boolean}) {
+	if (person.waiting) {
+		return [personAction(h, screen, person, 'deny', options), personAction(h, screen, person, 'approve', options)]
+	}
+	return person.role === 'Member' && personAction(h, screen, person, 'remove', options)
+}
+
+// A browser session: the row opens its detail and ends from its own button.
 function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow) {
 	return TableRow(h, {busy: HashSet.has(screen.endPending, session.id), key: session.id}).children(
 		Cell(h, SESSION.name, {name: true}).children(
@@ -83,11 +137,12 @@ function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow) {
 			),
 			Meta(h, session.subtitle)
 		),
-		Cell(h, SESSION.endpoint).children(Text(h, {text: session.endpoint}))
+		Cell(h, SESSION.endpoint).children(Text(h, {text: session.endpoint})),
+		Cell(h, SESSION.action).children(endButton(h, screen, session, 'End'))
 	)
 }
 
-// A person: the row opens their detail, where a request is answered and a member removed.
+// A person: the row opens their detail; a request is answered and a member removed from the row or the detail.
 function personRow(h: WebHost, screen: ListedScreen, person: AuthRow) {
 	return TableRow(h, {busy: Option.contains(screen.answering, person.id), key: person.id}).children(
 		Cell(h, PERSON.name, {name: true}).children(
@@ -95,7 +150,8 @@ function personRow(h: WebHost, screen: ListedScreen, person: AuthRow) {
 			rowLink(h, screen, Pane.cases.Person.make({id: person.id})).children(person.name),
 			Meta(h, person.role === 'Admin' ? `${person.source} · Admin` : person.source)
 		),
-		Cell(h, PERSON.seen).children(person.age)
+		Cell(h, PERSON.seen).children(person.age),
+		Cell(h, PERSON.action).children(personActions(h, screen, person, {compact: true}))
 	)
 }
 
@@ -116,7 +172,7 @@ export function sectionTable(h: WebHost, screen: ListedScreen) {
 	if (screen.section === 'keys') return keysTable(h, screen, pane => rowLink(h, screen, pane))
 	if (screen.section === 'people') {
 		return Table(h, {
-			columns: [PERSON.name, PERSON.seen],
+			columns: [PERSON.name, PERSON.seen, PERSON.action],
 			groups: [peopleGroup(h, screen, 'Requests', screen.waiting), peopleGroup(h, screen, 'Members', screen.members)],
 			key: 'people',
 			label: 'People'
@@ -126,7 +182,7 @@ export function sectionTable(h: WebHost, screen: ListedScreen) {
 	// An admin answers a request from the landing: its row opens the person beside the sessions.
 	if (Array.isReadonlyArrayNonEmpty(screen.waiting)) {
 		return Table(h, {
-			columns: [SESSION.name, SESSION.endpoint],
+			columns: [SESSION.name, SESSION.endpoint, SESSION.action],
 			groups: [
 				peopleGroup(h, screen, 'Requests', screen.waiting),
 				Array.isReadonlyArrayNonEmpty(rows) &&
@@ -144,7 +200,7 @@ export function sectionTable(h: WebHost, screen: ListedScreen) {
 	}
 	if (Array.isReadonlyArrayEmpty(rows)) return Empty(h, {symbol: 'globe', title: NO_SESSIONS.title})
 	return Table(h, {
-		columns: [SESSION.name, SESSION.endpoint],
+		columns: [SESSION.name, SESSION.endpoint, SESSION.action],
 		key: 'sessions',
 		label: 'Sessions',
 		rows: Array.map(rows, session => sessionRow(h, screen, session))
@@ -181,7 +237,6 @@ function activity(h: WebHost, screen: ListedScreen, session: BoardRow) {
 }
 
 function sessionDetail(h: WebHost, screen: ListedScreen, session: BoardRow) {
-	const pending = HashSet.has(screen.endPending, session.id)
 	const days = session.daysLeft === 1 ? 'day' : 'days'
 	return {
 		content: () => [
@@ -201,58 +256,13 @@ function sessionDetail(h: WebHost, screen: ListedScreen, session: BoardRow) {
 				])
 			)
 		],
-		// This browser signs out through the account menu; any other ends here, after its question.
-		controls:
-			!session.current &&
-			screen
-				.askEndSession(
-					Button(h, {disabled: pending || !screen.canEndSession, variant: 'danger'}).attr(
-						'aria-label',
-						session.endLabel
-					),
-					'click',
-					session.id
-				)
-				.children(pending ? 'Ending…' : 'End session'),
+		controls: endButton(h, screen, session, 'End session'),
 		lead: Option.match(browserMark(session.browser), {
 			onNone: () => Mark(h, {symbol: 'globe'}),
 			onSome: source => Mark(h, {plain: true, source})
 		}),
 		read: READY,
 		title: session.title
-	} satisfies PaneOptions<never>
-}
-
-function personDetail(h: WebHost, screen: ListedScreen, person: AuthRow) {
-	const disabled = screen.kind !== 'directory' || Option.isNone(screen.ask) || Option.isSome(screen.answering)
-	function action(act: PersonAct) {
-		const label = `${ACTS[act].label} ${person.handle}`
-		const destructive = act === 'remove' ? 'danger' : undefined
-		return screen
-			.choose(
-				Button(h, {disabled, variant: act === 'approve' ? 'primary' : destructive})
-					.key(act)
-					.attrs({'aria-label': label, title: label}),
-				'click',
-				() => Option.some(answerId(act, person.id))
-			)
-			.children(ACTS[act].label)
-	}
-	return {
-		content: () =>
-			Block(h, {key: 'facts', label: 'Details'}).children(
-				Facts(h, 'facts', [
-					{label: 'Account', value: person.handle},
-					{label: 'Sign-in', value: person.source},
-					{label: 'Role', value: person.role},
-					{label: person.waiting ? 'Asked' : 'Active', value: person.age}
-				])
-			),
-		// A request's answer ends on Approve; removing a member asks first.
-		controls: person.waiting ? [action('deny'), action('approve')] : person.role === 'Member' && action('remove'),
-		lead: Avatar(h, {initial: person.mark.initial, url: person.mark.url}),
-		read: READY,
-		title: person.name
 	} satisfies PaneOptions<never>
 }
 
@@ -281,7 +291,25 @@ export function detail(h: WebHost, screen: ListedScreen): PaneOptions<never> {
 				pipe(
 					screen.people,
 					Array.findFirst(person => person.id === found.id),
-					Option.match({onNone: () => nothing(screen, {open: true}), onSome: person => personDetail(h, screen, person)})
+					Option.match({
+						onNone: () => nothing(screen, {open: true}),
+						onSome: person =>
+							({
+								content: () =>
+									Block(h, {key: 'facts', label: 'Details'}).children(
+										Facts(h, 'facts', [
+											{label: 'Account', value: person.handle},
+											{label: 'Sign-in', value: person.source},
+											{label: 'Role', value: person.role},
+											{label: person.waiting ? 'Asked' : 'Active', value: person.age}
+										])
+									),
+								controls: personActions(h, screen, person, {compact: false}),
+								lead: Avatar(h, {initial: person.mark.initial, url: person.mark.url}),
+								read: READY,
+								title: person.name
+							}) satisfies PaneOptions<never>
+					})
 				),
 			Session: found =>
 				pipe(

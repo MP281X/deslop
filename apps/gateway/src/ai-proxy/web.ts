@@ -2,6 +2,7 @@ import {Array, Option, Predicate, String} from 'effect'
 
 import {READY} from '@deslop/components/panes'
 import {Button, Field, Input} from '@deslop/components/web/controls'
+import type {ButtonVariant} from '@deslop/components/web/controls'
 import {Block, Facts} from '@deslop/components/web/detail'
 import {Dialog} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
@@ -21,14 +22,29 @@ const FORM = 'gateway-replace-key'
 const FIELD = 'gateway-key-entry'
 
 const COLUMNS = {
+	action: {end: true, label: '', width: 'max-content'},
 	key: {label: 'Key', width: 'minmax(64px, max-content)'},
 	provider: {label: 'Provider', width: 'minmax(0, 1fr)'}
 } satisfies Record<string, ColumnOptions>
 
-// The three providers, each with its masked key and why the provider refused it; the row opens the key, where it is replaced.
+// Replace or Add opens the paste field for the provider's key.
+function replaceButton(h: WebHost, screen: ListedScreen, row: FixedKeyRow, options: {readonly variant: ButtonVariant}) {
+	return screen.keys
+		.openReplace(
+			Button(h, {disabled: screen.keys.busy || !screen.keys.writable, variant: options.variant}).attr(
+				'aria-label',
+				`${row.saved ? 'Replace' : 'Add'} ${row.name} key`
+			),
+			'click',
+			row.provider
+		)
+		.children(row.saved ? 'Replace' : 'Add')
+}
+
+// The three providers, each with its masked key and why the provider refused it; the row opens the key and replaces it from its own button.
 export function keysTable(h: WebHost, screen: ListedScreen, link: (pane: Pane) => ReturnType<typeof RowTarget<never>>) {
 	return Table(h, {
-		columns: [COLUMNS.provider, COLUMNS.key],
+		columns: [COLUMNS.provider, COLUMNS.key, COLUMNS.action],
 		key: 'keys',
 		label: 'AI keys',
 		rows: Array.map(screen.keys.rows, row =>
@@ -38,7 +54,8 @@ export function keysTable(h: WebHost, screen: ListedScreen, link: (pane: Pane) =
 					link(Pane.cases.Key.make({provider: row.provider})).children(row.name),
 					Option.getOrUndefined(Option.map(row.problem, text => Chip(h, {label: text, tone: 'error'})))
 				),
-				Cell(h, COLUMNS.key, {code: true}).children(Text(h, {text: row.masked}))
+				Cell(h, COLUMNS.key, {code: true}).children(Text(h, {text: row.masked})),
+				Cell(h, COLUMNS.action).children(replaceButton(h, screen, row, {variant: 'default'}))
 			)
 		)
 	})
@@ -54,16 +71,7 @@ export function keyDetail(h: WebHost, screen: ListedScreen, row: FixedKeyRow) {
 					{label: 'Status', value: Option.getOrElse(row.problem, () => (row.saved ? 'Saved' : 'Not set'))}
 				])
 			),
-		controls: screen.keys
-			.openReplace(
-				Button(h, {disabled: screen.keys.busy || !screen.keys.writable, variant: 'primary'}).attr(
-					'aria-label',
-					`${row.saved ? 'Replace' : 'Add'} ${row.name} key`
-				),
-				'click',
-				row.provider
-			)
-			.children(row.saved ? 'Replace' : 'Add'),
+		controls: replaceButton(h, screen, row, {variant: 'primary'}),
 		lead: Mark(h, {brand: row.provider}),
 		read: READY,
 		title: row.name
