@@ -263,18 +263,20 @@ function sessionDetail(h: WebHost, screen: ListedScreen, session: BoardRow) {
 	} satisfies PaneOptions<never>
 }
 
-// Nothing open, or the open item is not in its read: gone once that live read has landed, else still loading, whichever list is showing.
-function nothing(screen: ListedScreen, open: Option.Option<GatewaySection>) {
+// Nothing open, or the open item is not in its read: gone once that live read has landed, a quiet state rather than a failure, else still loading, whichever list is showing.
+function nothing(h: WebHost, screen: ListedScreen, open: Option.Option<GatewaySection>) {
+	// Only an admin reads people, so a member's open person is gone at once.
+	const gone = Option.exists(
+		open,
+		section => screen.home.settled[section] || (section === 'people' && screen.kind === 'sessions')
+	)
 	return {
-		content: Function.constUndefined,
+		content: gone ? () => Empty(h, {symbol: 'doc.text', title: NOT_FOUND}) : Function.constUndefined,
 		read: Option.match(open, {
 			onNone: () => screen.home.sectionReads[screen.section],
 			onSome: section => {
 				const read = screen.home.sectionReads[section]
-				// Only an admin reads people, so a member's open person is gone at once.
-				if (screen.home.settled[section] || (section === 'people' && screen.kind === 'sessions')) {
-					return PaneRead.Failed({message: NOT_FOUND, retry: false})
-				}
+				if (gone) return READY
 				return PaneRead.is('Ready')(read) ? LOADING : read
 			}
 		}),
@@ -285,20 +287,23 @@ function nothing(screen: ListedScreen, open: Option.Option<GatewaySection>) {
 // The open row's item beside the list, with its actions in its bar.
 export function detail(h: WebHost, screen: ListedScreen): PaneOptions<never> {
 	return Option.match(screen.pane, {
-		onNone: () => nothing(screen, Option.none()),
+		onNone: () => nothing(h, screen, Option.none()),
 		onSome: Pane.match({
 			Key: found =>
 				pipe(
 					screen.keys.rows,
 					Array.findFirst(row => row.provider === found.provider),
-					Option.match({onNone: () => nothing(screen, Option.some('keys')), onSome: row => keyDetail(h, screen, row)})
+					Option.match({
+						onNone: () => nothing(h, screen, Option.some('keys')),
+						onSome: row => keyDetail(h, screen, row)
+					})
 				),
 			Person: found =>
 				pipe(
 					screen.people,
 					Array.findFirst(person => person.id === found.id),
 					Option.match({
-						onNone: () => nothing(screen, Option.some('people')),
+						onNone: () => nothing(h, screen, Option.some('people')),
 						onSome: person =>
 							({
 								content: () =>
@@ -322,7 +327,7 @@ export function detail(h: WebHost, screen: ListedScreen): PaneOptions<never> {
 					screen.home.board,
 					Option.flatMap(board => Array.findFirst(board.rows, row => row.id === found.id)),
 					Option.match({
-						onNone: () => nothing(screen, Option.some('sessions')),
+						onNone: () => nothing(h, screen, Option.some('sessions')),
 						onSome: session => sessionDetail(h, screen, session)
 					})
 				)

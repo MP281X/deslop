@@ -1,12 +1,12 @@
 import {Array, Function, Option} from 'effect'
 
 import {NOT_FOUND, noneOf} from '@deslop/components/format'
-import {PaneRead, READY} from '@deslop/components/panes'
+import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import {Button, Field, Form, Input, Toolbar} from '@deslop/components/web/controls'
 import {Block, Prose} from '@deslop/components/web/detail'
-import {Dialog, Notice} from '@deslop/components/web/feedback'
+import {Dialog, Empty, Notice} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -27,12 +27,9 @@ const TITLE_FIELD = 'add-item-title'
 const NAME = {label: 'Item', width: 'minmax(0, 1fr)'} satisfies ColumnOptions
 
 // A detail with nothing to show says why in its place.
-function unavailable(line: string) {
-	return {
-		content: Function.constUndefined,
-		read: PaneRead.Failed({message: line, retry: false}),
-		title: ''
-	} satisfies PaneOptions<never>
+// An item that is gone, or none to open, is a quiet state rather than a failure.
+function unavailable(h: WebHost, title: string) {
+	return {content: () => Empty(h, {symbol: 'doc.text', title}), read: READY, title: ''} satisfies PaneOptions<never>
 }
 
 // The items screen drawn for the web: the items beside the one chosen, and Add's dialog over them.
@@ -59,8 +56,8 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 								subtitle: found.item.line,
 								title: found.item.title
 							}) satisfies PaneOptions<never>,
-						Missing: () => unavailable(NOT_FOUND),
-						Nothing: () => unavailable(noneOf('items')),
+						Missing: () => unavailable(h, NOT_FOUND),
+						Nothing: () => unavailable(h, noneOf('items')),
 						Read: () => ({content: Function.constUndefined, read, title: ''}) satisfies PaneOptions<never>
 					}),
 					detailKey: screen.id,
@@ -71,36 +68,35 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 									Notice(h, {action: screen.retry(Button(h), 'click').children('Retry'), text, tone: 'warning'})
 								)
 							),
-							Table(h, {
-								columns: [NAME],
-								key: 'items',
-								label: 'Items',
-								rows: Array.map(screen.list, item =>
-									TableRow(h, {key: item.id}).children(
-										Cell(h, NAME, {name: true}).children(
-											Mark(h, {symbol: 'doc.text'}),
-											RowTarget(
-												h,
-												{
-													href: AppRoute.print(
-														AppRoute.Home({search: {item: Option.some(item.id), pane: Option.some('item')}})
-													),
-													open: link => screen.selection.select(link, ROW_OPEN, item.id)
-												},
-												{current: Option.contains(screen.selection.id, item.id)}
-											).children(item.title),
-											Meta(h, item.line)
+							// With nothing to list the list says so in its place, a quiet state rather than a failure.
+							Array.isReadonlyArrayEmpty(screen.list)
+								? Empty(h, {symbol: 'doc.text', title: noneOf('items')})
+								: Table(h, {
+										columns: [NAME],
+										key: 'items',
+										label: 'Items',
+										rows: Array.map(screen.list, item =>
+											TableRow(h, {key: item.id}).children(
+												Cell(h, NAME, {name: true}).children(
+													Mark(h, {symbol: 'doc.text'}),
+													RowTarget(
+														h,
+														{
+															href: AppRoute.print(
+																AppRoute.Home({search: {item: Option.some(item.id), pane: Option.some('item')}})
+															),
+															open: link => screen.selection.select(link, ROW_OPEN, item.id)
+														},
+														{current: Option.contains(screen.selection.id, item.id)}
+													).children(item.title),
+													Meta(h, item.line)
+												)
+											)
 										)
-									)
-								)
-							})
+									})
 						],
 						controls: Toolbar(h, addToolbar(screen)),
-						// With nothing to list, and no stale line to show, the list says so in its place.
-						read:
-							Array.isReadonlyArrayEmpty(screen.list) && Option.isNone(stale) && PaneRead.is('Ready')(read)
-								? PaneRead.Failed({message: noneOf('items'), retry: false})
-								: read,
+						read,
 						title: 'template-app'
 					},
 					name: 'template-app',

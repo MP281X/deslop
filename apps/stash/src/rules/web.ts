@@ -3,10 +3,12 @@ import {Array, Function, Option, Predicate, Schema, String} from 'effect'
 import {Mount} from 'effect/ui'
 
 import {NOT_FOUND, noneYetOf} from '@deslop/components/format'
-import {PaneRead} from '@deslop/components/panes'
+import type {SymbolName} from '@deslop/components/model'
+import {READY} from '@deslop/components/panes'
 import {Icon} from '@deslop/components/web'
 import {IconButton} from '@deslop/components/web/controls'
 import {Prose, ProseText} from '@deslop/components/web/detail'
+import {Empty} from '@deslop/components/web/feedback'
 import {watch} from '@deslop/components/web/layout'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -21,10 +23,12 @@ import type {ruleSections} from './screen.ts'
 import {noteMark, COLUMNS} from '#notes/web.ts'
 import {TRACKS, entry, opens} from '#saved/web.ts'
 
-function unavailable(screen: StashScreen, line: string) {
+// A detail with nothing to show, once the notes confirm it, is a quiet state rather than a failure.
+function unavailable(h: WebHost, screen: StashScreen, empty: {readonly symbol: SymbolName; readonly title: string}) {
+	const confirmed = absenceConfirmed(screen.shownRead)
 	return {
-		content: Function.constUndefined,
-		read: absenceConfirmed(screen.shownRead) ? PaneRead.Failed({message: line, retry: false}) : screen.shownRead,
+		content: confirmed ? () => Empty(h, empty) : Function.constUndefined,
+		read: confirmed ? READY : screen.shownRead,
 		title: ''
 	} satisfies PaneOptions<never>
 }
@@ -141,10 +145,10 @@ function rules(h: WebHost, screen: StashScreen, title: string, lines: ReturnType
 // A tag's rules beside the list: what was added and changed over the range, every other rule, then the tag's notes.
 export function detail(h: WebHost, screen: StashScreen): PaneOptions<never> {
 	return Option.match(screen.detail, {
-		onNone: () => unavailable(screen, noneYetOf('rules')),
+		onNone: () => unavailable(h, screen, {symbol: 'book.closed.fill', title: noneYetOf('rules')}),
 		onSome: found => {
 			if (Array.isReadonlyArrayEmpty(found.notes) && Option.isSome(screen.selection.id)) {
-				return unavailable(screen, NOT_FOUND)
+				return unavailable(h, screen, {symbol: 'doc.text', title: NOT_FOUND})
 			}
 			return {
 				content: () =>

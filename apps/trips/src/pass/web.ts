@@ -1,13 +1,17 @@
 import {Array, Function, Option, String, Struct} from 'effect'
 
+import type {View} from 'effect/ui'
+
 import {NOT_FOUND, STATUS} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
-import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import type {PaneRead} from '@deslop/components/panes'
+import {LOADING, READY} from '@deslop/components/panes'
 import {Icon} from '@deslop/components/web'
 import {Toolbar} from '@deslop/components/web/controls'
 import {Block, ExternalLink, Facts, Section, Stack, Wrap} from '@deslop/components/web/detail'
 import type {FactOptions} from '@deslop/components/web/detail'
+import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import type {PaneOptions} from '@deslop/components/web/shell'
 import {Chip} from '@deslop/components/web/status'
@@ -18,8 +22,8 @@ import {line} from '#flights/shared.ts'
 import {dayTimeline} from '#home/web.ts'
 import {ticketBlock} from '#tickets/web.ts'
 
-function unavailable(read: PaneRead) {
-	return {content: Function.constUndefined, read, title: ''} satisfies PaneOptions<never>
+function unavailable(read: PaneRead, content: () => View.Input<never> = Function.constUndefined) {
+	return {content, read, title: ''} satisfies PaneOptions<never>
 }
 
 // The open day: its legs down one rail, what else the booking says, and the open leg's ticket, all in one place.
@@ -27,10 +31,9 @@ export function detail(h: WebHost, screen: TripsScreen) {
 	return Option.match(Option.all({board: screen.board, id: screen.defaultId}), {
 		onNone: () => {
 			if (screen.loading) return unavailable(LOADING)
-			if (screen.missing) return unavailable(PaneRead.Failed({message: NOT_FOUND, retry: false}))
-			return unavailable(
-				PaneRead.Failed({message: 'Share a booking email, PDF or Wallet pass to Trips.', retry: false})
-			)
+			// A missing day is a quiet state rather than a failure; with no trips the list beside already says so.
+			if (screen.missing) return unavailable(READY, () => Empty(h, {symbol: 'doc.text', title: NOT_FOUND}))
+			return unavailable(READY)
 		},
 		onSome: found => {
 			const day = Option.flatMap(screen.itinerary, Struct.get('selected'))

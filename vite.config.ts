@@ -84,6 +84,12 @@ const WORDING_SYNTAX = [
 		selector: 'Literal[value=/^(?:Item |Page )?not found$/iu]:not(Property[key.value=/^\\d+$/u] > Literal)'
 	},
 	{
+		message:
+			'An empty list or a missing item is a quiet state, not a failure: draw it with Empty under a READY read, as the iPhone draws it with unavailable, so the web never shows it as a red error.',
+		selector:
+			'CallExpression[callee.object.name="PaneRead"][callee.property.name="Failed"] Property[key.name="message"] > :matches(Identifier[name="NOT_FOUND"], CallExpression[callee.name=/^no(?:ne|Match)/u])'
+	},
+	{
 		message: 'Write a count with its noun through countOf, countPart or nounOf from @deslop/components/format.',
 		selector:
 			'ConditionalExpression[test.operator="==="][test.right.value=1] > :matches(Literal.consequent[value=/^ ?(?:1 )?[a-z]+$/u], TemplateLiteral.alternate > TemplateElement:last-child[value.raw=/^ [a-z]+$/u])'
