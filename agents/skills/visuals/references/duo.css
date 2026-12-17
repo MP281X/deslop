@@ -74,24 +74,6 @@ html {
 		white-space: nowrap;
 	}
 
-	button.play {
-		display: inline-flex;
-		align-items: center;
-		gap: 5px;
-		height: 26px;
-		padding: 0 10px;
-		border: 1px solid var(--border);
-		border-radius: calc(var(--radius, 8px) - 3px);
-		background: var(--secondary);
-		color: var(--secondary-foreground);
-		font: 600 11.5px/1 var(--font-sans, system-ui, sans-serif);
-		white-space: nowrap;
-		cursor: pointer;
-	}
-	button.play svg {
-		width: 12px;
-		height: 12px;
-	}
 	:focus-visible {
 		outline: 2px solid var(--ring);
 		outline-offset: 2px;
@@ -212,18 +194,14 @@ html {
 		width: 100%;
 	}
 
-	/* Captures and locked-ratio videos stay bounded and never reflow on play. */
-	.shot,
-	.vid-box {
+	/* Captures keep their ratio and stay bounded by the height bucket. */
+	.shot {
 		position: relative;
-		width: 100%;
 		aspect-ratio: var(--r, 16 / 9);
 		overflow: hidden;
 		border-radius: calc(var(--radius, 8px) - 2px);
 		background: #0b0b0e;
 		border: 1px solid var(--border);
-	}
-	.shot {
 		width: min(100%, var(--h) * var(--r, 16 / 9));
 		max-height: var(--h);
 		margin-inline: auto;
@@ -236,17 +214,6 @@ html {
 		height: 100%;
 		object-fit: cover;
 	}
-	.vid-box > video,
-	.vid-box > img {
-		position: absolute;
-		inset: 0;
-		display: block;
-		width: 100%;
-		height: 100%;
-		object-fit: contain;
-		cursor: pointer;
-	}
-
 	/* Proportional multi-metric bars */
 	.bars {
 		display: flex;

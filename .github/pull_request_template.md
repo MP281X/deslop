@@ -1,7 +1,7 @@
 <!-- GFM-first irrefutable proof only. Delete these comments. Zero file inventories, check-command logs or CI recaps. -->
 
 <!-- Lead with the observable outcome (1–2 lines), then the decisive Before / After proof:
-- Interactions / UI: host a 2× Retina MP4 (`run.js cut`) on its own line (GitHub/GitLab renders an inline player), plus matched captures:
+- Interactions / UI: host the After | Before MP4 on its own line (GitHub/GitLab renders an inline player), plus matched captures:
 | After | Before |
 | --- | --- |
 | ![After](...) | ![Before](...) |
