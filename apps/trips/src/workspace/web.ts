@@ -22,11 +22,11 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 	const ui = webComponents<never>()
 	return Option.match(shellProblem(h, ui, screen), {
 		onNone: () => {
-			function failure(text: string, dismiss: Press) {
+			function failure(text: string, dismiss: Press, label = 'Couldn’t complete the action') {
 				return {
 					actions: dismiss(Button(h), 'click').children('Close'),
 					dismiss,
-					label: 'Couldn’t complete the action',
+					label,
 					open: true,
 					pending: false,
 					text
@@ -60,7 +60,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 							open: true,
 							pending: dialog.pending
 						}),
-						Failure: dialog => failure(dialog.text, screen.dismiss)
+						Failure: dialog => failure(dialog.text, screen.dismiss, dialog.title)
 					})
 			})
 			return Screen(h).children(

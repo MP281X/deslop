@@ -1,8 +1,9 @@
-import {Array, Cause, DateTime, Equal, HashSet, Number, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Cause, DateTime, Equal, HashSet, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
+import {listFormat} from '@deslop/components/format'
 import {slide} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -49,8 +50,8 @@ export const BoardRead = AsyncResult.Schema({error: FlightsReadFailure, success:
 export type Dialog = typeof Dialog.Type
 export const Dialog = Schema.TaggedUnion({
 	Delete: {id: FlightId, name: Schema.String, pending: Schema.Boolean},
-	// A write that failed: what failed, such as “Couldn’t Delete FR 206”, and why.
-	Failure: {text: Schema.String, title: Schema.String}
+	// Writes that failed: the legs they named, what failed, such as “Couldn’t Delete FR 206 and FR 207”, and why.
+	Failure: {failed: Schema.Array(Schema.String), text: Schema.String, title: Schema.String}
 })
 
 // How many writes have finished, a delete or a shared booking taken or refused, and how the last one ended: the iPhone plays one haptic for each.
@@ -211,6 +212,7 @@ export const update = {
 			expandedStops: [],
 			openingDocument: Option.none(),
 			pastOpen: Option.none(),
+			removing: [],
 			renumbered: []
 		})
 	},
@@ -279,21 +281,38 @@ export const update = {
 	// A failed delete puts the leg back and says why; a saved one stays hidden until the board drops it, so it never flashes back.
 	Deleted: ($, message) => {
 		const removing = Array.filter($.model.removing, id => id !== message.id)
-		const listed = AsyncResult.isSuccess($.model.board) && hasFlight($.model.board.value.flights, message.id)
+		// The board as shown, a failed read's last answer included: a saved delete stays hidden while that still lists it.
+		const listed = Option.exists(shownBoard($.model).snapshot, board => hasFlight(board.flights, message.id))
 		return Option.match(message.error, {
 			onNone: () =>
 				$.evolve({
 					removing: message.saved && listed ? $.model.removing : removing,
 					writes: message.saved ? Writes.after($.model.writes, 'success') : $.model.writes
 				}),
-			onSome: error =>
-				$.evolve({
+			onSome: error => {
+				// A delete queued behind one that failed can fail too: one message names both legs and every reason.
+				const earlier = Option.filter($.model.dialog, Dialog.isAnyOf(['Failure']))
+				const failed = pipe(
+					earlier,
+					Option.match({onNone: Array.empty<string>, onSome: Struct.get('failed')}),
+					Array.append(message.name)
+				)
+				const reason = writeProblem(error)
+				return $.evolve({
 					dialog: Option.some(
-						Dialog.cases.Failure.make({text: writeProblem(error), title: `Couldn’t Delete ${message.name}`})
+						Dialog.cases.Failure.make({
+							failed,
+							text: Option.match(earlier, {
+								onNone: () => reason,
+								onSome: found => (String.includes(found.text, reason) ? found.text : `${found.text} ${reason}`)
+							}),
+							title: `Couldn’t Delete ${listFormat.format(failed)}`
+						})
 					),
 					removing,
 					writes: Writes.after($.model.writes, 'error')
 				})
+			}
 		})
 	},
 	DetailVisible: ($, message) => $.evolve({detailVisible: message.visible}),
