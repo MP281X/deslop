@@ -161,18 +161,6 @@ export function RowExternal<M>(h: Html.H<M>, options: {readonly href: string; re
 		.attrs({'aria-label': options.label, 'data-row-link': '', href: options.href, rel: 'noreferrer', target: '_blank'})
 }
 
-// A row that opens what it holds in place, such as its processes, instead of leading anywhere; the caller wires the press.
-export function RowToggle<M>(h: Html.H<M>, options: {readonly label?: string | undefined; readonly open: boolean}) {
-	return h.button
-		.class('ui-tr-link')
-		.attrs({
-			'aria-expanded': options.open ? 'true' : 'false',
-			'aria-label': options.label,
-			'data-row-link': '',
-			type: 'button'
-		})
-}
-
 // A row that does one thing when pressed, such as an MCP App's row opening its item's view; the caller wires the press.
 export function RowButton<M>(h: Html.H<M>, options: {readonly label?: string | undefined} = {}) {
 	return h.button.class('ui-tr-link').attrs({'aria-label': options.label, 'data-row-link': '', type: 'button'})

@@ -113,7 +113,7 @@ button.ui-tr-link {
 	color: var(--fg);
 }
 
-.ui-tr:has(.ui-tr-link:is([aria-current='true'], [aria-current='page'], [aria-expanded='true'])) {
+.ui-tr:has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
 	background: var(--selected);
 }
 
