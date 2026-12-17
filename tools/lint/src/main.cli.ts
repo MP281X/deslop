@@ -95,7 +95,7 @@ const checkAppFiles = Effect.gen(function* () {
 	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
 })
 
-// An agent reads the repository's instructions together, so a sentence of eight or more words written twice is said once; each app's own AGENTS.md stands alone, so apps may repeat one another.
+// An agent reads the repository's instructions together, so a sentence of eight or more words written twice is said once; each app's own AGENTS.md stands alone, as does the app template's that `vp create app` copies, so apps may repeat one another.
 const checkAgentText = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const findings = pipe(
@@ -138,7 +138,14 @@ const checkAgentText = Effect.gen(function* () {
 			Struct.get('sentence')
 		),
 		Record.values,
-		Array.filter(group => group.length > 1 && !Array.every(group, entry => String.startsWith(entry.at, 'apps/'))),
+		Array.filter(
+			group =>
+				group.length > 1 &&
+				!Array.every(
+					group,
+					entry => String.startsWith(entry.at, 'apps/') || String.startsWith(entry.at, 'tools/create/app/template/')
+				)
+		),
 		Array.map(
 			group =>
 				`${pipe(

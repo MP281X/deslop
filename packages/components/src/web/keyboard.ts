@@ -8,6 +8,7 @@ import {
 	Option,
 	Order,
 	Predicate,
+	Record,
 	String,
 	Struct,
 	pipe
@@ -377,21 +378,29 @@ function otherApps() {
 	return pipe(
 		APP_NAMES,
 		Array.filter(app => appOrigin(app, APP_PORTS[app]) !== location.origin),
-		Array.map(app => {
-			const image = document.createElement('img')
-			image.className = 'ui-mark'
-			image.alt = ''
-			image.width = 16
-			image.height = 16
-			image.src = appMarks[app]
-			image.setAttribute('data-pixel', '')
-			return {
-				kind: 'App',
-				label: APP_TITLES[app],
-				mark: Option.some(image),
-				run: () => location.assign(`${appOrigin(app, APP_PORTS[app])}/${ARRIVE}`)
-			} satisfies Entry
-		})
+		Array.map(
+			app =>
+				({
+					kind: 'App',
+					label: APP_TITLES[app],
+					// A new app has no mark until its artwork is drawn.
+					mark: pipe(
+						appMarks,
+						Record.get<string>(app),
+						Option.map(source => {
+							const image = document.createElement('img')
+							image.className = 'ui-mark'
+							image.alt = ''
+							image.width = 16
+							image.height = 16
+							image.src = source
+							image.setAttribute('data-pixel', '')
+							return image
+						})
+					),
+					run: () => location.assign(`${appOrigin(app, APP_PORTS[app])}/${ARRIVE}`)
+				}) satisfies Entry
+		)
 	)
 }
 
