@@ -421,11 +421,7 @@ export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> 
 		screen.tracePage &&
 		Option.isSome(screen.route.search.operation) &&
 		screen.selection.back(
-			system
-				.Button<never>()
-				.prop('label', 'Runs')
-				.prop('systemImage', 'list.bullet')
-				.prop('modifiers', [...iconModifiers('Runs'), neutralTint]),
+			system.Button<never>().prop('label', 'Runs').prop('systemImage', 'list.bullet').prop('modifiers', [neutralTint]),
 			'buttonPress'
 		)
 	if (found.state === 'ready') {

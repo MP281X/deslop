@@ -12,9 +12,13 @@ import type {SwiftUI} from './swift-ui.ts'
 import {Control, checkedActions} from '#src/shared/model.ts'
 import type {CommandControl, MenuItem, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 
+// A standard system control drawn as its symbol alone, as iOS draws Close and Back; VoiceOver reads its word. `action-symbol` allows it only beside such a control's symbol.
 export function iconModifiers(label: string) {
 	return [Modifier.cases.labelStyle.make({style: 'iconOnly'}), Modifier.cases.accessibilityLabel.make({label})]
 }
+
+// A toolbar draws a label as its symbol alone; an action there shows its word beside it.
+export const TITLE_AND_ICON = Modifier.cases.labelStyle.make({style: 'titleAndIcon'})
 
 // The SF Symbol the iPhone draws: the control's own, else the one the web shares.
 export function symbolOf(item: MenuItem | ToolbarAction) {
@@ -31,7 +35,7 @@ export function command<M>(
 	ui: SwiftUI,
 	item: MenuItem,
 	choose: ToolbarOptions['choose'],
-	look: {icon?: boolean; neutral?: boolean; swiped?: {readonly tint: Option.Option<string>}} = {}
+	look: {neutral?: boolean; swiped?: {readonly tint: Option.Option<string>}; titled?: boolean} = {}
 ) {
 	const neutral = look.neutral === true ? [neutralTint] : Array.empty<Modifier>()
 	if (Control.isAnyOf(['Choice'])(item)) {
@@ -58,7 +62,7 @@ export function command<M>(
 			// A destructive role in a swipe lets UIKit take the row out at once, before the confirmation, so the later removal finds one row fewer than the list holds: the swipe takes the red tint alone.
 			.prop('buttonRole', destructive && Predicate.isUndefined(look.swiped) ? 'destructive' : undefined)
 			.prop('modifiers', [
-				...(look.icon === true ? iconModifiers(item.label) : Array.empty()),
+				...(look.titled === true ? [TITLE_AND_ICON] : Array.empty()),
 				...(destructive && Predicate.isUndefined(look.swiped)
 					? [
 							Modifier.cases.foregroundStyle.make({style: PlatformColor('systemRed')}),

@@ -214,7 +214,9 @@ private final class TitleHold: ObservableObject {
   // its title turns large, which reads as scrolled and leaves the title
   // collapsed. For a moment after it opens or its title turns large, a list
   // with no place to restore that the reader has not touched is kept at its
-  // top, under the whole title, once the bar has grown into it.
+  // top, under the whole title, once the bar has grown into it. A scrolling
+  // page restores its own place, so it is held at its top only while that
+  // place is its first line, and only from its top: a restore is never undone.
   private func pin() {
     pinning?.cancel()
     let atTop = released
@@ -224,8 +226,10 @@ private final class TitleHold: ObservableObject {
       var pulled = false
       for _ in 0..<60 {
         try? await Task.sleep(for: .milliseconds(16))
-        guard !Task.isCancelled, let self, self.shown, atTop || self.position?.placed != true else { return }
-        guard let list = self.list as? UICollectionView else { continue }
+        guard !Task.isCancelled, let self, self.shown else { return }
+        guard let list = self.list else { continue }
+        let page = !(list is UICollectionView)
+        if page ? !PageTop.opensAtTop(list) : !atTop && self.position?.placed == true { return }
         if list.isTracking || list.isDecelerating { return }
         // A bar laid out inline before its title turned large can stay
         // collapsed over a list at its top; sizing it lets the large title in,
@@ -246,7 +250,7 @@ private final class TitleHold: ObservableObject {
         let top = -list.adjustedContentInset.top
         if pulled, list.contentOffset.y < top - 1 {
           list.setContentOffset(CGPoint(x: list.contentOffset.x, y: top), animated: false)
-        } else if list.contentOffset.y > top + 1, list.contentOffset.y < top + 120 {
+        } else if !page, list.contentOffset.y > top + 1, list.contentOffset.y < top + 120 {
           list.setContentOffset(CGPoint(x: list.contentOffset.x, y: top), animated: false)
         }
       }

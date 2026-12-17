@@ -1,12 +1,15 @@
-import {Array, Option, Predicate} from 'effect'
+import {Array, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
 import {memberName, propertyKey, resolveBinding} from '#lib/ast.ts'
+import {SYMBOL_ONLY_MESSAGE, SYSTEM_CONTROL_SYMBOLS} from '#lib/system-controls.ts'
 
 const SYMBOL_KEYS = ['nativeSymbol', 'symbol']
 const ACTIONS = ['Command', 'Link', 'Menu']
+// A label drawn as its symbol alone: the style, or the helper that sets it.
+const SYMBOL_ONLY = /'iconOnly'|\biconModifiers\(/u
 
 // The keys an action spells out, through the objects it spreads; none when a spread hides some.
 function spelled(
@@ -63,8 +66,10 @@ function actionMake(node: ESTree.CallExpression) {
 	)
 }
 
-// The `.prop(name, …)` names set on a SwiftUI builder, following its chain and any call that wraps it, such as `press(ui.Button(), 'buttonPress').prop('label', …)`.
-function chainedProps(node: ESTree.Node): readonly string[] {
+type ChainedProp = {readonly name: string; readonly value: Option.Option<ESTree.Node>}
+
+// The `.prop(name, value)` calls on a SwiftUI builder, following its chain and any call that wraps it, such as `press(ui.Button(), 'buttonPress').prop('label', …)`.
+function chainedProps(node: ESTree.Node): readonly ChainedProp[] {
 	if (Predicate.isNull(node.parent)) return []
 	if (
 		node.parent.type === 'MemberExpression' &&
@@ -76,7 +81,7 @@ function chainedProps(node: ESTree.Node): readonly string[] {
 			...(Option.contains(memberName(node.parent), 'prop') &&
 			first?.type === 'Literal' &&
 			Predicate.isString(first.value)
-				? [first.value]
+				? [{name: first.value, value: Option.fromUndefinedOr(node.parent.parent.arguments[1])}]
 				: []),
 			...chainedProps(node.parent.parent)
 		]
@@ -85,7 +90,22 @@ function chainedProps(node: ESTree.Node): readonly string[] {
 	return []
 }
 
-// Every action shows an SF Symbol beside its word: a toolbar draws the symbol in its glass button, a row or a message beside the word, and VoiceOver reads the word.
+// The value a chain sets a prop to, when it sets it.
+function propValue(props: readonly ChainedProp[], name: string) {
+	return pipe(
+		props,
+		Array.findFirst(prop => prop.name === name),
+		Option.flatMap(Struct.get('value'))
+	)
+}
+
+// A symbol every way the value can turn out is a standard system control's: a literal, or each branch of a choice between them.
+function systemSymbol(node: ESTree.Node): boolean {
+	if (node.type === 'ConditionalExpression') return systemSymbol(node.consequent) && systemSymbol(node.alternate)
+	return node.type === 'Literal' && Predicate.isString(node.value) && Array.contains(SYSTEM_CONTROL_SYMBOLS, node.value)
+}
+
+// Every action shows an SF Symbol beside its word, in a toolbar, a menu, a row or a swipe, and VoiceOver reads the word. Only a standard system control whose symbol is unambiguous, such as Close or Back, draws its symbol alone.
 export const actionSymbol = defineRule({
 	create: context => ({
 		CallExpression: node => {
@@ -108,16 +128,31 @@ export const actionSymbol = defineRule({
 			}
 			if (
 				node.callee.type === 'MemberExpression' &&
-				Option.contains(memberName(node.callee), 'Button') &&
+				Option.exists(memberName(node.callee), name => name === 'Button' || name === 'Menu') &&
 				Array.isReadonlyArrayEmpty(node.arguments)
 			) {
 				const props = chainedProps(node)
-				if (Array.contains(props, 'label') && !Array.contains(props, 'systemImage')) {
+				const names = Array.map(props, Struct.get('name'))
+				// A menu may draw its own label, such as the account's picture; a button with a word needs its symbol.
+				if (
+					Option.contains(memberName(node.callee), 'Button') &&
+					Array.contains(names, 'label') &&
+					!Array.contains(names, 'systemImage')
+				) {
 					context.report({
 						message:
 							"Give the button its SF Symbol: set `.prop('systemImage', …)` beside its label, so it never shows a word alone.",
 						node
 					})
+					return
+				}
+				if (
+					Option.exists(propValue(props, 'modifiers'), modifiers =>
+						Option.isSome(String.match(context.sourceCode.getText(modifiers), SYMBOL_ONLY))
+					) &&
+					!Option.exists(propValue(props, 'systemImage'), systemSymbol)
+				) {
+					context.report({message: SYMBOL_ONLY_MESSAGE, node})
 				}
 			}
 		}
@@ -131,6 +166,18 @@ export const actionSymbol = defineRule({
 declare const Control: {cases: {Command: {make: (options: object) => object}}}
 export const approve = ui.Button().prop('label', 'Approve').prop('systemImage', 'checkmark')
 export const remove = Control.cases.Command.make({id: 'remove', label: 'Remove', symbol: 'trash'})`
+					},
+					{
+						'apps/gateway/src/people/iphone.ts': `declare const ui: {Button: () => {prop: (name: string, value: unknown) => ReturnType<typeof ui.Button>}}
+declare function iconModifiers(label: string): readonly object[]
+declare const expanded: boolean
+declare const Modifier: {cases: {labelStyle: {make: (options: object) => object}}}
+export const close = ui.Button().prop('label', 'Close').prop('systemImage', 'xmark').prop('modifiers', [...iconModifiers('Close')])
+export const more = ui
+	.Button()
+	.prop('label', 'Show more')
+	.prop('systemImage', expanded ? 'chevron.up' : 'chevron.down')
+	.prop('modifiers', [Modifier.cases.labelStyle.make({style: 'iconOnly'})])`
 					}
 				],
 				rejected: [
@@ -151,6 +198,17 @@ export const remove = Control.cases.Command.make({id: 'remove', label: 'Remove',
 						'apps/gateway/src/people/iphone.ts': `declare const ui: {Button: () => {prop: (name: string, value: string) => ReturnType<typeof ui.Button>}}
 declare function press<A>(el: A, event: string): A
 export const retry = press(ui.Button(), 'buttonPress').prop('label', 'Retry')`
+					},
+					{
+						'apps/gateway/src/people/iphone.ts': `declare const ui: {Button: () => {prop: (name: string, value: unknown) => ReturnType<typeof ui.Button>}}
+declare function iconModifiers(label: string): readonly object[]
+export const runs = ui.Button().prop('label', 'Runs').prop('systemImage', 'list.bullet').prop('modifiers', [...iconModifiers('Runs')])`
+					},
+					{
+						'apps/gateway/src/people/iphone.ts': `declare const ui: {Menu: () => {prop: (name: string, value: unknown) => ReturnType<typeof ui.Menu>}}
+declare const symbol: string
+declare const Modifier: {cases: {labelStyle: {make: (options: object) => object}}}
+export const sort = ui.Menu().prop('label', 'Sort').prop('systemImage', symbol).prop('modifiers', [Modifier.cases.labelStyle.make({style: 'iconOnly'})])`
 					}
 				]
 			}
