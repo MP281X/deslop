@@ -1,7 +1,8 @@
 import {Array, HashSet, Option, Predicate, String, Struct, pipe} from 'effect'
 
-import {Figure} from '@deslop/components/format'
+import {Figure, noneYetOf} from '@deslop/components/format'
 import {Segmented, SegmentLink} from '@deslop/components/web/controls'
+import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Chip, Mark, Picture, quantity} from '@deslop/components/web/status'
@@ -106,6 +107,10 @@ export function seriesFilter(h: WebHost, screen: OpmScreen) {
 }
 
 export function chapterTable(h: WebHost, screen: OpmScreen) {
+	// An empty series is a quiet state, as on the iPhone, not a failure.
+	if (Array.isReadonlyArrayEmpty(screen.chapters.rows)) {
+		return Empty(h, {symbol: 'book.closed.fill', title: noneYetOf('chapters')})
+	}
 	return Table(h, {
 		columns: [CHAPTER, STATUS, POSTED],
 		key: screen.series,

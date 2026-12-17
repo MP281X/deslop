@@ -152,7 +152,8 @@ export function latestOf(rows: readonly ChapterRow[]) {
 // A new release is marked, a part-read chapter shows how far, and a read one says so quietly.
 function chapterStatus(h: WebHost, chapter: ChapterRow, options: {readonly fresh: boolean}) {
 	if (chapter.reading === 'reading' && chapter.pages > 0) {
-		const page = Number.increment(chapter.page)
+		// A revision can drop pages past the saved one: the shelf then stands on the last.
+		const page = Number.min(Number.increment(chapter.page), chapter.pages)
 		return quantity(
 			h,
 			page / chapter.pages,

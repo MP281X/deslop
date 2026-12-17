@@ -1,6 +1,5 @@
-import {Array, Function, Option, Predicate} from 'effect'
+import {Function, Option, Predicate} from 'effect'
 
-import {noneYetOf} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
@@ -13,13 +12,10 @@ import type {OpmScreen} from '#app'
 import {chapterTable, seriesFilter} from '#library/web.ts'
 import {ChapterReader} from '#reader/web.ts'
 
-// What the chapters' read stands at: waiting, failed, empty or ready.
+// What the chapters' read stands at: waiting, failed or ready.
 function chaptersRead(screen: OpmScreen) {
 	if (screen.failed) return PaneRead.Failed({message: 'Couldn’t load chapters', retry: false})
 	if (screen.waiting) return LOADING
-	if (Array.isReadonlyArrayEmpty(screen.shelves.manga) && Array.isReadonlyArrayEmpty(screen.shelves.webcomic)) {
-		return PaneRead.Failed({message: noneYetOf('chapters'), retry: false})
-	}
 	return READY
 }
 
