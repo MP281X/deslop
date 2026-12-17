@@ -1,6 +1,6 @@
 import {Array, Function, Option, Predicate, String, pipe} from 'effect'
 
-import {NOT_FOUND} from '@deslop/components/format'
+import {NOT_FOUND, countFormat, countOf} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import {Button, IconButton, Toolbar} from '@deslop/components/web/controls'
 import {
@@ -20,7 +20,7 @@ import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import type {PaneOptions} from '@deslop/components/web/shell'
 import {Chip, Mark, Picture} from '@deslop/components/web/status'
-import {Cell, Matched, Meta, RowTarget, Table, TableRow, Text} from '@deslop/components/web/table'
+import {Cell, Matched, Meta, RowTarget, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
 import type {Target} from '@deslop/components/web/table'
 
 import type {StashScreen} from '#app'
@@ -28,6 +28,7 @@ import {StashRoute} from '#reads'
 
 import {OFFLINE_SUMMARY} from './screen.ts'
 
+import {PAGES} from '#home/shared.ts'
 import type {TagName} from '#notes/contract.ts'
 import {
 	ALREADY_SAVED,
@@ -136,15 +137,29 @@ export function entry(
 export function saves(
 	h: WebHost,
 	notes: readonly ReturnType<typeof libraryRow>[],
-	options: {readonly key?: string; readonly screen?: StashScreen}
+	options: {readonly key?: string; readonly screen?: StashScreen; readonly total?: number}
 ) {
+	const rows = Array.map(notes, note =>
+		entry(h, note, {...(Predicate.isNotUndefined(options.screen) && {screen: options.screen})})
+	)
+	const total = options.total ?? notes.length
 	return Table(h, {
 		columns: TRACKS,
 		key: options.key ?? 'saves',
-		label: 'Saves',
-		rows: Array.map(notes, note =>
-			entry(h, note, {...(Predicate.isNotUndefined(options.screen) && {screen: options.screen})})
-		)
+		label: PAGES.saves,
+		// Some of more saves: grouped as the search's results group them, saying how many of how many.
+		...(total > notes.length
+			? {
+					groups: [
+						TableGroup(h, {
+							key: 'saves',
+							rows,
+							title: PAGES.saves,
+							trailing: `${countFormat.format(notes.length)} of ${countOf(total, 'save', 'saves')}`
+						})
+					]
+				}
+			: {rows})
 	})
 }
 

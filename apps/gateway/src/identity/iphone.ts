@@ -1,4 +1,4 @@
-import {Function, Option, Struct} from 'effect'
+import {Function, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -50,11 +50,7 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 							),
 						onSome: provider => replaceSheet(h, screen, theme, provider)
 					})
-				}) ??
-				accountAlert<never>(system, {
-					acknowledge: screen.accountSignOut.acknowledge,
-					problem: Option.orElse(screen.accountSignOut.problem, () => Option.map(screen.problem, Struct.get('text')))
-				}),
+				}) ?? accountAlert<never>(system, screen.accountSignOut),
 			retry: screen.retry,
 			single: true,
 			tabs: sectionTabs(screen),

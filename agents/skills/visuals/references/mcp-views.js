@@ -132,7 +132,8 @@ const VIEWS = [
 	},
 	{
 		app: 'stash',
-		result: {notes: NOTES, total: NOTES.length},
+		// The first page of a longer list, so the view says how many of how many.
+		result: {notes: NOTES, total: 42},
 		scratch: {
 			apply: [
 				`INSERT INTO notes (id, createdAt, requester, source, status, title, summary, text, content, url, issue) VALUES ${NOTES.map(

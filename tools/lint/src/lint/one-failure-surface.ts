@@ -1,4 +1,4 @@
-import {Array, Option, Predicate} from 'effect'
+import {Array, Option, Predicate, String} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -8,6 +8,9 @@ import {optionKeys, propertyKey, resolveBinding} from '#lib/ast.ts'
 import {isImportBinding} from '#lib/imports.ts'
 
 const FEEDBACK = '@deslop/components/web/feedback'
+
+// The names a surface titles itself by: a dialog's label or title, or the state that opens one.
+const TITLE_KEYS = ['label', 'title'] as const
 
 // The primitives the examples import, as their modules declare them.
 const DECLARATIONS = `declare module '@deslop/components/components' {
@@ -20,6 +23,8 @@ declare module '@deslop/components/web/components' {
 declare module '@deslop/components/web/feedback' {
 	export function Notice(h: object, options: {action?: object; text: string; tone?: string}): object
 	export function Toast(h: object, options: {text: string; tone?: string}): object
+	export function Dialog(h: object, options: {actions: object; dismiss: () => void; label: string; open: boolean; title?: string}): object
+	export function Empty(h: object, options: {cause?: string; symbol: string; title: string}): object
 }`
 
 // What the rule says wherever an app draws a failed write some other way.
@@ -29,9 +34,46 @@ const MESSAGE =
 // A failure's title, as every surface words one: "Couldn’t delete FR 206", with either apostrophe.
 const FAILURE_TITLE = /^Couldn[’']t /u
 
-function failureTitle(node: ESTree.Node) {
-	if (node.type === 'Literal') return Predicate.isString(node.value) && FAILURE_TITLE.test(node.value)
-	if (node.type === 'TemplateLiteral') return FAILURE_TITLE.test(node.quasis[0]?.value.cooked ?? '')
+// A member read off a const object, such as `WORDS.failed`, as the value it names.
+function memberValue(context: Context, node: ESTree.MemberExpression) {
+	const object = resolveBinding(context, node.object)
+	if (object.type !== 'ObjectExpression' || node.computed || node.property.type !== 'Identifier') return Option.none()
+	const name = node.property.name
+	return Array.findFirst(object.properties, property =>
+		property.type === 'Property' && Option.contains(propertyKey(property), name)
+			? Option.some(property.value)
+			: Option.none()
+	)
+}
+
+// Whether a value can read as a failure's title, however it is spelled: a literal or template, a const or a member that holds one, a concatenation that starts with one, or either side of a choice.
+function failureTitle(context: Context, node: ESTree.Node): boolean {
+	const value = resolveBinding(context, node)
+	if (value.type === 'Literal') return Predicate.isString(value.value) && FAILURE_TITLE.test(value.value)
+	if (value.type === 'TemplateLiteral') {
+		const lead = value.quasis[0]?.value.cooked ?? ''
+		const first = value.expressions[0]
+		// A template that opens on a value reads as that value first.
+		if (String.isEmpty(lead) && Predicate.isNotUndefined(first)) return failureTitle(context, first)
+		return FAILURE_TITLE.test(lead)
+	}
+	if (value.type === 'BinaryExpression') return value.operator === '+' && failureTitle(context, value.left)
+	if (value.type === 'ConditionalExpression') {
+		return failureTitle(context, value.consequent) || failureTitle(context, value.alternate)
+	}
+	if (value.type === 'MemberExpression') {
+		return Option.exists(memberValue(context, value), found => failureTitle(context, found))
+	}
+	return false
+}
+
+// Whether a value is the error tone, spelled out or held in a const or a member; a tone chosen by state, such as a note's, is that state's notice, not a failed write.
+function errorTone(context: Context, node: ESTree.Node): boolean {
+	const value = resolveBinding(context, node)
+	if (value.type === 'Literal') return value.value === 'error'
+	if (value.type === 'MemberExpression') {
+		return Option.exists(memberValue(context, value), found => errorTone(context, found))
+	}
 	return false
 }
 
@@ -43,22 +85,22 @@ function feedbackCall(context: Context, node: ESTree.CallExpression, name: strin
 	)
 }
 
-// A Notice in the failure's tone with something to press is a failed write asking to be dismissed or retried; a read's failure says so without one.
-function actionableFailure(context: Context, node: ESTree.CallExpression) {
+// A primitive's options, where the call spells them out or names a const that holds them.
+function callOptions(context: Context, node: ESTree.CallExpression) {
 	const options = node.arguments[1]
-	if (Predicate.isUndefined(options) || options.type === 'SpreadElement') return false
+	if (Predicate.isUndefined(options) || options.type === 'SpreadElement') return Option.none()
 	const found = resolveBinding(context, options)
-	return (
-		found.type === 'ObjectExpression' &&
-		Array.contains(optionKeys(found), 'action') &&
-		Array.some(
-			found.properties,
-			property =>
-				property.type === 'Property' &&
-				Option.contains(propertyKey(property), 'tone') &&
-				property.value.type === 'Literal' &&
-				property.value.value === 'error'
-		)
+	return found.type === 'ObjectExpression' ? Option.some(found) : Option.none()
+}
+
+// Whether options carry a property under one of `keys` whose value passes `test`.
+function hasOption(options: ESTree.ObjectExpression, keys: readonly string[], test: (value: ESTree.Node) => boolean) {
+	return Array.some(
+		options.properties,
+		property =>
+			property.type === 'Property' &&
+			Array.some(keys, key => Option.contains(propertyKey(property), key)) &&
+			test(property.value)
 	)
 }
 
@@ -68,12 +110,31 @@ export const oneFailureSurface = defineRule({
 		if (Predicate.isUndefined(appSource(context.filename))) return {}
 		return {
 			AssignmentPattern: node => {
-				if (node.left.type === 'Identifier' && node.left.name === 'label' && failureTitle(node.right)) {
+				if (
+					node.left.type === 'Identifier' &&
+					Array.contains(TITLE_KEYS, node.left.name) &&
+					failureTitle(context, node.right)
+				) {
 					context.report({message: MESSAGE, node})
 				}
 			},
 			CallExpression: node => {
-				if (feedbackCall(context, node, 'Notice') && actionableFailure(context, node)) {
+				const options = callOptions(context, node)
+				// A Notice in the failure's tone with something to press is a failed write asking to be dismissed or retried; a read's failure says so without one.
+				const actionable = Option.exists(
+					options,
+					found =>
+						Array.contains(optionKeys(found), 'action') &&
+						hasOption(found, ['tone'], value => errorTone(context, value))
+				)
+				// A Dialog titled with a failure, under either name its options give a title.
+				const titled = Option.exists(options, found =>
+					hasOption(found, TITLE_KEYS, value => failureTitle(context, value))
+				)
+				if (
+					(feedbackCall(context, node, 'Notice') && actionable) ||
+					(feedbackCall(context, node, 'Dialog') && titled)
+				) {
 					context.report({message: MESSAGE, node})
 				}
 			},
@@ -92,7 +153,7 @@ export const oneFailureSurface = defineRule({
 					if (
 						property.type === 'Property' &&
 						Option.contains(propertyKey(property), 'label') &&
-						failureTitle(property.value)
+						failureTitle(context, property.value)
 					) {
 						context.report({message: MESSAGE, node: property})
 					}
@@ -107,7 +168,7 @@ export const oneFailureSurface = defineRule({
 					{
 						'apps/trips/src/workspace/web.ts': `import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
 import {failureToast} from '@deslop/components/web/components'
-import {Notice} from '@deslop/components/web/feedback'
+import {Empty, Notice} from '@deslop/components/web/feedback'
 
 export function failed(h: object, cause: string, dismiss: () => void) {
 	return failureToast(h, failureAlert({cause, dismiss, title: ACTION_FAILED}))
@@ -119,6 +180,10 @@ export function readFailed(h: object, text: string) {
 
 export function stale(h: object, text: string, retry: object) {
 	return Notice(h, {action: retry, text, tone: 'warning'})
+}
+
+export function unread(h: object, cause: string) {
+	return Empty(h, {cause, symbol: 'airplane', title: 'Couldn’t load legs'})
 }`,
 						'feedback.d.ts': DECLARATIONS
 					},
@@ -150,6 +215,33 @@ export function failed(h: object, problem: string, dismiss: object) {
 }`
 					},
 					{'apps/trips/src/workspace/web.ts': 'export const failed = {label: "Couldn\'t save the leg", open: true}'},
+					{
+						'apps/opm/src/bookshelf/web.ts': `import {Dialog} from '@deslop/components/web/feedback'
+
+const WORDS = {saveFailed: 'Couldn’t save the chapter'} as const
+
+export function failed(h: object, dismiss: () => void) {
+	return Dialog(h, {actions: {}, dismiss, label: 'Chapter', open: true, title: WORDS.saveFailed})
+}`,
+						'feedback.d.ts': DECLARATIONS
+					},
+					{
+						'apps/opm/src/bookshelf/web.ts': `const TITLE = 'Couldn’t ' + 'save'
+
+export function failure(chapter: string) {
+	return {label: \`\${TITLE} \${chapter}\`, open: true}
+}`
+					},
+					{
+						'apps/stash/src/home/web.ts': `import {Notice} from '@deslop/components/web/feedback'
+
+const ERROR = 'error'
+
+export function failed(h: object, problem: string, retry: object) {
+	return Notice(h, {action: retry, text: problem, tone: ERROR})
+}`,
+						'feedback.d.ts': DECLARATIONS
+					},
 					{
 						'apps/trips/src/workspace/web.ts': `export function asked(names: string) {
 	return {label: \`Couldn’t delete \${names}\`, open: true}

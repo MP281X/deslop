@@ -75,6 +75,13 @@
 	text-overflow: ellipsis;
 }
 
+/* A folded pane's bar with a search field keeps the title and the field whole: the subtitle, a summary the rows repeat, steps aside. */
+@container pane (width < 480px) {
+	.ui-head:has(> .ui-search) > .ui-subtitle {
+		display: none;
+	}
+}
+
 /* Whatever follows the spacer sits at the bar's end, where the primary action is last. */
 .ui-head > .ui-end {
 	flex: 1 0 0;

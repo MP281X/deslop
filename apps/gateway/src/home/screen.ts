@@ -382,3 +382,11 @@ export function homeOf(model: Model, now: DateTime.Utc, viewer: Option.Option<Si
 		stale: isSavedRead(model.account) ? savedNotice(model.account) : reads.stale
 	}
 }
+
+// The line above a section's title on both platforms: a stale read's notice, else the failed read the shell names; a sign-out problem is the account's alert, not this.
+export function paneNotice(screen: {
+	readonly home: {readonly stale: Option.Option<string>}
+	readonly problem: Option.Option<{readonly text: string}>
+}) {
+	return Option.getOrUndefined(Option.orElse(screen.home.stale, () => Option.map(screen.problem, Struct.get('text'))))
+}

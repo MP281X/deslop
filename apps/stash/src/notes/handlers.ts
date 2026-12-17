@@ -288,7 +288,7 @@ export const notesToolHandlers = notesTools.toLayer(
 				const rows = Array.map(yield* listing.items(Array.map(input.result.notes, Struct.get('id'))), note =>
 					libraryRow(note, now)
 				)
-				return yield* renderMcp(h => notesView(h, rows, input.result.query))
+				return yield* renderMcp(h => notesView(h, rows, input.result))
 			})
 		})
 	})

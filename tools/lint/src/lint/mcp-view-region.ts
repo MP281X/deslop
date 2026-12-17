@@ -14,6 +14,12 @@ const LOCAL = /^(?:\.{1,2}\/|#)/u
 // A module that draws a page's regions, or the mcp-app.ts that chooses one of them.
 const REGION = /(?:^|\/)(?:web|view|mcp-app)\.ts$/u
 
+// The web's primitives, which only their own package hands out.
+const PRIMITIVES = /^@deslop\/components\/web(?:\/|$)/u
+
+const RE_EXPORT =
+	"Import the web's primitives from @deslop/components where they are used; an app module never hands them on, so a view can't reach one through it."
+
 const MESSAGE =
 	"An mcp-app.ts only chooses which page region to show: call the page's own list or detail function, imported from the app's web module, with the page's screen model. Rows, wording, primitives and controls stay the page's."
 
@@ -47,6 +53,19 @@ function drawsPageRegion(context: Context, node: ESTree.CallExpression) {
 		region?.type === 'Identifier' &&
 		isImportBinding({context, node: region, source: LOCAL}) &&
 		isImportBinding({context, node: region, source: REGION})
+	)
+}
+
+// A name that stands for a web primitive: imported from its package by this module, under any name.
+function primitiveName(context: Context, node: ESTree.Node) {
+	if (node.type !== 'Identifier') return false
+	const name = node.name
+	return Array.some(
+		context.sourceCode.ast.body,
+		statement =>
+			statement.type === 'ImportDeclaration' &&
+			PRIMITIVES.test(statement.source.value) &&
+			Array.some(statement.specifiers, specifier => specifier.local.name === name)
 	)
 }
 
@@ -94,11 +113,31 @@ export const mcpViewRegion = defineRule({
 					context.report({message: MESSAGE, node})
 				}
 			},
+			// An app module hands a primitive on: `export {Table} from …`, `export * from …`, `export {Table}` or `export const Grid = Table`.
+			ExportAllDeclaration: node => {
+				if (PRIMITIVES.test(node.source.value)) context.report({message: RE_EXPORT, node})
+			},
+			ExportNamedDeclaration: node => {
+				if (Predicate.isNotNullish(node.source)) {
+					if (PRIMITIVES.test(node.source.value)) context.report({message: RE_EXPORT, node})
+					return
+				}
+				for (const specifier of node.specifiers) {
+					if (primitiveName(context, specifier.local)) context.report({message: RE_EXPORT, node: specifier})
+				}
+				if (node.declaration?.type !== 'VariableDeclaration') return
+				for (const declarator of node.declaration.declarations) {
+					if (Predicate.isNotNullish(declarator.init) && primitiveName(context, declarator.init)) {
+						context.report({message: RE_EXPORT, node: declarator})
+					}
+				}
+			},
 			ImportDeclaration: node => {
 				if (!own || node.importKind === 'type') return
 				if (!(
 					node.source.value === 'effect' ||
-					LOCAL.test(node.source.value) ||
+					// An app's own values reach a view only from a module that draws the page's regions.
+					(LOCAL.test(node.source.value) && REGION.test(node.source.value)) ||
 					(node.source.value === RUNTIME &&
 						Array.every(
 							node.specifiers,
@@ -180,6 +219,33 @@ declare module '@deslop/components/web/shell' {
 					}
 				],
 				rejected: [
+					{
+						'apps/stash/src/notes/primitives.ts': "export {Table} from '@deslop/components/web/table'",
+						'mcp-app.d.ts': `declare module '@deslop/components/web/table' {
+	export function Table(h: object, options: object): object
+}`
+					},
+					{
+						'apps/stash/src/notes/web.ts': `import {Table} from '@deslop/components/web/table'
+
+export const Grid = Table`,
+						'mcp-app.d.ts': `declare module '@deslop/components/web/table' {
+	export function Table(h: object, options: object): object
+}`
+					},
+					{
+						'apps/stash/src/notes/grid.ts': `export function grid(h: object, rows: readonly object[]) {
+	return [h, rows]
+}`,
+						'apps/stash/src/notes/mcp-app.ts': `import type {WebHost} from '@deslop/components/web/page'
+import {grid} from './grid.ts'
+export function notesView(h: WebHost, rows: readonly object[]) {
+	return grid(h, rows)
+}`,
+						'mcp-app.d.ts': `declare module '@deslop/components/web/page' {
+	export type WebHost = object
+}`
+					},
 					{
 						'apps/stash/src/notes/mcp-app.ts': `import {Table} from '@deslop/components/web/table'
 import type {WebHost} from '@deslop/components/web/page'

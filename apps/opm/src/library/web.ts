@@ -5,7 +5,7 @@ import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Chip, Mark, Picture} from '@deslop/components/web/status'
-import {Cell, Meta, RowTarget, Table, TableRow, Text} from '@deslop/components/web/table'
+import {Cell, Meta, RowTarget, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {OpmScreen} from '#app'
@@ -109,5 +109,23 @@ export function chapterTable(h: WebHost, screen: ChapterTableOptions) {
 		key: screen.series,
 		label: SERIES_NAMES[screen.series],
 		rows: Array.map(screen.chapters.rows, chapter => chapterRow(h, screen, chapter))
+	})
+}
+
+// Several series' chapters in one table, each under its series' name, so their columns line up; a series with none is left out, and with none at all the list's own line.
+export function shelvesTable(h: WebHost, shelves: readonly ChapterTableOptions[]) {
+	const listed = Array.filter(shelves, shelf => Array.isReadonlyArrayNonEmpty(shelf.chapters.rows))
+	if (Array.isReadonlyArrayEmpty(listed)) return Empty(h, {symbol: 'book.closed.fill', title: NO_CHAPTERS})
+	return Table(h, {
+		columns: [CHAPTER, STATUS, POSTED],
+		groups: Array.map(listed, shelf =>
+			TableGroup(h, {
+				key: shelf.series,
+				rows: Array.map(shelf.chapters.rows, chapter => chapterRow(h, shelf, chapter)),
+				title: SERIES_NAMES[shelf.series]
+			})
+		),
+		key: 'shelves',
+		label: 'Chapters'
 	})
 }

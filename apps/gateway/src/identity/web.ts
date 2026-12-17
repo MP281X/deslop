@@ -7,7 +7,7 @@ import type {PaneLeaf} from '@deslop/components/model'
 import {problemScreen} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {Toolbar} from '@deslop/components/web/controls'
-import {Dialog, Notice} from '@deslop/components/web/feedback'
+import {Dialog} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
 
@@ -16,7 +16,7 @@ import type {GatewayScreen} from '#app'
 import {MISSING_PAGE, accessProblem} from './screen.ts'
 
 import {replaceDialog} from '#ai-proxy/web.ts'
-import {SECTION_TITLES, paneId} from '#home/screen.ts'
+import {SECTION_TITLES, paneId, paneNotice} from '#home/screen.ts'
 import {back, detail, sectionTable, sidebar} from '#home/web.ts'
 import {askDialog} from '#people/web.ts'
 import {endingDialog} from '#sessions/web.ts'
@@ -58,7 +58,7 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 				title: SECTION_TITLES[screen.section]
 			},
 			name: 'Gateway',
-			notice: Option.getOrUndefined(screen.home.stale),
+			notice: paneNotice(screen),
 			retry: screen.retry,
 			sidebar: sidebar(screen)
 		}),
@@ -69,13 +69,10 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 				endingDialog(h, screen)
 			)
 		),
-		// A failed write first, else a sign-out the server did not confirm, as the iPhone's alerts; else a failed read as the page's notice, with nothing to acknowledge.
+		// A failed write first, else a sign-out the server did not confirm, as the iPhone's alerts; a failed read is the pane's notice.
 		...Option.toArray(
 			Option.match(screen.failure, {
-				onNone: () =>
-					Option.orElse(accountNotice(h, screen.accountSignOut), () =>
-						Option.map(screen.problem, found => Notice(h, {text: found.text, tone: 'error'}))
-					),
+				onNone: () => accountNotice(h, screen.accountSignOut),
 				onSome: found =>
 					Option.some(
 						failureToast(h, failureAlert({cause: found.cause, dismiss: screen.failureDismiss, title: found.title}))

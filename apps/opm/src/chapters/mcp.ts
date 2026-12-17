@@ -37,10 +37,11 @@ import {
 	Position
 } from './contract.ts'
 import type {ChapterEntry, ChapterKey, ProgressPoint} from './contract.ts'
-import {LATEST, latestView} from './mcp-app.ts'
+import {LATEST} from './mcp-app.ts'
 import {Chapters} from './server.ts'
 
 import {latestShelves} from '#library/screen.ts'
+import {shelvesTable} from '#library/web.ts'
 
 export class MarkInput extends Schema.Class<MarkInput, {readonly brand: unique symbol}>('opm/MarkInput')({
 	number: ChapterNumber,
@@ -147,7 +148,7 @@ export const latestToolHandlers = latestTools.toLayer(
 		return latestTools.of({
 			latest_chapters: () => Effect.map(latest, series => ({series})),
 			latest_chapters_view: input =>
-				Effect.flatMap(DateTime.now, now => renderMcp(h => latestView(h, latestShelves(input.result.series, now)))),
+				Effect.flatMap(DateTime.now, now => renderMcp(h => shelvesTable(h, latestShelves(input.result.series, now)))),
 			// A mark is written once, against the version it read; a commit from another reader in between is reported, not overwritten.
 			mark_chapter: Effect.fnUntraced(function* (input) {
 				const read = yield* snapshot
