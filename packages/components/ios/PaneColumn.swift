@@ -174,11 +174,13 @@ private final class TitleHold: ObservableObject {
   weak var list: UIScrollView? {
     didSet {
       if list !== oldValue {
+        width = list?.bounds.width ?? 0
         observe()
         pin()
       }
     }
   }
+  private var width: CGFloat = 0
   private var shown = false
   // A hold let go with the reader at the top, whatever place it restored.
   private var released = false
@@ -257,6 +259,15 @@ private final class TitleHold: ObservableObject {
     }
   }
 
+  // A fold moves a page to the other panel without remounting it, and the
+  // system lays it out again under a collapsed bar, so a page standing at its
+  // first line is held at its top again whenever its width changes.
+  func resized() {
+    guard let list, !(list is UICollectionView), list.bounds.width != width else { return }
+    width = list.bounds.width
+    pin()
+  }
+
   private func observe() {
     guard held, let list else {
       observation = nil
@@ -309,6 +320,7 @@ private struct ListFinder: UIViewRepresentable {
       let list = columnScrollView
       position?.attach(list)
       hold?.list = list
+      hold?.resized()
     }
   }
 
