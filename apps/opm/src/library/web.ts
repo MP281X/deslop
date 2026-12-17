@@ -16,7 +16,7 @@ import type {ChapterRow} from './screen.ts'
 import {SERIES_NAMES} from '#chapters/contract.ts'
 
 const CHAPTER = {label: 'Chapter', width: 'minmax(0, 1fr)'} satisfies ColumnOptions
-const STATUS = {label: 'Status', width: '112px'} satisfies ColumnOptions
+const STATUS = {label: 'Status', width: 'max-content'} satisfies ColumnOptions
 const POSTED = {end: true, label: 'Posted', optional: true, width: '112px'} satisfies ColumnOptions
 
 // The row's link says the chapter once, with its status, where the cover and ring only decorate.

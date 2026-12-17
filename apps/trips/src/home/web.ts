@@ -26,7 +26,7 @@ import type {Itinerary, Leg, LegState} from '#itinerary/screen.ts'
 const ROUTE = {label: 'Route', width: 'minmax(0, 1fr)'} satisfies ColumnOptions
 const TIME = {label: 'Time', width: '112px'} satisfies ColumnOptions
 const GATE = {label: 'Gate', optional: true, width: '104px'} satisfies ColumnOptions
-const STATUS = {label: 'Status', optional: true, width: '128px'} satisfies ColumnOptions
+const STATUS = {label: 'Status', optional: true, width: 'max-content'} satisfies ColumnOptions
 
 // Only a state with words is worth a chip: a coming leg on time stays unmarked.
 export function stateChip(h: WebHost, state: LegState) {

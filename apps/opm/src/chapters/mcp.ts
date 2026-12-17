@@ -48,7 +48,7 @@ import {Chapters} from './server.ts'
 import {CHAPTER_STATES, pageLine} from './shared.ts'
 
 const CHAPTER = {label: 'Chapter', width: 'minmax(0, 1fr)'} satisfies ColumnOptions
-const STATUS = {end: true, label: 'Status', width: '112px'} satisfies ColumnOptions
+const STATUS = {end: true, label: 'Status', width: 'max-content'} satisfies ColumnOptions
 
 // A chapter as the model and the page see it: no page or cover links, only where reading stands.
 export class ChapterRow extends Schema.Class<ChapterRow, {readonly brand: unique symbol}>('opm/ChapterRow')({
