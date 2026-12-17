@@ -173,14 +173,15 @@ async function receive(result) {
     out.innerHTML = await render(data)
     out.setAttribute('aria-busy', 'false')
   } catch (error) {
-    failed(error?.message || 'The tool returned an incomplete result.')
+    // A view call that failed says why; a result that will not parse or draw says the same fixed line, never a script's own error.
+    failed(error instanceof SyntaxError || error instanceof TypeError || !error?.message ? 'The tool returned an incomplete result.' : error.message)
   }
 }
 out.addEventListener('click', event => {
   const link = event.target.closest('a[href]')
   if (link && /^https?:/.test(link.href)) {
     event.preventDefault()
-    app.open(link.href)
+    app.open(link.href).catch(error => failed(error.message))
     return
   }
   const control = event.target.closest('[data-call]')
