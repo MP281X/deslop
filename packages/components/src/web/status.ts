@@ -1,5 +1,6 @@
-import {Number, Option, Predicate, Schema, String} from 'effect'
+import {Effect, Number, Option, Predicate, Schema, Stream, String} from 'effect'
 
+import {Mount} from 'effect/ui'
 import {Html, HtmlSubscription} from 'effect/ui/html'
 
 import {Icon} from './icon.ts'
@@ -114,6 +115,16 @@ export function Mark<M>(h: Html.H<M>, options: MarkTileOptions) {
 		)
 }
 
+// A person's picture that could not load steps aside, so their initial under it shows; one that failed before it was watched counts too.
+const ShowInitial = Mount.makeStream('ShowPersonInitial', {args: {}}, (node: unknown) => {
+	if (!(node instanceof HTMLImageElement)) throw new TypeError('A person’s picture needs an image element')
+	if (node.complete && node.naturalWidth === 0) node.setAttribute('hidden', '')
+	return Stream.fromEventListener(node, 'error').pipe(
+		Stream.tap(() => Effect.sync(() => node.setAttribute('hidden', ''))),
+		Stream.drain
+	)
+})
+
 // A person's mark: their picture in a circle over their initial, which shows where they have none, while it loads or when it fails.
 export function Avatar<M>(h: Html.H<M>, options: {readonly initial: string; readonly url: Option.Option<string>}) {
 	return h.span
@@ -122,7 +133,9 @@ export function Avatar<M>(h: Html.H<M>, options: {readonly initial: string; read
 		.children(
 			options.initial,
 			Option.getOrUndefined(
-				Option.map(options.url, url => h.img.key(url).attrs({alt: '', referrerpolicy: 'no-referrer', src: url}))
+				Option.map(options.url, url =>
+					h.img.key(url).onMount(ShowInitial({})).attrs({alt: '', referrerpolicy: 'no-referrer', src: url})
+				)
 			)
 		)
 }

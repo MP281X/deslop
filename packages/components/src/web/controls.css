@@ -495,6 +495,13 @@
 	overflow-wrap: anywhere;
 }
 
+/* An account with no session to end, such as a tailnet login, is the menu's only line. */
+.ui-menu-account:last-child {
+	margin-block-end: 0;
+	padding-block-end: 4px;
+	border-bottom: 0;
+}
+
 .ui-menu-item {
 	display: flex;
 	align-items: center;
