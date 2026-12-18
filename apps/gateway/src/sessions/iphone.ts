@@ -31,20 +31,20 @@ function endAction(screen: ListedScreen, session: BoardRow) {
 			{
 				destructive: true,
 				disabled: !screen.canEndSession,
-				label: END_WORDS.confirm,
+				label: END_WORDS.action,
 				spoken: session.endLabel,
 				symbol: END_SYMBOL
 			},
 			el => screen.askEndSession(el, 'buttonPress', session.id)
 		),
 		{
-			action: END_WORDS.confirm,
+			action: END_WORDS.action,
 			asked: Option.isSome(asked),
 			confirm: (el, event) => screen.endSession(el, event, session.id),
 			dismiss: screen.endingCancel,
 			symbol: END_SYMBOL,
 			...Option.getOrUndefined(Option.map(asked, found => ({message: found.description}))),
-			title: END_WORDS.title
+			title: Option.match(asked, {onNone: () => END_WORDS.action, onSome: found => found.title})
 		}
 	)
 }

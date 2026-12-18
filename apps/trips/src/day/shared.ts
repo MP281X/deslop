@@ -1,6 +1,7 @@
 import {Number, Array, DateTime, Duration, Function, Option, String, Struct, pipe} from 'effect'
 
 import {STATUS, clockIn, spanOf} from '@deslop/components/format'
+import {updatedAt} from '@deslop/components/verdict'
 
 import type {Glyph} from '#activities/contract.ts'
 import type {Flight, Mode} from '#flights/contract.ts'
@@ -165,7 +166,7 @@ function serviceStatus(flight: Flight, now: DateTime.Utc) {
 	if (Option.isSome(reported(flight, now))) return STATUS.live
 	return Option.match(flight.live, {
 		onNone: Function.constant('Scheduled'),
-		onSome: report => `Updated ${clockIn(report.checkedAt, flight.from.timeZone)}`
+		onSome: report => updatedAt(clockIn(report.checkedAt, flight.from.timeZone))
 	})
 }
 

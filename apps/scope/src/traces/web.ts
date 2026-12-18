@@ -3,6 +3,7 @@ import {Array, Duration, Effect, Function, MutableRef, Option, Predicate, Schema
 import {AsyncResult} from 'effect/reactivity'
 import {Mount} from 'effect/ui'
 
+import {READING} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import {sectionOf} from '@deslop/components/sections'
 import type {Tone} from '@deslop/components/tokens'
@@ -185,7 +186,7 @@ function attributes(
 	return [
 		Predicate.isNotUndefined(cause) &&
 			Notice(h, {text: Array.join(Array.getSomes([cause.error, cause.detail]), ' · '), tone: 'error'}).key('cause'),
-		AsyncResult.isInitial(page.result) && Meta(h, 'Loading details…').key('loading').attr('role', 'status'),
+		AsyncResult.isInitial(page.result) && Meta(h, READING).key('loading').attr('role', 'status'),
 		missing && Meta(h, TRACE_WORDS.spanMissing).key('missing').attr('role', 'status'),
 		Facts(h, 'fields', [
 			{label: 'Start', value: `+${milliseconds(Duration.toMillis(span.offsetMs))}`},

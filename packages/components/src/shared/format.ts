@@ -327,6 +327,9 @@ export function couldNotLoad(noun: string) {
 	return `Couldn’t load ${noun}`
 }
 
+// A value on its way inside a row already drawn, such as a fact whose read is pending, on every surface; a list still to come draws its rows' shapes instead.
+export const READING = 'Reading…'
+
 // Why a read is not there yet while its live connection opens again, on every surface.
 export const RECONNECTING = 'Reconnecting…'
 

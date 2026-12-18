@@ -2,13 +2,14 @@ import {Array, DateTime, Duration, HashSet, Option, Schema, String, pipe} from '
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {confirmTitle} from '@deslop/components/components'
 import {agoOf, dayOf, inZone} from '@deslop/components/format'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 import {ListedSession, SlotRequests} from '@deslop/runtime/shared/identity'
 
 import {GatewayReadFailure, readValue} from '#reads'
 
-import {browserOf, deviceOf} from './shared.ts'
+import {END_WORDS, browserOf, deviceOf} from './shared.ts'
 
 export type SessionsRead = typeof SessionsRead.Type
 export const SessionsRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(ListedSession)})
@@ -86,7 +87,8 @@ export function endingOf(ending: Option.Option<SessionId>, sessions: SessionsRea
 				],
 				' · '
 			),
-			id: session.id
+			id: session.id,
+			title: confirmTitle(END_WORDS.action, `${browserOf(session.browser)} session`)
 		}))
 	)
 }

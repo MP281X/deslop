@@ -17,8 +17,9 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {confirmTitle} from '@deslop/components/components'
 import {RECONNECTING, STATUS, ageOf} from '@deslop/components/format'
-import {Control} from '@deslop/components/model'
+import {Control, accountLabel} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {savedNotice, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError, UserId} from '@deslop/runtime/shared/auth'
@@ -188,7 +189,7 @@ export function questionOf(people: PeopleRead, asking: Option.Option<Asking>, an
 				act: asked.act,
 				confirm: QUESTIONS[asked.act].confirm,
 				id: person.id,
-				label: `${QUESTIONS[asked.act].confirm} @${person.name}?`,
+				label: confirmTitle(QUESTIONS[asked.act].confirm, accountLabel(person.name)),
 				note: QUESTIONS[asked.act].note
 			}))
 		)

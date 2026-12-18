@@ -38,6 +38,11 @@ export function deleteItem(id: string, options: {disabled: boolean}) {
 	})
 }
 
+// The question before a destructive action, worded alike on every surface: the action's own word, then what it acts on, such as “Delete FR 206?” or “Remove @ada?”. The dialog's button repeats the word.
+export function confirmTitle(action: string, subject: string) {
+	return `${action} ${subject}?`
+}
+
 // The turns of a list read a page at a time, worded and drawn alike on the web and the iPhone.
 export const PAGE_TURNS = {
 	next: {label: 'Next page', symbol: 'chevron.right'},

@@ -2,7 +2,7 @@ import {Array, Cause, DateTime, Function, HashSet, Number, Option, Record, Schem
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {inZone} from '@deslop/components/format'
+import {RECONNECTING} from '@deslop/components/format'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
 
 import {FlightsError, tripNumberOf} from './contract.ts'
@@ -67,13 +67,9 @@ export function changedNumbers(before: FlightList, after: FlightList, marked: re
 export function notCurrent(read: ReturnType<typeof shownBoard>, overdue: Option.Option<string> = Option.none()) {
 	if (read.settling) return undefined
 	if (!read.local && !read.stale) return Option.getOrUndefined(overdue)
-	const reason =
-		read.failureReason ?? (read.local ? 'Showing saved trips while reconnecting.' : 'Connection lost. Reconnecting…')
-	const summary = Option.match(read.updatedAt, {
-		onNone: () => reason,
-		onSome: at => `${reason} Last updated ${inZone(at, 'day')} at ${inZone(at, 'minute')}.`
-	})
-	return Option.match(overdue, {onNone: () => summary, onSome: detail => `${summary} ${detail}`})
+	// The header line already says when the board was last current.
+	const reason = read.failureReason ?? (read.local ? 'Showing saved trips while reconnecting.' : RECONNECTING)
+	return Option.match(overdue, {onNone: () => reason, onSome: detail => `${reason} ${detail}`})
 }
 
 // The saved board shows at once in place of a live one not yet read, through a pending sign-in, a stall and an outage, but never after a refusal; the reads layer withholds the copy once credentials change or the account is blocked. It takes no writes, and it says it is saved only once the live read failed, the server is out of reach or the first moments passed.

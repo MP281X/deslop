@@ -12,7 +12,8 @@ import {
 	noneOf,
 	noneWithin,
 	rangeLabel,
-	windowOf
+	windowOf,
+	READING
 } from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
@@ -142,10 +143,7 @@ function activityOf(board: Board, session: BoardRow, model: Model) {
 	}
 	return {
 		chart: false,
-		label:
-			AsyncResult.isInitial(model.requests) && !isSavedRead(model.account)
-				? 'Loading activity…'
-				: 'Activity unavailable'
+		label: AsyncResult.isInitial(model.requests) && !isSavedRead(model.account) ? READING : 'Activity unavailable'
 	}
 }
 

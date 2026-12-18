@@ -213,7 +213,7 @@ it('retains the selected workload through a transport outage and clears the noti
 	const route = DeployRoute.Home({search: {app: Option.some(second)}})
 	const active = selectHistory(empty, route, current, {implicitDetailVisible: false})
 	const lost = selectHistory(active, route, outage, {implicitDetailVisible: false})
-	assert.deepStrictEqual(inventoryStatus(lost.inventory), Option.some('Reconnecting to Deploy…'))
+	assert.deepStrictEqual(inventoryStatus(lost.inventory), Option.some('Reconnecting…'))
 	assert.deepStrictEqual(lost.effectiveApp, Option.some(secondKey))
 	assert.lengthOf(rowsOf(lost.inventory), 1)
 	const resumed = selectHistory(lost, route, inventory([first, second], {failed: false}), {implicitDetailVisible: true})

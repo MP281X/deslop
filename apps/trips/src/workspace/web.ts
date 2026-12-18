@@ -1,6 +1,6 @@
 import {Function, Option, pipe} from 'effect'
 
-import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
+import {ACTION_FAILED, confirmTitle, failureAlert} from '@deslop/components/components'
 import {sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
@@ -48,7 +48,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 						],
 						body: [],
 						dismiss: screen.dismiss,
-						label: `Delete ${dialog.name}?`,
+						label: confirmTitle('Delete', dialog.name),
 						open: true,
 						pending: false,
 						text: deleteImpact(dialog.name)
