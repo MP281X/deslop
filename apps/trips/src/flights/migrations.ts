@@ -248,5 +248,12 @@ export const migrations = {
 		yield* (yield* SqlClient.SqlClient)`CREATE TABLE import_receipts (
 			id TEXT PRIMARY KEY, owner TEXT NOT NULL, fingerprint TEXT NOT NULL, result TEXT NOT NULL
 		) STRICT, WITHOUT ROWID`
+	}),
+	// A train goes straight from where it is boarded to where it is left, so the calls between that train tracking kept in each report go.
+	'0014_no_stops': Effect.gen(function* () {
+		yield* (yield* SqlClient.SqlClient)`
+			UPDATE flights SET live = json_remove(live, '$.stops')
+			WHERE live IS NOT NULL AND json_type(live, '$.stops') IS NOT NULL
+		`
 	})
 }

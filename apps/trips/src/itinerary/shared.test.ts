@@ -99,7 +99,6 @@ function tracking(fields: Partial<FlightTracking>) {
 			previousGate: Option.none(),
 			providerId: Option.none(),
 			state: 'scheduled',
-			stops: Option.none(),
 			takeoffActual: Option.none(),
 			...fields
 		})
@@ -154,7 +153,10 @@ it.effect(
 		assert.isFalse(Array.some(alertsOf(gate, expired, {flights: all}), alert => alert.category === 'gate'))
 		const list = itinerary(all, expired, [])
 		const leg = list.sections[0]?.legs[0]
-		assert.deepStrictEqual(leg?.gate, Option.some({changed: false, label: 'Gate', value: 'E38'}))
+		assert.deepStrictEqual(
+			leg?.gate,
+			Option.some({changed: false, label: 'Gate', previous: Option.none(), value: 'E38'})
+		)
 		assert.strictEqual(
 			Option.getOrUndefined(list.notice),
 			`Live updates overdue. ${leg?.number} last checked ${inZone(at('08:14'), 'day')} at ${inZone(at('08:14'), 'minute')}.`

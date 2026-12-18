@@ -1,25 +1,27 @@
-import {Array, Function, Number, Option, pipe} from 'effect'
+import {Function, Option, pipe} from 'effect'
 
 import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
-import {countFormat} from '@deslop/components/format'
+import {sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
-import {Button} from '@deslop/components/web/controls'
+import {Button, SearchInput} from '@deslop/components/web/controls'
 import {Dialog as Modal} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
-import {Screen, Shell, navSections} from '@deslop/components/web/shell'
+import {SEARCH_OR_JUMP, Screen, Shell, navSections} from '@deslop/components/web/shell'
+import {Mark} from '@deslop/components/web/status'
 
 import type {TripsScreen} from '#app'
 
 import {Dialog} from './screen.ts'
 
-import {SECTIONS} from '#home/screen.ts'
+import {SECTIONS, TRIPS_WORDS} from '#home/screen.ts'
 import {directory} from '#home/web.ts'
 import {TripsRoute, home} from '#itinerary/contract.ts'
+import {deleteImpact} from '#pass/screen.ts'
 import {detail} from '#pass/web.ts'
 
-// Trips' one screen: the trips beside the open day, its timeline and ticket together. Bookings arrive by sharing them, so there is no Add.
+// Trips' one screen: the next train and every trip, and beside them the day a train opens, its timeline and tickets together. Bookings arrive by sharing them, so there is no Add.
 export function TripsPage(h: WebHost, screen: TripsScreen) {
 	const ui = webComponents<never>()
 	return Option.match(shellProblem(h, ui, screen), {
@@ -48,7 +50,8 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 						dismiss: screen.dismiss,
 						label: `Delete ${dialog.name}?`,
 						open: true,
-						pending: false
+						pending: false,
+						text: deleteImpact(dialog.name)
 					})
 				})
 			)
@@ -68,9 +71,9 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 					app: 'trips',
 					back: Option.map(screen.selection.id, () => ({
 						href: TripsRoute.print(home),
-						label: 'Trips',
+						label: sectionOf(SECTIONS, screen.section).label,
 						press: screen.showList,
-						symbol: 'list.bullet'
+						symbol: sectionOf(SECTIONS, screen.section).symbol
 					})),
 					beside: Option.isSome(screen.board),
 					detail: detail(h, screen),
@@ -81,23 +84,23 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 								onNone: Function.constUndefined,
 								onSome: flights => directory(h, flights, screen)
 							}),
+						lead: Mark(h, {symbol: sectionOf(SECTIONS, screen.section).symbol}),
 						read: screen.listRead,
-						title: screen.pastOpen ? 'Past' : 'Upcoming'
+						subtitle: screen.headLine,
+						title: sectionOf(SECTIONS, screen.section).label
 					},
 					name: 'Trips',
 					notice: screen.notice,
 					retry: screen.reload,
+					// The same search the iPhone's bar sends: every train, upcoming and past, by its stations or number.
+					search: screen
+						.searchInput(SearchInput(h, {label: TRIPS_WORDS.search, placeholder: SEARCH_OR_JUMP}), 'input')
+						.attr('name', 'search')
+						.value(screen.query),
 					sections: navSections(SECTIONS, {
-						current: screen.pastOpen ? 'past' : 'upcoming',
+						current: screen.section,
 						href: () => TripsRoute.print(home),
-						line: tab => ({
-							figure: Option.map(screen.itinerary, flights =>
-								countFormat.format(
-									Number.sumAll(Array.map(tab === 'past' ? flights.past : flights.upcoming, day => day.legs.length))
-								)
-							),
-							summary: Option.none()
-						}),
+						line: screen.sectionLine,
 						press: tab => (el, event) => screen.tripsTab(el, event, () => Option.some(tab))
 					})
 				}),

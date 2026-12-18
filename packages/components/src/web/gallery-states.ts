@@ -944,7 +944,8 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 			data: [
 				{label: 'empty', view: quantity(h, 0, capacityFigure(0), {label: 'Disk'})},
 				{label: 'over', view: quantity(h, 1.4, capacityFigure(1433), {label: 'Disk', tone: 'error'})},
-				{label: 'ring', view: row(h, meter(h, 0.25, {ring: true}), meter(h, 0.9, {ring: true, tone: 'error'}))}
+				{label: 'ring', view: row(h, meter(h, 0.25, {ring: true}), meter(h, 0.9, {ring: true, tone: 'error'}))},
+				{label: 'span', view: meter(h, 0.4, {label: '3 h 21 min to go', span: true})}
 			],
 			label: 'Meter · Quantity',
 			none: 'Not interactive.',
@@ -1294,7 +1295,28 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 					)
 				},
 				{label: 'long', view: Readout(h, {context: SENTENCE, unit: 'requests', value: '1,204,312,009'})},
-				{label: 'failed', view: Readouts(h, 'failed', [{label: 'Errors', tone: 'error', value: '12'}])}
+				{label: 'failed', view: Readouts(h, 'failed', [{label: 'Errors', tone: 'error', value: '12'}])},
+				{
+					label: 'moved',
+					view: Readouts(h, 'moved', [
+						{label: 'Departs', note: 'Udine', value: '06:16'},
+						{label: 'Arrives', note: 'Milano Centrale', tone: 'warning', value: '10:17', was: '10:16'}
+					])
+				},
+				{
+					label: 'stacked in a block',
+					view: Block(h, {key: 'stacked', stack: true}).children(
+						Readouts(h, 'stacked-times', [
+							{label: 'Departs', note: 'Udine', value: '06:16'},
+							{label: 'Arrives', note: 'Milano Centrale', value: '10:17'}
+						]),
+						meter(h, 0.4, {label: '3 h 21 min to go', span: true, tone: 'ink'}),
+						Readouts(h, 'stacked-places', [
+							{label: 'Platform', value: '6'},
+							{label: 'Seat', value: '7B'}
+						])
+					)
+				}
 			],
 			label: 'Readout · Readouts',
 			none: 'Not interactive.',

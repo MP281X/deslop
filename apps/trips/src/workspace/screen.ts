@@ -29,10 +29,11 @@ import {
 import {Board, DocumentId, FlightId, ReadBoard} from '#flights/contract.ts'
 import {QueuedShare, SettledShares, ShareId, changedNumbers, shownBoard} from '#flights/screen.ts'
 import {titleOf} from '#flights/shared.ts'
+import {TripsTab} from '#home/screen.ts'
 import {
 	LocalBoard,
 	TripsRoute,
-	legRoute,
+	dayRoute,
 	flightDisappeared,
 	hasFlight,
 	home,
@@ -79,8 +80,6 @@ export const Model = Schema.Struct({
 	error: Schema.OptionFromUndefinedOr(Schema.String),
 	// Ticket currently being opened, so the sidebar/toolbar shows in-flight state.
 	openingDocument: Schema.OptionFromUndefinedOr(DocumentId),
-	// Explicit Past trips disclosure state; None collapses when upcoming trips exist and opens when only past trips exist. Preserved across folds.
-	pastOpen: Schema.OptionFromUndefinedOr(Schema.Boolean),
 	// What the bottom search narrows the legs to, across upcoming and past trips.
 	query: Schema.String,
 	// Whether the latest attempt to reach the server got an answer.
@@ -91,6 +90,8 @@ export const Model = Schema.Struct({
 	route: TripsRoute,
 	// The tickets this device holds, so trips show which open with no connection.
 	savedDocuments: Schema.Array(DocumentId),
+	// The section shown, upcoming until the person picks Past; the clock never switches it. Preserved across folds.
+	section: TripsTab,
 	// The bookings shared from other apps that the server has not taken yet.
 	shares: Schema.Array(QueuedShare),
 	// The first moments after launch passed, so a saved board says it is saved even while the server still answers.
@@ -119,7 +120,7 @@ export const Message = UiSchema.TaggedEnum({
 	OpenDocument: {id: DocumentId},
 	OpenUrl: {url: Schema.String},
 	OpenedDelete: {id: FlightId},
-	// The iPhone opens a leg on its page, which lists its tickets; a ticket opens only when chosen there.
+	// A train's row opens its travel day, which lists its tickets; a ticket opens only when chosen there.
 	OpenedLeg: {id: FlightId},
 	Reachable: {reachable: Schema.Boolean},
 	Reopened: {copy: Schema.OptionFromUndefinedOr(LocalBoard)},
@@ -132,7 +133,7 @@ export const Message = UiSchema.TaggedEnum({
 	Select: {document: Schema.Option(DocumentId), id: FlightId},
 	Shares: {settled: SettledShares},
 	ShowList: {},
-	TogglePast: {open: Schema.Boolean},
+	ShowSection: {section: TripsTab},
 	Waited: {}
 })
 
@@ -223,9 +224,9 @@ export const update = {
 			dialog: Option.none(),
 			document: Option.none(),
 			openingDocument: Option.none(),
-			pastOpen: Option.none(),
 			removing: [],
-			renumbered: []
+			renumbered: [],
+			section: 'upcoming' as const
 		})
 	},
 	Back: $ => $.run(Command.asNoop(CloseTrip.make({}))),
@@ -267,7 +268,7 @@ export const update = {
 	// Back from the document to its leg; one the Live Activity opened leaves its link too.
 	ClosedTicket: $ => {
 		const closed = $.evolve({document: Option.none()})
-		if (!TripsRoute.isAnyOf(['Day', 'Leg'])($.model.route) || Option.isNone($.model.route.search.ticket)) return closed
+		if (!TripsRoute.isAnyOf(['Day'])($.model.route) || Option.isNone($.model.route.search.ticket)) return closed
 		return closed.run(Command.asNoop(Router.patchSearch(TripsRoute, $.model.route, {ticket: Option.none()})))
 	},
 	// The leg leaves the board as the delete is confirmed; an open leg closes with it.
@@ -353,9 +354,9 @@ export const update = {
 	},
 	OpenedLeg: ($, message) => {
 		const page = $.evolve({document: Option.none()})
-		return TripsRoute.isAnyOf(['Leg'])($.model.route) && Option.contains(targetOf($.model.route), message.id)
+		return Option.contains(targetOf($.model.route), message.id)
 			? page
-			: page.run(navigateTo($.model.route, legRoute(message.id)))
+			: page.run(navigateTo($.model.route, dayRoute(message.id)))
 	},
 	Reachable: ($, message) => $.evolve({reachable: message.reachable}),
 	Reopened: ($, message) => $.evolve({copy: message.copy, copyReady: true}),
@@ -387,10 +388,9 @@ export const update = {
 	Searched: ($, message) => $.evolve({query: message.query}),
 	Select: ($, message) => {
 		const selected = $.evolve({document: message.document})
-		const step =
-			TripsRoute.isAnyOf(['Leg'])($.model.route) && Option.contains(targetOf($.model.route), message.id)
-				? selected
-				: selected.run(navigateTo($.model.route, legRoute(message.id)))
+		const step = Option.contains(targetOf($.model.route), message.id)
+			? selected
+			: selected.run(navigateTo($.model.route, dayRoute(message.id)))
 		const read = shownWithout($.model)
 		return pipe(
 			read.snapshot,
@@ -432,6 +432,6 @@ export const update = {
 	},
 	// The web breadcrumb always opens the trips list.
 	ShowList: $ => $.run(navigation.issue('back', $.model.route, home)),
-	TogglePast: ($, message) => $.evolve({pastOpen: Option.some(message.open)}),
+	ShowSection: ($, message) => $.evolve({section: message.section}),
 	Waited: $ => $.evolve({waited: true})
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>

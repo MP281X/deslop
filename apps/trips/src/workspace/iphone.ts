@@ -9,6 +9,7 @@ import {sectionsOf, splitPane} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
+import {sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 
 import type {TripsScreen} from '#app'
@@ -20,7 +21,7 @@ import {home} from '#home/iphone.ts'
 import {SECTIONS, TRIPS_WORDS} from '#home/screen.ts'
 import {detail} from '#pass/iphone.ts'
 
-// Trips' one screen: the legs beside the one open, shared bookings that need a look above them, and over them a failure when one asks to be read.
+// Trips' one screen: the next train and every trip, shared bookings that need a look above them, the day a train opens beside them, and over them a failure when one asks to be read.
 export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 	return NativeTheme(host, theme => {
 		const ui = nativeComponents<never>(theme.scheme)
@@ -50,19 +51,31 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 									// A shared booking that needs a look keeps the list, even before any trip.
 									Option.filter(flights => flights.count > 0 || Array.isReadonlyArrayNonEmpty(screen.shares.answered)),
 									Option.match({
-										onNone: () => unavailable<never>(system, {...TRIPS_WORDS.noTrips, symbol: 'suitcase'}),
+										onNone: () =>
+											unavailable<never>(system, {
+												...TRIPS_WORDS.noTrips,
+												symbol: sectionOf(SECTIONS, screen.section).symbol
+											}),
 										onSome: flights => home(screen, theme, flights, layout)
 									})
 								),
 							notice: screen.notice,
 							place: screen.listPlace,
 							read: screen.listRead,
-							title: screen.pastOpen ? 'Past' : 'Upcoming'
+							subtitle: screen.headLine,
+							subtitled: true,
+							title: sectionOf(SECTIONS, screen.section).label
 						},
 						presentation: overlay(host, system, {sheet}) ?? accountAlert<never>(system, screen.accountSignOut),
 						retry: screen.reload,
-						search: {input: screen.searchInput, prompt: 'Route, city or service', query: screen.query},
-						sections: sectionsOf(SECTIONS, {choose: screen.tripsTab, selected: screen.pastOpen ? 'past' : 'upcoming'}),
+						search: {input: screen.searchInput, prompt: TRIPS_WORDS.search, query: screen.query},
+						sections: sectionsOf(SECTIONS, {
+							choose: screen.tripsTab,
+							line: screen.sectionLine,
+							selected: screen.section
+						}),
+						// The list fills the window until a train is chosen, so its day never stands blank beside it.
+						single: Option.isNone(screen.selection.id),
 						writes: screen.writes
 					})
 				)

@@ -208,7 +208,7 @@ mountPage(TripsRoute, root =>
 		Layer.provideMerge(
 			layerTrips,
 			Layer.merge(
-				layerWebShell('trips', {signIn: 'manual', snapshots: ['/', '/day/', '/leg/']}),
+				layerWebShell('trips', {signIn: 'manual', snapshots: ['/', '/day/']}),
 				Layer.merge(
 					layerActions,
 					Layer.effectDiscard(Effect.ignore(scan, {log: 'Warn', message: 'Could not read offline tickets'}))

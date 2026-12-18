@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option} from 'effect'
+import {Array, Function, Number, Option, String} from 'effect'
 
 import {Icon} from '@deslop/components/web'
 import {Button, IconButton, LinkButton, SegmentButton, Segmented} from '@deslop/components/web/controls'
@@ -21,7 +21,7 @@ import {OPENING_TICKET, Preview} from './view.ts'
 import {TRIPS_WORDS, ticketNote} from '#home/screen.ts'
 import type {TripDocument} from '#itinerary/screen.ts'
 
-// Several tickets for the open leg are a choice in the block's label, each by its short name so the row fits a folded pane; one shows as it is. One that can't open offline can't be chosen.
+// Several tickets for the open day are a choice in the block's label, each by its short name so the row fits a folded pane; one shows as it is. One that can't open offline can't be chosen.
 function chooser(h: WebHost, screen: TripsScreen) {
 	if (screen.tickets.length < 2) return undefined
 	return Segmented(h, 'Tickets').children(
@@ -73,28 +73,48 @@ function ticketView(h: WebHost, screen: TripsScreen, ticket: TripDocument) {
 	})
 }
 
-// The open leg's ticket under its timeline: a Wallet pass to add, or the PDF or picture itself.
+// The open day's tickets under its timeline: a row of each, which opens it in place, a Wallet pass to add or the PDF or picture itself, and closes again.
 export function ticketBlock(h: WebHost, screen: TripsScreen) {
 	if (Array.isReadonlyArrayEmpty(screen.tickets)) return false
+	const label = screen.tickets.length > 1 ? 'Tickets' : 'Ticket'
 	const zoomable = Option.exists(
 		screen.ticket,
 		doc => doc.mime !== 'application/vnd.apple.pkpass' && Preview.is('Ready')(screen.preview.result)
 	)
 	const zoomed = Preview.is('Ready')(screen.preview.result) && screen.preview.result.zoomed
-	// Several tickets name themselves in the chooser, which takes the label's place, leaving whether the chosen one opens offline, in the iPhone's words.
-	const several = screen.tickets.length > 1
+	if (!screen.ticketChosen) {
+		return Block(h, {key: 'ticket', label}).children(
+			BlockLabel(h, {count: screen.tickets.length > 1 ? screen.tickets.length : undefined, label}),
+			Wrap(h).children(
+				Array.map(screen.tickets, doc => {
+					const button = Button(h, {
+						disabled: (screen.local && !doc.saved) || Option.contains(screen.openingDocument, doc.id)
+					})
+						.key(doc.id)
+						.attr('title', Option.getOrUndefined(ticketNote(screen, doc)))
+					return (
+						doc.mime === 'application/vnd.apple.pkpass'
+							? screen.openDocument(button, 'click', doc.id)
+							: screen.legAction(button, 'click', () => Option.some(`ticket:${doc.id}`))
+					).children(Icon(h, doc.symbol, 14), doc.label)
+				})
+			)
+		)
+	}
 	const note = Option.flatMap(screen.ticket, doc => ticketNote(screen, doc))
-	const saved = Option.match(note, {onNone: Function.constant('Ticket'), onSome: found => `Ticket · ${found}`})
-	return Block(h, {flush: true, key: 'ticket', label: 'Ticket'}).children(
+	return Block(h, {flush: true, key: 'ticket', label}).children(
 		BlockLabel(h, {
-			label: several ? Option.getOrUndefined(note) : saved,
+			label: Option.match(note, {onNone: Function.constant(label), onSome: found => `${label} · ${found}`}),
 			trailing: Wrap(h).children(
 				chooser(h, screen),
 				zoomable &&
 					screen.preview.zoom(
 						IconButton(h, {label: zoomed ? 'Fit ticket' : 'Zoom ticket', pressed: zoomed, symbol: 'magnifyingglass'}),
 						'click'
-					)
+					),
+				screen.legAction(IconButton(h, {label: `Close ${String.toLowerCase(label)}`, symbol: 'xmark'}), 'click', () =>
+					Option.some('page')
+				)
 			)
 		}),
 		Option.match(screen.ticket, {

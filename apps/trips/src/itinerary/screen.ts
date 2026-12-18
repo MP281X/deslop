@@ -6,7 +6,7 @@ import type {State} from '@deslop/components/tokens'
 
 import {bookedPlaces, postMove, stationChange} from './shared.ts'
 
-import {boardOf, comingOf, flightIndex, journeyOf, openedDay, pastOf} from '#connections/shared.ts'
+import {comingOf, flightIndex, journeyOf, openedDay, pastOf} from '#connections/shared.ts'
 import {MODE_GLYPHS} from '#day/shared.ts'
 import type {DocumentId, Flight, FlightDocument, FlightId, FlightList, FlightPhase, Mode} from '#flights/contract.ts'
 import {
@@ -20,9 +20,11 @@ import {
 	mapsLink,
 	moved,
 	postOf,
+	reported,
+	routeOf,
 	titleOf
 } from '#flights/shared.ts'
-import {boardsAt, changeOf, legIndexOf, stepOf} from '#journey/shared.ts'
+import {boardsAt, changeOf, delayOf, landingDelayOf, legIndexOf, stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 
 const DOCUMENT_KINDS = {
@@ -34,6 +36,8 @@ const DOCUMENT_KINDS = {
 export type Leg = ReturnType<typeof legOf>
 export type TripDay = ReturnType<typeof daySection>
 export type TripDocument = {
+	// The leg it was shared for, so a day of several legs opens each one's own.
+	readonly flightId: FlightId
 	readonly id: DocumentId
 	readonly label: string
 	readonly mime: FlightDocument['mime']
@@ -68,7 +72,7 @@ function activePhaseWords(mode: Mode, phase: FlightPhase) {
 		if (phase === 'taxiing') return 'Taxiing'
 		return 'In the air'
 	}
-	return mode === 'train' ? 'On the train' : 'On the bus'
+	return 'On board'
 }
 
 function legStatus(mode: Mode, phase: FlightPhase, options: {readonly stale: boolean}) {
@@ -77,6 +81,23 @@ function legStatus(mode: Mode, phase: FlightPhase, options: {readonly stale: boo
 	if (phase === 'landed') return {state: 'inactive', text: ''} satisfies LegState
 	if (options.stale || phase === 'gate') return {state: 'progress', text: ''} satisfies LegState
 	return {state: 'progress', text: activePhaseWords(mode, phase)} satisfies LegState
+}
+
+export const ON_TIME = 'On time'
+
+// How late a leg runs, in the words every surface uses: `12 min late`, or `On time` while its report says so.
+export function lateWords(minutes: number) {
+	return minutes >= 1 ? `${spanOf(Duration.minutes(minutes))} late` : ON_TIME
+}
+
+// The minutes a leg runs late while its report is fresh, on a live or a saved board alike: its departure until it leaves, then its arrival; nothing for a leg that will not run or whose report went quiet.
+function lateOf(flight: Flight, phase: FlightPhase, now: DateTime.Utc) {
+	if (phase === 'cancelled' || phase === 'diverted' || Option.isNone(reported(flight, now))) {
+		return Option.none<number>()
+	}
+	return Option.some(
+		phase === 'airborne' || phase === 'taxiing' || phase === 'landed' ? landingDelayOf(flight) : delayOf(flight)
+	)
 }
 
 export type UpdateOptions = {readonly current?: boolean; readonly renumbered?: readonly FlightId[]}
@@ -92,12 +113,16 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOp
 	const gate = pipe(
 		flight.mode === 'bus' ? step.gate.current : step.gate.lastKnown,
 		Option.filter(() => going),
-		Option.map(value => ({
-			changed: Option.exists(flight.live, live => Option.exists(live.previousGate, old => old !== value)),
-			label: postOf(flight),
-			value
-		}))
+		Option.map(value => {
+			const previous = pipe(
+				flight.live,
+				Option.flatMap(Struct.get('previousGate')),
+				Option.filter(old => old !== value)
+			)
+			return {changed: Option.isSome(previous), label: postOf(flight), previous, value}
+		})
 	)
+	const late = lateOf(flight, step.phase, now)
 	const overdue = pipe(
 		step.gate.checkedAt,
 		Option.filter(() => going && step.gate.stale),
@@ -160,7 +185,13 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOp
 			Option.filter(() => flight.mode === 'train' && state.state !== 'error')
 		),
 		arrives,
+		arrivesAt: arrivalOf(flight),
 		arrivesChanged: !cancelled && moved(flight.arrives, arrivalOf(flight)),
+		// The booked arrival, struck beside the late one where it moved.
+		arrivesWas: Option.liftPredicate(
+			clockIn(flight.arrives, flight.to.timeZone),
+			() => !cancelled && moved(flight.arrives, arrivalOf(flight))
+		),
 		boarding: pipe(
 			flight.boardingAt,
 			Option.filter(() => step.phase === 'gate' && flight.mode === 'flight'),
@@ -169,7 +200,12 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOp
 		boardingChanged: Option.exists(flight.boardingAt, booked => moved(booked, boardsAt(flight))),
 		carriage,
 		departs,
+		departsAt: departureOf(flight),
 		departsChanged: !cancelled && moved(flight.departs, departureOf(flight)),
+		departsWas: Option.liftPredicate(
+			clockIn(flight.departs, flight.from.timeZone),
+			() => !cancelled && moved(flight.departs, departureOf(flight))
+		),
 		duration,
 		from: flight.from.name,
 		fromMapUrl: mapsLink(flight.from, 'place'),
@@ -177,11 +213,18 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOp
 		gate,
 		id: flight.id,
 		inFlight: step.phase === 'airborne' || step.phase === 'taxiing',
+		late,
+		lateText: Option.map(late, lateWords),
+		mode: flight.mode,
 		number,
 		numberChanged: !cancelled && Array.contains(options.renumbered ?? [], flight.id),
 		onward,
 		overdue,
 		past: step.phase === 'landed',
+		// Where it is boarded, as a train's platform or a flight's gate.
+		post: postOf(flight),
+		// Its cities, short enough for a folded row; the stations' names where both ends share a city.
+		route: routeOf(flight),
 		seat,
 		state,
 		symbol: MODE_GLYPHS[flight.mode],
@@ -227,11 +270,13 @@ function daySection(day: Journey, now: DateTime.Utc, options: UpdateOptions & {r
 	const sameCity = cityOf(first.from) === cityOf(last.to)
 	const destination = sameCity ? last.to.name : cityOf(last.to)
 	const title = dayWords(first, now)
+	const date = inZone(DateTime.makeZonedUnsafe(start, {timeZone: first.from.timeZone}), 'weekday')
 	const badge = options.coming ? sidebarBadge(legs) : Option.none<LegState>()
 	return {
 		active: activeFlight.id,
 		badge,
 		coming: options.coming,
+		date,
 		destination,
 		duration: spanOf(DateTime.distance(start, arrivalOf(last))),
 		id: first.id,
@@ -253,18 +298,25 @@ function daySection(day: Journey, now: DateTime.Utc, options: UpdateOptions & {r
 	}
 }
 
-// A file can be linked to more than one leg. Only a link to this leg makes it a choice.
-function legDocuments(documents: readonly FlightDocument[], flight: Flight, saved: readonly DocumentId[]) {
+// A file can be linked to more than one leg. Only a link to this leg makes it a choice; on a day of several legs each names its train.
+function legDocuments(
+	documents: readonly FlightDocument[],
+	flight: Flight,
+	saved: readonly DocumentId[],
+	options: {readonly named: boolean}
+) {
 	const tickets = Array.filter(documents, doc => doc.flightId === flight.id)
 	if (Array.isReadonlyArrayEmpty(tickets)) return []
 	const kept = HashSet.fromIterable(saved)
 	const pass = flight.mode === 'flight' && Array.some(flight.travellers, Struct.get('boardingPass'))
+	const prefix = options.named ? `${titleOf(flight)} · ` : ''
 	return Array.map(tickets, (doc, index) => {
 		const meta = DOCUMENT_KINDS[doc.mime]
 		const label = pass && doc.mime !== 'application/vnd.apple.pkpass' ? 'Boarding pass' : meta.label
 		return {
+			flightId: flight.id,
 			id: doc.id,
-			label: tickets.length === 1 ? label : `${meta.label} ${Number.increment(index)}`,
+			label: `${prefix}${tickets.length === 1 ? label : `${meta.label} ${Number.increment(index)}`}`,
 			mime: doc.mime,
 			saved: HashSet.has(kept, doc.id),
 			symbol: meta.symbol
@@ -279,11 +331,7 @@ export function itinerary(
 	flights: FlightList,
 	now: DateTime.Utc,
 	documents: readonly FlightDocument[],
-	options: UpdateOptions & {
-		readonly followDay?: boolean
-		readonly saved?: readonly DocumentId[]
-		readonly target?: Option.Option<FlightId>
-	} = {}
+	options: UpdateOptions & {readonly saved?: readonly DocumentId[]; readonly target?: Option.Option<FlightId>} = {}
 ) {
 	const coming = comingOf(flights, now)
 	const comingJourneys = pipe(
@@ -301,11 +349,8 @@ export function itinerary(
 	const upcoming = Array.map(comingJourneys, day => daySection(day, now, {...options, coming: true}))
 	const past = Array.map(pastJourneys, day => daySection(day, now, {...options, coming: false}))
 	const sections = [...upcoming, ...past]
-	const requested = pipe(
-		options.target ?? Option.none<FlightId>(),
-		Option.orElse(() => Option.map(boardOf(flights, now), Struct.get('id'))),
-		Option.orElse(() => Option.map(Array.head(sections), Struct.get('active')))
-	)
+	// Only a chosen train opens its day: the clock never picks one under the person.
+	const requested = options.target ?? Option.none<FlightId>()
 	const selected = pipe(
 		requested,
 		Option.flatMap(id => openedDay(flights, id)),
@@ -324,22 +369,26 @@ export function itinerary(
 		)
 	)
 
-	// A Live Activity links to its journey's stable first leg. Only a
-	// deliberate leg selection should pin a ticket through a connection.
-	const focus = options.followDay === true ? Option.map(selected, Struct.get('active')) : requested
 	const overdue = Array.flatMap(upcoming, day => Array.getSomes(Array.map(day.legs, Struct.get('overdue'))))
 	const notice = Option.liftPredicate(`Live updates overdue. ${Array.join(overdue, '. ')}.`, () =>
 		Array.isReadonlyArrayNonEmpty(overdue)
 	)
+	// Every ticket of the open day, its legs in order.
+	const dayDocuments: readonly TripDocument[] = Option.match(selected, {
+		onNone: Array.empty<TripDocument>,
+		onSome: day => {
+			const shared = HashSet.fromIterable(Array.map(documents, Struct.get('flightId')))
+			const ticketed = Array.filter(day.journey, flight => HashSet.has(shared, flight.id))
+			return Array.flatMap(day.journey, flight =>
+				legDocuments(documents, flight, options.saved ?? [], {named: ticketed.length > 1})
+			)
+		}
+	})
 	return {
 		coming: coming.length,
 		count: HashSet.size(active) + pastFlights.length,
-		documents: pipe(
-			focus,
-			Option.flatMap(id => HashMap.get(flightIndex(flights).byId, id)),
-			Option.match({onNone: () => [], onSome: flight => legDocuments(documents, flight, options.saved ?? [])})
-		),
-		focus,
+		documents: dayDocuments,
+		focus: requested,
 		notice,
 		past,
 		sections,

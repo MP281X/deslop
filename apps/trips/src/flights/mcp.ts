@@ -12,9 +12,10 @@ import {Flights} from './server.ts'
 import {arrived, cancelledOf, departureOf, gateAt, postOf, routeOf} from './shared.ts'
 
 import {comingOf, feederOf} from '#connections/shared.ts'
-import {upcomingDays} from '#home/web.ts'
+import {nextTrainOf} from '#home/screen.ts'
+import {upcomingPage} from '#home/web.ts'
 import {itinerary} from '#itinerary/screen.ts'
-import {changeWords, troubleOf} from '#itinerary/shared.ts'
+import {changeWords, postMove, troubleOf} from '#itinerary/shared.ts'
 import {delayOf, landingDelayOf} from '#journey/shared.ts'
 
 // The model reads at most this many changed legs; the page lists every coming one.
@@ -43,7 +44,8 @@ export const Summary = Schema.Struct({
 })
 
 const showItinerary = Tool.make('show_itinerary', {
-	description: 'Next departure and up to eight changed legs. Its view shows the next travel day’s legs.',
+	description:
+		'Next departure and up to eight changed trains. Its view shows the next train’s platform, coach, seat and delay, then every later train.',
 	failure: FlightsError,
 	parameters: Tool.EmptyParams,
 	success: Summary
@@ -78,7 +80,7 @@ export function legsOf(flights: FlightList, now: DateTime.Utc) {
 					() => !cancelledOf(flight) && landing >= 15 && delay < 5
 				),
 				Option.flatMap(gate.previous, previous =>
-					Option.map(gate.current, current => `${postOf(flight)} moved from ${previous} to ${current}`)
+					Option.map(gate.current, current => postMove(postOf(flight), previous, current))
 				),
 				pipe(
 					feederOf(flight, flights),
@@ -117,9 +119,11 @@ export const itineraryToolHandlers = itineraryTools.toLayer(
 	Effect.map(Flights, flights =>
 		itineraryTools.of({
 			show_itinerary: () => flights.list.pipe(Effect.zipWith(DateTime.now, legsOf), Effect.map(summaryOf)),
+			// The home's upcoming page as it reads: the next train's card, then the later trains' rows, read-only.
 			show_itinerary_view: Effect.fnUntraced(function* () {
-				const board = itinerary(yield* flights.list, yield* DateTime.now, [])
-				return yield* renderMcp(h => upcomingDays(h, board))
+				const now = yield* DateTime.now
+				const board = itinerary(yield* flights.list, now, [])
+				return yield* renderMcp(h => upcomingPage(h, board, nextTrainOf(board, now), {current: Option.none()}))
 			})
 		})
 	)

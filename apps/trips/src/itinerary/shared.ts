@@ -26,7 +26,7 @@ export type ListProblem = {reason: string; status: ProblemStatus}
 // The change from one flight to the next in words: "1h 15m to change", tight with what it was booked as.
 export function changeWords(feeder: Flight, flight: Flight) {
 	return Option.match(changeOf(feeder, flight), {
-		onNone: () => ({label: 'Connection at risk', tight: true, was: Option.some('Inbound flight diverted')}),
+		onNone: () => ({label: 'Connection at risk', tight: true, was: Option.some(`Inbound ${feeder.mode} diverted`)}),
 		onSome: change => ({
 			label: Duration.isLessThanOrEqualTo(change.now, Duration.zero)
 				? 'Connection at risk'
