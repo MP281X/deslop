@@ -19,34 +19,34 @@ import {Empty, Notice} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import type {PaneOptions} from '@deslop/components/web/shell'
-import {Chip, Mark, Picture} from '@deslop/components/web/status'
+import {Mark, Picture} from '@deslop/components/web/status'
 import {Cell, Matched, Meta, RowTarget, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
 import type {Target} from '@deslop/components/web/table'
 
 import type {StashScreen} from '#app'
-import {StashRoute} from '#reads'
+import {StashRoute, queryParam} from '#reads'
 
 import {OFFLINE_SUMMARY} from './screen.ts'
 
-import {PAGES} from '#home/shared.ts'
+import {SECTIONS} from '#home/shared.ts'
 import type {TagName} from '#notes/contract.ts'
 import {
-	ALREADY_SAVED,
+	NOTE,
+	NOTES,
+	NOTE_GONE,
 	NOTE_WORDS,
 	READING,
 	READ_AGAIN,
 	SAVED_COPY,
-	SAVE_GONE,
-	openOn,
-	type libraryRow
+	TAGS,
+	filterBy,
+	openOn
 } from '#notes/screen.ts'
+import type {libraryRow} from '#notes/screen.ts'
 import {inlineRuns, markdownBlocks} from '#notes/shared.ts'
-import {COLUMNS, image, noteMark, sourceLogo, tagHref} from '#notes/web.ts'
-import {ADDED_RULES} from '#rules/shared.ts'
+import {COLUMNS, TRACKS, image, noteMark, sourceLogo, tagHref} from '#notes/web.ts'
 
-export const TRACKS = [COLUMNS.name, COLUMNS.state, COLUMNS.saved]
-
-// What a save says of itself beyond its words: still being read or a read that failed.
+// What a note says of itself beyond its words: still being read or a read that failed.
 function indicatorOf(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
 	return Array.contains(screen.waiting, note.id) ? READING : note.indicator
 }
@@ -56,85 +56,59 @@ function canRetry(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
 	return note.indicator?.state === 'error' && !Array.contains(screen.waiting, note.id) && screen.canCapture
 }
 
-// The save's own page beside the list, opened in place by a plain click.
-export function opens(
-	screen: StashScreen,
-	note: Pick<ReturnType<typeof libraryRow>, 'id'>,
-	tag: Option.Option<TagName> = Option.none()
-) {
+// The note's own page beside the list, opened in place by a plain click.
+export function opens(screen: StashScreen, note: Pick<ReturnType<typeof libraryRow>, 'id'>) {
 	return {
-		href: StashRoute.Article.href({
-			params: {id: note.id},
-			search: Option.isNone(tag) ? screen.source : {...screen.source, tag}
-		}),
-		open: link =>
-			Option.match(tag, {
-				onNone: () => screen.openArticle(link, ROW_OPEN, note.id),
-				onSome: from => screen.openSource(link, ROW_OPEN, note.id, from)
-			})
+		href: StashRoute.Article.href({params: {id: note.id}, search: {q: queryParam(screen.searchText)}}),
+		open: link => screen.openArticle(link, ROW_OPEN, note.id)
 	} satisfies Target<never>
 }
 
-// On the page a save's picture and the link that opens it beside the list, each with what a search found marked.
-function linkedName(
-	h: WebHost,
-	screen: StashScreen,
-	note: ReturnType<typeof libraryRow>,
-	options: {readonly label: string; readonly tag: Option.Option<TagName>}
-) {
-	// A search's results mark what it found in each save's title and byline.
-	const found = Option.isNone(options.tag) && Option.isSome(screen.home.results)
-	return [
-		noteMark(h, screen, note),
-		RowTarget(h, opens(screen, note, options.tag), {
-			current: Option.exists(screen.article, shown => shown.note.id === note.id),
-			label: note.title
-		}).children(found ? Matched(h, screen.matchText(note.title)) : note.title),
-		Meta(
-			h,
-			options.label,
-			Option.liftPredicate(screen.matchText(options.label), () => found)
-		)
-	]
-}
-
-// A save's row: its picture or source, its title, who posted it or why its read failed, then its state with Read again, and the day it was saved. On the page the row opens the save beside the list; an MCP view passes the row alone and draws it read-only, its source as its mark.
+// A note's row: its picture or source, its title opening it beside the list, its line with its state word first, and when it was saved; in what needs a look, Read again in that place. An MCP view passes the row alone and draws it read-only, its source as its mark.
 export function entry(
 	h: WebHost,
 	note: ReturnType<typeof libraryRow>,
-	options: {readonly screen?: StashScreen; readonly tag?: Option.Option<TagName>} = {}
+	options: {readonly look?: boolean; readonly screen?: StashScreen} = {}
 ) {
-	const indicator = Predicate.isUndefined(options.screen) ? note.indicator : indicatorOf(options.screen, note)
-	const byline = String.isNonEmpty(note.byline) ? note.byline : note.mark.label
-	const label =
-		note.status === 'failed'
-			? note.line
-			: pipe([byline, note.pictureCount], Array.filter(String.isNonEmpty), Array.join(' · '))
-	return TableRow(h, {
-		busy: Predicate.isNotUndefined(options.screen) && Array.contains(options.screen.waiting, note.id),
-		key: note.id
-	}).children(
+	if (Predicate.isUndefined(options.screen)) {
+		return TableRow(h, {key: note.id}).children(
+			Cell(h, COLUMNS.name, {name: true}).children(
+				sourceLogo(h, note),
+				Text(h, {text: note.title}),
+				Meta(h, note.line)
+			),
+			Cell(h, COLUMNS.figure).children(Text(h, {text: note.figure}))
+		)
+	}
+	// A search's results mark what it found in each note's title and line.
+	const found = Option.isSome(options.screen.home.results)
+	return TableRow(h, {busy: Array.contains(options.screen.waiting, note.id), key: note.id}).children(
 		Cell(h, COLUMNS.name, {name: true}).children(
-			Predicate.isUndefined(options.screen)
-				? [sourceLogo(h, note), Text(h, {text: note.title}), Meta(h, label)]
-				: linkedName(h, options.screen, note, {label, tag: options.tag ?? Option.none()})
+			noteMark(h, options.screen, note),
+			RowTarget(h, opens(options.screen, note), {
+				current: Option.exists(options.screen.article, shown => shown.note.id === note.id),
+				label: note.title
+			}).children(found ? Matched(h, options.screen.matchText(note.title)) : note.title),
+			Meta(
+				h,
+				note.line,
+				Option.liftPredicate(options.screen.matchText(note.line), () => found)
+			)
 		),
-		Cell(h, COLUMNS.state).children(
-			Predicate.isNotUndefined(indicator) && Chip(h, {label: indicator.label, tone: indicator.state}),
-			Predicate.isNotUndefined(options.screen) &&
-				canRetry(options.screen, note) &&
-				options.screen.retryNote(
-					IconButton(h, {label: NOTE_WORDS.readAgain(note.title), symbol: 'arrow.clockwise'}),
-					'click',
-					note.id
-				)
-		),
-		Cell(h, COLUMNS.saved).children(note.day)
+		Cell(h, COLUMNS.figure).children(
+			options.look === true && canRetry(options.screen, note)
+				? options.screen.retryNote(
+						IconButton(h, {label: NOTE_WORDS.readAgain(note.title), symbol: 'arrow.clockwise'}),
+						'click',
+						note.id
+					)
+				: Text(h, {text: note.figure})
+		)
 	)
 }
 
-// Every save, newest first, in the list's one table.
-export function saves(
+// Notes, newest first, in one table; some of more say how many of how many.
+export function notesTable(
 	h: WebHost,
 	notes: readonly ReturnType<typeof libraryRow>[],
 	options: {readonly key?: string; readonly screen?: StashScreen; readonly total?: number}
@@ -145,17 +119,17 @@ export function saves(
 	const total = options.total ?? notes.length
 	return Table(h, {
 		columns: TRACKS,
-		key: options.key ?? 'saves',
-		label: PAGES.saves,
-		// Some of more saves: grouped as the search's results group them, saying how many of how many.
+		headless: true,
+		key: options.key ?? 'notes',
+		label: NOTES,
 		...(total > notes.length
 			? {
 					groups: [
 						TableGroup(h, {
-							key: 'saves',
+							key: 'notes',
 							rows,
-							title: PAGES.saves,
-							trailing: `${countFormat.format(notes.length)} of ${countOf(total, 'save', 'saves')}`
+							title: NOTES,
+							trailing: `${countFormat.format(notes.length)} of ${countOf(total, 'note', 'notes')}`
 						})
 					]
 				}
@@ -214,7 +188,7 @@ function block(
 		.children(inline(h, screen, content.text, note))
 }
 
-// Why the open save needs a look, with Read again where it can help: a failed read, one still running, or an update of a kept copy.
+// Why the open note needs a look, with Read again where it can help: a failed read, one still running, or an update of a kept copy.
 function problem(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryRow>) {
 	const indicator = indicatorOf(screen, note)
 	if (Predicate.isUndefined(indicator)) return false
@@ -231,58 +205,26 @@ function problem(h: WebHost, screen: StashScreen, note: ReturnType<typeof librar
 	}).key('problem')
 }
 
-// The rules the open save added, each where it stands on its tag's page; a row opens that page.
-function addedRows(
-	h: WebHost,
-	screen: StashScreen,
-	rules: NonNullable<Option.Option.Value<StashScreen['article']>>['rules']
-) {
-	return (
-		Array.isReadonlyArrayNonEmpty(rules) &&
-		Block(h, {flush: true, key: 'rules', label: ADDED_RULES}).children(
-			BlockLabel(h, {count: rules.length, label: ADDED_RULES}),
-			Table(h, {
-				columns: [COLUMNS.name, COLUMNS.place],
-				headless: true,
-				key: 'rules',
-				label: ADDED_RULES,
-				rows: Array.map(rules, rule =>
-					TableRow(h, {key: rule.key}).children(
-						Cell(h, COLUMNS.name, {name: true}).children(
-							Mark(h, {symbol: 'list.bullet'}),
-							RowTarget(
-								h,
-								{href: tagHref(screen, rule.tag), open: link => screen.openTag(link, ROW_OPEN, rule.tag)},
-								{label: `${rule.rule}, ${rule.tag}, rule ${rule.place}`}
-							).children(rule.rule),
-							Meta(h, rule.tag)
-						),
-						Cell(h, COLUMNS.place).children(rule.place)
-					)
-				)
-			})
-		)
-	)
-}
-
-// The open save's tags, each a row that opens the tag's rules beside the list.
+// The open note's tags, each a row that filters the notes by it.
 function tagRows(h: WebHost, screen: StashScreen, tags: readonly TagName[]) {
 	return (
 		Array.isReadonlyArrayNonEmpty(tags) &&
-		Block(h, {flush: true, key: 'tags', label: 'Tags'}).children(
-			BlockLabel(h, {count: tags.length, label: 'Tags'}),
+		Block(h, {flush: true, key: 'tags', label: TAGS}).children(
+			BlockLabel(h, {count: tags.length, label: TAGS}),
 			Table(h, {
 				columns: [COLUMNS.name],
 				headless: true,
 				key: 'tags',
-				label: 'Tags',
+				label: TAGS,
 				rows: Array.map(tags, tag =>
 					TableRow(h, {key: tag}).children(
 						Cell(h, COLUMNS.name, {name: true}).children(
 							Mark(h, {symbol: 'tag'}),
-							RowTarget(h, {href: tagHref(screen, tag), open: link => screen.openTag(link, ROW_OPEN, tag)}).children(
-								tag
-							)
+							RowTarget(
+								h,
+								{href: tagHref(screen, tag), open: link => screen.applyTag(link, ROW_OPEN, tag)},
+								{label: filterBy(tag)}
+							).children(`#${tag}`)
 						)
 					)
 				)
@@ -291,16 +233,16 @@ function tagRows(h: WebHost, screen: StashScreen, tags: readonly TagName[]) {
 	)
 }
 
-// The open save: where it is from and when it was saved in the bar, with Open and Delete at its end; then why it needs a look, its picture, title, the post's own words, and its tags.
+// The open note: where it is from and when it was saved under it, Open and Delete at the bar's end, the same place as on the iPhone; then why it needs a look, its picture, its gist and its full text in one scroll, and its tags.
 export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 	return Option.match(screen.article, {
-		// A save that is gone says so; one a search leaves out leaves the detail empty, as the list is.
+		// A note that is gone says so; one a search leaves out leaves no detail, as the list says.
 		onNone: () => ({
 			content: screen.articleMissing
-				? () => Empty(h, {cause: SAVE_GONE, symbol: 'doc.text', title: NOT_FOUND})
+				? () => Empty(h, {cause: NOTE_GONE, symbol: SECTIONS[0].symbol, title: NOT_FOUND})
 				: Function.constUndefined,
 			read: screen.articleRead,
-			title: ''
+			title: NOTE
 		}),
 		onSome: found => {
 			const note = found.note
@@ -309,19 +251,18 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 			)
 			return {
 				content: () => [
-					found.duplicate && Notice(h, {text: ALREADY_SAVED}).key('duplicate'),
 					problem(h, screen, note),
 					Block(h, {key: `story:${note.id}`}).children(
 						found.summaryOnly && BlockLabel(h, {label: OFFLINE_SUMMARY}),
 						Prose(h).children(
+							ProseText(h, 'title').key('title').children(note.title),
 							image(h, screen, note, note.title),
-							ProseText(h, 'title').children(note.title),
-							String.isNonEmpty(note.description) && ProseText(h, 'paragraph').children(note.description),
+							String.isNonEmpty(found.gist) && ProseText(h, 'paragraph').key('gist').children(found.gist),
+							String.isNonEmpty(found.gist) && Array.isReadonlyArrayNonEmpty(body) && ProseRule(h).key('gist-rule'),
 							body
 						)
 					),
-					tagRows(h, screen, found.tags),
-					addedRows(h, screen, found.rules)
+					tagRows(h, screen, found.tags)
 				],
 				controls: Toolbar(h, {
 					actions: [
@@ -349,8 +290,14 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 				}),
 				lead: noteMark(h, screen, note),
 				read: screen.articleRead,
-				subtitle: found.saved,
-				title: String.isNonEmpty(note.byline) ? `${note.mark.label} · ${note.byline}` : note.mark.label
+				subtitle: pipe(
+					[note.mark.label, note.byline, found.saved],
+					Array.filter(String.isNonEmpty),
+					Array.dedupe,
+					Array.join(' · ')
+				),
+				// The pane is titled as it is from its first frame, whatever note it shows; the note's own title leads its text, whole.
+				title: NOTE
 			}
 		}
 	})

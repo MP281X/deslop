@@ -7,7 +7,7 @@ import {Dns, NetAddress} from 'effect/net'
 import {fitPictures, fitText, hasVideo, longestSide, publicUrl, webUrl} from './content.ts'
 import type {PublicUrl} from './content.ts'
 import {Picture} from './contract.ts'
-import {Query, captureUrl} from './shared.ts'
+import {Query, captureUrl, fromSource} from './shared.ts'
 
 it('maps every share of the same post to one canonical link', () => {
 	assert.deepStrictEqual(
@@ -44,9 +44,27 @@ it('maps every share of the same post to one canonical link', () => {
 it('reads a query the way the index spells its words', () => {
 	assert.deepStrictEqual(
 		Query.parse('#Cooking 図書館 C++ c# ガラス !'),
-		Query.make({tags: ['cooking'], terms: ['図 書 館', 'cplusplus', 'csharp', 'ガ ラ ス']})
+		Query.make({sources: [], tags: ['cooking'], terms: ['図 書 館', 'cplusplus', 'csharp', 'ガ ラ ス']})
 	)
 	assert.deepStrictEqual(Query.parse(String.normalize('NFD')('ガラス')), Query.parse('ガラス'))
+})
+
+it('reads a from: word as where a note comes from, by its kind or a whole part of its site', () => {
+	assert.deepStrictEqual(
+		Query.parse('From:TikTok bread'),
+		Query.make({sources: ['tiktok'], tags: [], terms: ['bread']})
+	)
+	assert.isFalse(Query.isBlank(Query.parse('from:x')))
+	assert.isTrue(Query.isBlank(Query.parse('from:')))
+	assert.deepStrictEqual(
+		Array.map(['x', 'twitter', 'youtube', 'tube', 'website'], word =>
+			fromSource(word, 'https://twitter.com/lena/status/1')
+		),
+		[true, true, false, false, false]
+	)
+	assert.isTrue(fromSource('youtube', 'https://www.youtube.com/watch?v=abc'))
+	assert.isTrue(fromSource('website', 'https://example.com/read'))
+	assert.isFalse(fromSource('example', 'not a link'))
 })
 
 it('cuts a long text to the budget and leaves a short one whole', () => {

@@ -5,8 +5,6 @@ import {
 	Context,
 	DateTime,
 	Effect,
-	Equal,
-	Function,
 	Layer,
 	Option,
 	Order,
@@ -30,9 +28,8 @@ import {deviceView} from '@deslop/runtime/client/snapshot'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
-import {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {NoteId, NotesError, NotesRpcs, NoteItem, Page, RuleChange, TagItem, TagName} from '#notes/contract.ts'
+import {NoteId, NotesError, NotesRpcs, NoteItem} from '#notes/contract.ts'
 import {CaptureOffer, DroppedItem} from '#notes/shared.ts'
 
 export type SearchQuery = typeof SearchQuery.Type
@@ -41,22 +38,9 @@ export const SearchQuery = Schema.OptionFromOptional(Schema.NonEmptyString)
 
 export type StashRoute = typeof StashRoute.Type
 export const StashRoute = Route.union({
-	Article: Route.make('/saves/:id', {
-		params: {id: NoteId},
-		search: {q: SearchQuery, range: Schema.OptionFromOptional(TimeFrame), tag: Schema.OptionFromOptional(TagName)}
-	}),
-	Home: Route.make('/', {
-		search: {
-			q: SearchQuery,
-			range: Schema.OptionFromOptional(TimeFrame),
-			view: Schema.OptionFromOptional(Schema.Literal('tags'))
-		}
-	}),
-	NotFound: Route.make('/*'),
-	Tag: Route.make('/tags/:tag', {
-		params: {tag: TagName},
-		search: {q: SearchQuery, range: Schema.OptionFromOptional(TimeFrame)}
-	})
+	Article: Route.make('/notes/:id', {params: {id: NoteId}, search: {q: SearchQuery}}),
+	Home: Route.make('/', {search: {q: SearchQuery}}),
+	NotFound: Route.make('/*')
 })
 
 // The search a route carries, none on a page that has no list.
@@ -69,26 +53,8 @@ export function queryParam(text: string) {
 	return Option.liftPredicate(String.trim(text), String.isNonEmpty)
 }
 
-export function rangeOf(route: StashRoute): TimeFrame {
-	return StashRoute.match(route, {
-		Article: found => Option.getOrElse(found.search.range, Function.constant('7d' as const)),
-		Home: found => Option.getOrElse(found.search.range, Function.constant('7d' as const)),
-		NotFound: Function.constant('7d' as const),
-		Tag: found => Option.getOrElse(found.search.range, Function.constant('7d' as const))
-	})
-}
-
 export function articleOf(route: StashRoute) {
 	return StashRoute.isAnyOf(['Article'])(route) ? Option.some(route.params.id) : Option.none<NoteId>()
-}
-
-export function tagOf(route: StashRoute) {
-	return StashRoute.match(route, {
-		Article: Function.constant(Option.none<TagName>()),
-		Home: Function.constant(Option.none<TagName>()),
-		NotFound: Function.constant(Option.none<TagName>()),
-		Tag: found => Option.some(found.params.tag)
-	})
 }
 
 // A save the share extension queued, named by the file it waits in.
@@ -113,71 +79,28 @@ const newestFirst = listReducer(
 	Order.String
 )
 
-// The tag a detail opens on without one chosen: the one the feed changed last, else the newest note's first.
-export function newestTag(feed: readonly RuleChange[], notes: readonly NoteItem[]) {
-	return Array.match(feed, {
-		onEmpty: () =>
-			pipe(
-				notes,
-				Array.findFirst(note => Array.isReadonlyArrayNonEmpty(note.tags)),
-				Option.flatMap(note => Array.head(note.tags))
-			),
-		onNonEmpty: changes =>
-			Option.some(
-				Array.max(
-					changes,
-					Order.mapInput(DateTime.Order, change => change.createdAt)
-				).tag
-			)
-	})
-}
-
 export class SavedArticle extends Schema.Class<SavedArticle, {readonly brand: unique symbol}>('stash/SavedArticle')({
 	body: Schema.String,
 	id: NoteId
 }) {}
 
-// The one just read first, then the ones read before that still exist, at most twenty.
-function retained<A>(
-	fresh: Option.Option<A>,
-	previous: readonly A[],
-	options: {readonly exists: (item: A) => boolean; readonly key: (item: A) => string}
-) {
-	return pipe(
-		Option.toArray(fresh),
-		Array.appendAll(previous),
-		Array.dedupeWith((one, other) => options.key(one) === options.key(other)),
-		Array.filter(options.exists),
-		Array.take(20)
-	)
-}
-
-// What this device shows offline: the list, the tags, the feed, and the articles and pages read last, newest first.
+// What this device shows offline: the list, and the articles read last, newest first.
 export class SavedStash extends Schema.Class<SavedStash, {readonly brand: unique symbol}>('stash/SavedStash')({
 	articles: Schema.Array(SavedArticle),
-	feed: Schema.OptionFromOptionalKey(Schema.Array(RuleChange.json)),
-	notes: Schema.Array(NoteItem.json),
-	pages: Schema.Array(Schema.toCodecJson(Page)),
-	tags: Schema.Array(TagItem)
+	notes: Schema.Array(NoteItem.json)
 }) {
-	// The copy to save from what is read now and what the last copy kept: a feed or detail still loading keeps the last one, and a deleted save or tag lets go of its body or page. Bound the bodies so that the list and tags have room.
+	// The copy to save from what is read now and what the last copy kept: a detail still loading keeps the last one, and a deleted note lets go of its body. Bound the bodies so that the list has room.
 	static keep(
-		current: {
-			readonly article: Option.Option<SavedArticle>
-			readonly feed: SavedStash['feed']
-			readonly notes: SavedStash['notes']
-			readonly page: Option.Option<Page>
-			readonly tags: SavedStash['tags']
-		},
+		current: {readonly article: Option.Option<SavedArticle>; readonly notes: SavedStash['notes']},
 		previous: Option.Option<SavedStash>
 	) {
-		const articles = retained(
-			current.article,
-			Option.match(previous, {onNone: Array.empty, onSome: Struct.get('articles')}),
-			{
-				exists: saved => Array.some(current.notes, note => note.id === saved.id && note.status === 'ready'),
-				key: Struct.get('id')
-			}
+		// The one just read first, then the ones read before that still exist, at most twenty.
+		const articles = pipe(
+			Option.toArray(current.article),
+			Array.appendAll(Option.match(previous, {onNone: Array.empty<SavedArticle>, onSome: Struct.get('articles')})),
+			Array.dedupeWith((one, other) => one.id === other.id),
+			Array.filter(saved => Array.some(current.notes, note => note.id === saved.id && note.status === 'ready')),
+			Array.take(20)
 		)
 		return SavedStash.make({
 			articles: Array.getSomes(
@@ -189,13 +112,7 @@ export class SavedStash extends Schema.Class<SavedStash, {readonly brand: unique
 					)
 				})[1]
 			),
-			feed: Option.orElse(current.feed, () => Option.flatMap(previous, Struct.get('feed'))),
-			notes: current.notes,
-			pages: retained(current.page, Option.match(previous, {onNone: Array.empty, onSome: Struct.get('pages')}), {
-				exists: saved => Array.some(current.tags, tag => tag.name === saved.tag),
-				key: Struct.get('tag')
-			}),
-			tags: current.tags
+			notes: current.notes
 		})
 	}
 
@@ -206,10 +123,6 @@ export class SavedStash extends Schema.Class<SavedStash, {readonly brand: unique
 				Array.findFirst(found => found.id === id),
 				Option.map(Struct.get('body'))
 			)
-	}
-
-	static page(tag: TagName) {
-		return (copy: SavedStash) => Array.findFirst(copy.pages, found => found.tag === tag)
 	}
 }
 
@@ -234,48 +147,30 @@ const makeReads = Effect.fnUntraced(function* () {
 	}
 
 	const notes = notesAtom(Option.none())
-	const tags = liveAtom(shell, Client, 'tags.list')
-	const feedAtom = liveAtom(shell, Client, 'pages.feed')
 	const articleAtoms = Atom.family((id: NoteId) => liveAtom(shell, Client, 'notes.article', {id}))
-	const pageAtoms = Atom.family((tag: TagName) => liveAtom(shell, Client, 'pages.page', {tag}))
-	// The detail open now joins what the copy kept: a home's save is the newest ready one its detail opens on, and its page the newest tag's only with no such save.
+	// The note open now joins what the copy kept: on the home, the newest ready one its detail opens on.
 	const saved = yield* deviceView(
 		shell,
 		SavedStash,
 		StashRoute,
 		(read, route, previous) => {
 			const listed = read(notes)
-			const feed = Option.orElse(read(feedAtom), () => Option.flatMap(previous, Struct.get('feed')))
-			const home = StashRoute.isAnyOf(['Home'])(route)
 			const newest = Option.flatMap(
 				listed,
 				Array.findFirst(note => note.status === 'ready')
 			)
 			const shownId = Option.orElse(articleOf(route), () =>
-				home ? Option.map(newest, Struct.get('id')) : Option.none()
+				StashRoute.isAnyOf(['Home'])(route) ? Option.map(newest, Struct.get('id')) : Option.none()
 			)
-			const shown = home
-				? newestTag(Option.getOrElse(feed, Array.empty), Option.getOrElse(listed, Array.empty))
-				: tagOf(route)
 			const article = Option.map(
 				Option.all({body: Option.flatMap(shownId, id => read(articleAtoms(id))), id: shownId}),
 				found => SavedArticle.make(found)
 			)
-			const page = Option.flatMap(shown, tag => read(pageAtoms(tag)))
-			return Option.map(Option.all({notes: listed, tags: read(tags)}), found =>
-				SavedStash.keep({...found, article, feed, page}, previous)
-			)
+			return Option.map(listed, found => SavedStash.keep({article, notes: found}, previous))
 		},
 		{
 			// If long articles or a large library overflow the copy, still reopen the newest summaries.
-			compact: copy =>
-				SavedStash.make({
-					articles: [],
-					feed: Option.map(copy.feed, Array.take(50)),
-					notes: Array.take(copy.notes, 250),
-					pages: [],
-					tags: Array.take(copy.tags, 250)
-				})
+			compact: copy => SavedStash.make({articles: [], notes: Array.take(copy.notes, 250)})
 		}
 	)
 
@@ -289,9 +184,7 @@ const makeReads = Effect.fnUntraced(function* () {
 				writeOutcome
 			)
 		}),
-		feed: saved.read(feedAtom, Struct.get('feed')),
 		notes: saved.read(notes, copy => Option.some(copy.notes)),
-		page: Atom.family((tag: TagName) => saved.read(pageAtoms(tag), SavedStash.page(tag))),
 		// Asks Gateway again unless a check for this account is already on its way, as on every activation.
 		recheck: shell.recheck,
 		remove: Effect.fnUntraced(function* (id: NoteId) {
@@ -309,8 +202,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			)
 		}),
 		savedSignOut: saved.signOut,
-		search: Atom.family((query: string) => notesAtom(Option.some(query))),
-		tags: saved.read(tags, copy => Option.some(copy.tags))
+		search: Atom.family((query: string) => notesAtom(Option.some(query)))
 	}
 })
 
@@ -418,7 +310,7 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 						duration: '1 minute',
 						orElse: () =>
 							NotesError.make({
-								message: 'Stash could not confirm the action. Check your saves before repeating it.',
+								message: 'Stash could not confirm the action. Check your notes before repeating it.',
 								reason: Option.none()
 							})
 					}),
@@ -481,38 +373,15 @@ export class Settle extends Command.Service<Settle>()('Stash/Settle', {
 	)
 }
 
-// A source opened from a tag is one level deeper. Direct links and reloads can restore its parent too.
-export function sourceTag(route: StashRoute) {
-	return StashRoute.isAnyOf(['Article'])(route) ? route.search.tag : Option.none<TagName>()
-}
-
 export function parentOf(route: StashRoute) {
-	const search = {q: queryOf(route), range: Option.some(rangeOf(route))}
-	return Option.match(sourceTag(route), {
-		onNone: () =>
-			StashRoute.Home({search: {...search, view: Option.map(tagOf(route), Function.constant('tags' as const))}}),
-		onSome: tag => StashRoute.Tag({params: {tag}, search})
-	})
+	return StashRoute.Home({search: {q: queryOf(route)}})
 }
 
 function depthOf(route: StashRoute) {
-	if (StashRoute.isAnyOf(['Home'])(route)) return Option.some(0)
-	return Option.some(Option.isSome(sourceTag(route)) ? 2 : 1)
+	return Option.some(StashRoute.isAnyOf(['Home'])(route) ? 0 : 1)
 }
 
-export const navigation = workspaceNavigation(
-	StashRoute,
-	depthOf,
-	(previous, target) =>
-		previous._tag === target._tag &&
-		rangeOf(previous) === rangeOf(target) &&
-		Equal.equals(tagOf(previous), tagOf(target)) &&
-		!(
-			Predicate.isTagged(previous, 'Home') &&
-			Predicate.isTagged(target, 'Home') &&
-			!Equal.equals(previous.search.view, target.search.view)
-		)
-)
+export const navigation = workspaceNavigation(StashRoute, depthOf, (previous, target) => previous._tag === target._tag)
 
 export const layerStash = Layer.provideMerge(
 	Layer.mergeAll(LoadPicture.layer, Run.layer, ReadDrop.layer, Settle.layer),

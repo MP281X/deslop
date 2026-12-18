@@ -4,6 +4,7 @@ import type {DateTime} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {STATUS} from '@deslop/components/format'
+import type {State} from '@deslop/components/tokens'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 
 import {Action, ShareId} from '#reads'
@@ -43,18 +44,31 @@ const SHOWN_REASONS = [
 	'This note was deleted after it was saved.'
 ]
 
-export const READING = {label: STATUS.reading, state: 'progress'} as const
-export const FAILED = {label: STATUS.failed, state: 'error'} as const
+// What a note's row says of its state: its word and whether it is under way or failed.
+export type Indicator = {readonly label: string; readonly state: State}
+
+export const READING: Indicator = {label: STATUS.reading, state: 'progress'}
+export const FAILED: Indicator = {label: STATUS.failed, state: 'error'}
 export const READ_AGAIN = 'Read again'
-// The question before a save is deleted, and Read again as VoiceOver and the web's label name it, both by the save's title.
+// The question before a note is deleted, and Read again as VoiceOver and the web's label name it, both by the note's title.
 export const NOTE_WORDS = {
 	delete: (title: string) => `Delete ${title}?`,
 	readAgain: (title: string) => `Read ${title} again`
 } as const
+// The one word for what Stash keeps, on every surface, one and many, and what heads a note's tags.
+export const NOTE = 'Note'
+export const NOTES = 'Notes'
+export const TAGS = 'Tags'
 // The web's words, which the iPhone says the same way.
 export const ALREADY_SAVED = 'Already saved'
-// Why an opened save is not found.
-export const SAVE_GONE = 'It may have been deleted.'
+// What Delete's question says it does, in one sentence, on the web and the iPhone.
+export const DELETE_IMPACT = 'The note, its pictures and its text leave Stash for good.'
+// Why an opened note is not found.
+export const NOTE_GONE = 'It may have been deleted.'
+// What a tag's row does, as VoiceOver and the web's label name it.
+export function filterBy(tag: string) {
+	return `Show notes tagged ${tag}`
+}
 export const SAVED_COPY = 'Saved copy'
 export function openOn(source: string) {
 	return `Open on ${source}`
@@ -67,14 +81,15 @@ export function admittedToStash(account: Model['account']) {
 
 export type RowChoice = typeof RowChoice.Type
 export const RowChoice = Schema.Union([
-	Schema.TemplateLiteralParser([Schema.Literals(['retry', 'remove', 'ask']), ':', NoteId]),
+	Schema.TemplateLiteralParser([Schema.Literals(['retry', 'remove', 'ask', 'open']), ':', NoteId]),
 	Schema.TemplateLiteralParser(['discard:', ShareId])
 ])
 
 export function rowMessage(choice: RowChoice) {
 	if (choice.length === 2) return Message.Run({action: Action.cases.Discard.make({id: choice[1]})})
 	const [kind, , id] = choice
-	if (kind === 'ask') return Message.AskDelete({id})
+	if (kind === 'ask') return Message.AskDelete({from: 'row', id})
+	if (kind === 'open') return Message.OpenOriginal({id})
 	return Message.Run({action: kind === 'retry' ? Action.cases.Retry.make({id}) : Action.cases.Remove.make({id})})
 }
 
@@ -87,17 +102,39 @@ function reasonOf(note: NoteItem) {
 	return Array.contains(SHOWN_REASONS, issue) ? issue : ORGANIZER_FAILED
 }
 
-// While the scheduler owns the next attempt, a manual action would start the same read twice.
+export const WAITING_TO_READ: Indicator = {label: 'Waiting to read', state: 'progress'}
+export const UPDATE_FAILED: Indicator = {label: 'Update failed', state: 'error'}
+
+// A row's line: its state word first while it has one, then the rest, as `Reading · example.com`.
+export function lineOf(state: string, detail: string) {
+	return String.isEmpty(state) ? detail : `${state} · ${detail}`
+}
+
+// A note's row: its state word leads its line while it has one, as `Reading · example.com` or `Failed · The link could not be loaded.`, else the line holds where it is from and its first tag. While the scheduler owns the next attempt, a manual action would start the same read twice, so a failed read waiting for it reads `Waiting to read`.
 function makeRow(note: NoteItem, now: DateTime.Utc) {
 	const row = noteRow(note, now)
 	if (note.status === 'failed') {
-		const indicator = Option.isSome(note.retryAt) ? ({label: 'Waiting to read', state: 'progress'} as const) : FAILED
-		return {...row, indicator, line: reasonOf(note), status: note.status}
+		const indicator = Option.isSome(note.retryAt) ? WAITING_TO_READ : FAILED
+		const reason = reasonOf(note)
+		return {
+			...row,
+			detail: reason,
+			indicator,
+			line: lineOf(indicator.label, reason),
+			reason,
+			state: indicator.label,
+			status: note.status
+		}
 	}
-	if (note.status === 'organizing') return {...row, indicator: READING, status: note.status}
-	const active = note.reread === 'reading' ? READING : undefined
-	const indicator = note.reread === 'failed' ? ({label: 'Update failed', state: 'error'} as const) : active
-	return {...row, indicator, status: note.status}
+	const update = note.reread === 'failed' ? UPDATE_FAILED : undefined
+	const indicator = note.status === 'organizing' || note.reread === 'reading' ? READING : update
+	const state = indicator?.label ?? ''
+	return {...row, detail: row.facts, indicator, line: lineOf(state, row.facts), reason: '', state, status: note.status}
+}
+
+// Whether a note needs a look: a read that failed for good, or an update of a kept copy that failed; Read again answers both.
+export function needsLook(note: Pick<ReturnType<typeof makeRow>, 'indicator'>) {
+	return note.indicator?.state === 'error'
 }
 
 // An article, picture or selection update leaves the list unchanged. A new read or clock tick refreshes it.

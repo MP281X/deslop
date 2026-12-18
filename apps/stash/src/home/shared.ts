@@ -1,15 +1,13 @@
-import {Array, HashSet, Number, Function, Option, Order, Schema, String, pipe} from 'effect'
+import {Array, HashSet, Number, Function, Option, Order, String, pipe} from 'effect'
 
-import {noneOf} from '@deslop/components/format'
 import {sections} from '@deslop/components/sections'
 import type {Section} from '@deslop/components/sections'
 
 import type {NoteItem} from '#notes/contract.ts'
-import {Query, searchable} from '#notes/shared.ts'
+import {FROM, Query, fromSource, searchable} from '#notes/shared.ts'
 
-// What a search says while it runs and when it finds nothing, and why the tag list is empty, as the web says them.
-export const SEARCHING = 'Searching saves…'
-export const NO_TAGS = {cause: 'Tags appear once Stash reads a save.', title: noneOf('tags')}
+// What a search says while it runs, as the web and the iPhone say it.
+export const SEARCHING = 'Searching notes…'
 
 // The unicode61 index ignores Latin diacritics. Match the same token
 // prefixes in cached summaries without rewriting the spelling on screen.
@@ -30,6 +28,7 @@ export function matchText(query: string) {
 	const words = pipe(
 		String.trim(query),
 		String.split(/\s+/u),
+		Array.filter(word => !String.startsWith(String.toLowerCase(word), FROM)),
 		Array.map(String.replace(/^#/u, '')),
 		Array.filter(word => !Query.isBlank(Query.parse(word))),
 		Array.map(fold),
@@ -74,6 +73,7 @@ export function savedMatches(notes: readonly NoteItem[], query: string) {
 	return Array.filter(notes, note => {
 		const tags = HashSet.fromIterable<string>(note.tags)
 		if (!Array.every(words.tags, tag => HashSet.has(tags, tag))) return false
+		if (!Array.every(words.sources, word => Option.exists(note.url, url => fromSource(word, url)))) return false
 		const tokens = wordsOf(
 			Array.join([note.title, note.summary, Option.getOrElse(note.author, Function.constant('')), ...note.tags], ' ')
 		)
@@ -93,21 +93,13 @@ export function savedMatches(notes: readonly NoteItem[], query: string) {
 	})
 }
 
-// What the search field says while empty, on the web and the iPhone.
-export const SEARCH_PROMPT = 'Search or #tag'
+// What the iPhone's search field says while empty: it finds notes by any word, `#tag` or `from:site`.
+export const SEARCH_PROMPT = 'Search notes'
 
-// What the tags page's search field says while empty: it finds tags by name.
-export const TAG_SEARCH_PROMPT = 'Search tags'
+// What the bar's search finds, as the web's field names it.
+export const SEARCH_LABEL = 'Search notes, #tag or from:site'
 
-// Which list the home shows: the saves, or the tags they were filed under.
-export type HomeView = typeof HomeView.Type
-export const HomeView = Schema.Literals(['saves', 'tags'])
-
-// The home's two pages by their names.
-export const PAGES = {saves: 'Notes', tags: 'Tags'} as const
-
-// Stash's sections, declared once: the web's sidebar, the iPhone's section menu and the G jumps read them.
+// Stash has one section, its notes: the web's sidebar, the iPhone's section menu and the G jump read it.
 export const SECTIONS = sections([
-	{id: 'saves', key: 'n', label: PAGES.saves, symbol: 'doc.text'},
-	{id: 'tags', key: 't', label: PAGES.tags, symbol: 'tag'}
-] as const satisfies readonly Section<HomeView>[])
+	{id: 'notes', key: 'n', label: 'Notes', symbol: 'doc.text'}
+] as const satisfies readonly Section<'notes'>[])

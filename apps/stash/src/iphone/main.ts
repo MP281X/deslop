@@ -43,7 +43,7 @@ const layerDevice = Layer.succeed(Device, {
 const layerShell = layerIPhoneShell({
 	name: 'stash',
 	notifications: true,
-	replace: StashRoute.isAnyOf(['Tag', 'Article']),
+	replace: StashRoute.isAnyOf(['Article']),
 	route: StashRoute,
 	store: nativeSession(StashNative)
 })

@@ -27,10 +27,7 @@ import {
 	navigation,
 	parentOf,
 	queryOf,
-	queryParam,
-	rangeOf,
-	sourceTag,
-	tagOf
+	queryParam
 } from './reads.ts'
 
 import {
@@ -42,44 +39,34 @@ import {
 	changeSearch,
 	fetchedPicture,
 	initialModel,
-	viewOf,
 	keptFile,
 	landed,
 	loadPicture,
 	paneOf,
 	retryPictures,
-	shareRow,
 	landedShares,
 	shownNotes,
-	shownShares,
-	stackedPictures,
-	tagMatches,
-	tagPreviews,
-	tagRowId,
 	valueOf,
 	waitingNotes,
-	withoutRemoved,
+	withTag,
 	writing
 } from '#home/screen.ts'
-import {HomeView, matchText, savedMatches} from '#home/shared.ts'
+import {SECTIONS, matchText} from '#home/shared.ts'
 import {NoteId} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
 import {RowChoice, admittedToStash, libraryRow, rowMessage} from '#notes/screen.ts'
 import {captureId, openTarget} from '#notes/shared.ts'
-import {excerpt, ruleSections} from '#rules/screen.ts'
 import {
 	back,
+	homeOf,
 	isDetail,
+	noteRowId,
 	openArticle,
 	reading,
 	selected,
 	settled,
 	showing,
-	shownArticle,
-	shownRead,
-	shownArticleTags,
-	shownTag,
-	articleSearch
+	shownArticle
 } from '#saved/screen.ts'
 
 type Step = Component.Step<Model, Message, never>
@@ -102,8 +89,7 @@ function withoutQuery(route: StashRoute) {
 	return StashRoute.match(route, {
 		Article: found => StashRoute.Article({params: found.params, search: {...found.search, q: Option.none()}}),
 		Home: found => StashRoute.Home({search: {...found.search, q: Option.none()}}),
-		NotFound: found => found,
-		Tag: found => StashRoute.Tag({params: found.params, search: {...found.search, q: Option.none()}})
+		NotFound: found => found
 	})
 }
 
@@ -130,30 +116,17 @@ const Screen = Component.define({
 }).make({
 	init: $ => $.set(initialModel($.props.route)),
 	parts: (p, model) => {
-		const range = rangeOf(model.route)
-		const view = viewOf(model.route)
-		// A delete takes its save off every list at once; a failed one puts it back where the read lists it.
 		const notes = shownNotes(model)
 		const query = String.trim(model.search.text)
-		const searching = String.isNonEmpty(query)
-
-		const matches = withoutRemoved(
-			isSavedRead(model.notes) && searching ? AsyncResult.success(savedMatches(notes, query)) : model.search.result,
-			model.waiting
-		)
-		const tag = tagOf(model.route)
-		const shown = shownTag(model)
 		const notFound = StashRoute.isAnyOf(['NotFound'])(model.route)
-		function previews(found: TagName) {
-			return {previews: tagPreviews(notes, model.thumbnails, {count: 3, now: p.props.now, tag: found}), tag: found}
-		}
+		const home = homeOf(model, p.props.now)
 		return {
 			...reading(model, p.props.now),
 			actionProblem: model.problem,
-			askDelete: p.part((el, event: string, id: NoteId) => el.on(event, Message.AskDelete({id}))),
+			// A tag a search named or a note carries becomes the search's filter, on the home's list.
+			applyTag: p.part((el, event: string, tag: TagName) => el.on(event, Message.ApplyTag({tag}))),
+			askDelete: p.part((el, event: string, id: NoteId) => el.on(event, Message.AskDelete({from: 'detail', id}))),
 			canCapture: admittedToStash(model.account) && AsyncResult.isSuccess(model.notes),
-			// A page chosen in the iPhone's section menu, by its id.
-			choosePage: p.part(chooseToolbar(HomeView, input => Message.ShowAs({view: input.id}))),
 			// The row a native list's selection opens, or none after Back.
 			chosen: p.part(chooseRow<Message>({back: Message.Back(), open: selected})),
 			// Escape in the web's search field closes it, as does leaving it empty.
@@ -162,42 +135,17 @@ const Screen = Component.define({
 			),
 			confirmDelete: p.part((el, event: string, id: NoteId) => el.on(event, Message.ConfirmDelete({id}))),
 			deleting: model.deleting,
-			// The tag the detail shows, the chosen one or the newest, with its rules over the range.
-			detail: Option.map(shown, found => ({
-				...ruleSections(AsyncResult.value(model.page), valueOf(model.feed), notes, found, range, {
-					excerpts: model.excerpts,
-					expanded: model.expanded,
-					now: p.props.now
-				}),
-				tag: found
-			})),
+			deletingFrom: model.deletingFrom,
+			// The note Delete asks about, as its row reads.
+			deletingRow: pipe(
+				notes,
+				Array.findFirst(note => Option.contains(model.deleting, note.id)),
+				Option.map(note => libraryRow(note, p.props.now))
+			),
 			dismissDelete: p.part((el, event: string) => el.on(event, Message.DismissDelete())),
 			// OK on the alert that says why an action failed.
 			dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissedProblem())),
-			// The home's lists are built only while the field is empty and their view shows, and the search's only while it holds text.
-			home: {
-				deleting: pipe(
-					notes,
-					Array.findFirst(note => Option.contains(model.deleting, note.id)),
-					Option.map(note => libraryRow(note, p.props.now))
-				),
-				notes,
-				range,
-				refused: searching ? [] : Array.map(shownShares(model), shareRow),
-				results: searching
-					? Option.some({
-							read: paneOf(matches),
-							rows: Array.map(valueOf(matches), note => libraryRow(note, p.props.now)),
-							tags: Array.map(tagMatches(notes, query), previews)
-						})
-					: Option.none(),
-				// Every save, newest first, built only while its view shows.
-				rows: searching || view !== 'saves' ? [] : Array.map(notes, note => libraryRow(note, p.props.now)),
-				// Every save for the web, which lists them beside the tags in its sidebar; built only when its list draws.
-				saves: () => Array.map(notes, note => libraryRow(note, p.props.now)),
-				// Every tag over its newest pictures, the busiest first.
-				tags: searching || view !== 'tags' ? [] : Array.map(valueOf(model.tags), found => previews(found.name))
-			},
+			home,
 			leaveSearch: p.part((el, event: string) =>
 				el.on(event, () => (String.isEmpty(model.search.text) ? Message.CloseSearch() : undefined))
 			),
@@ -206,23 +154,9 @@ const Screen = Component.define({
 			notesRead: paneOf(model.notes),
 			openArticle: p.part((el, event: string, id: NoteId) => el.on(event, Message.OpenArticle({id}))),
 			openHome: p.part((el, event: string) => el.on(event, Message.Home())),
-			openNote: p.part((el, event: string, id: string) =>
-				el.on(event, () =>
-					pipe(
-						notes,
-						Array.findFirst(note => note.id === id),
-						Option.flatMap(openTarget),
-						Option.map(url => Message.Run({action: Action.cases.OpenLink.make({url})})),
-						Option.getOrUndefined
-					)
-				)
-			),
-			openSource: p.part((el, event: string, id: NoteId, from: TagName) =>
-				el.on(event, Message.OpenSource({id, tag: from}))
-			),
-			openTag: p.part((el, event: string, found: TagName) => el.on(event, Message.Open({tag: found}))),
-			pageRead: paneOf(model.page),
-			parent: {href: StashRoute.print(parentOf(model.route)), tag: sourceTag(model.route)},
+			// A note's original, by its id, opened outside Stash.
+			openNote: p.part((el, event: string, id: NoteId) => el.on(event, Message.OpenOriginal({id}))),
+			parent: StashRoute.print(parentOf(model.route)),
 			pending: writing(model),
 			// The file this device keeps for a row's picture, by the picture's key.
 			picture: (note: Parameters<typeof availablePicture>[1]) => availablePicture(model.thumbnails, note),
@@ -234,36 +168,23 @@ const Screen = Component.define({
 			retryNote: p.part((el, event: string, id: NoteId) =>
 				el.on(event, Message.Run({action: Action.cases.Retry.make({id})}))
 			),
-			returned: model.returned,
 			routeMissing: notFound,
 			rowChoice: p.part(chooseToolbar(RowChoice, chosen => rowMessage(chosen.id))),
 			saved: Option.getOrUndefined(savedNotice(model.notes)),
 			searchField: p.part(el => el.ref(SearchField.ref)),
 			searchInput: p.part(searchEdit(text => Message.SearchText({text}))),
 			searchText: model.search.text,
+			// Stash's one section, Notes, which the iPhone's menu and the web's sidebar open on the home.
+			section: p.part(chooseToolbar(Schema.Literal(SECTIONS[0].id), () => Message.Home())),
 			selection: selection(p, {
 				back: Message.Back(),
-				id: pipe(
-					tag,
-					Option.map(tagRowId),
-					Option.orElse(() => Option.map(articleOf(model.route), id => `save:${id}`))
-				),
+				id: Option.map(articleOf(model.route), noteRowId),
 				open: isDetail(model.route),
 				select: id => Option.getOrElse(selected(id), Message.Back)
 			}),
-			shownRead: shownRead(model),
 			signedIn: signedIn({account: AsyncResult.value(model.account), saved: model.savedSignOut}),
-			source: articleSearch(model),
-			// A row's pictures to stack, at most three, without those this device could not keep.
-			stack: (note: Parameters<typeof stackedPictures>[1]) => stackedPictures(model.thumbnails, note),
-			// Every tag with its count of saves, the busiest first, for the web's sidebar.
-			tagItems: valueOf(model.tags),
 			thumbnail: (key: string) => keptFile(model.thumbnails, key),
-			toggleSource: p.part((el, event: string, key: string, id: NoteId) =>
-				el.on(event, Message.ToggleSource({id, key}))
-			),
-			// Saves or tags, the page the iPhone's section menu shows and its search searches.
-			view,
+			toggleLook: p.part((el, event: string) => el.on(event, Message.ToggleLook())),
 			// The notes whose rows wait on a write.
 			waiting: waitingNotes(model),
 			// Each ended write, for its haptic.
@@ -272,10 +193,9 @@ const Screen = Component.define({
 	},
 	subscriptions: $ => {
 		const admitted = admittedToStash($.model.account)
-		// A saved copy is read before Gateway answers and while it cannot be reached, so the feed, pages and articles it kept open offline.
+		// A saved copy is read before Gateway answers and while it cannot be reached, so the articles it kept open offline.
 		const readable = admitted || isSavedRead($.model.notes)
 		const query = String.trim($.model.search.text)
-		const tag = shownTag($.model)
 		// `/` opens the web's search over saved notes, or returns to it once open, such as after it found nothing; Escape goes Back while a tag or save is open.
 		const searchable = Array.isReadonlyArrayNonEmpty(valueOf($.model.notes))
 
@@ -303,21 +223,6 @@ const Screen = Component.define({
 					result => Message.Notes({result})
 				)
 			),
-			Subscription.make(
-				'tags',
-				observeRead(
-					StashReads.useSync(reads => reads.tags),
-					result => Message.Tags({result})
-				)
-			),
-			readable &&
-				Subscription.make(
-					'feed',
-					observeRead(
-						StashReads.useSync(reads => reads.feed),
-						result => Message.Feed({result})
-					)
-				),
 			...pipe(
 				shownArticle($.model),
 				Option.filter(() => readable),
@@ -326,45 +231,6 @@ const Screen = Component.define({
 						observeRead(
 							StashReads.useSync(reads => reads.article(found)),
 							result => Message.Article({id: found, result})
-						)
-					)
-				),
-				Option.toArray
-			),
-			...Array.map(readable ? Array.dedupe(Record.values($.model.expanded)) : [], id =>
-				Subscription.make(
-					`excerpt:${id}`,
-					observeRead(
-						StashReads.useSync(reads => reads.article(id)),
-						result =>
-							Message.Excerpt({
-								id,
-								text: Option.match(AsyncResult.value(result), {
-									onNone: () => (AsyncResult.isInitial(result) ? 'Loading…' : 'Excerpt unavailable'),
-									onSome: body => excerpt(body, id)
-								})
-							})
-					)
-				)
-			),
-			// Each tag's page of the opened save, so it lists the rules it added; another save reads them afresh, as its model starts without them.
-			...Array.map(readable ? Option.getOrElse(shownArticleTags($.model), Array.empty) : [], found =>
-				Subscription.make(
-					`rules:${Option.getOrElse(shownArticle($.model), Function.constant(''))}:${found}`,
-					observeRead(
-						StashReads.useSync(reads => reads.page(found)),
-						result => Message.RulePage({result, tag: found})
-					)
-				)
-			),
-			...pipe(
-				tag,
-				Option.filter(() => readable),
-				Option.map(shown =>
-					Subscription.make('page', shown, found =>
-						observeRead(
-							StashReads.useSync(reads => reads.page(found)),
-							result => Message.Page({result, tag: found})
 						)
 					)
 				),
@@ -405,9 +271,16 @@ const Screen = Component.define({
 	},
 	update: {
 		Account: ($, input) => $.evolve({account: input.result}),
+		// The tag filters the home's list: an open note gives way to the list, which keeps its place.
+		ApplyTag: ($, input) => {
+			const text = withTag($.model.search.text, input.tag)
+			const next = $.set(showing($.model, changeSearch($.model, text)))
+			if (!isDetail($.model.route)) return keepQuery(next, $.model.route, text)
+			return next.run(navigation.issue('back', $.model.route, StashRoute.Home({search: {q: queryParam(text)}})))
+		},
 		Article: ($, input) =>
 			Option.contains(shownArticle($.model), input.id) ? $.evolve({article: input.result}) : $.model,
-		AskDelete: ($, input) => $.evolve({deleting: Option.some(input.id)}),
+		AskDelete: ($, input) => $.evolve({deleting: Option.some(input.id), deletingFrom: input.from}),
 		Back: back,
 		CloseSearch: $ => keepQuery($.set(showing($.model, changeSearch($.model, ''))), $.model.route, ''),
 		ConfirmDelete: ($, input) =>
@@ -422,19 +295,8 @@ const Screen = Component.define({
 				onSome: droppedItem => start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: droppedItem}))
 			}),
 		Dropped: ($, input) => $.run(Command.map(ReadDrop.make({offer: input.offer}), Message.DropRead)),
-		Excerpt: ($, input) =>
-			Array.contains(Record.values($.model.expanded), input.id)
-				? $.evolve({excerpts: {...$.model.excerpts, [input.id]: input.text}})
-				: $.model,
-		Feed: ($, input) => $.set(showing($.model, {...$.model, feed: input.result})),
 		Home: $ =>
-			$.run(
-				navigation.issue(
-					'select',
-					$.model.route,
-					StashRoute.Home({search: {q: queryParam($.model.search.text), range: Option.some(rangeOf($.model.route))}})
-				)
-			),
+			$.run(navigation.issue('select', $.model.route, StashRoute.Home({search: {q: queryParam($.model.search.text)}}))),
 		LoadPicture: loadPicture,
 		Notes: ($, input) => {
 			const next = $.set(showing($.model, landed($.model, input.result)))
@@ -443,21 +305,15 @@ const Screen = Component.define({
 				? next.run(Command.map(Settle.make({recheck: false}), refused => Message.Refused({refused})))
 				: next
 		},
-		Open: ($, input) => {
-			if (Option.contains(tagOf($.model.route), input.tag)) return $.model
-			const route = StashRoute.Tag({
-				params: {tag: input.tag},
-				search: {q: queryParam($.model.search.text), range: Option.some(rangeOf($.model.route))}
-			})
-			return $.run(navigation.issue('select', $.model.route, route))
-		},
 		OpenArticle: ($, input) => openArticle($, input.id),
+		OpenOriginal: ($, input) =>
+			pipe(
+				shownNotes($.model),
+				Array.findFirst(note => note.id === input.id),
+				Option.flatMap(openTarget),
+				Option.match({onNone: () => $.model, onSome: url => start($, Action.cases.OpenLink.make({url}))})
+			),
 		OpenSearch: $ => $.run(SearchField.focus),
-		OpenSource: ($, input) => openArticle($, input.id, Option.some(input.tag)),
-		Page: ($, input) => {
-			if (!Option.contains(shownTag($.model), input.tag)) return $.model
-			return $.evolve({page: input.result})
-		},
 		Refused: ($, input) =>
 			Option.match(input.refused, {onNone: () => $.model, onSome: refused => $.set(landedShares($.model, refused))}),
 		RetryPictures: $ => $.evolve({thumbnails: retryPictures($.model)}),
@@ -475,57 +331,22 @@ const Screen = Component.define({
 					...adopted,
 					capturing: Option.none(),
 					duplicate: Option.filter($.model.duplicate, id => Option.contains(articleOf(input.route), id)),
-					returned: Option.filter(articleOf($.model.route), () =>
-						Option.exists(sourceTag($.model.route), tag => Option.contains(tagOf(input.route), tag))
-					),
 					route: input.route
 				})
 			)
 			return slide(next, isDetail, $.model.route, input.route)
 		},
-		// A page of the opened save's tags, kept while that save stays open.
-		RulePage: ($, input) =>
-			Option.match(AsyncResult.value(input.result), {
-				onNone: () => $.model,
-				onSome: page =>
-					Option.exists(shownArticleTags($.model), tags => Array.contains(tags, input.tag))
-						? $.evolve({rulePages: {...$.model.rulePages, [input.tag]: page}})
-						: $.model
-			}),
 		Run: ($, input) => start($, input.action),
 		SavedSignOut: ($, input) => $.evolve({savedSignOut: input.value}),
 		Search: ($, input) => {
 			if (input.revision !== $.model.search.revision) return $.model
-			// What a search finds can open another tag beside it, whose rules are read afresh.
 			return $.set(showing($.model, {...$.model, search: {...$.model.search, result: input.result}}))
 		},
 		SearchText: ($, input) =>
 			keepQuery($.set(showing($.model, changeSearch($.model, input.text))), $.model.route, input.text),
 		Settled: settled,
-		// A switch of list leaves any search, and the detail it opens on follows the new list.
-		ShowAs: ($, input) => {
-			if (input.view === viewOf($.model.route)) return $.model
-			const home = StashRoute.Home({
-				search: {
-					range: Option.some(rangeOf($.model.route)),
-					view: input.view === 'tags' ? Option.some(input.view) : Option.none()
-				}
-			})
-			return $.set(showing($.model, changeSearch($.model, ''))).run(navigation.issue('change', $.model.route, home))
-		},
-		Tags: ($, input) => $.evolve({tags: input.result}),
 		Thumbnail: ($, input) => $.evolve({thumbnails: fetchedPicture($.model, input)}),
-		ToggleSource: ($, input) => {
-			const expanded = Record.has($.model.expanded, input.key)
-				? Record.remove($.model.expanded, input.key)
-				: {...$.model.expanded, [input.key]: input.id}
-			return $.evolve({
-				excerpts: Array.contains(Record.values(expanded), input.id)
-					? $.model.excerpts
-					: Record.remove($.model.excerpts, input.id),
-				expanded
-			})
-		},
+		ToggleLook: $ => $.evolve({lookOpen: !$.model.lookOpen}),
 		Wake: $ =>
 			$.evolve({thumbnails: retryPictures($.model)}).run(
 				Command.map(Settle.make({recheck: true}), refused => Message.Refused({refused}))

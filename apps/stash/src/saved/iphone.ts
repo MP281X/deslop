@@ -1,101 +1,98 @@
-import {Array, Option, Predicate, pipe} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
-import {noneFor, noneOf} from '@deslop/components/format'
-import {list, section} from '@deslop/components/native/pane'
+import {noneFor, noneYetOf} from '@deslop/components/format'
+import {linkRow, list, section, verdictRow} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
-import {listMessage, searching, unavailable} from '@deslop/components/native/states'
+import {listMessage, searching} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {shownItem} from '@deslop/components/panes'
 
 import type {StashScreen} from '#app'
 
-import {tagRowId} from '#home/screen.ts'
-import {NO_TAGS, SEARCHING} from '#home/shared.ts'
-import {saveRow, tagRow, unsentRow} from '#notes/iphone.ts'
+import {noteRowId} from './screen.ts'
 
-type Home = StashScreen['home']
+import {SEARCHING, SECTIONS} from '#home/shared.ts'
+import {noteListRow, unsentRow} from '#notes/iphone.ts'
+import {NOTES, TAGS, filterBy} from '#notes/screen.ts'
 
-function tags(screen: StashScreen, theme: Theme, found: Home['tags']) {
-	return Array.map(found, tag => tagRow(screen, theme, tag, tagRowId(tag.tag)))
-}
+type Results = Option.Option.Value<StashScreen['home']['results']>
 
-// What a search found on the page shown: the tags it names on the tags page, the saves it finds on the saves page.
-function searched(screen: StashScreen, theme: Theme, results: NonNullable<Option.Option.Value<Home['results']>>) {
-	if (screen.view === 'tags') {
-		return [
-			Array.isReadonlyArrayNonEmpty(results.tags)
-				? section<never>(system, 'matching-tags', '', tags(screen, theme, results.tags))
-				: listMessage<never>(system, {symbol: 'magnifyingglass', title: noneFor('tags', screen.searchText)})
-		]
-	}
+// What a search found: the tags the word being typed names, each a tap from filtering by it, then the notes it finds.
+function searched(screen: StashScreen, theme: Theme, results: Results) {
 	return [
+		Array.isReadonlyArrayNonEmpty(results.tags) &&
+			section<never>(
+				system,
+				'tags',
+				TAGS,
+				Array.map(results.tags, tag =>
+					linkRow<never>(
+						system,
+						theme,
+						{id: `tag:${tag}`, label: filterBy(tag), match: screen.matchText, name: `#${tag}`, opens: 'inside'},
+						el => screen.applyTag(el, 'buttonPress', tag)
+					)
+				)
+			),
 		Array.isReadonlyArrayNonEmpty(results.rows) &&
 			section<never>(
 				system,
-				'matching-saves',
-				'',
-				Array.map(results.rows, note => saveRow(screen, theme, note))
+				'found',
+				NOTES,
+				Array.map(results.rows, note => noteListRow(screen, theme, note))
 			),
-		Predicate.isTagged(results.read, 'Loading') && searching<never>(system, theme, SEARCHING),
+		Predicate.isTagged(results.read, 'Loading') &&
+			Array.isReadonlyArrayEmpty(results.rows) &&
+			searching<never>(system, theme, SEARCHING),
 		Predicate.isTagged(results.read, 'Failed') &&
 			listMessage<never>(system, {symbol: 'exclamationmark.triangle', title: results.read.message}),
 		Array.isReadonlyArrayEmpty(results.rows) &&
+			Array.isReadonlyArrayEmpty(results.tags) &&
 			Predicate.isTagged(results.read, 'Ready') &&
-			listMessage<never>(system, {symbol: 'magnifyingglass', title: noneFor('saves', screen.searchText)})
+			listMessage<never>(system, {symbol: SECTIONS[0].symbol, title: noneFor('notes', screen.searchText)})
 	]
 }
 
-// The section the menu shows: the shares that need a look, then every save newest first, or every tag; a search narrows the page to what it finds.
-function browse(screen: StashScreen, theme: Theme, home: Home) {
-	const results = Option.getOrUndefined(home.results)
-	if (Predicate.isNotUndefined(results)) return searched(screen, theme, results)
-	const answer = Array.map(home.refused, share => unsentRow(screen, theme, share))
-	return [
-		Array.isReadonlyArrayNonEmpty(answer) && section<never>(system, 'answer', '', answer),
-		screen.view === 'tags'
-			? section<never>(system, 'tags', '', tags(screen, theme, home.tags))
-			: section<never>(
-					system,
-					'saves',
-					'',
-					Array.map(home.rows, note => saveRow(screen, theme, note))
-				)
-	]
-}
-
-// The home's list. Beside the open detail, the save or tag it shows is selected before any tap; only the rows of the one shown are built.
+// The home's list, folded or beside the open note: its verdict, always first and opening what needs a look under it, then the shares still on their way and every note newest first; a search keeps the verdict and lists what it found below it. Beside the detail, the note it shows is selected before any tap.
 export function saved(screen: StashScreen, theme: Theme, layout: ColumnLayout) {
-	if (
-		Option.isNone(screen.home.results) &&
-		Array.isReadonlyArrayEmpty(screen.home.notes) &&
-		Array.isReadonlyArrayEmpty(screen.home.refused)
-	) {
-		return unavailable<never>(system, {
-			cause: 'Share a link to Stash from any app.',
-			symbol: 'tray',
-			title: noneOf('saves')
-		})
-	}
-	if (Option.isNone(screen.home.results) && screen.view === 'tags' && Array.isReadonlyArrayEmpty(screen.home.tags)) {
-		return unavailable<never>(system, {...NO_TAGS, symbol: 'tag'})
-	}
+	const look = [
+		...Array.map(screen.home.look.notes, note => noteListRow(screen, theme, note, {look: true})),
+		...Array.map(screen.home.look.shares, share => unsentRow(screen, theme, share))
+	]
+	const rows = [
+		...Array.map(screen.home.sending, share => unsentRow(screen, theme, share)),
+		...Array.map(screen.home.rows, note => noteListRow(screen, theme, note))
+	]
 	return list<never>(system, {
 		key: 'home',
-		rows: browse(screen, theme, screen.home),
+		rows: [
+			section<never>(system, 'verdict', '', [
+				verdictRow<never>(system, theme, {
+					expanded: screen.home.lookOpen,
+					toggle: el => screen.toggleLook(el, 'buttonPress'),
+					verdict: screen.home.verdict
+				}),
+				...(screen.home.lookOpen && !screen.home.verdict.ok ? look : [])
+			]),
+			...Option.match(screen.home.results, {
+				onNone: () => [
+					Array.isReadonlyArrayEmpty(rows)
+						? listMessage<never>(system, {
+								cause: 'Share a link or photo to Stash from any app.',
+								symbol: SECTIONS[0].symbol,
+								title: noneYetOf('notes')
+							})
+						: section<never>(system, 'notes', '', rows)
+				],
+				onSome: results => searched(screen, theme, results)
+			})
+		],
 		selection: {
 			id: shownItem({
 				beside: layout.beside,
-				chosen: pipe(
-					screen.parent.tag,
-					Option.map(tagRowId),
-					Option.orElse(() => screen.selection.id)
-				),
-				opensOn: pipe(
-					screen.article,
-					Option.map(shown => `save:${shown.note.id}`),
-					Option.orElse(() => Option.map(screen.detail, shown => tagRowId(shown.tag)))
-				)
+				chosen: screen.selection.id,
+				opensOn: Option.map(screen.article, shown => noteRowId(shown.note.id))
 			}),
 			select: screen.chosen
 		}

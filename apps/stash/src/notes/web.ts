@@ -5,22 +5,22 @@ import {Mark, Picture} from '@deslop/components/web/status'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {StashScreen} from '#app'
-import {StashRoute, queryParam} from '#reads'
+import {StashRoute} from '#reads'
 
 import type {noteRow} from '#home/screen.ts'
+import {withTag} from '#home/screen.ts'
 import type {TagName} from '#notes/contract.ts'
 
-// A save's columns, on the web and in the notes view: its mark, title and who posted it; its state where it needs a look; the day it was saved where the column has room.
+// A note's columns, on the web and in the notes view: its mark, title and line, the state word first while it has one; then when it was saved, as `2 h` or `13 Dec`. Nothing an answer needs is ever dropped: a narrow pane sets the figure under the name.
 export const COLUMNS = {
-	name: {label: 'Save', width: 'minmax(0, 1fr)'},
-	// Where a rule stands on its tag's page, as "2 of 14".
-	place: {end: true, label: 'Place', width: 'max-content'},
-	saved: {end: true, label: 'Saved', optional: true, width: 'max-content'},
-	state: {label: 'State', width: 'max-content'}
+	figure: {end: true, label: 'Saved', width: 'max-content'},
+	name: {label: 'Note', width: 'minmax(0, 1fr)'}
 } satisfies Record<string, ColumnOptions>
 
-// A save's source: its logo, or its kind's symbol where the site has none.
-export function sourceLogo(h: WebHost, note: ReturnType<typeof noteRow>) {
+export const TRACKS = [COLUMNS.name, COLUMNS.figure]
+
+// A note's source: its logo, or its kind's symbol where the site has none.
+export function sourceLogo(h: WebHost, note: Pick<ReturnType<typeof noteRow>, 'mark'>) {
 	return Mark(h, {
 		...(Predicate.hasProperty(note.mark, 'source') && {source: note.mark.source}),
 		pale: Predicate.hasProperty(note.mark, 'pale') && note.mark.pale,
@@ -28,7 +28,7 @@ export function sourceLogo(h: WebHost, note: ReturnType<typeof noteRow>) {
 	})
 }
 
-// A save's mark: its picture cropped square, or its source's while it has none or the picture fails, so every row starts on one edge.
+// A note's mark: its picture cropped square, or its source's while it has none or the picture fails, so every row starts on one edge.
 export function noteMark(h: WebHost, screen: StashScreen, note: ReturnType<typeof noteRow>) {
 	return Option.match(screen.picture(note), {
 		onNone: () => sourceLogo(h, note),
@@ -36,17 +36,14 @@ export function noteMark(h: WebHost, screen: StashScreen, note: ReturnType<typeo
 	})
 }
 
-// A save's picture at its own shape, no taller than 320 px, such as the cover over its page or the one Delete asks about; one that fails gives way to the next the save keeps.
+// A note's picture at its own shape, no taller than 320 px, such as the one over its text or the one Delete asks about; one that fails gives way to the next the note keeps.
 export function image(h: WebHost, screen: StashScreen, note: ReturnType<typeof noteRow>, alt = '') {
 	return Option.getOrUndefined(
 		Option.map(screen.picture(note), src => screen.pictureFailed(Picture(h, src, {alt}), 'error', src))
 	)
 }
 
-// A tag's address keeps the search and range, as opening it in place does.
+// The home's address once a tag filters its notes, as applying the tag in place gives.
 export function tagHref(screen: StashScreen, tag: TagName) {
-	return StashRoute.Tag.href({
-		params: {tag},
-		search: {q: queryParam(screen.searchText), range: Option.some(screen.home.range)}
-	})
+	return StashRoute.Home.href({search: {q: Option.some(withTag(screen.searchText, tag))}})
 }

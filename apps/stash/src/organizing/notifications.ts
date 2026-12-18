@@ -46,7 +46,7 @@ export const exhaustedNotes = Effect.gen(function* () {
 				audience: {owner: note.requester},
 				body: `Shared from ${SOURCE_WORDS[note.source]} · ${FAILURE_WORDS[note.failure]} after ${note.retries} tries.`,
 				id: NoticeId.make(`save:${note.id}`),
-				path: Option.some(`/saves/${encodeURIComponent(note.id)}`),
+				path: Option.some(`/notes/${encodeURIComponent(note.id)}`),
 				subject: Option.some(note.id),
 				thread: 'failed-saves',
 				title: String.isEmpty(String.trim(note.title))

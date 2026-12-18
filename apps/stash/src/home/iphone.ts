@@ -1,6 +1,7 @@
 import {Option} from 'effect'
 
 import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
+import {countFormat} from '@deslop/components/format'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
@@ -12,11 +13,11 @@ import {shellProblem} from '@deslop/components/shell'
 
 import type {StashScreen} from '#app'
 
-import {PAGES, SEARCH_PROMPT, SECTIONS, TAG_SEARCH_PROMPT} from '#home/shared.ts'
+import {SEARCH_PROMPT, SECTIONS} from '#home/shared.ts'
 import {article} from '#notes/iphone.ts'
-import {detail} from '#rules/iphone.ts'
 import {saved} from '#saved/iphone.ts'
 
+// Stash's one section, its notes, under the bottom bar's section menu and search, the open note beside or over it.
 export function StashPhone(h: PhoneHost, screen: StashScreen) {
 	return NativeTheme(h, theme => {
 		const ui = nativeComponents<never>(theme.scheme)
@@ -25,18 +26,16 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 				splitPane<never>(h, system, {
 					// Sign out waits for a pending write.
 					account: {...screen.accountSignOut, pending: screen.pending || screen.accountSignOut.pending},
-					// The chosen save, else the newest the list selects, else a tag's page.
-					detail:
-						Option.isNone(screen.detail) && (screen.articleOpen || Option.isSome(screen.article))
-							? article(screen, theme)
-							: detail(screen, theme),
+					detail: article(screen, theme),
 					list: {
 						content: layout => saved(screen, theme, layout),
 						notice: screen.saved,
 						noun: 'notes',
-						place: `stash:${screen.accountGeneration}:${screen.view}`,
+						place: `stash:${screen.accountGeneration}:notes`,
 						read: screen.notesRead,
-						title: PAGES[screen.view]
+						subtitle: screen.home.headLine,
+						subtitled: true,
+						title: SECTIONS[0].label
 					},
 					presentation:
 						overlay(h, system, {
@@ -47,13 +46,16 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 							)
 						}) ?? accountAlert<never>(system, screen.accountSignOut),
 					retry: screen.retry,
-					// The bar's search searches the page shown: saves by their words or a #tag, tags by name.
-					search: {
-						input: screen.searchInput,
-						prompt: screen.view === 'tags' ? TAG_SEARCH_PROMPT : SEARCH_PROMPT,
-						query: screen.searchText
-					},
-					sections: sectionsOf(SECTIONS, {choose: screen.choosePage, selected: screen.view}),
+					// The bar's search finds notes by any word, `#tag` or `from:site`.
+					search: {input: screen.searchInput, prompt: SEARCH_PROMPT, query: screen.searchText},
+					sections: sectionsOf(SECTIONS, {
+						choose: screen.section,
+						line: () => ({
+							figure: Option.some(countFormat.format(screen.home.notes.length)),
+							summary: Option.some(screen.home.headLine)
+						}),
+						selected: SECTIONS[0].id
+					}),
 					writes: screen.writes
 				})
 			)

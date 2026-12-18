@@ -455,10 +455,5 @@ export const NotesRpcs = RpcGroup.make(
 	Rpc.make('notes.search', {error: NotesError, payload: {query: Schema.String}, stream: true, success: NotesEvent}),
 	Rpc.make('notes.capture', {error: NotesError, payload: Capture, success: NoteId}),
 	Rpc.make('notes.retry', {error: NotesError, payload: {id: NoteId}, success: Schema.Void}),
-	Rpc.make('notes.remove', {error: NotesError, payload: {id: NoteId}, success: Schema.Boolean}),
-	// The rule changes of the last 30 days, newest first.
-	Rpc.make('pages.feed', {error: NotesError, stream: true, success: Schema.Array(RuleChange.json)}),
-	Rpc.make('pages.page', {error: NotesError, payload: {tag: TagName}, stream: true, success: Page}),
-	// Every tag and its symbol, most used first.
-	Rpc.make('tags.list', {error: NotesError, stream: true, success: Schema.Array(TagItem)})
+	Rpc.make('notes.remove', {error: NotesError, payload: {id: NoteId}, success: Schema.Boolean})
 ).middleware(RpcMember)

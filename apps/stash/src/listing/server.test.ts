@@ -2,7 +2,7 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Deferred, Effect, Fiber, FileSystem, Layer, Stream, String, Struct, pipe} from 'effect'
+import {Array, Deferred, Effect, Fiber, FileSystem, Layer, Option, Stream, String, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -82,6 +82,26 @@ it.layer(fixture)(test =>
 				),
 				[SECOND, THIRD]
 			)
+		})
+	)
+)
+
+it.layer(fixture)(test =>
+	test.effect(
+		'finds by from: the notes whose link comes from that site or kind, as the offline search does',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			const listing = yield* Listing
+			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'https://www.youtube.com/watch?v=abc'}))
+			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'https://twitter.com/lena/status/1'}))
+			yield* notes.capture(USER, Capture.make({id: THIRD, text: 'Bento grids'}))
+			const found = Effect.fnUntraced(function* (query: string) {
+				return Array.map((yield* listing.list({cursor: Option.none(), limit: 10, query})).items, Struct.get('id'))
+			})
+			assert.deepStrictEqual(yield* found('from:youtube'), [FIRST])
+			assert.deepStrictEqual(yield* found('from:x'), [SECOND])
+			assert.deepStrictEqual(yield* found('from:website'), [FIRST])
+			assert.deepStrictEqual(yield* found('from:tube'), [])
 		})
 	)
 )
