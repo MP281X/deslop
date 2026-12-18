@@ -14,6 +14,7 @@ import type {Theme} from './theme.ts'
 import {countFormat} from '#src/shared/format.ts'
 import type {Press, SFSymbol} from '#src/shared/model.ts'
 import {State, iphonePalettes, type Scheme, type MeterTone} from '#src/shared/tokens.ts'
+import type {Verdict} from '#src/shared/verdict.ts'
 
 const OPENS_SYMBOL = {inside: 'chevron.forward', outside: 'arrow.up.right'} as const satisfies Record<Opens, SFSymbol>
 
@@ -541,7 +542,7 @@ export function linkRow<M>(
 	)
 }
 
-// A row's own disclosure when a tap on the row opens something else, such as a service's processes under it while the row opens its detail: a chevron in the secondary ink, down to show what it holds under the row and up to hide it, so it never reads as the forward chevron of a row that opens. Its 44 pt target is its own, so the rest of the row still selects; VoiceOver reads the label.
+// A row's own disclosure when a tap on the row opens something else, such as a service's processes under it while the row opens its detail: one chevron in the secondary ink that turns down while it shows what it holds under the row and back when a second tap hides it, as the web's does. Its 44 pt target is its own, so the rest of the row still selects; VoiceOver reads the label.
 export function disclosure<M>(
 	ui: SwiftUI,
 	options: {readonly expanded: boolean; readonly label: string},
@@ -551,8 +552,10 @@ export function disclosure<M>(
 		ui
 			.Button<M>()
 			.prop('label', options.label)
-			.prop('systemImage', options.expanded ? 'chevron.up' : 'chevron.down')
+			.prop('systemImage', 'chevron.right')
 			.prop('modifiers', [
+				Modifier.cases.rotationEffect.make({angle: options.expanded ? 90 : 0}),
+				Modifier.cases.animation.make({animatedValue: options.expanded, animation: {type: 'snappy'}}),
 				Modifier.cases.labelStyle.make({style: 'iconOnly'}),
 				Modifier.cases.buttonStyle.make({style: 'plain'}),
 				Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
@@ -560,6 +563,54 @@ export function disclosure<M>(
 				Modifier.cases.frame.make({height: Option.some(44), width: Option.some(44)}),
 				Modifier.cases.contentShape.make({shape: 'rectangle'})
 			])
+	)
+}
+
+// The row a home leads with, always in its place so nothing under it moves: `Everything ok` with its check, opening nothing, or how many need a look, their names on its line, a tap opening them under it and a second closing them, its chevron turning as the web's does.
+export function verdictRow<M>(
+	ui: SwiftUI,
+	theme: Theme,
+	options: {readonly expanded: boolean; readonly toggle: (el: ButtonElement<M>) => Leaf<M>; readonly verdict: Verdict}
+) {
+	const mark = ui
+		.Image<M>()
+		.prop('systemName', options.verdict.ok ? 'checkmark.circle' : 'exclamationmark.triangle')
+		.prop('modifiers', [
+			Modifier.cases.font.make({textStyle: Option.some('body')}),
+			options.verdict.ok
+				? SECONDARY
+				: Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].warning})
+		])
+	if (options.verdict.ok) return row<M>(ui, theme, {id: 'verdict', mark, name: options.verdict.title, role: 'fact'})
+	return options.toggle(
+		ui
+			.Button<M>()
+			.key('verdict')
+			.prop('modifiers', [
+				Modifier.cases.rowAnchor.make({key: 'verdict'}),
+				Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
+				Modifier.cases.accessibilityLabel.make({
+					label: `${options.verdict.title}, ${options.verdict.line}, ${options.expanded ? 'Collapse' : 'Expand'}`
+				})
+			])
+			.children(
+				row<M>(ui, theme, {
+					action: ui
+						.Image<M>()
+						.prop('systemName', 'chevron.right')
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
+							SECONDARY,
+							Modifier.cases.rotationEffect.make({angle: options.expanded ? 90 : 0}),
+							Modifier.cases.animation.make({animatedValue: options.expanded, animation: {type: 'snappy'}})
+						]),
+					id: 'verdict:row',
+					mark,
+					name: options.verdict.title,
+					role: 'label',
+					subtitle: options.verdict.line
+				})
+			)
 	)
 }
 

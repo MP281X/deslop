@@ -13,11 +13,15 @@ import arrowUpRightSvg from '@phosphor-icons/core/regular/arrow-up-right.svg'
 import bookSvg from '@phosphor-icons/core/regular/book.svg'
 import bugSvg from '@phosphor-icons/core/regular/bug.svg'
 import busSvg from '@phosphor-icons/core/regular/bus.svg'
+import calendarSvg from '@phosphor-icons/core/regular/calendar.svg'
 import caretDownSvg from '@phosphor-icons/core/regular/caret-down.svg'
 import caretLeftSvg from '@phosphor-icons/core/regular/caret-left.svg'
 import caretRightSvg from '@phosphor-icons/core/regular/caret-right.svg'
 import caretUpSvg from '@phosphor-icons/core/regular/caret-up.svg'
+import checkCircleSvg from '@phosphor-icons/core/regular/check-circle.svg'
 import checkSvg from '@phosphor-icons/core/regular/check.svg'
+import circleHalfSvg from '@phosphor-icons/core/regular/circle-half.svg'
+import clockCounterClockwiseSvg from '@phosphor-icons/core/regular/clock-counter-clockwise.svg'
 import clockSvg from '@phosphor-icons/core/regular/clock.svg'
 import codeSvg from '@phosphor-icons/core/regular/code.svg'
 import copySvg from '@phosphor-icons/core/regular/copy.svg'
@@ -42,6 +46,7 @@ import hardDrivesSvg from '@phosphor-icons/core/regular/hard-drives.svg'
 import imageSvg from '@phosphor-icons/core/regular/image.svg'
 import infoSvg from '@phosphor-icons/core/regular/info.svg'
 import keySvg from '@phosphor-icons/core/regular/key.svg'
+import keyboardSvg from '@phosphor-icons/core/regular/keyboard.svg'
 import laptopSvg from '@phosphor-icons/core/regular/laptop.svg'
 import lightningSvg from '@phosphor-icons/core/regular/lightning.svg'
 import linkSvg from '@phosphor-icons/core/regular/link.svg'
@@ -60,6 +65,7 @@ import printerSvg from '@phosphor-icons/core/regular/printer.svg'
 import pulseSvg from '@phosphor-icons/core/regular/pulse.svg'
 import scrollSvg from '@phosphor-icons/core/regular/scroll.svg'
 import sealCheckSvg from '@phosphor-icons/core/regular/seal-check.svg'
+import sidebarSimpleSvg from '@phosphor-icons/core/regular/sidebar-simple.svg'
 import signOutSvg from '@phosphor-icons/core/regular/sign-out.svg'
 import sparkleSvg from '@phosphor-icons/core/regular/sparkle.svg'
 import squaresFourSvg from '@phosphor-icons/core/regular/squares-four.svg'
@@ -97,8 +103,10 @@ const images = {
 	bolt: embedded(lightningSvg),
 	'book.closed.fill': embedded(bookSvg),
 	bus: embedded(busSvg),
+	calendar: embedded(calendarSvg),
 	chair: embedded(armchairSvg),
 	checkmark: embedded(checkSvg),
+	'checkmark.circle': embedded(checkCircleSvg),
 	'checkmark.seal': embedded(sealCheckSvg),
 	'chevron.down': embedded(caretDownSvg),
 	'chevron.left': embedded(caretLeftSvg),
@@ -106,7 +114,9 @@ const images = {
 	'chevron.right': embedded(caretRightSvg),
 	'chevron.up': embedded(caretUpSvg),
 	'circle.fill': embedded(dotSvg),
+	'circle.lefthalf.filled': embedded(circleHalfSvg),
 	clock: embedded(clockSvg),
+	'clock.arrow.circlepath': embedded(clockCounterClockwiseSvg),
 	cpu: embedded(cpuSvg),
 	cube: embedded(cubeSvg),
 	cursorarrow: embedded(cursorSvg),
@@ -125,6 +135,7 @@ const images = {
 	ipad: embedded(deviceTabletSvg),
 	iphone: embedded(deviceMobileSvg),
 	key: embedded(keySvg),
+	keyboard: embedded(keyboardSvg),
 	laptopcomputer: embedded(laptopSvg),
 	'line.3.horizontal.decrease': embedded(funnelSimpleSvg),
 	link: embedded(linkSvg),
@@ -145,6 +156,7 @@ const images = {
 	'rectangle.portrait.and.arrow.right': embedded(signOutSvg),
 	scroll: embedded(scrollSvg),
 	'server.rack': embedded(hardDrivesSvg),
+	'sidebar.left': embedded(sidebarSimpleSvg),
 	sparkles: embedded(sparkleSvg),
 	'square.and.arrow.up': embedded(exportSvg),
 	'square.grid.2x2': embedded(squaresFourSvg),

@@ -1,33 +1,31 @@
-import {Array, Function, Number, Option, Predicate} from 'effect'
-
-import {Mount} from 'effect/ui'
+import {Array, Function, Option, Predicate} from 'effect'
 
 import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
-import {noneFor} from '@deslop/components/format'
+import {countFormat, noneFor, noneOf} from '@deslop/components/format'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
-import {Button, Search, SearchInput, Toolbar} from '@deslop/components/web/controls'
+import {Button, SearchInput} from '@deslop/components/web/controls'
 import {Dialog, Empty, Notice} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
-import {WatchLayout} from '@deslop/components/web/layout'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Screen, Shell} from '@deslop/components/web/shell'
-import type {NavPage} from '@deslop/components/web/shell'
+import {SEARCH_OR_JUMP, Screen, Shell, navSections} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
 import {Cell, Matched, RowTarget, Table, TableGroup, TableRow} from '@deslop/components/web/table'
 
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
-import {Message, tagRowId} from './screen.ts'
-import {PAGES, SEARCHING, SEARCH_PROMPT} from './shared.ts'
+import {tagRowId} from './screen.ts'
+import {PAGES, SEARCHING, SECTIONS, TAG_SEARCH_PROMPT} from './shared.ts'
 
 import type {TagName} from '#notes/contract.ts'
 import {NOTE_WORDS} from '#notes/screen.ts'
 import {COLUMNS, image, tagHref} from '#notes/web.ts'
 import {detail} from '#rules/web.ts'
 import {TRACKS, article, entry, saves} from '#saved/web.ts'
+
+const TAG_COUNT = {end: true, label: 'Notes', width: 'max-content'} as const
 
 const components = webComponents<never>()
 
@@ -94,14 +92,41 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 	]
 }
 
+// The Tags section's list: every tag, busiest first, with its count of notes; one press opens its rules beside the list.
+function tagsTable(h: WebHost, screen: StashScreen) {
+	if (Array.isReadonlyArrayEmpty(screen.tagItems)) return Empty(h, {symbol: 'tag', title: noneOf('tags')})
+	return Table(h, {
+		columns: [COLUMNS.name, TAG_COUNT],
+		key: 'tags',
+		label: PAGES.tags,
+		rows: Array.map(screen.tagItems, item =>
+			TableRow(h, {key: tagRowId(item.name)}).children(
+				Cell(h, COLUMNS.name, {name: true}).children(
+					Mark(h, {symbol: 'tag'}),
+					RowTarget(
+						h,
+						{href: tagHref(screen, item.name), open: link => screen.openTag(link, ROW_OPEN, item.name)},
+						{current: chosen(screen, item.name), label: item.name}
+					).children(item.name)
+				),
+				Cell(h, TAG_COUNT).children(countFormat.format(item.count))
+			)
+		)
+	})
+}
+
 // The saves beside the open save or a tag's rules, the tags in the sidebar. Saving is a drop anywhere on the page; search is in the list's bar and on `/`.
 export function Stash(h: WebHost, screen: StashScreen) {
 	return Option.match(shellProblem(h, components, screen), {
 		onNone: () => {
 			const empty = Array.isReadonlyArrayEmpty(screen.home.notes) && Option.isNone(screen.home.results)
-			const busiest = Array.reduce(screen.tagItems, 0, (most, item) => Number.max(most, item.count))
 			return Screen(h).children(
 				Shell(h, {
+					account: {
+						...screen.accountSignOut,
+						pending: screen.pending || screen.accountSignOut.pending,
+						signIn: screen.authenticate
+					},
 					app: 'stash',
 					back: Option.map(screen.selection.id, () => ({
 						href: screen.parent.href,
@@ -117,66 +142,60 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					detailKey: screen.selection.id,
 					list: {
 						content: () => [
-							empty && noSaves(h, Option.none()),
-							...Option.match(screen.home.results, {
-								onNone: () => [saves(h, screen.home.saves(), {key: 'saves', screen})],
-								onSome: results => searchResults(h, screen, results)
-							})
+							screen.view === 'tags' && tagsTable(h, screen),
+							screen.view !== 'tags' && empty && noSaves(h, Option.none()),
+							...(screen.view === 'tags'
+								? []
+								: Option.match(screen.home.results, {
+										onNone: () => [saves(h, screen.home.saves(), {key: 'saves', screen})],
+										onSome: results => searchResults(h, screen, results)
+									}))
 						],
-						controls: Toolbar(h, screen.account),
 						read: screen.notesRead,
-						search:
-							!empty &&
-							screen.watchList(
-								Search(
-									h,
-									screen
-										.searchInput(
-											screen.closeSearch(
-												screen.leaveSearch(
-													screen.searchField(SearchInput(h, {label: 'Search saves', placeholder: SEARCH_PROMPT})),
-													'blur'
-												),
-												'keydown'
-											),
-											'input'
-										)
-										.attr('name', 'search')
-										.value(screen.searchText),
-									{shortcut: '/'}
-								),
-								Mount.map(WatchLayout({}), bounds => Message.ListShown({shown: bounds.width > 0}))
-							),
-						title: 'Stash'
+						title: PAGES[screen.view]
 					},
 					name: 'Stash',
 					notice: screen.saved,
 					retry: screen.retry,
-					// Every tag in the sidebar under the app's mark, which opens the saves; busiest first, each with its count of saves and its share of the busiest; one press opens its rules beside the list.
-					sidebar: {
-						home: {
-							current: !Array.some(screen.tagItems, item => chosen(screen, item.name)),
-							href: StashRoute.print(
-								StashRoute.Home({search: {q: Option.none(), range: Option.none(), view: Option.none()}})
+					// The bar's search finds notes by their words and tags by #name.
+					search: screen
+						.searchInput(
+							screen.closeSearch(
+								screen.leaveSearch(
+									screen.searchField(
+										SearchInput(h, {
+											label: screen.view === 'tags' ? TAG_SEARCH_PROMPT : 'Search notes',
+											placeholder: SEARCH_OR_JUMP
+										})
+									),
+									'blur'
+								),
+								'keydown'
 							),
-							press: screen.openHome
-						},
-						pages: Array.map(
-							screen.tagItems,
-							(item, index) =>
-								({
-									count: Option.some(item.count),
-									current: chosen(screen, item.name),
-									href: tagHref(screen, item.name),
-									label: item.name,
-									mark: Option.none(),
-									press: Option.some((el, event) => screen.openTag(el, event, item.name)),
-									section: Option.liftPredicate(PAGES.tags, () => index === 0),
-									share: Option.liftPredicate(item.count / busiest, () => busiest > 0),
-									symbol: Option.none()
-								}) satisfies NavPage
+							'input'
 						)
-					}
+						.attr('name', 'search')
+						.value(screen.searchText),
+					sections: navSections(SECTIONS, {
+						current: screen.view,
+						href: view =>
+							StashRoute.print(
+								StashRoute.Home({
+									search: {
+										q: Option.none(),
+										range: Option.none(),
+										view: Option.liftPredicate(view, found => found === 'tags')
+									}
+								})
+							),
+						line: view => ({
+							figure: Option.some(
+								countFormat.format(view === 'tags' ? screen.tagItems.length : screen.home.notes.length)
+							),
+							summary: Option.none()
+						}),
+						press: view => (el, event) => screen.choosePage(el, event, () => Option.some(view))
+					})
 				}),
 				// Delete's question over the page, over the save's picture so the right one goes; closed, it stays drawn so it can fade out.
 				Dialog(

@@ -1,6 +1,5 @@
-import {Array, HashSet, Option, Predicate, String, Struct, pipe} from 'effect'
+import {Array, HashSet, Option, Predicate, String, pipe} from 'effect'
 
-import {Segmented, SegmentLink} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -10,7 +9,7 @@ import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {OpmScreen} from '#app'
 
-import {NO_CHAPTERS, SERIES_GLYPHS, OpmRoute, listedSeries} from './screen.ts'
+import {NO_CHAPTERS, SERIES_GLYPHS, OpmRoute} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
@@ -75,27 +74,6 @@ function chapterRow(h: WebHost, screen: ChapterTableOptions, chapter: ChapterRow
 		),
 		Cell(h, STATUS).children(status(h, chapter)),
 		Cell(h, POSTED).children(chapter.date)
-	)
-}
-
-// The series as one segmented choice, each with its count of new chapters.
-export function seriesFilter(h: WebHost, screen: OpmScreen) {
-	return Segmented(h, 'Series').children(
-		Array.map(listedSeries(screen.shelves), series => {
-			const fresh = Array.countBy(screen.shelves[series], Struct.get('fresh'))
-			return screen
-				.choose(
-					SegmentLink(h, {
-						count: fresh > 0 ? fresh : undefined,
-						current: series === screen.series,
-						href: OpmRoute.print(OpmRoute.Library({params: {}, search: {series: Option.some(series)}})),
-						label: SERIES_NAMES[series]
-					}).key(series),
-					ROW_OPEN,
-					() => Option.some(series)
-				)
-				.attr('title', fresh > 0 ? `${fresh} new` : SERIES_NAMES[series])
-		})
 	)
 }
 

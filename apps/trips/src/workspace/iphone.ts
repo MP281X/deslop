@@ -5,7 +5,7 @@ import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {splitPane} from '@deslop/components/native/split'
+import {sectionsOf, splitPane} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
@@ -17,7 +17,7 @@ import {Dialog} from './screen.ts'
 
 import {shareStatus} from '#capture/iphone.ts'
 import {home} from '#home/iphone.ts'
-import {TRIPS_WORDS} from '#home/screen.ts'
+import {SECTIONS, TRIPS_WORDS} from '#home/screen.ts'
 import {detail} from '#pass/iphone.ts'
 
 // Trips' one screen: the legs beside the one open, shared bookings that need a look above them, and over them a failure when one asks to be read.
@@ -40,6 +40,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 				})
 				return host.view.style(frame(theme)).children(
 					splitPane<never>(host, system, {
+						account: screen.accountSignOut,
 						detail: detail(screen, theme),
 						list: {
 							accessory: shareStatus(screen),
@@ -56,20 +57,12 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 							notice: screen.notice,
 							place: screen.listPlace,
 							read: screen.listRead,
-							title: 'Trips',
-							toolbar: screen.toolbar
+							title: screen.pastOpen ? 'Past' : 'Upcoming'
 						},
 						presentation: overlay(host, system, {sheet}) ?? accountAlert<never>(system, screen.accountSignOut),
 						retry: screen.reload,
 						search: {input: screen.searchInput, prompt: 'Route, city or service', query: screen.query},
-						tabs: {
-							choose: screen.tripsTab,
-							items: [
-								{id: 'upcoming', label: 'Upcoming', symbol: 'calendar'},
-								{id: 'past', label: 'Past', symbol: 'clock.arrow.circlepath'}
-							],
-							selected: screen.pastOpen ? 'past' : 'upcoming'
-						},
+						sections: sectionsOf(SECTIONS, {choose: screen.tripsTab, selected: screen.pastOpen ? 'past' : 'upcoming'}),
 						writes: screen.writes
 					})
 				)

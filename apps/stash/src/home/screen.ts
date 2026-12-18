@@ -33,6 +33,7 @@ import {Account} from '@deslop/runtime/shared/schema'
 import {Action, LoadPicture, Refused, ShareId, StashRoute, problemText, queryOf, sourceTag, tagOf} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
+import {HomeView} from './shared.ts'
 
 import {NoteId, NoteItem, NotesError, Page, RuleChange, TagItem, TagName} from '#notes/contract.ts'
 import {
@@ -79,9 +80,6 @@ export class Waiting extends Schema.Class<Waiting, {readonly brand: unique symbo
 }) {}
 
 // What the home lists: every save, newest first, or every tag over its newest pictures; the toolbar switches between them.
-export type HomeView = typeof HomeView.Type
-export const HomeView = Schema.Literals(['saves', 'tags'])
-
 // What the screen keeps: the reads, the search typed, the pictures kept on the device, the saves the share extension could not hand over, the writes in flight, how many writes ended and how the last one did, and what the last failed action said.
 export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- an effect/ui Model, whose evolve updates drop a class prototype
@@ -97,8 +95,6 @@ export const Model = Schema.Struct({
 	excerpts: Schema.Record(NoteId, Schema.String),
 	expanded: Schema.Record(Schema.String, NoteId),
 	feed: AsyncResult.Schema({error: ReadFailure, success: Schema.Array(RuleChange.json)}),
-	// Whether the web's list is on screen, so `/` opens a search only where it can show.
-	listShown: Schema.Boolean,
 	notes: ReadNotes,
 	page: AsyncResult.Schema({error: ReadFailure, success: Page}),
 	problem: Schema.OptionFromUndefinedOr(Schema.String),
@@ -133,7 +129,6 @@ export const Message = UiSchema.TaggedEnum({
 	Feed: {result: Model.fields.feed},
 	// The app's mark: the saves with nothing open.
 	Home: {},
-	ListShown: {shown: Schema.Boolean},
 	LoadPicture: {key: Schema.String},
 	Notes: {result: Model.fields.notes},
 	Open: {tag: TagName},
@@ -177,7 +172,6 @@ export function initialModel(route: StashRoute): Model {
 		excerpts: {},
 		expanded: {},
 		feed: AsyncResult.initial(),
-		listShown: false,
 		notes: AsyncResult.initial(),
 		page: AsyncResult.initial(),
 		problem: Option.none(),
@@ -559,8 +553,7 @@ export function tagMatches(notes: readonly NoteItem[], query: string) {
 export function paneOf(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return Option.match(blockingFailure(read), {
 		onNone: () => (Option.isNone(AsyncResult.value(read)) ? LOADING : READY),
-		onSome: cause =>
-			PaneRead.Failed({message: isDropped(Cause.squash(cause)) ? 'Reconnecting…' : problemText(cause), retry: false})
+		onSome: cause => PaneRead.Failed({message: isDropped(Cause.squash(cause)) ? 'Reconnecting…' : problemText(cause)})
 	})
 }
 

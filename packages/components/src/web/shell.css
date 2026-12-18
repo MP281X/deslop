@@ -1,6 +1,7 @@
 /* The shell: one full-bleed surface split by hairlines into sidebar · list · detail. Every column's header is one 48 px bar on one line. Folded, one column shows at a time and the detail is pushed over the list; the list and the detail stay mounted so a fold keeps their scroll, focus and pending work. */
 .ui-shell {
 	display: grid;
+	grid-template-rows: var(--bar) minmax(0, 1fr);
 	grid-template-columns: minmax(0, 1fr);
 	box-sizing: border-box;
 	/* The root pads the viewport by its safe areas. */
@@ -62,24 +63,14 @@
 	flex: none;
 }
 
-.ui-head > .ui-search {
-	flex-shrink: 1000;
-}
-
+/* Its weight is large enough that the title's share of the overflow rounds to nothing, so a title that fits is never cut by a fraction of a pixel. */
 .ui-head > .ui-subtitle {
-	flex: 0 1000 auto;
+	flex: 0 100000 auto;
 	min-width: 0;
 	overflow: hidden;
 	color: var(--faint);
 	font: 400 12px/16px var(--font);
 	text-overflow: ellipsis;
-}
-
-/* A folded pane's bar with a search field keeps the title and the field whole: the subtitle, a summary the rows repeat, steps aside. */
-@container pane (width < 480px) {
-	.ui-head:has(> .ui-search) > .ui-subtitle {
-		display: none;
-	}
 }
 
 /* Whatever follows the spacer sits at the bar's end, where the primary action is last. */
@@ -92,29 +83,6 @@
 	min-height: 0;
 	overflow-y: auto;
 	overscroll-behavior-y: contain;
-}
-
-/* The title opens the app's pages where the sidebar is out of sight. */
-.ui-switch {
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-	max-width: 100%;
-	padding: 0;
-	border: 0;
-	background: none;
-	color: inherit;
-	font: inherit;
-	cursor: pointer;
-}
-
-.ui-switch > span {
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.ui-switch > .ui-icon {
-	color: var(--faint);
 }
 
 /* Folded, the detail leads back to where it was opened from. */
@@ -130,25 +98,22 @@
 	color: var(--fg);
 }
 
+/* Out of its column the sidebar floats over the list from under the bar and never narrows it, as the iPhone's open pose does. */
 .ui-sidebar:popover-open {
 	display: flex;
 	width: min(var(--sidebar), 100dvw - 48px);
-	height: 100dvh;
+	height: auto;
 	max-height: none;
 	margin: 0;
 	padding: 0;
 	border: 0;
 	border-right: 1px solid var(--line);
-	inset: 0 auto 0 0;
+	inset: calc(env(safe-area-inset-top) + var(--bar)) auto env(safe-area-inset-bottom) 0;
 	overflow-y: auto;
 }
 
 .ui-sidebar::backdrop {
 	background: var(--scrim);
-}
-
-.ui-sidebar > .ui-head {
-	border-bottom-color: transparent;
 }
 
 /* The app's mark and name, one link to its home: plain words in the bar, the name cut before the mark ever is. */
@@ -158,15 +123,13 @@
 	gap: 8px;
 	min-width: 0;
 	height: var(--control);
-	margin-inline: -8px;
 	padding: 0 8px;
 	color: var(--fg);
 	text-decoration: none;
 }
 
-.ui-home > h2 {
+.ui-home > span:not(.ui-mark) {
 	min-width: 0;
-	margin: 0;
 	overflow: hidden;
 	font: 600 13px/20px var(--font);
 	text-overflow: ellipsis;
@@ -183,12 +146,7 @@
 	display: flex;
 	flex: 1;
 	flex-direction: column;
-	padding: 0 8px 8px;
-}
-
-/* The pages after a label, such as the machine's, sit apart at the foot when they are the last group. */
-.ui-sidebar-foot {
-	margin-top: auto;
+	padding: 8px;
 }
 
 .ui-nav {
@@ -205,7 +163,7 @@
 	text-decoration: none;
 }
 
-.ui-nav > span:not(.ui-icon, .ui-meter, .ui-count) {
+.ui-nav > span:not(.ui-icon, .ui-count) {
 	flex: 1;
 	min-width: 0;
 	overflow: hidden;
@@ -236,10 +194,7 @@
 .ui-nav > .ui-count {
 	flex: none;
 	font-size: 12px;
-}
-
-.ui-nav > .ui-meter {
-	width: 32px;
+	font-variant-numeric: tabular-nums;
 }
 
 .ui-nav-label {
@@ -267,13 +222,16 @@
 
 /* The sidebar takes its own column once the list and the detail both fit beside it. */
 @media (width >= 1100px) {
-	.ui-shell:has(> .ui-sidebar) {
+	:root:not([data-sidebar-hidden]) .ui-shell:has(> .ui-sidebar) {
 		grid-template-columns: var(--sidebar) minmax(0, 1fr);
 	}
-	.ui-shell:has(> .ui-sidebar):is([data-open], [data-beside]) {
+	:root:not([data-sidebar-hidden]) .ui-shell:has(> .ui-sidebar):is([data-open], [data-beside]) {
 		grid-template-columns: var(--sidebar) min(var(--list), 40%) minmax(0, 1fr);
 	}
-	.ui-shell > .ui-sidebar {
+	:root[data-sidebar-hidden] .ui-shell > .ui-sidebar:not(:popover-open) {
+		display: none;
+	}
+	:root:not([data-sidebar-hidden]) .ui-shell > .ui-sidebar {
 		position: static;
 		display: flex;
 		width: auto;
@@ -284,12 +242,6 @@
 		border-right: 1px solid var(--line);
 		inset: auto;
 		overflow-y: auto;
-	}
-	.ui-shell:has(> .ui-sidebar) .ui-switch {
-		pointer-events: none;
-	}
-	.ui-shell:has(> .ui-sidebar) .ui-switch > .ui-icon {
-		display: none;
 	}
 }
 
@@ -339,4 +291,212 @@
 	font: 400 12px/16px var(--font);
 	white-space: normal;
 	overflow-wrap: anywhere;
+}
+
+/* The one bar over every page: the sidebar toggle and the app at the start, the search centred on the window, the account at the end. Its outer tracks share what the field leaves, so the field stays centred whatever stands beside it. */
+.ui-bar {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-columns: minmax(max-content, 1fr) minmax(0, var(--command)) minmax(max-content, 1fr);
+	align-items: center;
+	gap: 8px;
+	box-sizing: border-box;
+	height: var(--bar);
+	padding: 0 8px;
+	border-bottom: 1px solid var(--line);
+	background: var(--canvas);
+	--command: 560px;
+}
+
+.ui-bar-start,
+.ui-bar-end {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+}
+
+.ui-bar-end {
+	/* Its track is named, so the command bar leaving the grid as it opens never pulls the account into the middle. */
+	grid-column: 3;
+	justify-content: flex-end;
+}
+
+.ui-bar .ui-home[aria-current='page'] {
+	pointer-events: none;
+}
+
+/* The field holds the bar's middle; focused, it grows into the command bar in place: the same centre and top, one 40 px row tall, its matches opening under it. */
+.ui-command {
+	display: flex;
+	min-width: 0;
+}
+
+.ui-command > .ui-search {
+	flex: 1;
+	min-width: 0;
+}
+
+:root[data-command-open] .ui-command {
+	position: fixed;
+	top: calc(env(safe-area-inset-top) + 4px);
+	left: 50%;
+	z-index: 30;
+	width: min(var(--command-open), 100dvw - 16px);
+	transform: translateX(-50%);
+}
+
+:root[data-command-open] .ui-command > .ui-search {
+	height: 40px;
+	border-color: var(--line);
+	border-bottom-left-radius: 0;
+	border-bottom-right-radius: 0;
+	background: var(--raised);
+}
+
+:root {
+	--command-open: 720px;
+}
+
+.ui-command-panel {
+	position: fixed;
+	top: calc(env(safe-area-inset-top) + 44px);
+	left: 50%;
+	z-index: 30;
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	width: min(var(--command-open), 100dvw - 16px);
+	max-height: min(560px, 100dvh - 64px);
+	border: 1px solid var(--line);
+	border-top: 0;
+	background: var(--raised);
+	color: var(--fg);
+	font: 400 13px/20px var(--font);
+	transform: translateX(-50%);
+}
+
+.ui-command-panel[hidden],
+.ui-command-scrim[hidden] {
+	display: none;
+}
+
+.ui-command-scrim {
+	position: fixed;
+	inset: 0;
+	z-index: 29;
+	background: var(--scrim);
+}
+
+.ui-command-panel > .ui-palette-list {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+}
+
+.ui-command-foot {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 16px;
+	padding: 8px 12px;
+	border-top: 1px solid var(--line);
+	color: var(--faint);
+	font: 400 12px/16px var(--font);
+}
+
+.ui-command-heading {
+	padding: 8px 12px 4px;
+	color: var(--faint);
+	font: 400 12px/16px var(--font);
+}
+
+.ui-command-keys {
+	display: flex;
+	gap: 4px;
+	margin-inline-start: auto;
+}
+
+/* The account's door and its menu, under the bar's end. */
+.ui-account > .ui-menu {
+	inset: calc(env(safe-area-inset-top) + var(--bar)) 8px auto auto;
+	margin: 0;
+	min-width: 240px;
+}
+
+.ui-menu-account > span {
+	display: flex;
+	flex-direction: column;
+}
+
+.ui-menu-account small {
+	color: var(--faint);
+	font: 400 12px/16px var(--font);
+}
+
+.ui-menu-theme {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	box-sizing: border-box;
+	min-height: var(--control);
+	padding: 0 8px;
+	color: var(--fg);
+}
+
+.ui-menu-theme > span:not(.ui-icon) {
+	flex: 1;
+}
+
+.ui-menu-theme > button {
+	padding: 4px 8px;
+	border: 0;
+	background: none;
+	color: var(--muted);
+	font: 400 12px/16px var(--font);
+	cursor: pointer;
+}
+
+.ui-menu-theme > button[aria-pressed='true'] {
+	background: var(--press);
+	color: var(--fg);
+}
+
+.ui-menu-item > .ui-kbd {
+	margin-inline-start: auto;
+}
+
+/* The keyboard map, from ? or the account menu. */
+.ui-shortcuts {
+	width: min(480px, 100dvw - 32px);
+}
+
+.ui-shortcuts dl {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 8px 16px;
+	margin: 0;
+	padding: 16px;
+}
+
+.ui-shortcuts dt {
+	display: flex;
+	gap: 4px;
+}
+
+.ui-shortcuts dd {
+	margin: 0;
+	color: var(--muted);
+}
+
+/* Narrow, the bar keeps its toggle, its field and its picture; the app's name gives way. */
+@media (width < 640px) {
+	.ui-bar .ui-home {
+		display: none;
+	}
+	.ui-bar {
+		grid-template-columns: max-content minmax(0, 1fr) max-content;
+	}
+	.ui-command > .ui-search > .ui-kbd {
+		display: none;
+	}
 }

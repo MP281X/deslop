@@ -68,7 +68,7 @@ html[data-design='house'] #root {
 	border-top-color: var(--ink);
 	border-radius: 50%;
 	animation:
-		ui-delay 0s 300ms backwards,
+		ui-delay 0s 150ms backwards,
 		ui-spin 800ms linear infinite;
 }
 
@@ -91,7 +91,7 @@ html[data-design='house'] #root {
 @media (prefers-reduced-motion: reduce) {
 	#root:empty + .ui-startup,
 	.ui-spinner {
-		animation: ui-delay 0s 300ms backwards;
+		animation: ui-delay 0s 150ms backwards;
 	}
 }
 

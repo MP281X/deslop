@@ -9,6 +9,7 @@ import {effectCallForm} from '#lint/effect-call-form.ts'
 import {effectOperators} from '#lint/effect-operators.ts'
 import {featureRpc} from '#lint/feature-rpc.ts'
 import {fixedOrFlexibleFrame} from '#lint/fixed-or-flexible-frame.ts'
+import {glossary} from '#lint/glossary.ts'
 import {isolateItemFailure} from '#lint/isolate-item-failure.ts'
 import {libraryOperation} from '#lint/library-operation.ts'
 import {mcpViewPrimitives} from '#lint/mcp-view-primitives.ts'
@@ -71,6 +72,7 @@ export const RULES = {
 	'effect-operators': effectOperators,
 	'feature-rpc': featureRpc,
 	'fixed-or-flexible-frame': fixedOrFlexibleFrame,
+	glossary,
 	'isolate-item-failure': isolateItemFailure,
 	'library-operation': libraryOperation,
 	'mcp-view-primitives': mcpViewPrimitives,

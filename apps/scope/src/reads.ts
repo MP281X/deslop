@@ -82,7 +82,7 @@ export function readProblem(read: AsyncResult.AsyncResult<unknown, unknown>, nou
 
 export function paneRead(read: AsyncResult.AsyncResult<unknown, unknown>, noun: string) {
 	if (Option.isSome(blockingFailure(read))) {
-		return PaneRead.Failed({message: readProblem(read, noun) ?? 'Reconnecting…', retry: false})
+		return PaneRead.Failed({message: readProblem(read, noun) ?? 'Reconnecting…'})
 	}
 	return AsyncResult.isInitial(read) ? LOADING : READY
 }
@@ -95,7 +95,7 @@ export type ToolView = typeof ToolView.Type
 export const ToolView = Schema.Literals(['metrics', 'logs'])
 
 export type Action = typeof Action.Type
-// What Scope's toolbar and Back name: Back from a detail. The pages are the tab bar's and the sidebar's, never toolbar actions.
+// What Scope's toolbar and Back name: Back from a detail. The pages are the section menu's and the sidebar's, never toolbar actions.
 export const Action = Schema.Literal('dismissed')
 
 export type RouteSpan = typeof RouteSpan.Type

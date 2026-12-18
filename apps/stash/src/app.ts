@@ -2,11 +2,9 @@ import {Array, Function, Option, Record, Schema, Stream, String, pipe} from 'eff
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
-import type {Mount, View} from 'effect/ui'
 
 import {ownKey, pageKeys} from '@deslop/components/keys'
-import {accountMenu, chooseRow, chooseToolbar, searchEdit, signOutChoice} from '@deslop/components/model'
-import type {ToolbarOptions} from '@deslop/components/model'
+import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
@@ -36,7 +34,6 @@ import {
 } from './reads.ts'
 
 import {
-	HomeView,
 	Message,
 	Model,
 	SearchField,
@@ -64,7 +61,7 @@ import {
 	withoutRemoved,
 	writing
 } from '#home/screen.ts'
-import {matchText, savedMatches} from '#home/shared.ts'
+import {HomeView, matchText, savedMatches} from '#home/shared.ts'
 import {NoteId} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
 import {RowChoice, admittedToStash, libraryRow, rowMessage} from '#notes/screen.ts'
@@ -155,7 +152,7 @@ const Screen = Component.define({
 			actionProblem: model.problem,
 			askDelete: p.part((el, event: string, id: NoteId) => el.on(event, Message.AskDelete({id}))),
 			canCapture: admittedToStash(model.account) && AsyncResult.isSuccess(model.notes),
-			// A page chosen in the iPhone's tab bar, by its id.
+			// A page chosen in the iPhone's section menu, by its id.
 			choosePage: p.part(chooseToolbar(HomeView, input => Message.ShowAs({view: input.id}))),
 			// The row a native list's selection opens, or none after Back.
 			chosen: p.part(chooseRow<Message>({back: Message.Back(), open: selected})),
@@ -265,12 +262,10 @@ const Screen = Component.define({
 			toggleSource: p.part((el, event: string, key: string, id: NoteId) =>
 				el.on(event, Message.ToggleSource({id, key}))
 			),
-			// Saves or tags, the page the iPhone's tab bar shows and its search searches.
+			// Saves or tags, the page the iPhone's section menu shows and its search searches.
 			view,
 			// The notes whose rows wait on a write.
 			waiting: waitingNotes(model),
-			// Whether the web's list is on screen, so `/` opens the search only there.
-			watchList: p.part((el, layout: Mount.Issued<Message, never, unknown, never>) => el.onMount(layout)),
 			// Each ended write, for its haptic.
 			writes: model.writes
 		}
@@ -286,7 +281,7 @@ const Screen = Component.define({
 
 		return [
 			pageKeys<Message>({
-				'/': searchable && $.model.listShown ? Option.some(Message.OpenSearch()) : Option.none(),
+				'/': searchable ? Option.some(Message.OpenSearch()) : Option.none(),
 				Escape: isDetail($.model.route) ? Option.some(Message.Back()) : Option.none()
 			}),
 			Router.subscription(StashRoute, $.model.route, route => Message.Route({route})),
@@ -440,7 +435,6 @@ const Screen = Component.define({
 					StashRoute.Home({search: {q: queryParam($.model.search.text), range: Option.some(rangeOf($.model.route))}})
 				)
 			),
-		ListShown: ($, input) => (input.shown === $.model.listShown ? $.model : $.evolve({listShown: input.shown})),
 		LoadPicture: loadPicture,
 		Notes: ($, input) => {
 			const next = $.set(showing($.model, landed($.model, input.result)))
@@ -539,33 +533,12 @@ const Screen = Component.define({
 	}
 })
 
-export type StashScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {
-	// The account's menu, the list's one toolbar item; its pages are the web's sidebar and the iPhone's tab bar.
-	readonly account: ToolbarOptions
-}
+export type StashScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 
-const app = shellApp({
+export const StashApp = shellApp({
 	every: '1 minute',
 	name: 'Stash',
 	props: Schema.Struct({route: StashRoute}),
 	screen: Screen,
 	workspace: navigation.layer
 })
-
-// Sign out is the shell's: the toolbar's choice of it signs out rather than reaching the screen, and waits for a pending write.
-export function StashApp<V extends View.Elements, R>(
-	elements: View.Vocabulary<V>,
-	view: (h: View.WithTags<never, unknown, V>, screen: StashScreen) => View.Content<never, R>
-) {
-	return app(elements, (h, screen) => {
-		const account = accountMenu({
-			account: screen.signedIn,
-			app: 'Stash',
-			pending: screen.pending || screen.accountSignOut.pending
-		})
-		return view(h, {
-			...screen,
-			account: {actions: account, choose: signOutChoice(screen.choosePage, screen.accountSignOut.pressWhen)}
-		})
-	})
-}

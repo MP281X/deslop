@@ -1,4 +1,4 @@
-import {Array, Equal, Option, Predicate, Record, Schema, Stream, Tuple, pipe} from 'effect'
+import {Array, Equal, Option, Predicate, Record, Schema, Stream, Struct, Tuple, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -14,9 +14,19 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {listRoute, routeDepth, selectRoute} from './app-detail/screen.ts'
 import {DeployReads, DeployRoute, Page, appOf, isDetail} from './reads.ts'
-import {HOME, Model, Message, missingApp, pageOf, pageSearch, screenOf, selectHistory} from './workspace/screen.ts'
+import {
+	HOME,
+	Model,
+	Message,
+	heldAfter,
+	missingApp,
+	pageOf,
+	pageSearch,
+	screenOf,
+	selectHistory
+} from './workspace/screen.ts'
 
-import {type Metric, SortChoice, inventoryHistory, nextSort, sortBy, toggleRoot} from '#home/screen.ts'
+import {type Metric, SortChoice, TimelineMetric, inventoryHistory, nextSort, sortBy, toggleRoot} from '#home/screen.ts'
 import {type AppId, ItemId} from '#inventory/contract.ts'
 import {rowsOf, workloadPage} from '#inventory/screen.ts'
 import {historyApp, itemOwner} from '#inventory/shared.ts'
@@ -123,8 +133,10 @@ const Screen = Component.define({
 		defaultApp: Option.none(),
 		effectiveApp: Option.none(),
 		expanded: [],
+		held: [],
 		implicitDetailVisible: false,
 		inventory: AsyncResult.initial(),
+		lookOpen: false,
 		metrics: AsyncResult.initial(),
 		processDays: AsyncResult.initial(),
 		query: '',
@@ -132,34 +144,51 @@ const Screen = Component.define({
 		signedIn: Option.none(),
 		sort: Option.none(),
 		starts: AsyncResult.initial(),
-		tracks: {}
+		tracks: {},
+		usage: 'cpu'
 	}),
-	parts: (p, model) => ({
-		...screenOf(model, p.props.now),
-		choose: p.part(chooseToolbar(Page, choice => Message.ShowPage({page: choice.id}))),
-		chosen: p.part(
-			chooseRow<Message>({back: Message.Back(), open: id => Option.some(Message.Select({id: ItemId.make(id)}))})
-		),
-		expanded: model.expanded,
-		openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
-		order: p.part((el, event: string, metric: Metric) => el.on(event, Message.Sort({metric}))),
-		// The bar's search: each edit's text, as Swift sends it.
-		search: p.part(searchEdit(value => Message.SearchText({value}))),
-		selection: selection(p, {
-			back: Message.Back(),
-			id: appOf(model.route),
-			open: isDetail(model.route),
-			select: id => Message.Select({id: ItemId.make(id)})
-		}),
-		showPage: p.part((el, event: string, page: Page) => el.on(event, Message.ShowPage({page}))),
-		signedIn: model.signedIn,
-		sort: model.sort,
-		sortBy: p.part(chooseToolbar(SortChoice, choice => Message.SortBy({choice: choice.id}))),
-		toggleRoot: p.part((el, event: string, id: string) => el.on(event, Message.ToggleRoot({key: id}))),
-		// Exposures keeps only the selected app's subscription alive.
-		track: (id: AppId) =>
-			Option.contains(model.effectiveApp, id) ? Option.some(model.appHistory) : Option.fromUndefinedOr(model.tracks[id])
-	}),
+	parts: (p, model) => {
+		const screen = screenOf(model, p.props.now)
+		return {
+			...screen,
+			choose: p.part(chooseToolbar(Page, choice => Message.ShowPage({page: choice.id}))),
+			chosen: p.part(
+				chooseRow<Message>({back: Message.Back(), open: id => Option.some(Message.Select({id: ItemId.make(id)}))})
+			),
+			// An app on the home opens or closes its processes, holding the ranking it was pressed in.
+			expandApp: p.part((el, event: string, id: string) =>
+				el.on(
+					event,
+					Message.ExpandApp({held: heldAfter(model, Array.map(screen.usage, Struct.get('app')), id), key: id})
+				)
+			),
+			expanded: model.expanded,
+			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
+			order: p.part((el, event: string, metric: Metric) => el.on(event, Message.Sort({metric}))),
+			// The home's CPU · RAM · Disk: a web segment's press, or the iPhone's segmented choice.
+			pickUsage: p.part((el, event: string, metric: TimelineMetric) => el.on(event, Message.PickUsage({metric}))),
+			pickUsageChoice: p.part(chooseToolbar(TimelineMetric, choice => Message.PickUsage({metric: choice.id}))),
+			// The bar's search: each edit's text, as Swift sends it.
+			search: p.part(searchEdit(value => Message.SearchText({value}))),
+			selection: selection(p, {
+				back: Message.Back(),
+				id: appOf(model.route),
+				open: isDetail(model.route),
+				select: id => Message.Select({id: ItemId.make(id)})
+			}),
+			showPage: p.part((el, event: string, page: Page) => el.on(event, Message.ShowPage({page}))),
+			signedIn: model.signedIn,
+			sort: model.sort,
+			sortBy: p.part(chooseToolbar(SortChoice, choice => Message.SortBy({choice: choice.id}))),
+			toggleLook: p.part((el, event: string) => el.on(event, Message.ToggleLook())),
+			toggleRoot: p.part((el, event: string, id: string) => el.on(event, Message.ToggleRoot({key: id}))),
+			// Exposures keeps only the selected app's subscription alive.
+			track: (id: AppId) =>
+				Option.contains(model.effectiveApp, id)
+					? Option.some(model.appHistory)
+					: Option.fromUndefinedOr(model.tracks[id])
+		}
+	},
 	subscriptions: $ => subscriptions($.model),
 	update: {
 		Account: ($, message) => $.evolve({signedIn: message.signedIn}),
@@ -176,6 +205,7 @@ const Screen = Component.define({
 				)
 			),
 		Context: ($, message) => $.evolve({context: message.result}),
+		ExpandApp: ($, message) => $.evolve({expanded: toggleRoot($.model.expanded, message.key), held: message.held}),
 		ImplicitDetailVisibility: ($, message) =>
 			$.evolve(selectHistory($.model, $.model.route, $.model.inventory, {implicitDetailVisible: message.visible})),
 		Inventory: ($, message) => {
@@ -203,6 +233,8 @@ const Screen = Component.define({
 		},
 		Metrics: ($, message) => $.evolve({metrics: message.result}),
 		OpenedUrl: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
+		// Another metric re-ranks the apps at once, as the person asked; the processes open under the old ranking close with it.
+		PickUsage: ($, message) => $.evolve({expanded: [], held: [], usage: message.metric}),
 		ProcessDays: ($, message) => {
 			if (!Option.contains($.model.effectiveApp, message.id)) return $.model
 			return $.evolve({processDays: message.result})
@@ -244,7 +276,9 @@ const Screen = Component.define({
 		Sort: ($, message) => $.evolve({sort: nextSort($.model.sort, message.metric)}),
 		SortBy: ($, message) => $.evolve({sort: sortBy($.model.sort, message.choice)}),
 		Starts: ($, message) => $.evolve({starts: message.result}),
-		ToggleRoot: ($, message) => $.evolve({expanded: toggleRoot($.model.expanded, message.key)}),
+		ToggleLook: $ => $.evolve({lookOpen: !$.model.lookOpen}),
+		// Elsewhere, such as the Apps page, an app opens without holding the home's ranking.
+		ToggleRoot: ($, message) => $.evolve({expanded: toggleRoot($.model.expanded, message.key), held: []}),
 		Tracks: ($, message) => $.evolve({tracks: {...$.model.tracks, [message.id]: message.result}})
 	}
 })

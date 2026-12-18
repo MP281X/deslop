@@ -1,7 +1,8 @@
-import {Array, Option, Predicate} from 'effect'
+import {Array, Function, Option, Predicate} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
 import {STATUS, percentOf} from '@deslop/components/format'
+import {sectionOf} from '@deslop/components/sections'
 import {Spark} from '@deslop/components/web/chart'
 import {Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
@@ -24,7 +25,18 @@ import type {ColumnOptions} from '@deslop/components/web/table'
 import type {DeployScreen} from '#app'
 import {HOUR} from '#reads'
 
-import {LABEL, PREVIEW, peakSlot, peakTone, restartsLine, saysState, sortLabel, subtree, trackAxis} from './screen.ts'
+import {
+	LABEL,
+	PREVIEW,
+	latestOf,
+	peakSlot,
+	peakTone,
+	restartsLine,
+	saysState,
+	sortLabel,
+	subtree,
+	trackAxis
+} from './screen.ts'
 import type {Metric, Series} from './screen.ts'
 
 import {rowLabel} from '#inventory/screen.ts'
@@ -33,7 +45,7 @@ import {HISTORY_UNAVAILABLE} from '#machine/screen.ts'
 import type {Board} from '#machine/screen.ts'
 import {opening} from '#machine/web.ts'
 import {bytesLabel} from '#metrics/screen.ts'
-import {PAGES} from '#workspace/screen.ts'
+import {SECTIONS} from '#workspace/screen.ts'
 import type {screenOf} from '#workspace/screen.ts'
 
 const COLUMNS = {
@@ -68,7 +80,7 @@ function sparkLabel(
 	})
 }
 
-// A last-hour spark on the fixed 0–100 % of the machine's real capacity, gaps kept.
+// A last-hour spark on the fixed 0–100 % of the machine's real capacity, gaps kept, and the newest figure beside it, so the row says its number.
 function usage(
 	h: WebHost,
 	board: Board,
@@ -80,26 +92,34 @@ function usage(
 		readonly points: Series
 	}
 ) {
-	return Spark(h, {
-		label: sparkLabel(
-			board,
-			{
-				capacity: options.capacity,
-				metric: options.metric,
-				name: `${options.name} ${LABEL[options.metric]}`,
-				points: options.points
-			},
-			{pending: options.pending}
-		),
-		max: options.capacity,
-		pending: options.pending,
-		points: options.points,
-		tone: Option.getOrUndefined(
-			Option.flatMap(peakSlot(options.points, options.capacity), found =>
-				Option.fromUndefinedOr(peakTone(found.fraction))
+	return [
+		Spark(h, {
+			label: sparkLabel(
+				board,
+				{
+					capacity: options.capacity,
+					metric: options.metric,
+					name: `${options.name} ${LABEL[options.metric]}`,
+					points: options.points
+				},
+				{pending: options.pending}
+			),
+			max: options.capacity,
+			pending: options.pending,
+			points: options.points,
+			tone: Option.getOrUndefined(
+				Option.flatMap(peakSlot(options.points, options.capacity), found =>
+					Option.fromUndefinedOr(peakTone(found.fraction))
+				)
 			)
-		)
-	})
+		}),
+		Text(h, {
+			text: Option.match(latestOf(options.points), {
+				onNone: Function.constant('—'),
+				onSome: value => (options.metric === 'cpu' ? percentOf(value) : bytesLabel(value))
+			})
+		})
+	]
 }
 
 // A metric's header: its name, which sorts the rows by its peak, the arrow saying which way.
@@ -172,7 +192,7 @@ export function appsTable(h: WebHost, screen: AppsTableOptions) {
 			sortHead(h, screen, 'memory')
 		],
 		key: 'apps',
-		label: PAGES.apps.label,
+		label: sectionOf(SECTIONS, 'apps').label,
 		rows: [
 			...Array.map(screen.workloads, row =>
 				appRow(
@@ -197,9 +217,10 @@ export function appsTable(h: WebHost, screen: AppsTableOptions) {
 	})
 }
 
+// Each process says its spark and its newest figure; a narrow pane moves both under the name, labelled.
 const PROCESS_COLUMNS = {
-	cpu: {label: COLUMNS.cpu.label, width: '56px'},
-	memory: {label: COLUMNS.memory.label, width: '56px'},
+	cpu: {label: COLUMNS.cpu.label, optional: true, width: 'minmax(104px, 160px)'},
+	memory: {label: COLUMNS.memory.label, optional: true, width: 'minmax(104px, 160px)'},
 	name: COLUMNS.name
 } satisfies Record<string, ColumnOptions>
 

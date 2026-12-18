@@ -81,7 +81,7 @@ export const Model = Schema.Struct({
 	openingDocument: Schema.OptionFromUndefinedOr(DocumentId),
 	// Explicit Past trips disclosure state; None collapses when upcoming trips exist and opens when only past trips exist. Preserved across folds.
 	pastOpen: Schema.OptionFromUndefinedOr(Schema.Boolean),
-	// What the tab bar's search narrows the legs to, across upcoming and past trips.
+	// What the bottom search narrows the legs to, across upcoming and past trips.
 	query: Schema.String,
 	// Whether the latest attempt to reach the server got an answer.
 	reachable: Schema.Boolean,

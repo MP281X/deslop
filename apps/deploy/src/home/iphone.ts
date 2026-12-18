@@ -20,6 +20,7 @@ import {unavailable} from '@deslop/components/native/states'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
+import {sectionOf} from '@deslop/components/sections'
 import {iphonePalettes, resourceInks} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
@@ -33,9 +34,11 @@ import {
 	appLine,
 	chipOf,
 	figuresOf,
+	latestOf,
 	subtree,
 	peakSlot,
-	PREVIEW
+	PREVIEW,
+	stateLine
 } from './screen.ts'
 import type {Series, TimelineMetric} from './screen.ts'
 
@@ -44,23 +47,18 @@ import {processMark, workloadCover} from '#inventory/screen.ts'
 import type {Board} from '#machine/screen.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 import {usageLabel} from '#processes/screen.ts'
-import {PAGES} from '#workspace/screen.ts'
+import {SECTIONS} from '#workspace/screen.ts'
 
 export type App = DeployScreen['list'][number]
 export type Machine = Option.Option.Value<DeployScreen['machine']>
-
-// The newest reading of the hour, which a row's figures report.
-function latest(series: Series) {
-	return Option.flatten(Array.findLast(series, Option.isSome))
-}
 
 // A row's figures: the newest CPU and RAM, such as the inventory's own reading while the hour loads, or that the hour is still being read when nothing is read yet, so the line holds its place either way. A process reads its figures bare; an app names its CPU.
 function usageOf(
 	series: {readonly cpu: Series; readonly memory: Series},
 	options: {readonly named?: boolean; readonly pending: boolean}
 ) {
-	const cpu = latest(series.cpu)
-	const memory = latest(series.memory)
+	const cpu = latestOf(series.cpu)
+	const memory = latestOf(series.memory)
 	if (options.pending && Option.isNone(cpu) && Option.isNone(memory)) return 'Reading…'
 	return options.named === true ? figuresOf(cpu, memory) : usageLabel(cpu, memory)
 }
@@ -79,10 +77,13 @@ export function resourceBands(
 	machine: Machine,
 	board: Board,
 	id: Option.Option<AppId>,
-	options: {readonly pending: boolean}
+	options: {readonly only?: TimelineMetric | undefined; readonly pending: boolean}
 ) {
 	const palette = iphonePalettes[theme.scheme]
-	const bands = capacityBands(board, machine, id)
+	const bands = Array.filter(
+		capacityBands(board, machine, id),
+		band => Predicate.isUndefined(options.only) || band.metric === options.only
+	)
 	return system
 		.Column<never>()
 		.prop('spacing', 16)
@@ -214,16 +215,26 @@ export function subtreeRows(screen: DeployScreen, theme: Theme, proc: ReturnType
 	]
 }
 
+// On the home a row says its state word first in its line, never in a chip, and trails the figure it is ranked by.
+export type HomeRow = {readonly value: string}
+
 // A service, job or listener: a tap opens its detail, a preview opens its site. Its line describes it in words: how long it has run, or its restarts or why it stopped, then its CPU and memory. A chip appears only when it needs a look. A service with processes opens them with its own disclosure.
-export function appRow(screen: DeployScreen, theme: Theme, app: App, usage: Option.Option<string>) {
+export function appRow(
+	screen: DeployScreen,
+	theme: Theme,
+	app: App,
+	usage: Option.Option<string>,
+	homeRow: Option.Option<HomeRow> = Option.none()
+) {
 	// A preview among the apps says it is one in place of a state that needs no look, such as Running.
 	const preview = app.page === 'previews'
 	const chip: Option.Option<Chip> = pipe(
 		chipOf(app),
 		Option.filter(found => !preview || found.state !== 'muted'),
-		Option.orElse(() => Option.liftPredicate({label: PREVIEW, state: 'muted' as const}, () => preview))
+		Option.orElse(() => Option.liftPredicate({label: PREVIEW, state: 'muted' as const}, () => preview)),
+		Option.filter(() => Option.isNone(homeRow))
 	)
-	const subtitle = Option.getOrUndefined(appLine(app, usage))
+	const subtitle = Option.getOrUndefined(Option.isSome(homeRow) ? stateLine(app) : appLine(app, usage))
 	const proc = Option.liftPredicate(
 		subtree(screen.processBoard, app.item, screen),
 		() => app.page === 'apps' && app.item.kind !== 'port'
@@ -255,8 +266,11 @@ export function appRow(screen: DeployScreen, theme: Theme, app: App, usage: Opti
 		nameMiddle: true,
 		subtitle,
 		subtitleMono: true,
-		// A job waiting for its next run says when.
-		value: app.job && app.status.tone === 'scheduled' ? app.trailing : undefined
+		// The home's figure, or a job waiting for its next run says when.
+		value: Option.match(homeRow, {
+			onNone: () => (app.job && app.status.tone === 'scheduled' ? app.trailing : undefined),
+			onSome: Struct.get('value')
+		})
 	}
 	if (app.page === 'previews') {
 		// A preview opens its site; one without a site opens nothing.
@@ -281,7 +295,7 @@ export function appRow(screen: DeployScreen, theme: Theme, app: App, usage: Opti
 // A page's rows, problems first as the inventory orders them; a tap opens the row's detail beside the list or over it.
 export function home(screen: DeployScreen, theme: Theme) {
 	if (Array.isReadonlyArrayEmpty(screen.list) && Array.isReadonlyArrayEmpty(screen.previews)) {
-		return unavailable<never>(system, {symbol: PAGES[screen.page].symbol, title: screen.emptyLabel})
+		return unavailable<never>(system, {symbol: sectionOf(SECTIONS, screen.page).symbol, title: screen.emptyLabel})
 	}
 	const pending = screen.history === 'pending'
 	const workloads = Array.flatMap(screen.workloads, found =>

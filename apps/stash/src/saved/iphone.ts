@@ -46,7 +46,7 @@ function searched(screen: StashScreen, theme: Theme, results: NonNullable<Option
 	]
 }
 
-// The page the tab bar shows: the shares that need a look, then every save newest first, or every tag; a search narrows the page to what it finds.
+// The section the menu shows: the shares that need a look, then every save newest first, or every tag; a search narrows the page to what it finds.
 function browse(screen: StashScreen, theme: Theme, home: Home) {
 	const results = Option.getOrUndefined(home.results)
 	if (Predicate.isNotUndefined(results)) return searched(screen, theme, results)

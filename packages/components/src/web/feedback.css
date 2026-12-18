@@ -85,9 +85,9 @@
 	padding-inline-start: var(--gutter);
 }
 
-/* Loading: bones in the rows' own places, shown only after 300 ms, so the layout never jumps. */
+/* Loading: bones in the rows' own places, shown only after 150 ms, so the layout never jumps. */
 .ui-bones {
-	animation: ui-delay 0s 300ms backwards;
+	animation: ui-delay 0s 150ms backwards;
 }
 
 .ui-bone {

@@ -1,6 +1,8 @@
 import {Array, Option, Order, Schema, String, Struct} from 'effect'
 
 import {noneOf} from '@deslop/components/format'
+import {sections} from '@deslop/components/sections'
+import type {Section} from '@deslop/components/sections'
 
 import type {TripsScreen} from '#app'
 
@@ -43,9 +45,15 @@ export const TRIPS_WORDS = {
 	reconnect: 'Reconnect to load this ticket.'
 } as const
 
-// The trips the iPhone's tab bar shows: upcoming or past, as the web's segments name them.
+// The trips the iPhone's section menu shows: upcoming or past, as the web's segments name them.
 export type TripsTab = typeof TripsTab.Type
 export const TripsTab = Schema.Literals(['upcoming', 'past'])
+
+// Trips' sections, declared once: the web's sidebar, the iPhone's section menu and the G jumps read them.
+export const SECTIONS = sections([
+	{id: 'upcoming', key: 'u', label: 'Upcoming', symbol: 'calendar'},
+	{id: 'past', key: 'p', label: 'Past', symbol: 'clock.arrow.circlepath'}
+] as const satisfies readonly Section<TripsTab>[])
 
 // What the search narrows the trips to: each travel day, kept whole, with a leg whose places or service hold the text, in the order given; every day while the search is empty.
 export function matchingDays(days: readonly TripDay[], query: string) {

@@ -1,22 +1,22 @@
-import {Function, Option, Predicate} from 'effect'
+import {Array, Function, Option, Predicate, Struct} from 'effect'
 
 import {failureAlert} from '@deslop/components/components'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
-import {Toolbar} from '@deslop/components/web/controls'
 import type {WebHost} from '@deslop/components/web/page'
-import {Screen, Shell} from '@deslop/components/web/shell'
+import {Screen, Shell, navSections} from '@deslop/components/web/shell'
 
 import type {OpmScreen} from '#app'
 
-import {CHAPTERS_FAILED} from '#library/screen.ts'
-import {chapterTable, seriesFilter} from '#library/web.ts'
+import {SERIES_NAMES} from '#chapters/contract.ts'
+import {CHAPTERS_FAILED, OpmRoute, SECTIONS} from '#library/screen.ts'
+import {chapterTable} from '#library/web.ts'
 import {ChapterReader} from '#reader/web.ts'
 
 // What the chapters' read stands at: waiting, failed or ready.
 function chaptersRead(screen: OpmScreen) {
-	if (screen.failed) return PaneRead.Failed({message: CHAPTERS_FAILED, retry: false})
+	if (screen.failed) return PaneRead.Failed({message: CHAPTERS_FAILED})
 	if (screen.waiting) return LOADING
 	return READY
 }
@@ -28,6 +28,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 		onNone: () =>
 			Screen(h).children(
 				Shell(h, {
+					account: {...screen.accountSignOut, signIn: screen.authenticate},
 					app: 'opm',
 					// A chapter has no detail of its own: it opens in the reader, so the list takes the width.
 					back: Option.none(),
@@ -35,14 +36,22 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 					hidden: Predicate.isNotUndefined(screen.reader),
 					list: {
 						content: () => chapterTable(h, screen),
-						controls: Toolbar(h, {actions: screen.profile, choose: screen.choose}),
-						filters: seriesFilter(h, screen),
 						read: chaptersRead(screen),
-						title: 'OPM'
+						title: SERIES_NAMES[screen.series]
 					},
 					name: 'OPM',
 					notice: screen.notice,
-					retry: screen.retry
+					retry: screen.retry,
+					// The series are OPM's sections, each with its count of new chapters.
+					sections: navSections(SECTIONS, {
+						current: screen.series,
+						href: series => OpmRoute.print(OpmRoute.Library({params: {}, search: {series: Option.some(series)}})),
+						line: series => {
+							const fresh = Array.countBy(screen.shelves[series], Struct.get('fresh'))
+							return {figure: Option.liftPredicate(`${fresh} new`, () => fresh > 0), summary: Option.none()}
+						},
+						press: series => (el, event) => screen.choose(el, event, () => Option.some(series))
+					})
 				}).key('library'),
 				Predicate.isNotUndefined(screen.reader) && ChapterReader(h, screen, screen.reader),
 				...Option.toArray(

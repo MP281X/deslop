@@ -291,7 +291,7 @@ export function detailReadOf(
 	overview: {listRead: PaneRead; opened: boolean; stale: boolean; traceRead: PaneRead}
 ) {
 	if (detail.state === 'unavailable') {
-		if (overview.stale) return PaneRead.Failed({message: 'Waiting for a connection to load traces', retry: false})
+		if (overview.stale) return PaneRead.Failed({message: 'Waiting for a connection to load traces'})
 		return overview.opened ? overview.listRead : READY
 	}
 	if (detail.state === 'loading') return LOADING

@@ -4,7 +4,7 @@ import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 import type {Component, View} from 'effect/ui'
 
-import {accountMenu, chooseRow, chooseToolbar, searchEdit, signOutChoice} from '@deslop/components/model'
+import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
@@ -169,7 +169,7 @@ const Screen = definition.make({
 			// Waiting for the board, or the board failed with nothing saved to show; a refusal is the shell's.
 			listRead: Option.match(failure, {
 				onNone: () => (loading ? LOADING : READY),
-				onSome: message => PaneRead.Failed({message, retry: false})
+				onSome: message => PaneRead.Failed({message})
 			}),
 			loading,
 			local: read.local,
@@ -181,14 +181,14 @@ const Screen = definition.make({
 			pastOpen,
 			pending,
 			previewId,
-			// What the tab bar's search narrows the legs to.
+			// What the bottom search narrows the legs to.
 			query: model.query,
 			// A route the page does not answer comes before whatever failed to load.
 			reads: notFound ? Array.empty<AsyncResult.AsyncResult<unknown, unknown>>() : [model.account, model.board],
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
 			retryShare: p.part((el, event: string, shareId: ShareId) => el.on(event, Message.RetryShare({id: shareId}))),
 			routeMissing: notFound,
-			// Each edit of the tab bar's search.
+			// Each edit of the bottom search.
 			searchInput: p.part(searchEdit(query => Message.Searched({query}))),
 			selection: selection(p, {
 				back: Message.Back(),
@@ -223,7 +223,7 @@ const Screen = definition.make({
 			ticketChosen: Option.isSome(model.document) || (linked && Option.isSome(ticket)),
 			tickets,
 			togglePast: p.part((el, event: string) => el.on(event, Message.TogglePast({open: !pastOpen}))),
-			// Upcoming or past trips, chosen in the iPhone's tab bar by its id.
+			// Upcoming or past trips, chosen in the iPhone's section menu by its id.
 			tripsTab: p.part(chooseToolbar(TripsTab, input => Message.TogglePast({open: input.id === 'past'}))),
 			writes: model.writes
 		}
@@ -294,7 +294,6 @@ const Screen = definition.make({
 
 export type TripsScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {
 	readonly preview: Component.Headless.Parts<typeof TicketPreview>
-	readonly toolbar: ToolbarOptions
 }
 
 const app = shellApp({
@@ -314,19 +313,7 @@ export function TripsApp<V extends View.Elements, R>(
 			key: 'ticket-preview',
 			props: {id: screen.previewId, local: screen.local},
 			view: preview =>
-				view(h, {
-					...screen,
-					preview,
-					reload: (el, event) => screen.retry(screen.reload(el, event), event),
-					toolbar: {
-						actions: accountMenu({
-							account: screen.signedIn,
-							app: 'Trips',
-							pending: screen.pending || screen.accountSignOut.pending
-						}),
-						choose: signOutChoice(screen.legAction, screen.accountSignOut.pressWhen)
-					}
-				})
+				view(h, {...screen, preview, reload: (el, event) => screen.retry(screen.reload(el, event), event)})
 		})
 	)
 }

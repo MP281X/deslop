@@ -17,8 +17,9 @@ import {
 	usedLabel
 } from './screen.ts'
 
+import {usageReading} from '#home/screen.ts'
 import {AppId} from '#inventory/contract.ts'
-import {AppSample, Disk, MachineHistory, Sample} from '#metrics/contract.ts'
+import {AppSample, AppStorage, Disk, MachineHistory, Sample} from '#metrics/contract.ts'
 
 const GB = 1e9
 const now = DateTime.makeUnsafe(86_400_000)
@@ -138,4 +139,24 @@ it('distinguishes adjacent four-hour intervals and clips the outer edges to the 
 	)
 	assert.notStrictEqual(dayReadout(days, 29), dayReadout(days, 30))
 	assert.isTrue(String.endsWith(dayReadout(days, 59), inZone(time, 'minute')))
+})
+
+it('ranks an app by its newest reading of the metric chosen, its disk from the newest storage read', () => {
+	const stored = Struct.assign(history, {
+		samples: [
+			Struct.assign(sample(10, 80, [app(build, 70, 0.3)]), {
+				appStorage: Option.some([AppStorage.make({id: build, used: 40 * GB})])
+			}),
+			sample(0, 10, [app(build, 3, 0.2)])
+		]
+	})
+	const machine = {diskTotal: 400 * GB, memoryTotal: 64 * GB}
+	const read = boardOf(stored, 'hour')
+	assert.deepStrictEqual(
+		Array.map(['cpu', 'memory', 'storage'] as const, metric =>
+			Option.map(usageReading(read, build, metric, machine), found => [found.value, found.share])
+		),
+		[Option.some([3, 0.03]), Option.some([0.2 * GB, 0.2 / 64]), Option.some([40 * GB, 0.1])]
+	)
+	assert.deepStrictEqual(usageReading(read, web, 'storage', machine), Option.none())
 })

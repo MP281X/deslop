@@ -1,37 +1,47 @@
-import {Array, Function, Option, Predicate, String} from 'effect'
+import {Array, Function, Option, Predicate, String, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {Button, IconButton} from './controls.ts'
+import {Button, Kbd, Search, SearchInput} from './controls.ts'
 import {Empty} from './feedback.ts'
 import {NavigateMenu} from './focus.ts'
 import {Icon} from './icon.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import {DetailDrawn, KeepPlace, loadingPane} from './place.ts'
-import {meter} from './status.ts'
+import {Avatar} from './status.ts'
 
 import {countFormat} from '#src/shared/format.ts'
 import {appMarks} from '#src/shared/marks.ts'
-import type {Press, SymbolName} from '#src/shared/model.ts'
+import {Profile, accountLabel} from '#src/shared/model.ts'
+import type {Press, SignedIn, SymbolName} from '#src/shared/model.ts'
 import {PaneRead} from '#src/shared/panes.ts'
+import {NO_LINE} from '#src/shared/sections.ts'
+import type {Section, SectionLine} from '#src/shared/sections.ts'
 
 const PAGES = 'ui-pages'
+
+// The account menu's themes: the system's, or light or dark whatever it says.
+const THEMES = ['system', 'light', 'dark'] as const
+
+// The bar's field before it is focused, in every app.
+export const SEARCH_OR_JUMP = 'Search or jump to…'
 const appIcons: Readonly<Record<string, string>> = appMarks
+
+// The shortcut that opens the command bar, as this platform writes it.
+const COMMAND_KEYS = '⌘K'
 
 export type PaneOptions<M> = {
 	// The title is an identifier, such as an operation's name.
 	readonly code?: boolean | undefined
 	readonly content: () => View.Input<M>
-	// Controls at the end of the column's bar: icon buttons, menus and, last, the primary action.
+	// The page's controls at the end of its header: the view switch, the range menu and, last, the primary action.
 	readonly controls?: View.Input<M>
 	// Controls after the title, such as a segmented filter with counts.
 	readonly filters?: View.Input<M>
 	// A mark before the title, such as the open item's. The title names it, so VoiceOver skips it.
 	readonly lead?: View.Input<M> | undefined
 	readonly read: PaneRead
-	// The column's search field, from `Search`, before its controls.
-	readonly search?: View.Input<M>
 	// The open item's state beside its title, from `Chip`.
 	readonly status?: View.Input<M> | undefined
 	// Quiet facts after the title, such as a count or a range; a narrow bar drops them first.
@@ -49,7 +59,7 @@ export type BackOptions = {
 	readonly symbol: SymbolName
 }
 
-// A page of the current app, in its sidebar.
+// A page of the current app that is not one of its sections, such as one of Scope's apps, in a labelled group under them.
 export type NavPage = {
 	readonly count: Option.Option<number>
 	readonly current: boolean
@@ -59,90 +69,236 @@ export type NavPage = {
 	readonly mark: Option.Option<string>
 	// Opens the page in place on a plain click, as a row link does; without it the link loads the page.
 	readonly press: Option.Option<Press>
-	// A label over this page and the ones after it, such as Machine.
-	readonly section: Option.Option<string>
-	// The page's part of the busiest page, drawn as a short bar before its count, such as a tag's saves.
-	readonly share: Option.Option<number>
 	// A glyph before the label where the page has no picture.
 	readonly symbol: Option.Option<SymbolName>
 }
 
-function navItem<M>(h: Html.H<M>, page: NavPage) {
-	return Option.match(page.press, {
-		onNone: () => h.a.attr('href', page.href),
-		onSome: press => press(RowLink(h, Option.some(page.href)), ROW_OPEN)
+// One of the app's sections in its sidebar: what `SECTIONS` declares, its live figure, and where it leads.
+export type NavSection = {
+	readonly current: boolean
+	readonly href: string
+	readonly line: SectionLine
+	readonly press: Press
+	readonly section: Section
+}
+
+// An app's sections as its sidebar draws them: the one shown, where each leads, how each opens in place, and what each says now.
+export function navSections<Id extends string>(
+	list: readonly Section<Id>[],
+	options: {
+		readonly current: Id
+		readonly href: (id: Id) => string
+		readonly line?: ((id: Id) => SectionLine) | undefined
+		readonly press: (id: Id) => Press
+	}
+) {
+	return Array.map(
+		list,
+		section =>
+			({
+				current: section.id === options.current,
+				href: options.href(section.id),
+				line: Predicate.isUndefined(options.line) ? NO_LINE : options.line(section.id),
+				press: options.press(section.id),
+				section
+			}) satisfies NavSection
+	)
+}
+
+// The signed-in account as the shell's account menu draws it, and its way to sign in or out: the screen's `accountSignOut` and `authenticate`.
+export type AccountOptions = {
+	readonly account: Option.Option<SignedIn>
+	readonly pending: boolean
+	readonly press: Press
+	readonly signIn: Press
+}
+
+function navLink<M>(h: Html.H<M>, href: string, press: Option.Option<Press>) {
+	return Option.match(press, {
+		onNone: () => h.a.attr('href', href),
+		onSome: open => open(RowLink(h, Option.some(href)), ROW_OPEN)
 	})
+}
+
+function navItem<M>(h: Html.H<M>, page: NavPage) {
+	return navLink(h, page.href, page.press)
 		.key(`page:${page.href}`)
 		.class('ui-nav')
 		.attrs({'aria-current': page.current ? 'page' : undefined, 'data-menu-item': ''})
 		.children(
 			Option.match(page.mark, {
-				onNone: () => Option.getOrUndefined(Option.map(page.symbol, symbol => Icon(h, symbol))),
+				onNone: () => Option.getOrUndefined(Option.map(page.symbol, found => Icon(h, found))),
 				onSome: source => h.img.class('ui-mark').attrs({alt: '', height: '20', src: source, width: '20'})
 			}),
 			h.span.children(page.label),
-			Option.getOrUndefined(
-				Option.map(page.share, share =>
-					meter(h, share, {
-						label: Option.match(page.count, {onNone: () => page.label, onSome: count => countFormat.format(count)})
-					})
-				)
-			),
 			Option.getOrUndefined(
 				Option.map(page.count, count => h.span.class('ui-count').children(countFormat.format(count)))
 			)
 		)
 }
 
-// Where the app's mark and name lead: its home, such as Deploy's machine or Scope's All apps, opened in place on a plain click.
-export type HomeOptions = {readonly current: boolean; readonly href: string; readonly press: Press}
-
-// The app's mark and name over its pages, grouped under their labels; the mark and name open the app's home.
-function sidebar<M>(
-	h: Html.H<M>,
-	options: {readonly app: string; readonly home: HomeOptions; readonly name: string; readonly pages: readonly NavPage[]}
-) {
-	return h.nav
-		.key('pages')
-		.class('ui-sidebar')
-		.onMount(NavigateMenu({}))
-		.attrs({'aria-label': options.name, id: PAGES, popover: 'auto'})
+// A section's row: its symbol, its label, and its figure at the end, the G jump's letter on it for the keys and the command bar.
+function sectionItem<M>(h: Html.H<M>, nav: NavSection) {
+	return navLink(h, nav.href, Option.some(nav.press))
+		.key(`section:${nav.section.id}`)
+		.class('ui-nav')
+		.attrs({
+			'aria-current': nav.current ? 'page' : undefined,
+			'aria-keyshortcuts': `G ${String.toUpperCase(nav.section.key)}`,
+			'data-menu-item': '',
+			'data-section-key': nav.section.key
+		})
 		.children(
-			h.div.class('ui-head').children(
-				options.home
-					.press(RowLink(h, Option.some(options.home.href)), ROW_OPEN)
-					.key('home')
-					.class('ui-home')
-					.attrs({'aria-current': options.home.current ? 'page' : undefined, 'data-menu-item': ''})
-					.children(
-						h.span
-							.class('ui-mark')
-							.attr('data-plain', '')
-							.children(
-								h.img.attrs({
-									alt: '',
-									'data-pixel': '',
-									height: '20',
-									src: appIcons[options.app] ?? '/apple-touch-icon.png',
-									width: '20'
-								})
-							),
-						h.h2.children(options.name)
-					)
-			),
-			h.div.class('ui-sidebar-body').children(
-				Array.flatMap(options.pages, (page, index) => [
-					Option.getOrUndefined(
-						Option.map(page.section, section =>
+			Icon(h, nav.section.symbol),
+			h.span.children(nav.section.label),
+			Option.getOrUndefined(Option.map(nav.line.figure, figure => h.span.class('ui-count').children(figure)))
+		)
+}
+
+// The account's door, the bar's last control: its picture, or a person while signed out, opening its name, the shortcuts, the theme and Sign out last. Signed out, it offers Sign in with GitHub.
+function accountMenu<M>(h: Html.H<M>, account: AccountOptions) {
+	const profile = Option.flatMap(account.account, Struct.get('profile'))
+	const signsOut = Option.exists(account.account, Struct.get('signOut'))
+	const pendingFlag = account.pending ? '' : undefined
+	return h.div
+		.key('account')
+		.class('ui-account')
+		.attr('data-account', '')
+		.children(
+			h.button
+				.class('ui-icon-button')
+				.attrs({
+					'aria-controls': 'ui-account-menu',
+					'aria-label': Option.match(profile, {
+						onNone: () => (Option.isSome(account.account) ? 'Account' : 'Sign in'),
+						onSome: found => `Account, ${accountLabel(found.name)}`
+					}),
+					popovertarget: 'ui-account-menu',
+					title: 'Account',
+					type: 'button'
+				})
+				.children(
+					Option.match(profile, {
+						onNone: () => Icon(h, 'person.crop.circle'),
+						onSome: found => Avatar(h, {initial: Profile.initial(found), url: found.avatar})
+					})
+				),
+			h.div
+				.class('ui-menu')
+				.onMount(NavigateMenu({}))
+				.attrs({'aria-label': 'Account', 'data-menu': '', id: 'ui-account-menu', popover: 'auto', role: 'group'})
+				.children(
+					...Option.toArray(
+						Option.map(profile, found =>
 							h.div
-								.key(`section:${section}`)
-								.class('ui-nav-label', index > 0 && 'ui-sidebar-foot')
-								.children(section)
+								.key('who')
+								.class('ui-menu-account')
+								.children(
+									Avatar(h, {initial: Profile.initial(found), url: found.avatar}),
+									h.span.children(accountLabel(found.name), h.small.children('Signed in with GitHub'))
+								)
 						)
 					),
-					navItem(h, page)
-				])
-			)
+					h.button
+						.key('shortcuts')
+						.class('ui-menu-item')
+						.attrs({'data-menu-item': '', 'data-shortcuts-open': '', type: 'button'})
+						.children(Icon(h, 'keyboard'), h.span.children('Keyboard shortcuts'), Kbd(h, '?')),
+					h.div
+						.key('theme')
+						.class('ui-menu-theme')
+						.attrs({'aria-label': 'Theme', role: 'group'})
+						.children(
+							Icon(h, 'circle.lefthalf.filled'),
+							h.span.children('Theme'),
+							Array.map(THEMES, theme =>
+								h.button
+									.key(theme)
+									.attrs({'aria-pressed': 'false', 'data-menu-item': '', 'data-theme-choice': theme, type: 'button'})
+									.children(String.capitalize(theme))
+							)
+						),
+					Option.isSome(account.account)
+						? signsOut &&
+								account
+									.press(
+										h.button
+											.key('sign-out')
+											.class('ui-menu-item')
+											.attrs({'data-menu-item': '', disabled: pendingFlag, type: 'button'}),
+										'click'
+									)
+									.children(Icon(h, 'rectangle.portrait.and.arrow.right'), h.span.children('Sign out'))
+						: account
+								.signIn(
+									h.button.key('sign-in').class('ui-menu-item').attrs({'data-menu-item': '', type: 'button'}),
+									'click'
+								)
+								.children(Icon(h, 'github'), h.span.children('Sign in with GitHub'))
+				)
+		)
+}
+
+// The one bar over every page of every app: the sidebar's toggle and the app's mark and name, which lead home; the search centred on the window, which grows into the command bar in place; the account's picture. Nothing page-specific stands in it, so nothing in it moves between pages.
+function topBar<M>(
+	h: Html.H<M>,
+	options: {
+		readonly account: AccountOptions
+		readonly app: string
+		readonly home: Option.Option<NavSection>
+		readonly name: string
+		readonly search: Option.Option<View.Input<M>>
+	}
+) {
+	const home = Option.getOrUndefined(options.home)
+	const homeCurrent = home?.current === true ? 'page' : undefined
+	const mark = h.span
+		.class('ui-mark')
+		.attr('data-plain', '')
+		.children(
+			h.img.attrs({
+				alt: '',
+				'data-pixel': '',
+				height: '20',
+				src: appIcons[options.app] ?? '/apple-touch-icon.png',
+				width: '20'
+			})
+		)
+	return h.header
+		.key('bar')
+		.class('ui-bar')
+		.children(
+			h.div.class('ui-bar-start').children(
+				h.button
+					.class('ui-icon-button')
+					.attrs({
+						'aria-controls': PAGES,
+						'aria-keyshortcuts': 'Meta+Backslash',
+						'aria-label': 'Toggle sidebar (⌘\\)',
+						'data-sidebar-toggle': '',
+						title: 'Toggle sidebar (⌘\\)',
+						type: 'button'
+					})
+					.children(Icon(h, 'sidebar.left')),
+				Predicate.isUndefined(home)
+					? h.span.class('ui-home').children(mark, h.span.children(options.name))
+					: home
+							.press(RowLink(h, Option.some(home.href)), ROW_OPEN)
+							.class('ui-home')
+							.attrs({'aria-current': homeCurrent})
+							.children(mark, h.span.children(options.name))
+			),
+			h.div
+				.class('ui-command')
+				.attr('data-command', '')
+				.children(
+					Search(
+						h,
+						Option.getOrElse(options.search, () => SearchInput(h, {label: SEARCH_OR_JUMP})),
+						{shortcut: COMMAND_KEYS}
+					)
+				),
+			h.div.class('ui-bar-end').children(accountMenu(h, options.account))
 		)
 }
 
@@ -155,7 +311,6 @@ function head<M>(
 		readonly heading: Option.Option<string>
 		readonly name: string
 		readonly notice?: string | undefined
-		readonly pages: boolean
 	}
 ) {
 	const title = h.h1
@@ -165,15 +320,7 @@ function head<M>(
 			tabindex: '-1',
 			title: pane.title
 		})
-		.children(
-			place.pages
-				? h.button
-						.key('switch')
-						.class('ui-switch')
-						.attrs({popovertarget: PAGES, type: 'button'})
-						.children(h.span.children(pane.title), Icon(h, 'chevron.down', 14))
-				: pane.title
-		)
+		.children(pane.title)
 	return h.header.class('ui-head').children(
 		Option.getOrUndefined(
 			Option.map(place.back, back =>
@@ -215,12 +362,6 @@ function head<M>(
 				),
 		pane.filters,
 		h.span.class('ui-end'),
-		pane.search,
-		// The list's bar names the palette, so its shortcut can be found without knowing it.
-		place.name === 'list' &&
-			IconButton(h, {label: 'Jump to an app, row or action (⌘K, or Ctrl+K)', symbol: 'magnifyingglass'})
-				.key('palette')
-				.attr('data-palette-open', ''),
 		pane.controls
 	)
 }
@@ -233,7 +374,6 @@ function column<M>(
 		readonly contentKey: string
 		readonly name: string
 		readonly notice?: string | undefined
-		readonly pages: boolean
 		readonly retry: Press
 	}
 ) {
@@ -247,7 +387,7 @@ function column<M>(
 				.attr('data-recovery', '')
 				.children(
 					Empty(h, {
-						actions: failed.retry ? [place.retry(Button(h), 'click').children('Retry')] : [],
+						actions: [place.retry(Button(h), 'click').children('Retry')],
 						symbol: 'exclamationmark.triangle',
 						title: failed.message,
 						tone: 'error'
@@ -272,33 +412,37 @@ export function Screen<M>(h: Html.H<M>) {
 	return h.div
 }
 
-// The shell: sidebar · list · detail on one surface. Folded, the list stands alone and an open item's detail is pushed over it with Back; both stay mounted, so a fold keeps each one's scroll, focus and pending work.
+// The shell: the one bar over the sidebar · list · detail on one surface. Folded, the list stands alone and an open item's detail is pushed over it with Back; both stay mounted, so a fold keeps each one's scroll, focus and pending work.
 export function Shell<M>(
 	h: Html.H<M>,
 	options: {
+		readonly account: AccountOptions
 		// The app's name in the catalog, such as `deploy`.
 		readonly app: string
 		// Where Back leads while an item is chosen; none shows the list alone.
 		readonly back: Option.Option<BackOptions>
-		// The detail has a default, such as the machine, so wherever the list has room the detail draws it beside the list before any item is chosen. Folded, the list stands alone.
+		// A selected item's detail, or the first row's where a home starts on one, stands beside the list wherever the list has room. Folded, the list stands alone.
 		readonly beside?: boolean | undefined
 		// What an item shows beside the list; an app whose rows open elsewhere, such as a reader, has none, and the list takes the width.
 		readonly detail?: PaneOptions<M> | undefined
 		// A fold retains the element and scroll offset. A different selection starts at the top.
 		readonly detailKey?: Option.Option<string> | undefined
+		// Pages that are not sections, such as Scope's apps, under their label after the sections.
+		readonly extra?: {readonly label: string; readonly pages: readonly NavPage[]} | undefined
 		// Kept mounted while something covers it, such as the list under a reader, so Back restores its scroll.
 		readonly hidden?: boolean | undefined
 		readonly list: PaneOptions<M>
-		// The app's name over its sidebar, such as Deploy.
+		// The app's name in its bar, such as Deploy.
 		readonly name: string
 		readonly notice?: string | undefined
 		readonly retry: Press
-		// The app's own pages, in the sidebar, under its mark and name, which lead to its home. An app with a sidebar passes them even while they load, empty, so the sidebar holds its place and the columns never move when they land.
-		readonly sidebar?: {readonly home: HomeOptions; readonly pages: readonly NavPage[]} | undefined
+		// The app's search field, from `SearchInput`, wired to its query: the bar draws it, and it grows into the command bar. Without one the bar's field only jumps.
+		readonly search?: View.Input<M> | undefined
+		// The app's sections from its `SECTIONS`, in their order; the first is its home, which the mark and name open.
+		readonly sections: readonly NavSection[]
 	}
 ) {
 	const detailKey = options.detailKey ?? Option.none()
-	const hasPages = Predicate.isNotUndefined(options.sidebar)
 	return h.main
 		.class('ui-shell')
 		.onMount(KeepPlace({}))
@@ -309,14 +453,37 @@ export function Shell<M>(
 			hidden: options.hidden === true ? '' : undefined
 		})
 		.children(
-			Predicate.isNotUndefined(options.sidebar) &&
-				sidebar(h, {app: options.app, home: options.sidebar.home, name: options.name, pages: options.sidebar.pages}),
+			topBar(h, {
+				account: options.account,
+				app: options.app,
+				home: Array.head(options.sections),
+				name: options.name,
+				search: Option.fromUndefinedOr(options.search)
+			}),
+			// The app's sections, then its other pages under their label. The sections stand in every state, loaded or not, so nothing below them moves when a read lands.
+			h.nav
+				.key('pages')
+				.class('ui-sidebar')
+				.onMount(NavigateMenu({}))
+				.attrs({'aria-label': options.name, id: PAGES, popover: 'auto'})
+				.children(
+					h.div.class('ui-sidebar-body').children(
+						Array.map(options.sections, nav => sectionItem(h, nav)),
+						...Option.match(Option.fromUndefinedOr(options.extra), {
+							onNone: () => [],
+							onSome: extra => [
+								Array.isReadonlyArrayNonEmpty(extra.pages) &&
+									h.div.key('extra').class('ui-nav-label').children(extra.label),
+								...Array.map(extra.pages, page => navItem(h, page))
+							]
+						})
+					)
+				),
 			column(h, options.list, {
 				back: Option.none(),
 				contentKey: 'content',
 				name: 'list',
 				notice: options.notice,
-				pages: hasPages,
 				retry: options.retry
 			}),
 			Predicate.isNotUndefined(options.detail) &&
@@ -325,7 +492,6 @@ export function Shell<M>(
 					contentKey: Option.match(detailKey, {onNone: Function.constant('default'), onSome: key => `detail:${key}`}),
 					name: 'detail',
 					notice: options.notice,
-					pages: false,
 					retry: options.retry
 				}).onMount(DetailDrawn({}))
 		)

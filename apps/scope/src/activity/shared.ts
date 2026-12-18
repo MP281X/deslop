@@ -4,6 +4,7 @@ import {APP_TITLES} from '@deslop/components/apps'
 import {countFormat, dayOf, durationOf, inZone, isSameDay} from '@deslop/components/format'
 import {appMarks} from '@deslop/components/marks'
 import type {SymbolName} from '@deslop/components/model'
+import {sections} from '@deslop/components/sections'
 import type {Tone} from '@deslop/components/tokens'
 
 import {MINUTE, SLOTS} from './contract.ts'
@@ -184,6 +185,9 @@ export function incidentOf(incidents: readonly Incident[], trace: Option.Option<
 
 // Every app of the hour together, as the home's title names it.
 export const ALL_APPS = 'All apps'
+
+// Scope's one section, declared once: the web's sidebar, the iPhone's section menu and the G jump read it. Its apps follow it in the sidebar.
+export const SECTIONS = sections([{id: 'overview', key: 'o', label: ALL_APPS, symbol: 'waveform.path.ecg'}] as const)
 
 // The home's group of every app, under what needs a look.
 export const APPS = 'Apps'

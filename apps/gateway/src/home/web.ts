@@ -1,7 +1,7 @@
 import {Array, Function, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
-import {NOT_FOUND, countFormat, countOf, inZone, rangeLabel} from '@deslop/components/format'
+import {NOT_FOUND, STATUS, countFormat, countOf, inZone, rangeLabel} from '@deslop/components/format'
 import {browserMark} from '@deslop/components/marks'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {colors} from '@deslop/components/tokens'
@@ -12,7 +12,8 @@ import {Block, BlockLabel, Facts} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import type {BackOptions, HomeOptions, NavPage, PaneOptions} from '@deslop/components/web/shell'
+import {navSections} from '@deslop/components/web/shell'
+import type {BackOptions, PaneOptions} from '@deslop/components/web/shell'
 import {Avatar, Mark} from '@deslop/components/web/status'
 import {Cell, Meta, RowTarget, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions, Target} from '@deslop/components/web/table'
@@ -31,7 +32,7 @@ import {
 	SECTION_TITLES,
 	paneId,
 	sessionBars,
-	sections
+	shownSections
 } from './screen.ts'
 import type {BoardRow} from './screen.ts'
 
@@ -64,32 +65,19 @@ const PERSON = {
 
 // Gateway's own pages in the sidebar under its mark, which opens the landing, My sessions; People counts the sign-ins waiting for an answer.
 export function sidebar(screen: ListedScreen) {
-	return {
-		home: {
-			// The landing keeps its own row, which says it is current.
-			current: false,
-			href: GatewayRoute.Home.href({search: {}}),
-			press: (el, event) => screen.directory.open(el, event, 'sessions')
-		},
-		pages: Array.map(
-			sections({admin: screen.kind === 'directory'}),
-			section =>
-				({
-					count:
-						section === 'people' && Array.isReadonlyArrayNonEmpty(screen.waiting)
-							? Option.some(screen.waiting.length)
-							: Option.none(),
-					current: screen.section === section,
-					href: GatewayRoute.Home.href({search: {section: Option.some(section)}}),
-					label: SECTION_TITLES[section],
-					mark: Option.none(),
-					press: Option.some((el, event) => screen.directory.open(el, event, section)),
-					section: Option.none(),
-					share: Option.none(),
-					symbol: Option.some(SECTION_SYMBOLS[section])
-				}) satisfies NavPage
-		)
-	} satisfies {readonly home: HomeOptions; readonly pages: readonly NavPage[]}
+	return navSections(shownSections({admin: screen.kind === 'directory'}), {
+		current: screen.section,
+		href: section => GatewayRoute.Home.href({search: {section: Option.some(section)}}),
+		// People counts the sign-ins waiting for an answer.
+		line: section => ({
+			figure: Option.liftPredicate(
+				countFormat.format(screen.waiting.length),
+				() => section === 'people' && Array.isReadonlyArrayNonEmpty(screen.waiting)
+			),
+			summary: Option.none()
+		}),
+		press: section => (el, event) => screen.directory.open(el, event, section)
+	})
 }
 
 // A row's link to its item open beside the list, which a plain click opens in place; the open one is current.
@@ -341,7 +329,7 @@ export function detail(h: WebHost, screen: ListedScreen): PaneOptions<never> {
 											{label: 'Account', value: person.handle},
 											{label: 'Sign-in', value: person.source},
 											{label: 'Role', value: person.role},
-											{label: person.waiting ? 'Asked' : 'Active', value: person.age}
+											{label: person.waiting ? STATUS.waiting : 'Last active', value: person.age}
 										])
 									),
 								controls: personActions(h, screen, person, {compact: false}),

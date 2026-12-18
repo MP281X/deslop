@@ -1,15 +1,26 @@
-import {Context, Effect, Number, Option, Schema, Stream, SubscriptionRef} from 'effect'
+import {
+	Array,
+	Context,
+	Effect,
+	Number,
+	Option,
+	Order,
+	Record,
+	Schema,
+	Stream,
+	Struct,
+	SubscriptionRef,
+	Tuple,
+	pipe
+} from 'effect'
 
 import {UiSchema} from 'effect/ui'
 
 // How a pane's read stands, on the web and the iPhone alike: waiting for its first answer, ready, or failed with nothing to show. A failed refresh that keeps its content is Ready, under the split's notice.
 export type PaneRead = typeof PaneRead.Type
 export const PaneRead = UiSchema.TaggedEnum({
-	Failed: {
-		message: Schema.String,
-		// Whether asking again can help; a refusal or a sign-in in progress cannot.
-		retry: Schema.Boolean
-	},
+	// Retry always stands beside it: a refusal or a sign-in replaces the whole screen instead.
+	Failed: {message: Schema.String},
 	Loading: {},
 	Ready: {}
 })
@@ -24,6 +35,28 @@ export function shownItem<Id>(options: {
 	readonly opensOn: Option.Option<Id>
 }) {
 	return Option.orElse(options.chosen, () => Option.filter(options.opensOn, () => options.beside))
+}
+
+// Rows in the order the person last saw while they hold the list, a row open or chosen or the pointer over it: a live re-sort waits until they let go. Rows still there keep their places, new ones join at the end in their new order, and gone ones leave.
+export function stableOrder<A>(
+	rows: readonly A[],
+	options: {readonly held: boolean; readonly id: (row: A) => string; readonly shown: readonly string[]}
+) {
+	if (!options.held) return rows
+	const places = Record.fromEntries(Array.map(options.shown, (id, index) => Tuple.make(id, index)))
+	return pipe(
+		rows,
+		Array.map((row, index) => ({
+			place: pipe(
+				places,
+				Record.get(options.id(row)),
+				Option.getOrElse(() => options.shown.length + index)
+			),
+			row
+		})),
+		Array.sortWith(Struct.get('place'), Order.Number),
+		Array.map(Struct.get('row'))
+	)
 }
 
 export class DetailPane extends Context.Service<DetailPane, SubscriptionRef.SubscriptionRef<number>>()(

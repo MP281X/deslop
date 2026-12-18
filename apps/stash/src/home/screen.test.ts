@@ -448,7 +448,7 @@ it('keeps the summary and selection through a dropped article read and recovers 
 	const dropped: Model['article'] = AsyncResult.failure(
 		Cause.fail(RpcClientError.RpcClientError.make({reason: Socket.SocketReadError.make({cause: 'offline'})}))
 	)
-	assert.deepStrictEqual(paneOf(dropped), PaneRead.Failed({message: 'Reconnecting…', retry: false}))
+	assert.deepStrictEqual(paneOf(dropped), PaneRead.Failed({message: 'Reconnecting…'}))
 	const prior = Option.getOrThrow(reading({...model, article: dropped}, post.createdAt).article)
 	const recovered = Option.getOrThrow(
 		reading({...model, article: AsyncResult.success('## Marseille')}, post.createdAt).article

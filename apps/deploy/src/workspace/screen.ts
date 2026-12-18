@@ -5,6 +5,7 @@ import {
 	Duration,
 	Equal,
 	Function,
+	Number,
 	Option,
 	Order,
 	Record,
@@ -17,9 +18,12 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
 
-import {agoOf, countOf, noneFor, noneOf} from '@deslop/components/format'
+import {agoOf, noneFor, noneOf} from '@deslop/components/format'
 import {SignedIn} from '@deslop/components/model'
-import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {LOADING, PaneRead, READY, stableOrder} from '@deslop/components/panes'
+import {sections, sectionOf} from '@deslop/components/sections'
+import type {Section} from '@deslop/components/sections'
+import {freshnessOf, headLine, verdictOf} from '@deslop/components/verdict'
 import {blockingFailure, isDeniedCause, isDropped} from '@deslop/runtime/client/live-stream'
 import {readState} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -28,7 +32,18 @@ import {DeployRoute, Page, appOf, isDetail} from '#reads'
 
 import {appDetail, listRoute, routeDepth, selectRoute} from '#app-detail/screen.ts'
 import {exposureRows} from '#exposures/screen.ts'
-import {Metric, Sort, SortChoice, lookRank, ranked, sortChoices, timeline} from '#home/screen.ts'
+import {
+	Metric,
+	Sort,
+	SortChoice,
+	TimelineMetric,
+	lookRank,
+	ranked,
+	sortChoices,
+	timeline,
+	toggleRoot,
+	usageReading
+} from '#home/screen.ts'
 import {AppId, ItemId, type InventoryItem, type InventoryWatch} from '#inventory/contract.ts'
 import {
 	absenceConfirmed,
@@ -42,8 +57,10 @@ import {
 import type {InventoryRead} from '#inventory/screen.ts'
 import {historyApp, itemOwner} from '#inventory/shared.ts'
 import {MACHINE, boardOf, boardOfHistory, historyNotice, machineDetail} from '#machine/screen.ts'
+import type {Board} from '#machine/screen.ts'
 import type {MachineHistory} from '#metrics/contract.ts'
 import {
+	bytesLabel,
 	metricsFields,
 	metricsMessages,
 	startsOf,
@@ -52,18 +69,26 @@ import {
 	type ProcessDaysRead
 } from '#metrics/screen.ts'
 
+// What each page's search looks through: the home finds any workload, not the machine.
+const SEARCHED = {
+	apps: 'apps',
+	exposures: 'exposures',
+	jobs: 'jobs',
+	machine: 'apps and jobs'
+} as const satisfies Record<Page, string>
+
 const LIST_STATUS = {
 	failed: 'Couldn’t load apps. Check the Deploy service.',
 	stale: 'Couldn’t refresh apps. Check the Deploy service.'
 } as const
 
-// Each page's name, symbol, and what its search looks through: the home finds any workload, not the machine.
-export const PAGES = {
-	apps: {label: 'Apps', searched: 'apps', symbol: 'square.grid.2x2'},
-	exposures: {label: 'Exposures', searched: 'exposures', symbol: 'globe'},
-	jobs: {label: 'Jobs', searched: 'jobs', symbol: 'clock'},
-	machine: {label: 'Machine', searched: 'apps and jobs', symbol: 'server.rack'}
-} as const satisfies Record<Page, unknown>
+// Deploy's sections, declared once: the web's sidebar, the iPhone's section menu, the G jumps and the empty states read them. The machine is the home.
+export const SECTIONS = sections([
+	{id: 'machine', key: 'm', label: 'Machine', symbol: 'server.rack'},
+	{id: 'apps', key: 'a', label: 'Apps', symbol: 'square.grid.2x2'},
+	{id: 'jobs', key: 'j', label: 'Jobs', symbol: 'clock'},
+	{id: 'exposures', key: 'e', label: 'Exposures', symbol: 'globe'}
+] as const satisfies readonly Section<Page>[])
 
 // The machine's page is the home: what an empty address and the app's mark open.
 export const HOME: Page = 'machine'
@@ -84,13 +109,19 @@ export const Model = Schema.Struct({
 	defaultApp: Schema.Option(ItemId),
 	effectiveApp: Schema.Option(AppId),
 	expanded: Schema.Array(Schema.String),
+	// The home's ranking as it stood when an app opened its processes, kept while any stays open so a live re-sort waits.
+	held: Schema.Array(ItemId),
 	implicitDetailVisible: Schema.Boolean,
+	// Whether the home's verdict shows what needs a look under it.
+	lookOpen: Schema.Boolean,
 	// What the bar's search looks for on the page shown.
 	query: Schema.String,
 	route: DeployRoute,
 	signedIn: Schema.OptionFromUndefinedOr(SignedIn),
 	sort: Schema.Option(Sort),
-	tracks: Schema.Record(AppId, AppRead)
+	tracks: Schema.Record(AppId, AppRead),
+	// What the home ranks the apps by: CPU, RAM or disk.
+	usage: TimelineMetric
 })
 
 export type Message = typeof Message.Type
@@ -99,13 +130,17 @@ export const Message = UiSchema.TaggedEnum({
 	...metricsMessages,
 	Account: {signedIn: Schema.OptionFromUndefinedOr(SignedIn)},
 	Back: {},
+	// An app on the home opens or closes its processes, with the ranking it leaves held.
+	ExpandApp: {held: Schema.Array(ItemId), key: Schema.String},
 	ImplicitDetailVisibility: {visible: Schema.Boolean},
 	OpenedUrl: {url: Schema.String},
+	PickUsage: {metric: TimelineMetric},
 	Route: {route: DeployRoute},
 	SearchText: {value: Schema.String},
 	ShowPage: {page: Page},
 	Sort: {metric: Metric},
 	SortBy: {choice: SortChoice},
+	ToggleLook: {},
 	ToggleRoot: {key: Schema.String},
 	Tracks: {id: AppId, result: AppRead}
 })
@@ -227,6 +262,80 @@ function previewsOf(model: Model, rows: ReturnType<typeof rowsOf>, page: Page, n
 	return page === 'apps' ? itemsOf(model, rows, item => workloadPage(item) === 'previews', now) : []
 }
 
+// The line under the machine's name: how current its figures are, then its memory and disk, such as `Live · 64 GB RAM · 1 TB disk`.
+function machineLine(
+	metrics: MetricsRead,
+	read: {readonly updated: Option.Option<DateTime.Utc>; readonly warning: Option.Option<string>},
+	machine: Option.Option<ReturnType<typeof machineDetail>>
+) {
+	return headLine(
+		freshnessOf({
+			live: AsyncResult.isSuccess(metrics) && !isSavedRead(metrics) && Option.isNone(read.warning),
+			updated: read.updated
+		}),
+		Option.match(machine, {
+			onNone: Array.empty<string>,
+			onSome: totals => [
+				totals.memoryTotal > 0 ? `${bytesLabel(totals.memoryTotal)} RAM` : '',
+				totals.diskTotal > 0 ? `${bytesLabel(totals.diskTotal)} disk` : ''
+			]
+		})
+	)
+}
+
+// Whether an app of the home shows its processes.
+function homeOpen(expanded: readonly string[], apps: readonly {readonly item: InventoryItem}[]) {
+	return Array.isReadonlyArrayNonEmpty(
+		Array.intersection(
+			expanded,
+			Array.map(apps, app => itemOwner(app.item))
+		)
+	)
+}
+
+// The ranking a press on a home app leaves held: the one shown as the first opens, kept while another stays open, dropped with the last.
+export function heldAfter(
+	model: {readonly expanded: readonly string[]; readonly held: readonly ItemId[]},
+	apps: readonly {readonly id: ItemId; readonly item: InventoryItem}[],
+	key: string
+) {
+	if (!homeOpen(toggleRoot(model.expanded, key), apps)) return Array.empty<ItemId>()
+	return Array.isReadonlyArrayNonEmpty(model.held) && homeOpen(model.expanded, apps)
+		? model.held
+		: Array.map(apps, Struct.get('id'))
+}
+
+// The home's apps ranked by the metric chosen, the largest first; while one shows its processes the order holds still.
+function rankedUsage(
+	model: Model,
+	apps: ReturnType<typeof itemsOf>,
+	read: {readonly board: Board; readonly machine: Option.Option<ReturnType<typeof machineDetail>>; readonly page: Page}
+) {
+	// Only the home ranks its apps; a search lists what it finds instead.
+	if (read.page !== HOME || String.isNonEmpty(String.trim(model.query))) return []
+	return stableOrder(
+		pipe(
+			apps,
+			Array.map(app => ({
+				app,
+				reading: Option.flatMap(read.machine, totals =>
+					usageReading(read.board, itemOwner(app.item), model.usage, totals)
+				)
+			})),
+			Array.sortWith(
+				entry => Option.match(entry.reading, {onNone: Function.constant(-1), onSome: Struct.get('value')}),
+				Order.flip(Number.Order)
+			)
+		),
+		{
+			// Held while an app of the home shows its processes, in the order it was pressed in.
+			held: Array.isReadonlyArrayNonEmpty(model.held) && homeOpen(model.expanded, apps),
+			id: entry => entry.app.id,
+			shown: model.held
+		}
+	)
+}
+
 export function screenOf(model: Model, now: DateTime.Utc) {
 	const denied = Option.exists(blockingFailure(model.inventory), isDeniedCause)
 	const snapshot = denied ? Option.none() : AsyncResult.value(model.inventory)
@@ -240,7 +349,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	const page = pageOf(model.route)
 	const exposuresPage = page === 'exposures'
 	const searching = String.isNonEmpty(String.trim(model.query))
-	const searched = PAGES[page].searched
+	const searched = SEARCHED[page]
 	const exposures = Array.filter(exposureRows(rows), site =>
 		matchesQuery(model.query, [site.host, Option.getOrElse(site.line, Function.constant(''))])
 	)
@@ -273,6 +382,14 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		Array.map(app => ({...timeline(processBoard, Option.some(itemOwner(app.item))), app}))
 	)
 	const warning = historyNotice(model.metrics, now)
+	const machine = Option.map(snapshot, value => machineDetail(value, history))
+	// The home's rows needing a look, which its verdict counts and opens.
+	const look = Array.filter(itemsOf(model, rows, Function.constTrue, now), app => lookRank(app) < 2)
+	const usage = rankedUsage(
+		model,
+		itemsOf(model, rows, item => workloadPage(item) === 'apps' && item.kind !== 'port', now),
+		{board: processBoard, machine, page}
+	)
 	return {
 		board,
 		// The ten days a detail sets its hour against, and whether they are read yet.
@@ -295,18 +412,19 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		// Every HTTPS address Deploy owns, for the Exposures page.
 		exposures,
 		exposuresPage,
+		// The line under the machine's name: how current its figures are, then its memory and disk.
+		headLine: machineLine(model.metrics, {updated: Option.map(history, Struct.get('time')), warning}, machine),
 		// The hour's state where the list draws its meters: pending, failed, or read, which may hold no samples.
 		history: historyState(model.metrics),
 		// The history failed with nothing kept to draw.
 		historyRead: Option.match(failure, {
 			onNone: () => (AsyncResult.isInitial(model.metrics) ? LOADING : READY),
 			onSome: cause => {
-				if (isDeniedCause(cause)) return PaneRead.Failed({message: 'History access denied', retry: false})
+				if (isDeniedCause(cause)) return PaneRead.Failed({message: 'History access denied'})
 				return PaneRead.Failed({
 					message: Option.exists(Cause.findErrorOption(cause), isDropped)
 						? 'Reconnecting to Deploy…'
-						: 'Couldn’t load history. Check the Deploy service.',
-					retry: false
+						: 'Couldn’t load history. Check the Deploy service.'
 				})
 			}
 		}),
@@ -321,30 +439,10 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		// Until the inventory is read there is nothing to show: its progress, or why it failed. Without a snapshot, only a failure has a status.
 		inventoryRead: Option.isSome(snapshot)
 			? READY
-			: Option.match(listStatus, {onNone: () => LOADING, onSome: message => PaneRead.Failed({message, retry: false})}),
+			: Option.match(listStatus, {onNone: () => LOADING, onSome: message => PaneRead.Failed({message})}),
 		list,
-		machine: Option.map(snapshot, value => machineDetail(value, history)),
-		// The home's line under the machine's name: how many apps, previews among them, jobs and exposures it runs.
-		machineCounts: Array.join(
-			[
-				countOf(
-					Array.countBy(rows, entry => entry.item.kind !== 'exposure' && workloadPage(entry.item) !== 'jobs'),
-					'app',
-					'apps'
-				),
-				countOf(
-					Array.countBy(rows, entry => entry.item.kind !== 'exposure' && workloadPage(entry.item) === 'jobs'),
-					'job',
-					'jobs'
-				),
-				countOf(
-					Array.countBy(rows, entry => entry.item.kind === 'exposure'),
-					'exposure',
-					'exposures'
-				)
-			],
-			' · '
-		),
+		lookOpen: model.lookOpen,
+		machine,
 		machineSelected: Option.contains(id, MACHINE),
 		// An old list's age says enough: its history is as old.
 		notice: Option.isSome(snapshot)
@@ -379,7 +477,11 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		// The iPhone's sort menu, on the page whose rows carry meters.
 		sortChoices: page === 'apps' ? sortChoices(model.sort) : [],
 		stale: Option.isSome(age) || Option.isSome(warning),
-		title: PAGES[page].label,
+		title: sectionOf(SECTIONS, page).label,
+		usage,
+		usageMetric: model.usage,
+		// The home's verdict: everything ok, or how many need a look and their names.
+		verdict: verdictOf(Array.map(look, Struct.get('title'))),
 		workloads: Option.match(model.sort, {onNone: () => workloads, onSome: sort => ranked(workloads, sort)})
 	}
 }
@@ -387,7 +489,12 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 // One page's screen model from a single read of the machine and its last hour, with nothing selected: what an MCP view draws the page's own regions from. A search and a sort read as the page's bar and headers set them.
 export function readScreen(
 	read: {readonly history: MachineHistory; readonly inventory: InventoryWatch; readonly now: DateTime.Utc},
-	options: {readonly page: Page; readonly query?: string; readonly sort?: Option.Option<Sort>}
+	options: {
+		readonly page: Page
+		readonly query?: string
+		readonly sort?: Option.Option<Sort>
+		readonly usage?: TimelineMetric
+	}
 ) {
 	const sort = options.sort ?? Option.none<Sort>()
 	return {
@@ -398,8 +505,10 @@ export function readScreen(
 				defaultApp: Option.none(),
 				effectiveApp: Option.none(),
 				expanded: [],
+				held: [],
 				implicitDetailVisible: false,
 				inventory: AsyncResult.success(read.inventory),
+				lookOpen: false,
 				metrics: AsyncResult.success(read.history),
 				processDays: AsyncResult.initial(),
 				query: options.query ?? '',
@@ -407,7 +516,8 @@ export function readScreen(
 				signedIn: Option.none(),
 				sort,
 				starts: AsyncResult.initial(),
-				tracks: {}
+				tracks: {},
+				usage: options.usage ?? 'cpu'
 			},
 			read.now
 		),

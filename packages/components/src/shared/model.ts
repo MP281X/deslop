@@ -90,8 +90,10 @@ export const SymbolName = Schema.Literals([
 	'bolt',
 	'book.closed.fill',
 	'bus',
+	'calendar',
 	'chair',
 	'checkmark',
+	'checkmark.circle',
 	'checkmark.seal',
 	'chevron.down',
 	'chevron.left',
@@ -99,7 +101,9 @@ export const SymbolName = Schema.Literals([
 	'chevron.right',
 	'chevron.up',
 	'circle.fill',
+	'circle.lefthalf.filled',
 	'clock',
+	'clock.arrow.circlepath',
 	'cpu',
 	'cube',
 	'cursorarrow',
@@ -118,6 +122,7 @@ export const SymbolName = Schema.Literals([
 	'ipad',
 	'iphone',
 	'key',
+	'keyboard',
 	'laptopcomputer',
 	'line.3.horizontal.decrease',
 	'link',
@@ -138,6 +143,7 @@ export const SymbolName = Schema.Literals([
 	'rectangle.portrait.and.arrow.right',
 	'scroll',
 	'server.rack',
+	'sidebar.left',
 	'sparkles',
 	'square.and.arrow.up',
 	'square.grid.2x2',
@@ -239,63 +245,6 @@ export class SignedIn extends Schema.Class<SignedIn, {readonly brand: unique sym
 export function accountLabel(name: string) {
 	return `@${name}`
 }
-// The account menu's id: the web draws it apart from the other actions, and the palette never lists what it holds.
-export const ACCOUNT_MENU = 'profile'
-
-// Every app's account menu in its list toolbar, for whoever is signed in: their picture on its button, the name signed in, when known, and Sign out where the session can end. It is the only place account actions live.
-export function accountMenu(options: {
-	readonly account: Option.Option<SignedIn>
-	readonly app: string
-	readonly pending: boolean
-}) {
-	return Option.match(options.account, {
-		onNone: Array.empty<ToolbarAction>,
-		onSome: signedIn => [
-			Control.cases.Menu.make({
-				id: ACCOUNT_MENU,
-				items: [
-					...Option.toArray(
-						Option.map(signedIn.profile, profile =>
-							Control.cases.Command.make({
-								disabled: true,
-								id: 'account',
-								label: accountLabel(profile.name),
-								symbol: Option.some('person.crop.circle')
-							})
-						)
-					),
-					...(signedIn.signOut
-						? [
-								Control.cases.Command.make({
-									disabled: options.pending,
-									id: 'sign-out',
-									label: 'Sign out',
-									symbol: Option.some('rectangle.portrait.and.arrow.right')
-								})
-							]
-						: [])
-				],
-				label: `${options.app} account`,
-				profile: signedIn.profile,
-				symbol: Option.some('person.crop.circle')
-			})
-		]
-	})
-}
-
-// A toolbar whose 'sign-out' choice reaches only the shell's `pressWhen`; every other choice reaches the screen's `choose`.
-export function signOutChoice(
-	choose: ToolbarOptions['choose'],
-	pressWhen: View.Part<string, [event: string, matches: (payload: unknown) => boolean]>
-) {
-	return ((el, event, idOf) =>
-		pressWhen(
-			choose(el, event, payload => Option.filter(idOf(payload), id => id !== 'sign-out')),
-			event,
-			payload => Option.contains(idOf(payload), 'sign-out')
-		)) satisfies ToolbarOptions['choose']
-}
-
 // A toolbar choice as the screen's message, its id already one the screen's `id` schema names; any other choice is dropped.
 export function chooseToolbar<M, Id>(
 	id: Schema.Codec<Id, string>,
@@ -313,7 +262,7 @@ export function chooseToolbar<M, Id>(
 		)
 }
 
-// Each edit of the tab bar's search as the screen's message, made from the text the field holds.
+// Each edit of the bottom search as the screen's message, made from the text the field holds.
 export function searchEdit<M>(message: (text: string) => NoInfer<M>) {
 	return (el: View.ContainerBuilder<M>, event: string) =>
 		el.on(event, payload =>

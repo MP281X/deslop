@@ -161,7 +161,7 @@ const Screen = Component.define({
 			choose,
 			close: p.part((el, event: string) => el.on(event, Message.Close())),
 			directory: {
-				// A page chosen in the web's sidebar, and in the iPhone's tab bar by its id.
+				// A page chosen in the web's sidebar, and in the iPhone's section menu by its id.
 				open: p.part((el, event: string, section: GatewaySection) => el.on(event, Message.Pick({section}))),
 				tab: p.part(chooseToolbar(GatewaySection, choice => Message.Pick({section: choice.id})))
 			},

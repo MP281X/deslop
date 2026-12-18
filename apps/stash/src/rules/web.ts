@@ -6,14 +6,13 @@ import {NOT_FOUND} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import {Icon} from '@deslop/components/web'
-import {IconButton} from '@deslop/components/web/controls'
 import {Prose, ProseText} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import {watch} from '@deslop/components/web/layout'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import type {PaneOptions} from '@deslop/components/web/shell'
-import {Cell, Meta, RowMore, RowTarget, Table, TableGroup, TableRow} from '@deslop/components/web/table'
+import {Cell, Meta, RowFold, RowMore, RowTarget, Table, TableGroup, TableRow} from '@deslop/components/web/table'
 
 import type {StashScreen} from '#app'
 
@@ -109,10 +108,10 @@ function citation(
 				),
 				Cell(h, COLUMNS.state).children(
 					screen.toggleSource(
-						IconButton(h, {
-							label: `${source.expanded ? 'Hide' : 'Show'} the passage from ${source.note.title}`,
-							symbol: source.expanded ? 'chevron.down' : 'chevron.right'
-						}).attr('aria-expanded', source.expanded ? 'true' : 'false'),
+						RowFold(h, {
+							expanded: source.expanded,
+							label: `${source.expanded ? 'Hide' : 'Show'} the passage from ${source.note.title}`
+						}),
 						'click',
 						source.key,
 						source.note.id

@@ -1,10 +1,10 @@
-import {Array, Number, Option, Predicate, String, Struct} from 'effect'
+import {Array, Option, Predicate, String, Struct} from 'effect'
 
 import {noneOf} from '@deslop/components/format'
 import type {State} from '@deslop/components/tokens'
 import {Timeline, Stop} from '@deslop/components/web/chart'
 import type {StopPlaceOptions} from '@deslop/components/web/chart'
-import {IconButton, SegmentButton, Segmented} from '@deslop/components/web/controls'
+import {IconButton} from '@deslop/components/web/controls'
 import {Block, BlockLabel, Wrap} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -161,21 +161,6 @@ function legRow(h: WebHost, leg: Leg, screen: TripsScreen) {
 				? stateChip(h, leg.state)
 				: Option.isSome(card.warning) && Chip(h, {label: TIGHT_CHANGE, tone: 'warning'})
 		)
-	)
-}
-
-// Upcoming and past trips, each counted by its legs.
-export function tripFilters(h: WebHost, flights: Itinerary, screen: TripsScreen) {
-	if (Array.isReadonlyArrayEmpty(flights.past)) return undefined
-	return Segmented(h, 'Trips').children(
-		Array.map([false, true], past => {
-			const button = SegmentButton(h, {
-				count: Number.sumAll(Array.map(past ? flights.past : flights.upcoming, day => day.legs.length)),
-				current: screen.pastOpen === past,
-				label: past ? 'Past' : 'Upcoming'
-			}).key(past ? 'past' : 'upcoming')
-			return screen.pastOpen === past ? button : screen.togglePast(button, 'click')
-		})
 	)
 }
 

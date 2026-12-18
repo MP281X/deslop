@@ -195,6 +195,12 @@
 	color: var(--faint);
 }
 
+/* The browser's clear button keeps its shape but not its blue: no control takes a hue of its own. */
+.ui-search > input::-webkit-search-cancel-button {
+	cursor: pointer;
+	filter: grayscale(1);
+}
+
 .ui-search:focus-within > .ui-kbd {
 	display: none;
 }

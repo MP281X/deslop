@@ -9,7 +9,7 @@ import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {anchoredPage, jumpBar} from '@deslop/components/native/page'
 import type {Leaf} from '@deslop/components/native/pane'
 import {MONO_LINE, linkRow, list, row, section} from '@deslop/components/native/pane'
-import {splitPane} from '@deslop/components/native/split'
+import {sectionsOf, splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import type {Theme} from '@deslop/components/native/theme'
@@ -20,7 +20,7 @@ import type {Scheme} from '@deslop/components/tokens'
 
 import type {Part, PortfolioScreen} from '#app'
 
-import {ProfileScreen} from './shared.ts'
+import {ProfileScreen, SECTIONS} from './shared.ts'
 import type {IconName} from './view.ts'
 
 // The jump bar's parts: folded, every part of the page; open, the CV's own, its rail holding the skills and contacts.
@@ -493,6 +493,8 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 				}),
 				// The profile ships inside the app, so nothing it reads can fail and ask to be tried again.
 				retry: screen.retryOpen,
+				// Portfolio's one section still has its Menu, so the bar stands where every app's does; nobody signs in to it.
+				sections: sectionsOf(SECTIONS, {choose: screen.toolbar.choose, selected: 'cv'}),
 				// A link the system refused plays the error haptic as its alert opens.
 				writes: {count: screen.failures, feedback: 'error'}
 			})

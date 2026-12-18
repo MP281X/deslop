@@ -9,7 +9,7 @@ import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {Content} from '@deslop/components/native/pane'
-import {splitPane} from '@deslop/components/native/split'
+import {sectionsOf, splitPane} from '@deslop/components/native/split'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
@@ -21,7 +21,7 @@ import {shellProblem} from '@deslop/components/shell'
 
 import type {ItemsScreen} from '#app'
 
-import {ADD_ITEM, STALE, SUBMIT, Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
+import {ADD_ITEM, SECTIONS, STALE, SUBMIT, Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
 
 // A missing item, or none to open, as every pane's own state.
 function missing(title: string) {
@@ -42,6 +42,7 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 				const stale = staleLine(screen)
 				return h.view.style(frame(theme)).children(
 					splitPane<never>(h, system, {
+						account: screen.accountSignOut,
 						detail: Shown.match(shownDetail(screen, read), {
 							Item: found => ({
 								content: () =>
@@ -146,7 +147,8 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 									)
 								)
 							}) ?? accountAlert<never>(system, screen.accountSignOut),
-						retry: screen.retry
+						retry: screen.retry,
+						sections: sectionsOf(SECTIONS, {choose: screen.choose, selected: 'items'})
 					})
 				)
 			},

@@ -1,6 +1,7 @@
 import {Array, Option} from 'effect'
 
 import {noneOf} from '@deslop/components/format'
+import {sectionOf} from '@deslop/components/sections'
 import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Chip, Mark} from '@deslop/components/web/status'
@@ -9,7 +10,7 @@ import type {ColumnOptions} from '@deslop/components/web/table'
 
 import {opening} from '#machine/web.ts'
 import type {OpeningOptions} from '#machine/web.ts'
-import {PAGES} from '#workspace/screen.ts'
+import {SECTIONS} from '#workspace/screen.ts'
 import type {screenOf} from '#workspace/screen.ts'
 
 const COLUMNS = {
@@ -23,7 +24,7 @@ export function exposuresList(h: WebHost, screen: ReturnType<typeof screenOf> & 
 	return Table(h, {
 		columns: [COLUMNS.host, COLUMNS.state],
 		key: 'exposures',
-		label: PAGES.exposures.label,
+		label: sectionOf(SECTIONS, 'exposures').label,
 		rows: Array.map(screen.exposures, site => {
 			const open = opening(screen, site.opens)
 			const name = Option.match(Option.fromUndefinedOr(open.link), {

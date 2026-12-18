@@ -1,5 +1,7 @@
 import {Array, Predicate, Schema, String, pipe} from 'effect'
 
+import {sections} from '@deslop/components/sections'
+
 const CV_PATH = '/cv'
 // The single source for the home page and the CV, cut to what fits one printed A4 page.
 
@@ -129,6 +131,9 @@ const JOBS = Array.map(EXPERIENCE, job => ({
 }))
 
 const name = `${PROFILE.firstName} ${PROFILE.lastName}`
+
+// Portfolio's one section on the iPhone, declared once.
+export const SECTIONS = sections([{id: 'cv', key: 'c', label: 'CV', symbol: 'doc.text'}] as const)
 
 export const ProfileScreen = {
 	contactRows: [

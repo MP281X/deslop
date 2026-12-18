@@ -6,14 +6,16 @@ import {HEADROOM, bars} from '@deslop/components/board'
 import {countFormat, noneOf, noneWithin, rangeLabel} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {sections} from '@deslop/components/sections'
+import type {Section} from '@deslop/components/sections'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 import type {SignedAccount, ListedSession, SlotRequests} from '@deslop/runtime/shared/identity'
 import {IDLE_DAYS, SLOTS, SLOT_MINUTES} from '@deslop/runtime/shared/identity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {GatewayRoute, GatewaySection, isHome, navigation, REQUEST_WINDOW, readValue} from '#reads'
-import type {Reader} from '#reads'
+import {GatewayRoute, isHome, navigation, REQUEST_WINDOW, readValue} from '#reads'
+import type {GatewaySection, Reader} from '#reads'
 
 import {AiProvider} from '#ai-proxy/contract.ts'
 import type {Model} from '#identity/screen.ts'
@@ -30,7 +32,7 @@ export const SECTION_TITLES = {
 	usage: 'Usage'
 } as const satisfies Record<GatewaySection, string>
 
-// Each page's symbol, beside its title in the web's sidebar and over it in the iPhone's tab bar.
+// Each page's symbol, beside its title in the web's sidebar and in the iPhone's section menu.
 export const SECTION_SYMBOLS = {
 	keys: 'key',
 	people: 'person.crop.circle',
@@ -38,8 +40,16 @@ export const SECTION_SYMBOLS = {
 	usage: 'sparkles'
 } as const satisfies Record<GatewaySection, SymbolName>
 
-export function sections(options: {readonly admin: boolean}) {
-	return Array.filter(GatewaySection.literals, section => section !== 'people' || options.admin)
+// Gateway's sections, declared once: the web's sidebar, the iPhone's section menu and the G jumps read them. People is an admin's only.
+export const SECTIONS = sections([
+	{id: 'sessions', key: 's', label: SECTION_TITLES.sessions, symbol: SECTION_SYMBOLS.sessions},
+	{id: 'people', key: 'p', label: SECTION_TITLES.people, symbol: SECTION_SYMBOLS.people},
+	{id: 'keys', key: 'k', label: SECTION_TITLES.keys, symbol: SECTION_SYMBOLS.keys},
+	{id: 'usage', key: 'u', label: SECTION_TITLES.usage, symbol: SECTION_SYMBOLS.usage}
+] as const satisfies readonly Section<GatewaySection>[])
+
+export function shownSections(options: {readonly admin: boolean}) {
+	return Array.filter(SECTIONS, section => section.id !== 'people' || options.admin)
 }
 
 export const ACTIVITY_TICKS = [`${rangeLabel('24h')} ago`, 'Now'] as const
@@ -318,7 +328,7 @@ function readOf(reads: readonly ReturnType<typeof readState>[]) {
 	if (Array.isReadonlyArrayEmpty(missing)) return READY
 	return Option.match(Array.head(Array.flatMap(missing, Struct.get('notices'))), {
 		onNone: () => LOADING,
-		onSome: found => PaneRead.Failed({message: found.text, retry: false})
+		onSome: found => PaneRead.Failed({message: found.text})
 	})
 }
 
@@ -332,7 +342,7 @@ function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 	const keys = readState(model.keys, 'keys')
 	const usage = readState(model.usage, 'usage')
 	const saved = isSavedRead(model.account) && !model.account.waiting
-	const offline = PaneRead.Failed({message: 'Waiting for a connection…', retry: false})
+	const offline = PaneRead.Failed({message: 'Waiting for a connection…'})
 	const reads = {
 		keys: saved && keys.missing ? offline : readOf([keys]),
 		people: saved && people.missing ? offline : readOf([people]),

@@ -179,6 +179,15 @@ button.ui-tr-link {
 	--hang: calc(20px + 8px);
 }
 
+/* A tree row's disclosure leads its name too, alone or before the mark, so the name's room leaves both out. */
+.ui-cell[data-name]:has(> .ui-fold:first-child) {
+	--hang: calc(14px + 8px);
+}
+
+.ui-cell[data-name]:has(> .ui-fold:first-child + .ui-mark) {
+	--hang: calc(14px + 8px + 20px + 8px);
+}
+
 .ui-tr:not([data-wrap]) .ui-cell[data-name] > :not(.ui-mark, .ui-meta):has(+ .ui-chip) {
 	flex-shrink: 0;
 	max-width: calc(100% - var(--hang) - 8px - 22px);
@@ -208,6 +217,22 @@ button.ui-tr-link {
 	background: none;
 	color: var(--faint);
 	cursor: pointer;
+}
+
+/* One chevron turns down while the row shows what it holds, rather than swapping for another. */
+.ui-fold > .ui-icon {
+	transition: rotate 150ms ease;
+}
+
+.ui-fold[aria-expanded='true'] > .ui-icon,
+.ui-tr:has([aria-expanded='true']) > [data-name] > .ui-fold > .ui-icon {
+	rotate: 90deg;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ui-fold > .ui-icon {
+		transition: none;
+	}
 }
 
 button.ui-fold::before {
@@ -317,6 +342,19 @@ button.ui-group {
 	cursor: pointer;
 }
 
+/* The verdict a home leads with spans the table, its chevron at the row's end; what needs a look takes the warning ink in its mark. */
+[data-verdict-row] > .ui-cell {
+	grid-column: 1 / -1;
+}
+
+[data-verdict-row] > .ui-cell > .ui-fold {
+	margin-inline-start: auto;
+}
+
+[data-verdict='look'] [data-verdict-row] .ui-mark {
+	color: light-dark(color-mix(in srgb, var(--warning), var(--ink) 35%), var(--warning));
+}
+
 /* What opens under a row, such as its processes or its activity, across every column. */
 .ui-tr-more {
 	grid-column: 1 / -1;
@@ -326,13 +364,64 @@ button.ui-group {
 	border-bottom: 1px solid var(--line);
 }
 
-/* A narrow column keeps the name and the columns marked essential. */
+/* A spark beside its figure gives way first: the number a row says is never cut. */
+.ui-cell > .ui-spark {
+	flex: 1 1 auto;
+	width: auto;
+}
+
+.ui-cell > .ui-spark ~ .ui-text {
+	flex: none;
+}
+
+/* A narrow column keeps the name and the essential columns on the row's line; each other value moves under the name with its column's label, as `Gate 7`, so no answer is lost. */
 @container pane (width < 480px) {
 	.ui-table {
 		grid-template-columns: var(--narrow, var(--columns));
 	}
-	.ui-table [data-optional] {
+	.ui-table [data-head] [data-optional] {
 		display: none;
+	}
+	.ui-tr:has(> [data-optional]) {
+		grid-auto-flow: row dense;
+		align-content: center;
+		padding-block: 8px;
+	}
+	.ui-tr > .ui-cell[data-optional] {
+		grid-column: 1 / -1;
+		justify-content: flex-start;
+		min-height: 0;
+		color: var(--muted);
+		font: 400 12px/16px var(--font);
+		text-align: start;
+	}
+	.ui-tr > .ui-cell[data-optional] > .ui-spark {
+		flex: none;
+		width: 96px;
+	}
+	.ui-tr > .ui-cell[data-optional]:empty {
+		display: none;
+	}
+	.ui-tr > .ui-cell[data-optional]::before {
+		content: attr(data-label);
+		color: var(--faint);
+	}
+	/* Two-line rows: the line beside a name moves under it, lined up with the name, so the name and the state word that starts the line both stay whole; the verdict keeps its one line beside its chevron. */
+	.ui-tr:not([data-wrap], [data-verdict-row]):has(> .ui-cell[data-name] > .ui-meta) {
+		padding-block: 8px;
+	}
+	.ui-tr:not([data-wrap], [data-verdict-row]) .ui-cell[data-name]:has(> .ui-meta) {
+		flex-wrap: wrap;
+		row-gap: 0;
+	}
+	.ui-tr:not([data-wrap], [data-verdict-row]) .ui-cell[data-name] > .ui-meta {
+		flex: 0 1 calc(100% - var(--hang));
+		min-width: 0;
+		margin-inline-start: var(--hang);
+	}
+	.ui-tr:not([data-wrap], [data-verdict-row]) .ui-cell[data-name] > :not(.ui-mark):has(+ .ui-meta) {
+		flex-shrink: 1;
+		max-width: calc(100% - var(--hang));
 	}
 }
 

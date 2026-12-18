@@ -1,18 +1,30 @@
 import {Array, Function, Option, Predicate} from 'effect'
 
+import type {View} from 'effect/ui'
+
 import {momentLabel} from '@deslop/components/board'
-import {NEEDS_LOOK, percentOf, rangeLabel} from '@deslop/components/format'
-import {accountMenu, signOutChoice} from '@deslop/components/model'
-import type {ToolbarOptions} from '@deslop/components/model'
+import {NEEDS_LOOK, STATUS, percentOf, rangeLabel} from '@deslop/components/format'
 import {Axis, Spark} from '@deslop/components/web/chart'
+import {Segmented, SegmentButton} from '@deslop/components/web/controls'
 import {Block, BlockLabel, Readout} from '@deslop/components/web/detail'
 import {Empty, Notice} from '@deslop/components/web/feedback'
 import type {RowLink} from '@deslop/components/web/menu'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import type {PaneOptions} from '@deslop/components/web/shell'
-import {Chip, Mark} from '@deslop/components/web/status'
-import {Cell, Ends, Meta, RowTarget, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
+import {Mark, quantity} from '@deslop/components/web/status'
+import {
+	Cell,
+	Ends,
+	Meta,
+	RowFold,
+	RowFoldGap,
+	RowTarget,
+	Table,
+	TableRow,
+	Text,
+	VerdictRow
+} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {DeployScreen} from '#app'
@@ -21,16 +33,28 @@ import {HOUR} from '#reads'
 import type {Board} from './screen.ts'
 import {HISTORY_UNAVAILABLE, NO_READINGS} from './screen.ts'
 
-import {appLine, capacityAxis, capacityBands, chipOf, hasReadings, peakSlot, peakTone} from '#home/screen.ts'
+import {
+	LABEL,
+	TimelineMetric,
+	capacityAxis,
+	capacityBands,
+	hasReadings,
+	peakSlot,
+	peakTone,
+	processFigure,
+	stateLine,
+	subtree
+} from '#home/screen.ts'
 import type {AppId, ItemId} from '#inventory/contract.ts'
 import {rowLabel} from '#inventory/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
-import {cover} from '#inventory/web.ts'
+import {cover, processCover} from '#inventory/web.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 
-const LOOK_COLUMNS = {
-	name: {label: 'Name', width: 'minmax(0, 1fr)'},
-	status: {label: 'Status', width: 'max-content'}
+// The home's rows: a name with its state word leading its line, then the metric ranked by, its share of the machine as a bar beside its figure.
+const USAGE_COLUMNS = {
+	figure: {end: true, label: 'Usage', width: 'minmax(104px, 168px)'},
+	name: {label: 'Name', width: 'minmax(0, 1fr)'}
 } satisfies Record<string, ColumnOptions>
 
 export type Machine = Option.Option.Value<DeployScreen['machine']>
@@ -50,14 +74,6 @@ export function problemRow(h: WebHost, id: string, problem: Option.Option<string
 export type Directory = {readonly board: Option.Option<Board>}
 export function directoryOf(screen: DeployScreen) {
 	return {board: screen.board} satisfies Directory
-}
-
-// The signed-in account's menu: who it is and how to sign out.
-export function accountToolbar(screen: DeployScreen) {
-	return {
-		actions: accountMenu({account: screen.signedIn, app: 'Deploy', pending: screen.accountSignOut.pending}),
-		choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen)
-	} satisfies ToolbarOptions
 }
 
 // The row's address, and whether it is the one the detail shows.
@@ -82,8 +98,17 @@ export function opening(screen: OpeningOptions, id: ItemId) {
 }
 
 // The machine's or one app's last hour: a block per resource, its peak and its spark on the hour's axis.
-export function resourceBands(h: WebHost, board: Board, machine: Machine, id: Option.Option<AppId>) {
-	const bands = capacityBands(board, machine, id)
+export function resourceBands(
+	h: WebHost,
+	board: Board,
+	machine: Machine,
+	id: Option.Option<AppId>,
+	options: {readonly only?: TimelineMetric} = {}
+) {
+	const bands = Array.filter(
+		capacityBands(board, machine, id),
+		band => Predicate.isUndefined(options.only) || band.metric === options.only
+	)
 	if (!hasReadings(bands)) return [Notice(h, {text: NO_READINGS})]
 	const ticks = capacityAxis(board)
 	return Array.map(bands, band => {
@@ -135,62 +160,167 @@ export function usageBlocks(
 	return resourceBands(h, board, machine, Option.some(itemOwner(app.item)))
 }
 
-// What needs a look, as the home's first rows: each app, job or preview that failed, warns or keeps restarting, with why in its line and its state in a chip; a row opens its detail beside the home.
-export function lookRows(h: WebHost, screen: DeployScreen) {
-	const rows = Array.map(screen.homeRows, app => {
-		const open = opening(screen, app.id)
-		const chip = Option.getOrUndefined(chipOf(app))
-		return TableRow(h, {key: app.id}).children(
-			Cell(h, LOOK_COLUMNS.name, {name: true}).children(
-				cover(h, app.item),
-				Predicate.isUndefined(open.link)
-					? Text(h, {ends: true, text: app.title})
-					: RowTarget(h, open.link, {current: open.active, label: rowLabel(app)}).children(Ends(h, app.title)),
-				...Option.toArray(Option.map(appLine(app, Option.none()), line => Meta(h, line)))
-			),
-			Cell(h, LOOK_COLUMNS.status).children(
-				Predicate.isNotUndefined(chip) &&
-					Chip(h, {label: chip.label, tone: chip.state === 'muted' ? undefined : chip.state})
-			)
-		)
-	})
-	return (
-		Array.isReadonlyArrayNonEmpty(rows) &&
-		Table(h, {
-			columns: [LOOK_COLUMNS.name, LOOK_COLUMNS.status],
-			// What a search found stands alone; what needs a look sits under its title.
-			...(screen.searching ? {rows} : {groups: [TableGroup(h, {key: 'look', rows, title: NEEDS_LOOK})]}),
-			headless: true,
-			key: 'look',
-			label: NEEDS_LOOK
-		})
+// A row of the home: its mark, its name opening its detail, and its line, the state word first when it needs a look.
+function nameCell(h: WebHost, screen: OpeningOptions, app: DeployScreen['homeRows'][number], fold: View.Input<never>) {
+	const open = opening(screen, app.id)
+	return Cell(h, USAGE_COLUMNS.name, {name: true}).children(
+		fold,
+		cover(h, app.item),
+		Predicate.isUndefined(open.link)
+			? Text(h, {ends: true, text: app.title})
+			: RowTarget(h, open.link, {current: open.active, label: rowLabel(app)}).children(Ends(h, app.title)),
+		...Option.toArray(Option.map(stateLine(app), line => Meta(h, line)))
 	)
 }
 
-// The machine's page, the app's home: what needs a look, then last-hour CPU, RAM and Disk histories on fixed 0–100% of real capacity.
+// What needs a look, or what a search found: each app, job or preview with why in its line; a row opens its detail beside the home.
+function lookRowsOf(h: WebHost, screen: DeployScreen) {
+	return Array.map(screen.homeRows, app =>
+		// Why it needs a look is the answer here, so its line takes the lines it needs rather than end in an ellipsis.
+		TableRow(h, {key: app.id, wrap: true}).children(nameCell(h, screen, app, undefined), Cell(h, USAGE_COLUMNS.figure))
+	)
+}
+
+// The apps the home ranks, as a page draws them or an MCP view reads them: without `expandApp` the rows only read.
+export type UsageOptions = OpeningOptions & {
+	readonly expandApp?: DeployScreen['expandApp']
+	readonly expanded?: readonly string[]
+	readonly processBoard: Board
+	readonly track?: DeployScreen['track']
+	readonly usage: DeployScreen['usage']
+	readonly usageMetric: TimelineMetric
+}
+
+// The apps ranked by the metric chosen, the largest first: each with its share of the machine as a bar and its figure, opening its processes in place under it and closing them on a second press.
+export function usageTable(h: WebHost, screen: UsageOptions) {
+	const metric = screen.usageMetric
+	return Table(h, {
+		columns: [USAGE_COLUMNS.name, USAGE_COLUMNS.figure],
+		head: ['Name', LABEL[metric]],
+		key: 'usage',
+		label: `Apps by ${LABEL[metric]}`,
+		rows: Array.flatMap(screen.usage, entry => {
+			const app = entry.app
+			// The ranking is the one order here: the processes keep their own.
+			const proc = subtree(screen.processBoard, app.item, {
+				expanded: screen.expanded ?? [],
+				sort: Option.none(),
+				track: screen.track ?? (() => Option.none())
+			})
+			const expand = screen.expandApp
+			return [
+				TableRow(h, {key: app.id}).children(
+					nameCell(
+						h,
+						screen,
+						app,
+						proc.hasChildren && Predicate.isNotUndefined(expand)
+							? expand(
+									RowFold(h, {expanded: proc.expanded, label: `${proc.action} the processes of ${app.title}`}),
+									'click',
+									proc.id
+								)
+							: RowFoldGap(h)
+					),
+					Cell(h, USAGE_COLUMNS.figure).children(
+						Option.match(entry.reading, {
+							onNone: () => Text(h, {text: '—'}),
+							onSome: reading =>
+								quantity(h, reading.share, reading.figure, {
+									label: `${app.title}, ${LABEL[metric]}`,
+									tone: peakTone(reading.share)
+								})
+						})
+					)
+				),
+				...Array.map(proc.rows, process =>
+					TableRow(h, {key: `${app.id}:${process.row.key}`}).children(
+						Cell(h, USAGE_COLUMNS.name, {depth: process.depth, name: true}).children(
+							RowFoldGap(h),
+							processCover(h, process.row.label.name, process.title),
+							Text(h, {ends: true, text: process.title}),
+							process.row.stopped && Meta(h, STATUS.stopped)
+						),
+						Cell(h, USAGE_COLUMNS.figure).children(Text(h, {text: processFigure(process.row, metric)}))
+					)
+				)
+			]
+		})
+	})
+}
+
+// The machine's page, the app's home: its verdict, always in its place, then the chosen metric's hour on fixed 0–100% of real capacity, then the apps ranked by it. A search shows only what it finds.
 export function machinePage(h: WebHost, screen: DeployScreen, directory: Directory) {
 	return Option.match(screen.machine, {
 		onNone: () => ({content: Function.constUndefined, controls: undefined, read: screen.inventoryRead, title: ''}),
 		onSome: machine =>
 			({
-				content: () => [
-					lookRows(h, screen),
-					// A search shows only what it finds, or says it found nothing, as on the iPhone; the charts wait until it clears.
-					screen.searching &&
-						Array.isReadonlyArrayEmpty(screen.homeRows) &&
-						Empty(h, {symbol: 'magnifyingglass', title: screen.emptyLabel}),
-					// The hour lands after the inventory: until then the rows stand alone, and a history that failed says so under them.
-					...(screen.searching
-						? []
-						: Option.match(directory.board, {
-								onNone: () =>
-									screen.history === 'failed' ? [Notice(h, {text: HISTORY_UNAVAILABLE}).key('history')] : [],
-								onSome: board => resourceBands(h, board, machine, Option.none())
-							}))
-				],
+				content: () => {
+					const found = Array.isReadonlyArrayEmpty(screen.homeRows)
+						? Empty(h, {symbol: 'magnifyingglass', title: screen.emptyLabel})
+						: Table(h, {
+								columns: [USAGE_COLUMNS.name, USAGE_COLUMNS.figure],
+								headless: true,
+								key: 'found',
+								label: screen.searchPrompt,
+								rows: lookRowsOf(h, screen)
+							})
+					return screen.searching
+						? [found]
+						: [
+								Table(h, {
+									columns: [USAGE_COLUMNS.name, USAGE_COLUMNS.figure],
+									groups: [
+										VerdictRow(h, {
+											expanded: screen.lookOpen,
+											rows: lookRowsOf(h, screen),
+											toggle: button => screen.toggleLook(button, 'click'),
+											verdict: screen.verdict
+										})
+									],
+									headless: true,
+									key: 'verdict',
+									label: NEEDS_LOOK
+								}),
+								// The hour lands after the inventory: until then its band holds its own height so nothing under it moves, and a history that failed says so.
+								...Option.match(directory.board, {
+									onNone: () => [
+										screen.history === 'failed'
+											? Notice(h, {text: HISTORY_UNAVAILABLE}).key('history')
+											: Block(h, {
+													key: screen.usageMetric,
+													label: `${LABEL[screen.usageMetric]} · ${rangeLabel('1h')}`
+												}).children(
+													BlockLabel(h, {label: `${LABEL[screen.usageMetric]} · ${rangeLabel('1h')}`}),
+													Readout(h, {context: 'reading the hour', value: '—'}),
+													Spark(h, {
+														label: `${LABEL[screen.usageMetric]}, reading the hour`,
+														max: 1,
+														pending: true,
+														points: [],
+														tall: true
+													}),
+													Axis(h, [`−${rangeLabel('1h')}`, '', 'Now'])
+												)
+									],
+									onSome: board => resourceBands(h, board, machine, Option.none(), {only: screen.usageMetric})
+								}),
+								usageTable(h, screen)
+							]
+				},
+				// The home's CPU · RAM · Disk: the metric its hour draws and its apps rank by.
+				controls: Segmented(h, 'Usage').children(
+					Array.map(TimelineMetric.literals, metric =>
+						screen.pickUsage(
+							SegmentButton(h, {current: screen.usageMetric === metric, label: LABEL[metric]}),
+							'click',
+							metric
+						)
+					)
+				),
 				lead: Mark(h, {symbol: 'server.rack'}),
 				read: screen.inventoryRead,
-				subtitle: screen.machineCounts,
+				subtitle: screen.headLine,
 				title: machine.name
 			}) satisfies PaneOptions<never>
 	})

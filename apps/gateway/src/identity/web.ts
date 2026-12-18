@@ -6,7 +6,6 @@ import {failureAlert} from '@deslop/components/components'
 import type {PaneLeaf} from '@deslop/components/model'
 import {problemScreen} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
-import {Toolbar} from '@deslop/components/web/controls'
 import {Dialog} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
@@ -46,13 +45,13 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 	// Each page is one table whose rows open their item beside it.
 	return Screen(h).children(
 		Shell(h, {
+			account: {...screen.accountSignOut, signIn: screen.authenticate},
 			app: 'gateway',
 			back: back(screen),
 			detail: detail(h, screen),
 			detailKey: Option.map(screen.pane, paneId),
 			list: {
 				content: () => sectionTable(h, screen),
-				controls: Toolbar(h, screen.toolbar),
 				read: screen.home.sectionReads[screen.section],
 				subtitle: screen.section === 'usage' ? USAGE_WORDS.range : undefined,
 				title: SECTION_TITLES[screen.section]
@@ -60,7 +59,7 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 			name: 'Gateway',
 			notice: paneNotice(screen),
 			retry: screen.retry,
-			sidebar: sidebar(screen)
+			sections: sidebar(screen)
 		}),
 		replaceDialog(h, screen),
 		Dialog(
