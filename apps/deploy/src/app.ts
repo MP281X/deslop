@@ -20,7 +20,6 @@ import {type Metric, SortChoice, inventoryHistory, nextSort, sortBy, toggleRoot}
 import {type AppId, ItemId} from '#inventory/contract.ts'
 import {rowsOf, workloadPage} from '#inventory/screen.ts'
 import {historyApp, itemOwner} from '#inventory/shared.ts'
-import {serviceNotifications} from '#push/screen.ts'
 
 // A job returns to the service it opened from, anything else to the list.
 const navigation = workspaceNavigation(DeployRoute, routeDepth, (previous, target) => {
@@ -42,7 +41,7 @@ function subscriptions(model: Model) {
 				)
 			: Array.empty<AppId>()
 	return [
-		serviceNotifications,
+		Router.subscription(DeployRoute, model.route, route => Message.Route({route})),
 		...Array.map(overviewApps, id =>
 			Subscription.make(`tracks:${id}`, id, app =>
 				observeRead(
@@ -51,7 +50,6 @@ function subscriptions(model: Model) {
 				)
 			)
 		),
-		Router.subscription(DeployRoute, model.route, route => Message.Route({route})),
 		Subscription.make(
 			'detail-pane',
 			observeDetailPane(visible => Message.ImplicitDetailVisibility({visible}))

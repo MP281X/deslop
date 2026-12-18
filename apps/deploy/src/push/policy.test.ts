@@ -1,153 +1,107 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, Struct} from 'effect'
+import {Array, DateTime, Duration, Option, Predicate, Struct} from 'effect'
 
-import type {Observation} from './policy.ts'
-import {persistentStops, observations, changes, notification, settled} from './policy.ts'
+import {NoticeId, noticePayload} from '@deslop/runtime/server/notifications'
 
-import {InventoryItem, ItemId, Snapshot, SourceRead, UnitId} from '#inventory/contract.ts'
+import {crashLoop, deployNotices, diskOutlook, keepUsage, ramSince} from './policy.ts'
 
-const failure = Option.some({at: Option.some(DateTime.makeUnsafe(0)), reason: 'Exited with code 1'})
-const service = InventoryItem.make({
-	detail: '',
-	failure,
-	health: 'error',
-	id: ItemId.make('user:deslop-deploy-caddy.service'),
-	kind: 'service',
-	name: UnitId.make('deslop-deploy-caddy.service'),
-	scope: Option.some('user'),
-	state: 'failed',
-	url: Option.none()
-})
+import {ItemId} from '#inventory/contract.ts'
+import {Disk} from '#metrics/contract.ts'
 
-function observed(time: number, item: InventoryItem, options: {readonly stale: boolean}) {
-	return persistentStops(
-		Snapshot.make({
-			items: [item],
-			sources: [
-				SourceRead.make({error: Option.liftPredicate('unavailable', () => options.stale), name: 'User services'})
-			],
-			time: DateTime.makeUnsafe(time)
-		})
-	)
+const NOW = DateTime.makeUnsafe('2026-12-18T17:40:00Z')
+
+function minutesAgo(...minutes: readonly number[]) {
+	return Array.map(minutes, ago => DateTime.subtract(NOW, {minutes: ago}))
 }
 
-it('opens an unexpectedly stopped service after five minutes, not a recently failed or recovered one', () => {
-	assert.deepStrictEqual(observed(299_999, service, {stale: false}), [])
-	assert.deepStrictEqual(observed(300_000, service, {stale: false}), [
-		{id: service.id, name: 'deploy-caddy', stoppedAt: DateTime.makeUnsafe(0)}
-	])
-	assert.deepStrictEqual(observed(300_000, {...service, running: true}, {stale: false}), [])
+it('calls three starts within ten minutes a crash loop, and steady once thirty minutes pass without a start', () => {
+	assert.deepStrictEqual(crashLoop(minutesAgo(1, 5, 12), NOW), Option.none())
+	assert.deepStrictEqual(crashLoop(minutesAgo(1, 4, 9), NOW), Option.some({restarts: 3, steady: false}))
+	assert.deepStrictEqual(crashLoop(minutesAgo(2, 3, 5, 8), NOW), Option.some({restarts: 4, steady: false}))
+	assert.deepStrictEqual(crashLoop(minutesAgo(29, 31, 33), NOW), Option.some({restarts: 3, steady: false}))
+	assert.deepStrictEqual(crashLoop(minutesAgo(30, 31, 33), NOW), Option.some({restarts: 3, steady: true}))
+})
+
+it('times RAM from the first reading above 90 % and ends the run at or below it', () => {
+	const first = DateTime.subtract(NOW, {minutes: 12})
+	const start = ramSince(Option.none(), Option.some({at: first, share: 91}))
+	assert.deepStrictEqual(start, Option.some(first))
+	assert.deepStrictEqual(ramSince(start, Option.some({at: NOW, share: 95})), Option.some(first))
+	assert.deepStrictEqual(ramSince(start, Option.some({at: NOW, share: 90})), Option.none())
+	assert.deepStrictEqual(ramSince(start, Option.none()), Option.none())
+})
+
+it('projects the disks full within a day only from at least an hour of growth', () => {
+	const disks = [Disk.make({mount: '/', total: 1000e9, used: 920e9})]
+	const grown = [{at: DateTime.subtract(NOW, {hours: 10}), used: 900e9}]
+	// 2 GB an hour leaves 40 hours: not yet. 8 GB an hour leaves two and a half.
+	assert.deepStrictEqual(diskOutlook(grown, disks, NOW), Option.none())
 	assert.deepStrictEqual(
-		observed(300_000, {...service, failure: Option.none(), health: 'quiet', state: 'inactive'}, {stale: false}),
-		[]
+		Option.map(diskOutlook(grown, [Disk.make({mount: '/', total: 1000e9, used: 980e9})], NOW), found =>
+			Duration.toHours(found.left)
+		),
+		Option.some(2.5)
 	)
-	assert.deepStrictEqual(observed(300_000, {...service, scheduled: Option.some(true)}, {stale: false}), [])
-	assert.deepStrictEqual(observed(300_000, service, {stale: true}), [])
+	assert.deepStrictEqual(
+		diskOutlook([{at: DateTime.subtract(NOW, {minutes: 50}), used: 100e9}], disks, NOW),
+		Option.none()
+	)
+	assert.deepStrictEqual(
+		diskOutlook([{at: DateTime.subtract(NOW, {hours: 2}), used: 950e9}], disks, NOW),
+		Option.none()
+	)
+	const kept = keepUsage(keepUsage([], {at: NOW, used: 1}), {at: DateTime.add(NOW, {minutes: 2}), used: 2})
+	assert.deepStrictEqual(Array.map(kept, Struct.get('used')), [1])
 })
 
-function series(previous: readonly Observation[], first: number, last: number, use: number) {
-	return Array.reduce(Array.range(first, last), previous, (current, index) => {
-		const time = DateTime.makeUnsafe(index * 15_000)
-		return observations(
-			current,
-			Snapshot.make({
-				items: [service],
-				sources: [SourceRead.make({error: Option.none(), name: 'User services'})],
-				time
-			}),
-			{disks: [], point: Option.some({cpu: Option.some(use), memoryTotal: 100, memoryUsed: use, time})}
-		)
-	})
-}
-
-it('groups sustained failures and pressure per device, silences repeats and quietly rearms after recovery', () => {
-	const brief = series([], 0, 19, 96)
-	assert.isEmpty(changes(brief, []))
-	const high = series(brief, 20, 20, 96)
-	const events = changes(high, [])
-	assert.strictEqual(events.length, 3)
-	if (!Array.isArrayNonEmpty(events)) return assert.fail('Missing alert')
-	const alert = notification(events)
-	assert.include(alert.aps.alert.body, 'CPU 96%')
-	assert.include(alert.aps.alert.body, 'RAM 96%')
-	assert.strictEqual(alert.body.item, service.id)
-	const open = Array.map(events, Struct.get('key'))
-	assert.isEmpty(changes(series(high, 21, 30, 96), open))
-	const cooling = series(high, 21, 28, 69)
-	assert.isEmpty(changes(cooling, open))
-	const recovered = changes(series(cooling, 29, 29, 69), open)
-	assert.strictEqual(recovered.length, 2)
-	assert.isTrue(Array.every(recovered, Struct.get('recovered')))
-	assert.isEmpty(changes(series(high, 21, 60, 85), open))
-})
-
-it('breaks resource windows on a gap or a clock reversal', () => {
-	const high = series([], 0, 19, 95)
-	assert.strictEqual(changes(series(high, 31, 31, 95), []).length, 1)
-	assert.isEmpty(changes(series(high, 1, 1, 95), []))
-})
-
-it('requires two minutes of confirmed running service before closing a delivered failure', () => {
-	const running = {
-		...service,
-		active: true,
-		failure: Option.none(),
-		health: 'quiet' as const,
-		running: true,
-		state: 'running'
+it('words a crash loop as time-sensitive with Open in Scope and Mute, and its all-clear as a passive replacement', () => {
+	const crash = {
+		item: ItemId.make('user:deslop-trips.service'),
+		name: 'trips',
+		reason: Option.some('out of memory'),
+		restarts: 4,
+		source: Option.some('trips'),
+		steady: false
 	}
-	function sample(previous: readonly Observation[], index: number, error: Option.Option<string>) {
-		return observations(
-			previous,
-			Snapshot.make({
-				items: [running],
-				sources: [SourceRead.make({error, name: 'User services'})],
-				time: DateTime.makeUnsafe(index * 15_000)
-			}),
-			{disks: [], point: Option.none()}
-		)
-	}
-	const brief = Array.reduce(Array.range(0, 7), Array.empty<Observation>(), (previous, index) =>
-		sample(previous, index, Option.none())
-	)
-	assert.isEmpty(changes(brief, [service.id]))
-	assert.isEmpty(changes(sample(brief, 8, Option.some('unavailable')), [service.id]))
-	const recovered = sample(brief, 8, Option.none())
-	assert.isEmpty(changes(recovered, []))
-	const events = changes(recovered, [service.id])
-	if (!Array.isArrayNonEmpty(events)) return assert.fail('Missing recovery')
-	assert.strictEqual(notification(events).aps.alert.title, 'Recovered')
-	assert.isUndefined(notification(events).aps.sound)
-})
-
-function read(items: readonly InventoryItem[], userError: Option.Option<string>) {
-	return Snapshot.make({
-		items,
-		sources: [
-			SourceRead.make({error: userError, name: 'User services'}),
-			SourceRead.make({error: Option.some('timed out'), name: 'System services'})
-		],
-		time: DateTime.makeUnsafe(0)
+	const [loop] = deployNotices({crashes: [crash], disk: Option.none(), ram: Option.none(), ramShare: Option.some(81)})
+	if (Predicate.isUndefined(loop)) return assert.fail('Expected a notice')
+	assert.deepStrictEqual(noticePayload(loop), {
+		aps: {
+			alert: {
+				body: 'Restarted 4 times in 10\u00a0min · last exit: out of memory. Machine RAM 81\u00a0%.',
+				title: 'trips keeps crashing'
+			},
+			category: 'deslop.crash',
+			'interruption-level': 'time-sensitive',
+			sound: 'default',
+			'thread-id': 'crashes'
+		},
+		id: NoticeId.make('crash:user:deslop-trips.service'),
+		link: 'scope:///?source=trips&view=logs&range=1h',
+		path: '/?app=user%3Adeslop-trips.service'
 	})
-}
-
-it('silently closes an alert for a requested stop or an unloaded service, and keeps it while the read is unknown', () => {
-	const stopped = {...service, failure: Option.none(), health: 'quiet' as const, state: 'inactive · dead'}
-	const open = [service.id, ItemId.make('system:nginx.service'), 'resource:CPU']
-	assert.deepStrictEqual(settled(read([stopped], Option.none()), open), [service.id])
-	assert.deepStrictEqual(settled(read([], Option.none()), open), [service.id])
-	assert.deepStrictEqual(settled(read([service], Option.none()), open), [])
-	assert.deepStrictEqual(settled(read([{...stopped, running: true}], Option.none()), open), [])
-	assert.deepStrictEqual(settled(read([stopped], Option.some('unavailable')), open), [])
-	assert.deepStrictEqual(settled(Snapshot.make(Struct.assign(read([stopped], Option.none()), {sources: []})), open), [])
-	// The closed alert rearms: the next sustained crash reaches the device again instead of joining the old incident.
-	const crash = observations(
-		[],
-		Snapshot.make(Struct.assign(read([service], Option.none()), {time: DateTime.makeUnsafe(300_000)})),
-		{disks: [], point: Option.none()}
+	const [steady] = deployNotices({
+		crashes: [{...crash, steady: true}],
+		disk: Option.none(),
+		ram: Option.none(),
+		ramShare: Option.none()
+	})
+	assert.deepStrictEqual(
+		[steady?.id, steady?.level, steady?.replaces, steady?.title],
+		[loop.id, 'passive', true, 'trips is stable again']
 	)
-	assert.isEmpty(changes(crash, open))
-	const rearmed = Array.difference(open, settled(read([stopped], Option.none()), open))
-	assert.deepStrictEqual(Array.map(changes(crash, rearmed), Struct.get('key')), [service.id])
+	const machine = deployNotices({
+		crashes: [],
+		disk: Option.some({grew: 18e9, left: Duration.hours(9), share: 92}),
+		ram: Option.some({share: 93, total: 16e9}),
+		ramShare: Option.some(93)
+	})
+	assert.deepStrictEqual(
+		Array.map(machine, notice => [notice.id, notice.level, notice.title, notice.body]),
+		[
+			['machine:ram', 'active', 'RAM above 90\u00a0%', '93\u00a0% of 16.0\u00a0GB in use for 10\u00a0min.'],
+			['machine:disk', 'active', 'Disk full in about 9\u00a0h', '92\u00a0% used · grew 18.0\u00a0GB today']
+		]
+	)
 })

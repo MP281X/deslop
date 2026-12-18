@@ -1,3 +1,4 @@
+import type {Record} from 'effect'
 import {
 	Array,
 	Effect,
@@ -6,11 +7,14 @@ import {
 	Layer,
 	MutableRef,
 	Number,
+	HashSet,
 	Option,
 	Predicate,
 	Schema,
 	Stream,
-	Struct
+	String,
+	Struct,
+	pipe
 } from 'effect'
 
 import {Command, Component, Head, Mount} from 'effect/ui'
@@ -23,7 +27,20 @@ import {addPageTelemetry, enableOfflineShell} from '@deslop/runtime/web/client'
 import {PortfolioRoute} from '#app'
 
 import {CvScreen} from '#cv/screen.ts'
+import {type ReferrerSite, VisitReport} from '#presence/contract.ts'
 import {roomPosition} from '#presence/shared.ts'
+import {ProfileScreen, SectionName} from '#profile/shared.ts'
+
+// Sites a visitor may arrive from, by a piece of their host. Only the site's name leaves the browser, never the address.
+const REFERRER_SITES = [
+	{host: /(?:^|\.)(?:linkedin\.com|lnkd\.in)$/u, site: 'LinkedIn'},
+	{host: /(?:^|\.)github\.com$/u, site: 'GitHub'},
+	{host: /(?:^|\.)google\.[a-z.]+$/u, site: 'Google'},
+	{host: /(?:^|\.)bing\.com$/u, site: 'Bing'},
+	{host: /(?:^|\.)duckduckgo\.com$/u, site: 'DuckDuckGo'},
+	{host: /(?:^|\.)(?:x\.com|twitter\.com|t\.co)$/u, site: 'X'},
+	{host: /(?:^|\.)reddit\.com$/u, site: 'Reddit'}
+] satisfies readonly {readonly host: RegExp; readonly site: ReferrerSite}[]
 
 const Print = Command.make('Portfolio/Print', {args: {}}, () => Effect.sync(() => print()))
 
@@ -124,6 +141,74 @@ const resizes = Stream.fromEventListener(window, 'resize').pipe(
 	Stream.map(readViewport)
 )
 
+// The visit's own readings, every fifteen seconds: seconds each section was at least half in view while the page showed, whether the printable CV was opened or the page printed, and a phone or a computer.
+const visitReports = Stream.suspend(() => {
+	const seconds = {contact: 0, education: 0, experience: 0, profile: 0, projects: 0, skills: 0} satisfies Record<
+		SectionName,
+		number
+	>
+	const showing = MutableRef.make(HashSet.empty<SectionName>())
+	const flags = MutableRef.make({opened: false, printed: false})
+	const observer = new IntersectionObserver(
+		entries => {
+			for (const entry of entries) {
+				for (const name of Option.toArray(
+					Schema.decodeUnknownOption(SectionName)(entry.target.getAttribute('aria-label'))
+				)) {
+					MutableRef.update(showing, entry.isIntersecting ? HashSet.add(name) : HashSet.remove(name))
+				}
+			}
+		},
+		{threshold: 0.5}
+	)
+	for (const section of document.querySelectorAll('section[aria-label]')) observer.observe(section)
+	const device: VisitReport['device'] =
+		matchMedia('(pointer: coarse)').matches && innerWidth < 900 ? 'phone' : 'computer'
+	const referrer = pipe(
+		Option.liftPredicate(document.referrer, String.isNonEmpty),
+		Option.flatMap(Option.liftThrowable(address => new URL(address).hostname)),
+		Option.filter(host => host !== location.hostname),
+		Option.map(host =>
+			pipe(
+				REFERRER_SITES,
+				Array.findFirst(entry => entry.host.test(host)),
+				Option.match({onNone: Function.constant<ReferrerSite>('another site'), onSome: Struct.get('site')})
+			)
+		)
+	)
+	return Stream.mergeAll(
+		[
+			Stream.tick('15 seconds'),
+			Stream.fromEventListener<MouseEvent>(document, 'click').pipe(
+				Stream.filter(
+					event =>
+						event.target instanceof Element &&
+						Predicate.isNotNull(event.target.closest(`a[href="${ProfileScreen.cvPath}"]`))
+				),
+				Stream.tap(() => Effect.sync(() => MutableRef.update(flags, Struct.assign({opened: true})))),
+				Stream.drain
+			),
+			Stream.fromEventListener(window, 'beforeprint').pipe(
+				Stream.tap(() => Effect.sync(() => MutableRef.update(flags, Struct.assign({printed: true})))),
+				Stream.drain
+			),
+			Stream.tick('1 second').pipe(
+				Stream.filter(() => !document.hidden),
+				Stream.tap(() =>
+					Effect.sync(() => {
+						for (const name of MutableRef.get(showing)) seconds[name] = Number.increment(seconds[name])
+					})
+				),
+				Stream.drain
+			)
+		],
+		{concurrency: 'unbounded'}
+	).pipe(
+		Stream.map(() => VisitReport.make({...MutableRef.get(flags), device, referrer, sections: {...seconds}})),
+		Stream.ensuring(Effect.sync(() => observer.disconnect()))
+	)
+})
+
 // The page owns this app for its whole life.
 Effect.gen(function* () {
 	const root = document.getElementById('root')
@@ -163,7 +248,7 @@ Effect.gen(function* () {
 					elements =>
 						view.ProfilePage(
 							elements,
-							{motion, pointer: pointerPositions, resize: resizes, viewport: readViewport},
+							{motion, pointer: pointerPositions, resize: resizes, viewport: readViewport, visit: visitReports},
 							KeepContactCvVisible({})
 						),
 					{},

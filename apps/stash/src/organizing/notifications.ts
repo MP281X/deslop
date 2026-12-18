@@ -1,40 +1,75 @@
-import {Array, Effect, Function, Record, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Effect, Function, Layer, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {Notice, layerNotifications} from '@deslop/runtime/server/notifications'
+import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {RetryPlan, retryPlan} from '#notes/changes.ts'
-import {Failure, Note, NoteId} from '#notes/contract.ts'
+import {Failure, Note, NoteId, Source} from '#notes/contract.ts'
+import {Notes} from '#notes/server.ts'
 
-// Failed notes whose automatic retries ran out. A permanent failure never had any, so it is never exhausted, even unscheduled at zero retries.
+// What went wrong, in the words of the failure's kind; the provider's own message stays private.
+const FAILURE_WORDS = {
+	Permanent: 'it cannot be read',
+	Transient: 'reading it failed',
+	Unavailable: 'the page didn’t load'
+} as const satisfies Record<Failure, string>
+
+const SOURCE_WORDS = {Note: 'a note', TikTok: 'TikTok', Website: 'the web', X: 'X'} as const satisfies Record<
+	Source,
+	string
+>
+
+// Each failed note whose automatic retries ran out, as its own notification with Retry; they stack as failed saves. A permanent failure never had any, so it is never exhausted, even unscheduled at zero retries.
 export const exhaustedNotes = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
 	return pipe(
 		yield* SqlSchema.findAll({
 			Request: Schema.Void,
-			Result: Schema.Struct({failure: Failure, id: NoteId, requester: UserId, retries: Note.fields.retries}),
-			execute: () => sql`SELECT id, requester, failure, retries FROM notes WHERE status = 'failed' AND retryAt IS NULL`
+			Result: Schema.Struct({
+				failure: Failure,
+				id: NoteId,
+				requester: UserId,
+				retries: Note.fields.retries,
+				source: Source,
+				title: Schema.String
+			}),
+			execute: () =>
+				sql`SELECT id, requester, failure, retries, source, title FROM notes WHERE status = 'failed' AND retryAt IS NULL`
 		})(),
 		Array.filter(note => RetryPlan.isAnyOf(['Exhausted'])(retryPlan(note.failure, note.retries))),
-		Array.groupBy(Struct.get('requester')),
-		Record.values,
-		Array.map(notes =>
+		Array.map(note =>
 			Notice.make({
-				audience: {owner: Array.headNonEmpty(notes).requester},
-				body: 'Automatic retries finished. Open Stash to try again.',
-				keys: Array.map(notes, Struct.get('id')),
-				title: notes.length === 1 ? 'One save failed' : `${notes.length} saves failed`
+				actions: Option.some('retry'),
+				audience: {owner: note.requester},
+				body: `Shared from ${SOURCE_WORDS[note.source]} · ${FAILURE_WORDS[note.failure]} after ${note.retries} tries.`,
+				id: NoticeId.make(`save:${note.id}`),
+				path: Option.some(`/saves/${encodeURIComponent(note.id)}`),
+				subject: Option.some(note.id),
+				thread: 'failed-saves',
+				title: String.isEmpty(String.trim(note.title))
+					? 'Couldn’t save a share'
+					: `Couldn’t save “${String.slice(note.title, 0, 80)}”`
 			})
 		)
 	)
 })
 
-export const failedNotifications = layerNotifications({
-	app: 'stash',
-	cooldown: '15 minutes',
-	eligible: Function.constTrue,
-	events: Stream.tick('1 minute'),
-	read: () => exhaustedNotes
-})
+// Retry reads that one note again, as the note's own Retry does.
+export const failedNotifications = Layer.unwrap(
+	Effect.map(Notes, notes =>
+		layerNotifications({
+			act: Effect.fnUntraced(function* (request) {
+				if (request.action !== 'retry') return
+				const id = yield* Schema.decodeEffect(NoteId)(yield* Effect.fromOption(request.notice.subject))
+				yield* notes.retry(request.owner, id)
+			}),
+			app: 'stash',
+			cooldown: '15 minutes',
+			eligible: Function.constTrue,
+			events: Stream.tick('1 minute'),
+			read: () => exhaustedNotes
+		})
+	)
+)

@@ -1,61 +1,197 @@
-import {Array, Clock, Effect, Function, Option, Schema, Stream, pipe} from 'effect'
+import {Array, Clock, DateTime, Duration, Effect, Function, Layer, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {Notice, layerNotifications} from '@deslop/runtime/server/notifications'
-import {UserId} from '@deslop/runtime/shared/auth'
+import {figureText, inZone, usdFigure} from '@deslop/components/format'
+import {requireAdmin} from '@deslop/runtime/server/auth'
+import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
+import {SessionId, User, UserId} from '@deslop/runtime/shared/auth'
+import {AdmitParams} from '@deslop/runtime/shared/identity'
 
-import {pendingApprovals} from '#people/server.ts'
+import {AiProvider, PROVIDERS} from '#ai-proxy/contract.ts'
+import {adminIds, isAdmin, People} from '#people/server.ts'
+import {Sessions} from '#sessions/server.ts'
+import {browserOf, deviceOf} from '#sessions/shared.ts'
+import {isTailnetAddress} from '#tailnet/server.ts'
 
 // Compare the last hour to the previous day's hourly average. Use only priced calls, including final provider estimates.
 export function unusualSpend(recent: number, previous: number) {
 	return recent >= 5 && recent > (3 * previous) / 24
 }
 
-export const gatewayNotifications = layerNotifications({
-	app: 'gateway',
-	cooldown: '15 minutes',
-	eligible: Function.constTrue,
-	events: Stream.tick('30 seconds'),
-	read: Effect.fnUntraced(function* (owners: readonly UserId[]) {
-		const sql = yield* SqlClient.SqlClient
-		const now = yield* Clock.currentTimeMillis
-		const since = now - 3_600_000
-		const spend = yield* SqlSchema.findAll({
-			Request: Schema.Void,
-			Result: Schema.Struct({
-				estimated: Schema.BooleanFromBit,
-				owner: UserId,
-				previous: Schema.Finite,
-				recent: Schema.Finite
-			}),
-			execute:
-				() => sql`SELECT owner, max(estimated) AS estimated, total(costUsd) FILTER (WHERE at >= ${since}) AS recent,
-				total(costUsd) FILTER (WHERE at < ${since}) AS previous FROM ai_calls
-				WHERE owner IN ${sql.in(owners)} AND at >= ${since - 86_400_000} AND at <= ${now}
-				AND costKnown AND spendSource IN ('balance', 'byok', 'openai') GROUP BY owner`
-		})()
-		const pending = yield* pendingApprovals
-		return [
+// A payer's last hour of priced spend against the day before, with what spent most of it.
+export class Spend extends Schema.Class<Spend, {readonly brand: unique symbol}>('gateway/Spend')({
+	app: Schema.OptionFromNullOr(Schema.String),
+	estimated: Schema.BooleanFromBit,
+	owner: UserId,
+	previous: Schema.Finite,
+	provider: Schema.OptionFromNullOr(AiProvider),
+	recent: Schema.Finite
+}) {}
+
+// A person waiting for an admin after a GitHub sign-in.
+export class Waiting extends Schema.Class<Waiting, {readonly brand: unique symbol}>('gateway/Waiting')({
+	id: UserId,
+	name: Schema.String,
+	requestedAt: Schema.DateTimeUtcFromMillis
+}) {}
+
+// A browser session made in the last day, wherever it signed in from.
+export class NewSession extends Schema.Class<NewSession, {readonly brand: unique symbol}>('gateway/NewSession')({
+	address: Schema.OptionFromNullOr(Schema.String),
+	browser: Schema.String,
+	id: SessionId,
+	userId: UserId
+}) {}
+
+export class RefusedKey extends Schema.Class<RefusedKey, {readonly brand: unique symbol}>('gateway/RefusedKey')({
+	owner: UserId,
+	provider: AiProvider
+}) {}
+
+// How long a new browser sign-in stays news.
+const NEW_SIGN_IN = Duration.days(1)
+
+// What Gateway owes its people now: each waiting request to the admins, and to each payer their spike, refused keys and sign-ins from outside the tailnet.
+export function gatewayNotices(state: {
+	readonly keys: readonly RefusedKey[]
+	readonly sessions: readonly NewSession[]
+	readonly spend: readonly Spend[]
+	readonly waiting: readonly Waiting[]
+}) {
+	return [
+		...Array.map(state.waiting, person =>
 			Notice.make({
+				actions: Option.some('access'),
 				audience: 'admin',
-				body: 'Someone is waiting for approval.',
-				keys: pending,
-				path: Option.some('/?section=people'),
-				title: 'Access requested'
-			}),
-			...pipe(
-				spend,
-				Array.filter(row => unusualSpend(row.recent, row.previous)),
-				Array.map(row =>
-					Notice.make({
-						audience: {owner: row.owner},
-						body: 'Check the last hour of AI usage.',
-						keys: ['spend'],
-						title: row.estimated ? 'Unusually high estimated spending' : 'Unusually high spending'
-					})
-				)
+				body: `GitHub sign-in · waiting since ${inZone(person.requestedAt, 'minute')}`,
+				id: NoticeId.make(`access:${person.id}:${DateTime.toEpochMillis(person.requestedAt)}`),
+				level: 'time-sensitive',
+				path: Option.some(`/?section=people&person=${encodeURIComponent(person.id)}`),
+				subject: Option.some(person.id),
+				thread: 'access',
+				title: `${person.name} wants access`
+			})
+		),
+		...pipe(
+			state.spend,
+			Array.filter(row => unusualSpend(row.recent, row.previous)),
+			Array.map(row => {
+				const usual = row.previous / 24
+				const what = Array.getSomes([
+					Option.map(row.provider, provider => `mostly ${PROVIDERS[provider].name}`),
+					Option.map(row.app, app => `called by ${String.capitalize(app)}`)
+				])
+				return Notice.make({
+					audience: {owner: row.owner},
+					body: Array.join(
+						[usual > 0 ? `${Math.floor(row.recent / usual)}× your usual` : 'Above your usual', ...what],
+						' · '
+					),
+					id: NoticeId.make('spend'),
+					path: Option.some('/?section=usage'),
+					reopen: Option.some(Duration.hours(3)),
+					thread: 'spend',
+					title: `AI spend ${row.estimated ? '~' : ''}${figureText(usdFigure(row.recent))} in the last hour`
+				})
+			})
+		),
+		...Array.map(state.keys, key =>
+			Notice.make({
+				audience: {owner: key.owner},
+				body: `Calls with it fail until you paste a new ${PROVIDERS[key.provider].name} key.`,
+				id: NoticeId.make(`key:${key.provider}`),
+				path: Option.some(`/?section=keys&key=${key.provider}`),
+				thread: 'keys',
+				title: `${PROVIDERS[key.provider].name} key stopped working`
+			})
+		),
+		...pipe(
+			state.sessions,
+			Array.filter(session => Option.exists(session.address, address => !isTailnetAddress(address))),
+			Array.map(session =>
+				Notice.make({
+					actions: Option.some('session'),
+					audience: {owner: session.userId},
+					body: 'Your account, outside the tailnet · not you? Sign it out.',
+					except: Option.some(session.id),
+					id: NoticeId.make(`session:${session.id}`),
+					path: Option.some(`/?section=sessions&session=${encodeURIComponent(session.id)}`),
+					subject: Option.some(session.id),
+					thread: 'sessions',
+					title: `New sign-in on ${Array.join(
+						[browserOf(session.browser), ...Option.toArray(deviceOf(session.browser))],
+						', '
+					)}`
+				})
 			)
-		]
-	})
+		)
+	]
+}
+
+const readState = Effect.fnUntraced(function* (owners: readonly UserId[]) {
+	const sql = yield* SqlClient.SqlClient
+	const now = yield* Clock.currentTimeMillis
+	const since = now - 3_600_000
+	const spend = yield* SqlSchema.findAll({
+		Request: Schema.Void,
+		Result: Spend,
+		execute: () => sql`WITH calls AS (
+				SELECT * FROM ai_calls WHERE owner IN ${sql.in(owners)} AND at >= ${since - 86_400_000} AND at <= ${now}
+				AND costKnown AND spendSource IN ('balance', 'byok', 'openai')
+			), lead AS (
+				SELECT owner, provider, app, row_number() OVER (PARTITION BY owner ORDER BY total(costUsd) DESC) AS position
+				FROM calls WHERE at >= ${since} GROUP BY owner, provider, app
+			)
+			SELECT calls.owner, max(estimated) AS estimated, total(costUsd) FILTER (WHERE at >= ${since}) AS recent,
+				total(costUsd) FILTER (WHERE at < ${since}) AS previous, lead.provider, lead.app
+			FROM calls LEFT JOIN lead ON lead.owner = calls.owner AND lead.position = 1 GROUP BY calls.owner`
+	})()
+	const admins = yield* adminIds
+	const waiting = yield* SqlSchema.findAll({
+		Request: Schema.Void,
+		Result: Waiting,
+		execute: () => sql`SELECT id, name, requestedAt FROM members WHERE status = 'Waiting' AND requestedAt IS NOT NULL`
+	})()
+	const keys = yield* SqlSchema.findAll({
+		Request: Schema.Void,
+		Result: RefusedKey,
+		execute: () =>
+			sql`SELECT owner, provider FROM ai_keys WHERE owner IN ${sql.in(owners)} AND lastStatus IN (401, 403)`
+	})()
+	const sessions = yield* SqlSchema.findAll({
+		Request: Schema.Void,
+		Result: NewSession,
+		execute: () => sql`SELECT id, userId, address, browser FROM cookie_sessions
+			WHERE userId IN ${sql.in(owners)} AND createdAt >= ${now - Duration.toMillis(NEW_SIGN_IN)}`
+	})()
+	return {keys, sessions, spend, waiting: Array.filter(waiting, person => !isAdmin(admins, person.id))}
 })
+
+// Approve and Deny answer the request as the admin who pressed them; Sign out ends that one session of its owner.
+export const gatewayNotifications = Layer.unwrap(
+	Effect.gen(function* () {
+		const people = yield* People
+		const sessions = yield* Sessions
+		return layerNotifications({
+			act: Effect.fnUntraced(function* (request) {
+				const subject = yield* Effect.fromOption(request.notice.subject)
+				if (request.action === 'sign-out') return yield* sessions.remove(subject, request.owner)
+				if (request.action !== 'approve' && request.action !== 'deny') return
+				const admin = yield* requireAdmin(
+					User.make({admin: true, id: request.owner, name: request.owner}),
+					'Only an admin can answer an access request'
+				)
+				yield* people.admit(
+					AdmitParams.make({allow: request.action === 'approve', id: yield* Schema.decodeEffect(UserId)(subject)}),
+					admin
+				)
+			}),
+			app: 'gateway',
+			cooldown: '15 minutes',
+			eligible: Function.constTrue,
+			events: Stream.tick('30 seconds'),
+			read: owners => Effect.map(readState(owners), gatewayNotices)
+		})
+	})
+)

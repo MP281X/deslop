@@ -1,8 +1,10 @@
-import {Array, Number, String, Schema, Struct, pipe} from 'effect'
+import {Array, Number, Option, Record, String, Schema, Struct, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
 import {RpcPublic} from '@deslop/runtime/shared/auth'
+
+import {SectionName} from '#profile/shared.ts'
 
 export class PresenceError extends Schema.TaggedError<PresenceError, {readonly brand: unique symbol}>()(
 	'PresenceError',
@@ -88,8 +90,46 @@ export class JoinVisitor extends Schema.Class<JoinVisitor, {readonly brand: uniq
 	color: Color
 }) {}
 
+// The site a visitor came from, by name only: the page reduces the referrer to one of these before it leaves the browser.
+export type ReferrerSite = typeof ReferrerSite.Type
+export const ReferrerSite = Schema.Literals([
+	'LinkedIn',
+	'GitHub',
+	'Google',
+	'Bing',
+	'DuckDuckGo',
+	'X',
+	'Reddit',
+	'another site'
+])
+
+// What a visit says of itself while it lasts, and nothing more: where it came from, a phone or a computer, seconds read per section, and whether it opened or printed the CV. Held in memory for the visit only.
+export class VisitReport extends Schema.Class<VisitReport, {readonly brand: unique symbol}>('portfolio/VisitReport')({
+	device: Schema.Literals(['phone', 'computer']),
+	opened: Schema.Boolean,
+	printed: Schema.Boolean,
+	referrer: Schema.OptionFromOptionalKey(ReferrerSite),
+	sections: Schema.Record(SectionName, Schema.Finite.check(Schema.isBetween({maximum: 86_400, minimum: 0})))
+}) {
+	// Tabs of one visit add up: the longest read of each section, and whichever opened or printed the CV.
+	static merge(previous: Option.Option<VisitReport>, next: VisitReport) {
+		return Option.match(previous, {
+			onNone: () => next,
+			onSome: before =>
+				VisitReport.make({
+					device: next.device,
+					opened: before.opened || next.opened,
+					printed: before.printed || next.printed,
+					referrer: Option.orElse(before.referrer, () => next.referrer),
+					sections: Record.union(before.sections, next.sections, Number.max)
+				})
+		})
+	}
+}
+
 // The socket owns its cursor. Only the server names it.
 export const PresenceRpcs = RpcGroup.make(
 	Rpc.make('presence.join', {error: PresenceError, payload: JoinVisitor, stream: true, success: Scene}),
-	Rpc.make('presence.move', {error: PresenceError, payload: MoveVisitor})
+	Rpc.make('presence.move', {error: PresenceError, payload: MoveVisitor}),
+	Rpc.make('presence.report', {error: PresenceError, payload: VisitReport})
 ).middleware(RpcPublic)

@@ -79,7 +79,10 @@ export class Push extends Context.Service<Push>()('@deslop/opm/push/server/Push'
 											body: String.isEmpty(chapter.title) ? pageCount : chapter.title,
 											title: `${SERIES[chapter.series]} · Chapter ${chapter.number}`
 										},
-										sound: 'default'
+										// Chapters of one series stack together; a new chapter is news, not an alarm.
+										'interruption-level': 'active',
+										sound: 'default',
+										'thread-id': identity.series
 									},
 									body: {number: identity.number, series: identity.series}
 								}

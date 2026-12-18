@@ -42,6 +42,7 @@ export type BroadcastEvent = typeof BroadcastEvent.Type
 export const BroadcastEvent = Schema.Literals(['update', 'end'])
 type AlertOptions = {alert: Alert; event?: never; [key: string]: unknown}
 type AlertPayload = {aps: AlertOptions; [key: string]: unknown}
+type BackgroundPayload = {aps: {'content-available': 1}; [key: string]: unknown}
 type ActivityState = {'content-state': Record<string, unknown>; timestamp: number; [key: string]: unknown}
 
 type ActivityStart = {
@@ -274,7 +275,13 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 			)
 		}
 		const sendToDevice = Effect.fn('Apns.sendToDevice')(
-			(target: Target, type: 'alert', body: AlertPayload, priority: ApnsPriority, collapseId: Option.Option<string>) =>
+			(
+				target: Target,
+				type: Exclude<ApnsPushType, 'liveactivity'>,
+				body: AlertPayload | BackgroundPayload,
+				priority: ApnsPriority,
+				collapseId: Option.Option<string>
+			) =>
 				Effect.flatMap(deviceRequest(target, type, body, priority, collapseId), request =>
 					send(request, deviceUrl(target), pushId(request))
 				),

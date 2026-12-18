@@ -2,14 +2,28 @@ import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, Layer, Number, Option, Schema, Stream, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Effect,
+	Layer,
+	Number,
+	Option,
+	Predicate,
+	Schema,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
 
 import {ServiceName, SpanId, SpanLocator, TraceId, ourService} from './contract.ts'
 import type {LogCursor} from './contract.ts'
-import {incidentSignals} from './notifications.ts'
+import {routeIncidents, scopeNotices} from './notifications.ts'
 import {Telemetry} from './server.ts'
 
 import {LogsRequest, TracesRequest} from '#ingestion/contract.ts'
@@ -377,21 +391,44 @@ const slowFailures = Effect.fnUntraced(function* (minute: number, offset: number
 	})
 })
 
+// What each route's notices say, by id, level and title.
+const noticesNow = pipe(
+	routeIncidents,
+	Effect.zipWith(DateTime.now, scopeNotices),
+	Effect.map(notices => Array.map(notices, notice => [notice.id, notice.level, notice.title, notice.replaces]))
+)
+
 it.layer(layer)(test =>
 	test.effect(
-		'groups an operation across three complete minutes and excludes anonymous spans and isolated bursts',
+		'opens a failing route on three failures across two minutes, a slow one on three slow minutes, and recovers it after ten quiet minutes',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
+			const failing = 'failing:@deslop/stash-server:unknown:Read'
 			yield* TestClock.setTime(180_000)
 			yield* ingestion.ingestTraces(yield* slowFailures(0, 0), 'identified')
 			yield* ingestion.ingestTraces(yield* slowFailures(1, 10), 'anonymous')
-			assert.deepStrictEqual(yield* incidentSignals, {failures: false, slow: false})
+			assert.deepStrictEqual(yield* noticesNow, [])
 			yield* ingestion.ingestTraces(yield* slowFailures(1, 20), 'identified')
-			assert.deepStrictEqual(yield* incidentSignals, {failures: true, slow: false})
+			assert.deepStrictEqual(yield* noticesNow, [[failing, 'active', 'Read is failing', false]])
 			yield* ingestion.ingestTraces(yield* slowFailures(2, 30), 'identified')
-			assert.deepStrictEqual(yield* incidentSignals, {failures: true, slow: true})
+			assert.deepStrictEqual(yield* noticesNow, [
+				[failing, 'active', 'Read is failing', false],
+				['slow:@deslop/stash-server:unknown:Read', 'passive', 'Read is slow', false]
+			])
+			const [route] = yield* routeIncidents
+			const [notice] = scopeNotices(Predicate.isUndefined(route) ? [] : [route], yield* DateTime.now)
+			// The newest failing run, its failing span open; the clock reads in the server's zone.
+			assert.match(notice?.body ?? '', /^stash · 9 of 9 runs failed since \d\d:00$/u)
+			assert.deepStrictEqual(
+				notice?.path,
+				Option.some(
+					'/?operation=Read&source=stash&trace=00000000000000000000000000000031&span=00000000000000000000000000000031:1111111111111111'
+				)
+			)
 			yield* TestClock.adjust('3 minutes')
-			assert.deepStrictEqual(yield* incidentSignals, {failures: false, slow: false})
+			assert.deepStrictEqual(yield* noticesNow, [[failing, 'active', 'Read is failing', false]])
+			yield* TestClock.adjust('8 minutes')
+			assert.deepStrictEqual(yield* noticesNow, [[failing, 'passive', 'Read recovered', true]])
 		})
 	)
 )

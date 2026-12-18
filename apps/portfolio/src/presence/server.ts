@@ -38,7 +38,8 @@ import {
 	Visitor,
 	VisitorId
 } from '#presence/contract.ts'
-import type {JoinVisitor, Visitors} from '#presence/contract.ts'
+import type {JoinVisitor, Visitors, VisitReport} from '#presence/contract.ts'
+import {NO_VISITS, VisitLog} from '#presence/visits.ts'
 
 function availableColor(visitors: readonly Visitor[], preferred: Color) {
 	const used = HashSet.fromIterable(pipe(visitors, Array.map(Struct.get('color')), Array.appendAll(BOT_COLORS)))
@@ -128,12 +129,17 @@ type Socket = {
 export class Presence extends Context.Service<
 	Presence,
 	{
+		// Something about a visit changed: a visit began to count, reported or ended.
+		readonly changes: Stream.Stream<void>
 		readonly join: (
 			payload: JoinVisitor,
 			connection: number,
 			sessions: Stream.Stream<Guest>
 		) => Stream.Stream<Scene, PresenceError>
 		readonly move: (payload: MoveVisitor, connection: number) => Effect.Effect<void, PresenceError>
+		readonly report: (payload: VisitReport, connection: number) => Effect.Effect<void, PresenceError>
+		// Visits as they can be told now: each counted visit, present or just ended, and the hours with their tallies.
+		readonly seen: Effect.Effect<ReturnType<typeof VisitLog.told>>
 		readonly visits: Stream.Stream<void>
 	}
 >()('@deslop/portfolio/presence/server/Presence') {
@@ -144,6 +150,8 @@ export class Presence extends Context.Service<
 			// Only the first meaningful move per live cursor signals a visit. Neither keys nor coordinates enter the queue.
 			const silent = MutableHashSet.empty<VisitorId>()
 			const visits = yield* Queue.sliding<void>(1)
+			const visitChanges = yield* Queue.sliding<void>(1)
+			const log = MutableRef.make(NO_VISITS)
 			const random = yield* SecureRandom.SecureRandom
 			// At most 128 visitors and 256 joined sockets; each socket owns one cursor identity and its own move budget.
 			const connections = MutableHashMap.empty<number, {id: VisitorId; socket: Socket}>()
@@ -189,6 +197,7 @@ export class Presence extends Context.Service<
 			})
 
 			const enter = Effect.fnUntraced(function* (socket: Socket, person: ReturnType<typeof identity>) {
+				const now = yield* DateTime.now
 				const connection = socket.connection
 				const point = MutableRef.get(socket.point)
 				const key = person.key
@@ -207,6 +216,7 @@ export class Presence extends Context.Service<
 						}
 						const id = Option.match(guest, {onNone: () => fresh, onSome: present => present.id})
 						if (person.isOwner || MutableRef.get(socket.counted)) MutableHashSet.add(silent, id)
+						MutableRef.update(log, VisitLog.enter(id, now, {quiet: person.isOwner}))
 						MutableHashMap.set(connections, connection, {id, socket})
 						return [
 							Option.some(id),
@@ -257,6 +267,8 @@ export class Presence extends Context.Service<
 									return {...scene, guests: {...scene.guests, [key]: {id: leaving, tabs: Number.decrement(guest.tabs)}}}
 								}
 								MutableHashSet.remove(silent, leaving)
+								MutableRef.update(log, VisitLog.leave(leaving))
+								Queue.offerUnsafe(visitChanges, undefined)
 								const visitors = Array.filter(scene.visitors, Predicate.not(Visitor.withId(leaving)))
 								return {guests: Record.remove(scene.guests, key), visitors}
 							})
@@ -277,6 +289,7 @@ export class Presence extends Context.Service<
 				return Stream.succeed(initial).pipe(Stream.concat(changes), Stream.buffer({capacity: 1, strategy: 'sliding'}))
 			})
 			return Presence.of({
+				changes: Stream.fromQueue(visitChanges),
 				join: (payload, connection, sessions) =>
 					Stream.suspend(() => {
 						// Gateway can change the label or the room key, but it doesn't start a new visit.
@@ -313,6 +326,7 @@ export class Presence extends Context.Service<
 							Array.replace(scene.visitors, index, Visitor.moved(visitor, payload))
 						)
 						if (Predicate.isUndefined(visitors)) return Option.none()
+						if (joined.socket.verified) MutableRef.update(log, VisitLog.human(id))
 						if (joined.socket.verified && !MutableHashSet.has(silent, id)) {
 							MutableHashSet.add(silent, id)
 							Queue.offerUnsafe(visits, undefined)
@@ -320,6 +334,20 @@ export class Presence extends Context.Service<
 						return Option.some({...scene, visitors})
 					})
 				}),
+				// Each tab reports what its visit read at most every five seconds; the room keeps it only while the visit lasts.
+				report: Effect.fn('Presence.report', {sampled: false})(function* (payload, connection) {
+					const joined = Option.getOrUndefined(MutableHashMap.get(connections, connection))
+					if (Predicate.isUndefined(joined)) return yield* PresenceError.make({message: 'Join the room first'})
+					const next = Option.getOrUndefined(
+						VisitLog.report(MutableRef.get(log), joined.id, payload, yield* DateTime.now, joined.socket)
+					)
+					if (Predicate.isUndefined(next)) {
+						return yield* PresenceError.make({message: 'Visit reports are arriving too fast'})
+					}
+					MutableRef.set(log, next)
+					Queue.offerUnsafe(visitChanges, undefined)
+				}),
+				seen: Effect.map(DateTime.now, now => VisitLog.told(MutableRef.updateAndGet(log, VisitLog.settle(now)))),
 				visits: Stream.fromQueue(visits)
 			})
 		})

@@ -8,7 +8,6 @@ import {
 	Option,
 	Predicate,
 	Record,
-	Redacted,
 	Schema,
 	Stream,
 	String,
@@ -23,9 +22,7 @@ import {Route} from 'effect/ui'
 import {keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
-import type {ApnsToken} from '@deslop/runtime/shared/apns'
 import {AuthError} from '@deslop/runtime/shared/auth'
-import {bundleIds} from '@deslop/runtime/shared/bundle-id'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -38,7 +35,6 @@ import {historyApp} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {AppHour, HistoryQuery, MachineHistory} from '#metrics/contract.ts'
 import {appHistoryFrames, machineHistoryFrames, processDaysFrames} from '#metrics/shared.ts'
-import {AlertDevice} from '#push/contract.ts'
 
 export type DeployReadFailure = typeof DeployReadFailure.Type
 export const DeployReadFailure = Schema.Union([
@@ -208,16 +204,6 @@ const makeReads = Effect.fnUntraced(function* () {
 				Stream.unwrap(Client.useSync(call => call('metrics.processDays', AppRequest.make({id}))))
 			)
 			return shell.stream(Client.runtime, get => keepValueThroughOutages(get, frames, reconnectOnDrop))
-		}),
-		registerToken: Effect.fnUntraced(function* (token: ApnsToken, generation: number) {
-			const context = yield* AtomRegistry.getResult(registry, Client.runtime)
-			if (!Option.contains(registry.get(signedInAtom), generation)) return
-			yield* Client.pipe(
-				Effect.flatMap(call =>
-					call('push.register', AlertDevice.make({bundle: bundleIds('deploy').release, token: Redacted.make(token)}))
-				),
-				Effect.provideContext(context)
-			)
 		}),
 		savedSignOut: () => registry.get(saved.signOut),
 		signedInAtom,

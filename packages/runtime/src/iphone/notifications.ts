@@ -9,11 +9,11 @@ import {observePushTokens} from '#client/push.ts'
 import {ApnsError} from '#shared/apns.ts'
 import {outageUnlessRefused} from '#shared/auth.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
-import {NOTIFICATIONS_PATH, NotificationToken} from '#shared/notifications.ts'
+import {NOTIFICATION_ACTIONS_PATH, NOTIFICATIONS_PATH, NotificationToken} from '#shared/notifications.ts'
 
 declare type DeviceModule = {
 	addListener: (event: 'token', listener: (event: {value: string}) => void) => {remove: () => void}
-	register: (quiet: boolean) => PromiseLike<void>
+	register: (quiet: boolean, actions: string) => PromiseLike<void>
 }
 
 export const activation = Stream.callback<void>(queue =>
@@ -50,7 +50,7 @@ export function registerNotifications<E>(
 				Effect.tryPromise({
 					catch: cause =>
 						ApnsError.make({cause: Option.some(cause), message: 'Notification permission could not be requested'}),
-					try: () => device.register(options.quiet === true)
+					try: () => device.register(options.quiet === true, `${origin}${NOTIFICATION_ACTIONS_PATH}`)
 				}),
 				{log: 'Warn', message: 'Notification permission could not be requested'}
 			)

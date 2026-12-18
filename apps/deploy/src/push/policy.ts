@@ -2,176 +2,229 @@ import {
 	Array,
 	DateTime,
 	Duration,
-	Filter,
 	Function,
-	HashSet,
 	Number,
 	Option,
 	Predicate,
 	Record,
+	Result,
 	String,
 	Struct,
 	pipe
 } from 'effect'
 
-import {ItemId} from '#inventory/contract.ts'
-import type {Snapshot} from '#inventory/contract.ts'
-import {workloadName} from '#inventory/shared.ts'
-import type {Disk, Point} from '#metrics/contract.ts'
+import {capacityFigure, figureText, percentOf, spanOf, timesOf, windowOf} from '@deslop/components/format'
+import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
 
-// Failed is systemd's unexpected exit. A requested stop becomes inactive, and a recovering service is activating or running.
-export function persistentStops(snapshot: Snapshot) {
-	return Array.flatMap(snapshot.items, item => {
-		if (item.kind !== 'service' || item.running || item.health !== 'error' || Option.contains(item.scheduled, true)) {
-			return []
-		}
-		const source = Option.contains(item.scope, 'system') ? 'System services' : 'User services'
-		if (!Array.some(snapshot.sources, row => row.name === source && Option.isNone(row.error))) return []
-		const at = pipe(item.failure, Option.flatMap(Struct.get('at')), Option.getOrUndefined)
-		if (Predicate.isUndefined(at) || pipe(at, DateTime.add({minutes: 5}), DateTime.isGreaterThan(snapshot.time))) {
-			return []
-		}
-		return [{id: item.id, name: workloadName(item), stoppedAt: at}]
-	})
+import type {AppId, InventoryItem, ItemId} from '#inventory/contract.ts'
+import {itemOwner, workloadName} from '#inventory/shared.ts'
+import type {Disk} from '#metrics/contract.ts'
+
+// A crash loop: three starts within ten minutes. It holds until thirty minutes pass without a start.
+export const LOOP = {starts: 3, steady: Duration.minutes(30), window: Duration.minutes(10)} as const
+// RAM above this share for this long, or a disk that fills within a day, is the machine running out.
+export const PRESSURE = {disk: Duration.hours(24), ram: 90, sustained: Duration.minutes(10)} as const
+// A disk outlook needs at least an hour of growth, and reads no more than a day back.
+const GROWTH = {least: Duration.hours(1), most: Duration.hours(24)} as const
+
+// How many of the sorted starts up to and including this one fall in the ten minutes before it.
+function restartsAt(sorted: readonly DateTime.Utc[], index: number) {
+	const at = sorted[index]
+	if (Predicate.isUndefined(at)) return 0
+	const since = DateTime.subtractDuration(at, LOOP.window)
+	return pipe(sorted, Array.take(Number.increment(index)), Array.filter(DateTime.isGreaterThan(since)), Array.length)
 }
 
-export type Observation = {
-	readonly at: DateTime.Utc
-	readonly detail: string
-	readonly item: ItemId
-	readonly key: string
-	readonly recovered: boolean
-	readonly since: DateTime.Utc
+// The newest crash loop in an app's starts of the last hour, and whether it has been steady since.
+export function crashLoop(starts: readonly DateTime.Utc[], now: DateTime.Utc) {
+	const sorted = Array.sort(starts, DateTime.Order)
+	return pipe(
+		sorted,
+		Array.filterMap((_, index) =>
+			pipe(
+				restartsAt(sorted, index),
+				Option.liftPredicate(count => count >= LOOP.starts),
+				Result.fromOption(Function.constVoid)
+			)
+		),
+		Array.last,
+		Option.map(restarts => ({
+			restarts,
+			steady: pipe(
+				sorted,
+				Array.last,
+				Option.exists(last => pipe(last, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(LOOP.steady)))
+			)
+		}))
+	)
 }
 
-function pressure(name: string, value: number, high: number, low: number, time: DateTime.Utc) {
-	if (value < high && value > low) return []
-	return [
-		{
-			at: time,
-			detail: `${name} ${Number.round(value, 0)}%`,
-			item: ItemId.make('machine'),
-			key: `resource:${name}`,
-			recovered: value <= low,
-			since: time
-		}
-	] satisfies Observation[]
-}
-
-// A missing reading interrupts the threshold window and says nothing about recovery.
-export function observations(
-	previous: readonly Observation[],
-	snapshot: Snapshot,
-	resources: {
-		readonly disks: readonly Disk[]
-		readonly point: Option.Option<{cpu: Point['cpu']; memoryTotal: number; memoryUsed: number; time: DateTime.Utc}>
-	}
+// Since when RAM has stayed above its limit, carried from the last reading; a reading at or below it, or none, ends the run.
+export function ramSince(
+	previous: Option.Option<DateTime.Utc>,
+	point: Option.Option<{at: DateTime.Utc; share: number}>
 ) {
-	const current: readonly Observation[] = [
-		...Array.map(persistentStops(snapshot), stop => ({
-			at: snapshot.time,
-			detail: `${stop.name} down`,
-			item: stop.id,
-			key: stop.id,
-			recovered: false,
-			since: stop.stoppedAt
-		})),
-		...Array.flatMap(snapshot.items, service => {
-			if (
-				service.kind !== 'service' ||
-				!service.active ||
-				!service.running ||
-				service.health !== 'quiet' ||
-				Option.contains(service.scheduled, true)
-			) {
-				return []
-			}
-			const source = Option.contains(service.scope, 'system') ? 'System services' : 'User services'
-			if (!Array.some(snapshot.sources, row => row.name === source && Option.isNone(row.error))) return []
-			return [
-				{
-					at: snapshot.time,
-					detail: `${workloadName(service)} running`,
-					item: service.id,
-					key: service.id,
-					recovered: true,
-					since: snapshot.time
-				}
-			]
-		}),
-		...Array.flatMap(Option.toArray(resources.point), point => [
-			...Array.flatMap(Option.toArray(point.cpu), cpu => pressure('CPU', cpu, 90, 75, point.time)),
-			...(point.memoryTotal <= 0
-				? []
-				: pressure('RAM', (point.memoryUsed * 100) / point.memoryTotal, 90, 80, point.time)),
-			...Array.flatMap(resources.disks, disk =>
-				disk.total <= 0 ? [] : pressure(`Disk ${disk.mount}`, (disk.used * 100) / disk.total, 95, 90, point.time)
-			)
-		])
-	]
-	const last = Record.fromIterableBy(previous, Struct.get('key'))
-	return Array.map(current, reading => {
-		const before = last[reading.key]
-		if (
-			Predicate.isUndefined(before) ||
-			before.recovered !== reading.recovered ||
-			(reading.item !== 'machine' && !reading.recovered)
-		) {
-			return reading
-		}
-		return before.at.pipe(DateTime.distance(reading.at), Duration.toSeconds, Number.between({maximum: 45, minimum: 0}))
-			? {...reading, since: before.since}
-			: reading
-	})
+	return pipe(
+		point,
+		Option.filter(reading => reading.share > PRESSURE.ram),
+		Option.map(reading => Option.getOrElse(previous, () => reading.at))
+	)
 }
 
-// A requested stop or reset never sends a recovery, so a complete read of it closes the alert silently and rearms it.
-export function settled(snapshot: Snapshot, open: readonly string[]) {
-	return Array.filter(open, key =>
-		pipe(
-			Array.findFirst(['user', 'system'] as const, scope => String.startsWith(key, `${scope}:`)),
-			Option.map(scope => (scope === 'system' ? 'System services' : 'User services')),
-			Option.filter(name => Array.some(snapshot.sources, row => row.name === name && Option.isNone(row.error))),
-			Option.map(() => Array.findFirst(snapshot.items, item => item.kind === 'service' && item.id === key)),
-			Option.exists(
-				Option.match({onNone: Function.constTrue, onSome: item => !item.running && item.health !== 'error'})
-			)
+export type Usage = {readonly at: DateTime.Utc; readonly used: number}
+
+// When the disks fill at the pace they grew over the last day, if that is within a day; from at least an hour of readings.
+export function diskOutlook(history: readonly Usage[], disks: readonly Disk[], now: DateTime.Utc) {
+	const total = pipe(disks, Array.map(Struct.get('total')), Number.sumAll)
+	const used = pipe(disks, Array.map(Struct.get('used')), Number.sumAll)
+	return pipe(
+		history,
+		Array.findFirst(reading =>
+			DateTime.isGreaterThanOrEqualTo(reading.at, DateTime.subtractDuration(now, GROWTH.most))
+		),
+		Option.filter(
+			oldest => total > 0 && pipe(oldest.at, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(GROWTH.least))
+		),
+		Option.flatMap(oldest => {
+			const grew = used - oldest.used
+			const rate = grew / pipe(oldest.at, DateTime.distance(now), Duration.toMillis)
+			const left = Duration.millis((total - used) / rate)
+			return rate > 0 && Duration.isLessThanOrEqualTo(left, PRESSURE.disk)
+				? Option.some({grew, left, share: (used * 100) / total})
+				: Option.none()
+		})
+	)
+}
+
+// Keeps a reading every five minutes for a day, so a restart forgets the growth and a new outlook waits an hour.
+export function keepUsage(history: readonly Usage[], reading: Usage) {
+	const fresh = Array.filter(history, kept =>
+		DateTime.isGreaterThanOrEqualTo(kept.at, DateTime.subtractDuration(reading.at, GROWTH.most))
+	)
+	return pipe(
+		fresh,
+		Array.last,
+		Option.exists(last => pipe(last.at, DateTime.distance(reading.at), Duration.isLessThan(Duration.minutes(5))))
+	)
+		? fresh
+		: Array.append(fresh, reading)
+}
+
+// Scope names a Deslop app by its unit, `deslop-<app>.service`.
+function scopeSource(item: InventoryItem) {
+	if (item.kind !== 'service') return Option.none<string>()
+	return pipe(
+		Option.getOrElse(item.unit, () => item.name),
+		String.match(/^deslop-(?<app>[a-z0-9-]+)\.service$/u),
+		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['app']))
+	)
+}
+
+// Each app in a crash loop, named as its row is, with why it last stopped.
+export function crashesOf(
+	starts: readonly {readonly at: readonly DateTime.Utc[]; readonly id: AppId}[],
+	items: readonly InventoryItem[],
+	now: DateTime.Utc
+) {
+	const owners = Record.fromIterableBy(items, itemOwner)
+	return Array.filterMap(starts, app =>
+		Option.all({item: Option.fromUndefinedOr(owners[app.id]), loop: crashLoop(app.at, now)}).pipe(
+			Option.map(found => ({
+				item: found.item.id,
+				name: workloadName(found.item),
+				reason: Option.map(found.item.failure, Struct.get('reason')),
+				restarts: found.loop.restarts,
+				source: scopeSource(found.item),
+				steady: found.loop.steady
+			})),
+			Result.fromOption(Function.constVoid)
 		)
 	)
 }
 
-// Only a device that received the opening alert can receive a quiet recovery.
-export function changes(readings: readonly Observation[], open: readonly string[]) {
-	const received = HashSet.fromIterable(open)
-	return Array.filter(
-		readings,
-		reading =>
-			HashSet.has(received, reading.key) === reading.recovered &&
-			Duration.toMinutes(DateTime.distance(reading.since, reading.at)) >= (reading.recovered ? 2 : 5)
-	)
+export type Crash = {
+	readonly item: ItemId
+	readonly name: string
+	readonly reason: Option.Option<string>
+	readonly restarts: number
+	// Scope's name for the app, whose logs `Open in Scope` shows.
+	readonly source: Option.Option<string>
+	readonly steady: boolean
 }
 
-export function notification(events: Array.NonEmptyReadonlyArray<Observation>) {
-	const [problems, recoveries] = Array.partition(
-		events,
-		Filter.fromPredicate(event => !event.recovered)
+function gigabytes(bytes: number) {
+	return figureText(capacityFigure(bytes / 1e9))
+}
+
+// The notices Deploy owes now: one per crashing app, replaced by a passive all-clear once it is steady, and one per resource running out, at most daily.
+export function deployNotices(state: {
+	readonly crashes: readonly Crash[]
+	readonly disk: Option.Option<{readonly grew: number; readonly left: Duration.Duration; readonly share: number}>
+	readonly ram: Option.Option<{readonly share: number; readonly total: number}>
+	readonly ramShare: Option.Option<number>
+}) {
+	const machine = state.ramShare.pipe(
+		Option.map(share => `Machine RAM ${percentOf(share)}.`),
+		Option.getOrElse(Function.constant(''))
 	)
-	const ordered = [...problems, ...recoveries]
-	const extra = ordered.length - 4
-	const lines = pipe(
-		ordered,
-		Array.take(4),
-		Array.map(event => `${event.recovered ? 'Recovered · ' : ''}${String.slice(event.detail, 0, 72)}`)
-	)
-	return {
-		aps: {
-			alert: {
-				body: Array.join(extra > 0 ? [...lines, `+${extra} more`] : lines, '\n'),
-				title: Array.isArrayEmpty(problems) ? 'Recovered' : 'Sustained for 5 minutes'
-			},
-			...(Array.isArrayEmpty(problems) ? {} : {sound: 'default'}),
-			'thread-id': 'deploy'
-		},
-		body: {item: problems[0]?.item ?? events[0].item}
-	}
+	return [
+		...Array.map(state.crashes, crash => {
+			const id = NoticeId.make(`crash:${crash.item}`)
+			const path = Option.some(`/?app=${encodeURIComponent(crash.item)}`)
+			if (crash.steady) {
+				return Notice.make({
+					audience: 'members',
+					body: `No restart for ${spanOf(LOOP.steady)}.`,
+					id,
+					level: 'passive',
+					path,
+					replaces: true,
+					thread: 'crashes',
+					title: `${crash.name} is stable again`
+				})
+			}
+			const exit = Option.match(crash.reason, {
+				onNone: Function.constant(''),
+				onSome: reason => ` · last exit: ${reason}`
+			})
+			return Notice.make({
+				actions: Option.some('crash'),
+				audience: 'members',
+				body: String.trim(`Restarted ${timesOf(crash.restarts)} in ${spanOf(LOOP.window)}${exit}. ${machine}`),
+				id,
+				level: 'time-sensitive',
+				// Scope's iPhone app, at the app's logs of the last hour.
+				link: Option.map(crash.source, source => `scope:///?source=${encodeURIComponent(source)}&view=logs&range=1h`),
+				path,
+				thread: 'crashes',
+				title: `${crash.name} keeps crashing`
+			})
+		}),
+		...Option.toArray(
+			Option.map(state.ram, ram =>
+				Notice.make({
+					audience: 'members',
+					body: `${percentOf(ram.share)} of ${gigabytes(ram.total)} in use for ${spanOf(PRESSURE.sustained)}.`,
+					id: NoticeId.make('machine:ram'),
+					path: Option.some('/?page=machine'),
+					reopen: Option.some(Duration.days(1)),
+					thread: 'machine',
+					title: `RAM above ${percentOf(PRESSURE.ram)}`
+				})
+			)
+		),
+		...Option.toArray(
+			Option.map(state.disk, disk =>
+				Notice.make({
+					audience: 'members',
+					body: `${percentOf(disk.share)} used · grew ${gigabytes(disk.grew)} today`,
+					id: NoticeId.make('machine:disk'),
+					path: Option.some('/?page=machine'),
+					reopen: Option.some(Duration.days(1)),
+					thread: 'machine',
+					title: `Disk full in about ${windowOf(Duration.max(disk.left, Duration.hours(1)))}`
+				})
+			)
+		)
+	]
 }
