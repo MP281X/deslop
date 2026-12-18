@@ -28,7 +28,7 @@ import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {liveRead} from '@deslop/runtime/shared/live-read'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
-import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
+import {DurationFromFiniteMillis, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import {
 	AppName,
@@ -224,7 +224,10 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			Result: Schema.Struct({
 				...OperationKey.fields,
 				...Struct.pick(OperationTrace.fields, ['id', 'duration', 'start']),
-				...traceDetailFields
+				...traceDetailFields,
+				slowest: Schema.OptionFromNullOr(
+					Schema.fromJsonString(Schema.Struct({durationMs: DurationFromFiniteMillis, name: Schema.String}))
+				)
 			}),
 			execute: query => sql`
 				WITH ${sample(query)}, picked AS MATERIALIZED (
@@ -246,7 +249,16 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					) AS place FROM candidates
 				)
 				SELECT kept.app, kept.runtime, kept.name, lower(hex(traces.traceId)) AS id, kept.start, kept.duration,
-					traces.label, broken.name AS broken, broken.error, broken.exception
+					traces.label, broken.name AS broken, broken.error, broken.exception,
+					-- Where the run spent its time: the span whose length less its children's is longest, the root left out.
+					(SELECT json_object('name', own.name, 'durationMs', own.ms) FROM (
+						SELECT span.name, max(0, coalesce(span.duration, 0) - coalesce((
+							SELECT sum(coalesce(child.duration, 0)) FROM spans AS child
+							WHERE child.trace = span.trace AND child.parent = span.span
+						), 0)) AS ms
+						FROM spans AS span WHERE span.trace = traces.id AND span.span IS NOT traces.root
+						ORDER BY ms DESC LIMIT 1
+					) AS own) AS slowest
 				FROM kept CROSS JOIN traces ON traces.id = kept.arrival
 				LEFT JOIN spans AS broken ON broken.trace = traces.id AND broken.span = traces.broken
 				WHERE kept.place <= 20
@@ -319,6 +331,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 						failure: Option.all({error: Option.some(diagnosis(row)), span: row.broken}),
 						id: row.id,
 						label: row.label,
+						slowest: row.slowest,
 						start: row.start
 					})
 				})

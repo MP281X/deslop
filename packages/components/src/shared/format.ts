@@ -44,8 +44,10 @@ const DATE_KINDS = {
 // The kinds that write a month short, which reads as its first three letters.
 const SHORT_MONTHS: readonly DateKind[] = ['day', 'dayWithYear', 'month', 'weekday']
 const dateFormats = MutableHashMap.empty<readonly [string, DateKind], Intl.DateTimeFormat>()
-// This device's zone, read again once every so many dates: reading it builds an Intl format, which costs more than the date it writes, and a list writes hundreds. A zone changed by travel shows within a redraw.
-const localZone = MutableRef.make({uses: 0, zone: ''})
+// This device's zone, read at most once a frame: reading it builds an Intl format, which costs more than the date it writes, and a redraw writes hundreds. A zone changed by travel shows on the next redraw.
+const localZone = MutableRef.make({at: -Infinity, zone: ''})
+// How long a zone read stands: one frame, so one redraw reads it once.
+const ZONE_FRAME_MS = 16
 
 export type ClockUnit = typeof ClockUnit.Type
 export const ClockUnit = Schema.Literals(['millisecond', 'minute', 'second'])
@@ -118,13 +120,11 @@ function dateFormat(at: DateTime.DateTime, kind: DateKind) {
 		Option.liftPredicate(DateTime.isZoned),
 		Option.match({
 			onNone: () => {
+				const now = performance.now()
 				const known = MutableRef.get(localZone)
-				if (known.uses > 0) {
-					MutableRef.set(localZone, {uses: Number.decrement(known.uses), zone: known.zone})
-					return known.zone
-				}
+				if (now - known.at < ZONE_FRAME_MS) return known.zone
 				const local = DateTime.zoneToString(DateTime.zoneMakeLocal())
-				MutableRef.set(localZone, {uses: 256, zone: local})
+				MutableRef.set(localZone, {at: now, zone: local})
 				return local
 			},
 			onSome: zoned => DateTime.zoneToString(zoned.zone)

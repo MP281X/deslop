@@ -3,9 +3,9 @@ import {Array, Function, MutableHashMap, Option, Predicate, Queue, Schema, Strea
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {rowAfter} from './focus.ts'
+import {focusStop, rowAfter} from './focus.ts'
 import {watch} from './layout.ts'
-import {ROW_OPEN} from './menu.ts'
+import {DESTRUCTIVE, ROW_OPEN} from './menu.ts'
 
 import {reportDetailPane} from '#src/shared/panes.ts'
 
@@ -92,27 +92,6 @@ function fallback(pane: HTMLElement) {
 	)
 }
 
-function focusStop(target: HTMLElement) {
-	// A button disabled while an answer lands, such as the next request's Approve, takes focus once it is enabled again, unless the user has moved on.
-	if (target instanceof HTMLButtonElement && target.disabled) {
-		const enabled = new MutationObserver(() => {
-			if (!target.isConnected) return enabled.disconnect()
-			if (target.disabled) return
-			enabled.disconnect()
-			if (
-				Predicate.isNull(target.ownerDocument.activeElement) ||
-				target.ownerDocument.activeElement === target.ownerDocument.body
-			) {
-				focusStop(target)
-			}
-		})
-		enabled.observe(target, {attributeFilter: ['disabled']})
-		return
-	}
-	target.focus({preventScroll: true})
-	target.scrollIntoView({block: 'nearest', inline: 'nearest'})
-}
-
 // Both keyed columns stay mounted. Restore only the pane that CSS just revealed.
 export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: unknown) =>
 	watch<never>(() => {
@@ -165,7 +144,10 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 		// Returning to a list or the same pane restores its link. A fold can leave it off screen.
 		function focusPane(pane: HTMLElement) {
 			const prior = pane === state.pane || pane.getAttribute('data-pane') === 'list' ? focused.get(pane) : undefined
-			Option.map(Option.fromNullishOr(prior?.isConnected === true ? prior : fallback(pane)), focusStop)
+			Option.map(
+				Option.fromNullishOr(prior?.isConnected === true && !prior.matches(DESTRUCTIVE) ? prior : fallback(pane)),
+				focusStop
+			)
 		}
 		function restore(options: {next?: () => Option.Option<HTMLElement>; removed?: HTMLElement} = {}) {
 			cancelAnimationFrame(state.frame)

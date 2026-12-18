@@ -254,7 +254,7 @@ export class SavedScope extends Schema.Class<SavedScope, {readonly brand: unique
 										Array.filter(trace => HashSet.has(telling, trace)),
 										Array.map(trace =>
 											OperationTrace.make({
-												...Struct.pick(trace, ['duration', 'id', 'start']),
+												...Struct.pick(trace, ['duration', 'id', 'slowest', 'start']),
 												failure: Option.map(trace.failure, failure => ({error: Option.none(), span: failure.span})),
 												label: Option.none()
 											})

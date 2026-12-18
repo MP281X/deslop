@@ -1,7 +1,8 @@
-import {Array, Duration, Number, Option, Order, Record, Schema, String, Struct, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Order, Record, Schema, String, Struct, Tuple, pipe} from 'effect'
 
 import {APP_TITLES} from '@deslop/components/apps'
-import {countFormat, durationOf} from '@deslop/components/format'
+import {HEADROOM, bars} from '@deslop/components/board'
+import {countFormat, durationOf, windowOf} from '@deslop/components/format'
 import {appMarks} from '@deslop/components/marks'
 import type {SymbolName} from '@deslop/components/model'
 import {sections} from '@deslop/components/sections'
@@ -65,13 +66,18 @@ function topOf(rows: readonly {readonly samples: ReturnType<typeof samplesOf>}[]
 
 // One pixel distinguishes a quick run from an empty slot. Only measured excess gets a cap.
 function historyOf(name: string, state: AppState, samples: ReturnType<typeof samplesOf>, top: number) {
-	const bars = Array.map(samples, sample => {
+	const shown = Array.map(samples, sample => {
 		const total = Number.max(1 / 42, sample.duration / top)
 		const excess = sample.excess > 0 ? total * (sample.excess / sample.duration) : 0
 		return {at: sample.at, base: total - excess, excess} satisfies HistoryBar
 	})
-	const spikes = state !== 'slow' && Array.some(bars, bar => bar.excess > 0)
-	return {bars, label: `${name}, ${STATE_INFO[state].label}${spikes ? ', above usual duration' : ''}`, name, state}
+	const spikes = state !== 'slow' && Array.some(shown, bar => bar.excess > 0)
+	return {
+		bars: shown,
+		label: `${name}, ${STATE_INFO[state].label}${spikes ? ', above usual duration' : ''}`,
+		name,
+		state
+	}
 }
 
 // The longest operation in a slot supplies both parts of the bar. Never transfer a shorter operation's excess onto it.
@@ -205,5 +211,69 @@ export function figuresLine(figures: Figures) {
 			`${countFormat.format(figures.runs)} ${FIGURE_WORDS.runs}`
 		],
 		' · '
+	)
+}
+
+// A route's p95 in each slot of the range against its usual, every bar against the slowest or the usual, whichever is higher: the part up to its usual in the progress ink, the part over it in the warning ink. None while the history holds no run of it.
+export function routeChart(
+	history: Option.Option<History>,
+	route: {readonly app: AppName; readonly name: string; readonly runtime: string},
+	palette: {readonly progress: string; readonly warning: string}
+) {
+	return Option.flatMap(history, found =>
+		pipe(
+			Array.findFirst(found.apps, app => app.name === route.app),
+			Option.flatMap(app =>
+				Array.findFirst(
+					app.operations,
+					operation => operation.name === route.name && operation.runtime === route.runtime
+				)
+			),
+			Option.map(operation => ({
+				byAt: pipe(
+					operation.slots,
+					Array.filter(slot => slot.runs > 0),
+					Record.fromIterableWith(slot => Tuple.make(String.String(slot.at), Duration.toMillis(slot.durationMs)))
+				),
+				operation
+			})),
+			Option.filter(ran => !Record.isEmptyRecord(ran.byAt)),
+			Option.map(ran => {
+				const usual = Option.map(ran.operation.usualMs, Duration.toMillis)
+				const points = Array.makeBy(SLOTS, index => Record.get(ran.byAt, String.String(found.first + index)))
+				const scale =
+					Array.reduce(
+						Array.getSomes(points),
+						Number.max(1, Option.getOrElse(usual, Function.constant(0))),
+						Number.max
+					) * HEADROOM
+				return {
+					axis: {first: found.first, moments: points, slot: found.slot},
+					bars: Array.flatMap(points, (point, index) =>
+						Option.match(point, {
+							onNone: Array.empty,
+							onSome: ms => {
+								const within = Option.match(usual, {onNone: () => ms, onSome: high => Number.min(ms, high)})
+								return bars(
+									index,
+									[
+										{color: palette.progress, value: within},
+										{color: palette.warning, value: ms - within}
+									],
+									scale
+								)
+							}
+						})
+					),
+					caption: Array.join(
+						[
+							`${FIGURE_WORDS.p95} per ${windowOf(Duration.millis(found.slot))}`,
+							...Option.toArray(Option.map(ran.operation.usualMs, ms => `usually ${durationOf(ms)}`))
+						],
+						' · '
+					)
+				}
+			})
+		)
 	)
 }

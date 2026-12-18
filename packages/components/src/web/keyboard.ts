@@ -266,14 +266,28 @@ function rowOf(element: Element) {
 
 // Fold the open row, else back out of the open item or a reader, returning focus to its row: Escape's and ←'s second meaning.
 function back() {
-	// The open row holding focus folds first, then focus stands on its link. A row open elsewhere stays open: Escape away from it means back.
-	const folded = pipe(
-		Option.fromNullishOr(document.activeElement),
-		Option.filter(focused => focused !== document.body),
-		Option.flatMap(rowOf),
-		Option.flatMap(item => first(item, 'button[aria-expanded="true"]')),
-		Option.filter(button => button.checkVisibility()),
-		Option.map(button => {
+	// The open row holding focus folds first, then focus stands on its link. A row open elsewhere stays open: Escape away from it means back. With focus on the page, as Safari leaves it after a click, the list's one open row folds.
+
+	const folded = Option.map(
+		Predicate.isNull(document.activeElement) || document.activeElement === document.body
+			? pipe(
+					first(document, LIST),
+					Option.map(list =>
+						Array.filter(
+							elements(list, '[role="listitem"] button[aria-expanded="true"]'),
+							button => button.checkVisibility() && Predicate.isNull(button.closest('[data-verdict]'))
+						)
+					),
+					Option.filter(open => open.length === 1),
+					Option.flatMap(Array.head)
+				)
+			: pipe(
+					Option.fromNullishOr(document.activeElement),
+					Option.flatMap(rowOf),
+					Option.flatMap(item => first(item, 'button[aria-expanded="true"]')),
+					Option.filter(button => button.checkVisibility())
+				),
+		button => {
 			const item = rowOf(button)
 			button.click()
 			requestAnimationFrame(() => {
@@ -285,7 +299,7 @@ function back() {
 					Option.map(target => target.focus({preventScroll: true}))
 				)
 			})
-		})
+		}
 	)
 	if (Option.isSome(folded)) return folded
 	const opened: Option.Option<HTMLElement> = Option.flatMap(first(document, LIST), homeRow)

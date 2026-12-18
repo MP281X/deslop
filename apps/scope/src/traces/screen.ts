@@ -92,13 +92,18 @@ export function runRow(trace: OperationTrace, now: DateTime.Utc, operation: Opti
 	const age = agoOf(trace.start, now)
 	const duration = durationOf(trace.duration)
 	const title = inZone(trace.start, 'second')
-	// What tells this run apart besides when it ran and how long it took: why it failed, else its own label when it differs from the route's name, else its age.
+	// What tells this run apart besides when it ran and how long it took: why it failed, else its own label when it differs from the route's name, then where it spent its time, else its age.
 	const line = Option.match(trace.failure, {
 		onNone: () =>
-			pipe(
-				trace.label,
-				Option.filter(label => !Option.contains(operation, label)),
-				Option.match({onNone: () => age, onSome: label => `${label} · ${age}`})
+			Array.join(
+				[
+					...Option.toArray(Option.filter(trace.label, label => !Option.contains(operation, label))),
+					Option.match(trace.slowest, {
+						onNone: () => age,
+						onSome: span => `slowest ${span.name} ${durationOf(span.durationMs)}`
+					})
+				],
+				' · '
 			),
 		onSome: failure => `${state.label} · ${causeOf(failure)}`
 	})
@@ -151,6 +156,7 @@ export function foundRuns(rows: readonly TraceRow[], now: DateTime.Utc) {
 				),
 				id: row.id,
 				label: Option.some(row.operation),
+				slowest: Option.none(),
 				start: row.at
 			}),
 			now,

@@ -40,6 +40,7 @@ function run(index: number, ms: number, failed: Option.Option<string> = Option.n
 		failure: Option.map(failed, span => ({error: Option.some('Timeout'), span})),
 		id: traceId(index),
 		label: Option.none(),
+		slowest: Option.none(),
 		start: DateTime.add(NOON, {minutes: index})
 	})
 }

@@ -33,7 +33,7 @@ import {
 } from '#reads'
 
 import {subscriptionsOf} from '#activity/screen.ts'
-import {SECTIONS, Section} from '#activity/shared.ts'
+import {SECTIONS, Section, routeChart} from '#activity/shared.ts'
 import {
 	appRowsOf,
 	defaultSearch,
@@ -245,6 +245,9 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				route: model.route,
 				routeDetail: Option.map(Option.all({operation: traced.selected.activeOperation, row: activeRow}), found => ({
 					...routeHeading(found.row, found.operation.operation),
+					// Its p95 in each slot of the range against its usual, in a surface's own inks.
+					chart: (palette: {readonly progress: string; readonly warning: string}) =>
+						routeChart(AsyncResult.value(model.history), found.row.key, palette),
 					row: found.row,
 					runs: runsOf(found.operation.operation.traces, p.props.now, model.route.search.operation)
 				})),
