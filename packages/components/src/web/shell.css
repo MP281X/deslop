@@ -245,6 +245,14 @@
 	}
 }
 
+/* A list alone on a very wide screen keeps to a readable width, so a row's answer, such as Approve, never sits a screen away from its name; past its hairline the surface stays bare. */
+@media (width >= 1800px) {
+	.ui-shell:not([data-open], [data-beside]) > [data-pane='list'] {
+		max-width: calc(var(--list) * 3);
+		border-right: 1px solid var(--line);
+	}
+}
+
 /* A read that failed again since the column drew, such as a lost connection: a warning in its bar, its words giving way to the title and controls down to the mark, which opens why. */
 .ui-head-notice {
 	display: flex;
