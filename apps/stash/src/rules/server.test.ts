@@ -2,7 +2,7 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, FileSystem, Layer, Number, Option, Ref, Stream} from 'effect'
+import {Array, Effect, FileSystem, Function, Layer, Number, Option, Ref, String, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
@@ -64,14 +64,17 @@ const read = Effect.fnUntraced(function* (id: NoteId) {
 	yield* (yield* Pages).touched
 })
 
-// The page once the pass after the last signal has written it.
-const pageAt = Effect.fnUntraced(function* (revision: number) {
+// The page as an agent reads it once the pass after the last signal has written what the check expects, or why it has none.
+const pageWhere = Effect.fnUntraced(function* (check: (page: string) => boolean) {
 	for (const _ of Array.range(1, 20)) {
 		yield* TestClock.adjust('1 minute')
-		const page = yield* Effect.flatMap(Stream.runHead((yield* Pages).page(TAG)), Effect.fromOption)
-		if (page.revision >= revision) return page
+		const page = yield* Effect.match((yield* Pages).markdown(TAG), {
+			onFailure: Struct.get('message'),
+			onSuccess: Function.identity
+		})
+		if (check(page)) return page
 	}
-	return yield* Effect.die(`The page never reached revision ${revision}`)
+	return yield* Effect.die('The page never reached the expected rules')
 })
 
 it.layer(fixture)(test =>
@@ -79,25 +82,19 @@ it.layer(fixture)(test =>
 		'keeps a revision that only moved a heading or cited another note, and hides deleted notes and dead tags',
 		Effect.fnUntraced(function* () {
 			yield* read(FIRST)
-			assert.deepStrictEqual((yield* pageAt(1)).rules, LAID_OUT)
+			yield* pageWhere(String.includes('## Layout\n- Align to a grid'))
 			yield* read(SECOND)
-			assert.deepStrictEqual((yield* pageAt(2)).rules, REGROUPED)
-			const feed = yield* Effect.flatMap(Stream.runHead((yield* Pages).feed), Effect.fromOption)
-			assert.deepStrictEqual(
-				Array.map(feed, change => [change.revision, change.kind, change.heading]),
-				[
-					[2, 'changed', 'Grids'],
-					[1, 'added', 'Layout']
-				]
-			)
+			const regrouped = yield* pageWhere(String.includes('## Grids'))
+			assert.isFalse(String.includes(regrouped, '## Layout'))
+			assert.isTrue(String.includes(regrouped, `[${FIRST}]; Post [${SECOND}]`))
 			yield* (yield* Notes).remove(SECOND)
-			assert.deepStrictEqual((yield* pageAt(2)).rules, [
-				Rule.make({heading: 'Grids', notes: [FIRST], rule: 'Align to a grid'})
-			])
+			const kept = yield* pageWhere(page => !String.includes(page, SECOND))
+			assert.isTrue(String.includes(kept, `- Align to a grid (Post [${FIRST}])`))
 			yield* (yield* Notes).remove(FIRST)
-			const dead = yield* pageAt(0)
-			assert.deepStrictEqual([dead.revision, dead.rules], [0, []])
-			assert.deepStrictEqual(yield* Stream.runHead((yield* Pages).feed), Option.some([]))
+			assert.strictEqual(
+				yield* pageWhere(String.startsWith('No tag')),
+				'No tag has this name; search_notes lists the tags notes carry.'
+			)
 		})
 	)
 )

@@ -2,10 +2,10 @@ import {
 	Array,
 	Cause,
 	DateTime,
+	Duration,
 	Equal,
 	Function,
 	HashSet,
-	Iterable,
 	Number,
 	Option,
 	Order,
@@ -22,7 +22,7 @@ import {RpcClientError} from 'effect/rpc'
 import {Command, UiSchema} from 'effect/ui'
 import type {Component} from 'effect/ui'
 
-import {ageOf, countOf, dayOf, inZone} from '@deslop/components/format'
+import {ageOf, dayOf, inZone} from '@deslop/components/format'
 import {focusTarget} from '@deslop/components/keys'
 import {executableMark} from '@deslop/components/marks'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
@@ -30,12 +30,11 @@ import {blockingFailure, isDropped} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
-import {Action, LoadPicture, Refused, ShareId, StashRoute, problemText, queryOf, sourceTag, tagOf} from '#reads'
+import {Action, LoadPicture, Refused, ShareId, StashRoute, articleOf, problemText, queryOf} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
-import {HomeView} from './shared.ts'
 
-import {NoteId, NoteItem, NotesError, Page, RuleChange, TagItem, TagName} from '#notes/contract.ts'
+import {NoteId, NoteItem, NotesError, TagName} from '#notes/contract.ts'
 import {
 	CaptureOffer,
 	DroppedItem,
@@ -43,6 +42,7 @@ import {
 	coverPath,
 	isYouTube,
 	openTarget,
+	FROM,
 	Query,
 	sourceOf
 } from '#notes/shared.ts'
@@ -63,8 +63,6 @@ export const ReadFailure = Schema.Union([
 ])
 export type ReadNotes = typeof ReadNotes.Type
 export const ReadNotes = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(NoteItem.json)})
-export type ReadTags = typeof ReadTags.Type
-export const ReadTags = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(TagItem)})
 
 // The same revision can be visible in the list and the reader together.
 export type Thumbnail = typeof Thumbnail.Type
@@ -79,7 +77,9 @@ export class Waiting extends Schema.Class<Waiting, {readonly brand: unique symbo
 	settled: Schema.Boolean
 }) {}
 
-// What the home lists: every save, newest first, or every tag over its newest pictures; the toolbar switches between them.
+export type AskedFrom = typeof AskedFrom.Type
+export const AskedFrom = Schema.Literals(['row', 'detail'])
+
 // What the screen keeps: the reads, the search typed, the pictures kept on the device, the saves the share extension could not hand over, the writes in flight, how many writes ended and how the last one did, and what the last failed action said.
 export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- an effect/ui Model, whose evolve updates drop a class prototype
@@ -88,24 +88,24 @@ export const Model = Schema.Struct({
 	article: AsyncResult.Schema({error: ReadFailure, success: Schema.String}),
 	capturing: Schema.Option(NoteId),
 	deleting: Schema.Option(NoteId),
+	// Where Delete was asked, so its question grows out of that place alone: a row's swipe, or the open note's bar.
+	deletingFrom: AskedFrom,
 	// The shares whose delete is in flight, gone from the list until it fails.
 	discarding: Schema.Array(ShareId),
+	// A dropped link Stash already kept: its row says so in place, until the next drop or route.
 	duplicate: Schema.Option(NoteId),
-	// The same note may be cited by several different rules. Only expanded citations read its body.
-	excerpts: Schema.Record(NoteId, Schema.String),
-	expanded: Schema.Record(Schema.String, NoteId),
-	feed: AsyncResult.Schema({error: ReadFailure, success: Schema.Array(RuleChange.json)}),
+	// The note opened last, which the home keeps showing and marking after Back or a search while it is still there.
+	lastOpen: Schema.Option(NoteId),
+	// Whether the home's verdict shows what needs a look under it.
+	lookOpen: Schema.Boolean,
 	notes: ReadNotes,
-	page: AsyncResult.Schema({error: ReadFailure, success: Page}),
 	problem: Schema.OptionFromUndefinedOr(Schema.String),
 	refused: Schema.Array(Refused),
-	returned: Schema.Option(NoteId),
+	// A search typed on a note went back to the list, whose address takes the search once it lands.
+	retyped: Schema.Boolean,
 	route: StashRoute,
-	// The pages of the opened save's tags as last read, so it lists the rules it added.
-	rulePages: Schema.Record(TagName, Page),
 	savedSignOut: Schema.Boolean,
 	search: Schema.Struct({result: ReadNotes, revision: Schema.Int, text: Schema.String}),
-	tags: ReadTags,
 	// The rows' pictures this device keeps, by their picture's key, as local files: the iPhone draws them offline and never sends its session to fetch them while drawing.
 	thumbnails: Schema.Record(Schema.String, Thumbnail),
 	waiting: Schema.Array(Waiting),
@@ -115,8 +115,10 @@ export const Model = Schema.Struct({
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: Model.fields.account},
+	// A tag a search named or a note carries becomes the search's `#tag`.
+	ApplyTag: {tag: TagName},
 	Article: {id: NoteId, result: Model.fields.article},
-	AskDelete: {id: NoteId},
+	AskDelete: {from: AskedFrom, id: NoteId},
 	Back: {},
 	// Escape in the web's search field, or leaving it empty.
 	CloseSearch: {},
@@ -125,41 +127,31 @@ export const Message = UiSchema.TaggedEnum({
 	DismissedProblem: {},
 	DropRead: {input: Schema.OptionFromOptional(DroppedItem), problem: Schema.OptionFromOptional(Schema.String)},
 	Dropped: {offer: CaptureOffer},
-	Excerpt: {id: NoteId, text: Schema.String},
-	Feed: {result: Model.fields.feed},
-	// The app's mark: the saves with nothing open.
+	// The app's mark: the notes with nothing open.
 	Home: {},
 	LoadPicture: {key: Schema.String},
 	Notes: {result: Model.fields.notes},
-	Open: {tag: TagName},
 	OpenArticle: {id: NoteId},
+	// A note's original, opened outside Stash.
+	OpenOriginal: {id: NoteId},
 	// `/` on the web, which shows the search field and moves focus to it.
 	OpenSearch: {},
-	OpenSource: {id: NoteId, tag: TagName},
-	Page: {result: Model.fields.page, tag: Schema.String},
 	Refused: {refused: Schema.Option(Schema.Array(Refused))},
 	RetryPictures: {},
 	Route: {route: StashRoute},
-	RulePage: {result: Model.fields.page, tag: TagName},
 	Run: {action: Action},
 	SavedSignOut: {value: Schema.Boolean},
 	Search: {result: Model.fields.notes, revision: Schema.Int},
 	SearchText: {text: Schema.String},
 	Settled: {action: Action, problem: Schema.OptionFromUndefinedOr(Schema.String), saved: Schema.Option(NoteId)},
-	ShowAs: {view: HomeView},
-	Tags: {result: Model.fields.tags},
 	Thumbnail: {file: Schema.Option(Schema.String), key: Schema.String},
-	ToggleSource: {id: NoteId, key: Schema.String},
+	// The home's verdict opens or closes what needs a look.
+	ToggleLook: {},
 	Wake: {}
 })
 
 // The web's search field, which `/` shows and focuses.
 export const SearchField = focusTarget('StashSearch')
-
-export function viewOf(route: StashRoute): HomeView {
-	if (StashRoute.isAnyOf(['Home'])(route)) return Option.isSome(route.search.view) ? 'tags' : 'saves'
-	return Option.isSome(tagOf(route)) || Option.isSome(sourceTag(route)) ? 'tags' : 'saves'
-}
 
 export function initialModel(route: StashRoute): Model {
 	return {
@@ -167,22 +159,19 @@ export function initialModel(route: StashRoute): Model {
 		article: AsyncResult.initial(),
 		capturing: Option.none(),
 		deleting: Option.none(),
+		deletingFrom: 'row',
 		discarding: [],
 		duplicate: Option.none(),
-		excerpts: {},
-		expanded: {},
-		feed: AsyncResult.initial(),
+		lastOpen: articleOf(route),
+		lookOpen: false,
 		notes: AsyncResult.initial(),
-		page: AsyncResult.initial(),
 		problem: Option.none(),
 		refused: [],
-		returned: Option.none(),
+		retyped: false,
 		route,
-		rulePages: {},
 		savedSignOut: false,
 		// A reload or a link keeps the search its address carries.
 		search: {result: AsyncResult.initial(), revision: 0, text: Option.getOrElse(queryOf(route), Function.constant(''))},
-		tags: AsyncResult.initial(),
 		thumbnails: {},
 		waiting: [],
 		writes: {count: 0, feedback: 'success'}
@@ -237,6 +226,8 @@ export function withoutRemoved(notes: Model['notes'], waiting: readonly Waiting[
 // A write sent: its note's row waits from now, and a deleted note leaves the list at once. A second write on a note already waiting is not sent.
 export function begin(model: Model, action: Action) {
 	const capturing = Action.isAnyOf(['Capture'])(action) ? Option.some(action.id) : model.capturing
+	// A new drop leaves the last one's mark on the note it found.
+	const duplicate = Action.isAnyOf(['Capture'])(action) ? Option.none<NoteId>() : model.duplicate
 	return Option.match(writtenNote(action), {
 		// A share being deleted leaves the list at once, and a second delete of it is not sent; a failed delete brings it back.
 		onNone: () => {
@@ -251,6 +242,7 @@ export function begin(model: Model, action: Action) {
 						...model,
 						capturing,
 						deleting: Option.filter(model.deleting, asked => asked !== id),
+						duplicate,
 						waiting: [
 							...model.waiting,
 							Waiting.make({
@@ -417,6 +409,11 @@ function localDay(at: DateTime.Utc, now: DateTime.Utc) {
 	return dayOf(DateTime.setZone(at, zone), now)
 }
 
+// When a note was saved, as its row's trailing figure: its age within a day, as `now` or `2 h`, else its day, as `13 Dec`.
+function savedFigure(at: DateTime.Utc, now: DateTime.Utc) {
+	return Duration.toHours(DateTime.distance(at, now)) < 24 ? ageOf(at, now) : localDay(at, now)
+}
+
 export function noteRow(note: NoteItem, now: DateTime.Utc) {
 	const link = openTarget(note)
 	const photo = Option.isSome(note.file)
@@ -443,70 +440,36 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		// The day it was saved, as "13 Dec".
 		day,
 		description: note.summary,
+		// Where it is from and its first tag, the facts its row's line holds once it is read, as `example.com · #design`.
+		facts: pipe(
+			[
+				Option.getOrElse(author, () => mark.label),
+				...Option.toArray(Option.map(Array.head(note.tags), tag => `#${tag}`))
+			],
+			Array.filter(String.isNonEmpty),
+			Array.join(' · ')
+		),
+		// When it was saved as its row ends: `now`, `2 h`, or `13 Dec`.
+		figure: savedFigure(note.createdAt, now),
 		id: note.id,
-		line: ageOf(note.createdAt, now),
 		link,
 		mark,
 		picture,
-		// The save's own pictures a list stacks, the first and the next two read with it, else its cover.
-		// What the line under the title says of its pictures when it has several, as "3 pictures".
-		pictureCount: note.pictures > 1 ? countOf(note.pictures, 'picture', 'pictures') : '',
-		// The save's own pictures a list stacks: the first and the next two of its read, which share its revision and follow it by position; else its cover.
-		pictures: Option.match(picture, {
-			onNone: () => Option.toArray(cover),
-			onSome: first =>
-				pipe(
-					first,
-					String.match(/^(?<path>.*\/pictures\/)(?<at>\d{1,4})(?<revision>\?v=\.read-[a-zA-Z0-9]+)?$/u),
-					Option.match({
-						onNone: () => [first],
-						onSome: parts => {
-							const position = Option.getOrElse(Number.parse(parts.groups?.['at'] ?? ''), Function.constant(0))
-							return Array.map(
-								Array.range(position, Number.min(position + 2, Number.decrement(note.pictures))),
-								at => `${parts.groups?.['path'] ?? ''}${at}${parts.groups?.['revision'] ?? ''}`
-							)
-						}
-					})
-				)
-		}),
 		title:
 			photo && note.status !== 'ready'
 				? `Photo · ${day} ${inZone(note.createdAt, 'second')}`
-				: Option.getOrElse(caption(note.title), () => (Option.isSome(link) ? 'Saved link' : mark.label))
+				: Option.getOrElse(caption(note.title), () =>
+						Option.match(link, {
+							onNone: () => mark.label,
+							onSome: href => String.replace(href, /^https?:\/\/(?:www\.)?|\/?(?:[?#].*)?$/giu, '')
+						})
+					)
 	}
-}
-
-// A row's pictures to stack, at most three: its own that drew or wait to, else its cover while it has one.
-export function stackedPictures(thumbnails: Model['thumbnails'], note: ReturnType<typeof noteRow>) {
-	const own = Array.filter(note.pictures, key => thumbnails[key] !== 'failed')
-	return Array.isReadonlyArrayNonEmpty(own)
-		? own
-		: Array.filter(Option.toArray(note.cover), key => thumbnails[key] !== 'failed')
 }
 
 // On a failed document picture, try the independently kept original cover before the source mark.
 export function availablePicture(thumbnails: Model['thumbnails'], note: ReturnType<typeof noteRow>) {
 	return Array.findFirst(Array.getSomes([note.picture, note.cover]), key => thumbnails[key] !== 'failed')
-}
-
-// A tag's newest saves with a picture to show, newest first, at most `count`: its stacked previews in the tag list and in a save's tag pills.
-export function tagPreviews(
-	notes: readonly NoteItem[],
-	thumbnails: Model['thumbnails'],
-	options: {readonly count: number; readonly now: DateTime.Utc; readonly tag: TagName}
-) {
-	return pipe(
-		notes,
-		Iterable.filter(
-			note =>
-				(Option.isSome(note.picture) || Option.isSome(note.coverRevision)) && Array.contains(note.tags, options.tag)
-		),
-		Iterable.map(note => noteRow(note, options.now)),
-		Iterable.filter(row => Option.isSome(availablePicture(thumbnails, row))),
-		Iterable.take(options.count),
-		Array.fromIterable
-	)
 }
 
 export function shareRow(share: Refused) {
@@ -517,35 +480,64 @@ export function shareRow(share: Refused) {
 		line: sending ? 'Sending' : Option.getOrElse(share.refusal, Function.constant('Not sent · retrying')),
 		mark: sourceMark(link, {photo: share.text === 'Photo'}),
 		sending,
-		title: Option.isSome(link) ? 'Shared link' : share.text
+		title: Option.match(link, {
+			onNone: () => share.text,
+			onSome: href => String.replace(href, /^https?:\/\/(?:www\.)?|\/?(?:[?#].*)?$/giu, '')
+		})
 	}
 }
 
-// The tags a search names, whose pages lead its results: `#engineering` and `engineering` both find engineering's page, and `c++` finds c++, the tag spelled as typed first, then the busiest.
-export function tagMatches(notes: readonly NoteItem[], query: string) {
-	const spelled = tagLabel(query)
-	// Lone punctuation such as `-` finds no tag, as it finds no note.
-	if (String.isEmpty(spelled) || Query.isBlank(Query.parse(query))) {
-		return []
-	}
+// The word a search is being typed in: its last, a plain word or a `#tag` still being spelled, never a `from:` source.
+function typedWord(query: string) {
 	return pipe(
-		notes,
-		Array.flatMap(Struct.get('tags')),
-		Array.filter(String.includes(spelled)),
-		Array.groupBy(Function.identity),
-		Record.values,
-		Array.map(found => ({count: found.length, tag: Array.headNonEmpty(found)})),
-		Array.sort(
-			pipe(
-				Order.Boolean,
-				Order.mapInput((match: {readonly count: number; readonly tag: TagName}) => match.tag === spelled),
-				Order.combine(
-					Order.mapInput(Order.Number, (match: {readonly count: number; readonly tag: TagName}) => match.count)
+		String.split(String.trim(query), /\s+/u),
+		Array.last,
+		Option.filter(word => String.isNonEmpty(word) && !String.startsWith(String.toLowerCase(word), FROM))
+	)
+}
+
+// The tags the word being typed names, which a search offers as filters ahead of its notes: `eng` finds engineering, and `c++` finds c++, the tag spelled as typed first, then the busiest; a tag the search already filters by is not offered again.
+export function tagMatches(notes: readonly NoteItem[], query: string) {
+	const chosen = HashSet.fromIterable(Query.parse(query).tags)
+	return Option.match(typedWord(query), {
+		onNone: Array.empty<TagName>,
+		onSome: word => {
+			const spelled = tagLabel(word)
+			// Lone punctuation such as `-` finds no tag, as it finds no note.
+			if (String.isEmpty(spelled) || Query.isBlank(Query.parse(word))) return []
+			return pipe(
+				notes,
+				Array.flatMap(Struct.get('tags')),
+				Array.filter(tag => String.includes(tag, spelled) && !HashSet.has(chosen, tag)),
+				Array.groupBy(Function.identity),
+				Record.values,
+				Array.map(found => ({count: found.length, tag: Array.headNonEmpty(found)})),
+				Array.sort(
+					pipe(
+						Order.Boolean,
+						Order.mapInput((match: {readonly count: number; readonly tag: TagName}) => match.tag === spelled),
+						Order.combine(
+							Order.mapInput(Order.Number, (match: {readonly count: number; readonly tag: TagName}) => match.count)
+						),
+						Order.flip
+					)
 				),
-				Order.flip
+				Array.map(Struct.get('tag'))
 			)
-		),
-		Array.map(Struct.get('tag'))
+		}
+	})
+}
+
+// The search once a tag becomes its filter: the word being typed gives way to `#tag`, a `#` word only to a tag that completes it, so `#eng` becomes `#engineering` while `#cooking` keeps its place beside `#design`; the rest of the search stays, and the tag is never named twice.
+export function withTag(query: string, tag: TagName) {
+	const words = String.split(String.trim(query), /\s+/u)
+	return pipe(
+		Option.exists(typedWord(query), word => !String.startsWith(word, '#') || String.includes(tag, tagLabel(word)))
+			? Array.dropRight(words, 1)
+			: words,
+		Array.filter(word => String.isNonEmpty(word) && String.toLowerCase(word) !== `#${tag}`),
+		Array.append(`#${tag}`),
+		Array.join(' ')
 	)
 }
 
@@ -555,17 +547,4 @@ export function paneOf(read: AsyncResult.AsyncResult<unknown, unknown>) {
 		onNone: () => (Option.isNone(AsyncResult.value(read)) ? LOADING : READY),
 		onSome: cause => PaneRead.Failed({message: isDropped(Cause.squash(cause)) ? 'Reconnecting…' : problemText(cause)})
 	})
-}
-
-// The id a tag's row is selected by, so rows of other kinds in the list never open a page.
-export function tagRowId(tag: TagName) {
-	return `tag:${tag}`
-}
-
-export function tagOfRowId(id: string) {
-	return pipe(
-		Option.liftPredicate(id, String.startsWith('tag:')),
-		Option.map(String.slice('tag:'.length)),
-		Option.filter(Schema.is(TagName))
-	)
 }

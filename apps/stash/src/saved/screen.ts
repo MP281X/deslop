@@ -1,52 +1,48 @@
-import {Array, Cause, Equal, Function, Option, Record, Result, Schema, String, Struct, pipe} from 'effect'
+import {Array, Cause, Equal, Filter, Function, Option, Result, Schema, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import type {Component} from 'effect/ui'
 
-import {inZone} from '@deslop/components/format'
-import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {countOf, inZone} from '@deslop/components/format'
+import {PaneRead, READY} from '@deslop/components/panes'
+import {freshnessOf, headLine, verdictOf} from '@deslop/components/verdict'
 import {isDropped} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
-import {
-	Action,
-	StashRoute,
-	articleOf,
-	navigation,
-	parentOf,
-	queryParam,
-	sourceTag,
-	newestTag,
-	tagOf,
-	rangeOf
-} from '#reads'
+import {Action, StashRoute, articleOf, navigation, parentOf, queryParam} from '#reads'
 
 import {
 	Message,
 	paneOf,
 	settle,
+	shareRow,
 	shownNotes,
+	shownShares,
 	tagMatches,
-	tagOfRowId,
 	valueOf,
-	viewOf,
 	withoutRemoved
 } from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
 import {savedMatches} from '#home/shared.ts'
 import {NoteId} from '#notes/contract.ts'
-import type {NoteItem, TagName} from '#notes/contract.ts'
-import {libraryRow} from '#notes/screen.ts'
-import {rulesCiting} from '#rules/shared.ts'
+import type {NoteItem} from '#notes/contract.ts'
+import {ALREADY_SAVED, READING, libraryRow, lineOf, needsLook} from '#notes/screen.ts'
+
+// The id a note's row is selected by on the iPhone, so a share's row never opens a note.
+export function noteRowId(id: NoteId) {
+	return `note:${id}`
+}
 
 export function selected(id: string): Option.Option<Message> {
-	if (String.startsWith(id, 'save:')) {
-		return Option.map(Schema.decodeOption(NoteId)(String.slice(id, 5)), found => Message.OpenArticle({id: found}))
-	}
-	return Option.map(tagOfRowId(id), tag => Message.Open({tag}))
+	return pipe(
+		Option.liftPredicate(id, String.startsWith('note:')),
+		Option.flatMap(found => Schema.decodeOption(NoteId)(String.slice(found, 'note:'.length))),
+		Option.map(found => Message.OpenArticle({id: found}))
+	)
 }
-// What a finished search found, none while nothing is searched or the search still runs, so the detail keeps its save until the matches land.
+
+// What a finished search found, none while nothing is searched or the search still runs, so the detail keeps its note until the matches land.
 function searchFound(model: Model) {
 	const query = String.trim(model.search.text)
 	if (String.isEmpty(query)) return Option.none<readonly NoteItem[]>()
@@ -54,36 +50,89 @@ function searchFound(model: Model) {
 	return AsyncResult.value(withoutRemoved(model.search.result, model.waiting))
 }
 
-// The save the detail shows: the one chosen, else on the home's saves the newest ready one, the list's first row that opens, so the open Duo's second screen is the row the list selects. Over the tags, the detail opens on a tag. A search narrows both to what it found: no match leaves the detail empty, as the list is.
+// The note the detail shows: the one chosen, else on the home the one opened last while the list still holds it, else the newest ready one, the list's first that opens, so the open Duo's second screen and the wide web's detail are the row the list selects. A search narrows it to what it found: no match leaves no detail, as the list says.
 export function shownArticle(model: Model) {
 	const matches = searchFound(model)
+	const listed = Option.getOrElse(matches, () => shownNotes(model))
 	return pipe(
 		articleOf(model.route),
-		Option.filter(id =>
-			Option.match(matches, {onNone: Function.constTrue, onSome: Array.some(note => note.id === id)})
-		),
+		Option.filter(id => Option.isNone(matches) || Array.some(listed, note => note.id === id)),
 		Option.orElse(() =>
-			StashRoute.isAnyOf(['Home'])(model.route) && viewOf(model.route) === 'saves'
+			StashRoute.isAnyOf(['Home'])(model.route)
 				? pipe(
-						Option.getOrElse(matches, () => shownNotes(model)),
-						Array.findFirst(note => note.status === 'ready'),
-						Option.map(Struct.get('id'))
+						model.lastOpen,
+						Option.filter(id => Array.some(listed, note => note.id === id)),
+						Option.orElse(() =>
+							pipe(
+								listed,
+								Array.findFirst(note => note.status === 'ready'),
+								Option.map(Struct.get('id'))
+							)
+						)
 					)
 				: Option.none<NoteId>()
 		)
 	)
 }
 
-// The tags of the save the detail shows, whose pages say which rules it added.
-export function shownArticleTags(model: Model) {
-	return pipe(
-		shownArticle(model),
-		Option.flatMap(id => Array.findFirst(shownNotes(model), note => note.id === id)),
-		Option.map(Struct.get('tags'))
-	)
+// A note's row as every list draws it: one whose write waits reads as Reading, and a note Stash already had when it was dropped again says so first.
+export function rowOf(model: Model, note: NoteItem, now: DateTime.Utc) {
+	const row = libraryRow(note, now)
+	if (Array.some(model.waiting, found => found.id === note.id && !found.removal)) {
+		return {...row, detail: row.facts, indicator: READING, line: lineOf(READING.label, row.facts), state: READING.label}
+	}
+	if (Option.contains(model.duplicate, note.id)) {
+		return {...row, detail: row.line, line: lineOf(ALREADY_SAVED, row.line), state: ALREADY_SAVED}
+	}
+	return row
 }
 
-// An opened save shows its summary at once and its body in place when it lands; the summary is all there is only when the body will not come.
+// The home, the same on every surface: the line under its title, its verdict over what needs a look, and its notes newest first with the shares still on their way on top. A search keeps the verdict and lists what it found below it: the tags it names as filters, then its notes.
+export function homeOf(model: Model, now: DateTime.Utc) {
+	const notes = shownNotes(model)
+	const shares = Array.map(shownShares(model), shareRow)
+	// A note needs a look by what Stash last stored, so one being read again keeps its place under the verdict, saying Reading, until the read lands.
+	const [look, kept] = Array.partition(notes, note =>
+		needsLook(libraryRow(note, now)) ? Result.succeed(rowOf(model, note, now)) : Result.fail(rowOf(model, note, now))
+	)
+	const rows = [...look, ...kept]
+	const [refused, sending] = Array.partition(
+		shares,
+		Filter.fromPredicate(share => !share.sending)
+	)
+	const read = Array.countBy(rows, row => row.indicator === READING)
+	const query = String.trim(model.search.text)
+	const matches = withoutRemoved(
+		isSavedRead(model.notes) && String.isNonEmpty(query)
+			? AsyncResult.success(savedMatches(notes, query))
+			: model.search.result,
+		model.waiting
+	)
+	return {
+		// The line under its title: how current the list is, how many notes it holds and how many are being read.
+		headLine: headLine(freshnessOf({live: AsyncResult.isSuccess(model.notes), updated: Option.none()}), [
+			...(PaneRead.is('Ready')(paneOf(model.notes)) ? [countOf(notes.length, 'note', 'notes')] : []),
+			read > 0 ? `${read} ${String.toLowerCase(READING.label)}` : ''
+		]),
+		// What needs a look, under the verdict: reads that failed for good and shares Stash couldn't take.
+		look: {notes: look, shares: refused},
+		lookOpen: model.lookOpen,
+		notes,
+		results: String.isEmpty(query)
+			? Option.none()
+			: Option.some({
+					read: paneOf(matches),
+					rows: Array.map(valueOf(matches), note => rowOf(model, note, now)),
+					tags: tagMatches(notes, query)
+				}),
+		// The rest, newest first, the shares still on their way on top.
+		rows: kept,
+		sending,
+		verdict: verdictOf([...Array.map(look, Struct.get('title')), ...Array.map(refused, Struct.get('title'))])
+	}
+}
+
+// An opened note shows its gist at once and its full text below it when it lands, so nothing above moves; the gist is all there is only when the text will not come.
 export function reading(model: Model, now: DateTime.Utc) {
 	const id = shownArticle(model)
 	const item = Array.findFirst(shownNotes(model), note => Option.contains(id, note.id))
@@ -93,7 +142,7 @@ export function reading(model: Model, now: DateTime.Utc) {
 		isSavedRead(model.notes) ||
 		isSavedRead(model.article) ||
 		(AsyncResult.isFailure(model.article) && isDropped(Cause.squash(model.article.cause)))
-	// A save the search leaves out empties the detail, as it does the list; one the notes lack is gone, a quiet state each platform words.
+	// A note the notes lack is gone, a quiet state each platform words.
 	const missing =
 		PaneRead.is('Ready')(read) &&
 		Option.exists(articleOf(model.route), open => !Array.some(valueOf(model.notes), note => note.id === open))
@@ -104,23 +153,17 @@ export function reading(model: Model, now: DateTime.Utc) {
 	return {
 		article: Option.map(item, note => {
 			const content = note.status === 'ready' ? Option.getOrElse(body, Function.constant('')) : ''
-			const row = libraryRow(note, now)
-			const summary = String.trim(row.description)
+			const row = rowOf(model, note, now)
+			const gist = String.trim(row.description)
 			return {
-				body: summary === String.trim(content) ? '' : content,
-				duplicate: note.status === 'ready' && Option.contains(model.duplicate, note.id),
-				note: {...row, description: summary === String.trim(row.title) ? '' : row.description},
-				// The rules this save added on its tags' pages, each in its place there.
-				rules: rulesCiting(
-					Array.filterMap(note.tags, tag =>
-						pipe(model.rulePages, Record.get(tag), Result.fromOption(Function.constVoid))
-					),
-					note.id
-				),
+				body: gist === String.trim(content) ? '' : content,
+				// What it is about, the lede over its full text.
+				gist: gist === String.trim(row.title) ? '' : gist,
+				note: row,
 				saved: `${row.day} · ${inZone(note.createdAt, 'minute')}`,
 				summaryOnly: note.status === 'ready' && offline && Option.isNone(body),
-				// Its tags, each opening its rules and sources, which land with the body.
-				tags: note.status === 'ready' && !offline && Option.isNone(body) ? [] : note.tags
+				// Its tags, each filtering the notes by it.
+				tags: note.tags
 			}
 		}),
 		articleMissing: missing,
@@ -128,59 +171,16 @@ export function reading(model: Model, now: DateTime.Utc) {
 		articleRead: loaded
 	}
 }
-export const isDetail = StashRoute.isAnyOf(['Tag', 'Article'])
+export const isDetail = StashRoute.isAnyOf(['Article'])
 
-// Until the feed first answers, the detail has no tag of its own yet: it waits, rather than open on the newest note's tag and leave it when the feed lands.
-function feedPending(model: Model) {
-	return Option.isNone(tagOf(model.route)) && AsyncResult.isInitial(model.feed) && !isSavedRead(model.notes)
-}
-
-// The detail's read: the notes', still loading while the feed it opens on is pending, unless the notes already failed.
-export function shownRead(model: Model) {
-	const notes = paneOf(model.notes)
-	return feedPending(model) && !PaneRead.is('Failed')(notes) ? LOADING : notes
-}
-
-// The tag whose page the detail pane shows: the one chosen, else with no save to show the one the feed changed last, so the open Duo's second screen is never empty unless a search found nothing.
-export function shownTag(model: Model) {
-	const parent = sourceTag(model.route)
-	if (Option.isSome(parent)) return parent
-	if (Option.isSome(shownArticle(model)) || feedPending(model)) return Option.none<TagName>()
-	return Option.orElse(tagOf(model.route), () =>
-		Option.match(searchFound(model), {
-			onNone: () => newestTag(valueOf(model.feed), shownNotes(model)),
-			// A search opens on what it found: the first tag it names, else its first match's tag, none when nothing matched.
-			onSome: found =>
-				Option.orElse(Array.head<TagName>(tagMatches(valueOf(model.notes), String.trim(model.search.text))), () =>
-					Array.findFirst(found, note => Array.head(note.tags))
-				)
-		})
-	)
-}
-
-// A different tag's page starts unread.
+// A different note's body starts unread.
 export function showing(model: Model, next: Model) {
-	const changed = Equal.equals(shownArticle(next), shownArticle(model))
-		? next
-		: {...next, article: AsyncResult.initial(), rulePages: {}}
-	if (Equal.equals(shownTag(next), shownTag(model))) return changed
-	return {...changed, excerpts: {}, expanded: {}, page: AsyncResult.initial()} satisfies Model
+	return Equal.equals(shownArticle(next), shownArticle(model)) ? next : {...next, article: AsyncResult.initial()}
 }
 
-export function articleSearch(model: Model) {
-	// Search spans every tag. Only a sibling opened from the tag's list inherits that tag.
-	const tag = String.isEmpty(String.trim(model.search.text))
-		? Option.orElse(sourceTag(model.route), () => shownTag(model))
-		: Option.none<TagName>()
-	return {q: queryParam(model.search.text), range: Option.some(rangeOf(model.route)), tag}
-}
-
-export function openArticle($: Component.Step<Model, Message, never>, id: NoteId, tag = articleSearch($.model).tag) {
+export function openArticle($: Component.Step<Model, Message, never>, id: NoteId) {
 	if (Option.contains(articleOf($.model.route), id)) return $.model
-	const route = StashRoute.Article({
-		params: {id},
-		search: {q: queryParam($.model.search.text), range: Option.some(rangeOf($.model.route)), tag}
-	})
+	const route = StashRoute.Article({params: {id}, search: {q: queryParam($.model.search.text)}})
 	return $.run(navigation.issue('select', $.model.route, route))
 }
 
@@ -188,6 +188,7 @@ export function back($: Component.Step<Model, Message, never>) {
 	return $.run(navigation.issue('back', $.model.route, parentOf($.model.route)))
 }
 
+// A drop answered: a link Stash already kept marks its row in place, where the list shows it, and nothing else moves.
 export function settled($: Component.Step<Model, Message, never>, input: Extract<Message, {_tag: 'Settled'}>) {
 	const next = $.set(settle($.model, input.action, input.problem))
 	if (!Action.isAnyOf(['Capture'])(input.action) || !Option.contains($.model.capturing, input.action.id)) {
@@ -195,11 +196,10 @@ export function settled($: Component.Step<Model, Message, never>, input: Extract
 	}
 	const done = next.evolve({capturing: Option.none()})
 	if (Option.contains(input.saved, input.action.id)) return done
-	return Option.match(input.saved, {
-		onNone: () => done,
-		onSome: id => openArticle(done.evolve({duplicate: input.saved}), id)
-	})
+	// A link Stash already kept opens its note, marked as already saved, wherever its row sits.
+	const marked = done.evolve({duplicate: input.saved})
+	return Option.match(input.saved, {onNone: () => marked, onSome: id => openArticle(marked, id)})
 }
 
-// The label over a save's summary when only the summary was kept for offline reading.
+// The label over a note's gist when only the gist was kept for offline reading.
 export const OFFLINE_SUMMARY = 'Offline · Summary'

@@ -25,7 +25,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 	// No query is every note.
 	const Search = Schema.Option(Query)
 
-	// Every #tag is one of the note's tags, and every other word is in its texts or tags. A query with no word search can use matches nothing, for agents and people alike.
+	// Every #tag is one of the note's tags, every from:word its kind or a part of its link's site, and every other word is in its texts or tags. A query with no word search can use matches nothing, for agents and people alike.
 	function searchCondition(query: Option.Option<typeof Query.Encoded>) {
 		return Option.match(query, {
 			onNone: () => sql`1`,
@@ -35,6 +35,14 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 					...Array.map(
 						found.tags,
 						name => sql`EXISTS (SELECT 1 FROM note_tags WHERE noteId = notes.id AND tag = ${name})`
+					),
+					// Its kind, or a whole part of its link's host between dots, so `.youtube.` finds `.www.youtube.com.`.
+					...Array.map(
+						found.sources,
+						name => sql`(lower(source) = ${name} OR instr('.' || lower(CASE
+							WHEN instr(substr(url, instr(url, '://') + 3), '/') > 0
+							THEN substr(substr(url, instr(url, '://') + 3), 1, instr(substr(url, instr(url, '://') + 3), '/') - 1)
+							ELSE substr(url, instr(url, '://') + 3) END) || '.', ${`.${name}.`}) > 0)`
 					),
 					...Array.map(
 						found.terms,

@@ -24,22 +24,10 @@ import {UserId} from '@deslop/runtime/shared/auth'
 
 import {TagRow} from './balance.ts'
 import {balanceTags} from './rebalance.ts'
-import {citingLive, pageMarkdown, ruleChanges} from './shared.ts'
+import {citingLive, pageMarkdown} from './shared.ts'
 
-import {
-	Lesson,
-	NamedTag,
-	NoteId,
-	NotesError,
-	Page,
-	PageRevision,
-	Rule,
-	RuleChange,
-	RuleChangeKind,
-	TagItem,
-	TagName
-} from '#notes/contract.ts'
-import {asNotesError, asStorageNotesError} from '#notes/writes.ts'
+import {Lesson, NamedTag, NoteId, NotesError, Page, PageRevision, Rule, TagName} from '#notes/contract.ts'
+import {asNotesError} from '#notes/writes.ts'
 import {Organizer} from '#tags/server.ts'
 
 declare module 'effect/reactivity/Reactivity' {
@@ -96,18 +84,6 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			Result: Schema.Struct({requester: UserId}),
 			execute: () => sql`SELECT requester FROM notes ORDER BY createdAt DESC LIMIT 1`
 		})
-		const insertChange = SqlSchema.void({
-			Request: Schema.Struct({
-				createdAt: Schema.DateTimeUtcFromMillis,
-				heading: Schema.String,
-				kind: RuleChangeKind,
-				position: Schema.Int,
-				revision: Schema.Int,
-				rule: Schema.String,
-				tag: TagName
-			}),
-			execute: row => sql`INSERT INTO rule_changes ${sql.insert(row)}`
-		})
 		const markWritten = SqlSchema.void({
 			Request: Schema.Struct({name: TagName, writtenAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
 			execute: request => sql`UPDATE tags SET writtenAt = ${request.writtenAt} WHERE name = ${request.name}`
@@ -129,7 +105,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			}
 		})
 
-		// One page rewritten from the lessons read since its last revision, kept with what it changed.
+		// One page rewritten from the lessons read since its last revision.
 		const write = Effect.fnUntraced(function* (userId: UserId, tag: TagRow) {
 			const lessons = yield* asNotesError(lessonsSince({since: tag.writtenAt, tag: tag.name}))
 			const newest = Array.reduce(lessons, tag.writtenAt, (most, note) =>
@@ -147,7 +123,6 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 						tag: TagRow.entry(tag)
 					})
 			})
-			const changes = ruleChanges(stored, rules)
 			const createdAt = yield* DateTime.now
 			const revision = Number.increment(current?.revision ?? 0)
 			const encoded = yield* Effect.mapError(
@@ -155,14 +130,12 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				cause =>
 					NotesError.make({cause: Option.some(cause), message: 'The page could not be stored.', reason: Option.none()})
 			)
-			const rows = Array.map(changes, (change, position) => ({...change, createdAt, position, revision, tag: tag.name}))
 			yield* pipe(
 				Effect.gen(function* () {
 					// Moved headings and citations alone are a revision too, so the lessons this write consumes are never lost.
 					if (Predicate.isUndefined(current) || !sameRules(stored, rules)) {
 						yield* sql`INSERT INTO ${sql(PageRevision.table)} (tag, revision, createdAt, rules) VALUES (${tag.name}, ${revision}, ${DateTime.toEpochMillis(createdAt)}, ${encoded})`
 					}
-					yield* Effect.forEach(rows, insertChange, {concurrency: 1, discard: true})
 					yield* markWritten({name: tag.name, writtenAt: newest})
 				}),
 				sql.withTransaction,
@@ -210,24 +183,6 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		})
 
 		return {
-			feed: sql
-				.reactive(
-					['pages', 'notes'],
-					Effect.flatMap(DateTime.now, now =>
-						now.pipe(
-							DateTime.subtract({days: 30}),
-							DateTime.toEpochMillis,
-							SqlSchema.findAll({
-								Request: Schema.Int,
-								Result: RuleChange,
-								execute: since => sql`SELECT * FROM rule_changes
-								WHERE createdAt > ${since} AND EXISTS (SELECT 1 FROM note_tags WHERE note_tags.tag = rule_changes.tag)
-								ORDER BY createdAt DESC, tag, position`
-							})
-						)
-					)
-				)
-				.pipe(Stream.mapError(asStorageNotesError), Stream.withSpan('Pages.feed', {attributes: {'rpc.stream': true}})),
 			// The page as an agent reads it.
 			markdown: Effect.fn('Pages.markdown')(function* (tag: TagName) {
 				const shown = yield* pageOf(tag)
@@ -239,29 +194,6 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				}
 				return pageMarkdown(shown.page, shown.titles)
 			}),
-			page: (tag: TagName) =>
-				sql
-					.reactive(['pages', 'notes'], Effect.map(pageOf(tag), Struct.get('page')))
-					.pipe(
-						Stream.changesWith(Schema.toEquivalence(Page)),
-						Stream.mapError(asStorageNotesError),
-						Stream.withSpan('Pages.page', {attributes: {'rpc.stream': true}})
-					),
-			// Every tag with its symbol, most used first, for the phone's home.
-			tagItems: sql
-				.reactive(
-					['notes'],
-					SqlSchema.findAll({
-						Request: Schema.Void,
-						Result: TagItem,
-						execute: () => sql`
-							SELECT tags.name, tags.symbol, count(*) AS count
-							FROM note_tags JOIN tags ON tags.name = note_tags.tag
-							GROUP BY tags.name ORDER BY count DESC, tags.name
-						`
-					})()
-				)
-				.pipe(Stream.mapError(asStorageNotesError), Stream.withSpan('Pages.tags', {attributes: {'rpc.stream': true}})),
 			// A note was read whole, so its tags' pages have lessons to take.
 			touched: Effect.asVoid(Queue.offer(signals, undefined))
 		}

@@ -49,7 +49,7 @@ export const MARKDOWN_HEADING = /^(?<hashes>#{1,6})\s+(?<title>[^\n]*)$/u
 
 export const UNCONFIRMED = 'Stash could not confirm the AI response. Reading again may incur another charge.'
 export const ORGANIZER_DENIED = 'The organizer was denied access.'
-export const ORGANIZER_FAILED = 'Stash could not organize this save.'
+export const ORGANIZER_FAILED = 'Stash could not organize this note.'
 
 export const URL_PATTERN = /https?:\/\/[^\s<>"]+/iu
 
@@ -261,17 +261,23 @@ export function searchable(text: string) {
 	)
 }
 
-// A query's lowercase words: a `#word` names a tag every result carries, any other word is text every result contains; a word search cannot index, such as lone punctuation, asks for nothing.
+// The prefix of a word that names where a note comes from, such as `from:tiktok`.
+export const FROM = 'from:'
+
+// A query's lowercase words: a `#word` names a tag every result carries, a `from:word` where every result comes from, any other word is text every result contains; a word search cannot index, such as lone punctuation, asks for nothing.
 export class Query extends Schema.Class<Query, {readonly brand: unique symbol}>('stash/Query')({
+	sources: Schema.Array(Schema.String),
 	tags: Schema.Array(Schema.String),
 	terms: Schema.Array(Schema.String)
 }) {
 	static parse(text: string) {
-		const [tags, terms] = Array.partition(
+		const [tags, rest] = Array.partition(
 			pipe(text, String.toLowerCase, String.split(/\s+/u), Array.filter(String.isNonEmpty)),
 			Filter.fromPredicate(String.startsWith('#'))
 		)
+		const [sources, terms] = Array.partition(rest, Filter.fromPredicate(String.startsWith(FROM)))
 		return Query.make({
+			sources: pipe(sources, Array.map(String.slice(FROM.length)), Array.filter(String.isNonEmpty)),
 			tags: pipe(tags, Array.map(String.slice(1)), Array.filter(String.isNonEmpty)),
 			terms: pipe(
 				terms,
@@ -283,8 +289,22 @@ export class Query extends Schema.Class<Query, {readonly brand: unique symbol}>(
 
 	// No word a search can use, such as lone punctuation, so it matches nothing.
 	static isBlank(query: typeof Query.Encoded) {
-		return Array.isReadonlyArrayEmpty(query.tags) && Array.isReadonlyArrayEmpty(query.terms)
+		return (
+			Array.isReadonlyArrayEmpty(query.sources) &&
+			Array.isReadonlyArrayEmpty(query.tags) &&
+			Array.isReadonlyArrayEmpty(query.terms)
+		)
 	}
+}
+
+// Whether a link comes from where a `from:` word names: its kind, such as `x` or `tiktok`, or whole parts of its site's name, such as `youtube` or `youtube.com` for www.youtube.com. The listing's search reads a link the same way; offline, a note without a link, such as a photo, matches no `from:`.
+export function fromSource(word: string, url: string) {
+	return Option.exists(
+		Option.liftThrowable((value: string) => new URL(value))(url),
+		found =>
+			String.toLowerCase(sourceOf(url)) === word ||
+			String.includes(`.${String.toLowerCase(found.hostname)}.`, `.${word}.`)
+	)
 }
 
 export type MarkdownKind = typeof MarkdownKind.Type

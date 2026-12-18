@@ -1,7 +1,7 @@
 import {Array, Function, Option, Predicate} from 'effect'
 
 import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
-import {countFormat, noneFor, noneOf} from '@deslop/components/format'
+import {NEEDS_LOOK, countFormat, noneFor, noneYetOf} from '@deslop/components/format'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {Button, SearchInput} from '@deslop/components/web/controls'
@@ -11,116 +11,89 @@ import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {SEARCH_OR_JUMP, Screen, Shell, navSections} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
-import {Cell, Matched, RowTarget, Table, TableGroup, TableRow} from '@deslop/components/web/table'
+import {Cell, Matched, Meta, RowTarget, Table, TableGroup, TableRow, VerdictRow} from '@deslop/components/web/table'
 
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
-import {tagRowId} from './screen.ts'
-import {PAGES, SEARCHING, SECTIONS, TAG_SEARCH_PROMPT} from './shared.ts'
+import {SEARCHING, SEARCH_LABEL, SECTIONS} from './shared.ts'
 
-import type {TagName} from '#notes/contract.ts'
-import {NOTE_WORDS} from '#notes/screen.ts'
-import {COLUMNS, image, tagHref} from '#notes/web.ts'
-import {detail} from '#rules/web.ts'
-import {TRACKS, article, entry, saves} from '#saved/web.ts'
+import {DELETE_IMPACT, NOTES, NOTE_WORDS, TAGS, filterBy} from '#notes/screen.ts'
+import {COLUMNS, TRACKS, image, tagHref} from '#notes/web.ts'
+import {article, entry, notesTable} from '#saved/web.ts'
 
-const TAG_COUNT = {end: true, label: 'Notes', width: 'max-content'} as const
+// What a drop on the page does, said where the list would be while it holds no note.
+const DROP_CAUSE = 'Drop a link or photo anywhere on this page, or share one to Stash from your iPhone.'
+
+const NOTES_SECTION = SECTIONS[0]
 
 const components = webComponents<never>()
 
 type Results = Option.Option.Value<StashScreen['home']['results']>
 
-// Whether the detail shows `tag`'s rules by choice, which its sidebar page and row mark.
-function chosen(screen: StashScreen, tag: TagName) {
-	return Option.contains(screen.selection.id, tagRowId(tag))
-}
-
-// What the list says with no save to show: how to save the first, or that a search found none.
-export function noSaves(h: WebHost, query: Option.Option<string>) {
+// What the list says with no note to show: that none is kept yet and how to keep one, or that a search found none.
+export function noNotes(h: WebHost, query: Option.Option<string>) {
 	return Option.match(query, {
-		onNone: () => Empty(h, {symbol: 'arrow.down.circle', title: 'Drop a link or photo to save it.'}),
-		onSome: text => Empty(h, {symbol: 'magnifyingglass', title: noneFor('saves', text)})
+		onNone: () => Empty(h, {cause: DROP_CAUSE, symbol: NOTES_SECTION.symbol, title: noneYetOf('notes')}),
+		onSome: text => Empty(h, {symbol: NOTES_SECTION.symbol, title: noneFor('notes', text)})
 	})
 }
 
-// A search shows the tags it names, then the saves it finds, in place of the list.
+// A search lists the tags the word being typed names, each one press from filtering by it, then the notes it finds.
 function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 	const loading = Predicate.isTagged(results.read, 'Loading')
 	const nothing = Array.isReadonlyArrayEmpty(results.tags) && Array.isReadonlyArrayEmpty(results.rows)
 	return [
 		Predicate.isTagged(results.read, 'Failed') && Notice(h, {text: results.read.message, tone: 'error'}).key('failed'),
-		Table(h, {
-			columns: TRACKS,
-			groups: [
-				Array.isReadonlyArrayNonEmpty(results.tags) &&
-					TableGroup(h, {
-						count: results.tags.length,
-						key: 'tags',
-						// Each tag the search names opens its rules.
-						rows: Array.map(results.tags, found =>
-							TableRow(h, {key: tagRowId(found.tag)}).children(
-								Cell(h, COLUMNS.name, {name: true}).children(
-									Mark(h, {symbol: 'tag'}),
-									RowTarget(
-										h,
-										{href: tagHref(screen, found.tag), open: link => screen.openTag(link, ROW_OPEN, found.tag)},
-										{current: chosen(screen, found.tag), label: found.tag}
-									).children(Matched(h, screen.matchText(found.tag)))
+		!nothing &&
+			Table(h, {
+				columns: TRACKS,
+				groups: [
+					Array.isReadonlyArrayNonEmpty(results.tags) &&
+						TableGroup(h, {
+							count: results.tags.length,
+							key: 'tags',
+							rows: Array.map(results.tags, tag =>
+								TableRow(h, {key: `tag:${tag}`}).children(
+									Cell(h, COLUMNS.name, {name: true}).children(
+										Mark(h, {symbol: 'tag'}),
+										RowTarget(
+											h,
+											{href: tagHref(screen, tag), open: link => screen.applyTag(link, ROW_OPEN, tag)},
+											{label: filterBy(tag)}
+										).children(Matched(h, screen.matchText(`#${tag}`))),
+										Meta(h, filterBy(tag))
+									),
+									Cell(h, COLUMNS.figure)
 								)
-							)
-						),
-						title: PAGES.tags
-					}),
-				Array.isReadonlyArrayNonEmpty(results.rows) &&
-					TableGroup(h, {
-						count: results.rows.length,
-						key: 'saves',
-						rows: Array.map(results.rows, note => entry(h, note, {screen})),
-						title: PAGES.saves
-					})
-			],
-			headless: true,
-			key: 'found',
-			label: 'Results'
-		}),
+							),
+							title: TAGS
+						}),
+					Array.isReadonlyArrayNonEmpty(results.rows) &&
+						TableGroup(h, {
+							count: results.rows.length,
+							key: 'notes',
+							rows: Array.map(results.rows, note => entry(h, note, {screen})),
+							title: NOTES
+						})
+				],
+				headless: true,
+				key: 'found',
+				label: 'Results'
+			}),
 		!Predicate.isTagged(results.read, 'Failed') &&
-			(loading || nothing) &&
+			nothing &&
 			(loading
-				? Empty(h, {busy: true, symbol: 'magnifyingglass', title: SEARCHING})
-				: noSaves(h, Option.some(screen.searchText)))
+				? Empty(h, {busy: true, symbol: NOTES_SECTION.symbol, title: SEARCHING})
+				: noNotes(h, Option.some(screen.searchText)))
 	]
 }
 
-// The Tags section's list: every tag, busiest first, with its count of notes; one press opens its rules beside the list.
-function tagsTable(h: WebHost, screen: StashScreen) {
-	if (Array.isReadonlyArrayEmpty(screen.tagItems)) return Empty(h, {symbol: 'tag', title: noneOf('tags')})
-	return Table(h, {
-		columns: [COLUMNS.name, TAG_COUNT],
-		key: 'tags',
-		label: PAGES.tags,
-		rows: Array.map(screen.tagItems, item =>
-			TableRow(h, {key: tagRowId(item.name)}).children(
-				Cell(h, COLUMNS.name, {name: true}).children(
-					Mark(h, {symbol: 'tag'}),
-					RowTarget(
-						h,
-						{href: tagHref(screen, item.name), open: link => screen.openTag(link, ROW_OPEN, item.name)},
-						{current: chosen(screen, item.name), label: item.name}
-					).children(item.name)
-				),
-				Cell(h, TAG_COUNT).children(countFormat.format(item.count))
-			)
-		)
-	})
-}
-
-// The saves beside the open save or a tag's rules, the tags in the sidebar. Saving is a drop anywhere on the page; search is in the list's bar and on `/`.
+// The notes beside the open note, which is the newest while none is chosen. Keeping one is a drop anywhere on the page; the bar's search finds notes by any word, `#tag` or `from:site`.
 export function Stash(h: WebHost, screen: StashScreen) {
 	return Option.match(shellProblem(h, components, screen), {
-		onNone: () => {
-			const empty = Array.isReadonlyArrayEmpty(screen.home.notes) && Option.isNone(screen.home.results)
-			return Screen(h).children(
+		onNone: () =>
+			Screen(h).children(
 				Shell(h, {
 					account: {
 						...screen.accountSignOut,
@@ -129,45 +102,53 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					},
 					app: 'stash',
 					back: Option.map(screen.selection.id, () => ({
-						href: screen.parent.href,
-						label: Option.getOrElse(screen.parent.tag, Function.constant('Stash')),
+						href: screen.parent,
+						label: NOTES_SECTION.label,
 						press: screen.selection.back,
-						symbol: Option.isSome(screen.parent.tag) ? 'tag' : 'list.bullet'
+						symbol: NOTES_SECTION.symbol
 					})),
-					beside:
-						Predicate.isTagged(screen.notesRead, 'Loading') ||
-						Option.isSome(screen.article) ||
-						Option.isSome(screen.detail),
-					detail: screen.articleOpen || Option.isSome(screen.article) ? article(h, screen) : detail(h, screen),
+					// The note stands beside the list from the first frame: while the notes load, and whenever one is shown; a search that finds none shows none.
+					beside: Predicate.isTagged(screen.notesRead, 'Loading') || Option.isSome(screen.article),
+					detail: article(h, screen),
 					detailKey: screen.selection.id,
 					list: {
 						content: () => [
-							screen.view === 'tags' && tagsTable(h, screen),
-							screen.view !== 'tags' && empty && noSaves(h, Option.none()),
-							...(screen.view === 'tags'
-								? []
-								: Option.match(screen.home.results, {
-										onNone: () => [saves(h, screen.home.saves(), {key: 'saves', screen})],
-										onSome: results => searchResults(h, screen, results)
-									}))
+							// The home's verdict, always in its place: `Everything ok`, or how many notes need a look, which it opens under it with Read again in each row.
+							Table(h, {
+								columns: TRACKS,
+								groups: [
+									VerdictRow(h, {
+										expanded: screen.home.lookOpen,
+										rows: Array.map(screen.home.look.notes, note => entry(h, note, {look: true, screen})),
+										toggle: button => screen.toggleLook(button, 'click'),
+										verdict: screen.home.verdict
+									})
+								],
+								headless: true,
+								key: 'verdict',
+								label: NEEDS_LOOK
+							}),
+							...Option.match(screen.home.results, {
+								onNone: () =>
+									Array.isReadonlyArrayEmpty(screen.home.notes)
+										? [noNotes(h, Option.none())]
+										: [notesTable(h, screen.home.rows, {screen})],
+								onSome: results => searchResults(h, screen, results)
+							})
 						],
 						read: screen.notesRead,
-						title: PAGES[screen.view]
+						subtitle: screen.home.headLine,
+						title: NOTES_SECTION.label
 					},
 					name: 'Stash',
 					notice: screen.saved,
 					retry: screen.retry,
-					// The bar's search finds notes by their words and tags by #name.
+					// The bar's search finds notes by their words, their tags by #name and their sources by from:name.
 					search: screen
 						.searchInput(
 							screen.closeSearch(
 								screen.leaveSearch(
-									screen.searchField(
-										SearchInput(h, {
-											label: screen.view === 'tags' ? TAG_SEARCH_PROMPT : 'Search notes',
-											placeholder: SEARCH_OR_JUMP
-										})
-									),
+									screen.searchField(SearchInput(h, {label: SEARCH_LABEL, placeholder: SEARCH_OR_JUMP})),
 									'blur'
 								),
 								'keydown'
@@ -177,30 +158,16 @@ export function Stash(h: WebHost, screen: StashScreen) {
 						.attr('name', 'search')
 						.value(screen.searchText),
 					sections: navSections(SECTIONS, {
-						current: screen.view,
-						href: view =>
-							StashRoute.print(
-								StashRoute.Home({
-									search: {
-										q: Option.none(),
-										range: Option.none(),
-										view: Option.liftPredicate(view, found => found === 'tags')
-									}
-								})
-							),
-						line: view => ({
-							figure: Option.some(
-								countFormat.format(view === 'tags' ? screen.tagItems.length : screen.home.notes.length)
-							),
-							summary: Option.none()
-						}),
-						press: view => (el, event) => screen.choosePage(el, event, () => Option.some(view))
+						current: NOTES_SECTION.id,
+						href: () => StashRoute.print(StashRoute.Home({search: {q: Option.none()}})),
+						line: () => ({figure: Option.some(countFormat.format(screen.home.notes.length)), summary: Option.none()}),
+						press: () => screen.openHome
 					})
 				}),
-				// Delete's question over the page, over the save's picture so the right one goes; closed, it stays drawn so it can fade out.
+				// Delete's question over the page, over the note's picture so the right one goes; closed, it stays drawn so it can fade out.
 				Dialog(
 					h,
-					Option.match(screen.home.deleting, {
+					Option.match(screen.deletingRow, {
 						onNone: () =>
 							({
 								actions: [],
@@ -209,7 +176,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 								label: 'Delete',
 								open: false,
 								pending: false,
-								text: 'This permanently deletes the original from Stash.'
+								text: DELETE_IMPACT
 							}) satisfies DialogOptions<never>,
 						onSome: note =>
 							({
@@ -222,7 +189,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 								label: NOTE_WORDS.delete(note.title),
 								open: true,
 								pending: false,
-								text: 'This permanently deletes the original from Stash.'
+								text: DELETE_IMPACT
 							}) satisfies DialogOptions<never>
 					})
 				),
@@ -233,8 +200,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 							Option.some(failureToast(h, failureAlert({cause, dismiss: screen.dismissProblem, title: ACTION_FAILED})))
 					})
 				)
-			)
-		},
+			),
 		onSome: Function.identity
 	})
 }

@@ -1,22 +1,14 @@
-import {Array, Function, Number, Option, Predicate, Result, String, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, String, pipe} from 'effect'
 
 import {NOT_FOUND} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import {swipeRow, titledLabel} from '@deslop/components/native/commands'
+import {confirmFrom} from '@deslop/components/native/confirmation'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import type {FontWeight, TextStyle} from '@deslop/components/native/modifiers'
-import {
-	MONO_LINE,
-	chipFlow,
-	linkRow,
-	list,
-	row,
-	rowAction,
-	section,
-	statusChip,
-	tagChip
-} from '@deslop/components/native/pane'
+import {chipFlow, list, row, rowAction, section, statusChip, tagChip} from '@deslop/components/native/pane'
+import type {Leaf} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
@@ -27,18 +19,27 @@ import type {Scheme} from '@deslop/components/tokens'
 
 import type {StashScreen} from '#app'
 
-import type {TagName} from './contract.ts'
-import {ALREADY_SAVED, READ_AGAIN, SAVED_COPY, SAVE_GONE, openOn, type libraryRow, NOTE_WORDS} from './screen.ts'
+import {
+	DELETE_IMPACT,
+	NOTE,
+	NOTE_GONE,
+	NOTE_WORDS,
+	READ_AGAIN,
+	SAVED_COPY,
+	TAGS,
+	filterBy,
+	openOn,
+	type libraryRow
+} from './screen.ts'
 import {inlineRuns, markdownBlocks, runsText} from './shared.ts'
 import type {MarkdownBlock, MarkdownRun} from './shared.ts'
 
 import type {noteRow, shareRow} from '#home/screen.ts'
-import {ADDED_RULES} from '#rules/shared.ts'
-import {OFFLINE_SUMMARY} from '#saved/screen.ts'
+import {SECTIONS} from '#home/shared.ts'
+import {OFFLINE_SUMMARY, noteRowId} from '#saved/screen.ts'
 
-// A row's mark slot: its lead picture or logo on the shared tile at the slot's lower leading corner, up to two more pictures stacked behind it toward the upper trailing one, so a stack, a picture and a logo start their rows' text on one edge.
+// A row's mark slot, at the shared tile's size, so a picture, a logo and a share start their rows' text on one edge.
 const SLOT = 34
-const SHIFT = 3
 // The height of a picture across the reader.
 const WIDE = 200
 
@@ -79,85 +80,15 @@ function kept(
 	})
 }
 
-// The fixed slot every save, tag and share row leads with, so their titles align.
-function slot(...children: readonly ReturnType<typeof system.Stack<never>>[]) {
+// The fixed slot every note and share row leads with, so their titles align.
+function slot(...children: readonly Leaf<never>[]) {
 	return system
 		.Overlay<never>()
 		.prop('modifiers', [Modifier.cases.frame.make({height: Option.some(SLOT), width: Option.some(SLOT)}), HIDDEN])
 		.children(...children)
 }
 
-// One tile of a stack, `depth` behind its lead, fainter the further back it sits.
-function stacked(child: ReturnType<typeof kept>, depth: number) {
-	return system
-		.Stack<never>()
-		.key(`depth:${depth}`)
-		.prop('modifiers', [
-			Modifier.cases.offset.make({x: Number.decrement(depth) * SHIFT, y: (1 - depth) * SHIFT}),
-			Modifier.cases.opacity.make({value: 1 - depth * 0.25})
-		])
-		.children(child)
-}
-
-// A picture of a stack at the tile's size over what stands in its place: the lead's logo, or the tile's colour behind it.
-function tile(
-	screen: StashScreen,
-	theme: Theme,
-	key: Option.Option<string>,
-	logo: Option.Option<Parameters<typeof LogoTile<never>>[1]>
-) {
-	const size = Modifier.cases.frame.make({height: Option.some(IPHONE_MARK.size), width: Option.some(IPHONE_MARK.size)})
-
-	return kept(
-		screen,
-		key,
-		Option.match(logo, {
-			onNone: () =>
-				system
-					.Stack<never>()
-					.prop('modifiers', [
-						size,
-						Modifier.cases.background.make({
-							cornerRadius: Option.some(IPHONE_MARK.radius),
-							shape: Option.some('roundedRectangle'),
-							style: iphonePalettes[theme.scheme].tile
-						}),
-						HIDDEN
-					]),
-			onSome: found => system.Stack<never>().prop('modifiers', [size, HIDDEN]).children(LogoTile<never>(system, found))
-		}),
-		file =>
-			thumbnail<never>(system, file, {height: IPHONE_MARK.size, radius: IPHONE_MARK.radius, width: IPHONE_MARK.size})
-	)
-}
-
-// A save's or a tag's mark: up to three pictures stacked in the slot, the lead over its logo until it draws, each behind it over the tile's colour.
-function stackMark(
-	screen: StashScreen,
-	theme: Theme,
-	keys: readonly string[],
-	logo: Parameters<typeof LogoTile<never>>[1]
-) {
-	return slot(
-		...pipe(
-			keys,
-			Array.drop(1),
-			Array.map((key, index) => stacked(tile(screen, theme, Option.some(key), Option.none()), Number.increment(index))),
-			Array.reverse
-		),
-		stacked(tile(screen, theme, Array.head(keys), Option.some(logo)), 0)
-	)
-}
-
-function saveMark(screen: StashScreen, theme: Theme, note: ReturnType<typeof noteRow>) {
-	return stackMark(screen, theme, screen.stack(note), {
-		...note.mark,
-		scheme: theme.scheme,
-		tint: iphonePalettes[theme.scheme].ink2
-	})
-}
-
-// A picture across the column at one height whatever it holds, the tile's colour while it loads and after it fails, so the words under it never move: the save's own picture fills it, a picture in its words fits whole.
+// A picture across the column at one height whatever it holds, the tile's colour while it loads and after it fails, so the words under it never move: the note's own picture fills it, a picture in its words fits whole.
 function widePicture(
 	screen: StashScreen,
 	theme: Theme,
@@ -202,67 +133,7 @@ function deleteControl(id: string) {
 	return Control.cases.Command.make({destructive: true, id, label: 'Delete', symbol: Option.some('trash')})
 }
 
-// A tag: its newest saves' pictures stacked over the tag's mark, opening its rules.
-export function tagRow(
-	screen: StashScreen,
-	theme: Theme,
-	found: {readonly previews: readonly ReturnType<typeof noteRow>[]; readonly tag: TagName},
-	id: string
-) {
-	const mark = stackMark(
-		screen,
-		theme,
-		pipe(
-			found.previews,
-			Array.filterMap(preview => Result.fromOption(screen.picture(preview), Function.constVoid)),
-			Array.take(3)
-		),
-		{scheme: theme.scheme, symbol: 'tag', tint: iphonePalettes[theme.scheme].ink2}
-	)
-	const match = Option.isSome(screen.home.results) ? screen.matchText : undefined
-	return row<never>(system, theme, {id, mark, match, name: found.tag})
-}
-
-// A saved note under a tag's rules: the whole row opens the saved article, its age under its title; a swipe or a long press asks before deleting it, as the saves list and the web ask.
-export function noteLink(
-	screen: StashScreen,
-	theme: Theme,
-	note: ReturnType<typeof noteRow>,
-	key: string,
-	tag: TagName
-) {
-	const pending = Array.contains(screen.waiting, note.id)
-	return swipeRow<never>(system, {
-		actions: screen.canCapture ? [deleteControl(`ask:${note.id}`)] : [],
-		choose: screen.rowChoice,
-		confirmation: {
-			action: 'Delete',
-			asked: Option.contains(screen.deleting, note.id),
-			confirm: (el, event) => screen.confirmDelete(el, event, note.id),
-			dismiss: screen.dismissDelete,
-			symbol: 'trash',
-			title: NOTE_WORDS.delete(note.title)
-		},
-		content: linkRow<never>(
-			system,
-			theme,
-			{
-				id: key,
-				label: `${note.title}, ${note.mark.label}, ${note.line}`,
-				mark: saveMark(screen, theme, note),
-				name: note.title,
-				opens: 'inside',
-				pending,
-				subtitle: note.line
-			},
-			el => screen.openSource(el, 'buttonPress', note.id, tag)
-		),
-		id: key,
-		pending
-	})
-}
-
-// Why a save's read stopped, its state and Read again, in the open save; a failed read keeps Read again apart from the link to the original, so each tap has one effect.
+// Why a note's read stopped, its state and Read again, in the open note; a failed read keeps Read again apart from the link to the original, so each tap has one effect.
 function failure(screen: StashScreen, theme: Theme, note: ReturnType<typeof libraryRow>) {
 	if (Predicate.isUndefined(note.indicator)) return undefined
 	const pending = Array.contains(screen.waiting, note.id)
@@ -299,12 +170,12 @@ function failure(screen: StashScreen, theme: Theme, note: ReturnType<typeof libr
 		)
 }
 
-// A share Stash has not taken: why under its name in the error ink, sent again by itself, and Delete under a swipe or a long press. One whose first upload is under way says so in its chip and has no Delete, since iOS may still deliver it.
+// A share Stash has not taken: its state word in the error ink and why after it, sent again by itself, and Delete under a swipe or a long press. One whose first upload is under way reads `Sending` and has no Delete, since iOS may still deliver it.
 export function unsentRow(screen: StashScreen, theme: Theme, share: ReturnType<typeof shareRow>) {
 	const key = `share:${share.id}`
-	const mark = slot(stacked(system.Stack<never>().children(sourceIcon(theme.scheme, share)), 0))
+	const mark = slot(sourceIcon(theme.scheme, share))
 	if (share.sending) {
-		return row<never>(system, theme, {chip: {label: share.line, state: 'progress'}, id: key, mark, name: share.title})
+		return row<never>(system, theme, {id: key, mark, name: share.title, role: 'fact', subtitle: share.line})
 	}
 	return swipeRow<never>(system, {
 		actions: [deleteControl(`discard:${share.id}`)],
@@ -313,6 +184,7 @@ export function unsentRow(screen: StashScreen, theme: Theme, share: ReturnType<t
 			id: key,
 			mark,
 			name: share.title,
+			role: 'fact',
 			subtitle: share.line,
 			subtitleColor: iphonePalettes[theme.scheme].error
 		}),
@@ -320,56 +192,77 @@ export function unsentRow(screen: StashScreen, theme: Theme, share: ReturnType<t
 	})
 }
 
-// A save in the list, one height whatever its state: its pictures, its title, who posted it, how many pictures it has and the day it was saved, and its state as the web's chip. A failed read says why in the error ink and offers Read again. The row opens the save, which explains the rest; a swipe or a long press deletes it, the full swipe first.
-export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<typeof libraryRow>) {
-	const key = `save:${note.id}`
+// A note in the list, one height whatever its state: its picture or source, its title, its line with its state word first in the state's ink, and when it was saved trailing. In what needs a look, Read again stands in that place. The row opens the note; a swipe or a long press deletes it, the full swipe first, or opens its original.
+export function noteListRow(
+	screen: StashScreen,
+	theme: Theme,
+	note: ReturnType<typeof libraryRow>,
+	options: {readonly look?: boolean} = {}
+) {
+	const key = noteRowId(note.id)
 	const pending = Array.contains(screen.waiting, note.id)
-	const result = Option.isSome(screen.home.results)
-	const source = String.isNonEmpty(note.byline) ? note.byline : note.mark.label
-	const failed = note.status === 'failed' && note.indicator.state === 'error'
-	const retry =
-		note.indicator?.state === 'error'
-			? [
-					Control.cases.Command.make({
-						id: `retry:${note.id}`,
-						label: READ_AGAIN,
-						symbol: Option.some('arrow.clockwise')
-					})
-				]
-			: []
+	const error = note.indicator?.state === 'error'
+	const retry = error
+		? [Control.cases.Command.make({id: `retry:${note.id}`, label: READ_AGAIN, symbol: Option.some('arrow.clockwise')})]
+		: []
+	const original = Option.match(note.link, {
+		onNone: () => [],
+		onSome: () => [
+			Control.cases.Command.make({
+				id: `open:${note.id}`,
+				label: openOn(note.mark.label),
+				symbol: Option.some('arrow.up.right')
+			})
+		]
+	})
 	const content = row<never>(system, theme, {
 		action:
-			failed && screen.canCapture
+			options.look === true && error && screen.canCapture
 				? rowAction<never>(
 						system,
 						{disabled: pending, label: READ_AGAIN, spoken: NOTE_WORDS.readAgain(note.title), symbol: 'arrow.clockwise'},
 						el => screen.retryNote(el, 'buttonPress', note.id)
 					)
 				: undefined,
-		chip: note.indicator,
 		id: key,
-		label: pipe(
-			[note.title, source, note.status === 'failed' ? note.line : '', note.indicator?.label ?? ''],
-			Array.filter(String.isNonEmpty),
-			Array.join(', ')
+		label: pipe([note.title, note.line, note.figure], Array.filter(String.isNonEmpty), Array.join(', ')),
+		// Its picture in the slot over its source's logo until it draws, and the logo alone without one.
+		mark: slot(
+			kept(
+				screen,
+				screen.picture(note),
+				system
+					.Stack<never>()
+					.prop('modifiers', [
+						Modifier.cases.frame.make({height: Option.some(IPHONE_MARK.size), width: Option.some(IPHONE_MARK.size)}),
+						HIDDEN
+					])
+					.children(
+						LogoTile<never>(system, {...note.mark, scheme: theme.scheme, tint: iphonePalettes[theme.scheme].ink2})
+					),
+				file =>
+					thumbnail<never>(system, file, {
+						height: IPHONE_MARK.size,
+						radius: IPHONE_MARK.radius,
+						width: IPHONE_MARK.size
+					})
+			)
 		),
-		mark: saveMark(screen, theme, note),
-		match: result ? screen.matchText : undefined,
+		match: Option.isSome(screen.home.results) ? screen.matchText : undefined,
 		name: note.title,
 		nameLines: 2,
 		pending,
-		subtitle:
-			note.status === 'failed'
-				? note.line
-				: pipe([source, note.pictureCount, note.day], Array.filter(String.isNonEmpty), Array.join(' · ')),
-		subtitleColor: failed ? iphonePalettes[theme.scheme].error : undefined
+		subtitle: String.isEmpty(note.state) ? note.detail : note.state,
+		subtitleColor: error ? iphonePalettes[theme.scheme].error : undefined,
+		subtitleDetail: String.isEmpty(note.state) || String.isEmpty(note.detail) ? undefined : ` · ${note.detail}`,
+		value: options.look === true && error ? undefined : note.figure
 	})
 	return swipeRow<never>(system, {
-		actions: screen.canCapture ? [deleteControl(`ask:${note.id}`), ...retry] : [],
+		actions: screen.canCapture ? [deleteControl(`ask:${note.id}`), ...original, ...retry] : original,
 		choose: screen.rowChoice,
 		confirmation: {
 			action: 'Delete',
-			asked: Option.contains(screen.deleting, note.id),
+			asked: Option.contains(screen.deleting, note.id) && screen.deletingFrom === 'row',
 			confirm: (el, event) => screen.confirmDelete(el, event, note.id),
 			dismiss: screen.dismissDelete,
 			symbol: 'trash',
@@ -515,55 +408,21 @@ function articleBlock(
 	return inline(block.text, {anchor})
 }
 
-// The rules the open save added, each where it stands on its tag's page; a row opens that page.
-function added(
-	screen: StashScreen,
-	theme: Theme,
-	rules: NonNullable<Option.Option.Value<StashScreen['article']>>['rules']
-) {
-	return (
-		Array.isReadonlyArrayNonEmpty(rules) &&
-		section<never>(
-			system,
-			'rules',
-			ADDED_RULES,
-			Array.map(rules, rule =>
-				linkRow<never>(
-					system,
-					theme,
-					{
-						id: `rule:${rule.key}`,
-						label: `${rule.rule}, ${rule.tag}, rule ${rule.place}`,
-						name: rule.rule,
-						opens: 'inside',
-						subtitle: rule.tag,
-						subtitleMono: true,
-						value: rule.place,
-						wrap: true
-					},
-					el => screen.openTag(el, 'buttonPress', rule.tag)
-				)
-			)
-		)
-	)
-}
-
-// A saved article read whole: that it was saved before, its picture, where it is from and when it was saved, its title over its tags, each opening its rules, what Stash kept of it, the rules it added, then the post, with the original in the toolbar. While its body is on its way the summary shows, and the body lands in place.
+// A note read whole: that it was saved before, its title, picture and gist, then the full text in the same scroll and its tags, each filtering the notes, with Open and Delete in the toolbar. While its body is on its way the gist shows, and the body lands in place.
 export function article(screen: StashScreen, theme: Theme): ColumnOptions<never> {
 	return Option.match(screen.article, {
-		// A save that is gone says so; one a search leaves out leaves the detail empty, as the list is.
+		// A note that is gone says so; one a search leaves out leaves no detail, as the list says.
 		onNone: () => ({
 			content: screen.articleMissing
-				? () => unavailable<never>(system, {cause: SAVE_GONE, symbol: 'questionmark.folder', title: NOT_FOUND})
+				? () => unavailable<never>(system, {cause: NOTE_GONE, symbol: SECTIONS[0].symbol, title: NOT_FOUND})
 				: Function.constUndefined,
-			noun: 'save',
+			noun: 'note',
 			read: screen.articleRead,
-			title: ''
+			title: NOTE
 		}),
 		onSome: found => {
 			const note = found.note
 			const blocks = markdownBlocks(found.body, {owner: note})
-			const source = String.isNonEmpty(note.byline) ? `${note.mark.label} · ${note.byline} · ` : `${note.mark.label} · `
 			const head = system
 				.Column<never>()
 				.prop('alignment', 'leading')
@@ -571,73 +430,93 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 				.prop('spacing', 12)
 				.prop('modifiers', [Modifier.cases.rowAnchor.make({key: `head:${note.id}`}), LEADING, NO_SEPARATOR])
 				.children(
-					found.duplicate && statusChip<never>(system, theme.scheme, 'new', ALREADY_SAVED),
+					text(note.title, [Modifier.cases.font.make({textStyle: Option.some('title3'), weight: Option.some('bold')})]),
 					Option.isSome(screen.picture(note)) &&
 						widePicture(screen, theme, screen.picture(note), {fill: true, label: ''}),
-					system
-						.Column<never>()
-						.prop('alignment', 'leading')
-						.prop('spacing', 6)
-						.children(
-							system
-								.Text<never>()
-								// Keyed by the whole line, as SwiftUI keeps a nested Text's first words: a byline a retry brings refreshes it.
-								.key(`${source}${found.saved}`)
-								.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')}), SECONDARY])
-								.children(text(source), text(found.saved, [MONO_LINE])),
-							text(note.title, [
-								Modifier.cases.font.make({textStyle: Option.some('title3'), weight: Option.some('bold')})
-							]),
-							Array.isReadonlyArrayNonEmpty(found.tags) &&
-								chipFlow<never>(
-									Array.map(found.tags, tag =>
-										tagChip<never>(system, theme.scheme, {label: tag, spoken: `Open ${tag}`}, el =>
-											screen.openTag(el.key(`tag:${tag}`), 'buttonPress', tag)
-										)
-									)
-								).key('tags'),
-							String.isNonEmpty(note.description) &&
-								text(note.description, [Modifier.cases.font.make({textStyle: Option.some('body')})]),
-							found.summaryOnly && text(OFFLINE_SUMMARY, [SECONDARY])
-						)
+					String.isNonEmpty(found.gist) &&
+						text(found.gist, [Modifier.cases.font.make({textStyle: Option.some('body')})]),
+					found.summaryOnly && text(OFFLINE_SUMMARY, [SECONDARY])
 				)
 			const body = Array.map(blocks, (block, index) =>
 				articleBlock(screen, block, index, note, theme).key(`body:${index}`)
 			)
-			return {
-				accessory: Option.isSome(note.link)
-					? screen.openNote(
-							system
-								.Button<never>()
-								.key('original')
-								.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: openOn(note.mark.label)})])
-								.children(titledLabel<never>(system, openOn(note.mark.label), Option.some('arrow.up.right'))),
-							'buttonPress',
-							note.id
+			// Its tags at the end, as on the web, each filtering the notes by it.
+			const tags =
+				Array.isReadonlyArrayNonEmpty(found.tags) &&
+				section<never>(system, 'tags', TAGS, [
+					chipFlow<never>(
+						Array.map(found.tags, tag =>
+							tagChip<never>(system, theme.scheme, {label: `#${tag}`, spoken: filterBy(tag)}, el =>
+								screen.applyTag(el.key(`tag:${tag}`), 'buttonPress', tag)
+							)
 						)
-					: undefined,
+					)
+						.key('tags')
+						.prop('modifiers', [LEADING, NO_SEPARATOR])
+				])
+			const lead = section<never>(system, 'article', '', [head, failure(screen, theme, note)])
+			return {
+				// Open and Delete at the bar's end, the same place as on the web.
+				accessory: system
+					.Stack<never>()
+					.key('actions')
+					.prop('spacing', 8)
+					.children(
+						Option.isSome(note.link) &&
+							screen.openNote(
+								system
+									.Button<never>()
+									.key('original')
+									.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: openOn(note.mark.label)})])
+									.children(titledLabel<never>(system, openOn(note.mark.label), Option.some('arrow.up.right'))),
+								'buttonPress',
+								note.id
+							),
+						screen.canCapture &&
+							confirmFrom<never>(
+								system,
+								screen.askDelete(
+									system
+										.Button<never>()
+										.key('delete')
+										.prop('buttonRole', 'destructive')
+										.prop('modifiers', [
+											Modifier.cases.accessibilityLabel.make({label: 'Delete'}),
+											Modifier.cases.disabled.make({disabled: Array.contains(screen.waiting, note.id)})
+										])
+										.children(titledLabel<never>(system, 'Delete', Option.some('trash'))),
+									'buttonPress',
+									note.id
+								),
+								{
+									action: 'Delete',
+									asked: Option.contains(screen.deleting, note.id) && screen.deletingFrom === 'detail',
+									confirm: (el, event) => screen.confirmDelete(el, event, note.id),
+									dismiss: screen.dismissDelete,
+									message: DELETE_IMPACT,
+									symbol: 'trash',
+									title: NOTE_WORDS.delete(note.title)
+								}
+							)
+					),
 				content: () =>
 					list<never>(system, {
 						key: `article:${note.id}`,
-						rows: [
-							section<never>(system, 'article', '', [head, failure(screen, theme, note)]),
-							added(screen, theme, found.rules),
-							section<never>(system, 'body', '', body)
-						]
+						rows: [lead, section<never>(system, 'body', '', body), tags]
 					}),
-				noun: 'save',
-				place: `stash:${screen.accountGeneration}:save:${note.id}`,
+				noun: 'note',
+				place: `stash:${screen.accountGeneration}:note:${note.id}`,
 				read: screen.articleRead,
-				title: '',
-				// The summary and what is kept stand while the body is read, so it lands in place.
-				waiting: () =>
-					list<never>(system, {
-						key: `article:${note.id}`,
-						rows: [
-							section<never>(system, 'article', '', [head, failure(screen, theme, note)]),
-							added(screen, theme, found.rules)
-						]
-					})
+				subtitle: pipe(
+					[note.mark.label, note.byline, found.saved],
+					Array.filter(String.isNonEmpty),
+					Array.dedupe,
+					Array.join(' · ')
+				),
+				// The column is titled as it is from its first frame, whatever note it shows; the note's own title leads its text, whole.
+				title: NOTE,
+				// The gist and what is kept stand while the full text is read, so it lands under them and nothing above moves.
+				waiting: () => list<never>(system, {key: `article:${note.id}`, rows: [lead, tags]})
 			}
 		}
 	})

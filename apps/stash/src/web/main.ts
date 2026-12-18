@@ -99,7 +99,7 @@ mountPage(StashRoute, root =>
 		mountWeb(elements => StashApp(elements, Stash), Router.props(StashRoute), root),
 		Layer.provideMerge(
 			layerStash,
-			Layer.mergeAll(layerDevice, layerWebShell('stash', {signIn: 'manual', snapshots: ['/', '/tags/', '/saves/']}))
+			Layer.mergeAll(layerDevice, layerWebShell('stash', {signIn: 'manual', snapshots: ['/', '/notes/']}))
 		)
 	)
 )

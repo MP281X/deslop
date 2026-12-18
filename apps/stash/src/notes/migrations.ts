@@ -459,6 +459,11 @@ export function migrations(files: Context.Context<NoteFiles>) {
 							: Effect.void,
 					{concurrency: 1, discard: true}
 				)
+			}),
+			// Nothing reads what each page revision changed since the feed went, so the changes go with their index.
+			'0019_drop_rule_changes': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* sql`DROP TABLE rule_changes`
 			})
 		}),
 		table: 'notes_migrations'
