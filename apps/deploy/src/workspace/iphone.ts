@@ -39,7 +39,7 @@ function page(screen: DeployScreen, theme: Theme) {
 						})
 					]
 				}),
-				...accountMenu({account: screen.signOutAccount, app: 'Deploy', pending: screen.accountSignOut.pending})
+				...accountMenu({account: screen.signedIn, app: 'Deploy', pending: screen.accountSignOut.pending})
 			],
 			choose: signOutChoice(screen.sortBy, screen.accountSignOut.pressWhen)
 		}

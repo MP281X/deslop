@@ -55,7 +55,7 @@ export function directoryOf(screen: DeployScreen) {
 // The signed-in account's menu: who it is and how to sign out.
 export function accountToolbar(screen: DeployScreen) {
 	return {
-		actions: accountMenu({account: screen.signOutAccount, app: 'Deploy', pending: screen.accountSignOut.pending}),
+		actions: accountMenu({account: screen.signedIn, app: 'Deploy', pending: screen.accountSignOut.pending}),
 		choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen)
 	} satisfies ToolbarOptions
 }

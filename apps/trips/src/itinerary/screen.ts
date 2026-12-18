@@ -184,16 +184,6 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOp
 		past: step.phase === 'landed',
 		seat,
 		state,
-		stops: pipe(
-			flight.live,
-			Option.flatMap(Struct.get('stops')),
-			Option.getOrElse(Array.empty),
-			Array.map((stop, position) => ({
-				id: `stop-${position}`,
-				name: stop.name,
-				time: clockIn(stop.at, flight.from.timeZone)
-			}))
-		),
 		symbol: MODE_GLYPHS[flight.mode],
 		to: flight.to.name,
 		toMapUrl: mapsLink(flight.to, 'place'),

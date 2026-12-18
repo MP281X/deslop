@@ -18,7 +18,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
 
 import {agoOf, countOf, noneFor, noneOf} from '@deslop/components/format'
-import {SignOutAccount} from '@deslop/components/model'
+import {SignedIn} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {blockingFailure, isDeniedCause, isDropped} from '@deslop/runtime/client/live-stream'
 import {readState} from '@deslop/runtime/client/shell'
@@ -88,7 +88,7 @@ export const Model = Schema.Struct({
 	// What the bar's search looks for on the page shown.
 	query: Schema.String,
 	route: DeployRoute,
-	signOutAccount: Schema.OptionFromUndefinedOr(SignOutAccount),
+	signedIn: Schema.OptionFromUndefinedOr(SignedIn),
 	sort: Schema.Option(Sort),
 	tracks: Schema.Record(AppId, AppRead)
 })
@@ -97,7 +97,7 @@ export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	...inventoryMessages,
 	...metricsMessages,
-	Account: {signOutAccount: Schema.OptionFromUndefinedOr(SignOutAccount)},
+	Account: {signedIn: Schema.OptionFromUndefinedOr(SignedIn)},
 	Back: {},
 	ImplicitDetailVisibility: {visible: Schema.Boolean},
 	OpenedUrl: {url: Schema.String},
@@ -404,7 +404,7 @@ export function readScreen(
 				processDays: AsyncResult.initial(),
 				query: options.query ?? '',
 				route: DeployRoute.Home({search: {page: Option.some(options.page)}}),
-				signOutAccount: Option.none(),
+				signedIn: Option.none(),
 				sort,
 				starts: AsyncResult.initial(),
 				tracks: {}

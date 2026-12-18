@@ -8,7 +8,7 @@ import type {RouteIntent} from '@deslop/components/navigation'
 import {PaneRead} from '@deslop/components/panes'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {OpenUrl} from '@deslop/runtime/client/shell'
-import {signOutAccount} from '@deslop/runtime/client/sign-out'
+import {signedIn} from '@deslop/runtime/client/sign-out'
 import {slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -247,7 +247,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					select: p.part((el, event: string, id: TraceId) => el.on(event, Message.Trace({id})))
 				},
 				sidebar,
-				signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
+				signedIn: signedIn({account: AsyncResult.value(model.account), saved: model.savedSignOut}),
 				toolbar: {actions: [], choose: p.part(chooseToolbar(Action, Message.Action))},
 				tracePage,
 				turnTrace: p.part((el, event: string, page: number) => el.on(event, Message.TracePage({page})))

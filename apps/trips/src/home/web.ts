@@ -1,11 +1,10 @@
 import {Array, Number, Option, Predicate, String, Struct} from 'effect'
 
-import {countOf, noneOf} from '@deslop/components/format'
+import {noneOf} from '@deslop/components/format'
 import type {State} from '@deslop/components/tokens'
-import {Icon} from '@deslop/components/web'
 import {Timeline, Stop} from '@deslop/components/web/chart'
 import type {StopPlaceOptions} from '@deslop/components/web/chart'
-import {Button, IconButton, SegmentButton, Segmented} from '@deslop/components/web/controls'
+import {IconButton, SegmentButton, Segmented} from '@deslop/components/web/controls'
 import {Block, BlockLabel, Wrap} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -47,18 +46,8 @@ function stopTone(state: State, options: {readonly moved: boolean}) {
 	return options.moved ? 'warning' : undefined
 }
 
-// One leg down the rail: where it leaves with its gate and service, the stops it makes when opened, where it arrives, and the change to the next leg.
-export function legStops(
-	h: WebHost,
-	leg: Leg,
-	options: {
-		readonly expandedStops?: boolean
-		readonly onDelete?: TripsScreen['legAction']
-		readonly onToggleStops?: TripsScreen['toggleStops']
-	} = {}
-) {
-	const stopsOpen = options.expandedStops === true
-	const toggles = Array.isReadonlyArrayNonEmpty(leg.stops) && Predicate.isNotUndefined(options.onToggleStops)
+// One leg down the rail: where it leaves with its gate and service, where it arrives, and the change to the next leg.
+export function legStops(h: WebHost, leg: Leg, options: {readonly onDelete?: TripsScreen['legAction']} = {}) {
 	const service = Array.join(
 		Array.getSomes([
 			Option.some(changed(leg.number, {moved: leg.numberChanged})),
@@ -83,17 +72,9 @@ export function legStops(
 			time: leg.departs,
 			tone: stopTone(leg.state.state, {moved: departureMoved}),
 			trailing:
-				(String.isNonEmpty(leg.state.text) || toggles || Predicate.isNotUndefined(options.onDelete)) &&
+				(String.isNonEmpty(leg.state.text) || Predicate.isNotUndefined(options.onDelete)) &&
 				Wrap(h).children(
 					stateChip(h, leg.state),
-					toggles &&
-						options
-							.onToggleStops(
-								Button(h, {variant: 'ghost'}).attr('aria-expanded', stopsOpen ? 'true' : 'false'),
-								'click',
-								leg.id
-							)
-							.children(countOf(leg.stops.length, 'stop', 'stops'), Icon(h, 'chevron.down', 14)),
 					// Each leg of the day deletes on its own, without opening it first.
 					Predicate.isNotUndefined(options.onDelete) &&
 						options.onDelete(
@@ -103,11 +84,6 @@ export function legStops(
 						)
 				)
 		}),
-		...(stopsOpen
-			? Array.map(leg.stops, stop =>
-					Stop(h, {key: `${leg.id}:${stop.id}`, lines: [stop.name], minor: true, time: stop.time})
-				)
-			: []),
 		Stop(h, {
 			key: `${leg.id}:to`,
 			lines: Array.getSomes([
@@ -138,37 +114,20 @@ export function legStops(
 export function dayTimeline(
 	h: WebHost,
 	legs: readonly Leg[],
-	options: {
-		readonly expanded?: readonly string[]
-		readonly onDelete?: TripsScreen['legAction']
-		readonly onToggleStops?: TripsScreen['toggleStops']
-	} = {}
+	options: {readonly onDelete?: TripsScreen['legAction']} = {}
 ) {
-	return Timeline(h, 'Timeline').children(
-		Array.flatMap(legs, leg =>
-			legStops(h, leg, {
-				expandedStops: Array.contains(options.expanded ?? [], leg.id),
-				...(Predicate.isNotUndefined(options.onDelete) && {onDelete: options.onDelete}),
-				...(Predicate.isNotUndefined(options.onToggleStops) && {onToggleStops: options.onToggleStops})
-			})
-		)
-	)
+	return Timeline(h, 'Timeline').children(Array.flatMap(legs, leg => legStops(h, leg, options)))
 }
 
 // A travel day's whole rail in its own block, as the open day shows it; among several days, titled as the list titles its group.
 export function dayBlock(
 	h: WebHost,
 	day: {readonly id: string; readonly legs: readonly Leg[]},
-	options: {
-		readonly expanded?: readonly string[]
-		readonly onDelete?: TripsScreen['legAction']
-		readonly onToggleStops?: TripsScreen['toggleStops']
-		readonly title?: string
-	} = {}
+	options: {readonly onDelete?: TripsScreen['legAction']; readonly title?: string} = {}
 ) {
 	return Block(h, {key: `day:${day.id}`, label: options.title}).children(
 		Predicate.isNotUndefined(options.title) && BlockLabel(h, {label: options.title}),
-		dayTimeline(h, day.legs, options)
+		dayTimeline(h, day.legs, Predicate.isNotUndefined(options.onDelete) ? {onDelete: options.onDelete} : {})
 	)
 }
 

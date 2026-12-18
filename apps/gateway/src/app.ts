@@ -21,6 +21,7 @@ import type {ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {Refresh, observeRead} from '@deslop/runtime/client/shell'
+import {signedIn} from '@deslop/runtime/client/sign-out'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {slide} from '@deslop/runtime/client/workspace'
 import type {SessionId, UserId} from '@deslop/runtime/shared/auth'
@@ -154,7 +155,6 @@ const Screen = Component.define({
 		const ending = endingOf(model.ending, model.sessions, p.props.now)
 		const activeSection = sectionOfRoute(model.route, {admin: isAdmin})
 		const answered = {
-			account: pipe(viewer, Option.filter(Struct.get('signOut')), Option.map(Struct.get('name'))),
 			answering: pipe(model.admission, Option.filter(Struct.get('pending')), Option.map(Struct.get('id'))),
 			askEndSession: p.part((el, event: string, id: SessionId) => el.on(event, Message.AskEndSession({id}))),
 			canEndSession: AsyncResult.isSuccess(model.account) && AsyncResult.isSuccess(model.sessions),
@@ -204,6 +204,7 @@ const Screen = Component.define({
 			reads: [],
 			routeMissing: false,
 			section: activeSection,
+			signedIn: signedIn({account: viewer, saved: false}),
 			toggleActivity: p.part((el, event: string, id: SessionId) => el.on(event, Message.ToggleActivity({id}))),
 			// The iPhone's session list selects the session whose activity it shows under it.
 			toggleChosen: p.part(
@@ -255,8 +256,8 @@ const Screen = Component.define({
 					state
 				} as const
 			},
-			onSome: signedIn => {
-				if (signedIn.role !== 'Admin') return {...listedWith([]), kind: 'sessions'} as const
+			onSome: member => {
+				if (member.role !== 'Admin') return {...listedWith([]), kind: 'sessions'} as const
 				const listed = listedWith(
 					answeredRows(peopleOf(model.people, p.props.now), shownAnswers(model.answered, model.admission), p.props.now)
 				)

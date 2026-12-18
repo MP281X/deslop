@@ -114,16 +114,16 @@ export function Mark<M>(h: Html.H<M>, options: MarkTileOptions) {
 		)
 }
 
-// A person's mark: their picture in a circle, or their initial where they have none.
+// A person's mark: their picture in a circle over their initial, which shows where they have none, while it loads or when it fails.
 export function Avatar<M>(h: Html.H<M>, options: {readonly initial: string; readonly url: Option.Option<string>}) {
 	return h.span
 		.class('ui-mark')
 		.attrs({'aria-hidden': 'true', 'data-person': '', 'data-picture': Option.isSome(options.url) ? '' : undefined})
 		.children(
-			Option.match(options.url, {
-				onNone: () => options.initial,
-				onSome: url => h.img.attrs({alt: '', referrerpolicy: 'no-referrer', src: url})
-			})
+			options.initial,
+			Option.getOrUndefined(
+				Option.map(options.url, url => h.img.key(url).attrs({alt: '', referrerpolicy: 'no-referrer', src: url}))
+			)
 		)
 }
 

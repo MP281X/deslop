@@ -11,15 +11,15 @@ import {AppState, Dimensions, Linking} from 'react-native'
 import NativeSourceCode from 'react-native/Libraries/NativeModules/specs/NativeSourceCode'
 import WebSocket from 'react-native/Libraries/WebSocket/WebSocket'
 
-import {Profile, profileAtom, profileRegistry} from '@deslop/components/native/navigation'
+import {profileAtom, profileRegistry} from '@deslop/components/native/navigation'
 import {iphoneRouter} from '@deslop/components/native/router'
 import type {IPhoneLink} from '@deslop/components/native/router'
-import {avatarOf} from '@deslop/runtime/shared/auth'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import {observe} from '#client/atom.ts'
 import {layerSocketProtocol} from '#client/protocol.ts'
 import {OpenUrl, Shell, layerShell} from '#client/shell.ts'
+import {profileOf} from '#client/sign-out.ts'
 import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {activation, registerNotifications} from '#iphone/notifications.ts'
@@ -149,10 +149,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 							// The sidebar's profile shows whoever the shell has admitted.
 							yield* observe(account.account, result => {
 								if (!AsyncResult.isSuccess(result)) return profileRegistry.set(profileAtom, Option.none())
-								return profileRegistry.set(
-									profileAtom,
-									Option.some(Profile.make({avatar: avatarOf(result.value.id), name: result.value.name}))
-								)
+								return profileRegistry.set(profileAtom, Option.some(profileOf(result.value)))
 							}).pipe(Stream.runDrain, Effect.forkScoped)
 						})
 					).pipe(Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer)),

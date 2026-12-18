@@ -411,8 +411,15 @@
 }
 
 .ui-mark[data-person] {
+	position: relative;
 	border-radius: 50%;
 	font: 500 11px/16px var(--font);
+}
+
+/* A person's picture covers their initial; one still loading or that failed leaves the initial showing. */
+.ui-mark[data-person] > img {
+	position: absolute;
+	inset: 0;
 }
 
 .ui-mark[data-plain] {
@@ -478,6 +485,9 @@
 }
 
 .ui-menu-account {
+	display: flex;
+	align-items: center;
+	gap: 8px;
 	margin-block: 0 4px;
 	padding: 4px 8px 8px;
 	border-bottom: 1px solid var(--line);

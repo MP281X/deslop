@@ -11,7 +11,7 @@ import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeDetailPane, observeRead} from '@deslop/runtime/client/shell'
-import {signOutAccount} from '@deslop/runtime/client/sign-out'
+import {signedIn} from '@deslop/runtime/client/sign-out'
 import {selection} from '@deslop/runtime/client/workspace'
 
 import {TripsReads, activated, keepBoard, registering, reopenBoard, savedDocuments} from './board/screen.ts'
@@ -55,7 +55,6 @@ const Screen = definition.make({
 		dialog: Option.none(),
 		document: Option.none(),
 		error: Option.none(),
-		expandedStops: [],
 		openingDocument: Option.none(),
 		pastOpen: Option.none(),
 		query: '',
@@ -156,7 +155,6 @@ const Screen = definition.make({
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			dropShare: p.part((el, event: string, shareId: ShareId) => el.on(event, Message.DropShare({id: shareId}))),
 			error: model.error,
-			expandedStops: model.expandedStops,
 			itinerary: listed,
 			// Actions in the selected leg and its journey.
 			legAction: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
@@ -218,14 +216,13 @@ const Screen = definition.make({
 				sending: Array.countBy(model.shares, share => share.state === 'sending')
 			},
 			showList: p.part((el, event: string) => el.on(event, Message.ShowList())),
-			signOutAccount: loaded ? signOutAccount({account: model.account, saved: read.signOut}) : Option.none(),
+			signedIn: loaded ? signedIn({account: AsyncResult.value(model.account), saved: read.signOut}) : Option.none(),
 			stale: read.stale,
 			ticket,
 			// A ticket was chosen on the leg's page, so the iPhone shows it in the page's place.
 			ticketChosen: Option.isSome(model.document) || (linked && Option.isSome(ticket)),
 			tickets,
 			togglePast: p.part((el, event: string) => el.on(event, Message.TogglePast({open: !pastOpen}))),
-			toggleStops: p.part((el, event: string, flightId: FlightId) => el.on(event, Message.ToggleStops({id: flightId}))),
 			// Upcoming or past trips, chosen in the iPhone's tab bar by its id.
 			tripsTab: p.part(chooseToolbar(TripsTab, input => Message.TogglePast({open: input.id === 'past'}))),
 			writes: model.writes
@@ -323,7 +320,7 @@ export function TripsApp<V extends View.Elements, R>(
 					reload: (el, event) => screen.retry(screen.reload(el, event), event),
 					toolbar: {
 						actions: accountMenu({
-							account: screen.signOutAccount,
+							account: screen.signedIn,
 							app: 'Trips',
 							pending: screen.pending || screen.accountSignOut.pending
 						}),

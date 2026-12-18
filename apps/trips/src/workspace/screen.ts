@@ -77,8 +77,6 @@ export const Model = Schema.Struct({
 	dialog: Schema.OptionFromUndefinedOr(Dialog),
 	document: Schema.OptionFromUndefinedOr(DocumentId),
 	error: Schema.OptionFromUndefinedOr(Schema.String),
-	// Legs whose intermediate stops are expanded in the timeline; preserved across folds.
-	expandedStops: Schema.Array(FlightId),
 	// Ticket currently being opened, so the sidebar/toolbar shows in-flight state.
 	openingDocument: Schema.OptionFromUndefinedOr(DocumentId),
 	// Explicit Past trips disclosure state; None collapses when upcoming trips exist and opens when only past trips exist. Preserved across folds.
@@ -135,7 +133,6 @@ export const Message = UiSchema.TaggedEnum({
 	Shares: {settled: SettledShares},
 	ShowList: {},
 	TogglePast: {open: Schema.Boolean},
-	ToggleStops: {id: FlightId},
 	Waited: {}
 })
 
@@ -225,7 +222,6 @@ export const update = {
 			board: AsyncResult.initial(),
 			dialog: Option.none(),
 			document: Option.none(),
-			expandedStops: [],
 			openingDocument: Option.none(),
 			pastOpen: Option.none(),
 			removing: [],
@@ -437,11 +433,5 @@ export const update = {
 	// The web breadcrumb always opens the trips list.
 	ShowList: $ => $.run(navigation.issue('back', $.model.route, home)),
 	TogglePast: ($, message) => $.evolve({pastOpen: Option.some(message.open)}),
-	ToggleStops: ($, message) =>
-		$.evolve({
-			expandedStops: Array.contains($.model.expandedStops, message.id)
-				? Array.filter($.model.expandedStops, id => id !== message.id)
-				: Array.append($.model.expandedStops, message.id)
-		}),
 	Waited: $ => $.evolve({waited: true})
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>

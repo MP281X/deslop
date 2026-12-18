@@ -313,7 +313,7 @@ export function OpmApp<V extends View.Elements, R>(
 		view(h, {
 			...screen,
 			choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen),
-			profile: accountMenu({account: screen.signOutAccount, app: 'OPM', pending: screen.accountSignOut.pending})
+			profile: accountMenu({account: screen.signedIn, app: 'OPM', pending: screen.accountSignOut.pending})
 		})
 	)
 }
