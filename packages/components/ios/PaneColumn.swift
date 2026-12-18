@@ -234,8 +234,9 @@ private final class TitleHold: ObservableObject {
     covered = next
     // Waiting for the next push, the large title is tried afresh.
     if next { bare = false }
-    // Landed at its top: the large title grows in over it, as after a hold lets go.
-    if !next { released = true }
+    // Landed at its top: the large title grows in over it, as after a hold
+    // lets go. A detail come back to a place the reader left keeps it.
+    if !next, list.map(Self.scrolled) != true { released = true }
     objectWillChange.send()
   }
 
@@ -277,11 +278,18 @@ private final class TitleHold: ObservableObject {
     if covers != self.covers {
       self.covers = covers
       if covers {
-        // A detail that starts covering after the list's bar collapsed reads it now.
+        // A detail that starts covering after the list's bar collapsed reads
+        // it now, before a push in the same turn starts.
+        if list?.window == nil { covered = ReadingPosition.barCollapsed(below: Self.collapsedBar) }
         DispatchQueue.main.async { [weak self] in self?.cover() }
       } else {
-        // Unfolded beside the list, nothing covers the detail.
+        // Unfolded beside the list, nothing covers the detail, and its
+        // collapsed title keeps its placeholder again.
         covered = false
+        if bare {
+          bare = false
+          DispatchQueue.main.async { [weak self] in self?.objectWillChange.send() }
+        }
       }
     }
     if self.position !== position {
@@ -534,7 +542,8 @@ private struct ListFinder: UIViewRepresentable {
     // A folded detail popped off screen tries its large title afresh on the next push.
     override func didMoveToWindow() {
       super.didMoveToWindow()
-      if window == nil { hold?.left() }
+      // After the update that removed it.
+      if window == nil { DispatchQueue.main.async { [weak hold] in hold?.left() } }
     }
 
     override func layoutSubviews() {
