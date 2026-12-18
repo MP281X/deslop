@@ -110,7 +110,7 @@ function identity(session: Guest) {
 	)
 	return {
 		github: Option.isSome(github),
-		// The owner is whoever Gateway names admin: the tailnet's owner or its GitHub admin.
+		// The owner is whoever Gateway names admin: a GITHUB_ADMINS account, signed in with GitHub or over a GitHub tailnet login.
 		isOwner: Option.exists(session.user, Struct.get('admin')),
 		key: Option.match(session.user, {onNone: () => `guest:${session.id}`, onSome: user => `account:${user.id}`}),
 		name: Option.getOrElse(github, () => `Guest-${String.slice(session.id, 0, 6)}`)
@@ -295,7 +295,7 @@ export class Presence extends Context.Service<
 								socket.verified = session.authAvailable
 								return identity(session)
 							}),
-							Stream.changesWith((a, b) => a.key === b.key && a.name === b.name),
+							Stream.changesWith((a, b) => a.key === b.key && a.name === b.name && a.isOwner === b.isOwner),
 							Stream.switchMap(person => Stream.unwrap(enter(socket, person))),
 							Stream.withSpan('Presence.join', {sampled: false})
 						)
