@@ -262,6 +262,12 @@ const Screen = Component.define({
 			return slide(result, isChapter, $.model.route, next.route)
 		},
 		SaveSeen: ($, next) => $.evolve({seenSave: Number.max($.model.seenSave, next.sequence)}),
+		// A jump of any length: the pager is placed on the turn holding the page, as a rest it started itself.
+		Scrubbed: ($, scrubbed) => {
+			const model = rested($.model, scrubbed.page, {verified: true})
+			if (model === $.model) return $.model
+			return recordPage($, replaced(model))
+		},
 		Searched: ($, next) => ($.model.query === next.query ? $.model : $.evolve({query: next.query})),
 		Select: ($, next) => {
 			if (!OpmRoute.isAnyOf(['Library'])($.model.route)) return $.model

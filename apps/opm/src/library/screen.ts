@@ -191,6 +191,17 @@ export function matchingChapters(rows: readonly ChapterRow[], query: string) {
 	)
 }
 
+// What a search found, under each series it found chapters in, each group named and counted the way every app groups its results.
+export function foundGroups(rows: readonly ChapterRow[]) {
+	const bySeries = Array.groupBy(rows, Struct.get('series'))
+	return Array.flatMap(Series.literals, series =>
+		Option.match(Option.fromUndefinedOr(bySeries[series]), {
+			onNone: () => [],
+			onSome: found => [{key: series, label: SERIES_NAMES[series], rows: found}]
+		})
+	)
+}
+
 // When each chapter came out, for ordering newest first: an undated one sits with the dated chapter before it in its series, so a new chapter without a date never sinks below the other series; an archive older than any date sorts last.
 function postedTimes(rows: readonly ChapterRow[]) {
 	const [, oldestFirst] = Array.mapAccum(Array.reverse(rows), 0, (last, row) => {

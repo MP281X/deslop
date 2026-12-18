@@ -408,6 +408,15 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 			Option.flatMap(problemOf),
 			Option.getOrUndefined
 		),
+		// The scrubber over the chapter shown: its pages, the one it stands on and where the chapter starts in the strip; none at the next chapter's edge.
+		scrub:
+			Predicate.isUndefined(visible) || atEdge
+				? undefined
+				: {
+						count: visible.count,
+						page: Number.increment(visible.page),
+						start: (reading?.turns[turn]?.[0] ?? 0) - visible.page
+					},
 		section,
 		// Every series' chapters, for the sections' counts of what is new.
 		shelves,

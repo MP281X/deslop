@@ -20,7 +20,7 @@ import {sectionOf} from '@deslop/components/sections'
 import {Empty, Spinner} from '@deslop/components/web/feedback'
 import {WatchLayout, watch} from '@deslop/components/web/layout'
 import type {WebHost} from '@deslop/components/web/page'
-import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Strip, Turn} from '@deslop/components/web/reader'
+import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Scrubber, Strip, Turn} from '@deslop/components/web/reader'
 
 import type {OpmScreen} from '#app'
 
@@ -111,7 +111,7 @@ const PageShape = Mount.makeStream('Opm/PageShape', {args: {src: Schema.String}}
 // Which third of the page a tap or click landed in, none on a control or while the page is zoomed: the outer thirds turn the page, the middle one shows the chapter, its page and Back.
 function thirdOf(node: HTMLElement, event: MouseEvent) {
 	if ((window.visualViewport?.scale ?? 1) > 1) return undefined
-	if (event.target instanceof Element && Predicate.isNotNull(event.target.closest('a, button'))) return undefined
+	if (event.target instanceof Element && Predicate.isNotNull(event.target.closest('a, button, input'))) return undefined
 	const frame = node.getBoundingClientRect()
 	if (frame.width <= 0) return undefined
 	const at = (event.clientX - frame.left) / frame.width
@@ -175,7 +175,8 @@ function navigation(node: HTMLElement, slot: Element, options: {readonly place: 
 	}
 	// ← turns to the next page and → back, as the pages read; Space turns to the next and Shift+Space back, as a book reader's does.
 	function keydown(event: KeyboardEvent) {
-		if (event.altKey || event.metaKey || event.ctrlKey) return
+		// The scrubber keeps its own keys.
+		if (event.altKey || event.metaKey || event.ctrlKey || event.target instanceof HTMLInputElement) return
 		if (event.key === ' ') {
 			event.preventDefault()
 			turn(event.shiftKey ? -1 : 1)
@@ -363,6 +364,10 @@ export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNu
 			found => String.isNonEmpty(found.text)
 		),
 		page: strip(h, screen, reader),
+		scrubber:
+			Predicate.isUndefined(screen.scrub) || screen.scrub.count < 2
+				? undefined
+				: screen.scrubbed(Scrubber(h, screen.scrub), 'change', screen.scrub.start),
 		title: reader.title
 	}).onMount(ReaderChrome({chapter: reader.title}))
 }

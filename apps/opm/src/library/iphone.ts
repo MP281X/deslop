@@ -13,7 +13,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
-import {CONTINUE, NO_CHAPTERS, SECTIONS, SERIES_GLYPHS, newOf} from './screen.ts'
+import {CONTINUE, NO_CHAPTERS, SECTIONS, SERIES_GLYPHS, foundGroups, newOf} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 // A chapter's cover in its row, large enough to tell chapters apart at a glance.
@@ -136,12 +136,17 @@ export function chapterList(screen: OpmScreen, theme: Theme) {
 			if (Array.isReadonlyArrayEmpty(found)) {
 				return unavailable<never>(system, {symbol: 'magnifyingglass', title: noneFor('chapters', screen.query)})
 			}
+			const covered = Array.take(found, coveredLength(screen, found))
 			return list<never>(system, {
 				key: 'chapters:found',
-				rows: pipe(
-					found,
-					Array.take(coveredLength(screen, found)),
-					Array.map(chapter => chapterRow(screen, theme, chapter))
+				rows: Array.map(foundGroups(covered), group =>
+					section<never>(
+						system,
+						group.key,
+						group.label,
+						Array.map(group.rows, chapter => chapterRow(screen, theme, chapter)),
+						{count: group.rows.length}
+					)
 				),
 				selection: {id: Option.none(), select: screen.chapterChosen}
 			})
