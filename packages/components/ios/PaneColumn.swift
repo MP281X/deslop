@@ -201,10 +201,14 @@ private final class TitleHold: ObservableObject {
     if let bars { NotificationCenter.default.removeObserver(bars) }
   }
 
+  // Popped off screen: the next push tries its large title afresh, and the
+  // list it uncovers is read now, whatever its bar did meanwhile.
   func left() {
-    guard bare else { return }
-    bare = false
-    objectWillChange.send()
+    if bare {
+      bare = false
+      objectWillChange.send()
+    }
+    cover()
   }
 
   private func cover() {
@@ -213,13 +217,14 @@ private final class TitleHold: ObservableObject {
     if let list, list.window != nil {
       // Mid-push the title keeps what it arrived with, and grows in once landed.
       if let coordinator = Self.navigation(of: list)?.transitionCoordinator {
-        guard !landing else { return }
-        landing = true
-        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
-          self?.landing = false
+        guard !coverLanding else { return }
+        coverLanding = true
+        let queued = coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+          self?.coverLanding = false
           self?.cover()
         }
-        return
+        if queued { return }
+        coverLanding = false
       }
       next = false
     } else {
@@ -263,12 +268,22 @@ private final class TitleHold: ObservableObject {
   // so the system's compact title shows.
   private(set) var bare = false
   private var bars: NSObjectProtocol?
-  // A push the held title waits on to land.
-  private var landing = false
+  // A push the cover and the hold each wait on to land.
+  private var coverLanding = false
+  private var releaseLanding = false
   private var observation: NSKeyValueObservation?
 
   func large(_ large: Bool, position: ReadingPosition?, covers: Bool) -> Bool {
-    self.covers = covers
+    if covers != self.covers {
+      self.covers = covers
+      if covers {
+        // A detail that starts covering after the list's bar collapsed reads it now.
+        DispatchQueue.main.async { [weak self] in self?.cover() }
+      } else {
+        // Unfolded beside the list, nothing covers the detail.
+        covered = false
+      }
+    }
     if self.position !== position {
       self.position = position
       position?.settled = { [weak self] in
@@ -470,13 +485,14 @@ private final class TitleHold: ObservableObject {
     guard held, list === self.list, list.window != nil, position?.resuming != true, !Self.scrolled(list) else { return }
     // A column still being pushed lets its title go once it has landed.
     if let coordinator = Self.navigation(of: list)?.transitionCoordinator {
-      guard !landing else { return }
-      landing = true
-      coordinator.animate(alongsideTransition: nil) { [weak self, weak list] _ in
-        self?.landing = false
+      guard !releaseLanding else { return }
+      releaseLanding = true
+      let queued = coordinator.animate(alongsideTransition: nil) { [weak self, weak list] _ in
+        self?.releaseLanding = false
         if let list { self?.release(list) }
       }
-      return
+      if queued { return }
+      releaseLanding = false
     }
     held = false
     released = true
