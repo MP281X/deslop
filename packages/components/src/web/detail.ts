@@ -15,6 +15,8 @@ export type BlockOptions = {
 	readonly key: string
 	// What the block is, in a quiet line over it, such as CPU · 24 h.
 	readonly label?: string | undefined
+	// Several readouts, a meter and lines under one label, each a step apart, as one card.
+	readonly stack?: boolean | undefined
 }
 
 // A block of the detail, parted from the next by a hairline.
@@ -22,7 +24,11 @@ export function Block<M>(h: Html.H<M>, options: BlockOptions) {
 	return h.section
 		.key(options.key)
 		.class('ui-block')
-		.attrs({'aria-label': options.label, 'data-flush': options.flush === true ? '' : undefined})
+		.attrs({
+			'aria-label': options.label,
+			'data-flush': options.flush === true ? '' : undefined,
+			'data-stack': options.stack === true ? '' : undefined
+		})
 }
 
 export type BlockLabelOptions<M> = {
@@ -99,8 +105,12 @@ export type ReadoutOptions<M = never> = {
 	// Its minutes under it, such as a Spark of calls per minute.
 	readonly chart?: View.Input<M>
 	readonly label: string
+	// A quiet line under the figure, such as the station a time is at.
+	readonly note?: string | undefined
 	readonly tone?: Tone | undefined
 	readonly value: string
+	// What the figure was before it moved, struck through before it, such as a train's booked time beside its late one.
+	readonly was?: string | undefined
 }
 
 // Several figures side by side, each under its label and over its chart where it has one, such as a metric's count, sum and rate, or an app's calls, p95 and failures over the hour.
@@ -111,13 +121,16 @@ export function Readouts<M>(h: Html.H<M>, key: string, items: readonly ReadoutOp
 		.class('ui-readouts')
 		.children(
 			Array.map(items, item =>
-				h.div
-					.key(item.label)
-					.children(
-						h.small.children(item.label),
-						h.p.class('ui-readout').children(h.b.attr('data-tone', item.tone).children(item.value)),
-						item.chart
-					)
+				h.div.key(item.label).children(
+					h.small.children(item.label),
+					h.p.class('ui-readout').children(
+						// Read aloud as `was 10:16`; a struck line alone says nothing to a screen reader.
+						Predicate.isNotUndefined(item.was) && h.s.children(h.span.class('ui-hidden').children('was '), item.was),
+						h.b.attr('data-tone', item.tone).children(item.value)
+					),
+					Predicate.isNotUndefined(item.note) && h.span.class('ui-meta').attr('title', item.note).children(item.note),
+					item.chart
+				)
 			)
 		)
 }

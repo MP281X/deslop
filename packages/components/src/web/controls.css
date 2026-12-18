@@ -364,6 +364,12 @@
 	color: var(--fg);
 }
 
+/* A bar across its whole line, such as how far along a train is. */
+.ui-meter[data-span] {
+	display: block;
+	width: 100%;
+}
+
 /* A ring is a filled share inside its whole outline, so it reads as how far along, never as a spinner's open arc. */
 .ui-meter[data-ring] {
 	box-sizing: border-box;

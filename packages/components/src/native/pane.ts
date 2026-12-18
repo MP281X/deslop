@@ -300,13 +300,32 @@ function rowSubtitle<M>(ui: SwiftUI, theme: Theme, options: Parameters<typeof ro
 // What trails a row's name: its one number in mono, and its action, its state chip, or the spinner of a write in flight.
 function rowTrailing<M>(ui: SwiftUI, theme: Theme, options: Parameters<typeof row<M>>[2], lines: readonly Modifier[]) {
 	const pending = options.pending === true
-	const value =
+	const ink = Predicate.isUndefined(options.valueColor)
+		? SECONDARY
+		: Modifier.cases.foregroundStyle.make({style: options.valueColor})
+	const figure =
 		pending || Predicate.isUndefined(options.value) || String.isEmpty(options.value)
 			? undefined
 			: ui
 					.Text<M>()
 					.prop('text', options.value)
-					.prop('modifiers', [MONO_VALUE, SECONDARY, ...lines])
+					.prop('modifiers', [MONO_VALUE, ink, ...lines])
+	// A second figure under the first, trailing as it does, such as where a train's travellers sit under when it leaves; at accessibility sizes it stacks leading as the row does.
+	const stack = theme.large ? 'leading' : 'trailing'
+	const value =
+		Predicate.isUndefined(figure) || Predicate.isUndefined(options.secondary)
+			? figure
+			: ui
+					.Column<M>()
+					.prop('alignment', stack)
+					.prop('spacing', 2)
+					.children(
+						figure,
+						ui
+							.Text<M>()
+							.prop('text', options.secondary)
+							.prop('modifiers', [MONO_LINE, SECONDARY, ...lines])
+					)
 	// An action keeps its own width, so a narrow column shortens the name rather than wrapping a button's word.
 	const sized =
 		Predicate.isUndefined(options.action) || options.action === false
@@ -356,6 +375,8 @@ export function row<M>(
 		// An action on this row is in flight: the row waits in place, dimmed, a spinner in its trailing place, until the write lands or fails; every other row stays usable.
 		readonly pending?: boolean | undefined
 		readonly role?: RowRole | undefined
+		// A second figure under the value, smaller, such as a seat under a departure time.
+		readonly secondary?: string | undefined
 		// The tag a tap selects when it is another row's, such as the service an address reaches; the row's own id by default.
 		readonly selects?: string | undefined
 		// A quiet line under the name, such as a train number or last active time.
@@ -367,6 +388,8 @@ export function row<M>(
 		// The line under the name holds identifiers or figures, set in mono as the web sets them.
 		readonly subtitleMono?: boolean | undefined
 		readonly value?: string | undefined
+		// The value in the colour of what it reports, such as a departure that moved in the warning colour; secondary ink otherwise.
+		readonly valueColor?: string | undefined
 		// Allow multi-line wrapping for rows whose full sentence matters, such as log messages.
 		readonly wrap?: boolean | undefined
 	}

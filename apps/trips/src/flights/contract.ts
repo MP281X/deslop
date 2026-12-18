@@ -122,11 +122,6 @@ export const TrackingState = Schema.Literals([
 	'diverted'
 ])
 
-export class Stop extends Schema.Class<Stop, {readonly brand: unique symbol}>('trips/Stop')({
-	at: DateTimeUtcFromFiniteMillis,
-	name: Schema.String
-}) {}
-
 // What the flight provider reports; every field is absent until the provider knows it, and each check replaces the whole record.
 export class FlightTracking extends Schema.Class<FlightTracking, {readonly brand: unique symbol}>(
 	'trips/FlightTracking'
@@ -144,8 +139,6 @@ export class FlightTracking extends Schema.Class<FlightTracking, {readonly brand
 	previousGate: absent(Schema.String),
 	providerId: absent(ProviderFlightId),
 	state: TrackingState,
-	// A train's calls between its boarding and alighting stations, as the operator reports them.
-	stops: absent(Schema.Array(Stop)),
 	takeoffActual: absent(DateTimeUtcFromFiniteMillis)
 }) {}
 

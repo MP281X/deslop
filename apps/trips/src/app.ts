@@ -4,9 +4,11 @@ import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 import type {Component, View} from 'effect/ui'
 
+import {countOf} from '@deslop/components/format'
 import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {freshnessOf, headLine} from '@deslop/components/verdict'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -25,9 +27,10 @@ import {DocumentId, FlightId} from '#flights/contract.ts'
 import {notCurrent, shownBoard} from '#flights/screen.ts'
 import type {ShareId} from '#flights/screen.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
-import {TripsTab, ticketOf} from '#home/screen.ts'
+import {TripsTab, nextTrainOf, sectionLine, ticketOf} from '#home/screen.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import {itinerary} from '#itinerary/screen.ts'
+import type {TripDocument} from '#itinerary/screen.ts'
 import {gateCutover} from '#tracking/screen.ts'
 
 // How long a saved board stands in quietly while the server still answers, so a normal launch never flashes a saved notice.
@@ -56,13 +59,13 @@ const Screen = definition.make({
 		document: Option.none(),
 		error: Option.none(),
 		openingDocument: Option.none(),
-		pastOpen: Option.none(),
 		query: '',
 		reachable: true,
 		removing: [],
 		renumbered: [],
 		route: $.props.route,
 		savedDocuments: [],
+		section: 'upcoming',
 		shares: [],
 		waited: false,
 		woke: Option.none(),
@@ -86,7 +89,6 @@ const Screen = definition.make({
 			Option.map(rows =>
 				itinerary(rows, now, documents, {
 					current: !read.local && !read.stale,
-					followDay: TripsRoute.isAnyOf(['Day'])(model.route),
 					renumbered: model.renumbered,
 					saved: model.savedDocuments,
 					target: id
@@ -97,20 +99,27 @@ const Screen = definition.make({
 		const missing = Option.isSome(id) && loaded && Option.isNone(selected)
 		const board = Option.map(selected, day => tripDetail(day, now))
 		const defaultId = Option.flatMap(listed, Struct.get('focus'))
-		const tickets = pipe(listed, Option.map(Struct.get('documents')), Option.getOrElse(Array.empty))
-		// A document chosen on the leg's page, or the one the Live Activity's tap opens: the leg's first that is not a Wallet pass.
-		const linked = TripsRoute.isAnyOf(['Day', 'Leg'])(model.route) && Option.isSome(model.route.search.ticket)
+		const tickets = pipe(listed, Option.map(Struct.get('documents')), Option.getOrElse(Array.empty<TripDocument>))
+		// A ticket chosen in the open day, or the one the Live Activity's tap opens: the first of its train under way that is not a Wallet pass.
+		const linked = TripsRoute.isAnyOf(['Day'])(model.route) && Option.isSome(model.route.search.ticket)
+		const active = Option.map(selected, Struct.get('active'))
 		const ticket = Option.orElse(ticketOf(tickets, model.document), () =>
-			Array.findFirst(tickets, doc => linked && doc.mime !== 'application/vnd.apple.pkpass')
+			pipe(
+				tickets,
+				Array.filter(doc => linked && doc.mime !== 'application/vnd.apple.pkpass'),
+				found =>
+					pipe(
+						found,
+						Array.findFirst(doc => Option.contains(active, doc.flightId)),
+						Option.orElse(() => Array.head(found))
+					)
+			)
 		)
+		// A ticket opens only when asked: chosen, or the Live Activity's tap.
+		const ticketOpen = Option.isSome(model.document) || (linked && Option.isSome(ticket))
 		const previewId = pipe(
 			ticket,
-			Option.filter(
-				doc =>
-					doc.mime !== 'application/vnd.apple.pkpass' &&
-					(model.detailVisible || Option.isSome(id)) &&
-					(!read.local || doc.saved)
-			),
+			Option.filter(doc => ticketOpen && doc.mime !== 'application/vnd.apple.pkpass' && (!read.local || doc.saved)),
 			Option.map(Struct.get('id'))
 		)
 		const failure = pipe(
@@ -126,14 +135,8 @@ const Screen = definition.make({
 		)
 		const loading = Option.isNone(read.problem) && Option.isNone(flights) && !notFound
 		const owner = ownerOf(model.account)
-		const pastOpen = Option.getOrElse(model.pastOpen, () =>
-			Option.exists(
-				listed,
-				found =>
-					(found.coming === 0 || Option.exists(selected, Struct.get('past'))) &&
-					Array.isReadonlyArrayNonEmpty(found.past)
-			)
-		)
+		const freshness = freshnessOf({live: loaded && !read.local && !read.stale, updated: read.updatedAt})
+		const nextTrain = Option.flatMap(listed, found => nextTrainOf(found, now))
 		return {
 			board,
 			checkDistance: p.part((el, event: string, point: {latitude: number; longitude: number; name: string}) =>
@@ -155,6 +158,14 @@ const Screen = definition.make({
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			dropShare: p.part((el, event: string, shareId: ShareId) => el.on(event, Message.DropShare({id: shareId}))),
 			error: model.error,
+			// The line under the title: how current the board is, then the trips it holds.
+			headLine: headLine(
+				freshness,
+				Option.match(listed, {
+					onNone: () => [],
+					onSome: found => [countOf((model.section === 'past' ? found.past : found.upcoming).length, 'trip', 'trips')]
+				})
+			),
 			itinerary: listed,
 			// Actions in the selected leg and its journey.
 			legAction: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
@@ -174,39 +185,28 @@ const Screen = definition.make({
 			loading,
 			local: read.local,
 			missing,
+			nextTrain,
 			notice: notCurrent(read, Option.flatMap(listed, Struct.get('notice'))),
+			now,
 			openDocument: p.part((el, event: string, docId: DocumentId) => el.on(event, Message.OpenDocument({id: docId}))),
 			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenUrl({url}))),
 			openingDocument: model.openingDocument,
-			pastOpen,
 			pending,
 			previewId,
-			// What the bottom search narrows the legs to.
+			// What the search narrows the trains to, in the web's bar and the iPhone's.
 			query: model.query,
 			// A route the page does not answer comes before whatever failed to load.
 			reads: notFound ? Array.empty<AsyncResult.AsyncResult<unknown, unknown>>() : [model.account, model.board],
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
 			retryShare: p.part((el, event: string, shareId: ShareId) => el.on(event, Message.RetryShare({id: shareId}))),
 			routeMissing: notFound,
-			// Each edit of the bottom search.
+			// Each edit of the search, in the web's bar or the iPhone's.
 			searchInput: p.part(searchEdit(query => Message.Searched({query}))),
+			section: model.section,
+			sectionLine: sectionLine(listed, now),
 			selection: selection(p, {
 				back: Message.Back(),
-				id: TripsRoute.isAnyOf(['NotFound'])(model.route)
-					? id
-					: Option.match(model.route.search.pane, {
-							onNone: () => id,
-							onSome: pane =>
-								pane === 'list'
-									? Option.none()
-									: Option.some(
-											pipe(
-												id,
-												Option.orElse(() => defaultId),
-												Option.getOrElse(Function.constant('board'))
-											)
-										)
-						}),
+				id,
 				open: true,
 				select: (rowId: FlightId) => Message.Select({document: Option.none(), id: rowId})
 			}),
@@ -219,12 +219,15 @@ const Screen = definition.make({
 			signedIn: loaded ? signedIn({account: AsyncResult.value(model.account), saved: read.signOut}) : Option.none(),
 			stale: read.stale,
 			ticket,
-			// A ticket was chosen on the leg's page, so the iPhone shows it in the page's place.
-			ticketChosen: Option.isSome(model.document) || (linked && Option.isSome(ticket)),
+			// A ticket was opened in the day, so the iPhone shows it in the page's place and the web loads it.
+			ticketChosen: ticketOpen,
+			// Whether a train has a ticket, so the next train's card offers it.
+			// The card's ticket link opens only this train's own ticket, never a Wallet pass, which opens in Wallet.
+			ticketed: (flightId: FlightId) =>
+				Array.some(documents, doc => doc.flightId === flightId && doc.mime !== 'application/vnd.apple.pkpass'),
 			tickets,
-			togglePast: p.part((el, event: string) => el.on(event, Message.TogglePast({open: !pastOpen}))),
-			// Upcoming or past trips, chosen in the iPhone's section menu by its id.
-			tripsTab: p.part(chooseToolbar(TripsTab, input => Message.TogglePast({open: input.id === 'past'}))),
+			// Upcoming or past trips, chosen in the section menu or the sidebar by its id.
+			tripsTab: p.part(chooseToolbar(TripsTab, input => Message.ShowSection({section: input.id}))),
 			writes: model.writes
 		}
 	},

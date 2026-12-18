@@ -10,6 +10,17 @@
 	border-bottom: 0;
 }
 
+/* A card of several parts under one label: each part a step from the next. */
+.ui-block[data-stack] {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.ui-block[data-stack] > .ui-block-label {
+	margin: 0;
+}
+
 /* A block of rows or a table runs to the column's edges; its label keeps the gutter. */
 .ui-block[data-flush] {
 	padding: 0;
@@ -105,6 +116,17 @@
 	flex-direction: column;
 	gap: 4px;
 	min-width: 0;
+}
+
+.ui-readout > s {
+	color: var(--faint);
+	font: 400 13px/1 var(--font);
+}
+
+.ui-readouts > div > .ui-meta {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .ui-readouts small {

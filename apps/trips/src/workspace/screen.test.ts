@@ -1,10 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Option} from 'effect'
+import {DateTime, Option, Schema} from 'effect'
 
-import {Dialog, failedDelete} from './screen.ts'
+import {Dialog, afterLoss, failedDelete} from './screen.ts'
 
-import {FlightId} from '#flights/contract.ts'
+import {Flight, FlightId, Place} from '#flights/contract.ts'
+import {dayRoute, home} from '#itinerary/contract.ts'
 
 const TIMED_OUT = 'Trips didn’t answer in time.'
 
@@ -26,4 +27,35 @@ it('names every failed delete in one message, each distinct reason once', () => 
 it('starts a new message when the dialog on show is the delete question, not a failure', () => {
 	const asked = Dialog.cases.Delete.make({id: FlightId.make('00000000-0000-4000-8000-000000000001'), name: 'FR 206'})
 	assert.deepStrictEqual(failedDelete(Option.some(asked), 'FR 207', TIMED_OUT).failed, ['FR 207'])
+})
+
+function station(name: string) {
+	return Schema.decodeSync(Place)({city: name, code: name, name, timeZone: 'UTC'})
+}
+
+function train(n: number, from: string, to: string, departs: string) {
+	const start = DateTime.makeUnsafe(departs)
+	return Flight.make({
+		airline: 'Trenitalia',
+		airlineCode: 'FR',
+		arrives: DateTime.add(start, {minutes: 90}),
+		boardingAt: Option.none(),
+		departs: start,
+		from: station(from),
+		id: FlightId.make(`00000000-0000-4000-8000-00000000000${n}`),
+		live: Option.none(),
+		mode: 'train',
+		number: `${9400 + n}`,
+		to: station(to),
+		travellers: []
+	})
+}
+
+it('keeps a day open on its other train when the train it was opened by goes, and goes home with none left', () => {
+	const first = train(1, 'UD', 'VE', '2026-11-25T07:00:00Z')
+	const second = train(2, 'VE', 'BO', '2026-11-25T09:00:00Z')
+	const later = train(3, 'BO', 'FI', '2026-11-28T09:00:00Z')
+	const before = [first, second, later]
+	assert.deepStrictEqual(afterLoss(before, [second, later], first.id), dayRoute(second.id))
+	assert.deepStrictEqual(afterLoss(before, [first, second], later.id), home)
 })

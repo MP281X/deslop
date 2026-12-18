@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Effect, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, HashMap, Option, Schema, Struct, Tuple, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -12,9 +12,10 @@ import {Flights} from './server.ts'
 import {arrived, cancelledOf, departureOf, gateAt, postOf, routeOf} from './shared.ts'
 
 import {comingOf, feederOf} from '#connections/shared.ts'
-import {upcomingDays} from '#home/web.ts'
+import {nextTrainOf, platformOf} from '#home/screen.ts'
+import {upcomingPage} from '#home/web.ts'
 import {itinerary} from '#itinerary/screen.ts'
-import {changeWords, troubleOf} from '#itinerary/shared.ts'
+import {changeWords, postMove, troubleOf} from '#itinerary/shared.ts'
 import {delayOf, landingDelayOf} from '#journey/shared.ts'
 
 // The model reads at most this many changed legs; the page lists every coming one.
@@ -25,7 +26,11 @@ export class SummaryLeg extends Schema.Class<SummaryLeg, {readonly brand: unique
 	changes: Schema.Array(Schema.String),
 	date: Schema.String,
 	departs: Schema.String,
+	// How late it runs while its report is fresh, as every surface words it.
+	late: Schema.Option(Schema.String),
 	mode: Mode,
+	// Where it is boarded once posted, with the move when it changed: `Platform 4 → 9`.
+	platform: Schema.Option(Schema.String),
 	route: Schema.String
 }) {}
 
@@ -38,12 +43,20 @@ export const Summary = Schema.Struct({
 	),
 	coming: Schema.Int,
 	next: Schema.OptionFromOptionalKey(
-		Schema.Struct({date: Schema.String, departs: Schema.String, mode: Mode, route: Schema.String})
+		Schema.Struct({
+			date: Schema.String,
+			departs: Schema.String,
+			late: Schema.OptionFromOptionalKey(Schema.String),
+			mode: Mode,
+			platform: Schema.OptionFromOptionalKey(Schema.String),
+			route: Schema.String
+		})
 	)
 })
 
 const showItinerary = Tool.make('show_itinerary', {
-	description: 'Next departure and up to eight changed legs. Its view shows the next travel day’s legs.',
+	description:
+		'Next departure with its platform and how late it runs, and up to eight changed trains. Its view shows the next train’s platform, coach, seat and delay, then every later train.',
 	failure: FlightsError,
 	parameters: Tool.EmptyParams,
 	success: Summary
@@ -60,7 +73,12 @@ export const itineraryTools = Toolkit.make(
 
 // Each coming leg with what moved from the plan as booked, in the words the phone uses.
 export function legsOf(flights: FlightList, now: DateTime.Utc) {
+	// The board's own legs, so the model reads the platform and lateness in the words the screens show.
+	const shown = HashMap.fromIterable(
+		Array.flatMap(itinerary(flights, now, []).upcoming, day => Array.map(day.legs, leg => Tuple.make(leg.id, leg)))
+	)
 	return Array.map(comingOf(flights, now), flight => {
+		const leg = HashMap.get(shown, flight.id)
 		const going = !arrived(flight, now)
 		const gate = gateAt(flight, now)
 		const delay = delayOf(flight)
@@ -78,7 +96,7 @@ export function legsOf(flights: FlightList, now: DateTime.Utc) {
 					() => !cancelledOf(flight) && landing >= 15 && delay < 5
 				),
 				Option.flatMap(gate.previous, previous =>
-					Option.map(gate.current, current => `${postOf(flight)} moved from ${previous} to ${current}`)
+					Option.map(gate.current, current => postMove(postOf(flight), previous, current))
 				),
 				pipe(
 					feederOf(flight, flights),
@@ -89,7 +107,9 @@ export function legsOf(flights: FlightList, now: DateTime.Utc) {
 			]),
 			date: inZone(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: flight.from.timeZone}), 'weekday'),
 			departs: clockIn(departureOf(flight), flight.from.timeZone),
+			late: Option.flatMap(leg, Struct.get('lateText')),
 			mode: flight.mode,
+			platform: Option.flatMap(leg, platformOf),
 			route: routeOf(flight)
 		})
 	})
@@ -107,7 +127,9 @@ export function summaryOf(legs: readonly SummaryLeg[]) {
 		next: Option.map(Array.head(legs), leg => ({
 			date: leg.date,
 			departs: leg.departs,
+			late: leg.late,
 			mode: leg.mode,
+			platform: leg.platform,
 			route: leg.route
 		}))
 	} satisfies Summary
@@ -117,9 +139,11 @@ export const itineraryToolHandlers = itineraryTools.toLayer(
 	Effect.map(Flights, flights =>
 		itineraryTools.of({
 			show_itinerary: () => flights.list.pipe(Effect.zipWith(DateTime.now, legsOf), Effect.map(summaryOf)),
+			// The home's upcoming page as it reads: the next train's card, then the later trains' rows, read-only.
 			show_itinerary_view: Effect.fnUntraced(function* () {
-				const board = itinerary(yield* flights.list, yield* DateTime.now, [])
-				return yield* renderMcp(h => upcomingDays(h, board))
+				const now = yield* DateTime.now
+				const board = itinerary(yield* flights.list, now, [])
+				return yield* renderMcp(h => upcomingPage(h, board, nextTrainOf(board, now), {current: Option.none()}))
 			})
 		})
 	)

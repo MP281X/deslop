@@ -3,13 +3,13 @@ import {Array, Function, Option, String, Struct} from 'effect'
 import type {View} from 'effect/ui'
 
 import {NOT_FOUND, STATUS} from '@deslop/components/format'
-import {Control} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import type {PaneRead} from '@deslop/components/panes'
 import {LOADING, READY} from '@deslop/components/panes'
+import {sectionOf} from '@deslop/components/sections'
 import {Icon} from '@deslop/components/web'
 import {Toolbar} from '@deslop/components/web/controls'
-import {ExternalLink, Facts, Section, Stack, Wrap} from '@deslop/components/web/detail'
+import {Block, ExternalLink, Facts, Section, Stack, Wrap} from '@deslop/components/web/detail'
 import type {FactOptions} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
@@ -18,35 +18,48 @@ import {Chip} from '@deslop/components/web/status'
 
 import type {TripsScreen} from '#app'
 
+import {deleteActions} from './screen.ts'
+
 import {line} from '#flights/shared.ts'
-import {dayBlock} from '#home/web.ts'
+import {DAY_TITLE, SECTIONS} from '#home/screen.ts'
+import {dayTimeline} from '#home/web.ts'
 import {ticketBlock} from '#tickets/web.ts'
 
+// While the day loads its title is the noun it will name, so the header never stands empty.
+
 function unavailable(read: PaneRead, content: () => View.Input<never> = Function.constUndefined) {
-	return {content, read, title: ''} satisfies PaneOptions<never>
+	return {content, read, title: DAY_TITLE} satisfies PaneOptions<never>
 }
 
-// The open day: its legs down one rail, what else the booking says, and the open leg's ticket, all in one place.
+// The open day: its trains down one rail, what else the booking says, and a row for each ticket, which opens in place.
 export function detail(h: WebHost, screen: TripsScreen) {
-	return Option.match(Option.all({board: screen.board, id: screen.defaultId}), {
+	return Option.match(screen.board, {
 		onNone: () => {
 			if (screen.loading) return unavailable(LOADING)
 			// A missing day is a quiet state rather than a failure; with no trips the list beside already says so.
-			if (screen.missing) return unavailable(READY, () => Empty(h, {symbol: 'doc.text', title: NOT_FOUND}))
+			if (screen.missing) {
+				return unavailable(READY, () =>
+					Empty(h, {
+						cause: 'This trip is no longer in Trips.',
+						symbol: sectionOf(SECTIONS, screen.section).symbol,
+						title: NOT_FOUND
+					})
+				)
+			}
 			return unavailable(READY)
 		},
-		onSome: found => {
+		onSome: board => {
 			const day = Option.flatMap(screen.itinerary, Struct.get('selected'))
 			const facts = [
-				...Array.map(found.board.details, fact => ({label: fact.label, symbol: fact.symbol, value: fact.value})),
-				...Array.map(found.board.trackLinks, link => ({
+				...Array.map(board.details, fact => ({label: fact.label, symbol: fact.symbol, value: fact.value})),
+				...Array.map(board.trackLinks, link => ({
 					label: 'Live tracker',
 					symbol: 'bus' as const,
 					value: ExternalLink(h, {href: link.url, title: link.subtitle})
 						.key(link.id)
 						.children(link.name, Icon(h, 'arrow.up.right', 14))
 				})),
-				...Array.match(found.board.travellers, {
+				...Array.match(board.travellers, {
 					onEmpty: () => [],
 					onNonEmpty: travellers => [
 						{
@@ -70,43 +83,23 @@ export function detail(h: WebHost, screen: TripsScreen) {
 					]
 				})
 			] satisfies readonly FactOptions<never>[]
-			// Only a live board deletes: a saved one may no longer hold what it shows.
-			const live = Option.liftPredicate(found.board, () => !screen.local && !screen.stale)
-			// The open leg's Delete sits in its bar, where the palette finds it; on a day of several legs, each also has its own on the rail.
-			const open = Option.flatMap(live, board =>
-				Option.flatMap(screen.defaultId, id => Array.findFirst(board.entries, entry => entry.leg.id === id))
-			)
 			return {
 				content: () => [
-					dayBlock(
-						h,
-						{id: found.id, legs: Array.map(found.board.entries, Struct.get('leg'))},
-						// A day of one leg deletes it from the bar alone; a day of several gives each its own.
-						Option.isSome(live) && found.board.entries.length > 1 ? {onDelete: screen.legAction} : {}
-					),
+					Block(h, {key: `day:${board.id}`}).children(dayTimeline(h, Array.map(board.entries, Struct.get('leg')))),
+					ticketBlock(h, screen),
 					Array.isReadonlyArrayNonEmpty(facts) &&
-						Section(h, {body: Facts(h, 'facts', facts), key: 'facts', label: 'Booking'}),
-					ticketBlock(h, screen)
+						Section(h, {body: Facts(h, 'facts', facts), key: 'facts', label: 'Booking'})
 				],
+				// The day's one Delete; only a live board deletes, as a saved one may no longer hold what it shows.
 				controls: Toolbar(h, {
-					actions: Option.match(open, {
-						onNone: () => [],
-						onSome: entry => [
-							// Another delete still running does not hold this one: deletes queue behind each other.
-							Control.cases.Command.make({
-								destructive: true,
-								disabled: false,
-								id: entry.leg.id,
-								label: `Delete ${entry.leg.number}`,
-								symbol: Option.some('trash')
-							})
-						]
-					}),
+					actions: deleteActions(board.entries, {live: !screen.local && !screen.stale}),
 					choose: screen.legAction
 				} satisfies ToolbarOptions),
 				read: READY,
-				subtitle: Option.getOrUndefined(Option.map(day, Struct.get('route'))),
-				title: found.board.title
+				subtitle: Option.getOrUndefined(
+					Option.map(day, found => Array.join(Array.dedupe([found.title, found.date]), ' · '))
+				),
+				title: Option.match(day, {onNone: Function.constant(DAY_TITLE), onSome: Struct.get('route')})
 			} satisfies PaneOptions<never>
 		}
 	})

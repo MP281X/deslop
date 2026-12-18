@@ -110,6 +110,9 @@ export function command<M>(
 	)
 }
 
+// The question a swiped destructive action asks, with what it does in a sentence under it.
+export type SwipeConfirmationOptions = AnchoredConfirmation & {readonly message?: string}
+
 // A list row's actions where iOS's own lists keep them: under a trailing swipe, where a full swipe runs the first, and under a long press. The row carries its selection tag, so it still opens on a tap. While one of them is `pending` on this row, the row (drawn with `row`'s own `pending`) waits in place and offers none.
 export function swipeRow<M>(
 	ui: SwiftUI,
@@ -117,7 +120,7 @@ export function swipeRow<M>(
 		readonly actions: readonly CommandControl[]
 		readonly choose: ToolbarOptions['choose']
 		// The question a destructive action asks, grown out of this row when it asks.
-		readonly confirmation?: AnchoredConfirmation | undefined
+		readonly confirmation?: SwipeConfirmationOptions | undefined
 		readonly content: Leaf<M>
 		readonly id: string
 		readonly pending?: boolean | undefined

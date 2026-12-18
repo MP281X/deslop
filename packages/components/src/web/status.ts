@@ -37,6 +37,8 @@ export type MeterOptions = {
 	readonly label?: string
 	// A ring in place of the bar, for a share of a capacity.
 	readonly ring?: boolean
+	// A bar across its whole line, such as how far along a train is.
+	readonly span?: boolean
 	readonly tone?: MeterTone | undefined
 }
 
@@ -49,6 +51,7 @@ export function meter<M>(h: Html.H<M>, fraction: number, options: MeterOptions =
 			'aria-hidden': Predicate.isUndefined(options.label) ? 'true' : undefined,
 			'aria-label': options.label,
 			'data-ring': options.ring === true ? '' : undefined,
+			'data-span': options.span === true ? '' : undefined,
 			'data-tone': options.tone,
 			role: Predicate.isUndefined(options.label) ? undefined : 'img'
 		})

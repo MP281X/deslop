@@ -1,5 +1,8 @@
 import {Array, DateTime, Duration, Function, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
+import {Control} from '@deslop/components/model'
+import type {ToolbarAction} from '@deslop/components/model'
+
 import type {Flight} from '#flights/contract.ts'
 import {arrivalOf, cancelledOf, departureOf, labelled, line, placeLabel, travellersLine} from '#flights/shared.ts'
 import type {Leg, TripDay} from '#itinerary/screen.ts'
@@ -18,8 +21,9 @@ export type PassRow = {
 
 export type TransferPoint = {readonly latitude: number; readonly longitude: number; readonly name: string}
 
-// Only airports come from a directory with verified coordinates. A station name alone is ambiguous.
+// Only airports come from a directory with verified coordinates. A station name alone is ambiguous, so a change between trains offers none.
 function transferPoint(inbound: Flight, next: Flight, now: DateTime.Utc) {
+	if (inbound.mode !== 'flight' && next.mode !== 'flight') return Option.none()
 	const airport = next.mode === 'flight' ? next.from : inbound.to
 	const latitude = Option.getOrUndefined(airport.latitude)
 	const longitude = Option.getOrUndefined(airport.longitude)
@@ -123,4 +127,33 @@ export function tripDetail(trip: TripDay, now: DateTime.Utc) {
 		)
 	)
 	return {details, entries, id: trip.id, past: trip.past, title: trip.title, trackLinks, travellers}
+}
+
+// The open day's one Delete, in its toolbar on the web and the iPhone: the train itself on a day of one, else a menu naming each. A saved board takes no writes.
+export function deleteActions(entries: readonly TimelineEntry[], options: {readonly live: boolean}) {
+	if (!options.live) return Array.empty<ToolbarAction>()
+	const commands = Array.map(entries, entry =>
+		Control.cases.Command.make({
+			destructive: true,
+			disabled: false,
+			id: entry.leg.id,
+			label: `Delete ${entry.leg.number}`,
+			symbol: Option.some('trash')
+		})
+	)
+	if (commands.length < 2) return commands
+	return [
+		Control.cases.Menu.make({
+			disabled: false,
+			id: 'delete',
+			items: commands,
+			label: 'Delete',
+			symbol: Option.some('trash')
+		})
+	] satisfies readonly ToolbarAction[]
+}
+
+// What deleting a train does, in the question that asks for it.
+export function deleteImpact(name: string) {
+	return `${name} and its tickets leave Trips on every device.`
 }

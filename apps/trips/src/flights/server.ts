@@ -319,7 +319,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 					}),
 					sql.withTransaction,
 					Effect.mapError(cause =>
-						FlightsError.make({cause: Option.some(cause), message: 'The flight was not deleted.'})
+						FlightsError.make({cause: Option.some(cause), message: 'The train was not deleted.'})
 					)
 				)
 			}),

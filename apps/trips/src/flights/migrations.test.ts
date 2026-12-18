@@ -201,3 +201,27 @@ it.layer(store)(test =>
 		})
 	)
 )
+
+it.layer(store)(test =>
+	test.effect(
+		'drops the calls between stations from every train report and leaves every other report as it was',
+		Effect.fnUntraced(function* () {
+			const sql = yield* SqlClient.SqlClient
+			yield* migrate('0014')
+			yield* sql`
+				INSERT INTO flights (id, airline, airlineCode, number, "from", "to", departs, arrives, travellers, mode, live) VALUES
+					(${KEPT}, 'Trenitalia', 'FR', '9505', ${place('MI')}, ${place('BO')}, ${DEPARTS}, ${DEPARTS + 3_600_000}, '[]', 'train',
+						'{"checkedAt":1,"departureGate":"8","state":"departed","stops":[{"at":2,"name":"Reggio Emilia"}]}'),
+					(${JOINED}, 'British Airways', 'BA', '1234', ${place('BGY')}, ${place('STN')}, ${DEPARTS}, ${DEPARTS + 3_600_000}, '[]', 'flight',
+						'{"checkedAt":1,"departureGate":"B12","state":"scheduled"}'),
+					(${OTHER}, 'Trenitalia', 'R', '2461', ${place('UD')}, ${place('VE')}, ${DEPARTS}, ${DEPARTS + 3_600_000}, '[]', 'train', NULL)
+			`
+			yield* migrate('9999')
+			assert.deepStrictEqual(yield* sql`SELECT id, coalesce(live, '') AS live FROM flights ORDER BY id`, [
+				{id: KEPT, live: '{"checkedAt":1,"departureGate":"8","state":"departed"}'},
+				{id: JOINED, live: '{"checkedAt":1,"departureGate":"B12","state":"scheduled"}'},
+				{id: OTHER, live: ''}
+			])
+		})
+	)
+)

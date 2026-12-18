@@ -21,7 +21,7 @@ import {
 } from '#flights/contract.ts'
 import {changedNumbers} from '#flights/screen.ts'
 import {lastKnownGate} from '#flights/shared.ts'
-import {boardingOrder, ticketOf} from '#home/screen.ts'
+import {ticketOf} from '#home/screen.ts'
 import {tripDetail} from '#pass/screen.ts'
 
 const BOARDING = {boardingPass: false, status: 'confirmed'} as const
@@ -191,11 +191,10 @@ it('keeps an overnight bus transfer on the same day and selects tickets in date 
 	assert.strictEqual(list.sections.length, 1)
 	assert.strictEqual(list.sections[0]?.legs.length, 2)
 	const day = Option.getOrThrow(Array.head(list.sections))
-	assert.deepStrictEqual(list.focus, Option.some(coach.id))
+	// The clock opens no day: only a chosen train does.
+	assert.deepStrictEqual(list.focus, Option.none())
+	assert.deepStrictEqual(list.selected, Option.none())
 	assert.deepStrictEqual(list.documents, [])
-	const fromActivity = itinerary(all, at('23:40'), documents, {followDay: true, target: Option.some(inbound.id)})
-	assert.deepStrictEqual(fromActivity.focus, Option.some(coach.id))
-	assert.deepStrictEqual(fromActivity.documents, [])
 	const explicit = itinerary(all, at('23:40'), documents, {target: Option.some(inbound.id)})
 	assert.deepStrictEqual(Array.map(explicit.documents, Struct.get('id')), [latest.id, old.id])
 	assert.deepStrictEqual(
@@ -402,7 +401,10 @@ it('keeps the last reported gate in place on a saved board and withdraws a dropp
 	assert.deepStrictEqual(lastKnownGate(fresh, at('08:05'), {current: true}), Option.none())
 	assert.deepStrictEqual(lastKnownGate(fresh, at('08:05'), {current: false}), Option.some(last))
 	const saved = legOn(fresh, {current: false})
-	assert.deepStrictEqual(saved.gate, Option.some({changed: false, label: 'Gate', value: 'B12'}))
+	assert.deepStrictEqual(
+		saved.gate,
+		Option.some({changed: false, label: 'Gate', previous: Option.none(), value: 'B12'})
+	)
 	// An expired gate still carries its last check for the other surfaces.
 	const expired = gated(Option.some('B12'), '06:00')
 	assert.deepStrictEqual(boardingPost(expired, at('08:40')), Option.some('Last known gate B12'))
@@ -426,7 +428,10 @@ it('marks only the changed values, including early arrivals and moved boarding, 
 	})
 	const moved = Flight.make({...BOOKED, live: Option.some(live)})
 	const fresh = legOn(moved, {current: true})
-	assert.deepStrictEqual(fresh.gate, Option.some({changed: true, label: 'Gate', value: 'B14'}))
+	assert.deepStrictEqual(
+		fresh.gate,
+		Option.some({changed: true, label: 'Gate', previous: Option.some('B12'), value: 'B14'})
+	)
 	assert.deepStrictEqual(
 		[fresh.departs, fresh.departsChanged, fresh.arrives, fresh.arrivesChanged, fresh.boarding, fresh.boardingChanged],
 		['10:20', true, '10:58', true, Option.some('09:50'), true]
@@ -449,7 +454,10 @@ it('retains the platform change offline and keeps operational alerts separate', 
 	})
 	const ride = Flight.make({...BOOKED, live: Option.some(live), mode: 'train'})
 	const saved = legOn(ride, {current: false})
-	assert.deepStrictEqual(saved.gate, Option.some({changed: true, label: 'Platform', value: '9'}))
+	assert.deepStrictEqual(
+		saved.gate,
+		Option.some({changed: true, label: 'Platform', previous: Option.some('4'), value: '9'})
+	)
 	assert.deepStrictEqual(saved.arrivalPlatform, Option.some('6'))
 	assert.deepStrictEqual(saved, legOn(ride, {current: true}))
 	const diverted = Flight.make({
@@ -490,7 +498,7 @@ it('follows a new flight number only for the same flight or an unambiguous reboo
 	assert.deepStrictEqual([latest?.number, latest?.numberChanged], ['FR1235', true])
 })
 
-it('follows the active connection until a leg is chosen and only offers its linked files', () => {
+it('opens a day only when a train is chosen, keeps its trains in journey order and offers each train’s own tickets', () => {
 	const first = leg(FlightId.make(uuid(1)), at('11:00'))
 	const second = Flight.make({
 		...BOOKED,
@@ -505,35 +513,38 @@ it('follows the active connection until a leg is chosen and only offers its link
 	const extra = ticket(first.id, uuid(4))
 	const files = [extra, shared, ticket(second.id, shared.id)]
 	const now = at('11:10')
-	const connected = itinerary([first, second], now, files, {saved: [shared.id]})
-	assert.deepStrictEqual(connected.focus, Option.some(second.id))
-	assert.deepStrictEqual(pipe(connected.selected, Option.getOrThrow, boardingOrder, Array.map(Struct.get('id'))), [
-		second.id,
-		first.id
-	])
+	const unopened = itinerary([first, second], now, files, {saved: [shared.id]})
+	assert.deepStrictEqual(unopened.focus, Option.none())
+	assert.deepStrictEqual(unopened.documents, [])
+	// The second train is under way, yet the day keeps the order it runs in.
+	const chosen = itinerary([first, second], now, files, {saved: [shared.id], target: Option.some(second.id)})
+	const day = Option.getOrThrow(chosen.selected)
+	assert.strictEqual(day.active, second.id)
+	assert.deepStrictEqual(Array.map(day.legs, Struct.get('id')), [first.id, second.id])
+	assert.deepStrictEqual(chosen.focus, Option.some(second.id))
+	// Both trains carry tickets, so each names its train; the one shared for both appears under each.
 	assert.deepStrictEqual(
-		Option.map(ticketOf(connected.documents, Option.none()), doc => [doc.id, doc.saved]),
-		Option.some([shared.id, true])
+		Array.map(chosen.documents, doc => [doc.flightId, doc.id, doc.saved]),
+		[
+			[first.id, extra.id, false],
+			[first.id, shared.id, true],
+			[second.id, shared.id, true]
+		]
 	)
-	const chosen = itinerary([first, second], now, files, {target: Option.some(first.id)})
-	assert.deepStrictEqual(chosen.focus, Option.some(first.id))
+	assert.isTrue(Array.every(chosen.documents, doc => String.startsWith(doc.label, 'FR')))
 	assert.deepStrictEqual(ticketOf(chosen.documents, Option.none()), Option.none())
 	assert.deepStrictEqual(
 		Option.map(ticketOf(chosen.documents, Option.some(extra.id)), Struct.get('id')),
 		Option.some(extra.id)
 	)
-	const changed = itinerary([first, second], at('13:00'), [ticket(first.id, uuid(5)), ...files], {target: chosen.focus})
-	assert.deepStrictEqual(
-		Option.map(ticketOf(changed.documents, Option.some(extra.id)), Struct.get('id')),
-		Option.some(extra.id)
-	)
-	assert.deepStrictEqual(ticketOf(changed.documents, Option.some(DocumentId.make(uuid(6)))), Option.none())
+	assert.deepStrictEqual(ticketOf(chosen.documents, Option.some(DocumentId.make(uuid(6)))), Option.none())
 })
 
 it('says which tickets this device holds', () => {
 	const flight = leg(FlightId.make(uuid(1)), at('11:00'))
 	const pass = itinerary([flight], at('08:00'), [ticket(flight.id, uuid(5)), ticket(flight.id, uuid(6))], {
-		saved: [DocumentId.make(uuid(6))]
+		saved: [DocumentId.make(uuid(6))],
+		target: Option.some(flight.id)
 	})
 	assert.deepStrictEqual(Array.map(pass.documents, Struct.get('saved')), [false, true])
 })

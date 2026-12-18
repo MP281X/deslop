@@ -65,7 +65,7 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 							Effect.matchCause(
 								Effect.gen(function* () {
 									if (Option.isNone(registry.get(reads.owner))) {
-										return yield* FlightsError.make({message: 'Sign in to delete a flight.'})
+										return yield* FlightsError.make({message: 'Sign in to delete a train.'})
 									}
 									yield* reads.remove(input.id)
 								}),
@@ -158,7 +158,7 @@ export class CloseTrip extends Command.Service<CloseTrip>()('Trips/CloseTrip', {
 
 // The home is the top level, the list of every trip and a trip's page below it.
 function routeDepth(route: TripsRoute) {
-	if (TripsRoute.isAnyOf(['Home'])(route) && Option.isNone(route.search.pane)) return 0
+	if (TripsRoute.isAnyOf(['Home'])(route)) return 0
 	return 1
 }
 

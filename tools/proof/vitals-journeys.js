@@ -333,13 +333,13 @@ export const journeys = {
 		]
 	},
 	trips: {
-		name: 'Open a leg and delete it',
+		name: 'Open a day and delete a train',
 		servers: [{app: 'trips', seed: seedTrips}],
 		steps: [
-			{label: 'legs', wait: '~MXP → LHR'},
-			{click: '~MXP → LHR', label: 'open leg'},
-			{click: 'Delete SA501', label: 'delete'},
-			{click: 'dialog button:last-child', gone: '~MXP → LHR', label: 'confirm', result: true}
+			{label: 'legs', wait: '~SA506'},
+			{click: '~SA506', label: 'open day'},
+			{click: 'Delete SA506', label: 'delete'},
+			{click: 'dialog button:last-child', gone: '~SA506', label: 'confirm', result: true}
 		]
 	}
 }

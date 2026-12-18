@@ -1,4 +1,4 @@
-import {Array, Function, Option, String, pipe} from 'effect'
+import {Array, Function, Option, String, Struct, pipe} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
 import {NOT_FOUND, STATUS} from '@deslop/components/format'
@@ -16,14 +16,18 @@ import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
+import {deleteActions, deleteImpact} from './screen.ts'
 import type {TripDetail} from './screen.ts'
 
 import {PLACE_WORDS} from '#flights/shared.ts'
-import {cardOf, changedTo, ticketNote, TRIPS_WORDS} from '#home/screen.ts'
+import {DAY_TITLE, changedTo, ticketNote, TRIPS_WORDS} from '#home/screen.ts'
 import {TIGHT_CHANGE} from '#itinerary/screen.ts'
 import type {Leg} from '#itinerary/screen.ts'
+import {postMove} from '#itinerary/shared.ts'
 import {WALLET, ticketContent, ticketRows} from '#tickets/iphone.ts'
 import {Dialog} from '#workspace/screen.ts'
+
+// While the day loads its title is the noun it will name, so the header never stands empty.
 
 const TIME_WIDTH = 68
 const TRACK = 36
@@ -68,9 +72,18 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 			.children(text(label, [SMALL, SECONDARY]), current(value, options, [MONO_LINE, SECONDARY, ONE_LINE]))
 	}
 	// A gate or platform; one that moved is the board's warning chip.
-	function post(label: string, value: string, options: {readonly changed: boolean}) {
-		if (!options.changed) return labelled(label, value, options)
-		return statusChip<never>(system, theme.scheme, 'warning', `${label} ${value}`, `${label} ${changedTo(value)}`)
+	function post(label: string, value: string, options: {readonly previous: Option.Option<string>}) {
+		return Option.match(options.previous, {
+			onNone: () => labelled(label, value, {changed: false}),
+			onSome: previous =>
+				statusChip<never>(
+					system,
+					theme.scheme,
+					'warning',
+					postMove(label, previous, value),
+					`${label} ${changedTo(value)}`
+				)
+		})
 	}
 	function station(name: string, url: string) {
 		return screen.openUrl(
@@ -127,7 +140,15 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 			])
 			.children(column, content)
 	}
-	const places = Array.getSomes([Option.map(leg.carriage, PLACE_WORDS.coach), cardOf(leg).seat])
+	const places = Array.getSomes([
+		Option.map(leg.carriage, PLACE_WORDS.coach),
+		Option.map(leg.seat, seat => `Seat ${seat}`)
+	])
+	const late = pipe(
+		leg.late,
+		Option.filter(minutes => minutes >= 1),
+		Option.flatMap(() => leg.lateText)
+	)
 	const service = system
 		.Column<never>()
 		.prop('alignment', 'leading')
@@ -153,6 +174,7 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 						text(theme.large ? Array.join(places, ' · ') : ` · ${Array.join(places, ' · ')}`, [MONO_VALUE, SECONDARY])
 				),
 			...Option.toArray(Option.map(leg.boarding, at => labelled('Boards', at, {changed: leg.boardingChanged}))),
+			...Option.toArray(Option.map(late, words => text(words, [SMALL, warning]))),
 			String.isNonEmpty(leg.state.text) && statusChip<never>(system, theme.scheme, leg.state.state, leg.state.text)
 		)
 	const route = system
@@ -184,7 +206,9 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 					.prop('modifiers', [LEADING])
 					.children(
 						station(leg.to, leg.toMapUrl),
-						...Option.toArray(Option.map(leg.arrivalPlatform, value => post('Platform', value, {changed: false})))
+						...Option.toArray(
+							Option.map(leg.arrivalPlatform, value => post('Platform', value, {previous: Option.none()}))
+						)
 					)
 			),
 			...Option.toArray(
@@ -213,6 +237,7 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 			asked: Option.isSome(ask),
 			confirm: (el, event) => screen.confirm(el, event, leg.id),
 			dismiss: screen.dismiss,
+			message: deleteImpact(leg.number),
 			symbol: 'trash',
 			title: `Delete ${leg.number}?`
 		},
@@ -221,23 +246,33 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 	})
 }
 
-// The leg's page: only that leg, its timeline with the seat and gate inside it, then the document shared for it, saved offline and the same on every leg it covers. Its facts and who travels follow, under the fold when they are there at all.
-function legList(screen: TripsScreen, theme: Theme, pass: TripDetail, entry: TripDetail['entries'][number]) {
-	function own(id: string) {
-		return String.startsWith(id, `${entry.leg.id}:`)
-	}
+// The open day: its trains down one timeline, each with its own swipe to delete, a change to a flight with its distance check, the day's tickets, then what the booking says and who travels.
+function dayList(screen: TripsScreen, theme: Theme, pass: TripDetail) {
 	const documents = Array.filter(screen.tickets, doc => doc.mime !== WALLET)
 	return list<never>(system, {
-		key: `leg:${entry.leg.id}`,
+		key: `day:${pass.id}`,
 		rows: [
-			section<never>(system, `leg:${entry.leg.id}`, '', timeline(screen, theme, entry.leg)),
-			...Option.toArray(
-				Option.map(entry.transfer, point =>
-					linkRow<never>(
-						system,
-						theme,
-						{id: `distance:${entry.leg.id}`, name: 'Check distance', opens: 'inside', subtitle: point.name, wrap: true},
-						el => screen.checkDistance(el, 'buttonPress', point)
+			section<never>(
+				system,
+				`day:${pass.id}`,
+				'',
+				Array.map(pass.entries, entry => timeline(screen, theme, entry.leg))
+			),
+			...Array.flatMap(pass.entries, entry =>
+				Option.toArray(
+					Option.map(entry.transfer, point =>
+						linkRow<never>(
+							system,
+							theme,
+							{
+								id: `distance:${entry.leg.id}`,
+								name: 'Check distance',
+								opens: 'inside',
+								subtitle: point.name,
+								wrap: true
+							},
+							el => screen.checkDistance(el, 'buttonPress', point)
+						)
 					)
 				)
 			),
@@ -248,46 +283,34 @@ function legList(screen: TripsScreen, theme: Theme, pass: TripDetail, entry: Tri
 					documents.length > 1 ? 'Tickets' : 'Ticket',
 					ticketRows(screen, theme, documents)
 				),
-			Array.some(pass.details, item => own(item.id)) &&
+			Array.isReadonlyArrayNonEmpty(pass.details) &&
 				section<never>(
 					system,
 					'facts',
 					'',
-					pipe(
-						pass.details,
-						Array.filter(item => own(item.id)),
-						Array.map(item =>
-							fact<never>(system, theme, {id: item.id, name: item.label, value: item.value, wrap: true})
-						)
+					Array.map(pass.details, item =>
+						fact<never>(system, theme, {id: item.id, name: item.label, value: item.value, wrap: true})
 					)
 				),
-			...pipe(
-				pass.trackLinks,
-				Array.filter(item => own(item.id)),
-				Array.map(item =>
-					linkRow<never>(system, theme, {id: item.id, name: item.name, opens: 'outside', wrap: true}, el =>
-						screen.openUrl(el, 'buttonPress', item.url)
-					)
+			...Array.map(pass.trackLinks, item =>
+				linkRow<never>(system, theme, {id: item.id, name: item.name, opens: 'outside', wrap: true}, el =>
+					screen.openUrl(el, 'buttonPress', item.url)
 				)
 			),
-			Array.some(pass.travellers, item => own(item.id)) &&
+			Array.isReadonlyArrayNonEmpty(pass.travellers) &&
 				section<never>(
 					system,
 					'travellers',
 					'Travellers',
-					pipe(
-						pass.travellers,
-						Array.filter(item => own(item.id)),
-						Array.map(item =>
-							fact<never>(system, theme, {
-								chip: Option.getOrUndefined(Option.map(item.status, state => ({label: STATUS.cancelled, state}))),
-								id: item.id,
-								name: item.name,
-								subtitle: item.subtitle,
-								value: Option.getOrUndefined(item.value),
-								wrap: true
-							})
-						)
+					Array.map(pass.travellers, item =>
+						fact<never>(system, theme, {
+							chip: Option.getOrUndefined(Option.map(item.status, state => ({label: STATUS.cancelled, state}))),
+							id: item.id,
+							name: item.name,
+							subtitle: item.subtitle,
+							value: Option.getOrUndefined(item.value),
+							wrap: true
+						})
 					)
 				)
 		]
@@ -301,40 +324,33 @@ export function detail(screen: TripsScreen, theme: Theme) {
 				content: () =>
 					screen.missing &&
 					unavailable<never>(system, {
-						cause: 'This trip is no longer on the board.',
+						cause: 'This trip is no longer in Trips.',
 						symbol: 'questionmark.folder',
 						title: NOT_FOUND
 					}),
 				read: screen.loading ? LOADING : READY,
-				title: ''
+				title: DAY_TITLE
 			}) satisfies ColumnOptions<never>,
-		// A leg opens on its own page, named by its route over its day and number; its document opens in the page's place, with Back to the leg.
+		// A train opens its day, named by its stations over its date, with the day's one Delete in its toolbar; a ticket opens in the page's place, with Back to the day.
 		onSome: pass => {
-			const entry = pipe(
-				pass.entries,
-				Array.findFirst(found => Option.contains(screen.defaultId, found.leg.id)),
-				Option.orElse(() => Array.head(pass.entries))
-			)
-			const route = Option.match(entry, {onNone: () => pass.title, onSome: found => cardOf(found.leg).route})
+			const day = Option.flatMap(screen.itinerary, Struct.get('selected'))
+			const title = Option.match(day, {onNone: () => DAY_TITLE, onSome: found => found.route})
 			return {
 				back: screen.ticketChosen
-					? {label: route, press: (el, event) => screen.legAction(el, event, () => Option.some('page'))}
+					? {label: title, press: (el, event) => screen.legAction(el, event, () => Option.some('page'))}
 					: undefined,
-				content: () =>
-					screen.ticketChosen
-						? ticketContent(screen, theme)
-						: Option.match(entry, {
-								onNone: Function.constUndefined,
-								onSome: found => legList(screen, theme, pass, found)
-							}),
+				content: () => (screen.ticketChosen ? ticketContent(screen, theme) : dayList(screen, theme, pass)),
 				place: screen.detailPlace,
 				read: READY,
 				subtitle: screen.ticketChosen
 					? Option.getOrUndefined(Option.flatMap(screen.ticket, doc => ticketNote(screen, doc)))
-					: Option.getOrUndefined(Option.map(entry, found => `${pass.title} · ${found.leg.number}`)),
+					: Option.getOrUndefined(Option.map(day, found => Array.join(Array.dedupe([found.title, found.date]), ' · '))),
 				title: screen.ticketChosen
 					? Option.match(screen.ticket, {onNone: Function.constant(TRIPS_WORDS.chooseTicket), onSome: doc => doc.label})
-					: route
+					: title,
+				toolbar: screen.ticketChosen
+					? undefined
+					: {actions: deleteActions(pass.entries, {live: !screen.local && !screen.stale}), choose: screen.legAction}
 			} satisfies ColumnOptions<never>
 		}
 	})

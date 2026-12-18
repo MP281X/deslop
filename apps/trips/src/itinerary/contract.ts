@@ -10,28 +10,26 @@ import type {FlightList} from '#flights/contract.ts'
 // The most flights a saved board holds.
 const SAVED_FLIGHTS = 1000
 
-const search = {
-	pane: Schema.OptionFromOptionalKey(Schema.Literals(['list', 'detail'])),
-	// The Live Activity's tap: open the leg's document, the one shared for it.
-	ticket: Schema.OptionFromOptionalKey(Schema.Literal('open'))
-}
 export type TripsRoute = typeof TripsRoute.Type
+// The trips, and one travel day opened by any of its trains: the train's id keeps the deep link stable through a change of trains, and `ticket=open`, the Live Activity's tap, opens its ticket.
 export const TripsRoute = Route.union({
-	Day: Route.make('/day/:id', {params: {id: FlightId}, search}),
-	Home: Route.make('/', {search}),
-	Leg: Route.make('/leg/:id', {params: {id: FlightId}, search}),
+	Day: Route.make('/day/:id', {
+		params: {id: FlightId},
+		search: {ticket: Schema.OptionFromOptionalKey(Schema.Literal('open'))}
+	}),
+	Home: Route.make('/'),
 	NotFound: Route.make('/*')
 })
 
-export const home = TripsRoute.Home({search: {pane: Option.none(), ticket: Option.none()}})
+export const home = TripsRoute.Home()
 
-export function legRoute(id: FlightId) {
-	return TripsRoute.Leg({params: {id}, search: {pane: Option.none(), ticket: Option.none()}})
+export function dayRoute(id: FlightId) {
+	return TripsRoute.Day({params: {id}, search: {ticket: Option.none()}})
 }
 
-// Keep the leg itself for its ticket. Its travel day supplies the surrounding itinerary.
+// The train a day was opened by; its travel day supplies the rest.
 export function targetOf(route: TripsRoute) {
-	if (!TripsRoute.isAnyOf(['Day', 'Leg'])(route)) return Option.none<FlightId>()
+	if (!TripsRoute.isAnyOf(['Day'])(route)) return Option.none<FlightId>()
 	return Option.some(route.params.id)
 }
 
@@ -39,7 +37,7 @@ export function isOpen(route: TripsRoute) {
 	return Option.isSome(targetOf(route))
 }
 
-// A flight opens as a new page from the list, and in place of the flight it replaces.
+// A day opens as a new page from the list, and in place of the day it replaces.
 export function navigateTo(from: TripsRoute, to: TripsRoute) {
 	if (!isOpen(from)) return Command.asNoop(Router.push(TripsRoute, to))
 	return Command.asNoop(Router.replace(TripsRoute, to))
