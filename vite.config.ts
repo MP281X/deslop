@@ -124,9 +124,12 @@ const SENTENCE_CASE_SYNTAX = {
 		':matches(Literal[value=/^(?:Access|Couldn[’\\u0027]t|Loading|No|Not|Nothing|Opening|Removing|Retrying|Saved|Saving|Send|Session|Shared|Unavailable) [A-Z][a-z]/u], TemplateElement:first-child[value.raw=/^(?:Access|Couldn[’\\u0027]t|Loading|No|Not|Nothing|Opening|Removing|Retrying|Saved|Saving|Send|Session|Shared|Unavailable) [A-Z][a-z]/u], TemplateElement[value.raw=/Couldn[’\\u0027]t [A-Z][a-z]/u], Literal[value=/Couldn[’\\u0027]t [A-Z][a-z]/u]):not(Property[key.value=/^\\d+$/u] > Literal)'
 }
 
+// Account actions live only in the account menu, which the palette never lists; the shell's own problem screen draws Continue with GitHub and, for a refused session, Sign out.
 const ACCOUNT_SYNTAX = {
-	message: 'Use accountMenu and signOutChoice from @deslop/components/model for the shared profile menu.',
-	selector: 'Property[key.name="id"][value.value="sign-out"]'
+	message:
+		'Offer Sign in and Sign out only through the account menu: use accountMenu and signOutChoice from @deslop/components/model.',
+	selector:
+		'Property[key.name="id"][value.value=/^sign-(?:in|out)$/u], Property[key.name=/^(?:label|webLabel)$/u][value.value=/^Sign (?:in|out)$/u]'
 }
 
 // Apps reach one another through the runtime's origins, so a copy run under another domain or none never leaves for production.

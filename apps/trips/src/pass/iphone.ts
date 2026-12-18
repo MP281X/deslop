@@ -1,7 +1,7 @@
 import {Array, Function, Option, String, pipe} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
-import {countOf, NOT_FOUND, STATUS} from '@deslop/components/format'
+import {NOT_FOUND, STATUS} from '@deslop/components/format'
 import {swipeRow} from '@deslop/components/native/commands'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
@@ -49,7 +49,6 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 	const warning = Modifier.cases.foregroundStyle.make({style: palette.warning})
 	const past = leg.past ? [SECONDARY] : []
 	const inset = (theme.large ? 0 : TIME_WIDTH) + TRACK / 2
-	const expanded = Array.contains(screen.expandedStops, leg.id)
 	// A value that moved in the warning ink, as the board's row draws it, and says so to VoiceOver.
 	function current(value: string, options: {readonly changed: boolean}, modifiers: readonly Modifier[]) {
 		if (!options.changed) return text(value, modifiers)
@@ -154,17 +153,7 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 						text(theme.large ? Array.join(places, ' · ') : ` · ${Array.join(places, ' · ')}`, [MONO_VALUE, SECONDARY])
 				),
 			...Option.toArray(Option.map(leg.boarding, at => labelled('Boards', at, {changed: leg.boardingChanged}))),
-			String.isNonEmpty(leg.state.text) && statusChip<never>(system, theme.scheme, leg.state.state, leg.state.text),
-			Array.isReadonlyArrayNonEmpty(leg.stops) &&
-				screen.toggleStops(
-					system
-						.Button<never>()
-						.prop('label', countOf(leg.stops.length, 'stop', 'stops'))
-						.prop('systemImage', expanded ? 'chevron.down' : 'chevron.right')
-						.prop('modifiers', [PLAIN, SMALL, SECONDARY]),
-					'buttonPress',
-					leg.id
-				)
+			String.isNonEmpty(leg.state.text) && statusChip<never>(system, theme.scheme, leg.state.state, leg.state.text)
 		)
 	const route = system
 		.Column<never>()
@@ -186,9 +175,6 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 					)
 			),
 			line('service', leg.duration, service),
-			...(expanded
-				? Array.map(leg.stops, stop => line(stop.id, stop.time, text(stop.name, [SMALL, SECONDARY, LEADING])))
-				: []),
 			line(
 				'to',
 				leg.arrives,

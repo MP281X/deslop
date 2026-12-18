@@ -11,16 +11,10 @@ import {neutralTint} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
 
-import {Control, SheetKind, accountLabel, checkedActions} from '#src/shared/model.ts'
+import {Control, Profile, SheetKind, accountLabel, checkedActions} from '#src/shared/model.ts'
 import type {SheetOptions, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 
 const SIGN_OUT = 'sign-out'
-
-// The signed-in account as the sidebar draws it: its name, and its GitHub picture where it has one.
-export class Profile extends Schema.Class<Profile, {readonly brand: unique symbol}>('components/Profile')({
-	avatar: Schema.Option(Schema.String),
-	name: Schema.String
-}) {}
 
 // The device's one registry for the signed-in account: the iPhone shell sets the account it has admitted, or none while there is none, and the foot of every sidebar draws it.
 export const profileRegistry = AtomRegistry.make()

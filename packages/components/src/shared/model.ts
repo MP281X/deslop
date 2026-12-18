@@ -1,4 +1,4 @@
-import {Array, Effect, Option, Predicate, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 // oxlint-disable-next-line eslint/no-restricted-imports -- Expo UI ships the SF Symbol names, which the web and iPhone share
 import type {ImageProps} from '@expo/ui/swift-ui'
@@ -184,8 +184,25 @@ export const Link = Schema.TaggedStruct('Link', {...ControlFields, ...Lead, href
 export type MenuItem = typeof MenuItem.Type
 export const MenuItem = Schema.Union([Choice, CommandControl, Link])
 
+// The signed-in account as its account menu draws it: its name, and its GitHub picture where it has one.
+export class Profile extends Schema.Class<Profile, {readonly brand: unique symbol}>('components/Profile')({
+	avatar: Schema.Option(Schema.String),
+	name: Schema.String
+}) {
+	// The letter drawn where there is no picture, or while it fails to load.
+	static initial(this: void, profile: Profile) {
+		return String.toUpperCase(String.slice(String.trim(profile.name), 0, 1))
+	}
+}
+
 export type Menu = typeof Menu.Type
-export const Menu = Schema.TaggedStruct('Menu', {...ControlFields, ...Lead, items: Schema.Array(MenuItem)})
+// A menu drawn behind its button; the account menu draws its account's picture, or initial, on its button and over its items.
+export const Menu = Schema.TaggedStruct('Menu', {
+	...ControlFields,
+	...Lead,
+	items: Schema.Array(MenuItem),
+	profile: optional(Profile)
+})
 
 // What a toolbar, a menu or a swiped row offers; build one with `Control.cases.<tag>.make`.
 export type Control = typeof Control.Type
@@ -213,16 +230,21 @@ export function checkedActions<A extends Control>(actions: readonly A[]) {
 	return actions
 }
 
-// Who may sign out: the GitHub name signed in, or `true` for a saved session whose name is not read yet.
-export type SignOutAccount = typeof SignOutAccount.Type
-export const SignOutAccount = Schema.Union([Schema.String, Schema.Literal(true)])
+// Who is signed in: the account read, when it is, and whether its session can end here; a saved session can end before its account is read.
+export class SignedIn extends Schema.Class<SignedIn, {readonly brand: unique symbol}>('components/SignedIn')({
+	profile: Schema.Option(Profile),
+	signOut: Schema.Boolean
+}) {}
 
 export function accountLabel(name: string) {
 	return `@${name}`
 }
-// Every app's account menu in its list toolbar: the name signed in, when known, and Sign out; none for an account that cannot end its session.
+// The account menu's id: the web draws it apart from the other actions, and the palette never lists what it holds.
+export const ACCOUNT_MENU = 'profile'
+
+// Every app's account menu in its list toolbar, for whoever is signed in: their picture on its button, the name signed in, when known, and Sign out where the session can end. It is the only place account actions live.
 export function accountMenu(options: {
-	readonly account: Option.Option<SignOutAccount>
+	readonly account: Option.Option<SignedIn>
 	readonly app: string
 	readonly pending: boolean
 }) {
@@ -230,26 +252,31 @@ export function accountMenu(options: {
 		onNone: Array.empty<ToolbarAction>,
 		onSome: signedIn => [
 			Control.cases.Menu.make({
-				id: 'profile',
+				id: ACCOUNT_MENU,
 				items: [
-					...(Predicate.isString(signedIn)
+					...Option.toArray(
+						Option.map(signedIn.profile, profile =>
+							Control.cases.Command.make({
+								disabled: true,
+								id: 'account',
+								label: accountLabel(profile.name),
+								symbol: Option.some('person.crop.circle')
+							})
+						)
+					),
+					...(signedIn.signOut
 						? [
 								Control.cases.Command.make({
-									disabled: true,
-									id: 'account',
-									label: accountLabel(signedIn),
-									symbol: Option.some('person.crop.circle')
+									disabled: options.pending,
+									id: 'sign-out',
+									label: 'Sign out',
+									symbol: Option.some('rectangle.portrait.and.arrow.right')
 								})
 							]
-						: []),
-					Control.cases.Command.make({
-						disabled: options.pending,
-						id: 'sign-out',
-						label: 'Sign out',
-						symbol: Option.some('rectangle.portrait.and.arrow.right')
-					})
+						: [])
 				],
 				label: `${options.app} account`,
+				profile: signedIn.profile,
 				symbol: Option.some('person.crop.circle')
 			})
 		]

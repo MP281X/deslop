@@ -8,7 +8,7 @@ import {missingSelectionMotion} from '@deslop/components/navigation'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {OpenUrl, observeDetailPane, observeRead} from '@deslop/runtime/client/shell'
-import {signOutAccount} from '@deslop/runtime/client/sign-out'
+import {signedIn} from '@deslop/runtime/client/sign-out'
 import {selection, workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -86,7 +86,7 @@ function subscriptions(model: Model) {
 				Stream.unwrap(
 					DeployReads.useSync(reads =>
 						observeRead(reads.account, result =>
-							Message.Account({signOutAccount: signOutAccount({account: result, saved: reads.savedSignOut()})})
+							Message.Account({signedIn: signedIn({account: AsyncResult.value(result), saved: reads.savedSignOut()})})
 						)
 					)
 				)
@@ -131,7 +131,7 @@ const Screen = Component.define({
 		processDays: AsyncResult.initial(),
 		query: '',
 		route: $.props.route,
-		signOutAccount: Option.none(),
+		signedIn: Option.none(),
 		sort: Option.none(),
 		starts: AsyncResult.initial(),
 		tracks: {}
@@ -154,7 +154,7 @@ const Screen = Component.define({
 			select: id => Message.Select({id: ItemId.make(id)})
 		}),
 		showPage: p.part((el, event: string, page: Page) => el.on(event, Message.ShowPage({page}))),
-		signOutAccount: model.signOutAccount,
+		signedIn: model.signedIn,
 		sort: model.sort,
 		sortBy: p.part(chooseToolbar(SortChoice, choice => Message.SortBy({choice: choice.id}))),
 		toggleRoot: p.part((el, event: string, id: string) => el.on(event, Message.ToggleRoot({key: id}))),
@@ -164,7 +164,7 @@ const Screen = Component.define({
 	}),
 	subscriptions: $ => subscriptions($.model),
 	update: {
-		Account: ($, message) => $.evolve({signOutAccount: message.signOutAccount}),
+		Account: ($, message) => $.evolve({signedIn: message.signedIn}),
 		AppHistory: ($, message) => {
 			if (!Option.contains($.model.effectiveApp, message.id)) return $.model
 			return $.evolve({appHistory: message.result})

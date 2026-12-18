@@ -1,11 +1,12 @@
-import {Array, Cause, Effect, Option, Schedule, Schema, Struct, pipe} from 'effect'
+import {Array, Cause, Effect, Option, Schedule, Schema} from 'effect'
 
 import {HttpClientError} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
 
-import type {SignOutAccount} from '@deslop/components/model'
+import {Profile, SignedIn} from '@deslop/components/model'
 
-import type {AuthError} from '#shared/auth.ts'
+import {avatarOf} from '#shared/auth.ts'
+import type {AuthError, UserId} from '#shared/auth.ts'
 import type {Account} from '#shared/schema.ts'
 
 // Ending the credentials this host uses, ending the shared session at Gateway, and erasing offline data are separate facts.
@@ -64,15 +65,19 @@ export function signOutPresentation(
 	return {problem: Option.none<string>(), signOutGate: text}
 }
 
-// Who the account menu offers to sign out: the account read, when it may end its session, else a saved session's account, its name not read yet.
-export function signOutAccount(options: {
-	readonly account: AsyncResult.AsyncResult<Account, unknown>
+// An account as its menu draws it: its name, and its GitHub picture where it has one.
+export function profileOf(account: {readonly id: UserId; readonly name: string}) {
+	return Profile.make({avatar: avatarOf(account.id), name: account.name})
+}
+
+// Who the account menu draws: the account read, with its picture, Sign out where its session or a saved one can end; else a saved session, its account not read yet.
+export function signedIn(options: {
+	readonly account: Option.Option<{readonly id: UserId; readonly name: string; readonly signOut: boolean}>
 	readonly saved: boolean
 }) {
-	return pipe(
-		AsyncResult.value(options.account),
-		Option.filter(Struct.get('signOut')),
-		Option.map(Struct.get('name')),
-		Option.orElse(() => (options.saved ? Option.some<SignOutAccount>(true) : Option.none()))
-	)
+	return Option.match(options.account, {
+		onNone: () => Option.liftPredicate(SignedIn.make({profile: Option.none(), signOut: true}), () => options.saved),
+		onSome: account =>
+			Option.some(SignedIn.make({profile: Option.some(profileOf(account)), signOut: account.signOut || options.saved}))
+	})
 }

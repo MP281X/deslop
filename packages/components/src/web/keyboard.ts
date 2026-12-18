@@ -534,8 +534,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			Array.flatMap(bar =>
 				elements(
 					bar,
-					// The bar's own palette button is where the palette came from, not an action in it.
-					':is(button, a[href]):not(:disabled, [popovertarget], [popover] *, [data-palette-open]), [data-menu] [data-menu-item]:not(:disabled)'
+					// The bar's own palette button is where the palette came from, not an action in it; account actions, such as Sign out, live only in the account menu.
+					':is(button, a[href]):not(:disabled, [popovertarget], [popover] *, [data-palette-open], [data-account] *), [data-menu] [data-menu-item]:not(:disabled, [data-account] *)'
 				)
 			),
 			Array.map(

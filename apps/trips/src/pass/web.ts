@@ -81,12 +81,8 @@ export function detail(h: WebHost, screen: TripsScreen) {
 					dayBlock(
 						h,
 						{id: found.id, legs: Array.map(found.board.entries, Struct.get('leg'))},
-						{
-							expanded: screen.expandedStops,
-							// A day of one leg deletes it from the bar alone; a day of several gives each its own.
-							...(Option.isSome(live) && found.board.entries.length > 1 && {onDelete: screen.legAction}),
-							onToggleStops: screen.toggleStops
-						}
+						// A day of one leg deletes it from the bar alone; a day of several gives each its own.
+						Option.isSome(live) && found.board.entries.length > 1 ? {onDelete: screen.legAction} : {}
 					),
 					Array.isReadonlyArrayNonEmpty(facts) &&
 						Section(h, {body: Facts(h, 'facts', facts), key: 'facts', label: 'Booking'}),

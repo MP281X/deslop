@@ -202,7 +202,7 @@ export function withSignOut(screen: ShellScreen) {
 	if (screen.kind === 'not-found') return screen
 
 	const toolbar = {
-		actions: accountMenu({account: screen.account, app: 'Gateway', pending: screen.accountSignOut.pending}),
+		actions: accountMenu({account: screen.signedIn, app: 'Gateway', pending: screen.accountSignOut.pending}),
 		choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen)
 	}
 	if (screen.kind === 'access') {
@@ -214,7 +214,7 @@ export function withSignOut(screen: ShellScreen) {
 		)
 		return {
 			...screen,
-			canSignOut: screen.accountSignOut.canEndRefusedSession || Option.isSome(screen.account),
+			canSignOut: screen.accountSignOut.canEndRefusedSession || Option.exists(screen.signedIn, Struct.get('signOut')),
 			entries: [...notices, ...screen.entries]
 		}
 	}

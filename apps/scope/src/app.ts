@@ -45,7 +45,7 @@ export function scopeApp<V extends View.Elements, R>(
 					toolbar: {
 						actions: [
 							...screen.toolbar.actions,
-							...accountMenu({account: screen.signOutAccount, app: 'Scope', pending: screen.accountSignOut.pending})
+							...accountMenu({account: screen.signedIn, app: 'Scope', pending: screen.accountSignOut.pending})
 						],
 						choose: signOutChoice(screen.toolbar.choose, screen.accountSignOut.pressWhen)
 					}

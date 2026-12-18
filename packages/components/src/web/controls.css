@@ -411,8 +411,15 @@
 }
 
 .ui-mark[data-person] {
+	position: relative;
 	border-radius: 50%;
 	font: 500 11px/16px var(--font);
+}
+
+/* A person's picture covers their initial; one still loading or that failed leaves the initial showing. */
+.ui-mark[data-person] > img {
+	position: absolute;
+	inset: 0;
 }
 
 .ui-mark[data-plain] {
@@ -478,11 +485,21 @@
 }
 
 .ui-menu-account {
+	display: flex;
+	align-items: center;
+	gap: 8px;
 	margin-block: 0 4px;
 	padding: 4px 8px 8px;
 	border-bottom: 1px solid var(--line);
 	color: var(--faint);
 	overflow-wrap: anywhere;
+}
+
+/* An account with no session to end, such as a tailnet login, is the menu's only line. */
+.ui-menu-account:last-child {
+	margin-block-end: 0;
+	padding-block-end: 4px;
+	border-bottom: 0;
 }
 
 .ui-menu-item {

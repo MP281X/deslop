@@ -70,7 +70,7 @@ import {
 import type {Runs} from './table.ts'
 
 import {capacityFigure} from '#src/shared/format.ts'
-import {Control} from '#src/shared/model.ts'
+import {Control, Profile, SignedIn, accountMenu} from '#src/shared/model.ts'
 import type {MenuItem, Press, SymbolName, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead, READY} from '#src/shared/panes.ts'
 import {Tone} from '#src/shared/tokens.ts'
@@ -264,6 +264,30 @@ function command(
 	options: {readonly destructive?: boolean; readonly disabled?: boolean} = {}
 ) {
 	return Control.cases.Command.make({id, label, symbol: Option.some('terminal'), ...options})
+}
+
+// The account menu for `profile`: its button in a toolbar, and the menu it opens, drawn open beside it.
+function account<M>(
+	h: Html.H<M>,
+	choose: ToolbarOptions['choose'],
+	profile: Option.Option<Profile>,
+	options: {readonly signOut?: boolean} = {}
+) {
+	const actions = accountMenu({
+		account: Option.some(SignedIn.make({profile, signOut: options.signOut ?? true})),
+		app: 'Deploy',
+		pending: false
+	})
+	return row(
+		h,
+		Toolbar(h, {actions, choose}),
+		Menu(h, {
+			choose,
+			items: Array.flatMap(actions, action => (Control.isAnyOf(['Menu'])(action) ? action.items : [])),
+			label: 'Deploy account',
+			profile
+		})
+	)
 }
 
 function menu<M>(
@@ -826,6 +850,36 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 		}),
 		primitive(h, {
 			data: [
+				{
+					label: 'failed picture: the initial',
+					view: account(h, choose, Option.some(Profile.make({avatar: Option.some(MISSING_PICTURE), name: 'mp281x'})))
+				},
+				{
+					label: 'no session to end, such as a tailnet login',
+					view: account(h, choose, Option.some(Profile.make({avatar: Option.none(), name: 'nora'})), {signOut: false})
+				},
+				{label: 'saved session, its account not read yet', view: account(h, choose, Option.none())},
+				{label: 'long name', view: account(h, choose, Option.some(Profile.make({avatar: Option.none(), name: LONG})))}
+			],
+			label: 'Account menu',
+			none: 'Its button carries the icon button’s hover, focus and press states. The palette never lists what it holds; a narrow column never folds it into More.',
+			states: [
+				{
+					label: 'picture',
+					view: account(
+						h,
+						choose,
+						Option.some(Profile.make({avatar: Option.some(sketch(96, 96, 'MP')), name: 'mp281x'}))
+					)
+				},
+				{
+					label: 'no picture: the initial',
+					view: account(h, choose, Option.some(Profile.make({avatar: Option.none(), name: 'dev'})))
+				}
+			]
+		}),
+		primitive(h, {
+			data: [
 				{label: 'empty', view: Chip(h, {label: ''})},
 				{label: 'long', view: Chip(h, {label: SENTENCE, tone: 'warning'})}
 			],
@@ -854,7 +908,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 				}
 			],
 			label: 'Mark · Avatar',
-			none: 'Not interactive. A failed picture tells its caller, which falls back to the item’s symbol.',
+			none: 'Not interactive. A failed mark tells its caller, which falls back to the item’s symbol; a person’s failed picture shows their initial.',
 			states: [
 				{
 					label: 'rest',

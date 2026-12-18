@@ -11,7 +11,7 @@ import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
 import {observeRead, observeSearch} from '@deslop/runtime/client/shell'
-import {signOutAccount} from '@deslop/runtime/client/sign-out'
+import {signedIn} from '@deslop/runtime/client/sign-out'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {selection, slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
@@ -255,7 +255,7 @@ const Screen = Component.define({
 				select: id => Option.getOrElse(selected(id), Message.Back)
 			}),
 			shownRead: shownRead(model),
-			signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
+			signedIn: signedIn({account: AsyncResult.value(model.account), saved: model.savedSignOut}),
 			source: articleSearch(model),
 			// A row's pictures to stack, at most three, without those this device could not keep.
 			stack: (note: Parameters<typeof stackedPictures>[1]) => stackedPictures(model.thumbnails, note),
@@ -559,7 +559,7 @@ export function StashApp<V extends View.Elements, R>(
 ) {
 	return app(elements, (h, screen) => {
 		const account = accountMenu({
-			account: screen.signOutAccount,
+			account: screen.signedIn,
 			app: 'Stash',
 			pending: screen.pending || screen.accountSignOut.pending
 		})

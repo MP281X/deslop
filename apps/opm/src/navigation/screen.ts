@@ -21,7 +21,7 @@ import type {Mount, View, Component} from 'effect/ui'
 import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
-import {signOutAccount} from '@deslop/runtime/client/sign-out'
+import {signedIn} from '@deslop/runtime/client/sign-out'
 import {savedNotice} from '@deslop/runtime/client/snapshot'
 import {selection} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -296,7 +296,7 @@ export function chapterParts(
 				)
 			})
 		),
-		signOutAccount: signOutAccount({account: model.account, saved: Option.contains(model.offline, true)}),
+		signedIn: signedIn({account: AsyncResult.value(model.account), saved: Option.contains(model.offline, true)}),
 		turned: p.part((el, event: string) =>
 			el.on(event, payload =>
 				pipe(Schema.decodeUnknownOption(PagerSelection)(payload), Option.map(Message.Turned), Option.getOrUndefined)
