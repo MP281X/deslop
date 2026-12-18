@@ -1,5 +1,6 @@
 import {Array, Function, Option, Predicate, String, pipe} from 'effect'
 
+import {deleteItem} from '@deslop/components/components'
 import {NOT_FOUND, countFormat, countOf} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
@@ -278,13 +279,7 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 								})
 							)
 						),
-						Control.cases.Command.make({
-							destructive: true,
-							disabled: !screen.canCapture || Array.contains(screen.waiting, note.id),
-							id: `ask:${note.id}`,
-							label: 'Delete',
-							symbol: Option.some('trash')
-						})
+						deleteItem(`ask:${note.id}`, {disabled: !screen.canCapture || Array.contains(screen.waiting, note.id)})
 					],
 					choose: screen.rowChoice
 				}),

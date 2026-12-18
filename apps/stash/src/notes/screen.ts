@@ -3,7 +3,7 @@ import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {confirmTitle} from '@deslop/components/components'
+import {confirmTitle, DELETE} from '@deslop/components/components'
 import {STATUS} from '@deslop/components/format'
 import type {State} from '@deslop/components/tokens'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -53,7 +53,7 @@ export const FAILED: Indicator = {label: STATUS.failed, state: 'error'}
 export const READ_AGAIN = 'Read again'
 // The question before a note is deleted, and Read again as VoiceOver and the web's label name it, both by the note's title.
 export const NOTE_WORDS = {
-	delete: (title: string) => confirmTitle('Delete', title),
+	delete: (title: string) => confirmTitle(DELETE.label, title),
 	readAgain: (title: string) => `Read ${title} again`
 } as const
 // The one word for what Stash keeps, on every surface, one and many, and what heads a note's tags.

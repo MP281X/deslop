@@ -1,6 +1,6 @@
 import {Array, Function, Option, Predicate} from 'effect'
 
-import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
+import {ACTION_FAILED, failureAlert, DELETE} from '@deslop/components/components'
 import {NEEDS_LOOK, RESULTS, couldNotLoad, countFormat, listTitle, noneFor, noneYetOf} from '@deslop/components/format'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
@@ -175,7 +175,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 								actions: [],
 								body: [],
 								dismiss: screen.dismissDelete,
-								label: 'Delete',
+								label: DELETE.label,
 								open: false,
 								pending: false,
 								text: DELETE_IMPACT
@@ -184,7 +184,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 							({
 								actions: [
 									screen.dismissDelete(Button(h), 'click').children('Cancel'),
-									screen.confirmDelete(Button(h, {variant: 'danger'}), 'click', note.id).children('Delete')
+									screen.confirmDelete(Button(h, {variant: 'danger'}), 'click', note.id).children(DELETE.label)
 								],
 								body: image(h, screen, note),
 								dismiss: screen.dismissDelete,

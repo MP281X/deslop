@@ -5,7 +5,7 @@ import {HEADROOM, bars} from '@deslop/components/board'
 import {countFormat, durationOf, windowOf} from '@deslop/components/format'
 import {appMarks} from '@deslop/components/marks'
 import type {SymbolName} from '@deslop/components/model'
-import {sections} from '@deslop/components/sections'
+import {sections, STATE_SYMBOLS} from '@deslop/components/sections'
 import type {Section as SectionOptions} from '@deslop/components/sections'
 import type {Tone} from '@deslop/components/tokens'
 
@@ -18,7 +18,7 @@ import {APP_STATE_RANK, excessOverUsual} from '#telemetry/shared.ts'
 // Accessible labels, icons and tones for every health state across web and iPhone.
 export const STATE_INFO = {
 	failing: {label: 'Failing', symbol: 'xmark.octagon', tone: 'error'},
-	healthy: {label: 'Healthy', symbol: 'checkmark', tone: 'healthy'},
+	healthy: {label: 'Healthy', symbol: STATE_SYMBOLS.ok, tone: 'healthy'},
 	partial: {label: 'Partial failure', symbol: 'exclamationmark.circle', tone: 'warning'},
 	quiet: {label: 'Quiet', symbol: 'stop', tone: 'inactive'},
 	recovered: {label: 'Recovered', symbol: 'arrow.clockwise', tone: 'warning'},

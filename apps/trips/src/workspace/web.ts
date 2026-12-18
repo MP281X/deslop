@@ -1,6 +1,6 @@
 import {Function, Option, pipe} from 'effect'
 
-import {ACTION_FAILED, confirmTitle, failureAlert} from '@deslop/components/components'
+import {ACTION_FAILED, confirmTitle, failureAlert, DELETE} from '@deslop/components/components'
 import {sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
@@ -44,11 +44,11 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 						// The leg leaves as Delete is pressed, so the dialog closes at once and never waits.
 						actions: [
 							screen.dismiss(Button(h), 'click').children('Cancel'),
-							screen.confirm(Button(h, {variant: 'danger'}), 'click', dialog.id).children('Delete')
+							screen.confirm(Button(h, {variant: 'danger'}), 'click', dialog.id).children(DELETE.label)
 						],
 						body: [],
 						dismiss: screen.dismiss,
-						label: confirmTitle('Delete', dialog.name),
+						label: confirmTitle(DELETE.label, dialog.name),
 						open: true,
 						pending: false,
 						text: deleteImpact(dialog.name)

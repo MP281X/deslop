@@ -28,13 +28,19 @@ export type Components<H, C, S> = {
 	notice: (host: H, text: string) => PaneLeaf<C>
 }
 
+// Delete, for what is owned and goes for good, worded and drawn alike in every app's rows, toolbars, swipes and questions.
+export const DELETE = {label: 'Delete', symbol: 'trash'} as const satisfies {
+	readonly label: string
+	readonly symbol: SymbolName
+}
+
 export function deleteItem(id: string, options: {disabled: boolean}) {
 	return Control.cases.Command.make({
 		destructive: true,
 		disabled: options.disabled,
 		id,
-		label: 'Delete',
-		symbol: Option.some('trash')
+		label: DELETE.label,
+		symbol: Option.some(DELETE.symbol)
 	})
 }
 

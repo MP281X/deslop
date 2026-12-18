@@ -1,6 +1,6 @@
 import {Array, Function, Option, String, Struct, pipe} from 'effect'
 
-import {confirmTitle, deleteItem} from '@deslop/components/components'
+import {confirmTitle, deleteItem, DELETE} from '@deslop/components/components'
 import {NOT_FOUND, STATUS} from '@deslop/components/format'
 import {swipeRow} from '@deslop/components/native/commands'
 import {text} from '@deslop/components/native/grouped'
@@ -234,13 +234,13 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 		actions: screen.local || screen.stale ? [] : [deleteItem(leg.id, {disabled: false})],
 		choose: screen.legAction,
 		confirmation: {
-			action: 'Delete',
+			action: DELETE.label,
 			asked: Option.isSome(ask),
 			confirm: (el, event) => screen.confirm(el, event, leg.id),
 			dismiss: screen.dismiss,
 			message: deleteImpact(leg.number),
-			symbol: 'trash',
-			title: confirmTitle('Delete', leg.number)
+			symbol: DELETE.symbol,
+			title: confirmTitle(DELETE.label, leg.number)
 		},
 		content: route,
 		id: leg.id
