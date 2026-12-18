@@ -330,9 +330,7 @@ function readOf(reads: readonly ReturnType<typeof readState>[], noun: string) {
 // The spend page draws its own wait under the verdict, so it waits only on the verdict's reads until they are live or have failed: a saved copy keeps no one waiting, so what needs a look would land above figures already drawn.
 function spendRead(usage: PaneRead, verdict: readonly AsyncResult.AsyncResult<unknown, unknown>[]) {
 	if (PaneRead.is('Failed')(usage)) return usage
-	return Array.some(verdict, read => !AsyncResult.isFailure(read) && (AsyncResult.isInitial(read) || isSavedRead(read)))
-		? LOADING
-		: READY
+	return Array.some(verdict, read => AsyncResult.isInitial(read) || isSavedRead(read)) ? LOADING : READY
 }
 
 // A saved copy without this section, while the connection opens again.
