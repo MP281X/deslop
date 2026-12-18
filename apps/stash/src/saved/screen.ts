@@ -50,20 +50,25 @@ function searchFound(model: Model) {
 	return AsyncResult.value(withoutRemoved(model.search.result, model.waiting))
 }
 
-// The note the detail shows: the one chosen, else on the home the newest ready one, the list's first that opens, so the open Duo's second screen and the wide web's detail are the row the list selects. A search narrows it to what it found: no match leaves no detail, as the list says.
+// The note the detail shows: the one chosen, else on the home the one opened last while the list still holds it, else the newest ready one, the list's first that opens, so the open Duo's second screen and the wide web's detail are the row the list selects. A search narrows it to what it found: no match leaves no detail, as the list says.
 export function shownArticle(model: Model) {
 	const matches = searchFound(model)
+	const listed = Option.getOrElse(matches, () => shownNotes(model))
 	return pipe(
 		articleOf(model.route),
-		Option.filter(id =>
-			Option.match(matches, {onNone: Function.constTrue, onSome: Array.some(note => note.id === id)})
-		),
+		Option.filter(id => Option.isNone(matches) || Array.some(listed, note => note.id === id)),
 		Option.orElse(() =>
 			StashRoute.isAnyOf(['Home'])(model.route)
 				? pipe(
-						Option.getOrElse(matches, () => shownNotes(model)),
-						Array.findFirst(note => note.status === 'ready'),
-						Option.map(Struct.get('id'))
+						model.lastOpen,
+						Option.filter(id => Array.some(listed, note => note.id === id)),
+						Option.orElse(() =>
+							pipe(
+								listed,
+								Array.findFirst(note => note.status === 'ready'),
+								Option.map(Struct.get('id'))
+							)
+						)
 					)
 				: Option.none<NoteId>()
 		)

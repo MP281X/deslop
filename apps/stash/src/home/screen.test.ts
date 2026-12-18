@@ -387,6 +387,16 @@ it('narrows the detail to what a search found: its first note, nothing when it f
 	assert.isTrue(gone.articleMissing)
 })
 
+it('keeps the note opened last shown on the home while the list or a search still holds it', () => {
+	const ready = NoteItem.make(note('ready'))
+	const other = NoteItem.make({...note('ready'), id: NoteId.make('00000000-0000-4000-8000-000000000002')})
+	const home = {...listing(AsyncResult.success([ready, other])), lastOpen: Option.some(other.id)}
+	assert.deepStrictEqual(shownArticle(home), Option.some(other.id))
+	assert.deepStrictEqual(shownArticle(searched(home, [ready, other])), Option.some(other.id))
+	assert.deepStrictEqual(shownArticle(searched(home, [ready])), Option.some(ID))
+	assert.deepStrictEqual(shownArticle({...home, lastOpen: Option.none()}), Option.some(ID))
+})
+
 it('keeps the bodies read last for notes that still exist, newest first, within the budget', () => {
 	const ready = note('ready')
 	const other = NoteId.make('00000000-0000-4000-8000-000000000002')

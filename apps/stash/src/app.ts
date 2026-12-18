@@ -108,6 +108,15 @@ function keepQuery(step: Step, route: StashRoute, text: string) {
 	)
 }
 
+// A search typed or a tag applied on a note narrows the home's list, so a folded screen shows what it found: the note gives way to the list at once, so the next keystroke stays there, and stays shown beside it while it still matches.
+function searchFor($: Step, text: string) {
+	const searched = changeSearch($.model, text)
+	if (!isDetail($.model.route)) return keepQuery($.set(showing($.model, searched)), $.model.route, text)
+	const home = StashRoute.Home({search: {q: queryParam(text)}})
+	// Replacing the note keeps the search in the address; going back would land on the list's older `q`.
+	return $.set(showing($.model, {...searched, route: home})).run(navigation.issue('select', $.model.route, home))
+}
+
 const Screen = Component.define({
 	message: Message,
 	model: Model,
@@ -271,13 +280,7 @@ const Screen = Component.define({
 	},
 	update: {
 		Account: ($, input) => $.evolve({account: input.result}),
-		// The tag filters the home's list: an open note gives way to the list, which keeps its place.
-		ApplyTag: ($, input) => {
-			const text = withTag($.model.search.text, input.tag)
-			const next = $.set(showing($.model, changeSearch($.model, text)))
-			if (!isDetail($.model.route)) return keepQuery(next, $.model.route, text)
-			return next.run(navigation.issue('back', $.model.route, StashRoute.Home({search: {q: queryParam(text)}})))
-		},
+		ApplyTag: ($, input) => searchFor($, withTag($.model.search.text, input.tag)),
 		Article: ($, input) =>
 			Option.contains(shownArticle($.model), input.id) ? $.evolve({article: input.result}) : $.model,
 		AskDelete: ($, input) => $.evolve({deleting: Option.some(input.id), deletingFrom: input.from}),
@@ -331,6 +334,7 @@ const Screen = Component.define({
 					...adopted,
 					capturing: Option.none(),
 					duplicate: Option.filter($.model.duplicate, id => Option.contains(articleOf(input.route), id)),
+					lastOpen: Option.orElse(articleOf(input.route), () => $.model.lastOpen),
 					route: input.route
 				})
 			)
@@ -342,8 +346,7 @@ const Screen = Component.define({
 			if (input.revision !== $.model.search.revision) return $.model
 			return $.set(showing($.model, {...$.model, search: {...$.model.search, result: input.result}}))
 		},
-		SearchText: ($, input) =>
-			keepQuery($.set(showing($.model, changeSearch($.model, input.text))), $.model.route, input.text),
+		SearchText: ($, input) => searchFor($, input.text),
 		Settled: settled,
 		Thumbnail: ($, input) => $.evolve({thumbnails: fetchedPicture($.model, input)}),
 		ToggleLook: $ => $.evolve({lookOpen: !$.model.lookOpen}),

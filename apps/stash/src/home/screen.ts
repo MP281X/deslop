@@ -30,7 +30,7 @@ import {blockingFailure, isDropped} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
-import {Action, LoadPicture, Refused, ShareId, StashRoute, problemText, queryOf} from '#reads'
+import {Action, LoadPicture, Refused, ShareId, StashRoute, articleOf, problemText, queryOf} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
 
@@ -94,6 +94,8 @@ export const Model = Schema.Struct({
 	discarding: Schema.Array(ShareId),
 	// A dropped link Stash already kept: its row says so in place, until the next drop or route.
 	duplicate: Schema.Option(NoteId),
+	// The note opened last, which the home keeps showing and marking after Back or a search while it is still there.
+	lastOpen: Schema.Option(NoteId),
 	// Whether the home's verdict shows what needs a look under it.
 	lookOpen: Schema.Boolean,
 	notes: ReadNotes,
@@ -158,6 +160,7 @@ export function initialModel(route: StashRoute): Model {
 		deletingFrom: 'row',
 		discarding: [],
 		duplicate: Option.none(),
+		lastOpen: articleOf(route),
 		lookOpen: false,
 		notes: AsyncResult.initial(),
 		problem: Option.none(),

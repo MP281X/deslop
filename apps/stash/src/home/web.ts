@@ -19,7 +19,7 @@ import {StashRoute} from '#reads'
 import {SEARCHING, SEARCH_LABEL, SECTIONS} from './shared.ts'
 
 import {DELETE_IMPACT, NOTES, NOTE_WORDS, TAGS, filterBy} from '#notes/screen.ts'
-import {COLUMNS, TRACKS, image, sourceLogo, tagHref} from '#notes/web.ts'
+import {COLUMNS, TRACKS, image, tagHref} from '#notes/web.ts'
 import {article, entry, notesTable} from '#saved/web.ts'
 
 // What a drop on the page does, said where the list would be while it holds no note.
@@ -184,7 +184,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 									screen.dismissDelete(Button(h), 'click').children('Cancel'),
 									screen.confirmDelete(Button(h, {variant: 'danger'}), 'click', note.id).children('Delete')
 								],
-								body: image(h, screen, note) ?? sourceLogo(h, note),
+								body: image(h, screen, note),
 								dismiss: screen.dismissDelete,
 								label: NOTE_WORDS.delete(note.title),
 								open: true,
