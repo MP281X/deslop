@@ -4,25 +4,49 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-// Tapping Stash queues the share in the App Group as a file the background session sends, and closes the sheet once
-// it is queued; Stash sends it again until the server takes or refuses it. Only a share that cannot be queued stays,
-// to say why.
+// Tapping Stash queues the share in the App Group as a file the background session sends, and the card confirms it
+// with Undo before it closes; Stash sends it again until the server takes or refuses it. A share that cannot be queued
+// stays, to say why.
 final class ShareViewController: ShareHostController {
-  override func sending(_ context: NSExtensionContext) -> String {
+  override var words: ShareWords { ShareWords(saving: "Saving to Stash", saved: "Saved to Stash") }
+
+  override func preview(_ context: NSExtensionContext) -> SharePreview {
     let items = context.inputItems.compactMap { $0 as? NSExtensionItem }
-    let name = items.lazy.compactMap { $0.attachments?.lazy.compactMap(\.suggestedName).first }.first
-    return name.map { "Sending \($0)" } ?? "Sending to Stash"
+    let providers = items.flatMap { $0.attachments ?? [] }
+    func text(_ shared: NSAttributedString?) -> String? {
+      guard let text = shared?.string.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+      return text
+    }
+    let title = items.lazy.compactMap { text($0.attributedContentText) ?? text($0.attributedTitle) }.first
+      ?? providers.lazy.compactMap(\.suggestedName).first
+    let kind = SharedKind(providers)
+    return SharePreview(title: title ?? kind.name, source: title == nil ? "" : kind.name, thumbnail: nil, symbol: kind.symbol)
   }
 
-  override func queue(_ context: NSExtensionContext) async throws {
+  override func detail(_ context: NSExtensionContext) async -> SharePreview? {
+    var read = preview(context)
+    let providers = context.inputItems.compactMap { ($0 as? NSExtensionItem)?.attachments }.flatMap { $0 }
+    if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }),
+      let url: URL = await within(3, { done in
+        _ = provider.loadObject(ofClass: URL.self) { url, _ in done(url) }
+      }), !url.isFileURL
+    {
+      if read.source.isEmpty { read.title = url.absoluteString }
+      read.source = SharedKind.source(of: url)
+    }
+    read.thumbnail = await SharePreview.thumbnail(from: providers)
+    return read
+  }
+
+  override func queue(_ context: NSExtensionContext) async throws -> ShareUndo {
     let upload = try Upload()
     var providers = ShareProviders(context)
     let shared = try await SharedText.read(from: context, providers: &providers)
     let id = UUID().uuidString.lowercased()
     // A shared web page keeps its link even when it also offers an image.
     if !shared.preferText, let jpeg = try await SharedPhoto.jpeg(from: &providers) {
-      try upload.queue(jpeg, named: "\(id).jpg", to: "api/files/\(id)", type: "image/jpeg", id: id)
-      return
+      let queued = try upload.queue(jpeg, named: "\(id).jpg", to: "api/files/\(id)", type: "image/jpeg", id: id)
+      return { try await queued.undo() }
     }
     guard !shared.text.isEmpty else {
       if providers.timedOut { throw ProviderFailure.timedOut }
@@ -33,8 +57,43 @@ final class ShareViewController: ShareHostController {
     // The server keeps a capture of at most 20,000 UTF-16 units, as JavaScript counts a string.
     guard shared.text.utf16.count <= 20_000 else { throw TextTooLong() }
     let payload = try JSONEncoder().encode(Capture(id: id, text: shared.text))
-    try upload.queue(payload, named: "\(id).json", to: "api/capture", type: "application/json", id: id)
+    let queued = try upload.queue(payload, named: "\(id).json", to: "api/capture", type: "application/json", id: id)
+    return { try await queued.undo() }
   }
+}
+
+// What the card names a share by before it is read, and where a link comes from.
+private struct SharedKind {
+  let name: String
+  let symbol: String
+
+  init(_ providers: [NSItemProvider]) {
+    func has(_ type: UTType) -> Bool { providers.contains { $0.hasItemConformingToTypeIdentifier(type.identifier) } }
+    let kind =
+      if has(.url) && !has(.fileURL) { ("Link", "link") }
+      else if has(.pdf) { ("PDF", "doc.richtext") }
+      else if has(.image) { ("Photo", "photo") }
+      else { ("Text", "text.alignleft") }
+    name = kind.0
+    symbol = kind.1
+  }
+
+  // `TikTok · @creator · tiktok.com`, as a link names its site and its author.
+  static func source(of url: URL) -> String {
+    guard var host = url.host()?.lowercased() else { return url.absoluteString }
+    for prefix in ["www.", "m.", "mobile.", "vm.", "vt."] where host.hasPrefix(prefix) { host.removeFirst(prefix.count) }
+    let sites = [
+      "tiktok.com": "TikTok", "x.com": "X", "twitter.com": "X", "youtube.com": "YouTube", "youtu.be": "YouTube",
+      "instagram.com": "Instagram", "threads.net": "Threads", "reddit.com": "Reddit",
+    ]
+    let author = url.pathComponents.first { $0.hasPrefix("@") && $0.count > 1 }
+    return [sites[host], author, host].compactMap { $0 }.joined(separator: " · ")
+  }
+}
+
+// Why Undo could not take the share back.
+private struct UndoFailed: LocalizedError {
+  var errorDescription: String? { "Stash could not take it back. Delete it in Stash." }
 }
 
 private struct TextTooLong: LocalizedError {
@@ -65,7 +124,7 @@ private struct Upload {
 
   // The task carries the body's name, so whichever process hears the answer records it beside the body; the server
   // keys each save by its id, so a resend is not a duplicate.
-  func queue(_ payload: Data, named name: String, to path: String, type: String, id: String) throws {
+  func queue(_ payload: Data, named name: String, to path: String, type: String, id: String) throws -> QueuedUpload {
     let body = store.folder.appendingPathComponent(name)
     try payload.write(to: body, options: .atomic)
     let configuration = store.backgroundConfiguration("\(store.group).share.\(id)")
@@ -75,6 +134,34 @@ private struct Upload {
     task.taskDescription = body.lastPathComponent
     task.resume()
     session.finishTasksAndInvalidate()
+    return QueuedUpload(store: store, id: id, body: body, task: task)
+  }
+}
+
+// A share on its way, which Undo drops before the upload takes it, or asks Stash to take back once it may have arrived.
+private struct QueuedUpload: @unchecked Sendable {
+  let store: ShareStore
+  let id: String
+  let body: URL
+  let task: URLSessionUploadTask
+
+  func undo() async throws -> String? {
+    let answer = ShareAnswer.file(for: body)
+    let left = FileManager.default.fileExists(atPath: answer.path) || task.countOfBytesSent > 0
+    try? FileManager.default.removeItem(at: body)
+    task.cancel()
+    try? FileManager.default.removeItem(at: answer)
+    // Stash also refuses the upload if it arrives later, so the request is sent even when nothing seems to have left.
+    do {
+      let (_, response) = try await StashServer.foreground.data(for: store.undoRequest(id))
+      guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
+        throw UndoFailed()
+      }
+    } catch {
+      // A share that never left the phone has nothing on the server to take back.
+      if left { throw UndoFailed() }
+    }
+    return nil
   }
 }
 

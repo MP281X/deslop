@@ -3,16 +3,46 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-// Tapping Trips queues each ticket in the App Group for a background upload and closes the sheet at once; Trips
-// shows the booking being read and lands it in its day. Only a share that cannot be queued stays, to say why.
+// Tapping Trips queues each ticket in the App Group for a background upload, and the card confirms it with Undo before
+// it closes; Trips shows the booking being read and lands it in its day. A share that cannot be queued stays, to say
+// why.
 final class ShareViewController: ShareHostController {
-  override func sending(_ context: NSExtensionContext) -> String {
-    "Sending \(SharedTicket.name(in: Self.inputs(context).items))"
+  override var words: ShareWords { ShareWords(saving: "Adding to Trips", saved: "Added to Trips") }
+
+  override func preview(_ context: NSExtensionContext) -> SharePreview {
+    let providers = Self.inputs(context).items
+    let kind =
+      if providers.contains(where: { $0.hasItemConformingToTypeIdentifier("com.apple.pkpass") }) { "Wallet pass" }
+      else if providers.contains(where: { $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) }) { "PDF" }
+      else if providers.contains(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }) { "Photo" }
+      else { "Booking text" }
+    let name = providers.lazy.compactMap(\.suggestedName).first
+    return SharePreview(title: name ?? kind, source: name == nil ? "" : kind, thumbnail: nil, symbol: "ticket")
   }
 
-  override func queue(_ context: NSExtensionContext) async throws {
+  // A Wallet pass is read here for its route, time, coach and seat; a PDF or photo shows its first page.
+  override func detail(_ context: NSExtensionContext) async -> SharePreview? {
+    var read = preview(context)
+    let providers = Self.inputs(context).items
+    if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier("com.apple.pkpass") }),
+      let pass: PassPreview = await within(3, { done in
+        _ = provider.loadFileRepresentation(forTypeIdentifier: "com.apple.pkpass") { url, _ in
+          done(url.flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }.flatMap(PassPreview.init))
+        }
+      })
+    {
+      read.title = pass.title
+      read.source = pass.detail
+      return read
+    }
+    read.thumbnail = await SharePreview.thumbnail(from: providers)
+    return read
+  }
+
+  override func queue(_ context: NSExtensionContext) async throws -> ShareUndo {
     let inputs = Self.inputs(context)
-    try await SharedTicket.queue(inputs.items, content: inputs.content)
+    let queued = try await SharedTicket.queue(inputs.items, content: inputs.content)
+    return { try await queued.undo() }
   }
 
   private static func inputs(_ context: NSExtensionContext) -> (items: [NSItemProvider], content: [String]) {
@@ -21,18 +51,62 @@ final class ShareViewController: ShareHostController {
   }
 }
 
+// The tickets of one share on their way, which Undo drops before their uploads take them, or asks Trips to take back
+// once they may have arrived.
+private struct QueuedTickets: @unchecked Sendable {
+  let queue: ShareQueue
+  let sent: [(body: URL, task: URLSessionUploadTask)]
+
+  private static let foreground: URLSession = {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.httpCookieStorage = nil
+    configuration.httpShouldSetCookies = false
+    return URLSession(configuration: configuration, delegate: ShareRedirectGuard(), delegateQueue: nil)
+  }()
+
+  func undo() async throws -> String? {
+    struct Undone: Decodable {
+      let kept: Int
+      let removed: Int
+    }
+    var kept = 0
+    var removed = 0
+    for (body, task) in sent {
+      let answer = ShareAnswer.file(for: body)
+      let left = FileManager.default.fileExists(atPath: answer.path) || task.countOfBytesSent > 0
+      try? FileManager.default.removeItem(at: body)
+      task.cancel()
+      try? FileManager.default.removeItem(at: answer)
+      // Trips also stops a reading underway and refuses an upload that arrives later, so the request is sent even when
+      // nothing seems to have left.
+      do {
+        let (data, response) = try await Self.foreground.data(for: queue.undoRequest(for: body))
+        guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
+          throw SharedTicket.failure("Trips could not take it back. Delete it in Trips.")
+        }
+        let undone = try JSONDecoder().decode(Undone.self, from: data)
+        kept += undone.kept
+        removed += undone.removed
+      } catch {
+        // A ticket that never left the phone has nothing on the server to take back.
+        if left { throw SharedTicket.failure("Trips could not take it back. Delete it in Trips.") }
+      }
+    }
+    // Trips keeps no earlier copy of a trip a share changed, so those keep the change.
+    guard kept > 0 else { return nil }
+    let changed = kept == 1 ? "1 trip it changed keeps the change" : "\(kept) trips it changed keep the change"
+    return removed == 0 ? changed : "\(changed) · \(removed == 1 ? "1 trip" : "\(removed) trips") removed"
+  }
+}
+
 private enum SharedTicket {
   static func failure(_ text: String) -> NSError {
     NSError(domain: "Trips", code: 0, userInfo: [NSLocalizedDescriptionKey: text])
   }
 
-  // What the status line names while the share is queued: the file's own name, else the booking.
-  static func name(in providers: [NSItemProvider]) -> String {
-    providers.lazy.compactMap(\.suggestedName).first ?? "booking"
-  }
 
   // Some senders attach a preview to the booking text. Keep the text when the preview is the only image.
-  static func queue(_ providers: [NSItemProvider], content: [String]) async throws {
+  static func queue(_ providers: [NSItemProvider], content: [String]) async throws -> QueuedTickets {
     let app = Bundle(url: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent())
     guard let app, let queue = try? ShareQueue(app: app) else { throw failure("This build of Trips can’t queue shares. Update Trips from TestFlight.") }
     let attachments = providers.filter {
@@ -62,12 +136,12 @@ private enum SharedTicket {
       for body in bodies { try? FileManager.default.removeItem(at: body) }
       throw error
     }
-    for body in bodies { send(body, queue: queue) }
+    return QueuedTickets(queue: queue, sent: bodies.compactMap { body in send(body, queue: queue).map { (body, $0) } })
   }
 
   // The task carries the body's name, so whichever process hears the answer records it beside the body.
-  private static func send(_ body: URL, queue: ShareQueue) {
-    guard let request = queue.request(for: body) else { return }
+  private static func send(_ body: URL, queue: ShareQueue) -> URLSessionUploadTask? {
+    guard let request = queue.request(for: body) else { return nil }
     let id = body.deletingPathExtension().lastPathComponent
     let session = URLSession(
       configuration: queue.background(id), delegate: ShareRecorder(folder: queue.folder), delegateQueue: nil)
@@ -75,6 +149,7 @@ private enum SharedTicket {
     task.taskDescription = body.lastPathComponent
     task.resume()
     session.finishTasksAndInvalidate()
+    return task
   }
 
   private static func read(_ provider: NSItemProvider, caption: String) async throws -> (Data, String) {

@@ -1,8 +1,30 @@
+import ImageIO
+import PDFKit
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
-// Share hosts choose the presentation. On an open Duo they use the extension's preferred size;
-// on the cover display they can still use the full screen. Keep the action within thumb reach there.
+// What the card shows of the shared item from its first frame: its picture once read, its title and where it came from.
+struct SharePreview: Equatable {
+  var title: String
+  var source: String
+  var thumbnail: UIImage?
+  // Drawn while there is no picture.
+  var symbol: String
+}
+
+// The card's words for one app: `Saving to Stash`, `Saved to Stash`.
+struct ShareWords {
+  let saving: String
+  let saved: String
+}
+
+// Takes a queued share back. Nil when nothing of it stays; otherwise what stays, which the card shows with Close.
+typealias ShareUndo = @MainActor () async throws -> String?
+
+// Share hosts choose the presentation. TikTok and other hosts on an open Duo draw the extension at its preferred size,
+// so the card fills that size from the first frame; on the cover display the host can use the full screen, and the
+// card sits within thumb reach at the bottom.
 class ShareHostController: UIViewController {
   override init(nibName: String?, bundle: Bundle?) {
     super.init(nibName: nibName, bundle: bundle)
@@ -14,28 +36,44 @@ class ShareHostController: UIViewController {
     modalPresentationStyle = .overFullScreen
   }
 
-  // What the capsule says while a slow share is read.
-  func sending(_ context: NSExtensionContext) -> String { "Sending" }
+  var words: ShareWords { ShareWords(saving: "Saving", saved: "Saved") }
+
+  // What the item says of itself, before anything is read.
+  func preview(_ context: NSExtensionContext) -> SharePreview {
+    SharePreview(title: "Shared item", source: "", thumbnail: nil, symbol: "square.and.arrow.down")
+  }
+
+  // The item once read: its picture and a fuller title. Nil keeps the first preview.
+  func detail(_ context: NSExtensionContext) async -> SharePreview? { nil }
 
   // Reads and queues the share; a thrown error's description is the cause shown.
-  func queue(_ context: NSExtensionContext) async throws {}
+  func queue(_ context: NSExtensionContext) async throws -> ShareUndo { { nil } }
 
-  private func sizeForStatus() {
-    // Reserve room for three lines before the first frame, even while the provider is still reading.
-    let line = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traitCollection).lineHeight
-    preferredContentSize = CGSize(width: 390, height: max(60, ceil(3 * line) + 16) + 56)
+  private func sizeForCard() {
+    // The header, two lines of title and the source line, at the reader's text size.
+    func line(_ style: UIFont.TextStyle) -> CGFloat {
+      UIFont.preferredFont(forTextStyle: style, compatibleWith: traitCollection).lineHeight
+    }
+    let header = max(44, ceil(line(.headline)))
+    let content = max(56, ceil(2 * line(.body) + 4 + line(.subheadline)))
+    // Large accessibility sizes put the buttons on their own row.
+    let actions: CGFloat = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? 56 : 0
+    preferredContentSize = CGSize(width: 390, height: 16 + header + actions + 12 + content + 16 + 12)
   }
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    sizeForStatus()
+    sizeForCard()
     registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (controller: ShareHostController, _) in
-      controller.sizeForStatus()
+      controller.sizeForCard()
     }
     view.backgroundColor = .clear
     guard let context = extensionContext else { return }
     let host = UIHostingController(
-      rootView: ShareFlow(context: context, label: sending(context)) { [unowned self] in try await self.queue(context) })
+      rootView: ShareFlow(
+        context: context, words: words, preview: preview(context),
+        detail: { [unowned self] in await self.detail(context) },
+        send: { [unowned self] in try await self.queue(context) }))
     host.view.backgroundColor = .clear
     host.view.frame = view.bounds
     host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -45,98 +83,358 @@ class ShareHostController: UIViewController {
   }
 }
 
+// How long a saved card stays before it closes by itself.
+private let savedLinger: TimeInterval = 2
+
 private struct ShareFlow: View {
   let context: NSExtensionContext
-  let label: String
-  let send: @MainActor () async throws -> Void
-  @State private var phase = ShareStatus.Phase.reading
+  let words: ShareWords
+  @State var preview: SharePreview
+  let detail: @MainActor () async -> SharePreview?
+  let send: @MainActor () async throws -> ShareUndo
+  @State private var phase = ShareCard.Phase.saving
+  @State private var undo: ShareUndo?
+  // When the saved card closes by itself; none once touched, and under VoiceOver, where it waits for Done.
+  @State private var closesAt: Date?
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
   var body: some View {
-    ShareStatus(phase: phase) {
-      // The share did not happen, so the app that shared hears a cancel, never a success.
-      context.cancelRequest(withError: CocoaError(.userCancelled))
+    ShareCard(
+      phase: phase, preview: preview, words: words, closesAt: closesAt,
+      cancel: { finish(saved: false) },
+      undo: takeBack,
+      done: { finish(saved: phase == .saved) },
+      hold: { closesAt = nil }
+    )
+    .task {
+      if let read = await detail() { preview = read }
     }
     .task {
-      let reveal = Task { @MainActor in
-        try? await Task.sleep(for: .milliseconds(600))
-        if !Task.isCancelled, phase == .reading { phase = .sending(label) }
-      }
-      defer { reveal.cancel() }
       do {
-        try await send()
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        context.completeRequest(returningItems: nil)
+        undo = try await send()
+        phase = .saved
+        // VoiceOver needs longer than two seconds to reach Undo.
+        if !voiceOver { closesAt = Date().addingTimeInterval(savedLinger) }
+        AccessibilityNotification.Announcement(words.saved).post()
       } catch is CancellationError {
         return
       } catch {
-        phase = .failed(error.localizedDescription)
+        phase = .failed(title: "Couldn’t save it", reason: error.localizedDescription)
+        AccessibilityNotification.Announcement(error.localizedDescription).post()
+      }
+    }
+    .task(id: closesAt) {
+      guard let closesAt else { return }
+      try? await Task.sleep(for: .seconds(max(0, closesAt.timeIntervalSinceNow)))
+      if !Task.isCancelled, phase == .saved, self.closesAt != nil { finish(saved: true) }
+    }
+  }
+
+  private func takeBack() {
+    guard let undo else { return }
+    closesAt = nil
+    phase = .undoing
+    Task { @MainActor in
+      do {
+        if let kept = try await undo() {
+          phase = .kept(kept)
+          AccessibilityNotification.Announcement(kept).post()
+        } else {
+          phase = .undone
+          AccessibilityNotification.Announcement("Undone").post()
+          try? await Task.sleep(for: .milliseconds(800))
+          finish(saved: false)
+        }
+      } catch {
+        phase = .failed(title: "Couldn’t undo", reason: error.localizedDescription)
         AccessibilityNotification.Announcement(error.localizedDescription).post()
       }
     }
   }
+
+  // A share that did not happen, or was undone, reaches the app that shared as a cancel, never a success.
+  private func finish(saved: Bool) {
+    if saved {
+      context.completeRequest(returningItems: nil)
+    } else {
+      context.cancelRequest(withError: CocoaError(.userCancelled))
+    }
+  }
 }
 
-// The one status capsule: nothing while the share is read quickly, a spinner once it takes a moment, then the cause if
-// it can't be queued, with Close.
-struct ShareStatus: View {
+// The card the share sheet shows: the item from the first frame with a spinner, then Saved with Undo, or why not with
+// Close.
+struct ShareCard: View {
   enum Phase: Equatable {
-    case reading
-    case sending(String)
-    case failed(String)
+    case saving
+    case saved
+    case undoing
+    case undone
+    // Undone, except for what stays.
+    case kept(String)
+    case failed(title: String, reason: String)
   }
 
   let phase: Phase
-  let close: () -> Void
+  let preview: SharePreview
+  let words: ShareWords
+  let closesAt: Date?
+  let cancel: () -> Void
+  let undo: () -> Void
+  let done: () -> Void
+  let hold: () -> Void
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     ZStack(alignment: .bottom) {
-      // Outside the capsule, a tap after a failure returns to the app that shared, as a sheet's background would.
+      // Outside the card, a tap closes it once nothing is underway, as a sheet's background would.
       Color.clear
         .contentShape(Rectangle())
-        .onTapGesture { if case .failed = phase { close() } }
+        .onTapGesture { outside() }
         .accessibilityHidden(true)
-      if phase != .reading {
-        capsule
-          .padding(.horizontal, 12)
-          .padding(.bottom, 28)
-          .transition(.move(edge: .bottom).combined(with: .opacity))
-      }
+      card
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
     }
     .ignoresSafeArea(.keyboard)
-    .animation(.smooth, value: phase)
+    .animation(reduceMotion ? nil : .smooth, value: phase)
     .sensoryFeedback(trigger: phase) { _, next in
-      if case .failed = next { return .error }
-      return nil
+      switch next {
+      case .saved: .success
+      case .failed: .error
+      default: nil
+      }
     }
   }
 
-  private var capsule: some View {
-    HStack(spacing: 12) {
-      switch phase {
-      case .reading:
-        EmptyView()
-      case .sending(let text):
-        ProgressView()
-        Text(text).lineLimit(1).truncationMode(.middle)
-        Spacer(minLength: 0)
-      case .failed(let text):
-        Image(systemName: "exclamationmark.triangle.fill")
-          .symbolRenderingMode(.hierarchical)
-          .foregroundStyle(.red)
-          .accessibilityHidden(true)
-        Text(text).lineLimit(3).fixedSize(horizontal: false, vertical: true)
-        Spacer(minLength: 0)
-        Button("Close", systemImage: "xmark", action: close)
-          .labelStyle(.iconOnly)
-          .buttonStyle(.glass)
-          .buttonBorderShape(.circle)
+  private var card: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      if typeSize.isAccessibilitySize {
+        headline
+        actions
+      } else {
+        HStack(spacing: 10) {
+          headline
+          Spacer(minLength: 8)
+          actions
+        }
+      }
+      HStack(alignment: .top, spacing: 12) {
+        thumbnail
+        VStack(alignment: .leading, spacing: 4) {
+          Text(content.title)
+            .font(.body)
+            .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+          if !content.source.isEmpty {
+            Text(content.source)
+              .font(.subheadline)
+              .foregroundStyle(.secondary)
+              .lineLimit(2)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
       }
     }
-    .font(.body.weight(.medium))
-    .padding(.leading, 20)
-    .padding(.trailing, 8)
-    .padding(.vertical, 8)
-    .frame(minHeight: 60)
-    .glassEffect(.regular, in: .capsule)
+    .padding(16)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .overlay(alignment: .bottom) { countdown }
+    .glassEffect(.regular, in: .rect(cornerRadius: 28))
+    .contentShape(.rect(cornerRadius: 28))
+    // Touching the saved card keeps it open.
+    .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in hold() })
+  }
+
+  private var headline: some View {
+    HStack(spacing: 10) {
+      status.frame(width: 22, height: 22)
+      Text(title)
+        .font(.headline)
+        .lineLimit(2)
+        .accessibilityAddTraits(.isHeader)
+    }
+  }
+
+  @ViewBuilder
+  private var status: some View {
+    switch phase {
+    case .saving, .undoing:
+      ProgressView().accessibilityHidden(true)
+    case .saved, .undone, .kept:
+      Image(systemName: "checkmark.circle.fill")
+        .font(.title3)
+        .symbolRenderingMode(.palette)
+        .foregroundStyle(.white, .green)
+        .accessibilityHidden(true)
+    case .failed:
+      Image(systemName: "exclamationmark.circle.fill")
+        .font(.title3)
+        .symbolRenderingMode(.palette)
+        .foregroundStyle(.white, .red)
+        .accessibilityHidden(true)
+    }
+  }
+
+  private var title: String {
+    switch phase {
+    case .saving: words.saving
+    case .saved: words.saved
+    case .undoing: "Undoing"
+    case .undone, .kept: "Undone"
+    case .failed(let title, _): title
+    }
+  }
+
+  // The item, or on failure the cause and what it left.
+  private var content: (title: String, source: String) {
+    switch phase {
+    case .failed(_, let reason): (reason, "Nothing changed")
+    case .kept(let kept): (preview.title, kept)
+    default: (preview.title, preview.source)
+    }
+  }
+
+  @ViewBuilder
+  private var actions: some View {
+    HStack(spacing: 8) {
+      switch phase {
+      case .saving:
+        Button("Cancel", action: cancel).buttonStyle(.glass)
+      case .saved:
+        Button("Undo", action: undo).buttonStyle(.glass)
+        if closesAt == nil {
+          Button("Done", action: done).buttonStyle(.glass)
+        }
+      case .undoing, .undone:
+        EmptyView()
+      case .kept, .failed:
+        Button("Close", action: done).buttonStyle(.glass)
+      }
+    }
+    .font(.body.weight(.semibold))
+    .fixedSize()
+  }
+
+  private var thumbnail: some View {
+    ZStack {
+      RoundedRectangle(cornerRadius: 12).fill(.quaternary)
+      if let image = preview.thumbnail {
+        Image(uiImage: image).resizable().scaledToFill()
+      } else {
+        Image(systemName: preview.symbol)
+          .font(.title2)
+          .foregroundStyle(.secondary)
+      }
+    }
+    .frame(width: 56, height: 56)
+    .clipShape(.rect(cornerRadius: 12))
+    .accessibilityHidden(true)
+  }
+
+  // How long until the saved card closes, as a bar that empties; held, under VoiceOver and with reduced motion there is
+  // none.
+  @ViewBuilder
+  private var countdown: some View {
+    if let closesAt, !reduceMotion {
+      ProgressView(timerInterval: closesAt.addingTimeInterval(-savedLinger)...closesAt, countsDown: true) {
+        EmptyView()
+      } currentValueLabel: {
+        EmptyView()
+      }
+      .labelsHidden()
+      .progressViewStyle(.linear)
+      .tint(Color.secondary)
+      .padding(.horizontal, 28)
+      .padding(.bottom, 4)
+      .accessibilityHidden(true)
+    }
+  }
+
+  private func outside() {
+    switch phase {
+    case .saved: done()
+    case .kept, .failed: done()
+    case .saving, .undoing, .undone: break
+    }
+  }
+}
+
+// Answers once: the first of the provider's callback and the deadline, so a slow provider never holds the card.
+private final class Once<T>: @unchecked Sendable {
+  private let lock = NSLock()
+  private var continuation: CheckedContinuation<T?, Never>?
+
+  init(_ continuation: CheckedContinuation<T?, Never>) { self.continuation = continuation }
+
+  func resume(_ value: T?) {
+    let waiting = lock.withLock {
+      defer { continuation = nil }
+      return continuation
+    }
+    waiting?.resume(returning: value)
+  }
+}
+
+func within<T>(_ seconds: Double, _ start: (@escaping @Sendable (T?) -> Void) -> Void) async -> T? {
+  await withCheckedContinuation { continuation in
+    let once = Once(continuation)
+    DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { once.resume(nil) }
+    start { once.resume($0) }
+  }
+}
+
+extension SharePreview {
+  // The item's picture, small: the preview the sharing app offers, else the photo, else a document's first page.
+  static func thumbnail(from providers: [NSItemProvider]) async -> UIImage? {
+    let side: CGFloat = 168
+    for provider in providers {
+      let offered: UIImage? = await within(2) { done in
+        provider.loadPreviewImage(options: [NSItemProviderPreferredImageSizeKey: CGSize(width: side, height: side)]) {
+          item, _ in
+          switch item {
+          case let image as UIImage: done(image.preparingThumbnail(of: fit(image.size, side)))
+          case let data as Data: done(UIImage(data: data).flatMap { $0.preparingThumbnail(of: fit($0.size, side)) })
+          default: done(nil)
+          }
+        }
+      }
+      if let offered { return offered }
+      if let type = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .image) == true }),
+        let photo: UIImage = await within(3, { done in
+          _ = provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in done(url.flatMap { picture($0, side) }) }
+        })
+      {
+        return photo
+      }
+      if provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier),
+        let page: UIImage = await within(3, { done in
+          _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.pdf.identifier) { url, _ in
+            done(url.flatMap { PDFDocument(url: $0)?.page(at: 0)?.thumbnail(of: CGSize(width: side, height: side), for: .mediaBox) })
+          }
+        })
+      {
+        return page
+      }
+    }
+    return nil
+  }
+
+  private static func fit(_ size: CGSize, _ side: CGFloat) -> CGSize {
+    let scale = min(1, side / max(size.width, size.height, 1))
+    return CGSize(width: size.width * scale, height: size.height * scale)
+  }
+
+  // A photo decoded at thumbnail size from its file, so a large one never passes the extension's memory limit.
+  private static func picture(_ url: URL, _ side: CGFloat) -> UIImage? {
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: side,
+    ]
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    else { return nil }
+    return UIImage(cgImage: image)
   }
 }

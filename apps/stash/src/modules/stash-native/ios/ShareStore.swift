@@ -116,6 +116,11 @@ struct ShareStore: Sendable {
     server.request(path, method: "POST", type: type)
   }
 
+  // The share sheet's Undo, by the id the share was sent under.
+  func undoRequest(_ id: String) -> URLRequest {
+    server.request("api/shares/\(id)/undo", method: "POST")
+  }
+
   func backgroundConfiguration(_ identifier: String) -> URLSessionConfiguration {
     let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
     configuration.sharedContainerIdentifier = group
@@ -179,6 +184,8 @@ final class ShareUploadRecorder: StashRedirectGuard, URLSessionDataDelegate, @un
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
     let data = answers.removeValue(forKey: task.taskIdentifier) ?? Data()
     guard let name = task.taskDescription else { return }
+    // An undone share's body is gone; its cancelled upload leaves nothing beside it.
+    guard FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) else { return }
     // iOS's transfer daemon follows redirects without asking its delegate. Never count that response as Stash's receipt.
     let response = error == nil && task.originalRequest?.url == task.response?.url ? task.response : nil
     let answer = ShareAnswer(data: data, response: response)

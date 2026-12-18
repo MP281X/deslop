@@ -53,7 +53,21 @@ struct ShareQueue: Sendable {
     request.httpShouldHandleCookies = false
     request.setValue(type, forHTTPHeaderField: "Content-Type")
     request.setValue(body.deletingPathExtension().lastPathComponent, forHTTPHeaderField: "Idempotency-Key")
-    // Gateway names the caller from the session cookie the app saved in the Keychain; a device on the tailnet has none and needs none.
+    return signed(request)
+  }
+
+  // The share sheet's Undo for one body: what it added goes, and a reading still underway never lands.
+  func undoRequest(for body: URL) -> URLRequest {
+    var request = URLRequest(url: server.appendingPathComponent("share/\(body.deletingPathExtension().lastPathComponent)/undo"))
+    request.httpMethod = "POST"
+    request.timeoutInterval = 20
+    request.httpShouldHandleCookies = false
+    return signed(request)
+  }
+
+  // Gateway names the caller from the session cookie the app saved in the Keychain; a device on the tailnet has none and needs none.
+  private func signed(_ request: URLRequest) -> URLRequest {
+    var request = request
     if server.scheme == "https", let secret = secret() {
       request.setValue("__Secure-deslop-session=\(secret)", forHTTPHeaderField: "Cookie")
     }
@@ -168,6 +182,8 @@ final class ShareRecorder: ShareRedirectGuard, URLSessionDataDelegate, @unchecke
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
     let data = answers.removeValue(forKey: task.taskIdentifier) ?? Data()
     guard let name = task.taskDescription else { return }
+    // An undone share's body is gone; its cancelled upload leaves nothing beside it.
+    guard FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) else { return }
     // iOS's transfer daemon follows redirects without asking its delegate. Never count that response as the server's.
     let response = error == nil && task.originalRequest?.url == task.response?.url ? task.response : nil
     if let encoded = try? JSONEncoder().encode(ShareAnswer(data: data, response: response, error: error)) {
