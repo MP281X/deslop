@@ -181,8 +181,7 @@ function heroOf(day: TripDay, leg: Leg, now: DateTime.Utc) {
 		() => leg.mode === 'train'
 	)
 	return {
-		// The day it belongs to, as its title, date and stations: `Today · Thu 18 Dec · Udine → Milano`.
-		// The stations stand under the times, so the line keeps to the day and never wraps on a folded phone.
+		// The day it belongs to, as its title and date: `Today · Thu 18 Dec`. The stations stand under the times, so the line never wraps on a folded phone.
 		heading: Array.join(Array.dedupe([day.title, day.date]), ' · '),
 		id: leg.id,
 		// How late it runs, beside the bar, in the warning ink while it is late.
