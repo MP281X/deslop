@@ -98,7 +98,7 @@ private struct QueuedTickets: @unchecked Sendable {
       throw SharedTicket.failure(
         sent.count == 1
           ? "Trips could not take it back. Delete it in Trips."
-          : "Trips could not take back \(stuck) of \(sent.count) tickets. Delete them in Trips.")
+          : "Trips could not take back \(stuck) of \(sent.count) tickets. Delete \(stuck == 1 ? "it" : "them") in Trips.")
     }
     // Trips keeps no earlier copy of a trip a share changed, so those keep the change.
     guard kept > 0 else { return nil }

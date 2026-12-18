@@ -58,8 +58,8 @@ class ShareHostController: UIViewController {
     let lines = ShareCard.Lines(accessibility: traitCollection.preferredContentSizeCategory.isAccessibilityCategory)
     let header = max(44, ceil(CGFloat(lines.headline) * line(.headline)))
     let content = max(56, ceil(CGFloat(lines.title) * line(.body) + 4 + CGFloat(lines.source) * line(.subheadline)))
-    // Large accessibility sizes put the buttons on their own row.
-    let actions: CGFloat = lines.accessibility ? 56 : 0
+    // Large accessibility sizes put the buttons on their own row, as tall as their text and the glass around it.
+    let actions: CGFloat = lines.accessibility ? 12 + max(44, ceil(line(.body)) + 14) : 0
     preferredContentSize = CGSize(width: 390, height: 16 + header + actions + 12 + content + 16 + 12)
   }
 
