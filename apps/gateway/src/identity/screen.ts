@@ -1,7 +1,7 @@
 import {Number, Option, Schema, Stream, Struct, pipe, Array, Function} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {Command, Subscription, UiSchema} from 'effect/ui'
+import {Command, Router, Subscription, UiSchema} from 'effect/ui'
 
 import type {MessageOptions} from '@deslop/components/components'
 import {NOT_FOUND} from '@deslop/components/format'
@@ -28,9 +28,10 @@ import {
 	readValue
 } from '#reads'
 
-import type {AiProvider} from '#ai-proxy/contract.ts'
+import {WAITING_TITLE} from './shared.ts'
+
 import {keysFields, keysMessages} from '#ai-proxy/screen.ts'
-import {closeRoute, Pane, paneId, paneOfRoute} from '#home/screen.ts'
+import {Fold, HOME, foldId, foldOfRoute, toggleRoute} from '#home/screen.ts'
 import {Asking, fits, isPending, peopleFields, peopleMessages, questionOf, shownAnswers} from '#people/screen.ts'
 import type {Answer, PeopleRead} from '#people/screen.ts'
 import {sessionsFields, sessionsMessages} from '#sessions/screen.ts'
@@ -79,13 +80,11 @@ export const Message = UiSchema.TaggedEnum({
 	...sessionsMessages,
 	...usageMessages,
 	Back: {},
-	// The list alone again, with the open item closed.
-	Close: {},
-	// A row's item opened beside its list.
-	Open: {pane: Pane},
 	// A page chosen from the web's sidebar or the iPhone's section menu.
 	Pick: {section: GatewaySection},
-	Route: {route: GatewayRoute}
+	Route: {route: GatewayRoute},
+	// A row opened in place, or shut again by a second press.
+	Toggle: {fold: Fold}
 })
 
 // The screens that show the authenticated workspace.
@@ -219,7 +218,7 @@ export function withSignOut(screen: ShellScreen) {
 type AccessProblemOptions = MessageOptions & {signIn?: {press: Press; running: boolean}; signOutProblem?: string}
 
 function accessMessage(screen: AccessScreen, texts: readonly string[]) {
-	if (screen.state === 'waiting') return {kind: 'waiting', title: 'Waiting for an Admin'} satisfies MessageOptions
+	if (screen.state === 'waiting') return {kind: 'waiting', title: WAITING_TITLE} satisfies MessageOptions
 	if (screen.state === 'refused') {
 		return {
 			cause: pipe(texts, Array.get(0), Option.getOrElse(Function.constant('This account does not have access.'))),
@@ -244,7 +243,7 @@ export function accessProblem(screen: AccessScreen) {
 	} satisfies AccessProblemOptions
 }
 
-// The home with one page open and nothing open beside it; only an admin opens People.
+// The home with one page open and no row open; only an admin opens People. The spend's span stays as chosen.
 export function pickStep(model: Model, section: GatewaySection) {
 	const route = model.route
 	if (!isHome(route)) return Option.none()
@@ -255,9 +254,8 @@ export function pickStep(model: Model, section: GatewaySection) {
 			GatewayRoute.Home({
 				search: {
 					...route.search,
-					key: Option.none<AiProvider>(),
 					person: Option.none<UserId>(),
-					section: Option.some(section),
+					section: Option.liftPredicate(section, found => found !== HOME),
 					session: Option.none<SessionId>()
 				}
 			})
@@ -265,35 +263,38 @@ export function pickStep(model: Model, section: GatewaySection) {
 	)
 }
 
-// Close a deep-linked person or session that disappears from live reads, back to the list it was opened from, as Close does.
+// Shut a person or session open in place once the live reads no longer list it, as a second press does.
 export function leaveGone(
 	route: GatewayRoute,
 	reads: {readonly people?: PeopleRead; readonly sessions?: SessionsRead},
 	options: {readonly admin: boolean}
 ) {
 	if (!isHome(route)) return []
-	return Option.exists(paneOfRoute(route), pane =>
-		Pane.match(pane, {
-			// Every provider always has its row.
-			Key: Function.constFalse,
-			Person: found =>
-				pipe(
-					Option.fromUndefinedOr(reads.people),
-					Option.filter(read => !isSavedRead(read)),
-					Option.flatMap(readValue),
-					Option.exists(rows => !Array.some(rows, person => person.id === found.id))
-				),
-			Session: found =>
-				pipe(
-					Option.fromUndefinedOr(reads.sessions),
-					Option.filter(read => !isSavedRead(read)),
-					Option.flatMap(readValue),
-					Option.exists(rows => !Array.some(rows, session => session.id === found.id))
-				)
+	return pipe(
+		foldOfRoute(route),
+		Option.filter(fold =>
+			Fold.match(fold, {
+				Person: found =>
+					pipe(
+						Option.fromUndefinedOr(reads.people),
+						Option.filter(read => !isSavedRead(read)),
+						Option.flatMap(readValue),
+						Option.exists(rows => !Array.some(rows, person => person.id === found.id))
+					),
+				Session: found =>
+					pipe(
+						Option.fromUndefinedOr(reads.sessions),
+						Option.filter(read => !isSavedRead(read)),
+						Option.flatMap(readValue),
+						Option.exists(rows => !Array.some(rows, session => session.id === found.id))
+					)
+			})
+		),
+		Option.match({
+			onNone: () => [],
+			onSome: fold => [Command.asNoop(Router.Replace.make({route: toggleRoute(route, fold, options)}))]
 		})
 	)
-		? [navigation.issue('back', route, closeRoute(route, options))]
-		: []
 }
 
 // What failed on an item, shown as a notice/alert.
@@ -302,7 +303,7 @@ export function failureOf(model: Model) {
 		model.endFailed,
 		Option.map(failure => ({
 			cause: failure.error,
-			id: paneId(Pane.cases.Session.make({id: failure.id})),
+			id: foldId(Fold.cases.Session.make({id: failure.id})),
 			text: failure.error,
 			title: 'Session update'
 		})),
@@ -310,7 +311,7 @@ export function failureOf(model: Model) {
 			Option.flatMap(model.admission, found =>
 				Option.map(found.error, text => ({
 					cause: text,
-					id: paneId(Pane.cases.Person.make({id: found.id})),
+					id: foldId(Fold.cases.Person.make({id: found.id})),
 					text,
 					title: 'Access update'
 				}))

@@ -1,25 +1,26 @@
 import {Array, Option, Predicate} from 'effect'
 
+import {countOf, inZone} from '@deslop/components/format'
 import {browserMark} from '@deslop/components/marks'
 import {confirmFrom} from '@deslop/components/native/confirmation'
 import {MirrorChart, historyTicks} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {MONO_LINE, row, rowAction, section} from '@deslop/components/native/pane'
+import {fact, foldRow, rowAction, section} from '@deslop/components/native/pane'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {iphonePalettes} from '@deslop/components/tokens'
 
-import {END_WORDS} from './shared.ts'
+import {END_SYMBOL, END_WORDS} from './shared.ts'
 
 import type {Board, BoardRow} from '#home/screen.ts'
-import {ACTIVITY_TICKS, sessionBars} from '#home/screen.ts'
+import {ACTIVITY_TICKS, Fold, foldId, sessionBars} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
-// The chart's height, which the activity keeps while it loads and when it has nothing to draw, so the rows under it never move.
+// The chart's height, which the activity keeps while it loads and when it has nothing to draw, so the facts under it never move.
 const ACTIVITY_HEIGHT = 56
 
-// End, asked first in a dialog grown out of the row; the session that is in use signs out from the account menu instead.
+// End, asked first in a dialog grown out of its button; the session in use signs out from the account instead.
 function endAction(screen: ListedScreen, session: BoardRow) {
 	if (session.current) return undefined
 	const asked = Option.filter(screen.ending, found => found.id === session.id)
@@ -28,11 +29,11 @@ function endAction(screen: ListedScreen, session: BoardRow) {
 		rowAction<never>(
 			system,
 			{
+				destructive: true,
 				disabled: !screen.canEndSession,
-				label: END_WORDS.action,
-				secondary: true,
+				label: END_WORDS.confirm,
 				spoken: session.endLabel,
-				symbol: 'rectangle.portrait.and.arrow.right'
+				symbol: END_SYMBOL
 			},
 			el => screen.askEndSession(el, 'buttonPress', session.id)
 		),
@@ -41,14 +42,14 @@ function endAction(screen: ListedScreen, session: BoardRow) {
 			asked: Option.isSome(asked),
 			confirm: (el, event) => screen.endSession(el, event, session.id),
 			dismiss: screen.endingCancel,
-			symbol: 'rectangle.portrait.and.arrow.right',
+			symbol: END_SYMBOL,
 			...Option.getOrUndefined(Option.map(asked, found => ({message: found.description}))),
 			title: END_WORDS.title
 		}
 	)
 }
 
-// The chosen session's last day under its row: the hour axis, then its allowed requests above the line and denied below, or why there is nothing to draw, in the same height.
+// The open session's last day under its row: the hour axis, its allowed requests above the line and denied below, or why there is nothing to draw, in the same height.
 function activity(screen: ListedScreen, theme: Theme, board: Board, session: BoardRow) {
 	const detail = Option.getOrUndefined(screen.home.activity)
 	if (Predicate.isUndefined(detail)) return undefined
@@ -62,57 +63,60 @@ function activity(screen: ListedScreen, theme: Theme, board: Board, session: Boa
 		.key(`activity:${session.id}`)
 		.prop('alignment', 'leading')
 		.prop('spacing', 6)
-		.prop('modifiers', [NO_SEPARATOR])
+		.prop('modifiers', [
+			NO_SEPARATOR,
+			Modifier.cases.accessibilityElement.make({children: 'ignore'}),
+			Modifier.cases.accessibilityLabel.make({label: detail.label})
+		])
 		.children(
-			// Where it runs, and Hide: the list reports no second tap on a chosen row, so the activity closes from here.
-			system
-				.Stack<never>()
-				.prop('spacing', 8)
-				.children(
-					system.Text<never>().prop('text', session.endpoint).prop('modifiers', [MONO_LINE, SECONDARY]),
-					system.Spacer<never>(),
-					rowAction<never>(
-						system,
-						{disabled: false, label: 'Hide', secondary: true, spoken: 'Hide activity', symbol: 'chevron.up'},
-						el => screen.toggleActivity(el, 'buttonPress', session.id)
-					)
-				),
-			system
-				.Column<never>()
-				.prop('alignment', 'leading')
-				.prop('spacing', 6)
-				.prop('modifiers', [
-					Modifier.cases.accessibilityElement.make({children: 'ignore'}),
-					Modifier.cases.accessibilityLabel.make({label: detail.label})
-				])
-				.children(
-					historyTicks(ACTIVITY_TICKS),
-					detail.chart
-						? MirrorChart<never>({
-								...sessionBars(session, palette.progress, palette.error),
-								activity: true,
-								readouts: [],
-								slots: board.slots,
-								span: screen.home.range,
-								ticks: []
-							}).prop('modifiers', frame)
-						: system
-								.Text<never>()
-								.prop('text', detail.label)
-								.prop('modifiers', [
-									Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-									SECONDARY,
-									...frame
-								])
-				)
+			historyTicks(ACTIVITY_TICKS),
+			detail.chart
+				? MirrorChart<never>({
+						...sessionBars(session, palette.ink2, palette.error),
+						activity: true,
+						readouts: [],
+						slots: board.slots,
+						span: screen.home.range,
+						ticks: []
+					}).prop('modifiers', frame)
+				: system
+						.Text<never>()
+						.prop('text', detail.label)
+						.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY, ...frame])
 		)
 }
 
-// A browser session as the shared row: its browser's mark, where it runs and when it was last active, End trailing; selecting it shows its last day under it.
-function sessionRow(screen: ListedScreen, theme: Theme, board: Board, session: BoardRow) {
+// What an open session holds under its row: its last day, where and on what it runs, when it was last active, and when it ends beside End.
+function sessionMore(screen: ListedScreen, theme: Theme, board: Board, session: BoardRow) {
+	const ends = session.current
+		? 'When you sign out'
+		: `${inZone(session.endsAt, 'day')} · in ${countOf(session.daysLeft, 'day', 'days')}`
 	return [
-		row<never>(system, theme, {
+		activity(screen, theme, board, session),
+		fact<never>(system, theme, {
+			id: `${session.id}:device`,
+			name: 'Device',
+			value: `${session.device} · ${session.browser}`
+		}),
+		fact<never>(system, theme, {id: `${session.id}:address`, name: 'Address', value: session.endpoint}),
+		fact<never>(system, theme, {id: `${session.id}:active`, name: session.time.label, value: session.time.value}),
+		// When it ends by itself, and End to end it now.
+		fact<never>(system, theme, {
 			action: endAction(screen, session),
+			id: `${session.id}:ends`,
+			name: 'Ends',
+			subtitle: ends
+		})
+	]
+}
+
+// A browser session as the shared row: its browser's mark, where it runs, when it was last active and when it ends; a tap opens its last day and facts under it, a second shuts them.
+function sessionRow(screen: ListedScreen, theme: Theme, board: Board, session: BoardRow) {
+	const fold = Fold.cases.Session.make({id: session.id})
+	const open = Option.exists(screen.fold, found => foldId(found) === foldId(fold))
+	return [
+		foldRow<never>(system, theme, {
+			expanded: open,
 			id: session.id,
 			label: session.activityLabel,
 			mark: LogoTile<never>(system, {
@@ -121,9 +125,10 @@ function sessionRow(screen: ListedScreen, theme: Theme, board: Board, session: B
 				symbol: 'globe'
 			}),
 			name: session.title,
-			subtitle: session.subtitle
+			subtitle: session.subtitle,
+			toggle: el => screen.toggle(el, 'buttonPress', fold)
 		}),
-		Option.contains(screen.expanded, session.id) && activity(screen, theme, board, session)
+		...(open ? sessionMore(screen, theme, board, session) : [])
 	]
 }
 

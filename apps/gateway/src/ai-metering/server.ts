@@ -21,8 +21,14 @@ import {shareUsageWindows, usageWindow} from '#usage/window.ts'
 
 // AiProxy's migrations (ai_migrations) own the AI tables.
 
+// Whose calls a report sums: one person's, or everyone's, which only an admin reads.
+export const EVERYONE = 'everyone'
+export type UsageOwner = UserId | typeof EVERYONE
+
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
+		// An admin's report of everyone's calls, which any call changes.
+		readonly aiSpend: 'everyone'
 		readonly aiUsage: UserId
 	}
 }
@@ -41,16 +47,17 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 					model = excluded.model, spendSource = excluded.spendSource, tokens = excluded.tokens, tokensKnown = excluded.tokensKnown
 			`
 		})
-		// One read per report: the totals are summed from these buckets, so the figure and its sparkline always agree.
+		// One read per report: the totals are summed from these buckets, so the figure and its chart always agree. Each bucket says whose calls it holds: one owner's, or everyone's for an admin.
 		const listBuckets = SqlSchema.findAll({
-			Request: Schema.Struct({...UsageRange.fields, owner: AiCall.fields.owner}),
+			Request: Schema.Struct({...UsageRange.fields, owner: Schema.OptionFromNullOr(AiCall.fields.owner)}),
 			Result: AiUsageBucket,
 			execute: query => sql`
-				SELECT at - at % ${query.size} AS at, spendSource, provider, app, model,
+				SELECT at - at % ${query.size} AS at, owner, spendSource, provider, app, model,
 					total(costUsd) AS costUsd, sum(1 - costKnown) AS unknownCostCalls, sum(estimated) AS estimatedCalls,
 					sum(tokens) AS tokens, sum(1 - coalesce(tokensKnown, 0)) AS unknownTokenRows
-				FROM ${sql(AiCall.table)} WHERE owner = ${query.owner} AND at >= ${query.from} AND at < ${query.to}
-				GROUP BY 1, spendSource, provider, app, model ORDER BY 1, spendSource, provider, app, model
+				FROM ${sql(AiCall.table)}
+				WHERE (${query.owner} IS NULL OR owner = ${query.owner}) AND at >= ${query.from} AND at < ${query.to}
+				GROUP BY 1, owner, spendSource, provider, app, model ORDER BY 1, owner, spendSource, provider, app, model
 			`
 		})
 		const saveUsage = Effect.fnUntraced(function* (
@@ -86,7 +93,7 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 						Option.isSome(tokens) && options.finalUsage && entry.inputReported && entry.outputReported
 					)
 				}),
-				Reactivity.mutation({aiUsage: [key.owner]}),
+				Reactivity.mutation({aiSpend: ['everyone'], aiUsage: [key.owner]}),
 				withReactivity
 			)
 		})
@@ -97,13 +104,18 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 				reason: AuthReason.cases.Unavailable.make({})
 			})
 		)
-		const report = Effect.fnUntraced(function* (owner: UserId, range: UsageRange) {
+		const report = Effect.fnUntraced(function* (owner: Option.Option<UserId>, range: UsageRange) {
 			return AiUsageReport.make({series: yield* listBuckets({from: range.from, owner, size: range.size, to: range.to})})
 		}, asUsageError)
-		const reports = yield* shareUsageWindows((scope: {readonly id: UserId; readonly period: TimeFrame}) =>
-			Stream.map(
-				usageWindow(scope.period, {aiUsage: [scope.id]}, range => report(scope.id, range)),
-				window => AiUsageWindow.make(window)
+		const reports = yield* shareUsageWindows((scope: {readonly id: UsageOwner; readonly period: TimeFrame}) =>
+			pipe(
+				scope.id,
+				Option.liftPredicate((id): id is UserId => id !== EVERYONE),
+				Option.match({
+					onNone: () => usageWindow(scope.period, {aiSpend: [EVERYONE]}, range => report(Option.none(), range)),
+					onSome: id => usageWindow(scope.period, {aiUsage: [id]}, range => report(Option.some(id), range))
+				}),
+				Stream.map(window => AiUsageWindow.make(window))
 			)
 		)
 		return {
@@ -118,7 +130,8 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 					saveUsage(id, key, entry, payer, {finalUsage: final})
 				)
 			}, Effect.uninterruptible),
-			usage: (id: UserId, period: TimeFrame) =>
+			// One person's calls, or everyone's for an admin.
+			usage: (id: UsageOwner, period: TimeFrame) =>
 				Stream.withSpan(reports({id, period}), 'AiMetering.usage', {
 					attributes: {period, 'rpc.stream': true, userId: id}
 				})

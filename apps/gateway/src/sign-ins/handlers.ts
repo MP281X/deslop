@@ -1,9 +1,12 @@
 import {Array, Effect, Option, Redacted, pipe} from 'effect'
 
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
+import type {View} from 'effect/ui'
 
-import {Empty} from '@deslop/components/web/feedback'
-import {Page} from '@deslop/components/web/shell'
+import type {PaneLeaf} from '@deslop/components/model'
+import {problemScreen} from '@deslop/components/shell'
+import {webComponents} from '@deslop/components/web/components'
+import type {WebHost} from '@deslop/components/web/page'
 import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {renderMcp, stylesheet} from '@deslop/runtime/server/mcp-app'
@@ -16,6 +19,7 @@ import {SignIns, loginCookie} from './server.ts'
 
 import {AppSignIn} from '#github/contract.ts'
 import {authResponse} from '#identity/handlers.ts'
+import {WAITING_TITLE} from '#identity/shared.ts'
 
 const COOKIE = {httpOnly: true, path: '/', sameSite: 'lax', secure: true} as const
 
@@ -33,16 +37,16 @@ export const signInsHttp = layerHttp(
 		const signIns = yield* SignIns
 		const origins = yield* Origins
 		const css = yield* stylesheet
-		// The page a sign-in for another app waits on, drawn with the web's primitives; it asks again every 5 s.
+		// The page a sign-in for another app waits on: the app's own waiting screen, in the same words; it asks again every 5 s.
 		const waitingPage = Effect.fnUntraced(function* (options: {readonly unavailable: boolean}) {
 			const rendered = yield* renderMcp(h =>
-				Page(h, {
-					content: Empty(h, {
-						busy: true,
-						title: options.unavailable ? 'Couldn’t check your sign-in. Retrying…' : 'Waiting for an admin'
-					}),
-					title: 'Sign in'
-				})
+				problemScreen<WebHost, PaneLeaf<View.Input<never>>, View.Content<never>>(
+					h,
+					webComponents<never>(),
+					options.unavailable
+						? {cause: 'Retrying…', kind: 'failure', title: 'Couldn’t check your sign-in'}
+						: {kind: 'waiting', title: WAITING_TITLE}
+				)
 			)
 			return HttpServerResponse.html(`<!doctype html>
 <html lang="en" data-design="house"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

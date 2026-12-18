@@ -41,7 +41,7 @@ export const AskedAct = Schema.Literals(['deny', 'remove'])
 export const ACTS = {
 	approve: {destructive: false, label: 'Approve', symbol: 'checkmark'},
 	deny: {destructive: true, label: 'Deny', symbol: 'xmark'},
-	remove: {destructive: true, label: 'Remove', symbol: 'trash'}
+	remove: {destructive: true, label: 'Remove', symbol: 'person.badge.minus'}
 } as const satisfies Record<PersonAct, {readonly destructive: boolean; readonly label: string; readonly symbol: string}>
 
 // The question before an act that cannot be undone: the word that confirms it, and what it does.

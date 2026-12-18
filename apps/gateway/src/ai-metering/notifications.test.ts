@@ -31,13 +31,7 @@ it('asks the admins about each waiting person, time-sensitive, with Approve and 
 	if (Predicate.isUndefined(request)) return assert.fail('Expected a request')
 	assert.deepStrictEqual(
 		[request.audience, request.level, request.title, request.subject, request.path],
-		[
-			'admin',
-			'time-sensitive',
-			'river-fox wants access',
-			Option.some('github:9'),
-			Option.some('/?section=people&person=github%3A9')
-		]
+		['admin', 'time-sensitive', 'river-fox wants access', Option.some('github:9'), Option.some('/')]
 	)
 	assert.strictEqual(noticePayload(request).aps.category, 'deslop.access')
 })
@@ -68,6 +62,8 @@ it('words a spike with its multiple, its biggest provider and app, and ~ while e
 		Array.map(notices, notice => [notice.title, notice.body, notice.audience]),
 		[['Unusual AI spend', '~$5.20 in the last hour · 3× your usual · mostly Anthropic · called by Stash', {owner}]]
 	)
+	// It opens the spend over the hour it happened in.
+	assert.deepStrictEqual(notices[0]?.path, Option.some('/?range=1h'))
 	assert.deepStrictEqual(Option.map(notices[0]?.reopen ?? Option.none(), Duration.toHours), Option.some(3))
 })
 
@@ -92,10 +88,16 @@ it('tells a payer of a refused key, and of a sign-in from outside the tailnet bu
 		]
 	})
 	assert.deepStrictEqual(
-		Array.map(notices, notice => [notice.id, notice.title, notice.actions, notice.except]),
+		Array.map(notices, notice => [notice.id, notice.title, notice.actions, notice.except, notice.path]),
 		[
-			['key:anthropic', 'Anthropic key stopped working', Option.none(), Option.none()],
-			['session:away', 'New sign-in on Firefox, Linux', Option.some('session'), Option.some(away)]
+			['key:anthropic', 'Anthropic key stopped working', Option.none(), Option.none(), Option.some('/?section=keys')],
+			[
+				'session:away',
+				'New sign-in on Firefox, Linux',
+				Option.some('session'),
+				Option.some(away),
+				Option.some('/?section=sessions&session=away')
+			]
 		]
 	)
 })

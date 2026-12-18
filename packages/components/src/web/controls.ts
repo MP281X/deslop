@@ -11,6 +11,8 @@ import {Avatar} from './status.ts'
 
 import {Control, Profile, checkedActions} from '#src/shared/model.ts'
 import type {MenuItem, SymbolName, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
+import {rangeMenu} from '#src/shared/range.ts'
+import type {RangeOptions} from '#src/shared/range.ts'
 
 // A button's weight: the default fill, the primary action in the ink, a ghost with no fill, or a destructive one in the failure colour.
 export type ButtonVariant = typeof ButtonVariant.Type
@@ -348,5 +350,20 @@ export function Toolbar<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 						}),
 						Menu(h, {choose: toolbar.choose, id: narrowId, items: narrow.items, label: 'More'}).attr('popover', 'auto')
 					)
+		)
+}
+
+// A page's range menu in its header, after its segmented control: a button named by the span shown, such as `30 d`, opening the spans it offers with the shown one checked.
+export function RangeMenu<M>(h: Html.H<M>, options: RangeOptions) {
+	const menu = rangeMenu(options)
+	const id = 'ui-menu-range'
+	return h.div
+		.key('range')
+		.attr('data-action', 'range')
+		.children(
+			Button(h)
+				.attrs({'aria-controls': id, 'aria-label': `Range, ${menu.label}`, popovertarget: id, title: 'Range'})
+				.children(menu.label, Icon(h, 'chevron.down', 12)),
+			Menu(h, {choose: options.choose, id, items: menu.items, label: 'Range'}).attr('popover', 'auto')
 		)
 }

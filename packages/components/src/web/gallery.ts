@@ -27,10 +27,10 @@ const WAVE = Array.makeBy(60, index => Option.some(30 + 25 * Math.sin(index / 6)
 const GAPPED = Array.makeBy(60, index => (index > 20 && index < 28 ? Option.none() : Option.some((index * 37) % 90)))
 
 const ROWS = [
-	{cpu: WAVE, name: 'Scope', tone: undefined},
-	{cpu: GAPPED, name: 'Gateway', tone: 'warning'},
-	{cpu: Array.makeBy(60, () => Option.none<number>()), name: 'nightly-backup', tone: 'scheduled'},
-	{cpu: WAVE, name: 'minecraft', tone: 'error'}
+	{cpu: WAVE, meta: '', name: 'Scope', tone: undefined},
+	{cpu: GAPPED, meta: '3 restarts', name: 'Gateway', tone: 'warning'},
+	{cpu: Array.makeBy(60, () => Option.none<number>()), meta: '', name: 'nightly-backup', tone: 'scheduled'},
+	{cpu: WAVE, meta: 'Exited (1)', name: 'minecraft', tone: 'error'}
 ] as const
 
 const PROCESSES = [
@@ -104,7 +104,8 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 						Cell(h, COLUMNS.name, {name: true}).children(
 							Mark(h, {symbol: 'terminal'}),
 							RowTarget(h, {href: `#${row.name}`, open: link => link}, {current: index === 0}).children(row.name),
-							Meta(h, index === 1 ? '3 restarts' : '')
+							// A line that reports a failure takes the error tone.
+							Meta(h, row.meta, Option.none(), {tone: row.tone === 'error' ? 'error' : undefined})
 						),
 						Cell(h, COLUMNS.status).children(
 							Option.match(Option.fromUndefinedOr(row.tone), {

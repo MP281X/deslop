@@ -132,6 +132,7 @@ export const SymbolName = Schema.Literals([
 	'magnifyingglass',
 	'mappin',
 	'memorychip',
+	'person.badge.minus',
 	'person.crop.circle',
 	'phone',
 	'photo',
@@ -156,6 +157,7 @@ export const SymbolName = Schema.Literals([
 	'trash',
 	'waveform.path.ecg',
 	'xmark',
+	'xmark.circle',
 	'xmark.octagon'
 ])
 

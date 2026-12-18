@@ -13,23 +13,20 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 import {GatewayRoute} from '#reads'
 
 import {
-	Pane,
+	Fold,
 	activitySession,
-	closeOpened,
-	closeRoute,
+	foldOfRoute,
 	homeOf,
-	openPane,
-	openRoute,
-	paneOfRoute,
 	requestBoard,
 	sectionOfRoute,
 	shownSections,
 	sessionBars,
+	shutFold,
+	toggleRoute,
 	totalOf
 } from './screen.ts'
 
 import {Writes} from '#identity/screen.ts'
-import {Admission, AdmissionTarget} from '#people/screen.ts'
 import {endable} from '#sessions/screen.ts'
 
 const HOUR = 3_600_000
@@ -79,12 +76,13 @@ function modelOf(sessions: readonly ListedSession[], requests: AsyncResult.Async
 		endFailed: Option.none(),
 		endPending: HashSet.empty(),
 		ending: Option.none(),
-		expanded: Option.none(),
+		frame: [],
 		keyBusy: false,
 		keyDraft: Option.none(),
 		keyError: Option.none(),
 		keyVersion: 0,
 		keys: AsyncResult.initial(),
+		lookClosed: false,
 		people: AsyncResult.initial(),
 		replacing: Option.none(),
 		requests,
@@ -265,7 +263,11 @@ it('keeps the rows of a read that failed to refresh and says the figures may be 
 		{previousSuccess: Option.some(AsyncResult.success([sent('phone', 1, 25, 0)]))}
 	)
 	const home = homeOf(
-		{...modelOf([phone], AsyncResult.success([])), expanded: Option.some(phone.id), requests: stale},
+		{
+			...modelOf([phone], AsyncResult.success([])),
+			requests: stale,
+			route: GatewayRoute.Home({search: {session: Option.some(phone.id)}})
+		},
 		now,
 		Option.some(viewer)
 	)
@@ -275,17 +277,19 @@ it('keeps the rows of a read that failed to refresh and says the figures may be 
 	assert.isTrue(Option.isNone(homeOf(modelOf([phone], AsyncResult.success([])), now, Option.some(viewer)).stale))
 })
 
-it('keeps People for admins, including notifications, and opens keys for members', () => {
+it('lands on the spend for everyone, keeps People for admins, and opens a notification’s page', () => {
 	assert.deepStrictEqual(Array.map(shownSections({admin: true}), Struct.get('id')), [
-		'sessions',
+		'usage',
 		'people',
-		'keys',
-		'usage'
+		'sessions',
+		'keys'
 	])
-	assert.deepStrictEqual(Array.map(shownSections({admin: false}), Struct.get('id')), ['sessions', 'keys', 'usage'])
+	assert.deepStrictEqual(Array.map(shownSections({admin: false}), Struct.get('id')), ['usage', 'sessions', 'keys'])
+	assert.strictEqual(sectionOfRoute(GatewayRoute.Home({search: {}}), {admin: true}), 'usage')
 	const notification = Option.getOrThrow(GatewayRoute.parse('/?section=people'))
 	assert.strictEqual(sectionOfRoute(notification, {admin: true}), 'people')
-	assert.strictEqual(sectionOfRoute(notification, {admin: false}), 'sessions')
+	assert.strictEqual(sectionOfRoute(notification, {admin: false}), 'usage')
+	assert.strictEqual(sectionOfRoute(Option.getOrThrow(GatewayRoute.parse('/?session=mac')), {admin: false}), 'sessions')
 	assert.strictEqual(
 		sectionOfRoute(GatewayRoute.Home({search: {section: Option.some('keys')}}), {admin: false}),
 		'keys'
@@ -319,56 +323,41 @@ it('allows ending only a live session that is neither current nor pending', () =
 	const sessions = AsyncResult.success([current, mac])
 	const board = boardOf([current, mac], [], '24h', now)
 	assert.strictEqual(board.rows[0]?.title, 'This iPhone')
-	assert.strictEqual(board.rows[0]?.subtitle, 'Safari · Here')
+	assert.strictEqual(board.rows[0]?.subtitle, 'Active now')
+	assert.strictEqual(board.rows[1]?.subtitle, 'Signed in just now · ends in 30\u00a0d')
 	assert.strictEqual(board.rows[1]?.title, 'Mac')
 	assert.isTrue(Option.isNone(endable(sessions, HashSet.empty(), current.id)))
 	assert.isTrue(Option.isNone(endable(sessions, HashSet.make(mac.id), mac.id)))
 	assert.deepStrictEqual(endable(sessions, HashSet.empty(), mac.id), Option.some(mac))
 })
 
-it('only reports a chart for the expanded session with recorded activity', () => {
+it('only reports a chart for the session open in place with recorded activity', () => {
 	const model = modelOf([phone, mac], AsyncResult.success([sent('phone', 12, 4, 1)]))
-	function home(expanded: Option.Option<SessionId>) {
-		return homeOf({...model, expanded}, now, Option.some(viewer))
+	function home(open: Option.Option<SessionId>) {
+		return homeOf({...model, route: GatewayRoute.Home({search: {session: open}})}, now, Option.some(viewer))
 	}
 	assert.isTrue(Option.isNone(home(Option.none()).activity))
 	assert.isFalse(Option.getOrThrow(home(Option.some(mac.id)).activity).chart)
 	assert.isTrue(Option.getOrThrow(home(Option.some(phone.id)).activity).chart)
-})
-
-it('draws the activity of the session open beside the list, and an expanded one first', () => {
-	const model = modelOf([phone, mac], AsyncResult.success([sent('phone', 12, 4, 1)]))
-	const open = GatewayRoute.Home({search: {session: Option.some(phone.id)}})
-	assert.deepStrictEqual(activitySession({...model, route: open}), Option.some(phone.id))
-	assert.isTrue(Option.getOrThrow(homeOf({...model, route: open}, now, Option.some(viewer)).activity).chart)
-	assert.deepStrictEqual(activitySession({...model, expanded: Option.some(mac.id), route: open}), Option.some(mac.id))
 	const person = GatewayRoute.Home({search: {person: Option.some(UserId.make('github:2'))}})
-	assert.isTrue(Option.isNone(activitySession({...model, route: person})))
+	assert.isTrue(Option.isNone(activitySession({route: person})))
 })
 
-it('opens an item beside the list it was chosen from, and closes back to that list', () => {
-	const landing = GatewayRoute.Home({search: {}})
-	const waiting = Pane.cases.Person.make({id: UserId.make('github:2')})
-	const fromLanding = openRoute(landing, waiting, {admin: true})
-	assert.strictEqual(GatewayRoute.print(fromLanding), '/?person=github%3A2&section=sessions')
-	assert.strictEqual(sectionOfRoute(fromLanding, {admin: true}), 'sessions')
-	assert.strictEqual(GatewayRoute.print(closeRoute(fromLanding, {admin: true})), '/')
+it('opens one row in place on its own page, and a second tap shuts it there', () => {
 	const people = GatewayRoute.Home({search: {section: Option.some('people')}})
-	const fromPeople = openRoute(people, waiting, {admin: true})
-	assert.strictEqual(GatewayRoute.print(fromPeople), '/?person=github%3A2&section=people')
-	assert.strictEqual(GatewayRoute.print(closeRoute(fromPeople, {admin: true})), '/?section=people')
-	const linked = GatewayRoute.Home({search: {key: Option.some('openai')}})
-	assert.strictEqual(GatewayRoute.print(closeRoute(linked, {admin: false})), '/?section=keys')
-	const personLink = GatewayRoute.Home({search: {person: Option.some(UserId.make('github:2'))}})
-	assert.strictEqual(GatewayRoute.print(closeRoute(personLink, {admin: true})), '/?section=people')
-	assert.strictEqual(GatewayRoute.print(closeRoute(personLink, {admin: false})), '/')
-	const key = openRoute(fromPeople, Pane.cases.Key.make({provider: 'openai'}), {admin: true})
-	assert.deepStrictEqual(paneOfRoute(key), Option.some(Pane.cases.Key.make({provider: 'openai'})))
-	assert.strictEqual(
-		GatewayRoute.print(openRoute(landing, Pane.cases.Session.make({id: mac.id}), {admin: true})),
-		'/?session=mac'
-	)
-	assert.strictEqual(sectionOfRoute(Option.getOrThrow(GatewayRoute.parse('/?key=openai')), {admin: false}), 'keys')
+	const ada = Fold.cases.Person.make({id: UserId.make('github:2')})
+	const open = toggleRoute(people, ada, {admin: true})
+	assert.strictEqual(GatewayRoute.print(open), '/?person=github%3A2&section=people')
+	assert.deepStrictEqual(foldOfRoute(open), Option.some(ada))
+	assert.strictEqual(GatewayRoute.print(toggleRoute(open, ada, {admin: true})), '/?section=people')
+	const macFold = Fold.cases.Session.make({id: mac.id})
+	const moved = toggleRoute(open, macFold, {admin: true})
+	assert.strictEqual(GatewayRoute.print(moved), '/?section=people&session=mac')
+	const linked = Option.getOrThrow(GatewayRoute.parse('/?session=mac'))
+	if (!Predicate.isTagged(linked, 'Home')) return assert.fail('Expected the home')
+	assert.strictEqual(GatewayRoute.print(toggleRoute(linked, macFold, {admin: false})), '/?section=sessions')
+	const ranged = GatewayRoute.Home({search: {range: Option.some('7d')}})
+	assert.strictEqual(GatewayRoute.print(toggleRoute(ranged, ada, {admin: true})), '/?person=github%3A2&range=7d')
 })
 
 it('takes a session whose end is on its way off the board at once', () => {
@@ -377,48 +366,17 @@ it('takes a session whose end is on its way off the board at once', () => {
 	assert.deepStrictEqual(Array.map(board.rows, Struct.get('id')), [phone.id])
 })
 
-it('closes the open detail when a write takes its item off the list, and leaves another open item alone', () => {
+it('shuts the open row when a write takes it off the list, and leaves another open row alone', () => {
 	const open = GatewayRoute.Home({search: {session: Option.some(mac.id)}})
-	assert.strictEqual(closeOpened(open, Pane.cases.Session.make({id: mac.id}), {admin: false}).length, 1)
-	assert.strictEqual(closeOpened(open, Pane.cases.Session.make({id: phone.id}), {admin: false}).length, 0)
+	assert.strictEqual(shutFold(open, Fold.cases.Session.make({id: mac.id}), {admin: false}).length, 1)
+	assert.strictEqual(shutFold(open, Fold.cases.Session.make({id: phone.id}), {admin: false}).length, 0)
 	assert.strictEqual(
-		closeOpened(GatewayRoute.Home({search: {}}), Pane.cases.Session.make({id: mac.id}), {admin: false}).length,
+		shutFold(GatewayRoute.Home({search: {}}), Fold.cases.Session.make({id: mac.id}), {admin: false}).length,
 		0
 	)
 })
 
-it('closes the open item with its row as a write takes it off the list, before the route follows', () => {
-	const person = UserId.make('github:2')
-	const base = modelOf([phone, mac], AsyncResult.success([]))
-	const onSession = {...base, route: GatewayRoute.Home({search: {session: Option.some(mac.id)}})}
-	const onPerson = {...base, route: GatewayRoute.Home({search: {person: Option.some(person)}})}
-	const deny = AdmissionTarget.make({act: 'deny', id: person})
-	assert.deepStrictEqual(
-		[
-			openPane(onSession),
-			openPane({...onSession, endPending: HashSet.make(mac.id)}),
-			openPane({...onSession, endPending: HashSet.make(phone.id)}),
-			openPane({...onPerson, admission: Option.some(Admission.sent(deny))}),
-			openPane({...onPerson, answered: [AdmissionTarget.make({act: 'remove', id: person})]}),
-			openPane({
-				...onPerson,
-				admission: Option.some(Admission.sent(AdmissionTarget.make({act: 'approve', id: person})))
-			}),
-			openPane({...onPerson, admission: Option.some(Admission.settled(Admission.sent(deny), Option.some('Refused')))})
-		],
-		[
-			Option.some(Pane.cases.Session.make({id: mac.id})),
-			Option.none(),
-			Option.some(Pane.cases.Session.make({id: mac.id})),
-			Option.none(),
-			Option.none(),
-			Option.some(Pane.cases.Person.make({id: person})),
-			Option.some(Pane.cases.Person.make({id: person}))
-		]
-	)
-})
-
-it('says the requests could not refresh for a session open beside the list as for one expanded in place', () => {
+it('says the requests could not refresh for a session open in place', () => {
 	const stale = AsyncResult.failure(
 		Cause.fail(AuthError.make({message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})})),
 		{previousSuccess: Option.some(AsyncResult.success([sent('phone', 1, 25, 0)]))}

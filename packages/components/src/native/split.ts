@@ -14,6 +14,8 @@ import {toolbarControl} from './toolbar-control.ts'
 import {checkedActions} from '#src/shared/model.ts'
 import type {Press, SignedIn, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead} from '#src/shared/panes.ts'
+import {rangeMenu} from '#src/shared/range.ts'
+import type {RangeOptions} from '#src/shared/range.ts'
 import {NO_LINE} from '#src/shared/sections.ts'
 import type {Section, SectionLine} from '#src/shared/sections.ts'
 
@@ -32,6 +34,8 @@ export type ColumnOptions<M> = {
 	readonly noun?: string | undefined
 	// What the column shows under whose account, such as `github:5:chapters:one-piece`. A split mounted in this one's place, such as after OPM's reader, resumes the column only at the same place; a title can repeat across items and accounts. Without one, the column opens at its top.
 	readonly place?: string | undefined
+	// The page's one range menu under its title, after its views, such as `30 d`: every figure on the page reads that span.
+	readonly range?: RangeOptions | undefined
 	readonly read: PaneRead
 	// A line under the title, such as a key's masked value or the list's count.
 	readonly subtitle?: string | undefined
@@ -165,6 +169,18 @@ function column<M>(
 									Struct.get('selection')
 								)
 						)
+					)
+				)
+			),
+			...Option.toArray(
+				Option.map(Option.fromUndefinedOr(pane.range), range =>
+					toolbarItem<M>('range', {placement: 'range', prominent: false}).children(
+						ui
+							.Stack<M>()
+							.prop('modifiers', [
+								Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
+							])
+							.children(toolbarControl<M>(ui, rangeMenu(range), range.choose, {neutral: true}))
 					)
 				)
 			),

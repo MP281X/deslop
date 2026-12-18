@@ -9,7 +9,7 @@ import {layerDataStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import type {AiUsageBucket} from './contract.ts'
-import {AiMetering} from './server.ts'
+import {AiMetering, EVERYONE} from './server.ts'
 
 import {AiKeyId, AiKeyIdentity} from '#ai-proxy/contract.ts'
 import type {AiProvider} from '#ai-proxy/contract.ts'
@@ -104,6 +104,20 @@ it.layer(layer)(test =>
 				['openai', 2.5, 1],
 				['openai', 0, 0]
 			])
+			// An admin's report holds everyone's calls, each bucket naming its owner; a person's holds only their own.
+			const everyone = Option.getOrThrow(yield* Stream.runHead(metering.usage(EVERYONE, '10m')))
+			assert.deepStrictEqual(
+				pipe(
+					everyone.report.series,
+					Array.sortBy(Order.mapInput(Order.flip(Order.Number), row => row.costUsd)),
+					Array.map(row => [row.owner, row.costUsd])
+				),
+				[
+					['github:other', 10],
+					[OWNER, 2.5],
+					[OWNER, 0]
+				]
+			)
 		})
 	)
 )

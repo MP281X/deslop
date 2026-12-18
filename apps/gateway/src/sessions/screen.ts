@@ -1,8 +1,8 @@
-import {Array, DateTime, HashSet, Option, Schema, pipe} from 'effect'
+import {Array, DateTime, Duration, HashSet, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {agoOf, inZone} from '@deslop/components/format'
+import {agoOf, dayOf, inZone} from '@deslop/components/format'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 import {ListedSession, SlotRequests} from '@deslop/runtime/shared/identity'
 
@@ -15,6 +15,13 @@ export const SessionsRead = AsyncResult.Schema({error: GatewayReadFailure, succe
 export type RequestsRead = typeof RequestsRead.Type
 export const RequestsRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(SlotRequests)})
 
+// When something was last active, in the line under its name: how long ago within a day, else the day.
+export function lastActiveOf(at: DateTime.Utc, now: DateTime.Utc) {
+	return pipe(at, DateTime.distance(now), Duration.isLessThan(Duration.days(1)))
+		? String.toLowerCase(agoOf(at, now))
+		: dayOf(at, now)
+}
+
 // Older sessions predate activity tracking. A sign-in is known, even when no app request was recorded.
 export function sessionTime(session: ListedSession, now: DateTime.Utc) {
 	const at = Option.getOrElse(session.lastActivityAt, () => session.createdAt)
@@ -22,6 +29,7 @@ export function sessionTime(session: ListedSession, now: DateTime.Utc) {
 	const age = agoOf(at, now)
 	const label = signedIn ? 'Signed in' : 'Last active'
 	return {
+		at,
 		label,
 		short: age,
 		spoken: `${label} ${age === 'Just now' ? 'just now' : age}`,
@@ -36,7 +44,6 @@ export const sessionsFields = {
 	// The sessions whose end is on its way: each leaves the list at once and returns only if its end fails.
 	endPending: Schema.HashSet(SessionId),
 	ending: Schema.OptionFromOptional(SessionId),
-	expanded: Schema.OptionFromOptional(SessionId),
 	requests: RequestsRead,
 	sessions: SessionsRead
 }
@@ -47,8 +54,7 @@ export const sessionsMessages = {
 	Requests: {result: RequestsRead, viewer: UserId},
 	SessionEndFailed: {error: Schema.String, id: SessionId, viewer: UserId},
 	SessionEnded: {viewer: UserId},
-	Sessions: {result: SessionsRead, viewer: UserId},
-	ToggleActivity: {id: SessionId}
+	Sessions: {result: SessionsRead, viewer: UserId}
 }
 
 export function isListed(sessions: SessionsRead, id: string) {

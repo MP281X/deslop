@@ -1,90 +1,61 @@
 import {Array, Option, Predicate, String} from 'effect'
 
-import {READY} from '@deslop/components/panes'
 import {Button, Field, Form, Input} from '@deslop/components/web/controls'
-import type {ButtonVariant} from '@deslop/components/web/controls'
-import {Block, Facts} from '@deslop/components/web/detail'
 import {Dialog} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
-import type {PaneOptions} from '@deslop/components/web/shell'
-import {Chip, Mark} from '@deslop/components/web/status'
-import {Cell, Table, TableRow, Text} from '@deslop/components/web/table'
-import type {RowTarget, ColumnOptions} from '@deslop/components/web/table'
+import {Mark} from '@deslop/components/web/status'
+import {Cell, Meta, Table, TableRow, Text} from '@deslop/components/web/table'
+import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {FixedKeyRow} from './contract.ts'
-import {inputValue, keyStatus, replaceWords} from './screen.ts'
+import {inputValue, keyLine, replaceWords} from './screen.ts'
 
-import {Pane, SECTION_TITLES} from '#home/screen.ts'
+import {SECTION_TITLES} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
 const FORM = 'gateway-replace-key'
 const FIELD = 'gateway-key-entry'
 
 const COLUMNS = {
-	action: {end: true, label: '', width: 'max-content'},
-	key: {label: 'Key', width: 'minmax(64px, max-content)'},
+	action: {end: true, label: 'Key', width: 'max-content'},
 	provider: {label: 'Provider', width: 'minmax(0, 1fr)'}
 } satisfies Record<string, ColumnOptions>
 
 // Replace or Add opens the paste field for the provider's key.
-function replaceButton(h: WebHost, screen: ListedScreen, row: FixedKeyRow, options: {readonly variant: ButtonVariant}) {
+function replaceButton(h: WebHost, screen: ListedScreen, row: FixedKeyRow) {
 	const words = replaceWords(row.provider, {saved: row.saved})
 	return screen.keys
 		.openReplace(
-			Button(h, {disabled: screen.keys.busy || !screen.keys.writable, variant: options.variant}).attr(
-				'aria-label',
-				words.title
-			),
+			Button(h, {disabled: screen.keys.busy || !screen.keys.writable}).attr('aria-label', words.title),
 			'click',
 			row.provider
 		)
 		.children(words.submit)
 }
 
-// The three providers, each with its masked key and why the provider refused it; on the page the row opens the key and replaces it from its own button. An MCP view passes the rows alone and draws them read-only.
-export function keysTable(
-	h: WebHost,
-	rows: readonly FixedKeyRow[],
-	options: {readonly link?: (pane: Pane) => ReturnType<typeof RowTarget<never>>; readonly screen?: ListedScreen} = {}
-) {
-	return Table(h, {
-		columns: [COLUMNS.provider, COLUMNS.key, COLUMNS.action],
-		key: 'keys',
-		label: SECTION_TITLES.keys,
-		rows: Array.map(rows, row =>
-			TableRow(h, {key: row.provider}).children(
-				Cell(h, COLUMNS.provider, {name: true}).children(
-					Mark(h, {brand: row.provider}),
-					Predicate.isUndefined(options.link)
-						? Text(h, {text: row.name})
-						: options.link(Pane.cases.Key.make({provider: row.provider})).children(row.name),
-					Option.getOrUndefined(Option.map(row.problem, text => Chip(h, {label: text, tone: 'error'})))
-				),
-				Cell(h, COLUMNS.key, {code: true}).children(Text(h, {text: row.masked})),
-				Cell(h, COLUMNS.action).children(
-					Predicate.isNotUndefined(options.screen) && replaceButton(h, options.screen, row, {variant: 'default'})
-				)
-			)
-		)
-	})
+// A provider's key: its mark and name, its line saying first whether it is saved, refused or not set, with the key masked, and Replace or Add from the row on the page.
+export function keyRow(h: WebHost, row: FixedKeyRow, options: {readonly screen?: ListedScreen} = {}) {
+	const line = keyLine(row)
+	return TableRow(h, {key: row.provider, lines: 2}).children(
+		Cell(h, COLUMNS.provider, {name: true}).children(
+			Mark(h, {brand: row.provider}),
+			Text(h, {text: row.name}),
+			Meta(h, line.line, Option.none(), {tone: line.refused ? 'error' : undefined})
+		),
+		Predicate.isNotUndefined(options.screen) && Cell(h, COLUMNS.action).children(replaceButton(h, options.screen, row))
+	)
 }
 
-// A provider's key: masked, why the provider refused it, and Replace or Add in its bar.
-export function keyDetail(h: WebHost, screen: ListedScreen, row: FixedKeyRow) {
-	return {
-		content: () =>
-			Block(h, {key: 'facts', label: 'Details'}).children(
-				Facts(h, 'facts', [
-					...(row.saved ? [{label: 'Key', value: Text(h, {text: row.masked})}] : []),
-					{label: 'Status', value: keyStatus(row).label}
-				])
-			),
-		controls: replaceButton(h, screen, row, {variant: 'primary'}),
-		lead: Mark(h, {brand: row.provider}),
-		read: READY,
-		title: row.name
-	} satisfies PaneOptions<never>
+// The three providers, each with its state and masked key. On the page each row replaces its key from its own button; an MCP view passes the rows alone and reads them, with no column for a button.
+export function keysTable(h: WebHost, rows: readonly FixedKeyRow[], options: {readonly screen?: ListedScreen} = {}) {
+	return Table(h, {
+		columns: Predicate.isUndefined(options.screen) ? [COLUMNS.provider] : [COLUMNS.provider, COLUMNS.action],
+		headless: true,
+		key: 'keys',
+		label: SECTION_TITLES.keys,
+		rows: Array.map(rows, row => keyRow(h, row, options))
+	})
 }
 
 // The paste field for a provider's new key: a pasted key saves at once, a typed one on its Add or Replace, or Return.

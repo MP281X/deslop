@@ -1,33 +1,36 @@
 import {Array, Option} from 'effect'
 
-import {countFormat} from '@deslop/components/format'
-import {list, section} from '@deslop/components/native/pane'
+import {list, section, verdictRow} from '@deslop/components/native/pane'
 import {sectionsOf} from '@deslop/components/native/split'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
+import {PaneRead, READY} from '@deslop/components/panes'
 
-import {NO_SESSIONS, PEOPLE_GROUPS, SECTION_SYMBOLS, SECTION_TITLES, paneNotice, shownSections} from './screen.ts'
+import {SpendRange} from '#reads'
 
-import {keyRows} from '#ai-proxy/iphone.ts'
+import {
+	NO_PEOPLE,
+	NO_SESSIONS,
+	PEOPLE_GROUPS,
+	SECTION_SYMBOLS,
+	SECTION_TITLES,
+	paneNotice,
+	shownSections
+} from './screen.ts'
+
+import {keyEntry, keyRows} from '#ai-proxy/iphone.ts'
 import type {ListedScreen} from '#identity/screen.ts'
-import {personEntry} from '#people/iphone.ts'
+import {memberEntries, waitingEntry} from '#people/iphone.ts'
 import {sessionRows} from '#sessions/iphone.ts'
-import {usageList} from '#usage/iphone.ts'
-import {USAGE_WORDS} from '#usage/screen.ts'
+import {spendSection, usageSections} from '#usage/iphone.ts'
 
-// Gateway's sections in the Menu, folded or open: People, an admin's only, says how many sign-ins wait for an answer.
+// Gateway's sections in the Menu, folded or open, each with what holds for it now, such as People's waiting count.
 export function sectionMenu(screen: ListedScreen) {
 	return sectionsOf(shownSections({admin: screen.kind === 'directory'}), {
 		choose: screen.directory.tab,
-		line: id => ({
-			figure: Option.none(),
-			summary: Option.liftPredicate(
-				`${countFormat.format(screen.waiting.length)} waiting`,
-				() => id === 'people' && Array.isReadonlyArrayNonEmpty(screen.waiting)
-			)
-		}),
+		line: screen.lines,
 		selected: screen.section
 	})
 }
@@ -40,7 +43,7 @@ function people(screen: ListedScreen, theme: Theme) {
 				system,
 				'waiting',
 				PEOPLE_GROUPS.waiting,
-				Array.map(screen.waiting, person => personEntry(screen, theme, person)),
+				Array.map(screen.waiting, person => waitingEntry(screen, theme, person)),
 				{count: screen.waiting.length}
 			),
 		Array.isReadonlyArrayNonEmpty(screen.members) &&
@@ -48,38 +51,63 @@ function people(screen: ListedScreen, theme: Theme) {
 				system,
 				'members',
 				PEOPLE_GROUPS.members,
-				Array.map(screen.members, person => personEntry(screen, theme, person)),
+				Array.flatMap(screen.members, person => memberEntries(screen, theme, person)),
 				{count: screen.members.length}
 			)
 	]
 }
 
-// The section its menu item shows, under its large title.
+// The spend, the home: the verdict, always in its place and open while something needs a look, then the span's figure and bars, then by app, by model and by person.
+function usage(screen: ListedScreen, theme: Theme) {
+	return [
+		section<never>(system, 'verdict', '', [
+			verdictRow<never>(system, theme, {
+				expanded: screen.lookOpen,
+				toggle: el => screen.toggleLook(el, 'buttonPress'),
+				verdict: screen.look.verdict
+			}),
+			...(screen.lookOpen && !screen.look.verdict.ok
+				? [
+						...Array.map(screen.look.waiting, person => waitingEntry(screen, theme, person)),
+						...Array.map(screen.look.keys, key => keyEntry(screen, theme, key))
+					]
+				: [])
+		]),
+		spendSection(theme, screen.usage, screen.range),
+		...Option.match(screen.usage, {onNone: Array.empty, onSome: found => usageSections(theme, found, screen.range)})
+	]
+}
+
+// The section its menu item shows, under its large title and the line saying how current it is; rows open in place.
 export function page(screen: ListedScreen, theme: Theme) {
 	const id = screen.section
+	const read = screen.home.sectionReads[id]
 	return {
 		content: () => {
-			if (id === 'usage') return usageList(screen, theme)
 			// With no browser signed in, the page says so in the system's empty state rather than a row.
 			if (id === 'sessions' && !Option.exists(screen.home.board, board => Array.isReadonlyArrayNonEmpty(board.rows))) {
 				return unavailable<never>(system, {symbol: SECTION_SYMBOLS.sessions, title: NO_SESSIONS})
+			}
+			if (id === 'people' && Array.isReadonlyArrayEmpty(screen.waiting) && Array.isReadonlyArrayEmpty(screen.members)) {
+				return unavailable<never>(system, {symbol: SECTION_SYMBOLS.people, title: NO_PEOPLE})
 			}
 			return list<never>(system, {
 				key: id,
 				rows: {
 					keys: () => section<never>(system, id, '', keyRows(screen, theme)),
 					people: () => people(screen, theme),
-					sessions: () => sessionRows(screen, theme)
-				}[id](),
-				// Selecting a session shows its last day under it.
-				selection: id === 'sessions' ? {id: screen.expanded, select: screen.toggleChosen} : undefined
+					sessions: () => sessionRows(screen, theme),
+					usage: () => usage(screen, theme)
+				}[id]()
 			})
 		},
 		// A failed refresh or read keeps its notice; nothing else belongs above the title.
 		notice: paneNotice(screen),
 		place: `gateway:${screen.accountGeneration}:${id}`,
-		read: screen.home.sectionReads[id],
-		subtitle: id === 'usage' ? USAGE_WORDS.range : undefined,
+		range: id === 'usage' ? {choose: screen.pickRange, ranges: SpendRange.literals, selected: screen.range} : undefined,
+		// The spend draws its own wait, as redacted rows under the verdict; only a failure with nothing kept takes its place.
+		read: id === 'usage' && !PaneRead.is('Failed')(read) ? READY : read,
+		subtitle: screen.heads[id],
 		title: SECTION_TITLES[id]
 	} satisfies ColumnOptions<never>
 }

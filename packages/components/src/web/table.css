@@ -280,6 +280,11 @@ button.ui-fold::before {
 	font: 400 12px/16px var(--font);
 }
 
+/* A line that reports a failure, such as a refused key, in the error colour. */
+.ui-meta[data-tone='error'] {
+	color: var(--error);
+}
+
 /* What a search found, in the attention colour, inside the words it belongs to. */
 .ui-match {
 	background: none;

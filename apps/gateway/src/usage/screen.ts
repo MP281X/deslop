@@ -1,34 +1,66 @@
-import {Array, Boolean, Function, Number, Option, Order, Record, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	DateTime,
+	Duration,
+	Function,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Record,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {APP_NAMES, APP_TITLES} from '@deslop/components/apps'
-import {compactCountFormat, figureText, noneWithin, rangeLabel, usdFigure} from '@deslop/components/format'
+import {
+	Figure,
+	compactCountFormat,
+	figureText,
+	inZone,
+	noneWithin,
+	rangeLabel,
+	usdFigure
+} from '@deslop/components/format'
 import {aiModelName} from '@deslop/runtime/shared/ai'
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import {GatewayReadFailure, REQUEST_WINDOW, readValue} from '#reads'
+import {GatewayReadFailure, SpendRange, readValue} from '#reads'
 
 import {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'
 
 export type UsageRead = typeof UsageRead.Type
 export const UsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiUsageWindow})
 
-// The viewer's AI spend over the request window, with the message that fills it.
-export const usageFields = {usage: UsageRead}
-export const usageMessages = {Usage: {result: UsageRead, viewer: UserId}}
+// The AI spend over the span shown, everyone's for an admin, with the message that fills it; whether the verdict is folded shut.
+export const usageFields = {lookClosed: Schema.Boolean, usage: UsageRead}
+export const usageMessages = {
+	PickRange: {range: SpendRange},
+	ToggleLook: {},
+	Usage: {range: SpendRange, result: UsageRead, viewer: UserId}
+}
 
-// What Usage says, on the web and the iPhone.
+// What the spend says, on the web, the iPhone and the MCP view.
 export const USAGE_WORDS = {
 	apps: 'By app',
-	empty: noneWithin('AI calls', rangeLabel(REQUEST_WINDOW)),
 	models: 'By model',
 	// Calls that named no app or no model.
 	other: 'Other',
-	range: `Last ${rangeLabel(REQUEST_WINDOW)}`,
+	people: 'By person',
+	spend: 'Spend',
 	tokens: 'tokens',
 	total: 'Total'
 } as const
+
+// The spend's empty state over its span: `No AI calls in the last 30 d`.
+export function noCallsWithin(range: SpendRange) {
+	return noneWithin('AI calls', rangeLabel(range))
+}
 
 // What some calls spent and counted. Either figure is uncertain when a call's own is estimated or missing.
 type Use = {
@@ -58,17 +90,32 @@ function useOf(buckets: readonly AiUsageBucket[]) {
 	)
 }
 
-// One line of Usage: what an app, a model or every call spent and counted, `~` marking an uncertain figure.
-export type UsageLine = {readonly id: string; readonly name: string; readonly spend: string; readonly tokens: string}
-
-function lineOf(id: string, name: string, use: Use) {
+// Dollars to the cent, `~` before an estimated or incomplete sum.
+function spendFigure(use: Use) {
 	// Grouping the same calls another way leaves sub-nanodollar roundoff that can tip a half cent.
-	const spend = figureText(usdFigure(Number.round(use.cost, 10)))
+	const figure = usdFigure(Number.round(use.cost, 10))
+	return use.costUncertain
+		? Figure.make({prefix: `~${figure.prefix}`, slot: figure.slot, unit: figure.unit, value: figure.value})
+		: figure
+}
+
+// One line of the spend: what an app, a model, a person or every call spent and counted, `~` marking an uncertain figure, and its share of the whole.
+export type UsageLine = {
+	readonly id: string
+	readonly name: string
+	// Its part of every call's spend, from 0 to 1, as the bar beside its figure.
+	readonly share: number
+	readonly spend: Figure
+	readonly tokens: string
+}
+
+function lineOf(id: string, name: string, use: Use, whole: number) {
 	const tokens = compactCountFormat.format(use.tokens)
 	return {
 		id,
 		name,
-		spend: use.costUncertain ? `~${spend}` : spend,
+		share: whole > 0 ? Number.clamp(use.cost / whole, {maximum: 1, minimum: 0}) : 0,
+		spend: spendFigure(use),
 		tokens: use.tokensUncertain ? `~${tokens}` : tokens
 	} satisfies UsageLine
 }
@@ -83,6 +130,7 @@ const BY_USE = Order.combineAll<{readonly id: string; readonly use: Use}>([
 // Each name the calls carry as a line, the calls that carry none last as Other.
 function linesBy(
 	buckets: readonly AiUsageBucket[],
+	whole: number,
 	name: (bucket: AiUsageBucket) => Option.Option<string>,
 	label: (id: string) => string
 ) {
@@ -95,9 +143,9 @@ function linesBy(
 			Record.toEntries,
 			Array.map(entry => ({id: entry[0], use: useOf(Array.map(entry[1], Struct.get('bucket')))})),
 			Array.sort(BY_USE),
-			Array.map(part => lineOf(part.id, label(part.id), part.use))
+			Array.map(part => lineOf(part.id, label(part.id), part.use, whole))
 		),
-		...(Array.isReadonlyArrayNonEmpty(unnamed) ? [lineOf('', USAGE_WORDS.other, useOf(unnamed))] : [])
+		...(Array.isReadonlyArrayNonEmpty(unnamed) ? [lineOf('', USAGE_WORDS.other, useOf(unnamed), whole)] : [])
 	]
 }
 
@@ -107,21 +155,70 @@ export function appTitle(app: string) {
 	return pipe(String.split(app, '-'), Array.map(String.capitalize), Array.join(' '))
 }
 
-// The window's spend and tokens: every call's, then each app's and each model's, a model by its name, so ids of one model, such as a dated snapshot, share its line.
-export function usageOf(window: AiUsageWindow) {
+// What the spend shows over its span: every call's, its chart slot by slot, oldest first, with its costliest slot, then each app's, each model's and, for an admin, each person's by their account. A slot with no calls spent nothing; one person's calls need no line of their own.
+function figuresOf(window: AiUsageWindow, range: SpendRange) {
+	const total = useOf(window.report.series)
+	const size = Number.max(1, Duration.toMillis(window.range.size))
+	const from = DateTime.toEpochMillis(window.range.from)
+	const bySlot = Array.groupBy(window.report.series, bucket =>
+		String.String(Math.floor((DateTime.toEpochMillis(bucket.at) - from) / size))
+	)
+	const points = pipe(
+		(DateTime.toEpochMillis(window.range.to) - from) / size,
+		Number.round(0),
+		Number.max(1),
+		Array.makeBy(index => Number.sumAll(Array.map(bySlot[String.String(index)] ?? [], Struct.get('costUsd'))))
+	)
+	const people = linesBy(window.report.series, total.cost, bucket => Option.some(bucket.owner), Function.identity)
 	return {
-		apps: linesBy(window.report.series, Struct.get('app'), appTitle),
+		apps: linesBy(window.report.series, total.cost, Struct.get('app'), appTitle),
 		empty: Array.isReadonlyArrayEmpty(window.report.series),
 		models: linesBy(
 			window.report.series,
+			total.cost,
 			bucket => pipe(bucket.model, Option.map(aiModelName), Option.filter(String.isNonEmpty)),
 			Function.identity
 		),
-		total: lineOf('total', USAGE_WORDS.total, useOf(window.report.series))
+		// The costliest slot, for the chart's readout: `peak $1.20 at 14:00`, or on a day for spans of days.
+		peak: pipe(
+			points,
+			Array.map((value, index) => ({index, value})),
+			Array.filter(slot => slot.value > 0),
+			Array.match({
+				onEmpty: () => Option.none<{readonly index: number; readonly value: number}>(),
+				onNonEmpty: slots => Option.some(Array.max(slots, Order.mapInput(Order.Number, Struct.get('value'))))
+			}),
+			Option.map(
+				slot =>
+					`peak ${figureText(usdFigure(slot.value))} at ${inZone(
+						DateTime.addDuration(window.range.from, Duration.times(window.range.size, slot.index)),
+						range === '7d' || range === '30d' ? 'day' : 'minute'
+					)}`
+			)
+		),
+		people: people.length > 1 ? people : [],
+		points,
+		total: lineOf('total', USAGE_WORDS.total, total, total.cost)
 	}
 }
 
-// What the Usage page shows from its read, once the read holds a window.
-export function usageShown(read: UsageRead) {
-	return Option.map(readValue(read), usageOf)
+// A page update that leaves the spend's read and span alone, such as answering a request, reuses its figures.
+const figures = new WeakMap<
+	AiUsageWindow,
+	{readonly figures: ReturnType<typeof figuresOf>; readonly range: SpendRange}
+>()
+
+// The spend over its span, each person's line by the name `personName` gives their account.
+export function usageOf(window: AiUsageWindow, range: SpendRange, personName: (owner: UserId) => string) {
+	const cached = figures.get(window)
+	const found = Predicate.isNotUndefined(cached) && cached.range === range ? cached.figures : figuresOf(window, range)
+	if (found !== cached?.figures) figures.set(window, {figures: found, range})
+	return {...found, people: Array.map(found.people, line => ({...line, name: personName(UserId.make(line.id))}))}
+}
+
+export type Usage = ReturnType<typeof usageOf>
+
+// What the spend shows from its read, once the read holds a window.
+export function usageShown(read: UsageRead, range: SpendRange, personName: (owner: UserId) => string) {
+	return Option.map(readValue(read), window => usageOf(window, range, personName))
 }

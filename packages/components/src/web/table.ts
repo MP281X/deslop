@@ -284,11 +284,16 @@ export function Matched<M>(h: Html.H<M>, runs: Runs) {
 	)
 }
 
-// The quiet words after a name, such as where it runs, with what a search found in them marked.
-export function Meta<M>(h: Html.H<M>, text: string, runs: Option.Option<Runs> = Option.none()) {
+// The quiet words after a name, such as where it runs, with what a search found in them marked; a state that needs a look, such as a refused key, takes its tone's ink.
+export function Meta<M>(
+	h: Html.H<M>,
+	text: string,
+	runs: Option.Option<Runs> = Option.none(),
+	options: {readonly tone?: Tone | undefined} = {}
+) {
 	return h.span
 		.class('ui-meta')
-		.attr('title', text)
+		.attrs({'data-tone': options.tone, title: text})
 		.children(Option.match(runs, {onNone: () => text, onSome: found => Matched(h, found)}))
 }
 

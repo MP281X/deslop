@@ -9,12 +9,11 @@ import {GatewayReadFailure, readValue} from '#reads'
 import {AiKeyEntry, AiKeySecret, AiProvider, AiSetKey, PROVIDERS, fixedKeyRows, keyProvider} from './contract.ts'
 import type {FixedKeyRow} from './contract.ts'
 
-// A key's state in one word on every surface: why the provider refused it, else whether it is saved.
-export function keyStatus(key: {readonly problem: Option.Option<string>; readonly saved: boolean}) {
+// A key's line on every surface, its state first: Refused with the provider's status, Saved, or Not set, then the masked key when there is one.
+export function keyLine(key: FixedKeyRow) {
 	return Option.match(key.problem, {
-		onNone: () =>
-			key.saved ? ({label: 'Saved', tone: 'healthy'} as const) : ({label: 'Not set', tone: 'inactive'} as const),
-		onSome: label => ({label, tone: 'error'}) as const
+		onNone: () => ({line: key.saved ? `Saved · ${key.masked}` : 'Not set', refused: false}),
+		onSome: problem => ({line: `${problem} · ${key.masked}`, refused: true})
 	})
 }
 
