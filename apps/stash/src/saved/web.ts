@@ -254,14 +254,15 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 				content: () => [
 					problem(h, screen, note),
 					Block(h, {key: `story:${note.id}`}).children(
-						found.summaryOnly && BlockLabel(h, {label: OFFLINE_SUMMARY}),
 						Prose(h).children(
 							ProseText(h, 'title').key('title').children(note.title),
 							image(h, screen, note, note.title),
 							String.isNonEmpty(found.gist) && ProseText(h, 'paragraph').key('gist').children(found.gist),
 							String.isNonEmpty(found.gist) && Array.isReadonlyArrayNonEmpty(body) && ProseRule(h).key('gist-rule'),
 							body
-						)
+						),
+						// Under the gist, as on the iPhone: it lands once the text is known not to come, so nothing above it moves.
+						found.summaryOnly && BlockLabel(h, {label: OFFLINE_SUMMARY})
 					),
 					tagRows(h, screen, found.tags)
 				],

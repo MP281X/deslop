@@ -27,7 +27,7 @@ import type {Itinerary, Leg, LegState} from '#itinerary/screen.ts'
 
 // A leg's row, by train, plane or bus alike: its stations and line, then its departure and where its travellers sit, both always shown.
 const COLUMNS = {
-	leg: {label: 'Leg', width: 'minmax(0, 1fr)'},
+	leg: {label: 'Train', width: 'minmax(0, 1fr)'},
 	places: {end: true, label: 'Seat', width: 'minmax(72px, max-content)'},
 	time: {end: true, label: 'Departs', width: '72px'}
 } satisfies Record<string, ColumnOptions>
@@ -262,7 +262,7 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 	const days = shownDays(flights, screen.section, screen.query)
 	if (Array.isReadonlyArrayEmpty(days)) {
 		return searching
-			? Empty(h, {symbol: STATE_SYMBOLS.search, title: noneFor('legs', String.trim(screen.query))})
+			? Empty(h, {symbol: STATE_SYMBOLS.search, title: noneFor('trains', String.trim(screen.query))})
 			: noTrips(h, flights, screen.section)
 	}
 	return legsTable(h, days, {...opening, key: searching ? 'found' : screen.section})
