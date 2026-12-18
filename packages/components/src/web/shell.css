@@ -265,11 +265,6 @@
 	min-width: var(--control);
 }
 
-/* With its words, the notice keeps one width whatever they say, its words from its start, so a notice that changes, such as Reconnecting… after Last read, moves nothing beside it; they give way as before. */
-.ui-head-notice[data-words] {
-	flex-basis: 200px;
-}
-
 .ui-head-notice > button {
 	display: flex;
 	align-items: center;

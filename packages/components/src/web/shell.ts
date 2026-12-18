@@ -344,7 +344,6 @@ function head<M>(
 			h.span
 				.key('notice')
 				.class('ui-head-notice')
-				.attr('data-words', place.name === 'list' ? '' : undefined)
 				.children(
 					h.button
 						.attrs({
