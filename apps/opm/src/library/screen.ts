@@ -60,7 +60,7 @@ export const NO_CHAPTERS = noneYetOf('chapters')
 // What the search field says it finds, on the web's bar and the iPhone's.
 export const SEARCH_CHAPTERS = 'Search chapters'
 export function loadingChapter(number: number) {
-	return `Loading chapter ${number}`
+	return `Loading ${chapterTitle(number)}`
 }
 export function unloaded(title: string) {
 	return `Couldn’t load ${title}`
@@ -191,40 +191,34 @@ export function matchingChapters(rows: readonly ChapterRow[], query: string) {
 	)
 }
 
-// Newest first across both series, by the day each came out; a series' own chapters keep their order on the same day.
-const byPosted = Order.make<ChapterRow>((self, that) =>
-	Order.flip(Order.Number)(
-		Option.match(self.posted, {onNone: Function.constant(0), onSome: DateTime.toEpochMillis}),
-		Option.match(that.posted, {onNone: Function.constant(0), onSome: DateTime.toEpochMillis})
-	)
-)
+// When each chapter came out, for ordering newest first: an undated one, such as an archive chapter, sits with the dated chapter before it in its series, so it never sinks below the other series.
+function postedTimes(rows: readonly ChapterRow[]) {
+	const [, oldestFirst] = Array.mapAccum(Array.reverse(rows), 0, (last, row) => {
+		const at = Option.match(row.posted, {onNone: Function.constant(last), onSome: DateTime.toEpochMillis})
+		return Tuple.make(at, {at, row})
+	})
+	return Array.reverse(oldestFirst)
+}
 
-// The rows a section lists, newest first: both series together on the home.
+// The rows a section lists, newest first: both series together on the home, by the day each came out; a series' own chapters keep their order on the same day.
 export function sectionRows(shelves: Record<Series, readonly ChapterRow[]>, section: SectionId) {
 	if (section !== 'chapters') return shelves[section]
-	return Array.sort([...shelves.manga, ...shelves.webcomic], byPosted)
-}
-
-// The words the pinned row leads with: where reading stands, the next new chapter, or the newest.
-export const PICK_UP = {continue: 'Continue', newest: 'Newest', next: 'Up next'} as const
-
-// The chapter to pick up: the newest one part read, else the oldest new one, else the newest.
-export function resumeOf(rows: readonly ChapterRow[]) {
 	return pipe(
-		Array.findFirst(rows, row => row.state === 'reading'),
-		Option.map(row => ({lead: PICK_UP.continue, row})),
-		Option.orElse(() =>
-			pipe(
-				rows,
-				Array.findLast(Struct.get('fresh')),
-				Option.map(row => ({lead: PICK_UP.next, row}))
-			)
-		),
-		Option.orElse(() => Option.map(Array.head(rows), row => ({lead: PICK_UP.newest, row})))
+		[...postedTimes(shelves.manga), ...postedTimes(shelves.webcomic)],
+		Array.sortWith(Struct.get('at'), Order.flip(Order.Number)),
+		Array.map(Struct.get('row'))
 	)
 }
 
-// A section's list: the chapter to pick up pinned on top, always in its place while there is any chapter, then what is new, then the rest; each chapter once. A search lists what it matches across both series instead.
+// The word the pinned row leads with.
+export const CONTINUE = 'Continue'
+
+// The chapter to pick up: the newest one part read. None while nothing is part read, as what is new already leads.
+export function resumeOf(rows: readonly ChapterRow[]) {
+	return Array.findFirst(rows, row => row.state === 'reading')
+}
+
+// A section's list: the chapter part read pinned on top, then what is new, then the rest; each chapter once. A search lists what it matches across both series instead.
 export function shelfOf(shelves: Record<Series, readonly ChapterRow[]>, section: SectionId, query: string) {
 	if (String.isNonEmpty(String.trim(query))) {
 		return {
@@ -238,7 +232,7 @@ export function shelfOf(shelves: Record<Series, readonly ChapterRow[]>, section:
 	const pinned = resumeOf(rows)
 	const [fresh, earlier] = pipe(
 		rows,
-		Array.filter(row => !Option.exists(pinned, found => found.row === row)),
+		Array.filter(row => !Option.exists(pinned, found => found === row)),
 		Array.partition(Filter.fromPredicate(Struct.get('fresh')))
 	)
 	return {earlier, found: Option.none<readonly ChapterRow[]>(), fresh, pinned}

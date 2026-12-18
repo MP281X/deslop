@@ -24,6 +24,7 @@ import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Strip, Turn} from '@d
 
 import type {OpmScreen} from '#app'
 
+import {chapterTitle} from '#chapters/contract.ts'
 import {pageAspect, pageImage} from '#downloads/screen.ts'
 import {SECTIONS, loadingChapter, sectionPath, unloaded} from '#library/screen.ts'
 import {imaged, readerSized, Message} from '#navigation/screen.ts'
@@ -130,19 +131,25 @@ function chrome(reader: Element, options: {readonly tapped: boolean}) {
 	)
 }
 
-// On the reader: the chapter, its page and Back show over the pages as the chapter opens and on a tap in the middle of the page; a newer reveal restarts the two seconds.
-const ReaderChrome = Mount.makeStream('Opm/ReaderChrome', {}, (node: unknown) => {
-	if (!(node instanceof HTMLElement)) return Stream.empty
-	const taps = Stream.filter(
-		Stream.fromEventListener<MouseEvent>(node, 'click'),
-		event => thirdOf(node, event) === 'middle'
-	)
-	return pipe(
-		Stream.concat(Stream.make(false), Stream.as(taps, true)),
-		Stream.switchMap(tapped => Stream.fromEffect(chrome(node, {tapped}))),
-		Stream.drain
-	)
-})
+// On the reader: the chapter, its page and Back show over the pages as each chapter opens, also when reading flows on into the next, and on a tap in the middle of the page; a newer reveal restarts the two seconds.
+const ReaderChrome = Mount.makeStream(
+	'Opm/ReaderChrome',
+	{args: {chapter: Schema.String}},
+	(node: unknown, _args, chapters) => {
+		if (!(node instanceof HTMLElement)) return Stream.empty
+		const taps = Stream.filter(
+			Stream.fromEventListener<MouseEvent>(node, 'click'),
+			event => thirdOf(node, event) === 'middle'
+		)
+		return pipe(
+			chapters,
+			Stream.as(false),
+			Stream.merge(Stream.as(taps, true)),
+			Stream.switchMap(tapped => Stream.fromEffect(chrome(node, {tapped}))),
+			Stream.drain
+		)
+	}
+)
 
 // Only keys and taps request smooth scrolling. Catching up with a settled swipe never moves the strip.
 function navigation(node: HTMLElement, slot: Element, options: {readonly place: boolean}) {
@@ -319,7 +326,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 							PageStatus(h, {
 								symbol: screen.edge.failed ? 'exclamationmark.triangle' : undefined,
 								text: screen.edge.failed
-									? unloaded(`Chapter ${screen.edge.number}`)
+									? unloaded(chapterTitle(screen.edge.number))
 									: loadingChapter(screen.edge.number),
 								tone: screen.edge.failed ? 'error' : undefined
 							})
@@ -347,5 +354,5 @@ export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNu
 		),
 		page: strip(h, screen, reader),
 		title: reader.title
-	}).onMount(ReaderChrome({}))
+	}).onMount(ReaderChrome({chapter: reader.title}))
 }

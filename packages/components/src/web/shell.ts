@@ -432,6 +432,8 @@ export function Shell<M>(
 		// Kept mounted while something covers it, such as the list under a reader, so Back restores its scroll.
 		readonly hidden?: boolean | undefined
 		readonly list: PaneOptions<M>
+		// What the list shows, such as its section: a fold or a cover keeps the list's scroll offset, and a different one starts at the top.
+		readonly listKey?: string | undefined
 		// The app's name in its bar, such as Deploy.
 		readonly name: string
 		readonly notice?: string | undefined
@@ -481,7 +483,7 @@ export function Shell<M>(
 				),
 			column(h, options.list, {
 				back: Option.none(),
-				contentKey: 'content',
+				contentKey: `content:${options.listKey ?? ''}`,
 				name: 'list',
 				notice: options.notice,
 				retry: options.retry

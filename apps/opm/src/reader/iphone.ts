@@ -11,6 +11,7 @@ import type {OpmScreen} from '#app'
 
 import {LOADING_PAGE, PAGE_WORDS} from './screen.ts'
 
+import {chapterTitle} from '#chapters/contract.ts'
 import {SECTIONS, loadingChapter, unloaded} from '#library/screen.ts'
 
 const FILL = Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)})
@@ -111,7 +112,7 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 						edge.failed
 							? unavailable<never>(system, {
 									symbol: 'exclamationmark.triangle',
-									title: unloaded(`Chapter ${edge.number}`)
+									title: unloaded(chapterTitle(edge.number))
 								})
 							: waiting(loadingChapter(edge.number))
 					)

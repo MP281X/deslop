@@ -43,6 +43,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
   @State private var chrome = false
   @State private var hiding: Task<Void, Never>?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
   init(props: ChapterPagerProps) {
     self.props = props
@@ -135,10 +136,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
         .contentMargins(.all, 0, for: .scrollContent)
         .frame(width: size.width, height: size.height)
         .clipped()
-        .onAppear {
-          place(proxy, force: true)
-          showChrome()
-        }
+        .onAppear { place(proxy, force: true) }
         .id(frame.size)
         .id(activation)
         // The system can suspend a slot while it is measuring or decoding.
@@ -197,6 +195,8 @@ struct ChapterPagerView: ExpoSwiftUI.View {
       }
     }
     .accessibilityAction(named: "Show chapter and page") { showChrome() }
+    // Each chapter shows the bar as it opens, also when reading flows on into the next one; a fold or a return to the app keeps the chapter, so the bar stays as it was.
+    .onChange(of: props.title, initial: true) { showChrome() }
   }
 
   // Back, the chapter and where the reader stands in it, on the system's glass over the top of the pages.
@@ -233,6 +233,8 @@ struct ChapterPagerView: ExpoSwiftUI.View {
   private func showChrome() {
     hiding?.cancel()
     withAnimation(reduceMotion ? nil : .snappy) { chrome = true }
+    // With VoiceOver the bar stays until the middle is tapped again, so its Back is never pulled from under the reader's focus.
+    guard !voiceOver else { return }
     hiding = Task { @MainActor in
       try? await Task.sleep(for: .seconds(2))
       guard !Task.isCancelled else { return }
@@ -244,7 +246,6 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     hiding?.cancel()
     withAnimation(reduceMotion ? nil : .snappy) { chrome = false }
   }
-
 
   // Pinch around the fingers and keep the page inside the current slot.
   private func translation(in size: CGSize, scale: CGFloat, anchor: UnitPoint, drag: CGSize) -> CGSize {

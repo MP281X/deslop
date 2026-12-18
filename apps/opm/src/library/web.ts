@@ -12,7 +12,7 @@ import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {OpmScreen} from '#app'
 
-import {NO_CHAPTERS, SEARCH_CHAPTERS, SECTIONS, SERIES_GLYPHS, chapterPath, newCount} from './screen.ts'
+import {CONTINUE, NO_CHAPTERS, SEARCH_CHAPTERS, SECTIONS, SERIES_GLYPHS, chapterPath, newCount} from './screen.ts'
 import type {ChapterRow, SectionId} from './screen.ts'
 
 // One column: a chapter's cover, its title and its line, the state word leading it. Narrow, the line moves under the title, so no answer is cut.
@@ -95,7 +95,7 @@ export function chapterList(h: WebHost, screen: OpmScreen) {
 				key: screen.section,
 				label: sectionOf(SECTIONS, screen.section).label,
 				rows: Option.getOrUndefined(
-					Option.map(shelf.pinned, pinned => chapterRow(h, screen, pinned.row, Option.some(pinned.lead)))
+					Option.map(shelf.pinned, pinned => chapterRow(h, screen, pinned, Option.some(CONTINUE)))
 				)
 			})
 		},
@@ -153,7 +153,7 @@ export function latestTable(
 					)
 				),
 				title: shelf.label,
-				trailing: newCount(shelf.newer)
+				trailing: shelf.newer > 0 ? newCount(shelf.newer) : undefined
 			})
 		),
 		headless: true,

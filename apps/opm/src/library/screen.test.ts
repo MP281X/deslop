@@ -4,7 +4,7 @@ import {Array, DateTime, HashMap, Option, Struct, Tuple} from 'effect'
 
 import {ProgressPoint, ChapterEntry, ChapterNumber, Position, keyOf} from '#chapters/contract.ts'
 import type {Series} from '#chapters/contract.ts'
-import {PICK_UP, indexLibrary, libraryRows, matchingChapters, resumeOf, sectionRows, shelfOf} from '#library/screen.ts'
+import {indexLibrary, libraryRows, matchingChapters, resumeOf, sectionRows, shelfOf} from '#library/screen.ts'
 
 const DAY = 86_400_000
 
@@ -128,20 +128,46 @@ it('pins the chapter to pick up, then lists what is new, then the rest, each cha
 	])
 	const shelf = shelfOf(shelves, 'chapters', '')
 	assert.deepStrictEqual(
-		Option.map(shelf.pinned, pinned => [pinned.lead, pinned.row.data.id]),
-		Option.some([PICK_UP.continue, 'manga:244'])
+		Option.map(shelf.pinned, row => row.data.id),
+		Option.some('manga:244')
 	)
 	assert.deepStrictEqual(idsOf(shelf.fresh), ['manga:245', 'webcomic:160'])
 	assert.deepStrictEqual(idsOf(shelf.earlier), ['webcomic:159', 'manga:243'])
 	assert.deepStrictEqual(shelf.found, Option.none())
-	// A series alone pins its own chapter to pick up: here its oldest new one.
+	// Nothing part read in a series pins nothing: what is new leads.
 	const webcomic = shelfOf(shelves, 'webcomic', '')
-	assert.deepStrictEqual(
-		Option.map(webcomic.pinned, pinned => [pinned.lead, pinned.row.data.id]),
-		Option.some([PICK_UP.next, 'webcomic:160'])
-	)
-	assert.deepStrictEqual(idsOf(webcomic.fresh), [])
+	assert.deepStrictEqual(webcomic.pinned, Option.none())
+	assert.deepStrictEqual(idsOf(webcomic.fresh), ['webcomic:160'])
 	assert.deepStrictEqual(idsOf(webcomic.earlier), ['webcomic:159'])
+})
+
+it('keeps an undated chapter beside the dated chapter before it in its series, never below the other series', () => {
+	const undated = indexLibrary([
+		...Array.map([3, 2, 1], number =>
+			ChapterEntry.make({
+				cover: Option.none<string>(),
+				number: ChapterNumber.make(number),
+				pageCount: 4,
+				postedAt: number === 2 ? Option.some(DateTime.makeUnsafe(20 * DAY)) : Option.none<DateTime.Utc>(),
+				series: 'webcomic' as const,
+				title: ''
+			})
+		),
+		ChapterEntry.make({
+			cover: Option.none<string>(),
+			number: ChapterNumber.make(9),
+			pageCount: 4,
+			postedAt: Option.some(DateTime.makeUnsafe(10 * DAY)),
+			series: 'manga' as const,
+			title: ''
+		})
+	])
+	const at = DateTime.makeUnsafe(30 * DAY)
+	const rows = sectionRows(
+		{manga: libraryRows(undated, 'manga', at, saved([])), webcomic: libraryRows(undated, 'webcomic', at, saved([]))},
+		'chapters'
+	)
+	assert.deepStrictEqual(idsOf(rows), ['webcomic:3', 'webcomic:2', 'manga:9', 'webcomic:1'])
 })
 
 it('lists what a search finds across both series in place of the pinned row and the groups', () => {
@@ -164,10 +190,10 @@ it('finds chapters by number, written alone or as the title, and lists every cha
 })
 
 function numberOf(rows: ReturnType<typeof libraryRows>) {
-	return Option.map(resumeOf(rows), pinned => pinned.row.number)
+	return Option.map(resumeOf(rows), Struct.get('number'))
 }
 
-it('picks up the newest chapter part read, else the one after the newest opened, else the newest', () => {
+it('picks up the newest chapter part read, and nothing once every opened chapter is finished', () => {
 	const at = DateTime.makeUnsafe(4)
 	const reading = libraryRows(
 		library,
@@ -180,9 +206,7 @@ it('picks up the newest chapter part read, else the one after the newest opened,
 	)
 	assert.deepStrictEqual(numberOf(reading), Option.some('243'))
 	const finished = libraryRows(library, 'manga', at, saved([{done: true, number: 243, page: 9}]))
-	assert.deepStrictEqual(numberOf(finished), Option.some('244'))
-	const caughtUp = libraryRows(library, 'manga', at, saved([{done: true, number: 245, page: 9}]))
-	assert.deepStrictEqual(numberOf(caughtUp), Option.some('245'))
+	assert.deepStrictEqual(numberOf(finished), Option.none())
 	assert.deepStrictEqual(numberOf([]), Option.none())
 })
 

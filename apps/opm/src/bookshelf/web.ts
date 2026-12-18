@@ -43,6 +43,8 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 						subtitle: screen.headLine,
 						title: sectionOf(SECTIONS, screen.section).label
 					},
+					// Each section starts at its top; Back from the reader keeps the section, so its place.
+					listKey: screen.section,
 					name: 'OPM',
 					notice: screen.notice,
 					retry: screen.retry,

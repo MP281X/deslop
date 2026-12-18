@@ -13,7 +13,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
-import {NO_CHAPTERS, SECTIONS, SERIES_GLYPHS, newOf} from './screen.ts'
+import {CONTINUE, NO_CHAPTERS, SECTIONS, SERIES_GLYPHS, newOf} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 // A chapter's cover in its row, large enough to tell chapters apart at a glance.
@@ -70,15 +70,15 @@ function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow, lead =
 	})
 }
 
-// The covered list can only be seen during the edge swipe, and rebuilding the entire archive on every decoded page blocks the reader. It keeps the rows down to a screen past the chapter open, so the list's scroll position survives until the reader closes.
-function coveredRows(screen: OpmScreen, rows: readonly ChapterRow[]) {
+// The covered list can only be seen during the edge swipe, and rebuilding the entire archive on every decoded page blocks the reader. It keeps the rows down to a screen past where the open chapter sits in the section's order, counted across the pinned row and the groups, so the list keeps its height, and so its scroll position, until the reader closes, even once the chapter moves up to be continued.
+function coveredLength(screen: OpmScreen, rows: readonly ChapterRow[]) {
 	const open = screen.reader?.id
-	if (Predicate.isUndefined(open)) return rows
+	if (Predicate.isUndefined(open)) return rows.length
 	return pipe(
 		rows,
 		Array.findFirstIndex(chapter => chapter.data.id === open),
 		Option.getOrElse(Function.constant(0)),
-		at => Array.take(rows, at + 20)
+		at => at + 20
 	)
 }
 
@@ -96,11 +96,6 @@ export function chapterSections(screen: OpmScreen) {
 	})
 }
 
-// A group's rows, kept to a screen past the chapter open while the reader covers them.
-function shownRows(screen: OpmScreen, theme: Theme, chapters: readonly ChapterRow[]) {
-	return Array.map(coveredRows(screen, chapters), chapter => chapterRow(screen, theme, chapter))
-}
-
 // The section's chapters as one plain list: the chapter to pick up pinned on top, then what is new under its count, then the rest; the bar's search lists what it found across both series instead.
 export function chapterList(screen: OpmScreen, theme: Theme) {
 	const shelf = screen.shelf
@@ -108,20 +103,31 @@ export function chapterList(screen: OpmScreen, theme: Theme) {
 	return Option.match(shelf.found, {
 		onNone: () => {
 			if (screen.chapters.empty) return unavailable<never>(system, {symbol, title: NO_CHAPTERS})
+			const pinned = Option.toArray(shelf.pinned)
+			const shown = coveredLength(screen, screen.chapters.rows) - pinned.length
+			const fresh = Array.take(shelf.fresh, shown)
+			const earlier = Array.take(shelf.earlier, shown - fresh.length)
 			return list<never>(system, {
 				key: `chapters:${screen.section}`,
 				rows: [
-					...Option.toArray(
-						Option.map(shelf.pinned, pinned =>
-							section<never>(system, 'pinned', '', chapterRow(screen, theme, pinned.row, Option.some(pinned.lead)))
-						)
+					...Array.map(pinned, chapter =>
+						section<never>(system, 'pinned', '', chapterRow(screen, theme, chapter, Option.some(CONTINUE)))
 					),
-					Array.isReadonlyArrayNonEmpty(shelf.fresh) &&
-						section<never>(system, 'new', STATUS.new, shownRows(screen, theme, shelf.fresh), {
-							count: shelf.fresh.length
-						}),
-					Array.isReadonlyArrayNonEmpty(shelf.earlier) &&
-						section<never>(system, 'earlier', 'Earlier', shownRows(screen, theme, shelf.earlier))
+					Array.isReadonlyArrayNonEmpty(fresh) &&
+						section<never>(
+							system,
+							'new',
+							STATUS.new,
+							Array.map(fresh, chapter => chapterRow(screen, theme, chapter)),
+							{count: shelf.fresh.length}
+						),
+					Array.isReadonlyArrayNonEmpty(earlier) &&
+						section<never>(
+							system,
+							'earlier',
+							'Earlier',
+							Array.map(earlier, chapter => chapterRow(screen, theme, chapter))
+						)
 				],
 				selection: {id: Option.none(), select: screen.chapterChosen}
 			})
@@ -132,7 +138,11 @@ export function chapterList(screen: OpmScreen, theme: Theme) {
 			}
 			return list<never>(system, {
 				key: 'chapters:found',
-				rows: Array.map(found, chapter => chapterRow(screen, theme, chapter)),
+				rows: pipe(
+					found,
+					Array.take(coveredLength(screen, found)),
+					Array.map(chapter => chapterRow(screen, theme, chapter))
+				),
 				selection: {id: Option.none(), select: screen.chapterChosen}
 			})
 		}
