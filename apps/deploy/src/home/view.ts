@@ -112,9 +112,10 @@ function usage(
 				)
 			)
 		}),
+		// Nothing while its first reading is on its way, so the figure arrives without pushing its column; a dash once there is none.
 		Text(h, {
 			text: Option.match(latestOf(options.points), {
-				onNone: Function.constant('—'),
+				onNone: Function.constant(options.pending ? '' : '—'),
 				onSome: value => (options.metric === 'cpu' ? percentOf(value) : bytesLabel(value))
 			})
 		})

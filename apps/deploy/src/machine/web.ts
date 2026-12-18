@@ -109,12 +109,14 @@ export function resourceBands(
 		capacityBands(board, machine, id),
 		band => Predicate.isUndefined(options.only) || band.metric === options.only
 	)
-	if (!hasReadings(bands)) return [Notice(h, {text: noReadings(board.range)})]
+	// While the range is on its way each block stands in its place, so the readings land without moving what is under them.
+	if (!hasReadings(bands) && !board.pending) return [Notice(h, {text: noReadings(board.range)})]
 	const ticks = capacityAxis(board)
 	return Array.map(bands, band => {
 		const best = peakSlot(band.points, band.capacity)
 		const percent = band.metric === 'cpu'
-		const quiet = Array.some(band.points, Option.isSome) ? 'idle' : 'not read'
+		const idle = Array.some(band.points, Option.isSome) ? 'idle' : 'not read'
+		const quiet = board.pending ? 'reading' : idle
 		return Block(h, {key: band.metric, label: `${band.note} · ${rangeLabel(board.range)}`}).children(
 			BlockLabel(h, {label: `${band.note} · ${rangeLabel(board.range)}`}),
 			Readout(h, {
@@ -154,10 +156,10 @@ export function usageBlocks(
 	const board = Option.getOrUndefined(directory.board)
 	const machine = Option.getOrUndefined(screen.machine)
 	if (!app.charted) return []
-	if (Predicate.isUndefined(board) || Predicate.isUndefined(machine)) {
-		return [Notice(h, {text: screen.history === 'pending' ? 'Reading history…' : HISTORY_UNAVAILABLE}).key('usage')]
+	if (Predicate.isNotUndefined(machine) && (Predicate.isNotUndefined(board) || screen.history === 'pending')) {
+		return resourceBands(h, board ?? screen.processBoard, machine, Option.some(itemOwner(app.item)))
 	}
-	return resourceBands(h, board, machine, Option.some(itemOwner(app.item)))
+	return [Notice(h, {text: screen.history === 'pending' ? 'Reading history…' : HISTORY_UNAVAILABLE}).key('usage')]
 }
 
 // A row of the home: its mark, its name opening its detail, and its line, the state word first when it needs a look.

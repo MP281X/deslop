@@ -188,8 +188,8 @@ export type DayRows = {
 	readonly title: string
 }
 
-// The days' trains, each day under its title with how long it takes; a train opens its day.
-export function trainsTable(h: WebHost, days: readonly DayRows[], opening: RowOpeningOptions & {readonly key: string}) {
+// The days' legs, each day under its title with how long it takes; a leg opens its day.
+export function legsTable(h: WebHost, days: readonly DayRows[], opening: RowOpeningOptions & {readonly key: string}) {
 	return Table(h, {
 		columns: [COLUMNS.leg, COLUMNS.time, COLUMNS.places],
 		groups: Array.map(days, day =>
@@ -235,7 +235,7 @@ export function upcomingPage(
 				})
 			)
 		),
-		Array.isReadonlyArrayNonEmpty(later) && trainsTable(h, later, {...opening, key: 'later'})
+		Array.isReadonlyArrayNonEmpty(later) && legsTable(h, later, {...opening, key: 'later'})
 	]
 }
 
@@ -265,5 +265,5 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 			? Empty(h, {symbol: 'magnifyingglass', title: noneFor('trains', String.trim(screen.query))})
 			: noTrips(h, flights, screen.section)
 	}
-	return trainsTable(h, days, {...opening, key: searching ? 'found' : screen.section})
+	return legsTable(h, days, {...opening, key: searching ? 'found' : screen.section})
 }
