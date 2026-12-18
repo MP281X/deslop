@@ -87,7 +87,7 @@
 }
 
 /* A figure with words after it keeps a figure's width of eight characters, such as `512.0 MB`, so a reading that changes never moves its words along. */
-.ui-readout > b:has(+ .ui-meta) {
+.ui-readout[data-context] > b {
 	min-inline-size: 8ch;
 }
 

@@ -78,10 +78,12 @@
 	flex: 1 0 0;
 }
 
+/* Its scrollbar's room is kept while the rows fit, so rows that come to overflow it, such as an app's routes opening, never narrow and re-wrap every row above. */
 .ui-pane-body {
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
+	scrollbar-gutter: stable;
 	overscroll-behavior-y: contain;
 }
 
@@ -264,7 +266,7 @@
 }
 
 /* With its words, the notice keeps one width whatever they say, its words from its start, so a notice that changes, such as Reconnecting… after Last read, moves nothing beside it; they give way as before. */
-.ui-head-notice:has(> button > span) {
+.ui-head-notice[data-words] {
 	flex-basis: 200px;
 }
 

@@ -95,6 +95,7 @@ export function Readout<M>(
 ) {
 	return h.p
 		.class('ui-readout')
+		.attr('data-context', Predicate.isNotUndefined(options.context) ? '' : undefined)
 		.children(
 			h.b.children(options.value, Predicate.isNotUndefined(options.unit) && h.i.children(options.unit)),
 			Predicate.isNotUndefined(options.context) && h.span.class('ui-meta').children(options.context)
