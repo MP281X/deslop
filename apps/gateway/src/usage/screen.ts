@@ -7,6 +7,7 @@ import {
 	Number,
 	Option,
 	Order,
+	Predicate,
 	Record,
 	Schema,
 	String,
@@ -41,7 +42,7 @@ export const usageFields = {lookClosed: Schema.Boolean, usage: UsageRead}
 export const usageMessages = {
 	PickRange: {range: SpendRange},
 	ToggleLook: {},
-	Usage: {result: UsageRead, viewer: UserId}
+	Usage: {range: SpendRange, result: UsageRead, viewer: UserId}
 }
 
 // What the spend says, on the web, the iPhone and the MCP view.
@@ -154,8 +155,8 @@ export function appTitle(app: string) {
 	return pipe(String.split(app, '-'), Array.map(String.capitalize), Array.join(' '))
 }
 
-// What the spend shows over its span: every call's, its chart slot by slot, oldest first, with its costliest slot, then each app's, each model's and, for an admin, each person's, a person by the name `personName` gives their id. A slot with no calls spent nothing; one person's calls need no line of their own.
-export function usageOf(window: AiUsageWindow, range: SpendRange, personName: (owner: UserId) => string) {
+// What the spend shows over its span: every call's, its chart slot by slot, oldest first, with its costliest slot, then each app's, each model's and, for an admin, each person's by their account. A slot with no calls spent nothing; one person's calls need no line of their own.
+function figuresOf(window: AiUsageWindow, range: SpendRange) {
 	const total = useOf(window.report.series)
 	const size = Number.max(1, Duration.toMillis(window.range.size))
 	const from = DateTime.toEpochMillis(window.range.from)
@@ -168,12 +169,7 @@ export function usageOf(window: AiUsageWindow, range: SpendRange, personName: (o
 		Number.max(1),
 		Array.makeBy(index => Number.sumAll(Array.map(bySlot[String.String(index)] ?? [], Struct.get('costUsd'))))
 	)
-	const people = linesBy(
-		window.report.series,
-		total.cost,
-		bucket => Option.some(bucket.owner),
-		id => personName(UserId.make(id))
-	)
+	const people = linesBy(window.report.series, total.cost, bucket => Option.some(bucket.owner), Function.identity)
 	return {
 		apps: linesBy(window.report.series, total.cost, Struct.get('app'), appTitle),
 		empty: Array.isReadonlyArrayEmpty(window.report.series),
@@ -204,6 +200,20 @@ export function usageOf(window: AiUsageWindow, range: SpendRange, personName: (o
 		points,
 		total: lineOf('total', USAGE_WORDS.total, total, total.cost)
 	}
+}
+
+// A page update that leaves the spend's read and span alone, such as answering a request, reuses its figures.
+const figures = new WeakMap<
+	AiUsageWindow,
+	{readonly figures: ReturnType<typeof figuresOf>; readonly range: SpendRange}
+>()
+
+// The spend over its span, each person's line by the name `personName` gives their account.
+export function usageOf(window: AiUsageWindow, range: SpendRange, personName: (owner: UserId) => string) {
+	const cached = figures.get(window)
+	const found = Predicate.isNotUndefined(cached) && cached.range === range ? cached.figures : figuresOf(window, range)
+	if (found !== cached?.figures) figures.set(window, {figures: found, range})
+	return {...found, people: Array.map(found.people, line => ({...line, name: personName(UserId.make(line.id))}))}
 }
 
 export type Usage = ReturnType<typeof usageOf>

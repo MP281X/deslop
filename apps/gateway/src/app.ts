@@ -38,8 +38,7 @@ import {
 	StartSignIn,
 	isHome,
 	navigation,
-	rangeOf,
-	readValue
+	rangeOf
 } from './reads.ts'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
@@ -86,6 +85,8 @@ import {
 	Answer,
 	Asking,
 	answeredRows,
+	frameOf,
+	peopleRows,
 	personNames,
 	shownAnswers,
 	peopleGroups,
@@ -129,6 +130,7 @@ const Screen = Component.define({
 		answered: [],
 		asking: Option.none(),
 		...resetSessions,
+		frame: [],
 		keyBusy: false,
 		keyDraft: Option.none(),
 		keyError: Option.none(),
@@ -157,7 +159,8 @@ const Screen = Component.define({
 		)
 		const ending = endingOf(model.ending, model.sessions, p.props.now)
 		const admin = {admin: isAdmin}
-		const activeSection = sectionOfRoute(model.route, admin)
+		// Until the account answers, the page is the one the route names, so People never opens as the spend first.
+		const activeSection = sectionOfRoute(model.route, {admin: isAdmin || Option.isNone(viewer)})
 		const range = rangeOf(model.route)
 		const keyRows = keysOf(model.keys)
 		const answered = {
@@ -269,7 +272,11 @@ const Screen = Component.define({
 					...listedWith(
 						answeredRows(
 							peopleOf(model.people, p.props.now, Option.some(member.id)),
-							shownAnswers(model.answered, model.admission)
+							shownAnswers(model.answered, model.admission),
+							peopleRows(
+								Array.filter(model.frame, person => person.id !== member.id),
+								p.props.now
+							)
 						)
 					),
 					ask: Option.map(answeringAdmin(model), () => ask),
@@ -327,7 +334,7 @@ const Screen = Component.define({
 						Subscription.make('usage', `${found.id} ${rangeOf($.model.route)}`, () =>
 							observeRead(
 								GatewayReads.useSync(reads => reads.usage(rangeOf($.model.route))(found.id)),
-								result => Message.Usage({result, viewer: found.id})
+								result => Message.Usage({range: rangeOf($.model.route), result, viewer: found.id})
 							)
 						)
 					),
@@ -382,6 +389,7 @@ const Screen = Component.define({
 				answered: [],
 				asking: Option.none(),
 				...resetSessions,
+				frame: [],
 				keyBusy: false,
 				keyDraft: Option.none(),
 				keyError: Option.none(),
@@ -410,11 +418,7 @@ const Screen = Component.define({
 				admission: Option.none(),
 				answered: Array.appendAll(
 					$.model.answered,
-					pipe(
-						Option.toArray($.model.admission),
-						Array.map(found => AdmissionTarget.make({act: found.act, id: found.id})),
-						Array.filter(target => !Option.exists(readValue($.model.people), people => Admission.shown(target, people)))
-					)
+					Array.map(Option.toArray($.model.admission), found => AdmissionTarget.make({act: found.act, id: found.id}))
 				),
 				writes
 			})
@@ -427,9 +431,10 @@ const Screen = Component.define({
 					if (found.answer.act === 'remove') {
 						return $.evolve({asking: Option.some(Asking.make({act: 'remove', id: found.answer.id}))})
 					}
-					// The row stays where it is, saying its answer, until the read moves it.
+					// The row stays where it is, saying its answer, until the page is left.
 					return $.evolve({
-						admission: Option.some(Admission.sent(AdmissionTarget.make({act: found.answer.act, id: found.answer.id})))
+						admission: Option.some(Admission.sent(AdmissionTarget.make({act: found.answer.act, id: found.answer.id}))),
+						frame: frameOf($.model)
 					}).run(actOn(found.admin.id, found.answer))
 				}
 			}),
@@ -444,7 +449,8 @@ const Screen = Component.define({
 				onSome: found =>
 					$.evolve({
 						admission: Option.some(Admission.sent(AdmissionTarget.make({act: found.target.act, id: found.target.id}))),
-						asking: Option.none()
+						asking: Option.none(),
+						frame: frameOf($.model)
 					}).run(
 						actOn(found.admin.id, found.target),
 						...shutFold($.model.route, Fold.cases.Person.make({id: found.target.id}), {admin: true})
@@ -547,11 +553,6 @@ const Screen = Component.define({
 		People: ($, message) => {
 			if (!Option.exists(adminOf($.model.account), found => found.id === message.viewer)) return $.model
 			return $.evolve({
-				// An accepted answer leaves once the read shows it.
-				answered: Array.filter(
-					$.model.answered,
-					found => !Option.exists(readValue(message.result), people => Admission.shown(found, people))
-				),
 				asking: Option.filter(target =>
 					Option.isSome(
 						questionOf(message.result, Option.some(target), shownAnswers($.model.answered, $.model.admission))
@@ -589,6 +590,8 @@ const Screen = Component.define({
 				isHome($.model.route) !== isHome(message.route)
 			const next = $.evolve({
 				admission: moved ? Option.filter($.model.admission, Struct.get('pending')) : $.model.admission,
+				// Answered rows keep their places only on the page they were answered on.
+				...(moved && {answered: [], frame: [], lookClosed: false}),
 				// A removal asked on one page is not asked over the next.
 				asking: moved ? Option.none() : $.model.asking,
 				endFailed: moved ? Option.none() : $.model.endFailed,
@@ -641,7 +644,8 @@ const Screen = Component.define({
 		},
 		ToggleLook: $ => $.evolve({lookClosed: !$.model.lookClosed}),
 		Usage: ($, message) => {
-			if (!isMember($.model.account, message.viewer)) return $.model
+			// A figure read over the last span never lands under the new one's name.
+			if (!isMember($.model.account, message.viewer) || rangeOf($.model.route) !== message.range) return $.model
 			return $.evolve({usage: message.result})
 		}
 	}

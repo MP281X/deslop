@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Router} from 'effect/ui'
 
 import {HEADROOM, bars} from '@deslop/components/board'
-import {countFormat, countOf, figureText, noneOf, noneWithin, rangeLabel} from '@deslop/components/format'
+import {countFormat, countOf, figureText, noneOf, noneWithin, rangeLabel, windowOf} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {NO_LINE, sections} from '@deslop/components/sections'
@@ -246,7 +246,8 @@ function buildBoard(
 			: Option.getOrElse(session.host, () => (device === 'Browser' ? address : device))
 		const lease = leaseOf(session.lastSeenAt, now)
 		// This browser is active as it reads, its title already saying it is this one; another says when it was last active and when it ends by itself.
-		const ends = lease.daysLeft > 0 ? `in ${countOf(lease.daysLeft, 'day', 'days')}` : 'today'
+		// In the units the line's other times read in, `in 30 d`, so it fits a folded phone.
+		const ends = lease.daysLeft > 0 ? `in ${windowOf(Duration.days(lease.daysLeft))}` : 'today'
 		const subtitle = session.current
 			? `${browser} · Active now`
 			: `${browser} · ${time.label} ${lastActiveOf(time.at, now)} · ends ${ends}`
@@ -393,13 +394,15 @@ export function paneNotice(screen: {
 	return Option.getOrUndefined(Option.orElse(screen.home.stale, () => Option.map(screen.problem, Struct.get('text'))))
 }
 
-// What needs a look on the spend: each request waiting for an answer, then each key its provider refused. An answered request stays, saying its answer, until the read moves it, but no longer counts.
+// What needs a look on the spend: each request waiting for an answer, then each key its provider refused. An answered request stays in it, saying its answer, until the page is left, so the rows under the verdict never close under the pointer.
 export function lookOf(input: {readonly keys: readonly FixedKeyRow[]; readonly waiting: readonly PersonRow[]}) {
 	const refused = Array.filter(input.keys, key => Option.isSome(key.problem))
-	const asking = Array.filter(input.waiting, person => Option.isNone(person.answered))
 	return {
 		keys: refused,
-		verdict: verdictOf([...Array.map(asking, Struct.get('name')), ...Array.map(refused, key => `${key.name} key`)]),
+		verdict: verdictOf([
+			...Array.map(input.waiting, Struct.get('name')),
+			...Array.map(refused, key => `${key.name} key`)
+		]),
 		waiting: input.waiting
 	}
 }

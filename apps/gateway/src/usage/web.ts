@@ -44,7 +44,7 @@ function group(h: WebHost, key: string, title: string, lines: readonly UsageLine
 	)
 }
 
-// The span's spend by app, by model and, for an admin, by person, the most spent first in each; or, with no calls, the empty state in their place. The page and the MCP view draw the same.
+// The span's spend by app, by model and, for an admin, by person, the most spent first in each; or, with no calls, the empty state in their place.
 export function usageTable(h: WebHost, usage: Usage, range: SpendRange) {
 	if (usage.empty) return Empty(h, {symbol: SECTION_SYMBOLS.usage, title: noCallsWithin(range)})
 	return Table(h, {

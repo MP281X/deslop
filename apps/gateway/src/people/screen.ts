@@ -88,11 +88,13 @@ export class Asking extends Schema.Class<Asking, {readonly brand: unique symbol}
 	id: UserId
 }) {}
 
-// The people an admin sees, their write to one, the writes accepted but not yet in the read, and the person they are asked to confirm denying or removing, with the messages that fill them.
+// The people an admin sees, their write to one, the writes accepted on this page, the people as they stood when the first was sent, and the person they are asked to confirm denying or removing, with the messages that fill them.
 export const peopleFields = {
 	admission: Schema.OptionFromOptional(Admission),
 	answered: Schema.Array(AdmissionTarget),
 	asking: Schema.OptionFromOptional(Asking),
+	// Empty until an answer is sent on this page; an answered row keeps its place in it until the page is left.
+	frame: Schema.Array(ListedPerson),
 	people: PeopleRead
 }
 export const peopleMessages = {
@@ -206,17 +208,30 @@ export function shownAnswers(answered: readonly AdmissionTarget[], admission: Op
 	)
 }
 
-// The rows as the admin's answers leave them, from the moment each is sent until a refusal: each answered row keeps its place and says its answer first, Approved, Denied or Removed, until the read moves it.
-export function answeredRows(rows: readonly PersonRow[], answers: readonly Answer[]) {
+// The rows as the admin's answers leave them, from the moment each is sent until a refusal or the page is left: each answered row keeps its place in `frame`, the rows as they stood when the first answer was sent, and says its answer first, Approved, Denied or Removed, even once the read has moved it. Every other row is the read's, those the frame lacks after it.
+export function answeredRows(rows: readonly PersonRow[], answers: readonly Answer[], frame: readonly PersonRow[] = []) {
 	// The latest answer to each person.
 	const latest = Record.fromIterableWith(answers, answer => Tuple.make(answer.id, answer.act))
-	return Array.map(rows, row =>
-		pipe(
-			Record.get(latest, row.id),
-			Option.map(act => ({...row, answered: Option.some(act), line: `${ANSWERED[act]} · ${row.source}`})),
-			Option.getOrElse(() => row)
-		)
+	const read = Record.fromIterableWith(rows, row => Tuple.make(row.id, row))
+	const framed = Record.fromIterableWith(frame, row => Tuple.make(row.id, row.id))
+	return Array.map(
+		[
+			...Array.flatMap(frame, row => (Record.has(latest, row.id) ? [row] : Option.toArray(Record.get(read, row.id)))),
+			...Array.filter(rows, row => !Record.has(framed, row.id))
+		],
+		row =>
+			pipe(
+				Record.get(latest, row.id),
+				Option.map(act => ({...row, answered: Option.some(act), line: `${ANSWERED[act]} · ${row.source}`})),
+				Option.getOrElse(() => row)
+			)
 	)
+}
+
+// The people as they stood when the page's first answer was sent: the frame already kept, else the read.
+export function frameOf(model: {readonly frame: readonly ListedPerson[]; readonly people: PeopleRead}) {
+	if (Array.isReadonlyArrayNonEmpty(model.frame)) return model.frame
+	return Option.getOrElse(readValue(model.people), Array.empty<ListedPerson>)
 }
 
 // Keep requests separate from members without changing the order Gateway returned.

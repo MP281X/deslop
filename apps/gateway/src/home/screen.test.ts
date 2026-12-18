@@ -76,6 +76,7 @@ function modelOf(sessions: readonly ListedSession[], requests: AsyncResult.Async
 		endFailed: Option.none(),
 		endPending: HashSet.empty(),
 		ending: Option.none(),
+		frame: [],
 		keyBusy: false,
 		keyDraft: Option.none(),
 		keyError: Option.none(),
@@ -323,7 +324,7 @@ it('allows ending only a live session that is neither current nor pending', () =
 	const board = boardOf([current, mac], [], '24h', now)
 	assert.strictEqual(board.rows[0]?.title, 'This iPhone')
 	assert.strictEqual(board.rows[0]?.subtitle, 'Safari · Active now')
-	assert.strictEqual(board.rows[1]?.subtitle, 'Chrome · Signed in just now · ends in 30 days')
+	assert.strictEqual(board.rows[1]?.subtitle, 'Chrome · Signed in just now · ends in 30\u00a0d')
 	assert.strictEqual(board.rows[1]?.title, 'Mac')
 	assert.isTrue(Option.isNone(endable(sessions, HashSet.empty(), current.id)))
 	assert.isTrue(Option.isNone(endable(sessions, HashSet.make(mac.id), mac.id)))

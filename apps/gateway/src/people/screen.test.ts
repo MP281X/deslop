@@ -168,6 +168,26 @@ it('keeps an accepted answer done while the next request is answered, before the
 	])
 })
 
+it('keeps each answered row in its place once the read has moved it, until the page is left', () => {
+	const ada = personOf('github:2', 'ada', 'Waiting', {requestedAt: Option.some(hoursAgo(1))})
+	const grace = personOf('github:4', 'grace', 'Waiting', {requestedAt: Option.some(hoursAgo(2))})
+	const ken = personOf('github:3', 'ken', 'Member')
+	const frame = peopleRows([ada, grace, ken], NOW)
+	// The read now has ada as a member and grace gone; a new request arrived.
+	const read = peopleRows([personOf('github:5', 'linus', 'Waiting'), ken, personOf('github:2', 'ada', 'Member')], NOW)
+	const answers = [
+		AdmissionTarget.make({act: 'approve', id: UserId.make('github:2')}),
+		AdmissionTarget.make({act: 'deny', id: UserId.make('github:4')})
+	]
+	const groups = peopleGroups(answeredRows(read, answers, frame))
+	assert.deepStrictEqual(lines(groups.waiting), [
+		'ada: Approved · GitHub',
+		'grace: Denied · GitHub',
+		'linus: Waiting · GitHub'
+	])
+	assert.deepStrictEqual(Array.map(groups.members, Struct.get('name')), ['ken'])
+})
+
 it('lists everyone but the admin reading', () => {
 	const people = AsyncResult.success([personOf('github:1', 'admin', 'Admin'), personOf('github:3', 'ken', 'Member')])
 	assert.deepStrictEqual(Array.map(peopleOf(people, NOW, Option.some(UserId.make('github:1'))), Struct.get('name')), [

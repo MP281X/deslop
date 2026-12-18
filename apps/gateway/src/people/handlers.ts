@@ -37,12 +37,12 @@ export const peopleToolHandlers = peopleTools.toLayer(
 	Effect.gen(function* () {
 		const listed = Effect.flatMap(peopleAdmin, (yield* People).list)
 		return {
-			// Identity and activity are only read by the view.
-			list_people: () =>
-				Effect.map(listed, found => ({
-					people: found.length,
-					waiting: Array.countBy(found, person => person.role === 'Waiting')
-				})),
+			// Identity and activity are only read by the view. Both count everyone but the admin reading, as the view lists them.
+			list_people: Effect.fnUntraced(function* () {
+				const viewer = yield* CurrentUser
+				const found = Array.filter(yield* listed, person => person.id !== viewer.id)
+				return {people: found.length, waiting: Array.countBy(found, person => person.role === 'Waiting')}
+			}),
 			// The admin reading it is the header's, not a row, as on the People page.
 			list_people_view: Effect.fnUntraced(function* () {
 				const viewer = yield* CurrentUser
