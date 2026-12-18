@@ -10,7 +10,7 @@ import type {libraryRow} from './screen.ts'
 import {noNotes} from '#home/web.ts'
 import {notesTable} from '#saved/web.ts'
 
-export const NOTES: AppUri = 'ui://stash/notes'
+export const NOTES_VIEW: AppUri = 'ui://stash/notes'
 
 // The notes search_notes found, as the home's rows list them, read-only, saying how many of how many when there are more, or the home's own line when there are none.
 export function notesView(
@@ -21,4 +21,4 @@ export function notesView(
 	return Array.isReadonlyArrayEmpty(notes) ? noNotes(h, found.query) : notesTable(h, notes, {total: found.total})
 }
 
-export const notesResource = layerMcpView({name: 'Stash notes', tool: 'search_notes', uri: NOTES})
+export const notesResource = layerMcpView({name: 'Stash notes', tool: 'search_notes', uri: NOTES_VIEW})

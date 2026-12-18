@@ -7,7 +7,7 @@ import {confirmFrom} from '@deslop/components/native/confirmation'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import type {FontWeight, TextStyle} from '@deslop/components/native/modifiers'
-import {linkRow, list, row, rowAction, section, statusChip} from '@deslop/components/native/pane'
+import {chipFlow, list, row, rowAction, section, statusChip, tagChip} from '@deslop/components/native/pane'
 import type {Leaf} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
@@ -440,21 +440,20 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 			const body = Array.map(blocks, (block, index) =>
 				articleBlock(screen, block, index, note, theme).key(`body:${index}`)
 			)
+			// Its tags at the end, as on the web, each filtering the notes by it.
 			const tags =
 				Array.isReadonlyArrayNonEmpty(found.tags) &&
-				section<never>(
-					system,
-					'tags',
-					TAGS,
-					Array.map(found.tags, tag =>
-						linkRow<never>(
-							system,
-							theme,
-							{id: `tag:${tag}`, label: filterBy(tag), name: `#${tag}`, opens: 'inside'},
-							el => screen.applyTag(el, 'buttonPress', tag)
+				section<never>(system, 'tags', TAGS, [
+					chipFlow<never>(
+						Array.map(found.tags, tag =>
+							tagChip<never>(system, theme.scheme, {label: `#${tag}`, spoken: filterBy(tag)}, el =>
+								screen.applyTag(el.key(`tag:${tag}`), 'buttonPress', tag)
+							)
 						)
 					)
-				)
+						.key('tags')
+						.prop('modifiers', [LEADING, NO_SEPARATOR])
+				])
 			const lead = section<never>(system, 'article', '', [head, failure(screen, theme, note)])
 			return {
 				// Open and Delete at the bar's end, the same place as on the web.
