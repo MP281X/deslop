@@ -17,10 +17,10 @@ it('names every failed delete in one message, each distinct reason once', () => 
 	assert.deepStrictEqual(second.failed, ['FR 206', 'FR 207'])
 	assert.deepStrictEqual([second.title, second.text], ['Couldn’t delete FR 206 and FR 207', TIMED_OUT])
 
-	const third = failedDelete(Option.some(second), 'SA 501', 'The leg is gone.')
+	const third = failedDelete(Option.some(second), 'SA 501', 'The train is gone.')
 	assert.deepStrictEqual(
 		[third.title, third.text],
-		['Couldn’t delete FR 206, FR 207, and SA 501', `${TIMED_OUT} The leg is gone.`]
+		['Couldn’t delete FR 206, FR 207, and SA 501', `${TIMED_OUT} The train is gone.`]
 	)
 })
 

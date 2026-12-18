@@ -42,7 +42,7 @@ runApp({
 		flightsHttp,
 		layerMcp({
 			instructions:
-				'show_itinerary shows the coming trip legs and what changed in them; it never names travellers, booking codes, tickets or documents.',
+				'show_itinerary shows the coming trains and what changed on them; it never names travellers, booking codes, tickets or documents.',
 			registrations: McpServer.toolkit(itineraryTools).pipe(
 				Layer.provide(itineraryToolHandlers),
 				Layer.merge(itineraryResource)
