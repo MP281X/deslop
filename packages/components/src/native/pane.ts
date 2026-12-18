@@ -23,6 +23,17 @@ export const CHART_HEIGHT = 110
 // The gap between a row's mark and its text, as Settings draws it.
 export const MARK_GAP = 12
 
+// A row the open Duo can show beside its list before any tap. Selecting a row already selected changes nothing, so while it is only `shown`, `press` (bound to `globalEvent`) takes a tap on it as the choice: it then holds across a fold, as any other row's does. The row keeps one identity whether shown or chosen, so the tap keeps VoiceOver's focus and the selection on it.
+export function shownRow<M>(
+	ui: SwiftUI,
+	content: Leaf<M>,
+	options: {readonly id: string; readonly press: Press; readonly shown: boolean}
+) {
+	const group = ui.Group<M>().key(`${options.id}:row`)
+	if (!options.shown) return group.children(content)
+	return options.press(group.prop('modifiers', [Modifier.cases.onTapGesture.make({})]).children(content), 'globalEvent')
+}
+
 // The trailing mark of a row that opens something, which VoiceOver skips: the row's name already says where it goes.
 export function opensMark<M>(ui: SwiftUI, opens: Opens) {
 	return ui

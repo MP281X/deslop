@@ -12,6 +12,7 @@ import {
 	opensMark,
 	row,
 	section,
+	shownRow,
 	stateMark,
 	verdictRow
 } from '@deslop/components/native/pane'
@@ -135,7 +136,7 @@ function appRows(screen: ScopeScreen, theme: Theme, app: AppRow) {
 }
 
 // The Overview: the verdict, always in its place, opening what needs a look under it; then the slowest routes; then every app, each opening its routes in place. A search shows only the routes and apps it finds.
-function overviewRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
+function overviewRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts, shown: Option.Option<string>) {
 	const symbol = sectionOf(SECTIONS, 'overview').symbol
 	const query = String.trim(filter.value)
 	if (String.isNonEmpty(query)) {
@@ -170,7 +171,16 @@ function overviewRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 				toggle: el => screen.toggleLook(el, 'buttonPress'),
 				verdict: screen.verdict
 			}),
-			...(screen.lookOpen ? Array.map(screen.look, item => routeRow(theme, item)) : [])
+			...(screen.lookOpen
+				? Array.map(screen.look, item =>
+						// The route the open Duo shows beside the list before any tap: a tap on it is the choice, so it holds across a fold.
+						shownRow<never>(system, routeRow(theme, item), {
+							id: item.id,
+							press: (el, event) => screen.openRoute(el, event, item),
+							shown: Option.isNone(screen.selection.id) && Option.contains(shown, item.id)
+						})
+					)
+				: [])
 		]),
 		Array.isReadonlyArrayNonEmpty(screen.slowest) &&
 			section<never>(
@@ -270,21 +280,15 @@ export function sectionList(
 	filter: BrowserParts,
 	layout: {readonly beside: boolean}
 ) {
+	const selected = shownItem<string>({
+		beside: layout.beside,
+		chosen: screen.selection.id,
+		opensOn: Option.map(Array.head(screen.look), Struct.get('id'))
+	})
 	const rows = {
 		logs: () => logRows(screen, theme, filter),
 		metrics: () => metricList(screen, theme, filter),
-		overview: () => overviewRows(screen, theme, filter)
+		overview: () => overviewRows(screen, theme, filter, selected)
 	}[screen.section]()
-	return list<never>(system, {
-		key: screen.section,
-		rows,
-		selection: {
-			id: shownItem<string>({
-				beside: layout.beside,
-				chosen: screen.selection.id,
-				opensOn: Option.map(Array.head(screen.look), Struct.get('id'))
-			}),
-			select: screen.chosen
-		}
-	})
+	return list<never>(system, {key: screen.section, rows, selection: {id: selected, select: screen.chosen}})
 }

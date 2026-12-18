@@ -281,19 +281,20 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				const live = AsyncResult.isSuccess(message.result) && !isSavedRead(message.result)
 				return $.evolve({overview: message.result, overviewAt: live ? Option.some($.props.now) : $.model.overviewAt})
 			},
-			Route: ($, message) =>
-				slide(
+			Route: ($, message) => {
+				// The run read stays while the detail still shows it, the URL's own or the one beside an Overview with nothing chosen: its read does not start again.
+				const shown = shownSearch({...$.model, route: message.route}).trace
+				return slide(
 					$.evolve({
 						route: message.route,
-						trace: Option.filter($.model.trace, trace => Option.contains(message.route.search.trace, trace.id)),
-						tracePageIndex: Equal.equals($.model.route.search.trace, message.route.search.trace)
-							? $.model.tracePageIndex
-							: 0
+						trace: Option.filter($.model.trace, trace => Option.contains(shown, trace.id)),
+						tracePageIndex: Equal.equals(shownSearch($.model).trace, shown) ? $.model.tracePageIndex : 0
 					}),
 					route => (routeDepth(route) ?? 0) > 0,
 					$.model.route,
 					message.route
-				),
+				)
+			},
 			RouteRun: ($, message) =>
 				navigate(
 					$,
