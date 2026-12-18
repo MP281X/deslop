@@ -33,7 +33,7 @@ import type {GatewaySection, Reader} from '#reads'
 
 import type {FixedKeyRow} from '#ai-proxy/contract.ts'
 import type {Model} from '#identity/screen.ts'
-import {problem} from '#people/screen.ts'
+import {problem, standingOf} from '#people/screen.ts'
 import type {PersonRow} from '#people/screen.ts'
 import {lastActiveOf, sessionTime} from '#sessions/screen.ts'
 import {browserOf, deviceOf} from '#sessions/shared.ts'
@@ -420,13 +420,19 @@ export function paneNotice(screen: {
 	return Option.getOrUndefined(Option.orElse(screen.home.stale, () => Option.map(screen.problem, Struct.get('text'))))
 }
 
-// What needs a look on the spend: each request waiting for an answer, then each key its provider refused. An answered request stays in it, saying its answer, until the page is left, so the rows under the verdict never close under the pointer.
-export function lookOf(input: {readonly keys: readonly FixedKeyRow[]; readonly waiting: readonly PersonRow[]}) {
+// What needs a look on the spend: each request waiting for an answer, then each key its provider refused. An answered request stays under it, saying its answer, until the page is left, so the rows under the verdict never close under the pointer; the verdict counts it out from the moment the answer is sent.
+export function lookOf(input: {
+	readonly keys: readonly FixedKeyRow[]
+	readonly members: readonly PersonRow[]
+	readonly waiting: readonly PersonRow[]
+}) {
 	const refused = Array.filter(input.keys, key => Option.isSome(key.problem))
 	return {
+		// Answered rows still under the verdict, which keeps them open under it even once it says Everything ok.
+		kept: Array.some(input.waiting, person => Option.isSome(person.answered)),
 		keys: refused,
 		verdict: verdictOf([
-			...Array.map(input.waiting, Struct.get('name')),
+			...Array.map(standingOf(input).waiting, Struct.get('name')),
 			...Array.map(refused, key => `${key.name} key`)
 		]),
 		waiting: input.waiting
@@ -444,11 +450,13 @@ export type LookInput = {
 
 function counted(input: LookInput) {
 	const sessions = Option.map(input.home.board, board => board.rows.length)
+	const standing = standingOf(input)
 	return {
+		members: standing.members,
 		refused: Array.countBy(input.keys, key => Option.isSome(key.problem)),
 		saved: Array.countBy(input.keys, key => key.saved && Option.isNone(key.problem)),
 		sessions,
-		waiting: input.waiting.length
+		waiting: standing.waiting.length
 	}
 }
 
@@ -497,7 +505,7 @@ export function headLines(input: LookInput) {
 		]),
 		people: headLine(input.home.freshness.people, [
 			`${countFormat.format(count.waiting)} waiting`,
-			`${countOf(input.members.length, 'member', 'members')} besides you`
+			`${countOf(count.members, 'member', 'members')} besides you`
 		]),
 		sessions: headLine(
 			input.home.freshness.sessions,

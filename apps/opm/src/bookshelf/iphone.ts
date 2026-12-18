@@ -18,7 +18,7 @@ import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
 
 import {chapterList, chapterSections, placeOf} from '#library/iphone.ts'
-import {CHAPTERS_FAILED, SEARCH_CHAPTERS, SECTIONS} from '#library/screen.ts'
+import {SEARCH_CHAPTERS, SECTIONS} from '#library/screen.ts'
 import {Reader} from '#reader/iphone.ts'
 
 // OPM's one screen: the section's chapters, both series on the home, the chapter to pick up pinned first, in one column folded or open; the bar's menu switches section and its search finds a chapter of either series. A chapter is pushed over them full-screen, where the edge swipe goes back.
@@ -28,7 +28,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 		return Option.getOrElse(shellProblem(h, ui, screen), () => {
 			// Until the chapters are read there is nothing to list.
 			const waited = screen.waiting ? LOADING : READY
-			const read = screen.failed ? CHAPTERS_FAILED : waited
+			const read = Option.getOrElse(screen.failure, () => waited)
 			const page: OpmScreen['reader'] = screen.reader
 			// The page's size is the screen's, so a fold or a rotation keeps the place.
 			const view = Predicate.isUndefined(page) ? h.view : screen.readerLayout(h.view, 'layout')

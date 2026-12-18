@@ -102,7 +102,6 @@ function appFacts(
 					)
 				]
 			: []),
-		...(item.kind === 'service' ? [fact('Unit', item.name)] : []),
 		...Array.match(ports, {
 			onEmpty: () =>
 				pipe(

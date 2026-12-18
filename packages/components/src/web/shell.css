@@ -193,13 +193,19 @@
 	}
 }
 
-/* Three figures wide from the first frame, so a count that lands, such as 40 after 0, never moves its row's words. */
+/* Three figures wide from the first frame, so a count that lands, such as 40 after 0, never moves its row's words. It starts at its right edge, so a digit gained grows it to the left without moving it; its words keep their own order inside. */
 .ui-nav > .ui-count {
 	flex: none;
 	min-inline-size: 3ch;
+	direction: rtl;
 	font-size: 12px;
 	font-variant-numeric: tabular-nums;
-	text-align: end;
+	text-align: start;
+}
+
+.ui-nav > .ui-count > span {
+	direction: ltr;
+	unicode-bidi: isolate;
 }
 
 .ui-nav-label {
@@ -258,6 +264,20 @@
 	}
 }
 
+/* Beside an item the person opened, the list keeps to 420 px, too narrow for its title, its facts and its controls on one line: the facts take their own line under the title, and the detail's header is as tall, so both bars end on one hairline. The press that opens the item narrows the list anyway; a list that shows its first item beside it from the start, as Scope's, keeps its one line, so nothing moves when a read lands. Folded, every column has two lines. */
+.ui-shell[data-open]:not([data-beside]) > .ui-pane > .ui-head {
+	position: relative;
+	height: calc(var(--bar) + 16px);
+	padding-bottom: 16px;
+}
+.ui-shell[data-open]:not([data-beside]) > .ui-pane > .ui-head > .ui-subtitle {
+	position: absolute;
+	inset: auto 8px calc((var(--bar) - var(--control)) / 2) var(--gutter);
+}
+.ui-shell[data-open]:not([data-beside]) > .ui-pane > .ui-head > :is(h1, h2) {
+	line-height: var(--control);
+}
+
 /* A read that failed again since the column drew, such as a lost connection: a warning in its bar, its words giving way to the title and controls down to the mark, which opens why. */
 .ui-head-notice {
 	display: flex;
@@ -290,6 +310,15 @@
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
+}
+
+/* A notice with its words keeps one width whatever they say, its warning and words starting at its left edge, so words that change, as `Reconnecting…` becoming `Showing the last reading from 2 min ago`, never move it or each other. */
+.ui-head-notice:has(> button > span) {
+	flex-basis: 40ch;
+}
+.ui-head-notice:has(> button > span) > button {
+	width: 100%;
+	justify-content: flex-start;
 }
 
 .ui-head-notice > [popover] {

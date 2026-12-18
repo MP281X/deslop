@@ -25,6 +25,7 @@ import type {Found} from './screen.ts'
 import {keyEntry, keyRows} from '#ai-proxy/iphone.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 import {memberEntries, waitingEntry} from '#people/iphone.ts'
+import {standingOf} from '#people/screen.ts'
 import {sessionRows} from '#sessions/iphone.ts'
 import {spendSection, usageSections} from '#usage/iphone.ts'
 
@@ -46,7 +47,7 @@ function people(screen: ListedScreen, theme: Theme) {
 				'waiting',
 				PEOPLE_GROUPS.waiting,
 				Array.map(screen.waiting, person => waitingEntry(screen, theme, person)),
-				{count: screen.waiting.length}
+				{count: standingOf(screen).waiting.length}
 			),
 		Array.isReadonlyArrayNonEmpty(screen.members) &&
 			section<never>(
@@ -54,7 +55,7 @@ function people(screen: ListedScreen, theme: Theme) {
 				'members',
 				PEOPLE_GROUPS.members,
 				Array.flatMap(screen.members, person => memberEntries(screen, theme, person)),
-				{count: screen.members.length}
+				{count: standingOf(screen).listed}
 			)
 	]
 }
@@ -65,10 +66,11 @@ function usage(screen: ListedScreen, theme: Theme) {
 		section<never>(system, 'verdict', '', [
 			verdictRow<never>(system, theme, {
 				expanded: screen.lookOpen,
+				kept: screen.look.kept,
 				toggle: el => screen.toggleLook(el, 'buttonPress'),
 				verdict: screen.look.verdict
 			}),
-			...(screen.lookOpen && !screen.look.verdict.ok
+			...(screen.lookOpen && (!screen.look.verdict.ok || screen.look.kept)
 				? [
 						...Array.map(screen.look.waiting, person => waitingEntry(screen, theme, person)),
 						...Array.map(screen.look.keys, key => keyEntry(screen, theme, key))

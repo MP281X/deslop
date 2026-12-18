@@ -59,7 +59,7 @@ const RUN = {
 
 const COLUMNS = [ROW.name, ROW.history, ROW.figure]
 
-// A route as every list and the list_operations view draw it: its app's mark, its name, its state word and why on the line under it, and its p95. On the page a press opens its telling run, the failing or slowest span already open.
+// A route as every list and the list_operations view draw it: its app's mark, its name, its state word and why on the line under it, and its p95. On the page a press opens its telling run, the failing or slowest span already open. Its line stops at two lines, the whole of it on hover: a saved copy keeps no failure messages, so the cause lands after the first frame and must never push the rows under it down.
 export function routeRow(
 	h: WebHost,
 	row: RouteFace,
@@ -70,7 +70,7 @@ export function routeRow(
 		readonly target?: Target<never>
 	} = {}
 ) {
-	return TableRow(h, {key: options.key ?? row.id, wrap: true}).children(
+	return TableRow(h, {key: options.key ?? row.id, lines: 2, wrap: true}).children(
 		Cell(h, ROW.name, {code: true, depth: options.depth ?? 0, name: true}).children(
 			Predicate.isNotUndefined(options.depth) && RowFoldGap(h),
 			appMark(h, row.app),

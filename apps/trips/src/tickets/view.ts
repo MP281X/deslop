@@ -2,13 +2,15 @@ import {Effect, Equal, Option, Schema, Stream} from 'effect'
 
 import {Component, Subscription, UiSchema} from 'effect/ui'
 
+import {readingOf} from '@deslop/components/format'
+
 import {writeProblem} from '#reads'
 
 import {Handset, TripsReads} from '#board/screen.ts'
 import {DocumentId} from '#flights/contract.ts'
 
 // What the ticket's page says while its file opens, on the web and the iPhone.
-export const OPENING_TICKET = 'Opening ticket…'
+export const OPENING_TICKET = readingOf('ticket')
 // A ticket that can't show, worded alike on the web and the iPhone: kept only online, or failed to open.
 export const TICKET_WORDS = {failed: 'Couldn’t open ticket', offline: 'Unavailable offline'} as const
 

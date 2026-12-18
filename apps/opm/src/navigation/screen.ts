@@ -21,9 +21,11 @@ import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
 import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
+import {PaneRead} from '@deslop/components/panes'
 import {freshnessOf, headLine} from '@deslop/components/verdict'
 import {observe} from '@deslop/runtime/client/atom'
-import {observeRead, readState} from '@deslop/runtime/client/shell'
+import {blockingFailure, readCause} from '@deslop/runtime/client/live-stream'
+import {observeRead} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {selection} from '@deslop/runtime/client/workspace'
@@ -194,9 +196,16 @@ export function chapterParts(
 	const viewer = AsyncResult.value(model.account)
 	const target = targetOf(model.route)
 	const reads = [model.account, model.catalogue, model.manifest, model.nextManifest, model.progress]
-	const failed =
-		(Option.isNone(model.offline) && Option.contains(readState([model.account]), 'failed')) ||
-		(Predicate.isUndefined(target) && Option.contains(readState([model.catalogue]), 'failed'))
+	// The read that failed with nothing to show, and why, as the chapters' pane says it: Reconnecting… only while a dropped connection opens again by itself; Retry asks at once.
+	const failure = pipe(
+		[
+			...(Option.isNone(model.offline) ? [model.account] : []),
+			...(Predicate.isUndefined(target) ? [model.catalogue] : [])
+		],
+		Array.findFirst(read => blockingFailure<unknown, unknown>(read)),
+		Option.map(cause => PaneRead.Failed({cause: readCause(cause, 'OPM'), noun: 'chapters'}))
+	)
+	const failed = Option.isSome(failure)
 	const chapters = chaptersScreen(model, p.props.now, {viewer: Option.isSome(model.offline) || Option.isSome(viewer)})
 	const issue = pipe(
 		HashMap.values(model.places),
@@ -228,6 +237,7 @@ export function chapterParts(
 		failed,
 		// The art URLs that failed, for the index's covers and the reader's pages alike.
 		failedArt: model.failed,
+		failure,
 		// How current the list is: live while the catalogue streams, else when it last answered, else offline; then how many chapters are new.
 		headLine: headLine(
 			freshnessOf(liveness(model.catalogue)),

@@ -11,6 +11,7 @@ import {
 	Schedule,
 	Schema,
 	Stream,
+	String,
 	pipe
 } from 'effect'
 import type {Context} from 'effect'
@@ -20,6 +21,8 @@ import {AsyncResult} from 'effect/reactivity'
 import type {Atom, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import type {Rpc, RpcClient, RpcSchema} from 'effect/rpc'
+
+import {RECONNECTING} from '@deslop/components/format'
 
 import type {Shell} from '#client/shell.ts'
 import {AuthError, isDenied} from '#shared/auth.ts'
@@ -141,6 +144,20 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 export function isDropped(error: unknown) {
 	if (Schema.is(AuthError)(error)) return Predicate.isTagged(error.reason, 'Unavailable')
 	return Schema.is(RpcClientError.RpcClientError)(error) && !Schema.is(RpcClientError.RpcClientDefect)(error.reason)
+}
+
+// Why a read with nothing kept failed, as every pane words it under “Couldn’t load …” beside Retry: Reconnecting… only while a dropped connection opens again, else the failure's own words, else the app's service to check.
+export function readCause(cause: Cause.Cause<unknown>, app: string) {
+	const error = Cause.squash(cause)
+	if (isDropped(error)) return RECONNECTING
+	if (
+		Predicate.hasProperty(error, 'message') &&
+		Predicate.isString(error.message) &&
+		String.isNonEmpty(error.message)
+	) {
+		return error.message
+	}
+	return `Check the ${app} service.`
 }
 
 // Whether a failure holds the origin not answering at all: an HTTP request that never connected or never got its answer, not an answer of its own, however bad, nor a socket that failed to open.

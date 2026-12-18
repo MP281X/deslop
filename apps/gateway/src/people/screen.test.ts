@@ -19,7 +19,8 @@ import {
 	peopleGroups,
 	peopleOf,
 	peopleRows,
-	problem
+	problem,
+	standingOf
 } from './screen.ts'
 import type {PersonRow} from './screen.ts'
 
@@ -186,6 +187,17 @@ it('keeps each answered row in its place once the read has moved it, until the p
 		'linus: Waiting · GitHub'
 	])
 	assert.deepStrictEqual(Array.map(groups.members, Struct.get('name')), ['ken'])
+	// Every count reads the answers at once, while each answered row keeps its place.
+	const standing = standingOf(groups)
+	assert.deepStrictEqual(Array.map(standing.waiting, Struct.get('name')), ['linus'])
+	assert.strictEqual(standing.members, 2)
+	assert.strictEqual(standing.listed, 1)
+	const removed = standingOf(
+		peopleGroups(
+			answeredRows(peopleRows([ken], NOW), [AdmissionTarget.make({act: 'remove', id: UserId.make('github:3')})])
+		)
+	)
+	assert.deepStrictEqual([removed.members, removed.listed], [0, 0])
 })
 
 it('lists everyone but the admin reading', () => {

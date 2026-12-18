@@ -17,7 +17,7 @@ import {
 
 import {Component, Mount} from 'effect/ui'
 
-import {couldNotLoad} from '@deslop/components/format'
+import {couldNotLoad, readingOf} from '@deslop/components/format'
 import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
 import {Empty, Spinner} from '@deslop/components/web/feedback'
 import {WatchLayout, watch} from '@deslop/components/web/layout'
@@ -296,7 +296,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 		.children(
 			!reader.ready &&
 				(reader.waiting
-					? Spinner(h, `Loading ${reader.title}`)
+					? Spinner(h, readingOf(reader.title))
 					: Empty(h, {symbol: STATE_SYMBOLS.failed, title: couldNotLoad(reader.title), tone: 'error'})),
 			reader.ready &&
 				screen

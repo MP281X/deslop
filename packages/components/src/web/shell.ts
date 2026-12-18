@@ -102,6 +102,11 @@ export function navSections<Id extends string>(
 	)
 }
 
+// A sidebar item's figure at its end. The box starts at its right edge and holds its words in their own order, so a figure that gains a digit, as `9 new` becoming `10 new`, grows to the left without moving where it starts.
+function navCount<M>(h: Html.H<M>, figure: string) {
+	return h.span.class('ui-count').children(h.span.children(figure))
+}
+
 // The signed-in account as the shell's account menu draws it, and its way to sign in or out: the screen's `accountSignOut` and `authenticate`.
 export type AccountOptions = {
 	readonly account: Option.Option<SignedIn>
@@ -128,9 +133,7 @@ function navItem<M>(h: Html.H<M>, page: NavPage) {
 				onSome: source => h.img.class('ui-mark').attrs({alt: '', height: '20', src: source, width: '20'})
 			}),
 			h.span.children(page.label),
-			Option.getOrUndefined(
-				Option.map(page.count, count => h.span.class('ui-count').children(countFormat.format(count)))
-			)
+			Option.getOrUndefined(Option.map(page.count, count => navCount(h, countFormat.format(count))))
 		)
 }
 
@@ -148,7 +151,7 @@ function sectionItem<M>(h: Html.H<M>, nav: NavSection) {
 		.children(
 			Icon(h, nav.section.symbol),
 			h.span.children(nav.section.label),
-			Option.getOrUndefined(Option.map(nav.line.figure, figure => h.span.class('ui-count').children(figure)))
+			Option.getOrUndefined(Option.map(nav.line.figure, figure => navCount(h, figure)))
 		)
 }
 

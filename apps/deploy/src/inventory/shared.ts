@@ -90,25 +90,30 @@ export function historyApp(item: InventoryItem) {
 	return ownerOf(item)
 }
 
+// Matched once, at load: a redraw names every row, so building the match per name would cost more than the name.
+const nameOf = pipe(
+	Match.type<InventoryItem>(),
+	Match.when({kind: 'port'}, port => Option.getOrElse(port.process, () => port.name)),
+	Match.when({kind: 'service', name: 't3code.service'}, Function.constant('T3 Code')),
+	Match.when({kind: 'container', name: String.startsWith('deslop-')}, container =>
+		String.replace(String.slice(container.name, 7), /-[0-9]+$/u, '')
+	),
+	Match.when({name: String.startsWith('preview-')}, preview =>
+		pipe(
+			preview.detail,
+			String.match(/@deslop\/(?<app>[a-z0-9-]+)/u),
+			Option.match({
+				onNone: () => `Preview ${String.replace(String.slice(preview.name, 8), /\.service$/u, '')}`,
+				onSome: match => `${match.groups?.['app']} preview`
+			})
+		)
+	),
+	Match.orElse(other => String.replaceAll(other.name, /^deslop-|\.service$/gu, ''))
+)
+
 export function workloadName(item: InventoryItem) {
 	return pipe(
-		Match.value(item),
-		Match.when({kind: 'port'}, port => Option.getOrElse(port.process, () => port.name)),
-		Match.when({kind: 'service', name: 't3code.service'}, Function.constant('T3 Code')),
-		Match.when({kind: 'container', name: String.startsWith('deslop-')}, container =>
-			String.replace(String.slice(container.name, 7), /-[0-9]+$/u, '')
-		),
-		Match.when({name: String.startsWith('preview-')}, preview =>
-			pipe(
-				preview.detail,
-				String.match(/@deslop\/(?<app>[a-z0-9-]+)/u),
-				Option.match({
-					onNone: () => `Preview ${String.replace(String.slice(preview.name, 8), /\.service$/u, '')}`,
-					onSome: match => `${match.groups?.['app']} preview`
-				})
-			)
-		),
-		Match.orElse(other => String.replaceAll(other.name, /^deslop-|\.service$/gu, '')),
+		nameOf(item),
 		String.replaceAll(/\b(?<short>[a-f0-9]{7})[a-f0-9]+\b/giu, '$<short>'),
 		String.replaceAll(/\b(?=[a-z0-9]{10,}\b)(?=[a-z0-9]*[0-9])(?<short>[a-z0-9]{7})[a-z0-9]+\b/giu, '$<short>')
 	)

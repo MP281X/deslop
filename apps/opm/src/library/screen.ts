@@ -18,8 +18,7 @@ import {
 
 import {Route} from 'effect/ui'
 
-import {RECONNECTING, countFormat, dayOf, noneYetOf} from '@deslop/components/format'
-import {PaneRead} from '@deslop/components/panes'
+import {countFormat, dayOf, noneYetOf, readingOf} from '@deslop/components/format'
 import {sections} from '@deslop/components/sections'
 import type {Section} from '@deslop/components/sections'
 
@@ -56,13 +55,11 @@ export function coverOf(model: {library: Library}, id: ChapterKey) {
 export const emptyLibrary = Library.make({adjacent: HashMap.empty(), entries: HashMap.empty(), manga: [], webcomic: []})
 
 // What the chapters' pane and reader say, as the web says them.
-// The chapters' read failed with nothing to show: the live read opens again by itself, and Retry asks at once.
-export const CHAPTERS_FAILED = PaneRead.Failed({cause: RECONNECTING, noun: 'chapters'})
 export const NO_CHAPTERS = noneYetOf('chapters')
 // What the search field says it finds, on the web's bar and the iPhone's.
 export const SEARCH_CHAPTERS = 'Search chapters'
 export function loadingChapter(number: number) {
-	return `Loading ${chapterTitle(number)}`
+	return readingOf(chapterTitle(number))
 }
 
 // The series as a glyph where a cover is missing or failed: a scroll for the manga and an eye for the webcomic.

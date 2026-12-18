@@ -3,6 +3,8 @@ import {Predicate, Struct, Array, Equal, Function, HashMap, HashSet, Number, Opt
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {readingOf} from '@deslop/components/format'
+
 import type {ChapterKey, ReadingChapter} from '#chapters/contract.ts'
 import {ChapterIdentity, Manifest, ReadingIntent, chapterTitle, keyOf} from '#chapters/contract.ts'
 import type {ChaptersModel} from '#chapters/screen.ts'
@@ -432,7 +434,7 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 }
 
 // What a page says while it loads, on the web and the iPhone.
-export const LOADING_PAGE = 'Loading page'
+export const LOADING_PAGE = readingOf('page')
 
 // A page as VoiceOver and the web's picture name it, and its slot while it is fetched again.
 export const PAGE_WORDS = {

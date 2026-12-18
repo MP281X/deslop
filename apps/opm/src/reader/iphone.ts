@@ -1,6 +1,6 @@
 import {Array, Function, Option, Predicate, Struct} from 'effect'
 
-import {couldNotLoad} from '@deslop/components/format'
+import {couldNotLoad, readingOf} from '@deslop/components/format'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
@@ -122,7 +122,7 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 
 // The one state of the pane: the system's spinner where the page will stand, Apple's empty-state view, or the pages.
 function body(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	if (reader.waiting || (reader.ready && screen.readerSize.width <= 0)) return waiting(`Loading ${reader.title}`)
+	if (reader.waiting || (reader.ready && screen.readerSize.width <= 0)) return waiting(readingOf(reader.title))
 	if (reader.ready) return pager(screen, reader)
 	return unavailable<never>(system, {symbol: STATE_SYMBOLS.failed, title: couldNotLoad(reader.title)})
 }

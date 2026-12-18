@@ -92,7 +92,7 @@ export function resourceBands(
 			...(options.pending
 				? [
 						Modifier.cases.redacted.make({reasons: ['placeholder']}),
-						Modifier.cases.accessibilityLabel.make({label: 'Loading'})
+						Modifier.cases.accessibilityLabel.make({label: READING})
 					]
 				: [])
 		])

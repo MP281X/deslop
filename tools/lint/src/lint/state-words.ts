@@ -21,8 +21,9 @@ const WORDS = [
 	},
 	{
 		message:
-			'Draw what is on its way in the shape of its rows (bones, `loadingSection`), or say `READING` for a value inside a row already drawn.',
-		start: /^(?:Loading|Reading)\b.*…$/u
+			'Draw what is on its way in the shape of its rows (bones, `loadingSection`), or say `READING` for a value inside a row already drawn and `readingOf(thing)` for a thing that takes its place, such as `Reading Chapter 30…`.',
+		// A line that says something is on its way, with its ellipsis or without, never a sentence about it such as `Loading the picture took too long.`
+		start: /^(?:Loading|Reading|Opening|Fetching)\b[^.!?]*…?$/u
 	},
 	{
 		message:
@@ -43,6 +44,22 @@ function isTitle(node: ESTree.Node) {
 	)
 }
 
+// A literal a tag test names, such as `PaneRead.is('Loading')` or `Predicate.isTagged(read, 'Loading')`: a case's name, not a word anyone reads.
+function isTagName(node: ESTree.Node) {
+	if (
+		Predicate.isNull(node.parent) ||
+		node.parent.type !== 'CallExpression' ||
+		!Array.contains(node.parent.arguments, node)
+	) {
+		return false
+	}
+	const name =
+		node.parent.callee.type === 'MemberExpression' && !node.parent.callee.computed
+			? node.parent.callee.property
+			: node.parent.callee
+	return name.type === 'Identifier' && (name.name === 'is' || name.name === 'isTagged')
+}
+
 // A read's states read one way in every app: reconnecting, failed to load, still reading, last updated, and empty.
 export const stateWords = defineRule({
 	create: context => {
@@ -53,6 +70,9 @@ export const stateWords = defineRule({
 				Predicate.isNotNull(node.parent) &&
 				(node.parent.type === 'ImportDeclaration' || (node.parent.type === 'Property' && node.parent.key === node))
 			) {
+				return
+			}
+			if (isTagName(node)) {
 				return
 			}
 			Option.map(writtenText(node), text => {
@@ -82,7 +102,10 @@ declare function noneOf(plural: string): string
 export const read = {cause: RECONNECTING, noun: 'trips'}
 export const empty = {title: noneOf('trips')}
 export const cause = 'No reservation in Trips matches it.'
-export const lastRead = 'Last read 5 min ago'`
+export const lastRead = 'Last read 5 min ago'
+export const slow = 'Loading the picture took too long.'
+declare const PaneRead: {is: (tag: string) => (read: unknown) => boolean}
+export const waiting = PaneRead.is('Loading')`
 					}
 				],
 				rejected: [
@@ -90,6 +113,9 @@ export const lastRead = 'Last read 5 min ago'`
 					{'apps/scope/src/reads.ts': 'export const cause = (noun: string) => `Reconnecting to ${noun}…`'},
 					{'apps/opm/src/library/screen.ts': "export const CHAPTERS_FAILED = 'Couldn’t load chapters'"},
 					{'apps/gateway/src/home/screen.ts': "export const label = 'Loading activity…'"},
+					{'apps/opm/src/library/screen.ts': 'export const loading = (title: string) => `Loading ${title}`'},
+					{'apps/trips/src/tickets/view.ts': "export const OPENING_TICKET = 'Opening ticket…'"},
+					{'apps/deploy/src/home/iphone.ts': "export const label = 'Loading'"},
 					{'apps/trips/src/day/shared.ts': 'export const line = (clock: string) => `Updated ${clock}`'},
 					{'apps/trips/src/home/web.ts': "export const empty = {title: 'No trips'}"}
 				]
