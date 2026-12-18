@@ -253,16 +253,14 @@ export function Menu<M>(
 
 // A narrow header keeps its first action and the account menu, and folds the rest into one More menu, as the system toolbar does; an existing More gives up its items to it.
 function narrowOverflow(actions: readonly ToolbarAction[]) {
+	const foldable = Array.filter(actions, action => action.id !== ACCOUNT_MENU)
 	const kept = Option.getOrUndefined(
 		Array.findFirst(
-			actions,
+			foldable,
 			action => !(Control.isAnyOf(['Menu'])(action) && Option.contains(action.symbol, 'ellipsis'))
 		)
 	)
-	const folded =
-		actions.length < 3
-			? Array.empty<ToolbarAction>()
-			: Array.filter(actions, action => action !== kept && action.id !== ACCOUNT_MENU)
+	const folded = foldable.length < 3 ? Array.empty<ToolbarAction>() : Array.filter(foldable, action => action !== kept)
 	return {
 		folded,
 		id: encodeURIComponent(pipe(folded, Array.map(Struct.get('id')), Array.join('-'))),
