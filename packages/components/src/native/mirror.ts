@@ -32,13 +32,14 @@ export type MirrorOptions = {
 	readonly verticalGuide?: boolean
 }
 
-// The finger can inspect every slot; on a phone only alternate ticks fit under the plot.
+// The finger can inspect every slot; on a phone only alternate ticks fit under the plot, the newest kept.
 export function boardAxis(board: Axis, span: string) {
+	const ticks = ticksOf(board, span)
 	return {
 		readouts: Array.makeBy(board.moments.length, index => momentLabel(board, span, index)),
 		slots: board.moments.length,
 		span,
-		ticks: Array.filter(ticksOf(board, span), (_tick, index) => index % 2 === 0)
+		ticks: Array.filter(ticks, (_tick, index) => (ticks.length - index) % 2 === 1)
 	}
 }
 

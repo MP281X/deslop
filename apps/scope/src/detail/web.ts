@@ -1,7 +1,7 @@
-import {Array, Function, Number, Option, Predicate} from 'effect'
+import {Array, Duration, Function, Number, Option, Predicate} from 'effect'
 
 import {ticksOf} from '@deslop/components/board'
-import {NOT_FOUND} from '@deslop/components/format'
+import {NOT_FOUND, durationOf} from '@deslop/components/format'
 import {LOADING, READY} from '@deslop/components/panes'
 import {sectionOf as sectionNamed} from '@deslop/components/sections'
 import {colors} from '@deslop/components/tokens'
@@ -104,6 +104,8 @@ export function detail(h: WebHost, screen: ScopeScreen): PaneOptions<never> {
 								caption: chart.caption,
 								chart: {
 									down: [],
+									// A scale of durations, so its p95 reads against it; the bars fill it however fast the route runs.
+									grid: ms => durationOf(Duration.millis(ms)),
 									height: 'clamp(96px, 16dvh, 160px)',
 									label: `${route.title}, ${chart.caption}`,
 									slots: chart.axis.moments.length,

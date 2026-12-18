@@ -170,6 +170,8 @@ export const Model = Schema.Struct({
 	),
 	metrics: MetricListRead,
 	overview: OverviewRead,
+	// Whether an Overview has answered since the page opened: until then the header's controls wait, so they don't jump left as a route opens beside; a reload over another range keeps them, and the focus on them, in place.
+	overviewAnswered: Schema.Boolean,
 	// When the Overview last answered live, which its header says once it stops.
 	overviewAt: Schema.Option(Schema.DateTimeUtc),
 	route: ScopeRoute,

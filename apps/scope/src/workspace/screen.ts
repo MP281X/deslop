@@ -113,6 +113,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			metric: Option.none(),
 			metrics: AsyncResult.initial(),
 			overview: AsyncResult.initial(),
+			overviewAnswered: false,
 			overviewAt: Option.none(),
 			route: $.props.route,
 			savedSignOut: false,
@@ -204,6 +205,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					(section === 'metrics'
 						? (Option.getOrUndefined(metrics.metric)?.notice ?? metrics.metricsNotice)
 						: (overviewNotice ?? keptNotice(model.history, 'runs'))),
+				overviewAnswered: model.overviewAnswered,
 				overviewRead: listRead,
 				// What Logs and Metrics narrow to, beside the range: every app, or one.
 				pick:
@@ -341,7 +343,11 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					return $.evolve({overview: message.result, overviewAt: Option.none()})
 				}
 				const live = AsyncResult.isSuccess(message.result) && !isSavedRead(message.result)
-				return $.evolve({overview: message.result, overviewAt: live ? Option.some($.props.now) : $.model.overviewAt})
+				return $.evolve({
+					overview: message.result,
+					overviewAnswered: $.model.overviewAnswered || !AsyncResult.isInitial(message.result),
+					overviewAt: live ? Option.some($.props.now) : $.model.overviewAt
+				})
 			},
 			PickApp: ($, message) =>
 				navigate($, {...sectionSearch(sectionOf($.model.route.search), $.model.route.search.range), app: message.app}),

@@ -20,6 +20,13 @@ export function slotWake(range: TimeFrame) {
 	)
 }
 
+// How soon a range's reads may run again after a write: a second over an hour, a sixtieth of a slot over longer ranges, and at most half a minute, so a week's view never keeps a core busy while its slots barely move.
+export function paceOf(range: TimeFrame) {
+	return Duration.millis(
+		Number.clamp(Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS / SLOTS, {maximum: 30_000, minimum: 1000})
+	)
+}
+
 // The tail every live telemetry read shares: only changed answers, as a span and one replaying stream.
 export function sharedTail<A, E>(options: {
 	readonly range: string

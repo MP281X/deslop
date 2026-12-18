@@ -1,7 +1,7 @@
 import {Array, Function, Option, Predicate} from 'effect'
 
-import {countFormat} from '@deslop/components/format'
-import {PaneRead, READY} from '@deslop/components/panes'
+import {countFormat, listTitle} from '@deslop/components/format'
+import {READY} from '@deslop/components/panes'
 import {NO_LINE, sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
@@ -42,7 +42,7 @@ function list(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 			// The search draws its own state in the rows, which stay while it reads.
 			read: READY,
 			subtitle: screen.sectionLine,
-			title: screen.title
+			title: listTitle(screen.title, filter.value)
 		} satisfies PaneOptions<never>
 	}
 	if (screen.section === 'metrics') {
@@ -52,17 +52,17 @@ function list(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 			lead,
 			read: READY,
 			subtitle: screen.sectionLine,
-			title: screen.title
+			title: listTitle(screen.title, filter.value)
 		} satisfies PaneOptions<never>
 	}
 	return {
 		content: () => overviewRows(h, screen, filter),
-		// While the Overview loads, whether a route opens beside it is not known yet, so the header's controls wait for it rather than jump left as the list narrows.
-		controls: PaneRead.is('Loading')(screen.overviewRead) ? undefined : controls,
+		// While the page's first Overview loads, whether a route opens beside it is not known yet, so the header's controls wait for it rather than jump left as the list narrows; a reload over another range keeps them in place.
+		controls: screen.overviewAnswered ? controls : undefined,
 		lead,
 		read: screen.overviewRead,
 		subtitle: screen.headLine,
-		title: screen.title
+		title: listTitle(screen.title, filter.value)
 	} satisfies PaneOptions<never>
 }
 

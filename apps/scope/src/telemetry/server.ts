@@ -46,7 +46,7 @@ import {
 	appName
 } from './contract.ts'
 import {diagnosticReads, UNAVAILABLE} from './diagnostics.ts'
-import {sharedTail, slotWake} from './live.ts'
+import {paceOf, sharedTail, slotWake} from './live.ts'
 import {migrations} from './migrations.ts'
 import {effectiveRuntime} from './senders.ts'
 import {
@@ -86,6 +86,11 @@ export const asTelemetryError = Effect.mapError(
 			? cause
 			: TelemetryError.make({cause: Option.some(cause), message: UNAVAILABLE})
 )
+
+// An overview of every operation counted, as the watched Overview draws it.
+function everyOperation(items: readonly CountedOperation[]) {
+	return {items, last: Option.none<CountedOperation>()}
+}
 
 // The tables and the live reads the page and the tools build on: what is stored, as the page watches it.
 export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telemetry/server/Telemetry', {
@@ -297,32 +302,49 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			)
 		}
 
-		// Count every settled operation before gathering examples. MCP chooses the page before gathering its examples.
-		const readOverview = Effect.fn('Telemetry.readOverview')(function* (
+		// A range's 60 slots as of now: each slot's length, the first slot's number counted from the epoch, and the moment before which runs have settled.
+		const rangeSlots = Effect.fnUntraced(function* (range: TimeFrame) {
+			const now = yield* DateTime.now
+			const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
+			return {
+				first: Math.floor(DateTime.toEpochMillis(now) / slot) - Number.decrement(SLOTS),
+				now,
+				settledBefore: DateTime.subtractDuration(now, Duration.minutes(1)),
+				slot
+			}
+		})
+		// A range as of now: its slots and every operation it counts, settled, with each one's usual duration; the Overview and the History of a range both start from one such read.
+		const countRange = Effect.fnUntraced(function* (
 			range: TimeFrame,
 			serviceFilter: Option.Option<readonly ServiceName[]> = Option.none(),
-			name: Option.Option<string> = Option.none(),
+			name: Option.Option<string> = Option.none()
+		) {
+			const frame = yield* rangeSlots(range)
+			const services = RetainedService.ours(
+				yield* listRetainedServices({services: serviceFilter, settledBefore: frame.settledBefore})
+			)
+			const query = {
+				apps: Record.fromIterableWith(services, row => [row.service, appName(row.service)]),
+				cutoff: DateTime.subtractDuration(frame.now, TIME_FRAME_DURATIONS[range]),
+				name,
+				settledBefore: frame.settledBefore,
+				until: Option.none<DateTime.Utc>()
+			}
+			return {counted: yield* listOperationCounts(query), frame, query, services}
+		})
+
+		// The operations picked from a range's counts, each with the runs it keeps as examples.
+		const overviewFrom = Effect.fnUntraced(function* (
+			counts: Effect.Success<ReturnType<typeof countRange>>,
 			pick: (groups: readonly CountedOperation[]) => {
 				items: readonly CountedOperation[]
 				last: Option.Option<CountedOperation>
-			} = items => ({items, last: Option.none()})
+			} = everyOperation
 		) {
-			const now = yield* DateTime.now
-			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
-			const services = RetainedService.ours(yield* listRetainedServices({services: serviceFilter, settledBefore}))
-
-			const query = {
-				apps: Record.fromIterableWith(services, row => [row.service, appName(row.service)]),
-				cutoff: DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range]),
-				name,
-				settledBefore,
-				until: Option.none<DateTime.Utc>()
-			}
-			const selection = pick(yield* listOperationCounts(query))
-
+			const selection = pick(counts.counted)
 			const kept = Array.map(
 				yield* Array.isReadonlyArrayNonEmpty(selection.items)
-					? listKeptTraces({...query, picked: selection.items})
+					? listKeptTraces({...counts.query, picked: selection.items})
 					: Effect.succeed([]),
 				row => ({
 					key: OperationKey.of(row),
@@ -338,7 +360,17 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			)
 			// Each operation's kept traces in the order SQL ranked them.
 			const tracesByOperation = OperationKey.group(kept, Struct.get('key'), Struct.get('trace'))
-			return {last: selection.last, overview: overviewOf(selection.items, tracesByOperation, services)}
+			return {last: selection.last, overview: overviewOf(selection.items, tracesByOperation, counts.services)}
+		})
+
+		// Count every settled operation before gathering examples. MCP chooses the page before gathering its examples.
+		const readOverview = Effect.fn('Telemetry.readOverview')(function* (
+			range: TimeFrame,
+			serviceFilter: Option.Option<readonly ServiceName[]> = Option.none(),
+			name: Option.Option<string> = Option.none(),
+			pick: Parameters<typeof overviewFrom>[1] = everyOperation
+		) {
+			return yield* overviewFrom(yield* countRange(range, serviceFilter, name), pick)
 		})
 		const ActivityQuery = Schema.Struct({...OperationQuery.fields, slot: Schema.Finite})
 		// The slot of a start: the range's slots are whole multiples of the slot length, counted from the epoch.
@@ -350,17 +382,6 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				SELECT app, runtime, name, CAST(start / ${query.slot} AS INTEGER) AS at, count(*) AS runs, sum(failed) AS failures, ${percentiles}
 				FROM sample GROUP BY app, runtime, name, at
 			`
-		})
-		// A range's 60 slots as of now: each slot's length, the first slot's number counted from the epoch, and the moment before which runs have settled.
-		const rangeSlots = Effect.fnUntraced(function* (range: TimeFrame) {
-			const now = yield* DateTime.now
-			const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
-			return {
-				first: Math.floor(DateTime.toEpochMillis(now) / slot) - Number.decrement(SLOTS),
-				now,
-				settledBefore: DateTime.subtractDuration(now, Duration.minutes(1)),
-				slot
-			}
 		})
 		// The range as 60 slots of every app and of the busiest operations: those with the most failures first, ties by runs.
 		const readActivity = Effect.fnUntraced(function* (range: TimeFrame) {
@@ -435,26 +456,16 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			Order.combine(Order.mapInput(Order.String, operation => operation.name))
 		)
 		// The range as it moves on, over the same window the overview counts, in 60 slots of which the oldest holds only its part inside the range: every app Scope keeps, with every active operation's slot history and reliable usual baseline; quiet apps stay selectable with empty operations and slots.
-		const readHistory = Effect.fnUntraced(function* (range: TimeFrame) {
-			const frame = yield* rangeSlots(range)
-			const apps = yield* keptApps(frame.settledBefore)
-			const query = {
-				apps,
-				cutoff: DateTime.subtractDuration(frame.now, TIME_FRAME_DURATIONS[range]),
-				name: Option.none<string>(),
-				settledBefore: frame.settledBefore,
-				until: Option.none<DateTime.Utc>()
-			}
-			const counted = yield* listOperationCounts(query)
+		const historyFrom = Effect.fnUntraced(function* (counts: Effect.Success<ReturnType<typeof countRange>>) {
 			const slotRows = Array.filter(
-				yield* listHistoryOperationSlots({...query, slot: frame.slot}),
-				row => row.at >= frame.first && row.at < frame.first + SLOTS
+				yield* listHistoryOperationSlots({...counts.query, slot: counts.frame.slot}),
+				row => row.at >= counts.frame.first && row.at < counts.frame.first + SLOTS
 			)
 			const slotsByOp = OperationKey.group(slotRows, OperationKey.of, row =>
 				HistorySlot.make({at: row.at, durationMs: row.durationMs, failures: row.failures, runs: row.runs})
 			)
 			const opsByApp = pipe(
-				counted,
+				counts.counted,
 				Array.map(row => ({
 					app: row.app,
 					operation: HistoryOperation.make({
@@ -475,7 +486,11 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				Array.groupBy(Struct.get('app')),
 				Record.map(group => appTotals(group).slots)
 			)
-			const appNames = pipe([...Record.values(apps), ...Record.keys(opsByApp)], Array.dedupe, Array.sort(Order.String))
+			const appNames = pipe(
+				[...Record.values(counts.query.apps), ...Record.keys(opsByApp)],
+				Array.dedupe,
+				Array.sort(Order.String)
+			)
 			return History.make({
 				apps: Array.map(appNames, name => {
 					const operations = pipe(opsByApp, Record.get(name), Option.getOrElse(Array.empty<HistoryOperation>))
@@ -486,8 +501,8 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 						state: rollupAppState(Array.map(operations, Struct.get('state')))
 					})
 				}),
-				first: frame.first,
-				slot: frame.slot
+				first: counts.frame.first,
+				slot: counts.frame.slot
 			})
 		})
 		// The last ten days' failed runs, grouped per operation into incidents wherever two failures are more than the gap apart.
@@ -570,71 +585,72 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				(SELECT min(start) FROM traces WHERE NOT waits AND start >= ${query.cutoff}) AS oldest,
 				(SELECT min(start) FROM traces WHERE NOT waits AND NOT rooted AND start >= ${query.settledBefore}) AS unsettled`
 		})
-		// What a range's watchers share: the read, run again on a write, when the oldest trace leaves the frame, or on a wake.
-		function sharedRead<A, E>(
+		// When a range's reads may have changed: on a write, and at the moment the oldest trace leaves the frame or a trace settles, checked at least once a minute since a write can bring an earlier one.
+		function rangeChanges(range: TimeFrame) {
+			const deadlines = Effect.gen(function* () {
+				const now = yield* DateTime.now
+				const next = yield* listChanges({
+					cutoff: DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range]),
+					settledBefore: DateTime.subtractDuration(now, Duration.minutes(1))
+				})
+				const due = Array.getSomes([
+					Option.map(next.oldest, DateTime.addDuration(TIME_FRAME_DURATIONS[range])),
+					Option.map(next.unsettled, DateTime.addDuration(Duration.minutes(1)))
+				])
+				if (!Array.isReadonlyArrayNonEmpty(due)) {
+					yield* Effect.sleep(Duration.minutes(1))
+					return false
+				}
+				const at = Array.min(due, DateTime.Order)
+				const wait = pipe(
+					DateTime.distance(now, at),
+					Duration.sum(Duration.millis(1)),
+					Duration.min(Duration.minutes(1))
+				)
+				yield* Effect.sleep(wait)
+				return DateTime.isLessThanOrEqualTo(at, DateTime.addDuration(now, wait))
+			}).pipe(Stream.fromEffectRepeat, Stream.filter(Function.identity), Stream.as(undefined))
+			return Stream.mergeAll([sql.reactive(['traces'], Effect.void), deadlines, slotWake(range)], {
+				concurrency: 'unbounded'
+			})
+		}
+		// Each range's counts, read once for its Overview and its History alike, as its changes come and its slots pass, no sooner than the range's pace; the latest replays to a late watcher.
+		const counts = yield* RcMap.make({
+			lookup: (range: TimeFrame) =>
+				rangeChanges(range).pipe(
+					liveRead(countRange(range), paceOf(range)),
+					Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
+				)
+		})
+		// What a range's watchers share: a read drawn from the range's counts, only when it changed.
+		function fromCounts<A, E>(
 			range: TimeFrame,
 			span: string,
-			read: Effect.Effect<A, E>,
-			same: Equivalence.Equivalence<A>,
-			// Moments the read changes by itself, such as a slot of the range passing.
-			wakes: Stream.Stream<void> = Stream.empty
+			read: (counted: Effect.Success<ReturnType<typeof countRange>>) => Effect.Effect<A, E>,
+			same: Equivalence.Equivalence<A>
 		) {
-			return Stream.merge(
-				sql.reactive(['traces'], Effect.void),
-				// A wake-up at the moment the oldest trace leaves the frame or a trace settles, checked at least once a minute since a write can bring an earlier one.
-				Effect.gen(function* () {
-					const now = yield* DateTime.now
-					const next = yield* listChanges({
-						cutoff: DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range]),
-						settledBefore: DateTime.subtractDuration(now, Duration.minutes(1))
-					})
-					const deadlines = Array.getSomes([
-						Option.map(next.oldest, DateTime.addDuration(TIME_FRAME_DURATIONS[range])),
-						Option.map(next.unsettled, DateTime.addDuration(Duration.minutes(1)))
-					])
-					if (!Array.isReadonlyArrayNonEmpty(deadlines)) {
-						yield* Effect.sleep(Duration.minutes(1))
-						return false
-					}
-					const at = Array.min(deadlines, DateTime.Order)
-					const wait = pipe(
-						DateTime.distance(now, at),
-						Duration.sum(Duration.millis(1)),
-						Duration.min(Duration.minutes(1))
-					)
-					yield* Effect.sleep(wait)
-					return DateTime.isLessThanOrEqualTo(at, DateTime.addDuration(now, wait))
-				}).pipe(Stream.fromEffectRepeat, Stream.filter(Function.identity))
-			).pipe(
-				// liveRead owns buffering and the cooldown; the shared stream replays its latest answer.
-				Stream.merge(wakes),
-				liveRead(read),
-				sharedTail({range, same, span})
-			)
+			return Stream.unwrap(RcMap.get(counts, range)).pipe(Stream.mapEffect(read), sharedTail({range, same, span}))
 		}
 		const overviews = yield* RcMap.make({
 			lookup: (range: TimeFrame) =>
-				sharedRead(
+				fromCounts(
 					range,
 					'Telemetry.watch',
-					Effect.map(readOverview(range), Struct.get('overview')),
+					counted => Effect.map(overviewFrom(counted), Struct.get('overview')),
 					Schema.toEquivalence(Overview)
 				)
 		})
 		const activities = yield* RcMap.make({
 			lookup: (range: TimeFrame) =>
-				sharedRead(
-					range,
-					'Telemetry.watchActivity',
-					readActivity(range),
-					Schema.toEquivalence(ActivityOverview),
-					slotWake(range)
+				rangeChanges(range).pipe(
+					liveRead(readActivity(range), paceOf(range)),
+					sharedTail({range, same: Schema.toEquivalence(ActivityOverview), span: 'Telemetry.watchActivity'})
 				)
 		})
 		// A range's history moves on each slot and as its oldest run leaves it; incidents are read again on a write and each minute, as their ten days move on.
 		const histories = yield* RcMap.make({
 			lookup: (range: TimeFrame) =>
-				sharedRead(range, 'Telemetry.watchHistory', readHistory(range), Schema.toEquivalence(History), slotWake(range))
+				fromCounts(range, 'Telemetry.watchHistory', historyFrom, Schema.toEquivalence(History))
 		})
 		const incidents = yield* RcMap.make({
 			lookup: (_live: 'live') =>
