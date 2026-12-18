@@ -314,7 +314,7 @@ private final class TitleHold: ObservableObject {
           } else if !pulled {
             pulled = true
             list.setContentOffset(
-              CGPoint(x: list.contentOffset.x, y: -list.adjustedContentInset.top - 60), animated: false)
+              CGPoint(x: list.contentOffset.x, y: -list.adjustedContentInset.top - 120), animated: false)
             continue
           }
         }
