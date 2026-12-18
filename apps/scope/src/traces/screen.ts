@@ -1,7 +1,8 @@
-import type {DateTime} from 'effect'
 import {
 	Predicate,
 	Array,
+	DateTime,
+	Order,
 	HashSet,
 	Duration,
 	Equal,
@@ -28,20 +29,21 @@ import {
 	fractionFormat,
 	noneOf,
 	noneWithin,
-	rangeLabel,
-	shortHash
+	rangeLabel
 } from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import type {Tone} from '@deslop/components/tokens'
 
 import {keptNotice, type ScopeReadFailure} from '#reads'
 
+import {appTitle} from '#activity/shared.ts'
 import {SIDES} from '#operations/screen.ts'
 import type {TraceRow} from '#search/contract.ts'
 import {DiagnosticQuery, OperationTrace, SpanLocator, TraceId, TraceRead, appName, sideOf} from '#telemetry/contract.ts'
 import type {DiagnosticRead, Side, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 import type {DiagnosticSelection} from '#telemetry/screen.ts'
 import {
+	causeOf,
 	changePage,
 	diagnosticOf,
 	diagnosticSubscriptions,
@@ -50,16 +52,13 @@ import {
 	logRows,
 	recordDiagnostic
 } from '#telemetry/screen.ts'
-import {brokenSpans} from '#telemetry/shared.ts'
+import {brokenSpans, slowestSpan} from '#telemetry/shared.ts'
 
 // Milliseconds in each unit a duration reads in.
 const UNIT_FACTORS: Record<string, number> = {h: 3_600_000, min: 60_000, s: 1000}
 
 // What a trace's panes say in place of rows, the same on the web and the iPhone.
 export const TRACE_WORDS = {
-	// The home's live hour, under its title.
-	lastHour: 'last hour',
-	live: STATUS.live,
 	noRuns: (range: string) => noneWithin('runs', rangeLabel(range)),
 	noSpans: noneOf('spans'),
 	spanMissing: 'This span is no longer available',
@@ -87,38 +86,50 @@ export function spanStates(spans: readonly TraceSpan[]) {
 	}
 }
 
-// A trace's summary never includes diagnostics. Those belong to its expanded spans.
+// A run as every list of runs draws it: when it started, its state word and why when it failed, else how long ago, and how long it took. A run's summary never includes diagnostics: those belong to its expanded spans.
 export function runRow(trace: OperationTrace, now: DateTime.Utc, operation: Option.Option<string>) {
 	const state = Option.isSome(trace.failure) ? SPAN_STATES.failed : SPAN_STATES.passed
-	const title =
-		Option.getOrUndefined(trace.failure)?.span ??
-		Option.getOrUndefined(trace.label) ??
-		Option.getOrUndefined(operation) ??
-		shortHash(trace.id)
 	const age = agoOf(trace.start, now)
 	const duration = durationOf(trace.duration)
+	const title = inZone(trace.start, 'second')
+	// What tells this run apart besides when it ran and how long it took: why it failed, else its own label when it differs from the route's name, else its age.
+	const line = Option.match(trace.failure, {
+		onNone: () =>
+			pipe(
+				trace.label,
+				Option.filter(label => !Option.contains(operation, label)),
+				Option.match({onNone: () => age, onSome: label => `${label} · ${age}`})
+			),
+		onSome: failure => `${state.label} · ${causeOf(failure)}`
+	})
 	return {
-		age,
-		// What tells this run apart besides when it ran and how long it took: the span that failed and why, else its own label when it differs from the operation's name.
-		detail: Option.match(trace.failure, {
-			onNone: () =>
-				pipe(
-					trace.label,
-					Option.filter(label => !Option.contains(operation, label)),
-					Option.getOrElse(Function.constant(''))
-				),
-			onSome: failure => Array.join([failure.span, ...Option.toArray(failure.error)], ' · ')
-		}),
 		duration,
 		figure: durationFigure(trace.duration),
 		id: trace.id,
-		label: Array.join([state.label, title, age, duration], ', '),
+		label: Array.join([title, line, duration], ', '),
+		line,
 		ms: Duration.toMillis(trace.duration),
 		// When it started, which orders a list newest first.
 		start: trace.start,
 		state,
 		title
 	}
+}
+
+// Failed runs first, the newest first among them, then the rest the slowest first.
+const RUN_ORDER = Order.make<OperationTrace>((left, right) => {
+	const failed = Option.isSome(left.failure)
+	if (failed !== Option.isSome(right.failure)) return failed ? -1 : 1
+	return failed ? DateTime.Order(right.start, left.start) : Duration.Order(right.duration, left.duration)
+})
+
+// A route's runs, the failed ones first and newest first among them, then the slowest first: what a look is for leads.
+export function runsOf(traces: readonly OperationTrace[], now: DateTime.Utc, operation: Option.Option<string>) {
+	return pipe(
+		traces,
+		Array.sort(RUN_ORDER),
+		Array.map(trace => runRow(trace, now, operation))
+	)
 }
 
 // search_traces' rows as an operation's runs: each names the span that failed and why, else its operation, with its start and length.
@@ -198,7 +209,7 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 	}
 }
 
-// A trace's header on both platforms: its root operation's name, then the service it ran in, how long it took and how it ended.
+// A trace's header on both platforms: its root operation's name, then the service it ran in, how long it took, how it ended, and where it spent its time.
 export function traceHeading(trace: TraceTree) {
 	const root = pipe(
 		trace.spans,
@@ -212,14 +223,28 @@ export function traceHeading(trace: TraceTree) {
 	return {
 		subtitle: Array.join(
 			[
-				...(Predicate.isUndefined(root) ? [] : [appName(root.service)]),
+				...(failed ? [SPAN_STATES[state].label] : []),
+				...(Predicate.isUndefined(root) ? [] : [appTitle(appName(root.service))]),
 				durationOf(trace.durationMs),
-				SPAN_STATES[state].label
+				// A run that passed says where its time went; one that failed opens where it broke.
+				...(failed
+					? []
+					: [
+							SPAN_STATES[state].label,
+							...Option.toArray(
+								Option.map(slowestSpan(trace.spans), span => `slowest ${span.name} ${durationOf(span.durationMs)}`)
+							)
+						])
 			],
 			' · '
 		),
 		title: root?.name ?? 'Trace'
 	}
+}
+
+// The span a run opens on: where it broke, else where it spent its time.
+export function focusOf(trace: TraceTree) {
+	return Option.orElse(trace.failure, () => Option.map(slowestSpan(trace.spans), SpanLocator.of))
 }
 
 // Paint the timeline while the independently keyed diagnostics catch up.
@@ -242,8 +267,8 @@ export function detailOf(options: {
 	if (Predicate.isUndefined(result) || !TraceRead.isAnyOf(['Present'])(result)) return {state: 'loading' as const}
 	return {
 		chart: timelineOf(result.trace.spans, result.trace.durationMs, inZone(result.trace.start, 'minute')),
-		// Where the trace broke, which a failure opens already expanded.
-		failure: result.trace.failure,
+		// Where the trace broke, else where it spent its time, which opens already expanded.
+		focus: focusOf(result.trace),
 		heading: traceHeading(result.trace),
 		logs: logRows(options.diagnostics.trace),
 		page: result.page,
@@ -275,7 +300,7 @@ export function landedPage(id: TraceId, span: Option.Option<SpanLocator>, read: 
 export function landedTrace(trace: TraceTree, logs: DiagnosticRead) {
 	return {
 		chart: timelineOf(trace.spans, trace.durationMs, inZone(trace.start, 'minute')),
-		failure: trace.failure,
+		focus: focusOf(trace),
 		heading: traceHeading(trace),
 		logs: logRows(Option.some(landedPage(trace.id, Option.none(), logs))),
 		page: 0,
@@ -303,8 +328,8 @@ export function detailReadOf(
 export type DisclosureMessage = typeof DisclosureMessage.Type
 export const DisclosureMessage = UiSchema.TaggedEnum({
 	Diagnostic: DiagnosticUpdate.fields,
-	// Where the trace broke, once its read names it: opened unless the reader already chose.
-	Failure: {locator: SpanLocator},
+	// Where the trace broke or spent its time, once its read names it: opened unless the reader already chose.
+	Focus: {locator: SpanLocator},
 	More: {key: Schema.String},
 	Reset: {},
 	Toggle: {locator: SpanLocator}
@@ -322,14 +347,14 @@ export function toggleSpan(spans: OpenSpans, locator: SpanLocator) {
 	return Record.set(spans, key, {diagnostics: {span: Option.none(), trace: Option.none()}, locator})
 }
 
-// A pinned span opens expanded, else the span where the trace broke.
+// A pinned span opens expanded, else the span where the trace broke or spent its time.
 function initialSpans(props: {
-	readonly failure: Option.Option<SpanLocator>
+	readonly focus: Option.Option<SpanLocator>
 	readonly pinned: Option.Option<SpanLocator>
 }) {
 	return pipe(
 		props.pinned,
-		Option.orElse(() => props.failure),
+		Option.orElse(() => props.focus),
 		Option.match({onNone: () => Record.empty<string, OpenSpans[string]>(), onSome: locator => toggleSpan({}, locator)})
 	)
 }
@@ -358,9 +383,9 @@ export const TraceDisclosures = Component.define({
 	message: DisclosureMessage,
 	model: OpenSpans,
 	name: 'ScopeSpanDetails',
-	// `failure` is where the trace broke, which opens expanded when nothing is pinned; none keeps every span closed.
+	// `focus` is where the trace broke or spent its time, which opens expanded when nothing is pinned; none keeps every span closed.
 	props: Schema.Struct({
-		failure: Schema.Option(SpanLocator),
+		focus: Schema.Option(SpanLocator),
 		id: Schema.Option(TraceId),
 		pinned: Schema.Option(SpanLocator)
 	}),
@@ -371,9 +396,9 @@ export const TraceDisclosures = Component.define({
 		if (!Equal.equals(props.id, previous.id) || !Equal.equals(props.pinned, previous.pinned)) {
 			return DisclosureMessage.Reset()
 		}
-		// The trace's read lands after its id: its failure opens then, and a later read naming the same one leaves the reader's choice alone.
-		if (Option.isNone(props.pinned) && !Equal.equals(props.failure, previous.failure)) {
-			return Option.getOrUndefined(Option.map(props.failure, locator => DisclosureMessage.Failure({locator})))
+		// The trace's read lands after its id: its focus opens then, and a later read naming the same one leaves the reader's choice alone.
+		if (Option.isNone(props.pinned) && !Equal.equals(props.focus, previous.focus)) {
+			return Option.getOrUndefined(Option.map(props.focus, locator => DisclosureMessage.Focus({locator})))
 		}
 		return undefined
 	},
@@ -407,7 +432,7 @@ export const TraceDisclosures = Component.define({
 						recordDiagnostic(row.diagnostics, spanReads($.props.id, row), message)
 					)
 			}),
-		Failure: ($, message) =>
+		Focus: ($, message) =>
 			Record.has($.model, SpanLocator.key(message.locator)) ? $.model : $.set(toggleSpan($.model, message.locator)),
 		More: ($, message) =>
 			updateSpan($.model, message.key, row => changePage(row.diagnostics, spanReads($.props.id, row), {scope: 'span'})),

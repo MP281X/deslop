@@ -268,6 +268,7 @@ button.ui-fold::before {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
+	white-space: pre;
 }
 
 .ui-ends > :last-child {

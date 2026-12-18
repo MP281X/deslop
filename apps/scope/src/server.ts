@@ -15,7 +15,7 @@ import {searchToolHandlers, searchTools} from '#search/handlers.ts'
 import {Search} from '#search/server.ts'
 import {scopeNotifications} from '#telemetry/notifications.ts'
 import {Telemetry} from '#telemetry/server.ts'
-import {traceAppResource} from '#traces/mcp-app.ts'
+import {scopeViews} from '#traces/mcp-app.ts'
 import {traceAppHandlers, traceAppTools} from '#traces/mcp.ts'
 import icon from '#web/icon.svg'
 
@@ -60,7 +60,7 @@ runApp({
 					Layer.provide(
 						Layer.mergeAll(searchToolHandlers, ingestionToolHandlers, metricToolHandlers, traceAppHandlers)
 					),
-					Layer.merge(traceAppResource)
+					Layer.merge(scopeViews)
 				)
 			})
 		),

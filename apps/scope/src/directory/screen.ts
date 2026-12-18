@@ -1,150 +1,341 @@
-import {Array, DateTime, Function, Option, Order, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Order, String, Struct, pipe} from 'effect'
 
-import {agoOf, durationOf, inZone} from '@deslop/components/format'
+import {AsyncResult} from 'effect/reactivity'
+
+import {countFormat, countOf, durationOf, rangeLabel} from '@deslop/components/format'
+import {verdictOf} from '@deslop/components/verdict'
 
 import type {ListOverview, Search} from '#reads'
-import {ScopeRoute} from '#reads'
+import {RANGE, ScopeRoute, levelOf, sectionOf, sectionSearch} from '#reads'
 
-import {STATE_INFO, appTitle} from '#activity/shared.ts'
+import type {Hour} from '#activity/contract.ts'
+import {STATE_INFO, appFigures, appTitle, figuresLine, overviewAppHistories} from '#activity/shared.ts'
+import type {HistoryBar, Section} from '#activity/shared.ts'
 import {metricSearch} from '#metrics/screen.ts'
-import {SIDES, appSearch, logSearch, overviewSearch, select, traceSearch} from '#operations/screen.ts'
-import type {ActiveOperation} from '#operations/screen.ts'
-import {OperationKey, type AppName, type OperationState, type SpanId, type TraceId} from '#telemetry/contract.ts'
-import {failureWords} from '#telemetry/screen.ts'
+import {SIDES, logSearch, select, traceSearch} from '#operations/screen.ts'
+import type {Model} from '#operations/screen.ts'
+import type {OperationsAnswer} from '#search/contract.ts'
+import {
+	OperationKey,
+	type AppName,
+	type OperationState,
+	type Runtime,
+	type SpanId,
+	type TraceId
+} from '#telemetry/contract.ts'
+import {causeOf} from '#telemetry/screen.ts'
 import {OPERATION_STATE_RANK} from '#telemetry/shared.ts'
 
-// The opened operation's heading over its runs: its app, name and runtime.
-export function operationHeading(active: Option.Option<ActiveOperation>) {
-	return Option.map(active, found => ({
-		app: found.app.name,
+// How many of the slowest routes the Overview lists after what needs a look.
+export const SLOWEST = 3
 
-		key: {app: found.app.name, name: found.operation.name, runtime: found.operation.runtime},
-		name: found.operation.name,
+export type Operation = ListOverview['apps'][number]['operations'][number]
 
-		side: SIDES[found.operation.runtime]
-	}))
+// A row's line: its state word, if any, then its facts.
+function lineOf(word: Option.Option<string>, facts: string) {
+	return {facts, line: Array.join([...Option.toArray(word), facts], ' · '), word}
 }
 
-// Keep the app's operations beside a trace. Use the latest start, since runs
-// in the overview arrive longest first.
-export function operationSidebar(active: ActiveOperation) {
-	const names = Array.groupBy(active.app.operations, Struct.get('name'))
+// The run a route's row opens: its newest failed run while it fails, else its slowest.
+function tellingOf(operation: Operation) {
+	const slowest = Array.reduce(operation.traces, Option.none<Operation['traces'][number]>(), (found, trace) =>
+		Option.exists(found, kept => Duration.isGreaterThanOrEqualTo(kept.duration, trace.duration))
+			? found
+			: Option.some(trace)
+	)
+	if (operation.state === 'slow' || operation.state === 'healthy') return slowest
+	return pipe(
+		operation.traces,
+		Array.reduce(Option.none<Operation['traces'][number]>(), (newest, trace) =>
+			Option.isNone(trace.failure) || Option.exists(newest, kept => DateTime.isGreaterThan(kept.start, trace.start))
+				? newest
+				: Option.some(trace)
+		),
+		Option.orElse(() => slowest)
+	)
+}
+
+// What a route's line and figure are made of, from the page's overview or list_operations' answer alike.
+export type RouteFigures = {
+	readonly app: AppName
+	readonly cause: Option.Option<string>
+	readonly failures: number
+	readonly name: string
+	readonly p95: Duration.Duration
+	readonly runs: number
+	readonly state: OperationState
+	readonly usual: Option.Option<Duration.Duration>
+}
+
+// A route's face, one anatomy on every surface and in the MCP view: its name, its state word when it needs a look, apart so a surface can set it in the state's ink, then its app and the figures that say why, and its p95.
+export function routeFace(route: RouteFigures) {
+	const title = appTitle(route.app)
+	const runs = countOf(route.runs, 'run', 'runs')
+	const facts =
+		route.state === 'healthy' || route.state === 'slow'
+			? [title, ...Option.toArray(Option.map(route.usual, usual => `usually ${durationOf(usual)}`)), runs]
+			: [title, `${countFormat.format(route.failures)} of ${runs} failed`, ...Option.toArray(route.cause)]
+	const line = lineOf(
+		route.state === 'healthy' ? Option.none() : Option.some(STATE_INFO[route.state].label),
+		Array.join(facts, ' · ')
+	)
+	const figure = durationOf(route.p95)
 	return {
-		rows: Array.map(active.app.operations, operation => {
-			const key = OperationKey.make({app: active.app.name, name: operation.name, runtime: operation.runtime})
-			const name =
-				(names[operation.name]?.length ?? 0) > 1 ? `${operation.name} · ${SIDES[operation.runtime]}` : operation.name
-			const time = Array.match(operation.traces, {
-				onEmpty: Function.constant(''),
-				onNonEmpty: group => inZone(pipe(group, Array.map(Struct.get('start')), Array.max(DateTime.Order)), 'minute')
-			})
-			return {id: OperationKey.id(key), key, name, state: STATE_INFO[operation.state], time}
-		}),
-		title: appTitle(active.app.name)
+		...line,
+		app: route.app,
+		appTitle: title,
+		figure,
+		label: `${route.name}, ${line.line}, p95 ${figure}`,
+		name: route.name,
+		tone: STATE_INFO[route.state].tone
 	}
 }
 
-// Where the operation runs, such as `deploy · Server`, under its name in the detail's header.
-export function operationLine(heading: Option.Option.Value<ReturnType<typeof operationHeading>>) {
-	return pipe([heading.app, heading.side], Array.filter(String.isNonEmpty), Array.join(' · '))
+export type RouteFace = ReturnType<typeof routeFace> & {readonly id: string}
+
+// The same name from two sides of an app says which it is.
+function sidedName(name: string, runtime: Runtime, twins: number) {
+	return twins > 1 && String.isNonEmpty(SIDES[runtime]) ? `${name} · ${SIDES[runtime]}` : name
 }
 
-// The URLs the web's rows link to: All apps overview, an app's operations, an operation, a run of the opened operation by its row's id, the trace or span a log was written in, and a metric.
+export type RouteRow = ReturnType<typeof routeRowsOf>[number]
+
+// Every route of the hour as one row: its face, and the run it opens.
+export function routeRowsOf(overview: Option.Option<ListOverview>) {
+	return pipe(
+		overview,
+		Option.match({onNone: Array.empty<ListOverview['apps'][number]>, onSome: Struct.get('apps')}),
+		Array.flatMap(app => {
+			const names = Array.groupBy(app.operations, Struct.get('name'))
+			// A route kept without a run, as a saved copy can hold one, has nothing to open and is left out.
+			return Array.flatMap(app.operations, operation =>
+				Option.toArray(
+					Option.map(tellingOf(operation), telling => {
+						const key = OperationKey.make({app: app.name, name: operation.name, runtime: operation.runtime})
+						return {
+							...routeFace({
+								app: app.name,
+								cause: Option.map(telling.failure, causeOf),
+								failures: operation.failures,
+								name: sidedName(operation.name, operation.runtime, names[operation.name]?.length ?? 0),
+								p95: operation.p95Ms,
+								runs: operation.count,
+								state: operation.state,
+								usual: operation.usualMs
+							}),
+							id: `route:${OperationKey.id(key)}` as const,
+							key,
+							p95: operation.p95Ms,
+							// The run its row opens, with the span to open in it.
+							run: telling.id,
+							runs: operation.count,
+							state: operation.state,
+							// When it last failed, which orders what needs a look.
+							when: telling.start
+						}
+					})
+				)
+			)
+		})
+	)
+}
+
+// list_operations' answer as the Overview's route rows, in the order the model read them.
+export function operationFacesOf(answer: {readonly apps: OperationsAnswer['apps']}) {
+	return Array.flatMap(answer.apps, app => {
+		const names = Array.groupBy(app.operations, Struct.get('name'))
+		return Array.map(app.operations, operation => {
+			const runtime = Option.getOrElse(operation.side, Function.constant('unknown' as const))
+			return {
+				...routeFace({
+					app: app.app,
+					cause: Option.map(operation.failure, causeOf),
+					failures: Option.getOrElse(operation.failedTraces, Function.constant(0)),
+					name: sidedName(operation.name, runtime, names[operation.name]?.length ?? 0),
+					p95: operation.p95Ms,
+					runs: operation.runs,
+					state: operation.state,
+					usual: operation.usualMs
+				}),
+				id: `route:${OperationKey.id(OperationKey.make({app: app.app, name: operation.name, runtime}))}`
+			}
+		})
+	})
+}
+
+// What needs a look, the worst first and then the newest.
+export function lookOf(rows: readonly RouteRow[]) {
+	return pipe(
+		rows,
+		// A route needs a look while it fails, failed in the hour, or runs slower than it usually does.
+		Array.filter(row => row.state !== 'healthy'),
+		Array.sortBy(
+			Order.mapInput(Order.Number, (row: RouteRow) => OPERATION_STATE_RANK[row.state]),
+			Order.mapInput(Order.flip(DateTime.Order), (row: RouteRow) => row.when)
+		)
+	)
+}
+
+// The slowest routes that need no look, by p95, so "any slow routes?" has an answer even when everything is ok.
+export function slowestOf(rows: readonly RouteRow[]) {
+	return pipe(
+		rows,
+		Array.filter(row => row.state === 'healthy' && row.runs > 0),
+		Array.sortWith(row => Duration.toMillis(row.p95), Order.flip(Order.Number)),
+		Array.take(SLOWEST)
+	)
+}
+
+// Routes the worst first, then by name, so a row never moves while its state holds.
+const WORST_FIRST = [
+	Order.mapInput(Order.Number, (route: RouteRow) => OPERATION_STATE_RANK[route.state]),
+	Order.mapInput(Order.String, (route: RouteRow) => route.name)
+] as const
+
+export type AppRow = ReturnType<typeof appRowsOf>[number]
+
+// Every app of the hour by name, so its row never moves: its state word when it needs a look, then its runs, p95 and failures; its routes open under it, the worst first.
+export function appRowsOf(hour: Option.Option<Hour>, routes: readonly RouteRow[]) {
+	const histories = Option.map(hour, overviewAppHistories)
+	const byApp = Array.groupBy(routes, Struct.get('app'))
+	return pipe(
+		hour,
+		Option.match({onNone: Array.empty<Hour['apps'][number]>, onSome: Struct.get('apps')}),
+		Array.sortWith(app => appTitle(app.name), Order.String),
+		Array.map(app => {
+			const status = STATE_INFO[app.state]
+			const figures = Option.flatMap(hour, found => appFigures(found, app.name))
+			const flagged = status.tone !== 'healthy' && status.tone !== 'inactive'
+			// A quiet app says so; one that ran says its figures, its state word first when it needs a look.
+			const line = pipe(
+				figures,
+				Option.filter(found => found.runs > 0),
+				Option.match({
+					onNone: () => lineOf(Option.none(), status.label),
+					onSome: found =>
+						lineOf(
+							Option.liftPredicate(status.label, () => flagged),
+							figuresLine(found)
+						)
+				})
+			)
+			return {
+				...line,
+				app: app.name,
+				// Its runs over the hour, each minute's slowest against its usual.
+				bars: pipe(
+					histories,
+					Option.flatMap(found => Array.findFirst(found.rows, row => row.app === app.name)),
+					Option.map(Struct.get('bars')),
+					Option.getOrElse(Array.empty<HistoryBar>)
+				),
+				figure: pipe(
+					figures,
+					Option.flatMap(Struct.get('p95')),
+					Option.match({onNone: Function.constant('—'), onSome: durationOf})
+				),
+				id: `app:${app.name}` as const,
+				label: `${appTitle(app.name)}, ${line.line}`,
+				name: appTitle(app.name),
+				routes: pipe(byApp[app.name] ?? [], Array.sortBy(...WORST_FIRST)),
+				state: app.state,
+				tone: status.tone
+			}
+		})
+	)
+}
+
+// The Overview's verdict over what needs a look, by route name.
+export function overviewVerdict(look: readonly RouteRow[]) {
+	return verdictOf(Array.map(look, Struct.get('name')))
+}
+
+// The facts after the Overview's freshness: its window, its apps and its runs.
+export function overviewFacts(apps: readonly AppRow[], routes: readonly RouteRow[]) {
+	const runs = Number.sumAll(Array.map(routes, Struct.get('runs')))
+	return [
+		`last ${rangeLabel(RANGE)}`,
+		...(Array.isReadonlyArrayEmpty(apps) ? [] : [countOf(apps.length, 'app', 'apps')]),
+		...(runs > 0 ? [countOf(runs, 'run', 'runs')] : [])
+	]
+}
+
+// What the Overview's search finds: the routes and the apps whose name holds the text, each in its own group.
+export function foundOf(query: string, routes: readonly RouteRow[], apps: readonly AppRow[]) {
+	const text = String.toLowerCase(String.trim(query))
+	function holds(words: readonly string[]) {
+		return Array.some(words, word => String.includes(String.toLowerCase(word), text))
+	}
+	return {
+		apps: Array.filter(apps, app => holds([app.name, app.app])),
+		routes: pipe(
+			routes,
+			Array.filter(route => holds([route.name, route.appTitle])),
+			Array.sortBy(...WORST_FIRST)
+		)
+	}
+}
+
+// The route the URL opens, with its figures, as its runs' header says it: its state word when it needs a look, its app and side, its p95 against its usual, and its runs.
+export function routeHeading(row: RouteRow, operation: Operation) {
+	const usual = Option.map(operation.usualMs, usualMs => `usually ${durationOf(usualMs)}`)
+	return {
+		line: Array.join(
+			[
+				...(row.state === 'healthy' ? [] : [STATE_INFO[row.state].label]),
+				pipe([row.appTitle, SIDES[operation.runtime]], Array.filter(String.isNonEmpty), Array.join(' · ')),
+				`p95 ${row.figure}`,
+				...Option.toArray(usual),
+				countOf(operation.count, 'run', 'runs'),
+				...(operation.failures > 0 ? [`${countFormat.format(operation.failures)} failed`] : [])
+			],
+			' · '
+		),
+		title: row.name
+	}
+}
+
+// The URLs the web's rows link to: a route's telling run, a route's runs, the trace or span a log was written in, a run of the route open, and a metric.
 export function linksOf(search: Search) {
 	return {
-		app: (app: AppName) => ScopeRoute.print(ScopeRoute.Home({search: appSearch(search, app)})),
+		app: (app: AppName, section: Section) =>
+			ScopeRoute.print(ScopeRoute.Home({search: {...sectionSearch(section), app: Option.some(app)}})),
 		log: (trace: TraceId, span: Option.Option<SpanId>) =>
 			ScopeRoute.print(ScopeRoute.Home({search: logSearch(search, {span, trace})})),
 		metric: (metric: {readonly app: AppName; readonly name: string}) =>
 			ScopeRoute.print(ScopeRoute.Home({search: metricSearch(search, metric)})),
-		operation: (key: OperationKey) =>
+		route: (row: RouteRow) =>
 			ScopeRoute.print(
 				ScopeRoute.Home({
-					search: select(search, {operation: key, spanId: Option.none(), traceId: Option.none()}, 'Traces')
+					search: select(search, {operation: row.key, spanId: Option.none(), traceId: Option.some(row.run)})
 				})
 			),
-		overview: (open = true) => ScopeRoute.print(ScopeRoute.Home({search: overviewSearch(search, {open})})),
 		run: (id: TraceId) => ScopeRoute.print(ScopeRoute.Home({search: traceSearch(search, id)}))
 	}
 }
 
-// Every operation of the range beside its app's name.
-function operationsOf(overview: Option.Option<ListOverview>) {
+// The first route needing a look at its telling run, while the Overview stands beside an empty detail.
+export function defaultSearch(model: {
+	readonly besideShown: boolean
+	readonly overview: Model['overview']
+	readonly route: ScopeRoute
+}) {
+	if (!model.besideShown || levelOf(model.route.search) > 0 || sectionOf(model.route.search) !== 'overview') {
+		return Option.none<Search>()
+	}
 	return pipe(
-		overview,
-		Option.match({onNone: Array.empty<ListOverview['apps'][number]>, onSome: Struct.get('apps')}),
-		Array.flatMap(app => Array.map(app.operations, operation => ({app: app.name, operation})))
+		model.overview,
+		AsyncResult.value,
+		routeRowsOf,
+		lookOf,
+		Array.head,
+		Option.map(row =>
+			select(model.route.search, {operation: row.key, spanId: Option.none(), traceId: Option.some(row.run)})
+		)
 	)
 }
 
-// What failed in the range, the worst first and then the latest: each failing operation once, by its latest failed trace, which opens at once with the failing span named.
-export function problemsOf(overview: Option.Option<ListOverview>, now: DateTime.Utc) {
-	return pipe(
-		operationsOf(overview),
-		Array.flatMap(found =>
-			Array.flatMap(found.operation.traces, trace =>
-				pipe(
-					trace.failure,
-					Option.map(failure => ({...found, failure, trace})),
-					Option.toArray
-				)
-			)
-		),
-		Array.sortBy(
-			Order.mapInput(
-				Order.Number,
-				(found: {readonly operation: {readonly state: OperationState}}) => OPERATION_STATE_RANK[found.operation.state]
-			),
-			Order.mapInput(
-				Order.flip(DateTime.Order),
-				(found: {readonly trace: {readonly start: DateTime.Utc}}) => found.trace.start
-			)
-		),
-		Array.dedupeWith((one, other) => one.app === other.app && one.operation === other.operation),
-		Array.map(found => ({
-			age: agoOf(found.trace.start, now),
-			app: appTitle(found.app),
-			appName: found.app,
-			cause: Array.join([found.failure.span, ...Option.toArray(Option.map(found.failure.error, failureWords))], ' · '),
-			// How long the failed run took, as the home's row ends.
-			duration: durationOf(found.trace.duration),
-			id: `problem:${found.trace.id}`,
-			name: found.operation.name,
-			state: STATE_INFO[found.operation.state],
-			trace: found.trace.id
-		}))
-	)
-}
-
-// What the Runs page's search finds: every operation of the range whose name or app holds the text, the worst first, then by app and name, each opening its runs.
-export function operationRows(overview: Option.Option<ListOverview>, query: string) {
-	const text = String.toLowerCase(String.trim(query))
-	return pipe(
-		operationsOf(overview),
-		Array.map(found => {
-			const key = OperationKey.make({app: found.app, name: found.operation.name, runtime: found.operation.runtime})
-			return {
-				app: found.app,
-				id: OperationKey.id(key),
-				key,
-				name: found.operation.name,
-				side: SIDES[found.operation.runtime],
-				state: found.operation.state
-			}
-		}),
-		Array.filter(
-			found =>
-				String.isEmpty(text) ||
-				String.includes(String.toLowerCase(found.name), text) ||
-				String.includes(String.toLowerCase(appTitle(found.app)), text)
-		),
-		Array.sort(
-			Order.combineAll<{readonly app: AppName; readonly name: string; readonly state: OperationState}>([
-				Order.mapInput(Order.Number, found => OPERATION_STATE_RANK[found.state]),
-				Order.mapInput(Order.String, found => found.app),
-				Order.mapInput(Order.String, found => found.name)
-			])
-		),
-		Array.map(found => ({...found, state: STATE_INFO[found.state]}))
-	)
+// The URL the detail shows: the URL's own, or beside an Overview with nothing chosen, the first route that needs a look at its telling run, so the open Duo and a wide window answer before a tap.
+export function shownSearch(model: Model): Search {
+	return Option.getOrElse(defaultSearch(model), () => model.route.search)
 }

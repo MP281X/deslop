@@ -2,9 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Option, Struct} from 'effect'
 
-import {ScopeRoute} from '#reads'
-
-import {figureText, metricRows, selectedRow} from './screen.ts'
+import {figureText, metricRows} from './screen.ts'
 
 import {MetricFigure, MetricList, MetricSummary} from '#metrics/contract.ts'
 import {AppName} from '#telemetry/contract.ts'
@@ -43,19 +41,6 @@ it('lists failing metrics first, then by app and name', () => {
 		'metric:gateway:z.checks',
 		'metric:trips:b.calls'
 	])
-})
-
-it('selects the open metric’s row, and nothing on the list itself', () => {
-	const metric = Option.getOrThrow(ScopeRoute.parse('/?source=trips&metric=rpc.requests')).search
-	assert.deepStrictEqual(
-		selectedRow(metric, {active: Option.some('operation:trips:server:Push.round'), opened: true}),
-		Option.some('metric:trips:rpc.requests')
-	)
-	const home = Option.getOrThrow(ScopeRoute.parse('/')).search
-	assert.deepStrictEqual(
-		selectedRow(home, {active: Option.some('operation:trips:server:Push.round'), opened: false}),
-		Option.none()
-	)
 })
 
 it('keeps a figure’s unit after one unbreakable space, durations and counts alike', () => {

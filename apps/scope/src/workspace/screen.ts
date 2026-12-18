@@ -1,73 +1,83 @@
-import {Array, DateTime, Equal, Option, Order, Predicate, Schema, String, Struct, pipe} from 'effect'
+import {Array, Equal, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component} from 'effect/ui'
 
+import {rangeLabel} from '@deslop/components/format'
 import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import type {RouteIntent} from '@deslop/components/navigation'
 import {PaneRead} from '@deslop/components/panes'
+import {sectionOf as sectionNamed} from '@deslop/components/sections'
+import {freshnessOf, headLine} from '@deslop/components/verdict'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {OpenUrl} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
+import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {Action, ScopeRoute, appPageOf, keptNotice, paneRead, rangeOf, overviewPageOf, viewOf, type Search} from '#reads'
+import {
+	Action,
+	RANGE,
+	ScopeRoute,
+	appOf,
+	keptNotice,
+	levelOf,
+	paneRead,
+	sectionOf,
+	sectionSearch,
+	type Search
+} from '#reads'
 
-import {readsOnRoute, subscriptionsOf} from '#activity/screen.ts'
-import {appOperationHistories, overviewAppHistories, replayTitle} from '#activity/shared.ts'
-import {linksOf, operationHeading, operationRows, operationSidebar, problemsOf} from '#directory/screen.ts'
-import {chosenMetric, metricReadOf, metricSearch, metricStateOf, metricsUpdate, selectedRow} from '#metrics/screen.ts'
+import {subscriptionsOf} from '#activity/screen.ts'
+import {SECTIONS, Section} from '#activity/shared.ts'
+import {
+	appRowsOf,
+	defaultSearch,
+	linksOf,
+	lookOf,
+	overviewFacts,
+	overviewVerdict,
+	routeHeading,
+	routeRowsOf,
+	shownSearch,
+	slowestOf
+} from '#directory/screen.ts'
+import {chosenMetric, metricReadOf, metricSearch, metricStateOf, metricsUpdate} from '#metrics/screen.ts'
 import {
 	logSearch,
-	activeAppOf,
 	appSearch,
-	directorySource,
-	overviewSearch,
 	parentSearch,
 	routeDepth,
 	select,
 	Message,
 	Model,
-	hourFirst,
-	incidentSearch,
-	selectionFor,
 	traceReadsOf,
 	traceSearch,
 	type scopeNavigation
 } from '#operations/screen.ts'
-import {AppName, OperationKey, TraceRead, type OperationTrace, type SpanId, type TraceId} from '#telemetry/contract.ts'
+import {type AppName, OperationKey, TraceRead, type SpanId, type TraceId} from '#telemetry/contract.ts'
 import type {LogScope} from '#telemetry/screen.ts'
 import {changePage, recordDiagnostic, traceReadState} from '#telemetry/screen.ts'
-import {detailOf, detailReadOf, runRow} from '#traces/screen.ts'
+import {detailOf, detailReadOf, runsOf} from '#traces/screen.ts'
 
-// The reads the route needs: the home draws from its own, and a page that is not found reads nothing.
-function readsOf(
-	model: Model,
-	route: {readonly home: boolean; readonly notFound: boolean},
-	traceReads: ReturnType<typeof traceReadState>
-) {
+// The reads the route needs: a page that is not found reads nothing.
+function readsOf(model: Model, route: {readonly notFound: boolean}, traceReads: ReturnType<typeof traceReadState>) {
 	if (route.notFound) return []
-	if (route.home) return [model.account, model.hour.result, model.incidents]
-	return [model.account, model.overview, ...traceReads.signInReads]
+	return [model.account, model.overview, model.hour, ...traceReads.signInReads]
 }
 
-// The hour the home and app views draw: the read of the hour it wants, else nothing until that one lands, so a replay never shows another hour's lines.
-function hourOf(model: Model, first: Option.Option<number>, now: Parameters<typeof replayTitle>[1]) {
-	const read = Equal.equals(model.hour.first, first) ? model.hour.result : AsyncResult.initial()
-	const value = AsyncResult.value(read)
-	const app = Option.filter(model.route.search.source, () => appPageOf(model.route.search))
-	return {
-		appHistory: Option.getOrUndefined(Option.zipWith(value, app, appOperationHistories)),
-		appPage: Option.getOrUndefined(app),
-		data: Option.getOrUndefined(value),
-		live: Option.isNone(model.route.search.incident),
-		notice: keptNotice(read, 'runs'),
-		overview: value.pipe(Option.map(overviewAppHistories), Option.getOrUndefined),
-		read: paneRead(read, 'runs'),
-		// The replayed hour as a clock reads it, while the incident's own hour is not yet known the live one.
-		title: Option.getOrUndefined(Option.map(first, minute => replayTitle(minute, now)))
-	}
+// A route's row: its telling run, the route's runs one Back behind it.
+function routeRun(row: {readonly key: OperationKey; readonly run: TraceId}) {
+	return Message.RouteRun({operation: row.key, trace: row.run})
+}
+
+// The line under a section's title: how current it is, then what it holds.
+function freshness(model: Model) {
+	return freshnessOf({
+		live: AsyncResult.isSuccess(model.overview) && !isSavedRead(model.overview),
+		updated: model.overviewAt
+	})
 }
 
 export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
@@ -87,52 +97,38 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 	}).make({
 		init: $ => ({
 			account: AsyncResult.initial(),
+			besideShown: false,
 			diagnostics: {span: Option.none(), trace: Option.none()},
-			hour: {first: Option.none(), result: AsyncResult.initial()},
-			incidents: AsyncResult.initial(),
+			hour: AsyncResult.initial(),
+			lookOpen: true,
 			metric: Option.none(),
 			metrics: AsyncResult.initial(),
-			opened: Option.none(),
 			overview: AsyncResult.initial(),
+			overviewAt: Option.none(),
 			route: $.props.route,
 			savedSignOut: false,
 			trace: Option.none(),
 			tracePageIndex: 0
 		}),
 		parts: (p, model) => {
-			const traced = traceReadsOf(model)
-			const directory = directorySource(model.route.search)
-			const active = Option.map(traced.selected.activeKey, OperationKey.id)
-			const tracePage = Option.isSome(traced.id)
-			const sidebar = pipe(
-				traced.selected.activeOperation,
-				Option.filter(() => tracePage && viewOf(model.route.search) === 'operations'),
-				Option.map(operationSidebar),
-				Option.getOrUndefined
-			)
+			const traced = traceReadsOf(model, shownSearch(model))
+			const section = sectionOf(model.route.search)
 			const depth = routeDepth(model.route)
-			const opened = (depth ?? 0) > 0
-			const traces: readonly OperationTrace[] = Option.match(traced.selected.activeOperation, {
-				onNone: Array.empty,
-				onSome: value => value.operation.traces
-			})
+			const notFound = Predicate.isUndefined(depth)
+			const overview = AsyncResult.value(model.overview)
+			const routes = routeRowsOf(overview)
+			const look = lookOf(routes)
+			const hour = AsyncResult.value(model.hour)
+			const apps = appRowsOf(hour, routes)
+			const openApp = appOf(model.route.search)
 			const timeline = AsyncResult.value(traced.read)
 			const traceReads = traceReadState(traced.read, traced.diagnostics)
-			const notFound = Predicate.isUndefined(depth)
-			const home = !notFound && (overviewPageOf(model.route.search) || appPageOf(model.route.search))
-			const hour = hourOf(model, hourFirst(model, p.props.now), p.props.now)
-			const overviewActive = !notFound && overviewPageOf(model.route.search)
-			const activeApp = Option.getOrUndefined(activeAppOf(model.route.search))
-			const history = Predicate.isUndefined(hour.appPage) ? hour.overview : hour.appHistory
-			const listRead = paneRead(model.overview, 'operations')
-			const overviewNotice = keptNotice(model.overview, 'operations')
+			const listRead = paneRead(model.overview, 'routes')
+			const overviewNotice = keptNotice(model.overview, 'routes')
 			const metrics = metricStateOf(model)
-			const problems = problemsOf(AsyncResult.value(model.overview), p.props.now)
-			const notices = {
-				logs: undefined,
-				metrics: Option.getOrUndefined(metrics.metric)?.notice ?? metrics.metricsNotice,
-				operations: (Option.isSome(traced.selected.activeKey) ? overviewNotice : undefined) ?? hour.notice
-			}
+			const activeRow = Option.flatMap(traced.selected.activeKey, key =>
+				Array.findFirst(routes, row => OperationKey.id(row.key) === OperationKey.id(key))
+			)
 			const detail = detailOf({
 				activeTrace: traced.selected.activeTrace,
 				diagnostics: traced.diagnostics,
@@ -142,139 +138,153 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				unavailable: AsyncResult.isFailure(model.overview)
 			})
 			return {
-				activeApp,
-				// The app whose operations the detail lists.
-				appPage: hour.appPage,
-				// The row a native list's selection opens: All apps overview, an app, an operation or a metric, or none after Back.
+				activeRow,
+				// The route's other runs, from the end of the run shown.
+				allRuns: p.part((el, event: string) => el.on(event, Message.AllRuns())),
+				// An app's logs or metrics.
+				appSection: p.part((el, event: string, target: {app: AppName; section: Section}) =>
+					el.on(event, Message.AppSection(target))
+				),
+				apps,
+				// The section chosen in the iPhone's section menu, by its id.
+				chooseSection: p.part(chooseToolbar(Section, choice => Message.Section({section: choice.id}))),
+				// The row a native list's selection opens: a route's run, an app's routes in place, or a metric; none after Back.
 				chosen: p.part(
 					chooseRow<Message>({
 						back: Message.Action({id: 'dismissed'}),
 						open: id =>
 							pipe(
-								Option.liftPredicate(Message.OverviewPage({open: true}), () => id === 'overview'),
+								Array.findFirst(routes, row => row.id === id),
+								Option.map(routeRun),
 								Option.orElse(() =>
 									pipe(
-										problems,
-										Array.findFirst(problem => problem.id === id),
-										Option.map(problem => Message.LogTarget({span: Option.none(), trace: problem.trace}))
+										apps,
+										Array.findFirst(app => app.id === id),
+										Option.map(app => Message.ToggleApp({app: app.app}))
 									)
 								),
-								Option.orElse(() =>
-									pipe(
-										Option.fromUndefinedOr(sidebar ?? hour.appHistory),
-										Option.flatMap(view =>
-											Array.findFirst<{id: string; key: OperationKey}>(view.rows, row => row.id === id)
-										),
-										Option.map(row => Message.Operation({operation: row.key}))
-									)
-								),
-								// An operation the Runs page's search found in any app.
-								Option.orElse(() =>
-									pipe(
-										operationRows(AsyncResult.value(model.overview), ''),
-										Array.findFirst(row => row.id === id),
-										Option.map(row => Message.Operation({operation: row.key}))
-									)
-								),
-								Option.orElse(() => chosenMetric(id, AsyncResult.value(model.metrics))),
-								Option.orElse(() =>
-									pipe(
-										id,
-										Option.liftPredicate(String.startsWith('app:')),
-										Option.map(app => Message.App({app: AppName.make(String.slice(app, 'app:'.length))}))
-									)
-								)
+								Option.orElse(() => chosenMetric(id, AsyncResult.value(model.metrics)))
 							)
 					})
 				),
-				defaultId: overviewActive ? 'overview' : Option.getOrUndefined(active),
+				// Whether the Overview has a route to show beside it before a tap.
+				defaultReady: section === 'overview' && (depth ?? 0) === 0 && Array.isReadonlyArrayNonEmpty(look),
+				// Whether the detail shows the first route needing a look, beside an Overview with nothing chosen.
+				defaultShown: Option.isSome(defaultSearch(model)),
 				depth: depth ?? 0,
 				detail,
 				detailRead: detailReadOf(detail, {
 					listRead,
-					opened,
+					opened: (depth ?? 0) > 0,
 					stale: Predicate.isNotUndefined(overviewNotice),
-					traceRead: paneRead(traced.read, 'this trace')
+					traceRead: paneRead(traced.read, 'this run')
 				}),
-				directorySource: directory,
-				history,
-				// The hour of every app, with per-operation two-color histories on the shared axis.
-				hour,
+				// The Overview's line under its title: `Live · last 1 h · 7 apps · 4,812 runs`.
+				headLine: headLine(freshness(model), overviewFacts(apps, routes)),
+				hourRead: paneRead(model.hour, 'runs'),
 				links: linksOf(model.route.search),
-				live: p.part((el, event: string) => el.on(event, Message.Incident({trace: Option.none()}))),
-				// The next page of a scope's entries: the web's More, the iPhone's last row coming on screen.
+				// The next page of a scope's entries: the web's last line coming into view, the iPhone's last row coming on screen.
 				logPage: p.part((el, event: string, scope: LogScope) => el.on(event, Message.LogPage({scope}))),
 				logTarget: p.part((el, event: string, id: TraceId, span: Option.Option<SpanId>) =>
 					el.on(event, Message.LogTarget({span, trace: id}))
 				),
+				look,
+				lookOpen: model.lookOpen,
 				notice:
-					keptNotice(traced.read, 'this trace') ??
+					keptNotice(traced.read, 'this run') ??
 					Option.getOrUndefined(Option.map(traced.diagnostics.trace, page => keptNotice(page.result, 'logs'))) ??
-					notices[viewOf(model.route.search)],
-				overviewActive,
+					(section === 'metrics'
+						? (Option.getOrUndefined(metrics.metric)?.notice ?? metrics.metricsNotice)
+						: (overviewNotice ?? keptNotice(model.hour, 'runs'))),
+				overviewRead: listRead,
 				...metrics,
-				openApp: p.part((el, event: string, app: AppName) => el.on(event, Message.App({app}))),
+				// The open app's routes, under its row on the Overview; on Logs and Metrics the one app they list.
+				openApp,
 				openLink: p.part((el, event: string, url: string) => el.on(event, Message.OpenLink({url}))),
 				openMetric: p.part((el, event: string, key: {app: AppName; name: string}) =>
 					el.on(event, Message.Metric({app: key.app, name: key.name}))
 				),
-				openOperation: p.part((el, event: string, key: OperationKey) =>
-					el.on(event, Message.Operation({operation: key}))
+				// A route's row: its telling run.
+				openRoute: p.part((el, event: string, row: {readonly key: OperationKey; readonly run: TraceId}) =>
+					el.on(event, routeRun(row))
 				),
-				openOverview: p.part((el, event: string, open: boolean) => el.on(event, Message.OverviewPage({open}))),
-				// The operation open (never auto-selected at launch).
-				operationHeading: operationHeading(traced.selected.activeOperation),
-				// The operations of the range whose name or app holds the Runs page's search.
-				operationsFor: (query: string) => operationRows(AsyncResult.value(model.overview), query),
-				// What failed in the range, which the iPhone's home leads with; held as placeholders until the range is first read.
-				problems,
-				problemsLoading: AsyncResult.isInitial(model.overview),
-				range: rangeOf(model.route.search),
-				reads: readsOf(model, {home, notFound}, traceReads),
-				// The route the search changes its view on, and back to the list from.
+				range: RANGE,
+				reads: readsOf(model, {notFound}, traceReads),
+				// The route open, with its runs: the failed first, then the slowest.
 				route: model.route,
+				routeDetail: Option.map(Option.all({operation: traced.selected.activeOperation, row: activeRow}), found => ({
+					...routeHeading(found.row, found.operation.operation),
+					row: found.row,
+					runs: runsOf(found.operation.operation.traces, p.props.now, model.route.search.operation)
+				})),
 				routeMissing: notFound || Option.exists(timeline, TraceRead.isAnyOf(['Missing'])),
-				// The overview keeps an operation's slowest runs; the list shows them newest first.
-				runs: pipe(
-					traces,
-					Array.sortWith(Struct.get('start'), Order.flip(DateTime.Order)),
-					Array.map(item => runRow(item, p.props.now, model.route.search.operation))
-				),
+				routes,
 				searchOwner: Option.map(AsyncResult.value(model.account), Struct.get('id')),
+				section,
+				// The other sections' line: how current, and the app they narrow to.
+				sectionLine: headLine(freshness(model), [
+					`last ${rangeLabel(RANGE)}`,
+					...Option.toArray(
+						Option.map(openApp, app =>
+							pipe(
+								apps,
+								Array.findFirst(row => row.app === app),
+								Option.map(Struct.get('name')),
+								Option.getOrElse(() => app)
+							)
+						)
+					)
+				]),
 				selection: {
 					back: p.part((el, event: string) => el.on(event, Message.Back())),
-					id: Predicate.isUndefined(sidebar) ? selectedRow(model.route.search, {active, opened}) : active,
+					// The list's row whose detail is shown: the route, the metric, or beside the Overview the first route needing a look.
+					id: pipe(
+						activeRow,
+						Option.map(Struct.get('id')),
+						Option.orElse(() =>
+							Option.map(
+								Option.all({app: model.route.search.source, name: model.route.search.metric}),
+								metric => `metric:${metric.app}:${metric.name}`
+							)
+						)
+					),
 					select: p.part((el, event: string, id: TraceId) => el.on(event, Message.Trace({id})))
 				},
-				sidebar,
+				showSection: p.part((el, event: string, chosen: Section) => el.on(event, Message.Section({section: chosen}))),
 				signedIn: signedIn({account: AsyncResult.value(model.account), saved: model.savedSignOut}),
+				slowest: slowestOf(routes),
+				// The section's large title.
+				title: sectionNamed(SECTIONS, section).label,
+				toggleApp: p.part((el, event: string, app: AppName) => el.on(event, Message.ToggleApp({app}))),
+				toggleLook: p.part((el, event: string) => el.on(event, Message.ToggleLook())),
 				toolbar: {actions: [], choose: p.part(chooseToolbar(Action, Message.Action))},
-				tracePage,
-				turnTrace: p.part((el, event: string, page: number) => el.on(event, Message.TracePage({page})))
+				turnTrace: p.part((el, event: string, page: number) => el.on(event, Message.TracePage({page}))),
+				verdict: overviewVerdict(look)
 			}
 		},
-		subscriptions: $ => subscriptionsOf($.model, $.props.now),
+		subscriptions: $ => subscriptionsOf($.model),
 		update: {
 			Account: ($, message) => $.evolve({account: message.result, savedSignOut: message.savedSignOut}),
 			Action: $ => back($, {dismissed: true}),
-			App: ($, message) => navigate($, appSearch($.model.route.search, message.app), 'select'),
+			// From a run the URL opened, its route's runs are one Back up; from the run shown beside the Overview, they open.
+			AllRuns: $ =>
+				levelOf($.model.route.search) === 2
+					? back($, {dismissed: false})
+					: navigate($, {...shownSearch($.model), span: Option.none(), trace: Option.none()}, 'select'),
+			AppSection: ($, message) => navigate($, {...sectionSearch(message.section), app: Option.some(message.app)}),
 			Back: $ => back($, {dismissed: false}),
+			BesideShown: ($, message) => $.evolve({besideShown: message.visible}),
 			Diagnostic: ($, message) =>
-				Option.match(recordDiagnostic($.model.diagnostics, traceReadsOf($.model).diagnostics, message), {
-					onNone: () => $.model,
-					onSome: diagnostics => $.evolve({diagnostics})
-				}),
-			Hour: ($, message) =>
-				Equal.equals(message.first, hourFirst($.model, $.props.now))
-					? $.evolve({hour: {first: message.first, result: message.result}})
-					: $.model,
-			Incident: ($, message) => navigate($, incidentSearch($.model.route.search, message.trace)),
-			Incidents: ($, message) => $.evolve({incidents: message.result}),
+				Option.match(
+					recordDiagnostic($.model.diagnostics, traceReadsOf($.model, shownSearch($.model)).diagnostics, message),
+					{onNone: () => $.model, onSome: diagnostics => $.evolve({diagnostics})}
+				),
+			Hour: ($, message) => $.evolve({hour: message.result}),
 			LogPage: ($, message) =>
-				Option.match(changePage($.model.diagnostics, traceReadsOf($.model).diagnostics, message), {
-					onNone: () => $.model,
-					onSome: diagnostics => $.evolve({diagnostics})
-				}),
+				Option.match(
+					changePage($.model.diagnostics, traceReadsOf($.model, shownSearch($.model)).diagnostics, message),
+					{onNone: () => $.model, onSome: diagnostics => $.evolve({diagnostics})}
+				),
 			LogTarget: ($, message) => navigate($, logSearch($.model.route.search, message), 'select'),
 			Metric: ($, message) => navigate($, metricSearch($.model.route.search, message), 'select'),
 			MetricRead: ($, message) => {
@@ -286,47 +296,46 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				return Predicate.isUndefined(next) ? $.model : $.evolve(next)
 			},
 			OpenLink: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
-			Operation: ($, message) =>
-				navigate(
-					$,
-					select(
-						$.model.route.search,
-						{operation: message.operation, spanId: Option.none(), traceId: Option.none()},
-						'Traces'
-					),
-					'select'
-				),
 			Overview: ($, message) => {
-				if (message.range !== rangeOf($.model.route.search)) return $.model
+				// A live answer says when it was read, which the header keeps once the stream stops; a refusal keeps nothing.
 				if (AsyncResult.isFailure(message.result) && isDeniedCause(message.result.cause)) {
-					return $.evolve({opened: Option.none(), overview: message.result})
+					return $.evolve({overview: message.result, overviewAt: Option.none()})
 				}
-				return $.evolve({
-					opened: Option.isSome($.model.route.search.source)
-						? $.model.opened
-						: Option.orElse($.model.opened, () => selectionFor({...$.model, overview: message.result}).source),
-					overview: message.result
-				})
+				const live = AsyncResult.isSuccess(message.result) && !isSavedRead(message.result)
+				return $.evolve({overview: message.result, overviewAt: live ? Option.some($.props.now) : $.model.overviewAt})
 			},
-			OverviewPage: ($, message) => navigate($, overviewSearch($.model.route.search, {open: message.open}), 'select'),
-			Route: ($, message) =>
-				slide(
+			Route: ($, message) => {
+				// The run read stays while the detail still shows it, the URL's own or the one beside an Overview with nothing chosen: its read does not start again.
+				const shown = shownSearch({...$.model, route: message.route}).trace
+				return slide(
 					$.evolve({
-						...readsOnRoute($.model, message.route),
 						route: message.route,
-						trace: Option.filter($.model.trace, trace => Option.contains(message.route.search.trace, trace.id)),
-						tracePageIndex: Equal.equals($.model.route.search.trace, message.route.search.trace)
-							? $.model.tracePageIndex
-							: 0
+						trace: Option.filter($.model.trace, trace => Option.contains(shown, trace.id)),
+						tracePageIndex: Equal.equals(shownSearch($.model).trace, shown) ? $.model.tracePageIndex : 0
 					}),
 					route => (routeDepth(route) ?? 0) > 0,
 					$.model.route,
 					message.route
+				)
+			},
+			RouteRun: ($, message) =>
+				navigate(
+					$,
+					select($.model.route.search, {
+						operation: message.operation,
+						spanId: Option.none(),
+						traceId: Option.some(message.trace)
+					}),
+					'select'
 				),
+			// Another section opens with nothing in it; the section shown again lists every app.
+			Section: ($, message) => navigate($, sectionSearch(message.section)),
+			ToggleApp: ($, message) => navigate($, appSearch($.model.route.search, message.app)),
+			ToggleLook: $ => $.evolve({lookOpen: !$.model.lookOpen}),
 			Trace: ($, message) => navigate($, traceSearch($.model.route.search, message.id), 'select'),
 			TracePage: ($, message) => $.evolve({tracePageIndex: message.page}),
 			TraceRead: ($, message) => {
-				const traced = traceReadsOf($.model)
+				const traced = traceReadsOf($.model, shownSearch($.model))
 				if (
 					!Option.contains(traced.id, message.query.id) ||
 					message.query.page !== $.model.tracePageIndex ||

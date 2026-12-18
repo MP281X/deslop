@@ -1,129 +1,74 @@
-import {Array, Function, Option, Order, Predicate, Struct, pipe} from 'effect'
+import {Array, Function, Option} from 'effect'
 
+import {countFormat} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
+import {NO_LINE, sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
-import {Button, SegmentLink, Segmented, Toolbar} from '@deslop/components/web/controls'
-import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost, WebVocabulary} from '@deslop/components/web/page'
 import {Screen, Shell, navSections} from '@deslop/components/web/shell'
-import type {BackOptions, NavPage, PaneOptions} from '@deslop/components/web/shell'
+import type {PaneOptions} from '@deslop/components/web/shell'
+import {Mark} from '@deslop/components/web/status'
 
 import {scopeApp, type ScopeScreen} from '#app'
-import {appPageOf, ScopeRoute, viewOf, type Search} from '#reads'
+import {ScopeRoute, sectionSearch} from '#reads'
 
-import {appTitle, sourceMark, ALL_APPS, SECTIONS} from '#activity/shared.ts'
+import {SECTIONS} from '#activity/shared.ts'
 import {appMark} from '#activity/web.ts'
-import {detail, detailOpen} from '#detail/web.ts'
-import {listContent} from '#list/web.ts'
-import {metricDetail} from '#metrics/web.ts'
-import {parentSearch} from '#operations/screen.ts'
-import {MODE_LABELS, SourceBrowser} from '#search/screen.ts'
+import {detail, detailOpen, parent} from '#detail/web.ts'
+import {logRows, metricList, overviewRows} from '#list/web.ts'
+import {SourceBrowser} from '#search/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
-import {reloadSearch, SaveSearch, searchInput, viewLinks} from '#search/web.ts'
-import type {AppName} from '#telemetry/contract.ts'
-import {TRACE_WORDS} from '#traces/screen.ts'
+import {reloadSearch, SaveSearch, searchInput} from '#search/web.ts'
 
 const ui = webComponents<never>()
 
-function parent(search: Search, press: BackOptions['press']) {
-	const target = parentSearch(search, {dismissed: false})
-	const link = {href: ScopeRoute.print(ScopeRoute.Home({search: target})), press}
-	if (Option.isSome(target.operation)) return {...link, label: 'Runs', symbol: 'list.bullet' as const}
-	if (Option.isSome(target.trace)) return {...link, label: 'Trace', symbol: 'list.bullet' as const}
-	if (appPageOf(target)) return {...link, label: 'Operations', symbol: 'list.bullet' as const}
-	if (viewOf(target) === 'logs') return {...link, label: MODE_LABELS.logs, symbol: 'doc.text' as const}
-	if (viewOf(target) === 'metrics') return {...link, label: MODE_LABELS.metrics, symbol: 'waveform.path.ecg' as const}
-	return {...link, label: ALL_APPS, symbol: 'waveform.path.ecg' as const}
-}
-
-// The sidebar's apps: each app of the hour by name, after Scope's one section, which opens the home, All apps.
-function appPages(screen: ScopeScreen) {
-	const open = Option.getOrUndefined(Option.map(screen.operationHeading, Struct.get('app'))) ?? screen.activeApp
-	return pipe(
-		screen.hour.overview?.rows ?? [],
-		Array.sortWith(Struct.get('name'), Order.String),
-		Array.map(
-			row =>
-				({
-					count: Option.none(),
-					current: !screen.overviewActive && open === row.app,
-					href: screen.links.app(row.app),
-					label: row.name,
-					mark: Option.fromUndefinedOr(sourceMark(row.app)),
-					press: Option.some((el, event) => screen.openApp(el, event, row.app)),
-					symbol: Option.some('terminal')
-				}) satisfies NavPage
-		)
-	)
-}
-
-// An app's mark and its Runs · Logs · Metrics switch at the head of its list; the home has neither.
-function appHead(h: WebHost, screen: ScopeScreen, filter: BrowserParts, app: Option.Option<AppName>) {
-	return Option.match(app, {
-		onNone: () => ({}),
-		onSome: found => ({
-			filters: Segmented(h, 'Views').children(
-				Array.map(viewLinks(screen.route, filter), link =>
-					link.press(SegmentLink(h, {current: link.current, href: link.href, label: link.label}), ROW_OPEN).key(link.id)
-				)
-			),
-			lead: appMark(h, found)
-		})
-	})
-}
-
-// The list column: the home, an app's runs, logs or metrics under its views, or an operation's runs beside its trace.
+// The section shown: its symbol, or the app it narrows to, its title, and how current it is with what it holds.
 function list(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
-	const toolbar = Toolbar(h, screen.toolbar)
-	const heading = Option.getOrUndefined(screen.operationHeading)
-	const source = Option.getOrUndefined(screen.directorySource)
-	if (filter.mode !== 'operations') {
+	const lead = Option.match(screen.section === 'overview' ? Option.none() : screen.openApp, {
+		onNone: () => Mark(h, {symbol: sectionOf(SECTIONS, screen.section).symbol}),
+		onSome: app => appMark(h, app)
+	})
+	if (screen.section === 'logs') {
 		return {
-			content: () => listContent(h, screen, filter),
-			controls: toolbar,
-			...appHead(h, screen, filter, screen.directorySource),
-			// The log search draws its own state under the field, which stays while it reads.
-			read: filter.mode === 'logs' ? READY : screen.metricsRead,
-			title: Predicate.isUndefined(source) ? MODE_LABELS[filter.mode] : appTitle(source),
-			waiting: () => listContent(h, screen, filter)
-		} satisfies PaneOptions<never>
-	}
-	if (screen.tracePage && Predicate.isNotUndefined(heading)) {
-		return {
-			code: true,
-			content: () => listContent(h, screen, filter),
-			controls: toolbar,
-			lead: appMark(h, heading.app),
+			content: () => logRows(h, screen, filter),
+			lead,
+			// The search draws its own state in the rows, which stay while it reads.
 			read: READY,
-			subtitle: heading.side,
-			title: heading.name
+			subtitle: screen.sectionLine,
+			title: screen.title
 		} satisfies PaneOptions<never>
 	}
-	const app = heading?.app ?? screen.appPage
+	if (screen.section === 'metrics') {
+		return {
+			content: () => metricList(h, screen, filter),
+			lead,
+			read: READY,
+			subtitle: screen.sectionLine,
+			title: screen.title
+		} satisfies PaneOptions<never>
+	}
 	return {
-		content: () => listContent(h, screen, filter),
-		controls: [!screen.hour.live && screen.live(Button(h), 'click').key('live').children(TRACE_WORDS.live), toolbar],
-		...appHead(h, screen, filter, Option.fromUndefinedOr(app)),
-		read: screen.hour.read,
-		subtitle: screen.hour.title ?? (Predicate.isUndefined(app) ? TRACE_WORDS.lastHour : undefined),
-		title: Predicate.isUndefined(app) ? ALL_APPS : appTitle(app)
+		content: () => overviewRows(h, screen, filter),
+		lead,
+		read: screen.overviewRead,
+		subtitle: screen.headLine,
+		title: screen.title
 	} satisfies PaneOptions<never>
 }
 
-// Scope on the web: the apps and tools in the sidebar, the hour's timeline or a tool's rows in the list, and a trace, an operation's runs or a metric in the detail.
+// Scope on the web: its sections in the sidebar, the section's rows in the list, and a route's runs, a run or a metric in the detail; beside an Overview with something to look at, the first one before a tap.
 export function ScopeWebApp(elements: WebVocabulary) {
 	const previous = reloadSearch()
 	return scopeApp(elements, (h, screen) =>
 		SourceBrowser(h, {
 			key: 'source',
 			props: {
-				app: screen.directorySource,
+				app: screen.section === 'logs' ? screen.openApp : Option.none(),
 				draft: Option.filter(
 					previous,
 					saved => screen.accountGeneration === 0 && Option.contains(screen.searchOwner, saved.owner)
 				),
-				range: screen.range,
 				route: screen.route,
 				web: true
 			},
@@ -136,44 +81,31 @@ export function ScopeWebApp(elements: WebVocabulary) {
 								Shell(h, {
 									account: {...screen.accountSignOut, signIn: screen.authenticate},
 									app: 'scope',
-									back: detailOpen(screen)
-										? Option.some(parent(screen.route.search, screen.selection.back))
-										: Option.none(),
-									detail: Option.match(screen.metric, {
-										onNone: () => detail(h, screen),
-										onSome: metric => metricDetail(h, metric, screen.range)
-									}),
+									back: detailOpen(screen) ? Option.some(parent(screen)) : Option.none(),
+									// Beside an Overview with something to look at, the first one stands in the detail before a tap.
+									beside: screen.defaultReady,
+									detail: detail(h, screen),
 									// What the detail holds, so a fold keeps its place and another one starts at the top.
-									detailKey: pipe(
-										Option.map(screen.route.search.trace, id =>
-											screen.detail.state === 'ready' ? `${id}:${screen.detail.page}` : id
-										),
-										Option.orElse(() => Option.map(screen.metric, metric => `metric:${metric.app}:${metric.name}`)),
-										Option.orElse(() =>
-											Option.map(screen.route.search.operation, operation =>
-												Array.join(
-													[
-														'operation',
-														...Option.toArray(screen.route.search.source),
-														operation,
-														...Option.toArray(screen.route.search.side)
-													],
-													':'
-												)
-											)
-										)
+									detailKey: Option.map(screen.selection.id, id =>
+										Option.match(screen.route.search.trace, {onNone: () => id, onSome: trace => `${id}:${trace}`})
 									),
-									extra: {label: 'Apps', pages: appPages(screen)},
 									list: list(h, screen, filter),
 									name: 'Scope',
 									notice: screen.notice ?? screen.disclosures.notice ?? filter.notice,
 									retry: screen.retry,
-									// The logs' and metrics' own search, else the bar's field only jumps.
-									search: filter.mode === 'operations' ? undefined : searchInput(h, filter),
+									search: searchInput(h, filter),
 									sections: navSections(SECTIONS, {
-										current: 'overview',
-										href: () => screen.links.overview(false),
-										press: () => (el, event) => screen.openOverview(el, event, false)
+										current: screen.section,
+										href: id => ScopeRoute.print(ScopeRoute.Home({search: sectionSearch(id)})),
+										// The Overview's figure is how many routes need a look.
+										line: id =>
+											id === 'overview' && Array.isReadonlyArrayNonEmpty(screen.look)
+												? {
+														figure: Option.some(countFormat.format(screen.look.length)),
+														summary: Option.some(screen.verdict.title)
+													}
+												: NO_LINE,
+										press: id => (el, event) => screen.showSection(el, event, id)
 									})
 								}),
 								...Option.toArray(accountNotice(h, screen.accountSignOut))

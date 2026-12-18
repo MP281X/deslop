@@ -2,15 +2,12 @@ import {String, Array, Effect, Function, MutableRef, Option, Schema, Stream, pip
 
 import {Mount} from 'effect/ui'
 
-import type {Press} from '@deslop/components/model'
 import {SearchInput} from '@deslop/components/web/controls'
 import type {WebHost} from '@deslop/components/web/page'
 import {SEARCH_OR_JUMP} from '@deslop/components/web/shell'
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import {ScopeRoute, viewSearch} from '#reads'
-
-import {MODES, SearchDraft} from './screen.ts'
+import {SearchDraft} from './screen.ts'
 import type {BrowserParts} from './screen.ts'
 
 const KEY = 'scope.search'
@@ -71,19 +68,7 @@ export const SaveSearch = Mount.makeStream(
 		)
 )
 
-// The views in the sidebar's foot: the logs and the metrics, each with its own search.
-export function viewLinks(route: ScopeRoute, filter: BrowserParts) {
-	return Array.map(MODES, mode => ({
-		current: filter.mode === mode.id,
-		href: ScopeRoute.print(ScopeRoute.Home({search: viewSearch(route.search, mode.id)})),
-		id: mode.id,
-		label: mode.label,
-		press: ((el, event) => filter.changeMode(el, event, mode.id)) satisfies Press,
-		symbol: mode.symbol
-	}))
-}
-
-// The logs' or metrics' search, in the bar's field. Escape closes it.
+// The bar's search, for the section shown. Escape clears it.
 export function searchInput(h: WebHost, filter: BrowserParts) {
 	return filter
 		.closeKeys(filter.input(SearchInput(h, {label: filter.label, placeholder: SEARCH_OR_JUMP}), 'input'), 'keydown')

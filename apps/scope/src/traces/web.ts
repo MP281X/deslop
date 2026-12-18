@@ -7,10 +7,10 @@ import type {SymbolName} from '@deslop/components/model'
 import type {Tone} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {Waterfall} from '@deslop/components/web/chart'
-import {Button} from '@deslop/components/web/controls'
 import {Block, BlockLabel, ExternalLink, Facts} from '@deslop/components/web/detail'
 import {Empty, Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
+import {NEXT_PAGE, NextPage} from '@deslop/components/web/place'
 import {Cell, Meta, RowTarget, Table, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions, Target} from '@deslop/components/web/table'
 
@@ -133,26 +133,25 @@ const NavigateSpans = Mount.makeStream(
 // A trace's screen model beside its spans: the open span's details by its key, from the page's disclosures or the one span an MCP view opens, and the page's handlers where it can be pressed.
 export type TraceContentOptions = {readonly page: Disclosures['page']; readonly screen?: ScopeScreen}
 
-// The log entries read so far, oldest first, with More beneath while there are others on the page.
+// The log entries read so far, oldest first; while there are others, the place under them reads the next page as it comes into view.
 function logLines(
 	h: WebHost,
 	page: ReturnType<typeof logRows>,
 	options: {readonly screen?: ScopeScreen; readonly span?: string}
 ) {
+	const key = options.span ?? 'trace'
 	return [
 		Array.isReadonlyArrayNonEmpty(page.entries) &&
 			logTable(h, {key: 'lines', rows: Array.map(page.entries, entry => ({...entry, target: Option.none()}))}),
-		// More beneath them on the page: the trace's next page, or the open span's.
 		Option.match(Option.fromUndefinedOr(options.screen), {
 			onNone: Function.constUndefined,
 			onSome: screen =>
 				page.more &&
+				// Keyed by the pages read, so a page too short to push it out of view still reads the next.
 				Option.match(Option.fromUndefinedOr(options.span), {
-					onNone: () => screen.logPage(Button(h), 'click', 'trace'),
-					onSome: key => screen.disclosures.more(Button(h), 'click', key)
+					onNone: () => screen.logPage(NextPage(h, `more:${key}:${page.pages}`), NEXT_PAGE, 'trace'),
+					onSome: span => screen.disclosures.more(NextPage(h, `more:${key}:${page.pages}`), NEXT_PAGE, span)
 				})
-					.key('more')
-					.children('More logs')
 		}),
 		Predicate.isNotUndefined(page.problem) && Notice(h, {text: page.problem, tone: 'warning'}).key('problem')
 	]
@@ -205,15 +204,30 @@ function attributes(
 	]
 }
 
-// The trace's spans on one clock: each row opens what its span holds beneath it, the arrow keys walk the tree and Escape closes a row. An MCP view draws the spans with the one it opens already open.
+// A span's bar on the trace's clock, its state's ink only where it broke or was refused.
+function barOf(row: TraceReady['chart']['rows'][number]) {
+	const tone = SPAN_STATES[row.state].tone
+	return {
+		depth: row.depth,
+		left: row.left,
+		name: row.span.name,
+		root: row.span.depth === 0,
+		state: tone === 'error' || tone === 'warning' ? tone : undefined,
+		value: row.value,
+		width: row.fraction
+	}
+}
+
+// The trace's spans on one clock: each row opens what its span holds beneath it, the arrow keys walk the tree and Escape closes a row. A read-only view opens each span in place with no script: the one it read with all it holds, the others with when they started.
 function spanChart(h: WebHost, ready: TraceReady, options: TraceContentOptions) {
 	if (Array.isReadonlyArrayEmpty(ready.chart.rows)) {
 		return [Empty(h, {symbol: 'list.bullet', title: TRACE_WORDS.noSpans}).key('none')]
 	}
 	const spans = Array.map(ready.chart.rows, Struct.get('span'))
+	const screen = options.screen
 	return [
-		Option.exists(Option.fromUndefinedOr(options.screen), screen =>
-			Option.exists(screen.route.search.span, locator => !Array.some(spans, span => SpanLocator.same(span, locator)))
+		Option.exists(Option.fromUndefinedOr(screen), found =>
+			Option.exists(found.route.search.span, locator => !Array.some(spans, span => SpanLocator.same(span, locator)))
 		)
 			? Notice(h, {text: TRACE_WORDS.spanMissing, tone: 'warning'}).key('gone')
 			: undefined,
@@ -222,27 +236,27 @@ function spanChart(h: WebHost, ready: TraceReady, options: TraceContentOptions) 
 			.onMount(NavigateSpans({spans}))
 			.children(
 				Waterfall.Scale(h, {start: ready.chart.start, ticks: ready.chart.ticks, unit: ready.chart.unit}),
-				Array.flatMap(ready.chart.rows, row => {
-					const panel = `scope-details-${row.id}`
-					const read = options.page(row.id)
-					const tone = SPAN_STATES[row.state].tone
-					return [
-						Waterfall.Row(
+				Predicate.isUndefined(screen) &&
+					Array.map(ready.chart.rows, row => {
+						const read = options.page(row.id)
+						return Waterfall.Fold(
 							h,
-							{
-								depth: row.depth,
-								left: row.left,
-								name: row.span.name,
-								root: row.span.depth === 0,
-								state: tone === 'error' || tone === 'warning' ? tone : undefined,
-								value: row.value,
-								width: row.fraction
-							},
-							button =>
-								(Predicate.isUndefined(options.screen)
-									? button
-									: options.screen.disclosures.toggle(button, 'click', SpanLocator.of(row.span))
-								)
+							{...barOf(row), key: row.id, label: row.label, open: Predicate.isNotUndefined(read)},
+							Predicate.isUndefined(read)
+								? Facts(h, 'fields', [
+										{label: 'Start', value: `+${milliseconds(Duration.toMillis(row.span.offsetMs))}`}
+									])
+								: attributes(h, row.span, read, options)
+						)
+					}),
+				Predicate.isNotUndefined(screen) &&
+					Array.flatMap(ready.chart.rows, row => {
+						const panel = `scope-details-${row.id}`
+						const read = options.page(row.id)
+						return [
+							Waterfall.Row(h, barOf(row), button =>
+								screen.disclosures
+									.toggle(button, 'click', SpanLocator.of(row.span))
 									.key(row.id)
 									.attrs({
 										'aria-controls': panel,
@@ -250,13 +264,13 @@ function spanChart(h: WebHost, ready: TraceReady, options: TraceContentOptions) 
 										'aria-label': row.label,
 										'data-span-key': row.id
 									})
-						),
-						Predicate.isNotUndefined(read) &&
-							Waterfall.More(h, {depth: row.depth, id: panel})
-								.key(`more:${row.id}`)
-								.children(attributes(h, row.span, read, options))
-					]
-				})
+							),
+							Predicate.isNotUndefined(read) &&
+								Waterfall.More(h, {depth: row.depth, id: panel})
+									.key(`more:${row.id}`)
+									.children(attributes(h, row.span, read, options))
+						]
+					})
 			)
 	]
 }

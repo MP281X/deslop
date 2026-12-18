@@ -1,17 +1,17 @@
-import {Array, DateTime, Duration, Number, Option, Order, Record, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Order, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {APP_TITLES} from '@deslop/components/apps'
-import {countFormat, dayOf, durationOf, inZone, isSameDay} from '@deslop/components/format'
+import {countFormat, durationOf, inZone} from '@deslop/components/format'
 import {appMarks} from '@deslop/components/marks'
 import type {SymbolName} from '@deslop/components/model'
 import {sections} from '@deslop/components/sections'
+import type {Section as SectionOptions} from '@deslop/components/sections'
 import type {Tone} from '@deslop/components/tokens'
 
 import {MINUTE, SLOTS} from './contract.ts'
-import type {Hour, HourOperation, Incident} from './contract.ts'
+import type {Hour, HourOperation} from './contract.ts'
 
-import {OperationKey} from '#telemetry/contract.ts'
-import type {AppName, AppState, TraceId} from '#telemetry/contract.ts'
+import type {AppName, AppState} from '#telemetry/contract.ts'
 import {APP_STATE_RANK, excessOverUsual} from '#telemetry/shared.ts'
 
 // Accessible labels, icons and tones for every health state across web and iPhone.
@@ -33,14 +33,6 @@ export function sourceMark(app: string) {
 // An app's name as its own title writes it, such as OPM.
 export function appTitle(app: string) {
 	return Option.getOrUndefined(Record.get<string, string>(APP_TITLES, app)) ?? String.capitalize(app)
-}
-
-function minuteOf(at: DateTime.DateTime) {
-	return Math.floor(DateTime.toEpochMillis(at) / MINUTE)
-}
-
-function hourAxis(first: number) {
-	return Array.map([0, SLOTS / 2, SLOTS], offset => inZone(DateTime.makeUnsafe((first + offset) * MINUTE), 'minute'))
 }
 
 export type HistoryBar = {readonly at: number; readonly base: number; readonly excess: number}
@@ -81,35 +73,6 @@ function history(name: string, state: AppState, samples: ReturnType<typeof sampl
 	return {bars, label: `${name}, ${STATE_INFO[state].label}${spikes ? ', above usual duration' : ''}`, name, state}
 }
 
-export function appOperationHistories(hour: Hour, app: AppName) {
-	const operations = pipe(
-		hour.apps,
-		Array.findFirst(candidate => candidate.name === app),
-		Option.match({onNone: Array.empty<HourOperation>, onSome: Struct.get('operations')})
-	)
-	const rows = Array.map(operations, op => ({op, samples: samplesOf(hour.first, op)}))
-	const scale = scaleOf(rows)
-	const names = Array.groupBy(operations, Struct.get('name'))
-	return {
-		axis: hourAxis(hour.first),
-		midpoint: scale.midpoint,
-		rows: Array.map(rows, row => {
-			const key = OperationKey.make({app, name: row.op.name, runtime: row.op.runtime})
-			return {
-				...history(
-					(names[row.op.name]?.length ?? 0) > 1 ? `${row.op.name} · ${row.op.runtime}` : row.op.name,
-					row.op.state,
-					row.samples,
-					scale.top
-				),
-				app,
-				id: OperationKey.id(key),
-				key
-			}
-		})
-	}
-}
-
 // The longest operation in a minute supplies both parts of the bar. Never transfer a shorter operation's excess onto it.
 export function overviewAppHistories(hour: Hour) {
 	const rows = pipe(
@@ -136,7 +99,9 @@ export function overviewAppHistories(hour: Hour) {
 	)
 	const scale = scaleOf(rows)
 	return {
-		axis: hourAxis(hour.first),
+		axis: Array.map([0, SLOTS / 2, SLOTS], offset =>
+			inZone(DateTime.makeUnsafe((hour.first + offset) * MINUTE), 'minute')
+		),
 		midpoint: scale.midpoint,
 		rows: Array.map(rows, row => ({
 			...history(appTitle(row.app.name), row.app.state, row.samples, scale.top),
@@ -146,61 +111,36 @@ export function overviewAppHistories(hour: Hour) {
 	}
 }
 
-export type HistoryRow =
-	| ReturnType<typeof overviewAppHistories>['rows'][number]
-	| ReturnType<typeof appOperationHistories>['rows'][number]
-
-export function durationPoints(item: HistoryRow, palette: {readonly progress: string; readonly warning: string}) {
+export function durationPoints(
+	item: {readonly bars: readonly HistoryBar[]},
+	palette: {readonly progress: string; readonly warning: string}
+) {
 	return Array.flatMap(item.bars, bar => [
 		...(bar.base > 0 ? [{color: palette.progress, x: bar.at, y: bar.base}] : []),
 		...(bar.excess > 0 ? [{color: palette.warning, x: bar.at, y: bar.excess}] : [])
 	])
 }
 
-// The first minute of the hour an incident is replayed in: the hour around it, or its first three quarters when it lasted longer, never past now.
-export function replayFirst(
-	incident: {readonly end: DateTime.DateTime; readonly start: DateTime.DateTime},
-	now: DateTime.DateTime
-) {
-	const start = minuteOf(incident.start)
-	const end = minuteOf(incident.end)
-	return Number.min(
-		end - start >= SLOTS ? start - SLOTS / 4 : Math.floor((start + end) / 2) - SLOTS / 2,
-		minuteOf(now) - Number.decrement(SLOTS)
-	)
-}
+export type Section = typeof Section.Type
+// Scope's sections: the Overview, every app's logs, and every app's metrics.
+export const Section = Schema.Literals(['overview', 'logs', 'metrics'])
 
-// The hour a replay shows, as a clock reads it, its day first when it is not today: `Dec 5 · 14:02–15:02`.
-export function replayTitle(first: number, now: DateTime.DateTime) {
-	const from = DateTime.makeUnsafe(first * MINUTE)
-	const until = DateTime.makeUnsafe((first + SLOTS) * MINUTE)
-	const hours = `${inZone(from, 'minute')}–${inZone(until, 'minute')}`
-	return isSameDay(from, now) ? hours : `${dayOf(from, now)} · ${hours}`
-}
-
-// The incident a trace names, among the ten days held.
-export function incidentOf(incidents: readonly Incident[], trace: Option.Option<TraceId>) {
-	return Option.flatMap(trace, id => Array.findFirst(incidents, incident => incident.trace === id))
-}
-
-// Every app of the hour together, as the home's title names it.
-export const ALL_APPS = 'All apps'
-
-// Scope's one section, declared once: the web's sidebar, the iPhone's section menu and the G jump read it. Its apps follow it in the sidebar.
-export const SECTIONS = sections([{id: 'overview', key: 'o', label: ALL_APPS, symbol: 'waveform.path.ecg'}] as const)
-
-// The home's group of every app, under what needs a look.
-export const APPS = 'Apps'
+// Scope's sections, declared once: the web's sidebar, the iPhone's section menu, the G jumps and the empty states read them. The Overview is the home.
+export const SECTIONS = sections([
+	{id: 'overview', key: 'o', label: 'Overview', symbol: 'waveform.path.ecg'},
+	{id: 'logs', key: 'l', label: 'Logs', symbol: 'doc.text'},
+	{id: 'metrics', key: 'm', label: 'Metrics', symbol: 'square.stack.3d.up'}
+] as const satisfies readonly SectionOptions<Section>[])
 
 // The three figures an app or operation leads with, in the words both surfaces use.
-export const FIGURE_WORDS = {calls: 'calls', failed: 'failed', p95: 'p95'} as const
+export const FIGURE_WORDS = {failed: 'failed', p95: 'p95', runs: 'runs'} as const
 
 type Minute = {readonly at: number; readonly failures: number; readonly ms: number; readonly runs: number}
 
-// An hour of minutes as figures: the calls, the p95 and the failures, each with its minute series on the hour's 60 slots. The p95 is the 95th percentile of runs from each minute's own p95, weighted by its runs: as close to the hour's as minute summaries allow.
+// An hour of minutes as figures: the runs, the p95 and the failures, each with its minute series on the hour's 60 slots. The p95 is the 95th percentile of runs from each minute's own p95, weighted by its runs: as close to the hour's as minute summaries allow.
 function figuresOf(first: number, minutes: readonly Minute[]) {
 	const shown = Array.filter(minutes, minute => minute.at >= first && minute.at < first + SLOTS)
-	const calls = Number.sumAll(Array.map(shown, Struct.get('runs')))
+	const runs = Number.sumAll(Array.map(shown, Struct.get('runs')))
 	function series(value: (found: readonly Minute[]) => number) {
 		return Array.makeBy(SLOTS, slot =>
 			pipe(
@@ -211,10 +151,8 @@ function figuresOf(first: number, minutes: readonly Minute[]) {
 		)
 	}
 	return {
-		calls,
 		failed: Number.sumAll(Array.map(shown, Struct.get('failures'))),
 		minutes: {
-			calls: series(found => Number.sumAll(Array.map(found, Struct.get('runs')))),
 			failed: series(found => Number.sumAll(Array.map(found, Struct.get('failures')))),
 			// A minute's slowest operation stands for it, as the home's history draws it.
 			p95: series(found => Array.reduce(found, 0, (most, minute) => Number.max(most, minute.ms)))
@@ -227,48 +165,47 @@ function figuresOf(first: number, minutes: readonly Minute[]) {
 				Option.isSome(state.found)
 					? state
 					: {
-							found: Option.liftPredicate(minute.ms, () => state.runs + minute.runs >= calls * 0.95),
+							found: Option.liftPredicate(minute.ms, () => state.runs + minute.runs >= runs * 0.95),
 							runs: state.runs + minute.runs
 						}
 			),
 			Struct.get('found'),
 			Option.map(Duration.millis)
-		)
+		),
+		runs
 	}
 }
 
-function operationMinutes(operation: HourOperation) {
-	return Array.map(operation.slots, slot => ({
-		at: slot.at,
-		failures: slot.failures,
-		ms: Duration.toMillis(slot.durationMs),
-		runs: slot.runs
-	}))
-}
-
 export type Figures = ReturnType<typeof figuresOf>
-
-// One operation's hour as figures.
-export function operationFigures(hour: Hour, operation: HourOperation) {
-	return figuresOf(hour.first, operationMinutes(operation))
-}
 
 // An app's hour as figures, from its operations' minutes; a quiet app has none.
 export function appFigures(hour: Hour, app: AppName) {
 	return pipe(
 		hour.apps,
 		Array.findFirst(candidate => candidate.name === app),
-		Option.map(found => figuresOf(hour.first, Array.flatMap(found.operations, operationMinutes)))
+		Option.map(found =>
+			figuresOf(
+				hour.first,
+				Array.flatMap(found.operations, operation =>
+					Array.map(operation.slots, slot => ({
+						at: slot.at,
+						failures: slot.failures,
+						ms: Duration.toMillis(slot.durationMs),
+						runs: slot.runs
+					}))
+				)
+			)
+		)
 	)
 }
 
-// An app's or operation's figures in one line, latency first so a narrow row keeps it, such as `p95 40 ms · 3 failed · 1,204 calls`, failures only when there are some.
+// An app's or operation's figures in one line, latency first so a narrow row keeps it, such as `p95 40 ms · 3 failed · 1,204 runs`, failures only when there are some.
 export function figuresLine(figures: Figures) {
 	return Array.join(
 		[
 			...Option.toArray(Option.map(figures.p95, p95 => `${FIGURE_WORDS.p95} ${durationOf(p95)}`)),
 			...(figures.failed > 0 ? [`${countFormat.format(figures.failed)} ${FIGURE_WORDS.failed}`] : []),
-			`${countFormat.format(figures.calls)} ${FIGURE_WORDS.calls}`
+			`${countFormat.format(figures.runs)} ${FIGURE_WORDS.runs}`
 		],
 		' · '
 	)

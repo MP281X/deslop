@@ -1,4 +1,4 @@
-import {Array, Duration, Function, Number, Option, Order, Predicate, String, Struct, Tuple, pipe} from 'effect'
+import {Array, Duration, Number, Option, Order, Predicate, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -16,7 +16,7 @@ import {
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
-import {keptNotice, overviewPageOf, paneRead, rangeOf, viewOf} from '#reads'
+import {RANGE, keptNotice, paneRead} from '#reads'
 import type {ScopeReadFailure, Search} from '#reads'
 
 import type {MetricDetail, MetricFigure, MetricKind, MetricList, MetricSummary} from './contract.ts'
@@ -73,21 +73,28 @@ export type MetricRow = {
 	readonly failing: boolean
 	readonly id: ReturnType<typeof metricRowId>
 	readonly kind: MetricKind
+	// Its kind and, where it has several, how many label sets: `Histogram · 3 label sets`.
+	readonly line: string
 	readonly name: string
 	readonly series: number
 	readonly value: string
 }
 
-// The list's rows, the ones whose outcome failed first, then by app and name; a search keeps those whose name matches.
+// The list's rows, the ones whose outcome failed first, then by app and name; a search keeps those whose name or app matches.
 export function metricRows(metrics: Option.Option<MetricList>, query: string, app: Option.Option<AppName>) {
 	const text = String.toLowerCase(String.trim(query))
 	return pipe(
 		metrics,
 		Option.map(Struct.get('metrics')),
 		Option.getOrElse(Array.empty<MetricSummary>),
-		// An app's view lists only its own metrics.
+		// Narrowed to one app, only its own metrics.
 		Array.filter(metric => Option.isNone(app) || Option.contains(app, metric.app)),
-		Array.filter(metric => String.isEmpty(text) || String.includes(String.toLowerCase(metric.name), text)),
+		Array.filter(
+			metric =>
+				String.isEmpty(text) ||
+				String.includes(String.toLowerCase(metric.name), text) ||
+				String.includes(String.toLowerCase(appTitle(metric.app)), text)
+		),
 		Array.sort(
 			Order.combineAll([
 				Order.mapInput(Order.flip(Order.Boolean), (metric: MetricSummary) => metric.failing),
@@ -102,6 +109,7 @@ export function metricRows(metrics: Option.Option<MetricList>, query: string, ap
 					failing: metric.failing,
 					id: metricRowId(metric),
 					kind: metric.kind,
+					line: Array.join([kindOf(metric.kind), ...(metric.series > 1 ? [`${metric.series} label sets`] : [])], ' · '),
 					name: metric.name,
 					series: metric.series,
 					value: figureText(metric.value, metric.unit)
@@ -119,60 +127,15 @@ export function chosenMetric(id: string, metrics: Option.Option<MetricList>) {
 	)
 }
 
-// The list row the URL opens: its metric, an app in the sidebar, All apps overview, else its operation or trace; none on the list itself.
-export function selectedRow(
-	search: Search,
-	options: {readonly active: Option.Option<string>; readonly opened: boolean}
-) {
-	if (!options.opened) return Option.none<string>()
-	return pipe(
-		Option.all({app: search.source, name: search.metric}),
-		Option.map(metricRowId),
-		// An app's operations and what they open keep its row selected in the App sidebar.
-		Option.orElse(() =>
-			pipe(
-				search.source,
-				Option.filter(() => Option.isNone(search.all) && viewOf(search) === 'operations'),
-				Option.map(app => `app:${app}`)
-			)
-		),
-		Option.orElse(() => Option.liftPredicate('overview', () => overviewPageOf(search))),
-		Option.orElse(() => Option.orElseSome(options.active, Function.constant('trace')))
-	)
-}
-
 // What a metric's pane says in place of its chart, the same on the web and the iPhone.
 export function noSamples(range: string) {
 	return noneWithin('samples', rangeLabel(range))
 }
 
-// The three headline figures at the top of a metric's detail (no textual p50).
-export function metricKpis(detail: MetricDetail) {
-	if (detail.kind === 'histogram') {
-		return Tuple.make(
-			{label: 'Typical', value: figureText(detail.p50, detail.unit)},
-			{label: '95th', value: figureText(detail.p95, detail.unit)},
-			{label: 'Observations', value: compactCountFormat.format(detail.count)}
-		)
-	}
-	if (detail.kind === 'gauge') {
-		return Tuple.make(
-			{label: 'Latest', value: figureText(detail.latest, detail.unit)},
-			{label: 'Min', value: figureText(detail.min, detail.unit)},
-			{label: 'Max', value: figureText(detail.max, detail.unit)}
-		)
-	}
-	return Tuple.make(
-		{label: 'Total', value: figureText(detail.total, detail.unit)},
-		{label: 'Latest', value: figureText(detail.latest, detail.unit)},
-		{label: 'Samples', value: compactCountFormat.format(detail.count)}
-	)
-}
-
 // One figure over a metric's chart: its name, the number large and its unit beside it.
 function figureOf(label: string, figure: Option.Option<MetricFigure | number>, unit: string) {
 	const shown = boundedFigure(figure, unit)
-	return {label, unit: shown.unit, value: `${shown.prefix}${shown.value}`}
+	return {label, text: textOf(shown), unit: shown.unit, value: `${shown.prefix}${shown.value}`}
 }
 
 // The iPhone's figures over a metric's chart, each fact once, and the count they rest on under it: a histogram's percentiles and extremes, a gauge's latest and range, a counter's total and latest.
@@ -205,27 +168,13 @@ export function metricFigures(detail: MetricDetail) {
 	}
 }
 
-// The line under a metric's name: its app, its kind and its unit, as `trips · histogram · ms`.
+// The line under a metric's name: its app, its kind and its unit, as `Trips · Histogram · ms`.
 export function metricLine(metric: {readonly app: AppName; readonly kind: MetricKind; readonly unit: string}) {
 	return pipe(
-		[appTitle(metric.app), metric.kind, metric.unit === '1' ? '' : metric.unit],
+		[appTitle(metric.app), kindOf(metric.kind), metric.unit === '1' ? '' : metric.unit],
 		Array.filter(String.isNonEmpty),
 		Array.join(' · ')
 	)
-}
-
-// The figures under a metric's chart: what its kind reports over the range.
-export function metricFacts(detail: MetricDetail) {
-	return [
-		{label: 'Kind', symbol: 'info.circle' as const, value: kindOf(detail.kind)},
-		...(String.isEmpty(detail.unit) ? [] : [{label: 'Unit', symbol: 'tag' as const, value: detail.unit}]),
-		...(detail.kind === 'histogram'
-			? [
-					{label: 'Fastest', symbol: 'bolt' as const, value: figureText(detail.min, detail.unit)},
-					{label: 'Slowest', symbol: 'clock' as const, value: figureText(detail.max, detail.unit)}
-				]
-			: [])
-	]
 }
 
 // The range's points drawn as one bar per slot, every bar against the busiest.
@@ -241,7 +190,6 @@ export function metricSearch(search: Search, metric: {readonly app: AppName; rea
 		...search,
 		metric: Option.some(metric.name),
 		operation: Option.none(),
-		pane: Option.none(),
 		side: Option.none(),
 		source: Option.some(metric.app),
 		span: Option.none(),
@@ -256,9 +204,7 @@ export function metricStateOf(model: Model) {
 		metric: Option.map(Option.all({app: model.route.search.source, name: model.route.search.metric}), query => {
 			const result = pipe(
 				model.metric,
-				Option.filter(
-					found => found.app === query.app && found.name === query.name && found.range === rangeOf(model.route.search)
-				),
+				Option.filter(found => found.app === query.app && found.name === query.name && found.range === RANGE),
 				Option.match({
 					onNone: () => AsyncResult.initial<MetricDetail, ScopeReadFailure>(),
 					onSome: found => found.result
@@ -285,7 +231,7 @@ export function metricReadOf(
 	if (
 		!Option.contains(model.route.search.metric, message.name) ||
 		!Option.contains(model.route.search.source, message.app) ||
-		rangeOf(model.route.search) !== message.range
+		RANGE !== message.range
 	) {
 		return undefined
 	}
@@ -294,7 +240,7 @@ export function metricReadOf(
 
 // The metrics read a subscription answers, kept only while the URL still names its range. Returning to the view keeps the list held, waiting, while its watch starts again, so its rows and position stay.
 export function metricsUpdate(model: Model, range: TimeFrame, result: Model['metrics']) {
-	if (range !== rangeOf(model.route.search)) return undefined
+	if (range !== RANGE) return undefined
 	if (AsyncResult.isInitial(result) && Option.isSome(AsyncResult.value(model.metrics))) {
 		return {metrics: AsyncResult.waiting(model.metrics)}
 	}

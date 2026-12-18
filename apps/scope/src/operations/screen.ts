@@ -1,5 +1,4 @@
-import type {DateTime} from 'effect'
-import {Array, Equal, Option, Predicate, Schema, Struct, pipe} from 'effect'
+import {Array, Equal, Function, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
@@ -13,17 +12,17 @@ import type {Search} from '#reads'
 import {
 	Action,
 	ScopeRoute,
-	appPageOf,
+	appOf,
 	levelOf,
-	openingApp,
-	rangeOf,
-	viewOf,
+	opened,
+	sectionOf,
+	sectionSearch,
 	ListOverview,
 	ScopeReadFailure
 } from '#reads'
 
-import {Hour, Incidents} from '#activity/contract.ts'
-import {incidentOf, replayFirst} from '#activity/shared.ts'
+import {Hour} from '#activity/contract.ts'
+import {Section} from '#activity/shared.ts'
 import {MetricDetail, MetricList} from '#metrics/contract.ts'
 import {AppName, OperationKey, SpanId, SpanLocator, TimelineQuery, TraceId, TraceRead} from '#telemetry/contract.ts'
 import type {Runtime} from '#telemetry/contract.ts'
@@ -33,40 +32,35 @@ export const SIDES: Record<Runtime, string> = {mobile: 'iOS', server: 'Server', 
 
 export type Selection = {operation: OperationKey; spanId: Search['span']; traceId: Search['trace']}
 
-export function directorySource(search: Search) {
-	if (Option.isSome(search.all)) return Option.none<AppName>()
-	return search.source
-}
-
-// The URL a selection produces in the given pane; a pick keeps the pane it was made in and the page's time frame.
-export function select(search: Search, selection: Selection, pane: Option.Option.Value<Search['pane']>) {
+// The URL a route's row opens: its run, the route's runs one Back behind it; the section and its open app stay.
+export function select(search: Search, selection: Selection) {
 	return {
-		all: Option.isNone(directorySource(search)) ? Option.some('1' as const) : Option.none(),
-		incident: search.incident,
+		...search,
 		metric: Option.none(),
 		operation: Option.some(selection.operation.name),
-		pane: Option.some(pane),
-		range: search.range,
 		// A runtime Scope could not tell is no side, so the address never says `side=unknown`.
 		side: Option.liftPredicate(selection.operation.runtime, runtime => runtime !== 'unknown'),
 		source: Option.some(selection.operation.app),
 		span: selection.spanId,
-		trace: selection.traceId,
-		view: Option.none()
+		trace: selection.traceId
 	} satisfies Search
 }
 
+// A run of the route open, from its runs.
 export function traceSearch(search: Search, id: TraceId): Search {
-	return {...search, pane: Option.some('Trace' as const), span: Option.none(), trace: Option.some(id)}
+	return {...search, span: Option.none(), trace: Option.some(id)}
 }
 
+// The run a log line was written in, with its span open when it names one.
 export function logSearch(search: Search, target: {span: Option.Option<SpanId>; trace: TraceId}): Search {
 	return {
 		...search,
+		// The app the logs were narrowed to stays, so Back lands on the same lines.
+		app: appOf(search),
 		metric: Option.none(),
 		operation: Option.none(),
-		pane: Option.some(Option.isSome(target.span) ? ('Span' as const) : ('Trace' as const)),
 		side: Option.none(),
+		source: Option.none(),
 		span: Option.map(target.span, spanId => SpanLocator.make({spanId, traceId: target.trace})),
 		trace: Option.some(target.trace)
 	}
@@ -78,56 +72,24 @@ export function routeDepth(route: ScopeRoute) {
 	return levelOf(route.search)
 }
 
-export function parentSearch(search: Search, options: {readonly dismissed: boolean}) {
+// Back from a run of a route lands on the route's runs, from a span on its whole run, else on the section with its open app.
+export function parentSearch(search: Search, options: {readonly dismissed: boolean}): Search {
 	if (!options.dismissed && Option.isSome(search.trace) && Option.isSome(search.operation)) {
-		return {...search, pane: Option.some('Traces' as const), span: Option.none(), trace: Option.none()}
+		return {...search, span: Option.none(), trace: Option.none()}
 	}
 	if (!options.dismissed && Option.isSome(search.trace) && Option.isSome(search.span)) {
-		return {...search, pane: Option.some('Trace' as const), span: Option.none()}
+		return {...search, span: Option.none()}
 	}
-	// Back lands where the item was opened: an app's runs, logs or metrics, else the home, whose replayed hour stays. An app's logs or metrics, left themselves, return to the home: no view lists every app's.
-	const view = viewOf(search)
-	const leaving = {
-		...search,
-		metric: Option.none(),
-		operation: Option.none(),
-		pane: Option.none(),
-		side: Option.none(),
-		span: Option.none(),
-		trace: Option.none(),
-		view: view === 'operations' ? Option.none() : Option.some(view)
-	}
-	if (appPageOf(leaving) && !appPageOf(search)) return leaving
-	const opened = Option.isSome(search.metric) || Option.isSome(search.operation) || Option.isSome(search.trace)
-	if (view !== 'operations' && opened && Option.isSome(directorySource(leaving))) return leaving
-	return {...leaving, all: Option.none(), source: Option.none(), view: Option.none()}
+	return {...sectionSearch(sectionOf(search)), app: appOf(search)}
 }
 
-// The URL of an app's operations, opened from the sidebar or overview.
+// The Overview with an app's routes open under its row, or closed again; another app's close.
 export function appSearch(search: Search, app: AppName): Search {
 	return {
-		...parentSearch(search, {dismissed: true}),
-		all: Option.none(),
-		pane: Option.none(),
-		source: Option.some(app),
-		view: Option.none()
+		...search,
+		app: Option.filter(Option.some(app), name => !Option.contains(appOf(search), name)),
+		source: Option.filter(search.source, () => opened(search))
 	}
-}
-
-// The URL of the All apps timeline overview; `open` sets `pane=Overview` so folded views open the detail column and preserve it across folds.
-export function overviewSearch(search: Search, options: {readonly open?: boolean} = {}): Search {
-	return {
-		...parentSearch(search, {dismissed: true}),
-		all: Option.none(),
-		pane: options.open === true ? Option.some('Overview' as const) : Option.none(),
-		source: Option.none(),
-		view: Option.none()
-	}
-}
-
-// The home replaying an incident's hour, or back to the live hour; a second choice of the same incident returns to live.
-export function incidentSearch(search: Search, trace: Option.Option<TraceId>): Search {
-	return {...search, incident: Option.filter(trace, id => !Option.contains(search.incident, id))}
 }
 
 export type ActiveOperation = {
@@ -135,62 +97,45 @@ export type ActiveOperation = {
 	operation: ListOverview['apps'][number]['operations'][number]
 }
 
-// A quiet frame is not a missing trace: retain explicit URL ids for the detail reader; never auto-open an intrusive trace at launch.
-export function selectionOf(overview: Option.Option<ListOverview>, search: Search, opened: Option.Option<AppName>) {
+// A deliberate route or run stays selected even when its rows are outside the hour; a route without a side matches its name on any side, as a notification's link names it.
+export function selectionOf(overview: Option.Option<ListOverview>, search: Search) {
 	const requested = search.trace
-	const selection = Option.map(
-		Option.all({
-			app: Option.orElse(search.source, () => opened),
-			name: search.operation,
-			// An address without a side names an operation whose runtime Scope could not tell.
-			runtime: Option.orElse(search.side, () => Option.some('unknown' as const))
-		}),
-		key => ({operation: OperationKey.of(key), spanId: search.span, traceId: search.trace}) satisfies Selection
-	)
-	const source = pipe(
-		search.source,
-		Option.orElse(() =>
-			Option.filter(
-				opened,
-				name =>
-					Option.isSome(requested) || Array.some(Option.getOrUndefined(overview)?.apps ?? [], app => app.name === name)
+	const activeOperation = Option.flatMap(Option.all({app: search.source, name: search.operation}), key =>
+		pipe(
+			Option.getOrUndefined(overview)?.apps ?? [],
+			Array.findFirst(candidate => candidate.name === key.app),
+			Option.flatMap(app =>
+				pipe(
+					app.operations,
+					Array.findFirst(
+						operation =>
+							operation.name === key.name &&
+							(Option.isNone(search.side) || Option.contains(search.side, operation.runtime))
+					),
+					Option.map(operation => ({app, operation}) satisfies ActiveOperation)
+				)
 			)
-		),
-		Option.orElse(() => Option.flatMap(overview, openingApp))
+		)
 	)
-	const activeOperation = pipe(
-		Option.map(selection, Struct.get('operation')),
-		Option.flatMap(key => {
-			const chosen = Option.getOrUndefined(
-				Array.findFirst(Option.getOrUndefined(overview)?.apps ?? [], candidate => candidate.name === key.app)
-			)
-			if (Predicate.isUndefined(chosen)) return Option.none<ActiveOperation>()
-			return pipe(
-				chosen.operations,
-				Array.findFirst(operation => operation.runtime === key.runtime && operation.name === key.name),
-				Option.map(operation => ({app: chosen, operation}))
-			)
-		}),
-		Option.filter(active => Option.isNone(directorySource(search)) || Option.contains(source, active.app.name))
-	)
-	// A deliberate operation or trace stays selected even if its rows are outside this time frame.
 	const activeKey = pipe(
 		activeOperation,
 		Option.map(active =>
 			OperationKey.make({app: active.app.name, name: active.operation.name, runtime: active.operation.runtime})
 		),
-		Option.orElse(() => Option.map(selection, Struct.get('operation')))
+		Option.orElse(() =>
+			Option.map(Option.all({app: search.source, name: search.operation}), key =>
+				OperationKey.of({...key, runtime: Option.getOrElse(search.side, Function.constant('unknown' as const))})
+			)
+		)
 	)
 	const listed = Option.flatMap(activeOperation, active =>
 		Array.findFirst(active.operation.traces, trace => Option.contains(requested, trace.id))
 	)
-
 	return {
 		activeKey,
 		activeOperation,
 		activeTrace: Option.map(requested, id => ({id, summary: listed})),
-		pickedSpan: Option.filter(search.span, () => Option.isSome(requested)),
-		source
+		pickedSpan: Option.filter(search.span, () => Option.isSome(requested))
 	}
 }
 
@@ -198,8 +143,6 @@ export type AccountRead = typeof AccountRead.Type
 export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 export type HourRead = typeof HourRead.Type
 export const HourRead = AsyncResult.Schema({error: ScopeReadFailure, success: Hour})
-export type IncidentsRead = typeof IncidentsRead.Type
-export const IncidentsRead = AsyncResult.Schema({error: ScopeReadFailure, success: Incidents})
 export type OverviewRead = typeof OverviewRead.Type
 export const OverviewRead = AsyncResult.Schema({error: ScopeReadFailure, success: ListOverview})
 export type MetricDetailRead = typeof MetricDetailRead.Type
@@ -213,17 +156,21 @@ export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- The Effect UI model, which updates apply by spreading records.
 export const Model = Schema.Struct({
 	account: AccountRead,
+	// Whether the detail column is drawn beside the list with nothing chosen, so it shows the first route needing a look.
+	besideShown: Schema.Boolean,
 	diagnostics: DiagnosticStates,
-	// The hour the home draws, by its first minute or none for the last hour.
-	hour: Schema.Struct({first: Schema.Option(Schema.Int), result: HourRead}),
-	incidents: IncidentsRead,
+	// The last hour, minute by minute.
+	hour: HourRead,
+	// Whether the verdict shows what needs a look under it; it starts open, so a failure is one tap away.
+	lookOpen: Schema.Boolean,
 	// The metric the URL names, with the range it was read for.
 	metric: Schema.OptionFromOptionalKey(
 		Schema.Struct({app: AppName, name: Schema.String, range: TimeFrame, result: MetricDetailRead})
 	),
 	metrics: MetricListRead,
-	opened: Schema.Option(AppName),
 	overview: OverviewRead,
+	// When the Overview last answered live, which its header says once it stops.
+	overviewAt: Schema.Option(Schema.DateTimeUtc),
 	route: ScopeRoute,
 	savedSignOut: Schema.Boolean,
 	trace: Schema.OptionFromOptionalKey(Schema.Struct({id: TraceId, result: TimelineResult})),
@@ -234,55 +181,40 @@ export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead, savedSignOut: Schema.Boolean},
 	Action: {id: Action},
-	App: {app: AppName},
+	// The runs of the route whose run is shown, from the end of that run.
+	AllRuns: {},
+	// An app's logs or metrics, from its row on the Overview.
+	AppSection: {app: AppName, section: Section},
 	Back: {},
+	BesideShown: {visible: Schema.Boolean},
 	Diagnostic: DiagnosticUpdate.fields,
-	Hour: {first: Schema.Option(Schema.Int), result: HourRead},
-	// An incident chosen on the home, or none to return to the live hour.
-	Incident: {trace: Schema.Option(TraceId)},
-	Incidents: {result: IncidentsRead},
+	Hour: {result: HourRead},
 	LogPage: {scope: LogScope},
 	LogTarget: {span: Schema.Option(SpanId), trace: TraceId},
 	Metric: {app: AppName, name: Schema.String},
 	MetricRead: {app: AppName, name: Schema.String, range: TimeFrame, result: MetricDetailRead},
 	Metrics: {range: TimeFrame, result: MetricListRead},
 	OpenLink: {url: Schema.String},
-	Operation: {operation: OperationKey},
 	Overview: {range: TimeFrame, result: OverviewRead},
-	OverviewPage: {open: Schema.Boolean},
 	Route: {route: ScopeRoute},
+	// A route's row: its telling run, the route's runs one Back behind it.
+	RouteRun: {operation: OperationKey, trace: TraceId},
+	// A section from the web's sidebar or the iPhone's section menu.
+	Section: {section: Section},
+	// An app's row on the Overview: its routes open under it, or close.
+	ToggleApp: {app: AppName},
+	ToggleLook: {},
 	Trace: {id: TraceId},
 	TracePage: {page: Schema.Natural},
 	TraceRead: {query: TimelineQuery, result: TimelineResult}
 })
 
-// The first minute of the hour the home replays, or none for the last hour: the chosen incident's, once it is read.
-export function hourFirst(model: Model, now: DateTime.DateTime) {
-	return pipe(
-		AsyncResult.value(model.incidents),
-		Option.flatMap(read => incidentOf(read.incidents, model.route.search.incident)),
-		Option.map(incident => replayFirst(incident, now))
-	)
-}
-
-export function selectionFor(model: Model) {
-	return selectionOf(AsyncResult.value(model.overview), model.route.search, model.opened)
-}
-
-export function activeAppOf(search: Search) {
-	if (viewOf(search) !== 'operations' || Option.isSome(search.all)) return Option.none<AppName>()
-	return search.source
-}
-
-function pickedTrace(model: Model, selected: ReturnType<typeof selectionFor>) {
-	if (Predicate.isUndefined(routeDepth(model.route))) return Option.none<TraceId>()
-	return Option.map(selected.activeTrace, Struct.get('id'))
-}
-
-// The selection, its trace and the trace's read and diagnostics, from one selection.
-export function traceReadsOf(model: Model) {
-	const selected = selectionFor(model)
-	const id = pickedTrace(model, selected)
+// The selection, its trace and the trace's read and diagnostics, from the URL or, beside an Overview with nothing chosen, the route it shows.
+export function traceReadsOf(model: Model, search: Search = model.route.search) {
+	const selected = selectionOf(AsyncResult.value(model.overview), search)
+	const id = Predicate.isUndefined(routeDepth(model.route))
+		? Option.none<TraceId>()
+		: Option.map(selected.activeTrace, Struct.get('id'))
 	const read = pipe(
 		model.trace,
 		Option.filter(trace => Option.contains(id, trace.id)),
@@ -297,13 +229,12 @@ export function scopeNavigation() {
 		route => Option.fromUndefinedOr(routeDepth(route)),
 		(previous, target) =>
 			routeDepth(previous) === routeDepth(target) &&
-			rangeOf(previous.search) === rangeOf(target.search) &&
-			Equal.equals(previous.search.all, target.search.all) &&
+			sectionOf(previous.search) === sectionOf(target.search) &&
+			Equal.equals(appOf(previous.search), appOf(target.search)) &&
 			Equal.equals(previous.search.metric, target.search.metric) &&
-			(Option.isNone(previous.search.source) || Equal.equals(previous.search.source, target.search.source)) &&
+			Equal.equals(previous.search.source, target.search.source) &&
 			Equal.equals(previous.search.operation, target.search.operation) &&
 			Equal.equals(previous.search.side, target.search.side) &&
-			Equal.equals(previous.search.trace, target.search.trace) &&
-			viewOf(previous.search) === viewOf(target.search)
+			Equal.equals(previous.search.trace, target.search.trace)
 	)
 }
