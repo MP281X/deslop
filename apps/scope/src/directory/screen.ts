@@ -24,7 +24,6 @@ import {
 	type SpanId,
 	type TraceId
 } from '#telemetry/contract.ts'
-import {causeOf} from '#telemetry/screen.ts'
 import {OPERATION_STATE_RANK} from '#telemetry/shared.ts'
 
 // How many of the slowest routes the Overview lists after what needs a look.
@@ -59,6 +58,7 @@ function tellingOf(operation: Operation) {
 // What a route's line and figure are made of, from the page's overview or list_operations' answer alike.
 export type RouteFigures = {
 	readonly app: AppName
+	// The span the route broke at; its run says why, as a saved copy keeps no failure's message and a row never changes once the live read lands.
 	readonly cause: Option.Option<string>
 	readonly failures: number
 	readonly name: string
@@ -116,7 +116,7 @@ export function routeRowsOf(overview: Option.Option<ListOverview>) {
 						return {
 							...routeFace({
 								app: app.name,
-								cause: Option.map(telling.failure, causeOf),
+								cause: Option.map(telling.failure, Struct.get('span')),
 								failures: operation.failures,
 								name: sidedName(operation.name, operation.runtime, names[operation.name]?.length ?? 0),
 								p95: operation.p95Ms,
@@ -151,7 +151,7 @@ export function operationFacesOf(answer: {readonly apps: OperationsAnswer['apps'
 			return {
 				...routeFace({
 					app: app.app,
-					cause: Option.map(operation.failure, causeOf),
+					cause: Option.map(operation.failure, Struct.get('span')),
 					failures: Option.getOrElse(operation.failedTraces, Function.constant(0)),
 					name: sidedName(operation.name, runtime, names[operation.name]?.length ?? 0),
 					p95: operation.p95Ms,

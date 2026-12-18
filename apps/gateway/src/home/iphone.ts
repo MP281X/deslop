@@ -7,7 +7,7 @@ import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {PaneRead, READY} from '@deslop/components/panes'
+import {READY} from '@deslop/components/panes'
 import {Range} from '@deslop/components/range'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 
@@ -143,8 +143,8 @@ function sectionPage(screen: ListedScreen, theme: Theme) {
 		notice: paneNotice(screen),
 		place: `gateway:${screen.accountGeneration}:${id}`,
 		range: id === 'usage' ? {choose: screen.pickRange, ranges: Range.literals, selected: screen.range} : undefined,
-		// The spend draws its own wait, as redacted rows under the verdict; only a failure with nothing kept takes its place.
-		read: id === 'usage' && !PaneRead.is('Failed')(read) ? READY : read,
+		// The spend draws its own wait, as redacted rows under the verdict, once the verdict has read; only a failure with nothing kept takes its place.
+		read,
 		subtitle: screen.heads[id],
 		title: SECTION_TITLES[id]
 	} satisfies ColumnOptions<never>

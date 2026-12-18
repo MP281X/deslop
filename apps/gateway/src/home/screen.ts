@@ -327,6 +327,14 @@ function readOf(reads: readonly ReturnType<typeof readState>[], noun: string) {
 	})
 }
 
+// The spend page draws its own wait under the verdict, so it waits only on the verdict's reads until they are live or have failed: a saved copy keeps no one waiting, so what needs a look would land above figures already drawn.
+function spendRead(usage: PaneRead, verdict: readonly AsyncResult.AsyncResult<unknown, unknown>[]) {
+	if (PaneRead.is('Failed')(usage)) return usage
+	return Array.some(verdict, read => !AsyncResult.isFailure(read) && (AsyncResult.isInitial(read) || isSavedRead(read)))
+		? LOADING
+		: READY
+}
+
 // A saved copy without this section, while the connection opens again.
 function offline(noun: string) {
 	return PaneRead.Failed({cause: RECONNECTING, noun})
@@ -346,7 +354,10 @@ function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 		keys: saved && keys.missing ? offline(SECTION_NOUNS.keys) : readOf([keys], SECTION_NOUNS.keys),
 		people: saved && people.missing ? offline(SECTION_NOUNS.people) : readOf([people], SECTION_NOUNS.people),
 		sessions: saved && sessions.missing ? offline(SECTION_NOUNS.sessions) : readOf([sessions], SECTION_NOUNS.sessions),
-		usage: saved && usage.missing ? offline(SECTION_NOUNS.usage) : readOf([usage], SECTION_NOUNS.usage)
+		usage: spendRead(
+			saved && usage.missing ? offline(SECTION_NOUNS.usage) : readOf([usage], SECTION_NOUNS.usage),
+			admin ? [model.people, model.keys] : [model.keys]
+		)
 	}
 	return {
 		sectionReads: reads,

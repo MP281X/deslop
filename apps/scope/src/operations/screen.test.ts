@@ -146,7 +146,7 @@ it('says what needs a look, the worst first, each opening its newest failure or 
 	assert.deepStrictEqual(Array.map(look, Struct.get('name')), ['POST /notes', 'GET /pages'])
 	assert.deepStrictEqual(Array.map(look, Struct.get('run')), [traceId(3), traceId(5)])
 	assert.deepStrictEqual(Array.map(look, Struct.get('line')), [
-		'Failing · Stash · 2 of 3 runs failed · Timeout in SELECT',
+		'Failing · Stash · 2 of 3 runs failed · SELECT',
 		`Slower than usual · Stash · usually ${durationOf(Duration.millis(280))} · 2 runs`
 	])
 	assert.deepStrictEqual(

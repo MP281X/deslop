@@ -86,6 +86,11 @@
 	letter-spacing: -0.02em;
 }
 
+/* A figure with words after it keeps a figure's width of eight characters, such as `512.0 MB`, so a reading that changes never moves its words along. */
+.ui-readout > b:has(+ .ui-meta) {
+	min-inline-size: 8ch;
+}
+
 .ui-readout > b > i {
 	margin-inline-start: 4px;
 	color: var(--faint);

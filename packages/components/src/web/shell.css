@@ -191,10 +191,13 @@
 	}
 }
 
+/* Three figures wide from the first frame, so a count that lands, such as 40 after 0, never moves its row's words. */
 .ui-nav > .ui-count {
 	flex: none;
+	min-inline-size: 3ch;
 	font-size: 12px;
 	font-variant-numeric: tabular-nums;
+	text-align: end;
 }
 
 .ui-nav-label {
@@ -258,6 +261,11 @@
 	display: flex;
 	flex: 0 100 auto;
 	min-width: var(--control);
+}
+
+/* With its words, the notice keeps one width whatever they say, its words from its start, so a notice that changes, such as Reconnecting… after Last read, moves nothing beside it; they give way as before. */
+.ui-head-notice:has(> button > span) {
+	flex-basis: 200px;
 }
 
 .ui-head-notice > button {
@@ -507,16 +515,15 @@
 	.ui-command > .ui-search > .ui-kbd {
 		display: none;
 	}
-	/* Narrow, a column's facts take their own line under its title, as the iPhone's subtitle does, so a page's controls never cut them; every header is the same two lines tall, so none moves when its facts arrive. */
+	/* Narrow, a column's facts take their own line under its title, as the iPhone's subtitle does, so a page's controls never cut them; every header is the same two lines tall, so none moves when its facts arrive. The title's line never wraps: a notice that comes or goes narrows the title, never pushes a control onto a line of its own. */
 	.ui-head {
-		flex-wrap: wrap;
-		align-content: center;
-		row-gap: 0;
+		position: relative;
 		height: calc(var(--bar) + 16px);
+		padding-bottom: 16px;
 	}
 	.ui-head > .ui-subtitle {
-		order: 1;
-		flex: 1 0 100%;
+		position: absolute;
+		inset: auto 8px calc((var(--bar) - var(--control)) / 2) var(--gutter);
 	}
 	/* The title's line is a control tall, so its facts sit at the same height whether the page has controls beside it or none. */
 	.ui-head > :is(h1, h2) {

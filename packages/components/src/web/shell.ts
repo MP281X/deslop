@@ -337,7 +337,9 @@ function head<M>(
 		Predicate.isNotUndefined(pane.subtitle) &&
 			!String.isEmpty(pane.subtitle) &&
 			h.span.class('ui-subtitle').children(pane.subtitle),
-		// A refresh that failed after the column drew, such as a lost connection: a warning in its bar, saying why in the list's and opening the whole of it, so the rows stay where they are.
+		pane.filters,
+		h.span.class('ui-end'),
+		// A refresh that failed after the column drew, such as a lost connection: a warning in its bar, saying why in the list's and opening the whole of it, so the rows stay where they are. It sits at the bar's end before the controls, so a subtitle that changes never moves it.
 		Predicate.isNotUndefined(place.notice) &&
 			h.span
 				.key('notice')
@@ -357,8 +359,6 @@ function head<M>(
 						),
 					h.span.attrs({id: `ui-notice-${place.name}`, popover: 'auto', role: 'status'}).children(place.notice)
 				),
-		pane.filters,
-		h.span.class('ui-end'),
 		pane.controls
 	)
 }
