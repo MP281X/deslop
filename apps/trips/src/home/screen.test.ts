@@ -98,7 +98,7 @@ it('leads the home with the train under way: its times, the booked arrival struc
 	const board = itinerary([ON_BOARD, LATER], NOW, [])
 	const hero = Option.getOrThrow(nextTrainOf(board, NOW))
 	assert.strictEqual(hero.id, ON_BOARD.id)
-	assert.strictEqual(hero.heading, 'Today · Mon 23 Nov · Udine → Milano')
+	assert.strictEqual(hero.heading, 'Today · Mon 23 Nov')
 	assert.strictEqual(hero.service, 'R 9713 · Direct · 4\u00a0h\u00a001\u00a0min')
 	assert.deepStrictEqual(Option.map(hero.state, Struct.get('text')), Option.some('On board'))
 	assert.deepStrictEqual(

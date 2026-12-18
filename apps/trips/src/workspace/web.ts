@@ -15,7 +15,7 @@ import type {TripsScreen} from '#app'
 
 import {Dialog} from './screen.ts'
 
-import {SECTIONS, TRIPS_WORDS} from '#home/screen.ts'
+import {SECTIONS, TRIPS_WORDS, listTitleOf} from '#home/screen.ts'
 import {directory} from '#home/web.ts'
 import {TripsRoute, home} from '#itinerary/contract.ts'
 import {deleteImpact} from '#pass/screen.ts'
@@ -71,7 +71,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 					app: 'trips',
 					back: Option.map(screen.selection.id, () => ({
 						href: TripsRoute.print(home),
-						label: sectionOf(SECTIONS, screen.section).label,
+						label: listTitleOf(screen.section, screen.query),
 						press: screen.showList,
 						symbol: sectionOf(SECTIONS, screen.section).symbol
 					})),
@@ -87,7 +87,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 						lead: Mark(h, {symbol: sectionOf(SECTIONS, screen.section).symbol}),
 						read: screen.listRead,
 						subtitle: screen.headLine,
-						title: sectionOf(SECTIONS, screen.section).label
+						title: listTitleOf(screen.section, screen.query)
 					},
 					name: 'Trips',
 					notice: screen.notice,

@@ -18,7 +18,7 @@ import {Dialog} from './screen.ts'
 
 import {shareStatus} from '#capture/iphone.ts'
 import {home} from '#home/iphone.ts'
-import {SECTIONS, TRIPS_WORDS} from '#home/screen.ts'
+import {SECTIONS, TRIPS_WORDS, listTitleOf} from '#home/screen.ts'
 import {detail} from '#pass/iphone.ts'
 
 // Trips' one screen: the next train and every trip, shared bookings that need a look above them, the day a train opens beside them, and over them a failure when one asks to be read.
@@ -64,7 +64,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 							read: screen.listRead,
 							subtitle: screen.headLine,
 							subtitled: true,
-							title: sectionOf(SECTIONS, screen.section).label
+							title: listTitleOf(screen.section, screen.query)
 						},
 						presentation: overlay(host, system, {sheet}) ?? accountAlert<never>(system, screen.accountSignOut),
 						retry: screen.reload,

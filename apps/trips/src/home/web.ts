@@ -113,12 +113,15 @@ export function heroCard(
 			label: train.heading,
 			lead: Mark(h, {symbol: train.symbol}),
 			trailing: Wrap(h).children(
-				...Option.toArray(Option.map(train.state, state => Chip(h, {label: state.text, tone: state.state}))),
 				...Option.toArray(Option.map(links.ticket, href => LinkButton(h, {href}).children('Ticket'))),
 				...Option.toArray(Option.map(links.day, href => LinkButton(h, {href}).children(DAY_TITLE)))
 			)
 		}),
-		Meta(h, train.service),
+		// The service with its state beside it, as a row carries its state on its line.
+		Wrap(h).children(
+			Meta(h, train.service),
+			...Option.toArray(Option.map(train.state, state => Chip(h, {label: state.text, tone: state.state})))
+		),
 		Readouts(
 			h,
 			'times',

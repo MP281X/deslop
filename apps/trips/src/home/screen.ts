@@ -1,7 +1,7 @@
 import {Array, DateTime, Duration, Function, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {countFormat, countOf, noneOf, spanOf} from '@deslop/components/format'
-import {sections} from '@deslop/components/sections'
+import {sectionOf, sections} from '@deslop/components/sections'
 import type {Section, SectionLine} from '@deslop/components/sections'
 import type {State} from '@deslop/components/tokens'
 
@@ -51,6 +51,11 @@ export const SECTIONS = sections([
 	{id: 'upcoming', key: 'u', label: 'Upcoming', symbol: 'train.side.front.car'},
 	{id: 'past', key: 'p', label: 'Past', symbol: 'clock.arrow.circlepath'}
 ] as const satisfies readonly Section<TripsTab>[])
+
+// What the list is titled: its section, or `Results` while a search, which spans both sections, narrows it.
+export function listTitleOf(section: TripsTab, query: string) {
+	return String.isNonEmpty(String.trim(query)) ? 'Results' : sectionOf(SECTIONS, section).label
+}
 
 // What the search narrows the trips to: each travel day, kept whole, with a train whose stations or number hold the text, in the order given; every day while the search is empty.
 export function matchingDays(days: readonly TripDay[], query: string) {
@@ -177,7 +182,8 @@ function heroOf(day: TripDay, leg: Leg, now: DateTime.Utc) {
 	)
 	return {
 		// The day it belongs to, as its title, date and stations: `Today · Thu 18 Dec · Udine → Milano`.
-		heading: Array.join(Array.dedupe([day.title, day.date, day.route]), ' · '),
+		// The stations stand under the times, so the line keeps to the day and never wraps on a folded phone.
+		heading: Array.join(Array.dedupe([day.title, day.date]), ' · '),
 		id: leg.id,
 		// How late it runs, beside the bar, in the warning ink while it is late.
 		lateness: Option.map(leg.lateText, text => ({
