@@ -101,6 +101,8 @@ export const Model = Schema.Struct({
 	notes: ReadNotes,
 	problem: Schema.OptionFromUndefinedOr(Schema.String),
 	refused: Schema.Array(Refused),
+	// A search typed on a note went back to the list, whose address takes the search once it lands.
+	retyped: Schema.Boolean,
 	route: StashRoute,
 	savedSignOut: Schema.Boolean,
 	search: Schema.Struct({result: ReadNotes, revision: Schema.Int, text: Schema.String}),
@@ -165,6 +167,7 @@ export function initialModel(route: StashRoute): Model {
 		notes: AsyncResult.initial(),
 		problem: Option.none(),
 		refused: [],
+		retyped: false,
 		route,
 		savedSignOut: false,
 		// A reload or a link keeps the search its address carries.

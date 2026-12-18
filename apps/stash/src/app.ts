@@ -108,13 +108,16 @@ function keepQuery(step: Step, route: StashRoute, text: string) {
 	)
 }
 
-// A search typed or a tag applied on a note narrows the home's list, so a folded screen shows what it found: the note gives way to the list at once, so the next keystroke stays there, and stays shown beside it while it still matches.
+// A search typed or a tag applied on a note narrows the home's list, so a folded screen shows what it found. The note gives way to the list at once, so the next keystroke stays there, and stays shown beside it while it still matches. Back pops the note to the list it came from, whose address takes the search once it lands, so no list entry is left behind another. Clearing the search leaves the note open.
 function searchFor($: Step, text: string) {
 	const searched = changeSearch($.model, text)
-	if (!isDetail($.model.route)) return keepQuery($.set(showing($.model, searched)), $.model.route, text)
+	if (!isDetail($.model.route) || String.isEmpty(String.trim(text))) {
+		return keepQuery($.set(showing($.model, searched)), $.model.route, text)
+	}
 	const home = StashRoute.Home({search: {q: queryParam(text)}})
-	// Replacing the note keeps the search in the address; going back would land on the list's older `q`.
-	return $.set(showing($.model, {...searched, route: home})).run(navigation.issue('select', $.model.route, home))
+	return $.set(showing($.model, {...searched, retyped: true, route: home})).run(
+		navigation.issue('back', $.model.route, home)
+	)
 }
 
 const Screen = Component.define({
@@ -335,9 +338,12 @@ const Screen = Component.define({
 					capturing: Option.none(),
 					duplicate: Option.filter($.model.duplicate, id => Option.contains(articleOf(input.route), id)),
 					lastOpen: Option.orElse(articleOf(input.route), () => $.model.lastOpen),
+					retyped: false,
 					route: input.route
 				})
 			)
+			// The list a search typed on a note went back to takes that search into its address.
+			if ($.model.retyped && !isDetail(input.route)) return keepQuery(next, input.route, $.model.search.text)
 			return slide(next, isDetail, $.model.route, input.route)
 		},
 		Run: ($, input) => start($, input.action),
