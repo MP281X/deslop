@@ -452,7 +452,12 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		title:
 			photo && note.status !== 'ready'
 				? `Photo · ${day} ${inZone(note.createdAt, 'second')}`
-				: Option.getOrElse(caption(note.title), () => (Option.isSome(link) ? 'Link' : mark.label))
+				: Option.getOrElse(caption(note.title), () =>
+						Option.match(link, {
+							onNone: () => mark.label,
+							onSome: href => String.replace(href, /^https?:\/\/(?:www\.)?|[?#].*$|\/$/giu, '')
+						})
+					)
 	}
 }
 
