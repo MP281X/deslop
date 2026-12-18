@@ -16,7 +16,7 @@ import type {ColumnOptions, Target} from '@deslop/components/web/table'
 
 import type {TripsScreen} from '#app'
 
-import {SECTIONS, TRIPS_WORDS, rowOf, shownDays} from './screen.ts'
+import {DAY_TITLE, SECTIONS, TRIPS_WORDS, changedTo, platformOf, rowOf, shownDays} from './screen.ts'
 import type {NextTrain, TripsTab} from './screen.ts'
 
 import type {FlightId} from '#flights/contract.ts'
@@ -49,18 +49,13 @@ function stopTone(state: State, options: {readonly moved: boolean}) {
 // One train down the rail: where it leaves with its platform, its number, coach and seat, how late it runs, where it arrives, and the change to the next train.
 export function legStops(h: WebHost, leg: Leg) {
 	const service = line([
-		Option.some(leg.number),
+		Option.some(leg.numberChanged ? changedTo(leg.number) : leg.number),
 		Option.liftPredicate(leg.duration, String.isNonEmpty),
 		Option.map(leg.carriage, PLACE_WORDS.coach),
 		Option.map(leg.seat, value => `Seat ${value}`),
-		Option.map(leg.boarding, time => `Boards ${time}`)
+		Option.map(leg.boarding, time => (leg.boardingChanged ? `Boards ${time}, moved` : `Boards ${time}`))
 	])
-	const platform = Option.map(leg.gate, gate =>
-		Option.match(gate.previous, {
-			onNone: () => `${gate.label} ${gate.value}`,
-			onSome: previous => `${gate.label} ${previous} → ${gate.value}`
-		})
-	)
+	const platform = platformOf(leg)
 	const late = Option.filter(leg.late, minutes => minutes >= 1)
 	return [
 		Stop(h, {
@@ -68,6 +63,7 @@ export function legStops(h: WebHost, leg: Leg) {
 			lines: Array.getSomes([
 				platform,
 				Option.some(service),
+				Option.map(leg.departsWas, was => `Booked ${was}`),
 				Option.flatMap(late, () => Option.filter(leg.lateText, () => !leg.inFlight))
 			]),
 			place: mapPlace(leg.from, leg.fromMapUrl),
@@ -79,6 +75,7 @@ export function legStops(h: WebHost, leg: Leg) {
 			key: `${leg.id}:to`,
 			lines: Array.getSomes([
 				Option.map(leg.arrivalPlatform, value => `Platform ${value}`),
+				Option.map(leg.arrivesWas, was => `Booked ${was}`),
 				Option.flatMap(late, () => Option.filter(leg.lateText, () => leg.inFlight))
 			]),
 			place: mapPlace(leg.to, leg.toMapUrl),
@@ -106,14 +103,19 @@ export function dayTimeline(h: WebHost, legs: readonly Leg[]) {
 }
 
 // The train the home leads with, the answers it exists for in their places: its day, number, state and times, the booked time struck beside a late one, how far along it is and how late, then its platform, coach and seat. Its ticket opens from the card.
-export function heroCard(h: WebHost, train: NextTrain, ticket: Option.Option<string>) {
+export function heroCard(
+	h: WebHost,
+	train: NextTrain,
+	links: {readonly day: Option.Option<string>; readonly ticket: Option.Option<string>}
+) {
 	return Block(h, {key: 'next', label: train.heading, stack: true}).children(
 		BlockLabel(h, {
 			label: train.heading,
 			lead: Mark(h, {symbol: train.symbol}),
 			trailing: Wrap(h).children(
 				...Option.toArray(Option.map(train.state, state => Chip(h, {label: state.text, tone: state.state}))),
-				...Option.toArray(Option.map(ticket, href => LinkButton(h, {href}).children('Ticket')))
+				...Option.toArray(Option.map(links.ticket, href => LinkButton(h, {href}).children('Ticket'))),
+				...Option.toArray(Option.map(links.day, href => LinkButton(h, {href}).children(DAY_TITLE)))
 			)
 		}),
 		Meta(h, train.service),
@@ -223,7 +225,11 @@ export function upcomingPage(
 	return [
 		...Option.toArray(
 			Option.map(train, found =>
-				heroCard(h, found, Predicate.isUndefined(opening.ticket) ? Option.none() : opening.ticket(found.id))
+				heroCard(h, found, {
+					// Its day, with the rail, the booking and the delete, opens from the card as a row opens it.
+					day: Predicate.isUndefined(opening.target) ? Option.none() : Option.some(opening.target(found.id).href),
+					ticket: Predicate.isUndefined(opening.ticket) ? Option.none() : opening.ticket(found.id)
+				})
 			)
 		),
 		Array.isReadonlyArrayNonEmpty(later) && trainsTable(h, later, {...opening, key: 'later'})

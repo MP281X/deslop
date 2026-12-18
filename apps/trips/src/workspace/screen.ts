@@ -26,7 +26,9 @@ import {
 	writeProblem
 } from '#reads'
 
+import {journeyOf} from '#connections/shared.ts'
 import {Board, DocumentId, FlightId, ReadBoard} from '#flights/contract.ts'
+import type {FlightList} from '#flights/contract.ts'
 import {QueuedShare, SettledShares, ShareId, changedNumbers, shownBoard} from '#flights/screen.ts'
 import {titleOf} from '#flights/shared.ts'
 import {TripsTab} from '#home/screen.ts'
@@ -80,7 +82,7 @@ export const Model = Schema.Struct({
 	error: Schema.OptionFromUndefinedOr(Schema.String),
 	// Ticket currently being opened, so the sidebar/toolbar shows in-flight state.
 	openingDocument: Schema.OptionFromUndefinedOr(DocumentId),
-	// What the bottom search narrows the legs to, across upcoming and past trips.
+	// What the search narrows the trains to, across upcoming and past trips.
 	query: Schema.String,
 	// Whether the latest attempt to reach the server got an answer.
 	reachable: Schema.Boolean,
@@ -136,6 +138,16 @@ export const Message = UiSchema.TaggedEnum({
 	ShowSection: {section: TripsTab},
 	Waited: {}
 })
+
+// Where an open day goes once the train it was opened by is gone: to a train of the same day still on the board, else home.
+export function afterLoss(before: FlightList, after: FlightList, id: FlightId) {
+	return pipe(
+		Array.findFirst(before, flight => flight.id === id),
+		Option.flatMap(flight => journeyOf(before, flight)),
+		Option.flatMap(Array.findFirst(flight => flight.id !== id && hasFlight(after, flight.id))),
+		Option.match({onNone: () => home, onSome: flight => dayRoute(flight.id)})
+	)
+}
 
 export function ownerOf(account: Model['account']) {
 	return Option.map(AsyncResult.value(account), Struct.get('id'))
@@ -252,10 +264,13 @@ export const update = {
 			? step.evolve({dialog: Option.none()})
 			: step
 		if (!AsyncResult.isSuccess(board)) return next
-		if (!flightDisappeared(board.value.flights, before, targetOf($.model.route))) {
-			return next
-		}
-		return next.run(Command.asNoop(Router.replace(TripsRoute, home)))
+		const target = targetOf($.model.route)
+		if (!flightDisappeared(board.value.flights, before, target)) return next
+		return Option.match(Option.all({before, id: target}), {
+			onNone: () => next,
+			onSome: lost =>
+				next.run(Command.asNoop(Router.replace(TripsRoute, afterLoss(lost.before, board.value.flights, lost.id))))
+		})
 	},
 	CheckDistance: ($, message) =>
 		$.run(
@@ -271,7 +286,7 @@ export const update = {
 		if (!TripsRoute.isAnyOf(['Day'])($.model.route) || Option.isNone($.model.route.search.ticket)) return closed
 		return closed.run(Command.asNoop(Router.patchSearch(TripsRoute, $.model.route, {ticket: Option.none()})))
 	},
-	// The leg leaves the board as the delete is confirmed; an open leg closes with it.
+	// The train leaves the board as the delete is confirmed; a day it opened stays open on its other trains, else closes.
 	ConfirmedDelete: ($, message) => {
 		if (!AsyncResult.isSuccess($.model.board)) return $.model
 		const flights = $.model.board.value.flights
@@ -289,7 +304,7 @@ export const update = {
 					)
 					const after = Array.filter(flights, flight => flight.id !== found.id)
 					return flightDisappeared(after, Option.some(flights), targetOf($.model.route))
-						? sent.run(Command.asNoop(Router.replace(TripsRoute, home)))
+						? sent.run(Command.asNoop(Router.replace(TripsRoute, afterLoss(flights, after, found.id))))
 						: sent
 				}
 			})

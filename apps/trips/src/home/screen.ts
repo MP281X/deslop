@@ -16,6 +16,9 @@ import {postMove} from '#itinerary/shared.ts'
 const WARNING: State = 'warning'
 
 // What a changed value says to VoiceOver on the iPhone, where its highlight alone says it moved.
+// What a travel day's own page is called, wherever it opens.
+export const DAY_TITLE = 'Trip'
+
 export function changedTo(value: string) {
 	return `Changed to ${value}`
 }

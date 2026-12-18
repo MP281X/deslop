@@ -20,7 +20,7 @@ import {deleteActions, deleteImpact} from './screen.ts'
 import type {TripDetail} from './screen.ts'
 
 import {PLACE_WORDS} from '#flights/shared.ts'
-import {changedTo, ticketNote, TRIPS_WORDS} from '#home/screen.ts'
+import {DAY_TITLE, changedTo, ticketNote, TRIPS_WORDS} from '#home/screen.ts'
 import {TIGHT_CHANGE} from '#itinerary/screen.ts'
 import type {Leg} from '#itinerary/screen.ts'
 import {postMove} from '#itinerary/shared.ts'
@@ -28,7 +28,6 @@ import {WALLET, ticketContent, ticketRows} from '#tickets/iphone.ts'
 import {Dialog} from '#workspace/screen.ts'
 
 // While the day loads its title is the noun it will name, so the header never stands empty.
-const DAY_TITLE = 'Trip'
 
 const TIME_WIDTH = 68
 const TRACK = 36
@@ -174,7 +173,7 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 					Array.isReadonlyArrayNonEmpty(places) &&
 						text(theme.large ? Array.join(places, ' · ') : ` · ${Array.join(places, ' · ')}`, [MONO_VALUE, SECONDARY])
 				),
-			...Option.toArray(Option.map(leg.boarding, at => labelled('Boards', at, {changed: false}))),
+			...Option.toArray(Option.map(leg.boarding, at => labelled('Boards', at, {changed: leg.boardingChanged}))),
 			...Option.toArray(Option.map(late, words => text(words, [SMALL, warning]))),
 			String.isNonEmpty(leg.state.text) && statusChip<never>(system, theme.scheme, leg.state.state, leg.state.text)
 		)

@@ -121,19 +121,16 @@ export function Readouts<M>(h: Html.H<M>, key: string, items: readonly ReadoutOp
 		.class('ui-readouts')
 		.children(
 			Array.map(items, item =>
-				h.div
-					.key(item.label)
-					.children(
-						h.small.children(item.label),
-						h.p
-							.class('ui-readout')
-							.children(
-								Predicate.isNotUndefined(item.was) && h.s.attr('aria-label', `was ${item.was}`).children(item.was),
-								h.b.attr('data-tone', item.tone).children(item.value)
-							),
-						Predicate.isNotUndefined(item.note) && h.span.class('ui-meta').attr('title', item.note).children(item.note),
-						item.chart
-					)
+				h.div.key(item.label).children(
+					h.small.children(item.label),
+					h.p.class('ui-readout').children(
+						// Read aloud as `was 10:16`; a struck line alone says nothing to a screen reader.
+						Predicate.isNotUndefined(item.was) && h.s.children(h.span.class('ui-hidden').children('was '), item.was),
+						h.b.attr('data-tone', item.tone).children(item.value)
+					),
+					Predicate.isNotUndefined(item.note) && h.span.class('ui-meta').attr('title', item.note).children(item.note),
+					item.chart
+				)
 			)
 		)
 }

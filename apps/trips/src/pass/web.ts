@@ -21,12 +21,11 @@ import type {TripsScreen} from '#app'
 import {deleteActions} from './screen.ts'
 
 import {line} from '#flights/shared.ts'
-import {SECTIONS} from '#home/screen.ts'
+import {DAY_TITLE, SECTIONS} from '#home/screen.ts'
 import {dayTimeline} from '#home/web.ts'
 import {ticketBlock} from '#tickets/web.ts'
 
 // While the day loads its title is the noun it will name, so the header never stands empty.
-const DAY_TITLE = 'Trip'
 
 function unavailable(read: PaneRead, content: () => View.Input<never> = Function.constUndefined) {
 	return {content, read, title: DAY_TITLE} satisfies PaneOptions<never>

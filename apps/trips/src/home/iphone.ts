@@ -204,7 +204,8 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 								onNone: Function.constUndefined,
 								onSome: lead => String.slice(found.line, lead.text.length)
 							}),
-							value: found.time
+							value: found.time,
+							valueColor: Option.getOrUndefined(Option.map(found.timeTone, tone => iphonePalettes[theme.scheme][tone]))
 						})
 					})
 				)

@@ -222,7 +222,9 @@ const Screen = definition.make({
 			// A ticket was opened in the day, so the iPhone shows it in the page's place and the web loads it.
 			ticketChosen: ticketOpen,
 			// Whether a train has a ticket, so the next train's card offers it.
-			ticketed: (flightId: FlightId) => Array.some(documents, doc => doc.flightId === flightId),
+			// The card's ticket link opens only this train's own ticket, never a Wallet pass, which opens in Wallet.
+			ticketed: (flightId: FlightId) =>
+				Array.some(documents, doc => doc.flightId === flightId && doc.mime !== 'application/vnd.apple.pkpass'),
 			tickets,
 			// Upcoming or past trips, chosen in the section menu or the sidebar by its id.
 			tripsTab: p.part(chooseToolbar(TripsTab, input => Message.ShowSection({section: input.id}))),
