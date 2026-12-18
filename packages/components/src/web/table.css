@@ -179,6 +179,15 @@ button.ui-tr-link {
 	--hang: calc(20px + 8px);
 }
 
+/* A tree row's disclosure leads its name too, alone or before the mark, so the name's room leaves both out. */
+.ui-cell[data-name]:has(> .ui-fold:first-child) {
+	--hang: calc(14px + 8px);
+}
+
+.ui-cell[data-name]:has(> .ui-fold:first-child + .ui-mark) {
+	--hang: calc(14px + 8px + 20px + 8px);
+}
+
 .ui-tr:not([data-wrap]) .ui-cell[data-name] > :not(.ui-mark, .ui-meta):has(+ .ui-chip) {
 	flex-shrink: 0;
 	max-width: calc(100% - var(--hang) - 8px - 22px);
@@ -396,6 +405,23 @@ button.ui-group {
 	.ui-tr > .ui-cell[data-optional]::before {
 		content: attr(data-label);
 		color: var(--faint);
+	}
+	/* Two-line rows: the line beside a name moves under it, lined up with the name, so the name and the state word that starts the line both stay whole; the verdict keeps its one line beside its chevron. */
+	.ui-tr:not([data-wrap], [data-verdict-row]):has(> .ui-cell[data-name] > .ui-meta) {
+		padding-block: 8px;
+	}
+	.ui-tr:not([data-wrap], [data-verdict-row]) .ui-cell[data-name]:has(> .ui-meta) {
+		flex-wrap: wrap;
+		row-gap: 0;
+	}
+	.ui-tr:not([data-wrap], [data-verdict-row]) .ui-cell[data-name] > .ui-meta {
+		flex: 0 1 calc(100% - var(--hang));
+		min-width: 0;
+		margin-inline-start: var(--hang);
+	}
+	.ui-tr:not([data-wrap], [data-verdict-row]) .ui-cell[data-name] > :not(.ui-mark):has(+ .ui-meta) {
+		flex-shrink: 1;
+		max-width: calc(100% - var(--hang));
 	}
 }
 

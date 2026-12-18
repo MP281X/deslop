@@ -44,13 +44,13 @@ const FIGURES = Option.some(figuresOf(Option.some(3), Option.some(96e6)))
 
 it('describes a running app by its uptime and figures, without a chip', () => {
 	const running = app('scope', {started: DateTime.subtract(NOW, {days: 3, hours: 2})})
-	assert.deepStrictEqual(appLine(running, FIGURES), Option.some('up 3 d · CPU 3 % · 96 MB'))
+	assert.deepStrictEqual(appLine(running, FIGURES), Option.some('up 3 d · CPU 3 % · RAM 96 MB'))
 	assert.deepStrictEqual(chipOf(running), Option.none())
 })
 
 it('says a failing app’s restarts before its figures and marks it failed', () => {
 	const failing = app('stash', {failed: true, restarts: 1})
-	assert.deepStrictEqual(appLine(failing, FIGURES), Option.some('1 restart in 1 h · CPU 3 % · 96 MB'))
+	assert.deepStrictEqual(appLine(failing, FIGURES), Option.some('1 restart in 1 h · CPU 3 % · RAM 96 MB'))
 	assert.deepStrictEqual(chipOf(failing), Option.some({label: 'Failed', state: 'error' as const}))
 	assert.deepStrictEqual(appLine(app('trips', {failed: true}), Option.none()), Option.some('Killed by SIGKILL'))
 })

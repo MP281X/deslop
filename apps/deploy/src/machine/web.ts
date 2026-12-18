@@ -176,7 +176,8 @@ function nameCell(h: WebHost, screen: OpeningOptions, app: DeployScreen['homeRow
 // What needs a look, or what a search found: each app, job or preview with why in its line; a row opens its detail beside the home.
 function lookRowsOf(h: WebHost, screen: DeployScreen) {
 	return Array.map(screen.homeRows, app =>
-		TableRow(h, {key: app.id}).children(nameCell(h, screen, app, undefined), Cell(h, USAGE_COLUMNS.figure))
+		// Why it needs a look is the answer here, so its line takes the lines it needs rather than end in an ellipsis.
+		TableRow(h, {key: app.id, wrap: true}).children(nameCell(h, screen, app, undefined), Cell(h, USAGE_COLUMNS.figure))
 	)
 }
 

@@ -217,9 +217,10 @@ export function appsTable(h: WebHost, screen: AppsTableOptions) {
 	})
 }
 
+// Each process says its spark and its newest figure; a narrow pane moves both under the name, labelled.
 const PROCESS_COLUMNS = {
-	cpu: {label: COLUMNS.cpu.label, width: '56px'},
-	memory: {label: COLUMNS.memory.label, width: '56px'},
+	cpu: {label: COLUMNS.cpu.label, optional: true, width: 'minmax(104px, 160px)'},
+	memory: {label: COLUMNS.memory.label, optional: true, width: 'minmax(104px, 160px)'},
 	name: COLUMNS.name
 } satisfies Record<string, ColumnOptions>
 

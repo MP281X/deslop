@@ -29,6 +29,8 @@ const ROW = '[data-row-link]'
 const LIST = '[data-pane="list"]'
 // The bar's field, which grows into the command bar.
 const FIELD = '[data-command] input'
+// The general line the ? sheet replaces with each section's G letter.
+const JUMP_LABEL = 'Jump to a section'
 // The most a query draws; more matches wait for a narrower one.
 const SHOWN = 50
 // Where the window is wide enough for the sidebar's own column.
@@ -324,7 +326,7 @@ export const SHORTCUTS: readonly {readonly keys: readonly string[]; readonly lab
 	{keys: ['←'], label: 'Collapse the row, or go back'},
 	{keys: ['Space'], label: 'Expand or collapse the row'},
 	{keys: ['Esc'], label: 'Close, clear or go back'},
-	{keys: ['G', 'letter'], label: 'Jump to a section'},
+	{keys: ['G', 'letter'], label: JUMP_LABEL},
 	{keys: ['1', '2', '3'], label: 'Switch the view'},
 	{keys: ['⌘', '\\'], label: 'Toggle the sidebar'},
 	{keys: ['?'], label: 'Show these shortcuts'}
@@ -582,13 +584,6 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	sheetTitle.className = 'ui-dialog-title'
 	sheetTitle.textContent = 'Keyboard shortcuts'
 	const sheetList = document.createElement('dl')
-	Array.forEach(SHORTCUTS, shortcut => {
-		const keys = document.createElement('dt')
-		keys.append(...Array.map(shortcut.keys, kbd))
-		const label = document.createElement('dd')
-		label.textContent = shortcut.label
-		sheetList.append(keys, label)
-	})
 	sheet.append(sheetTitle, sheetList)
 
 	function choose(index: number) {
@@ -615,6 +610,30 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 
 	function showShortcuts() {
 		close()
+		// G's letters are the sections the app draws now, each by its name; an app without them keeps the general line.
+		const jumps = Array.flatMap(elements(document, 'nav[popover] [data-section-key]'), link =>
+			Option.toArray(
+				Option.map(Option.fromNullishOr(link.getAttribute('data-section-key')), key => ({
+					keys: ['G', String.toUpperCase(key)],
+					label: `Go to ${nameOf(link)}`
+				}))
+			)
+		)
+		sheetList.replaceChildren(
+			...pipe(
+				SHORTCUTS,
+				Array.flatMap(shortcut =>
+					shortcut.label === JUMP_LABEL && Array.isReadonlyArrayNonEmpty(jumps) ? jumps : [shortcut]
+				),
+				Array.flatMap(shortcut => {
+					const keys = document.createElement('dt')
+					keys.append(...Array.map(shortcut.keys, kbd))
+					const label = document.createElement('dd')
+					label.textContent = shortcut.label
+					return [keys, label]
+				})
+			)
+		)
 		if (!sheet.isConnected) document.body.append(sheet)
 		if (!sheet.open) sheet.showModal()
 	}
@@ -642,6 +661,15 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 
 	function run(index: number) {
 		const entry = Array.get(MutableRef.get(shown), index)
+		// A jump elsewhere leaves its query behind, so the next screen is not narrowed by it; a row found keeps the list it was found in.
+		pipe(
+			commandField(),
+			Option.filter(input => String.isNonEmpty(input.value) && Option.exists(entry, found => found.kind !== 'Row')),
+			Option.map(input => {
+				input.setRangeText('', 0, input.value.length)
+				input.dispatchEvent(new Event('input', {bubbles: true}))
+			})
+		)
 		close()
 		Option.map(commandField(), input => input.blur())
 		Option.map(entry, found => found.run())

@@ -33,7 +33,7 @@ import {HIGH_LOAD, NEARLY_FULL, cpuAt, memoryAt, fixedLinePoints, storageAt} fro
 import {AppHour, ProcessUsage, ProcessHistory} from '#metrics/contract.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
-import {checkedSince, usageLabel} from '#processes/screen.ts'
+import {checkedSince} from '#processes/screen.ts'
 import {processList} from '#processes/shared.ts'
 
 export const LABEL = {cpu: 'CPU', memory: 'RAM', storage: 'Disk'} as const
@@ -99,9 +99,14 @@ export function latestOf(series: Series) {
 	return Option.flatten(Array.findLast(series, Option.isSome))
 }
 
-// A process's newest reading of the metric the home ranks by; disk is its app's alone, so there a process reads its CPU and RAM.
+// A row's newest CPU and memory in words: "CPU 3 % · RAM 96 MB", a dash for a reading it lacks.
+export function figuresOf(cpu: Option.Option<number>, memory: Option.Option<number>) {
+	return `${LABEL.cpu} ${Option.match(cpu, {onNone: Function.constant('—'), onSome: percentOf})} · ${LABEL.memory} ${Option.match(memory, {onNone: Function.constant('—'), onSome: bytesLabel})}`
+}
+
+// A process's newest reading of the metric the home ranks by; disk is its app's alone, so there a process names its CPU and RAM instead.
 export function processFigure(row: {readonly cpu: Series; readonly memory: Series}, metric: TimelineMetric) {
-	if (metric === 'storage') return usageLabel(latestOf(row.cpu), latestOf(row.memory))
+	if (metric === 'storage') return figuresOf(latestOf(row.cpu), latestOf(row.memory))
 	return Option.match(latestOf(row[metric]), {
 		onNone: Function.constant('—'),
 		onSome: value => (metric === 'cpu' ? percentOf(value) : bytesLabel(value))
@@ -435,11 +440,6 @@ export function saysState(app: {
 	readonly status: {readonly tone: string}
 }) {
 	return app.status.tone !== 'healthy' || app.job || app.page !== 'apps' || app.item.kind === 'port'
-}
-
-// A row's newest CPU and memory in words: "CPU 3 % · 96 MB", a dash for a reading it lacks.
-export function figuresOf(cpu: Option.Option<number>, memory: Option.Option<number>) {
-	return `${LABEL.cpu} ${Option.match(cpu, {onNone: Function.constant('—'), onSome: percentOf})} · ${Option.match(memory, {onNone: Function.constant('—'), onSome: bytesLabel})}`
 }
 
 // What an app's row says of it in words: how long it has run, or, needing a look, its restarts in the hour or why it stopped; then its figures when it has them.
