@@ -25,11 +25,11 @@ import {TripsRoute, dayRoute} from '#itinerary/contract.ts'
 import {TIGHT_CHANGE} from '#itinerary/screen.ts'
 import type {Itinerary, Leg, LegState} from '#itinerary/screen.ts'
 
-// A train's row: its stations and line, then its departure and where its travellers sit, both always shown.
+// A leg's row, by train, plane or bus alike: its stations and line, then its departure and where its travellers sit, both always shown.
 const COLUMNS = {
+	leg: {label: 'Leg', width: 'minmax(0, 1fr)'},
 	places: {end: true, label: 'Seat', width: 'minmax(72px, max-content)'},
-	time: {end: true, label: 'Departs', width: '72px'},
-	train: {label: 'Train', width: 'minmax(0, 1fr)'}
+	time: {end: true, label: 'Departs', width: '72px'}
 } satisfies Record<string, ColumnOptions>
 
 // Only a state with words is worth a chip: a coming train on time stays unmarked.
@@ -164,7 +164,7 @@ export type RowOpeningOptions = {
 function trainRow(h: WebHost, leg: Leg, opening: RowOpeningOptions) {
 	const row = rowOf(leg)
 	return TableRow(h, {key: leg.id}).children(
-		Cell(h, COLUMNS.train, {name: true}).children(
+		Cell(h, COLUMNS.leg, {name: true}).children(
 			Mark(h, {symbol: row.symbol}),
 			Predicate.isUndefined(opening.target)
 				? Text(h, {ends: true, text: row.title})
@@ -191,7 +191,7 @@ export type DayRows = {
 // The days' trains, each day under its title with how long it takes; a train opens its day.
 export function trainsTable(h: WebHost, days: readonly DayRows[], opening: RowOpeningOptions & {readonly key: string}) {
 	return Table(h, {
-		columns: [COLUMNS.train, COLUMNS.time, COLUMNS.places],
+		columns: [COLUMNS.leg, COLUMNS.time, COLUMNS.places],
 		groups: Array.map(days, day =>
 			TableGroup(h, {
 				key: day.id,

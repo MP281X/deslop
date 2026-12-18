@@ -510,4 +510,8 @@
 		order: 1;
 		flex: 1 0 100%;
 	}
+	/* The title's line is a control tall, so its facts sit at the same height whether the page has controls beside it or none. */
+	.ui-head > :is(h1, h2) {
+		line-height: var(--control);
+	}
 }

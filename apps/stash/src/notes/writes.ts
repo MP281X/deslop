@@ -101,6 +101,9 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		return indexNotes(sql, sql`id = ${id}`)
 	}
 
+	// A note written without its search row, as one restored or seeded straight into the table, is found again from the start.
+	yield* indexNotes(sql, sql`rowid NOT IN (SELECT rowid FROM note_search)`)
+
 	const notes = yield* SqlModel.makeRepository(Note, {idColumn: 'id', spanPrefix: 'Notes', tableName: Note.table})
 
 	// The note a capture resends or repeats: one post, link, text or photo is one note, whichever id brought it.
