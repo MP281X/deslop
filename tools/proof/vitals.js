@@ -1,6 +1,8 @@
 // INP and CLS of each app's main web journey, under fixed viewport, CPU and network conditions, on scratch data.
 // Usage: node tools/proof/vitals.js [--runs 5] [--viewport 1512x982] [--out results.json] [--shots dir] [--builds dir] [--before dir] [app ...]
 //        node tools/proof/vitals.js --keep dir
+//        node tools/proof/vitals.js --serve app
+// `--serve` starts the app's journey servers on its scratch data and keeps them up until interrupted, for walking it in a browser.
 // `--keep` copies this checkout's builds, <app>/{dist,bin,package.json}, into dir; `--before dir` compares those with the checkout's (or `--builds dir`) run by run, alternating.
 // Build first (`vp run build`, or `deslop-web` in each app). Every run starts the app's dist/server.js from a copy outside the checkout with its own HOME, seeds it, drives a fresh headless Chromium with trusted input and reads the page's own PerformanceObserver entries.
 import {spawn} from 'node:child_process'
@@ -35,6 +37,7 @@ function argsOf(argv) {
 		else if (arg === '--builds') options.builds = argv[++index]
 		else if (arg === '--before') options.before = argv[++index]
 		else if (arg === '--keep') options.keep = argv[++index]
+		else if (arg === '--serve') options.serve = argv[++index]
 		else if (arg === '--viewport') options.viewport = argv[++index].split('x').map(Number)
 		else options.apps.push(arg)
 	}
@@ -521,6 +524,22 @@ if (options.keep) {
 		}
 	}
 	console.log(options.keep)
+	process.exit(0)
+}
+if (options.serve) {
+	const journey = journeys[options.serve]
+	if (!journey) throw new Error(`No journey for ${options.serve}`)
+	const home = await seeded(journey, options.builds)
+	const ports = await portsOf(journey)
+	const stops = []
+	for (const server of journey.servers) {
+		stops.push(await serve(home, server, ports))
+		await server.ingest?.(`http://127.0.0.1:${ports[server.app]}`)
+	}
+	console.log(`http://127.0.0.1:${ports[journey.servers.at(-1).app]}${journey.path ?? '/'}`)
+	await new Promise(resolve => process.once('SIGINT', resolve).once('SIGTERM', resolve))
+	for (const stop of stops) await stop()
+	rmSync(home, {force: true, recursive: true})
 	process.exit(0)
 }
 const sides = options.before ? {before: options.before, after: options.builds} : {after: options.builds}

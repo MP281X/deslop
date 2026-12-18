@@ -270,6 +270,16 @@ Effect.gen(function* () {
 	if (Predicate.isNull(root)) return yield* Effect.die('Portfolio has no mount element')
 
 	yield* Effect.forkScoped(enableOfflineShell(['/', '/cv']))
+	// The page draws once its two faces are in, which the head preloads, so text never reflows under the reader as they swap in; a slow font gives way after a moment.
+	yield* Effect.timeoutOption(
+		Effect.all(
+			Array.map(['1rem "Geist Variable"', '0.75rem "Geist Mono Variable"'], face =>
+				Effect.promise(() => document.fonts.load(face))
+			),
+			{concurrency: 'unbounded'}
+		),
+		'800 millis'
+	)
 
 	return yield* routes.pipe(
 		Stream.changesWith((one, other) => one._tag === other._tag),
