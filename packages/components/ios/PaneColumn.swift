@@ -113,7 +113,7 @@ struct PaneColumnView: ExpoSwiftUI.View {
     }
     .toolbar {
       // A large title never collapses into a centred one: scrolled, or held collapsed across a fold, the bar keeps only its actions.
-      if props.large {
+      if props.large && !hold.bare {
         ToolbarItem(placement: .principal) {
           Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
         }
@@ -252,6 +252,9 @@ private final class TitleHold: ObservableObject {
   // has landed on screen, its title grows in.
   private var covers = false
   private var covered = false
+  // The placeholder that keeps a collapsed title from centring is left out,
+  // so the system's compact title shows.
+  private(set) var bare = false
   private var bars: NSObjectProtocol?
   // A push the held title waits on to land.
   private var landing = false
@@ -323,9 +326,17 @@ private final class TitleHold: ObservableObject {
         if pulled, list.contentOffset.y < top - 1 {
           // The bar grows into its large title while the pull lasts: hold it
           // until the title is in, or a moment at most, then back to the top.
-          if let bar = Self.bar(of: list), bar.frame.height < Self.collapsedBar, pulling < 12 {
-            pulling += 1
-            continue
+          if let bar = Self.bar(of: list), bar.frame.height < Self.collapsedBar {
+            if pulling < 12 {
+              pulling += 1
+              continue
+            }
+            // A folded detail landed under a bar that would not grow: the
+            // system's compact title names it rather than none.
+            if self.covers, !self.bare {
+              self.bare = true
+              self.objectWillChange.send()
+            }
           }
           list.setContentOffset(CGPoint(x: list.contentOffset.x, y: top), animated: false)
         } else if list.contentOffset.y > top + 1, list.contentOffset.y < top + 120 {
