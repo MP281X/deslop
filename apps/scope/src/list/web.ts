@@ -1,7 +1,7 @@
 import {Array, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
-import {NEEDS_LOOK, inZone} from '@deslop/components/format'
+import {NEEDS_LOOK, inZone, rangeLabel} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import {sectionOf} from '@deslop/components/sections'
 import {Spark} from '@deslop/components/web/chart'
@@ -40,10 +40,10 @@ import {TRACE_WORDS} from '#traces/screen.ts'
 import type {runRow} from '#traces/screen.ts'
 import {logTable} from '#traces/web.ts'
 
-// The Overview's rows: a name with its line, the hour's bars where the row has room, and the figure it answers with.
+// The Overview's rows: a name with its line, the range's bars where the row has room, and the figure it answers with.
 const ROW = {
 	figure: {end: true, label: 'p95', width: 'minmax(64px, max-content)'},
-	hour: {label: 'Last hour', optional: true, width: 'minmax(80px, 120px)'},
+	history: {label: 'History', optional: true, width: 'minmax(80px, 120px)'},
 	name: {label: 'Name', width: 'minmax(0, 1fr)'}
 } satisfies Record<string, ColumnOptions>
 
@@ -57,7 +57,7 @@ const RUN = {
 	name: {label: 'Run', width: 'minmax(0, 1fr)'}
 } satisfies Record<string, ColumnOptions>
 
-const COLUMNS = [ROW.name, ROW.hour, ROW.figure]
+const COLUMNS = [ROW.name, ROW.history, ROW.figure]
 
 // A route as every list and the list_operations view draw it: its app's mark, its name, its state word and why on the line under it, and its p95. On the page a press opens its telling run, the failing or slowest span already open.
 export function routeRow(
@@ -79,7 +79,7 @@ export function routeRow(
 				: RowTarget(h, options.target, {current: options.current, label: row.label}).children(Ends(h, row.name)),
 			Meta(h, row.line)
 		),
-		Cell(h, ROW.hour),
+		Cell(h, ROW.history),
 		Cell(h, ROW.figure).children(Text(h, {text: row.figure, tone: row.tone === 'error' ? 'error' : undefined}))
 	)
 }
@@ -110,11 +110,16 @@ function appRows(h: WebHost, screen: ScopeScreen, app: AppRow) {
 					app.app
 				),
 				appMark(h, app.app),
-				Text(h, {text: app.name}),
+				// The name is the row's own link, so the keys and the command bar reach the app as they reach a route.
+				RowTarget(
+					h,
+					{href: screen.links.fold(app.app), open: link => screen.toggleApp(link, ROW_OPEN, app.app)},
+					{label: app.label}
+				).children(app.name),
 				Meta(h, app.line)
 			),
-			// Its minutes as bars, each minute's slowest run over its usual in the warning ink.
-			Cell(h, ROW.hour).children(
+			// Its slots as bars, each slot's slowest run over its usual in the warning ink.
+			Cell(h, ROW.history).children(
 				Spark(h, {
 					bars: true,
 					excess: Array.makeBy(60, at =>
@@ -124,7 +129,7 @@ function appRows(h: WebHost, screen: ScopeScreen, app: AppRow) {
 							Option.filter(value => value > 0)
 						)
 					),
-					label: `${app.name}, runs over the last hour`,
+					label: `${app.name}, slowest runs over the last ${rangeLabel(screen.range)}`,
 					max: 1,
 					points: Array.makeBy(60, at =>
 						pipe(
@@ -146,7 +151,7 @@ function appRows(h: WebHost, screen: ScopeScreen, app: AppRow) {
 									RowFoldGap(h),
 									Meta(h, TRACE_WORDS.noRuns(screen.range))
 								),
-								Cell(h, ROW.hour),
+								Cell(h, ROW.history),
 								Cell(h, ROW.figure)
 							)
 						],
@@ -168,7 +173,7 @@ function appRows(h: WebHost, screen: ScopeScreen, app: AppRow) {
 									{label: `${sectionOf(SECTIONS, section).label} of ${app.name}`}
 								).children(Text(h, {text: sectionOf(SECTIONS, section).label}))
 							),
-							Cell(h, ROW.hour),
+							Cell(h, ROW.history),
 							Cell(h, ROW.figure)
 						)
 					)
@@ -223,8 +228,8 @@ export function overviewRows(h: WebHost, screen: ScopeScreen, filter: BrowserPar
 					rows: Array.map(screen.slowest, row => pageRoute(h, screen, row, {key: `slowest:${row.id}`})),
 					title: 'Slowest routes'
 				}),
-			// The apps land with the hour, which can come after the routes: until then their rows hold their place.
-			PaneRead.is('Loading')(screen.hourRead) && Array.isReadonlyArrayEmpty(screen.apps)
+			// The apps land with their history, which can come after the routes: until then their rows hold their place.
+			PaneRead.is('Loading')(screen.historyRead) && Array.isReadonlyArrayEmpty(screen.apps)
 				? TableGroup(h, {key: 'apps', rows: [bones(h, 'apps', 4)], title: 'Apps'})
 				: Array.isReadonlyArrayNonEmpty(screen.apps) &&
 					TableGroup(h, {

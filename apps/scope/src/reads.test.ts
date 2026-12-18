@@ -22,6 +22,7 @@ const traces = Array.makeBy(8, index =>
 		failure: index % 2 === 0 ? Option.some({error: Option.some('token=secret'), span: 'SELECT'}) : Option.none(),
 		id: TraceId.make(String.padStart(index.toString(16), 32, '0')),
 		label: Option.some('note title'),
+		slowest: Option.some({durationMs: Duration.millis(3), name: 'SELECT'}),
 		start: DateTime.add(start, {minutes: index})
 	})
 )
@@ -78,7 +79,7 @@ it.effect(
 	'keeps a few trace rows without messages or labels, bounded labels, and survives the trip to disk',
 	Effect.fnUntraced(function* () {
 		const saved = SavedScope.keep(
-			{hour: Option.none(), metric: Option.some(metric), metrics: Option.some(metrics), overview, range: '1h'},
+			{history: Option.none(), metric: Option.some(metric), metrics: Option.some(metrics), overview, range: '1h'},
 			Option.none()
 		)
 		const kept = saved.overview.apps[0]?.operations[0]?.traces ?? []
@@ -100,10 +101,10 @@ it.effect(
 
 it('holds the metrics of the same range only', () => {
 	const previous = SavedScope.keep(
-		{hour: Option.none(), metric: Option.some(metric), metrics: Option.some(metrics), overview, range: '1h'},
+		{history: Option.none(), metric: Option.some(metric), metrics: Option.some(metrics), overview, range: '1h'},
 		Option.none()
 	)
-	const unread = {hour: Option.none(), metric: Option.none(), metrics: Option.none(), overview}
+	const unread = {history: Option.none(), metric: Option.none(), metrics: Option.none(), overview}
 	const same = SavedScope.keep({...unread, range: '1h'}, Option.some(previous))
 	assert.deepStrictEqual([same.metrics, same.metric], [previous.metrics, previous.metric])
 	const other = SavedScope.keep({...unread, range: '24h'}, Option.some(previous))

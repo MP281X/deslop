@@ -47,12 +47,14 @@ export function slotCaption(board: Omit<Axis, 'moments'>, range: string, at: Opt
 	})
 }
 
-// Time labels use the slot start, including in history where the last slot is in the past.
+// Time labels use the slot start, including in history where the last slot is in the past. They stand a whole number of slots apart, counted back from the newest, so each gap names the same span.
 export function ticksOf(board: Axis, range: string) {
 	const last = Number.decrement(board.moments.length)
+	const step = Number.max(1, Math.ceil(last / Number.decrement(TICKS)))
 	return pipe(
-		Array.makeBy(TICKS, step => Number.round((last * step) / Number.decrement(TICKS), 0)),
-		Array.dedupe,
+		Array.makeBy(TICKS, back => last - back * step),
+		Array.filter(x => x >= 0),
+		Array.reverse,
 		Array.map(x => ({label: momentLabel(board, range, x), x}))
 	)
 }

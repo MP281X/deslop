@@ -5,6 +5,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {axisPosition} from '@deslop/components/chart'
 import {figureText, memoryFigure, rangeLabel, timesOf} from '@deslop/components/format'
+import {Range} from '@deslop/components/range'
 
 import {DeployReadFailure} from '#reads'
 
@@ -39,7 +40,7 @@ export const metricsFields = {
 export const metricsMessages = {
 	AppHistory: {id: AppId, result: AppRead},
 	Context: {result: MetricsRead},
-	Metrics: {result: MetricsRead},
+	Metrics: {range: Range, result: MetricsRead},
 	ProcessDays: {id: AppId, result: ProcessDaysRead},
 	Starts: {result: StartsRead}
 }

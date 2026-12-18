@@ -8,6 +8,7 @@ import {
 	Number,
 	Option,
 	Predicate,
+	Record,
 	Schema,
 	String,
 	Stream,
@@ -20,7 +21,7 @@ import {sectionOf} from '@deslop/components/sections'
 import {Empty, Spinner} from '@deslop/components/web/feedback'
 import {WatchLayout, watch} from '@deslop/components/web/layout'
 import type {WebHost} from '@deslop/components/web/page'
-import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Strip, Turn} from '@deslop/components/web/reader'
+import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Scrubber, Strip, Turn} from '@deslop/components/web/reader'
 
 import type {OpmScreen} from '#app'
 
@@ -30,6 +31,9 @@ import {SECTIONS, loadingChapter, sectionPath, unloaded} from '#library/screen.t
 import {imaged, readerSized, Message} from '#navigation/screen.ts'
 import {spreadFrame, LOADING_PAGE, PAGE_WORDS} from '#reader/screen.ts'
 import {scanPath, scanBounds} from '#reader/shared.ts'
+
+// The scrubber's arrows as turns: it runs right to left as the pages do, so ← and ↑ go on and → and ↓ go back.
+const SCRUB_STEPS: Readonly<Record<string, number>> = {ArrowDown: -1, ArrowLeft: 1, ArrowRight: -1, ArrowUp: 1}
 
 export type ImageEvent = typeof ImageEvent.Type
 export const ImageEvent = Schema.Literals(['load', 'error'])
@@ -111,7 +115,7 @@ const PageShape = Mount.makeStream('Opm/PageShape', {args: {src: Schema.String}}
 // Which third of the page a tap or click landed in, none on a control or while the page is zoomed: the outer thirds turn the page, the middle one shows the chapter, its page and Back.
 function thirdOf(node: HTMLElement, event: MouseEvent) {
 	if ((window.visualViewport?.scale ?? 1) > 1) return undefined
-	if (event.target instanceof Element && Predicate.isNotNull(event.target.closest('a, button'))) return undefined
+	if (event.target instanceof Element && Predicate.isNotNull(event.target.closest('a, button, input'))) return undefined
 	const frame = node.getBoundingClientRect()
 	if (frame.width <= 0) return undefined
 	const at = (event.clientX - frame.left) / frame.width
@@ -153,7 +157,8 @@ const ReaderChrome = Mount.makeStream(
 
 // Only keys and taps request smooth scrolling. Catching up with a settled swipe never moves the strip.
 function navigation(node: HTMLElement, slot: Element, options: {readonly place: boolean}) {
-	const parent = node.parentElement
+	// The keys reach the whole reader: its page and the scrubber at its foot.
+	const parent = node.closest<HTMLElement>('[data-reader]')
 	if (Predicate.isNull(parent)) return Stream.empty
 	// Pages read right to left, so a step of 1, to the left, is the next slot and -1, to the right, the one before.
 	// Scroll animation can outlast several key presses or taps. Advance the last requested
@@ -176,6 +181,18 @@ function navigation(node: HTMLElement, slot: Element, options: {readonly place: 
 	// ← turns to the next page and → back, as the pages read; Space turns to the next and Shift+Space back, as a book reader's does.
 	function keydown(event: KeyboardEvent) {
 		if (event.altKey || event.metaKey || event.ctrlKey) return
+		// The scrubber's arrows turn as the page's do, a spread at a time, so a step never lands inside the spread shown and snaps back; its other keys stay its own.
+		if (event.target instanceof HTMLInputElement) {
+			pipe(
+				SCRUB_STEPS,
+				Record.get(event.key),
+				Option.map(step => {
+					event.preventDefault()
+					turn(step)
+				})
+			)
+			return
+		}
 		if (event.key === ' ') {
 			event.preventDefault()
 			turn(event.shiftKey ? -1 : 1)
@@ -363,6 +380,10 @@ export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNu
 			found => String.isNonEmpty(found.text)
 		),
 		page: strip(h, screen, reader),
+		scrubber:
+			Predicate.isUndefined(screen.scrub) || screen.scrub.count < 2
+				? undefined
+				: screen.scrubbed(Scrubber(h, screen.scrub), 'change', screen.scrub.start),
 		title: reader.title
 	}).onMount(ReaderChrome({chapter: reader.title}))
 }

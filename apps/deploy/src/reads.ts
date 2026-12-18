@@ -19,6 +19,7 @@ import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Route} from 'effect/ui'
 
+import {Range} from '@deslop/components/range'
 import {keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
@@ -56,7 +57,9 @@ export const DeployRoute = Route.union({
 			from: Schema.OptionFromOptional(ItemId),
 			// The default page is the machine's, the home the app's mark opens.
 			page: Schema.OptionFromOptional(Page),
-			pane: Schema.OptionFromOptional(Schema.Literals(['apps', 'process']))
+			pane: Schema.OptionFromOptional(Schema.Literals(['apps', 'process'])),
+			// The span every chart and figure reads; none is the last hour.
+			range: Schema.OptionFromOptional(Range)
 		}
 	}),
 	NotFound: Route.make('/*')
@@ -75,15 +78,22 @@ export function appOf(route: DeployRoute) {
 	return Option.none<ItemId>()
 }
 
-// The screen shows the last hour. MCP keeps the full range of history queries.
-export const HOUR = '1h' satisfies TimeFrame
+// The span the screen reads unless the range menu picks another: the last hour.
+export const RANGE = '1h' satisfies TimeFrame
+
+// The span the route reads.
+export function rangeOf(route: DeployRoute): Range {
+	return DeployRoute.isAnyOf(['Home'])(route) ? Option.getOrElse(route.search.range, () => RANGE) : RANGE
+}
 export const TEN_DAYS = Duration.days(10)
 
 // What the device keeps for the next launch: the list, the hour's chart and the newest twenty restarts of the last app opened. No failures, processes, starts or errors that could be stale.
 export class SavedDeploy extends Schema.Class<SavedDeploy, {readonly brand: unique symbol}>('deploy/SavedDeploy')({
 	app: Schema.OptionFromOptionalKey(Schema.Struct({hour: AppHour, id: AppId})),
 	inventory: InventoryWatch,
-	machine: Schema.OptionFromOptionalKey(MachineHistory)
+	machine: Schema.OptionFromOptionalKey(MachineHistory),
+	// The span the machine's chart was read over.
+	range: Range
 }) {
 	// The live reads of the route; a chart or app the route doesn't read yet stays as the copy before held it.
 	static keep(
@@ -91,6 +101,7 @@ export class SavedDeploy extends Schema.Class<SavedDeploy, {readonly brand: uniq
 		current: {
 			readonly app: Option.Option<{readonly hour: AppHour; readonly id: AppId}>
 			readonly machine: Option.Option<MachineHistory>
+			readonly range: Range
 		},
 		previous: Option.Option<SavedDeploy>
 	) {
@@ -128,8 +139,15 @@ export class SavedDeploy extends Schema.Class<SavedDeploy, {readonly brand: uniq
 						})
 					)
 				),
-				Option.orElse(() => Option.flatMap(previous, Struct.get('machine')))
-			)
+				Option.orElse(() =>
+					pipe(
+						previous,
+						Option.filter(copy => copy.range === current.range),
+						Option.flatMap(Struct.get('machine'))
+					)
+				)
+			),
+			range: current.range
 		})
 	}
 
@@ -159,7 +177,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		)
 		return shell.stream(Client.runtime, get => keepValueThroughOutages(get, frames, reconnectOnDrop))
 	}
-	const hourAtom = historyAtom(TIME_FRAME_DURATIONS[HOUR])
+	const historyAtoms = Atom.family((range: Range) => historyAtom(TIME_FRAME_DURATIONS[range]))
 	const appAtoms = Atom.family((id: AppId) => {
 		const frames = appHistoryFrames(Stream.unwrap(Client.useSync(call => call('metrics.app', AppRequest.make({id})))))
 		return shell.stream(Client.runtime, get => keepValueThroughOutages(get, frames, reconnectOnDrop))
@@ -167,6 +185,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	// The saved copy only needs the selected app's restarts. Process histories stay in memory.
 	const saved = yield* deviceView(shell, SavedDeploy, DeployRoute, (read, route, previous) => {
 		if (!DeployRoute.isAnyOf(['Home'])(route)) return Option.none()
+		const range = rangeOf(route)
 		const watch = Option.getOrUndefined(read(inventoryAtom))
 		if (Predicate.isUndefined(watch)) return Option.none()
 		// The app whose detail the route opens.
@@ -183,7 +202,8 @@ const makeReads = Effect.fnUntraced(function* () {
 				watch,
 				{
 					app: Predicate.isUndefined(id) ? Option.none() : Option.all({hour: read(appAtoms(id)), id: Option.some(id)}),
-					machine: read(hourAtom)
+					machine: read(historyAtoms(range)),
+					range
 				},
 				previous
 			)
@@ -198,7 +218,10 @@ const makeReads = Effect.fnUntraced(function* () {
 		// Ten days only while a detail shows them; nothing keeps a copy.
 		context: historyAtom(TEN_DAYS),
 		inventory: saved.read(inventoryAtom, copy => Option.some(copy.inventory)),
-		metrics: saved.read(hourAtom, Struct.get('machine')),
+		// The machine's history over a span, the saved copy's while it is of the same span.
+		metrics: Atom.family((range: Range) =>
+			saved.read(historyAtoms(range), copy => (copy.range === range ? copy.machine : Option.none()))
+		),
 		processDays: Atom.family((id: AppId) => {
 			const frames = processDaysFrames(
 				Stream.unwrap(Client.useSync(call => call('metrics.processDays', AppRequest.make({id}))))

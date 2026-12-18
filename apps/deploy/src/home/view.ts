@@ -23,11 +23,12 @@ import {
 import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {DeployScreen} from '#app'
-import {HOUR} from '#reads'
 
 import {
 	LABEL,
 	PREVIEW,
+	PROCESS_HOUR,
+	hourOf,
 	latestOf,
 	peakSlot,
 	peakTone,
@@ -76,7 +77,7 @@ function sparkLabel(
 	return Option.match(peakSlot(series.points, series.capacity), {
 		onNone: () => `${series.name}, idle`,
 		onSome: found =>
-			`${series.name}, peak ${series.metric === 'cpu' ? percentOf(found.value) : bytesLabel(found.value)} at ${momentLabel(board, HOUR, found.index)}`
+			`${series.name}, peak ${series.metric === 'cpu' ? percentOf(found.value) : bytesLabel(found.value)} at ${momentLabel(board, board.range, found.index)}`
 	})
 }
 
@@ -113,14 +114,32 @@ function usage(
 				)
 			)
 		}),
+		// Nothing while its first reading is on its way, so the figure arrives without pushing its column; a dash once there is none.
 		Text(h, {
 			text: Option.match(latestOf(options.points), {
-				onNone: Function.constant('—'),
+				onNone: Function.constant(options.pending ? '' : '—'),
 				onSome: value => (options.metric === 'cpu' ? percentOf(value) : bytesLabel(value))
 			})
 		})
 	]
 }
+
+// A row's CPU cell, by its series first, as `h.lazy` tells its calls apart; built again only when its series or board changes.
+function cpuCell(h: WebHost, points: Series, board: Board, name: string) {
+	return Cell(h, COLUMNS.cpu)
+		.key('cpu')
+		.children(usage(h, board, {capacity: 100, metric: 'cpu', name, pending: board.pending, points}))
+}
+
+// A row's RAM cell against the machine's memory, likewise.
+function memoryCell(h: WebHost, points: Series, board: Board, capacity: number, name: string) {
+	return Cell(h, COLUMNS.memory)
+		.key('memory')
+		.children(usage(h, board, {capacity, metric: 'memory', name, pending: board.pending, points}))
+}
+
+// The usage a row draws: its series over the board, and the machine's memory its RAM spark tops out at.
+type RowUsage = {readonly board: Board; readonly cpu: Series; readonly memory: Series; readonly memoryTotal: number}
 
 // A metric's header: its name, which sorts the rows by its peak, the arrow saying which way.
 function sortHead(h: WebHost, screen: AppsTableOptions, metric: Metric) {
@@ -131,12 +150,7 @@ function sortHead(h: WebHost, screen: AppsTableOptions, metric: Metric) {
 }
 
 // One app's row: its mark, name and restarts, its state where it needs attention, and its last-hour CPU and RAM. The row opens the app's detail.
-function appRow(
-	h: WebHost,
-	screen: AppsTableOptions,
-	app: App,
-	usageCells: Option.Option<readonly [ReturnType<typeof usage>, ReturnType<typeof usage>]>
-) {
+function appRow(h: WebHost, screen: AppsTableOptions, app: App, rowUsage: Option.Option<RowUsage>) {
 	const open = opening(screen, app.id)
 	const plain = Text(h, {ends: true, text: app.title})
 	const internal = Predicate.isUndefined(open.link)
@@ -148,7 +162,7 @@ function appRow(
 		: RowExternal(h, {href: app.previewUrl, label: rowLabel(app)}).children(Ends(h, app.title))
 	const name = app.page === 'previews' ? preview : internal
 	const restarts = restartsLine(app.restarts)
-	const cells = Option.getOrUndefined(usageCells)
+	const found = Option.getOrUndefined(rowUsage)
 	const stateTone = app.status.tone === 'healthy' ? undefined : app.status.tone
 	return TableRow(h, {key: app.id}).children(
 		Cell(h, COLUMNS.name, {name: true}).children(
@@ -162,9 +176,10 @@ function appRow(
 				? Chip(h, {label: PREVIEW})
 				: saysState(app) && Chip(h, {label: app.trailing, tone: stateTone})
 		),
-		Predicate.isNotUndefined(cells) && [
-			Cell(h, COLUMNS.cpu).key('cpu').children(cells[0]),
-			Cell(h, COLUMNS.memory).key('memory').children(cells[1])
+		// Built again only when the row's series, board or the machine's memory change, so choosing a row redraws two rows, not every spark.
+		Predicate.isNotUndefined(found) && [
+			h.lazy(cpuCell, found.cpu, found.board, app.title),
+			h.lazy(memoryCell, found.memory, found.board, found.memoryTotal, app.title)
 		]
 	)
 }
@@ -181,7 +196,6 @@ export function appsTable(h: WebHost, screen: AppsTableOptions) {
 		})
 	}
 	const board = screen.processBoard
-	const pending = screen.history === 'pending'
 	const axis = trackAxis(board, screen)
 	return Table(h, {
 		columns: [COLUMNS.name, COLUMNS.status, COLUMNS.cpu, COLUMNS.memory],
@@ -199,16 +213,7 @@ export function appsTable(h: WebHost, screen: AppsTableOptions) {
 					h,
 					screen,
 					row.app,
-					Option.some([
-						usage(h, board, {capacity: 100, metric: 'cpu', name: row.app.title, pending, points: row.cpu}),
-						usage(h, board, {
-							capacity: machine?.memoryTotal ?? 0,
-							metric: 'memory',
-							name: row.app.title,
-							pending,
-							points: row.memory
-						})
-					] as const)
+					Option.some({board, cpu: row.cpu, memory: row.memory, memoryTotal: machine?.memoryTotal ?? 0})
 				)
 			),
 			...Array.map(screen.simple, app => appRow(h, screen, app, Option.none())),
@@ -228,17 +233,18 @@ const PROCESS_COLUMNS = {
 export function processTree(h: WebHost, screen: DeployScreen) {
 	const machine = Option.getOrUndefined(screen.machine)
 	if (Predicate.isUndefined(screen.detail) || !screen.detail.charted || Predicate.isUndefined(machine)) return
-	const board = screen.processBoard
-	const processes = subtree(board, screen.detail.item, screen, {detail: true})
+	const processes = subtree(screen.processBoard, screen.detail.item, screen, {detail: true})
 	if (!processes.hasChildren) return
-	const axis = trackAxis(board, screen)
+	// Processes keep their last hour whatever the range, and their head and sparks say so.
+	const hour = hourOf(screen.processBoard)
+	const axis = trackAxis(hour, screen)
 	return [
 		processes.error && Notice(h, {text: 'Process history incomplete', tone: 'warning'}),
 		Table(h, {
 			columns: [PROCESS_COLUMNS.name, PROCESS_COLUMNS.cpu, PROCESS_COLUMNS.memory],
 			head: [Meta(h, `${axis[0]}–${axis[1]}`), sortHead(h, screen, 'cpu'), sortHead(h, screen, 'memory')],
 			key: 'processes',
-			label: 'Processes',
+			label: PROCESS_HOUR,
 			rows: Array.map(processes.rows, entry =>
 				TableRow(h, {key: entry.row.key}).children(
 					Cell(h, PROCESS_COLUMNS.name, {depth: entry.depth, name: true}).children(
@@ -259,7 +265,7 @@ export function processTree(h: WebHost, screen: DeployScreen) {
 						entry.row.stopped && Meta(h, STATUS.stopped)
 					),
 					Cell(h, PROCESS_COLUMNS.cpu).children(
-						usage(h, board, {
+						usage(h, hour, {
 							capacity: 100,
 							metric: 'cpu',
 							name: entry.title,
@@ -268,7 +274,7 @@ export function processTree(h: WebHost, screen: DeployScreen) {
 						})
 					),
 					Cell(h, PROCESS_COLUMNS.memory).children(
-						usage(h, board, {
+						usage(h, hour, {
 							capacity: machine.memoryTotal,
 							metric: 'memory',
 							name: entry.title,

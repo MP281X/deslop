@@ -18,6 +18,8 @@ export function Reader<M>(
 		// Where the reader stands, such as 3 of 20, or what went wrong, which an alert announces and keeps in sight.
 		readonly line: Option.Option<{readonly alert: boolean; readonly text: string}>
 		readonly page: View.Input<M>
+		// The scrubber along the foot, shown with the title; none where there is nothing to scrub.
+		readonly scrubber?: View.Input<M> | undefined
 		readonly title: string
 	}
 ) {
@@ -44,8 +46,24 @@ export function Reader<M>(
 					)
 				)
 			),
-			options.page
+			options.page,
+			Predicate.isUndefined(options.scrubber) ? undefined : h.footer.class('ui-reader-scrub').children(options.scrubber)
 		)
+}
+
+// A chapter's pages on a slider that runs as they read, right to left, saying where it stands as `Page 7 of 20`; letting go turns to the page.
+export function Scrubber<M>(h: Html.H<M>, options: {readonly count: number; readonly page: number}) {
+	return h.input
+		.key(`scrub:${options.count}`)
+		.attrs({
+			'aria-label': 'Page',
+			'aria-valuetext': `Page ${options.page} of ${options.count}`,
+			max: `${options.count}`,
+			min: '1',
+			step: '1',
+			type: 'range'
+		})
+		.value(`${options.page}`)
 }
 
 // Where the pages turn: it takes focus so the arrow keys turn them, and holds the strip or what stands in its place.

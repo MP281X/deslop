@@ -39,7 +39,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
-import {Hour} from '#activity/contract.ts'
+import {History} from '#activity/contract.ts'
 import type {Section} from '#activity/shared.ts'
 import {MetricDetail, MetricLabel, MetricList, MetricQuery} from '#metrics/contract.ts'
 import type {DiagnosticQuery, SourceLogQuery, TimelineQuery} from '#telemetry/contract.ts'
@@ -197,8 +197,8 @@ const recentFirst = pipe(
 
 // What the device keeps for the next launch, all of one range: the operations with a few safe trace rows, the runs, and the metrics and one metric's chart once read. No logs, spans, failure messages or trace labels.
 export class SavedScope extends Schema.Class<SavedScope, {readonly brand: unique symbol}>('scope/SavedScope')({
-	// The last hour, minute by minute.
-	hour: Schema.OptionFromOptionalKey(Hour),
+	// Every app over the range, in 60 slots.
+	history: Schema.OptionFromOptionalKey(History),
 	metric: Schema.OptionFromOptionalKey(MetricDetail),
 	metrics: Schema.OptionFromOptionalKey(MetricList),
 	overview: ListOverview,
@@ -207,7 +207,7 @@ export class SavedScope extends Schema.Class<SavedScope, {readonly brand: unique
 	// The live reads of the route, each read the route doesn't watch kept from the copy before when it is of the same range.
 	static keep(
 		current: {
-			readonly hour: Option.Option<Hour>
+			readonly history: Option.Option<History>
 			readonly metric: Option.Option<MetricDetail>
 			readonly metrics: Option.Option<MetricList>
 			readonly overview: ListOverview
@@ -217,7 +217,7 @@ export class SavedScope extends Schema.Class<SavedScope, {readonly brand: unique
 	) {
 		const kept = Option.filter(previous, copy => copy.range === current.range)
 		return SavedScope.make({
-			hour: Option.orElse(current.hour, () => Option.flatMap(previous, Struct.get('hour'))),
+			history: Option.orElse(current.history, () => Option.flatMap(kept, Struct.get('history'))),
 			metric: pipe(
 				current.metric,
 				Option.orElse(() => Option.flatMap(kept, Struct.get('metric'))),
@@ -254,7 +254,7 @@ export class SavedScope extends Schema.Class<SavedScope, {readonly brand: unique
 										Array.filter(trace => HashSet.has(telling, trace)),
 										Array.map(trace =>
 											OperationTrace.make({
-												...Struct.pick(trace, ['duration', 'id', 'start']),
+												...Struct.pick(trace, ['duration', 'id', 'slowest', 'start']),
 												failure: Option.map(trace.failure, failure => ({error: Option.none(), span: failure.span})),
 												label: Option.none()
 											})
@@ -287,7 +287,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		protocol: shell.protocol
 	}) {}
 
-	const hourAtom = liveAtom(shell, Client, 'activity.hour', {first: Option.none()})
+	const historyAtoms = Atom.family((range: TimeFrame) => liveAtom(shell, Client, 'activity.history', range))
 	const overviewAtoms = Atom.family((range: TimeFrame) => liveAtom(shell, Client, 'telemetry.watch', range))
 	// Scope's metrics are watched per range, and one metric's detail per app and name.
 	const metricAtoms = Atom.family((query: MetricQuery) => liveAtom(shell, Client, 'metrics.read', query))
@@ -302,7 +302,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		return Option.some(
 			SavedScope.keep(
 				{
-					hour: read(hourAtom),
+					history: read(historyAtoms(range)),
 					metric: Predicate.isUndefined(metric)
 						? Option.none()
 						: read(metricAtoms(MetricQuery.make({...metric, range}))),
@@ -317,8 +317,10 @@ const makeReads = Effect.fnUntraced(function* () {
 	return {
 		account: shell.account,
 		diagnostic: Atom.family((query: DiagnosticQuery) => liveAtom(shell, Client, 'telemetry.diagnostic', query)),
-		// The last hour as it moves on.
-		hour: saved.read(hourAtom, copy => copy.hour),
+		// Every app over a range as it moves on.
+		history: Atom.family((range: TimeFrame) =>
+			saved.read(historyAtoms(range), copy => (copy.range === range ? copy.history : Option.none()))
+		),
 		metric: Atom.family((query: MetricQuery) =>
 			saved.read(metricAtoms(query), copy => SavedScope.metricOf(copy, query))
 		),

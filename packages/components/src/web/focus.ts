@@ -5,9 +5,12 @@ import {HtmlSubscription} from 'effect/ui/html'
 import {ListNavigation} from 'effect/ui/kit'
 
 import {observeByFrame, watch} from './layout.ts'
+import {DESTRUCTIVE} from './menu.ts'
 
 // What the arrows walk: the menu's items.
 const MENU_STOPS = '[data-menu-item]:not(:disabled)'
+// How long focus waits for a target an answer disabled, such as the next request's Approve: past this the user has moved on, and focus never jumps late.
+const ENABLE_WAIT_MS = 2000
 // A table's row.
 const ROW_ITEM = '[role="listitem"]'
 // The link of the row whose item the detail shows.
@@ -99,8 +102,12 @@ export const NavigateMenu = Mount.makeStream(
 				Option.map(anchor, element => element.setAttribute('data-menu-origin', ''))
 			}
 			function onToggle(event: ToggleEvent) {
+				// A menu of choices opens on the one checked, such as the range shown; others on their first item.
 				if (event.newState === 'open') {
-					node.querySelector<HTMLElement>(MENU_STOPS)?.focus()
+					;(
+						node.querySelector<HTMLElement>(`${MENU_STOPS}[aria-pressed="true"]`) ??
+						node.querySelector<HTMLElement>(MENU_STOPS)
+					)?.focus()
 					return
 				}
 				const anchor = MutableRef.get(returnTo)
@@ -125,6 +132,44 @@ export const NavigateMenu = Mount.makeStream(
 
 type FocusedField = {field: HTMLInputElement; form: HTMLFormElement}
 
+// Focus a control after an action, never a destructive one. A button disabled while an answer lands, such as the next request's Approve, takes focus once it is enabled again, if that comes within a moment and the user hasn't moved on.
+export function focusStop(target: HTMLElement) {
+	if (target.matches(DESTRUCTIVE)) return
+	if (target instanceof HTMLButtonElement && target.disabled) {
+		// The watch ends once the button is enabled, on a time limit, or as soon as focus lands anywhere, so a button that stays disabled leaves nothing behind.
+		const limit = AbortSignal.timeout(ENABLE_WAIT_MS)
+		const enabled = new MutationObserver(() => {
+			if (target.isConnected && target.disabled) return
+			enabled.disconnect()
+			if (
+				target.isConnected &&
+				(Predicate.isNull(target.ownerDocument.activeElement) ||
+					target.ownerDocument.activeElement === target.ownerDocument.body)
+			) {
+				focusStop(target)
+			}
+		})
+		limit.addEventListener(
+			'abort',
+			() => {
+				enabled.disconnect()
+			},
+			{once: true}
+		)
+		target.ownerDocument.addEventListener(
+			'focusin',
+			() => {
+				enabled.disconnect()
+			},
+			{once: true, signal: limit}
+		)
+		enabled.observe(target, {attributeFilter: ['disabled']})
+		return
+	}
+	target.focus({preventScroll: true})
+	target.scrollIntoView({block: 'nearest', inline: 'nearest'})
+}
+
 // Where focus goes once a row's own control, or a dialog it opened, takes the row away: the row itself while it stays; for the open row, the row the app opens in its place, so focus and the open row agree; else the row now standing where it stood, else the one above it. Read the rows when the control is pressed; resolve after the answer redraws them.
 export function rowAfter(row: Element) {
 	const pane = row.closest('[data-pane]')
@@ -146,7 +191,7 @@ export function rowAfter(row: Element) {
 					found.isConnected && found.checkVisibility()
 						? Option.fromNullishOr(
 								found.querySelector<HTMLElement>('[data-row-link]') ??
-									found.querySelector<HTMLElement>('button:not([data-variant="danger"])')
+									found.querySelector<HTMLElement>(`button:not(${DESTRUCTIVE})`)
 							)
 						: Option.none()
 				)
@@ -220,17 +265,24 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 			requestAnimationFrame(() => {
 				// Focus left on the closed dialog's own button is as lost as focus on the page.
 				if (document.activeElement !== document.body && !dialog.contains(document.activeElement)) return
-				if (asked.opener.isConnected) return asked.opener.focus({preventScroll: true})
+				// A destructive opener, such as Remove, gives way to its row: Enter there opens the row, never the act again.
+				if (asked.opener.isConnected && !asked.opener.matches(DESTRUCTIVE)) {
+					return asked.opener.focus({preventScroll: true})
+				}
 				// Focus stays in the column still showing: on the row that took the acted row's place, else its open row, else its first row, else its title.
 				const following = Option.getOrUndefined(asked.next())
-				if (Predicate.isNotUndefined(following)) return following.focus({preventScroll: true})
+				if (Predicate.isNotUndefined(following)) return focusStop(following)
 				for (const pane of asked.panes) {
 					if (pane.checkVisibility()) {
-						return (
-							pane.querySelector<HTMLElement>('a[aria-current="true"]') ??
-							pane.querySelector<HTMLElement>('[data-scroll] :is(a[href], button:enabled)') ??
-							pane.querySelector<HTMLElement>('header > h1[tabindex]')
-						)?.focus({preventScroll: true})
+						Option.map(
+							Option.fromNullishOr(
+								pane.querySelector<HTMLElement>('a[aria-current="true"]') ??
+									pane.querySelector<HTMLElement>(`[data-scroll] :is(a[href], button:enabled):not(${DESTRUCTIVE})`) ??
+									pane.querySelector<HTMLElement>('header > h1[tabindex]')
+							),
+							focusStop
+						)
+						return
 					}
 				}
 			})

@@ -119,7 +119,7 @@ function appRows(screen: ScopeScreen, theme: Theme, app: AppRow, shown: Option.O
 						history: true,
 						readouts: [],
 						slots: SLOTS,
-						span: 'hour',
+						span: screen.range,
 						ticks: [],
 						up: durationPoints(app, palette)
 					}).prop('modifiers', [
@@ -215,7 +215,7 @@ function overviewRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts, s
 				'Slowest routes',
 				Array.map(screen.slowest, item => listedRoute(screen, theme, item, shown, `slowest:${item.id}`))
 			),
-		PaneRead.is('Loading')(screen.hourRead) && Array.isReadonlyArrayEmpty(screen.apps)
+		PaneRead.is('Loading')(screen.historyRead) && Array.isReadonlyArrayEmpty(screen.apps)
 			? loadingSection<never>(system, 'apps', 4)
 			: Array.isReadonlyArrayNonEmpty(screen.apps) &&
 				section<never>(

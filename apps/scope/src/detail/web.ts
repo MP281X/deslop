@@ -1,8 +1,11 @@
-import {Array, Function, Number, Option, Predicate} from 'effect'
+import {Array, Duration, Function, Number, Option, Predicate} from 'effect'
 
-import {NOT_FOUND} from '@deslop/components/format'
-import {READY} from '@deslop/components/panes'
+import {ticksOf} from '@deslop/components/board'
+import {NOT_FOUND, durationOf} from '@deslop/components/format'
+import {LOADING, READY} from '@deslop/components/panes'
 import {sectionOf as sectionNamed} from '@deslop/components/sections'
+import {colors} from '@deslop/components/tokens'
+import {ChartBlock} from '@deslop/components/web/chart'
 import {Button, IconButton} from '@deslop/components/web/controls'
 import {Block} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
@@ -24,6 +27,7 @@ import {traceContent} from '#traces/web.ts'
 function runPage(h: WebHost, screen: ScopeScreen) {
 	const found = screen.detail
 	if (found.state !== 'ready') return {content: Function.constUndefined, read: screen.detailRead, title: 'Run'}
+	if (screen.disclosures.waiting) return {content: Function.constUndefined, read: LOADING, title: 'Run'}
 	const root = Option.getOrUndefined(Array.head(found.chart.rows))?.span
 	const page = Number.increment(found.page)
 	return {
@@ -91,8 +95,30 @@ export function detail(h: WebHost, screen: ScopeScreen): PaneOptions<never> {
 	if (Predicate.isNotUndefined(route)) {
 		return {
 			code: true,
-			content: () =>
-				Array.isReadonlyArrayEmpty(route.runs) ? noRuns(h, screen.range) : runsTable(h, route.runs, {screen}),
+			content: () => [
+				// Its p95 over the range against its usual, the part over it in the warning ink.
+				...Option.toArray(
+					Option.map(route.chart({progress: colors.muted, warning: colors.warning}), chart =>
+						Block(h, {key: 'chart'}).children(
+							ChartBlock(h, {
+								caption: chart.caption,
+								chart: {
+									down: [],
+									// A scale of durations, so its p95 reads against it; the bars fill it however fast the route runs.
+									grid: ms => durationOf(Duration.millis(ms)),
+									height: 'clamp(96px, 16dvh, 160px)',
+									label: `${route.title}, ${chart.caption}`,
+									slots: chart.axis.moments.length,
+									ticks: ticksOf(chart.axis, screen.range),
+									up: chart.bars
+								},
+								total: Option.none()
+							})
+						)
+					)
+				),
+				Array.isReadonlyArrayEmpty(route.runs) ? noRuns(h, screen.range) : runsTable(h, route.runs, {screen})
+			],
 			lead: appMark(h, route.row.app),
 			read: READY,
 			subtitle: route.line,

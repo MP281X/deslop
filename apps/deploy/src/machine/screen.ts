@@ -16,12 +16,13 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {SLOTS} from '@deslop/components/board'
+import {SLOTS, momentOf} from '@deslop/components/board'
 import {inZone, noneWithin, rangeLabel} from '@deslop/components/format'
+import {Range} from '@deslop/components/range'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
-import {HOUR, TEN_DAYS} from '#reads'
+import {TEN_DAYS} from '#reads'
 
 import {ItemId} from '#inventory/contract.ts'
 import type {AppId, InventoryWatch} from '#inventory/contract.ts'
@@ -90,25 +91,38 @@ export type Board = {
 	// The slot number of index 0: slots are calendar boundaries, so a moment keeps its number as the window slides.
 	readonly first: number
 	readonly moments: readonly Option.Option<Moment>[]
+	// Whether its history is still to be read: its sparks then wait in place.
+	readonly pending: boolean
+	// The span the board covers, which names its moments: a range of the menu, or the ten days a detail sets it against.
+	readonly range: Span
 	// One slot's length in milliseconds.
 	readonly slot: number
 	readonly time: DateTime.Utc
 }
 
-function slotNumber(slot: number, time: number) {
-	return Math.ceil(time / slot)
+// The slot a reading closes, numbered by its start, so a slot's moment is its start and the newest never stands in the future.
+export function slotNumber(slot: number, time: number) {
+	return Number.decrement(Math.ceil(time / slot))
+}
+
+// The board's right edge: the end of its newest slot, or now where that slot is still running.
+export function boardEnd(board: Board) {
+	return momentOf(
+		board.range,
+		board.slot,
+		Number.min((board.first + SLOTS) * board.slot, DateTime.toEpochMillis(board.time))
+	)
 }
 
 export type HistoryFields = Schema.Struct.Type<typeof MachineHistory.fields>
 
-// The spans a board covers: the hour every screen reads, and the ten days a detail sets it against.
+// The spans a board covers: the range the screen reads, and the ten days a detail sets it against.
 export type Span = typeof Span.Type
-export const Span = Schema.Literals(['days', 'hour'])
-const SPANS = {days: TEN_DAYS, hour: TIME_FRAME_DURATIONS[HOUR]} satisfies Record<Span, Duration.Duration>
+export const Span = Schema.Union([Range, Schema.Literal('10d')])
 
 // The history's slots as the board's 60, each with its newest sample.
 export function boardOf(history: HistoryFields, span: Span) {
-	const slot = Duration.toMillis(SPANS[span]) / SLOTS
+	const slot = Duration.toMillis(span === '10d' ? TEN_DAYS : TIME_FRAME_DURATIONS[span]) / SLOTS
 	const first = slotNumber(slot, DateTime.toEpochMillis(history.time)) - Number.decrement(SLOTS)
 	const samples = Record.fromIterableWith(history.samples, (sample: Sample) =>
 		Tuple.make(
@@ -143,6 +157,8 @@ export function boardOf(history: HistoryFields, span: Span) {
 	return {
 		first,
 		moments: Array.makeBy(SLOTS, index => Option.fromUndefinedOr(samples[index])),
+		pending: false,
+		range: span,
 		slot,
 		time: history.time
 	} satisfies Board
@@ -150,10 +166,10 @@ export function boardOf(history: HistoryFields, span: Span) {
 
 // The first slot also holds any visible part of the preceding slot, as on the server.
 export function slotSpan(board: Board, index: number) {
-	const end = (board.first + index) * board.slot
+	const start = (board.first + index) * board.slot
 	return {
-		end: DateTime.makeUnsafe(end),
-		start: DateTime.makeUnsafe(index === 0 ? DateTime.toEpochMillis(board.time) - board.slot * SLOTS : end - board.slot)
+		end: DateTime.makeUnsafe(start + board.slot),
+		start: DateTime.makeUnsafe(index === 0 ? DateTime.toEpochMillis(board.time) - board.slot * SLOTS : start)
 	}
 }
 
@@ -262,5 +278,7 @@ export function linePoints(
 // What the machine's bands say when their history cannot be read, on the web and the iPhone.
 export const HISTORY_UNAVAILABLE = 'History unavailable'
 
-// What the machine's bands say over an hour with no readings, on the web and the iPhone.
-export const NO_READINGS = noneWithin('readings', rangeLabel('1h'))
+// What the machine's bands say over a range with no readings, on the web and the iPhone.
+export function noReadings(range: Span) {
+	return noneWithin('readings', rangeLabel(range))
+}

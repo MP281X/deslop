@@ -19,6 +19,7 @@ import {
 import {HtmlSubscription} from 'effect/ui/html'
 
 import {observeByFrame} from './layout.ts'
+import {DESTRUCTIVE} from './menu.ts'
 import {APPLE, keyLabel} from './platform.ts'
 
 import {APP_NAMES, APP_PORTS, APP_TITLES, SERVICE_NAMES} from '#src/shared/apps.gen.ts'
@@ -266,14 +267,28 @@ function rowOf(element: Element) {
 
 // Fold the open row, else back out of the open item or a reader, returning focus to its row: Escape's and ←'s second meaning.
 function back() {
-	// The open row holding focus folds first, then focus stands on its link. A row open elsewhere stays open: Escape away from it means back.
-	const folded = pipe(
-		Option.fromNullishOr(document.activeElement),
-		Option.filter(focused => focused !== document.body),
-		Option.flatMap(rowOf),
-		Option.flatMap(item => first(item, 'button[aria-expanded="true"]')),
-		Option.filter(button => button.checkVisibility()),
-		Option.map(button => {
+	// The open row holding focus folds first, then focus stands on its link. A row open elsewhere stays open: Escape away from it means back. With focus on the page, as Safari leaves it after a click, the list's one open row folds.
+
+	const folded = Option.map(
+		Predicate.isNull(document.activeElement) || document.activeElement === document.body
+			? pipe(
+					first(document, LIST),
+					Option.map(list =>
+						Array.filter(
+							elements(list, '[role="listitem"] button[aria-expanded="true"]'),
+							button => button.checkVisibility() && Predicate.isNull(button.closest('[data-verdict]'))
+						)
+					),
+					Option.filter(open => open.length === 1),
+					Option.flatMap(Array.head)
+				)
+			: pipe(
+					Option.fromNullishOr(document.activeElement),
+					Option.flatMap(rowOf),
+					Option.flatMap(item => first(item, 'button[aria-expanded="true"]')),
+					Option.filter(button => button.checkVisibility())
+				),
+		button => {
 			const item = rowOf(button)
 			button.click()
 			requestAnimationFrame(() => {
@@ -285,7 +300,7 @@ function back() {
 					Option.map(target => target.focus({preventScroll: true}))
 				)
 			})
-		})
+		}
 	)
 	if (Option.isSome(folded)) return folded
 	const opened: Option.Option<HTMLElement> = Option.flatMap(first(document, LIST), homeRow)
@@ -493,6 +508,20 @@ function markChosen(list: HTMLElement, field: Option.Option<HTMLElement>, index:
 	)
 }
 
+// A row's own write, such as Approve beside its link: it acts at once, so it runs only when chosen, never as the default.
+function rowWrite(entry: Omit<Entry, 'run'>) {
+	return entry.kind === 'Action' && Option.isSome(entry.control)
+}
+
+// The entry a query chooses first: its best match that only opens or moves, none where every match writes.
+function defaultChosen(matches: readonly Omit<Entry, 'run'>[]) {
+	return pipe(
+		matches,
+		Array.findFirstIndex(entry => !rowWrite(entry)),
+		Option.getOrElse(Function.constant(-1))
+	)
+}
+
 // The other apps, each opening with its command bar.
 function otherApps() {
 	return pipe(
@@ -542,16 +571,13 @@ export function stillPalette(query: string, entries: readonly Omit<Entry, 'run'>
 	parts.panel.hidden = false
 	parts.panel.style.position = 'static'
 	parts.panel.style.transform = 'none'
-	drawMatches(
-		parts.list,
-		matching(
-			entriesOf([...Array.map(entries, entry => ({...entry, run: Function.constVoid})), ...otherApps()]),
-			query,
-			{rowsFiltered: false}
-		),
-		Option.none()
+	const matches = matching(
+		entriesOf([...Array.map(entries, entry => ({...entry, run: Function.constVoid})), ...otherApps()]),
+		query,
+		{rowsFiltered: false}
 	)
-	markChosen(parts.list, Option.none(), 0)
+	drawMatches(parts.list, matches, Option.none())
+	markChosen(parts.list, Option.none(), defaultChosen(matches))
 	return parts.panel
 }
 
@@ -742,7 +768,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 						)
 					)
 				),
-				Option.getOrElse(Function.constant(0))
+				Option.getOrElse(() => defaultChosen(matches))
 			)
 		)
 	}
@@ -760,7 +786,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			Array.flatMap(bar =>
 				elements(
 					bar,
-					':is(button, a[href]):not(:disabled, [popovertarget], [popover] *, [data-back]), [data-menu] [data-menu-item]:not(:disabled)'
+					`:is(button, a[href]):not(:disabled, [popovertarget], [popover] *, [data-back], ${DESTRUCTIVE}), [data-menu] [data-menu-item]:not(:disabled, ${DESTRUCTIVE})`
 				)
 			),
 			Array.map(
@@ -783,7 +809,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 					}) satisfies Entry
 			)
 		)
-		// A row's own write, such as Approve or End beside its link, named for its item; disclosure and toggles stay on the row.
+		// A row's own write, such as Approve or End beside its link, named for its item; disclosure and toggles stay on the row. A destructive control, such as Deny or Delete, is never a command: it stays where the eye is on its item.
 		const rowActions = pipe(
 			list,
 			Option.match({
@@ -791,7 +817,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 				onSome: pane =>
 					elements(
 						pane,
-						'[role="listitem"] button[aria-label]:not(:disabled, [data-row-link], [popovertarget], [aria-expanded], [aria-pressed])'
+						`[role="listitem"] button[aria-label]:not(:disabled, [data-row-link], [popovertarget], [aria-expanded], [aria-pressed], ${DESTRUCTIVE})`
 					)
 			}),
 			Array.map(
@@ -869,6 +895,34 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		})
 	}
 
+	// ↓ and ↑ choose the next or previous entry, round the ends; with none chosen, ↓ starts at the first and ↑ at the last.
+	function stepChosen(event: KeyboardEvent, by: number) {
+		event.preventDefault()
+		const count = MutableRef.get(shown).length
+		if (count === 0) return
+		const chosen = MutableRef.get(active)
+		choose(Number.remainder((chosen >= 0 ? chosen + by : Number.min(0, by)) + count, count))
+	}
+
+	// What each key does in the open bar's field.
+	const fieldKeys: Readonly<Record<string, (event: KeyboardEvent, input: HTMLInputElement) => void>> = {
+		ArrowDown: event => stepChosen(event, 1),
+		ArrowUp: event => stepChosen(event, -1),
+		// Enter runs the chosen entry; with none chosen, as when every match writes, it waits for an arrow.
+		Enter: event => {
+			event.preventDefault()
+			if (MutableRef.get(active) >= 0) run(MutableRef.get(active))
+		},
+		// A field with text clears first, as a search field does by itself; an empty one closes the bar and returns to the rows.
+		Escape: (event, input) => {
+			if (String.isNonEmpty(input.value)) return
+			event.preventDefault()
+			close()
+			input.blur()
+			pipe(first(document, LIST), Option.flatMap(homeRow), Option.map(focusRow))
+		}
+	}
+
 	function onFieldKey(event: KeyboardEvent) {
 		if (
 			!(event.target instanceof HTMLInputElement) ||
@@ -882,25 +936,12 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			if (event.key === 'ArrowDown' || event.key === 'Enter') open()
 			return
 		}
-		const count = MutableRef.get(shown).length
-		if (event.key === 'Enter') {
-			event.preventDefault()
-			run(MutableRef.get(active))
-			return
-		}
-		if (event.key === 'Escape') {
-			// A field with text clears first, as a search field does by itself; an empty one closes the bar and returns to the rows.
-			if (String.isNonEmpty(event.target.value)) return
-			event.preventDefault()
-			close()
-			event.target.blur()
-			pipe(first(document, LIST), Option.flatMap(homeRow), Option.map(focusRow))
-			return
-		}
-		if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-		event.preventDefault()
-		if (count === 0) return
-		choose(Number.remainder(MutableRef.get(active) + (event.key === 'ArrowDown' ? 1 : Number.decrement(count)), count))
+		const input = event.target
+		pipe(
+			fieldKeys,
+			Record.get(event.key),
+			Option.map(press => press(event, input))
+		)
 	}
 
 	function onFocusIn(event: FocusEvent) {

@@ -1,8 +1,9 @@
-import {Array, Option} from 'effect'
+import {Array, Option, String} from 'effect'
 
-import {NEEDS_LOOK} from '@deslop/components/format'
+import {NEEDS_LOOK, RESULTS, noneFor} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import {RangeMenu} from '@deslop/components/web/controls'
+import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {navSections} from '@deslop/components/web/shell'
 import type {PaneOptions} from '@deslop/components/web/shell'
@@ -11,10 +12,11 @@ import {Table, VerdictRow} from '@deslop/components/web/table'
 import {GatewayRoute, SPEND_RANGE, SpendRange} from '#reads'
 
 import {HOME, SECTION_TITLES, shownSections} from './screen.ts'
+import type {Found} from './screen.ts'
 
 import {keyRow, keysTable} from '#ai-proxy/web.ts'
 import type {ListedScreen} from '#identity/screen.ts'
-import {PERSON_COLUMNS, peopleTable, waitingRow} from '#people/web.ts'
+import {PERSON_COLUMNS, peopleTable, personRows} from '#people/web.ts'
 import {sessionsTable} from '#sessions/web.ts'
 import {spendBlock, usageTable} from '#usage/web.ts'
 
@@ -45,7 +47,7 @@ function usagePage(h: WebHost, screen: ListedScreen) {
 					VerdictRow(h, {
 						expanded: screen.lookOpen,
 						rows: [
-							...Array.map(screen.look.waiting, person => waitingRow(h, person, {screen})),
+							...Array.flatMap(screen.look.waiting, person => personRows(h, person, {screen})),
 							...Array.map(screen.look.keys, key => keyRow(h, key, {screen}))
 						],
 						toggle: button => screen.toggleLook(button, 'click'),
@@ -67,8 +69,27 @@ function usagePage(h: WebHost, screen: ListedScreen) {
 	} satisfies PaneOptions<never>
 }
 
-// The page its sidebar item shows, under its title and the line saying how current it is.
-export function page(h: WebHost, screen: ListedScreen) {
+// What the bar's query finds, each kind under its section's own rows: people, sessions, keys, then the span's spend.
+function resultsPage(h: WebHost, screen: ListedScreen, found: Found) {
+	const shown = {...screen, home: {...screen.home, board: found.board}, members: found.members, waiting: found.waiting}
+	return {
+		content: found.none
+			? () => Empty(h, {symbol: 'magnifyingglass', title: noneFor('matches', String.trim(screen.query))})
+			: () => [
+					(Array.isReadonlyArrayNonEmpty(found.waiting) || Array.isReadonlyArrayNonEmpty(found.members)) &&
+						peopleTable(h, shown, {screen: shown}),
+					Option.exists(found.board, board => Array.isReadonlyArrayNonEmpty(board.rows)) &&
+						sessionsTable(h, shown, {title: SECTION_TITLES.sessions}),
+					Array.isReadonlyArrayNonEmpty(found.keys) && keysTable(h, found.keys, {screen, title: SECTION_TITLES.keys}),
+					...Option.toArray(Option.map(found.usage, spend => usageTable(h, spend)))
+				],
+		read: READY,
+		subtitle: screen.heads[screen.section],
+		title: RESULTS
+	} satisfies PaneOptions<never>
+}
+
+function sectionPage(h: WebHost, screen: ListedScreen) {
 	const section = screen.section
 	if (section === 'usage') return usagePage(h, screen)
 	return {
@@ -81,4 +102,12 @@ export function page(h: WebHost, screen: ListedScreen) {
 		subtitle: screen.heads[section],
 		title: SECTION_TITLES[section]
 	} satisfies PaneOptions<never>
+}
+
+// The page its sidebar item shows, under its title and the line saying how current it is; while the bar holds a query, what it finds across every page.
+export function page(h: WebHost, screen: ListedScreen) {
+	return Option.match(screen.found, {
+		onNone: () => sectionPage(h, screen),
+		onSome: found => resultsPage(h, screen, found)
+	})
 }

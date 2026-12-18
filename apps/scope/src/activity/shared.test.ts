@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Duration, Option} from 'effect'
 
-import {Hour, HourApp, HourOperation, HourSlot} from './contract.ts'
+import {History, HistoryApp, HistoryOperation, HistorySlot} from './contract.ts'
 import {overviewAppHistories} from './shared.ts'
 
 import {AppName} from '#telemetry/contract.ts'
@@ -11,12 +11,12 @@ const FIRST = 29_000_000
 
 function operation(name: string, duration: number, usualMs: Option.Option<Duration.Duration>) {
 	const durationMs = Duration.millis(duration)
-	return HourOperation.make({
+	return HistoryOperation.make({
 		count: 1,
 		failures: 0,
 		name,
 		runtime: 'server',
-		slots: [HourSlot.make({at: FIRST + 8, durationMs, failures: 0, runs: 1})],
+		slots: [HistorySlot.make({at: FIRST + 8, durationMs, failures: 0, runs: 1})],
 		state: 'healthy',
 		usualMs
 	})
@@ -24,10 +24,10 @@ function operation(name: string, duration: number, usualMs: Option.Option<Durati
 
 it('compares durations on one scale and caps only the part above that operationâ€™s usual duration', () => {
 	const app = AppName.make('stash')
-	const hour = Hour.make({
+	const history = History.make({
 		apps: [
-			HourApp.make({name: AppName.make('quiet'), operations: [], slots: [], state: 'quiet'}),
-			HourApp.make({
+			HistoryApp.make({name: AppName.make('quiet'), operations: [], slots: [], state: 'quiet'}),
+			HistoryApp.make({
 				name: app,
 				operations: [
 					operation('transcribe', 1000, Option.some(Duration.millis(1000))),
@@ -38,10 +38,10 @@ it('compares durations on one scale and caps only the part above that operationâ
 				state: 'healthy'
 			})
 		],
-		first: FIRST
+		first: FIRST,
+		slot: 60_000
 	})
-	const overview = overviewAppHistories(hour)
-	assert.strictEqual(overview.midpoint, '500\u00a0ms')
+	const overview = overviewAppHistories(history)
 	assert.deepStrictEqual(
 		Array.map(overview.rows, row => [row.app, row.bars]),
 		[

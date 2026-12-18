@@ -9,6 +9,7 @@ import {inZone} from '@deslop/components/format'
 import {
 	capacityAxis,
 	capacityPoints,
+	hourOf,
 	inventoryHistory,
 	peakSlot,
 	peakTone,
@@ -30,7 +31,7 @@ it('retains a transient peak and gaps, clipping both ends to the board', () => {
 	const time = DateTime.makeUnsafe(3_600_000 + 30_000)
 	const board = boardOf(
 		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
-		'hour'
+		'1h'
 	)
 	const points = processPeaks(
 		board,
@@ -46,6 +47,31 @@ it('retains a transient peak and gaps, clipping both ends to the board', () => {
 	assert.deepEqual(points.cpu[59], Option.some(6))
 })
 
+it("draws a process's last hour on an hour board over a longer range, and keeps no slot in the future", () => {
+	const time = DateTime.makeUnsafe('2026-12-18T14:40:00Z')
+	const week = boardOf(
+		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
+		'7d'
+	)
+	const hour = hourOf(week)
+	assert.strictEqual(hour.range, '1h')
+	assert.strictEqual(hour.slot, 60_000)
+	assert.strictEqual(hourOf(week), hour)
+	assert.strictEqual(hourOf(hour), hour)
+	// The newest slot starts before now.
+	assert.isAtMost((week.first + 59) * week.slot, DateTime.toEpochMillis(time))
+	const points = processPeaks(
+		hourOf(week),
+		ProcessHistory.make({
+			key: 'worker',
+			label: ProcessLabel.make({detail: '', name: 'worker'}),
+			samples: [sample(DateTime.toEpochMillis(time) - 30 * 60_000, 40), sample(DateTime.toEpochMillis(time), 7)]
+		})
+	)
+	assert.deepEqual(points.cpu[29], Option.some(40))
+	assert.deepEqual(points.cpu[59], Option.some(7))
+})
+
 it('locates peaks against capacity without turning gaps into readings', () => {
 	const values = [Option.none(), Option.some(9), Option.some(1)]
 	assert.deepStrictEqual(peakSlot(values, 12), Option.some({fraction: 0.75, index: 1, value: 9}))
@@ -59,7 +85,7 @@ it('opens a whole workload or a detail root, keeping live and sampled descendant
 	const time = DateTime.makeUnsafe(3_600_000)
 	const board = boardOf(
 		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
-		'hour'
+		'1h'
 	)
 	const label = ProcessLabel.make({detail: '', name: 'node'})
 	const parent = ProcessTrack.make({cpu: Option.none(), key: 'executable:instance:a', label, memory: 10})
@@ -149,7 +175,7 @@ it('labels the boundaries of end-stamped minutes, leaving missing slots blank an
 	const time = DateTime.makeUnsafe(3_600_000)
 	const board = boardOf(
 		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
-		'hour'
+		'1h'
 	)
 	assert.deepStrictEqual(
 		capacityAxis(board),

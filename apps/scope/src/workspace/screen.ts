@@ -7,6 +7,7 @@ import {rangeLabel} from '@deslop/components/format'
 import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import type {RouteIntent} from '@deslop/components/navigation'
 import {PaneRead} from '@deslop/components/panes'
+import type {PickOptions} from '@deslop/components/range'
 import {sectionOf as sectionNamed} from '@deslop/components/sections'
 import {freshnessOf, headLine} from '@deslop/components/verdict'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -32,7 +33,7 @@ import {
 } from '#reads'
 
 import {subscriptionsOf} from '#activity/screen.ts'
-import {SECTIONS, Section} from '#activity/shared.ts'
+import {SECTIONS, Section, routeChart} from '#activity/shared.ts'
 import {
 	appRowsOf,
 	defaultSearch,
@@ -58,15 +59,21 @@ import {
 	traceSearch,
 	type scopeNavigation
 } from '#operations/screen.ts'
-import {type AppName, OperationKey, TraceRead, type SpanId, type TraceId} from '#telemetry/contract.ts'
+import {AppName, OperationKey, TraceRead, type SpanId, type TraceId} from '#telemetry/contract.ts'
 import type {LogScope} from '#telemetry/screen.ts'
 import {changePage, recordDiagnostic, traceReadState} from '#telemetry/screen.ts'
 import {detailOf, detailReadOf, runsOf} from '#traces/screen.ts'
 
+// The pick menu's choice of every app, beside each app by its name.
+const ALL_APPS = 'all'
+
+export type AppPick = typeof AppPick.Type
+export const AppPick = Schema.Union([Schema.Literal(ALL_APPS), AppName])
+
 // The reads the route needs: a page that is not found reads nothing.
 function readsOf(model: Model, route: {readonly notFound: boolean}, traceReads: ReturnType<typeof traceReadState>) {
 	if (route.notFound) return []
-	return [model.account, model.overview, model.hour, ...traceReads.signInReads]
+	return [model.account, model.overview, model.history, ...traceReads.signInReads]
 }
 
 // A route's row: its telling run, the route's runs one Back behind it.
@@ -101,11 +108,12 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			account: AsyncResult.initial(),
 			besideShown: false,
 			diagnostics: {span: Option.none(), trace: Option.none()},
-			hour: AsyncResult.initial(),
+			history: AsyncResult.initial(),
 			lookOpen: true,
 			metric: Option.none(),
 			metrics: AsyncResult.initial(),
 			overview: AsyncResult.initial(),
+			overviewAnswered: false,
 			overviewAt: Option.none(),
 			route: $.props.route,
 			savedSignOut: false,
@@ -120,8 +128,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			const overview = AsyncResult.value(model.overview)
 			const routes = routeRowsOf(overview)
 			const look = lookOf(routes)
-			const hour = AsyncResult.value(model.hour)
-			const apps = appRowsOf(hour, routes)
+			const apps = appRowsOf(AsyncResult.value(model.history), overview, routes)
 			const openApp = appOf(model.route.search)
 			const timeline = AsyncResult.value(traced.read)
 			const traceReads = traceReadState(traced.read, traced.diagnostics)
@@ -183,7 +190,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				}),
 				// The Overview's line under its title: `Live · last 1 h · 7 apps · 4,812 runs`.
 				headLine: headLine(freshness(model), overviewFacts(apps, routes, rangeOf(model.route.search))),
-				hourRead: paneRead(model.hour, 'runs'),
+				historyRead: paneRead(model.history, 'runs'),
 				links: linksOf(model.route.search),
 				// The next page of a scope's entries: the web's last line coming into view, the iPhone's last row coming on screen.
 				logPage: p.part((el, event: string, scope: LogScope) => el.on(event, Message.LogPage({scope}))),
@@ -197,8 +204,30 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					Option.getOrUndefined(Option.map(traced.diagnostics.trace, page => keptNotice(page.result, 'logs'))) ??
 					(section === 'metrics'
 						? (Option.getOrUndefined(metrics.metric)?.notice ?? metrics.metricsNotice)
-						: (overviewNotice ?? keptNotice(model.hour, 'runs'))),
+						: (overviewNotice ?? keptNotice(model.history, 'runs'))),
+				overviewAnswered: model.overviewAnswered,
 				overviewRead: listRead,
+				// What Logs and Metrics narrow to, beside the range: every app, or one.
+				pick:
+					section === 'overview'
+						? undefined
+						: ({
+								choices: pipe(
+									apps,
+									Array.map(app => ({id: app.app, label: app.name})),
+									Array.prepend({id: ALL_APPS, label: 'All apps'})
+								),
+								choose: p.part(
+									chooseToolbar(AppPick, choice =>
+										Message.PickApp({
+											app: Option.filter(Option.some(choice.id), (name): name is AppName => name !== ALL_APPS)
+										})
+									)
+								),
+								name: 'App',
+								selected: Option.getOrElse(openApp, () => ALL_APPS),
+								symbol: 'square.stack.3d.up'
+							} satisfies PickOptions),
 				// Another span from the range menu, on the web and the iPhone.
 				pickRange: p.part(chooseToolbar(ScopeRange, choice => Message.PickRange({range: choice.id}))),
 				...metrics,
@@ -218,6 +247,9 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				route: model.route,
 				routeDetail: Option.map(Option.all({operation: traced.selected.activeOperation, row: activeRow}), found => ({
 					...routeHeading(found.row, found.operation.operation),
+					// Its p95 in each slot of the range against its usual, in a surface's own inks.
+					chart: (palette: {readonly progress: string; readonly warning: string}) =>
+						routeChart(AsyncResult.value(model.history), found.row.key, palette),
 					row: found.row,
 					runs: runsOf(found.operation.operation.traces, p.props.now, model.route.search.operation)
 				})),
@@ -284,7 +316,9 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					recordDiagnostic($.model.diagnostics, traceReadsOf($.model, shownSearch($.model)).diagnostics, message),
 					{onNone: () => $.model, onSome: diagnostics => $.evolve({diagnostics})}
 				),
-			Hour: ($, message) => $.evolve({hour: message.result}),
+			// An answer over another span than the one chosen never stands under its name.
+			History: ($, message) =>
+				message.range === rangeOf($.model.route.search) ? $.evolve({history: message.result}) : $.model,
 			LogPage: ($, message) =>
 				Option.match(
 					changePage($.model.diagnostics, traceReadsOf($.model, shownSearch($.model)).diagnostics, message),
@@ -309,8 +343,14 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					return $.evolve({overview: message.result, overviewAt: Option.none()})
 				}
 				const live = AsyncResult.isSuccess(message.result) && !isSavedRead(message.result)
-				return $.evolve({overview: message.result, overviewAt: live ? Option.some($.props.now) : $.model.overviewAt})
+				return $.evolve({
+					overview: message.result,
+					overviewAnswered: $.model.overviewAnswered || !AsyncResult.isInitial(message.result),
+					overviewAt: live ? Option.some($.props.now) : $.model.overviewAt
+				})
 			},
+			PickApp: ($, message) =>
+				navigate($, {...sectionSearch(sectionOf($.model.route.search), $.model.route.search.range), app: message.app}),
 			PickRange: ($, message) =>
 				navigate($, {...$.model.route.search, range: Option.liftPredicate(message.range, range => range !== RANGE)}),
 			Route: ($, message) => {
@@ -320,6 +360,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					$.evolve({
 						// Another span reads its figures afresh: the last span's never stand under the new one's name.
 						...(rangeOf($.model.route.search) !== rangeOf(message.route.search) && {
+							history: AsyncResult.initial(),
 							metrics: AsyncResult.initial(),
 							overview: AsyncResult.initial(),
 							overviewAt: Option.none()

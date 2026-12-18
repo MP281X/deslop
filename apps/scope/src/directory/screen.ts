@@ -9,11 +9,11 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 import type {ListOverview, Search} from '#reads'
 import {ScopeRoute, levelOf, sectionOf, sectionSearch} from '#reads'
 
-import type {Hour} from '#activity/contract.ts'
+import type {History} from '#activity/contract.ts'
 import {STATE_INFO, appFigures, appTitle, figuresLine, overviewAppHistories} from '#activity/shared.ts'
 import type {HistoryBar, Section} from '#activity/shared.ts'
 import {metricSearch} from '#metrics/screen.ts'
-import {SIDES, logSearch, select, traceSearch} from '#operations/screen.ts'
+import {SIDES, appSearch, logSearch, select, traceSearch} from '#operations/screen.ts'
 import type {Model} from '#operations/screen.ts'
 import type {OperationsAnswer} from '#search/contract.ts'
 import {
@@ -101,7 +101,7 @@ function sidedName(name: string, runtime: Runtime, twins: number) {
 
 export type RouteRow = ReturnType<typeof routeRowsOf>[number]
 
-// Every route of the hour as one row: its face, and the run it opens.
+// Every route of the range as one row: its face, and the run it opens.
 export function routeRowsOf(overview: Option.Option<ListOverview>) {
 	return pipe(
 		overview,
@@ -124,6 +124,7 @@ export function routeRowsOf(overview: Option.Option<ListOverview>) {
 								state: operation.state,
 								usual: operation.usualMs
 							}),
+							failures: operation.failures,
 							id: `route:${OperationKey.id(key)}` as const,
 							key,
 							p95: operation.p95Ms,
@@ -168,7 +169,7 @@ export function operationFacesOf(answer: {readonly apps: OperationsAnswer['apps'
 export function lookOf(rows: readonly RouteRow[]) {
 	return pipe(
 		rows,
-		// A route needs a look while it fails, failed in the hour, or runs slower than it usually does.
+		// A route needs a look while it fails, failed in the range, or runs slower than it usually does.
 		Array.filter(row => row.state !== 'healthy'),
 		Array.sortBy(
 			Order.mapInput(Order.Number, (row: RouteRow) => OPERATION_STATE_RANK[row.state]),
@@ -195,17 +196,30 @@ const WORST_FIRST = [
 
 export type AppRow = ReturnType<typeof appRowsOf>[number]
 
-// Every app of the hour by name, so its row never moves: its state word when it needs a look, then its runs, p95 and failures; its routes open under it, the worst first.
-export function appRowsOf(hour: Option.Option<Hour>, routes: readonly RouteRow[]) {
-	const histories = Option.map(hour, overviewAppHistories)
+// Every app of the range by name, so its row never moves: its state word when it needs a look, then its runs, p95 and failures; its routes open under it, the worst first. Once the routes are read, an app's runs and failures are its routes' own, so the apps add up to the header's runs; its p95 and bars come from its slots.
+export function appRowsOf(
+	history: Option.Option<History>,
+	overview: Option.Option<ListOverview>,
+	routes: readonly RouteRow[]
+) {
+	const histories = Option.map(history, overviewAppHistories)
 	const byApp = Array.groupBy(routes, Struct.get('app'))
 	return pipe(
-		hour,
-		Option.match({onNone: Array.empty<Hour['apps'][number]>, onSome: Struct.get('apps')}),
+		history,
+		Option.match({onNone: Array.empty<History['apps'][number]>, onSome: Struct.get('apps')}),
 		Array.sortWith(app => appTitle(app.name), Order.String),
 		Array.map(app => {
 			const status = STATE_INFO[app.state]
-			const figures = Option.flatMap(hour, found => appFigures(found, app.name))
+			const own = byApp[app.name] ?? []
+			const counted = Option.isSome(overview)
+				? {
+						failed: Number.sumAll(Array.map(own, Struct.get('failures'))),
+						runs: Number.sumAll(Array.map(own, Struct.get('runs')))
+					}
+				: {}
+			const figures = Option.flatMap(history, found =>
+				Option.map(appFigures(found, app.name), slots => ({...slots, ...counted}))
+			)
 			const flagged = status.tone !== 'healthy' && status.tone !== 'inactive'
 			// A quiet app says so; one that ran says its figures, its state word first when it needs a look.
 			const line = pipe(
@@ -223,7 +237,7 @@ export function appRowsOf(hour: Option.Option<Hour>, routes: readonly RouteRow[]
 			return {
 				...line,
 				app: app.name,
-				// Its runs over the hour, each minute's slowest against its usual.
+				// Its runs over the range, each slot's slowest against its usual.
 				bars: pipe(
 					histories,
 					Option.flatMap(found => Array.findFirst(found.rows, row => row.app === app.name)),
@@ -238,7 +252,7 @@ export function appRowsOf(hour: Option.Option<Hour>, routes: readonly RouteRow[]
 				id: `app:${app.name}` as const,
 				label: `${appTitle(app.name)}, ${line.line}`,
 				name: appTitle(app.name),
-				routes: pipe(byApp[app.name] ?? [], Array.sortBy(...WORST_FIRST)),
+				routes: pipe(own, Array.sortBy(...WORST_FIRST)),
 				state: app.state,
 				tone: status.tone
 			}
@@ -301,6 +315,8 @@ export function linksOf(search: Search) {
 	return {
 		app: (app: AppName, section: Section) =>
 			ScopeRoute.print(ScopeRoute.Home({search: {...sectionSearch(section, search.range), app: Option.some(app)}})),
+		// The Overview with an app's routes open under its row, or closed when they are.
+		fold: (app: AppName) => ScopeRoute.print(ScopeRoute.Home({search: appSearch(search, app)})),
 		log: (trace: TraceId, span: Option.Option<SpanId>) =>
 			ScopeRoute.print(ScopeRoute.Home({search: logSearch(search, {span, trace})})),
 		metric: (metric: {readonly app: AppName; readonly name: string}) =>

@@ -22,7 +22,7 @@ import {
 	ScopeReadFailure
 } from '#reads'
 
-import {Hour} from '#activity/contract.ts'
+import {History} from '#activity/contract.ts'
 import {Section} from '#activity/shared.ts'
 import {MetricDetail, MetricList} from '#metrics/contract.ts'
 import {AppName, OperationKey, SpanId, SpanLocator, TimelineQuery, TraceId, TraceRead} from '#telemetry/contract.ts'
@@ -142,8 +142,8 @@ export function selectionOf(overview: Option.Option<ListOverview>, search: Searc
 
 export type AccountRead = typeof AccountRead.Type
 export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
-export type HourRead = typeof HourRead.Type
-export const HourRead = AsyncResult.Schema({error: ScopeReadFailure, success: Hour})
+export type HistoryRead = typeof HistoryRead.Type
+export const HistoryRead = AsyncResult.Schema({error: ScopeReadFailure, success: History})
 export type OverviewRead = typeof OverviewRead.Type
 export const OverviewRead = AsyncResult.Schema({error: ScopeReadFailure, success: ListOverview})
 export type MetricDetailRead = typeof MetricDetailRead.Type
@@ -160,8 +160,8 @@ export const Model = Schema.Struct({
 	// Whether the detail column is drawn beside the list with nothing chosen, so it shows the first route needing a look.
 	besideShown: Schema.Boolean,
 	diagnostics: DiagnosticStates,
-	// The last hour, minute by minute.
-	hour: HourRead,
+	// Every app over the range chosen, in 60 slots.
+	history: HistoryRead,
 	// Whether the verdict shows what needs a look under it; it starts open, so a failure is one tap away.
 	lookOpen: Schema.Boolean,
 	// The metric the URL names, with the range it was read for.
@@ -170,6 +170,8 @@ export const Model = Schema.Struct({
 	),
 	metrics: MetricListRead,
 	overview: OverviewRead,
+	// Whether an Overview has answered since the page opened: until then the header's controls wait, so they don't jump left as a route opens beside; a reload over another range keeps them, and the focus on them, in place.
+	overviewAnswered: Schema.Boolean,
 	// When the Overview last answered live, which its header says once it stops.
 	overviewAt: Schema.Option(Schema.DateTimeUtc),
 	route: ScopeRoute,
@@ -189,7 +191,7 @@ export const Message = UiSchema.TaggedEnum({
 	Back: {},
 	BesideShown: {visible: Schema.Boolean},
 	Diagnostic: DiagnosticUpdate.fields,
-	Hour: {result: HourRead},
+	History: {range: TimeFrame, result: HistoryRead},
 	LogPage: {scope: LogScope},
 	LogTarget: {span: Schema.Option(SpanId), trace: TraceId},
 	Metric: {app: AppName, name: Schema.String},
@@ -197,6 +199,8 @@ export const Message = UiSchema.TaggedEnum({
 	Metrics: {range: TimeFrame, result: MetricListRead},
 	OpenLink: {url: Schema.String},
 	Overview: {range: TimeFrame, result: OverviewRead},
+	// Every app or one from the Logs and Metrics pick menu.
+	PickApp: {app: Schema.Option(AppName)},
 	// Another span from the range menu: every figure, list and search reads it.
 	PickRange: {range: ScopeRange},
 	Route: {route: ScopeRoute},

@@ -64,7 +64,7 @@ const history = MachineHistory.make({
 	stale: false,
 	time: now
 })
-const board = boardOf(history, 'hour')
+const board = boardOf(history, '1h')
 
 function cpuAt(index: number) {
 	return Option.flatMap(board.moments[index] ?? Option.none(), Struct.get('cpu'))
@@ -80,7 +80,7 @@ it('puts each sample in the slot its time lies in, the newest last, and leaves u
 })
 
 it('spreads ten days over the same sixty slots, four hours each', () => {
-	const days = boardOf(Struct.assign(history, {samples: [sample(7200, 40, [])]}), 'days')
+	const days = boardOf(Struct.assign(history, {samples: [sample(7200, 40, [])]}), '10d')
 	assert.strictEqual(days.slot, 4 * 3_600_000)
 	assert.deepStrictEqual(Option.flatMap(days.moments[29] ?? Option.none(), Struct.get('cpu')), Option.some(40))
 })
@@ -112,7 +112,7 @@ it('judges a live history by its sampling time even as it awaits the next sample
 
 it('keeps a measured zero in the service line and leaves unread slots out', () => {
 	const idle = Struct.assign(history, {samples: [sample(0, 0, [app(web, 0, 0)])]})
-	const points = linePoints(boardOf(idle, 'hour'), 'ink', Option.some(web), cpuReading, 100)
+	const points = linePoints(boardOf(idle, '1h'), 'ink', Option.some(web), cpuReading, 100)
 	assert.deepStrictEqual(points, [{color: 'ink', x: 59, y: 0}])
 })
 
@@ -132,7 +132,7 @@ it('spans each slot over exactly the readings the board files in it', () => {
 
 it('distinguishes adjacent four-hour intervals and clips the outer edges to the displayed ten days', () => {
 	const time = DateTime.makeUnsafe('2026-12-16T13:04:00Z')
-	const days = boardOf(Struct.assign(history, {time}), 'days')
+	const days = boardOf(Struct.assign(history, {time}), '10d')
 	assert.strictEqual(
 		DateTime.toEpochMillis(slotSpan(days, 0).start),
 		DateTime.toEpochMillis(DateTime.subtract(time, {days: 10}))
@@ -151,7 +151,7 @@ it('ranks an app by its newest reading of the metric chosen, its disk from the n
 		]
 	})
 	const machine = {diskTotal: 400 * GB, memoryTotal: 64 * GB}
-	const read = boardOf(stored, 'hour')
+	const read = boardOf(stored, '1h')
 	assert.deepStrictEqual(
 		Array.map(['cpu', 'memory', 'storage'] as const, metric =>
 			Option.map(usageReading(read, build, metric, machine), found => [found.value, found.share])

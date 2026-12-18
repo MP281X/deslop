@@ -56,33 +56,12 @@ function personAction(h: WebHost, screen: ListedScreen, person: PersonRow, act: 
 		.children(act === 'remove' && Icon(h, ACTS.remove.symbol, 14), ACTS[act].label)
 }
 
-// A request waiting for an answer, Deny and Approve in its row; once answered it says so in place, its buttons gone, until the page is left. An MCP view passes no screen and reads it only.
-export function waitingRow(h: WebHost, person: PersonRow, options: {readonly screen?: ListedScreen} = {}) {
-	return TableRow(h, {
-		busy: Predicate.isNotUndefined(options.screen) && Option.contains(options.screen.answering, person.id),
-		key: person.id,
-		lines: 2
-	}).children(
-		Cell(h, PERSON_COLUMNS.name, {name: true}).children(
-			Avatar(h, {initial: person.mark.initial, url: person.mark.url}),
-			Text(h, {text: person.name}),
-			Meta(h, person.line)
-		),
-		Cell(h, PERSON_COLUMNS.action).children(
-			Predicate.isNotUndefined(options.screen) &&
-				Option.isNone(person.answered) && [
-					personAction(h, options.screen, person, 'deny'),
-					personAction(h, options.screen, person, 'approve')
-				]
-		)
-	)
-}
-
-// A member or admin, opening in place what People knows of them: their account, where they signed in and when they were last active, and Remove for a member.
-function memberRows(h: WebHost, person: PersonRow, options: {readonly screen?: ListedScreen} = {}) {
+// A person's row, opening in place what People knows of them: their account, where they signed in and when they were last active. A request answers from its row with Deny and Approve, and once answered says so in place until the page is left; a member's Remove waits in the opened part and asks first. An MCP view passes no screen and reads it only.
+export function personRows(h: WebHost, person: PersonRow, options: {readonly screen?: ListedScreen} = {}) {
 	const screen = options.screen
 	const fold = Fold.cases.Person.make({id: person.id})
 	const open = Predicate.isNotUndefined(screen) && Option.exists(screen.fold, found => foldId(found) === foldId(fold))
+	const waiting = person.role === 'Waiting'
 	const verb = open ? 'Hide' : 'Show'
 	return [
 		TableRow(h, {
@@ -104,7 +83,14 @@ function memberRows(h: WebHost, person: PersonRow, options: {readonly screen?: L
 						).children(person.name),
 				Meta(h, person.line)
 			),
-			Cell(h, PERSON_COLUMNS.action)
+			Cell(h, PERSON_COLUMNS.action).children(
+				waiting &&
+					Predicate.isNotUndefined(screen) &&
+					Option.isNone(person.answered) && [
+						personAction(h, screen, person, 'deny'),
+						personAction(h, screen, person, 'approve')
+					]
+			)
 		),
 		open &&
 			Predicate.isNotUndefined(screen) &&
@@ -140,14 +126,14 @@ export function peopleTable(
 				TableGroup(h, {
 					count: people.waiting.length,
 					key: PEOPLE_GROUPS.waiting,
-					rows: Array.map(people.waiting, person => waitingRow(h, person, options)),
+					rows: Array.flatMap(people.waiting, person => personRows(h, person, options)),
 					title: PEOPLE_GROUPS.waiting
 				}),
 			Array.isReadonlyArrayNonEmpty(people.members) &&
 				TableGroup(h, {
 					count: people.members.length,
 					key: PEOPLE_GROUPS.members,
-					rows: Array.flatMap(people.members, person => memberRows(h, person, options)),
+					rows: Array.flatMap(people.members, person => personRows(h, person, options)),
 					title: PEOPLE_GROUPS.members
 				})
 		],

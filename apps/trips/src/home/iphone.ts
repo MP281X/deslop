@@ -158,7 +158,7 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 	})
 	if (Option.isNone(hero) && Array.isReadonlyArrayEmpty(groups) && Array.isReadonlyArrayEmpty(screen.shares.answered)) {
 		if (searching) {
-			return unavailable<never>(system, {symbol: 'magnifyingglass', title: noneFor('trains', screen.query)})
+			return unavailable<never>(system, {symbol: 'magnifyingglass', title: noneFor('legs', screen.query)})
 		}
 		const symbol = sectionOf(SECTIONS, screen.section).symbol
 		if (flights.count === 0) return unavailable<never>(system, {...TRIPS_WORDS.noTrips, symbol})

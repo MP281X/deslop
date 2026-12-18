@@ -187,6 +187,98 @@ function seedGateway(db, now) {
 	}
 }
 
+// Deploy reads the machine through these commands; each run answers them with the same invented apps, so both builds list the same inventory on any host, and no real unit, process or workload name reaches a capture.
+const SCRATCH_APPS = [
+	'atlas',
+	'beacon',
+	'cedar',
+	'delta',
+	'ember',
+	'fjord',
+	'grove',
+	'harbor',
+	'iris',
+	'juniper',
+	'kestrel',
+	'lumen',
+	'meadow',
+	'nimbus',
+	'orchid',
+	'pylon',
+	'quartz',
+	'ridge',
+	'sable',
+	'tundra',
+	'umber',
+	'vale',
+	'willow',
+	'yarrow'
+]
+
+function deployTools(now) {
+	const started = Math.floor(now / 1000) - 3 * 86_400
+	const systemctl = `
+const args = process.argv.slice(2)
+const user = args.includes('--user')
+const apps = ${JSON.stringify(SCRATCH_APPS)}
+const units = user
+	? apps.map(name => ({unit: 'deslop-' + name + '.service', active: 'active', sub: 'running', description: 'Scratch ' + name}))
+	: ['cron', 'ssh', 'systemd-journald'].map(name => ({unit: name + '.service', active: 'active', sub: 'running', description: name}))
+const names = args.slice(args.indexOf('--') + 1)
+const show = fields => names.map(id => fields(id).join('\\n')).join('\\n\\n') + '\\n'
+if (args.includes('list-units')) process.stdout.write(JSON.stringify(units))
+else if (args.includes('list-timers')) process.stdout.write('[]')
+else if (args.some(arg => arg.includes('LoadState')))
+	process.stdout.write(show(id => ['Id=' + id, 'LoadState=loaded', 'Slice=deslop.slice', 'TriggeredBy=', 'Type=simple']))
+else if (args.some(arg => arg.includes('FragmentPath')))
+	process.stdout.write(show(id => ['Id=' + id, 'FragmentPath=/scratch/' + id, 'ActiveEnterTimestamp=@${started}']))
+`
+	return {
+		docker: '',
+		// A followed journal stays open with nothing new, as a quiet machine's does.
+		journalctl: `if (process.argv.some(arg => arg === '--follow' || arg === '-f')) setInterval(() => {}, 2 ** 30)`,
+		ss: '',
+		systemctl,
+		tailscale: `process.stdout.write(process.argv.includes('serve') ? '{}' : ${JSON.stringify(
+			JSON.stringify({
+				Self: {
+					DNSName: 'scratch.example.ts.net.',
+					HostName: 'scratch',
+					OS: 'linux',
+					Online: true,
+					TailscaleIPs: ['100.64.0.1']
+				}
+			})
+		)})`
+	}
+}
+
+// The last hour of the scratch apps' usage, a reading a minute, so every Apps row draws its CPU and RAM sparks as on a busy machine.
+function seedDeploy(db, now) {
+	const step = 60_000
+	const machine = db.prepare(
+		`INSERT INTO samples (step, since, time, cpu, memoryTotal, memoryUsed, storageUsed, appsCoverage, cpuCoverage, memoryCoverage, storageCoverage)
+		VALUES (?, ?, ?, ?, 64e9, ?, NULL, ?, ?, ?, 0)`
+	)
+	const app = db.prepare(
+		'INSERT INTO app_samples (step, since, app, cpu, memory, cpuCoverage) VALUES (?, ?, ?, ?, ?, ?)'
+	)
+	for (let minute = 60; minute >= 1; minute--) {
+		const since = (Math.floor(now / step) - minute) * step
+		machine.run(step, since, since + step - 1000, 20 + (minute % 7), 24e9 + minute * 1e7, step, step, step)
+		SCRATCH_APPS.forEach((name, index) => {
+			app.run(
+				step,
+				since,
+				`service:user:deslop-${name}.service`,
+				((index * 3 + minute) % 17) * 2.5,
+				(1 + index / 8 + (minute % 9) / 10) * 1e9,
+				step
+			)
+		})
+	}
+}
+
 // OTLP/JSON traces from four services, posted once the server listens so they land in the current hour.
 async function ingestScope(base) {
 	const now = Date.now()
@@ -273,13 +365,13 @@ export const journeys = {
 		name: 'Open an app row, then another',
 		// The Apps page lists every app; the home ranks only by the metric chosen.
 		path: '/?page=apps',
-		servers: [{app: 'deploy'}],
+		servers: [{app: 'deploy', seed: seedDeploy, tools: deployTools}],
 		steps: [
-			{label: 'apps', wait: 'Scope'},
-			{click: 'Scope', label: 'open Scope', result: true, until: '~deslop-scope.service'},
+			{label: 'apps', wait: 'atlas'},
+			{click: 'atlas', label: 'open atlas', result: true, until: '~deslop-atlas.service'},
 			// Folded, the detail stands alone, so the list is a Back away.
-			{click: 'Back to Apps', folded: true, label: 'back', until: 'Gateway'},
-			{click: 'Gateway', label: 'open Gateway', result: true, until: '~deslop-gateway.service'}
+			{click: 'Back to Apps', folded: true, label: 'back', until: 'beacon'},
+			{click: 'beacon', label: 'open beacon', result: true, until: '~deslop-beacon.service'}
 		]
 	},
 	gateway: {

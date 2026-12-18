@@ -8,6 +8,7 @@ import {sectionsOf, splitPane, type ColumnOptions} from '@deslop/components/nati
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame, type Theme} from '@deslop/components/native/theme'
+import {Range} from '@deslop/components/range'
 import {sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 
@@ -25,6 +26,10 @@ function page(screen: DeployScreen, theme: Theme) {
 	const column = {
 		notice: screen.notice,
 		place: screen.page,
+		// The span the machine's chart and the rows' usage read; Exposures read none.
+		range: screen.exposuresPage
+			? undefined
+			: {choose: screen.pickRange, ranges: Range.literals, selected: screen.range},
 		title: screen.title,
 		toolbar: {
 			actions: Array.match(screen.sortChoices, {

@@ -22,11 +22,10 @@ export function subscriptionsOf(model: Model) {
 	const range = rangeOf(model.route.search)
 	return [
 		watching &&
-			Subscription.make(
-				'Scope/Hour',
+			Subscription.make('Scope/History', range, () =>
 				observeRead(
-					ScopeReads.useSync(reads => reads.hour),
-					result => Message.Hour({result})
+					ScopeReads.useSync(reads => reads.history(range)),
+					result => Message.History({range, result})
 				)
 			),
 		Subscription.make(

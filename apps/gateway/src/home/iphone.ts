@@ -1,5 +1,6 @@
-import {Array, Option} from 'effect'
+import {Array, Option, String} from 'effect'
 
+import {RESULTS, noneFor} from '@deslop/components/format'
 import {list, section, verdictRow} from '@deslop/components/native/pane'
 import {sectionsOf} from '@deslop/components/native/split'
 import type {ColumnOptions} from '@deslop/components/native/split'
@@ -19,6 +20,7 @@ import {
 	paneNotice,
 	shownSections
 } from './screen.ts'
+import type {Found} from './screen.ts'
 
 import {keyEntry, keyRows} from '#ai-proxy/iphone.ts'
 import type {ListedScreen} from '#identity/screen.ts'
@@ -78,8 +80,41 @@ function usage(screen: ListedScreen, theme: Theme) {
 	]
 }
 
-// The section its menu item shows, under its large title and the line saying how current it is; rows open in place.
-export function page(screen: ListedScreen, theme: Theme) {
+// What the bar's query finds, each kind in its own section as its page lists it: people, sessions, keys, then the span's spend.
+function results(screen: ListedScreen, theme: Theme, found: Found) {
+	const shown = {...screen, home: {...screen.home, board: found.board}, members: found.members, waiting: found.waiting}
+	return {
+		content: found.none
+			? () =>
+					unavailable<never>(system, {symbol: 'magnifyingglass', title: noneFor('matches', String.trim(screen.query))})
+			: () =>
+					list<never>(system, {
+						key: 'found',
+						rows: [
+							...people(shown, theme),
+							...(Option.exists(found.board, board => Array.isReadonlyArrayNonEmpty(board.rows))
+								? sessionRows(shown, theme, {title: SECTION_TITLES.sessions})
+								: []),
+							Array.isReadonlyArrayNonEmpty(found.keys) &&
+								section<never>(
+									system,
+									'keys',
+									SECTION_TITLES.keys,
+									Array.map(found.keys, key => keyEntry(screen, theme, key)),
+									{count: found.keys.length}
+								),
+							...Option.match(found.usage, {onNone: Array.empty, onSome: spend => usageSections(theme, spend)})
+						]
+					}),
+		notice: paneNotice(screen),
+		place: `gateway:${screen.accountGeneration}:found`,
+		read: READY,
+		subtitle: screen.heads[screen.section],
+		title: RESULTS
+	} satisfies ColumnOptions<never>
+}
+
+function sectionPage(screen: ListedScreen, theme: Theme) {
 	const id = screen.section
 	const read = screen.home.sectionReads[id]
 	return {
@@ -110,4 +145,12 @@ export function page(screen: ListedScreen, theme: Theme) {
 		subtitle: screen.heads[id],
 		title: SECTION_TITLES[id]
 	} satisfies ColumnOptions<never>
+}
+
+// The section its menu item shows, under its large title and the line saying how current it is; rows open in place. While the search holds a query, what it finds across every section.
+export function page(screen: ListedScreen, theme: Theme) {
+	return Option.match(screen.found, {
+		onNone: () => sectionPage(screen, theme),
+		onSome: found => results(screen, theme, found)
+	})
 }

@@ -3,8 +3,9 @@ import {Array, Duration, Number, Function, Option, Predicate, String} from 'effe
 import {AsyncResult} from 'effect/reactivity'
 
 import {NOT_FOUND} from '@deslop/components/format'
-import {Modifier} from '@deslop/components/native/modifiers'
-import {fact, linkRow, list, meter, section} from '@deslop/components/native/pane'
+import {MirrorChart, boardAxis} from '@deslop/components/native/mirror'
+import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
+import {CHART_HEIGHT, MONO_LINE, fact, linkRow, list, meter, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {listMessage, placeholder, unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
@@ -180,6 +181,27 @@ export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> 
 							})
 						],
 						onNonEmpty: runs => [
+							// Its p95 over the range against its usual, the part over it in the warning ink.
+							...Option.toArray(
+								Option.map(route.chart(palette), chart =>
+									section<never>(system, 'chart', '', [
+										system
+											.Column<never>()
+											.key('chart')
+											.prop('modifiers', [
+												Modifier.cases.frame.make({height: Option.some(CHART_HEIGHT)}),
+												Modifier.cases.dynamicTypeSize.make({max: 'xxxLarge'}),
+												Modifier.cases.accessibilityLabel.make({label: `${route.title}, ${chart.caption}`})
+											])
+											.children(MirrorChart<never>({down: [], ...boardAxis(chart.axis, screen.range), up: chart.bars})),
+										system
+											.Text<never>()
+											.key('caption')
+											.prop('text', chart.caption)
+											.prop('modifiers', [MONO_LINE, SECONDARY])
+									])
+								)
+							),
 							section<never>(
 								system,
 								'runs',

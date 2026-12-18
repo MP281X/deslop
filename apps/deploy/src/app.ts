@@ -5,6 +5,7 @@ import {Command, Component, Router, Subscription} from 'effect/ui'
 
 import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
 import {missingSelectionMotion} from '@deslop/components/navigation'
+import {Range} from '@deslop/components/range'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {OpenUrl, observeDetailPane, observeRead} from '@deslop/runtime/client/shell'
@@ -13,7 +14,7 @@ import {selection, workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {listRoute, routeDepth, selectRoute} from './app-detail/screen.ts'
-import {DeployReads, DeployRoute, Page, appOf, isDetail} from './reads.ts'
+import {DeployReads, DeployRoute, Page, RANGE, appOf, isDetail, rangeOf} from './reads.ts'
 import {
 	HOME,
 	Model,
@@ -73,11 +74,10 @@ function subscriptions(model: Model) {
 				)
 			),
 		DeployRoute.isAnyOf(['Home'])(model.route) &&
-			Subscription.make(
-				'metrics',
+			Subscription.make('metrics', rangeOf(model.route), range =>
 				observeRead(
-					DeployReads.useSync(reads => reads.metrics),
-					result => Message.Metrics({result})
+					DeployReads.useSync(reads => reads.metrics(range)),
+					result => Message.Metrics({range, result})
 				)
 			),
 		DeployRoute.isAnyOf(['Home'])(model.route) &&
@@ -166,6 +166,8 @@ const Screen = Component.define({
 			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
 			order: p.part((el, event: string, metric: Metric) => el.on(event, Message.Sort({metric}))),
 			// The home's CPU · RAM · Disk: a web segment's press, or the iPhone's segmented choice.
+			// Another span from the range menu: every chart and figure reads it.
+			pickRange: p.part(chooseToolbar(Range, choice => Message.PickRange({range: choice.id}))),
 			pickUsage: p.part((el, event: string, metric: TimelineMetric) => el.on(event, Message.PickUsage({metric}))),
 			pickUsageChoice: p.part(chooseToolbar(TimelineMetric, choice => Message.PickUsage({metric: choice.id}))),
 			// The bar's search: each edit's text, as Swift sends it.
@@ -231,8 +233,21 @@ const Screen = Component.define({
 				tracks
 			})
 		},
-		Metrics: ($, message) => $.evolve({metrics: message.result}),
+		// An answer over another span than the one chosen never stands under its name.
+		Metrics: ($, message) => (message.range === rangeOf($.model.route) ? $.evolve({metrics: message.result}) : $.model),
 		OpenedUrl: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
+		PickRange: ($, message) => {
+			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
+			return $.run(
+				navigation.issue(
+					'change',
+					$.model.route,
+					DeployRoute.Home({
+						search: {...$.model.route.search, range: Option.liftPredicate(message.range, range => range !== RANGE)}
+					})
+				)
+			)
+		},
 		// Another metric re-ranks the apps at once, as the person asked; the processes open under the old ranking close with it.
 		PickUsage: ($, message) => $.evolve({expanded: [], held: [], usage: message.metric}),
 		ProcessDays: ($, message) => {
@@ -245,6 +260,8 @@ const Screen = Component.define({
 				...selectHistory($.model, message.route, $.model.inventory, {
 					implicitDetailVisible: $.model.implicitDetailVisible
 				}),
+				// Another span reads its figures afresh: the last span's never stand under the new one's name.
+				...(rangeOf($.model.route) !== rangeOf(message.route) && {metrics: AsyncResult.initial()}),
 				route: message.route
 			})
 			if (!Option.contains(routeDepth(message.route), 0) || !isDetail($.model.route)) return next

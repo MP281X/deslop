@@ -64,7 +64,7 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const saved = SavedDeploy.keep(
 			watch,
-			{app: Option.some({hour, id: app}), machine: Option.some(history)},
+			{app: Option.some({hour, id: app}), machine: Option.some(history), range: '1h'},
 			Option.none()
 		)
 		const item = Option.getOrThrow(Array.head(saved.inventory.items))
@@ -86,10 +86,10 @@ it.effect(
 it('holds the chart and app of the copy before while the route reads neither', () => {
 	const previous = SavedDeploy.keep(
 		watch,
-		{app: Option.some({hour, id: app}), machine: Option.some(history)},
+		{app: Option.some({hour, id: app}), machine: Option.some(history), range: '1h'},
 		Option.none()
 	)
-	const next = SavedDeploy.keep(watch, {app: Option.none(), machine: Option.none()}, Option.some(previous))
+	const next = SavedDeploy.keep(watch, {app: Option.none(), machine: Option.none(), range: '1h'}, Option.some(previous))
 	assert.deepStrictEqual(next.app, previous.app)
 	assert.deepStrictEqual(next.machine, previous.machine)
 })

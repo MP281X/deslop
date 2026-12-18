@@ -228,6 +228,8 @@ export class OperationTrace extends Schema.Class<OperationTrace, {readonly brand
 	),
 	id: TraceId,
 	label: Schema.OptionFromOptionalKey(Schema.String),
+	// Where the run spent its time: the span whose own time is longest, the root left out.
+	slowest: Schema.OptionFromOptionalKey(Schema.Struct({durationMs: DurationFromFiniteMillis, name: Schema.String})),
 	start: DateTimeUtcFromFiniteMillis
 }) {}
 

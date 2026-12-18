@@ -16,7 +16,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 
-import {chooseToolbar} from '@deslop/components/model'
+import {chooseToolbar, searchEdit} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -49,6 +49,7 @@ import {
 	Fold,
 	activitySession,
 	foldOfRoute,
+	foundOf,
 	headLines,
 	homeOf,
 	lookOf,
@@ -139,6 +140,7 @@ const Screen = Component.define({
 		keys: AsyncResult.initial(),
 		lookClosed: false,
 		people: AsyncResult.initial(),
+		query: '',
 		replacing: Option.none(),
 		requests: AsyncResult.initial(),
 		route: $.props.route,
@@ -209,9 +211,12 @@ const Screen = Component.define({
 			// Whether the verdict shows what needs a look under it: open until folded shut.
 			lookOpen: !model.lookClosed,
 			pickRange: p.part(chooseToolbar(SpendRange, choice => Message.PickRange({range: choice.id}))),
+			// The bar's query and each edit of it, from the web's field and the iPhone's search alike.
+			query: model.query,
 			range,
 			reads: [],
 			routeMissing: false,
+			search: p.part(searchEdit(query => Message.Search({query}))),
 			section: activeSection,
 			signedIn: signedIn({account: viewer, saved: false}),
 			toggle: p.part((el, event: string, fold: Fold) => el.on(event, Message.Toggle({fold}))),
@@ -242,6 +247,14 @@ const Screen = Component.define({
 				ending,
 				home,
 				...groups,
+				// What the bar's query finds in every section, grouped by kind; none while nothing is typed.
+				found: foundOf(model.query, {
+					board: home.board,
+					keys: keyRows,
+					members: groups.members,
+					usage: answered.usage,
+					waiting: groups.waiting
+				}),
 				// The line under each page's title.
 				heads: headLines({home, keys: keyRows, range, usage: answered.usage, ...groups}),
 				// What each section says of itself in the sidebar and the section menu.
@@ -612,6 +625,7 @@ const Screen = Component.define({
 			if (moved) return next.viewTransition(['design-layout'])
 			return next
 		},
+		Search: ($, message) => $.evolve({query: message.query}),
 		SessionEndFailed: ($, message) => {
 			if (!isViewer($.model.account, message.viewer)) return $.model
 			return $.evolve({

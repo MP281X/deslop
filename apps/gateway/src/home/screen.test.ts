@@ -84,6 +84,7 @@ function modelOf(sessions: readonly ListedSession[], requests: AsyncResult.Async
 		keys: AsyncResult.initial(),
 		lookClosed: false,
 		people: AsyncResult.initial(),
+		query: '',
 		replacing: Option.none(),
 		requests,
 		route: GatewayRoute.Home({search: {}}),

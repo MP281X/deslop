@@ -41,10 +41,11 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 									list: {
 										content: layout => sectionList(screen, theme, filter, layout),
 										notice: screen.notice ?? screen.disclosures.notice ?? filter.notice,
+										pick: screen.pick,
 										place: screen.section,
 										range: {choose: screen.pickRange, ranges: ScopeRange.literals, selected: screen.range},
 										// The Overview holds its rows itself from the first frame: its verdict's place, then placeholders where its rows will land.
-										read: screen.section === 'overview' ? screen.overviewRead : screen.hourRead,
+										read: screen.section === 'overview' ? screen.overviewRead : screen.historyRead,
 										subtitle: screen.section === 'overview' ? screen.headLine : screen.sectionLine,
 										subtitled: true,
 										title: screen.title,

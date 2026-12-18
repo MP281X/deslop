@@ -48,7 +48,7 @@ import {
 import {Empty, Notice, Spinner, Toast} from './feedback.ts'
 import {Icon} from './icon.ts'
 import {Group, stillPalette} from './keyboard.ts'
-import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Strip, Turn} from './reader.ts'
+import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Scrubber, Strip, Turn} from './reader.ts'
 import type {LeafSide} from './reader.ts'
 import {Page, Shell, navSections} from './shell.ts'
 import type {AccountOptions, NavPage, PaneOptions} from './shell.ts'
@@ -507,6 +507,7 @@ function reader<M>(
 			})
 		),
 		page: options.page ?? pages(h, [[{side: 'single', state: 'drawn'}]]),
+		scrubber: Scrubber(h, {count: 20, page: 3}),
 		title: options.title ?? 'Chapter 12'
 	})
 }

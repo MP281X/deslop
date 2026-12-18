@@ -32,7 +32,7 @@ const handlers = RpcContracts.toLayer(
 		const search = yield* Search
 		const telemetry = yield* Telemetry
 		return RpcContracts.of({
-			'activity.hour': input => telemetry.watchHour(input.first),
+			'activity.history': telemetry.watchHistory,
 			'activity.incidents': () => telemetry.watchIncidents,
 			'activity.watch': telemetry.watchActivity,
 			'metrics.read': metrics.metric,

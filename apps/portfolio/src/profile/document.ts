@@ -1,4 +1,4 @@
-import {Array, Predicate, Record, String, pipe} from 'effect'
+import {Array, Option, Predicate, Record, String, pipe} from 'effect'
 
 import type {Plugin} from 'vite-plus'
 
@@ -49,7 +49,19 @@ export const profilePlugins = [
 			order: 'post'
 		},
 		name: 'portfolio-document',
-		transformIndexHtml: () => [
+		transformIndexHtml: (_html, context) => [
+			// The Latin faces the page draws in, fetched alongside the script so the first drawing already has them.
+			...pipe(
+				Record.keys({...context.bundle}),
+				Array.filter(name =>
+					Option.isSome(String.match(name, /^assets\/geist(?:-mono)?-latin-wght-normal-[\w-]+\.woff2$/u))
+				),
+				Array.map(name => ({
+					attrs: {as: 'font', crossorigin: '', href: `/${name}`, rel: 'preload', type: 'font/woff2'},
+					injectTo: 'head' as const,
+					tag: 'link'
+				}))
+			),
 			{children: escaped(`${ProfileScreen.name} – ${ProfileScreen.profile.title}`), injectTo: 'head', tag: 'title'},
 			{attrs: {content: ProfileScreen.name, name: 'author'}, injectTo: 'head', tag: 'meta'},
 			{attrs: {content: description, name: 'description'}, injectTo: 'head', tag: 'meta'},
