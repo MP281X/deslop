@@ -49,6 +49,8 @@ export type PaneOptions<M> = {
 	// Quiet facts after the title, such as a count or a range; a narrow bar drops them first.
 	readonly subtitle?: string | undefined
 	readonly title: string
+	// Its facts on a second line under the title from the first frame, at every width, so a page whose title, facts and controls cannot share one line in a 420 px list, such as Deploy's machine, never cuts them or changes height when an item opens beside it.
+	readonly twoLine?: boolean | undefined
 	// What the column draws while its read loads, when it has more than rows to wait for: its static controls and what it already holds. Drawn in the content's own place, so the controls keep focus when the read lands.
 	readonly waiting?: (() => View.Input<M>) | undefined
 }
@@ -321,49 +323,52 @@ function head<M>(
 			title: pane.title
 		})
 		.children(pane.title)
-	return h.header.class('ui-head').children(
-		Option.getOrUndefined(
-			Option.map(place.back, back =>
-				back
-					.press(
-						RowLink(h, Option.some(back.href))
-							.class('ui-icon-button ui-back')
-							.attrs({'aria-label': `Back to ${back.label}`, 'data-back': '', title: back.label}),
-						ROW_OPEN
-					)
-					.children(Icon(h, 'chevron.left'))
-			)
-		),
-		Predicate.isNotUndefined(pane.lead) && h.span.class('ui-lead').attr('aria-hidden', 'true').children(pane.lead),
-		Option.isSome(place.heading) && title,
-		Predicate.isNotUndefined(pane.status) && pane.status,
-		Predicate.isNotUndefined(pane.subtitle) &&
-			!String.isEmpty(pane.subtitle) &&
-			h.span.class('ui-subtitle').children(pane.subtitle),
-		pane.filters,
-		h.span.class('ui-end'),
-		// A refresh that failed after the column drew, such as a lost connection: a warning in its bar, saying why in the list's and opening the whole of it, so the rows stay where they are. It sits at the bar's end before the controls, so a subtitle that changes never moves it.
-		Predicate.isNotUndefined(place.notice) &&
-			h.span
-				.key('notice')
-				.class('ui-head-notice')
-				.children(
-					h.button
-						.attrs({
-							'aria-label': place.notice,
-							popovertarget: `ui-notice-${place.name}`,
-							title: place.notice,
-							type: 'button'
-						})
-						.children(
-							Icon(h, 'exclamationmark.triangle', 14),
-							// The detail beside the list leaves the words to the list's bar, so they show once.
-							place.name === 'list' && h.span.attr('aria-hidden', 'true').children(place.notice)
-						),
-					h.span.attrs({id: `ui-notice-${place.name}`, popover: 'auto', role: 'status'}).children(place.notice)
-				),
-		pane.controls
-	)
+	return h.header
+		.class('ui-head')
+		.attr('data-two-line', pane.twoLine === true ? '' : undefined)
+		.children(
+			Option.getOrUndefined(
+				Option.map(place.back, back =>
+					back
+						.press(
+							RowLink(h, Option.some(back.href))
+								.class('ui-icon-button ui-back')
+								.attrs({'aria-label': `Back to ${back.label}`, 'data-back': '', title: back.label}),
+							ROW_OPEN
+						)
+						.children(Icon(h, 'chevron.left'))
+				)
+			),
+			Predicate.isNotUndefined(pane.lead) && h.span.class('ui-lead').attr('aria-hidden', 'true').children(pane.lead),
+			Option.isSome(place.heading) && title,
+			Predicate.isNotUndefined(pane.status) && pane.status,
+			Predicate.isNotUndefined(pane.subtitle) &&
+				!String.isEmpty(pane.subtitle) &&
+				h.span.class('ui-subtitle').children(pane.subtitle),
+			pane.filters,
+			h.span.class('ui-end'),
+			// A refresh that failed after the column drew, such as a lost connection: a warning in its bar, saying why in the list's and opening the whole of it, so the rows stay where they are. It sits at the bar's end before the controls, so a subtitle that changes never moves it.
+			Predicate.isNotUndefined(place.notice) &&
+				h.span
+					.key('notice')
+					.class('ui-head-notice')
+					.children(
+						h.button
+							.attrs({
+								'aria-label': place.notice,
+								popovertarget: `ui-notice-${place.name}`,
+								title: place.notice,
+								type: 'button'
+							})
+							.children(
+								Icon(h, 'exclamationmark.triangle', 14),
+								// The detail beside the list leaves the words to the list's bar, so they show once.
+								place.name === 'list' && h.span.attr('aria-hidden', 'true').children(place.notice)
+							),
+						h.span.attrs({id: `ui-notice-${place.name}`, popover: 'auto', role: 'status'}).children(place.notice)
+					),
+			pane.controls
+		)
 }
 
 function column<M>(

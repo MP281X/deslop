@@ -313,7 +313,7 @@ button.ui-fold::before {
 }
 
 /* A wrapping row with a cap: each name and quiet line stops at its lines, ending in an ellipsis, the whole of it on hover. */
-.ui-tr[data-wrap][data-lines] .ui-cell > :is(.ui-text, .ui-meta) {
+.ui-tr[data-wrap][data-lines]:not([data-lines='1']) .ui-cell > :is(.ui-text, .ui-meta) {
 	display: -webkit-box;
 	overflow: hidden;
 	-webkit-box-orient: vertical;
@@ -321,12 +321,14 @@ button.ui-fold::before {
 	line-clamp: var(--lines);
 }
 
-/* A quiet line of its own under a wrapping row's name, one line tall whatever it says. */
-.ui-tr[data-wrap] .ui-cell > .ui-meta[data-line] {
-	flex-basis: 100%;
+/* Capped at one line, a wrapping row's name and its quiet line each keep one line, the quiet one under the name, ending in an ellipsis: words that land after the first frame, such as a failing route's cause, never change the row's height. One line clips sideways, which costs a frame nothing, where clipping a wrapped line's height held the next paint back by 100 ms under a slow CPU. */
+.ui-tr[data-wrap][data-lines='1'] .ui-cell > :is(.ui-text, .ui-meta) {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+.ui-tr[data-wrap][data-lines='1'] .ui-cell > .ui-meta {
+	flex-basis: 100%;
 }
 
 /* Rows under a group's name and count. */

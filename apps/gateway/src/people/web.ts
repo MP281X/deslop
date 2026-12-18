@@ -132,7 +132,7 @@ export function peopleTable(
 				}),
 			Array.isReadonlyArrayNonEmpty(people.members) &&
 				TableGroup(h, {
-					count: standing.listed,
+					count: standing.members,
 					key: PEOPLE_GROUPS.members,
 					rows: Array.flatMap(people.members, person => personRows(h, person, options)),
 					title: PEOPLE_GROUPS.members

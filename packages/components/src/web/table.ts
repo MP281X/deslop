@@ -130,7 +130,7 @@ export function TableRow<M>(
 		.style({'--lines': Predicate.isUndefined(options.lines) ? undefined : `${options.lines}`})
 		.attrs({
 			'aria-busy': options.busy === true ? 'true' : undefined,
-			'data-lines': Predicate.isUndefined(options.lines) ? undefined : '',
+			'data-lines': Predicate.isUndefined(options.lines) ? undefined : `${options.lines}`,
 			'data-wrap': options.wrap === true ? '' : undefined,
 			role: 'listitem'
 		})
@@ -297,12 +297,11 @@ export function Meta<M>(
 	h: Html.H<M>,
 	text: string,
 	runs: Option.Option<Runs> = Option.none(),
-	// `line`: one line of its own under a wrapping row's name, ending in an ellipsis, so words that change, such as a cause that lands after the first frame, never change the row's height.
-	options: {readonly line?: boolean | undefined; readonly tone?: Tone | undefined} = {}
+	options: {readonly tone?: Tone | undefined} = {}
 ) {
 	return h.span
 		.class('ui-meta')
-		.attrs({'data-line': options.line === true ? '' : undefined, 'data-tone': options.tone, title: text})
+		.attrs({'data-tone': options.tone, title: text})
 		.children(Option.match(runs, {onNone: () => text, onSome: found => Matched(h, found)}))
 }
 

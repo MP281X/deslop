@@ -4,6 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {READING, countFormat, countOf, durationOf, rangeLabel} from '@deslop/components/format'
 import {verdictOf} from '@deslop/components/verdict'
+import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ListOverview, Search} from '#reads'
@@ -72,30 +73,27 @@ export type RouteFigures = {
 export function routeFace(route: RouteFigures) {
 	const title = appTitle(route.app)
 	const runs = countOf(route.runs, 'run', 'runs')
-	const facts =
-		route.state === 'healthy' || route.state === 'slow'
-			? [title, ...Option.toArray(Option.map(route.usual, usual => `usually ${durationOf(usual)}`)), runs]
-			: [title, `${countFormat.format(route.failures)} of ${runs} failed`, ...Option.toArray(route.cause)]
+	const failing = route.state !== 'healthy' && route.state !== 'slow'
+	// A failing route's app is its mark; its line keeps to how many failed and why, which the web keeps to one line.
+	const facts = failing
+		? [
+				`${countFormat.format(route.failures)} of ${countFormat.format(route.runs)} failed`,
+				...Option.toArray(route.cause)
+			]
+		: [title, ...Option.toArray(Option.map(route.usual, usual => `usually ${durationOf(usual)}`)), runs]
 	const line = lineOf(
 		route.state === 'healthy' ? Option.none() : Option.some(STATE_INFO[route.state].label),
 		Array.join(facts, ' · ')
 	)
 	const figure = durationOf(route.p95)
-	const failing = route.state !== 'healthy' && route.state !== 'slow'
 	return {
 		...line,
 		app: route.app,
 		appTitle: title,
-		// Why it fails, on a line of its own under the web's row while it fails, and READING until a read names it: a saved copy keeps no failure messages, so the line is held from the first frame and the rows under it never move when the cause lands.
-		cause: failing ? Option.some(Option.getOrElse(route.cause, () => READING)) : Option.none<string>(),
+		failing,
 		figure,
 		label: `${route.name}, ${line.line}, p95 ${figure}`,
 		name: route.name,
-		// The line without its cause, which the web's row gives a line of its own.
-		summary: lineOf(
-			route.state === 'healthy' ? Option.none() : Option.some(STATE_INFO[route.state].label),
-			Array.join(failing ? Array.take(facts, 2) : facts, ' · ')
-		).line,
 		tone: STATE_INFO[route.state].tone
 	}
 }
@@ -109,22 +107,27 @@ function sidedName(name: string, runtime: Runtime, twins: number) {
 
 export type RouteRow = ReturnType<typeof routeRowsOf>[number]
 
-// Every route of the range as one row: its face, and the run it opens.
-export function routeRowsOf(overview: Option.Option<ListOverview>) {
+// Every route of the range as one row: its face, and the run it opens. A saved copy keeps no failure messages, so its failing routes say READING where the cause will land; a live read without one says none.
+export function routeRowsOf(overview: Option.Option<ListOverview>, read: {readonly saved: boolean}) {
 	return pipe(
 		overview,
 		Option.match({onNone: Array.empty<ListOverview['apps'][number]>, onSome: Struct.get('apps')}),
 		Array.flatMap(app => {
 			const names = Array.groupBy(app.operations, Struct.get('name'))
 			// A route kept without a run, as a saved copy can hold one, has nothing to open and is left out.
-			return Array.flatMap(app.operations, operation =>
-				Option.toArray(
+			return Array.flatMap(app.operations, operation => {
+				// While the list is the saved copy, a failing route says its cause is on its way rather than nothing.
+				const reading =
+					read.saved && operation.state !== 'healthy' && operation.state !== 'slow'
+						? Option.some(READING)
+						: Option.none<string>()
+				return Option.toArray(
 					Option.map(tellingOf(operation), telling => {
 						const key = OperationKey.make({app: app.name, name: operation.name, runtime: operation.runtime})
 						return {
 							...routeFace({
 								app: app.name,
-								cause: Option.map(telling.failure, causeOf),
+								cause: Option.firstSomeOf([Option.map(telling.failure, causeOf), reading]),
 								failures: operation.failures,
 								name: sidedName(operation.name, operation.runtime, names[operation.name]?.length ?? 0),
 								p95: operation.p95Ms,
@@ -145,7 +148,7 @@ export function routeRowsOf(overview: Option.Option<ListOverview>) {
 						}
 					})
 				)
-			)
+			})
 		})
 	)
 }
@@ -349,9 +352,7 @@ export function defaultSearch(model: {
 		return Option.none<Search>()
 	}
 	return pipe(
-		model.overview,
-		AsyncResult.value,
-		routeRowsOf,
+		routeRowsOf(AsyncResult.value(model.overview), {saved: isSavedRead(model.overview)}),
 		lookOf,
 		Array.head,
 		Option.map(row =>

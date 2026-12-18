@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate} from 'effect'
+import {Array, Function, Option, Predicate, String, pipe} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
 import {STATUS, percentOf} from '@deslop/components/format'
@@ -164,18 +164,27 @@ function appRow(h: WebHost, screen: AppsTableOptions, app: App, rowUsage: Option
 	const restarts = restartsLine(app.restarts)
 	const found = Option.getOrUndefined(rowUsage)
 	const stateTone = app.status.tone === 'healthy' ? undefined : app.status.tone
+	// A preview says it is one in place of a state that needs no look, as on the iPhone.
+	const isPreview = app.page === 'previews' && app.status.tone === 'healthy'
+	// The Apps page has no state column, which would stand empty beside every healthy app: a state that needs saying starts the line under the name, in its ink.
+	const stateWord = saysState(app) ? app.trailing : ''
+	const line = pipe(
+		[isPreview ? PREVIEW : stateWord, restarts ?? ''],
+		Array.filter(String.isNonEmpty),
+		Array.join(' · ')
+	)
 	return TableRow(h, {key: app.id}).children(
 		Cell(h, COLUMNS.name, {name: true}).children(
 			cover(h, app.item),
 			name,
-			Predicate.isNotUndefined(restarts) && Meta(h, restarts)
+			screen.page === 'apps'
+				? String.isNonEmpty(line) && Meta(h, line, Option.none(), {tone: stateTone})
+				: Predicate.isNotUndefined(restarts) && Meta(h, restarts)
 		),
-		// A preview says it is one in place of a state that needs no look, as on the iPhone.
-		Cell(h, COLUMNS.status).children(
-			app.page === 'previews' && app.status.tone === 'healthy'
-				? Chip(h, {label: PREVIEW})
-				: saysState(app) && Chip(h, {label: app.trailing, tone: stateTone})
-		),
+		screen.page !== 'apps' &&
+			Cell(h, COLUMNS.status).children(
+				isPreview ? Chip(h, {label: PREVIEW}) : saysState(app) && Chip(h, {label: app.trailing, tone: stateTone})
+			),
 		// Built again only when the row's series, board or the machine's memory change, so choosing a row redraws two rows, not every spark.
 		Predicate.isNotUndefined(found) && [
 			h.lazy(cpuCell, found.cpu, found.board, app.title),
@@ -198,13 +207,8 @@ export function appsTable(h: WebHost, screen: AppsTableOptions) {
 	const board = screen.processBoard
 	const axis = trackAxis(board, screen)
 	return Table(h, {
-		columns: [COLUMNS.name, COLUMNS.status, COLUMNS.cpu, COLUMNS.memory],
-		head: [
-			'Name',
-			'Status',
-			[sortHead(h, screen, 'cpu'), Meta(h, `${axis[0]}–${axis[1]}`)],
-			sortHead(h, screen, 'memory')
-		],
+		columns: [COLUMNS.name, COLUMNS.cpu, COLUMNS.memory],
+		head: ['Name', [sortHead(h, screen, 'cpu'), Meta(h, `${axis[0]}–${axis[1]}`)], sortHead(h, screen, 'memory')],
 		key: 'apps',
 		label: sectionOf(SECTIONS, 'apps').label,
 		rows: [

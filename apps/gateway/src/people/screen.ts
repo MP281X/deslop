@@ -255,8 +255,6 @@ export function peopleGroups(people: readonly PersonRow[]) {
 export function standingOf(people: {readonly members: readonly PersonRow[]; readonly waiting: readonly PersonRow[]}) {
 	const waiting = Array.filter(people.waiting, person => Option.isNone(person.answered))
 	return {
-		// Members as their group counts them: those not removed.
-		listed: Array.countBy(people.members, person => Option.isNone(person.answered)),
 		members:
 			people.members.length -
 			Array.countBy(people.members, person => Option.contains(person.answered, 'remove')) +

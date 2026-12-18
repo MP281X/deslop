@@ -245,11 +245,16 @@ export function nextTrainOf(flights: Itinerary, now: DateTime.Utc) {
 	)
 }
 
-// What each section says about itself: how many trips it holds after its label, and under the upcoming one when the next train leaves and how late it runs.
+// What each section says about itself: how many trips it holds after its label (none when it holds none), and under the upcoming one when the next train leaves and how late it runs.
 export function sectionLine(flights: Option.Option<Itinerary>, now: DateTime.Utc) {
 	return (id: TripsTab) =>
 		({
-			figure: Option.map(flights, found => countFormat.format((id === 'past' ? found.past : found.upcoming).length)),
+			figure: pipe(
+				flights,
+				Option.map(found => (id === 'past' ? found.past : found.upcoming).length),
+				Option.filter(count => count > 0),
+				Option.map(count => countFormat.format(count))
+			),
 			summary: pipe(
 				flights,
 				Option.filter(() => id === 'upcoming'),

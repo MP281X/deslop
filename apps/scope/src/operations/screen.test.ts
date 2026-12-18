@@ -141,12 +141,12 @@ it('opens one app under its row at a time, and closes it on a second press', () 
 })
 
 it('says what needs a look, the worst first, each opening its newest failure or slowest run', () => {
-	const routes = routeRowsOf(overview)
+	const routes = routeRowsOf(overview, {saved: false})
 	const look = lookOf(routes)
 	assert.deepStrictEqual(Array.map(look, Struct.get('name')), ['POST /notes', 'GET /pages'])
 	assert.deepStrictEqual(Array.map(look, Struct.get('run')), [traceId(3), traceId(5)])
 	assert.deepStrictEqual(Array.map(look, Struct.get('line')), [
-		'Failing · Stash · 2 of 3 runs failed · Timeout in SELECT',
+		'Failing · 2 of 3 failed · Timeout in SELECT',
 		`Slower than usual · Stash · usually ${durationOf(Duration.millis(280))} · 2 runs`
 	])
 	assert.deepStrictEqual(
@@ -184,7 +184,7 @@ it('draws list_operations’ answer with the same faces the Overview draws', () 
 		],
 		nextCursor: Option.none()
 	})
-	const page = overview.pipe(routeRowsOf, Array.head, Option.getOrThrow)
+	const page = pipe(routeRowsOf(overview, {saved: false}), Array.head, Option.getOrThrow)
 	const view = pipe(answer, operationFacesOf, Array.head, Option.getOrThrow)
 	assert.deepStrictEqual([view.id, view.name, view.line, view.figure], [page.id, page.name, page.line, page.figure])
 })

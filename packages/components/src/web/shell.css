@@ -264,17 +264,20 @@
 	}
 }
 
-/* Beside an item the person opened, the list keeps to 420 px, too narrow for its title, its facts and its controls on one line: the facts take their own line under the title, and the detail's header is as tall, so both bars end on one hairline. The press that opens the item narrows the list anyway; a list that shows its first item beside it from the start, as Scope's, keeps its one line, so nothing moves when a read lands. Folded, every column has two lines. */
-.ui-shell[data-open]:not([data-beside]) > .ui-pane > .ui-head {
+/* A head that keeps its facts on a second line at every width, such as Deploy's machine, whose title, facts and controls cannot share one line in a 420 px list: as tall from the first frame, so opening an item beside it moves nothing, and the detail's header beside it is as tall, so both bars end on one hairline. Folded, every column has two lines. */
+.ui-head[data-two-line],
+.ui-shell:has(> [data-pane='list'] > .ui-head[data-two-line]) > [data-pane='detail'] > .ui-head {
 	position: relative;
 	height: calc(var(--bar) + 16px);
 	padding-bottom: 16px;
 }
-.ui-shell[data-open]:not([data-beside]) > .ui-pane > .ui-head > .ui-subtitle {
+.ui-head[data-two-line] > .ui-subtitle,
+.ui-shell:has(> [data-pane='list'] > .ui-head[data-two-line]) > [data-pane='detail'] > .ui-head > .ui-subtitle {
 	position: absolute;
 	inset: auto 8px calc((var(--bar) - var(--control)) / 2) var(--gutter);
 }
-.ui-shell[data-open]:not([data-beside]) > .ui-pane > .ui-head > :is(h1, h2) {
+.ui-head[data-two-line] > :is(h1, h2),
+.ui-shell:has(> [data-pane='list'] > .ui-head[data-two-line]) > [data-pane='detail'] > .ui-head > :is(h1, h2) {
 	line-height: var(--control);
 }
 

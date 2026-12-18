@@ -55,7 +55,7 @@ function people(screen: ListedScreen, theme: Theme) {
 				'members',
 				PEOPLE_GROUPS.members,
 				Array.flatMap(screen.members, person => memberEntries(screen, theme, person)),
-				{count: standingOf(screen).listed}
+				{count: standingOf(screen).members}
 			)
 	]
 }

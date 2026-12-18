@@ -191,13 +191,12 @@ it('keeps each answered row in its place once the read has moved it, until the p
 	const standing = standingOf(groups)
 	assert.deepStrictEqual(Array.map(standing.waiting, Struct.get('name')), ['linus'])
 	assert.strictEqual(standing.members, 2)
-	assert.strictEqual(standing.listed, 1)
 	const removed = standingOf(
 		peopleGroups(
 			answeredRows(peopleRows([ken], NOW), [AdmissionTarget.make({act: 'remove', id: UserId.make('github:3')})])
 		)
 	)
-	assert.deepStrictEqual([removed.members, removed.listed], [0, 0])
+	assert.strictEqual(removed.members, 0)
 })
 
 it('lists everyone but the admin reading', () => {
