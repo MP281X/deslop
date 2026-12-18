@@ -78,8 +78,9 @@ function resultsPage(h: WebHost, screen: ListedScreen, found: Found) {
 			: () => [
 					(Array.isReadonlyArrayNonEmpty(found.waiting) || Array.isReadonlyArrayNonEmpty(found.members)) &&
 						peopleTable(h, shown, {screen: shown}),
-					Option.exists(found.board, board => Array.isReadonlyArrayNonEmpty(board.rows)) && sessionsTable(h, shown),
-					Array.isReadonlyArrayNonEmpty(found.keys) && keysTable(h, found.keys, {screen}),
+					Option.exists(found.board, board => Array.isReadonlyArrayNonEmpty(board.rows)) &&
+						sessionsTable(h, shown, {title: SECTION_TITLES.sessions}),
+					Array.isReadonlyArrayNonEmpty(found.keys) && keysTable(h, found.keys, {screen, title: SECTION_TITLES.keys}),
 					...Option.toArray(Option.map(found.usage, spend => usageTable(h, spend)))
 				],
 		read: READY,

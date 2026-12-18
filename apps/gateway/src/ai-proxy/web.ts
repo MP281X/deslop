@@ -5,7 +5,7 @@ import {Dialog} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Mark} from '@deslop/components/web/status'
-import {Cell, Meta, Table, TableRow, Text} from '@deslop/components/web/table'
+import {Cell, Meta, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {FixedKeyRow} from './contract.ts'
@@ -48,13 +48,21 @@ export function keyRow(h: WebHost, row: FixedKeyRow, options: {readonly screen?:
 }
 
 // The three providers, each with its state and masked key. On the page each row replaces its key from its own button; an MCP view passes the rows alone and reads them, with no column for a button.
-export function keysTable(h: WebHost, rows: readonly FixedKeyRow[], options: {readonly screen?: ListedScreen} = {}) {
+// Among a search's results the rows stand under their kind's title and count, as every app groups what it found.
+export function keysTable(
+	h: WebHost,
+	rows: readonly FixedKeyRow[],
+	options: {readonly screen?: ListedScreen; readonly title?: string} = {}
+) {
+	const drawn = Array.map(rows, row => keyRow(h, row, options))
 	return Table(h, {
 		columns: Predicate.isUndefined(options.screen) ? [COLUMNS.provider] : [COLUMNS.provider, COLUMNS.action],
 		headless: true,
 		key: 'keys',
 		label: SECTION_TITLES.keys,
-		rows: Array.map(rows, row => keyRow(h, row, options))
+		...(Predicate.isUndefined(options.title)
+			? {rows: drawn}
+			: {groups: [TableGroup(h, {count: rows.length, key: 'keys', rows: drawn, title: options.title})]})
 	})
 }
 
