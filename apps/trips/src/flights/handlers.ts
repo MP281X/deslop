@@ -1,14 +1,23 @@
 import {ByteSize, Effect, Match, Metric, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
 import type {SchemaIssue} from 'effect'
 
-import {HttpIncomingMessage, HttpServerRequest, HttpServerResponse} from 'effect/http'
+import {HttpIncomingMessage, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 import {counted} from '@deslop/runtime/shared/metrics'
 
-import {FlightsError, FlightsRpcs, IMAGE_BYTES, ImportId, ImportError, ImportReceipt, TicketSource} from './contract.ts'
+import {
+	FlightsError,
+	FlightsRpcs,
+	IMAGE_BYTES,
+	ImportId,
+	ImportError,
+	ImportReceipt,
+	TicketSource,
+	UndoneShare
+} from './contract.ts'
 import {BookingSource, retryable} from './import.ts'
 import {passBooking} from './pkpass.ts'
 import {Flights} from './server.ts'
@@ -59,6 +68,8 @@ const shareSources: Record.ReadonlyRecord<string, (bytes: Uint8Array) => Effect.
 	'image/jpeg': bytes => ticket(TicketSource.cases.image.makeEffect({image: bytes})),
 	'text/plain': bytes => ticket(TicketSource.cases.text.makeEffect({text: new TextDecoder().decode(bytes)}))
 }
+
+const shareIdParam = HttpRouter.schemaPathParams(Schema.Struct({id: ImportId}))
 
 export const flightsHttp = layerHttp(
 	Effect.map(Flights, flights => [
@@ -114,6 +125,22 @@ export const flightsHttp = layerHttp(
 					)
 				),
 				Effect.withSpan('Trips.share')
+			)
+		),
+		// The share sheet's Undo: what the share added goes, and a reading still underway never lands.
+		route.member(
+			'POST',
+			'/share/:id/undo',
+			Effect.gen(function* () {
+				const undone = yield* flights.undo((yield* CurrentUser).id, (yield* shareIdParam).id)
+				return yield* HttpServerResponse.schemaJson(UndoneShare)(undone)
+			}).pipe(
+				Effect.catchTags({
+					FlightsError: error => Effect.succeed(HttpServerResponse.text(error.message, {status: 422})),
+					ImportError: error => Effect.succeed(HttpServerResponse.text(error.message, {status: 503})),
+					SchemaError: () => Effect.succeed(HttpServerResponse.text('A share ID is required.', {status: 400}))
+				}),
+				Effect.withSpan('Trips.undoShare')
 			)
 		)
 	])

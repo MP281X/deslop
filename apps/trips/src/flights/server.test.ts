@@ -46,7 +46,8 @@ import {
 	PlaceCode,
 	TicketSource,
 	Traveller,
-	bareUrlMessage
+	bareUrlMessage,
+	UndoneShare
 } from './contract.ts'
 import type {BoardEvent, ExtractedFlights} from './contract.ts'
 import {Extractor, extractionFailure} from './extractor.ts'
@@ -858,6 +859,51 @@ it.layer(flightsLayer)(test =>
 				Array.map(travellers, held => [held.coach, held.seat]),
 				[[Option.some('7'), Option.none()]]
 			)
+		})
+	)
+)
+
+// A text share sent under this id, as the share sheet sends it.
+function sentAs(id: string) {
+	return Option.some({bytes: new TextEncoder().encode(id), id: ImportId.make(id), type: 'text/plain'})
+}
+
+it.layer(flightsLayer)(test =>
+	test.effect(
+		'undo takes back what a share added, stops a reading underway and refuses a share undone before it arrived',
+		Effect.fnUntraced(function* () {
+			const flights = yield* Flights
+			const ticket = Effect.succeed(
+				BookingSource.cases.read.make({source: TicketSource.cases.text.make({text: 'ticket'}), walletPass: false})
+			)
+			const kept = '0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c01'
+			const added = '0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c02'
+			MutableRef.set(next, Effect.succeed([flight('553', 'FCO', 'LHR', '2026-11-23T15:40', 'KEEP')]))
+			yield* flights.save(USER, ticket, sentAs(kept))
+			MutableRef.set(next, Effect.succeed([flight('900', 'LHR', 'JFK', '2026-11-24T09:00', 'UNDO')]))
+			assert.strictEqual((yield* flights.save(USER, ticket, sentAs(added))).receipt.inserted.count, 1)
+			assert.isTrue(
+				Schema.is(FlightsError)(yield* Effect.flip(flights.undo(UserId.make('github:2'), ImportId.make(added))))
+			)
+			assert.deepStrictEqual(yield* flights.undo(USER, ImportId.make(added)), UndoneShare.make({kept: 0, removed: 1}))
+			// A late resend replays its receipt and adds nothing back.
+			yield* flights.save(USER, Effect.die('must not read'), sentAs(added))
+			assert.deepStrictEqual(Array.map(yield* flights.list, Struct.get('number')), ['553'])
+
+			const reading = '0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c03'
+			const started = yield* Deferred.make<void>()
+			MutableRef.set(next, Effect.andThen(Deferred.succeed(started, undefined), Effect.never))
+			const pending = yield* Effect.forkScoped(Effect.flip(flights.save(USER, ticket, sentAs(reading))))
+			yield* Deferred.await(started)
+			assert.deepStrictEqual(yield* flights.undo(USER, ImportId.make(reading)), UndoneShare.make({kept: 0, removed: 0}))
+			assert.isTrue(Schema.is(FlightsError)(yield* Fiber.join(pending)))
+
+			const early = '0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c04'
+			yield* flights.undo(USER, ImportId.make(early))
+			assert.isTrue(
+				Schema.is(FlightsError)(yield* Effect.flip(flights.save(USER, Effect.die('must not read'), sentAs(early))))
+			)
+			assert.deepStrictEqual(Array.map(yield* flights.list, Struct.get('number')), ['553'])
 		})
 	)
 )

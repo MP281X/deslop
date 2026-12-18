@@ -362,6 +362,15 @@ export const notesHttp = layerHttp(
 		return [
 			route.member('POST', '/api/capture', capture),
 			route.member('POST', '/api/files/:id', file),
+			// The share sheet's Undo, by the id the share was sent under.
+			route.member(
+				'POST',
+				'/api/shares/:id/undo',
+				Effect.gen(function* () {
+					yield* notes.undo((yield* noteIdParam).id)
+					return HttpServerResponse.empty({status: 204})
+				})
+			),
 			route.member(
 				'GET',
 				'/api/images/:id/:revision',

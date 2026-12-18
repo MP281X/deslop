@@ -385,6 +385,12 @@ export class FlightExtraction extends Schema.Class<FlightExtraction, {readonly b
 	trains: Schema.Array(ExtractedTrain)
 }) {}
 
+// What undoing a share took back: the flights it added, gone; the flights it changed, which keep the change.
+export class UndoneShare extends Schema.Class<UndoneShare, {readonly brand: unique symbol}>('trips/UndoneShare')({
+	kept: Schema.Int,
+	removed: Schema.Int
+}) {}
+
 export type ImportId = typeof ImportId.Type
 export const ImportId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('ImportId'))
 
