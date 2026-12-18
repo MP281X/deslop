@@ -27,6 +27,7 @@ import type {DeployScreen} from '#app'
 import {
 	LABEL,
 	PREVIEW,
+	PROCESS_HOUR,
 	hourOf,
 	latestOf,
 	peakSlot,
@@ -232,18 +233,18 @@ const PROCESS_COLUMNS = {
 export function processTree(h: WebHost, screen: DeployScreen) {
 	const machine = Option.getOrUndefined(screen.machine)
 	if (Predicate.isUndefined(screen.detail) || !screen.detail.charted || Predicate.isUndefined(machine)) return
-	const board = screen.processBoard
-	const processes = subtree(board, screen.detail.item, screen, {detail: true})
+	const processes = subtree(screen.processBoard, screen.detail.item, screen, {detail: true})
 	if (!processes.hasChildren) return
-	// Processes keep their last hour whatever the range, and their head says so.
-	const axis = trackAxis(hourOf(board), screen)
+	// Processes keep their last hour whatever the range, and their head and sparks say so.
+	const hour = hourOf(screen.processBoard)
+	const axis = trackAxis(hour, screen)
 	return [
 		processes.error && Notice(h, {text: 'Process history incomplete', tone: 'warning'}),
 		Table(h, {
 			columns: [PROCESS_COLUMNS.name, PROCESS_COLUMNS.cpu, PROCESS_COLUMNS.memory],
 			head: [Meta(h, `${axis[0]}–${axis[1]}`), sortHead(h, screen, 'cpu'), sortHead(h, screen, 'memory')],
 			key: 'processes',
-			label: 'Processes',
+			label: PROCESS_HOUR,
 			rows: Array.map(processes.rows, entry =>
 				TableRow(h, {key: entry.row.key}).children(
 					Cell(h, PROCESS_COLUMNS.name, {depth: entry.depth, name: true}).children(
@@ -264,7 +265,7 @@ export function processTree(h: WebHost, screen: DeployScreen) {
 						entry.row.stopped && Meta(h, STATUS.stopped)
 					),
 					Cell(h, PROCESS_COLUMNS.cpu).children(
-						usage(h, board, {
+						usage(h, hour, {
 							capacity: 100,
 							metric: 'cpu',
 							name: entry.title,
@@ -273,7 +274,7 @@ export function processTree(h: WebHost, screen: DeployScreen) {
 						})
 					),
 					Cell(h, PROCESS_COLUMNS.memory).children(
-						usage(h, board, {
+						usage(h, hour, {
 							capacity: machine.memoryTotal,
 							metric: 'memory',
 							name: entry.title,

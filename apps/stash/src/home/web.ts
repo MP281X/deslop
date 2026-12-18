@@ -1,7 +1,7 @@
 import {Array, Function, Option, Predicate} from 'effect'
 
 import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
-import {NEEDS_LOOK, countFormat, listTitle, noneFor, noneYetOf} from '@deslop/components/format'
+import {NEEDS_LOOK, RESULTS, countFormat, listTitle, noneFor, noneYetOf} from '@deslop/components/format'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {Button, SearchInput} from '@deslop/components/web/controls'
@@ -79,7 +79,7 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 				],
 				headless: true,
 				key: 'found',
-				label: 'Results'
+				label: RESULTS
 			}),
 		!Predicate.isTagged(results.read, 'Failed') &&
 			nothing &&
