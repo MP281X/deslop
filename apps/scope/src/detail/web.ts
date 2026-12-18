@@ -2,40 +2,27 @@ import {Array, Function, Number, Option, Predicate} from 'effect'
 
 import {NOT_FOUND} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
+import {sectionOf as sectionNamed} from '@deslop/components/sections'
 import {IconButton} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
-import type {PaneOptions} from '@deslop/components/web/shell'
+import type {BackOptions, PaneOptions} from '@deslop/components/web/shell'
 
 import type {ScopeScreen} from '#app'
+import {ScopeRoute, sectionOf} from '#reads'
 
+import {SECTIONS} from '#activity/shared.ts'
 import {appMark} from '#activity/web.ts'
 import {noRuns, runsTable} from '#list/web.ts'
+import {metricDetail} from '#metrics/web.ts'
+import {parentSearch} from '#operations/screen.ts'
 import {appName} from '#telemetry/contract.ts'
 import {traceContent} from '#traces/web.ts'
 
-// The open operation's runs; a run opens its trace.
-function runs(h: WebHost, screen: ScopeScreen, heading: Option.Option.Value<ScopeScreen['operationHeading']>) {
-	if (screen.detail.state === 'unavailable' && Array.isReadonlyArrayEmpty(screen.runs)) {
-		return {content: Function.constUndefined, read: screen.detailRead, title: heading.name}
-	}
-	if (Array.isReadonlyArrayEmpty(screen.runs)) {
-		return {content: () => noRuns(h, screen.range), read: READY, title: ''} satisfies PaneOptions<never>
-	}
-	return {
-		code: true,
-		content: () => runsTable(h, screen.runs, {screen}),
-		lead: appMark(h, heading.app),
-		read: READY,
-		subtitle: heading.side,
-		title: heading.name
-	} satisfies PaneOptions<never>
-}
-
-// A trace: its root operation, then its service, duration and how it ended, its spans on one clock with a page turn where it has several, then its logs.
-function tracePage(h: WebHost, screen: ScopeScreen) {
+// A run: its root's name, then how it ended, its app, its duration and where it spent its time; its spans on one clock with a page turn where it has several, then its logs.
+function runPage(h: WebHost, screen: ScopeScreen) {
 	const found = screen.detail
-	if (found.state !== 'ready') return {content: Function.constUndefined, read: screen.detailRead, title: 'Trace'}
+	if (found.state !== 'ready') return {content: Function.constUndefined, read: screen.detailRead, title: 'Run'}
 	const root = Option.getOrUndefined(Array.head(found.chart.rows))?.span
 	const page = Number.increment(found.page)
 	return {
@@ -64,7 +51,7 @@ function tracePage(h: WebHost, screen: ScopeScreen) {
 	} satisfies PaneOptions<never>
 }
 
-// Whether the route opens a detail: a trace, a metric or an operation's runs.
+// Whether the URL opens something beside or over the section: a run, a metric or a route's runs.
 export function detailOpen(screen: ScopeScreen) {
 	return (
 		Option.isSome(screen.route.search.trace) ||
@@ -73,20 +60,51 @@ export function detailOpen(screen: ScopeScreen) {
 	)
 }
 
-// The detail beside or over the list: the trace, else the open operation's runs.
+// Where Back leads, named by where it lands: a route's runs, the whole run a span was opened in, else the section.
+export function parent(screen: ScopeScreen): BackOptions {
+	const target = parentSearch(screen.route.search, {dismissed: false})
+	const section = sectionNamed(SECTIONS, sectionOf(target))
+	const run = Option.isSome(target.trace) ? 'Run' : section.label
+	return {
+		href: ScopeRoute.print(ScopeRoute.Home({search: target})),
+		label: Option.isSome(target.operation) ? 'Runs' : run,
+		press: screen.selection.back,
+		symbol: section.symbol
+	}
+}
+
+// The detail beside or over the list: a metric, a run, else a route's runs.
 export function detail(h: WebHost, screen: ScopeScreen): PaneOptions<never> {
-	if (screen.tracePage) return tracePage(h, screen)
-	const heading = Option.getOrUndefined(screen.operationHeading)
-	if (Predicate.isNotUndefined(heading)) return runs(h, screen, heading)
-	if (screen.detail.state !== 'empty') return {content: Function.constUndefined, read: screen.detailRead, title: ''}
+	const metric = Option.getOrUndefined(screen.metric)
+	if (Predicate.isNotUndefined(metric)) return metricDetail(h, metric, screen.range)
+	if (screen.detail.state !== 'empty' && (Option.isSome(screen.route.search.trace) || screen.defaultShown)) {
+		return runPage(h, screen)
+	}
+	// A route's runs under its name and figures: the failed first, then the slowest; a run opens.
+	const route = Option.getOrUndefined(screen.routeDetail)
+	if (Predicate.isNotUndefined(route)) {
+		return {
+			code: true,
+			content: () =>
+				Array.isReadonlyArrayEmpty(route.runs) ? noRuns(h, screen.range) : runsTable(h, route.runs, {screen}),
+			lead: appMark(h, route.row.app),
+			read: READY,
+			subtitle: route.line,
+			title: route.title
+		}
+	}
 	if (detailOpen(screen)) {
-		// A missing trace is a quiet state, not a failure, as the iPhone draws it.
+		// A route or run no longer kept is a quiet state, not a failure, as the iPhone draws it.
 		return {
 			content: () =>
-				Empty(h, {cause: 'Choose another operation from the app timeline.', symbol: 'doc.text', title: NOT_FOUND}),
+				Empty(h, {
+					cause: 'Choose another route on the Overview.',
+					symbol: sectionNamed(SECTIONS, 'overview').symbol,
+					title: NOT_FOUND
+				}),
 			read: READY,
-			title: ''
+			title: NOT_FOUND
 		} satisfies PaneOptions<never>
 	}
-	return {content: Function.constUndefined, read: READY, title: ''}
+	return {content: Function.constUndefined, read: READY, title: screen.title}
 }

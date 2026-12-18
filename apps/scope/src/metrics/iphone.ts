@@ -10,6 +10,7 @@ import type {ColumnOptions} from '@deslop/components/native/split'
 import {listMessage} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
+import {sectionOf} from '@deslop/components/sections'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -17,7 +18,7 @@ import type {MetricDetail, MetricList} from './contract.ts'
 import {chartBars, metricFigures, metricLine, figureText, noSamples, failingName} from './screen.ts'
 import type {ScopeMetric} from './screen.ts'
 
-import {appTitle} from '#activity/shared.ts'
+import {SECTIONS, appTitle} from '#activity/shared.ts'
 
 // The one figure block: each figure once over the chart of the range, and the count they rest on under it.
 function chart(detail: MetricDetail, range: TimeFrame, color: string) {
@@ -127,7 +128,10 @@ export function metricDetail(
 					key: `metric:${metric.app}:${metric.name}`,
 					rows: [
 						detail.count === 0
-							? listMessage<never>(system, {symbol: 'chart.bar', title: noSamples(look.range)})
+							? listMessage<never>(system, {
+									symbol: sectionOf(SECTIONS, 'metrics').symbol,
+									title: noSamples(look.range)
+								})
 							: chart(detail, look.range, palette.ink2),
 						...Array.map(detail.labels, label =>
 							section<never>(

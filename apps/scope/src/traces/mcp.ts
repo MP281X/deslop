@@ -20,7 +20,7 @@ import {Tool, Toolkit} from 'effect/ai'
 
 import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 
-import {SPAN_VIEW, WATERFALL} from './mcp-app.ts'
+import {WATERFALL} from './mcp-app.ts'
 import {landedPage, landedTrace} from './screen.ts'
 import {traceContent} from './web.ts'
 
@@ -48,16 +48,19 @@ const SPAN_LOGS = 50
 const TIMELINE_CAP = 12
 const FAILURE_CAP = 8
 
+// show_trace's input: a trace, and optionally one of its spans to open.
 class TraceInput extends Schema.Class<TraceInput, {readonly brand: unique symbol}>('scope/TraceInput')({
 	id: Schema.annotateEncoded<typeof TraceId>({
 		description: 'The full 32-hex trace id from list_operations, search_traces or search_logs.'
-	})(TraceId)
+	})(TraceId),
+	spanId: Schema.OptionFromOptionalKey(
+		Schema.annotateEncoded<typeof SpanId>({
+			description: 'A spanId from this trace’s timeline, to open that span with its attributes and logs.'
+		})(SpanId)
+	)
 }) {}
 
-// trace_span's input: a span of a trace show_trace drew.
-class SpanInput extends TraceInput.extend<SpanInput>('scope/SpanInput')({spanId: SpanId}) {}
-
-// One bounded span on the trace's timeline: timing offset, duration, failure detail when broken, and its spanId for trace_span.
+// One bounded span on the trace's timeline: timing offset, duration, failure detail when broken, and its spanId to open.
 class TimelineSpan extends Schema.Class<TimelineSpan, {readonly brand: unique symbol}>('scope/TimelineSpan')({
 	app: Schema.OptionFromOptionalKey(AppName),
 	detail: Schema.OptionFromOptionalKey(Schema.String),
@@ -68,17 +71,6 @@ class TimelineSpan extends Schema.Class<TimelineSpan, {readonly brand: unique sy
 	offsetMs: Schema.Finite,
 	spanId: SpanId,
 	traceId: Schema.OptionFromOptionalKey(TraceId)
-}) {}
-
-export class TraceVerdict extends Schema.Class<TraceVerdict, {readonly brand: unique symbol}>('scope/TraceVerdict')({
-	app: Schema.OptionFromOptionalKey(AppName),
-	id: TraceId,
-	ms: Schema.Finite,
-	omitted: Schema.OptionFromOptionalKey(Schema.Int),
-	operation: Schema.OptionFromOptionalKey(Schema.String),
-
-	spans: Schema.Int,
-	timeline: Schema.Array(TimelineSpan)
 }) {}
 
 export class SpanDetail extends Schema.Class<SpanDetail, {readonly brand: unique symbol}>('scope/SpanDetail')({
@@ -94,9 +86,19 @@ export class SpanDetail extends Schema.Class<SpanDetail, {readonly brand: unique
 	traceId: TraceId
 }) {}
 
+export class TraceVerdict extends Schema.Class<TraceVerdict, {readonly brand: unique symbol}>('scope/TraceVerdict')({
+	app: Schema.OptionFromOptionalKey(AppName),
+	id: TraceId,
+	ms: Schema.Finite,
+	omitted: Schema.OptionFromOptionalKey(Schema.Int),
+	operation: Schema.OptionFromOptionalKey(Schema.String),
+	span: Schema.OptionFromOptionalKey(SpanDetail),
+	spans: Schema.Int,
+	timeline: Schema.Array(TimelineSpan)
+}) {}
+
 const showTrace = Tool.make('show_trace', {
-	description:
-		'Trace timeline in ms, prioritizing failed and slow spans. Primary failure includes logs. Use trace_span for attributes or more logs.',
+	description: `Trace timeline in ms, prioritizing failed and slow spans. Primary failure includes logs. Pass a timeline spanId (with that span's traceId as id when present) for its timing, failure text, attributes and first ${SPAN_LOGS} log lines; span.more says search_logs by trace reads further lines.`,
 	failure: TelemetryError,
 	parameters: TraceInput,
 	success: TraceVerdict
@@ -105,22 +107,7 @@ const showTrace = Tool.make('show_trace', {
 	.annotate(Tool.Strict, true)
 	.annotate(Tool.Meta, appView(WATERFALL))
 
-const traceSpan = Tool.make('trace_span', {
-	description: `One span from show_trace. Use its traceId as id when present, otherwise the top-level id. Returns its timing, failure text, attributes and first ${SPAN_LOGS} log lines; more says it has further lines, which search_logs reads by trace.`,
-	failure: TelemetryError,
-	parameters: SpanInput,
-	success: SpanDetail
-})
-	.annotate(Tool.Readonly, true)
-	.annotate(Tool.Strict, true)
-	.annotate(Tool.Meta, appView(SPAN_VIEW))
-
-export const traceAppTools = Toolkit.make(
-	showTrace,
-	traceSpan,
-	resultView(showTrace, WATERFALL),
-	resultView(traceSpan, SPAN_VIEW)
-)
+export const traceAppTools = Toolkit.make(showTrace, resultView(showTrace, WATERFALL))
 
 const chronologicalOrder: Order.Order<TraceSpan> = pipe(
 	Order.mapInput(Duration.Order, (span: TraceSpan) => span.offsetMs),
@@ -212,6 +199,7 @@ export function verdictOf(
 		ms: Duration.toMillis(tree.durationMs),
 		omitted: Option.liftPredicate(plan.omitted, count => count > 0),
 		operation: Option.map(plan.root, span => diagnosticText(span.name)),
+		span: Option.none(),
 		spans: tree.spans.length + tree.omitted,
 		timeline: Array.map(plan.selected, span => {
 			const key = SpanLocator.key(span)
@@ -249,8 +237,8 @@ export const traceAppHandlers = traceAppTools.toLayer(
 				Option.map(row => Tuple.make(SpanLocator.key(span), row.attributes))
 			)
 		})
-		const verdict = Effect.fnUntraced(function* (input: TraceInput) {
-			const read = yield* telemetry.readTimeline(input.id, {slowest: true})
+		const verdict = Effect.fnUntraced(function* (id: TraceId) {
+			const read = yield* telemetry.readTimeline(id, {slowest: true})
 			const logs = yield* Option.match(read.tree.failure, {
 				onNone: () => Effect.succeed(Array.empty<DiagnosticLog>()),
 				onSome: span => Effect.map(logsOf(read.ids, span, FAILURE_LOGS), Struct.get('logs'))
@@ -271,20 +259,16 @@ export const traceAppHandlers = traceAppTools.toLayer(
 			}
 			return verdictOf(read.tree, logs, Record.fromEntries(Array.getSomes(attributeRows)))
 		}, asTelemetryError)
-		const spanDetail = Effect.fnUntraced(function* (input: SpanInput) {
-			const read = yield* telemetry.readTimeline(input.id, {spanId: input.spanId})
-			const found = Array.findFirst(read.tree.spans, span => span.spanId === input.spanId && span.traceId === input.id)
+		const spanDetail = Effect.fnUntraced(function* (id: TraceId, spanId: SpanId) {
+			const read = yield* telemetry.readTimeline(id, {spanId})
+			const found = Array.findFirst(read.tree.spans, span => span.spanId === spanId && span.traceId === id)
 			if (Option.isNone(found)) {
-				return yield* TelemetryError.make({
-					message: `Trace ${input.id} has no span ${input.spanId}; take one from show_trace.`
-				})
+				return yield* TelemetryError.make({message: `Trace ${id} has no span ${spanId}; take one from its timeline.`})
 			}
 			const span = SpanLocator.of(found.value)
 			const kept = yield* telemetry.readAttributes(read.ids, span)
 			if (Option.isNone(kept)) {
-				return yield* TelemetryError.make({
-					message: `Span ${input.spanId} is no longer kept; show_trace the trace again.`
-				})
+				return yield* TelemetryError.make({message: `Span ${spanId} is no longer kept; show_trace the trace again.`})
 			}
 			const page = yield* logsOf(read.ids, span, SPAN_LOGS)
 			const broken = brokenSetOf(read.tree)
@@ -303,8 +287,8 @@ export const traceAppHandlers = traceAppTools.toLayer(
 				ms: Duration.toMillis(found.value.durationMs),
 				name: diagnosticText(found.value.name),
 				offsetMs: Number.max(0, Duration.toMillis(found.value.offsetMs)),
-				spanId: input.spanId,
-				traceId: input.id
+				spanId,
+				traceId: id
 			})
 		}, asTelemetryError)
 		// The first page of a trace's or a span's details, as the page's read lands.
@@ -344,10 +328,18 @@ export const traceAppHandlers = traceAppTools.toLayer(
 			return yield* renderMcp(h => traceContent(h, ready, {page: key => Option.getOrUndefined(Record.get(pages, key))}))
 		}, asTelemetryError)
 		return traceAppTools.of({
-			show_trace: verdict,
-			show_trace_view: input => drawTrace(input.result.id, Option.none()),
-			trace_span: spanDetail,
-			trace_span_view: input => drawTrace(input.result.traceId, Option.some(input.result.spanId))
+			show_trace: input =>
+				Effect.zipWith(
+					verdict(input.id),
+					Effect.forEach(Option.toArray(input.spanId), spanId => spanDetail(input.id, spanId), {concurrency: 1}),
+					(answer, spans) => TraceVerdict.make(Struct.evolve(answer, {span: () => Array.head(spans)})),
+					{concurrent: true}
+				),
+			show_trace_view: input =>
+				Option.match(input.result.span, {
+					onNone: () => drawTrace(input.result.id, Option.none()),
+					onSome: span => drawTrace(span.traceId, Option.some(span.spanId))
+				})
 		})
 	})
 )

@@ -305,6 +305,14 @@ export function failureWords(error: string) {
 	)
 }
 
+// Why a run broke, as a row says it: `TimeoutError in board.fetch`, or the span alone.
+export function causeOf(failure: {readonly error: Option.Option<string>; readonly span: string}) {
+	return Option.match(failure.error, {
+		onNone: () => failure.span,
+		onSome: error => `${failureWords(error)} in ${failure.span}`
+	})
+}
+
 function httpDetailFromUrl(name: string, method: Option.Option<string>, address: string) {
 	return Option.map(Option.fromUndefinedOr(httpUrl(address)), url => {
 		if (name === Option.match(method, {onNone: () => url.pathname, onSome: verb => `${verb} ${url.pathname}`})) {

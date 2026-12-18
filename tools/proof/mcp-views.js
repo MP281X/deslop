@@ -57,17 +57,73 @@ function scopeTraces() {
 		span(failed, hex(8), failedRoot, 'airline.fetch', 2, 1200),
 		span(failed, failing, failedRoot, 'airline.retry', 2, 1100, {status: {code: 2, message: 'Upstream answered 502'}})
 	]
+	const resource = {attributes: [{key: 'service.name', value: {stringValue: 'trips'}}]}
+	const scope = {name: 'mcp-views'}
+	const line = (minutes, level, text, ids = {}) => ({
+		body: {stringValue: text},
+		severityNumber: level === 'ERROR' ? 17 : 9,
+		severityText: level,
+		timeUnixNano: String(minutesAgo(minutes)),
+		...ids
+	})
+	// A counter of requests by method over the last minutes, one method failing.
+	const requests = [
+		['trips.sync', 'error', 3],
+		['trips.sync', 'ok', 9],
+		['flights.list', 'ok', 24]
+	]
 	return {
-		body: {
-			resourceSpans: [
+		body: {resourceSpans: [{resource, scopeSpans: [{scope, spans}]}]},
+		failed,
+		failing,
+		logs: {
+			resourceLogs: [
 				{
-					resource: {attributes: [{key: 'service.name', value: {stringValue: 'trips'}}]},
-					scopeSpans: [{scope: {name: 'mcp-views'}, spans}]
+					resource,
+					scopeLogs: [
+						{
+							logRecords: [
+								line(2, 'ERROR', 'Upstream answered 502 after 1 retry', {spanId: failing, traceId: failed}),
+								line(2, 'INFO', 'Syncing 3 legs', {spanId: failedRoot, traceId: failed}),
+								line(4, 'INFO', 'Flights cache warmed')
+							],
+							scope
+						}
+					]
 				}
 			]
 		},
-		failed,
-		failing
+		metrics: {
+			resourceMetrics: [
+				{
+					resource,
+					scopeMetrics: [
+						{
+							metrics: [
+								{
+									name: 'rpc.requests',
+									sum: {
+										aggregationTemporality: 2,
+										dataPoints: requests.map(([method, outcome, count]) => ({
+											asInt: String(count),
+											attributes: [
+												{key: 'rpc.method', value: {stringValue: method}},
+												{key: 'outcome', value: {stringValue: outcome}}
+											],
+											startTimeUnixNano: String(minutesAgo(30)),
+											timeUnixNano: String(minutesAgo(1))
+										})),
+										isMonotonic: true
+									},
+									unit: '1'
+								}
+							],
+							scope
+						}
+					]
+				}
+			]
+		}
 	}
 }
 
@@ -118,9 +174,12 @@ const VIEWS = [
 	{app: 'gateway', args: {}, tool: 'list_people'},
 	{app: 'deploy', args: {}, tool: 'list_apps'},
 	{app: 'deploy', args: {series: true}, tool: 'read_resource_history'},
+	{app: 'scope', args: {}, tool: 'list_operations'},
 	{app: 'scope', args: {}, tool: 'search_traces'},
 	{app: 'scope', args: seed => ({id: seed.failed}), tool: 'show_trace'},
-	{app: 'scope', args: seed => ({id: seed.failed, spanId: seed.failing}), tool: 'trace_span'},
+	{app: 'scope', args: seed => ({id: seed.failed, spanId: seed.failing}), name: 'show_trace-span', tool: 'show_trace'},
+	{app: 'scope', args: {}, tool: 'search_logs'},
+	{app: 'scope', args: {app: 'trips', name: 'rpc.requests', range: '1h'}, tool: 'query_metric'},
 	{
 		app: 'trips',
 		args: {},
@@ -621,12 +680,18 @@ async function main() {
 		let seed = {}
 		if (servers.has('scope')) {
 			const traces = scopeTraces()
-			const response = await fetch(`http://127.0.0.1:${servers.get('scope').port}/v1/traces`, {
-				body: JSON.stringify(traces.body),
-				headers: {'content-type': 'application/json'},
-				method: 'POST'
-			})
-			if (!response.ok) throw new Error(`Scope refused the traces: ${response.status}`)
+			for (const [path, body] of [
+				['traces', traces.body],
+				['logs', traces.logs],
+				['metrics', traces.metrics]
+			]) {
+				const response = await fetch(`http://127.0.0.1:${servers.get('scope').port}/v1/${path}`, {
+					body: JSON.stringify(body),
+					headers: {'content-type': 'application/json'},
+					method: 'POST'
+				})
+				if (!response.ok) throw new Error(`Scope refused the ${path}: ${response.status}`)
+			}
 			seed = traces
 			// The intake writes in batches.
 			for (let attempt = 0; attempt < 40; attempt++) {

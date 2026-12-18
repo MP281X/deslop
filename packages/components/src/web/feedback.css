@@ -85,6 +85,11 @@
 	padding-inline-start: var(--gutter);
 }
 
+/* The place a list's next page is read from as it comes into view: one pixel, so it is seen without taking a row's room. */
+.ui-next-page {
+	block-size: 1px;
+}
+
 /* Loading: bones in the rows' own places, shown only after 150 ms, so the layout never jumps. */
 .ui-bones {
 	animation: ui-delay 0s 150ms backwards;

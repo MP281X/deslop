@@ -1,4 +1,4 @@
-import {Array, Duration, Function, HashSet, Option, String, pipe} from 'effect'
+import {Array, Duration, Function, HashSet, Number, Option, String, Struct, pipe} from 'effect'
 
 import {LOG_LEVELS, SpanLocator} from './contract.ts'
 import type {AppState, LogLevel, OperationState, TraceSpan} from './contract.ts'
@@ -117,5 +117,32 @@ export function brokenSpans(spans: readonly TraceSpan[]) {
 		Array.map(SpanLocator.key),
 		Array.filter(key => !HashSet.has(parents, key)),
 		HashSet.fromIterable
+	)
+}
+
+// Where a run spent its time: the span whose own time, its length less its children's, is longest, the root left out; none when the run is the root alone.
+export function slowestSpan(spans: readonly TraceSpan[]) {
+	const children = pipe(
+		spans,
+		Array.flatMap(span => Option.toArray(Option.map(span.parent, parent => ({key: SpanLocator.key(parent), span})))),
+		Array.groupBy(Struct.get('key'))
+	)
+	return pipe(
+		spans,
+		Array.filter(span => span.depth > 0),
+		Array.map(span => ({
+			own: Number.max(
+				0,
+				Duration.toMillis(span.durationMs) -
+					Number.sumAll(
+						Array.map(children[SpanLocator.key(span)] ?? [], child => Duration.toMillis(child.span.durationMs))
+					)
+			),
+			span
+		})),
+		Array.reduce(Option.none<{readonly own: number; readonly span: TraceSpan}>(), (slowest, entry) =>
+			Option.exists(slowest, found => found.own >= entry.own) ? slowest : Option.some(entry)
+		),
+		Option.map(Struct.get('span'))
 	)
 }

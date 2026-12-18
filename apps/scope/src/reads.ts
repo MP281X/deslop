@@ -39,7 +39,8 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
-import {Hour, Incident, Incidents} from '#activity/contract.ts'
+import {Hour} from '#activity/contract.ts'
+import type {Section} from '#activity/shared.ts'
 import {MetricDetail, MetricLabel, MetricList, MetricQuery} from '#metrics/contract.ts'
 import type {DiagnosticQuery, SourceLogQuery, TimelineQuery} from '#telemetry/contract.ts'
 import {
@@ -91,9 +92,6 @@ export function keptNotice(read: AsyncResult.AsyncResult<unknown, unknown>, noun
 	return Option.isNone(blockingFailure(read)) ? readProblem(read, noun) : undefined
 }
 
-export type ToolView = typeof ToolView.Type
-export const ToolView = Schema.Literals(['metrics', 'logs'])
-
 export type Action = typeof Action.Type
 // What Scope's toolbar and Back name: Back from a detail. The pages are the section menu's and the sidebar's, never toolbar actions.
 export const Action = Schema.Literal('dismissed')
@@ -107,20 +105,21 @@ export const RouteSpan = pipe(
 	})
 )
 
+// The window every figure, list and search reads: the last hour.
+export const RANGE: TimeFrame = '1h'
+
 const fields = {
-	all: Schema.OptionFromOptionalKey(Schema.Literal('1')),
-	// The incident whose hour the home replays, the list staying where it is.
-	incident: Schema.OptionFromOptionalKey(TraceId),
+	// On the Overview the app open under its row; on Logs and Metrics the one app they list.
+	app: Schema.OptionFromOptionalKey(AppName),
 	metric: Schema.OptionFromOptionalKey(Schema.String),
 	operation: Schema.OptionFromOptionalKey(Schema.String),
-	pane: Schema.OptionFromOptionalKey(Schema.Literals(['Overview', 'Operations', 'Traces', 'Trace', 'Span'])),
-	range: Schema.OptionFromOptionalKey(TimeFrame),
 	side: Schema.OptionFromOptionalKey(Runtime),
+	// The app of the route or metric open.
 	source: Schema.OptionFromOptionalKey(AppName),
 	span: Schema.OptionFromOptionalKey(RouteSpan),
 	trace: Schema.OptionFromOptionalKey(TraceId),
-	// What the list shows besides the operations: the metrics or the log search, whose text stays out of the URL.
-	view: Schema.OptionFromOptionalKey(ToolView)
+	// The section shown, Logs or Metrics; none is the Overview.
+	view: Schema.OptionFromOptionalKey(Schema.Literals(['logs', 'metrics']))
 }
 
 export const ScopeRoute = Route.union({
@@ -131,58 +130,39 @@ export const ScopeRoute = Route.union({
 export type ScopeRoute = typeof ScopeRoute.Type
 export type Search = ScopeRoute['search']
 
-export function rangeOf(search: Search) {
-	return Option.getOrElse(search.range, Function.constant('1h' as const))
+// The section the URL shows.
+export function sectionOf(search: Search): Section {
+	return Option.getOrElse(search.view, Function.constant('overview' as const))
 }
 
-// What the list shows: the URL's view, or the metrics beside a metric a link opened without one.
-export function viewOf(search: Search) {
-	return Option.getOrElse(search.view, () =>
-		Option.isSome(search.metric) ? ('metrics' as const) : ('operations' as const)
-	)
-}
-
-// The URL a choice of view produces: the list pane and the chosen operation are the operations', so another view drops them and opens with nothing beside it.
-export function viewSearch(search: Search, view: ReturnType<typeof viewOf>): Search {
-	if (view === 'operations') return {...search, metric: Option.none(), view: Option.none()}
+// The URL of a section, with nothing open in it and its app dropped.
+export function sectionSearch(section: Section): Search {
 	return {
-		...search,
-		metric: view === 'metrics' ? search.metric : Option.none(),
+		app: Option.none(),
+		metric: Option.none(),
 		operation: Option.none(),
-		pane: Option.none(),
 		side: Option.none(),
+		source: Option.none(),
 		span: Option.none(),
 		trace: Option.none(),
-		view: Option.some(view)
+		view: section === 'overview' ? Option.none() : Option.some(section)
 	}
 }
 
-// Whether the URL shows the All apps timeline overview (at root or explicitly opened on folded screens).
-export function overviewPageOf(search: Search) {
-	if (Option.isSome(search.metric) || Option.isSome(search.operation) || Option.isSome(search.trace)) return false
-	return viewOf(search) === 'operations' && (Option.isNone(search.source) || Option.isSome(search.all))
+// Whether the URL opens something beside or over the section: a route, a metric or a run.
+export function opened(search: Search) {
+	return Option.isSome(search.operation) || Option.isSome(search.metric) || Option.isSome(search.trace)
 }
 
-// Whether the URL opens an app's operations beside the sidebar, as Deploy's Traces link names one.
-export function appPageOf(search: Search) {
-	if (Option.isSome(search.metric) || Option.isSome(search.operation) || Option.isSome(search.trace)) return false
-	return viewOf(search) === 'operations' && Option.isSome(search.source) && Option.isNone(search.all)
+// The app the section narrows to or opens under its row: the URL's own, or the app a link without anything open names, as Deploy's links do.
+export function appOf(search: Search) {
+	return Option.orElse(search.app, () => Option.filter(search.source, () => !opened(search)))
 }
 
-// How deep the URL goes: the root, then All apps overview, an app's runs, logs or metrics, a metric, an operation's traces or a trace, then a span.
+// How deep the URL goes: a section, then a route, a metric or a run, then a run of the route or the span a log was written in.
 export function levelOf(search: Search) {
-	if (Option.isSome(search.span) || (Option.isSome(search.trace) && Option.isSome(search.operation))) return 2
-	if (
-		appPageOf(search) ||
-		(viewOf(search) !== 'operations' && Option.isSome(search.source) && Option.isNone(search.all)) ||
-		Option.isSome(search.metric) ||
-		Option.exists(search.pane, pane => pane !== 'Operations') ||
-		Option.isSome(search.operation) ||
-		Option.isSome(search.trace)
-	) {
-		return 1
-	}
-	return 0
+	if (Option.isSome(search.trace) && (Option.isSome(search.operation) || Option.isSome(search.span))) return 2
+	return opened(search) ? 1 : 0
 }
 
 export type ListOverview = typeof ListOverview.Type
@@ -196,32 +176,6 @@ export const ListOverview = Overview.mapFields(() => ({
 	)
 }))
 
-// The app a plain open lands on: the one whose newest failed trace is newest, else the first tab.
-export function openingApp(overview: ListOverview) {
-	return pipe(
-		Array.flatMap(overview.apps, app =>
-			Array.flatMap(app.operations, operation =>
-				Array.flatMap(operation.traces, trace => {
-					if (Option.isNone(trace.failure)) return []
-					return [{app: app.name, start: trace.start}]
-				})
-			)
-		),
-		Array.match({
-			onEmpty: () => Option.none<{app: AppName; start: DateTime.Utc}>(),
-			onNonEmpty: entries =>
-				Option.some(
-					Array.max(
-						entries,
-						Order.mapInput(DateTime.Order, entry => entry.start)
-					)
-				)
-		}),
-		Option.map(Struct.get('app')),
-		Option.orElse(() => Option.map(Array.head(overview.apps), Struct.get('name')))
-	)
-}
-
 // The order an operation's rows are kept in: failures first, then the newest.
 const recentFirst = pipe(
 	Order.flip(Order.Boolean),
@@ -231,9 +185,8 @@ const recentFirst = pipe(
 
 // What the device keeps for the next launch, all of one range: the operations with a few safe trace rows, the runs, and the metrics and one metric's chart once read. No logs, spans, failure messages or trace labels.
 export class SavedScope extends Schema.Class<SavedScope, {readonly brand: unique symbol}>('scope/SavedScope')({
-	// The last hour and the incidents, without what a failure said.
+	// The last hour, minute by minute.
 	hour: Schema.OptionFromOptionalKey(Hour),
-	incidents: Schema.OptionFromOptionalKey(Incidents),
 	metric: Schema.OptionFromOptionalKey(MetricDetail),
 	metrics: Schema.OptionFromOptionalKey(MetricList),
 	overview: ListOverview,
@@ -243,7 +196,6 @@ export class SavedScope extends Schema.Class<SavedScope, {readonly brand: unique
 	static keep(
 		current: {
 			readonly hour: Option.Option<Hour>
-			readonly incidents: Option.Option<Incidents>
 			readonly metric: Option.Option<MetricDetail>
 			readonly metrics: Option.Option<MetricList>
 			readonly overview: ListOverview
@@ -254,17 +206,6 @@ export class SavedScope extends Schema.Class<SavedScope, {readonly brand: unique
 		const kept = Option.filter(previous, copy => copy.range === current.range)
 		return SavedScope.make({
 			hour: Option.orElse(current.hour, () => Option.flatMap(previous, Struct.get('hour'))),
-			incidents: pipe(
-				current.incidents,
-				Option.map(read =>
-					Incidents.make({
-						incidents: Array.map(read.incidents, incident =>
-							Incident.make(Struct.assign(incident, {error: Option.none()}))
-						)
-					})
-				),
-				Option.orElse(() => Option.flatMap(previous, Struct.get('incidents')))
-			),
 			metric: pipe(
 				current.metric,
 				Option.orElse(() => Option.flatMap(kept, Struct.get('metric'))),
@@ -335,7 +276,6 @@ const makeReads = Effect.fnUntraced(function* () {
 	}) {}
 
 	const hourAtom = liveAtom(shell, Client, 'activity.hour', {first: Option.none()})
-	const incidentsAtom = liveAtom(shell, Client, 'activity.incidents')
 	const overviewAtoms = Atom.family((range: TimeFrame) => liveAtom(shell, Client, 'telemetry.watch', range))
 	// Scope's metrics are watched per range, and one metric's detail per app and name.
 	const metricAtoms = Atom.family((query: MetricQuery) => liveAtom(shell, Client, 'metrics.read', query))
@@ -343,7 +283,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	// Only reads the route watches: the metrics are read only while their view or one metric is open.
 	const saved = yield* deviceView(shell, SavedScope, ScopeRoute, (read, route, previous) => {
 		if (!ScopeRoute.isAnyOf(['Home'])(route)) return Option.none()
-		const range = rangeOf(route.search)
+		const range = RANGE
 		const overview = Option.getOrUndefined(read(overviewAtoms(range)))
 		if (Predicate.isUndefined(overview)) return Option.none()
 		const metric = Option.getOrUndefined(Option.all({app: route.search.source, name: route.search.metric}))
@@ -351,11 +291,10 @@ const makeReads = Effect.fnUntraced(function* () {
 			SavedScope.keep(
 				{
 					hour: read(hourAtom),
-					incidents: read(incidentsAtom),
 					metric: Predicate.isUndefined(metric)
 						? Option.none()
 						: read(metricAtoms(MetricQuery.make({...metric, range}))),
-					metrics: viewOf(route.search) === 'metrics' ? read(metricsAtoms(range)) : Option.none(),
+					metrics: sectionOf(route.search) === 'metrics' ? read(metricsAtoms(range)) : Option.none(),
 					overview,
 					range
 				},
@@ -366,11 +305,8 @@ const makeReads = Effect.fnUntraced(function* () {
 	return {
 		account: shell.account,
 		diagnostic: Atom.family((query: DiagnosticQuery) => liveAtom(shell, Client, 'telemetry.diagnostic', query)),
-		// The last hour, or a past one from its first minute, which no copy holds.
-		hour: Atom.family((first: Option.Option<number>) =>
-			Option.isNone(first) ? saved.read(hourAtom, copy => copy.hour) : liveAtom(shell, Client, 'activity.hour', {first})
-		),
-		incidents: saved.read(incidentsAtom, copy => copy.incidents),
+		// The last hour as it moves on.
+		hour: saved.read(hourAtom, copy => copy.hour),
 		metric: Atom.family((query: MetricQuery) =>
 			saved.read(metricAtoms(query), copy => SavedScope.metricOf(copy, query))
 		),
