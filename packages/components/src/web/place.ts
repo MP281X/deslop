@@ -83,13 +83,19 @@ export function NextPage<M>(h: Html.H<M>, key: string) {
 	return h.div.key(key).class('ui-next-page').attr('aria-hidden', 'true').onMount(NextPageSeen({}))
 }
 
-// Selectors in a comma list use document order, so a heading would beat the action below it.
+// Where focus lands in a pane with no control of its own to return to, the first that shows: its recovery action, the open row's link, then its heading or Back. Selectors in a comma list use document order, so a heading would beat the action below it.
 function fallback(pane: HTMLElement) {
-	return (
-		pane.querySelector<HTMLElement>('[data-recovery] button:enabled') ??
-		pane.querySelector<HTMLElement>('a[aria-current="true"]') ??
-		pane.querySelector<HTMLElement>('header > h1[tabindex], [data-back]')
-	)
+	for (const selector of [
+		'[data-recovery] button:enabled',
+		'a[aria-current="true"]',
+		'header > h1[tabindex], [data-back]'
+	]) {
+		const found = Array.findFirst(Array.fromIterable(pane.querySelectorAll<HTMLElement>(selector)), candidate =>
+			candidate.checkVisibility()
+		)
+		if (Option.isSome(found)) return found
+	}
+	return Option.none<HTMLElement>()
 }
 
 // Both keyed columns stay mounted. Restore only the pane that CSS just revealed.
@@ -143,18 +149,24 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 
 		// Returning to a list or the same pane restores its link. A fold can leave it off screen.
 		function focusPane(pane: HTMLElement) {
-			const prior = pane === state.pane || pane.getAttribute('data-pane') === 'list' ? focused.get(pane) : undefined
-			Option.map(
-				Option.fromNullishOr(prior?.isConnected === true && !prior.matches(DESTRUCTIVE) ? prior : fallback(pane)),
-				focusStop
+			const target = pipe(
+				Option.fromNullishOr(
+					pane === state.pane || pane.getAttribute('data-pane') === 'list' ? focused.get(pane) : undefined
+				),
+				// A control the fold hid, such as the folded detail's Back, gives way to the pane's first one.
+				Option.filter(found => found.isConnected && found.checkVisibility() && !found.matches(DESTRUCTIVE)),
+				Option.orElse(() => fallback(pane))
 			)
+			Option.map(target, focusStop)
+			return Option.isSome(target)
 		}
 		function restore(options: {next?: () => Option.Option<HTMLElement>; removed?: HTMLElement} = {}) {
 			cancelAnimationFrame(state.frame)
 			state.frame = requestAnimationFrame(() => {
 				if (
 					!(node instanceof HTMLElement) ||
-					options.removed?.isConnected === true ||
+					// A control still showing kept its place; one a fold hid is connected yet gone, and its column's neighbour takes focus.
+					(options.removed?.isConnected === true && options.removed.checkVisibility()) ||
 					state.pane === node ||
 					node.ownerDocument.activeElement !== node.ownerDocument.body
 				) {
@@ -163,9 +175,10 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 				// A row's own answer, such as Approve, took its button away: the row standing in its place takes focus.
 				Option.match(options.next?.() ?? Option.none(), {
 					onNone: () => {
-						if (state.pane.checkVisibility()) return focusPane(state.pane)
+						// The pane last used, else the first showing that has somewhere to land.
+						if (state.pane.checkVisibility() && focusPane(state.pane)) return
 						for (const pane of node.querySelectorAll<HTMLElement>(':scope > [data-pane]')) {
-							if (pane.checkVisibility()) return focusPane(pane)
+							if (pane.checkVisibility() && focusPane(pane)) return
 						}
 					},
 					onSome: focusStop
