@@ -6,11 +6,11 @@ import {countFormat, countOf, durationOf, rangeLabel} from '@deslop/components/f
 import {verdictOf} from '@deslop/components/verdict'
 
 import type {ListOverview, Search} from '#reads'
-import {RANGE, ScopeRoute, levelOf, sectionOf} from '#reads'
+import {RANGE, ScopeRoute, levelOf, sectionOf, sectionSearch} from '#reads'
 
 import type {Hour} from '#activity/contract.ts'
 import {STATE_INFO, appFigures, appTitle, figuresLine, overviewAppHistories} from '#activity/shared.ts'
-import type {HistoryBar} from '#activity/shared.ts'
+import type {HistoryBar, Section} from '#activity/shared.ts'
 import {metricSearch} from '#metrics/screen.ts'
 import {SIDES, logSearch, select, traceSearch} from '#operations/screen.ts'
 import type {Model} from '#operations/screen.ts'
@@ -194,7 +194,7 @@ const WORST_FIRST = [
 
 export type AppRow = ReturnType<typeof appRowsOf>[number]
 
-// Every app of the hour by name, so its row never moves: its state word when it needs a look, then its calls, p95 and failures; its routes open under it, the worst first.
+// Every app of the hour by name, so its row never moves: its state word when it needs a look, then its runs, p95 and failures; its routes open under it, the worst first.
 export function appRowsOf(hour: Option.Option<Hour>, routes: readonly RouteRow[]) {
 	const histories = Option.map(hour, overviewAppHistories)
 	const byApp = Array.groupBy(routes, Struct.get('app'))
@@ -209,7 +209,7 @@ export function appRowsOf(hour: Option.Option<Hour>, routes: readonly RouteRow[]
 			// A quiet app says so; one that ran says its figures, its state word first when it needs a look.
 			const line = pipe(
 				figures,
-				Option.filter(found => found.calls > 0),
+				Option.filter(found => found.runs > 0),
 				Option.match({
 					onNone: () => lineOf(Option.none(), status.label),
 					onSome: found =>
@@ -298,6 +298,8 @@ export function routeHeading(row: RouteRow, operation: Operation) {
 // The URLs the web's rows link to: a route's telling run, a route's runs, the trace or span a log was written in, a run of the route open, and a metric.
 export function linksOf(search: Search) {
 	return {
+		app: (app: AppName, section: Section) =>
+			ScopeRoute.print(ScopeRoute.Home({search: {...sectionSearch(section), app: Option.some(app)}})),
 		log: (trace: TraceId, span: Option.Option<SpanId>) =>
 			ScopeRoute.print(ScopeRoute.Home({search: logSearch(search, {span, trace})})),
 		metric: (metric: {readonly app: AppName; readonly name: string}) =>

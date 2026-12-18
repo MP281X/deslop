@@ -31,8 +31,8 @@ function runPage(h: WebHost, screen: ScopeScreen) {
 		content: () => [
 			...traceContent(h, found, {page: screen.disclosures.page, screen}),
 			// Beside the list there is no Back: a route's run ends by leading to the route's other runs.
-			Option.isSome(screen.route.search.operation) &&
-				Block(h, {key: 'runs'}).children(screen.selection.back(Button(h).children('All runs'), 'click'))
+			(Option.isSome(screen.route.search.operation) || screen.defaultShown) &&
+				Block(h, {key: 'runs'}).children(screen.allRuns(Button(h).children('All runs'), 'click'))
 		],
 		controls: found.pages > 1 && [
 			screen

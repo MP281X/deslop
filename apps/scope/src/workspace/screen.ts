@@ -16,7 +16,18 @@ import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {Action, RANGE, ScopeRoute, appOf, keptNotice, paneRead, sectionOf, sectionSearch, type Search} from '#reads'
+import {
+	Action,
+	RANGE,
+	ScopeRoute,
+	appOf,
+	keptNotice,
+	levelOf,
+	paneRead,
+	sectionOf,
+	sectionSearch,
+	type Search
+} from '#reads'
 
 import {subscriptionsOf} from '#activity/screen.ts'
 import {SECTIONS, Section} from '#activity/shared.ts'
@@ -128,6 +139,12 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			})
 			return {
 				activeRow,
+				// The route's other runs, from the end of the run shown.
+				allRuns: p.part((el, event: string) => el.on(event, Message.AllRuns())),
+				// An app's logs or metrics.
+				appSection: p.part((el, event: string, target: {app: AppName; section: Section}) =>
+					el.on(event, Message.AppSection(target))
+				),
 				apps,
 				// The section chosen in the iPhone's section menu, by its id.
 				chooseSection: p.part(chooseToolbar(Section, choice => Message.Section({section: choice.id}))),
@@ -249,6 +266,12 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 		update: {
 			Account: ($, message) => $.evolve({account: message.result, savedSignOut: message.savedSignOut}),
 			Action: $ => back($, {dismissed: true}),
+			// From a run the URL opened, its route's runs are one Back up; from the run shown beside the Overview, they open.
+			AllRuns: $ =>
+				levelOf($.model.route.search) === 2
+					? back($, {dismissed: false})
+					: navigate($, {...shownSearch($.model), span: Option.none(), trace: Option.none()}, 'select'),
+			AppSection: ($, message) => navigate($, {...sectionSearch(message.section), app: Option.some(message.app)}),
 			Back: $ => back($, {dismissed: false}),
 			BesideShown: ($, message) => $.evolve({besideShown: message.visible}),
 			Diagnostic: ($, message) =>

@@ -133,14 +133,14 @@ export const SECTIONS = sections([
 ] as const satisfies readonly SectionOptions<Section>[])
 
 // The three figures an app or operation leads with, in the words both surfaces use.
-export const FIGURE_WORDS = {calls: 'calls', failed: 'failed', p95: 'p95'} as const
+export const FIGURE_WORDS = {failed: 'failed', p95: 'p95', runs: 'runs'} as const
 
 type Minute = {readonly at: number; readonly failures: number; readonly ms: number; readonly runs: number}
 
-// An hour of minutes as figures: the calls, the p95 and the failures, each with its minute series on the hour's 60 slots. The p95 is the 95th percentile of runs from each minute's own p95, weighted by its runs: as close to the hour's as minute summaries allow.
+// An hour of minutes as figures: the runs, the p95 and the failures, each with its minute series on the hour's 60 slots. The p95 is the 95th percentile of runs from each minute's own p95, weighted by its runs: as close to the hour's as minute summaries allow.
 function figuresOf(first: number, minutes: readonly Minute[]) {
 	const shown = Array.filter(minutes, minute => minute.at >= first && minute.at < first + SLOTS)
-	const calls = Number.sumAll(Array.map(shown, Struct.get('runs')))
+	const runs = Number.sumAll(Array.map(shown, Struct.get('runs')))
 	function series(value: (found: readonly Minute[]) => number) {
 		return Array.makeBy(SLOTS, slot =>
 			pipe(
@@ -151,10 +151,8 @@ function figuresOf(first: number, minutes: readonly Minute[]) {
 		)
 	}
 	return {
-		calls,
 		failed: Number.sumAll(Array.map(shown, Struct.get('failures'))),
 		minutes: {
-			calls: series(found => Number.sumAll(Array.map(found, Struct.get('runs')))),
 			failed: series(found => Number.sumAll(Array.map(found, Struct.get('failures')))),
 			// A minute's slowest operation stands for it, as the home's history draws it.
 			p95: series(found => Array.reduce(found, 0, (most, minute) => Number.max(most, minute.ms)))
@@ -167,13 +165,14 @@ function figuresOf(first: number, minutes: readonly Minute[]) {
 				Option.isSome(state.found)
 					? state
 					: {
-							found: Option.liftPredicate(minute.ms, () => state.runs + minute.runs >= calls * 0.95),
+							found: Option.liftPredicate(minute.ms, () => state.runs + minute.runs >= runs * 0.95),
 							runs: state.runs + minute.runs
 						}
 			),
 			Struct.get('found'),
 			Option.map(Duration.millis)
-		)
+		),
+		runs
 	}
 }
 
@@ -206,7 +205,7 @@ export function figuresLine(figures: Figures) {
 		[
 			...Option.toArray(Option.map(figures.p95, p95 => `${FIGURE_WORDS.p95} ${durationOf(p95)}`)),
 			...(figures.failed > 0 ? [`${countFormat.format(figures.failed)} ${FIGURE_WORDS.failed}`] : []),
-			`${countFormat.format(figures.calls)} ${FIGURE_WORDS.calls}`
+			`${countFormat.format(figures.runs)} ${FIGURE_WORDS.runs}`
 		],
 		' · '
 	)

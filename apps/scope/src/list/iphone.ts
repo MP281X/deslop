@@ -19,6 +19,7 @@ import {
 import {listMessage, loadingSection} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
+import {LogoTile} from '@deslop/components/native/tile'
 import {PaneRead, shownItem} from '@deslop/components/panes'
 import {sectionOf} from '@deslop/components/sections'
 import {iphonePalettes} from '@deslop/components/tokens'
@@ -121,16 +122,34 @@ function appRows(screen: ScopeScreen, theme: Theme, app: AppRow) {
 			value: app.figure
 		}),
 		...(expanded
-			? Array.match(app.routes, {
-					onEmpty: () => [
-						fact<never>(system, theme, {
-							color: palette.ink2,
-							id: `${app.id}:none`,
-							name: TRACE_WORDS.noRuns(screen.range)
-						})
-					],
-					onNonEmpty: routes => Array.map(routes, route => routeRow(theme, route, {id: `${app.id}:${route.id}`}))
-				})
+			? [
+					...Array.match(app.routes, {
+						onEmpty: () => [
+							fact<never>(system, theme, {
+								color: palette.ink2,
+								id: `${app.id}:none`,
+								name: TRACE_WORDS.noRuns(screen.range)
+							})
+						],
+						onNonEmpty: routes => Array.map(routes, route => routeRow(theme, route, {id: `${app.id}:${route.id}`}))
+					}),
+					// Then the app's own logs and metrics, the sections narrowed to it.
+					...Array.map(['logs', 'metrics'] as const, id => {
+						const target = sectionOf(SECTIONS, id)
+						return linkRow<never>(
+							system,
+							theme,
+							{
+								id: `${app.id}:${id}`,
+								label: `${target.label} of ${app.name}`,
+								mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: target.symbol}),
+								name: target.label,
+								opens: 'inside'
+							},
+							el => screen.appSection(el, 'buttonPress', {app: app.app, section: id})
+						)
+					})
+				]
 			: [])
 	]
 }

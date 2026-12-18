@@ -9,7 +9,7 @@ import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {bones} from '@deslop/components/web/place'
-import {quantity} from '@deslop/components/web/status'
+import {Mark, quantity} from '@deslop/components/web/status'
 import {
 	Cell,
 	Ends,
@@ -138,20 +138,41 @@ function appRows(h: WebHost, screen: ScopeScreen, app: AppRow) {
 			Cell(h, ROW.figure).children(app.figure)
 		),
 		...(expanded
-			? Array.match(app.routes, {
-					onEmpty: () => [
-						TableRow(h, {key: `${app.id}:none`}).children(
+			? [
+					...Array.match(app.routes, {
+						onEmpty: () => [
+							TableRow(h, {key: `${app.id}:none`}).children(
+								Cell(h, ROW.name, {depth: 1, name: true}).children(
+									RowFoldGap(h),
+									Meta(h, TRACE_WORDS.noRuns(screen.range))
+								),
+								Cell(h, ROW.hour),
+								Cell(h, ROW.figure)
+							)
+						],
+						onNonEmpty: routes =>
+							Array.map(routes, route => pageRoute(h, screen, route, {depth: 1, key: `${app.id}:${route.id}`}))
+					}),
+					// Then the app's own logs and metrics, the sections narrowed to it.
+					...Array.map(['logs', 'metrics'] as const, section =>
+						TableRow(h, {key: `${app.id}:${section}`}).children(
 							Cell(h, ROW.name, {depth: 1, name: true}).children(
 								RowFoldGap(h),
-								Meta(h, TRACE_WORDS.noRuns(screen.range))
+								Mark(h, {symbol: sectionOf(SECTIONS, section).symbol}),
+								RowTarget(
+									h,
+									{
+										href: screen.links.app(app.app, section),
+										open: link => screen.appSection(link, ROW_OPEN, {app: app.app, section})
+									},
+									{label: `${sectionOf(SECTIONS, section).label} of ${app.name}`}
+								).children(Text(h, {text: sectionOf(SECTIONS, section).label}))
 							),
 							Cell(h, ROW.hour),
 							Cell(h, ROW.figure)
 						)
-					],
-					onNonEmpty: routes =>
-						Array.map(routes, route => pageRoute(h, screen, route, {depth: 1, key: `${app.id}:${route.id}`}))
-				})
+					)
+				]
 			: [])
 	]
 }
@@ -284,7 +305,7 @@ export function metricList(h: WebHost, screen: ScopeScreen, filter: BrowserParts
 								).children(Ends(h, failingName(metric.name, {failing: metric.failing}))),
 								Meta(h, metric.line)
 							),
-							Cell(h, METRIC.value).children(Text(h, {text: metric.value, tone: metric.failing ? 'error' : undefined}))
+							Cell(h, METRIC.value).children(Text(h, {text: metric.value}))
 						)
 					),
 					title: appTitle(group[0])
@@ -352,7 +373,7 @@ export function logsView(
 	})
 }
 
-// A route's runs, the failed first, then the slowest: each says when it started, its state word and why or how long ago, and its duration against the longest. On the page a run opens; an MCP view passes the runs alone and draws them read-only.
+// A route's runs, the failed first, newest first, then the rest, slowest first, each group saying its order: each run says when it started, its state word and why or how long ago, and its duration against the longest. On the page a run opens; an MCP view passes the runs alone and draws them read-only, in the order it found them.
 export function runsTable(
 	h: WebHost,
 	runs: readonly ReturnType<typeof runRow>[],
@@ -360,27 +381,54 @@ export function runsTable(
 ) {
 	const longest = Array.reduce(runs, 1, (most, item) => Number.max(most, item.ms))
 	const screen = options.screen
+	function runOf(item: ReturnType<typeof runRow>) {
+		const failed = item.state.tone === 'error'
+		const title = Text(h, {text: item.title})
+		return TableRow(h, {key: item.id, wrap: true}).children(
+			Cell(h, RUN.name, {code: true, name: true}).children(
+				Predicate.isUndefined(screen)
+					? title
+					: RowTarget(
+							h,
+							{href: screen.links.run(item.id), open: link => screen.selection.select(link, ROW_OPEN, item.id)},
+							{current: Option.contains(screen.route.search.trace, item.id), label: item.label}
+						).children(title),
+				Meta(h, item.line)
+			),
+			Cell(h, RUN.duration).children(quantity(h, item.ms / longest, item.figure, failed ? {tone: 'error'} : {}))
+		)
+	}
+	if (Predicate.isUndefined(screen)) {
+		return Table(h, {
+			columns: [RUN.name, RUN.duration],
+			headless: true,
+			key: 'runs',
+			label: 'Runs',
+			rows: Array.map(runs, runOf)
+		})
+	}
+	const failed = Array.filter(runs, item => item.state.tone === 'error')
+	const passed = Array.filter(runs, item => item.state.tone !== 'error')
 	return Table(h, {
 		columns: [RUN.name, RUN.duration],
+		groups: [
+			Array.isReadonlyArrayNonEmpty(failed) &&
+				TableGroup(h, {
+					count: failed.length,
+					key: 'failed',
+					rows: Array.map(failed, runOf),
+					title: 'Failed · newest first'
+				}),
+			Array.isReadonlyArrayNonEmpty(passed) &&
+				TableGroup(h, {
+					count: passed.length,
+					key: 'passed',
+					rows: Array.map(passed, runOf),
+					title: 'Passed · slowest first'
+				})
+		],
 		headless: true,
 		key: 'runs',
-		label: 'Runs',
-		rows: Array.map(runs, item => {
-			const failed = item.state.tone === 'error'
-			const title = Text(h, {text: item.title})
-			return TableRow(h, {key: item.id, wrap: true}).children(
-				Cell(h, RUN.name, {code: true, name: true}).children(
-					Predicate.isUndefined(screen)
-						? title
-						: RowTarget(
-								h,
-								{href: screen.links.run(item.id), open: link => screen.selection.select(link, ROW_OPEN, item.id)},
-								{current: Option.contains(screen.route.search.trace, item.id), label: item.label}
-							).children(title),
-					Meta(h, item.line)
-				),
-				Cell(h, RUN.duration).children(quantity(h, item.ms / longest, item.figure, failed ? {tone: 'error'} : {}))
-			)
-		})
+		label: 'Runs'
 	})
 }
