@@ -114,6 +114,35 @@ final class ReadingPosition {
     return (index, (visible - frame.minY) / frame.height)
   }
 
+  // A list's bar collapsed or grew back: a detail waiting to be pushed over it
+  // reads `barCollapsed` again.
+  static let barChanged = Notification.Name("DeslopBarCollapsed")
+  private static var collapsed = false
+  private static func noteBar() {
+    let now = barCollapsed(below: collapsedBar)
+    guard now != collapsed else { return }
+    collapsed = now
+    NotificationCenter.default.post(name: barChanged, object: nil)
+  }
+  // Taller than an inline bar, shorter than one showing its large title.
+  static let collapsedBar: CGFloat = 70
+
+  // Whether a list on screen sits under a bar collapsed below `height`, as a
+  // scrolled list's is, so a column about to be pushed over it knows before
+  // its own list exists.
+  static func barCollapsed(below height: CGFloat) -> Bool {
+    live.allObjects.contains { position in
+      guard let list = position.list, list.window != nil else { return false }
+      var responder: UIResponder? = list
+      while let current = responder, !(current is UIViewController) {
+        responder = current.next
+      }
+      guard let bar = (responder as? UIViewController)?.navigationController?.navigationBar,
+        bar.window != nil, !bar.isHidden else { return false }
+      return bar.frame.height < height
+    }
+  }
+
   func attach(_ scroll: UIScrollView?) {
     guard let view = scroll as? UICollectionView, view !== list else { return }
     list = view
@@ -123,6 +152,7 @@ final class ReadingPosition {
     // rebuilt moves its offset without being read there.
     observation = view.observe(\.contentOffset) { [weak self] list, _ in
       MainActor.assumeIsolated {
+        Self.noteBar()
         guard list.isTracking || list.isDecelerating else { return }
         self?.read = Self.place(of: list)
       }
@@ -164,6 +194,8 @@ extension EnvironmentValues {
   @Entry var readingPosition: ReadingPosition? = nil
   // Both columns show side by side.
   @Entry var paneBeside = false
+  // Folded, this column is pushed over the list: the detail of a split.
+  @Entry var paneCovers = false
   // The list beside the detail: a sidebar, whose rows have no lines between them and whose selection is its fill.
   @Entry var paneSidebar = false
   // The selection tags of the rows the list selects.
@@ -476,6 +508,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
       AnyView(view)
         .environment(\.readingPosition, position)
         .environment(\.paneBeside, width == .regular)
+        .environment(\.paneCovers, index == 1 && width != .regular && !props.single && !props.compactDetail)
         .environment(\.paneSidebar, index == 0 && width == .regular && !props.single)
         // The list beside the detail is narrower than the folded screen.
         .environment(\.paneNarrow, index == 0 && width == .regular && !(bent && portrait))

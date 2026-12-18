@@ -58,6 +58,7 @@ struct PaneColumnView: ExpoSwiftUI.View {
   @StateObject private var hold = TitleHold()
   @Environment(\.readingPosition) private var position
   @Environment(\.paneBeside) private var beside
+  @Environment(\.paneCovers) private var covers
 
   init(props: PaneColumnProps) {
     self.props = props
@@ -101,18 +102,17 @@ struct PaneColumnView: ExpoSwiftUI.View {
       let view: any View = child.childView
       AnyView(view)
     }
-    .safeAreaInset(edge: .top, spacing: 0) {
+    // A switch between the column's views, such as an app's Runs · Logs · Metrics, stays under the title as the rows scroll beneath it, behind the system's scroll edge.
+    .safeAreaBar(edge: .top, spacing: 0) {
       ForEach(items.filter { $0.view.props.placement == .range }) { item in
         item.view
           .padding(.horizontal, 16)
           .padding(.vertical, 6)
-          // Keep the picker opaque over scrolling rows without tinting the title or Duo's status rail.
-          .background(Color(uiColor: .systemGroupedBackground), ignoresSafeAreaEdges: .top)
       }
     }
     .toolbar {
       // A large title never collapses into a centred one: scrolled, or held collapsed across a fold, the bar keeps only its actions.
-      if props.large {
+      if props.large && !hold.bare {
         ToolbarItem(placement: .principal) {
           Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
         }
@@ -147,7 +147,7 @@ struct PaneColumnView: ExpoSwiftUI.View {
   }
 
   private var displayedLarge: Bool {
-    hold.large(props.large, position: position)
+    hold.large(props.large, position: position, covers: covers)
   }
 
   private var content: [any ExpoSwiftUI.AnyChild] {
@@ -174,8 +174,81 @@ private final class TitleHold: ObservableObject {
   weak var list: UIScrollView? {
     didSet {
       if list !== oldValue {
+        width = list?.bounds.width ?? 0
         observe()
+        watchPage()
         pin()
+        holdPage()
+      }
+    }
+  }
+  private var width: CGFloat = 0
+  // A page held at its top under its whole title until the reader takes it, recovering the title a few times at most.
+  private var pageHeld = false
+  private var pageSized = false
+  private var pageRecoveries = 0
+  private var pagePull = PagePull.none
+  private var settleQueued = false
+  private var pageObservation: NSKeyValueObservation?
+  private var marks: NSObjectProtocol?
+
+  private enum PagePull {
+    case none, pending, done
+  }
+
+  deinit {
+    if let marks { NotificationCenter.default.removeObserver(marks) }
+    if let bars { NotificationCenter.default.removeObserver(bars) }
+  }
+
+  // Popped off screen: the next push tries its large title afresh, and the
+  // list it uncovers is read now, whatever its bar did meanwhile.
+  func left() {
+    if bare {
+      bare = false
+      objectWillChange.send()
+    }
+    cover()
+  }
+
+  private func cover() {
+    guard covers else { return }
+    let next: Bool
+    if let list, list.window != nil {
+      // Mid-push the title keeps what it arrived with, and grows in once landed.
+      if let coordinator = Self.navigation(of: list)?.transitionCoordinator {
+        guard !coverLanding else { return }
+        coverLanding = true
+        let queued = coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+          self?.coverLanding = false
+          self?.cover()
+        }
+        if queued { return }
+        coverLanding = false
+      }
+      next = false
+    } else {
+      next = ReadingPosition.barCollapsed(below: Self.collapsedBar)
+    }
+    guard next != covered else { return }
+    covered = next
+    // Waiting for the next push, the large title is tried afresh.
+    if next { bare = false }
+    // Landed at its top: the large title grows in over it, as after a hold
+    // lets go. A detail come back to a place the reader left keeps it.
+    if !next, list.map(Self.scrolled) != true { released = true }
+    objectWillChange.send()
+  }
+
+  init() {
+    bars = NotificationCenter.default.addObserver(forName: ReadingPosition.barChanged, object: nil, queue: .main) {
+      [weak self] _ in
+      MainActor.assumeIsolated { self?.cover() }
+    }
+    marks = NotificationCenter.default.addObserver(forName: PageTop.changed, object: nil, queue: .main) {
+      [weak self] note in
+      MainActor.assumeIsolated {
+        if let self, let page = note.object as? UIScrollView, page === self.list { self.settleSoon() }
       }
     }
   }
@@ -186,9 +259,39 @@ private final class TitleHold: ObservableObject {
   weak var position: ReadingPosition?
   private var seen = false
   private(set) var held = false
+  // Folded, the detail is pushed over the list. While it waits off screen
+  // over a list whose bar collapsed, its title is inline: a large title
+  // pushed over a collapsed bar stalls the system's push halfway. Once it
+  // has landed on screen, its title grows in.
+  private var covers = false
+  private var covered = false
+  // The placeholder that keeps a collapsed title from centring is left out,
+  // so the system's compact title shows.
+  private(set) var bare = false
+  private var bars: NSObjectProtocol?
+  // A push the cover and the hold each wait on to land.
+  private var coverLanding = false
+  private var releaseLanding = false
   private var observation: NSKeyValueObservation?
 
-  func large(_ large: Bool, position: ReadingPosition?) -> Bool {
+  func large(_ large: Bool, position: ReadingPosition?, covers: Bool) -> Bool {
+    if covers != self.covers {
+      self.covers = covers
+      if covers {
+        // A detail that starts covering after the list's bar collapsed reads
+        // it now, before a push in the same turn starts.
+        if list?.window == nil { covered = ReadingPosition.barCollapsed(below: Self.collapsedBar) }
+        DispatchQueue.main.async { [weak self] in self?.cover() }
+      } else {
+        // Unfolded beside the list, nothing covers the detail, and its
+        // collapsed title keeps its placeholder again.
+        covered = false
+        if bare {
+          bare = false
+          DispatchQueue.main.async { [weak self] in self?.objectWillChange.send() }
+        }
+      }
+    }
     if self.position !== position {
       self.position = position
       position?.settled = { [weak self] in
@@ -202,10 +305,13 @@ private final class TitleHold: ObservableObject {
       held = large && (position?.placed == true || list.map(Self.scrolled) == true)
       observe()
     }
-    let showing = large && !held
+    let showing = large && !held && !covered
     if showing != shown {
       shown = showing
-      if showing { pin() }
+      if showing {
+        pin()
+        holdPage()
+      }
     }
     return showing
   }
@@ -214,18 +320,23 @@ private final class TitleHold: ObservableObject {
   // its title turns large, which reads as scrolled and leaves the title
   // collapsed. For a moment after it opens or its title turns large, a list
   // with no place to restore that the reader has not touched is kept at its
-  // top, under the whole title, once the bar has grown into it.
+  // top, under the whole title, once the bar has grown into it. A page
+  // restores its own place, so it is held by `settlePage` instead.
   private func pin() {
     pinning?.cancel()
+    // A title not yet showing keeps its release for when it shows.
+    guard shown else { return }
     let atTop = released
     released = false
     pinning = Task { @MainActor [weak self] in
       var sized = false
       var pulled = false
+      var pulling = 0
       for _ in 0..<60 {
         try? await Task.sleep(for: .milliseconds(16))
-        guard !Task.isCancelled, let self, self.shown, atTop || self.position?.placed != true else { return }
-        guard let list = self.list as? UICollectionView else { continue }
+        guard !Task.isCancelled, let self, self.shown else { return }
+        guard let list = self.list else { continue }
+        if !(list is UICollectionView) || !atTop && self.position?.placed == true { return }
         if list.isTracking || list.isDecelerating { return }
         // A bar laid out inline before its title turned large can stay
         // collapsed over a list at its top; sizing it lets the large title in,
@@ -239,11 +350,27 @@ private final class TitleHold: ObservableObject {
           } else if !pulled {
             pulled = true
             list.setContentOffset(
-              CGPoint(x: list.contentOffset.x, y: -list.adjustedContentInset.top - 60), animated: false)
+              CGPoint(x: list.contentOffset.x, y: -list.adjustedContentInset.top - 120), animated: false)
             continue
           }
         }
         let top = -list.adjustedContentInset.top
+        let collapsed = Self.bar(of: list).map { $0.frame.height < Self.collapsedBar } ?? false
+        if pulled, collapsed {
+          // The bar grows into its large title while the pull lasts: hold it
+          // until the title is in, or a moment at most, then back to the top.
+          if pulling < 12 {
+            pulling += 1
+            continue
+          }
+          // A folded detail landed under a bar that would not grow, whether
+          // or not the list took the pull: the system's compact title names
+          // it rather than none.
+          if self.covers, !self.bare {
+            self.bare = true
+            self.objectWillChange.send()
+          }
+        }
         if pulled, list.contentOffset.y < top - 1 {
           list.setContentOffset(CGPoint(x: list.contentOffset.x, y: top), animated: false)
         } else if list.contentOffset.y > top + 1, list.contentOffset.y < top + 120 {
@@ -251,6 +378,101 @@ private final class TitleHold: ObservableObject {
         }
       }
     }
+  }
+
+  // The column laid out. A fold moves a page to the other panel without
+  // remounting it, and the system lays it out again under a collapsed bar, so
+  // a new width holds the page afresh.
+  func laidOut() {
+    guard let list else { return }
+    if list is UICollectionView {
+      cover()
+      return
+    }
+    if list.bounds.width != width {
+      width = list.bounds.width
+      holdPage()
+    } else {
+      settleSoon()
+    }
+  }
+
+  // A page standing at its first line opens under its whole large title. The
+  // hold settles on the page's own events — it laid out, it scrolled, it
+  // marked its place — rather than for a while, so a page that marks its place
+  // late is held then. It lets go when the reader takes the page, and never
+  // acts while the page's place is a later line: a restore is never undone.
+  // A title the system collapses again after it came in is recovered again,
+  // a few times at most, so the hold never fights the system.
+  private func holdPage() {
+    guard let list, !(list is UICollectionView) else { return }
+    pageHeld = true
+    pageSized = false
+    pagePull = .none
+    pageRecoveries = 0
+    settleSoon()
+  }
+
+  private func watchPage() {
+    pageHeld = false
+    guard let list, !(list is UICollectionView) else {
+      pageObservation = nil
+      return
+    }
+    pageObservation = list.observe(\.contentOffset) { [weak self] _, _ in
+      MainActor.assumeIsolated { self?.settleSoon() }
+    }
+  }
+
+  // Once per turn of the main loop, after the change that asked has laid out.
+  private func settleSoon() {
+    guard pageHeld, !settleQueued else { return }
+    settleQueued = true
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      self.settleQueued = false
+      self.settlePage()
+    }
+  }
+
+  private func settlePage() {
+    guard pageHeld, shown, let list, PageTop.opensAtTop(list), let bar = Self.bar(of: list) else { return }
+    if list.isTracking || list.isDecelerating {
+      pageHeld = false
+      return
+    }
+    let top = -list.adjustedContentInset.top
+    // The pull let the large title in: back to the top under it.
+    if pagePull == .pending {
+      pagePull = .done
+      if list.contentOffset.y < top - 1 {
+        list.setContentOffset(CGPoint(x: list.contentOffset.x, y: top), animated: false)
+      }
+      return
+    }
+    guard list.contentOffset.y <= top + 1 else { return }
+    if bar.frame.height >= Self.collapsedBar {
+      // The title is in: ready to recover it once more, should the system collapse it again.
+      if pageSized {
+        pageSized = false
+        pagePull = .none
+        pageRecoveries += 1
+      }
+      return
+    }
+    guard pageRecoveries < Self.recoveries else { return }
+    // A bar laid out inline before its title turned large can stay collapsed
+    // over a page at its top; sizing it lets the large title in, and failing
+    // that, a pull past the top, as the reader's pull does.
+    if !pageSized {
+      pageSized = true
+      bar.sizeToFit()
+      list.layoutIfNeeded()
+      if bar.frame.height >= Self.collapsedBar { return settleSoon() }
+    }
+    guard pagePull == .none else { return }
+    pagePull = .pending
+    list.setContentOffset(CGPoint(x: list.contentOffset.x, y: top - 60), animated: false)
   }
 
   private func observe() {
@@ -268,22 +490,39 @@ private final class TitleHold: ObservableObject {
   }
 
   private func release(_ list: UIScrollView) {
-    guard held, list === self.list, position?.resuming != true, !Self.scrolled(list) else { return }
+    guard held, list === self.list, list.window != nil, position?.resuming != true, !Self.scrolled(list) else { return }
+    // A column still being pushed lets its title go once it has landed.
+    if let coordinator = Self.navigation(of: list)?.transitionCoordinator {
+      guard !releaseLanding else { return }
+      releaseLanding = true
+      let queued = coordinator.animate(alongsideTransition: nil) { [weak self, weak list] _ in
+        self?.releaseLanding = false
+        if let list { self?.release(list) }
+      }
+      if queued { return }
+      releaseLanding = false
+    }
     held = false
     released = true
     observation = nil
     objectWillChange.send()
   }
 
-  // Taller than an inline bar, shorter than one showing its large title.
-  private static let collapsedBar: CGFloat = 70
+  // How often a page's title is recovered before the hold leaves the bar to the system.
+  private static let recoveries = 3
+
+  private static let collapsedBar = ReadingPosition.collapsedBar
 
   private static func bar(of list: UIScrollView) -> UINavigationBar? {
+    navigation(of: list)?.navigationBar
+  }
+
+  private static func navigation(of list: UIScrollView) -> UINavigationController? {
     var responder: UIResponder? = list
     while let current = responder, !(current is UIViewController) {
       responder = current.next
     }
-    return (responder as? UIViewController)?.navigationController?.navigationBar
+    return (responder as? UIViewController)?.navigationController
   }
 
   private static func scrolled(_ list: UIScrollView) -> Bool {
@@ -300,11 +539,19 @@ private struct ListFinder: UIViewRepresentable {
     weak var hold: TitleHold?
     weak var position: ReadingPosition?
 
+    // A folded detail popped off screen tries its large title afresh on the next push.
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      // After the update that removed it.
+      if window == nil { DispatchQueue.main.async { [weak hold] in hold?.left() } }
+    }
+
     override func layoutSubviews() {
       super.layoutSubviews()
       let list = columnScrollView
       position?.attach(list)
       hold?.list = list
+      hold?.laidOut()
     }
   }
 

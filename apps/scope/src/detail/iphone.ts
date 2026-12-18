@@ -3,7 +3,7 @@ import {Array, Duration, Number, Function, Option, Predicate, String, pipe} from
 import {AsyncResult} from 'effect/reactivity'
 
 import {NOT_FOUND, countFormat, durationOf} from '@deslop/components/format'
-import {iconModifiers} from '@deslop/components/native/commands'
+import {iconModifiers, titledLabel} from '@deslop/components/native/commands'
 import {MirrorChart, historyTicks} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {MONO_LINE, fact, linkRow, list, meter, row, rowAction, section} from '@deslop/components/native/pane'
@@ -15,7 +15,7 @@ import {READY} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {ScopeScreen} from '#app'
-import {appPageOf} from '#reads'
+import {appPageOf, viewOf} from '#reads'
 
 import {SLOTS, type Hour} from '#activity/contract.ts'
 import {appTile} from '#activity/iphone.ts'
@@ -32,8 +32,9 @@ import {
 	ALL_APPS
 } from '#activity/shared.ts'
 import {operationLine} from '#directory/screen.ts'
-import {logRow} from '#list/iphone.ts'
-import {parentSearch} from '#operations/screen.ts'
+import {logResults, logRow, metricResults} from '#list/iphone.ts'
+import {directorySource, parentSearch} from '#operations/screen.ts'
+import {MODE_LABELS, MODES, type BrowserParts} from '#search/screen.ts'
 import {DiagnosticRead, SpanLocator, type TraceSpan} from '#telemetry/contract.ts'
 import {logRows, spanDetail, spanFailureText} from '#telemetry/screen.ts'
 import {spanRows} from '#traces/iphone.ts'
@@ -405,14 +406,23 @@ function timeline(screen: ScopeScreen, theme: Theme) {
 	})
 }
 
-export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> {
-	if (screen.overviewActive || Predicate.isNotUndefined(screen.appPage)) {
+// A trace or metric opened from an app's logs or metrics goes back to them by name, in the column's place, as the web's Back link does.
+export function viewBack(screen: ScopeScreen) {
+	const back = parentSearch(screen.route.search, {dismissed: false})
+	const view = viewOf(back)
+	if (view === 'operations' || Option.isNone(directorySource(back))) return undefined
+	return {label: MODE_LABELS[view], press: screen.selection.back}
+}
+
+// The All apps overview, else what was opened: a trace, an operation's runs, or nothing yet.
+function openedDetail(screen: ScopeScreen, theme: Theme) {
+	if (screen.overviewActive) {
 		return {
 			content: () => timeline(screen, theme),
-			place: screen.appPage ?? 'overview',
+			place: 'overview',
 			read: screen.hour.read,
 			subtitle: screen.hour.title,
-			title: Predicate.isUndefined(screen.appPage) ? ALL_APPS : appTitle(screen.appPage)
+			title: ALL_APPS
 		}
 	}
 	const heading = Option.getOrUndefined(screen.operationHeading)
@@ -423,14 +433,14 @@ export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> 
 		screen.selection.back(
 			system
 				.Button<never>()
-				.prop('label', 'Runs')
-				.prop('systemImage', 'list.bullet')
-				.prop('modifiers', [...iconModifiers('Runs'), neutralTint]),
+				.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: 'Runs'}), neutralTint])
+				.children(titledLabel<never>(system, 'Runs', Option.some('list.bullet'))),
 			'buttonPress'
 		)
 	if (found.state === 'ready') {
 		return {
 			accessory,
+			back: viewBack(screen),
 			content: () => waterfall(screen, theme, found),
 			place: `${found.traceId}:${found.page}`,
 			read: screen.detailRead,
@@ -442,9 +452,52 @@ export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> 
 	if (found.state === 'empty') return emptyDetail(screen)
 	return {
 		accessory,
+		back: viewBack(screen),
 		content: Function.constUndefined,
 		place: Option.getOrUndefined(screen.route.search.trace),
 		read: screen.detailRead,
 		title: screen.tracePage ? 'Trace' : (heading?.name ?? '')
 	}
+}
+
+// An app's views, opened from the home: its runs over the hour under the calls · p95 · failed strip, its logs as its search finds them, or its metrics, one tap apart in the switch under its title. Anything opened from them, a trace or a metric, takes the column instead.
+export function detail(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
+	const shown =
+		Option.isNone(screen.route.search.trace) &&
+		Option.isNone(screen.route.search.metric) &&
+		filter.mode !== 'operations'
+	return pipe(
+		directorySource(screen.route.search),
+		Option.filter(() => Predicate.isNotUndefined(screen.appPage) || shown),
+		Option.match({
+			onNone: () => openedDetail(screen, theme),
+			onSome: app =>
+				({
+					...{
+						logs: {
+							content: () => list<never>(system, {key: `logs:${app}`, rows: logResults(screen, theme, filter)}),
+							notice: filter.notice,
+							read: READY
+						},
+						metrics: {
+							content: () =>
+								list<never>(system, {
+									key: `metrics:${app}`,
+									rows: metricResults(screen, theme, filter),
+									selection: {id: Option.none(), select: screen.chosen}
+								}),
+							read: screen.metricsRead
+						},
+						operations: {content: () => timeline(screen, theme), read: screen.hour.read, subtitle: screen.hour.title}
+					}[filter.mode],
+					place: `${filter.mode}:${app}`,
+					title: appTitle(app),
+					views: {
+						choose: filter.choosePage,
+						items: Array.map(MODES, mode => ({id: mode.id, label: mode.label, symbol: mode.symbol})),
+						selected: filter.mode
+					}
+				}) satisfies ColumnOptions<never>
+		})
+	)
 }

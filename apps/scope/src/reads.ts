@@ -169,11 +169,12 @@ export function appPageOf(search: Search) {
 	return viewOf(search) === 'operations' && Option.isSome(search.source) && Option.isNone(search.all)
 }
 
-// How deep the URL goes: the root, then All apps overview, an app's operations, a metric, an operation's traces or a trace, then a span.
+// How deep the URL goes: the root, then All apps overview, an app's runs, logs or metrics, a metric, an operation's traces or a trace, then a span.
 export function levelOf(search: Search) {
 	if (Option.isSome(search.span) || (Option.isSome(search.trace) && Option.isSome(search.operation))) return 2
 	if (
 		appPageOf(search) ||
+		(viewOf(search) !== 'operations' && Option.isSome(search.source) && Option.isNone(search.all)) ||
 		Option.isSome(search.metric) ||
 		Option.exists(search.pane, pane => pane !== 'Operations') ||
 		Option.isSome(search.operation) ||

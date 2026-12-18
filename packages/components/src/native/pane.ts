@@ -136,7 +136,19 @@ export function statusChip<M>(ui: SwiftUI, scheme: Scheme, state: ChipState, lab
 		)
 }
 
-// A tag that opens its page, as the web's tag link: its name in mono on a quiet fill, the whole chip a plain button, sized to its word so several sit in a row.
+// Views side by side that wrap onto as many lines as the width needs, such as a save's tags: none is cut short or scrolled sideways.
+type FlowStackEncoded = {readonly lineSpacing: number; readonly spacing: number}
+const flowStack = packageView<FlowStackEncoded>('FlowStackView', {})
+
+// Chips that wrap onto more lines rather than run past the edge, with the web's 6 pt gap between them both ways.
+export function chipFlow<M>(chips: readonly Leaf<M>[]) {
+	return flowStack<M>()
+		.prop('spacing', 6)
+		.prop('lineSpacing', 6)
+		.children(...chips)
+}
+
+// A tag that opens its page, as the web's tag link: its name in mono on a quiet fill, the whole chip a plain button, sized to its word so several share a line in `chipFlow`; a tag longer than the line ends in an ellipsis.
 export function tagChip<M>(
 	ui: SwiftUI,
 	scheme: Scheme,
@@ -148,7 +160,6 @@ export function tagChip<M>(
 			.Button<M>()
 			.prop('modifiers', [
 				Modifier.cases.buttonStyle.make({style: 'plain'}),
-				Modifier.cases.fixedSize.make({horizontal: true}),
 				Modifier.cases.accessibilityLabel.make({label: options.spoken})
 			])
 			.children(

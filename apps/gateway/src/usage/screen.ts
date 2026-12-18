@@ -4,6 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {APP_NAMES, APP_TITLES} from '@deslop/components/apps'
 import {compactCountFormat, figureText, noneWithin, rangeLabel, usdFigure} from '@deslop/components/format'
+import {aiModelName} from '@deslop/runtime/shared/ai'
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {GatewayReadFailure, REQUEST_WINDOW, readValue} from '#reads'
@@ -106,12 +107,16 @@ export function appTitle(app: string) {
 	return pipe(String.split(app, '-'), Array.map(String.capitalize), Array.join(' '))
 }
 
-// The window's spend and tokens: every call's, then each app's and each model's.
+// The window's spend and tokens: every call's, then each app's and each model's, a model by its name, so ids of one model, such as a dated snapshot, share its line.
 export function usageOf(window: AiUsageWindow) {
 	return {
 		apps: linesBy(window.report.series, Struct.get('app'), appTitle),
 		empty: Array.isReadonlyArrayEmpty(window.report.series),
-		models: linesBy(window.report.series, Struct.get('model'), Function.identity),
+		models: linesBy(
+			window.report.series,
+			bucket => pipe(bucket.model, Option.map(aiModelName), Option.filter(String.isNonEmpty)),
+			Function.identity
+		),
 		total: lineOf('total', USAGE_WORDS.total, useOf(window.report.series))
 	}
 }

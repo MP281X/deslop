@@ -40,7 +40,7 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 			onNone: () => {
 				const read = paneRead(screen)
 				const stale = staleLine(screen)
-				return h.view.style(frame(theme.scheme)).children(
+				return h.view.style(frame(theme)).children(
 					splitPane<never>(h, system, {
 						detail: Shown.match(shownDetail(screen, read), {
 							Item: found => ({

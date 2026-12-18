@@ -11,6 +11,7 @@ import {checkManifests} from '#manifests.ts'
 
 import {BLUE_MESSAGE, blueColour} from '#lib/blue.ts'
 import {stylesheetFindings} from '#lib/design-scale.ts'
+import {swiftSymbolOnly} from '#lib/system-controls.ts'
 
 // The design system's sheets, and its one token sheet, where every colour is declared.
 const SYSTEM_DIR = 'packages/components/src/web/'
@@ -172,7 +173,7 @@ function strayStylesheet(file: string, system: readonly string[]) {
 	return `${file}: a stylesheet outside the system restyles the primitives. Compose them from @deslop/components/web, and add a missing one to the system there.`
 }
 
-// Every stylesheet's sizes, weights, radii, spacing and colours sit on the design scale and the tokens, and no app has its own; a stylesheet a module writes is checked by the design-scale rule. No stylesheet or Swift source is blue.
+// Every stylesheet's sizes, weights, radii, spacing and colours sit on the design scale and the tokens, and no app has its own; a stylesheet a module writes is checked by the design-scale rule. No stylesheet or Swift source is blue, and no Swift control draws an action's symbol alone.
 const checkStyles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const system = [
@@ -184,21 +185,26 @@ const checkStyles = Effect.gen(function* () {
 			found => Option.toArray(Option.fromUndefinedOr(found.groups?.['name']))
 		)
 	]
-	// The token sheet and every Swift source write colours too, and none of them is blue.
+	// The token sheet and every Swift source write colours too, and none of them is blue; no Swift control draws an action's symbol alone.
 	const blue = yield* pipe(
 		[TOKENS, ...(yield* workspaceFiles('apps/**/*.swift', 'packages/*/ios/**/*.swift', 'tools/create/**/*.swift'))],
 		Effect.forEach(
 			Effect.fnUntraced(function* (file) {
 				if (!(yield* fs.exists(file))) return []
-				return pipe(
-					yield* fs.readFileString(file),
-					String.split('\n'),
-					Array.flatMap((line, index) =>
-						Option.isSome(String.match(String.trim(line), /^(?:\/\/|\/\*|\*)/u)) || Option.isNone(blueColour(line))
-							? []
-							: [`${file}:${Number.increment(index)}: ${BLUE_MESSAGE}`]
-					)
-				)
+				const text = yield* fs.readFileString(file)
+				return [
+					...pipe(
+						text,
+						String.split('\n'),
+						Array.flatMap((line, index) =>
+							Option.isSome(String.match(String.trim(line), /^(?:\/\/|\/\*|\*)/u)) || Option.isNone(blueColour(line))
+								? []
+								: [`${file}:${Number.increment(index)}: ${BLUE_MESSAGE}`]
+						)
+					),
+					// A Swift control shows its word beside its symbol, as `action-symbol` asks of the TypeScript ones.
+					...(String.endsWith(file, '.swift') ? swiftSymbolOnly(file, text) : [])
+				]
 			}),
 			{concurrency: 1}
 		),

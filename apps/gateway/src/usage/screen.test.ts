@@ -55,8 +55,8 @@ describe('usage', () => {
 		assert.deepStrictEqual(
 			Array.map(usage.models, line => [line.name, line.spend]),
 			[
-				['claude-sonnet-5-5', '$2.00'],
-				['claude-haiku-5-5', '$0.25']
+				['Claude Sonnet 5.5', '$2.00'],
+				['Claude Haiku 5.5', '$0.25']
 			]
 		)
 	})
@@ -85,7 +85,24 @@ describe('usage', () => {
 			])
 		)
 		assert.deepStrictEqual(Array.map(usage.apps, Struct.get('name')), ['Stash', 'Other'])
-		assert.deepStrictEqual(Array.map(usage.models, Struct.get('name')), ['claude-haiku-5-5', 'Other'])
+		assert.deepStrictEqual(Array.map(usage.models, Struct.get('name')), ['Claude Haiku 5.5', 'Other'])
+	})
+
+	it('names each model once, a dated snapshot on its model’s line', () => {
+		const usage = usageOf(
+			windowOf([
+				bucket({costUsd: 0.25, model: Option.some(haiku), tokens: Option.some(100)}),
+				bucket({costUsd: 0.5, model: Option.some(AiModelId.make('claude-haiku-5-5-20261001')), tokens: Option.some(50)})
+			])
+		)
+		assert.deepStrictEqual(usage.models, [
+			{id: 'Claude Haiku 5.5', name: 'Claude Haiku 5.5', spend: '$0.75', tokens: '150'}
+		])
+	})
+
+	it('counts a model id that names nothing as Other', () => {
+		const usage = usageOf(windowOf([bucket({costUsd: 0.1, model: Option.some(AiModelId.make('anthropic/'))})]))
+		assert.deepStrictEqual(Array.map(usage.models, Struct.get('name')), ['Other'])
 	})
 
 	it('says when there were no calls', () => {

@@ -10,10 +10,32 @@ import {neutralTint} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
 import {Control, checkedActions} from '#src/shared/model.ts'
-import type {CommandControl, MenuItem, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
+import type {CommandControl, MenuItem, SFSymbol, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 
+// A standard system control drawn as its symbol alone, as iOS draws Close and Back; VoiceOver reads its word. `action-symbol` allows it only beside such a control's symbol.
 export function iconModifiers(label: string) {
 	return [Modifier.cases.labelStyle.make({style: 'iconOnly'}), Modifier.cases.accessibilityLabel.make({label})]
+}
+
+// An action's symbol and word as one label, for a toolbar. A bar draws the system's label as its symbol alone, and the Duo moves it into the rail beside the screen; this one keeps its word and its place in the bar. VoiceOver reads the word.
+export function titledLabel<M>(ui: SwiftUI, label: string, symbol: Option.Option<SFSymbol>) {
+	return ui
+		.Stack<M>()
+		.prop('spacing', 6)
+		.children(
+			...Option.toArray(
+				Option.map(symbol, name =>
+					ui
+						.Image<M>()
+						.prop('systemName', name)
+						.prop('modifiers', [Modifier.cases.accessibilityHidden.make({hidden: true})])
+				)
+			),
+			ui
+				.Text<M>()
+				.prop('text', label)
+				.prop('modifiers', [Modifier.cases.lineLimit.make({limit: 1})])
+		)
 }
 
 // The SF Symbol the iPhone draws: the control's own, else the one the web shares.
@@ -31,7 +53,7 @@ export function command<M>(
 	ui: SwiftUI,
 	item: MenuItem,
 	choose: ToolbarOptions['choose'],
-	look: {icon?: boolean; neutral?: boolean; swiped?: {readonly tint: Option.Option<string>}} = {}
+	look: {neutral?: boolean; swiped?: {readonly tint: Option.Option<string>}; titled?: boolean} = {}
 ) {
 	const neutral = look.neutral === true ? [neutralTint] : Array.empty<Modifier>()
 	if (Control.isAnyOf(['Choice'])(item)) {
@@ -50,15 +72,23 @@ export function command<M>(
 	}
 	const destructive = Control.isAnyOf(['Command'])(item) && item.destructive
 	return choose(
-		ui
-			.Button<M>()
-			.key(item.id)
-			.prop('label', item.label)
-			.prop('systemImage', symbolOf(item))
+		(look.titled === true
+			? ui
+					.Button<M>()
+					.key(item.id)
+					.children(
+						titledLabel<M>(
+							ui,
+							item.label,
+							Option.orElse(item.nativeSymbol, () => item.symbol)
+						)
+					)
+			: ui.Button<M>().key(item.id).prop('label', item.label).prop('systemImage', symbolOf(item))
+		)
 			// A destructive role in a swipe lets UIKit take the row out at once, before the confirmation, so the later removal finds one row fewer than the list holds: the swipe takes the red tint alone.
 			.prop('buttonRole', destructive && Predicate.isUndefined(look.swiped) ? 'destructive' : undefined)
 			.prop('modifiers', [
-				...(look.icon === true ? iconModifiers(item.label) : Array.empty()),
+				...(look.titled === true ? [Modifier.cases.accessibilityLabel.make({label: item.label})] : Array.empty()),
 				...(destructive && Predicate.isUndefined(look.swiped)
 					? [
 							Modifier.cases.foregroundStyle.make({style: PlatformColor('systemRed')}),

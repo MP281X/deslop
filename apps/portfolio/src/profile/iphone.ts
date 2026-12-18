@@ -199,7 +199,7 @@ function contactRow(
 export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 	return NativeTheme(h, theme => {
 		const palette = iphonePalettes[theme.scheme]
-		return h.view.style(frame(theme.scheme)).children(
+		return h.view.style(frame(theme)).children(
 			splitPane<never>(h, system, {
 				// Folded, the CV alone; open, the rail of contacts and skills beside it.
 				compactDetail: true,

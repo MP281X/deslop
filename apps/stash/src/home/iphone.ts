@@ -21,7 +21,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 	return NativeTheme(h, theme => {
 		const ui = nativeComponents<never>(theme.scheme)
 		return Option.getOrElse(shellProblem(h, ui, screen), () =>
-			h.view.style(frame(theme.scheme)).children(
+			h.view.style(frame(theme)).children(
 				splitPane<never>(h, system, {
 					// The chosen save, else the newest the list selects, else a tag's page.
 					detail:

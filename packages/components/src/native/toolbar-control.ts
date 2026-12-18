@@ -1,6 +1,6 @@
-import {Array} from 'effect'
+import {Array, Option} from 'effect'
 
-import {command, iconModifiers, symbolOf} from './commands.ts'
+import {command, titledLabel} from './commands.ts'
 import {Modifier} from './modifiers.ts'
 import {neutralTint} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
@@ -8,6 +8,7 @@ import type {SwiftUI} from './swift-ui.ts'
 import {Control} from '#src/shared/model.ts'
 import type {ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 
+// An action in a toolbar, as its SF Symbol and its word in one glass button, where the system would draw the symbol alone.
 export function toolbarControl<M>(
 	ui: SwiftUI,
 	action: ToolbarAction,
@@ -15,17 +16,27 @@ export function toolbarControl<M>(
 	look: {neutral?: boolean} = {}
 ) {
 	if (!Control.isAnyOf(['Menu'])(action)) {
-		return command<M>(ui, action, choose, {icon: true, neutral: look.neutral === true})
+		return command<M>(ui, action, choose, {neutral: look.neutral === true, titled: true})
 	}
 	return ui
 		.Menu<M>()
 		.key(action.id)
-		.prop('label', action.label)
-		.prop('systemImage', symbolOf(action))
 		.prop('modifiers', [
-			...iconModifiers(action.label),
+			Modifier.cases.accessibilityLabel.make({label: action.label}),
 			...(look.neutral === true ? [neutralTint] : Array.empty()),
 			Modifier.cases.disabled.make({disabled: action.disabled})
 		])
-		.children(Array.map(action.items, item => command<M>(ui, item, choose)))
+		.children(
+			ui
+				.Slot<M>()
+				.prop('name', 'label')
+				.children(
+					titledLabel<M>(
+						ui,
+						action.label,
+						Option.orElse(action.nativeSymbol, () => action.symbol)
+					)
+				),
+			...Array.map(action.items, item => command<M>(ui, item, choose))
+		)
 }

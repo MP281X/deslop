@@ -38,6 +38,8 @@ const placeAfter = Effect.fnUntraced(function* (
 	wait: Duration.Duration
 ) {
 	yield* Effect.sleep(wait)
+	// A page whose place is its first line opens at its natural top, under the whole large title: placing that line would scroll it under a bar laid out collapsed.
+	if (place.value === place.first) return
 	// Only SwiftUI's own writes are undone: nothing yet, the top a rebuilt scroll view reports, or the place itself, which a scroll view built after it was set ignores without writing its own top, as the first unfold after launch does. A reader's scroll to another line stays.
 	if (!Array.contains(['', place.first, place.value], state.getValue())) return
 	state.setValue({value: ''})
@@ -109,13 +111,21 @@ export function anchoredPage<M>(
 	return NativePlace(h, {
 		key: options.key,
 		view: field => {
+			const first = `${pipe(
+				Array.head(options.parts),
+				Option.map(Struct.get('id')),
+				Option.getOrElse(Function.constant(''))
+			)}:0`
+			const tail = Option.map(Array.last(options.parts), part => `${part.id}:0`)
 			const column = ui
 				.Column<M>()
 				.prop('alignment', 'leading')
 				.prop('spacing', 0)
 				.prop('modifiers', [
 					Modifier.cases.scrollTargetLayout.make({}),
-					Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
+					Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
+					// Every part, the last one too, can reach the top, so a jump to it lands there.
+					Modifier.cases.pageRoom.make({atTop: options.place === first})
 				])
 				.children(
 					Array.flatMap(options.parts, part =>
@@ -127,36 +137,28 @@ export function anchoredPage<M>(
 								.prop('spacing', 0)
 								.prop('modifiers', [
 									Modifier.cases.id.make({id: `${part.id}:${index}`}),
-									Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
+									Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
+									...(Option.contains(tail, `${part.id}:${index}`) ? [Modifier.cases.pageTail.make({})] : [])
 								])
 								.children(line)
 						)
 					)
 				)
 			// The scroll view appears only once its place is bound, so one rebuilt by a fold opens at the part it was on rather than at the top.
-			return field
-				.bind(ui.Group<M>(), {
-					first: `${pipe(
-						Array.head(options.parts),
-						Option.map(Struct.get('id')),
-						Option.getOrElse(Function.constant(''))
-					)}:0`,
-					value: options.place
+			return field.bind(ui.Group<M>(), {first, value: options.place}).children(
+				Option.match(field.id, {
+					onNone: Function.constNull,
+					onSome: id => {
+						const scroll = ui.Scroll<M>().prop('modifiers', [
+							// Lines of text pass under the title, where a soft edge leaves them legible enough to collide with it: the hard edge is the system's for dense text.
+							Modifier.cases.scrollEdgeEffectStyle.make({edges: 'top', style: 'hard'}),
+							Modifier.cases.scrollEdgeEffectStyle.make({edges: 'bottom', style: 'soft'}),
+							Modifier.cases.scrollPosition.make({anchor: 'top', id})
+						])
+						return (field.placed ? options.moved(scroll, 'globalEvent') : scroll).children(column)
+					}
 				})
-				.children(
-					Option.match(field.id, {
-						onNone: Function.constNull,
-						onSome: id => {
-							const scroll = ui.Scroll<M>().prop('modifiers', [
-								// Lines of text pass under the title, where a soft edge leaves them legible enough to collide with it: the hard edge is the system's for dense text.
-								Modifier.cases.scrollEdgeEffectStyle.make({edges: 'top', style: 'hard'}),
-								Modifier.cases.scrollEdgeEffectStyle.make({edges: 'bottom', style: 'soft'}),
-								Modifier.cases.scrollPosition.make({anchor: 'top', id})
-							])
-							return (field.placed ? options.moved(scroll, 'globalEvent') : scroll).children(column)
-						}
-					})
-				)
+			)
 		}
 	})
 }

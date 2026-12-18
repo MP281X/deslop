@@ -46,6 +46,7 @@ public class DeslopComponentsModule: Module {
     ExpoUIView(PaneColumnView.self)
     ExpoUIView(PaneToolbarItemView.self)
     ExpoUIView(PaneRowView.self)
+    ExpoUIView(FlowStackView.self)
 
     // Never unregistered: after an update reload the old module is destroyed after the new one registered, and would remove it.
     OnCreate {
@@ -76,6 +77,12 @@ public class DeslopComponentsModule: Module {
       }
       ViewModifierRegistry.register("paneList") { params, appContext, _ in
         try PaneList(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register("pageRoom") { params, appContext, _ in
+        try PageRoom(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register("pageTail") { _, _, _ in
+        PageTail()
       }
       ViewModifierRegistry.register("rowAnchor") { params, appContext, _ in
         try RowAnchor(from: params, appContext: appContext)

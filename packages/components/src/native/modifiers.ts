@@ -114,6 +114,7 @@ export const Modifier = Schema.TaggedUnion({
 	imageScale: {scale: Schema.Literals(['small', 'medium', 'large'])},
 	keyboardDismiss: {},
 	keyboardType: {keyboardType: Schema.Literals(['decimal-pad', 'url'])},
+	// A label's symbol alone, for a standard system control only.
 	labelStyle: {style: Schema.Literal('iconOnly')},
 	labelsHidden: {},
 	// The label enlarged on a long press at the accessibility sizes, for a control that keeps its size, as the system's tab bar does.
@@ -146,6 +147,10 @@ export const Modifier = Schema.TaggedUnion({
 		top: optional(Schema.Finite),
 		trailing: optional(Schema.Finite)
 	},
+	// Deslop's own, on a scrolling page's column: room under its last part so that part's first line reaches the top, and whether the page stands at its first line, where its title may hold it under the whole large title.
+	pageRoom: {atTop: Schema.Boolean},
+	// Deslop's own: the first line of a page's last part, which the page's room is measured from.
+	pageTail: {},
 	// The list's style, plain and without cards. Beside the detail its rows lose their lines and the `selected` ones take a rounded fill, as the web's sidebar.
 	paneList: {selected: Schema.Array(Schema.String)},
 	pickerStyle: {style: Schema.Literals(['inline', 'segmented'])},

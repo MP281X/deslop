@@ -2,11 +2,21 @@ import {Array, Function, Number, Option, Predicate, Result, String, pipe} from '
 
 import {NOT_FOUND} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
-import {swipeRow} from '@deslop/components/native/commands'
+import {swipeRow, titledLabel} from '@deslop/components/native/commands'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import type {FontWeight, TextStyle} from '@deslop/components/native/modifiers'
-import {MONO_LINE, linkRow, list, row, rowAction, section, statusChip, tagChip} from '@deslop/components/native/pane'
+import {
+	MONO_LINE,
+	chipFlow,
+	linkRow,
+	list,
+	row,
+	rowAction,
+	section,
+	statusChip,
+	tagChip
+} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
@@ -579,17 +589,13 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 								Modifier.cases.font.make({textStyle: Option.some('title3'), weight: Option.some('bold')})
 							]),
 							Array.isReadonlyArrayNonEmpty(found.tags) &&
-								system
-									.Stack<never>()
-									.key('tags')
-									.prop('spacing', 6)
-									.children(
-										...Array.map(found.tags, tag =>
-											tagChip<never>(system, theme.scheme, {label: tag, spoken: `Open ${tag}`}, el =>
-												screen.openTag(el.key(`tag:${tag}`), 'buttonPress', tag)
-											)
+								chipFlow<never>(
+									Array.map(found.tags, tag =>
+										tagChip<never>(system, theme.scheme, {label: tag, spoken: `Open ${tag}`}, el =>
+											screen.openTag(el.key(`tag:${tag}`), 'buttonPress', tag)
 										)
-									),
+									)
+								).key('tags'),
 							String.isNonEmpty(note.description) &&
 								text(note.description, [Modifier.cases.font.make({textStyle: Option.some('body')})]),
 							found.summaryOnly && text(OFFLINE_SUMMARY, [SECONDARY])
@@ -604,8 +610,8 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 							system
 								.Button<never>()
 								.key('original')
-								.prop('label', openOn(note.mark.label))
-								.prop('systemImage', 'arrow.up.right'),
+								.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: openOn(note.mark.label)})])
+								.children(titledLabel<never>(system, openOn(note.mark.label), Option.some('arrow.up.right'))),
 							'buttonPress',
 							note.id
 						)

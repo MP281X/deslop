@@ -85,7 +85,7 @@ export function parentSearch(search: Search, options: {readonly dismissed: boole
 	if (!options.dismissed && Option.isSome(search.trace) && Option.isSome(search.span)) {
 		return {...search, pane: Option.some('Trace' as const), span: Option.none()}
 	}
-	// Back lands where the item was opened: an app's operations, the metrics or logs view, or the home, whose replayed hour stays.
+	// Back lands where the item was opened: an app's runs, logs or metrics, else the home, whose replayed hour stays. An app's logs or metrics, left themselves, return to the home: no view lists every app's.
 	const view = viewOf(search)
 	const leaving = {
 		...search,
@@ -98,7 +98,9 @@ export function parentSearch(search: Search, options: {readonly dismissed: boole
 		view: view === 'operations' ? Option.none() : Option.some(view)
 	}
 	if (appPageOf(leaving) && !appPageOf(search)) return leaving
-	return {...leaving, all: Option.none(), source: Option.none()}
+	const opened = Option.isSome(search.metric) || Option.isSome(search.operation) || Option.isSome(search.trace)
+	if (view !== 'operations' && opened && Option.isSome(directorySource(leaving))) return leaving
+	return {...leaving, all: Option.none(), source: Option.none(), view: Option.none()}
 }
 
 // The URL of an app's operations, opened from the sidebar or overview.

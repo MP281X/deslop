@@ -1,4 +1,5 @@
-import {Array, Option, Predicate, Record, String, Struct, pipe} from 'effect'
+import type {Record} from 'effect'
+import {Array, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {NEEDS_LOOK, inZone} from '@deslop/components/format'
 import {linkRow, list, opensMark, row, section, shownRow, stateMark} from '@deslop/components/native/pane'
@@ -45,8 +46,8 @@ export function logRow(
 	}
 }
 
-// What the log search found, newest first: an entry with a trace opens it; one without says all it has in its row. Only an answer to this text, app and range is listed.
-function logResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
+// An app's logs as its search found them, newest first: an entry with a trace opens it; one without says all it has in its row. Only an answer to this text, app and range is listed.
+export function logResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 	const query = String.trim(filter.value)
 	if (Predicate.isNotUndefined(filter.problem)) {
 		return [listMessage<never>(system, {symbol: 'exclamationmark.triangle', title: filter.problem})]
@@ -93,8 +94,8 @@ function metricRow(theme: Theme, metric: MetricRow) {
 	})
 }
 
-// The metrics the range holds, grouped by app, the failing ones first; a row opens its chart and labels.
-function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
+// An app's metrics over the range, the failing ones first; a row opens its chart and labels.
+export function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 	// Keep search attached while the first read is pending.
 	if (PaneRead.is('Loading')(screen.metricsRead)) return [loadingSection<never>(system, 'metrics')]
 	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value, screen.directorySource)
@@ -110,19 +111,13 @@ function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 				]
 	}
 
+	// The app names itself in the title above, so its metrics stand in one section without a header.
 	return [
-		...pipe(
-			metrics,
-			Array.groupBy(Struct.get('app')),
-			Record.toEntries,
-			Array.map(group =>
-				section<never>(
-					system,
-					`metric:${group[0]}`,
-					appTitle(group[0]),
-					Array.map(group[1], metric => metricRow(theme, metric))
-				)
-			)
+		section<never>(
+			system,
+			'metrics',
+			'',
+			Array.map(metrics, metric => metricRow(theme, metric))
 		)
 	]
 }
@@ -225,25 +220,31 @@ function homeRows(screen: ScopeScreen, theme: Theme, options: {readonly shownOnl
 	]
 }
 
-// One list across pages and reads, so the bar's search keeps the keyboard while rows land.
+// The home in one list across reads, so the bar's search keeps the keyboard while rows land. An app's logs and metrics are its own views beside it; the search here finds operations.
 export function home(screen: ScopeScreen, theme: Theme, filter: BrowserParts, layout: ColumnLayout) {
-	// A trace opened from the failures keeps its row selected beside it; beside an app's operations the operation stays selected.
+	// A trace opened from the failures keeps its row selected beside it; beside an app's operations the operation stays selected; an app's logs or metrics keep the app selected.
 	const chosen = pipe(
 		screen.route.search.trace,
 		Option.filter(() => Predicate.isUndefined(screen.sidebar)),
 		Option.flatMap(trace => Array.findFirst(screen.problems, problem => problem.trace === trace)),
 		Option.map(Struct.get('id')),
-		Option.orElse(() => screen.selection.id)
+		Option.orElse(() => screen.selection.id),
+		Option.orElse(() =>
+			pipe(
+				screen.directorySource,
+				Option.filter(() => filter.mode !== 'operations'),
+				Option.map(app => `app:${app}`)
+			)
+		)
 	)
 	const query = String.trim(filter.value)
 	const id = shownItem<string>({beside: layout.beside, chosen, opensOn: Option.fromUndefinedOr(screen.defaultId)})
-	const rows = {
-		logs: () => logResults(screen, theme, filter),
-		metrics: () => metricResults(screen, theme, filter),
-		operations: () =>
-			String.isEmpty(query)
-				? homeRows(screen, theme, {shownOnly: Option.isNone(chosen) && Option.contains(id, 'overview')})
-				: operationResults(screen, theme, query)
-	}
-	return list<never>(system, {key: 'home', rows: rows[filter.mode](), selection: {id, select: screen.chosen}})
+	return list<never>(system, {
+		key: 'home',
+		rows:
+			filter.mode === 'operations' && String.isNonEmpty(query)
+				? operationResults(screen, theme, query)
+				: homeRows(screen, theme, {shownOnly: Option.isNone(chosen) && Option.contains(id, 'overview')}),
+		selection: {id, select: screen.chosen}
+	})
 }

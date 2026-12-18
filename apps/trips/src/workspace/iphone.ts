@@ -38,7 +38,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 							Failure: dialog => failureAlert({cause: dialog.text, dismiss: screen.dismiss, title: dialog.title})
 						})
 				})
-				return host.view.style(frame(theme.scheme)).children(
+				return host.view.style(frame(theme)).children(
 					splitPane<never>(host, system, {
 						detail: detail(screen, theme),
 						list: {
