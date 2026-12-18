@@ -141,7 +141,7 @@ it('pins the chapter to pick up, then lists what is new, then the rest, each cha
 	assert.deepStrictEqual(idsOf(webcomic.earlier), ['webcomic:159'])
 })
 
-it('keeps an undated chapter beside the dated chapter before it in its series, never below the other series', () => {
+it('keeps an undated chapter beside the dated chapter before it in its series, and an archive older than any date last', () => {
 	const undated = indexLibrary([
 		...Array.map([3, 2, 1], number =>
 			ChapterEntry.make({

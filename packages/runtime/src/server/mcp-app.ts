@@ -188,7 +188,7 @@ async function receive(result) {
     failed(error instanceof SyntaxError || error instanceof TypeError || !error?.message ? 'The tool returned an incomplete result.' : error.message)
   }
 }
-// A tool button calls its tool, then the view draws the opening tool's fresh answer in place, only the latest click's, and clears an earlier failure; a failure says why and leaves the view as it was.
+// A tool button calls its tool, then the view draws the opening tool's fresh answer in place and clears an earlier failure, both only for the latest click; a failure says why and leaves the view as it was.
 let clicks = 0
 out.addEventListener('click', async event => {
   const button = event.target.closest('button[data-tool]')
@@ -202,7 +202,7 @@ out.addEventListener('click', async event => {
     problemBox.textContent = ''
     out.innerHTML = html
   } catch (error) {
-    failed(error?.message || 'The request failed.')
+    if (click === clicks) failed(error?.message || 'The request failed.')
   } finally {
     button.disabled = false
   }

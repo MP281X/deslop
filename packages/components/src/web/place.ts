@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, Queue, Stream, String} from 'effect'
+import {Array, Function, MutableHashMap, Option, Predicate, Queue, Schema, Stream, String, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -43,6 +43,24 @@ export const DetailDrawn = Mount.makeStream('SplitDetailDrawn', {args: {}}, (nod
 		Stream.changes,
 		Stream.switchMap(drawn => (drawn ? reportDetailPane : Stream.empty))
 	)
+)
+
+// Where each keyed list was last scrolled to, for the page's life.
+const listOffsets = MutableHashMap.empty<string, number>()
+
+// On a list's scroller drawn for one key, such as a section: it opens where that key was last left, and remembers each scroll.
+export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.String}}, (node: unknown, args) =>
+	watch<never>(() => {
+		if (!(node instanceof HTMLElement)) throw new TypeError('The list place needs an HTML element')
+		node.scrollTo({top: pipe(listOffsets, MutableHashMap.get(args.key), Option.getOrElse(Function.constant(0)))})
+		function scrolled() {
+			if (node instanceof HTMLElement && node.checkVisibility()) {
+				MutableHashMap.set(listOffsets, args.key, node.scrollTop)
+			}
+		}
+		node.addEventListener('scroll', scrolled, {passive: true})
+		return () => node.removeEventListener('scroll', scrolled)
+	})
 )
 
 // Selectors in a comma list use document order, so a heading would beat the action below it.

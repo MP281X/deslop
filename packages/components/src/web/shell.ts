@@ -8,7 +8,7 @@ import {Empty} from './feedback.ts'
 import {NavigateMenu} from './focus.ts'
 import {Icon} from './icon.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
-import {DetailDrawn, KeepPlace, loadingPane} from './place.ts'
+import {DetailDrawn, KeepPlace, ListPlace, loadingPane} from './place.ts'
 import {Avatar} from './status.ts'
 
 import {countFormat} from '#src/shared/format.ts'
@@ -372,13 +372,16 @@ function column<M>(
 	place: {
 		readonly back: Option.Option<BackOptions>
 		readonly contentKey: string
+		// The list's key, such as its section, whose scroll offset it returns to.
+		readonly listKey?: string | undefined
 		readonly name: string
 		readonly notice?: string | undefined
 		readonly retry: Press
 	}
 ) {
 	const heading = String.isEmpty(pane.title) ? undefined : `ui-title-${place.name}`
-	const scroller = h.div.key(place.contentKey).class('ui-pane-body').attr('data-scroll', '')
+	const body = h.div.key(place.contentKey).class('ui-pane-body').attr('data-scroll', '')
+	const scroller = Predicate.isUndefined(place.listKey) ? body : body.onMount(ListPlace({key: place.listKey}))
 	const paneBody = PaneRead.match(pane.read, {
 		Failed: failed =>
 			h.div
@@ -432,7 +435,7 @@ export function Shell<M>(
 		// Kept mounted while something covers it, such as the list under a reader, so Back restores its scroll.
 		readonly hidden?: boolean | undefined
 		readonly list: PaneOptions<M>
-		// What the list shows, such as its section: a fold or a cover keeps the list's scroll offset, and a different one starts at the top.
+		// What the list shows, such as its section: a fold or a cover keeps the list's scroll offset, and each key returns to where it was last left.
 		readonly listKey?: string | undefined
 		// The app's name in its bar, such as Deploy.
 		readonly name: string
@@ -484,6 +487,7 @@ export function Shell<M>(
 			column(h, options.list, {
 				back: Option.none(),
 				contentKey: `content:${options.listKey ?? ''}`,
+				listKey: options.listKey,
 				name: 'list',
 				notice: options.notice,
 				retry: options.retry

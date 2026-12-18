@@ -191,7 +191,7 @@ export function matchingChapters(rows: readonly ChapterRow[], query: string) {
 	)
 }
 
-// When each chapter came out, for ordering newest first: an undated one, such as an archive chapter, sits with the dated chapter before it in its series, so it never sinks below the other series.
+// When each chapter came out, for ordering newest first: an undated one sits with the dated chapter before it in its series, so a new chapter without a date never sinks below the other series; an archive older than any date sorts last.
 function postedTimes(rows: readonly ChapterRow[]) {
 	const [, oldestFirst] = Array.mapAccum(Array.reverse(rows), 0, (last, row) => {
 		const at = Option.match(row.posted, {onNone: Function.constant(last), onSome: DateTime.toEpochMillis})
