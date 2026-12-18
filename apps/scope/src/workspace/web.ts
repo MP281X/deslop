@@ -5,13 +5,14 @@ import {READY} from '@deslop/components/panes'
 import {NO_LINE, sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
+import {RangeMenu} from '@deslop/components/web/controls'
 import type {WebHost, WebVocabulary} from '@deslop/components/web/page'
 import {Screen, Shell, navSections} from '@deslop/components/web/shell'
 import type {PaneOptions} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
 
 import {scopeApp, type ScopeScreen} from '#app'
-import {ScopeRoute, sectionSearch} from '#reads'
+import {ScopeRange, ScopeRoute, sectionSearch} from '#reads'
 
 import {SECTIONS} from '#activity/shared.ts'
 import {appMark} from '#activity/web.ts'
@@ -29,9 +30,12 @@ function list(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 		onNone: () => Mark(h, {symbol: sectionOf(SECTIONS, screen.section).symbol}),
 		onSome: app => appMark(h, app)
 	})
+	// The range menu stands in the same place on every section's header.
+	const controls = RangeMenu(h, {choose: screen.pickRange, ranges: ScopeRange.literals, selected: screen.range})
 	if (screen.section === 'logs') {
 		return {
 			content: () => logRows(h, screen, filter),
+			controls,
 			lead,
 			// The search draws its own state in the rows, which stay while it reads.
 			read: READY,
@@ -42,6 +46,7 @@ function list(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	if (screen.section === 'metrics') {
 		return {
 			content: () => metricList(h, screen, filter),
+			controls,
 			lead,
 			read: READY,
 			subtitle: screen.sectionLine,
@@ -50,6 +55,7 @@ function list(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	}
 	return {
 		content: () => overviewRows(h, screen, filter),
+		controls,
 		lead,
 		read: screen.overviewRead,
 		subtitle: screen.headLine,
@@ -96,7 +102,8 @@ export function ScopeWebApp(elements: WebVocabulary) {
 									search: searchInput(h, filter),
 									sections: navSections(SECTIONS, {
 										current: screen.section,
-										href: id => ScopeRoute.print(ScopeRoute.Home({search: sectionSearch(id)})),
+										href: id =>
+											ScopeRoute.print(ScopeRoute.Home({search: sectionSearch(id, screen.route.search.range)})),
 										// The Overview's figure is how many routes need a look.
 										line: id =>
 											id === 'overview' && Array.isReadonlyArrayNonEmpty(screen.look)

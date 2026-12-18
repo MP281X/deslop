@@ -10,8 +10,8 @@ import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {NO_LINE, sections} from '@deslop/components/sections'
 import type {Section, SectionLine} from '@deslop/components/sections'
 import type {Freshness} from '@deslop/components/verdict'
-import {freshnessOf, headLine, verdictOf} from '@deslop/components/verdict'
-import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
+import {headLine, verdictOf} from '@deslop/components/verdict'
+import {isSavedRead, readFreshness, savedNotice} from '@deslop/runtime/client/snapshot'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 import type {SignedAccount, ListedSession, SlotRequests} from '@deslop/runtime/shared/identity'
 import {IDLE_DAYS, SLOTS, SLOT_MINUTES} from '@deslop/runtime/shared/identity'
@@ -359,7 +359,7 @@ function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 }
 
 function freshnessOfRead(read: AsyncResult.AsyncResult<unknown, unknown>) {
-	return freshnessOf({live: !AsyncResult.isFailure(read) && !isSavedRead(read), updated: Option.none()})
+	return readFreshness(read, {live: !AsyncResult.isFailure(read) && !isSavedRead(read)})
 }
 
 export function homeOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAccount>) {

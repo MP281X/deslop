@@ -23,6 +23,8 @@ import type {Context} from 'effect'
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {Router} from 'effect/ui'
 
+import {freshnessOf} from '@deslop/components/verdict'
+
 import {isDeniedCause} from '#client/live-stream.ts'
 import type {Shell} from '#client/shell.ts'
 import {AuthError, AuthReason, UserId} from '#shared/auth.ts'
@@ -362,3 +364,14 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 		signOut: Atom.map(availableAtom, found => found?.signOut === true)
 	}
 })
+
+// The freshness of a read by itself, for the line under a page's title: live while `live` holds, else when its last value arrived, such as a saved copy's time, else offline.
+export function readFreshness(read: AsyncResult.AsyncResult<unknown, unknown>, options: {readonly live: boolean}) {
+	if (AsyncResult.isInitial(read)) return freshnessOf({live: options.live, updated: Option.none()})
+	return freshnessOf({
+		live: options.live,
+		updated: Option.map(AsyncResult.isSuccess(read) ? Option.some(read) : read.previousSuccess, found =>
+			DateTime.makeUnsafe(found.timestamp)
+		)
+	})
+}

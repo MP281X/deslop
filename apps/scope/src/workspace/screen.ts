@@ -19,11 +19,13 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {
 	Action,
 	RANGE,
+	ScopeRange,
 	ScopeRoute,
 	appOf,
 	keptNotice,
 	levelOf,
 	paneRead,
+	rangeOf,
 	sectionOf,
 	sectionSearch,
 	type Search
@@ -180,7 +182,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					traceRead: paneRead(traced.read, 'this run')
 				}),
 				// The Overview's line under its title: `Live · last 1 h · 7 apps · 4,812 runs`.
-				headLine: headLine(freshness(model), overviewFacts(apps, routes)),
+				headLine: headLine(freshness(model), overviewFacts(apps, routes, rangeOf(model.route.search))),
 				hourRead: paneRead(model.hour, 'runs'),
 				links: linksOf(model.route.search),
 				// The next page of a scope's entries: the web's last line coming into view, the iPhone's last row coming on screen.
@@ -197,6 +199,8 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 						? (Option.getOrUndefined(metrics.metric)?.notice ?? metrics.metricsNotice)
 						: (overviewNotice ?? keptNotice(model.hour, 'runs'))),
 				overviewRead: listRead,
+				// Another span from the range menu, on the web and the iPhone.
+				pickRange: p.part(chooseToolbar(ScopeRange, choice => Message.PickRange({range: choice.id}))),
 				...metrics,
 				// The open app's routes, under its row on the Overview; on Logs and Metrics the one app they list.
 				openApp,
@@ -208,7 +212,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				openRoute: p.part((el, event: string, row: {readonly key: OperationKey; readonly run: TraceId}) =>
 					el.on(event, routeRun(row))
 				),
-				range: RANGE,
+				range: rangeOf(model.route.search),
 				reads: readsOf(model, {notFound}, traceReads),
 				// The route open, with its runs: the failed first, then the slowest.
 				route: model.route,
@@ -223,7 +227,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				section,
 				// The other sections' line: how current, and the app they narrow to.
 				sectionLine: headLine(freshness(model), [
-					`last ${rangeLabel(RANGE)}`,
+					`last ${rangeLabel(rangeOf(model.route.search))}`,
 					...Option.toArray(
 						Option.map(openApp, app =>
 							pipe(
@@ -271,7 +275,8 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				levelOf($.model.route.search) === 2
 					? back($, {dismissed: false})
 					: navigate($, {...shownSearch($.model), span: Option.none(), trace: Option.none()}, 'select'),
-			AppSection: ($, message) => navigate($, {...sectionSearch(message.section), app: Option.some(message.app)}),
+			AppSection: ($, message) =>
+				navigate($, {...sectionSearch(message.section, $.model.route.search.range), app: Option.some(message.app)}),
 			Back: $ => back($, {dismissed: false}),
 			BesideShown: ($, message) => $.evolve({besideShown: message.visible}),
 			Diagnostic: ($, message) =>
@@ -297,6 +302,8 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			},
 			OpenLink: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
 			Overview: ($, message) => {
+				// An answer over another span than the one chosen never stands under its name.
+				if (message.range !== rangeOf($.model.route.search)) return $.model
 				// A live answer says when it was read, which the header keeps once the stream stops; a refusal keeps nothing.
 				if (AsyncResult.isFailure(message.result) && isDeniedCause(message.result.cause)) {
 					return $.evolve({overview: message.result, overviewAt: Option.none()})
@@ -304,11 +311,19 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				const live = AsyncResult.isSuccess(message.result) && !isSavedRead(message.result)
 				return $.evolve({overview: message.result, overviewAt: live ? Option.some($.props.now) : $.model.overviewAt})
 			},
+			PickRange: ($, message) =>
+				navigate($, {...$.model.route.search, range: Option.liftPredicate(message.range, range => range !== RANGE)}),
 			Route: ($, message) => {
 				// The run read stays while the detail still shows it, the URL's own or the one beside an Overview with nothing chosen: its read does not start again.
 				const shown = shownSearch({...$.model, route: message.route}).trace
 				return slide(
 					$.evolve({
+						// Another span reads its figures afresh: the last span's never stand under the new one's name.
+						...(rangeOf($.model.route.search) !== rangeOf(message.route.search) && {
+							metrics: AsyncResult.initial(),
+							overview: AsyncResult.initial(),
+							overviewAt: Option.none()
+						}),
 						route: message.route,
 						trace: Option.filter($.model.trace, trace => Option.contains(shown, trace.id)),
 						tracePageIndex: Equal.equals(shownSearch($.model).trace, shown) ? $.model.tracePageIndex : 0
@@ -329,7 +344,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					'select'
 				),
 			// Another section opens with nothing in it; the section shown again lists every app.
-			Section: ($, message) => navigate($, sectionSearch(message.section)),
+			Section: ($, message) => navigate($, sectionSearch(message.section, $.model.route.search.range)),
 			ToggleApp: ($, message) => navigate($, appSearch($.model.route.search, message.app)),
 			ToggleLook: $ => $.evolve({lookOpen: !$.model.lookOpen}),
 			Trace: ($, message) => navigate($, traceSearch($.model.route.search, message.id), 'select'),

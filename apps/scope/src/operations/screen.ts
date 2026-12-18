@@ -11,6 +11,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import type {Search} from '#reads'
 import {
 	Action,
+	ScopeRange,
 	ScopeRoute,
 	appOf,
 	levelOf,
@@ -80,7 +81,7 @@ export function parentSearch(search: Search, options: {readonly dismissed: boole
 	if (!options.dismissed && Option.isSome(search.trace) && Option.isSome(search.span)) {
 		return {...search, span: Option.none()}
 	}
-	return {...sectionSearch(sectionOf(search)), app: appOf(search)}
+	return {...sectionSearch(sectionOf(search), search.range), app: appOf(search)}
 }
 
 // The Overview with an app's routes open under its row, or closed again; another app's close.
@@ -196,6 +197,8 @@ export const Message = UiSchema.TaggedEnum({
 	Metrics: {range: TimeFrame, result: MetricListRead},
 	OpenLink: {url: Schema.String},
 	Overview: {range: TimeFrame, result: OverviewRead},
+	// Another span from the range menu: every figure, list and search reads it.
+	PickRange: {range: ScopeRange},
 	Route: {route: ScopeRoute},
 	// A route's row: its telling run, the route's runs one Back behind it.
 	RouteRun: {operation: OperationKey, trace: TraceId},

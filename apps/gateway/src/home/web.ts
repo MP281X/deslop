@@ -57,7 +57,7 @@ function usagePage(h: WebHost, screen: ListedScreen) {
 				label: NEEDS_LOOK
 			}),
 			spendBlock(h, screen.usage, screen.range),
-			...Option.toArray(Option.map(screen.usage, usage => usageTable(h, usage, screen.range)))
+			...Option.toArray(Option.map(screen.usage, usage => usageTable(h, usage)))
 		],
 		controls: RangeMenu(h, {choose: screen.pickRange, ranges: SpendRange.literals, selected: screen.range}),
 		// The page draws its own wait, as an empty band under the verdict; only a failure with nothing kept takes its place.

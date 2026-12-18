@@ -9,6 +9,7 @@ import {NavigateMenu} from './focus.ts'
 import {Icon} from './icon.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import {DetailDrawn, KeepPlace, ListPlace, loadingPane} from './place.ts'
+import {MOD_KEY, keyLabel} from './platform.ts'
 import {Avatar} from './status.ts'
 
 import {countFormat} from '#src/shared/format.ts'
@@ -28,8 +29,9 @@ const THEMES = ['system', 'light', 'dark'] as const
 export const SEARCH_OR_JUMP = 'Search or jump to…'
 const appIcons: Readonly<Record<string, string>> = appMarks
 
-// The shortcut that opens the command bar, as this platform writes it.
+// The shortcut that opens the command bar; `Kbd` writes it as this platform does.
 const COMMAND_KEYS = '⌘K'
+const SIDEBAR_LABEL = `Toggle sidebar (${keyLabel('⌘\\')})`
 
 export type PaneOptions<M> = {
 	// The title is an identifier, such as an operation's name.
@@ -273,10 +275,10 @@ function topBar<M>(
 					.class('ui-icon-button')
 					.attrs({
 						'aria-controls': PAGES,
-						'aria-keyshortcuts': 'Meta+Backslash',
-						'aria-label': 'Toggle sidebar (⌘\\)',
+						'aria-keyshortcuts': `${MOD_KEY}+Backslash`,
+						'aria-label': SIDEBAR_LABEL,
 						'data-sidebar-toggle': '',
-						title: 'Toggle sidebar (⌘\\)',
+						title: SIDEBAR_LABEL,
 						type: 'button'
 					})
 					.children(Icon(h, 'sidebar.left')),

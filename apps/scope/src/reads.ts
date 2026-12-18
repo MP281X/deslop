@@ -105,14 +105,20 @@ export const RouteSpan = pipe(
 	})
 )
 
-// The window every figure, list and search reads: the last hour.
-export const RANGE: TimeFrame = '1h'
+// The window every figure, list and search reads unless the range menu picks another: the last hour.
+export const RANGE = '1h' satisfies TimeFrame
+
+// The spans Scope's range menu offers, shortest first.
+export type ScopeRange = typeof ScopeRange.Type
+export const ScopeRange = Schema.Literals(['10m', '1h', '24h', '7d'])
 
 const fields = {
 	// On the Overview the app open under its row; on Logs and Metrics the one app they list.
 	app: Schema.OptionFromOptionalKey(AppName),
 	metric: Schema.OptionFromOptionalKey(Schema.String),
 	operation: Schema.OptionFromOptionalKey(Schema.String),
+	// The window the figures, lists and searches read; none is the last hour.
+	range: Schema.OptionFromOptionalKey(ScopeRange),
 	side: Schema.OptionFromOptionalKey(Runtime),
 	// The app of the route or metric open.
 	source: Schema.OptionFromOptionalKey(AppName),
@@ -135,12 +141,18 @@ export function sectionOf(search: Search): Section {
 	return Option.getOrElse(search.view, Function.constant('overview' as const))
 }
 
-// The URL of a section, with nothing open in it and its app dropped.
-export function sectionSearch(section: Section): Search {
+// The window the URL reads.
+export function rangeOf(search: Search): ScopeRange {
+	return Option.getOrElse(search.range, () => RANGE)
+}
+
+// The URL of a section, with nothing open in it and its app dropped; the range chosen stays.
+export function sectionSearch(section: Section, range: Search['range'] = Option.none()): Search {
 	return {
 		app: Option.none(),
 		metric: Option.none(),
 		operation: Option.none(),
+		range,
 		side: Option.none(),
 		source: Option.none(),
 		span: Option.none(),
@@ -283,7 +295,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	// Only reads the route watches: the metrics are read only while their view or one metric is open.
 	const saved = yield* deviceView(shell, SavedScope, ScopeRoute, (read, route, previous) => {
 		if (!ScopeRoute.isAnyOf(['Home'])(route)) return Option.none()
-		const range = RANGE
+		const range = rangeOf(route.search)
 		const overview = Option.getOrUndefined(read(overviewAtoms(range)))
 		if (Predicate.isUndefined(overview)) return Option.none()
 		const metric = Option.getOrUndefined(Option.all({app: route.search.source, name: route.search.metric}))

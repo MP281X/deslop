@@ -4,9 +4,10 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {countFormat, countOf, durationOf, rangeLabel} from '@deslop/components/format'
 import {verdictOf} from '@deslop/components/verdict'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ListOverview, Search} from '#reads'
-import {RANGE, ScopeRoute, levelOf, sectionOf, sectionSearch} from '#reads'
+import {ScopeRoute, levelOf, sectionOf, sectionSearch} from '#reads'
 
 import type {Hour} from '#activity/contract.ts'
 import {STATE_INFO, appFigures, appTitle, figuresLine, overviewAppHistories} from '#activity/shared.ts'
@@ -251,10 +252,10 @@ export function overviewVerdict(look: readonly RouteRow[]) {
 }
 
 // The facts after the Overview's freshness: its window, its apps and its runs.
-export function overviewFacts(apps: readonly AppRow[], routes: readonly RouteRow[]) {
+export function overviewFacts(apps: readonly AppRow[], routes: readonly RouteRow[], range: TimeFrame) {
 	const runs = Number.sumAll(Array.map(routes, Struct.get('runs')))
 	return [
-		`last ${rangeLabel(RANGE)}`,
+		`last ${rangeLabel(range)}`,
 		...(Array.isReadonlyArrayEmpty(apps) ? [] : [countOf(apps.length, 'app', 'apps')]),
 		...(runs > 0 ? [countOf(runs, 'run', 'runs')] : [])
 	]
@@ -299,7 +300,7 @@ export function routeHeading(row: RouteRow, operation: Operation) {
 export function linksOf(search: Search) {
 	return {
 		app: (app: AppName, section: Section) =>
-			ScopeRoute.print(ScopeRoute.Home({search: {...sectionSearch(section), app: Option.some(app)}})),
+			ScopeRoute.print(ScopeRoute.Home({search: {...sectionSearch(section, search.range), app: Option.some(app)}})),
 		log: (trace: TraceId, span: Option.Option<SpanId>) =>
 			ScopeRoute.print(ScopeRoute.Home({search: logSearch(search, {span, trace})})),
 		metric: (metric: {readonly app: AppName; readonly name: string}) =>

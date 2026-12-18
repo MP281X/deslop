@@ -247,7 +247,7 @@ export function logRows(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	if (Array.isReadonlyArrayEmpty(filter.rows)) {
 		return filter.loading
 			? bones(h, 'logs', 8)
-			: Empty(h, {symbol, title: SEARCH_WORDS.noLogs(String.trim(filter.value))})
+			: Empty(h, {symbol, title: SEARCH_WORDS.noLogs(String.trim(filter.value), screen.range)})
 	}
 	return logTable(h, {
 		key: 'logs',
@@ -278,7 +278,7 @@ export function metricList(h: WebHost, screen: ScopeScreen, filter: BrowserParts
 		return Empty(h, {
 			symbol,
 			title: String.isEmpty(String.trim(filter.value))
-				? SEARCH_WORDS.noMetrics
+				? SEARCH_WORDS.noMetrics(screen.range)
 				: SEARCH_WORDS.noMetricsFor(filter.value)
 		})
 	}

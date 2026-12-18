@@ -11,6 +11,7 @@ import {NO_LINE} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 
 import {scopeApp} from '#app'
+import {ScopeRange} from '#reads'
 
 import {SECTIONS} from '#activity/shared.ts'
 import {detail} from '#detail/iphone.ts'
@@ -41,6 +42,7 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 										content: layout => sectionList(screen, theme, filter, layout),
 										notice: screen.notice ?? screen.disclosures.notice ?? filter.notice,
 										place: screen.section,
+										range: {choose: screen.pickRange, ranges: ScopeRange.literals, selected: screen.range},
 										// The Overview holds its rows itself from the first frame: its verdict's place, then placeholders where its rows will land.
 										read: screen.section === 'overview' ? screen.overviewRead : screen.hourRead,
 										subtitle: screen.section === 'overview' ? screen.headLine : screen.sectionLine,

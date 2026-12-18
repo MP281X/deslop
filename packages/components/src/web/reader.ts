@@ -52,7 +52,7 @@ export function Reader<M>(
 export function ReaderPage<M>(h: Html.H<M>, label: string) {
 	return h.div
 		.class('ui-reader-page')
-		.attrs({'aria-keyshortcuts': 'ArrowLeft ArrowRight', 'aria-label': label, tabindex: '0'})
+		.attrs({'aria-keyshortcuts': 'ArrowLeft ArrowRight Space Shift+Space', 'aria-label': label, tabindex: '0'})
 }
 
 // The pages right to left, a slot to a page or a spread, each slot a child with its `data-turn`.

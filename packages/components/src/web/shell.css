@@ -499,4 +499,15 @@
 	.ui-command > .ui-search > .ui-kbd {
 		display: none;
 	}
+	/* Narrow, a column's facts take their own line under its title, as the iPhone's subtitle does, so a page's controls never cut them; every header is the same two lines tall, so none moves when its facts arrive. */
+	.ui-head {
+		flex-wrap: wrap;
+		align-content: center;
+		row-gap: 0;
+		height: calc(var(--bar) + 16px);
+	}
+	.ui-head > .ui-subtitle {
+		order: 1;
+		flex: 1 0 100%;
+	}
 }

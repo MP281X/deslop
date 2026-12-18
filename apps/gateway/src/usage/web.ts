@@ -3,7 +3,6 @@ import {Array, Function, Number, Option, pipe} from 'effect'
 import {figureText, rangeLabel} from '@deslop/components/format'
 import {Axis, Spark} from '@deslop/components/web/chart'
 import {Block, BlockLabel, Readout} from '@deslop/components/web/detail'
-import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {quantity} from '@deslop/components/web/status'
 import {Cell, Meta, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
@@ -13,8 +12,6 @@ import type {SpendRange} from '#reads'
 
 import {USAGE_WORDS, noCallsWithin} from './screen.ts'
 import type {Usage, UsageLine} from './screen.ts'
-
-import {SECTION_SYMBOLS} from '#home/screen.ts'
 
 // A line's name with its tokens under it, then its spend with its share of the whole as a bar.
 const COLUMNS = {
@@ -45,8 +42,9 @@ function group(h: WebHost, key: string, title: string, lines: readonly UsageLine
 }
 
 // The span's spend by app, by model and, for an admin, by person, the most spent first in each; or, with no calls, the empty state in their place.
-export function usageTable(h: WebHost, usage: Usage, range: SpendRange) {
-	if (usage.empty) return Empty(h, {symbol: SECTION_SYMBOLS.usage, title: noCallsWithin(range)})
+export function usageTable(h: WebHost, usage: Usage) {
+	// With no calls the spend above already says so.
+	if (usage.empty) return false
 	return Table(h, {
 		columns: [COLUMNS.name, COLUMNS.spend],
 		groups: [

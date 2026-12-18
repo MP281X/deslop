@@ -5,7 +5,6 @@ import {figureText, rangeLabel} from '@deslop/components/format'
 import {MirrorChart, historyTicks} from '@deslop/components/native/mirror'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {fact, section} from '@deslop/components/native/pane'
-import {listMessage} from '@deslop/components/native/states'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {iphonePalettes} from '@deslop/components/tokens'
@@ -14,8 +13,6 @@ import type {SpendRange} from '#reads'
 
 import {USAGE_WORDS, noCallsWithin} from './screen.ts'
 import type {Usage} from './screen.ts'
-
-import {SECTION_SYMBOLS} from '#home/screen.ts'
 
 // The chart's height, which it keeps while the span is read, so nothing under it moves when it lands.
 const SPEND_HEIGHT = 64
@@ -66,18 +63,9 @@ export function spendSection(theme: Theme, usage: Option.Option<Usage>, range: S
 	])
 }
 
-// The span's spend by app, by model and, for an admin, by person, the most spent first; with no calls, the empty state in their place.
-export function usageSections(theme: Theme, usage: Usage, range: SpendRange) {
-	if (usage.empty) {
-		return [
-			section<never>(
-				system,
-				'none',
-				'',
-				listMessage<never>(system, {symbol: SECTION_SYMBOLS.usage, title: noCallsWithin(range)})
-			)
-		]
-	}
+// The span's spend by app, by model and, for an admin, by person, the most spent first; with no calls nothing, since the spend above already says so.
+export function usageSections(theme: Theme, usage: Usage) {
+	if (usage.empty) return []
 	return pipe(
 		[
 			{id: 'apps', lines: usage.apps, title: USAGE_WORDS.apps},

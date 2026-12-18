@@ -4,6 +4,7 @@ import {
 	Duration,
 	Function,
 	MutableHashMap,
+	MutableRef,
 	Number,
 	Option,
 	Predicate,
@@ -43,6 +44,8 @@ const DATE_KINDS = {
 // The kinds that write a month short, which reads as its first three letters.
 const SHORT_MONTHS: readonly DateKind[] = ['day', 'dayWithYear', 'month', 'weekday']
 const dateFormats = MutableHashMap.empty<readonly [string, DateKind], Intl.DateTimeFormat>()
+// This device's zone, read again once every so many dates: reading it builds an Intl format, which costs more than the date it writes, and a list writes hundreds. A zone changed by travel shows within a redraw.
+const localZone = MutableRef.make({uses: 0, zone: ''})
 
 export type ClockUnit = typeof ClockUnit.Type
 export const ClockUnit = Schema.Literals(['millisecond', 'minute', 'second'])
@@ -113,8 +116,19 @@ function dateFormat(at: DateTime.DateTime, kind: DateKind) {
 	const zone = pipe(
 		at,
 		Option.liftPredicate(DateTime.isZoned),
-		Option.match({onNone: DateTime.zoneMakeLocal, onSome: zoned => zoned.zone}),
-		DateTime.zoneToString
+		Option.match({
+			onNone: () => {
+				const known = MutableRef.get(localZone)
+				if (known.uses > 0) {
+					MutableRef.set(localZone, {uses: Number.decrement(known.uses), zone: known.zone})
+					return known.zone
+				}
+				const local = DateTime.zoneToString(DateTime.zoneMakeLocal())
+				MutableRef.set(localZone, {uses: 256, zone: local})
+				return local
+			},
+			onSome: zoned => DateTime.zoneToString(zoned.zone)
+		})
 	)
 	const key = [zone, kind] as const
 	return pipe(
@@ -197,8 +211,12 @@ export function percentFigure(value: number) {
 	})
 }
 
-// A capacity in gigabytes: to a tenth below 100, whole and grouped above, "433 GB".
+// A capacity in gigabytes: to a tenth below 100, whole above, "433 GB", and in terabytes from 1,000 GB.
 export function capacityFigure(gigabytes: number) {
+	// A terabyte and more reads in terabytes, so a disk's size stays short enough for a narrow header: "1.8 TB".
+	if (gigabytes >= 999.5) {
+		return Figure.make({prefix: '', slot: 'memory', unit: 'TB', value: fractionFormat.format(gigabytes / 1000)})
+	}
 	return Figure.make({
 		prefix: '',
 		slot: 'memory',

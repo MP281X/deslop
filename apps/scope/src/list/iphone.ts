@@ -236,7 +236,7 @@ function logRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 	if (Array.isReadonlyArrayEmpty(filter.rows)) {
 		return filter.loading
 			? [loadingSection<never>(system, 'logs')]
-			: [listMessage<never>(system, {symbol, title: SEARCH_WORDS.noLogs(query)})]
+			: [listMessage<never>(system, {symbol, title: SEARCH_WORDS.noLogs(query, screen.range)})]
 	}
 	return [
 		section<never>(
@@ -285,7 +285,7 @@ function metricList(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 		return [
 			listMessage<never>(system, {
 				symbol,
-				title: String.isEmpty(query) ? SEARCH_WORDS.noMetrics : SEARCH_WORDS.noMetricsFor(query)
+				title: String.isEmpty(query) ? SEARCH_WORDS.noMetrics(screen.range) : SEARCH_WORDS.noMetricsFor(query)
 			})
 		]
 	}

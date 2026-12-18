@@ -25,7 +25,7 @@ export const ReadStatus = Html.component({message: Schema.Boolean, model: Schema
 	update: ($, online) => $.set(online),
 	view: (h, online) =>
 		h.span
-			.attr('role', 'status')
+			.attrs({'aria-label': 'Connection', role: 'status'})
 			.children(
 				online ? undefined : h.span.class('ui-chip').attr('data-tone', 'warning').children(h.span.children('Offline'))
 			)

@@ -112,7 +112,7 @@ it('puts each unit in its slot and keeps one precision per unit', () => {
 			'5.4\u00a0GB',
 			'150\u00a0GB',
 			'433\u00a0GB',
-			'1,837\u00a0GB',
+			'1.8\u00a0TB',
 			'<1\u00a0ms',
 			'8.2\u00a0h',
 			'$0.03',

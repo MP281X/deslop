@@ -7,6 +7,7 @@ import {Button as KitButton} from 'effect/ui/kit'
 import {NavigateMenu} from './focus.ts'
 import {Icon} from './icon.ts'
 import {RowLink} from './menu.ts'
+import {keyLabel} from './platform.ts'
 import {Avatar} from './status.ts'
 
 import {Control, Profile, checkedActions} from '#src/shared/model.ts'
@@ -123,9 +124,9 @@ export function SegmentLink<M>(h: Html.H<M>, options: SegmentOptions & {readonly
 		.children(...segmentContent(h, options))
 }
 
-// A key that does something, such as / for search.
+// A key that does something, such as / for search, written as this platform writes it.
 export function Kbd<M>(h: Html.H<M>, key: string) {
-	return h.kbd.class('ui-kbd').attr('aria-hidden', 'true').children(key)
+	return h.kbd.class('ui-kbd').attr('aria-hidden', 'true').children(keyLabel(key))
 }
 
 // The search over a list: the field the screen wires, under its glass, with the key that focuses it.

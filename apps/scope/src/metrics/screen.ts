@@ -16,7 +16,7 @@ import {
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
-import {RANGE, keptNotice, paneRead} from '#reads'
+import {keptNotice, paneRead, rangeOf} from '#reads'
 import type {ScopeReadFailure, Search} from '#reads'
 
 import type {MetricDetail, MetricFigure, MetricKind, MetricList, MetricSummary} from './contract.ts'
@@ -204,7 +204,9 @@ export function metricStateOf(model: Model) {
 		metric: Option.map(Option.all({app: model.route.search.source, name: model.route.search.metric}), query => {
 			const result = pipe(
 				model.metric,
-				Option.filter(found => found.app === query.app && found.name === query.name && found.range === RANGE),
+				Option.filter(
+					found => found.app === query.app && found.name === query.name && found.range === rangeOf(model.route.search)
+				),
 				Option.match({
 					onNone: () => AsyncResult.initial<MetricDetail, ScopeReadFailure>(),
 					onSome: found => found.result
@@ -231,7 +233,7 @@ export function metricReadOf(
 	if (
 		!Option.contains(model.route.search.metric, message.name) ||
 		!Option.contains(model.route.search.source, message.app) ||
-		RANGE !== message.range
+		rangeOf(model.route.search) !== message.range
 	) {
 		return undefined
 	}
@@ -240,7 +242,7 @@ export function metricReadOf(
 
 // The metrics read a subscription answers, kept only while the URL still names its range. Returning to the view keeps the list held, waiting, while its watch starts again, so its rows and position stay.
 export function metricsUpdate(model: Model, range: TimeFrame, result: Model['metrics']) {
-	if (range !== RANGE) return undefined
+	if (range !== rangeOf(model.route.search)) return undefined
 	if (AsyncResult.isInitial(result) && Option.isSome(AsyncResult.value(model.metrics))) {
 		return {metrics: AsyncResult.waiting(model.metrics)}
 	}

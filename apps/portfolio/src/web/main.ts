@@ -143,69 +143,127 @@ function visitReports(page: Page) {
 	})
 }
 
-// The page owns this app for its whole life.
+// A press on a link to the profile or the CV, with no modifier and no new tab: the route it asks for.
+function linkedRoute(event: MouseEvent) {
+	if (
+		event.defaultPrevented ||
+		event.button !== 0 ||
+		event.metaKey ||
+		event.ctrlKey ||
+		event.shiftKey ||
+		event.altKey
+	) {
+		return Option.none()
+	}
+	return pipe(
+		Option.liftPredicate(event.target, (target): target is Element => target instanceof Element),
+		Option.flatMapNullishOr(target => target.closest<HTMLAnchorElement>('a[href]')),
+		Option.filter(link => String.isEmpty(link.target)),
+		Option.map(link => new URL(link.href)),
+		Option.filter(address => address.origin === location.origin),
+		Option.flatMap(address => PortfolioRoute.parse(address.pathname)),
+		Option.map(route => {
+			event.preventDefault()
+			return route
+		})
+	)
+}
+
+// The routes the page shows: the first from the address, then each link to the other page, pushed in place, and each Back or Forward.
+const routes = Stream.concat(
+	Stream.sync(() => Option.getOrElse(PortfolioRoute.parse(location.pathname), () => PortfolioRoute.Home())),
+	Stream.merge(
+		Stream.fromEventListener<MouseEvent>(document, 'click').pipe(
+			Stream.filterMap(Filter.fromPredicateOption(linkedRoute)),
+			Stream.tap(route =>
+				Effect.sync(() => {
+					const path = PortfolioRoute.print(route)
+					if (path !== location.pathname) history.pushState(undefined, '', path)
+					scrollTo(0, 0)
+				})
+			)
+		),
+		Stream.map(Stream.fromEventListener(window, 'popstate'), () =>
+			Option.getOrElse(PortfolioRoute.parse(location.pathname), () => PortfolioRoute.Home())
+		)
+	)
+)
+
+// Telemetry joins once, with the first profile: the printable CV opened on its own stays without it.
+const telemetryAdded = MutableRef.make(false)
+
+// One page drawn in the root: the printable CV, which joins the room without a cursor so its reader counts and a print is told, or the public profile.
+function drawPage(root: HTMLElement, route: PortfolioRoute) {
+	root.replaceChildren()
+	if (PortfolioRoute.isAnyOf(['Cv'])(route)) {
+		return Effect.flatMap(
+			Effect.promise(() => import('#cv/view.ts')),
+			drawing =>
+				Layer.launch(
+					mountPublicWeb(
+						elements =>
+							pipe(
+								Component.withElements(elements)({
+									message: Schema.Literal('Print'),
+									model: Schema.Void,
+									name: 'PortfolioCV'
+								}).make({
+									head: () => [Head.title(CvScreen.title)],
+									init: Function.constUndefined,
+									// The sheet never waits for the beacon: it loads once the CV is up, and a failed load leaves the CV as it is.
+									subscriptions: () => [
+										Subscription.make(
+											'beacon',
+											Stream.unwrap(
+												Effect.promise(() => import('#presence/screen.ts')).pipe(
+													Effect.map(presence => presence.beacon(visitReports('cv'))),
+													Effect.catchCause(cause =>
+														Effect.as(Effect.logWarning('The CV beacon did not load', cause), Stream.empty)
+													)
+												)
+											)
+										)
+									],
+									update: $ => $.run(Command.asNoop(Print.make({}))),
+									view: drawing.WebCv
+								}),
+								Component.provide(AtomRegistry.layer)
+							),
+						{},
+						root
+					)
+				)
+		)
+	}
+	return Effect.gen(function* () {
+		if (!MutableRef.getAndSet(telemetryAdded, true)) addPageTelemetry('@deslop/portfolio')
+		const view = yield* Effect.promise(() => import('#presence/view.ts'))
+		return yield* Layer.launch(
+			mountPublicWeb(
+				elements =>
+					view.ProfilePage(elements, {
+						pointer: pointerPositions,
+						resize: resizes,
+						viewport: readViewport,
+						visit: visitReports('profile')
+					}),
+				{},
+				root
+			)
+		)
+	})
+}
+
+// The page owns this app for its whole life: a link between the profile and the CV swaps the page in place, without loading the site again.
 Effect.gen(function* () {
 	const root = document.getElementById('root')
 	if (Predicate.isNull(root)) return yield* Effect.die('Portfolio has no mount element')
 
 	yield* Effect.forkScoped(enableOfflineShell(['/', '/cv']))
 
-	const route = Option.getOrElse(PortfolioRoute.parse(location.pathname), () => PortfolioRoute.Home())
-	// The public profile is the start screen; the printable CV joins the room without a cursor, so its reader counts and a print is told.
-	if (PortfolioRoute.isAnyOf(['Cv'])(route)) {
-		const drawing = yield* Effect.promise(() => import('#cv/view.ts'))
-		return yield* Layer.launch(
-			mountPublicWeb(
-				elements =>
-					pipe(
-						Component.withElements(elements)({
-							message: Schema.Literal('Print'),
-							model: Schema.Void,
-							name: 'PortfolioCV'
-						}).make({
-							head: () => [Head.title(CvScreen.title)],
-							init: Function.constUndefined,
-							// The sheet never waits for the beacon: it loads once the CV is up, and a failed load leaves the CV as it is.
-							subscriptions: () => [
-								Subscription.make(
-									'beacon',
-									Stream.unwrap(
-										Effect.promise(() => import('#presence/screen.ts')).pipe(
-											Effect.map(presence => presence.beacon(visitReports('cv'))),
-											Effect.catchCause(cause =>
-												Effect.as(Effect.logWarning('The CV beacon did not load', cause), Stream.empty)
-											)
-										)
-									)
-								)
-							],
-							update: $ => $.run(Command.asNoop(Print.make({}))),
-							view: drawing.WebCv
-						}),
-						Component.provide(AtomRegistry.layer)
-					),
-				{},
-				root
-			)
-		)
-	}
-	// Only the presence client sends telemetry: the printable CV stays without it.
-	yield* Effect.sync(() => addPageTelemetry('@deslop/portfolio'))
-	return yield* Effect.flatMap(
-		Effect.promise(() => import('#presence/view.ts')),
-		view =>
-			Layer.launch(
-				mountPublicWeb(
-					elements =>
-						view.ProfilePage(elements, {
-							pointer: pointerPositions,
-							resize: resizes,
-							viewport: readViewport,
-							visit: visitReports('profile')
-						}),
-					{},
-					root
-				)
-			)
+	return yield* routes.pipe(
+		Stream.changesWith((one, other) => one._tag === other._tag),
+		Stream.switchMap(route => Stream.fromEffect(drawPage(root, route))),
+		Stream.runDrain
 	)
 }).pipe(Layer.effectDiscard, Layer.launch, Effect.runFork)

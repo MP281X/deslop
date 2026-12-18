@@ -234,7 +234,7 @@ export function SortButton<M>(
 
 // What opens under a row, across every column.
 export function RowMore<M>(h: Html.H<M>, key: string) {
-	return h.div.key(key).class('ui-tr-more')
+	return h.div.key(key).class('ui-tr-more').attr('data-row-more', '')
 }
 
 // A name that, when cut, loses its middle instead of its end, so names that differ only in their last part, such as two previews, stay apart in a narrow column.
