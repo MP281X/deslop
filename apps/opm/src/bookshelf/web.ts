@@ -13,16 +13,9 @@ import {Mark} from '@deslop/components/web/status'
 
 import type {OpmScreen} from '#app'
 
-import {CHAPTERS_FAILED, SEARCH_CHAPTERS, SECTIONS, newOf, sectionPath} from '#library/screen.ts'
+import {SEARCH_CHAPTERS, SECTIONS, newOf, sectionPath} from '#library/screen.ts'
 import {chapterList} from '#library/web.ts'
 import {ChapterReader} from '#reader/web.ts'
-
-// What the chapters' read stands at: waiting, failed or ready.
-function chaptersRead(screen: OpmScreen) {
-	if (screen.failed) return CHAPTERS_FAILED
-	if (screen.waiting) return LOADING
-	return READY
-}
 
 // The section's chapters in one column: both series on the home, the chapter to pick up pinned first, then what is new, then the rest; a chapter opens straight into the reader over them. The sidebar's sections count what is new, and the bar's search finds a chapter of either series.
 export function OpmPage(h: WebHost, screen: OpmScreen) {
@@ -40,7 +33,8 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 					list: {
 						content: () => chapterList(h, screen),
 						lead: Mark(h, {symbol: sectionOf(SECTIONS, screen.section).symbol}),
-						read: chaptersRead(screen),
+						// What the chapters' read stands at: failed and why, waiting or ready.
+						read: Option.getOrElse(screen.failure, () => (screen.waiting ? LOADING : READY)),
 						subtitle: screen.headLine,
 						title: listTitle(sectionOf(SECTIONS, screen.section).label, screen.query)
 					},

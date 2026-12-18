@@ -251,6 +251,18 @@ export function peopleGroups(people: readonly PersonRow[]) {
 	return {members, waiting}
 }
 
+// Who still waits and how many members there are as the admin's answers leave them, for every count and the verdict: from the moment an answer is sent, an answered request no longer waits, an approved one is a member and a removed member is gone, while each answered row keeps its place.
+export function standingOf(people: {readonly members: readonly PersonRow[]; readonly waiting: readonly PersonRow[]}) {
+	const waiting = Array.filter(people.waiting, person => Option.isNone(person.answered))
+	return {
+		members:
+			people.members.length -
+			Array.countBy(people.members, person => Option.contains(person.answered, 'remove')) +
+			Array.countBy(people.waiting, person => Option.contains(person.answered, 'approve')),
+		waiting
+	}
+}
+
 // The people an admin lists from the last read; the admin is the header's, not a row.
 export function peopleOf(people: PeopleRead, now: DateTime.Utc, viewer: Option.Option<UserId> = Option.none()) {
 	return peopleRows(

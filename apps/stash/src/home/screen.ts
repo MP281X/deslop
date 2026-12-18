@@ -22,15 +22,15 @@ import {RpcClientError} from 'effect/rpc'
 import {Command, UiSchema} from 'effect/ui'
 import type {Component} from 'effect/ui'
 
-import {RECONNECTING, ageOf, dayOf, inZone} from '@deslop/components/format'
+import {ageOf, dayOf, inZone} from '@deslop/components/format'
 import {focusTarget} from '@deslop/components/keys'
 import {executableMark} from '@deslop/components/marks'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
-import {blockingFailure, isDropped} from '@deslop/runtime/client/live-stream'
+import {blockingFailure, readCause} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
-import {Action, LoadPicture, Refused, ShareId, StashRoute, articleOf, problemText, queryOf} from '#reads'
+import {Action, LoadPicture, Refused, ShareId, StashRoute, articleOf, queryOf} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
 
@@ -542,10 +542,9 @@ export function withTag(query: string, tag: TagName) {
 }
 
 // How a pane's read stands: waiting for its first answer, failed with nothing to show and why, or ready. Live subscriptions reopen automatically. A failure after a first answer leaves the last value on screen.
-export function paneOf(read: AsyncResult.AsyncResult<unknown, unknown>) {
+export function paneOf(read: AsyncResult.AsyncResult<unknown, unknown>, noun = 'notes') {
 	return Option.match(blockingFailure(read), {
 		onNone: () => (Option.isNone(AsyncResult.value(read)) ? LOADING : READY),
-		onSome: cause =>
-			PaneRead.Failed({cause: isDropped(Cause.squash(cause)) ? RECONNECTING : problemText(cause), noun: 'notes'})
+		onSome: cause => PaneRead.Failed({cause: readCause(cause, 'Stash'), noun})
 	})
 }

@@ -644,7 +644,13 @@ export function foldRow<M>(
 export function verdictRow<M>(
 	ui: SwiftUI,
 	theme: Theme,
-	options: {readonly expanded: boolean; readonly toggle: (el: ButtonElement<M>) => Leaf<M>; readonly verdict: Verdict}
+	options: {
+		readonly expanded: boolean
+		// Rows answered on this page, kept under the verdict until it is left even once it says Everything ok.
+		readonly kept?: boolean
+		readonly toggle: (el: ButtonElement<M>) => Leaf<M>
+		readonly verdict: Verdict
+	}
 ) {
 	const mark = ui
 		.Image<M>()
@@ -655,11 +661,13 @@ export function verdictRow<M>(
 				? SECONDARY
 				: Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].warning})
 		])
-	if (options.verdict.ok) return row<M>(ui, theme, {id: 'verdict', mark, name: options.verdict.title, role: 'fact'})
+	if (options.verdict.ok && options.kept !== true) {
+		return row<M>(ui, theme, {id: 'verdict', mark, name: options.verdict.title, role: 'fact'})
+	}
 	return foldRow<M>(ui, theme, {
 		expanded: options.expanded,
 		id: 'verdict',
-		label: `${options.verdict.title}, ${options.verdict.line}`,
+		label: pipe([options.verdict.title, options.verdict.line], Array.filter(String.isNonEmpty), Array.join(', ')),
 		mark,
 		name: options.verdict.title,
 		subtitle: options.verdict.line,

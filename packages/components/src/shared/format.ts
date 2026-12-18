@@ -43,11 +43,12 @@ const DATE_KINDS = {
 } satisfies Record<DateKind, Intl.DateTimeFormatOptions>
 // The kinds that write a month short, which reads as its first three letters.
 const SHORT_MONTHS: readonly DateKind[] = ['day', 'dayWithYear', 'month', 'weekday']
-const dateFormats = MutableHashMap.empty<readonly [string, DateKind], Intl.DateTimeFormat>()
-// This device's zone, read at most once a frame: reading it builds an Intl format, which costs more than the date it writes, and a redraw writes hundreds. A zone changed by travel shows on the next redraw.
+// Keyed by zone and kind as one string, so a redraw's hundreds of dates look their format up without hashing a structure each.
+const dateFormats = MutableHashMap.empty<`${string} ${DateKind}`, Intl.DateTimeFormat>()
+// This device's zone, read at most once a second: reading it builds an Intl format, which costs more than the date it writes, and a redraw writes hundreds. A zone changed by travel shows on the next redraw after it.
 const localZone = MutableRef.make({at: -Infinity, zone: ''})
-// How long a zone read stands: one frame, so one redraw reads it once.
-const ZONE_FRAME_MS = 16
+// How long a zone read stands: a second, longer than any redraw on a slow phone, so one redraw reads it once, never once per frame it spans.
+const ZONE_HOLD_MS = 1000
 
 export type ClockUnit = typeof ClockUnit.Type
 export const ClockUnit = Schema.Literals(['millisecond', 'minute', 'second'])
@@ -122,7 +123,7 @@ function dateFormat(at: DateTime.DateTime, kind: DateKind) {
 			onNone: () => {
 				const now = performance.now()
 				const known = MutableRef.get(localZone)
-				if (now - known.at < ZONE_FRAME_MS) return known.zone
+				if (now - known.at < ZONE_HOLD_MS) return known.zone
 				const local = DateTime.zoneToString(DateTime.zoneMakeLocal())
 				MutableRef.set(localZone, {at: now, zone: local})
 				return local
@@ -130,7 +131,7 @@ function dateFormat(at: DateTime.DateTime, kind: DateKind) {
 			onSome: zoned => DateTime.zoneToString(zoned.zone)
 		})
 	)
-	const key = [zone, kind] as const
+	const key = `${zone} ${kind}` as const
 	return pipe(
 		dateFormats,
 		MutableHashMap.get(key),
@@ -329,6 +330,11 @@ export function couldNotLoad(noun: string) {
 
 // A value on its way inside a row already drawn, such as a fact whose read is pending, on every surface; a list still to come draws its rows' shapes instead.
 export const READING = 'Reading…'
+
+// A thing on its way that takes the place it will fill, such as a chapter, a page or a ticket, on every surface: `Reading Chapter 30…`.
+export function readingOf(thing: string) {
+	return `Reading ${thing}…`
+}
 
 // Why a read is not there yet while its live connection opens again, on every surface.
 export const RECONNECTING = 'Reconnecting…'

@@ -193,13 +193,19 @@
 	}
 }
 
-/* Three figures wide from the first frame, so a count that lands, such as 40 after 0, never moves its row's words. */
+/* Three figures wide from the first frame, so a count that lands, such as 40 after 0, never moves its row's words. It starts at its right edge, so a digit gained grows it to the left without moving it; its words keep their own order inside. */
 .ui-nav > .ui-count {
 	flex: none;
 	min-inline-size: 3ch;
+	direction: rtl;
 	font-size: 12px;
 	font-variant-numeric: tabular-nums;
-	text-align: end;
+	text-align: start;
+}
+
+.ui-nav > .ui-count > span {
+	direction: ltr;
+	unicode-bidi: isolate;
 }
 
 .ui-nav-label {
@@ -258,6 +264,23 @@
 	}
 }
 
+/* A head that keeps its facts on a second line at every width, such as Deploy's machine, whose title, facts and controls cannot share one line in a 420 px list: as tall from the first frame, so opening an item beside it moves nothing, and the detail's header beside it is as tall, so both bars end on one hairline. Folded, every column has two lines. */
+.ui-head[data-two-line],
+.ui-shell:has(> [data-pane='list'] > .ui-head[data-two-line]) > [data-pane='detail'] > .ui-head {
+	position: relative;
+	height: calc(var(--bar) + 16px);
+	padding-bottom: 16px;
+}
+.ui-head[data-two-line] > .ui-subtitle,
+.ui-shell:has(> [data-pane='list'] > .ui-head[data-two-line]) > [data-pane='detail'] > .ui-head > .ui-subtitle {
+	position: absolute;
+	inset: auto 8px calc((var(--bar) - var(--control)) / 2) var(--gutter);
+}
+.ui-head[data-two-line] > :is(h1, h2),
+.ui-shell:has(> [data-pane='list'] > .ui-head[data-two-line]) > [data-pane='detail'] > .ui-head > :is(h1, h2) {
+	line-height: var(--control);
+}
+
 /* A read that failed again since the column drew, such as a lost connection: a warning in its bar, its words giving way to the title and controls down to the mark, which opens why. */
 .ui-head-notice {
 	display: flex;
@@ -290,6 +313,15 @@
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
+}
+
+/* A notice with its words keeps one width whatever they say, its warning and words starting at its left edge, so words that change, as `Reconnecting…` becoming `Showing the last reading from 2 min ago`, never move it or each other. */
+.ui-head-notice:has(> button > span) {
+	flex-basis: 40ch;
+}
+.ui-head-notice:has(> button > span) > button {
+	width: 100%;
+	justify-content: flex-start;
 }
 
 .ui-head-notice > [popover] {

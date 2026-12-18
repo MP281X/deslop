@@ -1,11 +1,18 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, MutableRef, Number, Option, Ref, Schedule, Stream, pipe} from 'effect'
+import {Array, Cause, Effect, MutableRef, Number, Option, Ref, Schedule, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
 
-import {blockingFailure, foldDeltas, isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from './live-stream.ts'
+import {
+	blockingFailure,
+	foldDeltas,
+	isDeniedCause,
+	keepValueThroughOutages,
+	readCause,
+	reconnectOnDrop
+} from './live-stream.ts'
 
 import {AuthError, AuthReason} from '#shared/auth.ts'
 import {ReadMethod} from '#shared/rpc.ts'
@@ -182,3 +189,21 @@ it.effect(
 		assert.deepStrictEqual(Array.fromIterable(shown), [[1], [1, 2], [3]])
 	})
 )
+
+function failure(message: string) {
+	return AuthError.make({message, reason: AuthReason.cases.Failed.make({})})
+}
+
+it('says Reconnecting… only for a dropped connection, else one short line of the failure, else the service to check', () => {
+	assert.strictEqual(readCause(Cause.fail(unavailable), 'OPM'), 'Reconnecting…')
+	assert.strictEqual(readCause(Cause.fail(denied), 'OPM'), 'Not allowed')
+	assert.strictEqual(
+		readCause(Cause.fail(failure('  Catalogue answered 500\n    at handler (server.ts:1)')), 'OPM'),
+		'Catalogue answered 500'
+	)
+	const long = readCause(Cause.fail(failure(String.repeat('word ', 40))), 'OPM')
+	assert.strictEqual(long.length, 80)
+	assert.isTrue(String.endsWith(long, '…'))
+	assert.strictEqual(readCause(Cause.fail(failure('')), 'OPM'), 'Check the OPM service.')
+	assert.strictEqual(readCause(Cause.die('boom'), 'OPM'), 'Check the OPM service.')
+})

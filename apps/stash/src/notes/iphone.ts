@@ -412,7 +412,6 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 			content: screen.articleMissing
 				? () => unavailable<never>(system, {cause: NOTE_GONE, symbol: STATE_SYMBOLS.missing, title: NOT_FOUND})
 				: Function.constUndefined,
-			noun: 'note',
 			read: screen.articleRead,
 			title: NOTE
 		}),
@@ -500,7 +499,6 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 						key: `article:${note.id}`,
 						rows: [lead, section<never>(system, 'body', '', body), tags]
 					}),
-				noun: 'note',
 				place: `stash:${screen.accountGeneration}:note:${note.id}`,
 				read: screen.articleRead,
 				subtitle: pipe(

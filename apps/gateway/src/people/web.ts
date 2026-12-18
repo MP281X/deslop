@@ -26,7 +26,7 @@ import type {ColumnOptions} from '@deslop/components/web/table'
 import {ACTS} from '@deslop/runtime/shared/identity'
 import type {PersonAct} from '@deslop/runtime/shared/identity'
 
-import {answerId} from './screen.ts'
+import {answerId, standingOf} from './screen.ts'
 import type {PersonRow} from './screen.ts'
 
 import {Fold, NO_PEOPLE, PEOPLE_GROUPS, SECTION_SYMBOLS, foldId} from '#home/screen.ts'
@@ -119,19 +119,20 @@ export function peopleTable(
 	if (Array.isReadonlyArrayEmpty(people.waiting) && Array.isReadonlyArrayEmpty(people.members)) {
 		return Empty(h, {symbol: SECTION_SYMBOLS.people, title: NO_PEOPLE})
 	}
+	const standing = standingOf(people)
 	return Table(h, {
 		columns: [PERSON_COLUMNS.name, PERSON_COLUMNS.action],
 		groups: [
 			Array.isReadonlyArrayNonEmpty(people.waiting) &&
 				TableGroup(h, {
-					count: people.waiting.length,
+					count: standing.waiting.length,
 					key: PEOPLE_GROUPS.waiting,
 					rows: Array.flatMap(people.waiting, person => personRows(h, person, options)),
 					title: PEOPLE_GROUPS.waiting
 				}),
 			Array.isReadonlyArrayNonEmpty(people.members) &&
 				TableGroup(h, {
-					count: people.members.length,
+					count: standing.members,
 					key: PEOPLE_GROUPS.members,
 					rows: Array.flatMap(people.members, person => personRows(h, person, options)),
 					title: PEOPLE_GROUPS.members

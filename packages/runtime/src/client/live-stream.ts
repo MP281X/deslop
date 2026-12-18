@@ -5,12 +5,15 @@ import {
 	Effect,
 	Function,
 	MutableRef,
+	Number,
 	Option,
 	Predicate,
 	References,
 	Schedule,
 	Schema,
 	Stream,
+	String,
+	Struct,
 	pipe
 } from 'effect'
 import type {Context} from 'effect'
@@ -21,10 +24,15 @@ import type {Atom, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import type {Rpc, RpcClient, RpcSchema} from 'effect/rpc'
 
+import {RECONNECTING} from '@deslop/components/format'
+
 import type {Shell} from '#client/shell.ts'
 import {AuthError, isDenied} from '#shared/auth.ts'
 import {ReadMethod} from '#shared/rpc.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
+
+// How long a failure's own words may run under “Couldn’t load …”: one short line, the rest cut.
+const CAUSE_LENGTH = 80
 
 function isDeniedReason(reason: Cause.Reason<unknown>) {
 	return Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && isDenied(reason.error)
@@ -141,6 +149,24 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 export function isDropped(error: unknown) {
 	if (Schema.is(AuthError)(error)) return Predicate.isTagged(error.reason, 'Unavailable')
 	return Schema.is(RpcClientError.RpcClientError)(error) && !Schema.is(RpcClientError.RpcClientDefect)(error.reason)
+}
+
+// Why a read with nothing kept failed, as every pane words it under “Couldn’t load …” beside Retry: Reconnecting… only while a dropped connection opens again, else the first line of the failure's own words, cut to one short line, else the app's service to check.
+export function readCause(cause: Cause.Cause<unknown>, app: string) {
+	const error = Cause.squash(cause)
+	if (isDropped(error)) return RECONNECTING
+	return pipe(
+		Option.liftPredicate(error, Predicate.hasProperty('message')),
+		Option.map(Struct.get('message')),
+		Option.filter(Predicate.isString),
+		Option.flatMap(message => Array.head(String.split(String.trim(message), /\r?\n/u))),
+		Option.map(String.trim),
+		Option.filter(String.isNonEmpty),
+		Option.map(line =>
+			line.length > CAUSE_LENGTH ? `${String.trimEnd(String.slice(line, 0, Number.decrement(CAUSE_LENGTH)))}…` : line
+		),
+		Option.getOrElse(() => `Check the ${app} service.`)
+	)
 }
 
 // Whether a failure holds the origin not answering at all: an HTTP request that never connected or never got its answer, not an answer of its own, however bad, nor a socket that failed to open.

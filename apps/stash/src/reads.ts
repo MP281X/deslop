@@ -275,7 +275,7 @@ export const Action = Schema.TaggedUnion({
 
 const services = Effect.all({device: Device, reads: StashReads, registry: AtomRegistry.AtomRegistry}, {concurrency: 1})
 
-export function problemText(cause: Cause.Cause<unknown>) {
+function problemText(cause: Cause.Cause<unknown>) {
 	const error = Cause.squash(cause)
 	if (Predicate.hasProperty(error, 'message') && Predicate.isString(error.message)) return error.message
 	return 'Stash could not complete this action.'

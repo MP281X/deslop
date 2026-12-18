@@ -260,7 +260,7 @@ const Screen = Component.define({
 				// What each section says of itself in the sidebar and the section menu.
 				lines: sectionLines({home, keys: keyRows, range, usage: answered.usage, ...groups}),
 				// What needs a look, under the verdict the spend leads with.
-				look: lookOf({keys: keyRows, waiting: groups.waiting}),
+				look: lookOf({keys: keyRows, ...groups}),
 				people
 			}
 		}

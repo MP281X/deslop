@@ -70,6 +70,7 @@ function sectionPage(h: WebHost, screen: ListedScreen) {
 					groups: [
 						VerdictRow(h, {
 							expanded: screen.lookOpen,
+							kept: screen.look.kept,
 							rows: [
 								...Array.flatMap(screen.look.waiting, person => personRows(h, person, {screen})),
 								...Array.map(screen.look.keys, key => keyRow(h, key, {screen}))

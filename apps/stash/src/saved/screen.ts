@@ -148,7 +148,7 @@ export function reading(model: Model, now: DateTime.Utc) {
 		Option.exists(articleOf(model.route), open => !Array.some(valueOf(model.notes), note => note.id === open))
 	const loaded = Option.match(item, {
 		onNone: Function.constant(read),
-		onSome: () => (offline || AsyncResult.isInitial(model.article) ? READY : paneOf(model.article))
+		onSome: () => (offline || AsyncResult.isInitial(model.article) ? READY : paneOf(model.article, 'note'))
 	})
 	return {
 		article: Option.map(item, note => {

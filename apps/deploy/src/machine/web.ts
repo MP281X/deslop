@@ -255,7 +255,13 @@ export function usageTable(h: WebHost, screen: UsageOptions) {
 // The machine's page, the app's home: its verdict, always in its place, then the chosen metric's hour on fixed 0–100% of real capacity, then the apps ranked by it. A search shows only what it finds.
 export function machinePage(h: WebHost, screen: DeployScreen, directory: Directory) {
 	return Option.match(screen.machine, {
-		onNone: () => ({content: Function.constUndefined, controls: undefined, read: screen.inventoryRead, title: ''}),
+		onNone: () => ({
+			content: Function.constUndefined,
+			controls: undefined,
+			read: screen.inventoryRead,
+			title: '',
+			twoLine: true
+		}),
 		onSome: machine =>
 			({
 				content: () => {
@@ -327,7 +333,9 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 				lead: Mark(h, {symbol: 'server.rack'}),
 				read: screen.inventoryRead,
 				subtitle: screen.headLine,
-				title: listTitle(machine.name, screen.query)
+				title: listTitle(machine.name, screen.query),
+				// Its capacity facts, title and two controls cannot share one line in the 420 px list beside an open app: the facts keep a line of their own from the first frame.
+				twoLine: true
 			}) satisfies PaneOptions<never>
 	})
 }

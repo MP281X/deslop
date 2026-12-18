@@ -49,6 +49,8 @@ export type PaneOptions<M> = {
 	// Quiet facts after the title, such as a count or a range; a narrow bar drops them first.
 	readonly subtitle?: string | undefined
 	readonly title: string
+	// Its facts on a second line under the title from the first frame, at every width, so a page whose title, facts and controls cannot share one line in a 420 px list, such as Deploy's machine, never cuts them or changes height when an item opens beside it.
+	readonly twoLine?: boolean | undefined
 	// What the column draws while its read loads, when it has more than rows to wait for: its static controls and what it already holds. Drawn in the content's own place, so the controls keep focus when the read lands.
 	readonly waiting?: (() => View.Input<M>) | undefined
 }
@@ -102,6 +104,11 @@ export function navSections<Id extends string>(
 	)
 }
 
+// A sidebar item's figure at its end. The box starts at its right edge and holds its words in their own order, so a figure that gains a digit, as `9 new` becoming `10 new`, grows to the left without moving where it starts.
+function navCount<M>(h: Html.H<M>, figure: string) {
+	return h.span.class('ui-count').children(h.span.children(figure))
+}
+
 // The signed-in account as the shell's account menu draws it, and its way to sign in or out: the screen's `accountSignOut` and `authenticate`.
 export type AccountOptions = {
 	readonly account: Option.Option<SignedIn>
@@ -128,9 +135,7 @@ function navItem<M>(h: Html.H<M>, page: NavPage) {
 				onSome: source => h.img.class('ui-mark').attrs({alt: '', height: '20', src: source, width: '20'})
 			}),
 			h.span.children(page.label),
-			Option.getOrUndefined(
-				Option.map(page.count, count => h.span.class('ui-count').children(countFormat.format(count)))
-			)
+			Option.getOrUndefined(Option.map(page.count, count => navCount(h, countFormat.format(count))))
 		)
 }
 
@@ -148,7 +153,7 @@ function sectionItem<M>(h: Html.H<M>, nav: NavSection) {
 		.children(
 			Icon(h, nav.section.symbol),
 			h.span.children(nav.section.label),
-			Option.getOrUndefined(Option.map(nav.line.figure, figure => h.span.class('ui-count').children(figure)))
+			Option.getOrUndefined(Option.map(nav.line.figure, figure => navCount(h, figure)))
 		)
 }
 
@@ -318,49 +323,52 @@ function head<M>(
 			title: pane.title
 		})
 		.children(pane.title)
-	return h.header.class('ui-head').children(
-		Option.getOrUndefined(
-			Option.map(place.back, back =>
-				back
-					.press(
-						RowLink(h, Option.some(back.href))
-							.class('ui-icon-button ui-back')
-							.attrs({'aria-label': `Back to ${back.label}`, 'data-back': '', title: back.label}),
-						ROW_OPEN
-					)
-					.children(Icon(h, 'chevron.left'))
-			)
-		),
-		Predicate.isNotUndefined(pane.lead) && h.span.class('ui-lead').attr('aria-hidden', 'true').children(pane.lead),
-		Option.isSome(place.heading) && title,
-		Predicate.isNotUndefined(pane.status) && pane.status,
-		Predicate.isNotUndefined(pane.subtitle) &&
-			!String.isEmpty(pane.subtitle) &&
-			h.span.class('ui-subtitle').children(pane.subtitle),
-		pane.filters,
-		h.span.class('ui-end'),
-		// A refresh that failed after the column drew, such as a lost connection: a warning in its bar, saying why in the list's and opening the whole of it, so the rows stay where they are. It sits at the bar's end before the controls, so a subtitle that changes never moves it.
-		Predicate.isNotUndefined(place.notice) &&
-			h.span
-				.key('notice')
-				.class('ui-head-notice')
-				.children(
-					h.button
-						.attrs({
-							'aria-label': place.notice,
-							popovertarget: `ui-notice-${place.name}`,
-							title: place.notice,
-							type: 'button'
-						})
-						.children(
-							Icon(h, 'exclamationmark.triangle', 14),
-							// The detail beside the list leaves the words to the list's bar, so they show once.
-							place.name === 'list' && h.span.attr('aria-hidden', 'true').children(place.notice)
-						),
-					h.span.attrs({id: `ui-notice-${place.name}`, popover: 'auto', role: 'status'}).children(place.notice)
-				),
-		pane.controls
-	)
+	return h.header
+		.class('ui-head')
+		.attr('data-two-line', pane.twoLine === true ? '' : undefined)
+		.children(
+			Option.getOrUndefined(
+				Option.map(place.back, back =>
+					back
+						.press(
+							RowLink(h, Option.some(back.href))
+								.class('ui-icon-button ui-back')
+								.attrs({'aria-label': `Back to ${back.label}`, 'data-back': '', title: back.label}),
+							ROW_OPEN
+						)
+						.children(Icon(h, 'chevron.left'))
+				)
+			),
+			Predicate.isNotUndefined(pane.lead) && h.span.class('ui-lead').attr('aria-hidden', 'true').children(pane.lead),
+			Option.isSome(place.heading) && title,
+			Predicate.isNotUndefined(pane.status) && pane.status,
+			Predicate.isNotUndefined(pane.subtitle) &&
+				!String.isEmpty(pane.subtitle) &&
+				h.span.class('ui-subtitle').children(pane.subtitle),
+			pane.filters,
+			h.span.class('ui-end'),
+			// A refresh that failed after the column drew, such as a lost connection: a warning in its bar, saying why in the list's and opening the whole of it, so the rows stay where they are. It sits at the bar's end before the controls, so a subtitle that changes never moves it.
+			Predicate.isNotUndefined(place.notice) &&
+				h.span
+					.key('notice')
+					.class('ui-head-notice')
+					.children(
+						h.button
+							.attrs({
+								'aria-label': place.notice,
+								popovertarget: `ui-notice-${place.name}`,
+								title: place.notice,
+								type: 'button'
+							})
+							.children(
+								Icon(h, 'exclamationmark.triangle', 14),
+								// The detail beside the list leaves the words to the list's bar, so they show once.
+								place.name === 'list' && h.span.attr('aria-hidden', 'true').children(place.notice)
+							),
+						h.span.attrs({id: `ui-notice-${place.name}`, popover: 'auto', role: 'status'}).children(place.notice)
+					),
+			pane.controls
+		)
 }
 
 function column<M>(

@@ -368,10 +368,10 @@ export const journeys = {
 		servers: [{app: 'deploy', seed: seedDeploy, tools: deployTools}],
 		steps: [
 			{label: 'apps', wait: 'atlas'},
-			{click: 'atlas', label: 'open atlas', result: true, until: '~deslop-atlas.service'},
+			{click: 'atlas', label: 'open atlas', result: true, until: '[data-pane="detail"] h1[title="atlas"]'},
 			// Folded, the detail stands alone, so the list is a Back away.
 			{click: 'Back to Apps', folded: true, label: 'back', until: 'beacon'},
-			{click: 'beacon', label: 'open beacon', result: true, until: '~deslop-beacon.service'}
+			{click: 'beacon', label: 'open beacon', result: true, until: '[data-pane="detail"] h1[title="beacon"]'}
 		]
 	},
 	gateway: {

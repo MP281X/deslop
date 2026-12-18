@@ -126,7 +126,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			const depth = routeDepth(model.route)
 			const notFound = Predicate.isUndefined(depth)
 			const overview = AsyncResult.value(model.overview)
-			const routes = routeRowsOf(overview)
+			const routes = routeRowsOf(overview, {saved: isSavedRead(model.overview)})
 			const look = lookOf(routes)
 			const apps = appRowsOf(AsyncResult.value(model.history), overview, routes)
 			const openApp = appOf(model.route.search)

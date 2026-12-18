@@ -59,7 +59,7 @@ const RUN = {
 
 const COLUMNS = [ROW.name, ROW.history, ROW.figure]
 
-// A route as every list and the list_operations view draw it: its app's mark, its name, its state word and why on the line under it, and its p95. On the page a press opens its telling run, the failing or slowest span already open.
+// A route as every list and the list_operations view draw it: its app's mark, its name, its state word and figures on the line under it, why it fails, one line long while it fails, and its p95. On the page a press opens its telling run, the failing or slowest span already open.
 export function routeRow(
 	h: WebHost,
 	row: RouteFace,
@@ -70,7 +70,8 @@ export function routeRow(
 		readonly target?: Target<never>
 	} = {}
 ) {
-	return TableRow(h, {key: options.key ?? row.id, wrap: true}).children(
+	// A failing route's line keeps to one line, its whole text in its label: clipping a wrapped line to a fixed height costs the list's next press a frame of paint.
+	return TableRow(h, {key: options.key ?? row.id, lines: row.failing ? 1 : undefined, wrap: true}).children(
 		Cell(h, ROW.name, {code: true, depth: options.depth ?? 0, name: true}).children(
 			Predicate.isNotUndefined(options.depth) && RowFoldGap(h),
 			appMark(h, row.app),

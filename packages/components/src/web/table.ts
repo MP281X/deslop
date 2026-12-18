@@ -130,7 +130,7 @@ export function TableRow<M>(
 		.style({'--lines': Predicate.isUndefined(options.lines) ? undefined : `${options.lines}`})
 		.attrs({
 			'aria-busy': options.busy === true ? 'true' : undefined,
-			'data-lines': Predicate.isUndefined(options.lines) ? undefined : '',
+			'data-lines': Predicate.isUndefined(options.lines) ? undefined : `${options.lines}`,
 			'data-wrap': options.wrap === true ? '' : undefined,
 			role: 'listitem'
 		})
@@ -310,12 +310,16 @@ export function VerdictRow<M>(
 	h: Html.H<M>,
 	options: {
 		readonly expanded: boolean
+		// Rows answered on this page, kept under the verdict until it is left even once it says Everything ok, so an answer never closes the rows under the pointer.
+		readonly kept?: boolean
 		readonly rows: View.Input<M>
 		readonly toggle: (button: ReturnType<typeof RowButton<M>>) => ReturnType<typeof RowButton<M>>
 		readonly verdict: Verdict
 	}
 ) {
 	const look = !options.verdict.ok
+	// Something is under it: what needs a look, or what was answered here.
+	const folds = look || options.kept === true
 	const expanded = options.expanded ? 'true' : 'false'
 	return h.div
 		.key('verdict')
@@ -330,17 +334,17 @@ export function VerdictRow<M>(
 						.attr('data-name', '')
 						.children(
 							Mark(h, {plain: true, symbol: look ? 'exclamationmark.triangle' : 'checkmark.circle'}),
-							look
+							folds
 								? options.toggle(RowButton(h).attr('aria-expanded', expanded)).children(options.verdict.title)
 								: Text(h, {text: options.verdict.title}),
 							String.isNonEmpty(options.verdict.line) && Meta(h, options.verdict.line),
-							look &&
+							folds &&
 								h.span
 									.class('ui-fold')
 									.attr('aria-hidden', 'true')
 									.children(Icon(h, 'chevron.right', 14))
 						)
 				),
-			look && options.expanded && Rows(h, {label: options.verdict.title}).key('look').children(options.rows)
+			folds && options.expanded && Rows(h, {label: options.verdict.title}).key('look').children(options.rows)
 		)
 }
