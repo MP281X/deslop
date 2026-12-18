@@ -199,7 +199,7 @@ export function appFigures(hour: Hour, app: AppName) {
 	)
 }
 
-// An app's or operation's figures in one line, latency first so a narrow row keeps it, such as `p95 40 ms · 3 failed · 1,204 calls`, failures only when there are some.
+// An app's or operation's figures in one line, latency first so a narrow row keeps it, such as `p95 40 ms · 3 failed · 1,204 runs`, failures only when there are some.
 export function figuresLine(figures: Figures) {
 	return Array.join(
 		[

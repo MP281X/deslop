@@ -85,8 +85,23 @@ export function routeRow(theme: Theme, item: RouteRow, options: {readonly id?: s
 	})
 }
 
+// A route in a list, wherever it shows: while the open Duo only shows its run beside the list, a tap on it is the choice, so it holds across a fold.
+function listedRoute(
+	screen: ScopeScreen,
+	theme: Theme,
+	item: RouteRow,
+	shown: Option.Option<string>,
+	id: string = item.id
+) {
+	return shownRow<never>(system, routeRow(theme, item, {id}), {
+		id,
+		press: (el, event) => screen.openRoute(el, event, item),
+		shown: Option.isNone(screen.selection.id) && Option.contains(shown, item.id)
+	})
+}
+
 // An app's row: its minutes under its name, its p95, and a disclosure; a tap opens its routes under it and a second closes them. A quiet app opens to say it ran nothing.
-function appRows(screen: ScopeScreen, theme: Theme, app: AppRow) {
+function appRows(screen: ScopeScreen, theme: Theme, app: AppRow, shown: Option.Option<string>) {
 	const expanded = Option.contains(screen.openApp, app.app)
 	const palette = iphonePalettes[theme.scheme]
 	const ink = inkOf(theme.scheme, app.tone)
@@ -131,7 +146,8 @@ function appRows(screen: ScopeScreen, theme: Theme, app: AppRow) {
 								name: TRACE_WORDS.noRuns(screen.range)
 							})
 						],
-						onNonEmpty: routes => Array.map(routes, route => routeRow(theme, route, {id: `${app.id}:${route.id}`}))
+						onNonEmpty: routes =>
+							Array.map(routes, route => listedRoute(screen, theme, route, shown, `${app.id}:${route.id}`))
 					}),
 					// Then the app's own logs and metrics, the sections narrowed to it.
 					...Array.map(['logs', 'metrics'] as const, id => {
@@ -169,7 +185,7 @@ function overviewRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts, s
 					system,
 					'routes',
 					'Routes',
-					Array.map(found.routes, item => routeRow(theme, item)),
+					Array.map(found.routes, item => listedRoute(screen, theme, item, shown)),
 					{count: found.routes.length}
 				),
 			Array.isReadonlyArrayNonEmpty(found.apps) &&
@@ -177,7 +193,7 @@ function overviewRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts, s
 					system,
 					'apps',
 					'Apps',
-					Array.flatMap(found.apps, app => appRows(screen, theme, app)),
+					Array.flatMap(found.apps, app => appRows(screen, theme, app, shown)),
 					{count: found.apps.length}
 				)
 		]
@@ -190,23 +206,14 @@ function overviewRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts, s
 				toggle: el => screen.toggleLook(el, 'buttonPress'),
 				verdict: screen.verdict
 			}),
-			...(screen.lookOpen
-				? Array.map(screen.look, item =>
-						// The route the open Duo shows beside the list before any tap: a tap on it is the choice, so it holds across a fold.
-						shownRow<never>(system, routeRow(theme, item), {
-							id: item.id,
-							press: (el, event) => screen.openRoute(el, event, item),
-							shown: Option.isNone(screen.selection.id) && Option.contains(shown, item.id)
-						})
-					)
-				: [])
+			...(screen.lookOpen ? Array.map(screen.look, item => listedRoute(screen, theme, item, shown)) : [])
 		]),
 		Array.isReadonlyArrayNonEmpty(screen.slowest) &&
 			section<never>(
 				system,
 				'slowest',
 				'Slowest routes',
-				Array.map(screen.slowest, item => routeRow(theme, item, {id: `slowest:${item.id}`}))
+				Array.map(screen.slowest, item => listedRoute(screen, theme, item, shown, `slowest:${item.id}`))
 			),
 		PaneRead.is('Loading')(screen.hourRead) && Array.isReadonlyArrayEmpty(screen.apps)
 			? loadingSection<never>(system, 'apps', 4)
@@ -215,7 +222,7 @@ function overviewRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts, s
 					system,
 					'apps',
 					'Apps',
-					Array.flatMap(screen.apps, app => appRows(screen, theme, app)),
+					Array.flatMap(screen.apps, app => appRows(screen, theme, app, shown)),
 					{count: screen.apps.length}
 				)
 	]
