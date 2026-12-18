@@ -40,6 +40,7 @@ jobs:
       pull-requests: read
     outputs:
       builds: ${{ steps.native.outputs.builds || '[]' }}
+      shares: ${{ steps.native.outputs.shares || '[]' }}
       minutes: ${{ steps.native.outputs.minutes || '35' }}
       commit: ${{ steps.native.outputs.commit }}
     steps:
@@ -129,6 +130,7 @@ jobs:
     uses: ./.github/workflows/testflight.yaml
     with:
       builds: ${{ needs.verify.outputs.builds }}
+      shares: ${{ needs.verify.outputs.shares }}
       commit: ${{ needs.verify.outputs.commit }}
       minutes: ${{ needs.verify.outputs.minutes }}
     secrets:
