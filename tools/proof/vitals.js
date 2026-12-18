@@ -229,12 +229,28 @@ async function freePort() {
 	return port
 }
 
+// A journey's stand-ins for host commands, such as Deploy's systemctl: Node scripts on the server's PATH ahead of the host's own.
+function toolsDir(home, server) {
+	if (!server.tools) return undefined
+	const dir = join(home, `${server.app}-tools`)
+	mkdirSync(dir, {recursive: true})
+	for (const [name, script] of Object.entries(server.tools(Date.now()))) {
+		writeFileSync(join(dir, name), `#!${process.execPath}\n${script}\n`, {mode: 0o755})
+	}
+	return dir
+}
+
 async function serve(home, server, ports) {
 	const {app} = server
+	const tools = toolsDir(home, server)
 	const child = spawn(
 		process.execPath,
 		[join(home, app, 'dist/server.js'), '--port', String(ports[app]), ...(server.flags?.(ports) ?? [])],
-		{cwd: home, env: {...process.env, HOME: home, NODE_ENV: 'development'}, stdio: ['ignore', 'pipe', 'pipe']}
+		{
+			cwd: home,
+			env: {...process.env, HOME: home, NODE_ENV: 'development', ...(tools && {PATH: `${tools}:${process.env.PATH}`})},
+			stdio: ['ignore', 'pipe', 'pipe']
+		}
 	)
 	let log = ''
 	await new Promise((resolve, reject) => {

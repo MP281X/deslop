@@ -21,6 +21,7 @@ import {UiSchema} from 'effect/ui'
 import {agoOf, noneFor, noneOf} from '@deslop/components/format'
 import {SignedIn} from '@deslop/components/model'
 import {LOADING, PaneRead, READY, stableOrder} from '@deslop/components/panes'
+import {Range} from '@deslop/components/range'
 import {sections, sectionOf} from '@deslop/components/sections'
 import type {Section} from '@deslop/components/sections'
 import {freshnessOf, headLine, verdictOf} from '@deslop/components/verdict'
@@ -28,7 +29,7 @@ import {blockingFailure, isDeniedCause, isDropped} from '@deslop/runtime/client/
 import {readState} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
-import {DeployRoute, Page, appOf, isDetail} from '#reads'
+import {DeployRoute, Page, appOf, isDetail, rangeOf} from '#reads'
 
 import {appDetail, listRoute, routeDepth, selectRoute} from '#app-detail/screen.ts'
 import {exposureRows} from '#exposures/screen.ts'
@@ -134,6 +135,7 @@ export const Message = UiSchema.TaggedEnum({
 	ExpandApp: {held: Schema.Array(ItemId), key: Schema.String},
 	ImplicitDetailVisibility: {visible: Schema.Boolean},
 	OpenedUrl: {url: Schema.String},
+	PickRange: {range: Range},
 	PickUsage: {metric: TimelineMetric},
 	Route: {route: DeployRoute},
 	SearchText: {value: Schema.String},
@@ -361,9 +363,10 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	const list = itemsOf(model, rows, item => workloadPage(item) === page, now)
 	const previews = previewsOf(model, rows, page, now)
 	// Inventory and process history can arrive before machine samples. Keep the same roots and tap targets while they load.
-	const board = Option.map(history, hour => boardOfHistory(hour, 'hour'))
-	const processBoard = Option.getOrElse(board, () =>
-		boardOf(
+	const range = rangeOf(model.route)
+	const board = Option.map(history, read => boardOfHistory(read, range))
+	const processBoard = Option.getOrElse(board, () => ({
+		...boardOf(
 			{
 				disks: [],
 				error: Option.none(),
@@ -373,9 +376,10 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 				stale: false,
 				time: Option.match(snapshot, {onNone: () => now, onSome: Struct.get('time')})
 			},
-			'hour'
-		)
-	)
+			range
+		),
+		pending: historyState(model.metrics) === 'pending'
+	}))
 	const workloads = pipe(
 		list,
 		Array.filter(app => page === 'apps' && app.item.kind !== 'port'),
@@ -460,6 +464,8 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		previews,
 		processBoard,
 		query: model.query,
+		// The span every chart and figure reads, from the range menu.
+		range,
 		reads: [
 			model.inventory,
 			model.metrics,

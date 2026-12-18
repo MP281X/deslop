@@ -581,7 +581,10 @@ export const opt = (n?: number) => Number(n) // reported
 export const preservesOptional = (n?: number) => opt(n) // reported
 export const defaults = (n = 2) => double(n) // reported
 export const asynchronous = async (n: number) => double(n)
-export function written() { let n = read(); n = read(); return n }`
+export function written() { let n = read(); n = read(); return n }
+declare const view: {lazy: (fn: (h: unknown, n: number) => number, n: number) => number}
+function cell(_h: unknown, n: number) { return n + 1 }
+export const cached = view.lazy(cell, 2)`
 				}),
 				'no-pass-through-name'
 			)

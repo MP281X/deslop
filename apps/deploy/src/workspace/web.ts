@@ -1,10 +1,11 @@
 import {Array, Function, Option} from 'effect'
 
 import {PaneRead} from '@deslop/components/panes'
+import {Range} from '@deslop/components/range'
 import {sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
-import {SearchInput} from '@deslop/components/web/controls'
+import {RangeMenu, SearchInput} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {SEARCH_OR_JUMP, Screen, Shell, navSections} from '@deslop/components/web/shell'
@@ -36,12 +37,17 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 			const service = isDetail(screen.parent)
 				? Array.findFirst(screen.list, item => Option.contains(screen.parent.search.app, item.id))
 				: Option.none()
+			// The span the rows' usage reads; Exposures read none.
+			const listControls = screen.exposuresPage
+				? undefined
+				: RangeMenu(h, {choose: screen.pickRange, ranges: Range.literals, selected: screen.range})
 			const page =
 				screen.page === 'machine'
 					? machinePage(h, screen, directory)
 					: {
 							// The Exposures page says its own empty state; another page with nothing to list says so in the list's place.
 							content: () => (screen.exposuresPage ? exposuresList(h, screen) : appsPage(h, screen)),
+							controls: listControls,
 							read: screen.inventoryRead,
 							title: screen.title
 						}

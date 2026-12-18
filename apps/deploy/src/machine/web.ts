@@ -4,8 +4,9 @@ import type {View} from 'effect/ui'
 
 import {momentLabel} from '@deslop/components/board'
 import {NEEDS_LOOK, STATUS, percentOf, rangeLabel} from '@deslop/components/format'
+import {Range} from '@deslop/components/range'
 import {Axis, Spark} from '@deslop/components/web/chart'
-import {Segmented, SegmentButton} from '@deslop/components/web/controls'
+import {RangeMenu, Segmented, SegmentButton} from '@deslop/components/web/controls'
 import {Block, BlockLabel, Readout} from '@deslop/components/web/detail'
 import {Empty, Notice} from '@deslop/components/web/feedback'
 import type {RowLink} from '@deslop/components/web/menu'
@@ -28,10 +29,9 @@ import {
 import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {DeployScreen} from '#app'
-import {HOUR} from '#reads'
 
 import type {Board} from './screen.ts'
-import {HISTORY_UNAVAILABLE, NO_READINGS} from './screen.ts'
+import {HISTORY_UNAVAILABLE, noReadings} from './screen.ts'
 
 import {
 	LABEL,
@@ -97,7 +97,7 @@ export function opening(screen: OpeningOptions, id: ItemId) {
 	} as const
 }
 
-// The machine's or one app's last hour: a block per resource, its peak and its spark on the hour's axis.
+// The machine's or one app's range: a block per resource, its peak and its spark on the range's axis.
 export function resourceBands(
 	h: WebHost,
 	board: Board,
@@ -109,18 +109,18 @@ export function resourceBands(
 		capacityBands(board, machine, id),
 		band => Predicate.isUndefined(options.only) || band.metric === options.only
 	)
-	if (!hasReadings(bands)) return [Notice(h, {text: NO_READINGS})]
+	if (!hasReadings(bands)) return [Notice(h, {text: noReadings(board.range)})]
 	const ticks = capacityAxis(board)
 	return Array.map(bands, band => {
 		const best = peakSlot(band.points, band.capacity)
 		const percent = band.metric === 'cpu'
 		const quiet = Array.some(band.points, Option.isSome) ? 'idle' : 'not read'
-		return Block(h, {key: band.metric, label: `${band.note} · ${rangeLabel('1h')}`}).children(
-			BlockLabel(h, {label: `${band.note} · ${rangeLabel('1h')}`}),
+		return Block(h, {key: band.metric, label: `${band.note} · ${rangeLabel(board.range)}`}).children(
+			BlockLabel(h, {label: `${band.note} · ${rangeLabel(board.range)}`}),
 			Readout(h, {
 				context: Option.match(best, {
 					onNone: () => quiet,
-					onSome: found => `peak at ${momentLabel(board, HOUR, found.index)}`
+					onSome: found => `peak at ${momentLabel(board, board.range, found.index)}`
 				}),
 				value: Option.match(best, {
 					onNone: Function.constant('—'),
@@ -132,7 +132,7 @@ export function resourceBands(
 				label: Option.match(best, {
 					onNone: () => `${band.note}, ${quiet}`,
 					onSome: found =>
-						`${band.note}, peak ${percent ? percentOf(found.value) : bytesLabel(found.value)} at ${momentLabel(board, HOUR, found.index)}`
+						`${band.note}, peak ${percent ? percentOf(found.value) : bytesLabel(found.value)} at ${momentLabel(board, board.range, found.index)}`
 				}),
 				max: band.capacity,
 				points: band.points,
@@ -289,18 +289,18 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 											? Notice(h, {text: HISTORY_UNAVAILABLE}).key('history')
 											: Block(h, {
 													key: screen.usageMetric,
-													label: `${LABEL[screen.usageMetric]} · ${rangeLabel('1h')}`
+													label: `${LABEL[screen.usageMetric]} · ${rangeLabel(screen.range)}`
 												}).children(
-													BlockLabel(h, {label: `${LABEL[screen.usageMetric]} · ${rangeLabel('1h')}`}),
-													Readout(h, {context: 'reading the hour', value: '—'}),
+													BlockLabel(h, {label: `${LABEL[screen.usageMetric]} · ${rangeLabel(screen.range)}`}),
+													Readout(h, {context: 'reading', value: '—'}),
 													Spark(h, {
-														label: `${LABEL[screen.usageMetric]}, reading the hour`,
+														label: `${LABEL[screen.usageMetric]}, reading`,
 														max: 1,
 														pending: true,
 														points: [],
 														tall: true
 													}),
-													Axis(h, [`−${rangeLabel('1h')}`, '', 'Now'])
+													Axis(h, [`−${rangeLabel(screen.range)}`, '', 'Now'])
 												)
 									],
 									onSome: board => resourceBands(h, board, machine, Option.none(), {only: screen.usageMetric})
@@ -308,16 +308,19 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 								usageTable(h, screen)
 							]
 				},
-				// The home's CPU · RAM · Disk: the metric its hour draws and its apps rank by.
-				controls: Segmented(h, 'Usage').children(
-					Array.map(TimelineMetric.literals, metric =>
-						screen.pickUsage(
-							SegmentButton(h, {current: screen.usageMetric === metric, label: LABEL[metric]}),
-							'click',
-							metric
+				// The home's CPU · RAM · Disk: the metric its chart draws and its apps rank by; then the span they read.
+				controls: [
+					Segmented(h, 'Usage').children(
+						Array.map(TimelineMetric.literals, metric =>
+							screen.pickUsage(
+								SegmentButton(h, {current: screen.usageMetric === metric, label: LABEL[metric]}),
+								'click',
+								metric
+							)
 						)
-					)
-				),
+					),
+					RangeMenu(h, {choose: screen.pickRange, ranges: Range.literals, selected: screen.range})
+				],
 				lead: Mark(h, {symbol: 'server.rack'}),
 				read: screen.inventoryRead,
 				subtitle: screen.headLine,

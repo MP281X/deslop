@@ -3,6 +3,7 @@ import {
 	DateTime,
 	Function,
 	HashSet,
+	MutableHashMap,
 	Number,
 	Option,
 	Order,
@@ -21,8 +22,6 @@ import {countOf, memoryFigure, percentFigure, percentOf, rangeLabel} from '@desl
 import {Control} from '@deslop/components/model'
 import type {State} from '@deslop/components/tokens'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
-
-import {HOUR} from '#reads'
 
 import type {AppId, InventoryItem, ProcessLabel, ProcessTrack} from '#inventory/contract.ts'
 import {INSTANCE_TRACK_PREFIX} from '#inventory/contract.ts'
@@ -113,13 +112,31 @@ export function processFigure(row: {readonly cpu: Series; readonly memory: Serie
 	})
 }
 
-export function timeline(board: Board, id: Option.Option<AppId>) {
+// Each board's series per app, kept while the board is the one drawn, so a redraw that changed no reading hands every row the same series and its spark isn't built again.
+const timelines = new WeakMap<Board, MutableHashMap.MutableHashMap<string, ReturnType<typeof timelineOf>>>()
+
+function timelineOf(board: Board, id: Option.Option<AppId>) {
 	return {cpu: Array.map(board.moments, m => cpuAt(m, id)), memory: Array.map(board.moments, m => memoryAt(m, id))}
+}
+
+export function timeline(board: Board, id: Option.Option<AppId>) {
+	const kept = timelines.get(board) ?? MutableHashMap.empty()
+	timelines.set(board, kept)
+	const key = Option.getOrElse(id, Function.constant(''))
+	return pipe(
+		kept,
+		MutableHashMap.get(key),
+		Option.getOrElse(() => {
+			const made = timelineOf(board, id)
+			MutableHashMap.set(kept, key, made)
+			return made
+		})
+	)
 }
 
 // Deploy files readings by the end of each slot. The hour starts one slot before the first end.
 export function capacityAxis(board: Board) {
-	return Array.map([0, SLOTS / 2, SLOTS], offset => momentLabel(board, HOUR, Number.decrement(offset)))
+	return Array.map([0, SLOTS / 2, SLOTS], offset => momentLabel(board, board.range, Number.decrement(offset)))
 }
 
 export const CAPACITY_MIDPOINT = '50'
@@ -127,8 +144,8 @@ export const CAPACITY_MIDPOINT = '50'
 // A retained hour ends at the recorded time, not necessarily now.
 export function trackAxis(board: Board, state: {readonly stale: boolean}) {
 	return state.stale
-		? [momentLabel(board, HOUR, -1), momentLabel(board, HOUR, Number.decrement(SLOTS))]
-		: [`−${rangeLabel('1h')}`, 'Now']
+		? [momentLabel(board, board.range, -1), momentLabel(board, board.range, Number.decrement(SLOTS))]
+		: [`−${rangeLabel(board.range)}`, 'Now']
 }
 
 export function capacityBands(

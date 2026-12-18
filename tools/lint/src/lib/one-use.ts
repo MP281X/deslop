@@ -219,6 +219,17 @@ function namedStep(context: Context, node: ESTree.Function | ESTree.ArrowFunctio
 	)
 }
 
+// A view handed to `h.lazy`, whose identity is what the host's cache compares, so it stays declared once outside the view.
+function lazyView(read: ESTree.Node) {
+	return (
+		read.parent?.type === 'CallExpression' &&
+		read.parent.arguments[0] === read &&
+		read.parent.callee.type === 'MemberExpression' &&
+		read.parent.callee.property.type === 'Identifier' &&
+		read.parent.callee.property.name === 'lazy'
+	)
+}
+
 export function singleUseHelper(context: Context, node: ESTree.Function | ESTree.ArrowFunctionExpression) {
 	const binding = functionBinding(node)
 	if (
@@ -251,6 +262,7 @@ export function singleUseHelper(context: Context, node: ESTree.Function | ESTree
 				reads.length === 1 &&
 				Predicate.isNotUndefined(read) &&
 				read.parent.type !== 'ExportSpecifier' &&
+				!lazyView(read) &&
 				outermost(read).parent?.type !== 'ExportDefaultDeclaration' &&
 				!Number.between(read.range[0], {maximum: node.range[1], minimum: node.range[0]})
 			)

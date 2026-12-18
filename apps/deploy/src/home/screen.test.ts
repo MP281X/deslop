@@ -30,7 +30,7 @@ it('retains a transient peak and gaps, clipping both ends to the board', () => {
 	const time = DateTime.makeUnsafe(3_600_000 + 30_000)
 	const board = boardOf(
 		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
-		'hour'
+		'1h'
 	)
 	const points = processPeaks(
 		board,
@@ -59,7 +59,7 @@ it('opens a whole workload or a detail root, keeping live and sampled descendant
 	const time = DateTime.makeUnsafe(3_600_000)
 	const board = boardOf(
 		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
-		'hour'
+		'1h'
 	)
 	const label = ProcessLabel.make({detail: '', name: 'node'})
 	const parent = ProcessTrack.make({cpu: Option.none(), key: 'executable:instance:a', label, memory: 10})
@@ -149,7 +149,7 @@ it('labels the boundaries of end-stamped minutes, leaving missing slots blank an
 	const time = DateTime.makeUnsafe(3_600_000)
 	const board = boardOf(
 		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
-		'hour'
+		'1h'
 	)
 	assert.deepStrictEqual(
 		capacityAxis(board),
