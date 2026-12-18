@@ -221,6 +221,8 @@ private final class TitleHold: ObservableObject {
     }
     guard next != covered else { return }
     covered = next
+    // Landed at its top: the large title grows in over it, as after a hold lets go.
+    if !next { released = true }
     objectWillChange.send()
   }
 
