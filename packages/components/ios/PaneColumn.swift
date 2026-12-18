@@ -202,6 +202,12 @@ private final class TitleHold: ObservableObject {
     if let bars { NotificationCenter.default.removeObserver(bars) }
   }
 
+  func left() {
+    guard bare else { return }
+    bare = false
+    objectWillChange.send()
+  }
+
   private func cover() {
     guard covers else { return }
     let next: Bool
@@ -505,6 +511,12 @@ private struct ListFinder: UIViewRepresentable {
   final class Probe: UIView {
     weak var hold: TitleHold?
     weak var position: ReadingPosition?
+
+    // A folded detail popped off screen tries its large title afresh on the next push.
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      if window == nil { hold?.left() }
+    }
 
     override func layoutSubviews() {
       super.layoutSubviews()
