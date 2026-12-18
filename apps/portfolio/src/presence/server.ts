@@ -1,7 +1,6 @@
 import {
 	Number,
 	Array,
-	Config,
 	Context,
 	DateTime,
 	Duration,
@@ -28,7 +27,6 @@ import {
 import {SecureRandom} from 'effect/crypto'
 
 import type {Guest} from '@deslop/runtime/server/guests'
-import {GitHubIdFromString, UserId} from '@deslop/runtime/shared/auth'
 
 import {
 	BOT_COLORS,
@@ -104,7 +102,7 @@ function sceneAt(visitors: Visitors, seconds: number) {
 	} satisfies {bots: Visitors; visitors: Visitors}
 }
 
-function identity(session: Guest, owner: Option.Option<UserId>) {
+function identity(session: Guest) {
 	const github = Option.flatMap(session.user, user =>
 		Option.isSome(String.match(user.id, /^github:[1-9]\d*$/u))
 			? Schema.decodeOption(GitHubLogin)(user.name)
@@ -112,7 +110,8 @@ function identity(session: Guest, owner: Option.Option<UserId>) {
 	)
 	return {
 		github: Option.isSome(github),
-		isOwner: Option.exists(session.user, user => Option.contains(owner, user.id)),
+		// The owner is whoever Gateway names admin: a GITHUB_ADMINS account, signed in with GitHub or over a GitHub tailnet login.
+		isOwner: Option.exists(session.user, Struct.get('admin')),
 		key: Option.match(session.user, {onNone: () => `guest:${session.id}`, onSome: user => `account:${user.id}`}),
 		name: Option.getOrElse(github, () => `Guest-${String.slice(session.id, 0, 6)}`)
 	}
@@ -135,7 +134,6 @@ export class Presence extends Context.Service<
 			sessions: Stream.Stream<Guest>
 		) => Stream.Stream<Scene, PresenceError>
 		readonly move: (payload: MoveVisitor, connection: number) => Effect.Effect<void, PresenceError>
-		readonly owner: Option.Option<UserId>
 		readonly visits: Stream.Stream<void>
 	}
 >()('@deslop/portfolio/presence/server/Presence') {
@@ -143,9 +141,6 @@ export class Presence extends Context.Service<
 		this,
 		// Visitor state should not outlive the running room.
 		Effect.gen(function* () {
-			const owner = Option.map(yield* Config.option(Config.schema(GitHubIdFromString, 'PORTFOLIO_OWNER_ID')), id =>
-				UserId.make(`github:${id}`)
-			)
 			// Only the first meaningful move per live cursor signals a visit. Neither keys nor coordinates enter the queue.
 			const silent = MutableHashSet.empty<VisitorId>()
 			const visits = yield* Queue.sliding<void>(1)
@@ -298,9 +293,9 @@ export class Presence extends Context.Service<
 						return sessions.pipe(
 							Stream.map(session => {
 								socket.verified = session.authAvailable
-								return identity(session, owner)
+								return identity(session)
 							}),
-							Stream.changesWith((a, b) => a.key === b.key && a.name === b.name),
+							Stream.changesWith((a, b) => a.key === b.key && a.name === b.name && a.isOwner === b.isOwner),
 							Stream.switchMap(person => Stream.unwrap(enter(socket, person))),
 							Stream.withSpan('Presence.join', {sampled: false})
 						)
@@ -325,7 +320,6 @@ export class Presence extends Context.Service<
 						return Option.some({...scene, visitors})
 					})
 				}),
-				owner,
 				visits: Stream.fromQueue(visits)
 			})
 		})
