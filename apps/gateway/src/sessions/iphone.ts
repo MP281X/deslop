@@ -132,15 +132,17 @@ function sessionRow(screen: ListedScreen, theme: Theme, board: Board, session: B
 	]
 }
 
-export function sessionRows(screen: ListedScreen, theme: Theme) {
+// Each session's row in one section, headed where it stands among other kinds, as in the search's results.
+export function sessionRows(screen: ListedScreen, theme: Theme, options: {readonly title?: string} = {}) {
 	const board = Option.getOrUndefined(screen.home.board)
 	if (Predicate.isUndefined(board)) return []
 	return [
 		section<never>(
 			system,
 			'sessions',
-			'',
-			Array.flatMap(board.rows, session => sessionRow(screen, theme, board, session))
+			options.title ?? '',
+			Array.flatMap(board.rows, session => sessionRow(screen, theme, board, session)),
+			Predicate.isUndefined(options.title) ? {} : {count: board.rows.length}
 		)
 	]
 }

@@ -20,6 +20,7 @@ import {MISSING_PAGE, accessProblem} from './screen.ts'
 
 import {replaceSheet} from '#ai-proxy/iphone.ts'
 import {page, sectionMenu} from '#home/iphone.ts'
+import {SEARCH_PROMPT} from '#home/screen.ts'
 
 export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): View.Content<never> {
 	const ui = nativeComponents<never>(theme.scheme)
@@ -53,6 +54,7 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 					})
 				}) ?? accountAlert<never>(system, screen.accountSignOut),
 			retry: screen.retry,
+			search: {input: screen.search, prompt: SEARCH_PROMPT, query: screen.query},
 			sections: sectionMenu(screen),
 			single: true,
 			writes: screen.writes

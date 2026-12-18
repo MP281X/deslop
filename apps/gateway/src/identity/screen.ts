@@ -83,6 +83,8 @@ export const Message = UiSchema.TaggedEnum({
 	// A page chosen from the web's sidebar or the iPhone's section menu.
 	Pick: {section: GatewaySection},
 	Route: {route: GatewayRoute},
+	// The bar's query, edited.
+	Search: {query: Schema.String},
 	// A row opened in place, or shut again by a second press.
 	Toggle: {fold: Fold}
 })

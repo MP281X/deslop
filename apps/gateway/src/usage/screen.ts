@@ -38,7 +38,8 @@ export type UsageRead = typeof UsageRead.Type
 export const UsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiUsageWindow})
 
 // The AI spend over the span shown, everyone's for an admin, with the message that fills it; whether the verdict is folded shut.
-export const usageFields = {lookClosed: Schema.Boolean, usage: UsageRead}
+// The bar's query, which every section's rows answer; it stays across sections until cleared.
+export const usageFields = {lookClosed: Schema.Boolean, query: Schema.String, usage: UsageRead}
 export const usageMessages = {
 	PickRange: {range: SpendRange},
 	ToggleLook: {},

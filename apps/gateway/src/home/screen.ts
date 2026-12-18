@@ -494,3 +494,57 @@ export function headLines(input: LookInput) {
 		)
 	} satisfies Record<GatewaySection, string>
 }
+
+// The list's title while the bar holds a query.
+export const RESULTS = 'Results'
+
+export type Found = Option.Option.Value<ReturnType<typeof foundOf>>
+
+// What the bar's search looks through, as its label and the iPhone's prompt say.
+export const SEARCH_PROMPT = 'Search people, sessions, keys and spend'
+
+// The bar's one query over every section, each kind in its own group as the section lists it: people by name or handle, sessions by browser, place or address, keys by provider, and the span's spend by app, model or person. None while nothing is typed.
+export function foundOf(
+	query: string,
+	listed: {
+		readonly board: Option.Option<Board>
+		readonly keys: readonly FixedKeyRow[]
+		readonly members: readonly PersonRow[]
+		readonly usage: Option.Option<Usage>
+		readonly waiting: readonly PersonRow[]
+	}
+) {
+	const text = String.toLowerCase(String.trim(query))
+	if (String.isEmpty(text)) return Option.none()
+	function holds(words: readonly string[]) {
+		return Array.some(words, word => String.includes(String.toLowerCase(word), text))
+	}
+	function person(row: PersonRow) {
+		return holds([row.name, row.handle])
+	}
+	const board = Option.map(listed.board, found => ({
+		...found,
+		rows: Array.filter(found.rows, row => holds([row.title, row.subtitle, row.endpoint]))
+	}))
+	const usage = Option.map(listed.usage, found => {
+		const apps = Array.filter(found.apps, line => holds([line.name]))
+		const models = Array.filter(found.models, line => holds([line.name]))
+		const people = Array.filter(found.people, line => holds([line.name]))
+		return {...found, apps, empty: Array.isReadonlyArrayEmpty([...apps, ...models, ...people]), models, people}
+	})
+	const keys = Array.filter(listed.keys, row => holds([row.name, row.provider]))
+	const members = Array.filter(listed.members, person)
+	const waiting = Array.filter(listed.waiting, person)
+	return Option.some({
+		board,
+		keys,
+		members,
+		// Nothing in any group: the list says so for the query.
+		none:
+			waiting.length + members.length + keys.length === 0 &&
+			!Option.exists(board, found => Array.isReadonlyArrayNonEmpty(found.rows)) &&
+			!Option.exists(usage, found => !found.empty),
+		usage,
+		waiting
+	})
+}
