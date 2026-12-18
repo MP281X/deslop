@@ -32,11 +32,11 @@
 	/* Geist Mono for every word; 13 px body, 12 px meta and controls, 11 px axes and keys, 24 px readouts. */
 	--font: 'Geist Mono Variable', ui-monospace, monospace;
 
-	/* One 4 px grid: 32 px controls, 48 px column bars, 40 px rows, a 16 px gutter, a 240 px sidebar and a 488 px list beside an open item, just past the 480 px where rows fold to two lines, so opening an item never re-lays its list out; the detail takes the rest. */
+	/* One 4 px grid: 32 px controls, 48 px column bars, 40 px rows, a 16 px gutter, a 240 px sidebar and a 420 px list beside an open item, whose detail takes the rest. */
 	--control: 32px;
 	--bar: 48px;
 	--row: 40px;
 	--gutter: 16px;
 	--sidebar: 240px;
-	--list: 488px;
+	--list: 420px;
 }
