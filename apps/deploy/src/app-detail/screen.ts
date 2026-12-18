@@ -82,12 +82,18 @@ function appFacts(
 		...(Array.isReadonlyArrayNonEmpty(context.restarts)
 			? [fact('Restarts', restart ?? `${countFormat.format(context.restarts.length)} in ${rangeLabel('1h')}`)]
 			: []),
-		...pipe(
-			Array.last(context.restarts),
-			Option.filter(() => item.active && item.running && !context.restartUnavailable),
-			Option.map(at => fact('Uptime', durationOf(DateTime.distance(at, context.now)))),
-			Option.toArray
-		),
+		// A running app's uptime holds its line while the restarts are read, so the facts under it never move down: since its last restart in the hour, else more than the hour.
+		...(Option.isSome(ownerOf(item)) && item.active && item.running && !context.restartUnavailable
+			? [
+					fact(
+						'Uptime',
+						Option.match(Array.last(context.restarts), {
+							onNone: () => (context.restartPending ? 'Reading…' : `More than ${rangeLabel('1h')}`),
+							onSome: at => durationOf(DateTime.distance(at, context.now))
+						})
+					)
+				]
+			: []),
 		...(scheduled
 			? [
 					fact(

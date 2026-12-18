@@ -173,9 +173,15 @@ function navigation(node: HTMLElement, slot: Element, options: {readonly place: 
 			inline: 'start'
 		})
 	}
+	// ← turns to the next page and → back, as the pages read; Space turns to the next and Shift+Space back, as a book reader's does.
 	function keydown(event: KeyboardEvent) {
-		if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
-		if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+		if (event.altKey || event.metaKey || event.ctrlKey) return
+		if (event.key === ' ') {
+			event.preventDefault()
+			turn(event.shiftKey ? -1 : 1)
+			return
+		}
+		if (event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
 		event.preventDefault()
 		turn(event.key === 'ArrowLeft' ? 1 : -1)
 	}
@@ -245,15 +251,19 @@ const Pager = Mount.makeStream(
 		)
 )
 
-// The reader takes focus as it opens, so the arrow keys turn pages without a click; a field being typed in keeps it. Focus it was handed draws no ring until a key is pressed in it, and focus that arrives by Tab draws it at once.
+// The reader takes focus as it opens, so the arrow keys and Space turn pages without a click; a field being typed in keeps it. Focus it was handed draws no ring over the pages, even as keys turn them, and focus that arrives by Tab draws it at once.
 const ReaderFocus = Mount.make('Opm/ReaderFocus', {}, (node: unknown) =>
 	Effect.sync(() => {
 		if (!(node instanceof HTMLElement)) return Component.noop
 		if (node.ownerDocument.activeElement?.matches('input, textarea, select') === true) return Component.noop
 		node.setAttribute('data-handed', '')
-		for (const event of ['keydown', 'blur']) {
-			node.addEventListener(event, () => node.removeAttribute('data-handed'), {once: true})
-		}
+		node.addEventListener(
+			'blur',
+			() => {
+				node.removeAttribute('data-handed')
+			},
+			{once: true}
+		)
 		node.focus({preventScroll: true})
 		return Component.noop
 	})

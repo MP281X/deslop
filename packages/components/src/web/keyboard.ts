@@ -19,6 +19,7 @@ import {
 import {HtmlSubscription} from 'effect/ui/html'
 
 import {observeByFrame} from './layout.ts'
+import {APPLE, keyLabel} from './platform.ts'
 
 import {APP_NAMES, APP_PORTS, APP_TITLES, SERVICE_NAMES} from '#src/shared/apps.gen.ts'
 import {appMarks} from '#src/shared/marks.ts'
@@ -61,12 +62,10 @@ export type Entry = {
 	readonly run: () => void
 }
 
-const apple = String.includes(navigator.platform, 'Mac') || String.startsWith(navigator.platform, 'iP')
-
 // ⌘K, or Ctrl+K off Apple, where ⌘ is Ctrl.
 function paletteKeys(event: KeyboardEvent) {
 	return (
-		(apple ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
+		(APPLE ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
 		!event.altKey &&
 		String.toLowerCase(event.key) === 'k'
 	)
@@ -78,7 +77,7 @@ function elements(scope: ParentNode, selector: string) {
 
 // ⌘\, or Ctrl+\ off Apple devices: the sidebar's chord.
 function sidebarKeys(event: KeyboardEvent) {
-	return (apple ? event.metaKey : event.ctrlKey) && event.key === '\\'
+	return (APPLE ? event.metaKey : event.ctrlKey) && event.key === '\\'
 }
 
 function first(scope: ParentNode, selector: string) {
@@ -258,8 +257,37 @@ function fold(want: FoldIntent) {
 	)
 }
 
-// Back out of the open item, or a reader, returning focus to its row: Escape's and ←'s second meaning.
+// The row an element stands in, or the row whose opened part holds it, such as a member's Remove.
+function rowOf(element: Element) {
+	return Option.fromNullishOr(
+		element.closest('[data-row-more]')?.previousElementSibling ?? element.closest('[role="listitem"]')
+	)
+}
+
+// Fold the open row, else back out of the open item or a reader, returning focus to its row: Escape's and ←'s second meaning.
 function back() {
+	// The open row holding focus folds first, then focus stands on its link. A row open elsewhere stays open: Escape away from it means back.
+	const folded = pipe(
+		Option.fromNullishOr(document.activeElement),
+		Option.filter(focused => focused !== document.body),
+		Option.flatMap(rowOf),
+		Option.flatMap(item => first(item, 'button[aria-expanded="true"]')),
+		Option.filter(button => button.checkVisibility()),
+		Option.map(button => {
+			const item = rowOf(button)
+			button.click()
+			requestAnimationFrame(() => {
+				pipe(
+					item,
+					Option.filter(Struct.get('isConnected')),
+					Option.flatMap(found => first(found, ROW)),
+					Option.orElse(() => Option.filter(Option.some(button), Struct.get('isConnected'))),
+					Option.map(target => target.focus({preventScroll: true}))
+				)
+			})
+		})
+	)
+	if (Option.isSome(folded)) return folded
 	const opened: Option.Option<HTMLElement> = Option.flatMap(first(document, LIST), homeRow)
 	const backed = Option.map(first(document, ':is([data-app][data-open], [data-reader]) [data-back]'), found =>
 		found.click()
@@ -335,7 +363,7 @@ export const SHORTCUTS: readonly {readonly keys: readonly string[]; readonly lab
 function kbd(key: string) {
 	const element = document.createElement('kbd')
 	element.className = 'ui-kbd'
-	element.textContent = key
+	element.textContent = keyLabel(key)
 	return element
 }
 
@@ -416,7 +444,8 @@ function drawMatches(list: HTMLElement, matches: readonly Entry[], field: Option
 			label.textContent = entry.label
 			const end = document.createElement('small')
 			end.className = Array.isReadonlyArrayEmpty(entry.keys) ? 'ui-palette-kind' : 'ui-command-keys'
-			if (Array.isReadonlyArrayEmpty(entry.keys)) end.textContent = entry.kind
+			// A row sits under its group's heading, so it carries no kind word.
+			if (Array.isReadonlyArrayEmpty(entry.keys)) end.textContent = entry.kind === 'Row' ? '' : entry.kind
 			else end.append(...Array.map(entry.keys, kbd))
 			row.append(
 				// An entry without a symbol keeps its label on the same edge.

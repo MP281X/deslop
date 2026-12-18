@@ -6,9 +6,9 @@ import type {Component} from 'effect/ui'
 
 import {countOf, inZone} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
-import {freshnessOf, headLine, verdictOf} from '@deslop/components/verdict'
+import {headLine, verdictOf} from '@deslop/components/verdict'
 import {isDropped} from '@deslop/runtime/client/live-stream'
-import {isSavedRead} from '@deslop/runtime/client/snapshot'
+import {isSavedRead, readFreshness} from '@deslop/runtime/client/snapshot'
 
 import {Action, StashRoute, articleOf, navigation, parentOf, queryParam} from '#reads'
 
@@ -110,7 +110,7 @@ export function homeOf(model: Model, now: DateTime.Utc) {
 	)
 	return {
 		// The line under its title: how current the list is, how many notes it holds and how many are being read.
-		headLine: headLine(freshnessOf({live: AsyncResult.isSuccess(model.notes), updated: Option.none()}), [
+		headLine: headLine(readFreshness(model.notes, {live: AsyncResult.isSuccess(model.notes)}), [
 			...(PaneRead.is('Ready')(paneOf(model.notes)) ? [countOf(notes.length, 'note', 'notes')] : []),
 			read > 0 ? `${read} ${String.toLowerCase(READING.label)}` : ''
 		]),

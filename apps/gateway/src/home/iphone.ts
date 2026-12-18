@@ -74,7 +74,7 @@ function usage(screen: ListedScreen, theme: Theme) {
 				: [])
 		]),
 		spendSection(theme, screen.usage, screen.range),
-		...Option.match(screen.usage, {onNone: Array.empty, onSome: found => usageSections(theme, found, screen.range)})
+		...Option.match(screen.usage, {onNone: Array.empty, onSome: found => usageSections(theme, found)})
 	]
 }
 

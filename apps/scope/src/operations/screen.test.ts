@@ -85,8 +85,8 @@ const overview = Option.some({
 it('lands Deploy’s links on the app they name: its routes open on the Overview, its logs on Logs', () => {
 	const app = searchOf('/?source=stash')
 	assert.deepStrictEqual([sectionOf(app), appOf(app), levelOf(app)], ['overview', Option.some(stash), 0])
-	// A crash notice names a window Scope always reads; the address still opens.
-	const crash = searchOf('/?source=deploy&view=logs&range=1h')
+	// A crash notice opens the app's logs over the default window.
+	const crash = searchOf('/?source=deploy&view=logs')
 	assert.deepStrictEqual([sectionOf(crash), appOf(crash), levelOf(crash)], ['logs', Option.some(deploy), 0])
 	assert.strictEqual(print(crash), '/?source=deploy&view=logs')
 	// A line opened from them returns to the same app's lines.

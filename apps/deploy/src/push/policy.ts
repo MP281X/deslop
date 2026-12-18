@@ -196,8 +196,8 @@ export function deployNotices(state: {
 				body: String.trim(`Restarted ${timesOf(crash.restarts)} in ${spanOf(LOOP.window)}${exit}. ${machine}`),
 				id,
 				level: 'time-sensitive',
-				// Scope's iPhone app, at the app's logs of the last hour.
-				link: Option.map(crash.source, source => `scope:///?source=${encodeURIComponent(source)}&view=logs&range=1h`),
+				// Scope's iPhone app, at the app's logs.
+				link: Option.map(crash.source, source => `scope:///?source=${encodeURIComponent(source)}&view=logs`),
 				path,
 				thread: 'crashes',
 				title: `${crash.name} keeps crashing`

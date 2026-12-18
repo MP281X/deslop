@@ -8,7 +8,7 @@ import {ownKey} from '@deslop/components/keys'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeSearch} from '@deslop/runtime/client/shell'
 
-import {RANGE, ScopeReads, ScopeReadFailure, ScopeRoute, keptNotice, readProblem, sectionOf} from '#reads'
+import {ScopeReads, ScopeReadFailure, ScopeRoute, keptNotice, rangeOf, readProblem, sectionOf} from '#reads'
 
 import type {Section} from '#activity/shared.ts'
 import {AppName, SourceLog, SourceLogQuery} from '#telemetry/contract.ts'
@@ -23,9 +23,9 @@ export const PLACEHOLDERS = {
 // What the searches say in place of rows, the same on the web and the iPhone.
 export const SEARCH_WORDS = {
 	// With no text the section lists the newest lines, so nothing there means none at all.
-	noLogs: (query: string, range: string = RANGE) =>
+	noLogs: (query: string, range: string) =>
 		String.isEmpty(query) ? noneWithin('logs', rangeLabel(range)) : noneFor('logs', query),
-	noMetrics: noneWithin('metrics', rangeLabel(RANGE)),
+	noMetrics: (range: string) => noneWithin('metrics', rangeLabel(range)),
 	noMetricsFor: (query: string) => noneFor('metrics', query),
 	noRoutesFor: (query: string) => noneFor('routes or apps', query)
 } as const
@@ -47,8 +47,8 @@ export const SearchMessage = UiSchema.TaggedEnum({
 })
 
 // What one read asks: the text over the chosen app. A result answers it only under this key.
-function readKey(props: {readonly app: Option.Option<AppName>}, text: string) {
-	return `${Option.getOrElse(props.app, Function.constant(''))}:${String.trim(text)}`
+function readKey(props: {readonly app: Option.Option<AppName>; readonly route: ScopeRoute}, text: string) {
+	return `${Option.getOrElse(props.app, Function.constant(''))}:${rangeOf(props.route.search)}:${String.trim(text)}`
 }
 
 // The bar's one search: its text stays across sections, finding routes and apps on the Overview, log lines on Logs and metrics on Metrics.
@@ -113,7 +113,7 @@ export const SourceBrowser = Component.define({
 							reads.sourceLogs(
 								SourceLogQuery.make({
 									app: $.props.app,
-									range: RANGE,
+									range: rangeOf($.props.route.search),
 									text: Option.liftPredicate(text, String.isNonEmpty)
 								})
 							)

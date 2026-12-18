@@ -81,7 +81,7 @@ it('words a crash loop as time-sensitive with Open in Scope and Mute, and its al
 			'thread-id': 'crashes'
 		},
 		id: NoticeId.make('crash:user:deslop-trips.service'),
-		link: 'scope:///?source=trips&view=logs&range=1h',
+		link: 'scope:///?source=trips&view=logs',
 		path: '/?app=user%3Adeslop-trips.service'
 	})
 	const [steady] = deployNotices({

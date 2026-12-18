@@ -4,7 +4,7 @@ import {Router, Subscription} from 'effect/ui'
 
 import {observeDetailPane, observeRead} from '@deslop/runtime/client/shell'
 
-import {RANGE, ScopeReads, ScopeRoute, sectionOf} from '#reads'
+import {ScopeReads, ScopeRoute, rangeOf, sectionOf} from '#reads'
 
 import {shownSearch} from '#directory/screen.ts'
 import {MetricQuery} from '#metrics/contract.ts'
@@ -19,6 +19,7 @@ export function subscriptionsOf(model: Model) {
 		Option.map(traced.id, id => TimelineQuery.make({id, page: model.tracePageIndex, span: traced.selected.pickedSpan}))
 	)
 	const watching = Predicate.isNotUndefined(routeDepth(model.route))
+	const range = rangeOf(model.route.search)
 	return [
 		watching &&
 			Subscription.make(
@@ -44,31 +45,27 @@ export function subscriptionsOf(model: Model) {
 		// Each expanded span owns its diagnostic subscription.
 		...diagnosticSubscriptions(traced.diagnostics, Message.Diagnostic),
 		watching &&
-			Subscription.make(
-				'Scope/Overview',
+			Subscription.make('Scope/Overview', range, () =>
 				observeRead(
-					ScopeReads.useSync(reads => reads.overview(RANGE)),
-					result => Message.Overview({range: RANGE, result})
+					ScopeReads.useSync(reads => reads.overview(range)),
+					result => Message.Overview({range, result})
 				)
 			),
 		// The metrics are watched only while their section shows them, so a launch on the Overview starts no metric work.
 		watching &&
 			sectionOf(model.route.search) === 'metrics' &&
-			Subscription.make(
-				'Scope/Metrics',
+			Subscription.make('Scope/Metrics', range, () =>
 				observeRead(
-					ScopeReads.useSync(reads => reads.metrics(RANGE)),
-					result => Message.Metrics({range: RANGE, result})
+					ScopeReads.useSync(reads => reads.metrics(range)),
+					result => Message.Metrics({range, result})
 				)
 			),
 		...Option.toArray(
 			Option.map(Option.all({app: model.route.search.source, name: model.route.search.metric}), query =>
-				Subscription.make('Scope/Metric', [query.app, query.name], () =>
+				Subscription.make('Scope/Metric', [query.app, query.name, range], () =>
 					observeRead(
-						ScopeReads.useSync(reads =>
-							reads.metric(MetricQuery.make({app: query.app, name: query.name, range: RANGE}))
-						),
-						result => Message.MetricRead({app: query.app, name: query.name, range: RANGE, result})
+						ScopeReads.useSync(reads => reads.metric(MetricQuery.make({app: query.app, name: query.name, range}))),
+						result => Message.MetricRead({app: query.app, name: query.name, range, result})
 					)
 				)
 			)
