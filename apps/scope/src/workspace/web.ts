@@ -1,7 +1,7 @@
 import {Array, Function, Option, Predicate} from 'effect'
 
 import {countFormat} from '@deslop/components/format'
-import {READY} from '@deslop/components/panes'
+import {PaneRead, READY} from '@deslop/components/panes'
 import {NO_LINE, sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
@@ -57,7 +57,8 @@ function list(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	}
 	return {
 		content: () => overviewRows(h, screen, filter),
-		controls,
+		// While the Overview loads, whether a route opens beside it is not known yet, so the header's controls wait for it rather than jump left as the list narrows.
+		controls: PaneRead.is('Loading')(screen.overviewRead) ? undefined : controls,
 		lead,
 		read: screen.overviewRead,
 		subtitle: screen.headLine,

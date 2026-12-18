@@ -344,13 +344,14 @@ export const DisclosureMessage = UiSchema.TaggedEnum({
 export type OpenSpans = typeof OpenSpans.Type
 export const OpenSpans = Schema.Record(
 	Schema.String,
-	Schema.Struct({diagnostics: DiagnosticStates, locator: SpanLocator})
+	// `itself` for the span a trace opens on by itself, which the trace waits for; `reader` for one the reader opened.
+	Schema.Struct({diagnostics: DiagnosticStates, locator: SpanLocator, opened: Schema.Literals(['itself', 'reader'])})
 )
 
-export function toggleSpan(spans: OpenSpans, locator: SpanLocator) {
+export function toggleSpan(spans: OpenSpans, locator: SpanLocator, opened: OpenSpans[string]['opened'] = 'reader') {
 	const key = SpanLocator.key(locator)
 	if (Record.has(spans, key)) return Record.remove(spans, key)
-	return Record.set(spans, key, {diagnostics: {span: Option.none(), trace: Option.none()}, locator})
+	return Record.set(spans, key, {diagnostics: {span: Option.none(), trace: Option.none()}, locator, opened})
 }
 
 // A pinned span opens expanded, else the span where the trace broke or spent its time.
@@ -361,7 +362,10 @@ function initialSpans(props: {
 	return pipe(
 		props.pinned,
 		Option.orElse(() => props.focus),
-		Option.match({onNone: () => Record.empty<string, OpenSpans[string]>(), onSome: locator => toggleSpan({}, locator)})
+		Option.match({
+			onNone: () => Record.empty<string, OpenSpans[string]>(),
+			onSome: locator => toggleSpan({}, locator, 'itself')
+		})
 	)
 }
 
@@ -423,7 +427,14 @@ export const TraceDisclosures = Component.define({
 				Option.flatMap(row => spanReads(p.props.id, row).span),
 				Option.getOrUndefined
 			),
-		toggle: p.part((el, event: string, locator: SpanLocator) => el.on(event, DisclosureMessage.Toggle({locator})))
+		toggle: p.part((el, event: string, locator: SpanLocator) => el.on(event, DisclosureMessage.Toggle({locator}))),
+		// The span the trace opened on by itself has not read its first page yet: the trace waits, so what it holds never pushes the rest down as it lands.
+		waiting: Array.some(
+			Record.values(model),
+			row =>
+				row.opened === 'itself' &&
+				Option.exists(spanReads(p.props.id, row).span, page => AsyncResult.isInitial(page.result))
+		)
 	}),
 	subscriptions: $ =>
 		Array.flatMap(Record.values($.model), row =>
@@ -439,7 +450,9 @@ export const TraceDisclosures = Component.define({
 					)
 			}),
 		Focus: ($, message) =>
-			Record.has($.model, SpanLocator.key(message.locator)) ? $.model : $.set(toggleSpan($.model, message.locator)),
+			Record.has($.model, SpanLocator.key(message.locator))
+				? $.model
+				: $.set(toggleSpan($.model, message.locator, 'itself')),
 		More: ($, message) =>
 			updateSpan($.model, message.key, row => changePage(row.diagnostics, spanReads($.props.id, row), {scope: 'span'})),
 		Reset: $ => $.set(initialSpans($.props)),

@@ -2,7 +2,7 @@ import {Array, Function, Number, Option, Predicate} from 'effect'
 
 import {ticksOf} from '@deslop/components/board'
 import {NOT_FOUND} from '@deslop/components/format'
-import {READY} from '@deslop/components/panes'
+import {LOADING, READY} from '@deslop/components/panes'
 import {sectionOf as sectionNamed} from '@deslop/components/sections'
 import {colors} from '@deslop/components/tokens'
 import {ChartBlock} from '@deslop/components/web/chart'
@@ -27,6 +27,7 @@ import {traceContent} from '#traces/web.ts'
 function runPage(h: WebHost, screen: ScopeScreen) {
 	const found = screen.detail
 	if (found.state !== 'ready') return {content: Function.constUndefined, read: screen.detailRead, title: 'Run'}
+	if (screen.disclosures.waiting) return {content: Function.constUndefined, read: LOADING, title: 'Run'}
 	const root = Option.getOrUndefined(Array.head(found.chart.rows))?.span
 	const page = Number.increment(found.page)
 	return {
