@@ -58,7 +58,7 @@ struct PaneColumnView: ExpoSwiftUI.View {
   @StateObject private var hold = TitleHold()
   @Environment(\.readingPosition) private var position
   @Environment(\.paneBeside) private var beside
-  @Environment(\.paneShown) private var paneShown
+  @Environment(\.paneCovers) private var covers
 
   init(props: PaneColumnProps) {
     self.props = props
@@ -147,7 +147,7 @@ struct PaneColumnView: ExpoSwiftUI.View {
   }
 
   private var displayedLarge: Bool {
-    hold.large(props.large, position: position, pushed: paneShown)
+    hold.large(props.large, position: position, covers: covers)
   }
 
   private var content: [any ExpoSwiftUI.AnyChild] {
@@ -198,9 +198,37 @@ private final class TitleHold: ObservableObject {
 
   deinit {
     if let marks { NotificationCenter.default.removeObserver(marks) }
+    if let bars { NotificationCenter.default.removeObserver(bars) }
+  }
+
+  private func cover() {
+    guard covers else { return }
+    let next: Bool
+    if let list, list.window != nil {
+      // Mid-push the title keeps what it arrived with, and grows in once landed.
+      if let coordinator = Self.navigation(of: list)?.transitionCoordinator {
+        guard !landing else { return }
+        landing = true
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+          self?.landing = false
+          self?.cover()
+        }
+        return
+      }
+      next = false
+    } else {
+      next = ReadingPosition.barCollapsed(below: Self.collapsedBar)
+    }
+    guard next != covered else { return }
+    covered = next
+    objectWillChange.send()
   }
 
   init() {
+    bars = NotificationCenter.default.addObserver(forName: ReadingPosition.barChanged, object: nil, queue: .main) {
+      [weak self] _ in
+      MainActor.assumeIsolated { self?.cover() }
+    }
     marks = NotificationCenter.default.addObserver(forName: PageTop.changed, object: nil, queue: .main) {
       [weak self] note in
       MainActor.assumeIsolated {
@@ -215,13 +243,19 @@ private final class TitleHold: ObservableObject {
   weak var position: ReadingPosition?
   private var seen = false
   private(set) var held = false
-  // Whether the column was on screen when its title was last read.
-  private var arrived = true
+  // Folded, the detail is pushed over the list. While it waits off screen
+  // over a list whose bar collapsed, its title is inline: a large title
+  // pushed over a collapsed bar stalls the system's push halfway. Once it
+  // has landed on screen, its title grows in.
+  private var covers = false
+  private var covered = false
+  private var bars: NSObjectProtocol?
   // A push the held title waits on to land.
   private var landing = false
   private var observation: NSKeyValueObservation?
 
-  func large(_ large: Bool, position: ReadingPosition?, pushed: Bool) -> Bool {
+  func large(_ large: Bool, position: ReadingPosition?, covers: Bool) -> Bool {
+    self.covers = covers
     if self.position !== position {
       self.position = position
       position?.settled = { [weak self] in
@@ -235,17 +269,7 @@ private final class TitleHold: ObservableObject {
       held = large && (position?.placed == true || list.map(Self.scrolled) == true)
       observe()
     }
-    // A column pushed over a list whose bar collapsed holds its title inline
-    // until the push lands: a large title arriving under a collapsed bar
-    // stalls the system's push halfway.
-    if pushed != arrived {
-      arrived = pushed
-      if pushed, large, !held, ReadingPosition.barCollapsed(below: Self.collapsedBar) {
-        held = true
-        observe()
-      }
-    }
-    let showing = large && !held
+    let showing = large && !held && !covered
     if showing != shown {
       shown = showing
       if showing {
@@ -306,9 +330,8 @@ private final class TitleHold: ObservableObject {
   // a new width holds the page afresh.
   func laidOut() {
     guard let list else { return }
-    // A list held while it was off screen, such as a folded detail being pushed, lets go once it is laid out on screen.
     if list is UICollectionView {
-      release(list)
+      cover()
       return
     }
     if list.bounds.width != width {
@@ -432,8 +455,7 @@ private final class TitleHold: ObservableObject {
   // How often a page's title is recovered before the hold leaves the bar to the system.
   private static let recoveries = 3
 
-  // Taller than an inline bar, shorter than one showing its large title.
-  private static let collapsedBar: CGFloat = 70
+  private static let collapsedBar = ReadingPosition.collapsedBar
 
   private static func bar(of list: UIScrollView) -> UINavigationBar? {
     navigation(of: list)?.navigationBar
