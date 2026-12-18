@@ -1,4 +1,4 @@
-import {Number, Array, Filter, HashSet, Option, Predicate, Schema, Struct, pipe} from 'effect'
+import {Number, Array, Filter, HashSet, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -12,8 +12,8 @@ import {Avatar} from './status.ts'
 
 import {Control, Profile, checkedActions} from '#src/shared/model.ts'
 import type {MenuItem, SymbolName, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
-import {rangeMenu} from '#src/shared/range.ts'
-import type {RangeOptions} from '#src/shared/range.ts'
+import {pickMenu, rangePick} from '#src/shared/range.ts'
+import type {PickOptions, RangeOptions} from '#src/shared/range.ts'
 
 // A button's weight: the default fill, the primary action in the ink, a ghost with no fill, or a destructive one in the failure colour.
 export type ButtonVariant = typeof ButtonVariant.Type
@@ -364,17 +364,28 @@ export function Toolbar<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 		)
 }
 
-// A page's range menu in its header, after its segmented control: a button named by the span shown, such as `30 d`, opening the spans it offers with the shown one checked.
-export function RangeMenu<M>(h: Html.H<M>, options: RangeOptions) {
-	const menu = rangeMenu(options)
-	const id = 'ui-menu-range'
+// A page's pick menu in its header, before its range: a button named by the choice shown, such as `Stash`, opening every choice with the shown one checked.
+export function PickMenu<M>(h: Html.H<M>, options: PickOptions) {
+	const menu = pickMenu(options)
+	const key = String.toLowerCase(options.name)
+	const id = `ui-menu-${key}`
 	return h.div
-		.key('range')
-		.attr('data-action', 'range')
+		.key(key)
+		.attr('data-action', key)
 		.children(
 			Button(h)
-				.attrs({'aria-controls': id, 'aria-label': `Range, ${menu.label}`, popovertarget: id, title: 'Range'})
+				.attrs({
+					'aria-controls': id,
+					'aria-label': `${options.name}, ${menu.label}`,
+					popovertarget: id,
+					title: options.name
+				})
 				.children(menu.label, Icon(h, 'chevron.down', 12)),
-			Menu(h, {choose: options.choose, id, items: menu.items, label: 'Range'}).attr('popover', 'auto')
+			Menu(h, {choose: options.choose, id, items: menu.items, label: options.name}).attr('popover', 'auto')
 		)
+}
+
+// A page's range menu in its header, after its segmented control: a button named by the span shown, such as `30 d`, opening the spans it offers with the shown one checked.
+export function RangeMenu<M>(h: Html.H<M>, options: RangeOptions) {
+	return PickMenu(h, rangePick(options))
 }

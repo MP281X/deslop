@@ -99,8 +99,12 @@ export const NavigateMenu = Mount.makeStream(
 				Option.map(anchor, element => element.setAttribute('data-menu-origin', ''))
 			}
 			function onToggle(event: ToggleEvent) {
+				// A menu of choices opens on the one checked, such as the range shown; others on their first item.
 				if (event.newState === 'open') {
-					node.querySelector<HTMLElement>(MENU_STOPS)?.focus()
+					;(
+						node.querySelector<HTMLElement>(`${MENU_STOPS}[aria-pressed="true"]`) ??
+						node.querySelector<HTMLElement>(MENU_STOPS)
+					)?.focus()
 					return
 				}
 				const anchor = MutableRef.get(returnTo)

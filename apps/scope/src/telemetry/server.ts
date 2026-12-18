@@ -62,13 +62,12 @@ import {appTotals, overviewOf} from './tree.ts'
 import {
 	ActivityOverview,
 	Count,
-	Hour,
-	HourApp,
-	HourOperation,
-	HourSlot,
+	History,
+	HistoryApp,
+	HistoryOperation,
+	HistorySlot,
 	Incident,
 	Incidents,
-	MINUTE,
 	OperationCount,
 	SLOTS
 } from '#activity/contract.ts'
@@ -171,7 +170,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				picked: Schema.fromJsonString(Schema.Array(PickedOperation)),
 				settledBefore: Span.fields.start
 			}),
-			Result: Schema.Struct({...OperationKey.fields, usualMs: HourSlot.fields.durationMs}),
+			Result: Schema.Struct({...OperationKey.fields, usualMs: HistorySlot.fields.durationMs}),
 			execute: query => sql`
 				WITH senders AS MATERIALIZED (
 					SELECT root.id, ${effectiveRuntime(sql, sql`root.service`, sql`root.runtime`)} AS runtime, apps.value AS app
@@ -396,54 +395,56 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				slot
 			})
 		})
-		// Every operation's runs, failures and p95 duration in each minute of an hour: what ran, settled as the overview counts it.
-		const listHourOperationSlots = SqlSchema.findAll({
-			Request: OperationQuery,
-			Result: Schema.Struct({...OperationKey.fields, ...HourSlot.fields}),
+		// Every operation's runs, failures and p95 duration in each slot of a range: what ran, settled as the overview counts it.
+		const listHistoryOperationSlots = SqlSchema.findAll({
+			Request: ActivityQuery,
+			Result: Schema.Struct({...OperationKey.fields, ...HistorySlot.fields}),
 			execute: query => sql`
 				WITH ${sample(query)}
-				SELECT app, runtime, name, CAST(start / ${MINUTE} AS INTEGER) AS at, count(*) AS runs, sum(failed) AS failures,
+				SELECT app, runtime, name, CAST(start / ${query.slot} AS INTEGER) AS at, count(*) AS runs, sum(failed) AS failures,
 					coalesce(json_extract(json_group_array(sample.duration ORDER BY sample.duration),
 						'$[' || max(0, (count(*) * 95 + 99) / 100 - 1) || ']'), 0) AS durationMs
 				FROM sample GROUP BY app, runtime, name, at ORDER BY at
 			`
 		})
 		const operationOrder = pipe(
-			Order.mapInput(Order.Number, (operation: HourOperation) => OPERATION_STATE_RANK[operation.state]),
+			Order.mapInput(Order.Number, (operation: HistoryOperation) => OPERATION_STATE_RANK[operation.state]),
 			Order.combine(Order.mapInput(Order.flip(Order.Number), operation => operation.failures)),
 			Order.combine(Order.mapInput(Order.flip(Order.Number), operation => operation.count)),
 			Order.combine(Order.mapInput(Order.String, operation => operation.name))
 		)
-		// The hour from a minute, or the last one: every app Scope keeps, with every active operation's minute history and reliable usual baseline; quiet apps stay selectable with empty operations and slots.
-		const readHour = Effect.fnUntraced(function* (from: Option.Option<number>) {
+		// The range as it moves on, over the same window the overview counts, in 60 slots of which the oldest holds only its part inside the range: every app Scope keeps, with every active operation's slot history and reliable usual baseline; quiet apps stay selectable with empty operations and slots.
+		const readHistory = Effect.fnUntraced(function* (range: TimeFrame) {
 			const now = yield* DateTime.now
-			const first = Option.getOrElse(
-				from,
-				() => Math.floor(DateTime.toEpochMillis(now) / MINUTE) - Number.decrement(SLOTS)
-			)
+			const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
+			const first = Math.floor(DateTime.toEpochMillis(now) / slot) - Number.decrement(SLOTS)
 			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
 			const apps = yield* keptApps(settledBefore)
-			const cutoff = DateTime.makeUnsafe(first * MINUTE)
-			const until = DateTime.makeUnsafe((first + SLOTS) * MINUTE)
-			const query = {apps, cutoff, name: Option.none<string>(), settledBefore, until: Option.some(until)}
+			const query = {
+				apps,
+				cutoff: DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range]),
+				name: Option.none<string>(),
+				settledBefore,
+				until: Option.none<DateTime.Utc>()
+			}
 			const counted = yield* listOperationCounts(query)
 			const slotRows = Array.filter(
-				yield* listHourOperationSlots(query),
+				yield* listHistoryOperationSlots({...query, slot}),
 				row => row.at >= first && row.at < first + SLOTS
 			)
 			const slotsByOp = OperationKey.group(slotRows, OperationKey.of, row =>
-				HourSlot.make({at: row.at, durationMs: row.durationMs, failures: row.failures, runs: row.runs})
+				HistorySlot.make({at: row.at, durationMs: row.durationMs, failures: row.failures, runs: row.runs})
 			)
 			const opsByApp = pipe(
 				counted,
 				Array.map(row => ({
 					app: row.app,
-					operation: HourOperation.make({
+					operation: HistoryOperation.make({
 						count: row.count,
 						failures: row.failures,
 						name: row.name,
 						runtime: row.runtime,
-						slots: pipe(slotsByOp, HashMap.get(OperationKey.of(row)), Option.getOrElse(Array.empty<HourSlot>)),
+						slots: pipe(slotsByOp, HashMap.get(OperationKey.of(row)), Option.getOrElse(Array.empty<HistorySlot>)),
 						state: row.state,
 						usualMs: row.usualMs
 					})
@@ -457,17 +458,18 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				Record.map(group => appTotals(group).slots)
 			)
 			const appNames = pipe([...Record.values(apps), ...Record.keys(opsByApp)], Array.dedupe, Array.sort(Order.String))
-			return Hour.make({
+			return History.make({
 				apps: Array.map(appNames, name => {
-					const operations = pipe(opsByApp, Record.get(name), Option.getOrElse(Array.empty<HourOperation>))
-					return HourApp.make({
+					const operations = pipe(opsByApp, Record.get(name), Option.getOrElse(Array.empty<HistoryOperation>))
+					return HistoryApp.make({
 						name,
 						operations,
 						slots: pipe(totalsByApp, Record.get(name), Option.getOrElse(Array.empty<Count>)),
 						state: rollupAppState(Array.map(operations, Struct.get('state')))
 					})
 				}),
-				first
+				first,
+				slot
 			})
 		})
 		// The last ten days' failed runs, grouped per operation into incidents wherever two failures are more than the gap apart.
@@ -611,16 +613,10 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					slotWake(range)
 				)
 		})
-		// The live hour moves on each minute; incidents are read again on a write and each minute, as their ten days move on.
-		const hours = yield* RcMap.make({
-			lookup: (_live: 'live') =>
-				sql
-					.reactive(['traces'], Effect.void)
-					.pipe(
-						Stream.merge(slotWake('1h')),
-						liveRead(readHour(Option.none())),
-						sharedTail({range: '1h', same: Schema.toEquivalence(Hour), span: 'Telemetry.watchHour'})
-					)
+		// A range's history moves on each slot and as its oldest run leaves it; incidents are read again on a write and each minute, as their ten days move on.
+		const histories = yield* RcMap.make({
+			lookup: (range: TimeFrame) =>
+				sharedRead(range, 'Telemetry.watchHistory', readHistory(range), Schema.toEquivalence(History), slotWake(range))
 		})
 		const incidents = yield* RcMap.make({
 			lookup: (_live: 'live') =>
@@ -639,11 +635,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			readOverview,
 			watch: (range: TimeFrame) => Stream.unwrap(RcMap.get(overviews, range)),
 			watchActivity: (range: TimeFrame) => Stream.unwrap(RcMap.get(activities, range)),
-			// A past hour is read once; the live one is shared by every watcher.
-			watchHour: (first: Option.Option<number>) =>
-				Option.isNone(first)
-					? Stream.unwrap(RcMap.get(hours, 'live'))
-					: readHour(first).pipe(asTelemetryError, Stream.fromEffect),
+			watchHistory: (range: TimeFrame) => Stream.unwrap(RcMap.get(histories, range)),
 			watchIncidents: Stream.unwrap(RcMap.get(incidents, 'live'))
 		}
 	})

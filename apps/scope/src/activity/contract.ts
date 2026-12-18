@@ -46,38 +46,42 @@ export class ActivityOverview extends Schema.Class<ActivityOverview, {readonly b
 	slot: Schema.Finite
 }) {}
 
-// One minute's length: the home's hour is 60 of them.
+// One minute's length, the unit a duration under an hour rounds to.
 export const MINUTE = 60_000
 
-// One minute's settled activity for a single operation: runs, failures and 95th percentile duration in that minute.
-export class HourSlot extends Schema.Class<HourSlot, {readonly brand: unique symbol}>('scope/HourSlot')({
+// One slot's settled activity for a single operation: runs, failures and 95th percentile duration in that slot.
+export class HistorySlot extends Schema.Class<HistorySlot, {readonly brand: unique symbol}>('scope/HistorySlot')({
 	...Count.fields,
 	durationMs: DurationFromFiniteMillis
 }) {}
 
-// One operation's minute-by-minute history over the hour, with its reliable state and historical usual duration.
-export class HourOperation extends Schema.Class<HourOperation, {readonly brand: unique symbol}>('scope/HourOperation')({
+// One operation's slot-by-slot history over the range, with its reliable state and historical usual duration.
+export class HistoryOperation extends Schema.Class<HistoryOperation, {readonly brand: unique symbol}>(
+	'scope/HistoryOperation'
+)({
 	count: Schema.Int,
 	failures: Schema.Int,
 	name: Schema.String,
 	runtime: Runtime,
-	slots: Schema.Array(HourSlot),
+	slots: Schema.Array(HistorySlot),
 	state: OperationState,
 	usualMs: Schema.OptionFromOptionalKey(DurationFromFiniteMillis)
 }) {}
 
-// One app in the hour: its operations' minute histories, its rolled-up minute counts and its overall state; a quiet app has neither slots nor operations.
-export class HourApp extends Schema.Class<HourApp, {readonly brand: unique symbol}>('scope/HourApp')({
+// One app over the range: its operations' slot histories, its rolled-up slot counts and its overall state; a quiet app has neither slots nor operations.
+export class HistoryApp extends Schema.Class<HistoryApp, {readonly brand: unique symbol}>('scope/HistoryApp')({
 	name: AppName,
-	operations: Schema.Array(HourOperation),
+	operations: Schema.Array(HistoryOperation),
 	slots: Schema.Array(Count),
 	state: AppState
 }) {}
 
-// An hour of every app Scope keeps, minute by minute, the oldest minute's number counting from the epoch; an app with no runs in it has no slots.
-export class Hour extends Schema.Class<Hour, {readonly brand: unique symbol}>('scope/Hour')({
-	apps: Schema.Array(HourApp),
-	first: Schema.Int
+// A range of every app Scope keeps in 60 slots, the oldest slot's number counting from the epoch; an app with no runs in it has no slots.
+export class History extends Schema.Class<History, {readonly brand: unique symbol}>('scope/History')({
+	apps: Schema.Array(HistoryApp),
+	first: Schema.Int,
+	// One slot's length in milliseconds: a minute over the last hour, 24 minutes over a day.
+	slot: Schema.Finite
 }) {}
 
 // Failures of one operation no more than a quarter of an hour apart, from the first failed run's start to the last one's end; the newest failed run names the trace and the span where it broke.
@@ -99,12 +103,7 @@ export class Incidents extends Schema.Class<Incidents, {readonly brand: unique s
 
 export const ActivityRpcs = RpcGroup.make(
 	Rpc.make('activity.watch', {error: TelemetryError, payload: TimeFrame, stream: true, success: ActivityOverview}),
-	// The hour starting at a minute, or without one the last hour as it moves on.
-	Rpc.make('activity.hour', {
-		error: TelemetryError,
-		payload: {first: Schema.OptionFromOptionalKey(Schema.Int)},
-		stream: true,
-		success: Hour
-	}),
+	// Every app over the range as it moves on, the one the Overview's app rows and their bars read.
+	Rpc.make('activity.history', {error: TelemetryError, payload: TimeFrame, stream: true, success: History}),
 	Rpc.make('activity.incidents', {error: TelemetryError, stream: true, success: Incidents})
 ).middleware(RpcMember)

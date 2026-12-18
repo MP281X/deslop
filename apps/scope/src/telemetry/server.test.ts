@@ -557,7 +557,7 @@ it.layer(layer)(test =>
 
 it.layer(layer)(test => {
 	test.effect(
-		'draws every kept app’s hour by the minute and groups an operation’s failures into incidents',
+		'draws every kept app’s range in its slots and groups an operation’s failures into incidents',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			const telemetry = yield* Telemetry
@@ -580,8 +580,8 @@ it.layer(layer)(test => {
 				}),
 				'identified'
 			)
-			const hour = Option.getOrThrow(yield* Stream.runHead(telemetry.watchHour(Option.none())))
-			assert.strictEqual(hour.first, 45 - 59)
+			const hour = Option.getOrThrow(yield* Stream.runHead(telemetry.watchHistory('1h')))
+			assert.deepStrictEqual([hour.first, hour.slot], [45 - 59, 60_000])
 			assert.deepStrictEqual(
 				Array.map(hour.apps, app => [app.name, Array.map(app.slots, Struct.pick(['at', 'runs', 'failures']))]),
 				[
@@ -598,13 +598,22 @@ it.layer(layer)(test => {
 					['stash', [{at: 40, failures: 0, runs: 1}]]
 				]
 			)
-			// A past hour with no runs still lists every kept app.
-			const quiet = Option.getOrThrow(yield* Stream.runHead(telemetry.watchHour(Option.some(100))))
+			// A day reads the same runs in 24-minute slots: minutes 30 and 40 fall in the second.
+			const day = Option.getOrThrow(yield* Stream.runHead(telemetry.watchHistory('24h')))
 			assert.deepStrictEqual(
-				Array.map(quiet.apps, app => [app.name, app.slots.length]),
+				[day.slot, Array.map(day.apps, app => [app.name, Array.map(app.slots, Struct.pick(['at', 'runs']))])],
 				[
-					['deploy', 0],
-					['stash', 0]
+					24 * 60_000,
+					[
+						[
+							'deploy',
+							[
+								{at: 0, runs: 4},
+								{at: 1, runs: 1}
+							]
+						],
+						['stash', [{at: 1, runs: 1}]]
+					]
 				]
 			)
 			const incidents = Option.getOrThrow(yield* Stream.runHead(telemetry.watchIncidents)).incidents
@@ -661,7 +670,7 @@ it.layer(layer)(test =>
 				'identified'
 			)
 			const app = pipe(
-				yield* Stream.runHead(telemetry.watchHour(Option.none())),
+				yield* Stream.runHead(telemetry.watchHistory('1h')),
 				Option.flatMap(hour => Array.head(hour.apps)),
 				Option.getOrThrow
 			)

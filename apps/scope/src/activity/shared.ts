@@ -1,7 +1,7 @@
-import {Array, DateTime, Duration, Number, Option, Order, Record, Schema, String, Struct, pipe} from 'effect'
+import {Array, Duration, Number, Option, Order, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {APP_TITLES} from '@deslop/components/apps'
-import {countFormat, durationOf, inZone} from '@deslop/components/format'
+import {countFormat, durationOf} from '@deslop/components/format'
 import {appMarks} from '@deslop/components/marks'
 import type {SymbolName} from '@deslop/components/model'
 import {sections} from '@deslop/components/sections'
@@ -9,7 +9,7 @@ import type {Section as SectionOptions} from '@deslop/components/sections'
 import type {Tone} from '@deslop/components/tokens'
 
 import {MINUTE, SLOTS} from './contract.ts'
-import type {Hour, HourOperation} from './contract.ts'
+import type {History, HistoryOperation} from './contract.ts'
 
 import type {AppName, AppState} from '#telemetry/contract.ts'
 import {APP_STATE_RANK, excessOverUsual} from '#telemetry/shared.ts'
@@ -37,7 +37,7 @@ export function appTitle(app: string) {
 
 export type HistoryBar = {readonly at: number; readonly base: number; readonly excess: number}
 
-function samplesOf(first: number, operation: HourOperation) {
+function samplesOf(first: number, operation: HistoryOperation) {
 	const usual = Option.map(operation.usualMs, Duration.toMillis)
 	return pipe(
 		operation.slots,
@@ -49,21 +49,22 @@ function samplesOf(first: number, operation: HourOperation) {
 	)
 }
 
-function scaleOf(rows: readonly {readonly samples: ReturnType<typeof samplesOf>}[]) {
-	const peak = Array.reduce(rows, 0, (maximum, row) =>
-		Array.reduce(row.samples, maximum, (high, sample) => Number.max(high, sample.duration))
+// The ceiling every row shares: twice the midpoint, rounded up in the unit shown.
+function topOf(rows: readonly {readonly samples: ReturnType<typeof samplesOf>}[]) {
+	const half = Number.max(
+		1,
+		Array.reduce(rows, 0, (maximum, row) =>
+			Array.reduce(row.samples, maximum, (high, sample) => Number.max(high, sample.duration))
+		) / 2
 	)
-	// Round the midpoint up in the unit shown. Every row uses twice that duration as its ceiling.
-	const half = Number.max(1, peak / 2)
 	const smallUnit = half >= 1000 ? 1000 : 1
 	const unit = half >= MINUTE ? MINUTE : smallUnit
 	const step = unit * 10 ** Math.floor(Math.log10(half / unit))
-	const middle = Math.ceil(half / step) * step
-	return {midpoint: peak > 0 ? durationOf(Duration.millis(middle)) : '', top: middle * 2}
+	return Math.ceil(half / step) * step * 2
 }
 
-// One pixel distinguishes a quick run from an empty minute. Only measured excess gets a cap.
-function history(name: string, state: AppState, samples: ReturnType<typeof samplesOf>, top: number) {
+// One pixel distinguishes a quick run from an empty slot. Only measured excess gets a cap.
+function historyOf(name: string, state: AppState, samples: ReturnType<typeof samplesOf>, top: number) {
 	const bars = Array.map(samples, sample => {
 		const total = Number.max(1 / 42, sample.duration / top)
 		const excess = sample.excess > 0 ? total * (sample.excess / sample.duration) : 0
@@ -73,15 +74,15 @@ function history(name: string, state: AppState, samples: ReturnType<typeof sampl
 	return {bars, label: `${name}, ${STATE_INFO[state].label}${spikes ? ', above usual duration' : ''}`, name, state}
 }
 
-// The longest operation in a minute supplies both parts of the bar. Never transfer a shorter operation's excess onto it.
-export function overviewAppHistories(hour: Hour) {
+// The longest operation in a slot supplies both parts of the bar. Never transfer a shorter operation's excess onto it.
+export function overviewAppHistories(history: History) {
 	const rows = pipe(
-		hour.apps,
+		history.apps,
 		Array.map(app => ({
 			app,
 			samples: pipe(
 				app.operations,
-				Array.flatMap(op => samplesOf(hour.first, op)),
+				Array.flatMap(op => samplesOf(history.first, op)),
 				Array.groupBy(sample => String.String(sample.at)),
 				Record.values,
 				Array.map(group =>
@@ -97,14 +98,10 @@ export function overviewAppHistories(hour: Hour) {
 		})),
 		Array.sortWith(row => APP_STATE_RANK[row.app.state], Order.Number)
 	)
-	const scale = scaleOf(rows)
+	const top = topOf(rows)
 	return {
-		axis: Array.map([0, SLOTS / 2, SLOTS], offset =>
-			inZone(DateTime.makeUnsafe((hour.first + offset) * MINUTE), 'minute')
-		),
-		midpoint: scale.midpoint,
 		rows: Array.map(rows, row => ({
-			...history(appTitle(row.app.name), row.app.state, row.samples, scale.top),
+			...historyOf(appTitle(row.app.name), row.app.state, row.samples, top),
 			app: row.app.name,
 			id: `app:${row.app.name}` as const
 		}))
@@ -137,7 +134,7 @@ export const FIGURE_WORDS = {failed: 'failed', p95: 'p95', runs: 'runs'} as cons
 
 type Minute = {readonly at: number; readonly failures: number; readonly ms: number; readonly runs: number}
 
-// An hour of minutes as figures: the runs, the p95 and the failures, each with its minute series on the hour's 60 slots. The p95 is the 95th percentile of runs from each minute's own p95, weighted by its runs: as close to the hour's as minute summaries allow.
+// A range's slots as figures: the runs, the p95 and the failures, each with its series on the range's 60 slots. The p95 is the 95th percentile of runs from each slot's own p95, weighted by its runs: as close to the range's as slot summaries allow.
 function figuresOf(first: number, minutes: readonly Minute[]) {
 	const shown = Array.filter(minutes, minute => minute.at >= first && minute.at < first + SLOTS)
 	const runs = Number.sumAll(Array.map(shown, Struct.get('runs')))
@@ -178,14 +175,14 @@ function figuresOf(first: number, minutes: readonly Minute[]) {
 
 export type Figures = ReturnType<typeof figuresOf>
 
-// An app's hour as figures, from its operations' minutes; a quiet app has none.
-export function appFigures(hour: Hour, app: AppName) {
+// An app's range as figures, from its operations' slots; a quiet app has none.
+export function appFigures(history: History, app: AppName) {
 	return pipe(
-		hour.apps,
+		history.apps,
 		Array.findFirst(candidate => candidate.name === app),
 		Option.map(found =>
 			figuresOf(
-				hour.first,
+				history.first,
 				Array.flatMap(found.operations, operation =>
 					Array.map(operation.slots, slot => ({
 						at: slot.at,
