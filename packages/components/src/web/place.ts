@@ -93,6 +93,22 @@ function fallback(pane: HTMLElement) {
 }
 
 function focusStop(target: HTMLElement) {
+	// A button disabled while an answer lands, such as the next request's Approve, takes focus once it is enabled again, unless the user has moved on.
+	if (target instanceof HTMLButtonElement && target.disabled) {
+		const enabled = new MutationObserver(() => {
+			if (!target.isConnected) return enabled.disconnect()
+			if (target.disabled) return
+			enabled.disconnect()
+			if (
+				Predicate.isNull(target.ownerDocument.activeElement) ||
+				target.ownerDocument.activeElement === target.ownerDocument.body
+			) {
+				focusStop(target)
+			}
+		})
+		enabled.observe(target, {attributeFilter: ['disabled']})
+		return
+	}
 	target.focus({preventScroll: true})
 	target.scrollIntoView({block: 'nearest', inline: 'nearest'})
 }

@@ -10,6 +10,7 @@ import {
 	HashSet,
 	Option,
 	Predicate,
+	Queue,
 	Schema,
 	Stream,
 	String,
@@ -172,19 +173,28 @@ function linkedRoute(event: MouseEvent) {
 // The routes the page shows: the first from the address, then each link to the other page, pushed in place, and each Back or Forward.
 const routes = Stream.concat(
 	Stream.sync(() => Option.getOrElse(PortfolioRoute.parse(location.pathname), () => PortfolioRoute.Home())),
-	Stream.merge(
-		Stream.fromEventListener<MouseEvent>(document, 'click').pipe(
-			Stream.filterMap(Filter.fromPredicateOption(linkedRoute)),
-			Stream.tap(route =>
-				Effect.sync(() => {
-					const path = PortfolioRoute.print(route)
-					if (path !== location.pathname) history.pushState(undefined, '', path)
-					scrollTo(0, 0)
-				})
+	pipe(
+		// The listener reads the press as it dispatches, so its preventDefault keeps the browser from loading the page.
+		Stream.callback<PortfolioRoute>(queue => {
+			function pressed(event: MouseEvent) {
+				Option.map(linkedRoute(event), route => Queue.offerUnsafe(queue, route))
+			}
+			return Effect.acquireRelease(
+				Effect.sync(() => document.addEventListener('click', pressed)),
+				() => Effect.sync(() => document.removeEventListener('click', pressed))
 			)
+		}),
+		Stream.tap(route =>
+			Effect.sync(() => {
+				const path = PortfolioRoute.print(route)
+				if (path !== location.pathname) history.pushState(undefined, '', path)
+				scrollTo(0, 0)
+			})
 		),
-		Stream.map(Stream.fromEventListener(window, 'popstate'), () =>
-			Option.getOrElse(PortfolioRoute.parse(location.pathname), () => PortfolioRoute.Home())
+		Stream.merge(
+			Stream.map(Stream.fromEventListener(window, 'popstate'), () =>
+				Option.getOrElse(PortfolioRoute.parse(location.pathname), () => PortfolioRoute.Home())
+			)
 		)
 	)
 )

@@ -141,12 +141,12 @@ export function rowAfter(row: Element) {
 			row.isConnected || !open ? Option.none() : Option.fromNullishOr(pane?.querySelector<HTMLElement>(OPEN_ROW)),
 			Option.filter(found => found.checkVisibility()),
 			Option.orElse(() =>
-				// The row itself while it can hold focus, else the nearest after it, then before it: its link, else its first enabled button, such as the next request's Deny once one is approved.
+				// The row itself while it can hold focus, else the nearest after it, then before it: its link, else its first button that doesn't destroy, such as the next request's Approve once one is answered, never its Deny. Its buttons can still be disabled while the answer lands: the focus waits for them.
 				Array.findFirst(row.isConnected ? [row, ...around] : around, found =>
 					found.isConnected && found.checkVisibility()
 						? Option.fromNullishOr(
 								found.querySelector<HTMLElement>('[data-row-link]') ??
-									found.querySelector<HTMLElement>('button:enabled')
+									found.querySelector<HTMLElement>('button:not([data-variant="danger"])')
 							)
 						: Option.none()
 				)

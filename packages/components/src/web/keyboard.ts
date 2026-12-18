@@ -266,13 +266,12 @@ function rowOf(element: Element) {
 
 // Fold the open row, else back out of the open item or a reader, returning focus to its row: Escape's and ←'s second meaning.
 function back() {
-	// The open row folds first: the one holding focus, else the open one in the list, then focus stands on its link.
+	// The open row holding focus folds first, then focus stands on its link. A row open elsewhere stays open: Escape away from it means back.
 	const folded = pipe(
 		Option.fromNullishOr(document.activeElement),
 		Option.filter(focused => focused !== document.body),
 		Option.flatMap(rowOf),
 		Option.flatMap(item => first(item, 'button[aria-expanded="true"]')),
-		Option.orElse(() => first(document, `${LIST} [role="listitem"] button[aria-expanded="true"]`)),
 		Option.filter(button => button.checkVisibility()),
 		Option.map(button => {
 			const item = rowOf(button)
