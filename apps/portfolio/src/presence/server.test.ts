@@ -2,7 +2,6 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
-	ConfigProvider,
 	Context,
 	Deferred,
 	Effect,
@@ -43,7 +42,6 @@ const join = JoinVisitor.make({at: Option.none(), color: '#da702c'})
 // One room per test: the room's state never carries from one test to the next.
 const room = Presence.layer.pipe(
 	Layer.provide(SecureRandom.layerWebCrypto),
-	Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({PORTFOLIO_OWNER_ID: '7'}))),
 	Layer.build,
 	Effect.map(services => Context.get(services, Presence))
 )
@@ -319,7 +317,7 @@ it.effect(
 			Stream.runForEach(() => Ref.update(seen, Number.increment)),
 			Effect.forkScoped
 		)
-		const owner = User.make({admin: false, id: UserId.make('github:7'), name: 'owner'})
+		const owner = User.make({admin: true, id: UserId.make('github:7'), name: 'owner'})
 		yield* tab(presence, guest(GUEST.id, Option.some(owner)), 1)
 		yield* tab(presence, {...OBSERVER, authAvailable: false}, 3)
 		yield* presence.move(MoveVisitor.make({x: 0.3, y: 0.4}), 3)
