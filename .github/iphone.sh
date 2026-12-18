@@ -1,12 +1,13 @@
-# Sourced by tools/build/src/mac-batch.ts and the Mac jobs' cache steps with bash -eo pipefail.
+# Sourced by tools/build/src/mac-batch.ts and the Mac jobs' install and cache steps with bash -eo pipefail.
 
 # From an app's folder: generate its Xcode project and install its pods, then name its workspace and scheme.
 prepare_iphone() {
   local workspaces
   TIMEFORMAT='Expo prebuild: %3Rs'
   time vp exec deslop-iphone prepare
+  pods_cache
   TIMEFORMAT='CocoaPods install: %3Rs'
-  time (cd ios && pod install)
+  time (cd ios && CP_CACHE_DIR=$pods pod install)
   workspaces=(ios/*.xcworkspace)
   workspace=${workspaces[0]}
   scheme=$(basename "$workspace" .xcworkspace)
@@ -16,6 +17,16 @@ prepare_iphone() {
     CLANG_ENABLE_PREFIX_MAPPING=YES CLANG_ENABLE_PROJECT_PREFIX_MAPPING=YES SWIFT_ENABLE_PREFIX_MAPPING=YES SWIFT_ENABLE_PROJECT_PREFIX_MAPPING=YES
     COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES)
   reuse_jsi_slice
+}
+
+# CocoaPods keeps the prebuilt React Native pods it downloads and cleans, about a minute on each Mac's first app, beside the store.
+# Only this React Native version's are kept, so an upgrade replaces them instead of growing the cache.
+pods_cache() {
+  local version
+  version=$(node -p 'require("react-native/package.json").version')
+  pods=$RUNNER_TEMP/native-cache/pods/$version
+  mkdir -p "$pods"
+  find "$RUNNER_TEMP/native-cache/pods" -mindepth 1 -maxdepth 1 ! -name "$version" -exec rm -rf {} +
 }
 
 # ExpoModulesJSI builds its xcframework inside node_modules, shared by every app, and records the hash of its inputs, including the app's Pods folder.
@@ -46,10 +57,32 @@ native_cache_name() {
   echo "native-cache-$1-$(xcodebuild -version | shasum -a 256 | cut -c1-16)"
 }
 
+# An artifact's zip of $2 bytes into $3 over eight connections. The artifact store paces each connection, some to a tenth of others,
+# rather than the artifact, so five Macs fetching one cache at once each take seconds instead of minutes.
+fetch_artifact() {
+  local url chunk part start pids=() failed=0
+  url=$(curl -sS --fail --connect-timeout 20 --max-time 60 -o /dev/null -w '%{redirect_url}' -H "Authorization: Bearer $GH_TOKEN" \
+    "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip") || return 1
+  [[ $url == https://* ]] || return 1
+  chunk=$((($2 + 7) / 8))
+  for part in 0 1 2 3 4 5 6 7; do
+    start=$((part * chunk))
+    ((start < $2)) || break
+    # A connection below 1 MB/s for half a minute starts over.
+    curl -sS --fail --retry 3 --connect-timeout 20 --speed-limit 1048576 --speed-time 30 \
+      -r "$start-$((start + chunk - 1))" -o "$3.$part" "$url" &
+    pids+=($!)
+  done
+  for part in "${pids[@]}"; do wait "$part" || failed=1; done
+  if ((failed == 0)); then cat "$3".[0-7] > "$3" || failed=1; fi
+  rm -f "$3".[0-7]
+  return $failed
+}
+
 # Before a batch: the newest cache this repository's own runs left for the platform, Simulator bases for the Simulator and releases for devices.
 # Without one, or when it fails its digest, the batch compiles everything. It extracts beside the store and replaces it only once whole.
 restore_native_cache() {
-  local repo=$GITHUB_REPOSITORY name run id digest source workflow zip=$RUNNER_TEMP/native-cache.zip staging=$RUNNER_TEMP/native-cache.staging
+  local repo=$GITHUB_REPOSITORY name run id size digest source workflow zip=$RUNNER_TEMP/native-cache.zip staging=$RUNNER_TEMP/native-cache.staging
   name=$(native_cache_name "$1")
   case $1 in
     iphonesimulator) workflow=.github/workflows/simulator.yaml ;;
@@ -57,16 +90,17 @@ restore_native_cache() {
     *) echo "Unknown platform $1" >&2; return 1 ;;
   esac
   mkdir -p "$RUNNER_TEMP/native-cache"
-  while read -r run id digest; do
-    [[ $run =~ ^[0-9]+$ && $id =~ ^[0-9]+$ && $digest =~ ^sha256:[0-9a-f]{64}$ ]] || continue
+  while read -r run id size digest; do
+    [[ $run =~ ^[0-9]+$ && $id =~ ^[0-9]+$ && $size =~ ^[1-9][0-9]*$ && $digest =~ ^sha256:[0-9a-f]{64}$ ]] || continue
     source=$(gh api "repos/$repo/actions/runs/$run" --jq '"\(.path) \(.repository.full_name) \(.head_repository.full_name)"') || continue
     [[ $source == "$workflow $repo $repo" ]] || continue
     SECONDS=0
     rm -rf "$staging"
     mkdir -p "$staging"
-    if gh api "repos/$repo/actions/artifacts/$id/zip" > "$zip" &&
+    # zstd -f passes a store packed without compression through unchanged.
+    if fetch_artifact "$id" "$size" "$zip" &&
       [[ sha256:$(shasum -a 256 < "$zip" | cut -c1-64) == "$digest" ]] &&
-      unzip -p "$zip" | tar -xf - -C "$staging"; then
+      unzip -p "$zip" | zstd -dcfq | tar -xf - -C "$staging"; then
       rm -rf "$RUNNER_TEMP/native-cache"
       mv "$staging" "$RUNNER_TEMP/native-cache"
       echo "Restore native cache: ${SECONDS}s"
@@ -77,10 +111,38 @@ restore_native_cache() {
     fi
     break
   done < <(gh api "repos/$repo/actions/artifacts?name=$name&per_page=20" |
-    jq -r '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse[] | [.workflow_run.id, .id, .digest] | @tsv')
+    jq -r '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse[] | [.workflow_run.id, .id, .size_in_bytes, .digest] | @tsv')
   rm -f "$zip"
   # Packing compares against this to skip a store the batch never wrote to.
   touch "$RUNNER_TEMP/native-cache.restored"
+}
+
+# The dependency install runs while the native cache for $1 downloads and unpacks beside it.
+# A failed restore only costs the batch its cache.
+# The restore has its own deadline: past it, the restore and every download it started stop, and the batch compiles without the cache.
+install_and_restore() {
+  local restore started=$SECONDS
+  restore_native_cache "$1" &
+  restore=$!
+  vp install
+  while kill -0 "$restore" 2>/dev/null && ((SECONDS - started < 480)); do sleep 2; done
+  if kill -0 "$restore" 2>/dev/null; then
+    stop_tree "$restore"
+    wait "$restore" 2>/dev/null || true
+    rm -rf "$RUNNER_TEMP/native-cache.staging" "$RUNNER_TEMP/native-cache.zip"*
+    mkdir -p "$RUNNER_TEMP/native-cache"
+    touch "$RUNNER_TEMP/native-cache.restored"
+    echo "::warning::The native cache took over 8 minutes to restore; compiling without it"
+    return 0
+  fi
+  wait "$restore" || echo "::warning::The native cache was not restored; compiling without it"
+}
+
+# A process and everything it started, children first. macOS has no timeout or setsid.
+stop_tree() {
+  local child
+  for child in $(pgrep -P "$1"); do stop_tree "$child"; done
+  kill "$1" 2>/dev/null || true
 }
 
 # After a batch that ran to an end, even a failed one: compilations are stored by their inputs, and JSI slices only after a successful build.
@@ -91,10 +153,10 @@ pack_native_cache() {
     return 0
   fi
   du -sh "$RUNNER_TEMP/native-cache"/*
-  # Uncompressed: the upload outpaces gzip on this Mac.
+  # zstd packs the store to a third in the time tar alone takes, so the upload and every Mac's download move a third.
   TIMEFORMAT='Pack native cache: %3Rs'
-  time tar -cf "$RUNNER_TEMP/native-cache.tar" -C "$RUNNER_TEMP/native-cache" .
-  ls -lh "$RUNNER_TEMP/native-cache.tar"
+  time (tar -cf - -C "$RUNNER_TEMP/native-cache" . | zstd -q -T0 -3 -o "$RUNNER_TEMP/native-cache.tar.zst")
+  ls -lh "$RUNNER_TEMP/native-cache.tar.zst"
   echo "name=$(native_cache_name "$1")" >> "$GITHUB_OUTPUT"
 }
 

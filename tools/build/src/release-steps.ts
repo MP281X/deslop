@@ -363,12 +363,13 @@ export const receiptBlocker = Effect.fn('ReleaseSteps.receiptBlocker')(function*
 	if (Array.some(receipts, receipt => receipt.name === build.artifact)) {
 		return Option.some('already has this build in TestFlight')
 	}
-	for (const id of Array.sort(Array.dedupe(runIds(receipts)), Order.Number)) {
-		const workflow = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({run_number: Schema.Int})))(
-			yield* gh(`repos/${repository}/actions/runs/${id}`, [])
-		)
-		if (workflow.run_number >= release) return Option.some(`has a TestFlight receipt for ${workflow.run_number}`)
-	}
+	// Every receipt comes from a Release run, whose run numbers rise with their ids: the newest run answers for all.
+	const runs = runIds(receipts)
+	if (!Array.isReadonlyArrayNonEmpty(runs)) return Option.none<string>()
+	const workflow = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({run_number: Schema.Int})))(
+		yield* gh(`repos/${repository}/actions/runs/${Array.max(runs, Order.Number)}`, [])
+	)
+	if (workflow.run_number >= release) return Option.some(`has a TestFlight receipt for ${workflow.run_number}`)
 	return Option.none<string>()
 })
 

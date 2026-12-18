@@ -219,20 +219,22 @@ const recheck = Effect.fnUntraced(function* (app: string, fingerprint: string, r
 
 it.layer(Path.layer)(test =>
 	test.effect(
-		'skips an app whose build or a newer one is in TestFlight, asking GitHub only for the runs of older receipts',
+		'skips an app whose build or a newer one is in TestFlight, asking GitHub only for the newest receipt’s run',
 		Effect.fnUntraced(function* () {
 			const same = yield* recheck('stash', 'bbb', [])
 			assert.deepStrictEqual(same, {calls: [], reason: Option.some('already has this build in TestFlight')})
 
-			const newer = yield* recheck('stash', 'ddd', [6, 11])
-			assert.deepStrictEqual(newer.reason, Option.some('has a TestFlight receipt for 11'))
-			assert.deepStrictEqual(newer.calls, [
-				'gh api repos/owner/repo/actions/runs/7',
-				'gh api repos/owner/repo/actions/runs/8'
-			])
+			const newer = yield* recheck('stash', 'ddd', [11])
+			assert.deepStrictEqual(newer, {
+				calls: ['gh api repos/owner/repo/actions/runs/8'],
+				reason: Option.some('has a TestFlight receipt for 11')
+			})
 
 			const needed = yield* recheck('opm', 'eee', [9])
 			assert.deepStrictEqual(needed.reason, Option.none())
+
+			const older = yield* recheck('stash', 'ddd', [8])
+			assert.deepStrictEqual(older, {calls: ['gh api repos/owner/repo/actions/runs/8'], reason: Option.none()})
 
 			const unseen = yield* recheck('trips', 'fff', [])
 			assert.deepStrictEqual(unseen, {calls: [], reason: Option.none()})
