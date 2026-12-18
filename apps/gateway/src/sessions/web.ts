@@ -65,7 +65,7 @@ function sessionMore(h: WebHost, screen: ListedScreen, session: BoardRow) {
 	return RowMore(h, `${session.id}:more`).children(
 		activity(h, screen, session),
 		Facts(h, 'facts', [
-			{label: 'Device', value: session.device},
+			{label: 'Device', value: `${session.device} · ${session.browser}`},
 			{label: 'Address', value: session.endpoint},
 			{label: session.time.label, value: session.time.value},
 			{

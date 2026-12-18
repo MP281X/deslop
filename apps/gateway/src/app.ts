@@ -38,7 +38,8 @@ import {
 	StartSignIn,
 	isHome,
 	navigation,
-	rangeOf
+	rangeOf,
+	readValue
 } from './reads.ts'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
@@ -413,7 +414,7 @@ const Screen = Component.define({
 			if (Option.isSome(message.error)) {
 				return $.evolve({admission: Option.map(found => Admission.settled(found, message.error)), writes})
 			}
-			// An accepted write joins the others the read has yet to show, so answering the next request keeps this one done.
+			// An accepted write joins the page's others, so answering the next request keeps this one done.
 			return $.evolve({
 				admission: Option.none(),
 				answered: Array.appendAll(
@@ -591,7 +592,15 @@ const Screen = Component.define({
 			const next = $.evolve({
 				admission: moved ? Option.filter($.model.admission, Struct.get('pending')) : $.model.admission,
 				// Answered rows keep their places only on the page they were answered on.
-				...(moved && {answered: [], frame: [], lookClosed: false}),
+				// The next page reads its rows afresh, but an answer the read has yet to show stays done there too, so it is never offered again.
+				...(moved && {
+					answered: Array.filter(
+						$.model.answered,
+						found => !Option.exists(readValue($.model.people), people => Admission.shown(found, people))
+					),
+					frame: [],
+					lookClosed: false
+				}),
 				// A removal asked on one page is not asked over the next.
 				asking: moved ? Option.none() : $.model.asking,
 				endFailed: moved ? Option.none() : $.model.endFailed,

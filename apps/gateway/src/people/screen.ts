@@ -60,7 +60,7 @@ export class Admission extends Schema.Class<Admission, {readonly brand: unique s
 		return Admission.make({act: target.act, error: Option.none(), id: target.id, pending: true})
 	}
 
-	// A write the server refused stays, with why, until dismissed; an accepted one stays shown until the read catches up.
+	// A write the server refused stays, with why, until dismissed; an accepted one stays shown until the page is left, or, before the read shows it, longer.
 	static settled(admission: Admission, error: Option.Option<string>) {
 		return Admission.make({act: admission.act, error, id: admission.id, pending: false})
 	}
@@ -228,10 +228,17 @@ export function answeredRows(rows: readonly PersonRow[], answers: readonly Answe
 	)
 }
 
-// The people as they stood when the page's first answer was sent: the frame already kept, else the read.
+// The people as they stood when each of the page's answers was sent: the frame already kept, in its order, then anyone the read has added since, such as a request that arrived after the first answer.
 export function frameOf(model: {readonly frame: readonly ListedPerson[]; readonly people: PeopleRead}) {
-	if (Array.isReadonlyArrayNonEmpty(model.frame)) return model.frame
-	return Option.getOrElse(readValue(model.people), Array.empty<ListedPerson>)
+	const kept = Record.fromIterableWith(model.frame, person => Tuple.make(person.id, person.id))
+	return [
+		...model.frame,
+		...pipe(
+			readValue(model.people),
+			Option.getOrElse(Array.empty<ListedPerson>),
+			Array.filter(person => !Record.has(kept, person.id))
+		)
+	]
 }
 
 // Keep requests separate from members without changing the order Gateway returned.

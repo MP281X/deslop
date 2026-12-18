@@ -63,6 +63,9 @@ export function shownSections(options: {readonly admin: boolean}) {
 export const ACTIVITY_TICKS = [`${rangeLabel('24h')} ago`, 'Now'] as const
 // What the sessions list says when it has none, on the web and the iPhone.
 export const NO_SESSIONS = noneOf('browser sessions')
+
+// People with only the admin reading it: they are the header's, not a row.
+export const NO_PEOPLE = noneOf('other people')
 // The groups of people, as People heads them on the web and the iPhone: the sign-ins waiting for an answer, then members.
 export const PEOPLE_GROUPS = {members: 'Members', waiting: 'Waiting'} as const
 
@@ -248,14 +251,13 @@ function buildBoard(
 		// This browser is active as it reads, its title already saying it is this one; another says when it was last active and when it ends by itself.
 		// In the units the line's other times read in, `in 30 d`, so it fits a folded phone.
 		const ends = lease.daysLeft > 0 ? `in ${windowOf(Duration.days(lease.daysLeft))}` : 'today'
-		const subtitle = session.current
-			? `${browser} · Active now`
-			: `${browser} · ${time.label} ${lastActiveOf(time.at, now)} · ends ${ends}`
+		// The browser is the row's mark, so the line keeps to when, and fits a folded phone.
+		const subtitle = session.current ? 'Active now' : `${time.label} ${lastActiveOf(time.at, now)} · ends ${ends}`
 		const counts = hasActivity
 			? Array.makeBy(slots, index => sum(slotted[String.String(index)] ?? []))
 			: Array.empty<Count>()
 		return {
-			activityLabel: `${title}, ${subtitle}, ${endpoint}`,
+			activityLabel: `${title}, ${browser}, ${subtitle}, ${endpoint}`,
 			browser,
 			counts,
 			current: session.current,

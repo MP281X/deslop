@@ -36,7 +36,7 @@ function mark(theme: Theme, person: PersonRow) {
 	return LogoTile<never>(system, {letter: person.mark.initial, scheme: theme.scheme})
 }
 
-// A request waiting for an answer, Deny and Approve in its row, sent at once; once answered it says so in place, until the read moves it.
+// A request waiting for an answer, Deny and Approve in its row, sent at once; once answered it says so in place, until the page is left.
 export function waitingEntry(screen: ListedScreen, theme: Theme, person: PersonRow) {
 	return row<never>(system, theme, {
 		action: Option.isNone(person.answered)

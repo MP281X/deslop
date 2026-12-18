@@ -5,6 +5,7 @@ import {Icon} from '@deslop/components/web'
 import {Button} from '@deslop/components/web/controls'
 import type {ButtonVariant} from '@deslop/components/web/controls'
 import {Facts} from '@deslop/components/web/detail'
+import {Empty} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -28,7 +29,7 @@ import type {PersonAct} from '@deslop/runtime/shared/identity'
 import {answerId} from './screen.ts'
 import type {PersonRow} from './screen.ts'
 
-import {Fold, PEOPLE_GROUPS, foldId} from '#home/screen.ts'
+import {Fold, NO_PEOPLE, PEOPLE_GROUPS, SECTION_SYMBOLS, foldId} from '#home/screen.ts'
 import type {DirectoryScreen, ListedScreen} from '#identity/screen.ts'
 
 const VARIANTS = {approve: 'primary', deny: 'danger', remove: 'danger'} as const satisfies Record<
@@ -55,7 +56,7 @@ function personAction(h: WebHost, screen: ListedScreen, person: PersonRow, act: 
 		.children(act === 'remove' && Icon(h, ACTS.remove.symbol, 14), ACTS[act].label)
 }
 
-// A request waiting for an answer, Deny and Approve in its row; once answered it says so in place, its buttons gone, until the read moves it. An MCP view passes no screen and reads it only.
+// A request waiting for an answer, Deny and Approve in its row; once answered it says so in place, its buttons gone, until the page is left. An MCP view passes no screen and reads it only.
 export function waitingRow(h: WebHost, person: PersonRow, options: {readonly screen?: ListedScreen} = {}) {
 	return TableRow(h, {
 		busy: Predicate.isNotUndefined(options.screen) && Option.contains(options.screen.answering, person.id),
@@ -129,6 +130,9 @@ export function peopleTable(
 	people: {readonly members: readonly PersonRow[]; readonly waiting: readonly PersonRow[]},
 	options: {readonly screen?: ListedScreen} = {}
 ) {
+	if (Array.isReadonlyArrayEmpty(people.waiting) && Array.isReadonlyArrayEmpty(people.members)) {
+		return Empty(h, {symbol: SECTION_SYMBOLS.people, title: NO_PEOPLE})
+	}
 	return Table(h, {
 		columns: [PERSON_COLUMNS.name, PERSON_COLUMNS.action],
 		groups: [

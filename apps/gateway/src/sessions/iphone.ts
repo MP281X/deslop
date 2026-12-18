@@ -93,7 +93,11 @@ function sessionMore(screen: ListedScreen, theme: Theme, board: Board, session: 
 		: `${inZone(session.endsAt, 'day')} · in ${countOf(session.daysLeft, 'day', 'days')}`
 	return [
 		activity(screen, theme, board, session),
-		fact<never>(system, theme, {id: `${session.id}:device`, name: 'Device', value: session.device}),
+		fact<never>(system, theme, {
+			id: `${session.id}:device`,
+			name: 'Device',
+			value: `${session.device} · ${session.browser}`
+		}),
 		fact<never>(system, theme, {id: `${session.id}:address`, name: 'Address', value: session.endpoint}),
 		fact<never>(system, theme, {id: `${session.id}:active`, name: session.time.label, value: session.time.value}),
 		// When it ends by itself, and End to end it now.

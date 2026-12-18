@@ -10,7 +10,15 @@ import {PaneRead, READY} from '@deslop/components/panes'
 
 import {SpendRange} from '#reads'
 
-import {NO_SESSIONS, PEOPLE_GROUPS, SECTION_SYMBOLS, SECTION_TITLES, paneNotice, shownSections} from './screen.ts'
+import {
+	NO_PEOPLE,
+	NO_SESSIONS,
+	PEOPLE_GROUPS,
+	SECTION_SYMBOLS,
+	SECTION_TITLES,
+	paneNotice,
+	shownSections
+} from './screen.ts'
 
 import {keyEntry, keyRows} from '#ai-proxy/iphone.ts'
 import type {ListedScreen} from '#identity/screen.ts'
@@ -79,6 +87,9 @@ export function page(screen: ListedScreen, theme: Theme) {
 			// With no browser signed in, the page says so in the system's empty state rather than a row.
 			if (id === 'sessions' && !Option.exists(screen.home.board, board => Array.isReadonlyArrayNonEmpty(board.rows))) {
 				return unavailable<never>(system, {symbol: SECTION_SYMBOLS.sessions, title: NO_SESSIONS})
+			}
+			if (id === 'people' && Array.isReadonlyArrayEmpty(screen.waiting) && Array.isReadonlyArrayEmpty(screen.members)) {
+				return unavailable<never>(system, {symbol: SECTION_SYMBOLS.people, title: NO_PEOPLE})
 			}
 			return list<never>(system, {
 				key: id,
