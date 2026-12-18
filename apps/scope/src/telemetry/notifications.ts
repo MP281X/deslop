@@ -1,4 +1,4 @@
-import {Array, Clock, DateTime, Duration, Effect, Function, Option, Schema, Stream, String} from 'effect'
+import {Array, Clock, DateTime, Duration, Effect, Function, Number, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -7,25 +7,19 @@ import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notif
 
 import {appName, Runtime, ServiceName} from './contract.ts'
 
-// A route fails with three failures across two minutes of the last ten, and recovers after ten minutes without one; it is slow when three complete minutes in a row ran mostly over two seconds.
+// A route fails with three failures across two minutes of ten, goes on failing while failures follow each other within ten minutes, and recovers after ten minutes without one; it is slow when three complete minutes in a row ran mostly over two seconds.
 export const RULES = {failures: 3, minutes: 2, quiet: Duration.minutes(10), slow: Duration.seconds(2)} as const
 
-// One identified route's last hour: its failures, the newest failing run and the minutes it ran slow.
+// One identified route's failure incident and last hour: the chain of failures it is in, the newest failing run and the minutes it ran slow.
 export class RouteIncident extends Schema.Class<RouteIncident, {readonly brand: unique symbol}>('scope/RouteIncident')({
-	// The failures, and their distinct minutes, since the last ten quiet minutes: an incident goes on only while failures follow each other closer than that.
+	// The route's latest incident: a chain of failures, each less than ten minutes after the one before, that met the rule once; its first failure, its count and whether it is still going.
 	chainFailures: Schema.Int,
-	chainMinutes: Schema.Int,
+	chainStart: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
 	error: Schema.OptionFromNullOr(Schema.String),
-	failingMinutes: Schema.Int,
 	failingSpan: Schema.OptionFromNullOr(Schema.String),
-	failures: Schema.Int,
-	firstFailure: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
-	// Distinct minutes with a failure in the whole hour: an incident that ever met the rule.
-	hourMinutes: Schema.Int,
-	lastFailure: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
+	incident: Schema.BooleanFromBit,
 	name: Schema.String,
-	recentFailures: Schema.Int,
-	recentRuns: Schema.Int,
+	open: Schema.BooleanFromBit,
 	runtime: Runtime,
 	service: ServiceName,
 	slow: Schema.BooleanFromBit,
@@ -35,11 +29,16 @@ export class RouteIncident extends Schema.Class<RouteIncident, {readonly brand: 
 	trace: Schema.OptionFromNullOr(Schema.String)
 }) {}
 
-// Only completed, identified operations, read per route over the last hour and ten minutes, to the last whole minute.
+// How far back a chain of failures is followed to its first, so a long incident keeps the id it opened with.
+const CHAIN_LOOKBACK = Duration.days(1)
+
+// Only completed, identified operations, to the last whole minute: slowness and the newest failure over the last hour and ten minutes, chains of failures over the last day.
 export const routeIncidents = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
 	const end = Math.floor((yield* Clock.currentTimeMillis) / 60_000) * 60_000
-	const recent = end - Duration.toMillis(RULES.quiet)
+	const quiet = Duration.toMillis(RULES.quiet)
+	// The rule's window in whole minutes: a failure meets it with the failures of the nine minutes before its own.
+	const window = Number.decrement(Math.floor(Duration.toMinutes(RULES.quiet)))
 	return yield* SqlSchema.findAll({
 		Request: Schema.Void,
 		Result: RouteIncident,
@@ -59,31 +58,37 @@ export const routeIncidents = Effect.gen(function* () {
 				SELECT service, runtime, name, sum(runs >= 3 AND 2 * slowCount >= runs) = 3 AS slow,
 					sum(slowCount) AS slowRuns, sum(runs) AS slowWindowRuns
 				FROM minutes GROUP BY service, runtime, name
-			), gaps AS (
-				SELECT service, runtime, name, start,
-					start - lag(start) OVER (PARTITION BY service, runtime, name ORDER BY start) AS gap
-				FROM runs WHERE failed
+			), fails AS (
+				SELECT r.service, r.runtime, t.name, t.start, CAST(t.start / 60000 AS INTEGER) AS minute,
+					t.start - lag(t.start) OVER (PARTITION BY r.service, r.runtime, t.name ORDER BY t.start) AS gap
+				FROM traces t INDEXED BY traces_by_start JOIN resources r ON r.id = t.resource
+				JOIN spans s ON s.trace = t.id AND s.span = t.root
+				JOIN spans f ON f.trace = t.id AND f.span = t.broken
+				WHERE NOT t.waits AND t.rooted AND s.identified AND s.duration IS NOT NULL AND f.identified
+				AND t.start >= ${end - Duration.toMillis(CHAIN_LOOKBACK)} AND t.start < ${end} AND t.name NOT LIKE '% (no route)'
+			), chained AS (
+				SELECT *, sum(gap IS NULL OR gap >= ${quiet}) OVER (
+					PARTITION BY service, runtime, name ORDER BY start ROWS UNBOUNDED PRECEDING
+				) AS chain FROM fails
+			), met AS (
+				SELECT *, count(*) OVER within >= ${RULES.failures} AND min(minute) OVER within < minute AS meets
+				FROM chained
+				WINDOW within AS (PARTITION BY service, runtime, name, chain ORDER BY minute RANGE BETWEEN ${window} PRECEDING AND CURRENT ROW)
+			), incidents AS (
+				SELECT service, runtime, name, min(start) AS chainStart, count(*) AS chainFailures, max(start) AS chainEnd,
+					row_number() OVER (PARTITION BY service, runtime, name ORDER BY chain DESC) AS position
+				FROM met GROUP BY service, runtime, name, chain HAVING max(meets)
 			), chains AS (
-				SELECT gaps.service, gaps.runtime, gaps.name, count(*) AS chainFailures,
-					count(DISTINCT CAST(gaps.start / 60000 AS INTEGER)) AS chainMinutes
-				FROM gaps JOIN (
-					SELECT service, runtime, name, max(CASE WHEN gap IS NULL OR gap >= ${Duration.toMillis(RULES.quiet)} THEN start END) AS since
-					FROM gaps GROUP BY service, runtime, name
-				) AS heads USING (service, runtime, name)
-				WHERE gaps.start >= heads.since
-				GROUP BY gaps.service, gaps.runtime, gaps.name
+				SELECT service, runtime, name, chainStart, chainFailures, 1 AS incident, ${end} - chainEnd < ${quiet} AS open
+				FROM incidents WHERE position = 1
 			), newest AS (
 				SELECT service, runtime, name, lower(hex(traceId)) AS trace, lower(hex(broken)) AS span, failingSpan, error,
 					row_number() OVER (PARTITION BY service, runtime, name ORDER BY start DESC) AS position
 				FROM runs WHERE failed
 			)
 			SELECT runs.service, runs.runtime, runs.name,
-				sum(failed AND start >= ${recent}) AS recentFailures, sum(start >= ${recent}) AS recentRuns,
-				count(DISTINCT CASE WHEN failed AND start >= ${recent} THEN CAST(start / 60000 AS INTEGER) END) AS failingMinutes,
-				sum(failed) AS failures,
-				count(DISTINCT CASE WHEN failed THEN CAST(start / 60000 AS INTEGER) END) AS hourMinutes, CAST(max(CASE WHEN failed THEN start END) AS INTEGER) AS lastFailure,
-				CAST(min(CASE WHEN failed AND start >= ${recent} THEN start END) AS INTEGER) AS firstFailure,
-				coalesce(chains.chainFailures, 0) AS chainFailures, coalesce(chains.chainMinutes, 0) AS chainMinutes,
+				coalesce(chains.chainFailures, 0) AS chainFailures, CAST(chains.chainStart AS INTEGER) AS chainStart,
+				coalesce(chains.incident, 0) AS incident, coalesce(chains.open, 0) AS open,
 				coalesce(slowness.slow, 0) AS slow, coalesce(slowness.slowRuns, 0) AS slowRuns,
 				coalesce(slowness.slowWindowRuns, 0) AS slowWindowRuns,
 				newest.trace, newest.span, newest.failingSpan, newest.error
@@ -93,7 +98,7 @@ export const routeIncidents = Effect.gen(function* () {
 			LEFT JOIN newest ON newest.service = runs.service AND newest.runtime = runs.runtime
 				AND newest.name = runs.name AND newest.position = 1
 			GROUP BY runs.service, runs.runtime, runs.name
-			HAVING failures > 0 OR coalesce(slowness.slow, 0)`
+			HAVING coalesce(chains.incident, 0) OR coalesce(slowness.slow, 0)`
 	})()
 })
 
@@ -106,69 +111,54 @@ function queryOf(route: RouteIncident) {
 	return `operation=${encodeURIComponent(route.name)}&source=${encodeURIComponent(appName(route.service))}`
 }
 
-// A failing route opens an active notice with Mute; once ten minutes pass without a failure, a passive recovery replaces it.
-function failureNotice(route: RouteIncident, now: DateTime.Utc) {
-	const app = appName(route.service)
-	const recentlyFailed = Option.exists(
-		route.lastFailure,
-		DateTime.isGreaterThanOrEqualTo(DateTime.subtractDuration(now, RULES.quiet))
-	)
-	const id = NoticeId.make(`failing:${routeOf(route)}`)
-	if (
-		(route.recentFailures >= RULES.failures && route.failingMinutes >= RULES.minutes) ||
-		// Failures after ten quiet minutes start afresh: only the chain since then keeps an incident going.
-		(recentlyFailed && route.chainFailures >= RULES.failures && route.chainMinutes >= RULES.minutes)
-	) {
-		const cause = Option.match(Option.all({error: route.error, span: route.failingSpan}), {
-			onNone: Function.constant(''),
-			onSome: found => ` · ${String.slice(found.error, 0, 80)} in ${found.span}`
-		})
-		const since = Option.match(route.firstFailure, {
-			onNone: Function.constant(''),
-			onSome: first => ` since ${inZone(first, 'minute')}`
-		})
-		return Option.some(
-			Notice.make({
-				actions: Option.some('mute'),
-				audience: 'members',
-				body: `${app} · ${route.recentFailures} of ${countOf(route.recentRuns, 'run', 'runs')} failed${since}${cause}`,
-				id,
-				// The newest failing run, its failing span open.
-				path: Option.some(
-					Option.match(Option.all({span: route.span, trace: route.trace}), {
-						onNone: () => `/?${queryOf(route)}`,
-						onSome: found => `/?${queryOf(route)}&trace=${found.trace}&span=${found.trace}:${found.span}`
+export function scopeNotices(routes: readonly RouteIncident[]) {
+	return Array.flatMap(routes, route => {
+		const app = appName(route.service)
+		return Array.getSomes([
+			// A chain that met the rule is an incident under its own id, from its first failure: active with Mute while failures keep coming, then replaced by a passive recovery once ten minutes pass without one. A chain that never met the rule, however long, tells nothing.
+			pipe(
+				route.chainStart,
+				Option.filter(() => route.incident),
+				Option.map(start => {
+					const id = NoticeId.make(`failing:${routeOf(route)}:${DateTime.toEpochMillis(start)}`)
+					if (!route.open) {
+						return Notice.make({
+							audience: 'members',
+							body: `${app} · no failures for ${spanOf(RULES.quiet)}`,
+							id,
+							level: 'passive',
+							path: Option.some(`/?${queryOf(route)}`),
+							replaces: true,
+							thread: 'failures',
+							title: `${route.name} recovered`
+						})
+					}
+					const cause = Option.match(Option.all({error: route.error, span: route.failingSpan}), {
+						onNone: Function.constant(''),
+						onSome: found => ` · ${String.slice(found.error, 0, 80)} in ${found.span}`
 					})
-				),
-				thread: 'failures',
-				title: `${route.name} is failing`
-			})
-		)
-	}
-	if (recentlyFailed || route.failures < RULES.failures || route.hourMinutes < RULES.minutes) return Option.none()
-	return Option.some(
-		Notice.make({
-			audience: 'members',
-			body: `${app} · no failures for ${spanOf(RULES.quiet)}`,
-			id,
-			level: 'passive',
-			path: Option.some(`/?${queryOf(route)}`),
-			replaces: true,
-			thread: 'failures',
-			title: `${route.name} recovered`
-		})
-	)
-}
-
-export function scopeNotices(routes: readonly RouteIncident[], now: DateTime.Utc) {
-	return Array.flatMap(routes, route =>
-		Array.getSomes([
-			failureNotice(route, now),
+					return Notice.make({
+						actions: Option.some('mute'),
+						audience: 'members',
+						body: `${app} · ${countOf(route.chainFailures, 'failure', 'failures')} since ${inZone(start, 'minute')}${cause}`,
+						id,
+						// The newest failing run, its failing span open.
+						path: Option.some(
+							Option.match(Option.all({span: route.span, trace: route.trace}), {
+								onNone: () => `/?${queryOf(route)}`,
+								onSome: found => `/?${queryOf(route)}&trace=${found.trace}&span=${found.trace}:${found.span}`
+							})
+						),
+						thread: 'failures',
+						title: `${route.name} is failing`
+					})
+				})
+			),
 			// A slow route is passive and opens the route's latency.
 			Option.liftPredicate(
 				Notice.make({
 					audience: 'members',
-					body: `${appName(route.service)} · ${route.slowRuns} of ${countOf(route.slowWindowRuns, 'run', 'runs')} took over ${durationOf(RULES.slow)} in the last ${windowOf(Duration.minutes(3))}`,
+					body: `${app} · ${route.slowRuns} of ${countOf(route.slowWindowRuns, 'run', 'runs')} took over ${durationOf(RULES.slow)} in the last ${windowOf(Duration.minutes(3))}`,
 					id: NoticeId.make(`slow:${routeOf(route)}`),
 					level: 'passive',
 					path: Option.some(`/?${queryOf(route)}`),
@@ -178,7 +168,7 @@ export function scopeNotices(routes: readonly RouteIncident[], now: DateTime.Utc
 				() => route.slow
 			)
 		])
-	)
+	})
 }
 
 export const scopeNotifications = layerNotifications({
@@ -186,5 +176,5 @@ export const scopeNotifications = layerNotifications({
 	cooldown: '30 minutes',
 	eligible: Function.constTrue,
 	events: Stream.tick('1 minute'),
-	read: () => Effect.zipWith(routeIncidents, DateTime.now, scopeNotices)
+	read: () => Effect.map(routeIncidents, scopeNotices)
 })
