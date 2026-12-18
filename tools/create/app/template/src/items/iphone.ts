@@ -17,6 +17,7 @@ import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {formField} from '@deslop/components/native/writing-field'
 import {READY} from '@deslop/components/panes'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 
 import type {ItemsScreen} from '#app'
@@ -26,7 +27,8 @@ import {ADD_ITEM, SECTIONS, STALE, SUBMIT, Shown, addToolbar, paneRead, shownDet
 // A missing item, or none to open, as every pane's own state.
 function missing(title: string) {
 	return {
-		content: () => unavailable<never>(system, {symbol: title === NOT_FOUND ? 'questionmark.folder' : 'tray', title}),
+		content: () =>
+			unavailable<never>(system, {symbol: title === NOT_FOUND ? STATE_SYMBOLS.missing : SECTIONS[0].symbol, title}),
 		read: READY,
 		title: ''
 	} satisfies ColumnOptions<never>
@@ -66,7 +68,7 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 						list: {
 							content: () =>
 								Array.isReadonlyArrayEmpty(screen.list) && Option.isNone(stale)
-									? unavailable<never>(system, {symbol: 'tray', title: noneOf('items')})
+									? unavailable<never>(system, {symbol: SECTIONS[0].symbol, title: noneOf('items')})
 									: list<never>(system, {
 											key: 'items',
 											rows: [

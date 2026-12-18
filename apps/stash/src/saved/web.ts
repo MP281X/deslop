@@ -1,7 +1,9 @@
 import {Array, Function, Option, Predicate, String, pipe} from 'effect'
 
+import {deleteItem} from '@deslop/components/components'
 import {NOT_FOUND, countFormat, countOf} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Button, IconButton, Toolbar} from '@deslop/components/web/controls'
 import {
 	Block,
@@ -28,7 +30,6 @@ import {StashRoute, queryParam} from '#reads'
 
 import {OFFLINE_SUMMARY} from './screen.ts'
 
-import {SECTIONS} from '#home/shared.ts'
 import type {TagName} from '#notes/contract.ts'
 import {
 	NOTE,
@@ -239,7 +240,7 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 		// A note that is gone says so; one a search leaves out leaves no detail, as the list says.
 		onNone: () => ({
 			content: screen.articleMissing
-				? () => Empty(h, {cause: NOTE_GONE, symbol: SECTIONS[0].symbol, title: NOT_FOUND})
+				? () => Empty(h, {cause: NOTE_GONE, symbol: STATE_SYMBOLS.missing, title: NOT_FOUND})
 				: Function.constUndefined,
 			read: screen.articleRead,
 			title: NOTE
@@ -253,14 +254,15 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 				content: () => [
 					problem(h, screen, note),
 					Block(h, {key: `story:${note.id}`}).children(
-						found.summaryOnly && BlockLabel(h, {label: OFFLINE_SUMMARY}),
 						Prose(h).children(
 							ProseText(h, 'title').key('title').children(note.title),
 							image(h, screen, note, note.title),
 							String.isNonEmpty(found.gist) && ProseText(h, 'paragraph').key('gist').children(found.gist),
 							String.isNonEmpty(found.gist) && Array.isReadonlyArrayNonEmpty(body) && ProseRule(h).key('gist-rule'),
 							body
-						)
+						),
+						// Under the gist, as on the iPhone: it lands once the text is known not to come, so nothing above it moves.
+						found.summaryOnly && BlockLabel(h, {label: OFFLINE_SUMMARY})
 					),
 					tagRows(h, screen, found.tags)
 				],
@@ -278,13 +280,7 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 								})
 							)
 						),
-						Control.cases.Command.make({
-							destructive: true,
-							disabled: !screen.canCapture || Array.contains(screen.waiting, note.id),
-							id: `ask:${note.id}`,
-							label: 'Delete',
-							symbol: Option.some('trash')
-						})
+						deleteItem(`ask:${note.id}`, {disabled: !screen.canCapture || Array.contains(screen.waiting, note.id)})
 					],
 					choose: screen.rowChoice
 				}),

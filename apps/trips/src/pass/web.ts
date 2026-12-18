@@ -6,7 +6,7 @@ import {NOT_FOUND, STATUS} from '@deslop/components/format'
 import type {ToolbarOptions} from '@deslop/components/model'
 import type {PaneRead} from '@deslop/components/panes'
 import {LOADING, READY} from '@deslop/components/panes'
-import {sectionOf} from '@deslop/components/sections'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Icon} from '@deslop/components/web'
 import {Toolbar} from '@deslop/components/web/controls'
 import {Block, ExternalLink, Facts, Section, Stack, Wrap} from '@deslop/components/web/detail'
@@ -21,7 +21,7 @@ import type {TripsScreen} from '#app'
 import {deleteActions} from './screen.ts'
 
 import {line} from '#flights/shared.ts'
-import {DAY_TITLE, SECTIONS} from '#home/screen.ts'
+import {DAY_TITLE} from '#home/screen.ts'
 import {dayTimeline} from '#home/web.ts'
 import {ticketBlock} from '#tickets/web.ts'
 
@@ -39,11 +39,7 @@ export function detail(h: WebHost, screen: TripsScreen) {
 			// A missing day is a quiet state rather than a failure; with no trips the list beside already says so.
 			if (screen.missing) {
 				return unavailable(READY, () =>
-					Empty(h, {
-						cause: 'This trip is no longer in Trips.',
-						symbol: sectionOf(SECTIONS, screen.section).symbol,
-						title: NOT_FOUND
-					})
+					Empty(h, {cause: 'This trip is no longer in Trips.', symbol: STATE_SYMBOLS.missing, title: NOT_FOUND})
 				)
 			}
 			return unavailable(READY)

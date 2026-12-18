@@ -18,7 +18,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
 
-import {agoOf, noneFor, noneOf} from '@deslop/components/format'
+import {RECONNECTING, agoOf, couldNotLoad, noneFor, noneOf} from '@deslop/components/format'
 import {SignedIn} from '@deslop/components/model'
 import {LOADING, PaneRead, READY, stableOrder} from '@deslop/components/panes'
 import {Range} from '@deslop/components/range'
@@ -78,9 +78,11 @@ const SEARCHED = {
 	machine: 'apps and jobs'
 } as const satisfies Record<Page, string>
 
+// Why the inventory is not there, under “Couldn’t load apps”, or why it stopped refreshing, in the list's bar.
+const CHECK_SERVICE = 'Check the Deploy service.'
 const LIST_STATUS = {
-	failed: 'Couldn’t load apps. Check the Deploy service.',
-	stale: 'Couldn’t refresh apps. Check the Deploy service.'
+	failed: `${couldNotLoad('apps')}. ${CHECK_SERVICE}`,
+	stale: `Couldn’t refresh apps. ${CHECK_SERVICE}`
 } as const
 
 // Deploy's sections, declared once: the web's sidebar, the iPhone's section menu, the G jumps and the empty states read them. The machine is the home.
@@ -167,7 +169,7 @@ export function inventoryAge(inventory: InventoryRead, now: DateTime.Utc) {
 export function inventoryStatus(inventory: InventoryRead) {
 	if (isSavedRead(inventory)) return Option.none<string>()
 	if (AsyncResult.isFailure(inventory) && Option.exists(Cause.findErrorOption(inventory.cause), isDropped)) {
-		return Option.some('Reconnecting to Deploy…')
+		return Option.some(RECONNECTING)
 	}
 	if (!AsyncResult.isSuccess(inventory)) return Option.map(readState([inventory]), state => LIST_STATUS[state])
 	const failed = pipe(
@@ -341,8 +343,7 @@ function rankedUsage(
 export function screenOf(model: Model, now: DateTime.Utc) {
 	const denied = Option.exists(blockingFailure(model.inventory), isDeniedCause)
 	const snapshot = denied ? Option.none() : AsyncResult.value(model.inventory)
-	const failure = blockingFailure(model.metrics)
-	const history = Option.isSome(failure) ? Option.none() : AsyncResult.value(model.metrics)
+	const history = Option.isSome(blockingFailure(model.metrics)) ? Option.none() : AsyncResult.value(model.metrics)
 	const rows = rowsOf(model.inventory)
 	const latest = Option.flatMap(history, found => Array.last(found.samples))
 	const id = Option.orElse(appOf(model.route), () => model.defaultApp)
@@ -420,18 +421,6 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		headLine: machineLine(model.metrics, {updated: Option.map(history, Struct.get('time')), warning}, machine),
 		// The hour's state where the list draws its meters: pending, failed, or read, which may hold no samples.
 		history: historyState(model.metrics),
-		// The history failed with nothing kept to draw.
-		historyRead: Option.match(failure, {
-			onNone: () => (AsyncResult.isInitial(model.metrics) ? LOADING : READY),
-			onSome: cause => {
-				if (isDeniedCause(cause)) return PaneRead.Failed({message: 'History access denied'})
-				return PaneRead.Failed({
-					message: Option.exists(Cause.findErrorOption(cause), isDropped)
-						? 'Reconnecting to Deploy…'
-						: 'Couldn’t load history. Check the Deploy service.'
-				})
-			}
-		}),
 		// The home's rows: what needs a look, or while searching every app, job and preview the search finds.
 		homeRows: Array.filter(itemsOf(model, rows, Function.constTrue, now), app => searching || lookRank(app) < 2),
 		// The link a row opens: the route Select goes to.
@@ -443,7 +432,11 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		// Until the inventory is read there is nothing to show: its progress, or why it failed. Without a snapshot, only a failure has a status.
 		inventoryRead: Option.isSome(snapshot)
 			? READY
-			: Option.match(listStatus, {onNone: () => LOADING, onSome: message => PaneRead.Failed({message})}),
+			: Option.match(listStatus, {
+					onNone: () => LOADING,
+					onSome: message =>
+						PaneRead.Failed({cause: message === LIST_STATUS.failed ? CHECK_SERVICE : message, noun: 'apps'})
+				}),
 		list,
 		lookOpen: model.lookOpen,
 		machine,
@@ -452,7 +445,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		notice: Option.isSome(snapshot)
 			? Option.getOrUndefined(
 					Option.orElse(listStatus, () => {
-						if (!exposuresPage && startsFailure) return Option.some('Couldn’t load app starts')
+						if (!exposuresPage && startsFailure) return Option.some(couldNotLoad('app starts'))
 						if (Option.isSome(age)) return Option.map(age, value => `Last read ${value}`)
 						if (exposuresPage && Option.isNone(id)) return Option.none()
 						return warning

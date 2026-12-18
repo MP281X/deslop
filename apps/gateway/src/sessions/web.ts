@@ -82,7 +82,7 @@ function sessionMore(h: WebHost, screen: ListedScreen, session: BoardRow) {
 					'click',
 					session.id
 				)
-				.children(Icon(h, END_SYMBOL, 14), END_WORDS.confirm)
+				.children(Icon(h, END_SYMBOL, 14), END_WORDS.action)
 	)
 }
 
@@ -137,10 +137,10 @@ export function endingDialog(h: WebHost, screen: ListedScreen) {
 	return {
 		actions: [
 			screen.endingCancel(Button(h), 'click').children('Cancel'),
-			confirm(Button(h, {variant: 'danger'}), 'click').children(END_WORDS.confirm)
+			confirm(Button(h, {variant: 'danger'}), 'click').children(END_WORDS.action)
 		],
 		dismiss: screen.endingCancel,
-		label: END_WORDS.title,
+		label: Option.match(screen.ending, {onNone: () => END_WORDS.action, onSome: found => found.title}),
 		open: Option.isSome(screen.ending),
 		pending: false,
 		text: Option.getOrUndefined(Option.map(screen.ending, Struct.get('description')))

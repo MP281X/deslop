@@ -17,7 +17,7 @@ import {AddItem, AppRoute, isDetail, itemOf, readItems} from './reads.ts'
 import {ItemId} from '#items/contract.ts'
 import {ADD, Draft, SUBMIT, itemsFields, itemsMessages, rowsOf} from '#items/screen.ts'
 
-const LIST_STATUS = {failed: 'Couldn’t load items', stale: 'Items may be out of date'} as const
+const LIST_STATUS = {failed: 'The service did not answer.', stale: 'Items may be out of date'} as const
 
 export type Model = typeof Model.Type
 // The screen's model and messages: each feature's part, and the route's. The shell owns the session, the clock and the retry.

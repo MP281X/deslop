@@ -34,6 +34,11 @@ export function verdictOf(names: readonly string[]) {
 export type Freshness = typeof Freshness.Type
 export const Freshness = Schema.TaggedUnion({Live: {}, Offline: {}, Updated: {at: Schema.DateTimeUtc}})
 
+// When figures were last current, by the clock that read them, such as a station's: `Updated 06:10`, as the header line says it.
+export function updatedAt(clock: string) {
+	return `Updated ${clock}`
+}
+
 // The line under every page's title: its freshness, then up to three facts that hold, such as `Live · 16 cores · 64 GB`.
 export function headLine(freshness: Freshness, facts: readonly string[]) {
 	return Array.join(
@@ -41,7 +46,7 @@ export function headLine(freshness: Freshness, facts: readonly string[]) {
 			Freshness.match(freshness, {
 				Live: () => STATUS.live,
 				Offline: Function.constant('Offline'),
-				Updated: updated => `Updated ${inZone(updated.at, 'minute')}`
+				Updated: updated => updatedAt(inZone(updated.at, 'minute'))
 			}),
 			...pipe(facts, Array.filter(String.isNonEmpty), Array.take(3))
 		],

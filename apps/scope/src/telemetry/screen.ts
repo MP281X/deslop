@@ -220,7 +220,7 @@ export function recordDiagnostic(diagnostics: DiagnosticStates, reads: Diagnosti
 // A scope's entries, oldest first, each with its level and the second it was written; `more` holds the place of the page that follows, read once it comes on screen, and stays while that page loads. Reconnecting resumes the cursor after the entries already read.
 export function logRows(page: Option.Option<ReturnType<typeof diagnosticOf>>) {
 	const result = Option.getOrUndefined(page)?.result ?? AsyncResult.initial()
-	const problem = Option.isSome(blockingFailure(result)) ? readProblem(result, 'logs') : undefined
+	const problem = Option.isSome(blockingFailure(result)) ? readProblem(result) : undefined
 	return {
 		entries: pipe(
 			page,

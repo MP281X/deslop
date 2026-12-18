@@ -7,9 +7,8 @@ import {Modifier} from '@deslop/components/native/modifiers'
 import {fact, section} from '@deslop/components/native/pane'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
+import type {Range} from '@deslop/components/range'
 import {iphonePalettes} from '@deslop/components/tokens'
-
-import type {SpendRange} from '#reads'
 
 import {USAGE_WORDS, noCallsWithin} from './screen.ts'
 import type {Usage} from './screen.ts'
@@ -18,7 +17,7 @@ import type {Usage} from './screen.ts'
 const SPEND_HEIGHT = 64
 
 // The span's spend as one figure and its bars, slot by slot; until the span is read the same rows stand redacted.
-export function spendSection(theme: Theme, usage: Option.Option<Usage>, range: SpendRange) {
+export function spendSection(theme: Theme, usage: Option.Option<Usage>, range: Range) {
 	const palette = iphonePalettes[theme.scheme]
 	const label = `${USAGE_WORDS.spend} · ${rangeLabel(range)}`
 	const points = Option.match(usage, {onNone: Array.empty<number>, onSome: found => found.points})

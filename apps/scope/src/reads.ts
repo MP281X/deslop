@@ -22,7 +22,9 @@ import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Route} from 'effect/ui'
 
+import {RECONNECTING} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {Range} from '@deslop/components/range'
 import {
 	blockingFailure,
 	isDeniedCause,
@@ -64,7 +66,7 @@ export const ScopeReadFailure = Schema.Union([
 ])
 
 // Live reads reopen on their own. Refusals need an account change and are handled by the shell.
-export function readProblem(read: AsyncResult.AsyncResult<unknown, unknown>, noun: string) {
+export function readProblem(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	if (!AsyncResult.isFailure(read)) return undefined
 	if (needsSignInCause(read.cause)) return 'Sign in to continue'
 	if (isDeniedCause(read.cause)) return 'Use an account with access to Scope'
@@ -78,18 +80,18 @@ export function readProblem(read: AsyncResult.AsyncResult<unknown, unknown>, nou
 	) {
 		return 'Update Scope to read this data'
 	}
-	return `Reconnecting to ${noun}…`
+	return RECONNECTING
 }
 
 export function paneRead(read: AsyncResult.AsyncResult<unknown, unknown>, noun: string) {
 	if (Option.isSome(blockingFailure(read))) {
-		return PaneRead.Failed({message: readProblem(read, noun) ?? 'Reconnecting…'})
+		return PaneRead.Failed({cause: readProblem(read) ?? RECONNECTING, noun})
 	}
 	return AsyncResult.isInitial(read) ? LOADING : READY
 }
 
-export function keptNotice(read: AsyncResult.AsyncResult<unknown, unknown>, noun: string) {
-	return Option.isNone(blockingFailure(read)) ? readProblem(read, noun) : undefined
+export function keptNotice(read: AsyncResult.AsyncResult<unknown, unknown>) {
+	return Option.isNone(blockingFailure(read)) ? readProblem(read) : undefined
 }
 
 export type Action = typeof Action.Type
@@ -109,8 +111,6 @@ export const RouteSpan = pipe(
 export const RANGE = '1h' satisfies TimeFrame
 
 // The spans Scope's range menu offers, shortest first.
-export type ScopeRange = typeof ScopeRange.Type
-export const ScopeRange = Schema.Literals(['10m', '1h', '24h', '7d'])
 
 const fields = {
 	// On the Overview the app open under its row; on Logs and Metrics the one app they list.
@@ -118,7 +118,7 @@ const fields = {
 	metric: Schema.OptionFromOptionalKey(Schema.String),
 	operation: Schema.OptionFromOptionalKey(Schema.String),
 	// The window the figures, lists and searches read; none is the last hour.
-	range: Schema.OptionFromOptionalKey(ScopeRange),
+	range: Schema.OptionFromOptionalKey(Range),
 	side: Schema.OptionFromOptionalKey(Runtime),
 	// The app of the route or metric open.
 	source: Schema.OptionFromOptionalKey(AppName),
@@ -142,7 +142,7 @@ export function sectionOf(search: Search): Section {
 }
 
 // The window the URL reads.
-export function rangeOf(search: Search): ScopeRange {
+export function rangeOf(search: Search): Range {
 	return Option.getOrElse(search.range, () => RANGE)
 }
 

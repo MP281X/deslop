@@ -277,7 +277,7 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 					Shell(h, {
 						account: galleryAccount(still),
 						app: 'deploy',
-						back: Option.some({href: '#', label: 'Apps', press: still, symbol: 'chevron.left'}),
+						back: Option.some({href: '#', label: 'Apps', press: still}),
 						detail: {
 							content: () => [
 								...charts,

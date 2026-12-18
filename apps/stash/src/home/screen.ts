@@ -22,7 +22,7 @@ import {RpcClientError} from 'effect/rpc'
 import {Command, UiSchema} from 'effect/ui'
 import type {Component} from 'effect/ui'
 
-import {ageOf, dayOf, inZone} from '@deslop/components/format'
+import {RECONNECTING, ageOf, dayOf, inZone} from '@deslop/components/format'
 import {focusTarget} from '@deslop/components/keys'
 import {executableMark} from '@deslop/components/marks'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
@@ -545,6 +545,7 @@ export function withTag(query: string, tag: TagName) {
 export function paneOf(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return Option.match(blockingFailure(read), {
 		onNone: () => (Option.isNone(AsyncResult.value(read)) ? LOADING : READY),
-		onSome: cause => PaneRead.Failed({message: isDropped(Cause.squash(cause)) ? 'Reconnecting…' : problemText(cause)})
+		onSome: cause =>
+			PaneRead.Failed({cause: isDropped(Cause.squash(cause)) ? RECONNECTING : problemText(cause), noun: 'notes'})
 	})
 }

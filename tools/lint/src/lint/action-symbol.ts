@@ -218,8 +218,8 @@ declare const Modifier: {cases: {labelStyle: {make: (options: object) => object}
 export const close = ui.Button().prop('label', 'Close').prop('systemImage', 'xmark').prop('modifiers', [...iconModifiers('Close')])
 export const more = ui
 	.Button()
-	.prop('label', 'Show more')
-	.prop('systemImage', expanded ? 'chevron.up' : 'chevron.down')
+	.prop('label', 'Dismiss')
+	.prop('systemImage', expanded ? 'xmark' : 'keyboard.chevron.compact.down')
 	.prop('modifiers', [Modifier.cases.labelStyle.make({style: 'iconOnly'})])`
 					},
 					{

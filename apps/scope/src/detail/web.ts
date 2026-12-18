@@ -1,6 +1,7 @@
 import {Array, Duration, Function, Number, Option, Predicate} from 'effect'
 
 import {ticksOf} from '@deslop/components/board'
+import {PAGE_TURNS} from '@deslop/components/components'
 import {NOT_FOUND, durationOf} from '@deslop/components/format'
 import {LOADING, READY} from '@deslop/components/panes'
 import {sectionOf as sectionNamed} from '@deslop/components/sections'
@@ -41,18 +42,12 @@ function runPage(h: WebHost, screen: ScopeScreen) {
 		controls: found.pages > 1 && [
 			screen
 				.turnTrace(
-					IconButton(h, {disabled: found.page === 0, label: 'Previous page', symbol: 'chevron.left'}),
+					IconButton(h, {...PAGE_TURNS.previous, disabled: found.page === 0}),
 					'click',
 					Number.decrement(found.page)
 				)
 				.key('previous'),
-			screen
-				.turnTrace(
-					IconButton(h, {disabled: page >= found.pages, label: 'Next page', symbol: 'chevron.right'}),
-					'click',
-					page
-				)
-				.key('next')
+			screen.turnTrace(IconButton(h, {...PAGE_TURNS.next, disabled: page >= found.pages}), 'click', page).key('next')
 		],
 		lead: Predicate.isUndefined(root) ? undefined : appMark(h, appName(root.service)),
 		read: screen.detailRead,
@@ -78,8 +73,7 @@ export function parent(screen: ScopeScreen): BackOptions {
 	return {
 		href: ScopeRoute.print(ScopeRoute.Home({search: target})),
 		label: Option.isSome(target.operation) ? 'Runs' : run,
-		press: screen.selection.back,
-		symbol: section.symbol
+		press: screen.selection.back
 	}
 }
 

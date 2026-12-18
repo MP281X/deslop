@@ -1,5 +1,6 @@
 import {Array, Function, Number, Option, String} from 'effect'
 
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Icon} from '@deslop/components/web'
 import {Button, IconButton, LinkButton, SegmentButton, Segmented} from '@deslop/components/web/controls'
 import {
@@ -11,12 +12,12 @@ import {
 	PreviewImage,
 	Wrap
 } from '@deslop/components/web/detail'
-import {Empty, Notice} from '@deslop/components/web/feedback'
+import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 
 import type {TripsScreen} from '#app'
 
-import {OPENING_TICKET, Preview} from './view.ts'
+import {OPENING_TICKET, Preview, TICKET_WORDS} from './view.ts'
 
 import {TRIPS_WORDS, ticketNote} from '#home/screen.ts'
 import type {TripDocument} from '#itinerary/screen.ts'
@@ -38,7 +39,9 @@ function chooser(h: WebHost, screen: TripsScreen) {
 }
 
 function ticketView(h: WebHost, screen: TripsScreen, ticket: TripDocument) {
-	if (screen.local && !ticket.saved) return Notice(h, {text: TRIPS_WORDS.reconnect, tone: 'warning'})
+	if (screen.local && !ticket.saved) {
+		return Empty(h, {cause: TRIPS_WORDS.reconnect, symbol: STATE_SYMBOLS.offline, title: TICKET_WORDS.offline})
+	}
 	if (ticket.mime === 'application/vnd.apple.pkpass') {
 		return Empty(h, {
 			actions: [
@@ -50,12 +53,14 @@ function ticketView(h: WebHost, screen: TripsScreen, ticket: TripDocument) {
 					)
 					.children(Icon(h, 'ticket', 14), 'Download Wallet pass')
 			],
+			// oxlint-disable-next-line @deslop/lint/state-symbol -- A Wallet pass is a ticket to download, not an empty state: it draws the ticket's own symbol.
 			symbol: 'ticket',
 			title: ticket.label
 		})
 	}
 	return Preview.match(screen.preview.result, {
-		Failed: failure => Notice(h, {text: failure.message, tone: 'error'}),
+		Failed: failure =>
+			Empty(h, {cause: failure.message, symbol: STATE_SYMBOLS.failed, title: TICKET_WORDS.failed, tone: 'error'}),
 		Loading: () => Empty(h, {busy: true, title: OPENING_TICKET}),
 		Ready: ready => {
 			const pane = PreviewPane(h, {zoomed: ready.zoomed}).key(ticket.id)

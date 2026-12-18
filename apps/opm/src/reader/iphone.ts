@@ -1,9 +1,10 @@
 import {Array, Function, Option, Predicate, Struct} from 'effect'
 
+import {couldNotLoad} from '@deslop/components/format'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
-import {sectionOf} from '@deslop/components/sections'
+import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
 
@@ -12,7 +13,7 @@ import type {OpmScreen} from '#app'
 import {LOADING_PAGE, PAGE_WORDS} from './screen.ts'
 
 import {chapterTitle} from '#chapters/contract.ts'
-import {SECTIONS, loadingChapter, unloaded} from '#library/screen.ts'
+import {SECTIONS, loadingChapter} from '#library/screen.ts'
 
 const FILL = Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)})
 
@@ -32,8 +33,8 @@ function pageView(screen: OpmScreen, page: Page) {
 		return unavailable<never>(system, {
 			modifiers: [label],
 			...(page.offline
-				? {symbol: 'wifi.slash', title: 'This page needs the network'}
-				: {symbol: 'arrow.clockwise', title: PAGE_WORDS.retrying(page.page)})
+				? {symbol: STATE_SYMBOLS.offline, title: 'This page needs the network'}
+				: {symbol: STATE_SYMBOLS.failed, title: PAGE_WORDS.retrying(page.page)})
 		}).key(key)
 	}
 	return Option.match(page.file, {
@@ -111,8 +112,8 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 					.children(
 						edge.failed
 							? unavailable<never>(system, {
-									symbol: 'exclamationmark.triangle',
-									title: unloaded(chapterTitle(edge.number))
+									symbol: STATE_SYMBOLS.failed,
+									title: couldNotLoad(chapterTitle(edge.number))
 								})
 							: waiting(loadingChapter(edge.number))
 					)
@@ -123,7 +124,7 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 function body(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	if (reader.waiting || (reader.ready && screen.readerSize.width <= 0)) return waiting(`Loading ${reader.title}`)
 	if (reader.ready) return pager(screen, reader)
-	return unavailable<never>(system, {symbol: 'exclamationmark.triangle', title: unloaded(reader.title)})
+	return unavailable<never>(system, {symbol: STATE_SYMBOLS.failed, title: couldNotLoad(reader.title)})
 }
 
 // The reader stays inside the display cutout without bars, on the canvas of the phone's appearance: the system's edge swipe goes back.

@@ -39,7 +39,7 @@ export const TRIPS_WORDS = {
 	chooseTicket: 'Choose a ticket',
 	noTrips: {cause: 'Share a booking email, PDF or Wallet pass to Trips.', title: noneOf('trips')},
 	reconnect: 'Reconnect to load this ticket.',
-	search: 'Search legs'
+	search: 'Search trains'
 } as const
 
 // The trips the section menu shows: upcoming or past.

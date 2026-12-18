@@ -10,18 +10,10 @@ import {systemText} from './recycled.ts'
 import {unavailableView} from './states.ts'
 import {NO_SEPARATOR, hosted, system} from './swift-ui.ts'
 
-import type {Components, MessageKind} from '#src/shared/components.ts'
-import type {PaneLeaf, SFSymbol} from '#src/shared/model.ts'
+import {MESSAGE_SYMBOLS} from '#src/shared/components.ts'
+import type {Components} from '#src/shared/components.ts'
+import type {PaneLeaf} from '#src/shared/model.ts'
 import type {Scheme} from '#src/shared/tokens.ts'
-
-// A whole-screen message's symbol; work under way has none, its spinner says it.
-const MESSAGE_SYMBOLS = {
-	failure: 'exclamationmark.triangle',
-	missing: 'questionmark.folder',
-	refused: 'hand.raised',
-	'sign-in': 'person.crop.circle',
-	waiting: 'hourglass'
-} as const satisfies Record<Exclude<MessageKind, 'busy'>, SFSymbol>
 
 export function nativeComponents<M>(
 	scheme: Scheme

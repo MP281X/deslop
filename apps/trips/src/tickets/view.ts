@@ -9,6 +9,8 @@ import {DocumentId} from '#flights/contract.ts'
 
 // What the ticket's page says while its file opens, on the web and the iPhone.
 export const OPENING_TICKET = 'Opening ticket…'
+// A ticket that can't show, worded alike on the web and the iPhone: kept only online, or failed to open.
+export const TICKET_WORDS = {failed: 'Couldn’t open ticket', offline: 'Unavailable offline'} as const
 
 export type Preview = typeof Preview.Type
 export const Preview = UiSchema.TaggedEnum({

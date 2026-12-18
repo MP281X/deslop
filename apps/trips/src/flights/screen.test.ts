@@ -4,7 +4,6 @@ import {Array, Cause, DateTime, Option, Result, Schema, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {inZone} from '@deslop/components/format'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {Board, FlightsError, ReadBoard} from './contract.ts'
@@ -12,9 +11,8 @@ import {NativeShare, NativeShares, ShareId, notCurrent, settledShares, shownBoar
 
 import {LocalBoard} from '#itinerary/contract.ts'
 
+const SAVED = 'Showing saved trips while reconnecting.'
 const LAST_UPDATE = DateTime.makeUnsafe('2026-11-23T09:00:00Z')
-const UPDATED = `Last updated ${inZone(LAST_UPDATE, 'day')} at ${inZone(LAST_UPDATE, 'minute')}.`
-const SAVED = `Showing saved trips while reconnecting. ${UPDATED}`
 
 it('keeps the live board through an outage and calls it stale, never a saved one', () => {
 	const board = ReadBoard.make({cut: Option.none(), documents: [], flights: []})
@@ -27,10 +25,7 @@ it('keeps the live board through an outage and calls it stale, never a saved one
 		board: AsyncResult.success(board, {timestamp: DateTime.toEpochMillis(LAST_UPDATE)}),
 		reachable: false
 	})
-	assert.deepStrictEqual(
-		[disconnected.snapshot, notCurrent(disconnected)],
-		[Option.some(board), `Connection lost. Reconnecting… ${UPDATED}`]
-	)
+	assert.deepStrictEqual([disconnected.snapshot, notCurrent(disconnected)], [Option.some(board), 'Reconnecting…'])
 	const connected = shownBoard({...model, board: AsyncResult.success(board), reachable: true})
 	assert.deepStrictEqual([connected.snapshot, notCurrent(connected)], [Option.some(board), undefined])
 	const outage = shownBoard({
@@ -40,7 +35,7 @@ it('keeps the live board through an outage and calls it stale, never a saved one
 		})
 	})
 	const overdue = 'Live updates overdue. FR123 last checked 23 Nov at 08:15.'
-	assert.strictEqual(notCurrent(outage, Option.some(overdue)), `Connection lost. Reconnecting… ${UPDATED} ${overdue}`)
+	assert.strictEqual(notCurrent(outage, Option.some(overdue)), `Reconnecting… ${overdue}`)
 	assert.strictEqual(notCurrent(connected, Option.some(overdue)), overdue)
 	assert.deepStrictEqual([outage.local, outage.stale, Option.isSome(outage.snapshot)], [false, true, true])
 })
@@ -58,7 +53,7 @@ it('distinguishes a server read failure from a disconnected device', () => {
 			previousSuccess: Option.some(AsyncResult.success(board, {timestamp: DateTime.toEpochMillis(LAST_UPDATE)}))
 		})
 	})
-	assert.strictEqual(notCurrent(retained), `${message} ${UPDATED}`)
+	assert.strictEqual(notCurrent(retained), message)
 	assert.deepStrictEqual(retained.snapshot, Option.some(board))
 })
 

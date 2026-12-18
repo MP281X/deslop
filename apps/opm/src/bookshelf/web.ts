@@ -2,7 +2,7 @@ import {Function, Option, Predicate} from 'effect'
 
 import {failureAlert} from '@deslop/components/components'
 import {listTitle} from '@deslop/components/format'
-import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {LOADING, READY} from '@deslop/components/panes'
 import {sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
@@ -19,7 +19,7 @@ import {ChapterReader} from '#reader/web.ts'
 
 // What the chapters' read stands at: waiting, failed or ready.
 function chaptersRead(screen: OpmScreen) {
-	if (screen.failed) return PaneRead.Failed({message: CHAPTERS_FAILED})
+	if (screen.failed) return CHAPTERS_FAILED
 	if (screen.waiting) return LOADING
 	return READY
 }

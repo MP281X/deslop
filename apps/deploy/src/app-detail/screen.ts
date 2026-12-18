@@ -2,7 +2,7 @@ import {Array, DateTime, Equal, Function, Option, Predicate, Schema, String, Str
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {countFormat, countOf, durationOf, inZone, noneOf, rangeLabel} from '@deslop/components/format'
+import {countFormat, countOf, durationOf, inZone, noneOf, rangeLabel, READING} from '@deslop/components/format'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
 import {DeployRoute, isDetail, scopePath} from '#reads'
@@ -69,7 +69,7 @@ function appFacts(
 	}
 ) {
 	const item = row.item
-	const empty = context.restartPending ? 'Reading…' : `None in ${rangeLabel('1h')}`
+	const empty = context.restartPending ? READING : `None in ${rangeLabel('1h')}`
 	const restart = restartReason(context.restarts, context.now)
 	const scheduled = Option.contains(item.scheduled, true)
 	const ports = context.endpoints.ports
@@ -88,7 +88,7 @@ function appFacts(
 					fact(
 						'Uptime',
 						Option.match(Array.last(context.restarts), {
-							onNone: () => (context.restartPending ? 'Reading…' : `More than ${rangeLabel('1h')}`),
+							onNone: () => (context.restartPending ? READING : `More than ${rangeLabel('1h')}`),
 							onSome: at => durationOf(DateTime.distance(at, context.now))
 						})
 					)
@@ -215,7 +215,7 @@ export function processSection(app: ReturnType<typeof appDetail>, pick: ProcessP
 	const rows = Option.getOrElse(result, Array.empty)
 	if (Array.isReadonlyArrayEmpty(rows)) {
 		return {
-			note: Option.liftPredicate(Option.isNone(result) ? 'Reading…' : noneOf('process readings'), () => !failed),
+			note: Option.liftPredicate(Option.isNone(result) ? READING : noneOf('process readings'), () => !failed),
 			problem: Option.liftPredicate(
 				'Couldn’t read process history',
 				() => failed && (day || Option.isNone(app.hourProblem))

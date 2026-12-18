@@ -8,7 +8,7 @@ import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile, thumbnail} from '@deslop/components/native/tile'
-import {sectionOf} from '@deslop/components/sections'
+import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
 import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
@@ -134,7 +134,7 @@ export function chapterList(screen: OpmScreen, theme: Theme) {
 		},
 		onSome: found => {
 			if (Array.isReadonlyArrayEmpty(found)) {
-				return unavailable<never>(system, {symbol: 'magnifyingglass', title: noneFor('chapters', screen.query)})
+				return unavailable<never>(system, {symbol: STATE_SYMBOLS.search, title: noneFor('chapters', screen.query)})
 			}
 			const covered = Array.take(found, coveredLength(screen, found))
 			return list<never>(system, {

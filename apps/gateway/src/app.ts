@@ -18,6 +18,7 @@ import {Command, Component, Router, Subscription} from 'effect/ui'
 
 import {chooseToolbar, searchEdit} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
+import {Range} from '@deslop/components/range'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {Refresh, observeRead} from '@deslop/runtime/client/shell'
@@ -34,7 +35,6 @@ import {
 	EndSession,
 	ReplaceKey,
 	SPEND_RANGE,
-	SpendRange,
 	StartSignIn,
 	isHome,
 	navigation,
@@ -210,7 +210,7 @@ const Screen = Component.define({
 			},
 			// Whether the verdict shows what needs a look under it: open until folded shut.
 			lookOpen: !model.lookClosed,
-			pickRange: p.part(chooseToolbar(SpendRange, choice => Message.PickRange({range: choice.id}))),
+			pickRange: p.part(chooseToolbar(Range, choice => Message.PickRange({range: choice.id}))),
 			// The bar's query and each edit of it, from the web's field and the iPhone's search alike.
 			query: model.query,
 			range,

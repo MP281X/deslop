@@ -119,15 +119,15 @@ it('keeps a stale timeline through outages, but withholds it after a refusal', (
 	const dropped = failed(AuthReason.cases.Unavailable.make({}))
 	const previous = Option.some(AsyncResult.success(overview))
 	const stale = AsyncResult.failureWithPrevious(dropped, {previous})
-	assert.deepStrictEqual(paneRead(stale, 'operations'), READY)
-	assert.strictEqual(keptNotice(stale, 'operations'), 'Reconnecting to operations…')
+	assert.deepStrictEqual(paneRead(stale, 'routes'), READY)
+	assert.strictEqual(keptNotice(stale), 'Reconnecting…')
 	assert.deepStrictEqual(
-		paneRead(AsyncResult.failure(dropped), 'operations'),
-		PaneRead.Failed({message: 'Reconnecting to operations…'})
+		paneRead(AsyncResult.failure(dropped), 'routes'),
+		PaneRead.Failed({cause: 'Reconnecting…', noun: 'routes'})
 	)
 	const denied = AsyncResult.failureWithPrevious(failed(AuthReason.cases.Refused.make({})), {previous})
 	assert.deepStrictEqual(
-		paneRead(denied, 'operations'),
-		PaneRead.Failed({message: 'Use an account with access to Scope'})
+		paneRead(denied, 'routes'),
+		PaneRead.Failed({cause: 'Use an account with access to Scope', noun: 'routes'})
 	)
 })

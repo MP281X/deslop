@@ -23,6 +23,7 @@ import {
 	Figure,
 	STATUS,
 	agoOf,
+	RECONNECTING,
 	durationFigure,
 	durationOf,
 	figureText,
@@ -322,7 +323,7 @@ export function detailReadOf(
 	overview: {listRead: PaneRead; opened: boolean; stale: boolean; traceRead: PaneRead}
 ) {
 	if (detail.state === 'unavailable') {
-		if (overview.stale) return PaneRead.Failed({message: 'Waiting for a connection to load traces'})
+		if (overview.stale) return PaneRead.Failed({cause: RECONNECTING, noun: 'runs'})
 		return overview.opened ? overview.listRead : READY
 	}
 	if (detail.state === 'loading') return LOADING
@@ -416,7 +417,7 @@ export const TraceDisclosures = Component.define({
 		more: p.part((el, event: string, key: string) => el.on(event, DisclosureMessage.More({key}))),
 		notice: pipe(
 			Record.values(model),
-			Array.map(row => Option.map(spanReads(p.props.id, row).span, page => keptNotice(page.result, 'span details'))),
+			Array.map(row => Option.map(spanReads(p.props.id, row).span, page => keptNotice(page.result))),
 			Array.getSomes,
 			Array.findFirst(Predicate.isNotUndefined),
 			Option.getOrUndefined

@@ -161,9 +161,9 @@ export function reading(model: Model, now: DateTime.Utc) {
 				gist: gist === String.trim(row.title) ? '' : gist,
 				note: row,
 				saved: `${row.day} · ${inZone(note.createdAt, 'minute')}`,
-				summaryOnly: note.status === 'ready' && offline && Option.isNone(body),
-				// Its tags, each filtering the notes by it.
-				tags: note.tags
+				summaryOnly: note.status === 'ready' && offline && Option.isNone(body) && !AsyncResult.isInitial(model.article),
+				// Its tags, each filtering the notes by it, once the text above them has answered, so they never slide down under it; a saved copy at launch waits for it too.
+				tags: note.status !== 'ready' || Option.isSome(body) || !AsyncResult.isInitial(model.article) ? note.tags : []
 			}
 		}),
 		articleMissing: missing,

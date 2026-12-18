@@ -1,5 +1,6 @@
 import {Array, Function, Number, Option, Predicate, String, pipe} from 'effect'
 
+import {DELETE, deleteItem} from '@deslop/components/components'
 import {NOT_FOUND} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import {swipeRow, titledLabel} from '@deslop/components/native/commands'
@@ -14,6 +15,7 @@ import {unavailable} from '@deslop/components/native/states'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile, thumbnail} from '@deslop/components/native/tile'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {IPHONE_MARK, iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
 
@@ -35,7 +37,6 @@ import {inlineRuns, markdownBlocks, runsText} from './shared.ts'
 import type {MarkdownBlock, MarkdownRun} from './shared.ts'
 
 import type {noteRow, shareRow} from '#home/screen.ts'
-import {SECTIONS} from '#home/shared.ts'
 import {OFFLINE_SUMMARY, noteRowId} from '#saved/screen.ts'
 
 // A row's mark slot, at the shared tile's size, so a picture, a logo and a share start their rows' text on one edge.
@@ -128,11 +129,6 @@ function widePicture(
 	)
 }
 
-// Delete, red with the system's trash, under a row's swipe and long press.
-function deleteControl(id: string) {
-	return Control.cases.Command.make({destructive: true, id, label: 'Delete', symbol: Option.some('trash')})
-}
-
 // Why a note's read stopped, its state and Read again, in the open note; a failed read keeps Read again apart from the link to the original, so each tap has one effect.
 function failure(screen: StashScreen, theme: Theme, note: ReturnType<typeof libraryRow>) {
 	if (Predicate.isUndefined(note.indicator)) return undefined
@@ -178,7 +174,7 @@ export function unsentRow(screen: StashScreen, theme: Theme, share: ReturnType<t
 		return row<never>(system, theme, {id: key, mark, name: share.title, role: 'fact', subtitle: share.line})
 	}
 	return swipeRow<never>(system, {
-		actions: [deleteControl(`discard:${share.id}`)],
+		actions: [deleteItem(`discard:${share.id}`, {disabled: false})],
 		choose: screen.rowChoice,
 		content: row<never>(system, theme, {
 			id: key,
@@ -258,14 +254,14 @@ export function noteListRow(
 		value: options.look === true && error ? undefined : note.figure
 	})
 	return swipeRow<never>(system, {
-		actions: screen.canCapture ? [deleteControl(`ask:${note.id}`), ...original, ...retry] : original,
+		actions: screen.canCapture ? [deleteItem(`ask:${note.id}`, {disabled: false}), ...original, ...retry] : original,
 		choose: screen.rowChoice,
 		confirmation: {
-			action: 'Delete',
+			action: DELETE.label,
 			asked: Option.contains(screen.deleting, note.id) && screen.deletingFrom === 'row',
 			confirm: (el, event) => screen.confirmDelete(el, event, note.id),
 			dismiss: screen.dismissDelete,
-			symbol: 'trash',
+			symbol: DELETE.symbol,
 			title: NOTE_WORDS.delete(note.title)
 		},
 		content,
@@ -414,7 +410,7 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 		// A note that is gone says so; one a search leaves out leaves no detail, as the list says.
 		onNone: () => ({
 			content: screen.articleMissing
-				? () => unavailable<never>(system, {cause: NOTE_GONE, symbol: SECTIONS[0].symbol, title: NOT_FOUND})
+				? () => unavailable<never>(system, {cause: NOTE_GONE, symbol: STATE_SYMBOLS.missing, title: NOT_FOUND})
 				: Function.constUndefined,
 			noun: 'note',
 			read: screen.articleRead,
@@ -481,20 +477,20 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 										.key('delete')
 										.prop('buttonRole', 'destructive')
 										.prop('modifiers', [
-											Modifier.cases.accessibilityLabel.make({label: 'Delete'}),
+											Modifier.cases.accessibilityLabel.make({label: DELETE.label}),
 											Modifier.cases.disabled.make({disabled: Array.contains(screen.waiting, note.id)})
 										])
-										.children(titledLabel<never>(system, 'Delete', Option.some('trash'))),
+										.children(titledLabel<never>(system, DELETE.label, Option.some(DELETE.symbol))),
 									'buttonPress',
 									note.id
 								),
 								{
-									action: 'Delete',
+									action: DELETE.label,
 									asked: Option.contains(screen.deleting, note.id) && screen.deletingFrom === 'detail',
 									confirm: (el, event) => screen.confirmDelete(el, event, note.id),
 									dismiss: screen.dismissDelete,
 									message: DELETE_IMPACT,
-									symbol: 'trash',
+									symbol: DELETE.symbol,
 									title: NOTE_WORDS.delete(note.title)
 								}
 							)

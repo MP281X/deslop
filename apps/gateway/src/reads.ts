@@ -4,6 +4,7 @@ import {AsyncResult, Atom, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Command, Route} from 'effect/ui'
 
+import {Range} from '@deslop/components/range'
 import {blockingFailure, liveAtom} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
@@ -32,9 +33,7 @@ export type GatewaySection = typeof GatewaySection.Type
 export const GatewaySection = Schema.Literals(['usage', 'people', 'sessions', 'keys'])
 
 // The spans the spend reads over: the last hour for a spike, up to the thirty days Gateway keeps.
-export type SpendRange = typeof SpendRange.Type
-export const SpendRange = Schema.Literals(['1h', '24h', '7d', '30d'])
-export const SPEND_RANGE: SpendRange = '30d'
+export const SPEND_RANGE: Range = '30d'
 
 export type GatewayRoute = typeof GatewayRoute.Type
 export const GatewayRoute = Route.union({
@@ -45,7 +44,7 @@ export const GatewayRoute = Route.union({
 			// The person whose row is open in place, on People or under the verdict.
 			person: Schema.OptionFromOptional(UserId),
 			// The span the spend reads over; thirty days when none is chosen.
-			range: Schema.OptionFromOptional(SpendRange),
+			range: Schema.OptionFromOptional(Range),
 			// The page shown; the spend, the home, needs none.
 			section: Schema.OptionFromOptional(GatewaySection),
 			// The browser session whose row is open in place.
@@ -162,7 +161,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		// Once sign-out settles, a sealed host cannot read its own account to show the sign-in screen.
 		signedOut: Atom.readable(get => get(shell.blocked) && Option.isSome(get(shell.outcome))),
 		// The spend over the chosen span, everyone's for an admin, read live while Gateway is open; no copy is kept.
-		usage: Atom.family((range: SpendRange) =>
+		usage: Atom.family((range: Range) =>
 			Atom.family((_viewer: UserId) => liveAtom(shell, Client, 'ai-metering.usage', range))
 		)
 	}

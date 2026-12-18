@@ -27,10 +27,11 @@ import {
 	rangeLabel,
 	usdFigure
 } from '@deslop/components/format'
+import {Range} from '@deslop/components/range'
 import {aiModelName} from '@deslop/runtime/shared/ai'
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import {GatewayReadFailure, SpendRange, readValue} from '#reads'
+import {GatewayReadFailure, readValue} from '#reads'
 
 import {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'
 
@@ -41,9 +42,9 @@ export const UsageRead = AsyncResult.Schema({error: GatewayReadFailure, success:
 // The bar's query, which every section's rows answer; it stays across sections until cleared.
 export const usageFields = {lookClosed: Schema.Boolean, query: Schema.String, usage: UsageRead}
 export const usageMessages = {
-	PickRange: {range: SpendRange},
+	PickRange: {range: Range},
 	ToggleLook: {},
-	Usage: {range: SpendRange, result: UsageRead, viewer: UserId}
+	Usage: {range: Range, result: UsageRead, viewer: UserId}
 }
 
 // What the spend says, on the web, the iPhone and the MCP view.
@@ -59,7 +60,7 @@ export const USAGE_WORDS = {
 } as const
 
 // The spend's empty state over its span: `No AI calls in the last 30 d`.
-export function noCallsWithin(range: SpendRange) {
+export function noCallsWithin(range: Range) {
 	return noneWithin('AI calls', rangeLabel(range))
 }
 
@@ -157,7 +158,7 @@ export function appTitle(app: string) {
 }
 
 // What the spend shows over its span: every call's, its chart slot by slot, oldest first, with its costliest slot, then each app's, each model's and, for an admin, each person's by their account. A slot with no calls spent nothing; one person's calls need no line of their own.
-function figuresOf(window: AiUsageWindow, range: SpendRange) {
+function figuresOf(window: AiUsageWindow, range: Range) {
 	const total = useOf(window.report.series)
 	const size = Number.max(1, Duration.toMillis(window.range.size))
 	const from = DateTime.toEpochMillis(window.range.from)
@@ -204,13 +205,10 @@ function figuresOf(window: AiUsageWindow, range: SpendRange) {
 }
 
 // A page update that leaves the spend's read and span alone, such as answering a request, reuses its figures.
-const figures = new WeakMap<
-	AiUsageWindow,
-	{readonly figures: ReturnType<typeof figuresOf>; readonly range: SpendRange}
->()
+const figures = new WeakMap<AiUsageWindow, {readonly figures: ReturnType<typeof figuresOf>; readonly range: Range}>()
 
 // The spend over its span, each person's line by the name `personName` gives their account.
-export function usageOf(window: AiUsageWindow, range: SpendRange, personName: (owner: UserId) => string) {
+export function usageOf(window: AiUsageWindow, range: Range, personName: (owner: UserId) => string) {
 	const cached = figures.get(window)
 	const found = Predicate.isNotUndefined(cached) && cached.range === range ? cached.figures : figuresOf(window, range)
 	if (found !== cached?.figures) figures.set(window, {figures: found, range})
@@ -220,6 +218,6 @@ export function usageOf(window: AiUsageWindow, range: SpendRange, personName: (o
 export type Usage = ReturnType<typeof usageOf>
 
 // What the spend shows from its read, once the read holds a window.
-export function usageShown(read: UsageRead, range: SpendRange, personName: (owner: UserId) => string) {
+export function usageShown(read: UsageRead, range: Range, personName: (owner: UserId) => string) {
 	return Option.map(readValue(read), window => usageOf(window, range, personName))
 }

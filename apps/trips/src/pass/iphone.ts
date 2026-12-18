@@ -1,6 +1,6 @@
 import {Array, Function, Option, String, Struct, pipe} from 'effect'
 
-import {deleteItem} from '@deslop/components/components'
+import {confirmTitle, deleteItem, DELETE} from '@deslop/components/components'
 import {NOT_FOUND, STATUS} from '@deslop/components/format'
 import {swipeRow} from '@deslop/components/native/commands'
 import {text} from '@deslop/components/native/grouped'
@@ -12,6 +12,7 @@ import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LOADING, READY} from '@deslop/components/panes'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
@@ -233,13 +234,13 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 		actions: screen.local || screen.stale ? [] : [deleteItem(leg.id, {disabled: false})],
 		choose: screen.legAction,
 		confirmation: {
-			action: 'Delete',
+			action: DELETE.label,
 			asked: Option.isSome(ask),
 			confirm: (el, event) => screen.confirm(el, event, leg.id),
 			dismiss: screen.dismiss,
 			message: deleteImpact(leg.number),
-			symbol: 'trash',
-			title: `Delete ${leg.number}?`
+			symbol: DELETE.symbol,
+			title: confirmTitle(DELETE.label, leg.number)
 		},
 		content: route,
 		id: leg.id
@@ -325,7 +326,7 @@ export function detail(screen: TripsScreen, theme: Theme) {
 					screen.missing &&
 					unavailable<never>(system, {
 						cause: 'This trip is no longer in Trips.',
-						symbol: 'questionmark.folder',
+						symbol: STATE_SYMBOLS.missing,
 						title: NOT_FOUND
 					}),
 				read: screen.loading ? LOADING : READY,

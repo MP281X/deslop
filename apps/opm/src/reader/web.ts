@@ -17,7 +17,8 @@ import {
 
 import {Component, Mount} from 'effect/ui'
 
-import {sectionOf} from '@deslop/components/sections'
+import {couldNotLoad} from '@deslop/components/format'
+import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
 import {Empty, Spinner} from '@deslop/components/web/feedback'
 import {WatchLayout, watch} from '@deslop/components/web/layout'
 import type {WebHost} from '@deslop/components/web/page'
@@ -27,7 +28,7 @@ import type {OpmScreen} from '#app'
 
 import {chapterTitle} from '#chapters/contract.ts'
 import {pageAspect, pageImage} from '#downloads/screen.ts'
-import {SECTIONS, loadingChapter, sectionPath, unloaded} from '#library/screen.ts'
+import {SECTIONS, loadingChapter, sectionPath} from '#library/screen.ts'
 import {imaged, readerSized, Message} from '#navigation/screen.ts'
 import {spreadFrame, LOADING_PAGE, PAGE_WORDS} from '#reader/screen.ts'
 import {scanPath, scanBounds} from '#reader/shared.ts'
@@ -296,7 +297,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 			!reader.ready &&
 				(reader.waiting
 					? Spinner(h, `Loading ${reader.title}`)
-					: Empty(h, {symbol: 'exclamationmark.triangle', title: unloaded(reader.title), tone: 'error'})),
+					: Empty(h, {symbol: STATE_SYMBOLS.failed, title: couldNotLoad(reader.title), tone: 'error'})),
 			reader.ready &&
 				screen
 					.watch(
@@ -353,7 +354,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 							PageStatus(h, {
 								symbol: screen.edge.failed ? 'exclamationmark.triangle' : undefined,
 								text: screen.edge.failed
-									? unloaded(chapterTitle(screen.edge.number))
+									? couldNotLoad(chapterTitle(screen.edge.number))
 									: loadingChapter(screen.edge.number),
 								tone: screen.edge.failed ? 'error' : undefined
 							})
@@ -372,8 +373,7 @@ export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNu
 		back: {
 			href: sectionPath(screen.section),
 			label: sectionOf(SECTIONS, screen.section).label,
-			press: screen.selection.back,
-			symbol: 'chevron.left'
+			press: screen.selection.back
 		},
 		line: Option.liftPredicate(
 			{alert: Predicate.isNotUndefined(screen.saveProblem ?? screen.notice), text: line},

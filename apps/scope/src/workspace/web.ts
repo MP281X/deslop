@@ -2,6 +2,7 @@ import {Array, Function, Option, Predicate} from 'effect'
 
 import {countFormat, listTitle} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
+import {Range} from '@deslop/components/range'
 import {NO_LINE, sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
@@ -12,7 +13,7 @@ import type {PaneOptions} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
 
 import {scopeApp, type ScopeScreen} from '#app'
-import {ScopeRange, ScopeRoute, sectionSearch} from '#reads'
+import {ScopeRoute, sectionSearch} from '#reads'
 
 import {SECTIONS} from '#activity/shared.ts'
 import {appMark} from '#activity/web.ts'
@@ -31,7 +32,7 @@ function list(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 		onSome: app => appMark(h, app)
 	})
 	// The range menu stands in the same place on every section's header.
-	const range = RangeMenu(h, {choose: screen.pickRange, ranges: ScopeRange.literals, selected: screen.range})
+	const range = RangeMenu(h, {choose: screen.pickRange, ranges: Range.literals, selected: screen.range})
 	// Logs and Metrics narrow to one app from the pick menu before the range.
 	const controls = Predicate.isUndefined(screen.pick) ? range : [PickMenu(h, screen.pick), range]
 	if (screen.section === 'logs') {

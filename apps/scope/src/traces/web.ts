@@ -3,7 +3,9 @@ import {Array, Duration, Effect, Function, MutableRef, Option, Predicate, Schema
 import {AsyncResult} from 'effect/reactivity'
 import {Mount} from 'effect/ui'
 
+import {READING} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
+import {sectionOf} from '@deslop/components/sections'
 import type {Tone} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {Waterfall} from '@deslop/components/web/chart'
@@ -19,6 +21,7 @@ import type {ScopeScreen} from '#app'
 import {milliseconds, SPAN_STATES, TRACE_WORDS, type Disclosures} from './screen.ts'
 import {SpanDirection, SpanNode, spanInDirection} from './shared.ts'
 
+import {SECTIONS} from '#activity/shared.ts'
 import {DiagnosticRead, SpanLocator, type LogLevel, type TraceSpan} from '#telemetry/contract.ts'
 import {logRows, spanDetail, spanFailureText} from '#telemetry/screen.ts'
 
@@ -183,7 +186,7 @@ function attributes(
 	return [
 		Predicate.isNotUndefined(cause) &&
 			Notice(h, {text: Array.join(Array.getSomes([cause.error, cause.detail]), ' · '), tone: 'error'}).key('cause'),
-		AsyncResult.isInitial(page.result) && Meta(h, 'Loading details…').key('loading').attr('role', 'status'),
+		AsyncResult.isInitial(page.result) && Meta(h, READING).key('loading').attr('role', 'status'),
 		missing && Meta(h, TRACE_WORDS.spanMissing).key('missing').attr('role', 'status'),
 		Facts(h, 'fields', [
 			{label: 'Start', value: `+${milliseconds(Duration.toMillis(span.offsetMs))}`},
@@ -221,7 +224,7 @@ function barOf(row: TraceReady['chart']['rows'][number]) {
 // The trace's spans on one clock: each row opens what its span holds beneath it, the arrow keys walk the tree and Escape closes a row. A read-only view opens each span in place with no script: the one it read with all it holds, the others with when they started.
 function spanChart(h: WebHost, ready: TraceReady, options: TraceContentOptions) {
 	if (Array.isReadonlyArrayEmpty(ready.chart.rows)) {
-		return [Empty(h, {symbol: 'list.bullet', title: TRACE_WORDS.noSpans}).key('none')]
+		return [Empty(h, {symbol: sectionOf(SECTIONS, 'overview').symbol, title: TRACE_WORDS.noSpans}).key('none')]
 	}
 	const spans = Array.map(ready.chart.rows, Struct.get('span'))
 	const screen = options.screen

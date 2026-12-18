@@ -6,6 +6,7 @@ import type {ColumnOptions} from '@deslop/components/native/split'
 import {listMessage} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
@@ -69,7 +70,7 @@ export function machinePage(screen: DeployScreen, theme: Theme) {
 						appRow(ranked, theme, app, Option.none(), Option.some({value: ''}))
 					)
 					const found = Array.isReadonlyArrayEmpty(screen.homeRows)
-						? listMessage<never>(system, {symbol: 'magnifyingglass', title: screen.emptyLabel})
+						? listMessage<never>(system, {symbol: STATE_SYMBOLS.search, title: screen.emptyLabel})
 						: section<never>(system, 'found', '', look)
 					// What needs a look stands under the verdict while it is open.
 					const opened = screen.lookOpen ? look : []

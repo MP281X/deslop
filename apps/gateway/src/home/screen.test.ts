@@ -239,7 +239,7 @@ it('draws each section once its own reads arrive, and says where one could not b
 		now,
 		Option.some(admin)
 	)
-	const failed = PaneRead.Failed({message: 'Reconnecting…'})
+	const failed = PaneRead.Failed({cause: 'Reconnecting…', noun: 'people'})
 	assert.deepStrictEqual([home.sectionReads.people, home.sectionReads.sessions], [failed, READY])
 	assert.deepStrictEqual(home.stale, Option.none())
 	// An admin's people draw while the sessions and their requests are still on their way, with no board of zeroes.

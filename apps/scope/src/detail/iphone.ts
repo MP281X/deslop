@@ -11,7 +11,7 @@ import {listMessage, placeholder, unavailable} from '@deslop/components/native/s
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
-import {sectionOf} from '@deslop/components/sections'
+import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
 import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {ScopeScreen} from '#app'
@@ -120,7 +120,7 @@ function waterfall(screen: ScopeScreen, theme: Theme, ready: Ready) {
 		key: `${ready.traceId}:${ready.page}`,
 		rows: [
 			Array.isReadonlyArrayEmpty(ready.chart.rows)
-				? listMessage<never>(system, {symbol: 'list.bullet', title: TRACE_WORDS.noSpans})
+				? listMessage<never>(system, {symbol: sectionOf(SECTIONS, 'overview').symbol, title: TRACE_WORDS.noSpans})
 				: section<never>(
 						system,
 						'waterfall',
@@ -258,7 +258,7 @@ export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> 
 			content: () =>
 				unavailable<never>(system, {
 					cause: 'Choose another route on the Overview.',
-					symbol: 'questionmark.folder',
+					symbol: STATE_SYMBOLS.missing,
 					title: NOT_FOUND
 				}),
 			read: READY,

@@ -499,7 +499,7 @@ function reader<M>(
 	options: {readonly alert?: string; readonly page?: View.Input<M>; readonly title?: string} = {}
 ) {
 	return Reader(h, {
-		back: {href: '#', label: 'Series', press: still, symbol: 'chevron.left'},
+		back: {href: '#', label: 'Series', press: still},
 		line: Option.some(
 			Option.match(Option.fromUndefinedOr(options.alert), {
 				onNone: () => ({alert: false, text: '3 of 20'}),
@@ -996,7 +996,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 					view: shell(h, still, {
 						list: {
 							content: Function.constUndefined,
-							read: PaneRead.Failed({message: 'Deploy is unreachable'}),
+							read: PaneRead.Failed({cause: 'Deploy is unreachable', noun: 'apps'}),
 							title: 'Apps'
 						},
 						pages: []

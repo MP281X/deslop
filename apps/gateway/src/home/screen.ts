@@ -4,9 +4,20 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Router} from 'effect/ui'
 
 import {HEADROOM, bars} from '@deslop/components/board'
-import {countFormat, countOf, figureText, noneOf, noneWithin, rangeLabel, windowOf} from '@deslop/components/format'
+import {
+	RECONNECTING,
+	countFormat,
+	countOf,
+	figureText,
+	noneOf,
+	noneWithin,
+	rangeLabel,
+	windowOf,
+	READING
+} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import type {Range} from '@deslop/components/range'
 import {NO_LINE, sections} from '@deslop/components/sections'
 import type {Section, SectionLine} from '@deslop/components/sections'
 import type {Freshness} from '@deslop/components/verdict'
@@ -18,7 +29,7 @@ import {IDLE_DAYS, SLOTS, SLOT_MINUTES} from '@deslop/runtime/shared/identity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {GatewayRoute, isHome, REQUEST_WINDOW, readValue} from '#reads'
-import type {GatewaySection, Reader, SpendRange} from '#reads'
+import type {GatewaySection, Reader} from '#reads'
 
 import type {FixedKeyRow} from '#ai-proxy/contract.ts'
 import type {Model} from '#identity/screen.ts'
@@ -29,6 +40,9 @@ import {browserOf, deviceOf} from '#sessions/shared.ts'
 import type {Usage} from '#usage/screen.ts'
 
 const NONE = {allowed: 0, denied: 0}
+
+// What each section lists, as its failed read names it: “Couldn’t load AI keys”.
+const SECTION_NOUNS = {keys: 'AI keys', people: 'people', sessions: 'sessions', usage: 'spend'} as const
 
 export const SECTION_TITLES = {
 	keys: 'AI keys',
@@ -129,10 +143,7 @@ function activityOf(board: Board, session: BoardRow, model: Model) {
 	}
 	return {
 		chart: false,
-		label:
-			AsyncResult.isInitial(model.requests) && !isSavedRead(model.account)
-				? 'Loading activity…'
-				: 'Activity unavailable'
+		label: AsyncResult.isInitial(model.requests) && !isSavedRead(model.account) ? READING : 'Activity unavailable'
 	}
 }
 
@@ -307,13 +318,24 @@ function readState(result: AsyncResult.AsyncResult<unknown, unknown>, reader: Re
 }
 
 // Live subscriptions reconnect on their own. Keep the last permitted rows visible.
-function readOf(reads: readonly ReturnType<typeof readState>[]) {
+function readOf(reads: readonly ReturnType<typeof readState>[], noun: string) {
 	const missing = Array.filter(reads, Struct.get('missing'))
 	if (Array.isReadonlyArrayEmpty(missing)) return READY
 	return Option.match(Array.head(Array.flatMap(missing, Struct.get('notices'))), {
 		onNone: () => LOADING,
-		onSome: found => PaneRead.Failed({message: found.text})
+		onSome: found => PaneRead.Failed({cause: found.text, noun})
 	})
+}
+
+// The spend page draws its own wait under the verdict, so it waits only on the verdict's reads until they are live or have failed: a saved copy keeps no one waiting, so what needs a look would land above figures already drawn.
+function spendRead(usage: PaneRead, verdict: readonly AsyncResult.AsyncResult<unknown, unknown>[]) {
+	if (PaneRead.is('Failed')(usage)) return usage
+	return Array.some(verdict, read => AsyncResult.isInitial(read) || isSavedRead(read)) ? LOADING : READY
+}
+
+// A saved copy without this section, while the connection opens again.
+function offline(noun: string) {
+	return PaneRead.Failed({cause: RECONNECTING, noun})
 }
 
 // A section's outage never hides navigation or another section's data.
@@ -326,12 +348,14 @@ function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 	const keys = readState(model.keys, 'keys')
 	const usage = readState(model.usage, 'usage')
 	const saved = isSavedRead(model.account) && !model.account.waiting
-	const offline = PaneRead.Failed({message: 'Waiting for a connection…'})
 	const reads = {
-		keys: saved && keys.missing ? offline : readOf([keys]),
-		people: saved && people.missing ? offline : readOf([people]),
-		sessions: saved && sessions.missing ? offline : readOf([sessions]),
-		usage: saved && usage.missing ? offline : readOf([usage])
+		keys: saved && keys.missing ? offline(SECTION_NOUNS.keys) : readOf([keys], SECTION_NOUNS.keys),
+		people: saved && people.missing ? offline(SECTION_NOUNS.people) : readOf([people], SECTION_NOUNS.people),
+		sessions: saved && sessions.missing ? offline(SECTION_NOUNS.sessions) : readOf([sessions], SECTION_NOUNS.sessions),
+		usage: spendRead(
+			saved && usage.missing ? offline(SECTION_NOUNS.usage) : readOf([usage], SECTION_NOUNS.usage),
+			admin ? [model.people, model.keys] : [model.keys]
+		)
 	}
 	return {
 		sectionReads: reads,
@@ -413,7 +437,7 @@ export type LookInput = {
 	readonly home: {readonly board: Option.Option<Board>; readonly freshness: Record<GatewaySection, Freshness>}
 	readonly keys: readonly FixedKeyRow[]
 	readonly members: readonly PersonRow[]
-	readonly range: SpendRange
+	readonly range: Range
 	readonly usage: Option.Option<Usage>
 	readonly waiting: readonly PersonRow[]
 }

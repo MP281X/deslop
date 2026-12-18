@@ -1,7 +1,7 @@
 import {Array, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {SLOTS} from '@deslop/components/board'
-import {percentOf, STATUS} from '@deslop/components/format'
+import {percentOf, STATUS, READING} from '@deslop/components/format'
 import {text} from '@deslop/components/native/grouped'
 import {historyAxis, historyPlot} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
@@ -59,7 +59,7 @@ function usageOf(
 ) {
 	const cpu = latestOf(series.cpu)
 	const memory = latestOf(series.memory)
-	if (options.pending && Option.isNone(cpu) && Option.isNone(memory)) return 'Reading…'
+	if (options.pending && Option.isNone(cpu) && Option.isNone(memory)) return READING
 	return options.named === true ? figuresOf(cpu, memory) : usageLabel(cpu, memory)
 }
 

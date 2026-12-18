@@ -80,7 +80,7 @@ export function paneRead(screen: {readonly listProblem: ListProblem; readonly lo
 		Option.filter(problem => problem.state === 'failed'),
 		Option.match({
 			onNone: () => (screen.loading ? LOADING : READY),
-			onSome: problem => PaneRead.Failed({message: problem.text})
+			onSome: problem => PaneRead.Failed({cause: problem.text, noun: 'items'})
 		})
 	)
 }

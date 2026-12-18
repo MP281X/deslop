@@ -1,7 +1,7 @@
 import {Array, HashMap, HashSet, Option, Predicate, String, pipe} from 'effect'
 
 import {STATUS, noneFor} from '@deslop/components/format'
-import {sectionOf} from '@deslop/components/sections'
+import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
 import {ToolButton} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -110,7 +110,7 @@ export function chapterList(h: WebHost, screen: OpmScreen) {
 		},
 		onSome: found =>
 			Array.isReadonlyArrayEmpty(found)
-				? Empty(h, {symbol: 'magnifyingglass', title: noneFor('chapters', screen.query)})
+				? Empty(h, {symbol: STATE_SYMBOLS.search, title: noneFor('chapters', screen.query)})
 				: Table(h, {
 						columns: [CHAPTER],
 						groups: Array.map(foundGroups(found), group =>

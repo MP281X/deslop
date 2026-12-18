@@ -12,12 +12,12 @@ import {DetailDrawn, KeepPlace, ListPlace, loadingPane} from './place.ts'
 import {MOD_KEY, keyLabel} from './platform.ts'
 import {Avatar} from './status.ts'
 
-import {countFormat} from '#src/shared/format.ts'
+import {couldNotLoad, countFormat} from '#src/shared/format.ts'
 import {appMarks} from '#src/shared/marks.ts'
 import {Profile, accountLabel} from '#src/shared/model.ts'
 import type {Press, SignedIn, SymbolName} from '#src/shared/model.ts'
 import {PaneRead} from '#src/shared/panes.ts'
-import {NO_LINE} from '#src/shared/sections.ts'
+import {NO_LINE, STATE_SYMBOLS} from '#src/shared/sections.ts'
 import type {Section, SectionLine} from '#src/shared/sections.ts'
 
 const PAGES = 'ui-pages'
@@ -54,12 +54,7 @@ export type PaneOptions<M> = {
 }
 
 // Where Back leads while an item is chosen: the actual parent route. Plain and modified clicks follow the same address.
-export type BackOptions = {
-	readonly href: string
-	readonly label: string
-	readonly press: Press
-	readonly symbol: SymbolName
-}
+export type BackOptions = {readonly href: string; readonly label: string; readonly press: Press}
 
 // A page of the current app that is not one of its sections, such as one of Scope's apps, in a labelled group under them.
 export type NavPage = {
@@ -342,7 +337,9 @@ function head<M>(
 		Predicate.isNotUndefined(pane.subtitle) &&
 			!String.isEmpty(pane.subtitle) &&
 			h.span.class('ui-subtitle').children(pane.subtitle),
-		// A refresh that failed after the column drew, such as a lost connection: a warning in its bar, saying why in the list's and opening the whole of it, so the rows stay where they are.
+		pane.filters,
+		h.span.class('ui-end'),
+		// A refresh that failed after the column drew, such as a lost connection: a warning in its bar, saying why in the list's and opening the whole of it, so the rows stay where they are. It sits at the bar's end before the controls, so a subtitle that changes never moves it.
 		Predicate.isNotUndefined(place.notice) &&
 			h.span
 				.key('notice')
@@ -362,8 +359,6 @@ function head<M>(
 						),
 					h.span.attrs({id: `ui-notice-${place.name}`, popover: 'auto', role: 'status'}).children(place.notice)
 				),
-		pane.filters,
-		h.span.class('ui-end'),
 		pane.controls
 	)
 }
@@ -393,8 +388,9 @@ function column<M>(
 				.children(
 					Empty(h, {
 						actions: [place.retry(Button(h), 'click').children('Retry')],
-						symbol: 'exclamationmark.triangle',
-						title: failed.message,
+						cause: failed.cause,
+						symbol: STATE_SYMBOLS.failed,
+						title: couldNotLoad(failed.noun),
 						tone: 'error'
 					})
 				),
