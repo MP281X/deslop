@@ -1,6 +1,6 @@
 import {Array, Option, String} from 'effect'
 
-import {NEEDS_LOOK, noneFor} from '@deslop/components/format'
+import {NEEDS_LOOK, RESULTS, noneFor} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import {RangeMenu} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
@@ -11,12 +11,12 @@ import {Table, VerdictRow} from '@deslop/components/web/table'
 
 import {GatewayRoute, SPEND_RANGE, SpendRange} from '#reads'
 
-import {HOME, RESULTS, SECTION_TITLES, shownSections} from './screen.ts'
+import {HOME, SECTION_TITLES, shownSections} from './screen.ts'
 import type {Found} from './screen.ts'
 
 import {keyRow, keysTable} from '#ai-proxy/web.ts'
 import type {ListedScreen} from '#identity/screen.ts'
-import {PERSON_COLUMNS, peopleTable, waitingRow} from '#people/web.ts'
+import {PERSON_COLUMNS, peopleTable, personRows} from '#people/web.ts'
 import {sessionsTable} from '#sessions/web.ts'
 import {spendBlock, usageTable} from '#usage/web.ts'
 
@@ -47,7 +47,7 @@ function usagePage(h: WebHost, screen: ListedScreen) {
 					VerdictRow(h, {
 						expanded: screen.lookOpen,
 						rows: [
-							...Array.map(screen.look.waiting, person => waitingRow(h, person, {screen})),
+							...Array.flatMap(screen.look.waiting, person => personRows(h, person, {screen})),
 							...Array.map(screen.look.keys, key => keyRow(h, key, {screen}))
 						],
 						toggle: button => screen.toggleLook(button, 'click'),
