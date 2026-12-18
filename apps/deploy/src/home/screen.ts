@@ -18,6 +18,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import {SLOTS, momentLabel} from '@deslop/components/board'
+import {SORT_SYMBOLS} from '@deslop/components/components'
 import {countOf, memoryFigure, percentFigure, percentOf, rangeLabel} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import type {State} from '@deslop/components/tokens'
@@ -294,7 +295,7 @@ export function sortChoices(sort: Option.Option<Sort>) {
 				checked: Option.isSome(sorted),
 				id: metric,
 				label: `${LABEL[metric]} peak`,
-				symbol: Option.some(Option.exists(sorted, Struct.get('ascending')) ? 'chevron.up' : 'chevron.down')
+				symbol: Option.some(SORT_SYMBOLS[Option.exists(sorted, Struct.get('ascending')) ? 'ascending' : 'descending'])
 			})
 		})
 	]

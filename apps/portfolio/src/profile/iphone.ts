@@ -8,7 +8,7 @@ import {glassAction} from '@deslop/components/native/hero'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {anchoredPage, jumpBar} from '@deslop/components/native/page'
 import type {Leaf} from '@deslop/components/native/pane'
-import {MONO_LINE} from '@deslop/components/native/pane'
+import {MONO_LINE, turningChevron} from '@deslop/components/native/pane'
 import {sectionsOf, splitPane} from '@deslop/components/native/split'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
@@ -148,20 +148,7 @@ function lookingRow(screen: PortfolioScreen) {
 		.prop('alignment', 'center')
 		.prop('spacing', 8)
 		.prop('modifiers', [FILL, Modifier.cases.contentShape.make({shape: 'rectangle'})])
-		.children(
-			lines,
-			toggles &&
-				system
-					.Image<never>()
-					.prop('systemName', 'chevron.right')
-					.prop('modifiers', [
-						Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
-						SECONDARY,
-						HIDDEN,
-						Modifier.cases.rotationEffect.make({angle: screen.looking.open ? 90 : 0}),
-						Modifier.cases.animation.make({animatedValue: screen.looking.open, animation: {type: 'snappy'}})
-					])
-		)
+		.children(lines, toggles && turningChevron<never>(system, {expanded: screen.looking.open, modifiers: [HIDDEN]}))
 	const turn = screen.looking.open ? 'Collapse' : 'Expand'
 	const spoken = Array.join([screen.looking.title, screen.looking.subtitle, ...(toggles ? [turn] : [])], ', ')
 	const head =

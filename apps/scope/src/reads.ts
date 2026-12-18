@@ -24,6 +24,7 @@ import {Route} from 'effect/ui'
 
 import {RECONNECTING} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {Range} from '@deslop/components/range'
 import {
 	blockingFailure,
 	isDeniedCause,
@@ -110,8 +111,6 @@ export const RouteSpan = pipe(
 export const RANGE = '1h' satisfies TimeFrame
 
 // The spans Scope's range menu offers, shortest first.
-export type ScopeRange = typeof ScopeRange.Type
-export const ScopeRange = Schema.Literals(['10m', '1h', '24h', '7d'])
 
 const fields = {
 	// On the Overview the app open under its row; on Logs and Metrics the one app they list.
@@ -119,7 +118,7 @@ const fields = {
 	metric: Schema.OptionFromOptionalKey(Schema.String),
 	operation: Schema.OptionFromOptionalKey(Schema.String),
 	// The window the figures, lists and searches read; none is the last hour.
-	range: Schema.OptionFromOptionalKey(ScopeRange),
+	range: Schema.OptionFromOptionalKey(Range),
 	side: Schema.OptionFromOptionalKey(Runtime),
 	// The app of the route or metric open.
 	source: Schema.OptionFromOptionalKey(AppName),
@@ -143,7 +142,7 @@ export function sectionOf(search: Search): Section {
 }
 
 // The window the URL reads.
-export function rangeOf(search: Search): ScopeRange {
+export function rangeOf(search: Search): Range {
 	return Option.getOrElse(search.range, () => RANGE)
 }
 

@@ -7,11 +7,11 @@ import {accountAlert} from '@deslop/components/native/confirmation'
 import {sectionsOf, splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
+import {Range} from '@deslop/components/range'
 import {NO_LINE} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 
 import {scopeApp} from '#app'
-import {ScopeRange} from '#reads'
 
 import {SECTIONS} from '#activity/shared.ts'
 import {detail} from '#detail/iphone.ts'
@@ -43,7 +43,7 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 										notice: screen.notice ?? screen.disclosures.notice ?? filter.notice,
 										pick: screen.pick,
 										place: screen.section,
-										range: {choose: screen.pickRange, ranges: ScopeRange.literals, selected: screen.range},
+										range: {choose: screen.pickRange, ranges: Range.literals, selected: screen.range},
 										// The Overview holds its rows itself from the first frame: its verdict's place, then placeholders where its rows will land.
 										read: screen.section === 'overview' ? screen.overviewRead : screen.historyRead,
 										subtitle: screen.section === 'overview' ? screen.headLine : screen.sectionLine,

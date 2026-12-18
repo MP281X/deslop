@@ -1,5 +1,6 @@
 import {Array, Number, Option, Predicate, pipe} from 'effect'
 
+import {PAGE_TURNS} from '@deslop/components/components'
 import type {SFSymbol} from '@deslop/components/model'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {fact, rowAction} from '@deslop/components/native/pane'
@@ -47,9 +48,9 @@ export function spanRows(
 					.Stack<never>()
 					.prop('spacing', 8)
 					.children(
-						ready.page > 0 && turn({index: Number.decrement(ready.page), label: 'Previous', symbol: 'chevron.left'}),
+						ready.page > 0 && turn({...PAGE_TURNS.previous, index: Number.decrement(ready.page)}),
 						Number.increment(ready.page) < ready.pages &&
-							turn({index: Number.increment(ready.page), label: 'Next', symbol: 'chevron.right'})
+							turn({...PAGE_TURNS.next, index: Number.increment(ready.page)})
 					),
 				id: 'pages',
 				name: `Page ${Number.increment(ready.page)} of ${ready.pages}`

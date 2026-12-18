@@ -7,6 +7,7 @@ import {rangeLabel} from '@deslop/components/format'
 import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import type {RouteIntent} from '@deslop/components/navigation'
 import {PaneRead} from '@deslop/components/panes'
+import {Range} from '@deslop/components/range'
 import type {PickOptions} from '@deslop/components/range'
 import {sectionOf as sectionNamed} from '@deslop/components/sections'
 import {freshnessOf, headLine} from '@deslop/components/verdict'
@@ -20,7 +21,6 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {
 	Action,
 	RANGE,
-	ScopeRange,
 	ScopeRoute,
 	appOf,
 	keptNotice,
@@ -229,7 +229,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 								symbol: 'square.stack.3d.up'
 							} satisfies PickOptions),
 				// Another span from the range menu, on the web and the iPhone.
-				pickRange: p.part(chooseToolbar(ScopeRange, choice => Message.PickRange({range: choice.id}))),
+				pickRange: p.part(chooseToolbar(Range, choice => Message.PickRange({range: choice.id}))),
 				...metrics,
 				// The open app's routes, under its row on the Overview; on Logs and Metrics the one app they list.
 				openApp,

@@ -16,6 +16,7 @@ import {
 } from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import type {Range} from '@deslop/components/range'
 import {NO_LINE, sections} from '@deslop/components/sections'
 import type {Section, SectionLine} from '@deslop/components/sections'
 import type {Freshness} from '@deslop/components/verdict'
@@ -27,7 +28,7 @@ import {IDLE_DAYS, SLOTS, SLOT_MINUTES} from '@deslop/runtime/shared/identity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {GatewayRoute, isHome, REQUEST_WINDOW, readValue} from '#reads'
-import type {GatewaySection, Reader, SpendRange} from '#reads'
+import type {GatewaySection, Reader} from '#reads'
 
 import type {FixedKeyRow} from '#ai-proxy/contract.ts'
 import type {Model} from '#identity/screen.ts'
@@ -429,7 +430,7 @@ export type LookInput = {
 	readonly home: {readonly board: Option.Option<Board>; readonly freshness: Record<GatewaySection, Freshness>}
 	readonly keys: readonly FixedKeyRow[]
 	readonly members: readonly PersonRow[]
-	readonly range: SpendRange
+	readonly range: Range
 	readonly usage: Option.Option<Usage>
 	readonly waiting: readonly PersonRow[]
 }

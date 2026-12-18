@@ -2,6 +2,7 @@ import {Array, Option, String} from 'effect'
 
 import {NEEDS_LOOK, RESULTS, noneFor} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
+import {Range} from '@deslop/components/range'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {RangeMenu} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
@@ -10,7 +11,7 @@ import {navSections} from '@deslop/components/web/shell'
 import type {PaneOptions} from '@deslop/components/web/shell'
 import {Table, VerdictRow} from '@deslop/components/web/table'
 
-import {GatewayRoute, SPEND_RANGE, SpendRange} from '#reads'
+import {GatewayRoute, SPEND_RANGE} from '#reads'
 
 import {HOME, SECTION_TITLES, shownSections} from './screen.ts'
 import type {Found} from './screen.ts'
@@ -62,7 +63,7 @@ function usagePage(h: WebHost, screen: ListedScreen) {
 			spendBlock(h, screen.usage, screen.range),
 			...Option.toArray(Option.map(screen.usage, usage => usageTable(h, usage)))
 		],
-		controls: RangeMenu(h, {choose: screen.pickRange, ranges: SpendRange.literals, selected: screen.range}),
+		controls: RangeMenu(h, {choose: screen.pickRange, ranges: Range.literals, selected: screen.range}),
 		// The page draws its own wait, as an empty band under the verdict; only a failure with nothing kept takes its place.
 		read: PaneRead.is('Failed')(screen.home.sectionReads.usage) ? screen.home.sectionReads.usage : READY,
 		subtitle: screen.heads.usage,

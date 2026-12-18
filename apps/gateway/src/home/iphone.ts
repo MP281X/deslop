@@ -8,9 +8,8 @@ import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {PaneRead, READY} from '@deslop/components/panes'
+import {Range} from '@deslop/components/range'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
-
-import {SpendRange} from '#reads'
 
 import {
 	NO_PEOPLE,
@@ -143,7 +142,7 @@ function sectionPage(screen: ListedScreen, theme: Theme) {
 		// A failed refresh or read keeps its notice; nothing else belongs above the title.
 		notice: paneNotice(screen),
 		place: `gateway:${screen.accountGeneration}:${id}`,
-		range: id === 'usage' ? {choose: screen.pickRange, ranges: SpendRange.literals, selected: screen.range} : undefined,
+		range: id === 'usage' ? {choose: screen.pickRange, ranges: Range.literals, selected: screen.range} : undefined,
 		// The spend draws its own wait, as redacted rows under the verdict; only a failure with nothing kept takes its place.
 		read: id === 'usage' && !PaneRead.is('Failed')(read) ? READY : read,
 		subtitle: screen.heads[id],

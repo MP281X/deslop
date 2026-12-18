@@ -499,7 +499,7 @@ function reader<M>(
 	options: {readonly alert?: string; readonly page?: View.Input<M>; readonly title?: string} = {}
 ) {
 	return Reader(h, {
-		back: {href: '#', label: 'Series', press: still, symbol: 'chevron.left'},
+		back: {href: '#', label: 'Series', press: still},
 		line: Option.some(
 			Option.match(Option.fromUndefinedOr(options.alert), {
 				onNone: () => ({alert: false, text: '3 of 20'}),

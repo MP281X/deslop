@@ -598,6 +598,23 @@ export function disclosure<M>(
 	)
 }
 
+// The one disclosure chevron, in the secondary ink: right while shut, turned down while what it holds shows, as the web's does. `modifiers` follow its own, such as hiding it from VoiceOver beside words that say it.
+export function turningChevron<M>(
+	ui: SwiftUI,
+	options: {readonly expanded: boolean; readonly modifiers?: readonly Modifier[]}
+) {
+	return ui
+		.Image<M>()
+		.prop('systemName', 'chevron.right')
+		.prop('modifiers', [
+			Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
+			SECONDARY,
+			Modifier.cases.rotationEffect.make({angle: options.expanded ? 90 : 0}),
+			Modifier.cases.animation.make({animatedValue: options.expanded, animation: {type: 'snappy'}}),
+			...(options.modifiers ?? [])
+		])
+}
+
 // A row that opens what it holds in place under it, such as a session's last day: the whole row is the button, a second tap shuts it, and its chevron turns down while it is open, as the web's does. Under it the caller sets what it holds.
 export function foldRow<M>(
 	ui: SwiftUI,
@@ -615,15 +632,7 @@ export function foldRow<M>(
 		]).children(
 			row<M>(ui, theme, {
 				...Struct.omit(options, ['expanded', 'toggle']),
-				action: ui
-					.Image<M>()
-					.prop('systemName', 'chevron.right')
-					.prop('modifiers', [
-						Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
-						SECONDARY,
-						Modifier.cases.rotationEffect.make({angle: options.expanded ? 90 : 0}),
-						Modifier.cases.animation.make({animatedValue: options.expanded, animation: {type: 'snappy'}})
-					]),
+				action: turningChevron<M>(ui, {expanded: options.expanded}),
 				id: `${options.id}:row`,
 				role: 'label'
 			})

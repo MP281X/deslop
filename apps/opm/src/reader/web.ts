@@ -373,8 +373,7 @@ export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNu
 		back: {
 			href: sectionPath(screen.section),
 			label: sectionOf(SECTIONS, screen.section).label,
-			press: screen.selection.back,
-			symbol: 'chevron.left'
+			press: screen.selection.back
 		},
 		line: Option.liftPredicate(
 			{alert: Predicate.isNotUndefined(screen.saveProblem ?? screen.notice), text: line},

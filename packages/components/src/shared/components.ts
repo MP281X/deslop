@@ -38,6 +38,18 @@ export function deleteItem(id: string, options: {disabled: boolean}) {
 	})
 }
 
+// The turns of a list read a page at a time, worded and drawn alike on the web and the iPhone.
+export const PAGE_TURNS = {
+	next: {label: 'Next page', symbol: 'chevron.right'},
+	previous: {label: 'Previous page', symbol: 'chevron.left'}
+} as const satisfies Record<string, {readonly label: string; readonly symbol: SymbolName}>
+
+// The mark beside a sorted column or choice: which way it runs, on the web's headers and both platforms' sort menus.
+export const SORT_SYMBOLS = {ascending: 'chevron.up', descending: 'chevron.down'} as const satisfies Record<
+	string,
+	SymbolName
+>
+
 // What a failed write is titled when it has no name of its own, on every surface.
 export const ACTION_FAILED = 'Couldn’t complete the action'
 

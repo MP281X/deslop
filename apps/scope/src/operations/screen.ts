@@ -3,6 +3,7 @@ import {Array, Equal, Function, Option, Predicate, Schema, Struct, pipe} from 'e
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
 
+import {Range} from '@deslop/components/range'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -11,7 +12,6 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import type {Search} from '#reads'
 import {
 	Action,
-	ScopeRange,
 	ScopeRoute,
 	appOf,
 	levelOf,
@@ -202,7 +202,7 @@ export const Message = UiSchema.TaggedEnum({
 	// Every app or one from the Logs and Metrics pick menu.
 	PickApp: {app: Schema.Option(AppName)},
 	// Another span from the range menu: every figure, list and search reads it.
-	PickRange: {range: ScopeRange},
+	PickRange: {range: Range},
 	Route: {route: ScopeRoute},
 	// A route's row: its telling run, the route's runs one Back behind it.
 	RouteRun: {operation: OperationKey, trace: TraceId},

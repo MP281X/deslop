@@ -1,14 +1,13 @@
 import {Array, Function, Number, Option, pipe} from 'effect'
 
 import {figureText, rangeLabel} from '@deslop/components/format'
+import type {Range} from '@deslop/components/range'
 import {Axis, Spark} from '@deslop/components/web/chart'
 import {Block, BlockLabel, Readout} from '@deslop/components/web/detail'
 import type {WebHost} from '@deslop/components/web/page'
 import {quantity} from '@deslop/components/web/status'
 import {Cell, Meta, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
-
-import type {SpendRange} from '#reads'
 
 import {USAGE_WORDS, noCallsWithin} from './screen.ts'
 import type {Usage, UsageLine} from './screen.ts'
@@ -59,7 +58,7 @@ export function usageTable(h: WebHost, usage: Usage) {
 }
 
 // The span's spend as one figure over its bars, slot by slot, on the span's axis; until the span is read the same block stands with a dashed baseline, so nothing under it moves when it lands.
-export function spendBlock(h: WebHost, usage: Option.Option<Usage>, range: SpendRange) {
+export function spendBlock(h: WebHost, usage: Option.Option<Usage>, range: Range) {
 	const label = `${USAGE_WORDS.spend} · ${rangeLabel(range)}`
 	return Block(h, {key: 'spend', label}).children(
 		BlockLabel(h, {label}),

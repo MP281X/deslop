@@ -54,12 +54,7 @@ export type PaneOptions<M> = {
 }
 
 // Where Back leads while an item is chosen: the actual parent route. Plain and modified clicks follow the same address.
-export type BackOptions = {
-	readonly href: string
-	readonly label: string
-	readonly press: Press
-	readonly symbol: SymbolName
-}
+export type BackOptions = {readonly href: string; readonly label: string; readonly press: Press}
 
 // A page of the current app that is not one of its sections, such as one of Scope's apps, in a labelled group under them.
 export type NavPage = {

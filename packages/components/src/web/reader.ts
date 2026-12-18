@@ -35,7 +35,7 @@ export function Reader<M>(
 							.attrs({'aria-label': `Back to ${options.back.label}`, 'data-back': '', title: options.back.label}),
 						ROW_OPEN
 					)
-					.children(Icon(h, options.back.symbol)),
+					.children(Icon(h, 'chevron.left')),
 				h.h1.children(options.title),
 				Option.getOrUndefined(
 					Option.map(options.line, line =>

@@ -8,6 +8,7 @@ import {Icon} from './icon.ts'
 import {RowLink} from './menu.ts'
 import {Mark} from './status.ts'
 
+import {SORT_SYMBOLS} from '#src/shared/components.ts'
 import {countFormat} from '#src/shared/format.ts'
 import type {Tone} from '#src/shared/tokens.ts'
 import type {Verdict} from '#src/shared/verdict.ts'
@@ -229,7 +230,10 @@ export function SortButton<M>(
 			title: options.label,
 			type: 'button'
 		})
-		.children(options.column, Option.isSome(options.sorted) && Icon(h, ascending ? 'chevron.up' : 'chevron.down', 12))
+		.children(
+			options.column,
+			Option.isSome(options.sorted) && Icon(h, SORT_SYMBOLS[ascending ? 'ascending' : 'descending'], 12)
+		)
 }
 
 // What opens under a row, across every column.
