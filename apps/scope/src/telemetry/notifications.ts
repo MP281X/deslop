@@ -1,4 +1,4 @@
-import {Array, Clock, DateTime, Duration, Effect, Function, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, Clock, DateTime, Duration, Effect, Function, Option, Schema, Stream, String} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -12,6 +12,9 @@ export const RULES = {failures: 3, minutes: 2, quiet: Duration.minutes(10), slow
 
 // One identified route's last hour: its failures, the newest failing run and the minutes it ran slow.
 export class RouteIncident extends Schema.Class<RouteIncident, {readonly brand: unique symbol}>('scope/RouteIncident')({
+	// The failures, and their distinct minutes, since the last ten quiet minutes: an incident goes on only while failures follow each other closer than that.
+	chainFailures: Schema.Int,
+	chainMinutes: Schema.Int,
 	error: Schema.OptionFromNullOr(Schema.String),
 	failingMinutes: Schema.Int,
 	failingSpan: Schema.OptionFromNullOr(Schema.String),
@@ -21,8 +24,6 @@ export class RouteIncident extends Schema.Class<RouteIncident, {readonly brand: 
 	hourMinutes: Schema.Int,
 	lastFailure: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
 	name: Schema.String,
-	// The last failure before the last ten minutes: an incident goes on only while failures follow each other within ten minutes.
-	priorFailure: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
 	recentFailures: Schema.Int,
 	recentRuns: Schema.Int,
 	runtime: Runtime,
@@ -58,6 +59,19 @@ export const routeIncidents = Effect.gen(function* () {
 				SELECT service, runtime, name, sum(runs >= 3 AND 2 * slowCount >= runs) = 3 AS slow,
 					sum(slowCount) AS slowRuns, sum(runs) AS slowWindowRuns
 				FROM minutes GROUP BY service, runtime, name
+			), gaps AS (
+				SELECT service, runtime, name, start,
+					start - lag(start) OVER (PARTITION BY service, runtime, name ORDER BY start) AS gap
+				FROM runs WHERE failed
+			), chains AS (
+				SELECT gaps.service, gaps.runtime, gaps.name, count(*) AS chainFailures,
+					count(DISTINCT CAST(gaps.start / 60000 AS INTEGER)) AS chainMinutes
+				FROM gaps JOIN (
+					SELECT service, runtime, name, max(CASE WHEN gap IS NULL OR gap >= ${Duration.toMillis(RULES.quiet)} THEN start END) AS since
+					FROM gaps GROUP BY service, runtime, name
+				) AS heads USING (service, runtime, name)
+				WHERE gaps.start >= heads.since
+				GROUP BY gaps.service, gaps.runtime, gaps.name
 			), newest AS (
 				SELECT service, runtime, name, lower(hex(traceId)) AS trace, lower(hex(broken)) AS span, failingSpan, error,
 					row_number() OVER (PARTITION BY service, runtime, name ORDER BY start DESC) AS position
@@ -69,12 +83,13 @@ export const routeIncidents = Effect.gen(function* () {
 				sum(failed) AS failures,
 				count(DISTINCT CASE WHEN failed THEN CAST(start / 60000 AS INTEGER) END) AS hourMinutes, CAST(max(CASE WHEN failed THEN start END) AS INTEGER) AS lastFailure,
 				CAST(min(CASE WHEN failed AND start >= ${recent} THEN start END) AS INTEGER) AS firstFailure,
-				CAST(max(CASE WHEN failed AND start < ${recent} THEN start END) AS INTEGER) AS priorFailure,
+				coalesce(chains.chainFailures, 0) AS chainFailures, coalesce(chains.chainMinutes, 0) AS chainMinutes,
 				coalesce(slowness.slow, 0) AS slow, coalesce(slowness.slowRuns, 0) AS slowRuns,
 				coalesce(slowness.slowWindowRuns, 0) AS slowWindowRuns,
 				newest.trace, newest.span, newest.failingSpan, newest.error
 			FROM runs
 			LEFT JOIN slowness USING (service, runtime, name)
+			LEFT JOIN chains ON chains.service = runs.service AND chains.runtime = runs.runtime AND chains.name = runs.name
 			LEFT JOIN newest ON newest.service = runs.service AND newest.runtime = runs.runtime
 				AND newest.name = runs.name AND newest.position = 1
 			GROUP BY runs.service, runs.runtime, runs.name
@@ -98,14 +113,11 @@ function failureNotice(route: RouteIncident, now: DateTime.Utc) {
 		route.lastFailure,
 		DateTime.isGreaterThanOrEqualTo(DateTime.subtractDuration(now, RULES.quiet))
 	)
-	// A failure after ten quiet minutes starts afresh and must meet the rule on its own.
-	const continuing = Option.exists(Option.all({first: route.firstFailure, prior: route.priorFailure}), found =>
-		pipe(found.prior, DateTime.distance(found.first), Duration.isLessThan(RULES.quiet))
-	)
 	const id = NoticeId.make(`failing:${routeOf(route)}`)
 	if (
 		(route.recentFailures >= RULES.failures && route.failingMinutes >= RULES.minutes) ||
-		(recentlyFailed && continuing && route.failures >= RULES.failures && route.hourMinutes >= RULES.minutes)
+		// Failures after ten quiet minutes start afresh: only the chain since then keeps an incident going.
+		(recentlyFailed && route.chainFailures >= RULES.failures && route.chainMinutes >= RULES.minutes)
 	) {
 		const cause = Option.match(Option.all({error: route.error, span: route.failingSpan}), {
 			onNone: Function.constant(''),

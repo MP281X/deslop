@@ -449,6 +449,39 @@ function minuteRun(minute: number, name: string, status: number, id: number) {
 	}
 }
 
+it.layer(layer)(test =>
+	test.effect(
+		'keeps a recovered route quiet through scattered failures that never link back to its incident',
+		Effect.fnUntraced(function* () {
+			const ingestion = yield* Ingestion
+			yield* TestClock.setTime(70 * 60_000)
+			yield* ingestion.ingestTraces(
+				yield* Schema.decodeEffect(TracesRequest)({
+					resourceSpans: [
+						{
+							resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/stash-server'}}]},
+							scopeSpans: [
+								{
+									spans: [
+										minuteRun(20, 'Read', 2, 1),
+										minuteRun(21, 'Read', 2, 2),
+										minuteRun(22, 'Read', 2, 3),
+										minuteRun(55, 'Read', 2, 4),
+										minuteRun(64, 'Read', 2, 5)
+									]
+								}
+							]
+						}
+					]
+				}),
+				'identified'
+			)
+			// Nine minutes apart, the two late failures chain to each other but not to the incident 33 minutes earlier.
+			assert.deepStrictEqual(yield* noticesNow, [])
+		})
+	)
+)
+
 it.layer(layer)(test => {
 	test.effect(
 		'draws every kept app’s hour by the minute and groups an operation’s failures into incidents',
