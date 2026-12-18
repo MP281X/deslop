@@ -16,7 +16,7 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {SLOTS} from '@deslop/components/board'
+import {SLOTS, momentOf} from '@deslop/components/board'
 import {inZone, noneWithin, rangeLabel} from '@deslop/components/format'
 import {Range} from '@deslop/components/range'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -100,8 +100,18 @@ export type Board = {
 	readonly time: DateTime.Utc
 }
 
-function slotNumber(slot: number, time: number) {
-	return Math.ceil(time / slot)
+// The slot a reading closes, numbered by its start, so a slot's moment is its start and the newest never stands in the future.
+export function slotNumber(slot: number, time: number) {
+	return Number.decrement(Math.ceil(time / slot))
+}
+
+// The board's right edge: the end of its newest slot, or now where that slot is still running.
+export function boardEnd(board: Board) {
+	return momentOf(
+		board.range,
+		board.slot,
+		Number.min((board.first + SLOTS) * board.slot, DateTime.toEpochMillis(board.time))
+	)
 }
 
 export type HistoryFields = Schema.Struct.Type<typeof MachineHistory.fields>
@@ -156,10 +166,10 @@ export function boardOf(history: HistoryFields, span: Span) {
 
 // The first slot also holds any visible part of the preceding slot, as on the server.
 export function slotSpan(board: Board, index: number) {
-	const end = (board.first + index) * board.slot
+	const start = (board.first + index) * board.slot
 	return {
-		end: DateTime.makeUnsafe(end),
-		start: DateTime.makeUnsafe(index === 0 ? DateTime.toEpochMillis(board.time) - board.slot * SLOTS : end - board.slot)
+		end: DateTime.makeUnsafe(start + board.slot),
+		start: DateTime.makeUnsafe(index === 0 ? DateTime.toEpochMillis(board.time) - board.slot * SLOTS : start)
 	}
 }
 

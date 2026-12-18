@@ -14,7 +14,7 @@ import type {DeployScreen} from '#app'
 import {LIVE, processSection, tracesSite} from './screen.ts'
 
 import {processRow, subtreeRows} from '#home/iphone.ts'
-import {subtree} from '#home/screen.ts'
+import {PROCESS_HOUR, subtree} from '#home/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import {chartSection, machinePage, problemRow} from '#machine/iphone.ts'
 
@@ -22,26 +22,30 @@ function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
 	return {content: () => unavailable<never>(system, options), read: READY, title: ''} satisfies ColumnOptions<never>
 }
 
-// The service's processes: its hour's forest when the hour holds one, else what the inventory last read.
+// The service's processes: its hour's forest when the hour holds one, titled for its hour whatever the range, else what the inventory last read.
 function processRows(screen: DeployScreen, theme: Theme, app: NonNullable<DeployScreen['detail']>) {
 	const hour = subtree(screen.processBoard, app.item, screen, {detail: true})
 	const live = processSection(app, LIVE)
-	return [
-		...(app.charted && Option.isSome(screen.machine) && hour.hasChildren
-			? subtreeRows(screen, theme, hour)
-			: Array.map(live.rows, process =>
-					processRow(screen, theme, {
-						depth: process.depth,
-						key: process.key,
-						name: process.name,
-						stopped: process.stopped,
-						title: process.label,
-						toggle: Option.none(),
-						usage: process.stopped ? '' : process.value
-					})
-				)),
-		problemRow(theme, 'processes-problem', live.problem)
-	]
+	const charted = app.charted && Option.isSome(screen.machine) && hour.hasChildren
+	return {
+		rows: [
+			...(charted
+				? subtreeRows(screen, theme, hour)
+				: Array.map(live.rows, process =>
+						processRow(screen, theme, {
+							depth: process.depth,
+							key: process.key,
+							name: process.name,
+							stopped: process.stopped,
+							title: process.label,
+							toggle: Option.none(),
+							usage: process.stopped ? '' : process.value
+						})
+					)),
+			problemRow(theme, 'processes-problem', live.problem)
+		],
+		title: charted ? PROCESS_HOUR : 'Processes'
+	}
 }
 
 // The detail beside or over the list: the machine or the service chosen, else the machine.
@@ -120,8 +124,8 @@ export function detail(screen: DeployScreen, theme: Theme) {
 								)
 							)
 						),
-					Array.some(processes, found => Predicate.isNotUndefined(found) && found !== false) &&
-						section<never>(system, 'processes', 'Processes', processes),
+					Array.some(processes.rows, found => Predicate.isNotUndefined(found) && found !== false) &&
+						section<never>(system, 'processes', processes.title, processes.rows),
 					(Array.isReadonlyArrayNonEmpty(app.facts) || Option.isSome(app.restartProblem)) &&
 						section<never>(system, 'facts', 'Details', [
 							problemRow(theme, 'restarts-problem', app.restartProblem),

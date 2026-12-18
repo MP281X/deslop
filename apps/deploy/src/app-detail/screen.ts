@@ -240,16 +240,20 @@ export function routeDepth(route: DeployRoute) {
 	return Option.some(1)
 }
 
-// Back from a job is the service it was opened from, from a service the list.
+// Back from a job is the service it was opened from, from a service the list; the range chosen stays.
 export function listRoute(route: DeployRoute, state: {readonly missing: boolean}) {
 	if (!DeployRoute.isAnyOf(['Home'])(route)) return DeployRoute.Home({search: {}})
 	if (Option.isNone(route.search.app) || !isDetail(route) || state.missing) {
-		return DeployRoute.Home({search: {page: route.search.page}})
+		return DeployRoute.Home({search: {page: route.search.page, range: route.search.range}})
 	}
 	if (Option.isSome(route.search.from)) {
-		return DeployRoute.Home({search: {app: route.search.from, page: route.search.page, pane: Option.some('process')}})
+		return DeployRoute.Home({
+			search: {app: route.search.from, page: route.search.page, pane: Option.some('process'), range: route.search.range}
+		})
 	}
-	return DeployRoute.Home({search: {app: route.search.app, page: route.search.page, pane: Option.some('apps')}})
+	return DeployRoute.Home({
+		search: {app: route.search.app, page: route.search.page, pane: Option.some('apps'), range: route.search.range}
+	})
 }
 
 // The link to an app's traces in Scope, over the hour on screen; none while the server names no Scope.
@@ -264,7 +268,7 @@ export function tracesSite(app: {readonly item: InventoryItem}, scopeOrigin: Opt
 	}))
 }
 
-// Where a row leads: its own detail, the worker's too; a job opened from its service's detail remembers the service for Back.
+// Where a row leads: its own detail, the worker's too, over the range chosen; a job opened from its service's detail remembers the service for Back.
 export function selectRoute(route: Extract<DeployRoute, {_tag: 'Home'}>, id: ItemId, rows: readonly Row[]) {
 	const from = pipe(
 		Option.all([
@@ -278,5 +282,13 @@ export function selectRoute(route: Extract<DeployRoute, {_tag: 'Home'}>, id: Ite
 		),
 		Option.flatMap(() => route.search.app)
 	)
-	return DeployRoute.Home({search: {app: Option.some(id), from, page: route.search.page, pane: Option.some('process')}})
+	return DeployRoute.Home({
+		search: {
+			app: Option.some(id),
+			from,
+			page: route.search.page,
+			pane: Option.some('process'),
+			range: route.search.range
+		}
+	})
 }

@@ -28,7 +28,17 @@ import {INSTANCE_TRACK_PREFIX} from '#inventory/contract.ts'
 import type {listItem} from '#inventory/screen.ts'
 import {historyApp, itemOwner} from '#inventory/shared.ts'
 import type {Board} from '#machine/screen.ts'
-import {HIGH_LOAD, NEARLY_FULL, cpuAt, memoryAt, fixedLinePoints, storageAt} from '#machine/screen.ts'
+import {
+	HIGH_LOAD,
+	NEARLY_FULL,
+	boardEnd,
+	boardOf,
+	cpuAt,
+	memoryAt,
+	fixedLinePoints,
+	slotNumber,
+	storageAt
+} from '#machine/screen.ts'
 import {AppHour, ProcessUsage, ProcessHistory} from '#metrics/contract.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
@@ -134,18 +144,16 @@ export function timeline(board: Board, id: Option.Option<AppId>) {
 	)
 }
 
-// Deploy files readings by the end of each slot. The hour starts one slot before the first end.
+// The range's start, its middle, and its end: now, or the newest slot's end once the readings stopped.
 export function capacityAxis(board: Board) {
-	return Array.map([0, SLOTS / 2, SLOTS], offset => momentLabel(board, board.range, Number.decrement(offset)))
+	return [momentLabel(board, board.range, 0), momentLabel(board, board.range, SLOTS / 2), boardEnd(board)]
 }
 
 export const CAPACITY_MIDPOINT = '50'
 
 // A retained hour ends at the recorded time, not necessarily now.
 export function trackAxis(board: Board, state: {readonly stale: boolean}) {
-	return state.stale
-		? [momentLabel(board, board.range, -1), momentLabel(board, board.range, Number.decrement(SLOTS))]
-		: [`−${rangeLabel(board.range)}`, 'Now']
+	return state.stale ? [momentLabel(board, board.range, 0), boardEnd(board)] : [`−${rangeLabel(board.range)}`, 'Now']
 }
 
 export function capacityBands(
@@ -190,6 +198,36 @@ export function capacityPoints(
 	})
 }
 
+// What process rows are titled where no axis names their span: they keep the last hour whatever the range.
+export const PROCESS_HOUR = 'Processes · last hour'
+
+// Each range's board with its hour, kept while the board is the one drawn.
+const hours = new WeakMap<Board, Board>()
+
+// Processes are read over the last hour whatever the range, so their rows draw on an hour board ending where the range's does, and their axis says so.
+export function hourOf(board: Board) {
+	if (board.range === '1h') return board
+	const kept = hours.get(board)
+	if (Predicate.isNotUndefined(kept)) return kept
+	const made = {
+		...boardOf(
+			{
+				disks: [],
+				error: Option.none(),
+				latestCpu: Option.none(),
+				load: [],
+				samples: [],
+				stale: false,
+				time: board.time
+			},
+			'1h'
+		),
+		pending: board.pending
+	}
+	hours.set(board, made)
+	return made
+}
+
 // Keep brief spikes, even in a minute with just one observation. Missing processes leave a gap.
 export function processPeaks(board: Board, track: Pick<ProcessHistory, 'samples'>) {
 	const cpu = Array.makeBy(SLOTS, () => Option.none<number>())
@@ -198,7 +236,7 @@ export function processPeaks(board: Board, track: Pick<ProcessHistory, 'samples'
 	for (const sample of track.samples) {
 		const time = DateTime.toEpochMillis(sample.time)
 		if (time > end - board.slot * SLOTS && time <= end) {
-			const i = Number.max(0, Math.ceil(time / board.slot) - board.first)
+			const i = Number.max(0, slotNumber(board.slot, time) - board.first)
 			Option.map(sample.cpu, value => {
 				cpu[i] = Option.some(Number.max(Option.getOrUndefined(cpu[i] ?? Option.none()) ?? 0, value))
 			})
@@ -320,7 +358,7 @@ function appProcesses(
 					Option.isSome(item.processes) &&
 					Option.exists(last, sample => checkedSince(item, sample.time))
 				return {
-					...processPeaks(board, {
+					...processPeaks(hourOf(board), {
 						samples:
 							track?.samples ??
 							(Predicate.isUndefined(measured)

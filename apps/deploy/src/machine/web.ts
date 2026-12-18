@@ -3,7 +3,7 @@ import {Array, Function, Option, Predicate} from 'effect'
 import type {View} from 'effect/ui'
 
 import {momentLabel} from '@deslop/components/board'
-import {NEEDS_LOOK, STATUS, percentOf, rangeLabel} from '@deslop/components/format'
+import {NEEDS_LOOK, STATUS, listTitle, percentOf, rangeLabel} from '@deslop/components/format'
 import {Range} from '@deslop/components/range'
 import {Axis, Spark} from '@deslop/components/web/chart'
 import {RangeMenu, Segmented, SegmentButton} from '@deslop/components/web/controls'
@@ -326,7 +326,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 				lead: Mark(h, {symbol: 'server.rack'}),
 				read: screen.inventoryRead,
 				subtitle: screen.headLine,
-				title: machine.name
+				title: listTitle(machine.name, screen.query)
 			}) satisfies PaneOptions<never>
 	})
 }

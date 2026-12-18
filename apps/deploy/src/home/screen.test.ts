@@ -9,6 +9,7 @@ import {inZone} from '@deslop/components/format'
 import {
 	capacityAxis,
 	capacityPoints,
+	hourOf,
 	inventoryHistory,
 	peakSlot,
 	peakTone,
@@ -44,6 +45,31 @@ it('retains a transient peak and gaps, clipping both ends to the board', () => {
 	assert.deepEqual(points.memory[0], Option.some(88))
 	assert.deepEqual(points.cpu[1], Option.none())
 	assert.deepEqual(points.cpu[59], Option.some(6))
+})
+
+it("draws a process's last hour on an hour board over a longer range, and keeps no slot in the future", () => {
+	const time = DateTime.makeUnsafe('2026-12-18T14:40:00Z')
+	const week = boardOf(
+		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
+		'7d'
+	)
+	const hour = hourOf(week)
+	assert.strictEqual(hour.range, '1h')
+	assert.strictEqual(hour.slot, 60_000)
+	assert.strictEqual(hourOf(week), hour)
+	assert.strictEqual(hourOf(hour), hour)
+	// The newest slot starts before now.
+	assert.isAtMost((week.first + 59) * week.slot, DateTime.toEpochMillis(time))
+	const points = processPeaks(
+		hourOf(week),
+		ProcessHistory.make({
+			key: 'worker',
+			label: ProcessLabel.make({detail: '', name: 'worker'}),
+			samples: [sample(DateTime.toEpochMillis(time) - 30 * 60_000, 40), sample(DateTime.toEpochMillis(time), 7)]
+		})
+	)
+	assert.deepEqual(points.cpu[29], Option.some(40))
+	assert.deepEqual(points.cpu[59], Option.some(7))
 })
 
 it('locates peaks against capacity without turning gaps into readings', () => {

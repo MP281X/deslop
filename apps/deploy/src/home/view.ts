@@ -27,6 +27,7 @@ import type {DeployScreen} from '#app'
 import {
 	LABEL,
 	PREVIEW,
+	hourOf,
 	latestOf,
 	peakSlot,
 	peakTone,
@@ -234,7 +235,8 @@ export function processTree(h: WebHost, screen: DeployScreen) {
 	const board = screen.processBoard
 	const processes = subtree(board, screen.detail.item, screen, {detail: true})
 	if (!processes.hasChildren) return
-	const axis = trackAxis(board, screen)
+	// Processes keep their last hour whatever the range, and their head says so.
+	const axis = trackAxis(hourOf(board), screen)
 	return [
 		processes.error && Notice(h, {text: 'Process history incomplete', tone: 'warning'}),
 		Table(h, {

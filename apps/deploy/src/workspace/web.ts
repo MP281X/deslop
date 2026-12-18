@@ -1,5 +1,6 @@
 import {Array, Function, Option} from 'effect'
 
+import {listTitle} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import {Range} from '@deslop/components/range'
 import {sectionOf} from '@deslop/components/sections'
@@ -11,7 +12,7 @@ import type {WebHost} from '@deslop/components/web/page'
 import {SEARCH_OR_JUMP, Screen, Shell, navSections} from '@deslop/components/web/shell'
 
 import type {DeployScreen} from '#app'
-import {DeployRoute, isDetail} from '#reads'
+import {DeployRoute, RANGE, isDetail} from '#reads'
 
 import {SECTIONS, pageSearch} from './screen.ts'
 
@@ -49,7 +50,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 							content: () => (screen.exposuresPage ? exposuresList(h, screen) : appsPage(h, screen)),
 							controls: listControls,
 							read: screen.inventoryRead,
-							title: screen.title
+							title: listTitle(screen.title, screen.query)
 						}
 			return Screen(h).children(
 				Shell(h, {
@@ -75,8 +76,13 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 						.value(screen.query),
 					sections: navSections(SECTIONS, {
 						current: screen.page,
-						// A page's own address, which a plain click opens in place.
-						href: id => DeployRoute.print(DeployRoute.Home({search: {page: pageSearch(id)}})),
+						// A page's own address over the range chosen, which a plain click opens in place.
+						href: id =>
+							DeployRoute.print(
+								DeployRoute.Home({
+									search: {page: pageSearch(id), range: Option.liftPredicate(screen.range, range => range !== RANGE)}
+								})
+							),
 						press: id => (el, event) => screen.showPage(el, event, id)
 					})
 				}),
