@@ -498,14 +498,15 @@ function markChosen(list: HTMLElement, field: Option.Option<HTMLElement>, index:
 	Array.forEach(options, (option, at) => {
 		option.setAttribute('aria-selected', at === index ? 'true' : 'false')
 	})
-	return pipe(
-		options,
-		Array.get(index),
-		Option.map(option => {
-			Option.map(field, input => input.setAttribute('aria-activedescendant', option.id))
-			return option
+	const chosen = Array.get(options, index)
+	// The field names the chosen entry to assistive tech, and names none once nothing is chosen, so it never points at an entry that is gone.
+	Option.map(field, input =>
+		Option.match(chosen, {
+			onNone: () => input.removeAttribute('aria-activedescendant'),
+			onSome: option => input.setAttribute('aria-activedescendant', option.id)
 		})
 	)
+	return chosen
 }
 
 // A row's own write, such as Approve beside its link: it acts at once, so it runs only when chosen, never as the default.
@@ -651,6 +652,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	function close() {
 		if (!document.documentElement.hasAttribute('data-command-open')) return
 		document.documentElement.removeAttribute('data-command-open')
+		// A closed bar has no entry to point at.
+		Option.map(commandField(), input => input.removeAttribute('aria-activedescendant'))
 		parts.panel.hidden = true
 		parts.scrim.hidden = true
 		Option.map(MutableRef.get(watching), observer => observer.disconnect())
