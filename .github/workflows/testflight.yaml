@@ -43,16 +43,14 @@ jobs:
       - uses: voidzero-dev/setup-vp@v1.22.1
         with:
           node-version: '26'
-          run-install: true
-      # A stalled download only costs this batch its cache.
-      - name: Restore the native cache
-        continue-on-error: true
-        timeout-minutes: 10
+          run-install: false
+      - name: Install dependencies and restore the native cache
+        timeout-minutes: 15
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           source .github/iphone.sh
-          restore_native_cache iphoneos
+          install_and_restore iphoneos
       # This Mac's archives run one after another, sharing this checkout, install and CocoaPods downloads; each upload overlaps the next archive.
       # One app's failure leaves the others to ship.
       - name: Archive, sign and upload to TestFlight
@@ -104,7 +102,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.cache.outputs.name }}
-          path: ${{ runner.temp }}/native-cache.tar
+          path: ${{ runner.temp }}/native-cache.tar.zst
           compression-level: 0
           retention-days: 7
           if-no-files-found: error
