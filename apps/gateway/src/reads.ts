@@ -161,7 +161,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		),
 		// Once sign-out settles, a sealed host cannot read its own account to show the sign-in screen.
 		signedOut: Atom.readable(get => get(shell.blocked) && Option.isSome(get(shell.outcome))),
-		// The spend over the chosen span, everyone's for an admin, read live only while it is shown; no copy is kept.
+		// The spend over the chosen span, everyone's for an admin, read live while Gateway is open; no copy is kept.
 		usage: Atom.family((range: SpendRange) =>
 			Atom.family((_viewer: UserId) => liveAtom(shell, Client, 'ai-metering.usage', range))
 		)

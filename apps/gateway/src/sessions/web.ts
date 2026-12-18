@@ -5,6 +5,7 @@ import {countFormat, countOf, inZone, rangeLabel} from '@deslop/components/forma
 import {browserMark} from '@deslop/components/marks'
 import type {Press} from '@deslop/components/model'
 import {colors} from '@deslop/components/tokens'
+import {Icon} from '@deslop/components/web'
 import {Bars, Key} from '@deslop/components/web/chart'
 import {Button} from '@deslop/components/web/controls'
 import {Block, BlockLabel, Facts} from '@deslop/components/web/detail'
@@ -16,7 +17,7 @@ import {Mark} from '@deslop/components/web/status'
 import {Cell, Meta, RowFold, RowMore, RowTarget, Table, TableRow} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
-import {END_WORDS} from './shared.ts'
+import {END_SYMBOL, END_WORDS} from './shared.ts'
 
 import {ACTIVITY_TICKS, Fold, NO_SESSIONS, SECTION_SYMBOLS, foldId, sessionBars} from '#home/screen.ts'
 import type {BoardRow} from '#home/screen.ts'
@@ -81,7 +82,7 @@ function sessionMore(h: WebHost, screen: ListedScreen, session: BoardRow) {
 					'click',
 					session.id
 				)
-				.children(END_WORDS.confirm)
+				.children(Icon(h, END_SYMBOL, 14), END_WORDS.confirm)
 	)
 }
 

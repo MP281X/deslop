@@ -319,7 +319,8 @@ const Screen = Component.define({
 					),
 					Option.getOrUndefined
 				),
-			sectionOfRoute($.model.route, {admin: false}) === 'usage' &&
+			// The sidebar shows the spend beside Usage on every page, so it is read on every page.
+			home &&
 				pipe(
 					member,
 					Option.map(found =>

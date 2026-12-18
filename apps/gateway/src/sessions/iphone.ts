@@ -11,7 +11,7 @@ import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {iphonePalettes} from '@deslop/components/tokens'
 
-import {END_WORDS} from './shared.ts'
+import {END_SYMBOL, END_WORDS} from './shared.ts'
 
 import type {Board, BoardRow} from '#home/screen.ts'
 import {ACTIVITY_TICKS, Fold, foldId, sessionBars} from '#home/screen.ts'
@@ -33,7 +33,7 @@ function endAction(screen: ListedScreen, session: BoardRow) {
 				disabled: !screen.canEndSession,
 				label: END_WORDS.confirm,
 				spoken: session.endLabel,
-				symbol: 'xmark.circle'
+				symbol: END_SYMBOL
 			},
 			el => screen.askEndSession(el, 'buttonPress', session.id)
 		),
@@ -42,7 +42,7 @@ function endAction(screen: ListedScreen, session: BoardRow) {
 			asked: Option.isSome(asked),
 			confirm: (el, event) => screen.endSession(el, event, session.id),
 			dismiss: screen.endingCancel,
-			symbol: 'xmark.circle',
+			symbol: END_SYMBOL,
 			...Option.getOrUndefined(Option.map(asked, found => ({message: found.description}))),
 			title: END_WORDS.title
 		}

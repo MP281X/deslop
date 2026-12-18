@@ -1,6 +1,7 @@
 import {Array, Option, Predicate} from 'effect'
 
 import {inZone} from '@deslop/components/format'
+import {Icon} from '@deslop/components/web'
 import {Button} from '@deslop/components/web/controls'
 import type {ButtonVariant} from '@deslop/components/web/controls'
 import {Facts} from '@deslop/components/web/detail'
@@ -51,7 +52,7 @@ function personAction(h: WebHost, screen: ListedScreen, person: PersonRow, act: 
 			'click',
 			() => Option.some(answerId(act, person.id))
 		)
-		.children(ACTS[act].label)
+		.children(act === 'remove' && Icon(h, ACTS.remove.symbol, 14), ACTS[act].label)
 }
 
 // A request waiting for an answer, Deny and Approve in its row; once answered it says so in place, its buttons gone, until the read moves it. An MCP view passes no screen and reads it only.
