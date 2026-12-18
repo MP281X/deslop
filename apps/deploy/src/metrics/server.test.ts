@@ -26,7 +26,7 @@ import {layerDataStore} from '@deslop/runtime/server/store'
 import {HistoryQuery} from './contract.ts'
 import {Metrics} from './server.ts'
 
-import {AppId} from '#inventory/contract.ts'
+import {AppId, Snapshot} from '#inventory/contract.ts'
 import {Inventory} from '#inventory/server.ts'
 
 it.layer(NodeServices.layer)(test => {
@@ -69,7 +69,11 @@ it.layer(NodeServices.layer)(test => {
 				yield* Metrics.layer.pipe(
 					Layer.provide([
 						files,
-						Layer.mock(Inventory, {appProcesses: Effect.map(DateTime.now, time => ({readings: [], time}))}),
+						Layer.mock(Inventory, {
+							appProcesses: Effect.map(DateTime.now, time => ({readings: [], time})),
+							ensureFresh: Effect.void,
+							snapshot: Effect.map(DateTime.now, time => Snapshot.make({items: [], sources: [], time}))
+						}),
 						Layer.mock(ChildProcessSpawner.ChildProcessSpawner, {spawn: Function.constant(Effect.never)})
 					]),
 					Layer.provide(layerDataStore(folder)),

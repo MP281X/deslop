@@ -39,11 +39,11 @@ export function excerpt(text: string, limit = 2000) {
 	return `${String.slice(text, 0, limit / 2)}\n… ${text.length - limit} characters left out …\n${String.slice(text, -limit / 2)}`
 }
 
-// A command that never returns or floods its pipes is killed with its scope; a caller that expects a longer run names its own timeout.
+// A command that never returns or floods its pipes is killed with its scope; a caller that expects a longer run names its own timeout, and one whose tool still reports on some failures, like `du` skipping an unreadable directory, names the exit codes it reads.
 export const executeProcess = Effect.fn('Process.execute')(function* (
 	command: string,
 	args: string[],
-	options: {readonly timeout?: Duration.Input} = {}
+	options: {readonly exitCodes?: readonly number[]; readonly timeout?: Duration.Input} = {}
 ) {
 	yield* Effect.annotateCurrentSpan({command, 'command.arguments': args.length})
 	const process = yield* ChildProcess.make(command, args, {forceKillAfter: '5 seconds', stderr: 'pipe', stdout: 'pipe'})
@@ -72,7 +72,7 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 				})
 		}
 	)
-	if (result.code !== 0) {
+	if (result.code !== 0 && !Array.contains(options.exitCodes ?? [], result.code)) {
 		return yield* AppError.make({
 			exitCode: Option.some(result.code),
 			message: `${command} failed: ${excerpt(String.trim(result.stderr))}`

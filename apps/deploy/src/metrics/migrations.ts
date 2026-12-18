@@ -93,5 +93,18 @@ export const migrations = {
 			) STRICT, WITHOUT ROWID
 		`
 		yield* sql`CREATE INDEX process_hours_time ON process_hours (hour)`
-	})
+	}),
+	// Each listed workload's disk space beside the series' points, kept like its CPU and memory.
+	'0007_app_storage': Effect.flatMap(
+		SqlClient.SqlClient,
+		sql => sql`
+			CREATE TABLE app_storage (
+				step INTEGER NOT NULL,
+				since INTEGER NOT NULL,
+				app TEXT NOT NULL,
+				used REAL NOT NULL CHECK (used >= 0),
+				PRIMARY KEY (step, since, app)
+			) STRICT, WITHOUT ROWID
+		`
+	)
 }

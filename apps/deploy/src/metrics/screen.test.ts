@@ -19,6 +19,7 @@ const NEW = AppId.make('container:0123456789ab')
 
 function sample(seconds: number, cpu: number, apps: readonly AppSample[]) {
 	return Sample.make({
+		appStorage: Option.none(),
 		apps: Option.some(apps),
 		appsCoverage: Duration.seconds(seconds),
 		cpu: Option.some(cpu),

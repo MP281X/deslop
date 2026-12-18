@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Effect, Function, HashSet, Option, Struct} from 'effect'
+import {Array, DateTime, Duration, Effect, Function, HashSet, Option, Schema, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -10,7 +10,7 @@ import {RESOURCES, resourcesView} from './mcp-app.ts'
 import {ResourceHistoryInput, ResourceSummary, focusedResourceHistory} from './mcp.ts'
 import {Metrics} from './server.ts'
 
-import {Sort} from '#home/screen.ts'
+import {Metric, Sort} from '#home/screen.ts'
 import {InventoryWatch} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
 import {workloadName} from '#inventory/shared.ts'
@@ -20,7 +20,7 @@ import {readScreen} from '#workspace/screen.ts'
 
 const readResourceHistory = Tool.make('read_resource_history', {
 	description:
-		'Inspect window-weighted CPU and RAM consumers, machine capacity and min/mean/max/last percentages over minutes (default 60). Filter with app, rank with sort (memory or cpu) and cap with limit. Set series=true for aligned 60-point history (including matched apps when app is set).',
+		"Inspect window-weighted CPU and RAM consumers, the disk space each app owns (data directories, or a container's image, layer and volumes), machine capacity and min/mean/max/last percentages over minutes (default 60). Filter with app, rank with sort (memory, cpu or disk) and cap with limit. Set series=true for aligned 60-point history (including matched apps when app is set).",
 	failure: DeployError,
 	parameters: ResourceHistoryInput,
 	success: ResourceSummary
@@ -95,9 +95,14 @@ export const metricsToolHandlers = metricsTools.toLayer(
 					services,
 					item => item.kind === 'exposure' || HashSet.has(named, workloadName(item))
 				)
+				// The page sorts by CPU or RAM; a disk ranking keeps its default order.
 				const apps = readScreen(read, {
 					page: 'apps',
-					sort: Option.some(Sort.make({ascending: false, metric: input.result.sort}))
+					sort: pipe(
+						input.result.sort,
+						Option.liftPredicate(Schema.is(Metric)),
+						Option.map(metric => Sort.make({ascending: false, metric}))
+					)
 				})
 				return yield* renderMcp(h =>
 					resourcesView(h, apps, {hour: Duration.equals(input.result.minutes, Duration.hours(1))})

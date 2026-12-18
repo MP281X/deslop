@@ -40,10 +40,12 @@ import {SERIES, alignedSamples, expired, EMPTY_HISTORY, historySamples, rollup, 
 import {watchJournal, watchStarts} from './journal.ts'
 import {machineSampler} from './machine-sampler.ts'
 import {migrations} from './migrations.ts'
+import {STORAGE_INTERVAL} from './owned-storage.ts'
 import {makeAppHistories, processSlots} from './processes.ts'
 import type {ProcessUpdate} from './processes.ts'
 import {chartWindow, historyFrames, processTrackUsage, sameHistoryInfo} from './shared.ts'
 import type {HistorySnapshot} from './shared.ts'
+import {storageSampler} from './storage-sampler.ts'
 import {makeStore} from './storage.ts'
 
 import type {AppRequest} from '#inventory/contract.ts'
@@ -126,6 +128,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			)
 		}
 		const sampler = yield* machineSampler(fs, report)
+		const appStorage = yield* storageSampler(inventory, fs)
 		const pending = yield* Ref.make<readonly Sample[]>(yield* asHistoryError(store.listBuckets(yield* DateTime.now)))
 		const writes = yield* Semaphore.make(1)
 		const machineChanges = yield* PubSub.unbounded<readonly Sample[]>()
@@ -133,7 +136,12 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		const collect = Effect.gen(function* () {
 			const time = yield* DateTime.now
 			const inBucket = Filter.fromPredicate((row: Sample) => sameBucket(row, time))
-			const measurement = yield* sampler.measure(time, yield* Ref.get(sampler.storage), yield* Ref.get(lastCounters))
+			const measurement = yield* sampler.measure(
+				time,
+				yield* Ref.get(sampler.storage),
+				yield* Ref.get(lastCounters),
+				yield* appStorage.latest
+			)
 			yield* Ref.set(lastCounters, Option.some(measurement.current))
 			yield* Ref.set(recent, Option.some(measurement.value.point))
 			yield* Ref.modify(pending, rows => {
@@ -237,6 +245,8 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		yield* flush.pipe(Effect.schedule(Schedule.fixed(Duration.seconds(10))), Effect.forkScoped)
 		yield* sampleProcesses.pipe(Effect.repeat(Schedule.spaced(Duration.seconds(5))), Effect.forkScoped)
 		yield* sampler.refreshStorage.pipe(Effect.repeat(Schedule.spaced(Duration.seconds(30))), Effect.forkScoped)
+		// Each workload's disk space is walked at most every ten minutes, and a costly walk less often still.
+		yield* appStorage.refresh.pipe(Effect.repeat(Schedule.spaced(STORAGE_INTERVAL)), Effect.forkScoped)
 		// Expired points go every minute.
 		yield* prune.pipe(
 			Effect.ignore({log: 'Error', message: 'Expired resource history could not be deleted'}),
@@ -348,6 +358,8 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			strategy: 'sliding'
 		})
 		return {
+			// The newest disk reading of every listed workload, none before the first.
+			appStorage: appStorage.latest,
 			read: Effect.fn('Metrics.read')(function* (query: HistoryQuery) {
 				const current = yield* projection(
 					yield* asHistoryError(Schema.encodeEffect(HistoryQuery.fields.minutes)(query.minutes)),

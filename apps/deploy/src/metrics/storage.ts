@@ -3,7 +3,15 @@ import {Number, Array, Duration, Effect, Option, Schema, Struct, pipe} from 'eff
 import {SqlSchema} from 'effect/sql'
 import type {SqlClient, Statement} from 'effect/sql'
 
-import {AppHistory, MachineSample, ProcessHour, ProcessSample, ProcessTotal, Sample} from './contract.ts'
+import {
+	AppHistory,
+	AppStorageHistory,
+	MachineSample,
+	ProcessHour,
+	ProcessSample,
+	ProcessTotal,
+	Sample
+} from './contract.ts'
 import {STEPS, retention} from './history.ts'
 
 import {EXECUTABLE_TRACK_PREFIX, INSTANCE_TRACK_PREFIX} from '#inventory/contract.ts'
@@ -14,7 +22,9 @@ export function makeStore(sql: SqlClient.SqlClient) {
 	const joinedSamples = sql`SELECT s.*,
 		CASE WHEN COUNT(a.app) = 0 THEN CASE WHEN s.appsCoverage > 0 THEN '[]' END ELSE
 			json_group_array(json_patch('{}', json_object('id', a.app, 'cpu', a.cpu, 'cpuCoverage', a.cpuCoverage, 'memory', a.memory)))
-		END AS apps
+		END AS apps,
+		(SELECT CASE WHEN COUNT(*) > 0 THEN json_group_array(json_object('id', st.app, 'used', st.used)) END
+			FROM ${sql(AppStorageHistory.table)} st WHERE st.step = s.step AND st.since = s.since) AS appStorage
 		FROM ${sql(MachineSample.table)} s
 		LEFT JOIN ${sql(AppHistory.table)} a ON a.step = s.step AND a.since = s.since`
 	// The stored point of each series that a measurement at this time joins.
@@ -36,19 +46,28 @@ export function makeStore(sql: SqlClient.SqlClient) {
 	const deleteAppSamples = SqlSchema.void({
 		Request: Schema.NonEmptyArray(MachineSample.insert),
 		execute: rows =>
-			sql`DELETE FROM ${sql(AppHistory.table)} WHERE ${sql.or(
-				Array.map(rows, row => sql`(step = ${row.step} AND since = ${row.since})`)
-			)}`
+			Effect.forEach(
+				[AppHistory.table, AppStorageHistory.table],
+				table =>
+					sql`DELETE FROM ${sql(table)} WHERE ${sql.or(
+						Array.map(rows, row => sql`(step = ${row.step} AND since = ${row.since})`)
+					)}`,
+				{concurrency: 1}
+			)
 	})
 	const saveAppSamples = SqlSchema.void({
 		Request: Schema.NonEmptyArray(AppHistory.insert),
 		execute: rows => sql`INSERT INTO ${sql(AppHistory.table)} ${sql.insert(rows)}`
 	})
+	const saveAppStorage = SqlSchema.void({
+		Request: Schema.NonEmptyArray(AppStorageHistory.insert),
+		execute: rows => sql`INSERT INTO ${sql(AppStorageHistory.table)} ${sql.insert(rows)}`
+	})
 	// Statements of at most 500 rows, well inside SQLite's bound on variables however many apps a backlog holds.
 	const saveSamples = Effect.fnUntraced(function* (rows: Array.NonEmptyReadonlyArray<Sample>) {
 		const machines = pipe(
 			rows,
-			Array.map(row => Struct.omit(row, ['apps'])),
+			Array.map(row => Struct.omit(row, ['apps', 'appStorage'])),
 			Array.chunksOf(500)
 		)
 		yield* Effect.forEach(machines, saveMachineSamples, {concurrency: 1})
@@ -71,6 +90,18 @@ export function makeStore(sql: SqlClient.SqlClient) {
 			),
 			Array.chunksOf(500),
 			Effect.forEach(saveAppSamples, {concurrency: 1})
+		)
+		yield* pipe(
+			rows,
+			Array.flatMap(row =>
+				pipe(
+					row.appStorage,
+					Option.getOrElse(Array.empty),
+					Array.map(app => ({app: app.id, since: row.since, step: row.step, used: app.used}))
+				)
+			),
+			Array.chunksOf(500),
+			Effect.forEach(saveAppStorage, {concurrency: 1})
 		)
 	})
 	// One series from a bucket before the range's start: a point covers at most its step, so none that ends inside the range is missed.
@@ -154,7 +185,7 @@ export function makeStore(sql: SqlClient.SqlClient) {
 			Request: Sample.fields.time,
 			execute: now =>
 				Effect.forEach(
-					[AppHistory.table, MachineSample.table],
+					[AppHistory.table, AppStorageHistory.table, MachineSample.table],
 					table =>
 						sql`DELETE FROM ${sql(table)} WHERE ${sql.or(
 							Array.map(

@@ -1,9 +1,9 @@
 import type {Schema} from 'effect'
-import {Array, DateTime, Filter, HashSet, Number, Option, Order, Predicate, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Filter, HashSet, Number, Option, Order, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import {ExposureName, HttpsExposure, Job, JobName, ManagedApp, ProcessSummary} from './contract.ts'
-import type {InventoryItem, Snapshot, InventoryCursor, InventoryQuery} from './contract.ts'
-import {healthRank, important, rowOrder, workloadName, workloads} from './shared.ts'
+import type {AppId, InventoryItem, Snapshot, InventoryCursor, InventoryQuery} from './contract.ts'
+import {healthRank, important, itemOwner, rowOrder, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
 import {processTree} from '#processes/shared.ts'
@@ -66,7 +66,7 @@ export function inventoryPage(
 		processLimit: number
 		processOffset: number
 	},
-	options: {includeProcesses: boolean}
+	options: {includeProcesses: boolean; storage: Readonly<Record<AppId, number>>}
 ) {
 	const app = Option.filter(input.app, String.isNonEmpty)
 	const query = Option.getOrUndefined(Option.map(app, String.toLowerCase))
@@ -97,6 +97,11 @@ export function inventoryPage(
 			const url = Option.flatMap(Array.head(row.exposures), Struct.get('url'))
 			return ManagedApp.make({
 				...failureOf(row.item),
+				diskMib: pipe(
+					options.storage,
+					Record.get(itemOwner(row.item)),
+					Option.map(bytes => Number.round(bytes / 1024 ** 2, 0))
+				),
 				id: row.item.id,
 				name: workloadName(row.item),
 				ports: Option.liftPredicate(reachable, Array.isReadonlyArrayNonEmpty),

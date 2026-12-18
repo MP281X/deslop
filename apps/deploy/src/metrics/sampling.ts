@@ -119,6 +119,7 @@ export const sample = Effect.fn('Sampling.sample')(function* (
 		onNonEmpty: () => Option.some(Number.sumAll(Array.map(disks, Struct.get('used'))))
 	})
 	const point = Point.make({
+		appStorage: Option.none(),
 		apps: Option.none(),
 		appsCoverage: Duration.zero,
 		cpu,

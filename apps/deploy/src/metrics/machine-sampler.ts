@@ -54,7 +54,8 @@ export const machineSampler = Effect.fn('MachineSampler.machineSampler')(functio
 		measure: Effect.fn('Metrics.sample')(function* (
 			time: DateTime.Utc,
 			disks: readonly Disk[],
-			old: Option.Option<Counters>
+			old: Option.Option<Counters>,
+			appStorage: Point['appStorage']
 		) {
 			const files = yield* Effect.all(
 				{
@@ -95,7 +96,7 @@ export const machineSampler = Effect.fn('MachineSampler.machineSampler')(functio
 				current,
 				value: {
 					...value,
-					point: Point.make(Struct.assign(value.point, {apps: shares, appsCoverage: coverageOf(shares)}))
+					point: Point.make(Struct.assign(value.point, {appStorage, apps: shares, appsCoverage: coverageOf(shares)}))
 				}
 			}
 		}),
