@@ -54,7 +54,12 @@
 					"aps-environment": "production"
 				},
 				"icon": "./src/web/apple-touch-icon.png",
-				"supportsTablet": true
+				"supportsTablet": true,
+				"infoPlist": {
+					"UIBackgroundModes": [
+						"remote-notification"
+					]
+				}
 			},
 			"name": "Portfolio"
 		},

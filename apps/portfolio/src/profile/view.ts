@@ -34,10 +34,10 @@ export function ProfileIcon<M>(h: WebHost<M>, name: IconName, size = 16) {
 	return Icon(h, WEB_SYMBOLS[name], size)
 }
 
-// A section of the profile, named for assistive technology only: its rows say what they are, so no label sits over them.
-function Section<M>(h: WebHost<M>, title: string, body: View.Input<M>) {
+// A section of the profile, named for assistive technology only: its rows say what they are, so no label sits over them. `data-section` names it for the visit's reading time.
+function Section<M>(h: WebHost<M>, name: SectionName, title: string, body: View.Input<M>) {
 	// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
-	return h.section.attr('aria-label', title).children(body)
+	return h.section.attrs({'aria-label': title, 'data-section': name}).children(body)
 }
 
 // A heading's details follow its title after a space, so assistive technology reads them apart.
@@ -65,6 +65,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 			Section(
 				h,
 				'contact',
+				'contact',
 				Array.map(ProfileScreen.contactRows, item =>
 					// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 					h.a
@@ -82,7 +83,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 				)
 			),
 		education: () =>
-			Section(h, 'education and languages', [
+			Section(h, 'education', 'education and languages', [
 				...Array.map(ProfileScreen.education, entry =>
 					// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 					h.div
@@ -114,6 +115,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 			Section(
 				h,
 				'experience',
+				'experience',
 				Array.map(ProfileScreen.experience, job =>
 					Entry(h, {
 						body: [
@@ -135,7 +137,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 			),
 		profile: () =>
 			// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
-			h.header.children(
+			h.header.attr('data-section', 'profile').children(
 				// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
 				h.h1.children(ProfileScreen.name, ReadStatus(h, {})),
 				// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell
@@ -174,6 +176,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 			Section(
 				h,
 				'projects',
+				'projects',
 				Array.map(ProfileScreen.projects, project =>
 					Entry(h, {
 						body: [
@@ -202,6 +205,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 		skills: () =>
 			Section(
 				h,
+				'skills',
 				'skills',
 				Array.map(ProfileScreen.skills, skill =>
 					// oxlint-disable-next-line @deslop/lint/components-first -- the public profile is a document of its own, outside the app shell

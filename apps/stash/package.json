@@ -78,7 +78,10 @@
 				},
 				"icon": "./src/iphone/app.icon",
 				"infoPlist": {
-					"DeslopKeychainGroup": "$(AppIdentifierPrefix)group.xyz.mp281x.stash"
+					"DeslopKeychainGroup": "$(AppIdentifierPrefix)group.xyz.mp281x.stash",
+					"UIBackgroundModes": [
+						"remote-notification"
+					]
 				},
 				"supportsTablet": true
 			},

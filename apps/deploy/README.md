@@ -6,4 +6,4 @@ Expose uses Tailscale Serve for tailnet access, at this machine's Tailscale name
 
 Deploy can change host controls only when using the installed data directory (`~/.deslop/deploy`) and a port outside the scratch range (20000–29999). Previews keep inventory reads but refuse Restart and creating or removing exposures, and never reconcile saved exposures into the host's proxies or send alerts.
 
-iPhone service alerts need `APNS_KEY`, `APNS_KEY_ID` and `APNS_TEAM_ID` on the installed server. iPhone GitHub sign-in needs `config.iphone.signIn` and a signed build with matching Associated Domains.
+iPhone alerts for crash loops and disk or RAM pressure need `APNS_KEY`, `APNS_KEY_ID` and `APNS_TEAM_ID` on the installed server and go to every signed-in phone. iPhone GitHub sign-in needs `config.iphone.signIn` and a signed build with matching Associated Domains.

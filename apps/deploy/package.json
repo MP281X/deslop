@@ -61,7 +61,6 @@
 		"@expo/ui": "catalog:",
 		"effect": "latest",
 		"expo": "latest",
-		"expo-notifications": "latest",
 		"expo-secure-store": "latest",
 		"expo-web-browser": "latest",
 		"react": "latest",
@@ -73,12 +72,18 @@
 			"ios": {
 				"deploymentTarget": "26.0",
 				"icon": "./src/iphone/app.icon",
-				"supportsTablet": true
+				"supportsTablet": true,
+				"entitlements": {
+					"aps-environment": "production",
+					"com.apple.developer.usernotifications.time-sensitive": true
+				},
+				"infoPlist": {
+					"UIBackgroundModes": [
+						"remote-notification"
+					]
+				}
 			},
-			"name": "Deploy",
-			"plugins": [
-				"expo-notifications"
-			]
+			"name": "Deploy"
 		},
 		"port": 5102,
 		"web": {

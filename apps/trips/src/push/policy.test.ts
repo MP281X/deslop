@@ -150,7 +150,7 @@ it('launches on the remaining phone instead of refreshing the revoked phone from
 	)
 })
 
-it('announces a platform change and a fifteen-minute delay of a train once each', () => {
+it('announces a platform change and a twenty-minute delay of a train once each', () => {
 	const alerts = alertsOf(
 		Flight.make({
 			...FLIGHT,
@@ -172,11 +172,12 @@ it('announces a platform change and a fifteen-minute delay of a train once each'
 		Array.map(alerts, alert => ({category: alert.category, value: Option.getOrUndefined(alert.value)})),
 		[
 			{category: 'gate', value: 'B12'},
-			{category: 'delay', value: '15'}
+			{category: 'delay', value: '20'}
 		]
 	)
+	assert.strictEqual(alerts[0]?.title, 'BA 553 · Platform A3 → B12')
 	assert.deepStrictEqual(
-		Array.map(alerts, alert => announced([sentAlert('gate', 'B12'), sentAlert('delay', '15')], alert)),
+		Array.map(alerts, alert => announced([sentAlert('gate', 'B12'), sentAlert('delay', '20')], alert)),
 		[true, true]
 	)
 })
@@ -479,15 +480,15 @@ function liveFor(flight: typeof RYANAIR, live: Partial<typeof FlightTracking.Enc
 	})
 }
 
-// A train on FR1234's times, so its delay is told.
-function delayAfter(minutes: number) {
+// FR1234 on its own times, as a flight or a train, estimated that many minutes late and read that long before the booked departure.
+function delayAfter(minutes: number, leg: {readonly before: Duration.Duration; readonly mode: Flight['mode']}) {
 	return Option.map(
 		alertAt(
 			liveFor(
-				{...RYANAIR, mode: 'train'},
+				{...RYANAIR, mode: leg.mode},
 				{departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(RYANAIR.departs, Duration.minutes(minutes)))}
 			),
-			DateTime.subtractDuration(RYANAIR.departs, Duration.hours(2)),
+			DateTime.subtractDuration(RYANAIR.departs, leg.before),
 			NO_CONTEXT,
 			'delay'
 		),
@@ -495,25 +496,28 @@ function delayAfter(minutes: number) {
 	)
 }
 
-it('tells a train delay in fifteen-minute steps of whole minutes', () => {
+it('tells the delay of any leg in five-minute steps of whole minutes, from three hours before it leaves', () => {
+	const soon = {before: Duration.hours(2), mode: 'train'} as const
 	assert.deepStrictEqual(
 		[
-			delayAfter(14),
-			delayAfter(14.5),
-			delayAfter(15),
-			delayAfter(29),
-			delayAfter(29 + 59 / 60),
-			delayAfter(30),
-			delayAfter(50)
+			delayAfter(4, soon),
+			delayAfter(4.5, soon),
+			delayAfter(5, soon),
+			delayAfter(9 + 59 / 60, soon),
+			delayAfter(10, soon),
+			delayAfter(23, {before: Duration.hours(2), mode: 'flight'}),
+			delayAfter(23, {before: Duration.hours(2), mode: 'bus'}),
+			delayAfter(23, {before: Duration.hours(4), mode: 'flight'})
 		],
 		[
 			Option.none(),
 			Option.none(),
-			Option.some(['15', 'FR 1234 is 15\u00a0min late', 'Now departs 10:45']),
-			Option.some(['15', 'FR 1234 is 29\u00a0min late', 'Now departs 10:59']),
-			Option.some(['15', 'FR 1234 is 29\u00a0min late', 'Now departs 10:59']),
-			Option.some(['30', 'FR 1234 is 30\u00a0min late', 'Now departs 11:00']),
-			Option.some(['45', 'FR 1234 is 50\u00a0min late', 'Now departs 11:20'])
+			Option.some(['5', 'FR 1234 is 5\u00a0min late', 'Now departs 10:35']),
+			Option.some(['5', 'FR 1234 is 9\u00a0min late', 'Now departs 10:39']),
+			Option.some(['10', 'FR 1234 is 10\u00a0min late', 'Now departs 10:40']),
+			Option.some(['20', 'FR1234 is 23\u00a0min late', 'Now departs 10:53']),
+			Option.some(['20', 'FR1234 is 23\u00a0min late', 'Now departs 10:53']),
+			Option.none()
 		]
 	)
 })

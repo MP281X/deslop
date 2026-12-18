@@ -71,7 +71,12 @@
 				"entitlements": {
 					"aps-environment": "production"
 				},
-				"supportsTablet": true
+				"supportsTablet": true,
+				"infoPlist": {
+					"UIBackgroundModes": [
+						"remote-notification"
+					]
+				}
 			},
 			"name": "Scope"
 		},

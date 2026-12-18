@@ -22,8 +22,7 @@ import {Machine} from '#machine/server.ts'
 import {metricsHandlers, metricsToolHandlers, metricsTools} from '#metrics/handlers.ts'
 import {resourcesResource} from '#metrics/mcp-app.ts'
 import {Metrics} from '#metrics/server.ts'
-import {pushHandlers} from '#push/handlers.ts'
-import {ServiceAlerts} from '#push/server.ts'
+import {deployNotifications} from '#push/notifications.ts'
 import icon from '#web/icon.svg'
 
 const toolkit = Toolkit.merge(inventoryTools, metricsTools, exposuresTools)
@@ -67,7 +66,7 @@ const layerServices = Layer.unwrap(
 		const directory = yield* dataDirectory
 		const live = yield* liveHostControls(directory)
 		const inventory = live ? Inventory.layer : Layer.provide(Inventory.scratchControls, Inventory.layer)
-		return Layer.merge(ServiceAlerts.layer, Machine.layer).pipe(
+		return Machine.layer.pipe(
 			// Live exposures read port owners from the inventory.
 			Layer.provideMerge(live ? Exposures.layer(directory) : Exposures.scratch),
 			Layer.provideMerge(Layer.provideMerge(Metrics.layer, inventory)),
@@ -81,7 +80,8 @@ runApp({
 	middleware: signedInFraming,
 	routes: Layer.provide(
 		Layer.mergeAll(
-			layerRpc({group: RpcContracts, handlers: Layer.mergeAll(inventoryHandlers, metricsHandlers, pushHandlers)}),
+			deployNotifications,
+			layerRpc({group: RpcContracts, handlers: Layer.mergeAll(inventoryHandlers, metricsHandlers)}),
 			layerMcp({
 				instructions:
 					'Use list_apps for the machine’s inventory and read_resource_history for focused window CPU, RAM and disk comparisons. create_exposure and remove_exposure manage owned HTTPS mappings.',

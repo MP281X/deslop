@@ -48,7 +48,7 @@ function device(name: string, bundle = 'xyz.mp281x.opm') {
 function apple() {
 	const answers = MutableRef.make<Record<string, ApnsAnswer>>({})
 	const sent = MutableRef.make<string[]>([])
-	const payloads = MutableRef.make<Parameters<Context.Service.Shape<typeof Apns>['sendToDevice']>[2][]>([])
+	const payloads = MutableRef.make<{readonly aps: Record<string, unknown>; readonly [key: string]: unknown}[]>([])
 	const held = MutableRef.make<Record<string, {answer: Deferred.Deferred<void>; asked: Deferred.Deferred<void>}>>({})
 
 	return {
@@ -167,12 +167,12 @@ it.layer(oversized.layer)(test => {
 			assert.deepStrictEqual(MutableRef.get(oversized.sent), ['a'])
 			const sent = oversized.payloads.pipe(MutableRef.get, Array.head, Option.getOrThrow)
 			assert.isAtMost(apnsSize(sent), 4096)
-			assert.deepStrictEqual(sent.aps.alert, {
-				body: '1 page, out now',
-
-				title: 'One Punch Man · Chapter 261'
+			assert.deepStrictEqual(sent.aps, {
+				alert: {body: '1 page, out now', title: 'One Punch Man · Chapter 261'},
+				'interruption-level': 'active',
+				sound: 'default',
+				'thread-id': 'manga'
 			})
-			assert.strictEqual(sent.aps['sound'], 'default')
 			assert.deepStrictEqual(sent['body'], {number: 261, series: 'manga'})
 		})
 	)

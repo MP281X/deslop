@@ -18,7 +18,8 @@ export class Device extends Model.Class<Device>('Device')({
 }
 
 export type ApnsPushType = typeof ApnsPushType.Type
-export const ApnsPushType = Schema.Literals(['alert', 'liveactivity'])
+// `background` is a silent push the app handles itself, such as withdrawing a notification it shows.
+export const ApnsPushType = Schema.Literals(['alert', 'background', 'liveactivity'])
 export type ApnsPriority = typeof ApnsPriority.Type
 export const ApnsPriority = Schema.Literals([5, 10])
 

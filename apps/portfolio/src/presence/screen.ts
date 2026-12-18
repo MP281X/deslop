@@ -24,6 +24,7 @@ import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/l
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerGuestPageProtocol} from '@deslop/runtime/web/client'
 
+import type {VisitReport} from './contract.ts'
 import {
 	PREFERRED,
 	Color,
@@ -92,6 +93,26 @@ const ownColorAtom = Atom.make<Color>(
 
 // Changes only with this tab's pointer: a tab joining for a guest already present must not move the shared cursor.
 const ownCursorAtom = Atom.make(Option.none<MoveVisitor>())
+
+// The visit's latest own report, which the page reads every few seconds.
+const ownVisitAtom = Atom.make(Option.none<VisitReport>())
+
+// Sends each report to the room it joined; a report before the join, or one too soon, is simply dropped.
+const visitReportAtom = RpcClient.runtime.atom(get =>
+	Stream.unwrap(
+		Effect.map(RpcClient, call =>
+			AtomRegistry.toStream(get.registry, ownVisitAtom).pipe(
+				Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
+				Stream.mapEffect(report =>
+					Effect.ignore(call('presence.report', report), {
+						log: 'Debug',
+						message: 'The visit report did not reach the room'
+					})
+				)
+			)
+		)
+	)
+)
 
 // The room stays joined regardless of motion preferences or tab visibility.
 const sceneAtom = Atom.keepAlive(
@@ -210,6 +231,8 @@ export type PresenceHost = {
 	readonly pointer: Stream.Stream<typeof MoveVisitor.Encoded>
 	readonly resize: Stream.Stream<typeof Viewport.Encoded>
 	readonly viewport: () => typeof Viewport.Encoded
+	// What the visit has read so far, every few seconds while the page is open.
+	readonly visit: Stream.Stream<VisitReport>
 }
 
 export function initialPresence(host: PresenceHost): PresenceModel {
@@ -271,6 +294,18 @@ export function presenceSubscriptions(host: PresenceHost) {
 				Effect.map(AtomRegistry.AtomRegistry, registry =>
 					host.pointer.pipe(
 						Stream.tap(move => Effect.sync(() => registry.set(ownCursorAtom, Option.some(MoveVisitor.make(move))))),
+						Stream.drain
+					)
+				)
+			)
+		),
+		Subscription.make(
+			'visit',
+			Stream.unwrap(
+				Effect.map(AtomRegistry.AtomRegistry, registry =>
+					host.visit.pipe(
+						Stream.tap(report => Effect.sync(() => registry.set(ownVisitAtom, Option.some(report)))),
+						Stream.merge(AtomRegistry.toStream(registry, visitReportAtom)),
 						Stream.drain
 					)
 				)

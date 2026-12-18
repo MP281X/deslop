@@ -25,12 +25,14 @@ export type Alert = {body: string; category: AlertCategory; title: string; value
 
 export type AlertContext = {flights: FlightList}
 
-// Count delay in fifteen-minute steps so a drifting estimate stays quiet.
-function delayStep(delay: number) {
-	return Math.floor(delay / 15) * 15
+// A departure delay is told in five-minute steps from three hours before leaving; a train that left tells its arrival in fifteen-minute steps, and boarding is called again only on those, so a drifting estimate stays quiet.
+const DELAY = {from: Duration.hours(3), late: 15, step: 5} as const
+
+function stepOf(delay: number, step: number) {
+	return Math.floor(delay / step) * step
 }
 
-// The news worth a notification, each under a key sent once: disruptions, boarding, and a train's platform and delay, as the provider reports them; a cancellation is the only news a cancelled leg gets, from two days out.
+// The news worth a notification, each under a key sent once: disruptions, boarding, the gate or platform, the departure delay of any leg and a moving train's arrival delay, as the provider reports them; a cancellation is the only news a cancelled leg gets, from two days out.
 export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContext): Alert[] {
 	if (
 		afterArrival(flight, now) ||
@@ -52,8 +54,11 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 	const left = Option.exists(flight.live, report => report.state !== 'scheduled')
 	// Once it left, the departure's delay is history. The landing's steps are told apart from the departure's.
 	const delay = left ? landingDelayOf(flight) : delayOf(flight)
-	const delayBand = delayStep(delay)
-	const train = flight.mode === 'train'
+	const step = left ? DELAY.late : DELAY.step
+	const delayBand = stepOf(delay, step)
+	const told = left
+		? flight.mode === 'train'
+		: DateTime.isGreaterThanOrEqualTo(now, DateTime.subtractDuration(flight.departs, DELAY.from))
 
 	return [
 		...Array.getSomes([
@@ -74,14 +79,16 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 						report.departureGate,
 						gate =>
 							({
-								body: Option.getOrElse(labelled('Changed from', report.previousGate), () =>
-									line([
-										Option.some(`Departs ${clockIn(departureOf(flight), flight.from.timeZone)}`),
-										labelled('Terminal', report.departureTerminal)
-									])
-								),
+								body: line([
+									Option.some(`Departs ${clockIn(departureOf(flight), flight.from.timeZone)}`),
+									labelled('Terminal', report.departureTerminal)
+								]),
 								category: 'gate',
-								title: `${titleOf(flight)} · ${postOf(flight)} ${gate}`,
+								// A change names the gate or platform it moved from: "Platform 7 → 12".
+								title: `${titleOf(flight)} · ${postOf(flight)} ${Option.match(report.previousGate, {
+									onNone: () => gate,
+									onSome: previous => `${previous} → ${gate}`
+								})}`,
 								value: Option.some(gate)
 							}) satisfies Alert
 					)
@@ -89,7 +96,7 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 			),
 			pipe(
 				fresh,
-				Option.filter(() => train && delay >= 15),
+				Option.filter(() => told && delay >= step),
 				Option.map(
 					() =>
 						({
@@ -130,7 +137,7 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 							]),
 							category: 'boarding',
 							title: `${titleOf(flight)} boards at ${clockIn(at, flight.from.timeZone)}`,
-							value: Option.some(`${Number.max(0, delayStep(delayOf(flight)))}`)
+							value: Option.some(`${Number.max(0, stepOf(delayOf(flight), DELAY.late))}`)
 						}) satisfies Alert
 				)
 			)

@@ -351,17 +351,3 @@ export class People extends Context.Service<
 		People.migrations
 	)
 }
-
-export const pendingApprovals = Effect.gen(function* () {
-	const sql = yield* SqlClient.SqlClient
-	const admins = yield* adminIds
-	return pipe(
-		yield* SqlSchema.findAll({
-			Request: Schema.Void,
-			Result: Schema.Struct({id: UserId, requestedAt: Schema.DateTimeUtcFromMillis}),
-			execute: () => sql`SELECT id, requestedAt FROM members WHERE status = 'Waiting' AND requestedAt IS NOT NULL`
-		})(),
-		Array.filter(row => !isAdmin(admins, row.id)),
-		Array.map(row => `approval:${DateTime.formatIso(row.requestedAt)}`)
-	)
-})

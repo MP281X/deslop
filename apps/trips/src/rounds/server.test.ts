@@ -185,6 +185,11 @@ export class Titled extends Schema.Class<Titled, {readonly brand: unique symbol}
 	title: Schema.String
 }) {}
 
+// A direct push, which titles an alert; a background push has none.
+class Pushed extends Schema.Class<Pushed, {readonly brand: unique symbol}>('trips/Pushed')({
+	aps: Schema.Struct({alert: Titled})
+}) {}
+
 // Keep the Activity update titles and every direct push separate so a duplicate delivery is visible.
 const telling = Effect.sync(() => {
 	const told = MutableRef.make(Array.empty<string>())
@@ -206,8 +211,8 @@ const telling = Effect.sync(() => {
 			enabled: true,
 			sendToDevice: (target, _type, body) =>
 				Effect.sync(() => {
-					Option.map(Schema.decodeUnknownOption(Titled)(body.aps.alert), alert =>
-						MutableRef.update(sent, Array.append([Redacted.value(target.token), alert.title] as const))
+					Option.map(Schema.decodeUnknownOption(Pushed)(body), pushed =>
+						MutableRef.update(sent, Array.append([Redacted.value(target.token), pushed.aps.alert.title] as const))
 					)
 					return accepted
 				}),

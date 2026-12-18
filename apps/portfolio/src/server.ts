@@ -51,7 +51,8 @@ runApp({
 				return PresenceRpcs.of({
 					'presence.join': (payload, options) =>
 						presence.join(payload, options.client.id, guests.watch(options.headers)),
-					'presence.move': (payload, options) => presence.move(payload, options.client.id)
+					'presence.move': (payload, options) => presence.move(payload, options.client.id),
+					'presence.report': (payload, options) => presence.report(payload, options.client.id)
 				})
 			})
 		)
