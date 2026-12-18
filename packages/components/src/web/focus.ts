@@ -136,18 +136,33 @@ type FocusedField = {field: HTMLInputElement; form: HTMLFormElement}
 export function focusStop(target: HTMLElement) {
 	if (target.matches(DESTRUCTIVE)) return
 	if (target instanceof HTMLButtonElement && target.disabled) {
-		const deadline = performance.now() + ENABLE_WAIT_MS
+		// The watch ends once the button is enabled, on a time limit, or as soon as focus lands anywhere, so a button that stays disabled leaves nothing behind.
+		const limit = AbortSignal.timeout(ENABLE_WAIT_MS)
 		const enabled = new MutationObserver(() => {
-			if (!target.isConnected || performance.now() > deadline) return enabled.disconnect()
-			if (target.disabled) return
+			if (target.isConnected && target.disabled) return
 			enabled.disconnect()
 			if (
-				Predicate.isNull(target.ownerDocument.activeElement) ||
-				target.ownerDocument.activeElement === target.ownerDocument.body
+				target.isConnected &&
+				(Predicate.isNull(target.ownerDocument.activeElement) ||
+					target.ownerDocument.activeElement === target.ownerDocument.body)
 			) {
 				focusStop(target)
 			}
 		})
+		limit.addEventListener(
+			'abort',
+			() => {
+				enabled.disconnect()
+			},
+			{once: true}
+		)
+		target.ownerDocument.addEventListener(
+			'focusin',
+			() => {
+				enabled.disconnect()
+			},
+			{once: true, signal: limit}
+		)
 		enabled.observe(target, {attributeFilter: ['disabled']})
 		return
 	}

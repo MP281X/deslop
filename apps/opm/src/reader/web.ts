@@ -8,6 +8,7 @@ import {
 	Number,
 	Option,
 	Predicate,
+	Record,
 	Schema,
 	String,
 	Stream,
@@ -30,6 +31,9 @@ import {SECTIONS, loadingChapter, sectionPath, unloaded} from '#library/screen.t
 import {imaged, readerSized, Message} from '#navigation/screen.ts'
 import {spreadFrame, LOADING_PAGE, PAGE_WORDS} from '#reader/screen.ts'
 import {scanPath, scanBounds} from '#reader/shared.ts'
+
+// The scrubber's arrows as turns: it runs right to left as the pages do, so ← and ↑ go on and → and ↓ go back.
+const SCRUB_STEPS: Readonly<Record<string, number>> = {ArrowDown: -1, ArrowLeft: 1, ArrowRight: -1, ArrowUp: 1}
 
 export type ImageEvent = typeof ImageEvent.Type
 export const ImageEvent = Schema.Literals(['load', 'error'])
@@ -153,7 +157,8 @@ const ReaderChrome = Mount.makeStream(
 
 // Only keys and taps request smooth scrolling. Catching up with a settled swipe never moves the strip.
 function navigation(node: HTMLElement, slot: Element, options: {readonly place: boolean}) {
-	const parent = node.parentElement
+	// The keys reach the whole reader: its page and the scrubber at its foot.
+	const parent = node.closest<HTMLElement>('[data-reader]')
 	if (Predicate.isNull(parent)) return Stream.empty
 	// Pages read right to left, so a step of 1, to the left, is the next slot and -1, to the right, the one before.
 	// Scroll animation can outlast several key presses or taps. Advance the last requested
@@ -175,8 +180,19 @@ function navigation(node: HTMLElement, slot: Element, options: {readonly place: 
 	}
 	// ← turns to the next page and → back, as the pages read; Space turns to the next and Shift+Space back, as a book reader's does.
 	function keydown(event: KeyboardEvent) {
-		// The scrubber keeps its own keys.
-		if (event.altKey || event.metaKey || event.ctrlKey || event.target instanceof HTMLInputElement) return
+		if (event.altKey || event.metaKey || event.ctrlKey) return
+		// The scrubber's arrows turn as the page's do, a spread at a time, so a step never lands inside the spread shown and snaps back; its other keys stay its own.
+		if (event.target instanceof HTMLInputElement) {
+			pipe(
+				SCRUB_STEPS,
+				Record.get(event.key),
+				Option.map(step => {
+					event.preventDefault()
+					turn(step)
+				})
+			)
+			return
+		}
 		if (event.key === ' ') {
 			event.preventDefault()
 			turn(event.shiftKey ? -1 : 1)

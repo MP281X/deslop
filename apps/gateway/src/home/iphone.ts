@@ -1,6 +1,6 @@
 import {Array, Option, String} from 'effect'
 
-import {noneFor} from '@deslop/components/format'
+import {RESULTS, noneFor} from '@deslop/components/format'
 import {list, section, verdictRow} from '@deslop/components/native/pane'
 import {sectionsOf} from '@deslop/components/native/split'
 import type {ColumnOptions} from '@deslop/components/native/split'
@@ -15,7 +15,6 @@ import {
 	NO_PEOPLE,
 	NO_SESSIONS,
 	PEOPLE_GROUPS,
-	RESULTS,
 	SECTION_SYMBOLS,
 	SECTION_TITLES,
 	paneNotice,

@@ -495,9 +495,6 @@ export function headLines(input: LookInput) {
 	} satisfies Record<GatewaySection, string>
 }
 
-// The list's title while the bar holds a query.
-export const RESULTS = 'Results'
-
 export type Found = Option.Option.Value<ReturnType<typeof foundOf>>
 
 // What the bar's search looks through, as its label and the iPhone's prompt say.

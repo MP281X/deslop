@@ -65,7 +65,7 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 							Effect.matchCause(
 								Effect.gen(function* () {
 									if (Option.isNone(registry.get(reads.owner))) {
-										return yield* FlightsError.make({message: 'Sign in to delete a train.'})
+										return yield* FlightsError.make({message: 'Sign in to delete a leg.'})
 									}
 									yield* reads.remove(input.id)
 								}),

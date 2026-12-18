@@ -343,6 +343,14 @@ export function noMatchOf(plural: string) {
 	return `No matching ${plural}`
 }
 
+// What a list is titled while the search holds a query, in every app.
+export const RESULTS = 'Results'
+
+// A list's title: its own name, or Results while the search holds a query.
+export function listTitle(name: string, query: string) {
+	return String.isNonEmpty(String.trim(query)) ? RESULTS : name
+}
+
 // A search that found nothing for the words searched for: "No logs for “timeout”".
 export function noneFor(plural: string, query: string) {
 	return `No ${plural} for “${String.trim(query)}”`

@@ -318,9 +318,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 						return true
 					}),
 					sql.withTransaction,
-					Effect.mapError(cause =>
-						FlightsError.make({cause: Option.some(cause), message: 'The train was not deleted.'})
-					)
+					Effect.mapError(cause => FlightsError.make({cause: Option.some(cause), message: 'The leg was not deleted.'}))
 				)
 			}),
 			// A status check owns only the live fields. Save it onto the current ticket unless the flight or report changed.

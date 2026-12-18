@@ -1,6 +1,7 @@
 import {Function, Option, Predicate} from 'effect'
 
 import {failureAlert} from '@deslop/components/components'
+import {listTitle} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
@@ -41,7 +42,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 						lead: Mark(h, {symbol: sectionOf(SECTIONS, screen.section).symbol}),
 						read: chaptersRead(screen),
 						subtitle: screen.headLine,
-						title: sectionOf(SECTIONS, screen.section).label
+						title: listTitle(sectionOf(SECTIONS, screen.section).label, screen.query)
 					},
 					// Each section returns to where it was last left; Back from the reader keeps the section, so its place.
 					listKey: screen.section,

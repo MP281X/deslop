@@ -1,6 +1,6 @@
 import {Array, DateTime, Duration, Function, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
-import {countFormat, countOf, noneOf, spanOf} from '@deslop/components/format'
+import {countFormat, countOf, listTitle, noneOf, spanOf} from '@deslop/components/format'
 import {sectionOf, sections} from '@deslop/components/sections'
 import type {Section, SectionLine} from '@deslop/components/sections'
 import type {State} from '@deslop/components/tokens'
@@ -39,7 +39,7 @@ export const TRIPS_WORDS = {
 	chooseTicket: 'Choose a ticket',
 	noTrips: {cause: 'Share a booking email, PDF or Wallet pass to Trips.', title: noneOf('trips')},
 	reconnect: 'Reconnect to load this ticket.',
-	search: 'Search trains'
+	search: 'Search legs'
 } as const
 
 // The trips the section menu shows: upcoming or past.
@@ -54,7 +54,7 @@ export const SECTIONS = sections([
 
 // What the list is titled: its section, or `Results` while a search, which spans both sections, narrows it.
 export function listTitleOf(section: TripsTab, query: string) {
-	return String.isNonEmpty(String.trim(query)) ? 'Results' : sectionOf(SECTIONS, section).label
+	return listTitle(sectionOf(SECTIONS, section).label, query)
 }
 
 // What the search narrows the trips to: each travel day, kept whole, with a train whose stations or number hold the text, in the order given; every day while the search is empty.
