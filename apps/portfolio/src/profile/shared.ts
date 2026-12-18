@@ -1,5 +1,6 @@
-import {Array, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Predicate, Schema, pipe} from 'effect'
 
+import {SymbolName} from '@deslop/components/model'
 import {sections} from '@deslop/components/sections'
 
 const CV_PATH = '/cv'
@@ -24,17 +25,17 @@ const CONTACTS = {
 const SKILLS = [
 	{
 		area: 'Frontend',
-		icon: 'monitor',
-		items: 'TypeScript, React, TanStack (Router, Query, Form, Table), Vite+ (Vite, Vitest, Oxlint)'
+		items: 'TypeScript, React, TanStack (Router, Query, Form, Table), Vite+ (Vite, Vitest, Oxlint)',
+		symbol: 'display'
 	},
-	{area: 'Backend & Data', icon: 'hardDrives', items: 'Effect, Node.js, Bun, PostgreSQL, Drizzle, OpenAPI, SSE'},
-	{area: 'AI', icon: 'sparkle', items: 'AI agents, MCP servers, Claude Code, Codex, OpenCode'},
+	{area: 'Backend & Data', items: 'Effect, Node.js, Bun, PostgreSQL, Drizzle, OpenAPI, SSE', symbol: 'server.rack'},
+	{area: 'AI', items: 'AI agents, MCP servers, Claude Code, Codex, OpenCode', symbol: 'sparkles'},
 	{
 		area: 'Cloud & DevOps',
-		icon: 'stack',
-		items: 'Docker, AWS, CI/CD (GitHub Actions, GitLab CI), OpenTelemetry, Git, Linux'
+		items: 'Docker, AWS, CI/CD (GitHub Actions, GitLab CI), OpenTelemetry, Git, Linux',
+		symbol: 'square.stack.3d.up'
 	}
-] as const
+] as const satisfies readonly {readonly area: string; readonly items: string; readonly symbol: SymbolName}[]
 
 const PROJECTS = [
 	{
@@ -121,8 +122,9 @@ const LANGUAGES = [
 	{language: 'Spanish', level: 'Basic'}
 ]
 
+// The profile's head, then each section under its heading; the visit's reading time counts each by this name.
 export type SectionName = typeof SectionName.Type
-export const SectionName = Schema.Literals(['profile', 'experience', 'projects', 'skills', 'education', 'contact'])
+export const SectionName = Schema.Literals(['profile', 'experience', 'projects', 'skills', 'education', 'languages'])
 
 // A job's role, note and place, as every view names them under its company.
 const JOBS = Array.map(EXPERIENCE, job => ({
@@ -132,23 +134,32 @@ const JOBS = Array.map(EXPERIENCE, job => ({
 
 const name = `${PROFILE.firstName} ${PROFILE.lastName}`
 
+// Each section's heading, the same words on the web, the iPhone and the MCP view.
+export const SECTION_TITLES = {
+	education: 'Education',
+	experience: 'Experience',
+	languages: 'Languages',
+	projects: 'Projects',
+	skills: 'Skills'
+} as const satisfies Record<Exclude<SectionName, 'profile'>, string>
+
+// A contact's mark: a shared symbol, or GitHub's own mark where the web draws it.
+export type ReachMark = typeof ReachMark.Type
+export const ReachMark = Schema.Union([SymbolName, Schema.Literal('github')])
+
+// One way to reach the person: what it is called, where it goes and its mark.
+export type Reach = {readonly href: string; readonly label: string; readonly symbol: ReachMark; readonly value: string}
+
 // Portfolio's one section on the iPhone, declared once.
 export const SECTIONS = sections([{id: 'cv', key: 'c', label: 'CV', symbol: 'doc.text'}] as const)
 
 export const ProfileScreen = {
-	contactRows: [
-		{...CONTACTS.email, icon: 'envelope'},
-		{...CONTACTS.pec, icon: 'sealCheck'},
-		{...CONTACTS.phone, icon: 'phone'},
-		{...CONTACTS.github, icon: 'github'},
-		{href: CV_PATH, icon: 'fileText', label: 'CV', value: `${PROFILE.portfolio}${CV_PATH}`}
-	],
 	contacts: CONTACTS,
+	// The CV as the web's head offers it, after the ways to reach the person; the iPhone prints it from its bar instead.
+	cv: {href: CV_PATH, label: 'CV', symbol: 'doc.text', value: `${PROFILE.portfolio}${CV_PATH}`} satisfies Reach,
 	cvPath: CV_PATH,
 	education: EDUCATION,
 	experience: JOBS,
-	// The two letters the iPhone's profile row draws in its circle.
-	initials: `${String.slice(PROFILE.firstName, 0, 1)}${String.slice(PROFILE.lastName, 0, 1)}`,
 	languageSummary: pipe(
 		LANGUAGES,
 		Array.map(entry => `${entry.language} (${entry.level})`),
@@ -158,12 +169,14 @@ export const ProfileScreen = {
 	name,
 	profile: PROFILE,
 	projects: PROJECTS,
-	// The ways to reach the person in one tap, under the name on every surface.
-	quickContacts: [
-		{...CONTACTS.email, icon: 'envelope'},
-		{...CONTACTS.phone, icon: 'phone', label: 'Call'},
-		{...CONTACTS.github, icon: 'github'}
-	],
+	// The ways to reach the person in one tap, once each, under the name on every surface.
+	reach: [
+		{...CONTACTS.email, symbol: 'envelope'},
+		{...CONTACTS.phone, label: 'Call', symbol: 'phone'},
+		{...CONTACTS.github, symbol: 'github'}
+	] satisfies readonly Reach[],
 	skills: SKILLS,
+	// A project's source, in the same words on every surface.
+	sourceLabel: 'Source on GitHub',
 	summary: 'Building AI agents and web apps end to end with Effect and React.'
 } as const

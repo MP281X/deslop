@@ -24,8 +24,8 @@
 	"main": "src/iphone/main.ts",
 	"imports": {
 		"#app": "./src/app.ts",
-		"#cursors/*": "./src/cursors/*",
 		"#cv/*": "./src/cv/*",
+		"#looking/*": "./src/looking/*",
 		"#presence/*": "./src/presence/*",
 		"#profile/*": "./src/profile/*"
 	},

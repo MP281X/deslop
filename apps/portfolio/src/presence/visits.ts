@@ -35,6 +35,11 @@ export type Visits = {readonly hours: Record<string, HourTally>; readonly visits
 
 export const NO_VISITS: Visits = {hours: {}, visits: {}}
 
+// A print is the visit's strongest signal, so it counts however short the visit and is never held back by the report pace.
+function printedIn(report: Option.Option<VisitReport>) {
+	return Option.exists(report, Struct.get('printed'))
+}
+
 // Each change takes the visits last, so the room passes it to MutableRef.update as it is.
 export const VisitLog = {
 	enter: (id: VisitorId, now: DateTime.Utc, person: {readonly quiet: boolean}) => (visits: Visits) =>
@@ -63,7 +68,7 @@ export const VisitLog = {
 					Struct.assign(visits, {visits: Record.set(visits.visits, id, Struct.assign(visit, {human: true}))})
 			})
 		),
-	// The last tab closed: a visit that never counted is forgotten, a counted one waits for its summary.
+	// The last tab closed: a visit that never counted nor printed is forgotten, the others wait for their summary.
 	leave: (id: VisitorId) => (visits: Visits) =>
 		Struct.assign(visits, {
 			visits: pipe(
@@ -72,24 +77,30 @@ export const VisitLog = {
 				Option.match({
 					onNone: () => visits.visits,
 					onSome: visit =>
-						Option.isSome(visit.slot)
+						Option.isSome(visit.slot) || printedIn(visit.report)
 							? Record.set(visits.visits, id, Struct.assign(visit, {left: true}))
 							: Record.remove(visits.visits, id)
 				})
 			)
 		}),
-	// A tab's report, taken at most every five seconds per visit; reading counts as a person being there.
+	// A tab's report, taken at most every five seconds per visit unless it is the first print; reading or printing counts as a person being there.
 	report(visits: Visits, id: VisitorId, report: VisitReport, now: DateTime.Utc, socket: {readonly verified: boolean}) {
 		return pipe(
 			Record.get(visits.visits, id),
-			Option.filter(visit => !visit.left && !Option.exists(visit.reportDue, DateTime.isGreaterThan(now))),
+			Option.filter(
+				visit =>
+					!visit.left &&
+					((report.printed && !printedIn(visit.report)) || !Option.exists(visit.reportDue, DateTime.isGreaterThan(now)))
+			),
 			Option.map(visit =>
 				Struct.assign(visits, {
 					visits: Record.set(
 						visits.visits,
 						id,
 						Struct.assign(visit, {
-							human: visit.human || (socket.verified && Number.sumAll(Record.values(report.sections)) > 0),
+							human:
+								visit.human ||
+								(socket.verified && (report.printed || Number.sumAll(Record.values(report.sections)) > 0)),
 							report: Option.some(VisitReport.merge(visit.report, report)),
 							reportDue: Option.some(DateTime.addDuration(now, VISIT.reportEvery))
 						})
@@ -98,7 +109,7 @@ export const VisitLog = {
 			)
 		)
 	},
-	// Counts each visit that stayed twenty seconds into its hour, stamps the ones that left, and drops what is past keeping.
+	// Counts each visit that stayed twenty seconds or printed into its hour, stamps the ones that left, and drops what is past keeping.
 	settle: (now: DateTime.Utc) => (visits: Visits) => {
 		const hour = Math.floor(DateTime.toEpochMillis(now) / Duration.toMillis(HOUR))
 		const [tally, counted] = pipe(
@@ -108,8 +119,9 @@ export const VisitLog = {
 					Option.isNone(visit.slot) &&
 					!visit.quiet &&
 					visit.human &&
-					!visit.left &&
-					pipe(visit.joinedAt, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(VISIT.counted))
+					(printedIn(visit.report) ||
+						(!visit.left &&
+							pipe(visit.joinedAt, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(VISIT.counted))))
 			),
 			Array.mapAccum(Record.get(visits.hours, `${hour}`), (before, visit) => {
 				const site = pipe(

@@ -3,7 +3,7 @@ import {Array, Predicate, Record, String, pipe} from 'effect'
 import type {Plugin} from 'vite-plus'
 
 import {CvScreen, cvBody, escaped, link} from '#cv/screen.ts'
-import {ProfileScreen} from '#profile/shared.ts'
+import {ProfileScreen, SECTION_TITLES} from '#profile/shared.ts'
 
 const description = `${ProfileScreen.profile.title}. ${ProfileScreen.summary}`
 const cvDescription = `${CvScreen.title}: ${CvScreen.profile.title}. ${CvScreen.summary}`
@@ -70,17 +70,25 @@ export const profilePlugins = [
 						`<h1>${escaped(ProfileScreen.name)}</h1>`,
 						`<p>${escaped(description)}</p>`,
 						`<p>${escaped(ProfileScreen.profile.location)}</p>`,
-						'<h2>Experience</h2><ul>',
+						`<h2>${SECTION_TITLES.experience}</h2><ul>`,
 						...Array.map(
 							ProfileScreen.experience,
 							job => `<li>${escaped(`${job.role}, ${job.company} (${job.period})`)}</li>`
 						),
-						'</ul><h2>Projects</h2><ul>',
+						`</ul><h2>${SECTION_TITLES.projects}</h2><ul>`,
 						...Array.map(
 							ProfileScreen.projects,
 							project => `<li>${link({href: project.href, value: project.name})}: ${escaped(project.description)}</li>`
 						),
-						'</ul><h2>Contact</h2><ul>',
+						`</ul><h2>${SECTION_TITLES.skills}</h2><ul>`,
+						...Array.map(ProfileScreen.skills, skill => `<li>${escaped(`${skill.area}: ${skill.items}`)}</li>`),
+						`</ul><h2>${SECTION_TITLES.education}</h2><ul>`,
+						...Array.map(
+							ProfileScreen.education,
+							study => `<li>${escaped(`${study.title}, ${Array.join(study.details, ', ')} (${study.period})`)}</li>`
+						),
+						`</ul><h2>${SECTION_TITLES.languages}</h2><p>${escaped(ProfileScreen.languageSummary)}</p>`,
+						'<h2>Contact</h2><ul>',
 						...Array.map(
 							Record.values(ProfileScreen.contacts),
 							contact => `<li>${escaped(contact.label)}: ${link(contact)}</li>`

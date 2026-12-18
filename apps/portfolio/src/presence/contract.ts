@@ -2,7 +2,7 @@ import {Array, Number, Option, Record, String, Schema, Struct, pipe} from 'effec
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
-import {RpcPublic} from '@deslop/runtime/shared/auth'
+import {AuthError, RpcAdmin, RpcMember, RpcPublic} from '@deslop/runtime/shared/auth'
 
 import {SectionName} from '#profile/shared.ts'
 
@@ -15,8 +15,7 @@ export class PresenceError extends Schema.TaggedError<PresenceError, {readonly b
 export type VisitorId = typeof VisitorId.Type
 export const VisitorId = pipe(Schema.NonEmptyString.check(Schema.isMaxLength(32)), Schema.brand('PortfolioVisitorId'))
 
-// A visitor's cursor and trail stay in the same palette; the server bots hold two of its colours. Nothing is blue.
-export const BOT_COLORS = ['#879a39', '#ce5d97'] as const
+// A visitor's cursor keeps one colour of the palette. Nothing is blue.
 export const PREFERRED = ['#da702c', '#d0a215', '#3aa99f', '#8b7ec8'] as const
 export const ROOM_SIZE = 128
 
@@ -43,7 +42,11 @@ export const extraColors = pipe(
 	Array.take(ROOM_SIZE - PREFERRED.length)
 )
 export type Color = typeof Color.Type
-export const Color = Schema.Literals([...PREFERRED, ...BOT_COLORS, ...Array.map(extraColors, Struct.get('hex'))])
+export const Color = Schema.Literals([...PREFERRED, ...Array.map(extraColors, Struct.get('hex'))])
+
+// The page a tab shows: the public profile, where cursors are drawn, or the printable CV, which joins without one.
+export type Page = typeof Page.Type
+export const Page = Schema.Literals(['profile', 'cv'])
 
 // Anyone can send a cursor, and every page draws and resends it: positions stay on the viewport and labels stay short.
 export class Visitor extends Schema.Class<Visitor, {readonly brand: unique symbol}>('portfolio/Visitor')({
@@ -51,6 +54,9 @@ export class Visitor extends Schema.Class<Visitor, {readonly brand: unique symbo
 	github: Schema.Boolean,
 	id: VisitorId,
 	name: Schema.NonEmptyString.check(Schema.isMaxLength(39)),
+	// Whether one of the visitor's tabs shows the CV, and whether one shows the profile, where their cursor is drawn.
+	onCv: Schema.Boolean,
+	onProfile: Schema.Boolean,
 	x: Schema.Finite.check(Schema.isBetween({maximum: 1, minimum: 0})),
 	y: Schema.Finite.check(Schema.isBetween({maximum: 1, minimum: 0}))
 }) {
@@ -67,9 +73,8 @@ export class Visitor extends Schema.Class<Visitor, {readonly brand: unique symbo
 export type Visitors = typeof Visitors.Type
 export const Visitors = Schema.Array(Visitor)
 
-// The room's cursors and the wandering server marks; only the visitors are tabs, and `own` is the joining tab's cursor.
+// The room's visitors, the owner never among them, and `own`, the joining tab's cursor.
 export class Scene extends Schema.Class<Scene, {readonly brand: unique symbol}>('portfolio/Scene')({
-	bots: Visitors,
 	own: VisitorId,
 	visitors: Visitors
 }) {}
@@ -87,7 +92,8 @@ export class MoveVisitor extends Schema.Class<MoveVisitor, {readonly brand: uniq
 
 export class JoinVisitor extends Schema.Class<JoinVisitor, {readonly brand: unique symbol}>('portfolio/JoinVisitor')({
 	at: Schema.OptionFromOptionalKey(MoveVisitor),
-	color: Color
+	color: Color,
+	page: Page
 }) {}
 
 // The site a visitor came from, by name only: the page reduces the referrer to one of these before it leaves the browser.
@@ -103,12 +109,16 @@ export const ReferrerSite = Schema.Literals([
 	'another site'
 ])
 
-// What a visit says of itself while it lasts, and nothing more: where it came from, a phone or a computer, seconds read per section, and whether it printed. Held in memory for the visit only.
+// What a visit reads: a section of the profile, or the printable CV as a whole.
+export type ReadPart = typeof ReadPart.Type
+export const ReadPart = Schema.Literals([...SectionName.literals, 'cv'])
+
+// What a visit says of itself while it lasts, and nothing more: where it came from, a phone or a computer, seconds read per section or on the CV, and whether it printed. Held in memory for the visit only.
 export class VisitReport extends Schema.Class<VisitReport, {readonly brand: unique symbol}>('portfolio/VisitReport')({
 	device: Schema.Literals(['phone', 'computer']),
 	printed: Schema.Boolean,
 	referrer: Schema.OptionFromOptionalKey(ReferrerSite),
-	sections: Schema.Record(SectionName, Schema.Finite.check(Schema.isBetween({maximum: 86_400, minimum: 0})))
+	sections: Schema.Record(ReadPart, Schema.Finite.check(Schema.isBetween({maximum: 86_400, minimum: 0})))
 }) {
 	// Tabs of one visit add up: the longest read of each section, and whichever printed.
 	static merge(previous: Option.Option<VisitReport>, next: VisitReport) {
@@ -125,9 +135,24 @@ export class VisitReport extends Schema.Class<VisitReport, {readonly brand: uniq
 	}
 }
 
-// The socket owns its cursor. Only the server names it.
+// Someone looking now, as the owner's iPhone lists them: their public name and the pages they have open. No position, no report.
+export class Looker extends Schema.Class<Looker, {readonly brand: unique symbol}>('portfolio/Looker')(
+	Struct.pick(Visitor.fields, ['github', 'id', 'name', 'onCv', 'onProfile'])
+) {}
+
+// Everyone looking now, the owner never among them. Live only: nothing of it is stored.
+export class Looking extends Schema.Class<Looking, {readonly brand: unique symbol}>('portfolio/Looking')({
+	visitors: Schema.Array(Looker)
+}) {}
+
+// The socket owns its cursor. Only the server names it. Only the owner, Gateway's admin, watches who is looking.
 export const PresenceRpcs = RpcGroup.make(
-	Rpc.make('presence.join', {error: PresenceError, payload: JoinVisitor, stream: true, success: Scene}),
-	Rpc.make('presence.move', {error: PresenceError, payload: MoveVisitor}),
-	Rpc.make('presence.report', {error: PresenceError, payload: VisitReport})
-).middleware(RpcPublic)
+	Rpc.make('presence.join', {error: PresenceError, payload: JoinVisitor, stream: true, success: Scene}).middleware(
+		RpcPublic
+	),
+	Rpc.make('presence.move', {error: PresenceError, payload: MoveVisitor}).middleware(RpcPublic),
+	Rpc.make('presence.report', {error: PresenceError, payload: VisitReport}).middleware(RpcPublic),
+	Rpc.make('presence.watch', {error: AuthError, stream: true, success: Looking})
+		.middleware(RpcAdmin)
+		.middleware(RpcMember)
+)
