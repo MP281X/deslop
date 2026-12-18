@@ -128,7 +128,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			)
 		}
 		const sampler = yield* machineSampler(fs, report)
-		const appStorage = yield* storageSampler(inventory, report)
+		const appStorage = yield* storageSampler(inventory, fs)
 		const pending = yield* Ref.make<readonly Sample[]>(yield* asHistoryError(store.listBuckets(yield* DateTime.now)))
 		const writes = yield* Semaphore.make(1)
 		const machineChanges = yield* PubSub.unbounded<readonly Sample[]>()

@@ -1,9 +1,11 @@
+import type {FileSystem} from 'effect'
 import {
 	Array,
 	Config,
 	DateTime,
 	Duration,
 	Effect,
+	Exit,
 	Function,
 	HashMap,
 	HashSet,
@@ -21,7 +23,6 @@ import {
 import {executeProcess} from '@deslop/runtime/server/process'
 
 import {AppStorage} from './contract.ts'
-import type {MetricSource} from './contract.ts'
 import {
 	CONTAINER_FORMAT,
 	DockerUsage,
@@ -55,7 +56,7 @@ type State = {
 	readonly services: HashMap.HashMap<AppId, ServiceReading>
 }
 
-type Sampler = {readonly home: string; readonly state: Ref.Ref<State>}
+type Sampler = {readonly fs: FileSystem.FileSystem; readonly home: string; readonly state: Ref.Ref<State>}
 
 // A walk of the disk yields to everything else: lowest CPU priority, idle I/O class. A directory it cannot open counts as nothing, which du reports with exit code 1 beside the totals it read.
 function du(paths: readonly string[]) {
@@ -108,9 +109,27 @@ const readTarget = Effect.fnUntraced(function* (
 			services: HashMap.set(current.services, target.id, reading)
 		}))
 	}
-	const [cost, text] = yield* Effect.timed(du(paths))
+	const [cost, walk] = yield* Effect.timed(Effect.exit(du(paths)))
 	yield* Effect.annotateCurrentSpan({cost: Duration.toMillis(cost), paths: paths.length})
-	const totals = duTotals(text)
+	// A failed walk keeps the last reading and waits as long as a finished one would, so a walk that times out is not retried every pass.
+	if (Exit.isFailure(walk)) {
+		const failed = {
+			at: now,
+			cost,
+			key,
+			used: pipe(
+				HashMap.get(previous, target.id),
+				Option.map(Struct.get('used')),
+				Option.getOrElse(Array.empty<AppStorage>)
+			)
+		}
+		yield* Ref.update(sampler.state, current => ({
+			...current,
+			services: HashMap.set(current.services, target.id, failed)
+		}))
+		return yield* walk
+	}
+	const totals = duTotals(walk.value)
 	const readings = Array.map(measuredBy(paths, targets), measured => ({
 		id: measured.id,
 		reading: {
@@ -142,9 +161,26 @@ const readServices = Effect.fnUntraced(function* (sampler: Sampler, items: reado
 		readUnits(scope, items, sampler.home)
 	)
 	const directories = Record.fromEntries(Array.flatMap(units, Record.toEntries))
+	// Only directories Deploy may open: du still totals one it is refused as a few kilobytes, which would read as a real size.
+	const readable = HashSet.fromIterable(
+		yield* Effect.filter(
+			Array.dedupe(Array.flatMap(items, item => servicePaths(item, sampler.home, directories))),
+			path =>
+				pipe(
+					sampler.fs.access(path, {readable: true}),
+					Effect.as(true),
+					Effect.catchTag('PlatformError', () => Effect.succeed(false))
+				),
+			{concurrency: 'unbounded'}
+		)
+	)
 	const targets = Array.map(
 		items,
-		item => ({id: itemOwner(item), paths: servicePaths(item, sampler.home, directories)}) satisfies StorageTarget
+		item =>
+			({
+				id: itemOwner(item),
+				paths: Array.filter(servicePaths(item, sampler.home, directories), path => HashSet.has(readable, path))
+			}) satisfies StorageTarget
 	)
 	const listed = HashSet.fromIterable(Array.map(targets, Struct.get('id')))
 	const kept = HashMap.filter((yield* Ref.get(sampler.state)).services, (_reading, id) => HashSet.has(listed, id))
@@ -157,10 +193,11 @@ const readServices = Effect.fnUntraced(function* (sampler: Sampler, items: reado
 			),
 		{concurrency: 1}
 	)
-	return [
-		...Array.map(unread, Struct.get('message')),
-		...(Array.isReadonlyArrayEmpty(failed) ? [] : [`The disk use of ${failed.length} services could not be read.`])
-	]
+	yield* Effect.forEach(unread, cause => Effect.logWarning('Service directories could not be read', cause), {
+		concurrency: 1,
+		discard: true
+	})
+	return failed.length
 })
 
 // Docker's disk for these containers: their layers and mounts, the images and volumes Docker counts, and the bind mounts they write. A container removed since the inventory read leaves the others' lines and exit code 1.
@@ -203,11 +240,11 @@ const readContainers = Effect.fnUntraced(function* (sampler: Sampler, items: rea
 // Every listed workload's disk space, read in the background a few times an hour: each service's directories, and Docker's images, layers and volumes for the containers. A read only ever takes the last reading.
 export const storageSampler = Effect.fn('StorageSampler.storageSampler')(function* (
 	inventory: Inventory['Service'],
-	report: (source: MetricSource, problem: Option.Option<string>) => Effect.Effect<void>
+	fs: FileSystem.FileSystem
 ) {
 	const home = Option.getOrElse(yield* Config.option(Config.String('HOME')), Function.constant('/'))
 	const state = yield* Ref.make<State>({docker: Option.none(), read: false, services: HashMap.empty()})
-	const sampler: Sampler = {home, state}
+	const sampler: Sampler = {fs, home, state}
 	return {
 		latest: Effect.map(Ref.get(state), current =>
 			pipe(
@@ -219,7 +256,7 @@ export const storageSampler = Effect.fn('StorageSampler.storageSampler')(functio
 				Option.liftPredicate(() => current.read)
 			)
 		),
-		// Each workload Deploy shows, as its pages list them; a source that fails keeps its last readings and says why.
+		// Each workload Deploy shows, as its pages list them; a source that fails keeps its last readings and logs why, outside the history's notice, which no disk reading appears beside.
 		refresh: Effect.withSpan(
 			Effect.gen(function* () {
 				yield* inventory.ensureFresh
@@ -228,7 +265,7 @@ export const storageSampler = Effect.fn('StorageSampler.storageSampler')(functio
 					Array.map(Struct.get('item')),
 					Array.dedupeWith((a, b) => a.id === b.id)
 				)
-				const [services, containers] = yield* Effect.all(
+				const [failed] = yield* Effect.all(
 					[
 						readServices(
 							sampler,
@@ -239,21 +276,13 @@ export const storageSampler = Effect.fn('StorageSampler.storageSampler')(functio
 							Array.filter(listed, item => item.kind === 'container')
 						).pipe(
 							Effect.mapError(failure("The containers' disk use could not be read.")),
-							Effect.tapError(cause => Effect.logWarning('Container disk use could not be read', cause)),
-							Effect.match({onFailure: cause => [cause.message], onSuccess: Array.empty<string>})
+							Effect.catch(error => Effect.logWarning('Container disk use could not be read', error))
 						)
 					],
 					{concurrency: 'unbounded'}
 				)
 				yield* Ref.update(sampler.state, current => ({...current, read: true}))
-				yield* report(
-					'appStorage',
-					pipe(
-						[...services, ...containers],
-						Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
-						Option.map(Array.join(' '))
-					)
-				)
+				yield* Effect.annotateCurrentSpan({failed})
 			}),
 			'Metrics.refreshAppStorage',
 			{root: true, sampled: false}

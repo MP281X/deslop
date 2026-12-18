@@ -224,7 +224,7 @@ export const MetricSeries = Schema.Array(Schema.OptionFromNullOr(Schema.Finite))
 
 export class AppUsage extends Schema.Class<AppUsage, {readonly brand: unique symbol}>('deploy/AppUsage')({
 	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
-	// The newest disk space it owns, absent for a workload without a known directory.
+	// The newest disk space it owns, absent for a workload without a directory Deploy may open.
 	diskMib: Schema.OptionFromOptionalKey(Schema.Int),
 	mib: Schema.Int,
 	name: Schema.String
@@ -314,4 +314,4 @@ export class ProcessHour extends Model.Class<ProcessHour>('ProcessHour')({
 
 // What the history reads or writes, each failing on its own.
 export type MetricSource = typeof MetricSource.Type
-export const MetricSource = Schema.Literals(['apps', 'appStorage', 'disks', 'sample', 'save'])
+export const MetricSource = Schema.Literals(['apps', 'disks', 'sample', 'save'])

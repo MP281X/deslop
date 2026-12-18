@@ -31,7 +31,7 @@ class PageInput extends InventoryQuery.extend<PageInput>('deploy/PageInput')({
 
 const listApps = Tool.make('list_apps', {
 	description:
-		'Inspect the apps, jobs and owned HTTPS exposures on the machine Deploy runs on, each app with the disk space it owns (diskMib, read every few minutes); app focuses on matching names and includes process trees with CPU and RAM totals for each subtree. Continue with nextCursor; processOffset pages a focused app’s tree, retaining ancestors of selected nodes.',
+		'Inspect the apps, jobs and owned HTTPS exposures on the machine Deploy runs on, each app with the disk space it owns (diskMib, read at least ten minutes apart and costly directories less often); app focuses on matching names and includes process trees with CPU and RAM totals for each subtree. Continue with nextCursor; processOffset pages a focused app’s tree, retaining ancestors of selected nodes.',
 	failure: DeployError,
 	parameters: PageInput,
 	success: AppList.mapFields(fields => ({
