@@ -59,7 +59,7 @@ const RUN = {
 
 const COLUMNS = [ROW.name, ROW.history, ROW.figure]
 
-// A route as every list and the list_operations view draw it: its app's mark, its name, its state word and why on the line under it, and its p95. On the page a press opens its telling run, the failing or slowest span already open. Its line stops at two lines, the whole of it on hover: a saved copy keeps no failure messages, so the cause lands after the first frame and must never push the rows under it down.
+// A route as every list and the list_operations view draw it: its app's mark, its name, its state word and figures on the line under it, why it fails on one line of its own, and its p95. On the page a press opens its telling run, the failing or slowest span already open.
 export function routeRow(
 	h: WebHost,
 	row: RouteFace,
@@ -70,14 +70,15 @@ export function routeRow(
 		readonly target?: Target<never>
 	} = {}
 ) {
-	return TableRow(h, {key: options.key ?? row.id, lines: 2, wrap: true}).children(
+	return TableRow(h, {key: options.key ?? row.id, wrap: true}).children(
 		Cell(h, ROW.name, {code: true, depth: options.depth ?? 0, name: true}).children(
 			Predicate.isNotUndefined(options.depth) && RowFoldGap(h),
 			appMark(h, row.app),
 			Predicate.isUndefined(options.target)
 				? Text(h, {text: row.name})
 				: RowTarget(h, options.target, {current: options.current, label: row.label}).children(Ends(h, row.name)),
-			Meta(h, row.line)
+			Meta(h, row.summary),
+			...Option.toArray(Option.map(row.cause, cause => Meta(h, cause, Option.none(), {line: true})))
 		),
 		Cell(h, ROW.history),
 		Cell(h, ROW.figure).children(Text(h, {text: row.figure, tone: row.tone === 'error' ? 'error' : undefined}))

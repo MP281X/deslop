@@ -2,7 +2,7 @@ import {Array, DateTime, Duration, Function, Number, Option, Order, String, Stru
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {countFormat, countOf, durationOf, rangeLabel} from '@deslop/components/format'
+import {READING, countFormat, countOf, durationOf, rangeLabel} from '@deslop/components/format'
 import {verdictOf} from '@deslop/components/verdict'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -81,13 +81,21 @@ export function routeFace(route: RouteFigures) {
 		Array.join(facts, ' · ')
 	)
 	const figure = durationOf(route.p95)
+	const failing = route.state !== 'healthy' && route.state !== 'slow'
 	return {
 		...line,
 		app: route.app,
 		appTitle: title,
+		// Why it fails, on a line of its own under the web's row while it fails, and READING until a read names it: a saved copy keeps no failure messages, so the line is held from the first frame and the rows under it never move when the cause lands.
+		cause: failing ? Option.some(Option.getOrElse(route.cause, () => READING)) : Option.none<string>(),
 		figure,
 		label: `${route.name}, ${line.line}, p95 ${figure}`,
 		name: route.name,
+		// The line without its cause, which the web's row gives a line of its own.
+		summary: lineOf(
+			route.state === 'healthy' ? Option.none() : Option.some(STATE_INFO[route.state].label),
+			Array.join(failing ? Array.take(facts, 2) : facts, ' · ')
+		).line,
 		tone: STATE_INFO[route.state].tone
 	}
 }

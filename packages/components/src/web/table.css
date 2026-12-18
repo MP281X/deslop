@@ -321,6 +321,14 @@ button.ui-fold::before {
 	line-clamp: var(--lines);
 }
 
+/* A quiet line of its own under a wrapping row's name, one line tall whatever it says. */
+.ui-tr[data-wrap] .ui-cell > .ui-meta[data-line] {
+	flex-basis: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 /* Rows under a group's name and count. */
 .ui-group {
 	display: flex;
