@@ -2,13 +2,14 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Effect, HashMap, Number, Option, Struct, pipe} from 'effect'
 
-import {AppMeasurement, AppSample, CgroupPath, Counters, Disk, Point, Sample} from './contract.ts'
+import {AppMeasurement, AppSample, AppStorage, CgroupPath, Counters, Disk, Point, Sample} from './contract.ts'
 import {alignedSamples, EMPTY_HISTORY, expired, historySamples, rollup, updateHistory} from './history.ts'
 import {appCgroup, appShares, cgroupUsage, counters, linuxDisks, sample} from './sampling.ts'
 
 import {AppId} from '#inventory/contract.ts'
 
 const POINT = {
+	appStorage: Option.none(),
 	apps: Option.none(),
 	appsCoverage: Duration.zero,
 	cpu: Option.none<number>(),
@@ -355,4 +356,24 @@ it('keeps CPU with unknown coverage as a single point and leaves its aggregate u
 		time: DateTime.makeUnsafe(2000)
 	})
 	assert.deepStrictEqual(appCpu(rollup(measured, [legacy])), Option.none())
+})
+
+function storagePoint(seconds: number, appStorage: Option.Option<readonly AppStorage[]>) {
+	return Point.make({...POINT, appStorage, time: DateTime.makeUnsafe(seconds * 1000)})
+}
+
+function minuteStorage(rows: readonly Sample[]) {
+	return pipe(
+		rows,
+		Array.findFirst(row => Duration.equals(row.step, Duration.minutes(1))),
+		Option.flatMap(Struct.get('appStorage'))
+	)
+}
+
+it('keeps the newest disk reading of a bucket, and an older one until a reading follows', () => {
+	const first = [AppStorage.make({id: APP, used: 1000})]
+	const second = [AppStorage.make({id: APP, used: 3000})]
+	const unread = rollup(storagePoint(2, Option.none()), rollup(storagePoint(1, Option.some(first)), []))
+	assert.deepStrictEqual(minuteStorage(unread), Option.some(first))
+	assert.deepStrictEqual(minuteStorage(rollup(storagePoint(3, Option.some(second)), unread)), Option.some(second))
 })

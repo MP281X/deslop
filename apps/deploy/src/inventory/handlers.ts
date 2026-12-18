@@ -1,4 +1,4 @@
-import {Array, Effect, Function, HashSet, Option, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Effect, Function, HashSet, Option, Record, Schema, Stream, Struct, Tuple, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -11,6 +11,7 @@ import {inventoryPage} from './page.ts'
 
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
+import type {AppStorage} from '#metrics/contract.ts'
 import {pageRead, viewServices} from '#metrics/handlers.ts'
 import {readScreen} from '#workspace/screen.ts'
 
@@ -30,7 +31,7 @@ class PageInput extends InventoryQuery.extend<PageInput>('deploy/PageInput')({
 
 const listApps = Tool.make('list_apps', {
 	description:
-		'Inspect the apps, jobs and owned HTTPS exposures on the machine Deploy runs on; app focuses on matching names and includes process trees with CPU and RAM totals for each subtree. Continue with nextCursor; processOffset pages a focused app’s tree, retaining ancestors of selected nodes.',
+		'Inspect the apps, jobs and owned HTTPS exposures on the machine Deploy runs on, each app with the disk space it owns (diskMib, read every few minutes); app focuses on matching names and includes process trees with CPU and RAM totals for each subtree. Continue with nextCursor; processOffset pages a focused app’s tree, retaining ancestors of selected nodes.',
 	failure: DeployError,
 	parameters: PageInput,
 	success: AppList.mapFields(fields => ({
@@ -57,7 +58,17 @@ export const inventoryToolHandlers = inventoryTools.toLayer(
 		return inventoryTools.of({
 			// One page of the list: the apps, jobs and exposures after the cursor, focused on the matching app when one is named.
 			list_apps: Effect.fnUntraced(function* (input) {
-				return inventoryPage(yield* services.machine.snapshot, input, {includeProcesses: false})
+				const [snapshot, storage] = yield* Effect.all([services.machine.snapshot, services.metrics.appStorage], {
+					concurrency: 'unbounded'
+				})
+				return inventoryPage(snapshot, input, {
+					includeProcesses: false,
+					storage: pipe(
+						storage,
+						Option.getOrElse(Array.empty<AppStorage>),
+						Record.fromIterableWith(app => Tuple.make(app.id, app.used))
+					)
+				})
 			}),
 			// The pages' own rows for what the model received: the machine's items it names and its last hour, read as the web reads them.
 			list_apps_view: Effect.fnUntraced(function* (input) {

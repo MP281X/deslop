@@ -269,6 +269,8 @@ export class ProcessSummary extends Schema.Class<ProcessSummary, {readonly brand
 }) {}
 
 export class ManagedApp extends Schema.Class<ManagedApp, {readonly brand: unique symbol}>('deploy/ManagedApp')({
+	// The disk space it owns at the newest reading, absent for a workload without a known directory or before the first reading.
+	diskMib: Schema.OptionFromOptionalKey(Schema.Int),
 	failure: Schema.OptionFromOptionalKey(Schema.String),
 	id: ItemId,
 	name: Schema.String,

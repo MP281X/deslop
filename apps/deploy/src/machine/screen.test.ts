@@ -34,6 +34,7 @@ function app(id: AppId, cpu: number, memory: number) {
 function sample(ago: number, cpu: number, apps: readonly AppSample[]) {
 	const time = DateTime.makeUnsafe(DateTime.toEpochMillis(now) - ago * 60_000)
 	return Sample.make({
+		appStorage: Option.none(),
 		apps: Option.some(apps),
 		appsCoverage: second,
 		cpu: Option.some(cpu),

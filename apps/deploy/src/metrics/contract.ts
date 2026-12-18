@@ -76,9 +76,17 @@ export class MachineSample extends Model.Class<MachineSample>('MachineSample')({
 	static readonly table = 'samples'
 }
 
+// The disk space one listed workload owns, in bytes: its data directories, or a container's image, writable layer and volumes, each shared one counted once and split between its users.
+export class AppStorage extends Schema.Class<AppStorage, {readonly brand: unique symbol}>('deploy/AppStorage')({
+	id: AppId,
+	used: Schema.Finite
+}) {}
+
 // The chart's machine point with its app rows joined back in.
 export class Sample extends Model.Class<Sample>('Sample')({
 	...MachineSample.fields,
+	// The newest disk reading of every listed workload that owns any, refreshed every few minutes; none before the first.
+	appStorage: AppStorage.pipe(Schema.Array, Model.JsonFromString, Model.FieldOption),
 	apps: AppSample.pipe(Schema.Array, Model.JsonFromString, Model.FieldOption)
 }) {}
 
@@ -216,6 +224,8 @@ export const MetricSeries = Schema.Array(Schema.OptionFromNullOr(Schema.Finite))
 
 export class AppUsage extends Schema.Class<AppUsage, {readonly brand: unique symbol}>('deploy/AppUsage')({
 	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
+	// The newest disk space it owns, absent for a workload without a known directory.
+	diskMib: Schema.OptionFromOptionalKey(Schema.Int),
 	mib: Schema.Int,
 	name: Schema.String
 }) {}
@@ -261,9 +271,19 @@ export class AppHistory extends Model.Class<AppHistory>('AppHistory')({
 	static readonly table = 'app_samples'
 }
 
+export class AppStorageHistory extends Model.Class<AppStorageHistory>('AppStorageHistory')({
+	app: AppId,
+	since: MachineSample.fields.since,
+	step: MachineSample.fields.step,
+	used: Schema.Finite
+}) {
+	static readonly table = 'app_storage'
+}
+
 // A measurement before it joins a series: its apps are readings that have no coverage of their own yet.
 export class Point extends Schema.Class<Point, {readonly brand: unique symbol}>('deploy/Point')({
-	...Struct.omit(Sample.fields, ['apps', 'since', 'step']),
+	...Struct.omit(Sample.fields, ['apps', 'appStorage', 'since', 'step']),
+	appStorage: Schema.Option(Schema.Array(AppStorage)),
 	apps: Schema.Option(Schema.Array(AppMeasurement))
 }) {}
 
@@ -294,4 +314,4 @@ export class ProcessHour extends Model.Class<ProcessHour>('ProcessHour')({
 
 // What the history reads or writes, each failing on its own.
 export type MetricSource = typeof MetricSource.Type
-export const MetricSource = Schema.Literals(['apps', 'disks', 'sample', 'save'])
+export const MetricSource = Schema.Literals(['apps', 'appStorage', 'disks', 'sample', 'save'])

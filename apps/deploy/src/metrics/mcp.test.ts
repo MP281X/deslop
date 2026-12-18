@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, Schema, Struct} from 'effect'
+import {Array, DateTime, Duration, Option, Schema, Struct, pipe} from 'effect'
 
-import {AppSample, Disk, HistoryRead, Sample} from './contract.ts'
+import {AppSample, AppStorage, Disk, HistoryRead, Sample} from './contract.ts'
 import {MetricSummary, ResourceHistoryInput, focusedResourceHistory} from './mcp.ts'
 
 import {AppId, ItemId, Snapshot, UnitId} from '#inventory/contract.ts'
@@ -90,6 +90,7 @@ function sampleAt(
 ) {
 	const time = DateTime.subtract(NOW, {minutes: minutesAgo})
 	return Sample.make({
+		appStorage: Option.none(),
 		apps: options.apps,
 		appsCoverage: Option.isSome(options.apps) ? MINUTE : Duration.zero,
 		cpu: options.cpu,
@@ -261,4 +262,48 @@ it('breaks apparent ties on unrounded readings before limiting the result', () =
 	const window = HistoryRead.make(Struct.assign(history, {samples: [close], slots: [Option.some(close)]}))
 	const input = Schema.decodeSync(ResourceHistoryInput)({limit: 1, minutes: 60, sort: 'cpu'})
 	assert.strictEqual(focusedResourceHistory({history: window, snapshot}, input).apps[0]?.name, 'gateway')
+})
+
+function diskReading(t3: number) {
+	return Option.some([
+		AppStorage.make({id: AppId.make('service:user:preview-stash-t3-1.service'), used: 300 * MIB}),
+		AppStorage.make({id: SCOPE, used: 4 * GIB}),
+		AppStorage.make({id: T3, used: t3})
+	])
+}
+
+it('ranks by the newest disk reading, including a workload that held no memory, with its disk series', () => {
+	const before = Sample.make(Struct.assign(earlier, {appStorage: diskReading(90 * GIB)}))
+	const after = Sample.make(Struct.assign(latest, {appStorage: diskReading(100 * GIB)}))
+	const read = HistoryRead.make(
+		Struct.assign(history, {samples: [before, after], slots: [Option.some(before), Option.some(after)]})
+	)
+	const ranked = focusedResourceHistory(
+		{history: read, snapshot},
+		Schema.decodeSync(ResourceHistoryInput)({limit: 4, sort: 'disk'})
+	)
+	assert.deepStrictEqual(Array.map(ranked.apps, Struct.get('name')), [
+		'T3 Code',
+		'scope',
+		'preview-stash-t3-1',
+		// Without a disk reading, memory breaks the tie.
+		'gateway'
+	])
+	assert.deepStrictEqual(Array.map(ranked.apps, Struct.get('diskMib')), [
+		Option.some(102_400),
+		Option.some(4096),
+		Option.some(300),
+		Option.none()
+	])
+	assert.strictEqual(ranked.apps[2]?.mib, 0)
+
+	const series = pipe(
+		focusedResourceHistory(
+			{history: read, snapshot},
+			Schema.decodeSync(ResourceHistoryInput)({app: 't3code', series: true})
+		).series,
+		Option.flatMap(Struct.get('apps')),
+		Option.getOrThrow
+	)
+	assert.deepStrictEqual(series[0]?.diskMib, [Option.some(92_160), Option.some(102_400)])
 })

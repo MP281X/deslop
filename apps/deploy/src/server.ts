@@ -84,7 +84,7 @@ runApp({
 			layerRpc({group: RpcContracts, handlers: Layer.mergeAll(inventoryHandlers, metricsHandlers, pushHandlers)}),
 			layerMcp({
 				instructions:
-					'Use list_apps for the machine’s inventory and read_resource_history for focused window CPU/RAM comparisons. create_exposure and remove_exposure manage owned HTTPS mappings.',
+					'Use list_apps for the machine’s inventory and read_resource_history for focused window CPU, RAM and disk comparisons. create_exposure and remove_exposure manage owned HTTPS mappings.',
 				registrations: McpServer.toolkit(toolkit).pipe(
 					Layer.provide(Layer.mergeAll(inventoryToolHandlers, metricsToolHandlers, exposuresToolHandlers)),
 					Layer.merge(appsResource),
