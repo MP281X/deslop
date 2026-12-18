@@ -41,6 +41,7 @@ import {
 	ranked,
 	sortChoices,
 	timeline,
+	toggleRoot,
 	usageReading
 } from '#home/screen.ts'
 import {AppId, ItemId, type InventoryItem, type InventoryWatch} from '#inventory/contract.ts'
@@ -129,8 +130,8 @@ export const Message = UiSchema.TaggedEnum({
 	...metricsMessages,
 	Account: {signedIn: Schema.OptionFromUndefinedOr(SignedIn)},
 	Back: {},
-	// An app on the home opens or closes its processes; `order` is the ranking the person saw as they pressed, and `holding` whether another app already holds it.
-	ExpandApp: {holding: Schema.Boolean, key: Schema.String, order: Schema.Array(ItemId)},
+	// An app on the home opens or closes its processes, with the ranking it leaves held.
+	ExpandApp: {held: Schema.Array(ItemId), key: Schema.String},
 	ImplicitDetailVisibility: {visible: Schema.Boolean},
 	OpenedUrl: {url: Schema.String},
 	PickUsage: {metric: TimelineMetric},
@@ -282,6 +283,28 @@ function machineLine(
 	)
 }
 
+// Whether an app of the home shows its processes.
+function homeOpen(expanded: readonly string[], apps: readonly {readonly item: InventoryItem}[]) {
+	return Array.isReadonlyArrayNonEmpty(
+		Array.intersection(
+			expanded,
+			Array.map(apps, app => itemOwner(app.item))
+		)
+	)
+}
+
+// The ranking a press on a home app leaves held: the one shown as the first opens, kept while another stays open, dropped with the last.
+export function heldAfter(
+	model: {readonly expanded: readonly string[]; readonly held: readonly ItemId[]},
+	apps: readonly {readonly id: ItemId; readonly item: InventoryItem}[],
+	key: string
+) {
+	if (!homeOpen(toggleRoot(model.expanded, key), apps)) return Array.empty<ItemId>()
+	return Array.isReadonlyArrayNonEmpty(model.held) && homeOpen(model.expanded, apps)
+		? model.held
+		: Array.map(apps, Struct.get('id'))
+}
+
 // The home's apps ranked by the metric chosen, the largest first; while one shows its processes the order holds still.
 function rankedUsage(
 	model: Model,
@@ -306,7 +329,7 @@ function rankedUsage(
 		),
 		{
 			// Held while an app of the home shows its processes, in the order it was pressed in.
-			held: Array.some(apps, app => Array.contains(model.expanded, itemOwner(app.item))),
+			held: Array.isReadonlyArrayNonEmpty(model.held) && homeOpen(model.expanded, apps),
 			id: entry => entry.app.id,
 			shown: model.held
 		}

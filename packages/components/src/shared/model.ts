@@ -262,7 +262,7 @@ export function chooseToolbar<M, Id>(
 		)
 }
 
-// Each edit of the tab bar's search as the screen's message, made from the text the field holds.
+// Each edit of the bottom search as the screen's message, made from the text the field holds.
 export function searchEdit<M>(message: (text: string) => NoInfer<M>) {
 	return (el: View.ContainerBuilder<M>, event: string) =>
 		el.on(event, payload =>

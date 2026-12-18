@@ -266,7 +266,6 @@ const Screen = Component.define({
 			view,
 			// The notes whose rows wait on a write.
 			waiting: waitingNotes(model),
-			// Whether the web's list is on screen, so `/` opens the search only there.
 			// Each ended write, for its haptic.
 			writes: model.writes
 		}

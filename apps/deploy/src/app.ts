@@ -1,4 +1,4 @@
-import {Array, Equal, Option, Predicate, Record, Schema, Stream, Tuple, pipe} from 'effect'
+import {Array, Equal, Option, Predicate, Record, Schema, Stream, Struct, Tuple, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -14,7 +14,17 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {listRoute, routeDepth, selectRoute} from './app-detail/screen.ts'
 import {DeployReads, DeployRoute, Page, appOf, isDetail} from './reads.ts'
-import {HOME, Model, Message, missingApp, pageOf, pageSearch, screenOf, selectHistory} from './workspace/screen.ts'
+import {
+	HOME,
+	Model,
+	Message,
+	heldAfter,
+	missingApp,
+	pageOf,
+	pageSearch,
+	screenOf,
+	selectHistory
+} from './workspace/screen.ts'
 
 import {type Metric, SortChoice, TimelineMetric, inventoryHistory, nextSort, sortBy, toggleRoot} from '#home/screen.ts'
 import {type AppId, ItemId} from '#inventory/contract.ts'
@@ -149,11 +159,7 @@ const Screen = Component.define({
 			expandApp: p.part((el, event: string, id: string) =>
 				el.on(
 					event,
-					Message.ExpandApp({
-						holding: Array.some(screen.usage, entry => Array.contains(model.expanded, itemOwner(entry.app.item))),
-						key: id,
-						order: Array.map(screen.usage, entry => entry.app.id)
-					})
+					Message.ExpandApp({held: heldAfter(model, Array.map(screen.usage, Struct.get('app')), id), key: id})
 				)
 			),
 			expanded: model.expanded,
@@ -199,11 +205,7 @@ const Screen = Component.define({
 				)
 			),
 		Context: ($, message) => $.evolve({context: message.result}),
-		ExpandApp: ($, message) =>
-			$.evolve({
-				expanded: toggleRoot($.model.expanded, message.key),
-				held: message.holding ? $.model.held : message.order
-			}),
+		ExpandApp: ($, message) => $.evolve({expanded: toggleRoot($.model.expanded, message.key), held: message.held}),
 		ImplicitDetailVisibility: ($, message) =>
 			$.evolve(selectHistory($.model, $.model.route, $.model.inventory, {implicitDetailVisible: message.visible})),
 		Inventory: ($, message) => {
@@ -275,7 +277,8 @@ const Screen = Component.define({
 		SortBy: ($, message) => $.evolve({sort: sortBy($.model.sort, message.choice)}),
 		Starts: ($, message) => $.evolve({starts: message.result}),
 		ToggleLook: $ => $.evolve({lookOpen: !$.model.lookOpen}),
-		ToggleRoot: ($, message) => $.evolve({expanded: toggleRoot($.model.expanded, message.key)}),
+		// Elsewhere, such as the Apps page, an app opens without holding the home's ranking.
+		ToggleRoot: ($, message) => $.evolve({expanded: toggleRoot($.model.expanded, message.key), held: []}),
 		Tracks: ($, message) => $.evolve({tracks: {...$.model.tracks, [message.id]: message.result}})
 	}
 })

@@ -334,7 +334,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
           sidebar
             .frame(width: 320)
             .padding(8)
-            // VoiceOver's scrub and a keyboard's Escape close it too.
+            // VoiceOver's scrub closes it too.
             .accessibilityAction(.escape) { sidebarShown = false }
         }
         .transition(.move(edge: .leading).combined(with: .opacity))
