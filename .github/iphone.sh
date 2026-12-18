@@ -61,7 +61,7 @@ native_cache_name() {
 # rather than the artifact, so five Macs fetching one cache at once each take seconds instead of minutes.
 fetch_artifact() {
   local url chunk part start pids=() failed=0
-  url=$(curl -sS --fail -o /dev/null -w '%{redirect_url}' -H "Authorization: Bearer $GH_TOKEN" \
+  url=$(curl -sS --fail --connect-timeout 20 --max-time 60 -o /dev/null -w '%{redirect_url}' -H "Authorization: Bearer $GH_TOKEN" \
     "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip") || return 1
   [[ $url == https://* ]] || return 1
   chunk=$((($2 + 7) / 8))
@@ -119,12 +119,30 @@ restore_native_cache() {
 
 # The dependency install runs while the native cache for $1 downloads and unpacks beside it.
 # A failed restore only costs the batch its cache.
+# The restore has its own deadline: past it, the restore and every download it started stop, and the batch compiles without the cache.
 install_and_restore() {
-  local restore
+  local restore started=$SECONDS
   restore_native_cache "$1" &
   restore=$!
   vp install
+  while kill -0 "$restore" 2>/dev/null && ((SECONDS - started < 480)); do sleep 2; done
+  if kill -0 "$restore" 2>/dev/null; then
+    stop_tree "$restore"
+    wait "$restore" 2>/dev/null || true
+    rm -rf "$RUNNER_TEMP/native-cache.staging" "$RUNNER_TEMP/native-cache.zip"*
+    mkdir -p "$RUNNER_TEMP/native-cache"
+    touch "$RUNNER_TEMP/native-cache.restored"
+    echo "::warning::The native cache took over 8 minutes to restore; compiling without it"
+    return 0
+  fi
   wait "$restore" || echo "::warning::The native cache was not restored; compiling without it"
+}
+
+# A process and everything it started, children first. macOS has no timeout or setsid.
+stop_tree() {
+  local child
+  for child in $(pgrep -P "$1"); do stop_tree "$child"; done
+  kill "$1" 2>/dev/null || true
 }
 
 # After a batch that ran to an end, even a failed one: compilations are stored by their inputs, and JSI slices only after a successful build.
