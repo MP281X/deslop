@@ -168,12 +168,28 @@ it.layer(oversized.layer)(test => {
 			const sent = oversized.payloads.pipe(MutableRef.get, Array.head, Option.getOrThrow)
 			assert.isAtMost(apnsSize(sent), 4096)
 			assert.deepStrictEqual(sent.aps, {
-				alert: {body: '1 page, out now', title: 'One Punch Man · Chapter 261'},
+				alert: {body: 'New English chapter · 1 page', title: 'Manga · Chapter 261'},
 				'interruption-level': 'active',
 				sound: 'default',
 				'thread-id': 'manga'
 			})
 			assert.deepStrictEqual(sent['body'], {number: 261, series: 'manga'})
+		})
+	)
+})
+
+const named = apple()
+
+it.layer(named.layer)(test => {
+	test.effect(
+		'names the release as the app does: its series and chapter, then its own name and pages',
+		Effect.fnUntraced(function* () {
+			const push = yield* Push
+			yield* push.register(device('a'))
+			yield* push.takeRecipients(ChapterIdentity.make(chapter(245, 'The Lantern Bridge')))
+			assert.isTrue(yield* push.announce(chapter(245, 'The Lantern Bridge')))
+			const sent = named.payloads.pipe(MutableRef.get, Array.head, Option.getOrThrow)
+			assert.deepStrictEqual(sent.aps['alert'], {body: 'The Lantern Bridge · 1 page', title: 'Manga · Chapter 245'})
 		})
 	)
 })

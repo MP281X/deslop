@@ -10,7 +10,12 @@ final class ChapterPagerProps: UIBaseViewProps {
   @Field var selection = ""
   @Field var renderer = 0
   @Field var placed = 0
+  // What the bar over the pages says: the chapter, where the reader stands in it, and where Back leads.
+  @Field var title = ""
+  @Field var line = ""
+  @Field var back = ""
   var onSettled = EventDispatcher()
+  var onBack = EventDispatcher()
 }
 
 private struct Leaf {
@@ -34,6 +39,9 @@ struct ChapterPagerView: ExpoSwiftUI.View {
   @GestureState private var drag: CGSize = .zero
   @State private var gesture: Placement?
   @State private var pending: [String] = []
+  // The bar over the pages shows for a moment as the chapter opens and on a tap in the middle of the page, then hides.
+  @State private var chrome = false
+  @State private var hiding: Task<Void, Never>?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(props: ChapterPagerProps) {
@@ -105,7 +113,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
           }
           if gesture == nil { place(proxy, force: true) }
         }
-        // A tap on either outer third turns the page within a thumb's reach: pages read right to left, so the left goes forward. The middle third does nothing.
+        // A tap on either outer third turns the page within a thumb's reach: pages read right to left, so the left goes forward. The middle third shows the chapter, its page and Back for a moment, or hides them.
         .onTapGesture(coordinateSpace: .local) { location in
           let width = frame.size.width
           guard width > 0, scale == 1, pinch == nil else { return }
@@ -113,6 +121,10 @@ struct ChapterPagerView: ExpoSwiftUI.View {
             turn(proxy, by: 1)
           } else if location.x >= width * 2 / 3 {
             turn(proxy, by: -1)
+          } else if chrome {
+            hideChrome()
+          } else {
+            showChrome()
           }
         }
         .scrollIndicators(.hidden)
@@ -123,7 +135,10 @@ struct ChapterPagerView: ExpoSwiftUI.View {
         .contentMargins(.all, 0, for: .scrollContent)
         .frame(width: size.width, height: size.height)
         .clipped()
-        .onAppear { place(proxy, force: true) }
+        .onAppear {
+          place(proxy, force: true)
+          showChrome()
+        }
         .id(frame.size)
         .id(activation)
         // The system can suspend a slot while it is measuring or decoding.
@@ -176,7 +191,60 @@ struct ChapterPagerView: ExpoSwiftUI.View {
         }
       }
     }
+    .overlay(alignment: .top) {
+      if chrome {
+        bar.transition(.opacity)
+      }
+    }
+    .accessibilityAction(named: "Show chapter and page") { showChrome() }
   }
+
+  // Back, the chapter and where the reader stands in it, on the system's glass over the top of the pages.
+  private var bar: some View {
+    HStack(spacing: 12) {
+      Button {
+        props.onBack([:])
+      } label: {
+        Label(props.back, systemImage: "chevron.backward")
+          .labelStyle(.iconOnly)
+      }
+      .buttonStyle(.glass)
+      .buttonBorderShape(.circle)
+      .tint(.primary)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(props.title)
+          .font(.headline)
+        Text(props.line)
+          .font(.subheadline)
+          .monospacedDigit()
+          .foregroundStyle(.secondary)
+      }
+      .accessibilityElement(children: .combine)
+      Spacer(minLength: 0)
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 8)
+    .background {
+      Color.clear.glassEffect(.regular, in: .rect(cornerRadius: 24))
+    }
+    .padding(.horizontal, 12)
+  }
+
+  private func showChrome() {
+    hiding?.cancel()
+    withAnimation(reduceMotion ? nil : .snappy) { chrome = true }
+    hiding = Task { @MainActor in
+      try? await Task.sleep(for: .seconds(2))
+      guard !Task.isCancelled else { return }
+      withAnimation(reduceMotion ? nil : .snappy) { chrome = false }
+    }
+  }
+
+  private func hideChrome() {
+    hiding?.cancel()
+    withAnimation(reduceMotion ? nil : .snappy) { chrome = false }
+  }
+
 
   // Pinch around the fingers and keep the page inside the current slot.
   private func translation(in size: CGSize, scale: CGFloat, anchor: UnitPoint, drag: CGSize) -> CGSize {

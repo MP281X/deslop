@@ -16,6 +16,7 @@ import {
 
 import {Component, Mount} from 'effect/ui'
 
+import {sectionOf} from '@deslop/components/sections'
 import {Empty, Spinner} from '@deslop/components/web/feedback'
 import {WatchLayout, watch} from '@deslop/components/web/layout'
 import type {WebHost} from '@deslop/components/web/page'
@@ -24,7 +25,7 @@ import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Strip, Turn} from '@d
 import type {OpmScreen} from '#app'
 
 import {pageAspect, pageImage} from '#downloads/screen.ts'
-import {OpmRoute, loadingChapter, unloaded} from '#library/screen.ts'
+import {SECTIONS, loadingChapter, sectionPath, unloaded} from '#library/screen.ts'
 import {imaged, readerSized, Message} from '#navigation/screen.ts'
 import {spreadFrame, LOADING_PAGE, PAGE_WORDS} from '#reader/screen.ts'
 import {scanPath, scanBounds} from '#reader/shared.ts'
@@ -106,6 +107,43 @@ const PageShape = Mount.makeStream('Opm/PageShape', {args: {src: Schema.String}}
 	)
 )
 
+// Which third of the page a tap or click landed in, none on a control or while the page is zoomed: the outer thirds turn the page, the middle one shows the chapter, its page and Back.
+function thirdOf(node: HTMLElement, event: MouseEvent) {
+	if ((window.visualViewport?.scale ?? 1) > 1) return undefined
+	if (event.target instanceof Element && Predicate.isNotNull(event.target.closest('a, button'))) return undefined
+	const frame = node.getBoundingClientRect()
+	if (frame.width <= 0) return undefined
+	const at = (event.clientX - frame.left) / frame.width
+	if (at <= 1 / 3) return 'left' as const
+	return at >= 2 / 3 ? ('right' as const) : ('middle' as const)
+}
+
+// The chapter, its page and Back over the pages: shown for two seconds, or hidden at once by a tap while they show.
+function chrome(reader: Element, options: {readonly tapped: boolean}) {
+	if (options.tapped && reader.hasAttribute('data-chrome')) {
+		return Effect.sync(() => reader.removeAttribute('data-chrome'))
+	}
+	return pipe(
+		Effect.sync(() => reader.setAttribute('data-chrome', '')),
+		Effect.andThen(Effect.sleep('2 seconds')),
+		Effect.andThen(Effect.sync(() => reader.removeAttribute('data-chrome')))
+	)
+}
+
+// On the reader: the chapter, its page and Back show over the pages as the chapter opens and on a tap in the middle of the page; a newer reveal restarts the two seconds.
+const ReaderChrome = Mount.makeStream('Opm/ReaderChrome', {}, (node: unknown) => {
+	if (!(node instanceof HTMLElement)) return Stream.empty
+	const taps = Stream.filter(
+		Stream.fromEventListener<MouseEvent>(node, 'click'),
+		event => thirdOf(node, event) === 'middle'
+	)
+	return pipe(
+		Stream.concat(Stream.make(false), Stream.as(taps, true)),
+		Stream.switchMap(tapped => Stream.fromEffect(chrome(node, {tapped}))),
+		Stream.drain
+	)
+})
+
 // Only keys and taps request smooth scrolling. Catching up with a settled swipe never moves the strip.
 function navigation(node: HTMLElement, slot: Element, options: {readonly place: boolean}) {
 	const parent = node.parentElement
@@ -134,15 +172,11 @@ function navigation(node: HTMLElement, slot: Element, options: {readonly place: 
 		event.preventDefault()
 		turn(event.key === 'ArrowLeft' ? 1 : -1)
 	}
-	// A tap or click on the page's outer thirds turns it, within a thumb's reach on a folded phone; the middle third and any control keep theirs.
+	// A tap or click on the page's outer thirds turns it, within a thumb's reach on a folded phone; the middle third is the chrome's, and any control keeps its own.
 	function click(event: MouseEvent) {
-		if ((window.visualViewport?.scale ?? 1) > 1) return
-		if (event.target instanceof Element && Predicate.isNotNull(event.target.closest('a, button'))) return
-		const frame = node.getBoundingClientRect()
-		if (frame.width <= 0) return
-		const at = (event.clientX - frame.left) / frame.width
-		if (at > 1 / 3 && at < 2 / 3) return
-		turn(at <= 1 / 3 ? 1 : -1)
+		const third = thirdOf(node, event)
+		if (third === 'left') turn(1)
+		if (third === 'right') turn(-1)
 	}
 	return watch<never>(() => {
 		parent.addEventListener('keydown', keydown)
@@ -295,19 +329,15 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 		)
 }
 
-// The reader fills the screen with the chapter's pages; Back stays in the corner, the chapter and where you are in it show over the pages on hover.
+// The reader fills the screen with the chapter's pages; Back stays in the corner, the chapter and where you are in it show over the pages for a moment as it opens, on a tap in the middle of the page, and on hover.
 export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	// One page, 3 of 20, or a spread, 3–4 of 20.
-	const pages = Predicate.isUndefined(screen.reading)
-		? ''
-		: Array.join(Array.dedupe([`${screen.reading.page}`, `${screen.reading.last}`]), '–')
-	const place = Predicate.isUndefined(screen.reading) ? '' : `${pages} of ${screen.reading.count}`
 	const line =
-		screen.saveProblem ?? pipe([screen.notice ?? '', place], Array.filter(String.isNonEmpty), Array.join(' · '))
+		screen.saveProblem ?? pipe([screen.notice ?? '', screen.place], Array.filter(String.isNonEmpty), Array.join(' · '))
 	return Reader(h, {
+		// Back to the section the chapter was opened from.
 		back: {
-			href: OpmRoute.print(OpmRoute.Library({params: {}, search: {}})),
-			label: 'Chapters',
+			href: sectionPath(screen.section),
+			label: sectionOf(SECTIONS, screen.section).label,
 			press: screen.selection.back,
 			symbol: 'chevron.left'
 		},
@@ -317,5 +347,5 @@ export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNu
 		),
 		page: strip(h, screen, reader),
 		title: reader.title
-	})
+	}).onMount(ReaderChrome({}))
 }

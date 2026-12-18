@@ -9,6 +9,8 @@ import {isTestFile} from '#lib/test-api.ts'
 const WORDS: Readonly<Record<string, string>> = {
 	Alerts: 'Needs a look',
 	'All good': 'Everything ok',
+	'OPM Webcomic': 'Webcomic',
+	'One Punch Man': 'Manga',
 	Problems: 'Needs a look',
 	'Saved post': 'Note',
 	'Saved posts': 'Notes'

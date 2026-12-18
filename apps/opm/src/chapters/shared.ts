@@ -41,9 +41,9 @@ export const CHAPTER_STATES = {
 	unread: {label: 'Unread', state: 'inactive'}
 } as const satisfies Record<string, {readonly label: string; readonly state: State}>
 
-// How far into a chapter, counting pages from one: "Page 3 of 20".
-export function pageLine(page: number, pages: number) {
-	return `Page ${countFormat.format(page)} of ${countFormat.format(pages)}`
+// How far into a chapter, counting pages from one: "Page 3 of 20", or a spread's "Page 3–4 of 20".
+export function pageLine(page: number, pages: number, last: number = page) {
+	return `Page ${last > page ? `${countFormat.format(page)}–${countFormat.format(last)}` : countFormat.format(page)} of ${countFormat.format(pages)}`
 }
 
 // Whether the reader is wide enough to lay two pages side by side, like a book.

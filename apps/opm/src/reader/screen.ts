@@ -3,12 +3,22 @@ import {Predicate, Struct, Array, Equal, Function, HashMap, HashSet, Number, Opt
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {ChapterKey, ReadingChapter, Series} from '#chapters/contract.ts'
-import {ChapterIdentity, Manifest, ReadingIntent, keyOf} from '#chapters/contract.ts'
+import type {ChapterKey, ReadingChapter} from '#chapters/contract.ts'
+import {ChapterIdentity, Manifest, ReadingIntent, chapterTitle, keyOf} from '#chapters/contract.ts'
 import type {ChaptersModel} from '#chapters/screen.ts'
 import {ReadingState, emptyPositions, nextTargetOf, opened} from '#chapters/screen.ts'
-import {PlannedSave, PlaceState, basedTurn, bookOf, isPending, problemOf, turnPage, turnsOf} from '#chapters/shared.ts'
-import {libraryOf, libraryRows, listedSeries, resumeSeries, targetOf} from '#library/screen.ts'
+import {
+	PlannedSave,
+	PlaceState,
+	basedTurn,
+	bookOf,
+	isPending,
+	pageLine,
+	problemOf,
+	turnPage,
+	turnsOf
+} from '#chapters/shared.ts'
+import {libraryRows, sectionOf, sectionRows, targetOf} from '#library/screen.ts'
 
 type ReadingPages = readonly {chapter: ChapterKey; count: number; page: number; src: string}[]
 
@@ -330,29 +340,13 @@ function shelvesOf(model: ChaptersModel, now: DateTime.Utc) {
 	}
 }
 
-// The series shown before any tap: the one shown first while it is still listed, else the one holding the chapter to pick up. Finishing a chapter never moves the list under him.
-function implicitOf(shelves: ReturnType<typeof shelvesOf>, shown: Option.Option<Series>) {
-	return pipe(
-		shown,
-		Option.filter(series => Array.contains(listedSeries(shelves), series)),
-		Option.orElse(() => resumeSeries(shelves))
-	)
-}
-
-// What the next update keeps as the series shown before any tap, pinned once the chapters and his places are read; left as it was while a series is chosen.
-export function shownSeries(model: ChaptersModel, now: DateTime.Utc, shown: Option.Option<Series>) {
-	if (Option.isSome(libraryOf(model.route).search.series)) return shown
-	if (!AsyncResult.isSuccess(model.catalogue) || !AsyncResult.isSuccess(model.progress)) return shown
-	return implicitOf(shelvesOf(model, now), shown)
-}
-
-export function chaptersScreen(
-	model: ChaptersModel,
-	now: DateTime.Utc,
-	options: {readonly shown: Option.Option<Series>; readonly viewer: boolean}
-) {
+export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options: {readonly viewer: boolean}) {
 	const target = targetOf(model.route)
-	const waiting = !options.viewer || Option.isNone(AsyncResult.value(model.catalogue))
+	// The list waits for the reading places too: they decide what is pinned and what is new, so rows never regroup once drawn.
+	const waiting =
+		!options.viewer ||
+		Option.isNone(AsyncResult.value(model.catalogue)) ||
+		(Option.isNone(AsyncResult.value(model.progress)) && !AsyncResult.isFailure(model.progress))
 	const reading = options.viewer ? chapterView(model) : undefined
 	const current = pipe(
 		model.reader,
@@ -360,11 +354,8 @@ export function chaptersScreen(
 		Option.orElse(() => Option.map(Option.fromUndefinedOr(target), Struct.get('number')))
 	)
 	const shelves = shelvesOf(model, now)
-	// The series chosen, else the one the open Duo shows beside the list before any tap.
-	const series = Option.getOrElse(libraryOf(model.route).search.series, () =>
-		Option.getOrElse(implicitOf(shelves, options.shown), Function.constant<Series>('manga'))
-	)
-	const chapters = shelves[series]
+	const section = sectionOf(model.route)
+	const chapters = sectionRows(shelves, section)
 	const turn = reading?.turn ?? -1
 	// The chapter after the last one in the strip, while its pages have not come into it.
 	const edge = Option.getOrUndefined(
@@ -387,6 +378,15 @@ export function chaptersScreen(
 	return {
 		chapters: {empty: Array.isReadonlyArrayEmpty(chapters), rows: chapters},
 		edge,
+		// Where the reader stands, as the list says it: Page 3 of 20, or a spread's Page 3–4 of 20; empty at the next chapter's edge.
+		place:
+			Predicate.isUndefined(visible) || atEdge
+				? ''
+				: pageLine(
+						Number.increment(Number.min(visible.page, through?.page ?? visible.page)),
+						visible.count,
+						Number.increment(Number.max(visible.page, through?.page ?? visible.page))
+					),
 		reader: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(target), chapter => ({
 				id: ChapterIdentity.format(chapter),
@@ -394,30 +394,22 @@ export function chaptersScreen(
 				ready: turn >= 0,
 				// The place the pager rests on: the turn's first page, or the next chapter's.
 				selection: atEdge ? edge.key : `${reading?.turns[turn]?.[0] ?? 0}`,
-				title: `Chapter ${Option.getOrElse(current, Function.constant(chapter.number))}`,
+				title: chapterTitle(Option.getOrElse(current, Function.constant(chapter.number))),
 				waiting:
 					turn < 0 &&
 					(!options.viewer ||
 						(!AsyncResult.isFailure(model.manifest) && Option.exists(model.reader, reader => !reader.expired)))
 			}))
 		),
-		reading:
-			Predicate.isUndefined(visible) || atEdge
-				? undefined
-				: {
-						count: visible.count,
-						last: Number.increment(Number.max(visible.page, through?.page ?? visible.page)),
-						page: Number.increment(Number.min(visible.page, through?.page ?? visible.page))
-					},
 		saveProblem: pipe(
 			current,
-			Option.flatMap(number => HashMap.get(model.places, keyOf({number, series: target?.series ?? series}))),
+			Option.flatMap(number => HashMap.get(model.places, keyOf({number, series: target?.series ?? 'manga'}))),
 			Option.filter(place => !PlaceState.isAnyOf(['Stale'])(place.state) || place.readerVisit === model.readerVisit),
 			Option.flatMap(problemOf),
 			Option.getOrUndefined
 		),
-		series,
-		// Every series' chapters, for the home's counts of what is new.
+		section,
+		// Every series' chapters, for the sections' counts of what is new.
 		shelves,
 		// Each turn of the strip is a slot of the pager; only the turns near the one shown hold their pages.
 		turns: Array.map(reading?.turns ?? [], (indexes, at) => ({

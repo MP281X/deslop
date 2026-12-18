@@ -117,7 +117,7 @@ function pageOf(model: ChaptersModel) {
 }
 
 function moved(model: ChaptersModel, direction: number) {
-	const screen = chaptersScreen(model, DateTime.makeUnsafe(0), {shown: Option.none(), viewer: true})
+	const screen = chaptersScreen(model, DateTime.makeUnsafe(0), {viewer: true})
 	const keys = [...Array.map(screen.turns, Struct.get('key')), ...Array.fromNullishOr(screen.edge?.key)]
 
 	const target =
@@ -299,6 +299,20 @@ it('keeps the artwork on catalogue failure and discards it on denial', () => {
 	assert.isUndefined(pageOf(refused))
 })
 
+function waitingOf(model: ChaptersModel) {
+	return chaptersScreen(model, DateTime.makeUnsafe(0), {viewer: true}).waiting
+}
+
+it('holds the list until the reading places are in, as they decide what is pinned and what is new', () => {
+	const first = manga(253, ['253/1'])
+	const listed = catalogued(open(first), AsyncResult.success([entry(first)]))
+	assert.isTrue(waitingOf(listed))
+	assert.isFalse(waitingOf({...listed, progress: progressAt(Option.none(), 1)}))
+	assert.isFalse(
+		waitingOf({...listed, progress: AsyncResult.failure(Cause.fail(ChaptersError.make({message: 'Unavailable'})))})
+	)
+})
+
 it('keeps the saved place until visible art loads, and disregards a late load after turning away', () => {
 	const movedToFailure = imageOf(
 		moved(imageOf(open(manga(253, ['253/1', '253/2', '253/3'])), {aspect: 0.7, index: 0, src: '253/1'}), 1),
@@ -314,7 +328,7 @@ it('keeps the saved place until visible art loads, and disregards a late load af
 })
 
 function firstPage(model: ChaptersModel) {
-	return chaptersScreen(model, DateTime.makeUnsafe(0), {shown: Option.none(), viewer: true}).turns[0]?.pages[0]
+	return chaptersScreen(model, DateTime.makeUnsafe(0), {viewer: true}).turns[0]?.pages[0]
 }
 
 it('marks a page drawn once its art loads and undrawn again when it fails', () => {
@@ -335,7 +349,7 @@ it('borrows the loaded half’s shape but waits for both pages before saving a c
 		),
 		{aspect: 0.62, index: 2, src: '253/3'}
 	)
-	const screen = chaptersScreen(one, DateTime.makeUnsafe(0), {shown: Option.none(), viewer: true})
+	const screen = chaptersScreen(one, DateTime.makeUnsafe(0), {viewer: true})
 	const pages = screen.turns[1]?.pages ?? []
 	assert.deepStrictEqual(
 		Array.map(pages, page => [page.side, page.aspect, page.drawn]),
@@ -386,7 +400,7 @@ it('opens at the newer saved place when a delayed manifest was sampled before th
 	)
 	assert.strictEqual(
 		pipe(
-			chaptersScreen(opened, DateTime.makeUnsafe(0), {shown: Option.none(), viewer: true}).turns,
+			chaptersScreen(opened, DateTime.makeUnsafe(0), {viewer: true}).turns,
 			Array.flatMap(Struct.get('pages')),
 			Array.findFirst(Struct.get('visible')),
 			Option.map(Struct.get('src')),
@@ -403,8 +417,7 @@ it('bases the next turn on remote progress without rebasing a turn waiting for i
 	const ready = {aspect: 0.7, index: 1, src: '253/2'}
 	assert.deepStrictEqual(visibleSaves(imageOf({...turning, progress}, ready)).updates, [turnSave(0, 1)])
 	assert.strictEqual(
-		chaptersScreen({...model, progress}, DateTime.makeUnsafe(0), {shown: Option.none(), viewer: true}).turns[0]
-			?.pages[0]?.src,
+		chaptersScreen({...model, progress}, DateTime.makeUnsafe(0), {viewer: true}).turns[0]?.pages[0]?.src,
 		'253/1'
 	)
 	assert.deepStrictEqual(visibleSaves(imageOf(moved({...model, progress}, 1), ready)).updates, [turnSave(2, 1)])
@@ -432,12 +445,10 @@ it('shows a rejected turn only in the reader visit that sent it', () => {
 	const now = DateTime.makeUnsafe(0)
 	const other = ReadingChapter.make(Struct.assign(chapter, {series: 'webcomic' as const}))
 	const selected = catalogued({...model, places}, AsyncResult.success([entry(chapter), entry(other)]))
-	const screen = chaptersScreen(selected, now, {shown: Option.some('webcomic'), viewer: true})
-	assert.strictEqual(screen.series, 'webcomic')
+	const screen = chaptersScreen(selected, now, {viewer: true})
+	assert.strictEqual(screen.section, 'chapters')
 	assert.strictEqual(screen.saveProblem, problem)
-	assert.isUndefined(
-		chaptersScreen({...model, places, readerVisit: 1}, now, {shown: Option.none(), viewer: true}).saveProblem
-	)
+	assert.isUndefined(chaptersScreen({...model, places, readerVisit: 1}, now, {viewer: true}).saveProblem)
 })
 
 it('uses a committed Unread for fresh turns without jumping the open reader', () => {

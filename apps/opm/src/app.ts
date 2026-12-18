@@ -11,7 +11,6 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {RepairChapter, saveProgress} from '#reads'
 import type {Save} from '#reads'
 
-import type {Series} from '#chapters/contract.ts'
 import {keyOf} from '#chapters/contract.ts'
 import {
 	ReadingState,
@@ -25,7 +24,8 @@ import {
 } from '#chapters/screen.ts'
 import {bookOf} from '#chapters/shared.ts'
 import {DecodedPage, nativeFile, newRenderer} from '#downloads/screen.ts'
-import {OpmRoute, coverOf, libraryOf, seriesOf, targetOf} from '#library/screen.ts'
+import {OpmRoute, coverOf, libraryOf, sectionOf, targetOf} from '#library/screen.ts'
+import type {SectionId} from '#library/screen.ts'
 import {Model, Message, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
 import {denied} from '#offline/screen.ts'
 import {
@@ -36,7 +36,6 @@ import {
 	reshaped,
 	rested,
 	settleTurn,
-	shownSeries,
 	visibleSaves
 } from '#reader/screen.ts'
 
@@ -55,19 +54,26 @@ function routeDepth(route: OpmRoute) {
 const navigation = workspaceNavigation(
 	OpmRoute,
 	routeDepth,
-	(previous, target) => Option.contains(routeDepth(previous), 0) && seriesOf(previous) === seriesOf(target)
+	(previous, target) => Option.contains(routeDepth(previous), 0) && sectionOf(previous) === sectionOf(target)
 )
 
-// Back closes the chapter onto its series' list, where the chapter shown before stays shown.
+// Back closes the chapter onto the section it was opened from, where the chapter shown before stays shown.
 function closeChapter($: Step) {
 	return $.run(goBack($.model, HOME, {chapter: Option.none()}))
 }
 
-function chooseSeries($: Step, id: Series) {
+function chooseSection($: Step, id: SectionId) {
 	const route = libraryOf($.model.route)
-	if (Option.contains(route.search.series, id)) return $.model
+	if (sectionOf(route) === id && Option.isNone(route.search.chapter)) return $.model
 	return $.run(
-		Command.asNoop(Router.patchSearch(OpmRoute, route, {chapter: Option.none(), series: Option.some(id)}, SCROLL))
+		Command.asNoop(
+			Router.patchSearch(
+				OpmRoute,
+				route,
+				{chapter: Option.none(), section: id === 'chapters' ? Option.none() : Option.some(id), series: Option.none()},
+				SCROLL
+			)
+		)
 	)
 }
 
@@ -116,10 +122,7 @@ const Screen = Component.define({
 		},
 		Back: closeChapter,
 		Catalogue: ($, next) => {
-			const model = catalogued(
-				{...$.model, implicitSeries: shownSeries($.model, $.props.now, $.model.implicitSeries)},
-				next.catalogue
-			)
+			const model = catalogued($.model, next.catalogue)
 			const step = $.set(denied(next.catalogue) ? newRenderer(model) : model)
 			// Chapters that arrive in a list already drawn slide in, on the web, as the browser does a layout change.
 			if (
@@ -134,7 +137,7 @@ const Screen = Component.define({
 		},
 		Chosen: ($, next) => {
 			if (next.id === 'back') return closeChapter($)
-			return chooseSeries($, next.id)
+			return chooseSection($, next.id)
 		},
 		CoverFailed: ($, next) => {
 			// Only the cover the row shows now is repaired; a late error from a replaced source is not.
@@ -218,12 +221,7 @@ const Screen = Component.define({
 			return $.evolve({failed: HashSet.remove($.model.failed, next.src)})
 		},
 		Progress: ($, next) => {
-			const model = {
-				...$.model,
-				implicitSeries: shownSeries($.model, $.props.now, $.model.implicitSeries),
-				places: next.places,
-				progress: next.progress
-			}
+			const model = {...$.model, places: next.places, progress: next.progress}
 			if (denied(next.progress)) return $.set(newRenderer(forgetChapters(model)))
 			return $.set(model)
 		},

@@ -10,7 +10,7 @@ import type {BackOptions} from './shell.ts'
 import type {SymbolName} from '#src/shared/model.ts'
 import type {Tone} from '#src/shared/tokens.ts'
 
-// The reader: whole pages on the canvas without bars. Back always floats in the corner; the title and where the reader stands show on hover or focus, and an alert always shows.
+// The reader: whole pages on the canvas without bars. Back always floats in the corner; the title and where the reader stands show on hover or focus, while the reader carries `data-chrome`, as for a moment after a chapter opens or the middle of the page is tapped, and an alert always shows.
 export function Reader<M>(
 	h: Html.H<M>,
 	options: {

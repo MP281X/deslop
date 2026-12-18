@@ -41,7 +41,7 @@ import {LATEST} from './mcp-app.ts'
 import {Chapters} from './server.ts'
 
 import {latestShelves} from '#library/screen.ts'
-import {shelvesTable} from '#library/web.ts'
+import {latestTable} from '#library/web.ts'
 
 export class MarkInput extends Schema.Class<MarkInput, {readonly brand: unique symbol}>('opm/MarkInput')({
 	number: ChapterNumber,
@@ -147,8 +147,28 @@ export const latestToolHandlers = latestTools.toLayer(
 		const latest = Effect.map(snapshot, read => latestOf(chapterRows(read.entries, read.positions)))
 		return latestTools.of({
 			latest_chapters: () => Effect.map(latest, series => ({series})),
-			latest_chapters_view: input =>
-				Effect.flatMap(DateTime.now, now => renderMcp(h => shelvesTable(h, latestShelves(input.result.series, now)))),
+			latest_chapters_view: Effect.fnUntraced(function* (input) {
+				const shelves = latestShelves(input.result.series, yield* DateTime.now)
+				// Each row's mark_chapter input, by its id: it flips the chapter, a read one to unread and any other to read.
+				const marks = yield* pipe(
+					shelves,
+					Array.flatMap(Struct.get('chapters')),
+					Effect.forEach(
+						chapter =>
+							pipe(
+								MarkInput.make({number: chapter.data.number, read: chapter.state !== 'read', series: chapter.series}),
+								Schema.encodeEffect(Schema.fromJsonString(MarkInput)),
+								Effect.mapBoth({
+									onFailure: cause =>
+										ChaptersError.make({cause: Option.some(cause), message: 'The chapters could not be drawn.'}),
+									onSuccess: json => Tuple.make(chapter.data.id, json)
+								})
+							),
+						{concurrency: 1}
+					)
+				)
+				return yield* renderMcp(h => latestTable(h, shelves, HashMap.fromIterable(marks)))
+			}),
 			// A mark is written once, against the version it read; a commit from another reader in between is reported, not overwritten.
 			mark_chapter: Effect.fnUntraced(function* (input) {
 				const read = yield* snapshot

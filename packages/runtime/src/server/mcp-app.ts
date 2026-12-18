@@ -12,7 +12,7 @@ import type {WebHost} from '@deslop/components/web/page'
 // The page's half of the host bridge, as `app`: the scheme, surface and height follow the host, and `app.call` reaches a sibling tool under whatever prefix the host lists it, such as `scope__`.
 const BRIDGE = `
 const app = (() => {
-  let next = 1, own, named, generation = 0
+  let next = 1, own, named, generation = 0, input = {}
   const pending = new Map()
   // The host may name the opening tool after initialize; a sibling call waits a moment for that name.
   const naming = new Promise(resolve => { named = resolve })
@@ -47,6 +47,7 @@ const app = (() => {
     }
     if (data.method === 'ui/notifications/tool-input') {
       generation++
+      input = data.params?.arguments ?? {}
       reset()
     }
     if (data.method === 'ui/notifications/tool-result') {
@@ -62,6 +63,8 @@ const app = (() => {
   return {
     started,
     textOf,
+    // The arguments the opening tool was called with, to ask it again.
+    get input() { return input },
     // A sibling of the tool that opened this page, by its own name; a failed result rejects with the tool's message.
     async call(name, args) {
       await started
@@ -166,7 +169,7 @@ export const stylesheet = Effect.gen(function* () {
 	)
 })
 
-// The page draws the tool's result as it arrives: its `<tool>_view` draws the page's own region on the server and it comes back as markup. The view only reads; a link inside it opens through the host.
+// The page draws the tool's result as it arrives: its `<tool>_view` draws the page's own region on the server and it comes back as markup. A link inside it opens through the host, and a tool button calls its tool and draws the fresh answer.
 const INLINE_RESULT = `
 function reset() {
   out.replaceChildren()
@@ -185,6 +188,21 @@ async function receive(result) {
     failed(error instanceof SyntaxError || error instanceof TypeError || !error?.message ? 'The tool returned an incomplete result.' : error.message)
   }
 }
+// A tool button calls its tool, then the view draws the opening tool's fresh answer in place; a failure says why and leaves the view as it was.
+out.addEventListener('click', async event => {
+  const button = event.target.closest('button[data-tool]')
+  if (!button) return
+  button.disabled = true
+  try {
+    await app.call(button.dataset.tool, JSON.parse(button.dataset.arguments ?? '{}'))
+    const fresh = await app.latest(app.call(TOOL, app.input))
+    out.innerHTML = await render(fresh)
+  } catch (error) {
+    failed(error?.message || 'The request failed.')
+  } finally {
+    button.disabled = false
+  }
+})
 out.addEventListener('click', event => {
   const link = event.target.closest('a[href]')
   if (!link || !/^https?:/.test(link.href)) return
