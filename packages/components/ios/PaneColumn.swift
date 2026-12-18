@@ -301,6 +301,8 @@ private final class TitleHold: ObservableObject {
   // restores its own place, so it is held by `settlePage` instead.
   private func pin() {
     pinning?.cancel()
+    // A title not yet showing keeps its release for when it shows.
+    guard shown else { return }
     let atTop = released
     released = false
     pinning = Task { @MainActor [weak self] in
@@ -330,21 +332,23 @@ private final class TitleHold: ObservableObject {
           }
         }
         let top = -list.adjustedContentInset.top
-        if pulled, list.contentOffset.y < top - 1 {
+        let collapsed = Self.bar(of: list).map { $0.frame.height < Self.collapsedBar } ?? false
+        if pulled, collapsed {
           // The bar grows into its large title while the pull lasts: hold it
           // until the title is in, or a moment at most, then back to the top.
-          if let bar = Self.bar(of: list), bar.frame.height < Self.collapsedBar {
-            if pulling < 12 {
-              pulling += 1
-              continue
-            }
-            // A folded detail landed under a bar that would not grow: the
-            // system's compact title names it rather than none.
-            if self.covers, !self.bare {
-              self.bare = true
-              self.objectWillChange.send()
-            }
+          if pulling < 12 {
+            pulling += 1
+            continue
           }
+          // A folded detail landed under a bar that would not grow, whether
+          // or not the list took the pull: the system's compact title names
+          // it rather than none.
+          if self.covers, !self.bare {
+            self.bare = true
+            self.objectWillChange.send()
+          }
+        }
+        if pulled, list.contentOffset.y < top - 1 {
           list.setContentOffset(CGPoint(x: list.contentOffset.x, y: top), animated: false)
         } else if list.contentOffset.y > top + 1, list.contentOffset.y < top + 120 {
           list.setContentOffset(CGPoint(x: list.contentOffset.x, y: top), animated: false)
