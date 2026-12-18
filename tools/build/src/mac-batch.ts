@@ -26,6 +26,7 @@ import {
 	ReleaseError,
 	appendTo,
 	capture,
+	liveReceipts,
 	receiptBlocker,
 	repositoryRoot,
 	testflightArtifact
@@ -35,7 +36,7 @@ import {
 const SOURCE_SCRIPTS =
 	'call=("$@"); set --; source "${DESLOP_ROOT:-.}/.github/iphone.sh"; source "${DESLOP_ROOT:-.}/.github/simulator.sh"'
 
-// One Mac works through every app a run needs: an app's failure, timeout or skip leaves the others to finish.
+// One Mac works through its share of the apps a run needs: an app's failure, timeout or skip leaves the others to finish.
 
 export type Outcome = typeof Outcome.Type
 export const Outcome = Schema.TaggedUnion({
@@ -210,6 +211,7 @@ export const testflight = Effect.gen(function* () {
 	const release = yield* Config.Int('RELEASE_NUMBER')
 	const commit = yield* Config.String('COMMIT')
 	const runnerTemp = yield* Config.String('RUNNER_TEMP')
+	const receipts = yield* liveReceipts(repository)
 	function archive(build: Build) {
 		return path.join(runnerTemp, `${build.app}.xcarchive`)
 	}
@@ -238,7 +240,7 @@ export const testflight = Effect.gen(function* () {
 			})
 		}),
 		finishers: 2,
-		recheck: build => receiptBlocker(repository, build, release)
+		recheck: build => Effect.flatMap(receipts, artifacts => receiptBlocker(repository, artifacts, build, release))
 	})
 	yield* report(outcomes, 'uploaded to TestFlight')
 })

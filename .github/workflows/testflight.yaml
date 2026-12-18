@@ -4,6 +4,7 @@ on:
   workflow_call:
     inputs:
       builds: {type: string, required: true}
+      shares: {type: string, required: true}
       commit: {type: string, required: true}
       minutes: {type: string, required: true}
     secrets:
@@ -24,12 +25,16 @@ env:
   RELEASE_NUMBER: ${{ github.run_number }}
 
 jobs:
+  # Each Mac archives its share of the apps, planned by tools/build/src/release-steps.ts within the account's macOS runners.
+  # One Mac's failure leaves the others to ship.
   testflight:
-    name: Upload
-    outputs:
-      receipts: ${{ steps.record.outputs.artifact-id || steps.retry.outputs.artifact-id }}
+    name: Upload ${{ join(matrix.builds.*.app, ', ') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.shares) }}
     runs-on: xcode-27
-    # Each app's archive and upload is bounded by tools/build/src/mac-batch.ts; this bounds the batch.
+    # Each app's archive and upload is bounded by tools/build/src/mac-batch.ts; this bounds the busiest Mac.
     timeout-minutes: ${{ fromJSON(inputs.minutes) }}
     steps:
       - uses: actions/checkout@v7
@@ -48,12 +53,12 @@ jobs:
         run: |
           source .github/iphone.sh
           restore_native_cache iphoneos
-      # Archives run one after another, sharing this checkout, install and CocoaPods downloads; each upload overlaps the next archive.
+      # This Mac's archives run one after another, sharing this checkout, install and CocoaPods downloads; each upload overlaps the next archive.
       # One app's failure leaves the others to ship.
       - name: Archive, sign and upload to TestFlight
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILDS: ${{ inputs.builds }}
+          BUILDS: ${{ toJSON(matrix.builds) }}
           COMMIT: ${{ inputs.commit }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -72,7 +77,7 @@ jobs:
         timeout-minutes: 3
         uses: actions/upload-artifact@v7
         with: &attempt
-          name: testflight-receipts-${{ github.run_attempt }}
+          name: testflight-receipts-${{ github.run_attempt }}-${{ strategy.job-index }}
           path: ${{ runner.temp }}/receipts
           retention-days: 1
           if-no-files-found: ignore
@@ -83,10 +88,10 @@ jobs:
         timeout-minutes: 3
         uses: actions/upload-artifact@v7
         with: *attempt
-      # Not after a cancellation, which can stop a compile mid-write.
+      # Only the first Mac keeps its store: it compiles the shared modules and the most apps. Not after a cancellation, which can stop a compile mid-write.
       - name: Pack the native cache
         id: cache
-        if: success() || failure()
+        if: strategy.job-index == 0 && (success() || failure())
         continue-on-error: true
         run: |
           source .github/iphone.sh
@@ -108,7 +113,7 @@ jobs:
   receipts:
     name: Receipt ${{ matrix.app }}
     needs: testflight
-    if: always() && needs.testflight.outputs.receipts != ''
+    if: always()
     strategy:
       fail-fast: false
       matrix:
@@ -116,10 +121,11 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
+      # Only this attempt's: a Mac without an accepted upload records none.
       - uses: actions/download-artifact@v7
         timeout-minutes: 3
         with:
-          artifact-ids: ${{ needs.testflight.outputs.receipts }}
+          pattern: testflight-receipts-${{ github.run_attempt }}-*
           merge-multiple: true
           path: ${{ runner.temp }}/receipts
       - name: Find this app's receipt

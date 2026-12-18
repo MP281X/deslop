@@ -3,9 +3,11 @@ import {
 	Config,
 	Console,
 	DateTime,
+	Duration,
 	Effect,
 	Exit,
 	FileSystem,
+	Function,
 	Match,
 	Number,
 	Option,
@@ -32,6 +34,9 @@ export class ReleaseError extends Schema.TaggedError<ReleaseError, {readonly bra
 
 // Receipts last 15 days and keep their runs; the job token's budget caps the deletions.
 const RUN_RETENTION_DAYS = 14
+
+// The standard macOS runners an account runs at once. A release takes as long as its busiest Mac.
+export const MAC_RUNNERS = 5
 
 export const repositoryRoot = Path.Path.useSync(path => path.resolve(import.meta.dirname, '../../..'))
 
@@ -282,7 +287,19 @@ export function testflightArtifact(app: string, fingerprint: string) {
 	return `${app}-testflight-${fingerprint}`
 }
 
-// Apps without Apple's upload receipt, which is named by the app's fingerprint: the TestFlight job's batch.
+// Round-robin, so no Mac archives more than one app beyond another.
+export function shareBuilds<B>(builds: readonly B[], runners: number) {
+	if (!Array.isReadonlyArrayNonEmpty(builds)) return Array.empty<B[]>()
+	const macs = Number.min(runners, builds.length)
+	return Array.makeBy(macs, mac => Array.filter(builds, (_, index) => index % macs === mac))
+}
+
+// One Mac's apps, as the TestFlight workflow's matrix reads them.
+export class Share extends Schema.Class<Share, {readonly brand: unique symbol}>('build/Share')({
+	builds: Schema.Array(Build)
+}) {}
+
+// Apps without Apple's upload receipt, which is named by the app's fingerprint, and each Mac's share of them.
 export const missingBuilds = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
@@ -309,21 +326,38 @@ export const missingBuilds = Effect.gen(function* () {
 			{concurrency: 1}
 		)
 	)
+	const shares = shareBuilds(missing, MAC_RUNNERS)
 	yield* appendTo(
 		'GITHUB_OUTPUT',
 		`builds=${yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Build)))(missing)}`
 	)
-	// Expressions cannot count: setup and the last upload, plus each archive's bound in mac-batch.ts.
-	yield* appendTo('GITHUB_OUTPUT', `minutes=${35 + 25 * missing.length}`)
+	yield* appendTo(
+		'GITHUB_OUTPUT',
+		`shares=${yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Share)))(Array.map(shares, builds => Share.make({builds})))}`
+	)
+	// Expressions cannot count: setup and the last upload, plus each archive's bound in mac-batch.ts, for the busiest Mac.
+	yield* appendTo(
+		'GITHUB_OUTPUT',
+		`minutes=${35 + 25 * pipe(Array.head(shares), Option.map(Array.length), Option.getOrElse(Function.constant(0)))}`
+	)
 })
 
-// The TestFlight job waits on its lock and works through apps in turn, so another run may have uploaded this build or a newer one meanwhile.
+// Every receipt in the repository, listed once per Mac: the TestFlight lock keeps other runs from uploading meanwhile.
+// A failed listing is read again for the next app.
+export function liveReceipts(repository: string) {
+	return Effect.cachedWithTTL(liveArtifacts(repository), exit =>
+		Exit.isSuccess(exit) ? Duration.infinity : Duration.zero
+	)
+}
+
+// The TestFlight workflow waits on its lock, so another run may have uploaded this build or a newer one meanwhile.
 export const receiptBlocker = Effect.fn('ReleaseSteps.receiptBlocker')(function* (
 	repository: string,
+	artifacts: readonly Artifact[],
 	build: Build,
 	release: number
 ) {
-	const receipts = Array.filter(yield* liveArtifacts(repository), receipt =>
+	const receipts = Array.filter(artifacts, receipt =>
 		String.startsWith(receipt.name, testflightArtifact(build.app, ''))
 	)
 	if (Array.some(receipts, receipt => receipt.name === build.artifact)) {

@@ -23,13 +23,18 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 import {TestClock} from 'effect/testing'
 
 import {
+	Artifact,
+	Build,
+	MAC_RUNNERS,
 	RegistryMetadata,
 	RegistryState,
 	ReleaseError,
 	publishTarball,
 	readRegistry,
 	missingPackage,
+	receiptBlocker,
 	registryState,
+	shareBuilds,
 	staleRuns
 } from './release-steps.ts'
 
@@ -179,3 +184,58 @@ it('deletes only completed runs without a live artifact, oldest first and within
 	assert.strictEqual(staleRuns(Array.range(1, 400), []).length, 300)
 	assert.deepStrictEqual(Array.head(staleRuns(Array.range(1, 400), [1])), Option.some(2))
 })
+
+it('shares a release round-robin across the Macs, so the busiest archives at most one app more than another', () => {
+	const apps = ['deploy', 'gateway', 'opm', 'portfolio', 'scope', 'stash', 'trips']
+	assert.deepStrictEqual(shareBuilds(apps, MAC_RUNNERS), [
+		['deploy', 'stash'],
+		['gateway', 'trips'],
+		['opm'],
+		['portfolio'],
+		['scope']
+	])
+	assert.deepStrictEqual(shareBuilds(['opm', 'stash'], MAC_RUNNERS), [['opm'], ['stash']])
+	assert.deepStrictEqual(shareBuilds([], MAC_RUNNERS), [])
+})
+
+const RECEIPTS = [
+	Artifact.make({expired: false, name: 'stash-testflight-aaa', workflow_run: Option.some({id: 7})}),
+	Artifact.make({expired: false, name: 'stash-testflight-bbb', workflow_run: Option.some({id: 8})}),
+	Artifact.make({expired: false, name: 'opm-testflight-ccc', workflow_run: Option.some({id: 9})})
+]
+
+// GitHub answers each run lookup with the next run number; release 10 is rechecking against the receipts above.
+const recheck = Effect.fnUntraced(function* (app: string, fingerprint: string, runNumbers: readonly number[]) {
+	const github = yield* scripted(
+		Array.map(runNumbers, number => ({code: 0, stderr: '', stdout: `{"run_number": ${number}}`}))
+	)
+	const reason = yield* Effect.provideService(
+		receiptBlocker('owner/repo', RECEIPTS, Build.make({app, artifact: `${app}-testflight-${fingerprint}`}), 10),
+		ChildProcessSpawner.ChildProcessSpawner,
+		github.spawner
+	)
+	return {calls: yield* Ref.get(github.calls), reason}
+})
+
+it.layer(Path.layer)(test =>
+	test.effect(
+		'skips an app whose build or a newer one is in TestFlight, asking GitHub only for the runs of older receipts',
+		Effect.fnUntraced(function* () {
+			const same = yield* recheck('stash', 'bbb', [])
+			assert.deepStrictEqual(same, {calls: [], reason: Option.some('already has this build in TestFlight')})
+
+			const newer = yield* recheck('stash', 'ddd', [6, 11])
+			assert.deepStrictEqual(newer.reason, Option.some('has a TestFlight receipt for 11'))
+			assert.deepStrictEqual(newer.calls, [
+				'gh api repos/owner/repo/actions/runs/7',
+				'gh api repos/owner/repo/actions/runs/8'
+			])
+
+			const needed = yield* recheck('opm', 'eee', [9])
+			assert.deepStrictEqual(needed.reason, Option.none())
+
+			const unseen = yield* recheck('trips', 'fff', [])
+			assert.deepStrictEqual(unseen, {calls: [], reason: Option.none()})
+		})
+	)
+)
