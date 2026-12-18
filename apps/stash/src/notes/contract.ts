@@ -407,9 +407,6 @@ export class Rule extends Schema.Class<Rule, {readonly brand: unique symbol}>('s
 	}
 }
 
-export type RuleChangeKind = typeof RuleChangeKind.Type
-export const RuleChangeKind = Schema.Literals(['added', 'changed', 'removed'])
-
 // Every revision of a tag's page stays.
 export class PageRevision extends Model.Class<PageRevision>('PageRevision')({
 	createdAt: Schema.DateTimeUtcFromMillis,

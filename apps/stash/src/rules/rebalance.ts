@@ -141,7 +141,6 @@ export const balanceTags = Effect.fn('Pages.rebalance')(function* (userId: UserI
 				yield* sql`DELETE FROM tags WHERE name = ${tag.name}`
 				// Its page goes with it, so a later tag of the same name starts from its own notes.
 				yield* sql`DELETE FROM page_revisions WHERE tag = ${tag.name}`
-				yield* sql`DELETE FROM rule_changes WHERE tag = ${tag.name}`
 				yield* indexTags(sql, sql`id IN ${sql.in(ids)}`)
 				return true
 			}),

@@ -24,19 +24,9 @@ import {UserId} from '@deslop/runtime/shared/auth'
 
 import {TagRow} from './balance.ts'
 import {balanceTags} from './rebalance.ts'
-import {citingLive, pageMarkdown, ruleChanges} from './shared.ts'
+import {citingLive, pageMarkdown} from './shared.ts'
 
-import {
-	Lesson,
-	NamedTag,
-	NoteId,
-	NotesError,
-	Page,
-	PageRevision,
-	Rule,
-	RuleChangeKind,
-	TagName
-} from '#notes/contract.ts'
+import {Lesson, NamedTag, NoteId, NotesError, Page, PageRevision, Rule, TagName} from '#notes/contract.ts'
 import {asNotesError} from '#notes/writes.ts'
 import {Organizer} from '#tags/server.ts'
 
@@ -94,18 +84,6 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			Result: Schema.Struct({requester: UserId}),
 			execute: () => sql`SELECT requester FROM notes ORDER BY createdAt DESC LIMIT 1`
 		})
-		const insertChange = SqlSchema.void({
-			Request: Schema.Struct({
-				createdAt: Schema.DateTimeUtcFromMillis,
-				heading: Schema.String,
-				kind: RuleChangeKind,
-				position: Schema.Int,
-				revision: Schema.Int,
-				rule: Schema.String,
-				tag: TagName
-			}),
-			execute: row => sql`INSERT INTO rule_changes ${sql.insert(row)}`
-		})
 		const markWritten = SqlSchema.void({
 			Request: Schema.Struct({name: TagName, writtenAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
 			execute: request => sql`UPDATE tags SET writtenAt = ${request.writtenAt} WHERE name = ${request.name}`
@@ -127,7 +105,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			}
 		})
 
-		// One page rewritten from the lessons read since its last revision, kept with what it changed.
+		// One page rewritten from the lessons read since its last revision.
 		const write = Effect.fnUntraced(function* (userId: UserId, tag: TagRow) {
 			const lessons = yield* asNotesError(lessonsSince({since: tag.writtenAt, tag: tag.name}))
 			const newest = Array.reduce(lessons, tag.writtenAt, (most, note) =>
@@ -145,7 +123,6 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 						tag: TagRow.entry(tag)
 					})
 			})
-			const changes = ruleChanges(stored, rules)
 			const createdAt = yield* DateTime.now
 			const revision = Number.increment(current?.revision ?? 0)
 			const encoded = yield* Effect.mapError(
@@ -153,14 +130,12 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				cause =>
 					NotesError.make({cause: Option.some(cause), message: 'The page could not be stored.', reason: Option.none()})
 			)
-			const rows = Array.map(changes, (change, position) => ({...change, createdAt, position, revision, tag: tag.name}))
 			yield* pipe(
 				Effect.gen(function* () {
 					// Moved headings and citations alone are a revision too, so the lessons this write consumes are never lost.
 					if (Predicate.isUndefined(current) || !sameRules(stored, rules)) {
 						yield* sql`INSERT INTO ${sql(PageRevision.table)} (tag, revision, createdAt, rules) VALUES (${tag.name}, ${revision}, ${DateTime.toEpochMillis(createdAt)}, ${encoded})`
 					}
-					yield* Effect.forEach(rows, insertChange, {concurrency: 1, discard: true})
 					yield* markWritten({name: tag.name, writtenAt: newest})
 				}),
 				sql.withTransaction,
