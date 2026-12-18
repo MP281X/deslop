@@ -47,7 +47,8 @@ struct PassPreview: Sendable {
     let route = [from, to].compactMap { $0 }.joined(separator: " → ")
     let title = [service, route.isEmpty ? nil : route].compactMap { $0 }.joined(separator: " · ")
 
-    let departs = text(tags["originalDepartureDate"]) ?? text(tags["currentDepartureDate"]) ?? text(pass["relevantDate"])
+    // A rescheduled pass shows its current time.
+    let departs = text(tags["currentDepartureDate"]) ?? text(tags["originalDepartureDate"]) ?? text(pass["relevantDate"])
     let seat = (tags["seats"] as? [[String: Any]])?.first.flatMap { seat in
       text(seat["seatIdentifier"])
         ?? text(seat["seatRow"]).flatMap { row in text(seat["seatNumber"]).map { $0.hasPrefix(row) ? $0 : row + $0 } }

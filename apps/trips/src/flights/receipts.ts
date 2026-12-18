@@ -90,21 +90,22 @@ export const importReceipts = Effect.gen(function* () {
 			revert: (receipt: Option.Option<ImportReceipt>) => Effect.Effect<A, SqlError.SqlError | Schema.SchemaError>
 		) {
 			const id = ImportId.make(String.toLowerCase(raw))
-			return Cache.get(undone, id).pipe(
+			// Only the share's owner may stop it, so the saved row is checked before the signal and again under the lock.
+			const owned = Effect.gen(function* () {
+				const saved = yield* find(id)
+				if (Option.exists(saved, row => row.owner !== owner)) {
+					return yield* FlightsError.make({message: 'This import ID already belongs to a different ticket.'})
+				}
+				return saved
+			})
+			return Effect.mapError(owned, storageError).pipe(
+				Effect.andThen(Cache.get(undone, id)),
 				Effect.flatMap(signal => Deferred.succeed(signal, undefined)),
 				Effect.andThen(
 					lock(
 						id,
 						Effect.mapError(
-							sql.withTransaction(
-								Effect.gen(function* () {
-									const saved = yield* find(id)
-									if (Option.exists(saved, row => row.owner !== owner)) {
-										return yield* FlightsError.make({message: 'This import ID already belongs to a different ticket.'})
-									}
-									return yield* revert(Option.map(saved, row => row.result.receipt))
-								})
-							),
+							sql.withTransaction(Effect.flatMap(owned, saved => revert(Option.map(saved, row => row.result.receipt)))),
 							storageError
 						)
 					)

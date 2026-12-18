@@ -54,10 +54,12 @@ class ShareHostController: UIViewController {
     func line(_ style: UIFont.TextStyle) -> CGFloat {
       UIFont.preferredFont(forTextStyle: style, compatibleWith: traitCollection).lineHeight
     }
-    let header = max(44, ceil(line(.headline)))
-    let content = max(56, ceil(2 * line(.body) + 4 + line(.subheadline)))
+    // The lines here are the card's own line limits, so nothing it draws is pushed above the host's frame.
+    let lines = ShareCard.Lines(accessibility: traitCollection.preferredContentSizeCategory.isAccessibilityCategory)
+    let header = max(44, ceil(CGFloat(lines.headline) * line(.headline)))
+    let content = max(56, ceil(CGFloat(lines.title) * line(.body) + 4 + CGFloat(lines.source) * line(.subheadline)))
     // Large accessibility sizes put the buttons on their own row.
-    let actions: CGFloat = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? 56 : 0
+    let actions: CGFloat = lines.accessibility ? 56 : 0
     preferredContentSize = CGSize(width: 390, height: 16 + header + actions + 12 + content + 16 + 12)
   }
 
@@ -96,12 +98,17 @@ private struct ShareFlow: View {
   @State private var undo: ShareUndo?
   // When the saved card closes by itself; none once touched, and under VoiceOver, where it waits for Done.
   @State private var closesAt: Date?
+  // Cancel while the share was still being queued: a queue that finishes anyway is dropped.
+  @State private var cancelled = false
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
   var body: some View {
     ShareCard(
       phase: phase, preview: preview, words: words, closesAt: closesAt,
-      cancel: { finish(saved: false) },
+      cancel: {
+        cancelled = true
+        finish(saved: false)
+      },
       undo: takeBack,
       done: { finish(saved: phase == .saved) },
       hold: { closesAt = nil }
@@ -111,7 +118,12 @@ private struct ShareFlow: View {
     }
     .task {
       do {
-        undo = try await send()
+        let queued = try await send()
+        if cancelled {
+          _ = try? await queued()
+          return
+        }
+        undo = queued
         phase = .saved
         // VoiceOver needs longer than two seconds to reach Undo.
         if !voiceOver { closesAt = Date().addingTimeInterval(savedLinger) }
@@ -119,7 +131,7 @@ private struct ShareFlow: View {
       } catch is CancellationError {
         return
       } catch {
-        phase = .failed(title: "Couldn’t save it", reason: error.localizedDescription)
+        phase = .failed(title: "Couldn’t save it", reason: error.localizedDescription, note: "Nothing was saved")
         AccessibilityNotification.Announcement(error.localizedDescription).post()
       }
     }
@@ -146,7 +158,7 @@ private struct ShareFlow: View {
           finish(saved: false)
         }
       } catch {
-        phase = .failed(title: "Couldn’t undo", reason: error.localizedDescription)
+        phase = .failed(title: "Couldn’t undo", reason: error.localizedDescription, note: "It may still be saved")
         AccessibilityNotification.Announcement(error.localizedDescription).post()
       }
     }
@@ -172,7 +184,15 @@ struct ShareCard: View {
     case undone
     // Undone, except for what stays.
     case kept(String)
-    case failed(title: String, reason: String)
+    case failed(title: String, reason: String, note: String)
+  }
+
+  // How many lines each text may take, which the host's preferred size reserves.
+  struct Lines {
+    let accessibility: Bool
+    var headline: Int { accessibility ? 2 : 1 }
+    var title: Int { accessibility ? 3 : 2 }
+    var source: Int { 2 }
   }
 
   let phase: Phase
@@ -185,6 +205,8 @@ struct ShareCard: View {
   let hold: () -> Void
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var typeSize
+
+  private var lines: Lines { Lines(accessibility: typeSize.isAccessibilitySize) }
 
   var body: some View {
     ZStack(alignment: .bottom) {
@@ -212,7 +234,7 @@ struct ShareCard: View {
     VStack(alignment: .leading, spacing: 12) {
       if typeSize.isAccessibilitySize {
         headline
-        actions
+        actions.frame(maxWidth: .infinity, alignment: .trailing)
       } else {
         HStack(spacing: 10) {
           headline
@@ -225,12 +247,12 @@ struct ShareCard: View {
         VStack(alignment: .leading, spacing: 4) {
           Text(content.title)
             .font(.body)
-            .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+            .lineLimit(lines.title)
           if !content.source.isEmpty {
             Text(content.source)
               .font(.subheadline)
               .foregroundStyle(.secondary)
-              .lineLimit(2)
+              .lineLimit(lines.source)
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -251,7 +273,8 @@ struct ShareCard: View {
       status.frame(width: 22, height: 22)
       Text(title)
         .font(.headline)
-        .lineLimit(2)
+        .lineLimit(lines.headline)
+        .minimumScaleFactor(0.8)
         .accessibilityAddTraits(.isHeader)
     }
   }
@@ -282,14 +305,14 @@ struct ShareCard: View {
     case .saved: words.saved
     case .undoing: "Undoing"
     case .undone, .kept: "Undone"
-    case .failed(let title, _): title
+    case .failed(let title, _, _): title
     }
   }
 
   // The item, or on failure the cause and what it left.
   private var content: (title: String, source: String) {
     switch phase {
-    case .failed(_, let reason): (reason, "Nothing changed")
+    case .failed(_, let reason, let note): (reason, note)
     case .kept(let kept): (preview.title, kept)
     default: (preview.title, preview.source)
     }
@@ -302,10 +325,11 @@ struct ShareCard: View {
       case .saving:
         Button("Cancel", action: cancel).buttonStyle(.glass)
       case .saved:
-        Button("Undo", action: undo).buttonStyle(.glass)
+        // Done appears before Undo, so the touch that holds the card never moves Undo from under the finger.
         if closesAt == nil {
           Button("Done", action: done).buttonStyle(.glass)
         }
+        Button("Undo", action: undo).buttonStyle(.glass)
       case .undoing, .undone:
         EmptyView()
       case .kept, .failed:

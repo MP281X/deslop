@@ -71,6 +71,8 @@ private struct QueuedTickets: @unchecked Sendable {
     }
     var kept = 0
     var removed = 0
+    var stuck = 0
+    // Every ticket is taken back before any failure is told, so one that fails never leaves the others uploading.
     for (body, task) in sent {
       let answer = ShareAnswer.file(for: body)
       let left = FileManager.default.fileExists(atPath: answer.path) || task.countOfBytesSent > 0
@@ -82,15 +84,21 @@ private struct QueuedTickets: @unchecked Sendable {
       do {
         let (data, response) = try await Self.foreground.data(for: queue.undoRequest(for: body))
         guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
-          throw SharedTicket.failure("Trips could not take it back. Delete it in Trips.")
+          throw URLError(.badServerResponse)
         }
         let undone = try JSONDecoder().decode(Undone.self, from: data)
         kept += undone.kept
         removed += undone.removed
       } catch {
         // A ticket that never left the phone has nothing on the server to take back.
-        if left { throw SharedTicket.failure("Trips could not take it back. Delete it in Trips.") }
+        if left { stuck += 1 }
       }
+    }
+    if stuck > 0 {
+      throw SharedTicket.failure(
+        sent.count == 1
+          ? "Trips could not take it back. Delete it in Trips."
+          : "Trips could not take back \(stuck) of \(sent.count) tickets. Delete them in Trips.")
     }
     // Trips keeps no earlier copy of a trip a share changed, so those keep the change.
     guard kept > 0 else { return nil }

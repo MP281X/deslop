@@ -83,21 +83,26 @@ private struct Day {
         @ViewBuilder done: () -> Done
     ) -> some View {
         let shown = props.held.map { max(0, min($0, props.legs.count - 1)) } ?? props.legs.count - 1
-        let timed = (0...shown).allSatisfy { departs($0) != nil && arrives($0) != nil }
+        // Each leg's window on board, chained so a missed connection's overlapping estimates never draw two legs at once:
+        // a leg leaves no earlier than the one before arrives.
+        var windows: [(opens: Date?, leaves: Date, lands: Date)] = []
+        for index in 0...shown {
+            guard let departure = departs(index), let arrival = arrives(index) else { windows = []; break }
+            let opens = windows.last?.lands
+            let leaves = max(departure, opens ?? departure)
+            windows.append((opens, leaves, max(arrival, leaves)))
+        }
         return ZStack(alignment: alignment) {
-            if timed {
-                ForEach(0...shown, id: \.self) { index in
-                    let opens = index > 0 ? arrives(index - 1) : nil
-                    if let leaves = departs(index), let lands = arrives(index) {
-                        content(index, false).mask { Clock.between(opens, leaves) }
-                        if props.held == index {
-                            content(index, true).mask { Clock.after(leaves) }
-                        } else {
-                            content(index, true).mask { Clock.between(leaves, lands) }
-                        }
+            if let end = windows.last?.lands {
+                ForEach(Array(windows.enumerated()), id: \.offset) { index, window in
+                    content(index, false).mask { Clock.between(window.opens, window.leaves) }
+                    if props.held == index {
+                        content(index, true).mask { Clock.after(window.leaves) }
+                    } else {
+                        content(index, true).mask { Clock.between(window.leaves, window.lands) }
                     }
                 }
-                if props.held == nil, let end = arrives(props.legs.count - 1) {
+                if props.held == nil {
                     done().mask { Clock.after(end) }
                 }
             } else {
@@ -117,9 +122,20 @@ private struct Day {
         }
     }
 
-    private var lateMinutes: Int? {
-        guard let delay = props.delay, delay >= 1 else { return nil }
+    // The leg the server's delay belongs to: the one underway or next when it last looked.
+    private var current: Int {
+        props.held ?? props.steps.first?.leg ?? 0
+    }
+
+    // The minutes late, known only for the current leg; a later leg's time is known only to have changed.
+    private func lateMinutes(_ index: Int) -> Int? {
+        guard index == current, let delay = props.delay, delay >= 1 else { return nil }
         return Int(delay.rounded(.down))
+    }
+
+    private func retimed(_ index: Int) -> Bool {
+        let leg = props.legs[index]
+        return lateMinutes(index) != nil || leg.departsChanged == true || leg.arrivesChanged == true
     }
 
     // The words a boarding point is printed with.
@@ -196,9 +212,11 @@ private struct Day {
             pill("Check board", gray).accessibilityLabel("Not updated, check the board")
         } else if let problem = problem(index) {
             pill(problem, Self.warning)
-        } else if let late = lateMinutes {
+        } else if let late = lateMinutes(index) {
             pill("+\(late) min", Self.warning).accessibilityLabel("\(late) minutes late")
-        } else {
+        } else if index != current, retimed(index) {
+            pill("New time", Self.warning).accessibilityLabel("Time changed")
+        } else if index == current {
             pill("On time", Self.good)
         }
     }
@@ -425,7 +443,7 @@ private struct Day {
     var compactArrival: some View {
         byLeg(alignment: .center) { index, _ in
             let leg = props.legs[index]
-            let late = lateMinutes
+            let late = lateMinutes(index)
             HStack(spacing: 4) {
                 Text(leg.arrives)
                     .foregroundStyle(late != nil || leg.arrivesChanged == true ? Self.warning : plain)
@@ -448,7 +466,7 @@ private struct Day {
     var minimal: some View {
         byLeg(alignment: .center) { index, _ in
             let leg = props.legs[index]
-            let late = lateMinutes != nil || problem(index) != nil
+            let late = retimed(index) || problem(index) != nil
             if let from = departs(index), let to = arrives(index), from < to {
                 ProgressView(timerInterval: from...to, countsDown: false) {
                     EmptyView()
@@ -457,15 +475,16 @@ private struct Day {
                 }
                 .progressViewStyle(.circular)
                 .tint(late ? Self.warning : plain)
+                .accessibilityLabel(Text(leg.title))
             } else {
                 Image(systemName: leg.glyph)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(late ? Self.warning : plain)
+                    .accessibilityLabel(Text(leg.title))
             }
         } done: {
             Image(systemName: props.done.glyph).font(.system(size: 13, weight: .semibold))
         }
-        .accessibilityLabel(Text(props.legs[0].title))
     }
 }
 
