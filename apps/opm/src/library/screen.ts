@@ -19,6 +19,8 @@ import {
 import {Route} from 'effect/ui'
 
 import {dayOf, isSameDay, noneYetOf} from '@deslop/components/format'
+import {sections} from '@deslop/components/sections'
+import type {Section} from '@deslop/components/sections'
 
 import {
 	ChapterNumberFromString,
@@ -31,6 +33,7 @@ import {
 	readingAt,
 	Position,
 	ChapterIdentity,
+	SERIES_NAMES,
 	type SeriesLatest
 } from '#chapters/contract.ts'
 import {CHAPTER_STATES, PlaceState, pageLine, shownReading} from '#chapters/shared.ts'
@@ -61,6 +64,12 @@ export function unloaded(title: string) {
 
 // The series as a glyph where a cover is missing or failed: a scroll for the manga and an eye for the webcomic.
 export const SERIES_GLYPHS = {manga: 'scroll', webcomic: 'eye'} as const
+
+// OPM's sections are its series, declared once: the web's sidebar, the iPhone's section menu and the G jumps read them.
+export const SECTIONS = sections([
+	{id: 'manga', key: 'm', label: SERIES_NAMES.manga, symbol: SERIES_GLYPHS.manga},
+	{id: 'webcomic', key: 'w', label: SERIES_NAMES.webcomic, symbol: SERIES_GLYPHS.webcomic}
+] as const satisfies readonly Section<Series>[])
 
 function neighbours(items: readonly ChapterEntry[]) {
 	return pipe(items, Array.drop(1), Array.zip(items))

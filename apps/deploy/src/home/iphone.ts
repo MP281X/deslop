@@ -20,6 +20,7 @@ import {unavailable} from '@deslop/components/native/states'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
+import {sectionOf} from '@deslop/components/sections'
 import {iphonePalettes, resourceInks} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
@@ -44,7 +45,7 @@ import {processMark, workloadCover} from '#inventory/screen.ts'
 import type {Board} from '#machine/screen.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 import {usageLabel} from '#processes/screen.ts'
-import {PAGES} from '#workspace/screen.ts'
+import {SECTIONS} from '#workspace/screen.ts'
 
 export type App = DeployScreen['list'][number]
 export type Machine = Option.Option.Value<DeployScreen['machine']>
@@ -281,7 +282,7 @@ export function appRow(screen: DeployScreen, theme: Theme, app: App, usage: Opti
 // A page's rows, problems first as the inventory orders them; a tap opens the row's detail beside the list or over it.
 export function home(screen: DeployScreen, theme: Theme) {
 	if (Array.isReadonlyArrayEmpty(screen.list) && Array.isReadonlyArrayEmpty(screen.previews)) {
-		return unavailable<never>(system, {symbol: PAGES[screen.page].symbol, title: screen.emptyLabel})
+		return unavailable<never>(system, {symbol: sectionOf(SECTIONS, screen.page).symbol, title: screen.emptyLabel})
 	}
 	const pending = screen.history === 'pending'
 	const workloads = Array.flatMap(screen.workloads, found =>

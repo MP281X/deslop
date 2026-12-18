@@ -5,14 +5,14 @@ import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {splitPane} from '@deslop/components/native/split'
+import {sectionsOf, splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
 
 import type {StashScreen} from '#app'
 
-import {PAGES, SEARCH_PROMPT, TAG_SEARCH_PROMPT} from '#home/shared.ts'
+import {PAGES, SEARCH_PROMPT, SECTIONS, TAG_SEARCH_PROMPT} from '#home/shared.ts'
 import {article} from '#notes/iphone.ts'
 import {detail} from '#rules/iphone.ts'
 import {saved} from '#saved/iphone.ts'
@@ -23,6 +23,8 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 		return Option.getOrElse(shellProblem(h, ui, screen), () =>
 			h.view.style(frame(theme)).children(
 				splitPane<never>(h, system, {
+					// Sign out waits for a pending write.
+					account: {...screen.accountSignOut, pending: screen.pending || screen.accountSignOut.pending},
 					// The chosen save, else the newest the list selects, else a tag's page.
 					detail:
 						Option.isNone(screen.detail) && (screen.articleOpen || Option.isSome(screen.article))
@@ -31,11 +33,10 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 					list: {
 						content: layout => saved(screen, theme, layout),
 						notice: screen.saved,
-						noun: 'saves',
+						noun: 'notes',
 						place: `stash:${screen.accountGeneration}:${screen.view}`,
 						read: screen.notesRead,
-						title: PAGES[screen.view],
-						toolbar: screen.account
+						title: PAGES[screen.view]
 					},
 					presentation:
 						overlay(h, system, {
@@ -52,14 +53,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 						prompt: screen.view === 'tags' ? TAG_SEARCH_PROMPT : SEARCH_PROMPT,
 						query: screen.searchText
 					},
-					tabs: {
-						choose: screen.choosePage,
-						items: [
-							{id: 'saves', label: PAGES.saves, symbol: 'doc.text'},
-							{id: 'tags', label: PAGES.tags, symbol: 'tag'}
-						],
-						selected: screen.view
-					},
+					sections: sectionsOf(SECTIONS, {choose: screen.choosePage, selected: screen.view}),
 					writes: screen.writes
 				})
 			)

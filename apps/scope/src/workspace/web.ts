@@ -6,13 +6,13 @@ import {accountNotice, webComponents} from '@deslop/components/web/components'
 import {Button, SegmentLink, Segmented, Toolbar} from '@deslop/components/web/controls'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost, WebVocabulary} from '@deslop/components/web/page'
-import {Screen, Shell} from '@deslop/components/web/shell'
-import type {BackOptions, HomeOptions, NavPage, PaneOptions} from '@deslop/components/web/shell'
+import {Screen, Shell, navSections} from '@deslop/components/web/shell'
+import type {BackOptions, NavPage, PaneOptions} from '@deslop/components/web/shell'
 
 import {scopeApp, type ScopeScreen} from '#app'
 import {appPageOf, ScopeRoute, viewOf, type Search} from '#reads'
 
-import {appTitle, sourceMark, ALL_APPS} from '#activity/shared.ts'
+import {appTitle, sourceMark, ALL_APPS, SECTIONS} from '#activity/shared.ts'
 import {appMark} from '#activity/web.ts'
 import {detail, detailOpen} from '#detail/web.ts'
 import {listContent} from '#list/web.ts'
@@ -20,7 +20,7 @@ import {metricDetail} from '#metrics/web.ts'
 import {parentSearch} from '#operations/screen.ts'
 import {MODE_LABELS, SourceBrowser} from '#search/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
-import {reloadSearch, SaveSearch, searchField, viewLinks} from '#search/web.ts'
+import {reloadSearch, SaveSearch, searchInput, viewLinks} from '#search/web.ts'
 import type {AppName} from '#telemetry/contract.ts'
 import {TRACE_WORDS} from '#traces/screen.ts'
 
@@ -37,34 +37,25 @@ function parent(search: Search, press: BackOptions['press']) {
 	return {...link, label: ALL_APPS, symbol: 'waveform.path.ecg' as const}
 }
 
-// The sidebar: each app of the hour by name under Scope's mark, which opens the home, All apps.
-function sidebar(screen: ScopeScreen, filter: BrowserParts) {
+// The sidebar's apps: each app of the hour by name, after Scope's one section, which opens the home, All apps.
+function appPages(screen: ScopeScreen) {
 	const open = Option.getOrUndefined(Option.map(screen.operationHeading, Struct.get('app'))) ?? screen.activeApp
-	return {
-		home: {
-			current: filter.mode === 'operations' && screen.overviewActive,
-			href: screen.links.overview(false),
-			press: (el, event) => screen.openOverview(el, event, false)
-		},
-		pages: pipe(
-			screen.hour.overview?.rows ?? [],
-			Array.sortWith(Struct.get('name'), Order.String),
-			Array.map(
-				row =>
-					({
-						count: Option.none(),
-						current: !screen.overviewActive && open === row.app,
-						href: screen.links.app(row.app),
-						label: row.name,
-						mark: Option.fromUndefinedOr(sourceMark(row.app)),
-						press: Option.some((el, event) => screen.openApp(el, event, row.app)),
-						section: Option.none(),
-						share: Option.none(),
-						symbol: Option.some('terminal')
-					}) satisfies NavPage
-			)
+	return pipe(
+		screen.hour.overview?.rows ?? [],
+		Array.sortWith(Struct.get('name'), Order.String),
+		Array.map(
+			row =>
+				({
+					count: Option.none(),
+					current: !screen.overviewActive && open === row.app,
+					href: screen.links.app(row.app),
+					label: row.name,
+					mark: Option.fromUndefinedOr(sourceMark(row.app)),
+					press: Option.some((el, event) => screen.openApp(el, event, row.app)),
+					symbol: Option.some('terminal')
+				}) satisfies NavPage
 		)
-	} satisfies {readonly home: HomeOptions; readonly pages: readonly NavPage[]}
+	)
 }
 
 // An app's mark and its Runs · Logs · Metrics switch at the head of its list; the home has neither.
@@ -94,7 +85,6 @@ function list(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 			...appHead(h, screen, filter, screen.directorySource),
 			// The log search draws its own state under the field, which stays while it reads.
 			read: filter.mode === 'logs' ? READY : screen.metricsRead,
-			search: searchField(h, filter),
 			title: Predicate.isUndefined(source) ? MODE_LABELS[filter.mode] : appTitle(source),
 			waiting: () => listContent(h, screen, filter)
 		} satisfies PaneOptions<never>
@@ -144,6 +134,7 @@ export function ScopeWebApp(elements: WebVocabulary) {
 							.onMount(SaveSearch({owner: screen.searchOwner, value: filter.value}))
 							.children(
 								Shell(h, {
+									account: {...screen.accountSignOut, signIn: screen.authenticate},
 									app: 'scope',
 									back: detailOpen(screen)
 										? Option.some(parent(screen.route.search, screen.selection.back))
@@ -172,11 +163,18 @@ export function ScopeWebApp(elements: WebVocabulary) {
 											)
 										)
 									),
+									extra: {label: 'Apps', pages: appPages(screen)},
 									list: list(h, screen, filter),
 									name: 'Scope',
 									notice: screen.notice ?? screen.disclosures.notice ?? filter.notice,
 									retry: screen.retry,
-									sidebar: sidebar(screen, filter)
+									// The logs' and metrics' own search, else the bar's field only jumps.
+									search: filter.mode === 'operations' ? undefined : searchInput(h, filter),
+									sections: navSections(SECTIONS, {
+										current: 'overview',
+										href: () => screen.links.overview(false),
+										press: () => (el, event) => screen.openOverview(el, event, false)
+									})
 								}),
 								...Option.toArray(accountNotice(h, screen.accountSignOut))
 							),

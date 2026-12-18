@@ -19,7 +19,7 @@ import type {GatewayScreen} from '#app'
 import {MISSING_PAGE, accessProblem} from './screen.ts'
 
 import {replaceSheet} from '#ai-proxy/iphone.ts'
-import {page, sectionTabs} from '#home/iphone.ts'
+import {page, sectionMenu} from '#home/iphone.ts'
 
 export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): View.Content<never> {
 	const ui = nativeComponents<never>(theme.scheme)
@@ -37,6 +37,7 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 	return h.view.style(frame(theme)).children(
 		// One page at a time under the tab bar, folded or open: its rows act in place, so nothing opens beside them.
 		splitPane<never>(h, system, {
+			account: screen.accountSignOut,
 			detail: {content: Function.constUndefined, read: READY, title: ''},
 			list: page(screen, theme),
 			presentation:
@@ -52,8 +53,8 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 					})
 				}) ?? accountAlert<never>(system, screen.accountSignOut),
 			retry: screen.retry,
+			sections: sectionMenu(screen),
 			single: true,
-			tabs: sectionTabs(screen),
 			writes: screen.writes
 		})
 	)

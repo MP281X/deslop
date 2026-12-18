@@ -4,7 +4,7 @@ import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 import type {Component, View} from 'effect/ui'
 
-import {accountMenu, chooseRow, chooseToolbar, searchEdit, signOutChoice} from '@deslop/components/model'
+import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
@@ -169,7 +169,7 @@ const Screen = definition.make({
 			// Waiting for the board, or the board failed with nothing saved to show; a refusal is the shell's.
 			listRead: Option.match(failure, {
 				onNone: () => (loading ? LOADING : READY),
-				onSome: message => PaneRead.Failed({message, retry: false})
+				onSome: message => PaneRead.Failed({message})
 			}),
 			loading,
 			local: read.local,
@@ -294,7 +294,6 @@ const Screen = definition.make({
 
 export type TripsScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {
 	readonly preview: Component.Headless.Parts<typeof TicketPreview>
-	readonly toolbar: ToolbarOptions
 }
 
 const app = shellApp({
@@ -314,19 +313,7 @@ export function TripsApp<V extends View.Elements, R>(
 			key: 'ticket-preview',
 			props: {id: screen.previewId, local: screen.local},
 			view: preview =>
-				view(h, {
-					...screen,
-					preview,
-					reload: (el, event) => screen.retry(screen.reload(el, event), event),
-					toolbar: {
-						actions: accountMenu({
-							account: screen.signedIn,
-							app: 'Trips',
-							pending: screen.pending || screen.accountSignOut.pending
-						}),
-						choose: signOutChoice(screen.legAction, screen.accountSignOut.pressWhen)
-					}
-				})
+				view(h, {...screen, preview, reload: (el, event) => screen.retry(screen.reload(el, event), event)})
 		})
 	)
 }

@@ -9,12 +9,13 @@ import {
 	Order,
 	Predicate,
 	Record,
+	Schema,
 	String,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
-import magnifyingGlassSvg from '@phosphor-icons/core/regular/magnifying-glass.svg'
 import {HtmlSubscription} from 'effect/ui/html'
 
 import {observeByFrame} from './layout.ts'
@@ -26,14 +27,32 @@ import {appMarks} from '#src/shared/marks.ts'
 const ARRIVE = '#palette'
 const ROW = '[data-row-link]'
 const LIST = '[data-pane="list"]'
-const SEARCH = '[role="search"] > input'
+// The bar's field, which grows into the command bar.
+const FIELD = '[data-command] input'
 // The most a query draws; more matches wait for a narrower one.
 const SHOWN = 50
+// Where the window is wide enough for the sidebar's own column.
+const WIDE = '(width >= 1100px)'
+// The theme chosen in the account menu, kept per browser.
+const THEME_KEY = 'deslop:theme'
+// How long after G its letter still jumps.
+const JUMP_MS = 1500
 
-// What the palette offers: a row of the current list, an action on this page or on one of its rows, a page of this app or another app, collected in that order.
+// The command bar's groups, in the order they stand: what needs a look, the list's rows, the app's sections, actions, then the other apps.
+export type Group = typeof Group.Type
+export const Group = Schema.Literals(['Needs a look', 'Matches', 'Go to', 'Actions', 'Apps'])
+
+// What a key asks of the focused row's fold.
+export type FoldIntent = typeof FoldIntent.Type
+export const FoldIntent = Schema.Literals(['open', 'close', 'toggle'])
+
+// What the command bar offers: a row of the current list, an action on this page or on one of its rows, a section of this app or another app.
 export type Entry = {
 	// The control a row, or a row's own write, runs: two of one name stay two, and the chosen one stays chosen as the page redraws.
 	readonly control: Option.Option<Element>
+	readonly group: Group
+	// The keys that do the same without the bar, such as `G M`.
+	readonly keys: readonly string[]
 	readonly kind: string
 	readonly label: string
 	readonly mark: Option.Option<Node>
@@ -53,6 +72,11 @@ function paletteKeys(event: KeyboardEvent) {
 
 function elements(scope: ParentNode, selector: string) {
 	return Array.fromIterable(scope.querySelectorAll<HTMLElement>(selector))
+}
+
+// ⌘\, or Ctrl+\ off Apple devices: the sidebar's chord.
+function sidebarKeys(event: KeyboardEvent) {
+	return (apple ? event.metaKey : event.ctrlKey) && event.key === '\\'
 }
 
 function first(scope: ParentNode, selector: string) {
@@ -114,18 +138,6 @@ function appOrigin(app: string, port: number) {
 	)
 }
 
-// The column the keys act on: the one holding focus, else the one showing with rows, the list first.
-function activePane() {
-	const panes = Array.filter(elements(document, '[data-pane]'), pane => pane.checkVisibility())
-	return Option.firstSomeOf([
-		Option.flatMap(Option.fromNullishOr(document.activeElement), active =>
-			Array.findFirst(panes, pane => pane.contains(active))
-		),
-		Array.findFirst(panes, pane => Option.isSome(first(pane, ROW))),
-		Array.head(panes)
-	])
-}
-
 function rowsOf(pane: HTMLElement) {
 	return Array.filter(elements(pane, ROW), row => row.checkVisibility())
 }
@@ -172,96 +184,161 @@ function settleBack(left: URL, frames: number) {
 
 // j and k walk the column's rows across its groups; from outside them they start at the open row.
 function stepRow(step: number) {
-	return Option.flatMap(activePane(), pane => {
-		const rows = rowsOf(pane)
-		return pipe(
-			Array.findFirstIndex(rows, row =>
-				pipe(
-					document.activeElement,
-					Option.fromNullishOr,
-					Option.exists(focused => (row.closest('[role="listitem"]') ?? row).contains(focused))
-				)
+	const panes = Array.filter(elements(document, '[data-pane]'), pane => pane.checkVisibility())
+	// The column the keys act on: the one holding focus, else the one showing with rows, the list first.
+	return Option.flatMap(
+		Option.firstSomeOf([
+			Option.flatMap(Option.fromNullishOr(document.activeElement), focused =>
+				Array.findFirst(panes, pane => pane.contains(focused))
 			),
-			Option.match({
-				onNone: () => homeRow(pane),
-				onSome: index =>
-					Array.get(rows, Number.clamp(index + step, {maximum: Number.decrement(rows.length), minimum: 0}))
-			}),
-			Option.map(focusRow)
-		)
+			Array.findFirst(panes, pane => Option.isSome(first(pane, ROW))),
+			Array.head(panes)
+		]),
+		pane => {
+			const rows = rowsOf(pane)
+			return pipe(
+				Array.findFirstIndex(rows, row =>
+					pipe(
+						document.activeElement,
+						Option.fromNullishOr,
+						Option.exists(focused => (row.closest('[role="listitem"]') ?? row).contains(focused))
+					)
+				),
+				Option.match({
+					onNone: () => homeRow(pane),
+					onSome: index =>
+						Array.get(rows, Number.clamp(index + step, {maximum: Number.decrement(rows.length), minimum: 0}))
+				}),
+				Option.map(focusRow)
+			)
+		}
+	)
+}
+
+// The focused row's item, with its fold where it has one, such as an app's processes.
+function focusedRow() {
+	return pipe(
+		Option.fromNullishOr(document.activeElement),
+		Option.filter((element): element is HTMLElement => element instanceof HTMLElement && element.matches(ROW)),
+		Option.map(link => ({
+			fold: Option.fromNullishOr(
+				(link.closest('[role="listitem"]') ?? link.parentElement)?.querySelector<HTMLElement>('button[aria-expanded]')
+			),
+			link
+		}))
+	)
+}
+
+// Space toggles the focused row's fold; → opens it and ← closes it, each doing nothing where the row is already so.
+function fold(want: FoldIntent) {
+	return Option.flatMap(focusedRow(), row =>
+		Option.flatMap(row.fold, button => {
+			const open = button.getAttribute('aria-expanded') === 'true'
+			if ((want === 'open' && open) || (want === 'close' && !open)) return Option.none()
+			button.click()
+			// The fold redraws its row; focus stays on the row's link.
+			requestAnimationFrame(() => {
+				if (row.link.isConnected) row.link.focus({preventScroll: true})
+			})
+			return Option.some(undefined)
+		})
+	)
+}
+
+// Back out of the open item, or a reader, returning focus to its row: Escape's and ←'s second meaning.
+function back() {
+	const opened: Option.Option<HTMLElement> = Option.flatMap(first(document, LIST), homeRow)
+	const backed = Option.map(first(document, ':is([data-app][data-open], [data-reader]) [data-back]'), found =>
+		found.click()
+	)
+	if (Option.isSome(backed)) {
+		requestAnimationFrame(() => {
+			if (
+				Predicate.isNull(document.activeElement) ||
+				document.activeElement === document.body ||
+				Predicate.isNotNull(document.activeElement.closest('[data-pane="detail"]'))
+			) {
+				Option.map(opened, focusRow)
+			}
+		})
+	}
+	return backed
+}
+
+// The visible control of the list's view switch at `index`, such as CPU · RAM · Disk.
+function viewAt(index: number) {
+	return pipe(
+		first(document, `${LIST} > header`),
+		Option.map(header => elements(header, '.ui-segmented > :is(a, button)')),
+		Option.flatMap(Array.get(index)),
+		Option.filter(control => control.checkVisibility()),
+		Option.map(control => control.click())
+	)
+}
+
+// The sidebar's state is kept per app.
+function sidebarKey() {
+	return `deslop:sidebar:${document.querySelector('[data-app]')?.getAttribute('data-app') ?? ''}`
+}
+
+// A column that hides where the window is wide, a sheet over the list where it isn't.
+function toggleSidebar() {
+	if (matchMedia(WIDE).matches) {
+		const hidden = !document.documentElement.hasAttribute('data-sidebar-hidden')
+		document.documentElement.toggleAttribute('data-sidebar-hidden', hidden)
+		localStorage.setItem(sidebarKey(), hidden ? 'hidden' : 'shown')
+		return
+	}
+	Option.map(first(document, '#ui-pages'), pages => pages.togglePopover())
+}
+
+// The system's theme, or light or dark whatever the system says.
+function applyTheme(theme: string) {
+	const chosen = theme === 'light' || theme === 'dark' ? theme : 'system'
+	document.documentElement.style.colorScheme = chosen === 'system' ? '' : chosen
+	if (chosen === 'system') localStorage.removeItem(THEME_KEY)
+	else localStorage.setItem(THEME_KEY, chosen)
+	Array.forEach(elements(document, '[data-theme-choice]'), button => {
+		button.setAttribute('aria-pressed', button.getAttribute('data-theme-choice') === chosen ? 'true' : 'false')
 	})
 }
 
-// What each key does outside text fields, held sheets and menus; none leaves the key to the page.
-const KEYS: Readonly<Record<string, (event: KeyboardEvent) => Option.Option<void>>> = {
-	// `/` focuses the column's search field, where it has one.
-	'/': event =>
-		pipe(
-			elements(
-				Option.getOrElse(activePane(), () => document.body),
-				SEARCH
-			),
-			Array.findFirst(input => input.checkVisibility() && !event.repeat),
-			Option.map(input => {
-				input.focus()
-				if (input instanceof HTMLInputElement) input.select()
-			})
-		),
-	// Escape from an empty search field returns to its rows; elsewhere it backs out of the open item, returning focus to its row.
-	Escape: event =>
-		pipe(
-			document.activeElement,
-			Option.fromNullishOr,
-			Option.filter(
-				(element): element is HTMLInputElement => element instanceof HTMLInputElement && element.matches(SEARCH)
-			),
-			Option.match({
-				onNone: () => {
-					if (typing(event) || event.defaultPrevented) return Option.none()
-					// The open row, read before Back closes it.
-					const opened: Option.Option<HTMLElement> = Option.flatMap(first(document, LIST), homeRow)
-					// An open item's Back, or a reader's, which covers the whole page.
-					const backed = Option.map(first(document, ':is([data-app][data-open], [data-reader]) [data-back]'), back =>
-						back.click()
-					)
-					if (Option.isSome(backed)) {
-						requestAnimationFrame(() => {
-							if (
-								Predicate.isNull(document.activeElement) ||
-								document.activeElement === document.body ||
-								Predicate.isNotNull(document.activeElement.closest('[data-pane="detail"]'))
-							) {
-								Option.map(opened, focusRow)
-							}
-						})
-					}
-					return backed
-				},
-				onSome: field => {
-					// A field with text clears first, as a search field does by itself.
-					if (String.isNonEmpty(field.value)) return Option.none()
-					pipe(
-						field.closest<HTMLElement>('[data-pane]'),
-						Option.fromNullishOr,
-						Option.flatMap(homeRow),
-						Option.match({onNone: () => field.blur(), onSome: focusRow})
-					)
-					return Option.some(undefined)
-				}
-			})
-		),
-	j: () => stepRow(1),
-	k: () => stepRow(-1)
+// The keyboard map, as the ? sheet lists it: the same keys in every app.
+export const SHORTCUTS: readonly {readonly keys: readonly string[]; readonly label: string}[] = [
+	{keys: ['⌘', 'K'], label: 'Search or jump to'},
+	{keys: ['/'], label: 'Search or jump to'},
+	{keys: ['↑', '↓'], label: 'Move through the rows'},
+	{keys: ['↵'], label: 'Open the row'},
+	{keys: ['→'], label: 'Expand the row'},
+	{keys: ['←'], label: 'Collapse the row, or go back'},
+	{keys: ['Space'], label: 'Expand or collapse the row'},
+	{keys: ['Esc'], label: 'Close, clear or go back'},
+	{keys: ['G', 'letter'], label: 'Jump to a section'},
+	{keys: ['1', '2', '3'], label: 'Switch the view'},
+	{keys: ['⌘', '\\'], label: 'Toggle the sidebar'},
+	{keys: ['?'], label: 'Show these shortcuts'}
+]
+
+function kbd(key: string) {
+	const element = document.createElement('kbd')
+	element.className = 'ui-kbd'
+	element.textContent = key
+	return element
 }
 
-// The entries a query keeps, best first: its start, a word's start, inside the name, or its letters in order; then shorter names. Ties keep the collected order, as an empty query does.
-function matching(all: readonly Entry[], text: string) {
+// The entries a query keeps, best first by group, then: its start, a word's start, inside the name, or its letters in order; then shorter names. Ties keep the collected order, as an empty query does. Rows the app's own search already chose stay as it chose them.
+function matching(all: readonly Entry[], text: string, options: {readonly rowsFiltered: boolean}) {
 	const query = String.toLowerCase(String.trim(text))
 	if (String.isEmpty(query)) return Array.take(all, SHOWN)
+	const ranks = Record.fromEntries(Array.map(Group.literals, (group, at) => Tuple.make(group, at)))
 	return pipe(
 		all,
-		Array.map(entry => {
+		Array.map((entry, index) => {
 			const name = String.toLowerCase(entry.label)
+			const group = pipe(ranks, Record.get(entry.group), Option.getOrElse(Function.constant(0)))
+			if (options.rowsFiltered && entry.group === 'Matches') {
+				return Option.some({entry, key: [group, 0, index] as const})
+			}
 			return Option.map(
 				Option.firstSomeOf([
 					Option.liftPredicate(0, () => String.startsWith(name, query)),
@@ -275,93 +352,92 @@ function matching(all: readonly Entry[], text: string) {
 						Option.as(3)
 					)
 				]),
-				score => ({entry, key: [score, name.length] as const})
+				score => ({entry, key: [group, score, name.length] as const})
 			)
 		}),
 		Array.getSomes,
-		Array.sortWith(Struct.get('key'), Order.Tuple([Order.Number, Order.Number])),
+		Array.sortWith(Struct.get('key'), Order.Tuple([Order.Number, Order.Number, Order.Number])),
 		Array.take(SHOWN),
 		Array.map(Struct.get('entry'))
 	)
 }
 
-// The palette's parts: the dialog, its search bar and the list its entries draw in.
-function paletteParts() {
-	const dialog = document.createElement('dialog')
-	dialog.className = 'ui-dialog ui-palette'
-	dialog.setAttribute('aria-label', 'Go to')
-	const search = document.createElement('label')
-	search.className = 'ui-search'
-	const glass = document.createElement('span')
-	glass.className = 'ui-icon'
-	glass.setAttribute('aria-hidden', 'true')
-	glass.style.setProperty('--icon', `url("${magnifyingGlassSvg}")`)
-	glass.style.setProperty('--size', '14px')
-	const field = document.createElement('input')
-	field.type = 'text'
-	field.placeholder = 'Go to an app, row or action'
-	field.autocomplete = 'off'
-	field.spellcheck = false
-	field.enterKeyHint = 'go'
-	field.setAttribute('autocapitalize', 'none')
-	field.setAttribute('role', 'combobox')
-	field.setAttribute('aria-autocomplete', 'list')
-	field.setAttribute('aria-expanded', 'true')
-	field.setAttribute('aria-controls', 'ui-palette-list')
-	field.setAttribute('aria-label', 'Go to')
-	const hint = document.createElement('kbd')
-	hint.className = 'ui-kbd'
-	hint.setAttribute('aria-hidden', 'true')
-	hint.textContent = 'esc'
-	search.append(glass, field, hint)
+// The command bar's parts: the panel under the field, its list and its hint line, and the scrim behind them.
+function commandParts() {
+	const panel = document.createElement('div')
+	panel.className = 'ui-command-panel'
+	panel.hidden = true
 	const list = document.createElement('div')
 	list.className = 'ui-palette-list'
 	list.id = 'ui-palette-list'
 	list.setAttribute('role', 'listbox')
 	list.setAttribute('aria-label', 'Matches')
-	dialog.append(search, list)
-	return {dialog, field, list}
+	const foot = document.createElement('div')
+	foot.className = 'ui-command-foot'
+	foot.setAttribute('aria-hidden', 'true')
+	foot.textContent = '↑↓ move · ↵ open · esc close · ? shortcuts'
+	panel.append(list, foot)
+	const scrim = document.createElement('div')
+	scrim.className = 'ui-command-scrim'
+	scrim.hidden = true
+	return {list, panel, scrim}
 }
 
-// The matches as options, each its mark, its label and its kind, or No matches.
-function drawMatches(parts: ReturnType<typeof paletteParts>, matches: readonly Entry[]) {
+// The matches as options under their group's heading, each its mark, its label, and its keys or its kind; or No matches.
+function drawMatches(list: HTMLElement, matches: readonly Entry[], field: Option.Option<HTMLElement>) {
 	if (Array.isReadonlyArrayEmpty(matches)) {
 		const none = document.createElement('div')
 		none.className = 'ui-menu-note'
 		none.textContent = 'No matches'
-		parts.list.replaceChildren(none)
-		parts.field.removeAttribute('aria-activedescendant')
+		list.replaceChildren(none)
+		Option.map(field, input => input.removeAttribute('aria-activedescendant'))
 		return []
 	}
-	const rows = Array.map(matches, (entry, index) => {
-		const row = document.createElement('div')
-		row.className = 'ui-menu-item'
-		row.id = `ui-palette-${index}`
-		row.setAttribute('role', 'option')
-		const label = document.createElement('span')
-		label.textContent = entry.label
-		const kind = document.createElement('small')
-		kind.className = 'ui-palette-kind'
-		kind.textContent = entry.kind
-		row.append(
-			// An entry without a symbol keeps its label on the same edge.
-			Option.getOrElse(entry.mark, () => {
-				const space = document.createElement('i')
-				space.className = 'ui-palette-blank'
-				return space
-			}),
-			label,
-			kind
-		)
-		return row
-	})
-	parts.list.replaceChildren(...rows)
-	return rows
+	list.replaceChildren(
+		...Array.flatMap(matches, (entry, index) => {
+			const row = document.createElement('div')
+			row.className = 'ui-menu-item'
+			row.id = `ui-palette-${index}`
+			row.setAttribute('role', 'option')
+			const label = document.createElement('span')
+			label.textContent = entry.label
+			const end = document.createElement('small')
+			end.className = Array.isReadonlyArrayEmpty(entry.keys) ? 'ui-palette-kind' : 'ui-command-keys'
+			if (Array.isReadonlyArrayEmpty(entry.keys)) end.textContent = entry.kind
+			else end.append(...Array.map(entry.keys, kbd))
+			row.append(
+				// An entry without a symbol keeps its label on the same edge.
+				Option.getOrElse(entry.mark, () => {
+					const space = document.createElement('i')
+					space.className = 'ui-palette-blank'
+					return space
+				}),
+				label,
+				end
+			)
+			// Each group's first entry stands under its heading.
+			if (
+				pipe(
+					matches,
+					Array.get(Number.decrement(index)),
+					Option.exists(before => before.group === entry.group)
+				)
+			) {
+				return [row]
+			}
+			const heading = document.createElement('div')
+			heading.className = 'ui-command-heading'
+			heading.setAttribute('role', 'presentation')
+			heading.textContent = entry.group
+			return [heading, row]
+		})
+	)
+	return elements(list, '[role="option"]')
 }
 
 // The option at `index` chosen, and the field pointing at it.
-function markChosen(parts: ReturnType<typeof paletteParts>, index: number) {
-	const options = elements(parts.list, '[role="option"]')
+function markChosen(list: HTMLElement, field: Option.Option<HTMLElement>, index: number) {
+	const options = elements(list, '[role="option"]')
 	Array.forEach(options, (option, at) => {
 		option.setAttribute('aria-selected', at === index ? 'true' : 'false')
 	})
@@ -369,13 +445,13 @@ function markChosen(parts: ReturnType<typeof paletteParts>, index: number) {
 		options,
 		Array.get(index),
 		Option.map(option => {
-			parts.field.setAttribute('aria-activedescendant', option.id)
+			Option.map(field, input => input.setAttribute('aria-activedescendant', option.id))
 			return option
 		})
 	)
 }
 
-// The other apps, each opening with its palette.
+// The other apps, each opening with its command bar.
 function otherApps() {
 	return pipe(
 		APP_NAMES,
@@ -384,6 +460,8 @@ function otherApps() {
 			app =>
 				({
 					control: Option.none(),
+					group: 'Apps',
+					keys: [],
 					kind: 'App',
 					label: APP_TITLES[app],
 					// A new app has no mark until its artwork is drawn.
@@ -407,7 +485,7 @@ function otherApps() {
 	)
 }
 
-// Every entry once, in the order collected, each with a name. An action both columns draw is one entry; two rows of the same name, such as two saves of one title, and their own writes stay two.
+// Every entry once, in the order collected, each with a name. An action both columns draw is one entry; two rows of the same name, such as two notes of one title, and their own writes stay two.
 function entriesOf(found: readonly Entry[]) {
 	return pipe(
 		found,
@@ -416,17 +494,23 @@ function entriesOf(found: readonly Entry[]) {
 	)
 }
 
-// The palette as it opens with `query` typed over `entries` and the other apps, the best match chosen, drawn still and open in place for the gallery.
+// The command bar as it opens with `query` typed over `entries` and the other apps, the best match chosen, drawn still and open in place for the gallery.
 export function stillPalette(query: string, entries: readonly Omit<Entry, 'run'>[]) {
-	const parts = paletteParts()
-	parts.field.value = query
+	const parts = commandParts()
+	parts.panel.hidden = false
+	parts.panel.style.position = 'static'
+	parts.panel.style.transform = 'none'
 	drawMatches(
-		parts,
-		matching(entriesOf([...Array.map(entries, entry => ({...entry, run: Function.constVoid})), ...otherApps()]), query)
+		parts.list,
+		matching(
+			entriesOf([...Array.map(entries, entry => ({...entry, run: Function.constVoid})), ...otherApps()]),
+			query,
+			{rowsFiltered: false}
+		),
+		Option.none()
 	)
-	markChosen(parts, 0)
-	parts.dialog.setAttribute('open', '')
-	return parts.dialog
+	markChosen(parts.list, Option.none(), 0)
+	return parts.panel
 }
 
 // Back, pressed or reached by Escape, returns focus to the row that opened what it leaves, such as a run's row after its trace, wherever that row is drawn once the page has moved.
@@ -435,42 +519,142 @@ function onBack(event: MouseEvent) {
 	settleBack(new URL(document.URL), 30)
 }
 
-// ⌘K (Ctrl+K off Apple) opens the palette over any app: one field over the entries it matches, arrows choose, Enter runs, Escape closes.
-function install(root: HTMLElement, options: {readonly arrived: boolean}) {
-	const parts = paletteParts()
+// A row of the list as an entry: its link's label, else its name cell, else what it says.
+function rowEntry(link: HTMLElement, group: Group) {
+	const item = Option.fromNullishOr(link.closest('[role="listitem"]'))
+	return {
+		control: Option.some<Element>(link),
+		group,
+		keys: [],
+		kind: 'Row',
+		label: pipe(
+			Option.some(nameOf(link)),
+			Option.filter(String.isNonEmpty),
+			Option.orElse(() =>
+				pipe(
+					item,
+					Option.flatMap(found => first(found, '[data-name]')),
+					Option.orElse(() => item),
+					Option.map(nameOf)
+				)
+			),
+			Option.getOrElse(Function.constant(''))
+		),
+		mark: Option.flatMap(item, markOf),
+		run: () => {
+			link.focus()
+			link.click()
+		}
+	} satisfies Entry
+}
 
+function commandField() {
+	return Option.filter(first(document, FIELD), (input): input is HTMLInputElement => input instanceof HTMLInputElement)
+}
+
+// The bar's field grows into the command bar in place: one field over the entries it matches, arrows choose, Enter runs, Escape clears and closes. Typing also reaches the app's own search, so its list narrows behind.
+function install(root: HTMLElement, options: {readonly arrived: boolean}) {
+	const parts = commandParts()
 	const all = MutableRef.make(Array.empty<Entry>())
 	const shown = MutableRef.make(Array.empty<Entry>())
 	const active = MutableRef.make(0)
 	const release = MutableRef.make(Function.constVoid)
+	const watching = MutableRef.make(Option.none<MutationObserver>())
+	// When G was pressed, for the letter after it.
+	const armed = MutableRef.make(Option.none<number>())
+
+	// The ? sheet: every shortcut once, closed by Escape or a press outside.
+	const sheet = document.createElement('dialog')
+	sheet.className = 'ui-dialog ui-shortcuts'
+	sheet.setAttribute('aria-label', 'Keyboard shortcuts')
+	const sheetTitle = document.createElement('h2')
+	sheetTitle.className = 'ui-dialog-title'
+	sheetTitle.textContent = 'Keyboard shortcuts'
+	const sheetList = document.createElement('dl')
+	Array.forEach(SHORTCUTS, shortcut => {
+		const keys = document.createElement('dt')
+		keys.append(...Array.map(shortcut.keys, kbd))
+		const label = document.createElement('dd')
+		label.textContent = shortcut.label
+		sheetList.append(keys, label)
+	})
+	sheet.append(sheetTitle, sheetList)
 
 	function choose(index: number) {
 		MutableRef.set(active, index)
-		Option.map(markChosen(parts, index), option => {
+		Option.map(markChosen(parts.list, commandField(), index), option => {
 			option.scrollIntoView({block: 'nearest'})
 		})
 	}
 
 	function close() {
-		if (parts.dialog.open) parts.dialog.close()
+		if (!document.documentElement.hasAttribute('data-command-open')) return
+		document.documentElement.removeAttribute('data-command-open')
+		parts.panel.hidden = true
+		parts.scrim.hidden = true
+		Option.map(MutableRef.get(watching), observer => observer.disconnect())
+		MutableRef.set(watching, Option.none())
+		MutableRef.get(release)()
+		MutableRef.set(release, Function.constVoid)
+		Option.map(commandField(), input => {
+			input.removeAttribute('aria-activedescendant')
+			input.setAttribute('aria-expanded', 'false')
+		})
 	}
+
+	function showShortcuts() {
+		close()
+		if (!sheet.isConnected) document.body.append(sheet)
+		if (!sheet.open) sheet.showModal()
+	}
+
+	const builtIn: readonly Entry[] = [
+		{
+			control: Option.none(),
+			group: 'Actions',
+			keys: ['⌘', '\\'],
+			kind: 'Action',
+			label: 'Toggle sidebar',
+			mark: Option.none(),
+			run: toggleSidebar
+		},
+		{
+			control: Option.none(),
+			group: 'Actions',
+			keys: ['?'],
+			kind: 'Action',
+			label: 'Keyboard shortcuts',
+			mark: Option.none(),
+			run: showShortcuts
+		}
+	]
 
 	function run(index: number) {
 		const entry = Array.get(MutableRef.get(shown), index)
 		close()
+		Option.map(commandField(), input => input.blur())
 		Option.map(entry, found => found.run())
 	}
 
 	function draw() {
 		// The chosen entry stays chosen while the list under it changes.
 		const before = Array.get(MutableRef.get(shown), MutableRef.get(active))
-		const matches = matching(MutableRef.get(all), parts.field.value)
+		const field = commandField()
+		const text = Option.match(field, {onNone: Function.constant(''), onSome: Struct.get('value')})
+		// An app that wires its own search narrows its rows itself, so the bar keeps them as the app chose them.
+		const matches = matching(MutableRef.get(all), text, {
+			rowsFiltered: Option.exists(field, input => input.name === 'search')
+		})
 		MutableRef.set(shown, matches)
-		const rows = drawMatches(parts, matches)
+		const rows = drawMatches(parts.list, matches, field)
 		if (Array.isReadonlyArrayEmpty(rows)) return
 		Array.forEach(rows, (row, index) => {
 			row.addEventListener('pointermove', () => {
 				if (MutableRef.get(active) !== index) choose(index)
+			})
+			// The field keeps focus through a press, so the bar does not close before the entry runs.
+			row.addEventListener('pointerdown', event => {
+				event.preventDefault()
 			})
 			row.addEventListener('click', () => {
 				run(index)
@@ -495,38 +679,12 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		)
 	}
 
-	// What the page draws now: the list's rows, the showing columns' bar actions and menus, the sidebar's pages and the other apps.
+	// What the page draws now: what needs a look, the list's rows, the sections, the columns' actions and the other apps.
 	function collect() {
-		const rows = pipe(
-			first(document, LIST),
-			Option.match({onNone: Array.empty<HTMLElement>, onSome: pane => elements(pane, ROW)}),
-			Array.map(link => {
-				const item = Option.fromNullishOr(link.closest('[role="listitem"]'))
-				return {
-					control: Option.some<Element>(link),
-					kind: 'Row',
-					// The link's label, else the row's name cell, else what the row says.
-					label: pipe(
-						Option.some(nameOf(link)),
-						Option.filter(String.isNonEmpty),
-						Option.orElse(() =>
-							pipe(
-								item,
-								Option.flatMap(found => first(found, '[data-name]')),
-								Option.orElse(() => item),
-								Option.map(nameOf)
-							)
-						),
-						Option.getOrElse(Function.constant(''))
-					),
-					mark: Option.flatMap(item, markOf),
-					run: () => {
-						link.focus()
-						link.click()
-					}
-				} satisfies Entry
-			})
-		)
+		const list = first(document, LIST)
+		const links = Option.match(list, {onNone: Array.empty<HTMLElement>, onSome: pane => elements(pane, ROW)})
+		const needsLook = Array.filter(links, link => Predicate.isNotNull(link.closest('[data-verdict]')))
+		const rows = Array.filter(links, link => Predicate.isNull(link.closest('[data-verdict]')))
 		const actions = pipe(
 			elements(document, '[data-pane] > header'),
 			// A folded column's actions wait until it shows, so none acts on an item out of sight.
@@ -534,14 +692,15 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			Array.flatMap(bar =>
 				elements(
 					bar,
-					// The bar's own palette button is where the palette came from, not an action in it; account actions, such as Sign out, live only in the account menu.
-					':is(button, a[href]):not(:disabled, [popovertarget], [popover] *, [data-palette-open], [data-account] *), [data-menu] [data-menu-item]:not(:disabled, [data-account] *)'
+					':is(button, a[href]):not(:disabled, [popovertarget], [popover] *, [data-back]), [data-menu] [data-menu-item]:not(:disabled)'
 				)
 			),
 			Array.map(
 				element =>
 					({
 						control: Option.none(),
+						group: 'Actions',
+						keys: [],
 						kind: 'Action',
 						// A menu's or filter's item reads with its group's name, such as Sort › Newest.
 						label: pipe(
@@ -558,7 +717,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		)
 		// A row's own write, such as Approve or End beside its link, named for its item; disclosure and toggles stay on the row.
 		const rowActions = pipe(
-			first(document, LIST),
+			list,
 			Option.match({
 				onNone: Array.empty<HTMLElement>,
 				onSome: pane =>
@@ -571,6 +730,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 				element =>
 					({
 						control: Option.some<Element>(element),
+						group: 'Actions',
+						keys: [],
 						kind: 'Action',
 						label: nameOf(element),
 						mark: markOf(element),
@@ -578,54 +739,94 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 					}) satisfies Entry
 			)
 		)
-		const pages = Array.map(
-			elements(document, 'nav[popover] [data-menu-item]:not([aria-current="page"])'),
+		const sections = Array.map(
+			elements(document, 'nav[popover] [data-menu-item]'),
 			link =>
 				({
 					control: Option.none(),
+					group: 'Go to',
+					keys: Option.match(Option.fromNullishOr(link.getAttribute('data-section-key')), {
+						onNone: Array.empty<string>,
+						onSome: key => ['G', String.toUpperCase(key)]
+					}),
 					kind: 'Page',
-					label: nameOf(link),
+					label: pipe(
+						first(link, 'span:not(.ui-icon, .ui-count)'),
+						Option.map(nameOf),
+						Option.getOrElse(() => nameOf(link))
+					),
 					mark: markOf(link),
 					run: () => link.click()
 				}) satisfies Entry
 		)
-		MutableRef.set(all, entriesOf([...rows, ...actions, ...rowActions, ...pages, ...otherApps()]))
+		MutableRef.set(
+			all,
+			entriesOf([
+				...Array.map(needsLook, link => rowEntry(link, 'Needs a look')),
+				...Array.map(rows, link => rowEntry(link, 'Matches')),
+				...sections,
+				...actions,
+				...rowActions,
+				...builtIn,
+				...otherApps()
+			])
+		)
 		draw()
 	}
 
-	// What the page draws while the palette is open, such as rows a read just brought, joins the entries.
-	const observer = observeByFrame(collect)
-
 	function open() {
-		if (parts.dialog.open) return
-		if (!parts.dialog.isConnected) document.body.append(parts.dialog)
-		parts.field.value = ''
-		// A fresh palette chooses its first entry, not the last query's.
-		MutableRef.set(shown, Array.empty())
-		MutableRef.set(active, 0)
-		collect()
-		parts.dialog.showModal()
-		parts.field.focus()
-		MutableRef.set(release, HtmlSubscription.holdModal(parts.dialog))
-		observer.observe(root, {
-			attributeFilter: ['aria-current', 'aria-pressed', 'disabled'],
-			childList: true,
-			subtree: true
+		Option.map(commandField(), input => {
+			if (document.activeElement !== input) input.focus()
+			if (document.documentElement.hasAttribute('data-command-open')) return
+			if (!parts.panel.isConnected) document.body.append(parts.scrim, parts.panel)
+			document.documentElement.setAttribute('data-command-open', '')
+			parts.panel.hidden = false
+			parts.scrim.hidden = false
+			input.setAttribute('role', 'combobox')
+			input.setAttribute('aria-controls', 'ui-palette-list')
+			input.setAttribute('aria-expanded', 'true')
+			// A fresh bar chooses its first entry, not the last query's.
+			MutableRef.set(shown, Array.empty())
+			MutableRef.set(active, 0)
+			collect()
+			MutableRef.set(release, HtmlSubscription.holdModal(parts.panel))
+			// What the page draws while the bar is open, such as rows a search just brought, joins the entries.
+			const observer = observeByFrame(collect)
+			observer.observe(root, {
+				attributeFilter: ['aria-current', 'aria-pressed', 'disabled'],
+				childList: true,
+				subtree: true
+			})
+			MutableRef.set(watching, Option.some(observer))
 		})
 	}
 
 	function onFieldKey(event: KeyboardEvent) {
-		if (event.isComposing || event.key === 'Process') return
-		const count = MutableRef.get(shown).length
-		// The keys that opened the palette close it again.
-		if (paletteKeys(event)) {
-			event.preventDefault()
-			close()
+		if (
+			!(event.target instanceof HTMLInputElement) ||
+			!event.target.matches(FIELD) ||
+			event.isComposing ||
+			event.key === 'Process'
+		) {
 			return
 		}
+		if (!document.documentElement.hasAttribute('data-command-open')) {
+			if (event.key === 'ArrowDown' || event.key === 'Enter') open()
+			return
+		}
+		const count = MutableRef.get(shown).length
 		if (event.key === 'Enter') {
 			event.preventDefault()
 			run(MutableRef.get(active))
+			return
+		}
+		if (event.key === 'Escape') {
+			// A field with text clears first, as a search field does by itself; an empty one closes the bar and returns to the rows.
+			if (String.isNonEmpty(event.target.value)) return
+			event.preventDefault()
+			close()
+			event.target.blur()
+			pipe(first(document, LIST), Option.flatMap(homeRow), Option.map(focusRow))
 			return
 		}
 		if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
@@ -634,73 +835,142 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		choose(Number.remainder(MutableRef.get(active) + (event.key === 'ArrowDown' ? 1 : Number.decrement(count)), count))
 	}
 
-	// A new query chooses its best match.
-	function onInput() {
+	function onFocusIn(event: FocusEvent) {
+		if (event.target instanceof Element && event.target.matches(FIELD)) {
+			open()
+			return
+		}
+		// Focus that leaves the field and the panel closes the bar.
+		if (
+			document.documentElement.hasAttribute('data-command-open') &&
+			event.target instanceof Node &&
+			!parts.panel.contains(event.target)
+		) {
+			close()
+		}
+	}
+
+	function onInput(event: Event) {
+		if (!(event.target instanceof Element) || !event.target.matches(FIELD)) return
+		if (!document.documentElement.hasAttribute('data-command-open')) open()
+		// A new query chooses its best match.
 		MutableRef.set(shown, Array.empty())
 		draw()
 	}
 
-	function onClose() {
-		observer.disconnect()
-		MutableRef.get(release)()
-		MutableRef.set(release, Function.constVoid)
-	}
-
-	// A press on the scrim, outside the dialog's box, closes it.
-	function onScrim(event: MouseEvent) {
-		if (event.target === parts.dialog) close()
-	}
-
-	// A control that names the palette, such as the list bar's, opens it.
 	function onPress(event: MouseEvent) {
-		if (event.target instanceof Element && Predicate.isNotNull(event.target.closest('[data-palette-open]'))) open()
+		if (!(event.target instanceof Element)) return
+		if (Predicate.isNotNull(event.target.closest('[data-sidebar-toggle]'))) {
+			event.preventDefault()
+			toggleSidebar()
+			return
+		}
+		if (Predicate.isNotNull(event.target.closest('[data-shortcuts-open]'))) {
+			showShortcuts()
+			return
+		}
+		const theme = event.target.closest('[data-theme-choice]')
+		if (Predicate.isNotNull(theme)) applyTheme(theme.getAttribute('data-theme-choice') ?? 'system')
 	}
 
-	// App keys come first: a key a screen already took, such as its own `/` or Escape, is not taken again.
+	// What each key does outside text fields, held sheets and menus; none leaves the key to the page.
+	const keys: Readonly<Record<string, (event: KeyboardEvent) => Option.Option<void>>> = {
+		' ': () => fold('toggle'),
+		'/': event => {
+			if (event.repeat) return Option.none()
+			open()
+			return Option.some(undefined)
+		},
+		'?': () => {
+			showShortcuts()
+			return Option.some(undefined)
+		},
+		'1': () => viewAt(0),
+		'2': () => viewAt(1),
+		'3': () => viewAt(2),
+		ArrowDown: () => stepRow(1),
+		ArrowLeft: () => Option.orElse(fold('close'), () => (Option.isSome(focusedRow()) ? back() : Option.none())),
+		ArrowRight: () => fold('open'),
+		ArrowUp: () => stepRow(-1),
+		Escape: event => (typing(event) || event.defaultPrevented ? Option.none() : back()),
+		g: event => {
+			MutableRef.set(armed, Option.some(event.timeStamp))
+			return Option.some(undefined)
+		},
+		j: () => stepRow(1),
+		k: () => stepRow(-1)
+	}
+
+	// App keys come first: a key a screen already took, such as its own Escape, is not taken again.
 	function onKeyDown(event: KeyboardEvent) {
-		// A screen's own Escape, such as closing its search, still leaves an empty field for its rows.
 		if (event.isComposing || (event.defaultPrevented && event.key !== 'Escape')) return
-		// A chord types nothing, so it opens the palette from a field as well, before the browser takes Ctrl+K for its own search.
+		// A chord types nothing, so it works from a field as well, before the browser takes Ctrl+K for its own search.
 		if (paletteKeys(event)) {
 			event.preventDefault()
-			open()
+			;(document.documentElement.hasAttribute('data-command-open') ? close : open)()
+			return
+		}
+		if (sidebarKeys(event)) {
+			event.preventDefault()
+			toggleSidebar()
 			return
 		}
 		if (event.ctrlKey || event.metaKey || event.altKey) return
 		if (event.key !== 'Escape' && typing(event)) return
 		// A sheet, menu or popover holds the keys while it is open.
 		if (Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))) return
-		if (Option.isSome(Option.flatMap(Option.fromUndefinedOr(KEYS[event.key]), press => press(event)))) {
+		// G, then a section's letter: its jump, while the letter follows soon enough; otherwise the key's own action.
+		if (
+			pipe(
+				MutableRef.getAndSet(armed, Option.none()),
+				Option.filter(at => event.timeStamp - at < JUMP_MS && event.key.length === 1),
+				Option.flatMap(() =>
+					first(document, `nav[popover] [data-section-key="${CSS.escape(String.toLowerCase(event.key))}"]`)
+				),
+				Option.map(link => () => {
+					link.click()
+					return Option.some(undefined)
+				}),
+				Option.orElse(() => Record.get(keys, event.key)),
+				Option.flatMap(press => press(event)),
+				Option.isSome
+			)
+		) {
 			event.preventDefault()
 		}
 	}
 
-	parts.field.addEventListener('keydown', onFieldKey)
-	parts.field.addEventListener('input', onInput)
-	parts.dialog.addEventListener('close', onClose)
-	parts.dialog.addEventListener('click', onScrim)
+	if (localStorage.getItem(sidebarKey()) === 'hidden') document.documentElement.setAttribute('data-sidebar-hidden', '')
+	applyTheme(localStorage.getItem(THEME_KEY) ?? 'system')
+	sheet.addEventListener('click', event => {
+		if (event.target === sheet) sheet.close()
+	})
+	parts.scrim.addEventListener('click', close)
+	document.addEventListener('focusin', onFocusIn)
+	document.addEventListener('input', onInput)
+	document.addEventListener('keydown', onFieldKey)
 	addEventListener('keydown', onKeyDown)
 	root.addEventListener('click', onPress)
 	root.addEventListener('click', onBack)
-	if (options.arrived) open()
+	if (options.arrived) requestAnimationFrame(open)
 	return () => {
 		removeEventListener('keydown', onKeyDown)
+		document.removeEventListener('focusin', onFocusIn)
+		document.removeEventListener('input', onInput)
+		document.removeEventListener('keydown', onFieldKey)
 		root.removeEventListener('click', onPress)
 		root.removeEventListener('click', onBack)
-		parts.field.removeEventListener('keydown', onFieldKey)
-		parts.field.removeEventListener('input', onInput)
-		parts.dialog.removeEventListener('click', onScrim)
 		close()
-		parts.dialog.removeEventListener('close', onClose)
-		onClose()
-		parts.dialog.remove()
+		parts.panel.remove()
+		parts.scrim.remove()
+		sheet.remove()
 	}
 }
 
 // One installation per page, however many views it mounts.
 const installed = MutableRef.make(false)
 
-// The palette and the table keys every app shares: every table walks with j and k, opens with Enter, backs out with Escape and searches with `/`.
+// The command bar and the keys every app shares: rows walk with ↑↓ or j and k, open with Enter, expand with → or Space, collapse or back out with ← and Escape; G jumps to a section, 1–3 switch the view, ⌘\ toggles the sidebar and ? lists them.
 export function layerKeyboard(root: HTMLElement) {
 	const arrived = location.hash === ARRIVE
 	if (arrived) history.replaceState(history.state, '', `${location.pathname}${location.search}`)

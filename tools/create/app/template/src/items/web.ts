@@ -10,7 +10,7 @@ import {Dialog, Empty, Notice} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Screen, Shell} from '@deslop/components/web/shell'
+import {Screen, Shell, navSections} from '@deslop/components/web/shell'
 import type {PaneOptions} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
 import {Cell, Meta, RowTarget, Table, TableRow, Text} from '@deslop/components/web/table'
@@ -19,7 +19,7 @@ import type {ColumnOptions} from '@deslop/components/web/table'
 import type {ItemsScreen} from '#app'
 import {AppRoute} from '#reads'
 
-import {ADD_ITEM, Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
+import {ADD_ITEM, SECTIONS, Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
 
 const ADD_FORM = 'add-item'
 const TITLE_FIELD = 'add-item-title'
@@ -72,6 +72,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 			const stale = staleLine(screen)
 			return Screen(h).children(
 				Shell(h, {
+					account: {...screen.accountSignOut, signIn: screen.authenticate},
 					app: 'template-app',
 					back: Option.map(screen.selection.id, () => ({
 						href: AppRoute.print(AppRoute.Home({search: {item: screen.id, pane: Option.some('items')}})),
@@ -106,7 +107,12 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 						title: 'template-app'
 					},
 					name: 'template-app',
-					retry: screen.retry
+					retry: screen.retry,
+					sections: navSections(SECTIONS, {
+						current: 'items',
+						href: () => AppRoute.print(AppRoute.Home({search: {item: screen.id, pane: Option.some('items')}})),
+						press: () => screen.selection.back
+					})
 				}),
 				// Add's dialog: the title field, and Cancel and Add at its foot; closed, it stays drawn so it can fade out.
 				Dialog(

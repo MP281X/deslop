@@ -17,7 +17,7 @@ import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
-import {chapterList, placeOf, seriesTabs} from '#library/iphone.ts'
+import {chapterList, placeOf, seriesSections} from '#library/iphone.ts'
 import {CHAPTERS_FAILED} from '#library/screen.ts'
 import {Reader} from '#reader/iphone.ts'
 
@@ -28,7 +28,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 		return Option.getOrElse(shellProblem(h, ui, screen), () => {
 			// Until the chapters are read there is nothing to list.
 			const waited = screen.waiting ? LOADING : READY
-			const read = screen.failed ? PaneRead.Failed({message: CHAPTERS_FAILED, retry: false}) : waited
+			const read = screen.failed ? PaneRead.Failed({message: CHAPTERS_FAILED}) : waited
 			const page: OpmScreen['reader'] = screen.reader
 			// The page's size is the screen's, so a fold or a rotation keeps the place.
 			const view = Predicate.isUndefined(page) ? h.view : screen.readerLayout(h.view, 'layout')
@@ -41,20 +41,20 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 					)
 				}) ?? accountAlert<never>(system, screen.accountSignOut)
 			const pane = splitPane<never>(h, system, {
+				account: screen.accountSignOut,
 				detail: {content: Function.constUndefined, read: READY, title: ''},
 				list: {
 					content: () => chapterList(screen, theme),
 					notice: screen.notice,
 					place: placeOf(screen, `chapters:${screen.series}`),
 					read,
-					title: screen.chapters.empty ? 'OPM' : SERIES_NAMES[screen.series],
-					toolbar: {actions: screen.profile, choose: screen.choose}
+					title: SERIES_NAMES[screen.series]
 				},
 				presentation: Predicate.isUndefined(page) ? presentation : undefined,
 				retry: screen.retry,
 				search: {input: screen.searchInput, prompt: 'Chapter number or name', query: screen.query},
-				single: true,
-				tabs: seriesTabs(screen)
+				sections: seriesSections(screen),
+				single: true
 			})
 			// The stack is there to push a chapter. Without one it would hold the split alone, and a cold launch on a folded Duo would draw nothing until a resize.
 			const stack = Predicate.isUndefined(page)

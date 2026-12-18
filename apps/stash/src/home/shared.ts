@@ -1,6 +1,8 @@
-import {Array, HashSet, Number, Function, Option, Order, String, pipe} from 'effect'
+import {Array, HashSet, Number, Function, Option, Order, Schema, String, pipe} from 'effect'
 
 import {noneOf} from '@deslop/components/format'
+import {sections} from '@deslop/components/sections'
+import type {Section} from '@deslop/components/sections'
 
 import type {NoteItem} from '#notes/contract.ts'
 import {Query, searchable} from '#notes/shared.ts'
@@ -97,5 +99,15 @@ export const SEARCH_PROMPT = 'Search or #tag'
 // What the tags page's search field says while empty: it finds tags by name.
 export const TAG_SEARCH_PROMPT = 'Search tags'
 
-// The home's two pages by their names, the web's sidebar groups and the iPhone's tabs.
-export const PAGES = {saves: 'Saves', tags: 'Tags'} as const
+// Which list the home shows: the saves, or the tags they were filed under.
+export type HomeView = typeof HomeView.Type
+export const HomeView = Schema.Literals(['saves', 'tags'])
+
+// The home's two pages by their names.
+export const PAGES = {saves: 'Notes', tags: 'Tags'} as const
+
+// Stash's sections, declared once: the web's sidebar, the iPhone's section menu and the G jumps read them.
+export const SECTIONS = sections([
+	{id: 'saves', key: 'n', label: PAGES.saves, symbol: 'doc.text'},
+	{id: 'tags', key: 't', label: PAGES.tags, symbol: 'tag'}
+] as const satisfies readonly Section<HomeView>[])

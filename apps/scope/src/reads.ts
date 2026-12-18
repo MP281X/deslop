@@ -82,7 +82,7 @@ export function readProblem(read: AsyncResult.AsyncResult<unknown, unknown>, nou
 
 export function paneRead(read: AsyncResult.AsyncResult<unknown, unknown>, noun: string) {
 	if (Option.isSome(blockingFailure(read))) {
-		return PaneRead.Failed({message: readProblem(read, noun) ?? 'Reconnecting…', retry: false})
+		return PaneRead.Failed({message: readProblem(read, noun) ?? 'Reconnecting…'})
 	}
 	return AsyncResult.isInitial(read) ? LOADING : READY
 }

@@ -1,11 +1,10 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
+import {Array, Function, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {Beside} from './beside.ts'
 import {Modifier, SECONDARY} from './modifiers.ts'
 import type {WriteFeedback} from './modifiers.ts'
-import {signOutOf, withProfile, withoutAccount} from './navigation.ts'
 import type {Leaf} from './pane.ts'
 import {loadingView, unavailable} from './states.ts'
 import {neutralTint, packageView} from './swift-ui.ts'
@@ -13,8 +12,10 @@ import type {SwiftUI} from './swift-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
 
 import {checkedActions} from '#src/shared/model.ts'
-import type {Press, SFSymbol, ToolbarOptions} from '#src/shared/model.ts'
+import type {Press, SignedIn, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead} from '#src/shared/panes.ts'
+import {NO_LINE} from '#src/shared/sections.ts'
+import type {Section, SectionLine} from '#src/shared/sections.ts'
 
 export type ColumnLayout = {readonly beside: boolean}
 
@@ -84,12 +85,7 @@ export type Writes = {readonly count: number; readonly feedback: WriteFeedback}
 function column<M>(
 	ui: SwiftUI,
 	pane: ColumnOptions<M>,
-	place: {
-		readonly beside: boolean
-		readonly extra?: Option.Option<ToolbarOptions> | undefined
-		readonly profile: Option.Option<Leaf<M>>
-		readonly retry: Press
-	}
+	place: {readonly beside: boolean; readonly extra?: Option.Option<ToolbarOptions> | undefined; readonly retry: Press}
 ) {
 	const content = PaneRead.match(pane.read, {
 		Failed: failed =>
@@ -97,13 +93,13 @@ function column<M>(
 				...(Predicate.isUndefined(pane.noun)
 					? {title: failed.message}
 					: {cause: failed.message, title: `Couldn’t load ${pane.noun}`}),
-				retry: failed.retry ? place.retry : undefined,
+				retry: place.retry,
 				symbol: 'exclamationmark.triangle'
 			}),
 		Loading: () => (Predicate.isUndefined(pane.waiting) ? loadingView<M>(ui) : pane.waiting({beside: place.beside})),
 		Ready: () => pane.content({beside: place.beside})
 	})
-	const toolbar = withoutAccount(Option.fromUndefinedOr(pane.toolbar))
+	const toolbar = Option.fromUndefinedOr(pane.toolbar)
 	const extra = place.extra ?? Option.none()
 	const large = String.isNonEmpty(pane.title)
 	const heading = pipe(
@@ -194,7 +190,7 @@ function column<M>(
 				group =>
 					Array.map(checkedActions(group.found.actions), action =>
 						toolbarItem<M>(`${group.prefix}${action.id}`, {
-							placement: action.primary && Option.isNone(place.profile) ? 'primaryAction' : 'topBarTrailing',
+							placement: action.primary ? 'primaryAction' : 'topBarTrailing',
 							prominent: action.primary
 						}).children(toolbarControl<M>(ui, action, group.found.choose, {neutral: true}))
 					)
@@ -203,41 +199,62 @@ function column<M>(
 				Option.map(accessory, control =>
 					toolbarItem<M>('accessory', {placement: 'topBarTrailing', prominent: false}).children(control)
 				)
-			),
-			...Option.toArray(
-				Option.map(place.profile, avatar =>
-					// The list's actions take the trailing edge, so its account leads, folded or open. One placement keeps one item across a fold: a moved item is a new one, and the system can drop it from the bar.
-					toolbarItem<M>('profile', {
-						placement:
-							Predicate.isUndefined(place.extra) && Option.isSome(toolbar) ? 'topBarLeading' : 'topBarTrailing',
-						prominent: true
-					}).children(avatar)
-				)
 			)
 		)
 }
 
-// One page of an app's tab bar: its word, its SF Symbol and a count it waits on, such as sign-ins to approve.
-export type TabOptions = {
-	readonly badge?: number
-	readonly id: string
-	readonly label: string
-	readonly symbol: SFSymbol
-}
-type PaneTabEncoded = {readonly badge: number; readonly id: string; readonly label: string; readonly symbol: string}
-
-// The app's pages as the tab bar at the foot of its list, folded or open: one tap switches page. `choose` hears the page chosen by its id, as a title menu's did.
+// A segmented switch's choices under a column's title, such as an app's Runs · Logs · Metrics: one tap shows another, heard by `choose` with its id.
 export type TabsOptions = {
 	readonly choose: ToolbarOptions['choose']
-	readonly items: readonly TabOptions[]
+	readonly items: readonly {readonly id: string; readonly label: string}[]
 	readonly selected: string
 }
 
-// The bar's search tab: its field takes the bar's place and searches the page shown. Each edit reaches `input` as a `searchText` event with its `value`; leaving the tab clears the query.
+// The app's sections, from its `SECTIONS`, in the glass Menu at the foot of its list, folded or open: each with its live line. `choose` hears the section chosen by its id.
+export type SectionsOptions = {
+	readonly choose: ToolbarOptions['choose']
+	readonly items: readonly (Section & {readonly line: SectionLine})[]
+	readonly selected: string
+}
+type PaneSectionEncoded = {
+	readonly id: string
+	readonly label: string
+	readonly summary: string
+	readonly symbol: string
+}
+
+// An app's sections as its Menu lists them: the one shown, how a choice reaches the screen, and what each says now.
+export function sectionsOf<Id extends string>(
+	list: readonly Section<Id>[],
+	options: {
+		readonly choose: ToolbarOptions['choose']
+		readonly line?: ((id: Id) => SectionLine) | undefined
+		readonly selected: Id
+	}
+) {
+	return {
+		choose: options.choose,
+		items: Array.map(list, section => ({
+			...section,
+			line: Predicate.isUndefined(options.line) ? NO_LINE : options.line(section.id)
+		})),
+		selected: options.selected
+	} satisfies SectionsOptions
+}
+
+// The account, the section Menu's last group: the screen's `accountSignOut`.
+export type AccountOptions = {
+	readonly account: Option.Option<SignedIn>
+	readonly pending: boolean
+	readonly press: Press
+}
+
+// The bar's search, at its trailing end: the button grows into the field in place and searches every section. Each edit reaches `input` as a `searchText` event with its `value`; the query stays until it is cleared.
 export type TabSearch = {readonly input: Press; readonly prompt: string; readonly query: string}
 
 // The system's split in Swift, its first child the list and its second the detail.
 const split = packageView<{
+	readonly accountName: string
 	readonly compactDetail: boolean
 	readonly detailPlace: string
 	readonly listPlace: string
@@ -246,26 +263,36 @@ const split = packageView<{
 	readonly query: string
 	readonly scopedSearch: boolean
 	readonly search: boolean
+	readonly section: string
+	readonly sections: readonly PaneSectionEncoded[]
+	readonly signingOut: boolean
+	readonly signsOut: boolean
 	readonly single: boolean
-	readonly tab: string
-	readonly tabs: readonly PaneTabEncoded[]
 }>('PaneSplitView', {
 	topSearchText: (node, payload: unknown, host) => host.fire(node, 'searchText', payload),
-	topTab: (node, payload: unknown, host) => host.fire(node, 'tab', payload)
+	topSection: (node, payload: unknown, host) => host.fire(node, 'section', payload),
+	topSignOut: (node, payload: unknown, host) => host.fire(node, 'signOut', payload)
 })
 
 // What the Swift split is given, each option with its default.
 function splitProps(options: {
+	readonly account?: AccountOptions | undefined
 	readonly compactDetail?: boolean
 	readonly detail: Pick<ColumnOptions<never>, 'place'>
 	readonly list: Pick<ColumnOptions<never>, 'place'>
 	readonly listWidth?: number
 	readonly scopedSearch?: boolean
 	readonly search?: TabSearch | undefined
+	readonly sections: SectionsOptions
 	readonly single?: boolean
-	readonly tabs?: TabsOptions | undefined
 }) {
 	return {
+		accountName: pipe(
+			Option.fromUndefinedOr(options.account),
+			Option.flatMap(Struct.get('account')),
+			Option.flatMap(Struct.get('profile')),
+			Option.match({onNone: Function.constant(''), onSome: profile => profile.name})
+		),
 		compactDetail: options.compactDetail === true,
 		detailPlace: options.detail.place ?? '',
 		listPlace: options.list.place ?? '',
@@ -274,14 +301,20 @@ function splitProps(options: {
 		query: options.search?.query ?? '',
 		scopedSearch: options.scopedSearch === true,
 		search: Predicate.isNotUndefined(options.search),
-		single: options.single === true,
-		tab: options.tabs?.selected ?? '',
-		tabs: Array.map(options.tabs?.items ?? [], item => ({
-			badge: item.badge ?? 0,
+		section: options.sections.selected,
+		sections: Array.map(options.sections.items, item => ({
 			id: item.id,
 			label: item.label,
+			summary: Option.getOrElse(item.line.summary, Function.constant('')),
 			symbol: item.symbol
-		}))
+		})),
+		signingOut: options.account?.pending === true,
+		signsOut: pipe(
+			Option.fromUndefinedOr(options.account),
+			Option.flatMap(Struct.get('account')),
+			Option.exists(Struct.get('signOut'))
+		),
+		single: options.single === true
 	}
 }
 
@@ -290,6 +323,8 @@ export function splitPane<M>(
 	h: Native.H<M>,
 	ui: SwiftUI,
 	options: {
+		// The signed-in account, the Menu's last group; an app nobody signs in to, such as Portfolio, has none.
+		readonly account?: AccountOptions | undefined
 		// A fixed sidebar, such as Portfolio's rail, gives way to the detail alone when folded.
 		readonly compactDetail?: boolean
 		readonly detail: ColumnOptions<M>
@@ -299,89 +334,78 @@ export function splitPane<M>(
 		readonly retry: Press
 		readonly scopedSearch?: boolean
 		readonly search?: TabSearch | undefined
+		readonly sections: SectionsOptions
 		readonly single?: boolean
-		readonly tabs?: TabsOptions | undefined
 		readonly writes?: Writes | undefined
 	}
 ) {
-	const signOut = signOutOf(Option.fromUndefinedOr(options.list.toolbar))
-	const listActions = withoutAccount(Option.fromUndefinedOr(options.list.toolbar))
-	return withProfile<M>(h, ui, signOut, avatar => {
-		const profile = Option.liftPredicate(
-			avatar,
-			(found): found is Leaf<M> => Predicate.isNotNullish(found) && found !== false
-		)
-		return Beside(h, {
-			key: 'beside',
-			view: beside => {
-				// Only landscape has a side rail. In portrait leave the account with the list so it cannot displace the detail title.
-				const rail = (beside.rail && options.single !== true) || (!beside.beside && options.compactDetail === true)
-				const listColumn = column(ui, rail ? {...options.list, toolbar: undefined} : options.list, {
+	return Beside(h, {
+		key: 'beside',
+		view: beside => {
+			// Only landscape has a side rail, where the list's actions join the detail's bar.
+			const rail = (beside.rail && options.single !== true) || (!beside.beside && options.compactDetail === true)
+			const listColumn = column(ui, rail ? {...options.list, toolbar: undefined} : options.list, {
+				beside: beside.beside,
+				retry: options.retry
+			})
+			const detailColumn = column(
+				ui,
+				beside.beside ? options.detail : {...options.detail, notice: options.detail.notice ?? options.list.notice},
+				{
 					beside: beside.beside,
-					profile: rail ? Option.none() : profile,
+					extra: rail ? Option.fromUndefinedOr(options.list.toolbar) : Option.none(),
 					retry: options.retry
-				})
-
-				const detailColumn = column(
-					ui,
-					beside.beside ? options.detail : {...options.detail, notice: options.detail.notice ?? options.list.notice},
-					{
-						beside: beside.beside,
-						extra: rail ? listActions : Option.none(),
-						profile: rail ? profile : Option.none(),
-						retry: options.retry
-					}
-				)
-				const props = splitProps(options)
-				const pane = split<M>()
-					.prop('scopedSearch', props.scopedSearch)
-					.prop('tabs', props.tabs)
-					.prop('tab', props.tab)
-					.prop('search', props.search)
-					.prop('query', props.query)
-					.prop('prompt', props.prompt)
-					.prop('compactDetail', props.compactDetail)
-					.prop('single', props.single)
-					.prop('listPlace', props.listPlace)
-					.prop('listWidth', props.listWidth)
-					.prop('detailPlace', props.detailPlace)
-					.children(
-						ui
-							.Group<M>()
-							.key('list')
-							.prop(
-								'modifiers',
-								// The list stays in the hierarchy folded or open, so it plays each write's haptic.
-								Option.toArray(
-									Option.map(Option.fromUndefinedOr(options.writes), writes => Modifier.cases.writeHaptic.make(writes))
-								)
-							)
-							.children(listColumn),
-						ui.Group<M>().key('detail').children(detailColumn)
-					)
-				// The split hears a page chosen in its tab bar, by its id, and each edit of the bar's search.
-				const chosen = Option.match(Option.fromUndefinedOr(options.tabs), {
-					onNone: () => pane,
-					onSome: tabs =>
-						tabs.choose(pane, 'tab', payload =>
-							Option.map(
-								Schema.decodeUnknownOption(Schema.Struct({tab: Schema.NonEmptyString}))(payload),
-								Struct.get('tab')
+				}
+			)
+			const props = splitProps(options)
+			const pane = split<M>()
+				.prop('scopedSearch', props.scopedSearch)
+				.prop('sections', props.sections)
+				.prop('section', props.section)
+				.prop('accountName', props.accountName)
+				.prop('signsOut', props.signsOut)
+				.prop('signingOut', props.signingOut)
+				.prop('search', props.search)
+				.prop('query', props.query)
+				.prop('prompt', props.prompt)
+				.prop('compactDetail', props.compactDetail)
+				.prop('single', props.single)
+				.prop('listPlace', props.listPlace)
+				.prop('listWidth', props.listWidth)
+				.prop('detailPlace', props.detailPlace)
+				.children(
+					ui
+						.Group<M>()
+						.key('list')
+						.prop(
+							'modifiers',
+							// The list stays in the hierarchy folded or open, so it plays each write's haptic.
+							Option.toArray(
+								Option.map(Option.fromUndefinedOr(options.writes), writes => Modifier.cases.writeHaptic.make(writes))
 							)
 						)
-				})
-				return ui
-					.Host<M>()
-					.key('pane')
-					.style({flex: 1})
-					.children(
-						Option.match(Option.fromUndefinedOr(options.search), {
-							onNone: () => chosen,
-							onSome: search => search.input(chosen, 'searchText')
-						}),
-						options.presentation
-					)
-			}
-		})
+						.children(listColumn),
+					ui.Group<M>().key('detail').children(detailColumn)
+				)
+			// The split hears a section chosen in its Menu or sidebar, by its id, Sign out, and each edit of the bar's search.
+			const sectioned = options.sections.choose(pane, 'section', payload =>
+				Option.map(
+					Schema.decodeUnknownOption(Schema.Struct({section: Schema.NonEmptyString}))(payload),
+					Struct.get('section')
+				)
+			)
+			const chosen = Predicate.isUndefined(options.account) ? sectioned : options.account.press(sectioned, 'signOut')
+			return ui
+				.Host<M>()
+				.key('pane')
+				.style({flex: 1})
+				.children(
+					Option.match(Option.fromUndefinedOr(options.search), {
+						onNone: () => chosen,
+						onSome: search => search.input(chosen, 'searchText')
+					}),
+					options.presentation
+				)
+		}
 	})
 }

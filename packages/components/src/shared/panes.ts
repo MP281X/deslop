@@ -5,11 +5,8 @@ import {UiSchema} from 'effect/ui'
 // How a pane's read stands, on the web and the iPhone alike: waiting for its first answer, ready, or failed with nothing to show. A failed refresh that keeps its content is Ready, under the split's notice.
 export type PaneRead = typeof PaneRead.Type
 export const PaneRead = UiSchema.TaggedEnum({
-	Failed: {
-		message: Schema.String,
-		// Whether asking again can help; a refusal or a sign-in in progress cannot.
-		retry: Schema.Boolean
-	},
+	// Retry always stands beside it: a refusal or a sign-in replaces the whole screen instead.
+	Failed: {message: Schema.String},
 	Loading: {},
 	Ready: {}
 })

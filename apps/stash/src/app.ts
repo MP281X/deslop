@@ -2,11 +2,10 @@ import {Array, Function, Option, Record, Schema, Stream, String, pipe} from 'eff
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
-import type {Mount, View} from 'effect/ui'
+import type {Mount} from 'effect/ui'
 
 import {ownKey, pageKeys} from '@deslop/components/keys'
-import {accountMenu, chooseRow, chooseToolbar, searchEdit, signOutChoice} from '@deslop/components/model'
-import type {ToolbarOptions} from '@deslop/components/model'
+import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
@@ -36,7 +35,6 @@ import {
 } from './reads.ts'
 
 import {
-	HomeView,
 	Message,
 	Model,
 	SearchField,
@@ -64,7 +62,7 @@ import {
 	withoutRemoved,
 	writing
 } from '#home/screen.ts'
-import {matchText, savedMatches} from '#home/shared.ts'
+import {HomeView, matchText, savedMatches} from '#home/shared.ts'
 import {NoteId} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
 import {RowChoice, admittedToStash, libraryRow, rowMessage} from '#notes/screen.ts'
@@ -539,33 +537,12 @@ const Screen = Component.define({
 	}
 })
 
-export type StashScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {
-	// The account's menu, the list's one toolbar item; its pages are the web's sidebar and the iPhone's tab bar.
-	readonly account: ToolbarOptions
-}
+export type StashScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 
-const app = shellApp({
+export const StashApp = shellApp({
 	every: '1 minute',
 	name: 'Stash',
 	props: Schema.Struct({route: StashRoute}),
 	screen: Screen,
 	workspace: navigation.layer
 })
-
-// Sign out is the shell's: the toolbar's choice of it signs out rather than reaching the screen, and waits for a pending write.
-export function StashApp<V extends View.Elements, R>(
-	elements: View.Vocabulary<V>,
-	view: (h: View.WithTags<never, unknown, V>, screen: StashScreen) => View.Content<never, R>
-) {
-	return app(elements, (h, screen) => {
-		const account = accountMenu({
-			account: screen.signedIn,
-			app: 'Stash',
-			pending: screen.pending || screen.accountSignOut.pending
-		})
-		return view(h, {
-			...screen,
-			account: {actions: account, choose: signOutChoice(screen.choosePage, screen.accountSignOut.pressWhen)}
-		})
-	})
-}

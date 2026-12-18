@@ -46,11 +46,11 @@ import {
 } from './detail.ts'
 import {Empty, Notice, Spinner, Toast} from './feedback.ts'
 import {Icon} from './icon.ts'
-import {stillPalette} from './keyboard.ts'
+import {Group, stillPalette} from './keyboard.ts'
 import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Strip, Turn} from './reader.ts'
 import type {LeafSide} from './reader.ts'
-import {Page, Shell} from './shell.ts'
-import type {NavPage, PaneOptions} from './shell.ts'
+import {Page, Shell, navSections} from './shell.ts'
+import type {AccountOptions, NavPage, PaneOptions} from './shell.ts'
 import {Avatar, Chip, Mark, Picture, meter, quantity} from './status.ts'
 import {
 	Cell,
@@ -73,6 +73,7 @@ import {capacityFigure} from '#src/shared/format.ts'
 import {Control, Profile, SignedIn, accountMenu} from '#src/shared/model.ts'
 import type {MenuItem, Press, SymbolName, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead, READY} from '#src/shared/panes.ts'
+import {sections} from '#src/shared/sections.ts'
 import {Tone} from '#src/shared/tokens.ts'
 
 // Values that strain a primitive: an identifier with no break in it, and a sentence.
@@ -114,14 +115,14 @@ export const LeafState = Schema.Literals(['drawn', 'failed', 'loading'])
 const NAMED = [COLUMNS.name, COLUMNS.status] as const
 // What a page offers the palette, each kind with the mark its row or action draws.
 const PALETTE_ENTRIES: readonly PaletteEntryOptions[] = [
-	{kind: 'Row', label: 'Scope', symbol: 'terminal'},
-	{kind: 'Row', label: 'Gateway', symbol: 'terminal'},
-	{kind: 'Row', label: 'nightly-backup', symbol: 'clock'},
-	{kind: 'Row', label: LONG, symbol: 'terminal'},
-	{kind: 'Action', label: 'Refresh', symbol: 'arrow.clockwise'},
-	{kind: 'Action', label: 'Sort › By CPU'},
-	{kind: 'Action', label: 'Add'},
-	{kind: 'Page', label: 'Jobs', symbol: 'clock'}
+	{group: 'Matches', kind: 'Row', label: 'Scope', symbol: 'terminal'},
+	{group: 'Matches', kind: 'Row', label: 'Gateway', symbol: 'terminal'},
+	{group: 'Matches', kind: 'Row', label: 'nightly-backup', symbol: 'clock'},
+	{group: 'Matches', kind: 'Row', label: LONG, symbol: 'terminal'},
+	{group: 'Actions', kind: 'Action', label: 'Refresh', symbol: 'arrow.clockwise'},
+	{group: 'Actions', kind: 'Action', label: 'Sort › By CPU'},
+	{group: 'Actions', kind: 'Action', label: 'Add'},
+	{group: 'Go to', kind: 'Page', label: 'Jobs', symbol: 'clock'}
 ]
 const WAVE = Array.makeBy(60, index => Option.some(30 + 25 * Math.sin(index / 6) + (index % 7) * 3))
 const ACTIONS: readonly ToolbarAction[] = [
@@ -138,7 +139,12 @@ function sketch(width: number, height: number, text = `${width} × ${height}`) {
 	)}`
 }
 // An entry the palette offers, with the symbol its row or action draws.
-type PaletteEntryOptions = {readonly kind: string; readonly label: string; readonly symbol?: SymbolName}
+type PaletteEntryOptions = {
+	readonly group: Group
+	readonly kind: string
+	readonly label: string
+	readonly symbol?: SymbolName
+}
 
 // One labelled case: what it shows, then the primitive in it. `wide` gives it the board's whole width, as a table or a shell needs.
 type CaseOptions<M> = {readonly label: string; readonly view: View.Input<M>; readonly wide?: boolean}
@@ -346,10 +352,27 @@ function table<M>(
 	})
 }
 
-function nav(
-	label: string,
-	options: {readonly count?: number; readonly current?: boolean; readonly section?: string} = {}
-) {
+// The sections an app such as Deploy declares, for the gallery's shells.
+export const GALLERY_SECTIONS = sections([
+	{id: 'machine', key: 'm', label: 'Machine', symbol: 'server.rack'},
+	{id: 'apps', key: 'a', label: 'Apps', symbol: 'square.grid.2x2'},
+	{id: 'jobs', key: 'j', label: 'Jobs', symbol: 'clock'},
+	{id: 'exposures', key: 'e', label: 'Exposures', symbol: 'globe'}
+])
+
+// The gallery's account, signed in with a GitHub name and no picture.
+export function galleryAccount(still: Press) {
+	return {
+		account: Option.some(
+			SignedIn.make({profile: Option.some(Profile.make({avatar: Option.none(), name: 'MP281X'})), signOut: true})
+		),
+		pending: false,
+		press: still,
+		signIn: still
+	} satisfies AccountOptions
+}
+
+function nav(label: string, options: {readonly count?: number; readonly current?: boolean} = {}) {
 	return {
 		count: Option.fromUndefinedOr(options.count),
 		current: options.current === true,
@@ -357,8 +380,6 @@ function nav(
 		label,
 		mark: Option.none(),
 		press: Option.none(),
-		section: Option.fromUndefinedOr(options.section),
-		share: Option.none(),
 		symbol: Option.some('square.grid.2x2')
 	} satisfies NavPage
 }
@@ -369,15 +390,17 @@ function shell<M>(
 	options: {readonly list: PaneOptions<M>; readonly notice?: string; readonly pages: readonly NavPage[]}
 ) {
 	return Shell(h, {
+		account: galleryAccount(still),
 		app: 'deploy',
 		back: Option.none(),
 		detail: {content: () => Placeholder(h, 'Choose an app'), read: READY, title: ''},
 		detailKey: Option.none(),
+		extra: {label: 'Pages', pages: options.pages},
 		list: options.list,
 		name: 'Deploy',
 		notice: options.notice,
 		retry: still,
-		sidebar: {home: {current: false, href: '#home', press: still}, pages: options.pages}
+		sections: navSections(GALLERY_SECTIONS, {current: 'apps', href: id => `#${id}`, press: () => still})
 	})
 }
 
@@ -619,7 +642,7 @@ function palette<M>(h: Html.H<M>, query: string, entries: readonly PaletteEntryO
 		Array.map(entries, (entry, index) =>
 			h.span
 				.key(`${index}`)
-				.attrs({'data-kind': entry.kind, 'data-label': entry.label})
+				.attrs({'data-group': entry.group, 'data-kind': entry.kind, 'data-label': entry.label})
 				.children(Predicate.isUndefined(entry.symbol) ? undefined : Icon(h, entry.symbol, 14))
 		)
 	)
@@ -633,6 +656,11 @@ export function drawPalettes(root: ParentNode) {
 				place.dataset['galleryPalette'] ?? '',
 				Array.map(Array.fromIterable(place.children), entry => ({
 					control: Option.none(),
+					group: Option.getOrElse(
+						Schema.decodeUnknownOption(Group)(entry.getAttribute('data-group')),
+						Function.constant('Matches' as const)
+					),
+					keys: [],
 					kind: entry.getAttribute('data-kind') ?? '',
 					label: entry.getAttribute('data-label') ?? '',
 					mark: Option.map(Option.fromNullishOr(entry.firstElementChild), mark => mark.cloneNode(true))
@@ -976,7 +1004,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 					view: shell(h, still, {
 						list: {
 							content: Function.constUndefined,
-							read: PaneRead.Failed({message: 'Deploy is unreachable', retry: true}),
+							read: PaneRead.Failed({message: 'Deploy is unreachable'}),
 							title: 'Apps'
 						},
 						pages: []
@@ -1176,10 +1204,8 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 							title: 'Applications running on every machine in the tailnet'
 						},
 						pages: [
-							nav('Apps', {count: 27, current: true}),
 							...Array.makeBy(MANY, index => nav(`Page ${Number.increment(index)}`, {count: index * 7})),
-							nav(LONG, {count: 1_204_312}),
-							nav('Machine', {section: 'Machine'})
+							nav(LONG, {count: 1_204_312})
 						]
 					}),
 					wide: true
@@ -1190,26 +1216,20 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 			states: [
 				{
 					label: 'pages: current · hovered · focused · pressed — columns: loading',
-					view: inside(h, {state: 'hover', target: "[href='#Jobs']"}).children(
+					view: inside(h, {state: 'hover', target: "[href='#jobs']"}).children(
 						inside(h, {state: 'focus', target: "[href='#Logs']"}).children(
 							inside(h, {state: 'hover active', target: "[href='#Traces']"}).children(
 								Shell(h, {
+									account: galleryAccount(still),
 									app: 'deploy',
 									back: Option.none(),
 									detail: {content: Function.constUndefined, read: PaneRead.Loading(), title: 'Scope'},
 									detailKey: Option.none(),
+									extra: {label: 'Pages', pages: [nav('Logs'), nav('Traces')]},
 									list: {content: Function.constUndefined, read: PaneRead.Loading(), title: 'Apps'},
 									name: 'Deploy',
 									retry: still,
-									sidebar: {
-										home: {current: false, href: '#home', press: still},
-										pages: [
-											nav('Apps', {count: 27, current: true}),
-											nav('Jobs', {count: 4}),
-											nav('Logs'),
-											nav('Traces')
-										]
-									}
+									sections: navSections(GALLERY_SECTIONS, {current: 'apps', href: id => `#${id}`, press: () => still})
 								})
 							)
 						)

@@ -2,10 +2,7 @@ import {Predicate, Struct, Array, Equal, Function, HashMap, HashSet, Number, Opt
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router} from 'effect/ui'
-import type {View} from 'effect/ui'
 
-import {accountMenu, signOutChoice} from '@deslop/components/model'
-import type {ToolbarAction} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {goBack, openItem, slide, workspaceNavigation} from '@deslop/runtime/client/workspace'
@@ -293,27 +290,12 @@ const Screen = Component.define({
 	}
 })
 
-export type OpmScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {
-	readonly profile: readonly ToolbarAction[]
-}
+export type OpmScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 
-const app = shellApp({
+export const OpmApp = shellApp({
 	every: '1 minute',
 	name: 'OPM',
 	props: Schema.Struct({route: OpmRoute}),
 	screen: Screen,
 	workspace: navigation.layer
 })
-
-export function OpmApp<V extends View.Elements, R>(
-	elements: View.Vocabulary<V>,
-	view: (h: View.WithTags<never, unknown, V>, screen: OpmScreen) => View.Content<never, R>
-) {
-	return app(elements, (h, screen) =>
-		view(h, {
-			...screen,
-			choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen),
-			profile: accountMenu({account: screen.signedIn, app: 'OPM', pending: screen.accountSignOut.pending})
-		})
-	)
-}

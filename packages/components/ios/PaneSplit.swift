@@ -3,25 +3,29 @@ import ExpoUI
 import SwiftUI
 import UIKit
 
-// One page of the app's tab bar.
-struct PaneTab: Record {
+// One of the app's sections, declared once in its SECTIONS: its name, its symbol and its live line, such as `20 running · 1 restarting`.
+struct PaneSection: Record {
   @Field var id: String = ""
   @Field var label: String = ""
   @Field var symbol: String = ""
-  // A count the page waits on, such as sign-ins to approve; none at 0.
-  @Field var badge: Int = 0
+  @Field var summary: String = ""
 }
 
 final class PaneSplitProps: UIBaseViewProps {
   @Field var scopedSearch = false
-  // The app's pages as a Liquid Glass tab bar under the list, folded or open, and the one shown.
-  @Field var tabs: [PaneTab] = []
-  @Field var tab = ""
-  // The bar ends with search: its tab searches the page shown, the field taking the bar's place.
+  // The app's sections in the glass Menu at the bar's leading end, folded or open, and the one shown. An app with one section still has the Menu, so the bar never changes between apps.
+  @Field var sections: [PaneSection] = []
+  @Field var section = ""
+  // The account, the Menu's last group: its name, and whether its session can end here and is ending.
+  @Field var accountName = ""
+  @Field var signsOut = false
+  @Field var signingOut = false
+  // The bar's trailing end is search: the button grows into the field in place and searches every section.
   @Field var search = false
   @Field var query = ""
   @Field var prompt = ""
-  var onTab = EventDispatcher()
+  var onSection = EventDispatcher()
+  var onSignOut = EventDispatcher()
   var onSearchText = EventDispatcher()
   @Field var single = false
   @Field var listWidth: Double = 300
@@ -275,6 +279,25 @@ struct TimelineMark: ViewModifier, Record {
   }
 }
 
+// One search per app at the bar's trailing end: the button grows into the field in place, and the query stays across sections and folds until cleared.
+struct PaneSearch: ViewModifier {
+  let enabled: Bool
+  @Binding var text: String
+  let prompt: String
+  var searching: FocusState<Bool>.Binding
+
+  func body(content: Content) -> some View {
+    if enabled {
+      content
+        .searchable(text: $text, prompt: prompt.isEmpty ? Text("Search") : Text(prompt))
+        .searchFocused(searching)
+        .searchToolbarBehavior(.minimize)
+    } else {
+      content
+    }
+  }
+}
+
 struct PaneSplitView: ExpoSwiftUI.View {
   @ObservedObject var props: PaneSplitProps
   @State private var preferredColumn: NavigationSplitViewColumn = .sidebar
@@ -285,15 +308,13 @@ struct PaneSplitView: ExpoSwiftUI.View {
   @State private var detailPosition = ReadingPosition()
   @FocusState private var searching: Bool
   @State private var refocus = false
-  // The tab the reader chose, which leads the screen's own until the screen catches up; search is only ever local.
+  // The section the reader chose, which leads the screen's own until the screen catches up.
   @State private var chosen = ""
+  // The open pose's sidebar, floating over the list without narrowing it.
+  @State private var sidebarShown = false
   @State private var text = ""
   // The field's edits on their way to the screen, oldest first: each comes back as the screen's query, and only a query none of them explains is the screen's own.
   @State private var inFlight: [String] = []
-
-  private static let searchTab = "search"
-  // The narrowest a tab keeps its word under its symbol; narrower, the bar shows symbols alone so no two words collide.
-  private static let labelledTab: CGFloat = 64
 
   init(props: PaneSplitProps) {
     self.props = props
@@ -301,10 +322,20 @@ struct PaneSplitView: ExpoSwiftUI.View {
 
   var body: some View {
     split
-    // Controls, the tab bar and Back draw in the text colour: colour belongs to state.
+    // Open, the sidebar floats over the list from its leading edge and never changes the list's width or scroll.
+    .overlay(alignment: .topLeading) {
+      if sidebarShown && width == .regular {
+        sidebar
+          .frame(width: 320)
+          .padding(8)
+          .transition(.move(edge: .leading).combined(with: .opacity))
+      }
+    }
+    .animation(.snappy, value: sidebarShown)
+    // Controls, the bar and Back draw in the text colour: colour belongs to state.
     .tint(Color(uiColor: .label))
-    .onChange(of: props.tab) { _, tab in
-      if current != Self.searchTab { chosen = tab }
+    .onChange(of: props.section) { _, section in
+      chosen = section
     }
     .onChange(of: props.query) { _, query in
       // An echo of the field's own edit, however late, leaves what the reader has typed since; a query the screen set itself, such as clearing it, reaches the field.
@@ -361,9 +392,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
   @ViewBuilder
   private var columns: some View {
     if props.single {
-      GeometryReader { bounds in
-        tabbed(AnyView(NavigationStack { list }), width: bounds.size.width)
-      }
+      NavigationStack { barred(list, sidebarToggle: width == .regular) }
     } else if width == .regular {
       let stacked = bent && portrait
       GeometryReader { bounds in
@@ -374,14 +403,9 @@ struct PaneSplitView: ExpoSwiftUI.View {
           ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         layout {
           let listWidth = stacked ? bounds.size.width : (bent ? halfWidth : props.listWidth)
-          tabbed(
-            AnyView(
-              NavigationStack { list }
-                // Regular-width search scopes extend beyond a narrow column.
-                .environment(\.horizontalSizeClass, props.scopedSearch ? .compact : .regular)
-            ),
-            width: listWidth
-          )
+          NavigationStack { barred(list, sidebarToggle: true) }
+            // Regular-width search scopes extend beyond a narrow column.
+            .environment(\.horizontalSizeClass, props.scopedSearch ? .compact : .regular)
             .frame(width: stacked ? nil : listWidth, height: stacked ? max(0, halfHeight) : nil)
           Divider()
           NavigationStack { detail }
@@ -400,38 +424,21 @@ struct PaneSplitView: ExpoSwiftUI.View {
       // During a fold the size class can change before the new window settles.
       // Keep the compact navigation controller sized to the current proposal.
       GeometryReader { bounds in
-        tabbed(
-          AnyView(
-            NavigationSplitView(preferredCompactColumn: $preferredColumn) { list } detail: { detail }
-              .frame(width: bounds.size.width, height: bounds.size.height)
-          ),
-          width: bounds.size.width
-        )
+        NavigationSplitView(preferredCompactColumn: $preferredColumn) { barred(list) } detail: { detail }
+          .frame(width: bounds.size.width, height: bounds.size.height)
       }
     }
   }
 
-  // The tab shown: the reader's choice until the screen's own catches up.
+  // The section shown: the reader's choice until the screen's own catches up.
   private var current: String {
-    chosen.isEmpty ? props.tab : chosen
+    chosen.isEmpty ? props.section : chosen
   }
 
-  private var selection: Binding<String> {
-    Binding(
-      get: { current },
-      set: { next in
-        guard next != current else { return }
-        let leaving = current == Self.searchTab
-        chosen = next
-        if next == Self.searchTab {
-          // The field takes the keyboard as its tab opens.
-          DispatchQueue.main.async { searching = true }
-          return
-        }
-        if leaving, !text.isEmpty { query("") }
-        if next != props.tab { props.onTab(["tab": next]) }
-      }
-    )
+  private func choose(_ next: String) {
+    guard next != current else { return }
+    chosen = next
+    if next != props.section { props.onSection(["section": next]) }
   }
 
   private func query(_ value: String) {
@@ -442,52 +449,126 @@ struct PaneSplitView: ExpoSwiftUI.View {
     props.onSearchText(["value": value])
   }
 
-  // The column under the app's tab bar: the page shown sits in its tab, every other tab is empty until chosen, and the search tab searches the page shown.
+  private var shownSection: PaneSection? {
+    props.sections.first { $0.id == current } ?? props.sections.first
+  }
+
+  // A section's row in the Menu and the sidebar: its name over its live line, with its symbol.
+  private func sectionLabel(_ section: PaneSection) -> some View {
+    Label {
+      Text(section.label)
+      if !section.summary.isEmpty { Text(section.summary) }
+    } icon: {
+      Image(systemName: section.symbol)
+    }
+  }
+
+  // The Menu's last group: who is signed in, and Sign out where the session can end here.
   @ViewBuilder
-  private func tabbed(_ content: AnyView, width: CGFloat) -> some View {
-    if props.tabs.isEmpty {
-      content
-    } else {
-      let room = width - (props.search ? 64 : 0)
-      let labelled = room / CGFloat(max(props.tabs.count, 1)) >= Self.labelledTab
-      TabView(selection: selection) {
-        ForEach(props.tabs, id: \.id) { page in
-          Tab(value: page.id) {
-            if current == page.id { content } else { Color.clear }
-          } label: {
-            if labelled {
-              Label(page.label, systemImage: page.symbol)
-            } else {
-              Image(systemName: page.symbol).accessibilityLabel(Text(page.label))
-            }
+  private var accountItems: some View {
+    if !props.accountName.isEmpty || props.signsOut {
+      Section {
+        if !props.accountName.isEmpty {
+          Label {
+            Text(props.accountName)
+            Text("Signed in with GitHub")
+          } icon: {
+            Image(systemName: "person.crop.circle")
           }
-          .badge(page.badge)
         }
-        if props.search {
-          Tab(value: Self.searchTab, role: .search) {
-            if current == Self.searchTab {
-              content
-                .searchable(
-                  text: Binding(get: { text }, set: { query($0) }),
-                  prompt: props.prompt.isEmpty ? Text("Search") : Text(props.prompt)
-                )
-                .searchFocused($searching)
-            } else {
-              Color.clear
-            }
+        if props.signsOut {
+          Button {
+            props.onSignOut([:])
           } label: {
-            // Labelled with the other tabs or not at all, so the bar never mixes words and bare symbols.
-            if labelled {
-              Label("Search", systemImage: "magnifyingglass")
-            } else {
-              Image(systemName: "magnifyingglass").accessibilityLabel(Text("Search"))
-            }
+            Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
           }
+          .disabled(props.signingOut)
         }
       }
-      // The iPhone's bar at the foot of the column, never the regular width's floating top bar or sidebar.
-      .tabViewStyle(.tabBarOnly)
     }
+  }
+
+  // The glass Menu at the bar's leading end: its label says where the reader is, its items are the sections with their live lines and a checkmark, then the account.
+  private var sectionMenu: some View {
+    Menu {
+      Picker("Section", selection: Binding(get: { current }, set: { choose($0) })) {
+        ForEach(props.sections, id: \.id) { section in
+          sectionLabel(section).tag(section.id)
+        }
+      }
+      .pickerStyle(.inline)
+      accountItems
+    } label: {
+      HStack(spacing: 6) {
+        if let section = shownSection {
+          Label(section.label, systemImage: section.symbol)
+            .labelStyle(.titleAndIcon)
+        }
+        Image(systemName: "chevron.up.chevron.down")
+          .imageScale(.small)
+          .foregroundStyle(.secondary)
+      }
+      .accessibilityElement(children: .combine)
+      .accessibilityLabel(Text("Section, \(shownSection?.label ?? "")"))
+    }
+    .sensoryFeedback(.selection, trigger: current)
+  }
+
+  // The open pose's sidebar: the same sections and account as the Menu, over the list in glass; choosing one closes it.
+  private var sidebar: some View {
+    List {
+      Section {
+        ForEach(props.sections, id: \.id) { section in
+          Button {
+            choose(section.id)
+            sidebarShown = false
+          } label: {
+            HStack {
+              sectionLabel(section)
+              Spacer(minLength: 0)
+              if section.id == current {
+                Image(systemName: "checkmark").foregroundStyle(.secondary)
+              }
+            }
+          }
+          .buttonStyle(.plain)
+        }
+      }
+      accountItems
+    }
+    .listStyle(.insetGrouped)
+    .scrollContentBackground(.hidden)
+    .glassEffect(.regular, in: .rect(cornerRadius: 28))
+    .accessibilityAddTraits(.isModal)
+  }
+
+  // The list's bar, the same on every section of every app, folded and open: the section Menu leading, search trailing, and open the sidebar's toggle at the top.
+  private func barred(_ content: some View, sidebarToggle: Bool = false) -> some View {
+    content
+      .toolbar {
+        if sidebarToggle {
+          ToolbarItem(placement: .topBarLeading) {
+            Button {
+              sidebarShown.toggle()
+            } label: {
+              Label("Sidebar", systemImage: "sidebar.left")
+            }
+          }
+        }
+        ToolbarItem(placement: .bottomBar) { sectionMenu }
+        ToolbarSpacer(.flexible, placement: .bottomBar)
+        if props.search {
+          DefaultToolbarItem(kind: .search, placement: .bottomBar)
+        }
+      }
+      .modifier(
+        PaneSearch(
+          enabled: props.search,
+          text: Binding(get: { text }, set: { query($0) }),
+          prompt: props.prompt,
+          searching: $searching
+        )
+      )
   }
 
   private var detail: some View {

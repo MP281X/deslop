@@ -6,10 +6,9 @@ import {Axis, Bars, Spark, Stop, Timeline, Tree, TreeRow, Waterfall} from './cha
 import {Button, IconButton, Input, Field, Kbd, LinkButton, Search, SegmentButton, Segmented} from './controls.ts'
 import {Block, BlockLabel, Code, Facts, Prose, Readout, Readouts, Stack} from './detail.ts'
 import {Empty, Notice, Spinner, Toast} from './feedback.ts'
-import {States} from './gallery-states.ts'
+import {GALLERY_SECTIONS, States, galleryAccount} from './gallery-states.ts'
 import {Icon} from './icon.ts'
-import {Shell} from './shell.ts'
-import type {NavPage} from './shell.ts'
+import {Shell, navSections} from './shell.ts'
 import {Chip, Mark, meter} from './status.ts'
 import {Cell, Meta, RowFold, RowFoldGap, RowTarget, Table, TableGroup, TableRow, Text} from './table.ts'
 
@@ -40,20 +39,6 @@ const PROCESSES = [
 	{depth: 1, expanded: undefined, name: 'worker 2'},
 	{depth: 0, expanded: undefined, name: 'sqlite3'}
 ] as const
-
-function page(label: string, symbol: NavPage['symbol'], options: {readonly count: number; readonly current: boolean}) {
-	return {
-		count: Option.some(options.count),
-		current: options.current,
-		href: `#${label}`,
-		label,
-		mark: Option.none(),
-		press: Option.none(),
-		section: Option.none(),
-		share: Option.none(),
-		symbol
-	} satisfies NavPage
-}
 
 // Every primitive in the light and the dark scheme, side by side, at rest in an app's shell and then in each state it has and under hostile data: `vp run --filter @deslop/components gallery`. `still` is the press every control gets and `choose` every menu's choice, neither going anywhere.
 export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['choose']) {
@@ -289,6 +274,7 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 				.style({colorScheme: name})
 				.children(
 					Shell(h, {
+						account: galleryAccount(still),
 						app: 'deploy',
 						back: Option.some({href: '#', label: 'Apps', press: still, symbol: 'chevron.left'}),
 						detail: {
@@ -321,31 +307,28 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 								SegmentButton(h, {count: 1, current: false, label: 'Failing'})
 							),
 							read: READY,
-							search: Search(h, h.input.attrs({'aria-label': 'Search apps', placeholder: 'Search', type: 'search'}), {
-								shortcut: '/'
-							}),
 							title: 'Apps',
 							waiting: undefined
 						},
 						name: 'Deploy',
 						retry: still,
-						sidebar: {
-							home: {current: false, href: '#home', press: still},
-							pages: [
-								page('Apps', Option.some('square.grid.2x2'), {count: 27, current: true}),
-								page('Jobs', Option.some('clock'), {count: 4, current: false}),
-								page('Exposures', Option.some('globe'), {count: 2, current: false})
-							]
-						}
+						sections: navSections(GALLERY_SECTIONS, {
+							current: 'apps',
+							href: id => `#${id}`,
+							line: id => ({figure: Option.some(id === 'machine' ? '3 %' : '27'), summary: Option.none()}),
+							press: () => still
+						})
 					}),
 					Shell(h, {
+						account: {...galleryAccount(still), account: Option.none()},
 						app: 'deploy',
 						back: Option.none(),
 						detail: {content: Function.constUndefined, read: LOADING, title: 'Loading'},
 						detailKey: Option.none(),
 						list: {content: Function.constUndefined, read: LOADING, title: 'Loading'},
 						name: 'Deploy',
-						retry: still
+						retry: still,
+						sections: navSections(GALLERY_SECTIONS, {current: 'machine', href: id => `#${id}`, press: () => still})
 					}),
 					States(h, still, choose)
 				)

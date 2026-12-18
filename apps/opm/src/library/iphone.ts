@@ -1,9 +1,9 @@
-import {Array, Function, HashSet, Option, Predicate, String, pipe} from 'effect'
+import {Array, Function, HashSet, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {noneFor} from '@deslop/components/format'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {list, row} from '@deslop/components/native/pane'
-import type {TabsOptions} from '@deslop/components/native/split'
+import {sectionsOf} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -12,10 +12,8 @@ import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
-import {NO_CHAPTERS, SERIES_GLYPHS, listedSeries, matchingChapters} from './screen.ts'
+import {NO_CHAPTERS, SECTIONS, SERIES_GLYPHS, matchingChapters} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
-
-import {SERIES_NAMES} from '#chapters/contract.ts'
 
 // A chapter's cover in its row, large enough to tell chapters apart at a glance.
 const COVER = {height: 48, width: 34}
@@ -86,15 +84,16 @@ export function placeOf(screen: OpmScreen, shown: string) {
 	return String.isEmpty(screen.owner) ? '' : `${screen.owner}:${shown}`
 }
 
-// The series' tabs: Manga and Webcomic, each with its glyph, while both are listed.
-export function seriesTabs(screen: OpmScreen) {
-	const listed = listedSeries(screen.shelves)
-	if (listed.length < 2) return undefined
-	return {
+// The series are OPM's sections, each saying how many new chapters it has.
+export function seriesSections(screen: OpmScreen) {
+	return sectionsOf(SECTIONS, {
 		choose: screen.choose,
-		items: Array.map(listed, series => ({id: series, label: SERIES_NAMES[series], symbol: SERIES_GLYPHS[series]})),
+		line: series => {
+			const fresh = Array.countBy(screen.shelves[series], Struct.get('fresh'))
+			return {figure: Option.none(), summary: Option.liftPredicate(`${fresh} new`, () => fresh > 0)}
+		},
 		selected: screen.series
-	} satisfies TabsOptions
+	})
 }
 
 // The series' chapters as one plain list, newest first; the tab bar's search narrows them by number or name.

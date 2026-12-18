@@ -1,12 +1,14 @@
 import {Array, Option} from 'effect'
 
+import {countFormat} from '@deslop/components/format'
 import {list, section} from '@deslop/components/native/pane'
-import type {ColumnOptions, TabsOptions} from '@deslop/components/native/split'
+import {sectionsOf} from '@deslop/components/native/split'
+import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 
-import {NO_SESSIONS, PEOPLE_GROUPS, SECTION_SYMBOLS, SECTION_TITLES, paneNotice, sections} from './screen.ts'
+import {NO_SESSIONS, PEOPLE_GROUPS, SECTION_SYMBOLS, SECTION_TITLES, paneNotice, shownSections} from './screen.ts'
 
 import {keyRows} from '#ai-proxy/iphone.ts'
 import type {ListedScreen} from '#identity/screen.ts'
@@ -15,18 +17,19 @@ import {sessionRows} from '#sessions/iphone.ts'
 import {usageList} from '#usage/iphone.ts'
 import {USAGE_WORDS} from '#usage/screen.ts'
 
-// Gateway's pages in the tab bar, folded or open: People, an admin's only, counts the sign-ins waiting for an answer.
-export function sectionTabs(screen: ListedScreen) {
-	return {
+// Gateway's sections in the Menu, folded or open: People, an admin's only, says how many sign-ins wait for an answer.
+export function sectionMenu(screen: ListedScreen) {
+	return sectionsOf(shownSections({admin: screen.kind === 'directory'}), {
 		choose: screen.directory.tab,
-		items: Array.map(sections({admin: screen.kind === 'directory'}), id => ({
-			badge: id === 'people' ? screen.waiting.length : 0,
-			id,
-			label: SECTION_TITLES[id],
-			symbol: SECTION_SYMBOLS[id]
-		})),
+		line: id => ({
+			figure: Option.none(),
+			summary: Option.liftPredicate(
+				`${countFormat.format(screen.waiting.length)} waiting`,
+				() => id === 'people' && Array.isReadonlyArrayNonEmpty(screen.waiting)
+			)
+		}),
 		selected: screen.section
-	} satisfies TabsOptions
+	})
 }
 
 function people(screen: ListedScreen, theme: Theme) {

@@ -33,6 +33,7 @@ import {Account} from '@deslop/runtime/shared/schema'
 import {Action, LoadPicture, Refused, ShareId, StashRoute, problemText, queryOf, sourceTag, tagOf} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
+import {HomeView} from './shared.ts'
 
 import {NoteId, NoteItem, NotesError, Page, RuleChange, TagItem, TagName} from '#notes/contract.ts'
 import {
@@ -79,9 +80,6 @@ export class Waiting extends Schema.Class<Waiting, {readonly brand: unique symbo
 }) {}
 
 // What the home lists: every save, newest first, or every tag over its newest pictures; the toolbar switches between them.
-export type HomeView = typeof HomeView.Type
-export const HomeView = Schema.Literals(['saves', 'tags'])
-
 // What the screen keeps: the reads, the search typed, the pictures kept on the device, the saves the share extension could not hand over, the writes in flight, how many writes ended and how the last one did, and what the last failed action said.
 export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- an effect/ui Model, whose evolve updates drop a class prototype
@@ -559,8 +557,7 @@ export function tagMatches(notes: readonly NoteItem[], query: string) {
 export function paneOf(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return Option.match(blockingFailure(read), {
 		onNone: () => (Option.isNone(AsyncResult.value(read)) ? LOADING : READY),
-		onSome: cause =>
-			PaneRead.Failed({message: isDropped(Cause.squash(cause)) ? 'Reconnecting…' : problemText(cause), retry: false})
+		onSome: cause => PaneRead.Failed({message: isDropped(Cause.squash(cause)) ? 'Reconnecting…' : problemText(cause)})
 	})
 }
 

@@ -23,7 +23,7 @@ import {
 	paneOfRoute,
 	requestBoard,
 	sectionOfRoute,
-	sections,
+	shownSections,
 	sessionBars,
 	totalOf
 } from './screen.ts'
@@ -240,7 +240,7 @@ it('draws each section once its own reads arrive, and says where one could not b
 		now,
 		Option.some(admin)
 	)
-	const failed = PaneRead.Failed({message: 'Reconnecting…', retry: false})
+	const failed = PaneRead.Failed({message: 'Reconnecting…'})
 	assert.deepStrictEqual([home.sectionReads.people, home.sectionReads.sessions], [failed, READY])
 	assert.deepStrictEqual(home.stale, Option.none())
 	// An admin's people draw while the sessions and their requests are still on their way, with no board of zeroes.
@@ -276,8 +276,13 @@ it('keeps the rows of a read that failed to refresh and says the figures may be 
 })
 
 it('keeps People for admins, including notifications, and opens keys for members', () => {
-	assert.deepStrictEqual(sections({admin: true}), ['sessions', 'people', 'keys', 'usage'])
-	assert.deepStrictEqual(sections({admin: false}), ['sessions', 'keys', 'usage'])
+	assert.deepStrictEqual(Array.map(shownSections({admin: true}), Struct.get('id')), [
+		'sessions',
+		'people',
+		'keys',
+		'usage'
+	])
+	assert.deepStrictEqual(Array.map(shownSections({admin: false}), Struct.get('id')), ['sessions', 'keys', 'usage'])
 	const notification = Option.getOrThrow(GatewayRoute.parse('/?section=people'))
 	assert.strictEqual(sectionOfRoute(notification, {admin: true}), 'people')
 	assert.strictEqual(sectionOfRoute(notification, {admin: false}), 'sessions')

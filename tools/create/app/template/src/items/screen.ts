@@ -3,15 +3,19 @@ import {Array, Cause, Effect, Option, Schema, Struct, pipe} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 
-import {Control, accountMenu, signOutChoice} from '@deslop/components/model'
+import {Control} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {sections} from '@deslop/components/sections'
 import type {ReadState} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
 import type {ItemsScreen} from '#app'
 
 import {CreateItem, Item, ItemId, ItemsError} from './contract.ts'
+
+// The app's one section: the web sidebar, the iPhone's section Menu and G then I.
+export const SECTIONS = sections([{id: 'items', key: 'i', label: 'Items', symbol: 'doc.text'}] as const)
 
 export type ItemsRead = typeof ItemsRead.Type
 export const ItemsRead = AsyncResult.Schema({
@@ -76,7 +80,7 @@ export function paneRead(screen: {readonly listProblem: ListProblem; readonly lo
 		Option.filter(problem => problem.state === 'failed'),
 		Option.match({
 			onNone: () => (screen.loading ? LOADING : READY),
-			onSome: problem => PaneRead.Failed({message: problem.text, retry: true})
+			onSome: problem => PaneRead.Failed({message: problem.text})
 		})
 	)
 }
@@ -126,13 +130,8 @@ export function addToolbar(screen: ItemsScreen) {
 				label: ADD_ITEM,
 				primary: true,
 				symbol: Option.some('plus')
-			}),
-			...accountMenu({
-				account: screen.accountSignOut.account,
-				app: 'template-app',
-				pending: screen.accountSignOut.pending || Option.exists(screen.draft, Struct.get('pending'))
 			})
 		],
-		choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen)
+		choose: screen.choose
 	} satisfies ToolbarOptions
 }

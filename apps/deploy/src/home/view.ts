@@ -2,6 +2,7 @@ import {Array, Option, Predicate} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
 import {STATUS, percentOf} from '@deslop/components/format'
+import {sectionOf} from '@deslop/components/sections'
 import {Spark} from '@deslop/components/web/chart'
 import {Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
@@ -33,7 +34,7 @@ import {HISTORY_UNAVAILABLE} from '#machine/screen.ts'
 import type {Board} from '#machine/screen.ts'
 import {opening} from '#machine/web.ts'
 import {bytesLabel} from '#metrics/screen.ts'
-import {PAGES} from '#workspace/screen.ts'
+import {SECTIONS} from '#workspace/screen.ts'
 import type {screenOf} from '#workspace/screen.ts'
 
 const COLUMNS = {
@@ -172,7 +173,7 @@ export function appsTable(h: WebHost, screen: AppsTableOptions) {
 			sortHead(h, screen, 'memory')
 		],
 		key: 'apps',
-		label: PAGES.apps.label,
+		label: sectionOf(SECTIONS, 'apps').label,
 		rows: [
 			...Array.map(screen.workloads, row =>
 				appRow(

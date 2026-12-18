@@ -2,7 +2,6 @@ import {Option, Schema} from 'effect'
 
 import type {Component, View} from 'effect/ui'
 
-import {accountMenu, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -38,18 +37,7 @@ export function scopeApp<V extends View.Elements, R>(
 				id: screen.detail.state === 'ready' ? Option.some(screen.detail.traceId) : Option.none(),
 				pinned: screen.route.search.span
 			},
-			view: disclosures =>
-				view(h, {
-					disclosures,
-					...screen,
-					toolbar: {
-						actions: [
-							...screen.toolbar.actions,
-							...accountMenu({account: screen.signedIn, app: 'Scope', pending: screen.accountSignOut.pending})
-						],
-						choose: signOutChoice(screen.toolbar.choose, screen.accountSignOut.pressWhen)
-					}
-				})
+			view: disclosures => view(h, {disclosures, ...screen, toolbar: screen.toolbar})
 		})
 	)
 }

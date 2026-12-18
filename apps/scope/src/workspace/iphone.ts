@@ -3,14 +3,14 @@ import {Function, Option, Predicate} from 'effect'
 import type {PhoneVocabulary} from '@deslop/components/native/app'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
-import {splitPane} from '@deslop/components/native/split'
+import {sectionsOf, splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
 
 import {scopeApp} from '#app'
 
-import {ALL_APPS} from '#activity/shared.ts'
+import {ALL_APPS, SECTIONS} from '#activity/shared.ts'
 import {detail, viewBack} from '#detail/iphone.ts'
 import {home} from '#list/iphone.ts'
 import {metricDetail} from '#metrics/iphone.ts'
@@ -29,6 +29,7 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 						onNone: () =>
 							h.view.style(frame(theme)).children(
 								splitPane<never>(h, system, {
+									account: screen.accountSignOut,
 									detail: Option.match(screen.metric, {
 										onNone: () => detail(screen, theme, filter),
 										onSome: metric => ({
@@ -55,12 +56,8 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 									retry: screen.retry,
 									// The bar's search searches the page shown: the operations from the home, an app's log text or metrics in its views.
 									search: {input: filter.input, prompt: PLACEHOLDERS[filter.mode], query: filter.value},
-									// The home beside the bar's search; an app's runs, logs and metrics are its own views, as on the web.
-									tabs: {
-										choose: filter.choosePage,
-										items: [{id: 'home', label: ALL_APPS, symbol: 'square.grid.2x2'}],
-										selected: 'home'
-									}
+									// Scope's one section; an app's runs, logs and metrics are its own views, as on the web.
+									sections: sectionsOf(SECTIONS, {choose: filter.choosePage, selected: 'overview'})
 								})
 							),
 						onSome: Function.identity

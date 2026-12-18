@@ -20,6 +20,8 @@ import {UiSchema} from 'effect/ui'
 import {agoOf, countOf, noneFor, noneOf} from '@deslop/components/format'
 import {SignedIn} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {sections, sectionOf} from '@deslop/components/sections'
+import type {Section} from '@deslop/components/sections'
 import {blockingFailure, isDeniedCause, isDropped} from '@deslop/runtime/client/live-stream'
 import {readState} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -52,18 +54,26 @@ import {
 	type ProcessDaysRead
 } from '#metrics/screen.ts'
 
+// What each page's search looks through: the home finds any workload, not the machine.
+const SEARCHED = {
+	apps: 'apps',
+	exposures: 'exposures',
+	jobs: 'jobs',
+	machine: 'apps and jobs'
+} as const satisfies Record<Page, string>
+
 const LIST_STATUS = {
 	failed: 'Couldn’t load apps. Check the Deploy service.',
 	stale: 'Couldn’t refresh apps. Check the Deploy service.'
 } as const
 
-// Each page's name, symbol, and what its search looks through: the home finds any workload, not the machine.
-export const PAGES = {
-	apps: {label: 'Apps', searched: 'apps', symbol: 'square.grid.2x2'},
-	exposures: {label: 'Exposures', searched: 'exposures', symbol: 'globe'},
-	jobs: {label: 'Jobs', searched: 'jobs', symbol: 'clock'},
-	machine: {label: 'Machine', searched: 'apps and jobs', symbol: 'server.rack'}
-} as const satisfies Record<Page, unknown>
+// Deploy's sections, declared once: the web's sidebar, the iPhone's section menu, the G jumps and the empty states read them. The machine is the home.
+export const SECTIONS = sections([
+	{id: 'machine', key: 'm', label: 'Machine', symbol: 'server.rack'},
+	{id: 'apps', key: 'a', label: 'Apps', symbol: 'square.grid.2x2'},
+	{id: 'jobs', key: 'j', label: 'Jobs', symbol: 'clock'},
+	{id: 'exposures', key: 'e', label: 'Exposures', symbol: 'globe'}
+] as const satisfies readonly Section<Page>[])
 
 // The machine's page is the home: what an empty address and the app's mark open.
 export const HOME: Page = 'machine'
@@ -240,7 +250,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	const page = pageOf(model.route)
 	const exposuresPage = page === 'exposures'
 	const searching = String.isNonEmpty(String.trim(model.query))
-	const searched = PAGES[page].searched
+	const searched = SEARCHED[page]
 	const exposures = Array.filter(exposureRows(rows), site =>
 		matchesQuery(model.query, [site.host, Option.getOrElse(site.line, Function.constant(''))])
 	)
@@ -301,12 +311,11 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		historyRead: Option.match(failure, {
 			onNone: () => (AsyncResult.isInitial(model.metrics) ? LOADING : READY),
 			onSome: cause => {
-				if (isDeniedCause(cause)) return PaneRead.Failed({message: 'History access denied', retry: false})
+				if (isDeniedCause(cause)) return PaneRead.Failed({message: 'History access denied'})
 				return PaneRead.Failed({
 					message: Option.exists(Cause.findErrorOption(cause), isDropped)
 						? 'Reconnecting to Deploy…'
-						: 'Couldn’t load history. Check the Deploy service.',
-					retry: false
+						: 'Couldn’t load history. Check the Deploy service.'
 				})
 			}
 		}),
@@ -321,7 +330,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		// Until the inventory is read there is nothing to show: its progress, or why it failed. Without a snapshot, only a failure has a status.
 		inventoryRead: Option.isSome(snapshot)
 			? READY
-			: Option.match(listStatus, {onNone: () => LOADING, onSome: message => PaneRead.Failed({message, retry: false})}),
+			: Option.match(listStatus, {onNone: () => LOADING, onSome: message => PaneRead.Failed({message})}),
 		list,
 		machine: Option.map(snapshot, value => machineDetail(value, history)),
 		// The home's line under the machine's name: how many apps, previews among them, jobs and exposures it runs.
@@ -379,7 +388,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		// The iPhone's sort menu, on the page whose rows carry meters.
 		sortChoices: page === 'apps' ? sortChoices(model.sort) : [],
 		stale: Option.isSome(age) || Option.isSome(warning),
-		title: PAGES[page].label,
+		title: sectionOf(SECTIONS, page).label,
 		workloads: Option.match(model.sort, {onNone: () => workloads, onSome: sort => ranked(workloads, sort)})
 	}
 }

@@ -2,8 +2,6 @@ import {Array, Function, Option, Predicate} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
 import {NEEDS_LOOK, percentOf, rangeLabel} from '@deslop/components/format'
-import {accountMenu, signOutChoice} from '@deslop/components/model'
-import type {ToolbarOptions} from '@deslop/components/model'
 import {Axis, Spark} from '@deslop/components/web/chart'
 import {Block, BlockLabel, Readout} from '@deslop/components/web/detail'
 import {Empty, Notice} from '@deslop/components/web/feedback'
@@ -50,14 +48,6 @@ export function problemRow(h: WebHost, id: string, problem: Option.Option<string
 export type Directory = {readonly board: Option.Option<Board>}
 export function directoryOf(screen: DeployScreen) {
 	return {board: screen.board} satisfies Directory
-}
-
-// The signed-in account's menu: who it is and how to sign out.
-export function accountToolbar(screen: DeployScreen) {
-	return {
-		actions: accountMenu({account: screen.signedIn, app: 'Deploy', pending: screen.accountSignOut.pending}),
-		choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen)
-	} satisfies ToolbarOptions
 }
 
 // The row's address, and whether it is the one the detail shows.

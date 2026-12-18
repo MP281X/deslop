@@ -1,19 +1,21 @@
-import {Function, Option, pipe} from 'effect'
+import {Array, Function, Number, Option, pipe} from 'effect'
 
 import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
+import {countFormat} from '@deslop/components/format'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
-import {Button, Toolbar} from '@deslop/components/web/controls'
+import {Button} from '@deslop/components/web/controls'
 import {Dialog as Modal} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
-import {Screen, Shell} from '@deslop/components/web/shell'
+import {Screen, Shell, navSections} from '@deslop/components/web/shell'
 
 import type {TripsScreen} from '#app'
 
 import {Dialog} from './screen.ts'
 
-import {directory, tripFilters} from '#home/web.ts'
+import {SECTIONS} from '#home/screen.ts'
+import {directory} from '#home/web.ts'
 import {TripsRoute, home} from '#itinerary/contract.ts'
 import {detail} from '#pass/web.ts'
 
@@ -62,6 +64,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 			)
 			return Screen(h).children(
 				Shell(h, {
+					account: {...screen.accountSignOut, signIn: screen.authenticate},
 					app: 'trips',
 					back: Option.map(screen.selection.id, () => ({
 						href: TripsRoute.print(home),
@@ -78,14 +81,25 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 								onNone: Function.constUndefined,
 								onSome: flights => directory(h, flights, screen)
 							}),
-						controls: Toolbar(h, screen.toolbar),
-						filters: Option.getOrUndefined(Option.map(screen.itinerary, flights => tripFilters(h, flights, screen))),
 						read: screen.listRead,
-						title: 'Trips'
+						title: screen.pastOpen ? 'Past' : 'Upcoming'
 					},
 					name: 'Trips',
 					notice: screen.notice,
-					retry: screen.reload
+					retry: screen.reload,
+					sections: navSections(SECTIONS, {
+						current: screen.pastOpen ? 'past' : 'upcoming',
+						href: () => TripsRoute.print(home),
+						line: tab => ({
+							figure: Option.map(screen.itinerary, flights =>
+								countFormat.format(
+									Number.sumAll(Array.map(tab === 'past' ? flights.past : flights.upcoming, day => day.legs.length))
+								)
+							),
+							summary: Option.none()
+						}),
+						press: tab => (el, event) => screen.tripsTab(el, event, () => Option.some(tab))
+					})
 				}),
 				Modal(h, asked),
 				...Option.toArray(
