@@ -242,7 +242,7 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 	})
 )
 
-// One Tab stop per list. The arrow keys move between row links and leave each separate action in the Tab order.
+// One Tab stop per list. The arrow keys move between row links, across a table's groups, and leave each separate action in the Tab order.
 export const RoveRows = Mount.makeStream('RoveSplitRows', {args: {}}, (node: HTMLElement) =>
 	watch<never>(() => {
 		function items() {
@@ -262,7 +262,16 @@ export const RoveRows = Mount.makeStream('RoveSplitRows', {args: {}}, (node: HTM
 			}
 		}
 		function onKeyDown(event: KeyboardEvent) {
-			const all = items()
+			// A table's groups are one run for the arrows: a key at a group's edge moves into the next group, never round its own.
+			const table = node.closest('[data-table]')
+			const all = Predicate.isNull(table)
+				? items()
+				: Array.filter(
+						Array.fromIterable(
+							table.querySelectorAll<HTMLElement>('[role="list"] > [role="listitem"] [data-row-link]')
+						),
+						item => item.checkVisibility()
+					)
 			const move = arrowed(event.key, all, 'vertical')
 			if (move.at < 0 || Predicate.isUndefined(move.next) || move.next < 0 || move.next === move.at) return
 			event.preventDefault()

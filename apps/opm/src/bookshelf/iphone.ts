@@ -11,17 +11,17 @@ import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 
 import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
 
-import {SERIES_NAMES} from '#chapters/contract.ts'
-import {chapterList, placeOf, seriesSections} from '#library/iphone.ts'
-import {CHAPTERS_FAILED} from '#library/screen.ts'
+import {chapterList, chapterSections, placeOf} from '#library/iphone.ts'
+import {CHAPTERS_FAILED, SEARCH_CHAPTERS, SECTIONS} from '#library/screen.ts'
 import {Reader} from '#reader/iphone.ts'
 
-// OPM's one screen: the chosen series' chapters, newest first, one column folded or open under the series' tabs and search, and a chapter pushed over them full-screen, where the edge swipe goes back.
+// OPM's one screen: the section's chapters, both series on the home, the chapter to pick up pinned first, in one column folded or open; the bar's menu switches section and its search finds a chapter of either series. A chapter is pushed over them full-screen, where the edge swipe goes back.
 export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 	return NativeTheme<never, AtomRegistry.AtomRegistry | OpmReads>(h, theme => {
 		const ui = nativeComponents<never>(theme.scheme)
@@ -46,14 +46,16 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 				list: {
 					content: () => chapterList(screen, theme),
 					notice: screen.notice,
-					place: placeOf(screen, `chapters:${screen.series}`),
+					place: placeOf(screen, `chapters:${screen.section}`),
 					read,
-					title: SERIES_NAMES[screen.series]
+					subtitle: screen.headLine,
+					subtitled: true,
+					title: sectionOf(SECTIONS, screen.section).label
 				},
 				presentation: Predicate.isUndefined(page) ? presentation : undefined,
 				retry: screen.retry,
-				search: {input: screen.searchInput, prompt: 'Chapter number or name', query: screen.query},
-				sections: seriesSections(screen),
+				search: {input: screen.searchInput, prompt: SEARCH_CHAPTERS, query: screen.query},
+				sections: chapterSections(screen),
 				single: true
 			})
 			// The stack is there to push a chapter. Without one it would hold the split alone, and a cold launch on a folded Duo would draw nothing until a resize.

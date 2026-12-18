@@ -2,9 +2,9 @@ import {
 	DateTime,
 	Effect,
 	Array,
+	Filter,
 	Function,
 	HashMap,
-	HashSet,
 	Number,
 	Option,
 	Order,
@@ -18,12 +18,13 @@ import {
 
 import {Route} from 'effect/ui'
 
-import {dayOf, isSameDay, noneYetOf} from '@deslop/components/format'
+import {countFormat, dayOf, noneYetOf} from '@deslop/components/format'
 import {sections} from '@deslop/components/sections'
 import type {Section} from '@deslop/components/sections'
 
 import {
 	ChapterNumberFromString,
+	type ChapterNumber,
 	Series,
 	ChapterEntry,
 	ChapterKey,
@@ -34,6 +35,7 @@ import {
 	Position,
 	ChapterIdentity,
 	SERIES_NAMES,
+	chapterTitle,
 	type SeriesLatest
 } from '#chapters/contract.ts'
 import {CHAPTER_STATES, PlaceState, pageLine, shownReading} from '#chapters/shared.ts'
@@ -55,8 +57,10 @@ export const emptyLibrary = Library.make({adjacent: HashMap.empty(), entries: Ha
 // What the chapters' pane and reader say, as the web says them.
 export const CHAPTERS_FAILED = 'Couldn’t load chapters'
 export const NO_CHAPTERS = noneYetOf('chapters')
+// What the search field says it finds, on the web's bar and the iPhone's.
+export const SEARCH_CHAPTERS = 'Search chapters'
 export function loadingChapter(number: number) {
-	return `Loading chapter ${number}`
+	return `Loading ${chapterTitle(number)}`
 }
 export function unloaded(title: string) {
 	return `Couldn’t load ${title}`
@@ -65,11 +69,16 @@ export function unloaded(title: string) {
 // The series as a glyph where a cover is missing or failed: a scroll for the manga and an eye for the webcomic.
 export const SERIES_GLYPHS = {manga: 'scroll', webcomic: 'eye'} as const
 
-// OPM's sections are its series, declared once: the web's sidebar, the iPhone's section menu and the G jumps read them.
+// What the list shows: both series together, OPM's home, or one series alone.
+export type SectionId = typeof SectionId.Type
+export const SectionId = Schema.Literals(['chapters', ...Series.literals])
+
+// OPM's sections, declared once: the web's sidebar, the iPhone's section menu, the G jumps and the empty states read them. The home lists both series in one list; each series is its own section too.
 export const SECTIONS = sections([
+	{id: 'chapters', key: 'c', label: 'Chapters', symbol: 'book.closed.fill'},
 	{id: 'manga', key: 'm', label: SERIES_NAMES.manga, symbol: SERIES_GLYPHS.manga},
 	{id: 'webcomic', key: 'w', label: SERIES_NAMES.webcomic, symbol: SERIES_GLYPHS.webcomic}
-] as const satisfies readonly Section<Series>[])
+] as const satisfies readonly Section<SectionId>[])
 
 function neighbours(items: readonly ChapterEntry[]) {
 	return pipe(items, Array.drop(1), Array.zip(items))
@@ -88,7 +97,7 @@ export function indexLibrary(entries: readonly ChapterEntry[]): Library {
 	})
 }
 
-// One status for a row's mark: new, not started, part read or read.
+// One status for a row: new, not started, part read or read.
 function stateOf(options: {readonly done: boolean; readonly fresh: boolean; readonly reading: boolean}) {
 	if (options.done) return 'read' as const
 	if (options.reading) return 'reading' as const
@@ -107,53 +116,48 @@ function rowOf(
 		Option.filter(position => entry.pageCount !== 0 && !position.done),
 		Option.map(position => {
 			const page = Number.min(Number.increment(position.page), entry.pageCount)
-			return {line: pageLine(page, entry.pageCount), page, ratio: page / entry.pageCount}
+			return {line: pageLine(page, entry.pageCount), page}
 		}),
 		Option.getOrUndefined
 	)
-	const date = Option.match(entry.postedAt, {
-		onNone: Function.constant(''),
-		onSome: at => (isSameDay(at, now) ? 'Today' : dayOf(at, now))
-	})
-	const title = `Chapter ${entry.number}`
+	const date = Option.match(entry.postedAt, {onNone: Function.constant(''), onSome: at => dayOf(at, now)})
+	const title = chapterTitle(entry.number)
 	const name = String.trim(entry.title)
 	const named = String.isNonEmpty(name) && name !== title
 	const state = stateOf({done, fresh: options.fresh, reading: Predicate.isNotUndefined(progress)})
+	// The state word leads the line, as "Page 7 of 15" while part read; then the chapter's own name, its series and the day it came out.
+	const word = progress?.line ?? CHAPTER_STATES[state].label
+	const facts = Array.filter([named ? name : '', SERIES_NAMES[entry.series], date], String.isNonEmpty)
 	return {
 		cover: Option.getOrUndefined(entry.cover),
 		data: {id: ChapterIdentity.format(entry), number: entry.number, title},
 		date,
+		facts,
 		// A chapter newer than any opened and not opened itself.
 		fresh: options.fresh,
 		identity: keyOf(entry),
-		indicator: CHAPTER_STATES[state].state,
+		line: Array.join([word, ...facts], ' · '),
 		muted: done,
 		// The chapter's own name, or its number alone where the source gives none.
 		name: named ? name : title,
 		number: `${entry.number}`,
-		// How many pages the chapter has, none where its source lists none yet.
-		pages: entry.pageCount,
+		// When it came out, which orders the two series in one list.
+		posted: entry.postedAt,
 		progress,
-		// How far into the chapter the saved page is: none before it was opened, all of it once read.
-		ratio: done ? 1 : (progress?.ratio ?? 0),
 		series: entry.series,
-		// What VoiceOver and the web's link say for the row: the chapter once, its state and where it stands.
-		spoken: pipe(
-			[title, named ? name : '', CHAPTER_STATES[state].label, progress?.line ?? date],
-			Array.filter(String.isNonEmpty),
-			Array.join(', ')
-		),
+		// What VoiceOver and the web's link say for the row: the chapter once, then its line.
+		spoken: Array.join([title, word, ...facts], ', '),
 		state,
-		status: CHAPTER_STATES[state].label
+		word
 	}
 }
 
 export type ChapterRow = ReturnType<typeof rowOf>
 
-// latest_chapters' answer as the chapter list's screen model, one per series: its newest chapter and where to pick up, the rows the library draws for them. The answer carries no cover, so each row shows its series' glyph.
+// latest_chapters' answer as the MCP view's model, one per series: its count of new chapters, its newest chapter and where to pick up, as the rows the list draws them. The answer carries no cover, so each row shows its series' glyph.
 export function latestShelves(shelves: readonly SeriesLatest[], now: DateTime.Utc) {
-	return Array.map(shelves, shelf => {
-		const rows = Array.map(Array.getSomes([shelf.latest, shelf.resume]), chapter =>
+	return Array.map(shelves, shelf => ({
+		chapters: Array.map(Array.getSomes([shelf.latest, shelf.resume]), chapter =>
 			rowOf(
 				ChapterEntry.make({
 					cover: Option.none(),
@@ -169,36 +173,11 @@ export function latestShelves(shelves: readonly SeriesLatest[], now: DateTime.Ut
 					: Option.some(Position.make({done: chapter.reading === 'read', page: chapter.page})),
 				{fresh: chapter.reading === 'unread' && shelf.newer > 0}
 			)
-		)
-		return {
-			chapters: {empty: Array.isReadonlyArrayEmpty(rows), rows},
-			failedArt: HashSet.empty<string>(),
-			series: shelf.series
-		}
-	})
-}
-
-// The home's series in its one order: those with a new chapter first, then the rest, each in the catalogue's order; a series with no chapters is not listed.
-export function shelfOrder(shelves: Record<Series, readonly ChapterRow[]>): readonly Series[] {
-	return pipe(
-		Series.literals,
-		Array.filter(series => Array.isReadonlyArrayNonEmpty(shelves[series])),
-		Array.sortWith(series => !Array.some(shelves[series], Struct.get('fresh')), Order.Boolean)
-	)
-}
-
-// The series with chapters, in the catalogue's one order: the manga first.
-export function listedSeries(shelves: Record<Series, readonly ChapterRow[]>): readonly Series[] {
-	return Array.filter(Series.literals, series => Array.isReadonlyArrayNonEmpty(shelves[series]))
-}
-
-// The chapter to pick up in a series: the newest one part read, else the one after the newest opened, else the newest.
-export function resumeOf(rows: readonly ChapterRow[]) {
-	return pipe(
-		Array.findFirst(rows, row => row.state === 'reading'),
-		Option.orElse(() => Array.findLast(rows, Struct.get('fresh'))),
-		Option.orElse(() => Array.head(rows))
-	)
+		),
+		label: SERIES_NAMES[shelf.series],
+		newer: shelf.newer,
+		series: shelf.series
+	}))
 }
 
 // The chapters a search names: by number, as `214` or `Chapter 214`, or by a word of their name; every chapter for an empty search.
@@ -206,18 +185,73 @@ export function matchingChapters(rows: readonly ChapterRow[], query: string) {
 	const words = String.toLowerCase(String.trim(query))
 	if (String.isEmpty(words)) return rows
 	return Array.filter(rows, row =>
-		Array.some([row.data.title, row.name, row.number], text => String.includes(String.toLowerCase(text), words))
+		Array.some([row.data.title, row.name, row.number, SERIES_NAMES[row.series]], text =>
+			String.includes(String.toLowerCase(text), words)
+		)
 	)
 }
 
-// The series to pick up first: the first with a chapter part read, else the first listed.
-export function resumeSeries(shelves: Record<Series, readonly ChapterRow[]>) {
-	const listed = listedSeries(shelves)
+// When each chapter came out, for ordering newest first: an undated one sits with the dated chapter before it in its series, so a new chapter without a date never sinks below the other series; an archive older than any date sorts last.
+function postedTimes(rows: readonly ChapterRow[]) {
+	const [, oldestFirst] = Array.mapAccum(Array.reverse(rows), 0, (last, row) => {
+		const at = Option.match(row.posted, {onNone: Function.constant(last), onSome: DateTime.toEpochMillis})
+		return Tuple.make(at, {at, row})
+	})
+	return Array.reverse(oldestFirst)
+}
+
+// The rows a section lists, newest first: both series together on the home, by the day each came out; a series' own chapters keep their order on the same day.
+export function sectionRows(shelves: Record<Series, readonly ChapterRow[]>, section: SectionId) {
+	if (section !== 'chapters') return shelves[section]
 	return pipe(
-		listed,
-		Array.findFirst(series => Array.some(shelves[series], row => row.state === 'reading')),
-		Option.orElse(() => Array.head(listed))
+		[...postedTimes(shelves.manga), ...postedTimes(shelves.webcomic)],
+		Array.sortWith(Struct.get('at'), Order.flip(Order.Number)),
+		Array.map(Struct.get('row'))
 	)
+}
+
+// The word the pinned row leads with.
+export const CONTINUE = 'Continue'
+
+// The chapter to pick up: the newest one part read. None while nothing is part read, as what is new already leads.
+export function resumeOf(rows: readonly ChapterRow[]) {
+	return Array.findFirst(rows, row => row.state === 'reading')
+}
+
+// A section's list: the chapter part read pinned on top, then what is new, then the rest; each chapter once. A search lists what it matches across both series instead.
+export function shelfOf(shelves: Record<Series, readonly ChapterRow[]>, section: SectionId, query: string) {
+	if (String.isNonEmpty(String.trim(query))) {
+		return {
+			earlier: [],
+			found: Option.some(matchingChapters(sectionRows(shelves, 'chapters'), query)),
+			fresh: [],
+			pinned: Option.none()
+		}
+	}
+	const rows = sectionRows(shelves, section)
+	const pinned = resumeOf(rows)
+	const [fresh, earlier] = pipe(
+		rows,
+		Array.filter(row => !Option.exists(pinned, found => found === row)),
+		Array.partition(Filter.fromPredicate(Struct.get('fresh')))
+	)
+	return {earlier, found: Option.none<readonly ChapterRow[]>(), fresh, pinned}
+}
+
+// How many chapters are new in a section, for its line in the sidebar and the menu.
+export function freshCount(shelves: Record<Series, readonly ChapterRow[]>, section: SectionId) {
+	return Array.countBy(sectionRows(shelves, section), Struct.get('fresh'))
+}
+
+// How many chapters are new, as a group, a section or the head line says it: `2 new`.
+export function newCount(count: number) {
+	return `${countFormat.format(count)} new`
+}
+
+// A section's count of new chapters, none while it has none.
+export function newOf(shelves: Record<Series, readonly ChapterRow[]>, section: SectionId) {
+	const fresh = freshCount(shelves, section)
+	return Option.liftPredicate(newCount(fresh), () => fresh > 0)
 }
 
 export type Selection = {readonly places: Places; readonly positions: Progress['positions']}
@@ -267,8 +301,10 @@ export type OpmRoute = typeof OpmRoute.Type
 export const OpmRoute = Route.union({
 	Library: Route.make('/', {
 		search: {
-			// The chapter open in the reader.
+			// The chapter open in the reader, and its series.
 			chapter: Schema.OptionFromOptional(ChapterNumberFromString),
+			// The series the list shows alone; none lists both, OPM's home.
+			section: Schema.OptionFromOptional(Series),
 			series: Schema.OptionFromOptional(Series)
 		}
 	}),
@@ -278,6 +314,32 @@ export const OpmRoute = Route.union({
 export function libraryOf(route: OpmRoute) {
 	if (OpmRoute.isAnyOf(['Library'])(route)) return route
 	return OpmRoute.Library({params: {}, search: {}})
+}
+
+// The section the list shows: a series alone, or both on the home.
+export function sectionOf(route: OpmRoute): SectionId {
+	return Option.getOrElse(libraryOf(route).search.section, Function.constant<SectionId>('chapters'))
+}
+
+// A section's own address, where its list opens.
+export function sectionPath(section: SectionId) {
+	return OpmRoute.print(
+		OpmRoute.Library({params: {}, search: {section: section === 'chapters' ? Option.none() : Option.some(section)}})
+	)
+}
+
+// A chapter's address in the reader, over the section it was opened from.
+export function chapterPath(chapter: {readonly number: ChapterNumber; readonly series: Series}, section: SectionId) {
+	return OpmRoute.print(
+		OpmRoute.Library({
+			params: {},
+			search: {
+				chapter: Option.some(chapter.number),
+				section: section === 'chapters' ? Option.none() : Option.some(section),
+				series: Option.some(chapter.series)
+			}
+		})
+	)
 }
 
 export function seriesOf(route: OpmRoute) {

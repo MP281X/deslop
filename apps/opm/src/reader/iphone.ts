@@ -3,6 +3,7 @@ import {Array, Function, Option, Predicate, Struct} from 'effect'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
+import {sectionOf} from '@deslop/components/sections'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
 
@@ -10,7 +11,8 @@ import type {OpmScreen} from '#app'
 
 import {LOADING_PAGE, PAGE_WORDS} from './screen.ts'
 
-import {loadingChapter, unloaded} from '#library/screen.ts'
+import {chapterTitle} from '#chapters/contract.ts'
+import {SECTIONS, loadingChapter, unloaded} from '#library/screen.ts'
 
 const FILL = Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)})
 
@@ -58,23 +60,38 @@ function pageView(screen: OpmScreen, page: Page) {
 
 const pagerView = packageView<{
 	aspects: readonly number[]
+	back: string
 	keys: readonly string[]
+	line: string
 	mounted: readonly string[]
 	placed: number
 	renderer: number
 	selection: string
-}>('ChapterPagerView', {topSettled: (node, payload: unknown, host) => host.fire(node, 'settled', payload)}, 'OpmReader')
+	title: string
+}>(
+	'ChapterPagerView',
+	{
+		topBack: (node, payload: unknown, host) => host.fire(node, 'back', payload),
+		topSettled: (node, payload: unknown, host) => host.fire(node, 'settled', payload)
+	},
+	'OpmReader'
+)
 
-// Only nearby turns cross the bridge, a child per page in reading order with its slot and shape; every other slot shows the system's spinner.
+// Only nearby turns cross the bridge, a child per page in reading order with its slot and shape; every other slot shows the system's spinner. A tap in the middle of the page shows the chapter, its page and Back over the pages for a moment, as they also show when the chapter opens; their Back goes back.
 function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	const pages = Array.flatMap(screen.turns, turn => Array.map(turn.pages, page => ({page, slot: turn.key})))
 	const edge: OpmScreen['edge'] = screen.edge
 	const tail = Array.fromNullishOr(edge?.key)
+	const view = pagerView<never>()
+		// Native layout re-anchors the slot on resize without losing pinch or pan.
+		.key(`pager:${screen.renderer}`)
+		.prop('title', reader.title)
+		.prop('line', screen.saveProblem ?? screen.place)
+		.prop('back', sectionOf(SECTIONS, screen.section).label)
 	return screen
 		.turned(
-			pagerView<never>()
-				// Native layout re-anchors the slot on resize without losing pinch or pan.
-				.key(`pager:${screen.renderer}`)
+			screen.selection
+				.back(view, 'back')
 				.prop('renderer', screen.renderer)
 				.prop('selection', reader.selection)
 				.prop('placed', reader.placed)
@@ -95,7 +112,7 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 						edge.failed
 							? unavailable<never>(system, {
 									symbol: 'exclamationmark.triangle',
-									title: unloaded(`Chapter ${edge.number}`)
+									title: unloaded(chapterTitle(edge.number))
 								})
 							: waiting(loadingChapter(edge.number))
 					)

@@ -69,6 +69,11 @@ export function keyOf(chapter: Schema.Struct.Type<typeof ChapterIdentity.fields>
 
 export const SERIES_NAMES = {manga: 'Manga', webcomic: 'Webcomic'}
 
+// A chapter's one name on every surface: the list, the reader, the push and the MCP view.
+export function chapterTitle(number: number) {
+	return `Chapter ${number}`
+}
+
 export class ReadingError extends Schema.TaggedError<ReadingError, {readonly brand: unique symbol}>()('ReadingError', {
 	cause: LocalCause,
 	message: Schema.String

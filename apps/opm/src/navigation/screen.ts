@@ -1,4 +1,5 @@
 import {
+	DateTime,
 	HashSet,
 	Equal,
 	Array,
@@ -19,10 +20,11 @@ import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
 import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
+import {freshnessOf, headLine} from '@deslop/components/verdict'
 import {observe} from '@deslop/runtime/client/atom'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
-import {savedNotice} from '@deslop/runtime/client/snapshot'
+import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {selection} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -30,11 +32,11 @@ import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {OpmReads, watchManifest} from '#reads'
 
-import {ChapterKey, ChapterIdentity, ReadingIntent, Series, keyOf} from '#chapters/contract.ts'
+import {ChapterKey, ChapterIdentity, ReadingIntent, keyOf} from '#chapters/contract.ts'
 import {ReaderSize, chaptersFields, chaptersMessages, nextTargetOf} from '#chapters/screen.ts'
 import {problemOf} from '#chapters/shared.ts'
 import {nativeArtFields, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
-import {OpmRoute, targetOf} from '#library/screen.ts'
+import {OpmRoute, SectionId, newOf, shelfOf, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chapterView, chaptersScreen, readingWindow, undrawnPages, windowOf} from '#reader/screen.ts'
 
@@ -50,11 +52,9 @@ export const Model = Schema.Struct({
 	account: AccountRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
 	generation: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
 	hasListBehind: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
-	// The series the open Duo showed before any tap, kept while it is listed.
-	implicitSeries: Schema.Option(Series).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	...nativeArtFields,
 	offline: Schema.OptionFromUndefinedOr(Schema.Boolean).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	// What the bottom search looks for among the series' chapters, by number or name.
+	// What the search looks for among both series' chapters, by number, name or series.
 	query: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(''))),
 	reported: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty<string>()))),
 	route: OpmRoute,
@@ -63,7 +63,7 @@ export const Model = Schema.Struct({
 })
 
 export type Step = typeof Step.Type
-export const Step = Schema.Union([Series, Schema.Literal('back')])
+export const Step = Schema.Union([SectionId, Schema.Literal('back')])
 
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
@@ -171,6 +171,19 @@ export function chapterSubscriptions(model: Model) {
 	]
 }
 
+// The catalogue's freshness: live while it streams or before its first answer, the time of the copy shown while it is away, else offline.
+function liveness(read: Model['catalogue']) {
+	if (AsyncResult.isInitial(read) || (AsyncResult.isSuccess(read) && !isSavedRead(read))) {
+		return {live: true, updated: Option.none<DateTime.Utc>()}
+	}
+	return {
+		live: false,
+		updated: AsyncResult.isFailure(read)
+			? Option.map(read.previousSuccess, success => DateTime.makeUnsafe(success.timestamp))
+			: Option.none<DateTime.Utc>()
+	}
+}
+
 export function chapterParts(
 	p: Component.PartsHelper<Message, {readonly now: DateTimeUtcFromFiniteMillis}, View.Elements>,
 	model: Model
@@ -181,10 +194,7 @@ export function chapterParts(
 	const failed =
 		(Option.isNone(model.offline) && Option.contains(readState([model.account]), 'failed')) ||
 		(Predicate.isUndefined(target) && Option.contains(readState([model.catalogue]), 'failed'))
-	const chapters = chaptersScreen(model, p.props.now, {
-		shown: model.implicitSeries,
-		viewer: Option.isSome(model.offline) || Option.isSome(viewer)
-	})
+	const chapters = chaptersScreen(model, p.props.now, {viewer: Option.isSome(model.offline) || Option.isSome(viewer)})
 	const issue = pipe(
 		HashMap.values(model.places),
 		Array.fromIterable,
@@ -215,6 +225,11 @@ export function chapterParts(
 		failed,
 		// The art URLs that failed, for the index's covers and the reader's pages alike.
 		failedArt: model.failed,
+		// How current the list is: live while the catalogue streams, else when it last answered, else offline; then how many chapters are new.
+		headLine: headLine(
+			freshnessOf(liveness(model.catalogue)),
+			Option.toArray(newOf(chapters.shelves, chapters.section))
+		),
 		// What the saved copy on screen says about its age, once the live read stopped waiting.
 		notice: pipe(
 			[model.catalogue, model.manifest, model.progress],
@@ -225,7 +240,7 @@ export function chapterParts(
 		offline: Option.isSome(model.offline),
 		// Whose library is on screen, so a split mounted in this one's place resumes a column only for the same account; none until the account is read.
 		owner: pipe(viewer, Option.map(Struct.get('id')), Option.getOrElse(Function.constant(''))),
-		// What the chapter list's search narrows it to.
+		// What the search looks for, across both series.
 		query: model.query,
 		// The reader's edge swipe, as the shared chrome reports it: a synthesized one never starts the system's, so this goes back.
 		readerBack: p.part((el, event: string) =>
@@ -268,7 +283,7 @@ export function chapterParts(
 				})
 			)
 		),
-		// Each edit of the bottom search.
+		// Each edit of the search.
 		searchInput: p.part(searchEdit(query => Message.Searched({query}))),
 		selection: selection(p, {
 			back: Message.Back(),
@@ -296,6 +311,8 @@ export function chapterParts(
 				)
 			})
 		),
+		// The section's list: the chapter to pick up, then what is new, then the rest; or what a search found.
+		shelf: shelfOf(chapters.shelves, chapters.section, model.query),
 		signedIn: signedIn({account: AsyncResult.value(model.account), saved: Option.contains(model.offline, true)}),
 		turned: p.part((el, event: string) =>
 			el.on(event, payload =>

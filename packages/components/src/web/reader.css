@@ -1,4 +1,4 @@
-/* The reader: whole pages on the canvas without bars. Back always floats in the corner; the title and progress show on hover or focus. */
+/* The reader: whole pages on the canvas without bars. Back always floats in the corner; the title and progress show on hover or focus, and for a moment as a chapter opens or the middle of the page is tapped (`data-chrome`). */
 .ui-reader {
 	display: flex;
 	position: relative;
@@ -32,11 +32,13 @@
 }
 
 /* Hover, focus or an alert, such as a save that failed, shows the whole line on the canvas, so the words never sit on a scan. */
-.ui-reader > .ui-head:is(:hover, :focus-within, :has([role='alert'])) {
+.ui-reader > .ui-head:is(:hover, :focus-within, :has([role='alert'])),
+.ui-reader[data-chrome] > .ui-head {
 	background: var(--canvas);
 }
 
-.ui-reader > .ui-head:is(:hover, :focus-within, :has([role='alert'])) > * {
+.ui-reader > .ui-head:is(:hover, :focus-within, :has([role='alert'])) > *,
+.ui-reader[data-chrome] > .ui-head > * {
 	opacity: 1;
 	pointer-events: auto;
 }

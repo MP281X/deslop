@@ -296,8 +296,8 @@ export const journeys = {
 		name: 'Open the next unread chapter',
 		servers: [{app: 'opm', seed: seedOpm}],
 		steps: [
-			{label: 'library', wait: 'Scratch chapter 21'},
-			{click: 'Scratch chapter 21', label: 'open', result: true, until: 'img[src^="data:"]'}
+			{label: 'library', wait: '~Scratch chapter 21'},
+			{click: '~Scratch chapter 21', label: 'open', result: true, until: 'img[src^="data:"]'}
 		]
 	},
 	portfolio: {

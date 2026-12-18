@@ -52,34 +52,38 @@ export function Table<M>(
 	}
 ) {
 	const narrow = Array.filter(options.columns, column => column.optional !== true)
-	return h.div
-		.key(options.key)
-		.class('ui-table')
-		.style({
-			'--columns': tracks(options.columns),
-			'--narrow': narrow.length === options.columns.length ? undefined : tracks(narrow)
-		})
-		.children(
-			options.headless !== true &&
-				h.div
-					.key('head')
-					.class('ui-tr')
-					.attrs({'aria-hidden': Predicate.isUndefined(options.head) ? 'true' : undefined, 'data-head': ''})
-					.children(
-						Array.map(options.columns, (column, index) =>
-							h.span
-								.key(`${index}`)
-								.class('ui-cell')
-								.attrs({
-									'data-align': column.end === true ? 'end' : undefined,
-									'data-optional': column.optional === true ? '' : undefined
-								})
-								.children(options.head?.[index] ?? column.label)
-						)
-					),
-			Predicate.isNotUndefined(options.rows) && Rows(h, {label: options.label}).key('rows').children(options.rows),
-			...(options.groups ?? [])
-		)
+	return (
+		h.div
+			.key(options.key)
+			.class('ui-table')
+			// One table, whose groups the arrow keys move through as one run.
+			.attr('data-table', '')
+			.style({
+				'--columns': tracks(options.columns),
+				'--narrow': narrow.length === options.columns.length ? undefined : tracks(narrow)
+			})
+			.children(
+				options.headless !== true &&
+					h.div
+						.key('head')
+						.class('ui-tr')
+						.attrs({'aria-hidden': Predicate.isUndefined(options.head) ? 'true' : undefined, 'data-head': ''})
+						.children(
+							Array.map(options.columns, (column, index) =>
+								h.span
+									.key(`${index}`)
+									.class('ui-cell')
+									.attrs({
+										'data-align': column.end === true ? 'end' : undefined,
+										'data-optional': column.optional === true ? '' : undefined
+									})
+									.children(options.head?.[index] ?? column.label)
+							)
+						),
+				Predicate.isNotUndefined(options.rows) && Rows(h, {label: options.label}).key('rows').children(options.rows),
+				...(options.groups ?? [])
+			)
+	)
 }
 
 // Rows under their group's name and count, and at its end what holds for all of them, such as All passing.

@@ -8,11 +8,12 @@ import {countOf} from '@deslop/components/format'
 import {Apns} from '@deslop/runtime/server/apns'
 import {ApnsAnswer, Device, apnsSize, tooLargeAnswer} from '@deslop/runtime/shared/apns'
 
-import {keyOf, ChapterIdentity} from '#chapters/contract.ts'
+import {keyOf, ChapterIdentity, SERIES_NAMES, chapterTitle} from '#chapters/contract.ts'
 import type {Chapter} from '#chapters/contract.ts'
 import {ChapterDelivery, PushError} from '#push/contract.ts'
 
-const SERIES = {manga: 'One Punch Man', webcomic: 'OPM Webcomic'}
+// What a release says when its source gives the chapter no name.
+const NEW_CHAPTER = 'New English chapter'
 
 function asPushError(message: string) {
 	return Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
@@ -72,12 +73,16 @@ export class Push extends Context.Service<Push>()('@deslop/opm/push/server/Push'
 						yield* asPushReadError(listWaiting(identity)),
 						Effect.fnUntraced(
 							function* (device) {
-								const pageCount = `${countOf(chapter.pages.length, 'page', 'pages')}, out now`
+								// The chapter as the app names it, `Manga · Chapter 245`, then its own name and its pages, `The Lantern Bridge · 21 pages`.
+								const pageCount = countOf(chapter.pages.length, 'page', 'pages')
+								const plain = `${NEW_CHAPTER} · ${pageCount}`
 								const payload = {
 									aps: {
 										alert: {
-											body: String.isEmpty(chapter.title) ? pageCount : chapter.title,
-											title: `${SERIES[chapter.series]} · Chapter ${chapter.number}`
+											body: String.isEmpty(String.trim(chapter.title))
+												? plain
+												: `${String.trim(chapter.title)} · ${pageCount}`,
+											title: `${SERIES_NAMES[chapter.series]} · ${chapterTitle(chapter.number)}`
 										},
 										// Chapters of one series stack together; a new chapter is news, not an alarm.
 										'interruption-level': 'active',
@@ -86,7 +91,7 @@ export class Push extends Context.Service<Push>()('@deslop/opm/push/server/Push'
 									},
 									body: {number: identity.number, series: identity.series}
 								}
-								if (Option.isSome(tooLargeAnswer(apnsSize(payload)))) payload.aps.alert.body = pageCount
+								if (Option.isSome(tooLargeAnswer(apnsSize(payload)))) payload.aps.alert.body = plain
 								const answer = yield* Option.match(tooLargeAnswer(apnsSize(payload)), {
 									onNone: () =>
 										apns.sendToDevice(device, 'alert', payload, 10, Option.some(ChapterIdentity.format(chapter))),
