@@ -20,7 +20,7 @@ const read = VisitReport.make({
 	device: 'phone',
 	printed: false,
 	referrer: Option.some('LinkedIn'),
-	sections: {contact: 0, education: 0, experience: 200, profile: 40, projects: 10, skills: 0}
+	sections: {cv: 0, education: 0, experience: 200, languages: 0, profile: 40, projects: 10, skills: 0}
 })
 
 // A reading visitor: joined at zero, its tab reported what it read, then the room settled at the given second.
@@ -34,11 +34,7 @@ function reading(visits: Visits, id: string, seconds: number, report = read) {
 }
 
 function noticesAt(visits: Visits, seconds: number) {
-	return portfolioNotices(
-		VisitLog.told(VisitLog.settle(at(seconds))(visits)),
-		at(seconds),
-		'https://portfolio.example/'
-	)
+	return portfolioNotices(VisitLog.told(VisitLog.settle(at(seconds))(visits)), at(seconds))
 }
 
 it('tells a reading visitor only after twenty seconds, by site and device', () => {
@@ -48,7 +44,47 @@ it('tells a reading visitor only after twenty seconds, by site and device', () =
 	assert.strictEqual(live?.body, `On a phone · ${spanOf(Duration.minutes(2))} so far`)
 	assert.strictEqual(live?.level, 'passive')
 	assert.strictEqual(live?.id, 'visit:a')
-	assert.deepStrictEqual(live?.link, Option.some('https://portfolio.example/'))
+	// A tap opens the app on who is looking now, never the public page.
+	assert.deepStrictEqual(live?.path, Option.some('/'))
+	assert.isTrue(Option.isNone(live?.link ?? Option.none()))
+})
+
+it('tells a visitor who only read the printable CV, and that they printed it', () => {
+	const cvOnly = VisitReport.make({
+		device: 'computer',
+		printed: true,
+		referrer: Option.none(),
+		sections: {cv: 95, education: 0, experience: 0, languages: 0, profile: 0, projects: 0, skills: 0}
+	})
+	const [live] = noticesAt(reading(NO_VISITS, 'a', 5, cvOnly), 60)
+	assert.strictEqual(live?.title, 'Someone is reading your CV')
+	const [summary] = noticesAt(VisitLog.leave(VisitorId.make('a'))(reading(NO_VISITS, 'a', 30, cvOnly)), 120)
+	assert.strictEqual(summary?.body, `Read the CV ${spanOf(Duration.seconds(95))} · printed the CV`)
+	assert.strictEqual(summary?.level, 'active')
+	assert.deepStrictEqual(summary?.path, Option.some('/'))
+})
+
+it('tells a print at once, even right after another tab reported and when the tab closes seconds later', () => {
+	const visitor = VisitorId.make('a')
+	const printed = VisitReport.make({
+		device: 'computer',
+		printed: true,
+		referrer: Option.none(),
+		sections: {cv: 0, education: 0, experience: 0, languages: 0, profile: 0, projects: 0, skills: 0}
+	})
+	const unprinted = Struct.assign(printed, {printed: false})
+	const reported = pipe(
+		VisitLog.report(VisitLog.enter(visitor, START, {quiet: false})(NO_VISITS), visitor, unprinted, START, {
+			verified: true
+		}),
+		Option.flatMap(after => VisitLog.report(after, visitor, printed, at(2), {verified: true})),
+		Option.getOrThrow
+	)
+	// A second print within the pace waits like any report.
+	assert.isTrue(Option.isNone(VisitLog.report(reported, visitor, printed, at(3), {verified: true})))
+	const [summary] = noticesAt(VisitLog.leave(visitor)(reported), 3)
+	assert.strictEqual(summary?.level, 'active')
+	assert.match(summary?.body ?? '', /printed the CV$/u)
 })
 
 it('never tells a visit that showed no person, nor the owner', () => {

@@ -12,7 +12,6 @@ import {
 	Schema,
 	Stream,
 	Struct,
-	Tuple,
 	pipe
 } from 'effect'
 
@@ -24,19 +23,8 @@ import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/l
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerGuestPageProtocol} from '@deslop/runtime/web/client'
 
-import type {VisitReport} from './contract.ts'
-import {
-	PREFERRED,
-	Color,
-	JoinVisitor,
-	MoveVisitor,
-	PresenceError,
-	PresenceRpcs,
-	Scene,
-	Visitor,
-	Visitors
-} from './contract.ts'
-import {appendTrails} from './shared.ts'
+import type {Page, VisitReport} from './contract.ts'
+import {PREFERRED, Color, JoinVisitor, MoveVisitor, PresenceError, PresenceRpcs, Scene, Visitor} from './contract.ts'
 
 // Each join owns its sender. Only a meaningful move from the last acknowledged position can start it again.
 export const cursorPublisher = Effect.fn('Presence.cursorPublisher')(function* (
@@ -114,7 +102,10 @@ const visitReportAtom = RpcClient.runtime.atom(get =>
 	)
 )
 
-// The room stays joined regardless of motion preferences or tab visibility.
+// The page this tab shows: the profile, unless the CV's beacon names its own before it joins.
+const pageAtom = Atom.make<Page>('profile')
+
+// The room stays joined regardless of motion preferences or tab visibility: the profile with its cursor, the printable CV without one.
 const sceneAtom = Atom.keepAlive(
 	RpcClient.runtime.atom(get =>
 		Stream.unwrap(
@@ -128,7 +119,14 @@ const sceneAtom = Atom.keepAlive(
 					Stream.map(
 						withMoves(
 							Stream.suspend(() =>
-								call('presence.join', JoinVisitor.make({at: get.once(ownCursorAtom), color: get.once(ownColorAtom)}))
+								call(
+									'presence.join',
+									JoinVisitor.make({
+										at: get.once(ownCursorAtom),
+										color: get.once(ownColorAtom),
+										page: get.once(pageAtom)
+									})
+								)
 							),
 							cursor => call('presence.move', cursor)
 						),
@@ -153,7 +151,7 @@ export class Viewport extends Schema.Class<Viewport, {readonly brand: unique sym
 	height: Schema.Finite,
 	width: Schema.Finite
 }) {}
-// Roster updates ignore pointer coordinates, bot movement and trails, including with Reduce Motion.
+// Roster updates ignore pointer coordinates.
 class Person extends Schema.Class<Person, {readonly brand: unique symbol}>('portfolio/Person')(
 	Struct.pick(Visitor.fields, ['color', 'github', 'id', 'name'])
 ) {
@@ -174,60 +172,26 @@ export const RosterRead = AsyncResult.Schema({
 	success: Schema.Array(Person)
 })
 
-// A scene with the positions its cursors reached before, for as long as this tab joins as the same cursor.
-class Drawing extends Schema.Class<Drawing, {readonly brand: unique symbol}>('portfolio/Drawing')({
-	...Scene.fields,
-	trails: Visitors
-}) {
-	static next(previous: Option.Option<Drawing>, update: Scene) {
-		const last = pipe(
-			previous,
-			Option.filter(value => value.own === update.own),
-			Option.getOrElse(() => ({bots: [], trails: [], visitors: []}))
-		)
-		return Drawing.make(Struct.assign(update, {trails: appendTrails(last.trails, last, update)}))
-	}
-}
-
-// Suspending the drawing drops the trail history. Resuming samples just the latest room.
-export function drawings(motion: Stream.Stream<boolean>, scenes: Stream.Stream<Option.Option<Scene>>) {
-	const active = Stream.mapAccum(
-		scenes,
-		() => Option.none<Drawing>(),
-		(previous, scene) => {
-			const next = Option.map(scene, update => Drawing.next(previous, update))
-			return Tuple.make(next, [next])
-		}
-	)
-	return motion.pipe(
-		Stream.changes,
-		Stream.switchMap(enabled => (enabled ? active : Stream.make(Option.none<Drawing>())))
-	)
-}
-
-// No cursor until this tab's pointer first moves: the system pointer shows until then.
+// The visitor's own colour, who is looking, where the other cursors are, and the viewport they are drawn in. The visitor's own pointer stays the system's.
 export type PresenceModel = typeof PresenceModel.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- an Effect UI model is a plain struct that $.evolve copies field by field.
 export const PresenceModel = Schema.Struct({
 	color: Color,
-	cursor: Schema.Option(MoveVisitor),
 	roster: RosterRead,
-	scene: Schema.Option(Drawing),
+	scene: Schema.Option(Scene),
 	viewport: Viewport
 })
 
 export type PresenceMessage = typeof PresenceMessage.Type
 export const PresenceMessage = UiSchema.TaggedEnum({
 	ColorChanged: {color: Color},
-	CursorMoved: {cursor: MoveVisitor},
 	Resized: {viewport: Viewport},
 	RosterChanged: {roster: RosterRead},
-	SceneChanged: {scene: Schema.Option(Drawing)}
+	SceneChanged: {scene: Schema.Option(Scene)}
 })
 
 // The page's readings, which become the presence's own values here.
 export type PresenceHost = {
-	readonly motion: Stream.Stream<boolean>
 	readonly pointer: Stream.Stream<typeof MoveVisitor.Encoded>
 	readonly resize: Stream.Stream<typeof Viewport.Encoded>
 	readonly viewport: () => typeof Viewport.Encoded
@@ -238,11 +202,23 @@ export type PresenceHost = {
 export function initialPresence(host: PresenceHost): PresenceModel {
 	return {
 		color: PREFERRED[0],
-		cursor: Option.none(),
 		roster: AsyncResult.initial(),
 		scene: Option.none(),
 		viewport: Viewport.make(host.viewport())
 	}
+}
+
+// What the visit read, sent to the room it joined every few seconds.
+function visitReporting(visit: Stream.Stream<VisitReport>) {
+	return Stream.unwrap(
+		Effect.map(AtomRegistry.AtomRegistry, registry =>
+			visit.pipe(
+				Stream.tap(report => Effect.sync(() => registry.set(ownVisitAtom, Option.some(report)))),
+				Stream.merge(AtomRegistry.toStream(registry, visitReportAtom)),
+				Stream.drain
+			)
+		)
+	)
 }
 
 export function presenceSubscriptions(host: PresenceHost) {
@@ -252,9 +228,6 @@ export function presenceSubscriptions(host: PresenceHost) {
 			Stream.unwrap(
 				Effect.map(AtomRegistry.AtomRegistry, registry => {
 					const room = AtomRegistry.toStream(registry, sceneAtom)
-					const current = Stream.map(room, read =>
-						AsyncResult.isSuccess(read) ? Option.some(read.value) : Option.none()
-					)
 					return Stream.mergeAll<PresenceMessage, never, never>(
 						[
 							room.pipe(
@@ -270,17 +243,15 @@ export function presenceSubscriptions(host: PresenceHost) {
 								Stream.map(read => AsyncResult.map(read, Person.roster)),
 								Stream.map(roster => PresenceMessage.RosterChanged({roster}))
 							),
-							Stream.map(drawings(host.motion, current), scene => PresenceMessage.SceneChanged({scene})),
+							Stream.map(room, read =>
+								PresenceMessage.SceneChanged({
+									scene: AsyncResult.isSuccess(read) ? Option.some(read.value) : Option.none()
+								})
+							),
 							pipe(
 								registry,
 								AtomRegistry.toStream(ownColorAtom),
 								Stream.map(color => PresenceMessage.ColorChanged({color}))
-							),
-							pipe(
-								registry,
-								AtomRegistry.toStream(ownCursorAtom),
-								Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
-								Stream.map(cursor => PresenceMessage.CursorMoved({cursor}))
 							)
 						],
 						{concurrency: 'unbounded'}
@@ -299,21 +270,24 @@ export function presenceSubscriptions(host: PresenceHost) {
 				)
 			)
 		),
-		Subscription.make(
-			'visit',
-			Stream.unwrap(
-				Effect.map(AtomRegistry.AtomRegistry, registry =>
-					host.visit.pipe(
-						Stream.tap(report => Effect.sync(() => registry.set(ownVisitAtom, Option.some(report)))),
-						Stream.merge(AtomRegistry.toStream(registry, visitReportAtom)),
-						Stream.drain
-					)
-				)
-			)
-		),
+		Subscription.make('visit', visitReporting(host.visit)),
 		Subscription.make(
 			'resize',
 			Stream.map(host.resize, viewport => PresenceMessage.Resized({viewport: Viewport.make(viewport)}))
 		)
 	]
+}
+
+// The printable CV's only presence: it joins the room without a cursor, so the owner counts its reader, and reports what the visit read and whether it printed. It draws nothing.
+export function beacon(visit: Stream.Stream<VisitReport>) {
+	return AtomRegistry.AtomRegistry.pipe(
+		Effect.map(registry =>
+			Stream.suspend(() => {
+				registry.set(pageAtom, 'cv')
+				return Stream.drain(AtomRegistry.toStream(registry, sceneAtom))
+			})
+		),
+		Stream.unwrap,
+		Stream.merge(visitReporting(visit))
+	)
 }

@@ -49,11 +49,14 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	readonly linkScheme?: string
 	readonly name: string
 	readonly notifications?: true
+	// Asks only for delivery to Notification Center, as Portfolio's passive visitor alerts need.
+	readonly quietNotifications?: true
 	readonly replace?: (route: Routes['Type']) => boolean
 	readonly route: Routes
 	readonly store?: IPhoneSessionStore
 }) {
 	const origins = iphoneOrigins(options.name)
+	const quiet = options.quietNotifications === true ? {quiet: true as const} : {}
 	function write(entry: SnapshotEntry, text: Option.Option<string>) {
 		return Effect.tryPromise({
 			catch: cause => SnapshotError.make({cause}),
@@ -138,7 +141,9 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 									Stream.changes,
 									Stream.switchMap(value =>
 										Option.isSome(value)
-											? Stream.fromEffect(registerNotifications(origins.appOrigin, {headers: session.sessionHeaders}))
+											? Stream.fromEffect(
+													registerNotifications(origins.appOrigin, {headers: session.sessionHeaders, ...quiet})
+												)
 											: Stream.empty
 									),
 									Stream.runDrain,

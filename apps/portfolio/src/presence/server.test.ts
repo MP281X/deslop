@@ -29,7 +29,7 @@ import {DEVELOPER, User, UserId} from '@deslop/runtime/shared/auth'
 import {Presence} from './server.ts'
 
 import type {Scene, VisitorId} from '#presence/contract.ts'
-import {BOT_COLORS, ROOM_SIZE, Color, JoinVisitor, MoveVisitor, PresenceError, Visitor} from '#presence/contract.ts'
+import {PREFERRED, ROOM_SIZE, Color, JoinVisitor, MoveVisitor, PresenceError, Visitor} from '#presence/contract.ts'
 
 function guest(key: string, user: Option.Option<User> = Option.none()) {
 	return {authAvailable: true, id: GuestId.make(key), user} satisfies Guest
@@ -37,7 +37,8 @@ function guest(key: string, user: Option.Option<User> = Option.none()) {
 
 const OBSERVER = guest('observer')
 const GUEST = guest('a3b4c5d6e7')
-const join = JoinVisitor.make({at: Option.none(), color: '#da702c'})
+const join = JoinVisitor.make({at: Option.none(), color: '#da702c', page: 'profile'})
+const onCv = JoinVisitor.make({at: Option.none(), color: '#da702c', page: 'cv'})
 
 // One room per test: the room's state never carries from one test to the next.
 const room = Presence.layer.pipe(
@@ -101,7 +102,11 @@ it.effect(
 		const point = MoveVisitor.make({x: 0.72, y: 0.4})
 		const joined = yield* Effect.forkScoped(
 			Stream.runHead(
-				presence.join(JoinVisitor.make({at: Option.some(point), color: '#da702c'}), 7, Stream.succeed(GUEST))
+				presence.join(
+					JoinVisitor.make({at: Option.some(point), color: '#da702c', page: 'profile'}),
+					7,
+					Stream.succeed(GUEST)
+				)
 			)
 		)
 		yield* publish
@@ -117,12 +122,23 @@ it.effect(
 		const observer = yield* tab(presence, OBSERVER, 0)
 		const first = yield* tab(presence, GUEST, 1)
 		yield* publish
-		const scene = yield* observer.until(next => Array.length(next.visitors) === 2 && Array.length(next.bots) === 2)
+		const scene = yield* observer.until(next => Array.length(next.visitors) === 2)
 		assert.notStrictEqual(first.own, observer.own)
 		// The scene names the guest by its public id alone; the key stays with its tabs.
 		assert.deepStrictEqual(
 			Array.findFirst(scene.visitors, visitor => visitor.id === first.own),
-			Option.some(Visitor.make({color: '#d0a215', github: false, id: first.own, name: 'Guest-a3b4c5', x: 0.5, y: 0.5}))
+			Option.some(
+				Visitor.make({
+					color: '#d0a215',
+					github: false,
+					id: first.own,
+					name: 'Guest-a3b4c5',
+					onCv: false,
+					onProfile: true,
+					x: 0.5,
+					y: 0.5
+				})
+			)
 		)
 
 		yield* presence.move(MoveVisitor.make({x: 0.2, y: 0.3}), 1)
@@ -135,7 +151,18 @@ it.effect(
 		yield* publish
 		assert.deepStrictEqual(
 			Array.findFirst((yield* observer.latest).visitors, visitor => visitor.id === first.own),
-			Option.some(Visitor.make({color: '#d0a215', github: false, id: first.own, name: 'Guest-a3b4c5', x: 0.2, y: 0.3}))
+			Option.some(
+				Visitor.make({
+					color: '#d0a215',
+					github: false,
+					id: first.own,
+					name: 'Guest-a3b4c5',
+					onCv: false,
+					onProfile: true,
+					x: 0.2,
+					y: 0.3
+				})
+			)
 		)
 		yield* Fiber.interrupt(first.fiber)
 		yield* presence.move(MoveVisitor.make({x: 0.7, y: 0.7}), 2)
@@ -147,7 +174,6 @@ it.effect(
 		yield* publish
 		const after = yield* observer.until(next => !Array.some(next.visitors, visitor => visitor.id === first.own))
 		assert.deepStrictEqual(Array.map(after.visitors, Struct.get('id')), [observer.own])
-		assert.strictEqual(Array.length(after.bots), 2)
 	})
 )
 
@@ -178,7 +204,7 @@ it.effect(
 			{concurrency: 1, discard: true}
 		)
 		const before = yield* Ref.get(observer.read)
-		// A second of five cursors each moving 20 times a second: 100 changes besides the wandering bots.
+		// A second of five cursors each moving 20 times a second: 100 changes.
 		yield* Effect.forEach(
 			Array.range(0, 99),
 			tick =>
@@ -218,7 +244,7 @@ it.effect(
 )
 
 it.effect(
-	'counts one visit on the first meaningful move across tabs and ignores joins and bots',
+	'counts one visit on the first meaningful move across tabs and ignores joins',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
 		const seen = yield* Ref.make(0)
@@ -240,30 +266,73 @@ it.effect(
 )
 
 it.effect(
-	'keeps bots moving with the clock while a room is occupied and resumes on the next meaningful move',
+	'publishes nothing while the room is still, and the next meaningful move at once',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
 		const reader = yield* tab(presence, GUEST, 1)
 		yield* publish
-		const first = (yield* reader.latest).bots
+		const before = yield* Ref.get(reader.read)
 		yield* TestClock.adjust('1 second')
-		const moved = yield* reader.latest
-		assert.isTrue((yield* Ref.get(reader.read)) > 0)
-		assert.notStrictEqual(
-			pipe(
-				moved.bots,
-				Array.findFirst(bot => bot.id === 'server-alpha'),
-				Option.map(Struct.get('x'))
-			),
-			pipe(
-				first,
-				Array.findFirst(bot => bot.id === 'server-alpha'),
-				Option.map(Struct.get('x'))
-			)
-		)
+		assert.strictEqual(yield* Ref.get(reader.read), before)
 		yield* presence.move(MoveVisitor.make({x: 0.3, y: 0.4}), 1)
 		yield* publish
 		assert.isTrue(at(reader.own, 0.3, 0.4)(yield* reader.latest))
+	})
+)
+
+it.effect(
+	'never shows or counts the owner, whose own tabs still read the room',
+	Effect.fnUntraced(function* () {
+		const presence = yield* room
+		const owner = User.make({admin: true, id: UserId.make('github:7'), name: 'owner'})
+		const looking = yield* presence.looking.pipe(
+			Stream.filter(found => Array.length(found.visitors) === 1),
+			Stream.runHead,
+			Effect.forkScoped
+		)
+		const own = yield* tab(presence, guest('owner-device', Option.some(owner)), 1)
+		const visitor = yield* tab(presence, GUEST, 2)
+		yield* publish
+		yield* presence.move(MoveVisitor.make({x: 0.3, y: 0.4}), 1)
+		yield* publish
+		assert.deepStrictEqual(Array.map((yield* own.latest).visitors, Struct.get('id')), [visitor.own])
+		assert.deepStrictEqual(Array.map((yield* visitor.latest).visitors, Struct.get('id')), [visitor.own])
+		const found = Option.getOrThrow(yield* Fiber.join(looking))
+		assert.deepStrictEqual(Array.map(found.visitors, Struct.pick(['name', 'onCv', 'onProfile'])), [
+			{name: 'Guest-a3b4c5', onCv: false, onProfile: true}
+		])
+	})
+)
+
+it.effect(
+	'counts a reader of the printable CV without drawing a cursor, and one visitor with both pages open once',
+	Effect.fnUntraced(function* () {
+		const presence = yield* room
+		const observer = yield* tab(presence, OBSERVER, 0)
+		const cv = yield* tab(presence, GUEST, 1, onCv)
+		yield* publish
+		const reading = yield* observer.until(next => Array.length(next.visitors) === 2)
+		assert.deepStrictEqual(
+			pipe(reading.visitors, Array.findFirst(Visitor.withId(cv.own)), Option.map(Struct.pick(['onCv', 'onProfile']))),
+			Option.some({onCv: true, onProfile: false})
+		)
+
+		// The same visitor opens the profile too: still one visitor, now on both pages.
+		const profile = yield* tab(presence, GUEST, 2)
+		assert.strictEqual(profile.own, cv.own)
+		yield* publish
+		const both = yield* observer.until(next =>
+			Array.some(next.visitors, visitor => visitor.id === cv.own && visitor.onProfile)
+		)
+		assert.strictEqual(Array.length(both.visitors), 2)
+		assert.isTrue(pipe(both.visitors, Array.findFirst(Visitor.withId(cv.own)), Option.exists(Struct.get('onCv'))))
+
+		// Closing the CV leaves the visitor on the profile alone.
+		yield* Fiber.interrupt(cv.fiber)
+		yield* publish
+		yield* observer.until(next =>
+			Array.some(next.visitors, visitor => visitor.id === profile.own && !visitor.onCv && visitor.onProfile)
+		)
 	})
 )
 
@@ -277,7 +346,8 @@ it.effect(
 			color: '#da702c',
 			github: true,
 			key: GUEST.id,
-			name: account.name
+			name: account.name,
+			page: 'profile'
 		})
 		const scene = Option.getOrThrow(yield* Stream.runHead(presence.join(spoofed, 2, Stream.succeed(GUEST))))
 		assert.notStrictEqual(signed.own, scene.own)
@@ -292,8 +362,12 @@ it.effect(
 	'keeps the developer, tailnet display names, placeholder names and email addresses out of public scenes',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
+		// The local developer is the admin, so the owner: never shown at all.
+		const developer = Option.getOrThrow(
+			yield* Stream.runHead(presence.join(join, 1, Stream.succeed(guest(GUEST.id, Option.some(DEVELOPER)))))
+		)
+		assert.deepStrictEqual(developer.visitors, [])
 		for (const person of [
-			DEVELOPER,
 			User.make({admin: false, id: UserId.make('tailnet:example'), name: 'private'}),
 			User.make({admin: false, id: UserId.make('github:3'), name: 'GitHub 3'}),
 			User.make({admin: false, id: UserId.make('github:4'), name: 'private@example.test'})
@@ -337,12 +411,16 @@ it.effect(
 		const presence = yield* room
 		const account = User.make({admin: false, id: UserId.make('github:7'), name: 'public-login'})
 		const current = yield* SubscriptionRef.make(guest(GUEST.id, Option.some(account)))
+		// Nothing in a still room yields to the joining fiber, so the test waits for its first scene before revoking.
+		const started1 = yield* Deferred.make<void>()
 		const scenes = yield* presence.join(join, 1, SubscriptionRef.changes(current)).pipe(
+			Stream.tap(() => Deferred.succeed(started1, undefined)),
 			Stream.changesWith((previous, next) => previous.own === next.own),
 			Stream.take(2),
 			Stream.runCollect,
 			Effect.forkScoped
 		)
+		yield* Deferred.await(started1)
 		yield* publish
 		yield* SubscriptionRef.set(current, GUEST)
 		yield* publish
@@ -381,12 +459,16 @@ it.effect(
 
 		// Revoking one device releases only its slot on the account cursor and rejoins it as a separate guest.
 		const revoking = yield* SubscriptionRef.make(deviceOne)
+		// Nothing in a still room yields to the joining fiber, so the test waits for its first scene before revoking.
+		const started6 = yield* Deferred.make<void>()
 		const revokingScenes = yield* presence.join(join, 6, SubscriptionRef.changes(revoking)).pipe(
+			Stream.tap(() => Deferred.succeed(started6, undefined)),
 			Stream.changesWith((previous, next) => previous.own === next.own),
 			Stream.take(2),
 			Stream.runCollect,
 			Effect.forkScoped
 		)
+		yield* Deferred.await(started6)
 		yield* publish
 		yield* SubscriptionRef.set(revoking, guest('device-one'))
 		yield* publish
@@ -417,26 +499,26 @@ it.effect(
 )
 
 it.effect(
-	'assigns unique colours across visitors and bots and reclaims freed colours',
+	'assigns unique colours across visitors and reclaims freed colours',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
-		const botPreference = JoinVisitor.make({at: Option.none(), color: BOT_COLORS[0]})
-		const first = yield* tab(presence, guest('visitor-1'), 1, botPreference)
-		const second = yield* tab(presence, guest('visitor-2'), 2, botPreference)
-		const third = yield* tab(presence, guest('visitor-3'), 3, botPreference)
-		const fourth = yield* tab(presence, guest('visitor-4'), 4, botPreference)
+		const sharedPreference = JoinVisitor.make({at: Option.none(), color: PREFERRED[0], page: 'profile'})
+		const first = yield* tab(presence, guest('visitor-1'), 1, sharedPreference)
+		const second = yield* tab(presence, guest('visitor-2'), 2, sharedPreference)
+		const third = yield* tab(presence, guest('visitor-3'), 3, sharedPreference)
+		const fourth = yield* tab(presence, guest('visitor-4'), 4, sharedPreference)
 		yield* publish
 
 		const full = yield* fourth.latest
-		const allColors = pipe(full.bots, Array.appendAll(full.visitors), Array.map(Struct.get('color')))
-		assert.strictEqual(Array.length(allColors), 6)
-		assert.strictEqual(HashSet.size(HashSet.fromIterable(allColors)), 6)
+		const allColors = Array.map(full.visitors, Struct.get('color'))
+		assert.strictEqual(Array.length(allColors), 4)
+		assert.strictEqual(HashSet.size(HashSet.fromIterable(allColors)), 4)
 
 		// Free one visitor's colour and verify the next visitor reclaims it instead of colliding.
 		const freed = Option.getOrThrow(Array.findFirst(full.visitors, Visitor.withId(second.own))).color
 		yield* Fiber.interrupt(second.fiber)
 		yield* publish
-		const replacement = yield* tab(presence, guest('visitor-5'), 5, botPreference)
+		const replacement = yield* tab(presence, guest('visitor-5'), 5, sharedPreference)
 		yield* publish
 		const afterReplace = yield* replacement.latest
 		assert.deepStrictEqual(
@@ -444,29 +526,17 @@ it.effect(
 			Option.some(freed)
 		)
 		assert.strictEqual(
-			pipe(
-				afterReplace.bots,
-				Array.appendAll(afterReplace.visitors),
-				Array.map(Struct.get('color')),
-				HashSet.fromIterable,
-				HashSet.size
-			),
-			6
+			pipe(afterReplace.visitors, Array.map(Struct.get('color')), HashSet.fromIterable, HashSet.size),
+			4
 		)
 
-		assert.strictEqual(HashSet.size(HashSet.fromIterable(Color.literals)), ROOM_SIZE + 2)
-		const overflow = yield* tab(presence, guest('visitor-6'), 6, botPreference)
+		assert.strictEqual(HashSet.size(HashSet.fromIterable(Color.literals)), ROOM_SIZE)
+		const overflow = yield* tab(presence, guest('visitor-6'), 6, sharedPreference)
 		yield* publish
 		const overflowScene = yield* overflow.latest
 		assert.strictEqual(
-			pipe(
-				overflowScene.bots,
-				Array.appendAll(overflowScene.visitors),
-				Array.map(Struct.get('color')),
-				HashSet.fromIterable,
-				HashSet.size
-			),
-			7
+			pipe(overflowScene.visitors, Array.map(Struct.get('color')), HashSet.fromIterable, HashSet.size),
+			5
 		)
 		yield* Fiber.interrupt(first.fiber)
 		yield* Fiber.interrupt(third.fiber)

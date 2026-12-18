@@ -306,7 +306,7 @@ export const journeys = {
 		steps: [
 			// The no-script fallback also names every job and stays laid out (hidden) until the app renders, so targets are the app's own elements under #root.
 			{label: 'profile', wait: '#root .portfolio-column article'},
-			{click: '#root #contact-cv', label: 'open CV', result: true, until: '#root .portfolio-cv'}
+			{click: '#root a[href="/cv"]', label: 'open CV', result: true, until: '#root .portfolio-cv'}
 		]
 	},
 	scope: {

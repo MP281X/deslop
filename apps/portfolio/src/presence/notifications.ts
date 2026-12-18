@@ -16,11 +16,13 @@ import {
 
 import {countOf, inZone, spanOf} from '@deslop/components/format'
 import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
-import {Origins} from '@deslop/runtime/server/origins'
 
 import {Presence} from './server.ts'
 import {VISIT} from './visits.ts'
 import type {HourTally, Visit} from './visits.ts'
+
+// Every visitor alert opens the app's one screen, whose header says who is looking now.
+const OPENS = '/'
 
 // Counts, longest first, as a summary or digest lists them.
 const longest = Order.flip(Order.mapInput(Order.Number, (entry: readonly [string, number]) => entry[1]))
@@ -42,8 +44,7 @@ function fromOf(visit: Visit) {
 // Only what each visit said of itself: the site's name, a phone or a computer, what it read and whether it printed. More than three in an hour fold into one passive digest, which stays once the hour is over.
 export function portfolioNotices(
 	told: {readonly hours: readonly HourTally[]; readonly visits: readonly Visit[]},
-	now: DateTime.Utc,
-	site: string
+	now: DateTime.Utc
 ) {
 	return [
 		...pipe(
@@ -51,7 +52,7 @@ export function portfolioNotices(
 			Array.filter(visit => !Option.exists(visit.slot, Struct.get('folded'))),
 			Array.map(visit =>
 				Option.match(visit.endedAt, {
-					// A visit while it lasts: passive, and a tap opens the page, where the visitor's cursor is live.
+					// A visit while it lasts: passive, and a tap opens the app on who is looking now.
 					onNone: () => {
 						const stayed = DateTime.distance(visit.joinedAt, now)
 						const device = Option.match(visit.report, {
@@ -63,7 +64,7 @@ export function portfolioNotices(
 							body: `${device}${stayOf(stayed)} so far`,
 							id: NoticeId.make(`visit:${visit.id}`),
 							level: 'passive',
-							link: Option.some(site),
+							path: Option.some(OPENS),
 							revision: `${Math.floor(Duration.toMinutes(stayed))}`,
 							thread: 'visits',
 							title: `Someone${fromOf(visit)} is reading your CV`
@@ -77,7 +78,7 @@ export function portfolioNotices(
 								Array.filter(entry => entry[1] >= 30),
 								Array.sort(longest),
 								Array.take(2),
-								Array.map(entry => `${entry[0]} ${spanOf(Duration.seconds(entry[1]))}`),
+								Array.map(entry => `${entry[0] === 'cv' ? 'the CV' : entry[0]} ${spanOf(Duration.seconds(entry[1]))}`),
 								Array.join(', '),
 								Option.liftPredicate(String.isNonEmpty)
 							)
@@ -94,6 +95,7 @@ export function portfolioNotices(
 							),
 							id: NoticeId.make(`visit:${visit.id}`),
 							level: printed ? 'active' : 'passive',
+							path: Option.some(OPENS),
 							replaces: true,
 							thread: 'visits',
 							title: `Visitor${fromOf(visit)} left after ${stayOf(DateTime.distance(visit.joinedAt, endedAt))}`
@@ -117,6 +119,7 @@ export function portfolioNotices(
 					id: NoticeId.make(`digest:${DateTime.toEpochMillis(hour.start)}`),
 					lasting: true,
 					level: 'passive',
+					path: Option.some(OPENS),
 					revision: `${hour.count}`,
 					thread: 'visits',
 					title: `${countOf(hour.count, 'visit', 'visits')} since ${inZone(hour.start, 'minute')}`
@@ -130,14 +133,13 @@ export function portfolioNotices(
 export const visitorNotifications = Layer.unwrap(
 	Effect.gen(function* () {
 		const presence = yield* Presence
-		const site = (yield* Origins).app.href
 		return layerNotifications({
 			app: 'portfolio',
 			cooldown: '0 seconds',
 			eligible: (_, admin) => admin,
 			ephemeral: true,
 			events: Stream.merge(presence.changes, Stream.tick('15 seconds')),
-			read: () => Effect.zipWith(presence.seen, DateTime.now, (told, now) => portfolioNotices(told, now, site))
+			read: () => Effect.zipWith(presence.seen, DateTime.now, (told, now) => portfolioNotices(told, now))
 		})
 	})
 )

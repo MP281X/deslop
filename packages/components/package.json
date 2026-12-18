@@ -39,6 +39,7 @@
 		"./web/menu": "./src/web/menu.ts",
 		"./web/page": "./src/web/page.ts",
 		"./web/place": "./src/web/place.ts",
+		"./web/portfolio": "./src/web/portfolio.ts",
 		"./web/portfolio-cv.css": "./src/web/portfolio-cv.css",
 		"./web/portfolio.css": "./src/web/portfolio.css",
 		"./web/reader": "./src/web/reader.ts",
