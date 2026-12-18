@@ -9,7 +9,7 @@ import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {shownItem} from '@deslop/components/panes'
-import {sectionOf} from '@deslop/components/sections'
+import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
 import type {State} from '@deslop/components/tokens'
 import {iphonePalettes} from '@deslop/components/tokens'
 
@@ -158,7 +158,7 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 	})
 	if (Option.isNone(hero) && Array.isReadonlyArrayEmpty(groups) && Array.isReadonlyArrayEmpty(screen.shares.answered)) {
 		if (searching) {
-			return unavailable<never>(system, {symbol: 'magnifyingglass', title: noneFor('legs', screen.query)})
+			return unavailable<never>(system, {symbol: STATE_SYMBOLS.search, title: noneFor('legs', screen.query)})
 		}
 		const symbol = sectionOf(SECTIONS, screen.section).symbol
 		if (flights.count === 0) return unavailable<never>(system, {...TRIPS_WORDS.noTrips, symbol})

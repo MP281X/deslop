@@ -12,12 +12,12 @@ import {DetailDrawn, KeepPlace, ListPlace, loadingPane} from './place.ts'
 import {MOD_KEY, keyLabel} from './platform.ts'
 import {Avatar} from './status.ts'
 
-import {countFormat} from '#src/shared/format.ts'
+import {couldNotLoad, countFormat} from '#src/shared/format.ts'
 import {appMarks} from '#src/shared/marks.ts'
 import {Profile, accountLabel} from '#src/shared/model.ts'
 import type {Press, SignedIn, SymbolName} from '#src/shared/model.ts'
 import {PaneRead} from '#src/shared/panes.ts'
-import {NO_LINE} from '#src/shared/sections.ts'
+import {NO_LINE, STATE_SYMBOLS} from '#src/shared/sections.ts'
 import type {Section, SectionLine} from '#src/shared/sections.ts'
 
 const PAGES = 'ui-pages'
@@ -393,8 +393,9 @@ function column<M>(
 				.children(
 					Empty(h, {
 						actions: [place.retry(Button(h), 'click').children('Retry')],
-						symbol: 'exclamationmark.triangle',
-						title: failed.message,
+						cause: failed.cause,
+						symbol: STATE_SYMBOLS.failed,
+						title: couldNotLoad(failed.noun),
 						tone: 'error'
 					})
 				),

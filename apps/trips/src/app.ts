@@ -4,7 +4,7 @@ import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 import type {Component, View} from 'effect/ui'
 
-import {countOf} from '@deslop/components/format'
+import {RECONNECTING, countOf} from '@deslop/components/format'
 import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
@@ -130,7 +130,7 @@ const Screen = definition.make({
 				if (model.copyReady && Option.isNone(model.copy) && !model.reachable) {
 					return 'No trips saved on this device. Trips will load when you reconnect.'
 				}
-				return 'Waiting for Trips to reconnect…'
+				return RECONNECTING
 			})
 		)
 		const loading = Option.isNone(read.problem) && Option.isNone(flights) && !notFound
@@ -180,7 +180,7 @@ const Screen = definition.make({
 			// Waiting for the board, or the board failed with nothing saved to show; a refusal is the shell's.
 			listRead: Option.match(failure, {
 				onNone: () => (loading ? LOADING : READY),
-				onSome: message => PaneRead.Failed({message})
+				onSome: cause => PaneRead.Failed({cause, noun: 'trips'})
 			}),
 			loading,
 			local: read.local,

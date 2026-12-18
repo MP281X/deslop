@@ -10,7 +10,7 @@ import type {PhoneHost} from '@deslop/components/native/grouped'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
-import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {LOADING, READY} from '@deslop/components/panes'
 import {sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 
@@ -28,7 +28,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 		return Option.getOrElse(shellProblem(h, ui, screen), () => {
 			// Until the chapters are read there is nothing to list.
 			const waited = screen.waiting ? LOADING : READY
-			const read = screen.failed ? PaneRead.Failed({message: CHAPTERS_FAILED}) : waited
+			const read = screen.failed ? CHAPTERS_FAILED : waited
 			const page: OpmScreen['reader'] = screen.reader
 			// The page's size is the screen's, so a fold or a rotation keeps the place.
 			const view = Predicate.isUndefined(page) ? h.view : screen.readerLayout(h.view, 'layout')

@@ -22,6 +22,7 @@ import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Route} from 'effect/ui'
 
+import {RECONNECTING} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {
 	blockingFailure,
@@ -64,7 +65,7 @@ export const ScopeReadFailure = Schema.Union([
 ])
 
 // Live reads reopen on their own. Refusals need an account change and are handled by the shell.
-export function readProblem(read: AsyncResult.AsyncResult<unknown, unknown>, noun: string) {
+export function readProblem(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	if (!AsyncResult.isFailure(read)) return undefined
 	if (needsSignInCause(read.cause)) return 'Sign in to continue'
 	if (isDeniedCause(read.cause)) return 'Use an account with access to Scope'
@@ -78,18 +79,18 @@ export function readProblem(read: AsyncResult.AsyncResult<unknown, unknown>, nou
 	) {
 		return 'Update Scope to read this data'
 	}
-	return `Reconnecting to ${noun}…`
+	return RECONNECTING
 }
 
 export function paneRead(read: AsyncResult.AsyncResult<unknown, unknown>, noun: string) {
 	if (Option.isSome(blockingFailure(read))) {
-		return PaneRead.Failed({message: readProblem(read, noun) ?? 'Reconnecting…'})
+		return PaneRead.Failed({cause: readProblem(read) ?? RECONNECTING, noun})
 	}
 	return AsyncResult.isInitial(read) ? LOADING : READY
 }
 
-export function keptNotice(read: AsyncResult.AsyncResult<unknown, unknown>, noun: string) {
-	return Option.isNone(blockingFailure(read)) ? readProblem(read, noun) : undefined
+export function keptNotice(read: AsyncResult.AsyncResult<unknown, unknown>) {
+	return Option.isNone(blockingFailure(read)) ? readProblem(read) : undefined
 }
 
 export type Action = typeof Action.Type

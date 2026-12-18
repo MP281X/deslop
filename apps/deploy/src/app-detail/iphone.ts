@@ -7,6 +7,7 @@ import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
@@ -59,7 +60,7 @@ export function detail(screen: DeployScreen, theme: Theme) {
 			return {content: Function.constUndefined, read: READY, title: ''}
 		}
 		if (Option.isSome(screen.id) && screen.routeMissing) {
-			return unavailableColumn({symbol: 'questionmark.folder', title: NOT_FOUND})
+			return unavailableColumn({symbol: STATE_SYMBOLS.missing, title: NOT_FOUND})
 		}
 		return unavailableColumn({symbol: 'tray', title: screen.emptyLabel})
 	}

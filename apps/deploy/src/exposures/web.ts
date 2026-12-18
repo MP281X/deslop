@@ -20,7 +20,9 @@ const COLUMNS = {
 
 // The Exposures page: every HTTPS address, who reaches it and its state, or why the machine does not serve it. A row opens its service beside the list.
 export function exposuresList(h: WebHost, screen: ReturnType<typeof screenOf> & OpeningOptions) {
-	if (Array.isReadonlyArrayEmpty(screen.exposures)) return Empty(h, {symbol: 'globe', title: noneOf('exposures')})
+	if (Array.isReadonlyArrayEmpty(screen.exposures)) {
+		return Empty(h, {symbol: sectionOf(SECTIONS, 'exposures').symbol, title: noneOf('exposures')})
+	}
 	return Table(h, {
 		columns: [COLUMNS.host, COLUMNS.state],
 		key: 'exposures',

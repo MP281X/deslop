@@ -14,6 +14,7 @@ import {unavailable} from '@deslop/components/native/states'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile, thumbnail} from '@deslop/components/native/tile'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {IPHONE_MARK, iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
 
@@ -35,7 +36,6 @@ import {inlineRuns, markdownBlocks, runsText} from './shared.ts'
 import type {MarkdownBlock, MarkdownRun} from './shared.ts'
 
 import type {noteRow, shareRow} from '#home/screen.ts'
-import {SECTIONS} from '#home/shared.ts'
 import {OFFLINE_SUMMARY, noteRowId} from '#saved/screen.ts'
 
 // A row's mark slot, at the shared tile's size, so a picture, a logo and a share start their rows' text on one edge.
@@ -414,7 +414,7 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 		// A note that is gone says so; one a search leaves out leaves no detail, as the list says.
 		onNone: () => ({
 			content: screen.articleMissing
-				? () => unavailable<never>(system, {cause: NOTE_GONE, symbol: SECTIONS[0].symbol, title: NOT_FOUND})
+				? () => unavailable<never>(system, {cause: NOTE_GONE, symbol: STATE_SYMBOLS.missing, title: NOT_FOUND})
 				: Function.constUndefined,
 			noun: 'note',
 			read: screen.articleRead,

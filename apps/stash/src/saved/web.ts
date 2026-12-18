@@ -2,6 +2,7 @@ import {Array, Function, Option, Predicate, String, pipe} from 'effect'
 
 import {NOT_FOUND, countFormat, countOf} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Button, IconButton, Toolbar} from '@deslop/components/web/controls'
 import {
 	Block,
@@ -28,7 +29,6 @@ import {StashRoute, queryParam} from '#reads'
 
 import {OFFLINE_SUMMARY} from './screen.ts'
 
-import {SECTIONS} from '#home/shared.ts'
 import type {TagName} from '#notes/contract.ts'
 import {
 	NOTE,
@@ -239,7 +239,7 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 		// A note that is gone says so; one a search leaves out leaves no detail, as the list says.
 		onNone: () => ({
 			content: screen.articleMissing
-				? () => Empty(h, {cause: NOTE_GONE, symbol: SECTIONS[0].symbol, title: NOT_FOUND})
+				? () => Empty(h, {cause: NOTE_GONE, symbol: STATE_SYMBOLS.missing, title: NOT_FOUND})
 				: Function.constUndefined,
 			read: screen.articleRead,
 			title: NOTE

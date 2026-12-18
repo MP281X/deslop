@@ -9,19 +9,9 @@ import {Icon} from './icon.ts'
 import {Page} from './shell.ts'
 import {ReadStatus} from './status.ts'
 
-import {SIGN_OUT_FAILED, failureAlert} from '#src/shared/components.ts'
-import type {Components, MessageKind} from '#src/shared/components.ts'
-import type {FailureAlertOptions, PaneLeaf, Press, SymbolName} from '#src/shared/model.ts'
-
-// Each whole-screen message's symbol.
-const MESSAGE_SYMBOLS = {
-	busy: 'clock',
-	failure: 'exclamationmark.triangle',
-	missing: 'doc.text',
-	refused: 'lock',
-	'sign-in': 'person.crop.circle',
-	waiting: 'clock'
-} satisfies Record<MessageKind, SymbolName>
+import {MESSAGE_SYMBOLS, SIGN_OUT_FAILED, failureAlert} from '#src/shared/components.ts'
+import type {Components} from '#src/shared/components.ts'
+import type {FailureAlertOptions, PaneLeaf, Press} from '#src/shared/model.ts'
 
 // The drawing for one app on the web.
 export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>>, View.Content<M>> {
@@ -40,7 +30,7 @@ export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>
 				actions,
 				busy: options.kind === 'busy',
 				cause: options.cause,
-				symbol: MESSAGE_SYMBOLS[options.kind],
+				symbol: options.kind === 'busy' ? undefined : MESSAGE_SYMBOLS[options.kind],
 				title: options.title,
 				tone: options.kind === 'failure' || options.kind === 'refused' ? 'error' : undefined
 			}),

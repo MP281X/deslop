@@ -1,12 +1,13 @@
 import {Array, Option, Predicate} from 'effect'
 
-import {noneFor, noneYetOf} from '@deslop/components/format'
+import {couldNotLoad, noneFor, noneYetOf} from '@deslop/components/format'
 import {linkRow, list, section, verdictRow} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
 import {listMessage, searching} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {shownItem} from '@deslop/components/panes'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 
 import type {StashScreen} from '#app'
 
@@ -46,11 +47,15 @@ function searched(screen: StashScreen, theme: Theme, results: Results) {
 			Array.isReadonlyArrayEmpty(results.rows) &&
 			searching<never>(system, theme, SEARCHING),
 		Predicate.isTagged(results.read, 'Failed') &&
-			listMessage<never>(system, {symbol: 'exclamationmark.triangle', title: results.read.message}),
+			listMessage<never>(system, {
+				cause: results.read.cause,
+				symbol: STATE_SYMBOLS.failed,
+				title: couldNotLoad(results.read.noun)
+			}),
 		Array.isReadonlyArrayEmpty(results.rows) &&
 			Array.isReadonlyArrayEmpty(results.tags) &&
 			Predicate.isTagged(results.read, 'Ready') &&
-			listMessage<never>(system, {symbol: SECTIONS[0].symbol, title: noneFor('notes', screen.searchText)})
+			listMessage<never>(system, {symbol: STATE_SYMBOLS.search, title: noneFor('notes', screen.searchText)})
 	]
 }
 

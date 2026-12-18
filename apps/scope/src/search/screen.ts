@@ -93,9 +93,8 @@ export const SourceBrowser = Component.define({
 			),
 			label: PLACEHOLDERS[section],
 			loading: !current || AsyncResult.isInitial(model.result),
-			notice: current && section === 'logs' ? keptNotice(model.result, 'logs') : undefined,
-			problem:
-				current && Option.isNone(AsyncResult.value(model.result)) ? readProblem(model.result, 'logs') : undefined,
+			notice: current && section === 'logs' ? keptNotice(model.result) : undefined,
+			problem: current && Option.isNone(AsyncResult.value(model.result)) ? readProblem(model.result) : undefined,
 			rows: Option.getOrElse(AsyncResult.value(model.result), Array.empty<SourceLog>),
 			section,
 			value: model.value

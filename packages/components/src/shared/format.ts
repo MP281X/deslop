@@ -322,6 +322,14 @@ export const STATUS = {
 	waiting: 'Waiting'
 } as const
 
+// What a pane whose first read failed is titled on every surface, by what it lists: “Couldn’t load notes”.
+export function couldNotLoad(noun: string) {
+	return `Couldn’t load ${noun}`
+}
+
+// Why a read is not there yet while its live connection opens again, on every surface.
+export const RECONNECTING = 'Reconnecting…'
+
 // What an address or a chosen item that is gone says on every surface.
 export const NOT_FOUND = 'Not found'
 

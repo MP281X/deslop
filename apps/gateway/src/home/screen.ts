@@ -4,7 +4,16 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Router} from 'effect/ui'
 
 import {HEADROOM, bars} from '@deslop/components/board'
-import {countFormat, countOf, figureText, noneOf, noneWithin, rangeLabel, windowOf} from '@deslop/components/format'
+import {
+	RECONNECTING,
+	countFormat,
+	countOf,
+	figureText,
+	noneOf,
+	noneWithin,
+	rangeLabel,
+	windowOf
+} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {NO_LINE, sections} from '@deslop/components/sections'
@@ -29,6 +38,9 @@ import {browserOf, deviceOf} from '#sessions/shared.ts'
 import type {Usage} from '#usage/screen.ts'
 
 const NONE = {allowed: 0, denied: 0}
+
+// What each section lists, as its failed read names it: “Couldn’t load AI keys”.
+const SECTION_NOUNS = {keys: 'AI keys', people: 'people', sessions: 'sessions', usage: 'spend'} as const
 
 export const SECTION_TITLES = {
 	keys: 'AI keys',
@@ -307,13 +319,18 @@ function readState(result: AsyncResult.AsyncResult<unknown, unknown>, reader: Re
 }
 
 // Live subscriptions reconnect on their own. Keep the last permitted rows visible.
-function readOf(reads: readonly ReturnType<typeof readState>[]) {
+function readOf(reads: readonly ReturnType<typeof readState>[], noun: string) {
 	const missing = Array.filter(reads, Struct.get('missing'))
 	if (Array.isReadonlyArrayEmpty(missing)) return READY
 	return Option.match(Array.head(Array.flatMap(missing, Struct.get('notices'))), {
 		onNone: () => LOADING,
-		onSome: found => PaneRead.Failed({message: found.text})
+		onSome: found => PaneRead.Failed({cause: found.text, noun})
 	})
+}
+
+// A saved copy without this section, while the connection opens again.
+function offline(noun: string) {
+	return PaneRead.Failed({cause: RECONNECTING, noun})
 }
 
 // A section's outage never hides navigation or another section's data.
@@ -326,12 +343,11 @@ function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 	const keys = readState(model.keys, 'keys')
 	const usage = readState(model.usage, 'usage')
 	const saved = isSavedRead(model.account) && !model.account.waiting
-	const offline = PaneRead.Failed({message: 'Waiting for a connection…'})
 	const reads = {
-		keys: saved && keys.missing ? offline : readOf([keys]),
-		people: saved && people.missing ? offline : readOf([people]),
-		sessions: saved && sessions.missing ? offline : readOf([sessions]),
-		usage: saved && usage.missing ? offline : readOf([usage])
+		keys: saved && keys.missing ? offline(SECTION_NOUNS.keys) : readOf([keys], SECTION_NOUNS.keys),
+		people: saved && people.missing ? offline(SECTION_NOUNS.people) : readOf([people], SECTION_NOUNS.people),
+		sessions: saved && sessions.missing ? offline(SECTION_NOUNS.sessions) : readOf([sessions], SECTION_NOUNS.sessions),
+		usage: saved && usage.missing ? offline(SECTION_NOUNS.usage) : readOf([usage], SECTION_NOUNS.usage)
 	}
 	return {
 		sectionReads: reads,

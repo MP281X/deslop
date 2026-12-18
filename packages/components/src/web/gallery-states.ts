@@ -996,7 +996,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 					view: shell(h, still, {
 						list: {
 							content: Function.constUndefined,
-							read: PaneRead.Failed({message: 'Deploy is unreachable'}),
+							read: PaneRead.Failed({cause: 'Deploy is unreachable', noun: 'apps'}),
 							title: 'Apps'
 						},
 						pages: []

@@ -212,10 +212,10 @@ export function metricStateOf(model: Model) {
 					onSome: found => found.result
 				})
 			)
-			return {...query, notice: keptNotice(result, 'this metric'), read: paneRead(result, 'this metric'), result}
+			return {...query, notice: keptNotice(result), read: paneRead(result, 'this metric'), result}
 		}),
 		metrics: Option.getOrUndefined(AsyncResult.value(model.metrics)),
-		metricsNotice: keptNotice(model.metrics, 'metrics'),
+		metricsNotice: keptNotice(model.metrics),
 		metricsRead: paneRead(model.metrics, 'metrics')
 	}
 }

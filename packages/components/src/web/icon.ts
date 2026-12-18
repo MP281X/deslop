@@ -38,11 +38,13 @@ import envelopeSvg from '@phosphor-icons/core/regular/envelope.svg'
 import exportSvg from '@phosphor-icons/core/regular/export.svg'
 import eyeSvg from '@phosphor-icons/core/regular/eye.svg'
 import fileTextSvg from '@phosphor-icons/core/regular/file-text.svg'
+import folderSimpleDashedSvg from '@phosphor-icons/core/regular/folder-simple-dashed.svg'
 import funnelSimpleSvg from '@phosphor-icons/core/regular/funnel-simple.svg'
 import githubLogoSvg from '@phosphor-icons/core/regular/github-logo.svg'
 import globeSvg from '@phosphor-icons/core/regular/globe.svg'
 import hardDriveSvg from '@phosphor-icons/core/regular/hard-drive.svg'
 import hardDrivesSvg from '@phosphor-icons/core/regular/hard-drives.svg'
+import hourglassSvg from '@phosphor-icons/core/regular/hourglass.svg'
 import imageSvg from '@phosphor-icons/core/regular/image.svg'
 import infoSvg from '@phosphor-icons/core/regular/info.svg'
 import keySvg from '@phosphor-icons/core/regular/key.svg'
@@ -80,6 +82,7 @@ import userCircleSvg from '@phosphor-icons/core/regular/user-circle.svg'
 import userMinusSvg from '@phosphor-icons/core/regular/user-minus.svg'
 import warningCircleSvg from '@phosphor-icons/core/regular/warning-circle.svg'
 import warningSvg from '@phosphor-icons/core/regular/warning.svg'
+import wifiSlashSvg from '@phosphor-icons/core/regular/wifi-slash.svg'
 import xCircleSvg from '@phosphor-icons/core/regular/x-circle.svg'
 import xSvg from '@phosphor-icons/core/regular/x.svg'
 import type {Html} from 'effect/ui/html'
@@ -131,6 +134,7 @@ const images = {
 	'exclamationmark.triangle': embedded(warningSvg),
 	eye: embedded(eyeSvg),
 	globe: embedded(globeSvg),
+	hourglass: embedded(hourglassSvg),
 	'info.circle': embedded(infoSvg),
 	internaldrive: embedded(hardDriveSvg),
 	ipad: embedded(deviceTabletSvg),
@@ -154,6 +158,7 @@ const images = {
 	plus: embedded(plusSvg),
 	'point.topleft.down.to.point.bottomright.curvepath': embedded(pathSvg),
 	printer: embedded(printerSvg),
+	'questionmark.folder': embedded(folderSimpleDashedSvg),
 	'rectangle.on.rectangle': embedded(copySvg),
 	'rectangle.portrait.and.arrow.right': embedded(signOutSvg),
 	scroll: embedded(scrollSvg),
@@ -170,6 +175,7 @@ const images = {
 	'train.side.front.car': embedded(trainSvg),
 	trash: embedded(trashSvg),
 	'waveform.path.ecg': embedded(pulseSvg),
+	'wifi.slash': embedded(wifiSlashSvg),
 	xmark: embedded(xSvg),
 	'xmark.circle': embedded(xCircleSvg),
 	'xmark.octagon': embedded(xCircleSvg)

@@ -133,7 +133,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			const timeline = AsyncResult.value(traced.read)
 			const traceReads = traceReadState(traced.read, traced.diagnostics)
 			const listRead = paneRead(model.overview, 'routes')
-			const overviewNotice = keptNotice(model.overview, 'routes')
+			const overviewNotice = keptNotice(model.overview)
 			const metrics = metricStateOf(model)
 			const activeRow = Option.flatMap(traced.selected.activeKey, key =>
 				Array.findFirst(routes, row => OperationKey.id(row.key) === OperationKey.id(key))
@@ -200,11 +200,11 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				look,
 				lookOpen: model.lookOpen,
 				notice:
-					keptNotice(traced.read, 'this run') ??
-					Option.getOrUndefined(Option.map(traced.diagnostics.trace, page => keptNotice(page.result, 'logs'))) ??
+					keptNotice(traced.read) ??
+					Option.getOrUndefined(Option.map(traced.diagnostics.trace, page => keptNotice(page.result))) ??
 					(section === 'metrics'
 						? (Option.getOrUndefined(metrics.metric)?.notice ?? metrics.metricsNotice)
-						: (overviewNotice ?? keptNotice(model.history, 'runs'))),
+						: (overviewNotice ?? keptNotice(model.history))),
 				overviewAnswered: model.overviewAnswered,
 				overviewRead: listRead,
 				// What Logs and Metrics narrow to, beside the range: every app, or one.

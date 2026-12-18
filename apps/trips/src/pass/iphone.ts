@@ -12,6 +12,7 @@ import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LOADING, READY} from '@deslop/components/panes'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
@@ -325,7 +326,7 @@ export function detail(screen: TripsScreen, theme: Theme) {
 					screen.missing &&
 					unavailable<never>(system, {
 						cause: 'This trip is no longer in Trips.',
-						symbol: 'questionmark.folder',
+						symbol: STATE_SYMBOLS.missing,
 						title: NOT_FOUND
 					}),
 				read: screen.loading ? LOADING : READY,

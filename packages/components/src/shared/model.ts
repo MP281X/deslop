@@ -117,6 +117,7 @@ export const SymbolName = Schema.Literals([
 	'exclamationmark.triangle',
 	'eye',
 	'globe',
+	'hourglass',
 	'info.circle',
 	'internaldrive',
 	'ipad',
@@ -140,6 +141,7 @@ export const SymbolName = Schema.Literals([
 	'plus',
 	'point.topleft.down.to.point.bottomright.curvepath',
 	'printer',
+	'questionmark.folder',
 	'rectangle.on.rectangle',
 	'rectangle.portrait.and.arrow.right',
 	'scroll',
@@ -156,6 +158,7 @@ export const SymbolName = Schema.Literals([
 	'train.side.front.car',
 	'trash',
 	'waveform.path.ecg',
+	'wifi.slash',
 	'xmark',
 	'xmark.circle',
 	'xmark.octagon'

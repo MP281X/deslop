@@ -17,7 +17,7 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {STATUS, ageOf} from '@deslop/components/format'
+import {RECONNECTING, STATUS, ageOf} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {savedNotice, isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -124,7 +124,7 @@ export function problem(result: AsyncResult.AsyncResult<unknown, unknown>, reade
 	if (isDeniedCause(result.cause)) return [{text: 'This account does not have access.'}]
 	const error = Option.getOrUndefined(Cause.findErrorOption(result.cause))
 	if (Schema.is(AuthError)(error) && Predicate.isTagged(error.reason, 'Failed')) return [{text: error.message}]
-	return [{text: Option.isSome(blockingFailure(result)) ? 'Reconnecting…' : `Couldn’t refresh ${reader}`}]
+	return [{text: Option.isSome(blockingFailure(result)) ? RECONNECTING : `Couldn’t refresh ${reader}`}]
 }
 
 export type PersonRow = ReturnType<typeof personRow>

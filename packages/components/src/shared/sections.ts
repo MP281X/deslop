@@ -14,6 +14,15 @@ export type Section<Id extends string = string> = {
 // What a section says about itself while the app runs: its one live line, such as `20 running · 1 restarting`, under its label in the iPhone's menu, and its figure, such as `21` or `3 %`, after its label in the web's sidebar.
 export type SectionLine = {readonly figure: Option.Option<string>; readonly summary: Option.Option<string>}
 
+// The symbol a pane's own state draws where no section names it, the same on the web and the iPhone: a search that found nothing, a link to something gone, a read that needs the network, a read that failed, all well. Any other empty state draws its section's symbol.
+export const STATE_SYMBOLS = {
+	failed: 'exclamationmark.triangle',
+	missing: 'questionmark.folder',
+	offline: 'wifi.slash',
+	ok: 'checkmark.circle',
+	search: 'magnifyingglass'
+} as const satisfies Record<string, SymbolName>
+
 export const NO_LINE: SectionLine = {figure: Option.none(), summary: Option.none()}
 
 export type Keys = typeof Keys.Type

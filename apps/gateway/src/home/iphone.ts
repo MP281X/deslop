@@ -8,6 +8,7 @@ import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {PaneRead, READY} from '@deslop/components/panes'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 
 import {SpendRange} from '#reads'
 
@@ -86,7 +87,10 @@ function results(screen: ListedScreen, theme: Theme, found: Found) {
 	return {
 		content: found.none
 			? () =>
-					unavailable<never>(system, {symbol: 'magnifyingglass', title: noneFor('matches', String.trim(screen.query))})
+					unavailable<never>(system, {
+						symbol: STATE_SYMBOLS.search,
+						title: noneFor('matches', String.trim(screen.query))
+					})
 			: () =>
 					list<never>(system, {
 						key: 'found',

@@ -2,6 +2,7 @@ import {Array, Option, String} from 'effect'
 
 import {NEEDS_LOOK, RESULTS, noneFor} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {RangeMenu} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
@@ -74,7 +75,7 @@ function resultsPage(h: WebHost, screen: ListedScreen, found: Found) {
 	const shown = {...screen, home: {...screen.home, board: found.board}, members: found.members, waiting: found.waiting}
 	return {
 		content: found.none
-			? () => Empty(h, {symbol: 'magnifyingglass', title: noneFor('matches', String.trim(screen.query))})
+			? () => Empty(h, {symbol: STATE_SYMBOLS.search, title: noneFor('matches', String.trim(screen.query))})
 			: () => [
 					(Array.isReadonlyArrayNonEmpty(found.waiting) || Array.isReadonlyArrayNonEmpty(found.members)) &&
 						peopleTable(h, shown, {screen: shown}),

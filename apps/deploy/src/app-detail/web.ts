@@ -3,6 +3,7 @@ import {String, Array, Function, Option, Predicate} from 'effect'
 import {NOT_FOUND, STATUS, noneOf} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
+import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
 import {Icon} from '@deslop/components/web'
 import {Tree, TreeRow} from '@deslop/components/web/chart'
 import {BlockLabel, Block, Facts} from '@deslop/components/web/detail'
@@ -20,6 +21,7 @@ import {processTree} from '#home/view.ts'
 import {cover, processCover} from '#inventory/web.ts'
 import {machinePage, problemRow, toneOf, usageBlocks} from '#machine/web.ts'
 import type {Directory} from '#machine/web.ts'
+import {SECTIONS} from '#workspace/screen.ts'
 
 const LINK = {label: 'Link', width: 'minmax(0, 1fr)'}
 
@@ -42,9 +44,9 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 			return {content: Function.constUndefined, read: READY, title: ''}
 		}
 		if (Option.isSome(screen.id) && screen.routeMissing) {
-			return unavailable(h, {symbol: 'doc.text', title: NOT_FOUND})
+			return unavailable(h, {symbol: STATE_SYMBOLS.missing, title: NOT_FOUND})
 		}
-		return unavailable(h, {symbol: 'square.grid.2x2', title: noneOf('apps')})
+		return unavailable(h, {symbol: sectionOf(SECTIONS, 'apps').symbol, title: noneOf('apps')})
 	}
 	const links = [
 		...Option.toArray(

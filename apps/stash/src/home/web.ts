@@ -1,7 +1,8 @@
 import {Array, Function, Option, Predicate} from 'effect'
 
 import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
-import {NEEDS_LOOK, RESULTS, countFormat, listTitle, noneFor, noneYetOf} from '@deslop/components/format'
+import {NEEDS_LOOK, RESULTS, couldNotLoad, countFormat, listTitle, noneFor, noneYetOf} from '@deslop/components/format'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {Button, SearchInput} from '@deslop/components/web/controls'
@@ -35,7 +36,7 @@ type Results = Option.Option.Value<StashScreen['home']['results']>
 export function noNotes(h: WebHost, query: Option.Option<string>) {
 	return Option.match(query, {
 		onNone: () => Empty(h, {cause: DROP_CAUSE, symbol: NOTES_SECTION.symbol, title: noneYetOf('notes')}),
-		onSome: text => Empty(h, {symbol: NOTES_SECTION.symbol, title: noneFor('notes', text)})
+		onSome: text => Empty(h, {symbol: STATE_SYMBOLS.search, title: noneFor('notes', text)})
 	})
 }
 
@@ -44,7 +45,8 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 	const loading = Predicate.isTagged(results.read, 'Loading')
 	const nothing = Array.isReadonlyArrayEmpty(results.tags) && Array.isReadonlyArrayEmpty(results.rows)
 	return [
-		Predicate.isTagged(results.read, 'Failed') && Notice(h, {text: results.read.message, tone: 'error'}).key('failed'),
+		Predicate.isTagged(results.read, 'Failed') &&
+			Notice(h, {text: `${couldNotLoad(results.read.noun)}: ${results.read.cause}`, tone: 'error'}).key('failed'),
 		!nothing &&
 			Table(h, {
 				columns: TRACKS,

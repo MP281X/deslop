@@ -11,12 +11,13 @@ import {neutralTint, packageView} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
 
+import {couldNotLoad, listTitle} from '#src/shared/format.ts'
 import {checkedActions} from '#src/shared/model.ts'
 import type {Press, SignedIn, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead} from '#src/shared/panes.ts'
 import {pickMenu, rangeMenu} from '#src/shared/range.ts'
 import type {PickOptions, RangeOptions} from '#src/shared/range.ts'
-import {NO_LINE} from '#src/shared/sections.ts'
+import {NO_LINE, STATE_SYMBOLS} from '#src/shared/sections.ts'
 import type {Section, SectionLine} from '#src/shared/sections.ts'
 
 export type ColumnLayout = {readonly beside: boolean}
@@ -29,9 +30,7 @@ export type ColumnOptions<M> = {
 	readonly back?: {readonly label: string; readonly press: Press} | undefined
 	// The column's rows, told whether the detail stands beside the list, so the list can select the item the detail shows.
 	readonly content: (layout: ColumnLayout) => Leaf<M>
-	// What the column lists, such as `notes`: a failed read is then titled “Couldn’t load notes”, its problem the cause under it. Without one, the problem is the title.
 	readonly notice?: string | undefined
-	readonly noun?: string | undefined
 	// What the page narrows to, beside its range, such as one app's logs.
 	readonly pick?: PickOptions | undefined
 	// What the column shows under whose account, such as `github:5:chapters:one-piece`. A split mounted in this one's place, such as after OPM's reader, resumes the column only at the same place; a title can repeat across items and accounts. Without one, the column opens at its top.
@@ -96,11 +95,10 @@ function column<M>(
 	const content = PaneRead.match(pane.read, {
 		Failed: failed =>
 			unavailable<M>(ui, {
-				...(Predicate.isUndefined(pane.noun)
-					? {title: failed.message}
-					: {cause: failed.message, title: `Couldn’t load ${pane.noun}`}),
+				cause: failed.cause,
 				retry: place.retry,
-				symbol: 'exclamationmark.triangle'
+				symbol: STATE_SYMBOLS.failed,
+				title: couldNotLoad(failed.noun)
 			}),
 		Loading: () => (Predicate.isUndefined(pane.waiting) ? loadingView<M>(ui) : pane.waiting({beside: place.beside})),
 		Ready: () => pane.content({beside: place.beside})
@@ -369,13 +367,17 @@ export function splitPane<M>(
 		view: beside => {
 			// Only landscape has a side rail, where the list's actions join the detail's bar.
 			const rail = (beside.rail && options.single !== true) || (!beside.beside && options.compactDetail === true)
-			const listColumn = column(ui, rail ? {...options.list, toolbar: undefined} : options.list, {
+			// While the search holds a query the list shows what it found, titled Results in every app.
+			const list = String.isEmpty(options.list.title)
+				? options.list
+				: {...options.list, title: listTitle(options.list.title, options.search?.query ?? '')}
+			const listColumn = column(ui, rail ? {...list, toolbar: undefined} : list, {
 				beside: beside.beside,
 				retry: options.retry
 			})
 			const detailColumn = column(
 				ui,
-				beside.beside ? options.detail : {...options.detail, notice: options.detail.notice ?? options.list.notice},
+				beside.beside ? options.detail : {...options.detail, notice: options.detail.notice ?? list.notice},
 				{
 					beside: beside.beside,
 					extra: rail ? Option.fromUndefinedOr(options.list.toolbar) : Option.none(),

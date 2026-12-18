@@ -30,7 +30,6 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 					list: {
 						content: layout => saved(screen, theme, layout),
 						notice: screen.saved,
-						noun: 'notes',
 						place: `stash:${screen.accountGeneration}:notes`,
 						read: screen.notesRead,
 						subtitle: screen.home.headLine,
