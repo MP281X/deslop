@@ -51,7 +51,7 @@ export function keyProblem(entry: AiKeyEntry) {
 	return pipe(
 		entry.lastStatus,
 		Option.filter(status => Array.contains(REFUSED_STATUSES, status)),
-		Option.map(status => `Key refused (${status})`)
+		Option.map(status => `Refused (${status})`)
 	)
 }
 

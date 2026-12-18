@@ -15,11 +15,10 @@ import type {GatewayScreen} from '#app'
 import {MISSING_PAGE, accessProblem} from './screen.ts'
 
 import {replaceDialog} from '#ai-proxy/web.ts'
-import {SECTION_TITLES, paneId, paneNotice} from '#home/screen.ts'
-import {back, detail, sectionTable, sidebar} from '#home/web.ts'
+import {paneNotice} from '#home/screen.ts'
+import {page, sidebar} from '#home/web.ts'
 import {askDialog} from '#people/web.ts'
 import {endingDialog} from '#sessions/web.ts'
-import {USAGE_WORDS} from '#usage/screen.ts'
 
 type WebLeaf = PaneLeaf<View.Input<never>>
 
@@ -42,20 +41,13 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 				: undefined
 		})
 	}
-	// Each page is one table whose rows open their item beside it.
+	// Each page is one list whose rows open in place, so nothing stands beside it.
 	return Screen(h).children(
 		Shell(h, {
 			account: {...screen.accountSignOut, signIn: screen.authenticate},
 			app: 'gateway',
-			back: back(screen),
-			detail: detail(h, screen),
-			detailKey: Option.map(screen.pane, paneId),
-			list: {
-				content: () => sectionTable(h, screen),
-				read: screen.home.sectionReads[screen.section],
-				subtitle: screen.section === 'usage' ? USAGE_WORDS.range : undefined,
-				title: SECTION_TITLES[screen.section]
-			},
+			back: Option.none(),
+			list: page(h, screen),
 			name: 'Gateway',
 			notice: paneNotice(screen),
 			retry: screen.retry,

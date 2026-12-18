@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Function, Number, String, Array, Option, Predicate, Schema, pipe} from 'effect'
+import {Function, Number, String, Array, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import {PlatformColor} from 'react-native'
 
@@ -529,6 +529,23 @@ export function rowAction<M>(
 	)
 }
 
+// The button a whole row is: anchored where the list scrolls back to it, in the label colour, and, while its row waits dimmed with its spinner, taking no second tap.
+function rowButton<M>(
+	ui: SwiftUI,
+	options: {readonly id: string; readonly pending?: boolean | undefined},
+	modifiers: readonly Modifier[]
+) {
+	return ui
+		.Button<M>()
+		.key(options.id)
+		.prop('modifiers', [
+			Modifier.cases.rowAnchor.make({key: options.id}),
+			Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
+			Modifier.cases.disabled.make({disabled: options.pending === true}),
+			...modifiers
+		])
+}
+
 // A row that opens something on a tap, such as a service's address: the whole row is the system's button, its name in the label colour, the host or what the link reaches under it, and its trailing mark.
 export function linkRow<M>(
 	ui: SwiftUI,
@@ -537,15 +554,7 @@ export function linkRow<M>(
 	open: (el: ButtonElement<M>) => Leaf<M>
 ) {
 	return open(
-		ui
-			.Button<M>()
-			.key(options.id)
-			.prop('modifiers', [
-				Modifier.cases.rowAnchor.make({key: options.id}),
-				Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
-				// A pending row waits dimmed with its spinner, and its button takes no second tap.
-				Modifier.cases.disabled.make({disabled: options.pending === true})
-			])
+		rowButton<M>(ui, options, [])
 			// The row opens, never selects: it carries no selection tag.
 			// Its state chip stays beside the mark that says where it opens.
 			.children(
@@ -589,6 +598,39 @@ export function disclosure<M>(
 	)
 }
 
+// A row that opens what it holds in place under it, such as a session's last day: the whole row is the button, a second tap shuts it, and its chevron turns down while it is open, as the web's does. Under it the caller sets what it holds.
+export function foldRow<M>(
+	ui: SwiftUI,
+	theme: Theme,
+	options: Omit<Parameters<typeof row<M>>[2], 'action'> & {
+		readonly expanded: boolean
+		readonly toggle: (el: ButtonElement<M>) => Leaf<M>
+	}
+) {
+	return options.toggle(
+		rowButton<M>(ui, options, [
+			Modifier.cases.accessibilityLabel.make({
+				label: `${options.label ?? options.name}, ${options.expanded ? 'Collapse' : 'Expand'}`
+			})
+		]).children(
+			row<M>(ui, theme, {
+				...Struct.omit(options, ['expanded', 'toggle']),
+				action: ui
+					.Image<M>()
+					.prop('systemName', 'chevron.right')
+					.prop('modifiers', [
+						Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
+						SECONDARY,
+						Modifier.cases.rotationEffect.make({angle: options.expanded ? 90 : 0}),
+						Modifier.cases.animation.make({animatedValue: options.expanded, animation: {type: 'snappy'}})
+					]),
+				id: `${options.id}:row`,
+				role: 'label'
+			})
+		)
+	)
+}
+
 // The row a home leads with, always in its place so nothing under it moves: `Everything ok` with its check, opening nothing, or how many need a look, their names on its line, a tap opening them under it and a second closing them, its chevron turning as the web's does.
 export function verdictRow<M>(
 	ui: SwiftUI,
@@ -605,36 +647,15 @@ export function verdictRow<M>(
 				: Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].warning})
 		])
 	if (options.verdict.ok) return row<M>(ui, theme, {id: 'verdict', mark, name: options.verdict.title, role: 'fact'})
-	return options.toggle(
-		ui
-			.Button<M>()
-			.key('verdict')
-			.prop('modifiers', [
-				Modifier.cases.rowAnchor.make({key: 'verdict'}),
-				Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
-				Modifier.cases.accessibilityLabel.make({
-					label: `${options.verdict.title}, ${options.verdict.line}, ${options.expanded ? 'Collapse' : 'Expand'}`
-				})
-			])
-			.children(
-				row<M>(ui, theme, {
-					action: ui
-						.Image<M>()
-						.prop('systemName', 'chevron.right')
-						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
-							SECONDARY,
-							Modifier.cases.rotationEffect.make({angle: options.expanded ? 90 : 0}),
-							Modifier.cases.animation.make({animatedValue: options.expanded, animation: {type: 'snappy'}})
-						]),
-					id: 'verdict:row',
-					mark,
-					name: options.verdict.title,
-					role: 'label',
-					subtitle: options.verdict.line
-				})
-			)
-	)
+	return foldRow<M>(ui, theme, {
+		expanded: options.expanded,
+		id: 'verdict',
+		label: `${options.verdict.title}, ${options.verdict.line}`,
+		mark,
+		name: options.verdict.title,
+		subtitle: options.verdict.line,
+		toggle: options.toggle
+	})
 }
 
 // The list a column scrolls, plain and edge to edge as the web's rows; `selection` names the row whose detail is shown, or the rows, such as a run and the span under it. A tap selects its row alone.

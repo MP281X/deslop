@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, Option, Result} from 'effect'
 
 import {AiKeyEntry, fixedKeyRows} from './contract.ts'
-import {replaceOutcome, replaceWords} from './screen.ts'
+import {keyLine, replaceOutcome, replaceWords} from './screen.ts'
 
 const at = DateTime.makeUnsafe('2026-12-16T15:00:00Z')
 
@@ -15,11 +15,17 @@ it('always lists the three fixed providers in order, masked when saved and marke
 	assert.deepStrictEqual(
 		Array.map(rows, row => [row.provider, row.name, row.masked, row.saved, row.problem]),
 		[
-			['anthropic', 'Anthropic', '•••• 1773', true, Option.some('Key refused (401)')],
+			['anthropic', 'Anthropic', '•••• 1773', true, Option.some('Refused (401)')],
 			['openai', 'OpenAI', 'Not set', false, Option.none()],
 			['opencode', 'OpenCode', '•••• 6120', true, Option.none()]
 		]
 	)
+	// Each key's line leads with its state in one word: refused, saved or not set.
+	assert.deepStrictEqual(Array.map(rows, keyLine), [
+		{line: 'Refused (401) · •••• 1773', refused: true},
+		{line: 'Not set', refused: false},
+		{line: 'Saved · •••• 6120', refused: false}
+	])
 })
 
 it('accepts only a key whose prefix matches the fixed provider being replaced', () => {

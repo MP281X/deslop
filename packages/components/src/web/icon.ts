@@ -77,6 +77,7 @@ import ticketSvg from '@phosphor-icons/core/regular/ticket.svg'
 import trainSvg from '@phosphor-icons/core/regular/train.svg'
 import trashSvg from '@phosphor-icons/core/regular/trash.svg'
 import userCircleSvg from '@phosphor-icons/core/regular/user-circle.svg'
+import userMinusSvg from '@phosphor-icons/core/regular/user-minus.svg'
 import warningCircleSvg from '@phosphor-icons/core/regular/warning-circle.svg'
 import warningSvg from '@phosphor-icons/core/regular/warning.svg'
 import xCircleSvg from '@phosphor-icons/core/regular/x-circle.svg'
@@ -145,6 +146,7 @@ const images = {
 	magnifyingglass: embedded(magnifyingGlassSvg),
 	mappin: embedded(mapPinSvg),
 	memorychip: embedded(memorySvg),
+	'person.badge.minus': embedded(userMinusSvg),
 	'person.crop.circle': embedded(userCircleSvg),
 	phone: embedded(phoneSvg),
 	photo: embedded(imageSvg),
@@ -169,6 +171,7 @@ const images = {
 	trash: embedded(trashSvg),
 	'waveform.path.ecg': embedded(pulseSvg),
 	xmark: embedded(xSvg),
+	'xmark.circle': embedded(xCircleSvg),
 	'xmark.octagon': embedded(xCircleSvg)
 } satisfies Record.ReadonlyRecord<SymbolName, string>
 

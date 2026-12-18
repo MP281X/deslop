@@ -6,6 +6,7 @@ import {
 	Function,
 	Option,
 	Predicate,
+	Record,
 	Schema,
 	SchemaGetter,
 	String,
@@ -16,7 +17,7 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {ageOf} from '@deslop/components/format'
+import {STATUS, ageOf} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {savedNotice, isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -31,10 +32,12 @@ import {
 	personSessions,
 	PersonAct
 } from '@deslop/runtime/shared/identity'
-import type {Role} from '@deslop/runtime/shared/identity'
+import type {Role, SignedAccount} from '@deslop/runtime/shared/identity'
 
 import type {Reader} from '#reads'
 import {GatewayReadFailure, readValue} from '#reads'
+
+import {lastActiveOf} from '#sessions/screen.ts'
 
 export type PeopleRead = typeof PeopleRead.Type
 export const PeopleRead = AsyncResult.Schema({
@@ -124,24 +127,42 @@ export function problem(result: AsyncResult.AsyncResult<unknown, unknown>, reade
 
 export type PersonRow = ReturnType<typeof personRow>
 
+// What an answered row says first while the read catches up: the answer, in place of the state it had.
+export const ANSWERED = {approve: 'Approved', deny: 'Denied', remove: 'Removed'} as const satisfies Record<
+	PersonAct,
+	string
+>
+
 function personRow(person: ListedPerson, now: DateTime.Utc) {
 	const waiting = person.role === 'Waiting'
-	const login = `@${person.name}`
+	const source = String.startsWith(person.id, 'github:') ? 'GitHub' : 'Tailnet'
+	const lastActive = personSessions(person.sessions, now).lastActive
+	const asked = Option.orElse(person.requestedAt, () => person.since)
+	const waitingFor = Option.match(asked, {
+		onNone: () => STATUS.waiting,
+		onSome: at => `${STATUS.waiting} ${ageOf(at, now)}`
+	})
+	const role = person.role === 'Admin' ? ['Admin'] : []
+	const active = Option.toArray(Option.map(lastActive, at => `Last active ${lastActiveOf(at, now)}`))
 	return {
 		age: pipe(
-			waiting
-				? Option.orElse(person.requestedAt, () => person.since)
-				: Option.orElse(personSessions(person.sessions, now).lastActive, () => person.since),
+			waiting ? asked : Option.orElse(lastActive, () => person.since),
 			Option.map(at => ageOf(at, now)),
 			Option.getOrElse(Function.constant('—'))
 		),
-		handle: login,
+		// No answer on its way: the row reads as the people read has it.
+		answered: Option.none<PersonAct>(),
+		handle: `@${person.name}`,
 		id: person.id,
+		// When their latest browser session last made a request, if one has.
+		lastActive,
+		// The line under the name: a request says it waits and for how long; a member where they signed in from, Admin for an admin, and when they were last active.
+		line: Array.join(waiting ? [waitingFor, source] : [source, ...role, ...active], ' · '),
 		// Up to two initials, such as `NV` for Nora Vance, where they have no picture.
 		mark: {initial: ListedPerson.initials(person), url: Option.none<string>()},
 		name: person.name,
 		role: person.role,
-		source: String.startsWith(person.id, 'github:') ? 'GitHub' : 'Tailnet',
+		source,
 		waiting
 	}
 }
@@ -185,23 +206,17 @@ export function shownAnswers(answered: readonly AdmissionTarget[], admission: Op
 	)
 }
 
-// The rows as the admin's answers leave them, from the moment each is sent until a refusal: an approved request joins the members after the admins, as Gateway lists the newest member, and a denied request or a removed member leaves.
-export function answeredRows(rows: readonly PersonRow[], answers: readonly Answer[], now: DateTime.Utc) {
-	return Array.reduce(answers, rows, (shown, target) => {
-		const others = Array.filter(shown, row => row.id !== target.id)
-		if (target.act !== 'approve') return others
-		return pipe(
-			Array.findFirst(shown, row => row.id === target.id && row.waiting),
-			Option.flatMap(row =>
-				Array.insertAt(
-					others,
-					Array.countBy(others, found => found.waiting || found.role === 'Admin'),
-					{...row, age: ageOf(now, now), role: 'Member' as const, waiting: false}
-				)
-			),
-			Option.getOrElse(() => shown)
+// The rows as the admin's answers leave them, from the moment each is sent until a refusal: each answered row keeps its place and says its answer first, Approved, Denied or Removed, until the read moves it.
+export function answeredRows(rows: readonly PersonRow[], answers: readonly Answer[]) {
+	// The latest answer to each person.
+	const latest = Record.fromIterableWith(answers, answer => Tuple.make(answer.id, answer.act))
+	return Array.map(rows, row =>
+		pipe(
+			Record.get(latest, row.id),
+			Option.map(act => ({...row, answered: Option.some(act), line: `${ANSWERED[act]} · ${row.source}`})),
+			Option.getOrElse(() => row)
 		)
-	})
+	)
 }
 
 // Keep requests separate from members without changing the order Gateway returned.
@@ -213,9 +228,16 @@ export function peopleGroups(people: readonly PersonRow[]) {
 	return {members, waiting}
 }
 
-// The people an admin lists, themselves included, from the last read.
-export function peopleOf(people: PeopleRead, now: DateTime.Utc) {
-	return peopleRows(Option.getOrElse(readValue(people), Array.empty<ListedPerson>), now)
+// The people an admin lists from the last read; the admin is the header's, not a row.
+export function peopleOf(people: PeopleRead, now: DateTime.Utc, viewer: Option.Option<UserId> = Option.none()) {
+	return peopleRows(
+		pipe(
+			readValue(people),
+			Option.getOrElse(Array.empty<ListedPerson>),
+			Array.filter(person => !Option.contains(viewer, person.id))
+		),
+		now
+	)
 }
 
 // What an act's control names, which `Answer` reads back.
@@ -239,7 +261,17 @@ export function personCommands(
 	)
 }
 
-// The line under a person's name: where they signed in from, and Admin for an admin.
-export function personLine(person: {readonly role: string; readonly source: string}) {
-	return person.role === 'Admin' ? `${person.source} · Admin` : person.source
+// Whose spend a line is, by name: You for whoever reads it, a person by the name People lists, and anyone it no longer lists by their account, such as `GitHub 5`.
+export function personNames(people: PeopleRead, viewer: Option.Option<SignedAccount>) {
+	const listed = Option.getOrElse(readValue(people), Array.empty)
+	return (owner: UserId) => {
+		if (Option.exists(viewer, found => found.id === owner)) return 'You'
+		return pipe(
+			Array.findFirst(listed, person => person.id === owner),
+			Option.map(Struct.get('name')),
+			Option.getOrElse(() =>
+				String.startsWith(owner, 'github:') ? `GitHub ${String.slice(owner, 'github:'.length)}` : owner
+			)
+		)
+	}
 }

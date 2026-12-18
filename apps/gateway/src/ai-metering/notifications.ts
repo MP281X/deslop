@@ -67,7 +67,8 @@ export function gatewayNotices(state: {
 				body: `GitHub sign-in · waiting since ${inZone(person.requestedAt, 'minute')}`,
 				id: NoticeId.make(`access:${person.id}:${DateTime.toEpochMillis(person.requestedAt)}`),
 				level: 'time-sensitive',
-				path: Option.some(`/?section=people&person=${encodeURIComponent(person.id)}`),
+				// The request waits under the verdict the spend leads with, Approve and Deny in its row.
+				path: Option.some('/'),
 				subject: Option.some(person.id),
 				thread: 'access',
 				title: `${person.name} wants access`
@@ -93,7 +94,8 @@ export function gatewayNotices(state: {
 						' · '
 					),
 					id: NoticeId.make('spend'),
-					path: Option.some('/?section=usage'),
+					// The spend over the hour the spike is in.
+					path: Option.some('/?range=1h'),
 					reopen: Option.some(Duration.hours(3)),
 					thread: 'spend',
 					// The running amount stays in the body, so the hour's calls never sound it again.
@@ -106,7 +108,7 @@ export function gatewayNotices(state: {
 				audience: {owner: key.owner},
 				body: `Calls with it fail until you paste a new ${PROVIDERS[key.provider].name} key.`,
 				id: NoticeId.make(`key:${key.provider}`),
-				path: Option.some(`/?section=keys&key=${key.provider}`),
+				path: Option.some('/?section=keys'),
 				thread: 'keys',
 				title: `${PROVIDERS[key.provider].name} key stopped working`
 			})

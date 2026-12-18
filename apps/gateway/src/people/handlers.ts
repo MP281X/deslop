@@ -10,8 +10,7 @@ import {PeopleReadError, PeopleRpcs} from '@deslop/runtime/shared/identity'
 import {PEOPLE} from './mcp-app.ts'
 import {peopleGroups, peopleRows} from './screen.ts'
 import {People} from './server.ts'
-
-import {peopleTable} from '#home/web.ts'
+import {peopleTable} from './web.ts'
 
 const listPeople = Tool.make('list_people', {
 	dependencies: [CurrentUser],
@@ -44,8 +43,11 @@ export const peopleToolHandlers = peopleTools.toLayer(
 					people: found.length,
 					waiting: Array.countBy(found, person => person.role === 'Waiting')
 				})),
+			// The admin reading it is the header's, not a row, as on the People page.
 			list_people_view: Effect.fnUntraced(function* () {
-				const groups = peopleGroups(peopleRows(yield* listed, yield* DateTime.now))
+				const viewer = yield* CurrentUser
+				const people = Array.filter(yield* listed, person => person.id !== viewer.id)
+				const groups = peopleGroups(peopleRows(people, yield* DateTime.now))
 				return yield* renderMcp(h => peopleTable(h, groups))
 			})
 		}

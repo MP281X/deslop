@@ -16,7 +16,7 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
-import {AiKeyEntry, AiProvider, AiSetKey} from '#ai-proxy/contract.ts'
+import {AiKeyEntry, AiSetKey} from '#ai-proxy/contract.ts'
 
 export type GatewayReadFailure = typeof GatewayReadFailure.Type
 export const GatewayReadFailure = Schema.Union([
@@ -29,17 +29,26 @@ export type Reader = typeof Reader.Type
 export const Reader = Schema.Literals(['account', 'keys', 'people', 'requests', 'sessions', 'usage'])
 
 export type GatewaySection = typeof GatewaySection.Type
-export const GatewaySection = Schema.Literals(['sessions', 'people', 'keys', 'usage'])
+export const GatewaySection = Schema.Literals(['usage', 'people', 'sessions', 'keys'])
+
+// The spans the spend reads over: the last hour for a spike, up to the thirty days Gateway keeps.
+export type SpendRange = typeof SpendRange.Type
+export const SpendRange = Schema.Literals(['1h', '24h', '7d', '30d'])
+export const SPEND_RANGE: SpendRange = '30d'
 
 export type GatewayRoute = typeof GatewayRoute.Type
 export const GatewayRoute = Route.union({
 	Home: Route.make('/', {
 		search: {
 			error: Schema.OptionFromOptional(Schema.String),
-			key: Schema.OptionFromOptional(AiProvider),
 			next: Schema.OptionFromOptional(Schema.String),
+			// The person whose row is open in place, on People or under the verdict.
 			person: Schema.OptionFromOptional(UserId),
+			// The span the spend reads over; thirty days when none is chosen.
+			range: Schema.OptionFromOptional(SpendRange),
+			// The page shown; the spend, the home, needs none.
 			section: Schema.OptionFromOptional(GatewaySection),
+			// The browser session whose row is open in place.
 			session: Schema.OptionFromOptional(SessionId)
 		}
 	}),
@@ -50,23 +59,15 @@ export const isHome = GatewayRoute.isAnyOf(['Home'])
 
 export const REQUEST_WINDOW = '24h' satisfies TimeFrame
 
-// A row's item is open: a person, a browser session or a key.
-export function isOpen(route: GatewayRoute) {
-	return (
-		isHome(route) &&
-		(Option.isSome(route.search.person) || Option.isSome(route.search.session) || Option.isSome(route.search.key))
-	)
+// The spend's span on the route: chosen, else thirty days.
+export function rangeOf(route: GatewayRoute) {
+	return isHome(route) ? Option.getOrElse(route.search.range, () => SPEND_RANGE) : SPEND_RANGE
 }
 
-export function isDetail(route: GatewayRoute) {
-	return isHome(route) && (Option.isSome(route.search.section) || isOpen(route))
-}
-
-// The home with the list is one level, a page of the sidebar another, and an item open over its list a third.
+// The home is one level and another page a second: rows open in place, so nothing stands over a list.
 function routeDepth(route: GatewayRoute) {
 	if (!isHome(route)) return Option.none<number>()
-	if (isOpen(route)) return Option.some(2)
-	return Option.some(isDetail(route) ? 1 : 0)
+	return Option.some(Option.isSome(route.search.section) && !Option.contains(route.search.section, 'usage') ? 1 : 0)
 }
 
 // Returning to a list goes back in history when that list is the page before it; the landing list and the list it returns to are the same page.
@@ -160,8 +161,10 @@ const makeReads = Effect.fnUntraced(function* () {
 		),
 		// Once sign-out settles, a sealed host cannot read its own account to show the sign-in screen.
 		signedOut: Atom.readable(get => get(shell.blocked) && Option.isSome(get(shell.outcome))),
-		// The viewer's AI spend over the request window, read live only while Usage is shown; no copy is kept.
-		usage: Atom.family((_viewer: UserId) => liveAtom(shell, Client, 'ai-metering.usage', REQUEST_WINDOW))
+		// The spend over the chosen span, everyone's for an admin, read live only while it is shown; no copy is kept.
+		usage: Atom.family((range: SpendRange) =>
+			Atom.family((_viewer: UserId) => liveAtom(shell, Client, 'ai-metering.usage', range))
+		)
 	}
 })
 

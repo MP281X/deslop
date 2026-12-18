@@ -1,23 +1,28 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, Struct} from 'effect'
+import {Array, DateTime, Duration, Number, Option, String, Struct} from 'effect'
 
+import {figureText} from '@deslop/components/format'
 import {AiModelId} from '@deslop/runtime/shared/ai'
+import {UserId} from '@deslop/runtime/shared/auth'
 
 import {UsageRange} from './contract.ts'
-import {appTitle, usageOf} from './screen.ts'
+import {type UsageLine, appTitle, usageOf as usageOver} from './screen.ts'
 
 import {AiUsageBucket, AiUsageReport, AiUsageWindow} from '#ai-metering/contract.ts'
 
 const AT = DateTime.makeUnsafe('2026-12-17T12:00:00Z')
+const ADA = UserId.make('github:1')
+const KEN = UserId.make('github:2')
 
 function bucket(fields: Partial<AiUsageBucket>) {
 	return AiUsageBucket.make({
 		app: Option.none(),
-		at: AT,
+		at: DateTime.subtract(AT, {hours: 1}),
 		costUsd: 0,
 		estimatedCalls: 0,
 		model: Option.none(),
+		owner: ADA,
 		provider: Option.none(),
 		spendSource: 'balance',
 		tokens: Option.none(),
@@ -34,6 +39,16 @@ function windowOf(series: readonly AiUsageBucket[]) {
 	})
 }
 
+// The day's spend, each person by their handle.
+function usageOf(window: AiUsageWindow) {
+	return usageOver(window, '24h', owner => (owner === ADA ? 'ada' : 'ken'))
+}
+
+// A line as it reads, its spend as text.
+function text(line: UsageLine) {
+	return {id: line.id, name: line.name, spend: figureText(line.spend), tokens: line.tokens}
+}
+
 const haiku = AiModelId.make('claude-haiku-5-5')
 const sonnet = AiModelId.make('claude-sonnet-5-5')
 
@@ -47,13 +62,13 @@ describe('usage', () => {
 			])
 		)
 		assert.isFalse(usage.empty)
-		assert.deepStrictEqual(usage.total, {id: 'total', name: 'Total', spend: '$2.25', tokens: '42K'})
-		assert.deepStrictEqual(usage.apps, [
+		assert.deepStrictEqual(text(usage.total), {id: 'total', name: 'Total', spend: '$2.25', tokens: '42K'})
+		assert.deepStrictEqual(Array.map(usage.apps, text), [
 			{id: 'opm', name: 'OPM', spend: '$1.50', tokens: '40K'},
 			{id: 'stash', name: 'Stash', spend: '$0.75', tokens: '2K'}
 		])
 		assert.deepStrictEqual(
-			Array.map(usage.models, line => [line.name, line.spend]),
+			Array.map(usage.models, line => [line.name, figureText(line.spend)]),
 			[
 				['Claude Sonnet 5.5', '$2.00'],
 				['Claude Haiku 5.5', '$0.25']
@@ -69,8 +84,8 @@ describe('usage', () => {
 				bucket({app: Option.some('deploy'), costUsd: 0.3, tokens: Option.some(30), unknownCostCalls: 2})
 			])
 		)
-		assert.deepStrictEqual(usage.total, {id: 'total', name: 'Total', spend: '~$0.60', tokens: '~60'})
-		assert.deepStrictEqual(usage.apps, [
+		assert.deepStrictEqual(text(usage.total), {id: 'total', name: 'Total', spend: '~$0.60', tokens: '~60'})
+		assert.deepStrictEqual(Array.map(usage.apps, text), [
 			{id: 'deploy', name: 'Deploy', spend: '~$0.30', tokens: '30'},
 			{id: 'scope', name: 'Scope', spend: '$0.20', tokens: '~20'},
 			{id: 'trips', name: 'Trips', spend: '~$0.10', tokens: '10'}
@@ -95,7 +110,7 @@ describe('usage', () => {
 				bucket({costUsd: 0.5, model: Option.some(AiModelId.make('claude-haiku-5-5-20261001')), tokens: Option.some(50)})
 			])
 		)
-		assert.deepStrictEqual(usage.models, [
+		assert.deepStrictEqual(Array.map(usage.models, text), [
 			{id: 'Claude Haiku 5.5', name: 'Claude Haiku 5.5', spend: '$0.75', tokens: '150'}
 		])
 	})
@@ -108,8 +123,44 @@ describe('usage', () => {
 	it('says when there were no calls', () => {
 		const usage = usageOf(windowOf([]))
 		assert.isTrue(usage.empty)
-		assert.deepStrictEqual(usage.apps, [])
-		assert.strictEqual(usage.total.spend, '$0.00')
+		assert.deepStrictEqual(Array.map(usage.apps, text), [])
+		assert.strictEqual(figureText(usage.total.spend), '$0.00')
+		assert.isTrue(Option.isNone(usage.peak))
+	})
+
+	it('gives each line its share of the whole, as its bar', () => {
+		const usage = usageOf(
+			windowOf([bucket({app: Option.some('opm'), costUsd: 3}), bucket({app: Option.some('stash'), costUsd: 1})])
+		)
+		assert.deepStrictEqual(Array.map(usage.apps, Struct.get('share')), [0.75, 0.25])
+		assert.strictEqual(usage.total.share, 1)
+	})
+
+	it('charts every slot of the span, an empty one as nothing spent, and reads out the costliest', () => {
+		const usage = usageOf(
+			windowOf([
+				bucket({at: DateTime.subtract(AT, {minutes: 30}), costUsd: 0.5}),
+				bucket({at: DateTime.subtract(AT, {minutes: 25}), costUsd: 0.75}),
+				bucket({at: DateTime.subtract(AT, {hours: 2}), costUsd: 0.25})
+			])
+		)
+		assert.strictEqual(usage.points.length, 96)
+		assert.strictEqual(usage.points[94], 1.25)
+		assert.strictEqual(usage.points[88], 0.25)
+		assert.strictEqual(Number.sumAll(usage.points), 1.5)
+		assert.isTrue(Option.exists(usage.peak, String.startsWith('peak $1.25 at ')))
+	})
+
+	it('lists each person’s spend only when more than one person spent', () => {
+		assert.deepStrictEqual(usageOf(windowOf([bucket({costUsd: 1})])).people, [])
+		const usage = usageOf(windowOf([bucket({costUsd: 1}), bucket({costUsd: 2, owner: KEN})]))
+		assert.deepStrictEqual(
+			Array.map(usage.people, line => [line.name, figureText(line.spend)]),
+			[
+				['ken', '$2.00'],
+				['ada', '$1.00']
+			]
+		)
 	})
 
 	it('names an app Gateway does not list by its words', () => {

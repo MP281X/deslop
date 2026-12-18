@@ -116,33 +116,39 @@ function shownAfter(act: PersonAct, id: string) {
 	return shownAnswers([], sentAnswer(act, id))
 }
 
-function roles(shown: readonly PersonRow[]) {
-	return Array.map(shown, row => `${row.name}:${row.role}`)
+function lines(shown: readonly PersonRow[]) {
+	return Array.map(shown, row => `${row.name}: ${row.line}`)
 }
 
-it('shows an answer as done from the moment it is sent, and as it was again once refused', () => {
+it('shows an answer as done in its row, in place, from the moment it is sent, and as it was again once refused', () => {
 	const rows = peopleRows(
 		[
 			personOf('github:2', 'ada', 'Waiting', {requestedAt: Option.some(hoursAgo(1))}),
 			personOf('github:1', 'admin', 'Admin'),
-			personOf('github:3', 'ken', 'Member')
+			personOf('github:3', 'ken', 'Member', {sessions: [Option.some(hoursAgo(3))]})
 		],
 		NOW
 	)
-	assert.deepStrictEqual(roles(answeredRows(rows, shownAfter('approve', 'github:2'), NOW)), [
-		'admin:Admin',
-		'ada:Member',
-		'ken:Member'
+	assert.deepStrictEqual(lines(rows), [
+		'ada: Waiting 1\u00a0h · GitHub',
+		'admin: GitHub · Admin',
+		'ken: GitHub · Last active 3\u00a0h ago'
 	])
-	assert.deepStrictEqual(roles(answeredRows(rows, shownAfter('deny', 'github:2'), NOW)), ['admin:Admin', 'ken:Member'])
-	assert.deepStrictEqual(roles(answeredRows(rows, shownAfter('remove', 'github:3'), NOW)), [
-		'ada:Waiting',
-		'admin:Admin'
+	assert.deepStrictEqual(lines(answeredRows(rows, shownAfter('approve', 'github:2'))), [
+		'ada: Approved · GitHub',
+		'admin: GitHub · Admin',
+		'ken: GitHub · Last active 3\u00a0h ago'
+	])
+	assert.deepStrictEqual(lines(answeredRows(rows, shownAfter('deny', 'github:2')))[0], 'ada: Denied · GitHub')
+	assert.deepStrictEqual(Array.map(answeredRows(rows, shownAfter('remove', 'github:3')), Struct.get('answered')), [
+		Option.none(),
+		Option.none(),
+		Option.some('remove')
 	])
 	const refused = Option.map(sentAnswer('approve', 'github:2'), found =>
 		Admission.settled(found, Option.some('Refused'))
 	)
-	assert.deepStrictEqual(answeredRows(rows, shownAnswers([], refused), NOW), rows)
+	assert.deepStrictEqual(answeredRows(rows, shownAnswers([], refused)), rows)
 })
 
 it('keeps an accepted answer done while the next request is answered, before the read shows either', () => {
@@ -155,9 +161,17 @@ it('keeps an accepted answer done while the next request is answered, before the
 		NOW
 	)
 	const accepted = [AdmissionTarget.make({act: 'approve', id: UserId.make('github:2')})]
-	assert.deepStrictEqual(roles(answeredRows(rows, shownAnswers(accepted, sentAnswer('deny', 'github:4')), NOW)), [
-		'admin:Admin',
-		'ada:Member'
+	assert.deepStrictEqual(lines(answeredRows(rows, shownAnswers(accepted, sentAnswer('deny', 'github:4')))), [
+		'ada: Approved · GitHub',
+		'grace: Denied · GitHub',
+		'admin: GitHub · Admin'
+	])
+})
+
+it('lists everyone but the admin reading', () => {
+	const people = AsyncResult.success([personOf('github:1', 'admin', 'Admin'), personOf('github:3', 'ken', 'Member')])
+	assert.deepStrictEqual(Array.map(peopleOf(people, NOW, Option.some(UserId.make('github:1'))), Struct.get('name')), [
+		'ken'
 	])
 })
 

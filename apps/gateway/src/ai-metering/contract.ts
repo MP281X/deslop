@@ -4,7 +4,7 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {AiApp, AiModelId} from '@deslop/runtime/shared/ai'
-import {AuthError, RpcMember, User} from '@deslop/runtime/shared/auth'
+import {AuthError, RpcMember, User, UserId} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AiKeyId, AiProvider} from '#ai-proxy/contract.ts'
@@ -21,6 +21,8 @@ export class AiUsageBucket extends Schema.Class<AiUsageBucket, {readonly brand: 
 	costUsd: Schema.Finite,
 	estimatedCalls: Schema.Finite,
 	model: Schema.OptionFromNullOr(AiModelId),
+	// Whose calls these are.
+	owner: UserId,
 	provider: Schema.OptionFromNullOr(AiProvider),
 	spendSource: SpendSource,
 	tokens: Schema.OptionFromNullOr(Schema.Finite),

@@ -11,38 +11,39 @@ import {LogoTile} from '@deslop/components/native/tile'
 import {formField} from '@deslop/components/native/writing-field'
 import {iphonePalettes} from '@deslop/components/tokens'
 
-import type {AiProvider} from './contract.ts'
-import {inputValue, replaceWords} from './screen.ts'
+import type {AiProvider, FixedKeyRow} from './contract.ts'
+import {inputValue, keyLine, replaceWords} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
 
-// Each provider's key, masked, with Replace trailing, or Add for a provider with no key yet; while a new key is on its way its row waits in place and says so.
-export function keyRows(screen: ListedScreen, theme: Theme) {
-	const keys = screen.keys
-	return Array.map(keys.rows, key => {
-		const words = replaceWords(key.provider, {saved: key.saved})
-		const saving = keys.busy && Option.contains(keys.replacing, key.provider)
-		return row<never>(system, theme, {
-			action: rowAction<never>(
-				system,
-				{
-					disabled: keys.busy || !keys.writable,
-					label: words.submit,
-					secondary: true,
-					spoken: words.title,
-					symbol: key.saved ? 'arrow.triangle.2.circlepath' : 'plus'
-				},
-				el => keys.openReplace(el, 'buttonPress', key.provider)
-			),
-			id: key.provider,
-			mark: LogoTile<never>(system, {brand: key.provider, scheme: theme.scheme}),
-			name: key.name,
-			pending: saving,
-			subtitle: saving ? words.saving : Option.getOrUndefined(key.problem),
-			subtitleColor: saving ? undefined : iphonePalettes[theme.scheme].error,
-			value: key.masked
-		})
+// A provider's key: its line saying first whether it is saved, refused or not set, with the key masked, and Replace, or Add for a provider with no key yet. While a new key is on its way its row waits in place, the spinner in its button's place, so it never changes height.
+export function keyEntry(screen: ListedScreen, theme: Theme, key: FixedKeyRow) {
+	const words = replaceWords(key.provider, {saved: key.saved})
+	const line = keyLine(key)
+	return row<never>(system, theme, {
+		action: rowAction<never>(
+			system,
+			{
+				disabled: screen.keys.busy || !screen.keys.writable,
+				label: words.submit,
+				secondary: true,
+				spoken: words.title,
+				symbol: key.saved ? 'arrow.triangle.2.circlepath' : 'plus'
+			},
+			el => screen.keys.openReplace(el, 'buttonPress', key.provider)
+		),
+		id: key.provider,
+		mark: LogoTile<never>(system, {brand: key.provider, scheme: theme.scheme}),
+		name: key.name,
+		pending: screen.keys.busy && Option.contains(screen.keys.replacing, key.provider),
+		role: 'fact',
+		subtitle: line.line,
+		subtitleColor: line.refused ? iphonePalettes[theme.scheme].error : undefined
 	})
+}
+
+export function keyRows(screen: ListedScreen, theme: Theme) {
+	return Array.map(screen.keys.rows, key => keyEntry(screen, theme, key))
 }
 
 export function replaceSheet(h: PhoneHost, screen: ListedScreen, theme: Theme, provider: AiProvider) {

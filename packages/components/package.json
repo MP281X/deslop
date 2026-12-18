@@ -21,6 +21,7 @@
 		"./native/*": "./src/native/*.ts",
 		"./navigation": "./src/shared/navigation.ts",
 		"./panes": "./src/shared/panes.ts",
+		"./range": "./src/shared/range.ts",
 		"./sections": "./src/shared/sections.ts",
 		"./shell": "./src/shared/shell.ts",
 		"./slots": "./src/shared/slots.ts",
