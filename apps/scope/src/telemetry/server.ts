@@ -351,23 +351,31 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				FROM sample GROUP BY app, runtime, name, at
 			`
 		})
-		// The range as 60 slots of every app and of the busiest operations: those with the most failures first, ties by runs.
-		const readActivity = Effect.fnUntraced(function* (range: TimeFrame) {
+		// A range's 60 slots as of now: each slot's length, the first slot's number counted from the epoch, and the moment before which runs have settled.
+		const rangeSlots = Effect.fnUntraced(function* (range: TimeFrame) {
 			const now = yield* DateTime.now
 			const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
-			const first = Math.floor(DateTime.toEpochMillis(now) / slot) - Number.decrement(SLOTS)
-			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
+			return {
+				first: Math.floor(DateTime.toEpochMillis(now) / slot) - Number.decrement(SLOTS),
+				now,
+				settledBefore: DateTime.subtractDuration(now, Duration.minutes(1)),
+				slot
+			}
+		})
+		// The range as 60 slots of every app and of the busiest operations: those with the most failures first, ties by runs.
+		const readActivity = Effect.fnUntraced(function* (range: TimeFrame) {
+			const frame = yield* rangeSlots(range)
 			// Sum every operation in the same read before limiting the chart to the busiest.
 			const slots = Array.filter(
 				yield* listOperationSlots({
-					apps: yield* keptApps(settledBefore),
-					cutoff: DateTime.makeUnsafe(first * slot),
+					apps: yield* keptApps(frame.settledBefore),
+					cutoff: DateTime.makeUnsafe(frame.first * frame.slot),
 					name: Option.none<string>(),
-					settledBefore,
-					slot,
+					settledBefore: frame.settledBefore,
+					slot: frame.slot,
 					until: Option.none<DateTime.Utc>()
 				}),
-				row => row.at >= first && row.at < first + SLOTS
+				row => row.at >= frame.first && row.at < frame.first + SLOTS
 			)
 			// Keep first appearance as the tie-breaker when two operations have the same counts.
 			const byOperation = MutableHashMap.empty<OperationKey, MutableList.MutableList<OperationCount>>()
@@ -383,7 +391,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			}
 			return ActivityOverview.make({
 				apps: pipe(slots, Array.groupBy(Struct.get('app')), Record.values, Array.map(appTotals)),
-				first,
+				first: frame.first,
 				operations: pipe(
 					byOperation,
 					Array.fromIterable,
@@ -405,7 +413,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					Array.take(BUSIEST),
 					Array.map(operation => Struct.omit(operation, ['failures', 'runs']))
 				),
-				slot
+				slot: frame.slot
 			})
 		})
 		// Every operation's runs, failures and p95 duration in each slot of a range: what ran, settled as the overview counts it.
@@ -428,22 +436,19 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		)
 		// The range as it moves on, over the same window the overview counts, in 60 slots of which the oldest holds only its part inside the range: every app Scope keeps, with every active operation's slot history and reliable usual baseline; quiet apps stay selectable with empty operations and slots.
 		const readHistory = Effect.fnUntraced(function* (range: TimeFrame) {
-			const now = yield* DateTime.now
-			const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
-			const first = Math.floor(DateTime.toEpochMillis(now) / slot) - Number.decrement(SLOTS)
-			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
-			const apps = yield* keptApps(settledBefore)
+			const frame = yield* rangeSlots(range)
+			const apps = yield* keptApps(frame.settledBefore)
 			const query = {
 				apps,
-				cutoff: DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range]),
+				cutoff: DateTime.subtractDuration(frame.now, TIME_FRAME_DURATIONS[range]),
 				name: Option.none<string>(),
-				settledBefore,
+				settledBefore: frame.settledBefore,
 				until: Option.none<DateTime.Utc>()
 			}
 			const counted = yield* listOperationCounts(query)
 			const slotRows = Array.filter(
-				yield* listHistoryOperationSlots({...query, slot}),
-				row => row.at >= first && row.at < first + SLOTS
+				yield* listHistoryOperationSlots({...query, slot: frame.slot}),
+				row => row.at >= frame.first && row.at < frame.first + SLOTS
 			)
 			const slotsByOp = OperationKey.group(slotRows, OperationKey.of, row =>
 				HistorySlot.make({at: row.at, durationMs: row.durationMs, failures: row.failures, runs: row.runs})
@@ -481,8 +486,8 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 						state: rollupAppState(Array.map(operations, Struct.get('state')))
 					})
 				}),
-				first,
-				slot
+				first: frame.first,
+				slot: frame.slot
 			})
 		})
 		// The last ten days' failed runs, grouped per operation into incidents wherever two failures are more than the gap apart.

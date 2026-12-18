@@ -340,6 +340,14 @@ function shelvesOf(model: ChaptersModel, now: DateTime.Utc) {
 	}
 }
 
+// The scrubber over the chapter shown: its pages, the one it stands on and where the chapter starts in the strip; none at the next chapter's edge or before a page shows.
+function scrubOf(at: {atEdge: boolean; reading: ReturnType<typeof chapterView>; turn: number}) {
+	const first = at.reading?.turns[at.turn]?.[0]
+	const visible = Predicate.isUndefined(first) ? undefined : at.reading?.pages[first]
+	if (at.atEdge || Predicate.isUndefined(first) || Predicate.isUndefined(visible)) return undefined
+	return {count: visible.count, page: Number.increment(visible.page), start: first - visible.page}
+}
+
 export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options: {readonly viewer: boolean}) {
 	const target = targetOf(model.route)
 	// The list waits for the reading places too: they decide what is pinned and what is new, so rows never regroup once drawn.
@@ -408,15 +416,7 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 			Option.flatMap(problemOf),
 			Option.getOrUndefined
 		),
-		// The scrubber over the chapter shown: its pages, the one it stands on and where the chapter starts in the strip; none at the next chapter's edge.
-		scrub:
-			Predicate.isUndefined(visible) || atEdge
-				? undefined
-				: {
-						count: visible.count,
-						page: Number.increment(visible.page),
-						start: (reading?.turns[turn]?.[0] ?? 0) - visible.page
-					},
+		scrub: scrubOf({atEdge, reading, turn}),
 		section,
 		// Every series' chapters, for the sections' counts of what is new.
 		shelves,
