@@ -88,7 +88,7 @@ function slot(...children: readonly Leaf<never>[]) {
 		.children(...children)
 }
 
-// A picture across the column at one height whatever it holds, the tile's colour while it loads and after it fails, so the words under it never move: the save's own picture fills it, a picture in its words fits whole.
+// A picture across the column at one height whatever it holds, the tile's colour while it loads and after it fails, so the words under it never move: the note's own picture fills it, a picture in its words fits whole.
 function widePicture(
 	screen: StashScreen,
 	theme: Theme,
@@ -133,7 +133,7 @@ function deleteControl(id: string) {
 	return Control.cases.Command.make({destructive: true, id, label: 'Delete', symbol: Option.some('trash')})
 }
 
-// Why a save's read stopped, its state and Read again, in the open save; a failed read keeps Read again apart from the link to the original, so each tap has one effect.
+// Why a note's read stopped, its state and Read again, in the open note; a failed read keeps Read again apart from the link to the original, so each tap has one effect.
 function failure(screen: StashScreen, theme: Theme, note: ReturnType<typeof libraryRow>) {
 	if (Predicate.isUndefined(note.indicator)) return undefined
 	const pending = Array.contains(screen.waiting, note.id)
@@ -408,7 +408,7 @@ function articleBlock(
 	return inline(block.text, {anchor})
 }
 
-// A saved article read whole: that it was saved before, its picture, where it is from and when it was saved, its title over its tags, each opening its rules, what Stash kept of it, the rules it added, then the post, with the original in the toolbar. While its body is on its way the summary shows, and the body lands in place.
+// A note read whole: that it was saved before, its title, picture and gist, then the full text in the same scroll and its tags, each filtering the notes, with Open and Delete in the toolbar. While its body is on its way the gist shows, and the body lands in place.
 export function article(screen: StashScreen, theme: Theme): ColumnOptions<never> {
 	return Option.match(screen.article, {
 		// A note that is gone says so; one a search leaves out leaves no detail, as the list says.

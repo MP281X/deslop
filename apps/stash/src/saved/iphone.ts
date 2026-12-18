@@ -77,7 +77,8 @@ export function saved(screen: StashScreen, theme: Theme, layout: ColumnLayout) {
 			]),
 			...Option.match(screen.home.results, {
 				onNone: () => [
-					Array.isReadonlyArrayEmpty(rows)
+					// None yet only when Stash holds nothing at all: notes that all need a look sit under the verdict.
+					Array.isReadonlyArrayEmpty(screen.home.notes) && Array.isReadonlyArrayEmpty(screen.home.sending)
 						? listMessage<never>(system, {
 								cause: 'Share a link or photo to Stash from any app.',
 								symbol: SECTIONS[0].symbol,

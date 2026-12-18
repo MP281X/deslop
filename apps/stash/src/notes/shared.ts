@@ -49,7 +49,7 @@ export const MARKDOWN_HEADING = /^(?<hashes>#{1,6})\s+(?<title>[^\n]*)$/u
 
 export const UNCONFIRMED = 'Stash could not confirm the AI response. Reading again may incur another charge.'
 export const ORGANIZER_DENIED = 'The organizer was denied access.'
-export const ORGANIZER_FAILED = 'Stash could not organize this save.'
+export const ORGANIZER_FAILED = 'Stash could not organize this note.'
 
 export const URL_PATTERN = /https?:\/\/[^\s<>"]+/iu
 
@@ -297,13 +297,13 @@ export class Query extends Schema.Class<Query, {readonly brand: unique symbol}>(
 	}
 }
 
-// Whether a link comes from where a `from:` word names: its kind, such as `x` or `tiktok`, or a part of its site's name, such as `youtube` for www.youtube.com. The listing's search reads a saved note's kind and link the same way.
+// Whether a link comes from where a `from:` word names: its kind, such as `x` or `tiktok`, or whole parts of its site's name, such as `youtube` or `youtube.com` for www.youtube.com. The listing's search reads a link the same way; offline, a note without a link, such as a photo, matches no `from:`.
 export function fromSource(word: string, url: string) {
 	return Option.exists(
 		Option.liftThrowable((value: string) => new URL(value))(url),
 		found =>
 			String.toLowerCase(sourceOf(url)) === word ||
-			pipe(String.toLowerCase(found.hostname), String.split('.'), Array.contains(word))
+			String.includes(`.${String.toLowerCase(found.hostname)}.`, `.${word}.`)
 	)
 }
 

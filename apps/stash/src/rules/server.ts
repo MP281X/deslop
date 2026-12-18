@@ -34,12 +34,10 @@ import {
 	Page,
 	PageRevision,
 	Rule,
-	RuleChange,
 	RuleChangeKind,
-	TagItem,
 	TagName
 } from '#notes/contract.ts'
-import {asNotesError, asStorageNotesError} from '#notes/writes.ts'
+import {asNotesError} from '#notes/writes.ts'
 import {Organizer} from '#tags/server.ts'
 
 declare module 'effect/reactivity/Reactivity' {
@@ -210,24 +208,6 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		})
 
 		return {
-			feed: sql
-				.reactive(
-					['pages', 'notes'],
-					Effect.flatMap(DateTime.now, now =>
-						now.pipe(
-							DateTime.subtract({days: 30}),
-							DateTime.toEpochMillis,
-							SqlSchema.findAll({
-								Request: Schema.Int,
-								Result: RuleChange,
-								execute: since => sql`SELECT * FROM rule_changes
-								WHERE createdAt > ${since} AND EXISTS (SELECT 1 FROM note_tags WHERE note_tags.tag = rule_changes.tag)
-								ORDER BY createdAt DESC, tag, position`
-							})
-						)
-					)
-				)
-				.pipe(Stream.mapError(asStorageNotesError), Stream.withSpan('Pages.feed', {attributes: {'rpc.stream': true}})),
 			// The page as an agent reads it.
 			markdown: Effect.fn('Pages.markdown')(function* (tag: TagName) {
 				const shown = yield* pageOf(tag)
@@ -239,29 +219,6 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				}
 				return pageMarkdown(shown.page, shown.titles)
 			}),
-			page: (tag: TagName) =>
-				sql
-					.reactive(['pages', 'notes'], Effect.map(pageOf(tag), Struct.get('page')))
-					.pipe(
-						Stream.changesWith(Schema.toEquivalence(Page)),
-						Stream.mapError(asStorageNotesError),
-						Stream.withSpan('Pages.page', {attributes: {'rpc.stream': true}})
-					),
-			// Every tag with its symbol, most used first, for the phone's home.
-			tagItems: sql
-				.reactive(
-					['notes'],
-					SqlSchema.findAll({
-						Request: Schema.Void,
-						Result: TagItem,
-						execute: () => sql`
-							SELECT tags.name, tags.symbol, count(*) AS count
-							FROM note_tags JOIN tags ON tags.name = note_tags.tag
-							GROUP BY tags.name ORDER BY count DESC, tags.name
-						`
-					})()
-				)
-				.pipe(Stream.mapError(asStorageNotesError), Stream.withSpan('Pages.tags', {attributes: {'rpc.stream': true}})),
 			// A note was read whole, so its tags' pages have lessons to take.
 			touched: Effect.asVoid(Queue.offer(signals, undefined))
 		}

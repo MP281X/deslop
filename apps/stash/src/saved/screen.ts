@@ -91,8 +91,11 @@ export function rowOf(model: Model, note: NoteItem, now: DateTime.Utc) {
 export function homeOf(model: Model, now: DateTime.Utc) {
 	const notes = shownNotes(model)
 	const shares = Array.map(shownShares(model), shareRow)
-	const rows = Array.map(notes, note => rowOf(model, note, now))
-	const [look, kept] = Array.partition(rows, row => (needsLook(row) ? Result.succeed(row) : Result.fail(row)))
+	// A note needs a look by what Stash last stored, so one being read again keeps its place under the verdict, saying Reading, until the read lands.
+	const [look, kept] = Array.partition(notes, note =>
+		needsLook(libraryRow(note, now)) ? Result.succeed(rowOf(model, note, now)) : Result.fail(rowOf(model, note, now))
+	)
+	const rows = [...look, ...kept]
 	const [refused, sending] = Array.partition(
 		shares,
 		Filter.fromPredicate(share => !share.sending)
@@ -192,7 +195,10 @@ export function settled($: Component.Step<Model, Message, never>, input: Extract
 		return next
 	}
 	const done = next.evolve({capturing: Option.none()})
-	return Option.contains(input.saved, input.action.id) ? done : done.evolve({duplicate: input.saved})
+	if (Option.contains(input.saved, input.action.id)) return done
+	// A link Stash already kept opens its note, marked as already saved, wherever its row sits.
+	const marked = done.evolve({duplicate: input.saved})
+	return Option.match(input.saved, {onNone: () => marked, onSome: id => openArticle(marked, id)})
 }
 
 // The label over a note's gist when only the gist was kept for offline reading.

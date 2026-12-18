@@ -458,7 +458,7 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 				: Option.getOrElse(caption(note.title), () =>
 						Option.match(link, {
 							onNone: () => mark.label,
-							onSome: href => String.replace(href, /^https?:\/\/(?:www\.)?|[?#].*$|\/$/giu, '')
+							onSome: href => String.replace(href, /^https?:\/\/(?:www\.)?|\/?(?:[?#].*)?$/giu, '')
 						})
 					)
 	}
@@ -477,16 +477,19 @@ export function shareRow(share: Refused) {
 		line: sending ? 'Sending' : Option.getOrElse(share.refusal, Function.constant('Not sent · retrying')),
 		mark: sourceMark(link, {photo: share.text === 'Photo'}),
 		sending,
-		title: Option.isSome(link) ? 'Shared link' : share.text
+		title: Option.match(link, {
+			onNone: () => share.text,
+			onSome: href => String.replace(href, /^https?:\/\/(?:www\.)?|\/?(?:[?#].*)?$/giu, '')
+		})
 	}
 }
 
-// The word a search is being typed in: its last, unless it already names a tag or a source.
+// The word a search is being typed in: its last, a plain word or a `#tag` still being spelled, never a `from:` source.
 function typedWord(query: string) {
 	return pipe(
 		String.split(String.trim(query), /\s+/u),
 		Array.last,
-		Option.filter(word => !String.startsWith(word, '#') && !String.startsWith(String.toLowerCase(word), FROM))
+		Option.filter(word => String.isNonEmpty(word) && !String.startsWith(String.toLowerCase(word), FROM))
 	)
 }
 
@@ -522,12 +525,13 @@ export function tagMatches(notes: readonly NoteItem[], query: string) {
 	})
 }
 
-// The search once a tag becomes its filter: the word being typed gives way to `#tag`, the rest of the search stays, and the tag is never named twice.
+// The search once a tag becomes its filter: the word being typed gives way to `#tag`, a `#` word only to a tag that completes it, so `#eng` becomes `#engineering` while `#cooking` keeps its place beside `#design`; the rest of the search stays, and the tag is never named twice.
 export function withTag(query: string, tag: TagName) {
 	const words = String.split(String.trim(query), /\s+/u)
-
 	return pipe(
-		Option.isSome(typedWord(query)) ? Array.dropRight(words, 1) : words,
+		Option.exists(typedWord(query), word => !String.startsWith(word, '#') || String.includes(tag, tagLabel(word)))
+			? Array.dropRight(words, 1)
+			: words,
 		Array.filter(word => String.isNonEmpty(word) && String.toLowerCase(word) !== `#${tag}`),
 		Array.append(`#${tag}`),
 		Array.join(' ')

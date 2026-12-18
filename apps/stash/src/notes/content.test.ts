@@ -63,6 +63,8 @@ it('reads a from: word as where a note comes from, by its kind or a whole part o
 		[true, true, false, false, false]
 	)
 	assert.isTrue(fromSource('youtube', 'https://www.youtube.com/watch?v=abc'))
+	assert.isTrue(fromSource('youtube.com', 'https://www.youtube.com/watch?v=abc'))
+	assert.isFalse(fromSource('tube.com', 'https://www.youtube.com/watch?v=abc'))
 	assert.isTrue(fromSource('website', 'https://example.com/read'))
 	assert.isFalse(fromSource('example', 'not a link'))
 })

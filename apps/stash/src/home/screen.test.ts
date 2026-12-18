@@ -25,6 +25,7 @@ import {
 	shownShares,
 	tagMatches,
 	valueOf,
+	Waiting,
 	waitingNotes,
 	withTag,
 	withoutRemoved,
@@ -196,9 +197,9 @@ it('shows a readable reason for permanent or exhausted failures', () => {
 	for (const scenario of [
 		['Permanent', 'The link points to a private network.', 'The link points to a private network.'],
 		// An older save's provider sentence passes for one of Stash's own, but names a person.
-		['Transient', 'The account of sam@example.com is suspended.', 'Stash could not organize this save.'],
+		['Transient', 'The account of sam@example.com is suspended.', 'Stash could not organize this note.'],
 		['Transient', 'InsufficientPermissions: HTTP 403 (POST https://example.com)', 'The organizer was denied access.'],
-		['Transient', 'The provider said: https://example.com', 'Stash could not organize this save.']
+		['Transient', 'The provider said: https://example.com', 'Stash could not organize this note.']
 	] as const) {
 		const [failure, issue, reason] = scenario
 		const row = libraryRow(
@@ -437,6 +438,10 @@ it('offers the tags the word being typed names, never one already filtering, and
 	assert.strictEqual(withTag('bread eng', TagName.make('engineering')), 'bread #engineering')
 	assert.strictEqual(withTag('bread #engineering', TagName.make('engineering')), 'bread #engineering')
 	assert.strictEqual(withTag('', TagName.make('engineering')), '#engineering')
+	// A `#` word still being spelled completes to its tag; a whole one stays beside another.
+	assert.deepStrictEqual(tagMatches([tagged], '#eng'), ['engineering', 'english'])
+	assert.strictEqual(withTag('bread #eng', TagName.make('engineering')), 'bread #engineering')
+	assert.strictEqual(withTag('#english', TagName.make('engineering')), '#english #engineering')
 })
 
 it('searches offline by where a note comes from', () => {
@@ -479,4 +484,10 @@ it('leads the home with its verdict over failed reads and refused shares, the re
 		'Reading · example.com',
 		'Already saved · example.com · #travel'
 	])
+	// Read again keeps the note under the verdict, saying Reading, until the read lands.
+	const retried = homeOf(
+		{...model, waiting: [Waiting.make({before: Option.none(), id: ID, removal: false, settled: false})]},
+		now
+	)
+	assert.deepStrictEqual(Array.map(retried.look.notes, Struct.get('line')), ['Reading · example.com'])
 })

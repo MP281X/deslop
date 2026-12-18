@@ -365,13 +365,6 @@ export class Extraction extends Schema.Class<Extraction, {readonly brand: unique
 // A tag in use and how many notes carry it, so the AI reuses tags by meaning instead of by name.
 export class TagEntry extends NamedTag.extend<TagEntry>('stash/TagEntry')({count: Schema.Int}) {}
 
-// A tag as the phone's home lists it: its symbol as stored, and how many notes carry it.
-export class TagItem extends Schema.Class<TagItem, {readonly brand: unique symbol}>('stash/TagItem')({
-	count: Schema.Int,
-	name: TagName,
-	symbol: Schema.OptionFromNullOr(Schema.String)
-}) {}
-
 export class Organization extends Schema.Class<Organization, {readonly brand: unique symbol}>('stash/Organization')({
 	definitions: Schema.Array(TagDefinition),
 	lessons: Schema.Array(Lesson).check(Schema.isMaxLength(6)),
@@ -416,19 +409,6 @@ export class Rule extends Schema.Class<Rule, {readonly brand: unique symbol}>('s
 
 export type RuleChangeKind = typeof RuleChangeKind.Type
 export const RuleChangeKind = Schema.Literals(['added', 'changed', 'removed'])
-
-// One change a page revision made to a rule, as the feed lists it.
-export class RuleChange extends Model.Class<RuleChange>('RuleChange')({
-	createdAt: Schema.DateTimeUtcFromMillis,
-	heading: Schema.String,
-	kind: RuleChangeKind,
-	position: Schema.Int,
-	revision: Schema.Int,
-	rule: Schema.String,
-	tag: TagName
-}) {
-	static readonly table = 'rule_changes'
-}
 
 // Every revision of a tag's page stays.
 export class PageRevision extends Model.Class<PageRevision>('PageRevision')({

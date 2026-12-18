@@ -130,7 +130,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 							}),
 							...Option.match(screen.home.results, {
 								onNone: () =>
-									Array.isReadonlyArrayEmpty(screen.home.rows)
+									Array.isReadonlyArrayEmpty(screen.home.notes)
 										? [noNotes(h, Option.none())]
 										: [notesTable(h, screen.home.rows, {screen})],
 								onSome: results => searchResults(h, screen, results)
