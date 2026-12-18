@@ -53,7 +53,7 @@ const METRIC = {
 } satisfies Record<string, ColumnOptions>
 
 const RUN = {
-	duration: {end: true, label: 'Duration', width: '112px'},
+	duration: {end: true, label: 'Duration', width: 'minmax(104px, 168px)'},
 	name: {label: 'Run', width: 'minmax(0, 1fr)'}
 } satisfies Record<string, ColumnOptions>
 

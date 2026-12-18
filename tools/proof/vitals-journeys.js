@@ -310,11 +310,11 @@ export const journeys = {
 		]
 	},
 	scope: {
-		name: "Open an app's operations",
+		name: "Open an app's routes",
 		servers: [{app: 'scope', ingest: ingestScope}],
 		steps: [
 			{label: 'apps', wait: '~Partial failure'},
-			{click: 'Stash', label: 'open app', result: true, until: '~RPC notes.list'}
+			{click: 'Show the routes of Stash', label: 'open app', result: true, until: '~RPC notes.list'}
 		]
 	},
 	stash: {

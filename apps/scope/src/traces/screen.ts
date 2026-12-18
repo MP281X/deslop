@@ -36,6 +36,7 @@ import type {Tone} from '@deslop/components/tokens'
 
 import {keptNotice, type ScopeReadFailure} from '#reads'
 
+import {appTitle} from '#activity/shared.ts'
 import {SIDES} from '#operations/screen.ts'
 import type {TraceRow} from '#search/contract.ts'
 import {DiagnosticQuery, OperationTrace, SpanLocator, TraceId, TraceRead, appName, sideOf} from '#telemetry/contract.ts'
@@ -223,7 +224,7 @@ export function traceHeading(trace: TraceTree) {
 		subtitle: Array.join(
 			[
 				...(failed ? [SPAN_STATES[state].label] : []),
-				...(Predicate.isUndefined(root) ? [] : [appName(root.service)]),
+				...(Predicate.isUndefined(root) ? [] : [appTitle(appName(root.service))]),
 				durationOf(trace.durationMs),
 				// A run that passed says where its time went; one that failed opens where it broke.
 				...(failed

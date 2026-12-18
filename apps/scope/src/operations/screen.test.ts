@@ -89,6 +89,9 @@ it('lands Deploy’s links on the app they name: its routes open on the Overview
 	const crash = searchOf('/?source=deploy&view=logs&range=1h')
 	assert.deepStrictEqual([sectionOf(crash), appOf(crash), levelOf(crash)], ['logs', Option.some(deploy), 0])
 	assert.strictEqual(print(crash), '/?source=deploy&view=logs')
+	// A line opened from them returns to the same app's lines.
+	const line = logSearch(crash, {span: Option.none(), trace: traceId(1)})
+	assert.deepStrictEqual(appOf(parentSearch(line, {dismissed: false})), Option.some(deploy))
 })
 
 it('opens a notification’s route whatever its side, at the run it names, with Back to the route’s runs', () => {

@@ -55,6 +55,8 @@ export function traceSearch(search: Search, id: TraceId): Search {
 export function logSearch(search: Search, target: {span: Option.Option<SpanId>; trace: TraceId}): Search {
 	return {
 		...search,
+		// The app the logs were narrowed to stays, so Back lands on the same lines.
+		app: appOf(search),
 		metric: Option.none(),
 		operation: Option.none(),
 		side: Option.none(),

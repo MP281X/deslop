@@ -3,7 +3,8 @@ import {Array, Function, Number, Option, Predicate} from 'effect'
 import {NOT_FOUND} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
 import {sectionOf as sectionNamed} from '@deslop/components/sections'
-import {IconButton} from '@deslop/components/web/controls'
+import {Button, IconButton} from '@deslop/components/web/controls'
+import {Block} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import type {BackOptions, PaneOptions} from '@deslop/components/web/shell'
@@ -27,7 +28,12 @@ function runPage(h: WebHost, screen: ScopeScreen) {
 	const page = Number.increment(found.page)
 	return {
 		code: true,
-		content: () => traceContent(h, found, {page: screen.disclosures.page, screen}),
+		content: () => [
+			...traceContent(h, found, {page: screen.disclosures.page, screen}),
+			// Beside the list there is no Back: a route's run ends by leading to the route's other runs.
+			Option.isSome(screen.route.search.operation) &&
+				Block(h, {key: 'runs'}).children(screen.selection.back(Button(h).children('All runs'), 'click'))
+		],
 		controls: found.pages > 1 && [
 			screen
 				.turnTrace(

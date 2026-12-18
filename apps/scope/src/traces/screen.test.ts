@@ -229,7 +229,7 @@ it('names a trace by its root operation, then its service, duration and how it e
 	// The figure keeps its digits and unit together with the format's own space.
 	const took = durationOf(root.durationMs)
 	assert.deepStrictEqual(traceHeading(trace([root, proxy], Option.some(SpanLocator.of(proxy)))), {
-		subtitle: `Failed · gateway · ${took}`,
+		subtitle: `Failed · Gateway · ${took}`,
 		title: 'POST /ai/messages'
 	})
 	// A run that passed names the span its time went to, by the time it spent itself.
@@ -237,8 +237,8 @@ it('names a trace by its root operation, then its service, duration and how it e
 	const inner = span(3, '@deslop/gateway-server', 150, 1500, Option.some(passed), {name: 'read'})
 	assert.strictEqual(
 		traceHeading(trace([root, passed, inner], Option.none())).subtitle,
-		`gateway · ${took} · Passed · slowest read ${durationOf(inner.durationMs)}`
+		`Gateway · ${took} · Passed · slowest read ${durationOf(inner.durationMs)}`
 	)
-	assert.strictEqual(traceHeading(trace([root], Option.none())).subtitle, `gateway · ${took} · Passed`)
+	assert.strictEqual(traceHeading(trace([root], Option.none())).subtitle, `Gateway · ${took} · Passed`)
 	assert.deepStrictEqual(traceHeading(trace([], Option.none())), {subtitle: `${took} · Passed`, title: 'Trace'})
 })
