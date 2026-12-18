@@ -3,7 +3,7 @@ import {Array, Function, Option, Predicate} from 'effect'
 import type {View} from 'effect/ui'
 
 import {momentLabel} from '@deslop/components/board'
-import {NEEDS_LOOK, STATUS, listTitle, percentOf, rangeLabel} from '@deslop/components/format'
+import {NEEDS_LOOK, STATUS, listTitle, percentOf, rangeLabel, READING} from '@deslop/components/format'
 import {Range} from '@deslop/components/range'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Axis, Spark} from '@deslop/components/web/chart'
@@ -160,7 +160,7 @@ export function usageBlocks(
 	if (Predicate.isNotUndefined(machine) && (Predicate.isNotUndefined(board) || screen.history === 'pending')) {
 		return resourceBands(h, board ?? screen.processBoard, machine, Option.some(itemOwner(app.item)))
 	}
-	return [Notice(h, {text: screen.history === 'pending' ? 'Reading history…' : HISTORY_UNAVAILABLE}).key('usage')]
+	return [Notice(h, {text: screen.history === 'pending' ? READING : HISTORY_UNAVAILABLE}).key('usage')]
 }
 
 // A row of the home: its mark, its name opening its detail, and its line, the state word first when it needs a look.

@@ -5,6 +5,7 @@ import type {ESTree} from 'vite-plus/lint/plugins'
 
 import {propertyKey} from '#lib/ast.ts'
 import {offScale, stylesheetFindings} from '#lib/design-scale.ts'
+import {templateText} from '#lib/written.ts'
 
 // A web style's size, weight, radius and spacing come from the design scale; an off-scale value names the scale.
 // Where a module writes a stylesheet: an MCP App's `style`, or a constant named for one, such as the MCP template's MCP_STYLE.
@@ -21,13 +22,7 @@ function namesStylesheet(parent: ESTree.Node) {
 // The stylesheet a template writes, an interpolation standing in as a variable.
 function inlineStylesheet(node: ESTree.TemplateLiteral) {
 	if (!namesStylesheet(node.parent)) return Option.none<string>()
-	return Option.some(
-		pipe(
-			node.quasis,
-			Array.map(quasi => quasi.value.cooked ?? quasi.value.raw),
-			Array.join('var(--interpolated)')
-		)
-	)
+	return Option.some(templateText(node, 'var(--interpolated)'))
 }
 
 export const designScale = defineRule({

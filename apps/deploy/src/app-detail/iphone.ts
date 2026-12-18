@@ -7,7 +7,7 @@ import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
-import {STATE_SYMBOLS} from '@deslop/components/sections'
+import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
 import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
@@ -18,6 +18,7 @@ import {processRow, subtreeRows} from '#home/iphone.ts'
 import {PROCESS_HOUR, subtree} from '#home/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import {chartSection, machinePage, problemRow} from '#machine/iphone.ts'
+import {SECTIONS} from '#workspace/screen.ts'
 
 function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
 	return {content: () => unavailable<never>(system, options), read: READY, title: ''} satisfies ColumnOptions<never>
@@ -62,7 +63,7 @@ export function detail(screen: DeployScreen, theme: Theme) {
 		if (Option.isSome(screen.id) && screen.routeMissing) {
 			return unavailableColumn({symbol: STATE_SYMBOLS.missing, title: NOT_FOUND})
 		}
-		return unavailableColumn({symbol: 'tray', title: screen.emptyLabel})
+		return unavailableColumn({symbol: sectionOf(SECTIONS, 'apps').symbol, title: screen.emptyLabel})
 	}
 	const palette = iphonePalettes[theme.scheme]
 	const links = [

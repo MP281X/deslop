@@ -17,7 +17,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import {SLOTS, momentOf} from '@deslop/components/board'
-import {inZone, noneWithin, rangeLabel} from '@deslop/components/format'
+import {inZone, noneWithin, rangeLabel, couldNotLoad} from '@deslop/components/format'
 import {Range} from '@deslop/components/range'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
@@ -212,7 +212,7 @@ export function historyNotice(metrics: MetricsRead, now: DateTime.Utc) {
 		return Option.some('History access denied')
 	}
 	if (AsyncResult.isFailure(metrics) && Option.isNone(AsyncResult.value(metrics))) {
-		return Option.some('Couldn’t load history')
+		return Option.some(couldNotLoad('history'))
 	}
 	return Option.flatMap(AsyncResult.value(metrics), history => {
 		if (AsyncResult.isFailure(metrics)) return Option.some('Couldn’t refresh history')

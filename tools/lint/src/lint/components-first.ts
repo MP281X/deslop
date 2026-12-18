@@ -81,7 +81,7 @@ export const componentsFirst = defineRule({
 				accepted: [
 					{
 						'apps/gateway/src/people/web.ts': `declare function Dialog(h: object, options: {readonly label: string; readonly text: string}): object
-export function ask(h: {readonly id: (name: string) => string}, note: string) { return [Dialog(h, {label: 'Remove?', text: note}), h.id('remove')] }`
+export function ask(h: {readonly id: (name: string) => string}, note: string) { return [Dialog(h, {label: 'Ask first', text: note}), h.id('remove')] }`
 					},
 					{
 						'apps/scope/src/traces/web.ts': `export function heading(h: {readonly id: (name: string) => string}, row: {readonly span: {readonly name: string}}) {

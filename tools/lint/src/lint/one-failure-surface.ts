@@ -17,6 +17,9 @@ const DECLARATIONS = `declare module '@deslop/components/components' {
 	export const ACTION_FAILED: string
 	export function failureAlert(options: {cause: string; dismiss: () => void; title: string}): object
 }
+declare module '@deslop/components/sections' {
+	export const STATE_SYMBOLS: {readonly failed: string}
+}
 declare module '@deslop/components/web/components' {
 	export function failureToast(h: object, alert: object): object
 }
@@ -168,6 +171,7 @@ export const oneFailureSurface = defineRule({
 					{
 						'apps/trips/src/workspace/web.ts': `import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
 import {failureToast} from '@deslop/components/web/components'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Empty, Notice} from '@deslop/components/web/feedback'
 
 export function failed(h: object, cause: string, dismiss: () => void) {
@@ -183,7 +187,7 @@ export function stale(h: object, text: string, retry: object) {
 }
 
 export function unread(h: object, cause: string) {
-	return Empty(h, {cause, symbol: 'airplane', title: 'Couldn’t load legs'})
+	return Empty(h, {cause, symbol: STATE_SYMBOLS.failed, title: 'Couldn’t read legs'})
 }`,
 						'feedback.d.ts': DECLARATIONS
 					},

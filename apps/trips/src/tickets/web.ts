@@ -53,6 +53,7 @@ function ticketView(h: WebHost, screen: TripsScreen, ticket: TripDocument) {
 					)
 					.children(Icon(h, 'ticket', 14), 'Download Wallet pass')
 			],
+			// oxlint-disable-next-line @deslop/lint/state-symbol -- A Wallet pass is a ticket to download, not an empty state: it draws the ticket's own symbol.
 			symbol: 'ticket',
 			title: ticket.label
 		})

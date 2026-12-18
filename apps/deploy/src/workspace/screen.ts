@@ -445,7 +445,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		notice: Option.isSome(snapshot)
 			? Option.getOrUndefined(
 					Option.orElse(listStatus, () => {
-						if (!exposuresPage && startsFailure) return Option.some('Couldn’t load app starts')
+						if (!exposuresPage && startsFailure) return Option.some(couldNotLoad('app starts'))
 						if (Option.isSome(age)) return Option.map(age, value => `Last read ${value}`)
 						if (exposuresPage && Option.isNone(id)) return Option.none()
 						return warning

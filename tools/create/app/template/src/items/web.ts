@@ -2,6 +2,7 @@ import {Array, Function, Option, Predicate} from 'effect'
 
 import {NOT_FOUND, noneOf} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import {Button, Field, Form, Input, Toolbar} from '@deslop/components/web/controls'
@@ -29,13 +30,17 @@ const NAME = {label: 'Item', width: 'minmax(0, 1fr)'} satisfies ColumnOptions
 // A detail with nothing to show says why in its place.
 // An item that is gone, or none to open, is a quiet state rather than a failure.
 function unavailable(h: WebHost, title: string) {
-	return {content: () => Empty(h, {symbol: 'doc.text', title}), read: READY, title: ''} satisfies PaneOptions<never>
+	return {
+		content: () => Empty(h, {symbol: title === NOT_FOUND ? STATE_SYMBOLS.missing : SECTIONS[0].symbol, title}),
+		read: READY,
+		title: ''
+	} satisfies PaneOptions<never>
 }
 
 // The items as rows, or the list's quiet empty state; without the screen the rows only read, as the MCP view draws them.
 export function itemsList(h: WebHost, list: ItemsScreen['list'], options: {readonly screen?: ItemsScreen} = {}) {
 	const screen = options.screen
-	if (Array.isReadonlyArrayEmpty(list)) return Empty(h, {symbol: 'doc.text', title: noneOf('items')})
+	if (Array.isReadonlyArrayEmpty(list)) return Empty(h, {symbol: SECTIONS[0].symbol, title: noneOf('items')})
 	return Table(h, {
 		columns: [NAME],
 		key: 'items',

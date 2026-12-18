@@ -4,6 +4,7 @@ import {appLayout} from '#lint/app-layout.ts'
 import {appStyles} from '#lint/app-styles.ts'
 import {choicesAreSchemas} from '#lint/choices-are-schemas.ts'
 import {componentsFirst} from '#lint/components-first.ts'
+import {confirmQuestion} from '#lint/confirm-question.ts'
 import {designScale} from '#lint/design-scale.ts'
 import {effectCallForm} from '#lint/effect-call-form.ts'
 import {effectOperators} from '#lint/effect-operators.ts'
@@ -40,6 +41,7 @@ import {noUnknownParameter} from '#lint/no-unknown-parameter.ts'
 import {noUnvalidatedJsonDecode} from '#lint/no-unvalidated-json-decode.ts'
 import {noWallClock} from '#lint/no-wall-clock.ts'
 import {oneFailureSurface} from '#lint/one-failure-surface.ts'
+import {oneRange} from '#lint/one-range.ts'
 import {optionEarlyReturn} from '#lint/option-early-return.ts'
 import {recoverNamedFailures} from '#lint/recover-named-failures.ts'
 import {retryPolicy} from '#lint/retry-policy.ts'
@@ -47,6 +49,8 @@ import {schemaClass} from '#lint/schema-class.ts'
 import {schemaTypePair} from '#lint/schema-type-pair.ts'
 import {serviceMethodSpan} from '#lint/service-method-span.ts'
 import {sortKeys} from '#lint/sort-keys.ts'
+import {stateSymbol} from '#lint/state-symbol.ts'
+import {stateWords} from '#lint/state-words.ts'
 import {tagChoice} from '#lint/tag-choice.ts'
 import {testAssertions} from '#lint/test-assertions.ts'
 import {testBoundaries} from '#lint/test-boundaries.ts'
@@ -67,6 +71,7 @@ export const RULES = {
 	'app-styles': appStyles,
 	'choices-are-schemas': choicesAreSchemas,
 	'components-first': componentsFirst,
+	'confirm-question': confirmQuestion,
 	'design-scale': designScale,
 	'effect-call-form': effectCallForm,
 	'effect-operators': effectOperators,
@@ -103,6 +108,7 @@ export const RULES = {
 	'no-unvalidated-json-decode': noUnvalidatedJsonDecode,
 	'no-wall-clock': noWallClock,
 	'one-failure-surface': oneFailureSurface,
+	'one-range': oneRange,
 	'option-early-return': optionEarlyReturn,
 	'recover-named-failures': recoverNamedFailures,
 	'retry-policy': retryPolicy,
@@ -110,6 +116,8 @@ export const RULES = {
 	'schema-type-pair': schemaTypePair,
 	'service-method-span': serviceMethodSpan,
 	'sort-keys': sortKeys,
+	'state-symbol': stateSymbol,
+	'state-words': stateWords,
 	'tag-choice': tagChoice,
 	'test-assertions': testAssertions,
 	'test-boundaries': testBoundaries,
