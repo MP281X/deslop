@@ -103,22 +103,20 @@ export const ReferrerSite = Schema.Literals([
 	'another site'
 ])
 
-// What a visit says of itself while it lasts, and nothing more: where it came from, a phone or a computer, seconds read per section, and whether it opened or printed the CV. Held in memory for the visit only.
+// What a visit says of itself while it lasts, and nothing more: where it came from, a phone or a computer, seconds read per section, and whether it printed. Held in memory for the visit only.
 export class VisitReport extends Schema.Class<VisitReport, {readonly brand: unique symbol}>('portfolio/VisitReport')({
 	device: Schema.Literals(['phone', 'computer']),
-	opened: Schema.Boolean,
 	printed: Schema.Boolean,
 	referrer: Schema.OptionFromOptionalKey(ReferrerSite),
 	sections: Schema.Record(SectionName, Schema.Finite.check(Schema.isBetween({maximum: 86_400, minimum: 0})))
 }) {
-	// Tabs of one visit add up: the longest read of each section, and whichever opened or printed the CV.
+	// Tabs of one visit add up: the longest read of each section, and whichever printed.
 	static merge(previous: Option.Option<VisitReport>, next: VisitReport) {
 		return Option.match(previous, {
 			onNone: () => next,
 			onSome: before =>
 				VisitReport.make({
 					device: next.device,
-					opened: before.opened || next.opened,
 					printed: before.printed || next.printed,
 					referrer: Option.orElse(before.referrer, () => next.referrer),
 					sections: Record.union(before.sections, next.sections, Number.max)

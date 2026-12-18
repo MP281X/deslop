@@ -21,6 +21,9 @@ it('calls three starts within ten minutes a crash loop, and steady once thirty m
 	assert.deepStrictEqual(crashLoop(minutesAgo(2, 3, 5, 8), NOW), Option.some({restarts: 4, steady: false}))
 	assert.deepStrictEqual(crashLoop(minutesAgo(29, 31, 33), NOW), Option.some({restarts: 3, steady: false}))
 	assert.deepStrictEqual(crashLoop(minutesAgo(30, 31, 33), NOW), Option.some({restarts: 3, steady: true}))
+	// A lone start after the loop went quiet for thirty minutes is not a loop; starts closer together carry it on.
+	assert.deepStrictEqual(crashLoop(minutesAgo(5, 40, 42, 44), NOW), Option.some({restarts: 3, steady: true}))
+	assert.deepStrictEqual(crashLoop(minutesAgo(5, 25, 40, 42, 44), NOW), Option.some({restarts: 3, steady: false}))
 })
 
 it('times RAM from the first reading above 90 % and ends the run at or below it', () => {
@@ -101,7 +104,7 @@ it('words a crash loop as time-sensitive with Open in Scope and Mute, and its al
 		Array.map(machine, notice => [notice.id, notice.level, notice.title, notice.body]),
 		[
 			['machine:ram', 'active', 'RAM above 90\u00a0%', '93\u00a0% of 16.0\u00a0GB in use for 10\u00a0min.'],
-			['machine:disk', 'active', 'Disk full in about 9\u00a0h', '92\u00a0% used · grew 18.0\u00a0GB today']
+			['machine:disk', 'active', 'Disk filling up', 'Full in about 9\u00a0h · 92\u00a0% used · grew 18.0\u00a0GB today']
 		]
 	)
 })

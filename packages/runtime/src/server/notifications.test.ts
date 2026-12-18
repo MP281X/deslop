@@ -22,7 +22,16 @@ import {TestClock} from 'effect/testing'
 
 import {Apns} from './apns.ts'
 import {notificationMigrations} from './notification-migrations.ts'
-import {Notice, NoticeId, Receipt, Registered, collapseOf, noticePayload, notificationStore} from './notifications.ts'
+import {
+	Notice,
+	NoticeId,
+	Receipt,
+	Registered,
+	Step,
+	collapseOf,
+	noticePayload,
+	notificationStore
+} from './notifications.ts'
 import {layerMemoryStore} from './store.ts'
 
 import {ApnsToken, apnsAnswer} from '#shared/apns.ts'
@@ -68,7 +77,13 @@ function stepsOf(device: Registered, notices: readonly Notice[], at = NOW, role:
 }
 
 function sentReceipt(notice: Notice, at = NOW) {
-	return Receipt.make({at: DateTime.toEpochMillis(at), id: notice.id, open: true, print: Notice.print(notice)})
+	return Receipt.make({
+		at: DateTime.toEpochMillis(at),
+		id: notice.id,
+		level: notice.level,
+		open: true,
+		print: Notice.print(notice)
+	})
 }
 
 it('opens an incident once, replaces it only when its title or level changes, and lets its count run on silently', () => {
@@ -76,6 +91,38 @@ it('opens an incident once, replaces it only when its title or level changes, an
 	const sent = phone([sentReceipt(FAILING)])
 	assert.deepStrictEqual(stepsOf(sent, [Notice.make(Struct.assign(FAILING, {body: '7 of 10 runs failed'}))]), [])
 	assert.deepStrictEqual(stepsOf(sent, [Notice.make(Struct.assign(FAILING, {level: 'time-sensitive' as const}))]), [
+		{id: FAILING.id, open: true, tag: 'Send'}
+	])
+})
+
+it('replaces an open alert quietly unless the update raises its level', () => {
+	const sent = phone([sentReceipt(FAILING)])
+	function levelsOf(notice: Notice) {
+		return Array.map(Registered.plan(sent, [notice], 'member', NOW, OPTIONS).steps, step =>
+			Step.match(step, {Send: send => send.notice.level, Withdraw: Function.constant('withdrawn')})
+		)
+	}
+	assert.deepStrictEqual(levelsOf(Notice.make(Struct.assign(FAILING, {title: 'rpc syncBoard is failing again'}))), [
+		'passive'
+	])
+	assert.deepStrictEqual(levelsOf(Notice.make(Struct.assign(FAILING, {level: 'time-sensitive' as const}))), [
+		'time-sensitive'
+	])
+})
+
+it('sends a recovery even while the incident is muted, and holds a reopening for the cooldown after it', () => {
+	const muted = {cooldown: '30 minutes', muted: (id: NoticeId) => id === FAILING.id} as const
+	const recovered = Registered.plan(
+		phone([sentReceipt(FAILING)]),
+		[RECOVERED],
+		'member',
+		DateTime.add(NOW, {minutes: 40}),
+		muted
+	)
+	assert.deepStrictEqual(Array.map(recovered.steps, Struct.get('_tag')), ['Send'])
+	const closed = phone(Array.map(recovered.steps, Struct.get('receipt')))
+	assert.deepStrictEqual(stepsOf(closed, [FAILING], DateTime.add(NOW, {minutes: 60})), [])
+	assert.deepStrictEqual(stepsOf(closed, [FAILING], DateTime.add(NOW, {minutes: 70})), [
 		{id: FAILING.id, open: true, tag: 'Send'}
 	])
 })

@@ -39,7 +39,7 @@ function fromOf(visit: Visit) {
 	)
 }
 
-// Only what each visit said of itself: the site's name, a phone or a computer, what it read and whether it opened or printed the CV. More than three in an hour fold into one passive digest, which stays once the hour is over.
+// Only what each visit said of itself: the site's name, a phone or a computer, what it read and whether it printed. More than three in an hour fold into one passive digest, which stays once the hour is over.
 export function portfolioNotices(
 	told: {readonly hours: readonly HourTally[]; readonly visits: readonly Visit[]},
 	now: DateTime.Utc,
@@ -69,7 +69,7 @@ export function portfolioNotices(
 							title: `Someone${fromOf(visit)} is reading your CV`
 						})
 					},
-					// Once the visitor left, a summary replaces the live notice: active only when they printed or opened the printable CV.
+					// Once the visitor left, a summary replaces the live notice: active only when they printed.
 					onSome: endedAt => {
 						const reading = Option.flatMap(visit.report, report =>
 							pipe(
@@ -82,20 +82,18 @@ export function portfolioNotices(
 								Option.liftPredicate(String.isNonEmpty)
 							)
 						)
-						const opened = Option.exists(visit.report, Struct.get('opened'))
 						const printed = Option.exists(visit.report, Struct.get('printed'))
-						const outcome = opened ? ['opened the printable CV'] : []
 						return Notice.make({
 							audience: 'admin',
 							body: Array.join(
 								[
 									...Option.toArray(Option.map(reading, read => `Read ${read}`)),
-									...(printed ? ['printed the CV'] : outcome)
+									...(printed ? ['printed the CV'] : [])
 								],
 								' · '
 							),
 							id: NoticeId.make(`visit:${visit.id}`),
-							level: printed || opened ? 'active' : 'passive',
+							level: printed ? 'active' : 'passive',
 							replaces: true,
 							thread: 'visits',
 							title: `Visitor${fromOf(visit)} left after ${stayOf(DateTime.distance(visit.joinedAt, endedAt))}`

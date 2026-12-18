@@ -1,4 +1,4 @@
-import {Array, Clock, DateTime, Duration, Effect, Function, Option, Schema, Stream, String} from 'effect'
+import {Array, Clock, DateTime, Duration, Effect, Function, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -21,6 +21,8 @@ export class RouteIncident extends Schema.Class<RouteIncident, {readonly brand: 
 	hourMinutes: Schema.Int,
 	lastFailure: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
 	name: Schema.String,
+	// The last failure before the last ten minutes: an incident goes on only while failures follow each other within ten minutes.
+	priorFailure: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
 	recentFailures: Schema.Int,
 	recentRuns: Schema.Int,
 	runtime: Runtime,
@@ -67,6 +69,7 @@ export const routeIncidents = Effect.gen(function* () {
 				sum(failed) AS failures,
 				count(DISTINCT CASE WHEN failed THEN CAST(start / 60000 AS INTEGER) END) AS hourMinutes, CAST(max(CASE WHEN failed THEN start END) AS INTEGER) AS lastFailure,
 				CAST(min(CASE WHEN failed AND start >= ${recent} THEN start END) AS INTEGER) AS firstFailure,
+				CAST(max(CASE WHEN failed AND start < ${recent} THEN start END) AS INTEGER) AS priorFailure,
 				coalesce(slowness.slow, 0) AS slow, coalesce(slowness.slowRuns, 0) AS slowRuns,
 				coalesce(slowness.slowWindowRuns, 0) AS slowWindowRuns,
 				newest.trace, newest.span, newest.failingSpan, newest.error
@@ -95,10 +98,14 @@ function failureNotice(route: RouteIncident, now: DateTime.Utc) {
 		route.lastFailure,
 		DateTime.isGreaterThanOrEqualTo(DateTime.subtractDuration(now, RULES.quiet))
 	)
+	// A failure after ten quiet minutes starts afresh and must meet the rule on its own.
+	const continuing = Option.exists(Option.all({first: route.firstFailure, prior: route.priorFailure}), found =>
+		pipe(found.prior, DateTime.distance(found.first), Duration.isLessThan(RULES.quiet))
+	)
 	const id = NoticeId.make(`failing:${routeOf(route)}`)
 	if (
 		(route.recentFailures >= RULES.failures && route.failingMinutes >= RULES.minutes) ||
-		(recentlyFailed && route.failures >= RULES.failures && route.hourMinutes >= RULES.minutes)
+		(recentlyFailed && continuing && route.failures >= RULES.failures && route.hourMinutes >= RULES.minutes)
 	) {
 		const cause = Option.match(Option.all({error: route.error, span: route.failingSpan}), {
 			onNone: Function.constant(''),

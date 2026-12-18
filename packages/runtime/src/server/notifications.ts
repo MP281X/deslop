@@ -54,6 +54,9 @@ import {
 } from '#shared/notifications.ts'
 import type {NoticeAction} from '#shared/notifications.ts'
 
+// How far each level interrupts, so an update that does not raise it arrives quietly.
+const INTERRUPTS = {active: 1, passive: 0, 'time-sensitive': 2} as const satisfies Record<NoticeLevel, number>
+
 // A muted incident stays on the phone but sends nothing more for this long.
 export const MUTE = Duration.hours(1)
 // A closed receipt still holds back reopening the same incident; nothing waits longer than a day.
@@ -133,10 +136,11 @@ export function noticePriority(notice: Notice) {
 	return notice.level === 'passive' ? (5 as const) : (10 as const)
 }
 
-// What one phone was last sent for an incident: when it opened, whether it is still shown, and what it said.
+// What one phone was last sent for an incident: when it opened or last closed, whether it is still shown, what it said and how loudly.
 export class Receipt extends Schema.Class<Receipt, {readonly brand: unique symbol}>('runtime/Receipt')({
 	at: Schema.Finite,
 	id: NoticeId,
+	level: NoticeLevel,
 	open: Schema.Boolean,
 	print: Schema.String
 }) {}
@@ -182,7 +186,8 @@ export class Registered extends Schema.Class<Registered, {readonly brand: unique
 			steps: pipe(
 				reaching,
 				Array.flatMap(notice => {
-					if (options.muted(notice.id)) return Array.empty<Step>()
+					// A mute silences the incident, never its recovery.
+					if (!notice.replaces && options.muted(notice.id)) return Array.empty<Step>()
 					const print = Notice.print(notice)
 					const previous = Option.fromUndefinedOr(index.receipts[notice.id])
 					const open = Option.filter(previous, Struct.get('open'))
@@ -190,17 +195,31 @@ export class Registered extends Schema.Class<Registered, {readonly brand: unique
 						return Option.exists(previous, receipt => receipt.print === print)
 							? Array.empty<Step>()
 							: Array.of<Step>(
-									Step.cases.Send.make({notice, receipt: Receipt.make({at: millis, id: notice.id, open: false, print})})
+									Step.cases.Send.make({
+										notice,
+										receipt: Receipt.make({at: millis, id: notice.id, level: notice.level, open: false, print})
+									})
 								)
 					}
 					if (notice.replaces || Option.isSome(open)) {
 						return pipe(
 							open,
 							Option.filter(receipt => receipt.print !== print),
+							// An update that does not raise the level replaces the alert quietly; a recovery closes it, and any reopening waits from then.
 							Option.map(receipt =>
 								Step.cases.Send.make({
-									notice,
-									receipt: Receipt.make(Struct.assign(receipt, {open: !notice.replaces, print}))
+									notice:
+										INTERRUPTS[notice.level] > INTERRUPTS[receipt.level]
+											? notice
+											: Notice.make(Struct.assign(notice, {level: 'passive' as const})),
+									receipt: Receipt.make(
+										Struct.assign(receipt, {
+											at: notice.replaces ? millis : receipt.at,
+											level: notice.level,
+											open: !notice.replaces,
+											print
+										})
+									)
 								})
 							),
 							Option.toArray
@@ -209,7 +228,10 @@ export class Registered extends Schema.Class<Registered, {readonly brand: unique
 					const wait = Duration.toMillis(Option.getOrElse(notice.reopen, () => cooldown))
 					if (Option.exists(previous, receipt => millis - receipt.at < wait)) return Array.empty<Step>()
 					return Array.of<Step>(
-						Step.cases.Send.make({notice, receipt: Receipt.make({at: millis, id: notice.id, open: true, print})})
+						Step.cases.Send.make({
+							notice,
+							receipt: Receipt.make({at: millis, id: notice.id, level: notice.level, open: true, print})
+						})
 					)
 				}),
 				Array.appendAll(
@@ -217,7 +239,7 @@ export class Registered extends Schema.Class<Registered, {readonly brand: unique
 						kept,
 						Array.filter(receipt => receipt.open && !HashSet.has(index.current, receipt.id)),
 						Array.map(receipt =>
-							Step.cases.Withdraw.make({receipt: Receipt.make(Struct.assign(receipt, {open: false}))})
+							Step.cases.Withdraw.make({receipt: Receipt.make(Struct.assign(receipt, {at: millis, open: false}))})
 						)
 					)
 				)

@@ -85,14 +85,19 @@ export function gatewayNotices(state: {
 				return Notice.make({
 					audience: {owner: row.owner},
 					body: Array.join(
-						[usual > 0 ? `${Math.floor(row.recent / usual)}× your usual` : 'Above your usual', ...what],
+						[
+							`${row.estimated ? '~' : ''}${figureText(usdFigure(row.recent))} in the last hour`,
+							usual > 0 ? `${Math.floor(row.recent / usual)}× your usual` : 'above your usual',
+							...what
+						],
 						' · '
 					),
 					id: NoticeId.make('spend'),
 					path: Option.some('/?section=usage'),
 					reopen: Option.some(Duration.hours(3)),
 					thread: 'spend',
-					title: `AI spend ${row.estimated ? '~' : ''}${figureText(usdFigure(row.recent))} in the last hour`
+					// The running amount stays in the body, so the hour's calls never sound it again.
+					title: 'Unusual AI spend'
 				})
 			})
 		),

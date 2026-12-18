@@ -400,7 +400,7 @@ const noticesNow = pipe(
 
 it.layer(layer)(test =>
 	test.effect(
-		'opens a failing route on three failures across two minutes, a slow one on three slow minutes, and recovers it after ten quiet minutes',
+		'opens a failing route on three failures across two minutes, a slow one on three slow minutes, recovers it after ten quiet minutes and lets a later lone minute start afresh',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			const failing = 'failing:@deslop/stash-server:unknown:Read'
@@ -429,6 +429,10 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(yield* noticesNow, [[failing, 'active', 'Read is failing', false]])
 			yield* TestClock.adjust('8 minutes')
 			assert.deepStrictEqual(yield* noticesNow, [[failing, 'passive', 'Read recovered', true]])
+			// Failures in one minute after the quiet ten minutes start afresh, and one minute is not yet a failing route.
+			yield* ingestion.ingestTraces(yield* slowFailures(14, 50), 'identified')
+			yield* TestClock.adjust('1 minute')
+			assert.deepStrictEqual(yield* noticesNow, [])
 		})
 	)
 )

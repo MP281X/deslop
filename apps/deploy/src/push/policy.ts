@@ -35,27 +35,29 @@ function restartsAt(sorted: readonly DateTime.Utc[], index: number) {
 	return pipe(sorted, Array.take(Number.increment(index)), Array.filter(DateTime.isGreaterThan(since)), Array.length)
 }
 
-// The newest crash loop in an app's starts of the last hour, and whether it has been steady since.
+// The newest crash loop in an app's starts of the last hour, and whether it has been steady since: starts less than thirty minutes apart carry the loop on, and once a gap of thirty minutes passed, a lone later start is not a loop.
 export function crashLoop(starts: readonly DateTime.Utc[], now: DateTime.Utc) {
 	const sorted = Array.sort(starts, DateTime.Order)
 	return pipe(
 		sorted,
-		Array.filterMap((_, index) =>
+		Array.findLastIndex((_, index) => restartsAt(sorted, index) >= LOOP.starts),
+		Option.flatMap(index =>
 			pipe(
-				restartsAt(sorted, index),
-				Option.liftPredicate(count => count >= LOOP.starts),
-				Result.fromOption(Function.constVoid)
-			)
-		),
-		Array.last,
-		Option.map(restarts => ({
-			restarts,
-			steady: pipe(
 				sorted,
-				Array.last,
-				Option.exists(last => pipe(last, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(LOOP.steady)))
+				Array.get(index),
+				Option.map(loopEnd => ({
+					restarts: restartsAt(sorted, index),
+					steady: pipe(
+						Array.drop(sorted, Number.increment(index)),
+						Array.reduce(loopEnd, (last, at) =>
+							pipe(last, DateTime.distance(at), Duration.isLessThan(LOOP.steady)) ? at : last
+						),
+						DateTime.distance(now),
+						Duration.isGreaterThanOrEqualTo(LOOP.steady)
+					)
+				}))
 			)
-		}))
+		)
 	)
 }
 
@@ -188,7 +190,8 @@ export function deployNotices(state: {
 				onSome: reason => ` · last exit: ${reason}`
 			})
 			return Notice.make({
-				actions: Option.some('crash'),
+				// Open in Scope only where Scope knows the app.
+				actions: Option.some(Option.isSome(crash.source) ? 'crash' : 'mute'),
 				audience: 'members',
 				body: String.trim(`Restarted ${timesOf(crash.restarts)} in ${spanOf(LOOP.window)}${exit}. ${machine}`),
 				id,
@@ -217,12 +220,13 @@ export function deployNotices(state: {
 			Option.map(state.disk, disk =>
 				Notice.make({
 					audience: 'members',
-					body: `${percentOf(disk.share)} used · grew ${gigabytes(disk.grew)} today`,
+					body: `Full in about ${windowOf(Duration.max(disk.left, Duration.hours(1)))} · ${percentOf(disk.share)} used · grew ${gigabytes(disk.grew)} today`,
 					id: NoticeId.make('machine:disk'),
 					path: Option.some('/?page=machine'),
 					reopen: Option.some(Duration.days(1)),
 					thread: 'machine',
-					title: `Disk full in about ${windowOf(Duration.max(disk.left, Duration.hours(1)))}`
+					// The hours left count down in the body, which never sounds again.
+					title: 'Disk filling up'
 				})
 			)
 		)

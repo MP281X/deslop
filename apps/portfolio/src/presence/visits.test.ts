@@ -18,7 +18,6 @@ function at(seconds: number) {
 
 const read = VisitReport.make({
 	device: 'phone',
-	opened: false,
 	printed: false,
 	referrer: Option.some('LinkedIn'),
 	sections: {contact: 0, education: 0, experience: 200, profile: 40, projects: 10, skills: 0}

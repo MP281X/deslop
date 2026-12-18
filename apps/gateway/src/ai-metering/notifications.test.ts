@@ -66,7 +66,7 @@ it('words a spike with its multiple, its biggest provider and app, and ~ while e
 	})
 	assert.deepStrictEqual(
 		Array.map(notices, notice => [notice.title, notice.body, notice.audience]),
-		[['AI spend ~$5.20 in the last hour', '3× your usual · mostly Anthropic · called by Stash', {owner}]]
+		[['Unusual AI spend', '~$5.20 in the last hour · 3× your usual · mostly Anthropic · called by Stash', {owner}]]
 	)
 	assert.deepStrictEqual(Option.map(notices[0]?.reopen ?? Option.none(), Duration.toHours), Option.some(3))
 })

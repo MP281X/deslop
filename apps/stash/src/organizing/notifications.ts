@@ -1,4 +1,4 @@
-import {Array, Effect, Function, Layer, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, Clock, Duration, Effect, Function, Layer, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -21,9 +21,10 @@ const SOURCE_WORDS = {Note: 'a note', TikTok: 'TikTok', Website: 'the web', X: '
 	string
 >
 
-// Each failed note whose automatic retries ran out, as its own notification with Retry; they stack as failed saves. A permanent failure never had any, so it is never exhausted, even unscheduled at zero retries.
+// Each note shared in the last day whose automatic retries ran out, as its own notification with Retry; they stack as failed saves, and older failures stay in the app. A permanent failure never had any, so it is never exhausted, even unscheduled at zero retries.
 export const exhaustedNotes = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
+	const since = (yield* Clock.currentTimeMillis) - Duration.toMillis(Duration.days(1))
 	return pipe(
 		yield* SqlSchema.findAll({
 			Request: Schema.Void,
@@ -36,7 +37,7 @@ export const exhaustedNotes = Effect.gen(function* () {
 				title: Schema.String
 			}),
 			execute: () =>
-				sql`SELECT id, requester, failure, retries, source, title FROM notes WHERE status = 'failed' AND retryAt IS NULL`
+				sql`SELECT id, requester, failure, retries, source, title FROM notes WHERE status = 'failed' AND retryAt IS NULL AND createdAt >= ${since}`
 		})(),
 		Array.filter(note => RetryPlan.isAnyOf(['Exhausted'])(retryPlan(note.failure, note.retries))),
 		Array.map(note =>

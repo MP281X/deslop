@@ -29,7 +29,7 @@ import {PortfolioRoute} from '#app'
 import {CvScreen} from '#cv/screen.ts'
 import {type ReferrerSite, VisitReport} from '#presence/contract.ts'
 import {roomPosition} from '#presence/shared.ts'
-import {ProfileScreen, SectionName} from '#profile/shared.ts'
+import {SectionName} from '#profile/shared.ts'
 
 // Sites a visitor may arrive from, by a piece of their host. Only the site's name leaves the browser, never the address.
 const REFERRER_SITES = [
@@ -141,19 +141,19 @@ const resizes = Stream.fromEventListener(window, 'resize').pipe(
 	Stream.map(readViewport)
 )
 
-// The visit's own readings, every fifteen seconds: seconds each section was at least half in view while the page showed, whether the printable CV was opened or the page printed, and a phone or a computer.
+// The visit's own readings, every fifteen seconds and as soon as the page prints: seconds each section was at least half in view while the page showed, whether it printed, and a phone or a computer.
 const visitReports = Stream.suspend(() => {
 	const seconds = {contact: 0, education: 0, experience: 0, profile: 0, projects: 0, skills: 0} satisfies Record<
 		SectionName,
 		number
 	>
 	const showing = MutableRef.make(HashSet.empty<SectionName>())
-	const flags = MutableRef.make({opened: false, printed: false})
+	const printed = MutableRef.make(false)
 	const observer = new IntersectionObserver(
 		entries => {
 			for (const entry of entries) {
 				for (const name of Option.toArray(
-					Schema.decodeUnknownOption(SectionName)(entry.target.getAttribute('aria-label'))
+					Schema.decodeUnknownOption(SectionName)(entry.target.getAttribute('data-section'))
 				)) {
 					MutableRef.update(showing, entry.isIntersecting ? HashSet.add(name) : HashSet.remove(name))
 				}
@@ -161,7 +161,7 @@ const visitReports = Stream.suspend(() => {
 		},
 		{threshold: 0.5}
 	)
-	for (const section of document.querySelectorAll('section[aria-label]')) observer.observe(section)
+	for (const section of document.querySelectorAll('[data-section]')) observer.observe(section)
 	const device: VisitReport['device'] =
 		matchMedia('(pointer: coarse)').matches && innerWidth < 900 ? 'phone' : 'computer'
 	const referrer = pipe(
@@ -179,18 +179,9 @@ const visitReports = Stream.suspend(() => {
 	return Stream.mergeAll(
 		[
 			Stream.tick('15 seconds'),
-			Stream.fromEventListener<MouseEvent>(document, 'click').pipe(
-				Stream.filter(
-					event =>
-						event.target instanceof Element &&
-						Predicate.isNotNull(event.target.closest(`a[href="${ProfileScreen.cvPath}"]`))
-				),
-				Stream.tap(() => Effect.sync(() => MutableRef.update(flags, Struct.assign({opened: true})))),
-				Stream.drain
-			),
 			Stream.fromEventListener(window, 'beforeprint').pipe(
-				Stream.tap(() => Effect.sync(() => MutableRef.update(flags, Struct.assign({printed: true})))),
-				Stream.drain
+				Stream.tap(() => Effect.sync(() => MutableRef.set(printed, true))),
+				Stream.map(Function.constVoid)
 			),
 			Stream.tick('1 second').pipe(
 				Stream.filter(() => !document.hidden),
@@ -204,7 +195,7 @@ const visitReports = Stream.suspend(() => {
 		],
 		{concurrency: 'unbounded'}
 	).pipe(
-		Stream.map(() => VisitReport.make({...MutableRef.get(flags), device, referrer, sections: {...seconds}})),
+		Stream.map(() => VisitReport.make({device, printed: MutableRef.get(printed), referrer, sections: {...seconds}})),
 		Stream.ensuring(Effect.sync(() => observer.disconnect()))
 	)
 })
