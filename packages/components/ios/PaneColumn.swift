@@ -295,6 +295,7 @@ private final class TitleHold: ObservableObject {
     pinning = Task { @MainActor [weak self] in
       var sized = false
       var pulled = false
+      var pulling = 0
       for _ in 0..<60 {
         try? await Task.sleep(for: .milliseconds(16))
         guard !Task.isCancelled, let self, self.shown else { return }
@@ -319,6 +320,12 @@ private final class TitleHold: ObservableObject {
         }
         let top = -list.adjustedContentInset.top
         if pulled, list.contentOffset.y < top - 1 {
+          // The bar grows into its large title while the pull lasts: hold it
+          // until the title is in, or a moment at most, then back to the top.
+          if let bar = Self.bar(of: list), bar.frame.height < Self.collapsedBar, pulling < 12 {
+            pulling += 1
+            continue
+          }
           list.setContentOffset(CGPoint(x: list.contentOffset.x, y: top), animated: false)
         } else if list.contentOffset.y > top + 1, list.contentOffset.y < top + 120 {
           list.setContentOffset(CGPoint(x: list.contentOffset.x, y: top), animated: false)
