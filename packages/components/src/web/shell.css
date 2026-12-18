@@ -63,8 +63,9 @@
 	flex: none;
 }
 
+/* Its weight is large enough that the title's share of the overflow rounds to nothing, so a title that fits is never cut by a fraction of a pixel. */
 .ui-head > .ui-subtitle {
-	flex: 0 1000 auto;
+	flex: 0 100000 auto;
 	min-width: 0;
 	overflow: hidden;
 	color: var(--faint);
@@ -316,6 +317,8 @@
 }
 
 .ui-bar-end {
+	/* Its track is named, so the command bar leaving the grid as it opens never pulls the account into the middle. */
+	grid-column: 3;
 	justify-content: flex-end;
 }
 

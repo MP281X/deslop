@@ -459,13 +459,14 @@ export function appLine(app: ReturnType<typeof listItem>, figures: Option.Option
 	)
 }
 
-// A row's line with its state word first when it needs a look, as `Restarting · 3 restarts in 1 h`; else how long it has run.
+// A row's line with what needs a look first: its state word, as `Failed · exit 1`, or its restarts while it runs, as `2 restarts in 1 h · up 46 min`; else how long it has run.
 export function stateLine(app: ReturnType<typeof listItem>) {
+	const lead =
+		app.status.tone === 'healthy'
+			? Option.filter(Option.fromUndefinedOr(restartsLine(app.restarts)), () => app.restarts > 1)
+			: Option.liftPredicate(app.trailing, () => app.trailing !== '—')
 	return pipe(
-		[
-			Option.liftPredicate(app.trailing, () => app.status.tone !== 'healthy' && app.trailing !== '—'),
-			appLine(app, Option.none())
-		],
+		[lead, Option.filter(appLine(app, Option.none()), line => !Option.contains(lead, line))],
 		Array.getSomes,
 		Array.join(' · '),
 		Option.liftPredicate(String.isNonEmpty)
