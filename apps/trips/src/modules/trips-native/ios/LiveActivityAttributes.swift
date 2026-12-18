@@ -65,6 +65,8 @@ struct JourneyProps: Decodable {
 
     let updatedAt: Date?
     let freshUntil: Date?
+    // Minutes the leg underway or next leaves after its booked time, as the server last heard.
+    let delay: Double?
     let held: Int?
     let done: Done
     let legs: [Leg]

@@ -41,9 +41,11 @@ import {
 	Flight,
 	FlightsError,
 	ImportError,
+	type ImportId,
 	ImportReceipt,
 	Place,
-	PlaceCode
+	PlaceCode,
+	UndoneShare
 } from './contract.ts'
 import {makeDocuments} from './documents.ts'
 import {Extractor} from './extractor.ts'
@@ -189,6 +191,10 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		})
 
 		const documents = yield* makeDocuments
+		// A flight goes with its links to booking files; the caller prunes files nothing links any more.
+		function forget(id: FlightId) {
+			return Effect.andThen(documents.forget(id), flights.delete(id))
+		}
 
 		const board = sql.withTransaction(
 			Effect.gen(function* () {
@@ -216,10 +222,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			const removed = Array.filter(current, flight => !Record.has(kept, flight.id))
 			const writes = Array.filter(merged.flights, flight => !Equal.equals(stored[flight.id], flight))
 
-			yield* Effect.forEach(removed, flight => Effect.andThen(documents.forget(flight.id), flights.delete(flight.id)), {
-				concurrency: 1,
-				discard: true
-			})
+			yield* Effect.forEach(removed, flight => forget(flight.id), {concurrency: 1, discard: true})
 			if (Array.isReadonlyArrayNonEmpty(removed)) yield* documents.prune
 			yield* Effect.forEach(
 				writes,
@@ -309,8 +312,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				return yield* pipe(
 					Effect.gen(function* () {
 						if (Option.isNone(yield* find(id))) return false
-						yield* documents.forget(id)
-						yield* flights.delete(id)
+						yield* forget(id)
 						yield* documents.prune
 						yield* publish
 						return true
@@ -353,7 +355,27 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				yield* Effect.annotateCurrentSpan({channel: 'share', userId})
 				const prepareTicket = prepareBooking(userId, source)
 				return yield* withOutcome(
-					receipts(identity, userId, prepareTicket, ticket => merge(ticket.flights, ticket.attachment))
+					receipts.once(identity, userId, prepareTicket, ticket => merge(ticket.flights, ticket.attachment))
+				)
+			}),
+			// Takes a share back by its id: a reading underway stops, and the flights it added go with their files; flights it changed keep the change.
+			undo: Effect.fn('Flights.undo')(function* (userId: UserId, id: ImportId) {
+				yield* Effect.annotateCurrentSpan({importId: id, userId})
+				return yield* receipts.undo(
+					id,
+					userId,
+					Option.match({
+						onNone: () => Effect.succeed(UndoneShare.make({kept: 0, removed: 0})),
+						onSome: Effect.fnUntraced(function* (receipt: ImportReceipt) {
+							const present = yield* findMany(receipt.inserted.ids)
+							yield* pipe(present, Array.map(Struct.get('id')), Effect.forEach(forget, {concurrency: 1, discard: true}))
+							if (Array.isReadonlyArrayNonEmpty(present)) {
+								yield* documents.prune
+								yield* publish
+							}
+							return UndoneShare.make({kept: receipt.updated.count + receipt.removed.count, removed: present.length})
+						})
+					})
 				)
 			}),
 			watch: Stream.map(watch, snapshot => Board.make(snapshot))

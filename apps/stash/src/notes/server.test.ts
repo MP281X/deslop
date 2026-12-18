@@ -446,3 +446,21 @@ it.layer(notesLayer)(test =>
 		})
 	)
 )
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'undo removes the note a share made, refuses its upload still on the way and leaves an earlier note it repeated',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'Kept words'}))
+			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'Undone words'}))
+			yield* notes.undo(SECOND)
+			yield* notes.capture(USER, Capture.make({id: fresh(1), text: 'Kept words'}))
+			yield* notes.undo(fresh(1))
+			yield* notes.undo(THIRD)
+			const late = yield* Effect.flip(notes.capture(USER, Capture.make({id: THIRD, text: 'Late words'})))
+			assert.deepStrictEqual(Option.getOrUndefined(late.reason), 'Removed')
+			assert.deepStrictEqual(yield* found(''), [FIRST])
+		})
+	)
+)

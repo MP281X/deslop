@@ -167,6 +167,36 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			)
 		}
 
+		// Removes a saved note and its files, retiring its id so queued resends do not bring it back.
+		const remove = Effect.fnUntraced(function* (id: NoteId) {
+			const outcome = yield* runs.exclusive(
+				Effect.uninterruptible(
+					pipe(
+						Effect.gen(function* () {
+							const current = Option.getOrUndefined(yield* writes.findNote(id))
+							if (Predicate.isUndefined(current)) {
+								return Option.none()
+							}
+							const first = yield* writes.pictures.picture({noteId: id, position: 0})
+							yield* writes.pictures.refreshPeers(id, Option.flatMap(first, Struct.get('fingerprint')))
+							yield* writes.storeChange(current, NoteChange.cases.remove.make({into: Option.none()}))
+							return Option.some({
+								cancel: yield* runs.cancel(id, {removed: true}),
+								folder: Option.map(first, Struct.get('folder')),
+								removed: current
+							})
+						}),
+						sql.withTransaction,
+						asNotesError
+					)
+				)
+			)
+			if (Option.isNone(outcome)) return false
+			yield* Effect.forEach(Option.toArray(outcome.value.cancel), Fiber.await, {concurrency: 1, discard: true})
+			yield* publication(id, forgetFiles(outcome.value.removed, outcome.value.folder))
+			return true
+		}, withReactivity)
+
 		return {
 			capture: Effect.fn('Notes.capture')(function* (userId: UserId, input: Capture) {
 				const receivedAt = yield* DateTime.now
@@ -257,35 +287,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					{concurrency: 1, discard: true}
 				)
 			}, withReactivity),
-			// Removes a saved note and its files, retiring its id so queued resends do not bring it back.
-			remove: Effect.fn('Notes.remove')(function* (id: NoteId) {
-				const outcome = yield* runs.exclusive(
-					Effect.uninterruptible(
-						pipe(
-							Effect.gen(function* () {
-								const current = Option.getOrUndefined(yield* writes.findNote(id))
-								if (Predicate.isUndefined(current)) {
-									return Option.none()
-								}
-								const first = yield* writes.pictures.picture({noteId: id, position: 0})
-								yield* writes.pictures.refreshPeers(id, Option.flatMap(first, Struct.get('fingerprint')))
-								yield* writes.storeChange(current, NoteChange.cases.remove.make({into: Option.none()}))
-								return Option.some({
-									cancel: yield* runs.cancel(id, {removed: true}),
-									folder: Option.map(first, Struct.get('folder')),
-									removed: current
-								})
-							}),
-							sql.withTransaction,
-							asNotesError
-						)
-					)
-				)
-				if (Option.isNone(outcome)) return false
-				yield* Effect.forEach(Option.toArray(outcome.value.cancel), Fiber.await, {concurrency: 1, discard: true})
-				yield* publication(id, forgetFiles(outcome.value.removed, outcome.value.folder))
-				return true
-			}, withReactivity),
+			remove,
 			// A note whose read failed is read again on behalf of whoever asked; any other is left as it is.
 			retry: Effect.fn('Notes.retry')(function* (
 				userId: UserId,
@@ -311,7 +313,25 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				)
 			}, withReactivity),
 			revision: writes.revision,
-			tagEntries: writes.listTagEntries
+			tagEntries: writes.listTagEntries,
+			// Undoes a share by its id: the note it made goes; an id not seen yet is retired as removed, so its upload still on the way is refused; a share that repeated an earlier note leaves that note.
+			undo: Effect.fn('Notes.undo')(
+				(id: NoteId) =>
+					pipe(
+						Effect.gen(function* () {
+							if (Option.isSome(yield* writes.findNote(id))) return true
+							if (Option.isNone(yield* writes.retired.retired(id))) {
+								yield* Reactivity.mutation(writes.retire({id, mergedInto: Option.none()}), {noteDetail: [id]})
+							}
+							return false
+						}),
+						sql.withTransaction,
+						runs.exclusive,
+						asNotesError,
+						Effect.flatMap(made => (made ? Effect.asVoid(remove(id)) : Effect.void))
+					),
+				withReactivity
+			)
 		}
 	})
 }) {
