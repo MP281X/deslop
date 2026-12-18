@@ -2,7 +2,6 @@ import {Array, Function, Option, Record, Schema, Stream, String, pipe} from 'eff
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
-import type {Mount} from 'effect/ui'
 
 import {ownKey, pageKeys} from '@deslop/components/keys'
 import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
@@ -153,7 +152,7 @@ const Screen = Component.define({
 			actionProblem: model.problem,
 			askDelete: p.part((el, event: string, id: NoteId) => el.on(event, Message.AskDelete({id}))),
 			canCapture: admittedToStash(model.account) && AsyncResult.isSuccess(model.notes),
-			// A page chosen in the iPhone's tab bar, by its id.
+			// A page chosen in the iPhone's section menu, by its id.
 			choosePage: p.part(chooseToolbar(HomeView, input => Message.ShowAs({view: input.id}))),
 			// The row a native list's selection opens, or none after Back.
 			chosen: p.part(chooseRow<Message>({back: Message.Back(), open: selected})),
@@ -263,12 +262,11 @@ const Screen = Component.define({
 			toggleSource: p.part((el, event: string, key: string, id: NoteId) =>
 				el.on(event, Message.ToggleSource({id, key}))
 			),
-			// Saves or tags, the page the iPhone's tab bar shows and its search searches.
+			// Saves or tags, the page the iPhone's section menu shows and its search searches.
 			view,
 			// The notes whose rows wait on a write.
 			waiting: waitingNotes(model),
 			// Whether the web's list is on screen, so `/` opens the search only there.
-			watchList: p.part((el, layout: Mount.Issued<Message, never, unknown, never>) => el.onMount(layout)),
 			// Each ended write, for its haptic.
 			writes: model.writes
 		}
@@ -284,7 +282,7 @@ const Screen = Component.define({
 
 		return [
 			pageKeys<Message>({
-				'/': searchable && $.model.listShown ? Option.some(Message.OpenSearch()) : Option.none(),
+				'/': searchable ? Option.some(Message.OpenSearch()) : Option.none(),
 				Escape: isDetail($.model.route) ? Option.some(Message.Back()) : Option.none()
 			}),
 			Router.subscription(StashRoute, $.model.route, route => Message.Route({route})),
@@ -438,7 +436,6 @@ const Screen = Component.define({
 					StashRoute.Home({search: {q: queryParam($.model.search.text), range: Option.some(rangeOf($.model.route))}})
 				)
 			),
-		ListShown: ($, input) => (input.shown === $.model.listShown ? $.model : $.evolve({listShown: input.shown})),
 		LoadPicture: loadPicture,
 		Notes: ($, input) => {
 			const next = $.set(showing($.model, landed($.model, input.result)))

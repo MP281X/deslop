@@ -59,16 +59,16 @@ export function machinePage(screen: DeployScreen, theme: Theme) {
 		onSome: machine =>
 			({
 				content: () => {
+					// An app opens its processes holding the ranking it was pressed in, from the verdict or the ranking alike.
+					const ranked = {...screen, toggleRoot: screen.expandApp}
 					const look = Array.flatMap(screen.homeRows, app =>
-						appRow(screen, theme, app, Option.none(), Option.some({value: ''}))
+						appRow(ranked, theme, app, Option.none(), Option.some({value: ''}))
 					)
 					const found = Array.isReadonlyArrayEmpty(screen.homeRows)
 						? listMessage<never>(system, {symbol: 'magnifyingglass', title: screen.emptyLabel})
 						: section<never>(system, 'found', '', look)
 					// What needs a look stands under the verdict while it is open.
 					const opened = screen.lookOpen ? look : []
-					// An app opens its processes holding the ranking it was pressed in.
-					const ranked = {...screen, toggleRoot: screen.expandApp}
 					return list<never>(system, {
 						key: MACHINE,
 						rows: screen.searching

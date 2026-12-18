@@ -41,7 +41,7 @@ export type ColumnOptions<M> = {
 	readonly title: string
 	readonly toolbar?: ToolbarOptions | undefined
 	// The views of what the column shows, as a segmented switch under its title, such as an app's Runs · Logs · Metrics, as the web's segmented filters at a list's head: one tap shows another, heard by `choose` with its id.
-	readonly views?: TabsOptions | undefined
+	readonly views?: ViewsOptions | undefined
 	// What the column draws while its read loads, when it has more than rows to wait for: its search, static rows and what it already holds, with progress only where data is still on its way. The same list as its content, so search keeps the keyboard when the read lands.
 	readonly waiting?: ((layout: ColumnLayout) => Leaf<M>) | undefined
 }
@@ -204,7 +204,7 @@ function column<M>(
 }
 
 // A segmented switch's choices under a column's title, such as an app's Runs · Logs · Metrics: one tap shows another, heard by `choose` with its id.
-export type TabsOptions = {
+export type ViewsOptions = {
 	readonly choose: ToolbarOptions['choose']
 	readonly items: readonly {readonly id: string; readonly label: string}[]
 	readonly selected: string
@@ -250,7 +250,7 @@ export type AccountOptions = {
 }
 
 // The bar's search, at its trailing end: the button grows into the field in place and searches every section. Each edit reaches `input` as a `searchText` event with its `value`; the query stays until it is cleared.
-export type TabSearch = {readonly input: Press; readonly prompt: string; readonly query: string}
+export type BottomSearch = {readonly input: Press; readonly prompt: string; readonly query: string}
 
 // The system's split in Swift, its first child the list and its second the detail.
 const split = packageView<{
@@ -282,7 +282,7 @@ function splitProps(options: {
 	readonly list: Pick<ColumnOptions<never>, 'place'>
 	readonly listWidth?: number
 	readonly scopedSearch?: boolean
-	readonly search?: TabSearch | undefined
+	readonly search?: BottomSearch | undefined
 	readonly sections: SectionsOptions
 	readonly single?: boolean
 }) {
@@ -333,7 +333,7 @@ export function splitPane<M>(
 		readonly presentation?: Leaf<M> | undefined
 		readonly retry: Press
 		readonly scopedSearch?: boolean
-		readonly search?: TabSearch | undefined
+		readonly search?: BottomSearch | undefined
 		readonly sections: SectionsOptions
 		readonly single?: boolean
 		readonly writes?: Writes | undefined

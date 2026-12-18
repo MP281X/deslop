@@ -54,7 +54,7 @@ function people(screen: ListedScreen, theme: Theme) {
 	]
 }
 
-// The page its tab shows, under its large title.
+// The section its menu item shows, under its large title.
 export function page(screen: ListedScreen, theme: Theme) {
 	const id = screen.section
 	return {

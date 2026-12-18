@@ -54,7 +54,7 @@ export const Model = Schema.Struct({
 	implicitSeries: Schema.Option(Series).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	...nativeArtFields,
 	offline: Schema.OptionFromUndefinedOr(Schema.Boolean).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	// What the tab bar's search looks for among the series' chapters, by number or name.
+	// What the bottom search looks for among the series' chapters, by number or name.
 	query: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(''))),
 	reported: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty<string>()))),
 	route: OpmRoute,
@@ -268,7 +268,7 @@ export function chapterParts(
 				})
 			)
 		),
-		// Each edit of the tab bar's search.
+		// Each edit of the bottom search.
 		searchInput: p.part(searchEdit(query => Message.Searched({query}))),
 		selection: selection(p, {
 			back: Message.Back(),

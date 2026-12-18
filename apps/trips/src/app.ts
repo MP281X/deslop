@@ -181,14 +181,14 @@ const Screen = definition.make({
 			pastOpen,
 			pending,
 			previewId,
-			// What the tab bar's search narrows the legs to.
+			// What the bottom search narrows the legs to.
 			query: model.query,
 			// A route the page does not answer comes before whatever failed to load.
 			reads: notFound ? Array.empty<AsyncResult.AsyncResult<unknown, unknown>>() : [model.account, model.board],
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
 			retryShare: p.part((el, event: string, shareId: ShareId) => el.on(event, Message.RetryShare({id: shareId}))),
 			routeMissing: notFound,
-			// Each edit of the tab bar's search.
+			// Each edit of the bottom search.
 			searchInput: p.part(searchEdit(query => Message.Searched({query}))),
 			selection: selection(p, {
 				back: Message.Back(),
@@ -223,7 +223,7 @@ const Screen = definition.make({
 			ticketChosen: Option.isSome(model.document) || (linked && Option.isSome(ticket)),
 			tickets,
 			togglePast: p.part((el, event: string) => el.on(event, Message.TogglePast({open: !pastOpen}))),
-			// Upcoming or past trips, chosen in the iPhone's tab bar by its id.
+			// Upcoming or past trips, chosen in the iPhone's section menu by its id.
 			tripsTab: p.part(chooseToolbar(TripsTab, input => Message.TogglePast({open: input.id === 'past'}))),
 			writes: model.writes
 		}

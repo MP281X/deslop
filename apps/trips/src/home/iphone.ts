@@ -73,7 +73,7 @@ function legRow(leg: Leg, theme: Theme) {
 export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layout: ColumnLayout) {
 	const searching = String.isNonEmpty(String.trim(screen.query))
 	const shown = screen.pastOpen ? flights.past : flights.upcoming
-	// A search looks through upcoming and past trips alike; otherwise the tab bar's choice shows.
+	// A search looks through upcoming and past trips alike; otherwise the section menu's choice shows.
 	const days = searching ? matchingDays([...flights.upcoming, ...flights.past], screen.query) : shown
 	const nothing = noneOf(screen.pastOpen ? 'past trips' : 'upcoming trips')
 	if (Array.isReadonlyArrayEmpty(days) && Array.isReadonlyArrayEmpty(screen.shares.answered)) {

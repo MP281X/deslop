@@ -61,7 +61,7 @@ export const SearchMessage = UiSchema.TaggedEnum({
 	Logs: {},
 	// `/` asks for the search: on the operations it opens the logs' page, elsewhere it focuses the field.
 	Opened: {},
-	// A page chosen from the web's sidebar or the iPhone's tab bar: another view with its own search, so the text stays behind.
+	// A page chosen from the web's sidebar or the iPhone's section menu: another view with its own search, so the text stays behind.
 	Page: {mode: BrowserMode},
 	Read: {key: Schema.String, result: LogRead},
 	Resume: SearchDraft.fields
@@ -126,7 +126,7 @@ export const SourceBrowser = Component.define({
 		const view = viewOf(p.props.route.search)
 		return {
 			changeMode: p.part((el, event: string, mode: BrowserMode) => el.on(event, SearchMessage.Page({mode}))),
-			// A page chosen in the iPhone's tab bar, by the id its tab names: `operations`, `logs` or `metrics`.
+			// A page chosen in the iPhone's section menu, by its id: `operations`, `logs` or `metrics`.
 			choosePage: p.part((el, event: string, identify: Parameters<ToolbarOptions['choose']>[2]) =>
 				el.on(event, payload =>
 					pipe(

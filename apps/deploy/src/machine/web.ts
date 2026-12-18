@@ -281,10 +281,27 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 									key: 'verdict',
 									label: NEEDS_LOOK
 								}),
-								// The hour lands after the inventory: until then the rows stand alone, and a history that failed says so.
+								// The hour lands after the inventory: until then its band holds its own height so nothing under it moves, and a history that failed says so.
 								...Option.match(directory.board, {
-									onNone: () =>
-										screen.history === 'failed' ? [Notice(h, {text: HISTORY_UNAVAILABLE}).key('history')] : [],
+									onNone: () => [
+										screen.history === 'failed'
+											? Notice(h, {text: HISTORY_UNAVAILABLE}).key('history')
+											: Block(h, {
+													key: screen.usageMetric,
+													label: `${LABEL[screen.usageMetric]} · ${rangeLabel('1h')}`
+												}).children(
+													BlockLabel(h, {label: `${LABEL[screen.usageMetric]} · ${rangeLabel('1h')}`}),
+													Readout(h, {context: 'reading the hour', value: '—'}),
+													Spark(h, {
+														label: `${LABEL[screen.usageMetric]}, reading the hour`,
+														max: 1,
+														pending: true,
+														points: [],
+														tall: true
+													}),
+													Axis(h, [`−${rangeLabel('1h')}`, '', 'Now'])
+												)
+									],
 									onSome: board => resourceBands(h, board, machine, Option.none(), {only: screen.usageMetric})
 								}),
 								usageTable(h, screen)

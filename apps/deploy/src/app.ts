@@ -147,7 +147,14 @@ const Screen = Component.define({
 			),
 			// An app on the home opens or closes its processes, holding the ranking it was pressed in.
 			expandApp: p.part((el, event: string, id: string) =>
-				el.on(event, Message.ExpandApp({key: id, order: Array.map(screen.usage, entry => entry.app.id)}))
+				el.on(
+					event,
+					Message.ExpandApp({
+						holding: Array.some(screen.usage, entry => Array.contains(model.expanded, itemOwner(entry.app.item))),
+						key: id,
+						order: Array.map(screen.usage, entry => entry.app.id)
+					})
+				)
 			),
 			expanded: model.expanded,
 			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
@@ -192,11 +199,11 @@ const Screen = Component.define({
 				)
 			),
 		Context: ($, message) => $.evolve({context: message.result}),
-		ExpandApp: ($, message) => {
-			const expanded = toggleRoot($.model.expanded, message.key)
-			if (Array.isReadonlyArrayEmpty(expanded)) return $.evolve({expanded, held: []})
-			return $.evolve({expanded, held: Array.isReadonlyArrayNonEmpty($.model.held) ? $.model.held : message.order})
-		},
+		ExpandApp: ($, message) =>
+			$.evolve({
+				expanded: toggleRoot($.model.expanded, message.key),
+				held: message.holding ? $.model.held : message.order
+			}),
 		ImplicitDetailVisibility: ($, message) =>
 			$.evolve(selectHistory($.model, $.model.route, $.model.inventory, {implicitDetailVisible: message.visible})),
 		Inventory: ($, message) => {
@@ -224,8 +231,8 @@ const Screen = Component.define({
 		},
 		Metrics: ($, message) => $.evolve({metrics: message.result}),
 		OpenedUrl: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
-		// Another metric re-ranks the apps at once: the person asked for it.
-		PickUsage: ($, message) => $.evolve({held: [], usage: message.metric}),
+		// Another metric re-ranks the apps at once, as the person asked; the processes open under the old ranking close with it.
+		PickUsage: ($, message) => $.evolve({expanded: [], held: [], usage: message.metric}),
 		ProcessDays: ($, message) => {
 			if (!Option.contains($.model.effectiveApp, message.id)) return $.model
 			return $.evolve({processDays: message.result})

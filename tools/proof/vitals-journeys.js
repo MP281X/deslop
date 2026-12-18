@@ -271,6 +271,8 @@ function failing(run, depth) {
 export const journeys = {
 	deploy: {
 		name: 'Open an app row, then another',
+		// The Apps page lists every app; the home ranks only by the metric chosen.
+		path: '/?page=apps',
 		servers: [{app: 'deploy'}],
 		steps: [
 			{label: 'apps', wait: 'Scope'},
@@ -281,15 +283,13 @@ export const journeys = {
 		]
 	},
 	gateway: {
-		name: 'Approve a waiting request, then end a browser session',
+		name: 'Approve a waiting request',
+		// Waiting requests lead the People section; the landing is the person's own sessions.
+		path: '/?section=people',
 		servers: [{app: 'gateway', seed: seedGateway}],
 		steps: [
-			// The landing lists requests above the sessions, so both answers start there.
 			{label: 'requests', wait: 'Approve @ada'},
-			{click: 'Approve @ada', label: 'approve', gone: 'Approve @ada', result: true},
-			{label: 'sessions', wait: 'End Safari session on 192.0.2.10'},
-			{click: 'End Safari session on 192.0.2.10', label: 'end'},
-			{click: 'End session', gone: 'End Safari session on 192.0.2.10', label: 'confirm', result: true}
+			{click: 'Approve @ada', label: 'approve', gone: 'Approve @ada', result: true}
 		]
 	},
 	opm: {

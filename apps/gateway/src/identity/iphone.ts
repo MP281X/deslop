@@ -35,7 +35,7 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 		})
 	}
 	return h.view.style(frame(theme)).children(
-		// One page at a time under the tab bar, folded or open: its rows act in place, so nothing opens beside them.
+		// One section at a time, folded or open: its rows act in place, so nothing opens beside them.
 		splitPane<never>(h, system, {
 			account: screen.accountSignOut,
 			detail: {content: Function.constUndefined, read: READY, title: ''},

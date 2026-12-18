@@ -45,7 +45,7 @@ export const TRIPS_WORDS = {
 	reconnect: 'Reconnect to load this ticket.'
 } as const
 
-// The trips the iPhone's tab bar shows: upcoming or past, as the web's segments name them.
+// The trips the iPhone's section menu shows: upcoming or past, as the web's segments name them.
 export type TripsTab = typeof TripsTab.Type
 export const TripsTab = Schema.Literals(['upcoming', 'past'])
 

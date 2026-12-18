@@ -95,8 +95,6 @@ export const Model = Schema.Struct({
 	excerpts: Schema.Record(NoteId, Schema.String),
 	expanded: Schema.Record(Schema.String, NoteId),
 	feed: AsyncResult.Schema({error: ReadFailure, success: Schema.Array(RuleChange.json)}),
-	// Whether the web's list is on screen, so `/` opens a search only where it can show.
-	listShown: Schema.Boolean,
 	notes: ReadNotes,
 	page: AsyncResult.Schema({error: ReadFailure, success: Page}),
 	problem: Schema.OptionFromUndefinedOr(Schema.String),
@@ -131,7 +129,6 @@ export const Message = UiSchema.TaggedEnum({
 	Feed: {result: Model.fields.feed},
 	// The app's mark: the saves with nothing open.
 	Home: {},
-	ListShown: {shown: Schema.Boolean},
 	LoadPicture: {key: Schema.String},
 	Notes: {result: Model.fields.notes},
 	Open: {tag: TagName},
@@ -175,7 +172,6 @@ export function initialModel(route: StashRoute): Model {
 		excerpts: {},
 		expanded: {},
 		feed: AsyncResult.initial(),
-		listShown: false,
 		notes: AsyncResult.initial(),
 		page: AsyncResult.initial(),
 		problem: Option.none(),

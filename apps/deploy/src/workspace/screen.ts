@@ -129,8 +129,8 @@ export const Message = UiSchema.TaggedEnum({
 	...metricsMessages,
 	Account: {signedIn: Schema.OptionFromUndefinedOr(SignedIn)},
 	Back: {},
-	// An app on the home opens or closes its processes; `order` is the ranking the person saw as they pressed.
-	ExpandApp: {key: Schema.String, order: Schema.Array(ItemId)},
+	// An app on the home opens or closes its processes; `order` is the ranking the person saw as they pressed, and `holding` whether another app already holds it.
+	ExpandApp: {holding: Schema.Boolean, key: Schema.String, order: Schema.Array(ItemId)},
 	ImplicitDetailVisibility: {visible: Schema.Boolean},
 	OpenedUrl: {url: Schema.String},
 	PickUsage: {metric: TimelineMetric},
@@ -304,7 +304,12 @@ function rankedUsage(
 				Order.flip(Number.Order)
 			)
 		),
-		{held: Array.isReadonlyArrayNonEmpty(model.held), id: entry => entry.app.id, shown: model.held}
+		{
+			// Held while an app of the home shows its processes, in the order it was pressed in.
+			held: Array.some(apps, app => Array.contains(model.expanded, itemOwner(app.item))),
+			id: entry => entry.app.id,
+			shown: model.held
+		}
 	)
 }
 

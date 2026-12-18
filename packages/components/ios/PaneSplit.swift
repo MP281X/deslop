@@ -325,10 +325,19 @@ struct PaneSplitView: ExpoSwiftUI.View {
     // Open, the sidebar floats over the list from its leading edge and never changes the list's width or scroll.
     .overlay(alignment: .topLeading) {
       if sidebarShown && width == .regular {
-        sidebar
-          .frame(width: 320)
-          .padding(8)
-          .transition(.move(edge: .leading).combined(with: .opacity))
+        ZStack(alignment: .topLeading) {
+          // A tap beside the sidebar closes it, as a popover's would.
+          Color.clear
+            .contentShape(.rect)
+            .onTapGesture { sidebarShown = false }
+            .accessibilityHidden(true)
+          sidebar
+            .frame(width: 320)
+            .padding(8)
+            // VoiceOver's scrub and a keyboard's Escape close it too.
+            .accessibilityAction(.escape) { sidebarShown = false }
+        }
+        .transition(.move(edge: .leading).combined(with: .opacity))
       }
     }
     .animation(.snappy, value: sidebarShown)

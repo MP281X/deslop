@@ -32,7 +32,7 @@ export const SECTION_TITLES = {
 	usage: 'Usage'
 } as const satisfies Record<GatewaySection, string>
 
-// Each page's symbol, beside its title in the web's sidebar and over it in the iPhone's tab bar.
+// Each page's symbol, beside its title in the web's sidebar and in the iPhone's section menu.
 export const SECTION_SYMBOLS = {
 	keys: 'key',
 	people: 'person.crop.circle',

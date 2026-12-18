@@ -83,7 +83,7 @@ export const Message = UiSchema.TaggedEnum({
 	Close: {},
 	// A row's item opened beside its list.
 	Open: {pane: Pane},
-	// A page chosen from the web's sidebar or the iPhone's tab bar.
+	// A page chosen from the web's sidebar or the iPhone's section menu.
 	Pick: {section: GatewaySection},
 	Route: {route: GatewayRoute}
 })

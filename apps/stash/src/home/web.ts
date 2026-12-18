@@ -1,7 +1,5 @@
 import {Array, Function, Option, Predicate} from 'effect'
 
-import {Mount} from 'effect/ui'
-
 import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
 import {countFormat, noneFor, noneOf} from '@deslop/components/format'
 import {shellProblem} from '@deslop/components/shell'
@@ -9,7 +7,6 @@ import {accountNotice, failureToast, webComponents} from '@deslop/components/web
 import {Button, SearchInput} from '@deslop/components/web/controls'
 import {Dialog, Empty, Notice} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
-import {WatchLayout} from '@deslop/components/web/layout'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {SEARCH_OR_JUMP, Screen, Shell, navSections} from '@deslop/components/web/shell'
@@ -19,7 +16,7 @@ import {Cell, Matched, RowTarget, Table, TableGroup, TableRow} from '@deslop/com
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
-import {Message, tagRowId} from './screen.ts'
+import {tagRowId} from './screen.ts'
 import {PAGES, SEARCHING, SECTIONS, TAG_SEARCH_PROMPT} from './shared.ts'
 
 import type {TagName} from '#notes/contract.ts'
@@ -161,27 +158,24 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					notice: screen.saved,
 					retry: screen.retry,
 					// The bar's search finds notes by their words and tags by #name.
-					search: screen.watchList(
-						screen
-							.searchInput(
-								screen.closeSearch(
-									screen.leaveSearch(
-										screen.searchField(
-											SearchInput(h, {
-												label: screen.view === 'tags' ? TAG_SEARCH_PROMPT : 'Search notes',
-												placeholder: SEARCH_OR_JUMP
-											})
-										),
-										'blur'
+					search: screen
+						.searchInput(
+							screen.closeSearch(
+								screen.leaveSearch(
+									screen.searchField(
+										SearchInput(h, {
+											label: screen.view === 'tags' ? TAG_SEARCH_PROMPT : 'Search notes',
+											placeholder: SEARCH_OR_JUMP
+										})
 									),
-									'keydown'
+									'blur'
 								),
-								'input'
-							)
-							.attr('name', 'search')
-							.value(screen.searchText),
-						Mount.map(WatchLayout({}), bounds => Message.ListShown({shown: bounds.width > 0}))
-					),
+								'keydown'
+							),
+							'input'
+						)
+						.attr('name', 'search')
+						.value(screen.searchText),
 					sections: navSections(SECTIONS, {
 						current: screen.view,
 						href: view =>

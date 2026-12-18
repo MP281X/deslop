@@ -96,7 +96,7 @@ export function seriesSections(screen: OpmScreen) {
 	})
 }
 
-// The series' chapters as one plain list, newest first; the tab bar's search narrows them by number or name.
+// The series' chapters as one plain list, newest first; the bottom search narrows them by number or name.
 export function chapterList(screen: OpmScreen, theme: Theme) {
 	if (screen.chapters.empty) return unavailable<never>(system, {symbol: 'book.closed', title: NO_CHAPTERS})
 	const rows = matchingChapters(screen.chapters.rows, screen.query)

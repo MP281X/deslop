@@ -109,6 +109,17 @@ function markOf(element: Element) {
 	return Option.map(first(element, '[style*="--icon"], img[alt=""]'), mark => mark.cloneNode(true))
 }
 
+// A slider's arrows move the slider, such as a chart's scrubber.
+function sliding(event: KeyboardEvent) {
+	return (
+		String.startsWith(event.key, 'Arrow') &&
+		Option.exists(
+			Array.head(event.composedPath()),
+			target => target instanceof HTMLInputElement && target.type === 'range'
+		)
+	)
+}
+
 // A key in a text field or an IME composition belongs to the field.
 function typing(event: KeyboardEvent) {
 	return (
@@ -916,7 +927,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			return
 		}
 		if (event.ctrlKey || event.metaKey || event.altKey) return
-		if (event.key !== 'Escape' && typing(event)) return
+		// Shift alone types nothing: a G jump to a capital letter still waits for the letter.
+		if (event.key === 'Shift' || sliding(event) || (event.key !== 'Escape' && typing(event))) return
 		// A sheet, menu or popover holds the keys while it is open.
 		if (Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))) return
 		// G, then a section's letter: its jump, while the letter follows soon enough; otherwise the key's own action.

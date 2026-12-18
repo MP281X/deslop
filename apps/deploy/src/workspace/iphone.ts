@@ -20,7 +20,7 @@ import {exposuresList} from '#exposures/iphone.ts'
 import {home} from '#home/iphone.ts'
 import {machinePage} from '#machine/iphone.ts'
 
-// The page's own rows, folded or beside the detail, under its large title; the tab bar switches page. The Apps page sorts its rows from the toolbar.
+// The page's own rows, folded or beside the detail, under its large title; the section menu switches page. The Apps page sorts its rows from the toolbar.
 function page(screen: DeployScreen, theme: Theme) {
 	const column = {
 		notice: screen.notice,
