@@ -121,11 +121,11 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-      # Only this attempt's: a Mac without an accepted upload records none.
+      # Every attempt's: a rerun of only this job still finds an acceptance an earlier attempt's Mac wrote. Receipts are the same across attempts.
       - uses: actions/download-artifact@v7
         timeout-minutes: 3
         with:
-          pattern: testflight-receipts-${{ github.run_attempt }}-*
+          pattern: testflight-receipts-*
           merge-multiple: true
           path: ${{ runner.temp }}/receipts
       - name: Find this app's receipt
