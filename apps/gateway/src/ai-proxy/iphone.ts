@@ -92,7 +92,7 @@ export function replaceSheet(h: PhoneHost, screen: ListedScreen, theme: Theme, p
 						symbol: Option.some('checkmark')
 					})
 				],
-				choose: screen.toolbar.choose
+				choose: screen.choose
 			}
 		}),
 		label: words.title,

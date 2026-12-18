@@ -64,6 +64,8 @@ export const Modifier = Schema.TaggedUnion({
 	accessibilityElement: {children: Schema.Literals(['combine', 'ignore'])},
 	accessibilityHidden: {hidden: Schema.Boolean},
 	accessibilityLabel: {label: Schema.String},
+	// The system's snappy motion whenever `animatedValue` changes, such as a disclosure turning as it opens.
+	animation: {animatedValue: Schema.Boolean, animation: Schema.Struct({type: Schema.Literal('snappy')})},
 	aspectRatio: {contentMode: Schema.Literals(['fill', 'fit']), ratio: optional(Schema.Finite)},
 	autocorrectionDisabled: {disabled: Schema.Boolean},
 	background: {cornerRadius: optional(Schema.Finite), shape: optional(Shape), style: ShapeStyle},
@@ -160,6 +162,8 @@ export const Modifier = Schema.TaggedUnion({
 	// The system's placeholder look: text and pictures drawn as grey shapes of their size, so a first read keeps the rows it will fill.
 	redacted: {reasons: Schema.Array(Schema.Literal('placeholder'))},
 	resizable: {},
+	// Turned by `angle` degrees clockwise, such as a disclosure's chevron pointing down while it shows what it holds.
+	rotationEffect: {angle: Schema.Finite},
 	// `selects` is the selection tag the row carries, so the list's selection can fill it.
 	rowAnchor: {key: Schema.String, selects: optional(Schema.String)},
 	scrollEdgeEffectStyle: {edges: Edges, style: Schema.Literals(['hard', 'soft'])},

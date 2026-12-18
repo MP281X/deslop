@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, String} from 'effect'
+import {Array, Option, Predicate, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {ESTree} from 'vite-plus/lint/plugins'
@@ -7,6 +7,9 @@ import {appSource} from '#lib/app-file.ts'
 import {memberName, modifierCase, propertyKey} from '#lib/ast.ts'
 
 const SCHEMES = ['dark', 'light']
+
+// The shared native views an app's screen is built from; the tile alone sets its letter or symbol to the fixed square it draws.
+const SHARED_NATIVE = /\/packages\/components\/src\/native\/(?!tile\.ts$)[^/]+\.ts$/u
 
 // The scheme a palette read names outright, such as `iphonePalettes.light` or `iphonePalettes['dark']`.
 function fixedScheme(node: ESTree.MemberExpression) {
@@ -17,18 +20,18 @@ function fixedScheme(node: ESTree.MemberExpression) {
 		: Option.none()
 }
 
-// An iPhone screen draws with the system's text styles and the appearance's own colours: a point size ignores Dynamic Type, and a palette read for one scheme ignores the other.
+// An iPhone screen, and every shared native view it is built from, draws with the system's text styles and the appearance's own colours: a point size ignores Dynamic Type, and a palette read for one scheme ignores the other.
 export const nativeFirst = defineRule({
 	create: context => {
 		const file = appSource(context.filename)
-		if (
-			Predicate.isUndefined(file) ||
-			!(String.endsWith(file, '/iphone.ts') || String.startsWith(file, 'src/iphone/'))
-		) {
-			return {}
-		}
+		const screen =
+			Predicate.isNotUndefined(file) && (String.endsWith(file, '/iphone.ts') || String.startsWith(file, 'src/iphone/'))
+		// A shared view builds the system's appearance-aware colours from both schemes, so only its type is checked.
+		const shared = Option.isSome(pipe(context.filename, String.replaceAll('\\', '/'), String.match(SHARED_NATIVE)))
+		if (!screen && !shared) return {}
 		return {
 			MemberExpression: node => {
+				if (!screen) return
 				Option.map(fixedScheme(node), scheme => {
 					context.report({
 						message: `iphonePalettes.${scheme} keeps one appearance. Index iphonePalettes by the theme's scheme.`,
@@ -69,6 +72,10 @@ export const glyph = Modifier.cases.font.make({size: 17})`
 					{
 						'apps/stash/src/home/iphone.ts': `declare const Modifier: {cases: {font: {make: (value: object) => object}}}
 export const title = Modifier.cases.font.make({size: 17, weight: 'semibold'})`
+					},
+					{
+						'packages/components/src/native/navigation.ts': `declare const Modifier: {cases: {font: {make: (value: object) => object}}}
+export const avatar = Modifier.cases.font.make({size: 26})`
 					},
 					{
 						'apps/gateway/src/people/iphone.ts': `declare const iphonePalettes: Record<string, {new: string}>

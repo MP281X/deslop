@@ -1,4 +1,18 @@
-import {Context, Effect, Number, Option, Schema, Stream, SubscriptionRef} from 'effect'
+import {
+	Array,
+	Context,
+	Effect,
+	Number,
+	Option,
+	Order,
+	Record,
+	Schema,
+	Stream,
+	Struct,
+	SubscriptionRef,
+	Tuple,
+	pipe
+} from 'effect'
 
 import {UiSchema} from 'effect/ui'
 
@@ -21,6 +35,28 @@ export function shownItem<Id>(options: {
 	readonly opensOn: Option.Option<Id>
 }) {
 	return Option.orElse(options.chosen, () => Option.filter(options.opensOn, () => options.beside))
+}
+
+// Rows in the order the person last saw while they hold the list, a row open or chosen or the pointer over it: a live re-sort waits until they let go. Rows still there keep their places, new ones join at the end in their new order, and gone ones leave.
+export function stableOrder<A>(
+	rows: readonly A[],
+	options: {readonly held: boolean; readonly id: (row: A) => string; readonly shown: readonly string[]}
+) {
+	if (!options.held) return rows
+	const places = Record.fromEntries(Array.map(options.shown, (id, index) => Tuple.make(id, index)))
+	return pipe(
+		rows,
+		Array.map((row, index) => ({
+			place: pipe(
+				places,
+				Record.get(options.id(row)),
+				Option.getOrElse(() => options.shown.length + index)
+			),
+			row
+		})),
+		Array.sortWith(Struct.get('place'), Order.Number),
+		Array.map(Struct.get('row'))
+	)
 }
 
 export class DetailPane extends Context.Service<DetailPane, SubscriptionRef.SubscriptionRef<number>>()(

@@ -1,4 +1,4 @@
-import {Array, Option, Predicate} from 'effect'
+import {Array, Function, Option, Predicate} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
 import {STATUS, percentOf} from '@deslop/components/format'
@@ -25,7 +25,18 @@ import type {ColumnOptions} from '@deslop/components/web/table'
 import type {DeployScreen} from '#app'
 import {HOUR} from '#reads'
 
-import {LABEL, PREVIEW, peakSlot, peakTone, restartsLine, saysState, sortLabel, subtree, trackAxis} from './screen.ts'
+import {
+	LABEL,
+	PREVIEW,
+	latestOf,
+	peakSlot,
+	peakTone,
+	restartsLine,
+	saysState,
+	sortLabel,
+	subtree,
+	trackAxis
+} from './screen.ts'
 import type {Metric, Series} from './screen.ts'
 
 import {rowLabel} from '#inventory/screen.ts'
@@ -69,7 +80,7 @@ function sparkLabel(
 	})
 }
 
-// A last-hour spark on the fixed 0–100 % of the machine's real capacity, gaps kept.
+// A last-hour spark on the fixed 0–100 % of the machine's real capacity, gaps kept, and the newest figure beside it, so the row says its number.
 function usage(
 	h: WebHost,
 	board: Board,
@@ -81,26 +92,34 @@ function usage(
 		readonly points: Series
 	}
 ) {
-	return Spark(h, {
-		label: sparkLabel(
-			board,
-			{
-				capacity: options.capacity,
-				metric: options.metric,
-				name: `${options.name} ${LABEL[options.metric]}`,
-				points: options.points
-			},
-			{pending: options.pending}
-		),
-		max: options.capacity,
-		pending: options.pending,
-		points: options.points,
-		tone: Option.getOrUndefined(
-			Option.flatMap(peakSlot(options.points, options.capacity), found =>
-				Option.fromUndefinedOr(peakTone(found.fraction))
+	return [
+		Spark(h, {
+			label: sparkLabel(
+				board,
+				{
+					capacity: options.capacity,
+					metric: options.metric,
+					name: `${options.name} ${LABEL[options.metric]}`,
+					points: options.points
+				},
+				{pending: options.pending}
+			),
+			max: options.capacity,
+			pending: options.pending,
+			points: options.points,
+			tone: Option.getOrUndefined(
+				Option.flatMap(peakSlot(options.points, options.capacity), found =>
+					Option.fromUndefinedOr(peakTone(found.fraction))
+				)
 			)
-		)
-	})
+		}),
+		Text(h, {
+			text: Option.match(latestOf(options.points), {
+				onNone: Function.constant('—'),
+				onSome: value => (options.metric === 'cpu' ? percentOf(value) : bytesLabel(value))
+			})
+		})
+	]
 }
 
 // A metric's header: its name, which sorts the rows by its peak, the arrow saying which way.

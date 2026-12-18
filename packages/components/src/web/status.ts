@@ -37,7 +37,7 @@ export type MeterOptions = {
 	readonly label?: string
 	// A ring in place of the bar, for a share of a capacity.
 	readonly ring?: boolean
-	readonly tone?: MeterTone
+	readonly tone?: MeterTone | undefined
 }
 
 // A share of a whole: a 4 px bar, or a 16 px ring.

@@ -109,9 +109,9 @@ const WORDING_SYNTAX = [
 	{
 		message:
 			'Write a figure with its formatter from @deslop/components/format, such as rangeLabel, spanOf, memoryFigure or percentOf: it joins the number and its unit with a no-break space, so a line never splits them.',
-		// A number written out with its unit, `in 1 h`, or a unit after an interpolated number, `${mib} MB`.
+		// A number written out with its unit, `in 1 h`, or a unit after an interpolated number, `${mib} MB` or `${cpu}%`; a stylesheet's own percentages, as in `inset(${top}% …)`, stay.
 		selector:
-			'Literal[value=/\\d (?:ms|s|min|h|d|KB|MB|GB|TB|%)(?![\\w])/u], TemplateElement[value.raw=/\\d (?:ms|s|min|h|d|KB|MB|GB|TB|%)(?![\\w])/u], TemplateElement:not(:first-child)[value.raw=/^ ?(?:KB|MB|GB|TB)(?![\\w])/u], TemplateElement:not(:first-child)[value.raw=/^ %/u]'
+			'Literal[value=/\\d (?:ms|s|min|h|d|KB|MB|GB|TB|%)(?![\\w])/u], TemplateElement[value.raw=/\\d (?:ms|s|min|h|d|KB|MB|GB|TB|%)(?![\\w])/u], TemplateElement:not(:first-child)[value.raw=/^ ?(?:KB|MB|GB|TB)(?![\\w])/u], TemplateElement:not(:first-child)[value.raw=/^ %/u], TemplateElement:last-child:not(:first-child)[value.raw=/^%$/u]'
 	}
 ]
 
@@ -124,12 +124,12 @@ const SENTENCE_CASE_SYNTAX = {
 		':matches(Literal[value=/^(?:Access|Couldn[’\\u0027]t|Loading|No|Not|Nothing|Opening|Removing|Retrying|Saved|Saving|Send|Session|Shared|Unavailable) [A-Z][a-z]/u], TemplateElement:first-child[value.raw=/^(?:Access|Couldn[’\\u0027]t|Loading|No|Not|Nothing|Opening|Removing|Retrying|Saved|Saving|Send|Session|Shared|Unavailable) [A-Z][a-z]/u], TemplateElement[value.raw=/Couldn[’\\u0027]t [A-Z][a-z]/u], Literal[value=/Couldn[’\\u0027]t [A-Z][a-z]/u]):not(Property[key.value=/^\\d+$/u] > Literal)'
 }
 
-// Account actions live only in the account menu, which the palette never lists; the shell's own problem screen draws Continue with GitHub and, for a refused session, Sign out.
+// The shell owns the account and the search: the web's top bar draws the account's picture menu and the one search field, the iPhone's section menu holds the account and its toolbar the search, and the palette never lists Sign in or Sign out. The shell's own problem screen draws Continue with GitHub and, for a refused session, Sign out.
 const ACCOUNT_SYNTAX = {
 	message:
-		'Offer Sign in and Sign out only through the account menu: use accountMenu and signOutChoice from @deslop/components/model.',
+		"Leave the account and the search to the shell: pass the screen's accountSignOut as the Shell's or splitPane's `account`, and the app's search input as the Shell's `search`.",
 	selector:
-		'Property[key.name="id"][value.value=/^sign-(?:in|out)$/u], Property[key.name=/^(?:label|webLabel)$/u][value.value=/^Sign (?:in|out)$/u]'
+		'Property[key.name="id"][value.value=/^sign-(?:in|out)$/u], Property[key.name=/^(?:label|webLabel)$/u][value.value=/^Sign (?:in|out)$/u], CallExpression[callee.name=/^(?:accountMenu|signOutChoice|Search)$/u]'
 }
 
 // Apps reach one another through the runtime's origins, so a copy run under another domain or none never leaves for production.

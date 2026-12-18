@@ -1,7 +1,7 @@
 import {Array, Function, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
-import {NOT_FOUND, countFormat, countOf, inZone, rangeLabel} from '@deslop/components/format'
+import {NOT_FOUND, STATUS, countFormat, countOf, inZone, rangeLabel} from '@deslop/components/format'
 import {browserMark} from '@deslop/components/marks'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {colors} from '@deslop/components/tokens'
@@ -329,7 +329,7 @@ export function detail(h: WebHost, screen: ListedScreen): PaneOptions<never> {
 											{label: 'Account', value: person.handle},
 											{label: 'Sign-in', value: person.source},
 											{label: 'Role', value: person.role},
-											{label: person.waiting ? 'Asked' : 'Active', value: person.age}
+											{label: person.waiting ? STATUS.waiting : 'Last active', value: person.age}
 										])
 									),
 								controls: personActions(h, screen, person, {compact: false}),

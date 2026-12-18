@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Effect, Function, HashSet, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Function, HashSet, Option, Struct} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -8,15 +8,19 @@ import {Origins} from '@deslop/runtime/server/origins'
 import {HistoryQuery, MachineHistory, MetricsRpcs} from './contract.ts'
 import {RESOURCES, resourcesView} from './mcp-app.ts'
 import {ResourceHistoryInput, ResourceSummary, focusedResourceHistory} from './mcp.ts'
+import type {ResourceSort} from './mcp.ts'
 import {Metrics} from './server.ts'
 
-import {Metric, Sort} from '#home/screen.ts'
+import type {TimelineMetric} from '#home/screen.ts'
 import {InventoryWatch} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
 import {workloadName} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
 import {readScreen} from '#workspace/screen.ts'
+
+// The home's metric for each measure the model can rank by.
+const USAGE = {cpu: 'cpu', disk: 'storage', memory: 'memory'} as const satisfies Record<ResourceSort, TimelineMetric>
 
 const readResourceHistory = Tool.make('read_resource_history', {
 	description:
@@ -95,17 +99,10 @@ export const metricsToolHandlers = metricsTools.toLayer(
 					services,
 					item => item.kind === 'exposure' || HashSet.has(named, workloadName(item))
 				)
-				// The page sorts by CPU or RAM; a disk ranking keeps its default order.
-				const apps = readScreen(read, {
-					page: 'apps',
-					sort: pipe(
-						input.result.sort,
-						Option.liftPredicate(Schema.is(Metric)),
-						Option.map(metric => Sort.make({ascending: false, metric}))
-					)
-				})
+				// The home's rows, ranked by the measure the model ranked: CPU, RAM or disk.
+				const home = readScreen(read, {page: 'machine', usage: USAGE[input.result.sort]})
 				return yield* renderMcp(h =>
-					resourcesView(h, apps, {hour: Duration.equals(input.result.minutes, Duration.hours(1))})
+					resourcesView(h, home, {hour: Duration.equals(input.result.minutes, Duration.hours(1))})
 				)
 			})
 		})

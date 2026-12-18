@@ -9,7 +9,7 @@ import {Icon} from './icon.ts'
 import {RowLink} from './menu.ts'
 import {Avatar} from './status.ts'
 
-import {ACCOUNT_MENU, Control, Profile, checkedActions} from '#src/shared/model.ts'
+import {Control, Profile, checkedActions} from '#src/shared/model.ts'
 import type {MenuItem, SymbolName, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 
 // A button's weight: the default fill, the primary action in the ink, a ghost with no fill, or a destructive one in the failure colour.
@@ -251,16 +251,15 @@ export function Menu<M>(
 		)
 }
 
-// A narrow header keeps its first action and the account menu, and folds the rest into one More menu, as the system toolbar does; an existing More gives up its items to it.
+// A narrow header keeps its first action and folds the rest into one More menu, as the system toolbar does; an existing More gives up its items to it.
 function narrowOverflow(actions: readonly ToolbarAction[]) {
-	const foldable = Array.filter(actions, action => action.id !== ACCOUNT_MENU)
 	const kept = Option.getOrUndefined(
 		Array.findFirst(
-			foldable,
+			actions,
 			action => !(Control.isAnyOf(['Menu'])(action) && Option.contains(action.symbol, 'ellipsis'))
 		)
 	)
-	const folded = foldable.length < 3 ? Array.empty<ToolbarAction>() : Array.filter(foldable, action => action !== kept)
+	const folded = actions.length < 3 ? Array.empty<ToolbarAction>() : Array.filter(actions, action => action !== kept)
 	return {
 		folded,
 		id: encodeURIComponent(pipe(folded, Array.map(Struct.get('id')), Array.join('-'))),
@@ -326,12 +325,7 @@ export function Toolbar<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 				const id = `ui-menu-${encodeURIComponent(action.id)}`
 				return h.div
 					.key(action.id)
-					.attrs({
-						// Account actions live only here: the palette lists nothing inside it.
-						'data-account': action.id === ACCOUNT_MENU ? '' : undefined,
-						'data-action': action.id,
-						'data-folds': folds
-					})
+					.attrs({'data-action': action.id, 'data-folds': folds})
 					.children(
 						button.attrs({'aria-controls': id, popovertarget: id}),
 						Menu(h, {

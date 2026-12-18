@@ -80,7 +80,6 @@ export function page(screen: ListedScreen, theme: Theme) {
 		place: `gateway:${screen.accountGeneration}:${id}`,
 		read: screen.home.sectionReads[id],
 		subtitle: id === 'usage' ? USAGE_WORDS.range : undefined,
-		title: SECTION_TITLES[id],
-		toolbar: screen.toolbar
+		title: SECTION_TITLES[id]
 	} satisfies ColumnOptions<never>
 }

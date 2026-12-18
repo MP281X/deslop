@@ -25,6 +25,7 @@
 		"./shell": "./src/shared/shell.ts",
 		"./slots": "./src/shared/slots.ts",
 		"./tokens": "./src/shared/tokens.ts",
+		"./verdict": "./src/shared/verdict.ts",
 		"./web": "./src/web/icon.ts",
 		"./web/chart": "./src/web/chart.ts",
 		"./web/components": "./src/web/components.ts",

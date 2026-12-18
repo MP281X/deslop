@@ -6,11 +6,13 @@ import type {Html} from 'effect/ui/html'
 import {RoveRows} from './focus.ts'
 import {Icon} from './icon.ts'
 import {RowLink} from './menu.ts'
+import {Mark} from './status.ts'
 
 import {countFormat} from '#src/shared/format.ts'
 import type {Tone} from '#src/shared/tokens.ts'
+import type {Verdict} from '#src/shared/verdict.ts'
 
-// One column: its header, its track, such as `minmax(0, 1fr)` for the name or `96px` for a figure, and whether a narrow column drops it.
+// One column: its header, its track, such as `minmax(0, 1fr)` for the name or `96px` for a figure, and whether a narrow column moves it under the name, labelled, rather than giving it a track.
 export type ColumnOptions = {
 	// Its figures end on the right edge, as numbers do.
 	readonly end?: boolean | undefined
@@ -146,6 +148,8 @@ export function Cell<M>(
 			'data-align': column.end === true ? 'end' : undefined,
 			'data-code': options.code === true ? '' : undefined,
 			'data-depth': Predicate.isUndefined(options.depth) ? undefined : '',
+			// A narrow column names the value it moved under the row's name, as `Gate 7`.
+			'data-label': column.optional === true ? column.label : undefined,
 			'data-name': options.name === true ? '' : undefined,
 			'data-optional': column.optional === true ? '' : undefined
 		})
@@ -185,7 +189,7 @@ export function RowDisclosure<M>(h: Html.H<M>, options: {readonly key: string; r
 	return h.details.key(options.key).children(h.summary.children(options.summary))
 }
 
-// A tree row's disclosure before its mark, such as a process's children: a plain chevron in the text's quiet ink, pointing down while they show. Every row of the tree starts with one or with `RowFoldGap`, so the marks line up down the column.
+// A tree row's disclosure before its mark, such as a process's children: one chevron in the text's quiet ink that turns down while they show and back on a second press. Every row of the tree starts with one or with `RowFoldGap`, so the marks line up down the column.
 export function RowFold<M>(h: Html.H<M>, options: {readonly expanded: boolean; readonly label: string}) {
 	return h.button
 		.class('ui-fold')
@@ -195,7 +199,7 @@ export function RowFold<M>(h: Html.H<M>, options: {readonly expanded: boolean; r
 			title: options.label,
 			type: 'button'
 		})
-		.children(Icon(h, options.expanded ? 'chevron.down' : 'chevron.right', 14))
+		.children(Icon(h, 'chevron.right', 14))
 }
 
 // A tree row without children, in the place its disclosure would take.
@@ -286,4 +290,44 @@ export function Meta<M>(h: Html.H<M>, text: string, runs: Option.Option<Runs> = 
 		.class('ui-meta')
 		.attr('title', text)
 		.children(Option.match(runs, {onNone: () => text, onSome: found => Matched(h, found)}))
+}
+
+// The row a home leads with, always in its place so the chart and list under it never move: `Everything ok` with its check, opening nothing, or how many need a look, their names on its line, a press opening them under it and a second closing them. Space, → and ← fold it as any row.
+export function VerdictRow<M>(
+	h: Html.H<M>,
+	options: {
+		readonly expanded: boolean
+		readonly rows: View.Input<M>
+		readonly toggle: (button: ReturnType<typeof RowButton<M>>) => ReturnType<typeof RowButton<M>>
+		readonly verdict: Verdict
+	}
+) {
+	const look = !options.verdict.ok
+	const expanded = options.expanded ? 'true' : 'false'
+	return h.div
+		.key('verdict')
+		.class('ui-rowgroup')
+		.attr('data-verdict', look ? 'look' : 'ok')
+		.children(
+			TableRow(h, {key: 'verdict'})
+				.attr('data-verdict-row', '')
+				.children(
+					h.span
+						.class('ui-cell')
+						.attr('data-name', '')
+						.children(
+							Mark(h, {plain: true, symbol: look ? 'exclamationmark.triangle' : 'checkmark.circle'}),
+							look
+								? options.toggle(RowButton(h).attr('aria-expanded', expanded)).children(options.verdict.title)
+								: Text(h, {text: options.verdict.title}),
+							String.isNonEmpty(options.verdict.line) && Meta(h, options.verdict.line),
+							look &&
+								h.span
+									.class('ui-fold')
+									.attr('aria-hidden', 'true')
+									.children(Icon(h, 'chevron.right', 14))
+						)
+				),
+			look && options.expanded && Rows(h, {label: options.verdict.title}).key('look').children(options.rows)
+		)
 }

@@ -25,7 +25,7 @@ import {HOUR, TEN_DAYS} from '#reads'
 
 import {ItemId} from '#inventory/contract.ts'
 import type {AppId, InventoryWatch} from '#inventory/contract.ts'
-import type {AppSample, MachineHistory, Sample} from '#metrics/contract.ts'
+import type {AppSample, AppStorage, MachineHistory, Sample} from '#metrics/contract.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 import type {MetricsRead} from '#metrics/screen.ts'
 
@@ -81,6 +81,8 @@ export type Moment = {
 	readonly memory: Option.Option<number>
 	// The space used on the machine's disks, in bytes.
 	readonly storage: Option.Option<number>
+	// The space each workload owns, in bytes, as last read when the moment was; none for a workload not read yet.
+	readonly storageApps: Readonly<Record<AppId, number>>
 	readonly time: DateTime.Utc
 }
 
@@ -129,6 +131,11 @@ export function boardOf(history: HistoryFields, span: Span) {
 					() => Duration.isPositive(sample.memoryCoverage) && sample.memoryTotal > 0
 				),
 				storage: Option.filter(sample.storageUsed, () => Duration.isPositive(sample.storageCoverage)),
+				storageApps: pipe(
+					sample.appStorage,
+					Option.getOrElse(Array.empty<AppStorage>),
+					Record.fromIterableWith(entry => Tuple.make(entry.id, entry.used))
+				),
 				time: sample.time
 			} satisfies Moment
 		)
@@ -215,6 +222,14 @@ export function cpuAt(moment: Option.Option<Moment>, id: Option.Option<AppId>) {
 				Option.flatMapNullishOr(found => found.apps[app]),
 				Option.flatMap(sample => Option.filter(sample.cpu, () => !Option.exists(sample.cpuCoverage, Duration.isZero)))
 			)
+	})
+}
+
+// The space the machine's disks, or one workload, held in a moment; none when the moment wasn't read.
+export function storageAt(moment: Option.Option<Moment>, id: Option.Option<AppId>) {
+	return Option.match(id, {
+		onNone: () => Option.flatMap(moment, Struct.get('storage')),
+		onSome: app => Option.flatMapNullishOr(moment, found => found.storageApps[app])
 	})
 }
 

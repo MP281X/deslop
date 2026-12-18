@@ -65,16 +65,19 @@ import {
 	Table,
 	TableGroup,
 	TableRow,
-	Text
+	Text,
+	VerdictRow
 } from './table.ts'
 import type {Runs} from './table.ts'
 
 import {capacityFigure} from '#src/shared/format.ts'
-import {Control, Profile, SignedIn, accountMenu} from '#src/shared/model.ts'
+import {Control, Profile, SignedIn} from '#src/shared/model.ts'
 import type {MenuItem, Press, SymbolName, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead, READY} from '#src/shared/panes.ts'
 import {sections} from '#src/shared/sections.ts'
 import {Tone} from '#src/shared/tokens.ts'
+import {verdictOf} from '#src/shared/verdict.ts'
+import type {Verdict} from '#src/shared/verdict.ts'
 
 // Values that strain a primitive: an identifier with no break in it, and a sentence.
 const LONG = 'deslop-scope-production-eu-central-1.internal.tailnet-2f9c.ts.net'
@@ -270,30 +273,6 @@ function command(
 	options: {readonly destructive?: boolean; readonly disabled?: boolean} = {}
 ) {
 	return Control.cases.Command.make({id, label, symbol: Option.some('terminal'), ...options})
-}
-
-// The account menu for `profile`: its button in a toolbar, and the menu it opens, drawn open beside it.
-function account<M>(
-	h: Html.H<M>,
-	choose: ToolbarOptions['choose'],
-	profile: Option.Option<Profile>,
-	options: {readonly signOut?: boolean} = {}
-) {
-	const actions = accountMenu({
-		account: Option.some(SignedIn.make({profile, signOut: options.signOut ?? true})),
-		app: 'Deploy',
-		pending: false
-	})
-	return row(
-		h,
-		Toolbar(h, {actions, choose}),
-		Menu(h, {
-			choose,
-			items: Array.flatMap(actions, action => (Control.isAnyOf(['Menu'])(action) ? action.items : [])),
-			label: 'Deploy account',
-			profile
-		})
-	)
 }
 
 function menu<M>(
@@ -558,6 +537,26 @@ function namedRow<M>(
 		Cell(h, COLUMNS.status).children(options.status),
 		options.after
 	)
+}
+
+// A table led by its verdict, opened on its two rows when `expanded`.
+function verdictTable<M>(h: Html.H<M>, key: string, verdict: Verdict, options: {readonly expanded: boolean}) {
+	return Table(h, {
+		columns: NAMED,
+		groups: [
+			VerdictRow(h, {
+				expanded: options.expanded,
+				rows: [
+					namedRow(h, 'api', Text(h, {text: 'api'}), {status: Meta(h, 'Restarting · 3 times in the last hour')}),
+					namedRow(h, 'worker', Text(h, {text: 'worker'}), {status: Meta(h, 'Failed · exit 1')})
+				],
+				toggle: Function.identity,
+				verdict
+			})
+		],
+		key,
+		label: 'Apps'
+	})
 }
 
 // Rows of each kind of target, each forced to `force`: one opening in place, one in a new tab, one doing one thing.
@@ -878,36 +877,6 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 		}),
 		primitive(h, {
 			data: [
-				{
-					label: 'failed picture: the initial',
-					view: account(h, choose, Option.some(Profile.make({avatar: Option.some(MISSING_PICTURE), name: 'mp281x'})))
-				},
-				{
-					label: 'no session to end, such as a tailnet login',
-					view: account(h, choose, Option.some(Profile.make({avatar: Option.none(), name: 'nora'})), {signOut: false})
-				},
-				{label: 'saved session, its account not read yet', view: account(h, choose, Option.none())},
-				{label: 'long name', view: account(h, choose, Option.some(Profile.make({avatar: Option.none(), name: LONG})))}
-			],
-			label: 'Account menu',
-			none: 'Its button carries the icon button’s hover, focus and press states. The palette never lists what it holds; a narrow column never folds it into More.',
-			states: [
-				{
-					label: 'picture',
-					view: account(
-						h,
-						choose,
-						Option.some(Profile.make({avatar: Option.some(sketch(96, 96, 'MP')), name: 'mp281x'}))
-					)
-				},
-				{
-					label: 'no picture: the initial',
-					view: account(h, choose, Option.some(Profile.make({avatar: Option.none(), name: 'dev'})))
-				}
-			]
-		}),
-		primitive(h, {
-			data: [
 				{label: 'empty', view: Chip(h, {label: ''})},
 				{label: 'long', view: Chip(h, {label: SENTENCE, tone: 'warning'})}
 			],
@@ -1129,6 +1098,32 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 							Prose(h).children(ProseText(h, 'quote').children('Keep the reader’s place across a fold.'))
 						)
 					]),
+					wide: true
+				}
+			]
+		}),
+		primitive(h, {
+			data: [
+				{
+					label: 'many names: three, then a count',
+					view: verdictTable(h, 'verdict-many', verdictOf(['api', 'worker', 'db', 'cache', 'queue']), {
+						expanded: false
+					}),
+					wide: true
+				}
+			],
+			label: 'VerdictRow',
+			none: 'It never leaves its place: the words change, so the chart and rows under it never move. Everything ok opens nothing; a press on what needs a look opens it under the row and a second closes it.',
+			states: [
+				{label: 'everything ok', view: verdictTable(h, 'verdict-ok', verdictOf([]), {expanded: false}), wide: true},
+				{
+					label: 'needs a look · closed',
+					view: verdictTable(h, 'verdict-closed', verdictOf(['api', 'worker']), {expanded: false}),
+					wide: true
+				},
+				{
+					label: 'needs a look · open',
+					view: verdictTable(h, 'verdict-open', verdictOf(['api', 'worker']), {expanded: true}),
 					wide: true
 				}
 			]

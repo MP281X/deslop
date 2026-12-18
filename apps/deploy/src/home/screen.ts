@@ -17,7 +17,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import {SLOTS, momentLabel} from '@deslop/components/board'
-import {countOf, percentOf, rangeLabel} from '@deslop/components/format'
+import {countOf, memoryFigure, percentFigure, percentOf, rangeLabel} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import type {State} from '@deslop/components/tokens'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -29,11 +29,11 @@ import {INSTANCE_TRACK_PREFIX} from '#inventory/contract.ts'
 import type {listItem} from '#inventory/screen.ts'
 import {historyApp, itemOwner} from '#inventory/shared.ts'
 import type {Board} from '#machine/screen.ts'
-import {HIGH_LOAD, NEARLY_FULL, cpuAt, memoryAt, fixedLinePoints} from '#machine/screen.ts'
+import {HIGH_LOAD, NEARLY_FULL, cpuAt, memoryAt, fixedLinePoints, storageAt} from '#machine/screen.ts'
 import {AppHour, ProcessUsage, ProcessHistory} from '#metrics/contract.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
-import {checkedSince} from '#processes/screen.ts'
+import {checkedSince, usageLabel} from '#processes/screen.ts'
 import {processList} from '#processes/shared.ts'
 
 export const LABEL = {cpu: 'CPU', memory: 'RAM', storage: 'Disk'} as const
@@ -70,6 +70,42 @@ export function peakTone(fraction: number) {
 	if (fraction >= NEARLY_FULL) return 'error' as const
 	if (fraction >= HIGH_LOAD) return 'warning' as const
 	return undefined
+}
+
+// The readings the home ranks apps by, by metric: CPU as a share of the machine, RAM and disk in bytes.
+const READS = {cpu: cpuAt, memory: memoryAt, storage: storageAt} satisfies Record<TimelineMetric, typeof cpuAt>
+
+// One app's newest reading of `metric` over the board, what share of the machine that is, and its figure: `3 %`, `212 MB`, `1.2 GB`.
+export function usageReading(
+	board: Board,
+	id: AppId,
+	metric: TimelineMetric,
+	machine: {readonly diskTotal: number; readonly memoryTotal: number}
+) {
+	const capacity = {cpu: 100, memory: machine.memoryTotal, storage: machine.diskTotal}[metric]
+	return pipe(
+		Array.findLast(board.moments, moment => Option.isSome(READS[metric](moment, Option.some(id)))),
+		Option.flatMap(moment => READS[metric](moment, Option.some(id))),
+		Option.map(value => ({
+			figure: metric === 'cpu' ? percentFigure(value) : memoryFigure(value / 1e6),
+			share: capacity > 0 ? Number.clamp(value / capacity, {maximum: 1, minimum: 0}) : 0,
+			value
+		}))
+	)
+}
+
+// The newest reading of the hour, which a row's figures report.
+export function latestOf(series: Series) {
+	return Option.flatten(Array.findLast(series, Option.isSome))
+}
+
+// A process's newest reading of the metric the home ranks by; disk is its app's alone, so there a process reads its CPU and RAM.
+export function processFigure(row: {readonly cpu: Series; readonly memory: Series}, metric: TimelineMetric) {
+	if (metric === 'storage') return usageLabel(latestOf(row.cpu), latestOf(row.memory))
+	return Option.match(latestOf(row[metric]), {
+		onNone: Function.constant('—'),
+		onSome: value => (metric === 'cpu' ? percentOf(value) : bytesLabel(value))
+	})
 }
 
 export function timeline(board: Board, id: Option.Option<AppId>) {
@@ -416,6 +452,19 @@ export function appLine(app: ReturnType<typeof listItem>, figures: Option.Option
 				? Option.orElse(app.uptime, () => Option.orElse(restarts, () => reason))
 				: Option.orElse(restarts, () => Option.orElse(reason, () => app.uptime)),
 			figures
+		],
+		Array.getSomes,
+		Array.join(' · '),
+		Option.liftPredicate(String.isNonEmpty)
+	)
+}
+
+// A row's line with its state word first when it needs a look, as `Restarting · 3 restarts in 1 h`; else how long it has run.
+export function stateLine(app: ReturnType<typeof listItem>) {
+	return pipe(
+		[
+			Option.liftPredicate(app.trailing, () => app.status.tone !== 'healthy' && app.trailing !== '—'),
+			appLine(app, Option.none())
 		],
 		Array.getSomes,
 		Array.join(' · '),

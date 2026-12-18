@@ -5,7 +5,6 @@ import {Command, Subscription, UiSchema} from 'effect/ui'
 
 import type {MessageOptions} from '@deslop/components/components'
 import {NOT_FOUND} from '@deslop/components/format'
-import {accountMenu, signOutChoice} from '@deslop/components/model'
 import type {Press} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -201,10 +200,6 @@ export function accessState(account: AccountRead, viewer: Option.Option<SignedAc
 export function withSignOut(screen: ShellScreen) {
 	if (screen.kind === 'not-found') return screen
 
-	const toolbar = {
-		actions: accountMenu({account: screen.signedIn, app: 'Gateway', pending: screen.accountSignOut.pending}),
-		choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen)
-	}
 	if (screen.kind === 'access') {
 		const notices = pipe(
 			screen.accountSignOut.problem,
@@ -218,7 +213,7 @@ export function withSignOut(screen: ShellScreen) {
 			entries: [...notices, ...screen.entries]
 		}
 	}
-	return {...screen, toolbar}
+	return screen
 }
 
 type AccessProblemOptions = MessageOptions & {signIn?: {press: Press; running: boolean}; signOutProblem?: string}

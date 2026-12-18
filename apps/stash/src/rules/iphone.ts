@@ -45,8 +45,10 @@ function citation(
 				row<never>(system, theme, {
 					action: system
 						.Image<never>()
-						.prop('systemName', source.expanded ? 'chevron.up' : 'chevron.down')
+						.prop('systemName', 'chevron.right')
 						.prop('modifiers', [
+							Modifier.cases.rotationEffect.make({angle: source.expanded ? 90 : 0}),
+							Modifier.cases.animation.make({animatedValue: source.expanded, animation: {type: 'snappy'}}),
 							Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
 							Modifier.cases.foregroundStyle.make({style: {hierarchical: 'tertiary'}})
 						]),

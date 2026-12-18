@@ -7,10 +7,11 @@ const OPENERS = ['(', '[', '{']
 const CLOSERS = [')', ']', '}']
 const CONTROLS = ['Button', 'Menu']
 
-// The standard system controls whose symbol alone says what they do, as iOS draws them: Close, Back, a disclosure's chevrons, Share and the keyboard's Dismiss. Every other action shows its word beside its symbol.
+// The standard system controls whose symbol alone says what they do, as iOS draws them: Close, Back, a disclosure's chevron that turns as it opens, the sort's chevrons, Share and the keyboard's Dismiss. Every other action shows its word beside its symbol.
 export const SYSTEM_CONTROL_SYMBOLS = [
 	'chevron.backward',
 	'chevron.down',
+	'chevron.right',
 	'chevron.up',
 	'keyboard.chevron.compact.down',
 	'square.and.arrow.up',
