@@ -232,9 +232,21 @@ const readContainers = Effect.fnUntraced(function* (sampler: Sampler, items: rea
 	if (Array.isReadonlyArrayEmpty(ids)) {
 		return yield* Ref.update(sampler.state, current => ({...current, docker: Option.none()}))
 	}
-	if (!storageDue((yield* Ref.get(sampler.state)).docker, key, now)) return
-	const [cost, used] = yield* Effect.timed(dockerStorage(ids, sampler.home))
+	const previous = (yield* Ref.get(sampler.state)).docker
+	if (!storageDue(previous, key, now)) return
+	const [cost, read] = yield* Effect.timed(Effect.exit(dockerStorage(ids, sampler.home)))
+	// A failed read keeps the last sizes of the containers still listed and waits as long as a finished one would, so a bind walk that times out is not retried every pass.
+	const listed = HashSet.fromIterable(Array.map(items, itemOwner))
+	const used = Exit.isSuccess(read)
+		? read.value
+		: pipe(
+				previous,
+				Option.map(Struct.get('used')),
+				Option.getOrElse(Array.empty<AppStorage>),
+				Array.filter(app => HashSet.has(listed, app.id))
+			)
 	yield* Ref.update(sampler.state, current => ({...current, docker: Option.some({at: now, cost, key, used})}))
+	if (Exit.isFailure(read)) return yield* read
 })
 
 // Every listed workload's disk space, read in the background a few times an hour: each service's directories, and Docker's images, layers and volumes for the containers. A read only ever takes the last reading.
