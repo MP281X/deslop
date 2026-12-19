@@ -38,4 +38,4 @@ Prove real builds on the PR with the same task, data, viewport and crop on both 
 
 - **Clips.** Record each build with `preview_recording_start` / `preview_recording_stop`, same steps on both. A bare video URL in a table cell plays inline.
 - **Stills.** `preview_snapshot` with `save: true`.
-- **Upload.** See [worker](../worker/SKILL.md#screenshots-and-video), then put them in one `| Before | After |` table.
+- **Upload.** See [worker](../worker/SKILL.md#screenshots-and-video), then put them in one `| Before | After |` table, one row per change.

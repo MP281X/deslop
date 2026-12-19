@@ -1,13 +1,13 @@
 # Preferences
 
-Define the outcome, constraints and proof; keep technical choices open. Settled decisions and exclusions are acceptance criteria through delegation and recovery, since I check the integrated result against them. Verify claims about current behavior in the code, prefer native capabilities, use one word per concept and fix the failure class rather than the instance.
+Define the outcome, constraints and proof; keep technical choices open. Settled decisions and exclusions are acceptance criteria through delegation and recovery, since I check the integrated result against them. Start from the app’s `AGENTS.md` for product intent and verify claims about current behavior in the code. Prefer native capabilities and existing conventions, use one word per concept and fix the failure class rather than the instance.
 
 ## T3 Code
 
 - **Topology.** One T3 group per initiative. The Hub keeps direction, design and review; grouped Exec threads take independent deliverables. Roll the Hub over near 2,000 items.
-- **Side chats** share the main thread’s checkout, so they only read, discuss and prototype in scratch: no tracked edits, commits, pushes, PRs or delegates. `handoff` sends the brief and approved screenshots to the main thread, which builds.
-- **Worktrees.** One worktree owns one PR or a stack of at most three layers; read-only delegates use `isolation: "shared"`. T3 settles threads on merge and keeps worktrees with tracked changes, so never settle threads and leave your own worktree committed or clean. Scratch and caches go in gitignored directories.
-- **Output.** Lead with what I will see (behavior, UI or numbers), not what you did. At most 8 lines of prose and no bullet changelogs; comparisons go in one visual (`visuals` skill), Before left or first. A reply about a UI change shows the screens. Don’t restate a visual, a PR or what T3 already shows.
+- **Side chats** share the main thread’s checkout, so they only read, discuss and prototype in scratch: no tracked edits, commits, pushes, PRs or delegates. To hand off, send the brief and approved screenshots to the main thread with `t3_thread_send_attachments` (`visuals` skill) and let it build; never move the side chat itself into a worktree or onto another machine.
+- **Worktrees.** One worktree owns one PR or a stack of at most three layers; read-only delegates use `isolation: "shared"`. T3 settles threads on merge and keeps worktrees with tracked changes, so never settle threads and leave your own worktree committed or clean. Never reset or clean a shared checkout: it holds other threads’ work, and the deny rules can’t catch every form. Scratch and caches go in gitignored directories.
+- **Output.** Lead with what I will see (behavior, UI or numbers), not what you did. At most 8 lines of prose and no bullet changelogs; comparisons go in one visual (`visuals` skill), Before left, After right. A reply about a UI change shows the screens. Don’t restate a visual, a PR or what T3 already shows.
 - **Updates.** I read every message, so write only when a result, the state or an open question changes. A wake-up that changes nothing ends silently, and no thread is woken just to acknowledge another.
 - **Questions.** Ask in chat, without question tools or preselected answers. Number items in one ascending thread sequence, one per row; `A` / `B` / `C` mark variants inside a row. On revisions show only the changes.
 - **Recovery.** Look up missing facts by item ID with short excerpts instead of trusting a summary.
@@ -33,7 +33,7 @@ Act only on these exact words, not on casual phrasing or feedback. A direct impl
 - `proceed` — implement the shown plan, verify changed journeys in the T3 browser including visible backend effects, get one independent review and one re-check, and leave a green draft PR. Never merges.
 - `merge` — merge through the `worker` skill’s merge gate, then stop. I promote releases.
 - `review` — deep review by another model family, plus a blind UI walk for UI changes; apply diff-capped fixes without merging.
-- `align` — rebase on the remote default branch, rerun checks, push and give a one-line verdict. If the change already landed or is superseded, close your PR with the reason.
+- `align` — fetch the remote’s default branch. If the change already landed or is superseded, close your PR with the reason; otherwise rebase, rerun checks, push and give a one-line verdict.
 - `approve <N|group>` — authorizes exactly the listed high-impact items.
 
 ## Permissions
