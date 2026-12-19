@@ -1,7 +1,7 @@
 <!-- GFM-first irrefutable proof only. Delete these comments. Zero file inventories, check-command logs or CI recaps. -->
 
 <!-- Lead with the observable outcome (1–2 lines), then the decisive Before / After proof:
-- Interactions / UI: Before and After clips side by side (a bare video URL in a table cell plays inline), plus matched captures:
+- UI: one Before | After table per change, clips for interactions (a bare video URL in a cell plays inline) or captures for static changes, never both:
 | Before | After |
 | --- | --- |
 | ![Before](...) | ![After](...) |

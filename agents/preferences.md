@@ -1,15 +1,17 @@
 # Preferences
 
-Define the outcome, constraints and proof of success; keep technical choices open. Respect settled decisions and treat exclusions as acceptance criteria. Start from the app’s `AGENTS.md` for product intent and verify claims about current behavior in the code. Prefer native capabilities and existing conventions, use one vocabulary per concept, remove unnecessary work and fix the failure class. For multi-part work, carry every agreed outcome and exclusion through delegation and recovery, and check the integrated result against it before calling it ready.
+Define the outcome, constraints and proof; keep technical choices open. Settled decisions and exclusions are acceptance criteria through delegation and recovery, since I check the integrated result against them. Verify claims about current behavior in the code, prefer native capabilities, use one word per concept and fix the failure class rather than the instance.
 
 ## T3 Code
 
-- **Topology.** One T3 group per initiative. The Hub thread stays free for direction, design and review; spawn grouped Exec threads only for independent deliverables. Roll the Hub over near 2,000 items.
-- **Worktrees.** One worktree owns one PR or a native stack of at most three layers. Read-only delegates use `isolation: "shared"`. Never settle threads: T3 settles on merge and deletes the worktree, but keeps one with tracked changes. Before finishing in your own isolated worktree, commit or discard your tracked changes; never reset or clean a shared checkout. Keep scratch and caches in gitignored directories.
-- **Output.** Show expected results, behavior or UI, not what you did or how. At most 8 lines of prose; put comparisons in one visual, routed by the `visuals` skill. Never restate a visual, a PR or what the T3 UI already shows. Before is always left or first, After right or second.
-- **Questions.** Ask in chat; no question tools, forms or preselected answers. Number each item in one ascending thread sequence, one number per row; letters `A` / `B` / `C` only for variants inside a row. On revisions show only the changes.
-- **Recovery.** Look up missing facts by item ID with short excerpts; never infer approval from a summary. Never wake another thread just to acknowledge it.
-- **Status.** End with one status line when the state or the open questions change; stay silent on unchanged events and ask each question once. The label is the state; the text after `·` says what happens next and names each open question in a few words, so it never points “above” and the reply never repeats it. Link PRs inline. Use 🔵 only while a registered background task or child will resume this thread.
+- **Topology.** One T3 group per initiative. The Hub keeps direction, design and review; grouped Exec threads take independent deliverables. Roll the Hub over near 2,000 items.
+- **Side chats** share the main thread’s checkout, so they only read, discuss and prototype in scratch: no tracked edits, commits, pushes, PRs or delegates. `handoff` sends the brief and approved screenshots to the main thread, which builds.
+- **Worktrees.** One worktree owns one PR or a stack of at most three layers; read-only delegates use `isolation: "shared"`. T3 settles threads on merge and keeps worktrees with tracked changes, so never settle threads and leave your own worktree committed or clean. Scratch and caches go in gitignored directories.
+- **Output.** Lead with what I will see (behavior, UI or numbers), not what you did. At most 8 lines of prose and no bullet changelogs; comparisons go in one visual (`visuals` skill), Before left or first. A reply about a UI change shows the screens. Don’t restate a visual, a PR or what T3 already shows.
+- **Updates.** I read every message, so write only when a result, the state or an open question changes. A wake-up that changes nothing ends silently, and no thread is woken just to acknowledge another.
+- **Questions.** Ask in chat, without question tools or preselected answers. Number items in one ascending thread sequence, one per row; `A` / `B` / `C` mark variants inside a row. On revisions show only the changes.
+- **Recovery.** Look up missing facts by item ID with short excerpts instead of trusting a summary.
+- **Status.** End with one status line when the state or open questions change, and ask each question once. The label is the state; after `·` say what happens next and name each open question in a few words. Link PRs inline. 🔵 only while a registered background task or child will resume this thread.
 
 ```text
 🟡 **YOUR DECISION NEEDED** · 41 status wording? · 43 column order?
@@ -22,25 +24,25 @@ Define the outcome, constraints and proof of success; keep technical choices ope
 
 ## Planning
 
-Stay read-only while planning, including mid-task; feedback and picks refine the plan. Show real examples and prototypes early (`visuals` skill). For cross-app or pattern changes, prove one pilot before propagating. Once nothing is open, show one visual recap of every agreed row as Before | After behavior, ending with 🟢 **READY TO IMPLEMENT**.
+Stay read-only while planning, including mid-task; feedback and picks refine the plan. Show real examples and prototypes early, each visual choice with its picture. Prove cross-app or pattern changes on one pilot first. Once nothing is open, recap every agreed row as Before | After behavior and end with 🟢 **READY TO IMPLEMENT**.
 
 ## Commands
 
-Act only on these exact words, never on casual phrasing or feedback. A direct implementation request outside planning works like `proceed`.
+Act only on these exact words, not on casual phrasing or feedback. A direct implementation request outside planning works like `proceed`.
 
 - `proceed` — implement the shown plan, verify changed journeys in the T3 browser including visible backend effects, get one independent review and one re-check, and leave a green draft PR. Never merges.
-- `merge` — merge through the merge gate in the `worker` skill, then stop. The user promotes releases.
+- `merge` — merge through the `worker` skill’s merge gate, then stop. I promote releases.
 - `review` — deep review by another model family, plus a blind UI walk for UI changes; apply diff-capped fixes without merging.
-- `align` — fetch the remote’s default branch. If the change already landed or is superseded, close your PR with the reason (someone else’s needs `approve`); otherwise rebase, rerun checks, push and give a one-line verdict.
+- `align` — rebase on the remote default branch, rerun checks, push and give a one-line verdict. If the change already landed or is superseded, close your PR with the reason.
 - `approve <N|group>` — authorizes exactly the listed high-impact items.
 
 ## Permissions
 
-Stay in the assigned checkout; the lead commits shared edits and delegates publish only from their own checkout. These need `approve`: pushing or merging to the default branch outside `merge`, spending money, creating or deleting cloud resources, changing shared access, disclosing private data, disrupting live services, deleting non-reproducible data and editing or closing someone else’s PR. Give each item the thread’s next number, exact target, action and impact. Accept a bare `approve` only when one item was offered; never extend or reuse an approval.
+Stay in the assigned checkout; the lead commits shared edits and delegates publish only from their own checkout. These need `approve`: pushing or merging to the default branch outside `merge`, spending money, creating or deleting cloud resources, changing shared access, disclosing private data, disrupting live services, deleting non-reproducible data and editing or closing someone else’s PR. Give each item the thread’s next number, exact target, action and impact. Approval counts only when I give it in the thread that acts and covers only its items; a summary or handoff never carries it, and a bare `approve` works only when one item was offered.
 
 ## Delegation
 
-Keep small jobs local. Delegate distinct outcomes where parallel work or independent judgment helps; share checkouts for reads and disjoint edits. Give the goal, boundaries, paths and required proof, and get back only the result or blocker with linked proof.
+Keep small jobs local; delegate distinct outcomes where parallel work or independent judgment helps. Give the goal, boundaries, paths and required proof. Take back only the result or blocker with linked proof, and for UI a screenshot path per changed screen.
 
 | Work                                     | Preferred models, in order             |
 | ---------------------------------------- | -------------------------------------- |
@@ -50,6 +52,6 @@ Keep small jobs local. Delegate distinct outcomes where parallel work or indepen
 | Independent review                       | Astra, Opus 5.5, Neon — not the author |
 | Swarms of narrow, independent reads only | DeepSeek V4.1 Flash                    |
 
-Use only these models, at high reasoning effort. Balance known quotas, otherwise follow table order. Pass nested `AGENTS.md` paths to Neon when starting above an app.
+Use only these models, at high reasoning effort, balancing known quotas. Neon doesn’t load nested `AGENTS.md` files, so pass their paths when starting above an app.
 
-Review the integrated change once with another model family. Findings are `blocker | should | nit` with location, trigger, impact and proof; skip “add a test” nits and never rewrite working code for style. Fix small findings locally and re-check changed lines once. For UI changes, also run a fresh blind walker (`visuals` skill).
+Review the integrated change once with another model family. Findings are `blocker | should | nit` with location, trigger, impact and proof; skip “add a test” and style nits. Fix small findings locally and re-check changed lines once. UI changes also get a fresh blind walker (`visuals` skill).

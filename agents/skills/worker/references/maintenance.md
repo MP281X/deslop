@@ -34,7 +34,7 @@ Remove undeclared recreatable state only; preserve anything unverified, active o
 
 - **Disk & units:** `df -h`, `df -i`, `du -xhd1 ~ /var/lib /tmp`; `systemctl --failed` and `systemctl --user --failed` empty.
 - **Services:** `docker info` without `sudo`; `t3 --version` matches `activeVersion`; `t3 doctor --base-dir ~/.t3 --dry-run` clean; `t3 connect status` reachable; `sudo sshd -T` keys-only; `git -C ~/dual ls-remote -q origin HEAD` succeeds; configured T3 MCPs expose tools.
-- **Agents & scripts:** verify all agent links below are symlinks (only `~/.codex/skills/.system` is a real dir), `~/deslop` is clean on `main`, and project scripts match `defaultProjectScripts`.
+- **Agents & scripts:** verify all agent links below are symlinks (only `~/.codex/skills/.system` and `~/.codex/rules` are real dirs), `~/deslop` is clean on `main`, and project scripts match `defaultProjectScripts`.
 
 ## Agent links
 
@@ -47,7 +47,7 @@ Run after adding/removing a skill or if a harness replaces a symlink with a file
 ```bash
 set -eu
 r=~/deslop/agents
-mkdir -p ~/.claude ~/.codex/skills ~/.gemini/config
+mkdir -p ~/.claude ~/.codex/skills ~/.codex/rules ~/.gemini/config
 ln -sfn $r/claude/settings.json ~/.claude/settings.json
 ln -sfn $r/preferences.md ~/.claude/CLAUDE.md
 link_agent_skills() {
@@ -62,6 +62,7 @@ find ~/.codex/skills -maxdepth 1 -type l -lname "$r/skills/*" ! -exec test -e {}
 ln -sfn $r/skills/* ~/.codex/skills/
 ln -sfn $r/preferences.md ~/.codex/AGENTS.md
 ln -sfn $r/codex/config.toml ~/.codex/config.toml
+ln -sfn $r/codex/rules/deny.rules ~/.codex/rules/deny.rules
 if [ "$(readlink ~/.codex/instructions.md 2>/dev/null || true)" = "$r/preferences.md" ] && ! grep -q '^model_instructions_file' ~/.codex/config.toml; then
   unlink ~/.codex/instructions.md
 fi

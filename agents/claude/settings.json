@@ -26,7 +26,13 @@
 			"EnterPlanMode",
 			"ExitPlanMode",
 			"Monitor",
-			"PushNotification"
+			"PushNotification",
+			"Bash(git reset --hard:*)",
+			"Bash(git clean:*)",
+			"Bash(git stash drop:*)",
+			"Bash(git stash clear:*)",
+			"Read(~/.ssh/**)",
+			"Read(~/.t3/userdata/secrets/**)"
 		]
 	},
 	"disableClaudeAiConnectors": true,

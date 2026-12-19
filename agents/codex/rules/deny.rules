@@ -1,0 +1,4 @@
+# Checkouts and the stash stack are shared between threads; these lose work that may belong to another thread.
+prefix_rule(pattern=["git", "reset", "--hard"], decision="forbidden", justification="Commit, or git restore named paths in your own worktree.")
+prefix_rule(pattern=["git", "clean"], decision="forbidden", justification="Delete named scratch paths instead.")
+prefix_rule(pattern=["git", "stash", ["drop", "clear"]], decision="forbidden", justification="The stash stack is shared with every worktree.")
