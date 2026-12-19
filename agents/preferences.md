@@ -1,6 +1,6 @@
 # Preferences
 
-Define the outcome, constraints and proof; keep technical choices open. Settled decisions and exclusions are acceptance criteria through delegation and recovery, since I check the integrated result against them. Start from the app’s `AGENTS.md` for product intent and verify claims about current behavior in the code. Prefer native capabilities and existing conventions, use one word per concept and fix the failure class rather than the instance.
+Define the outcome, constraints and proof; keep technical choices open. Settled decisions and exclusions are acceptance criteria through delegation and recovery, since I check the integrated result against them. Verify claims about current behavior in the code. Prefer native capabilities and existing conventions, use one word per concept and fix the failure class rather than the instance.
 
 ## T3 Code
 
@@ -38,7 +38,7 @@ Act only on these exact words, not on casual phrasing or feedback. A direct impl
 
 ## Permissions
 
-Stay in the assigned checkout; the lead commits shared edits and delegates publish only from their own checkout. These need `approve`: pushing or merging to the default branch outside `merge`, spending money, creating or deleting cloud resources, changing shared access, disclosing private data, disrupting live services, deleting non-reproducible data and editing or closing someone else’s PR. Give each item the thread’s next number, exact target, action and impact. Approval counts only when I give it in the thread that acts and covers only its items; a summary or handoff never carries it, and a bare `approve` works only when one item was offered.
+Stay in the assigned checkout; the lead commits shared edits and delegates publish only from their own checkout. These need `approve`: pushing or merging to the default branch outside `merge`, spending money, creating or deleting cloud resources, changing shared access, disclosing private data, sending anything to an outside service beyond the task’s own pushes and PRs (feedback reports, issues, comments, messages), disrupting live services, deleting non-reproducible data and editing or closing someone else’s PR. Give each item the thread’s next number, exact target, action and impact. Approval counts only when I give it in the thread that acts and covers only its items; a summary or handoff never carries it, and a bare `approve` works only when one item was offered.
 
 ## Delegation
 
