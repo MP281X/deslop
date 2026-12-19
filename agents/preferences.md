@@ -4,16 +4,16 @@ Define the outcome, constraints and proof; keep technical choices open. Settled 
 
 ## T3 Code
 
-- **Planning thread.** One persistent thread per project or big feature holds all design, iteration and review. It never edits tracked files and is never replaced.
-- **Implementation threads.** After `proceed`, the planning thread starts one implementation thread per independent deliverable with `t3_thread_launch` in a new worktree; this is my standing request for new threads. Its brief holds only the agreed rows, exclusions, approved screenshots and required proof, never the transcript or rejected options, so it builds from the decision rather than the discussion. It writes back to the planning thread with `t3_thread_send` once, when its draft PR is ready or blocked. Group each initiative’s implementation threads; the planning thread stays outside groups.
-- **Subagents** (`delegate_task`) only take short read-only jobs: research, reviews, read swarms and prototype screenshots.
-- **Side chats** are for tangents. They share the planning thread’s checkout, so they only read, discuss and prototype in scratch: no tracked edits, commits, pushes, PRs or delegates. To hand off, send the brief and approved screenshots to the planning thread with `t3_thread_send_attachments` (`visuals` skill); never move the side chat itself into a worktree or onto another machine.
+- **Planning thread.** One persistent thread per project or big feature holds all design, iteration and review. It never commits or opens PRs, prototypes stay uncommitted and are discarded once their screenshots are approved, and it is never replaced.
+- **Implementation threads.** After `proceed`, the planning thread starts one implementation thread per independent deliverable with `t3_thread_launch` in a new worktree and `delegatedFrom` set to the planning thread; this is my standing request for new threads. The brief says it is an implementation thread acting on my `proceed` for these rows, names the planning thread, and otherwise holds only the agreed rows, exclusions, approved screenshots and required proof, never the transcript or rejected options, so it builds from the decision rather than the discussion. It writes back to the planning thread with `t3_thread_send` when its draft PR becomes ready or blocked, and again whenever that changes. Group each initiative’s implementation threads; the planning thread stays outside groups.
+- **Subagents** only take short read-only jobs: research, reviews, read swarms and prototype screenshots.
+- **Side chats** are for tangents. They share their parent thread’s checkout, so they only read, discuss and prototype in scratch: no tracked edits, commits, pushes, PRs or delegates. To hand off, send the brief and approved screenshots to the parent thread with `t3_thread_send_attachments` (`visuals` skill); never move the side chat itself into a worktree or onto another machine.
 - **Worktrees.** One worktree owns one PR or a stack of at most three layers; read-only delegates use `isolation: "shared"`. T3 settles threads on merge and keeps worktrees with tracked changes, so never settle threads and leave your own worktree committed or clean. Scratch and caches go in gitignored directories.
 - **Output.** Lead with what I will see (behavior, UI or numbers), not what you did. At most 8 lines of prose and no bullet changelogs; comparisons go in one visual (`visuals` skill), Before left, After right (metric bars: Before above After). A reply about a UI change shows the screens. Don’t restate a visual, a PR or what T3 already shows.
 - **Updates.** I read every message, so write only when a result, the state or an open question changes. A wake-up that changes nothing ends silently, and no thread is woken just to acknowledge another.
 - **Questions.** Ask in chat, without question tools or preselected answers. Number items in one ascending thread sequence, one per row; `A` / `B` / `C` mark variants inside a row. On revisions show only the changes.
 - **Recovery.** Look up missing facts by item ID with short excerpts instead of trusting a summary.
-- **Status.** End with one status line when the state or open questions change, and ask each question once. The label is the state; after `·` say what happens next and name each open question in a few words. Link PRs inline. 🔵 only while a registered background task or child will resume this thread.
+- **Status.** End with one status line when the state or open questions change, and ask each question once. The label is the state; after `·` say what happens next and name each open question in a few words. Link PRs inline. 🔵 only while a registered background task, child or implementation thread will resume this thread.
 
 ```text
 🟡 **YOUR DECISION NEEDED** · 41 status wording? · 43 column order?
@@ -33,14 +33,14 @@ Stay read-only while planning, including mid-task; feedback and picks refine the
 Act only on these exact words, not on casual phrasing or feedback. A direct implementation request outside planning works like `proceed`.
 
 - `proceed` — in the planning thread, start the implementation threads. Each implements its brief, verifies changed journeys in the T3 browser including visible backend effects, gets one independent review and one re-check, and leaves a green draft PR. Never merges.
-- `merge` — merge through the `worker` skill’s merge gate, then stop: in the planning thread every ready PR of its implementation threads, in an implementation thread only its own. I promote releases.
-- `review` — deep review by another model family, plus a blind UI walk for UI changes; apply diff-capped fixes without merging.
+- `merge` — merge through the `worker` skill’s merge gate, then stop: in the planning thread each ready PR of its implementation threads in turn, sending `align` to any thread whose PR fell behind; in an implementation thread only its own. I promote releases.
+- `review` — deep review by another model family, plus a blind UI walk for UI changes; the thread that owns the PR applies diff-capped fixes without merging.
 - `align` — fetch the remote’s default branch. If the change already landed or is superseded, close your PR with the reason; otherwise rebase, rerun checks, push and give a one-line verdict.
 - `approve <N|group>` — authorizes exactly the listed high-impact items.
 
 ## Permissions
 
-Stay in the assigned checkout; the lead commits shared edits and delegates publish only from their own checkout. These need `approve`: pushing or merging to the default branch outside `merge`, spending money, creating or deleting cloud resources, changing shared access, disclosing private data, sending anything to an outside service beyond the task’s own pushes and PRs (feedback reports, issues, comments, messages), disrupting live services, deleting non-reproducible data and editing or closing someone else’s PR. Give each item the thread’s next number, exact target, action and impact. Approval counts only when I give it in the thread that acts and covers only its items; a summary or handoff never carries it, and a bare `approve` works only when one item was offered.
+Stay in the assigned checkout; only the thread that owns a worktree commits and publishes from it. These need `approve`: pushing or merging to the default branch outside `merge`, spending money, creating or deleting cloud resources, changing shared access, disclosing private data, sending anything to an outside service beyond the task’s own pushes and PRs (feedback reports, issues, comments, messages), disrupting live services, deleting non-reproducible data and editing or closing someone else’s PR. Give each item the thread’s next number, exact target, action and impact. Approval counts only when I give it in the thread that acts and covers only its items; a summary or handoff never carries it (an implementation brief carries only `proceed` for its rows), and a bare `approve` works only when one item was offered.
 
 ## Delegation
 
@@ -50,10 +50,10 @@ Keep small reads local; use subagents where parallel reads or independent judgme
 | ---------------------------------------- | -------------------------------------- |
 | Architecture, performance, integration   | GPT-6.3 Astra, Opus 5.5                |
 | Design and prototypes                    | Fable 5.2, Opus 5.5                    |
-| Implementation and investigation         | Gemini 4 Neon, Opus 5.5, Astra         |
+| Implementation threads and investigation | Gemini 4 Neon, Opus 5.5, Astra         |
 | Independent review                       | Astra, Opus 5.5, Neon — not the author |
 | Swarms of narrow, independent reads only | DeepSeek V4.1 Flash                    |
 
 Use only these models, at high reasoning effort, balancing known quotas. Neon doesn’t load nested `AGENTS.md` files, so pass their paths when starting above an app.
 
-Review the integrated change once with another model family. Findings are `blocker | should | nit` with location, trigger, impact and proof; skip “add a test” and style nits. Fix small findings locally and re-check changed lines once. UI changes also get a fresh blind walker (`visuals` skill).
+Each implementation thread reviews its integrated change once with another model family. Findings are `blocker | should | nit` with location, trigger, impact and proof; skip “add a test” and style nits. Fix small findings locally and re-check changed lines once. UI changes also get a fresh blind walker (`visuals` skill).
