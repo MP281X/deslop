@@ -9,5 +9,7 @@ Local settings go in this app’s untracked `.env`:
 
 ```dotenv
 APNS_KEY=
+APNS_KEY_ID=
+APNS_TEAM_ID=
 # EXPO_PUBLIC_OPM_DEVELOPMENT=1
 ```

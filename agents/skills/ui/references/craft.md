@@ -10,7 +10,6 @@ Where the repository has a design system (`@deslop/components`, `@dual/ui`), its
 2. **Real UI.** Build each variant from the design system's primitives in the repository's gallery or app, open it in the preview browser and screenshot it beside its Mobbin reference. Label anything that can't be built yet (such as iPhone without the Mac) `Mockup`.
 3. **Hard case.** Use realistic volume, repeated names, long values, empty and failed states. Cut chrome that changes no decision.
 4. **Variants.** Show 2–3 genuinely different approaches on the same task and data, plus your pick.
-5. **Pilot.** For multi-app changes, prove one app end to end before propagating.
 
 ## Restraint
 

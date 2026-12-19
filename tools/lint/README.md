@@ -35,12 +35,12 @@ export type Width = typeof Width.Type
 export const Width = Schema.Number
 ```
 
-Effect reads `effectFn`, `extendedKeyDetection` and `pipeableMinArgCount` from tsconfig. The Oxlint plugin rejects these settings as rule options. Use `--fix` for automatic edits. Effect code actions exposed through `--fix-suggestions` can change inference or introduce conflicting imports, so apply them only to reviewed cases.
+Effect reads `effectFn`, `extendedKeyDetection` and `pipeableMinArgCount` from tsconfig. The Oxlint plugin rejects these settings as rule options. Effect code actions exposed through `--fix-suggestions` can change inference or introduce conflicting imports, so apply them only to reviewed cases.
 
 The typed pipe check starts at three calls. The syntax rule also checks nested data-first dual calls on plain data. Review evaluation order and inferred types before changing chains.
 
 The barrel list omits `@effect/ui-native` because its kit barrel reaches React Native from shared web screens.
 
-Add ignores and repository-specific selectors to the preset's `lint.rules['@deslop/lint/no-restricted-syntax']`, not in place of it.
+Add file ignores in `lint.ignorePatterns`, and append repository-specific selectors to the preset's `lint.rules['@deslop/lint/no-restricted-syntax']` rather than replacing it.
 
 Under the shared compiler's `exactOptionalPropertyTypes`, omit an absent optional property, or pass an `Option` through when absence is part of the value. Use explicit `| undefined` only for third-party contracts that require it.
