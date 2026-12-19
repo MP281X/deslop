@@ -30,7 +30,7 @@ Send only the approved screenshots, inspected for state, scale, legibility and p
 
 ## Blind UI walk
 
-On the finished head, give a fresh walker only the goal, the approved screenshots, the platforms and the running builds (base and head, or head only for a new flow) — no click path, diff, PR or claims. The walker confirms which build is running, starts at the normal entry point, completes the task, leaves and returns, on the same data and viewports, including empty, many, long and failed states, least privilege, keyboard and pointer, and a mid-task resize. Ask what it could do unaided and why. Fix unexplained drift and replay only the affected paths; missing proof blocks readiness.
+On the finished head, give a fresh walker only the goal, the approved screenshots, the platforms and the running builds (base and head, or head only for a new flow) — no click path, diff, PR or claims. The walker confirms which build is running, starts at the normal entry point, completes the task, leaves and returns, on the same data and viewports, including empty, many, long and failed states, least privilege, keyboard and pointer, and a mid-task resize. Ask what it could do unaided and why. Fix unexplained drift and replay only the affected paths; missing proof blocks 🟢 READY FOR HUMAN REVIEW.
 
 ## Evidence
 
