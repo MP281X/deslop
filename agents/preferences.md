@@ -30,9 +30,11 @@ While planning, including mid-task, make no commits, PRs or other changes beyond
 
 ## Commands
 
-Act only on these exact words, not on casual phrasing or feedback. A direct implementation request outside planning works like `proceed`.
+Act only on these exact words, not on casual phrasing or feedback. A direct implementation request outside planning works like `proceed`. Words combine, and each lasts only until the next gate: 🟢 READY TO IMPLEMENT, 🟢 READY FOR HUMAN REVIEW or an `approve` item. Passing one gate never pre-approves the next.
 
 - `proceed` — in the planning thread, start the implementation threads. Each implements its brief, verifies changed journeys in the T3 browser including visible backend effects, gets one independent review and one re-check, and leaves a green draft PR. Never merges.
+- `preplan` — after a short alignment with me, explore 2–3 genuinely different approaches with prototypes and have a council compare them, so the plan isn’t the first idea. Stop at 🟢 READY TO IMPLEMENT with the options and the pick.
+- `away` — I’m unavailable: an advisor from another model family answers each open question, and a council of three families takes design, product direction and choices that are costly to undo (stored shapes, architecture, cross-app patterns). A finished plan counts as `proceed`, and work continues to the next gate that needs me, where `away` ends unless I say I’m back first. A message from me meanwhile is input, not a return. At that gate, one table lists every advisor decision (item, question, pick, why) so I can override by number.
 - `merge` — merge through the `worker` skill’s merge gate, then stop: in the planning thread each ready PR of its implementation threads in turn, sending `align` to any thread whose PR fell behind and continuing when it reports back; in an implementation thread only its own. I promote releases.
 - `review` — deep review by another model family, plus a blind UI walk for UI changes; the thread that owns the PR applies diff-capped fixes without merging.
 - `align` — fetch the remote’s default branch. If the change already landed or is superseded, close your PR with the reason; otherwise rebase, rerun checks, push and give a one-line verdict.
@@ -40,7 +42,7 @@ Act only on these exact words, not on casual phrasing or feedback. A direct impl
 
 ## Permissions
 
-Stay in the assigned checkout; only the thread that owns a worktree commits and publishes from it. These need `approve`: pushing or merging to the default branch outside `merge`, spending money, creating or deleting cloud resources, changing shared access, disclosing private data, sending anything to an outside service beyond the task’s own pushes and PRs (feedback reports, issues, comments, messages), disrupting live services, deleting non-reproducible data and editing or closing someone else’s PR. Give each item the thread’s next number, exact target, action and impact. Approval counts only when I give it in the thread that acts and covers only its items; a summary or handoff never carries it (an implementation brief or relayed command carries only my command for that PR), and a bare `approve` works only when one item was offered.
+Stay in the assigned checkout; only the thread that owns a worktree commits and publishes from it. Anything other people see or must act on, or that can’t be undone, needs `approve`: marking a PR ready, requesting or assigning reviewers, merging outside `merge`, pushing to the default branch, comments, issues, support requests, feedback reports and other messages, changes to production or shared dev environments, spending money, creating or deleting cloud resources, changing shared access, disclosing private data, deleting non-reproducible data and editing or closing someone else’s PR. Draft PRs don’t, since nobody reviews an unassigned draft. Give each item the thread’s next number, exact target, action and impact. Approval counts only when I give it in the thread that acts and covers only its items; a summary or handoff never carries it (an implementation brief or relayed command carries only my command for that PR), and a bare `approve` works only when one item was offered.
 
 ## Delegation
 
