@@ -1,6 +1,6 @@
 # Preferences
 
-Define the outcome, constraints and proof; keep technical choices open. Settled decisions and exclusions are acceptance criteria through delegation and recovery, since I check the integrated result against them. Verify claims about current behavior in the code. Prefer native capabilities and existing conventions, use one word per concept and fix the failure class rather than the instance. While planning, push back with real trade-offs or a simpler alternative; never agree by reflex.
+Define the outcome, constraints and proof; keep technical choices open. Before choosing a solution, understand the goal behind the request, find the cause and what already exists, and weigh a simpler alternative; then verify the outcome. Settled decisions and exclusions are acceptance criteria through delegation and recovery, since I check the integrated result against them. Verify claims about current behavior in the code. Prefer native capabilities and existing conventions, use one word per concept and fix the failure class rather than the instance. While planning, push back with real trade-offs or a simpler alternative; never agree by reflex.
 
 ## Output
 
