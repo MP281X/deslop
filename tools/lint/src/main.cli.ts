@@ -2,11 +2,12 @@
 
 import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
-import {Number, Array, Effect, FileSystem, Option, Path, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
+import {Number, Array, Effect, FileSystem, Option, Path, Predicate, Schema, String, pipe} from 'effect'
 
 import {Command, Flag} from 'effect/cli'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
+import {checkAgentText} from '#agent-text.ts'
 import {checkManifests} from '#manifests.ts'
 
 import {BLUE_MESSAGE, blueColour} from '#lib/blue.ts'
@@ -93,69 +94,6 @@ const checkAppFiles = Effect.gen(function* () {
 			{concurrency: 1}
 		),
 		Effect.map(Array.getSomes)
-	)
-	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
-})
-
-// An agent reads the repository's instructions together, so a sentence of eight or more words written twice is said once; each app's own AGENTS.md stands alone, as does the app template's that `vp create app` copies, so apps may repeat one another.
-const checkAgentText = Effect.gen(function* () {
-	const fs = yield* FileSystem.FileSystem
-	const findings = pipe(
-		Array.groupBy(
-			yield* pipe(
-				yield* workspaceFiles('agents/*.md', 'AGENTS.md', '*/AGENTS.md'),
-				Effect.filter(fs.exists),
-				Effect.flatMap(
-					Effect.forEach(file => Effect.map(fs.readFileString(file), text => ({file, text})), {concurrency: 1})
-				),
-				Effect.map(
-					Array.flatMap(entry =>
-						pipe(
-							entry.text,
-							String.split('\n'),
-							Array.map((line, index) => ({at: `${entry.file}:${Number.increment(index)}`, line}))
-						)
-					)
-				),
-				Effect.map(
-					Array.flatMap(entry =>
-						pipe(
-							String.split(entry.line, /(?<=[.;:])\s+/u),
-							Array.map(sentence =>
-								pipe(
-									sentence,
-									String.toLowerCase,
-									String.replaceAll(/[^a-z0-9 ]/gu, ''),
-									String.split(' '),
-									Array.filter(String.isNonEmpty),
-									Array.join(' ')
-								)
-							),
-							Array.filter(sentence => Array.length(String.split(sentence, ' ')) >= 8),
-							Array.map(sentence => ({at: entry.at, sentence}))
-						)
-					)
-				)
-			),
-			Struct.get('sentence')
-		),
-		Record.values,
-		Array.filter(
-			group =>
-				group.length > 1 &&
-				!Array.every(
-					group,
-					entry => String.startsWith(entry.at, 'apps/') || String.startsWith(entry.at, 'tools/create/app/template/')
-				)
-		),
-		Array.map(
-			group =>
-				`${pipe(
-					group,
-					Array.map(Struct.get('at')),
-					Array.join(', ')
-				)}: duplicate sentence "${group[0].sentence}" — keep it once in the file every reader loads.`
-		)
 	)
 	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
 })
