@@ -42,7 +42,7 @@
 		"@deslop/create": "workspace:*"
 	},
 	"peerDependencies": {
-		"@effect/tsgo": ">=0.78",
-		"vite-plus": "^1.10"
+		"@effect/tsgo": ">=0.79",
+		"vite-plus": "^1.11"
 	}
 }

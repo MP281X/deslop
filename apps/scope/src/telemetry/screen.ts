@@ -239,12 +239,12 @@ export function logRows(page: Option.Option<ReturnType<typeof diagnosticOf>>) {
 				time: inZone(log.time, 'second')
 			}))
 		),
-		more: Option.match(page, {
-			onNone: Function.constFalse,
-			onSome: value =>
+		more: Option.exists(
+			page,
+			value =>
 				Predicate.isUndefined(problem) &&
 				(Option.isSome(value.next) || (Option.isNone(value.present) && Array.isReadonlyArrayNonEmpty(value.history)))
-		}),
+		),
 		// Which page the place of the next one follows, so each page's place is a row of its own.
 		pages: Option.match(page, {onNone: Function.constant(0), onSome: value => value.history.length}),
 		problem

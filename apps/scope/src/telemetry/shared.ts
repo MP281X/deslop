@@ -41,15 +41,12 @@ export function excessOverUsual(durationMs: number, usualMs: Option.Option<numbe
 // Whether an operation's current duration is reliably slower than its usual baseline.
 export function isReliablySlow(duration: Duration.Duration, usual: Option.Option<Duration.Duration>, count: number) {
 	if (count <= 0) return false
-	return Option.match(usual, {
-		onNone: Function.constFalse,
-		onSome: baseline => {
-			const currentMs = Duration.toMillis(duration)
-			const usualMs = Duration.toMillis(baseline)
-			const excess = currentMs - usualMs
-			if (count >= 2) return currentMs >= usualMs * SLOW_RATIO && excess >= SLOW_MIN_EXCESS_MS
-			return currentMs >= usualMs * SINGLE_SLOW_RATIO && excess >= SINGLE_SLOW_MIN_EXCESS_MS
-		}
+	return Option.exists(usual, baseline => {
+		const currentMs = Duration.toMillis(duration)
+		const usualMs = Duration.toMillis(baseline)
+		const excess = currentMs - usualMs
+		if (count >= 2) return currentMs >= usualMs * SLOW_RATIO && excess >= SLOW_MIN_EXCESS_MS
+		return currentMs >= usualMs * SINGLE_SLOW_RATIO && excess >= SINGLE_SLOW_MIN_EXCESS_MS
 	})
 }
 

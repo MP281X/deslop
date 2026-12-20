@@ -5,10 +5,10 @@ packages:
 
 catalog:
   # Keep the compiler, bundler and test runner aligned with the versions bundled by Vite+.
-  vite-plus: 1.10.0
-  tsrs: 7.1.0-rc.1
+  vite-plus: 1.11.1
+  tsrs: 7.1.0-rc.5
   '@effect/tsgo': latest
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
   vitest: 5.1.2
   # Expo SDK 58's native template builds against React Native 0.88; move it with the Expo SDK (deslop-lint manifests fails when they part).
   react-native: ~0.88.2

@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import {ACTION_FAILED, failureAlert, DELETE} from '@deslop/components/components'
 import {NEEDS_LOOK, RESULTS, couldNotLoad, countFormat, listTitle, noneFor, noneYetOf} from '@deslop/components/format'
@@ -93,116 +93,114 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 
 // The notes beside the open note, which is the newest while none is chosen. Keeping one is a drop anywhere on the page; the bar's search finds notes by any word, `#tag` or `from:site`.
 export function Stash(h: WebHost, screen: StashScreen) {
-	return Option.match(shellProblem(h, components, screen), {
-		onNone: () =>
-			Screen(h).children(
-				Shell(h, {
-					account: {
-						...screen.accountSignOut,
-						pending: screen.pending || screen.accountSignOut.pending,
-						signIn: screen.authenticate
-					},
-					app: 'stash',
-					back: Option.map(screen.selection.id, () => ({
-						href: screen.parent,
-						label: NOTES_SECTION.label,
-						press: screen.selection.back,
-						symbol: NOTES_SECTION.symbol
-					})),
-					// The note stands beside the list from the first frame: while the notes load, and whenever one is shown; a search that finds none shows none.
-					beside: Predicate.isTagged(screen.notesRead, 'Loading') || Option.isSome(screen.article),
-					detail: article(h, screen),
-					detailKey: screen.selection.id,
-					list: {
-						content: () => [
-							// The home's verdict, always in its place: `Everything ok`, or how many notes need a look, which it opens under it with Read again in each row.
-							Table(h, {
-								columns: TRACKS,
-								groups: [
-									VerdictRow(h, {
-										expanded: screen.home.lookOpen,
-										rows: Array.map(screen.home.look.notes, note => entry(h, note, {look: true, screen})),
-										toggle: button => screen.toggleLook(button, 'click'),
-										verdict: screen.home.verdict
-									})
-								],
-								headless: true,
-								key: 'verdict',
-								label: NEEDS_LOOK
-							}),
-							...Option.match(screen.home.results, {
-								onNone: () =>
-									Array.isReadonlyArrayEmpty(screen.home.notes)
-										? [noNotes(h, Option.none())]
-										: [notesTable(h, screen.home.rows, {screen})],
-								onSome: results => searchResults(h, screen, results)
-							})
-						],
-						read: screen.notesRead,
-						subtitle: screen.home.headLine,
-						title: listTitle(NOTES_SECTION.label, screen.searchText)
-					},
-					name: 'Stash',
-					notice: screen.saved,
-					retry: screen.retry,
-					// The bar's search finds notes by their words, their tags by #name and their sources by from:name.
-					search: screen
-						.searchInput(
-							screen.closeSearch(
-								screen.leaveSearch(
-									screen.searchField(SearchInput(h, {label: SEARCH_LABEL, placeholder: SEARCH_OR_JUMP})),
-									'blur'
-								),
-								'keydown'
+	return Option.getOrElse(shellProblem(h, components, screen), () =>
+		Screen(h).children(
+			Shell(h, {
+				account: {
+					...screen.accountSignOut,
+					pending: screen.pending || screen.accountSignOut.pending,
+					signIn: screen.authenticate
+				},
+				app: 'stash',
+				back: Option.map(screen.selection.id, () => ({
+					href: screen.parent,
+					label: NOTES_SECTION.label,
+					press: screen.selection.back,
+					symbol: NOTES_SECTION.symbol
+				})),
+				// The note stands beside the list from the first frame: while the notes load, and whenever one is shown; a search that finds none shows none.
+				beside: Predicate.isTagged(screen.notesRead, 'Loading') || Option.isSome(screen.article),
+				detail: article(h, screen),
+				detailKey: screen.selection.id,
+				list: {
+					content: () => [
+						// The home's verdict, always in its place: `Everything ok`, or how many notes need a look, which it opens under it with Read again in each row.
+						Table(h, {
+							columns: TRACKS,
+							groups: [
+								VerdictRow(h, {
+									expanded: screen.home.lookOpen,
+									rows: Array.map(screen.home.look.notes, note => entry(h, note, {look: true, screen})),
+									toggle: button => screen.toggleLook(button, 'click'),
+									verdict: screen.home.verdict
+								})
+							],
+							headless: true,
+							key: 'verdict',
+							label: NEEDS_LOOK
+						}),
+						...Option.match(screen.home.results, {
+							onNone: () =>
+								Array.isReadonlyArrayEmpty(screen.home.notes)
+									? [noNotes(h, Option.none())]
+									: [notesTable(h, screen.home.rows, {screen})],
+							onSome: results => searchResults(h, screen, results)
+						})
+					],
+					read: screen.notesRead,
+					subtitle: screen.home.headLine,
+					title: listTitle(NOTES_SECTION.label, screen.searchText)
+				},
+				name: 'Stash',
+				notice: screen.saved,
+				retry: screen.retry,
+				// The bar's search finds notes by their words, their tags by #name and their sources by from:name.
+				search: screen
+					.searchInput(
+						screen.closeSearch(
+							screen.leaveSearch(
+								screen.searchField(SearchInput(h, {label: SEARCH_LABEL, placeholder: SEARCH_OR_JUMP})),
+								'blur'
 							),
-							'input'
-						)
-						.attr('name', 'search')
-						.value(screen.searchText),
-					sections: navSections(SECTIONS, {
-						current: NOTES_SECTION.id,
-						href: () => StashRoute.print(StashRoute.Home({search: {q: Option.none()}})),
-						line: () => ({figure: Option.some(countFormat.format(screen.home.notes.length)), summary: Option.none()}),
-						press: () => screen.openHome
-					})
-				}),
-				// Delete's question over the page, over the note's picture so the right one goes; closed, it stays drawn so it can fade out.
-				Dialog(
-					h,
-					Option.match(screen.deletingRow, {
-						onNone: () =>
-							({
-								actions: [],
-								body: [],
-								dismiss: screen.dismissDelete,
-								label: DELETE.label,
-								open: false,
-								pending: false,
-								text: DELETE_IMPACT
-							}) satisfies DialogOptions<never>,
-						onSome: note =>
-							({
-								actions: [
-									screen.dismissDelete(Button(h), 'click').children('Cancel'),
-									screen.confirmDelete(Button(h, {variant: 'danger'}), 'click', note.id).children(DELETE.label)
-								],
-								body: image(h, screen, note),
-								dismiss: screen.dismissDelete,
-								label: NOTE_WORDS.delete(note.title),
-								open: true,
-								pending: false,
-								text: DELETE_IMPACT
-							}) satisfies DialogOptions<never>
-					})
-				),
-				...Option.toArray(
-					Option.match(screen.actionProblem, {
-						onNone: () => accountNotice(h, screen.accountSignOut),
-						onSome: cause =>
-							Option.some(failureToast(h, failureAlert({cause, dismiss: screen.dismissProblem, title: ACTION_FAILED})))
-					})
-				)
+							'keydown'
+						),
+						'input'
+					)
+					.attr('name', 'search')
+					.value(screen.searchText),
+				sections: navSections(SECTIONS, {
+					current: NOTES_SECTION.id,
+					href: () => StashRoute.print(StashRoute.Home({search: {q: Option.none()}})),
+					line: () => ({figure: Option.some(countFormat.format(screen.home.notes.length)), summary: Option.none()}),
+					press: () => screen.openHome
+				})
+			}),
+			// Delete's question over the page, over the note's picture so the right one goes; closed, it stays drawn so it can fade out.
+			Dialog(
+				h,
+				Option.match(screen.deletingRow, {
+					onNone: () =>
+						({
+							actions: [],
+							body: [],
+							dismiss: screen.dismissDelete,
+							label: DELETE.label,
+							open: false,
+							pending: false,
+							text: DELETE_IMPACT
+						}) satisfies DialogOptions<never>,
+					onSome: note =>
+						({
+							actions: [
+								screen.dismissDelete(Button(h), 'click').children('Cancel'),
+								screen.confirmDelete(Button(h, {variant: 'danger'}), 'click', note.id).children(DELETE.label)
+							],
+							body: image(h, screen, note),
+							dismiss: screen.dismissDelete,
+							label: NOTE_WORDS.delete(note.title),
+							open: true,
+							pending: false,
+							text: DELETE_IMPACT
+						}) satisfies DialogOptions<never>
+				})
 			),
-		onSome: Function.identity
-	})
+			...Option.toArray(
+				Option.match(screen.actionProblem, {
+					onNone: () => accountNotice(h, screen.accountSignOut),
+					onSome: cause =>
+						Option.some(failureToast(h, failureAlert({cause, dismiss: screen.dismissProblem, title: ACTION_FAILED})))
+				})
+			)
+		)
+	)
 }
