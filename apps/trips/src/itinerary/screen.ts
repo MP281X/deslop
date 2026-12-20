@@ -208,6 +208,8 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOp
 		),
 		duration,
 		from: flight.from.name,
+		// Its cities alone, as a journey's strip names its stops.
+		fromCity: cityOf(flight.from),
 		fromMapUrl: mapsLink(flight.from, 'place'),
 		fromShort: Option.getOrElse(flight.from.code, () => flight.from.name),
 		gate,
@@ -229,6 +231,7 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOp
 		state,
 		symbol: MODE_GLYPHS[flight.mode],
 		to: flight.to.name,
+		toCity: cityOf(flight.to),
 		toMapUrl: mapsLink(flight.to, 'place'),
 		toShort: Option.getOrElse(flight.to.code, () => flight.to.name),
 		trackUrl: Option.liftPredicate('https://www.flixbus.it/track/', () => flight.mode === 'bus')

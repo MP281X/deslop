@@ -8,7 +8,7 @@ import type {SwiftUI} from './swift-ui.ts'
 import {Control} from '#src/shared/model.ts'
 import type {ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 
-// An action in a toolbar, as its SF Symbol and its word in one glass button, where the system would draw the symbol alone.
+// An action in a toolbar, as its SF Symbol and its word in one glass button, where the system would draw the symbol alone. An overflow, whose ellipsis everyone reads, draws the symbol alone.
 export function toolbarControl<M>(
 	ui: SwiftUI,
 	action: ToolbarAction,
@@ -18,6 +18,8 @@ export function toolbarControl<M>(
 	if (!Control.isAnyOf(['Menu'])(action)) {
 		return command<M>(ui, action, choose, {neutral: look.neutral === true, titled: true})
 	}
+	const symbol = Option.orElse(action.nativeSymbol, () => action.symbol)
+	const overflow = Option.contains(symbol, 'ellipsis')
 	return ui
 		.Menu<M>()
 		.key(action.id)
@@ -30,13 +32,7 @@ export function toolbarControl<M>(
 			ui
 				.Slot<M>()
 				.prop('name', 'label')
-				.children(
-					titledLabel<M>(
-						ui,
-						action.label,
-						Option.orElse(action.nativeSymbol, () => action.symbol)
-					)
-				),
+				.children(overflow ? ui.Image<M>().prop('systemName', 'ellipsis') : titledLabel<M>(ui, action.label, symbol)),
 			...Array.map(action.items, item => command<M>(ui, item, choose))
 		)
 }

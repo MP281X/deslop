@@ -1,9 +1,10 @@
-import {Array, Function, Option, Predicate, String, Struct, pipe} from 'effect'
+import {Array, Option, String, Struct, pipe} from 'effect'
 
 import {noneFor, noneOf} from '@deslop/components/format'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {list, meter, row, section, statusChip} from '@deslop/components/native/pane'
+import {list, row, section} from '@deslop/components/native/pane'
+import {routeStrip} from '@deslop/components/native/route'
 import type {ColumnLayout} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
@@ -19,7 +20,6 @@ import {SECTIONS, TRIPS_WORDS, rowOf, shownDays} from './screen.ts'
 import type {NextTrain} from './screen.ts'
 
 import {shareSection} from '#capture/iphone.ts'
-import {PLACE_WORDS} from '#flights/shared.ts'
 import type {Itinerary, Leg} from '#itinerary/screen.ts'
 
 const MODE_NAMES = {airplane: 'Flight', bus: 'Bus', 'train.side.front.car': 'Train'} as const satisfies Record<
@@ -28,18 +28,6 @@ const MODE_NAMES = {airplane: 'Flight', bus: 'Bus', 'train.side.front.car': 'Tra
 >
 
 const LEADING = Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
-const TRAILING = Modifier.cases.frame.make({alignment: Option.some('trailing'), maxWidth: Option.some(Infinity)})
-const LABEL = Modifier.cases.font.make({textStyle: Option.some('footnote')})
-const CLOCK = Modifier.cases.font.make({
-	design: Option.some('monospaced'),
-	textStyle: Option.some('title'),
-	weight: Option.some('semibold')
-})
-const TILE = Modifier.cases.font.make({
-	design: Option.some('monospaced'),
-	textStyle: Option.some('title2'),
-	weight: Option.some('semibold')
-})
 const STRUCK = Modifier.cases.strikethrough.make({isActive: true, pattern: 'solid'})
 const NUMERIC = Modifier.cases.contentTransition.make({transitionType: 'numericText'})
 
@@ -54,109 +42,119 @@ function inkOf(theme: Theme, state: Option.Option<State>) {
 	)
 }
 
-// A figure under its label, such as Platform 6, with what it was struck before it when it moved.
-function figure(
-	theme: Theme,
-	item: {
-		readonly label: string
-		readonly note?: string | undefined
-		readonly tone: Option.Option<State>
-		readonly value: string
-		readonly was: Option.Option<string>
-	},
-	options: {readonly font: Modifier; readonly trailing: boolean}
-) {
-	const alignment = options.trailing && !theme.large ? 'trailing' : 'leading'
-	return system
-		.Column<never>()
-		.key(item.label)
-		.prop('alignment', alignment)
-		.prop('spacing', 2)
-		.prop('modifiers', [
-			options.trailing && !theme.large ? TRAILING : LEADING,
-			Modifier.cases.accessibilityElement.make({children: 'combine'})
-		])
-		.children(
-			text(item.label, [LABEL, SECONDARY]),
-			system
-				.Stack<never>()
-				.prop('alignment', 'firstTextBaseline')
-				.prop('spacing', 6)
-				.children(
-					...Option.toArray(
-						Option.map(item.was, was =>
-							text(was, [LABEL, SECONDARY, STRUCK, Modifier.cases.accessibilityLabel.make({label: `was ${was}`})])
-						)
-					),
-					text(item.value, [options.font, NUMERIC, ...inkOf(theme, item.tone)])
-				),
-			Predicate.isNotUndefined(item.note) && text(item.note, [LABEL, SECONDARY])
-		)
-}
+const DEPARTURE = Modifier.cases.font.make({textStyle: Option.some('largeTitle'), weight: Option.some('bold')})
+const FIGURE = Modifier.cases.font.make({textStyle: Option.some('title3'), weight: Option.some('semibold')})
+const SERVICE = Modifier.cases.font.make({textStyle: Option.some('headline')})
+const DIGITS = Modifier.cases.monospacedDigit.make({})
+const ONE_LINE = Modifier.cases.lineLimit.make({limit: 1})
+const FIXED = Modifier.cases.fixedSize.make({horizontal: true, vertical: Option.none()})
 
-// The train the home leads with, as the Live Activity shows it: its number and state, both times with a late one beside its struck booked time, how far along it is and how late, then its platform, coach and seat. A tap opens its day.
-function heroCard(theme: Theme, train: NextTrain) {
-	const columns = theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>()
+// The board the home leads with while a train is within a day of leaving: its number and countdown, the actual departure bold beside the booked one struck and how late it runs, its stations, the platform with the one it moved from, the coach and seat, and the day drawn to scale with any tight change in the warning ink. Nothing carries a label. A tap opens its day.
+function boardCard(theme: Theme, train: NextTrain) {
+	const palette = iphonePalettes[theme.scheme]
+	const warning = Modifier.cases.foregroundStyle.make({style: palette.warning})
+	// A train that will not run says why in place of its countdown, in the error ink.
+	const countdownInk = Option.exists(train.state, found => found.state === 'error')
+		? inkOf(theme, Option.some<State>('error'))
+		: []
 	return system
 		.Column<never>()
-		.key(`next:${train.id}`)
+		.key(`board:${train.id}`)
 		.prop('alignment', 'leading')
-		.prop('spacing', 12)
+		.prop('spacing', 10)
 		.prop('modifiers', [
 			Modifier.cases.rowAnchor.make({key: train.id, selects: Option.some(train.id)}),
 			Modifier.cases.tag.make({tag: train.id}),
 			Modifier.cases.contentShape.make({shape: 'rectangle'}),
-			Modifier.cases.padding.make({bottom: Option.some(4), top: Option.some(4)})
+			Modifier.cases.padding.make({bottom: Option.some(6), top: Option.some(6)})
 		])
 		.children(
 			system
 				.Stack<never>()
+				.prop('alignment', 'firstTextBaseline')
 				.prop('spacing', 8)
 				.children(
 					system
 						.Image<never>()
 						.prop('systemName', train.symbol)
 						.prop('modifiers', [SECONDARY, Modifier.cases.accessibilityLabel.make({label: MODE_NAMES[train.symbol]})]),
-					text(train.service, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), LEADING]),
-					...Option.toArray(
-						Option.map(train.state, state => statusChip<never>(system, theme.scheme, state.state, state.text))
-					)
+					text(Array.headNonEmpty(String.split(train.service, ' · ')), [SERVICE, DIGITS, LEADING]),
+					text(train.countdown, [SERVICE, DIGITS, NUMERIC, ...countdownInk])
 				),
-			columns
-				.prop('spacing', 12)
-				.children(
-					Array.map(train.times, (time, index) =>
-						figure(theme, {...time, note: time.place}, {font: CLOCK, trailing: index > 0})
-					)
-				),
-			meter<never>(system, theme.scheme, train.progress, {label: train.remaining, tone: 'ink'}),
 			system
 				.Stack<never>()
+				.prop('alignment', 'firstTextBaseline')
+				.prop('spacing', 8)
+				.prop('modifiers', [Modifier.cases.accessibilityElement.make({children: 'combine'})])
 				.children(
-					text(train.remaining, [LABEL, SECONDARY, LEADING]),
+					text(train.departure.value, [
+						DEPARTURE,
+						DIGITS,
+						NUMERIC,
+						ONE_LINE,
+						FIXED,
+						...inkOf(theme, train.departure.tone)
+					]),
 					...Option.toArray(
-						Option.map(train.lateness, lateness =>
-							text(lateness.text, [LABEL, NUMERIC, ...inkOf(theme, lateness.state)])
+						Option.map(train.departure.was, was =>
+							text(was, [
+								SERVICE,
+								DIGITS,
+								SECONDARY,
+								STRUCK,
+								ONE_LINE,
+								Modifier.cases.accessibilityLabel.make({label: `booked ${was}`})
+							])
 						)
+					),
+					...Option.toArray(
+						Option.map(train.delay, delay => text(delay, [SERVICE, DIGITS, NUMERIC, ONE_LINE, warning]))
 					)
 				),
-			columns
-				.key('tiles')
-				.prop('spacing', 12)
-				.children(Array.map(train.tiles, tile => figure(theme, tile, {font: TILE, trailing: false})))
+			text(train.stations, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY, LEADING]),
+			system
+				.Stack<never>()
+				.prop('alignment', 'firstTextBaseline')
+				.prop('spacing', 8)
+				.children(
+					...Option.toArray(
+						Option.map(train.platform, platform =>
+							system
+								.Stack<never>()
+								.prop('alignment', 'firstTextBaseline')
+								.prop('spacing', 6)
+								.prop('modifiers', [Modifier.cases.accessibilityElement.make({children: 'combine'})])
+								.children(
+									text(platform.value, [FIGURE, DIGITS, ...(Option.isSome(platform.was) ? [warning] : [])]),
+									...Option.toArray(
+										Option.map(platform.was, was =>
+											text(`was ${was}`, [
+												Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+												DIGITS,
+												warning
+											])
+										)
+									)
+								)
+						)
+					),
+					system.Spacer<never>(),
+					...Option.toArray(Option.map(train.places, places => text(places, [FIGURE, DIGITS])))
+				),
+			routeStrip<never>(theme.scheme, train.route, `route:${train.id}`)
 		)
+}
+
+// A day as a one-line row has room for it: `Today`, else `18 Dec` without its weekday.
+function shortDay(day: {readonly date: string; readonly title: string}) {
+	return day.title === 'Today' ? day.title : pipe(day.date, String.split(' '), Array.drop(1), Array.join(' '))
 }
 
 export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layout: ColumnLayout) {
 	const searching = String.isNonEmpty(String.trim(screen.query))
 	const days = shownDays(flights, screen.section, screen.query)
 	const hero = Option.filter(screen.nextTrain, () => !searching && screen.section === 'upcoming')
-	const shown = Option.map(hero, Struct.get('id'))
-	const groups = Array.flatMap(days, day => {
-		const legs = Array.filter(day.legs, leg => !Option.contains(shown, leg.id))
-		return Array.isReadonlyArrayEmpty(legs) ? [] : [{...day, legs}]
-	})
-	if (Option.isNone(hero) && Array.isReadonlyArrayEmpty(groups) && Array.isReadonlyArrayEmpty(screen.shares.answered)) {
+	if (Array.isReadonlyArrayEmpty(days) && Array.isReadonlyArrayEmpty(screen.shares.answered)) {
 		if (searching) {
 			return unavailable<never>(system, {symbol: STATE_SYMBOLS.search, title: noneFor('trains', screen.query)})
 		}
@@ -164,46 +162,45 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 		if (flights.count === 0) return unavailable<never>(system, {...TRIPS_WORDS.noTrips, symbol})
 		return unavailable<never>(system, {symbol, title: noneOf(`${screen.section} trips`)})
 	}
+	const leading = Option.filter(hero, Struct.get('soon'))
 	return list<never>(system, {
+		grouped: true,
 		key: searching ? 'found' : screen.section,
 		rows: [
 			shareSection(screen, theme),
 			...Option.toArray(
-				Option.map(hero, train => section<never>(system, 'next', train.heading, heroCard(theme, train)))
+				Option.map(leading, train => section<never>(system, 'next', train.heading, boardCard(theme, train)))
 			),
-			...Array.map(groups, day =>
-				section<never>(
-					system,
-					day.id,
-					PLACE_WORDS.day(day),
-					// One train as a row: its stations, its line led by its state word in that state's ink, and trailing when it leaves over where its travellers sit.
-					Array.map(day.legs, leg => {
-						const found = rowOf(leg)
+			section<never>(
+				system,
+				'coming',
+				Option.isSome(leading) ? 'Later' : '',
+				pipe(
+					days,
+					Array.flatMap(day =>
+						pipe(
+							day.legs,
+							Array.filter(leg => !Option.exists(leading, train => train.id === leg.id)),
+							Array.map(leg => ({day, leg}))
+						)
+					),
+					// A coming train on one line, as a departures list sets it: the day, the stations' short names, and when it leaves, in the warning ink when it moved; trouble takes the line under it.
+					Array.map(entry => {
+						const found = rowOf(entry.leg)
+						const alarm = Option.filter(found.lead, isAlarm)
 						return row<never>(system, theme, {
-							id: leg.id,
+							id: entry.leg.id,
 							label: found.label,
-							mark: system
-								.Image<never>()
-								.prop('systemName', found.symbol)
-								.prop('modifiers', [
-									SECONDARY,
-									Modifier.cases.accessibilityLabel.make({label: MODE_NAMES[found.symbol]})
-								]),
-							name: found.title,
+							mark: text(shortDay(entry.day), [
+								Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+								DIGITS,
+								SECONDARY,
+								Modifier.cases.frame.make({alignment: Option.some('leading'), width: Option.some(64)})
+							]),
+							name: `${entry.leg.fromShort} → ${entry.leg.toShort}`,
 							nameMiddle: true,
-							secondary: found.places,
-							subtitle: Option.match(found.lead, {onNone: () => found.line, onSome: lead => lead.text}),
-							subtitleColor: Option.getOrUndefined(
-								pipe(
-									found.lead,
-									Option.filter(isAlarm),
-									Option.map(lead => iphonePalettes[theme.scheme][lead.state])
-								)
-							),
-							subtitleDetail: Option.match(found.lead, {
-								onNone: Function.constUndefined,
-								onSome: lead => String.slice(found.line, lead.text.length)
-							}),
+							subtitle: Option.getOrUndefined(Option.map(alarm, Struct.get('text'))),
+							subtitleColor: Option.getOrUndefined(Option.map(alarm, lead => iphonePalettes[theme.scheme][lead.state])),
 							value: found.time,
 							valueColor: Option.getOrUndefined(Option.map(found.timeTone, tone => iphonePalettes[theme.scheme][tone]))
 						})
@@ -212,7 +209,12 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 			)
 		],
 		selection: {
-			id: shownItem<string>({beside: layout.beside, chosen: screen.selection.id, opensOn: Option.none()}),
+			id: shownItem<string>({
+				beside: layout.beside,
+				chosen: screen.selection.id,
+				// The open day is the next train's, so its board is the row selected beside it.
+				opensOn: Option.flatMap(screen.board, () => Option.map(screen.nextTrain, Struct.get('id')))
+			}),
 			select: screen.chosen
 		}
 	})

@@ -241,8 +241,8 @@ function accountMenu<M>(h: Html.H<M>, account: AccountOptions) {
 		)
 }
 
-// The one bar over every page of every app: the sidebar's toggle and the app's mark and name, which lead home; the search centred on the window, which grows into the command bar in place; the account's picture. Nothing page-specific stands in it, so nothing in it moves between pages.
-function topBar<M>(
+// The app's one bar, the same on every page of every app: on top where the window is open, at the thumb's foot where it is folded. The app's mark and name lead home, its sections stand as tabs, and at its end search waits behind one button, ⌘K on a keyboard, growing into the command bar in place, then the account's picture. A sidebar's toggle leads only where the app has pages beyond its sections. Nothing page-specific stands in it, so nothing in it moves between pages.
+function appBar<M>(
 	h: Html.H<M>,
 	options: {
 		readonly account: AccountOptions
@@ -250,6 +250,8 @@ function topBar<M>(
 		readonly home: Option.Option<NavSection>
 		readonly name: string
 		readonly search: Option.Option<View.Input<M>>
+		readonly sections: readonly NavSection[]
+		readonly sidebar: boolean
 	}
 ) {
 	const home = Option.getOrUndefined(options.home)
@@ -271,17 +273,18 @@ function topBar<M>(
 		.class('ui-bar')
 		.children(
 			h.div.class('ui-bar-start').children(
-				h.button
-					.class('ui-icon-button')
-					.attrs({
-						'aria-controls': PAGES,
-						'aria-keyshortcuts': `${MOD_KEY}+Backslash`,
-						'aria-label': SIDEBAR_LABEL,
-						'data-sidebar-toggle': '',
-						title: SIDEBAR_LABEL,
-						type: 'button'
-					})
-					.children(Icon(h, 'sidebar.left')),
+				options.sidebar &&
+					h.button
+						.class('ui-icon-button')
+						.attrs({
+							'aria-controls': PAGES,
+							'aria-keyshortcuts': `${MOD_KEY}+Backslash`,
+							'aria-label': SIDEBAR_LABEL,
+							'data-sidebar-toggle': '',
+							title: SIDEBAR_LABEL,
+							type: 'button'
+						})
+						.children(Icon(h, 'sidebar.left')),
 				Predicate.isUndefined(home)
 					? h.span.class('ui-home').children(mark, h.span.children(options.name))
 					: home
@@ -290,17 +293,25 @@ function topBar<M>(
 							.attrs({'aria-current': homeCurrent})
 							.children(mark, h.span.children(options.name))
 			),
-			h.div
-				.class('ui-command')
-				.attr('data-command', '')
-				.children(
-					Search(
-						h,
-						Option.getOrElse(options.search, () => SearchInput(h, {label: SEARCH_OR_JUMP})),
-						{shortcut: COMMAND_KEYS}
-					)
-				),
-			h.div.class('ui-bar-end').children(accountMenu(h, options.account))
+			h.nav
+				.key('tabs')
+				.class('ui-tabs')
+				.onMount(NavigateMenu({}))
+				.attrs({'aria-label': options.name, 'data-pages': ''})
+				.children(Array.map(options.sections, nav => sectionItem(h, nav))),
+			h.div.class('ui-bar-end').children(
+				h.div
+					.class('ui-command')
+					.attr('data-command', '')
+					.children(
+						Search(
+							h,
+							Option.getOrElse(options.search, () => SearchInput(h, {label: SEARCH_OR_JUMP})),
+							{shortcut: COMMAND_KEYS}
+						)
+					),
+				accountMenu(h, options.account)
+			)
 		)
 }
 
@@ -464,32 +475,34 @@ export function Shell<M>(
 			hidden: options.hidden === true ? '' : undefined
 		})
 		.children(
-			topBar(h, {
+			appBar(h, {
 				account: options.account,
 				app: options.app,
 				home: Array.head(options.sections),
 				name: options.name,
-				search: Option.fromUndefinedOr(options.search)
+				search: Option.fromUndefinedOr(options.search),
+				sections: options.sections,
+				sidebar: Predicate.isNotUndefined(options.extra)
 			}),
-			// The app's sections, then its other pages under their label. The sections stand in every state, loaded or not, so nothing below them moves when a read lands.
-			h.nav
-				.key('pages')
-				.class('ui-sidebar')
-				.onMount(NavigateMenu({}))
-				.attrs({'aria-label': options.name, id: PAGES, popover: 'auto'})
-				.children(
-					h.div.class('ui-sidebar-body').children(
-						Array.map(options.sections, nav => sectionItem(h, nav)),
-						...Option.match(Option.fromUndefinedOr(options.extra), {
-							onNone: () => [],
-							onSome: extra => [
-								Array.isReadonlyArrayNonEmpty(extra.pages) &&
-									h.div.key('extra').class('ui-nav-label').children(extra.label),
-								...Array.map(extra.pages, page => navItem(h, page))
-							]
-						})
-					)
-				),
+			// The app's other pages under their label, such as Scope's apps, where it has them. They stand in every state, loaded or not, so nothing below them moves when a read lands.
+			...Option.toArray(
+				Option.map(Option.fromUndefinedOr(options.extra), extra =>
+					h.nav
+						.key('pages')
+						.class('ui-sidebar')
+						.onMount(NavigateMenu({}))
+						.attrs({'aria-label': extra.label, 'data-pages': '', id: PAGES, popover: 'auto'})
+						.children(
+							h.div
+								.class('ui-sidebar-body')
+								.children(
+									Array.isReadonlyArrayNonEmpty(extra.pages) &&
+										h.div.key('extra').class('ui-nav-label').children(extra.label),
+									...Array.map(extra.pages, page => navItem(h, page))
+								)
+						)
+				)
+			),
 			column(h, options.list, {
 				back: Option.none(),
 				contentKey: `content:${options.listKey ?? ''}`,

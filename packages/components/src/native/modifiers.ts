@@ -1,4 +1,4 @@
-import {Effect, Predicate, Schema} from 'effect'
+import {Effect, Option, Predicate, Schema} from 'effect'
 
 import {DynamicColorIOS, type NativeColorValue, PlatformColor} from 'react-native'
 
@@ -153,8 +153,8 @@ export const Modifier = Schema.TaggedUnion({
 	pageRoom: {atTop: Schema.Boolean},
 	// Deslop's own: the first line of a page's last part, which the page's room is measured from.
 	pageTail: {},
-	// The list's style, plain and without cards. Beside the detail its rows lose their lines and the `selected` ones take a rounded fill, as the web's sidebar.
-	paneList: {selected: Schema.Array(Schema.String)},
+	// The list's style: plain and without cards, its rows beside the detail losing their lines and the `selected` ones taking a rounded fill, as the web's sidebar; or `grouped`, Apple's inset groups on the black canvas.
+	paneList: {grouped: optional(Schema.Boolean), selected: Schema.Array(Schema.String)},
 	pickerStyle: {style: Schema.Literals(['inline', 'segmented'])},
 	presentationDetents: {detents: Schema.Array(Schema.Literals(['medium', 'large']))},
 	// Deslop's own: the reader hides the navigation bars and the home indicator.
@@ -203,9 +203,16 @@ export const LIST_SURFACE = [
 ] as const
 
 // A list's base surface with the rows it selects, and taller rows where a row draws its meters.
-export function listSurface(options: {readonly meterRows: boolean; readonly selected: readonly string[]}) {
+export function listSurface(options: {
+	readonly grouped?: boolean | undefined
+	readonly meterRows: boolean
+	readonly selected: readonly string[]
+}) {
 	return [
-		Modifier.cases.paneList.make({selected: options.selected}),
+		Modifier.cases.paneList.make({
+			grouped: Option.liftPredicate(true, () => options.grouped === true),
+			selected: options.selected
+		}),
 		LIST_SURFACE[1],
 		...(options.meterRows ? [Modifier.cases.meterRows.make({})] : [])
 	]

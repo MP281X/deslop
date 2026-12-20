@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, String, Struct} from 'effect'
+import {Array, Function, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {noneFor, noneOf} from '@deslop/components/format'
 import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
@@ -6,12 +6,14 @@ import type {State} from '@deslop/components/tokens'
 import {Timeline, Stop} from '@deslop/components/web/chart'
 import type {StopPlaceOptions} from '@deslop/components/web/chart'
 import {LinkButton} from '@deslop/components/web/controls'
-import {Block, BlockLabel, Readouts, Wrap} from '@deslop/components/web/detail'
+import {Wrap} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
+import {Headline} from '@deslop/components/web/headline'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Chip, Mark, meter} from '@deslop/components/web/status'
-import {Cell, Meta, RowTarget, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
+import {RouteStrip} from '@deslop/components/web/route'
+import {Chip, Mark} from '@deslop/components/web/status'
+import {Cell, Meta, RowTarget, Table, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions, Target} from '@deslop/components/web/table'
 
 import type {TripsScreen} from '#app'
@@ -25,11 +27,11 @@ import {TripsRoute, dayRoute} from '#itinerary/contract.ts'
 import {TIGHT_CHANGE} from '#itinerary/screen.ts'
 import type {Itinerary, Leg, LegState} from '#itinerary/screen.ts'
 
-// A leg's row, by train, plane or bus alike: its stations and line, then its departure and where its travellers sit, both always shown.
-const COLUMNS = {
+const COMPACT = {
+	day: {label: 'Day', width: '64px'},
 	leg: {label: 'Train', width: 'minmax(0, 1fr)'},
-	places: {end: true, label: 'Seat', width: 'minmax(72px, max-content)'},
-	time: {end: true, label: 'Departs', width: '72px'}
+	places: {end: true, label: 'Seat', width: 'minmax(48px, max-content)'},
+	time: {end: true, label: 'Departs', width: '56px'}
 } satisfies Record<string, ColumnOptions>
 
 // Only a state with words is worth a chip: a coming train on time stays unmarked.
@@ -102,81 +104,53 @@ export function dayTimeline(h: WebHost, legs: readonly Leg[]) {
 	return Timeline(h, 'Timeline').children(Array.flatMap(legs, leg => legStops(h, leg)))
 }
 
-// The train the home leads with, the answers it exists for in their places: its day, number, state and times, the booked time struck beside a late one, how far along it is and how late, then its platform, coach and seat. Its ticket opens from the card.
-export function heroCard(
+// The board the home leads with while a train is within a day of leaving, as the iPhone's board: its number and countdown, the actual departure large beside the booked one struck and how late it runs, its stations, the platform with the one it moved from, the coach and seat, and the day drawn to scale. Nothing carries a label. Its day and ticket open from it.
+export function boardHeadline(
 	h: WebHost,
 	train: NextTrain,
 	links: {readonly day: Option.Option<string>; readonly ticket: Option.Option<string>}
 ) {
-	return Block(h, {key: 'next', label: train.heading, stack: true}).children(
-		BlockLabel(h, {
-			label: train.heading,
-			lead: Mark(h, {symbol: train.symbol}),
-			trailing: Wrap(h).children(
+	return Headline(h, 'next', {
+		after: [
+			RouteStrip(h, train.route),
+			Wrap(h).children(
 				...Option.toArray(Option.map(links.ticket, href => LinkButton(h, {href}).children('Ticket'))),
 				...Option.toArray(Option.map(links.day, href => LinkButton(h, {href}).children(DAY_TITLE)))
 			)
-		}),
-		// The service with its state beside it, as a row carries its state on its line.
-		Wrap(h).children(
-			Meta(h, train.service),
-			...Option.toArray(Option.map(train.state, state => Chip(h, {label: state.text, tone: state.state})))
-		),
-		Readouts(
-			h,
-			'times',
-			Array.map(train.times, time => ({
-				label: time.label,
-				note: time.place,
-				tone: Option.getOrUndefined(time.tone),
-				value: time.value,
-				was: Option.getOrUndefined(time.was)
-			}))
-		),
-		meter(h, train.progress, {label: train.remaining, span: true, tone: 'ink'}),
-		Wrap(h).children(
-			Text(h, {text: train.remaining}),
+		],
+		facts: [
 			...Option.toArray(
-				Option.map(train.lateness, lateness =>
-					Text(h, {text: lateness.text, tone: Option.getOrUndefined(lateness.state)})
-				)
-			)
-		),
-		Readouts(
-			h,
-			'places',
-			Array.map(train.tiles, tile => ({
-				label: tile.label,
-				tone: Option.getOrUndefined(tile.tone),
-				value: tile.value,
-				was: Option.getOrUndefined(tile.was)
-			}))
-		)
-	)
+				Option.map(train.platform, platform => ({
+					key: 'platform',
+					label: 'Platform',
+					tone: Option.isSome(platform.was) ? ('warning' as const) : undefined,
+					value: platform.value,
+					was: Option.getOrUndefined(platform.was)
+				}))
+			),
+			...Option.toArray(Option.map(train.places, places => ({key: 'places', label: 'Seat', value: places})))
+		],
+		figure: {
+			delta: Option.getOrUndefined(Option.map(train.delay, text => ({text, tone: 'warning' as const}))),
+			tone: Option.getOrUndefined(train.departure.tone),
+			value: train.departure.value,
+			was: Option.getOrUndefined(train.departure.was)
+		},
+		label: train.heading,
+		lead: Mark(h, {symbol: train.symbol}),
+		note: train.stations,
+		title: Array.headNonEmpty(String.split(train.service, ' · ')),
+		trailing: {
+			text: train.countdown,
+			tone: Option.exists(train.state, found => found.state === 'error') ? 'error' : undefined
+		}
+	})
 }
 
 // What a row opens, from the page's screen: the train's day beside the list, none in a read-only MCP view.
 export type RowOpeningOptions = {
 	readonly current: Option.Option<FlightId>
 	readonly target?: ((id: FlightId) => Target<never>) | undefined
-}
-
-function trainRow(h: WebHost, leg: Leg, opening: RowOpeningOptions) {
-	const row = rowOf(leg)
-	return TableRow(h, {key: leg.id}).children(
-		Cell(h, COLUMNS.leg, {name: true}).children(
-			Mark(h, {symbol: row.symbol}),
-			Predicate.isUndefined(opening.target)
-				? Text(h, {ends: true, text: row.title})
-				: RowTarget(h, opening.target(leg.id), {
-						current: Option.contains(opening.current, leg.id),
-						label: row.label
-					}).children(Text(h, {ends: true, text: row.title})),
-			Meta(h, row.line)
-		),
-		Cell(h, COLUMNS.time).children(Text(h, {text: row.time, tone: Option.getOrUndefined(row.timeTone)})),
-		Cell(h, COLUMNS.places).children(Text(h, {text: row.places}))
-	)
 }
 
 // A day as a table groups it: its title, how long it takes, and the trains it lists.
@@ -188,23 +162,6 @@ export type DayRows = {
 	readonly title: string
 }
 
-// The days' legs, each day under its title with how long it takes; a leg opens its day.
-export function legsTable(h: WebHost, days: readonly DayRows[], opening: RowOpeningOptions & {readonly key: string}) {
-	return Table(h, {
-		columns: [COLUMNS.leg, COLUMNS.time, COLUMNS.places],
-		groups: Array.map(days, day =>
-			TableGroup(h, {
-				key: day.id,
-				rows: Array.map(day.legs, leg => trainRow(h, leg, opening)),
-				title: PLACE_WORDS.day(day),
-				trailing: day.duration
-			})
-		),
-		key: opening.key,
-		label: 'Trains'
-	})
-}
-
 // What a section says with no train to show: none saved at all, with how to add one, or none in it.
 export function noTrips(h: WebHost, flights: Pick<Itinerary, 'count'>, section: TripsTab) {
 	const symbol = sectionOf(SECTIONS, section).symbol
@@ -212,7 +169,52 @@ export function noTrips(h: WebHost, flights: Pick<Itinerary, 'count'>, section: 
 	return Empty(h, {symbol, title: noneOf(section === 'past' ? 'past trips' : 'upcoming trips')})
 }
 
-// The upcoming trips as the home and its MCP view show them: the next train's card, then every coming day's trains but that one.
+// The coming trains one line each, as a departures list sets them: the day, the stations' short names, when it leaves and where its travellers sit; trouble takes the line's state ink.
+function comingTable(
+	h: WebHost,
+	days: readonly (DayRows & {readonly date: string})[],
+	opening: RowOpeningOptions & {readonly key: string}
+) {
+	return Table(h, {
+		columns: [COMPACT.day, COMPACT.leg, COMPACT.time, COMPACT.places],
+		headless: true,
+		key: opening.key,
+		label: 'Trains',
+		rows: Array.flatMap(days, day =>
+			Array.map(day.legs, leg => {
+				const row = rowOf(leg)
+				const name = `${leg.fromShort} → ${leg.toShort}`
+				return TableRow(h, {key: leg.id}).children(
+					// `Today`, else `18 Dec` without its weekday.
+					Cell(h, COMPACT.day).children(
+						Meta(
+							h,
+							day.title === 'Today' ? day.title : pipe(day.date, String.split(' '), Array.drop(1), Array.join(' '))
+						)
+					),
+					Cell(h, COMPACT.leg, {code: true, name: true}).children(
+						Predicate.isUndefined(opening.target)
+							? Text(h, {text: name})
+							: RowTarget(h, opening.target(leg.id), {
+									current: Option.contains(opening.current, leg.id),
+									label: row.label
+								}).children(Text(h, {text: name})),
+						...pipe(
+							row.lead,
+							Option.filter(lead => lead.state === 'error' || lead.state === 'warning'),
+							Option.map(lead => Text(h, {text: lead.text, tone: lead.state})),
+							Option.toArray
+						)
+					),
+					Cell(h, COMPACT.time).children(Text(h, {text: row.time, tone: Option.getOrUndefined(row.timeTone)})),
+					Cell(h, COMPACT.places).children(Text(h, {text: Option.getOrElse(leg.seat, Function.constant(''))}))
+				)
+			})
+		)
+	})
+}
+
+// The upcoming trips as the home and its MCP view show them: the next train's board while it is within a day, then every coming train but that one, one line each.
 export function upcomingPage(
 	h: WebHost,
 	flights: Itinerary,
@@ -220,22 +222,23 @@ export function upcomingPage(
 	opening: RowOpeningOptions & {readonly ticket?: ((id: FlightId) => Option.Option<string>) | undefined}
 ) {
 	if (Array.isReadonlyArrayEmpty(flights.upcoming)) return [noTrips(h, flights, 'upcoming')]
-	const shown = Option.map(train, Struct.get('id'))
+	const leading = Option.filter(train, Struct.get('soon'))
+	const shown = Option.map(leading, Struct.get('id'))
 	const later = Array.flatMap(flights.upcoming, day => {
 		const legs = Array.filter(day.legs, leg => !Option.contains(shown, leg.id))
 		return Array.isReadonlyArrayEmpty(legs) ? [] : [{...day, legs}]
 	})
 	return [
 		...Option.toArray(
-			Option.map(train, found =>
-				heroCard(h, found, {
+			Option.map(leading, found =>
+				boardHeadline(h, found, {
 					// Its day, with the rail, the booking and the delete, opens from the card as a row opens it.
 					day: Predicate.isUndefined(opening.target) ? Option.none() : Option.some(opening.target(found.id).href),
 					ticket: Predicate.isUndefined(opening.ticket) ? Option.none() : opening.ticket(found.id)
 				})
 			)
 		),
-		Array.isReadonlyArrayNonEmpty(later) && legsTable(h, later, {...opening, key: 'later'})
+		Array.isReadonlyArrayNonEmpty(later) && comingTable(h, later, {...opening, key: 'later'})
 	]
 }
 
@@ -265,5 +268,5 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 			? Empty(h, {symbol: STATE_SYMBOLS.search, title: noneFor('trains', String.trim(screen.query))})
 			: noTrips(h, flights, screen.section)
 	}
-	return legsTable(h, days, {...opening, key: searching ? 'found' : screen.section})
+	return comingTable(h, days, {...opening, key: searching ? 'found' : screen.section})
 }

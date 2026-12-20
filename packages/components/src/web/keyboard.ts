@@ -669,7 +669,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	function showShortcuts() {
 		close()
 		// G's letters are the sections the app draws now, each by its name; an app without them keeps the general line.
-		const jumps = Array.flatMap(elements(document, 'nav[popover] [data-section-key]'), link =>
+		const jumps = Array.flatMap(elements(document, 'nav[data-pages] [data-section-key]'), link =>
 			Option.toArray(
 				Option.map(Option.fromNullishOr(link.getAttribute('data-section-key')), key => ({
 					keys: ['G', String.toUpperCase(key)],
@@ -837,7 +837,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			)
 		)
 		const sections = Array.map(
-			elements(document, 'nav[popover] [data-menu-item]'),
+			elements(document, 'nav[data-pages] [data-menu-item]'),
 			link =>
 				({
 					control: Option.none(),
@@ -1038,7 +1038,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 				MutableRef.getAndSet(armed, Option.none()),
 				Option.filter(at => event.timeStamp - at < JUMP_MS && event.key.length === 1),
 				Option.flatMap(() =>
-					first(document, `nav[popover] [data-section-key="${CSS.escape(String.toLowerCase(event.key))}"]`)
+					first(document, `nav[data-pages] [data-section-key="${CSS.escape(String.toLowerCase(event.key))}"]`)
 				),
 				Option.map(link => () => {
 					link.click()

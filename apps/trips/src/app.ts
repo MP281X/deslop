@@ -83,18 +83,29 @@ const Screen = definition.make({
 		const id = targetOf(model.route)
 		const notFound = TripsRoute.isAnyOf(['NotFound'])(model.route)
 		const loaded = Option.isNone(read.problem) && Option.isSome(flights) && !notFound
-		const listed = pipe(
-			flights,
-			Option.filter(() => loaded),
-			Option.map(rows =>
-				itinerary(rows, now, documents, {
-					current: !read.local && !read.stale,
-					renumbered: model.renumbered,
-					saved: model.savedDocuments,
-					target: id
-				})
+		function listedFor(target: typeof id) {
+			return pipe(
+				flights,
+				Option.filter(() => loaded),
+				Option.map(rows =>
+					itinerary(rows, now, documents, {
+						current: !read.local && !read.stale,
+						renumbered: model.renumbered,
+						saved: model.savedDocuments,
+						target
+					})
+				)
 			)
-		)
+		}
+		const asked = listedFor(id)
+		// With nothing chosen the day of the next train stands open, so the open Duo and a wide window show its journey and ticket beside the list without a tap; folded, the list still leads.
+		const listed = Option.isSome(id)
+			? asked
+			: pipe(
+					asked,
+					Option.flatMap(found => nextTrainOf(found, now)),
+					Option.match({onNone: () => asked, onSome: next => listedFor(Option.some(next.id))})
+				)
 		const selected = Option.flatMap(listed, Struct.get('selected'))
 		const missing = Option.isSome(id) && loaded && Option.isNone(selected)
 		const board = Option.map(selected, day => tripDetail(day, now))
@@ -103,25 +114,30 @@ const Screen = definition.make({
 		// A ticket chosen in the open day, or the one the Live Activity's tap opens: the first of its train under way that is not a Wallet pass.
 		const linked = TripsRoute.isAnyOf(['Day'])(model.route) && Option.isSome(model.route.search.ticket)
 		const active = Option.map(selected, Struct.get('active'))
-		const ticket = Option.orElse(ticketOf(tickets, model.document), () =>
-			pipe(
-				tickets,
-				Array.filter(doc => linked && doc.mime !== 'application/vnd.apple.pkpass'),
-				found =>
-					pipe(
-						found,
-						Array.findFirst(doc => Option.contains(active, doc.flightId)),
-						Option.orElse(() => Array.head(found))
-					)
+		// The first ticket `keep` allows: its train under way first, else the day's first.
+		function activeFirst(keep: (doc: TripDocument) => boolean) {
+			return pipe(tickets, Array.filter(keep), found =>
+				pipe(
+					found,
+					Array.findFirst(doc => Option.contains(active, doc.flightId)),
+					Option.orElse(() => Array.head(found))
+				)
 			)
+		}
+		const ticket = Option.orElse(ticketOf(tickets, model.document), () =>
+			activeFirst(doc => linked && doc.mime !== 'application/vnd.apple.pkpass')
 		)
 		// A ticket opens only when asked: chosen, or the Live Activity's tap.
 		const ticketOpen = Option.isSome(model.document) || (linked && Option.isSome(ticket))
-		const previewId = pipe(
-			ticket,
-			Option.filter(doc => ticketOpen && doc.mime !== 'application/vnd.apple.pkpass' && (!read.local || doc.saved)),
-			Option.map(Struct.get('id'))
-		)
+		// The open day's own ticket, shown under its journey without a tap: never a Wallet pass, and only one this device can reach.
+		const dayTicket = activeFirst(doc => doc.mime !== 'application/vnd.apple.pkpass' && (!read.local || doc.saved))
+		const previewId = ticketOpen
+			? pipe(
+					ticket,
+					Option.filter(doc => doc.mime !== 'application/vnd.apple.pkpass' && (!read.local || doc.saved)),
+					Option.map(Struct.get('id'))
+				)
+			: Option.map(dayTicket, Struct.get('id'))
 		const failure = pipe(
 			read.problem,
 			Option.filter(problem => !isDeniedCause(problem)),
@@ -150,6 +166,7 @@ const Screen = definition.make({
 				})
 			),
 			confirm: p.part((el, event: string, flightId: FlightId) => el.on(event, Message.ConfirmedDelete({id: flightId}))),
+			dayTicket,
 			defaultId,
 			detailPlace: Option.getOrUndefined(
 				Option.map(defaultId, dayId => `${Option.getOrElse(owner, Function.constant('local'))}:day:${dayId}`)
