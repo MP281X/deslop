@@ -54,7 +54,7 @@ Set T3’s Antigravity **Binary path** to `~/deslop/agents/gemini/agy`. It links
 
 Keep Claude settings in `claude/settings.json`; set T3’s Claude launch args to `--thinking-display omitted --exclude-dynamic-system-prompt-sections` (no custom `--tools` list).
 
-`agents/skills/` holds `ui` and `worker`; T3’s isolated Fireworks Nexus Claude config `~/.t3/userdata/fireworks-nexus-claude` links the same files as `~/.claude`. Run after adding/removing a skill or if a harness replaces a symlink with a file (`~/.codex/skills` stays a real folder for `.system`):
+`agents/skills/` holds `prototype`, `ui` and `worker`; T3’s isolated Fireworks Nexus Claude config `~/.t3/userdata/fireworks-nexus-claude` links the same files as `~/.claude`. Run after adding/removing a skill or if a harness replaces a symlink with a file (`~/.codex/skills` stays a real folder for `.system`):
 
 ```bash
 set -eu

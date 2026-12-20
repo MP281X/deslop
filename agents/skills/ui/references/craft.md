@@ -7,9 +7,9 @@ Where the repository has a design system (`@deslop/components`, `@dual/ui`), its
 ## Prototypes
 
 1. **Real context.** Before prototyping, look at production screens and flows on the target platform with Mobbin (`search_screens`, `search_flows`) and credit what you show. If Mobbin is unavailable, say so; never invent a reference.
-2. **Real UI.** Build each variant from the design system's primitives in the repository's gallery or app, open it in the preview browser and screenshot it beside its Mobbin reference. Label anything that can't be built yet (such as iPhone without the Mac) `Mockup`.
-3. **Hard case.** Use realistic volume, repeated names, long values, empty and failed states. Cut chrome that changes no decision.
-4. **Variants.** Show 2–3 genuinely different approaches on the same task and data, plus your pick.
+2. **Sketch.** Draft 2–3 genuinely different directions on the same task and data, plus your pick, as inline HTML mockups ([prototype](../../prototype/SKILL.md)), and iterate there until one is settled.
+3. **Build.** Only the settled direction becomes real UI: compose the design system's primitives in the repository's gallery or app, then capture it in the preview browser or Simulator beside its Mobbin reference.
+4. **Hard case.** Use realistic volume, repeated names, long values, empty and failed states. Cut chrome that changes no decision.
 
 ## Restraint
 
