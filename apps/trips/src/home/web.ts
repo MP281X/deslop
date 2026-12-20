@@ -244,7 +244,8 @@ export function upcomingPage(
 	const leading = Option.filter(train, Struct.get('soon'))
 	const shown = Option.map(leading, Struct.get('id'))
 	const later = Array.flatMap(flights.upcoming, day => {
-		const legs = Array.filter(day.legs, leg => !Option.contains(shown, leg.id))
+		// Under the board, neither its train nor one that already arrived.
+		const legs = Array.filter(day.legs, leg => Option.isNone(shown) || (!leg.past && !Option.contains(shown, leg.id)))
 		return Array.isReadonlyArrayEmpty(legs) ? [] : [{...day, legs}]
 	})
 	return [

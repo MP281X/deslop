@@ -296,7 +296,6 @@ function appBar<M>(
 			h.nav
 				.key('tabs')
 				.class('ui-tabs')
-				.onMount(NavigateMenu({}))
 				.attrs({'aria-label': options.name, 'data-pages': ''})
 				.children(Array.map(options.sections, nav => sectionItem(h, nav))),
 			h.div.class('ui-bar-end').children(

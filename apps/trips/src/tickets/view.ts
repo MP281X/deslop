@@ -50,13 +50,14 @@ export const TicketPreview = Component.define({
 	message: PreviewMessage,
 	model: Preview,
 	name: 'TripsTicketPreview',
-	props: Schema.Struct({id: Schema.Option(DocumentId), local: Schema.Boolean}),
+	props: Schema.Struct({chosen: Schema.Boolean, id: Schema.Option(DocumentId), local: Schema.Boolean}),
 	restore: false
 }).make({
 	init: () => Preview.Loading(),
 	onPropsChange: (props, previous) => {
 		if (!Equal.equals(props.id, previous.id)) return PreviewMessage.Reset()
-		if (previous.local && !props.local) return PreviewMessage.Connected()
+		// Reconnecting, or opening the ticket shown under the journey after it failed, reads it again.
+		if ((previous.local && !props.local) || (props.chosen && !previous.chosen)) return PreviewMessage.Connected()
 		return undefined
 	},
 	parts: (p, model) => ({result: model, zoom: p.part((el, event: string) => el.on(event, PreviewMessage.Zoom()))}),

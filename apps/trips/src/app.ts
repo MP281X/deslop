@@ -99,13 +99,14 @@ const Screen = definition.make({
 		}
 		const asked = listedFor(id)
 		// With nothing chosen the day of the next train stands open, so the open Duo and a wide window show its journey and ticket beside the list without a tap; folded, the list still leads.
-		const listed = Option.isSome(id)
-			? asked
-			: pipe(
-					asked,
-					Option.flatMap(found => nextTrainOf(found, now)),
-					Option.match({onNone: () => asked, onSome: next => listedFor(Option.some(next.id))})
-				)
+		const listed =
+			Option.isSome(id) || model.section !== 'upcoming'
+				? asked
+				: pipe(
+						asked,
+						Option.flatMap(found => nextTrainOf(found, now)),
+						Option.match({onNone: () => asked, onSome: next => listedFor(Option.some(next.id))})
+					)
 		const selected = Option.flatMap(listed, Struct.get('selected'))
 		const missing = Option.isSome(id) && loaded && Option.isNone(selected)
 		const board = Option.map(selected, day => tripDetail(day, now))
@@ -331,7 +332,7 @@ export function TripsApp<V extends View.Elements, R>(
 	return app(elements, (h, screen) =>
 		TicketPreview(h, {
 			key: 'ticket-preview',
-			props: {id: screen.previewId, local: screen.local},
+			props: {chosen: screen.ticketChosen, id: screen.previewId, local: screen.local},
 			view: preview =>
 				view(h, {...screen, preview, reload: (el, event) => screen.retry(screen.reload(el, event), event)})
 		})

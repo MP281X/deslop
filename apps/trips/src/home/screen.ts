@@ -241,7 +241,12 @@ function heroOf(day: TripDay, leg: Leg, now: DateTime.Utc) {
 	return {
 		arrival,
 		countdown: countdownOf(leg, now),
-		delay: Option.map(late, minutes => `+${spanOf(Duration.minutes(minutes))}`),
+		// Beside the departure only until it leaves: after that the leg's lateness is its arrival's.
+		delay: pipe(
+			late,
+			Option.filter(() => DateTime.isLessThan(now, leg.departsAt)),
+			Option.map(minutes => `+${spanOf(Duration.minutes(minutes))}`)
+		),
 		departure,
 		// The day it belongs to, as its title and date: `Today · Thu 18 Dec`. The stations stand under the times, so the line never wraps on a folded phone.
 		heading: Array.join(Array.dedupe([day.title, day.date]), ' · '),
@@ -290,14 +295,27 @@ function heroOf(day: TripDay, leg: Leg, now: DateTime.Utc) {
 
 export type NextTrain = ReturnType<typeof heroOf>
 
-// The train the home leads with: the first coming day's train under way or next to leave.
+// The train the home leads with: the first coming train under way or next to leave, past a day that already arrived; the first day's own train when every one arrived.
 export function nextTrainOf(flights: Itinerary, now: DateTime.Utc) {
-	return Option.flatMap(Array.head(flights.upcoming), day =>
-		pipe(
-			day.legs,
-			Array.findFirst(leg => leg.id === day.active),
-			Option.orElse(() => Array.head(day.legs)),
-			Option.map(leg => heroOf(day, leg, now))
+	return pipe(
+		flights.upcoming,
+		Array.findFirst(day =>
+			pipe(
+				day.legs,
+				Array.findFirst(leg => leg.id === day.active && !leg.past),
+				Option.orElse(() => Array.findFirst(day.legs, leg => !leg.past)),
+				Option.map(leg => heroOf(day, leg, now))
+			)
+		),
+		Option.orElse(() =>
+			Option.flatMap(Array.head(flights.upcoming), day =>
+				pipe(
+					day.legs,
+					Array.findFirst(leg => leg.id === day.active),
+					Option.orElse(() => Array.head(day.legs)),
+					Option.map(leg => heroOf(day, leg, now))
+				)
+			)
 		)
 	)
 }

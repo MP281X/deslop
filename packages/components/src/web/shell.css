@@ -628,6 +628,25 @@
 	.ui-tabs > .ui-nav[aria-current='page'] {
 		border-top-color: var(--accent);
 	}
+	/* Four sections or more stack each tab's word under its symbol, as the iPhone's tab bar does, so every word fits beside search and the account. */
+	.ui-tabs:has(> .ui-nav:nth-child(4)) > .ui-nav {
+		flex-direction: column;
+		gap: 0;
+		min-width: 0;
+		padding: 0;
+	}
+	.ui-tabs:has(> .ui-nav:nth-child(4)) > .ui-nav > span:not(.ui-icon, .ui-count) {
+		flex: initial;
+		max-width: 100%;
+		overflow: hidden;
+		font-size: 11px;
+		line-height: 12px;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.ui-tabs:has(> .ui-nav:nth-child(4)) > .ui-nav > .ui-count {
+		display: none;
+	}
 	.ui-bar .ui-icon-button,
 	.ui-bar .ui-command > .ui-search {
 		min-width: 44px;

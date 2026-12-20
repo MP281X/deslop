@@ -447,6 +447,12 @@ export const update = {
 	},
 	// The web breadcrumb always opens the trips list.
 	ShowList: $ => $.run(navigation.issue('back', $.model.route, home)),
-	ShowSection: ($, message) => $.evolve({section: message.section}),
+	// Another section closes the day open from this one, so its journey and ticket do not stand beside the other list.
+	ShowSection: ($, message) =>
+		message.section === $.model.section
+			? $
+			: $.evolve({document: Option.none(), section: message.section}).run(
+					navigation.issue('back', $.model.route, home)
+				),
 	Waited: $ => $.evolve({waited: true})
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>

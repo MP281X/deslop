@@ -521,8 +521,10 @@ struct PaneSplitView: ExpoSwiftUI.View {
       Label(section.label, systemImage: section.symbol)
         .symbolVariant(shown ? .fill : .none)
         .labelStyle(.iconOnly)
-        .accessibilityLabel(Text(section.summary.isEmpty ? section.label : "\(section.label), \(section.summary)"))
+        .accessibilityLabel(Text(section.label))
     }
+    .accessibilityLabel(Text(section.label))
+    .accessibilityValue(Text(section.summary))
     .tint(shown ? accent : Color(uiColor: .secondaryLabel))
     .foregroundStyle(shown ? accent : Color(uiColor: .secondaryLabel))
     .accessibilityAddTraits(shown ? .isSelected : [])
@@ -543,8 +545,21 @@ struct PaneSplitView: ExpoSwiftUI.View {
         }
         accountItems
       } label: {
-        Label(tabbed ? "More" : "Section, \(shownSection?.label ?? "")", systemImage: tabbed ? "ellipsis" : (shownSection?.symbol ?? "ellipsis"))
-          .labelStyle(.iconOnly)
+        if props.sections.count == 1, let section = shownSection {
+          // An app with one section, such as Portfolio, keeps its section's name in the bar, as it always has.
+          HStack(spacing: 6) {
+            Label(section.label, systemImage: section.symbol)
+              .labelStyle(.titleAndIcon)
+            Image(systemName: "chevron.up.chevron.down")
+              .imageScale(.small)
+              .foregroundStyle(.secondary)
+          }
+          .accessibilityElement(children: .combine)
+          .accessibilityLabel(Text("Section, \(section.label)"))
+        } else {
+          Label(tabbed ? "More" : "Section, \(shownSection?.label ?? "")", systemImage: tabbed ? "ellipsis" : (shownSection?.symbol ?? "ellipsis"))
+            .labelStyle(.iconOnly)
+        }
       }
     }
   }

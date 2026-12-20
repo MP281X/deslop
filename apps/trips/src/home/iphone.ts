@@ -163,6 +163,41 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 		return unavailable<never>(system, {symbol, title: noneOf(`${screen.section} trips`)})
 	}
 	const leading = Option.filter(hero, Struct.get('soon'))
+	const laterTitle = Option.isSome(leading) ? 'Later' : ''
+	const later = pipe(
+		days,
+		Array.flatMap(day =>
+			pipe(
+				day.legs,
+				// Under the board, neither its train nor one that already arrived.
+				Array.filter(
+					leg => Option.isNone(leading) || (!leg.past && !Option.exists(leading, train => train.id === leg.id))
+				),
+				Array.map(leg => ({day, leg}))
+			)
+		),
+		// A coming train on one line, as a departures list sets it: the day, the stations' short names, and when it leaves, in the warning ink when it moved; trouble takes the line under it.
+		Array.map(entry => {
+			const found = rowOf(entry.leg)
+			const alarm = Option.filter(found.lead, isAlarm)
+			return row<never>(system, theme, {
+				id: entry.leg.id,
+				label: found.label,
+				mark: text(shortDay(entry.day), [
+					Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+					DIGITS,
+					SECONDARY,
+					Modifier.cases.frame.make({alignment: Option.some('leading'), width: Option.some(64)})
+				]),
+				name: `${entry.leg.fromShort} → ${entry.leg.toShort}`,
+				nameMiddle: true,
+				subtitle: Option.getOrUndefined(Option.map(alarm, Struct.get('text'))),
+				subtitleColor: Option.getOrUndefined(Option.map(alarm, lead => iphonePalettes[theme.scheme][lead.state])),
+				value: found.time,
+				valueColor: Option.getOrUndefined(Option.map(found.timeTone, tone => iphonePalettes[theme.scheme][tone]))
+			})
+		})
+	)
 	return list<never>(system, {
 		grouped: true,
 		key: searching ? 'found' : screen.section,
@@ -171,42 +206,7 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 			...Option.toArray(
 				Option.map(leading, train => section<never>(system, 'next', train.heading, boardCard(theme, train)))
 			),
-			section<never>(
-				system,
-				'coming',
-				Option.isSome(leading) ? 'Later' : '',
-				pipe(
-					days,
-					Array.flatMap(day =>
-						pipe(
-							day.legs,
-							Array.filter(leg => !Option.exists(leading, train => train.id === leg.id)),
-							Array.map(leg => ({day, leg}))
-						)
-					),
-					// A coming train on one line, as a departures list sets it: the day, the stations' short names, and when it leaves, in the warning ink when it moved; trouble takes the line under it.
-					Array.map(entry => {
-						const found = rowOf(entry.leg)
-						const alarm = Option.filter(found.lead, isAlarm)
-						return row<never>(system, theme, {
-							id: entry.leg.id,
-							label: found.label,
-							mark: text(shortDay(entry.day), [
-								Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-								DIGITS,
-								SECONDARY,
-								Modifier.cases.frame.make({alignment: Option.some('leading'), width: Option.some(64)})
-							]),
-							name: `${entry.leg.fromShort} → ${entry.leg.toShort}`,
-							nameMiddle: true,
-							subtitle: Option.getOrUndefined(Option.map(alarm, Struct.get('text'))),
-							subtitleColor: Option.getOrUndefined(Option.map(alarm, lead => iphonePalettes[theme.scheme][lead.state])),
-							value: found.time,
-							valueColor: Option.getOrUndefined(Option.map(found.timeTone, tone => iphonePalettes[theme.scheme][tone]))
-						})
-					})
-				)
-			)
+			...(Array.isReadonlyArrayNonEmpty(later) ? [section<never>(system, 'coming', laterTitle, later)] : [])
 		],
 		selection: {
 			id: shownItem<string>({

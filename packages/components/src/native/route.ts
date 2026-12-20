@@ -2,7 +2,7 @@ import {Array, Function, Option} from 'effect'
 
 import {packageView} from './swift-ui.ts'
 
-import {routeLabel} from '#src/shared/route.ts'
+import {routeLabel, routeShares} from '#src/shared/route.ts'
 import type {Route} from '#src/shared/route.ts'
 import {iphonePalettes} from '#src/shared/tokens.ts'
 import type {Scheme} from '#src/shared/tokens.ts'
@@ -31,5 +31,5 @@ export function routeStrip<M>(scheme: Scheme, route: Route, key: string) {
 			}))
 		)
 		.prop('warning', iphonePalettes[scheme].warning)
-		.prop('weights', route.weights)
+		.prop('weights', routeShares(route))
 }
