@@ -63,17 +63,17 @@ n=~/.t3/userdata/fireworks-nexus-claude
 mkdir -p ~/.claude ~/.codex/skills ~/.gemini/config "$n"
 ln -sfn $r/claude/settings.json ~/.claude/settings.json
 ln -sfn $r/preferences.md ~/.claude/CLAUDE.md
-link_agent_skills() {
-  if [ -d "$1" ] && [ ! -L "$1" ]; then
-    backup=$(mktemp -d "$1.old.XXXXXXXX")
-    mv -T "$1" "$backup/skills"
+link_with_backup() {
+  if [ -e "$2" ] && [ ! -L "$2" ]; then
+    backup=$(mktemp -d "$2.old.XXXXXXXX")
+    mv -T "$2" "$backup/${2##*/}"
   fi
-  ln -sfnT "${2:-$r/skills}" "$1"
+  ln -sfnT "$1" "$2"
 }
-link_agent_skills ~/.claude/skills
-ln -sfn ~/.claude/settings.json "$n/settings.json"
-ln -sfn ~/.claude/CLAUDE.md "$n/CLAUDE.md"
-link_agent_skills "$n/skills" ~/.claude/skills
+link_with_backup "$r/skills" ~/.claude/skills
+for entry in CLAUDE.md settings.json skills; do
+  link_with_backup ~/.claude/$entry "$n/$entry"
+done
 find ~/.codex/skills -maxdepth 1 -type l -lname "$r/skills/*" ! -exec test -e {} \; -delete
 ln -sfn $r/skills/* ~/.codex/skills/
 ln -sfn $r/preferences.md ~/.codex/AGENTS.md
@@ -82,7 +82,7 @@ if [ "$(readlink ~/.codex/instructions.md 2>/dev/null || true)" = "$r/preference
   unlink ~/.codex/instructions.md
 fi
 ln -sfn $r/preferences.md ~/.gemini/AGENTS.md
-link_agent_skills ~/.gemini/config/skills
+link_with_backup "$r/skills" ~/.gemini/config/skills
 ln -sfn $r/gemini/config.json ~/.gemini/config/config.json
 ln -sfn $r/gemini/hooks.json ~/.gemini/config/hooks.json
 for d in ~/.t3/userdata/providers/antigravity/*; do
