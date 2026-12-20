@@ -9,7 +9,7 @@ Write semantic HTML into a page file, prepend [duo.css](duo.css) without reading
 Check it with `html_preview` at widths `382` and `728` (no clipping, no console errors), then call `html_render` with the returned `contentHeight`. Write a new file for each revision.
 
 - **One number per row.** Each numbered item is its own `<section>` with `<header><b>N</b><h2>Title</h2><small>context</small></header>`. Variants inside a row are `A` / `B` / `C`.
-- **Columns.** `.cols-2` or `.cols-3` keep columns side by side and scroll sideways on narrow screens. Columns are `.col` with `.before`, `.after` or `.pick`, a `.cap` and a `.frame`. Before is always the left column.
+- **Columns.** `.cols-2` or `.cols-3` keep columns side by side and scroll sideways on narrow screens. Columns are `.col` with `.before`, `.after` or `.pick`, a `.cap` and a `.frame`.
 - **Marks.** Over a `.shot`, an absolutely positioned `<span data-mark="add|chg|del|tap">` in percentages outlines the changed control (green, amber, red, blue). Add `data-inset` when the outline would clip.
 - **No video.** Clips go in GFM.
 

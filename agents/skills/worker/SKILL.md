@@ -21,7 +21,7 @@ Publish only inspected, sanitized files: `gh pr edit N --attach FILE` or `glab m
 
 ## Cleanup
 
-Stop your own previews, containers and processes when their last consumer finishes. Keep tracked files clean so T3 can delete the worktree on merge. Host-wide cleanup belongs to [Maintenance](references/maintenance.md), on request or nightly.
+Stop your own previews, containers and processes when their last consumer finishes. Host-wide cleanup belongs to [Maintenance](references/maintenance.md), on request or nightly.
 
 ## Hosts
 
