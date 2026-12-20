@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, String} from 'effect'
+import {Array, Function, Number, Option, String, pipe} from 'effect'
 
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Icon} from '@deslop/components/web'
@@ -103,6 +103,13 @@ export function ticketBlock(h: WebHost, screen: TripsScreen) {
 							: screen.legAction(button, 'click', () => Option.some(`ticket:${doc.id}`))
 					).children(Icon(h, doc.symbol, 14), doc.label)
 				})
+			),
+			// The open day's own ticket under the buttons, so its code is ready at the gate without a tap.
+			...pipe(
+				screen.dayTicket,
+				Option.filter(() => Preview.is('Ready')(screen.preview.result)),
+				Option.map(ticket => ticketView(h, screen, ticket)),
+				Option.toArray
 			)
 		)
 	}

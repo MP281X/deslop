@@ -1,6 +1,6 @@
-import {Array, Function, Option, Predicate, String, Struct, pipe} from 'effect'
+import {Array, Duration, Function, Option, Predicate, String, Struct, pipe} from 'effect'
 
-import {noneFor, noneOf} from '@deslop/components/format'
+import {noneFor, noneOf, spanOf} from '@deslop/components/format'
 import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
 import type {State} from '@deslop/components/tokens'
 import {Timeline, Stop} from '@deslop/components/web/chart'
@@ -18,7 +18,7 @@ import type {ColumnOptions, Target} from '@deslop/components/web/table'
 
 import type {TripsScreen} from '#app'
 
-import {DAY_TITLE, SECTIONS, TRIPS_WORDS, changedTo, platformOf, rowOf, shownDays} from './screen.ts'
+import {DAY_TITLE, SECTIONS, TRIPS_WORDS, changedTo, rowOf, shownDays} from './screen.ts'
 import type {NextTrain, TripsTab} from './screen.ts'
 
 import type {FlightId} from '#flights/contract.ts'
@@ -26,6 +26,7 @@ import {PLACE_WORDS, line} from '#flights/shared.ts'
 import {TripsRoute, dayRoute} from '#itinerary/contract.ts'
 import {TIGHT_CHANGE} from '#itinerary/screen.ts'
 import type {Itinerary, Leg, LegState} from '#itinerary/screen.ts'
+import {postShort, postWas} from '#itinerary/shared.ts'
 
 const COMPACT = {
 	day: {label: 'Day', width: '64px'},
@@ -50,23 +51,37 @@ function stopTone(state: State, options: {readonly moved: boolean}) {
 
 // One train down the rail: where it leaves with its platform, its number, coach and seat, how late it runs, where it arrives, and the change to the next train.
 export function legStops(h: WebHost, leg: Leg) {
+	// Its number, ride and places as a board prints them: `AR 9713 · 1 h 12 min · C8 · 7B`.
 	const service = line([
 		Option.some(leg.numberChanged ? changedTo(leg.number) : leg.number),
 		Option.liftPredicate(leg.duration, String.isNonEmpty),
-		Option.map(leg.carriage, PLACE_WORDS.coach),
-		Option.map(leg.seat, value => `Seat ${value}`),
+		Option.map(leg.carriage, carriage => `C${carriage}`),
+		leg.seat,
 		Option.map(leg.boarding, time => (leg.boardingChanged ? `Boards ${time}, moved` : `Boards ${time}`))
 	])
-	const platform = platformOf(leg)
-	const late = Option.filter(leg.late, minutes => minutes >= 1)
+	// Its platform as a board prints it, `P6 was P4`.
+	const platform = Option.map(leg.gate, gate =>
+		Option.match(gate.previous, {
+			onNone: () => postShort(gate.label, gate.value),
+			onSome: previous => postWas(gate.label, previous, gate.value)
+		})
+	)
+	// How late it runs, `+12 min`, after the booked time it left.
+	const late = pipe(
+		leg.late,
+		Option.filter(minutes => minutes >= 1),
+		Option.map(minutes => `+${spanOf(Duration.minutes(minutes))}`)
+	)
+	function delay(booked: Option.Option<string>) {
+		return Option.map(late, text => line([Option.some(text), Option.map(booked, was => `booked ${was}`)]))
+	}
 	return [
 		Stop(h, {
 			key: `${leg.id}:from`,
 			lines: Array.getSomes([
 				platform,
 				Option.some(service),
-				Option.map(leg.departsWas, was => `Booked ${was}`),
-				Option.flatMap(late, () => Option.filter(leg.lateText, () => !leg.inFlight))
+				Option.filter(delay(leg.departsWas), () => !leg.inFlight)
 			]),
 			place: mapPlace(leg.from, leg.fromMapUrl),
 			time: leg.departs,
@@ -76,9 +91,8 @@ export function legStops(h: WebHost, leg: Leg) {
 		Stop(h, {
 			key: `${leg.id}:to`,
 			lines: Array.getSomes([
-				Option.map(leg.arrivalPlatform, value => `Platform ${value}`),
-				Option.map(leg.arrivesWas, was => `Booked ${was}`),
-				Option.flatMap(late, () => Option.filter(leg.lateText, () => leg.inFlight))
+				Option.map(leg.arrivalPlatform, value => postShort('Platform', value)),
+				Option.filter(delay(leg.arrivesWas), () => leg.inFlight)
 			]),
 			place: mapPlace(leg.to, leg.toMapUrl),
 			time: leg.arrives,
@@ -88,7 +102,12 @@ export function legStops(h: WebHost, leg: Leg) {
 			Option.map(leg.onward, change =>
 				Stop(h, {
 					key: `${leg.id}:change`,
-					lines: [line([Option.some(change.instruction), Option.liftPredicate(change.wait, String.isNonEmpty)])],
+					lines: [
+						line([
+							Option.some(String.replace(change.instruction, /^Platform /u, 'P')),
+							Option.liftPredicate(change.wait, String.isNonEmpty)
+						])
+					],
 					minor: true,
 					time: '',
 					tone: change.tight ? 'warning' : undefined,
