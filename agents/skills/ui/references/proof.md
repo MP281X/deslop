@@ -4,8 +4,8 @@
 
 Every Before/After comparison has the same shape, so it reads the same in chat and on PRs: two columns, Before left and After right, captioned outside the image. Never caption, label or join screenshots inside one image. Metric bars are the one exception: Before above After.
 
-- **GFM:** text comparisons, plan recaps and option tables, code and lint examples (`diff`), Mermaid flows, `> [!WARNING]` risks, and clips as a `| Before | After |` table (`![](/abs/clip.mp4)` in chat).
-- **Duo page** ([duo.md](duo.md)): screenshots only — Before/After stills with marked controls, design variants and journeys, metric bars. A page with no screenshot or bar is a GFM table instead.
+- **GFM:** text-only comparisons, plan recaps, code and lint examples (`diff`), `> [!WARNING]` risks, and clips as a `| Before | After |` table (`![](/abs/clip.mp4)` in chat).
+- **[Prototype](../../prototype/SKILL.md):** everything seen in chat — mockups, variants, journeys, flows, Before/After stills with marked controls and metric bars.
 
 **One proof per change.** An interaction gets a clip through its result; anything else gets a still. Never show stills and a clip of the same change, since they repeat each other.
 

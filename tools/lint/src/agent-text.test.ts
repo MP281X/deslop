@@ -147,9 +147,9 @@ it.layer(Path.layer)(test => {
 				),
 				'agents/my file.md': '# My file\n',
 				'agents/skills/ui/SKILL.md':
-					'# UI\n\n[![shot](references/shot.png)](references/proof.md) and [`duo.md`](references/duo.md).\n',
-				'agents/skills/ui/references/duo.md': '# Duo\n',
-				'agents/skills/ui/references/proof.md': 'See [worker](../../worker/SKILL.md) and [angle](<duo.md>).\n',
+					'# UI\n\n[![shot](references/shot.png)](references/proof.md) and [`craft.md`](references/craft.md).\n',
+				'agents/skills/ui/references/craft.md': '# Craft\n',
+				'agents/skills/ui/references/proof.md': 'See [worker](../../worker/SKILL.md) and [angle](<craft.md>).\n',
 				'agents/skills/ui/references/shot.png': '',
 				'agents/skills/worker/SKILL.md': '# Worker\n'
 			}
@@ -267,17 +267,17 @@ it.layer(Path.layer)(test => {
 		'ignores external schemes, absolute paths, code spans, fenced blocks, template placeholders and escaped brackets',
 		Effect.fnUntraced(function* () {
 			const files = {
-				'agents/skills/ui/references/duo.md': Array.join(
+				'agents/skills/prototype/SKILL.md': Array.join(
 					[
-						'# Duo pages',
+						'# Prototype',
 						'',
 						'External [pr](https://github.com/MP281X/deslop/pull/1034), [http](http://example.com), [mail](mailto:dev@example.com), [file](file:///tmp/a.md), [proto](//example.com/a).',
 						'Absolute [clip](/abs/clip.mp4) and inline code `![](/abs/clip.mp4)` and `` `[bad](missing.md)` ``.',
-						'Placeholders [skill](<ui-skill>), [css](<ui-skill>/references/duo.css), [app](apps/<app>/AGENTS.md).',
+						'Placeholders [skill](<ui-skill>), [css](<ui-skill>/references/craft.md), [app](apps/<app>/AGENTS.md).',
 						'Escaped \\[not](missing.md) and indexing arr[0](missing.md).',
 						'',
 						'```sh',
-						'cat <ui-skill>/references/duo.css',
+						'cat <ui-skill>/references/craft.md',
 						'[fenced](missing.md)',
 						'```',
 						'',
