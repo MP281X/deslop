@@ -2,6 +2,7 @@ import {
 	Array,
 	Effect,
 	FileSystem,
+	Function,
 	HashMap,
 	HashSet,
 	MutableHashMap,
@@ -18,9 +19,10 @@ import {
 
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
-export const AGENT_TEXT_PATHS = [':(glob)agents/**/*.md', 'AGENTS.md', ':(glob)**/AGENTS.md'] as const
+const AGENT_TEXT_PATHS = [':(glob)agents/**/*.md', 'AGENTS.md', ':(glob)**/AGENTS.md'] as const
 
 type Fence = {readonly char: string; readonly length: number}
+type CodeSpanPart = {readonly code: boolean; readonly raw: string; readonly text: string}
 
 function decodeComponent(value: string) {
 	return Option.getOrElse(Option.liftThrowable(decodeURIComponent)(value), () => value)
@@ -65,42 +67,61 @@ function stripBlocks(text: string) {
 	)[1]
 }
 
-function precedingBackslashes(text: string, index: number): number {
-	return index > 0 && String.slice(text, Number.decrement(index), index) === '\\'
-		? Number.increment(precedingBackslashes(text, Number.decrement(index)))
-		: 0
+function isEscaped(text: string, index: number) {
+	return pipe(
+		text,
+		String.slice(0, index),
+		String.match(/\\+$/u),
+		Option.exists(found => found[0].length % 2 === 1)
+	)
 }
 
-function isEscaped(text: string, index: number) {
-	return precedingBackslashes(text, index) % 2 === 1
+// Transform Markdown prose while keeping inline code spans separate; code spans never cross blank lines.
+function mapCodeSpans(text: string, render: (part: CodeSpanPart) => string) {
+	const runs = pipe(
+		text,
+		String.matchAll(/`+/gu),
+		Array.fromIterable,
+		Array.map(found => ({index: found.index ?? 0, length: found[0].length}))
+	)
+	const [tailCursor, chunks] = Array.mapAccum(runs, 0, (cursor, run, runIndex) => {
+		if (run.index < cursor) return Tuple.make(cursor, '')
+		const escaped = isEscaped(text, run.index)
+		const openerStart = escaped ? Number.increment(run.index) : run.index
+		const openerLength = escaped ? Number.decrement(run.length) : run.length
+		if (openerLength <= 0) return Tuple.make(cursor, '')
+		const openerEnd = openerStart + openerLength
+		const paragraphEnd = pipe(
+			text,
+			String.slice(openerEnd),
+			String.match(/\n[ \t]*\n/u),
+			Option.match({onNone: () => text.length, onSome: found => openerEnd + (found.index ?? 0)})
+		)
+		const end = pipe(
+			runs,
+			Array.drop(Number.increment(runIndex)),
+			Array.findFirst(candidate => candidate.index < paragraphEnd && candidate.length === openerLength),
+			Option.getOrUndefined
+		)
+		if (Predicate.isUndefined(end)) return Tuple.make(cursor, '')
+		const endOffset = end.index + end.length
+		const plain = String.slice(text, cursor, openerStart)
+		return Tuple.make(
+			endOffset,
+			`${render({code: false, raw: plain, text: plain})}${render({
+				code: true,
+				raw: String.slice(text, openerStart, endOffset),
+				text: String.slice(text, openerEnd, end.index)
+			})}`
+		)
+	})
+	const tail = String.slice(text, tailCursor)
+	return Array.join([...chunks, render({code: false, raw: tail, text: tail})], '')
 }
 
 function uniqueSlug(existing: HashSet.HashSet<string>, base: string, suffix: number): string {
 	const candidate = suffix === 0 ? base : `${base}-${suffix}`
 	return HashSet.has(existing, candidate) ? uniqueSlug(existing, base, Number.increment(suffix)) : candidate
-}
-
-function findClosingRun(
-	runs: readonly {readonly index: number; readonly length: number}[],
-	index: number,
-	length: number
-): Option.Option<{readonly index: number; readonly length: number}> {
-	const candidate = runs[index]
-	if (Predicate.isUndefined(candidate)) return Option.none()
-	return candidate.length === length ? Option.some(candidate) : findClosingRun(runs, Number.increment(index), length)
-}
-
-function scanOpenBracket(prose: string, index: number, depth: number): Option.Option<number> {
-	if (index < 0) return Option.none()
-	const char = String.slice(prose, index, Number.increment(index))
-	if (char === '\n' && index > 0 && String.slice(prose, Number.decrement(index), index) === '\n') return Option.none()
-	if (char === ']' && !isEscaped(prose, index)) {
-		return scanOpenBracket(prose, Number.decrement(index), Number.increment(depth))
-	}
-	if (char === '[' && !isEscaped(prose, index)) {
-		return depth === 0 ? Option.some(index) : scanOpenBracket(prose, Number.decrement(index), Number.decrement(depth))
-	}
-	return scanOpenBracket(prose, Number.decrement(index), depth)
 }
 
 function acceptRelativeDestination(raw: string, options: {readonly angled: boolean}) {
@@ -116,7 +137,31 @@ function acceptRelativeDestination(raw: string, options: {readonly angled: boole
 
 function extractInlineLink(prose: string, at: number) {
 	if (isEscaped(prose, at)) return Option.none()
-	const open = Option.getOrUndefined(scanOpenBracket(prose, Number.decrement(at), 0))
+	const paragraphStart = pipe(
+		prose,
+		String.slice(0, at),
+		String.matchAll(/\n[ \t]*\n/gu),
+		Array.fromIterable,
+		Array.last,
+		Option.match({onNone: Function.constant(0), onSome: found => (found.index ?? 0) + found[0].length})
+	)
+	const segment = String.slice(prose, paragraphStart, at)
+	const open = Option.getOrUndefined(
+		pipe(
+			segment,
+			String.matchAll(/[[\]]/gu),
+			Array.fromIterable,
+			Array.filter(found => !isEscaped(segment, found.index ?? 0)),
+			Array.reverse,
+			Array.reduce({depth: 0, found: Option.none<number>()}, (state, bracket) => {
+				if (Option.isSome(state.found)) return state
+				if (bracket[0] === ']') return {...state, depth: Number.increment(state.depth)}
+				return state.depth === 0
+					? {depth: 0, found: Option.some(paragraphStart + (bracket.index ?? 0))}
+					: {...state, depth: Number.decrement(state.depth)}
+			})
+		).found
+	)
 	if (
 		Predicate.isUndefined(open) ||
 		(open > 0 && pipe(prose, String.slice(Number.decrement(open), open), String.match(/[A-Za-z0-9]/u), Option.isSome))
@@ -145,6 +190,81 @@ function extractInlineLink(prose: string, at: number) {
 		value => ({destination: value, line: pipe(prose, String.slice(0, at), String.split('\n'), Array.length)})
 	)
 }
+
+const slugsFor = Effect.fnUntraced(function* (
+	fs: FileSystem.FileSystem,
+	knownFiles: HashMap.HashMap<string, string>,
+	slugCache: MutableHashMap.MutableHashMap<string, Option.Option<HashSet.HashSet<string>>>,
+	target: string
+) {
+	const cached = Option.getOrUndefined(MutableHashMap.get(slugCache, target))
+	if (Predicate.isNotUndefined(cached)) return cached
+	const content = Option.getOrUndefined(
+		yield* pipe(
+			knownFiles,
+			HashMap.get(target),
+			Option.match({onNone: () => Effect.option(fs.readFileString(target)), onSome: Effect.succeedSome})
+		)
+	)
+	if (Predicate.isUndefined(content)) {
+		MutableHashMap.set(slugCache, target, Option.none())
+		return Option.none<HashSet.HashSet<string>>()
+	}
+	const lines = stripBlocks(content)
+	const fromHeadings = pipe(
+		lines,
+		Array.flatMap(line => {
+			const heading = Option.getOrUndefined(
+				String.match(line, /^\s{0,3}(?:>\s*)*#{1,6}[ \t]+(?<heading>.+?)(?:[ \t]+#+[ \t]*)?$/u)
+			)?.groups?.['heading']
+			return Predicate.isNotUndefined(heading) ? [heading] : []
+		}),
+		Array.map(heading =>
+			pipe(
+				mapCodeSpans(heading, part =>
+					part.code
+						? part.text
+						: pipe(
+								part.text,
+								String.replaceAll(/!?\[(?<label>[^\]]*)\]\([^)]*\)/gu, '$1'),
+								String.replaceAll(/<[^>]+>/gu, ''),
+								String.replaceAll('&amp;', '&'),
+								String.replaceAll('&lt;', '<'),
+								String.replaceAll('&gt;', '>'),
+								String.replaceAll('&quot;', '"'),
+								String.replaceAll('&#39;', "'"),
+								String.replaceAll('&apos;', "'"),
+								String.replaceAll('*', ''),
+								String.replaceAll(/(?<!\w)_(?<emph>[^_\s](?:[^_]*[^_\s])?)_(?!\w)/gu, '$1')
+							)
+				),
+				String.trim,
+				String.toLowerCase,
+				String.replaceAll(/[^\p{L}\p{N} _-]/gu, ''),
+				String.replaceAll(' ', '-')
+			)
+		),
+		Array.filter(String.isNonEmpty),
+		Array.reduce(HashSet.empty<string>(), (current, base) => HashSet.add(current, uniqueSlug(current, base, 0)))
+	)
+	const slugs = Option.some(
+		Array.reduce(
+			pipe(
+				lines,
+				Array.flatMap(line =>
+					Array.fromIterable(String.matchAll(line, /<[a-z][^>]*\s(?:id|name)=["'](?<id>[^"']+)["']/giu))
+				),
+				Array.flatMap(found =>
+					Option.toArray(Option.map(Option.fromUndefinedOr(found.groups?.['id']), String.toLowerCase))
+				)
+			),
+			fromHeadings,
+			(current, id) => HashSet.add(current, id)
+		)
+	)
+	MutableHashMap.set(slugCache, target, slugs)
+	return slugs
+})
 
 export const agentTextFindings = Effect.fn('AgentText.agentTextFindings')(function* (files: readonly string[]) {
 	const fs = yield* FileSystem.FileSystem
@@ -209,87 +329,12 @@ export const agentTextFindings = Effect.fn('AgentText.agentTextFindings')(functi
 	const knownFiles = HashMap.fromIterable(Array.map(entries, entry => Tuple.make(entry.file, entry.text)))
 	const slugCache = MutableHashMap.empty<string, Option.Option<HashSet.HashSet<string>>>()
 
-	const slugsFor = Effect.fnUntraced(function* (target: string) {
-		const cached = Option.getOrUndefined(MutableHashMap.get(slugCache, target))
-		if (Predicate.isNotUndefined(cached)) return cached
-		const content = Option.getOrUndefined(
-			yield* pipe(
-				knownFiles,
-				HashMap.get(target),
-				Option.match({onNone: () => Effect.option(fs.readFileString(target)), onSome: Effect.succeedSome})
-			)
-		)
-		if (Predicate.isUndefined(content)) {
-			MutableHashMap.set(slugCache, target, Option.none())
-			return Option.none<HashSet.HashSet<string>>()
-		}
-		const lines = stripBlocks(content)
-		const fromHeadings = pipe(
-			lines,
-			Array.flatMap(line => {
-				const heading = Option.getOrUndefined(
-					String.match(line, /^\s{0,3}#{1,6}[ \t]+(?<heading>.+?)(?:[ \t]+#+[ \t]*)?$/u)
-				)?.groups?.['heading']
-				return Predicate.isNotUndefined(heading) ? [heading] : []
-			}),
-			Array.map(heading =>
-				pipe(
-					heading,
-					String.replaceAll(/!?\[(?<label>[^\]]*)\]\([^)]*\)/gu, '$1'),
-					String.replaceAll(/<[^>]+>/gu, ''),
-					String.replaceAll(/[`*]/gu, ''),
-					String.replaceAll(/(?<!\w)_+|_+(?!\w)/gu, ''),
-					String.trim,
-					String.toLowerCase,
-					String.replaceAll(/[^\p{L}\p{N} _-]/gu, ''),
-					String.replaceAll(' ', '-')
-				)
-			),
-			Array.filter(String.isNonEmpty),
-			Array.reduce(HashSet.empty<string>(), (current, base) => HashSet.add(current, uniqueSlug(current, base, 0)))
-		)
-		const slugs = Option.some(
-			Array.reduce(
-				pipe(
-					lines,
-					Array.flatMap(line =>
-						Array.fromIterable(String.matchAll(line, /<[a-z][^>]*\s(?:id|name)=["'](?<id>[^"']+)["']/giu))
-					),
-					Array.flatMap(found =>
-						Option.toArray(Option.map(Option.fromUndefinedOr(found.groups?.['id']), String.toLowerCase))
-					)
-				),
-				fromHeadings,
-				(current, id) => HashSet.add(current, id)
-			)
-		)
-		MutableHashMap.set(slugCache, target, slugs)
-		return slugs
-	})
-
 	const links = yield* pipe(
 		entries,
 		Array.flatMap(entry => {
-			const joined = Array.join(stripBlocks(entry.text), '\n')
-			const runs = pipe(
-				joined,
-				String.matchAll(/`+/gu),
-				Array.fromIterable,
-				Array.map(found => ({index: found.index ?? 0, length: found[0].length}))
+			const prose = mapCodeSpans(Array.join(stripBlocks(entry.text), '\n'), part =>
+				part.code ? String.replaceAll(part.raw, /[^\n]/gu, ' ') : part.text
 			)
-			const [tailCursor, chunks] = Array.mapAccum(runs, 0, (cursor, run, runIndex) => {
-				if (run.index < cursor) return Tuple.make(cursor, '')
-				const escaped = isEscaped(joined, run.index)
-				const openerStart = escaped ? Number.increment(run.index) : run.index
-				const openerLength = escaped ? Number.decrement(run.length) : run.length
-				if (openerLength <= 0) return Tuple.make(cursor, '')
-				const end = Option.getOrUndefined(findClosingRun(runs, Number.increment(runIndex), openerLength))
-				if (Predicate.isUndefined(end)) return Tuple.make(cursor, '')
-				const endOffset = end.index + end.length
-				const blanked = pipe(joined, String.slice(openerStart, endOffset), String.replaceAll(/[^\n]/gu, ' '))
-				return Tuple.make(endOffset, `${String.slice(joined, cursor, openerStart)}${blanked}`)
-			})
-			const prose = Array.join([...chunks, String.slice(joined, tailCursor)], '')
 			const inlineLinks = pipe(
 				prose,
 				String.matchAll(/\]\(/gu),
@@ -354,7 +399,7 @@ export const agentTextFindings = Effect.fn('AgentText.agentTextFindings')(functi
 				) {
 					return Option.none<string>()
 				}
-				const slugs = Option.getOrUndefined(yield* slugsFor(target))
+				const slugs = Option.getOrUndefined(yield* slugsFor(fs, knownFiles, slugCache, target))
 				const anchor = String.toLowerCase(decodeComponent(fragment))
 				if (Predicate.isUndefined(slugs)) {
 					return Option.some(

@@ -18,7 +18,7 @@ import {
 
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
-import {AGENT_TEXT_PATHS, agentTextFindings, checkAgentText} from '#agent-text.ts'
+import {agentTextFindings, checkAgentText} from '#agent-text.ts'
 
 const Status = Data.taggedEnum<ChildProcessSpawner.ExitStatus>()
 
@@ -38,7 +38,17 @@ it.layer(Path.layer)(test => {
 	test.effect(
 		'discovers all agent Markdown paths via git glob pathspecs and reports broken links and duplicates',
 		Effect.fnUntraced(function* () {
-			const expectedArgs = ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...AGENT_TEXT_PATHS]
+			const expectedArgs = [
+				'ls-files',
+				'-z',
+				'--cached',
+				'--others',
+				'--exclude-standard',
+				'--',
+				':(glob)agents/**/*.md',
+				'AGENTS.md',
+				':(glob)**/AGENTS.md'
+			]
 			const files = {
 				'AGENTS.md': '# Deslop\n\nKeep shared rules in one place across the whole repository.\n',
 				'agents/preferences.md': '# Preferences\n\nSee [ui](skills/ui/SKILL.md#missing).\n',
@@ -153,7 +163,7 @@ it.layer(Path.layer)(test => {
 	)
 
 	test.effect(
-		'checks local and cross-file Markdown heading anchors while ignoring code blocks and line anchors',
+		'checks local and cross-file Markdown heading anchors including code spans, entities, quotes and line anchors',
 		Effect.fnUntraced(function* () {
 			const files = {
 				'AGENTS.md': Array.join(
@@ -161,7 +171,7 @@ it.layer(Path.layer)(test => {
 						'# Deslop',
 						'',
 						'Valid [before/after](agents/proof.md#beforeafter-routing), [dup](agents/proof.md#setup-1), [html](agents/proof.md#custom-id), [upper](agents/proof.md#AWS-CLI), [line](src/app.ts#L10-L20).',
-						'Valid [readme](apps/stash/README.md#scratch-proof).',
+						'Valid [code](agents/proof.md#the-ui-skill-path), [entity](agents/proof.md#a--b), [quoted](agents/proof.md#quoted), [private](agents/proof.md#_private), [readme](apps/stash/README.md#scratch-proof).',
 						'Broken [self](#no-such-heading), [empty](#), [other](agents/proof.md#bash-comment), [readme](apps/stash/README.md#missing).'
 					],
 					'\n'
@@ -184,6 +194,14 @@ it.layer(Path.layer)(test => {
 						'## Setup',
 						'',
 						'### AWS CLI',
+						'',
+						'## The `<ui-skill>` path',
+						'',
+						'## A &amp; B',
+						'',
+						'> ## Quoted',
+						'',
+						'## _private',
 						'',
 						'<a id="custom-id"></a>'
 					],
@@ -214,6 +232,34 @@ it.layer(Path.layer)(test => {
 					String.includes(finding, 'AGENTS.md:5: broken heading anchor "apps/stash/README.md#missing"')
 				)
 			)
+		})
+	)
+
+	test.effect(
+		'keeps inline-code pairing within paragraphs and handles long paragraphs without overflowing',
+		Effect.fnUntraced(function* () {
+			const files = {
+				'AGENTS.md': Array.join(
+					[
+						'A stray ` backtick.',
+						'',
+						'See [real](missing1.md).',
+						'',
+						'Ignored `[code](missing2.md)` span.',
+						'',
+						`${String.repeat('word ', 2000)}end](unmatched.md)`
+					],
+					'\n'
+				)
+			}
+			const findings = yield* Effect.provideService(
+				agentTextFindings(Record.keys(files)),
+				FileSystem.FileSystem,
+				memoryFs(files)
+			)
+			assert.deepStrictEqual(findings, [
+				'AGENTS.md:3: broken relative link "missing1.md" — "missing1.md" does not exist.'
+			])
 		})
 	)
 
