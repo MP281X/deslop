@@ -7,7 +7,7 @@ Every Before/After comparison has the same shape, so it reads the same in chat a
 - **GFM:** text comparisons, plan recaps and option tables, code and lint examples (`diff`), Mermaid flows, `> [!WARNING]` risks, and clips as a `| Before | After |` table (`![](/abs/clip.mp4)` in chat).
 - **Duo page** ([duo.md](duo.md)): screenshots only — Before/After stills with marked controls, design variants and journeys, metric bars. A page with no screenshot or bar is a GFM table instead.
 
-**One proof per change.** A change that moves gets a clip; a static one gets a still. Never show stills and a clip of the same change, since they repeat each other.
+**One proof per change.** An interaction gets a clip through its result; anything else gets a still. Never show stills and a clip of the same change, since they repeat each other.
 
 ## Handoff
 
@@ -19,7 +19,7 @@ On the finished head, give a fresh walker only the goal, the approved screenshot
 
 ## PR evidence
 
-Prove real builds on the PR with the same task, data, viewport and crop on both sides, and the changed controls marked; a new flow shows After only. Use safe data and inspect every frame for private information.
+Prove real builds on the PR with the same task, data, viewport and crop on both sides, and the changed controls marked, following the one-proof rule; a new flow shows After only. Use safe data and inspect every frame for private information.
 
 - **Clips.** Record each build with `preview_recording_start` / `preview_recording_stop`, same steps on both. A bare video URL in a table cell plays inline.
 - **Stills.** `preview_snapshot` with `save: true`.
