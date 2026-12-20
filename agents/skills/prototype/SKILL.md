@@ -11,7 +11,7 @@ Show every visual in chat as one inline HTML document: planning mockups, variant
 
 1. Pass the page as `html`, never a file: `<style>` with the stylesheet below, then one `<section>` per item. No server, build or page file; local images go by absolute path.
 2. `html_preview` in dark mode at widths `360` and `728`: no clipping, no console errors, every section at most 250px tall at `360`.
-3. `html_render` with the returned `contentHeight`. A revision renders only the changed items.
+3. `html_render` with the returned `contentHeight`, at least 80; split a page over 2000px into several renders. A revision renders only the changed items.
 
 ## Rules
 
@@ -92,6 +92,7 @@ h2 b {
 	background: var(--card);
 	font-size: 9.5px;
 	line-height: 1.3;
+	overflow-wrap: anywhere;
 }
 .pick .ui {
 	border-color: var(--warning);
@@ -111,6 +112,7 @@ h2 b {
 }
 .row {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 5px;
 	padding-bottom: 4px;
@@ -131,7 +133,7 @@ h2 b {
 	position: absolute;
 	border-radius: 5px;
 	outline: 1.5px dashed var(--foreground);
-	outline-offset: 1px;
+	outline-offset: -2px;
 }
 [data-mark='add'] {
 	outline-color: var(--success);
@@ -168,7 +170,7 @@ h2 b {
 		<div class="pick">
 			<p class="cap"><b>A</b>Inline</p>
 			<div class="ui">
-				<div class="row"><span>Worker</span><span class="muted">expired</span></div>
+				<div class="row"><span>Authentication</span><span class="muted">expired</span></div>
 				<div class="btn">Reconnect</div>
 			</div>
 		</div>
@@ -200,7 +202,7 @@ h2 b {
 <section>
 	<h2><b>3</b>Tap delay</h2>
 	<div class="metric">
-		<span>100 ms</span><i style="width: 82%"></i> <span>42 ms</span><i class="after" style="width: 34%"></i>
+		<span>100 ms</span><i style="width: 100%"></i> <span>42 ms</span><i class="after" style="width: 42%"></i>
 	</div>
 </section>
 ```
