@@ -30,6 +30,14 @@
 	},
 	"disableClaudeAiConnectors": true,
 	"disableBundledSkills": true,
+	"allowedMcpServers": [
+		{"serverUrl": "http://127.0.0.1:*/mcp"},
+		{"serverUrl": "http://127.0.0.1:*/mcp/up/*"},
+		{"serverUrl": "https://deploy.mp281x.xyz/mcp"},
+		{"serverUrl": "https://gateway.mp281x.xyz/mcp"},
+		{"serverUrl": "https://scope.mp281x.xyz/mcp"},
+		{"serverUrl": "https://stash.mp281x.xyz/mcp"}
+	],
 	"disableWorkflows": true,
 	"enabledPlugins": {
 		"plugin-authoring@builtin": false,

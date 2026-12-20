@@ -51,11 +51,10 @@ Keep small reads local; use subagents where parallel reads or independent judgme
 | Work                                     | Preferred models, in order             |
 | ---------------------------------------- | -------------------------------------- |
 | Architecture, performance, integration   | GPT-6.3 Astra, Opus 5.5                |
-| Design and prototypes                    | Fable 5.2, Opus 5.5                    |
+| Design and prototypes                    | GPT-6.3 Astra, Opus 5.5                |
 | Implementation threads and investigation | Gemini 4 Neon, Opus 5.5, Astra         |
 | Independent review and advice            | Astra, Opus 5.5, Neon — not the author |
-| Swarms of narrow, independent reads only | DeepSeek V4.1 Flash                    |
 
-Use only these models, at high reasoning effort, balancing known quotas. A council takes one model each from OpenAI (Astra), Anthropic (Opus or Fable) and Google (Neon). Neon doesn’t load nested `AGENTS.md` files, so pass their paths when starting above an app.
+Use only these three models, at high reasoning effort, balancing known quotas; never use fast mode or priority tier for any reason. A council takes one model each from OpenAI (Astra), Anthropic (Opus) and Google (Neon). Neon doesn’t load nested `AGENTS.md` files, so pass their paths when starting above an app.
 
 The thread that owns a PR reviews its integrated change once with another model family. Findings are `blocker | should | nit` with location, trigger, impact and proof; skip “add a test” and style nits. Fix small findings locally and re-check changed lines once. UI changes also get a fresh blind walker (`visuals` skill).
