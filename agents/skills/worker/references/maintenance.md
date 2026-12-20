@@ -1,6 +1,6 @@
 # Maintenance
 
-Manual on-demand pass only (no nightly cron). Runs Update, Reconcile and Check on `worker`, reporting only faults, unplaced items (one row each with owner and rule) and denied steps. T3’s `storageCleanup` handles settled clean worktrees, logs and artifacts after 2 days automatically — Reconcile only catches leftover unmanaged/dirty state.
+Runs on request or from the nightly Codex housekeeping schedule: a deep Update, Reconcile and Check on `worker` that cleans dead caches, containers, previews, packages and units, and deletes dead user-authored branches whose commits are already on the default branch, never other people’s commits or worktrees of unsettled threads. It reports only faults, unplaced items (one row each with owner and rule) and denied steps. T3’s `storageCleanup` handles settled clean worktrees, logs and artifacts after 2 days automatically — Reconcile only catches leftover unmanaged/dirty state.
 
 - **User-only:** `t3 update`, `t3 doctor --fix`, `t3 service restart`, reboots.
 - **Never touch:** history (T3 DBs/logs, `~/.claude/projects`, `~/.codex/sessions`, `~/.gemini/antigravity-cli/conversations`, `~/.t3/userdata/providers/antigravity`), credentials, production data, running jobs or worktrees of unsettled threads.
@@ -42,7 +42,7 @@ Set T3’s Antigravity **Binary path** to `~/deslop/agents/gemini/agy`. It links
 
 Keep Claude settings in `claude/settings.json`; set T3’s Claude launch args to `--thinking-display omitted --exclude-dynamic-system-prompt-sections` (no custom `--tools` list).
 
-Run after adding/removing a skill or if a harness replaces a symlink with a file (`~/.codex/skills` stays a real folder for `.system`):
+`agents/skills/` holds `ui` and `worker`. Run after adding/removing a skill or if a harness replaces a symlink with a file (`~/.codex/skills` stays a real folder for `.system`):
 
 ```bash
 set -eu

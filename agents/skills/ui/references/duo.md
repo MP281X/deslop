@@ -3,7 +3,7 @@
 Write semantic HTML into a page file, prepend [duo.css](duo.css) without reading it, and pass the result by `path`. T3 inlines images referenced by absolute path.
 
 ```sh
-{ printf '<!doctype html><meta charset="utf-8"><style>'; cat <visuals-skill>/references/duo.css; printf '</style>'; cat page.html; } >duo-1.html
+{ printf '<!doctype html><meta charset="utf-8"><style>'; cat <ui-skill>/references/duo.css; printf '</style>'; cat page.html; } >duo-1.html
 ```
 
 Check it with `html_preview` at widths `382` and `728` (no clipping, no console errors), then call `html_render` with the returned `contentHeight`. Write a new file for each revision.
