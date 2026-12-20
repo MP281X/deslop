@@ -12,9 +12,6 @@
 	"autoCompactWindow": 500000,
 	"permissions": {
 		"deny": [
-			"Agent",
-			"ListAgents",
-			"SendMessage",
 			"AskUserQuestion",
 			"ScheduleWakeup",
 			"CronCreate",
@@ -26,7 +23,9 @@
 			"EnterPlanMode",
 			"ExitPlanMode",
 			"Monitor",
-			"PushNotification"
+			"PushNotification",
+			"Read(~/.ssh/**)",
+			"Read(~/.t3/userdata/secrets/**)"
 		]
 	},
 	"disableClaudeAiConnectors": true,
@@ -44,11 +43,11 @@
 		"plugin-authoring@builtin": false,
 		"mods-guide@builtin": false,
 		"mermaid@builtin": false,
+		"easel@builtin": false,
+		"plan@builtin": false,
 		"tips@builtin": false,
 		"claude-test@builtin": false
 	},
-	"feedbackDrafts": "off",
 	"autoMemoryEnabled": false,
-	"autoDreamEnabled": false,
-	"skillOverrides": {"doctor": "off"}
+	"autoDreamEnabled": false
 }

@@ -58,7 +58,7 @@ Check it with `html_preview` at widths `382` and `728` (no clipping, no console 
 
 ## Before and After
 
-Use the same task, data, viewport and crop on both sides. The same shape works for behavior, with a `<p>` in each frame.
+Use the same task, data, viewport and crop on both sides.
 
 ```html
 <section>

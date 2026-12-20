@@ -1,13 +1,17 @@
 #!/bin/sh
 # T3 accepts an agy executable, not additional ACP arguments.
 set -e
+# Preserve $HOME (T3 overrides it to a temp token dir for `agy usage --json`),
+# while locating ~/.local/bin/agy and ~/.gemini/config in the user's real home.
+REAL_HOME=$(getent passwd "$(id -un)" | cut -d: -f6)
+REAL_HOME=${REAL_HOME:-$HOME}
 if [ "$1" = acp ]; then
   # T3 can create a profile after the last maintenance run.
   case ${GEMINI_HOME:-} in
-    "$HOME"/.t3/userdata/providers/antigravity/*)
+    "$REAL_HOME"/.t3/userdata/providers/antigravity/*)
       mkdir -p "$GEMINI_HOME/config"
       for file in config.json hooks.json; do
-        source=$HOME/.gemini/config/$file
+        source=$REAL_HOME/.gemini/config/$file
         target=$GEMINI_HOME/config/$file
         if [ ! -e "$target" ] && [ ! -L "$target" ]; then
           ln -sT "$source" "$target" || test "$source" -ef "$target"
@@ -21,4 +25,4 @@ if [ "$1" = acp ]; then
   esac
   set -- "$@" --include-default-customizations=false
 fi
-exec "$HOME/.local/bin/agy" "$@"
+exec "$REAL_HOME/.local/bin/agy" "$@"

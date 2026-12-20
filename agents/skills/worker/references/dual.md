@@ -4,7 +4,7 @@ The code is GitLab `dual/dual` on `git.datapizza.tech`.
 
 ## Accounts
 
-Write as GitHub `MP281X` and GitLab `matteopaludgnach`. Preview tokens are read-only. In Discord, post only to his test channel.
+Write as GitHub `MP281X` and GitLab `matteopaludgnach`. Preview tokens are read-only. In Discord, post only to his test channel, and only when asked.
 
 ## AWS
 
@@ -15,7 +15,7 @@ For an expired default profile, run `aws sso login --sso-session datapizza --use
 Project `DOS`, board 1053, `https://datapizza.atlassian.net/browse/<key>`; the user’s account ID is `712020:87e4f57e-6b5d-40ab-8dfa-faf159ead71a`.
 
 - **Tools.** DualOS signs in as a service account, so use the account ID instead of `currentUser()` or `@me` for “mine”. For “all issues”, paginate every status and assignee, including unassigned. `To Do` is `status = "To Do"`; `statusCategory` also returns Backlog.
-- **Triage is read-only.** When choosing new work, rank unassigned To Do Epics, Tasks, Stories and Bugs by priority (P1 highest), size and fit with the code, and propose them. For a ticket the user takes, only assign it to them and transition to Doing (21).
+- **Triage is read-only.** When choosing new work, rank unassigned To Do Epics, Tasks, Stories and Bugs by priority (P1 highest), size and fit with the code, and propose them. When the user tells you to take a ticket, only assign it to them and transition to Doing (21).
 - **A ticket key** in a request, branch or commit: check the requirements against shipped code.
 - **Google.** Read only the user’s work calendar and mail, `matteopaludgnach@datapizza.tech` (`google-api.*`, calendar `primary`), in `Europe/Rome`. Its sandbox has no `Intl`: convert by the zone’s offset.
 

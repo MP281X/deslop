@@ -11,8 +11,8 @@ One worktree and branch per deliverable, one draft PR by default. Split into a n
 
 - **Tools.** Use T3's PR and CI tools. Use `gh` / `glab` only for media uploads and release workflow runs.
 - **PR body.** Follow `.github/pull_request_template.md`.
-- **Draft.** Stay in draft until the owner approves or the proof is complete. On pushback, return to draft and prefix the title with `WIP:`.
-- **Merge gate.** Proof covers the diff, CI is green on the exact HEAD with no auto-merge race, zero blockers, rebased on base, never `--admin`. Merge with `pull_request_merge` (`stack: true` for stacks).
+- **Draft.** Stay in draft until the user says `merge` or approves marking it ready for review. On pushback, return to draft and prefix the title with `WIP:`.
+- **Merge gate.** Proof covers the diff, CI is green on the exact HEAD with no auto-merge race, zero blockers, rebased on base, never `--admin`. Mark it ready for review, then merge with `pull_request_merge` (`stack: true` for stacks).
 - **Replace.** Before closing a superseded draft, link its replacement and keep unique work and feedback.
 
 ## Screenshots and video
