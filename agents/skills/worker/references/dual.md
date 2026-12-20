@@ -34,6 +34,15 @@ timeout 55 bash -c 'until openvpn3 session-auth | rg -o "https://\S+"; do sleep 
 
 Dual’s T3 `preview` script serves production builds locally on `127.0.0.1` without watchers or Tailscale rewrites; `stop` stops the systemd unit and `settle` stops the unit and runs `bun run preview:destroy`. Expose a preview for remote/phone testing on demand via the `deploy` MCP (`create_exposure` / `remove_exposure`), never by rewriting Dual or running `sudo tailscale serve`. When Dual changes a rewritten line in the preview script, propose updating it via `t3_project_update`.
 
+Each worktree’s preview keeps Postgres in its own container, labelled by Alchemy with stack `dualos-local`, stage `wt-<first 12 hex of the SHA-256 of the worktree’s real path>` and id `Postgres`; database and role are `dual` (`infra/saas/local.run.ts`, `scripts/preview.sh`). Query it read-only with the container’s own `psql`, without a host client or password:
+
+```bash
+root=$(cd "$(git rev-parse --show-toplevel)" && pwd -P)
+stage="wt-$(printf '%s' "$root" | shasum -a 256 | cut -c 1-12)"
+pg=$(docker ps -q --filter label=alchemy::stack=dualos-local --filter "label=alchemy::stage=$stage" --filter label=alchemy::id=Postgres)
+docker exec -e PGOPTIONS='-c default_transaction_read_only=on' "$pg" psql -U dual -d dual -X -c '\dt'
+```
+
 ## Tracing
 
 Add this to a development API or worker launch’s environment to send it to Scope; production PostHog configuration stays:
