@@ -7,7 +7,9 @@ import {Button, IconButton, Input, Field, Kbd, LinkButton, Search, SegmentButton
 import {Block, BlockLabel, Code, Facts, Prose, Readout, Readouts, Stack} from './detail.ts'
 import {Empty, Notice, Spinner, Toast} from './feedback.ts'
 import {GALLERY_SECTIONS, States, galleryAccount} from './gallery-states.ts'
+import {Headline} from './headline.ts'
 import {Icon} from './icon.ts'
+import {RouteStrip} from './route.ts'
 import {Shell, navSections} from './shell.ts'
 import {Chip, Mark, meter} from './status.ts'
 import {Cell, Meta, RowFold, RowFoldGap, RowTarget, Table, TableGroup, TableRow, Text} from './table.ts'
@@ -232,6 +234,26 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 				TreeRow(h, {depth: 1, key: 'caddy', name: 'caddy', trailing: '12 MB'})
 			)
 		),
+		Headline(h, 'headline', {
+			after: RouteStrip(h, {
+				stops: [
+					{alert: false, name: 'Zürich', note: Option.none(), time: '07:14'},
+					{alert: true, name: 'Olten', note: Option.some('4 min · P7 → 12'), time: '07:40'},
+					{alert: false, name: 'Bern', note: Option.none(), time: '08:12'}
+				],
+				weights: [26, 28]
+			}),
+			facts: [
+				{key: 'platform', label: 'Platform', tone: 'warning', value: 'P9', was: 'P7'},
+				{key: 'places', label: 'Seat', value: 'C4 · 61'}
+			],
+			figure: {delta: {text: '+12 min', tone: 'warning'}, tone: 'warning', value: '07:14', was: '07:02'},
+			label: 'IC 712, departs 07:14, 12 min late, platform 9',
+			lead: Mark(h, {symbol: 'train.side.front.car'}),
+			note: 'Zürich HB → Bern',
+			title: 'IC 712',
+			trailing: {text: 'in 24 min'}
+		}),
 		Block(h, {key: 'timeline', label: 'Timeline'}).children(
 			BlockLabel(h, {label: 'Timeline'}),
 			Timeline(h, 'Trip').children(

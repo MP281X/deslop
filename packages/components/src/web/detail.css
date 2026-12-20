@@ -254,6 +254,19 @@
 	max-height: none;
 }
 
+/* A picture inside a padded block, such as the day's ticket under its buttons: start-aligned at a size a gate scanner reads, not the whole detail. */
+.ui-block:not([data-flush]) > .ui-preview {
+	place-items: start;
+	min-height: 0;
+	margin-top: 8px;
+	padding: 0;
+	background: none;
+}
+
+.ui-block:not([data-flush]) > .ui-preview > img {
+	max-height: 320px;
+}
+
 /* A page's one focal answer, as a departure board prints it: a context line, the figure at 40 px with what it replaced struck and how far it moved, a quiet line, its figures side by side without labels, then what follows. One focal point; the rest stays quiet. */
 .ui-headline {
 	display: flex;
