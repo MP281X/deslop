@@ -40,7 +40,7 @@ Remove undeclared recreatable state only; preserve anything unverified, active o
 
 Set T3’s Antigravity **Binary path** to `~/deslop/agents/gemini/agy`. It links missing settings in new T3 profiles on ACP startup and disables bundled ACP customizations.
 
-Keep shared Claude and Go settings in `claude/settings.json`. Only Go needs its API endpoint, token, context limit and model catalog in T3. Omit `AskUserQuestion` from both `--tools` lists.
+Keep Claude settings in `claude/settings.json`; set T3’s Claude launch args to `--thinking-display omitted --exclude-dynamic-system-prompt-sections` (no custom `--tools` list).
 
 Run after adding/removing a skill or if a harness replaces a symlink with a file (`~/.codex/skills` stays a real folder for `.system`):
 

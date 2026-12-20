@@ -1,9 +1,6 @@
 model_reasoning_effort = "high"
 web_search = "live"
 
-[agents]
-enabled = false
-
 [memories]
 generate_memories = false
 use_memories = false
@@ -18,13 +15,10 @@ enabled = false
 enabled = false
 
 [features]
-default_mode_request_user_input = false
-memories = false
 goals = false
 browser_use = false
 in_app_browser = false
 computer_use = false
-mcp_2026_07_28 = true
 skill_mcp_dependency_install = false
 remote_plugin = false
 plugin_sharing = false
