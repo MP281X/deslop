@@ -21,7 +21,7 @@ Publish only inspected, sanitized files: `gh pr edit N --attach FILE` or `glab m
 
 ## Cleanup
 
-Stop your own previews, containers and processes when their last consumer finishes. Keep tracked files clean so T3 can delete the worktree on merge. Use [Maintenance](references/maintenance.md) only when asked for a manual host pass.
+Stop your own previews, containers and processes when their last consumer finishes. Keep tracked files clean so T3 can delete the worktree on merge. Host-wide cleanup belongs to [Maintenance](references/maintenance.md), on request or nightly.
 
 ## Hosts
 
@@ -31,4 +31,4 @@ Tailnet HTTPS: `<host>.tailnet-8c4c.ts.net`. Reuse existing sessions and keep-aw
 - `matteopaludgnach@macbook-pro`: Duo Simulator. Scratch builds use `xyz.mp281x.scratch.<app>` and matching extension IDs; re-sign with `codesign -f -s -` (extensions first) to drop restricted entitlements.
 - Project `preview`, `stop` and `settle` scripts isolate data and ports 20000–29999 locally (`127.0.0.1`). Deslop needs `APP=<app>` at the worktree root. Expose phone previews externally on demand via the `deploy` MCP (tailnet only).
 
-[Dual](references/dual.md) for Dual accounts, Jira, previews and traces. [Maintenance](references/maintenance.md) for manual host maintenance, agent links and machine provisioning.
+[Dual](references/dual.md) for Dual accounts, Jira, previews and traces. [Maintenance](references/maintenance.md) for host maintenance, agent links and machine provisioning.

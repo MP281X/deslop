@@ -1,4 +1,4 @@
-/* The one token source for the web, MCP Apps and visuals prototypes: Dual's Signal palette, light and dark, monochrome with colour only for state. Elevation is a lighter surface; nothing casts a shadow, glows or fades. */
+/* The one token source for the web, MCP Apps and UI prototypes: Dual's Signal palette, light and dark, monochrome with colour only for state. Elevation is a lighter surface; nothing casts a shadow, glows or fades. */
 :root {
 	color-scheme: light dark;
 
