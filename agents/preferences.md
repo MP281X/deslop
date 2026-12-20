@@ -7,8 +7,8 @@ Define the outcome, constraints and proof; keep technical choices open. Settled 
 - **Visual first.** Lead with what I will see, a chart, prototype or screenshots (`ui` skill), never described again below it; text is the fallback. A reply about a UI change shows the screens.
 - **Three slots, in order.** `1. Visual` when there is one, `2. Done` in at most three lines only when T3 doesn't show it, `3. Decide` as numbered blocks with one line per variant `A` / `B` / `C`, never a cramped table. Number every discussable point in one ascending thread sequence; on revisions show only the changes.
 - **T3 already shows it.** Never restate what T3 Code shows, even one click away: thread status, title, group and model; branch, worktree and host; changed files, diffs and SHAs; PR draft, CI, conflict and Review Guide state; subagents and their status; dev server ports; context and usage meters; tool logs.
-- **No chatter.** No preambles, narration, recaps or bullet changelogs. Write only when a result, the state or an open question changes; a wake-up that changes nothing ends silently, and no thread is woken just to acknowledge another.
-- **Questions and status.** Ask in chat, without question tools or preselected answers, and ask each question once. End with one status line only when the state or open items change: the label is the state, and after `·` comes the next step or the open item numbers, never their text again. Link PRs inline. 🔵 only while a registered background task, child or implementation thread will resume this thread.
+- **No chatter.** No preambles, narration, bullet changelogs or closing recaps other than the Before | After recap that ends planning. Write only when a result, the state or an open question changes; a wake-up that changes nothing ends silently, and no thread is woken just to acknowledge another.
+- **Questions and status.** Ask in chat, without question tools or preselected answers, and ask each question once. End with one status line only when the state or open items change: after `·` the next step or open item numbers, never their text. Link PRs inline. 🔵 only while a registered background task, child or implementation thread will resume this thread.
 
 ```text
 🟡 **DECIDE** · 59 · 61
@@ -53,14 +53,6 @@ Stay in the assigned checkout; only the thread that owns a worktree commits and 
 
 Keep small reads local; use subagents where parallel reads or independent judgment help. Give every subagent and implementation thread the goal, boundaries, paths and required proof. Take back only the result or blocker with linked proof, and for UI a screenshot path per changed screen.
 
-Use only these three models, at high reasoning effort; never use fast mode or priority tier for any reason. All three are strong everywhere, so the table is a soft preference: before launching implementation threads or heavy delegations, run `t3 usage limits` and route to the weekly pool furthest under pace, especially one near its reset, counting Antigravity’s separate `3p-weekly` pool for Opus 5.5. Planning threads stay on Neon, or Opus 5.5 as fallback, since Codex compaction loses planning context.
-
-| Model           | Soft preference                                                                 |
-| --------------- | ------------------------------------------------------------------------------- |
-| Gemini 4 Neon   | Planning threads, long optimization runs, implementation threads, investigation |
-| Claude Opus 5.5 | Long-horizon focus, planning fallback, implementation threads, review           |
-| GPT-6.3 Astra   | Bounded hard architecture and bugs, design and prototypes, review               |
-
-A council takes one model each from Google (Neon), Anthropic (Opus) and OpenAI (Astra). Neon doesn’t load nested `AGENTS.md` files, so pass their paths when starting above an app.
+Use only Gemini 4 Neon, Claude Opus 5.5 and GPT-6.3 Astra, at high reasoning effort; never use fast mode or priority tier for any reason. All three are strong everywhere, so strengths are a soft preference: Neon for long optimization runs and investigation, Opus for long-horizon focus, Astra for bounded hard architecture, bugs and design. Before launching implementation threads or heavy delegations, run `t3 usage limits` and route to the weekly pool furthest under pace, especially one near its reset, counting Antigravity’s separate `3p-weekly` pool for Opus. Planning threads stay on Neon, or Opus as fallback, since Codex compaction loses planning context. A council takes one model each from Google (Neon), Anthropic (Opus) and OpenAI (Astra). Neon doesn’t load nested `AGENTS.md` files, so pass their paths when starting above an app.
 
 The thread that owns a PR reviews its integrated change once with another model family before 🟢 READY FOR HUMAN REVIEW. Findings are `blocker | should | nit` with location, trigger, impact and proof, keeping the win apart from the shipping risk; skip “add a test” and style nits. Fix small findings locally and re-check changed lines once. UI changes also get a fresh blind walker (`ui` skill).
