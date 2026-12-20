@@ -33,12 +33,12 @@ While planning, including mid-task, make no commits, PRs or other changes beyond
 
 ## Commands
 
-Act only on these exact words, not on casual phrasing or feedback. A direct implementation request outside planning works like `proceed`. Words combine, and each lasts only until the next gate: 🟢 READY (passed by `away` itself), 🟢 HUMAN REVIEW, 🔴 BLOCKED or an `approve` item. Passing one gate never pre-approves the next.
+Trigger these commands only on their exact words, not on casual phrasing or feedback. A direct implementation request outside planning works like `proceed`. Words combine, and each lasts only until the next gate: 🟢 READY (passed by `away` itself), 🟢 HUMAN REVIEW, 🔴 BLOCKED or an `approve` item. Passing one gate never pre-approves the next.
 
 - `proceed` — in the planning thread, start the implementation threads. Each implements its brief, verifies changed journeys in the T3 browser including visible backend effects, passes the default review and leaves a green draft PR. Never merges.
 - `away` — I’m unavailable: an advisor from another model family answers each open question, and a council of three families takes design, product direction and choices that are costly to undo (stored shapes, architecture, cross-app patterns). A finished plan counts as `proceed`, and work continues until every implementation thread reaches a gate that needs me. `away` ends there, or earlier if I say I’m back; a message from me meanwhile is input, not a return. The planning thread then posts one table of every advisor decision (item, question, pick, why) so I can override by number.
 - `merge` — mark ready for review and merge through the `worker` skill’s merge gate, then stop: in the planning thread each green PR of its implementation threads in turn, sending `align` to any thread whose PR fell behind and continuing when it reports back; in an implementation thread only its own. I promote releases.
-- `align` — fetch the remote’s default branch, then act on every PR linked to the thread and never unlink one: close a PR whose change already landed or is superseded with the reason; otherwise rebase, rerun checks, push and give a one-line verdict per PR.
+- `align` — fetch the remote’s default branch and handle every open PR linked to the thread, never unlinking one. For each PR this thread owns, close it with the reason if its change already landed or is superseded; otherwise rebase, rerun checks, push and give a one-line verdict. Relay `align` to the thread that owns any other linked PR and leave the rest untouched.
 - `approve <N|group>` — authorizes exactly the listed high-impact items.
 
 ## Permissions
