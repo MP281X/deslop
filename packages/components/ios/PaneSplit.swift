@@ -521,10 +521,10 @@ struct PaneSplitView: ExpoSwiftUI.View {
       Label(section.label, systemImage: section.symbol)
         .symbolVariant(shown ? .fill : .none)
         .labelStyle(.iconOnly)
+        .accessibilityLabel(Text(section.summary.isEmpty ? section.label : "\(section.label), \(section.summary)"))
     }
     .tint(shown ? accent : Color(uiColor: .secondaryLabel))
     .foregroundStyle(shown ? accent : Color(uiColor: .secondaryLabel))
-    .accessibilityLabel(Text(section.summary.isEmpty ? section.label : "\(section.label), \(section.summary)"))
     .accessibilityAddTraits(shown ? .isSelected : [])
   }
 
