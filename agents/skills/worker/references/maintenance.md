@@ -54,12 +54,13 @@ Set T3’s Antigravity **Binary path** to `~/deslop/agents/gemini/agy`. It links
 
 Keep Claude settings in `claude/settings.json`; set T3’s Claude launch args to `--thinking-display omitted --exclude-dynamic-system-prompt-sections` (no custom `--tools` list).
 
-`agents/skills/` holds `ui` and `worker`. Run after adding/removing a skill or if a harness replaces a symlink with a file (`~/.codex/skills` stays a real folder for `.system`):
+`agents/skills/` holds `ui` and `worker`; T3’s isolated Fireworks Nexus Claude config `~/.t3/userdata/fireworks-nexus-claude` links back to `~/.claude`. Run after adding/removing a skill or if a harness replaces a symlink with a file (`~/.codex/skills` stays a real folder for `.system`):
 
 ```bash
 set -eu
 r=~/deslop/agents
-mkdir -p ~/.claude ~/.codex/skills ~/.gemini/config
+n=~/.t3/userdata/fireworks-nexus-claude
+mkdir -p ~/.claude ~/.codex/skills ~/.gemini/config "$n"
 ln -sfn $r/claude/settings.json ~/.claude/settings.json
 ln -sfn $r/preferences.md ~/.claude/CLAUDE.md
 link_agent_skills() {
@@ -67,9 +68,12 @@ link_agent_skills() {
     backup=$(mktemp -d "$1.old.XXXXXXXX")
     mv -T "$1" "$backup/skills"
   fi
-  ln -sfnT "$r/skills" "$1"
+  ln -sfnT "${2:-$r/skills}" "$1"
 }
 link_agent_skills ~/.claude/skills
+ln -sfn ~/.claude/settings.json "$n/settings.json"
+ln -sfn ~/.claude/CLAUDE.md "$n/CLAUDE.md"
+link_agent_skills "$n/skills" ~/.claude/skills
 find ~/.codex/skills -maxdepth 1 -type l -lname "$r/skills/*" ! -exec test -e {} \; -delete
 ln -sfn $r/skills/* ~/.codex/skills/
 ln -sfn $r/preferences.md ~/.codex/AGENTS.md
