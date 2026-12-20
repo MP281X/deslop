@@ -54,22 +54,26 @@ Set T3’s Antigravity **Binary path** to `~/deslop/agents/gemini/agy`. It links
 
 Keep Claude settings in `claude/settings.json`; set T3’s Claude launch args to `--thinking-display omitted --exclude-dynamic-system-prompt-sections` (no custom `--tools` list).
 
-`agents/skills/` holds `ui` and `worker`. Run after adding/removing a skill or if a harness replaces a symlink with a file (`~/.codex/skills` stays a real folder for `.system`):
+`agents/skills/` holds `ui` and `worker`; T3’s isolated Fireworks Nexus Claude config `~/.t3/userdata/fireworks-nexus-claude` links the same files as `~/.claude`. Run after adding/removing a skill or if a harness replaces a symlink with a file (`~/.codex/skills` stays a real folder for `.system`):
 
 ```bash
 set -eu
 r=~/deslop/agents
-mkdir -p ~/.claude ~/.codex/skills ~/.gemini/config
+n=~/.t3/userdata/fireworks-nexus-claude
+mkdir -p ~/.claude ~/.codex/skills ~/.gemini/config "$n"
 ln -sfn $r/claude/settings.json ~/.claude/settings.json
 ln -sfn $r/preferences.md ~/.claude/CLAUDE.md
-link_agent_skills() {
-  if [ -d "$1" ] && [ ! -L "$1" ]; then
-    backup=$(mktemp -d "$1.old.XXXXXXXX")
-    mv -T "$1" "$backup/skills"
+link_with_backup() {
+  if [ -e "$2" ] && [ ! -L "$2" ]; then
+    backup=$(mktemp -d "$2.old.XXXXXXXX")
+    mv -T "$2" "$backup/${2##*/}"
   fi
-  ln -sfnT "$r/skills" "$1"
+  ln -sfnT "$1" "$2"
 }
-link_agent_skills ~/.claude/skills
+link_with_backup "$r/skills" ~/.claude/skills
+link_with_backup "$r/preferences.md" "$n/CLAUDE.md"
+link_with_backup "$r/claude/settings.json" "$n/settings.json"
+link_with_backup "$r/skills" "$n/skills"
 find ~/.codex/skills -maxdepth 1 -type l -lname "$r/skills/*" ! -exec test -e {} \; -delete
 ln -sfn $r/skills/* ~/.codex/skills/
 ln -sfn $r/preferences.md ~/.codex/AGENTS.md
@@ -78,7 +82,7 @@ if [ "$(readlink ~/.codex/instructions.md 2>/dev/null || true)" = "$r/preference
   unlink ~/.codex/instructions.md
 fi
 ln -sfn $r/preferences.md ~/.gemini/AGENTS.md
-link_agent_skills ~/.gemini/config/skills
+link_with_backup "$r/skills" ~/.gemini/config/skills
 ln -sfn $r/gemini/config.json ~/.gemini/config/config.json
 ln -sfn $r/gemini/hooks.json ~/.gemini/config/hooks.json
 for d in ~/.t3/userdata/providers/antigravity/*; do
