@@ -71,97 +71,94 @@ export function itemsList(h: WebHost, list: ItemsScreen['list'], options: {reado
 // The items screen drawn for the web: the items beside the one chosen, and Add's dialog over them.
 export function Workspace(h: WebHost, screen: ItemsScreen) {
 	const ui = webComponents<never>()
-	return Option.match(shellProblem(h, ui, screen), {
-		onNone: () => {
-			const read = paneRead(screen)
-			const stale = staleLine(screen)
-			return Screen(h).children(
-				Shell(h, {
-					account: {...screen.accountSignOut, signIn: screen.authenticate},
-					app: 'template-app',
-					back: Option.map(screen.selection.id, () => ({
-						href: AppRoute.print(AppRoute.Home({search: {item: screen.id, pane: Option.some('items')}})),
-						label: 'template-app',
-						press: screen.selection.back,
-						symbol: 'list.bullet'
-					})),
-					detail: Shown.match(shownDetail(screen, read), {
-						Item: found =>
-							({
-								content: () => Block(h, {key: `item:${found.item.id}`}).children(Prose(h).children(found.item.body)),
-								read: READY,
-								subtitle: found.item.line,
-								title: found.item.title
-							}) satisfies PaneOptions<never>,
-						Missing: () => unavailable(h, NOT_FOUND),
-						Nothing: () => unavailable(h, noneOf('items')),
-						Read: () => ({content: Function.constUndefined, read, title: ''}) satisfies PaneOptions<never>
-					}),
-					detailKey: screen.id,
-					list: {
-						content: () => [
-							...Option.toArray(
-								Option.map(stale, text =>
-									Notice(h, {action: screen.retry(Button(h), 'click').children('Retry'), text, tone: 'warning'})
-								)
-							),
-							itemsList(h, screen.list, {screen})
-						],
-						controls: Toolbar(h, addToolbar(screen)),
-						read,
-						title: 'template-app'
-					},
-					name: 'template-app',
-					retry: screen.retry,
-					sections: navSections(SECTIONS, {
-						current: 'items',
-						href: () => AppRoute.print(AppRoute.Home({search: {item: screen.id, pane: Option.some('items')}})),
-						press: () => screen.selection.back
-					})
+	return Option.getOrElse(shellProblem(h, ui, screen), () => {
+		const read = paneRead(screen)
+		const stale = staleLine(screen)
+		return Screen(h).children(
+			Shell(h, {
+				account: {...screen.accountSignOut, signIn: screen.authenticate},
+				app: 'template-app',
+				back: Option.map(screen.selection.id, () => ({
+					href: AppRoute.print(AppRoute.Home({search: {item: screen.id, pane: Option.some('items')}})),
+					label: 'template-app',
+					press: screen.selection.back,
+					symbol: 'list.bullet'
+				})),
+				detail: Shown.match(shownDetail(screen, read), {
+					Item: found =>
+						({
+							content: () => Block(h, {key: `item:${found.item.id}`}).children(Prose(h).children(found.item.body)),
+							read: READY,
+							subtitle: found.item.line,
+							title: found.item.title
+						}) satisfies PaneOptions<never>,
+					Missing: () => unavailable(h, NOT_FOUND),
+					Nothing: () => unavailable(h, noneOf('items')),
+					Read: () => ({content: Function.constUndefined, read, title: ''}) satisfies PaneOptions<never>
 				}),
-				// Add's dialog: the title field, and Cancel and Add at its foot; closed, it stays drawn so it can fade out.
-				Dialog(
-					h,
-					Option.match(screen.draft, {
-						onNone: () =>
-							({
-								actions: [],
-								body: [],
-								dismiss: screen.cancelAdd,
-								label: ADD_ITEM,
-								open: false,
-								pending: false
-							}) satisfies DialogOptions<never>,
-						onSome: draft =>
-							({
-								actions: [
-									screen.cancelAdd(Button(h, {disabled: draft.pending}), 'click').children('Cancel'),
-									Button(h, {disabled: !screen.canSubmit, form: ADD_FORM, variant: 'primary'}).children(
-										draft.pending ? 'Adding…' : 'Add'
-									)
-								],
-								body: screen.add(Form(h, ADD_FORM), 'submit').children(
-									Field(h, {
-										control: screen
-											.editTitle(Input(h, {id: TITLE_FIELD, invalid: Option.isSome(draft.problem)}), 'input')
-											.attrs({autocomplete: 'off', placeholder: 'Item title', type: 'text'})
-											.disabled(draft.pending)
-											.value(draft.title),
-										error: Option.getOrUndefined(draft.problem),
-										id: TITLE_FIELD,
-										label: 'Title'
-									})
-								),
-								dismiss: screen.cancelAdd,
-								label: ADD_ITEM,
-								open: true,
-								pending: draft.pending
-							}) satisfies DialogOptions<never>
-					})
-				),
-				...Option.toArray(accountNotice(h, screen.accountSignOut))
-			)
-		},
-		onSome: Function.identity
+				detailKey: screen.id,
+				list: {
+					content: () => [
+						...Option.toArray(
+							Option.map(stale, text =>
+								Notice(h, {action: screen.retry(Button(h), 'click').children('Retry'), text, tone: 'warning'})
+							)
+						),
+						itemsList(h, screen.list, {screen})
+					],
+					controls: Toolbar(h, addToolbar(screen)),
+					read,
+					title: 'template-app'
+				},
+				name: 'template-app',
+				retry: screen.retry,
+				sections: navSections(SECTIONS, {
+					current: 'items',
+					href: () => AppRoute.print(AppRoute.Home({search: {item: screen.id, pane: Option.some('items')}})),
+					press: () => screen.selection.back
+				})
+			}),
+			// Add's dialog: the title field, and Cancel and Add at its foot; closed, it stays drawn so it can fade out.
+			Dialog(
+				h,
+				Option.match(screen.draft, {
+					onNone: () =>
+						({
+							actions: [],
+							body: [],
+							dismiss: screen.cancelAdd,
+							label: ADD_ITEM,
+							open: false,
+							pending: false
+						}) satisfies DialogOptions<never>,
+					onSome: draft =>
+						({
+							actions: [
+								screen.cancelAdd(Button(h, {disabled: draft.pending}), 'click').children('Cancel'),
+								Button(h, {disabled: !screen.canSubmit, form: ADD_FORM, variant: 'primary'}).children(
+									draft.pending ? 'Adding…' : 'Add'
+								)
+							],
+							body: screen.add(Form(h, ADD_FORM), 'submit').children(
+								Field(h, {
+									control: screen
+										.editTitle(Input(h, {id: TITLE_FIELD, invalid: Option.isSome(draft.problem)}), 'input')
+										.attrs({autocomplete: 'off', placeholder: 'Item title', type: 'text'})
+										.disabled(draft.pending)
+										.value(draft.title),
+									error: Option.getOrUndefined(draft.problem),
+									id: TITLE_FIELD,
+									label: 'Title'
+								})
+							),
+							dismiss: screen.cancelAdd,
+							label: ADD_ITEM,
+							open: true,
+							pending: draft.pending
+						}) satisfies DialogOptions<never>
+				})
+			),
+			...Option.toArray(accountNotice(h, screen.accountSignOut))
+		)
 	})
 }
