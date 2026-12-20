@@ -111,7 +111,13 @@ const Screen = definition.make({
 		const missing = Option.isSome(id) && loaded && Option.isNone(selected)
 		const board = Option.map(selected, day => tripDetail(day, now))
 		const defaultId = Option.flatMap(listed, Struct.get('focus'))
-		const tickets = pipe(listed, Option.map(Struct.get('documents')), Option.getOrElse(Array.empty<TripDocument>))
+		// One document that covers several trains, such as a through ticket, is one ticket.
+		const tickets = pipe(
+			listed,
+			Option.map(Struct.get('documents')),
+			Option.getOrElse(Array.empty<TripDocument>),
+			Array.dedupeWith((one, other) => one.id === other.id)
+		)
 		// A ticket chosen in the open day, or the one the Live Activity's tap opens: the first of its train under way that is not a Wallet pass.
 		const linked = TripsRoute.isAnyOf(['Day'])(model.route) && Option.isSome(model.route.search.ticket)
 		const active = Option.map(selected, Struct.get('active'))

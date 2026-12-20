@@ -118,7 +118,6 @@ export function ticketBlock(h: WebHost, screen: TripsScreen) {
 		BlockLabel(h, {
 			label: Option.match(note, {onNone: Function.constant(label), onSome: found => `${label} · ${found}`}),
 			trailing: Wrap(h).children(
-				chooser(h, screen),
 				zoomable &&
 					screen.preview.zoom(
 						IconButton(h, {label: zoomed ? 'Fit ticket' : 'Zoom ticket', pressed: zoomed, symbol: 'magnifyingglass'}),
@@ -129,6 +128,8 @@ export function ticketBlock(h: WebHost, screen: TripsScreen) {
 				)
 			)
 		}),
+		// The tickets to switch between take their own line, so a narrow column never pushes them past its edge.
+		chooser(h, screen),
 		Option.match(screen.ticket, {
 			onNone: () => Placeholder(h, TRIPS_WORDS.chooseTicket),
 			onSome: ticket => ticketView(h, screen, ticket)

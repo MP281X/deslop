@@ -67,7 +67,7 @@
 }
 
 .ui-route-stop[data-alert] > .ui-route-note {
-	color: var(--warning);
+	color: light-dark(color-mix(in srgb, var(--warning), var(--ink) 35%), var(--warning));
 	font-weight: 600;
 }
 
