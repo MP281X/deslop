@@ -9,6 +9,7 @@ import {
 	Number,
 	Option,
 	Order,
+	Predicate,
 	Record,
 	Result,
 	Schema,
@@ -127,6 +128,8 @@ export const Message = UiSchema.TaggedEnum({
 	DismissedProblem: {},
 	DropRead: {input: Schema.OptionFromOptional(DroppedItem), problem: Schema.OptionFromOptional(Schema.String)},
 	Dropped: {offer: CaptureOffer},
+	// The tag rail's choice: one tag narrows the notes to it, none shows them all.
+	Filter: {tag: Schema.Option(TagName)},
 	// The app's mark: the notes with nothing open.
 	Home: {},
 	LoadPicture: {key: Schema.String},
@@ -409,9 +412,14 @@ function localDay(at: DateTime.Utc, now: DateTime.Utc) {
 	return dayOf(DateTime.setZone(at, zone), now)
 }
 
+// Saved within the last day: its row carries the new mark and ends on its age rather than its day.
+function isFresh(at: DateTime.Utc, now: DateTime.Utc) {
+	return Duration.toHours(DateTime.distance(at, now)) < 24
+}
+
 // When a note was saved, as its row's trailing figure: its age within a day, as `now` or `2 h`, else its day, as `13 Dec`.
 function savedFigure(at: DateTime.Utc, now: DateTime.Utc) {
-	return Duration.toHours(DateTime.distance(at, now)) < 24 ? ageOf(at, now) : localDay(at, now)
+	return isFresh(at, now) ? ageOf(at, now) : localDay(at, now)
 }
 
 export function noteRow(note: NoteItem, now: DateTime.Utc) {
@@ -440,17 +448,12 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		// The day it was saved, as "13 Dec".
 		day,
 		description: note.summary,
-		// Where it is from and its first tag, the facts its row's line holds once it is read, as `example.com · #design`.
-		facts: pipe(
-			[
-				Option.getOrElse(author, () => mark.label),
-				...Option.toArray(Option.map(Array.head(note.tags), tag => `#${tag}`))
-			],
-			Array.filter(String.isNonEmpty),
-			Array.join(' · ')
-		),
+		// Where it is from, the fact its row's line holds once it is read: a site's domain, as `example.com`, or for a post on a known platform who posted it, as `lena.makes`. Its tags stand in the rail over the list and in the open note.
+		facts: Predicate.hasProperty(mark, 'source') ? Option.getOrElse(author, () => mark.label) : mark.label,
 		// When it was saved as its row ends: `now`, `2 h`, or `13 Dec`.
 		figure: savedFigure(note.createdAt, now),
+		// Saved within the last day, which its row marks as new.
+		fresh: isFresh(note.createdAt, now),
 		id: note.id,
 		link,
 		mark,
@@ -526,6 +529,40 @@ export function tagMatches(notes: readonly NoteItem[], query: string) {
 			)
 		}
 	})
+}
+
+// A search that is only one `#tag`, as the tag rail sets it: the notes narrow by it in place, with no round trip, offline as well.
+export function tagFilter(text: string) {
+	const words = Query.parse(text)
+	return Array.isReadonlyArrayEmpty(words.terms) && Array.isReadonlyArrayEmpty(words.sources) && words.tags.length === 1
+		? Array.head(words.tags)
+		: Option.none<string>()
+}
+
+type TagCount = {readonly count: number; readonly tag: TagName}
+
+// The tags over the list, the most used first, then by name: each a tap from narrowing the notes to it, the one chosen marked. None while a search of words runs, or with fewer than two tags to choose between.
+export function tagRail(notes: readonly NoteItem[], text: string) {
+	const chosen = tagFilter(text)
+	const tags = pipe(
+		notes,
+		Array.flatMap(Struct.get('tags')),
+		Array.groupBy(Function.identity),
+		Record.values,
+		Array.map(found => ({count: found.length, tag: Array.headNonEmpty(found)}) satisfies TagCount),
+		Array.sort(
+			Order.combine(
+				Order.flip(Order.mapInput(Order.Number, (entry: TagCount) => entry.count)),
+				Order.mapInput(Order.String, (entry: TagCount) => entry.tag)
+			)
+		)
+	)
+
+	return {
+		chosen,
+		tags:
+			(String.isEmpty(String.trim(text)) || Option.isSome(chosen)) && tags.length > 1 ? tags : Array.empty<TagCount>()
+	}
 }
 
 // The search once a tag becomes its filter: the word being typed gives way to `#tag`, a `#` word only to a tag that completes it, so `#eng` becomes `#engineering` while `#cooking` keeps its place beside `#design`; the rest of the search stays, and the tag is never named twice.

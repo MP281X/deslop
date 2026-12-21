@@ -114,11 +114,12 @@ export function TableGroup<M>(
 		)
 }
 
-// A row: its cells, one per column, dimmed while a write on it runs; `wrap` lets a sentence, such as a log line, take the lines it needs, and `lines` caps each name and quiet line at that many, such as a person's name beside their buttons, so one very long name cannot stretch the row.
+// A row: its cells, one per column, dimmed while a write on it runs, `fresh` marking a new one, such as a save from the last day; `wrap` lets a sentence, such as a log line, take the lines it needs, and `lines` caps each name and quiet line at that many, such as a person's name beside their buttons, so one very long name cannot stretch the row.
 export function TableRow<M>(
 	h: Html.H<M>,
 	options: {
 		readonly busy?: boolean | undefined
+		readonly fresh?: boolean | undefined
 		readonly key: string
 		readonly lines?: number | undefined
 		readonly wrap?: boolean | undefined
@@ -130,6 +131,7 @@ export function TableRow<M>(
 		.style({'--lines': Predicate.isUndefined(options.lines) ? undefined : `${options.lines}`})
 		.attrs({
 			'aria-busy': options.busy === true ? 'true' : undefined,
+			'data-fresh': options.fresh === true ? '' : undefined,
 			'data-lines': Predicate.isUndefined(options.lines) ? undefined : `${options.lines}`,
 			'data-wrap': options.wrap === true ? '' : undefined,
 			role: 'listitem'

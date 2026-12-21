@@ -545,7 +545,11 @@ struct PaneSplitView: ExpoSwiftUI.View {
         }
         accountItems
       } label: {
-        if props.sections.count == 1, let section = shownSection {
+        if props.sections.isEmpty {
+          // An app that needs no section menu, such as Stash, keeps only its account here.
+          Label("Account", systemImage: "person.crop.circle")
+            .labelStyle(.iconOnly)
+        } else if props.sections.count == 1, let section = shownSection {
           // An app with one section, such as Portfolio, keeps its section's name in the bar, as it always has.
           HStack(spacing: 6) {
             Label(section.label, systemImage: section.symbol)

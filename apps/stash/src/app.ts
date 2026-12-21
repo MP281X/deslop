@@ -46,6 +46,7 @@ import {
 	retryPictures,
 	landedShares,
 	shownNotes,
+	tagFilter,
 	valueOf,
 	waitingNotes,
 	withTag,
@@ -157,6 +158,8 @@ const Screen = Component.define({
 			dismissDelete: p.part((el, event: string) => el.on(event, Message.DismissDelete())),
 			// OK on the alert that says why an action failed.
 			dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissedProblem())),
+			// The tag rail's choice: a tag narrows the notes to it, none shows them all.
+			filter: p.part((el, event: string, tag: Option.Option<TagName>) => el.on(event, Message.Filter({tag}))),
 			home,
 			leaveSearch: p.part((el, event: string) =>
 				el.on(event, () => (String.isEmpty(model.search.text) ? Message.CloseSearch() : undefined))
@@ -250,6 +253,8 @@ const Screen = Component.define({
 			),
 			admitted &&
 				String.isNonEmpty(query) &&
+				// A lone `#tag` narrows the notes on the device.
+				Option.isNone(tagFilter(query)) &&
 				Subscription.make('search', $.model.search.revision, revision =>
 					observeSearch(
 						StashReads.useSync(reads => reads.search(query)),
@@ -301,6 +306,8 @@ const Screen = Component.define({
 				onSome: droppedItem => start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: droppedItem}))
 			}),
 		Dropped: ($, input) => $.run(Command.map(ReadDrop.make({offer: input.offer}), Message.DropRead)),
+		Filter: ($, input) =>
+			searchFor($, Option.match(input.tag, {onNone: Function.constant(''), onSome: tag => `#${tag}`})),
 		Home: $ =>
 			$.run(navigation.issue('select', $.model.route, StashRoute.Home({search: {q: queryParam($.model.search.text)}}))),
 		LoadPicture: loadPicture,

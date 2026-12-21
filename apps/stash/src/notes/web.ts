@@ -43,6 +43,11 @@ export function image(h: WebHost, screen: StashScreen, note: ReturnType<typeof n
 	)
 }
 
+// The home's address once the rail narrows its notes to one tag, or with none to all of them, as choosing it in place gives.
+export function filterHref(tag: Option.Option<TagName>) {
+	return StashRoute.Home.href({search: {q: Option.map(tag, found => `#${found}`)}})
+}
+
 // The home's address once a tag filters its notes, as applying the tag in place gives.
 export function tagHref(screen: StashScreen, tag: TagName) {
 	return StashRoute.Home.href({search: {q: Option.some(withTag(screen.searchText, tag))}})

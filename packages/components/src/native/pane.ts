@@ -149,11 +149,11 @@ export function chipFlow<M>(chips: readonly Leaf<M>[]) {
 		.children(...chips)
 }
 
-// A tag that opens its page, as the web's tag link: its name in mono on a quiet fill, the whole chip a plain button, sized to its word so several share a line in `chipFlow`; a tag longer than the line ends in an ellipsis.
+// A tag that opens its page, as the web's tag link: its name in mono on a quiet fill, in the label colour or an app's `tint`, the whole chip a plain button, sized to its word so several share a line in `chipFlow`; a tag longer than the line ends in an ellipsis.
 export function tagChip<M>(
 	ui: SwiftUI,
 	scheme: Scheme,
-	options: {readonly label: string; readonly spoken: string},
+	options: {readonly label: string; readonly spoken: string; readonly tint?: string | undefined},
 	press: (el: ButtonElement<M>) => Leaf<M>
 ) {
 	return press(
@@ -169,7 +169,7 @@ export function tagChip<M>(
 					.prop('text', options.label)
 					.prop('modifiers', [
 						MONO_HEADER,
-						Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme].ink}),
+						Modifier.cases.foregroundStyle.make({style: options.tint ?? iphonePalettes[scheme].ink}),
 						Modifier.cases.lineLimit.make({limit: 1}),
 						Modifier.cases.padding.make({
 							bottom: Option.some(3),

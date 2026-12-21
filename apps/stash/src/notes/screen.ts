@@ -60,6 +60,9 @@ export const NOTE_WORDS = {
 export const NOTE = 'Note'
 export const NOTES = 'Notes'
 export const TAGS = 'Tags'
+// The open note's menu at its bar's end, where Delete waits, and the rail's choice of every note.
+export const MORE = 'More'
+export const ALL = 'All'
 // The web's words, which the iPhone says the same way.
 export const ALREADY_SAVED = 'Already saved'
 // What Delete's question says it does, in one sentence, on the web and the iPhone.

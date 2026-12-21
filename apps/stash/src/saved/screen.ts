@@ -4,9 +4,9 @@ import type {DateTime} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 import type {Component} from 'effect/ui'
 
-import {countOf, inZone} from '@deslop/components/format'
+import {inZone} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
-import {headLine, verdictOf} from '@deslop/components/verdict'
+import {Freshness, headLine, verdictOf} from '@deslop/components/verdict'
 import {isDropped} from '@deslop/runtime/client/live-stream'
 import {isSavedRead, readFreshness} from '@deslop/runtime/client/snapshot'
 
@@ -19,7 +19,9 @@ import {
 	shareRow,
 	shownNotes,
 	shownShares,
+	tagFilter,
 	tagMatches,
+	tagRail,
 	valueOf,
 	withoutRemoved
 } from '#home/screen.ts'
@@ -42,10 +44,17 @@ export function selected(id: string): Option.Option<Message> {
 	)
 }
 
-// What a finished search found, none while nothing is searched or the search still runs, so the detail keeps its note until the matches land.
+// The notes a lone `#tag` narrows to, kept on the device, in their order.
+function taggedNotes(notes: readonly NoteItem[], tag: string) {
+	return Array.filter(notes, note => Array.some(note.tags, found => found === tag))
+}
+
+// What a finished search found, none while nothing is searched or the search still runs, so the detail keeps its note until the matches land. A lone `#tag` narrows the notes in place.
 function searchFound(model: Model) {
 	const query = String.trim(model.search.text)
 	if (String.isEmpty(query)) return Option.none<readonly NoteItem[]>()
+	const tagged = Option.map(tagFilter(query), tag => taggedNotes(shownNotes(model), tag))
+	if (Option.isSome(tagged)) return tagged
 	if (isSavedRead(model.notes)) return Option.some(savedMatches(shownNotes(model), query))
 	return AsyncResult.value(withoutRemoved(model.search.result, model.waiting))
 }
@@ -87,9 +96,12 @@ export function rowOf(model: Model, note: NoteItem, now: DateTime.Utc) {
 	return row
 }
 
-// The home, the same on every surface: the line under its title, its verdict over what needs a look, and its notes newest first with the shares still on their way on top. A search keeps the verdict and lists what it found below it: the tags it names as filters, then its notes.
+// The home, the same on every surface: the tag rail over its notes, its verdict over what needs a look only while something does, and its notes newest first with the shares still on their way on top. A lone `#tag` from the rail narrows the notes in place; a search of words keeps the verdict and lists what it found below it: the tags it names as filters, then its notes.
 export function homeOf(model: Model, now: DateTime.Utc) {
-	const notes = shownNotes(model)
+	const all = shownNotes(model)
+	const query = String.trim(model.search.text)
+	const rail = tagRail(all, query)
+	const notes = Option.match(rail.chosen, {onNone: () => all, onSome: tag => taggedNotes(all, tag)})
 	const shares = Array.map(shownShares(model), shareRow)
 	// A note needs a look by what Stash last stored, so one being read again keeps its place under the verdict, saying Reading, until the read lands.
 	const [look, kept] = Array.partition(notes, note =>
@@ -101,7 +113,6 @@ export function homeOf(model: Model, now: DateTime.Utc) {
 		Filter.fromPredicate(share => !share.sending)
 	)
 	const read = Array.countBy(rows, row => row.indicator === READING)
-	const query = String.trim(model.search.text)
 	const matches = withoutRemoved(
 		isSavedRead(model.notes) && String.isNonEmpty(query)
 			? AsyncResult.success(savedMatches(notes, query))
@@ -109,22 +120,26 @@ export function homeOf(model: Model, now: DateTime.Utc) {
 		model.waiting
 	)
 	return {
-		// The line under its title: how current the list is, how many notes it holds and how many are being read.
-		headLine: headLine(readFreshness(model.notes, {live: AsyncResult.isSuccess(model.notes)}), [
-			...(PaneRead.is('Ready')(paneOf(model.notes)) ? [countOf(notes.length, 'note', 'notes')] : []),
-			read > 0 ? `${read} ${String.toLowerCase(READING.label)}` : ''
-		]),
+		// The line under its title only when it says something: how many notes are being read, and when the list is not current, when it last answered or that it is offline. Live and settled, the title stands alone.
+		headLine: pipe(readFreshness(model.notes, {live: AsyncResult.isSuccess(model.notes)}), freshness => {
+			const busy = read > 0 ? [`${read} ${String.toLowerCase(READING.label)}`] : []
+			if (!Freshness.isAnyOf(['Live'])(freshness)) return headLine(freshness, busy)
+			return Array.join(busy, '')
+		}),
 		// What needs a look, under the verdict: reads that failed for good and shares Stash couldn't take.
 		look: {notes: look, shares: refused},
 		lookOpen: model.lookOpen,
-		notes,
-		results: String.isEmpty(query)
-			? Option.none()
-			: Option.some({
-					read: paneOf(matches),
-					rows: Array.map(valueOf(matches), note => rowOf(model, note, now)),
-					tags: tagMatches(notes, query)
-				}),
+		// Every note Stash holds, whatever the rail narrows the list to.
+		notes: all,
+		rail,
+		results:
+			String.isEmpty(query) || Option.isSome(rail.chosen)
+				? Option.none()
+				: Option.some({
+						read: paneOf(matches),
+						rows: Array.map(valueOf(matches), note => rowOf(model, note, now)),
+						tags: tagMatches(all, query)
+					}),
 		// The rest, newest first, the shares still on their way on top.
 		rows: kept,
 		sending,
@@ -159,6 +174,8 @@ export function reading(model: Model, now: DateTime.Utc) {
 				body: gist === String.trim(content) ? '' : content,
 				// What it is about, the lede over its full text.
 				gist: gist === String.trim(row.title) ? '' : gist,
+				// The one line under its headline, in words: who wrote it and where, and when it was saved, as `Lena Fischer on example.com, saved 21 Dec at 09:12`.
+				meta: `${String.isEmpty(row.byline) || row.byline === row.mark.label ? row.mark.label : `${row.byline} on ${row.mark.label}`}, saved ${row.day} at ${inZone(note.createdAt, 'minute')}`,
 				note: row,
 				saved: `${row.day} · ${inZone(note.createdAt, 'minute')}`,
 				summaryOnly: note.status === 'ready' && offline && Option.isNone(body) && !AsyncResult.isInitial(model.article),
