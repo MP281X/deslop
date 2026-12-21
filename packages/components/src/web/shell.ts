@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Array, Function, Option, Predicate, String, Struct} from 'effect'
+import {Array, Function, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -327,6 +327,8 @@ function head<M>(
 	pane: PaneOptions<M>,
 	place: {
 		readonly back: Option.Option<BackOptions>
+		// The section's live figure beside its title where no bar of the app's own shows it, such as Stash's `40`.
+		readonly count: Option.Option<string>
 		readonly heading: Option.Option<string>
 		readonly name: string
 		readonly notice?: string | undefined
@@ -358,6 +360,7 @@ function head<M>(
 			),
 			Predicate.isNotUndefined(pane.lead) && h.span.class('ui-lead').attr('aria-hidden', 'true').children(pane.lead),
 			Option.isSome(place.heading) && title,
+			Option.getOrUndefined(Option.map(place.count, figure => h.span.class('ui-count').children(figure))),
 			Predicate.isNotUndefined(pane.status) && pane.status,
 			(pane.subtitled === true || (Predicate.isNotUndefined(pane.subtitle) && !String.isEmpty(pane.subtitle))) &&
 				h.span.class('ui-subtitle').children(pane.subtitle ?? ''),
@@ -393,6 +396,7 @@ function column<M>(
 	place: {
 		readonly back: Option.Option<BackOptions>
 		readonly contentKey: string
+		readonly count: Option.Option<string>
 		// The list's key, such as its section, whose scroll offset it returns to.
 		readonly listKey?: string | undefined
 		readonly name: string
@@ -526,6 +530,11 @@ export function Shell<M>(
 			column(h, options.list, {
 				back: Option.none(),
 				contentKey: `content:${options.listKey ?? ''}`,
+				count: pipe(
+					Array.head(options.sections),
+					Option.filter(() => single),
+					Option.flatMap(nav => nav.line.figure)
+				),
 				listKey: options.listKey,
 				name: 'list',
 				notice: options.notice,
@@ -536,6 +545,7 @@ export function Shell<M>(
 					column(h, detail, {
 						back: options.back,
 						contentKey: Option.match(detailKey, {onNone: Function.constant('default'), onSome: key => `detail:${key}`}),
+						count: Option.none(),
 						name: 'detail',
 						notice: options.notice,
 						retry: options.retry

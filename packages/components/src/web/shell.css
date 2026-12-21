@@ -63,6 +63,13 @@
 	outline-offset: 2px;
 }
 
+/* The section's figure beside its title where the app has no bar to show it, as a tab's count reads. */
+.ui-head > .ui-count {
+	flex: none;
+	color: var(--faint);
+	font: 400 12px/16px var(--mono);
+}
+
 /* The open item's mark keeps its size beside a long title and centres on the title's line: a box of its own, so the picture never sits on the text's baseline above its descender. */
 .ui-head > .ui-lead {
 	display: flex;
