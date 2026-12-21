@@ -5,8 +5,7 @@ import {Modifier} from '@deslop/components/native/modifiers'
 import {unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
 import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
-import {iphonePalettes} from '@deslop/components/tokens'
-import type {Scheme} from '@deslop/components/tokens'
+import {APP_TINTS, iphonePalettes} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
@@ -60,11 +59,14 @@ function pageView(screen: OpmScreen, page: Page) {
 }
 
 const pagerView = packageView<{
+	accent: string
 	aspects: readonly number[]
 	back: string
 	keys: readonly string[]
 	line: string
 	mounted: readonly string[]
+	page: number
+	pageCount: number
 	placed: number
 	renderer: number
 	selection: string
@@ -73,22 +75,28 @@ const pagerView = packageView<{
 	'ChapterPagerView',
 	{
 		topBack: (node, payload: unknown, host) => host.fire(node, 'back', payload),
+		topScrub: (node, payload: unknown, host) => host.fire(node, 'scrub', payload),
 		topSettled: (node, payload: unknown, host) => host.fire(node, 'settled', payload)
 	},
 	'OpmReader'
 )
 
-// Only nearby turns cross the bridge, a child per page in reading order with its slot and shape; every other slot shows the system's spinner. A tap in the middle of the page shows the chapter, its page and Back over the pages for a moment, as they also show when the chapter opens; their Back goes back.
+// Only nearby turns cross the bridge, a child per page in reading order with its slot and shape; every other slot shows the system's spinner. A tap in the middle of the page shows the chapter, its page, scrubber and Back over the pages for a moment, as they also show when the chapter opens; their Back goes back.
 function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	const pages = Array.flatMap(screen.turns, turn => Array.map(turn.pages, page => ({page, slot: turn.key})))
 	const edge: OpmScreen['edge'] = screen.edge
 	const tail = Array.fromNullishOr(edge?.key)
-	const view = pagerView<never>()
-		// Native layout re-anchors the slot on resize without losing pinch or pan.
+	const scrub: OpmScreen['scrub'] = screen.scrub
+	const base = pagerView<never>()
+		// Native layout re-anchors the slot on fold or resize without rebuilding the pager or losing pinch/pan.
 		.key(`pager:${screen.renderer}`)
+		.prop('accent', APP_TINTS.opm.dark)
 		.prop('title', reader.title)
 		.prop('line', screen.saveProblem ?? screen.place)
 		.prop('back', sectionOf(SECTIONS, screen.section).label)
+		.prop('page', scrub?.page ?? 0)
+		.prop('pageCount', scrub?.count ?? 0)
+	const view = Predicate.isUndefined(scrub) ? base : screen.scrubbed(base, 'scrub', scrub.start)
 	return screen
 		.turned(
 			screen.selection
@@ -127,16 +135,19 @@ function body(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	return unavailable<never>(system, {symbol: STATE_SYMBOLS.failed, title: couldNotLoad(reader.title)})
 }
 
-// The reader stays inside the display cutout without bars, on the canvas of the phone's appearance: the system's edge swipe goes back.
-export function Reader(screen: OpmScreen, scheme: Scheme, reader: NonNullable<OpmScreen['reader']>) {
+// The reader owns a pure #000 chrome-free reading canvas regardless of appearance: the rail disappears cleanly while reading and the system's edge swipe goes back.
+export function Reader(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	return screen.readerBack(
 		system
 			.Group<never>()
 			.prop('modifiers', [
 				Modifier.cases.readerChrome.make({hidden: true}),
-				Modifier.cases.background.make({style: iphonePalettes[scheme].canvas}),
-				Modifier.cases.tint.make({tint: iphonePalettes[scheme].ink2}),
-				Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme].ink})
+				// oxlint-disable-next-line @deslop/lint/native-first -- manga reader stays on pure #000 canvas in both appearances
+				Modifier.cases.background.make({style: iphonePalettes.dark.canvas}),
+				// oxlint-disable-next-line @deslop/lint/native-first -- manga reader controls stay legible on pure #000 canvas
+				Modifier.cases.tint.make({tint: iphonePalettes.dark.ink2}),
+				// oxlint-disable-next-line @deslop/lint/native-first -- manga reader foreground stays white on pure #000 canvas
+				Modifier.cases.foregroundStyle.make({style: iphonePalettes.dark.ink})
 			])
 			.children(body(screen, reader)),
 		'globalEvent'

@@ -22,7 +22,7 @@ import type {Mount, View, Component} from 'effect/ui'
 
 import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
 import {PaneRead} from '@deslop/components/panes'
-import {freshnessOf, headLine} from '@deslop/components/verdict'
+import {Freshness, freshnessOf, headLine} from '@deslop/components/verdict'
 import {observe} from '@deslop/runtime/client/atom'
 import {blockingFailure, readCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
@@ -39,7 +39,7 @@ import {ChapterKey, ChapterIdentity, ReadingIntent, keyOf} from '#chapters/contr
 import {ReaderSize, chaptersFields, chaptersMessages, nextTargetOf} from '#chapters/screen.ts'
 import {problemOf} from '#chapters/shared.ts'
 import {nativeArtFields, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
-import {OpmRoute, SectionId, newOf, shelfOf, targetOf} from '#library/screen.ts'
+import {OpmRoute, SectionId, shelfOf, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chapterView, chaptersScreen, readingWindow, undrawnPages, windowOf} from '#reader/screen.ts'
 
@@ -206,6 +206,7 @@ export function chapterParts(
 		Option.map(cause => PaneRead.Failed({cause: readCause(cause, 'OPM'), noun: 'chapters'}))
 	)
 	const failed = Option.isSome(failure)
+	const freshness = freshnessOf(liveness(model.catalogue))
 	const chapters = chaptersScreen(model, p.props.now, {viewer: Option.isSome(model.offline) || Option.isSome(viewer)})
 	const issue = pipe(
 		HashMap.values(model.places),
@@ -238,11 +239,8 @@ export function chapterParts(
 		// The art URLs that failed, for the index's covers and the reader's pages alike.
 		failedArt: model.failed,
 		failure,
-		// How current the list is: live while the catalogue streams, else when it last answered, else offline; then how many chapters are new.
-		headLine: headLine(
-			freshnessOf(liveness(model.catalogue)),
-			Option.toArray(newOf(chapters.shelves, chapters.section))
-		),
+		// The line under the title only when the catalogue is not current: when it last answered, or offline. Live, the title stands alone.
+		headLine: Freshness.isAnyOf(['Live'])(freshness) ? '' : headLine(freshness, []),
 		// What the saved copy on screen says about its age, once the live read stopped waiting.
 		notice: pipe(
 			[model.catalogue, model.manifest, model.progress],

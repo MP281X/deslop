@@ -13,7 +13,7 @@ import {Mark} from '@deslop/components/web/status'
 
 import type {OpmScreen} from '#app'
 
-import {SEARCH_CHAPTERS, SECTIONS, newOf, sectionPath} from '#library/screen.ts'
+import {SEARCH_CHAPTERS, SECTIONS, newFigure, sectionPath} from '#library/screen.ts'
 import {chapterList} from '#library/web.ts'
 import {ChapterReader} from '#reader/web.ts'
 
@@ -51,7 +51,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 				sections: navSections(SECTIONS, {
 					current: screen.section,
 					href: sectionPath,
-					line: section => ({figure: newOf(screen.shelves, section), summary: Option.none()}),
+					line: section => ({figure: newFigure(screen.shelves, section), summary: Option.none()}),
 					press: section => (el, event) => screen.choose(el, event, () => Option.some(section))
 				})
 			}).key('library'),

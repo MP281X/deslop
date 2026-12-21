@@ -4,7 +4,7 @@ import {Array, DateTime, HashMap, Option, Struct, Tuple} from 'effect'
 
 import {ProgressPoint, ChapterEntry, ChapterNumber, Position, keyOf} from '#chapters/contract.ts'
 import type {Series} from '#chapters/contract.ts'
-import {indexLibrary, libraryRows, matchingChapters, resumeOf, sectionRows, shelfOf} from '#library/screen.ts'
+import {indexLibrary, libraryRows, matchingChapters, resumeOf, rowMeta, sectionRows, shelfOf} from '#library/screen.ts'
 
 const DAY = 86_400_000
 
@@ -215,4 +215,13 @@ it('counts a chapter opened at its first page as opened, so older releases are n
 	assert.deepStrictEqual(Array.map(rows, Struct.get('fresh')), [true, true, false, false])
 	assert.deepStrictEqual(numberOf(rows), Option.some('243'))
 	assert.strictEqual(rows[2]?.progress?.line, 'Page 1 of 10')
+	assert.strictEqual(rows[2]?.progressShort, '1/10')
+	assert.strictEqual(rows[2]?.progressRatio, 0.1)
+})
+
+it('omits the series name from row metadata inside a single-series section', () => {
+	const webcomic = shelvesOf([]).webcomic[0]
+	assert.isDefined(webcomic)
+	assert.strictEqual(rowMeta(webcomic, 'chapters'), 'Paper Kites · Webcomic · 28 Jan')
+	assert.strictEqual(rowMeta(webcomic, 'webcomic'), 'Paper Kites · 28 Jan')
 })

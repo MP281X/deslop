@@ -250,6 +250,7 @@ const Screen = Component.define({
 				manifest: AsyncResult.initial(),
 				nativeFiles: HashMap.empty(),
 				nextManifest: AsyncResult.initial(),
+				query: Predicate.isNotUndefined(target) ? '' : $.model.query,
 				reader: readerFor(next.route),
 				readerVisit: Number.increment($.model.readerVisit),
 				renderer: Number.increment($.model.renderer),
