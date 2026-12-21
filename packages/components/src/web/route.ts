@@ -18,7 +18,11 @@ const FitRoute = Mount.makeStream('DeslopFitRoute', {args: {}}, (node: unknown) 
 		function fit() {
 			if (!(node instanceof HTMLElement)) return
 			const stops = Array.fromIterable(node.querySelectorAll<HTMLElement>(':scope > [data-stop]'))
-			const starts = fitRouteLabels(
+			// Measured whole, as wide as their words, before any end is cut short again.
+			Array.forEach(stops, stop => {
+				stop.style.removeProperty('--span')
+			})
+			const spots = fitRouteLabels(
 				Array.map(stops, stop => ({
 					alert: stop.hasAttribute('data-alert'),
 					place: Option.getOrElse(Number.parse(stop.dataset['stop'] ?? ''), Function.constant(0)),
@@ -27,12 +31,16 @@ const FitRoute = Mount.makeStream('DeslopFitRoute', {args: {}}, (node: unknown) 
 				node.clientWidth
 			)
 			Array.forEach(stops, (stop, index) => {
-				const start = Option.flatten(Array.get(starts, index))
-				stop.toggleAttribute('data-hidden', Option.isNone(start))
+				const spot = Option.flatten(Array.get(spots, index))
+				stop.toggleAttribute('data-hidden', Option.isNone(spot))
 				stop.toggleAttribute('data-fitted', true)
 				stop.style.setProperty(
 					'--start',
-					Option.match(start, {onNone: Function.constant('0'), onSome: found => `${found}px`})
+					Option.match(spot, {onNone: Function.constant('0'), onSome: found => `${found.start}px`})
+				)
+				stop.style.setProperty(
+					'--span',
+					Option.match(spot, {onNone: Function.constant(''), onSome: found => `${found.width}px`})
 				)
 			})
 		}
@@ -41,10 +49,19 @@ const FitRoute = Mount.makeStream('DeslopFitRoute', {args: {}}, (node: unknown) 
 		const resize = new ResizeObserver(fit)
 		resize.observe(node)
 		const changes = observeByFrame(fit)
-		changes.observe(node, {characterData: true, childList: true, subtree: true})
+		changes.observe(node, {
+			attributeFilter: ['data-alert', 'data-stop'],
+			characterData: true,
+			childList: true,
+			subtree: true
+		})
+		// A font that lands after the first frame changes every label's width.
+		const fonts = node.ownerDocument.fonts
+		fonts.addEventListener('loadingdone', fit)
 		return () => {
 			resize.disconnect()
 			changes.disconnect()
+			fonts.removeEventListener('loadingdone', fit)
 		}
 	})
 )

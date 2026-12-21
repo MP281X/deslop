@@ -58,7 +58,7 @@ struct RouteStripView: ExpoSwiftUI.View {
     // The names over the line and the times and notes under it, in one layout, so a stop that has no room drops its name and its time together.
     RouteLabels(places: places, alerts: props.stops.map(\.alert), spacing: 6) {
       ForEach(Array(props.stops.enumerated()), id: \.offset) { index, stop in
-        Text(stop.name).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
+        Text(stop.name).font(.subheadline.weight(.semibold)).lineLimit(1)
       }
       ForEach(Array(props.stops.enumerated()), id: \.offset) { index, stop in
         VStack(alignment: alignment(index), spacing: 2) {
@@ -72,7 +72,6 @@ struct RouteStripView: ExpoSwiftUI.View {
               .lineLimit(1)
           }
         }
-        .fixedSize()
       }
       line(places).frame(height: dot + 2)
     }
@@ -134,12 +133,18 @@ private struct RouteLabels: Layout {
     return CGSize(width: proposal.width ?? 0, height: found.nameHeight + spacing + found.line + spacing + found.footerHeight)
   }
 
-  // Where each shown stop's labels start along the strip, or none for a stop with no room; the ends always show.
-  private func starts(widths: [CGFloat], width: CGFloat) -> [CGFloat?] {
+  // Where a stop's labels start along the strip and how wide they may run, narrower than they are only for an end cut short.
+  private struct Spot {
+    let start: CGFloat
+    let width: CGFloat
+  }
+
+  // Where each shown stop's labels sit, or none for a stop with no room; the ends always show, cut short when even they cannot both fit.
+  private func spots(widths: [CGFloat], width: CGFloat) -> [Spot?] {
     var shown = Array(widths.indices)
     while true {
       if let placed = fit(shown, widths: widths, width: width) {
-        return widths.indices.map { placed[$0] }
+        return widths.indices.map { index in placed[index].map { Spot(start: $0, width: widths[index]) } }
       }
       // The quiet middle stop most crowded by its neighbour gives way first.
       let middle = shown.dropFirst().dropLast()
@@ -147,11 +152,29 @@ private struct RouteLabels: Layout {
         if alerts[lhs] != alerts[rhs] { return !alerts[lhs] }
         return crowding(lhs, in: shown) > crowding(rhs, in: shown)
       }) else {
-        return widths.indices.map { index in
-          index == 0 ? 0 : index == widths.count - 1 ? width - widths[index] : nil
-        }
+        return ends(widths: widths, width: width)
       }
       shown.removeAll { $0 == drop }
+    }
+  }
+
+  // The ends alone, each at its edge: where both cannot fit whole, the shorter keeps its width while it fits in half the strip and the longer is cut to the room left, or both are cut to half.
+  private func ends(widths: [CGFloat], width: CGFloat) -> [Spot?] {
+    guard let first = widths.first, let final = widths.last else { return [] }
+    if widths.count == 1 { return [Spot(start: 0, width: min(first, width))] }
+    let room = width - gap
+    let (leading, trailing): (CGFloat, CGFloat)
+    if first + final <= room {
+      (leading, trailing) = (first, final)
+    } else if first <= room / 2 {
+      (leading, trailing) = (first, room - first)
+    } else {
+      let cut = min(final, room / 2)
+      (leading, trailing) = (room - cut, cut)
+    }
+    return widths.indices.map { index in
+      if index == 0 { return Spot(start: 0, width: leading) }
+      return index == widths.count - 1 ? Spot(start: width - trailing, width: trailing) : nil
     }
   }
 
@@ -184,24 +207,28 @@ private struct RouteLabels: Layout {
     let found = rows(subviews)
     guard found.names.count == count else { return }
     let widths = (0..<count).map { max(found.names[$0].width, found.footers[$0].width) }
-    let starts = starts(widths: widths, width: bounds.width)
+    let spots = spots(widths: widths, width: bounds.width)
     let lineTop = bounds.minY + found.nameHeight + spacing
     let footerTop = lineTop + found.line + spacing
     subviews[2 * count].place(
       at: CGPoint(x: bounds.minX, y: lineTop), proposal: ProposedViewSize(width: bounds.width, height: found.line))
     for index in 0..<count {
       // A stop with no room draws its labels outside the strip, which clips them away.
-      let start = starts[index].map { bounds.minX + $0 } ?? bounds.maxX + 1000
-      for (row, size, top) in [(index, found.names[index], bounds.minY), (count + index, found.footers[index], footerTop)] {
+      let spot = spots[index] ?? Spot(start: bounds.width + 1000, width: widths[index])
+      let start = bounds.minX + spot.start
+      for (row, ideal, top) in [(index, found.names[index], bounds.minY), (count + index, found.footers[index], footerTop)] {
+        // A label wider than its end's room is cut short to it.
+        let size = CGSize(width: min(ideal.width, spot.width), height: ideal.height)
         let x: CGFloat
         if index == 0 {
           x = start
         } else if index == count - 1 {
-          x = start + widths[index] - size.width
+          x = start + spot.width - size.width
         } else {
-          x = start + (widths[index] - size.width) / 2
+          x = start + (spot.width - size.width) / 2
         }
-        subviews[row].place(at: CGPoint(x: x, y: top), proposal: .unspecified)
+        subviews[row].place(
+          at: CGPoint(x: x, y: top), proposal: ideal.width > spot.width ? ProposedViewSize(size) : .unspecified)
       }
     }
   }

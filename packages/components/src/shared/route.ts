@@ -1,4 +1,4 @@
-import {Array, Function, HashMap, Number, Option, Order, Struct, pipe} from 'effect'
+import {Array, Function, HashMap, Number, Option, Order, Struct, Tuple, pipe} from 'effect'
 
 // Half the strip is shared evenly between the rides and the rest by their length, so a 14 min feeder before a 3 h ride still leaves room for both stations' names.
 const EVEN_SHARE = 0.5
@@ -71,12 +71,36 @@ type ShownLabel = RouteLabel & {readonly index: number}
 // A middle stop, and how close its dot comes to its shown neighbours'.
 type CrowdedLabel = ShownLabel & {readonly room: number}
 
+// Where a stop's labels start along its strip and how wide they may run, narrower than they are only for an end cut short.
+export type RouteSpot = {readonly start: number; readonly width: number}
+
+// How wide the two ends may run in `room`: whole where both fit, else the shorter whole while it fits in half and the longer cut to what is left, or both cut to half.
+function endWidths(first: number, final: number, room: number) {
+	if (first + final <= room) return Tuple.make(first, final)
+	if (first <= room / 2) return Tuple.make(first, room - first)
+	const trailing = Number.min(final, room / 2)
+	return Tuple.make(room - trailing, trailing)
+}
+
+// The ends alone, each at its edge and cut short where both cannot fit whole; a lone stop keeps the leading edge.
+function fitEnds(labels: readonly RouteLabel[], width: number) {
+	const last = Number.decrement(labels.length)
+	const first = labels[0]?.width ?? 0
+	if (last === 0) return [Option.some({start: 0, width: Number.min(first, width)})]
+	const [leading, trailing] = endWidths(first, labels[last]?.width ?? 0, width - ROUTE_LABEL_GAP)
+	return Array.map(labels, (_, index) =>
+		index === 0
+			? Option.some({start: 0, width: leading})
+			: Option.liftPredicate({start: width - trailing, width: trailing}, () => index === last)
+	)
+}
+
 // Each stop's start once `shown` fits: the first from the leading edge, the last to the trailing edge, the rest centred on their dots, then nudged apart so no two come closer than the gap and kept inside the strip. Where they cannot all fit, it tries again without the middle stop that gives way first, a quiet one before one that needs attention and then the most crowded; with no middle stop left, only the ends keep their labels.
 function fitShown(
 	labels: readonly RouteLabel[],
 	shown: readonly ShownLabel[],
 	width: number
-): readonly Option.Option<number>[] {
+): readonly Option.Option<RouteSpot>[] {
 	const last = Number.decrement(labels.length)
 	const [, pushed] = Array.mapAccum(shown, Option.none<number>(), (end, stop) => {
 		const centred = stop.index === last ? width - stop.width : width * stop.place - stop.width / 2
@@ -116,10 +140,7 @@ function fitShown(
 					Array.drop(1),
 					Array.dropRight(1),
 					Array.match({
-						onEmpty: () =>
-							Array.map(labels, (label, index) =>
-								Option.liftPredicate(index === 0 ? 0 : width - label.width, () => index === 0 || index === last)
-							),
+						onEmpty: () => fitEnds(labels, width),
 						onNonEmpty: middle => {
 							const drop = Array.min(
 								middle,
@@ -138,14 +159,19 @@ function fitShown(
 					})
 				),
 			onSome: starts => {
-				const byStop = pipe(shown, Array.map(Struct.get('index')), Array.zip(starts), HashMap.fromIterable)
+				const byStop = pipe(
+					shown,
+					Array.map(Struct.get('index')),
+					Array.zip(Array.zipWith(shown, starts, (stop, start) => ({start, width: stop.width}) satisfies RouteSpot)),
+					HashMap.fromIterable
+				)
 				return Array.map(labels, (_, index) => HashMap.get(byStop, index))
 			}
 		})
 	)
 }
 
-// Where each stop's labels start along a strip `width` wide, or none for a stop that gives up its labels so no two labels overlap; its dot still marks it, and the ends always keep theirs.
+// Where each stop's labels start along a strip `width` wide and how wide they may run, or none for a stop that gives up its labels so no two labels overlap; its dot still marks it, and the ends always keep theirs, cut short when even they cannot both fit.
 export function fitRouteLabels(labels: readonly RouteLabel[], width: number) {
 	return fitShown(
 		labels,

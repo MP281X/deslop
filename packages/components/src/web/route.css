@@ -84,11 +84,19 @@
 	transform: none;
 }
 
-/* Laid out by its strip once it stands: each stop's labels from where they fit, so none overlaps its neighbour, and a middle stop with no room keeps only its dot. */
+/* Laid out by its strip once it stands: each stop's labels from where they fit, so none overlaps its neighbour, a middle stop with no room keeps only its dot, and an end with no room for its whole name is cut short. */
 .ui-route-stop[data-fitted] {
 	right: auto;
 	left: var(--start);
+	grid-template-columns: minmax(0, 1fr);
+	inline-size: var(--span, max-content);
 	transform: none;
+}
+
+.ui-route-stop[data-fitted] > * {
+	max-inline-size: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .ui-route-stop[data-hidden] {
