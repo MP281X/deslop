@@ -3,7 +3,7 @@ import {Array, Function, Option, Predicate, Schema, String} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 import {Component, Subscription, UiSchema} from 'effect/ui'
 
-import {noneFor, noneWithin, rangeLabel} from '@deslop/components/format'
+import {noneFor, noneWithin} from '@deslop/components/format'
 import {ownKey} from '@deslop/components/keys'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeSearch} from '@deslop/runtime/client/shell'
@@ -24,8 +24,8 @@ export const PLACEHOLDERS = {
 export const SEARCH_WORDS = {
 	// With no text the section lists the newest lines, so nothing there means none at all.
 	noLogs: (query: string, range: string) =>
-		String.isEmpty(query) ? noneWithin('logs', rangeLabel(range)) : noneFor('logs', query),
-	noMetrics: (range: string) => noneWithin('metrics', rangeLabel(range)),
+		String.isEmpty(query) ? noneWithin('logs', range) : noneFor('logs', query),
+	noMetrics: (range: string) => noneWithin('metrics', range),
 	noMetricsFor: (query: string) => noneFor('metrics', query),
 	noRoutesFor: (query: string) => noneFor('routes or apps', query)
 } as const

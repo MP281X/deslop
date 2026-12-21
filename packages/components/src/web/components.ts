@@ -11,9 +11,43 @@ import {Icon} from './icon.ts'
 import {Page} from './shell.ts'
 import {ReadStatus} from './status.ts'
 
-import {MESSAGE_SYMBOLS, SIGN_OUT_FAILED, failureAlert} from '#src/shared/components.ts'
-import type {Components} from '#src/shared/components.ts'
+import {MESSAGE_SYMBOLS, SIGN_IN, SIGN_OUT, SIGN_OUT_FAILED, appMarkOf, failureAlert} from '#src/shared/components.ts'
+import type {Components, SignInOptions} from '#src/shared/components.ts'
 import type {FailureAlertOptions, PaneLeaf, Press} from '#src/shared/model.ts'
+
+// The app's sign-in, as the iPhone draws it: its mark on a tile, its name, how one signs in, then one full-width Continue with GitHub that waits while the sign-in runs.
+function signInView<M>(h: Html.H<M>, options: SignInOptions) {
+	return h.div.class('ui-sign-in').children(
+		h.span
+			.class('ui-sign-in-mark')
+			.attr('aria-hidden', 'true')
+			.children(
+				Option.match(appMarkOf(options.app), {
+					onNone: () => Icon(h, 'person.crop.circle'),
+					onSome: source => h.img.attrs({alt: '', 'data-pixel': '', height: '40', src: source, width: '40'})
+				})
+			),
+		h.h2.children(options.app),
+		h.p.children(SIGN_IN.subtitle),
+		...Option.toArray(
+			Option.map(options.failure, cause => h.p.attrs({'data-tone': 'error', role: 'alert'}).children(cause))
+		),
+		options
+			.press(Button(h, {disabled: options.running, variant: 'primary'}), 'click')
+			.attr('aria-busy', options.running ? 'true' : undefined)
+			.children(
+				options.running ? h.span.class('ui-spinner').attr('aria-hidden', 'true') : Icon(h, 'github'),
+				options.running ? SIGN_IN.running : SIGN_IN.action
+			),
+		...Option.toArray(
+			Option.map(options.signOut, signOut =>
+				signOut
+					.press(Button(h, {disabled: signOut.pending, variant: 'ghost'}), 'click')
+					.children(Icon(h, SIGN_OUT.symbol), SIGN_OUT.label)
+			)
+		)
+	)
+}
 
 // The drawing for one app on the web.
 export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>>, View.Content<M>> {
@@ -36,7 +70,8 @@ export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>
 				title: options.title,
 				tone: options.kind === 'failure' || options.kind === 'refused' ? 'error' : undefined
 			}),
-		notice: (h, text) => Notice(h, {text, tone: 'error'})
+		notice: (h, text) => Notice(h, {text, tone: 'error'}),
+		signIn: signInView
 	}
 }
 

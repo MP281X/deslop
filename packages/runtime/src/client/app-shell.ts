@@ -95,6 +95,7 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 				),
 				problem: Option.filter(model.session.problem, text => !Option.contains(model.acknowledged, text))
 			},
+			appName: options.name,
 			authenticate: p.part((el, event: string) => el.on(event, ShellMessage.SignIn())),
 			now: model.now,
 			// The problem that replaces the screen: a sign-in the server asks for, or an account it refuses. `signInFailed` is whether the last sign-in failed, its reason then the text.

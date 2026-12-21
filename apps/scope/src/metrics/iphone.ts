@@ -2,7 +2,7 @@ import {String, Array, Function, Option, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {countPart, shortHash} from '@deslop/components/format'
+import {countPart, shortHash, noneWithin} from '@deslop/components/format'
 import {MirrorChart, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {CHART_HEIGHT, MONO_LINE, list, row, section} from '@deslop/components/native/pane'
@@ -15,7 +15,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {MetricDetail, MetricList} from './contract.ts'
-import {chartBars, metricFigures, metricLine, figureText, noSamples, failingName} from './screen.ts'
+import {chartBars, metricFigures, metricLine, figureText, failingName} from './screen.ts'
 import type {ScopeMetric} from './screen.ts'
 
 import {SECTIONS, appTitle} from '#activity/shared.ts'
@@ -131,7 +131,7 @@ export function metricDetail(
 						detail.count === 0
 							? listMessage<never>(system, {
 									symbol: sectionOf(SECTIONS, 'metrics').symbol,
-									title: noSamples(look.range)
+									title: noneWithin('samples', look.range)
 								})
 							: chart(detail, look.range, palette.ink2),
 						...Array.map(detail.labels, label =>

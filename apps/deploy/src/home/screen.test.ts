@@ -187,7 +187,7 @@ it('labels the boundaries of end-stamped minutes, leaving missing slots blank an
 		capacityAxis(board),
 		Array.map([0, 1_800_000, 3_600_000], ms => inZone(DateTime.makeUnsafe(ms), 'minute'))
 	)
-	assert.deepStrictEqual(trackAxis(board, {stale: false}), ['−1\u00a0h', 'Now'])
+	assert.deepStrictEqual(trackAxis(board, {stale: false}), ['−1h', 'Now'])
 	assert.deepStrictEqual(
 		trackAxis(board, {stale: true}),
 		Array.map([0, 3_600_000], ms => inZone(DateTime.makeUnsafe(ms), 'minute'))
@@ -236,7 +236,7 @@ it('plots restarts where their minute’s readings are, over the hour they are r
 	})
 	assert.deepStrictEqual(restarts.at, [9, 59])
 	assert.strictEqual(restarts.from, -0.5)
-	assert.strictEqual(restarts.note, '2 in 1\u00a0h')
+	assert.strictEqual(restarts.note, '2 in 1h')
 	assert.strictEqual(restarts.tone, 'error')
 	// Over a day the hour they are read for is the board's right end.
 	const day = boardOf(
@@ -262,7 +262,7 @@ it('plots restarts where their minute’s readings are, over the hour they are r
 		pending: false
 	})
 	assert.deepStrictEqual(recent.at, [58.5])
-	assert.strictEqual(recent.note, '2 in 1\u00a0h')
+	assert.strictEqual(recent.note, '2 in 1h')
 	assert.strictEqual(recent.to, 59)
 	// A lone restart, such as an update, takes no ink.
 	const once = restartTrack(hour, {at: [DateTime.makeUnsafe(23.5 * 3_600_000)], pending: false})

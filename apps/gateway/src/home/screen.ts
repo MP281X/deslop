@@ -11,7 +11,6 @@ import {
 	figureText,
 	noneOf,
 	noneWithin,
-	rangeLabel,
 	windowOf,
 	READING
 } from '@deslop/components/format'
@@ -73,7 +72,7 @@ export function shownSections(options: {readonly admin: boolean}) {
 	return Array.filter(SECTIONS, section => section.id !== 'people' || options.admin)
 }
 
-export const ACTIVITY_TICKS = [`${rangeLabel('24h')} ago`, 'Now'] as const
+export const ACTIVITY_TICKS = ['24h ago', 'Now'] as const
 // What the sessions list says when it has none, on the web and the iPhone.
 export const NO_SESSIONS = noneOf('browser sessions')
 
@@ -134,11 +133,9 @@ function sum(counts: readonly Count[]) {
 // The activity of one session, from the read for all of them.
 function activityOf(board: Board, session: BoardRow, model: Model) {
 	const totals = sum(session.counts)
-	const summary = `Last ${rangeLabel('24h')}, ${countFormat.format(totals.allowed)} allowed, ${countFormat.format(totals.denied)} denied`
+	const summary = `Last 24h, ${countFormat.format(totals.allowed)} allowed, ${countFormat.format(totals.denied)} denied`
 	if (board.hasActivity) {
-		return session.hasRequests
-			? {chart: true, label: summary}
-			: {chart: false, label: noneWithin('requests', rangeLabel('24h'))}
+		return session.hasRequests ? {chart: true, label: summary} : {chart: false, label: noneWithin('requests', '24h')}
 	}
 	return {
 		chart: false,
@@ -448,7 +445,7 @@ export function sectionLines(input: SectionInput) {
 				onSome: usage =>
 					({
 						figure: Option.some(figureText(usage.total.spend)),
-						summary: Option.some(`${figureText(usage.total.spend)} in ${rangeLabel(input.range)}`)
+						summary: Option.some(`${figureText(usage.total.spend)} in ${input.range}`)
 					}) satisfies SectionLine
 			})
 		}

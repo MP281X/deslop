@@ -27,6 +27,13 @@ const COMPACT_STEPS = [
 	{size: 1e3, suffix: 'K'}
 ]
 
+// Each unit a window's compact token takes, the largest first, as a range's id names it: `7d`, `3h`, `5m`.
+const WINDOW_STEPS: Array.NonEmptyReadonlyArray<{readonly minutes: number; readonly unit: string}> = [
+	{minutes: 1440, unit: 'd'},
+	{minutes: 60, unit: 'h'},
+	{minutes: 1, unit: 'm'}
+]
+
 // One English form for what a person reads on the web and the iPhone: dates day first on a 24-hour clock ("21 Oct", "15:28"), numbers grouped ("1,234", "$1.23").
 const NUMBERS = 'en'
 
@@ -161,21 +168,24 @@ function withUnit(value: number | string, unit: string) {
 	return `${value}${UNIT_SPACE}${unit}`
 }
 
-// A stretch of time in its largest whole unit: "5 min", "3 h", "7 d", as a window such as "the last 7 d" reads.
+// A stretch of time in its largest whole unit, as one compact token with no space, as a range names its span: "5m", "3h", "7d", as a window such as "the last 7d" reads.
 export function windowOf(span: Duration.Duration) {
 	const minutes = Number.max(0, Math.floor(Duration.toMinutes(span)))
-	if (minutes < 60) return withUnit(minutes, 'min')
-	if (minutes < 1440) return withUnit(Math.floor(minutes / 60), 'h')
-	return withUnit(Math.floor(minutes / 1440), 'd')
+	const step = pipe(
+		WINDOW_STEPS,
+		Array.findFirst(found => minutes >= found.minutes),
+		Option.getOrElse(() => Array.lastNonEmpty(WINDOW_STEPS))
+	)
+	return `${Math.floor(minutes / step.minutes)}${step.unit}`
 }
 
-// How long ago, in its largest whole unit, in the units a duration reads in: "now" within the first minute, then "5 min", "3 h", "2 d".
+// How long ago, in its largest whole unit, as the compact token a range reads in: "now" within the first minute, then "5m", "3h", "2d".
 export function ageOf(since: DateTime.DateTime, now: DateTime.DateTime) {
 	const distance = DateTime.distance(since, now)
 	return Duration.toMinutes(distance) < 1 ? 'now' : windowOf(distance)
 }
 
-// How long ago as a sentence reads it: "Just now", "5 min ago", "3 h ago".
+// How long ago as a sentence reads it: "Just now", "5m ago", "3h ago".
 export function agoOf(since: DateTime.DateTime, now: DateTime.DateTime) {
 	const age = ageOf(since, now)
 	return age === 'now' ? 'Just now' : `${age} ago`
@@ -271,19 +281,6 @@ export function middle(text: string, keep: number) {
 	return `${String.slice(text, 0, head)}…${String.slice(text, text.length - (Number.decrement(keep) - head))}`
 }
 
-// A range as every surface names it: "10 min", "1 h", "24 h", "7 d", "30 d".
-export function rangeLabel(range: string) {
-	return pipe(
-		range,
-		String.match(/^(?<count>\d+)(?<unit>[mhd])$/u),
-		Option.match({
-			onNone: () => range,
-			onSome: found =>
-				`${found.groups?.['count'] ?? ''}${UNIT_SPACE}${found.groups?.['unit'] === 'm' ? 'min' : (found.groups?.['unit'] ?? '')}`
-		})
-	)
-}
-
 // The time of day at a place, by its IANA zone: "15:28" at a station.
 export function clockIn(at: DateTime.Utc, timeZone: string, unit: ClockUnit = 'minute') {
 	return inZone(DateTime.makeZonedUnsafe(at, {timeZone}), unit)
@@ -373,7 +370,7 @@ export function noneFor(plural: string, query: string) {
 	return `No ${plural} for “${String.trim(query)}”`
 }
 
-// A range with nothing in it, by the span `rangeLabel` or `durationOf` names: "No runs in the last 1 h".
+// A range with nothing in it, by the span its id or `durationOf` names: "No runs in the last 1h".
 export function noneWithin(plural: string, span: string) {
 	return `No ${plural} in the last ${span}`
 }

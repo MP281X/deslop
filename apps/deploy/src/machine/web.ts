@@ -2,7 +2,7 @@ import type {DateTime} from 'effect'
 import {Array, Function, Option, Predicate} from 'effect'
 
 import {SLOTS} from '@deslop/components/board'
-import {couldNotLoad, listTitle, rangeLabel, READING} from '@deslop/components/format'
+import {couldNotLoad, listTitle, READING, noneWithin} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import {Range} from '@deslop/components/range'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
@@ -20,7 +20,7 @@ import type {ColumnOptions} from '@deslop/components/web/table'
 import type {DeployScreen} from '#app'
 
 import type {Board} from './screen.ts'
-import {HISTORY_UNAVAILABLE, noReadings} from './screen.ts'
+import {HISTORY_UNAVAILABLE} from './screen.ts'
 
 import {capacityAxis, capacityBands, hasReadings, restartTrack, stateLine, trackOf} from '#home/screen.ts'
 import {heatTable, hostStrip, opening, trackSpark} from '#home/view.ts'
@@ -70,9 +70,9 @@ export function resourceBands(
 		!board.pending &&
 		!Option.exists(restarts, found => found.pending || Array.isReadonlyArrayNonEmpty(found.at))
 	) {
-		return [Notice(h, {text: noReadings(board.range)}).key('usage')]
+		return [Notice(h, {text: noneWithin('readings', board.range)}).key('usage')]
 	}
-	const label = `${Option.isSome(id) ? 'Usage' : 'Machine'} · ${rangeLabel(board.range)}`
+	const label = `${Option.isSome(id) ? 'Usage' : 'Machine'} · ${board.range}`
 	return [
 		Block(h, {key: 'usage', label}).children(
 			Tracks(h, {
@@ -157,7 +157,7 @@ export function rangeSwitch(h: WebHost, screen: DeployScreen) {
 	return Segmented(h, 'Range').children(
 		Array.map(Range.literals, range =>
 			screen.pickSpan(
-				SegmentButton(h, {current: screen.range === range, label: rangeLabel(range), wide: range === '30d'}),
+				SegmentButton(h, {current: screen.range === range, label: range, wide: range === '30d'}),
 				'click',
 				range
 			)

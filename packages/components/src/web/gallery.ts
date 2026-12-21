@@ -153,11 +153,11 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 		)
 	})
 	const charts = [
-		Block(h, {key: 'tracks', label: 'Usage · 1 h'}).children(
+		Block(h, {key: 'tracks', label: 'Usage · 1h'}).children(
 			Tracks(h, {
 				axis: ['01:05', '01:35', '02:05'],
 				key: 'tracks',
-				label: 'Usage · 1 h',
+				label: 'Usage · 1h',
 				tracks: [
 					{
 						chart: Spark(h, {
@@ -189,14 +189,14 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 						}),
 						key: 'restarts',
 						label: 'Restarts',
-						note: '3 in 1 h',
+						note: '3 in 1h',
 						tone: 'error'
 					}
 				]
 			})
 		),
-		Block(h, {key: 'readout', label: 'CPU · 1 h'}).children(
-			BlockLabel(h, {label: 'CPU · 1 h'}),
+		Block(h, {key: 'readout', label: 'CPU · 1h'}).children(
+			BlockLabel(h, {label: 'CPU · 1h'}),
 			Readout(h, {context: 'peak at 01:45', value: '62 %'}),
 			Spark(h, {bars: true, label: 'CPU, peak 62 %', max: 100, points: WAVE, tall: true}),
 			Axis(h, ['01:05', '01:35', '02:05'])
@@ -227,7 +227,7 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 				),
 				slots: 24,
 				ticks: [
-					{label: '−24 h', x: 0},
+					{label: '−24h', x: 0},
 					{label: '−12 h', x: 12},
 					{label: 'now', x: 23}
 				],
@@ -309,7 +309,7 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 	]
 	const feedback = Block(h, {key: 'feedback', label: 'Feedback'}).children(
 		BlockLabel(h, {label: 'Feedback'}),
-		Notice(h, {text: 'Showing the last reading from 2 min ago', tone: 'warning'}),
+		Notice(h, {text: 'Showing the last reading from 2m ago', tone: 'warning'}),
 		Notice(h, {action: Button(h).children('Retry'), text: 'The machine did not answer', tone: 'error'}),
 		Toast(h, {text: 'Saved'}).style({position: 'static', transform: 'none'}),
 		Empty(h, {symbol: 'doc.text', title: 'Nothing saved yet'}),
@@ -352,7 +352,7 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 									Facts(h, 'facts', [
 										{label: 'Unit', value: 'deslop-scope.service'},
 										{label: 'Port', value: '5101'},
-										{label: 'Restarts', value: Text(h, {text: '3 in 1 h', tone: 'warning'})}
+										{label: 'Restarts', value: Text(h, {text: '3 in 1h', tone: 'warning'})}
 									])
 								),
 								Block(h, {key: 'code', label: 'Command'}).children(

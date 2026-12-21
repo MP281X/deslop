@@ -1,6 +1,6 @@
 import {Array, Option, String} from 'effect'
 
-import {RESULTS, noneFor, rangeLabel} from '@deslop/components/format'
+import {RESULTS, noneFor} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
 import {Range} from '@deslop/components/range'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
@@ -103,7 +103,7 @@ function sectionPage(h: WebHost, screen: ListedScreen) {
 			],
 			controls: Segmented(h, 'Range').children(
 				Array.map(Range.literals, range =>
-					screen.pickSpan(SegmentButton(h, {current: screen.range === range, label: rangeLabel(range)}), 'click', range)
+					screen.pickSpan(SegmentButton(h, {current: screen.range === range, label: range}), 'click', range)
 				)
 			),
 			read: screen.home.sectionReads.usage,

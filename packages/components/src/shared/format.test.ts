@@ -22,7 +22,6 @@ import {
 	noneYetOf,
 	nounOf,
 	percentFigure,
-	rangeLabel,
 	shortHash,
 	spanOf,
 	tickFormat,
@@ -128,15 +127,7 @@ it('writes ages and spans in the units a duration reads in', () => {
 			...Array.map([20, 300, 7 * 3600, 2 * 86_400], seconds => agoOf(DateTime.subtract(now, {seconds}), now)),
 			...Array.map([Duration.seconds(20), Duration.minutes(45), Duration.minutes(123)], spanOf)
 		],
-		[
-			'Just now',
-			'5\u00a0min ago',
-			'7\u00a0h ago',
-			'2\u00a0d ago',
-			'<1\u00a0min',
-			'45\u00a0min',
-			'2\u00a0h\u00a003\u00a0min'
-		]
+		['Just now', '5m ago', '7h ago', '2d ago', '<1\u00a0min', '45\u00a0min', '2\u00a0h\u00a003\u00a0min']
 	)
 })
 
@@ -145,16 +136,6 @@ it('keeps both ends of a long identifier', () => {
 		[middle('dualos-local-opensandbox-wt-0e923a2-cm3ac2t', 30), middle('deploy', 30)],
 		['dualos-local-ope…923a2-cm3ac2t', 'deploy']
 	)
-})
-
-it('names every range the same way', () => {
-	assert.deepStrictEqual(Array.map(['10m', '1h', '24h', '7d', '30d'], rangeLabel), [
-		'10\u00a0min',
-		'1\u00a0h',
-		'24\u00a0h',
-		'7\u00a0d',
-		'30\u00a0d'
-	])
 })
 
 it('writes a short month in three letters on every engine, as the iPhone does', () => {
@@ -176,9 +157,9 @@ it('words an empty list one way for every kind of empty', () => {
 			noneYetOf('people'),
 			noMatchOf('saves'),
 			noneFor('logs', '  timeout '),
-			noneWithin('runs', rangeLabel('1h'))
+			noneWithin('runs', '1h')
 		],
-		['No exposures', 'No people yet', 'No matching saves', 'No logs for “timeout”', 'No runs in the last 1\u00a0h']
+		['No exposures', 'No people yet', 'No matching saves', 'No logs for “timeout”', 'No runs in the last 1h']
 	)
 })
 

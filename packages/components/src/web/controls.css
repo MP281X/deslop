@@ -614,14 +614,18 @@
 	}
 }
 
-/* Touch screens get a 44 px target around each control. A button and a segmented switch keep their drawn 32 px and reach 44 px through an unseen margin, so rows of them never swell into grey slabs; bare icon buttons and menu items grow to 44 px themselves. */
+/* Touch screens get a 44 px target around each control. A button, a segmented switch and an icon button keep their drawn 32 px and reach 44 px through an unseen margin, so rows of them never swell into grey slabs or crowd a bar; menu items grow to 44 px themselves. */
 @media (pointer: coarse) {
-	.ui-icon-button,
 	.ui-menu-item {
-		min-height: 44px;
+		min-height: var(--touch);
 	}
 	.ui-icon-button {
-		min-width: 44px;
+		position: relative;
+	}
+	.ui-icon-button::after {
+		position: absolute;
+		inset: calc((var(--control) - var(--touch)) / 2);
+		content: '';
 	}
 	.ui-button::after,
 	.ui-segmented > :is(a, button)::after {

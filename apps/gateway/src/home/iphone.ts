@@ -1,6 +1,6 @@
 import {Array, Option, pipe} from 'effect'
 
-import {rangeLabel} from '@deslop/components/format'
+import {noneWithin} from '@deslop/components/format'
 import {list, section, fact} from '@deslop/components/native/pane'
 import type {Content} from '@deslop/components/native/pane'
 import {sectionsOf} from '@deslop/components/native/split'
@@ -32,7 +32,6 @@ import {memberEntry, waitingEntry} from '#people/iphone.ts'
 import {standingOf} from '#people/screen.ts'
 import {sessionMore, sessionRows} from '#sessions/iphone.ts'
 import {spendSection, usageSections} from '#usage/iphone.ts'
-import {noCallsWithin} from '#usage/screen.ts'
 
 // Gateway's sections in the tab bar, folded or open, each with what holds for it now, such as People's waiting count.
 export function sectionMenu(screen: ListedScreen) {
@@ -149,10 +148,7 @@ export function page(screen: ListedScreen, theme: Theme) {
 			id === 'usage'
 				? {
 						choose: screen.pickRange,
-						items: Array.map(Range.literals, range => ({
-							id: range,
-							label: range === '10m' ? range : rangeLabel(range)
-						})),
+						items: Array.map(Range.literals, range => ({id: range, label: range})),
 						selected: screen.range
 					}
 				: undefined,
@@ -206,15 +202,18 @@ export function detail(listed: ListedScreen, theme: Theme): ColumnOptions<never>
 							Option.getOrUndefined(
 								Option.map(screen.usage, usage =>
 									usage.empty
-										? unavailable<never>(system, {symbol: SECTION_SYMBOLS.usage, title: noCallsWithin(screen.range)})
+										? unavailable<never>(system, {
+												symbol: SECTION_SYMBOLS.usage,
+												title: noneWithin('AI calls', screen.range)
+											})
 										: list<never>(system, {grouped: true, key: 'breakdown', rows: usageSections(theme, usage)})
 								)
 							),
 						place: `gateway:${screen.accountGeneration}:spend`,
 						read: screen.home.breakdownRead,
 						subtitle: Option.match(screen.usage, {
-							onNone: () => rangeLabel(screen.range),
-							onSome: usage => `${usage.total.tokens} tokens · ${rangeLabel(screen.range)}`
+							onNone: () => screen.range,
+							onSome: usage => `${usage.total.tokens} tokens · ${screen.range}`
 						}),
 						title: 'Breakdown'
 					}

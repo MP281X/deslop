@@ -208,7 +208,7 @@ it('says a kept inventory failed to refresh and how old it is, and nothing of a 
 	assert.deepStrictEqual(inventoryStatus(AsyncResult.waiting(result)), Option.none())
 	assert.deepStrictEqual(inventoryAge(AsyncResult.waiting(result), now), Option.none())
 	assert.deepStrictEqual(inventoryStatus(outage), Option.some('Couldn’t refresh apps. Check the Deploy service.'))
-	assert.deepStrictEqual(inventoryAge(outage, DateTime.add(now, {minutes: 8})), Option.some('8\u00a0min ago'))
+	assert.deepStrictEqual(inventoryAge(outage, DateTime.add(now, {minutes: 8})), Option.some('8m ago'))
 	assert.strictEqual(rowsOf(outage).length, 1)
 })
 

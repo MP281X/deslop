@@ -193,7 +193,7 @@ export function deployNotices(state: {
 				// Open in Scope only where Scope knows the app.
 				actions: Option.some(Option.isSome(crash.source) ? 'crash' : 'mute'),
 				audience: 'members',
-				body: String.trim(`Restarted ${timesOf(crash.restarts)} in ${spanOf(LOOP.window)}${exit}. ${machine}`),
+				body: String.trim(`Restarted ${timesOf(crash.restarts)} in ${windowOf(LOOP.window)}${exit}. ${machine}`),
 				id,
 				level: 'time-sensitive',
 				// Scope's iPhone app, at the app's logs.

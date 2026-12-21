@@ -228,7 +228,10 @@ export function withSignOut(screen: ShellScreen) {
 	return screen
 }
 
-type AccessProblemOptions = MessageOptions & {signIn?: {press: Press; running: boolean}; signOutProblem?: string}
+type AccessProblemOptions = MessageOptions & {
+	signIn?: {app: string; press: Press; running: boolean}
+	signOutProblem?: string
+}
 
 function accessMessage(screen: AccessScreen, texts: readonly string[]) {
 	if (screen.state === 'waiting') return {kind: 'waiting', title: WAITING_TITLE} satisfies MessageOptions
@@ -247,7 +250,7 @@ export function accessProblem(screen: AccessScreen) {
 	const stopped = screen.state === 'refused'
 	return {
 		...accessMessage(screen, texts),
-		...(screen.state === 'sign-in' && {signIn: {press: screen.signIn, running: screen.startingSignIn}}),
+		...(screen.state === 'sign-in' && {signIn: {app: 'Gateway', press: screen.signIn, running: screen.startingSignIn}}),
 		...pipe(
 			screen.error,
 			Option.orElse(() => Array.get(texts, stopped ? 1 : 0)),

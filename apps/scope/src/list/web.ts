@@ -1,7 +1,7 @@
 import {Array, Filter, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
-import {READING, inZone, middle, rangeLabel} from '@deslop/components/format'
+import {READING, inZone, middle} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import {sectionOf} from '@deslop/components/sections'
 import {Spark} from '@deslop/components/web/chart'
@@ -137,7 +137,7 @@ function appRows(h: WebHost, screen: ScopeScreen, app: AppRow) {
 			Cell(h, ROW.figure).children(
 				Text(h, {text: app.figure}),
 				Array.isReadonlyArrayNonEmpty(app.bars) &&
-					historySpark(h, app.bars, `${app.name}, slowest runs over the last ${rangeLabel(screen.range)}`)
+					historySpark(h, app.bars, `${app.name}, slowest runs over the last ${screen.range}`)
 			)
 		),
 		...(expanded

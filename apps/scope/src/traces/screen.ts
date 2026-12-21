@@ -30,8 +30,7 @@ import {
 	figureText,
 	fractionFormat,
 	noneOf,
-	noneWithin,
-	rangeLabel
+	noneWithin
 } from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import type {Tone} from '@deslop/components/tokens'
@@ -62,7 +61,7 @@ const UNIT_FACTORS: Record<string, number> = {h: 3_600_000, min: 60_000, s: 1000
 
 // What a trace's panes say in place of rows, the same on the web and the iPhone.
 export const TRACE_WORDS = {
-	noRuns: (range: string) => noneWithin('runs', rangeLabel(range)),
+	noRuns: (range: string) => noneWithin('runs', range),
 	noSpans: noneOf('spans'),
 	spanMissing: 'This span is no longer available',
 	traceLogs: 'Trace logs'

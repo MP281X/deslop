@@ -86,7 +86,7 @@ import type {Verdict} from '#src/shared/verdict.ts'
 // Values that strain a primitive: an identifier with no break in it, and a sentence.
 const LONG = 'deslop-scope-production-eu-central-1.internal.tailnet-2f9c.ts.net'
 const SENTENCE =
-	'The machine did not answer within 30 seconds after three attempts, so the last reading from 2 h ago is shown until it does'
+	'The machine did not answer within 30 seconds after three attempts, so the last reading from 2h ago is shown until it does'
 // A picture that fails to load.
 const MISSING_PICTURE = '/gallery-missing-picture.png'
 // A person's picture with a transparent ground, as a GitHub avatar can be: no initial may show through it.
@@ -406,7 +406,7 @@ function barsOf(options: {readonly held?: boolean; readonly slots?: number; read
 		moment: {index: 6, text: '06:00, 46 requests'},
 		slots,
 		ticks: [
-			{label: '−24 h', x: 0},
+			{label: '−24h', x: 0},
 			{label: 'now', x: Number.decrement(slots)}
 		],
 		up: Array.makeBy(slots, index => ({
@@ -750,7 +750,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 				{
 					label: 'many',
 					view: Segmented(h, 'Range').children(
-						...Array.map(['1 h', '6 h', '24 h', '7 d', '30 d', '90 d', '1 y', 'All'], (label, index) =>
+						...Array.map(['1h', '6h', '24h', '7d', '30d', '90d', '1y', 'All'], (label, index) =>
 							SegmentButton(h, {current: index === 2, label}).key(label)
 						)
 					)
@@ -1573,7 +1573,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 				{
 					label: 'rest: total, chart and caption',
 					view: ChartBlock(h, {
-						caption: 'Requests per hour over 24 h',
+						caption: 'Requests per hour over 24h',
 						chart: barsOf({}),
 						total: Option.some({unit: 'requests', value: '7,104'})
 					})
@@ -1700,7 +1700,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 			none: 'Not interactive; its action is a Button.',
 			states: [
 				{label: 'rest', view: Notice(h, {text: 'Showing a saved copy'})},
-				{label: 'stale', view: Notice(h, {text: 'Showing the last reading from 2 min ago', tone: 'warning'})},
+				{label: 'stale', view: Notice(h, {text: 'Showing the last reading from 2m ago', tone: 'warning'})},
 				{
 					label: 'failed',
 					view: Notice(h, {action: Button(h).children('Retry'), text: 'The machine did not answer', tone: 'error'})

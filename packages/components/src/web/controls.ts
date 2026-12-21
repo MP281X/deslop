@@ -107,7 +107,7 @@ export type SegmentOptions = {
 	readonly count?: number | undefined
 	readonly current: boolean
 	readonly label: string
-	// Only where the pane is wide, such as a range's 30 d beside its shorter spans; a narrow pane keeps the rest on one line.
+	// Only where the pane is wide, such as a range's 30d beside its shorter spans; a narrow pane keeps the rest on one line.
 	readonly wide?: boolean | undefined
 }
 
@@ -120,9 +120,15 @@ function segmentContent<M>(h: Html.H<M>, options: SegmentOptions) {
 
 // A segment the screen answers in place, such as a range.
 export function SegmentButton<M>(h: Html.H<M>, options: SegmentOptions) {
-	return KitButton(h, {props: {}})
-		.attrs({'aria-pressed': options.current ? 'true' : 'false', 'data-wide': options.wide === true ? '' : undefined})
-		.children(...segmentContent(h, options))
+	return (
+		KitButton(h, {props: {}})
+			// The span shown always stands, however narrow the pane: only a wide choice not chosen gives way.
+			.attrs({
+				'aria-pressed': options.current ? 'true' : 'false',
+				'data-wide': options.wide === true && !options.current ? '' : undefined
+			})
+			.children(...segmentContent(h, options))
+	)
 }
 
 // A segment that is a page of its own, which a plain click opens in place through `RowLink`'s open.

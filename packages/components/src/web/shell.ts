@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Array, Function, Option, Predicate, String, Struct} from 'effect'
+import {Array, Function, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -248,7 +248,7 @@ function accountMenu<M>(h: Html.H<M>, account: AccountOptions) {
 		)
 }
 
-// The app's one bar, the same on every page of every app: on top where the window is open, at the thumb's foot where it is folded. The app's mark and name lead home, its sections stand as tabs, and at its end search waits behind one button, ⌘K on a keyboard, growing into the command bar in place, then the account's picture. A sidebar's toggle leads only where the app has pages beyond its sections. Nothing page-specific stands in it, so nothing in it moves between pages.
+// The app's one bar, the same on every page of every app: on top where the window is open, at the thumb's foot where it is folded. The app's mark and name lead home, its sections stand as tabs, and at its end search waits behind one button, ⌘K on a keyboard, growing into the command bar in place, then the account's picture. A sidebar's toggle leads only where the app has pages beyond its sections. An app of one section keeps only its end, the account over its column's header, and no bar of its own. Nothing page-specific stands in it, so nothing in it moves between pages.
 function appBar<M>(
 	h: Html.H<M>,
 	options: {
@@ -327,6 +327,8 @@ function head<M>(
 	pane: PaneOptions<M>,
 	place: {
 		readonly back: Option.Option<BackOptions>
+		// The section's live figure beside its title where no bar of the app's own shows it, such as Stash's `40`.
+		readonly count: Option.Option<string>
 		readonly heading: Option.Option<string>
 		readonly name: string
 		readonly notice?: string | undefined
@@ -358,6 +360,7 @@ function head<M>(
 			),
 			Predicate.isNotUndefined(pane.lead) && h.span.class('ui-lead').attr('aria-hidden', 'true').children(pane.lead),
 			Option.isSome(place.heading) && title,
+			Option.getOrUndefined(Option.map(place.count, figure => h.span.class('ui-count').children(figure))),
 			Predicate.isNotUndefined(pane.status) && pane.status,
 			(pane.subtitled === true || (Predicate.isNotUndefined(pane.subtitle) && !String.isEmpty(pane.subtitle))) &&
 				h.span.class('ui-subtitle').children(pane.subtitle ?? ''),
@@ -393,6 +396,7 @@ function column<M>(
 	place: {
 		readonly back: Option.Option<BackOptions>
 		readonly contentKey: string
+		readonly count: Option.Option<string>
 		// The list's key, such as its section, whose scroll offset it returns to.
 		readonly listKey?: string | undefined
 		readonly name: string
@@ -475,6 +479,8 @@ export function Shell<M>(
 	}
 ) {
 	const detailKey = options.detailKey ?? Option.none()
+	// One section and no other pages: the column's header is the one bar, with no bar of the app's own.
+	const single = options.sections.length <= 1 && Predicate.isUndefined(options.extra)
 	// Beside a list still waiting for its first answer, the detail waits with it, in bones at its own width.
 	const detailPane = Option.map(Option.fromUndefinedOr(options.detail), detail =>
 		options.beside === true && PaneRead.is('Loading')(options.list.read) && Option.isNone(options.back)
@@ -489,6 +495,7 @@ export function Shell<M>(
 			'data-beside': options.beside === true ? '' : undefined,
 			'data-monochrome-marks': options.monochromeMarks === true ? '' : undefined,
 			'data-open': Option.isSome(options.back) ? Option.getOrElse(detailKey, Function.constant('')) : undefined,
+			'data-single': single ? '' : undefined,
 			hidden: options.hidden === true ? '' : undefined
 		})
 		.children(
@@ -523,6 +530,12 @@ export function Shell<M>(
 			column(h, options.list, {
 				back: Option.none(),
 				contentKey: `content:${options.listKey ?? ''}`,
+				// The section's figure counts the section, so it stands only beside the section's own name: a search titled Results has its own count.
+				count: pipe(
+					Array.head(options.sections),
+					Option.filter(nav => single && nav.section.label === options.list.title),
+					Option.flatMap(nav => nav.line.figure)
+				),
 				listKey: options.listKey,
 				name: 'list',
 				notice: options.notice,
@@ -533,6 +546,7 @@ export function Shell<M>(
 					column(h, detail, {
 						back: options.back,
 						contentKey: Option.match(detailKey, {onNone: Function.constant('default'), onSome: key => `detail:${key}`}),
+						count: Option.none(),
 						name: 'detail',
 						notice: options.notice,
 						retry: options.retry

@@ -1,6 +1,5 @@
 import {Array, Option, Schema, String, Struct, pipe} from 'effect'
 
-import {rangeLabel} from './format.ts'
 import {Control} from './model.ts'
 import type {SymbolName, ToolbarOptions} from './model.ts'
 
@@ -43,10 +42,10 @@ export function pickMenu(options: PickOptions) {
 	})
 }
 
-// The range menu as a pick: named by the span shown, such as `30 d`, its spans as checked choices.
+// The range menu as a pick: named by the span shown, such as `30d`, its spans as checked choices.
 export function rangePick(options: RangeOptions): PickOptions {
 	return {
-		choices: Array.map(options.ranges, range => ({id: range, label: rangeLabel(range)})),
+		choices: Array.map(options.ranges, range => ({id: range, label: range})),
 		choose: options.choose,
 		name: 'Range',
 		selected: options.selected,

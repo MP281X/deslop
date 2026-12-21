@@ -1,6 +1,6 @@
 import {Array, Function, Number, Option, pipe} from 'effect'
 
-import {figureText, rangeLabel} from '@deslop/components/format'
+import {figureText} from '@deslop/components/format'
 import type {Range} from '@deslop/components/range'
 import {Axis, Spark} from '@deslop/components/web/chart'
 import {Block, BlockLabel, Readout} from '@deslop/components/web/detail'
@@ -64,7 +64,7 @@ export function spendBlock(
 	range: Range,
 	options: {readonly heading?: boolean} = {}
 ) {
-	const label = `${USAGE_WORDS.spend} · ${rangeLabel(range)}`
+	const label = `${USAGE_WORDS.spend} · ${range}`
 	return Block(h, {key: 'spend', label}).children(
 		options.heading === true && BlockLabel(h, {label}),
 		Option.match(usage, {
@@ -83,6 +83,6 @@ export function spendBlock(
 				})
 			]
 		}),
-		Axis(h, [`−${rangeLabel(range)}`, '', 'Now'])
+		Axis(h, [`−${range}`, '', 'Now'])
 	)
 }

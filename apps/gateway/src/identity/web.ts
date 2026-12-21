@@ -3,6 +3,7 @@ import {Option} from 'effect'
 import type {View} from 'effect/ui'
 
 import {failureAlert} from '@deslop/components/components'
+import {noneWithin} from '@deslop/components/format'
 import type {PaneLeaf} from '@deslop/components/model'
 import {problemScreen} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
@@ -20,7 +21,6 @@ import {SEARCH_PROMPT, SECTION_SYMBOLS, paneNotice} from '#home/screen.ts'
 import {page, sidebar} from '#home/web.ts'
 import {askDialog} from '#people/web.ts'
 import {endingDialog} from '#sessions/web.ts'
-import {noCallsWithin} from '#usage/screen.ts'
 import {usageTable} from '#usage/web.ts'
 
 type WebLeaf = PaneLeaf<View.Input<never>>
@@ -58,7 +58,7 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 							Option.getOrUndefined(
 								Option.map(breakdown, usage =>
 									usage.empty
-										? Empty(h, {symbol: SECTION_SYMBOLS.usage, title: noCallsWithin(screen.range)})
+										? Empty(h, {symbol: SECTION_SYMBOLS.usage, title: noneWithin('AI calls', screen.range)})
 										: usageTable(h, usage)
 								)
 							),

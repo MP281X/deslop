@@ -4,7 +4,7 @@ import {Array, Duration, Function, Number, Option, Predicate, Record, Struct, Tu
 import {AsyncResult} from 'effect/reactivity'
 
 import {axisPosition} from '@deslop/components/chart'
-import {figureText, memoryFigure, rangeLabel, timesOf} from '@deslop/components/format'
+import {figureText, memoryFigure, timesOf} from '@deslop/components/format'
 import {Range} from '@deslop/components/range'
 
 import {DeployReadFailure} from '#reads'
@@ -92,7 +92,7 @@ export function restartReason(restarts: readonly DateTime.Utc[], now: DateTime.U
 		Number.between(axisPosition(at, now), {maximum: 100, minimum: 100 - 100 / 6})
 	)
 	if (Array.isArrayEmpty(recent)) return undefined
-	return `Restarted ${timesOf(recent.length)} in ${rangeLabel('10m')}`
+	return `Restarted ${timesOf(recent.length)} in 10m`
 }
 // A reading over the range: CPU in percent of the machine, memory in bytes; none where the range read nothing.
 export type Usage = {readonly cpu: Option.Option<number>; readonly memory: Option.Option<number>}

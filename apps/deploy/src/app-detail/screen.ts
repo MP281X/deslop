@@ -2,7 +2,7 @@ import {Array, DateTime, Equal, Function, Option, Predicate, Schema, String, Str
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {countFormat, countOf, durationOf, inZone, noneOf, rangeLabel, READING} from '@deslop/components/format'
+import {countFormat, countOf, inZone, noneOf, READING, windowOf} from '@deslop/components/format'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
 import {DeployRoute, isDetail, scopePath} from '#reads'
@@ -70,7 +70,7 @@ function appFacts(
 	}
 ) {
 	const item = row.item
-	const empty = context.restartPending ? READING : `None in ${rangeLabel('1h')}`
+	const empty = context.restartPending ? READING : 'None in 1h'
 	const restart = restartReason(context.restarts, context.now)
 	const scheduled = Option.contains(item.scheduled, true)
 	const ports = context.endpoints.ports
@@ -86,7 +86,7 @@ function appFacts(
 			? [fact('Restarts', empty)]
 			: []),
 		...(listed && Array.isReadonlyArrayNonEmpty(context.restarts)
-			? [fact('Restarts', restart ?? `${countFormat.format(context.restarts.length)} in ${rangeLabel('1h')}`)]
+			? [fact('Restarts', restart ?? `${countFormat.format(context.restarts.length)} in 1h`)]
 			: []),
 		// A running app's uptime holds its line while the restarts are read, so the facts under it never move down: since its last restart in the hour, else more than the hour.
 		...(Option.isSome(ownerOf(item)) && item.active && item.running && !context.restartUnavailable
@@ -94,8 +94,9 @@ function appFacts(
 					fact(
 						'Uptime',
 						Option.match(Array.last(context.restarts), {
-							onNone: () => (context.restartPending ? READING : `More than ${rangeLabel('1h')}`),
-							onSome: at => durationOf(DateTime.distance(at, context.now))
+							onNone: () => (context.restartPending ? READING : 'More than 1h'),
+							// An age, as the list's `up 50m` reads it.
+							onSome: at => windowOf(DateTime.distance(at, context.now))
 						})
 					)
 				]

@@ -17,7 +17,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import {APP_TITLES} from '@deslop/components/apps'
-import {STATUS, ageOf, countOf, inZone, rangeLabel, windowOf} from '@deslop/components/format'
+import {STATUS, ageOf, countOf, inZone, windowOf} from '@deslop/components/format'
 import {appMarks, brandMarks, executableMark} from '@deslop/components/marks'
 import type {State} from '@deslop/components/tokens'
 
@@ -136,7 +136,7 @@ export function badgeOf(item: InventoryItem, now: DateTime.Utc, restarts: readon
 			Badge.make({
 				label: Array.join(
 					[
-						`${countOf(recent.length, 'restart', 'restarts')} in ${rangeLabel('1h')}, last ${time}`,
+						`${countOf(recent.length, 'restart', 'restarts')} in 1h, last ${time}`,
 						...(Predicate.isUndefined(reason) ? [] : [reason])
 					],
 					' · '

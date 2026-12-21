@@ -18,15 +18,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import {APP_NAMES, APP_TITLES} from '@deslop/components/apps'
-import {
-	Figure,
-	compactCountFormat,
-	figureText,
-	inZone,
-	noneWithin,
-	rangeLabel,
-	usdFigure
-} from '@deslop/components/format'
+import {Figure, compactCountFormat, figureText, inZone, noneWithin, usdFigure} from '@deslop/components/format'
 import {Range} from '@deslop/components/range'
 import {aiModelName} from '@deslop/runtime/shared/ai'
 import {UserId} from '@deslop/runtime/shared/auth'
@@ -58,14 +50,9 @@ export const USAGE_WORDS = {
 	total: 'Total'
 } as const
 
-// The spend's empty state over its span: `No AI calls in the last 30 d`.
-export function noCallsWithin(range: Range) {
-	return noneWithin('AI calls', rangeLabel(range))
-}
-
 // A recorded call may have tokens but no reported charge.
 export function spendContext(usage: Usage, range: Range) {
-	if (usage.empty) return noCallsWithin(range)
+	if (usage.empty) return noneWithin('AI calls', range)
 	return Option.getOrElse(usage.peak, () => `${usage.total.tokens} ${USAGE_WORDS.tokens}`)
 }
 
