@@ -9,7 +9,7 @@ import {LocalSignOut} from '#client/sign-out.ts'
 import type {SignOutOutcome} from '#client/sign-out.ts'
 import {deviceSnapshots} from '#client/snapshot.ts'
 import {AuthError, AuthReason} from '#shared/auth.ts'
-import type {Account} from '#shared/schema.ts'
+import {Account} from '#shared/schema.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 
 type AccountResult = AsyncResult.AsyncResult<Account, AuthError>
@@ -45,19 +45,31 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 	const confirmed = MutableRef.make(Option.none<Account>())
 	const copiedFrom = MutableRef.make(Option.none<Account['id']>())
 	const copyAllowed = MutableRef.make(true)
+	// The copy an iPhone reopened at launch and the storage epoch it was saved in, until the copy is cleared or the credentials move on.
+	const reopened = MutableRef.make(Option.none<{readonly epoch: string; readonly owner: Account}>())
 	const clearCopy = pipe(
 		snapshots,
 		Option.match({onNone: () => Effect.succeed(true), onSome: cache => cache.clear}),
 		Effect.map(cleared => {
 			MutableRef.set(copiedFrom, Option.none())
+			MutableRef.set(reopened, Option.none())
 			return Option.liftPredicate('Could not clear offline data on this device.', () => !cleared)
 		})
 	)
+	// Who a save belongs to: the confirmed account, else the owner of the copy an iPhone reopened while no account has answered. Read under the permit that clears copies, so a cleared copy or another epoch never takes a late save.
+	const writer = Effect.gen(function* () {
+		const account = MutableRef.get(confirmed)
+		const kept = Option.getOrUndefined(MutableRef.get(reopened))
+		if (Option.isSome(account) || Predicate.isUndefined(kept) || Option.isNone(host.snapshot)) return account
+		const epoch = yield* host.snapshot.value.storage.read('epoch')
+		return MutableRef.get(copyAllowed) && Option.contains(epoch, kept.epoch) ? Option.some(kept.owner) : Option.none()
+	})
 	const checking = MutableRef.make(Option.none<number>())
 	const measured = MutableRef.make(Option.none<number>())
 	function advance() {
 		MutableRef.set(confirmed, Option.none())
 		MutableRef.set(copyAllowed, false)
+		MutableRef.set(reopened, Option.none())
 		Atom.batch(() => {
 			registry.set(currentAtom, AsyncResult.initial(true))
 			registry.set(savedSessionAtom, false)
@@ -150,6 +162,17 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 						return Option.none()
 					}
 					MutableRef.set(copiedFrom, Option.some(found.key.owner))
+					// A page must wait for its account; only an iPhone goes on writing the copy it reopened.
+					if (!host.leavesForSignIn) {
+						// A copy names its owner by id alone, and that id and the sign-out are all a save writes back.
+						const owner = Account.make({
+							admin: false,
+							id: found.key.owner,
+							name: found.key.owner,
+							signOut: found.key.signOut
+						})
+						MutableRef.set(reopened, Option.some({epoch: found.key.epoch, owner}))
+					}
 					yield* (yield* FirstValueSink)({
 						end: yield* Clock.currentTimeNanos,
 						method: Option.some('snapshot.load'),
@@ -161,11 +184,11 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 					Effect.ignore(
 						commit(
 							expected,
-							Effect.suspend(() => {
-								const account = Option.getOrUndefined(MutableRef.get(confirmed))
+							Effect.gen(function* () {
+								const account = Option.getOrUndefined(yield* writer)
 								const cache = Option.getOrUndefined(codec)
-								if (Predicate.isUndefined(account) || Predicate.isUndefined(cache)) return Effect.void
-								return cache.save(account, value)
+								if (Predicate.isUndefined(account) || Predicate.isUndefined(cache)) return
+								yield* cache.save(account, value)
 							})
 						),
 						{log: 'Warn', message: 'The offline copy could not be saved'}

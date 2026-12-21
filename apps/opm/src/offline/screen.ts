@@ -1,4 +1,4 @@
-import {DateTime, Effect, Equal, MutableRef, Option, Predicate, Semaphore, Array, pipe} from 'effect'
+import {DateTime, Effect, Equal, MutableRef, Option, Predicate, Semaphore, Struct, Array, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 
@@ -8,7 +8,7 @@ import {savedRead} from '@deslop/runtime/client/snapshot'
 
 import {Manifest} from '#chapters/contract.ts'
 import {PageDevice, SavedChapters, withoutCovers} from '#chapters/shared.ts'
-import type {Catalogue, Progress} from '#chapters/shared.ts'
+import type {Catalogue, Progress, Unsent} from '#chapters/shared.ts'
 
 export function denied(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return AsyncResult.isFailure(read) && isDeniedCause(read.cause)
@@ -20,6 +20,7 @@ export type RememberOptions = {
 	readonly catalogue?: Catalogue
 	readonly progress?: Progress
 	readonly revision?: Manifest
+	readonly unsent?: readonly Unsent[]
 }
 
 export const chapterSnapshot = Effect.gen(function* () {
@@ -30,7 +31,7 @@ export const chapterSnapshot = Effect.gen(function* () {
 	const launched = yield* DateTime.now
 	const remembered = MutableRef.make({
 		generation: 0,
-		savedAt: copy?.savedAt ?? launched,
+		savedAt: Option.getOrElse(copy?.value.updatedAt ?? Option.none(), () => copy?.savedAt ?? launched),
 		value: copy?.value ?? NOTHING_SAVED
 	})
 	const permit = Semaphore.makeUnsafe(1)
@@ -88,7 +89,9 @@ export const chapterSnapshot = Effect.gen(function* () {
 							deviceRegistry.get(shell.credentials) === generation &&
 							!deviceRegistry.get(shell.blocked) &&
 							!Option.contains(deviceRegistry.get(refusedAtom), generation) &&
-							AsyncResult.isSuccess(deviceRegistry.get(shell.account))
+							// Out of reach, the places read go into the copy this launch reopened.
+							(AsyncResult.isSuccess(deviceRegistry.get(shell.account)) ||
+								Predicate.isNotUndefined(deviceRegistry.get(availableAtom)))
 						)
 					}
 					if (!current()) return
@@ -104,12 +107,17 @@ export const chapterSnapshot = Effect.gen(function* () {
 							onSome: shown =>
 								Array.take([shown, ...Array.filter(base.manifests, item => !Equal.equals(item.key, shown.key))], 24)
 						}),
-						progress: Option.orElse(Option.fromUndefinedOr(options.progress), () => base.progress)
+						progress: Option.orElse(Option.fromUndefinedOr(options.progress), () => base.progress),
+						unsent: options.unsent ?? base.unsent,
+						updatedAt: base.updatedAt
 					})
 					if (!same || !Equal.equals(value, base)) {
-						yield* snapshot.save(generation, value)
+						// The copy is as old as the server's last word, not as the last page read.
+						const savedAt = yield* Predicate.isUndefined(options.unsent) ? DateTime.now : Effect.succeed(before.savedAt)
+						const next = SavedChapters.make(Struct.assign(value, {updatedAt: Option.some(savedAt)}))
+						yield* snapshot.save(generation, next)
 						if (!current()) return
-						MutableRef.set(remembered, {generation, savedAt: yield* DateTime.now, value})
+						MutableRef.set(remembered, {generation, savedAt, value: next})
 					}
 					if (Option.isSome(revision) && Predicate.isNotUndefined(device)) {
 						yield* Effect.ignore(device.manifest(revision.value), {log: 'Warn'})

@@ -1,5 +1,5 @@
-import type {Effect} from 'effect'
 import {
+	Effect,
 	Predicate,
 	Struct,
 	Context,
@@ -150,10 +150,29 @@ export function catalogueWith(previous: Catalogue, event: CatalogueEvent) {
 	return Catalogue.make({entries: reduceChapters(previous.entries, event), revision: event.revision})
 }
 
+// The place an iPhone reached in a chapter that the server has not acknowledged, one for each chapter.
+export class Unsent extends Schema.Class<Unsent, {readonly brand: unique symbol}>('opm/Unsent')({
+	// The version it was read over, and the place the server held there.
+	base: ProgressVersion,
+	key: ChapterKey,
+	position: Position,
+	seen: Schema.OptionFromOptionalKey(Position),
+	// The places sent without an answer: the server may stand at any of them.
+	sent: Schema.Array(Position)
+}) {}
+
 export class SavedChapters extends Schema.Class<SavedChapters, {readonly brand: unique symbol}>('opm/SavedChapters')({
 	catalogue: Schema.OptionFromOptionalKey(Catalogue),
 	manifests: Schema.Array(Manifest),
-	progress: Schema.OptionFromOptionalKey(Schema.toCodecJson(Progress))
+	progress: Schema.OptionFromOptionalKey(Schema.toCodecJson(Progress)),
+	unsent: Schema.Array(Unsent).pipe(
+		Schema.withConstructorDefault(Effect.succeed([])),
+		Schema.withDecodingDefaultTypeKey(Effect.succeed([]))
+	),
+	// When the server last changed this copy, as places read out of reach are saved in it too.
+	updatedAt: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis).pipe(
+		Schema.withConstructorDefault(Effect.succeedNone)
+	)
 }) {}
 
 // Where a save stands. Only a save on its way or acknowledged shows as progress; a failed or outdated one stays, unsent, until a later intent for its chapter replaces it or the committed place already agrees with it.

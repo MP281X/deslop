@@ -17,6 +17,7 @@ import {
 	Ref,
 	Schema,
 	Stream,
+	String,
 	pipe
 } from 'effect'
 
@@ -457,5 +458,109 @@ it.effect(
 		assert.isTrue(reopened.registry.get(reopened.lifecycle.blocked))
 		yield* Deferred.succeed(ended, undefined)
 		yield* Fiber.join(signOut)
+	})
+)
+
+// Alice's copy on a phone that relaunches out of reach: her account has not answered, and the next write to disk waits until it is let through.
+const relaunched = Effect.fnUntraced(function* (options: {readonly leavesForSignIn: boolean}) {
+	const fixture = snapshotFixture()
+	const host = {
+		acceptSignIn: Effect.succeedNone,
+		endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
+		hasSession: Option.none(),
+		leavesForSignIn: options.leavesForSignIn,
+		read: Effect.succeed(github),
+		recordFirstValue: Option.none(),
+		snapshot: Option.some(fixture.host)
+	} satisfies AccountHost
+	const before = yield* mount(Layer.succeed(Host, host))
+	yield* AtomRegistry.getResult(before.registry, before.lifecycle.account)
+	yield* before.lifecycle.snapshot(Schema.String).save(0, 'Alice, page 2')
+
+	const answer = yield* Deferred.make<Account, AuthError>()
+	const waiting = yield* Deferred.make<void>()
+	const release = yield* Deferred.make<void>()
+	const held = yield* Ref.make(false)
+	const storage = {
+		...fixture.host.storage,
+		write: Effect.fnUntraced(function* (entry: SnapshotEntry, text: string) {
+			if (entry === 'copy' && (yield* Ref.get(held))) {
+				yield* Deferred.succeed(waiting, undefined)
+				yield* Deferred.await(release)
+			}
+			yield* fixture.host.storage.write(entry, text)
+		})
+	} satisfies SnapshotStorage
+	const app = yield* mount(
+		Layer.succeed(Host, {...host, read: Deferred.await(answer), snapshot: Option.some({...fixture.host, storage})})
+	)
+	const copy = app.lifecycle.snapshot(Schema.String)
+	assert.strictEqual(Option.getOrThrow(yield* copy.load).value, 'Alice, page 2')
+	return {answer, app, copy, entries: fixture.entries, held, release, waiting}
+})
+
+it.effect(
+	'an iPhone goes on writing the copy it reopened, for its owner and in its epoch, and a page does not',
+	Effect.fnUntraced(function* () {
+		const phone = yield* relaunched({leavesForSignIn: false})
+		const epoch = MutableHashMap.get(phone.entries, 'epoch')
+		yield* phone.copy.save(0, 'Alice, page 5')
+		const saved = Option.getOrThrow(yield* phone.copy.load)
+		assert.deepStrictEqual([saved.value, saved.signOut], ['Alice, page 5', true])
+		assert.deepStrictEqual(MutableHashMap.get(phone.entries, 'epoch'), epoch)
+		// Someone else's epoch on disk is never written over.
+		const text = MutableHashMap.get(phone.entries, 'copy')
+		MutableHashMap.set(phone.entries, 'epoch', 'another epoch')
+		yield* phone.copy.save(0, 'Alice, page 6')
+		assert.deepStrictEqual(MutableHashMap.get(phone.entries, 'copy'), text)
+		assert.deepStrictEqual(MutableHashMap.get(phone.entries, 'epoch'), Option.some('another epoch'))
+
+		const page = yield* relaunched({leavesForSignIn: true})
+		const before = MutableHashMap.get(page.entries, 'copy')
+		yield* page.copy.save(0, 'Alice, page 5')
+		assert.deepStrictEqual(MutableHashMap.get(page.entries, 'copy'), before)
+	})
+)
+
+it.effect(
+	'a save still waiting when someone else signs in never brings the first reader’s copy back',
+	Effect.fnUntraced(function* () {
+		const phone = yield* relaunched({leavesForSignIn: false})
+		yield* Ref.set(phone.held, true)
+		const first = yield* Effect.forkChild(phone.copy.save(0, 'Alice, page 5'), {startImmediately: true})
+		yield* Deferred.await(phone.waiting)
+		const second = yield* Effect.forkChild(phone.copy.save(0, 'Alice, page 6'), {startImmediately: true})
+		const bob = Account.make({admin: false, id: UserId.make('github:2'), name: 'Bob', signOut: true})
+		yield* Deferred.succeed(phone.answer, bob)
+		yield* Deferred.succeed(phone.release, undefined)
+		yield* Fiber.joinAll([first, second])
+		assert.deepStrictEqual(yield* AtomRegistry.getResult(phone.app.registry, phone.app.lifecycle.account), bob)
+		yield* phone.copy.save(0, 'Alice, page 7')
+		assert.strictEqual(MutableHashMap.size(phone.entries), 0)
+
+		const generation = phone.app.registry.get(phone.app.lifecycle.credentials)
+		yield* phone.copy.save(generation, 'Bob, page 1')
+		const own = MutableHashMap.get(phone.entries, 'copy')
+		yield* phone.copy.save(0, 'Alice, page 8')
+		assert.deepStrictEqual(MutableHashMap.get(phone.entries, 'copy'), own)
+		assert.isTrue(Option.exists(own, text => String.includes(text, 'Bob, page 1') && String.includes(text, 'github:2')))
+	})
+)
+
+it.effect(
+	'a save still waiting at sign-out leaves nothing behind',
+	Effect.fnUntraced(function* () {
+		const phone = yield* relaunched({leavesForSignIn: false})
+		yield* Ref.set(phone.held, true)
+		const first = yield* Effect.forkChild(phone.copy.save(0, 'Alice, page 5'), {startImmediately: true})
+		yield* Deferred.await(phone.waiting)
+		const second = yield* Effect.forkChild(phone.copy.save(0, 'Alice, page 6'), {startImmediately: true})
+		const leaving = yield* Effect.forkChild(phone.app.lifecycle.signOut, {startImmediately: true})
+		yield* Deferred.succeed(phone.release, undefined)
+		yield* Fiber.joinAll([first, second])
+		yield* Fiber.join(leaving)
+		yield* phone.copy.save(0, 'Alice, page 7')
+		assert.isFalse(MutableHashMap.has(phone.entries, 'copy'))
+		assert.isFalse(MutableHashMap.has(phone.entries, 'epoch'))
 	})
 )

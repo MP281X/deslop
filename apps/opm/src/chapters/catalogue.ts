@@ -39,6 +39,7 @@ import {
 	ProgressVersion,
 	ReadingChapter,
 	ReadingError,
+	ReadingIntent,
 	ReadingPosition,
 	ReadingWrite,
 	Position,
@@ -293,7 +294,7 @@ export const makeCatalogue = Effect.gen(function* () {
 				const before = readingAt(current.positions, key)
 				const base = ProgressVersion.make({epoch, version: point?.version ?? 0})
 				// Another reader's commit is not the base this intent was decided against.
-				if (!Equal.equals(save.base, base)) return ReadingWrite.cases.Stale.make({base})
+				if (!Equal.equals(save.base, base)) return ReadingWrite.cases.Stale.make({base, reading: before})
 				const count = yield* readPageCount(chapter).pipe(
 					Effect.flatMap(Effect.fromOption),
 					Effect.flatMap(row => Effect.fromOption(row.pageCount)),
@@ -303,6 +304,10 @@ export const makeCatalogue = Effect.gen(function* () {
 				)
 				const reading = Position.commit(save.intent, count, before)
 				if (Result.isFailure(reading)) {
+					// A kept place whose page is gone is outdated, not a problem to report.
+					if (ReadingIntent.isAnyOf(['Resume'])(save.intent)) {
+						return ReadingWrite.cases.Stale.make({base, reading: before})
+					}
 					return yield* ReadingError.make({message: 'The chapter’s pages changed before this page could be saved.'})
 				}
 				if (Equal.equals(reading.success, before)) return ReadingWrite.cases.Saved.make({base})
