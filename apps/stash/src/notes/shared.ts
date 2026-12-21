@@ -16,6 +16,8 @@ import {
 
 import {NoteId, NotesError} from './contract.ts'
 import type {NoteItem} from './contract.ts'
+import {sizeOfTitle} from './sizes.ts'
+import type {PictureSize} from './sizes.ts'
 
 const X_HOSTS = ['twitter.com', 'www.twitter.com', 'mobile.twitter.com', 'x.com', 'www.x.com', 'mobile.x.com']
 
@@ -317,7 +319,7 @@ export type MarkdownRun = {
 	readonly bold: boolean
 	readonly code: boolean
 	readonly href: Option.Option<string>
-	readonly image: Option.Option<{readonly alt: string; readonly src: string}>
+	readonly image: Option.Option<{readonly alt: string; readonly size: Option.Option<PictureSize>; readonly src: string}>
 	readonly italic: boolean
 	readonly text: string
 }
@@ -334,7 +336,7 @@ function plainRun(text: string) {
 		bold: false,
 		code: false,
 		href: Option.none<string>(),
-		image: Option.none<{readonly alt: string; readonly src: string}>(),
+		image: Option.none<{readonly alt: string; readonly size: Option.Option<PictureSize>; readonly src: string}>(),
 		italic: false,
 		text
 	}
@@ -346,6 +348,12 @@ function tokenRuns(match: RegExpMatchArray, owner: PictureOwner) {
 	if (Predicate.isNotUndefined(raw)) {
 		const label = match[1] ?? ''
 		const target = pipe(raw, String.trim, String.replace(/\s+["'][^"']*["']$/u, ''))
+		// The article stream names each saved picture's shape as its title, so the reader reserves its place before it loads.
+		const size = pipe(
+			String.trim(raw),
+			String.match(/\s+["'](?<title>[^"']*)["']$/u),
+			Option.flatMap(found => sizeOfTitle(found[1] ?? ''))
+		)
 		if (!String.startsWith(token, '!')) return [{...plainRun(label), href: Option.liftPredicate(target, isWebLink)}]
 		// Network pictures are imported by the reader. A post cannot make the visitor fetch an arbitrary URL.
 		return pipe(
@@ -361,7 +369,9 @@ function tokenRuns(match: RegExpMatchArray, owner: PictureOwner) {
 						Option.getOrElse(Function.constant(''))
 					)
 					const src = `/api/notes/${owner.id}/pictures/${picture[1]}${revision}`
-					return Option.contains(owner.picture, src) ? [] : [{...plainRun(''), image: Option.some({alt: label, src})}]
+					return Option.contains(owner.picture, src)
+						? []
+						: [{...plainRun(''), image: Option.some({alt: label, size, src})}]
 				}
 			})
 		)

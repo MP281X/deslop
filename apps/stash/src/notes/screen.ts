@@ -72,7 +72,6 @@ export const NOTE_GONE = 'It may have been deleted.'
 export function filterBy(tag: string) {
 	return `Show notes tagged ${tag}`
 }
-export const SAVED_COPY = 'Saved copy'
 export function openOn(source: string) {
 	return `Open on ${source}`
 }

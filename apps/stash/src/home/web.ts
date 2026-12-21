@@ -67,6 +67,7 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 										).children(Matched(h, screen.matchText(`#${tag}`))),
 										Meta(h, filterBy(tag))
 									),
+									Cell(h, COLUMNS.picture),
 									Cell(h, COLUMNS.figure)
 								)
 							),

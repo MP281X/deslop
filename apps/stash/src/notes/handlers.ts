@@ -39,7 +39,8 @@ export const notesHandlers = NotesRpcs.toLayer(
 		const listing = yield* Listing
 
 		return NotesRpcs.of({
-			'notes.article': input => Stream.map(listing.article(input.id), articleOf),
+			'notes.article': input =>
+				Stream.mapEffect(listing.article(input.id), note => notes.sized(note.id, articleOf(note))),
 			'notes.capture': input =>
 				Effect.flatMap(CurrentUser, user => Effect.map(notes.capture(user.id, input), Struct.get('id'))),
 			'notes.events': () => listing.events,

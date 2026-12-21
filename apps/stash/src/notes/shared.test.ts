@@ -137,7 +137,7 @@ it('only activates web links without credentials and resolves pictures against t
 		'http://example.com'
 	])
 	assert.deepStrictEqual(Array.getSomes(Array.map(runs, Struct.get('image'))), [
-		{alt: 'Map', src: `/api/notes/${id}/pictures/2?v=.read-A1`}
+		{alt: 'Map', size: Option.none(), src: `/api/notes/${id}/pictures/2?v=.read-A1`}
 	])
 	assert.strictEqual(runsText(runs), 'See a page, http://example.com.  no no Hidden Bad')
 })

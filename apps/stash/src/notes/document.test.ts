@@ -6,7 +6,7 @@ import {UserId} from '@deslop/runtime/shared/auth'
 
 import {newNote} from './changes.ts'
 import {Note, NoteId} from './contract.ts'
-import {articleOf, documentOf} from './document.ts'
+import {articleOf, documentOf, withoutLinkQuote} from './document.ts'
 
 const READ = {
 	...newNote(
@@ -79,4 +79,12 @@ it('keeps inline pictures and fenced text through transcript filtering', () => {
 		articleOf(Note.make({...READ, document: Option.some(`# Post\n\n${article}\n\n## Transcript\n\nSpoken words`)})),
 		article
 	)
+})
+
+it('drops a lead quote of nothing but links or what their query left, and keeps one with words', () => {
+	assert.strictEqual(withoutLinkQuote('> ?a=AsLs-WkH_F&s=12\n\nThe post.'), 'The post.')
+	assert.strictEqual(withoutLinkQuote('> https://vm.tiktok.com/ZN8xyxVj4/\n\n# Title\n\nBody.'), '# Title\n\nBody.')
+	assert.strictEqual(withoutLinkQuote('> ?s=12 https://example.com/a?b=1'), '')
+	assert.strictEqual(withoutLinkQuote('> worth a look ?s=12\n\nThe post.'), '> worth a look ?s=12\n\nThe post.')
+	assert.strictEqual(withoutLinkQuote('# Post\n\n> ?s=12'), '# Post\n\n> ?s=12')
 })

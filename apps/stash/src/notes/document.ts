@@ -4,6 +4,10 @@ import {commentOf} from './content.ts'
 import type {Note} from './contract.ts'
 import {MARKDOWN_HEADING, markdownSections} from './shared.ts'
 
+// The quote an earlier read opened a document with: its lines up to the first blank line, and the blank lines after them.
+const LEAD_QUOTE = /^>[^\n]*(?:\n[^\n]+)*\n*/u
+// What a link's query left behind once only the cleaned link was taken out of the shared words, such as `?s=12`.
+const QUERY_LEFT = /(?:^|\s)\?\S*/gu
 const URL_ONLY = /^https?:\/\/\S+$/u
 const AUTHOR_URL = /^[^\n]+ · https?:\/\/\S+$/u
 const MEDIA_DETAILS = /^[^\n]+,\s*\d{4}-\d{2}-\d{2},\s*\d{2}:\d{2}$/u
@@ -32,6 +36,25 @@ export function documentOf(note: Note) {
 		Array.map(words => `> ${words}`),
 		Array.prepend(shown),
 		Array.join('\n\n')
+	)
+}
+
+// A document without the quote an earlier read opened it with when the shared words held nothing but their links, or the query left of one, as `> ?s=12`; a quote with words of the owner's stays.
+export function withoutLinkQuote(document: string) {
+	return pipe(
+		String.match(document, LEAD_QUOTE),
+		Option.map(found => found[0]),
+		Option.filter(quote =>
+			pipe(
+				quote,
+				String.replaceAll(/^> ?/gmu, ''),
+				commentOf,
+				String.replaceAll(QUERY_LEFT, ''),
+				String.trim,
+				String.isEmpty
+			)
+		),
+		Option.match({onNone: () => document, onSome: quote => String.slice(document, quote.length)})
 	)
 }
 

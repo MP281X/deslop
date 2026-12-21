@@ -1,4 +1,4 @@
-import {Array, Cause, Equal, Filter, Function, Option, Result, Schema, String, Struct, pipe} from 'effect'
+import {Array, Cause, Equal, Filter, Function, HashSet, Option, Result, Schema, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -15,6 +15,7 @@ import {Action, StashRoute, articleOf, navigation, parentOf, queryParam, tagOf} 
 import {
 	Message,
 	paneOf,
+	rereadingNotes,
 	settle,
 	shareRow,
 	shownNotes,
@@ -104,9 +105,12 @@ export function homeOf(model: Model, now: DateTime.Utc) {
 	const rail = tagRail(all, {query, tag: tagOf(model.route)})
 	const notes = Option.match(rail.chosen, {onNone: () => all, onSome: tag => taggedNotes(all, tag)})
 	const shares = Array.map(shownShares(model), shareRow)
-	// A note needs a look by what Stash last stored, so one being read again keeps its place under the verdict, saying Reading, until the read lands.
+	// A note needs a look by what Stash last stored, so one being read again keeps its place under the verdict, saying Reading, until the read lands, even while the server shows it being read.
+	const rereading = HashSet.fromIterable(rereadingNotes(model))
 	const [look, kept] = Array.partition(notes, note =>
-		needsLook(libraryRow(note, now)) ? Result.succeed(rowOf(model, note, now)) : Result.fail(rowOf(model, note, now))
+		needsLook(libraryRow(note, now)) || HashSet.has(rereading, note.id)
+			? Result.succeed(rowOf(model, note, now))
+			: Result.fail(rowOf(model, note, now))
 	)
 	const rows = [...look, ...kept]
 	const [refused, sending] = Array.partition(

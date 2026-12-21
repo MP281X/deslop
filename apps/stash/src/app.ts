@@ -1,4 +1,4 @@
-import {Array, Function, Option, Record, Schema, Stream, String, pipe} from 'effect'
+import {Array, Effect, Function, Option, Record, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -48,6 +48,9 @@ import {
 	landedShares,
 	shownNotes,
 	valueOf,
+	rereadingNotes,
+	unseenRetries,
+	unstuck,
 	waitingNotes,
 	withTag,
 	writing
@@ -197,6 +200,8 @@ const Screen = Component.define({
 			),
 			pictureUnavailable: (key: string) => model.thumbnails[key] === 'failed',
 			reads: notFound ? Array.empty() : [model.account, model.notes],
+			// The notes being read again since Read again, which keep their place and their Read again, disabled.
+			rereading: rereadingNotes(model),
 			retryNote: p.part((el, event: string, id: NoteId) =>
 				el.on(event, Message.Run({action: Action.cases.Retry.make({id})}))
 			),
@@ -217,7 +222,7 @@ const Screen = Component.define({
 			signedIn: signedIn({account: AsyncResult.value(model.account), saved: model.savedSignOut}),
 			thumbnail: (key: string) => keptFile(model.thumbnails, key),
 			toggleLook: p.part((el, event: string) => el.on(event, Message.ToggleLook())),
-			// The notes whose rows wait on a write.
+			// The notes whose rows wait, dimmed, on a write.
 			waiting: waitingNotes(model),
 			// Each ended write, for its haptic.
 			writes: model.writes
@@ -282,6 +287,12 @@ const Screen = Component.define({
 			Subscription.make(
 				'activation',
 				Stream.map(activated, () => Message.Wake())
+			),
+			// A retried note the server answered but never showed being read gets 15 seconds for the read to show before it stops reading.
+			...Array.map(unseenRetries($.model), id =>
+				Subscription.make('unstick', id, found =>
+					Stream.fromEffect(Effect.as(Effect.sleep('15 seconds'), Message.Unstick({id: found})))
+				)
 			),
 			// A failed picture can recover while the notes stream stays connected.
 			Record.some($.model.thumbnails, result => result === 'failed') &&
@@ -383,6 +394,7 @@ const Screen = Component.define({
 		Settled: settled,
 		Thumbnail: ($, input) => $.evolve({thumbnails: fetchedPicture($.model, input)}),
 		ToggleLook: $ => $.evolve({lookOpen: !$.model.lookOpen}),
+		Unstick: ($, input) => $.evolve({waiting: unstuck($.model, input.id)}),
 		Wake: $ =>
 			$.evolve({thumbnails: retryPictures($.model)}).run(
 				Command.map(Settle.make({recheck: true}), refused => Message.Refused({refused}))

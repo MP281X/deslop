@@ -6,6 +6,7 @@ import {SqlSchema} from 'effect/sql'
 
 import {Image, ImageType, Note, NoteId, NotePicture, NotesError} from './contract.ts'
 import {coverName} from './cover.ts'
+import {HEADER_BYTES, pictureSize} from './sizes.ts'
 
 // Old documents own their note id's directory. New ones own a fresh directory per read.
 export type Folder = typeof Folder.Type
@@ -158,6 +159,17 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 				type: row.value.type
 			})
 		}),
+		// A picture's shape from its first bytes, none when it is missing or of a kind not read here.
+		size: (row: Stored, position: number) =>
+			Effect.scoped(
+				Effect.flatMap(fs.open(path.join(directories.pictures, row.folder, `${position}`)), file =>
+					file.readAlloc(HEADER_BYTES)
+				)
+			).pipe(
+				// A picture without a readable header is drawn at its own shape once it loads.
+				Effect.option,
+				Effect.map(read => Option.flatMap(Option.flatten(read), pictureSize))
+			),
 		stage: Effect.fnUntraced(function* (input: readonly Image[]) {
 			if (!Array.isReadonlyArrayNonEmpty(input)) return Option.none<Staged>()
 			const directory = yield* fs.makeTempDirectory({directory: directories.pictures, prefix: '.read-'})

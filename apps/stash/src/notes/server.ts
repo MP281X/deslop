@@ -2,6 +2,7 @@ import {NodeServices} from '@effect/platform-node'
 
 import type {Stream} from 'effect'
 import {
+	Array,
 	Context,
 	DateTime,
 	Effect,
@@ -9,9 +10,11 @@ import {
 	FileSystem,
 	Function,
 	Layer,
+	Number,
 	Option,
 	Path,
 	Predicate,
+	Result,
 	String,
 	Struct,
 	pipe
@@ -34,6 +37,7 @@ import type {NoteFiles} from './migrations.ts'
 import {pictureFiles} from './pictures.ts'
 import {Runs} from './runs.ts'
 import {captureKey, captureUrl, imageKey} from './shared.ts'
+import {sizeTitle} from './sizes.ts'
 import {stageUpload} from './upload.ts'
 import {asNotesError, noteWrites} from './writes.ts'
 
@@ -264,7 +268,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				return Note.make(Struct.pick(found.value, Struct.keys(Note.fields)))
 			}),
 			persist: writes.persist,
-			// A picture of a note read whole, by its place in the document.
 			picture: Effect.fn('Notes.picture')(
 				(id: NoteId, position: number, revision: Option.Option<string> = Option.none()) =>
 					publication(
@@ -313,6 +316,36 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				)
 			}, withReactivity),
 			revision: writes.revision,
+			// The note's Markdown with each saved picture's shape as its title, so a reader reserves its place before it loads.
+			sized: Effect.fn('Notes.sized')(function* (id: NoteId, markdown: string) {
+				return yield* Effect.reduce(
+					pipe(
+						Array.fromIterable(String.matchAll(markdown, /\]\(picture:(?<position>\d{1,4})\)/gu)),
+						Array.filterMap(found => Result.fromOption(Number.parse(found[1] ?? ''), Function.constVoid)),
+						Array.dedupe
+					),
+					() => markdown,
+					(text, position) =>
+						Effect.map(
+							// A picture whose row or header cannot be read is drawn at its own shape once it loads.
+							writes.pictures
+								.picture({noteId: id, position})
+								.pipe(
+									Effect.option,
+									Effect.map(Option.flatten),
+									Effect.flatMap(
+										Option.match({onNone: () => Effect.succeedNone, onSome: row => files.size(row, position)})
+									)
+								),
+							Option.match({
+								onNone: () => text,
+								onSome: found =>
+									String.replaceAll(text, `](picture:${position})`, `](picture:${position} "${sizeTitle(found)}")`)
+							})
+						)
+				)
+			}),
+			// A picture of a note read whole, by its place in the document.
 			tagEntries: writes.listTagEntries,
 			// Undoes a share by its id: the note it made goes; an id not seen yet is retired as removed, so its upload still on the way is refused; a share that repeated an earlier note leaves that note.
 			undo: Effect.fn('Notes.undo')(

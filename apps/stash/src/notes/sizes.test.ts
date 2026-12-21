@@ -1,0 +1,26 @@
+import {assert, it} from '@effect/vitest'
+
+import {Option} from 'effect'
+
+import {pictureSize, sizeOfTitle, sizeTitle} from './sizes.ts'
+
+const PNG = Uint8Array.from([
+	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 4, 0xb0, 0, 0, 2, 0x76
+])
+// A JPEG whose EXIF orientation 6 turns its stored 400×300 frame upright, so it is drawn 300 wide.
+const TURNED_JPEG = Uint8Array.from([
+	0xff, 0xd8, 0xff, 0xe1, 0, 34, 0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3,
+	0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0, 0xff, 0xc0, 0, 17, 8, 1, 0x2c, 1, 0x90, 3, 1, 0x22, 0
+])
+
+it('reads a picture’s drawn shape from its header, turned as its EXIF orientation says', () => {
+	assert.deepStrictEqual(pictureSize(PNG), Option.some({height: 630, width: 1200}))
+	assert.deepStrictEqual(pictureSize(TURNED_JPEG), Option.some({height: 400, width: 300}))
+	assert.deepStrictEqual(pictureSize(Uint8Array.from([1, 2, 3])), Option.none())
+})
+
+it('carries a shape through a Markdown title and refuses any other title', () => {
+	assert.deepStrictEqual(sizeOfTitle(sizeTitle({height: 630, width: 1200})), Option.some({height: 630, width: 1200}))
+	assert.deepStrictEqual(sizeOfTitle('A map'), Option.none())
+	assert.deepStrictEqual(sizeOfTitle('0x10'), Option.none())
+})

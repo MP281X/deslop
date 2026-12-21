@@ -20,10 +20,13 @@ import {
 	landedShares,
 	noteRow,
 	paneOf,
+	rereadingNotes,
 	settle,
 	shownNotes,
 	shownShares,
 	tagMatches,
+	unseenRetries,
+	unstuck,
 	valueOf,
 	Waiting,
 	waitingNotes,
@@ -148,12 +151,60 @@ it('wakes a retried note at once when its write fails, and says why', () => {
 	assert.deepStrictEqual(answered.writes, {count: 1, feedback: 'error'})
 })
 
-it('stops waiting when the note already changed before the write answered', () => {
+// What needs a look, by id and by the state word each row says.
+function lookIds(model: Model) {
+	return Array.map(homeOf(model, DateTime.makeUnsafe(0)).look.notes, Struct.get('id'))
+}
+
+function states(model: Model) {
+	return Array.map(homeOf(model, DateTime.makeUnsafe(0)).look.notes, Struct.get('state'))
+}
+
+it('keeps a retried note reading in its place under the verdict, undimmed, from the tap until its read lands', () => {
+	const retry = Action.cases.Retry.make({id: ID})
+	const failed = AsyncResult.success([NoteItem.make(note('failed'))])
+	const sent = asked(listing(failed), retry)
+	assert.deepStrictEqual(waitingNotes(sent), [])
+	assert.deepStrictEqual(rereadingNotes(sent), [ID])
+	// The write answers before the server shows the read: the row still reads Reading, in the same place.
+	const answered = settle(sent, retry, Option.none())
+	assert.deepStrictEqual(lookIds(answered), [ID])
+	assert.deepStrictEqual(states(answered), ['Reading'])
+	// The server reads it: still in place.
+	const read = landed(answered, AsyncResult.success([NoteItem.make(note('organizing'))]))
+	assert.deepStrictEqual(lookIds(read), [ID])
+	assert.deepStrictEqual(states(read), ['Reading'])
+	// It fails again, even exactly as before: the row says so where it stood.
+	const again = landed(read, failed)
+	assert.deepStrictEqual(rereadingNotes(again), [])
+	assert.deepStrictEqual(lookIds(again), [ID])
+	assert.deepStrictEqual(states(again), ['Failed'])
+	// A success takes it out of what needs a look.
+	assert.deepStrictEqual(lookIds(landed(read, AsyncResult.success([NoteItem.make(note('ready'))]))), [])
+})
+
+it('ends a retry whose read already landed when the write answers, and one never seen reading once it is unstuck', () => {
 	const retry = Action.cases.Retry.make({id: ID})
 	const sent = asked(listing(AsyncResult.success([note('failed')])), retry)
-	const updating = landed(sent, AsyncResult.success([note('organizing')]))
-	assert.deepStrictEqual(waitingNotes(updating), [ID])
-	assert.deepStrictEqual(waitingNotes(settle(updating, retry, Option.none())), [])
+	const done = landed(landed(sent, AsyncResult.success([note('organizing')])), AsyncResult.success([note('ready')]))
+	assert.deepStrictEqual(rereadingNotes(settle(done, retry, Option.none())), [])
+	const quiet = settle(sent, retry, Option.none())
+	assert.deepStrictEqual(unseenRetries(quiet), [ID])
+	assert.deepStrictEqual(unstuck(quiet, ID), [])
+	// A read the server shows is never cut short.
+	const shown = landed(quiet, AsyncResult.success([note('organizing')]))
+	assert.deepStrictEqual(unseenRetries(shown), [])
+	assert.strictEqual(unstuck(shown, ID).length, 1)
+})
+
+it('lets a delete take over a note being read again', () => {
+	const removing = asked(
+		asked(listing(AsyncResult.success([note('failed')])), Action.cases.Retry.make({id: ID})),
+		Action.cases.Remove.make({id: ID})
+	)
+	assert.deepStrictEqual(rereadingNotes(removing), [])
+	assert.deepStrictEqual(waitingNotes(removing), [ID])
+	assert.isTrue(Option.isNone(begin(removing, Action.cases.Retry.make({id: ID}))))
 })
 
 it('sends no second write on a note that is still waiting', () => {
@@ -487,7 +538,12 @@ it('leads the home with its verdict over failed reads and refused shares, the re
 	])
 	// Read again keeps the note under the verdict, saying Reading, until the read lands.
 	const retried = homeOf(
-		{...model, waiting: [Waiting.make({before: Option.none(), id: ID, removal: false, settled: false})]},
+		{
+			...model,
+			waiting: [
+				Waiting.make({before: Option.none(), id: ID, removal: false, retry: false, seen: false, settled: false})
+			]
+		},
 		now
 	)
 	assert.deepStrictEqual(Array.map(retried.look.notes, Struct.get('line')), ['Reading · example.com'])
