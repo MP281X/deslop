@@ -93,9 +93,6 @@ export function savedMatches(notes: readonly NoteItem[], query: string) {
 	})
 }
 
-// What the iPhone's search field says while empty: it finds notes by any word, `#tag` or `from:site`.
-export const SEARCH_PROMPT = 'Search notes'
-
 // What the bar's search finds, as the web's field names it.
 export const SEARCH_LABEL = 'Search notes, #tag or from:site'
 

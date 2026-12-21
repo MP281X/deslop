@@ -10,7 +10,7 @@ import {Freshness, headLine, verdictOf} from '@deslop/components/verdict'
 import {isDropped} from '@deslop/runtime/client/live-stream'
 import {isSavedRead, readFreshness} from '@deslop/runtime/client/snapshot'
 
-import {Action, StashRoute, articleOf, navigation, parentOf, queryParam} from '#reads'
+import {Action, StashRoute, articleOf, navigation, parentOf, queryParam, tagOf} from '#reads'
 
 import {
 	Message,
@@ -19,7 +19,6 @@ import {
 	shareRow,
 	shownNotes,
 	shownShares,
-	tagFilter,
 	tagMatches,
 	tagRail,
 	valueOf,
@@ -28,7 +27,7 @@ import {
 import type {Model} from '#home/screen.ts'
 import {savedMatches} from '#home/shared.ts'
 import {NoteId} from '#notes/contract.ts'
-import type {NoteItem} from '#notes/contract.ts'
+import type {NoteItem, TagName} from '#notes/contract.ts'
 import {ALREADY_SAVED, READING, libraryRow, lineOf, needsLook} from '#notes/screen.ts'
 
 // The id a note's row is selected by on the iPhone, so a share's row never opens a note.
@@ -45,16 +44,16 @@ export function selected(id: string): Option.Option<Message> {
 }
 
 // The notes a lone `#tag` narrows to, kept on the device, in their order.
-function taggedNotes(notes: readonly NoteItem[], tag: string) {
+function taggedNotes(notes: readonly NoteItem[], tag: TagName) {
 	return Array.filter(notes, note => Array.some(note.tags, found => found === tag))
 }
 
-// What a finished search found, none while nothing is searched or the search still runs, so the detail keeps its note until the matches land. A lone `#tag` narrows the notes in place.
+// What a finished search found, none while nothing is searched or the search still runs, so the detail keeps its note until the matches land. With no search, the rail's tag narrows the notes in place.
 function searchFound(model: Model) {
 	const query = String.trim(model.search.text)
-	if (String.isEmpty(query)) return Option.none<readonly NoteItem[]>()
-	const tagged = Option.map(tagFilter(query), tag => taggedNotes(shownNotes(model), tag))
-	if (Option.isSome(tagged)) return tagged
+	if (String.isEmpty(query)) {
+		return Option.map(tagOf(model.route), tag => taggedNotes(shownNotes(model), tag))
+	}
 	if (isSavedRead(model.notes)) return Option.some(savedMatches(shownNotes(model), query))
 	return AsyncResult.value(withoutRemoved(model.search.result, model.waiting))
 }
@@ -96,11 +95,11 @@ export function rowOf(model: Model, note: NoteItem, now: DateTime.Utc) {
 	return row
 }
 
-// The home, the same on every surface: the tag rail over its notes, its verdict over what needs a look only while something does, and its notes newest first with the shares still on their way on top. A lone `#tag` from the rail narrows the notes in place; a search of words keeps the verdict and lists what it found below it: the tags it names as filters, then its notes.
+// The home, the same on every surface: the tag rail over its notes, its verdict over what needs a look only while something does, and its notes newest first with the shares still on their way on top. The rail's tag narrows the notes in place; a search keeps the verdict and lists what it found below it: the tags it names as filters, then its notes.
 export function homeOf(model: Model, now: DateTime.Utc) {
 	const all = shownNotes(model)
 	const query = String.trim(model.search.text)
-	const rail = tagRail(all, query)
+	const rail = tagRail(all, {query, tag: tagOf(model.route)})
 	const notes = Option.match(rail.chosen, {onNone: () => all, onSome: tag => taggedNotes(all, tag)})
 	const shares = Array.map(shownShares(model), shareRow)
 	// A note needs a look by what Stash last stored, so one being read again keeps its place under the verdict, saying Reading, until the read lands.
@@ -132,14 +131,13 @@ export function homeOf(model: Model, now: DateTime.Utc) {
 		// Every note Stash holds, whatever the rail narrows the list to.
 		notes: all,
 		rail,
-		results:
-			String.isEmpty(query) || Option.isSome(rail.chosen)
-				? Option.none()
-				: Option.some({
-						read: paneOf(matches),
-						rows: Array.map(valueOf(matches), note => rowOf(model, note, now)),
-						tags: tagMatches(all, query)
-					}),
+		results: String.isEmpty(query)
+			? Option.none()
+			: Option.some({
+					read: paneOf(matches),
+					rows: Array.map(valueOf(matches), note => rowOf(model, note, now)),
+					tags: tagMatches(all, query)
+				}),
 		// The rest, newest first, the shares still on their way on top.
 		rows: kept,
 		sending,
@@ -179,8 +177,8 @@ export function reading(model: Model, now: DateTime.Utc) {
 				note: row,
 				saved: `${row.day} · ${inZone(note.createdAt, 'minute')}`,
 				summaryOnly: note.status === 'ready' && offline && Option.isNone(body) && !AsyncResult.isInitial(model.article),
-				// Its tags, each filtering the notes by it, once the text above them has answered, so they never slide down under it; a saved copy at launch waits for it too.
-				tags: note.status !== 'ready' || Option.isSome(body) || !AsyncResult.isInitial(model.article) ? note.tags : []
+				// Its tags in its head from the first frame, each narrowing the notes to it, so the text that lands under them never moves.
+				tags: note.tags
 			}
 		}),
 		articleMissing: missing,
@@ -197,7 +195,10 @@ export function showing(model: Model, next: Model) {
 
 export function openArticle($: Component.Step<Model, Message, never>, id: NoteId) {
 	if (Option.contains(articleOf($.model.route), id)) return $.model
-	const route = StashRoute.Article({params: {id}, search: {q: queryParam($.model.search.text)}})
+	const route = StashRoute.Article({
+		params: {id},
+		search: {q: queryParam($.model.search.text), tag: tagOf($.model.route)}
+	})
 	return $.run(navigation.issue('select', $.model.route, route))
 }
 

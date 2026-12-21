@@ -56,8 +56,7 @@ export const NOTE_WORDS = {
 	delete: (title: string) => confirmTitle(DELETE.label, title),
 	readAgain: (title: string) => `Read ${title} again`
 } as const
-// The one word for what Stash keeps, on every surface, one and many, and what heads a note's tags.
-export const NOTE = 'Note'
+// The one word for what Stash keeps, on every surface, and what heads its tags.
 export const NOTES = 'Notes'
 export const TAGS = 'Tags'
 // The open note's menu at its bar's end, where Delete waits, and the rail's choice of every note.

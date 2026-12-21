@@ -194,7 +194,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					.value(screen.searchText),
 				sections: navSections(SECTIONS, {
 					current: NOTES_SECTION.id,
-					href: () => StashRoute.print(StashRoute.Home({search: {q: Option.none()}})),
+					href: () => StashRoute.print(StashRoute.Home({search: {q: Option.none(), tag: Option.none()}})),
 					line: () => ({figure: Option.some(countFormat.format(screen.home.notes.length)), summary: Option.none()}),
 					press: () => screen.openHome
 				})

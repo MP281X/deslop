@@ -451,7 +451,7 @@ it('searches offline by where a note comes from', () => {
 	assert.deepStrictEqual(savedMatches([tiktok, site], 'from:example'), [site])
 })
 
-it('leads the home with its verdict over failed reads and refused shares, the rest newest first, and its line counting notes and reads', () => {
+it('leads the home with its verdict over failed reads and refused shares, the rest newest first, and its line counting only reads while live', () => {
 	const now = DateTime.makeUnsafe(60_000)
 	const second = NoteId.make('00000000-0000-4000-8000-000000000002')
 	const third = NoteId.make('00000000-0000-4000-8000-000000000003')
@@ -476,13 +476,14 @@ it('leads the home with its verdict over failed reads and refused shares, the re
 	assert.deepStrictEqual(Array.map(home.look.notes, Struct.get('id')), [ID])
 	assert.deepStrictEqual(Array.map(home.look.shares, Struct.get('title')), ['Big file'])
 	assert.deepStrictEqual(Array.map(home.sending, Struct.get('title')), ['On its way'])
-	assert.deepStrictEqual(Array.map(home.rows, Struct.get('line')), ['Reading · example.com', 'example.com · #travel'])
-	assert.strictEqual(home.headLine, 'Live · 3 notes · 1 reading')
+	assert.deepStrictEqual(Array.map(home.rows, Struct.get('line')), ['Reading · example.com', 'example.com'])
+	assert.strictEqual(home.headLine, '1 reading')
+	assert.strictEqual(homeOf(listing(AsyncResult.success([ready])), now).headLine, '')
 	assert.isTrue(homeOf(listing(AsyncResult.success([ready])), now).verdict.ok)
 	// A link dropped again says so on its row, where it stands, until the next drop.
 	assert.deepStrictEqual(Array.map(homeOf({...model, duplicate: Option.some(third)}, now).rows, Struct.get('line')), [
 		'Reading · example.com',
-		'Already saved · example.com · #travel'
+		'Already saved · example.com'
 	])
 	// Read again keeps the note under the verdict, saying Reading, until the read lands.
 	const retried = homeOf(
@@ -490,4 +491,29 @@ it('leads the home with its verdict over failed reads and refused shares, the re
 		now
 	)
 	assert.deepStrictEqual(Array.map(retried.look.notes, Struct.get('line')), ['Reading · example.com'])
+})
+
+it('narrows the home to the tag its rail chose, on the device, the most used tags first', () => {
+	const now = DateTime.makeUnsafe(60_000)
+	const DESIGN = TagName.make('design')
+	const trip = {...note('ready'), tags: [TRAVEL]}
+	const both = {...note('ready'), id: NoteId.make('00000000-0000-4000-8000-000000000002'), tags: [DESIGN, TRAVEL]}
+	const model = listing(AsyncResult.success([trip, both]))
+	const all = homeOf(model, now)
+	assert.deepStrictEqual(Array.map(all.rail.tags, Struct.get('tag')), [TRAVEL, DESIGN])
+	assert.isTrue(Option.isNone(all.rail.chosen))
+	const chosen = {...model, route: StashRoute.Home({search: {q: Option.none(), tag: Option.some(DESIGN)}})}
+	const tagged = homeOf(chosen, now)
+	assert.deepStrictEqual(tagged.rail.chosen, Option.some(DESIGN))
+	assert.deepStrictEqual(Array.map(tagged.rows, Struct.get('id')), [both.id])
+	// The tag lists in place, with no search to wait for or open; the open note is the first it keeps.
+	assert.isTrue(Option.isNone(tagged.results))
+	assert.deepStrictEqual(shownArticle(chosen), Option.some(both.id))
+	// A search looks through every note: it hides the rail and sets the tag aside.
+	const lookedUp = homeOf({...chosen, search: {...chosen.search, text: 'post'}}, now)
+	assert.deepStrictEqual(lookedUp.rail.tags, [])
+	assert.isTrue(Option.isNone(lookedUp.rail.chosen))
+	// A note saved within the day carries the new mark.
+	assert.isTrue(libraryRow(NoteItem.make(trip), now).fresh)
+	assert.isFalse(libraryRow(NoteItem.make(trip), DateTime.makeUnsafe(2 * 86_400_000)).fresh)
 })

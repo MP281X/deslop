@@ -27,7 +27,8 @@ import {
 	navigation,
 	parentOf,
 	queryOf,
-	queryParam
+	queryParam,
+	tagOf
 } from './reads.ts'
 
 import {
@@ -46,7 +47,6 @@ import {
 	retryPictures,
 	landedShares,
 	shownNotes,
-	tagFilter,
 	valueOf,
 	waitingNotes,
 	withTag,
@@ -115,9 +115,29 @@ function searchFor($: Step, text: string) {
 	if (!isDetail($.model.route) || String.isEmpty(String.trim(text))) {
 		return keepQuery($.set(showing($.model, searched)), $.model.route, text)
 	}
-	const home = StashRoute.Home({search: {q: queryParam(text)}})
+	const home = StashRoute.Home({search: {q: queryParam(text), tag: tagOf($.model.route)}})
 	return $.set(showing($.model, {...searched, retyped: true, route: home})).run(
 		navigation.issue('back', $.model.route, home)
+	)
+}
+
+// The rail's choice narrows the home's notes to a tag, or shows them all, replacing the address's `tag` so choosing never fills Back. Chosen beside an open note, the note gives way to the list, as a search typed there does, and stays shown while it carries the tag.
+function chooseTag($: Step, tag: Option.Option<TagName>) {
+	if (StashRoute.isAnyOf(['NotFound'])($.model.route)) return $.model
+	if (isDetail($.model.route)) {
+		return $.run(
+			navigation.issue('back', $.model.route, StashRoute.Home({search: {q: queryParam($.model.search.text), tag}}))
+		)
+	}
+	return $.run(
+		Command.asNoop(
+			Router.patchSearch(
+				StashRoute,
+				$.model.route,
+				{tag: Option.getOrUndefined(Option.map(tag, Option.some))},
+				{history: 'replace', scroll: false}
+			)
+		)
 	)
 }
 
@@ -253,8 +273,6 @@ const Screen = Component.define({
 			),
 			admitted &&
 				String.isNonEmpty(query) &&
-				// A lone `#tag` narrows the notes on the device.
-				Option.isNone(tagFilter(query)) &&
 				Subscription.make('search', $.model.search.revision, revision =>
 					observeSearch(
 						StashReads.useSync(reads => reads.search(query)),
@@ -306,10 +324,15 @@ const Screen = Component.define({
 				onSome: droppedItem => start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: droppedItem}))
 			}),
 		Dropped: ($, input) => $.run(Command.map(ReadDrop.make({offer: input.offer}), Message.DropRead)),
-		Filter: ($, input) =>
-			searchFor($, Option.match(input.tag, {onNone: Function.constant(''), onSome: tag => `#${tag}`})),
+		Filter: ($, input) => chooseTag($, input.tag),
 		Home: $ =>
-			$.run(navigation.issue('select', $.model.route, StashRoute.Home({search: {q: queryParam($.model.search.text)}}))),
+			$.run(
+				navigation.issue(
+					'select',
+					$.model.route,
+					StashRoute.Home({search: {q: queryParam($.model.search.text), tag: tagOf($.model.route)}})
+				)
+			),
 		LoadPicture: loadPicture,
 		Notes: ($, input) => {
 			const next = $.set(showing($.model, landed($.model, input.result)))

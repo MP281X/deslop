@@ -48,7 +48,10 @@ function canRetry(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
 // The note's own page beside the list, opened in place by a plain click.
 export function opens(screen: StashScreen, note: Pick<ReturnType<typeof libraryRow>, 'id'>) {
 	return {
-		href: StashRoute.Article.href({params: {id: note.id}, search: {q: queryParam(screen.searchText)}}),
+		href: StashRoute.Article.href({
+			params: {id: note.id},
+			search: {q: queryParam(screen.searchText), tag: screen.home.rail.chosen}
+		}),
 		open: link => screen.openArticle(link, ROW_OPEN, note.id)
 	} satisfies Target<never>
 }

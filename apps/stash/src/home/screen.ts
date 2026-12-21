@@ -531,19 +531,16 @@ export function tagMatches(notes: readonly NoteItem[], query: string) {
 	})
 }
 
-// A search that is only one `#tag`, as the tag rail sets it: the notes narrow by it in place, with no round trip, offline as well.
-export function tagFilter(text: string) {
-	const words = Query.parse(text)
-	return Array.isReadonlyArrayEmpty(words.terms) && Array.isReadonlyArrayEmpty(words.sources) && words.tags.length === 1
-		? Array.head(words.tags)
-		: Option.none<string>()
-}
+// A tag of the rail and how many notes carry it.
+export type TagCount = {readonly count: number; readonly tag: TagName}
 
-type TagCount = {readonly count: number; readonly tag: TagName}
-
-// The tags over the list, the most used first, then by name: each a tap from narrowing the notes to it, the one chosen marked. None while a search of words runs, or with fewer than two tags to choose between.
-export function tagRail(notes: readonly NoteItem[], text: string) {
-	const chosen = tagFilter(text)
+// The tags over the list, the most used first, then by name: each a tap from narrowing the notes to it, the one chosen marked. None while a search runs, which looks through every note, or with fewer than two tags to choose between.
+export function tagRail(
+	notes: readonly NoteItem[],
+	options: {readonly query: string; readonly tag: Option.Option<TagName>}
+) {
+	const searching = String.isNonEmpty(String.trim(options.query))
+	const chosen = Option.filter(options.tag, () => !searching)
 	const tags = pipe(
 		notes,
 		Array.flatMap(Struct.get('tags')),
@@ -557,12 +554,7 @@ export function tagRail(notes: readonly NoteItem[], text: string) {
 			)
 		)
 	)
-
-	return {
-		chosen,
-		tags:
-			(String.isEmpty(String.trim(text)) || Option.isSome(chosen)) && tags.length > 1 ? tags : Array.empty<TagCount>()
-	}
+	return {chosen, tags: !searching && tags.length > 1 ? tags : Array.empty<TagCount>()}
 }
 
 // The search once a tag becomes its filter: the word being typed gives way to `#tag`, a `#` word only to a tag that completes it, so `#eng` becomes `#engineering` while `#cooking` keeps its place beside `#design`; the rest of the search stays, and the tag is never named twice.
