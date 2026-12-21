@@ -47,7 +47,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
   @State private var settleTask: Task<Void, Never>?
   // Tracks whether the active slot was single (0), right (+1) or left (-1) of a spread so zoom pan stays on the same page across folds.
   @State private var lastSide = 0
-  // The transient chrome shows briefly as the chapter opens and on a middle tap, then disappears completely.
+  // The transient chrome shows briefly as the chapter opens and on a tap, then disappears completely.
   @State private var chrome = false
   @State private var hiding: Task<Void, Never>?
   @State private var scrubbing = false
@@ -99,7 +99,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     // slot geometry must not keep the placeholder from an earlier render.
     let pages = leaves()
     let side = activeSide(in: pages)
-    // The chrome keeps to the safe area while the pages own the whole screen, so a page sits centred between the top edge and the home indicator rather than flush to the top.
+    // The chrome keeps to all safe areas (including camera-side horizontal insets in landscape) while the pages own the whole display edge-to-edge on pure #000.
     Color.clear.overlay {
       GeometryReader { frame in
         let size = frame.size
@@ -160,15 +160,10 @@ struct ChapterPagerView: ExpoSwiftUI.View {
             }
             lastSide = newSide
           }
-          // A tap on either outer third turns the page within a thumb's reach: pages read right to left, so the left goes forward. The middle third toggles transient chrome.
-          .onTapGesture(coordinateSpace: .local) { location in
-            let width = frame.size.width
-            guard width > 0, scale == 1, pinch == nil else { return }
-            if location.x <= width / 3 {
-              turn(proxy, by: 1)
-            } else if location.x >= width * 2 / 3 {
-              turn(proxy, by: -1)
-            } else if chrome {
+          // Tapping anywhere on the page only toggles transient chrome; pages turn by swipe or scrubber.
+          .onTapGesture {
+            guard pinch == nil else { return }
+            if chrome {
               hideChrome()
             } else {
               showChrome()
@@ -243,8 +238,9 @@ struct ChapterPagerView: ExpoSwiftUI.View {
           }
         }
       }
-      .ignoresSafeArea(.container, edges: .vertical)
+      .ignoresSafeArea(.container, edges: .all)
     }
+    .background(Color.black.ignoresSafeArea())
     .overlay(alignment: .top) {
       if chrome {
         bar.safeAreaPadding(.top).transition(.opacity)
@@ -255,8 +251,6 @@ struct ChapterPagerView: ExpoSwiftUI.View {
         scrubberBar.safeAreaPadding(.bottom).transition(.opacity)
       }
     }
-    // Fill the entire horizontal display width for both artwork and transient overlays, ignoring the hidden Duo right-edge rail safe area.
-    .ignoresSafeArea(.container, edges: .horizontal)
     .environment(\.colorScheme, .dark)
     .accessibilityAction(named: "Show chapter and page") { showChrome() }
     // Each chapter shows the bar briefly as it opens, also when reading flows on into the next one; a fold or a return to the app keeps the chapter, so the bar stays as it was.
@@ -413,25 +407,6 @@ struct ChapterPagerView: ExpoSwiftUI.View {
       height: pan.height + (pan.height + size.height * (0.5 - anchor.y)) * (scale / zoom - 1) + drag.height
     )
     return clampPan(proposed, in: size, scale: scale)
-  }
-
-  // A tapped turn settles as a swipe does: it reports the page it lands on, unless that is the next chapter's edge or the strip's end.
-  private func turn(_ proxy: ScrollViewProxy, by step: Int) {
-    guard gesture == nil, let origin = resolved(target), let index = props.keys.firstIndex(of: origin) else { return }
-    let next = index + step
-    guard props.keys.indices.contains(next), let page = Int(props.keys[next]) else { return }
-    let slot = props.keys[next]
-    zoom = 1
-    pan = .zero
-    pending.append(slot)
-    withAnimation(reduceMotion ? nil : .default) {
-      position = slot
-      proxy.scrollTo(slot, anchor: .center)
-    }
-    props.onSettled([
-      "from": origin, "page": page,
-      "renderer": props.renderer, "placed": props.placed
-    ])
   }
 
   private func place(_ proxy: ScrollViewProxy, force: Bool) {

@@ -113,20 +113,11 @@ const PageShape = Mount.makeStream('Opm/PageShape', {args: {src: Schema.String}}
 	)
 )
 
-// Which third of the page a tap or click landed in, none on a control, on the bar or scrubber, or while the page is zoomed: the outer thirds turn the page, the middle one shows the chapter, its page and Back.
-function thirdOf(node: HTMLElement, event: MouseEvent) {
-	if ((window.visualViewport?.scale ?? 1) > 1) return undefined
-	if (
-		event.target instanceof Element &&
-		Predicate.isNotNull(event.target.closest('a, button, input, header, footer'))
-	) {
-		return undefined
-	}
-	const frame = node.getBoundingClientRect()
-	if (frame.width <= 0) return undefined
-	const at = (event.clientX - frame.left) / frame.width
-	if (at <= 1 / 3) return 'left' as const
-	return at >= 2 / 3 ? ('right' as const) : ('middle' as const)
+// Whether a tap or click landed on the page itself rather than on a control, the bar or the scrubber.
+function onPage(event: MouseEvent) {
+	return !(
+		event.target instanceof Element && Predicate.isNotNull(event.target.closest('a, button, input, header, footer'))
+	)
 }
 
 // The chapter, its page and Back over the pages: shown for two seconds, or hidden at once by a tap while they show.
@@ -150,16 +141,13 @@ function overChrome(node: HTMLElement, event: PointerEvent) {
 	})
 }
 
-// On the reader: the chapter, its page and Back show over the pages for two seconds as each chapter opens, also when reading flows on into the next, and on a tap in the middle of the page, a newer reveal restarting the two seconds; they also stay while a mouse rests on their line (`data-pointed`).
+// On the reader: the chapter, its page and Back show over the pages for two seconds as each chapter opens, also when reading flows on into the next, and on a tap anywhere on the page, a newer reveal restarting the two seconds; they also stay while a mouse rests on their line (`data-pointed`).
 const ReaderChrome = Mount.makeStream(
 	'Opm/ReaderChrome',
 	{args: {chapter: Schema.String}},
 	(node: unknown, _args, chapters) => {
 		if (!(node instanceof HTMLElement)) return Stream.empty
-		const taps = Stream.filter(
-			Stream.fromEventListener<MouseEvent>(node, 'click'),
-			event => thirdOf(node, event) === 'middle'
-		)
+		const taps = Stream.filter(Stream.fromEventListener<MouseEvent>(node, 'click'), onPage)
 		const pointed = pipe(
 			Stream.fromEventListener<PointerEvent>(node, 'pointermove', {passive: true}),
 			Stream.map(event => overChrome(node, event)),
@@ -179,13 +167,13 @@ const ReaderChrome = Mount.makeStream(
 	}
 )
 
-// Only keys and taps request smooth scrolling. Catching up with a settled swipe never moves the strip.
+// Only keys request smooth scrolling. Catching up with a settled swipe never moves the strip.
 function navigation(node: HTMLElement, slot: Element, options: {readonly place: boolean}) {
 	// The keys reach the whole reader: its page and the scrubber at its foot.
 	const parent = node.closest<HTMLElement>('[data-reader]')
 	if (Predicate.isNull(parent)) return Stream.empty
 	// Pages read right to left, so a step of 1, to the left, is the next slot and -1, to the right, the one before.
-	// Scroll animation can outlast several key presses or taps. Advance the last requested
+	// Scroll animation can outlast several key presses. Advance the last requested
 	// slot until the strip settles or the reader interrupts it with a drag.
 	const requested = MutableRef.make(slot)
 	function reset(event: Event) {
@@ -226,15 +214,8 @@ function navigation(node: HTMLElement, slot: Element, options: {readonly place: 
 		event.preventDefault()
 		turn(event.key === 'ArrowLeft' ? 1 : -1)
 	}
-	// A tap or click on the page's outer thirds turns it, within a thumb's reach on a folded phone; the middle third is the chrome's, and any control keeps its own.
-	function click(event: MouseEvent) {
-		const third = thirdOf(node, event)
-		if (third === 'left') turn(1)
-		if (third === 'right') turn(-1)
-	}
 	return watch<never>(() => {
 		parent.addEventListener('keydown', keydown)
-		node.addEventListener('click', click)
 		node.addEventListener('pointercancel', reset)
 		node.addEventListener('scrollend', reset)
 		const frame = requestAnimationFrame(() => {
@@ -245,7 +226,6 @@ function navigation(node: HTMLElement, slot: Element, options: {readonly place: 
 		return () => {
 			cancelAnimationFrame(frame)
 			parent.removeEventListener('keydown', keydown)
-			node.removeEventListener('click', click)
 			node.removeEventListener('pointercancel', reset)
 			node.removeEventListener('scrollend', reset)
 		}
@@ -310,7 +290,7 @@ const ReaderFocus = Mount.make('Opm/ReaderFocus', {}, (node: unknown) =>
 	})
 )
 
-// The chapter's pages in a strip, one page or the two of a spread to a slot, turned by swipe, by a tap on either side and by the arrow keys.
+// The chapter's pages in a strip, one page or the two of a spread to a slot, turned by swipe, scrubber and keyboard.
 function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	return screen
 		.watch(ReaderPage(h, reader.title), Mount.map(WatchLayout({}), readerSized))
@@ -387,7 +367,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 		)
 }
 
-// The reader fills the screen with the chapter's pages; Back, the chapter and where you are in it show over the pages for a moment as it opens, on a tap in the middle of the page and on hover, and stay while no pages show.
+// The reader fills the screen with the chapter's pages; Back, the chapter and where you are in it show over the pages for a moment as it opens, on a tap anywhere on the page and on hover, and stay while no pages show.
 export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	const line =
 		screen.saveProblem ?? pipe([screen.notice ?? '', screen.place], Array.filter(String.isNonEmpty), Array.join(' · '))

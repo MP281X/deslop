@@ -1,4 +1,6 @@
-import {Array, Number, Option, Schema, String} from 'effect'
+import {Array, Function, Number, Option, Schema, String} from 'effect'
+
+import {Component, UiSchema} from 'effect/ui'
 
 import {failureAlert} from '@deslop/components/components'
 import {overlay} from '@deslop/components/native'
@@ -8,7 +10,7 @@ import {glassAction} from '@deslop/components/native/hero'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {anchoredPage, jumpBar} from '@deslop/components/native/page'
 import type {Leaf} from '@deslop/components/native/pane'
-import {MONO_LINE, turningChevron} from '@deslop/components/native/pane'
+import {MONO_LINE, chipFlow, turningChevron} from '@deslop/components/native/pane'
 import {sectionsOf, splitPane} from '@deslop/components/native/split'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
@@ -127,8 +129,37 @@ function titleLine(name: string, period: string) {
 		)
 }
 
-// Room under a page's last part for the jump bar floating over it.
-const FOOT = system.Spacer<never>().prop('modifiers', [Modifier.cases.frame.make({height: Option.some(88)})])
+// Breathing room above the floating jump bar once its actual height is measured.
+const JUMP_BAR_GAP = 12
+
+export type JumpBarMessage = typeof JumpBarMessage.Type
+export const JumpBarMessage = UiSchema.TaggedEnum({Measured: {height: Schema.Finite}})
+
+// Measures the floating jump bar's rendered height so the last section clears it cleanly without a hardcoded guess or remounting the scroll view.
+const JumpBarClearance = Component.define({
+	message: JumpBarMessage,
+	model: Schema.Finite,
+	name: 'PortfolioJumpBarClearance',
+	restore: false
+}).make({
+	init: Function.constant(0),
+	parts: (p, height) => ({
+		clearance: height > 0 ? height + JUMP_BAR_GAP : 0,
+		measure: p.part((el, event: string) =>
+			el.on(event, (payload: unknown) =>
+				Option.getOrUndefined(
+					Option.map(
+						Schema.decodeUnknownOption(Schema.Struct({onGeometryChange: Schema.Struct({height: Schema.Finite})}))(
+							payload
+						),
+						found => JumpBarMessage.Measured({height: Math.ceil(found.onGeometryChange.height)})
+					)
+				)
+			)
+		)
+	}),
+	update: {Measured: ($, event) => (event.height > 0 && event.height !== $.model ? $.set(event.height) : $.model)}
+})
 
 // Who is looking now, the first thing on the page and always there, so nothing under it moves when someone comes or goes: the count over their names, a tap opening each name and where they are, a second closing them. Signed out, a tap signs the owner in; unreachable, it reads again.
 function lookingRow(screen: PortfolioScreen) {
@@ -235,30 +266,21 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 										SECONDARY
 									])
 								),
-							system
-								.Stack<never>()
-								.prop('spacing', 8)
-								// Three capsules share the width: past the largest standard text size their labels scale down rather than push the page sideways.
-								.prop('modifiers', [
-									Modifier.cases.padding.make({top: Option.some(2)}),
-									Modifier.cases.dynamicTypeSize.make({max: 'xxxLarge'}),
-									Modifier.cases.minimumScaleFactor.make({factor: 0.7}),
-									Modifier.cases.lineLimit.make({limit: 1})
-								])
-								.children(
-									Array.map(ProfileScreen.reach, contact =>
-										glassAction<never>(
-											system,
-											{
-												key: `reach:${contact.label}`,
-												label: contact.label,
-												symbol: sfSymbol(contact.symbol),
-												tint: palette.ink
-											},
-											el => screen.open(el, 'buttonPress', contact.label, contact.href)
-										)
+							// Flow layout keeps all three capsules on one row where width allows and wraps cleanly on narrow widths without squishing.
+							chipFlow<never>(
+								Array.map(ProfileScreen.reach, contact =>
+									glassAction<never>(
+										system,
+										{
+											key: `reach:${contact.label}`,
+											label: contact.label,
+											symbol: sfSymbol(contact.symbol),
+											tint: palette.ink
+										},
+										el => screen.open(el, 'buttonPress', contact.label, contact.href)
 									)
 								)
+							).prop('modifiers', [Modifier.cases.padding.make({top: Option.some(2)})])
 						)
 				]
 			},
@@ -381,31 +403,54 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 								system.Spacer<never>(),
 								text(language.level, [SUBHEADLINE, SECONDARY])
 							)
-					),
-					FOOT
+					)
 				]
 			}
 		]
 		const page = {
 			content: () =>
 				// The jump bar floats over the page rather than in a bar of its own: a bar's safe area rebuilds the page's scroll view when a fold is reversed mid-gesture, losing its line.
-				system
-					.Overlay<never>()
-					.prop('alignment', 'bottom')
-					.children(
-						anchoredPage<never>(h, system, {
-							// The same page in both poses: a fold keeps it and its line.
-							key: 'cv',
-							moved: screen.moved,
-							parts,
-							place: `${screen.place.part}:${screen.place.line}`
-						}),
-						jumpBar<never, Part>(system, {
-							choose: screen.jump,
-							parts: Array.map(JUMPS, part => ({id: part, label: SECTION_TITLES[part]})),
-							selected: MARKED[screen.place.part]
-						})
-					),
+				JumpBarClearance(h, {
+					key: 'jump-clearance',
+					view: footer =>
+						system
+							.Overlay<never>()
+							.prop('alignment', 'bottom')
+							.children(
+								anchoredPage<never>(h, system, {
+									// The same page in both poses: a fold keeps it and its line.
+									key: 'cv',
+									moved: screen.moved,
+									parts: Array.map(parts, part =>
+										part.id === 'education'
+											? {
+													...part,
+													lines: [
+														...part.lines,
+														system
+															.Spacer<never>()
+															.prop('modifiers', [Modifier.cases.frame.make({height: Option.some(footer.clearance)})])
+													]
+												}
+											: part
+									),
+									place: `${screen.place.part}:${screen.place.line}`
+								}),
+								footer.measure(
+									system
+										.Stack<never>()
+										.prop('modifiers', [Modifier.cases.onGeometryChange.make({})])
+										.children(
+											jumpBar<never, Part>(system, {
+												choose: screen.jump,
+												parts: Array.map(JUMPS, part => ({id: part, label: SECTION_TITLES[part]})),
+												selected: MARKED[screen.place.part]
+											})
+										),
+									'globalEvent'
+								)
+							)
+				}),
 			read: READY,
 			subtitle: screen.looking.line,
 			// Who is looking lands after the page shows, so its line is held from the first frame.
