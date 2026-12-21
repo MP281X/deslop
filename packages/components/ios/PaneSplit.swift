@@ -304,37 +304,55 @@ struct RowAnchor: ViewModifier, Record {
 }
 
 // Each stop draws to its own edges, so a wrapping label lengthens the line between stops.
+// The dot sits on the row's first line of text, beside the time and the place it marks, however many lines follow; the line runs from dot to dot.
 // The route is drawn in the label inks: colour on a timeline belongs to state, which its rows carry.
 struct TimelineMark: ViewModifier, Record {
   @Field var inset: Double = 0
   @Field var first = false
   @Field var last = false
   @Field var stop = true
+  // Half a capital letter of body text above its baseline, where the eye reads the line's middle.
+  @ScaledMetric(relativeTo: .body) private var lift: CGFloat = 6
 
   func body(content: Content) -> some View {
-    content.frame(maxWidth: .infinity, minHeight: stop ? 60 : 36, alignment: .leading)
-      .padding(.vertical, 3)
-      .background(alignment: .leading) {
-        Canvas { context, size in
-          let middle = size.height / 2
-          let gap: CGFloat = stop ? 4 : 0
-          var line = Path()
-          if !first {
-            line.move(to: CGPoint(x: inset, y: 0))
-            line.addLine(to: CGPoint(x: inset, y: middle - gap))
-          }
-          if !last {
-            line.move(to: CGPoint(x: inset, y: middle + gap))
-            line.addLine(to: CGPoint(x: inset, y: size.height))
-          }
-          context.stroke(line, with: .color(Color(uiColor: .tertiaryLabel)), lineWidth: 1.5)
-          if stop {
-            let ring = CGRect(x: inset - gap, y: middle - gap, width: 2 * gap, height: 2 * gap)
-            context.stroke(Path(ellipseIn: ring), with: .color(Color(uiColor: .label)), lineWidth: 2)
+    content.frame(maxWidth: .infinity, minHeight: stop ? 52 : 32, alignment: .topLeading)
+      .padding(.vertical, 4)
+      .overlay(alignment: Alignment(horizontal: .leading, vertical: .firstTextBaseline)) {
+        Color.clear.frame(width: 1, height: 1)
+          .alignmentGuide(.firstTextBaseline) { $0[.top] }
+          .anchorPreference(key: TimelineBaseline.self, value: .top) { $0 }
+      }
+      .backgroundPreferenceValue(TimelineBaseline.self) { anchor in
+        GeometryReader { proxy in
+          let middle = anchor.map { proxy[$0].y - lift } ?? proxy.size.height / 2
+          Canvas { context, size in
+            let radius: CGFloat = stop ? 4.5 : 0
+            var line = Path()
+            if !first {
+              line.move(to: CGPoint(x: inset, y: 0))
+              line.addLine(to: CGPoint(x: inset, y: middle - radius))
+            }
+            if !last {
+              line.move(to: CGPoint(x: inset, y: middle + radius))
+              line.addLine(to: CGPoint(x: inset, y: size.height))
+            }
+            context.stroke(line, with: .color(Color(uiColor: .tertiaryLabel)), lineWidth: 1.5)
+            if stop {
+              let ring = CGRect(x: inset - radius, y: middle - radius, width: 2 * radius, height: 2 * radius)
+              context.stroke(Path(ellipseIn: ring.insetBy(dx: 1, dy: 1)), with: .color(Color(uiColor: .label)), lineWidth: 2)
+            }
           }
         }
         .accessibilityHidden(true)
       }
+  }
+}
+
+// Where a timeline row's first line of text sits, so its dot meets that line.
+private struct TimelineBaseline: PreferenceKey {
+  static let defaultValue: Anchor<CGPoint>? = nil
+  static func reduce(value: inout Anchor<CGPoint>?, nextValue: () -> Anchor<CGPoint>?) {
+    value = value ?? nextValue()
   }
 }
 
