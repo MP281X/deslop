@@ -9,7 +9,7 @@ import {confirmFrom} from '@deslop/components/native/confirmation'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import type {FontWeight, TextStyle} from '@deslop/components/native/modifiers'
-import {MONO_VALUE, chipFlow, list, row, rowAction, section, statusChip, tagChip} from '@deslop/components/native/pane'
+import {chipFlow, list, row, rowAction, section, statusChip, tagChip} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
@@ -46,14 +46,15 @@ const NEW = 'New'
 const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
 const LEADING = Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
 
-// A row's new mark: one small filled dot in the label colour while the note is from the last day, the same slot left empty otherwise.
+// A row's new mark: one small dot in Stash's quiet tint while the note is from the last day, the same slot left empty otherwise.
 function freshMark(theme: Theme, options: {readonly fresh: boolean}) {
 	return system
 		.Image<never>()
 		.prop('systemName', 'circle.fill')
 		.prop('modifiers', [
 			Modifier.cases.font.make({textStyle: Option.some('caption2')}),
-			Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].new}),
+			Modifier.cases.imageScale.make({scale: 'small'}),
+			Modifier.cases.foregroundStyle.make({style: APP_TINTS.stash[theme.scheme]}),
 			Modifier.cases.frame.make({width: Option.some(FRESH)}),
 			Modifier.cases.opacity.make({value: options.fresh ? 1 : 0}),
 			HIDDEN
@@ -207,7 +208,7 @@ export function noteListRow(
 			})
 		]
 	})
-	// The age trails as the row's action, so beside a two-line headline it keeps its place on the right instead of moving under the name as a value does.
+	// The age trails as the row's action in the system font, so beside a two-line headline it keeps its place on the right instead of moving under the name as a value does.
 	const content = row<never>(system, theme, {
 		action:
 			options.look === true && error && screen.canCapture
@@ -219,7 +220,12 @@ export function noteListRow(
 				: system
 						.Text<never>()
 						.prop('text', note.figure)
-						.prop('modifiers', [MONO_VALUE, SECONDARY, Modifier.cases.lineLimit.make({limit: 1})]),
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+							Modifier.cases.monospacedDigit.make({}),
+							SECONDARY,
+							Modifier.cases.lineLimit.make({limit: 1})
+						]),
 		id: key,
 		label: pipe(
 			[note.fresh ? NEW : '', note.title, note.line, note.figure],
