@@ -396,6 +396,8 @@ struct PaneSplitView: ExpoSwiftUI.View {
   @State private var bent = false
   // The open window stands taller than wide: the Duo's open portrait.
   @State private var portrait = false
+  // Counts pose changes, so a drawer pose that a fold only passes through never closes the list.
+  @State private var poseGeneration = 0
   @Environment(\.horizontalSizeClass) private var width
   @State private var listPosition = ReadingPosition()
   @State private var detailPosition = ReadingPosition()
@@ -538,8 +540,17 @@ struct PaneSplitView: ExpoSwiftUI.View {
           listPosition.save()
           detailPosition.save()
           portrait = next
-          // A turn into portrait gives the detail the whole width; a turn out of it stands the list beside it again.
-          visibility = next ? .detailOnly : .all
+          poseGeneration += 1
+          // A turn out of portrait stands the list beside the detail again at once.
+          guard next else {
+            visibility = .all
+            return
+          }
+          // A turn into portrait gives the detail the whole width once the pose holds: a fold from landscape passes through a regular window taller than wide on its way to compact, and a split that collapses with its list hidden loses Back and the account.
+          let generation = poseGeneration
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            if generation == poseGeneration && portrait { visibility = .detailOnly }
+          }
         }
         .onChange(of: visibility) { _, next in
           if !portrait && next != .all { visibility = .all }
@@ -548,9 +559,9 @@ struct PaneSplitView: ExpoSwiftUI.View {
     }
   }
 
-  // Taller than wide while the hinge is flat, read from the window alone: the size class can change before or after the window settles during a fold, so it never decides the pose. Folded, the split collapses and the pose has no say; the bent pose keeps its halves.
+  // Open, flat and taller than wide; folded, the split collapses and the bent pose keeps its halves.
   private func isPortrait(_ size: CGSize) -> Bool {
-    !bent && size.height > size.width
+    width == .regular && !bent && size.height > size.width
   }
 
   // Beside the detail, the list keeps the width the app asks for, half the window while the hinge bends. As the portrait drawer it takes UIKit's own overlay width.
