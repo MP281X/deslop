@@ -25,6 +25,7 @@ import {
 	catalogued,
 	chapterToFollow,
 	followed,
+	forgetChapters,
 	manifested,
 	readerFor,
 	refreshArt,
@@ -556,4 +557,17 @@ it('moves the address to the chapter being read without opening the reader again
 	assert.isUndefined(chapterToFollow(answered))
 	// The same address again was not asked for by the reader.
 	assert.deepStrictEqual(followed(answered, route), Option.none())
+})
+
+it('opens the chapter being read again when the reader starts over, not the one it was opened on', () => {
+	const read = manga(253, ['253/1'])
+	const next = manga(254, ['254/1', '254/2'])
+	const listed = catalogued<ChaptersModel>(empty(), AsyncResult.success(Array.map([next, read], entry)))
+
+	const turned = moved(manifested(manifested(listed, TARGET_ID, answer(read)), keyOf(next), answer(next)), 1)
+	const missing = AsyncResult.success(Manifest.cases.Missing.make({key: TARGET_ID}))
+	assert.deepStrictEqual(artIn(refreshArt({...turned, manifest: missing})), ['253/1', '254/1', '254/2'])
+	const again = forgetChapters(turned)
+	assert.deepStrictEqual(artIn(again), [])
+	assert.deepStrictEqual(artIn(manifested(again, keyOf(next), answer(next))), ['254/1', '254/2'])
 })

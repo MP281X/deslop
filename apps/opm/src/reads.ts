@@ -36,7 +36,8 @@ import {
 	ChaptersError,
 	Manifest,
 	ProgressVersion,
-	keyOf
+	keyOf,
+	readingAt
 } from '#chapters/contract.ts'
 import type {ChapterKey} from '#chapters/contract.ts'
 import {Catalogue, PlannedSave, Progress, catalogueWith, pendingPlaces, progressWith} from '#chapters/shared.ts'
@@ -67,18 +68,17 @@ function savedManifest(saved: SavedChapters, key: ChapterKey) {
 	for (const manifest of saved.manifests) {
 		if (Equal.equals(manifest.key, key)) {
 			if (!Manifest.isAnyOf(['Selected'])(manifest)) return Option.some(manifest)
-			return Option.some(
-				pipe(
-					saved.progress,
-					Option.flatMap(progress => HashMap.get(progress.positions, key)),
-					Option.match({
-						onNone: () => manifest,
-						onSome: found => ({
-							...manifest,
-							chapter: ReadingChapter.make(Struct.assign(manifest.chapter, {reading: found.reading}))
-						})
+			return pipe(
+				saved.progress,
+				Option.match({
+					onNone: () => manifest,
+					// A chapter without a place there is unread, whatever its page list was saved with.
+					onSome: progress => ({
+						...manifest,
+						chapter: ReadingChapter.make(Struct.assign(manifest.chapter, {reading: readingAt(progress.positions, key)}))
 					})
-				)
+				}),
+				Option.some
 			)
 		}
 	}

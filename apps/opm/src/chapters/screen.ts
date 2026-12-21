@@ -189,9 +189,9 @@ export function followed(model: ChaptersModel, route: OpmRoute) {
 	)
 }
 
-// The same chapter from the start, keeping where the address stands.
+// The chapter being read, opened again on its own, where the address already stands.
 function restarted(reader: ReadingState) {
-	return ReadingState.make(Struct.pick(reader, ['following', 'opened']))
+	return ReadingState.make({following: reader.following, opened: readingOf(reader)})
 }
 
 export function forgetChapters<Model extends ChaptersModel>(model: Model): Model {
@@ -250,7 +250,10 @@ export function refreshArt<Model extends ChaptersModel>(model: Model, result = m
 		widePages: HashSet.empty()
 	}
 	if (!Manifest.isAnyOf(['Selected'])(revision)) {
-		return index === 0 ? {...reset, reader: Option.some(restarted(reader))} : model
+		// A chapter already read past keeps the pages it has; only the one being read starts over.
+		return Equal.equals(revision.key, readingOf(reader)) && index === 0
+			? {...reset, reader: Option.some(restarted(reader))}
+			: model
 	}
 	const chapter: ReadingChapter = revision.chapter
 	if (result !== model.manifest && Equal.equals(previous.pages, chapter.pages)) return model

@@ -19,13 +19,19 @@ import {Model} from 'effect/schema'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DateTimeUtcFromFiniteMillis, DateTimeUtcFromFiniteSeconds} from '@deslop/runtime/shared/time'
 
+const CHAPTER_DIGITS = /^\d+(?:\.\d+)?$/u
+
 export type ChapterNumber = typeof ChapterNumber.Type
-export const ChapterNumber = pipe(Schema.Finite, Schema.brand('ChapterNumber'))
+// Digits with an optional decimal part: any other number could not be written in an address or a key.
+export const ChapterNumber = pipe(
+	Schema.Finite.check(Schema.makeFilter(number => CHAPTER_DIGITS.test(`${number}`))),
+	Schema.brand('ChapterNumber')
+)
 
 export type ChapterNumberFromString = typeof ChapterNumberFromString.Type
 // A chapter number as a source writes it, digits with an optional decimal part, so "NaN", "Infinity" or "1e12" names no chapter.
 export const ChapterNumberFromString = pipe(
-	Schema.String.check(Schema.isPattern(/^\d+(?:\.\d+)?$/u)),
+	Schema.String.check(Schema.isPattern(CHAPTER_DIGITS)),
 	Schema.decodeTo(ChapterNumber, SchemaTransformation.numberFromString)
 )
 
