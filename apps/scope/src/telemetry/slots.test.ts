@@ -52,6 +52,9 @@ it.layer(layer)(test =>
 			)
 			assert.strictEqual(undone, 'undone')
 			assert.deepStrictEqual(yield* readsOf(1, 3), [])
+			// What a fast clock dates past the newest slot is held in it.
+			yield* sql`INSERT INTO traces (id, start) VALUES (2, ${5 * MINUTE})`
+			assert.deepStrictEqual(yield* readsOf(1, 3), [3])
 			// The slot that was newest ends once the range moves on, and the one left behind is forgotten.
 			assert.deepStrictEqual(yield* readsOf(2, 4), [3, 4])
 			assert.deepStrictEqual(yield* readsOf(1, 4), [1])
@@ -83,6 +86,39 @@ it.layer(layer)(test =>
 			// A corrected definition reaches every slot of its series, and no other's.
 			yield* sql`UPDATE metrics SET unit = 's' WHERE id = 1`
 			assert.deepStrictEqual(yield* readsNow, [1, 3, 5])
+			// So does a point let go to the one after it.
+			yield* sql`DELETE FROM metric_points WHERE metric = 1 AND time = ${3 * MINUTE}`
+			assert.deepStrictEqual(yield* readsNow, [3, 5])
+			// An identified export replaces a point whose minute is still marked.
+			yield* sql`CREATE UNIQUE INDEX series ON metric_points (metric, time)`
+			yield* Effect.repeat(
+				sql`INSERT INTO metric_points (metric, time, value) VALUES (1, ${7 * MINUTE}, 2)
+					ON CONFLICT (metric, time) DO UPDATE SET value = excluded.value`,
+				{times: 2}
+			)
+			assert.deepStrictEqual(yield* readsNow, [7])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'counts a trace once when its late root moves it to another slot while the range is read',
+		Effect.fnUntraced(function* () {
+			const sql = yield* SqlClient.SqlClient
+			yield* sql`CREATE TABLE traces (id INTEGER PRIMARY KEY, start REAL, duration REAL, name TEXT, resource INTEGER, broken BLOB, waits INTEGER, rooted INTEGER)`
+			yield* sql`INSERT INTO traces (id, start) VALUES (1, ${MINUTE})`
+			// Its root lands right after the slot it was in is read.
+			const slots = yield* (yield* slotJournal(sql, 'traces'))(
+				MINUTE,
+				Effect.fnUntraced(function* (bounds) {
+					const from = DateTime.toEpochMillis(bounds.from)
+					const found = yield* sql`SELECT id FROM traces WHERE start >= ${from} AND start < ${from + MINUTE}`
+					yield* sql`UPDATE traces SET start = ${3 * MINUTE} WHERE start = ${MINUTE}`
+					return found
+				})
+			)
+			assert.deepStrictEqual(Array.map(yield* slots(1, 4), Array.length), [0, 0, 1, 0])
 		})
 	)
 )

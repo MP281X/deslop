@@ -56,10 +56,35 @@ const ALL_APPS = 'all'
 export type AppPick = typeof AppPick.Type
 export const AppPick = Schema.Union([Schema.Literal(ALL_APPS), AppName])
 
+// The runs of the route open, while they are what was asked for.
+function runsReadOf(model: Model) {
+	return pipe(
+		model.runs,
+		Option.filter(read =>
+			Option.contains(routeQueryOf(AsyncResult.value(model.overview), model.route.search), read.query)
+		),
+		Option.match({onNone: () => AsyncResult.initial(), onSome: Struct.get('result')})
+	)
+}
+
 // The reads the route needs: a page that is not found reads nothing.
 function readsOf(model: Model, route: {readonly notFound: boolean}, traceReads: ReturnType<typeof traceReadState>) {
 	if (route.notFound) return []
-	return [model.account, model.errors, model.metrics, model.overview, model.history, ...traceReads.signInReads]
+	return [
+		model.account,
+		model.errors,
+		model.metrics,
+		model.overview,
+		model.history,
+		runsReadOf(model),
+		...traceReads.signInReads
+	]
+}
+
+// A run no longer shown lets its log lines go, whatever put another in its place.
+function linesOf(model: Model, next: Model) {
+	if (Equal.equals(shownSearch(model).trace, shownSearch(next).trace)) return {}
+	return {diagnostics: {span: Option.none(), trace: Option.none()}}
 }
 
 // A route's row: its telling run, the route's runs one Back behind it.
@@ -111,13 +136,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			const pinned = HashSet.fromIterable(Array.map(slowest, Struct.get('id')))
 
 			const openApp = appOf(model.route.search)
-			const runs = pipe(
-				model.runs,
-				Option.filter(read =>
-					Option.contains(routeQueryOf(AsyncResult.value(model.overview), model.route.search), read.query)
-				),
-				Option.match({onNone: () => AsyncResult.initial(), onSome: Struct.get('result')})
-			)
+			const runs = runsReadOf(model)
 			const traceReads = traceReadState(traced.read, traced.diagnostics)
 			const listRead = paneRead(model.overview, 'routes')
 			const overviewNotice = keptNotice(model.overview)
@@ -184,6 +203,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				notice:
 					keptNotice(traced.read) ??
 					Option.getOrUndefined(Option.map(traced.diagnostics.trace, page => keptNotice(page.result))) ??
+					keptNotice(runs) ??
 					overviewNotice ??
 					keptNotice(model.history) ??
 					keptNotice(model.errors) ??
@@ -284,7 +304,8 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			Account: ($, message) => $.evolve({account: message.result, savedSignOut: message.savedSignOut}),
 			Action: $ => back($, {dismissed: true}),
 			Back: $ => back($, {dismissed: false}),
-			BesideShown: ($, message) => $.evolve({besideShown: message.visible}),
+			BesideShown: ($, message) =>
+				$.evolve({besideShown: message.visible, ...linesOf($.model, {...$.model, besideShown: message.visible})}),
 			ClearFailures: $ => navigate($, {...$.model.route.search, failures: Option.none()}),
 			Diagnostic: ($, message) =>
 				Option.match(
@@ -319,7 +340,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			Overview: ($, message) => {
 				// An answer over another span than the one chosen never stands under its name.
 				if (message.range !== rangeOf($.model.route.search)) return $.model
-				return $.evolve({overview: message.result})
+				return $.evolve({overview: message.result, ...linesOf($.model, {...$.model, overview: message.result})})
 			},
 			PickApp: ($, message) => navigate($, {...canvasSearch($.model.route.search.range), app: message.app}),
 			PickRange: ($, message) =>
@@ -339,10 +360,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 						...(!Equal.equals(appOf($.model.route.search), appOf(message.route.search)) && {
 							errors: AsyncResult.initial()
 						}),
-						// A run left lets its log lines go.
-						...(!Equal.equals(shownSearch($.model).trace, shown) && {
-							diagnostics: {span: Option.none(), trace: Option.none()}
-						}),
+						...linesOf($.model, {...$.model, route: message.route}),
 						log: Option.filter(
 							$.model.log,
 							() => Option.isSome(message.route.search.trace) && Option.isNone(message.route.search.operation)

@@ -1,15 +1,18 @@
 import {
 	Array,
 	DateTime,
+	Duration,
 	Effect,
 	Function,
 	MutableHashMap,
 	MutableHashSet,
+	MutableRef,
 	Number,
 	Option,
 	Predicate,
 	Schema,
-	Struct
+	Struct,
+	pipe
 } from 'effect'
 
 import type {SqlClient} from 'effect/sql'
@@ -35,12 +38,14 @@ const keptSlots = Effect.fnUntraced(function* <A, E, R, E2>(
 	load: (bounds: SlotBounds) => Effect.Effect<A, E, R>
 ) {
 	const held = MutableHashMap.empty<number, Held<A>>()
+	const newest = MutableRef.make(Infinity)
 	function forget(minutes: readonly number[]) {
 		for (const minute of minutes) {
 			const start = minute * MINUTE
 			// Slots shorter than a minute share it.
 			for (const at of Array.range(Math.floor(start / slot), Math.floor((start + Number.decrement(MINUTE)) / slot))) {
-				MutableHashMap.remove(held, at)
+				// The newest slot also holds what a fast clock dates past its end.
+				MutableHashMap.remove(held, Number.min(at, MutableRef.get(newest)))
 			}
 		}
 	}
@@ -70,10 +75,17 @@ const keptSlots = Effect.fnUntraced(function* <A, E, R, E2>(
 	})
 	return Effect.fnUntraced(function* (first: number, last: number) {
 		yield* journal.drained
+		MutableRef.set(newest, last)
 		for (const at of Array.fromIterable(MutableHashMap.keys(held))) {
 			if (!Number.between(at, {maximum: last, minimum: first})) MutableHashMap.remove(held, at)
 		}
-		return yield* Effect.forEach(Array.range(first, last), at => readSlot(at, {open: at === last}), {concurrency: 1})
+		// A run that moved to another slot meanwhile would count in both or in neither: slots written to while the range was read are read again, a few times at most under a steady stream of writes.
+		return yield* pipe(
+			Array.range(first, last),
+			Effect.forEach(at => readSlot(at, {open: at === last}), {concurrency: 1}),
+			Effect.tap(() => journal.drained),
+			Effect.repeat({times: 3, until: () => MutableHashMap.size(held) > last - first})
+		)
 	})
 })
 
@@ -82,38 +94,43 @@ export const slotJournal = Effect.fn('Slots.slotJournal')(function* (sql: SqlCli
 	yield* sql`CREATE TEMP TABLE IF NOT EXISTS slot_writes (
 		journal TEXT NOT NULL, minute INTEGER NOT NULL, PRIMARY KEY (journal, minute)
 	) WITHOUT ROWID`
+	// Written as ON CONFLICT: an upsert that fires a trigger overrules its OR IGNORE.
 	if (journal === 'traces') {
 		yield* sql`CREATE TEMP TRIGGER IF NOT EXISTS trace_added AFTER INSERT ON main.traces BEGIN
-			INSERT OR IGNORE INTO slot_writes VALUES ('traces', CAST(new.start / 60000 AS INTEGER));
+			INSERT INTO slot_writes VALUES ('traces', CAST(new.start / 60000 AS INTEGER)) ON CONFLICT DO NOTHING;
 		END`
 		yield* sql`CREATE TEMP TRIGGER IF NOT EXISTS trace_removed AFTER DELETE ON main.traces BEGIN
-			INSERT OR IGNORE INTO slot_writes VALUES ('traces', CAST(old.start / 60000 AS INTEGER));
+			INSERT INTO slot_writes VALUES ('traces', CAST(old.start / 60000 AS INTEGER)) ON CONFLICT DO NOTHING;
 		END`
 		yield* sql`CREATE TEMP TRIGGER IF NOT EXISTS trace_changed
 			AFTER UPDATE OF start, duration, name, resource, broken, waits, rooted ON main.traces BEGIN
-			INSERT OR IGNORE INTO slot_writes
-			VALUES ('traces', CAST(old.start / 60000 AS INTEGER)), ('traces', CAST(new.start / 60000 AS INTEGER));
+			INSERT INTO slot_writes
+			VALUES ('traces', CAST(old.start / 60000 AS INTEGER)), ('traces', CAST(new.start / 60000 AS INTEGER))
+			ON CONFLICT DO NOTHING;
 		END`
 	} else {
-		// A late point is also what the next one counts from.
+		// A late point is also what the next one counts from, and so is one let go.
 		yield* sql`CREATE TEMP TRIGGER IF NOT EXISTS point_added AFTER INSERT ON main.metric_points BEGIN
-			INSERT OR IGNORE INTO slot_writes VALUES ('metrics', CAST(new.time / 60000 AS INTEGER));
-			INSERT OR IGNORE INTO slot_writes
+			INSERT INTO slot_writes VALUES ('metrics', CAST(new.time / 60000 AS INTEGER)) ON CONFLICT DO NOTHING;
+			INSERT INTO slot_writes
 			SELECT 'metrics', CAST(time / 60000 AS INTEGER) FROM metric_points
-			WHERE metric = new.metric AND time > new.time ORDER BY time LIMIT 1;
+			WHERE metric = new.metric AND time > new.time ORDER BY time LIMIT 1 ON CONFLICT DO NOTHING;
 		END`
 		yield* sql`CREATE TEMP TRIGGER IF NOT EXISTS point_removed AFTER DELETE ON main.metric_points BEGIN
-			INSERT OR IGNORE INTO slot_writes VALUES ('metrics', CAST(old.time / 60000 AS INTEGER));
+			INSERT INTO slot_writes VALUES ('metrics', CAST(old.time / 60000 AS INTEGER)) ON CONFLICT DO NOTHING;
+			INSERT INTO slot_writes
+			SELECT 'metrics', CAST(time / 60000 AS INTEGER) FROM metric_points
+			WHERE metric = old.metric AND time > old.time ORDER BY time LIMIT 1 ON CONFLICT DO NOTHING;
 		END`
 		yield* sql`CREATE TEMP TRIGGER IF NOT EXISTS point_changed AFTER UPDATE ON main.metric_points BEGIN
-			INSERT OR IGNORE INTO slot_writes
+			INSERT INTO slot_writes
 			SELECT 'metrics', CAST(time / 60000 AS INTEGER) FROM metric_points
-			WHERE metric = new.metric AND time >= new.time ORDER BY time LIMIT 2;
+			WHERE metric = new.metric AND time >= new.time ORDER BY time LIMIT 2 ON CONFLICT DO NOTHING;
 		END`
 		// A corrected definition reaches every slot of its series.
 		yield* sql`CREATE TEMP TRIGGER IF NOT EXISTS metric_changed AFTER UPDATE ON main.metrics BEGIN
-			INSERT OR IGNORE INTO slot_writes
-			SELECT 'metrics', CAST(time / 60000 AS INTEGER) FROM metric_points WHERE metric = new.id;
+			INSERT INTO slot_writes
+			SELECT 'metrics', CAST(time / 60000 AS INTEGER) FROM metric_points WHERE metric = new.id ON CONFLICT DO NOTHING;
 		END`
 	}
 	const drain = SqlSchema.findAll({
@@ -130,6 +147,9 @@ export const slotJournal = Effect.fn('Slots.slotJournal')(function* (sql: SqlCli
 			for (const listener of listeners) listener(minutes)
 		})
 	)
+
+	// Nobody watching, the journal still empties now and then, so its marks do not pile up.
+	yield* drained.pipe(Effect.delay(Duration.hours(1)), Effect.forever, Effect.forkScoped)
 
 	return <A, E, R>(slot: number, load: (bounds: SlotBounds) => Effect.Effect<A, E, R>) =>
 		keptSlots({drained, listeners}, slot, load)

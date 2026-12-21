@@ -56,6 +56,9 @@ import {ActivityOverview, History, SLOTS} from '#activity/contract.ts'
 
 export const asTelemetryError = Effect.mapError(toTelemetryError)
 
+// How long what an operation usually takes stands, at most: runs that leave a range become part of it.
+const USUAL_KEPT = Duration.minutes(5)
+
 // The tables and the live reads the page and the tools build on: what is stored, as the page watches it.
 export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telemetry/server/Telemetry', {
 	make: Effect.gen(function* () {
@@ -64,7 +67,8 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		// The trace beside its root's sender, and the span where it broke.
 		const traceFrom = sql`FROM traces JOIN resources AS root ON root.id = traces.resource`
 		// Keep unrouted HTTP traces searchable, but scanners are not application operations.
-		const operationTrace = sql`NOT traces.waits AND traces.name NOT LIKE '% (no route)'`
+		// A duration without end is no measure of one.
+		const operationTrace = sql`NOT traces.waits AND traces.name NOT LIKE '% (no route)' AND abs(traces.duration) < 9e999`
 		// Nearest-rank latency of a measured span, zero without samples.
 		const percentiles = sql`
 			coalesce(json_extract(json_group_array(sample.duration ORDER BY sample.duration),
@@ -113,7 +117,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					json_group_array(run.start) AS start, json_group_array(run.duration) AS duration,
 					json_group_array(run.broken IS NOT NULL) AS failed, json_group_array(run.rooted) AS rooted
 				FROM (
-					SELECT traces.* FROM traces WHERE ${operationTrace} AND traces.duration < 9e999 AND traces.start >= ${query.from}
+					SELECT traces.* FROM traces WHERE ${operationTrace} AND traces.start >= ${query.from}
 					${Option.match(Option.fromNullOr(query.until), {
 						onNone: () => sql``,
 						onSome: until => sql`AND traces.start < ${until}`
@@ -215,7 +219,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			const runs = yield* listSlotRuns({apps: yield* sendersOfOurs, from: bounds.from, until: bounds.until})
 			return runSlot(bounds.at, bounds.until, runs)
 		})
-		// What each operation usually took before the range, by its id: asked once, and again as the range moves a slot on.
+		// What each operation usually took before the range, by its id: asked once, and again as the range moves on.
 		const readUsual = Effect.fnUntraced(function* (
 			known: Usual,
 			keys: readonly OperationKey[],
@@ -260,11 +264,12 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			const slots = yield* held.readSlots(oldest, last)
 			const tallies = talliesOf(Array.map(slots, Struct.get('runs')), settled)
 			const before = MutableRef.get(held.usual)
-			const usual = yield* readUsual(before.at === oldest ? before.known : {}, Array.map(tallies, Struct.get('key')), {
+			const asked = Math.floor(DateTime.toEpochMillis(now) / Number.min(slot, Duration.toMillis(USUAL_KEPT)))
+			const usual = yield* readUsual(before.at === asked ? before.known : {}, Array.map(tallies, Struct.get('key')), {
 				cutoff,
 				settledBefore
 			})
-			MutableRef.set(held.usual, {at: oldest, known: usual})
+			MutableRef.set(held.usual, {at: asked, known: usual})
 			return {
 				counted: Array.map(tallies, found => countedRuns(found.key, found.tally, usualOf(usual, found.key))),
 				first,

@@ -82,6 +82,12 @@ export const Runtime = Schema.Literals(['web', 'mobile', 'server', 'unknown'])
 export type Attributes = typeof Attributes.Type
 export const Attributes = Schema.Record(Schema.String, Schema.Json)
 
+export type StoredAttributes = typeof StoredAttributes.Type
+// Attributes as stored: text that is no record of them reads as none, so one such row never fails a page of them.
+export const StoredAttributes = Schema.fromJsonString(Attributes).pipe(
+	Schema.catchDecoding(() => Effect.succeedSome({}))
+)
+
 // The stored tables: hex ids become blobs, each sender and SQL statement is stored once, and rows name them by id.
 
 export class RetainedOperations extends Model.Class<RetainedOperations>('RetainedOperations')({
@@ -203,12 +209,12 @@ export class SpanMetadata extends Schema.Class<SpanMetadata, {readonly brand: un
 }) {}
 
 // One span, read from OTLP once on arrival; queries answer it with hex ids, its sender and its whole attributes.
-export class Span extends SpanMetadata.extend<Span>('scope/Span')({attributes: Schema.fromJsonString(Attributes)}) {}
+export class Span extends SpanMetadata.extend<Span>('scope/Span')({attributes: StoredAttributes}) {}
 
 // One log record; the identity of one that carries no id of its own is the digest of what it carries.
 export class Log extends Schema.Class<Log, {readonly brand: unique symbol}>('scope/Log')({
 	...Struct.pick(StoredResource.fields, ['run', 'runtime', 'service', 'version']),
-	attributes: Schema.fromJsonString(Attributes),
+	attributes: StoredAttributes,
 	id: StoredLog.fields.id,
 	message: StoredLog.fields.message,
 	// When its export arrived; a log that names no stored trace starts one then.

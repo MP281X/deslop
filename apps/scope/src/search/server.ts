@@ -73,11 +73,11 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 						broken.name AS broken, broken.error, broken.exception, traces.spans,
 						(
 							SELECT relay.attributes FROM spans AS relay
-							WHERE relay.trace = traces.id AND relay.name = 'Gateway.call' AND json_valid(relay.attributes) LIMIT 1
+							WHERE relay.trace = traces.id AND relay.name = 'Gateway.call' LIMIT 1
 						) AS relay
 					${traceJoins}
 					WHERE ${sql.and([
-						sql`NOT traces.waits AND traces.duration < 9e999`,
+						sql`NOT traces.waits AND abs(traces.duration) < 9e999`,
 						sql`traces.start >= ${query.cutoff}`,
 						...Array.getSomes([
 							Option.map(Option.fromNullOr(query.services), services => sql`root.service IN ${sql.in(services)}`),
@@ -147,7 +147,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				SELECT count(*) AS count, coalesce(sum(sample.status = 1), 0) AS failedSpans,
 					coalesce(max(sample.duration), 0) AS maxMs, ${telemetry.fragments.percentiles}
 				FROM spans AS sample JOIN resources ON resources.id = sample.resource
-				WHERE sample.kind = 0 AND sample.duration IS NOT NULL AND sample.name = ${query.name} AND sample.start >= ${query.cutoff}
+				WHERE sample.kind = 0 AND abs(sample.duration) < 9e999 AND sample.name = ${query.name} AND sample.start >= ${query.cutoff}
 				AND ${serviceFilter(Option.fromNullOr(query.services))}
 			`
 		})

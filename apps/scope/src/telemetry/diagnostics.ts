@@ -23,7 +23,6 @@ import {SqlSchema} from 'effect/sql'
 import {liveRead} from '@deslop/runtime/shared/live-read'
 
 import {
-	Attributes,
 	DiagnosticLog,
 	DiagnosticRead,
 	Log,
@@ -34,13 +33,14 @@ import {
 	SpanLink,
 	SpanLocator,
 	SpanMetadata,
+	StoredAttributes,
 	StoredSpanLink,
 	TelemetryError,
 	TraceId,
 	TraceIds,
 	TraceRead
 } from './contract.ts'
-import type {DiagnosticQuery, TimelineQuery} from './contract.ts'
+import type {DiagnosticQuery, TimelineQuery, Attributes} from './contract.ts'
 import {logLevelOf, logSummary} from './shared.ts'
 import {traceTree} from './tree.ts'
 
@@ -91,7 +91,7 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 			logs.id, nullif(lower(hex(traces.traceId)), '') AS traceId, nullif(lower(hex(logs.span)), '') AS spanId,
 			logs.time, logs.severity, logs.message
 		`
-	const logColumns = sql`${logFacts}, CASE WHEN json_valid(logs.attributes) THEN logs.attributes ELSE '{}' END AS attributes, traces.receivedAt, resources.service, resources.runtime, resources.run, resources.version`
+	const logColumns = sql`${logFacts}, logs.attributes, traces.receivedAt, resources.service, resources.runtime, resources.run, resources.version`
 	const logFrom = sql`FROM logs JOIN traces ON traces.id = logs.trace JOIN resources ON resources.id = logs.resource`
 	function traceIds(ids: string) {
 		return sql`(SELECT unhex(value) FROM json_each(${ids}))`
@@ -241,7 +241,7 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 	const spanAttributes = SqlSchema.findOneOption({
 		Request: SpanLocator,
 		Result: Schema.Struct({
-			attributes: Schema.fromJsonString(Attributes),
+			attributes: StoredAttributes,
 			error: SpanMetadata.fields.error,
 			exception: SpanMetadata.fields.exception,
 			failed: Schema.BooleanFromBit,

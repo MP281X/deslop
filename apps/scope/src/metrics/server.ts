@@ -29,7 +29,7 @@ import type {MetricQuery} from './contract.ts'
 import {MetricDetail, MetricList, StoredMetric, StoredMetricPoint} from './contract.ts'
 
 import {SLOTS} from '#activity/contract.ts'
-import {AppName, Runtime, ServiceName, TelemetryError, ourService} from '#telemetry/contract.ts'
+import {AppName, ServiceName, StoredResource, TelemetryError, ourService} from '#telemetry/contract.ts'
 import type {ReadFailure} from '#telemetry/diagnostics.ts'
 import {paceOf, sharedTail, slotWake} from '#telemetry/live.ts'
 import {asTelemetryError} from '#telemetry/server.ts'
@@ -54,13 +54,21 @@ export const MetricRowSchema = Schema.Struct({
 	mins: Readings,
 	readings: Schema.Int,
 	resource: Schema.Int,
-	runtime: Runtime,
+	runtime: StoredResource.fields.runtime,
 	service: ServiceName,
 	sums: Readings,
 	time: StoredMetricPoint.fields.time,
 	times: columnOf(Schema.Finite),
 	values: Readings
 })
+
+export type ReadableRow = typeof ReadableRow.Type
+// A series' slot of another shape than its kind's is left out, and said so once, when the slot is read.
+export const ReadableRow = Schema.OptionFromUndefinedOr(MetricRowSchema).pipe(
+	Schema.catchDecoding(issue =>
+		Effect.as(Effect.logWarning('A metric series could not be read and is left out', issue), Option.some(Option.none()))
+	)
+)
 
 // The series of a range, as its reads take them: the slot it starts in is read from the range's start, the others are kept.
 const openSeries = Effect.fnUntraced(function* (
@@ -72,9 +80,11 @@ const openSeries = Effect.fnUntraced(function* (
 	const length = Duration.toMillis(TIME_FRAME_DURATIONS[range])
 	// Most intervals report that nothing happened and add nothing: SQL counts them and hands over the others.
 	const adds = sql`FILTER (WHERE metrics.kind = 1 OR metrics.temporality != 1 OR coalesce(point.value, point.count, 1) != 0)`
+	// A point nothing can read is left out, not the whole slot with it, and nothing counts from it.
+	const readable = sql`json_valid(point.bounds) AND json_valid(point.buckets)`
 	const seriesIn = SqlSchema.findAll({
 		Request: Schema.Struct({from: DateTimeUtcFromFiniteMillis, until: DateTimeUtcFromFiniteMillis}),
-		Result: MetricRowSchema,
+		Result: ReadableRow,
 		// A running total counts from its last point before the slot. The unique index on a series and its time keeps the columns in order.
 		execute: query => sql`
 			SELECT metrics.id AS metric, metrics.resource, metrics.name, metrics.unit, metrics.kind, metrics.monotonic,
@@ -89,11 +99,10 @@ const openSeries = Effect.fnUntraced(function* (
 			FROM metrics JOIN resources ON resources.id = metrics.resource
 			CROSS JOIN metric_points AS point ON point.metric = metrics.id
 			WHERE ${chosen(query)} AND point.time < ${query.until}
-			-- A row nothing can read is left out, not the whole slot with it.
-			AND resources.runtime IN ${sql.in(Runtime.literals)} AND json_valid(metrics.attributes)
-			AND json_valid(point.bounds) AND json_valid(point.buckets)
+			AND ${readable}
 			AND point.time >= CASE WHEN metrics.kind != 1 AND metrics.temporality = 2 THEN coalesce((
-				SELECT time FROM metric_points WHERE metric = metrics.id AND time < ${query.from} ORDER BY time DESC LIMIT 1
+				SELECT time FROM metric_points AS point WHERE metric = metrics.id AND time < ${query.from} AND ${readable}
+				ORDER BY time DESC LIMIT 1
 			), ${query.from}) ELSE ${query.from} END
 			GROUP BY metrics.id HAVING max(point.time) >= ${query.from}
 		`
@@ -101,6 +110,7 @@ const openSeries = Effect.fnUntraced(function* (
 	const readSlot = Effect.fnUntraced(function* (at: number, from: DateTime.Utc) {
 		return pipe(
 			yield* seriesIn({from, until: DateTime.makeUnsafe((Number.increment(at) * length) / SLOTS)}),
+			Array.getSomes,
 			Array.filter(row => ourService(row.service)),
 			Array.map(row => slotOf(row, at, DateTime.toEpochMillis(from)))
 		)
