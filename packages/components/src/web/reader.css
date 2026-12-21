@@ -1,4 +1,4 @@
-/* The reader: whole pages on black without bars. Back, the title and progress show on hover or focus, for a moment as a chapter opens or the middle of the page is tapped (`data-chrome`), and whenever no pages show, so Back stays within reach while a chapter loads or fails. */
+/* The reader: whole pages on black without bars. Back, the title and progress show on focus, while a mouse rests on their line (`data-pointed`), for a moment as a chapter opens or the middle of the page is tapped (`data-chrome`), and whenever no pages show, so Back stays within reach while a chapter loads or fails. Hidden, they stay transparent to touch, so a finger on a screen that also has a mouse still reaches the page. */
 .ui-reader {
 	/* Black in both appearances, as on the iPhone; the dark scheme keeps the words and controls over it legible. */
 	--canvas: var(--reader-canvas);
@@ -39,16 +39,16 @@ html[data-design='house']:has(.ui-reader):not(:has(.ui-gallery)) {
 	pointer-events: none;
 }
 
-/* Hover, focus or an alert, such as a save that failed, shows the whole line on the canvas, so the words never sit on a scan; with no pages to read, as while a chapter loads or after it failed, the line stays. */
+/* Hover, focus or an alert, such as a save that failed, shows the whole line on the canvas, so the words never sit on a scan; with no pages to read, as while a chapter loads, after it failed, or at the next chapter's place in the strip until its pages come, the line stays. */
 .ui-reader > .ui-head:is(:hover, :focus-within, :has([role='alert'])),
-.ui-reader[data-chrome] > .ui-head,
-.ui-reader:not(:has(.ui-strip)) > .ui-head {
+.ui-reader:is([data-chrome], [data-pointed]) > .ui-head,
+.ui-reader:is(:not(:has(.ui-strip)), :has(.ui-strip > .ui-page-status:not([aria-hidden]))) > .ui-head {
 	background: var(--canvas);
 }
 
 .ui-reader > .ui-head:is(:hover, :focus-within, :has([role='alert'])) > *,
-.ui-reader[data-chrome] > .ui-head > *,
-.ui-reader:not(:has(.ui-strip)) > .ui-head > * {
+.ui-reader:is([data-chrome], [data-pointed]) > .ui-head > *,
+.ui-reader:is(:not(:has(.ui-strip)), :has(.ui-strip > .ui-page-status:not([aria-hidden]))) > .ui-head > * {
 	opacity: 1;
 	pointer-events: auto;
 }
@@ -74,17 +74,10 @@ html[data-design='house']:has(.ui-reader):not(:has(.ui-gallery)) {
 }
 
 .ui-reader > .ui-reader-scrub:is(:hover, :focus-within),
-.ui-reader[data-chrome] > .ui-reader-scrub {
+.ui-reader:is([data-chrome], [data-pointed]) > .ui-reader-scrub {
 	background: var(--canvas);
 	opacity: 1;
 	pointer-events: auto;
-}
-
-/* With a mouse, the bar and the scrubber's lines answer hover, so pointing at the top or foot reveals them; a touch passes through to the page. */
-@media (hover: hover) {
-	.ui-reader > :is(.ui-head, .ui-reader-scrub) {
-		pointer-events: auto;
-	}
 }
 
 .ui-reader-scrub > input {

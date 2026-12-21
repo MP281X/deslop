@@ -360,15 +360,17 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     .padding(.bottom, 12)
   }
 
-  // The scrubber turns to the slot beside the one shown, within the chapter: its first page is the page it reports.
+  // The scrubber turns to the slot beside the last one asked for, within the chapter: its first page is the page it reports. Quick steps chain from the one still on its way, not from the page the screen last confirmed.
   private func step(by offset: Int) {
-    guard let origin = resolved(target), let index = props.keys.firstIndex(of: origin), let start = Int(origin) else { return }
+    guard let origin = resolved(target), let index = props.keys.firstIndex(of: origin),
+          let shown = resolved(props.selection).flatMap(Int.init) else { return }
     let next = index + offset
     guard props.keys.indices.contains(next), let slot = Int(props.keys[next]) else { return }
-    let chosen = slot - (start - max(0, props.page - 1)) + 1
+    let chosen = slot - (shown - max(0, props.page - 1)) + 1
     guard chosen >= 1, chosen <= props.pageCount else { return }
     zoom = 1
     pan = .zero
+    pending.append(props.keys[next])
     scrubPage = Double(chosen)
     props.onScrub(["value": "\(chosen)"])
   }
