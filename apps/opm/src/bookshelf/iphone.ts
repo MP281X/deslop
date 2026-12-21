@@ -1,4 +1,4 @@
-import {Function, Option, Predicate} from 'effect'
+import {Array, Function, Option, Predicate, Schema, Struct} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
@@ -7,22 +7,22 @@ import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {splitPane} from '@deslop/components/native/split'
+import {Modifier} from '@deslop/components/native/modifiers'
+import {sectionsOf, splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {LOADING, READY} from '@deslop/components/panes'
-import {sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
 
-import {chapterList, chapterListPlaceholder, chapterSections, placeOf} from '#library/iphone.ts'
-import {SECTIONS} from '#library/screen.ts'
+import {chapterList, chapterListPlaceholder, placeOf} from '#library/iphone.ts'
+import {CHAPTERS, FILTERS, SECTIONS} from '#library/screen.ts'
 import {Reader} from '#reader/iphone.ts'
 
-// OPM's one screen: the section's chapters, both series on the home, the chapter to pick up pinned first, in one column folded or open; the bar's menu switches section and its search finds a chapter of either series. A chapter is pushed over them full-screen, where the edge swipe goes back.
+// One list in every pose. The reader pushes over it so the system edge swipe can return to it.
 export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 	return NativeTheme<never, AtomRegistry.AtomRegistry | OpmReads>(h, theme => {
 		const ui = nativeComponents<never>(theme.scheme)
@@ -46,18 +46,49 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 				account: screen.accountSignOut,
 				detail: {content: Function.constUndefined, read: READY, title: ''},
 				list: {
+					// Put the picker in the navigation bar. On an open landscape launch the large title can intercept taps below the bar.
+					accessory: screen.choose(
+						system
+							.Picker<never>()
+							.prop('label', 'Series')
+							.prop('selection', screen.section)
+							.prop('modifiers', [
+								Modifier.cases.pickerStyle.make({style: 'segmented'}),
+								Modifier.cases.fixedSize.make({horizontal: true})
+							])
+							.children(
+								system
+									.Slot<never>()
+									.prop('name', 'content')
+									.children(
+										...Array.map(FILTERS, item =>
+											system
+												.Text<never>()
+												.key(item.id)
+												.prop('text', item.label)
+												.prop('modifiers', [Modifier.cases.tag.make({tag: item.id})])
+										)
+									)
+							),
+						'selectionChange',
+						payload =>
+							Option.map(
+								Schema.decodeUnknownOption(Schema.Struct({selection: Schema.NonEmptyString}))(payload),
+								Struct.get('selection')
+							)
+					),
 					content: () => chapterList(screen, theme),
 					notice: screen.notice,
 					place: placeOf(screen, `chapters:${screen.section}`),
 					read,
 					subtitle: screen.headLine,
-					title: sectionOf(SECTIONS, screen.section).label,
+					title: CHAPTERS.label,
 					// Its first read waits in inset-grouped cover rows matching the real chapter row height.
 					waiting: () => chapterListPlaceholder(theme)
 				},
 				presentation: Predicate.isUndefined(page) ? presentation : undefined,
 				retry: screen.retry,
-				sections: chapterSections(screen),
+				sections: sectionsOf(SECTIONS, {choose: screen.choose, selected: CHAPTERS.id}),
 				single: true
 			})
 			// The stack is there to push a chapter. Without one it would hold the split alone, and a cold launch on a folded Duo would draw nothing until a resize.

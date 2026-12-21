@@ -1,7 +1,7 @@
 import {Array, HashMap, HashSet, Option, Predicate, String, pipe} from 'effect'
 
 import {Figure, STATUS, noneFor} from '@deslop/components/format'
-import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {ToolButton} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -16,7 +16,7 @@ import {
 	CONTINUE,
 	NO_CHAPTERS,
 	SEARCH_CHAPTERS,
-	SECTIONS,
+	CHAPTERS,
 	SERIES_GLYPHS,
 	chapterPath,
 	foundGroups,
@@ -106,7 +106,7 @@ function chapterRow(
 // The section's list: the chapter to pick up under Continue, then what is new under its count, then the rest; a search lists what it found across both series.
 export function chapterList(h: WebHost, screen: OpmScreen) {
 	const shelf = screen.shelf
-	const symbol = sectionOf(SECTIONS, screen.section).symbol
+	const symbol = CHAPTERS.symbol
 	return Option.match(shelf.found, {
 		onNone: () => {
 			// An empty section is a quiet state, as on the iPhone, not a failure.
@@ -135,7 +135,7 @@ export function chapterList(h: WebHost, screen: OpmScreen) {
 				],
 				headless: true,
 				key: screen.section,
-				label: sectionOf(SECTIONS, screen.section).label
+				label: CHAPTERS.label
 			})
 		},
 		onSome: found =>
@@ -172,7 +172,7 @@ export function latestTable(
 ) {
 	const listed = Array.filter(shelves, shelf => Array.isReadonlyArrayNonEmpty(shelf.chapters))
 	if (Array.isReadonlyArrayEmpty(listed)) {
-		return Empty(h, {symbol: sectionOf(SECTIONS, 'chapters').symbol, title: NO_CHAPTERS})
+		return Empty(h, {symbol: CHAPTERS.symbol, title: NO_CHAPTERS})
 	}
 	return Table(h, {
 		columns: [CHAPTER, PROGRESS, MARK],

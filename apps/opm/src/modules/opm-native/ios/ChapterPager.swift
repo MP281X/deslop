@@ -219,6 +219,8 @@ struct ChapterPagerView: ExpoSwiftUI.View {
       .ignoresSafeArea(.container, edges: .all)
     }
     .background(Color.black.ignoresSafeArea())
+    // The pager alone extends under the system edges. Keep the counter inside
+    // the host’s safe area with extra clearance for the rounded corner.
     .overlay(alignment: .bottomTrailing) {
       if showingPlace && !props.place.isEmpty {
         Text(props.place)
@@ -227,7 +229,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
           .padding(.horizontal, 10)
           .padding(.vertical, 5)
           .background(.black.opacity(0.75), in: Capsule())
-          .padding(16)
+          .padding([.bottom, .trailing], 28)
           .allowsHitTesting(false)
           .transition(.opacity)
       }

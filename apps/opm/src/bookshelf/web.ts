@@ -1,23 +1,21 @@
-import {Option, Predicate} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import {failureAlert} from '@deslop/components/components'
 import {listTitle} from '@deslop/components/format'
 import {LOADING, READY} from '@deslop/components/panes'
-import {sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
-import {SearchInput} from '@deslop/components/web/controls'
+import {SearchInput, SegmentButton, Segmented} from '@deslop/components/web/controls'
 import type {WebHost} from '@deslop/components/web/page'
 import {SEARCH_OR_JUMP, Screen, Shell, navSections} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
 
 import type {OpmScreen} from '#app'
 
-import {SEARCH_CHAPTERS, SECTIONS, newFigure, sectionPath} from '#library/screen.ts'
+import {CHAPTERS, FILTERS, SEARCH_CHAPTERS, SECTIONS, sectionPath} from '#library/screen.ts'
 import {chapterList} from '#library/web.ts'
 import {ChapterReader} from '#reader/web.ts'
 
-// The section's chapters in one column: both series on the home, the chapter to pick up pinned first, then what is new, then the rest; a chapter opens straight into the reader over them. The sidebar's sections count what is new, and the bar's search finds a chapter of either series.
 export function OpmPage(h: WebHost, screen: OpmScreen) {
 	const ui = webComponents<never>()
 	return Option.getOrElse(shellProblem(h, ui, screen), () =>
@@ -33,27 +31,36 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 					// Its first read waits as a group header over cover-led rows that fold to two lines when narrow.
 					bones: {head: true, mark: true, twoLine: true},
 					content: () => chapterList(h, screen),
-					lead: Mark(h, {symbol: sectionOf(SECTIONS, screen.section).symbol}),
+					// Search spans both series regardless of the list filter.
+					controls:
+						Option.isNone(screen.shelf.found) &&
+						Segmented(h, 'Series').children(
+							Array.map(FILTERS, filter =>
+								screen.choose(
+									SegmentButton(h, {current: screen.section === filter.id, label: filter.label}),
+									'click',
+									() => Option.some(filter.id)
+								)
+							)
+						),
+					lead: Mark(h, {symbol: CHAPTERS.symbol}),
 					// What the chapters' read stands at: failed and why, waiting or ready.
 					read: Option.getOrElse(screen.failure, () => (screen.waiting ? LOADING : READY)),
 					subtitle: screen.headLine,
-					title: listTitle(sectionOf(SECTIONS, screen.section).label, screen.query)
+					title: listTitle(CHAPTERS.label, screen.query)
 				},
-				// Each section returns to where it was last left; Back from the reader keeps the section, so its place.
+				// Remember the scroll position for each filter.
 				listKey: screen.section,
 				name: 'OPM',
 				notice: screen.notice,
 				retry: screen.retry,
-				// The same search the iPhone's bar sends: a chapter of either series by number, name or series.
 				search: screen
 					.searchInput(SearchInput(h, {label: SEARCH_CHAPTERS, placeholder: SEARCH_OR_JUMP}), 'input')
 					.attr('name', 'search')
 					.value(screen.query),
-				// Each section with its count of new chapters, always in its place.
 				sections: navSections(SECTIONS, {
-					current: screen.section,
+					current: CHAPTERS.id,
 					href: sectionPath,
-					line: section => ({figure: newFigure(screen.shelves, section), summary: Option.none()}),
 					press: section => (el, event) => screen.choose(el, event, () => Option.some(section))
 				})
 			}).key('library'),

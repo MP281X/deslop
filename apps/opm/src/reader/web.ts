@@ -17,7 +17,7 @@ import {
 import {Component, Mount} from 'effect/ui'
 
 import {couldNotLoad, readingOf} from '@deslop/components/format'
-import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Empty, Spinner} from '@deslop/components/web/feedback'
 import {WatchLayout, watch} from '@deslop/components/web/layout'
 import type {WebHost} from '@deslop/components/web/page'
@@ -27,7 +27,7 @@ import type {OpmScreen} from '#app'
 
 import {chapterTitle} from '#chapters/contract.ts'
 import {pageAspect, pageImage} from '#downloads/screen.ts'
-import {SECTIONS, loadingChapter, sectionPath} from '#library/screen.ts'
+import {CHAPTERS, loadingChapter, sectionPath} from '#library/screen.ts'
 import {imaged, readerSized, Message} from '#navigation/screen.ts'
 import {spreadFrame, LOADING_PAGE, PAGE_WORDS} from '#reader/screen.ts'
 import {scanPath, scanBounds} from '#reader/shared.ts'
@@ -354,11 +354,7 @@ export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNu
 	const line = screen.saveProblem ?? screen.notice ?? ''
 	return Reader(h, {
 		// Back to the section the chapter was opened from.
-		back: {
-			href: sectionPath(screen.section),
-			label: sectionOf(SECTIONS, screen.section).label,
-			press: screen.selection.back
-		},
+		back: {href: sectionPath(screen.section), label: CHAPTERS.label, press: screen.selection.back},
 		line: Option.liftPredicate({alert: true, text: line}, found => String.isNonEmpty(found.text)),
 		page: strip(h, screen, reader),
 		title: String.isEmpty(screen.place) ? reader.title : screen.place
