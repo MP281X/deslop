@@ -30,7 +30,6 @@ it('drops the menus over a page’s words, a menu’s heading with its lines, an
 			'### Legal',
 			'*   [Terms](https://rivet.dev/terms/)',
 			'*   [Privacy Policy](https://rivet.dev/privacy/)',
-			'[Discord](https://discord.gg/rivet)',
 			'© 2026 Rivet Gaming, Inc. All rights reserved.',
 			'Postgres is a trademark of the PostgreSQL Community Association.'
 		],
@@ -52,12 +51,24 @@ it('keeps a page whose links are its words, references, tables, a menu of dishes
 	assert.strictEqual(withoutPageChrome(references), references)
 	const gallery = '[![Logo](picture:0)](https://a.dev/)\n\n[Docs](https://a.dev/docs)\n\n[Blog](https://a.dev/blog)'
 	assert.strictEqual(withoutPageChrome(gallery), gallery)
-	const cited = `${references}\n\n- [Workers](https://workers.dev/)\n\n© 2026 DataVendor`
-	assert.strictEqual(withoutPageChrome(cited), cited)
+	const cited = `${references}\n\n- [Workers](https://workers.dev/)`
+	assert.strictEqual(withoutPageChrome(`${cited}\n\n© 2026 DataVendor`), cited)
 	const table = `${WORDS[0] ?? ''}\n\n| [A](https://a.dev/) | [B](https://b.dev/) |\n| --- | --- |\n| [C](https://c.dev/) | [D](https://d.dev/) |`
 	assert.strictEqual(withoutPageChrome(table), table)
 	const menu = `${WORDS[1]}\n\n## Menu\n\nPizza margherita\n\nTiramisu`
 	assert.strictEqual(withoutPageChrome(menu), menu)
+	const dishes =
+		'## Menu\n\n- [Pizza](https://a.dev/pizza)\n\n- [Salad](https://a.dev/salad)\n\n## Reservations\n\nCall us to book a table.'
+	assert.strictEqual(withoutPageChrome(`[Skip to content](https://a.dev/#main)\n\n${dishes}`), dishes)
+	const credited = `![Harbour](picture:0)\n\nPhoto by [Alice](https://alice.dev/)\n\n${WORDS[1]}`
+	assert.strictEqual(withoutPageChrome(`[Skip to content](https://a.dev/#main)\n\n${credited}`), credited)
+	const sources = `${WORDS[1]}\n\n## References\n\n- [Cookies in HTTP](https://a.dev/cookies)\n\n- [Privacy by design](https://b.dev/)`
+	assert.strictEqual(
+		withoutPageChrome(
+			`${sources}\n\n© 2026 Example\n\n[Privacy](https://a.dev/privacy) · [Terms](https://a.dev/terms)`
+		),
+		sources
+	)
 	const pictured = Array.join(['![Harbour](picture:0)', 'The harbour at dawn', WORDS[1] ?? ''], '\n\n')
 	assert.strictEqual(withoutPageChrome(`[Skip to content](https://a.dev/#main)\n\n${pictured}`), pictured)
 	const code = `${WORDS[1]}\n\n\`\`\`\nfirst\n\n\n\nlast\n\`\`\``

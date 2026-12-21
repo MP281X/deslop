@@ -194,10 +194,9 @@ function openable(screen: StashScreen, src: string, alt: string, content: Return
 	)
 }
 
-// Pictures standing together in the note's words: two or more as one grid, two across, so a post's four photos fit one screen; one alone across the column, whole. A picture that cannot load gives way to its alt text.
+// Pictures standing together in the note's words: two or more as one grid, two across, so a post's four photos fit one screen; one alone across the column, whole. A picture that cannot load gives way to its alt text, in its tile's place within a grid, so nothing under it moves.
 function pictureSet(screen: StashScreen, theme: Theme, pictures: readonly InlinePicture[]) {
-	const shown = Array.filter(pictures, found => !screen.pictureUnavailable(found.src))
-	if (shown.length < 2) {
+	if (pictures.length < 2) {
 		return system
 			.Column<never>()
 			.prop('alignment', 'leading')
@@ -220,7 +219,7 @@ function pictureSet(screen: StashScreen, theme: Theme, pictures: readonly Inline
 		.prop('spacing', GRID_GAP)
 		.children(
 			...pipe(
-				shown,
+				pictures,
 				Array.chunksOf(2),
 				Array.map((pair, at) =>
 					system
@@ -229,12 +228,18 @@ function pictureSet(screen: StashScreen, theme: Theme, pictures: readonly Inline
 						.prop('spacing', GRID_GAP)
 						.children(
 							...Array.map(pair, found =>
-								openable(
-									screen,
-									found.src,
-									found.alt,
-									framedPicture(screen, theme, Option.some(found.src), {fill: true, frame: TILE_FRAME})
-								)
+								screen.pictureUnavailable(found.src)
+									? system
+											.Stack<never>()
+											.key(found.src)
+											.prop('modifiers', TILE_FRAME)
+											.children(text(found.alt, [SECONDARY]))
+									: openable(
+											screen,
+											found.src,
+											found.alt,
+											framedPicture(screen, theme, Option.some(found.src), {fill: true, frame: TILE_FRAME})
+										)
 							),
 							// A last picture alone keeps a tile's width, its neighbour's place left empty.
 							pair.length === 1 && system.Stack<never>().prop('modifiers', [...TILE_FRAME, HIDDEN])

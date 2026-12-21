@@ -416,7 +416,13 @@ const Screen = Component.define({
 		},
 		SearchText: ($, input) => searchFor($, input.text),
 		Settled: settled,
-		Thumbnail: ($, input) => $.evolve({thumbnails: fetchedPicture($.model, input)}),
+		// A picture that fails while the viewer shows it closes the viewer for good, so a retry never reopens it unasked.
+		Thumbnail: ($, input) =>
+			$.evolve({
+				thumbnails: fetchedPicture($.model, input),
+				viewing:
+					Option.isNone(input.file) && Option.contains($.model.viewing, input.key) ? Option.none() : $.model.viewing
+			}),
 		ToggleLook: $ => $.evolve({lookOpen: !$.model.lookOpen}),
 		Unstick: ($, input) => $.evolve({waiting: unstuck($.model, input.id)}),
 		ViewPicture: ($, input) => $.evolve({viewing: Option.some(input.src)}),

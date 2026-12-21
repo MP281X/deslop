@@ -119,9 +119,11 @@ private struct PhotoPager: View {
         drop = value.translation.height
       }
       .onEnded { value in
-        // Only a swipe that went down closes it; a quick diagonal turn of the pages never does.
-        let downward = abs(value.translation.height) > abs(value.translation.width) * 1.2 && drop > 0
-        if downward, drop > 120 || value.predictedEndTranslation.height > 320 {
+        // Only a swipe that ends down, mostly vertical, closes it; a quick diagonal turn of the pages or a swipe that
+        // came back up never does.
+        let down = value.translation.height
+        let downward = drop > 0 && down > 0 && down > abs(value.translation.width) * 1.2
+        if downward, down > 120 || value.predictedEndTranslation.height > 320 {
           close()
         } else {
           withAnimation(reduceMotion ? nil : .snappy) { drop = 0 }

@@ -47,6 +47,8 @@ const LIST_LINE = /^(?:(?<ordered>\d+[.)])|[-*•])\s+(?<item>.*)$/u
 const INLINE_ITEM = /(?:^|\s+)[*•]\s+/u
 // Two or more hashtags closing a paragraph.
 const CLOSING_HASHTAGS = /\s+(?<tags>#[\p{L}\p{N}_]+(?:\s+#[\p{L}\p{N}_]+)+)\s*$/u
+// A paragraph of pictures alone, such as a post's photos each set apart by a blank line.
+const PICTURES_ONLY = /^(?:!\[[^\]\n]*\]\([^)\s]+(?:\s+"[^"]*")?\)\s*)+$/u
 // A fenced code block, its text never Markdown; splitting on it leaves the code at odd places.
 export const FENCED_CODE = /(?<fenced>^```[^\n]*\n[\s\S]*?(?:^```[ \t]*$|(?![\s\S])))/mu
 export const MARKDOWN_HEADING = /^(?<hashes>#{1,6})\s+(?<title>[^\n]*)$/u
@@ -538,67 +540,85 @@ export function markdownBlocks(
 	markdown: string,
 	options: {readonly owner?: PictureOwner} = {}
 ): readonly MarkdownBlock[] {
-	return Array.flatMap(markdownSections(markdown), block => {
-		// A picture used as the cover leaves no empty paragraph in the article.
-		if (
-			Predicate.isNotUndefined(options.owner) &&
-			String.startsWith(block, '![') &&
-			Array.isReadonlyArrayEmpty(inlineRuns(block, options.owner))
-		) {
-			return []
-		}
-		if (String.startsWith(block, '```')) {
-			return [blank('code', {text: pipe(block, String.replace(/^```[^\n]*\n?/u, ''), String.replace(/\n?```$/u, ''))})]
-		}
-		if (Option.isSome(String.match(block, /^(?:---+|\*\*\*+|___+)$/u))) return [blank('rule')]
-		const heading = Option.getOrUndefined(String.match(block, MARKDOWN_HEADING))
-		if (Predicate.isNotUndefined(heading)) {
-			return [
-				blank('heading', {
-					level: heading.groups?.['hashes']?.length ?? 1,
-					text: String.trim(heading.groups?.['title'] ?? '')
-				})
-			]
-		}
-		// Continuation lines stay with their item. A change of marker starts a different list.
-		return pipe(
-			String.split(block, '\n'),
-			Array.map(line => {
-				const text = String.trim(line)
-				return pipe(
-					text,
-					String.match(LIST_LINE),
-					Option.match({
-						onNone: () => ({
-							indented: Option.isSome(String.match(line, /^\s/u)),
-							kind: String.startsWith(text, '> ') || text === '>' ? 'quote' : 'prose',
-							text
-						}),
-						onSome: match => ({
-							indented: false,
-							kind: Predicate.isNotUndefined(match.groups?.['ordered']) ? 'ordered' : 'unordered',
-							text: String.trim(match.groups?.['item'] ?? '')
-						})
-					})
+	// Paragraphs of pictures alone one after another read as one, so a post's photos set apart by blank lines still show as one grid.
+	return pipe(
+		markdownSections(markdown),
+		Array.match({
+			onEmpty: Array.empty<string>,
+			onNonEmpty: found =>
+				pipe(
+					found,
+					Array.groupWith(
+						(next, head) =>
+							Option.isSome(String.match(next, PICTURES_ONLY)) && Option.isSome(String.match(head, PICTURES_ONLY))
+					),
+					Array.map(Array.join('\n'))
 				)
-			}),
-			Array.groupWith((next, head) => (head.kind === 'ordered' || head.kind === 'unordered') && next.indented),
-			Array.map(item => ({
-				kind: Array.headNonEmpty(item).kind,
-				text: pipe(item, Array.map(Struct.get('text')), Array.join(' '))
-			})),
-			Array.groupWith((next, head) => next.kind === head.kind),
-			Array.flatMap(run => {
-				const kind = Array.headNonEmpty(run).kind
-				const items = Array.map(run, Struct.get('text'))
-				if (kind === 'prose') return prose(Array.join(items, '\n'))
-				if (kind === 'quote') {
-					return [blank('quote', {text: pipe(items, Array.map(String.replace(/^> ?/u, '')), Array.join('\n'))})]
-				}
-				return [blank(kind === 'ordered' ? 'ordered' : 'list', {items})]
-			})
-		)
-	})
+		}),
+		Array.flatMap(block => {
+			// A picture used as the cover leaves no empty paragraph in the article.
+			if (
+				Predicate.isNotUndefined(options.owner) &&
+				String.startsWith(block, '![') &&
+				Array.isReadonlyArrayEmpty(inlineRuns(block, options.owner))
+			) {
+				return []
+			}
+			if (String.startsWith(block, '```')) {
+				return [
+					blank('code', {text: pipe(block, String.replace(/^```[^\n]*\n?/u, ''), String.replace(/\n?```$/u, ''))})
+				]
+			}
+			if (Option.isSome(String.match(block, /^(?:---+|\*\*\*+|___+)$/u))) return [blank('rule')]
+			const heading = Option.getOrUndefined(String.match(block, MARKDOWN_HEADING))
+			if (Predicate.isNotUndefined(heading)) {
+				return [
+					blank('heading', {
+						level: heading.groups?.['hashes']?.length ?? 1,
+						text: String.trim(heading.groups?.['title'] ?? '')
+					})
+				]
+			}
+			// Continuation lines stay with their item. A change of marker starts a different list.
+			return pipe(
+				String.split(block, '\n'),
+				Array.map(line => {
+					const text = String.trim(line)
+					return pipe(
+						text,
+						String.match(LIST_LINE),
+						Option.match({
+							onNone: () => ({
+								indented: Option.isSome(String.match(line, /^\s/u)),
+								kind: String.startsWith(text, '> ') || text === '>' ? 'quote' : 'prose',
+								text
+							}),
+							onSome: match => ({
+								indented: false,
+								kind: Predicate.isNotUndefined(match.groups?.['ordered']) ? 'ordered' : 'unordered',
+								text: String.trim(match.groups?.['item'] ?? '')
+							})
+						})
+					)
+				}),
+				Array.groupWith((next, head) => (head.kind === 'ordered' || head.kind === 'unordered') && next.indented),
+				Array.map(item => ({
+					kind: Array.headNonEmpty(item).kind,
+					text: pipe(item, Array.map(Struct.get('text')), Array.join(' '))
+				})),
+				Array.groupWith((next, head) => next.kind === head.kind),
+				Array.flatMap(run => {
+					const kind = Array.headNonEmpty(run).kind
+					const items = Array.map(run, Struct.get('text'))
+					if (kind === 'prose') return prose(Array.join(items, '\n'))
+					if (kind === 'quote') {
+						return [blank('quote', {text: pipe(items, Array.map(String.replace(/^> ?/u, '')), Array.join('\n'))})]
+					}
+					return [blank(kind === 'ordered' ? 'ordered' : 'list', {items})]
+				})
+			)
+		})
+	)
 }
 
 // A picture in a note's words, at its place among them.

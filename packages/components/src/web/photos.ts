@@ -18,6 +18,11 @@ export function PhotoGrid<M>(h: Html.H<M>, options: {readonly count: number; rea
 		.attrs({'aria-label': options.label, 'data-count': `${options.count}`, role: 'group'})
 }
 
+// A tile whose picture could not load: its description in the tile's place, so the grid keeps its shape and says what was there.
+export function PhotoMissing<M>(h: Html.H<M>, description: string) {
+	return h.div.class('ui-photo-missing').attr('role', 'img').attr('aria-label', description).children(description)
+}
+
 // A picture that opens the viewer on it: in a `PhotoGrid` it fills its tile, cropped; alone it keeps its own shape.
 export function PhotoOpen<M>(h: Html.H<M>, label: string) {
 	return h.button.class('ui-photo-open').attrs({'aria-haspopup': 'dialog', 'aria-label': label, type: 'button'})
@@ -97,6 +102,9 @@ const LightboxPlace = Mount.makeStream(
 			dialog.addEventListener('click', click)
 			dialog.addEventListener('dblclick', zoom)
 			strip.addEventListener('scroll', mark, {passive: true})
+			// Pictures that land after it opens take their place in the count and out of a screen reader's reach.
+			const arrivals = new MutationObserver(mark)
+			arrivals.observe(strip, {childList: true})
 			// It opens on the picture tapped, already in place, never sliding there.
 			const frame = requestAnimationFrame(() => {
 				strip.scrollTo({behavior: 'instant', left: initial.index * strip.clientWidth})
@@ -118,6 +126,7 @@ const LightboxPlace = Mount.makeStream(
 				dialog.removeEventListener('click', click)
 				dialog.removeEventListener('dblclick', zoom)
 				strip.removeEventListener('scroll', mark)
+				arrivals.disconnect()
 			}
 		})
 )

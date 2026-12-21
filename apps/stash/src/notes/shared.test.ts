@@ -162,6 +162,11 @@ it('keeps the note’s own picture in a grid it stands in, and leaves it where i
 		[`/api/notes/${OWNER.id}/pictures/0`, `/api/notes/${OWNER.id}/pictures/1`]
 	])
 	assert.deepStrictEqual(sources('![A](picture:0)'), [])
+	// Photos each set apart by a blank line still read as one grid.
+	assert.deepStrictEqual(
+		Array.map(markdownBlocks('![A](picture:0)\n\n![B](picture:1)\n\nWords.', {owner}), Struct.get('kind')),
+		['paragraph', 'paragraph']
+	)
 	// The viewer turns through what the words show, never an example in code.
 	assert.deepStrictEqual(
 		Array.map(picturesOf('![C](picture:2)\n\n```\n![B](picture:1)\n```', owner), Struct.get('src')),

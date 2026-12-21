@@ -19,7 +19,7 @@ import {
 import {Empty, Notice} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Lightbox, PhotoGrid, PhotoOpen} from '@deslop/components/web/photos'
+import {Lightbox, PhotoGrid, PhotoMissing, PhotoOpen} from '@deslop/components/web/photos'
 import type {PaneOptions} from '@deslop/components/web/shell'
 import {Picture} from '@deslop/components/web/status'
 import {Cell, Matched, Meta, RowTarget, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
@@ -199,8 +199,7 @@ function block(
 	if (content.kind === 'code') return [ProseCode(h, content.text).key(`${index}`)]
 	// A paragraph's words, and each set of pictures standing together in it as one grid between them; a picture alone keeps its shape.
 	return Array.map(pictureGroups(content.text, note), (group, at) => {
-		const shown = Array.filter(group.pictures, found => !screen.pictureUnavailable(found.src))
-		if (shown.length < 2) {
+		if (group.pictures.length < 2) {
 			return ProseText(h, 'paragraph')
 				.key(`${index}:${at}`)
 				.children(
@@ -211,9 +210,16 @@ function block(
 							)
 				)
 		}
-		return PhotoGrid(h, {count: shown.length, label: NOTE_WORDS.pictures(shown.length)})
+		// A tile whose picture failed keeps its place and says what it showed, so nothing under the grid moves.
+		return PhotoGrid(h, {count: group.pictures.length, label: NOTE_WORDS.pictures(group.pictures.length)})
 			.key(`${index}:${at}`)
-			.children(Array.map(shown, found => picture(h, screen, found, {tile: true})))
+			.children(
+				Array.map(group.pictures, found =>
+					screen.pictureUnavailable(found.src)
+						? PhotoMissing(h, found.alt).key(found.src)
+						: picture(h, screen, found, {tile: true})
+				)
+			)
 	})
 }
 

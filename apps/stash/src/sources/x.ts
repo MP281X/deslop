@@ -112,9 +112,20 @@ function followed(post: FxAnyPost, link: string) {
 	return !ownMedia(post, link) && (!X_LINK.test(link) || String.includes(link, '/status/'))
 }
 
-// Whether a word of a post is a link to read written whole, with or without a sentence's closing mark after it.
+// The marks a word may open with before a link, as in `(https://…)`.
+function opening(word: string) {
+	return pipe(String.match(word, /^[(["'“‘]*/u), Option.flatMap(Array.head), Option.getOrElse(Function.constant('')))
+}
+
+// Whether a word of a post is a link to read written whole, inside its marks or with a sentence's closing mark after it.
 function showsWhole(word: string, link: string) {
-	return String.startsWith(word, link) && namesLink(word, link)
+	const rest = String.slice(word, opening(word).length)
+	return String.startsWith(rest, link) && namesLink(rest, link)
+}
+
+// A link written as Markdown, its own parentheses escaped so the address reads whole.
+function markdownLink(link: string) {
+	return `[${link}](${pipe(link, String.replaceAll('(', '%28'), String.replaceAll(')', '%29'))})`
 }
 
 // A post's words with each link to read they show whole written as a link, so the reader shows it once and the organizer can follow it.
@@ -127,7 +138,11 @@ function linkedWords(post: FxAnyPost) {
 			pipe(
 				links,
 				Array.findFirst(link => showsWhole(word, link)),
-				Option.match({onNone: () => word, onSome: link => `[${link}](${link})${String.slice(word, link.length)}`})
+				Option.match({
+					onNone: () => word,
+					onSome: link =>
+						`${opening(word)}${markdownLink(link)}${String.slice(word, opening(word).length + link.length)}`
+				})
 			)
 		),
 		Array.join(' ')
@@ -154,7 +169,7 @@ function pictured(post: FxAnyPost) {
 							Array.some(word => showsWhole(word, link))
 						)
 				),
-				Array.map(link => `[${link}](${link})`)
+				Array.map(markdownLink)
 			)
 		],
 		'\n'
