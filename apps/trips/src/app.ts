@@ -4,11 +4,11 @@ import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 import type {Component, View} from 'effect/ui'
 
-import {RECONNECTING, countOf} from '@deslop/components/format'
+import {RECONNECTING} from '@deslop/components/format'
 import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
-import {freshnessOf, headLine} from '@deslop/components/verdict'
+import {Freshness, freshnessOf, headLine} from '@deslop/components/verdict'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -182,14 +182,8 @@ const Screen = definition.make({
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			dropShare: p.part((el, event: string, shareId: ShareId) => el.on(event, Message.DropShare({id: shareId}))),
 			error: model.error,
-			// The line under the title: how current the board is, then the trips it holds.
-			headLine: headLine(
-				freshness,
-				Option.match(listed, {
-					onNone: () => [],
-					onSome: found => [countOf((model.section === 'past' ? found.past : found.upcoming).length, 'trip', 'trips')]
-				})
-			),
+			// The line under the title only when the board is not current: when it last answered, or offline. Live, the title stands alone.
+			headLine: Freshness.isAnyOf(['Live'])(freshness) ? '' : headLine(freshness, []),
 			itinerary: listed,
 			// Actions in the selected leg and its journey.
 			legAction: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>

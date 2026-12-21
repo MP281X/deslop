@@ -39,7 +39,6 @@
 	box-sizing: border-box;
 	height: var(--bar);
 	padding: 0 8px 0 var(--gutter);
-	border-bottom: 1px solid var(--line);
 	white-space: nowrap;
 }
 
@@ -386,26 +385,15 @@
 	font-family: var(--mono);
 }
 
-/* Search waits behind its glyph, with ⌘K beside it on a keyboard: no field stands in the bar until it is asked for, or while it holds a query. */
+/* Search stands nowhere in the bar until ⌘K or Ctrl+K asks for it, or while it holds a query: until then the field is only for the keyboard and the screen reader. */
 .ui-bar .ui-command > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) {
-	position: relative;
-	justify-content: center;
-	width: auto;
-	min-width: var(--control);
-	background: none;
-	cursor: pointer;
-}
-
-.ui-bar .ui-command > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) > input {
 	position: absolute;
-	inset: 0;
-	width: 100%;
-	opacity: 0;
-	cursor: pointer;
-}
-
-.ui-bar .ui-command > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) > .ui-icon {
-	color: var(--muted);
+	width: 1px;
+	min-width: 0;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
 }
 
 .ui-bar-start,
