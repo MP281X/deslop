@@ -35,15 +35,7 @@ export const Resource = Schema.Literals(['CPU', 'RAM', 'Disk used'])
 export const HIGH_LOAD = 0.75
 export const NEARLY_FULL = 0.9
 
-export function machineHost(snapshot: Pick<InventoryWatch, 'items'>) {
-	return pipe(
-		snapshot.items,
-		Array.findFirst(item => Option.contains(item.self, true)),
-		Option.flatMap(Struct.get('hostname'))
-	)
-}
-
-export function machineDetail(snapshot: InventoryWatch, history: Option.Option<MachineHistory>) {
+export function machineDetail(list: Pick<InventoryWatch, 'host'>, history: Option.Option<MachineHistory>) {
 	const latest = Option.flatMap(history, found => Array.last(found.points))
 	return {
 		diskTotal: pipe(
@@ -52,7 +44,7 @@ export function machineDetail(snapshot: InventoryWatch, history: Option.Option<M
 			Option.getOrElse(Function.constant(0))
 		),
 		memoryTotal: Option.match(latest, {onNone: Function.constant(0), onSome: Struct.get('memoryTotal')}),
-		name: Option.match(machineHost(snapshot), {
+		name: Option.match(list.host, {
 			onNone: Function.constant('Machine'),
 			onSome: hostname => Array.headNonEmpty(String.split(hostname, '.'))
 		})

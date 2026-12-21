@@ -274,54 +274,57 @@ export function processTree(h: WebHost, screen: DeployScreen) {
 	// Processes keep their last hour whatever the range, and their head and sparks say so.
 	const hour = hourOf(screen.processBoard)
 	const axis = trackAxis(hour, screen)
-	return [
-		processes.error && Notice(h, {text: 'Process history incomplete', tone: 'warning'}),
-		Table(h, {
-			columns: [PROCESS_COLUMNS.name, PROCESS_COLUMNS.cpu, PROCESS_COLUMNS.memory],
-			head: [nameHead(h, axis), sortHead(h, screen, 'cpu'), sortHead(h, screen, 'memory')],
-			key: 'processes',
-			label: PROCESS_HOUR,
-			rows: Array.map(processes.rows, entry =>
-				TableRow(h, {key: entry.row.key}).children(
-					Cell(h, PROCESS_COLUMNS.name, {depth: entry.depth, name: true}).children(
-						Option.match(entry.toggle, {
-							onNone: () => RowFoldGap(h),
-							onSome: key =>
-								screen.toggleRoot(
-									RowFold(h, {
-										expanded: entry.expanded,
-										label: `${entry.expanded ? 'Collapse' : 'Expand'} ${entry.title}`
-									}),
-									'click',
-									key
-								)
-						}),
-						processCover(h, entry.row.label.name, entry.title),
-						Text(h, {ends: true, text: entry.title}),
-						entry.row.stopped && Meta(h, STATUS.stopped)
-					),
-					Cell(h, PROCESS_COLUMNS.cpu).children(
-						usage(h, hour, {
-							capacity: 100,
-							metric: 'cpu',
-							name: entry.title,
-							pending: processes.pending,
-							points: entry.row.cpu
-						})
-					),
-					Cell(h, PROCESS_COLUMNS.memory).children(
-						usage(h, hour, {
-							capacity: machine.memoryTotal,
-							metric: 'memory',
-							name: entry.title,
-							pending: processes.pending,
-							points: entry.row.memory
-						})
+	return {
+		content: [
+			processes.error && Notice(h, {text: 'Process history incomplete', tone: 'warning'}),
+			Table(h, {
+				columns: [PROCESS_COLUMNS.name, PROCESS_COLUMNS.cpu, PROCESS_COLUMNS.memory],
+				head: [nameHead(h, axis), sortHead(h, screen, 'cpu'), sortHead(h, screen, 'memory')],
+				key: 'processes',
+				label: PROCESS_HOUR,
+				rows: Array.map(processes.rows, entry =>
+					TableRow(h, {key: entry.row.key}).children(
+						Cell(h, PROCESS_COLUMNS.name, {depth: entry.depth, name: true}).children(
+							Option.match(entry.toggle, {
+								onNone: () => RowFoldGap(h),
+								onSome: key =>
+									screen.toggleRoot(
+										RowFold(h, {
+											expanded: entry.expanded,
+											label: `${entry.expanded ? 'Collapse' : 'Expand'} ${entry.title}`
+										}),
+										'click',
+										key
+									)
+							}),
+							processCover(h, entry.row.label.name, entry.title),
+							Text(h, {ends: true, text: entry.title}),
+							entry.row.stopped && Meta(h, STATUS.stopped)
+						),
+						Cell(h, PROCESS_COLUMNS.cpu).children(
+							usage(h, hour, {
+								capacity: 100,
+								metric: 'cpu',
+								name: entry.title,
+								pending: processes.pending,
+								points: entry.row.cpu
+							})
+						),
+						Cell(h, PROCESS_COLUMNS.memory).children(
+							usage(h, hour, {
+								capacity: machine.memoryTotal,
+								metric: 'memory',
+								name: entry.title,
+								pending: processes.pending,
+								points: entry.row.memory
+							})
+						)
 					)
 				)
-			)
-		})
-	]
+			})
+		],
+		count: processes.count
+	}
 }
 
 // While history is read, the usage cells wait in place, so only a failed read puts a line above the table.

@@ -29,9 +29,9 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
-import {AppId, AppRequest, InventoryWatch, ItemId, SourceRead} from '#inventory/contract.ts'
+import {AppId, AppRequest, InventoryRow, InventoryWatch, ItemId, SourceRead} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
-import {historyApp} from '#inventory/shared.ts'
+import {historyApp, inventoryFrames} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {AppHour, HistoryQuery, MachineHistory} from '#metrics/contract.ts'
 import {appHistoryFrames, machineHistoryFrames} from '#metrics/shared.ts'
@@ -110,7 +110,11 @@ export class SavedDeploy extends Schema.Class<SavedDeploy, {readonly brand: uniq
 			),
 			inventory: InventoryWatch.make(
 				Struct.assign(watch, {
-					items: Array.map(watch.items, item => ({...item, failure: Option.none(), processes: Option.none()})),
+					rows: Array.map(watch.rows, row =>
+						InventoryRow.make(
+							Struct.assign(row, {item: {...row.item, failure: Option.none(), processes: Option.none()}})
+						)
+					),
 					sources: Array.map(watch.sources, source => SourceRead.make({error: Option.none(), name: source.name}))
 				})
 			),
@@ -156,7 +160,13 @@ const makeReads = Effect.fnUntraced(function* () {
 		protocol: shell.protocol
 	}) {}
 
-	const inventoryAtom = liveAtom(shell, Client, 'inventory.watch')
+	const inventoryAtom = shell.stream(Client.runtime, get =>
+		keepValueThroughOutages(
+			get,
+			inventoryFrames(Stream.unwrap(Client.useSync(call => call('inventory.watch', undefined)))),
+			reconnectOnDrop
+		)
+	)
 	const startsAtom = liveAtom(shell, Client, 'metrics.starts')
 	const historyAtoms = Atom.family((range: Range) => {
 		const frames = machineHistoryFrames(
@@ -176,12 +186,12 @@ const makeReads = Effect.fnUntraced(function* () {
 		const range = rangeOf(route)
 		const watch = Option.getOrUndefined(read(inventoryAtom))
 		if (Predicate.isUndefined(watch)) return Option.none()
+		const rows = Record.fromIterableBy(watch.rows, row => row.item.id)
 		// The app whose detail the route opens.
-		const items = Record.fromIterableBy(watch.items, Struct.get('id'))
 		const id = pipe(
 			appOf(route),
-			Option.flatMap(item => Record.get(items, item)),
-			Option.flatMap(historyApp),
+			Option.flatMap(item => Record.get(rows, item)),
+			Option.flatMap(row => historyApp(row.item)),
 			Option.getOrUndefined
 		)
 		return Option.some(

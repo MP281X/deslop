@@ -385,6 +385,7 @@ export function screenOf(model: Model, now: DateTime.Utc, metric: TimelineMetric
 			: undefined,
 		page: HOME,
 		processBoard: read.processBoard,
+		processesAt: Option.flatMap(read.snapshot, Struct.get('processesAt')),
 		range: read.range,
 		reads: [model.inventory, model.metrics, model.appHistory, model.starts],
 		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),

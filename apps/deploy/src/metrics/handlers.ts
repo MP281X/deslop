@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Effect, Function, HashSet, Option, Struct} from 'effect'
+import {Array, DateTime, Duration, Effect, Function, HashSet, Option, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -13,9 +13,9 @@ import {Metrics} from './server.ts'
 import {pointOf} from './shared.ts'
 
 import type {TimelineMetric} from '#home/screen.ts'
-import {InventoryWatch} from '#inventory/contract.ts'
+import {InventoryRow, InventoryWatch} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
-import {workloadName} from '#inventory/shared.ts'
+import {listStatus, rowOrder, workloadName, workloads} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
 import {readMachine} from '#workspace/screen.ts'
@@ -57,6 +57,7 @@ export const pageRead = Effect.fn('Metrics.pageRead')(function* (
 		[services.metrics.read(HistoryQuery.make({minutes: Duration.hours(1)})), services.machine.snapshot],
 		{concurrency: 'unbounded'}
 	)
+	const shown = Struct.assign(snapshot, {items: Array.filter(snapshot.items, keep)})
 	return {
 		history: MachineHistory.make({
 			disks: history.disks,
@@ -66,10 +67,13 @@ export const pageRead = Effect.fn('Metrics.pageRead')(function* (
 			time: history.time
 		}),
 		inventory: InventoryWatch.make({
-			items: Array.filter(snapshot.items, keep),
-			scopeOrigin: services.scopeOrigin,
-			sources: snapshot.sources,
-			time: snapshot.time
+			...listStatus(shown),
+			rows: pipe(
+				workloads(shown.items),
+				Array.sort(rowOrder),
+				Array.map(row => InventoryRow.make(row))
+			),
+			scopeOrigin: services.scopeOrigin
 		}),
 		now: yield* DateTime.now
 	}

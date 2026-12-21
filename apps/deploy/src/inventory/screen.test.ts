@@ -7,14 +7,15 @@ import {AsyncResult} from 'effect/reactivity'
 import {
 	ExposureName,
 	InventoryItem,
+	InventoryRow,
 	InventoryWatch,
 	ItemId,
-	PortItem,
 	ProcessTrack,
 	SourceRead,
 	UnitId
 } from './contract.ts'
-import {absenceConfirmed, badgeOf, listItem, rowsOf} from './screen.ts'
+import {absenceConfirmed, badgeOf, listItem} from './screen.ts'
+import {rowOrder, workloads} from './shared.ts'
 
 import {appDetail} from '#app-detail/screen.ts'
 import {exposureRows} from '#exposures/screen.ts'
@@ -31,7 +32,7 @@ const SERVICE = InventoryItem.make({
 })
 
 function socket(address: string, protocol: Option.Option.Value<InventoryItem['protocol']>) {
-	return PortItem.make({
+	return InventoryItem.make({
 		address: Option.some(address),
 		detail: '',
 		http: Option.some(protocol === 'tcp'),
@@ -105,18 +106,10 @@ function unit(name: string, health: InventoryItem['health'], memory: number) {
 }
 
 function named(memory: {readonly alpha: number; readonly beta: number}) {
-	return Array.map(
-		rowsOf(
-			AsyncResult.success(
-				InventoryWatch.make({
-					items: [unit('beta', 'quiet', memory.beta), unit('gamma', 'error', 5), unit('alpha', 'quiet', memory.alpha)],
-					scopeOrigin: Option.none<string>(),
-					sources: [],
-					time: DateTime.makeUnsafe(0)
-				})
-			)
-		),
-		found => found.item.name
+	return pipe(
+		workloads([unit('beta', 'quiet', memory.beta), unit('gamma', 'error', 5), unit('alpha', 'quiet', memory.alpha)]),
+		Array.sort(rowOrder),
+		Array.map(found => found.item.name)
 	)
 }
 
@@ -129,7 +122,8 @@ it('lists problems first, then by name, whatever memory each holds', () => {
 it('only confirms a missing or filtered row after its collector succeeds', () => {
 	const filtered = {...SERVICE, active: false, state: 'inactive'}
 	const snapshot = InventoryWatch.make({
-		items: [filtered],
+		host: Option.none<string>(),
+		rows: Array.map(workloads([filtered]), row => InventoryRow.make(row)),
 		scopeOrigin: Option.none<string>(),
 		sources: [SourceRead.make({error: Option.none<string>(), name: 'User services'})],
 		time: DateTime.makeUnsafe(0)

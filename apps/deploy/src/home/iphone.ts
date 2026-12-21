@@ -1,8 +1,8 @@
 import type {DateTime} from 'effect'
-import {Array, Number, Option, Predicate} from 'effect'
+import {Array, Function, Number, Option, Predicate} from 'effect'
 
 import {SLOTS} from '@deslop/components/board'
-import {STATUS, READING} from '@deslop/components/format'
+import {STATUS, READING, percentOf} from '@deslop/components/format'
 import {text} from '@deslop/components/native/grouped'
 import {historyTicks} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
@@ -22,7 +22,7 @@ import {capacityAxis, capacityBands, latestOf, restartTrack, trackOf} from './sc
 import type {AppId} from '#inventory/contract.ts'
 import {processMark} from '#inventory/screen.ts'
 import type {Board} from '#machine/screen.ts'
-import {usageLabel} from '#processes/screen.ts'
+import {bytesLabel} from '#metrics/screen.ts'
 
 export type Machine = Option.Option.Value<DeployScreen['machine']>
 
@@ -31,7 +31,7 @@ function usageOf(series: {readonly cpu: Series; readonly memory: Series}, option
 	const cpu = latestOf(series.cpu)
 	const memory = latestOf(series.memory)
 	if (options.pending && Option.isNone(cpu) && Option.isNone(memory)) return READING
-	return usageLabel(cpu, memory)
+	return `${Option.match(cpu, {onNone: Function.constant('—'), onSome: percentOf})} · ${Option.match(memory, {onNone: Function.constant('—'), onSome: bytesLabel})}`
 }
 
 // A track header's size: a caption over the host strip's narrow columns, a footnote over a detail's full-width tracks.

@@ -1,4 +1,3 @@
-import type {DateTime} from 'effect'
 import {Array, Function, MutableHashSet, Number, Option, Order, Record, String, Struct, Tuple, pipe} from 'effect'
 
 import type {SymbolName} from '@deslop/components/model'
@@ -249,11 +248,7 @@ export function processOwner(cgroup: string) {
 	)
 }
 
-export function attachProcesses(
-	items: readonly InventoryItem[],
-	records: readonly {owner: AppId; process: Process}[],
-	processesAt: DateTime.Utc
-) {
+export function attachProcesses(items: readonly InventoryItem[], records: readonly {owner: AppId; process: Process}[]) {
 	const owners = Array.groupBy(records, Struct.get('owner'))
 	return Array.map(items, item => ({
 		...item,
@@ -264,7 +259,6 @@ export function attachProcesses(
 					Struct.get('process')
 				)
 			)
-		),
-		processesAt: Option.some(processesAt)
+		)
 	}))
 }

@@ -19,6 +19,7 @@ import {
 	Ref,
 	Schedule,
 	Stream,
+	Struct,
 	SubscriptionRef,
 	pipe
 } from 'effect'
@@ -168,7 +169,7 @@ export class Inventory extends Context.Service<
 						const raw = Array.flatMap(sources, source => source.items)
 						const items = Option.match(collected.scan, {
 							onNone: () => raw,
-							onSome: measurement => attachProcesses(raw, measurement.records, measurement.time)
+							onSome: measurement => attachProcesses(raw, measurement.records)
 						})
 						yield* Effect.annotateCurrentSpan(
 							'failed',
@@ -176,6 +177,7 @@ export class Inventory extends Context.Service<
 						)
 						return Snapshot.make({
 							items,
+							processesAt: Option.map(collected.scan, Struct.get('time')),
 							sources: [
 								...Array.map(sources, source => source.source),
 								SourceRead.make({error: collected.error, name: 'Processes'})
@@ -306,8 +308,8 @@ export class Inventory extends Context.Service<
 	static readonly layer = Layer.provide(this.#source, Digest.layerWebCrypto)
 }
 
-export function watchInventory(
-	view: (snapshot: Snapshot) => Effect.Effect<Snapshot>,
+export function watchInventory<A>(
+	view: (snapshot: Snapshot) => Effect.Effect<A>,
 	inventory: Inventory['Service'],
 	exposureChanges: Stream.Stream<unknown>
 ) {

@@ -107,7 +107,6 @@ it('opens a whole workload or a detail root, keeping live and sampled descendant
 		name: UnitId.make('deslop-proof.service'),
 		owned: Option.some(true),
 		processes: Option.some([parent, child, grandchild]),
-		processesAt: Option.some(time),
 		scope: Option.some('user'),
 		state: 'active',
 		url: Option.none()
@@ -124,12 +123,10 @@ it('opens a whole workload or a detail root, keeping live and sampled descendant
 		restarts: [],
 		time
 	})
-	const first = inventoryHistory(
-		{...item, processesAt: Option.some(DateTime.subtract(time, {minutes: 2}))},
-		Option.none()
-	)
-	const history = inventoryHistory(item, first)
-	const state = {expanded: [], sort: Option.none(), track: () => Option.some(AsyncResult.success(hour))}
+	const processesAt = Option.some(time)
+	const first = inventoryHistory(item, Option.some(DateTime.subtract(time, {minutes: 2})), Option.none())
+	const history = inventoryHistory(item, processesAt, first)
+	const state = {expanded: [], processesAt, sort: Option.none(), track: () => Option.some(AsyncResult.success(hour))}
 	const closed = subtree(board, item, state)
 	assert.isTrue(closed.hasChildren)
 	assert.isFalse(closed.expanded)

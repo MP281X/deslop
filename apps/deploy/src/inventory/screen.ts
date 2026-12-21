@@ -25,9 +25,9 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 import {DeployReadFailure} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
-import type {ItemId, ProcessTrack} from './contract.ts'
+import type {InventoryRow, ItemId, ProcessTrack} from './contract.ts'
 import {InventoryItem, InventoryWatch} from './contract.ts'
-import {rowOrder, workloadName, workloads} from './shared.ts'
+import {workloadName} from './shared.ts'
 import type {Row} from './shared.ts'
 
 import {processSymbol} from '#processes/shared.ts'
@@ -243,20 +243,8 @@ export function listItem(
 	}
 }
 
-const snapshotRows = new WeakMap<InventoryWatch, readonly Row[]>()
-
 export function rowsOf(inventory: InventoryRead) {
-	return pipe(
-		AsyncResult.value(inventory),
-		Option.map(snapshot => {
-			const stored = snapshotRows.get(snapshot)
-			if (Predicate.isNotUndefined(stored)) return stored
-			const rows = Array.sort(workloads(snapshot.items), rowOrder)
-			snapshotRows.set(snapshot, rows)
-			return rows
-		}),
-		Option.getOrElse(Array.empty<Row>)
-	)
+	return Option.match(AsyncResult.value(inventory), {onNone: Array.empty<InventoryRow>, onSome: Struct.get('rows')})
 }
 
 // Only an authoritative absence may drop the current selection. Hidden rows aren't valid detail targets.

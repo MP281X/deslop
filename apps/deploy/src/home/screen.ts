@@ -43,7 +43,6 @@ import {
 import {AppHour, ProcessUsage, ProcessHistory} from '#metrics/contract.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
-import {checkedSince} from '#processes/screen.ts'
 import {processList} from '#processes/shared.ts'
 
 // Trouble ranks first, then a spike, then the rest.
@@ -333,7 +332,7 @@ function appProcesses(
 	board: Board,
 	item: InventoryItem,
 	read: Option.Option<AppRead>,
-	options: {readonly collapsed: boolean}
+	options: {readonly collapsed: boolean; readonly processesAt: Option.Option<DateTime.Utc>}
 ) {
 	const hour = pipe(
 		read,
@@ -370,7 +369,10 @@ function appProcesses(
 				const stopped =
 					Predicate.isUndefined(measured) &&
 					Option.isSome(item.processes) &&
-					Option.exists(last, sample => checkedSince(item, sample.time))
+					// Only a scan since its last reading can say that a process is gone.
+					Option.exists(last, sample =>
+						Option.exists(options.processesAt, time => DateTime.isGreaterThanOrEqualTo(time, sample.time))
+					)
 				return {
 					...processPeaks(hourOf(board), {
 						samples:
@@ -378,7 +380,7 @@ function appProcesses(
 							(Predicate.isUndefined(measured)
 								? []
 								: Option.toArray(
-										Option.map(item.processesAt, time =>
+										Option.map(options.processesAt, time =>
 											ProcessUsage.make({cpu: measured.cpu, memory: measured.memory, time})
 										)
 									))
@@ -399,6 +401,7 @@ export function subtree(
 	item: InventoryItem,
 	state: {
 		readonly expanded: readonly string[]
+		readonly processesAt: Option.Option<DateTime.Utc>
 		readonly sort: Option.Option<Sort>
 		readonly track: (id: AppId) => Option.Option<AppRead>
 	},
@@ -407,7 +410,7 @@ export function subtree(
 	const id = itemOwner(item)
 	const detail = options.detail === true
 	const collapsed = !detail && !Array.contains(state.expanded, id)
-	const proc = appProcesses(board, item, state.track(id), {collapsed})
+	const proc = appProcesses(board, item, state.track(id), {collapsed, processesAt: state.processesAt})
 	const visible = Array.filter(proc.rows, row => !row.stopped || Array.some(row.memory, Option.isSome))
 	const hasChildren =
 		Array.isReadonlyArrayNonEmpty(visible) ||
@@ -433,6 +436,7 @@ export function subtree(
 	})
 	return {
 		action: expanded ? 'Collapse' : 'Expand',
+		count: visible.length,
 		error: proc.error,
 		expanded,
 		hasChildren,
@@ -450,8 +454,12 @@ export function sortLabel(sorted: Option.Option<Sort>, metric: Metric) {
 
 // Containers and other visible services outside the sampler have inventory readings only.
 // Keep those observations in this screen for one hour. Never backfill the time before it opened.
-export function inventoryHistory(item: InventoryItem, previous: Option.Option<AppRead>) {
-	const time = Option.getOrUndefined(item.processesAt)
+export function inventoryHistory(
+	item: InventoryItem,
+	processesAt: Option.Option<DateTime.Utc>,
+	previous: Option.Option<AppRead>
+) {
+	const time = Option.getOrUndefined(processesAt)
 	const live = Option.getOrUndefined(item.processes)
 	if (Predicate.isUndefined(time) || Predicate.isUndefined(live)) return previous
 	const last = Option.flatMap(previous, AsyncResult.value)

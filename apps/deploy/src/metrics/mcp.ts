@@ -22,8 +22,7 @@ import {bandName, chartWindow, roundedPercent} from './shared.ts'
 
 import {AppId} from '#inventory/contract.ts'
 import type {Snapshot} from '#inventory/contract.ts'
-import {ownerNames} from '#inventory/shared.ts'
-import {machineHost} from '#machine/screen.ts'
+import {machineHost, ownerNames} from '#inventory/shared.ts'
 
 export type ResourceSort = typeof ResourceSort.Type
 export const ResourceSort = Schema.Literals(['cpu', 'memory', 'disk'])
@@ -325,7 +324,7 @@ export function focusedResourceHistory(
 		diskPct: MetricSummary.of(diskSeries, value.history.slots, Struct.get('storageCoverage')),
 		error: value.history.error,
 		from: chartWindow(input.minutes, value.history.time).start,
-		host: Option.map(machineHost(value.snapshot), hostname => Array.headNonEmpty(String.split(hostname, '.'))),
+		host: Option.map(machineHost(value.snapshot.items), hostname => Array.headNonEmpty(String.split(hostname, '.'))),
 		memoryPct: MetricSummary.of(memorySeries, value.history.slots, Struct.get('memoryCoverage')),
 		minutes: input.minutes,
 		now: Option.map(latest, point =>

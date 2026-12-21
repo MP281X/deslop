@@ -1,4 +1,4 @@
-import {Array, Context, Effect, Layer, Option, Ref} from 'effect'
+import {Array, Context, Effect, HashMap, Layer, Option, Ref} from 'effect'
 import type {Stream} from 'effect'
 
 import type {Admin} from '@deslop/runtime/shared/auth'
@@ -6,9 +6,11 @@ import type {Admin} from '@deslop/runtime/shared/auth'
 import type {ExposeInput, ReachInput} from '#exposures/contract.ts'
 import {Exposures} from '#exposures/server.ts'
 import {Snapshot, SourceRead} from '#inventory/contract.ts'
-import type {ExposureName, InventoryItem} from '#inventory/contract.ts'
+import type {ExposureName, InventoryItem, InventoryRow, ItemId} from '#inventory/contract.ts'
 import {Inventory, watchInventory} from '#inventory/server.ts'
+import {listStatus, steadyRows, workloads} from '#inventory/shared.ts'
 import type {DeployError} from '#machine/contract.ts'
+import type {HistorySnapshot} from '#metrics/shared.ts'
 
 export class Machine extends Context.Service<
 	Machine,
@@ -18,7 +20,8 @@ export class Machine extends Context.Service<
 		readonly reach: (input: ReachInput, admin: Admin) => Effect.Effect<string, DeployError>
 		// The inventory and owned exposures, refreshed only while watched or read.
 		readonly snapshot: Effect.Effect<Snapshot>
-		readonly watch: Stream.Stream<Snapshot>
+		// The rows the list shows, by id, with what it says beside them.
+		readonly watch: Stream.Stream<HistorySnapshot<ItemId, InventoryRow, ReturnType<typeof listStatus>>>
 	}
 >()('@deslop/deploy/machine/server/Machine') {
 	static readonly layer = Layer.effect(
@@ -39,16 +42,23 @@ export class Machine extends Context.Service<
 				})
 				return Snapshot.make({
 					items: [...snapshot.items, ...owned.items],
+					processesAt: snapshot.processesAt,
 					sources: [...snapshot.sources, SourceRead.make({error: owned.error, name: 'Exposures'})],
 					time: snapshot.time
 				})
+			})
+			const held = yield* Ref.make(HashMap.empty<ItemId, InventoryRow>())
+			const list = Effect.fnUntraced(function* (snapshot: Snapshot) {
+				const current = yield* view(snapshot)
+				const rows = yield* Ref.updateAndGet(held, before => steadyRows(workloads(current.items), before))
+				return {rows, status: listStatus(current)}
 			})
 			return Machine.of({
 				expose: exposures.expose,
 				hide: exposures.hide,
 				reach: exposures.reach,
 				snapshot: inventory.ensureFresh.pipe(Effect.andThen(inventory.snapshot), Effect.flatMap(view)),
-				watch: yield* watchInventory(view, inventory, exposures.changes)
+				watch: yield* watchInventory(list, inventory, exposures.changes)
 			})
 		})
 	)

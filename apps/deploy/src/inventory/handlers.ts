@@ -1,19 +1,21 @@
-import {Array, Effect, Function, HashSet, Option, Record, Schema, Stream, Struct, Tuple, pipe} from 'effect'
+import {Array, Effect, Equal, Function, HashSet, Option, Record, Schema, Stream, Struct, Tuple, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
 import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 import {Origins} from '@deslop/runtime/server/origins'
 
-import {AppList, InventoryCursor, InventoryQuery, InventoryRpcs, InventoryWatch, ManagedApp} from './contract.ts'
+import {AppList, InventoryCursor, InventoryQuery, InventoryRpcs, ManagedApp} from './contract.ts'
 import {APPS, appsView} from './mcp-app.ts'
 import {inventoryPage} from './page.ts'
 import {watchFailures} from './scope.ts'
+import {packInventory} from './shared.ts'
 
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
 import type {AppStorage} from '#metrics/contract.ts'
 import {pageRead, viewServices} from '#metrics/handlers.ts'
+import {historyFrames} from '#metrics/shared.ts'
 import {readPage} from '#workspace/screen.ts'
 
 export type PageLimit = typeof PageLimit.Type
@@ -103,7 +105,14 @@ export const inventoryHandlers = InventoryRpcs.toLayer(
 	Effect.gen(function* () {
 		const machine = yield* Machine
 		const scopeOrigin = Option.map((yield* Origins).domain, domain => domain.traces.origin)
-		const watch = Stream.map(machine.watch, snapshot => InventoryWatch.make(Struct.assign(snapshot, {scopeOrigin})))
+		const watch = Stream.map(
+			historyFrames(
+				Stream.map(machine.watch, list => ({rows: list.rows, status: {...list.status, scopeOrigin}})),
+				// Every scan is sent, if only its time: a list that stops hearing from the machine says how old it is.
+				{sameStatus: Equal.equals}
+			),
+			packInventory
+		)
 		return InventoryRpcs.of({
 			'inventory.failures': range => watchFailures(scopeOrigin, range),
 			'inventory.watch': Function.constant(watch)

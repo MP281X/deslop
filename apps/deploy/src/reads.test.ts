@@ -7,6 +7,7 @@ import {SavedDeploy} from './reads.ts'
 import {
 	AppId,
 	InventoryItem,
+	InventoryRow,
 	InventoryWatch,
 	ItemId,
 	ProcessTrack,
@@ -21,18 +22,23 @@ const app = AppId.make('service:user:deslop-web.service')
 const label = ProcessLabel.make({detail: '', name: 'node'})
 
 const watch = InventoryWatch.make({
-	items: [
-		InventoryItem.make({
-			detail: '',
-			failure: Option.some({at: Option.none(), reason: 'exit 1'}),
-			id: ItemId.make('user:deslop-web.service'),
-			kind: 'service',
-			name: UnitId.make('deslop-web.service'),
-			owned: Option.some(true),
-			processes: Option.some([ProcessTrack.make({cpu: Option.none(), key: 'executable:node', label, memory: 1})]),
-			scope: Option.some('user'),
-			state: 'running',
-			url: Option.none()
+	host: Option.none(),
+	rows: [
+		InventoryRow.make({
+			exposures: [],
+			item: InventoryItem.make({
+				detail: '',
+				failure: Option.some({at: Option.none(), reason: 'exit 1'}),
+				id: ItemId.make('user:deslop-web.service'),
+				kind: 'service',
+				name: UnitId.make('deslop-web.service'),
+				owned: Option.some(true),
+				processes: Option.some([ProcessTrack.make({cpu: Option.none(), key: 'executable:node', label, memory: 1})]),
+				scope: Option.some('user'),
+				state: 'running',
+				url: Option.none()
+			}),
+			listeners: []
 		})
 	],
 	scopeOrigin: Option.none(),
@@ -65,7 +71,7 @@ it.effect(
 			{app: Option.some({hour, id: app}), machine: Option.some(history), range: '1h'},
 			Option.none()
 		)
-		const item = Option.getOrThrow(Array.head(saved.inventory.items))
+		const item = Option.getOrThrow(Array.head(saved.inventory.rows)).item
 		assert.isTrue(Option.isNone(item.failure) && Option.isNone(item.processes))
 		assert.isTrue(Option.isNone(Option.getOrThrow(Array.head(saved.inventory.sources)).error))
 		const kept = Option.getOrThrow(saved.app).hour

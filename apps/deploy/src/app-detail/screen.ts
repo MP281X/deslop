@@ -12,7 +12,6 @@ import {accessLabel, host, shown, reasonOf, itemStatus, problemOf, workloadTitle
 import type {Row} from '#inventory/shared.ts'
 import {ownerOf} from '#inventory/shared.ts'
 import type {AppRead} from '#metrics/screen.ts'
-import {processRows} from '#processes/screen.ts'
 
 function endpointsOf(row: Row) {
 	const ports = pipe(
@@ -147,7 +146,6 @@ export function appDetail(row: Row, now: DateTime.Utc, read: AppRead) {
 		item: row.item,
 		name: workloadTitle(row.item),
 		processProblem: charted && problems.processes ? Option.some('Couldn’t read process history') : Option.none(),
-		processes: charted ? processRows(row.item, now, app) : [],
 		reason: problemOf(row.item, now),
 		restartProblem: problems.restarts ? Option.some('Couldn’t read restarts') : Option.none(),
 		// The hour's restarts a charted service plots under its CPU and RAM, while they can be read.

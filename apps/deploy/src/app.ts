@@ -1,4 +1,4 @@
-import {Array, Predicate, Layer, Option, Record, Schema, Stream, Tuple, pipe} from 'effect'
+import {Array, Predicate, Layer, Option, Record, Schema, Stream, Struct, Tuple, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -180,6 +180,7 @@ const Screen = Component.define({
 		Failures: ($, message) =>
 			message.range === rangeOf($.model.route) ? $.evolve({failures: message.counts}) : $.model,
 		Inventory: ($, message) => {
+			const read = Option.flatMap(AsyncResult.value(message.result), Struct.get('processesAt'))
 			const tracks = pipe(
 				rowsOf(message.result),
 				Array.flatMap(row => {
@@ -188,8 +189,9 @@ const Screen = Component.define({
 					const id = itemOwner(row.item)
 					const previous = Record.get($.model.tracks, id)
 					return Option.toArray(
-						Option.map(Option.isSome(historyApp(row.item)) ? previous : inventoryHistory(row.item, previous), result =>
-							Tuple.make(id, result)
+						Option.map(
+							Option.isSome(historyApp(row.item)) ? previous : inventoryHistory(row.item, read, previous),
+							result => Tuple.make(id, result)
 						)
 					)
 				}),

@@ -136,8 +136,7 @@ it.layer(Digest.layerWebCrypto)(test => {
 						url: Option.none()
 					})
 				],
-				read.records,
-				read.time
+				read.records
 			)
 			const wire = yield* Schema.encodeEffect(Schema.fromJsonString(Snapshot))(
 				Snapshot.make({items, sources: [], time: read.time})
