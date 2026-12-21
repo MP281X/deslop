@@ -186,23 +186,29 @@ it.layer(layer)(test =>
 				)
 				return metered
 			})
-			const live = metering.usage(EVERYONE, '7d').pipe(Stream.runHead, Effect.flatMap(Effect.fromOption))
-			yield* (yield* call(100, 1)).save
+			function read(owner: typeof EVERYONE | UserId) {
+				return metering.usage(owner, '24h').pipe(Stream.runHead, Effect.flatMap(Effect.fromOption))
+			}
+			yield* (yield* call(23, 1)).save
 			yield* (yield* call(3, 2)).save
-			yield* live
-			// A call that began hours ago ends only now, and one arrives while nobody watches the next hour begin.
-			const late = yield* call(50, 4)
-			yield* live
+			yield* read(EVERYONE)
+			// A call that began hours ago ends only now, and one is made after the next slots begin while nobody watches.
+			const late = yield* call(12, 4)
+			yield* read(EVERYONE)
 			yield* late.save
 			yield* (yield* call(0, 8)).save
-			yield* live
-			yield* TestClock.setTime(start + Duration.toMillis(Duration.hours(70)))
-			yield* (yield* call(0, 16)).save
-			const kept = yield* live
-			const whole = yield* metering.usage(OWNER, '7d').pipe(Stream.runHead, Effect.flatMap(Effect.fromOption))
-			assert.deepStrictEqual(kept, whole)
-			// The call made 100 hours before the first read has left the seven days.
-			assert.deepStrictEqual(spend(kept), [['', 30, false]])
+			assert.deepStrictEqual(spend(yield* read(EVERYONE)), [['', 15, false]])
+			for (const minutes of [40, 80]) {
+				yield* TestClock.setTime(start + Duration.toMillis(Duration.minutes(minutes)))
+				yield* (yield* call(0, 16)).save
+				yield* read(EVERYONE)
+			}
+			// The first call has left the day; the owner's own report is read whole here for the first time.
+			assert.deepStrictEqual(spend(yield* read(EVERYONE)), [['', 46, false]])
+			assert.deepStrictEqual(yield* read(EVERYONE), yield* read(OWNER))
+			// A clock set back shows the slots it returns to, which the report had let go.
+			yield* TestClock.setTime(start)
+			assert.deepStrictEqual(spend(yield* read(EVERYONE)), [['', 15, false]])
 		})
 	)
 )

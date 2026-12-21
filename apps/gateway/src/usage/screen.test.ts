@@ -195,3 +195,12 @@ it('counts a stored call whose app does not read as Other, with its cost', () =>
 	)
 	assert.strictEqual(figureText(usage.total.spend), '$1.00')
 })
+
+it('charts a model named like a property every object has, beside an app that never called it', () => {
+	const routes = [
+		bucket({app: Option.some('stash'), costUsd: 1, model: Option.some(AiModelId.make('vendor/__proto__'))}),
+		bucket({app: Option.some('trips'), costUsd: 1, model: Option.some(haiku)})
+	]
+	const flow = flowOf(Option.some(usageOf(windowOf(routes), '24h')), [], '24h', '')
+	assert.deepStrictEqual([flow.models.length, flow.left.length, flow.right.length], [2, 2, 2])
+})

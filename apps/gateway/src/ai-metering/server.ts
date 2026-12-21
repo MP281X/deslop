@@ -65,24 +65,24 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 					model = excluded.model, spendSource = excluded.spendSource, tokens = excluded.tokens, tokensKnown = excluded.tokensKnown
 			`
 		})
-		// `9e999` is SQLite's infinity: an amount no sum can hold is left out, and the sum it leaves is uncertain.
+		// A stored amount past any real one, infinity included, is left out before it can break the sum, which it leaves uncertain.
 		const listBuckets = SqlSchema.findAll({
 			Request: Schema.Struct({...UsageRange.fields, owner: Schema.Option(AiCall.fields.owner)}),
 			Result: SpendBucket,
 			execute: query => sql`
 				SELECT at - at % ${query.size} AS at, app, model, provider,
-					total(costUsd) FILTER (WHERE abs(costUsd) < 9e999) AS costUsd,
-					max(spendSource IN ('byok', 'openai') OR estimated OR NOT costKnown OR abs(costUsd) = 9e999) AS costUncertain,
-					total(tokens) FILTER (WHERE abs(tokens) < 9e999) AS tokens,
-					max(tokensKnown IS NOT 1 OR abs(tokens) IS 9e999) AS tokensUncertain
+					total(costUsd) FILTER (WHERE abs(costUsd) < 1e15) AS costUsd,
+					max(spendSource IN ('byok', 'openai') OR estimated OR NOT costKnown OR abs(costUsd) >= 1e15) AS costUncertain,
+					total(tokens) FILTER (WHERE abs(tokens) < 1e15) AS tokens,
+					max(tokensKnown IS NOT 1 OR tokens IS NULL OR abs(tokens) >= 1e15) AS tokensUncertain
 				FROM ${sql(AiCall.table)}
 				WHERE ${Option.match(query.owner, {onNone: () => sql.literal('TRUE'), onSome: owner => sql`owner = ${owner}`})}
 					AND at >= ${query.from} AND at < ${query.to}
 				GROUP BY 1, app, model, provider ORDER BY 1, app, model, provider
 			`
 		})
-		// What each report has read so far, and the moment from which it must read again. A call changes only the slot it was made in, so no report sums its whole span twice.
-		const readings = MutableHashMap.empty<UsageScope, {buckets: readonly SpendBucket[]; stale: number}>()
+		// What each report in use has read so far: the span's start, and the moment from which it must read again. A call changes only the slot it was made in, so no report sums its whole span twice.
+		const readings = MutableHashMap.empty<UsageScope, {buckets: readonly SpendBucket[]; stale: number; start: number}>()
 		const reading = yield* Semaphore.make(1)
 		function markStale(id: UsageOwner, at: number) {
 			MutableHashMap.forEach(readings, (kept, scope) => {
@@ -143,14 +143,18 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 				const kept = pipe(
 					readings,
 					MutableHashMap.get(scope),
-					Option.getOrElse(() => ({buckets: Array.empty<SpendBucket>(), stale: 0}))
+					Option.getOrElse(() => ({buckets: Array.empty<SpendBucket>(), stale: 0, start: 0}))
 				)
 				const start = DateTime.toEpochMillis(range.from)
 				const end = DateTime.toEpochMillis(range.to)
 				const size = Duration.toMillis(range.size)
-				const from = Number.clamp(Math.floor(kept.stale / size) * size, {maximum: end, minimum: start})
+				// A clock set back moves the span over slots already let go, so it is read whole.
+				const from =
+					start < kept.start
+						? start
+						: Number.clamp(Math.floor(kept.stale / size) * size, {maximum: end, minimum: start})
 				// Marked read before it is read: a call saved meanwhile marks its slot again, and a read that fails takes this back.
-				MutableHashMap.set(readings, scope, {...kept, stale: end})
+				MutableHashMap.set(readings, scope, {...kept, stale: end, start})
 				const found = yield* Effect.onError(
 					listBuckets({
 						from: DateTime.makeUnsafe(from),
@@ -171,11 +175,17 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 			asUsageError
 		)
 		const reports = yield* shareUsageWindows((scope: UsageScope) =>
-			Stream.map(
-				usageWindow(scope.period, scope.id === EVERYONE ? {aiSpend: [EVERYONE]} : {aiUsage: [scope.id]}, range =>
-					report(scope, range)
-				),
-				Struct.get('report')
+			Effect.as(
+				Effect.addFinalizer(() => {
+					MutableHashMap.remove(readings, scope)
+					return Effect.void
+				}),
+				Stream.map(
+					usageWindow(scope.period, scope.id === EVERYONE ? {aiSpend: [EVERYONE]} : {aiUsage: [scope.id]}, range =>
+						report(scope, range)
+					),
+					Struct.get('report')
+				)
 			)
 		)
 		return {

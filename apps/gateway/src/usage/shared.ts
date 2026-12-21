@@ -4,6 +4,7 @@ import {
 	MutableHashMap,
 	Number,
 	Option,
+	Order,
 	Predicate,
 	Record,
 	Schema,
@@ -72,6 +73,14 @@ export function scopePath(app: string, range: Range) {
 // One line of the spend: what an app, a model or every call spent and counted, `~` marking an uncertain figure.
 export type UsageLine = {readonly id: string; readonly name: string; readonly spend: Figure; readonly tokens: string}
 
+function costOf(routes: Option.Option<ReturnType<typeof routesOf>>) {
+	return Number.sumAll(pipe(routes, Option.getOrElse(Array.empty), Array.map(Struct.get('cost'))))
+}
+
+function valueOr(values: MutableHashMap.MutableHashMap<string, number>, id: string) {
+	return pipe(values, MutableHashMap.get(id), Option.getOrElse(Function.constant(0)))
+}
+
 export function flowOf(
 	usage: Option.Option<{
 		readonly apps: readonly UsageLine[]
@@ -118,6 +127,7 @@ export function flowOf(
 	const rows = Number.max(apps.length, Number.max(models.length, targets.length))
 	const total = Number.sumAll(Array.map(routes, Struct.get('cost')))
 	const selected = String.isNonEmpty(focus) && Array.some(models, line => line.id === focus) ? focus : ''
+	const modelIndex = MutableHashMap.fromIterable(Array.map(models, (item, index) => Tuple.make(item.id, index)))
 	// Both sides use one scale. Stack each route at both ends in column order.
 	function ribbons(
 		left: readonly ReturnType<typeof node>[],
@@ -126,52 +136,45 @@ export function flowOf(
 		to: Field
 	) {
 		const scale = total > 0 ? 0.76 / rows / total : 0
-		// Each node's routes, grouped once: a chart of many apps and models never goes through every route again for each pair.
+		// Grouped once and looked up by own name, so a chart costs what its routes do, not every pair of its nodes.
 		const leaving = Array.groupBy(routes, Struct.get(from))
 		const arriving = Array.groupBy(routes, Struct.get(to))
-		function positions(
-			nodes: readonly ReturnType<typeof node>[],
-			grouped: Readonly<Record<string, ReturnType<typeof routesOf>>>
-		) {
+		const order = MutableHashMap.fromIterable(Array.map(right, (item, index) => Tuple.make(item.id, index)))
+		function positions(nodes: readonly ReturnType<typeof node>[], grouped: typeof leaving) {
 			return MutableHashMap.fromIterable(
-				Array.map(nodes, item =>
-					Tuple.make(
-						item.id,
-						item.center - (scale * Number.sumAll(Array.map(grouped[item.id] ?? [], Struct.get('cost')))) / 2
-					)
-				)
+				Array.map(nodes, item => Tuple.make(item.id, item.center - (scale * costOf(Record.get(grouped, item.id))) / 2))
 			)
 		}
 		const a = positions(left, leaving)
 		const b = positions(right, arriving)
-		return Array.flatMap(left, source => {
-			const reached = Array.groupBy(leaving[source.id] ?? [], Struct.get(to))
-			return Array.flatMap(right, target => {
-				const cost = Number.sumAll(Array.map(reached[target.id] ?? [], Struct.get('cost')))
-				if (cost <= 0) return []
-				const start = pipe(a, MutableHashMap.get(source.id), Option.getOrElse(Function.constant(0)))
-				const end = pipe(b, MutableHashMap.get(target.id), Option.getOrElse(Function.constant(0)))
-				const width = scale * cost
-				MutableHashMap.set(a, source.id, start + width)
-				MutableHashMap.set(b, target.id, end + width)
-				const model = from === 'model' ? source.id : target.id
-				const index = pipe(
-					models,
-					Array.findFirstIndex(item => item.id === model),
-					Option.getOrElse(Function.constant(0))
-				)
-				return [
-					{
+		return Array.flatMap(left, source =>
+			pipe(
+				Record.get(leaving, source.id),
+				Option.toArray,
+				Array.flatten,
+				Array.groupBy(Struct.get(to)),
+				Record.toEntries,
+				Array.map(entry => ({cost: costOf(Option.some(entry[1])), id: entry[0]})),
+				Array.filter(target => target.cost > 0),
+				Array.sortWith(target => valueOr(order, target.id), Order.Number),
+				Array.map(target => {
+					const start = valueOr(a, source.id)
+					const end = valueOr(b, target.id)
+					const width = scale * target.cost
+					MutableHashMap.set(a, source.id, start + width)
+					MutableHashMap.set(b, target.id, end + width)
+					const model = from === 'model' ? source.id : target.id
+					return {
 						active: String.isEmpty(selected) || selected === model,
 						end,
 						model,
 						start,
-						tint: tones[index % tones.length] ?? APP_TINTS.gateway,
+						tint: tones[valueOr(modelIndex, model) % tones.length] ?? APP_TINTS.gateway,
 						width
 					}
-				]
-			})
-		})
+				})
+			)
+		)
 	}
 	return {
 		apps,
