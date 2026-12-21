@@ -1,4 +1,4 @@
-import {Array, Option, pipe} from 'effect'
+import {Array, HashSet, Option, Schema, Struct, pipe} from 'effect'
 
 import {Modifier} from '@deslop/components/native/modifiers'
 import {fact, linkRow, list} from '@deslop/components/native/pane'
@@ -42,29 +42,73 @@ export function ticketRows(screen: TripsScreen, theme: Theme, documents: readonl
 	return Array.map(documents, doc => ticketRow(screen, theme, doc))
 }
 
-// The open day's ticket under its journey, so its code is ready at the gate without a tap; nothing while it opens or when it cannot.
+// The open day's ticket card under its journey, so its code is ready at the gate without a tap: a switch between the day's tickets when it has several, then the one chosen at its full height from the first moment, so nothing below moves when it lands. None when it cannot open; the list below then offers it.
 export function dayTicketView(screen: TripsScreen) {
 	return pipe(
 		screen.dayTicket,
-		Option.filter(() => !screen.ticketChosen),
-		Option.flatMap(ticket =>
-			Preview.match(screen.preview.result, {
-				Failed: () => Option.none(),
-				Loading: () => Option.none(),
+		Option.filter(() => !screen.ticketChosen && !Preview.is('Failed')(screen.preview.result)),
+		Option.map(ticket => {
+			const frame = [
+				Modifier.cases.frame.make({height: Option.some(TICKET_HEIGHT)}),
+				Modifier.cases.accessibilityLabel.make({label: ticket.label})
+			]
+			const card = Preview.match(screen.preview.result, {
+				Failed: () => system.Column<never>().key(`day-ticket:${ticket.id}`).prop('modifiers', frame),
+				Loading: () =>
+					system
+						.Column<never>()
+						.key(`day-ticket:${ticket.id}`)
+						.prop('modifiers', frame)
+						.children(unavailable<never>(system, {title: OPENING_TICKET})),
 				Ready: ready =>
-					Option.some(
-						system
-							.Column<never>()
-							.key(`day-ticket:${ticket.id}`)
-							.prop('modifiers', [
-								Modifier.cases.frame.make({height: Option.some(TICKET_HEIGHT)}),
-								Modifier.cases.accessibilityLabel.make({label: ticket.label})
-							])
-							.children(ticketView<never>().key(ticket.id).prop('label', ticket.label).prop('uri', ready.uri))
-					)
+					system
+						.Column<never>()
+						.key(`day-ticket:${ticket.id}`)
+						.prop('modifiers', frame)
+						.children(ticketView<never>().key(ticket.id).prop('label', ticket.label).prop('uri', ready.uri))
 			})
-		)
+			if (screen.dayTickets.length < 2) return [card]
+			return [
+				screen.chooseDayTicket(
+					system
+						.Picker<never>()
+						.key('day-tickets')
+						.prop('label', 'Tickets')
+						.prop('selection', ticket.id)
+						.prop('modifiers', [Modifier.cases.pickerStyle.make({style: 'segmented'})])
+						.children(
+							system
+								.Slot<never>()
+								.prop('name', 'content')
+								.children(
+									...Array.map(screen.dayTickets, doc =>
+										system
+											.Text<never>()
+											.key(doc.id)
+											.prop('text', doc.short)
+											.prop('modifiers', [Modifier.cases.tag.make({tag: doc.id})])
+									)
+								)
+						),
+					'selectionChange',
+					payload =>
+						Option.map(
+							Schema.decodeUnknownOption(Schema.Struct({selection: Schema.NonEmptyString}))(payload),
+							Struct.get('selection')
+						)
+				),
+				card
+			]
+		})
 	)
+}
+
+// The day's tickets the card above does not already show: a Wallet pass, one this device cannot reach, or any while the card cannot open.
+export function listedTickets(screen: TripsScreen) {
+	const shown = HashSet.fromIterable(
+		Option.isSome(dayTicketView(screen)) ? Array.map(screen.dayTickets, Struct.get('id')) : []
+	)
+	return Array.filter(screen.tickets, doc => doc.mime !== WALLET && !HashSet.has(shown, doc.id))
 }
 
 export function ticketContent(screen: TripsScreen, theme: Theme) {

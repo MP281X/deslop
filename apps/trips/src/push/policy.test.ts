@@ -522,7 +522,7 @@ it('tells the delay of any leg in five-minute steps of whole minutes, from three
 	)
 })
 
-it('warns of a connection under an hour or shrinking by fifteen minutes', () => {
+it('warns of a change between flights only under half an hour', () => {
 	// FR206 leaves Stansted at 13:00, 85 minutes after FR1234 is booked to land.
 	const onward = Flight.make({
 		...RYANAIR,
@@ -534,7 +534,7 @@ it('warns of a connection under an hour or shrinking by fifteen minutes', () => 
 		to: Schema.decodeSync(Place)({city: 'Dublin', code: 'DUB', name: 'Dublin', timeZone: 'Europe/Dublin'})
 	})
 	assert.deepStrictEqual(
-		Array.map(['2026-11-24T11:35:00Z', '2026-11-24T11:55:00Z', '2026-11-24T12:25:00Z'], lands =>
+		Array.map(['2026-11-24T11:35:00Z', '2026-11-24T12:25:00Z', '2026-11-24T12:35:00Z'], lands =>
 			Option.map(
 				alertAt(
 					onward,
@@ -547,13 +547,13 @@ it('warns of a connection under an hour or shrinking by fifteen minutes', () => 
 		),
 		[
 			Option.none(),
-			Option.some(['60', '1\u00a0h\u00a005\u00a0min to change for FR206', 'FR1234 lands 11:55 · FR206 departs 13:00']),
-			Option.some(['30', '35\u00a0min to change for FR206', 'FR1234 lands 12:25 · FR206 departs 13:00'])
+			Option.none(),
+			Option.some(['15', '25\u00a0min to change for FR206', 'FR1234 lands 12:35 · FR206 departs 13:00'])
 		]
 	)
 })
 
-it('leaves a change booked under an hour alone until it shrinks', () => {
+it('says what a change between flights was booked as once it shrinks under half an hour', () => {
 	// FR206 leaves Stansted at 12:20, 45 minutes after FR1234 is booked to land at 11:35.
 	const onward = Flight.make({
 		...RYANAIR,
@@ -565,7 +565,7 @@ it('leaves a change booked under an hour alone until it shrinks', () => {
 		to: Schema.decodeSync(Place)({city: 'Dublin', code: 'DUB', name: 'Dublin', timeZone: 'Europe/Dublin'})
 	})
 	assert.deepStrictEqual(
-		Array.map(['2026-11-24T11:35:00Z', '2026-11-24T11:45:00Z'], lands => {
+		Array.map(['2026-11-24T11:35:00Z', '2026-11-24T11:55:00Z'], lands => {
 			const feeder = liveFor(RYANAIR, {arrivalEstimated: DateTime.toEpochMillis(DateTime.makeUnsafe(lands))})
 			return [
 				changeWords(feeder, onward),
@@ -578,8 +578,8 @@ it('leaves a change booked under an hour alone until it shrinks', () => {
 		[
 			[{label: '45\u00a0min to change', tight: false, was: Option.none()}, Option.none()],
 			[
-				{label: '35\u00a0min to change', tight: true, was: Option.some('was 45\u00a0min')},
-				Option.some('35\u00a0min to change for FR206')
+				{label: '25\u00a0min to change', tight: true, was: Option.some('was 45\u00a0min')},
+				Option.some('25\u00a0min to change for FR206')
 			]
 		]
 	)
@@ -601,7 +601,7 @@ it('warns of a tight connection, but not from a diverted or cancelled flight', (
 		)
 	})
 	const airborne = liveFor(RYANAIR, {
-		arrivalEstimated: DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-24T12:25:00Z')),
+		arrivalEstimated: DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-24T12:40:00Z')),
 		state: 'airborne'
 	})
 	const diverted = liveFor(RYANAIR, {

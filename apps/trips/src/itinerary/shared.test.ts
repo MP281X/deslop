@@ -12,6 +12,7 @@ import {boardOf, comingOf, openedDay, pastOf} from '#connections/shared.ts'
 import {FlightId, Flight, FlightTracking, Place, Traveller} from '#flights/contract.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
 import {itinerary} from '#itinerary/screen.ts'
+import {changeWords} from '#itinerary/shared.ts'
 import {tripDetail} from '#pass/screen.ts'
 import {alertsOf} from '#push/policy.ts'
 
@@ -207,6 +208,25 @@ it('gives the next flight the lead once an overdue airborne report expires, with
 		state: 'progress',
 		text: ''
 	})
+})
+
+it('calls a change between trains tight only under ten minutes, and one onto a flight under half an hour', () => {
+	function ride(id: string, departs: string, arrives: string) {
+		return edit(flight(id, '9611', BERGAMO, BERGAMO, at(departs), at(arrives)), {mode: 'train'})
+	}
+	const inbound = ride('55555555', '08:00', '09:00')
+	function tight(onward: Flight) {
+		return changeWords(inbound, onward).tight
+	}
+	assert.deepStrictEqual(
+		[
+			tight(ride('66666666', '09:26', '10:00')),
+			tight(ride('66666666', '09:10', '10:00')),
+			changeWords(inbound, ride('66666666', '09:08', '10:00')),
+			tight(edit(ride('66666666', '09:26', '10:00'), {mode: 'flight'}))
+		],
+		[false, false, {label: '8\u00a0min to change', tight: true, was: Option.none()}, true]
+	)
 })
 
 it('keeps the onward flight but stops quoting a change time after the inbound diverts', () => {

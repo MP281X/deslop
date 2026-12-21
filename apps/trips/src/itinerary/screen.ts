@@ -42,6 +42,8 @@ export type TripDocument = {
 	readonly label: string
 	readonly mime: FlightDocument['mime']
 	readonly saved: boolean
+	// Its name where tickets sit side by side, such as a switch between them: its train on a day of several, `FR 9611`, else its kind.
+	readonly short: string
 	readonly symbol: SymbolName
 }
 
@@ -316,12 +318,15 @@ function legDocuments(
 	return Array.map(tickets, (doc, index) => {
 		const meta = DOCUMENT_KINDS[doc.mime]
 		const label = pass && doc.mime !== 'application/vnd.apple.pkpass' ? 'Boarding pass' : meta.label
+		const kind = tickets.length === 1 ? label : `${meta.label} ${Number.increment(index)}`
+		const train = tickets.length === 1 ? titleOf(flight) : `${titleOf(flight)} · ${Number.increment(index)}`
 		return {
 			flightId: flight.id,
 			id: doc.id,
-			label: `${prefix}${tickets.length === 1 ? label : `${meta.label} ${Number.increment(index)}`}`,
+			label: `${prefix}${kind}`,
 			mime: doc.mime,
 			saved: HashSet.has(kept, doc.id),
+			short: options.named ? train : kind,
 			symbol: meta.symbol
 		} satisfies TripDocument
 	})

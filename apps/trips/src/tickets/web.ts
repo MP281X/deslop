@@ -22,17 +22,19 @@ import {OPENING_TICKET, Preview, TICKET_WORDS} from './view.ts'
 import {TRIPS_WORDS, ticketNote} from '#home/screen.ts'
 import type {TripDocument} from '#itinerary/screen.ts'
 
-// Several tickets for the open day are a choice in the block's label, each by its short name so the row fits a folded pane; one shows as it is. One that can't open offline can't be chosen.
+// Several tickets for the open day are a choice on their own line inside the block's gutter, each by its short name so the row fits a folded pane; one shows as it is. One that can't open offline can't be chosen.
 function chooser(h: WebHost, screen: TripsScreen) {
 	if (screen.tickets.length < 2) return undefined
-	return Segmented(h, 'Tickets').children(
-		Array.map(screen.tickets, doc =>
-			screen.legAction(
-				SegmentButton(h, {current: Option.exists(screen.ticket, chosen => chosen.id === doc.id), label: doc.label})
-					.key(doc.id)
-					.disabled(screen.local && !doc.saved),
-				'click',
-				() => Option.some(`ticket:${doc.id}`)
+	return Block(h, {key: 'choose'}).children(
+		Segmented(h, 'Tickets').children(
+			Array.map(screen.tickets, doc =>
+				screen.legAction(
+					SegmentButton(h, {current: Option.exists(screen.ticket, chosen => chosen.id === doc.id), label: doc.short})
+						.key(doc.id)
+						.disabled(screen.local && !doc.saved),
+					'click',
+					() => Option.some(`ticket:${doc.id}`)
+				)
 			)
 		)
 	)

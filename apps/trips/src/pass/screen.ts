@@ -141,7 +141,8 @@ export function deleteActions(entries: readonly TimelineEntry[], options: {reado
 			symbol: Option.some('trash')
 		})
 	)
-	// Deleting stays out of the header's way: one overflow holds it, also beside a single train, and the row's swipe offers the same.
+	// A single train's Delete stands alone in the header; several go under one overflow. The row's swipe offers the same.
+	if (commands.length === 1) return commands satisfies readonly ToolbarAction[]
 	return [
 		Control.cases.Menu.make({
 			disabled: false,

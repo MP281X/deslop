@@ -23,7 +23,7 @@ export const ProblemStatus = Schema.Literals(['error', 'warning'])
 
 export type ListProblem = {reason: string; status: ProblemStatus}
 
-// The change from one flight to the next in words: "1h 15m to change", tight with what it was booked as.
+// The change from one flight to the next in words: "1h 15m to change", tight with what it was booked as when it shrank.
 export function changeWords(feeder: Flight, flight: Flight) {
 	return Option.match(changeOf(feeder, flight), {
 		onNone: () => ({label: 'Connection at risk', tight: true, was: Option.some(`Inbound ${feeder.mode} diverted`)}),
@@ -32,7 +32,12 @@ export function changeWords(feeder: Flight, flight: Flight) {
 				? 'Connection at risk'
 				: `${spanOf(change.now)} to change`,
 			tight: change.tight,
-			was: Option.liftPredicate(`was ${spanOf(change.booked)}`, () => change.tight)
+			was: Option.liftPredicate(
+				`was ${spanOf(change.booked)}`,
+				() =>
+					change.tight &&
+					pipe(change.booked, Duration.subtract(change.now), Duration.isGreaterThanOrEqualTo(Duration.minutes(1)))
+			)
 		})
 	})
 }

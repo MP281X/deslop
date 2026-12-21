@@ -2,7 +2,6 @@ import {Array, DateTime, Duration, Number, Option, pipe} from 'effect'
 
 import type {Flight, FlightList, FlightPhase, Segment} from '#flights/contract.ts'
 import {
-	HOUR,
 	cancelledOf,
 	departureOf,
 	arrivalOf,
@@ -20,7 +19,11 @@ export function divertedOf(flight: Flight) {
 	return Option.exists(flight.live, live => live.state === 'diverted')
 }
 
-// The change from `feeder` to `flight` as it stands now, and as booked. It is tight only once it shrank from the booked change: under an hour, or by fifteen minutes. A change booked short is what the owner chose, so it never warns as it stands.
+// The least time a change needs before it is tight: ten minutes between trains or buses, as a station change takes, and half an hour where a flight is involved.
+const RIDE_CHANGE = Duration.minutes(10)
+const FLIGHT_CHANGE = Duration.minutes(30)
+
+// The change from `feeder` to `flight` as it stands now, and as booked. It is tight when the time left to make it, as it stands, is under what its mode needs, whether it was booked that short or shrank to it; a 26-minute change between trains is never tight.
 export function changeOf(feeder: Flight, flight: Flight) {
 	if (divertedOf(feeder)) return Option.none()
 	const booked = DateTime.distance(feeder.arrives, flight.departs)
@@ -28,10 +31,7 @@ export function changeOf(feeder: Flight, flight: Flight) {
 	return Option.some({
 		booked,
 		now,
-		tight:
-			Duration.isLessThanOrEqualTo(now, Duration.subtract(booked, Duration.minutes(1))) &&
-			(Duration.isLessThan(now, HOUR) ||
-				Duration.isLessThanOrEqualTo(now, Duration.subtract(booked, Duration.minutes(15))))
+		tight: Duration.isLessThan(now, feeder.mode === 'flight' || flight.mode === 'flight' ? FLIGHT_CHANGE : RIDE_CHANGE)
 	})
 }
 

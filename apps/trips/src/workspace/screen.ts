@@ -76,6 +76,8 @@ export const Model = Schema.Struct({
 	board: BoardRead,
 	copy: Schema.OptionFromUndefinedOr(LocalBoard),
 	copyReady: Schema.Boolean,
+	// The ticket switched to on the open day's ticket card, which shows its own code in place; the day's first otherwise. Preserved across folds.
+	dayDocument: Schema.OptionFromUndefinedOr(DocumentId),
 	detailVisible: Schema.Boolean,
 	dialog: Schema.OptionFromUndefinedOr(Dialog),
 	document: Schema.OptionFromUndefinedOr(DocumentId),
@@ -134,6 +136,8 @@ export const Message = UiSchema.TaggedEnum({
 	Searched: {query: Schema.String},
 	Select: {document: Schema.Option(DocumentId), id: FlightId},
 	Shares: {settled: SettledShares},
+	// Another of the open day's tickets on its card, switched in place.
+	ShowDayTicket: {id: DocumentId},
 	ShowList: {},
 	ShowSection: {section: TripsTab},
 	Waited: {}
@@ -445,6 +449,7 @@ export const update = {
 		}
 		return $.evolve({shares: message.settled.queued})
 	},
+	ShowDayTicket: ($, message) => $.evolve({dayDocument: Option.some(message.id)}),
 	// The web breadcrumb always opens the trips list.
 	ShowList: $ => $.run(navigation.issue('back', $.model.route, home)),
 	// Another section closes the day open from this one, so its journey and ticket do not stand beside the other list.

@@ -26,7 +26,7 @@ import {DAY_TITLE, changedTo, routeOfDay, ticketNote, TRIPS_WORDS} from '#home/s
 import {TIGHT_CHANGE} from '#itinerary/screen.ts'
 import type {Leg} from '#itinerary/screen.ts'
 import {postShort, postWas} from '#itinerary/shared.ts'
-import {WALLET, dayTicketView, ticketContent, ticketRows} from '#tickets/iphone.ts'
+import {dayTicketView, listedTickets, ticketContent, ticketRows} from '#tickets/iphone.ts'
 import {Dialog} from '#workspace/screen.ts'
 
 // While the day loads its title is the noun it will name, so the header never stands empty.
@@ -84,19 +84,17 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 				)
 		})
 	}
+	// The station's name opens it in Maps; the timeline's dot already marks the place, so the name carries no pin of its own.
 	function station(name: string, url: string) {
 		return screen.openUrl(
 			system
 				.Button<never>()
-				.prop('label', name)
-				.prop('systemImage', 'mappin')
 				.prop('modifiers', [
 					PLAIN,
-					HEADING,
-					Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
 					Modifier.cases.accessibilityLabel.make({label: PLACE_WORDS.maps(name)}),
 					Modifier.cases.frame.make({minHeight: Option.some(44)})
-				]),
+				])
+				.children(text(name, [HEADING, Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}})])),
 			'buttonPress',
 			url
 		)
@@ -264,9 +262,9 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 	})
 }
 
-// The open day: its trains down one timeline, each with its own swipe to delete, a change to a flight with its distance check, the day's tickets, then what the booking says and who travels.
+// The open day: its trains down one timeline, each with its own swipe to delete, a change to a flight with its distance check, the day's ticket card, any ticket it does not show, then what the booking says and who travels.
 function dayList(screen: TripsScreen, theme: Theme, pass: TripDetail) {
-	const documents = Array.filter(screen.tickets, doc => doc.mime !== WALLET)
+	const documents = listedTickets(screen)
 	const day = Option.flatMap(screen.itinerary, Struct.get('selected'))
 	return list<never>(system, {
 		grouped: true,
@@ -292,7 +290,9 @@ function dayList(screen: TripsScreen, theme: Theme, pass: TripDetail) {
 					section<never>(
 						system,
 						'day-ticket',
-						pipe(screen.dayTicket, Option.map(Struct.get('label')), Option.getOrElse(Function.constant('Ticket'))),
+						screen.dayTickets.length > 1
+							? 'Tickets'
+							: pipe(screen.dayTicket, Option.map(Struct.get('label')), Option.getOrElse(Function.constant('Ticket'))),
 						view
 					)
 				)
