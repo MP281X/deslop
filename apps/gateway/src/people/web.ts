@@ -1,7 +1,9 @@
 import {Array, Option, Predicate} from 'effect'
 
 import {inZone} from '@deslop/components/format'
+import type {SymbolName} from '@deslop/components/model'
 import {Icon} from '@deslop/components/web'
+import type {LogoName} from '@deslop/components/web'
 import {Button} from '@deslop/components/web/controls'
 import type {ButtonVariant} from '@deslop/components/web/controls'
 import {Facts} from '@deslop/components/web/detail'
@@ -16,7 +18,7 @@ import {ACTS} from '@deslop/runtime/shared/identity'
 import type {PersonAct} from '@deslop/runtime/shared/identity'
 
 import {actionLabel, answerId, standingOf} from './screen.ts'
-import type {PersonRow} from './screen.ts'
+import type {PersonRow, SignIn} from './screen.ts'
 
 import {Fold, NO_PEOPLE, PEOPLE_GROUPS, SECTION_SYMBOLS, foldId} from '#home/screen.ts'
 import type {DirectoryScreen, ListedScreen} from '#identity/screen.ts'
@@ -26,13 +28,16 @@ const VARIANTS = {approve: 'primary', deny: 'default', remove: 'danger'} as cons
 	ButtonVariant
 >
 
+// Where a request signed in from, as a mark in the line's ink: GitHub's logo, or the globe for any other sign-in.
+const SIGN_IN_MARKS = {GitHub: 'github', Tailnet: 'globe'} as const satisfies Record<SignIn, SymbolName | LogoName>
+
 // A person's name and line, then the one answer their row asks for: Allow and Deny for a request.
 const PERSON_COLUMNS = {
 	action: {end: true, label: 'Answer', width: 'minmax(min-content, min(36%, 132px))'},
 	name: {label: 'Person', width: 'minmax(0, 1fr)'}
 } satisfies Record<string, ColumnOptions>
 
-// An act on a person from their row: Allow and Deny answer a request at once, Remove asks first.
+// An act on a person from their row: Deny and Allow answer a request at once as their symbols alone, side by side, Remove asks first with its word.
 function personAction(h: WebHost, screen: ListedScreen, person: PersonRow, act: PersonAct) {
 	const disabled = screen.kind !== 'directory' || Option.isNone(screen.ask) || Option.isSome(screen.answering)
 	const label = `${actionLabel(act)} ${person.handle}`
@@ -42,7 +47,15 @@ function personAction(h: WebHost, screen: ListedScreen, person: PersonRow, act: 
 			'click',
 			() => Option.some(answerId(act, person.id))
 		)
-		.children(act === 'remove' && Icon(h, ACTS.remove.symbol, 14), actionLabel(act))
+		.children(Icon(h, ACTS[act].symbol, 14), act === 'remove' && actionLabel(act))
+}
+
+// The line under a name: a request's sign-in mark and how long it has waited, such as `1 h`, on one line however narrow; a member's where they signed in and when they were last active.
+function personLine(h: WebHost, person: PersonRow) {
+	if (person.role !== 'Waiting') return Meta(h, person.line)
+	return Meta(h, '')
+		.attrs({title: person.line})
+		.children(Icon(h, SIGN_IN_MARKS[person.source], 12), ` ${person.brief}`)
 }
 
 // A person's row, opening in place what People knows of them: their account, where they signed in and when they were last active. A request answers from its row with Allow and Deny, and once answered says so in place until the page is left; a member's Remove waits in the opened part and asks first. An MCP view passes no screen and reads it only.
@@ -55,9 +68,7 @@ function personRows(h: WebHost, person: PersonRow, options: {readonly screen?: L
 	return [
 		TableRow(h, {
 			busy: Predicate.isNotUndefined(screen) && Option.contains(screen.answering, person.id),
-			key: person.id,
-			lines: 2,
-			wrap: waiting
+			key: person.id
 		}).children(
 			Cell(h, PERSON_COLUMNS.name, {name: true}).children(
 				Predicate.isUndefined(screen) || waiting
@@ -71,7 +82,7 @@ function personRows(h: WebHost, person: PersonRow, options: {readonly screen?: L
 							{href: screen.foldHref(fold), open: link => screen.toggle(link, ROW_OPEN, fold)},
 							{label: `${person.name}, ${person.line}`}
 						).children(person.name),
-				Meta(h, person.line)
+				personLine(h, person)
 			),
 			Cell(h, PERSON_COLUMNS.action).children(
 				waiting &&
