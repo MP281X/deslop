@@ -277,8 +277,9 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 	if (!searching && screen.section === 'upcoming') {
 		return upcomingPage(h, flights, screen.nextTrain, {
 			...opening,
-			day: id => button => screen.selection.select(button, 'click', id),
-			ticket: id => Option.map(screen.ticketOf(id), docId => button => screen.openTicket(button, 'click', id, docId))
+			day: id => button => screen.openCard(button, 'click', id, false),
+			ticket: id =>
+				screen.ticketed(id) ? Option.some(button => screen.openCard(button, 'click', id, true)) : Option.none()
 		})
 	}
 	const days = shownDays(flights, screen.section, screen.query)

@@ -237,11 +237,11 @@ const Screen = definition.make({
 			nextTrain,
 			notice: notCurrent(read, Option.flatMap(listed, Struct.get('notice'))),
 			now,
-			openDocument: p.part((el, event: string, docId: DocumentId) => el.on(event, Message.OpenDocument({id: docId}))),
-			// The next train's card opens its ticket in place, as a chosen ticket opens.
-			openTicket: p.part((el, event: string, flightId: FlightId, docId: DocumentId) =>
-				el.on(event, Message.Select({document: Option.some(docId), id: flightId}))
+			// The next train's card opens its day, or its ticket, in place.
+			openCard: p.part((el, event: string, flightId: FlightId, withTicket: boolean) =>
+				el.on(event, Message.OpenedCard({id: flightId, ticket: withTicket}))
 			),
+			openDocument: p.part((el, event: string, docId: DocumentId) => el.on(event, Message.OpenDocument({id: docId}))),
 			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenUrl({url}))),
 			openingDocument: model.openingDocument,
 			pending,
@@ -274,13 +274,9 @@ const Screen = definition.make({
 			ticket,
 			// A ticket was opened in the day, so the iPhone shows it in the page's place and the web loads it.
 			ticketChosen: ticketOpen,
-			// A train's own ticket, so the next train's card offers it: never a Wallet pass, which opens in Wallet.
-			ticketOf: (flightId: FlightId) =>
-				pipe(
-					documents,
-					Array.findFirst(doc => doc.flightId === flightId && doc.mime !== 'application/vnd.apple.pkpass'),
-					Option.map(Struct.get('id'))
-				),
+			// Whether a train has its own ticket for the next train's card to offer: never a Wallet pass, which opens in Wallet.
+			ticketed: (flightId: FlightId) =>
+				Array.some(documents, doc => doc.flightId === flightId && doc.mime !== 'application/vnd.apple.pkpass'),
 			tickets,
 			// Upcoming or past trips, chosen in the section menu or the sidebar by its id.
 			tripsTab: p.part(chooseToolbar(TripsTab, input => Message.ShowSection({section: input.id}))),

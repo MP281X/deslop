@@ -123,8 +123,10 @@ export const Message = UiSchema.TaggedEnum({
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
 	OpenDocument: {id: DocumentId},
 	OpenUrl: {url: Schema.String},
-	OpenedDelete: {id: FlightId},
 	// A train's row opens its travel day, which lists its tickets; a ticket opens only when chosen there.
+	// The next train's card: its day, or with `ticket` the day's ticket as the Live Activity's tap opens it.
+	OpenedCard: {id: FlightId, ticket: Schema.Boolean},
+	OpenedDelete: {id: FlightId},
 	OpenedLeg: {id: FlightId},
 	Reachable: {reachable: Schema.Boolean},
 	Reopened: {copy: Schema.OptionFromUndefinedOr(LocalBoard)},
@@ -357,6 +359,16 @@ export const update = {
 		$.evolve({error: Option.none(), openingDocument: Option.some(message.id)}).run(openWallet(message.id)),
 	OpenUrl: ($, message) =>
 		$.run(Command.match(OpenUrl.make({url: message.url}), {onFailure: openFailure, onSuccess: () => Component.noop})),
+	OpenedCard: ($, message) =>
+		$.evolve({document: Option.none()}).run(
+			navigateTo(
+				$.model.route,
+				TripsRoute.Day({
+					params: {id: message.id},
+					search: {ticket: message.ticket ? Option.some('open' as const) : Option.none()}
+				})
+			)
+		),
 	OpenedDelete: ($, message) => {
 		if (!AsyncResult.isSuccess($.model.board)) return $.model
 		if (Option.isNone(ownerOf($.model.account)) || Option.isSome($.model.dialog)) {
@@ -397,6 +409,8 @@ export const update = {
 				...(Option.exists($.model.dialog, Dialog.isAnyOf(['Failure'])) && {dialog: Option.none()}),
 				...(isOpen($.model.route) &&
 					!Equal.equals(targetOf($.model.route), targetOf(message.route)) && {document: Option.none()}),
+				// The ticket switched to on one day's card is that day's only.
+				...(!Equal.equals(targetOf($.model.route), targetOf(message.route)) && {dayDocument: Option.none()}),
 				route: message.route
 			}),
 			isOpen,

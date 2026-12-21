@@ -108,7 +108,7 @@ export function listedTickets(screen: TripsScreen) {
 	const shown = HashSet.fromIterable(
 		Option.isSome(dayTicketView(screen)) ? Array.map(screen.dayTickets, Struct.get('id')) : []
 	)
-	return Array.filter(screen.tickets, doc => doc.mime !== WALLET && !HashSet.has(shown, doc.id))
+	return Array.filter(screen.tickets, doc => !HashSet.has(shown, doc.id))
 }
 
 export function ticketContent(screen: TripsScreen, theme: Theme) {

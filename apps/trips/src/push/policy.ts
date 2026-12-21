@@ -168,7 +168,8 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 									change > 0
 										? `${spanOf(Duration.minutes(change))} to change for ${titleOf(flight)}`
 										: `${titleOf(flight)} may leave before ${titleOf(feeder)} ${verb}`,
-								value: Option.some(`${Math.floor(change / 15) * 15}`)
+								// A missed connection is news even after a warning for the same quarter hour.
+								value: Option.some(change > 0 ? `${Math.floor(change / 15) * 15}` : 'missed')
 							},
 							() => time.tight
 						)

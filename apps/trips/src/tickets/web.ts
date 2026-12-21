@@ -95,7 +95,20 @@ export function ticketBlock(h: WebHost, screen: TripsScreen) {
 		const shown = HashSet.fromIterable(Option.isSome(card) ? Array.map(screen.dayTickets, Struct.get('id')) : [])
 		const listed = Array.filter(screen.tickets, doc => !HashSet.has(shown, doc.id))
 		return Block(h, {key: 'ticket', label}).children(
-			BlockLabel(h, {count: screen.tickets.length > 1 ? screen.tickets.length : undefined, label}),
+			BlockLabel(h, {
+				count: screen.tickets.length > 1 ? screen.tickets.length : undefined,
+				label,
+				// The card's ticket opens whole, where it zooms, as a press on its own button did.
+				trailing: Option.getOrUndefined(
+					Option.map(card, ticket =>
+						screen.legAction(
+							IconButton(h, {label: 'Zoom ticket', symbol: 'magnifyingglass'}).key('zoom'),
+							'click',
+							() => Option.some(`ticket:${ticket.id}`)
+						)
+					)
+				)
+			}),
 			Array.isReadonlyArrayNonEmpty(listed) &&
 				Wrap(h).children(
 					Array.map(listed, doc => {
