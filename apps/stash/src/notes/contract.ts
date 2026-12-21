@@ -160,6 +160,8 @@ export class Note extends Model.Class<Note>('Note')({
 	rereadIssue: Model.FieldOption(Schema.String),
 	retries: Model.Field({select: Schema.Natural}),
 	retryAt: Model.Field({select: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
+	// The share that saved the note again after it was deleted: Undo in the share sheet belongs to that share alone from then on.
+	savedAgainAs: Model.Field({select: Schema.OptionFromNullOr(NoteId)}),
 	screenText: Model.FieldOption(Schema.String),
 	source: Source,
 	status: NoteStatus,
@@ -189,6 +191,7 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 		'rereadIssue',
 		'retries',
 		'retryAt',
+		'savedAgainAs',
 		'screenText',
 		'source',
 		'status',

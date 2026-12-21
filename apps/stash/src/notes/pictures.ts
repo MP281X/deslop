@@ -42,7 +42,8 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 		Request: Schema.Struct({noteId: NoteId, position: Schema.Int}),
 		Result: Stored,
 		execute: key => sql`SELECT coalesce(folder, noteId) AS folder, fingerprint, type FROM note_pictures
-			WHERE noteId = ${key.noteId} AND position = ${key.position} AND noteId IN (SELECT id FROM saved_notes)`
+			WHERE noteId = ${key.noteId} AND position = ${key.position} 
+			AND EXISTS (SELECT 1 FROM saved_notes WHERE id = ${key.noteId})`
 	})
 	const insert = SqlSchema.void({
 		Request: Schema.NonEmptyArray(Schema.Struct({...Stored.fields, noteId: NoteId, position: Schema.Int})),

@@ -15,7 +15,8 @@ const NOTE = Note.make({
 	deleteAt: Option.none(),
 	identity: Option.some('text:lentils cumin'),
 	retries: 0,
-	retryAt: Option.none()
+	retryAt: Option.none(),
+	savedAgainAs: Option.none()
 })
 
 it('uses a shared comment as the title and an uploaded photo as its preview', () => {

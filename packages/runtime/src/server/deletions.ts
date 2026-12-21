@@ -1,4 +1,4 @@
-import {DateTime, Duration, Effect, Function, Option, Schema, Stream, pipe} from 'effect'
+import {DateTime, Duration, Effect, Option, Predicate, Schema, Stream, Tuple, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -15,43 +15,38 @@ export const sweepDeletions = Effect.fn('Deletions.sweep')(function* <Id extends
 	}
 ) {
 	const sql = yield* SqlClient.SqlClient
-	const earliest = SqlSchema.findOne({
-		Request: Schema.Void,
+	const nextAfter = SqlSchema.findOne({
+		Request: Schema.DateTimeUtcFromMillis,
 		Result: Schema.Struct({deleteAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
-		execute: () => sql`SELECT min(deleteAt) AS deleteAt FROM ${sql(table)} WHERE deleteAt IS NOT NULL`
+		execute: after => sql`SELECT min(deleteAt) AS deleteAt FROM ${sql(table)} WHERE deleteAt > ${after}`
 	})
 	const dueBy = SqlSchema.findAll({
 		Request: Schema.DateTimeUtcFromMillis,
-		Result: Schema.Struct({id: options.id}),
+		Result: Schema.Struct({id: Schema.Unknown}),
 		execute: due => sql`SELECT id FROM ${sql(table)} WHERE deleteAt <= ${due} ORDER BY deleteAt`
 	})
-	const sweep = Effect.fnUntraced(function* (earliestDue: DateTime.Utc) {
-		// A timer may fire a moment early, and what it was set for is due all the same.
-		const due = DateTime.max(yield* DateTime.now, earliestDue)
-		yield* Effect.forEach(
-			yield* dueBy(due),
-			row =>
-				Effect.ignore(options.purge(row.id, due), {
-					log: 'Warn',
-					message: `A deleted row of ${table} could not be removed`
-				}),
-			{concurrency: 1, discard: true}
-		)
+	// Each due time still to come, as it passes. A timer may fire a moment early, and what it was set for is due all the same.
+	const passing = Effect.fnUntraced(function* (after: DateTime.Utc) {
+		const due = Option.getOrUndefined((yield* nextAfter(after)).deleteAt)
+		if (Predicate.isUndefined(due)) return undefined
+		yield* Effect.sleep(pipe(yield* DateTime.now, DateTime.distance(due), Duration.max(Duration.zero)))
+		return Tuple.make(due, due)
 	})
-	yield* sql.reactive(options.keys, earliest()).pipe(
-		Stream.switchMap(next =>
-			Option.match(next.deleteAt, {
-				onNone: () => Stream.empty,
-				onSome: due =>
-					pipe(
-						DateTime.now,
-						Effect.flatMap(now => Effect.sleep(pipe(now, DateTime.distance(due), Duration.max(Duration.zero)))),
-						Effect.as(Stream.tick('1 minute')),
-						Stream.unwrap,
-						Stream.map(Function.constant(due))
-					)
-			})
-		),
+	const purge = Effect.fnUntraced(
+		function* (id: unknown, due: DateTime.Utc) {
+			yield* options.purge(yield* Schema.decodeUnknownEffect(options.id)(id), due)
+		},
+		Effect.ignore({log: 'Warn', message: `A deleted row of ${table} could not be removed`})
+	)
+	const sweep = Effect.fnUntraced(function* (passed: DateTime.Utc) {
+		const due = DateTime.max(yield* DateTime.now, passed)
+		yield* Effect.forEach(yield* dueBy(due), row => purge(row.id, due), {concurrency: 1, discard: true})
+	})
+	yield* pipe(
+		sql.reactive(options.keys, DateTime.now),
+		Stream.switchMap(now => Stream.unfold(now, passing)),
+		// The first tick finishes what an earlier run left due; the others try again what failed.
+		Stream.merge(Stream.mapEffect(Stream.tick('1 minute'), () => DateTime.now)),
 		Stream.runForEach(sweep),
 		// A database busy for a moment must not end the sweep until the next restart.
 		Effect.catch(error =>

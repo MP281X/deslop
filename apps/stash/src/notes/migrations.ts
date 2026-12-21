@@ -537,6 +537,7 @@ export function migrations(files: Context.Context<NoteFiles>) {
 			'0023_undo_delete': Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient
 				yield* sql`ALTER TABLE notes ADD COLUMN deleteAt INTEGER`
+				yield* sql`ALTER TABLE notes ADD COLUMN savedAgainAs TEXT`
 				yield* sql`CREATE INDEX notes_by_deletion ON notes (deleteAt) WHERE deleteAt IS NOT NULL`
 				yield* sql`CREATE VIEW saved_notes AS SELECT rowid, * FROM notes WHERE deleteAt IS NULL`
 			})

@@ -7,6 +7,7 @@ import {
 	Context,
 	DateTime,
 	Effect,
+	Equal,
 	Fiber,
 	FileSystem,
 	Function,
@@ -178,7 +179,9 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					const found = Option.getOrUndefined(yield* writes.findSaved({id: input.id, identity}))
 					// The same photo again brings no words, so the note it repeats has nothing new to read.
 					if (Predicate.isNotUndefined(found)) {
-						if (Option.isSome(found.deleteAt)) yield* writes.saveAgain(found, userId)
+						if (Option.isSome(found.deleteAt)) {
+							yield* writes.saveAgain(found, userId, {id: input.id, words: Option.none()})
+						}
 						yield* retireInto(input.id, found)
 						return {id: found.id, inserted: false}
 					}
@@ -216,6 +219,21 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				})
 			)
 		}
+
+		// The note a share made or brought back, which its Undo deletes; none when it left an earlier note as it was. An id not seen yet is retired as removed.
+		const madeBy = Effect.fnUntraced(function* (id: NoteId) {
+			const own = yield* writes.findStored(id)
+			if (Option.isSome(own)) return Option.filter(own, note => Option.isNone(note.savedAgainAs))
+			const row = yield* writes.retired.retired(id)
+			if (Option.isNone(row)) {
+				yield* Reactivity.mutation(writes.retire({id, mergedInto: Option.none()}), {noteDetail: [id]})
+				return Option.none()
+			}
+			return Option.filter(
+				Option.flatten(yield* Effect.transposeOption(Option.map(row.value.mergedInto, writes.findStored))),
+				note => Option.contains(note.savedAgainAs, id)
+			)
+		})
 
 		// Changes a note in one turn with its run, stopping the run, and waits for it to end.
 		const stopping = Effect.fnUntraced(function* <A, E extends Parameters<typeof asStorageNotesError>[0], R>(
@@ -410,21 +428,20 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				}),
 			// A picture of a note read whole, by its place in the document.
 			tagEntries: writes.listTagEntries,
-			// Undoes a share by its id: the note it made goes; an id not seen yet is retired as removed, so its upload still on the way is refused; a share that repeated an earlier note leaves that note.
+			// Undoes a share by its id: the note it made goes; an id not seen yet is retired as removed, so its upload still on the way is refused; a share that repeated an earlier note leaves that note, unless that share brought it back from being deleted.
 			undo: Effect.fn('Notes.undo')(
 				(id: NoteId) =>
 					pipe(
-						Effect.gen(function* () {
-							if (Option.isSome(yield* writes.findStored(id))) return true
-							if (Option.isNone(yield* writes.retired.retired(id))) {
-								yield* Reactivity.mutation(writes.retire({id, mergedInto: Option.none()}), {noteDetail: [id]})
-							}
-							return false
-						}),
+						madeBy(id),
 						sql.withTransaction,
 						runs.exclusive,
 						asNotesError,
-						Effect.flatMap(made => (made ? purge(id, Function.constTrue) : Effect.void))
+						Effect.flatMap(
+							Option.match({
+								onNone: () => Effect.void,
+								onSome: made => purge(made.id, note => Equal.equals(note.savedAgainAs, made.savedAgainAs))
+							})
+						)
 					),
 				withReactivity
 			)

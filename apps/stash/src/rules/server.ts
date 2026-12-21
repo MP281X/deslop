@@ -107,26 +107,42 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			}
 		})
 
-		// One page rewritten from the lessons read since its last revision.
+		// Notes whose deletion can still be undone. One the sweep could not finish is past its time and no longer counts.
+		const undoable = SqlSchema.findOne({
+			Request: Schema.DateTimeUtcFromMillis,
+			Result: Schema.Struct({count: Schema.Int}),
+			execute: now => sql`SELECT count(*) AS count FROM notes WHERE deleteAt > ${now}`
+		})
+		// What a page is written from, read as one: a note deleted later changes nothing, and one that Undo can still bring back leaves the page for later, since a page written without it would drop what it taught.
+		const materialOf = Effect.fnUntraced(
+			function* (tag: TagRow) {
+				if ((yield* undoable(yield* DateTime.now)).count > 0) return Option.none()
+				const lessons = yield* lessonsSince({since: tag.writtenAt, tag: tag.name})
+				const current = Option.getOrUndefined(yield* latest(tag.name))
+				return Option.some({before: (yield* live(current?.rules ?? [])).rules, current, lessons})
+			},
+			sql.withTransaction,
+			asNotesError
+		)
+
+		// One page rewritten from the lessons read since its last revision; false when it must wait.
 		const write = Effect.fnUntraced(function* (userId: UserId, tag: TagRow) {
-			const lessons = yield* asNotesError(lessonsSince({since: tag.writtenAt, tag: tag.name}))
-			const newest = Array.reduce(lessons, tag.writtenAt, (most, note) =>
+			const material = Option.getOrUndefined(yield* materialOf(tag))
+			if (Predicate.isUndefined(material)) return false
+			const newest = Array.reduce(material.lessons, tag.writtenAt, (most, note) =>
 				Option.some(Option.match(most, {onNone: () => note.readAt, onSome: DateTime.max(note.readAt)}))
 			)
-			const current = Option.getOrUndefined(yield* asNotesError(latest(tag.name)))
-			const stored = current?.rules ?? []
-			const before = (yield* live(stored)).rules
-			const rules = yield* Array.match(lessons, {
-				onEmpty: () => Effect.succeed(before),
+			const rules = yield* Array.match(material.lessons, {
+				onEmpty: () => Effect.succeed(material.before),
 				onNonEmpty: found =>
 					organizer.page(userId, {
 						lessons: Array.map(found, note => Struct.pick(note, ['id', 'lessons', 'title'])),
-						rules: before,
+						rules: material.before,
 						tag: TagRow.entry(tag)
 					})
 			})
 			const createdAt = yield* DateTime.now
-			const revision = Number.increment(current?.revision ?? 0)
+			const revision = Number.increment(material.current?.revision ?? 0)
 			const encoded = yield* Effect.mapError(
 				Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Rule)))(rules),
 				cause =>
@@ -135,7 +151,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			yield* pipe(
 				Effect.gen(function* () {
 					// Moved headings and citations alone are a revision too, so the lessons this write consumes are never lost.
-					if (Predicate.isUndefined(current) || !sameRules(stored, rules)) {
+					if (Predicate.isUndefined(material.current) || !sameRules(material.current.rules, rules)) {
 						yield* sql`INSERT INTO ${sql(PageRevision.table)} (tag, revision, createdAt, rules) VALUES (${tag.name}, ${revision}, ${DateTime.toEpochMillis(createdAt)}, ${encoded})`
 					}
 					yield* markWritten({name: tag.name, writtenAt: newest})
@@ -144,18 +160,14 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				asNotesError,
 				Reactivity.mutation(['pages'])
 			)
+			return true
 		}, Effect.withSpan('Pages.write'))
 
-		const undoable = SqlSchema.findOne({
-			Request: Schema.Void,
-			Result: Schema.Struct({count: Schema.Int}),
-			execute: () => sql`SELECT count(*) AS count FROM notes WHERE deleteAt IS NOT NULL`
-		})
 		const touched = Effect.asVoid(Queue.offer(signals, undefined))
 
-		// The tags in balance, then every page with lessons it has not taken; the AI failing leaves them for the next pass. A page written while Undo can still bring a note back would drop what that note taught, so the pass waits for the deletion to settle.
+		// The tags in balance, then every page with lessons it has not taken; the AI failing leaves them for the next pass. It looks again after a deletion that can still be undone.
 		const pass = Effect.gen(function* () {
-			if ((yield* asNotesError(undoable())).count > 0) return yield* touched
+			if ((yield* asNotesError(undoable(yield* DateTime.now))).count > 0) return yield* touched
 			const userId = Option.getOrUndefined(yield* asNotesError(payer()))?.requester
 			if (Predicate.isUndefined(userId)) return
 			for (const tag of yield* balanceTags(userId)) {
@@ -164,8 +176,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 						Option.match(tag.writtenAt, {onNone: Function.constTrue, onSome: DateTime.isLessThan(newest)})
 					)
 				) {
-					if ((yield* asNotesError(undoable())).count > 0) return yield* touched
-					yield* write(userId, tag)
+					if (!(yield* write(userId, tag))) return yield* touched
 				}
 			}
 		})

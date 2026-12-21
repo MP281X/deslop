@@ -98,3 +98,19 @@ it.layer(fixture)(test =>
 		})
 	)
 )
+
+it.layer(fixture)(test =>
+	test.effect(
+		'writes no page while a deletion can still be undone, so what the note taught is there after Undo',
+		Effect.fnUntraced(function* () {
+			yield* read(FIRST)
+			yield* pageWhere(String.includes('- Align to a grid'))
+			yield* read(SECOND)
+			yield* (yield* Notes).remove(FIRST)
+			yield* TestClock.adjust('29 seconds')
+			yield* (yield* Notes).restore(FIRST)
+			const page = yield* pageWhere(String.includes(SECOND))
+			assert.include(page, FIRST)
+		})
+	)
+)

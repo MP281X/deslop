@@ -290,8 +290,14 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 	})
 
 	// Saved again, a deleted note is back in the same write, and one whose read failed is read again as a new save would be.
-	const saveAgain = Effect.fnUntraced(function* (note: Note, requester: UserId) {
+	const saveAgain = Effect.fnUntraced(function* (
+		note: Note,
+		requester: UserId,
+		share: {readonly id: NoteId; readonly words: Option.Option<NoteChange>}
+	) {
 		yield* restore(note)
+		yield* sql`UPDATE notes SET savedAgainAs = ${share.id} WHERE id = ${note.id}`
+		if (Option.isSome(share.words)) yield* storeChange(note, share.words.value)
 		if (note.status !== 'failed') return
 		yield* changeIn(note.id, NoteChange.cases.retry.make({requester}))
 		yield* organizeLater(note.id)
@@ -305,12 +311,12 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		location: Option.Option<CaptureLocation>
 	) {
 		if (saved.id === capture.id) return false
+		const words = NoteChange.cases.share.make({capture, location})
 		if (Option.isSome(saved.deleteAt)) {
-			yield* saveAgain(saved, requester)
-			yield* storeChange(saved, NoteChange.cases.share.make({capture, location}))
+			yield* saveAgain(saved, requester, {id: capture.id, words: Option.some(words)})
 			return true
 		}
-		const changed = yield* storeChange(saved, NoteChange.cases.share.make({capture, location}))
+		const changed = yield* storeChange(saved, words)
 		if (changed && (saved.status === 'failed' || runs.isUnrecorded(saved.id) || saved.status === 'organizing')) {
 			yield* changeIn(saved.id, NoteChange.cases.retry.make({requester}))
 			yield* sql.afterCommit(Effect.asVoid(runs.cancel(saved.id)))

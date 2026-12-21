@@ -23,6 +23,7 @@ const READ = {
 	identity: Option.some('link:example.com/post'),
 	retries: 0,
 	retryAt: Option.none(),
+	savedAgainAs: Option.none(),
 	status: 'ready' as const
 }
 

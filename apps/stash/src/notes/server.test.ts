@@ -582,3 +582,28 @@ it.layer(notesLayer)(test =>
 		})
 	)
 )
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'gives a deleted note that is saved again to the share that brought it back, whose Undo alone deletes it',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'https://example.com/gear'}))
+			yield* notes.persist(
+				FIRST,
+				NoteChange.cases.fail.make({failure: 'Permanent', issue: 'Too large'}),
+				yield* notes.revision(FIRST)
+			)
+			yield* notes.remove(FIRST)
+			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'https://example.com/gear for the trip'}))
+			const again = yield* notes.get(FIRST)
+			assert.strictEqual(again.status, 'organizing')
+			assert.include(again.text, 'for the trip')
+			yield* notes.undo(FIRST)
+			assert.deepStrictEqual(yield* found(''), [FIRST])
+			yield* notes.undo(SECOND)
+			assert.deepStrictEqual(yield* found(''), [])
+			assert.isFalse(yield* notes.restore(FIRST))
+		})
+	)
+)

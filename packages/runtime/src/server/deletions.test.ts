@@ -9,7 +9,7 @@ import {sweepDeletions} from './deletions.ts'
 import {layerMemoryStore} from './store.ts'
 
 export type RowId = typeof RowId.Type
-export const RowId = Schema.String.pipe(Schema.brand('RowId'))
+export const RowId = Schema.NonEmptyString.pipe(Schema.brand('RowId'))
 
 it.layer(layerMemoryStore)(test =>
 	test.effect(
@@ -18,19 +18,24 @@ it.layer(layerMemoryStore)(test =>
 			const sql = yield* SqliteClient.SqliteClient
 			const swept = yield* Deferred.make<void>()
 			yield* sql`CREATE TABLE things (id TEXT PRIMARY KEY, deleteAt INTEGER) STRICT`
-			yield* sql`INSERT INTO things VALUES ('kept', NULL), ('stuck', -2), ('overdue', -1), ('later', 60000)`
+			yield* sql`INSERT INTO things VALUES ('kept', NULL), ('', -3), ('stuck', -2), ('overdue', -1), ('soon', 5000), ('later', 90000)`
 			yield* sweepDeletions('things', {
 				id: RowId,
 				keys: ['things'],
 				purge: Effect.fnUntraced(function* (id) {
 					if (id === 'stuck') return yield* Effect.fail('stuck')
 					yield* sql`DELETE FROM things WHERE id = ${id}`
-					yield* Deferred.succeed(swept, undefined)
+					if (id === 'soon') yield* Deferred.succeed(swept, undefined)
 				})
 			})
-			yield* TestClock.adjust('1 second')
+			yield* TestClock.adjust('5 seconds')
 			yield* Deferred.await(swept)
-			assert.deepStrictEqual(yield* sql`SELECT id FROM things ORDER BY id`.values, [['kept'], ['later'], ['stuck']])
+			assert.deepStrictEqual(yield* sql`SELECT id FROM things ORDER BY id`.values, [
+				[''],
+				['kept'],
+				['later'],
+				['stuck']
+			])
 		})
 	)
 )
