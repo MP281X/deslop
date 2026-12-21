@@ -1,12 +1,12 @@
 import {Array, Duration, Function, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {noneFor, noneOf, spanOf} from '@deslop/components/format'
-import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import type {State} from '@deslop/components/tokens'
 import {Timeline, Stop} from '@deslop/components/web/chart'
 import type {StopPlaceOptions} from '@deslop/components/web/chart'
 import {Button} from '@deslop/components/web/controls'
-import {Wrap} from '@deslop/components/web/detail'
+import {Wrap, Block, BlockLabel, PreviewImage} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import {Headline} from '@deslop/components/web/headline'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -15,11 +15,12 @@ import {RouteStrip} from '@deslop/components/web/route'
 import {Chip, Mark} from '@deslop/components/web/status'
 import {Cell, Meta, RowTarget, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions, Target} from '@deslop/components/web/table'
+import {TicketOpen} from '@deslop/components/web/ticket-strip'
 
 import type {TripsScreen} from '#app'
 
-import {DAY_TITLE, SECTIONS, TRIPS_WORDS, changedTo, rowOf, shownDays} from './screen.ts'
-import type {NextTrain, TripsTab} from './screen.ts'
+import {DAY_TITLE, TRIPS_SYMBOL, TRIPS_WORDS, changedTo, rowOf, shownDays} from './screen.ts'
+import type {NextTrain} from './screen.ts'
 
 import type {FlightId} from '#flights/contract.ts'
 import {PLACE_WORDS, line} from '#flights/shared.ts'
@@ -129,15 +130,23 @@ export type CardOpening = (button: ReturnType<typeof Button<never>>) => ReturnTy
 export function boardHeadline(
 	h: WebHost,
 	train: NextTrain,
-	links: {readonly day: Option.Option<CardOpening>; readonly ticket: Option.Option<CardOpening>}
+	links: {readonly day: Option.Option<CardOpening>; readonly screen?: TripsScreen | undefined}
 ) {
 	return Headline(h, 'next', {
 		after: [
+			...Option.toArray(
+				Option.map(Option.fromUndefinedOr(links.screen), screen =>
+					Option.getOrUndefined(
+						Option.map(screen.preview.gate, gate =>
+							screen.preview
+								.zoom(TicketOpen(h, 'Zoom departure code', {code: true}), 'click', gate.id, true)
+								.children(PreviewImage(h, {alt: 'Departure code', src: gate.src}))
+						)
+					)
+				)
+			),
 			RouteStrip(h, train.route),
-			Wrap(h).children(
-				...Option.toArray(Option.map(links.ticket, open => open(Button(h).key('ticket')).children('Ticket'))),
-				...Option.toArray(Option.map(links.day, open => open(Button(h).key('day')).children(DAY_TITLE)))
-			)
+			Wrap(h).children(...Option.toArray(Option.map(links.day, open => open(Button(h).key('day')).children(DAY_TITLE))))
 		],
 		facts: [
 			...Option.toArray(
@@ -181,13 +190,6 @@ export type DayRows = {
 	readonly id: string
 	readonly legs: readonly Leg[]
 	readonly title: string
-}
-
-// What a section says with no train to show: none saved at all, with how to add one, or none in it.
-export function noTrips(h: WebHost, flights: Pick<Itinerary, 'count'>, section: TripsTab) {
-	const symbol = sectionOf(SECTIONS, section).symbol
-	if (flights.count === 0) return Empty(h, {...TRIPS_WORDS.noTrips, symbol})
-	return Empty(h, {symbol, title: noneOf(section === 'past' ? 'past trips' : 'upcoming trips')})
 }
 
 // The coming trains one line each under their day, as a departures list sets them: the stations' short names, when it leaves and where its travellers sit; trouble takes the line's state ink, under the names where the column is narrow, so the names keep the row's width.
@@ -239,10 +241,17 @@ export function upcomingPage(
 	train: Option.Option<NextTrain>,
 	opening: RowOpeningOptions & {
 		readonly day?: ((id: FlightId) => CardOpening) | undefined
-		readonly ticket?: ((id: FlightId) => Option.Option<CardOpening>) | undefined
+		readonly screen?: TripsScreen | undefined
 	}
 ) {
-	if (Array.isReadonlyArrayEmpty(flights.upcoming)) return [noTrips(h, flights, 'upcoming')]
+	if (Array.isReadonlyArrayEmpty(flights.upcoming)) {
+		return [
+			Empty(h, {
+				symbol: TRIPS_SYMBOL,
+				...(flights.count === 0 ? TRIPS_WORDS.noTrips : {title: noneOf('upcoming trips')})
+			})
+		]
+	}
 	const leading = Option.filter(train, Struct.get('soon'))
 	const shown = Option.map(leading, Struct.get('id'))
 	const later = Array.flatMap(flights.upcoming, day => {
@@ -256,7 +265,7 @@ export function upcomingPage(
 				boardHeadline(h, found, {
 					// Its day, with the rail, the booking and the delete, opens from the card as a row opens it.
 					day: Predicate.isUndefined(opening.day) ? Option.none() : Option.some(opening.day(found.id)),
-					ticket: Predicate.isUndefined(opening.ticket) ? Option.none() : opening.ticket(found.id)
+					screen: opening.screen
 				})
 			)
 		),
@@ -274,19 +283,26 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 		})
 	} satisfies RowOpeningOptions
 	const searching = String.isNonEmpty(String.trim(screen.query))
-	if (!searching && screen.section === 'upcoming') {
-		return upcomingPage(h, flights, screen.nextTrain, {
-			...opening,
-			day: id => button => screen.openCard(button, 'click', id, false),
-			ticket: id =>
-				screen.ticketed(id) ? Option.some(button => screen.openCard(button, 'click', id, true)) : Option.none()
-		})
-	}
-	const days = shownDays(flights, screen.section, screen.query)
-	if (Array.isReadonlyArrayEmpty(days)) {
+	const days = shownDays(flights, screen.query)
+	if (Array.isReadonlyArrayEmpty(days.upcoming) && Array.isReadonlyArrayEmpty(days.past)) {
 		return searching
 			? Empty(h, {symbol: STATE_SYMBOLS.search, title: noneFor('trains', String.trim(screen.query))})
-			: noTrips(h, flights, screen.section)
+			: Empty(h, {...TRIPS_WORDS.noTrips, symbol: TRIPS_SYMBOL})
 	}
-	return comingTable(h, days, {...opening, key: searching ? 'found' : screen.section})
+	function heading(label: string) {
+		return Block(h, {flush: true, key: label}).children(BlockLabel(h, {label}))
+	}
+	const upcoming = searching
+		? [comingTable(h, days.upcoming, {...opening, key: 'found'})]
+		: upcomingPage(h, flights, screen.nextTrain, {
+				...opening,
+				day: id => button => screen.openCard(button, 'click', id, false),
+				screen
+			})
+	return [
+		Array.isReadonlyArrayNonEmpty(days.upcoming) && heading('Upcoming'),
+		...(Array.isReadonlyArrayEmpty(days.upcoming) ? [] : upcoming),
+		Array.isReadonlyArrayNonEmpty(days.past) && heading('Past'),
+		Array.isReadonlyArrayNonEmpty(days.past) && comingTable(h, days.past, {...opening, key: 'past'})
+	]
 }

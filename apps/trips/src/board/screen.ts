@@ -90,8 +90,13 @@ export class Handset extends Context.Service<
 		readonly previewDocument: <E>(
 			id: DocumentId,
 			read: Effect.Effect<BookingDocument, E>,
-			rendered: Effect.Effect<readonly Uint8Array[], E>
-		) => Effect.Effect<{pages: readonly string[]; uri: string}, E | FlightsError, Scope.Scope>
+			rendered: Effect.Effect<readonly Uint8Array[], E>,
+			options: {readonly departure: boolean}
+		) => Effect.Effect<
+			{code: Option.Option<string>; pages: readonly string[]; uri: string},
+			E | FlightsError,
+			Scope.Scope
+		>
 		readonly push: Option.Option<Parameters<typeof registerPhone>[0]>
 		// Refreshes existing Live Activities and restarts any iOS dropped.
 		readonly restoreActivities: Option.Option<

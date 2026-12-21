@@ -26,6 +26,7 @@ import {scheme, sessionKey, sessionService} from '#push/shared.ts'
 import {makeTickets} from '#tickets/screen.ts'
 import {nativeWorkspace} from '#workspace/iphone.ts'
 
+const scanner = requireNativeModule<{code: (uri: string) => PromiseLike<string>}>('TripsTicket')
 const trips = requireNativeModule<ActivityModule>('TripsActivity')
 
 // The tickets of the flights ahead, kept whole in the app's own files.
@@ -119,8 +120,20 @@ const layerActions = Layer.succeed(Handset, {
 	openUrl: Effect.fnUntraced(function* (url: string) {
 		yield* nativeCall(() => Linking.openURL(url), 'The link could not be opened.')
 	}),
-	previewDocument: Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {
-		return {pages: [], uri: yield* tickets.open(id, read)}
+	previewDocument: Effect.fnUntraced(function* <E>(
+		id: DocumentId,
+		read: Effect.Effect<BookingDocument, E>,
+		_rendered: Effect.Effect<readonly Uint8Array[], E>,
+		options: {readonly departure: boolean}
+	) {
+		const uri = yield* tickets.open(id, read)
+		const code = yield* options.departure
+			? nativeCall(() => scanner.code(uri), 'Couldn’t read ticket code.').pipe(
+					Effect.option,
+					Effect.map(Option.filter(String.isNonEmpty))
+				)
+			: Effect.succeed(Option.none<string>())
+		return {code, pages: [], uri}
 	}),
 	push: Option.some({
 		device: Effect.flatMap(

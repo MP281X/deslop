@@ -1,6 +1,5 @@
-import {Array, HashSet, Option, Schema, Struct, pipe} from 'effect'
+import {Array, HashSet, Option, Struct} from 'effect'
 
-import {Modifier} from '@deslop/components/native/modifiers'
 import {fact, linkRow, list} from '@deslop/components/native/pane'
 import {unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
@@ -16,10 +15,12 @@ import type {TripDocument} from '#itinerary/screen.ts'
 
 export const WALLET = 'application/vnd.apple.pkpass'
 
-// Tall enough for a ticket's code to scan beside its journey.
-const TICKET_HEIGHT = 320
-
-const ticketView = packageView<{label: string; uri: string}>('TripsTicketView', {}, 'TripsTicket')
+const ticketView = packageView<{
+	cards: readonly {error: string; id: string; label: string; uri: string}[]
+	code: string
+	label: string
+	uri: string
+}>('TripsTicketView', {}, 'TripsTicket')
 
 // A ticket as a row on its leg's page: a Wallet pass opens Wallet, any other file opens here; one this device can't reach says so and opens nothing.
 function ticketRow(screen: TripsScreen, theme: Theme, doc: TripDocument) {
@@ -42,72 +43,25 @@ export function ticketRows(screen: TripsScreen, theme: Theme, documents: readonl
 	return Array.map(documents, doc => ticketRow(screen, theme, doc))
 }
 
-// The open day's ticket card under its journey, so its code is ready at the gate without a tap: a switch between the day's tickets when it has several, then the one chosen at its full height from the first moment, so nothing below moves when it lands. None when it cannot open; the list below then offers it.
-export function dayTicketView(screen: TripsScreen) {
-	return pipe(
-		screen.dayTicket,
-		Option.filter(() => !screen.ticketChosen && !Preview.is('Failed')(screen.preview.result)),
-		Option.map(ticket => {
-			const frame = [
-				Modifier.cases.frame.make({height: Option.some(TICKET_HEIGHT)}),
-				Modifier.cases.accessibilityLabel.make({label: ticket.label})
-			]
-			const card = Preview.match(screen.preview.result, {
-				Failed: () => system.Column<never>().key(`day-ticket:${ticket.id}`).prop('modifiers', frame),
-				Loading: () =>
-					system
-						.Column<never>()
-						.key(`day-ticket:${ticket.id}`)
-						.prop('modifiers', frame)
-						.children(unavailable<never>(system, {title: OPENING_TICKET})),
-				Ready: ready =>
-					system
-						.Column<never>()
-						.key(`day-ticket:${ticket.id}`)
-						.prop('modifiers', frame)
-						.children(ticketView<never>().key(ticket.id).prop('label', ticket.label).prop('uri', ready.uri))
-			})
-			if (screen.dayTickets.length < 2) return [card]
-			return [
-				screen.chooseDayTicket(
-					system
-						.Picker<never>()
-						.key('day-tickets')
-						.prop('label', 'Tickets')
-						.prop('selection', ticket.id)
-						.prop('modifiers', [Modifier.cases.pickerStyle.make({style: 'segmented'})])
-						.children(
-							system
-								.Slot<never>()
-								.prop('name', 'content')
-								.children(
-									...Array.map(screen.dayTickets, doc =>
-										system
-											.Text<never>()
-											.key(doc.id)
-											.prop('text', doc.short)
-											.prop('modifiers', [Modifier.cases.tag.make({tag: doc.id})])
-									)
-								)
-						),
-					'selectionChange',
-					payload =>
-						Option.map(
-							Schema.decodeUnknownOption(Schema.Struct({selection: Schema.NonEmptyString}))(payload),
-							Struct.get('selection')
-						)
-				),
-				card
-			]
-		})
-	)
+export function gateCode(code: string) {
+	return ticketView<never>().key('gate').prop('code', code)
 }
 
-// The day's tickets the card above does not already show: a Wallet pass, one this device cannot reach, or any while the card cannot open.
+export function dayTicketView(screen: TripsScreen) {
+	const cards = Array.map(screen.dayTickets, doc => {
+		const result = screen.preview.result(doc.id)
+		return {
+			error: Preview.is('Failed')(result) ? result.message : '',
+			id: doc.id,
+			label: doc.short,
+			uri: Preview.is('Ready')(result) ? result.uri : ''
+		}
+	})
+	return ticketView<never>().key('strip').prop('cards', cards)
+}
+
 export function listedTickets(screen: TripsScreen) {
-	const shown = HashSet.fromIterable(
-		Option.isSome(dayTicketView(screen)) ? Array.map(screen.dayTickets, Struct.get('id')) : []
-	)
+	const shown = HashSet.fromIterable(Array.map(screen.dayTickets, Struct.get('id')))
 	return Array.filter(screen.tickets, doc => !HashSet.has(shown, doc.id))
 }
 
@@ -123,7 +77,7 @@ export function ticketContent(screen: TripsScreen, theme: Theme) {
 				})
 			}
 			if (ticket.mime === WALLET) return list<never>(system, {key: 'tickets', rows: ticketRow(screen, theme, ticket)})
-			return Preview.match(screen.preview.result, {
+			return Preview.match(screen.preview.result(ticket.id), {
 				Failed: failure =>
 					unavailable<never>(system, {
 						cause: failure.message,

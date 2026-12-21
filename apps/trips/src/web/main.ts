@@ -10,6 +10,7 @@ import {TripsApp} from '#app'
 import {layerTrips} from '#reads'
 
 import {Handset} from '#board/screen.ts'
+import {departureCode} from '#code/web.ts'
 import {BookingDocument, DocumentId, DocumentMime, FlightsError} from '#flights/contract.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
 import {TripsPage} from '#workspace/web.ts'
@@ -154,18 +155,25 @@ const cachedPages = Effect.fnUntraced(function* <E>(id: DocumentId, rendered: Ef
 const previewDocument = Effect.fnUntraced(function* <E>(
 	id: DocumentId,
 	read: Effect.Effect<BookingDocument, E>,
-	rendered: Effect.Effect<readonly Uint8Array[], E>
+	rendered: Effect.Effect<readonly Uint8Array[], E>,
+	options: {readonly departure: boolean}
 ) {
 	const origin = MutableRef.get(epoch)
 	const blob = yield* openTicket(id, read)
 	const uri = yield* leasedUrl(blob)
-	if (blob.type !== 'application/pdf' || navigator.pdfViewerEnabled) return {pages: [], uri}
-	const pages = yield* cachedPages(id, rendered).pipe(Effect.option, Effect.map(Option.getOrElse(() => [])))
+	const pages = yield* blob.type === 'application/pdf'
+		? cachedPages(id, rendered).pipe(Effect.option, Effect.map(Option.getOrElse(() => [])))
+		: Effect.succeed(Array.empty<Uint8Array>())
 	if (origin !== MutableRef.get(epoch)) return yield* FlightsError.make({message: 'Session changed.'})
-	const urls = yield* Effect.forEach(pages, page => leasedUrl(new Blob([new Uint8Array(page)], {type: 'image/jpeg'})), {
-		concurrency: 1
+	const images = Array.map(pages, page => new Blob([new Uint8Array(page)], {type: 'image/jpeg'}))
+	const urls = yield* Effect.forEach(images, leasedUrl, {concurrency: 1})
+	const sources = blob.type === 'image/jpeg' ? [blob] : images
+	const scanned = yield* options.departure ? departureCode(sources) : Effect.succeed(Option.none<Blob>())
+	const code = yield* Option.match(scanned, {
+		onNone: () => Effect.succeed(Option.none<string>()),
+		onSome: found => Effect.asSome(leasedUrl(found))
 	})
-	return {pages: urls, uri}
+	return {code, pages: urls, uri}
 })
 
 const openWallet = Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {

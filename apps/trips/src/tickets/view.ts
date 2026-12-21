@@ -1,4 +1,4 @@
-import {Effect, Equal, Option, Schema, Stream} from 'effect'
+import {Array, Effect, HashSet, Option, Predicate, Record, Schema, Stream, pipe} from 'effect'
 
 import {Component, Subscription, UiSchema} from 'effect/ui'
 
@@ -18,27 +18,26 @@ export type Preview = typeof Preview.Type
 export const Preview = UiSchema.TaggedEnum({
 	Failed: {message: Schema.String},
 	Loading: {},
-	Ready: {pages: Schema.Array(Schema.String), uri: Schema.String, zoomed: Schema.Boolean}
+	Ready: {code: Schema.Option(Schema.String), pages: Schema.Array(Schema.String), uri: Schema.String}
 })
 
 export type PreviewMessage = typeof PreviewMessage.Type
 export const PreviewMessage = UiSchema.TaggedEnum({
-	Connected: {},
 	Read: {id: DocumentId, result: Preview},
 	Reset: {},
-	Zoom: {}
+	Zoom: {code: Schema.Boolean, id: Schema.Option(DocumentId)}
 })
 
 // Keep the local file or object URL for exactly the time its document is in view.
 const preview = Effect.fnUntraced(
-	function* (id: DocumentId) {
+	function* (id: DocumentId, options: {readonly departure: boolean}) {
 		const device = yield* Handset
 		const reads = yield* TripsReads
-		return yield* device.previewDocument(id, reads.document(id), reads.rendered(id))
+		return yield* device.previewDocument(id, reads.document(id), reads.rendered(id), options)
 	},
 	Effect.matchCause({
 		onFailure: cause => Preview.Failed({message: writeProblem(cause)}),
-		onSuccess: result => Preview.Ready({...result, zoomed: false})
+		onSuccess: result => Preview.Ready(result)
 	}),
 	(effect, id) => Effect.map(effect, result => PreviewMessage.Read({id, result})),
 	Stream.fromEffect,
@@ -48,27 +47,65 @@ const preview = Effect.fnUntraced(
 
 export const TicketPreview = Component.define({
 	message: PreviewMessage,
-	model: Preview,
+	model: Schema.Struct({
+		code: Schema.Boolean,
+		results: Schema.Record(Schema.String, Preview),
+		zoomed: Schema.Option(DocumentId)
+	}),
 	name: 'TripsTicketPreview',
-	props: Schema.Struct({chosen: Schema.Boolean, id: Schema.Option(DocumentId), local: Schema.Boolean}),
+	props: Schema.Struct({departure: Schema.Array(DocumentId), ids: Schema.Array(DocumentId), local: Schema.Boolean}),
 	restore: false
 }).make({
-	init: () => Preview.Loading(),
-	onPropsChange: (props, previous) => {
-		if (!Equal.equals(props.id, previous.id)) return PreviewMessage.Reset()
-		// Reconnecting, or opening the ticket shown under the journey after it failed, reads it again.
-		if ((previous.local && !props.local) || (props.chosen && !previous.chosen)) return PreviewMessage.Connected()
-		return undefined
+	init: () => ({code: false, results: {}, zoomed: Option.none()}),
+	onPropsChange: () => PreviewMessage.Reset(),
+	parts: (p, model) => {
+		function result(id: DocumentId) {
+			return model.results[id] ?? Preview.Loading()
+		}
+		return {
+			close: p.part((el, event: string) => el.on(event, PreviewMessage.Zoom({code: false, id: Option.none()}))),
+			code: model.code,
+			// A smaller file can finish first. Wait for earlier candidates to avoid swapping codes in front of a scanner.
+			gate: pipe(
+				p.props.departure,
+				Array.takeWhile(id => !Preview.is('Loading')(result(id))),
+				Array.findFirst(id => {
+					const found = result(id)
+					return Preview.is('Ready')(found)
+						? Option.map(found.code, src => ({id, src}))
+						: Option.none<{id: DocumentId; src: string}>()
+				})
+			),
+			result,
+			zoom: p.part((el, event: string, id: DocumentId, code: boolean) =>
+				el.on(event, PreviewMessage.Zoom({code, id: Option.some(id)}))
+			),
+			zoomed: model.zoomed
+		}
 	},
-	parts: (p, model) => ({result: model, zoom: p.part((el, event: string) => el.on(event, PreviewMessage.Zoom()))}),
-	subscriptions: $ => [
-		!Preview.is('Failed')($.model) &&
-			Option.getOrUndefined(Option.map($.props.id, id => Subscription.make('preview', id, preview)))
-	],
+	subscriptions: $ => {
+		const departures = HashSet.fromIterable($.props.departure)
+		return Array.map($.props.ids, id => {
+			const departure = HashSet.has(departures, id)
+			const found = $.model.results[id]
+			return Predicate.isNotUndefined(found) && Preview.is('Failed')(found)
+				? undefined
+				: Subscription.make(`preview:${id}`, departure, scan => preview(id, {departure: scan}))
+		})
+	},
 	update: {
-		Connected: $ => (Preview.is('Failed')($.model) ? $.set(Preview.Loading()) : $),
-		Read: ($, message) => (Option.contains($.props.id, message.id) ? $.set(message.result) : $),
-		Reset: $ => $.set(Preview.Loading()),
-		Zoom: $ => (Preview.is('Ready')($.model) ? $.set(Preview.Ready({...$.model, zoomed: !$.model.zoomed})) : $)
+		Read: ($, message) =>
+			Array.contains($.props.ids, message.id)
+				? $.evolve({results: Record.set($.model.results, message.id, message.result)})
+				: $,
+		Reset: $ =>
+			$.evolve({
+				results: Record.filter(
+					$.model.results,
+					(result, id) => Array.some($.props.ids, key => key === id) && ($.props.local || !Preview.is('Failed')(result))
+				),
+				zoomed: Option.filter($.model.zoomed, id => Array.contains($.model.code ? $.props.departure : $.props.ids, id))
+			}),
+		Zoom: ($, message) => $.evolve({code: message.code, zoomed: message.id})
 	}
 })
