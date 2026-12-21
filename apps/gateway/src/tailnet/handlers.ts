@@ -24,7 +24,10 @@ export const deviceHandlers = DeviceRpcs.toLayer(
 				: people.find(UserId.make(`tailnet:${profile.LoginName}`))
 			return Tuple.make(
 				profile.ID,
-				Option.match(member, {onNone: () => profileName(profile), onSome: Struct.get('name')})
+				Option.match(member, {
+					onNone: () => ({owner: profileName(profile), ownerId: UserId.make(`peer:${profile.ID}`)}),
+					onSome: person => ({owner: person.name, ownerId: person.id})
+				})
 			)
 		})
 		const list = Effect.gen(function* () {
@@ -39,7 +42,14 @@ export const deviceHandlers = DeviceRpcs.toLayer(
 			return pipe(
 				peers,
 				Array.map(peer =>
-					OnlineDevice.make({name: peer.name, os: peer.os, owner: owners[peer.profile.ID] ?? profileName(peer.profile)})
+					OnlineDevice.make({
+						name: peer.name,
+						os: peer.os,
+						...(owners[peer.profile.ID] ?? {
+							owner: profileName(peer.profile),
+							ownerId: UserId.make(`peer:${peer.profile.ID}`)
+						})
+					})
 				),
 				Array.sortWith(Struct.get('name'), Order.String)
 			)

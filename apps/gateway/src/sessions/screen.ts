@@ -9,6 +9,7 @@ import {ListedSession, SlotRequests} from '@deslop/runtime/shared/identity'
 
 import {GatewayReadFailure, readValue} from '#reads'
 
+import {DirectorySession} from './contract.ts'
 import {END_WORDS, browserOf, deviceOf} from './shared.ts'
 
 export type SessionsRead = typeof SessionsRead.Type
@@ -38,13 +39,16 @@ export function sessionTime(session: ListedSession, now: DateTime.Utc) {
 	}
 }
 
+export type OthersRead = typeof OthersRead.Type
 // The browser sessions of whoever is signed in, the one they are asked to end, with the messages that fill them.
+export const OthersRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(DirectorySession)})
 export const sessionsFields = {
 	// The session whose end failed, which its page says until another is chosen or asked to end.
 	endFailed: Schema.OptionFromOptional(Schema.Struct({error: Schema.String, id: SessionId})),
 	// The sessions whose end is on its way: each leaves the list at once and returns only if its end fails.
 	endPending: Schema.HashSet(SessionId),
 	ending: Schema.OptionFromOptional(SessionId),
+	others: OthersRead,
 	requests: RequestsRead,
 	sessions: SessionsRead
 }
@@ -52,6 +56,7 @@ export const sessionsMessages = {
 	AskEndSession: {id: SessionId},
 	CancelEndSession: {},
 	EndSession: {id: SessionId},
+	Others: {result: OthersRead, viewer: UserId},
 	Requests: {result: RequestsRead, viewer: UserId},
 	SessionEndFailed: {error: Schema.String, id: SessionId, viewer: UserId},
 	SessionEnded: {viewer: UserId},

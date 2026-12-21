@@ -23,7 +23,7 @@ import {Identity} from '#identity/server.ts'
 import {peopleHandlers, peopleToolHandlers, peopleTools} from '#people/handlers.ts'
 import {peopleResource} from '#people/mcp-app.ts'
 import {People} from '#people/server.ts'
-import {sessionsHandlers, sessionsHttp} from '#sessions/handlers.ts'
+import {directoryHandlers, sessionsHandlers, sessionsHttp} from '#sessions/handlers.ts'
 import {Sessions} from '#sessions/server.ts'
 import {signInsHttp} from '#sign-ins/handlers.ts'
 import {SignIns} from '#sign-ins/server.ts'
@@ -77,6 +77,7 @@ runApp({
 						deviceHandlers,
 						identityHandlers,
 						peopleHandlers,
+						directoryHandlers,
 						sessionsHandlers
 					)
 				}),

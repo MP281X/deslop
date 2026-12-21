@@ -20,10 +20,11 @@ import {AsyncResult} from 'effect/reactivity'
 import {APP_NAMES, APP_TITLES} from '@deslop/components/apps'
 import {Figure, compactCountFormat, figureText, inZone, noneWithin, usdFigure} from '@deslop/components/format'
 import {Range} from '@deslop/components/range'
-import {aiModelName} from '@deslop/runtime/shared/ai'
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {GatewayReadFailure, readValue} from '#reads'
+
+import {type UsageLine, modelOf, routesOf} from './shared.ts'
 
 import {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'
 
@@ -31,8 +32,7 @@ export type UsageRead = typeof UsageRead.Type
 export const UsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiUsageWindow})
 
 // The AI spend over the span shown, everyone's for an admin, with the message that fills it.
-// The bar's query, which every section's rows answer; it stays across sections until cleared.
-export const usageFields = {query: Schema.String, usage: UsageRead}
+export const usageFields = {highlight: Schema.String, usage: UsageRead}
 export const usageMessages = {
 	PickRange: {range: Range},
 	Usage: {admin: Schema.Boolean, range: Range, result: UsageRead, viewer: UserId}
@@ -91,16 +91,6 @@ function spendFigure(use: Use) {
 	return use.costUncertain
 		? Figure.make({prefix: `~${figure.prefix}`, slot: figure.slot, unit: figure.unit, value: figure.value})
 		: figure
-}
-
-// One line of the spend: what an app, a model, a person or every call spent and counted, `~` marking an uncertain figure, and its share of the whole.
-export type UsageLine = {
-	readonly id: string
-	readonly name: string
-	// Its part of every call's spend, from 0 to 1, as the bar beside its figure.
-	readonly share: number
-	readonly spend: Figure
-	readonly tokens: string
 }
 
 function lineOf(id: string, name: string, use: Use, whole: number) {
@@ -167,12 +157,7 @@ function figuresOf(window: AiUsageWindow, range: Range) {
 	return {
 		apps: linesBy(window.report.series, total.cost, Struct.get('app'), appTitle),
 		empty: Array.isReadonlyArrayEmpty(window.report.series),
-		models: linesBy(
-			window.report.series,
-			total.cost,
-			bucket => pipe(bucket.model, Option.map(aiModelName), Option.filter(String.isNonEmpty)),
-			Function.identity
-		),
+		models: linesBy(window.report.series, total.cost, modelOf, Function.identity),
 		// The costliest slot, for the chart's readout: `peak $1.20 at 14:00`, or on a day for spans of days.
 		peak: pipe(
 			points,
@@ -192,6 +177,7 @@ function figuresOf(window: AiUsageWindow, range: Range) {
 		),
 		people: people.length > 1 ? people : [],
 		points,
+		routes: routesOf(window.report.series),
 		total: lineOf('total', USAGE_WORDS.total, total, total.cost)
 	}
 }

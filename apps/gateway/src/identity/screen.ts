@@ -31,7 +31,7 @@ import {
 import {WAITING_TITLE} from './shared.ts'
 
 import {keysFields, keysMessages} from '#ai-proxy/screen.ts'
-import {Fold, HOME, foldId, foldOfRoute, toggleRoute} from '#home/screen.ts'
+import {Fold, foldId, foldOfRoute, toggleRoute} from '#home/screen.ts'
 import {Asking, fits, isPending, peopleFields, peopleMessages, questionOf, shownAnswers} from '#people/screen.ts'
 import type {Answer, PeopleRead} from '#people/screen.ts'
 import {sessionsFields, sessionsMessages} from '#sessions/screen.ts'
@@ -58,14 +58,14 @@ export const DevicesRead = AsyncResult.Schema({error: GatewayReadFailure, succes
 // The signed-in account and Gateway’s sign-in, with the messages that fill them.
 const identityFields = {
 	account: AccountRead,
-	breakdownVisible: Schema.Boolean,
+
 	devices: DevicesRead,
 	signInError: Schema.OptionFromOptional(Schema.String),
 	writes: Writes
 }
 const identityMessages = {
 	Account: {result: AccountRead},
-	BreakdownVisibility: {visible: Schema.Boolean},
+
 	Devices: {result: DevicesRead, viewer: UserId},
 	DismissFailure: {},
 	SignIn: {},
@@ -91,11 +91,11 @@ export const Message = UiSchema.TaggedEnum({
 	...sessionsMessages,
 	...usageMessages,
 	Back: {},
+	// The bar's query, edited.
+	Highlight: {model: Schema.String},
 	// A page chosen from the web's sidebar or the iPhone's section menu.
 	Pick: {section: GatewaySection},
 	Route: {route: GatewayRoute},
-	// The bar's query, edited.
-	Search: {query: Schema.String},
 	// A row opened in place, or shut again by a second press.
 	Toggle: {fold: Fold}
 })
@@ -259,39 +259,28 @@ export function accessProblem(screen: AccessScreen) {
 	} satisfies AccessProblemOptions
 }
 
-// The home with one page open and no row open; only an admin opens People. The spend's span stays as chosen.
-export function pickStep(model: Model, section: GatewaySection) {
-	const route = model.route
-	if (!isHome(route)) return Option.none()
-	return Option.map(section === 'people' ? adminOf(model.account) : memberOf(model.account), () =>
+export function pickStep(model: Model) {
+	if (!isHome(model.route)) return Option.none()
+	return Option.some(
 		navigation.issue(
 			'select',
-			route,
+			model.route,
 			GatewayRoute.Home({
-				search: {
-					...route.search,
-					person: Option.none<UserId>(),
-					provider: Option.none(),
-					section: Option.liftPredicate(section, found => found !== HOME),
-					session: Option.none<SessionId>()
-				}
+				search: {...model.route.search, person: Option.none<UserId>(), session: Option.none<SessionId>()}
 			})
 		)
 	)
 }
-
 // Shut a person or session open in place once the live reads no longer list it, as a second press does.
 export function leaveGone(
 	route: GatewayRoute,
-	reads: {readonly people?: PeopleRead; readonly sessions?: SessionsRead},
-	options: {readonly admin: boolean}
+	reads: {readonly people?: PeopleRead; readonly sessions?: SessionsRead}
 ) {
 	if (!isHome(route)) return []
 	return pipe(
 		foldOfRoute(route),
 		Option.filter(fold =>
 			Fold.match(fold, {
-				Key: Function.constFalse,
 				Person: found =>
 					pipe(
 						Option.fromUndefinedOr(reads.people),
@@ -310,7 +299,7 @@ export function leaveGone(
 		),
 		Option.match({
 			onNone: () => [],
-			onSome: fold => [Command.asNoop(Router.Replace.make({route: toggleRoute(route, fold, options)}))]
+			onSome: fold => [Command.asNoop(Router.Replace.make({route: toggleRoute(route, fold)}))]
 		})
 	)
 }

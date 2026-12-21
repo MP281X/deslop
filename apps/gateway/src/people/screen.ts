@@ -61,7 +61,7 @@ export class Admission extends Schema.Class<Admission, {readonly brand: unique s
 		return Admission.make({act: target.act, error: Option.none(), id: target.id, pending: true})
 	}
 
-	// A write the server refused stays, with why, until dismissed; an accepted one stays shown until the page is left, or, before the read shows it, longer.
+	// A write the server refused stays, with why, until dismissed; an accepted one stays shown until the directory reflects it.
 	static settled(admission: Admission, error: Option.Option<string>) {
 		return Admission.make({act: admission.act, error, id: admission.id, pending: false})
 	}
@@ -94,7 +94,7 @@ export const peopleFields = {
 	admission: Schema.OptionFromOptional(Admission),
 	answered: Schema.Array(AdmissionTarget),
 	asking: Schema.OptionFromOptional(Asking),
-	// Empty until an answer is sent on this page; an answered row keeps its place in it until the page is left.
+	// Empty until an answer is sent on this page; an answered row keeps its place in it until the directory reflects it.
 	frame: Schema.Array(ListedPerson),
 	people: PeopleRead
 }
@@ -215,7 +215,7 @@ export function shownAnswers(answered: readonly AdmissionTarget[], admission: Op
 	)
 }
 
-// The rows as the admin's answers leave them, from the moment each is sent until a refusal or the page is left: each answered row keeps its place in `frame`, the rows as they stood when the first answer was sent, and says its answer first, Allowed, Denied or Removed, even once the read has moved it. Every other row is the read's, those the frame lacks after it.
+// The rows as the admin's answers leave them, from the moment each is sent until a refusal or the directory reflects them: each answered row keeps its place in `frame`, the rows as they stood when the first answer was sent, and says its answer first, Allowed, Denied or Removed, even once the read has moved it. Every other row is the read's, those the frame lacks after it.
 export function answeredRows(rows: readonly PersonRow[], answers: readonly Answer[], frame: readonly PersonRow[] = []) {
 	// The latest answer to each person.
 	const latest = Record.fromIterableWith(answers, answer => Tuple.make(answer.id, answer.act))

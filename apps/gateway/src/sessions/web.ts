@@ -9,17 +9,16 @@ import {Icon} from '@deslop/components/web'
 import {Bars, Key} from '@deslop/components/web/chart'
 import {Button} from '@deslop/components/web/controls'
 import {Block, BlockLabel, Facts} from '@deslop/components/web/detail'
-import {Empty} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Mark} from '@deslop/components/web/status'
-import {Cell, Meta, RowFold, RowMore, RowTarget, Table, TableGroup, TableRow} from '@deslop/components/web/table'
+import {Cell, Meta, RowFold, RowMore, RowTarget, TableRow} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
 import {END_SYMBOL, END_WORDS} from './shared.ts'
 
-import {ACTIVITY_TICKS, Fold, NO_SESSIONS, SECTION_SYMBOLS, foldId, sessionBars} from '#home/screen.ts'
+import {ACTIVITY_TICKS, Fold, foldId, sessionBars} from '#home/screen.ts'
 import type {BoardRow} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
@@ -86,46 +85,27 @@ function sessionMore(h: WebHost, screen: ListedScreen, session: BoardRow) {
 	)
 }
 
-// This person's browser sessions, the latest first: each opens in place its last day and facts, and End.
-// Among a search's results the rows stand under the kind's title and count, as every app groups what it found.
-export function sessionsTable(h: WebHost, screen: ListedScreen, options: {readonly title?: string} = {}) {
-	const rows = Option.match(screen.home.board, {onNone: Array.empty<BoardRow>, onSome: Struct.get('rows')})
-	if (Array.isReadonlyArrayEmpty(rows)) return Empty(h, {symbol: SECTION_SYMBOLS.sessions, title: NO_SESSIONS})
-	const drawn = Array.flatMap(rows, session => {
-		const fold = Fold.cases.Session.make({id: session.id})
-		const open = Option.exists(screen.fold, found => foldId(found) === foldId(fold))
-		return [
-			TableRow(h, {key: session.id, lines: 2}).children(
-				Cell(h, COLUMNS.name, {name: true}).children(
-					screen.toggle(
-						RowFold(h, {expanded: open, label: `${open ? 'Hide' : 'Show'} ${session.title}`}),
-						'click',
-						fold
-					),
-					Option.match(browserMark(session.browser), {
-						onNone: () => Mark(h, {symbol: 'globe'}),
-						onSome: source => Mark(h, {plain: true, source})
-					}),
-					RowTarget(
-						h,
-						{href: screen.foldHref(fold), open: link => screen.toggle(link, ROW_OPEN, fold)},
-						{label: session.activityLabel}
-					).children(session.title),
-					Meta(h, session.subtitle)
-				)
-			),
-			open && sessionMore(h, screen, session)
-		]
-	})
-	return Table(h, {
-		columns: [COLUMNS.name],
-		headless: true,
-		key: 'sessions',
-		label: 'Sessions',
-		...(Predicate.isUndefined(options.title)
-			? {rows: drawn}
-			: {groups: [TableGroup(h, {count: rows.length, key: 'sessions', rows: drawn, title: options.title})]})
-	})
+export function sessionRows(h: WebHost, screen: ListedScreen, session: BoardRow) {
+	const fold = Fold.cases.Session.make({id: session.id})
+	const open = Option.exists(screen.fold, found => foldId(found) === foldId(fold))
+	return [
+		TableRow(h, {key: session.id, lines: 2}).children(
+			Cell(h, COLUMNS.name, {depth: 1, name: true}).children(
+				screen.toggle(RowFold(h, {expanded: open, label: `${open ? 'Hide' : 'Show'} ${session.title}`}), 'click', fold),
+				Option.match(browserMark(session.browser), {
+					onNone: () => Mark(h, {symbol: 'globe'}),
+					onSome: source => Mark(h, {plain: true, source})
+				}),
+				RowTarget(
+					h,
+					{href: screen.foldHref(fold), open: link => screen.toggle(link, ROW_OPEN, fold)},
+					{label: session.activityLabel}
+				).children(session.title),
+				Meta(h, session.subtitle)
+			)
+		),
+		open && sessionMore(h, screen, session)
+	]
 }
 
 // The question before a browser session ends; it stays drawn while closed.

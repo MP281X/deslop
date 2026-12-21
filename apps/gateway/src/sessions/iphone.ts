@@ -1,11 +1,11 @@
-import {Array, Option, Predicate} from 'effect'
+import {Option, Predicate} from 'effect'
 
 import {countOf, inZone} from '@deslop/components/format'
 import {confirmFrom} from '@deslop/components/native/confirmation'
 import {text} from '@deslop/components/native/grouped'
 import {MirrorChart, historyTicks} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {fact, foldRow, rowAction, section} from '@deslop/components/native/pane'
+import {fact, foldRow, rowAction} from '@deslop/components/native/pane'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -21,7 +21,10 @@ import type {ListedScreen} from '#identity/screen.ts'
 const ACTIVITY_HEIGHT = 56
 
 // End, asked first in a dialog grown out of its button; the session in use signs out from the account instead.
-function endAction(screen: ListedScreen, session: BoardRow) {
+export function endAction(
+	screen: ListedScreen,
+	session: {readonly current: boolean; readonly endLabel: string; readonly id: BoardRow['id']}
+) {
 	if (session.current) return undefined
 	const asked = Option.filter(screen.ending, found => found.id === session.id)
 	return confirmFrom<never>(
@@ -117,7 +120,7 @@ export function sessionMore(screen: ListedScreen, theme: Theme, board: Board, se
 }
 
 // A browser session as the shared row: where it runs, its browser and when it was last active; a tap opens its last day and facts under it, a second shuts them.
-function sessionRow(
+export function sessionRow(
 	screen: ListedScreen,
 	theme: Theme,
 	board: Board,
@@ -138,24 +141,5 @@ function sessionRow(
 			wrap: true
 		}),
 		...(open && !options.beside ? sessionMore(screen, theme, board, session) : [])
-	]
-}
-
-// Each session's row in one section, headed where it stands among other kinds, as in the search's results.
-export function sessionRows(
-	screen: ListedScreen,
-	theme: Theme,
-	options: {readonly beside: boolean; readonly title?: string}
-) {
-	const board = Option.getOrUndefined(screen.home.board)
-	if (Predicate.isUndefined(board)) return []
-	return [
-		section<never>(
-			system,
-			'sessions',
-			options.title ?? '',
-			Array.flatMap(board.rows, session => sessionRow(screen, theme, board, session, {beside: options.beside})),
-			Predicate.isUndefined(options.title) ? {} : {count: board.rows.length}
-		)
 	]
 }

@@ -2,6 +2,7 @@ import {Array, Option, Predicate, Redacted, Result, Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {confirmTitle} from '@deslop/components/components'
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {GatewayReadFailure, readValue} from '#reads'
@@ -37,7 +38,8 @@ export const keysFields = {
 	keyError: Schema.OptionFromOptional(Schema.String),
 	keyVersion: Schema.Int,
 	keys: KeysRead,
-	replacing: Schema.OptionFromOptional(AiProvider)
+	replacing: Schema.OptionFromOptional(AiProvider),
+	revoking: Schema.Boolean
 }
 
 export const keysMessages = {
@@ -46,7 +48,8 @@ export const keysMessages = {
 	KeySaveFailed: {error: Schema.String, viewer: UserId},
 	KeySaved: {viewer: UserId},
 	Keys: {result: KeysRead, viewer: UserId},
-	OpenReplaceKey: {provider: AiProvider}
+	OpenReplaceKey: {provider: AiProvider},
+	RevokeKey: {}
 }
 
 export function keysOf(keys: KeysRead) {
@@ -59,6 +62,7 @@ export function replaceWords(provider: AiProvider, options: {readonly saved: boo
 	return {
 		field: `New ${meta.name} key`,
 		hint: `Paste a key starting with ${meta.prefix}`,
+		revoke: confirmTitle('Revoke', `${meta.name} key`),
 		// What the key's row says while the new key is on its way.
 		saving: 'Saving…',
 		submit: verb,

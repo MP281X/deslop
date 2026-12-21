@@ -16,12 +16,13 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 
-import {chooseToolbar, searchEdit} from '@deslop/components/model'
+import {confirmTitle} from '@deslop/components/components'
+import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {Range} from '@deslop/components/range'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
-import {Refresh, observeDetailPane, observeRead} from '@deslop/runtime/client/shell'
+import {Refresh, observeRead} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import type {SessionId, UserId} from '@deslop/runtime/shared/auth'
@@ -29,10 +30,13 @@ import type {AskedAct} from '@deslop/runtime/shared/identity'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {
+	type GatewayWriteFailure,
 	GatewayReads,
 	GatewayRoute,
 	GatewaySection,
 	EndSession,
+	Revoke,
+	RemoveKey,
 	ReplaceKey,
 	StartSignIn,
 	isHome,
@@ -41,20 +45,10 @@ import {
 	readValue
 } from './reads.ts'
 
-import type {AiProvider} from '#ai-proxy/contract.ts'
+import {AiProvider} from '#ai-proxy/contract.ts'
 import {PASTED_LENGTH, keysOf, replaceOutcome} from '#ai-proxy/screen.ts'
 import type {KeyEntryDraft} from '#ai-proxy/screen.ts'
-import {
-	Fold,
-	activitySession,
-	foldOfRoute,
-	foundOf,
-	homeOf,
-	sectionLines,
-	sectionOfRoute,
-	shutFold,
-	toggleRoute
-} from '#home/screen.ts'
+import {Fold, activitySession, foldOfRoute, homeOf, accessTree, shutFold, toggleRoute} from '#home/screen.ts'
 import {
 	Message,
 	Model,
@@ -97,18 +91,48 @@ import type {PersonRow} from '#people/screen.ts'
 import {endable, endingOf, isListed} from '#sessions/screen.ts'
 import {SPEND_RANGE} from '#usage/contract.ts'
 import {usageShown} from '#usage/screen.ts'
+import {flowOf} from '#usage/shared.ts'
 
 function readKeyEntry(text: Parameters<ToolbarOptions['choose']>[2], message: (entry: KeyEntryDraft) => Message) {
 	return (payload: unknown) => Option.getOrUndefined(Option.map(text(payload), value => message(Redacted.make(value))))
 }
 
 export type KeyToolbarChoice = typeof KeyToolbarChoice.Type
-export const KeyToolbarChoice = Schema.Union([Answer, Schema.Literal('submit-key')])
+export const KeyToolbarChoice = Schema.Union([Answer, Schema.Literals(['submit-key', 'revoke-key'])])
+
+function keyResult(viewer: UserId) {
+	return {
+		onFailure: (error: GatewayWriteFailure) => Message.KeySaveFailed({error: error.message, viewer}),
+		onSuccess: () => Message.KeySaved({viewer})
+	}
+}
+
+// A write and its fresh directory read may arrive in either order. Release
+// answered rows as soon as both have arrived, even without leaving Gateway.
+function reconcile(answers: readonly AdmissionTarget[], people: Model['people']) {
+	const answered = Array.filter(
+		answers,
+		found => !Option.exists(readValue(people), rows => Admission.shown(found, rows))
+	)
+	return {answered, ...(Array.isReadonlyArrayEmpty(answered) && {frame: []})}
+}
 
 function canReplace(model: Model) {
 	return (
 		AsyncResult.isSuccess(model.account) && Option.isSome(memberOf(model.account)) && AsyncResult.isSuccess(model.keys)
 	)
+}
+
+function otherSession(model: Model, id: SessionId) {
+	if (
+		!AsyncResult.isSuccess(model.account) ||
+		Option.isNone(adminOf(model.account)) ||
+		!AsyncResult.isSuccess(model.others) ||
+		HashSet.has(model.endPending, id)
+	) {
+		return Option.none()
+	}
+	return Array.findFirst(model.others.value, row => row.id === id)
 }
 
 const resetSessions = {
@@ -129,19 +153,20 @@ const Screen = Component.define({
 		admission: Option.none(),
 		answered: [],
 		asking: Option.none(),
-		breakdownVisible: false,
 		devices: AsyncResult.initial(),
 		...resetSessions,
 		frame: [],
+		highlight: '',
 		keyBusy: false,
 		keyDraft: Option.none(),
 		keyError: Option.none(),
 		keyVersion: 0,
 		keys: AsyncResult.initial(),
+		others: AsyncResult.initial(),
 		people: AsyncResult.initial(),
-		query: '',
 		replacing: Option.none(),
 		requests: AsyncResult.initial(),
+		revoking: false,
 		route: $.props.route,
 		sessions: AsyncResult.initial(),
 		signInError: Option.none(),
@@ -150,19 +175,24 @@ const Screen = Component.define({
 	}),
 	parts: (p, model) => {
 		const viewer = signed(model.account)
-		const isAdmin = Option.exists(viewer, found => found.role === 'Admin')
+
 		const choose = p.part(
 			chooseToolbar(KeyToolbarChoice, choice => {
+				if (choice.id === 'revoke-key') return Message.RevokeKey()
 				if (choice.id === 'submit-key') {
 					return Option.getOrUndefined(Option.map(model.keyDraft, entry => Message.KeyEdited({entry, submit: true})))
 				}
 				return Message.Answer({answer: choice.id})
 			})
 		)
-		const ending = endingOf(model.ending, model.sessions, p.props.now)
-		const admin = {admin: isAdmin}
-		// Until the account answers, the page is the one the route names, so People never opens as the spend first.
-		const activeSection = sectionOfRoute(model.route, {admin: isAdmin || Option.isNone(viewer)})
+		const other = Option.flatMap(model.ending, id => otherSession(model, id))
+		const ending = Option.orElse(endingOf(model.ending, model.sessions, p.props.now), () =>
+			Option.map(other, row => ({
+				description: personNames(model.people, viewer)(row.userId),
+				id: row.id,
+				title: confirmTitle('End', `${row.browser} session`)
+			}))
+		)
 		const range = rangeOf(model.route)
 		const keyRows = keysOf(model.keys)
 		const answered = {
@@ -181,7 +211,8 @@ const Screen = Component.define({
 			failureDismiss: p.part((el, event: string) => el.on(event, Message.DismissFailure())),
 			// The row open in place, and the address a press on a row goes to: the same page with that row open, or shut again.
 			fold: foldOfRoute(model.route),
-			foldHref: (fold: Fold) => (isHome(model.route) ? GatewayRoute.print(toggleRoute(model.route, fold, admin)) : '/'),
+			foldHref: (fold: Fold) => (isHome(model.route) ? GatewayRoute.print(toggleRoute(model.route, fold)) : '/'),
+			highlight: p.part(chooseToolbar(Schema.String, choice => Message.Highlight({model: choice.id}))),
 			keys: {
 				busy: model.keyBusy,
 				dismiss: p.part((el, event: string) => el.on(event, Message.DismissReplaceKey())),
@@ -193,10 +224,9 @@ const Screen = Component.define({
 					)
 				),
 				error: model.keyError,
-				openReplace: p.part((el, event: string, provider: AiProvider) =>
-					el.on(event, Message.OpenReplaceKey({provider}))
-				),
 				replacing: model.replacing,
+				revoke: p.part((el, event: string) => el.on(event, Message.RevokeKey())),
+				revoking: model.revoking,
 				rows: keyRows,
 				submit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
 					el.on(
@@ -207,15 +237,14 @@ const Screen = Component.define({
 				version: String.String(model.keyVersion),
 				writable: canReplace(model)
 			},
+			manage: p.part(chooseToolbar(AiProvider, choice => Message.OpenReplaceKey({provider: choice.id}))),
 			pickRange: p.part(chooseToolbar(Range, choice => Message.PickRange({range: choice.id}))),
 			pickSpan: p.part((el, event: string, span: Range) => el.on(event, Message.PickRange({range: span}))),
-			// The web command bar’s query.
-			query: model.query,
+
 			range,
 			reads: [],
 			routeMissing: false,
-			search: p.part(searchEdit(query => Message.Search({query}))),
-			section: activeSection,
+
 			signedIn: signedIn({account: viewer, saved: false}),
 			toggle: p.part((el, event: string, fold: Fold) => el.on(event, Message.Toggle({fold}))),
 			usage: usageShown(model.usage, range, personNames(model.people, viewer)),
@@ -241,22 +270,14 @@ const Screen = Component.define({
 			const groups = peopleGroups(people)
 			return {
 				...answered,
-				breakdownVisible: model.breakdownVisible,
 				ending,
 				home,
+				tree: accessTree(home, groups, viewer),
 				...groups,
-				// What the bar's query finds in every section, grouped by kind; none while nothing is typed.
-				found: foundOf(model.query, {
-					board: home.board,
-					keys: keyRows,
-					members: groups.members,
-					usage: answered.usage,
-					waiting: groups.waiting
-				}),
-				// What each section says of itself in the sidebar and the section menu.
-				lines: sectionLines({home, keys: keyRows, range, usage: answered.usage, ...groups}),
+				flow: flowOf(answered.usage, keyRows, range, model.highlight),
+
 				people,
-				// Keep the row under the finger while a decision is in flight. Only People keeps accepted answers.
+				// Keep the row under the finger while a decision is in flight. Move it once the directory confirms the change.
 				requests: Array.filter(
 					groups.waiting,
 					person => Option.isNone(person.answered) || Option.contains(answered.answering, person.id)
@@ -302,10 +323,20 @@ const Screen = Component.define({
 		const home = isHome($.model.route)
 		const member = memberOf($.model.account)
 		return [
-			Subscription.make(
-				'detail-pane',
-				observeDetailPane(visible => Message.BreakdownVisibility({visible}))
-			),
+			home &&
+				!isSavedRead($.model.account) &&
+				pipe(
+					adminOf($.model.account),
+					Option.map(admin =>
+						Subscription.make('others', admin.id, id =>
+							observeRead(
+								GatewayReads.useSync(reads => reads.others(id)),
+								result => Message.Others({result, viewer: id})
+							)
+						)
+					),
+					Option.getOrUndefined
+				),
 			Router.subscription(GatewayRoute, $.model.route, route => Message.Route({route})),
 			home &&
 				Subscription.make(
@@ -427,13 +458,16 @@ const Screen = Component.define({
 				devices: AsyncResult.initial(),
 				...resetSessions,
 				frame: [],
+				highlight: '',
 				keyBusy: false,
 				keyDraft: Option.none(),
 				keyError: Option.none(),
 				keys: sameSessionOwner(previous, next) ? $.model.keys : AsyncResult.initial(),
+				others: AsyncResult.initial(),
 				people: AsyncResult.initial(),
 				replacing: Option.none(),
 				requests: AsyncResult.initial(),
+				revoking: false,
 				sessions: sameSessionOwner(previous, next) ? $.model.sessions : AsyncResult.initial(),
 				signInError: Option.none(),
 				usage: AsyncResult.initial()
@@ -453,9 +487,12 @@ const Screen = Component.define({
 			// An accepted write joins the page's others, so answering the next request keeps this one done.
 			return $.evolve({
 				admission: Option.none(),
-				answered: Array.appendAll(
-					$.model.answered,
-					Array.map(Option.toArray($.model.admission), found => AdmissionTarget.make({act: found.act, id: found.id}))
+				...reconcile(
+					Array.appendAll(
+						$.model.answered,
+						Array.map(Option.toArray($.model.admission), found => AdmissionTarget.make({act: found.act, id: found.id}))
+					),
+					$.model.people
 				),
 				writes
 			})
@@ -468,7 +505,7 @@ const Screen = Component.define({
 					if (found.answer.act === 'remove') {
 						return $.evolve({asking: Option.some(Asking.make({act: 'remove', id: found.answer.id}))})
 					}
-					// The row stays where it is, saying its answer, until the page is left.
+					// Keep the row under the finger while the answer is being saved.
 					return $.evolve({
 						admission: Option.some(Admission.sent(AdmissionTarget.make({act: found.answer.act, id: found.answer.id}))),
 						frame: frameOf($.model)
@@ -476,9 +513,14 @@ const Screen = Component.define({
 				}
 			}),
 		AskEndSession: ($, message) =>
-			$.evolve({ending: Option.map(endable($.model.sessions, $.model.endPending, message.id), Struct.get('id'))}),
+			$.evolve({
+				ending: Option.liftPredicate(
+					message.id,
+					id =>
+						Option.isSome(endable($.model.sessions, $.model.endPending, id)) || Option.isSome(otherSession($.model, id))
+				)
+			}),
 		Back: $ => $.run(Command.asNoop(Router.Replace.make({route: GatewayRoute.Home({search: {}})}))),
-		BreakdownVisibility: ($, message) => $.evolve({breakdownVisible: message.visible}),
 		CancelAsk: $ => $.evolve({asking: Option.none()}),
 		CancelEndSession: $ => $.evolve({ending: Option.none()}),
 		Confirm: ($, message) =>
@@ -491,7 +533,7 @@ const Screen = Component.define({
 						frame: frameOf($.model)
 					}).run(
 						actOn(found.admin.id, found.target),
-						...shutFold($.model.route, Fold.cases.Person.make({id: found.target.id}), {admin: true})
+						...shutFold($.model.route, Fold.cases.Person.make({id: found.target.id}))
 					)
 			}),
 		Devices: ($, message) =>
@@ -503,9 +545,27 @@ const Screen = Component.define({
 		DismissReplaceKey: $ =>
 			$.model.keyBusy
 				? $.model
-				: $.evolve({keyDraft: Option.none(), keyError: Option.none(), replacing: Option.none()}),
-		EndSession: ($, message) =>
-			pipe(
+				: $.evolve({keyDraft: Option.none(), keyError: Option.none(), replacing: Option.none(), revoking: false}),
+		EndSession: ($, message) => {
+			const other = Option.getOrUndefined(otherSession($.model, message.id))
+			const admin = Option.getOrUndefined(adminOf($.model.account))
+			if (
+				Predicate.isNotUndefined(other) &&
+				Predicate.isNotUndefined(admin) &&
+				Option.contains($.model.ending, message.id)
+			) {
+				return $.evolve({
+					endFailed: Option.none(),
+					endPending: HashSet.add($.model.endPending, message.id),
+					ending: Option.none()
+				}).run(
+					Command.match(Revoke.make({id: message.id, person: other.userId}), {
+						onFailure: error => Message.SessionEndFailed({error: error.message, id: message.id, viewer: admin.id}),
+						onSuccess: () => Message.SessionEnded({viewer: admin.id})
+					})
+				)
+			}
+			return pipe(
 				memberOf($.model.account),
 				Option.filter(
 					() =>
@@ -525,14 +585,14 @@ const Screen = Component.define({
 								onFailure: error => Message.SessionEndFailed({error: error.message, id: message.id, viewer: viewer.id}),
 								onSuccess: () => Message.SessionEnded({viewer: viewer.id})
 							}),
-							...shutFold($.model.route, Fold.cases.Session.make({id: message.id}), {
-								admin: Option.isSome(adminOf($.model.account))
-							})
+							...shutFold($.model.route, Fold.cases.Session.make({id: message.id}))
 						)
 				})
-			),
+			)
+		},
+		Highlight: ($, message) => $.evolve({highlight: $.model.highlight === message.model ? '' : message.model}),
 		KeyEdited: ($, message) => {
-			if ($.model.keyBusy) return $.model
+			if ($.model.keyBusy || $.model.revoking) return $.model
 			const provider = Option.getOrUndefined($.model.replacing)
 			const viewer = Option.getOrUndefined(memberOf($.model.account))
 			if (Predicate.isUndefined(provider) || Predicate.isUndefined(viewer) || !canReplace($.model)) return $.model
@@ -553,10 +613,7 @@ const Screen = Component.define({
 					}),
 				onSuccess: input =>
 					$.evolve({keyBusy: true, keyDraft: Option.some(message.entry), keyError: Option.none()}).run(
-						Command.match(ReplaceKey.make({secret: input.secret}), {
-							onFailure: error => Message.KeySaveFailed({error: error.message, viewer: viewer.id}),
-							onSuccess: () => Message.KeySaved({viewer: viewer.id})
-						})
+						Command.match(ReplaceKey.make({secret: input.secret}), keyResult(viewer.id))
 					)
 			})
 		},
@@ -565,6 +622,7 @@ const Screen = Component.define({
 			return $.evolve({
 				keyBusy: false,
 				keyError: Option.some(message.error),
+				revoking: false,
 				writes: Writes.next($.model.writes, 'error')
 			})
 		},
@@ -576,6 +634,7 @@ const Screen = Component.define({
 				keyError: Option.none(),
 				keyVersion: Number.increment($.model.keyVersion),
 				replacing: Option.none(),
+				revoking: false,
 				writes: Writes.next($.model.writes, 'success')
 			})
 		},
@@ -592,6 +651,18 @@ const Screen = Component.define({
 				replacing: Option.some(message.provider)
 			})
 		},
+		Others: ($, message) => {
+			if (!Option.exists(adminOf($.model.account), admin => admin.id === message.viewer)) return $.model
+			return $.evolve({
+				endPending: HashSet.filter(
+					$.model.endPending,
+					id =>
+						isListed($.model.sessions, id) ||
+						Option.exists(readValue(message.result), rows => Array.some(rows, row => row.id === id))
+				),
+				others: message.result
+			})
+		},
 		People: ($, message) => {
 			if (!Option.exists(adminOf($.model.account), found => found.id === message.viewer)) return $.model
 			return $.evolve({
@@ -600,11 +671,11 @@ const Screen = Component.define({
 						questionOf(message.result, Option.some(target), shownAnswers($.model.answered, $.model.admission))
 					)
 				),
+				...(Option.isNone($.model.admission) && reconcile($.model.answered, message.result)),
 				people: message.result
-			}).run(...leaveGone($.model.route, {people: message.result}, {admin: Option.isSome(adminOf($.model.account))}))
+			}).run(...leaveGone($.model.route, {people: message.result}))
 		},
-		Pick: ($, message) =>
-			Option.match(pickStep($.model, message.section), {onNone: () => $.model, onSome: step => $.run(step)}),
+		Pick: $ => Option.match(pickStep($.model), {onNone: () => $.model, onSome: step => $.run(step)}),
 		// Another span for the spend: the same page, read again over it.
 		PickRange: ($, message) => {
 			if (!isHome($.model.route)) return $.model
@@ -625,11 +696,23 @@ const Screen = Component.define({
 			if (!isMember($.model.account, message.viewer) || Option.isNone(activitySession($.model))) return $.model
 			return $.evolve({requests: message.result})
 		},
+		RevokeKey: $ => {
+			const provider = Option.getOrUndefined($.model.replacing)
+			const viewer = Option.getOrUndefined(memberOf($.model.account))
+			if (
+				$.model.keyBusy ||
+				!canReplace($.model) ||
+				Predicate.isUndefined(viewer) ||
+				Predicate.isUndefined(provider) ||
+				!Array.some(keysOf($.model.keys), key => key.provider === provider && key.saved)
+			) {
+				return $.model
+			}
+			if (!$.model.revoking) return $.evolve({keyDraft: Option.none(), keyError: Option.none(), revoking: true})
+			return $.evolve({keyBusy: true}).run(Command.match(RemoveKey.make({provider}), keyResult(viewer.id)))
+		},
 		Route: ($, message) => {
-			const admin = {admin: Option.isSome(adminOf($.model.account))}
-			const moved =
-				sectionOfRoute($.model.route, admin) !== sectionOfRoute(message.route, admin) ||
-				isHome($.model.route) !== isHome(message.route)
+			const moved = isHome($.model.route) !== isHome(message.route)
 			const next = $.evolve({
 				admission: moved ? Option.filter($.model.admission, Struct.get('pending')) : $.model.admission,
 				// Answered rows keep their places only on the page they were answered on.
@@ -645,14 +728,14 @@ const Screen = Component.define({
 				asking: moved ? Option.none() : $.model.asking,
 				endFailed: moved ? Option.none() : $.model.endFailed,
 				...(moved && {ending: Option.none<SessionId>(), requests: AsyncResult.initial()}),
-				route: message.route,
 				// Another span reads its spend afresh: the last span's figures never stand under the new one's name.
+				highlight: rangeOf($.model.route) === rangeOf(message.route) ? $.model.highlight : '',
+				route: message.route,
 				usage: rangeOf($.model.route) === rangeOf(message.route) ? $.model.usage : AsyncResult.initial()
 			})
 			if (moved) return next.viewTransition(['design-layout'])
 			return next
 		},
-		Search: ($, message) => $.evolve({query: message.query}),
 		SessionEndFailed: ($, message) => {
 			if (!isViewer($.model.account, message.viewer)) return $.model
 			return $.evolve({
@@ -668,10 +751,18 @@ const Screen = Component.define({
 		Sessions: ($, message) => {
 			if (!isMember($.model.account, message.viewer)) return $.model
 			return $.evolve({
-				endPending: HashSet.filter($.model.endPending, id => isListed(message.result, id)),
-				ending: Option.filter(id => Option.isSome(endable(message.result, $.model.endPending, id))),
+				endPending: HashSet.filter(
+					$.model.endPending,
+					id =>
+						isListed(message.result, id) ||
+						Option.exists(readValue($.model.others), rows => Array.some(rows, row => row.id === id))
+				),
+				ending: Option.filter(
+					id =>
+						Option.isSome(endable(message.result, $.model.endPending, id)) || Option.isSome(otherSession($.model, id))
+				),
 				sessions: message.result
-			}).run(...leaveGone($.model.route, {sessions: message.result}, {admin: Option.isSome(adminOf($.model.account))}))
+			}).run(...leaveGone($.model.route, {sessions: message.result}))
 		},
 		SignIn: $ => {
 			if (!isHome($.model.route)) return $.model
@@ -689,8 +780,8 @@ const Screen = Component.define({
 		// A row opens in place, or shuts on a second press: the same page, its address naming the open row.
 		Toggle: ($, message) => {
 			if (!isHome($.model.route)) return $.model
-			const admin = {admin: Option.isSome(adminOf($.model.account))}
-			return $.run(Command.asNoop(Router.Replace.make({route: toggleRoute($.model.route, message.fold, admin)})))
+
+			return $.run(Command.asNoop(Router.Replace.make({route: toggleRoute($.model.route, message.fold)})))
 		},
 		Usage: ($, message) => {
 			// A figure read over the last span never lands under the new one's name.

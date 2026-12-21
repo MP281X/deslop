@@ -7,7 +7,8 @@ import {AiModelId} from '@deslop/runtime/shared/ai'
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {UsageRange} from './contract.ts'
-import {type UsageLine, appTitle, spendContext, usageOf as usageOver} from './screen.ts'
+import {appTitle, spendContext, usageOf as usageOver} from './screen.ts'
+import {type UsageLine, flowOf} from './shared.ts'
 
 import {AiUsageBucket, AiUsageReport, AiUsageWindow} from '#ai-metering/contract.ts'
 
@@ -172,4 +173,26 @@ describe('usage', () => {
 		assert.strictEqual(appTitle('opm'), 'OPM')
 		assert.strictEqual(appTitle('my-new-app'), 'My New App')
 	})
+})
+
+it('conserves spend across fan-in and fan-out and keeps unused credentials accessible', () => {
+	const model = Option.some(AiModelId.make('claude-haiku-5-5'))
+	const report = usageOf(
+		windowOf([
+			bucket({app: Option.some('trips'), costUsd: 3, model, provider: Option.some('anthropic')}),
+			bucket({app: Option.some('stash'), costUsd: 2, model, provider: Option.some('anthropic')}),
+			bucket({app: Option.some('stash'), costUsd: 1, model, provider: Option.some('opencode')}),
+			bucket({costUsd: 1})
+		])
+	)
+	const flow = flowOf(Option.some(report), [], '7d', 'Claude Haiku 5.5')
+	assert.deepStrictEqual(Array.map(flow.targets, Struct.get('id')), ['anthropic', 'openai', 'opencode', ''])
+	assert.deepStrictEqual(Array.map(flow.apps, Struct.get('path')), ['/?app=stash&range=7d', '/?app=trips&range=7d', ''])
+	assert.strictEqual(flow.left.length, 3)
+	assert.strictEqual(flow.right.length, 3)
+	for (const side of [flow.left, flow.right]) {
+		assert.closeTo(Number.sumAll(Array.map(side, Struct.get('width'))), 0.76 / 4, 1e-10)
+		assert.strictEqual(Array.countBy(side, Struct.get('active')), 2)
+	}
+	assert.strictEqual(flowOf(Option.none(), [], '10m', '').targets.length, 3)
 })

@@ -85,6 +85,9 @@ export const aiProxyHandlers = AiProxyRpcs.toLayer(
 		const ai = yield* AiProxy
 		return AiProxyRpcs.of({
 			'ai-proxy.key': () => Stream.unwrap(Effect.map(CurrentUser, user => ai.key(user.id))),
+			'ai-proxy.removeKey': Effect.fnUntraced(function* (input) {
+				yield* ai.removeKey((yield* CurrentUser).id, input.provider)
+			}),
 			'ai-proxy.setKey': Effect.fnUntraced(function* (input) {
 				yield* ai.setKey((yield* CurrentUser).id, input)
 			})

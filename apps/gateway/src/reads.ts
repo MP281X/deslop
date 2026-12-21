@@ -31,7 +31,7 @@ export type Reader = typeof Reader.Type
 export const Reader = Schema.Literals(['account', 'devices', 'keys', 'people', 'requests', 'sessions', 'usage'])
 
 export type GatewaySection = typeof GatewaySection.Type
-export const GatewaySection = Schema.Literals(['usage', 'people', 'sessions', 'keys'])
+export const GatewaySection = Schema.Literal('usage')
 
 export type GatewayRoute = typeof GatewayRoute.Type
 export const GatewayRoute = Route.union({
@@ -42,11 +42,9 @@ export const GatewayRoute = Route.union({
 			next: Schema.OptionFromOptional(Schema.String),
 			// The person whose row is open in place, on People or the overview.
 			person: Schema.OptionFromOptional(UserId),
-			provider: Schema.OptionFromOptional(AiProvider),
+
 			// The span the spend reads over; thirty days when none is chosen.
 			range: Schema.OptionFromOptional(Range),
-			// The page shown; the spend, the home, needs none.
-			section: Schema.OptionFromOptional(GatewaySection),
 			// The browser session whose row is open in place.
 			session: Schema.OptionFromOptional(SessionId)
 		}
@@ -66,7 +64,7 @@ export function rangeOf(route: GatewayRoute) {
 // The home is one level and another page a second: rows open in place, so nothing stands over a list.
 function routeDepth(route: GatewayRoute) {
 	if (!isHome(route)) return Option.none<number>()
-	return Option.some(Option.isSome(route.search.section) && !Option.contains(route.search.section, 'usage') ? 1 : 0)
+	return Option.some(0)
 }
 
 // Returning to a list goes back in history when that list is the page before it; the landing list and the list it returns to are the same page.
@@ -138,6 +136,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		keys: Atom.family((viewer: UserId) =>
 			saved.read(keyAtoms(viewer), copy => (copy.viewer.id === viewer ? copy.keys : Option.none()), 'afterAdmission')
 		),
+		others: Atom.family((_viewer: UserId) => liveAtom(shell, Client, 'sessions.others')),
 		// The saved directory draws before Gateway answers; answering a request still waits for a live admin and list.
 		people: Atom.family((viewer: UserId) =>
 			saved.read(
@@ -149,10 +148,18 @@ const makeReads = Effect.fnUntraced(function* () {
 		remove: Effect.fnUntraced(function* (id: UserId) {
 			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('people.remove', {id}))
 		}),
+		removeKey: Effect.fnUntraced(function* (provider: AiProvider) {
+			yield* writeOutcome(
+				Context.get(yield* shell.writeContext(Client.runtime), Client)('ai-proxy.removeKey', {provider})
+			)
+		}),
 		replaceKey: Effect.fnUntraced(function* (input: AiSetKey) {
 			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('ai-proxy.setKey', input))
 		}),
 		requests: Atom.family((_viewer: UserId) => liveAtom(shell, Client, 'sessions.requests', {range: REQUEST_WINDOW})),
+		revoke: Effect.fnUntraced(function* (input: {readonly id: SessionId; readonly person: UserId}) {
+			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('sessions.revoke', input))
+		}),
 		sessions: Atom.family((viewer: UserId) =>
 			saved.read(
 				sessionAtoms(viewer),
@@ -214,6 +221,18 @@ export class EndSession extends Command.Service<EndSession>()('Gateway/EndSessio
 	)
 }
 
+export class Revoke extends Command.Service<Revoke>()('Gateway/Revoke', {
+	args: {id: SessionId, person: UserId},
+	error: GatewayWriteFailure
+}) {
+	static readonly layer = this.toLayer(Effect.map(GatewayReads, reads => reads.revoke))
+}
+export class RemoveKey extends Command.Service<RemoveKey>()('Gateway/RemoveKey', {
+	args: {provider: AiProvider},
+	error: GatewayWriteFailure
+}) {
+	static readonly layer = this.toLayer(Effect.map(GatewayReads, reads => args => reads.removeKey(args.provider)))
+}
 export class ReplaceKey extends Command.Service<ReplaceKey>()('Gateway/ReplaceKey', {
 	args: {...AiSetKey.fields},
 	error: GatewayWriteFailure
@@ -240,5 +259,7 @@ export const layerGateway = Admit.layer.pipe(
 	Layer.merge(Remove.layer),
 	Layer.merge(EndSession.layer),
 	Layer.merge(ReplaceKey.layer),
+	Layer.merge(RemoveKey.layer),
+	Layer.merge(Revoke.layer),
 	Layer.provideMerge(GatewayReads.layer)
 )

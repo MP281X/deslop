@@ -108,7 +108,7 @@ export function gatewayNotices(state: {
 				audience: {owner: key.owner},
 				body: `Calls with it fail until you paste a new ${PROVIDERS[key.provider].name} key.`,
 				id: NoticeId.make(`key:${key.provider}`),
-				path: Option.some('/?section=keys'),
+				path: Option.some('/'),
 				thread: 'keys',
 				title: `${PROVIDERS[key.provider].name} key stopped working`
 			})
@@ -123,7 +123,7 @@ export function gatewayNotices(state: {
 					body: 'Your account, outside the tailnet · not you? Sign it out.',
 					except: Option.some(session.id),
 					id: NoticeId.make(`session:${session.id}`),
-					path: Option.some(`/?section=sessions&session=${encodeURIComponent(session.id)}`),
+					path: Option.some(`/?session=${encodeURIComponent(session.id)}`),
 					subject: Option.some(session.id),
 					thread: 'sessions',
 					title: `New sign-in on ${Array.join(

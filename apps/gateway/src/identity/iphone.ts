@@ -11,6 +11,7 @@ import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {frame} from '@deslop/components/native/theme'
 import type {Theme} from '@deslop/components/native/theme'
+import {READY} from '@deslop/components/panes'
 import {problemScreen} from '@deslop/components/shell'
 import {APP_TINTS} from '@deslop/components/tokens'
 
@@ -19,7 +20,7 @@ import type {GatewayScreen} from '#app'
 import {MISSING_PAGE, accessProblem} from './screen.ts'
 
 import {replaceSheet} from '#ai-proxy/iphone.ts'
-import {page, sectionMenu, detail} from '#home/iphone.ts'
+import {page, sectionMenu} from '#home/iphone.ts'
 
 export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): View.Content<never> {
 	const ui = nativeComponents<never>(theme.scheme)
@@ -40,7 +41,7 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 			splitPane<never>(h, system, {
 				accent: APP_TINTS.gateway[theme.scheme],
 				account: screen.accountSignOut,
-				detail: detail(screen, theme),
+				detail: {content: () => system.Spacer<never>(), read: READY, title: 'Gateway'},
 				list: page(screen, theme),
 				listWidth: 360,
 				presentation:
@@ -57,6 +58,7 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 					}) ?? accountAlert<never>(system, screen.accountSignOut),
 				retry: screen.retry,
 				sections: sectionMenu(screen),
+				single: true,
 				writes: screen.writes
 			})
 		)

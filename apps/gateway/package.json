@@ -62,6 +62,7 @@
 	"config": {
 		"iphone": {
 			"signIn": true,
+			"inlineModule": true,
 			"icon": "./src/iphone/app.icon",
 			"ios": {
 				"deploymentTarget": "26.0",
