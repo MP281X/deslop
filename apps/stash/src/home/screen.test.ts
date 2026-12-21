@@ -513,6 +513,30 @@ it('narrows the home to the tag its rail chose, on the device, the most used tag
 	const lookedUp = homeOf({...chosen, search: {...chosen.search, text: 'post'}}, now)
 	assert.deepStrictEqual(lookedUp.rail.tags, [])
 	assert.isTrue(Option.isNone(lookedUp.rail.chosen))
+	// A note opened by name shows whatever the tag, and a tag no note carries narrows nothing, All in reach.
+	assert.deepStrictEqual(
+		shownArticle({
+			...model,
+			route: StashRoute.Article({params: {id: trip.id}, search: {q: Option.none(), tag: Option.some(DESIGN)}})
+		}),
+		Option.some(trip.id)
+	)
+	const gone = homeOf(
+		{...model, route: StashRoute.Home({search: {q: Option.none(), tag: Option.some(TagName.make('cooking'))}})},
+		now
+	)
+	assert.isTrue(Option.isNone(gone.rail.chosen))
+	assert.strictEqual(gone.rows.length, 2)
+	const lone = listing(
+		AsyncResult.success([trip, {...note('ready'), id: NoteId.make('00000000-0000-4000-8000-000000000003')}])
+	)
+	assert.deepStrictEqual(
+		Array.map(
+			homeOf({...lone, route: StashRoute.Home({search: {q: Option.none(), tag: Option.some(TRAVEL)}})}, now).rail.tags,
+			Struct.get('tag')
+		),
+		[TRAVEL]
+	)
 	// A note saved within the day carries the new mark.
 	assert.isTrue(libraryRow(NoteItem.make(trip), now).fresh)
 	assert.isFalse(libraryRow(NoteItem.make(trip), DateTime.makeUnsafe(2 * 86_400_000)).fresh)

@@ -80,8 +80,8 @@ function start($: Step, action: Action) {
 		onNone: () => $.model,
 		onSome: next =>
 			leaving
-				? $.set(next).run(send, navigation.issue('back', $.model.route, parentOf($.model.route)))
-				: $.set(next).run(send)
+				? $.set(showing($.model, next)).run(send, navigation.issue('back', $.model.route, parentOf($.model.route)))
+				: $.set(showing($.model, next)).run(send)
 	})
 }
 
@@ -121,20 +121,19 @@ function searchFor($: Step, text: string) {
 	)
 }
 
-// The rail's choice narrows the home's notes to a tag, or shows them all, replacing the address's `tag` so choosing never fills Back. Chosen beside an open note, the note gives way to the list, as a search typed there does, and stays shown while it carries the tag.
+// The rail's choice, or a tag in the open note, narrows the home's notes to that tag, or shows them all; any search gives way, since a search looks through every note. The address's `q` and `tag` are replaced, so choosing never fills Back. Chosen beside an open note, the note gives way to the list, which keeps showing it while it carries the tag.
 function chooseTag($: Step, tag: Option.Option<TagName>) {
 	if (StashRoute.isAnyOf(['NotFound'])($.model.route)) return $.model
+	const cleared = $.set(showing($.model, changeSearch($.model, '')))
 	if (isDetail($.model.route)) {
-		return $.run(
-			navigation.issue('back', $.model.route, StashRoute.Home({search: {q: queryParam($.model.search.text), tag}}))
-		)
+		return cleared.run(navigation.issue('select', $.model.route, StashRoute.Home({search: {q: Option.none(), tag}})))
 	}
-	return $.run(
+	return cleared.run(
 		Command.asNoop(
 			Router.patchSearch(
 				StashRoute,
 				$.model.route,
-				{tag: Option.getOrUndefined(Option.map(tag, Option.some))},
+				{q: undefined, tag: Option.getOrUndefined(Option.map(tag, Option.some))},
 				{history: 'replace', scroll: false}
 			)
 		)

@@ -62,6 +62,15 @@ export function queryParam(text: string) {
 	return Option.liftPredicate(String.trim(text), String.isNonEmpty)
 }
 
+// The note the home opens on: the newest ready one the rail's tag keeps, any while no note carries the tag.
+function openedOn(notes: readonly NoteItem[], tag: Option.Option<TagName>) {
+	const tagged = Option.match(tag, {
+		onNone: () => notes,
+		onSome: chosen => Array.filter(notes, note => Array.contains(note.tags, chosen))
+	})
+	return Array.findFirst(Array.isReadonlyArrayEmpty(tagged) ? notes : tagged, note => note.status === 'ready')
+}
+
 export function articleOf(route: StashRoute) {
 	return StashRoute.isAnyOf(['Article'])(route) ? Option.some(route.params.id) : Option.none<NoteId>()
 }
@@ -164,10 +173,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		StashRoute,
 		(read, route, previous) => {
 			const listed = read(notes)
-			const newest = Option.flatMap(
-				listed,
-				Array.findFirst(note => note.status === 'ready')
-			)
+			const newest = Option.flatMap(listed, found => openedOn(found, tagOf(route)))
 			const shownId = Option.orElse(articleOf(route), () =>
 				StashRoute.isAnyOf(['Home'])(route) ? Option.map(newest, Struct.get('id')) : Option.none()
 			)

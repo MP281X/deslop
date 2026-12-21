@@ -77,7 +77,7 @@ function railChip(
 	return screen.filter(
 		system
 			.Button<never>()
-			.key(Option.getOrElse(choice.tag, Function.constant('all')))
+			.key(Option.match(choice.tag, {onNone: Function.constant('all'), onSome: tag => `tag:${tag}`}))
 			.prop('modifiers', [
 				Modifier.cases.buttonStyle.make({style: choice.chosen ? 'glassProminent' : 'glass'}),
 				...(choice.chosen ? [Modifier.cases.tint.make({tint: APP_TINTS.stash[theme.scheme]})] : []),

@@ -118,7 +118,7 @@ function tagRail(h: WebHost, screen: StashScreen) {
 						ROW_OPEN,
 						Option.some(choice.tag)
 					)
-					.key(choice.tag)
+					.key(`tag:${choice.tag}`)
 			)
 		)
 }

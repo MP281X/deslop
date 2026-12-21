@@ -48,20 +48,22 @@ function taggedNotes(notes: readonly NoteItem[], tag: TagName) {
 	return Array.filter(notes, note => Array.some(note.tags, found => found === tag))
 }
 
-// What a finished search found, none while nothing is searched or the search still runs, so the detail keeps its note until the matches land. With no search, the rail's tag narrows the notes in place.
+// What a finished search found, none while nothing is searched or the search still runs, so the detail keeps its note until the matches land.
 function searchFound(model: Model) {
 	const query = String.trim(model.search.text)
-	if (String.isEmpty(query)) {
-		return Option.map(tagOf(model.route), tag => taggedNotes(shownNotes(model), tag))
-	}
+	if (String.isEmpty(query)) return Option.none<readonly NoteItem[]>()
 	if (isSavedRead(model.notes)) return Option.some(savedMatches(shownNotes(model), query))
 	return AsyncResult.value(withoutRemoved(model.search.result, model.waiting))
 }
 
-// The note the detail shows: the one chosen, else on the home the one opened last while the list still holds it, else the newest ready one, the list's first that opens, so the open Duo's second screen and the wide web's detail are the row the list selects. A search narrows it to what it found: no match leaves no detail, as the list says.
+// The note the detail shows: the one chosen, else on the home the one opened last while the list still holds it, else the newest ready one, the list's first that opens, so the open Duo's second screen and the wide web's detail are the row the list selects. A search narrows it to what it found: no match leaves no detail, as the list says. The rail's tag narrows only the note the home opens on; a note opened by name always shows.
 export function shownArticle(model: Model) {
 	const matches = searchFound(model)
-	const listed = Option.getOrElse(matches, () => shownNotes(model))
+	// The rail's tag, while no search runs and a note still carries it, so a tag nothing holds never hides the list.
+	const chosen = tagRail(shownNotes(model), {query: model.search.text, tag: tagOf(model.route)}).chosen
+	const listed = Option.getOrElse(matches, () =>
+		Option.match(chosen, {onNone: () => shownNotes(model), onSome: tag => taggedNotes(shownNotes(model), tag)})
+	)
 	return pipe(
 		articleOf(model.route),
 		Option.filter(id => Option.isNone(matches) || Array.some(listed, note => note.id === id)),
@@ -175,7 +177,6 @@ export function reading(model: Model, now: DateTime.Utc) {
 				// The one line under its headline, in words: who wrote it and where, and when it was saved, as `Lena Fischer on example.com, saved 21 Dec at 09:12`.
 				meta: `${String.isEmpty(row.byline) || row.byline === row.mark.label ? row.mark.label : `${row.byline} on ${row.mark.label}`}, saved ${row.day} at ${inZone(note.createdAt, 'minute')}`,
 				note: row,
-				saved: `${row.day} · ${inZone(note.createdAt, 'minute')}`,
 				summaryOnly: note.status === 'ready' && offline && Option.isNone(body) && !AsyncResult.isInitial(model.article),
 				// Its tags in its head from the first frame, each narrowing the notes to it, so the text that lands under them never moves.
 				tags: note.tags

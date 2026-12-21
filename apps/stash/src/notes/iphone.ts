@@ -301,7 +301,7 @@ function articleLine(
 
 function articleBlock(
 	screen: StashScreen,
-	block: MarkdownBlock,
+	block: Exclude<MarkdownBlock, {readonly kind: 'rule'}>,
 	index: number,
 	note: ReturnType<typeof noteRow>,
 	theme: Theme
@@ -329,18 +329,6 @@ function articleBlock(
 	}
 
 	const anchor = Modifier.cases.rowAnchor.make({key: `body:${note.id}:${index}`})
-	if (block.kind === 'rule') {
-		return system
-			.Stack<never>()
-			.prop('modifiers', [
-				anchor,
-				LEADING,
-				Modifier.cases.frame.make({height: Option.some(1)}),
-				Modifier.cases.background.make({style: iphonePalettes[theme.scheme].hairline}),
-				NO_SEPARATOR,
-				HIDDEN
-			])
-	}
 	if (block.kind === 'heading') {
 		const style: TextStyle = block.level <= 2 ? 'title3' : 'headline'
 		return inline(block.text, {anchor, textStyle: style, weight: 'semibold'})

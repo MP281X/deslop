@@ -534,13 +534,12 @@ export function tagMatches(notes: readonly NoteItem[], query: string) {
 // A tag of the rail and how many notes carry it.
 export type TagCount = {readonly count: number; readonly tag: TagName}
 
-// The tags over the list, the most used first, then by name: each a tap from narrowing the notes to it, the one chosen marked. None while a search runs, which looks through every note, or with fewer than two tags to choose between.
+// The tags over the list, the most used first, then by name: each a tap from narrowing the notes to it, the one chosen marked, chosen only while a note carries it. None while a search runs, which looks through every note, or with fewer than two tags to choose between and none chosen, so a chosen tag always keeps All in reach.
 export function tagRail(
 	notes: readonly NoteItem[],
 	options: {readonly query: string; readonly tag: Option.Option<TagName>}
 ) {
 	const searching = String.isNonEmpty(String.trim(options.query))
-	const chosen = Option.filter(options.tag, () => !searching)
 	const tags = pipe(
 		notes,
 		Array.flatMap(Struct.get('tags')),
@@ -554,7 +553,8 @@ export function tagRail(
 			)
 		)
 	)
-	return {chosen, tags: !searching && tags.length > 1 ? tags : Array.empty<TagCount>()}
+	const chosen = Option.filter(options.tag, tag => !searching && Array.some(tags, entry => entry.tag === tag))
+	return {chosen, tags: !searching && (tags.length > 1 || Option.isSome(chosen)) ? tags : Array.empty<TagCount>()}
 }
 
 // The search once a tag becomes its filter: the word being typed gives way to `#tag`, a `#` word only to a tag that completes it, so `#eng` becomes `#engineering` while `#cooking` keeps its place beside `#design`; the rest of the search stays, and the tag is never named twice.

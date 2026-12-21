@@ -131,6 +131,8 @@ export function TableRow<M>(
 		.style({'--lines': Predicate.isUndefined(options.lines) ? undefined : `${options.lines}`})
 		.attrs({
 			'aria-busy': options.busy === true ? 'true' : undefined,
+			// The new mark is only drawn, so its word reaches assistive technology here.
+			'aria-description': options.fresh === true ? 'New' : undefined,
 			'data-fresh': options.fresh === true ? '' : undefined,
 			'data-lines': Predicate.isUndefined(options.lines) ? undefined : `${options.lines}`,
 			'data-wrap': options.wrap === true ? '' : undefined,
