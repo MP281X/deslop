@@ -566,8 +566,6 @@ struct PaneSplitView: ExpoSwiftUI.View {
   // Every choice reaches the screen, even one back to the section it still shows, so a quick A, B, A ends on A. The section left hands its reading position on by its key first, since its list leaves the window with its tab.
   private func choose(_ next: String) {
     guard next != current else { return }
-    // Open portrait, another section opens on its list, so the reader picks what its detail shows instead of reading the last section's.
-    if portrait && width == .regular { visibility = .all }
     NotificationCenter.default.post(name: ReadingPosition.refind, object: nil)
     listPosition.handOff()
     detailPosition.handOff()
