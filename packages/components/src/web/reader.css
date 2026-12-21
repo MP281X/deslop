@@ -29,7 +29,7 @@
 }
 
 /* Behind the reader the page is black too, so a safe area never shows a light band. */
-html[data-design='house']:has(#root > .ui-reader) {
+html[data-design='house']:has(.ui-reader):not(:has(.ui-gallery)) {
 	background: var(--reader-canvas);
 }
 
