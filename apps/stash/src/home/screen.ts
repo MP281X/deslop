@@ -213,6 +213,24 @@ function writtenNote(action: Action) {
 // Whether two readings of a note say the same, field by field: the copy a write keeps is a plain record, never the listed instance.
 const sameNote = Schema.toEquivalence(NoteItem.json)
 
+// Whether two readings of a note left it read the same: a repeat share that only moves its original link is no read.
+const sameRead = Schema.toEquivalence(
+	NoteItem.json.mapFields(
+		Struct.pick([
+			'coverRevision',
+			'failure',
+			'issue',
+			'pictures',
+			'reread',
+			'retryAt',
+			'status',
+			'summary',
+			'tags',
+			'title'
+		])
+	)
+)
+
 // Whether a note no longer stands as it did when its write was asked: changed, gone, or, for a capture, there at last.
 function changed(waiting: Waiting, notes: readonly NoteItem[]) {
 	const now = Array.findFirst(notes, note => note.id === waiting.id)
@@ -247,7 +265,7 @@ function readLanded(waiting: Waiting, notes: readonly NoteItem[]) {
 		Option.match({
 			onNone: Function.constTrue,
 			onSome: now =>
-				!isReading(now) && (waiting.seen || !Option.exists(waiting.before, before => sameNote(before, now)))
+				!isReading(now) && (waiting.seen || !Option.exists(waiting.before, before => sameRead(before, now)))
 		})
 	)
 }
@@ -294,19 +312,31 @@ export function settle(model: Model, action: Action, problem: Option.Option<stri
 	const feedback = Option.isSome(problem) ? 'error' : 'success'
 	// A deleted share leaves the shares once its file is gone, and `discarding` keeps it hidden until a read of the shares omits it too; a failed delete shows it again.
 	const gone = Action.isAnyOf(['Discard'])(action) && Option.isNone(problem) ? Option.some(action.id) : Option.none()
+	// A reply answers only the write that asked it: a read again a delete took over answers nothing.
+	function answers(found: Waiting) {
+		return (
+			Option.contains(id, found.id) &&
+			found.retry === Action.isAnyOf(['Retry'])(action) &&
+			found.removal === Action.isAnyOf(['Remove'])(action)
+		)
+	}
+	// Once the server was seen reading a retried note, the read's outcome is what its row shows, not a failed reply.
+	const heard =
+		Option.isNone(id) ||
+		Array.some(model.waiting, found => answers(found) && !(Option.isSome(problem) && found.retry && found.seen))
 	return {
 		...model,
 		discarding:
 			Action.isAnyOf(['Discard'])(action) && Option.isSome(problem)
 				? Array.filter(model.discarding, share => share !== action.id)
 				: model.discarding,
-		problem: Option.orElse(problem, () => model.problem),
+		problem: heard ? Option.orElse(problem, () => model.problem) : model.problem,
 		refused: Array.filter(model.refused, share => !Option.contains(gone, share.id)),
 		waiting: Array.filterMap(model.waiting, found => {
-			if (!Option.contains(id, found.id)) return Result.succeed(found)
+			if (!answers(found)) return Result.succeed(found)
 			// A delete already took its note out of the shown list, so only a landed list that omits it ends the wait; until then a late list cannot bring it back.
 			if (
-				Option.isSome(problem) ||
+				(Option.isSome(problem) && !(found.retry && found.seen)) ||
 				Action.isAnyOf(['Capture'])(action) ||
 				(found.retry ? readLanded(found, valueOf(model.notes)) : !found.removal && changed(found, valueOf(model.notes)))
 			) {
@@ -323,7 +353,7 @@ export function settle(model: Model, action: Action, problem: Option.Option<stri
 				})
 			)
 		}),
-		writes: isWrite ? {count: Number.increment(model.writes.count), feedback} : model.writes
+		writes: isWrite && heard ? {count: Number.increment(model.writes.count), feedback} : model.writes
 	} satisfies Model
 }
 

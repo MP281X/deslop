@@ -189,6 +189,102 @@ function failure(screen: StashScreen, theme: Theme, note: ReturnType<typeof libr
 		)
 }
 
+// What trails a note row. In what needs a look, Read again, disabled while the read it started runs. Elsewhere, the note's picture at one square size, with the tile's colour standing in while it loads so the row never changes height. The file is asked for when the row comes on screen, and a note without a picture gives its headline the width.
+function rowEnd(
+	screen: StashScreen,
+	theme: Theme,
+	note: ReturnType<typeof libraryRow>,
+	options: {readonly look: boolean}
+) {
+	const rereading = Array.contains(screen.rereading, note.id)
+	if (options.look && (note.indicator?.state === 'error' || rereading) && screen.canCapture) {
+		return rowAction<never>(
+			system,
+			{
+				disabled: Array.contains(screen.waiting, note.id) || rereading,
+				label: READ_AGAIN,
+				spoken: NOTE_WORDS.readAgain(note.title),
+				symbol: 'arrow.clockwise'
+			},
+			el => screen.retryNote(el, 'buttonPress', note.id)
+		)
+	}
+	const frame = Modifier.cases.frame.make({height: Option.some(THUMBNAIL), width: Option.some(THUMBNAIL)})
+	const place = system
+		.Stack<never>()
+		.prop('modifiers', [
+			frame,
+			Modifier.cases.background.make({
+				cornerRadius: Option.some(IPHONE_MARK.radius),
+				shape: Option.some('roundedRectangle'),
+				style: iphonePalettes[theme.scheme].tile
+			}),
+			HIDDEN
+		])
+	return Option.getOrUndefined(
+		Option.map(screen.picture(note), found =>
+			Option.match(screen.thumbnail(found), {
+				onNone: () =>
+					screen.loadPicture(
+						system
+							.Stack<never>()
+							.key(`wait:${found}`)
+							.prop('modifiers', [Modifier.cases.onAppear.make({})])
+							.children(place),
+						'globalEvent',
+						found
+					),
+				onSome: file =>
+					system
+						.Overlay<never>()
+						.key(found)
+						.children(
+							place,
+							screen.pictureFailed(
+								thumbnail<never>(system, file, {height: THUMBNAIL, radius: IPHONE_MARK.radius, width: THUMBNAIL}),
+								'error',
+								found
+							)
+						)
+			})
+		)
+	)
+}
+
+// A note row's line under its headline: its source's logo, then its state word in the state's ink and why, or where it is from and when it was saved, as `lena.makes · 2 h`, so its picture alone trails the row.
+function sourceLine(theme: Theme, note: ReturnType<typeof libraryRow>) {
+	const error = note.indicator?.state === 'error'
+	const state = String.isEmpty(note.state) ? note.detail : note.state
+	const detail = pipe(
+		[String.isEmpty(note.state) ? '' : note.detail, String.isEmpty(note.state) ? note.figure : ''],
+		Array.filter(String.isNonEmpty),
+		Array.map(part => ` · ${part}`),
+		Array.join('')
+	)
+	return system
+		.Stack<never>()
+		.prop('spacing', 6)
+		.children(
+			sourceLogo(theme, note),
+			system
+				.Text<never>()
+				.key(`${note.indicator?.state ?? 'quiet'}:${state}:${detail}`)
+				.prop('modifiers', [
+					Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+					Modifier.cases.lineLimit.make({limit: 1})
+				])
+				.children(
+					system
+						.Text<never>()
+						.prop('text', state)
+						.prop('modifiers', [
+							error ? Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].error}) : SECONDARY
+						]),
+					String.isNonEmpty(detail) && system.Text<never>().prop('text', detail).prop('modifiers', [SECONDARY])
+				)
+		)
+}
+
 // A share Stash has not taken: its state word in the error ink and why after it, sent again by itself, and Delete under a swipe or a long press. One whose first upload is under way reads `Sending` and has no Delete, since iOS may still deliver it.
 export function unsentRow(screen: StashScreen, theme: Theme, share: ReturnType<typeof shareRow>) {
 	const key = `share:${share.id}`
@@ -220,12 +316,9 @@ export function noteListRow(
 ) {
 	const key = noteRowId(note.id)
 	const pending = Array.contains(screen.waiting, note.id)
-	const rereading = Array.contains(screen.rereading, note.id)
-	const error = note.indicator?.state === 'error'
-	const visibleRetry = options.look === true && (error || rereading) && screen.canCapture
 	// Read again stays out of the swipe where the row already shows it.
 	const retry =
-		error && options.look !== true
+		note.indicator?.state === 'error' && options.look !== true
 			? [
 					Control.cases.Command.make({
 						id: `retry:${note.id}`,
@@ -244,92 +337,9 @@ export function noteListRow(
 			})
 		]
 	})
-	// Its picture at one square size, the tile's colour standing in while it loads, so the row never changes height; the file is asked for when the row comes on screen. None when the note keeps no picture.
-	const frame = Modifier.cases.frame.make({height: Option.some(THUMBNAIL), width: Option.some(THUMBNAIL)})
-	const place = system
-		.Stack<never>()
-		.prop('modifiers', [
-			frame,
-			Modifier.cases.background.make({
-				cornerRadius: Option.some(IPHONE_MARK.radius),
-				shape: Option.some('roundedRectangle'),
-				style: iphonePalettes[theme.scheme].tile
-			}),
-			HIDDEN
-		])
-	const picture = Option.getOrUndefined(
-		Option.map(screen.picture(note), found =>
-			Option.match(screen.thumbnail(found), {
-				onNone: () =>
-					screen.loadPicture(
-						system
-							.Stack<never>()
-							.key(`wait:${found}`)
-							.prop('modifiers', [Modifier.cases.onAppear.make({})])
-							.children(place),
-						'globalEvent',
-						found
-					),
-				onSome: file =>
-					system
-						.Overlay<never>()
-						.key(found)
-						.children(
-							place,
-							screen.pictureFailed(
-								thumbnail<never>(system, file, {height: THUMBNAIL, radius: IPHONE_MARK.radius, width: THUMBNAIL}),
-								'error',
-								found
-							)
-						)
-			})
-		)
-	)
-	// Its line under the headline: its source's logo, then its state word in the state's ink and why, or where it is from and when it was saved, as `lena.makes · 2 h`, so its picture alone trails the row.
-	const state = String.isEmpty(note.state) ? note.detail : note.state
-	const detail = pipe(
-		[String.isEmpty(note.state) ? '' : note.detail, String.isEmpty(note.state) ? note.figure : ''],
-		Array.filter(String.isNonEmpty),
-		Array.map(part => ` · ${part}`),
-		Array.join('')
-	)
-	const line = system
-		.Stack<never>()
-		.prop('spacing', 6)
-		.children(
-			sourceLogo(theme, note),
-			system
-				.Text<never>()
-				.key(`${note.indicator?.state ?? 'quiet'}:${state}:${detail}`)
-				.prop('modifiers', [
-					Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-					Modifier.cases.lineLimit.make({limit: 1})
-				])
-				.children(
-					system
-						.Text<never>()
-						.prop('text', state)
-						.prop('modifiers', [
-							error ? Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].error}) : SECONDARY
-						]),
-					String.isNonEmpty(detail) && system.Text<never>().prop('text', detail).prop('modifiers', [SECONDARY])
-				)
-		)
 	const content = row<never>(system, theme, {
-		// In what needs a look, Read again trails the row; elsewhere its picture does, and a row without one gives its headline the width.
-		action: visibleRetry
-			? rowAction<never>(
-					system,
-					{
-						disabled: pending || rereading,
-						label: READ_AGAIN,
-						spoken: NOTE_WORDS.readAgain(note.title),
-						symbol: 'arrow.clockwise'
-					},
-					el => screen.retryNote(el, 'buttonPress', note.id)
-				)
-			: picture,
-		figures: line,
+		action: rowEnd(screen, theme, note, {look: options.look === true}),
+		figures: sourceLine(theme, note),
 		id: key,
 		label: pipe(
 			[note.fresh ? NEW : '', note.title, note.line, note.figure],

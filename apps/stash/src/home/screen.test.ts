@@ -205,6 +205,27 @@ it('lets a delete take over a note being read again', () => {
 	assert.deepStrictEqual(rereadingNotes(removing), [])
 	assert.deepStrictEqual(waitingNotes(removing), [ID])
 	assert.isTrue(Option.isNone(begin(removing, Action.cases.Retry.make({id: ID}))))
+	// The read's late failure answers nothing: the note stays gone, and the delete's own answer still governs.
+	const late = settle(removing, Action.cases.Retry.make({id: ID}), Option.some('Stash did not answer in time.'))
+	assert.deepStrictEqual(shownNotes(late), [])
+	assert.deepStrictEqual(late.problem, Option.none())
+	assert.deepStrictEqual(shownNotes(settle(late, Action.cases.Remove.make({id: ID}), Option.none())), [])
+})
+
+it('lets a read the server showed decide its row when the write fails afterwards, and ignores a moved link', () => {
+	const retry = Action.cases.Retry.make({id: ID})
+	const failed = AsyncResult.success([NoteItem.make(note('failed'))])
+	const read = landed(asked(listing(failed), retry), AsyncResult.success([NoteItem.make(note('organizing'))]))
+	const dropped = settle(read, retry, Option.some('Stash did not answer in time.'))
+	assert.deepStrictEqual(rereadingNotes(dropped), [ID])
+	assert.deepStrictEqual(lookIds(dropped), [ID])
+	assert.deepStrictEqual(dropped.problem, Option.none())
+	// A repeat share moves only the original link: the read is still under way.
+	const moved = AsyncResult.success([
+		NoteItem.make({...note('failed'), openUrl: Option.some('https://example.com/again')})
+	])
+	const quiet = settle(asked(listing(failed), retry), retry, Option.none())
+	assert.deepStrictEqual(rereadingNotes(landed(quiet, moved)), [ID])
 })
 
 it('sends no second write on a note that is still waiting', () => {

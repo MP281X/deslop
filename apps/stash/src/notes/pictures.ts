@@ -30,6 +30,13 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 		execute: key => sql`SELECT coalesce(folder, noteId) AS folder, fingerprint, type FROM note_pictures
 			WHERE noteId = ${key.noteId} AND position = ${key.position}`
 	})
+	// Every picture of a note, each by its place in the document.
+	const pictures = SqlSchema.findAll({
+		Request: NoteId,
+		Result: Schema.Struct({...Stored.fields, position: Schema.Int}),
+		execute: noteId => sql`SELECT coalesce(folder, noteId) AS folder, fingerprint, type, position FROM note_pictures
+			WHERE noteId = ${noteId}`
+	})
 	const insert = SqlSchema.void({
 		Request: Schema.NonEmptyArray(Schema.Struct({...Stored.fields, noteId: NoteId, position: Schema.Int})),
 		execute: rows => sql`INSERT INTO ${sql(NotePicture.table)} ${sql.insert(rows)}`
@@ -46,6 +53,7 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 
 	return {
 		picture,
+		pictures,
 		refreshPeers,
 		replace: Effect.fnUntraced(function* (note: Note, input: Option.Option<Staged>) {
 			const previous = yield* picture({noteId: note.id, position: 0})
@@ -159,12 +167,10 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 				type: row.value.type
 			})
 		}),
-		// A picture's shape from its first bytes, none when it is missing or of a kind not read here.
-		size: (row: Stored, position: number) =>
+		// A picture's shape from its first bytes, by its file under the pictures, as `folder/position`; none when it is missing or of a kind not read here.
+		size: (name: string) =>
 			Effect.scoped(
-				Effect.flatMap(fs.open(path.join(directories.pictures, row.folder, `${position}`)), file =>
-					file.readAlloc(HEADER_BYTES)
-				)
+				Effect.flatMap(fs.open(path.join(directories.pictures, name)), file => file.readAlloc(HEADER_BYTES))
 			).pipe(
 				// A picture without a readable header is drawn at its own shape once it loads.
 				Effect.option,

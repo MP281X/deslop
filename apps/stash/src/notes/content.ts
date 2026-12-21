@@ -7,6 +7,7 @@ import {isPublicIp} from '@deslop/runtime/shared/net'
 import {NotesError} from './contract.ts'
 import type {Picture} from './contract.ts'
 import {URL_PATTERN, isYouTube, plainText, sourceOf} from './shared.ts'
+import {pictureSize} from './sizes.ts'
 
 function isWebHost(url: URL) {
 	return (
@@ -56,52 +57,6 @@ export function fitText(text: string) {
 // Anthropic refuses a request of many images when one is wider or taller than this.
 const MODEL_IMAGE_SIDE = 2000
 
-function bigEndian(bytes: Uint8Array, at: number, width: number) {
-	return Array.reduce(
-		Array.range(at, Number.decrement(at + width)),
-		0,
-		(value, index) => value * 256 + (bytes[index] ?? 0)
-	)
-}
-
-function littleEndian(bytes: Uint8Array, at: number, width: number) {
-	return Number.sumAll(
-		Array.map(Array.range(at, Number.decrement(at + width)), index => (bytes[index] ?? 0) * 256 ** (index - at))
-	)
-}
-
-// A JPEG's size is in its first start-of-frame segment; every other segment says how long it is.
-function jpegSide(bytes: Uint8Array, at: number): Option.Option<number> {
-	if (at + 9 > bytes.length || bytes[at] !== 0xff) return Option.none()
-	const marker = bytes[Number.increment(at)] ?? 0
-	if (Number.between(marker, {maximum: 0xcf, minimum: 0xc0}) && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
-		return Option.some(Number.max(bigEndian(bytes, at + 5, 2), bigEndian(bytes, at + 7, 2)))
-	}
-	return jpegSide(bytes, at + 2 + bigEndian(bytes, at + 2, 2))
-}
-
-// The longer side of a JPEG, PNG, GIF or WebP picture, read from its header.
-export function longestSide(bytes: Uint8Array): Option.Option<number> {
-	if (bytes[0] === 0xff && bytes[1] === 0xd8) return jpegSide(bytes, 2)
-	if (bytes[0] === 0x89 && bytes[1] === 0x50) {
-		return Option.some(Number.max(bigEndian(bytes, 16, 4), bigEndian(bytes, 20, 4)))
-	}
-	if (bytes[0] === 0x47 && bytes[1] === 0x49) {
-		return Option.some(Number.max(littleEndian(bytes, 6, 2), littleEndian(bytes, 8, 2)))
-	}
-	if (bigEndian(bytes, 8, 4) !== 0x57_45_42_50) return Option.none()
-	const chunk = bigEndian(bytes, 12, 4)
-	// VP8X, VP8L and VP8 keep the size each in their own way.
-	if (chunk === 0x56_50_38_58) {
-		return Option.some(Number.increment(Number.max(littleEndian(bytes, 24, 3), littleEndian(bytes, 27, 3))))
-	}
-	if (chunk === 0x56_50_38_4c) {
-		const bits = littleEndian(bytes, 21, 4)
-		return Option.some(Number.increment(Number.max(bits % 16_384, Math.floor(bits / 16_384) % 16_384)))
-	}
-	return Option.some(Number.max(littleEndian(bytes, 26, 2) % 16_384, littleEndian(bytes, 28, 2) % 16_384))
-}
-
 // Pictures travel as base64 inside Gateway's 10 MiB request: they share 6 MiB in the order given, which puts the preview and the post's own images before video stills, and Anthropic takes at most 5 MB and 100 of them.
 const ModelImageBytes = 5_000_000
 
@@ -113,7 +68,7 @@ export function fitPictures(images: readonly Picture[]) {
 			if (
 				image.bytes.byteLength === 0 ||
 				image.bytes.byteLength > ModelImageBytes ||
-				!Option.exists(longestSide(image.bytes), side => side <= MODEL_IMAGE_SIDE) ||
+				!Option.exists(pictureSize(image.bytes), found => Number.max(found.width, found.height) <= MODEL_IMAGE_SIDE) ||
 				bytes > 6 * 1024 * 1024 ||
 				used.count >= 100
 			) {

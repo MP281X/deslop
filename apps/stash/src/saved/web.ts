@@ -33,7 +33,7 @@ import type {TagName} from '#notes/contract.ts'
 import {NOTES, NOTE_GONE, NOTE_WORDS, READ_AGAIN, filterBy, lineOf, openOn} from '#notes/screen.ts'
 import type {libraryRow} from '#notes/screen.ts'
 import {inlineRuns, markdownBlocks} from '#notes/shared.ts'
-import {COLUMNS, TRACKS, cover, filterHref, pictureBox, sourceMark, thumbnail} from '#notes/web.ts'
+import {COLUMNS, TRACKS, cover, filterHref, pictureBox, sourceLogo, thumbnail} from '#notes/web.ts'
 
 // Read again sits where a failed read shows. While the scheduler owns the next attempt, a write runs or the read it started, it stays in its place, disabled, so nothing beside it moves.
 function retryOf(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
@@ -64,7 +64,7 @@ export function entry(
 	if (Predicate.isUndefined(options.screen)) {
 		return TableRow(h, {fresh: note.fresh, key: note.id}).children(
 			Cell(h, COLUMNS.name, {name: true}).children(
-				sourceMark(h, note),
+				sourceLogo(h, note),
 				Text(h, {text: note.title}),
 				Meta(h, note.line)
 			),
@@ -77,7 +77,7 @@ export function entry(
 	const retry = retryOf(options.screen, note)
 	return TableRow(h, {busy: Array.contains(options.screen.waiting, note.id), fresh: note.fresh, key: note.id}).children(
 		Cell(h, COLUMNS.name, {name: true}).children(
-			sourceMark(h, note),
+			sourceLogo(h, note),
 			RowTarget(h, opens(options.screen, note), {
 				current: Option.exists(options.screen.article, shown => shown.note.id === note.id),
 				label: note.title
@@ -246,7 +246,7 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 						.key(`story:${note.id}`)
 						.children(
 							ArticleHead(h, {meta: found.meta, tags: tagLinks(h, screen, found.tags), title: note.title}),
-							cover(h, screen, note),
+							cover(h, screen, note, found.body),
 							Prose(h).children(
 								String.isNonEmpty(found.gist) && ProseText(h, 'paragraph').key('gist').children(found.gist),
 								body

@@ -4,6 +4,7 @@ import {
 	Filter,
 	Function,
 	Match,
+	Number,
 	Option,
 	Predicate,
 	Random,
@@ -16,8 +17,6 @@ import {
 
 import {NoteId, NotesError} from './contract.ts'
 import type {NoteItem} from './contract.ts'
-import {sizeOfTitle} from './sizes.ts'
-import type {PictureSize} from './sizes.ts'
 
 const X_HOSTS = ['twitter.com', 'www.twitter.com', 'mobile.twitter.com', 'x.com', 'www.x.com', 'mobile.x.com']
 
@@ -47,6 +46,8 @@ const LIST_LINE = /^(?:(?<ordered>\d+[.)])|[-*•])\s+(?<item>.*)$/u
 const INLINE_ITEM = /(?:^|\s+)[*•]\s+/u
 // Two or more hashtags closing a paragraph.
 const CLOSING_HASHTAGS = /\s+(?<tags>#[\p{L}\p{N}_]+(?:\s+#[\p{L}\p{N}_]+)+)\s*$/u
+// A fenced code block, its text never Markdown; splitting on it leaves the code at odd places.
+export const FENCED_CODE = /(?<fenced>^```[^\n]*\n[\s\S]*?(?:^```[ \t]*$|(?![\s\S])))/mu
 export const MARKDOWN_HEADING = /^(?<hashes>#{1,6})\s+(?<title>[^\n]*)$/u
 
 export const UNCONFIRMED = 'Stash could not confirm the AI response. Reading again may incur another charge.'
@@ -309,6 +310,44 @@ export function fromSource(word: string, url: string) {
 	)
 }
 
+// A picture's shape as a browser draws it, turned as its EXIF orientation says.
+export type PictureSize = {readonly height: number; readonly width: number}
+
+// A picture's shape as the title of its Markdown image, `![alt](picture:3 "1200x800")`, which the reader reserves before the picture loads.
+export function sizeTitle(found: PictureSize) {
+	return `${found.width}x${found.height}`
+}
+
+export function sizeOfTitle(title: string) {
+	return pipe(
+		title,
+		String.match(/^(?<width>\d{1,5})x(?<height>\d{1,5})$/u),
+		Option.flatMap(match =>
+			Option.flatMap(Option.all([Number.parse(match[1] ?? ''), Number.parse(match[2] ?? '')]), sides =>
+				Option.liftPredicate(
+					{height: sides[1], width: sides[0]} satisfies PictureSize,
+					found => found.width > 0 && found.height > 0
+				)
+			)
+		)
+	)
+}
+
+// The shape an article names for one of its saved pictures by the picture's address, as the cover's; none when it names none.
+export function namedSize(markdown: string, src: string) {
+	return pipe(
+		String.match(src, /\/pictures\/(?<position>\d{1,4})(?:\?|$)/u),
+		Option.flatMap(found =>
+			pipe(
+				String.matchAll(markdown, /\]\(picture:(?<position>\d{1,4}) "(?<title>[^"]*)"\)/gu),
+				Array.fromIterable,
+				Array.findFirst(link => link[1] === found[1])
+			)
+		),
+		Option.flatMap(link => sizeOfTitle(link[2] ?? ''))
+	)
+}
+
 export type MarkdownKind = typeof MarkdownKind.Type
 export const MarkdownKind = Schema.Literals(['code', 'heading', 'list', 'ordered', 'paragraph', 'quote', 'rule'])
 
@@ -456,7 +495,7 @@ function prose(text: string) {
 export function markdownSections(markdown: string) {
 	return pipe(
 		String.replaceAll(markdown, /\r\n?/gu, '\n'),
-		String.split(/(?<fenced>^```[^\n]*\n[\s\S]*?(?:^```[ \t]*$|(?![\s\S])))/mu),
+		String.split(FENCED_CODE),
 		Array.flatMap((part, index) =>
 			index % 2 === 1 ? [part] : String.split(part, /^(?<heading>#{1,6}[ \t][^\n]*)$/mu)
 		),

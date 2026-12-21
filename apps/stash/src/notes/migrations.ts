@@ -472,11 +472,11 @@ export function migrations(files: Context.Context<NoteFiles>) {
 				const cleaned = Array.filterMap(
 					yield* SqlSchema.findAll({
 						Request: Schema.Void,
-						Result: Schema.Struct({document: Schema.String, id: NoteId}),
-						execute: () => sql`SELECT id, document FROM notes WHERE document LIKE '>%'`
+						Result: Schema.Struct({document: Schema.String, id: NoteId, text: Schema.String, url: Schema.String}),
+						execute: () => sql`SELECT id, document, text, url FROM notes WHERE document LIKE '>%' AND url IS NOT NULL`
 					})(),
 					row => {
-						const document = withoutLinkQuote(row.document)
+						const document = withoutLinkQuote(row.document, row)
 						return document === row.document ? Result.failVoid : Result.succeed({document, id: row.id})
 					}
 				)

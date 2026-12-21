@@ -1,16 +1,18 @@
-import {Array, Number, Option, String, pipe} from 'effect'
+import {Array, Number, Option, pipe} from 'effect'
+
+import type {PictureSize} from './shared.ts'
 
 // How many leading bytes hold every header read here, an EXIF block before a JPEG's frame included.
 export const HEADER_BYTES = 128 * 1024
 
+// How many JPEG segments are walked before the frame at most: real files hold a few dozen, and a header packed with short ones is answered none instead of exhausting the stack.
+const JPEG_SEGMENTS = 256
+
 // Header tags are ASCII, which Latin-1 reads byte for byte.
 const LATIN = new TextDecoder('latin1')
 
-// A picture's shape as a browser draws it, turned as its EXIF orientation says.
-export type PictureSize = {readonly height: number; readonly width: number}
-
 function size(width: number, height: number) {
-	return Option.liftPredicate({height, width}, found => found.width > 0 && found.height > 0)
+	return Option.liftPredicate({height, width} satisfies PictureSize, found => found.width > 0 && found.height > 0)
 }
 
 function ascii(bytes: Uint8Array, at: number, length: number) {
@@ -38,19 +40,24 @@ function isFrame(marker: number) {
 	return Number.between(marker, {maximum: 0xcf, minimum: 0xc0}) && !Array.contains([0xc4, 0xc8, 0xcc], marker)
 }
 
-// A JPEG's segments from `at`, each a marker and its length, until the frame that names its size.
-function jpegSize(bytes: Uint8Array, at: number, options: {readonly turned: boolean}): Option.Option<PictureSize> {
-	if (at + 9 >= bytes.length || bytes[at] !== 0xff) return Option.none()
+// A JPEG's segments from `at`, each a marker and its length, until the frame that names its size, within `left` more segments.
+function jpegSize(
+	bytes: Uint8Array,
+	at: number,
+	options: {readonly left: number; readonly turned: boolean}
+): Option.Option<PictureSize> {
+	if (options.left === 0 || at + 9 >= bytes.length || bytes[at] !== 0xff) return Option.none()
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
 	const marker = bytes[Number.increment(at)] ?? 0
 	const length = view.getUint16(at + 2)
+	if (length < 2) return Option.none()
 	if (isFrame(marker)) {
 		const height = view.getUint16(at + 5)
 		const width = view.getUint16(at + 7)
 		return options.turned ? size(height, width) : size(width, height)
 	}
 	const exif = marker === 0xe1 && exifTurned(bytes.subarray(at + 4, at + 2 + length))
-	return jpegSize(bytes, at + 2 + length, {turned: options.turned || exif})
+	return jpegSize(bytes, at + 2 + length, {left: Number.decrement(options.left), turned: options.turned || exif})
 }
 
 function webpSize(bytes: Uint8Array) {
@@ -89,23 +96,6 @@ export function pictureSize(bytes: Uint8Array): Option.Option<PictureSize> {
 		)
 	}
 	if (bytes.length >= 16 && ascii(bytes, 0, 4) === 'RIFF' && ascii(bytes, 8, 4) === 'WEBP') return webpSize(bytes)
-	if (bytes[0] === 0xff && bytes[1] === 0xd8) return jpegSize(bytes, 2, {turned: false})
+	if (bytes[0] === 0xff && bytes[1] === 0xd8) return jpegSize(bytes, 2, {left: JPEG_SEGMENTS, turned: false})
 	return Option.none()
-}
-
-// A picture's shape as the title of its Markdown image, `![alt](picture:3 "1200x800")`, which the reader reserves before the picture loads.
-export function sizeTitle(found: PictureSize) {
-	return `${found.width}x${found.height}`
-}
-
-export function sizeOfTitle(title: string) {
-	return pipe(
-		title,
-		String.match(/^(?<width>\d{1,5})x(?<height>\d{1,5})$/u),
-		Option.flatMap(match =>
-			Option.flatMap(Option.all([Number.parse(match[1] ?? ''), Number.parse(match[2] ?? '')]), sides =>
-				size(sides[0], sides[1])
-			)
-		)
-	)
 }

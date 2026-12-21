@@ -10,7 +10,8 @@ import {StashRoute} from '#reads'
 import type {noteRow} from '#home/screen.ts'
 import {withTag} from '#home/screen.ts'
 import type {TagName} from '#notes/contract.ts'
-import type {PictureSize} from '#notes/sizes.ts'
+import {namedSize} from '#notes/shared.ts'
+import type {PictureSize} from '#notes/shared.ts'
 
 // A row's picture is one square, so every row keeps one height and the figure one edge however its picture loads.
 const THUMBNAIL = {height: 32, width: 32}
@@ -31,7 +32,7 @@ export const COLUMNS = {
 export const TRACKS = [COLUMNS.name, COLUMNS.picture, COLUMNS.figure]
 
 // Where a note is from, leading its row: the platform's or site's logo, or its kind's symbol where it has none.
-export function sourceMark(h: WebHost, note: Pick<ReturnType<typeof noteRow>, 'mark'>) {
+export function sourceLogo(h: WebHost, note: Pick<ReturnType<typeof noteRow>, 'mark'>) {
 	return Mark(h, {
 		...(Predicate.hasProperty(note.mark, 'source') && {source: note.mark.source}),
 		pale: Predicate.hasProperty(note.mark, 'pale') && note.mark.pale,
@@ -52,11 +53,24 @@ export function pictureBox(size: PictureSize) {
 	return {height, width: Number.round((size.width * height) / size.height, 0)}
 }
 
-// A note's picture over its text across the column at one height, cropped to fill it as on the iPhone, so its gist never moves while it loads; one that fails gives way to the next the note keeps.
-export function cover(h: WebHost, screen: StashScreen, note: ReturnType<typeof noteRow>) {
+// A note's picture over its text at one height, so its gist never moves while it loads; one that fails gives way to the next the note keeps. Once the article names its shape, the whole picture shows at that height, narrower for a portrait photo; until then it fills the column, cropped, as on the iPhone.
+export function cover(h: WebHost, screen: StashScreen, note: ReturnType<typeof noteRow>, markdown: string) {
 	return Option.getOrUndefined(
 		Option.map(screen.picture(note), src =>
-			screen.pictureFailed(Picture(h, src, {alt: note.title, size: COVER}), 'error', src)
+			screen.pictureFailed(
+				Picture(h, src, {
+					alt: note.title,
+					size: Option.match(namedSize(markdown, src), {
+						onNone: () => COVER,
+						onSome: found => ({
+							height: COVER.height,
+							width: Number.round((found.width * COVER.height) / found.height, 0)
+						})
+					})
+				}),
+				'error',
+				src
+			)
 		)
 	)
 }
