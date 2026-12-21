@@ -168,6 +168,7 @@ export const Model = Schema.Struct({
 	),
 	metrics: MetricListRead,
 	overview: OverviewRead,
+	overviewAnswered: Schema.Boolean,
 	route: ScopeRoute,
 	savedSignOut: Schema.Boolean,
 	trace: Schema.OptionFromOptionalKey(Schema.Struct({id: TraceId, result: TimelineResult})),

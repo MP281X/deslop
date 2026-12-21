@@ -10,8 +10,8 @@ import {observeSearch} from '@deslop/runtime/client/shell'
 
 import {ScopeReads, ScopeReadFailure, ScopeRoute, keptNotice, rangeOf, readProblem, sectionOf} from '#reads'
 
-import type {Section} from '#activity/shared.ts'
-import {AppName, SourceLog, SourceLogQuery} from '#telemetry/contract.ts'
+import {appTitle, type Section} from '#activity/shared.ts'
+import {AppName, SourceLog, SourceLogQuery, appName} from '#telemetry/contract.ts'
 
 // What the bar's search looks through in each section, as its label and the iPhone's prompt say.
 export const PLACEHOLDERS = {
@@ -94,6 +94,7 @@ export const SourceBrowser = Component.define({
 			label: PLACEHOLDERS[section],
 			loading: !current || AsyncResult.isInitial(model.result),
 			notice: current && section === 'logs' ? keptNotice(model.result) : undefined,
+			prefix: (log: SourceLog) => (Option.isSome(p.props.app) ? '' : `${appTitle(appName(log.service))} · `),
 			problem: current && Option.isNone(AsyncResult.value(model.result)) ? readProblem(model.result) : undefined,
 			rows: Option.getOrElse(AsyncResult.value(model.result), Array.empty<SourceLog>),
 			section,

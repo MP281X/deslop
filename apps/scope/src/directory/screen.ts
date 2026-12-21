@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Function, Number, Option, Order, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Order, Predicate, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -139,6 +139,7 @@ export function routeRowsOf(overview: Option.Option<ListOverview>, read: {readon
 							// The run its row opens, with the span to open in it.
 							run: telling.id,
 							runs: operation.count,
+							runsInRange: operation.traces,
 							state: operation.state,
 							// When it last failed, which orders what needs a look.
 							when: telling.start
@@ -330,16 +331,24 @@ export function defaultSearch(model: {
 	readonly besideShown: boolean
 	readonly overview: Model['overview']
 	readonly route: ScopeRoute
+	readonly trace?: Model['trace']
 }) {
 	if (!model.besideShown || levelOf(model.route.search) > 0 || sectionOf(model.route.search) !== 'overview') {
 		return Option.none<Search>()
 	}
-	return pipe(
-		routeRowsOf(AsyncResult.value(model.overview), {saved: isSavedRead(model.overview)}),
-		rows => Option.orElse(Array.head(lookOf(rows)), () => Array.head(slowestOf(rows))),
-		Option.map(row =>
-			select(model.route.search, {operation: row.key, spanId: Option.none(), traceId: Option.some(row.run)})
-		)
+	const rows = routeRowsOf(AsyncResult.value(model.overview), {saved: isSavedRead(model.overview)})
+	const slowest = slowestOf(rows)
+	// Keep an inspected healthy run while it is still listed, even as the p95 order changes.
+	const current = Option.getOrUndefined(model.trace ?? Option.none())
+	const retained = Predicate.isUndefined(current)
+		? Option.none()
+		: pipe(
+				slowest,
+				Array.findFirst(row => Array.some(row.runsInRange, run => run.id === current.id)),
+				Option.map(row => ({key: row.key, run: current.id}))
+			)
+	return Option.map(Option.firstSomeOf([Array.head(lookOf(rows)), retained, Array.head(slowest)]), row =>
+		select(model.route.search, {operation: row.key, spanId: Option.none(), traceId: Option.some(row.run)})
 	)
 }
 

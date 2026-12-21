@@ -23,13 +23,13 @@ import {parentSearch} from '#operations/screen.ts'
 import {DiagnosticRead, SpanLocator, type TraceSpan} from '#telemetry/contract.ts'
 import {logRows, spanDetail, spanFailureText} from '#telemetry/screen.ts'
 import {spanRows} from '#traces/iphone.ts'
-import {SPAN_STATES, TRACE_WORDS, milliseconds, type Disclosures} from '#traces/screen.ts'
+import {SPAN_STATES, TRACE_WORDS, traceNotes, milliseconds, type Disclosures} from '#traces/screen.ts'
 
 type Ready = Extract<ScopeScreen['detail'], {state: 'ready'}>
 
 // The entries read so far, oldest first, in the one log row; the last row holds the place of the next page and reads it once it comes on screen, and keeps earlier entries while reconnecting.
 function logs(screen: ScopeScreen, theme: Theme, page: ReturnType<typeof logRows>, options: {span?: string} = {}) {
-	if (!Array.isReadonlyArrayNonEmpty(page.entries) && Predicate.isUndefined(page.problem)) return []
+	if (!page.more && !Array.isReadonlyArrayNonEmpty(page.entries) && Predicate.isUndefined(page.problem)) return []
 	const key = options.span ?? 'trace'
 	// The next page's place, a placeholder row that reads it once it comes on screen.
 	const more = placeholder<never>(system, `more:${key}:${page.pages}`, [Modifier.cases.onAppear.make({})])
@@ -111,19 +111,23 @@ function spanDetails(
 }
 
 function waterfall(screen: ScopeScreen, theme: Theme, ready: Ready) {
-	const entries = logs(screen, theme, ready.logs)
+	const notes = traceNotes(ready, screen.disclosures.page)
+	const failure = screen.defaultShown ? Option.none() : notes.failure
+	const entries = logs(screen, theme, notes.logs)
 	return list<never>(system, {
 		grouped: true,
 		key: `${ready.traceId}:${ready.page}`,
 		rows: [
 			Array.isReadonlyArrayEmpty(ready.chart.rows)
 				? listMessage<never>(system, {symbol: sectionOf(SECTIONS, 'overview').symbol, title: TRACE_WORDS.noSpans})
-				: section<never>(
-						system,
-						'waterfall',
-						'',
-						spanRows(screen, ready, theme, (span, page) => spanDetails(screen, theme, span, page))
-					),
+				: section<never>(system, 'waterfall', '', [
+						...spanRows(screen, ready, theme, (span, page) => spanDetails(screen, theme, span, page)),
+						...Option.toArray(
+							Option.map(failure, name =>
+								fact<never>(system, theme, {color: iphonePalettes[theme.scheme].error, id: 'failure', name, wrap: true})
+							)
+						)
+					]),
 			Array.isReadonlyArrayNonEmpty(entries) && section<never>(system, 'trace-logs', TRACE_WORDS.traceLogs, entries)
 		]
 	})

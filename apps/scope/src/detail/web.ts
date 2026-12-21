@@ -88,7 +88,7 @@ export function detail(h: WebHost, screen: ScopeScreen): PaneOptions<never> {
 			content: () => [
 				// Its p95 over the range against its usual, the part over it in the warning ink.
 				...Option.toArray(
-					Option.map(route.chart({progress: colors.muted, warning: colors.warning}), chart =>
+					Option.map(route.chart({error: colors.error, progress: colors.muted, warning: colors.warning}), chart =>
 						Block(h, {key: 'chart'}).children(
 							ChartBlock(h, {
 								caption: chart.caption,

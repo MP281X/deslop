@@ -18,7 +18,7 @@ import type {ColumnOptions, Target} from '@deslop/components/web/table'
 
 import type {ScopeScreen} from '#app'
 
-import {milliseconds, SPAN_STATES, TRACE_WORDS, type Disclosures} from './screen.ts'
+import {milliseconds, traceNotes, SPAN_STATES, TRACE_WORDS, type Disclosures} from './screen.ts'
 import {SpanDirection, SpanNode, spanInDirection} from './shared.ts'
 
 import {SECTIONS} from '#activity/shared.ts'
@@ -162,7 +162,7 @@ function logLines(
 
 // The trace's own log lines, under the waterfall.
 function traceLogs(h: WebHost, page: ReturnType<typeof logRows>, options: TraceContentOptions) {
-	if (!Array.isReadonlyArrayNonEmpty(page.entries) && Predicate.isUndefined(page.problem)) return false
+	if (!page.more && !Array.isReadonlyArrayNonEmpty(page.entries) && Predicate.isUndefined(page.problem)) return false
 	return Block(h, {flush: true, key: 'logs', label: 'Trace logs'}).children(
 		BlockLabel(h, {count: page.entries.length, label: TRACE_WORDS.traceLogs}),
 		logLines(h, page, {...(Predicate.isNotUndefined(options.screen) && {screen: options.screen})})
@@ -283,5 +283,10 @@ export type TraceReady = Extract<ScopeScreen['detail'], {state: 'ready'}>
 
 // A trace's spans on one clock with its own log lines beneath, as its page draws them.
 export function traceContent(h: WebHost, ready: TraceReady, options: TraceContentOptions) {
-	return [...spanChart(h, ready, options), traceLogs(h, ready.logs, options)] as const
+	const notes = traceNotes(ready, options.page)
+	return [
+		...spanChart(h, ready, options),
+		...Option.toArray(Option.map(notes.failure, text => Notice(h, {text, tone: 'error'}).key('failure'))),
+		traceLogs(h, notes.logs, options)
+	] as const
 }

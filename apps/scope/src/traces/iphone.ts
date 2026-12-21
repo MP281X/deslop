@@ -89,7 +89,12 @@ export function spanRows(
 						.prop('left', row.left)
 						.prop('fraction', row.fraction)
 						.prop('tint', row.state === 'failed' ? palette.error : denied)
-						.prop('modifiers', [Modifier.cases.contentShape.make({shape: 'rectangle'})])
+						// Use the list's vertical inset for the button's hit area without spacing the bars farther apart.
+						.prop('modifiers', [
+							Modifier.cases.frame.make({minHeight: Option.some(44)}),
+							Modifier.cases.contentShape.make({shape: 'rectangle'}),
+							Modifier.cases.padding.make({bottom: Option.some(-12), top: Option.some(-12)})
+						])
 				)
 			return [
 				screen.disclosures.toggle(button, 'buttonPress', SpanLocator.of(row.span)),

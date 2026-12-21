@@ -99,6 +99,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			metric: Option.none(),
 			metrics: AsyncResult.initial(),
 			overview: AsyncResult.initial(),
+			overviewAnswered: false,
 			route: $.props.route,
 			savedSignOut: false,
 			trace: Option.none(),
@@ -187,6 +188,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					(section === 'metrics'
 						? (Option.getOrUndefined(metrics.metric)?.notice ?? metrics.metricsNotice)
 						: (overviewNotice ?? keptNotice(model.history))),
+				overviewAnswered: model.overviewAnswered,
 				overviewRead: listRead,
 				// What Logs and Metrics narrow to, beside the range: every app, or one.
 				pick:
@@ -230,7 +232,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				routeDetail: Option.map(Option.all({operation: traced.selected.activeOperation, row: activeRow}), found => ({
 					...routeHeading(found.row, found.operation.operation),
 					// Its p95 in each slot of the range against its usual, in a surface's own inks.
-					chart: (palette: {readonly progress: string; readonly warning: string}) =>
+					chart: (palette: {readonly error: string; readonly progress: string; readonly warning: string}) =>
 						routeChart(AsyncResult.value(model.history), found.row.key, palette),
 					row: found.row,
 					runs: runsOf(found.operation.operation.traces, p.props.now, model.route.search.operation)
@@ -304,7 +306,10 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			Overview: ($, message) => {
 				// An answer over another span than the one chosen never stands under its name.
 				if (message.range !== rangeOf($.model.route.search)) return $.model
-				return $.evolve({overview: message.result})
+				return $.evolve({
+					overview: message.result,
+					overviewAnswered: $.model.overviewAnswered || !AsyncResult.isInitial(message.result)
+				})
 			},
 			PickApp: ($, message) =>
 				navigate($, {...sectionSearch(sectionOf($.model.route.search), $.model.route.search.range), app: message.app}),

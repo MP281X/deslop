@@ -256,7 +256,7 @@ export function figuresLine(figures: Figures) {
 export function routeChart(
 	history: Option.Option<History>,
 	route: {readonly app: AppName; readonly name: string; readonly runtime: string},
-	palette: {readonly progress: string; readonly warning: string}
+	palette: {readonly error: string; readonly progress: string; readonly warning: string}
 ) {
 	return Option.flatMap(history, found =>
 		pipe(
@@ -277,6 +277,11 @@ export function routeChart(
 			})),
 			Option.filter(ran => !Record.isEmptyRecord(ran.byAt)),
 			Option.map(ran => {
+				const failed = pipe(
+					ran.operation.slots,
+					Array.filter(slot => slot.failures > 0),
+					Array.map(Struct.get('at'))
+				)
 				const usual = Option.map(ran.operation.usualMs, Duration.toMillis)
 				const points = Array.makeBy(SLOTS, index => Record.get(ran.byAt, String.String(found.first + index)))
 				const scale =
@@ -291,6 +296,9 @@ export function routeChart(
 						Option.match(point, {
 							onNone: Array.empty,
 							onSome: ms => {
+								if (Array.contains(failed, found.first + index)) {
+									return bars(index, [{color: palette.error, value: ms}], scale)
+								}
 								const within = Option.match(usual, {onNone: () => ms, onSome: high => Number.min(ms, high)})
 								return bars(
 									index,

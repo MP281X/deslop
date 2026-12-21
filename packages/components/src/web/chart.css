@@ -44,6 +44,10 @@
 	fill: var(--warning);
 }
 
+.ui-spark[data-failures] [data-excess] {
+	fill: var(--error);
+}
+
 /* Nothing measured yet, or nothing ever: a dashed baseline instead of a flat line. */
 .ui-spark:is([data-empty], [data-pending]) {
 	background: repeating-linear-gradient(to right, var(--line) 0 4px, transparent 4px 8px) bottom / 100% 1px no-repeat;

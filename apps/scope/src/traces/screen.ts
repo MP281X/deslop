@@ -12,6 +12,7 @@ import {
 	Record,
 	Schema,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -51,7 +52,8 @@ import {
 	DiagnosticStates,
 	DiagnosticUpdate,
 	logRows,
-	recordDiagnostic
+	recordDiagnostic,
+	spanFailureText
 } from '#telemetry/screen.ts'
 import {brokenSpans, slowestSpan} from '#telemetry/shared.ts'
 
@@ -424,3 +426,22 @@ export const TraceDisclosures = Component.define({
 })
 
 export type Disclosures = Component.Headless.Parts<typeof TraceDisclosures>
+
+// A closed failure still carries its error. Open spans own their diagnostic lines,
+// so the combined log never prints the same entry a second time.
+export function traceNotes(ready: Extract<ReturnType<typeof detailOf>, {state: 'ready'}>, page: Disclosures['page']) {
+	const shown = HashSet.fromIterable(
+		Array.flatMap(ready.chart.rows, row => {
+			const read = page(row.id)
+			return Predicate.isUndefined(read) ? [] : Array.map(logRows(Option.some(read)).entries, Struct.get('id'))
+		})
+	)
+	return {
+		failure: pipe(
+			ready.chart.rows,
+			Array.findFirst(row => row.state === 'failed' && Predicate.isUndefined(page(row.id))),
+			Option.flatMap(row => spanFailureText(row.span).error)
+		),
+		logs: {...ready.logs, entries: Array.filter(ready.logs.entries, entry => !HashSet.has(shown, entry.id))}
+	}
+}

@@ -107,7 +107,7 @@ function historySpark(h: WebHost, bars: AppRow['bars'], label: string, options: 
 		max: 1,
 		points: Array.map(points, Option.map(Struct.get('base'))),
 		tall: options.tall
-	})
+	}).attr('data-failures', options.tall === true ? '' : undefined)
 }
 
 // An app's row: its routes open under it on a press and close on a second; a quiet app opens to say it ran nothing, so every app stays choosable.
@@ -274,7 +274,7 @@ export function logRows(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 						open: link => screen.logTarget(link, ROW_OPEN, trace, log.span)
 					}) satisfies Target<never>
 			),
-			text: log.message,
+			text: `${filter.prefix(log)}${log.message}`,
 			time: inZone(log.time, 'second')
 		}))
 	})

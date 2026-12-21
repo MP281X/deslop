@@ -19,7 +19,6 @@ import type {ScopeScreen} from '#app'
 import {SLOTS} from '#activity/contract.ts'
 import {appTile} from '#activity/iphone.ts'
 import {SECTIONS, STATE_INFO, durationPoints} from '#activity/shared.ts'
-import {foundOf} from '#directory/screen.ts'
 import type {AppRow, RouteRow} from '#directory/screen.ts'
 import {metricRows, failingName} from '#metrics/screen.ts'
 import type {MetricRow} from '#metrics/screen.ts'
@@ -66,7 +65,12 @@ export function routeRow(theme: Theme, item: RouteRow, options: {readonly id?: s
 		name: item.name,
 		nameMiddle: true,
 		selects: item.id,
-		subtitle: item.failing ? Option.getOrElse(item.cause, () => STATE_INFO[item.state].label) : item.line,
+		subtitle: item.failing
+			? Option.match(item.cause, {
+					onNone: () => STATE_INFO[item.state].label,
+					onSome: cause => Array.join([...Option.toArray(item.word), cause], ' · ')
+				})
+			: item.line,
 		subtitleColor: ink,
 		value: item.failing ? undefined : `p95 ${item.figure}`,
 		wrap: item.failing
@@ -159,58 +163,29 @@ function appRows(screen: ScopeScreen, theme: Theme, app: AppRow, shown: Option.O
 }
 
 // The same pinned routes on both sides of a fold.
-function overviewRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts, shown: Option.Option<string>) {
-	const symbol = sectionOf(SECTIONS, 'overview').symbol
-	const query = String.trim(filter.value)
-	if (String.isNonEmpty(query)) {
-		const found = foundOf(query, screen.routes, screen.apps)
-		if (Array.isReadonlyArrayEmpty(found.routes) && Array.isReadonlyArrayEmpty(found.apps)) {
-			return [listMessage<never>(system, {symbol, title: SEARCH_WORDS.noRoutesFor(query)})]
-		}
-		return [
-			Array.isReadonlyArrayNonEmpty(found.routes) &&
-				section<never>(
-					system,
-					'routes',
-					'Routes',
-					Array.map(found.routes, item => listedRoute(screen, theme, item, shown)),
-					{count: found.routes.length}
-				),
-			Array.isReadonlyArrayNonEmpty(found.apps) &&
-				section<never>(
-					system,
-					'apps',
-					'Apps',
-					Array.flatMap(found.apps, app => appRows(screen, theme, app, shown)),
-					{count: found.apps.length}
-				)
-		]
-	}
+function overviewRows(screen: ScopeScreen, theme: Theme, shown: Option.Option<string>) {
+	const heat = Option.getOrElse(screen.heat, () => ({bars: [], label: 'Peak p95'}))
 	if (PaneRead.is('Loading')(screen.overviewRead)) return [loadingSection<never>(system, 'overview', 8)]
 	return [
-		...Option.toArray(
-			Option.map(screen.heat, heat =>
-				section<never>(system, 'heat', heat.label, [
-					MirrorChart<never>({
-						down: [],
-						history: true,
-						readouts: [],
-						slots: SLOTS,
-						span: screen.range,
-						ticks: [],
-						up: durationPoints(heat, {
-							progress: iphonePalettes[theme.scheme].ink2,
-							warning: iphonePalettes[theme.scheme].error
-						})
-					})
-						.key('strip')
-						.prop('modifiers', [
-							Modifier.cases.frame.make({height: Option.some(36)}),
-							Modifier.cases.accessibilityLabel.make({label: heat.label})
-						])
+		section<never>(system, 'heat', heat.label, [
+			MirrorChart<never>({
+				down: [],
+				history: true,
+				readouts: [],
+				slots: SLOTS,
+				span: screen.range,
+				ticks: [],
+				up: durationPoints(heat, {
+					progress: iphonePalettes[theme.scheme].ink2,
+					warning: iphonePalettes[theme.scheme].error
+				})
+			})
+				.key('strip')
+				.prop('modifiers', [
+					Modifier.cases.frame.make({height: Option.some(36)}),
+					Modifier.cases.accessibilityLabel.make({label: heat.label})
 				])
-			)
-		),
+		]),
 		Array.isReadonlyArrayNonEmpty(screen.look) &&
 			section<never>(
 				system,
@@ -258,7 +233,7 @@ function logRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 				const line = logRow(theme.scheme, {
 					id: `log:${log.id}`,
 					level: log.level,
-					message: log.message,
+					message: `${filter.prefix(log)}${log.message}`,
 					time: inZone(log.time, 'second')
 				})
 				return Option.match(log.trace, {
@@ -327,12 +302,12 @@ export function sectionList(
 	const selected = shownItem<string>({
 		beside: layout.beside,
 		chosen: screen.selection.id,
-		opensOn: Option.map(Array.head(screen.look), Struct.get('id'))
+		opensOn: Option.map(screen.activeRow, Struct.get('id'))
 	})
 	const rows = {
 		logs: () => logRows(screen, theme, filter),
 		metrics: () => metricList(screen, theme, filter),
-		overview: () => overviewRows(screen, theme, filter, selected)
+		overview: () => overviewRows(screen, theme, selected)
 	}[screen.section]()
 	return list<never>(system, {
 		grouped: true,

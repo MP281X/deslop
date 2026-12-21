@@ -48,7 +48,7 @@ function list(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	}
 	return {
 		content: () => overviewRows(h, screen, filter),
-		controls: range,
+		controls: screen.overviewAnswered ? range : undefined,
 		lead: Mark(h, {symbol: sectionOf(SECTIONS, screen.section).symbol}),
 		read: screen.overviewRead,
 		title: listTitle(screen.title, filter.value)
