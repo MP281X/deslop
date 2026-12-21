@@ -26,6 +26,7 @@ import {
 	rangeOf,
 	canvasSearch,
 	readProblem,
+	routeQueryOf,
 	type Search
 } from '#reads'
 
@@ -92,6 +93,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			metrics: AsyncResult.initial(),
 			overview: AsyncResult.initial(),
 			route: $.props.route,
+			runs: Option.none(),
 			savedSignOut: false,
 			trace: Option.none(),
 			tracePageIndex: 0
@@ -109,7 +111,13 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			const pinned = HashSet.fromIterable(Array.map(slowest, Struct.get('id')))
 
 			const openApp = appOf(model.route.search)
-			const timeline = AsyncResult.value(traced.read)
+			const runs = pipe(
+				model.runs,
+				Option.filter(read =>
+					Option.contains(routeQueryOf(AsyncResult.value(model.overview), model.route.search), read.query)
+				),
+				Option.match({onNone: () => AsyncResult.initial(), onSome: Struct.get('result')})
+			)
 			const traceReads = traceReadState(traced.read, traced.diagnostics)
 			const listRead = paneRead(model.overview, 'routes')
 			const overviewNotice = keptNotice(model.overview)
@@ -233,11 +241,16 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					...routeHeading(found.row, found.operation.operation),
 					// Its p95 in each slot of the range against its usual, in a surface's own inks.
 					chart: (palette: {readonly error: string; readonly progress: string; readonly warning: string}) =>
-						routeChart(AsyncResult.value(model.history), found.row.key, palette),
+						routeChart(AsyncResult.value(runs), palette),
+					read: paneRead(runs, 'runs'),
 					row: found.row,
-					runs: runsOf(found.operation.operation.traces, p.props.now, model.route.search.operation)
+					runs: runsOf(
+						Option.match(AsyncResult.value(runs), {onNone: Array.empty, onSome: Struct.get('traces')}),
+						p.props.now,
+						model.route.search.operation
+					)
 				})),
-				routeMissing: notFound || Option.exists(timeline, TraceRead.isAnyOf(['Missing'])),
+				routeMissing: notFound || Option.exists(AsyncResult.value(traced.read), TraceRead.isAnyOf(['Missing'])),
 				routes,
 
 				section,
@@ -326,6 +339,10 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 						...(!Equal.equals(appOf($.model.route.search), appOf(message.route.search)) && {
 							errors: AsyncResult.initial()
 						}),
+						// A run left lets its log lines go.
+						...(!Equal.equals(shownSearch($.model).trace, shown) && {
+							diagnostics: {span: Option.none(), trace: Option.none()}
+						}),
 						log: Option.filter(
 							$.model.log,
 							() => Option.isSome(message.route.search.trace) && Option.isNone(message.route.search.operation)
@@ -339,6 +356,10 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					message.route
 				)
 			},
+			RouteRead: ($, message) =>
+				Option.contains(routeQueryOf(AsyncResult.value($.model.overview), $.model.route.search), message.query)
+					? $.evolve({runs: Option.some({query: message.query, result: message.result})})
+					: $.model,
 			RouteRun: ($, message) =>
 				navigate(
 					$,
@@ -360,7 +381,9 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				}
 				// Keep the waterfall in place while a different span of the same trace is pinned.
 				if (AsyncResult.isInitial(message.result) && Option.isSome(AsyncResult.value(traced.read))) return $.model
-				return $.evolve({trace: Option.some({id: message.query.id, result: message.result})})
+				return $.evolve({
+					trace: Option.some({id: message.query.id, result: message.result, route: traced.selected.activeKey})
+				})
 			}
 		}
 	})

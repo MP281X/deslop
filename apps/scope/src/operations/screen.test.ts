@@ -6,14 +6,25 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {durationOf} from '@deslop/components/format'
 
-import {ScopeRoute, appOf, levelOf, canvasSearch, deployPath} from '#reads'
+import {ScopeRoute, appOf, levelOf, canvasSearch, deployPath, routeQueryOf} from '#reads'
 
 import {logSearch, parentSearch, select, selectionOf, traceSearch} from './screen.ts'
 
+import {History} from '#activity/contract.ts'
 import {canvasRoutes, defaultSearch, lookOf, operationFacesOf, routeRowsOf, slowestOf} from '#directory/screen.ts'
 import {metricSearch} from '#metrics/screen.ts'
 import {OperationRow, OperationsAnswer} from '#search/contract.ts'
-import {AppName, OperationKey, OperationTrace, TraceId} from '#telemetry/contract.ts'
+import {
+	AppName,
+	Operation,
+	OperationKey,
+	OperationTrace,
+	Overview,
+	TellingRun,
+	TraceId,
+	TraceRead,
+	TraceTree
+} from '#telemetry/contract.ts'
 import type {OperationState} from '#telemetry/contract.ts'
 import {runsOf} from '#traces/screen.ts'
 
@@ -45,43 +56,44 @@ function run(index: number, ms: number, failed: Option.Option<string> = Option.n
 	})
 }
 
+// A route whose row opens the run given.
 function operation(
 	name: string,
 	state: OperationState,
-	traces: readonly OperationTrace[],
-	figures: {readonly p95: number; readonly usual?: number}
+	telling: OperationTrace,
+	figures: {readonly count?: number; readonly failures?: number; readonly p95: number; readonly usual?: number}
 ) {
-	return {
-		count: traces.length,
-		failures: Array.countBy(traces, trace => Option.isSome(trace.failure)),
+	return Operation.make({
+		count: figures.count ?? 1,
+		failures: figures.failures ?? 0,
 		name,
-		p50Ms: Duration.millis(figures.p95 / 2),
 		p95Ms: Duration.millis(figures.p95),
-		runtime: 'server' as const,
+		runtime: 'server',
 		state,
-		traces,
+		telling: TellingRun.make(Struct.pick(telling, ['failure', 'id', 'start'])),
 		usualMs: Option.map(Option.fromUndefinedOr(figures.usual), Duration.millis)
-	}
+	})
 }
 
-const failing = operation(
-	'POST /notes',
-	'failing',
-	[run(1, 40, Option.some('INSERT notes')), run(2, 900), run(3, 60, Option.some('SELECT'))],
-	{p95: 100}
-)
-const slow = operation('GET /pages', 'slow', [run(4, 300), run(5, 1200)], {p95: 1200, usual: 280})
+const failing = operation('POST /notes', 'failing', run(3, 60, Option.some('SELECT')), {
+	count: 3,
+	failures: 2,
+	p95: 100
+})
+const slow = operation('GET /pages', 'slow', run(5, 1200), {count: 2, p95: 1200, usual: 280})
 const quick = Array.makeBy(4, index =>
-	operation(`GET /quick/${index}`, 'healthy', [run(10 + index, 10 * Number.increment(index))], {
+	operation(`GET /quick/${index}`, 'healthy', run(10 + index, 10 * Number.increment(index)), {
 		p95: 10 * Number.increment(index)
 	})
 )
-const overview = Option.some({
-	apps: [
-		{name: stash, operations: [failing, slow]},
-		{name: deploy, operations: quick}
-	]
-})
+const overview = Option.some(
+	Overview.make({
+		apps: [
+			{name: stash, operations: [failing, slow]},
+			{name: deploy, operations: quick}
+		]
+	})
+)
 
 it('keeps the app, range and failure filter together through a log and Back', () => {
 	const search = searchOf('/?app=stash&failures=1&range=24h')
@@ -98,10 +110,10 @@ it('opens a notification’s route whatever its side, at the run it names, with 
 		Option.map(selection.activeKey, OperationKey.id),
 		Option.some(OperationKey.id(OperationKey.make({app: stash, name: 'POST /notes', runtime: 'server'})))
 	)
-	assert.deepStrictEqual(
-		Option.map(selection.activeTrace, trace => Option.isSome(trace.summary)),
-		Option.some(true)
-	)
+	assert.deepStrictEqual(Option.map(selection.activeTrace, Struct.get('id')), Option.some(traceId(3)))
+	// Without a side in the address, its runs wait for the overview to say which side ran it.
+	assert.deepStrictEqual(Option.map(routeQueryOf(overview, notice), OperationKey.of), selection.activeKey)
+	assert.isTrue(Option.isNone(routeQueryOf(Option.none(), notice)))
 	assert.strictEqual(levelOf(notice), 2)
 	const runs = parentSearch(notice, {dismissed: false})
 	assert.deepStrictEqual([levelOf(runs), runs.trace], [1, Option.none()])
@@ -184,7 +196,8 @@ it('draws list_operations’ answer with the same faces the Overview draws', () 
 
 it('lists a route’s failed runs first, the newest first, then the slowest', () => {
 	const now = DateTime.add(NOON, {hours: 1})
-	assert.deepStrictEqual(Array.map(runsOf(failing.traces, now, Option.some(failing.name)), Struct.get('id')), [
+	const runs = [run(1, 40, Option.some('INSERT notes')), run(2, 900), run(3, 60, Option.some('SELECT'))]
+	assert.deepStrictEqual(Array.map(runsOf(runs, now, Option.some(failing.name)), Struct.get('id')), [
 		traceId(3),
 		traceId(1),
 		traceId(2)
@@ -202,8 +215,44 @@ it('opens the first route that needs a look beside an Overview with nothing chos
 it('shows the slowest route’s run when every route is healthy', () => {
 	const shown = defaultSearch({
 		besideShown: true,
-		overview: AsyncResult.success({apps: [{name: deploy, operations: quick}]}),
+		overview: AsyncResult.success(Overview.make({apps: [{name: deploy, operations: quick}]})),
 		route: ScopeRoute.Home({search: canvasSearch()})
 	})
 	assert.deepStrictEqual(Option.flatMap(shown, Struct.get('trace')), Option.some(traceId(13)))
+})
+
+it('keeps the healthy run it opened while its route is listed and the run is in the range', () => {
+	const inspected = traceId(99)
+	const opened = Option.some({
+		id: inspected,
+		result: AsyncResult.success(
+			TraceRead.cases.Present.make({
+				page: 0,
+				pages: 1,
+				trace: TraceTree.make({
+					durationMs: Duration.millis(5),
+					failure: Option.none(),
+					id: inspected,
+					spans: [],
+					start: NOON
+				})
+			})
+		),
+		route: Option.some(OperationKey.make({app: deploy, name: 'GET /quick/1', runtime: 'server'}))
+	})
+	function shownSince(first: number) {
+		return Option.flatMap(
+			defaultSearch({
+				besideShown: true,
+				history: AsyncResult.success(History.make({apps: [], first, slot: 60_000})),
+				overview: AsyncResult.success(Overview.make({apps: [{name: deploy, operations: quick}]})),
+				route: ScopeRoute.Home({search: canvasSearch()}),
+				trace: opened
+			}),
+			Struct.get('trace')
+		)
+	}
+	const minute = DateTime.toEpochMillis(NOON) / 60_000
+	assert.deepStrictEqual(shownSince(minute), Option.some(inspected))
+	assert.deepStrictEqual(shownSince(Number.increment(minute)), Option.some(traceId(13)))
 })

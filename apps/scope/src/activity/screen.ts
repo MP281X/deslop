@@ -1,16 +1,17 @@
 import {Option, Predicate, Stream} from 'effect'
 
+import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 
 import {observeDetailPane, observeRead} from '@deslop/runtime/client/shell'
 
-import {ScopeReads, ScopeRoute, rangeOf, appOf} from '#reads'
+import {ScopeReads, ScopeRoute, rangeOf, appOf, routeQueryOf} from '#reads'
 
 import {shownSearch} from '#directory/screen.ts'
 import {MetricQuery} from '#metrics/contract.ts'
 import {Message, routeDepth, traceReadsOf} from '#operations/screen.ts'
 import type {Model} from '#operations/screen.ts'
-import {SourceLogQuery, SpanLocator, TimelineQuery} from '#telemetry/contract.ts'
+import {OperationKey, SourceLogQuery, SpanLocator, TimelineQuery} from '#telemetry/contract.ts'
 import {diagnosticSubscriptions} from '#telemetry/screen.ts'
 
 export function subscriptionsOf(model: Model) {
@@ -71,6 +72,17 @@ export function subscriptionsOf(model: Model) {
 					observeRead(
 						ScopeReads.useSync(reads => reads.metric(MetricQuery.make({app: query.app, name: query.name, range}))),
 						result => Message.MetricRead({app: query.app, name: query.name, range, result})
+					)
+				)
+			)
+		),
+		// The runs of the route the URL names, which stay one Back behind a run of it.
+		...Option.toArray(
+			Option.map(routeQueryOf(AsyncResult.value(model.overview), model.route.search), query =>
+				Subscription.make('Scope/Route', [OperationKey.id(query), range], () =>
+					observeRead(
+						ScopeReads.useSync(reads => reads.route(query)),
+						result => Message.RouteRead({query, result})
 					)
 				)
 			)

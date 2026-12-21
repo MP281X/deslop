@@ -1,17 +1,4 @@
-import {
-	Array,
-	DateTime,
-	Duration,
-	Function,
-	Number,
-	Option,
-	Order,
-	Predicate,
-	Record,
-	String,
-	Tuple,
-	pipe
-} from 'effect'
+import {Array, Duration, Function, Number, Option, Order, Predicate, Record, String, Tuple, pipe} from 'effect'
 
 import {
 	CompactLog,
@@ -25,15 +12,7 @@ import {
 import type {FoundTrace, ListOperationsParams} from './contract.ts'
 
 import {SpanLocator, appName, sideOf} from '#telemetry/contract.ts'
-import type {
-	AppName,
-	Attributes,
-	CountedOperation,
-	DiagnosticLog,
-	OperationTrace,
-	Overview,
-	Runtime
-} from '#telemetry/contract.ts'
+import type {AppName, Attributes, CountedOperation, DiagnosticLog, Runtime, TraceId} from '#telemetry/contract.ts'
 import {diagnosticText, failureMessage, logLevelOf} from '#telemetry/shared.ts'
 
 // One flat object of primitive attribute values, without keys that only repeat the span or carry no diagnosis.
@@ -85,13 +64,6 @@ export function attributesFlat(attributes: Attributes, name: string, options: {r
 export function phrase(text: string) {
 	return `"${String.replaceAll(text, '"', '""')}"*`
 }
-
-// Failing traces above the rest, then the newest: the largest is an operation's newest failure when it has one.
-const newestFailureLast = pipe(
-	Order.Boolean,
-	Order.mapInput((trace: OperationTrace) => Option.isSome(trace.failure)),
-	Order.combine(Order.mapInput(DateTime.Order, (trace: OperationTrace) => trace.start))
-)
 
 export function traceRow(row: FoundTrace) {
 	const side = sideOf(row.service, row.runtime)
@@ -160,7 +132,10 @@ export function pickOperations(input: ListOperationsParams) {
 			pipe(
 				groups,
 				Array.filter(
-					group => !Option.exists(input.cursor, cursor => operationOrder(operationPlace(group.app, group), cursor) <= 0)
+					group =>
+						Option.getOrElse(input.app, () => group.app) === group.app &&
+						Option.getOrElse(input.operation, () => group.name) === group.name &&
+						!Option.exists(input.cursor, cursor => operationOrder(operationPlace(group.app, group), cursor) <= 0)
 				),
 				Array.sortWith(group => operationPlace(group.app, group), operationOrder)
 			),
@@ -168,40 +143,51 @@ export function pickOperations(input: ListOperationsParams) {
 		)
 }
 
-export function operationPage(overview: Overview, last: Option.Option<CountedOperation>) {
+// A duration as the tools answer it, to a tenth of a millisecond.
+function tenth(duration: Duration.Duration) {
+	return duration.pipe(Duration.toMillis, Number.round(1), Duration.millis)
+}
+
+// A page of operations as the tool answers it, each app's in the page's order.
+export function operationPage(page: {
+	readonly apps: readonly {
+		readonly name: AppName
+		readonly operations: readonly {
+			readonly failure: OperationRow['failure']
+			readonly operation: CountedOperation
+			readonly slowest: TraceId
+		}[]
+	}[]
+	readonly last: Option.Option<CountedOperation>
+}) {
 	return OperationsAnswer.make({
-		apps: Array.flatMap(overview.apps, entry => {
+		apps: Array.flatMap(page.apps, entry => {
 			if (Array.isReadonlyArrayEmpty(entry.operations)) return []
-			const operations = Array.sortWith(entry.operations, row => operationPlace(entry.name, row), operationOrder)
+			const rows = Array.sortWith(entry.operations, row => operationPlace(entry.name, row.operation), operationOrder)
 			return [
 				{
 					app: entry.name,
-					operations: Array.map(operations, operation => {
-						// The newest failing trace an operation keeps, whose span and message the tools show; its kept traces hold its newest failures.
-						const newest = Array.max(operation.traces, newestFailureLast)
-						return OperationRow.make({
-							failedTraces: Option.liftPredicate(operation.failures, count => count > 0),
-							failure: Option.map(newest.failure, failure => ({
+					operations: Array.map(rows, row =>
+						OperationRow.make({
+							failedTraces: Option.liftPredicate(row.operation.failures, count => count > 0),
+							failure: Option.map(row.failure, failure => ({
 								...failure,
-								error: Option.map(failure.error, diagnosticText),
-								trace: newest.id
+								error: Option.map(failure.error, diagnosticText)
 							})),
-							name: operation.name,
-							p50Ms: operation.p50Ms.pipe(Duration.toMillis, Number.round(1), Duration.millis),
-							p95Ms: operation.p95Ms.pipe(Duration.toMillis, Number.round(1), Duration.millis),
-							runs: operation.count,
-							side: sideOf(entry.name, operation.runtime),
-							slowest: Array.headNonEmpty(operation.traces).id,
-							state: operation.state,
-							usualMs: Option.map(operation.usualMs, usual =>
-								usual.pipe(Duration.toMillis, Number.round(1), Duration.millis)
-							)
+							name: row.operation.name,
+							p50Ms: tenth(row.operation.p50Ms),
+							p95Ms: tenth(row.operation.p95Ms),
+							runs: row.operation.count,
+							side: sideOf(entry.name, row.operation.runtime),
+							slowest: row.slowest,
+							state: row.operation.state,
+							usualMs: Option.map(row.operation.usualMs, tenth)
 						})
-					})
+					)
 				}
 			]
 		}),
-		nextCursor: Option.map(last, row => operationPlace(row.app, row))
+		nextCursor: Option.map(page.last, row => operationPlace(row.app, row))
 	})
 }
 

@@ -96,7 +96,8 @@ export class RetainedOperations extends Model.Class<RetainedOperations>('Retaine
 export class StoredResource extends Model.Class<StoredResource>('StoredResource')({
 	id: Schema.Int,
 	run: Model.FieldOption(Schema.DateTimeUtcFromMillis),
-	runtime: Runtime,
+	// A runtime we do not know reads as unknown, so one such sender never fails a list.
+	runtime: Runtime.pipe(Schema.catchDecoding(() => Effect.succeedSome('unknown' as const))),
 	service: ServiceName,
 	version: Model.FieldOption(ReleaseVersion)
 }) {
@@ -233,23 +234,24 @@ export class OperationTrace extends Schema.Class<OperationTrace, {readonly brand
 	start: DateTimeUtcFromFiniteMillis
 }) {}
 
+// The one run a route's row opens and takes its cause from.
+export class TellingRun extends Schema.Class<TellingRun, {readonly brand: unique symbol}>('scope/TellingRun')(
+	Struct.pick(OperationTrace.fields, ['failure', 'id', 'start'])
+) {}
+
 export type OperationState = typeof OperationState.Type
 export const OperationState = Schema.Literals(['failing', 'partial', 'recovered', 'slow', 'healthy'])
-
-export type AppState = typeof AppState.Type
-export const AppState = Schema.Literals([...OperationState.literals, 'quiet'])
 
 // One operation as one side of the app started it: the same name from its web client and its server are two.
 export class Operation extends Schema.Class<Operation, {readonly brand: unique symbol}>('scope/Operation')({
 	count: Schema.Int,
 	failures: Schema.Int,
 	name: Schema.String,
-	p50Ms: DurationFromFiniteMillis,
 	p95Ms: DurationFromFiniteMillis,
 	runtime: Runtime,
 	state: OperationState,
-	// The slowest first; an operation exists because a trace started it, so it keeps at least that one.
-	traces: Schema.NonEmptyArray(OperationTrace),
+	// The run its row opens: its newest failed run while it needs a look, else its slowest.
+	telling: TellingRun,
 	usualMs: Schema.OptionFromOptionalKey(DurationFromFiniteMillis)
 }) {}
 
@@ -387,10 +389,10 @@ export const traceDetailFields = {
 	broken: Schema.OptionFromNullOr(Span.fields.name)
 }
 
-// SQL counts the whole range; only the operation's kept traces are decoded separately.
+// An operation counted over a whole range.
 export class CountedOperation extends Schema.Class<CountedOperation, {readonly brand: unique symbol}>(
 	'scope/CountedOperation'
-)({...Struct.omit(Operation.fields, ['traces']), app: AppName, latest: Trace.fields.start}) {}
+)({...Struct.omit(Operation.fields, ['telling']), app: AppName, p50Ms: DurationFromFiniteMillis}) {}
 
 // One operation as one side of one app started it. Data equality keys in-memory maps of operations directly.
 export class OperationKey extends Schema.Class<OperationKey, {readonly brand: unique symbol}>('scope/OperationKey')(
@@ -431,6 +433,29 @@ export const LogLevel = Schema.Literals(['debug', 'error', 'info', 'trace', 'war
 // The lowest OTLP severity that reads as each level, shared by the display and the log search. Unspecified severity 0 reads as trace everywhere.
 export const LOG_LEVELS = {debug: 5, error: 17, info: 9, trace: 0, warn: 13} as const satisfies Record<LogLevel, number>
 
+// A route opened over a range.
+export class RouteQuery extends Schema.Class<RouteQuery, {readonly brand: unique symbol}>('scope/RouteQuery')({
+	...OperationKey.fields,
+	range: TimeFrame
+}) {}
+
+// A route's p95 in one slot of the range, whether any run failed in it.
+export class RouteSlot extends Schema.Class<RouteSlot, {readonly brand: unique symbol}>('scope/RouteSlot')({
+	at: Schema.Int,
+	durationMs: DurationFromFiniteMillis,
+	failed: Schema.Boolean
+}) {}
+
+// What a route opened adds to its row: its p95 in each slot it ran in, and the runs it lists, the slowest first.
+export class RouteRuns extends Schema.Class<RouteRuns, {readonly brand: unique symbol}>('scope/RouteRuns')({
+	// The number of the slot the range starts in, counted from the epoch, and one slot's length in milliseconds.
+	first: Schema.Int,
+	slot: Schema.Finite,
+	slots: Schema.Array(RouteSlot),
+	traces: Schema.Array(OperationTrace),
+	usualMs: Schema.OptionFromOptionalKey(DurationFromFiniteMillis)
+}) {}
+
 export class SourceLogQuery extends Schema.Class<SourceLogQuery, {readonly brand: unique symbol}>(
 	'scope/SourceLogQuery'
 )({
@@ -457,6 +482,7 @@ export const TelemetryRpcs = RpcGroup.make(
 		success: Schema.Array(SourceLog)
 	}),
 	Rpc.make('telemetry.watch', {error: TelemetryError, payload: TimeFrame, stream: true, success: Overview}),
+	Rpc.make('telemetry.route', {error: TelemetryError, payload: RouteQuery, stream: true, success: RouteRuns}),
 	Rpc.make('telemetry.trace', {error: TelemetryError, payload: TimelineQuery, stream: true, success: TraceRead}),
 	Rpc.make('telemetry.diagnostic', {
 		error: TelemetryError,

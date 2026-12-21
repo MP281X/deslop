@@ -10,7 +10,16 @@ import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {SavedScope, keptNotice, paneRead} from './reads.ts'
 
 import {MetricDetail, MetricLabel, MetricLabelValue, MetricList} from '#metrics/contract.ts'
-import {AppName, OperationTrace, TraceId} from '#telemetry/contract.ts'
+import {
+	AppName,
+	Operation,
+	OperationKey,
+	OperationTrace,
+	Overview,
+	RouteRuns,
+	TellingRun,
+	TraceId
+} from '#telemetry/contract.ts'
 
 const app = AppName.make('stash')
 const start = DateTime.makeUnsafe('2026-12-14T12:00:00Z')
@@ -27,26 +36,34 @@ const traces = Array.makeBy(8, index =>
 	})
 )
 
-const overview = {
+const key = OperationKey.make({app, name: 'ListNotes', runtime: 'server'})
+const overview = Overview.make({
 	apps: [
 		{
 			name: app,
 			operations: [
-				{
+				Operation.make({
 					count: 8,
 					failures: 8,
-					name: 'ListNotes',
-					p50Ms: Duration.zero,
+					name: key.name,
 					p95Ms: Duration.zero,
-					runtime: 'server' as const,
-					state: 'failing' as const,
-					traces,
+					runtime: key.runtime,
+					state: 'failing',
+					telling: TellingRun.make({
+						failure: Option.some({error: Option.some('token=secret'), span: 'SELECT'}),
+						id: TraceId.make(String.padStart('6', 32, '0')),
+						start
+					}),
 					usualMs: Option.none()
-				}
+				})
 			]
 		}
 	]
-}
+})
+const route = Option.some({
+	key,
+	runs: RouteRuns.make({first: 0, slot: 60_000, slots: [], traces, usualMs: Option.none()})
+})
 
 const metrics = MetricList.make({metrics: []})
 const metric = MetricDetail.make({
@@ -54,9 +71,9 @@ const metric = MetricDetail.make({
 	count: 0,
 	first: 0,
 	kind: 'counter',
-	labels: Array.makeBy(12, key =>
+	labels: Array.makeBy(12, index =>
 		MetricLabel.make({
-			key: `key${key}`,
+			key: `key${index}`,
 			values: Array.makeBy(30, value =>
 				MetricLabelValue.make({count: 1, failing: false, figure: Option.none(), value: `${value}`})
 			)
@@ -79,10 +96,21 @@ it.effect(
 	'keeps a few trace rows without messages or labels, bounded labels, and survives the trip to disk',
 	Effect.fnUntraced(function* () {
 		const saved = SavedScope.keep(
-			{history: Option.none(), metric: Option.some(metric), metrics: Option.some(metrics), overview, range: '1h'},
+			{
+				history: Option.none(),
+				metric: Option.some(metric),
+				metrics: Option.some(metrics),
+				overview,
+				range: '1h',
+				route
+			},
 			Option.none()
 		)
-		const kept = saved.overview.apps[0]?.operations[0]?.traces ?? []
+		const kept = Option.getOrThrow(saved.route).runs.traces
+		assert.deepStrictEqual(
+			Array.map(saved.overview.apps[0]?.operations ?? [], operation => operation.telling.failure),
+			[Option.some({error: Option.none(), span: 'SELECT'})]
+		)
 		// The failures, then the newest other row, in the order the server sent them.
 		assert.deepStrictEqual(
 			Array.map(kept, Struct.get('id')),
@@ -99,16 +127,16 @@ it.effect(
 	})
 )
 
-it('holds the metrics of the same range only', () => {
+it('holds the metrics and the opened route of the same range only', () => {
 	const previous = SavedScope.keep(
-		{history: Option.none(), metric: Option.some(metric), metrics: Option.some(metrics), overview, range: '1h'},
+		{history: Option.none(), metric: Option.some(metric), metrics: Option.some(metrics), overview, range: '1h', route},
 		Option.none()
 	)
-	const unread = {history: Option.none(), metric: Option.none(), metrics: Option.none(), overview}
+	const unread = {history: Option.none(), metric: Option.none(), metrics: Option.none(), overview, route: Option.none()}
 	const same = SavedScope.keep({...unread, range: '1h'}, Option.some(previous))
-	assert.deepStrictEqual([same.metrics, same.metric], [previous.metrics, previous.metric])
+	assert.deepStrictEqual([same.metrics, same.metric, same.route], [previous.metrics, previous.metric, previous.route])
 	const other = SavedScope.keep({...unread, range: '24h'}, Option.some(previous))
-	assert.deepStrictEqual([other.metrics, other.metric], [Option.none(), Option.none()])
+	assert.deepStrictEqual([other.metrics, other.metric, other.route], [Option.none(), Option.none(), Option.none()])
 })
 
 function failed(reason: AuthReason) {

@@ -33,12 +33,12 @@ const handlers = RpcContracts.toLayer(
 		const telemetry = yield* Telemetry
 		return RpcContracts.of({
 			'activity.history': telemetry.watchHistory,
-			'activity.incidents': () => telemetry.watchIncidents,
 			'activity.watch': telemetry.watchActivity,
 			'metrics.read': metrics.metric,
 			'metrics.watch': metrics.metrics,
 			'telemetry.diagnostic': telemetry.watchDiagnostic,
 			'telemetry.errors': search.sourceLogs,
+			'telemetry.route': telemetry.watchRoute,
 			'telemetry.trace': telemetry.watchTrace,
 			'telemetry.watch': telemetry.watch
 		})

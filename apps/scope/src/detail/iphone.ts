@@ -247,7 +247,8 @@ export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> 
 					})
 				}),
 			place: route.row.id,
-			read: READY,
+			placeholder: {figure: true, grouped: true, rows: 6},
+			read: route.read,
 			subtitle: route.line,
 			title: route.title
 		} satisfies ColumnOptions<never>

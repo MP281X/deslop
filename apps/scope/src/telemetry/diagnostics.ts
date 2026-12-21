@@ -1,3 +1,4 @@
+import type {Cause} from 'effect'
 import {
 	Number,
 	Array,
@@ -5,16 +6,18 @@ import {
 	Function,
 	Option,
 	Order,
+	Predicate,
 	RcMap,
 	Record,
 	Schema,
 	Stream,
+	String,
 	Struct,
 	SubscriptionRef,
 	pipe
 } from 'effect'
 
-import type {SqlClient} from 'effect/sql'
+import type {SqlClient, SqlError} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
 import {liveRead} from '@deslop/runtime/shared/live-read'
@@ -38,12 +41,22 @@ import {
 	TraceRead
 } from './contract.ts'
 import type {DiagnosticQuery, TimelineQuery} from './contract.ts'
+import {logLevelOf, logSummary} from './shared.ts'
 import {traceTree} from './tree.ts'
 
 // The whole connected component shares one budget, including its roots, failures and the selected span.
 export const TIMELINE_SPANS = 512
 
-export const UNAVAILABLE = 'The telemetry storage could not be read or written.'
+// A page of log lines: most runs fit in one.
+const LINES = 100
+
+// What a read's failure says to whoever asked: its own words where it has them, else that the store failed.
+export type ReadFailure = SqlError.SqlError | Schema.SchemaError | Cause.NoSuchElementError | TelemetryError
+export function toTelemetryError(cause: ReadFailure) {
+	return Predicate.isTagged(cause, 'TelemetryError')
+		? cause
+		: TelemetryError.make({cause: Option.some(cause), message: 'The telemetry storage could not be read or written.'})
+}
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
@@ -78,7 +91,7 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 			logs.id, nullif(lower(hex(traces.traceId)), '') AS traceId, nullif(lower(hex(logs.span)), '') AS spanId,
 			logs.time, logs.severity, logs.message
 		`
-	const logColumns = sql`${logFacts}, logs.attributes, traces.receivedAt, resources.service, resources.runtime, resources.run, resources.version`
+	const logColumns = sql`${logFacts}, CASE WHEN json_valid(logs.attributes) THEN logs.attributes ELSE '{}' END AS attributes, traces.receivedAt, resources.service, resources.runtime, resources.run, resources.version`
 	const logFrom = sql`FROM logs JOIN traces ON traces.id = logs.trace JOIN resources ON resources.id = logs.resource`
 	function traceIds(ids: string) {
 		return sql`(SELECT unhex(value) FROM json_each(${ids}))`
@@ -336,7 +349,10 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 	})
 
 	// Watch the entry even when it is absent. Linked keys change only when the component does.
-	function watchComponent<A, E>(id: TraceId, read: (ids: readonly TraceId[]) => Effect.Effect<A, E>) {
+	function watchComponent<A, E extends ReadFailure>(
+		id: TraceId,
+		read: (ids: readonly TraceId[]) => Effect.Effect<A, E>
+	) {
 		return Stream.unwrap(
 			Effect.map(SubscriptionRef.make<readonly TraceId[]>([id]), shown =>
 				SubscriptionRef.changes(shown).pipe(
@@ -349,7 +365,7 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 							return yield* read(ids)
 						})
 					),
-					Stream.mapError(cause => TelemetryError.make({cause: Option.some(cause), message: UNAVAILABLE}))
+					Stream.mapError(toTelemetryError)
 				)
 			)
 		)
@@ -393,8 +409,16 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 								)
 						})
 						if (Option.isSome(query.span) && Option.isNone(attributes)) return DiagnosticRead.cases.Missing.make({})
-						const page = yield* logsOf(ids, query.span, query.after, 20)
-						return DiagnosticRead.cases.Present.make({...Struct.pick(page, ['logs', 'next']), attributes})
+						const page = yield* logsOf(ids, query.span, query.after, LINES)
+						return DiagnosticRead.cases.Present.make({
+							attributes,
+							logs: Array.map(page.logs, log => {
+								// One record can be a megabyte, which only the tools read whole: a line on screen is cut to what it can hold.
+								const line = logSummary(log.message, logLevelOf(log.severity))
+								return DiagnosticLog.make(Struct.assign(log, {message: String.takeLeft(line, 1024)}))
+							}),
+							next: page.next
+						})
 					})
 				),
 				Schema.toEquivalence(DiagnosticRead)

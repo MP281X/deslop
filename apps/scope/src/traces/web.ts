@@ -187,7 +187,10 @@ function logLines(
 	const key = options.span ?? 'trace'
 	return [
 		Array.isReadonlyArrayNonEmpty(page.entries) &&
-			logTable(h, {key: 'lines', rows: Array.map(page.entries, entry => ({...entry, target: Option.none()}))}),
+			logTable(h, {
+				key: 'lines',
+				rows: Array.map(page.entries, entry => ({...entry, id: `${entry.id}`, target: Option.none()}))
+			}),
 		Option.match(Option.fromUndefinedOr(options.screen), {
 			onNone: Function.constUndefined,
 			onSome: screen =>

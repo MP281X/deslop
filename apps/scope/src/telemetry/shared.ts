@@ -1,7 +1,7 @@
 import {Array, Duration, Function, HashSet, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {LOG_LEVELS, SpanLocator} from './contract.ts'
-import type {AppState, LogLevel, OperationState, TraceSpan} from './contract.ts'
+import type {LogLevel, OperationState, TraceSpan} from './contract.ts'
 
 const CAUSES = [
 	[
@@ -58,8 +58,6 @@ export const OPERATION_STATE_RANK: Readonly<Record<OperationState, number>> = {
 	slow: 2
 }
 
-export const APP_STATE_RANK: Readonly<Record<AppState, number>> = {...OPERATION_STATE_RANK, quiet: 5}
-
 // Excess duration above a reliable usual baseline; returns 0 when within usual or when no reliable baseline exists.
 export function excessOverUsual(durationMs: number, usualMs: Option.Option<number>) {
 	return Option.match(usualMs, {
@@ -108,13 +106,6 @@ export function classifyOperationState(stats: {
 		return 'partial'
 	}
 	return isReliablySlow(stats.p50Ms, stats.usualMs, stats.count) ? 'slow' : 'healthy'
-}
-
-// Roll up operation states to an app's state, worst active condition first; an app with no runs in the window is quiet.
-export function rollupAppState(states: readonly OperationState[]): AppState {
-	return Array.reduce<OperationState, AppState>(states, 'quiet', (worst, state) =>
-		APP_STATE_RANK[state] < APP_STATE_RANK[worst] ? state : worst
-	)
 }
 
 // The complete diagnostic before presentation formatting.

@@ -21,7 +21,9 @@ import {
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
 
-import {ServiceName, SpanId, SpanLocator, TraceId, ourService} from './contract.ts'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
+
+import {AppName, RouteQuery, ServiceName, SpanId, SpanLocator, TraceId, ourService} from './contract.ts'
 import type {LogCursor} from './contract.ts'
 import {routeIncidents, scopeNotices} from './notifications.ts'
 import {Telemetry} from './server.ts'
@@ -36,6 +38,21 @@ const layer = Ingestion.layer.pipe(
 	Layer.provideMerge(database),
 	Layer.provide(NodeCrypto.layer)
 )
+
+function everyOperation(range: TimeFrame) {
+	return Effect.map(
+		Telemetry.use(reads => reads.readOperations(range, groups => ({items: groups, last: Option.none()}))),
+		Struct.get('apps')
+	)
+}
+
+function routeRuns(app: string, name: string, range: TimeFrame = '24h') {
+	const query = RouteQuery.make({app: AppName.make(app), name, range, runtime: 'server'})
+	return Effect.map(
+		Telemetry.use(reads => Stream.runHead(reads.watchRoute(query))),
+		Option.getOrThrow
+	)
+}
 
 it.layer(layer)(test =>
 	test.effect(
@@ -165,9 +182,7 @@ it.layer(layer)(test =>
 	test.effect(
 		'keeps the newest five successful runs alongside slow runs within the cap',
 		Effect.fnUntraced(function* () {
-			const ingestion = yield* Ingestion
-			const telemetry = yield* Telemetry
-			yield* ingestion.ingestTraces(
+			yield* (yield* Ingestion).ingestTraces(
 				yield* Schema.decodeEffect(TracesRequest)({
 					resourceSpans: [
 						{
@@ -189,19 +204,7 @@ it.layer(layer)(test =>
 				'identified'
 			)
 			assert.deepStrictEqual(
-				Array.map(
-					Option.getOrThrow(
-						Array.head(
-							Option.getOrThrow(
-								Array.findFirst(
-									Option.getOrThrow(yield* Stream.runHead(telemetry.watch('24h'))).apps,
-									app => app.name === 'trips'
-								)
-							).operations
-						)
-					).traces,
-					trace => Duration.toMillis(trace.duration)
-				),
+				Array.map((yield* routeRuns('trips', 'run')).traces, trace => Duration.toMillis(trace.duration)),
 				[...Array.reverse(Array.range(26, 40)), 5, 4, 3, 2, 1]
 			)
 		})
@@ -213,7 +216,6 @@ it.layer(layer)(test =>
 		'counts merged app operations with nearest-rank latency and keeps slow traces plus newest failures',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
-			const telemetry = yield* Telemetry
 			const allSpans = Array.map(Array.range(0, 39), index => ({
 				endTimeUnixNano: '40000000',
 				name: 'example',
@@ -236,26 +238,23 @@ it.layer(layer)(test =>
 				}),
 				'identified'
 			)
-			const operation = Option.getOrThrow(
-				Array.head(
-					Option.getOrThrow(
-						Array.findFirst(
-							Option.getOrThrow(yield* Stream.runHead(telemetry.watch('24h'))).apps,
-							item => item.name === 'gateway'
-						)
-					).operations
-				)
+			const [operation] = Array.flatMap(yield* everyOperation('24h'), Struct.get('operations'))
+			const traces = (yield* routeRuns('gateway', 'example')).traces
+			assert.deepStrictEqual(
+				Option.map(Option.fromUndefinedOr(operation?.operation), found => [
+					found.count,
+					found.failures,
+					Duration.toMillis(found.p50Ms),
+					Duration.toMillis(found.p95Ms)
+				]),
+				Option.some([40, 12, 20, 38])
 			)
 			assert.deepStrictEqual(
-				[operation.count, operation.failures, Duration.toMillis(operation.p50Ms), Duration.toMillis(operation.p95Ms)],
-				[40, 12, 20, 38]
-			)
-			assert.deepStrictEqual(
-				Array.map(operation.traces, trace => Duration.toMillis(trace.duration)),
+				Array.map(traces, trace => Duration.toMillis(trace.duration)),
 				[40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
 			)
 			assert.strictEqual(
-				Array.countBy(operation.traces, trace => Option.isSome(trace.failure)),
+				Array.countBy(traces, trace => Option.isSome(trace.failure)),
 				10
 			)
 		})
@@ -347,7 +346,6 @@ it.layer(layer)(test =>
 		'moves a retained operation between senders when the root changes, and removes an unrouted correction',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
-			const telemetry = yield* Telemetry
 			const send = Effect.fnUntraced(function* (service: string, name: string, status: number) {
 				yield* ingestion.ingestTraces(
 					yield* Schema.decodeEffect(TracesRequest)({
@@ -360,7 +358,7 @@ it.layer(layer)(test =>
 					}),
 					'identified'
 				)
-				return Array.map((yield* telemetry.readOverview('24h')).overview.apps, Struct.get('name'))
+				return Array.map(yield* everyOperation('24h'), Struct.get('name'))
 			})
 			assert.deepStrictEqual(yield* send('deploy-server', 'run', 2), ['deploy'])
 			assert.deepStrictEqual(yield* send('stash-server', 'corrected', 0), ['stash'])
@@ -558,7 +556,7 @@ it.layer(layer)(test =>
 
 it.layer(layer)(test => {
 	test.effect(
-		'draws every kept app’s range in its slots and groups an operation’s failures into incidents',
+		'draws every app that ran in its slots, and each route’s own under the same numbers',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			const telemetry = yield* Telemetry
@@ -617,21 +615,19 @@ it.layer(layer)(test => {
 					]
 				]
 			)
-			const incidents = Option.getOrThrow(yield* Stream.runHead(telemetry.watchIncidents)).incidents
+			const deployed = yield* routeRuns('deploy', 'deploy', '1h')
 			assert.deepStrictEqual(
-				Array.map(incidents, incident => [
-					incident.name,
-					DateTime.toEpochMillis(incident.start) / 60_000,
-					incident.trace
-				]),
+				[deployed.first, Array.map(deployed.slots, slot => [slot.at, slot.failed])],
 				[
-					['deploy', 30, String.padStart('5', 32, '0')],
-					['build', 4, String.padStart('4', 32, '0')],
-					// Failures a minute apart are one incident, named by its newest run.
-					['deploy', 2, String.padStart('3', 32, '0')]
+					hour.first,
+					[
+						[1, false],
+						[2, true],
+						[3, true],
+						[30, true]
+					]
 				]
 			)
-			assert.deepStrictEqual(DateTime.toEpochMillis(incidents[2]?.end ?? DateTime.makeUnsafe(0)), 3 * 60_000 + 10_000)
 		})
 	)
 })
@@ -670,14 +666,9 @@ it.layer(layer)(test =>
 				}),
 				'identified'
 			)
-			const app = pipe(
-				yield* Stream.runHead(telemetry.watchHistory('1h')),
-				Option.flatMap(hour => Array.head(hour.apps)),
-				Option.getOrThrow
-			)
-			assert.strictEqual(app.state, 'failing')
+			const overview = Option.getOrThrow(yield* Stream.runHead(telemetry.watch('1h')))
 			assert.deepStrictEqual(
-				Array.map(app.operations, op => [
+				Array.map(overview.apps[0]?.operations ?? [], op => [
 					op.name,
 					op.state,
 					Option.getOrUndefined(Option.map(op.usualMs, Duration.toMillis))
@@ -689,11 +680,6 @@ it.layer(layer)(test =>
 					['restarted', 'recovered', undefined],
 					['sparse', 'healthy', undefined]
 				]
-			)
-			const overview = yield* telemetry.readOverview('1h')
-			assert.sameDeepMembers(
-				Array.map(overview.overview.apps[0]?.operations ?? [], op => [op.name, op.state]),
-				Array.map(app.operations, op => [op.name, op.state])
 			)
 		})
 	)

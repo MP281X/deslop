@@ -1,0 +1,88 @@
+import {SqliteClient} from '@effect/sql-sqlite-node'
+import {assert, it} from '@effect/vitest'
+
+import {Array, DateTime, Effect, Layer, MutableList, Option, pipe} from 'effect'
+
+import {Reactivity} from 'effect/reactivity'
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- the journal is the store's own triggers, so its test writes the rows they watch.
+import {SqlClient} from 'effect/sql'
+
+import {slotJournal} from './slots.ts'
+
+const MINUTE = 60_000
+const layer = Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)
+
+it.layer(layer)(test =>
+	test.effect(
+		'reads a slot again only once a write lands in it, and lets it go when the range moves past it',
+		Effect.fnUntraced(function* () {
+			const sql = yield* SqlClient.SqlClient
+			yield* sql`CREATE TABLE traces (id INTEGER PRIMARY KEY, start REAL, duration REAL, name TEXT, resource INTEGER, broken BLOB, waits INTEGER, rooted INTEGER)`
+			const reads = MutableList.make<number>()
+			const slots = yield* (yield* slotJournal(sql, 'traces'))(MINUTE, bounds => {
+				MutableList.append(reads, bounds.at)
+				return Effect.succeed(bounds)
+			})
+			const readsOf = Effect.fnUntraced(function* (first: number, last: number) {
+				yield* slots(first, last)
+				return MutableList.takeAll(reads)
+			})
+			const found = yield* slots(1, 3)
+			assert.deepStrictEqual(
+				Array.map(found, slot => [
+					DateTime.toEpochMillis(slot.from),
+					Option.getOrUndefined(Option.map(slot.until, DateTime.toEpochMillis))
+				]),
+				[
+					[MINUTE, 2 * MINUTE],
+					[2 * MINUTE, 3 * MINUTE],
+					// The newest slot has no end, so what a fast clock dates past now is in it.
+					[3 * MINUTE, undefined]
+				]
+			)
+			MutableList.clear(reads)
+			assert.deepStrictEqual(yield* readsOf(1, 3), [])
+			yield* sql`INSERT INTO traces (id, start) VALUES (1, ${2 * MINUTE + 500})`
+			assert.deepStrictEqual(yield* readsOf(1, 3), [2])
+			// A root that arrives later can move its trace: both slots are read again.
+			yield* sql`UPDATE traces SET start = ${MINUTE + 500} WHERE id = 1`
+			assert.deepStrictEqual(yield* readsOf(1, 3), [1, 2])
+			const undone = yield* Effect.flip(
+				sql.withTransaction(Effect.andThen(sql`DELETE FROM traces`, Effect.fail('undone' as const)))
+			)
+			assert.strictEqual(undone, 'undone')
+			assert.deepStrictEqual(yield* readsOf(1, 3), [])
+			// The slot that was newest ends once the range moves on, and the one left behind is forgotten.
+			assert.deepStrictEqual(yield* readsOf(2, 4), [3, 4])
+			assert.deepStrictEqual(yield* readsOf(1, 4), [1])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'reads the slot after a late point again too, since a running total counts from it',
+		Effect.fnUntraced(function* () {
+			const sql = yield* SqlClient.SqlClient
+			yield* sql`CREATE TABLE metrics (id INTEGER PRIMARY KEY, unit TEXT)`
+			yield* sql`CREATE TABLE metric_points (id INTEGER PRIMARY KEY, metric INTEGER, time REAL, value REAL)`
+			const reads = MutableList.make<number>()
+			const readsNow = pipe(
+				yield* (yield* slotJournal(sql, 'metrics'))(MINUTE, bounds => {
+					MutableList.append(reads, bounds.at)
+					return Effect.void
+				}),
+				slots => slots(1, 9),
+				Effect.map(() => MutableList.takeAll(reads))
+			)
+			yield* sql`INSERT INTO metrics VALUES (1, 'ms'), (2, 'ms')`
+			yield* sql`INSERT INTO metric_points (metric, time) VALUES (1, ${MINUTE}), (1, ${5 * MINUTE}), (2, ${4 * MINUTE})`
+			assert.lengthOf(yield* readsNow, 9)
+			yield* sql`INSERT INTO metric_points (metric, time) VALUES (1, ${3 * MINUTE})`
+			assert.deepStrictEqual(yield* readsNow, [3, 5])
+			// A corrected definition reaches every slot of its series, and no other's.
+			yield* sql`UPDATE metrics SET unit = 's' WHERE id = 1`
+			assert.deepStrictEqual(yield* readsNow, [1, 3, 5])
+		})
+	)
+)

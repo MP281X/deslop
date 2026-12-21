@@ -73,11 +73,11 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 						broken.name AS broken, broken.error, broken.exception, traces.spans,
 						(
 							SELECT relay.attributes FROM spans AS relay
-							WHERE relay.trace = traces.id AND relay.name = 'Gateway.call' LIMIT 1
+							WHERE relay.trace = traces.id AND relay.name = 'Gateway.call' AND json_valid(relay.attributes) LIMIT 1
 						) AS relay
 					${traceJoins}
 					WHERE ${sql.and([
-						sql`NOT traces.waits`,
+						sql`NOT traces.waits AND traces.duration < 9e999`,
 						sql`traces.start >= ${query.cutoff}`,
 						...Array.getSomes([
 							Option.map(Option.fromNullOr(query.services), services => sql`root.service IN ${sql.in(services)}`),
@@ -205,13 +205,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				})
 			}, asTelemetryError),
 			listOperations: Effect.fn('Search.listOperations')(function* (input: ListOperationsParams) {
-				const page = yield* telemetry.readOverview(
-					input.since,
-					yield* servicesOf(input.app),
-					input.operation,
-					pickOperations(input)
-				)
-				return operationPage(page.overview, page.last)
+				return operationPage(yield* telemetry.readOperations(input.since, pickOperations(input)))
 			}, asTelemetryError),
 			// Aggregate completed action spans; return their count, failures and durations rounded to tenths of a millisecond.
 			measureLatency: Effect.fn('Search.measureLatency')(function* (input: MeasureLatencyParams) {

@@ -1,4 +1,4 @@
-import {Array, Equal, Function, Option, Predicate, Schema, Struct, pipe} from 'effect'
+import {Equal, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
@@ -10,7 +10,7 @@ import {Account} from '@deslop/runtime/shared/schema'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {Search} from '#reads'
-import {Action, ScopeRoute, appOf, levelOf, canvasSearch, ListOverview, ScopeReadFailure} from '#reads'
+import {Action, ScopeRoute, appOf, levelOf, canvasSearch, openedRoute, routeKeyOf, ScopeReadFailure} from '#reads'
 
 import {History} from '#activity/contract.ts'
 import {Section} from '#activity/shared.ts'
@@ -21,6 +21,9 @@ import {
 	SourceLogQuery,
 	LogId,
 	OperationKey,
+	Overview,
+	RouteQuery,
+	RouteRuns,
 	SpanId,
 	SpanLocator,
 	TimelineQuery,
@@ -86,50 +89,17 @@ export function parentSearch(search: Search, options: {readonly dismissed: boole
 	return {...canvasSearch(search.range), app: appOf(search), failures: search.failures}
 }
 
-export type ActiveOperation = {
-	app: ListOverview['apps'][number]
-	operation: ListOverview['apps'][number]['operations'][number]
-}
-
-// A deliberate route or run stays selected even when its rows are outside the hour; a route without a side matches its name on any side, as a notification's link names it.
-export function selectionOf(overview: Option.Option<ListOverview>, search: Search) {
-	const requested = search.trace
-	const activeOperation = Option.flatMap(Option.all({app: search.source, name: search.operation}), key =>
-		pipe(
-			Option.getOrUndefined(overview)?.apps ?? [],
-			Array.findFirst(candidate => candidate.name === key.app),
-			Option.flatMap(app =>
-				pipe(
-					app.operations,
-					Array.findFirst(
-						operation =>
-							operation.name === key.name &&
-							(Option.isNone(search.side) || Option.contains(search.side, operation.runtime))
-					),
-					Option.map(operation => ({app, operation}) satisfies ActiveOperation)
-				)
-			)
-		)
-	)
-	const activeKey = pipe(
-		activeOperation,
-		Option.map(active =>
-			OperationKey.make({app: active.app.name, name: active.operation.name, runtime: active.operation.runtime})
-		),
-		Option.orElse(() =>
-			Option.map(Option.all({app: search.source, name: search.operation}), key =>
-				OperationKey.of({...key, runtime: Option.getOrElse(search.side, Function.constant('unknown' as const))})
-			)
-		)
-	)
-	const listed = Option.flatMap(activeOperation, active =>
-		Array.findFirst(active.operation.traces, trace => Option.contains(requested, trace.id))
-	)
+// A deliberate route or run stays selected even when its rows are outside the range.
+export function selectionOf(overview: Option.Option<Overview>, search: Search) {
 	return {
-		activeKey,
-		activeOperation,
-		activeTrace: Option.map(requested, id => ({id, summary: listed})),
-		pickedSpan: Option.filter(search.span, () => Option.isSome(requested))
+		activeKey: Option.orElse(routeKeyOf(overview, search), () =>
+			Option.map(Option.all({app: search.source, name: search.operation}), key =>
+				OperationKey.make({...key, runtime: 'unknown'})
+			)
+		),
+		activeOperation: openedRoute(overview, search),
+		activeTrace: Option.map(search.trace, id => ({id})),
+		pickedSpan: Option.filter(search.span, () => Option.isSome(search.trace))
 	}
 }
 
@@ -138,11 +108,13 @@ export const AccountRead = AsyncResult.Schema({error: AuthError, success: Accoun
 export type HistoryRead = typeof HistoryRead.Type
 export const HistoryRead = AsyncResult.Schema({error: ScopeReadFailure, success: History})
 export type OverviewRead = typeof OverviewRead.Type
-export const OverviewRead = AsyncResult.Schema({error: ScopeReadFailure, success: ListOverview})
+export const OverviewRead = AsyncResult.Schema({error: ScopeReadFailure, success: Overview})
 export type MetricDetailRead = typeof MetricDetailRead.Type
 export const MetricDetailRead = AsyncResult.Schema({error: ScopeReadFailure, success: MetricDetail})
 export type MetricListRead = typeof MetricListRead.Type
 export const MetricListRead = AsyncResult.Schema({error: ScopeReadFailure, success: MetricList})
+export type RouteRunsRead = typeof RouteRunsRead.Type
+export const RouteRunsRead = AsyncResult.Schema({error: ScopeReadFailure, success: RouteRuns})
 export type TimelineResult = typeof TimelineResult.Type
 export const TimelineResult = AsyncResult.Schema({error: ScopeReadFailure, success: TraceRead})
 
@@ -167,8 +139,13 @@ export const Model = Schema.Struct({
 	metrics: MetricListRead,
 	overview: OverviewRead,
 	route: ScopeRoute,
+	// The runs of the route the URL names, with what they were read for.
+	runs: Schema.OptionFromOptionalKey(Schema.Struct({query: RouteQuery, result: RouteRunsRead})),
 	savedSignOut: Schema.Boolean,
-	trace: Schema.OptionFromOptionalKey(Schema.Struct({id: TraceId, result: TimelineResult})),
+	// The run shown, with the route whose row it was opened from.
+	trace: Schema.OptionFromOptionalKey(
+		Schema.Struct({id: TraceId, result: TimelineResult, route: Schema.OptionFromOptionalKey(OperationKey)})
+	),
 	tracePageIndex: Schema.Natural
 })
 
@@ -194,6 +171,7 @@ export const Message = UiSchema.TaggedEnum({
 	// Another span from the range menu: every figure, list and search reads it.
 	PickRange: {range: Range},
 	Route: {route: ScopeRoute},
+	RouteRead: {query: RouteQuery, result: RouteRunsRead},
 	// A route's row: its telling run, the route's runs one Back behind it.
 	RouteRun: {operation: OperationKey, trace: Schema.Option(TraceId)},
 	// A section from the web's sidebar or the iPhone's section menu.

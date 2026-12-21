@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Number, Array, DateTime, Option, Record, Struct, pipe} from 'effect'
 
-import {detailOf, failureOf, listOf, seriesOf, windowOf} from './compute.ts'
+import {detailOf, failureOf, listOf, seriesOf as seriesOfSlots, slotOf, windowOf} from './compute.ts'
 import type {MetricRow, MetricWindow} from './compute.ts'
 import {MetricFigure} from './contract.ts'
 
@@ -10,6 +10,76 @@ import {AppName, ServiceName} from '#telemetry/contract.ts'
 
 // Sixty slots of ten from the epoch, as the older cases read them.
 const WINDOW: MetricWindow = {cutoff: 0, first: 0, now: 599, slot: 10, slots: 60}
+
+type Point = {
+	readonly at: number
+	readonly attributes: MetricRow['attributes']
+	readonly bounds: readonly number[]
+	readonly buckets: readonly number[]
+	readonly count: Option.Option<number>
+	readonly identified: boolean
+	readonly kind: MetricRow['kind']
+	readonly max: Option.Option<number>
+	readonly metric: number
+	readonly min: Option.Option<number>
+	readonly monotonic: boolean
+	readonly name: string
+	readonly resource: number
+	readonly runtime: MetricRow['runtime']
+	readonly service: ServiceName
+	readonly sum: Option.Option<number>
+	readonly temporality: MetricRow['temporality']
+	readonly unit: string
+	readonly value: Option.Option<number>
+}
+
+// The points of a store as a range reads them: each series slot by slot, led by the point before the slot when a running total counts from it.
+function seriesOf(points: readonly Point[], window = WINDOW) {
+	return pipe(
+		points,
+		Array.groupBy(point => `${point.metric}`),
+		Record.values,
+		Array.flatMap(series =>
+			Array.makeBy(window.slots, index => ({
+				at: window.first + index,
+				series: Array.sortWith(series, Struct.get('at'), Number.Order)
+			}))
+		),
+		Array.map(slot => {
+			const from = Number.max(slot.at * window.slot, window.cutoff)
+			const until = Number.increment(slot.at) * window.slot
+			const inside = Array.filter(slot.series, point => point.at >= from && point.at < until)
+			const read = [
+				...Option.toArray(
+					Array.findLast(slot.series, point => point.kind !== 1 && point.temporality === 2 && point.at < from)
+				),
+				...inside
+			]
+			return Option.map(Array.last(inside), last =>
+				slotOf(
+					{
+						...Struct.omit(last, ['at', 'count', 'max', 'min', 'sum', 'value']),
+						bounds: Array.map(read, Struct.get('bounds')),
+						buckets: Array.map(read, Struct.get('buckets')),
+						counts: Array.map(read, Struct.get('count')),
+						level: last.value,
+						maxes: Array.map(read, Struct.get('max')),
+						mins: Array.map(read, Struct.get('min')),
+						readings: Array.length(Array.getSomes(Array.map(inside, Struct.get('value')))),
+						sums: Array.map(read, Struct.get('sum')),
+						time: DateTime.makeUnsafe(last.at),
+						times: Array.map(read, Struct.get('at')),
+						values: Array.map(read, Struct.get('value'))
+					},
+					slot.at,
+					from
+				)
+			)
+		}),
+		Array.getSomes,
+		seriesOfSlots
+	)
+}
 
 const query = {app: AppName.make('stash'), name: 'active'}
 
@@ -21,8 +91,9 @@ function exact(value: number) {
 	return Option.some(MetricFigure.make({atLeast: false, value}))
 }
 
-function gauge(metric: number, time: number, value: number) {
+function gauge(metric: number, at: number, value: number) {
 	return {
+		at,
 		attributes: {method: 'read'},
 		bounds: [],
 		buckets: [],
@@ -39,14 +110,13 @@ function gauge(metric: number, time: number, value: number) {
 		service: ServiceName.make('stash-server'),
 		sum: Option.none(),
 		temporality: 2,
-		time: DateTime.makeUnsafe(time),
 		unit: '1',
 		value: Option.some(value)
-	} satisfies MetricRow
+	} satisfies Point
 }
 
 it('uses the newest gauge per label and only fills slots with a reading', () => {
-	const series = seriesOf([gauge(1, 21, 1), gauge(2, 0, 99), gauge(2, 1, 4), gauge(2, 5, 6), gauge(2, 20, 7)], 0)
+	const series = seriesOf([gauge(1, 21, 1), gauge(2, -1, 99), gauge(2, 1, 4), gauge(2, 5, 6), gauge(2, 20, 7)])
 	const detail = detailIn(series)
 	assert.deepStrictEqual(
 		[detail.count, detail.min, detail.max, detail.latest],
@@ -60,27 +130,25 @@ it('uses the newest gauge per label and only fills slots with a reading', () => 
 it('charts one gauge across runs when a sender reorders its labels', () => {
 	const labels = {method: 'read', status: 200}
 	const reversed = pipe(labels, Record.toEntries, Array.reverse, Record.fromEntries)
-	const series = seriesOf(
-		[
-			{...gauge(1, 1, 4), attributes: {nested: [labels], ...labels}},
-			{...gauge(2, 5, 6), attributes: {...reversed, nested: [reversed]}}
-		],
-		0
-	)
+	const series = seriesOf([
+		{...gauge(1, 1, 4), attributes: {nested: [labels], ...labels}},
+		{...gauge(2, 5, 6), attributes: {...reversed, nested: [reversed]}}
+	])
 	assert.strictEqual(listOf(series).metrics[0]?.series, 1)
 	assert.strictEqual(detailIn(series).points[0]?.value, 6)
 })
 
 it('subtracts the baseline, skips repeats and counts a reset once in its own slot', () => {
-	const rows = Array.map([9, 10, 10, 3, 5], (count, index) => ({
-		...gauge(1, index * 5, 0),
-		bounds: [1, 5],
-		buckets: [0, count, 0],
-		count: Option.some(count),
-		kind: 2 as const,
-		sum: Option.some(4 * count)
-	}))
-	const series = seriesOf(rows, 0)
+	const series = seriesOf(
+		Array.map([9, 10, 10, 3, 5], (count, index) => ({
+			...gauge(1, index === 0 ? -5 : index * 5, 0),
+			bounds: [1, 5],
+			buckets: [0, count, 0],
+			count: Option.some(count),
+			kind: 2 as const,
+			sum: Option.some(4 * count)
+		}))
+	)
 	const detail = detailIn(series)
 	assert.deepStrictEqual([detail.count, detail.total, detail.p50, detail.p95], [6, Option.some(24), exact(5), exact(5)])
 	// The sender reported no extremes, and the buckets leave them open.
@@ -91,8 +159,7 @@ it('subtracts the baseline, skips repeats and counts a reset once in its own slo
 })
 
 it('does not add retired labels from an older process to the latest gauge', () => {
-	const old = {...gauge(1, 1, 50), attributes: {method: 'removed'}}
-	const series = seriesOf([old, gauge(2, 11, 3)], 0)
+	const series = seriesOf([{...gauge(1, 1, 50), attributes: {method: 'removed'}}, gauge(2, 11, 3)])
 	const detail = detailIn(series)
 	assert.deepStrictEqual(detail.latest, Option.some(3))
 	assert.deepStrictEqual(listOf(series).metrics[0]?.value, exact(3))
@@ -104,7 +171,7 @@ it('reads one interval for the list and the detail, its partial leading slot inc
 	const now = 1000 * day + 5 * 60_000
 	const window = windowOf(now, day)
 	// Older than the newest 59 slots, still inside the day.
-	const series = seriesOf([gauge(1, now - day + 60_000, 42)], window.cutoff)
+	const series = seriesOf([gauge(1, now - day + 60_000, 42)], window)
 	const detail = detailIn(series, window)
 	assert.deepStrictEqual([window.slots, window.first * window.slot <= window.cutoff], [61, true])
 	assert.deepStrictEqual(
@@ -126,7 +193,7 @@ it('keeps the stored kind for a range without points, and invents none', () => {
 })
 
 it('leaves a gap for a gauge point stored without a value', () => {
-	const detail = detailIn(seriesOf([gauge(1, 5, 3), {...gauge(1, 15, 0), value: Option.none()}], 0))
+	const detail = detailIn(seriesOf([gauge(1, 5, 3), {...gauge(1, 15, 0), value: Option.none()}]))
 	assert.deepStrictEqual([detail.count, detail.latest, detail.points[1]?.value], [1, Option.some(3), 0])
 })
 
@@ -142,21 +209,18 @@ it('marks a failure label failing only while the range saw new failures', () => 
 	function counter(time: number, value: number) {
 		return {...gauge(1, time, value), attributes: {status: 503}, kind: 0 as const}
 	}
-	const flat = seriesOf([counter(-5, 14), counter(5, 14), counter(15, 14)], 0)
-	const rising = seriesOf([counter(-5, 14), counter(5, 14), counter(15, 15)], 0)
-	const ok = seriesOf(
-		[
-			{...counter(-5, 14), attributes: {status: '206'}},
-			{...counter(5, 20), attributes: {status: '206'}}
-		],
-		0
-	)
+	const flat = seriesOf([counter(-5, 14), counter(5, 14), counter(15, 14)])
+	const rising = seriesOf([counter(-5, 14), counter(5, 14), counter(15, 15)])
+	const ok = seriesOf([
+		{...counter(-5, 14), attributes: {status: '206'}},
+		{...counter(5, 20), attributes: {status: '206'}}
+	])
 	assert.deepStrictEqual(
 		Array.map([flat, rising, ok], series => listOf(series).metrics[0]?.failing),
 		[false, true, false]
 	)
-	const idle = seriesOf([{...gauge(1, 5, 0), attributes: {status: 'failed'}}], 0)
-	const queued = seriesOf([{...gauge(1, 5, 2), attributes: {status: 'failed'}}], 0)
+	const idle = seriesOf([{...gauge(1, 5, 0), attributes: {status: 'failed'}}])
+	const queued = seriesOf([{...gauge(1, 5, 2), attributes: {status: 'failed'}}])
 	assert.deepStrictEqual(
 		Array.map([idle, queued], series => listOf(series).metrics[0]?.failing),
 		[false, true]
@@ -171,32 +235,33 @@ it('reads one kind per metric: an identified definition, else the newest, whiche
 		[identified, anonymous]
 	]) {
 		assert.deepStrictEqual(
-			Array.map(listOf(seriesOf(rows, 0)).metrics, metric => [metric.kind, metric.value]),
+			Array.map(listOf(seriesOf(rows)).metrics, metric => [metric.kind, metric.value]),
 			[['gauge', exact(5)]]
 		)
 	}
 	const older = {...identified, identified: false}
-	assert.deepStrictEqual(Array.map(listOf(seriesOf([older, anonymous], 0)).metrics, Struct.get('kind')), ['counter'])
+	assert.deepStrictEqual(Array.map(listOf(seriesOf([older, anonymous])).metrics, Struct.get('kind')), ['counter'])
 })
 
 it('reads a histogram p95 past the last bound as a floor, and a gauge without a current reading as unknown', () => {
-	const latency = {
-		...gauge(1, 5, 0),
-		bounds: [10, 100],
-		buckets: [1, 0, 3],
-		count: Option.some(4),
-		kind: 2 as const,
-		sum: Option.some(2403),
-		temporality: 1 as const,
-		value: Option.none()
-	}
-	const series = seriesOf([latency], 0)
+	const series = seriesOf([
+		{
+			...gauge(1, 5, 0),
+			bounds: [10, 100],
+			buckets: [1, 0, 3],
+			count: Option.some(4),
+			kind: 2 as const,
+			sum: Option.some(2403),
+			temporality: 1 as const,
+			value: Option.none()
+		}
+	])
 	const detail = detailIn(series)
 	const floor = Option.some(MetricFigure.make({atLeast: true, value: 100}))
 	assert.deepStrictEqual([listOf(series).metrics[0]?.value, detail.p95, detail.max], [floor, floor, Option.none()])
 	// The chart draws the floor.
 	assert.strictEqual(detail.points[0]?.value, 100)
-	const silent = seriesOf([gauge(1, -5, 4)], 0)
+	const silent = seriesOf([{...gauge(1, 5, 4), value: Option.none()}])
 	assert.deepStrictEqual(
 		[listOf(silent).metrics[0]?.value, detailIn(silent).latest, detailIn(silent).max],
 		[Option.none(), Option.none(), Option.none()]
