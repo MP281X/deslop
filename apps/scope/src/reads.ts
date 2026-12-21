@@ -107,10 +107,8 @@ export const RouteSpan = pipe(
 	})
 )
 
-// The window every figure, list and search reads unless the range menu picks another: the last hour.
+// The window every figure, list and search reads unless the switch picks another: the last hour.
 export const RANGE = '1h' satisfies TimeFrame
-
-// The spans Scope's range menu offers, shortest first.
 
 const fields = {
 	// On the Overview the app open under its row; on Logs and Metrics the one app they list.

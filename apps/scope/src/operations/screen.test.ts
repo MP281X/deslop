@@ -146,7 +146,7 @@ it('says what needs a look, the worst first, each opening its newest failure or 
 	assert.deepStrictEqual(Array.map(look, Struct.get('name')), ['POST /notes', 'GET /pages'])
 	assert.deepStrictEqual(Array.map(look, Struct.get('run')), [traceId(3), traceId(5)])
 	assert.deepStrictEqual(Array.map(look, Struct.get('line')), [
-		'Failing · 2 of 3 failed · Timeout in SELECT',
+		'2/3 failed · Stash · Timeout in SELECT',
 		`Slower than usual · Stash · usually ${durationOf(Duration.millis(280))} · 2 runs`
 	])
 	assert.deepStrictEqual(
@@ -205,4 +205,13 @@ it('opens the first route that needs a look beside an Overview with nothing chos
 	assert.deepStrictEqual([shown.operation, shown.trace], [Option.some('POST /notes'), Option.some(traceId(3))])
 	assert.isTrue(Option.isNone(defaultSearch({...model, besideShown: false})))
 	assert.isTrue(Option.isNone(defaultSearch({...model, route: ScopeRoute.Home({search: sectionSearch('logs')})})))
+})
+
+it('shows the slowest route’s run when every route is healthy', () => {
+	const shown = defaultSearch({
+		besideShown: true,
+		overview: AsyncResult.success({apps: [{name: deploy, operations: quick}]}),
+		route: ScopeRoute.Home({search: sectionSearch('overview')})
+	})
+	assert.deepStrictEqual(Option.flatMap(shown, Struct.get('trace')), Option.some(traceId(13)))
 })

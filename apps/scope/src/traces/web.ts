@@ -55,7 +55,7 @@ export function levelMark(h: WebHost, level: LogLevel) {
 	})
 }
 
-// Log lines in a table that says what they are: each one's level, its words wrapped whole, and its time; a line written in a trace opens it.
+// Log lines in a table that says what they are: each one's level, its words on one scrollable line, and its time; a line written in a trace opens it.
 export function logTable(
 	h: WebHost,
 	options: {
@@ -76,10 +76,10 @@ export function logTable(
 		key: options.key,
 		label: 'Logs',
 		rows: Array.map(options.rows, log => {
-			const text = Text(h, {text: log.text, tone: log.failed ? 'error' : undefined})
-			return TableRow(h, {key: log.id, wrap: true}).children(
+			const text = Text(h, {text: String.replace(log.text, /[\r\n]+/gu, ' '), tone: log.failed ? 'error' : undefined})
+			return TableRow(h, {key: log.id}).children(
 				Cell(h, LOG.level).children(levelMark(h, log.level)),
-				Cell(h, LOG.message, {code: true, name: true}).children(
+				Cell(h, LOG.message, {code: true, name: true, scroll: true}).children(
 					Option.match(log.target, {onNone: () => text, onSome: target => RowTarget(h, target).children(text)})
 				),
 				Cell(h, LOG.time).children(log.time)

@@ -141,8 +141,7 @@ it.layer(layer)(test =>
 					timeline.ids,
 					Option.some(SpanLocator.make({spanId: selected.spanId, traceId})),
 					cursor,
-					20,
-					{orphans: false}
+					20
 				)
 			}
 			const logs = yield* readLogs(linked, Option.none())
@@ -153,6 +152,8 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(tail.next, Option.none())
 			const local = yield* readLogs(id, Option.none())
 			assert.deepStrictEqual(Array.map(local.logs, Struct.get('message')), ['root log'])
+			const combined = yield* telemetry.readLogs(timeline.ids, Option.none(), Option.none(), 30)
+			assert.lengthOf(combined.logs, 22)
 			const logsOnly = yield* telemetry.readTimeline(logOnly)
 			assert.strictEqual(DateTime.toEpochMillis(logsOnly.tree.start), 0.5)
 			assert.deepStrictEqual(logsOnly.tree.spans, [])

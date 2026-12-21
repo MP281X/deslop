@@ -35,11 +35,7 @@ function logs(screen: ScopeScreen, theme: Theme, page: ReturnType<typeof logRows
 	const more = placeholder<never>(system, `more:${key}:${page.pages}`, [Modifier.cases.onAppear.make({})])
 	return [
 		...Array.map(page.entries, log =>
-			fact<never>(
-				system,
-				theme,
-				logRow(theme.scheme, {id: `${key}:${log.id}`, level: log.level, message: log.text, time: log.time})
-			)
+			logRow(theme.scheme, {id: `${key}:${log.id}`, level: log.level, message: log.text, time: log.time})
 		),
 		page.more &&
 			(Predicate.isUndefined(options.span)
@@ -117,6 +113,7 @@ function spanDetails(
 function waterfall(screen: ScopeScreen, theme: Theme, ready: Ready) {
 	const entries = logs(screen, theme, ready.logs)
 	return list<never>(system, {
+		grouped: true,
 		key: `${ready.traceId}:${ready.page}`,
 		rows: [
 			Array.isReadonlyArrayEmpty(ready.chart.rows)
@@ -142,7 +139,7 @@ function runBack(screen: ScopeScreen) {
 	return undefined
 }
 
-// What the detail holds: a metric, a run with its failing or slowest span open, a route's runs, or nothing chosen yet.
+// What the detail holds: a metric, a run with its logs, a route's runs, or nothing chosen yet.
 export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> {
 	const metric = Option.getOrUndefined(screen.metric)
 	if (Predicate.isNotUndefined(metric)) {
@@ -172,6 +169,7 @@ export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> 
 		return {
 			content: () =>
 				list<never>(system, {
+					grouped: true,
 					key: 'runs',
 					rows: Array.match(route.runs, {
 						onEmpty: () => [

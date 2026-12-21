@@ -581,6 +581,12 @@
 	color: var(--muted);
 }
 
+@media (width < 640px) {
+	.ui-segmented > [data-wide] {
+		display: none;
+	}
+}
+
 /* Folded, the bar moves under the thumb: the sections share its width as tabs, then search and the account, each a 44 px target. The app's name gives way to the column's own title above. */
 @media (width < 640px) {
 	.ui-shell {

@@ -5,6 +5,37 @@ import SwiftUI
 final class ScopeWaterfall: Module {
   func definition() -> ModuleDefinition {
     ExpoUIView(WaterfallRowView.self)
+    ExpoUIView(LogLineView.self)
+  }
+}
+
+final class LogLineProps: UIBaseViewProps {
+  @Field var message = ""
+  @Field var time = ""
+  @Field var level = ""
+  @Field var color: Color?
+}
+
+// Only the message scrolls. Its timestamp stays aligned with the rest of the log.
+struct LogLineView: ExpoSwiftUI.View {
+  @ObservedObject var props: LogLineProps
+
+  init(props: LogLineProps) {
+    self.props = props
+  }
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Text(verbatim: props.time).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+        .fixedSize()
+      ScrollView(.horizontal) {
+        Text(verbatim: props.message).font(.footnote).lineLimit(1)
+          .foregroundStyle(props.color ?? .primary)
+      }
+      .scrollBounceBehavior(.basedOnSize)
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(Text(verbatim: "\(props.time), \(props.level), \(props.message)"))
   }
 }
 
@@ -15,7 +46,7 @@ final class WaterfallRowProps: UIBaseViewProps {
   @Field var depth = 0
   @Field var left = 0.0
   @Field var fraction = 0.0
-  @Field var state = ""
+  @Field var tint: Color?
 }
 
 // The axis and each button use identical columns. SwiftUI measures the track
@@ -28,22 +59,11 @@ struct WaterfallRowView: ExpoSwiftUI.View {
     self.props = props
   }
 
-  private var failed: Bool { props.state == "failed" }
-
-  // Every bar is grey: red marks only the span where the trace broke, orange a denied one.
-  private var tint: Color {
-    switch props.state {
-    case "failed": .red
-    case "denied": .orange
-    default: Color.secondary
-    }
-  }
-
   private var name: some View {
     // An operation name such as `Exposures.expose` stays on one line, never hyphenated; a long one gives way in the middle, keeping its service and method ends.
     Text(verbatim: props.name)
       .font(props.ticks.isEmpty ? .footnote : .caption)
-      .foregroundStyle(props.ticks.isEmpty ? (failed ? Color.red : Color.primary) : Color.secondary)
+      .foregroundStyle(props.ticks.isEmpty ? (props.tint ?? Color.primary) : Color.secondary)
       .lineLimit(1)
       .truncationMode(.middle)
       .minimumScaleFactor(0.85)
@@ -63,7 +83,7 @@ struct WaterfallRowView: ExpoSwiftUI.View {
               .position(x: width * CGFloat(index) / 4, y: middle)
           }
         }
-        RoundedRectangle(cornerRadius: 2).fill(tint)
+        RoundedRectangle(cornerRadius: 2).fill(props.tint ?? .secondary)
           .frame(width: bar, height: 8)
           .position(x: min(width - bar, props.left * width) + bar / 2, y: middle)
       } else {
@@ -78,12 +98,12 @@ struct WaterfallRowView: ExpoSwiftUI.View {
         }
       }
     }
-    .frame(height: props.ticks.isEmpty ? 44 : 24)
+    .frame(height: props.ticks.isEmpty ? 20 : 16)
   }
 
   var body: some View {
     let value = Text(verbatim: props.value).font(.caption).monospacedDigit()
-      .foregroundStyle(failed ? Color.red : Color.secondary).lineLimit(1).minimumScaleFactor(0.75)
+      .foregroundStyle(props.tint ?? Color.secondary).lineLimit(1).minimumScaleFactor(0.75)
     if typeSize >= .xxLarge {
       VStack(spacing: 2) {
         HStack {
@@ -94,9 +114,9 @@ struct WaterfallRowView: ExpoSwiftUI.View {
         track.padding(.horizontal, 20)
       }
     } else {
-      HStack(spacing: 12) {
-        name.frame(width: 122, alignment: .leading)
-        track
+      HStack(spacing: 8) {
+        name.frame(maxWidth: .infinity, alignment: .leading)
+        track.frame(maxWidth: .infinity)
         value.frame(width: 54, alignment: .trailing)
       }
       .frame(maxWidth: .infinity)

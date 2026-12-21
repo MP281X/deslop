@@ -125,6 +125,7 @@ export function metricDetail(
 		onSome: detail => ({
 			content: () =>
 				list<never>(system, {
+					grouped: true,
 					key: `metric:${metric.app}:${metric.name}`,
 					rows: [
 						detail.count === 0

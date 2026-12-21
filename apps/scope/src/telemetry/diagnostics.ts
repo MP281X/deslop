@@ -247,7 +247,6 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 			after: Schema.OptionFromNullOr(LogCursor),
 			ids: TraceIds,
 			limit: Schema.Int,
-			orphans: Schema.Boolean,
 			span: Schema.OptionFromNullOr(SpanLocator)
 		}),
 		Result: DiagnosticLog,
@@ -265,7 +264,6 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 						onNone: () => sql``,
 						onSome: after => sql`AND (logs.time, logs.id) > (${after.time}, ${after.id})`
 					})}
-					${query.orphans ? sql`AND NOT EXISTS (SELECT 1 FROM spans WHERE spans.trace = logs.trace AND spans.span = logs.span)` : sql``}
 					ORDER BY logs.time, logs.id LIMIT ${Number.increment(query.limit)}
 				`
 		}
@@ -319,10 +317,9 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 		ids: readonly TraceId[],
 		span: Option.Option<SpanLocator>,
 		after: Option.Option<LogCursor>,
-		limit: number,
-		options: {readonly orphans: boolean}
+		limit: number
 	) {
-		const logs = yield* readLogRows({after, ids, limit, orphans: options.orphans, span})
+		const logs = yield* readLogRows({after, ids, limit, span})
 		const page = Array.take(logs, limit)
 		return LogPage.make({
 			logs: page,
@@ -392,7 +389,7 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 								)
 						})
 						if (Option.isSome(query.span) && Option.isNone(attributes)) return DiagnosticRead.cases.Missing.make({})
-						const page = yield* logsOf(ids, query.span, query.after, 20, {orphans: Option.isNone(query.span)})
+						const page = yield* logsOf(ids, query.span, query.after, 20)
 						return DiagnosticRead.cases.Present.make({...Struct.pick(page, ['logs', 'next']), attributes})
 					})
 				),

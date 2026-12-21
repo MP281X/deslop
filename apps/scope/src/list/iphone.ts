@@ -1,35 +1,24 @@
-import type {Record} from 'effect'
 import {Array, Option, Predicate, String, Struct} from 'effect'
 
 import {inZone} from '@deslop/components/format'
+import {text} from '@deslop/components/native/grouped'
 import {MirrorChart} from '@deslop/components/native/mirror'
-import {Modifier} from '@deslop/components/native/modifiers'
-import {
-	disclosure,
-	fact,
-	linkRow,
-	list,
-	opensMark,
-	row,
-	section,
-	shownRow,
-	stateMark,
-	verdictRow
-} from '@deslop/components/native/pane'
+import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
+import {disclosure, fact, linkRow, list, opensMark, row, section, shownRow} from '@deslop/components/native/pane'
 import {listMessage, loadingSection} from '@deslop/components/native/states'
-import {system} from '@deslop/components/native/swift-ui'
+import {system, packageView} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {PaneRead, shownItem} from '@deslop/components/panes'
 import {sectionOf} from '@deslop/components/sections'
 import {iphonePalettes} from '@deslop/components/tokens'
-import type {Scheme, State, Tone} from '@deslop/components/tokens'
+import type {Scheme, Tone} from '@deslop/components/tokens'
 
 import type {ScopeScreen} from '#app'
 
 import {SLOTS} from '#activity/contract.ts'
 import {appTile} from '#activity/iphone.ts'
-import {SECTIONS, durationPoints} from '#activity/shared.ts'
+import {SECTIONS, STATE_INFO, durationPoints} from '#activity/shared.ts'
 import {foundOf} from '#directory/screen.ts'
 import type {AppRow, RouteRow} from '#directory/screen.ts'
 import {metricRows, failingName} from '#metrics/screen.ts'
@@ -39,49 +28,48 @@ import type {BrowserParts} from '#search/screen.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
 import {TRACE_WORDS} from '#traces/screen.ts'
 
-// Each level's state, which its square mark takes: errors and warnings in their ink, the rest an outline.
-const LEVEL_STATES = {
-	debug: 'inactive',
-	error: 'error',
-	info: 'inactive',
-	trace: 'inactive',
-	warn: 'warning'
-} as const satisfies Record<LogLevel, State>
-
 // The ink a state word takes: only a state that needs a look has one.
 function inkOf(scheme: Scheme, tone: Tone) {
 	return tone === 'healthy' || tone === 'inactive' ? undefined : iphonePalettes[scheme][tone]
 }
 
-// One log entry's row, the same in the search and under a run: its level's square, the whole message, red when it is an error, and the second it was written.
+type LogLineEncoded = {color?: string; level: string; message: string; time: string}
+const lineView = packageView<LogLineEncoded>('LogLineView', {}, 'ScopeWaterfall')
+
 export function logRow(
 	scheme: Scheme,
 	log: {readonly id: string; readonly level: LogLevel; readonly message: string; readonly time: string}
 ) {
-	return {
-		color: log.level === 'error' ? iphonePalettes[scheme].error : undefined,
-		id: log.id,
-		mark: stateMark<never>(system, scheme, LEVEL_STATES[log.level], String.capitalize(log.level)),
-		name: log.message,
-		value: log.time,
-		wrap: true
-	}
+	const palette = iphonePalettes[scheme]
+	const warning = log.level === 'warn' ? palette.warning : undefined
+	return lineView<never>()
+		.key(log.id)
+		.prop('message', String.replace(log.message, /[\r\n]+/gu, ' '))
+		.prop('time', log.time)
+		.prop('level', log.level)
+		.prop('color', log.level === 'error' ? palette.error : warning)
 }
 
-// A route as every list draws it, the same row as the web's: its app's tile, its name, its state word in the state's ink and why after it, and its p95; a tap opens its telling run.
+// Give the diagnosis the full column width. Counts and durations share one line.
 export function routeRow(theme: Theme, item: RouteRow, options: {readonly id?: string} = {}) {
 	const ink = inkOf(theme.scheme, item.tone)
 	return row<never>(system, theme, {
+		figures: item.failing
+			? text(`${item.appTitle} · ${item.failedCount} · p95 ${item.figure}`, [
+					Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+					Modifier.cases.monospacedDigit.make({}),
+					SECONDARY
+				])
+			: undefined,
 		id: options.id ?? item.id,
 		label: item.label,
-		mark: appTile(system, theme.scheme, item.app),
 		name: item.name,
 		nameMiddle: true,
 		selects: item.id,
-		subtitle: Option.getOrElse(item.word, () => item.facts),
-		subtitleColor: Option.isSome(item.word) ? ink : undefined,
-		subtitleDetail: Option.isSome(item.word) ? ` · ${item.facts}` : undefined,
-		value: item.figure
+		subtitle: item.failing ? Option.getOrElse(item.cause, () => STATE_INFO[item.state].label) : item.line,
+		subtitleColor: ink,
+		value: item.failing ? undefined : `p95 ${item.figure}`,
+		wrap: item.failing
 	})
 }
 
@@ -129,7 +117,7 @@ function appRows(screen: ScopeScreen, theme: Theme, app: AppRow, shown: Option.O
 					]),
 			id: app.id,
 			label: app.label,
-			mark: appTile(system, theme.scheme, app.app),
+
 			name: app.name,
 			subtitle: Option.getOrElse(app.word, () => app.facts),
 			subtitleColor: Option.isSome(app.word) ? ink : undefined,
@@ -170,7 +158,7 @@ function appRows(screen: ScopeScreen, theme: Theme, app: AppRow, shown: Option.O
 	]
 }
 
-// The Overview: the verdict, always in its place, opening what needs a look under it; then the slowest routes; then every app, each opening its routes in place. A search shows only the routes and apps it finds.
+// The same pinned routes on both sides of a fold.
 function overviewRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts, shown: Option.Option<string>) {
 	const symbol = sectionOf(SECTIONS, 'overview').symbol
 	const query = String.trim(filter.value)
@@ -200,14 +188,37 @@ function overviewRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts, s
 	}
 	if (PaneRead.is('Loading')(screen.overviewRead)) return [loadingSection<never>(system, 'overview', 8)]
 	return [
-		section<never>(system, 'verdict', '', [
-			verdictRow<never>(system, theme, {
-				expanded: screen.lookOpen,
-				toggle: el => screen.toggleLook(el, 'buttonPress'),
-				verdict: screen.verdict
-			}),
-			...(screen.lookOpen ? Array.map(screen.look, item => listedRoute(screen, theme, item, shown)) : [])
-		]),
+		...Option.toArray(
+			Option.map(screen.heat, heat =>
+				section<never>(system, 'heat', heat.label, [
+					MirrorChart<never>({
+						down: [],
+						history: true,
+						readouts: [],
+						slots: SLOTS,
+						span: screen.range,
+						ticks: [],
+						up: durationPoints(heat, {
+							progress: iphonePalettes[theme.scheme].ink2,
+							warning: iphonePalettes[theme.scheme].error
+						})
+					})
+						.key('strip')
+						.prop('modifiers', [
+							Modifier.cases.frame.make({height: Option.some(36)}),
+							Modifier.cases.accessibilityLabel.make({label: heat.label})
+						])
+				])
+			)
+		),
+		Array.isReadonlyArrayNonEmpty(screen.look) &&
+			section<never>(
+				system,
+				'attention',
+				'Routes',
+				Array.map(screen.look, item => listedRoute(screen, theme, item, shown)),
+				{count: screen.look.length}
+			),
 		Array.isReadonlyArrayNonEmpty(screen.slowest) &&
 			section<never>(
 				system,
@@ -244,17 +255,24 @@ function logRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 			'logs',
 			'',
 			Array.map(filter.rows, log => {
-				const options = logRow(theme.scheme, {
+				const line = logRow(theme.scheme, {
 					id: `log:${log.id}`,
 					level: log.level,
 					message: log.message,
 					time: inZone(log.time, 'second')
 				})
 				return Option.match(log.trace, {
-					onNone: () => fact<never>(system, theme, options),
+					onNone: () => line,
 					onSome: trace =>
-						linkRow<never>(system, theme, {...options, opens: 'inside'}, el =>
-							screen.logTarget(el, 'buttonPress', trace, log.span)
+						screen.logTarget(
+							system
+								.Button<never>()
+								.key(`log:${log.id}`)
+								.prop('modifiers', [Modifier.cases.buttonStyle.make({style: 'plain'})])
+								.children(line),
+							'buttonPress',
+							trace,
+							log.span
 						)
 				})
 			})
@@ -316,5 +334,10 @@ export function sectionList(
 		metrics: () => metricList(screen, theme, filter),
 		overview: () => overviewRows(screen, theme, filter, selected)
 	}[screen.section]()
-	return list<never>(system, {key: screen.section, rows, selection: {id: selected, select: screen.chosen}})
+	return list<never>(system, {
+		grouped: true,
+		key: screen.section,
+		rows,
+		selection: {id: selected, select: screen.chosen}
+	})
 }

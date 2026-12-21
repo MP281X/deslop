@@ -233,7 +233,7 @@ export function traceHeading(trace: TraceTree) {
 				...(failed ? [SPAN_STATES[state].label] : []),
 				...(Predicate.isUndefined(root) ? [] : [appTitle(appName(root.service))]),
 				durationOf(trace.durationMs),
-				// A run that passed says where its time went; one that failed opens where it broke.
+				// A run that passed says where its time went; failed runs mark where they broke.
 				...(failed
 					? []
 					: [
@@ -247,11 +247,6 @@ export function traceHeading(trace: TraceTree) {
 		),
 		title: root?.name ?? 'Trace'
 	}
-}
-
-// The span a run opens on: where it broke, else where it spent its time.
-export function focusOf(trace: TraceTree) {
-	return Option.orElse(trace.failure, () => Option.map(slowestSpan(trace.spans), SpanLocator.of))
 }
 
 // Paint the timeline while the independently keyed diagnostics catch up.
@@ -274,8 +269,6 @@ export function detailOf(options: {
 	if (Predicate.isUndefined(result) || !TraceRead.isAnyOf(['Present'])(result)) return {state: 'loading' as const}
 	return {
 		chart: timelineOf(result.trace.spans, result.trace.durationMs, inZone(result.trace.start, 'minute')),
-		// Where the trace broke, else where it spent its time, which opens already expanded.
-		focus: focusOf(result.trace),
 		heading: traceHeading(result.trace),
 		logs: logRows(options.diagnostics.trace),
 		page: result.page,
@@ -307,7 +300,6 @@ export function landedPage(id: TraceId, span: Option.Option<SpanLocator>, read: 
 export function landedTrace(trace: TraceTree, logs: DiagnosticRead) {
 	return {
 		chart: timelineOf(trace.spans, trace.durationMs, inZone(trace.start, 'minute')),
-		focus: focusOf(trace),
 		heading: traceHeading(trace),
 		logs: logRows(Option.some(landedPage(trace.id, Option.none(), logs))),
 		page: 0,
@@ -335,8 +327,6 @@ export function detailReadOf(
 export type DisclosureMessage = typeof DisclosureMessage.Type
 export const DisclosureMessage = UiSchema.TaggedEnum({
 	Diagnostic: DiagnosticUpdate.fields,
-	// Where the trace broke or spent its time, once its read names it: opened unless the reader already chose.
-	Focus: {locator: SpanLocator},
 	More: {key: Schema.String},
 	Reset: {},
 	Toggle: {locator: SpanLocator}
@@ -345,29 +335,20 @@ export const DisclosureMessage = UiSchema.TaggedEnum({
 export type OpenSpans = typeof OpenSpans.Type
 export const OpenSpans = Schema.Record(
 	Schema.String,
-	// `itself` for the span a trace opens on by itself, which the trace waits for; `reader` for one the reader opened.
-	Schema.Struct({diagnostics: DiagnosticStates, locator: SpanLocator, opened: Schema.Literals(['itself', 'reader'])})
+	Schema.Struct({diagnostics: DiagnosticStates, locator: SpanLocator})
 )
 
-export function toggleSpan(spans: OpenSpans, locator: SpanLocator, opened: OpenSpans[string]['opened'] = 'reader') {
+export function toggleSpan(spans: OpenSpans, locator: SpanLocator) {
 	const key = SpanLocator.key(locator)
 	if (Record.has(spans, key)) return Record.remove(spans, key)
-	return Record.set(spans, key, {diagnostics: {span: Option.none(), trace: Option.none()}, locator, opened})
+	return Record.set(spans, key, {diagnostics: {span: Option.none(), trace: Option.none()}, locator})
 }
 
-// A pinned span opens expanded, else the span where the trace broke or spent its time.
-function initialSpans(props: {
-	readonly focus: Option.Option<SpanLocator>
-	readonly pinned: Option.Option<SpanLocator>
-}) {
-	return pipe(
-		props.pinned,
-		Option.orElse(() => props.focus),
-		Option.match({
-			onNone: () => Record.empty<string, OpenSpans[string]>(),
-			onSome: locator => toggleSpan({}, locator, 'itself')
-		})
-	)
+function initialSpans(props: {readonly pinned: Option.Option<SpanLocator>}) {
+	return Option.match(props.pinned, {
+		onNone: () => Record.empty<string, OpenSpans[string]>(),
+		onSome: locator => toggleSpan({}, locator)
+	})
 }
 
 function spanReads(id: Option.Option<TraceId>, row: OpenSpans[string]) {
@@ -394,22 +375,13 @@ export const TraceDisclosures = Component.define({
 	message: DisclosureMessage,
 	model: OpenSpans,
 	name: 'ScopeSpanDetails',
-	// `focus` is where the trace broke or spent its time, which opens expanded when nothing is pinned; none keeps every span closed.
-	props: Schema.Struct({
-		focus: Schema.Option(SpanLocator),
-		id: Schema.Option(TraceId),
-		pinned: Schema.Option(SpanLocator)
-	}),
+	props: Schema.Struct({id: Schema.Option(TraceId), pinned: Schema.Option(SpanLocator)}),
 	restore: false
 }).make({
 	init: $ => initialSpans($.props),
 	onPropsChange: (props, previous) => {
 		if (!Equal.equals(props.id, previous.id) || !Equal.equals(props.pinned, previous.pinned)) {
 			return DisclosureMessage.Reset()
-		}
-		// The trace's read lands after its id: its focus opens then, and a later read naming the same one leaves the reader's choice alone.
-		if (Option.isNone(props.pinned) && !Equal.equals(props.focus, previous.focus)) {
-			return Option.getOrUndefined(Option.map(props.focus, locator => DisclosureMessage.Focus({locator})))
 		}
 		return undefined
 	},
@@ -428,14 +400,7 @@ export const TraceDisclosures = Component.define({
 				Option.flatMap(row => spanReads(p.props.id, row).span),
 				Option.getOrUndefined
 			),
-		toggle: p.part((el, event: string, locator: SpanLocator) => el.on(event, DisclosureMessage.Toggle({locator}))),
-		// The span the trace opened on by itself has not read its first page yet: the trace waits, so what it holds never pushes the rest down as it lands.
-		waiting: Array.some(
-			Record.values(model),
-			row =>
-				row.opened === 'itself' &&
-				Option.exists(spanReads(p.props.id, row).span, page => AsyncResult.isInitial(page.result))
-		)
+		toggle: p.part((el, event: string, locator: SpanLocator) => el.on(event, DisclosureMessage.Toggle({locator})))
 	}),
 	subscriptions: $ =>
 		Array.flatMap(Record.values($.model), row =>
@@ -450,10 +415,7 @@ export const TraceDisclosures = Component.define({
 						recordDiagnostic(row.diagnostics, spanReads($.props.id, row), message)
 					)
 			}),
-		Focus: ($, message) =>
-			Record.has($.model, SpanLocator.key(message.locator))
-				? $.model
-				: $.set(toggleSpan($.model, message.locator, 'itself')),
+
 		More: ($, message) =>
 			updateSpan($.model, message.key, row => changePage(row.diagnostics, spanReads($.props.id, row), {scope: 'span'})),
 		Reset: $ => $.set(initialSpans($.props)),

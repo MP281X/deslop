@@ -144,6 +144,7 @@ export function Cell<M>(
 		readonly code?: boolean | undefined
 		readonly depth?: number | undefined
 		readonly name?: boolean | undefined
+		readonly scroll?: boolean | undefined
 	} = {}
 ) {
 	return h.span
@@ -156,7 +157,8 @@ export function Cell<M>(
 			// A narrow column names the value it moved under the row's name, as `Gate 7`.
 			'data-label': column.optional === true ? column.label : undefined,
 			'data-name': options.name === true ? '' : undefined,
-			'data-optional': column.optional === true ? '' : undefined
+			'data-optional': column.optional === true ? '' : undefined,
+			'data-pan': options.scroll === true ? '' : undefined
 		})
 }
 

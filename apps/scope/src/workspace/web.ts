@@ -6,7 +6,7 @@ import {Range} from '@deslop/components/range'
 import {NO_LINE, sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
-import {PickMenu, RangeMenu} from '@deslop/components/web/controls'
+import {PickMenu, SegmentButton, Segmented} from '@deslop/components/web/controls'
 import type {WebHost, WebVocabulary} from '@deslop/components/web/page'
 import {Screen, Shell, navSections} from '@deslop/components/web/shell'
 import type {PaneOptions} from '@deslop/components/web/shell'
@@ -16,7 +16,6 @@ import {scopeApp, type ScopeScreen} from '#app'
 import {ScopeRoute, sectionSearch} from '#reads'
 
 import {SECTIONS} from '#activity/shared.ts'
-import {appMark} from '#activity/web.ts'
 import {detail, detailOpen, parent} from '#detail/web.ts'
 import {logRows, metricList, overviewRows} from '#list/web.ts'
 import {SourceBrowser} from '#search/screen.ts'
@@ -25,49 +24,38 @@ import {reloadSearch, SaveSearch, searchInput} from '#search/web.ts'
 
 const ui = webComponents<never>()
 
-// The section shown: its symbol, or the app it narrows to, its title, and how current it is with what it holds.
+// Each section offers the same time range next to its app filter.
 function list(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
-	const lead = Option.match(screen.section === 'overview' ? Option.none() : screen.openApp, {
-		onNone: () => Mark(h, {symbol: sectionOf(SECTIONS, screen.section).symbol}),
-		onSome: app => appMark(h, app)
-	})
-	// The range menu stands in the same place on every section's header.
-	const range = RangeMenu(h, {choose: screen.pickRange, ranges: Range.literals, selected: screen.range})
-	// Logs and Metrics narrow to one app from the pick menu before the range.
-	const controls = Predicate.isUndefined(screen.pick) ? range : [PickMenu(h, screen.pick), range]
-	if (screen.section === 'logs') {
+	const range = Segmented(h, 'Time range').children(
+		Array.map(Range.literals, id =>
+			screen.pickRange(
+				SegmentButton(h, {current: id === screen.range, label: id})
+					.key(id)
+					.attr('data-wide', id === '30d' && screen.range !== id ? '' : undefined),
+				'click',
+				() => Option.some(id)
+			)
+		)
+	)
+	if (Predicate.isNotUndefined(screen.pick)) {
 		return {
-			content: () => logRows(h, screen, filter),
-			controls,
-			lead,
-			// The search draws its own state in the rows, which stay while it reads.
+			content: () => (screen.section === 'logs' ? logRows(h, screen, filter) : metricList(h, screen, filter)),
+			controls: range,
+			filters: PickMenu(h, screen.pick),
 			read: READY,
-			subtitle: screen.sectionLine,
-			title: listTitle(screen.title, filter.value)
-		} satisfies PaneOptions<never>
-	}
-	if (screen.section === 'metrics') {
-		return {
-			content: () => metricList(h, screen, filter),
-			controls,
-			lead,
-			read: READY,
-			subtitle: screen.sectionLine,
-			title: listTitle(screen.title, filter.value)
+			title: ''
 		} satisfies PaneOptions<never>
 	}
 	return {
 		content: () => overviewRows(h, screen, filter),
-		// While the page's first Overview loads, whether a route opens beside it is not known yet, so the header's controls wait for it rather than jump left as the list narrows; a reload over another range keeps them in place.
-		controls: screen.overviewAnswered ? controls : undefined,
-		lead,
+		controls: range,
+		lead: Mark(h, {symbol: sectionOf(SECTIONS, screen.section).symbol}),
 		read: screen.overviewRead,
-		subtitle: screen.headLine,
 		title: listTitle(screen.title, filter.value)
 	} satisfies PaneOptions<never>
 }
 
-// Scope on the web: its sections in the sidebar, the section's rows in the list, and a route's runs, a run or a metric in the detail; beside an Overview with something to look at, the first one before a tap.
+// Scope on the web: its sections in the bar, the section's rows in the list, and a route's runs, a run or a metric in the detail; beside an Overview with something to look at, the first one before a tap.
 export function ScopeWebApp(elements: WebVocabulary) {
 	const previous = reloadSearch()
 	return scopeApp(elements, (h, screen) =>
@@ -100,6 +88,7 @@ export function ScopeWebApp(elements: WebVocabulary) {
 										Option.match(screen.route.search.trace, {onNone: () => id, onSome: trace => `${id}:${trace}`})
 									),
 									list: list(h, screen, filter),
+									listKey: screen.section,
 									name: 'Scope',
 									notice: screen.notice ?? screen.disclosures.notice ?? filter.notice,
 									retry: screen.retry,
@@ -111,10 +100,7 @@ export function ScopeWebApp(elements: WebVocabulary) {
 										// The Overview's figure is how many routes need a look.
 										line: id =>
 											id === 'overview' && Array.isReadonlyArrayNonEmpty(screen.look)
-												? {
-														figure: Option.some(countFormat.format(screen.look.length)),
-														summary: Option.some(screen.verdict.title)
-													}
+												? {figure: Option.some(countFormat.format(screen.look.length)), summary: Option.none()}
 												: NO_LINE,
 										press: id => (el, event) => screen.showSection(el, event, id)
 									})
