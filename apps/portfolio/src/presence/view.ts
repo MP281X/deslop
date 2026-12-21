@@ -3,7 +3,7 @@ import {Array, DateTime, Option, pipe} from 'effect'
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Component} from 'effect/ui'
 
-import type {WebVocabulary} from '@deslop/components/web/page'
+import type {WebHost, WebVocabulary} from '@deslop/components/web/page'
 import {
 	CursorTrails,
 	OwnCursor,
@@ -25,6 +25,14 @@ const LEGAL = {
 	name: ProfileScreen.name,
 	rest: `VAT ${ProfileScreen.profile.vat}`,
 	year: DateTime.getPartUtc(DateTime.nowUnsafe(), 'year')
+}
+
+// Keep the roster and its open menu independent of the animation clock.
+function Footer<M>(h: WebHost<M>, color: PresenceModel['color'], roster: PresenceModel['roster']) {
+	return ProfileFooter(h, {
+		legal: LEGAL,
+		looking: AsyncResult.isSuccess(roster) ? Option.some({color, people: roster.value}) : Option.none()
+	})
 }
 
 export function ProfilePage(elements: WebVocabulary, host: PresenceHost) {
@@ -62,11 +70,7 @@ export function ProfilePage(elements: WebVocabulary, host: PresenceHost) {
 						])
 					),
 					h.lazy(ReadingSections),
-					// The legal line, then who is looking once the room answers; until then, or without the room, the visitor sees no status at all.
-					ProfileFooter(h, {
-						legal: LEGAL,
-						looking: Option.map(AsyncResult.value(model.roster), people => ({color: model.color, people}))
-					})
+					h.lazy(Footer, model.color, model.roster)
 				)
 		}),
 		Component.provide(AtomRegistry.layer)

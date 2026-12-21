@@ -70,7 +70,7 @@ const pointerEnds = Stream.mergeAll(
 	[
 		Stream.fromEventListener(document, 'touchend'),
 		Stream.fromEventListener(document, 'touchcancel'),
-		Stream.fromEventListener(document, 'pointerleave'),
+		Stream.fromEventListener(document.documentElement, 'pointerleave'),
 		Stream.fromEventListener(window, 'blur'),
 		Stream.fromEventListener(window, 'resize')
 	],

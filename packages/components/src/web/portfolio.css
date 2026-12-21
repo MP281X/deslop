@@ -79,6 +79,8 @@ body,
 		background-image:
 			linear-gradient(to right, var(--rule) 1px, transparent 1px),
 			linear-gradient(to bottom, var(--rule) 1px, transparent 1px);
+		/* The shell starts inside the safe area. Rule the grid from the same viewport origin as the trails. */
+		background-position: calc(0px - env(safe-area-inset-left)) calc(0px - env(safe-area-inset-top));
 		background-size: 26px 26px;
 	}
 }
@@ -439,6 +441,13 @@ body,
 	.portfolio-cursor:not(.own) {
 		transition: transform 90ms linear;
 	}
+	/* When the column leaves no room for a name, distinguish the bot without putting text over text. */
+	.portfolio-cursor.bot:not(:has(.portfolio-name)) {
+		opacity: 0.75;
+		& .ui-icon {
+			mask-image: url('@phosphor-icons/core/regular/robot.svg');
+		}
+	}
 	.portfolio-cursor.own {
 		display: none;
 		z-index: 60;
@@ -472,6 +481,11 @@ body,
 		@media (width < 51rem) {
 			z-index: 15;
 			opacity: 0.5;
+			/* Tint the paper without washing out the ink. */
+			mix-blend-mode: multiply;
+			@media (prefers-color-scheme: dark) {
+				mix-blend-mode: screen;
+			}
 		}
 		& rect {
 			animation: portfolio-fade 1s linear forwards;

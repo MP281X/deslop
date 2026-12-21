@@ -83,7 +83,10 @@ const ownColorAtom = Atom.make<Color>(
 )
 
 // Changes only with this tab's pointer: a tab joining for a guest already present must not move the shared cursor.
-const ownCursorAtom = Atom.make(Option.none<MoveVisitor>())
+const ownCursorAtom = Atom.keepAlive(Atom.make(Option.none<MoveVisitor>()))
+
+// Lifting a finger ends this trail, but a reconnect still joins at the last position sent to the room.
+const contactAtom = Atom.keepAlive(Atom.make(Option.none<MoveVisitor>()))
 
 // The visit's latest own report, which the page reads every few seconds.
 const ownVisitAtom = Atom.make(Option.none<VisitReport>())
@@ -259,15 +262,16 @@ export function presenceSubscriptions(host: PresenceHost) {
 									host.motion,
 									Stream.tick('50 millis').pipe(
 										Stream.mapEffect(() => DateTime.now),
-										Stream.map(now =>
-											frame(
-												AsyncResult.value(registry.get(sceneAtom)),
-												registry.get(ownCursorAtom),
+										Stream.map(now => {
+											const room = registry.get(sceneAtom)
+											return frame(
+												AsyncResult.isSuccess(room) ? Option.some(room.value) : Option.none(),
+												registry.get(contactAtom),
 												registry.get(ownColorAtom),
 												DateTime.toEpochMillis(now),
 												Viewport.make(host.viewport())
 											)
-										)
+										})
 									)
 								),
 								scene => PresenceMessage.SceneChanged({scene})
@@ -289,7 +293,12 @@ export function presenceSubscriptions(host: PresenceHost) {
 				Effect.map(AtomRegistry.AtomRegistry, registry =>
 					host.pointer.pipe(
 						Stream.map(Option.map(point => MoveVisitor.make(point))),
-						Stream.tap(move => Effect.sync(() => registry.set(ownCursorAtom, move))),
+						Stream.tap(move =>
+							Effect.sync(() => {
+								registry.set(contactAtom, move)
+								if (Option.isSome(move)) registry.set(ownCursorAtom, move)
+							})
+						),
 						Stream.drain
 					)
 				)
