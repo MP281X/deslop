@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, HashMap, HashSet, Number, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, HashMap, HashSet, Number, Option, Order, Schema, String, Struct, pipe} from 'effect'
 
 import {STATUS, clockIn, inZone, spanOf} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
@@ -15,7 +15,7 @@ import {
 	cityOf,
 	daysBetween,
 	departureOf,
-	isBooked,
+	ridersOf,
 	lastKnownGate,
 	mapsLink,
 	moved,
@@ -176,15 +176,20 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 	const seat = pipe(places.seats, Array.join(', '), Option.liftPredicate(String.isNonEmpty))
 
 	// Who travels, each with their own seat, by first name while that tells them apart.
-	const riders = Array.filter(flight.travellers, isBooked)
+	const riders = ridersOf(flight)
 	const firstNames = Array.map(Array.getSomes(Array.map(riders, Struct.get('name'))), firstName)
-	const seats = Array.map(riders, traveller => ({
-		name: Option.map(traveller.name, name =>
-			Array.countBy(firstNames, found => found === firstName(name)) > 1 ? name : firstName(name)
-		),
-		seat: placeOf(traveller, flight.mode).seat,
-		traveller
-	}))
+	// By seat, as they sit side by side, whatever order the booking names them in.
+	const seats = pipe(
+		riders,
+		Array.map(traveller => ({
+			name: Option.map(traveller.name, name =>
+				Array.countBy(firstNames, found => found === firstName(name)) > 1 ? name : firstName(name)
+			),
+			seat: placeOf(traveller, flight.mode).seat,
+			traveller
+		})),
+		Array.sortWith(Struct.get('seat'), Option.makeOrder(Order.String))
+	)
 
 	// The change to the next leg. A next leg that will not run breaks the journey as surely as a missed one, so it always speaks; after a leg that will not run itself there is no change to make.
 	const onward = pipe(

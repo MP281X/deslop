@@ -92,7 +92,10 @@ final class SharedBooking {
     guard reading, !undone else { return }
     let refused = answers.filter { !$0.accepted }
     if let first = refused.first {
-      let cause = first.message.isEmpty ? "Trips could not be reached." : first.message
+      let cause =
+        if first.status == 0 { "Trips could not be reached." } else if first.message.isEmpty {
+          "Trips could not read this ticket."
+        } else { first.message }
       phase = .failed(
         answers.count == 1 ? cause : "\(refused.count) of \(answers.count) tickets: \(cause)",
         // Only an answer that never came, or an outage, is worth asking again; the same ticket is refused the same way.
@@ -218,12 +221,8 @@ private struct QueuedTickets: @unchecked Sendable {
   }
 
   func undo() async throws -> String? {
-    struct Undone: Decodable {
-      let kept: Int
-      let removed: Int
-    }
+    struct Undone: Decodable { let kept: Int }
     var kept = 0
-    var removed = 0
     var stuck = 0
     // Every ticket is taken back before any failure is told, so one that fails never leaves the others uploading.
     for (body, task) in sent {
@@ -239,9 +238,7 @@ private struct QueuedTickets: @unchecked Sendable {
         guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
           throw URLError(.badServerResponse)
         }
-        let undone = try JSONDecoder().decode(Undone.self, from: data)
-        kept += undone.kept
-        removed += undone.removed
+        kept += try JSONDecoder().decode(Undone.self, from: data).kept
       } catch {
         // A ticket that never left the phone has nothing on the server to take back.
         if left { stuck += 1 }
@@ -255,8 +252,7 @@ private struct QueuedTickets: @unchecked Sendable {
     }
     // Trips keeps no earlier copy of a trip a share changed, so those keep the change.
     guard kept > 0 else { return nil }
-    let changed = kept == 1 ? "1 trip it changed keeps the change" : "\(kept) trips it changed keep the change"
-    return removed == 0 ? changed : "\(changed) · \(removed == 1 ? "1 trip" : "\(removed) trips") removed"
+    return kept == 1 ? "1 trip keeps its change" : "\(kept) trips keep their changes"
   }
 }
 

@@ -22,7 +22,7 @@ import type {Flight, FlightList, FlightTracking, Mode, Place, Traveller} from '.
 export const PLACE_WORDS = {
 	coach: (coach: string) => `Coach ${coach}`,
 	day: (day: {readonly destination: string; readonly title: string}) => `${day.title} · ${day.destination}`,
-	maps: (name: string) => `Open ${name} in Apple Maps`
+	maps: (name: string) => `Map of ${name}`
 } as const
 
 export const HOUR = Duration.hours(1)
@@ -52,6 +52,15 @@ export function placeOf(traveller: Traveller, mode: Mode) {
 	return {coach: Option.some(pipe(parts, Array.dropRight(1), Array.join(' '))), seat: Array.last(parts)}
 }
 
+// Everyone booked on a flight, by seat as they sit side by side, whatever order the booking names them in.
+export function ridersOf(flight: Flight) {
+	return pipe(
+		flight.travellers,
+		Array.filter(isBooked),
+		Array.sortWith(rider => placeOf(rider, flight.mode).seat, Option.makeOrder(Order.String))
+	)
+}
+
 // A traveller's place in one value: "7 9A" for a coach and seat, "Coach 7" for a coach alone, else the seat.
 export function placeLabel(traveller: Traveller, mode: Mode) {
 	const place = placeOf(traveller, mode)
@@ -67,8 +76,7 @@ export function placeLabel(traveller: Traveller, mode: Mode) {
 // What the travellers still booked share, such as their seats, each told once: "14C, 14D".
 export function travellersLine(flight: Flight, field: (traveller: Traveller) => Option.Option<string>) {
 	return pipe(
-		flight.travellers,
-		Array.filter(isBooked),
+		ridersOf(flight),
 		Array.filterMap(traveller =>
 			Option.match(field(traveller), {onNone: () => Result.failVoid, onSome: Result.succeed})
 		),

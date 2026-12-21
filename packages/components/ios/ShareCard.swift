@@ -176,8 +176,12 @@ struct ShareCard<Content: View>: View {
   }
 
   private var footer: some View {
-    let across = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 10))
-    return across {
+    // A cause is a sentence, so it takes the whole width with its two buttons below.
+    let failed = if case .failed = phase { true } else { false }
+    let layout =
+      failed || typeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 12)) : AnyLayout(HStackLayout(spacing: 10))
+    return layout {
       Label {
         Text(status)
           .font(.body.weight(.medium))
@@ -268,18 +272,18 @@ struct SharedPaper: View {
   }
 }
 
-// The line that passes down the picture and back while it is read.
+// The line that passes down the picture and back while it is read. The clock moves it rather than an animation, which would also sweep it sideways as the paper takes its picture's shape.
 private struct ScanLine: View {
   let ink: Color
+  @State private var began = Date.now
 
   var body: some View {
-    GeometryReader { bounds in
-      PhaseAnimator([0.0, 1.0]) { place in
-        ink.frame(height: 3)
+    TimelineView(.animation) { time in
+      let turn = time.date.timeIntervalSince(began) / 2.8 * 2 * .pi
+      GeometryReader { bounds in
+        ink.frame(width: bounds.size.width, height: 3)
           .shadow(color: ink.opacity(0.7), radius: 6)
-          .offset(y: place * (bounds.size.height - 3))
-      } animation: { _ in
-        .easeInOut(duration: 1.4)
+          .offset(y: (1 - cos(turn)) / 2 * (bounds.size.height - 3))
       }
     }
   }

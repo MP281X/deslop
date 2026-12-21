@@ -114,8 +114,8 @@ struct TripsHomeView: ExpoSwiftUI.View {
   @State private var chosen: String?
   @State private var code: OpenCode?
   @State private var confirming = false
-  @Environment(\.horizontalSizeClass) private var width
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var typeSize
   @Namespace private var zoom
 
   init(props: TripsHomeProps) {
@@ -238,18 +238,21 @@ struct TripsHomeView: ExpoSwiftUI.View {
           .accessibilityElement(children: .combine)
         }
         ForEach(page.shares) { share in
-          VStack(alignment: .leading, spacing: 10) {
+          HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.hierarchical)
+              .foregroundStyle(inks.style(share.retry ? "error" : "warning"))
+              .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-              Label(share.title, systemImage: "exclamationmark.triangle.fill").font(.headline)
-                .symbolRenderingMode(.hierarchical)
-              Text(share.cause).font(.subheadline).foregroundStyle(inks.style(share.retry ? "error" : "warning"))
-            }
-            HStack {
-              if share.retry {
-                Button("Send Again") { settle(share, retry: true) }.buttonStyle(.borderedProminent)
-                  .foregroundStyle(.background)
+              Text(share.title).font(.headline)
+              Text(share.cause).font(.subheadline).foregroundStyle(.secondary)
+              HStack {
+                if share.retry {
+                  Button("Send Again") { settle(share, retry: true) }.buttonStyle(.borderedProminent)
+                    .foregroundStyle(.background)
+                }
+                Button(share.retry ? "Discard" : "Dismiss") { settle(share, retry: false) }.buttonStyle(.bordered)
               }
-              Button(share.retry ? "Discard" : "Dismiss") { settle(share, retry: false) }.buttonStyle(.bordered)
+              .padding(.top, 8)
             }
           }
           .padding(.vertical, 4)
@@ -324,7 +327,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
       }
     }
     ForEach(leg.actions.filter(\.destructive)) { action in
-      Button(action.label, systemImage: action.symbol, role: .destructive) { act(action.id) }
+      Button(action.label, systemImage: action.symbol, role: .destructive) { act(action.id) }.tint(.red)
     }
   }
 
@@ -336,12 +339,22 @@ struct TripsHomeView: ExpoSwiftUI.View {
           Button {
             open(day.id)
           } label: {
-            HStack(spacing: 12) {
-              Text(day.date).foregroundStyle(.secondary).frame(minWidth: 58, alignment: .leading)
-              Image(systemName: day.symbol).foregroundStyle(inks.accent).accessibilityHidden(true)
-              Text(day.title).lineLimit(1)
-              Spacer(minLength: 8)
-              Text(day.time).foregroundStyle(inks.style(day.alert, else: .secondary))
+            Group {
+              if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading) {
+                  Text(day.title)
+                  Text("\(day.date), \(day.time)").foregroundStyle(inks.style(day.alert, else: .secondary))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+              } else {
+                HStack(spacing: 12) {
+                  Text(day.date).foregroundStyle(.secondary).frame(minWidth: 58, alignment: .leading)
+                  Image(systemName: day.symbol).foregroundStyle(inks.accent).accessibilityHidden(true)
+                  Text(day.title).lineLimit(1)
+                  Spacer(minLength: 8)
+                  Text(day.time).foregroundStyle(inks.style(day.alert, else: .secondary))
+                }
+              }
             }
             .monospacedDigit()
             .contentShape(.rect)
@@ -406,26 +419,29 @@ private struct BrightCodes: View {
 
   var body: some View {
     NavigationStack {
-      TabView(selection: $index) {
-        ForEach(Array(leg.tiles.enumerated()), id: \.offset) { place, tile in
-          if let image = tile.code.flatMap(CodePictures.picture) {
-            VStack(spacing: 16) {
+      VStack(spacing: 20) {
+        TabView(selection: $index) {
+          ForEach(Array(leg.tiles.enumerated()), id: \.offset) { place, tile in
+            if let image = tile.code.flatMap(CodePictures.picture) {
               Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
                 .accessibilityLabel("Code, \(tile.spoken)")
-              HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(tile.seat ?? "").font(.title.bold())
-                Text(tile.name ?? "").font(.title3).foregroundStyle(.black.opacity(0.6))
-              }
-              .accessibilityHidden(true)
+                .tag(place)
             }
-            .padding(24)
-            .frame(maxWidth: 520, maxHeight: .infinity)
-            .tag(place)
           }
         }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        if leg.tiles.count > 1 {
+          Picker("Traveller", selection: $index) {
+            ForEach(Array(leg.tiles.enumerated()), id: \.offset) { place, tile in Text(name(tile)).tag(place) }
+          }
+          .pickerStyle(.segmented)
+          .controlSize(.large)
+        } else if let tile = leg.tiles.first {
+          Text(name(tile)).font(.title.bold())
+        }
       }
-      .tabViewStyle(.page)
-      .indexViewStyle(.page(backgroundDisplayMode: .always))
+      .padding(24)
+      .frame(maxWidth: 520)
       .foregroundStyle(.black)
       .frame(maxWidth: .infinity)
       .background(.white)
@@ -438,6 +454,8 @@ private struct BrightCodes: View {
     .onChange(of: phase, initial: true) { _, value in brighten(value == .active) }
     .onDisappear { brighten(false) }
   }
+
+  private func name(_ tile: TripCard.Tile) -> String { [tile.seat, tile.name].compactMap(\.self).joined(separator: " ") }
 
   private func brighten(_ active: Bool) {
     guard let screen = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.screen }).first else { return }

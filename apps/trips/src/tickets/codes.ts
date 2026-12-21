@@ -1,7 +1,7 @@
 import {Array, HashSet, Number, Option, Order, Record, Schema, String, Struct, pipe} from 'effect'
 
 import type {Flight, Traveller} from '#flights/contract.ts'
-import {isBooked} from '#flights/shared.ts'
+import {ridersOf} from '#flights/shared.ts'
 
 // A code found on a ticket, with whatever text its page prints, which tells whose it is.
 export type TicketCode = typeof TicketCode.Type
@@ -73,12 +73,12 @@ function legCodes(found: readonly TicketCode[], flight: Flight, served: readonly
 	return found.length <= Number.max(1, seats) ? found : []
 }
 
-// Every traveller's own code for a leg, side by side, in the order they are booked. Only what the ticket prints beside a code says whose it is; a code nobody can be told for stands without a name. A count that matches neither the travellers nor one shared code is never guessed at: the ticket itself opens instead.
+// Every traveller's own code for a leg, side by side, in the order they sit. Only what the ticket prints beside a code says whose it is; a code nobody can be told for stands without a name. A count that matches neither the travellers nor one shared code is never guessed at: the ticket itself opens instead.
 export function boardingCodes(
 	tickets: readonly {readonly codes: readonly TicketCode[]; readonly served: readonly Flight[]}[],
 	flight: Flight
 ): readonly BoardingCode[] {
-	const booked = Array.filter(flight.travellers, isBooked)
+	const booked = ridersOf(flight)
 	const own = Array.map(tickets, ticket => legCodes(ticket.codes, flight, ticket.served, booked.length))
 	// One ticket for everyone, else a ticket each, put together.
 	const found = pipe(

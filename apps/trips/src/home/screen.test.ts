@@ -2,9 +2,10 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Option, Schema, String, Struct} from 'effect'
 
+import {sharedCard} from './card.ts'
 import {dayRow, nextDayOf, tripOf} from './screen.ts'
 
-import {Flight, FlightId, FlightTracking, Place, Traveller} from '#flights/contract.ts'
+import {Flight, FlightChanges, FlightId, FlightTracking, ImportReceipt, Place, Traveller} from '#flights/contract.ts'
 import {itinerary, lateWords} from '#itinerary/screen.ts'
 
 function at(time: string, day = 23) {
@@ -16,13 +17,13 @@ const NOW = at('07:00')
 const UDINE = Schema.decodeSync(Place)({city: 'Udine', code: 'UD', name: 'Udine', timeZone: 'UTC'})
 const MILANO = Schema.decodeSync(Place)({city: 'Milano', code: 'MI', name: 'Milano Centrale', timeZone: 'UTC'})
 
-function seated(coach: Option.Option<string>, seat: Option.Option<string>) {
+function seated(coach: Option.Option<string>, seat: Option.Option<string>, name = Option.none<string>()) {
 	return Traveller.make({
 		boardingGroup: Option.none(),
 		boardingPass: false,
 		coach,
 		confirmation: Option.none(),
-		name: Option.none(),
+		name,
 		seat,
 		status: 'confirmed',
 		ticket: Option.none()
@@ -217,4 +218,30 @@ it('lists each trip on one line with what needs a look', () => {
 			['25 Nov', 'Milano to Udine', '17:05', Option.none()]
 		]
 	)
+})
+
+it('shows a share as the trip it landed in, its train alone with each code over the seat it belongs to', () => {
+	const alex = seated(Option.some('5'), Option.some('3D'), Option.some('Alex Bianchi'))
+	const sam = seated(Option.some('5'), Option.some('3C'), Option.some('Sam Rossi'))
+	const added = train('6', {
+		arrives: at('19:19', 25),
+		departs: at('18:04', 25),
+		number: '3524',
+		travellers: [alex, sam]
+	})
+	const receipt = ImportReceipt.make({
+		cancelled: [],
+		inserted: FlightChanges.of([added.id]),
+		removed: FlightChanges.of([]),
+		unchanged: FlightChanges.of([]),
+		unmatchedCancellations: 0,
+		updated: FlightChanges.of([])
+	})
+	const page = 'RV 3524 Alex Bianchi 3D Sam Rossi 3C'
+	const card = Option.getOrThrow(sharedCard(receipt, [LATER, added], [page, page], at('08:00', 22)))
+	assert.deepStrictEqual([card.lead.value, Array.map(card.legs, Struct.get('id'))], ['In 3 days', [added.id]])
+	assert.deepStrictEqual(card.legs[0]?.tiles, [
+		{code: Option.some('1'), name: Option.some('Sam'), seat: Option.some('3C')},
+		{code: Option.some('0'), name: Option.some('Alex'), seat: Option.some('3D')}
+	])
 })

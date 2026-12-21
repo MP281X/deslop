@@ -28,14 +28,14 @@ import type {BookingSource} from './import.ts'
 
 // The AI's answers about the ticket itself, which the same ticket gets again.
 const TICKET_REFUSALS = ['ContentPolicyError', 'InvalidUserInputError']
-// A reply out of shape says what the schema missed, which tells the traveller nothing.
-const MISREAD = ['InvalidOutputError', 'StructuredOutputError']
+// A reply out of shape says what the schema missed, and a provider's own fault says so in its words, which tell the traveller nothing.
+const WORDLESS = ['InternalProviderError', 'InvalidOutputError', 'StructuredOutputError']
 
 // Only a refusal of this ticket's content repeats; an outage, a limit, a timeout or a reply out of shape is worth another try.
 export function extractionFailure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutError) {
 	const message = pipe(
 		aiFailure(cause),
-		Option.filter(() => !Predicate.isTagged(cause, 'AiError') || !Array.contains(MISREAD, cause.reason._tag)),
+		Option.filter(() => !Predicate.isTagged(cause, 'AiError') || !Array.contains(WORDLESS, cause.reason._tag)),
 		Option.getOrElse(Function.constant('Trips could not read this ticket.'))
 	)
 	if (Predicate.isTagged(cause, 'AiError') && Array.contains(TICKET_REFUSALS, cause.reason._tag)) {

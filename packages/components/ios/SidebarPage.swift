@@ -68,7 +68,6 @@ public struct SidebarPage<Content: View>: View {
           SidebarRail(items: items, selected: selected ?? "", across: pose.across, room: pose.railRoom, inks: inks, open: open)
             .padding(.bottom, pose.across ? 14 : 20)
             .offset(x: pose.railOffset)
-            .ignoresSafeArea()
         }
       }
       .ignoresSafeArea(edges: pose.across ? .bottom : .vertical)
@@ -170,8 +169,8 @@ private struct SidebarRail: View {
         }
         .onChange(of: selected) { withAnimation(reduceMotion ? nil : .snappy) { reader.scrollTo(selected) } }
     }
-    // Turned, the list starts again at the item on show.
-    .id(across)
+    // Turned or folded, the list starts again at the item on show.
+    .id("\(across) \(room)")
     .frame(width: across ? length : 48, height: across ? 48 : length)
     .clipShape(.capsule)
     .glassEffect(.regular.interactive(), in: .capsule)
@@ -280,12 +279,10 @@ private struct AccountPicture: View {
   let avatar: URL?
   let initial: String?
   @State private var picture: UIImage?
-  @Environment(\.displayScale) private var scale
-  private static let side: CGFloat = 32
 
   var body: some View {
     Group {
-      if let image = round { Image(uiImage: image) } else { Image(systemName: "person.crop.circle") }
+      if picture != nil || initial != nil { Image(uiImage: round) } else { Image(systemName: "person.crop.circle") }
     }
     .task(id: avatar) {
       guard let avatar, let (data, _) = try? await URLSession.shared.data(from: avatar) else { return }
@@ -293,18 +290,26 @@ private struct AccountPicture: View {
     }
   }
 
-  private var round: UIImage? {
-    let face = Group {
+  // Drawn at one scale on every screen: the bar keeps a picture asked for while the Duo changes screens, which has none to draw at.
+  private var round: UIImage {
+    let bounds = CGRect(x: 0, y: 0, width: 32, height: 32)
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 3
+    return UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
+      UIBezierPath(ovalIn: bounds).addClip()
       if let picture {
-        Image(uiImage: picture).resizable().scaledToFill()
+        let fill = max(bounds.width / picture.size.width, bounds.height / picture.size.height)
+        let size = CGSize(width: picture.size.width * fill, height: picture.size.height * fill)
+        picture.draw(in: CGRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2, width: size.width, height: size.height))
       } else {
-        Text(initial ?? "").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-          .frame(width: Self.side, height: Self.side).background(Color(white: 0.32))
+        UIColor(white: 0.32, alpha: 1).setFill()
+        UIRectFill(bounds)
+        let letter = NSAttributedString(
+          string: initial ?? "",
+          attributes: [.font: UIFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: UIColor.white])
+        let size = letter.size()
+        letter.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
       }
-    }
-    guard picture != nil || initial != nil else { return nil }
-    let renderer = ImageRenderer(content: face.frame(width: Self.side, height: Self.side).clipShape(.circle))
-    renderer.scale = scale
-    return renderer.uiImage?.withRenderingMode(.alwaysOriginal)
+    }.withRenderingMode(.alwaysOriginal)
   }
 }
