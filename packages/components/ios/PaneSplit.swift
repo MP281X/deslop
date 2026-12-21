@@ -242,7 +242,7 @@ extension EnvironmentValues {
   @Entry var paneGrouped = false
   // The selection tags of the rows the list selects.
   @Entry var paneSelected: Set<String> = []
-  // The open portrait drawer's visibility: a tap on a row that selects closes it over the detail the row opens.
+  // The open portrait drawer's visibility: the list choosing another row closes it over the detail the row opens.
   @Entry var paneDrawer: Binding<NavigationSplitViewVisibility>? = nil
 }
 
@@ -250,9 +250,17 @@ extension EnvironmentValues {
 struct PaneList: ViewModifier, Record {
   @Field var selected: [String] = []
   @Field var grouped = false
+  @Environment(\.paneDrawer) private var drawer
+
+  func body(content: Content) -> some View {
+    styled(content).onChange(of: selected) {
+      // The screen chose another row: the portrait drawer closes over the detail it opens. A filter or a fact chooses nothing and leaves it open.
+      drawer?.wrappedValue = .detailOnly
+    }
+  }
 
   @ViewBuilder
-  func body(content: Content) -> some View {
+  private func styled(_ content: Content) -> some View {
     if grouped {
       content.listStyle(.insetGrouped)
         .listSectionSpacing(.compact)
@@ -271,18 +279,9 @@ struct RowAnchor: ViewModifier, Record {
   @Environment(\.paneSidebar) private var sidebar
   @Environment(\.paneGrouped) private var grouped
   @Environment(\.paneSelected) private var selected
-  @Environment(\.paneDrawer) private var drawer
-
-  func body(content: Content) -> some View {
-    rows(content).simultaneousGesture(TapGesture().onEnded {
-      // Only a row that selects closes the drawer: a filter or a fact leaves it open. It closes once the row's own tap has landed: hiding the column under a touch still in flight cancels the selection it makes.
-      let drawer = drawer
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { drawer?.wrappedValue = .detailOnly }
-    }, isEnabled: selects != nil && drawer != nil)
-  }
 
   @ViewBuilder
-  private func rows(_ content: Content) -> some View {
+  func body(content: Content) -> some View {
     let chosen = selects.map(selected.contains) == true
     if grouped {
       // A group's rows keep the system's lines and cell fill; the row a detail shows takes a fill a step lighter, as a selected cell does.
