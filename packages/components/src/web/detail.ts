@@ -109,17 +109,28 @@ export type ReadoutOptions<M = never> = {
 	// A quiet line under the figure, such as the station a time is at.
 	readonly note?: string | undefined
 	readonly tone?: Tone | undefined
+	// The figure's unit, small after it, such as `GB`, so a narrow strip keeps the number large.
+	readonly unit?: string | undefined
 	readonly value: string
 	// What the figure was before it moved, struck through before it, such as a train's booked time beside its late one.
 	readonly was?: string | undefined
 }
 
 // Several figures side by side, each under its label and over its chart where it has one, such as a metric's count, sum and rate, or an app's calls, p95 and failures over the hour.
-export function Readouts<M>(h: Html.H<M>, key: string, items: readonly ReadoutOptions<M>[]) {
+export function Readouts<M>(
+	h: Html.H<M>,
+	key: string,
+	items: readonly ReadoutOptions<M>[],
+	options: {
+		// Every figure on one line at any width, such as a machine's CPU · RAM · Disk over a narrow list.
+		readonly strip?: boolean
+	} = {}
+) {
 	if (Array.isReadonlyArrayEmpty(items)) return false
 	return h.div
 		.key(key)
 		.class('ui-readouts')
+		.attr('data-strip', options.strip === true ? '' : undefined)
 		.children(
 			Array.map(items, item =>
 				h.div.key(item.label).children(
@@ -127,7 +138,9 @@ export function Readouts<M>(h: Html.H<M>, key: string, items: readonly ReadoutOp
 					h.p.class('ui-readout').children(
 						// Read aloud as `was 10:16`; a struck line alone says nothing to a screen reader.
 						Predicate.isNotUndefined(item.was) && h.s.children(h.span.class('ui-hidden').children('was '), item.was),
-						h.b.attr('data-tone', item.tone).children(item.value)
+						h.b
+							.attr('data-tone', item.tone)
+							.children(item.value, Predicate.isNotUndefined(item.unit) && h.i.children(item.unit))
 					),
 					Predicate.isNotUndefined(item.note) && h.span.class('ui-meta').attr('title', item.note).children(item.note),
 					item.chart

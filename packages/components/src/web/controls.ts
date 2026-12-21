@@ -101,7 +101,13 @@ export function Segmented<M>(h: Html.H<M>, label: string) {
 	return h.div.class('ui-segmented').attrs({'aria-label': label, role: 'group'})
 }
 
-export type SegmentOptions = {readonly count?: number | undefined; readonly current: boolean; readonly label: string}
+export type SegmentOptions = {
+	readonly count?: number | undefined
+	readonly current: boolean
+	readonly label: string
+	// Only where the pane is wide, such as a range's 30 d beside its shorter spans; a narrow pane keeps the rest on one line.
+	readonly wide?: boolean | undefined
+}
 
 function segmentContent<M>(h: Html.H<M>, options: SegmentOptions) {
 	return [
@@ -113,7 +119,7 @@ function segmentContent<M>(h: Html.H<M>, options: SegmentOptions) {
 // A segment the screen answers in place, such as a range.
 export function SegmentButton<M>(h: Html.H<M>, options: SegmentOptions) {
 	return KitButton(h, {props: {}})
-		.attr('aria-pressed', options.current ? 'true' : 'false')
+		.attrs({'aria-pressed': options.current ? 'true' : 'false', 'data-wide': options.wide === true ? '' : undefined})
 		.children(...segmentContent(h, options))
 }
 

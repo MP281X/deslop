@@ -215,8 +215,13 @@ export function subtreeRows(screen: DeployScreen, theme: Theme, proc: ReturnType
 	]
 }
 
-// On the home a row says its state word first in its line, never in a chip, and trails the figure it is ranked by.
-export type HomeRow = {readonly value: string}
+// On the home a row says its state word first in its line, never in a chip, and trails the figure it is ranked by, each in its state's ink where it needs a look.
+export type HomeRowOptions = {
+	readonly subtitle?: Option.Option<string> | undefined
+	readonly subtitleColor?: string | undefined
+	readonly value: string
+	readonly valueColor?: string | undefined
+}
 
 // A service, job or listener: a tap opens its detail, a preview opens its site. Its line describes it in words: how long it has run, or its restarts or why it stopped, then its CPU and memory. A chip appears only when it needs a look. A service with processes opens them with its own disclosure.
 export function appRow(
@@ -224,7 +229,7 @@ export function appRow(
 	theme: Theme,
 	app: App,
 	usage: Option.Option<string>,
-	homeRow: Option.Option<HomeRow> = Option.none()
+	homeRow: Option.Option<HomeRowOptions> = Option.none()
 ) {
 	// A preview among the apps says it is one in place of a state that needs no look, such as Running.
 	const preview = app.page === 'previews'
@@ -234,7 +239,9 @@ export function appRow(
 		Option.orElse(() => Option.liftPredicate({label: PREVIEW, state: 'muted' as const}, () => preview)),
 		Option.filter(() => Option.isNone(homeRow))
 	)
-	const subtitle = Option.getOrUndefined(Option.isSome(homeRow) ? stateLine(app) : appLine(app, usage))
+	const subtitle = Option.getOrUndefined(
+		Option.match(homeRow, {onNone: () => appLine(app, usage), onSome: found => found.subtitle ?? stateLine(app)})
+	)
 	const proc = Option.liftPredicate(
 		subtree(screen.processBoard, app.item, screen),
 		() => app.page === 'apps' && app.item.kind !== 'port'
@@ -265,12 +272,14 @@ export function appRow(
 		// Services sharing a long prefix differ at their end.
 		nameMiddle: true,
 		subtitle,
+		subtitleColor: Option.getOrUndefined(Option.flatMapNullishOr(homeRow, Struct.get('subtitleColor'))),
 		subtitleMono: true,
 		// The home's figure, or a job waiting for its next run says when.
 		value: Option.match(homeRow, {
 			onNone: () => (app.job && app.status.tone === 'scheduled' ? app.trailing : undefined),
 			onSome: Struct.get('value')
-		})
+		}),
+		valueColor: Option.getOrUndefined(Option.flatMapNullishOr(homeRow, Struct.get('valueColor')))
 	}
 	if (app.page === 'previews') {
 		// A preview opens its site; one without a site opens nothing.

@@ -2,11 +2,10 @@ import {Array, Option} from 'effect'
 
 import {listTitle} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
-import {Range} from '@deslop/components/range'
 import {sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
-import {RangeMenu, SearchInput} from '@deslop/components/web/controls'
+import {SearchInput} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {SEARCH_OR_JUMP, Screen, Shell, navSections} from '@deslop/components/web/shell'
@@ -14,13 +13,13 @@ import {SEARCH_OR_JUMP, Screen, Shell, navSections} from '@deslop/components/web
 import type {DeployScreen} from '#app'
 import {DeployRoute, RANGE, isDetail} from '#reads'
 
-import {SECTIONS, pageSearch} from './screen.ts'
+import {HOME, SECTIONS, pageSearch} from './screen.ts'
 
 import {detail} from '#app-detail/web.ts'
 import {exposuresList} from '#exposures/web.ts'
 import {appsTable, emptyLine} from '#home/view.ts'
 import type {AppsTableOptions} from '#home/view.ts'
-import {directoryOf, machinePage} from '#machine/web.ts'
+import {directoryOf, machinePage, rangeSwitch} from '#machine/web.ts'
 
 // An apps page, or with nothing to list its empty state in the list's place.
 export function appsPage(h: WebHost, screen: AppsTableOptions) {
@@ -37,13 +36,11 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 		const service = isDetail(screen.parent)
 			? Array.findFirst(screen.list, item => Option.contains(screen.parent.search.app, item.id))
 			: Option.none()
-		// The span the rows' usage reads; Exposures read none.
-		const listControls = screen.exposuresPage
-			? undefined
-			: RangeMenu(h, {choose: screen.pickRange, ranges: Range.literals, selected: screen.range})
+		// The span the rows' usage reads, inline; Exposures read none.
+		const listControls = screen.exposuresPage ? undefined : rangeSwitch(h, screen)
 		const page =
 			screen.page === 'machine'
-				? machinePage(h, screen, directory)
+				? machinePage(h, screen)
 				: {
 						// The Exposures page says its own empty state; another page with nothing to list says so in the list's place.
 						content: () => (screen.exposuresPage ? exposuresList(h, screen) : appsPage(h, screen)),
@@ -61,7 +58,10 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 					press: screen.selection.back,
 					symbol: Option.isSome(service) ? 'server.rack' : sectionOf(SECTIONS, screen.page).symbol
 				})),
-				beside: screen.exposuresPage && !screen.emptyExposures && PaneRead.is('Ready')(screen.inventoryRead),
+				// The home's first answer, the service in trouble or else the machine, and an exposure stand beside the list wherever it has room.
+				beside:
+					(screen.page === HOME || (screen.exposuresPage && !screen.emptyExposures)) &&
+					PaneRead.is('Ready')(screen.inventoryRead),
 				detail: detail(h, screen, directory),
 				detailKey: screen.selection.id,
 				list: page,

@@ -134,6 +134,14 @@ it('distinguishes a failed start from a process exit and retains when it failed'
 	)
 })
 
+it('reads why a unit waiting out its restart stopped, but not a running one', () => {
+	const failures = unitFailures(
+		'Id=sync.service\nActiveState=activating\nSubState=auto-restart\nResult=exit-code\nExecMainCode=1\nExecMainStatus=1\n\nId=web.service\nActiveState=activating\nSubState=start\nResult=exit-code\nExecMainCode=1\nExecMainStatus=1\n'
+	)
+	assert.strictEqual(Option.getOrThrow(Record.get(failures, UnitId.make('sync.service'))).reason, 'Exited with code 1')
+	assert.isTrue(Option.isNone(Record.get(failures, UnitId.make('web.service'))))
+})
+
 it('keeps embedded equals in failure results and skips empty required values', () => {
 	const failures = unitFailures(
 		Array.join(

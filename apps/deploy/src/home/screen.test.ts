@@ -9,14 +9,17 @@ import {inZone} from '@deslop/components/format'
 import {
 	capacityAxis,
 	capacityPoints,
+	heatOf,
+	heatOrder,
 	hourOf,
 	inventoryHistory,
 	peakSlot,
 	peakTone,
 	processPeaks,
+	restartMark,
 	subtree,
-	trackAxis,
-	toggleRoot
+	toggleRoot,
+	trackAxis
 } from './screen.ts'
 
 import {InventoryItem, ItemId, ProcessLabel, ProcessTrack, UnitId} from '#inventory/contract.ts'
@@ -187,12 +190,7 @@ it('labels the boundaries of end-stamped minutes, leaving missing slots blank an
 		Array.map([0, 3_600_000], ms => inZone(DateTime.makeUnsafe(ms), 'minute'))
 	)
 	const points = capacityPoints(
-		{
-			capacity: 100,
-			metric: 'cpu',
-			note: 'CPU',
-			points: [Option.some(0), Option.none(), Option.some(50), Option.some(75), Option.some(105)]
-		},
+		{capacity: 100, points: [Option.some(0), Option.none(), Option.some(50), Option.some(75), Option.some(105)]},
 		{error: 'red', progress: 'ink', warning: 'orange'}
 	)
 	assert.deepStrictEqual(
@@ -206,4 +204,24 @@ it('labels the boundaries of end-stamped minutes, leaving missing slots blank an
 			[4, 0.1, 'red']
 		]
 	)
+})
+
+it('ranks trouble first by restarts, then a spike, then the rest by load', () => {
+	const failed = {heat: heatOf({restarts: 0, status: {tone: 'error'}}, Option.some(0)), load: 0, restarts: 0}
+	const looping = {heat: heatOf({restarts: 5, status: {tone: 'error'}}, Option.none()), load: 0, restarts: 5}
+	const spiking = {heat: heatOf({restarts: 0, status: {tone: 'healthy'}}, Option.some(42)), load: 42, restarts: 0}
+	const busy = {heat: heatOf({restarts: 1, status: {tone: 'healthy'}}, Option.some(3)), load: 3, restarts: 1}
+	const idle = {heat: heatOf({restarts: 0, status: {tone: 'healthy'}}, Option.some(0.1)), load: 0.1, restarts: 0}
+	assert.deepStrictEqual(Array.sort([idle, busy, spiking, failed, looping], heatOrder), [
+		looping,
+		failed,
+		spiking,
+		busy,
+		idle
+	])
+	assert.strictEqual(spiking.heat, 'warning')
+	assert.strictEqual(busy.heat, 'calm')
+	// A lone restart, such as an update, is no trouble.
+	assert.strictEqual(restartMark(1), undefined)
+	assert.strictEqual(restartMark(5), '↻5')
 })

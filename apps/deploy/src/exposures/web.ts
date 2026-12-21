@@ -8,8 +8,8 @@ import {Chip, Mark} from '@deslop/components/web/status'
 import {Cell, Meta, RowTarget, Table, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
-import {opening} from '#machine/web.ts'
-import type {OpeningOptions} from '#machine/web.ts'
+import {opening} from '#home/view.ts'
+import type {OpeningOptions} from '#home/view.ts'
 import {SECTIONS} from '#workspace/screen.ts'
 import type {screenOf} from '#workspace/screen.ts'
 

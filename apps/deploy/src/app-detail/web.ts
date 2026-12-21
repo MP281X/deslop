@@ -19,7 +19,7 @@ import {LIVE, processSection, tracesSite} from './screen.ts'
 
 import {processTree} from '#home/view.ts'
 import {cover, processCover} from '#inventory/web.ts'
-import {machinePage, problemRow, toneOf, usageBlocks} from '#machine/web.ts'
+import {hostPane, problemRow, toneOf, usageBlocks} from '#machine/web.ts'
 import type {Directory} from '#machine/web.ts'
 import {SECTIONS} from '#workspace/screen.ts'
 
@@ -36,7 +36,7 @@ function unavailable(
 // The detail beside or over the list: the machine or the service chosen, else the first service.
 export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 	const app = screen.detail
-	if (screen.machineSelected) return machinePage(h, screen, directory)
+	if (screen.machineSelected) return hostPane(h, screen, directory)
 	if (Predicate.isUndefined(app)) {
 		if (Option.isNone(screen.machine)) return {content: Function.constUndefined, read: screen.inventoryRead, title: ''}
 		// No exposure to open: the page itself says so.

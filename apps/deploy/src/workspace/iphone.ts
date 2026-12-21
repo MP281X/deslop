@@ -8,28 +8,24 @@ import {sectionsOf, splitPane, type ColumnOptions} from '@deslop/components/nati
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame, type Theme} from '@deslop/components/native/theme'
-import {Range} from '@deslop/components/range'
 import {sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
+import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
-import {HOME, SECTIONS} from './screen.ts'
+import {SECTIONS} from './screen.ts'
 
 import {detail} from '#app-detail/iphone.ts'
 import {exposuresList} from '#exposures/iphone.ts'
 import {home} from '#home/iphone.ts'
-import {machinePage} from '#machine/iphone.ts'
+import {machinePage, spanViews} from '#machine/iphone.ts'
 
 // The page's own rows, folded or beside the detail, under its large title; the section menu switches page. The Apps page sorts its rows from the toolbar.
 function page(screen: DeployScreen, theme: Theme) {
 	const column = {
 		notice: screen.notice,
 		place: screen.page,
-		// The span the machine's chart and the rows' usage read; Exposures read none.
-		range: screen.exposuresPage
-			? undefined
-			: {choose: screen.pickRange, ranges: Range.literals, selected: screen.range},
 		title: screen.title,
 		toolbar: {
 			actions: Array.match(screen.sortChoices, {
@@ -39,7 +35,9 @@ function page(screen: DeployScreen, theme: Theme) {
 				]
 			}),
 			choose: screen.sortBy
-		}
+		},
+		// The span every figure and the rows' usage read, as a segmented switch under the title; Exposures read none.
+		views: screen.exposuresPage ? undefined : spanViews(screen)
 	}
 	// The Machine page is titled by the machine's hostname, as on the web.
 	if (screen.page === 'machine') {
@@ -67,15 +65,14 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 			onNone: () =>
 				h.view.style(frame(theme)).children(
 					splitPane<never>(h, system, {
+						accent: APP_TINTS.deploy[theme.scheme],
 						account: screen.accountSignOut,
 						detail: {...detail(screen, theme), place: Option.getOrElse(screen.selection.id, () => screen.page)},
 						list: page(screen, theme),
 						presentation: accountAlert<never>(system, screen.accountSignOut),
 						retry: screen.retry,
-						search: {input: screen.search, prompt: screen.searchPrompt, query: screen.query},
-						sections: sectionsOf(SECTIONS, {choose: screen.choose, selected: screen.page}),
-						// The home fills the window until one of its rows is chosen, so the machine isn't drawn twice side by side.
-						single: screen.page === HOME && Option.isNone(screen.selection.id)
+						sections: sectionsOf(SECTIONS, {choose: screen.choose, selected: screen.page})
+						// Open, the home's list stands beside its first answer: the service in trouble, else the machine.
 					})
 				),
 			onSome: Function.identity

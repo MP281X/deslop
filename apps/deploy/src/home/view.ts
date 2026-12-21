@@ -1,10 +1,14 @@
-import {Array, Function, Option, Predicate, String, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
 import {STATUS, percentOf} from '@deslop/components/format'
 import {sectionOf} from '@deslop/components/sections'
+import type {Tone} from '@deslop/components/tokens'
 import {Spark} from '@deslop/components/web/chart'
+import {Block, Readouts} from '@deslop/components/web/detail'
 import {Notice} from '@deslop/components/web/feedback'
+import type {RowLink} from '@deslop/components/web/menu'
+import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Chip} from '@deslop/components/web/status'
 import {
@@ -28,10 +32,14 @@ import {
 	LABEL,
 	PREVIEW,
 	PROCESS_HOUR,
+	alarmOf,
+	heatLine,
 	hourOf,
 	latestOf,
 	peakSlot,
 	peakTone,
+	processFigure,
+	restartMark,
 	restartsLine,
 	saysState,
 	sortLabel,
@@ -40,11 +48,11 @@ import {
 } from './screen.ts'
 import type {Metric, Series} from './screen.ts'
 
+import type {ItemId} from '#inventory/contract.ts'
 import {rowLabel} from '#inventory/screen.ts'
 import {cover, processCover} from '#inventory/web.ts'
 import {HISTORY_UNAVAILABLE} from '#machine/screen.ts'
 import type {Board} from '#machine/screen.ts'
-import {opening} from '#machine/web.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 import {SECTIONS} from '#workspace/screen.ts'
 import type {screenOf} from '#workspace/screen.ts'
@@ -56,7 +64,39 @@ const COLUMNS = {
 	status: {label: 'Status', width: 'max-content'}
 } satisfies Record<string, ColumnOptions>
 
+// The home's ranked rows: the name, then its CPU over the span beside its figure. RAM stands in the detail.
+const HEAT_COLUMNS = {
+	cpu: {end: true, label: LABEL.cpu, width: 'minmax(104px, 144px)'},
+	name: COLUMNS.name
+} satisfies Record<string, ColumnOptions>
+
+// The CPU cell a row of each table draws, kept as one value each so a row's cell is built again only when its readings change.
+const APPS_CPU = {column: COLUMNS.cpu, tone: Option.none<Tone>()}
+const HEAT_CPU = {column: HEAT_COLUMNS.cpu, tone: Option.none<Tone>()}
+const HEAT_SPIKE = {column: HEAT_COLUMNS.cpu, tone: Option.some<Tone>('warning')}
+
 type App = DeployScreen['list'][number]
+
+// The row's address, and whether it is the one the detail shows.
+// What a row opens, from the page's screen model: its link where the page can select it, none in a read-only MCP view.
+export type OpeningOptions = {
+	readonly href: DeployScreen['href']
+	readonly id: DeployScreen['id']
+	readonly selection?: DeployScreen['selection']
+}
+
+export function opening(screen: OpeningOptions, id: ItemId) {
+	const href = screen.href(id)
+	const selection = screen.selection
+	return {
+		active: Option.contains(screen.id, id),
+		id,
+		link:
+			Predicate.isUndefined(href) || Predicate.isUndefined(selection)
+				? undefined
+				: {href, open: (link: ReturnType<typeof RowLink<never>>) => selection.select(link, ROW_OPEN, id)}
+	} as const
+}
 
 // The Apps table's screen model, with the page's handlers where it can be pressed. An MCP view passes the model alone and draws the same rows, read-only.
 export type AppsTableOptions = ReturnType<typeof screenOf> & {
@@ -91,6 +131,7 @@ function usage(
 		readonly name: string
 		readonly pending: boolean
 		readonly points: Series
+		readonly tone?: Tone | undefined
 	}
 ) {
 	return [
@@ -119,16 +160,32 @@ function usage(
 			text: Option.match(latestOf(options.points), {
 				onNone: Function.constant(options.pending ? '' : '—'),
 				onSome: value => (options.metric === 'cpu' ? percentOf(value) : bytesLabel(value))
-			})
+			}),
+			tone: options.tone
 		})
 	]
 }
 
 // A row's CPU cell, by its series first, as `h.lazy` tells its calls apart; built again only when its series or board changes.
-function cpuCell(h: WebHost, points: Series, board: Board, name: string) {
-	return Cell(h, COLUMNS.cpu)
+function cpuCell(
+	h: WebHost,
+	points: Series,
+	board: Board,
+	name: string,
+	options: {readonly column: ColumnOptions; readonly tone: Option.Option<Tone>}
+) {
+	return Cell(h, options.column)
 		.key('cpu')
-		.children(usage(h, board, {capacity: 100, metric: 'cpu', name, pending: board.pending, points}))
+		.children(
+			usage(h, board, {
+				capacity: 100,
+				metric: 'cpu',
+				name,
+				pending: board.pending,
+				points,
+				tone: Option.getOrUndefined(options.tone)
+			})
+		)
 }
 
 // A row's RAM cell against the machine's memory, likewise.
@@ -187,7 +244,7 @@ function appRow(h: WebHost, screen: AppsTableOptions, app: App, rowUsage: Option
 			),
 		// Built again only when the row's series, board or the machine's memory change, so choosing a row redraws two rows, not every spark.
 		Predicate.isNotUndefined(found) && [
-			h.lazy(cpuCell, found.cpu, found.board, app.title),
+			h.lazy(cpuCell, found.cpu, found.board, app.title, APPS_CPU),
 			h.lazy(memoryCell, found.memory, found.board, found.memoryTotal, app.title)
 		]
 	)
@@ -300,4 +357,108 @@ export function emptyLine(h: WebHost, screen: AppsTableOptions) {
 			screen.history !== 'pending' &&
 			Notice(h, {text: HISTORY_UNAVAILABLE})
 	]
+}
+
+// The ranked services as the home draws them or an MCP view reads them: without `expandApp` the rows only read.
+export type HeatOptions = AppsTableOptions & {
+	readonly expandApp?: DeployScreen['expandApp']
+	readonly expanded?: readonly string[]
+	readonly track?: DeployScreen['track']
+}
+
+// The home's services ranked by heat, one line each: a failed or restarting one first in the error ink with its restarts, `↻5`, then a spike with its CPU in the warning ink, then the rest by load. Each opens its detail beside the list, and its processes in place under it.
+export function heatTable(h: WebHost, screen: HeatOptions) {
+	const axis = trackAxis(screen.processBoard, screen)
+	return Table(h, {
+		columns: [HEAT_COLUMNS.name, HEAT_COLUMNS.cpu],
+		head: ['Name', [Meta(h, `${axis[0]}–${axis[1]}`), LABEL.cpu]],
+		key: 'heat',
+		label: 'Services by heat',
+		rows: Array.flatMap(screen.usage, entry => {
+			const open = opening(screen, entry.app.id)
+			const proc = subtree(screen.processBoard, entry.app.item, {
+				expanded: screen.expanded ?? [],
+				sort: Option.none(),
+				track: screen.track ?? (() => Option.none())
+			})
+			const expand = screen.expandApp
+			// The line takes the ink of the row's state, never of a spike, which its figure carries.
+			const tone = Option.getOrUndefined(alarmOf(entry.app.status.tone))
+			const charted = entry.app.page === 'apps' && entry.app.item.kind !== 'port'
+			const line = heatLine(entry.app)
+			const cpu = entry.heat === 'warning' ? HEAT_SPIKE : HEAT_CPU
+			return [
+				TableRow(h, {key: entry.app.id}).children(
+					Cell(h, HEAT_COLUMNS.name, {name: true}).children(
+						proc.hasChildren && Predicate.isNotUndefined(expand)
+							? expand(
+									RowFold(h, {expanded: proc.expanded, label: `${proc.action} the processes of ${entry.app.title}`}),
+									'click',
+									proc.id
+								)
+							: RowFoldGap(h),
+						cover(h, entry.app.item),
+						Predicate.isUndefined(open.link)
+							? Text(h, {ends: true, text: entry.app.title})
+							: RowTarget(h, open.link, {current: open.active, label: rowLabel(entry.app)}).children(
+									Ends(h, entry.app.title)
+								),
+						...Option.toArray(
+							Option.map(Option.fromUndefinedOr(restartMark(entry.restarts)), mark =>
+								Text(h, {text: mark, tone: entry.heat === 'error' ? 'error' : 'warning'})
+							)
+						),
+						...Option.toArray(Option.map(line, text => Meta(h, text, Option.none(), {tone})))
+					),
+					charted && Predicate.isNotUndefined(screen.machine)
+						? h.lazy(cpuCell, entry.cpu, screen.processBoard, entry.app.title, cpu)
+						: Cell(h, HEAT_COLUMNS.cpu).key('cpu')
+				),
+				...Array.map(proc.rows, process =>
+					TableRow(h, {key: `${entry.app.id}:${process.row.key}`}).children(
+						Cell(h, HEAT_COLUMNS.name, {depth: process.depth, name: true}).children(
+							RowFoldGap(h),
+							processCover(h, process.row.label.name, process.title),
+							Text(h, {ends: true, text: process.title}),
+							process.row.stopped && Meta(h, STATUS.stopped)
+						),
+						Cell(h, HEAT_COLUMNS.cpu).children(Text(h, {text: processFigure(process.row, 'cpu')}))
+					)
+				)
+			]
+		})
+	})
+}
+
+// The machine's live strip, CPU · RAM · Disk side by side, each figure over its span's spark on the machine's real capacity, in its state's ink near the top.
+export function hostStrip(h: WebHost, screen: AppsTableOptions) {
+	return Option.getOrUndefined(
+		Option.map(screen.host, bands =>
+			Block(h, {key: 'host', label: 'Machine'}).children(
+				Readouts(
+					h,
+					'host',
+					Array.map(bands, band => ({
+						chart: Spark(h, {
+							label: `${band.label}, ${band.value}`,
+							max: Number.max(band.capacity, 1),
+							pending: screen.history === 'pending',
+							points: band.points,
+							tall: true,
+							tone: band.tone
+						}),
+						label: band.label,
+						note: band.note,
+						tone: band.tone,
+						unit: Option.getOrUndefined(Option.map(band.figure, Struct.get('unit'))),
+						value: Option.match(band.figure, {
+							onNone: () => band.value,
+							onSome: figure => `${figure.prefix}${figure.value}`
+						})
+					})),
+					{strip: true}
+				)
+			)
+		)
+	)
 }

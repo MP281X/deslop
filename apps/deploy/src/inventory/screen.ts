@@ -82,7 +82,11 @@ export function schedule(next: Option.Option<DateTime.Utc>) {
 	})
 }
 
+// What a unit waiting out its restart after a crash says in place of Failed.
+export const RESTARTING = 'Restarting'
+
 export function itemStatus(item: InventoryItem): Status {
+	if (item.health === 'error' && String.endsWith(item.state, 'auto-restart')) return {text: RESTARTING, tone: 'error'}
 	if (item.health === 'error') return {text: STATUS.failed, tone: 'error'}
 	if (item.health === 'warning') return {text: 'Warning', tone: 'warning'}
 	if (item.kind === 'exposure') return {text: 'Online', tone: 'healthy'}
