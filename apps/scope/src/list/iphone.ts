@@ -1,6 +1,7 @@
 import {Array, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
+import {command, titledLabel} from '@deslop/components/native/commands'
 import {text} from '@deslop/components/native/grouped'
 import {MirrorChart} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
@@ -16,9 +17,8 @@ import {
 	shownRow
 } from '@deslop/components/native/pane'
 import {placeholder} from '@deslop/components/native/states'
-import {system, packageView} from '@deslop/components/native/swift-ui'
+import {system, packageView, neutralTint} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {toolbarControl} from '@deslop/components/native/toolbar-control'
 import {PaneRead, shownItem} from '@deslop/components/panes'
 import {pickMenu} from '@deslop/components/range'
 import {iphonePalettes} from '@deslop/components/tokens'
@@ -289,6 +289,27 @@ function overviewRows(screen: ScopeScreen, theme: Theme, shown: Option.Option<st
 
 // Keep the app filter with its rows, including in an empty range. The time switch stays above the list.
 export function sectionList(screen: ScopeScreen, theme: Theme, layout: {readonly beside: boolean}) {
+	// The menu label fills its list row so the name, space and chevrons share a tap target.
+	const menu = pickMenu(screen.pick)
+	const label = system
+		.Stack<never>()
+		.prop('modifiers', [Modifier.cases.contentShape.make({shape: 'rectangle'})])
+		.children(
+			titledLabel<never>(system, menu.label, menu.nativeSymbol),
+			system.Spacer<never>(),
+			system
+				.Image<never>()
+				.prop('systemName', 'chevron.up.chevron.down')
+				.prop('modifiers', [SECONDARY, Modifier.cases.accessibilityHidden.make({hidden: true})])
+		)
+	const appMenu = system
+		.Menu<never>()
+		.key(menu.id)
+		.prop('modifiers', [neutralTint, Modifier.cases.accessibilityLabel.make({label: menu.label})])
+		.children(
+			system.Slot<never>().prop('name', 'label').children(label),
+			...Array.map(menu.items, item => command<never>(system, item, screen.pick.choose))
+		)
 	const selected = shownItem<string>({
 		beside: layout.beside,
 		chosen: Option.filter(screen.selection.id, () => !screen.defaultShown),
@@ -298,7 +319,7 @@ export function sectionList(screen: ScopeScreen, theme: Theme, layout: {readonly
 		grouped: true,
 		key: screen.section,
 		rows: [
-			toolbarControl<never>(system, pickMenu(screen.pick), screen.pick.choose, {neutral: true}),
+			appMenu,
 			screen.failures &&
 				rowAction<never>(system, {disabled: false, label: 'Failures only', secondary: true, symbol: 'xmark'}, el =>
 					screen.clearFailures(el, 'buttonPress')

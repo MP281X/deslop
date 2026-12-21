@@ -63,7 +63,7 @@ function readsOf(model: Model, route: {readonly notFound: boolean}, traceReads: 
 
 // A route's row: its telling run, the route's runs one Back behind it.
 function routeRun(row: {readonly key: OperationKey; readonly run: TraceId}) {
-	return Message.RouteRun({operation: row.key, trace: row.run})
+	return Message.RouteRun({operation: row.key, trace: Option.some(row.run)})
 }
 
 export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
@@ -215,6 +215,9 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				openRoute: p.part((el, event: string, row: {readonly key: OperationKey; readonly run: TraceId}) =>
 					el.on(event, routeRun(row))
 				),
+				openRuns: p.part((el, event: string, operation: OperationKey) =>
+					el.on(event, Message.RouteRun({operation, trace: Option.none()}))
+				),
 				other: Array.filter(routes, row => !row.failing && !HashSet.has(pinned, row.id)),
 				pendingTitle: pipe(
 					activeRow,
@@ -339,11 +342,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			RouteRun: ($, message) =>
 				navigate(
 					$,
-					select($.model.route.search, {
-						operation: message.operation,
-						spanId: Option.none(),
-						traceId: Option.some(message.trace)
-					}),
+					select($.model.route.search, {operation: message.operation, spanId: Option.none(), traceId: message.trace}),
 					'select'
 				),
 			// Home returns to all apps over the current range.

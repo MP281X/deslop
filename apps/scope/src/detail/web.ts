@@ -7,7 +7,7 @@ import {READY} from '@deslop/components/panes'
 import {sectionOf} from '@deslop/components/sections'
 import {colors} from '@deslop/components/tokens'
 import {ChartBlock} from '@deslop/components/web/chart'
-import {IconButton} from '@deslop/components/web/controls'
+import {Button, IconButton} from '@deslop/components/web/controls'
 import {Block} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
@@ -40,6 +40,11 @@ function runPage(h: WebHost, screen: ScopeScreen) {
 		code: true,
 		content: () => traceContent(h, found, {page: screen.disclosures.page, screen}),
 		controls: [
+			...Option.toArray(
+				Option.map(screen.activeRow, row =>
+					screen.openRuns(Button(h, {variant: 'ghost'}).children('Runs'), 'click', row.key)
+				)
+			),
 			...Option.toArray(Option.map(found.app, app => deployLink(h, app))),
 			...(found.pages > 1
 				? [

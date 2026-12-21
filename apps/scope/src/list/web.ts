@@ -227,9 +227,15 @@ export function overviewRows(h: WebHost, screen: ScopeScreen) {
 				label: 'Routes'
 			}),
 		!loading &&
-			Block(h, {flush: true, key: 'errors'}).children(BlockLabel(h, {label: 'Latest errors'}), logRows(h, screen)),
+			Block(h, {flush: screen.errorsLoading || Array.isReadonlyArrayNonEmpty(screen.errors), key: 'errors'}).children(
+				BlockLabel(h, {label: 'Latest errors'}),
+				logRows(h, screen)
+			),
 		!loading &&
-			Block(h, {flush: true, key: 'metrics'}).children(BlockLabel(h, {label: 'Metrics'}), metricList(h, screen)),
+			Block(h, {
+				flush: PaneRead.is('Loading')(screen.metricsRead) || Array.isReadonlyArrayNonEmpty(screen.metricRows),
+				key: 'metrics'
+			}).children(BlockLabel(h, {label: 'Metrics'}), metricList(h, screen)),
 		Array.isReadonlyArrayNonEmpty(screen.other) &&
 			Table(h, {
 				columns: COLUMNS,

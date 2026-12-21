@@ -195,7 +195,7 @@ export const Message = UiSchema.TaggedEnum({
 	PickRange: {range: Range},
 	Route: {route: ScopeRoute},
 	// A route's row: its telling run, the route's runs one Back behind it.
-	RouteRun: {operation: OperationKey, trace: TraceId},
+	RouteRun: {operation: OperationKey, trace: Schema.Option(TraceId)},
 	// A section from the web's sidebar or the iPhone's section menu.
 	Section: {section: Section},
 	Trace: {id: TraceId},
