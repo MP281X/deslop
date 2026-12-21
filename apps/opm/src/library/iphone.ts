@@ -3,17 +3,16 @@ import {Array, Function, HashSet, Option, Predicate, String, pipe} from 'effect'
 import {STATUS, noneFor, readingOf} from '@deslop/components/format'
 import {Modifier, SECONDARY, listSurface} from '@deslop/components/native/modifiers'
 import {MONO_VALUE, list, row, section} from '@deslop/components/native/pane'
-import {sectionsOf} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile, thumbnail} from '@deslop/components/native/tile'
-import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {APP_TINTS, iphonePalettes} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
-import {CONTINUE, NO_CHAPTERS, SECTIONS, SERIES_GLYPHS, foundGroups, newOf, rowMeta} from './screen.ts'
+import {CONTINUE, NO_CHAPTERS, CHAPTERS, SERIES_GLYPHS, foundGroups, rowMeta} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 // A chapter's cover in its row, large enough to tell chapters apart at a glance; the pinned Continue row leads taller.
@@ -126,15 +125,6 @@ export function placeOf(screen: OpmScreen, shown: string) {
 	return String.isEmpty(screen.owner) ? '' : `${screen.owner}:${shown}`
 }
 
-// OPM's sections in the rail's capsule, each saying how many new chapters it has.
-export function chapterSections(screen: OpmScreen) {
-	return sectionsOf(SECTIONS, {
-		choose: screen.choose,
-		line: id => ({figure: Option.none(), summary: newOf(screen.shelves, id)}),
-		selected: screen.section
-	})
-}
-
 // Placeholder chapter rows sized to the real cover-art row footprint so the list never jumps when chapters land.
 export function chapterListPlaceholder(theme: Theme) {
 	const tile = iphonePalettes[theme.scheme].tile
@@ -197,7 +187,7 @@ export function chapterListPlaceholder(theme: Theme) {
 // The section's chapters as Apple's native inset grouped list on pure black: the chapter to pick up pinned on top, then what is new under its count, then the rest.
 export function chapterList(screen: OpmScreen, theme: Theme) {
 	const shelf = screen.shelf
-	const symbol = sectionOf(SECTIONS, screen.section).symbol
+	const symbol = CHAPTERS.symbol
 	return Option.match(shelf.found, {
 		onNone: () => {
 			if (screen.chapters.empty) return unavailable<never>(system, {symbol, title: NO_CHAPTERS})

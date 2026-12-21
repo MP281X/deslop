@@ -7,22 +7,21 @@ import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {splitPane} from '@deslop/components/native/split'
+import {sectionsOf, splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {LOADING, READY} from '@deslop/components/panes'
-import {sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
 
-import {chapterList, chapterListPlaceholder, chapterSections, placeOf} from '#library/iphone.ts'
-import {SECTIONS} from '#library/screen.ts'
+import {chapterList, chapterListPlaceholder, placeOf} from '#library/iphone.ts'
+import {CHAPTERS, FILTERS, SECTIONS} from '#library/screen.ts'
 import {Reader} from '#reader/iphone.ts'
 
-// OPM's one screen: the section's chapters, both series on the home, the chapter to pick up pinned first, in one column folded or open; the bar's menu switches section and its search finds a chapter of either series. A chapter is pushed over them full-screen, where the edge swipe goes back.
+// One list in every pose. The reader pushes over it so the system edge swipe can return to it.
 export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 	return NativeTheme<never, AtomRegistry.AtomRegistry | OpmReads>(h, theme => {
 		const ui = nativeComponents<never>(theme.scheme)
@@ -51,13 +50,14 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 					place: placeOf(screen, `chapters:${screen.section}`),
 					read,
 					subtitle: screen.headLine,
-					title: sectionOf(SECTIONS, screen.section).label,
+					title: CHAPTERS.label,
+					views: {choose: screen.choose, items: FILTERS, selected: screen.section},
 					// Its first read waits in inset-grouped cover rows matching the real chapter row height.
 					waiting: () => chapterListPlaceholder(theme)
 				},
 				presentation: Predicate.isUndefined(page) ? presentation : undefined,
 				retry: screen.retry,
-				sections: chapterSections(screen),
+				sections: sectionsOf(SECTIONS, {choose: screen.choose, selected: CHAPTERS.id}),
 				single: true
 			})
 			// The stack is there to push a chapter. Without one it would hold the split alone, and a cold launch on a folded Duo would draw nothing until a resize.

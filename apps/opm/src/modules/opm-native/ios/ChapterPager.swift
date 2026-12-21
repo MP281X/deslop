@@ -219,17 +219,23 @@ struct ChapterPagerView: ExpoSwiftUI.View {
       .ignoresSafeArea(.container, edges: .all)
     }
     .background(Color.black.ignoresSafeArea())
-    .overlay(alignment: .bottomTrailing) {
+    .overlay {
       if showingPlace && !props.place.isEmpty {
-        Text(props.place)
-          .font(.caption.monospacedDigit())
-          .foregroundStyle(.white)
-          .padding(.horizontal, 10)
-          .padding(.vertical, 5)
-          .background(.black.opacity(0.75), in: Capsule())
-          .padding(16)
-          .allowsHitTesting(false)
-          .transition(.opacity)
+        // Only the counter follows the safe area. Keep clear of the rounded corner
+        // even when the full-screen host reports no inset on that edge.
+        GeometryReader { frame in
+          Text(props.place)
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(.black.opacity(0.75), in: Capsule())
+            .padding(.trailing, max(32, frame.safeAreaInsets.trailing + 16))
+            .padding(.bottom, max(32, frame.safeAreaInsets.bottom + 16))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        }
+        .allowsHitTesting(false)
+        .transition(.opacity)
       }
     }
     .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showingPlace)

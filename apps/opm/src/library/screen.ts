@@ -20,7 +20,6 @@ import {Route} from 'effect/ui'
 
 import {countFormat, dayOf, noneYetOf, readingOf} from '@deslop/components/format'
 import {sections} from '@deslop/components/sections'
-import type {Section} from '@deslop/components/sections'
 
 import {
 	ChapterNumberFromString,
@@ -56,7 +55,7 @@ export const emptyLibrary = Library.make({adjacent: HashMap.empty(), entries: Ha
 
 // What the chapters' pane and reader say, as the web says them.
 export const NO_CHAPTERS = noneYetOf('chapters')
-// What the search field says it finds, on the web's bar and the iPhone's.
+// What the search field says it finds, in the web command bar.
 export const SEARCH_CHAPTERS = 'Search chapters'
 export function loadingChapter(number: number) {
 	return readingOf(chapterTitle(number))
@@ -69,12 +68,15 @@ export const SERIES_GLYPHS = {manga: 'scroll', webcomic: 'eye'} as const
 export type SectionId = typeof SectionId.Type
 export const SectionId = Schema.Literals(['chapters', ...Series.literals])
 
-// OPM's sections, declared once: the web's sidebar, the iPhone's section menu, the G jumps and the empty states read them. The home lists both series in one list; each series is its own section too.
-export const SECTIONS = sections([
-	{id: 'chapters', key: 'c', label: 'Chapters', symbol: 'book.closed.fill'},
-	{id: 'manga', key: 'm', label: SERIES_NAMES.manga, symbol: SERIES_GLYPHS.manga},
-	{id: 'webcomic', key: 'w', label: SERIES_NAMES.webcomic, symbol: SERIES_GLYPHS.webcomic}
-] as const satisfies readonly Section<SectionId>[])
+export const SECTIONS = sections([{id: 'chapters', key: 'c', label: 'Chapters', symbol: 'book.closed.fill'}])
+export const CHAPTERS = SECTIONS[0]
+
+// Keep the list's filter in the chapter URL so Back restores both the series and its scroll position.
+export const FILTERS = [
+	{id: 'chapters', label: 'All'},
+	{id: 'manga', label: SERIES_NAMES.manga},
+	{id: 'webcomic', label: 'Web'}
+] as const satisfies readonly {id: SectionId; label: string}[]
 
 function neighbours(items: readonly ChapterEntry[]) {
 	return pipe(items, Array.drop(1), Array.zip(items))
@@ -265,26 +267,8 @@ export function shelfOf(shelves: Record<Series, readonly ChapterRow[]>, section:
 	return {earlier, found: Option.none<readonly ChapterRow[]>(), fresh, pinned}
 }
 
-// How many chapters are new in a section, for its line in the sidebar and the menu.
-export function freshCount(shelves: Record<Series, readonly ChapterRow[]>, section: SectionId) {
-	return Array.countBy(sectionRows(shelves, section), Struct.get('fresh'))
-}
-
-// How many chapters are new, as a group, a section or the head line says it: `2 new`.
 export function newCount(count: number) {
 	return `${countFormat.format(count)} new`
-}
-
-// A section's count of new chapters, none while it has none.
-export function newOf(shelves: Record<Series, readonly ChapterRow[]>, section: SectionId) {
-	const fresh = freshCount(shelves, section)
-	return Option.liftPredicate(newCount(fresh), () => fresh > 0)
-}
-
-// A section tab's compact new-chapter figure (digits only), so narrow bottom bars never crowd.
-export function newFigure(shelves: Record<Series, readonly ChapterRow[]>, section: SectionId) {
-	const fresh = freshCount(shelves, section)
-	return Option.liftPredicate(countFormat.format(fresh), () => fresh > 0)
 }
 
 export type Selection = {readonly places: Places; readonly positions: Progress['positions']}
