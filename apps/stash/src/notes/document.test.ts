@@ -6,7 +6,7 @@ import {UserId} from '@deslop/runtime/shared/auth'
 
 import {newNote} from './changes.ts'
 import {Note, NoteId} from './contract.ts'
-import {articleOf, documentOf, withoutLinkQuote} from './document.ts'
+import {articleOf, documentOf, withoutLinkQuote, withoutMediaLinks} from './document.ts'
 
 const READ = {
 	...newNote(
@@ -98,4 +98,44 @@ it('drops a lead quote of nothing but links or what their query left, and keeps 
 	assert.strictEqual(withoutLinkQuote('> ?why\n\nThe post.', shared), '> ?why\n\nThe post.')
 	assert.strictEqual(withoutLinkQuote('> ?s=12x\n\nThe post.', shared), '> ?s=12x\n\nThe post.')
 	assert.strictEqual(withoutLinkQuote('# Post\n\n> ?s=12', shared), '# Post\n\n> ?s=12')
+})
+
+it('drops the X photo and video addresses a read kept, and keeps real links, bylines and other words whole', () => {
+	const photo = 'https://x.com/a/status/1/photo/1'
+	const video = 'https://twitter.com/a/status/2/video/1?s=46'
+	assert.strictEqual(
+		withoutMediaLinks(
+			Array.join(
+				[
+					'Name · https://x.com/a/status/1/photo/1',
+					`**Name (@a)**: The post. ${photo}`,
+					`![Photo 1 by @a](picture:0)\n[${photo}](${photo})\n[${video}](${video})`,
+					`[${video}](${video})`,
+					'[https://openorange.dev/docs/](https://openorange.dev/docs/)',
+					`[the photo](${photo})`,
+					photo,
+					'',
+					'## Replies'
+				],
+				'\n\n'
+			)
+		),
+		Array.join(
+			[
+				'Name · https://x.com/a/status/1/photo/1',
+				'**Name (@a)**: The post.',
+				'![Photo 1 by @a](picture:0)',
+				'[https://openorange.dev/docs/](https://openorange.dev/docs/)',
+				`[the photo](${photo})`,
+				photo,
+				'',
+				'## Replies'
+			],
+			'\n\n'
+		)
+	)
+	assert.strictEqual(withoutMediaLinks(`- One\n  - Two ${photo}\n    Three`), '- One\n  - Two\n    Three')
+	const untouched =
+		'# Post\n\n  Indented, no media here, see https://x.com/a/status/1 and https://x.com/a/status/1/photos.'
+	assert.strictEqual(withoutMediaLinks(untouched), untouched)
 })

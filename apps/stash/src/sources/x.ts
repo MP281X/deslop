@@ -19,7 +19,7 @@ import {PostId} from './contract.ts'
 import type {FxArticle, FxConversation, FxAnyPost, TikTokPage} from './contract.ts'
 
 import {Extraction} from '#notes/contract.ts'
-import {canonical, plainText} from '#notes/shared.ts'
+import {X_MEDIA_LINK, X_MEDIA_WORDS, canonical, plainText} from '#notes/shared.ts'
 
 const X_LINK = /^https?:\/\/(?:[\w-]+\.)?(?:x|twitter)\.com\//u
 
@@ -55,6 +55,11 @@ export function tikTokExtraction(
 		url: canonical(url),
 		video: Option.none()
 	})
+}
+
+// A post's words, without the addresses of photos and videos that show under them already.
+function wordsOf(text: string) {
+	return plainText(String.replaceAll(text, X_MEDIA_WORDS, ''))
 }
 
 function photosOf(post: FxAnyPost) {
@@ -98,8 +103,8 @@ function pictured(post: FxAnyPost) {
 			),
 			...pipe(
 				facetLinks(post),
-				// The links a post names, whole, since its text shows them shortened.
-				Array.filter(link => !X_LINK.test(link) || String.includes(link, '/status/')),
+				// The links a post names, whole, since its text shows them shortened; a photo or video of a post is no link to read.
+				Array.filter(link => !X_MEDIA_LINK.test(link) && (!X_LINK.test(link) || String.includes(link, '/status/'))),
 				Array.map(link => `[${link}](${link})`)
 			)
 		],
@@ -111,7 +116,7 @@ function pictured(post: FxAnyPost) {
 function said(post: FxAnyPost) {
 	return pipe(
 		[
-			`**${post.author.name} (@${post.author.screen_name})**: ${plainText(post.text)}`,
+			`**${post.author.name} (@${post.author.screen_name})**: ${wordsOf(post.text)}`,
 			pictured(post),
 			Option.match(post.article, {
 				onNone: Function.constant(''),
@@ -236,7 +241,7 @@ export function conversationExtraction(
 				section('Earlier in the conversation', Array.map(plan.earlier, said)),
 				said(plan.status),
 				...Array.map(plan.followUps, post =>
-					pipe([plainText(post.text), pictured(post)], Array.filter(String.isNonEmpty), Array.join('\n\n'))
+					pipe([wordsOf(post.text), pictured(post)], Array.filter(String.isNonEmpty), Array.join('\n\n'))
 				),
 				Option.match(plan.quote, {onNone: Function.constant(''), onSome: post => `Quoting ${said(post)}`}),
 				section('Linked posts', Array.map(posts, said)),
@@ -253,9 +258,9 @@ export function conversationExtraction(
 								Option.flatMap(parent => Option.flatten(parent.status)),
 								Option.flatMap(parentId => HashMap.get(plan.byId, parentId)),
 								Option.match({
-									onNone: () => plainText(answer.text),
+									onNone: () => wordsOf(answer.text),
 									onSome: question =>
-										`**${question.author.name} (@${question.author.screen_name})** wrote: ${plainText(question.text)}\nThe author answered: ${plainText(answer.text)}`
+										`**${question.author.name} (@${question.author.screen_name})** wrote: ${wordsOf(question.text)}\nThe author answered: ${wordsOf(answer.text)}`
 								})
 							)
 						)
@@ -274,7 +279,7 @@ export function conversationExtraction(
 									`**${post.author.name} (@${post.author.screen_name})**${Option.match(post.likes, {
 										onNone: Function.constant(''),
 										onSome: likes => `, ${likes} likes`
-									})}: ${plainText(post.text)}`,
+									})}: ${wordsOf(post.text)}`,
 									pictured(post)
 								],
 								Array.filter(String.isNonEmpty),
