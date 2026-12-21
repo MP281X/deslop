@@ -28,12 +28,19 @@ export const SIGN_IN = {
 	subtitle: 'Sign in with your Gateway account'
 } as const
 
-// An app's sign-in: its name, such as Deploy, whose mark leads the screen, why the last attempt failed, and the way in, which waits while a sign-in runs.
+// An app's sign-in: its name, such as Deploy, whose mark leads the screen, why the last attempt failed, and the way in, which waits while a sign-in runs. A saved session the server refused can still end here, under the way in.
 export type SignInOptions = {
 	readonly app: string
 	readonly failure: Option.Option<string>
 	readonly press: Press
 	readonly running: boolean
+	readonly signOut: Option.Option<{readonly pending: boolean; readonly press: Press}>
+}
+
+// Sign out, worded and drawn alike wherever a session can end.
+export const SIGN_OUT = {label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right'} as const satisfies {
+	readonly label: string
+	readonly symbol: SymbolName
 }
 
 // An app's own mark by its name, such as `Deploy` or `OPM`, where the catalog draws one.

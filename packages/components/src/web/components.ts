@@ -11,7 +11,7 @@ import {Icon} from './icon.ts'
 import {Page} from './shell.ts'
 import {ReadStatus} from './status.ts'
 
-import {MESSAGE_SYMBOLS, SIGN_IN, SIGN_OUT_FAILED, appMarkOf, failureAlert} from '#src/shared/components.ts'
+import {MESSAGE_SYMBOLS, SIGN_IN, SIGN_OUT, SIGN_OUT_FAILED, appMarkOf, failureAlert} from '#src/shared/components.ts'
 import type {Components, SignInOptions} from '#src/shared/components.ts'
 import type {FailureAlertOptions, PaneLeaf, Press} from '#src/shared/model.ts'
 
@@ -38,7 +38,14 @@ function signInView<M>(h: Html.H<M>, options: SignInOptions) {
 			.children(
 				options.running ? h.span.class('ui-spinner').attr('aria-hidden', 'true') : Icon(h, 'github'),
 				options.running ? SIGN_IN.running : SIGN_IN.action
+			),
+		...Option.toArray(
+			Option.map(options.signOut, signOut =>
+				signOut
+					.press(Button(h, {disabled: signOut.pending, variant: 'ghost'}), 'click')
+					.children(Icon(h, SIGN_OUT.symbol), SIGN_OUT.label)
 			)
+		)
 	)
 }
 

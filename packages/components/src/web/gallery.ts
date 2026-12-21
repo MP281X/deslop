@@ -227,7 +227,7 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 				),
 				slots: 24,
 				ticks: [
-					{label: '−24 h', x: 0},
+					{label: '−24h', x: 0},
 					{label: '−12 h', x: 12},
 					{label: 'now', x: 23}
 				],

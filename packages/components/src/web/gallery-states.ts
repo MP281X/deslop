@@ -406,7 +406,7 @@ function barsOf(options: {readonly held?: boolean; readonly slots?: number; read
 		moment: {index: 6, text: '06:00, 46 requests'},
 		slots,
 		ticks: [
-			{label: '−24 h', x: 0},
+			{label: '−24h', x: 0},
 			{label: 'now', x: Number.decrement(slots)}
 		],
 		up: Array.makeBy(slots, index => ({
@@ -1573,7 +1573,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 				{
 					label: 'rest: total, chart and caption',
 					view: ChartBlock(h, {
-						caption: 'Requests per hour over 24 h',
+						caption: 'Requests per hour over 24h',
 						chart: barsOf({}),
 						total: Option.some({unit: 'requests', value: '7,104'})
 					})

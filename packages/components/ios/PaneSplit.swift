@@ -242,6 +242,8 @@ extension EnvironmentValues {
   @Entry var paneGrouped = false
   // The selection tags of the rows the list selects.
   @Entry var paneSelected: Set<String> = []
+  // The open portrait drawer's visibility: a tap on a row that selects closes it over the detail the row opens.
+  @Entry var paneDrawer: Binding<NavigationSplitViewVisibility>? = nil
 }
 
 // A list's style: plain and edge to edge, as the web's rows, or Apple's inset groups on the black canvas. The system's sidebar style draws cards on iPhone, so a plain list beside the detail draws the sidebar's rounded selection itself.
@@ -269,8 +271,17 @@ struct RowAnchor: ViewModifier, Record {
   @Environment(\.paneSidebar) private var sidebar
   @Environment(\.paneGrouped) private var grouped
   @Environment(\.paneSelected) private var selected
+  @Environment(\.paneDrawer) private var drawer
 
   func body(content: Content) -> some View {
+    rows(content).simultaneousGesture(TapGesture().onEnded {
+      // Only a row that selects closes the drawer: a filter or a fact leaves it open.
+      drawer?.wrappedValue = .detailOnly
+    }, isEnabled: selects != nil && drawer != nil)
+  }
+
+  @ViewBuilder
+  private func rows(_ content: Content) -> some View {
     let chosen = selects.map(selected.contains) == true
     if grouped {
       // A group's rows keep the system's lines and cell fill; the row a detail shows takes a fill a step lighter, as a selected cell does.
@@ -533,10 +544,6 @@ struct PaneSplitView: ExpoSwiftUI.View {
         .onChange(of: visibility) { _, next in
           if !portrait && next != .all { visibility = .all }
         }
-        // Choosing an item in the drawer closes it over the detail it opened.
-        .onChange(of: props.detailPlace) {
-          if portrait && visibility != .detailOnly { visibility = .detailOnly }
-        }
       }
     }
   }
@@ -684,6 +691,8 @@ struct PaneSplitView: ExpoSwiftUI.View {
   private var list: some View {
     listPosition.key = props.listPlace.isEmpty ? "" : "list:\(props.listPlace)"
     return column(0, position: listPosition)
+      // Choosing an item in the portrait drawer closes it over the detail the item opens.
+      .environment(\.paneDrawer, portrait ? $visibility : nil)
   }
 
   @ViewBuilder

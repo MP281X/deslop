@@ -19,6 +19,12 @@
 	display: none;
 }
 
+/* A page with one column and no bar, such as a sign-in or a problem: its column takes the whole height. */
+.ui-shell:not(:has(> .ui-bar)) {
+	grid-template-rows: minmax(0, 1fr);
+	padding-bottom: env(safe-area-inset-bottom);
+}
+
 .ui-shell:not([data-open]) > [data-pane='detail'],
 .ui-shell[data-open] > [data-pane='list'] {
 	display: none;
@@ -295,6 +301,16 @@
 
 .ui-shell[data-single] > .ui-bar > :is(.ui-bar-start, .ui-tabs) {
 	display: none;
+}
+
+/* The command bar it opens stands over the scrim, as the full bar's does. */
+:root[data-command-open] .ui-shell[data-single] > .ui-bar {
+	z-index: 30;
+}
+
+/* A search that holds its query keeps its field beside the account, so the header under it leaves room for both. */
+.ui-shell[data-single]:has(> .ui-bar .ui-search > input:not(:placeholder-shown)) {
+	--bar-end: calc(var(--control) + 20px + min(280px, 40vw));
 }
 
 .ui-shell[data-single] > .ui-pane {

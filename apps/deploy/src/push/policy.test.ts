@@ -72,7 +72,7 @@ it('words a crash loop as time-sensitive with Open in Scope and Mute, and its al
 	assert.deepStrictEqual(noticePayload(loop), {
 		aps: {
 			alert: {
-				body: 'Restarted 4 times in 10\u00a0min · last exit: out of memory. Machine RAM 81\u00a0%.',
+				body: 'Restarted 4 times in 10m · last exit: out of memory. Machine RAM 81\u00a0%.',
 				title: 'trips keeps crashing'
 			},
 			category: 'deslop.crash',

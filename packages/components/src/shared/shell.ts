@@ -1,5 +1,6 @@
 import {Option, Struct, pipe} from 'effect'
 
+import {SIGN_OUT} from '#src/shared/components.ts'
 import type {Components, MessageOptions} from '#src/shared/components.ts'
 import {NOT_FOUND} from '#src/shared/format.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
@@ -39,9 +40,9 @@ export function problemScreen<H, C, S>(
 							Option.map(action =>
 								ui.button(host, {
 									disabled: action.pending,
-									label: 'Sign out',
+									label: SIGN_OUT.label,
 									press: action.press,
-									symbol: 'rectangle.portrait.and.arrow.right'
+									symbol: SIGN_OUT.symbol
 								})
 							),
 							Option.toArray
@@ -62,7 +63,8 @@ export function problemScreen<H, C, S>(
 							Option.fromUndefinedOr(problem.signOutProblem)
 						),
 						press: signIn.press,
-						running: signIn.running
+						running: signIn.running,
+						signOut: Option.fromUndefinedOr(problem.signOut)
 					})
 				})
 		})
