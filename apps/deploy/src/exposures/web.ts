@@ -25,6 +25,7 @@ export function exposuresList(h: WebHost, screen: ReturnType<typeof screenOf> & 
 	}
 	return Table(h, {
 		columns: [COLUMNS.host, COLUMNS.state],
+		headless: true,
 		key: 'exposures',
 		label: sectionOf(SECTIONS, 'exposures').label,
 		rows: Array.map(screen.exposures, site => {

@@ -1,11 +1,12 @@
 import {Array, Function, Option, Predicate} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
-import {listTitle, percentOf, rangeLabel, READING} from '@deslop/components/format'
+import {couldNotLoad, listTitle, percentOf, rangeLabel, READING} from '@deslop/components/format'
+import {PaneRead, READY} from '@deslop/components/panes'
 import {Range} from '@deslop/components/range'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Axis, Spark} from '@deslop/components/web/chart'
-import {Segmented, SegmentButton} from '@deslop/components/web/controls'
+import {Button, Segmented, SegmentButton} from '@deslop/components/web/controls'
 import {Block, BlockLabel, Readout} from '@deslop/components/web/detail'
 import {Empty, Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
@@ -167,47 +168,43 @@ export function hostPane(h: WebHost, screen: DeployScreen, directory: Directory)
 
 // The machine's page, the app's home: the live CPU · RAM · Disk strip, then every service ranked by heat, trouble first. A search shows only what it finds.
 export function machinePage(h: WebHost, screen: DeployScreen) {
-	return Option.match(screen.machine, {
-		// Its first read waits as the host strip over the table of services, each led by its mark.
-		onNone: () =>
-			({
-				bones: {head: true, mark: true, slots: ['strip']},
-				content: Function.constUndefined,
-				controls: undefined,
-				read: screen.inventoryRead,
-				title: ''
-			}) satisfies PaneOptions<never>,
-		onSome: machine =>
-			({
-				content: () => {
-					if (screen.searching) {
-						return [
-							Array.isReadonlyArrayEmpty(screen.homeRows)
-								? Empty(h, {symbol: STATE_SYMBOLS.search, title: screen.emptyLabel})
-								: Table(h, {
-										columns: [FOUND_COLUMNS.name, FOUND_COLUMNS.figure],
-										headless: true,
-										key: 'found',
-										label: screen.searchPrompt,
-										// Why it needs a look is the answer here, so its line takes the lines it needs rather than end in an ellipsis.
-										rows: Array.map(screen.homeRows, app =>
-											TableRow(h, {key: app.id, wrap: true}).children(
-												nameCell(h, screen, app),
-												Cell(h, FOUND_COLUMNS.figure)
-											)
-										)
-									})
-						]
-					}
-					return [
-						screen.history === 'failed' ? Notice(h, {text: HISTORY_UNAVAILABLE}).key('history') : hostStrip(h, screen),
-						heatTable(h, screen)
-					]
-				},
-				controls: rangeSwitch(h, screen),
-				lead: Mark(h, {symbol: 'server.rack'}),
-				read: screen.inventoryRead,
-				title: listTitle(machine.name, screen.query)
-			}) satisfies PaneOptions<never>
-	})
+	const failed = PaneRead.is('Failed')(screen.inventoryRead) ? screen.inventoryRead : undefined
+	function content() {
+		if (screen.searching && PaneRead.is('Ready')(screen.inventoryRead)) {
+			return [
+				Array.isReadonlyArrayEmpty(screen.homeRows)
+					? Empty(h, {symbol: STATE_SYMBOLS.search, title: screen.emptyLabel})
+					: Table(h, {
+							columns: [FOUND_COLUMNS.name, FOUND_COLUMNS.figure],
+							headless: true,
+							key: 'found',
+							label: screen.searchPrompt,
+							// Why it needs a look is the answer here, so its line takes the lines it needs rather than end in an ellipsis.
+							rows: Array.map(screen.homeRows, app =>
+								TableRow(h, {key: app.id, wrap: true}).children(nameCell(h, screen, app), Cell(h, FOUND_COLUMNS.figure))
+							)
+						})
+			]
+		}
+		return [
+			hostStrip(h, screen),
+			Predicate.isNotUndefined(failed)
+				? Empty(h, {
+						actions: [screen.retry(Button(h), 'click').children('Retry')],
+						cause: failed.cause,
+						symbol: STATE_SYMBOLS.failed,
+						title: couldNotLoad(failed.noun),
+						tone: 'error'
+					})
+				: heatTable(h, screen)
+		]
+	}
+	return {
+		content,
+		controls: rangeSwitch(h, screen),
+		lead: Mark(h, {symbol: 'server.rack'}),
+		read: Predicate.isNotUndefined(failed) ? READY : screen.inventoryRead,
+		title: listTitle(screen.machineTitle, screen.query),
+		waiting: content
+	} satisfies PaneOptions<never>
 }

@@ -190,6 +190,7 @@ export function foldOfRoute(route: GatewayRoute) {
 // The page shown: the one the route names, else People for an open person, Sessions for an open session, else the spend; only an admin sees People.
 export function sectionOfRoute(route: GatewayRoute, options: {readonly admin: boolean}): GatewaySection {
 	if (!isHome(route)) return HOME
+	if (Option.isSome(route.search.provider)) return 'keys'
 	return pipe(
 		route.search.section,
 		Option.orElse(() =>
@@ -333,18 +334,13 @@ function readState(result: AsyncResult.AsyncResult<unknown, unknown>, reader: Re
 }
 
 // Live subscriptions reconnect on their own. Keep the last permitted rows visible.
-function readOf(reads: readonly ReturnType<typeof readState>[], noun: string) {
-	const missing = Array.filter(reads, Struct.get('missing'))
-	if (Array.isReadonlyArrayEmpty(missing)) return READY
-	return Option.match(Array.head(Array.flatMap(missing, Struct.get('notices'))), {
+function readOf(read: ReturnType<typeof readState>, noun: string, options: {readonly saved: boolean}) {
+	if (!read.missing) return READY
+	if (options.saved) return PaneRead.Failed({cause: RECONNECTING, noun})
+	return Option.match(Array.head(read.notices), {
 		onNone: () => LOADING,
 		onSome: found => PaneRead.Failed({cause: found.text, noun})
 	})
-}
-
-// A saved copy without this section, while the connection opens again.
-function offline(noun: string) {
-	return PaneRead.Failed({cause: RECONNECTING, noun})
 }
 
 // A cached directory omits requests. Wait for the first answer before placing a one-tap decision over a saved row.
@@ -363,14 +359,16 @@ function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 	const usage = readState(model.usage, 'usage')
 	const saved = isSavedRead(model.account) && !model.account.waiting
 	const awaitingRequests = admin && !saved && waitingForDirectory(model)
-	const directory = saved && people.missing ? offline(SECTION_NOUNS.people) : readOf([people], SECTION_NOUNS.people)
+	const awaitingDevices = admin && !isSavedRead(model.account) && AsyncResult.isInitial(model.devices)
+
 	const reads = {
-		keys: saved && keys.missing ? offline(SECTION_NOUNS.keys) : readOf([keys], SECTION_NOUNS.keys),
-		people: awaitingRequests ? LOADING : directory,
-		sessions: saved && sessions.missing ? offline(SECTION_NOUNS.sessions) : readOf([sessions], SECTION_NOUNS.sessions),
-		usage: Option.isSome(viewer) && !awaitingRequests ? READY : LOADING
+		keys: readOf(keys, SECTION_NOUNS.keys, {saved}),
+		people: awaitingRequests ? LOADING : readOf(people, SECTION_NOUNS.people, {saved}),
+		sessions: readOf(sessions, SECTION_NOUNS.sessions, {saved}),
+		usage: Option.isSome(viewer) && !awaitingRequests && !awaitingDevices ? READY : LOADING
 	}
 	return {
+		breakdownRead: readOf(usage, 'AI spend', {saved}),
 		sectionReads: reads,
 		stale: pipe(
 			{
@@ -378,13 +376,7 @@ function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 				people: [people],
 				// A session's activity is drawn under its row while it is open.
 				sessions: Option.isSome(activitySession(model)) ? [sessions, requests] : [sessions],
-				usage: [
-					usage,
-					keys,
-					sessions,
-					...(admin ? [people, readState(model.devices, 'devices')] : []),
-					...(Option.isSome(activitySession(model)) ? [requests] : [])
-				]
+				usage: [usage, ...(admin ? [people, readState(model.devices, 'devices')] : [])]
 			}[section],
 			Array.filter(found => !found.missing || PaneRead.is('Ready')(reads[section])),
 			Array.flatMap(Struct.get('notices')),
@@ -407,6 +399,7 @@ export function homeOf(model: Model, now: DateTime.Utc, viewer: Option.Option<Si
 			)
 		),
 		board,
+		breakdownRead: reads.breakdownRead,
 		devices:
 			!isSavedRead(model.account) &&
 			Option.exists(viewer, found => found.role === 'Admin') &&
@@ -431,8 +424,6 @@ export const DEVICES = 'Tailnet devices'
 export function deviceSymbol(os: string) {
 	return os === 'iOS' || os === 'android' || os === 'Android' ? 'iphone' : 'laptopcomputer'
 }
-
-export const ONLINE = 'Online'
 
 export type SectionInput = {
 	readonly home: {readonly board: Option.Option<Board>}

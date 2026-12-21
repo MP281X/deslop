@@ -54,13 +54,12 @@ export function spendSection(theme: Theme, usage: Option.Option<Usage>, range: R
 					Modifier.cases.frame.make({maxWidth: Option.some(Infinity)})
 				]),
 				historyTicks([`−${rangeLabel(range)}`, 'Now']),
-				...Option.toArray(
-					Option.map(usage, found =>
-						text(
-							Option.getOrElse(found.peak, () => noCallsWithin(range)),
-							[Modifier.cases.font.make({textStyle: Option.some('footnote')}), SECONDARY]
-						)
-					)
+				text(
+					Option.match(usage, {
+						onNone: Function.constant('—'),
+						onSome: found => Option.getOrElse(found.peak, () => noCallsWithin(range))
+					}),
+					[Modifier.cases.font.make({textStyle: Option.some('footnote')}), SECONDARY]
 				)
 			)
 	])

@@ -11,7 +11,6 @@ import {
 	Schema,
 	String,
 	Struct,
-	Tuple,
 	pipe
 } from 'effect'
 
@@ -53,6 +52,7 @@ import {AppId, ItemId, type InventoryItem, type InventoryWatch} from '#inventory
 import {
 	absenceConfirmed,
 	listItem,
+	itemStatus,
 	restartsCount,
 	workloadPage,
 	workloadTitle,
@@ -196,37 +196,39 @@ export function selectHistory(
 	layout: {readonly implicitDetailVisible: boolean}
 ) {
 	const rows = rowsOf(inventory)
-	// Until a service is chosen the home opens the row its ranking leads with when that row is in trouble, else the machine, as soon as there is an inventory to show it from.
+	// Prefer trouble, then a running service. Live CPU samples can reorder the list without replacing the open detail.
+	const page = pageOf(route)
 	const defaultApp =
-		pageOf(route) === 'exposures'
+		page === 'exposures'
 			? Option.map(Array.head(exposureRows(rows)), Struct.get('opens'))
-			: pipe(
-					// The failed or restarting row the home ranks first, as its ranking orders trouble: the most restarts in the hour, then the Apps page's services before any other row, each in the inventory's order.
-					rows,
-					Array.filter(row => row.item.health === 'error' && row.item.kind !== 'exposure'),
-					Array.map(row => ({
-						elsewhere: workloadPage(row.item) !== 'apps' || row.item.kind === 'port',
-						id: row.item.id,
-						restarts: Option.match(AsyncResult.value(inventory), {
-							onNone: Function.constant(0),
-							onSome: found => restartsCount(startsOf(current.starts, row.item), found.time)
+			: Option.flatMap(AsyncResult.value(inventory), snapshot => {
+					if (page !== HOME) return Option.some(MACHINE)
+					return pipe(
+						rows,
+						Array.filter(row => row.item.kind !== 'exposure'),
+						Array.map(row => {
+							const restarts = restartsCount(startsOf(current.starts, row.item), snapshot.time)
+							return {
+								elsewhere: workloadPage(row.item) !== 'apps' || row.item.kind === 'port',
+								id: row.item.id,
+								load: row.item.running ? 1 : 0,
+								restarts,
+								tier: heatTier({restarts, status: itemStatus(row.item)}, Option.none())
+							}
+						}),
+						Array.filter(entry => !entry.elsewhere || entry.tier < 3),
+						Array.match({
+							onEmpty: Option.none,
+							onNonEmpty: entries =>
+								Option.some(
+									Array.min(entries, (a, b) => {
+										const order = heatOrder(a, b)
+										return order === 0 ? Order.Boolean(a.elsewhere, b.elsewhere) : order
+									}).id
+								)
 						})
-					})),
-					Array.match({
-						onEmpty: Option.none,
-						onNonEmpty: found =>
-							Option.some(
-								Array.min(
-									found,
-									Order.mapInput(Order.Tuple([Order.flip(Order.Number), Order.Boolean]), entry =>
-										Tuple.make(entry.restarts, entry.elsewhere)
-									)
-								).id
-							)
-					}),
-					Option.filter(() => pageOf(route) === HOME),
-					Option.orElse(() => Option.liftPredicate(MACHINE, () => Option.isSome(AsyncResult.value(inventory))))
-				)
+					)
+				})
 	const target = Option.orElse(appOf(route), () => defaultApp)
 	const effectiveApp =
 		Option.isSome(routeDepth(route)) && (layout.implicitDetailVisible || isDetail(route))
@@ -448,7 +450,15 @@ export function screenOf(model: Model, now: DateTime.Utc, metric: TimelineMetric
 		// What a search on the home finds: every app, job and preview.
 		homeRows: Array.filter(itemsOf(model, rows, Function.constTrue, now), () => searching),
 		// The machine's live strip, CPU · RAM · Disk side by side: each one's newest figure in its state's ink, what it is of, and its span as a spark on the machine's real capacity.
-		host: Option.map(machine, found => hostBands(processBoard, found)),
+		host: hostBands(
+			processBoard,
+			Option.getOrElse(machine, () => ({
+				diskTotal: 0,
+				diskUsed: Option.none<number>(),
+				latestCpu: Option.none<number>(),
+				memoryTotal: 0
+			}))
+		),
 		// The link a row opens: the route Select goes to.
 		href: (target: ItemId) =>
 			Option.getOrUndefined(
@@ -466,6 +476,10 @@ export function screenOf(model: Model, now: DateTime.Utc, metric: TimelineMetric
 		list,
 		machine,
 		machineSelected: Option.contains(id, MACHINE),
+		machineTitle: Option.match(machine, {
+			onNone: () => sectionOf(SECTIONS, 'machine').label,
+			onSome: found => found.name
+		}),
 		// An old list's age says enough: its history is as old.
 		notice: Option.isSome(snapshot)
 			? Option.getOrUndefined(

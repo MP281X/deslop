@@ -201,6 +201,10 @@ function memoryCell(h: WebHost, points: Series, board: Board, capacity: number, 
 // The usage a row draws: its series over the board, and the machine's memory its RAM spark tops out at.
 type RowUsage = {readonly board: Board; readonly cpu: Series; readonly memory: Series; readonly memoryTotal: number}
 
+function nameHead(h: WebHost, axis: ReturnType<typeof trackAxis>) {
+	return ['Name', Meta(h, `${axis[0]}–${axis[1]}`)]
+}
+
 // A metric's header: its name, which sorts the rows by its peak, the arrow saying which way.
 function sortHead(h: WebHost, screen: AppsTableOptions, metric: Metric) {
 	if (Predicate.isUndefined(screen.order)) return COLUMNS[metric].label
@@ -268,7 +272,7 @@ export function appsTable(h: WebHost, screen: AppsTableOptions) {
 	const axis = trackAxis(board, screen)
 	return Table(h, {
 		columns: [COLUMNS.name, COLUMNS.cpu, COLUMNS.memory],
-		head: ['Name', [sortHead(h, screen, 'cpu'), Meta(h, `${axis[0]}–${axis[1]}`)], sortHead(h, screen, 'memory')],
+		head: [nameHead(h, axis), sortHead(h, screen, 'cpu'), sortHead(h, screen, 'memory')],
 		key: 'apps',
 		label: sectionOf(SECTIONS, 'apps').label,
 		rows: [
@@ -306,7 +310,7 @@ export function processTree(h: WebHost, screen: DeployScreen) {
 		processes.error && Notice(h, {text: 'Process history incomplete', tone: 'warning'}),
 		Table(h, {
 			columns: [PROCESS_COLUMNS.name, PROCESS_COLUMNS.cpu, PROCESS_COLUMNS.memory],
-			head: [Meta(h, `${axis[0]}–${axis[1]}`), sortHead(h, screen, 'cpu'), sortHead(h, screen, 'memory')],
+			head: [nameHead(h, axis), sortHead(h, screen, 'cpu'), sortHead(h, screen, 'memory')],
 			key: 'processes',
 			label: PROCESS_HOUR,
 			rows: Array.map(processes.rows, entry =>
@@ -397,7 +401,7 @@ export function heatTable(h: WebHost, screen: HeatOptions) {
 	const axis = trackAxis(screen.processBoard, screen)
 	return Table(h, {
 		columns: [HEAT_COLUMNS.name, HEAT_COLUMNS[screen.usageMetric]],
-		head: ['Name', [Meta(h, `${axis[0]}–${axis[1]}`), LABEL[screen.usageMetric]]],
+		head: [nameHead(h, axis), LABEL[screen.usageMetric]],
 		key: 'heat',
 		label: 'Services by heat',
 		rows: Array.flatMap(screen.usage, entry => {
@@ -457,33 +461,28 @@ export function heatTable(h: WebHost, screen: HeatOptions) {
 
 // The machine's live strip, CPU · RAM · Disk side by side, each figure over its span's spark on the machine's real capacity, in its state's ink near the top.
 export function hostStrip(h: WebHost, screen: AppsTableOptions) {
-	return Option.getOrUndefined(
-		Option.map(screen.host, bands =>
-			Block(h, {key: 'host', label: 'Machine'}).children(
-				Readouts(
-					h,
-					'host',
-					Array.map(bands, band => ({
-						chart: Spark(h, {
-							label: `${band.label}, ${band.value}`,
-							max: Number.max(band.capacity, 1),
-							pending: screen.history === 'pending',
-							points: band.points,
-							tall: true,
-							tone: band.tone
-						}),
-						label: band.label,
-						note: band.note,
-						tone: band.tone,
-						unit: Option.getOrUndefined(Option.map(band.figure, Struct.get('unit'))),
-						value: Option.match(band.figure, {
-							onNone: () => band.value,
-							onSome: figure => `${figure.prefix}${figure.value}`
-						})
-					})),
-					{strip: true}
-				)
-			)
+	return Block(h, {key: 'host', label: 'Machine'}).children(
+		Readouts(
+			h,
+			'host',
+			Array.map(screen.host, band => ({
+				chart: Spark(h, {
+					label: `${band.label}, ${band.value}`,
+					max: Number.max(band.capacity, 1),
+					pending: screen.history === 'pending',
+					points: band.points,
+					tall: true,
+					tone: band.tone
+				}),
+				label: band.label,
+				note: band.note ?? '\u00a0',
+				tone: band.tone,
+				unit: Option.getOrUndefined(Option.map(band.figure, Struct.get('unit'))),
+				value: Option.match(band.figure, {
+					onNone: () => band.value,
+					onSome: figure => `${figure.prefix}${figure.value}`
+				})
+			}))
 		)
 	)
 }

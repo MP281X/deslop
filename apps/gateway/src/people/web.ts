@@ -28,7 +28,7 @@ const VARIANTS = {approve: 'primary', deny: 'default', remove: 'danger'} as cons
 
 // A person's name and line, then the one answer their row asks for: Allow and Deny for a request.
 const PERSON_COLUMNS = {
-	action: {end: true, label: 'Answer', width: 'max-content'},
+	action: {end: true, label: 'Answer', width: 'minmax(min-content, min(36%, 132px))'},
 	name: {label: 'Person', width: 'minmax(0, 1fr)'}
 } satisfies Record<string, ColumnOptions>
 
@@ -104,14 +104,19 @@ function personRows(h: WebHost, person: PersonRow, options: {readonly screen?: L
 export function peopleTable(
 	h: WebHost,
 	people: {readonly members: readonly PersonRow[]; readonly waiting: readonly PersonRow[]},
-	options: {readonly screen?: ListedScreen; readonly standing?: ReturnType<typeof standingOf>} = {}
+	options: {readonly screen?: ListedScreen} = {}
 ) {
 	if (Array.isReadonlyArrayEmpty(people.waiting) && Array.isReadonlyArrayEmpty(people.members)) {
 		return Empty(h, {symbol: SECTION_SYMBOLS.people, title: NO_PEOPLE})
 	}
-	const standing = options.standing ?? standingOf(people)
+	const standing = standingOf(people)
 	return Table(h, {
-		columns: [PERSON_COLUMNS.name, PERSON_COLUMNS.action],
+		columns: [
+			PERSON_COLUMNS.name,
+			Predicate.isNotUndefined(options.screen) && Array.isReadonlyArrayNonEmpty(standing.waiting)
+				? PERSON_COLUMNS.action
+				: {...PERSON_COLUMNS.action, width: 'max-content'}
+		],
 		groups: [
 			Array.isReadonlyArrayNonEmpty(people.waiting) &&
 				TableGroup(h, {

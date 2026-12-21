@@ -73,6 +73,7 @@ function modelOf(sessions: readonly ListedSession[], requests: AsyncResult.Async
 		admission: Option.none(),
 		answered: [],
 		asking: Option.none(),
+		breakdownVisible: false,
 		devices: AsyncResult.initial(),
 		endFailed: Option.none(),
 		endPending: HashSet.empty(),
@@ -232,6 +233,7 @@ it('draws each section once its own reads arrive, and says where one could not b
 		{
 			...modelOf([phone], AsyncResult.success([])),
 			account: AsyncResult.success(Option.some(admin)),
+			devices: AsyncResult.success([]),
 			people: AsyncResult.failure(
 				Cause.fail(AuthError.make({message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})}))
 			)

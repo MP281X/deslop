@@ -21,7 +21,7 @@ import type {ToolbarOptions} from '@deslop/components/model'
 import {Range} from '@deslop/components/range'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
-import {Refresh, observeRead} from '@deslop/runtime/client/shell'
+import {Refresh, observeDetailPane, observeRead} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import type {SessionId, UserId} from '@deslop/runtime/shared/auth'
@@ -129,6 +129,7 @@ const Screen = Component.define({
 		admission: Option.none(),
 		answered: [],
 		asking: Option.none(),
+		breakdownVisible: false,
 		devices: AsyncResult.initial(),
 		...resetSessions,
 		frame: [],
@@ -207,6 +208,7 @@ const Screen = Component.define({
 				writable: canReplace(model)
 			},
 			pickRange: p.part(chooseToolbar(Range, choice => Message.PickRange({range: choice.id}))),
+			pickSpan: p.part((el, event: string, span: Range) => el.on(event, Message.PickRange({range: span}))),
 			// The web command bar’s query.
 			query: model.query,
 			range,
@@ -239,6 +241,7 @@ const Screen = Component.define({
 			const groups = peopleGroups(people)
 			return {
 				...answered,
+				breakdownVisible: model.breakdownVisible,
 				ending,
 				home,
 				...groups,
@@ -294,6 +297,10 @@ const Screen = Component.define({
 		const home = isHome($.model.route)
 		const member = memberOf($.model.account)
 		return [
+			Subscription.make(
+				'detail-pane',
+				observeDetailPane(visible => Message.BreakdownVisibility({visible}))
+			),
 			Router.subscription(GatewayRoute, $.model.route, route => Message.Route({route})),
 			home &&
 				Subscription.make(
@@ -466,6 +473,7 @@ const Screen = Component.define({
 		AskEndSession: ($, message) =>
 			$.evolve({ending: Option.map(endable($.model.sessions, $.model.endPending, message.id), Struct.get('id'))}),
 		Back: $ => $.run(Command.asNoop(Router.Replace.make({route: GatewayRoute.Home({search: {}})}))),
+		BreakdownVisibility: ($, message) => $.evolve({breakdownVisible: message.visible}),
 		CancelAsk: $ => $.evolve({asking: Option.none()}),
 		CancelEndSession: $ => $.evolve({ending: Option.none()}),
 		Confirm: ($, message) =>
