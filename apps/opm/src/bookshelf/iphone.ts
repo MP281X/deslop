@@ -1,4 +1,4 @@
-import {Function, Option, Predicate} from 'effect'
+import {Array, Function, Option, Predicate, Schema, Struct} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
@@ -7,6 +7,7 @@ import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
+import {Modifier} from '@deslop/components/native/modifiers'
 import {sectionsOf, splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
@@ -45,13 +46,43 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 				account: screen.accountSignOut,
 				detail: {content: Function.constUndefined, read: READY, title: ''},
 				list: {
+					// Put the picker in the navigation bar. On an open landscape launch the large title can intercept taps below the bar.
+					accessory: screen.choose(
+						system
+							.Picker<never>()
+							.prop('label', 'Series')
+							.prop('selection', screen.section)
+							.prop('modifiers', [
+								Modifier.cases.pickerStyle.make({style: 'segmented'}),
+								Modifier.cases.fixedSize.make({horizontal: true})
+							])
+							.children(
+								system
+									.Slot<never>()
+									.prop('name', 'content')
+									.children(
+										...Array.map(FILTERS, item =>
+											system
+												.Text<never>()
+												.key(item.id)
+												.prop('text', item.label)
+												.prop('modifiers', [Modifier.cases.tag.make({tag: item.id})])
+										)
+									)
+							),
+						'selectionChange',
+						payload =>
+							Option.map(
+								Schema.decodeUnknownOption(Schema.Struct({selection: Schema.NonEmptyString}))(payload),
+								Struct.get('selection')
+							)
+					),
 					content: () => chapterList(screen, theme),
 					notice: screen.notice,
 					place: placeOf(screen, `chapters:${screen.section}`),
 					read,
 					subtitle: screen.headLine,
 					title: CHAPTERS.label,
-					views: {choose: screen.choose, items: FILTERS, selected: screen.section},
 					// Its first read waits in inset-grouped cover rows matching the real chapter row height.
 					waiting: () => chapterListPlaceholder(theme)
 				},
