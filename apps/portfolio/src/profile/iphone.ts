@@ -1,6 +1,4 @@
-import {Array, Function, Number, Option, Schema, String} from 'effect'
-
-import {Component, UiSchema} from 'effect/ui'
+import {Array, Number, Option, Schema, String} from 'effect'
 
 import {failureAlert} from '@deslop/components/components'
 import {overlay} from '@deslop/components/native'
@@ -8,7 +6,7 @@ import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {glassAction} from '@deslop/components/native/hero'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {anchoredPage, jumpBar} from '@deslop/components/native/page'
+import {anchoredPage} from '@deslop/components/native/page'
 import type {Leaf} from '@deslop/components/native/pane'
 import {MONO_LINE, chipFlow, turningChevron} from '@deslop/components/native/pane'
 import {sectionsOf, splitPane} from '@deslop/components/native/split'
@@ -19,25 +17,13 @@ import {READY} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
 
-import type {Part, PortfolioScreen} from '#app'
+import type {PortfolioScreen} from '#app'
 
 import {ProfileScreen, SECTION_TITLES, SECTIONS} from './shared.ts'
 import type {ReachMark} from './shared.ts'
 
 // Portfolio's own accent, the web's primary in each appearance: it marks the current job alone.
 const ACCENTS = {dark: '#fd7357', light: '#bd4630'} satisfies Record<Scheme, string>
-
-// The jump bar's parts, the same in both poses, so a fold neither moves the page nor changes the bar.
-const JUMPS = ['experience', 'projects', 'skills', 'education'] as const satisfies readonly Part[]
-
-// The part the jump bar marks for the part at the top: itself, else the first, which the top leads into.
-const MARKED = {
-	education: 'education',
-	experience: 'experience',
-	projects: 'projects',
-	skills: 'skills',
-	top: 'experience'
-} as const satisfies Record<Part, Part>
 
 // GitHub has no SF Symbol, so the iPhone names its code with brackets where the web draws GitHub's mark.
 function sfSymbol(symbol: ReachMark) {
@@ -129,38 +115,6 @@ function titleLine(name: string, period: string) {
 		)
 }
 
-// Breathing room above the floating jump bar once its actual height is measured.
-const JUMP_BAR_GAP = 12
-
-export type JumpBarMessage = typeof JumpBarMessage.Type
-export const JumpBarMessage = UiSchema.TaggedEnum({Measured: {height: Schema.Finite}})
-
-// Measures the floating jump bar's rendered height so the last section clears it cleanly without a hardcoded guess or remounting the scroll view.
-const JumpBarClearance = Component.define({
-	message: JumpBarMessage,
-	model: Schema.Finite,
-	name: 'PortfolioJumpBarClearance',
-	restore: false
-}).make({
-	init: Function.constant(0),
-	parts: (p, height) => ({
-		clearance: height > 0 ? height + JUMP_BAR_GAP : 0,
-		measure: p.part((el, event: string) =>
-			el.on(event, (payload: unknown) =>
-				Option.getOrUndefined(
-					Option.map(
-						Schema.decodeUnknownOption(Schema.Struct({onGeometryChange: Schema.Struct({height: Schema.Finite})}))(
-							payload
-						),
-						found => JumpBarMessage.Measured({height: Math.ceil(found.onGeometryChange.height)})
-					)
-				)
-			)
-		)
-	}),
-	update: {Measured: ($, event) => (event.height > 0 && event.height !== $.model ? $.set(event.height) : $.model)}
-})
-
 // Who is looking now, the first thing on the page and always there, so nothing under it moves when someone comes or goes: the count over their names, a tap opening each name and where they are, a second closing them. Signed out, a tap signs the owner in; unreachable, it reads again.
 function lookingRow(screen: PortfolioScreen) {
 	const toggles = screen.looking.tap === 'toggle'
@@ -224,232 +178,168 @@ function lookingRow(screen: PortfolioScreen) {
 		)
 }
 
-// Portfolio's one screen, the same page folded and open: who is looking, then the CV read straight down, Print in the bar. The line under the name says how current it is and how many look now. Every job's lines stand in view on a timeline, the current one marked in the accent; a glass jump bar at the thumb reaches each part.
+// Portfolio's one screen, the same page folded and open: who is looking, then the CV read straight down, Print in the bar. The line under the name says how current it is and how many look now. Every job's lines stand in view on a timeline, the current one marked in the accent.
 export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 	return NativeTheme(h, theme => {
 		const palette = iphonePalettes[theme.scheme]
-		const parts: readonly {readonly id: Part; readonly lines: readonly Leaf<never>[]}[] = [
-			{
-				id: 'top',
-				lines: [
-					lookingRow(screen),
+		const lines: readonly Leaf<never>[] = [
+			lookingRow(screen),
+			system
+				.Column<never>()
+				.prop('alignment', 'leading')
+				.prop('spacing', 10)
+				.prop('modifiers', [FILL, GUTTER])
+				.children(
+					text(ProfileScreen.profile.title, [
+						Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('medium')}),
+						Modifier.cases.foregroundStyle.make({style: ACCENTS[theme.scheme]})
+					]),
+					text(ProfileScreen.summary, [Modifier.cases.font.make({textStyle: Option.some('body')})]),
 					system
-						.Column<never>()
-						.prop('alignment', 'leading')
-						.prop('spacing', 10)
-						.prop('modifiers', [FILL, GUTTER])
+						.Stack<never>()
+						.prop('spacing', 4)
+						.prop('modifiers', [
+							// The place alone: combining would read the pin's symbol name too.
+							Modifier.cases.accessibilityElement.make({children: 'ignore'}),
+							Modifier.cases.accessibilityLabel.make({label: ProfileScreen.profile.location})
+						])
 						.children(
-							text(ProfileScreen.profile.title, [
-								Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('medium')}),
-								Modifier.cases.foregroundStyle.make({style: ACCENTS[theme.scheme]})
-							]),
-							text(ProfileScreen.summary, [Modifier.cases.font.make({textStyle: Option.some('body')})]),
 							system
-								.Stack<never>()
-								.prop('spacing', 4)
-								.prop('modifiers', [
-									// The place alone: combining would read the pin's symbol name too.
-									Modifier.cases.accessibilityElement.make({children: 'ignore'}),
-									Modifier.cases.accessibilityLabel.make({label: ProfileScreen.profile.location})
-								])
-								.children(
-									system
-										.Image<never>()
-										.prop('systemName', 'mappin.and.ellipse')
-										.prop('modifiers', [
-											Modifier.cases.font.make({textStyle: Option.some('footnote')}),
-											SECONDARY,
-											HIDDEN
-										]),
-									text(ProfileScreen.profile.location, [
-										Modifier.cases.font.make({textStyle: Option.some('footnote')}),
-										SECONDARY
-									])
-								),
-							// Flow layout keeps all three capsules on one row where width allows and wraps cleanly on narrow widths without squishing.
-							chipFlow<never>(
-								Array.map(ProfileScreen.reach, contact =>
-									glassAction<never>(
-										system,
-										{
-											key: `reach:${contact.label}`,
-											label: contact.label,
-											symbol: sfSymbol(contact.symbol),
-											tint: palette.ink
-										},
-										el => screen.open(el, 'buttonPress', contact.label, contact.href)
-									)
-								)
-							).prop('modifiers', [Modifier.cases.padding.make({top: Option.some(2)})])
-						)
-				]
-			},
-			{
-				id: 'experience',
-				lines: [
-					heading(SECTION_TITLES.experience),
-					...Array.flatMap(ProfileScreen.experience, (job, index) => {
-						const rule = index !== Number.decrement(ProfileScreen.experience.length)
-						const end = Number.decrement(job.highlights.length)
-						return [
-							timeline({
-								line: system
-									.Column<never>()
-									.prop('alignment', 'leading')
-									.prop('spacing', 4)
-									.prop('modifiers', [FILL])
-									.children(
-										titleLine(job.company, job.period),
-										text(Array.join(job.details, ' · '), [SUBHEADLINE, SECONDARY])
-									),
-								mark: index === 0 ? 'current' : 'past',
-								rule,
-								scheme: theme.scheme
-							}),
-							...Array.map(job.highlights, (line, at) =>
-								timeline({
-									line: system
-										.Stack<never>()
-										.prop('alignment', 'firstTextBaseline')
-										.prop('spacing', 8)
-										.prop('modifiers', [
-											Modifier.cases.padding.make({
-												bottom: Option.some(at === end && rule ? 20 : 0),
-												top: Option.some(at === 0 ? 8 : 4)
-											})
-										])
-										.children(text('–', [SUBHEADLINE, SECONDARY, HIDDEN]), text(line, [SUBHEADLINE, FILL])),
-									mark: 'none',
-									rule,
-									scheme: theme.scheme
-								})
+								.Image<never>()
+								.prop('systemName', 'mappin.and.ellipse')
+								.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')}), SECONDARY, HIDDEN]),
+							text(ProfileScreen.profile.location, [
+								Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+								SECONDARY
+							])
+						),
+					// Flow layout keeps all three capsules on one row where width allows and wraps cleanly on narrow widths without squishing.
+					chipFlow<never>(
+						Array.map(ProfileScreen.reach, contact =>
+							glassAction<never>(
+								system,
+								{
+									key: `reach:${contact.label}`,
+									label: contact.label,
+									symbol: sfSymbol(contact.symbol),
+									tint: palette.ink
+								},
+								el => screen.open(el, 'buttonPress', contact.label, contact.href)
 							)
-						]
-					})
-				]
-			},
-			{
-				id: 'projects',
-				lines: [
-					heading(SECTION_TITLES.projects),
-					...Array.map(ProfileScreen.projects, (project, index) =>
-						system
+						)
+					).prop('modifiers', [Modifier.cases.padding.make({top: Option.some(2)})])
+				),
+			heading(SECTION_TITLES.experience),
+			...Array.flatMap(ProfileScreen.experience, (job, index) => {
+				const rule = index !== Number.decrement(ProfileScreen.experience.length)
+				const end = Number.decrement(job.highlights.length)
+				return [
+					timeline({
+						line: system
 							.Column<never>()
 							.prop('alignment', 'leading')
 							.prop('spacing', 4)
-							.prop('modifiers', [FILL, GUTTER, Modifier.cases.padding.make({top: Option.some(index === 0 ? 0 : 16)})])
+							.prop('modifiers', [FILL])
 							.children(
-								text(project.name, [HEADLINE]),
-								text(project.role, [MONO_LINE, SECONDARY]),
-								text(project.description, [SUBHEADLINE, FILL]),
-								text(project.stack, [MONO_LINE, SECONDARY]),
-								screen.open(
-									system
-										.Button<never>()
-										.key(`source:${project.name}`)
-										.prop('label', ProfileScreen.sourceLabel)
-										.prop('systemImage', 'arrow.up.right')
-										.prop('modifiers', [
-											Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('medium')}),
-											Modifier.cases.buttonStyle.make({style: 'plain'}),
-											Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
-											Modifier.cases.accessibilityLabel.make({label: `${ProfileScreen.sourceLabel}: ${project.name}`}),
-											Modifier.cases.padding.make({top: Option.some(2)})
-										]),
-									'buttonPress',
-									`${project.name} source`,
-									project.href
-								)
-							)
+								titleLine(job.company, job.period),
+								text(Array.join(job.details, ' · '), [SUBHEADLINE, SECONDARY])
+							),
+						mark: index === 0 ? 'current' : 'past',
+						rule,
+						scheme: theme.scheme
+					}),
+					...Array.map(job.highlights, (line, at) =>
+						timeline({
+							line: system
+								.Stack<never>()
+								.prop('alignment', 'firstTextBaseline')
+								.prop('spacing', 8)
+								.prop('modifiers', [
+									Modifier.cases.padding.make({
+										bottom: Option.some(at === end && rule ? 20 : 0),
+										top: Option.some(at === 0 ? 8 : 4)
+									})
+								])
+								.children(text('–', [SUBHEADLINE, SECONDARY, HIDDEN]), text(line, [SUBHEADLINE, FILL])),
+							mark: 'none',
+							rule,
+							scheme: theme.scheme
+						})
 					)
 				]
-			},
-			{
-				id: 'skills',
-				lines: [
-					heading(SECTION_TITLES.skills),
-					...Array.map(ProfileScreen.skills, (skill, index) =>
-						system
-							.Column<never>()
-							.prop('alignment', 'leading')
-							.prop('spacing', 2)
-							.prop('modifiers', [FILL, GUTTER, Modifier.cases.padding.make({top: Option.some(index === 0 ? 0 : 12)})])
-							.children(text(skill.area, [HEADLINE]), text(skill.items, [SUBHEADLINE, SECONDARY, FILL]))
+			}),
+			heading(SECTION_TITLES.projects),
+			...Array.map(ProfileScreen.projects, (project, index) =>
+				system
+					.Column<never>()
+					.prop('alignment', 'leading')
+					.prop('spacing', 4)
+					.prop('modifiers', [FILL, GUTTER, Modifier.cases.padding.make({top: Option.some(index === 0 ? 0 : 16)})])
+					.children(
+						text(project.name, [HEADLINE]),
+						text(project.role, [MONO_LINE, SECONDARY]),
+						text(project.description, [SUBHEADLINE, FILL]),
+						text(project.stack, [MONO_LINE, SECONDARY]),
+						screen.open(
+							system
+								.Button<never>()
+								.key(`source:${project.name}`)
+								.prop('label', ProfileScreen.sourceLabel)
+								.prop('systemImage', 'arrow.up.right')
+								.prop('modifiers', [
+									Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('medium')}),
+									Modifier.cases.buttonStyle.make({style: 'plain'}),
+									Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
+									Modifier.cases.accessibilityLabel.make({label: `${ProfileScreen.sourceLabel}: ${project.name}`}),
+									Modifier.cases.padding.make({top: Option.some(2)})
+								]),
+							'buttonPress',
+							`${project.name} source`,
+							project.href
+						)
 					)
-				]
-			},
-			{
-				id: 'education',
-				lines: [
-					heading(SECTION_TITLES.education),
-					...Array.map(ProfileScreen.education, study =>
-						system
-							.Column<never>()
-							.prop('alignment', 'leading')
-							.prop('spacing', 2)
-							.prop('modifiers', [FILL, GUTTER])
-							.children(
-								titleLine(study.title, study.period),
-								text(Array.join(study.details, ' · '), [SUBHEADLINE, SECONDARY, FILL])
-							)
-					),
-					heading(SECTION_TITLES.languages),
-					...Array.map(ProfileScreen.languages, language =>
-						system
-							.Stack<never>()
-							.prop('modifiers', [FILL, GUTTER, Modifier.cases.padding.make({bottom: Option.some(4)})])
-							.children(
-								text(language.language, [Modifier.cases.font.make({textStyle: Option.some('body')})]),
-								system.Spacer<never>(),
-								text(language.level, [SUBHEADLINE, SECONDARY])
-							)
+			),
+			heading(SECTION_TITLES.skills),
+			...Array.map(ProfileScreen.skills, (skill, index) =>
+				system
+					.Column<never>()
+					.prop('alignment', 'leading')
+					.prop('spacing', 2)
+					.prop('modifiers', [FILL, GUTTER, Modifier.cases.padding.make({top: Option.some(index === 0 ? 0 : 12)})])
+					.children(text(skill.area, [HEADLINE]), text(skill.items, [SUBHEADLINE, SECONDARY, FILL]))
+			),
+			heading(SECTION_TITLES.education),
+			...Array.map(ProfileScreen.education, study =>
+				system
+					.Column<never>()
+					.prop('alignment', 'leading')
+					.prop('spacing', 2)
+					.prop('modifiers', [FILL, GUTTER])
+					.children(
+						titleLine(study.title, study.period),
+						text(Array.join(study.details, ' · '), [SUBHEADLINE, SECONDARY, FILL])
 					)
-				]
-			}
+			),
+			heading(SECTION_TITLES.languages),
+			...Array.map(ProfileScreen.languages, language =>
+				system
+					.Stack<never>()
+					.prop('modifiers', [FILL, GUTTER, Modifier.cases.padding.make({bottom: Option.some(4)})])
+					.children(
+						text(language.language, [Modifier.cases.font.make({textStyle: Option.some('body')})]),
+						system.Spacer<never>(),
+						text(language.level, [SUBHEADLINE, SECONDARY])
+					)
+			)
 		]
 		const page = {
 			content: () =>
-				// The jump bar floats over the page rather than in a bar of its own: a bar's safe area rebuilds the page's scroll view when a fold is reversed mid-gesture, losing its line.
-				JumpBarClearance(h, {
-					key: 'jump-clearance',
-					view: footer =>
-						system
-							.Overlay<never>()
-							.prop('alignment', 'bottom')
-							.children(
-								anchoredPage<never>(h, system, {
-									// The same page in both poses: a fold keeps it and its line.
-									key: 'cv',
-									moved: screen.moved,
-									parts: Array.map(parts, part =>
-										part.id === 'education'
-											? {
-													...part,
-													lines: [
-														...part.lines,
-														system
-															.Spacer<never>()
-															.prop('modifiers', [Modifier.cases.frame.make({height: Option.some(footer.clearance)})])
-													]
-												}
-											: part
-									),
-									place: `${screen.place.part}:${screen.place.line}`
-								}),
-								footer.measure(
-									system
-										.Stack<never>()
-										.prop('modifiers', [Modifier.cases.onGeometryChange.make({})])
-										.children(
-											jumpBar<never, Part>(system, {
-												choose: screen.jump,
-												parts: Array.map(JUMPS, part => ({id: part, label: SECTION_TITLES[part]})),
-												selected: MARKED[screen.place.part]
-											})
-										),
-									'globalEvent'
-								)
-							)
+				// One continuous part keeps each line anchored across folds without reserving room to bring the last heading to the top.
+				anchoredPage<never>(h, system, {
+					key: 'cv',
+					moved: screen.moved,
+					parts: [{id: 'cv', lines}],
+					place: `cv:${screen.place}`
 				}),
 			read: READY,
 			subtitle: screen.looking.line,

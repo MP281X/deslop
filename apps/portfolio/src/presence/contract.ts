@@ -16,10 +16,10 @@ export type VisitorId = typeof VisitorId.Type
 export const VisitorId = pipe(Schema.NonEmptyString.check(Schema.isMaxLength(32)), Schema.brand('PortfolioVisitorId'))
 
 // A visitor's cursor keeps one colour of the palette. Nothing is blue.
-export const PREFERRED = ['#da702c', '#d0a215', '#3aa99f', '#8b7ec8'] as const
+export const PREFERRED = ['#da702c', '#d0a215', '#3aa99f', '#dd5d63'] as const
 export const ROOM_SIZE = 128
 
-// Keep the site's four original visitor colours first. Spread overflow around the hue circle, skipping the blues, hues 190–245° as the lint rule reads them.
+// Spread overflow around the hue circle, keeping only reds, greens and the warm shades between them, through teal.
 export const extraColors = pipe(
 	Array.makeBy(2 * ROOM_SIZE, index => {
 		const hue = index * 2.399963229728653
@@ -31,14 +31,7 @@ export const extraColors = pipe(
 		const blue = channel((2 * Math.PI) / 3)
 		return {blue, green, hex: `#${String.padStart((red * 65_536 + green * 256 + blue).toString(16), 6, '0')}`, red}
 	}),
-	Array.filter(colour => {
-		const top = Number.max(colour.blue, Number.max(colour.red, colour.green))
-		const spread = top - Number.min(colour.blue, Number.min(colour.red, colour.green))
-		return !Number.between(top === colour.blue && spread > 0 ? 240 + (60 * (colour.red - colour.green)) / spread : 0, {
-			maximum: 245,
-			minimum: 190
-		})
-	}),
+	Array.filter(colour => colour.blue <= colour.green),
 	Array.take(ROOM_SIZE - PREFERRED.length)
 )
 export type Color = typeof Color.Type

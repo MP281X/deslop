@@ -31,22 +31,17 @@ class Link extends Schema.Class<Link, {readonly brand: unique symbol}>('portfoli
 export type Failure = typeof Failure.Type
 export const Failure = Schema.TaggedUnion({Link: Link.fields, Print: {}})
 
-// The part of the iPhone's page at its top: who is looking and the person, then each heading the jump bar reaches, the same in both poses.
-export type Part = typeof Part.Type
-export const Part = Schema.Literals(['top', 'experience', 'projects', 'skills', 'education'])
-
-// The line of the page at its top as Swift names it: its part, and how many lines into that part it sits, such as `experience:3`.
+// Swift names the line at the top of the continuous page, such as cv:3.
 export type PlaceId = typeof PlaceId.Type
-export const PlaceId = Schema.TemplateLiteralParser([Part, ':', Schema.Int])
+export const PlaceId = Schema.TemplateLiteralParser(['cv:', Schema.Int])
 
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	DismissedProblem: {},
 	Failed: {failure: Failure},
-	Jumped: {part: Part},
 	// Who is looking now, as the owner's live read last said, and when it said it.
 	Looked: {at: DateTimeUtcFromFiniteMillis, read: LookingRead},
-	Moved: {line: Schema.Int, part: Part},
+	Moved: {line: Schema.Int},
 	OpenedLink: Link.fields,
 	Printed: {},
 	RetriedOpen: {},
@@ -105,14 +100,14 @@ export class PortfolioReads extends Context.Service<PortfolioReads, Effect.Succe
 const Screen = Component.define({
 	message: Message,
 	// `failed` is the link the system refused, shown until it is dismissed or opens; `failures` counts them, one haptic each.
-	// `place` is the line at the top of the iPhone's page, the same part in both poses, so a fold keeps it.
+	// `place` is the line at the top of the iPhone's page, the same in both poses, so a fold keeps it.
 	// `looking` is who is looking now and `updated` when it last answered, both in memory only; `lookingOpen` whether their names show under the row.
 	model: Schema.Struct({
 		failed: Schema.Option(Failure),
 		failures: Schema.Finite,
 		looking: LookingRead,
 		lookingOpen: Schema.Boolean,
-		place: Schema.Struct({line: Schema.Int, part: Part}),
+		place: Schema.Int,
 		updated: Schema.Option(Schema.DateTimeUtc)
 	}),
 	name: 'Portfolio',
@@ -123,14 +118,12 @@ const Screen = Component.define({
 		failures: 0,
 		looking: AsyncResult.initial(),
 		lookingOpen: false,
-		place: {line: 0, part: 'top' as const},
+		place: 0,
 		updated: Option.none()
 	}),
 	parts: (p, model) => ({
 		dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissedProblem())),
 		failures: model.failures,
-		// The jump bar's button for a part.
-		jump: p.part((el, part: Part) => el.on('buttonPress', Message.Jumped({part}))),
 		// Who is looking now: the header's line, the Menu's summary, the row and its names.
 		looking: {...lookingOf(model.looking, model.updated), open: model.lookingOpen},
 		// The page's scroll, as Swift reports the line now at its top.
@@ -139,7 +132,7 @@ const Screen = Component.define({
 				Option.getOrUndefined(
 					Option.map(
 						Schema.decodeUnknownOption(Schema.Struct({scrollPosition: Schema.Struct({id: PlaceId})}))(payload),
-						found => Message.Moved({line: found.scrollPosition.id[2], part: found.scrollPosition.id[0]})
+						found => Message.Moved({line: found.scrollPosition.id[1]})
 					)
 				)
 			)
@@ -177,7 +170,6 @@ const Screen = Component.define({
 		DismissedProblem: $ => $.evolve({failed: Option.none()}),
 		Failed: ($, message) =>
 			$.evolve({failed: Option.some(message.failure), failures: Number.increment($.model.failures)}),
-		Jumped: ($, message) => $.evolve({place: {line: 0, part: message.part}}),
 		// Names close when nobody is left to name.
 		Looked: ($, message) =>
 			$.evolve({
@@ -187,12 +179,9 @@ const Screen = Component.define({
 			}),
 		// A fold reversed mid-gesture can rebuild the page's scroll view under the split, which then reports the page's first line. A reader scrolling up reaches it from the line just below, so only a jump there from further down is the rebuild's, and the place stays.
 		Moved: ($, message) =>
-			(message.part === 'top' &&
-				$.model.place.part !== 'top' &&
-				!($.model.place.part === 'experience' && $.model.place.line === 0)) ||
-			($.model.place.part === message.part && $.model.place.line === message.line)
+			(message.line === 0 && $.model.place > 1) || $.model.place === message.line
 				? $.model
-				: $.evolve({place: {line: message.line, part: message.part}}),
+				: $.evolve({place: message.line}),
 		OpenedLink: ($, message) =>
 			$.evolve({failed: Option.none()}).run(attempt(Failure.cases.Link.make({name: message.name, url: message.url}))),
 		Printed: $ => $.evolve({failed: Option.none()}).run(attempt(Failure.cases.Print.make({}))),

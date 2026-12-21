@@ -5,8 +5,7 @@ import {Array, Duration, Effect, Function, Option, Predicate, Schema, Stream, St
 import {Component, Mount, UiSchema} from 'effect/ui'
 
 import {Modifier} from './modifiers.ts'
-import {PROMINENT_ACTION} from './pane.ts'
-import type {ButtonElement, Leaf} from './pane.ts'
+import type {Leaf} from './pane.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
 import type {Press} from '#src/shared/model.ts'
@@ -97,7 +96,7 @@ const NativePlace = Component.define({
 	update: {Attached: ($, event) => $.evolve({id: Option.some(event.id)}), Placed: $ => $.evolve({placed: true})}
 })
 
-// A reading page that scrolls as one document, such as a CV: its parts stacked under the title, each a run of lines. Swift names the line `n` of part `id` as `id:n`. The line at its top is the screen's `place`, so a fold, a rotation or the jump bar keeps it there to the line, and each scroll reports the new one to `moved` as a `globalEvent`.
+// A reading page that scrolls as one document, such as a CV: its parts stacked under the title, each a run of lines. Swift names the line `n` of part `id` as `id:n`. The line at its top is the screen's `place`, so a fold or a rotation keeps it there to the line, and each scroll reports the new one to `moved` as a `globalEvent`.
 export function anchoredPage<M>(
 	h: Native.H<M>,
 	ui: SwiftUI,
@@ -161,48 +160,4 @@ export function anchoredPage<M>(
 			)
 		}
 	})
-}
-
-// The parts of a page a thumb can jump between, as a row of Liquid Glass buttons floating at its foot, the part in view filled. Each button reaches `choose` with its part's id.
-export function jumpBar<M, Id extends string>(
-	ui: SwiftUI,
-	options: {
-		readonly choose: (el: ButtonElement<M>, id: Id) => Leaf<M>
-		readonly parts: readonly {readonly id: Id; readonly label: string}[]
-		readonly selected: Id
-	}
-) {
-	return ui
-		.Stack<M>()
-		.key('jump')
-		.prop('spacing', 6)
-		.prop('modifiers', [
-			Modifier.cases.padding.make({bottom: Option.some(8), leading: Option.some(16), trailing: Option.some(16)}),
-			// A bar, as the system's tab bar: its labels keep the default text size, so every part stays named at any reader's size, and a long press shows a part's name enlarged at the accessibility sizes.
-			Modifier.cases.dynamicTypeSize.make({max: 'large'})
-		])
-		.children(
-			Array.map(options.parts, part =>
-				options.choose(
-					// oxlint-disable-next-line @deslop/lint/action-symbol -- a section bar's segment names a place on the page, as a tab does, not an action.
-					ui
-						.Button<M>()
-						.key(part.id)
-						.prop('label', part.label)
-						.prop('modifiers', [
-							Modifier.cases.buttonStyle.make({style: part.id === options.selected ? 'glassProminent' : 'glass'}),
-							Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
-							Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('medium')}),
-							Modifier.cases.lineLimit.make({limit: 1}),
-							Modifier.cases.minimumScaleFactor.make({factor: 0.7}),
-							Modifier.cases.largeContentViewer.make({}),
-							// The chosen part as a row's one action: the neutral fill, its word in the background's ink, legible in light and dark.
-							...(part.id === options.selected
-								? [...PROMINENT_ACTION, Modifier.cases.accessibilityAddTraits.make({traits: ['isSelected']})]
-								: [])
-						]),
-					part.id
-				)
-			)
-		)
 }
