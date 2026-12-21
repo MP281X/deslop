@@ -49,7 +49,7 @@ final class TripsTicketProps: ExpoSwiftUI.ViewProps {
     @Field var code = ""
     // Expo owns the objectWillChange publisher, so a presentation must notify it directly.
     var open = false { willSet { objectWillChange.send() } }
-    var position: String?
+    var offset: CGFloat = 0
     var selected: URL?
     // What VoiceOver reads for the ticket: its name, never the file it was saved to.
     @Field var label = ""
@@ -159,6 +159,7 @@ private struct TicketPages: UIViewRepresentable {
 
 struct TripsTicketView: ExpoSwiftUI.View {
     @ObservedObject var props: TripsTicketProps
+    @State private var position = ScrollPosition(edge: .leading)
 
     init(props: TripsTicketProps) {
         self.props = props
@@ -218,10 +219,21 @@ struct TripsTicketView: ExpoSwiftUI.View {
                             .frame(width: max(1, width), height: bounds.size.height)
                         }
                     }
-                    .scrollTargetLayout()
                 }
-                .scrollPosition(id: $props.position, anchor: .leading)
+                .scrollPosition($position)
                 .scrollIndicators(.hidden)
+                // Measure in cards so a fold keeps even a partial swipe. The replacement list
+                // initially reports zero before restoring its position, so only record user motion.
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.contentOffset.x / max(1, width + 8)
+                } action: { _, offset in
+                    if position.isPositionedByUser && !props.open {
+                        props.offset = min(CGFloat(max(0, props.cards.count - 2)), max(0, offset))
+                    }
+                }
+                .onChange(of: width, initial: true) { _, value in
+                    position.scrollTo(x: props.offset * (value + 8))
+                }
             }
             .frame(height: 252)
             .fullScreenCover(isPresented: $props.open) {
