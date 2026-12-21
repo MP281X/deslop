@@ -114,7 +114,7 @@ export function heatOf(history: History) {
 		label:
 			runs === 0
 				? noneOf('runs')
-				: `Peak p95 ${durationOf(Duration.millis(peak))} · ${countFormat.format(failed)}/${countFormat.format(runs)} failed`
+				: `Peak ${durationOf(Duration.millis(peak))} · ${countFormat.format(failed)}/${countFormat.format(runs)} failed`
 	}
 }
 
@@ -240,11 +240,10 @@ export function appFigures(history: History, app: AppName) {
 	)
 }
 
-// An app's or operation's figures in one line, latency first so a narrow row keeps it, such as `p95 40 ms · 3 failed · 1,204 runs`, failures only when there are some.
+// Latency already has its own column.
 export function figuresLine(figures: Figures) {
 	return Array.join(
 		[
-			...Option.toArray(Option.map(figures.p95, p95 => `${FIGURE_WORDS.p95} ${durationOf(p95)}`)),
 			...(figures.failed > 0 ? [`${countFormat.format(figures.failed)} ${FIGURE_WORDS.failed}`] : []),
 			`${countFormat.format(figures.runs)} ${FIGURE_WORDS.runs}`
 		],

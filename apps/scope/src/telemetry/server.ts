@@ -55,6 +55,7 @@ import {
 	OPERATION_STATE_RANK,
 	classifyOperationState,
 	diagnosis,
+	failureMessage,
 	rollupAppState
 } from './shared.ts'
 import {appTotals, overviewOf} from './tree.ts'
@@ -230,6 +231,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				...OperationKey.fields,
 				...Struct.pick(OperationTrace.fields, ['id', 'duration', 'start']),
 				...traceDetailFields,
+				failureRank: Schema.Int,
 				slowest: Schema.OptionFromNullOr(
 					Schema.fromJsonString(Schema.Struct({durationMs: DurationFromFiniteMillis, name: Schema.String}))
 				)
@@ -254,7 +256,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					) AS place FROM candidates
 				)
 				SELECT kept.app, kept.runtime, kept.name, lower(hex(traces.traceId)) AS id, kept.start, kept.duration,
-					traces.label, broken.name AS broken, broken.error, broken.exception,
+					kept.failureRank, traces.label, broken.name AS broken, broken.error, broken.exception,
 					-- Where the run spent its time: the span whose length less its children's is longest, the root left out.
 					(SELECT json_object('name', own.name, 'durationMs', own.ms) FROM (
 						SELECT span.name, max(0, coalesce(span.duration, 0) - coalesce((
@@ -339,7 +341,8 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			pick: (groups: readonly CountedOperation[]) => {
 				items: readonly CountedOperation[]
 				last: Option.Option<CountedOperation>
-			} = everyOperation
+			} = everyOperation,
+			latestFailure: typeof diagnosis = diagnosis
 		) {
 			const selection = pick(counts.counted)
 			const kept = Array.map(
@@ -350,7 +353,11 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					key: OperationKey.of(row),
 					trace: OperationTrace.make({
 						duration: row.duration,
-						failure: Option.all({error: Option.some(diagnosis(row)), span: row.broken}),
+						// Only the failure read aloud on the live route needs the complete message.
+						failure: Option.all({
+							error: Option.some(row.failureRank === 1 ? latestFailure(row) : diagnosis(row)),
+							span: row.broken
+						}),
 						id: row.id,
 						label: row.label,
 						slowest: row.slowest,
@@ -636,7 +643,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				fromCounts(
 					range,
 					'Telemetry.watch',
-					counted => Effect.map(overviewFrom(counted), Struct.get('overview')),
+					counted => Effect.map(overviewFrom(counted, everyOperation, failureMessage), Struct.get('overview')),
 					Schema.toEquivalence(Overview)
 				)
 		})

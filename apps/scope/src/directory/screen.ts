@@ -1,4 +1,17 @@
-import {Array, DateTime, Duration, Function, Number, Option, Order, Predicate, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Function,
+	HashSet,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -6,11 +19,11 @@ import {READING, countFormat, countOf, durationOf} from '@deslop/components/form
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
 import type {ListOverview, Search} from '#reads'
-import {ScopeRoute, levelOf, sectionOf, sectionSearch} from '#reads'
+import {ScopeRoute, levelOf, sectionOf} from '#reads'
 
 import type {History} from '#activity/contract.ts'
 import {STATE_INFO, appFigures, appTitle, figuresLine, overviewAppHistories} from '#activity/shared.ts'
-import type {HistoryBar, Section} from '#activity/shared.ts'
+import type {HistoryBar} from '#activity/shared.ts'
 import {metricSearch} from '#metrics/screen.ts'
 import {SIDES, appSearch, logSearch, select, traceSearch} from '#operations/screen.ts'
 import type {Model} from '#operations/screen.ts'
@@ -47,7 +60,8 @@ function tellingOf(operation: Operation) {
 	return pipe(
 		operation.traces,
 		Array.reduce(Option.none<Operation['traces'][number]>(), (newest, trace) =>
-			Option.isNone(trace.failure) || Option.exists(newest, kept => DateTime.isGreaterThan(kept.start, trace.start))
+			Option.isNone(trace.failure) ||
+			Option.exists(newest, kept => DateTime.isGreaterThanOrEqualTo(kept.start, trace.start))
 				? newest
 				: Option.some(trace)
 		),
@@ -178,10 +192,8 @@ export function operationFacesOf(answer: {readonly apps: OperationsAnswer['apps'
 export function lookOf(rows: readonly RouteRow[]) {
 	return pipe(
 		rows,
-		// A route needs a look while it fails, failed in the range, or runs slower than it usually does.
-		Array.filter(row => row.state !== 'healthy'),
+		Array.filter(Struct.get('failing')),
 		Array.sortBy(
-			Order.mapInput(Order.Number, (row: RouteRow) => (row.failing ? 0 : 1)),
 			Order.mapInput(Order.Number, (row: RouteRow) => OPERATION_STATE_RANK[row.state]),
 			Order.mapInput(Order.flip(DateTime.Order), (row: RouteRow) => row.when)
 		)
@@ -192,7 +204,7 @@ export function lookOf(rows: readonly RouteRow[]) {
 export function slowestOf(rows: readonly RouteRow[]) {
 	return pipe(
 		rows,
-		Array.filter(row => row.state === 'healthy' && row.runs > 0),
+		Array.filter(row => !row.failing && row.runs > 0),
 		Array.sortWith(row => Duration.toMillis(row.p95), Order.flip(Order.Number)),
 		Array.take(SLOWEST)
 	)
@@ -210,10 +222,12 @@ export type AppRow = ReturnType<typeof appRowsOf>[number]
 export function appRowsOf(
 	history: Option.Option<History>,
 	overview: Option.Option<ListOverview>,
-	routes: readonly RouteRow[]
+	routes: readonly RouteRow[],
+	slowest: readonly RouteRow[]
 ) {
 	const histories = Option.map(history, overviewAppHistories)
 	const byApp = Array.groupBy(routes, Struct.get('app'))
+	const slowIds = HashSet.fromIterable(Array.map(slowest, Struct.get('id')))
 	return pipe(
 		history,
 		Option.match({onNone: Array.empty<History['apps'][number]>, onSome: Struct.get('apps')}),
@@ -244,6 +258,11 @@ export function appRowsOf(
 						)
 				})
 			)
+			const latency = Option.flatMap(figures, Struct.get('p95'))
+			// Pinned rows already open their runs. Count them for the app without listing them again.
+			const remaining = Array.filter(own, route => !route.failing && !HashSet.has(slowIds, route.id))
+			const above = own.length - remaining.length
+			const pinned = above > 0 ? `${countOf(above, 'route', 'routes')} above` : undefined
 			return {
 				...line,
 				app: app.name,
@@ -254,15 +273,20 @@ export function appRowsOf(
 					Option.map(Struct.get('bars')),
 					Option.getOrElse(Array.empty<HistoryBar>)
 				),
-				figure: pipe(
-					figures,
-					Option.flatMap(Struct.get('p95')),
-					Option.match({onNone: Function.constant('—'), onSome: durationOf})
-				),
+				expandedLine:
+					Predicate.isNotUndefined(pinned) && Array.isReadonlyArrayNonEmpty(remaining)
+						? `${pinned} · ${line.line}`
+						: line.line,
+				figure: Option.match(latency, {onNone: Function.constant('—'), onSome: durationOf}),
 				id: `app:${app.name}` as const,
-				label: `${appTitle(app.name)}, ${line.line}`,
+				label: Array.join(
+					[appTitle(app.name), line.line, ...Option.toArray(Option.map(latency, value => `p95 ${durationOf(value)}`))],
+					', '
+				),
 				name: appTitle(app.name),
-				routes: pipe(own, Array.sortBy(...WORST_FIRST)),
+				pinned,
+				routeCount: own.length,
+				routes: pipe(remaining, Array.sortBy(...WORST_FIRST)),
 				state: app.state,
 				tone: status.tone
 			}
@@ -277,10 +301,19 @@ export function foundOf(query: string, routes: readonly RouteRow[], apps: readon
 		return Array.some(words, word => String.includes(String.toLowerCase(word), text))
 	}
 	return {
-		apps: Array.filter(apps, app => holds([app.name, app.app])),
+		apps: pipe(
+			apps,
+			Array.filter(app => holds([app.name, app.app])),
+			Array.map(app => ({
+				...app,
+				expandedLine: app.line,
+				pinned: app.routeCount > 0 ? `${countOf(app.routeCount, 'route', 'routes')} above` : undefined,
+				routes: []
+			}))
+		),
 		routes: pipe(
 			routes,
-			Array.filter(route => holds([route.name, route.appTitle])),
+			Array.filter(route => holds([route.name, route.app, route.appTitle])),
 			Array.sortBy(...WORST_FIRST)
 		)
 	}
@@ -308,8 +341,6 @@ export function routeHeading(row: RouteRow, operation: Operation) {
 // The URLs the web's rows link to: a route's telling run, a route's runs, the trace or span a log was written in, a run of the route open, and a metric.
 export function linksOf(search: Search) {
 	return {
-		app: (app: AppName, section: Section) =>
-			ScopeRoute.print(ScopeRoute.Home({search: {...sectionSearch(section, search.range), app: Option.some(app)}})),
 		// The Overview with an app's routes open under its row, or closed when they are.
 		fold: (app: AppName) => ScopeRoute.print(ScopeRoute.Home({search: appSearch(search, app)})),
 		log: (trace: TraceId, span: Option.Option<SpanId>) =>

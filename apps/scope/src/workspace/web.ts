@@ -1,7 +1,7 @@
 import {Array, Function, Option, Predicate} from 'effect'
 
 import {countFormat, listTitle} from '@deslop/components/format'
-import {PaneRead, READY} from '@deslop/components/panes'
+import {READY} from '@deslop/components/panes'
 import {Range} from '@deslop/components/range'
 import {NO_LINE, sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
@@ -48,10 +48,11 @@ function list(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	}
 	return {
 		content: () => overviewRows(h, screen, filter),
-		controls: screen.overviewAnswered ? range : undefined,
+		controls: range,
 		lead: Mark(h, {symbol: sectionOf(SECTIONS, screen.section).symbol}),
 		read: screen.overviewRead,
-		title: listTitle(screen.title, filter.value)
+		title: listTitle(screen.title, filter.value),
+		waiting: () => overviewRows(h, screen, filter)
 	} satisfies PaneOptions<never>
 }
 
@@ -81,11 +82,7 @@ export function ScopeWebApp(elements: WebVocabulary) {
 									app: 'scope',
 									back: detailOpen(screen) ? Option.some(parent(screen)) : Option.none(),
 									// Beside an Overview with something to look at, the first one stands in the detail before a tap; while the Overview loads the split stands already, so it never snaps narrower.
-									beside:
-										screen.defaultReady ||
-										(screen.section === 'overview' &&
-											screen.depth === 0 &&
-											PaneRead.is('Loading')(screen.overviewRead)),
+									beside: screen.defaultReady,
 									detail: detail(h, screen),
 									// What the detail holds, so a fold keeps its place and another one starts at the top.
 									detailKey: Option.map(screen.selection.id, id =>

@@ -25,7 +25,7 @@ import {ScopeReadFailure, ScopeReads, readProblem} from '#reads'
 
 import {DiagnosticLog, DiagnosticQuery, DiagnosticRead, LogCursor, SpanLocator, TraceRead} from './contract.ts'
 import type {Attributes, TraceId, TraceSpan} from './contract.ts'
-import {diagnosis, logLevelOf} from './shared.ts'
+import {diagnosis, failureMessage, logLevelOf} from './shared.ts'
 
 // The HTTP attributes a failed span's error line already reads, so its details do not repeat them.
 const HTTP_ATTRIBUTES = [
@@ -331,8 +331,12 @@ function httpStatusFromAttributes(attributes: Attributes) {
 }
 
 // One failed span's concise error and non-redundant HTTP target detail, shared by web and MCP trace details.
-export function spanFailureText(span: TraceSpan, attributes: Option.Option<Attributes> = Option.none()) {
-	const message = Option.filter(diagnosis(span), text => text !== span.name)
+export function spanFailureText(
+	span: TraceSpan,
+	attributes: Option.Option<Attributes> = Option.none(),
+	messageOf = failureMessage
+) {
+	const message = Option.filter(messageOf(span), text => text !== span.name)
 	const attrDetail = Option.flatMap(attributes, values => {
 		const method = pipe(values, Record.get('http.request.method'), Option.filter(Predicate.isString))
 		return pipe(

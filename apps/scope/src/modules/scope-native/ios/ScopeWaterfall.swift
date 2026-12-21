@@ -96,11 +96,15 @@ struct WaterfallRowView: ExpoSwiftUI.View {
       } else {
         ForEach(props.ticks.indices, id: \.self) { index in
           if quarters || index.isMultiple(of: 2) {
+            let first = index == props.ticks.startIndex
+            let last = index == props.ticks.count - 1
+            let slot = width / (quarters ? 4 : 2)
+            let edge = first || last
             Text(verbatim: props.ticks[index])
               .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
               .lineLimit(1).minimumScaleFactor(0.7)
-              .frame(width: width / (quarters ? 4 : 2))
-              .position(x: width * CGFloat(index) / 4, y: middle)
+              .frame(width: edge ? slot / 2 : slot, alignment: first ? .leading : last ? .trailing : .center)
+              .position(x: first ? slot / 4 : last ? width - slot / 4 : width * CGFloat(index) / 4, y: middle)
           }
         }
       }

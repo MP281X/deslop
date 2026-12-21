@@ -205,7 +205,7 @@ export function verdictOf(
 			const key = SpanLocator.key(span)
 			const failed = HashSet.has(plan.broken, key)
 			const spanApp = appName(span.service)
-			const failure = failed ? spanFailureText(span, Record.get(spanAttributes, key)) : undefined
+			const failure = failed ? spanFailureText(span, Record.get(spanAttributes, key), diagnosis) : undefined
 			return TimelineSpan.make({
 				app: Option.liftPredicate(spanApp, value => !Option.contains(traceApp, value)),
 				detail: Predicate.isUndefined(failure) ? Option.none() : failure.detail,
@@ -280,7 +280,10 @@ export const traceAppHandlers = traceAppTools.toLayer(
 					() => ({})
 				),
 				error: failed
-					? Option.map(spanFailureText(found.value, Option.some(kept.value.attributes)).error, diagnosticText)
+					? Option.map(
+							spanFailureText(found.value, Option.some(kept.value.attributes), diagnosis).error,
+							diagnosticText
+						)
 					: Option.none(),
 				logs: Array.map(page.logs, compactLog),
 				more: Option.isSome(page.next),

@@ -10,7 +10,8 @@ import {ScopeRoute, appOf, levelOf, sectionOf, sectionSearch} from '#reads'
 
 import {appSearch, logSearch, parentSearch, select, selectionOf, traceSearch} from './screen.ts'
 
-import {defaultSearch, lookOf, operationFacesOf, routeRowsOf, slowestOf} from '#directory/screen.ts'
+import {History, HistoryApp} from '#activity/contract.ts'
+import {appRowsOf, defaultSearch, foundOf, lookOf, operationFacesOf, routeRowsOf, slowestOf} from '#directory/screen.ts'
 import {metricSearch} from '#metrics/screen.ts'
 import {OperationRow, OperationsAnswer} from '#search/contract.ts'
 import {AppName, OperationKey, OperationTrace, TraceId} from '#telemetry/contract.ts'
@@ -143,22 +144,42 @@ it('opens one app under its row at a time, and closes it on a second press', () 
 it('says what needs a look, the worst first, each opening its newest failure or slowest run', () => {
 	const routes = routeRowsOf(overview, {saved: false})
 	const look = lookOf(routes)
-	assert.deepStrictEqual(Array.map(look, Struct.get('name')), ['POST /notes', 'GET /pages'])
-	assert.deepStrictEqual(Array.map(look, Struct.get('run')), [traceId(3), traceId(5)])
-	assert.deepStrictEqual(Array.map(look, Struct.get('line')), [
-		'2/3 failed · Stash · Timeout in SELECT',
-		`Slower than usual · Stash · usually ${durationOf(Duration.millis(280))} · 2 runs`
-	])
-	assert.deepStrictEqual(
-		Array.map(look, Struct.get('figure')),
-		Array.map([100, 1200], ms => durationOf(Duration.millis(ms)))
-	)
+	assert.deepStrictEqual(Array.map(look, Struct.get('name')), ['POST /notes'])
+	assert.deepStrictEqual(Array.map(look, Struct.get('run')), [traceId(3)])
+	assert.deepStrictEqual(Array.map(look, Struct.get('line')), ['2/3 failed · Stash · Timeout in SELECT'])
+	assert.deepStrictEqual(Array.map(look, Struct.get('figure')), [durationOf(Duration.millis(100))])
 	// The slowest of the rest by p95, three at most.
-	assert.deepStrictEqual(Array.map(slowestOf(routes), Struct.get('name')), [
-		'GET /quick/3',
-		'GET /quick/2',
-		'GET /quick/1'
-	])
+	const slowest = slowestOf(routes)
+	assert.deepStrictEqual(Array.map(slowest, Struct.get('name')), ['GET /pages', 'GET /quick/3', 'GET /quick/2'])
+	assert.strictEqual(slowest[0]?.run, traceId(5))
+	assert.strictEqual(
+		slowest[0]?.line,
+		`Slower than usual · Stash · usually ${durationOf(Duration.millis(280))} · 2 runs`
+	)
+})
+
+it('counts pinned routes for their apps but only lists each route once, including in search', () => {
+	const routes = routeRowsOf(overview, {saved: false})
+	const history = History.make({
+		apps: Array.map([stash, deploy], name =>
+			HistoryApp.make({name, operations: [], slots: [], state: name === stash ? 'failing' : 'healthy'})
+		),
+		first: 0,
+		slot: 60_000
+	})
+	const apps = appRowsOf(Option.some(history), overview, routes, slowestOf(routes))
+	assert.deepStrictEqual(
+		Array.map(apps, app => [app.name, app.pinned, Array.map(app.routes, Struct.get('name'))]),
+		[
+			['Deploy', '2 routes above', ['GET /quick/0', 'GET /quick/1']],
+			['Stash', '2 routes above', []]
+		]
+	)
+	const result = foundOf('deploy', routes, apps)
+	assert.deepStrictEqual(
+		[result.routes.length, result.apps[0]?.pinned, result.apps[0]?.routes.length],
+		[4, '4 routes above', 0]
+	)
 })
 
 it('draws list_operations’ answer with the same faces the Overview draws', () => {

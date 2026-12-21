@@ -25,7 +25,16 @@ import {
 import {History} from '#activity/contract.ts'
 import {Section} from '#activity/shared.ts'
 import {MetricDetail, MetricList} from '#metrics/contract.ts'
-import {AppName, OperationKey, SpanId, SpanLocator, TimelineQuery, TraceId, TraceRead} from '#telemetry/contract.ts'
+import {
+	AppName,
+	LogId,
+	OperationKey,
+	SpanId,
+	SpanLocator,
+	TimelineQuery,
+	TraceId,
+	TraceRead
+} from '#telemetry/contract.ts'
 import type {Runtime} from '#telemetry/contract.ts'
 import {DiagnosticStates, DiagnosticUpdate, LogScope, diagnosticReads} from '#telemetry/screen.ts'
 
@@ -162,13 +171,14 @@ export const Model = Schema.Struct({
 	diagnostics: DiagnosticStates,
 	// Every app over the range chosen, in 60 slots.
 	history: HistoryRead,
+	// Several log entries can lead to the same trace and span. Keep the line the reader actually chose.
+	log: Schema.OptionFromOptionalKey(LogId),
 	// The metric the URL names, with the range it was read for.
 	metric: Schema.OptionFromOptionalKey(
 		Schema.Struct({app: AppName, name: Schema.String, range: TimeFrame, result: MetricDetailRead})
 	),
 	metrics: MetricListRead,
 	overview: OverviewRead,
-	overviewAnswered: Schema.Boolean,
 	route: ScopeRoute,
 	savedSignOut: Schema.Boolean,
 	trace: Schema.OptionFromOptionalKey(Schema.Struct({id: TraceId, result: TimelineResult})),
@@ -179,16 +189,12 @@ export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead, savedSignOut: Schema.Boolean},
 	Action: {id: Action},
-	// The runs of the route whose run is shown, from the end of that run.
-	AllRuns: {},
-	// An app's logs or metrics, from its row on the Overview.
-	AppSection: {app: AppName, section: Section},
 	Back: {},
 	BesideShown: {visible: Schema.Boolean},
 	Diagnostic: DiagnosticUpdate.fields,
 	History: {range: TimeFrame, result: HistoryRead},
 	LogPage: {scope: LogScope},
-	LogTarget: {span: Schema.Option(SpanId), trace: TraceId},
+	LogTarget: {log: LogId, span: Schema.Option(SpanId), trace: TraceId},
 	Metric: {app: AppName, name: Schema.String},
 	MetricRead: {app: AppName, name: Schema.String, range: TimeFrame, result: MetricDetailRead},
 	Metrics: {range: TimeFrame, result: MetricListRead},

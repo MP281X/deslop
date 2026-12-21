@@ -112,7 +112,6 @@ function spanDetails(
 
 function waterfall(screen: ScopeScreen, theme: Theme, ready: Ready) {
 	const notes = traceNotes(ready, screen.disclosures.page)
-	const failure = screen.defaultShown ? Option.none() : notes.failure
 	const entries = logs(screen, theme, notes.logs)
 	return list<never>(system, {
 		grouped: true,
@@ -123,7 +122,7 @@ function waterfall(screen: ScopeScreen, theme: Theme, ready: Ready) {
 				: section<never>(system, 'waterfall', '', [
 						...spanRows(screen, ready, theme, (span, page) => spanDetails(screen, theme, span, page)),
 						...Option.toArray(
-							Option.map(failure, name =>
+							Option.map(notes.failure, name =>
 								fact<never>(system, theme, {color: iphonePalettes[theme.scheme].error, id: 'failure', name, wrap: true})
 							)
 						)
@@ -250,9 +249,11 @@ export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> 
 			back: runBack(screen),
 			content: Function.constUndefined,
 			place: Option.getOrUndefined(screen.route.search.trace),
-			read: screen.detailRead,
 			// The route's name holds the title's place until the run's own lands.
-			title: Option.match(screen.activeRow, {onNone: Function.constant('Run'), onSome: row => row.name})
+			placeholder: {figure: true, grouped: true, rows: 6},
+			read: screen.detailRead,
+			subtitled: true,
+			title: screen.pendingTitle
 		}
 	}
 	if (screen.depth > 0) {
@@ -267,5 +268,11 @@ export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> 
 			title: NOT_FOUND
 		}
 	}
-	return {content: Function.constUndefined, read: READY, title: screen.title}
+	return {
+		content: Function.constUndefined,
+		placeholder: {figure: true, grouped: true, rows: 6},
+		read: screen.overviewRead,
+		subtitled: true,
+		title: ' '
+	}
 }
