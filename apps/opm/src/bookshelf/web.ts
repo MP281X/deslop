@@ -30,6 +30,8 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 				// Keep the chapter list mounted so Back restores its scroll position.
 				hidden: Predicate.isNotUndefined(screen.reader),
 				list: {
+					// Its first read waits as a group header over cover-led rows that fold to two lines when narrow.
+					bones: {head: true, mark: true, twoLine: true},
 					content: () => chapterList(h, screen),
 					lead: Mark(h, {symbol: sectionOf(SECTIONS, screen.section).symbol}),
 					// What the chapters' read stands at: failed and why, waiting or ready.

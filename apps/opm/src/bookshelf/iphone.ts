@@ -18,7 +18,7 @@ import {APP_TINTS} from '@deslop/components/tokens'
 import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
 
-import {chapterList, chapterSections, placeOf} from '#library/iphone.ts'
+import {chapterList, chapterListPlaceholder, chapterSections, placeOf} from '#library/iphone.ts'
 import {SECTIONS} from '#library/screen.ts'
 import {Reader} from '#reader/iphone.ts'
 
@@ -49,11 +49,11 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 					content: () => chapterList(screen, theme),
 					notice: screen.notice,
 					place: placeOf(screen, `chapters:${screen.section}`),
-					// Its first read waits in the inset groups its rows land in.
-					placeholder: {figure: false, grouped: true},
 					read,
 					subtitle: screen.headLine,
-					title: sectionOf(SECTIONS, screen.section).label
+					title: sectionOf(SECTIONS, screen.section).label,
+					// Its first read waits in inset-grouped cover rows matching the real chapter row height.
+					waiting: () => chapterListPlaceholder(theme)
 				},
 				presentation: Predicate.isUndefined(page) ? presentation : undefined,
 				retry: screen.retry,

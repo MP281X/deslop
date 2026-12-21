@@ -81,7 +81,7 @@ const pagerView = packageView<{
 	'OpmReader'
 )
 
-// Only nearby turns cross the bridge, a child per page in reading order with its slot and shape; every other slot shows the system's spinner. A tap in the middle of the page shows the chapter, its page, scrubber and Back over the pages for a moment, as they also show when the chapter opens; their Back goes back.
+// Only nearby turns cross the bridge, a child per page in reading order with its slot and shape; every other slot shows the system's spinner. A tap anywhere on the page toggles the chapter, its page, scrubber and Back over the pages, as they also show briefly when the chapter opens; their Back goes back.
 function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	const pages = Array.flatMap(screen.turns, turn => Array.map(turn.pages, page => ({page, slot: turn.key})))
 	const edge: OpmScreen['edge'] = screen.edge

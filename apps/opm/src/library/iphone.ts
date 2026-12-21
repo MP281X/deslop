@@ -1,7 +1,7 @@
 import {Array, Function, HashSet, Option, Predicate, String, pipe} from 'effect'
 
-import {STATUS, noneFor} from '@deslop/components/format'
-import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
+import {STATUS, noneFor, readingOf} from '@deslop/components/format'
+import {Modifier, SECONDARY, listSurface} from '@deslop/components/native/modifiers'
 import {MONO_VALUE, list, row, section} from '@deslop/components/native/pane'
 import {sectionsOf} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
@@ -22,6 +22,13 @@ const PINNED_COVER = {height: 60, width: 42}
 
 const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
 const ONE_LINE = Modifier.cases.lineLimit.make({limit: 1})
+
+const PLACEHOLDER_MODIFIERS = [
+	Modifier.cases.redacted.make({reasons: ['placeholder']}),
+	Modifier.cases.disabled.make({disabled: true}),
+	Modifier.cases.accessibilityElement.make({children: 'ignore'}),
+	Modifier.cases.accessibilityLabel.make({label: readingOf('chapters')})
+]
 
 // The trailing figure or state word on a chapter row: compact page ratio while reading, New for fresh releases, else Unread or Read.
 function rowValue(chapter: ChapterRow) {
@@ -126,6 +133,65 @@ export function chapterSections(screen: OpmScreen) {
 		line: id => ({figure: Option.none(), summary: newOf(screen.shelves, id)}),
 		selected: screen.section
 	})
+}
+
+// Placeholder chapter rows sized to the real cover-art row footprint so the list never jumps when chapters land.
+export function chapterListPlaceholder(theme: Theme) {
+	const tile = iphonePalettes[theme.scheme].tile
+	const cover = system
+		.Stack<never>()
+		.prop('modifiers', [
+			Modifier.cases.frame.make({height: Option.some(COVER.height), width: Option.some(COVER.width)}),
+			Modifier.cases.background.make({
+				cornerRadius: Option.some(6),
+				shape: Option.some('roundedRectangle'),
+				style: tile
+			}),
+			HIDDEN
+		])
+		.children(system.Spacer<never>().prop('minLength', 0))
+	return system
+		.List<never>()
+		.key('chapters:loading')
+		.prop('modifiers', [...listSurface({grouped: true, meterRows: false, selected: []}), ...PLACEHOLDER_MODIFIERS])
+		.children(
+			system
+				.Group<never>()
+				.prop('modifiers', [HIDDEN])
+				.children(
+					section<never>(
+						system,
+						'loading',
+						'Earlier',
+						Array.map(
+							[
+								{name: 'Chapter 214', subtitle: 'Placeholder title · Manga · Today', value: 'Unread'},
+								{name: 'Chapter 213', subtitle: 'Placeholder chapter title · Manga · Yesterday', value: 'Unread'},
+								{name: 'Chapter 154', subtitle: 'Webcomic · 3d ago', value: 'Unread'},
+								{name: 'Chapter 212', subtitle: 'Placeholder · Manga · 2w ago', value: 'Read'},
+								{name: 'Chapter 211', subtitle: 'Placeholder chapter · Manga · 3w ago', value: 'Read'},
+								{name: 'Chapter 153', subtitle: 'Webcomic · 1mo ago', value: 'Read'},
+								{name: 'Chapter 210', subtitle: 'Placeholder title · Manga · 1mo ago', value: 'Read'},
+								{name: 'Chapter 209', subtitle: 'Placeholder · Manga · 2mo ago', value: 'Read'},
+								{name: 'Chapter 208', subtitle: 'Placeholder chapter · Manga · 2mo ago', value: 'Read'},
+								{name: 'Chapter 207', subtitle: 'Manga · 3mo ago', value: 'Read'}
+							],
+							(item, index) =>
+								row<never>(system, theme, {
+									action: system
+										.Text<never>()
+										.prop('text', item.value)
+										.prop('modifiers', [MONO_VALUE, SECONDARY, ONE_LINE]),
+									id: `placeholder:${index}`,
+									mark: cover,
+									name: item.name,
+									role: 'fact',
+									subtitle: item.subtitle
+								})
+						)
+					)
+				)
+		)
 }
 
 // The section's chapters as Apple's native inset grouped list on pure black: the chapter to pick up pinned on top, then what is new under its count, then the rest.
