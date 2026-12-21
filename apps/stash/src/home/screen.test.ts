@@ -483,7 +483,10 @@ it('searches offline summaries and requires every requested tag', () => {
 })
 
 function searched(model: Model, found: readonly NoteItem[]) {
-	return {...model, search: {...model.search, result: AsyncResult.success(found), text: 'paella'}}
+	return {
+		...model,
+		search: {...model.search, result: AsyncResult.success(Array.map(found, Struct.get('id'))), text: 'paella'}
+	}
 }
 
 it('narrows the detail to what a search found: its first note, nothing when it found nothing, an empty pane for an open note it leaves out, and a quiet not-found for one that is gone', () => {

@@ -115,7 +115,7 @@ const FILL_FRAME = [
 	Modifier.cases.frame.make({maxHeight: Option.some(Infinity), minHeight: Option.some(0)})
 ]
 
-// A picture at one size whatever it holds, the tile's colour while it loads and after it fails, so the words under it never move: across the column at one height, or a grid's tile at its shape. The note's own picture and a tile fill it, cropped; a picture in its words fits whole.
+// A picture at one size whatever it holds, the tile's colour while it loads and after it fails, so the words under it never move: across the column at one height, or a grid's tile at its shape. A tile fills it, cropped; the note's own picture and one alone in its words fit whole.
 function framedPicture(
 	screen: StashScreen,
 	theme: Theme,
@@ -669,7 +669,7 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 								screen,
 								src,
 								note.title,
-								framedPicture(screen, theme, Option.some(src), {fill: true, frame: WIDE_FRAME})
+								framedPicture(screen, theme, Option.some(src), {fill: false, frame: WIDE_FRAME})
 							)
 						)
 					),

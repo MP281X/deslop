@@ -43,7 +43,7 @@ export const notesHandlers = NotesRpcs.toLayer(
 				Stream.mapEffect(listing.article(input.id), note => notes.sized(note.id, articleOf(note))),
 			'notes.capture': input =>
 				Effect.flatMap(CurrentUser, user => Effect.map(notes.capture(user.id, input), Struct.get('id'))),
-			'notes.events': () => listing.events,
+			'notes.events': input => listing.events(input.version),
 			'notes.remove': input => notes.remove(input.id),
 			'notes.retry': input => Effect.flatMap(CurrentUser, user => notes.retry(user.id, input.id)),
 			'notes.search': input => listing.search(input.query)

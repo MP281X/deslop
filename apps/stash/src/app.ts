@@ -1,4 +1,4 @@
-import {Array, Effect, Equal, Function, Option, Record, Schema, Stream, String, pipe} from 'effect'
+import {Array, Effect, Equal, Function, Option, Predicate, Record, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Mount, Router, Subscription} from 'effect/ui'
@@ -59,6 +59,7 @@ import {SECTIONS, matchText} from '#home/shared.ts'
 import {NoteId} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
 import {RowChoice, admittedToStash, libraryRow, rowMessage} from '#notes/screen.ts'
+import type {RowList, RowParts} from '#notes/screen.ts'
 import {captureId, openTarget} from '#notes/shared.ts'
 import {
 	back,
@@ -144,6 +145,17 @@ function chooseTag($: Step, tag: Option.Option<TagName>) {
 	)
 }
 
+// What the rows of each mounted screen last drew with, given again until the search or the tag their links carry changes.
+const rowLists = new WeakMap<object, RowList>()
+
+function rowListOf(mounted: object, search: RowList['search'], parts: () => RowParts) {
+	const last = rowLists.get(mounted)
+	if (Predicate.isNotUndefined(last) && Equal.equals(last.search, search)) return last
+	const list = {...(last ?? parts()), found: Option.map(search.q, matchText), search} satisfies RowList
+	rowLists.set(mounted, list)
+	return list
+}
+
 const Screen = Component.define({
 	message: Message,
 	model: Model,
@@ -153,9 +165,14 @@ const Screen = Component.define({
 	init: $ => $.set(initialModel($.props.route)),
 	parts: (p, model) => {
 		const notes = shownNotes(model)
-		const query = String.trim(model.search.text)
 		const notFound = StashRoute.isAnyOf(['NotFound'])(model.route)
 		const home = homeOf(model, p.props.now)
+		const rows = rowListOf(model.mounted, {q: queryParam(model.search.text), tag: home.rail.chosen}, () => ({
+			openArticle: p.part((el, event: string, id: NoteId) => el.on(event, Message.OpenArticle({id}))),
+			pictureFailed: p.part((el, event: string, key: string) =>
+				el.on(event, Message.Thumbnail({file: Option.none(), key}))
+			)
+		}))
 		return {
 			...reading(model, p.props.now),
 			actionProblem: model.problem,
@@ -189,18 +206,15 @@ const Screen = Component.define({
 				el.on(event, () => (String.isEmpty(model.search.text) ? Message.CloseSearch() : undefined))
 			),
 			loadPicture: p.part((el, event: string, key: string) => el.on(event, Message.LoadPicture({key}))),
-			matchText: matchText(query),
+			matchText: Option.getOrElse(rows.found, () => matchText('')),
 			notesRead: paneOf(model.notes),
-			openArticle: p.part((el, event: string, id: NoteId) => el.on(event, Message.OpenArticle({id}))),
 			openHome: p.part((el, event: string) => el.on(event, Message.Home())),
 			// A note's original, by its id, opened outside Stash.
 			parent: StashRoute.print(parentOf(model.route)),
 			pending: writing(model),
 			// The file this device keeps for a row's picture, by the picture's key.
 			picture: (note: Parameters<typeof availablePicture>[1]) => availablePicture(model.thumbnails, note),
-			pictureFailed: p.part((el, event: string, key: string) =>
-				el.on(event, Message.Thumbnail({file: Option.none(), key}))
-			),
+			pictureFailed: rows.pictureFailed,
 			pictureUnavailable: (key: string) => model.thumbnails[key] === 'failed',
 			reads: notFound ? Array.empty() : [model.account, model.notes],
 			// The notes being read again since Read again, which keep their place and their Read again, disabled.
@@ -210,6 +224,7 @@ const Screen = Component.define({
 			),
 			routeMissing: notFound,
 			rowChoice: p.part(chooseToolbar(RowChoice, chosen => rowMessage(chosen.id))),
+			rows,
 			saved: Option.getOrUndefined(savedNotice(model.notes)),
 			searchField: p.part(el => el.ref(SearchField.ref)),
 			searchInput: p.part(searchEdit(text => Message.SearchText({text}))),

@@ -27,12 +27,14 @@ import {focusTarget} from '@deslop/components/keys'
 import {executableMark} from '@deslop/components/marks'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {blockingFailure, readCause} from '@deslop/runtime/client/live-stream'
+import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
 import {Action, LoadPicture, Refused, ShareId, StashRoute, articleOf, queryOf} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
+import {savedMatches} from './shared.ts'
 
 import {NoteId, NoteItem, NotesError, TagName} from '#notes/contract.ts'
 import {
@@ -63,6 +65,8 @@ export const ReadFailure = Schema.Union([
 ])
 export type ReadNotes = typeof ReadNotes.Type
 export const ReadNotes = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(NoteItem.json)})
+export type ReadMatches = typeof ReadMatches.Type
+export const ReadMatches = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(NoteId)})
 
 // The same revision can be visible in the list and the reader together.
 export type Thumbnail = typeof Thumbnail.Type
@@ -106,6 +110,8 @@ export const Model = Schema.Struct({
 	lastOpen: Schema.Option(NoteId),
 	// Whether the home's verdict shows what needs a look under it.
 	lookOpen: Schema.Boolean,
+	// One object per screen mounted, which keeps what its rows draw with.
+	mounted: Schema.declare(Predicate.isObject),
 	notes: ReadNotes,
 	problem: Schema.OptionFromUndefinedOr(Schema.String),
 	refused: Schema.Array(Refused),
@@ -113,7 +119,7 @@ export const Model = Schema.Struct({
 	retyped: Schema.Boolean,
 	route: StashRoute,
 	savedSignOut: Schema.Boolean,
-	search: Schema.Struct({result: ReadNotes, revision: Schema.Int, text: Schema.String}),
+	search: Schema.Struct({result: ReadMatches, revision: Schema.Int, text: Schema.String}),
 	// The rows' pictures this device keeps, by their picture's key, as local files: the iPhone draws them offline and never sends its session to fetch them while drawing.
 	thumbnails: Schema.Record(Schema.String, Thumbnail),
 	// The open note's picture the viewer shows over everything, by its key, until it closes or the note goes.
@@ -155,7 +161,7 @@ export const Message = UiSchema.TaggedEnum({
 	Route: {route: StashRoute},
 	Run: {action: Action},
 	SavedSignOut: {value: Schema.Boolean},
-	Search: {result: Model.fields.notes, revision: Schema.Int},
+	Search: {result: ReadMatches, revision: Schema.Int},
 	SearchText: {text: Schema.String},
 	Settled: {
 		action: Action,
@@ -188,6 +194,7 @@ export function initialModel(route: StashRoute): Model {
 		duplicate: Option.none(),
 		lastOpen: articleOf(route),
 		lookOpen: false,
+		mounted: {},
 		notes: AsyncResult.initial(),
 		problem: Option.none(),
 		refused: [],
@@ -457,6 +464,16 @@ export function shownNotes(model: Model) {
 	return valueOf(withoutRemoved(model.notes, model.waiting))
 }
 
+// The notes a search matches among those listed, newest first: by the ids the server found, or offline by the kept summaries.
+export function searchMatches(model: Model): Model['notes'] {
+	const query = String.trim(model.search.text)
+	if (isSavedRead(model.notes)) return AsyncResult.success(savedMatches(shownNotes(model), query))
+	return AsyncResult.map(model.search.result, ids => {
+		const found = HashSet.fromIterable(ids)
+		return Array.filter(shownNotes(model), note => HashSet.has(found, note.id))
+	})
+}
+
 // New shares read: a deleted one stays hidden while a read started before its delete still lists it.
 export function landedShares(model: Model, refused: readonly Refused[]) {
 	const listed = HashSet.fromIterable(Array.map(refused, Struct.get('id')))
@@ -509,13 +526,26 @@ function caption(value: string) {
 	)
 }
 
-// Resolve the device zone once per clock tick, including after a change of zone.
-const zones = new WeakMap<DateTime.Utc, DateTime.TimeZone.Named>()
+// Resolve the device zone and its day once per clock tick, including after a change of zone.
+const days = new WeakMap<DateTime.Utc, {readonly day: string; readonly zone: DateTime.TimeZone.Named}>()
+
+function localClock(now: DateTime.Utc) {
+	const known = days.get(now)
+	if (Predicate.isNotUndefined(known)) return known
+	const zone = DateTime.zoneMakeLocal()
+	const local = DateTime.setZone(now, zone)
+	const clock = {day: `${DateTime.zoneToString(zone)} ${DateTime.formatIsoDate(local)}`, zone}
+	days.set(now, clock)
+	return clock
+}
+
+// The device's day and zone, which every date a row shows depends on.
+export function localToday(now: DateTime.Utc) {
+	return localClock(now).day
+}
 
 function localDay(at: DateTime.Utc, now: DateTime.Utc) {
-	const zone = zones.get(now) ?? DateTime.zoneMakeLocal()
-	zones.set(now, zone)
-	return dayOf(DateTime.setZone(at, zone), now)
+	return dayOf(DateTime.setZone(at, localClock(now).zone), now)
 }
 
 // Saved within the last day: its row carries the new mark and ends on its age rather than its day.
@@ -640,13 +670,13 @@ export function tagMatches(notes: readonly NoteItem[], query: string) {
 // A tag of the rail and how many notes carry it.
 export type TagCount = {readonly count: number; readonly tag: TagName}
 
-// The tags over the list, the most used first, then by name: each a tap from narrowing the notes to it, the one chosen marked, chosen only while a note carries it. None while a search runs, which looks through every note, or with fewer than two tags to choose between and none chosen, so a chosen tag always keeps All in reach.
-export function tagRail(
-	notes: readonly NoteItem[],
-	options: {readonly query: string; readonly tag: Option.Option<TagName>}
-) {
-	const searching = String.isNonEmpty(String.trim(options.query))
-	const tags = pipe(
+// Every tag and how many notes carry it, the most used first, then by name, counted once per list.
+const counts = new WeakMap<readonly NoteItem[], readonly TagCount[]>()
+
+function tagCounts(notes: readonly NoteItem[]) {
+	const known = counts.get(notes)
+	if (Predicate.isNotUndefined(known)) return known
+	const counted = pipe(
 		notes,
 		Array.flatMap(Struct.get('tags')),
 		Array.groupBy(Function.identity),
@@ -659,6 +689,17 @@ export function tagRail(
 			)
 		)
 	)
+	counts.set(notes, counted)
+	return counted
+}
+
+// The tags over the list, the most used first, then by name: each a tap from narrowing the notes to it, the one chosen marked, chosen only while a note carries it. None while a search runs, which looks through every note, or with fewer than two tags to choose between and none chosen, so a chosen tag always keeps All in reach.
+export function tagRail(
+	notes: readonly NoteItem[],
+	options: {readonly query: string; readonly tag: Option.Option<TagName>}
+) {
+	const searching = String.isNonEmpty(String.trim(options.query))
+	const tags = tagCounts(notes)
 	const chosen = Option.filter(options.tag, tag => !searching && Array.some(tags, entry => entry.tag === tag))
 	return {chosen, tags: !searching && (tags.length > 1 || Option.isSome(chosen)) ? tags : Array.empty<TagCount>()}
 }

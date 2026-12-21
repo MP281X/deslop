@@ -92,22 +92,27 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 	const path = yield* Path.Path
 	const digest = yield* Digest.Digest
 
+	// Read loosely, since one row nothing else can read must neither stop the start nor lose its files to the sweep.
 	const owners = yield* SqlSchema.findAll({
 		Request: Schema.Void,
-		Result: Schema.Struct(Struct.pick(Note.fields, ['coverRevision', 'file', 'id'])),
-		execute: () => sql`SELECT id, file, coverRevision FROM notes`
+		Result: Schema.Struct({
+			coverRevision: Schema.OptionFromNullOr(Schema.String),
+			file: Schema.OptionFromNullOr(Schema.String),
+			name: Schema.String
+		}),
+		execute: () => sql`SELECT id AS name, file, coverRevision FROM notes`
 	})()
 	const documents = yield* SqlSchema.findAll({
 		Request: Schema.Void,
-		Result: Schema.Struct({folder: Folder, hash: Schema.Int, id: NoteId}),
-		execute: () => sql`SELECT coalesce(folder, noteId) AS folder, noteId AS id,
+		Result: Schema.Struct({folder: Folder, hash: Schema.Int, name: Schema.String}),
+		execute: () => sql`SELECT coalesce(folder, noteId) AS folder, noteId AS name,
 			(source = 'TikTok' AND fingerprint IS NULL) AS hash
 			FROM note_pictures JOIN notes ON notes.id = note_pictures.noteId WHERE position = 0`
 	})()
 	const covers = HashSet.fromIterable(
 		Array.flatMap(owners, owner => [
-			...Array.fromOption(Option.map(owner.coverRevision, revision => coverName(owner.id, revision))),
-			...Array.fromOption(Option.liftPredicate(owner.id, () => Option.isSome(owner.file)))
+			...Array.fromOption(Option.map(owner.coverRevision, revision => coverName(owner.name, revision))),
+			...Array.fromOption(Option.liftPredicate(owner.name, () => Option.isSome(owner.file)))
 		])
 	)
 	const kept = HashSet.fromIterable(Array.map(documents, Struct.get('folder')))
@@ -130,7 +135,7 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 		yield* fs.readFile(path.join(directories.pictures, document.folder, '0')).pipe(
 			Effect.flatMap(bytes => digest.digestHex(Digest.sha256, bytes)),
 			Effect.flatMap(
-				hash => sql`UPDATE note_pictures SET fingerprint = ${hash} WHERE noteId = ${document.id} AND position = 0`
+				hash => sql`UPDATE note_pictures SET fingerprint = ${hash} WHERE noteId = ${document.name} AND position = 0`
 			),
 			Effect.ignore({log: 'Warn', message: 'A saved first slide could not be checked'})
 		)

@@ -37,12 +37,20 @@ struct PhotoViewerView: ExpoSwiftUI.View {
 private struct PhotoPager: View {
   @ObservedObject var props: PhotoViewerProps
   let close: () -> Void
-  @State private var selection = 0
+  // The picture shown, which the strip is scrolled to: a swipe sets it, and it holds its place when the phone folds.
+  @State private var shown: Int?
   @State private var zoomed = false
   @State private var drop: CGFloat = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private var count: Int { props.keys.count }
+  private var selection: Int { clamped(shown ?? props.index) }
+
+  init(props: PhotoViewerProps, close: @escaping () -> Void) {
+    self.props = props
+    self.close = close
+    _shown = State(initialValue: min(max(props.index, 0), max(props.keys.count - 1, 0)))
+  }
 
   var body: some View {
     ZStack(alignment: .top) {
@@ -50,19 +58,30 @@ private struct PhotoPager: View {
       Color.black
         .opacity(1 - min(abs(drop) / 600, 0.5))
         .ignoresSafeArea()
-      TabView(selection: $selection) {
-        ForEach(Array(props.keys.enumerated()), id: \.offset) { at, key in
-          ZoomablePicture(
-            key: key,
-            file: at < props.files.count ? props.files[at] : "",
-            alt: at < props.alts.count ? props.alts[at] : "",
-            zoomed: Binding(get: { at == selection && zoomed }, set: { if at == selection { zoomed = $0 } })
-          )
-          .tag(at)
-          .ignoresSafeArea()
+      // Each page is the whole screen, measured past the safe areas: a page view lays its pages out inside them, which
+      // stood every picture left of centre where the Duo keeps its status at one side.
+      GeometryReader { screen in
+        ScrollView(.horizontal) {
+          LazyHStack(spacing: 0) {
+            ForEach(Array(props.keys.enumerated()), id: \.offset) { at, key in
+              ZoomablePicture(
+                key: key,
+                file: at < props.files.count ? props.files[at] : "",
+                alt: at < props.alts.count ? props.alts[at] : "",
+                zoomed: Binding(get: { at == selection && zoomed }, set: { if at == selection { zoomed = $0 } })
+              )
+              .frame(width: screen.size.width, height: screen.size.height)
+              .accessibilityHidden(at != selection)
+            }
+          }
+          .scrollTargetLayout()
         }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $shown)
+        .scrollIndicators(.hidden)
+        // A zoomed picture pans under the finger; the strip waits until it is whole again.
+        .scrollDisabled(zoomed)
       }
-      .tabViewStyle(.page(indexDisplayMode: .never))
       .ignoresSafeArea()
       .offset(y: drop)
       .simultaneousGesture(dismissal, isEnabled: !zoomed)
@@ -71,13 +90,12 @@ private struct PhotoPager: View {
     }
     .preferredColorScheme(.dark)
     .statusBarHidden(drop != 0)
-    .onAppear { selection = clamped(props.index) }
     .onChange(of: props.index) { _, index in
-      if clamped(index) != selection { selection = clamped(index) }
+      if clamped(index) != selection { shown = clamped(index) }
     }
-    .onChange(of: selection) { _, shown in
+    .onChange(of: selection) { _, turned in
       zoomed = false
-      if shown < count, shown != props.index { props.onTurn(["src": props.keys[shown]]) }
+      if turned < count, turned != props.index { props.onTurn(["src": props.keys[turned]]) }
     }
   }
 

@@ -107,7 +107,7 @@ const serve = Effect.fnUntraced(function* (
 		),
 		scope
 	)
-	return {notes: Context.get(context, Notes), scope, settled: Context.get(context, Listing).events}
+	return {notes: Context.get(context, Notes), scope, settled: Context.get(context, Listing).events(Option.none())}
 })
 
 // Live time, since stopping a server gives a running read the cluster's own grace before it is cut short.
