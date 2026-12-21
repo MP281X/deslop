@@ -8,7 +8,7 @@ import {Range} from '@deslop/components/range'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Moments, Tracks} from '@deslop/components/web/chart'
 import {Button, Segmented, SegmentButton} from '@deslop/components/web/controls'
-import {Block} from '@deslop/components/web/detail'
+import {Block, Facts} from '@deslop/components/web/detail'
 import {Empty, Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {bones} from '@deslop/components/web/place'
@@ -68,7 +68,7 @@ export function resourceBands(
 	if (
 		!hasReadings(bands) &&
 		!board.pending &&
-		!Option.exists(restarts, found => Array.isReadonlyArrayNonEmpty(found.at))
+		!Option.exists(restarts, found => found.pending || Array.isReadonlyArrayNonEmpty(found.at))
 	) {
 		return [Notice(h, {text: noReadings(board.range)}).key('usage')]
 	}
@@ -99,6 +99,7 @@ export function resourceBands(
 									from: track.from,
 									label: track.summary,
 									slots: SLOTS,
+									to: track.to,
 									tone: track.tone
 								}),
 								key: 'restarts',
@@ -127,7 +128,16 @@ export function usageBlocks(
 	if (Predicate.isNotUndefined(machine) && (Predicate.isNotUndefined(board) || screen.history === 'pending')) {
 		return resourceBands(h, board ?? screen.processBoard, machine, Option.some(itemOwner(app.item)), app.restarts)
 	}
-	return [Notice(h, {text: screen.history === 'pending' ? READING : HISTORY_UNAVAILABLE}).key('usage')]
+	// Restarts are read apart from the history, so a history that failed still says how often the service restarted.
+	return [
+		Notice(h, {text: screen.history === 'pending' ? READING : HISTORY_UNAVAILABLE}).key('usage'),
+		...Option.toArray(
+			Option.map(app.restarts, found => {
+				const track = restartTrack(screen.processBoard, found)
+				return Facts(h, 'restarts', [{key: 'restarts', label: track.label, value: track.note}])
+			})
+		)
+	]
 }
 
 // A row a search found: its mark, its name opening its detail, and its line, the state word first when it needs a look.

@@ -475,12 +475,14 @@ export function Moments<M>(
 		readonly from: number
 		readonly label: string
 		readonly slots: number
+		// Where the hairline ends: now, which may fall inside the newest slot.
+		readonly to: number
 		readonly tone?: Tone | undefined
 	}
 ) {
 	const slots = Number.max(1, options.slots)
-	function left(at: number) {
-		return `${((Number.clamp(at + 0.5, {maximum: slots, minimum: 0}) / slots) * 100).toFixed(2)}%`
+	function share(at: number) {
+		return (Number.clamp(at + 0.5, {maximum: slots, minimum: 0}) / slots) * 100
 	}
 	return h.span
 		.class('ui-moments')
@@ -489,8 +491,8 @@ export function Moments<M>(
 			h.i
 				.key('track')
 				.attr('data-track', '')
-				.style({left: left(options.from)}),
-			Array.map(options.at, (at, index) => h.i.key(`${index}`).style({left: left(at)}))
+				.style({left: `${share(options.from).toFixed(2)}%`, right: `${(100 - share(options.to)).toFixed(2)}%`}),
+			Array.map(options.at, (at, index) => h.i.key(`${index}`).style({left: `${share(at).toFixed(2)}%`}))
 		)
 }
 

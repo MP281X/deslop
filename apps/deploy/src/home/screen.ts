@@ -38,7 +38,17 @@ import {INSTANCE_TRACK_PREFIX} from '#inventory/contract.ts'
 import type {listItem} from '#inventory/screen.ts'
 import {historyApp, itemOwner} from '#inventory/shared.ts'
 import type {Board} from '#machine/screen.ts'
-import {HIGH_LOAD, NEARLY_FULL, boardEnd, boardOf, cpuAt, memoryAt, slotNumber, storageAt} from '#machine/screen.ts'
+import {
+	HIGH_LOAD,
+	NEARLY_FULL,
+	boardEnd,
+	boardOf,
+	cpuAt,
+	fixedLinePoints,
+	memoryAt,
+	slotNumber,
+	storageAt
+} from '#machine/screen.ts'
 import {AppHour, ProcessUsage, ProcessHistory} from '#metrics/contract.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
@@ -217,15 +227,7 @@ export function trackOf(
 					: `peak ${Option.getOrElse(figure, Function.constant(''))}`
 		}),
 		peak: Option.map(top, found => ({x: found.index, y: found.fraction})),
-		points:
-			band.capacity > 0
-				? Array.flatMap(band.points, (point, x) =>
-						Option.match(point, {
-							onNone: () => [],
-							onSome: value => [{x, y: Number.clamp(value / band.capacity, {maximum: 1, minimum: 0})}]
-						})
-					)
-				: [],
+		points: fixedLinePoints(band.points, band.capacity),
 		read,
 		// The readings as read, which the web's spark scales to the capacity itself.
 		series: band.points,
@@ -256,12 +258,23 @@ export function restartTrack(
 				note: `${countFormat.format(restarts.at.length)} in ${hour}`,
 				summary: `Restarts, ${countOf(restarts.at.length, 'restart', 'restarts')} in the last hour`
 			}
+	// The span's right edge is now, which may fall inside its newest slot; a restart before the span's left edge is counted but not drawn.
+	const to = Number.clamp(slotPosition(board, board.time), {maximum: SLOTS - 0.5, minimum: -0.5})
 	return {
-		at: Array.map(restarts.at, at => Number.clamp(slotPosition(board, at), {maximum: SLOTS - 0.5, minimum: -0.5})),
-		from: Number.max(-0.5, slotPosition(board, DateTime.subtractDuration(board.time, Duration.hours(1)))),
+		at: pipe(
+			restarts.at,
+			Array.map(at => slotPosition(board, at)),
+			Array.filter(at => at >= -0.5),
+			Array.map(at => Number.min(at, to))
+		),
+		from: Number.clamp(slotPosition(board, DateTime.subtractDuration(board.time, Duration.hours(1))), {
+			maximum: to,
+			minimum: -0.5
+		}),
 		label: 'Restarts',
 		note: restarts.pending ? READING : counted.note,
 		summary: restarts.pending ? `Restarts, ${READING}` : counted.summary,
+		to,
 		tone: restarts.at.length > 1 ? ('error' as const) : undefined
 	}
 }

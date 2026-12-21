@@ -161,15 +161,15 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 				tracks: [
 					{
 						chart: Spark(h, {
-							label: 'CPU peak 88 %',
+							label: 'CPU peak 73 %',
 							max: 100,
-							peak: {index: 46, tone: 'warning'},
+							peak: {index: 48, tone: 'warning'},
 							points: WAVE,
 							track: true
 						}),
 						key: 'cpu',
 						label: 'CPU',
-						note: 'peak 88 %',
+						note: 'peak 73 %',
 						tone: 'warning'
 					},
 					{
@@ -180,10 +180,11 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 					},
 					{
 						chart: Moments(h, {
-							at: [11.4, 29, 46.2],
+							at: [11.4, 29, 48.2],
 							from: -0.5,
 							label: 'Restarts, 3 in the last hour',
 							slots: 60,
+							to: 59.5,
 							tone: 'error'
 						}),
 						key: 'restarts',

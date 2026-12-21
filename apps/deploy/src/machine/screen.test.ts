@@ -86,9 +86,9 @@ it('spreads ten days over the same sixty slots, four hours each', () => {
 })
 
 it('draws CPU and memory against the full machine capacity', () => {
-	const busiest = Array.filter(linePoints(board, 'ink', Option.none(), cpuReading, 100), bar => bar.x === 49)
+	const busiest = Array.filter(linePoints(board, Option.none(), cpuReading, 100), bar => bar.x === 49)
 	assert.strictEqual(Number.sumAll(Array.map(busiest, Struct.get('y'))), 0.8)
-	const memory = linePoints(board, 'ink', Option.some(web), memoryAt, 64 * GB)
+	const memory = linePoints(board, Option.some(web), memoryAt, 64 * GB)
 	assert.deepStrictEqual(
 		Array.map(memory, bar => [bar.x, bar.y]),
 		[
@@ -112,8 +112,8 @@ it('judges a live history by its sampling time even as it awaits the next sample
 
 it('keeps a measured zero in the service line and leaves unread slots out', () => {
 	const idle = Struct.assign(history, {samples: [sample(0, 0, [app(web, 0, 0)])]})
-	const points = linePoints(boardOf(idle, '1h'), 'ink', Option.some(web), cpuReading, 100)
-	assert.deepStrictEqual(points, [{color: 'ink', x: 59, y: 0}])
+	const points = linePoints(boardOf(idle, '1h'), Option.some(web), cpuReading, 100)
+	assert.deepStrictEqual(points, [{x: 59, y: 0}])
 })
 
 it('spans each slot over exactly the readings the board files in it', () => {

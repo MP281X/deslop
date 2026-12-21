@@ -7,8 +7,10 @@ export type TrendPoint = {readonly x: number; readonly y: number}
 
 export type TrendOptions = {
 	readonly color: string
-	// Moments in slot units, such as restarts, drawn as dots on a hairline from `from`, where their reading starts.
-	readonly events?: {readonly at: readonly number[]; readonly color: string; readonly from: number} | undefined
+	// Moments in slot units, such as restarts, drawn as dots on a hairline from `from`, where their reading starts, to `to`, now.
+	readonly events?:
+		| {readonly at: readonly number[]; readonly color: string; readonly from: number; readonly to: number}
+		| undefined
 	// The highest reading, dotted in its state's ink once it needs a look.
 	readonly peak?: (TrendPoint & {readonly color: string}) | undefined
 	readonly points?: readonly TrendPoint[] | undefined
@@ -26,6 +28,7 @@ const track = packageView<{
 	peaks: readonly TrendPoint[]
 	points: readonly TrendPoint[]
 	slots: number
+	to: number
 }>('TrendTrackView', {})
 
 // One resource over the span as a line over its flat fill, or the moments something happened as dots: tracks with the same slots line up, so a spike reads straight down to the restart under it.
@@ -39,5 +42,6 @@ export function TrendTrack<M>(options: TrendOptions) {
 		.prop('events', options.events?.at ?? [])
 		.prop('eventColor', options.events?.color ?? options.color)
 		.prop('from', options.events?.from ?? -0.5)
+		.prop('to', options.events?.to ?? options.slots - 0.5)
 		.prop('slots', options.slots)
 }

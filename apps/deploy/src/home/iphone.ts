@@ -174,7 +174,8 @@ export function resourceBands(
 								events: {
 									at: track.at,
 									color: Predicate.isUndefined(track.tone) ? palette.ink2 : palette[track.tone],
-									from: track.from
+									from: track.from,
+									to: track.to
 								},
 								slots: SLOTS
 							}).prop('modifiers', [

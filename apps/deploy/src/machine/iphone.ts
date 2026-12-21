@@ -18,7 +18,17 @@ import type {DeployScreen} from '#app'
 import {MACHINE, HISTORY_UNAVAILABLE, noReadings} from './screen.ts'
 
 import {appRow, CAPTION, resourceBands, trackHeader, trackLine} from '#home/iphone.ts'
-import {alarmOf, capacityBands, hasReadings, heatLine, latestOf, restartMark, spikes, trackAxis} from '#home/screen.ts'
+import {
+	alarmOf,
+	capacityBands,
+	hasReadings,
+	heatLine,
+	latestOf,
+	restartMark,
+	restartTrack,
+	spikes,
+	trackAxis
+} from '#home/screen.ts'
 import type {AppId} from '#inventory/contract.ts'
 
 // The spans the iPhone's switch offers: a month's ten-minute slots read too fine at its width.
@@ -35,20 +45,34 @@ export function chartSection(screen: DeployScreen, theme: Theme, id: Option.Opti
 	const machine = Option.getOrUndefined(screen.machine)
 	if (Predicate.isUndefined(machine)) return undefined
 	const key = `chart:${Option.getOrElse(id, () => MACHINE)}`
-	if (screen.history === 'failed') {
-		return section<never>(system, key, '', problemRow(theme, 'history', Option.some(HISTORY_UNAVAILABLE)))
-	}
 	// A service's restarts plot under its CPU and RAM, even through a span with no readings, as a crash loop's can be.
 	const restarts = pipe(
 		id,
 		Option.flatMap(() => Option.fromUndefinedOr(screen.detail)),
 		Option.flatMap(Struct.get('restarts'))
 	)
+	// Restarts are read apart from the history, so a history that failed still says how often the service restarted.
+	if (screen.history === 'failed') {
+		return section<never>(system, key, '', [
+			problemRow(theme, 'history', Option.some(HISTORY_UNAVAILABLE)),
+			Option.getOrUndefined(
+				Option.map(restarts, found => {
+					const track = restartTrack(screen.processBoard, found)
+					return fact<never>(system, theme, {
+						id: 'restarts',
+						name: track.label,
+						value: track.note,
+						valueColor: Predicate.isUndefined(track.tone) ? undefined : iphonePalettes[theme.scheme][track.tone]
+					})
+				})
+			)
+		])
+	}
 	// A read span with nothing in it says so, where a pending one holds the tracks' place.
 	if (
 		screen.history === 'read' &&
 		!hasReadings(capacityBands(screen.processBoard, machine, id)) &&
-		!Option.exists(restarts, found => Array.isReadonlyArrayNonEmpty(found.at))
+		!Option.exists(restarts, found => found.pending || Array.isReadonlyArrayNonEmpty(found.at))
 	) {
 		return section<never>(
 			system,

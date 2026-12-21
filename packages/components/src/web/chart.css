@@ -616,7 +616,6 @@
 }
 
 .ui-moments > i[data-track] {
-	right: 0;
 	width: auto;
 	height: 1px;
 	border-radius: 0;

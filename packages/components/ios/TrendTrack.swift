@@ -20,6 +20,8 @@ final class TrendTrackProps: UIBaseViewProps {
   @Field var events: [Double] = []
   @Field var eventColor: Color?
   @Field var from: Double = -0.5
+  // Where the hairline ends: now, which may fall inside the newest slot.
+  @Field var to: Double = .greatestFiniteMagnitude
   @Field var slots: Int = 60
 }
 
@@ -85,11 +87,12 @@ struct TrendTrackView: ExpoSwiftUI.View {
           .symbolSize(30)
       }
       if moments {
-        RuleMark(xStart: .value("From", max(-0.5, props.from)), xEnd: .value("Now", end), y: .value("Track", 0.5))
+        let stop = min(end, props.to)
+        RuleMark(xStart: .value("From", max(-0.5, props.from)), xEnd: .value("Now", stop), y: .value("Track", 0.5))
           .foregroundStyle(.tertiary)
           .lineStyle(StrokeStyle(lineWidth: 1, lineCap: .round))
         ForEach(Array(props.events.enumerated()), id: \.offset) { _, at in
-          PointMark(x: .value("Slot", min(end, max(-0.5, at))), y: .value("Track", 0.5))
+          PointMark(x: .value("Slot", min(stop, max(-0.5, at))), y: .value("Track", 0.5))
             .foregroundStyle(props.eventColor ?? ink)
             .symbolSize(44)
         }

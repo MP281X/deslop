@@ -1,7 +1,7 @@
 import {Array, Function, Number, Option, Predicate, String, pipe} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
-import {STATUS, figureText, percentOf} from '@deslop/components/format'
+import {READING, STATUS, figureText, percentOf} from '@deslop/components/format'
 import {sectionOf} from '@deslop/components/sections'
 import type {Tone} from '@deslop/components/tokens'
 import {Spark, Tracks} from '@deslop/components/web/chart'
@@ -460,9 +460,10 @@ export function heatTable(h: WebHost, screen: HeatOptions) {
 }
 
 // A track's line over the span on the machine's real capacity, its peak dotted once it needs a look.
+// A capacity not known yet draws nothing rather than a full line, as the iPhone's track does; a pending one says it is being read.
 export function trackSpark(h: WebHost, track: Track, options: {readonly pending: boolean}) {
 	return Spark(h, {
-		label: track.summary,
+		label: options.pending ? `${track.label}, ${READING}` : track.summary,
 		max: Number.max(track.capacity, 1),
 		peak: Option.getOrUndefined(
 			Option.flatMap(track.peak, found =>
@@ -470,7 +471,7 @@ export function trackSpark(h: WebHost, track: Track, options: {readonly pending:
 			)
 		),
 		pending: options.pending,
-		points: track.series,
+		points: track.capacity > 0 ? track.series : [],
 		track: true
 	})
 }
