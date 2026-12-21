@@ -31,7 +31,7 @@ const LABEL = {
 export function metricBlocks(h: WebHost, detail: MetricDetail, range: TimeFrame) {
 	return [
 		detail.count === 0
-			? Empty(h, {symbol: sectionOf(SECTIONS, 'metrics').symbol, title: noneWithin('samples', range)}).key('none')
+			? Empty(h, {symbol: sectionOf(SECTIONS, 'overview').symbol, title: noneWithin('samples', range)}).key('none')
 			: Block(h, {key: 'chart'}).children(
 					Readouts(
 						h,

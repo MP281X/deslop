@@ -1,41 +1,34 @@
 import {Array, Filter, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
+import {APP_PORTS} from '@deslop/components/apps'
 import {READING, inZone, middle} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import {sectionOf} from '@deslop/components/sections'
-import {Spark} from '@deslop/components/web/chart'
+import {colors} from '@deslop/components/tokens'
+import {Icon} from '@deslop/components/web'
+import {Bars} from '@deslop/components/web/chart'
+import {Button, LinkButton} from '@deslop/components/web/controls'
 import {Block, BlockLabel} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {bones} from '@deslop/components/web/place'
 import {quantity} from '@deslop/components/web/status'
-import {
-	Cell,
-	Ends,
-	Meta,
-	RowFold,
-	RowFoldGap,
-	RowTarget,
-	Table,
-	TableGroup,
-	TableRow,
-	Text
-} from '@deslop/components/web/table'
+import {Cell, Ends, Meta, RowFoldGap, RowTarget, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions, Target} from '@deslop/components/web/table'
 
 import type {ScopeScreen} from '#app'
+import {deployPath} from '#reads'
 
 import {SLOTS} from '#activity/contract.ts'
-import {SECTIONS, appTitle} from '#activity/shared.ts'
-import {foundOf, operationFacesOf} from '#directory/screen.ts'
-import type {AppRow, RouteFace, RouteRow} from '#directory/screen.ts'
-import {metricRows, failingName} from '#metrics/screen.ts'
+import {SECTIONS, appTitle, heatPoints} from '#activity/shared.ts'
+import {operationFacesOf} from '#directory/screen.ts'
+import type {RouteFace, RouteRow} from '#directory/screen.ts'
+import {failingName} from '#metrics/screen.ts'
 import type {OperationsAnswer} from '#search/contract.ts'
 import {SEARCH_WORDS} from '#search/screen.ts'
-import type {BrowserParts} from '#search/screen.ts'
-import type {LogLevel} from '#telemetry/contract.ts'
+import {appName, type AppName, type LogLevel} from '#telemetry/contract.ts'
 import {logSummary} from '#telemetry/shared.ts'
 import {TRACE_WORDS} from '#traces/screen.ts'
 import type {runRow} from '#traces/screen.ts'
@@ -101,156 +94,24 @@ function pageRoute(
 	})
 }
 
-// Stack the coloured part above the base, leaving missing slots blank.
-function historySpark(h: WebHost, bars: AppRow['bars'], label: string, options: {readonly tall?: boolean} = {}) {
-	const points = Array.makeBy(SLOTS, at => Array.findFirst(bars, bar => bar.at === at))
-	return Spark(h, {
-		bars: true,
-		excess: Array.map(points, Option.map(Struct.get('excess'))),
-		label,
-		max: 1,
-		points: Array.map(points, Option.map(Struct.get('base'))),
-		tall: options.tall
-	}).attr('data-failures', options.tall === true ? '' : undefined)
+export function deployLink(h: WebHost, app: AppName) {
+	const origin = String.startsWith(location.hostname, 'scope.')
+		? String.replace(location.origin, '//scope.', '//deploy.')
+		: `${location.protocol}//${location.hostname}:${APP_PORTS.deploy}`
+	return LinkButton(h, {external: true, href: origin + deployPath(app), variant: 'ghost'})
+		.attr('aria-label', `Open ${appTitle(app)} in Deploy`)
+		.children('Deploy', Icon(h, 'arrow.up.right', 14))
 }
 
-// An app's row: its routes open under it on a press and close on a second; a quiet app opens to say it ran nothing, so every app stays choosable.
-function appRows(h: WebHost, screen: ScopeScreen, app: AppRow) {
-	const expanded = Option.contains(screen.openApp, app.app)
-	return [
-		TableRow(h, {key: app.id, lines: 1, wrap: true}).children(
-			Cell(h, ROW.name, {name: true}).children(
-				screen.toggleApp(
-					RowFold(h, {expanded, label: `${expanded ? 'Hide' : 'Show'} the routes of ${app.name}`}),
-					'click',
-					app.app
-				),
-				// The name is the row's own link, so the keys and the command bar reach the app as they reach a route.
-				RowTarget(
-					h,
-					{href: screen.links.fold(app.app), open: link => screen.toggleApp(link, ROW_OPEN, app.app)},
-					{label: app.label}
-				).children(app.name),
-				Meta(h, expanded ? app.expandedLine : app.line)
-			),
-			// Its slots as bars, each slot's slowest run over its usual in the warning ink.
-			Cell(h, ROW.figure).children(
-				Text(h, {text: app.figure}),
-				Array.isReadonlyArrayNonEmpty(app.bars) &&
-					historySpark(h, app.bars, `${app.name}, slowest runs over the last ${screen.range}`)
-			)
-		),
-		...(expanded
-			? Array.match(app.routes, {
-					onEmpty: () => [
-						TableRow(h, {key: `${app.id}:none`}).children(
-							Cell(h, ROW.name, {depth: 1}).children(
-								RowFoldGap(h),
-								Meta(h, app.pinned ?? TRACE_WORDS.noRuns(screen.range))
-							),
-							Cell(h, ROW.figure)
-						)
-					],
-					onNonEmpty: routes =>
-						Array.map(routes, route => pageRoute(h, screen, route, {depth: 1, key: `${app.id}:${route.id}`}))
-				})
-			: [])
-	]
-}
-
-function searchRows(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
-	const symbol = sectionOf(SECTIONS, 'overview').symbol
-	const found = foundOf(filter.value, screen.routes, screen.apps)
-	if (Array.isReadonlyArrayEmpty(found.routes) && Array.isReadonlyArrayEmpty(found.apps)) {
-		return Empty(h, {symbol, title: SEARCH_WORDS.noRoutesFor(filter.value)})
-	}
-	return Table(h, {
-		columns: COLUMNS,
-		groups: [
-			Array.isReadonlyArrayNonEmpty(found.routes) &&
-				TableGroup(h, {
-					count: found.routes.length,
-					key: 'routes',
-					rows: Array.map(found.routes, row => pageRoute(h, screen, row)),
-					title: 'Routes'
-				}),
-			Array.isReadonlyArrayNonEmpty(found.apps) &&
-				TableGroup(h, {
-					count: found.apps.length,
-					key: 'apps',
-					rows: Array.flatMap(found.apps, app => appRows(h, screen, app)),
-					title: 'Apps'
-				})
-		],
-		headless: true,
-		key: 'found',
-		label: filter.label
-	})
-}
-
-// Failed routes stay above healthy routes and the complete app directory.
-export function overviewRows(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
-	const loading = PaneRead.is('Loading')(screen.overviewRead)
-	if (!loading && String.isNonEmpty(String.trim(filter.value))) return searchRows(h, screen, filter)
-
-	const heat = Option.getOrElse(screen.heat, () => ({bars: [], label: 'Peak'}))
-	const waitingForApps =
-		loading || (PaneRead.is('Loading')(screen.historyRead) && Array.isReadonlyArrayEmpty(screen.apps))
-	return [
-		Block(h, {key: 'heat'}).children(
-			BlockLabel(h, {label: heat.label}),
-			historySpark(h, heat.bars, Option.isNone(screen.heat) ? READING : heat.label, {tall: true})
-		),
-		Table(h, {
-			columns: loading ? [ROW.name] : COLUMNS,
-			groups: [
-				loading
-					? TableGroup(h, {key: 'attention', rows: [bones(h, 'attention', 1, {twoLine: true})], title: 'Routes'})
-					: Array.isReadonlyArrayNonEmpty(screen.look) &&
-						TableGroup(h, {
-							count: screen.look.length,
-							key: 'attention',
-							rows: Array.map(screen.look, row => pageRoute(h, screen, row)),
-							title: 'Routes'
-						}),
-				loading
-					? TableGroup(h, {key: 'slowest', rows: [bones(h, 'slowest', 3, {twoLine: true})], title: 'Slowest routes'})
-					: Array.isReadonlyArrayNonEmpty(screen.slowest) &&
-						TableGroup(h, {
-							key: 'slowest',
-							rows: Array.map(screen.slowest, row => pageRoute(h, screen, row, {key: `slowest:${row.id}`})),
-							title: 'Slowest routes'
-						}),
-				// The apps land with their history, which can come after the routes: until then their rows hold their place.
-				waitingForApps
-					? TableGroup(h, {key: 'apps', rows: [bones(h, 'apps', 4, {twoLine: true})], title: 'Apps'})
-					: Array.isReadonlyArrayNonEmpty(screen.apps) &&
-						TableGroup(h, {
-							count: screen.apps.length,
-							key: 'apps',
-							rows: Array.flatMap(screen.apps, app => appRows(h, screen, app)),
-							title: 'Apps'
-						})
-			],
-			headless: true,
-			key: loading ? 'waiting' : 'overview',
-			label: 'Routes and apps'
-		})
-	]
-}
-
-// The log lines the search found, newest first: a line written in a run opens it, the span it was written in open; one without says all it has in its row.
-export function logRows(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
-	const symbol = sectionOf(SECTIONS, 'logs').symbol
-	if (Predicate.isNotUndefined(filter.problem)) return Empty(h, {symbol, title: filter.problem, tone: 'warning'})
-	if (Array.isReadonlyArrayEmpty(filter.rows)) {
-		return filter.loading
-			? bones(h, 'logs', 8)
-			: Empty(h, {symbol, title: SEARCH_WORDS.noLogs(String.trim(filter.value), screen.range)})
+// The newest errors link to their trace and open the span that logged them.
+function logRows(h: WebHost, screen: ScopeScreen) {
+	if (screen.errorsLoading) return bones(h, 'logs', 1)
+	if (Array.isReadonlyArrayEmpty(screen.errors)) {
+		return Meta(h, screen.errorProblem ?? SEARCH_WORDS.noErrors(screen.range))
 	}
 	return logTable(h, {
 		key: 'logs',
-		rows: Array.map(filter.rows, log => ({
+		rows: Array.map(screen.errors, log => ({
 			failed: log.level === 'error',
 			id: `log:${log.id}`,
 			level: log.level,
@@ -263,29 +124,23 @@ export function logRows(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 						open: (link, event) => screen.logTarget(link, event, log.id, trace, log.span)
 					}) satisfies LogTarget
 			),
-			text: `${filter.prefix(log)}${logSummary(log.message, log.level)}`,
+			text: `${Option.isSome(screen.openApp) ? '' : `${appTitle(appName(log.service))} · `}${logSummary(log.message, log.level)}`,
 			time: inZone(log.time, 'second')
 		}))
 	})
 }
 
 // The metrics of the hour, grouped by app, the failing ones first; a row opens its chart and labels.
-export function metricList(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
-	const symbol = sectionOf(SECTIONS, 'metrics').symbol
-	if (PaneRead.is('Loading')(screen.metricsRead)) return bones(h, 'metrics', 8)
-	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value, screen.openApp)
-	if (Array.isReadonlyArrayEmpty(metrics)) {
-		return Empty(h, {
-			symbol,
-			title: String.isEmpty(String.trim(filter.value))
-				? SEARCH_WORDS.noMetrics(screen.range)
-				: SEARCH_WORDS.noMetricsFor(filter.value)
-		})
+function metricList(h: WebHost, screen: ScopeScreen) {
+	if (PaneRead.is('Loading')(screen.metricsRead)) return bones(h, 'metrics', 1)
+
+	if (Array.isReadonlyArrayEmpty(screen.metricRows)) {
+		return Meta(h, screen.metricProblem ?? SEARCH_WORDS.noMetrics(screen.range))
 	}
 	return Table(h, {
 		columns: [METRIC.name, METRIC.value],
 		groups: pipe(
-			metrics,
+			screen.metricRows,
 			Array.groupBy(Struct.get('app')),
 			Record.toEntries,
 			Array.map(group =>
@@ -318,6 +173,76 @@ export function metricList(h: WebHost, screen: ScopeScreen, filter: BrowserParts
 	})
 }
 
+// Failed routes stay above healthy routes and the complete app directory.
+export function overviewRows(h: WebHost, screen: ScopeScreen) {
+	const loading = PaneRead.is('Loading')(screen.overviewRead)
+	const heat = Option.getOrElse(screen.heat, () => ({bars: [], label: READING}))
+	return [
+		Block(h, {key: 'heat'}).children(
+			BlockLabel(h, {
+				label: heat.label,
+				trailing: Option.getOrUndefined(Option.map(screen.openApp, app => deployLink(h, app)))
+			}),
+			Bars(h, {
+				down: [],
+				height: '36px',
+				label: heat.label,
+				slots: SLOTS,
+				summary: true,
+				ticks: [],
+				up: heatPoints(heat, colors)
+			}),
+			screen.failures &&
+				screen.clearFailures(Button(h, {variant: 'ghost'}).children('Failures only', Icon(h, 'xmark', 14)), 'click')
+		),
+		Table(h, {
+			columns: loading ? [ROW.name] : COLUMNS,
+			groups: [
+				loading
+					? TableGroup(h, {
+							key: 'attention',
+							rows: [bones(h, 'attention', 1, {twoLine: true})],
+							title: 'Failing routes'
+						})
+					: Array.isReadonlyArrayNonEmpty(screen.look) &&
+						TableGroup(h, {
+							count: screen.look.length,
+							key: 'attention',
+							rows: Array.map(screen.look, row => pageRoute(h, screen, row)),
+							title: 'Failing routes'
+						}),
+				loading
+					? TableGroup(h, {key: 'slowest', rows: [bones(h, 'slowest', 3, {twoLine: true})], title: 'Slowest routes'})
+					: Array.isReadonlyArrayNonEmpty(screen.slowest) &&
+						TableGroup(h, {
+							key: 'slowest',
+							rows: Array.map(screen.slowest, row => pageRoute(h, screen, row, {key: `slowest:${row.id}`})),
+							title: 'Slowest routes'
+						})
+			],
+			headless: true,
+			key: loading ? 'waiting' : 'overview',
+			label: 'Routes'
+		}),
+		Block(h, {flush: true, key: 'errors'}).children(BlockLabel(h, {label: 'Latest errors'}), logRows(h, screen)),
+		Block(h, {flush: true, key: 'metrics'}).children(BlockLabel(h, {label: 'Metrics'}), metricList(h, screen)),
+		Array.isReadonlyArrayNonEmpty(screen.other) &&
+			Table(h, {
+				columns: COLUMNS,
+				groups: [
+					TableGroup(h, {
+						key: 'other',
+						rows: Array.map(screen.other, row => pageRoute(h, screen, row)),
+						title: 'Other routes'
+					})
+				],
+				headless: true,
+				key: 'other',
+				label: 'Other routes'
+			})
+	]
+}
+
 // What a route's runs say when it has none in the hour.
 export function noRuns(h: WebHost, range: string) {
 	return Empty(h, {symbol: sectionOf(SECTIONS, 'overview').symbol, title: TRACE_WORDS.noRuns(range)})
@@ -348,7 +273,7 @@ export function logsView(
 ) {
 	if (Array.isReadonlyArrayEmpty(logs)) {
 		return Empty(h, {
-			symbol: sectionOf(SECTIONS, 'logs').symbol,
+			symbol: sectionOf(SECTIONS, 'overview').symbol,
 			title: SEARCH_WORDS.noLogs(options.text, options.since)
 		})
 	}

@@ -3,7 +3,6 @@ import {Array, Duration, Effect, Function, MutableRef, Option, Predicate, Schema
 import {AsyncResult} from 'effect/reactivity'
 import {Component, Mount} from 'effect/ui'
 
-import {READING} from '@deslop/components/format'
 import type {Press, SymbolName} from '@deslop/components/model'
 import {sectionOf} from '@deslop/components/sections'
 import type {Tone} from '@deslop/components/tokens'
@@ -237,7 +236,7 @@ function attributes(
 	const lines = logRows(Option.some(page))
 	return [
 		...(Predicate.isUndefined(cause) ? [] : failureNotice(h, cause)),
-		AsyncResult.isInitial(page.result) && Meta(h, READING).key('loading').attr('role', 'status'),
+
 		missing && Meta(h, TRACE_WORDS.spanMissing).key('missing').attr('role', 'status'),
 		Facts(h, 'fields', [
 			{label: 'Start', value: `+${milliseconds(Duration.toMillis(span.offsetMs))}`},
@@ -313,6 +312,7 @@ function spanChart(h: WebHost, ready: TraceReady, options: TraceContentOptions) 
 									.toggle(button, 'click', SpanLocator.of(row.span))
 									.key(row.id)
 									.attrs({
+										'aria-busy': screen.disclosures.pending(row.id) ? 'true' : undefined,
 										'aria-controls': panel,
 										'aria-expanded': Predicate.isNotUndefined(read) ? 'true' : 'false',
 										'aria-label': row.label,

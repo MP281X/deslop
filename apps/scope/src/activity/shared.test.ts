@@ -1,9 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Duration, Option} from 'effect'
+import {Duration, Option} from 'effect'
 
 import {History, HistoryApp, HistoryOperation, HistorySlot} from './contract.ts'
-import {heatOf, overviewAppHistories} from './shared.ts'
+import {heatOf} from './shared.ts'
 
 import {AppName} from '#telemetry/contract.ts'
 
@@ -22,18 +22,19 @@ function operation(name: string, duration: number, usualMs: Option.Option<Durati
 	})
 }
 
-it('compares durations on one scale and caps only the part above that operation’s usual duration', () => {
+it('shows only the chosen app and flags slow slots against their own baseline', () => {
 	const app = AppName.make('stash')
 	const history = History.make({
 		apps: [
-			HistoryApp.make({name: AppName.make('quiet'), operations: [], slots: [], state: 'quiet'}),
 			HistoryApp.make({
 				name: app,
-				operations: [
-					operation('transcribe', 1000, Option.some(Duration.millis(1000))),
-					operation('read', 500, Option.some(Duration.millis(250))),
-					operation('load', 125, Option.none())
-				],
+				operations: [operation('read', 2000, Option.some(Duration.millis(100)))],
+				slots: [],
+				state: 'slow'
+			}),
+			HistoryApp.make({
+				name: AppName.make('trips'),
+				operations: [operation('load', 3000, Option.none())],
 				slots: [],
 				state: 'healthy'
 			})
@@ -41,14 +42,8 @@ it('compares durations on one scale and caps only the part above that operation�
 		first: FIRST,
 		slot: 60_000
 	})
-	const overview = overviewAppHistories(history)
-	assert.deepStrictEqual(
-		Array.map(overview.rows, row => [row.app, row.bars]),
-		[
-			['stash', [{at: 8, base: 1, excess: 0}]],
-			['quiet', []]
-		]
-	)
+	assert.deepStrictEqual(heatOf(history, Option.some(app)).bars, [{at: 8, height: 1, ms: 2000, tone: 'warning'}])
+	assert.deepStrictEqual(heatOf(history, Option.some(AppName.make('quiet'))).bars, [])
 })
 
 it('lights a slot for a fast failure while keeping the slower route’s p95', () => {
@@ -75,5 +70,5 @@ it('lights a slot for a fast failure while keeping the slower route’s p95', ()
 		first: FIRST,
 		slot: 60_000
 	})
-	assert.deepStrictEqual(heatOf(history).bars, [{at: 8, base: 0, excess: 1}])
+	assert.deepStrictEqual(heatOf(history).bars, [{at: 8, height: 1, ms: 700, tone: 'error'}])
 })

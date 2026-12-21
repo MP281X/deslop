@@ -4,7 +4,7 @@ import {ticksOf} from '@deslop/components/board'
 import {PAGE_TURNS} from '@deslop/components/components'
 import {NOT_FOUND, durationOf} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
-import {sectionOf as sectionNamed} from '@deslop/components/sections'
+import {sectionOf} from '@deslop/components/sections'
 import {colors} from '@deslop/components/tokens'
 import {ChartBlock} from '@deslop/components/web/chart'
 import {IconButton} from '@deslop/components/web/controls'
@@ -14,11 +14,11 @@ import type {WebHost} from '@deslop/components/web/page'
 import type {BackOptions, PaneOptions} from '@deslop/components/web/shell'
 
 import type {ScopeScreen} from '#app'
-import {ScopeRoute, sectionOf} from '#reads'
+import {ScopeRoute} from '#reads'
 
 import {SECTIONS} from '#activity/shared.ts'
 import {appMark} from '#activity/web.ts'
-import {noRuns, runsTable} from '#list/web.ts'
+import {deployLink, noRuns, runsTable} from '#list/web.ts'
 import {metricDetail} from '#metrics/web.ts'
 import {parentSearch} from '#operations/screen.ts'
 import {traceContent} from '#traces/web.ts'
@@ -39,15 +39,22 @@ function runPage(h: WebHost, screen: ScopeScreen) {
 	return {
 		code: true,
 		content: () => traceContent(h, found, {page: screen.disclosures.page, screen}),
-		controls: found.pages > 1 && [
-			screen
-				.turnTrace(
-					IconButton(h, {...PAGE_TURNS.previous, disabled: found.page === 0}),
-					'click',
-					Number.decrement(found.page)
-				)
-				.key('previous'),
-			screen.turnTrace(IconButton(h, {...PAGE_TURNS.next, disabled: page >= found.pages}), 'click', page).key('next')
+		controls: [
+			...Option.toArray(Option.map(found.app, app => deployLink(h, app))),
+			...(found.pages > 1
+				? [
+						screen
+							.turnTrace(
+								IconButton(h, {...PAGE_TURNS.previous, disabled: found.page === 0}),
+								'click',
+								Number.decrement(found.page)
+							)
+							.key('previous'),
+						screen
+							.turnTrace(IconButton(h, {...PAGE_TURNS.next, disabled: page >= found.pages}), 'click', page)
+							.key('next')
+					]
+				: [])
 		],
 		read: screen.detailRead,
 		subtitle: found.pages > 1 ? `${found.heading.subtitle} · page ${page} of ${found.pages}` : found.heading.subtitle,
@@ -67,7 +74,7 @@ export function detailOpen(screen: ScopeScreen) {
 // Where Back leads, named by where it lands: a route's runs, the whole run a span was opened in, else the section.
 export function parent(screen: ScopeScreen): BackOptions {
 	const target = parentSearch(screen.route.search, {dismissed: false})
-	const section = sectionNamed(SECTIONS, sectionOf(target))
+	const section = sectionOf(SECTIONS, 'overview')
 	const run = Option.isSome(target.trace) ? 'Run' : section.label
 	return {
 		href: ScopeRoute.print(ScopeRoute.Home({search: target})),
@@ -112,6 +119,7 @@ export function detail(h: WebHost, screen: ScopeScreen): PaneOptions<never> {
 				),
 				Array.isReadonlyArrayEmpty(route.runs) ? noRuns(h, screen.range) : runsTable(h, route.runs, {screen})
 			],
+			controls: deployLink(h, route.row.app),
 			lead: appMark(h, route.row.app),
 			read: READY,
 			subtitle: route.line,
@@ -123,8 +131,8 @@ export function detail(h: WebHost, screen: ScopeScreen): PaneOptions<never> {
 		return {
 			content: () =>
 				Empty(h, {
-					cause: 'Choose another route on the Overview.',
-					symbol: sectionNamed(SECTIONS, 'overview').symbol,
+					cause: 'Choose another route in Scope.',
+					symbol: sectionOf(SECTIONS, 'overview').symbol,
 					title: NOT_FOUND
 				}),
 			read: READY,

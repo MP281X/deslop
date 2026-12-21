@@ -17,7 +17,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 import type {ScopeScreen} from '#app'
 
 import {SECTIONS} from '#activity/shared.ts'
-import {logRow} from '#list/iphone.ts'
+import {deployLink, logRow} from '#list/iphone.ts'
 import {metricDetail} from '#metrics/iphone.ts'
 import {parentSearch} from '#operations/screen.ts'
 import {DiagnosticRead, SpanLocator, type TraceSpan} from '#telemetry/contract.ts'
@@ -78,7 +78,7 @@ function spanDetails(
 			name: 'Start',
 			value: `+${milliseconds(Duration.toMillis(span.offsetMs))}`
 		}),
-		AsyncResult.isInitial(page.result) && placeholder<never>(system, `loading:${key}`),
+
 		missing &&
 			fact<never>(system, theme, {
 				color: iphonePalettes[theme.scheme].ink2,
@@ -133,7 +133,8 @@ function waterfall(screen: ScopeScreen, theme: Theme, ready: Ready) {
 							)
 						)
 					]),
-			Array.isReadonlyArrayNonEmpty(entries) && section<never>(system, 'trace-logs', TRACE_WORDS.traceLogs, entries)
+			Array.isReadonlyArrayNonEmpty(entries) && section<never>(system, 'trace-logs', TRACE_WORDS.traceLogs, entries),
+			...Option.toArray(Option.map(ready.app, app => deployLink(screen, theme, app)))
 		]
 	})
 }
@@ -188,6 +189,7 @@ export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> 
 							})
 						],
 						onNonEmpty: runs => [
+							deployLink(screen, theme, route.row.app),
 							// Its p95 over the range against its usual, the part over it in the warning ink.
 							...Option.toArray(
 								Option.map(route.chart(palette), chart =>
@@ -266,7 +268,7 @@ export function detail(screen: ScopeScreen, theme: Theme): ColumnOptions<never> 
 		return {
 			content: () =>
 				unavailable<never>(system, {
-					cause: 'Choose another route on the Overview.',
+					cause: 'Choose another route in Scope.',
 					symbol: STATE_SYMBOLS.missing,
 					title: NOT_FOUND
 				}),

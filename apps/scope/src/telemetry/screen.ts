@@ -167,7 +167,7 @@ function diagnosticSubscription<M>(
 			onNone: () => [value.scope],
 			onSome: cursor => [value.scope, cursor.id, DateTime.toEpochMillis(cursor.time)]
 		})
-		return Subscription.make(`Scope/Diagnostic/${scope}`, deps, () =>
+		return Subscription.make(`Scope/Diagnostic/${scope}/${value.scope}`, deps, () =>
 			observeRead(
 				ScopeReads.useSync(reads => reads.diagnostic(key)),
 				result => receive({key, result, scope})

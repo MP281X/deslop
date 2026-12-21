@@ -6,12 +6,11 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {durationOf} from '@deslop/components/format'
 
-import {ScopeRoute, appOf, levelOf, sectionOf, sectionSearch} from '#reads'
+import {ScopeRoute, appOf, levelOf, canvasSearch, deployPath} from '#reads'
 
-import {appSearch, logSearch, parentSearch, select, selectionOf, traceSearch} from './screen.ts'
+import {logSearch, parentSearch, select, selectionOf, traceSearch} from './screen.ts'
 
-import {History, HistoryApp} from '#activity/contract.ts'
-import {appRowsOf, defaultSearch, foundOf, lookOf, operationFacesOf, routeRowsOf, slowestOf} from '#directory/screen.ts'
+import {canvasRoutes, defaultSearch, lookOf, operationFacesOf, routeRowsOf, slowestOf} from '#directory/screen.ts'
 import {metricSearch} from '#metrics/screen.ts'
 import {OperationRow, OperationsAnswer} from '#search/contract.ts'
 import {AppName, OperationKey, OperationTrace, TraceId} from '#telemetry/contract.ts'
@@ -84,16 +83,12 @@ const overview = Option.some({
 	]
 })
 
-it('lands Deploy’s links on the app they name: its routes open on the Overview, its logs on Logs', () => {
-	const app = searchOf('/?source=stash')
-	assert.deepStrictEqual([sectionOf(app), appOf(app), levelOf(app)], ['overview', Option.some(stash), 0])
-	// A crash notice opens the app's logs over the default window.
-	const crash = searchOf('/?source=deploy&view=logs')
-	assert.deepStrictEqual([sectionOf(crash), appOf(crash), levelOf(crash)], ['logs', Option.some(deploy), 0])
-	assert.strictEqual(print(crash), '/?source=deploy&view=logs')
-	// A line opened from them returns to the same app's lines.
-	const line = logSearch(crash, {span: Option.none(), trace: traceId(1)})
-	assert.deepStrictEqual(appOf(parentSearch(line, {dismissed: false})), Option.some(deploy))
+it('keeps the app, range and failure filter together through a log and Back', () => {
+	const search = searchOf('/?app=stash&failures=1&range=24h')
+	const line = logSearch(search, {span: Option.none(), trace: traceId(1)})
+	assert.deepStrictEqual(parentSearch(line, {dismissed: false}), search)
+	assert.deepStrictEqual(appOf(searchOf('/?source=deploy')), Option.some(deploy))
+	assert.strictEqual(deployPath(stash), '/?app=user%3Adeslop-stash.service')
 })
 
 it('opens a notification’s route whatever its side, at the run it names, with Back to the route’s runs', () => {
@@ -114,31 +109,19 @@ it('opens a notification’s route whatever its side, at the run it names, with 
 })
 
 it('steps back from a span to its run, from a run to its route, and from anything to its section with its app', () => {
-	const logs = {...sectionSearch('logs'), app: Option.some(stash)}
+	const logs = {...canvasSearch(), app: Option.some(stash)}
 	const logged = logSearch(logs, {span: Option.none(), trace: traceId(1)})
 	assert.strictEqual(levelOf(logged), 1)
 	assert.strictEqual(print(parentSearch(logged, {dismissed: false})), print(logs))
-	const metric = metricSearch(sectionSearch('metrics'), {app: stash, name: 'rpc.requests'})
-	assert.strictEqual(sectionOf(metric), 'metrics')
-	assert.strictEqual(print(parentSearch(metric, {dismissed: false})), '/?view=metrics')
+	const metric = metricSearch(canvasSearch(), {app: stash, name: 'rpc.requests'})
+	assert.deepStrictEqual(metric.metric, Option.some('rpc.requests'))
+	assert.strictEqual(print(parentSearch(metric, {dismissed: false})), '/')
 	const key = OperationKey.make({app: stash, name: 'GET /pages', runtime: 'server'})
-	const opened = select(appSearch(sectionSearch('overview'), stash), {
-		operation: key,
-		spanId: Option.none(),
-		traceId: Option.some(traceId(5))
-	})
+	const opened = select(logs, {operation: key, spanId: Option.none(), traceId: Option.some(traceId(5))})
 	const another = traceSearch(parentSearch(opened, {dismissed: false}), traceId(4))
 	assert.strictEqual(levelOf(another), 2)
 	// Dismissing the detail closes everything open, keeping the app open under its row.
 	assert.strictEqual(print(parentSearch(another, {dismissed: true})), '/?app=stash')
-})
-
-it('opens one app under its row at a time, and closes it on a second press', () => {
-	const home = sectionSearch('overview')
-	const open = appSearch(home, stash)
-	assert.deepStrictEqual(appOf(open), Option.some(stash))
-	assert.deepStrictEqual(appOf(appSearch(open, deploy)), Option.some(deploy))
-	assert.deepStrictEqual(appOf(appSearch(open, stash)), Option.none())
 })
 
 it('says what needs a look, the worst first, each opening its newest failure or slowest run', () => {
@@ -158,28 +141,17 @@ it('says what needs a look, the worst first, each opening its newest failure or 
 	)
 })
 
-it('counts pinned routes for their apps but only lists each route once, including in search', () => {
-	const routes = routeRowsOf(overview, {saved: false})
-	const history = History.make({
-		apps: Array.map([stash, deploy], name =>
-			HistoryApp.make({name, operations: [], slots: [], state: name === stash ? 'failing' : 'healthy'})
-		),
-		first: 0,
-		slot: 60_000
-	})
-	const apps = appRowsOf(Option.some(history), overview, routes, slowestOf(routes))
-	assert.deepStrictEqual(
-		Array.map(apps, app => [app.name, app.pinned, Array.map(app.routes, Struct.get('name'))]),
-		[
-			['Deploy', '2 routes above', ['GET /quick/0', 'GET /quick/1']],
-			['Stash', '2 routes above', []]
-		]
-	)
-	const result = foundOf('deploy', routes, apps)
-	assert.deepStrictEqual(
-		[result.routes.length, result.apps[0]?.pinned, result.apps[0]?.routes.length],
-		[4, '4 routes above', 0]
-	)
+it('filters both the routes and the automatic detail by app and failures', () => {
+	const model = {
+		besideShown: true,
+		overview: AsyncResult.success(Option.getOrThrow(overview)),
+		route: ScopeRoute.Home({search: searchOf('/?app=deploy')})
+	}
+	assert.strictEqual(canvasRoutes(model).length, 4)
+	assert.deepStrictEqual(Option.flatMap(defaultSearch(model), Struct.get('source')), Option.some(deploy))
+	const failures = {...model, route: ScopeRoute.Home({search: searchOf('/?app=deploy&failures=1')})}
+	assert.deepStrictEqual(canvasRoutes(failures), [])
+	assert.isTrue(Option.isNone(defaultSearch(failures)))
 })
 
 it('draws list_operations’ answer with the same faces the Overview draws', () => {
@@ -220,19 +192,18 @@ it('lists a route’s failed runs first, the newest first, then the slowest', ()
 })
 
 it('opens the first route that needs a look beside an Overview with nothing chosen, and only there', () => {
-	const home = ScopeRoute.Home({search: sectionSearch('overview')})
+	const home = ScopeRoute.Home({search: canvasSearch()})
 	const model = {besideShown: true, overview: AsyncResult.success(Option.getOrThrow(overview)), route: home}
 	const shown = Option.getOrThrow(defaultSearch(model))
 	assert.deepStrictEqual([shown.operation, shown.trace], [Option.some('POST /notes'), Option.some(traceId(3))])
 	assert.isTrue(Option.isNone(defaultSearch({...model, besideShown: false})))
-	assert.isTrue(Option.isNone(defaultSearch({...model, route: ScopeRoute.Home({search: sectionSearch('logs')})})))
 })
 
 it('shows the slowest route’s run when every route is healthy', () => {
 	const shown = defaultSearch({
 		besideShown: true,
 		overview: AsyncResult.success({apps: [{name: deploy, operations: quick}]}),
-		route: ScopeRoute.Home({search: sectionSearch('overview')})
+		route: ScopeRoute.Home({search: canvasSearch()})
 	})
 	assert.deepStrictEqual(Option.flatMap(shown, Struct.get('trace')), Option.some(traceId(13)))
 })
