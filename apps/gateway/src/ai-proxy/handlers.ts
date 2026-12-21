@@ -1,4 +1,4 @@
-import {Array, Effect, Schema, Stream, String, Struct} from 'effect'
+import {Array, Effect, Function, Option, Schema, Stream, String, Struct} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -11,7 +11,11 @@ import {AuthError, CurrentUser, failureOptions} from '@deslop/runtime/shared/aut
 import {AiKeyState, AiProvider, AiProxyRpcs, fixedKeyRows} from './contract.ts'
 import {KEYS} from './mcp-app.ts'
 import {AiProxy} from './server.ts'
-import {keysTable} from './web.ts'
+import {keyOverview} from './web.ts'
+
+import {AiMetering, EVERYONE} from '#ai-metering/server.ts'
+import {SPEND_RANGE} from '#usage/contract.ts'
+import {usageOf} from '#usage/screen.ts'
 
 const listAiKeys = Tool.make('list_ai_keys', {
 	dependencies: [CurrentUser],
@@ -42,7 +46,9 @@ export const aiProxyTools = Toolkit.make(
 )
 
 export const aiProxyToolHandlers = aiProxyTools.toLayer(
-	Effect.map(AiProxy, ai => {
+	Effect.gen(function* () {
+		const ai = yield* AiProxy
+		const metering = yield* AiMetering
 		const rows = Effect.fnUntraced(function* () {
 			return fixedKeyRows(yield* ai.keys((yield* CurrentUser).id))
 		})
@@ -56,7 +62,15 @@ export const aiProxyToolHandlers = aiProxyTools.toLayer(
 			}),
 			list_ai_keys_view: Effect.fnUntraced(function* () {
 				const keys = yield* rows()
-				return yield* renderMcp(h => keysTable(h, keys))
+				const user = yield* CurrentUser
+				const spend = Option.map(
+					yield* Stream.runHead(metering.usage(user.admin ? EVERYONE : user.id, SPEND_RANGE)).pipe(
+						Effect.option,
+						Effect.map(Option.flatten)
+					),
+					window => usageOf(window, SPEND_RANGE, Function.constant(''))
+				)
+				return yield* renderMcp(h => keyOverview(h, keys, spend))
 			}),
 			remove_ai_key: Effect.fnUntraced(function* (input) {
 				yield* ai.removeKey((yield* CurrentUser).id, input.provider)

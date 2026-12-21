@@ -360,6 +360,8 @@ function failing(run, depth) {
 }
 
 // Steps with `result` add the time from their input to what they wait for to the run's time to result; `folded: true` runs a step only below 700 px, where the shell shows one column.
+const allowAda = 'button:is([aria-label="Allow @ada"], [aria-label="Approve @ada"])'
+
 export const journeys = {
 	deploy: {
 		name: 'Open an app row, then another',
@@ -375,13 +377,13 @@ export const journeys = {
 		]
 	},
 	gateway: {
-		name: 'Approve a waiting request',
-		// Waiting requests lead the People section; the landing is the person's own sessions.
+		name: 'Allow a waiting request',
+		// Match the same request on both sides of the action’s rename.
 		path: '/?section=people',
 		servers: [{app: 'gateway', seed: seedGateway}],
 		steps: [
-			{label: 'requests', wait: 'Approve @ada'},
-			{click: 'Approve @ada', label: 'approve', gone: 'Approve @ada', result: true}
+			{label: 'requests', wait: allowAda},
+			{click: allowAda, label: 'approve', gone: allowAda, result: true}
 		]
 	},
 	opm: {

@@ -1,9 +1,10 @@
 import {Array, String, Option} from 'effect'
 
+import {inZone} from '@deslop/components/format'
 import {Control, SheetKind} from '@deslop/components/model'
 import type {SheetOptions} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {fact, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
+import {fact, foldRow, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
 import type {Content} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -14,10 +15,11 @@ import {iphonePalettes} from '@deslop/components/tokens'
 import type {AiProvider, FixedKeyRow} from './contract.ts'
 import {inputValue, keyLine, replaceWords} from './screen.ts'
 
+import {Fold, foldId} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
 // A provider's key: its line saying first whether it is saved, refused or not set, with the key masked, and Replace, or Add for a provider with no key yet. While a new key is on its way its row waits in place, the spinner in its button's place, so it never changes height.
-export function keyEntry(screen: ListedScreen, theme: Theme, key: FixedKeyRow) {
+function keyEntry(screen: ListedScreen, theme: Theme, key: FixedKeyRow) {
 	const words = replaceWords(key.provider, {saved: key.saved})
 	const line = keyLine(key)
 	return row<never>(system, theme, {
@@ -42,8 +44,36 @@ export function keyEntry(screen: ListedScreen, theme: Theme, key: FixedKeyRow) {
 	})
 }
 
-export function keyRows(screen: ListedScreen, theme: Theme) {
-	return Array.map(screen.keys.rows, key => keyEntry(screen, theme, key))
+export function keyDetail(screen: ListedScreen, theme: Theme, key: FixedKeyRow) {
+	return [
+		keyEntry(screen, theme, key),
+		...Option.toArray(
+			Option.map(key.added, at =>
+				fact<never>(system, theme, {
+					id: 'saved',
+					name: 'Saved',
+					value: `${inZone(at, 'day')} · ${inZone(at, 'minute')}`
+				})
+			)
+		)
+	]
+}
+
+export function keyRows(screen: ListedScreen, theme: Theme, layout: {readonly beside: boolean}) {
+	return Array.map(screen.keys.rows, key => {
+		if (!layout.beside) return keyEntry(screen, theme, key)
+		const fold = Fold.cases.Key.make({id: key.provider})
+		const line = keyLine(key)
+		return foldRow<never>(system, theme, {
+			expanded: Option.exists(screen.fold, found => foldId(found) === foldId(fold)),
+			id: key.provider,
+			mark: LogoTile<never>(system, {brand: key.provider, scheme: theme.scheme}),
+			name: key.name,
+			subtitle: line.line,
+			subtitleColor: line.refused ? iphonePalettes[theme.scheme].error : undefined,
+			toggle: el => screen.toggle(el, 'buttonPress', fold)
+		})
+	})
 }
 
 export function replaceSheet(h: PhoneHost, screen: ListedScreen, theme: Theme, provider: AiProvider) {

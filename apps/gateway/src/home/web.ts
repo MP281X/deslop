@@ -1,6 +1,6 @@
 import {Array, Option, String} from 'effect'
 
-import {NEEDS_LOOK, RESULTS, noneFor} from '@deslop/components/format'
+import {RESULTS, noneFor} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
 import {Range} from '@deslop/components/range'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
@@ -9,17 +9,20 @@ import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {navSections} from '@deslop/components/web/shell'
 import type {PaneOptions} from '@deslop/components/web/shell'
-import {Table, VerdictRow} from '@deslop/components/web/table'
+import {Chip, Mark} from '@deslop/components/web/status'
+import {Table, TableGroup, TableRow, Cell, Text, Meta} from '@deslop/components/web/table'
 
-import {GatewayRoute, SPEND_RANGE} from '#reads'
+import {GatewayRoute} from '#reads'
 
-import {HOME, SECTION_TITLES, shownSections} from './screen.ts'
+import {DEVICES, deviceSymbol, ONLINE, HOME, SECTION_TITLES, shownSections} from './screen.ts'
 import type {Found} from './screen.ts'
 
-import {keyRow, keysTable} from '#ai-proxy/web.ts'
+import {keysTable} from '#ai-proxy/web.ts'
 import type {ListedScreen} from '#identity/screen.ts'
-import {PERSON_COLUMNS, peopleTable, personRows} from '#people/web.ts'
+import {standingOf} from '#people/screen.ts'
+import {peopleTable} from '#people/web.ts'
 import {sessionsTable} from '#sessions/web.ts'
+import {SPEND_RANGE} from '#usage/contract.ts'
 import {spendBlock, usageTable} from '#usage/web.ts'
 
 // Gateway's sections in the sidebar under its mark, which opens the spend; each says what holds for it now, such as People's waiting count.
@@ -53,44 +56,59 @@ function resultsPage(h: WebHost, screen: ListedScreen, found: Found) {
 					...Option.toArray(Option.map(found.usage, spend => usageTable(h, spend)))
 				],
 		read: READY,
-		subtitle: screen.heads[screen.section],
 		title: RESULTS
 	} satisfies PaneOptions<never>
 }
 
+function devices(h: WebHost, screen: ListedScreen) {
+	if (Array.isReadonlyArrayEmpty(screen.home.devices)) return false
+	const name = {label: 'Device', width: 'minmax(0, 1fr)'}
+	const status = {end: true, label: 'Status', width: 'max-content'}
+	return Table(h, {
+		columns: [name, status],
+		groups: [
+			TableGroup(h, {
+				count: screen.home.devices.length,
+				key: 'online',
+				rows: Array.map(screen.home.devices, device =>
+					TableRow(h, {key: device.name, lines: 2}).children(
+						Cell(h, name, {name: true}).children(
+							Mark(h, {symbol: deviceSymbol(device.os)}),
+							Text(h, {text: device.name}),
+							Meta(h, `${device.os} · ${device.owner}`)
+						),
+						Cell(h, status).children(Chip(h, {label: ONLINE}))
+					)
+				),
+				title: DEVICES
+			})
+		],
+		headless: true,
+		key: 'devices',
+		label: DEVICES
+	})
+}
+
 function sectionPage(h: WebHost, screen: ListedScreen) {
 	const section = screen.section
-	// The spend over the span chosen, the home: the verdict, the span's figure over its bars, then by app, by model and by person.
 	if (section === 'usage') {
 		return {
 			content: () => [
-				// The verdict, always in its place: Everything ok, or how many need a look, opening each request with Deny and Approve and each refused key with Replace.
-				Table(h, {
-					columns: [PERSON_COLUMNS.name, PERSON_COLUMNS.action],
-					groups: [
-						VerdictRow(h, {
-							expanded: screen.lookOpen,
-							kept: screen.look.kept,
-							rows: [
-								...Array.flatMap(screen.look.waiting, person => personRows(h, person, {screen})),
-								...Array.map(screen.look.keys, key => keyRow(h, key, {screen}))
-							],
-							toggle: button => screen.toggleLook(button, 'click'),
-							verdict: screen.look.verdict
-						})
-					],
-					headless: true,
-					key: 'verdict',
-					label: NEEDS_LOOK
-				}),
 				spendBlock(h, screen.usage, screen.range),
+				Array.isReadonlyArrayNonEmpty(screen.waiting) &&
+					peopleTable(h, {members: [], waiting: screen.waiting}, {screen, standing: standingOf(screen)}),
+				devices(h, screen),
+				Array.isReadonlyArrayNonEmpty(screen.members) &&
+					peopleTable(h, {members: screen.members, waiting: []}, {screen, standing: standingOf(screen)}),
+				Array.isReadonlyArrayNonEmpty(screen.keys.rows) &&
+					keysTable(h, screen.keys.rows, {screen, title: SECTION_TITLES.keys}),
+				Option.exists(screen.home.board, board => Array.isReadonlyArrayNonEmpty(board.rows)) &&
+					sessionsTable(h, screen, {title: SECTION_TITLES.sessions}),
 				...Option.toArray(Option.map(screen.usage, usage => usageTable(h, usage)))
 			],
 			controls: RangeMenu(h, {choose: screen.pickRange, ranges: Range.literals, selected: screen.range}),
-			// The page draws its own wait, as an empty band under the verdict, once the verdict has read; only a failure with nothing kept takes its place.
 			read: screen.home.sectionReads.usage,
-			subtitle: screen.heads.usage,
-			title: SECTION_TITLES.usage
+			title: 'AI spend'
 		} satisfies PaneOptions<never>
 	}
 	return {
@@ -100,7 +118,6 @@ function sectionPage(h: WebHost, screen: ListedScreen) {
 			return sessionsTable(h, screen)
 		},
 		read: screen.home.sectionReads[section],
-		subtitle: screen.heads[section],
 		title: SECTION_TITLES[section]
 	} satisfies PaneOptions<never>
 }

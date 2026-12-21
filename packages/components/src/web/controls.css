@@ -412,6 +412,9 @@
 	object-fit: contain;
 }
 
+[data-monochrome-marks] .ui-mark > img {
+	filter: grayscale(1);
+}
 .ui-mark > img[data-pixel] {
 	image-rendering: pixelated;
 }

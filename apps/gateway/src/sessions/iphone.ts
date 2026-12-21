@@ -1,8 +1,8 @@
 import {Array, Option, Predicate} from 'effect'
 
 import {countOf, inZone} from '@deslop/components/format'
-import {browserMark} from '@deslop/components/marks'
 import {confirmFrom} from '@deslop/components/native/confirmation'
+import {text} from '@deslop/components/native/grouped'
 import {MirrorChart, historyTicks} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {fact, foldRow, rowAction, section} from '@deslop/components/native/pane'
@@ -69,6 +69,12 @@ function activity(screen: ListedScreen, theme: Theme, board: Board, session: Boa
 			Modifier.cases.accessibilityLabel.make({label: detail.label})
 		])
 		.children(
+			detail.chart &&
+				text(detail.label, [
+					Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+					Modifier.cases.monospacedDigit.make({}),
+					SECONDARY
+				]),
 			historyTicks(ACTIVITY_TICKS),
 			detail.chart
 				? MirrorChart<never>({
@@ -87,7 +93,7 @@ function activity(screen: ListedScreen, theme: Theme, board: Board, session: Boa
 }
 
 // What an open session holds under its row: its last day, where and on what it runs, when it was last active, and when it ends beside End.
-function sessionMore(screen: ListedScreen, theme: Theme, board: Board, session: BoardRow) {
+export function sessionMore(screen: ListedScreen, theme: Theme, board: Board, session: BoardRow) {
 	const ends = session.current
 		? 'When you sign out'
 		: `${inZone(session.endsAt, 'day')} · in ${countOf(session.daysLeft, 'day', 'days')}`
@@ -110,8 +116,14 @@ function sessionMore(screen: ListedScreen, theme: Theme, board: Board, session: 
 	]
 }
 
-// A browser session as the shared row: its browser's mark, where it runs, when it was last active and when it ends; a tap opens its last day and facts under it, a second shuts them.
-function sessionRow(screen: ListedScreen, theme: Theme, board: Board, session: BoardRow) {
+// A browser session as the shared row: where it runs, its browser and when it was last active; a tap opens its last day and facts under it, a second shuts them.
+function sessionRow(
+	screen: ListedScreen,
+	theme: Theme,
+	board: Board,
+	session: BoardRow,
+	options: {readonly beside: boolean}
+) {
 	const fold = Fold.cases.Session.make({id: session.id})
 	const open = Option.exists(screen.fold, found => foldId(found) === foldId(fold))
 	return [
@@ -119,21 +131,22 @@ function sessionRow(screen: ListedScreen, theme: Theme, board: Board, session: B
 			expanded: open,
 			id: session.id,
 			label: session.activityLabel,
-			mark: LogoTile<never>(system, {
-				...Option.match(browserMark(session.browser), {onNone: () => ({}), onSome: source => ({source})}),
-				scheme: theme.scheme,
-				symbol: 'globe'
-			}),
+			mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: 'globe'}),
 			name: session.title,
-			subtitle: session.subtitle,
-			toggle: el => screen.toggle(el, 'buttonPress', fold)
+			subtitle: `${session.browser} · ${session.current ? session.subtitle : session.time.spoken}`,
+			toggle: el => screen.toggle(el, 'buttonPress', fold),
+			wrap: true
 		}),
-		...(open ? sessionMore(screen, theme, board, session) : [])
+		...(open && !options.beside ? sessionMore(screen, theme, board, session) : [])
 	]
 }
 
 // Each session's row in one section, headed where it stands among other kinds, as in the search's results.
-export function sessionRows(screen: ListedScreen, theme: Theme, options: {readonly title?: string} = {}) {
+export function sessionRows(
+	screen: ListedScreen,
+	theme: Theme,
+	options: {readonly beside: boolean; readonly title?: string}
+) {
 	const board = Option.getOrUndefined(screen.home.board)
 	if (Predicate.isUndefined(board)) return []
 	return [
@@ -141,7 +154,7 @@ export function sessionRows(screen: ListedScreen, theme: Theme, options: {readon
 			system,
 			'sessions',
 			options.title ?? '',
-			Array.flatMap(board.rows, session => sessionRow(screen, theme, board, session)),
+			Array.flatMap(board.rows, session => sessionRow(screen, theme, board, session, {beside: options.beside})),
 			Predicate.isUndefined(options.title) ? {} : {count: board.rows.length}
 		)
 	]

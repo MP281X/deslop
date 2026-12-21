@@ -49,10 +49,12 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 			app: 'gateway',
 			back: Option.none(),
 			list: page(h, screen),
+			listKey: screen.section,
+			monochromeMarks: true,
 			name: 'Gateway',
 			notice: paneNotice(screen),
 			retry: screen.retry,
-			// The same query the iPhone's search sends: people, sessions, keys and spend, across every page.
+			// Keyboard search covers people, sessions, keys and spend, across every page.
 			search: screen
 				.search(SearchInput(h, {label: SEARCH_PROMPT, placeholder: SEARCH_OR_JUMP}), 'input')
 				.attr('name', 'search')

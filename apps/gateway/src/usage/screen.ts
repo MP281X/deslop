@@ -38,13 +38,12 @@ import {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'
 export type UsageRead = typeof UsageRead.Type
 export const UsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiUsageWindow})
 
-// The AI spend over the span shown, everyone's for an admin, with the message that fills it; whether the verdict is folded shut.
+// The AI spend over the span shown, everyone's for an admin, with the message that fills it.
 // The bar's query, which every section's rows answer; it stays across sections until cleared.
-export const usageFields = {lookClosed: Schema.Boolean, query: Schema.String, usage: UsageRead}
+export const usageFields = {query: Schema.String, usage: UsageRead}
 export const usageMessages = {
 	PickRange: {range: Range},
-	ToggleLook: {},
-	Usage: {range: Range, result: UsageRead, viewer: UserId}
+	Usage: {admin: Schema.Boolean, range: Range, result: UsageRead, viewer: UserId}
 }
 
 // What the spend says, on the web, the iPhone and the MCP view.
@@ -54,7 +53,7 @@ export const USAGE_WORDS = {
 	// Calls that named no app or no model.
 	other: 'Other',
 	people: 'By person',
-	spend: 'Spend',
+	spend: 'AI spend',
 	tokens: 'tokens',
 	total: 'Total'
 } as const

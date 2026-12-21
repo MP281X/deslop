@@ -1,4 +1,4 @@
-import {Function, Option} from 'effect'
+import {Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -11,16 +11,15 @@ import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {frame} from '@deslop/components/native/theme'
 import type {Theme} from '@deslop/components/native/theme'
-import {READY} from '@deslop/components/panes'
 import {problemScreen} from '@deslop/components/shell'
+import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {GatewayScreen} from '#app'
 
 import {MISSING_PAGE, accessProblem} from './screen.ts'
 
 import {replaceSheet} from '#ai-proxy/iphone.ts'
-import {page, sectionMenu} from '#home/iphone.ts'
-import {SEARCH_PROMPT} from '#home/screen.ts'
+import {page, sectionMenu, detail} from '#home/iphone.ts'
 
 export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): View.Content<never> {
 	const ui = nativeComponents<never>(theme.scheme)
@@ -35,29 +34,30 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 				: undefined
 		})
 	}
-	return h.view.style(frame(theme)).children(
-		// One section at a time, folded or open: its rows act in place, so nothing opens beside them.
-		splitPane<never>(h, system, {
-			account: screen.accountSignOut,
-			detail: {content: Function.constUndefined, read: READY, title: ''},
-			list: page(screen, theme),
-			presentation:
-				overlay(h, system, {
-					sheet: Option.match(screen.keys.replacing, {
-						onNone: () =>
-							Option.getOrUndefined(
-								Option.map(screen.failure, found =>
-									failureAlert({cause: found.cause, dismiss: screen.failureDismiss, title: found.title})
-								)
-							),
-						onSome: provider => replaceSheet(h, screen, theme, provider)
-					})
-				}) ?? accountAlert<never>(system, screen.accountSignOut),
-			retry: screen.retry,
-			search: {input: screen.search, prompt: SEARCH_PROMPT, query: screen.query},
-			sections: sectionMenu(screen),
-			single: true,
-			writes: screen.writes
-		})
-	)
+	return h.view
+		.style(frame(theme))
+		.children(
+			splitPane<never>(h, system, {
+				accent: APP_TINTS.gateway[theme.scheme],
+				account: screen.accountSignOut,
+				detail: detail(screen, theme),
+				list: page(screen, theme),
+				listWidth: 360,
+				presentation:
+					overlay(h, system, {
+						sheet: Option.match(screen.keys.replacing, {
+							onNone: () =>
+								Option.getOrUndefined(
+									Option.map(screen.failure, found =>
+										failureAlert({cause: found.cause, dismiss: screen.failureDismiss, title: found.title})
+									)
+								),
+							onSome: provider => replaceSheet(h, screen, theme, provider)
+						})
+					}) ?? accountAlert<never>(system, screen.accountSignOut),
+				retry: screen.retry,
+				sections: sectionMenu(screen),
+				writes: screen.writes
+			})
+		)
 }

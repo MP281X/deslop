@@ -67,7 +67,7 @@ export function gatewayNotices(state: {
 				body: `GitHub sign-in · waiting since ${inZone(person.requestedAt, 'minute')}`,
 				id: NoticeId.make(`access:${person.id}:${DateTime.toEpochMillis(person.requestedAt)}`),
 				level: 'time-sensitive',
-				// The request waits under the verdict the spend leads with, Approve and Deny in its row.
+				// The overview lists waiting requests directly under spend.
 				path: Option.some('/'),
 				subject: Option.some(person.id),
 				thread: 'access',

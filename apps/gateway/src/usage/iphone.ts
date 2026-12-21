@@ -2,8 +2,9 @@ import {Array, Function, Number, Option, pipe} from 'effect'
 
 import {HEADROOM, bars} from '@deslop/components/board'
 import {figureText, rangeLabel} from '@deslop/components/format'
+import {text} from '@deslop/components/native/grouped'
 import {MirrorChart, historyTicks} from '@deslop/components/native/mirror'
-import {Modifier} from '@deslop/components/native/modifiers'
+import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {fact, section} from '@deslop/components/native/pane'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -23,15 +24,6 @@ export function spendSection(theme: Theme, usage: Option.Option<Usage>, range: R
 	const points = Option.match(usage, {onNone: Array.empty<number>, onSome: found => found.points})
 	const top = pipe(points, Array.reduce(0, Number.max), Number.max(1e-9)) * HEADROOM
 	return section<never>(system, 'spend', '', [
-		fact<never>(system, theme, {
-			id: 'spend:total',
-			name: label,
-			subtitle: Option.match(usage, {
-				onNone: Function.constant('reading the span'),
-				onSome: found => Option.getOrElse(found.peak, () => noCallsWithin(range))
-			}),
-			value: Option.match(usage, {onNone: Function.constant('—'), onSome: found => figureText(found.total.spend)})
-		}),
 		system
 			.Column<never>()
 			.key('spend:chart')
@@ -39,11 +31,15 @@ export function spendSection(theme: Theme, usage: Option.Option<Usage>, range: R
 			.prop('spacing', 6)
 			.prop('modifiers', [
 				NO_SEPARATOR,
-				Modifier.cases.accessibilityElement.make({children: 'ignore'}),
-				Modifier.cases.accessibilityLabel.make({label}),
+				Modifier.cases.accessibilityElement.make({children: 'combine'}),
 				...(Option.isNone(usage) ? [Modifier.cases.redacted.make({reasons: ['placeholder']})] : [])
 			])
 			.children(
+				text(label, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
+				text(Option.match(usage, {onNone: Function.constant('—'), onSome: found => figureText(found.total.spend)}), [
+					Modifier.cases.font.make({textStyle: Option.some('largeTitle'), weight: Option.some('semibold')}),
+					Modifier.cases.monospacedDigit.make({})
+				]),
 				MirrorChart<never>({
 					down: [],
 					label,
@@ -57,7 +53,15 @@ export function spendSection(theme: Theme, usage: Option.Option<Usage>, range: R
 					Modifier.cases.frame.make({height: Option.some(SPEND_HEIGHT)}),
 					Modifier.cases.frame.make({maxWidth: Option.some(Infinity)})
 				]),
-				historyTicks([`−${rangeLabel(range)}`, 'Now'])
+				historyTicks([`−${rangeLabel(range)}`, 'Now']),
+				...Option.toArray(
+					Option.map(usage, found =>
+						text(
+							Option.getOrElse(found.peak, () => noCallsWithin(range)),
+							[Modifier.cases.font.make({textStyle: Option.some('footnote')}), SECONDARY]
+						)
+					)
+				)
 			)
 	])
 }

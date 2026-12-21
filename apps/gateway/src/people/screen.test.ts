@@ -136,7 +136,7 @@ it('shows an answer as done in its row, in place, from the moment it is sent, an
 		'ken: GitHub · Last active 3\u00a0h ago'
 	])
 	assert.deepStrictEqual(lines(answeredRows(rows, shownAfter('approve', 'github:2'))), [
-		'ada: Approved · GitHub',
+		'ada: Allowed · GitHub',
 		'admin: GitHub · Admin',
 		'ken: GitHub · Last active 3\u00a0h ago'
 	])
@@ -163,7 +163,7 @@ it('keeps an accepted answer done while the next request is answered, before the
 	)
 	const accepted = [AdmissionTarget.make({act: 'approve', id: UserId.make('github:2')})]
 	assert.deepStrictEqual(lines(answeredRows(rows, shownAnswers(accepted, sentAnswer('deny', 'github:4')))), [
-		'ada: Approved · GitHub',
+		'ada: Allowed · GitHub',
 		'grace: Denied · GitHub',
 		'admin: GitHub · Admin'
 	])
@@ -182,7 +182,7 @@ it('keeps each answered row in its place once the read has moved it, until the p
 	]
 	const groups = peopleGroups(answeredRows(read, answers, frame))
 	assert.deepStrictEqual(lines(groups.waiting), [
-		'ada: Approved · GitHub',
+		'ada: Allowed · GitHub',
 		'grace: Denied · GitHub',
 		'linus: Waiting · GitHub'
 	])

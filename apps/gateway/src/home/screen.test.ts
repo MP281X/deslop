@@ -73,6 +73,7 @@ function modelOf(sessions: readonly ListedSession[], requests: AsyncResult.Async
 		admission: Option.none(),
 		answered: [],
 		asking: Option.none(),
+		devices: AsyncResult.initial(),
 		endFailed: Option.none(),
 		endPending: HashSet.empty(),
 		ending: Option.none(),
@@ -82,7 +83,6 @@ function modelOf(sessions: readonly ListedSession[], requests: AsyncResult.Async
 		keyError: Option.none(),
 		keyVersion: 0,
 		keys: AsyncResult.initial(),
-		lookClosed: false,
 		people: AsyncResult.initial(),
 		query: '',
 		replacing: Option.none(),
@@ -241,7 +241,7 @@ it('draws each section once its own reads arrive, and says where one could not b
 	)
 	const failed = PaneRead.Failed({cause: 'Reconnecting…', noun: 'people'})
 	assert.deepStrictEqual([home.sectionReads.people, home.sectionReads.sessions], [failed, READY])
-	assert.deepStrictEqual(home.stale, Option.none())
+	assert.deepStrictEqual(home.stale, Option.some('Reconnecting…'))
 	// An admin's people draw while the sessions and their requests are still on their way, with no board of zeroes.
 	const people = homeOf(
 		{
@@ -332,16 +332,19 @@ it('allows ending only a live session that is neither current nor pending', () =
 	assert.deepStrictEqual(endable(sessions, HashSet.empty(), mac.id), Option.some(mac))
 })
 
-it('only reports a chart for the session open in place with recorded activity', () => {
+it('shows activity for the selected session or the first visible one in Sessions', () => {
 	const model = modelOf([phone, mac], AsyncResult.success([sent('phone', 12, 4, 1)]))
 	function home(open: Option.Option<SessionId>) {
 		return homeOf({...model, route: GatewayRoute.Home({search: {session: open}})}, now, Option.some(viewer))
 	}
 	assert.isTrue(Option.isNone(home(Option.none()).activity))
+	const sessions = {...model, route: GatewayRoute.Home({search: {section: Option.some('sessions')}})}
+	assert.isTrue(Option.getOrThrow(homeOf(sessions, now, Option.some(viewer)).activity).chart)
+	assert.deepStrictEqual(activitySession({...sessions, endPending: HashSet.make(phone.id)}), Option.some(mac.id))
 	assert.isFalse(Option.getOrThrow(home(Option.some(mac.id)).activity).chart)
 	assert.isTrue(Option.getOrThrow(home(Option.some(phone.id)).activity).chart)
 	const person = GatewayRoute.Home({search: {person: Option.some(UserId.make('github:2'))}})
-	assert.isTrue(Option.isNone(activitySession({route: person})))
+	assert.isTrue(Option.isNone(activitySession({...model, route: person})))
 })
 
 it('opens one row in place on its own page, and a second tap shuts it there', () => {
@@ -358,7 +361,10 @@ it('opens one row in place on its own page, and a second tap shuts it there', ()
 	if (!Predicate.isTagged(linked, 'Home')) return assert.fail('Expected the home')
 	assert.strictEqual(GatewayRoute.print(toggleRoute(linked, macFold, {admin: false})), '/?section=sessions')
 	const ranged = GatewayRoute.Home({search: {range: Option.some('7d')}})
-	assert.strictEqual(GatewayRoute.print(toggleRoute(ranged, ada, {admin: true})), '/?person=github%3A2&range=7d')
+	assert.strictEqual(
+		GatewayRoute.print(toggleRoute(ranged, ada, {admin: true})),
+		'/?person=github%3A2&range=7d&section=usage'
+	)
 })
 
 it('takes a session whose end is on its way off the board at once', () => {
