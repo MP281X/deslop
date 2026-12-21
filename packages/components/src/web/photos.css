@@ -89,6 +89,7 @@
 	display: flex;
 	height: 100%;
 	overflow-x: auto;
+	overflow-y: hidden;
 	overscroll-behavior: contain;
 	scroll-snap-type: x mandatory;
 	scrollbar-width: none;
@@ -99,6 +100,8 @@
 .ui-lightbox-slide {
 	display: grid;
 	flex: none;
+	/* One track the slide's own size, so a tall picture fits it whole rather than growing it. */
+	grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 	place-items: center;
 	box-sizing: border-box;
 	width: 100%;

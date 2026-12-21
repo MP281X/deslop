@@ -159,5 +159,8 @@ it('drops a link line its post’s words already show whole, and keeps a shorten
 		Array.join(kept, '\n\n')
 	)
 	// A link right under the words, on the next line, goes the same way.
-	assert.strictEqual(withoutRepeatedLinks(`Words ${docs}\n[${docs}](${docs})`), `Words ${docs}`)
+	assert.strictEqual(withoutRepeatedLinks(`**N (@a)**: Words ${docs}\n[${docs}](${docs})`), `**N (@a)**: Words ${docs}`)
+	// A page's own lines are no post's: its source line names the address the reader then hides.
+	const page = `## A page\n\na.dev · ${docs}\n\n[${docs}](${docs})`
+	assert.strictEqual(withoutRepeatedLinks(page), page)
 })

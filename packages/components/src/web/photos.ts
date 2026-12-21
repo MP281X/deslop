@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Array, Function, Number, Option, Predicate, Schema} from 'effect'
+import {Array, Function, MutableRef, Number, Option, Predicate, Schema} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -9,6 +9,9 @@ import {IconButton} from './controls.ts'
 import {watch} from './layout.ts'
 
 import type {Press} from '#src/shared/model.ts'
+
+// The event a viewer sends as it turns, carrying the `src` of the picture it shows as its detail.
+const TURN = 'phototurn'
 
 // Pictures standing together, such as a post's four photos: one grid of equal tiles, two across and three on a wide column, each a `PhotoOpen` holding its picture. Every tile keeps its box from the first frame, so nothing under the grid moves as they load.
 export function PhotoGrid<M>(h: Html.H<M>, options: {readonly count: number; readonly label: string}) {
@@ -55,11 +58,24 @@ const LightboxPlace = Mount.makeStream(
 			if (Predicate.isNull(found)) return Function.constVoid
 			// Every handler below turns this strip, found once as the viewer opens.
 			const strip: HTMLElement = found
-			const count = strip.children.length
 			// The picture tapped takes focus back once the viewer closes, so a keyboard carries on from it.
 			const opener = dialog.ownerDocument.activeElement
+			const turned = MutableRef.make(initial.index)
+			// Where it stands among the pictures there now, which may grow as the note's words load; the others stay out of reach of a screen reader, and the page learns of each turn.
 			function mark() {
-				if (Predicate.isNotNull(place)) place.textContent = `${shown(strip)} of ${count}`
+				const slides = Array.fromIterable(strip.children)
+				const at = Number.decrement(shown(strip))
+				if (Predicate.isNotNull(place) && slides.length > 1) {
+					place.textContent = `${Number.increment(at)} of ${slides.length}`
+				}
+				Array.forEach(slides, (slide, index) => {
+					if (index === at) slide.removeAttribute('aria-hidden')
+					else slide.setAttribute('aria-hidden', 'true')
+				})
+				const src = slides[at]?.getAttribute('data-src')
+				if (at === MutableRef.get(turned) || Predicate.isNullish(src)) return
+				MutableRef.set(turned, at)
+				dialog.dispatchEvent(new CustomEvent(TURN, {detail: {src}}))
 			}
 			function keydown(event: KeyboardEvent) {
 				if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
@@ -116,12 +132,17 @@ export function Lightbox<M>(
 		readonly index: number
 		readonly label: string
 		readonly pictures: readonly {readonly alt: string; readonly src: string}[]
+		// Learns of each turn, with the `src` of the picture it shows, so the page reopens there.
+		readonly turn: Press
 	}
 ) {
 	const several = options.pictures.length > 1
 	return options
 		.dismiss(
-			h.dialog.modal(true).attr('closedby', 'any').on('cancel', Function.constUndefined, {preventDefault: 'always'}),
+			options.turn(
+				h.dialog.modal(true).attr('closedby', 'any').on('cancel', Function.constUndefined, {preventDefault: 'always'}),
+				TURN
+			),
 			'cancel'
 		)
 		.onMount(LightboxPlace({index: options.index}))
@@ -144,7 +165,7 @@ export function Lightbox<M>(
 						h.figure
 							.key(picture.src)
 							.class('ui-lightbox-slide')
-							.attr('data-slide', '')
+							.attrs({'data-slide': '', 'data-src': picture.src})
 							.children(
 								h.img.attrs({
 									alt: picture.alt,

@@ -21,7 +21,7 @@ import {APP_TINTS, IPHONE_MARK, iphonePalettes} from '@deslop/components/tokens'
 import type {StashScreen} from '#app'
 
 import {DELETE_IMPACT, NOTE_GONE, NOTE_WORDS, READ_AGAIN, MORE, filterBy, openOn, type libraryRow} from './screen.ts'
-import {inlineRuns, markdownBlocks, runGroups, runsText} from './shared.ts'
+import {inlineRuns, markdownBlocks, pictureGroups, runsText} from './shared.ts'
 import type {InlinePicture, MarkdownBlock, MarkdownRun} from './shared.ts'
 
 import type {noteRow, shareRow} from '#home/screen.ts'
@@ -545,15 +545,17 @@ function articleBlock(
 	theme: Theme
 ) {
 	function inline(value: string, options: Parameters<typeof articleLine>[1]) {
-		const runs = inlineRuns(value, note)
-		if (!Array.some(runs, run => Option.isSome(run.image))) return articleLine(runs, options)
+		const groups = pictureGroups(value, note)
+		if (Array.every(groups, group => Array.isReadonlyArrayEmpty(group.pictures))) {
+			return articleLine(inlineRuns(value, note), options)
+		}
 		return system
 			.Column<never>()
 			.prop('alignment', 'leading')
 			.prop('spacing', 8)
 			.prop('modifiers', [LEADING, NO_SEPARATOR, ...Option.toArray(Option.fromUndefinedOr(options.anchor))])
 			.children(
-				...Array.map(runGroups(runs), (group, at) =>
+				...Array.map(groups, (group, at) =>
 					(Array.isReadonlyArrayEmpty(group.pictures)
 						? articleLine(group.runs, {...options, anchor: undefined})
 						: pictureSet(screen, theme, group.pictures)

@@ -6,9 +6,11 @@ const FENCE = /^\s*(?<fence>`{3,}|~{3,})/u
 const LINK = /!?\[(?:[^[\]]|\[[^\]]*\])*\]\([^)\s]*(?:\s+"[^"]*")?\)/gu
 // A heading a site gives its menus, never its words.
 const MENU_HEADING =
-	/^#{1,6}\s+(?:breadcrumbs|footer|footer navigation|main navigation|menu|navigation|navigation menu|primary navigation|repository navigation|site navigation)\s*$/iu
+	/^#{1,6}\s+(?:breadcrumbs|footer|footer navigation|main navigation|navigation|navigation menu|primary navigation|repository navigation|site navigation)\s*$/iu
 // What a site's foot says: its copyright, its trademarks and its legal links; a ™ in a product's name is no foot.
 const FOOTER = /©|all rights reserved|\btrademarks?\b|\[(?:terms|privacy|cookie)[^\]]*\]/iu
+// A foot's legal links, which mark the end of a page as its foot: a copyright alone may close a list of references.
+const LEGAL = /\[(?:terms|privacy|cookie)[^\]]*\]/iu
 // A page's section of a note's document: its heading, as `## Title`, then its source line, as `site · https://…`.
 const PAGE_HEAD = /^#{1,2} [^\n]+\n\n[^\n]+ · (?<url>https?:\/\/\S+)$/gmu
 // The words beside a menu's links, such as `Search ⌘K`.
@@ -20,12 +22,13 @@ const MENU_LINKS = 4
 // How many of a foot's links mark the end of a page as its foot.
 const FOOTER_LINKS = 3
 const MENU: readonly PageLine[] = ['label', 'nav', 'navHeading', 'skip']
-const AROUND: readonly PageLine[] = [...MENU, 'blank', 'picture']
+const AROUND: readonly PageLine[] = [...MENU, 'blank', 'caption', 'picture']
 
 // How a line of a read page reads: its words, chrome a site draws around them, a picture, or nothing.
 export type PageLine = typeof PageLine.Type
 export const PageLine = Schema.Literals([
 	'blank',
+	'caption',
 	'content',
 	'heading',
 	'label',
@@ -41,6 +44,8 @@ function wordsLine(trimmed: string) {
 	const words = pipe(item, String.replaceAll(LINK, ' '), String.trim)
 	const linked = Option.isSome(String.match(item, new RegExp(LINK.source, 'u')))
 	if (String.isEmpty(String.trim(item))) return PageLine.make('nav')
+	// A table's row is the page's words, whatever it links.
+	if (String.startsWith(trimmed, '|')) return PageLine.make('content')
 	if (Option.isSome(String.match(trimmed, FOOTER)) || (linked && words.length <= BESIDE_LINKS)) {
 		return PageLine.make('nav')
 	}
@@ -48,8 +53,7 @@ function wordsLine(trimmed: string) {
 	return !linked &&
 		words.length <= 60 &&
 		String.split(words, /\s+/u).length <= 10 &&
-		Option.isNone(String.match(words, /[.!?:;,]$/u)) &&
-		!String.startsWith(words, '|')
+		Option.isNone(String.match(words, /[.!?:;,]$/u))
 		? PageLine.make('label')
 		: PageLine.make('content')
 }
@@ -99,23 +103,41 @@ function menuNamed(lines: readonly string[], read: readonly PageLine[], at: numb
 	return read[at] === 'skip' || Option.isSome(String.match(String.trim(lines[at] ?? ''), MENU_HEADING))
 }
 
-// Where a page's menus are: over its first words, as a skip link or a menu's heading says, or a run of their links; under its last words, a foot of links naming its copyright, terms or privacy.
-function menusOf(lines: readonly string[], read: readonly PageLine[]) {
-	const words = Array.filter(Array.range(0, Number.decrement(read.length)), at => !Array.contains(AROUND, read[at]))
+// Where a page's menus are: over its first words, as a skip link or a menu's heading says, or a run of their links; under its last words, a foot of links naming its terms, privacy or cookies, or titled as one. A section of links under the words titled by a heading of the page's own, such as References, stays words, so the foot starts after it.
+function menusOf(lines: readonly string[], read: readonly PageLine[], headed: readonly boolean[]) {
+	const all = Array.range(0, Number.decrement(read.length))
+	const words = Array.filter(all, at => !Array.contains(AROUND, read[at]))
 	const first = Option.getOrElse(Array.head(words), () => read.length)
-	const last = Option.getOrElse(Array.last(words), () => first)
-	const top = Array.filter(
-		Array.range(0, Number.decrement(first)),
-		at => at < first && Array.contains(['nav', 'navHeading', 'skip'], read[at])
+	// Where the section a heading titles ends: at the next heading, or the page's end.
+	function sectionEnd(at: number) {
+		return pipe(
+			all,
+			Array.findFirst(next => next > at && (headed[next] ?? false)),
+			Option.getOrElse(() => read.length)
+		)
+	}
+	const last = pipe(
+		all,
+		Array.filter(
+			at =>
+				at > first &&
+				read[at] === 'navHeading' &&
+				!menuNamed(lines, read, at) &&
+				!Array.some(Array.range(at, Number.decrement(sectionEnd(at))), line =>
+					Option.isSome(String.match(lines[line] ?? '', LEGAL))
+				)
+		),
+		Array.last,
+		Option.map(at => Number.decrement(sectionEnd(at))),
+		Option.getOrElse(() => first),
+		Number.max(Option.getOrElse(Array.last(words), () => first))
 	)
-	const bottom = Array.filter(
-		Array.range(Number.increment(last), read.length),
-		at => at < read.length && Array.contains(['nav', 'navHeading', 'skip'], read[at])
-	)
+	const top = Array.filter(all, at => at < first && Array.contains(['nav', 'navHeading', 'skip'], read[at]))
+	const bottom = Array.filter(all, at => at > last && Array.contains(['nav', 'navHeading', 'skip'], read[at]))
 	return {
 		foot:
 			bottom.length >= FOOTER_LINKS &&
-			Array.some(bottom, at => Option.isSome(String.match(lines[at] ?? '', FOOTER)) || menuNamed(lines, read, at))
+			Array.some(bottom, at => Option.isSome(String.match(lines[at] ?? '', LEGAL)) || menuNamed(lines, read, at))
 				? Option.getOrElse(Array.head(bottom), () => read.length)
 				: read.length,
 		head:
@@ -140,8 +162,19 @@ export function withoutPageChrome(markdown: string) {
 			})
 		)
 	)
-	const read = Array.map(kinds, (kind, at) => (kind === 'heading' ? headingOf(kinds, at) : kind))
-	const menus = menusOf(lines, read)
+	// A short line right under a picture is its caption, which stays; a heading titles a menu only over menu lines.
+	const [, captioned] = Array.mapAccum(kinds, PageLine.make('blank'), (before, kind) =>
+		Tuple.make(
+			kind === 'blank' ? before : kind,
+			kind === 'label' && before === 'picture' ? PageLine.make('caption') : kind
+		)
+	)
+	const read = Array.map(captioned, (kind, at) => (kind === 'heading' ? headingOf(captioned, at) : kind))
+	const menus = menusOf(
+		lines,
+		read,
+		Array.map(captioned, kind => kind === 'heading' || kind === 'navHeading')
+	)
 	if (!menus.words) return markdown
 	// A menu's heading inside the words, and the menu lines under it.
 	const [, inside] = Array.mapAccum(read, false, (menu, kind, at) => {
@@ -150,12 +183,21 @@ export function withoutPageChrome(markdown: string) {
 		return Tuple.make(titled || under, titled || (under && kind !== 'blank'))
 	})
 	const kept = Array.filter(
-		lines,
-		(_, at) =>
+		Array.range(0, Number.decrement(lines.length)),
+		at =>
 			!(Array.contains(MENU, read[at] ?? 'content') && (at <= menus.head || at >= menus.foot)) && !(inside[at] ?? false)
 	)
 	if (kept.length === lines.length) return markdown
-	return pipe(kept, Array.join('\n'), String.replaceAll(/\n{3,}/gu, '\n\n'), String.trim)
+	// One blank line between what stays, outside code: a blank line inside code reads as words and stays.
+	const [, spaced] = Array.mapAccum(kept, true, (blank, at) => {
+		const line = Option.some(lines[at] ?? '')
+		if (read[at] !== 'blank') return Tuple.make(false, line)
+		return Tuple.make(
+			true,
+			Option.filter(line, () => !blank)
+		)
+	})
+	return pipe(Array.getSomes(spaced), Array.join('\n'), String.trim)
 }
 
 // A document whose sections reading a web page found keep that page's words without the chrome its site drew around them. A post's own sections, such as an X post and its replies, are read as written.

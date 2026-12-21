@@ -107,6 +107,33 @@ function facetLinks(post: FxAnyPost) {
 	)
 }
 
+// Whether a link a post names is one to read: not its own photo or video, which it shows already, nor an X page other than a post.
+function followed(post: FxAnyPost, link: string) {
+	return !ownMedia(post, link) && (!X_LINK.test(link) || String.includes(link, '/status/'))
+}
+
+// Whether a word of a post is a link to read written whole, with or without a sentence's closing mark after it.
+function showsWhole(word: string, link: string) {
+	return String.startsWith(word, link) && namesLink(word, link)
+}
+
+// A post's words with each link to read they show whole written as a link, so the reader shows it once and the organizer can follow it.
+function linkedWords(post: FxAnyPost) {
+	const links = Array.filter(facetLinks(post), link => followed(post, link))
+	return pipe(
+		wordsOf(post),
+		String.split(' '),
+		Array.map(word =>
+			pipe(
+				links,
+				Array.findFirst(link => showsWhole(word, link)),
+				Option.match({onNone: () => word, onSome: link => `[${link}](${link})${String.slice(word, link.length)}`})
+			)
+		),
+		Array.join(' ')
+	)
+}
+
 // A post's photos where the post shows them, and the links it names.
 function pictured(post: FxAnyPost) {
 	return Array.join(
@@ -117,12 +144,15 @@ function pictured(post: FxAnyPost) {
 			),
 			...pipe(
 				facetLinks(post),
-				// The links a post names, whole, where its words show them shortened; the post's own photo or video is no link to read, and one its words already show whole stands there.
+				// The links a post names, whole, where its words show them shortened; one its words show whole is a link there.
 				Array.filter(
 					link =>
-						!ownMedia(post, link) &&
-						!namesLink(wordsOf(post), link) &&
-						(!X_LINK.test(link) || String.includes(link, '/status/'))
+						followed(post, link) &&
+						!pipe(
+							wordsOf(post),
+							String.split(' '),
+							Array.some(word => showsWhole(word, link))
+						)
 				),
 				Array.map(link => `[${link}](${link})`)
 			)
@@ -135,7 +165,7 @@ function pictured(post: FxAnyPost) {
 function said(post: FxAnyPost) {
 	return pipe(
 		[
-			`**${post.author.name} (@${post.author.screen_name})**: ${wordsOf(post)}`,
+			`**${post.author.name} (@${post.author.screen_name})**: ${linkedWords(post)}`,
 			pictured(post),
 			Option.match(post.article, {
 				onNone: Function.constant(''),
@@ -260,7 +290,7 @@ export function conversationExtraction(
 				section('Earlier in the conversation', Array.map(plan.earlier, said)),
 				said(plan.status),
 				...Array.map(plan.followUps, post =>
-					pipe([wordsOf(post), pictured(post)], Array.filter(String.isNonEmpty), Array.join('\n\n'))
+					pipe([linkedWords(post), pictured(post)], Array.filter(String.isNonEmpty), Array.join('\n\n'))
 				),
 				Option.match(plan.quote, {onNone: Function.constant(''), onSome: post => `Quoting ${said(post)}`}),
 				section('Linked posts', Array.map(posts, said)),
@@ -298,7 +328,7 @@ export function conversationExtraction(
 									`**${post.author.name} (@${post.author.screen_name})**${Option.match(post.likes, {
 										onNone: Function.constant(''),
 										onSome: likes => `, ${likes} likes`
-									})}: ${wordsOf(post)}`,
+									})}: ${linkedWords(post)}`,
 									pictured(post)
 								],
 								Array.filter(String.isNonEmpty),

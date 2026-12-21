@@ -64,10 +64,14 @@ export const X_MEDIA_LINK =
 export function namesLink(words: string, link: string) {
 	return Array.some(Array.fromIterable(String.matchAll(words, /https?:\/\/[^\s<>"]+/giu)), found => {
 		const named = found[0]
+		const after = String.slice(named, link.length)
+		// A closing parenthesis ends the address itself while the address leaves one open, as in `…/Test_(a)`.
+		const open = String.split(link, '(').length > String.split(link, ')').length
 		return (
 			named === link ||
 			(String.startsWith(named, link) &&
-				Option.isSome(String.match(String.slice(named, link.length), /^[.,;:!?)\]]+$/u)))
+				Option.isSome(String.match(after, /^[.,;:!?)\]]+$/u)) &&
+				!(open && String.includes(after, ')')))
 		)
 	})
 }
@@ -401,7 +405,7 @@ function plainRun(text: string) {
 	}
 }
 
-function tokenRuns(match: RegExpMatchArray, owner: PictureOwner) {
+function tokenRuns(match: RegExpMatchArray, owner: PictureOwner, options: {readonly keepCover: boolean}) {
 	const token = match[0]
 	const raw = match[2]
 	if (Predicate.isNotUndefined(raw)) {
@@ -428,7 +432,7 @@ function tokenRuns(match: RegExpMatchArray, owner: PictureOwner) {
 						Option.getOrElse(Function.constant(''))
 					)
 					const src = `/api/notes/${owner.id}/pictures/${picture[1]}${revision}`
-					return Option.contains(owner.picture, src)
+					return !options.keepCover && Option.contains(owner.picture, src)
 						? []
 						: [{...plainRun(''), image: Option.some({alt: label, size, src})}]
 				}
@@ -446,8 +450,8 @@ function tokenRuns(match: RegExpMatchArray, owner: PictureOwner) {
 	return String.isNonEmpty(trailing) ? [head, plainRun(trailing)] : [head]
 }
 
-// Saved text is untrusted: Markdown is read as styled text, safe http(s) links and safe images, with unsafe targets degraded or dropped.
-export function inlineRuns(text: string, owner: PictureOwner): readonly MarkdownRun[] {
+// Saved text is untrusted: Markdown is read as styled text, safe http(s) links and safe images, with unsafe targets degraded or dropped. The note's own picture shows over its words, so it leaves them unless asked to stay.
+function runsOf(text: string, owner: PictureOwner, options: {readonly keepCover: boolean}) {
 	const [end, chunks] = Array.mapAccum(
 		Array.fromIterable(String.matchAll(text, MARKDOWN_INLINE)),
 		{from: 0},
@@ -456,7 +460,7 @@ export function inlineRuns(text: string, owner: PictureOwner): readonly Markdown
 			const token = match[0]
 			return Tuple.make({from: at + token.length}, [
 				plainRun(String.slice(text, state.from, at)),
-				...tokenRuns(match, owner)
+				...tokenRuns(match, owner, options)
 			])
 		}
 	)
@@ -466,6 +470,11 @@ export function inlineRuns(text: string, owner: PictureOwner): readonly Markdown
 		Array.append(plainRun(String.slice(text, end.from))),
 		Array.filter(run => String.isNonEmpty(run.text) || Option.isSome(run.image))
 	)
+}
+
+// A note's words as styled runs, without the note's own picture, which shows over them.
+export function inlineRuns(text: string, owner: PictureOwner) {
+	return runsOf(text, owner, {keepCover: false})
 }
 
 export function runsText(runs: readonly MarkdownRun[]) {
@@ -624,12 +633,22 @@ export function runGroups(runs: readonly MarkdownRun[]) {
 	})
 }
 
-// Every picture a note's words hold, in reading order, as the viewer turns through them.
+// A paragraph's parts as the reader sets them: the note's own picture stays in a set of pictures it stands in, so a post's two photos still read as one grid, and leaves where it stands alone, as it shows over the words.
+export function pictureGroups(text: string, owner: PictureOwner) {
+	return Array.filter(
+		runGroups(runsOf(text, owner, {keepCover: true})),
+		group =>
+			!(group.pictures.length === 1 && Array.some(group.pictures, found => Option.contains(owner.picture, found.src)))
+	)
+}
+
+// Every picture a note's words show, in reading order, as the viewer turns through them; an example in code shows none.
 export function picturesOf(markdown: string, owner: PictureOwner) {
 	return pipe(
 		markdownBlocks(markdown, {owner}),
+		Array.filter(block => block.kind !== 'code'),
 		Array.flatMap(block => (block.kind === 'list' || block.kind === 'ordered' ? block.items : [block.text])),
-		Array.flatMap(text => inlineRuns(text, owner)),
+		Array.flatMap(text => runsOf(text, owner, {keepCover: true})),
 		Array.filterMap(run => Result.fromOption(run.image, Function.constUndefined)),
 		Array.dedupeWith((left, right) => left.src === right.src)
 	)

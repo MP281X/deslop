@@ -52,8 +52,6 @@ export function withoutLinkQuote(document: string, shared: {readonly text: strin
 	return pipe(document, String.slice(quote.length), String.replace(LEADING_BREAKS, ''))
 }
 
-type Reading = {readonly author: string; readonly fence: string}
-
 function groupOf(line: string, pattern: RegExp, name: string) {
 	return pipe(
 		line,
@@ -75,7 +73,7 @@ function bareLink(line: string) {
 // A document without the lines `keep` drops outside code, nor the paragraphs they leave empty; code keeps every line. Lines are read in order, each with the state the lines before it left: a fence opens or closes code.
 function withoutLines<State extends {readonly fence: string}>(
 	document: string,
-	start: State,
+	start: NoInfer<State>,
 	keep: (state: State, line: string) => readonly [State, Option.Option<string>]
 ) {
 	const [, paragraphs] = pipe(
@@ -118,46 +116,51 @@ export function withoutMediaLinks(document: string, url: string) {
 		Array.filterMap(line => Result.fromOption(groupOf(line, STATUS_ID, 'id'), Function.constUndefined)),
 		HashSet.fromIterable
 	)
-	return withoutLines(document, {author: '', fence: ''} satisfies Reading, (state, line) =>
-		Option.match(groupOf(line, POST_AUTHOR, 'handle'), {
-			onNone: () => {
-				const own = pipe(
-					bareLink(line),
-					Option.flatMap(String.match(X_MEDIA_LINK)),
-					Option.exists(
-						found =>
-							String.toLowerCase(found.groups?.['handle'] ?? '') === state.author ||
-							HashSet.has(read, found.groups?.['id'] ?? '')
+	return withoutLines(
+		document,
+		{author: '', fence: ''},
+		(state: {readonly author: string; readonly fence: string}, line: string) =>
+			Option.match(groupOf(line, POST_AUTHOR, 'handle'), {
+				onNone: () => {
+					const own = pipe(
+						bareLink(line),
+						Option.flatMap(String.match(X_MEDIA_LINK)),
+						Option.exists(
+							found =>
+								String.toLowerCase(found.groups?.['handle'] ?? '') === state.author ||
+								HashSet.has(read, found.groups?.['id'] ?? '')
+						)
 					)
-				)
-				return Tuple.make(
-					state,
-					Option.filter(Option.some(line), () => !own)
-				)
-			},
-			onSome: screenName => Tuple.make({...state, author: String.toLowerCase(screenName)}, Option.some(line))
-		})
+					return Tuple.make(
+						state,
+						Option.filter(Option.some(line), () => !own)
+					)
+				},
+				onSome: screenName => Tuple.make({...state, author: String.toLowerCase(screenName)}, Option.some(line))
+			})
 	)
 }
 
-type Said = {readonly fence: string; readonly words: string}
-
 // A document without the lines of their own linking an address the post above them already names in its words, as an earlier read put each link of an X post under it whole; a link the words only show shortened stays, as does one in code. A post's byline or a heading starts the words a link is checked against.
 export function withoutRepeatedLinks(document: string) {
-	return withoutLines(document, {fence: '', words: ''} satisfies Said, (state, line) => {
-		if (POST_AUTHOR.test(line) || MARKDOWN_HEADING.test(line)) {
-			return Tuple.make({...state, words: line}, Option.some(line))
+	return withoutLines(
+		document,
+		{fence: '', post: false, words: ''},
+		(state: {readonly fence: string; readonly post: boolean; readonly words: string}, line: string) => {
+			// A post's byline starts its words; a heading starts a section, and only a post's own lines are read for its links.
+			if (POST_AUTHOR.test(line)) return Tuple.make({...state, post: true, words: line}, Option.some(line))
+			if (MARKDOWN_HEADING.test(line)) return Tuple.make({...state, post: false, words: ''}, Option.some(line))
+			return Option.match(bareLink(line), {
+				onNone: () =>
+					Tuple.make(PICTURE_LINE.test(line) ? state : {...state, words: `${state.words}\n${line}`}, Option.some(line)),
+				onSome: url =>
+					Tuple.make(
+						state,
+						Option.filter(Option.some(line), () => !(state.post && namesLink(state.words, url)))
+					)
+			})
 		}
-		return Option.match(bareLink(line), {
-			onNone: () =>
-				Tuple.make(PICTURE_LINE.test(line) ? state : {...state, words: `${state.words}\n${line}`}, Option.some(line)),
-			onSome: url =>
-				Tuple.make(
-					state,
-					Option.filter(Option.some(line), () => !namesLink(state.words, url))
-				)
-		})
-	})
+	)
 }
 
 function metadataBlock(text: string) {

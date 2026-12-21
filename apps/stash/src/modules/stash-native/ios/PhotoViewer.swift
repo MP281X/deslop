@@ -119,7 +119,9 @@ private struct PhotoPager: View {
         drop = value.translation.height
       }
       .onEnded { value in
-        if drop > 120 || value.predictedEndTranslation.height > 320 {
+        // Only a swipe that went down closes it; a quick diagonal turn of the pages never does.
+        let downward = abs(value.translation.height) > abs(value.translation.width) * 1.2 && drop > 0
+        if downward, drop > 120 || value.predictedEndTranslation.height > 320 {
           close()
         } else {
           withAnimation(reduceMotion ? nil : .snappy) { drop = 0 }
@@ -145,7 +147,9 @@ private struct ZoomablePicture: UIViewRepresentable {
   }
 
   func makeUIView(context: Context) -> UIScrollView {
-    let scroll = UIScrollView()
+    let scroll = PictureScroll()
+    // Each change of the page's size, as the phone folds or turns, fits the picture again.
+    scroll.laidOut = { [weak coordinator = context.coordinator] scroll in coordinator?.layout(scroll) }
     scroll.delegate = context.coordinator
     scroll.minimumZoomScale = 1
     scroll.maximumZoomScale = 4
@@ -179,6 +183,9 @@ private struct ZoomablePicture: UIViewRepresentable {
     var zoomed: Binding<Bool>
     weak var image: UIImageView?
     private var key = ""
+    private var file = ""
+    private var sharp = false
+    private var fitted = CGSize.zero
     private var task: Task<Void, Never>?
 
     init(zoomed: Binding<Bool>) {
@@ -189,12 +196,17 @@ private struct ZoomablePicture: UIViewRepresentable {
 
     func show(key: String, file: String, in scroll: UIScrollView) {
       layout(scroll)
+      // A kept file that lands later still shows until the sharper rendition does.
+      if file != self.file, !sharp || key != self.key {
+        self.file = file
+        if let url = URL(string: file), !file.isEmpty, let kept = UIImage(contentsOfFile: url.path) {
+          image?.image = kept
+        }
+      }
       guard key != self.key else { return }
       self.key = key
+      sharp = false
       task?.cancel()
-      if let url = URL(string: file), !file.isEmpty, let kept = UIImage(contentsOfFile: url.path) {
-        image?.image = kept
-      }
       task = Task { @MainActor [weak self, weak scroll] in
         guard let found = try? await Thumbnails.file(key: key, pixels: Thumbnails.viewer),
           let url = URL(string: found),
@@ -202,6 +214,7 @@ private struct ZoomablePicture: UIViewRepresentable {
           let self, !Task.isCancelled, self.key == key
         else { return }
         self.image?.image = picture
+        self.sharp = true
         if let scroll { self.layout(scroll) }
       }
     }
@@ -209,7 +222,9 @@ private struct ZoomablePicture: UIViewRepresentable {
     // The picture fills the page, fitted; zoomed, it stays centred while smaller than the page.
     func layout(_ scroll: UIScrollView) {
       guard let image, scroll.bounds.size != .zero else { return }
-      if scroll.zoomScale == 1 {
+      if scroll.bounds.size != fitted, scroll.zoomScale > 1 { scroll.setZoomScale(1, animated: false) }
+      if scroll.zoomScale == 1, scroll.bounds.size != fitted || image.frame.size != scroll.bounds.size {
+        fitted = scroll.bounds.size
         image.frame = CGRect(origin: .zero, size: scroll.bounds.size)
         scroll.contentSize = scroll.bounds.size
       }
@@ -243,5 +258,15 @@ private struct ZoomablePicture: UIViewRepresentable {
       let size = CGSize(width: scroll.bounds.width / scale, height: scroll.bounds.height / scale)
       scroll.zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height), animated: true)
     }
+  }
+}
+
+// A page's scroll view that says when it is laid out, so its picture fits a page that only now has its size.
+private final class PictureScroll: UIScrollView {
+  var laidOut: ((UIScrollView) -> Void)?
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    laidOut?(self)
   }
 }

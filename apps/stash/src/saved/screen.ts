@@ -201,7 +201,9 @@ export function reading(model: Model, now: DateTime.Utc) {
 				Option.map(src => ({alt: row.title, size: Option.none(), src})),
 				Option.toArray,
 				Array.appendAll(picturesOf(content, row)),
-				Array.dedupeWith((left, right) => left.src === right.src)
+				Array.dedupeWith((left, right) => left.src === right.src),
+				// One that failed shows its words in the article, so the viewer leaves it out.
+				Array.filter(found => model.thumbnails[found.src] !== 'failed')
 			),
 			summaryOnly: note.status === 'ready' && offline && Option.isNone(body) && !AsyncResult.isInitial(model.article),
 			// Its tags in its head from the first frame, each narrowing the notes to it, so the text that lands under them never moves.

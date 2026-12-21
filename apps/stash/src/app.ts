@@ -1,4 +1,4 @@
-import {Array, Effect, Equal, Function, Option, Record, Schema, Stream, String, pipe} from 'effect'
+import {Array, Effect, Equal, Function, Option, Record, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -225,13 +225,19 @@ const Screen = Component.define({
 			signedIn: signedIn({account: AsyncResult.value(model.account), saved: model.savedSignOut}),
 			thumbnail: (key: string) => keptFile(model.thumbnails, key),
 			toggleLook: p.part((el, event: string) => el.on(event, Message.ToggleLook())),
-			// The iPhone viewer's turn to another picture, by its key, so a fold reopens on it.
+			// The viewer's turn to another picture, so a fold or a new pane reopens on it: the iPhone's carries its key, the web's event its `src` as its detail.
 			turnPicture: p.part((el, event: string) =>
 				el.on(event, (payload: unknown) =>
-					Option.getOrUndefined(
-						Option.map(Schema.decodeUnknownOption(Schema.Struct({src: Schema.String}))(payload), found =>
-							Message.ViewPicture({src: found.src})
-						)
+					pipe(
+						Schema.decodeUnknownOption(Schema.Struct({src: Schema.String}))(payload),
+						Option.orElse(() =>
+							Option.map(
+								Schema.decodeUnknownOption(Schema.Struct({detail: Schema.Struct({src: Schema.String})}))(payload),
+								Struct.get('detail')
+							)
+						),
+						Option.map(found => Message.ViewPicture({src: found.src})),
+						Option.getOrUndefined
 					)
 				)
 			),

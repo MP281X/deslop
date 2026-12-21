@@ -33,7 +33,7 @@ import {OFFLINE_SUMMARY} from './screen.ts'
 import type {TagName} from '#notes/contract.ts'
 import {NOTES, NOTE_GONE, NOTE_WORDS, PICTURES, READ_AGAIN, filterBy, lineOf, openOn} from '#notes/screen.ts'
 import type {libraryRow} from '#notes/screen.ts'
-import {inlineRuns, markdownBlocks, runGroups} from '#notes/shared.ts'
+import {inlineRuns, markdownBlocks, pictureGroups} from '#notes/shared.ts'
 import type {InlinePicture, MarkdownRun} from '#notes/shared.ts'
 import {COLUMNS, TRACKS, cover, filterHref, pictureBox, sourceLogo, thumbnail} from '#notes/web.ts'
 
@@ -198,7 +198,7 @@ function block(
 	}
 	if (content.kind === 'code') return [ProseCode(h, content.text).key(`${index}`)]
 	// A paragraph's words, and each set of pictures standing together in it as one grid between them; a picture alone keeps its shape.
-	return Array.map(runGroups(inlineRuns(content.text, note)), (group, at) => {
+	return Array.map(pictureGroups(content.text, note), (group, at) => {
 		const shown = Array.filter(group.pictures, found => !screen.pictureUnavailable(found.src))
 		if (shown.length < 2) {
 			return ProseText(h, 'paragraph')
@@ -287,7 +287,8 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 								dismiss: screen.closeViewer,
 								index: viewer.index,
 								label: PICTURES,
-								pictures: viewer.pictures
+								pictures: viewer.pictures,
+								turn: screen.turnPicture
 							}).key(`viewer:${note.id}`)
 						)
 					)
