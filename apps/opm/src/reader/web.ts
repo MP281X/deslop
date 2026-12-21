@@ -113,10 +113,15 @@ const PageShape = Mount.makeStream('Opm/PageShape', {args: {src: Schema.String}}
 	)
 )
 
-// Which third of the page a tap or click landed in, none on a control or while the page is zoomed: the outer thirds turn the page, the middle one shows the chapter, its page and Back.
+// Which third of the page a tap or click landed in, none on a control, on the bar or scrubber, or while the page is zoomed: the outer thirds turn the page, the middle one shows the chapter, its page and Back.
 function thirdOf(node: HTMLElement, event: MouseEvent) {
 	if ((window.visualViewport?.scale ?? 1) > 1) return undefined
-	if (event.target instanceof Element && Predicate.isNotNull(event.target.closest('a, button, input'))) return undefined
+	if (
+		event.target instanceof Element &&
+		Predicate.isNotNull(event.target.closest('a, button, input, header, footer'))
+	) {
+		return undefined
+	}
 	const frame = node.getBoundingClientRect()
 	if (frame.width <= 0) return undefined
 	const at = (event.clientX - frame.left) / frame.width
@@ -136,7 +141,16 @@ function chrome(reader: Element, options: {readonly tapped: boolean}) {
 	)
 }
 
-// On the reader: the chapter, its page and Back show over the pages as each chapter opens, also when reading flows on into the next, and on a tap in the middle of the page; a newer reveal restarts the two seconds.
+// Whether a mouse moved over the line of the bar or the scrubber, which reveals them; a finger never does, so a touch on a hybrid screen still reaches the page under the hidden controls.
+function overChrome(node: HTMLElement, event: PointerEvent) {
+	if (event.pointerType !== 'mouse') return false
+	return Array.some(Array.fromIterable(node.querySelectorAll(':scope > header, :scope > footer')), line => {
+		const frame = line.getBoundingClientRect()
+		return Number.between(event.clientY, {maximum: frame.bottom, minimum: frame.top})
+	})
+}
+
+// On the reader: the chapter, its page and Back show over the pages for two seconds as each chapter opens, also when reading flows on into the next, and on a tap in the middle of the page, a newer reveal restarting the two seconds; they also stay while a mouse rests on their line (`data-pointed`).
 const ReaderChrome = Mount.makeStream(
 	'Opm/ReaderChrome',
 	{args: {chapter: Schema.String}},
@@ -146,12 +160,21 @@ const ReaderChrome = Mount.makeStream(
 			Stream.fromEventListener<MouseEvent>(node, 'click'),
 			event => thirdOf(node, event) === 'middle'
 		)
+		const pointed = pipe(
+			Stream.fromEventListener<PointerEvent>(node, 'pointermove', {passive: true}),
+			Stream.map(event => overChrome(node, event)),
+			Stream.merge(Stream.as(Stream.fromEventListener(node, 'pointerleave'), false)),
+			Stream.changes,
+			Stream.tap(inside => Effect.sync(() => node.toggleAttribute('data-pointed', inside))),
+			Stream.drain
+		)
 		return pipe(
 			chapters,
 			Stream.as(false),
 			Stream.merge(Stream.as(taps, true)),
 			Stream.switchMap(tapped => Stream.fromEffect(chrome(node, {tapped}))),
-			Stream.drain
+			Stream.drain,
+			Stream.merge(pointed)
 		)
 	}
 )
@@ -364,7 +387,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 		)
 }
 
-// The reader fills the screen with the chapter's pages; Back stays in the corner, the chapter and where you are in it show over the pages for a moment as it opens, on a tap in the middle of the page, and on hover.
+// The reader fills the screen with the chapter's pages; Back, the chapter and where you are in it show over the pages for a moment as it opens, on a tap in the middle of the page and on hover, and stay while no pages show.
 export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	const line =
 		screen.saveProblem ?? pipe([screen.notice ?? '', screen.place], Array.filter(String.isNonEmpty), Array.join(' · '))

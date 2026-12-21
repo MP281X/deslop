@@ -6,6 +6,8 @@
 	--canvas: light-dark(oklch(0.982 0 0), oklch(0.08 0 0));
 	--panel: light-dark(oklch(1 0 0), oklch(0.145 0 0));
 	--raised: light-dark(oklch(1 0 0), oklch(0.21 0 0));
+	/* The reader's canvas: black in both appearances, as on the iPhone. */
+	--reader-canvas: oklch(0 0 0);
 	/* The text colour, which also fills the primary action. */
 	--ink: light-dark(oklch(0.145 0 0), oklch(0.96 0 0));
 
@@ -41,7 +43,7 @@
 	--gutter: 16px;
 	--sidebar: 240px;
 	--list: 420px;
-	/* The app's one muted tint, on the control that is active and nothing else; the label colour until an app names its own. */
+	/* The app's one muted tint, on the control that is active and, where an app asks, on its reading progress and what is new to it; the label colour until an app names its own. */
 	--accent: var(--ink);
 }
 

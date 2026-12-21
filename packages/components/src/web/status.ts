@@ -8,7 +8,7 @@ import {Icon} from './icon.ts'
 import type {Figure} from '#src/shared/format.ts'
 import {brandMarks, type MarkOptions} from '#src/shared/marks.ts'
 import type {Press, SymbolName} from '#src/shared/model.ts'
-import {brandInk, type InkedBrand, type MeterTone, type Tone} from '#src/shared/tokens.ts'
+import {brandInk, type InkedBrand, type Tone, type WebMeterTone} from '#src/shared/tokens.ts'
 
 // A state in words on a tint of its hue, after a small square mark, such as Healthy or Failed; with no tone it is a plain label, such as a tag.
 export function Chip<M>(h: Html.H<M>, options: {readonly label: string; readonly tone?: Tone | undefined}) {
@@ -39,7 +39,7 @@ export type MeterOptions = {
 	readonly ring?: boolean
 	// A bar across its whole line, such as how far along a train is.
 	readonly span?: boolean
-	readonly tone?: MeterTone | undefined
+	readonly tone?: WebMeterTone | undefined
 }
 
 // A share of a whole: a 4 px bar, or a 16 px ring.

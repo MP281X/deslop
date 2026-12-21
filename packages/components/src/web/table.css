@@ -28,6 +28,10 @@
 .ui-text[data-tone='progress'] {
 	color: light-dark(color-mix(in srgb, var(--progress), var(--ink) 35%), var(--progress));
 }
+/* The app's own tint, where it marks what is new to it. */
+.ui-text[data-tone='accent'] {
+	color: var(--accent);
+}
 
 .ui-tr {
 	display: grid;

@@ -10,7 +10,7 @@ import {Mark} from './status.ts'
 
 import {SORT_SYMBOLS} from '#src/shared/components.ts'
 import {countFormat} from '#src/shared/format.ts'
-import type {Tone} from '#src/shared/tokens.ts'
+import type {TextTone, Tone} from '#src/shared/tokens.ts'
 import type {Verdict} from '#src/shared/verdict.ts'
 
 // One column: its header, its track, such as `minmax(0, 1fr)` for the name or `96px` for a figure, and whether a narrow column moves it under the name, labelled, rather than giving it a track.
@@ -267,7 +267,7 @@ export type TextOptions = {
 	// The whole identifier, for hover, selection and copy, where `text` shows its start.
 	readonly full?: string | undefined
 	readonly text: string
-	readonly tone?: Tone | undefined
+	readonly tone?: TextTone | undefined
 }
 
 // A name or value on one line that ellipsises with the whole of it on hover; a shortened identifier keeps the rest for selection and copy.

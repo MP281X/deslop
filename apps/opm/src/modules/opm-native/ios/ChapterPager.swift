@@ -99,147 +99,151 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     // slot geometry must not keep the placeholder from an earlier render.
     let pages = leaves()
     let side = activeSide(in: pages)
-    GeometryReader { frame in
-      let size = frame.size
-      let scale = min(5, max(1, zoom * (pinch?.magnification ?? 1)))
-      let offset = translation(in: size, scale: scale, anchor: pinch?.startAnchor ?? .center, drag: drag)
-      ScrollViewReader { proxy in
-        ScrollView(.horizontal) {
-          // The window includes the neighbouring turns so their images decode
-          // before a swipe. All other slots keep their stable IDs and show a spinner.
-          HStack(spacing: 0) {
-            ForEach(props.keys, id: \.self) { key in
-              ZStack {
-                Color.clear
-                artwork(pages[key] ?? [], in: size)
-                  .scaleEffect(key == target ? scale : 1)
-                  .offset(key == target ? offset : .zero)
-                  .clipped()
-                  .environment(\.layoutDirection, .leftToRight)
+    // The chrome keeps to the safe area while the pages own the whole screen, so a page sits centred between the top edge and the home indicator rather than flush to the top.
+    Color.clear.overlay {
+      GeometryReader { frame in
+        let size = frame.size
+        let scale = min(5, max(1, zoom * (pinch?.magnification ?? 1)))
+        let offset = translation(in: size, scale: scale, anchor: pinch?.startAnchor ?? .center, drag: drag)
+        ScrollViewReader { proxy in
+          ScrollView(.horizontal) {
+            // The window includes the neighbouring turns so their images decode
+            // before a swipe. All other slots keep their stable IDs and show a spinner.
+            HStack(spacing: 0) {
+              ForEach(props.keys, id: \.self) { key in
+                ZStack {
+                  Color.clear
+                  artwork(pages[key] ?? [], in: size)
+                    .scaleEffect(key == target ? scale : 1)
+                    .offset(key == target ? offset : .zero)
+                    .clipped()
+                    .environment(\.layoutDirection, .leftToRight)
+                }
+                .frame(width: size.width, height: size.height)
+                .id(key)
               }
-              .frame(width: size.width, height: size.height)
-              .id(key)
+            }
+            .scrollTargetLayout()
+          }
+          .environment(\.layoutDirection, .rightToLeft)
+          .scrollDisabled(scale > 1)
+          .simultaneousGesture(MagnifyGesture()
+            .updating($pinch) { value, state, _ in state = value }
+            .onEnded { value in
+              let next = min(5, max(1, zoom * value.magnification))
+              pan = translation(in: size, scale: next, anchor: value.startAnchor, drag: .zero)
+              zoom = next
+            })
+          .highPriorityGesture(DragGesture()
+            .updating($drag) { value, state, _ in state = value.translation }
+            .onEnded { value in
+              pan = translation(in: size, scale: zoom, anchor: .center, drag: value.translation)
+            }, isEnabled: zoom > 1)
+          // Re-anchor in place across folds and rotations without rebuilding the ScrollView, preserving page, zoom and pan focal point.
+          .onChange(of: frame.size) { old, new in
+            guard new.width > 0, new.height > 0 else { return }
+            if old.width > 0, old.height > 0 {
+              let unshifted = pan.width + CGFloat(lastSide) * old.width * 0.25 * zoom
+              let scaledX = unshifted * new.width / old.width - CGFloat(side) * new.width * 0.25 * zoom
+              let scaledY = pan.height * new.height / old.height
+              pan = clampPan(CGSize(width: scaledX, height: scaledY), in: new, scale: zoom)
+            }
+            lastSide = side
+            reanchor(proxy)
+          }
+          .onChange(of: side) { oldSide, newSide in
+            guard oldSide != newSide, size.width > 0 else { return }
+            if zoom > 1 {
+              let unshifted = pan.width + CGFloat(oldSide) * size.width * 0.25 * zoom
+              let shifted = unshifted - CGFloat(newSide) * size.width * 0.25 * zoom
+              pan = clampPan(CGSize(width: shifted, height: pan.height), in: size, scale: zoom)
+            }
+            lastSide = newSide
+          }
+          // A tap on either outer third turns the page within a thumb's reach: pages read right to left, so the left goes forward. The middle third toggles transient chrome.
+          .onTapGesture(coordinateSpace: .local) { location in
+            let width = frame.size.width
+            guard width > 0, scale == 1, pinch == nil else { return }
+            if location.x <= width / 3 {
+              turn(proxy, by: 1)
+            } else if location.x >= width * 2 / 3 {
+              turn(proxy, by: -1)
+            } else if chrome {
+              hideChrome()
+            } else {
+              showChrome()
             }
           }
-          .scrollTargetLayout()
-        }
-        .environment(\.layoutDirection, .rightToLeft)
-        .scrollDisabled(scale > 1)
-        .simultaneousGesture(MagnifyGesture()
-          .updating($pinch) { value, state, _ in state = value }
-          .onEnded { value in
-            let next = min(5, max(1, zoom * value.magnification))
-            pan = translation(in: size, scale: next, anchor: value.startAnchor, drag: .zero)
-            zoom = next
-          })
-        .highPriorityGesture(DragGesture()
-          .updating($drag) { value, state, _ in state = value.translation }
-          .onEnded { value in
-            pan = translation(in: size, scale: zoom, anchor: .center, drag: value.translation)
-          }, isEnabled: zoom > 1)
-        // Re-anchor in place across folds and rotations without rebuilding the ScrollView, preserving page, zoom and pan focal point.
-        .onChange(of: frame.size) { old, new in
-          guard new.width > 0, new.height > 0 else { return }
-          if old.width > 0, old.height > 0 {
-            let unshifted = pan.width + CGFloat(lastSide) * old.width * 0.25 * zoom
-            let scaledX = unshifted * new.width / old.width - CGFloat(side) * new.width * 0.25 * zoom
-            let scaledY = pan.height * new.height / old.height
-            pan = clampPan(CGSize(width: scaledX, height: scaledY), in: new, scale: zoom)
+          .scrollIndicators(.hidden)
+          .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+          .scrollPosition(id: $position, anchor: .center)
+          .contentMargins(.all, 0, for: .scrollContent)
+          .frame(width: size.width, height: size.height)
+          .clipped()
+          .onAppear {
+            lastSide = side
+            place(proxy, force: true)
           }
-          lastSide = side
-          reanchor(proxy)
-        }
-        .onChange(of: side) { oldSide, newSide in
-          guard oldSide != newSide, size.width > 0 else { return }
-          if zoom > 1 {
-            let unshifted = pan.width + CGFloat(oldSide) * size.width * 0.25 * zoom
-            let shifted = unshifted - CGFloat(newSide) * size.width * 0.25 * zoom
-            pan = clampPan(CGSize(width: shifted, height: pan.height), in: size, scale: zoom)
-          }
-          lastSide = newSide
-        }
-        // A tap on either outer third turns the page within a thumb's reach: pages read right to left, so the left goes forward. The middle third toggles transient chrome.
-        .onTapGesture(coordinateSpace: .local) { location in
-          let width = frame.size.width
-          guard width > 0, scale == 1, pinch == nil else { return }
-          if location.x <= width / 3 {
-            turn(proxy, by: 1)
-          } else if location.x >= width * 2 / 3 {
-            turn(proxy, by: -1)
-          } else if chrome {
-            hideChrome()
-          } else {
-            showChrome()
-          }
-        }
-        .scrollIndicators(.hidden)
-        .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
-        .scrollPosition(id: $position, anchor: .center)
-        .contentMargins(.all, 0, for: .scrollContent)
-        .frame(width: size.width, height: size.height)
-        .clipped()
-        .onAppear {
-          lastSide = side
-          place(proxy, force: true)
-        }
-        .onDisappear {
-          hiding?.cancel()
-          settleTask?.cancel()
-        }
-        // Re-anchor quietly when returning to the foreground without tearing down the pager.
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-          guard gesture == nil else { return }
-          reanchor(proxy)
-        }
-        // Pure #000 chrome-free reading canvas where artwork owns the entire screen.
-        .background(Color.black.ignoresSafeArea())
-        .onChange(of: destination) { previous, next in
-          // An acknowledgement can arrive during the following swipe.
-          if previous.renderer == next.renderer, previous.placed == next.placed,
-             let acknowledged = pending.lastIndex(of: next.selection) {
-            pending.removeFirst(acknowledged + 1)
-            return
-          }
-          pending.removeAll()
-          // A swipe under way is never pulled back mid-gesture; it returns to the turn shown once it rests.
-          if gesture == nil { place(proxy, force: false) }
-        }
-        .onChange(of: props.keys, initial: true) {
-          // Slots that appear or reflow on fold/unfold keep the exact reading page in view without a jump.
-          if gesture == nil { reanchor(proxy) }
-        }
-        .onScrollPhaseChange { _, phase in
-          if phase == .interacting {
-            resizing = false
+          .onDisappear {
+            hiding?.cancel()
             settleTask?.cancel()
-            // Catching a swipe that is still settling keeps the turn it started from.
-            if gesture == nil {
-              gesture = Placement(renderer: props.renderer, placed: props.placed, selection: resolved(target) ?? target)
-            }
-          } else if phase == .idle {
-            let origin = gesture
-            gesture = nil
-            // If a fold or resize overlapped the end of a swipe, clear the gesture so re-anchoring and taps are never stranded.
-            if resizing {
-              place(proxy, force: true)
+          }
+          // Re-anchor quietly when returning to the foreground without tearing down the pager.
+          .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            guard gesture == nil else { return }
+            reanchor(proxy)
+          }
+          // Pure #000 chrome-free reading canvas where artwork owns the entire screen.
+          .background(Color.black.ignoresSafeArea())
+          .onChange(of: destination) { previous, next in
+            // An acknowledgement can arrive during the following swipe.
+            if previous.renderer == next.renderer, previous.placed == next.placed,
+               let acknowledged = pending.lastIndex(of: next.selection) {
+              pending.removeFirst(acknowledged + 1)
               return
             }
-            // A swipe that came back, or one the slots moved under, as on a fold, returns to the turn shown.
-            guard let origin, origin.renderer == props.renderer, origin.placed == props.placed,
-                  let slot = position, let page = Int(slot), props.keys.contains(slot),
-                  slot != origin.selection
-            else {
-              place(proxy, force: false)
-              return
+            pending.removeAll()
+            // A swipe under way is never pulled back mid-gesture; it returns to the turn shown once it rests.
+            if gesture == nil { place(proxy, force: false) }
+          }
+          .onChange(of: props.keys, initial: true) {
+            // Slots that appear or reflow on fold/unfold keep the exact reading page in view without a jump.
+            if gesture == nil { reanchor(proxy) }
+          }
+          .onScrollPhaseChange { _, phase in
+            if phase == .interacting {
+              resizing = false
+              settleTask?.cancel()
+              // Catching a swipe that is still settling keeps the turn it started from.
+              if gesture == nil {
+                gesture = Placement(renderer: props.renderer, placed: props.placed, selection: resolved(target) ?? target)
+              }
+            } else if phase == .idle {
+              let origin = gesture
+              gesture = nil
+              // If a fold or resize overlapped the end of a swipe, clear the gesture so re-anchoring and taps are never stranded.
+              if resizing {
+                place(proxy, force: true)
+                return
+              }
+              // A swipe that came back, or one the slots moved under, as on a fold, returns to the turn shown.
+              guard let origin, origin.renderer == props.renderer, origin.placed == props.placed,
+                    let slot = position, let page = Int(slot), props.keys.contains(slot),
+                    slot != origin.selection
+              else {
+                place(proxy, force: false)
+                return
+              }
+              pending.append(slot)
+              props.onSettled([
+                "from": origin.selection, "page": page,
+                "renderer": origin.renderer, "placed": origin.placed
+              ])
             }
-            pending.append(slot)
-            props.onSettled([
-              "from": origin.selection, "page": page,
-              "renderer": origin.renderer, "placed": origin.placed
-            ])
           }
         }
       }
+      .ignoresSafeArea(.container, edges: .vertical)
     }
     .overlay(alignment: .top) {
       if chrome {
@@ -331,12 +335,21 @@ struct ChapterPagerView: ExpoSwiftUI.View {
       }
       .environment(\.layoutDirection, .rightToLeft)
       .tint(accentColor)
-      .accessibilityLabel(Text("Page"))
-      .accessibilityValue(Text("Page \(Int(scrubPage.rounded())) of \(props.pageCount)"))
       Text("1")
         .font(.footnote)
         .monospacedDigit()
         .foregroundStyle(.secondary)
+    }
+    // VoiceOver hears the scrubber as one adjustable control: a swipe up or down never ends an edit, so it turns a page or spread itself, as the web scrubber's arrows do.
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(Text("Page"))
+    .accessibilityValue(Text("Page \(Int(scrubPage.rounded())) of \(props.pageCount)"))
+    .accessibilityAdjustableAction { direction in
+      switch direction {
+      case .increment: step(by: 1)
+      case .decrement: step(by: -1)
+      @unknown default: break
+      }
     }
     .padding(.horizontal, 16)
     .padding(.vertical, 10)
@@ -345,6 +358,21 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     }
     .padding(.horizontal, 16)
     .padding(.bottom, 12)
+  }
+
+  // The scrubber turns to the slot beside the last one asked for, within the chapter: its first page is the page it reports. Quick steps chain from the one still on its way, not from the page the screen last confirmed.
+  private func step(by offset: Int) {
+    guard let origin = resolved(target), let index = props.keys.firstIndex(of: origin),
+          let shown = resolved(props.selection).flatMap(Int.init) else { return }
+    let next = index + offset
+    guard props.keys.indices.contains(next), let slot = Int(props.keys[next]) else { return }
+    let chosen = slot - (shown - max(0, props.page - 1)) + 1
+    guard chosen >= 1, chosen <= props.pageCount else { return }
+    zoom = 1
+    pan = .zero
+    pending.append(props.keys[next])
+    scrubPage = Double(chosen)
+    props.onScrub(["value": "\(chosen)"])
   }
 
   private func showChrome() {
