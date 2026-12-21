@@ -64,12 +64,15 @@ body,
 }
 /* The public profile's warm paper and 26px ruling stay behind the frosted cards as they scroll. The CV draws its own print grid. */
 @media screen {
-	.portfolio-page {
+	:root:has(.portfolio-page) {
 		--panel: light-dark(#fff, #0d0c0c);
+		--raised: var(--panel);
 		--ink: light-dark(#0a0a0a, #e3e1db);
 		--fg: color-mix(in oklab, var(--ink) 90%, transparent);
 		--muted: light-dark(#64625d, #a19e96);
 		--line: light-dark(#e6e4de, #262523);
+	}
+	.portfolio-page {
 		--rule: light-dark(rgb(0 0 0 / 3%), rgb(255 255 255 / 3%));
 		color: var(--ink);
 		background-color: var(--panel);

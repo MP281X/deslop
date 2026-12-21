@@ -177,9 +177,9 @@ const Screen = Component.define({
 				lookingOpen: $.model.lookingOpen && AsyncResult.isSuccess(message.read),
 				updated: AsyncResult.isSuccess(message.read) ? Option.some(message.at) : $.model.updated
 			}),
-		// A fold reversed mid-gesture can rebuild the page's scroll view under the split, which then reports the page's first line. A reader scrolling up reaches it from the line just below, so only a jump there from further down is the rebuild's, and the place stays.
+		// A fold reversed mid-gesture can rebuild the page's scroll view under the split, which then reports the page's first line. Accept a return from either the profile or the Experience heading (line 2), and keep the place on a reset from deeper in the document.
 		Moved: ($, message) =>
-			(message.line === 0 && $.model.place > 1) || $.model.place === message.line
+			(message.line === 0 && $.model.place > 2) || $.model.place === message.line
 				? $.model
 				: $.evolve({place: message.line}),
 		OpenedLink: ($, message) =>

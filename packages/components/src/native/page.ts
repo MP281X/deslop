@@ -123,7 +123,7 @@ export function anchoredPage<M>(
 				.prop('modifiers', [
 					Modifier.cases.scrollTargetLayout.make({}),
 					Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
-					// Every part, the last one too, can reach the top, so a jump to it lands there.
+					// Only a page with multiple parts needs room to align its final heading at the top.
 					Modifier.cases.pageRoom.make({atTop: options.place === first})
 				])
 				.children(
