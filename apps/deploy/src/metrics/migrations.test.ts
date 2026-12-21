@@ -53,7 +53,7 @@ it.layer(store)(test => {
 				(${APP}, 2000, '{'),
 				(${APP}, 3000, '["text",7,null]'),
 				(${APP}, 60000, ${`[{"cpu":1,"key":"executable:a",${label},"memory":9},{"key":"legacy:argv:PRIVATE",${label},"memory":1}]`}),
-				(${APP}, 61000, ${`[{"key":"executable:b",${label}},{"key":"executable:c",${label},"memory":3},{"key":"executable:d",${label},"memory":1e999}]`})`
+				(${APP}, 61000, ${`[{"key":"executable:b",${label}},{"key":"executable:c",${label},"memory":3},{"key":"executable:d",${label},"memory":1e999},{"cpu":-9223372036854775808,"key":"executable:e",${label},"memory":1}]`})`
 			yield* migrate('0009')
 			assert.deepStrictEqual(
 				yield* Effect.flatMap(
