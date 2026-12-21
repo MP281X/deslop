@@ -4,7 +4,6 @@ import {
 	Context,
 	DateTime,
 	Effect,
-	Function,
 	HashSet,
 	Layer,
 	Option,
@@ -13,7 +12,6 @@ import {
 	Schema,
 	Struct,
 	SchemaGetter,
-	Stream,
 	Tuple,
 	pipe
 } from 'effect'
@@ -25,14 +23,7 @@ import {Route} from 'effect/ui'
 import {RECONNECTING} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {Range} from '@deslop/components/range'
-import {
-	blockingFailure,
-	isDeniedCause,
-	needsSignInCause,
-	liveAtom,
-	keepValueThroughOutages,
-	reconnectOnDrop
-} from '@deslop/runtime/client/live-stream'
+import {blockingFailure, isDeniedCause, needsSignInCause, liveAtom} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView, isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -42,7 +33,6 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import {RpcContracts} from '#contracts'
 
 import {History} from '#activity/contract.ts'
-import type {Section} from '#activity/shared.ts'
 import {MetricDetail, MetricLabel, MetricList, MetricQuery} from '#metrics/contract.ts'
 import type {DiagnosticQuery, SourceLogQuery, TimelineQuery} from '#telemetry/contract.ts'
 import {
@@ -111,8 +101,9 @@ export const RouteSpan = pipe(
 export const RANGE = '1h' satisfies TimeFrame
 
 const fields = {
-	// On the Overview the app open under its row; on Logs and Metrics the one app they list.
+	// One app and range for every part of the canvas.
 	app: Schema.OptionFromOptionalKey(AppName),
+	failures: Schema.OptionFromOptionalKey(Schema.Literal('1')),
 	metric: Schema.OptionFromOptionalKey(Schema.String),
 	operation: Schema.OptionFromOptionalKey(Schema.String),
 	// The window the figures, lists and searches read; none is the last hour.
@@ -121,9 +112,7 @@ const fields = {
 	// The app of the route or metric open.
 	source: Schema.OptionFromOptionalKey(AppName),
 	span: Schema.OptionFromOptionalKey(RouteSpan),
-	trace: Schema.OptionFromOptionalKey(TraceId),
-	// The section shown, Logs or Metrics; none is the Overview.
-	view: Schema.OptionFromOptionalKey(Schema.Literals(['logs', 'metrics']))
+	trace: Schema.OptionFromOptionalKey(TraceId)
 }
 
 export const ScopeRoute = Route.union({
@@ -134,29 +123,27 @@ export const ScopeRoute = Route.union({
 export type ScopeRoute = typeof ScopeRoute.Type
 export type Search = ScopeRoute['search']
 
-// The section the URL shows.
-export function sectionOf(search: Search): Section {
-	return Option.getOrElse(search.view, Function.constant('overview' as const))
-}
-
 // The window the URL reads.
 export function rangeOf(search: Search): Range {
 	return Option.getOrElse(search.range, () => RANGE)
 }
 
-// The URL of a section, with nothing open in it and its app dropped; the range chosen stays.
-export function sectionSearch(section: Section, range: Search['range'] = Option.none()): Search {
+export function canvasSearch(range: Search['range'] = Option.none()): Search {
 	return {
 		app: Option.none(),
+		failures: Option.none(),
 		metric: Option.none(),
 		operation: Option.none(),
 		range,
 		side: Option.none(),
 		source: Option.none(),
 		span: Option.none(),
-		trace: Option.none(),
-		view: section === 'overview' ? Option.none() : Option.some(section)
+		trace: Option.none()
 	}
+}
+
+export function deployPath(app: AppName) {
+	return `/?app=${encodeURIComponent(`user:deslop-${app}.service`)}`
 }
 
 // Whether the URL opens something beside or over the section: a route, a metric or a run.
@@ -290,7 +277,6 @@ const makeReads = Effect.fnUntraced(function* () {
 	// Scope's metrics are watched per range, and one metric's detail per app and name.
 	const metricAtoms = Atom.family((query: MetricQuery) => liveAtom(shell, Client, 'metrics.read', query))
 	const metricsAtoms = Atom.family((range: TimeFrame) => liveAtom(shell, Client, 'metrics.watch', range))
-	// Only reads the route watches: the metrics are read only while their view or one metric is open.
 	const saved = yield* deviceView(shell, SavedScope, ScopeRoute, (read, route, previous) => {
 		if (!ScopeRoute.isAnyOf(['Home'])(route)) return Option.none()
 		const range = rangeOf(route.search)
@@ -304,7 +290,7 @@ const makeReads = Effect.fnUntraced(function* () {
 					metric: Predicate.isUndefined(metric)
 						? Option.none()
 						: read(metricAtoms(MetricQuery.make({...metric, range}))),
-					metrics: sectionOf(route.search) === 'metrics' ? read(metricsAtoms(range)) : Option.none(),
+					metrics: read(metricsAtoms(range)),
 					overview,
 					range
 				},
@@ -331,14 +317,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			)
 		),
 		savedSignOut: () => registry.get(saved.signOut),
-		sourceLogs: (query: SourceLogQuery) =>
-			shell.stream(Client.runtime, get =>
-				keepValueThroughOutages(
-					get,
-					Stream.fromEffect(Effect.flatMap(Client, call => call('telemetry.searchLogs', query))),
-					reconnectOnDrop
-				)
-			),
+		sourceLogs: Atom.family((query: SourceLogQuery) => liveAtom(shell, Client, 'telemetry.errors', query)),
 		trace: Atom.family((query: TimelineQuery) => liveAtom(shell, Client, 'telemetry.trace', query))
 	}
 })

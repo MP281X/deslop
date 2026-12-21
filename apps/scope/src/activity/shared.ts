@@ -1,4 +1,4 @@
-import {Array, Duration, Function, Number, Option, Order, Record, Schema, String, Struct, Tuple, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Record, Schema, String, Struct, Tuple, pipe} from 'effect'
 
 import {APP_TITLES} from '@deslop/components/apps'
 import {HEADROOM, bars} from '@deslop/components/board'
@@ -9,11 +9,11 @@ import {sections, STATE_SYMBOLS} from '@deslop/components/sections'
 import type {Section as SectionOptions} from '@deslop/components/sections'
 import type {Tone} from '@deslop/components/tokens'
 
-import {MINUTE, SLOTS} from './contract.ts'
-import type {History, HistoryOperation} from './contract.ts'
+import {SLOTS} from './contract.ts'
+import type {History} from './contract.ts'
 
 import type {AppName, AppState} from '#telemetry/contract.ts'
-import {APP_STATE_RANK, excessOverUsual} from '#telemetry/shared.ts'
+import {excessOverUsual} from '#telemetry/shared.ts'
 
 // Accessible labels, icons and tones for every health state across web and iPhone.
 export const STATE_INFO = {
@@ -36,57 +36,22 @@ export function appTitle(app: string) {
 	return Option.getOrUndefined(Record.get<string, string>(APP_TITLES, app)) ?? String.capitalize(app)
 }
 
-export type HistoryBar = {readonly at: number; readonly base: number; readonly excess: number}
-
-function samplesOf(first: number, operation: HistoryOperation) {
-	const usual = Option.map(operation.usualMs, Duration.toMillis)
-	return pipe(
-		operation.slots,
-		Array.filter(slot => slot.runs > 0 && slot.at >= first && slot.at < first + SLOTS),
-		Array.map(slot => {
-			const duration = Duration.toMillis(slot.durationMs)
-			return {at: slot.at - first, duration, excess: excessOverUsual(duration, usual)}
-		})
-	)
-}
-
-// The ceiling every row shares: twice the midpoint, rounded up in the unit shown.
-function topOf(rows: readonly {readonly samples: ReturnType<typeof samplesOf>}[]) {
-	const half = Number.max(
-		1,
-		Array.reduce(rows, 0, (maximum, row) =>
-			Array.reduce(row.samples, maximum, (high, sample) => Number.max(high, sample.duration))
-		) / 2
-	)
-	const smallUnit = half >= 1000 ? 1000 : 1
-	const unit = half >= MINUTE ? MINUTE : smallUnit
-	const step = unit * 10 ** Math.floor(Math.log10(half / unit))
-	return Math.ceil(half / step) * step * 2
-}
-
-// One pixel distinguishes a quick run from an empty slot. Only measured excess gets a cap.
-function historyOf(name: string, state: AppState, samples: ReturnType<typeof samplesOf>, top: number) {
-	const shown = Array.map(samples, sample => {
-		const total = Number.max(1 / 42, sample.duration / top)
-		const excess = sample.excess > 0 ? total * (sample.excess / sample.duration) : 0
-		return {at: sample.at, base: total - excess, excess} satisfies HistoryBar
-	})
-	const spikes = state !== 'slow' && Array.some(shown, bar => bar.excess > 0)
-	return {
-		bars: shown,
-		label: `${name}, ${STATE_INFO[state].label}${spikes ? ', above usual duration' : ''}`,
-		name,
-		state
-	}
-}
-
 // A slot's height is its slowest route p95. Any failure in the slot colours the whole bar,
 // including a fast failure while another route was slow.
-export function heatOf(history: History) {
+export function heatOf(history: History, app: Option.Option<AppName> = Option.none()) {
 	const measured = pipe(
 		history.apps,
+		Array.filter(item => Option.isNone(app) || Option.contains(app, item.name)),
 		Array.flatMap(Struct.get('operations')),
-		Array.flatMap(Struct.get('slots')),
+		Array.flatMap(operation =>
+			Array.map(operation.slots, slot => ({
+				at: slot.at,
+				durationMs: slot.durationMs,
+				failures: slot.failures,
+				runs: slot.runs,
+				slow: excessOverUsual(Duration.toMillis(slot.durationMs), Option.map(operation.usualMs, Duration.toMillis)) > 0
+			}))
+		),
 		Array.filter(slot => slot.runs > 0 && slot.at >= history.first && slot.at < history.first + SLOTS)
 	)
 	const slots = Array.groupBy(measured, slot => String.String(slot.at))
@@ -98,7 +63,8 @@ export function heatOf(history: History) {
 			at,
 			failed: Array.some(rows, row => row.failures > 0),
 			ms: Array.reduce(rows, 0, (high, row) => Number.max(high, Duration.toMillis(row.durationMs))),
-			read: Array.isReadonlyArrayNonEmpty(rows)
+			read: Array.isReadonlyArrayNonEmpty(rows),
+			slow: Array.some(rows, Struct.get('slow'))
 		}
 	})
 	const peak = Array.reduce(samples, 0, (high, sample) => Number.max(high, sample.ms))
@@ -107,8 +73,9 @@ export function heatOf(history: History) {
 			samples,
 			Array.filter(Struct.get('read')),
 			Array.map(sample => {
+				const normal = sample.slow ? ('warning' as const) : ('muted' as const)
 				const height = Number.max(0.1, sample.ms / Number.max(1, peak))
-				return {at: sample.at, base: sample.failed ? 0 : height, excess: sample.failed ? height : 0}
+				return {at: sample.at, height, ms: sample.ms, tone: sample.failed ? ('error' as const) : normal}
 			})
 		),
 		label:
@@ -118,138 +85,18 @@ export function heatOf(history: History) {
 	}
 }
 
-// The longest operation in a slot supplies both parts of the bar. Never transfer a shorter operation's excess onto it.
-export function overviewAppHistories(history: History) {
-	const rows = pipe(
-		history.apps,
-		Array.map(app => ({
-			app,
-			samples: pipe(
-				app.operations,
-				Array.flatMap(op => samplesOf(history.first, op)),
-				Array.groupBy(sample => String.String(sample.at)),
-				Record.values,
-				Array.map(group =>
-					Array.reduce(group, Array.headNonEmpty(group), (previous, sample) =>
-						sample.duration > previous.duration ||
-						(sample.duration === previous.duration && sample.excess > previous.excess)
-							? sample
-							: previous
-					)
-				),
-				Array.sortWith(Struct.get('at'), Order.Number)
-			)
-		})),
-		Array.sortWith(row => APP_STATE_RANK[row.app.state], Order.Number)
-	)
-	const top = topOf(rows)
-	return {
-		rows: Array.map(rows, row => ({
-			...historyOf(appTitle(row.app.name), row.app.state, row.samples, top),
-			app: row.app.name,
-			id: `app:${row.app.name}` as const
-		}))
-	}
-}
-
-export function durationPoints(
-	item: {readonly bars: readonly HistoryBar[]},
-	palette: {readonly progress: string; readonly warning: string}
+export function heatPoints(
+	heat: ReturnType<typeof heatOf>,
+	palette: {readonly error: string; readonly muted: string; readonly warning: string}
 ) {
-	return Array.flatMap(item.bars, bar => [
-		...(bar.base > 0 ? [{color: palette.progress, x: bar.at, y: bar.base}] : []),
-		...(bar.excess > 0 ? [{color: palette.warning, x: bar.at, y: bar.excess}] : [])
-	])
+	return Array.map(heat.bars, bar => ({color: palette[bar.tone], value: bar.ms, x: bar.at, y: bar.height}))
 }
 
 export type Section = typeof Section.Type
-// Scope's sections: the Overview, every app's logs, and every app's metrics.
-export const Section = Schema.Literals(['overview', 'logs', 'metrics'])
-
-// Scope's sections, declared once: the web's sidebar, the iPhone's section menu, the G jumps and the empty states read them. The Overview is the home.
+export const Section = Schema.Literal('overview')
 export const SECTIONS = sections([
-	{id: 'overview', key: 'o', label: 'Overview', symbol: 'waveform.path.ecg'},
-	{id: 'logs', key: 'l', label: 'Logs', symbol: 'doc.text'},
-	{id: 'metrics', key: 'm', label: 'Metrics', symbol: 'square.stack.3d.up'}
+	{id: 'overview', key: 'o', label: 'Scope', symbol: 'waveform.path.ecg'}
 ] as const satisfies readonly SectionOptions<Section>[])
-
-// The three figures an app or operation leads with, in the words both surfaces use.
-export const FIGURE_WORDS = {failed: 'failed', p95: 'p95', runs: 'runs'} as const
-
-type Minute = {readonly at: number; readonly failures: number; readonly ms: number; readonly runs: number}
-
-// A range's slots as figures: the runs, the p95 and the failures, each with its series on the range's 60 slots. The p95 is the 95th percentile of runs from each slot's own p95, weighted by its runs: as close to the range's as slot summaries allow.
-function figuresOf(first: number, minutes: readonly Minute[]) {
-	const shown = Array.filter(minutes, minute => minute.at >= first && minute.at < first + SLOTS)
-	const runs = Number.sumAll(Array.map(shown, Struct.get('runs')))
-	function series(value: (found: readonly Minute[]) => number) {
-		return Array.makeBy(SLOTS, slot =>
-			pipe(
-				Array.filter(shown, minute => minute.at === first + slot),
-				Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
-				Option.map(value)
-			)
-		)
-	}
-	return {
-		failed: Number.sumAll(Array.map(shown, Struct.get('failures'))),
-		minutes: {
-			failed: series(found => Number.sumAll(Array.map(found, Struct.get('failures')))),
-			// A minute's slowest operation stands for it, as the home's history draws it.
-			p95: series(found => Array.reduce(found, 0, (most, minute) => Number.max(most, minute.ms)))
-		},
-		p95: pipe(
-			shown,
-			Array.filter(minute => minute.runs > 0),
-			Array.sortWith(Struct.get('ms'), Order.Number),
-			Array.reduce({found: Option.none<number>(), runs: 0}, (state, minute) =>
-				Option.isSome(state.found)
-					? state
-					: {
-							found: Option.liftPredicate(minute.ms, () => state.runs + minute.runs >= runs * 0.95),
-							runs: state.runs + minute.runs
-						}
-			),
-			Struct.get('found'),
-			Option.map(Duration.millis)
-		),
-		runs
-	}
-}
-
-export type Figures = ReturnType<typeof figuresOf>
-
-// An app's range as figures, from its operations' slots; a quiet app has none.
-export function appFigures(history: History, app: AppName) {
-	return pipe(
-		history.apps,
-		Array.findFirst(candidate => candidate.name === app),
-		Option.map(found =>
-			figuresOf(
-				history.first,
-				Array.flatMap(found.operations, operation =>
-					Array.map(operation.slots, slot => ({
-						at: slot.at,
-						failures: slot.failures,
-						ms: Duration.toMillis(slot.durationMs),
-						runs: slot.runs
-					}))
-				)
-			)
-		)
-	)
-}
-
-// Latency already has its own column.
-export function figuresLine(figures: Figures) {
-	return Array.join(
-		[
-			...(figures.failed > 0 ? [`${countFormat.format(figures.failed)} ${FIGURE_WORDS.failed}`] : []),
-			`${countFormat.format(figures.runs)} ${FIGURE_WORDS.runs}`
-		],
-		' · '
-	)
-}
 
 // A route's p95 in each slot of the range against its usual, every bar against the slowest or the usual, whichever is higher: the part up to its usual in the progress ink, the part over it in the warning ink. None while the history holds no run of it.
 export function routeChart(
@@ -312,7 +159,7 @@ export function routeChart(
 					),
 					caption: Array.join(
 						[
-							`${FIGURE_WORDS.p95} per ${windowOf(Duration.millis(found.slot))}`,
+							`p95 per ${windowOf(Duration.millis(found.slot))}`,
 							...Option.toArray(Option.map(ran.operation.usualMs, ms => `usually ${durationOf(ms)}`))
 						],
 						' · '

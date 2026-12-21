@@ -10,23 +10,15 @@ import {Account} from '@deslop/runtime/shared/schema'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {Search} from '#reads'
-import {
-	Action,
-	ScopeRoute,
-	appOf,
-	levelOf,
-	opened,
-	sectionOf,
-	sectionSearch,
-	ListOverview,
-	ScopeReadFailure
-} from '#reads'
+import {Action, ScopeRoute, appOf, levelOf, canvasSearch, ListOverview, ScopeReadFailure} from '#reads'
 
 import {History} from '#activity/contract.ts'
 import {Section} from '#activity/shared.ts'
 import {MetricDetail, MetricList} from '#metrics/contract.ts'
 import {
 	AppName,
+	SourceLog,
+	SourceLogQuery,
 	LogId,
 	OperationKey,
 	SpanId,
@@ -46,6 +38,7 @@ export type Selection = {operation: OperationKey; spanId: Search['span']; traceI
 export function select(search: Search, selection: Selection) {
 	return {
 		...search,
+		app: appOf(search),
 		metric: Option.none(),
 		operation: Option.some(selection.operation.name),
 		// A runtime Scope could not tell is no side, so the address never says `side=unknown`.
@@ -90,16 +83,7 @@ export function parentSearch(search: Search, options: {readonly dismissed: boole
 	if (!options.dismissed && Option.isSome(search.trace) && Option.isSome(search.span)) {
 		return {...search, span: Option.none()}
 	}
-	return {...sectionSearch(sectionOf(search), search.range), app: appOf(search)}
-}
-
-// The Overview with an app's routes open under its row, or closed again; another app's close.
-export function appSearch(search: Search, app: AppName): Search {
-	return {
-		...search,
-		app: Option.filter(Option.some(app), name => !Option.contains(appOf(search), name)),
-		source: Option.filter(search.source, () => opened(search))
-	}
+	return {...canvasSearch(search.range), app: appOf(search), failures: search.failures}
 }
 
 export type ActiveOperation = {
@@ -162,6 +146,8 @@ export const MetricListRead = AsyncResult.Schema({error: ScopeReadFailure, succe
 export type TimelineResult = typeof TimelineResult.Type
 export const TimelineResult = AsyncResult.Schema({error: ScopeReadFailure, success: TraceRead})
 
+export type ErrorLogs = typeof ErrorLogs.Type
+export const ErrorLogs = AsyncResult.Schema({error: ScopeReadFailure, success: Schema.Array(SourceLog)})
 export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- The Effect UI model, which updates apply by spreading records.
 export const Model = Schema.Struct({
@@ -169,6 +155,7 @@ export const Model = Schema.Struct({
 	// Whether the detail column is drawn beside the list with nothing chosen, so it shows the first route needing a look.
 	besideShown: Schema.Boolean,
 	diagnostics: DiagnosticStates,
+	errors: ErrorLogs,
 	// Every app over the range chosen, in 60 slots.
 	history: HistoryRead,
 	// Several log entries can lead to the same trace and span. Keep the line the reader actually chose.
@@ -191,7 +178,9 @@ export const Message = UiSchema.TaggedEnum({
 	Action: {id: Action},
 	Back: {},
 	BesideShown: {visible: Schema.Boolean},
+	ClearFailures: {},
 	Diagnostic: DiagnosticUpdate.fields,
+	Errors: {query: SourceLogQuery, result: ErrorLogs},
 	History: {range: TimeFrame, result: HistoryRead},
 	LogPage: {scope: LogScope},
 	LogTarget: {log: LogId, span: Schema.Option(SpanId), trace: TraceId},
@@ -200,17 +189,15 @@ export const Message = UiSchema.TaggedEnum({
 	Metrics: {range: TimeFrame, result: MetricListRead},
 	OpenLink: {url: Schema.String},
 	Overview: {range: TimeFrame, result: OverviewRead},
-	// Every app or one from the Logs and Metrics pick menu.
+	// Every app or one for the whole canvas.
 	PickApp: {app: Schema.Option(AppName)},
 	// Another span from the range menu: every figure, list and search reads it.
 	PickRange: {range: Range},
 	Route: {route: ScopeRoute},
 	// A route's row: its telling run, the route's runs one Back behind it.
-	RouteRun: {operation: OperationKey, trace: TraceId},
+	RouteRun: {operation: OperationKey, trace: Schema.Option(TraceId)},
 	// A section from the web's sidebar or the iPhone's section menu.
 	Section: {section: Section},
-	// An app's row on the Overview: its routes open under it, or close.
-	ToggleApp: {app: AppName},
 	Trace: {id: TraceId},
 	TracePage: {page: Schema.Natural},
 	TraceRead: {query: TimelineQuery, result: TimelineResult}
@@ -236,7 +223,7 @@ export function scopeNavigation() {
 		route => Option.fromUndefinedOr(routeDepth(route)),
 		(previous, target) =>
 			routeDepth(previous) === routeDepth(target) &&
-			sectionOf(previous.search) === sectionOf(target.search) &&
+			Equal.equals(previous.search.failures, target.search.failures) &&
 			Equal.equals(appOf(previous.search), appOf(target.search)) &&
 			Equal.equals(previous.search.metric, target.search.metric) &&
 			Equal.equals(previous.search.source, target.search.source) &&

@@ -130,7 +130,7 @@ export function metricDetail(
 					rows: [
 						detail.count === 0
 							? listMessage<never>(system, {
-									symbol: sectionOf(SECTIONS, 'metrics').symbol,
+									symbol: sectionOf(SECTIONS, 'overview').symbol,
 									title: noneWithin('samples', look.range)
 								})
 							: chart(detail, look.range, palette.ink2),

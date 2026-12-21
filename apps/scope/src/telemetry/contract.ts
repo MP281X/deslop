@@ -436,9 +436,7 @@ export class SourceLogQuery extends Schema.Class<SourceLogQuery, {readonly brand
 )({
 	// None searches every app.
 	app: Schema.OptionFromOptionalKey(AppName),
-	range: TimeFrame,
-	// None lists the newest lines, so an app's logs read without a search.
-	text: Schema.OptionFromOptionalKey(Schema.NonEmptyString)
+	range: TimeFrame
 }) {}
 
 export class SourceLog extends Schema.Class<SourceLog, {readonly brand: unique symbol}>('scope/SourceLog')({
@@ -452,7 +450,12 @@ export class SourceLog extends Schema.Class<SourceLog, {readonly brand: unique s
 }) {}
 
 export const TelemetryRpcs = RpcGroup.make(
-	Rpc.make('telemetry.searchLogs', {error: TelemetryError, payload: SourceLogQuery, success: Schema.Array(SourceLog)}),
+	Rpc.make('telemetry.errors', {
+		error: TelemetryError,
+		payload: SourceLogQuery,
+		stream: true,
+		success: Schema.Array(SourceLog)
+	}),
 	Rpc.make('telemetry.watch', {error: TelemetryError, payload: TimeFrame, stream: true, success: Overview}),
 	Rpc.make('telemetry.trace', {error: TelemetryError, payload: TimelineQuery, stream: true, success: TraceRead}),
 	Rpc.make('telemetry.diagnostic', {

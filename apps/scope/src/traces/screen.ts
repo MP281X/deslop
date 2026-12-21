@@ -269,6 +269,7 @@ export function detailOf(options: {
 	const result = Option.getOrUndefined(AsyncResult.value(options.read))
 	if (Predicate.isUndefined(result) || !TraceRead.isAnyOf(['Present'])(result)) return {state: 'loading' as const}
 	return {
+		app: Option.map(Array.head(result.trace.spans), span => appName(span.service)),
 		chart: timelineOf(result.trace.spans, result.trace.durationMs, inZone(result.trace.start, 'minute')),
 		heading: traceHeading(result.trace),
 		logs: logRows(options.diagnostics.trace),
@@ -300,6 +301,7 @@ export function landedPage(id: TraceId, span: Option.Option<SpanLocator>, read: 
 // A trace read once, as its page draws it: its spans on one clock, its own logs and where it broke. An MCP view draws the page's trace from it.
 export function landedTrace(trace: TraceTree, logs: DiagnosticRead) {
 	return {
+		app: Option.map(Array.head(trace.spans), span => appName(span.service)),
 		chart: timelineOf(trace.spans, trace.durationMs, inZone(trace.start, 'minute')),
 		heading: traceHeading(trace),
 		logs: logRows(Option.some(landedPage(trace.id, Option.none(), logs))),
@@ -372,6 +374,14 @@ function updateSpan(
 	})
 }
 
+function spanPage(model: OpenSpans, id: Option.Option<TraceId>, key: string) {
+	return pipe(
+		model,
+		Record.get(key),
+		Option.flatMap(row => spanReads(id, row).span)
+	)
+}
+
 export const TraceDisclosures = Component.define({
 	message: DisclosureMessage,
 	model: OpenSpans,
@@ -397,9 +407,15 @@ export const TraceDisclosures = Component.define({
 		),
 		page: (key: string) =>
 			pipe(
-				Record.get(model, key),
-				Option.flatMap(row => spanReads(p.props.id, row).span),
+				spanPage(model, p.props.id, key),
+				// Commit the first expansion and log relocation together. Pagination keeps earlier rows visible.
+				Option.filter(page => !AsyncResult.isInitial(page.result) || Array.isReadonlyArrayNonEmpty(page.history)),
 				Option.getOrUndefined
+			),
+		pending: (key: string) =>
+			Option.exists(
+				spanPage(model, p.props.id, key),
+				page => Array.isReadonlyArrayEmpty(page.history) && AsyncResult.isInitial(page.result)
 			),
 		toggle: p.part((el, event: string, locator: SpanLocator) => el.on(event, DisclosureMessage.Toggle({locator})))
 	}),

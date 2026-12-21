@@ -14,7 +14,7 @@ import {
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
-import {keptNotice, paneRead, rangeOf} from '#reads'
+import {keptNotice, paneRead, rangeOf, appOf} from '#reads'
 import type {ScopeReadFailure, Search} from '#reads'
 
 import type {MetricDetail, MetricFigure, MetricKind, MetricList, MetricSummary} from './contract.ts'
@@ -78,21 +78,14 @@ export type MetricRow = {
 	readonly value: string
 }
 
-// The list's rows, the ones whose outcome failed first, then by app and name; a search keeps those whose name or app matches.
-export function metricRows(metrics: Option.Option<MetricList>, query: string, app: Option.Option<AppName>) {
-	const text = String.toLowerCase(String.trim(query))
+// The list's rows, the ones whose outcome failed first, then by app and name.
+export function metricRows(metrics: Option.Option<MetricList>, app: Option.Option<AppName>) {
 	return pipe(
 		metrics,
 		Option.map(Struct.get('metrics')),
 		Option.getOrElse(Array.empty<MetricSummary>),
 		// Narrowed to one app, only its own metrics.
 		Array.filter(metric => Option.isNone(app) || Option.contains(app, metric.app)),
-		Array.filter(
-			metric =>
-				String.isEmpty(text) ||
-				String.includes(String.toLowerCase(metric.name), text) ||
-				String.includes(String.toLowerCase(appTitle(metric.app)), text)
-		),
 		Array.sort(
 			Order.combineAll([
 				Order.mapInput(Order.flip(Order.Boolean), (metric: MetricSummary) => metric.failing),
@@ -181,13 +174,13 @@ export function chartBars(detail: MetricDetail, color: string) {
 export function metricSearch(search: Search, metric: {readonly app: AppName; readonly name: string}): Search {
 	return {
 		...search,
+		app: appOf(search),
 		metric: Option.some(metric.name),
 		operation: Option.none(),
 		side: Option.none(),
 		source: Option.some(metric.app),
 		span: Option.none(),
-		trace: Option.none(),
-		view: Option.some('metrics')
+		trace: Option.none()
 	}
 }
 

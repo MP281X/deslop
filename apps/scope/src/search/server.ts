@@ -11,11 +11,13 @@ import {
 	Schema,
 	String,
 	Struct,
-	pipe
+	pipe,
+	Stream
 } from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {liveRead} from '@deslop/runtime/shared/live-read'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import {
@@ -34,6 +36,7 @@ import {attributesFlat, operationPage, pageOf, phrase, pickOperations, traceRow}
 
 import {LOG_LEVELS, Log, LogCursor, SourceLog, Span, appName, sideOf} from '#telemetry/contract.ts'
 import type {AppName, ServiceName, SourceLogQuery} from '#telemetry/contract.ts'
+import {paceOf, slotWake} from '#telemetry/live.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 import {diagnosticText, logLevelOf} from '#telemetry/shared.ts'
 
@@ -129,6 +132,13 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				`
 			}
 		})
+		function serviceFilter(services: Option.Option<readonly string[]>) {
+			return Option.match(services, {
+				onNone: () => sql`1=1`,
+				onSome: names => sql`resources.service IN ${sql.in(names)}`
+			})
+		}
+
 		// The spans of one name that measure work: a stream, a machine's timer and an unrouted request are kinds of their own.
 		const readLatency = SqlSchema.findOne({
 			Request: LatencyQuery,
@@ -138,10 +148,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 					coalesce(max(sample.duration), 0) AS maxMs, ${telemetry.fragments.percentiles}
 				FROM spans AS sample JOIN resources ON resources.id = sample.resource
 				WHERE sample.kind = 0 AND sample.duration IS NOT NULL AND sample.name = ${query.name} AND sample.start >= ${query.cutoff}
-				AND ${Option.match(Option.fromNullOr(query.services), {
-					onNone: () => sql`1=1`,
-					onSome: services => sql`resources.service IN ${sql.in(services)}`
-				})}
+				AND ${serviceFilter(Option.fromNullOr(query.services))}
 			`
 		})
 
@@ -160,8 +167,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 		const sourceLogs = SqlSchema.findAll({
 			Request: Schema.Struct({
 				cutoff: LatencyQuery.fields.cutoff,
-				services: Schema.OptionFromNullOr(Schema.Array(Span.fields.service)),
-				text: Schema.OptionFromNullOr(Schema.String)
+				services: Schema.OptionFromNullOr(Schema.Array(Span.fields.service))
 			}),
 			Result: Schema.Struct({...Struct.omit(SourceLog.fields, ['level']), severity: Schema.Int}),
 			execute: query => sql`
@@ -169,18 +175,9 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 					nullif(lower(hex(traces.traceId)), '') AS trace, nullif(lower(hex(named.span)), '') AS span
 				${telemetry.fragments.logFrom}
 				LEFT JOIN spans AS named ON named.trace = logs.trace AND named.span = logs.span
-				WHERE ${sql.and([
-					...Array.getSomes([
-						Option.map(Option.fromNullOr(query.services), services => sql`resources.service IN ${sql.in(services)}`),
-						Option.map(
-							Option.fromNullOr(query.text),
-							text =>
-								sql`logs.id IN (SELECT rowid FROM log_search WHERE log_search MATCH ${`message : ${phrase(text)}`})`
-						)
-					]),
-					sql`logs.time >= ${query.cutoff}`
-				])}
-				ORDER BY logs.time DESC, logs.id LIMIT 50
+				WHERE logs.severity >= ${LOG_LEVELS.error} AND logs.time >= ${query.cutoff}
+				AND ${serviceFilter(Option.fromNullOr(query.services))}
+				ORDER BY logs.time DESC, logs.id DESC LIMIT 5
 			`
 		})
 
@@ -263,18 +260,22 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 					nextCursor: Option.map(page.last, LogCursor.after)
 				})
 			}, asTelemetryError),
-			sourceLogs: Effect.fn('Search.sourceLogs')(function* (input: SourceLogQuery) {
-				const services = yield* servicesOf(input.app)
-				if (Option.exists(services, Array.isReadonlyArrayEmpty)) return []
-				return Array.map(
-					yield* sourceLogs({
-						cutoff: DateTime.subtractDuration(yield* DateTime.now, TIME_FRAME_DURATIONS[input.range]),
-						services,
-						text: input.text
-					}),
-					row => SourceLog.make({...Struct.omit(row, ['severity']), level: logLevelOf(row.severity)})
+			sourceLogs: (input: SourceLogQuery) =>
+				sql.reactive(['traces'], Effect.void).pipe(
+					Stream.merge(slotWake(input.range)),
+					liveRead(
+						Effect.gen(function* () {
+							const services = yield* servicesOf(input.app)
+							if (Option.exists(services, Array.isReadonlyArrayEmpty)) return []
+							const cutoff = DateTime.subtractDuration(yield* DateTime.now, TIME_FRAME_DURATIONS[input.range])
+							return Array.map(yield* sourceLogs({cutoff, services}), row =>
+								SourceLog.make({...Struct.omit(row, ['severity']), level: logLevelOf(row.severity)})
+							)
+						}).pipe(asTelemetryError),
+						paceOf(input.range)
+					),
+					Stream.changesWith(Schema.toEquivalence(Schema.Array(SourceLog)))
 				)
-			}, asTelemetryError)
 		}
 	})
 }) {

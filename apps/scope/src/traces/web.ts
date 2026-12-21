@@ -3,7 +3,6 @@ import {Array, Duration, Effect, Function, MutableRef, Option, Predicate, Schema
 import {AsyncResult} from 'effect/reactivity'
 import {Component, Mount} from 'effect/ui'
 
-import {READING} from '@deslop/components/format'
 import type {Press, SymbolName} from '@deslop/components/model'
 import {sectionOf} from '@deslop/components/sections'
 import type {Tone} from '@deslop/components/tokens'
@@ -58,7 +57,7 @@ export function levelMark(h: WebHost, level: LogLevel) {
 
 export type LogTarget = {readonly current: boolean; readonly href: string; readonly open: Press}
 
-// The text owns its native scroll and selection. Forward a click to the real link only when it didn't finish a selection.
+// The text stays selectable. Forward a click to the real link only when it didn't finish a selection.
 const OpenLog = Mount.make('Scope/OpenLog', {}, (message: HTMLElement) =>
 	Effect.as(
 		Effect.acquireUseRelease(
@@ -82,7 +81,7 @@ const OpenLog = Mount.make('Scope/OpenLog', {}, (message: HTMLElement) =>
 	)
 )
 
-// Log lines in a table that says what they are: each one's level, its words on one scrollable line, and its time; a line written in a trace opens it.
+// Log lines in a table that says what they are: each one's level, its words wrapped beside the time; a line written in a trace opens it.
 export function logTable(
 	h: WebHost,
 	options: {
@@ -104,8 +103,8 @@ export function logTable(
 		label: 'Logs',
 		rows: Array.map(options.rows, log => {
 			const text = Text(h, {text: String.replace(log.text, /[\r\n]+/gu, ' '), tone: log.failed ? 'error' : undefined})
-			return TableRow(h, {key: log.id}).children(
-				// Keep the link on the level mark. A full-row link would cover the message's scroll surface.
+			return TableRow(h, {key: log.id, wrap: true}).children(
+				// Keep the link on the level mark. A full-row link would cover the selectable message.
 				Cell(h, LOG.level).children(
 					Option.match(log.target, {
 						onNone: () => levelMark(h, log.level),
@@ -122,7 +121,7 @@ export function logTable(
 								.children(levelMark(h, log.level))
 					})
 				),
-				Cell(h, LOG.message, {code: true, name: true, scroll: true}).children(
+				Cell(h, LOG.message, {code: true, name: true}).children(
 					Option.isSome(log.target) ? text.onMount(OpenLog({})) : text
 				),
 				Cell(h, LOG.time).children(log.time)
@@ -213,12 +212,8 @@ function traceLogs(h: WebHost, page: ReturnType<typeof logRows>, options: TraceC
 }
 
 function failureNotice(h: WebHost, cause: ReturnType<typeof spanSummary>) {
-	return [
-		Notice(h, {text: Option.getOrElse(cause.error, Function.constant(SPAN_STATES.failed.label)), tone: 'error'}).key(
-			'cause'
-		),
-		Option.getOrUndefined(Option.map(cause.detail, text => Meta(h, text).key('excerpt')))
-	]
+	const headline = Option.getOrElse(cause.error, Function.constant(SPAN_STATES.failed.label))
+	return Notice(h, {text: Array.join([headline, ...Option.toArray(cause.detail)], ' · '), tone: 'error'}).key('cause')
 }
 
 // What an opened span holds: why it failed, when it started, its attributes, a page one names as its link out, and its own log lines.
@@ -236,8 +231,8 @@ function attributes(
 	const missing = Option.exists(AsyncResult.value(page.result), DiagnosticRead.isAnyOf(['Missing']))
 	const lines = logRows(Option.some(page))
 	return [
-		...(Predicate.isUndefined(cause) ? [] : failureNotice(h, cause)),
-		AsyncResult.isInitial(page.result) && Meta(h, READING).key('loading').attr('role', 'status'),
+		Predicate.isNotUndefined(cause) && failureNotice(h, cause),
+
 		missing && Meta(h, TRACE_WORDS.spanMissing).key('missing').attr('role', 'status'),
 		Facts(h, 'fields', [
 			{label: 'Start', value: `+${milliseconds(Duration.toMillis(span.offsetMs))}`},
@@ -313,6 +308,7 @@ function spanChart(h: WebHost, ready: TraceReady, options: TraceContentOptions) 
 									.toggle(button, 'click', SpanLocator.of(row.span))
 									.key(row.id)
 									.attrs({
+										'aria-busy': screen.disclosures.pending(row.id) ? 'true' : undefined,
 										'aria-controls': panel,
 										'aria-expanded': Predicate.isNotUndefined(read) ? 'true' : 'false',
 										'aria-label': row.label,

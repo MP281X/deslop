@@ -72,6 +72,7 @@ export function spanRows(
 			const read = screen.disclosures.page(row.id)
 			const denied = row.state === 'denied' ? palette.warning : undefined
 			const open = Predicate.isNotUndefined(read)
+			const action = screen.disclosures.pending(row.id) ? 'loading' : 'collapsed'
 			const button = system
 				.Button<never>()
 				.key(row.id)
@@ -79,7 +80,7 @@ export function spanRows(
 					NO_SEPARATOR,
 					Modifier.cases.buttonStyle.make({style: 'plain'}),
 					Modifier.cases.rowAnchor.make({key: row.id}),
-					Modifier.cases.accessibilityLabel.make({label: `${row.label}, ${open ? 'expanded' : 'collapsed'}`})
+					Modifier.cases.accessibilityLabel.make({label: `${row.label}, ${open ? 'expanded' : action}`})
 				])
 				.children(
 					waterfallRow<never>()
