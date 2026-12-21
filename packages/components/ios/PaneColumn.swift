@@ -542,6 +542,31 @@ private struct ListFinder: UIViewRepresentable {
   final class Probe: UIView {
     weak var hold: TitleHold?
     weak var position: ReadingPosition?
+    private var refinding: NSObjectProtocol?
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      refinding = NotificationCenter.default.addObserver(forName: ReadingPosition.refind, object: nil, queue: nil) {
+        [weak self] _ in
+        MainActor.assumeIsolated { self?.refind() }
+      }
+    }
+
+    required init?(coder: NSCoder) {
+      fatalError("init(coder:) is not supported")
+    }
+
+    deinit {
+      if let refinding { NotificationCenter.default.removeObserver(refinding) }
+    }
+
+    // The column's list as it stands now: content that swapped its list, such as placeholder rows for the rows that landed, attaches the new one.
+    func refind() {
+      guard window != nil else { return }
+      let list = columnScrollView
+      position?.attach(list)
+      hold?.list = list
+    }
 
     // A folded detail popped off screen tries its large title afresh on the next push.
     override func didMoveToWindow() {
@@ -568,6 +593,8 @@ private struct ListFinder: UIViewRepresentable {
   func updateUIView(_ view: Probe, context: Context) {
     view.hold = hold
     view.position = position
+    // After this update lays out, the column's content may stand on a new list.
+    DispatchQueue.main.async { [weak view] in view?.refind() }
   }
 }
 

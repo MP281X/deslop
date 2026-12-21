@@ -52,6 +52,7 @@ final class ReadingPosition {
   // disappears its list has already left the window and reset to the top.
   private var read: Place?
   private var observation: NSKeyValueObservation?
+  private var sizeObservation: NSKeyValueObservation?
 
   // What the column shows, such as its title. Only a column showing the same
   // thing takes over a place, so another screen or item opens at its own top.
@@ -69,6 +70,8 @@ final class ReadingPosition {
 
   // Give this split's place to the split that replaces it.
   func handOff() {
+    // Where the reader left the list, else where it stands now, as a tab switch leaves it still in the window.
+    let read = read ?? list.flatMap(Self.place(of:))
     guard let read, !key.isEmpty else { return }
     let shown = Self.live.allObjects.filter { $0 !== self && $0.key == key && $0.list != nil }
     if shown.isEmpty { Self.carried[key] = read }
@@ -121,6 +124,9 @@ final class ReadingPosition {
     return (index, (visible - frame.minY) / frame.height)
   }
 
+  // Each column finds its list again now, such as before a tab switch takes it away.
+  static let refind = Notification.Name("DeslopRefindList")
+
   // A list's bar collapsed or grew back: a detail waiting to be pushed over it
   // reads `barCollapsed` again.
   static let barChanged = Notification.Name("DeslopBarCollapsed")
@@ -133,6 +139,7 @@ final class ReadingPosition {
   }
   // Taller than an inline bar, shorter than one showing its large title.
   static let collapsedBar: CGFloat = 70
+  private static let waitingLimit = 30
 
   // Whether a list on screen sits under a bar collapsed below `height`, as a
   // scrolled list's is, so a column about to be pushed over it knows before
@@ -150,9 +157,17 @@ final class ReadingPosition {
     }
   }
 
+  // A list mounted with a tab or a fold can lay out before its rows arrive; a place waiting for them is tried again on its next layouts, a few times at most.
+  private var waitingTries = 0
+
   func attach(_ scroll: UIScrollView?) {
-    guard let view = scroll as? UICollectionView, view !== list else { return }
+    guard let view = scroll as? UICollectionView else { return }
+    if view === list {
+      if top != nil { restore() }
+      return
+    }
     list = view
+    waitingTries = 0
     read = nil
     if top == nil, !key.isEmpty { top = Self.carried.removeValue(forKey: key) }
     // Only the reader's own scrolling moves the place; a list torn down or
@@ -161,7 +176,16 @@ final class ReadingPosition {
       MainActor.assumeIsolated {
         Self.noteBar()
         guard list.isTracking || list.isDecelerating else { return }
+        // The reader took the list: a place still waiting for its rows gives way.
+        self?.top = nil
         self?.read = Self.place(of: list)
+      }
+    }
+    // Rows arriving grow the list: a place waiting for them lands then.
+    sizeObservation = view.observe(\.contentSize) { [weak self] list, _ in
+      MainActor.assumeIsolated {
+        guard let self, self.list === list, self.top != nil else { return }
+        self.restore()
       }
     }
     restore()
@@ -180,9 +204,16 @@ final class ReadingPosition {
           if restoring == 0 { settled?() }
         }
       }
-      guard let view, self?.list === view, !view.isTracking, !view.isDecelerating,
-        top.index.section < view.numberOfSections,
-        top.index.item < view.numberOfItems(inSection: top.index.section) else { return }
+      guard let view, let self, self.list === view, !view.isTracking, !view.isDecelerating else { return }
+      guard top.index.section < view.numberOfSections,
+        top.index.item < view.numberOfItems(inSection: top.index.section) else {
+        // The rows have not arrived yet: wait for them on the list's next layouts.
+        if self.top == nil, self.waitingTries < Self.waitingLimit {
+          self.waitingTries += 1
+          self.top = top
+        }
+        return
+      }
       // Resolve estimated heights up to the saved cell before reading its frame.
       view.scrollToItem(at: top.index, at: .top, animated: false)
       view.layoutIfNeeded()
@@ -483,6 +514,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
   // Every choice reaches the screen, even one back to the section it still shows, so a quick A, B, A ends on A. The section left hands its reading position on by its key first, since its list leaves the window with its tab.
   private func choose(_ next: String) {
     guard next != current else { return }
+    NotificationCenter.default.post(name: ReadingPosition.refind, object: nil)
     listPosition.handOff()
     detailPosition.handOff()
     chosen = next
