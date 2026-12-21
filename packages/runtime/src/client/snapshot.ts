@@ -365,9 +365,9 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 	}
 })
 
-// The freshness of a read by itself, for the line under a page's title: live while `live` holds, else when its last value arrived, such as a saved copy's time, else offline.
+// The freshness of a read by itself, for the line under a page's title: live while `live` holds, else when its last value arrived, such as a saved copy's time, else waiting while no answer has come, else offline. A cold start never says Offline before anything has answered.
 export function readFreshness(read: AsyncResult.AsyncResult<unknown, unknown>, options: {readonly live: boolean}) {
-	if (AsyncResult.isInitial(read)) return freshnessOf({live: options.live, updated: Option.none()})
+	if (AsyncResult.isInitial(read)) return freshnessOf({live: options.live, updated: Option.none(), waiting: true})
 	return freshnessOf({
 		live: options.live,
 		updated: Option.map(AsyncResult.isSuccess(read) ? Option.some(read) : read.previousSuccess, found =>

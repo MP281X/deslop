@@ -1,0 +1,9 @@
+/* A symbol through its mask in the text's colour, at the size it is given. Its own sheet, so a page outside the house shell, such as Portfolio, draws symbols without the shell's styles. */
+.ui-icon {
+	display: inline-block;
+	flex: none;
+	width: var(--size, 16px);
+	height: var(--size, 16px);
+	background-color: currentColor;
+	mask: var(--icon) center / contain no-repeat;
+}

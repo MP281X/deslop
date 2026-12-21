@@ -240,7 +240,7 @@ export function chapterParts(
 		failedArt: model.failed,
 		failure,
 		// The line under the title only when the catalogue is not current: when it last answered, or offline. Live, the title stands alone.
-		headLine: Freshness.isAnyOf(['Live'])(freshness) ? '' : headLine(freshness, []),
+		headLine: Freshness.isAnyOf(['Live', 'Waiting'])(freshness) ? '' : headLine(freshness, []),
 		// What the saved copy on screen says about its age, once the live read stopped waiting.
 		notice: pipe(
 			[model.catalogue, model.manifest, model.progress],

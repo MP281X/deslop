@@ -21,7 +21,10 @@ import {
 import {AtomRegistry} from 'effect/reactivity'
 import {Command, Component, Head, Subscription} from 'effect/ui'
 
-import '@deslop/components/web/system.css'
+// The public page is a document of its own: the shared tokens, fonts and symbols under its own sheet, never the house shell's controls.
+import '@deslop/components/web/tokens.css'
+import '@deslop/components/web/fonts.css'
+import '@deslop/components/web/icon.css'
 import '@deslop/components/web/portfolio.css'
 import {mountPublicWeb} from '@deslop/components/web/page'
 import {addPageTelemetry, enableOfflineShell} from '@deslop/runtime/web/client'

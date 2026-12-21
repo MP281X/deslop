@@ -1,6 +1,7 @@
 /* The web design system: tokens, fonts and every primitive's styles in one sheet. Apps compose the primitives and add no CSS. */
 @import './tokens.css';
 @import './fonts.css';
+@import './icon.css';
 @import './controls.css';
 @import './shell.css';
 @import './table.css';
@@ -26,16 +27,6 @@ html[data-design='house'] body {
 
 html[data-design='house'] #root {
 	height: 100dvh;
-}
-
-/* A symbol through its mask in the text's colour, at the size it is given. */
-.ui-icon {
-	display: inline-block;
-	flex: none;
-	width: var(--size, 16px);
-	height: var(--size, 16px);
-	background-color: currentColor;
-	mask: var(--icon) center / contain no-repeat;
 }
 
 /* One focus ring for every control: the ink, inside its box so neighbours never cover it. */

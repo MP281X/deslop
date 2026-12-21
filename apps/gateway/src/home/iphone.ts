@@ -34,7 +34,7 @@ import {standingOf} from '#people/screen.ts'
 import {sessionMore, sessionRows} from '#sessions/iphone.ts'
 import {spendSection, usageSections} from '#usage/iphone.ts'
 
-// Gateway's sections in the Menu, folded or open, each with what holds for it now, such as People's waiting count.
+// Gateway's sections in the tab bar, folded or open, each with what holds for it now, such as People's waiting count.
 export function sectionMenu(screen: ListedScreen) {
 	return sectionsOf(shownSections({admin: screen.kind === 'directory'}), {
 		choose: screen.directory.tab,

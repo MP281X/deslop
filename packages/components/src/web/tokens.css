@@ -43,7 +43,10 @@
 	--gutter: 16px;
 	--sidebar: 240px;
 	--list: 420px;
-	/* The app's one muted tint, on the control that is active and, where an app asks, on its reading progress and what is new to it; the label colour until an app names its own. */
+}
+
+/* The app's one muted tint, on the control that is active and, where an app asks, on its reading progress and what is new to it; the label colour until an app names its own. Without specificity, so a page's own accent, such as Portfolio's orange, wins whatever order the sheets load in. */
+:where(:root) {
 	--accent: var(--ink);
 }
 

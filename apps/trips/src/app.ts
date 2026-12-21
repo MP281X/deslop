@@ -158,7 +158,11 @@ const Screen = definition.make({
 		)
 		const loading = Option.isNone(read.problem) && Option.isNone(flights) && !notFound
 		const owner = ownerOf(model.account)
-		const freshness = freshnessOf({live: loaded && !read.local && !read.stale, updated: read.updatedAt})
+		const freshness = freshnessOf({
+			live: loaded && !read.local && !read.stale,
+			updated: read.updatedAt,
+			waiting: loading
+		})
 		const nextTrain = Option.flatMap(listed, found => nextTrainOf(found, now))
 		return {
 			board,
@@ -183,7 +187,7 @@ const Screen = definition.make({
 			dropShare: p.part((el, event: string, shareId: ShareId) => el.on(event, Message.DropShare({id: shareId}))),
 			error: model.error,
 			// The line under the title only when the board is not current: when it last answered, or offline. Live, the title stands alone.
-			headLine: Freshness.isAnyOf(['Live'])(freshness) ? '' : headLine(freshness, []),
+			headLine: Freshness.isAnyOf(['Live', 'Waiting'])(freshness) ? '' : headLine(freshness, []),
 			itinerary: listed,
 			// Actions in the selected leg and its journey.
 			legAction: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>

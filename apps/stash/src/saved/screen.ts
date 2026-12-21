@@ -124,7 +124,7 @@ export function homeOf(model: Model, now: DateTime.Utc) {
 		// The line under its title only when it says something: how many notes are being read, and when the list is not current, when it last answered or that it is offline. Live and settled, the title stands alone.
 		headLine: pipe(readFreshness(model.notes, {live: AsyncResult.isSuccess(model.notes)}), freshness => {
 			const busy = read > 0 ? [`${read} ${String.toLowerCase(READING.label)}`] : []
-			if (!Freshness.isAnyOf(['Live'])(freshness)) return headLine(freshness, busy)
+			if (!Freshness.isAnyOf(['Live', 'Waiting'])(freshness)) return headLine(freshness, busy)
 			return Array.join(busy, '')
 		}),
 		// What needs a look, under the verdict: reads that failed for good and shares Stash couldn't take.

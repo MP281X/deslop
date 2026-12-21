@@ -6,7 +6,8 @@ import {Beside} from './beside.ts'
 import {Modifier, SECONDARY} from './modifiers.ts'
 import type {WriteFeedback} from './modifiers.ts'
 import type {Leaf} from './pane.ts'
-import {loadingView, unavailable} from './states.ts'
+import {PLAIN_PLACEHOLDER, loadingView, unavailable} from './states.ts'
+import type {PlaceholderOptions} from './states.ts'
 import {neutralTint, packageView} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
@@ -35,12 +36,14 @@ export type ColumnOptions<M> = {
 	readonly pick?: PickOptions | undefined
 	// What the column shows under whose account, such as `github:5:chapters:one-piece`. A split mounted in this one's place, such as after OPM's reader, resumes the column only at the same place; a title can repeat across items and accounts. Without one, the column opens at its top.
 	readonly place?: string | undefined
+	// The shape of the list its first read will fill, such as inset groups of rows without figures, so the placeholder is the list that lands. Without it, a plain list of rows ending on a figure.
+	readonly placeholder?: PlaceholderOptions | undefined
 	// The page's one range menu under its title, after its views, such as `30 d`: every figure on the page reads that span.
 	readonly range?: RangeOptions | undefined
 	readonly read: PaneRead
 	// A line under the title, such as a key's masked value or the list's count.
 	readonly subtitle?: string | undefined
-	// A list that counts its rows under its large title keeps that line while its first read loads, so the title does not grow when the count lands.
+	// A list whose line under its large title comes and goes, such as its count or how current it is, keeps the line's room in every state, so the rows never move when it lands or leaves.
 	readonly subtitled?: boolean | undefined
 	// The column's name, large over its rows folded and open; a detail's names what it shows, such as a leg's route. Empty, the column has no title.
 	readonly title: string
@@ -100,16 +103,21 @@ function column<M>(
 				symbol: STATE_SYMBOLS.failed,
 				title: couldNotLoad(failed.noun)
 			}),
-		Loading: () => (Predicate.isUndefined(pane.waiting) ? loadingView<M>(ui) : pane.waiting({beside: place.beside})),
+		Loading: () =>
+			Predicate.isUndefined(pane.waiting)
+				? loadingView<M>(ui, pane.placeholder ?? PLAIN_PLACEHOLDER)
+				: pane.waiting({beside: place.beside}),
 		Ready: () => pane.content({beside: place.beside})
 	})
 	const toolbar = Option.fromUndefinedOr(pane.toolbar)
 	const extra = place.extra ?? Option.none()
 	const large = String.isNonEmpty(pane.title)
+	// A column that reserves its line keeps it in every state, so a line that comes and goes, such as `4 reading` or `Updated 06:10`, never moves the rows under the title.
 	const heading = pipe(
 		Option.fromUndefinedOr(pane.subtitle),
-		Option.orElse(() => Option.liftPredicate(' ', () => pane.subtitled === true && PaneRead.is('Loading')(pane.read))),
-		Option.filter(line => large && String.isNonEmpty(line))
+		Option.filter(String.isNonEmpty),
+		Option.orElse(() => Option.liftPredicate(' ', () => pane.subtitled === true)),
+		Option.filter(() => large)
 	)
 	const accessory = Option.liftPredicate(
 		pane.accessory,
@@ -233,7 +241,7 @@ export type ViewsOptions = {
 	readonly selected: string
 }
 
-// The app's sections, from its `SECTIONS`, in the rail's glass capsule at the foot of its list, folded or open: each with its live line. `choose` hears the section chosen by its id.
+// The app's sections, from its `SECTIONS`, in the system's tab bar, folded or open, each with its live line; one section or none draws no bar. `choose` hears the section chosen by its id.
 export type SectionsOptions = {
 	readonly choose: ToolbarOptions['choose']
 	readonly items: readonly (Section & {readonly line: SectionLine})[]
@@ -246,7 +254,7 @@ type PaneSectionEncoded = {
 	readonly symbol: string
 }
 
-// An app's sections as its Menu lists them: the one shown, how a choice reaches the screen, and what each says now.
+// An app's sections as its tab bar lists them: the one shown, how a choice reaches the screen, and what each says now.
 export function sectionsOf<Id extends string>(
 	list: readonly Section<Id>[],
 	options: {
@@ -265,7 +273,7 @@ export function sectionsOf<Id extends string>(
 	} satisfies SectionsOptions
 }
 
-// The account, the section Menu's last group: the screen's `accountSignOut`.
+// The account behind the bar's pinned Account button at the window's top-trailing corner: the screen's `accountSignOut`.
 export type AccountOptions = {
 	readonly account: Option.Option<SignedIn>
 	readonly pending: boolean
@@ -351,7 +359,7 @@ export function splitPane<M>(
 	options: {
 		// The app's muted tint, such as `APP_TINTS.trips.dark`: only the section shown and alerts take it.
 		readonly accent?: string | undefined
-		// The signed-in account, the overflow's last group; an app nobody signs in to, such as Portfolio, has none.
+		// The signed-in account, behind the pinned Account button; an app nobody signs in to, such as Portfolio, has none.
 		readonly account?: AccountOptions | undefined
 		// A fixed sidebar, such as Portfolio's rail, gives way to the detail alone when folded.
 		readonly compactDetail?: boolean
@@ -420,7 +428,7 @@ export function splitPane<M>(
 						.children(listColumn),
 					ui.Group<M>().key('detail').children(detailColumn)
 				)
-			// The split hears a section chosen in its Menu or sidebar, by its id, Sign out, and each edit of the bar's search.
+			// The split hears a section chosen in its tab bar, by its id, Sign out, and each edit of the bar's search.
 			const sectioned = options.sections.choose(pane, 'section', payload =>
 				Option.map(
 					Schema.decodeUnknownOption(Schema.Struct({section: Schema.NonEmptyString}))(payload),

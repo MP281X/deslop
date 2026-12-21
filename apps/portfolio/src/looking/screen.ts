@@ -57,7 +57,10 @@ export function lookingOf(read: LookingRead, updated: Option.Option<DateTime.Utc
 	const facts = known ? factsOf(people) : []
 
 	const base = {
-		line: headLine(freshnessOf({live: AsyncResult.isSuccess(read), updated}), facts),
+		line: headLine(
+			freshnessOf({live: AsyncResult.isSuccess(read), updated, waiting: AsyncResult.isInitial(read)}),
+			facts
+		),
 		people: Array.map(people, person => ({id: person.id, name: person.name, where: whereOf(person)})),
 		summary: pipe(
 			facts,

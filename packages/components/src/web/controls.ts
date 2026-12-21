@@ -1,3 +1,5 @@
+import './system.css'
+
 import {Number, Array, Filter, HashSet, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'

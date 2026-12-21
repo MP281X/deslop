@@ -1,4 +1,4 @@
-import './system.css'
+import './icon.css'
 
 import {Option, Schema, String, type Record} from 'effect'
 

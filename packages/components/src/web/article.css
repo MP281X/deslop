@@ -42,6 +42,22 @@
 	}
 }
 
+/* Under a finger each tag keeps its drawn 28 px and a hairline edge, so neighbours read apart, and reaches 44 px through an unseen margin. */
+@media (pointer: coarse) {
+	.ui-tag {
+		position: relative;
+		border: 1px solid var(--line);
+	}
+	.ui-tag[aria-current='true'] {
+		border-color: var(--accent);
+	}
+	.ui-tag::after {
+		content: '';
+		position: absolute;
+		inset: calc((28px - 44px) / 2) 0;
+	}
+}
+
 /* A new row, such as a save from the last day: one small filled square in the gutter before its name, the system's new mark. */
 .ui-tr[data-fresh]::before {
 	content: '';

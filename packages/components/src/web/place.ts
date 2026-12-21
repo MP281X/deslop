@@ -9,25 +9,55 @@ import {DESTRUCTIVE, ROW_OPEN} from './menu.ts'
 
 import {reportDetailPane} from '#src/shared/panes.ts'
 
-// Rows standing where a read's rows will land, at their height, under the table's header line when `head` is set. They invent no header, mark or value, and appear only after 300 ms, so an answer that lands sooner replaces nothing that was drawn.
-export function bones<M>(h: Html.H<M>, key: string, rows: number, options: {readonly head?: boolean} = {}) {
+// A block that stands over a list's rows at its own height, reserved before its answer lands: a tag rail, a strip of readouts such as a machine's hosts or an app's heat, or a hero card such as a headline figure.
+export type BoneSlot = typeof BoneSlot.Type
+export const BoneSlot = Schema.Literals(['hero', 'rail', 'strip'])
+
+// The shape of the rows a read will fill, so nothing moves when they land.
+export type BonesOptions = {
+	// The table's header line over the rows.
+	readonly head?: boolean | undefined
+	// A mark before each row's name, as rows that lead with a logo or a person draw.
+	readonly mark?: boolean | undefined
+	// How many rows stand; a column's default fills a tall screen.
+	readonly rows?: number | undefined
+	// Blocks standing over the rows, in order, at the heights they will take.
+	readonly slots?: readonly BoneSlot[] | undefined
+	// Rows that fold to their name over a line of facts in a narrow column, as a table with optional cells does, so folded bones stand as tall as the rows that land.
+	readonly twoLine?: boolean | undefined
+}
+
+// Rows standing where a read's rows will land, at their height and shape: under the table's header line when `head` is set, after the blocks in `slots`, each row two lines tall in a narrow column when `twoLine` is set. They invent no header, mark or value, and appear only after 150 ms, so an answer that lands sooner replaces nothing that was drawn; their room is held from the first frame.
+export function bones<M>(h: Html.H<M>, key: string, rows: number, options: BonesOptions = {}) {
 	return h.div
 		.key(key)
 		.class('ui-bones')
-		.attr('role', 'status')
+		.attrs({'data-two-line': options.twoLine === true ? '' : undefined, role: 'status'})
 		.children(
 			h.span.key('label').class('ui-hidden').children('Loading'),
+			...Array.map(options.slots ?? [], (slot, index) =>
+				h.span.key(`slot:${index}`).class('ui-bone-slot').attrs({'aria-hidden': 'true', 'data-slot': slot})
+			),
 			options.head === true && h.span.key('head').class('ui-bone').attrs({'aria-hidden': 'true', 'data-head': ''}),
-			Array.makeBy(rows, index => h.span.key(String.String(index)).class('ui-bone').attr('aria-hidden', 'true'))
+			Array.makeBy(rows, index =>
+				h.span
+					.key(String.String(index))
+					.class('ui-bone')
+					.attr('aria-hidden', 'true')
+					.children(options.mark === true && h.i.class('ui-bone-mark'))
+			)
 		)
 }
 
-// A column waiting for its first answer holds the column table's layout, its header line and rows, rather than a spinner in the middle, so the rows land where the bones stood.
-export function loadingPane<M>(h: Html.H<M>) {
+// The table's layout a column holds by default while its first read loads: its header line and rows.
+export const TABLE_BONES: BonesOptions = {head: true}
+
+// A column waiting for its first answer holds the column's own layout, such as `TABLE_BONES`, rather than a spinner in the middle, so the rows land where the bones stood.
+export function loadingPane<M>(h: Html.H<M>, options: BonesOptions) {
 	return h.div
 		.key('loading')
 		.class('ui-pane-body')
-		.children(bones(h, 'bones', 16, {head: true}))
+		.children(bones(h, 'bones', options.rows ?? 16, options))
 }
 
 // While the detail column is drawn, beside the list or alone, the runtime hears the detail pane shown, so its reads load before a tap.

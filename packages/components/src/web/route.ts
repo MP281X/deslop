@@ -1,3 +1,5 @@
+import './system.css'
+
 import {Array, Number, Option, String} from 'effect'
 
 import type {Html} from 'effect/ui/html'

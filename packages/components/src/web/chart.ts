@@ -1,3 +1,5 @@
+import './system.css'
+
 import {Array, Function, Match, Number, Option, Predicate, Queue, Record, String, Struct, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'

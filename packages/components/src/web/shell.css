@@ -4,8 +4,9 @@
 	grid-template-rows: var(--bar) minmax(0, 1fr);
 	grid-template-columns: minmax(0, 1fr);
 	box-sizing: border-box;
-	/* The root pads the viewport by its safe areas. */
-	height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+	/* Full bleed: the top and bottom safe areas fall inside the shell, the top over its first bar and the bottom under its last, so no band of another surface shows above or below. */
+	height: 100dvh;
+	padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
 	overflow: hidden;
 	background: var(--panel);
 	color: var(--fg);
@@ -509,11 +510,13 @@
 	margin-inline-start: auto;
 }
 
-/* The account's door and its menu, under the bar's end. */
+/* The account's door and its menu, under the bar's end. Its place is fixed to the bar, never anchored and flipped: a flip would send the folded bar's menu to the top of the screen. */
 .ui-account > .ui-menu {
 	inset: calc(env(safe-area-inset-top) + var(--bar)) 8px auto auto;
 	margin: 0;
 	min-width: 240px;
+	position-area: none;
+	position-try-fallbacks: none;
 }
 
 .ui-menu-account > span {
@@ -589,8 +592,10 @@
 
 /* Folded, the bar moves under the thumb: the sections share its width as tabs, then search and the account, each a 44 px target. The app's name gives way to the column's own title above. */
 @media (width < 640px) {
+	/* The bottom safe area belongs to the thumb bar: its surface runs to the screen's edge, its controls above the home indicator. */
 	.ui-shell {
-		grid-template-rows: minmax(0, 1fr) var(--thumb-bar);
+		grid-template-rows: minmax(0, 1fr) calc(var(--thumb-bar) + env(safe-area-inset-bottom));
+		padding-bottom: 0;
 	}
 	.ui-shell > .ui-pane {
 		grid-row: 1;
@@ -598,8 +603,8 @@
 	.ui-bar {
 		grid-row: 2;
 		grid-template-columns: auto minmax(0, 1fr) max-content;
-		height: var(--thumb-bar);
-		padding: 0 4px;
+		height: calc(var(--thumb-bar) + env(safe-area-inset-bottom));
+		padding: 0 4px env(safe-area-inset-bottom);
 		border-top: 1px solid var(--line);
 		border-bottom: 0;
 	}
@@ -656,8 +661,8 @@
 	.ui-sidebar:popover-open {
 		inset: env(safe-area-inset-top) auto calc(env(safe-area-inset-bottom) + var(--thumb-bar)) 0;
 	}
-	/* Narrow, a column's facts take their own line under its title, as the iPhone's subtitle does, so a page's controls never cut them; every header is the same two lines tall, so none moves when its facts arrive. The title's line never wraps: a notice that comes or goes narrows the title, never pushes a control onto a line of its own. */
-	.ui-head {
+	/* Narrow, a column's facts take their own line under its title, as the iPhone's subtitle does, so a page's controls never cut them. Only a header that has facts is two lines tall; one with none keeps the plain bar, with no empty band above its rows. The title's line never wraps: a notice that comes or goes narrows the title, never pushes a control onto a line of its own. */
+	.ui-head:has(> .ui-subtitle) {
 		position: relative;
 		height: calc(var(--bar) + 16px);
 		padding-bottom: 16px;

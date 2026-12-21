@@ -1,3 +1,5 @@
+import './system.css'
+
 import {Array, Function, Option, Predicate, String, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
@@ -8,7 +10,8 @@ import {Empty} from './feedback.ts'
 import {NavigateMenu} from './focus.ts'
 import {Icon} from './icon.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
-import {DetailDrawn, KeepPlace, ListPlace, loadingPane} from './place.ts'
+import {DetailDrawn, KeepPlace, ListPlace, TABLE_BONES, loadingPane} from './place.ts'
+import type {BonesOptions} from './place.ts'
 import {MOD_KEY, keyLabel} from './platform.ts'
 import {Avatar} from './status.ts'
 
@@ -16,7 +19,7 @@ import {couldNotLoad, countFormat} from '#src/shared/format.ts'
 import {appMarks} from '#src/shared/marks.ts'
 import {Profile, accountLabel} from '#src/shared/model.ts'
 import type {Press, SignedIn, SymbolName} from '#src/shared/model.ts'
-import {PaneRead} from '#src/shared/panes.ts'
+import {LOADING, PaneRead} from '#src/shared/panes.ts'
 import {NO_LINE, STATE_SYMBOLS} from '#src/shared/sections.ts'
 import type {Section, SectionLine} from '#src/shared/sections.ts'
 
@@ -34,6 +37,8 @@ const COMMAND_KEYS = '⌘K'
 const SIDEBAR_LABEL = `Toggle sidebar (${keyLabel('⌘\\')})`
 
 export type PaneOptions<M> = {
+	// The shape of the rows its first read will fill, such as two-line rows with marks under a tag rail, so the bones stand where those rows land. Without it, a table's header line and rows.
+	readonly bones?: BonesOptions | undefined
 	// The title is an identifier, such as an operation's name.
 	readonly code?: boolean | undefined
 	readonly content: () => View.Input<M>
@@ -412,7 +417,10 @@ function column<M>(
 						tone: 'error'
 					})
 				),
-		Loading: () => (Predicate.isUndefined(pane.waiting) ? loadingPane(h) : scroller.children(pane.waiting())),
+		Loading: () =>
+			Predicate.isUndefined(pane.waiting)
+				? loadingPane(h, pane.bones ?? TABLE_BONES)
+				: scroller.children(pane.waiting()),
 		Ready: () => scroller.children(pane.content())
 	})
 	return h.section
@@ -440,7 +448,7 @@ export function Shell<M>(
 		readonly app: string
 		// Where Back leads while an item is chosen; none shows the list alone.
 		readonly back: Option.Option<BackOptions>
-		// A selected item's detail, or the first row's where a home starts on one, stands beside the list wherever the list has room. Folded, the list stands alone.
+		// A selected item's detail, or the first row's where a home starts on one, stands beside the list wherever the list has room. Folded, the list stands alone. Set it while the list's first read loads too, when the page will open beside it: the split stands from the first frame, at the window's own width, with bones in the detail, so nothing snaps narrower when the answer lands.
 		readonly beside?: boolean | undefined
 		// What an item shows beside the list; an app whose rows open elsewhere, such as a reader, has none, and the list takes the width.
 		readonly detail?: PaneOptions<M> | undefined
@@ -466,6 +474,12 @@ export function Shell<M>(
 	}
 ) {
 	const detailKey = options.detailKey ?? Option.none()
+	// Beside a list still waiting for its first answer, the detail waits with it, in bones at its own width.
+	const detailPane = Option.map(Option.fromUndefinedOr(options.detail), detail =>
+		options.beside === true && PaneRead.is('Loading')(options.list.read) && Option.isNone(options.back)
+			? {...detail, read: LOADING, waiting: undefined}
+			: detail
+	)
 	return h.main
 		.class('ui-shell')
 		.onMount(KeepPlace({}))
@@ -513,14 +527,17 @@ export function Shell<M>(
 				notice: options.notice,
 				retry: options.retry
 			}),
-			Predicate.isNotUndefined(options.detail) &&
-				column(h, options.detail, {
-					back: options.back,
-					contentKey: Option.match(detailKey, {onNone: Function.constant('default'), onSome: key => `detail:${key}`}),
-					name: 'detail',
-					notice: options.notice,
-					retry: options.retry
-				}).onMount(DetailDrawn({}))
+			...Option.toArray(
+				Option.map(detailPane, detail =>
+					column(h, detail, {
+						back: options.back,
+						contentKey: Option.match(detailKey, {onNone: Function.constant('default'), onSome: key => `detail:${key}`}),
+						name: 'detail',
+						notice: options.notice,
+						retry: options.retry
+					}).onMount(DetailDrawn({}))
+				)
+			)
 		)
 }
 

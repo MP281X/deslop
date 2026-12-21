@@ -432,7 +432,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 					}) ?? accountAlert<never>(system, screen.accountSignOut),
 				// The profile ships inside the app, so nothing it reads can fail and ask to be tried again; who is looking reads again from its own row.
 				retry: screen.retryOpen,
-				// Portfolio's one section still has its Menu, so the bar stands where every app's does; its line says who is looking.
+				// Portfolio's one section draws no tab bar or menu; who is looking stays in the row at the top of the page.
 				sections: sectionsOf(SECTIONS, {
 					choose: screen.toolbar.choose,
 					line: () => ({figure: Option.none(), summary: screen.looking.summary}),

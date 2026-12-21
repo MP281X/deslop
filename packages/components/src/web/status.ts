@@ -1,3 +1,5 @@
+import './system.css'
+
 import {Effect, Number, Option, Predicate, Schema, Stream, String} from 'effect'
 
 import {Mount} from 'effect/ui'
@@ -118,12 +120,16 @@ export function Mark<M>(h: Html.H<M>, options: MarkTileOptions) {
 		)
 }
 
-// A person's picture that could not load steps aside, so their initial under it shows; one that failed before it was watched counts too.
+// A person's picture marks itself loaded, so their initial behind it steps aside and never shows through a transparent picture; one that could not load steps aside itself, so the initial shows. A picture that settled before it was watched counts too.
 const ShowInitial = Mount.makeStream('ShowPersonInitial', {args: {}}, (node: unknown) => {
 	if (!(node instanceof HTMLImageElement)) throw new TypeError('A person’s picture needs an image element')
-	if (node.complete && node.naturalWidth === 0) node.setAttribute('hidden', '')
-	return Stream.fromEventListener(node, 'error').pipe(
-		Stream.tap(() => Effect.sync(() => node.setAttribute('hidden', ''))),
+	const image = node
+	if (image.complete) image.setAttribute(image.naturalWidth > 0 ? 'data-loaded' : 'hidden', '')
+	return Stream.fromEventListener(image, 'load').pipe(
+		Stream.tap(() => Effect.sync(() => image.setAttribute('data-loaded', ''))),
+		Stream.merge(
+			Stream.tap(Stream.fromEventListener(image, 'error'), () => Effect.sync(() => image.setAttribute('hidden', '')))
+		),
 		Stream.drain
 	)
 })
@@ -134,7 +140,7 @@ export function Avatar<M>(h: Html.H<M>, options: {readonly initial: string; read
 		.class('ui-mark')
 		.attrs({'aria-hidden': 'true', 'data-person': '', 'data-picture': Option.isSome(options.url) ? '' : undefined})
 		.children(
-			options.initial,
+			h.span.class('ui-initial').children(options.initial),
 			Option.getOrUndefined(
 				Option.map(options.url, url =>
 					h.img.key(url).onMount(ShowInitial({})).attrs({alt: '', referrerpolicy: 'no-referrer', src: url})
