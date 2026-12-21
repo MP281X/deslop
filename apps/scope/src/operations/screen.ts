@@ -168,7 +168,6 @@ export const Model = Schema.Struct({
 	),
 	metrics: MetricListRead,
 	overview: OverviewRead,
-	overviewAnswered: Schema.Boolean,
 	route: ScopeRoute,
 	savedSignOut: Schema.Boolean,
 	trace: Schema.OptionFromOptionalKey(Schema.Struct({id: TraceId, result: TimelineResult})),
@@ -179,10 +178,6 @@ export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead, savedSignOut: Schema.Boolean},
 	Action: {id: Action},
-	// The runs of the route whose run is shown, from the end of that run.
-	AllRuns: {},
-	// An app's logs or metrics, from its row on the Overview.
-	AppSection: {app: AppName, section: Section},
 	Back: {},
 	BesideShown: {visible: Schema.Boolean},
 	Diagnostic: DiagnosticUpdate.fields,

@@ -83,6 +83,19 @@ export function rollupAppState(states: readonly OperationState[]): AppState {
 	)
 }
 
+// The app keeps the full message for the trace and the route's accessible label.
+export function failureMessage(span: {
+	readonly error: Option.Option<string>
+	readonly exception: Option.Option<string>
+}) {
+	return pipe(
+		span.exception,
+		Option.orElse(() => span.error),
+		Option.map(String.trim),
+		Option.filter(String.isNonEmpty)
+	)
+}
+
 // The diagnostic a failed span is remembered by: its exception's message or its status line, first line only, no stack trace.
 export function diagnosis(span: {readonly error: Option.Option<string>; readonly exception: Option.Option<string>}) {
 	return pipe(

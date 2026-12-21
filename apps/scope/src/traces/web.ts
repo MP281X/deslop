@@ -1,20 +1,21 @@
 import {Array, Duration, Effect, Function, MutableRef, Option, Predicate, Schema, Stream, String, Struct} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {Mount} from 'effect/ui'
+import {Component, Mount} from 'effect/ui'
 
 import {READING} from '@deslop/components/format'
-import type {SymbolName} from '@deslop/components/model'
+import type {Press, SymbolName} from '@deslop/components/model'
 import {sectionOf} from '@deslop/components/sections'
 import type {Tone} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {Waterfall} from '@deslop/components/web/chart'
 import {Block, BlockLabel, ExternalLink, Facts} from '@deslop/components/web/detail'
 import {Empty, Notice} from '@deslop/components/web/feedback'
+import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {NEXT_PAGE, NextPage} from '@deslop/components/web/place'
-import {Cell, Meta, RowTarget, Table, TableRow, Text} from '@deslop/components/web/table'
-import type {ColumnOptions, Target} from '@deslop/components/web/table'
+import {Cell, Meta, Table, TableRow, Text} from '@deslop/components/web/table'
+import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {ScopeScreen} from '#app'
 
@@ -55,6 +56,32 @@ export function levelMark(h: WebHost, level: LogLevel) {
 	})
 }
 
+export type LogTarget = {readonly href: string; readonly open: Press}
+
+// The text owns its native scroll and selection. Forward a click to the real link only when it didn't finish a selection.
+const OpenLog = Mount.make('Scope/OpenLog', {}, (message: HTMLElement) =>
+	Effect.as(
+		Effect.acquireUseRelease(
+			Effect.sync(() => {
+				function open(event: MouseEvent) {
+					if (event.button > 1 || window.getSelection()?.isCollapsed === false) return
+					const link = message.closest('[role="listitem"]')?.querySelector('a')
+					link?.dispatchEvent(new MouseEvent(event.type, event))
+				}
+				message.addEventListener('click', open)
+				message.addEventListener('auxclick', open)
+				return () => {
+					message.removeEventListener('click', open)
+					message.removeEventListener('auxclick', open)
+				}
+			}),
+			() => Effect.never,
+			cleanup => Effect.sync(cleanup)
+		),
+		Component.noop
+	)
+)
+
 // Log lines in a table that says what they are: each one's level, its words on one scrollable line, and its time; a line written in a trace opens it.
 export function logTable(
 	h: WebHost,
@@ -64,7 +91,7 @@ export function logTable(
 			readonly failed: boolean
 			readonly id: string
 			readonly level: LogLevel
-			readonly target: Option.Option<Target<never>>
+			readonly target: Option.Option<LogTarget>
 			readonly text: string
 			readonly time: string
 		}[]
@@ -78,9 +105,24 @@ export function logTable(
 		rows: Array.map(options.rows, log => {
 			const text = Text(h, {text: String.replace(log.text, /[\r\n]+/gu, ' '), tone: log.failed ? 'error' : undefined})
 			return TableRow(h, {key: log.id}).children(
-				Cell(h, LOG.level).children(levelMark(h, log.level)),
+				// Keep the link on the level mark. A full-row link would cover the message's scroll surface.
+				Cell(h, LOG.level).children(
+					Option.match(log.target, {
+						onNone: () => levelMark(h, log.level),
+						onSome: target =>
+							target
+								.open(
+									RowLink(h, Option.some(target.href)).attrs({
+										'aria-label': `${log.level}, ${log.text}, ${log.time}`,
+										'data-row-link': ''
+									}),
+									ROW_OPEN
+								)
+								.children(levelMark(h, log.level))
+					})
+				),
 				Cell(h, LOG.message, {code: true, name: true, scroll: true}).children(
-					Option.match(log.target, {onNone: () => text, onSome: target => RowTarget(h, target).children(text)})
+					Option.isSome(log.target) ? text.onMount(OpenLog({})) : text
 				),
 				Cell(h, LOG.time).children(log.time)
 			)

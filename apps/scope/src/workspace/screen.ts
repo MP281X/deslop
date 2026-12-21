@@ -1,4 +1,4 @@
-import {Array, Equal, Option, Predicate, Schema, Struct, pipe} from 'effect'
+import {Array, Equal, Function, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component} from 'effect/ui'
@@ -21,7 +21,6 @@ import {
 	ScopeRoute,
 	appOf,
 	keptNotice,
-	levelOf,
 	paneRead,
 	rangeOf,
 	sectionOf,
@@ -99,7 +98,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			metric: Option.none(),
 			metrics: AsyncResult.initial(),
 			overview: AsyncResult.initial(),
-			overviewAnswered: false,
 			route: $.props.route,
 			savedSignOut: false,
 			trace: Option.none(),
@@ -113,7 +111,8 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			const overview = AsyncResult.value(model.overview)
 			const routes = routeRowsOf(overview, {saved: isSavedRead(model.overview)})
 			const look = lookOf(routes)
-			const apps = appRowsOf(AsyncResult.value(model.history), overview, routes)
+			const slowest = slowestOf(routes)
+			const apps = appRowsOf(AsyncResult.value(model.history), overview, routes, slowest)
 			const openApp = appOf(model.route.search)
 			const timeline = AsyncResult.value(traced.read)
 			const traceReads = traceReadState(traced.read, traced.diagnostics)
@@ -133,12 +132,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			})
 			return {
 				activeRow,
-				// The route's other runs, from the end of the run shown.
-				allRuns: p.part((el, event: string) => el.on(event, Message.AllRuns())),
-				// An app's logs or metrics.
-				appSection: p.part((el, event: string, target: {app: AppName; section: Section}) =>
-					el.on(event, Message.AppSection(target))
-				),
 				apps,
 				// The section chosen in the iPhone's section menu, by its id.
 				chooseSection: p.part(chooseToolbar(Section, choice => Message.Section({section: choice.id}))),
@@ -162,7 +155,10 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					})
 				),
 				// Whether the Overview has a route to show beside it before a tap.
-				defaultReady: section === 'overview' && (depth ?? 0) === 0 && Array.isReadonlyArrayNonEmpty(routes),
+				defaultReady:
+					section === 'overview' &&
+					(depth ?? 0) === 0 &&
+					(PaneRead.is('Loading')(listRead) || Array.isReadonlyArrayNonEmpty(routes)),
 				// Whether the detail shows the first route needing a look, beside an Overview with nothing chosen.
 				defaultShown: Option.isSome(defaultSearch(model)),
 				depth: depth ?? 0,
@@ -188,7 +184,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					(section === 'metrics'
 						? (Option.getOrUndefined(metrics.metric)?.notice ?? metrics.metricsNotice)
 						: (overviewNotice ?? keptNotice(model.history))),
-				overviewAnswered: model.overviewAnswered,
 				overviewRead: listRead,
 				// What Logs and Metrics narrow to, beside the range: every app, or one.
 				pick:
@@ -225,6 +220,12 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				openRoute: p.part((el, event: string, row: {readonly key: OperationKey; readonly run: TraceId}) =>
 					el.on(event, routeRun(row))
 				),
+				pendingTitle: pipe(
+					activeRow,
+					Option.map(row => (Option.isSome(traced.id) ? row.key.name : row.name)),
+					Option.orElse(() => model.route.search.operation),
+					Option.getOrElse(Function.constant(''))
+				),
 				range: rangeOf(model.route.search),
 				reads: readsOf(model, {notFound}, traceReads),
 				// The route open, with its runs: the failed first, then the slowest.
@@ -258,7 +259,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				},
 				showSection: p.part((el, event: string, chosen: Section) => el.on(event, Message.Section({section: chosen}))),
 				signedIn: signedIn({account: AsyncResult.value(model.account), saved: model.savedSignOut}),
-				slowest: slowestOf(routes),
+				slowest,
 				// The section's large title.
 				title: sectionNamed(SECTIONS, section).label,
 				toggleApp: p.part((el, event: string, app: AppName) => el.on(event, Message.ToggleApp({app}))),
@@ -270,13 +271,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 		update: {
 			Account: ($, message) => $.evolve({account: message.result, savedSignOut: message.savedSignOut}),
 			Action: $ => back($, {dismissed: true}),
-			// From a run the URL opened, its route's runs are one Back up; from the run shown beside the Overview, they open.
-			AllRuns: $ =>
-				levelOf($.model.route.search) === 2
-					? back($, {dismissed: false})
-					: navigate($, {...shownSearch($.model), span: Option.none(), trace: Option.none()}, 'select'),
-			AppSection: ($, message) =>
-				navigate($, {...sectionSearch(message.section, $.model.route.search.range), app: Option.some(message.app)}),
 			Back: $ => back($, {dismissed: false}),
 			BesideShown: ($, message) => $.evolve({besideShown: message.visible}),
 			Diagnostic: ($, message) =>
@@ -306,10 +300,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			Overview: ($, message) => {
 				// An answer over another span than the one chosen never stands under its name.
 				if (message.range !== rangeOf($.model.route.search)) return $.model
-				return $.evolve({
-					overview: message.result,
-					overviewAnswered: $.model.overviewAnswered || !AsyncResult.isInitial(message.result)
-				})
+				return $.evolve({overview: message.result})
 			},
 			PickApp: ($, message) =>
 				navigate($, {...sectionSearch(sectionOf($.model.route.search), $.model.route.search.range), app: message.app}),

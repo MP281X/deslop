@@ -4,11 +4,10 @@ import {inZone} from '@deslop/components/format'
 import {text} from '@deslop/components/native/grouped'
 import {MirrorChart} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {disclosure, fact, linkRow, list, opensMark, row, section, shownRow} from '@deslop/components/native/pane'
-import {listMessage, loadingSection} from '@deslop/components/native/states'
+import {MONO_VALUE, turningChevron, fact, list, opensMark, row, section, shownRow} from '@deslop/components/native/pane'
+import {listMessage, loadingSection, placeholder} from '@deslop/components/native/states'
 import {system, packageView} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {LogoTile} from '@deslop/components/native/tile'
 import {toolbarControl} from '@deslop/components/native/toolbar-control'
 import {PaneRead, shownItem} from '@deslop/components/panes'
 import {pickMenu} from '@deslop/components/range'
@@ -20,7 +19,7 @@ import type {ScopeScreen} from '#app'
 
 import {SLOTS} from '#activity/contract.ts'
 import {appTile} from '#activity/iphone.ts'
-import {SECTIONS, STATE_INFO, durationPoints} from '#activity/shared.ts'
+import {SECTIONS, durationPoints} from '#activity/shared.ts'
 import type {AppRow, RouteRow} from '#directory/screen.ts'
 import {metricRows, failingName} from '#metrics/screen.ts'
 import type {MetricRow} from '#metrics/screen.ts'
@@ -51,32 +50,30 @@ export function logRow(
 		.prop('color', log.level === 'error' ? palette.error : warning)
 }
 
-// Give the diagnosis the full column width. Counts and durations share one line.
-export function routeRow(theme: Theme, item: RouteRow, options: {readonly id?: string} = {}) {
-	const ink = inkOf(theme.scheme, item.tone)
-	return row<never>(system, theme, {
-		figures: item.failing
-			? text(`${item.appTitle} · ${item.failedCount} · p95 ${item.figure}`, [
-					Modifier.cases.font.make({textStyle: Option.some('footnote')}),
-					Modifier.cases.monospacedDigit.make({}),
-					SECONDARY
-				])
-			: undefined,
-		id: options.id ?? item.id,
-		label: item.label,
-		name: item.name,
-		nameMiddle: true,
-		selects: item.id,
-		subtitle: item.failing
-			? Option.match(item.cause, {
-					onNone: () => STATE_INFO[item.state].label,
-					onSome: cause => Array.join([...Option.toArray(item.word), cause], ' · ')
-				})
-			: item.line,
-		subtitleColor: ink,
-		value: item.failing ? undefined : `p95 ${item.figure}`,
-		wrap: item.failing
-	})
+// A latency belongs to the name's first baseline, regardless of the lines below it.
+function heading(theme: Theme, name: string, value: string) {
+	const title = text(name, [
+		Modifier.cases.lineLimit.make({limit: 1}),
+		Modifier.cases.truncationMode.make({mode: 'middle'})
+	])
+	const latency = text(value, [MONO_VALUE, SECONDARY, Modifier.cases.fixedSize.make({horizontal: true})])
+	if (theme.large) {
+		return system.Column<never>().prop('alignment', 'leading').prop('spacing', 2).children(title, latency)
+	}
+	return system
+		.Stack<never>()
+		.prop('alignment', 'firstTextBaseline')
+		.prop('spacing', 8)
+		.children(title, system.Spacer<never>(), latency)
+}
+
+function summary(line: string, theme: Theme, tone: Tone) {
+	const ink = inkOf(theme.scheme, tone)
+	return text(String.replace(line, /[\r\n]+/gu, ' '), [
+		Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+		Modifier.cases.lineLimit.make({limit: 2}),
+		Predicate.isUndefined(ink) ? SECONDARY : Modifier.cases.foregroundStyle.make({style: ink})
+	])
 }
 
 // A route in a list, wherever it shows: while the open Duo only shows its run beside the list, a tap on it is the choice, so it holds across a fold.
@@ -87,27 +84,121 @@ function listedRoute(
 	shown: Option.Option<string>,
 	id: string = item.id
 ) {
-	return shownRow<never>(system, routeRow(theme, item, {id}), {
-		id,
-		press: (el, event) => screen.openRoute(el, event, item),
-		shown: Option.isNone(screen.selection.id) && Option.contains(shown, item.id)
-	})
+	return shownRow<never>(
+		system,
+		system
+			.Column<never>()
+			.key(id)
+			.prop('alignment', 'leading')
+			.prop('spacing', 2)
+			.prop('modifiers', [
+				Modifier.cases.rowAnchor.make({key: id, selects: Option.some(item.id)}),
+				Modifier.cases.tag.make({tag: item.id}),
+				Modifier.cases.contentShape.make({shape: 'rectangle'}),
+				Modifier.cases.accessibilityElement.make({children: 'combine'}),
+				Modifier.cases.accessibilityLabel.make({label: item.label})
+			])
+			.children(
+				heading(theme, item.name, item.figure),
+				summary(item.failing ? Option.getOrElse(item.cause, () => item.line) : item.line, theme, item.tone),
+				item.failing &&
+					Option.isSome(item.cause) &&
+					text(Array.join([...Option.toArray(item.word), item.appTitle, item.failedCount], ' · '), [
+						Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+						SECONDARY
+					])
+			),
+		{
+			id,
+			press: (el, event) => screen.openRoute(el, event, item),
+			shown: Option.isNone(screen.selection.id) && Option.contains(shown, item.id)
+		}
+	)
 }
 
 // An app's row: its minutes under its name, its p95, and a disclosure; a tap opens its routes under it and a second closes them. A quiet app opens to say it ran nothing.
 function appRows(screen: ScopeScreen, theme: Theme, app: AppRow, shown: Option.Option<string>) {
 	const expanded = Option.contains(screen.openApp, app.app)
 	const palette = iphonePalettes[theme.scheme]
-	const ink = inkOf(theme.scheme, app.tone)
 	return [
-		row<never>(system, theme, {
-			action: disclosure<never>(
-				system,
-				{expanded, label: `${expanded ? 'Hide' : 'Show'} the routes of ${app.name}`},
-				el => screen.toggleApp(el, 'buttonPress', app.app)
-			),
-			figures: Array.isReadonlyArrayEmpty(app.bars)
-				? undefined
+		screen.toggleApp(
+			system
+				.Button<never>()
+				.key(app.id)
+				.prop('modifiers', [
+					Modifier.cases.buttonStyle.make({style: 'plain'}),
+					Modifier.cases.rowAnchor.make({key: app.id}),
+					Modifier.cases.accessibilityLabel.make({label: `${app.label}, ${expanded ? 'Hide' : 'Show'} routes`})
+				])
+				.children(
+					system
+						.Stack<never>()
+						.prop('spacing', 8)
+						.prop('modifiers', [Modifier.cases.contentShape.make({shape: 'rectangle'})])
+						.children(
+							system
+								.Column<never>()
+								.prop('alignment', 'leading')
+								.prop('spacing', 2)
+								.children(
+									heading(theme, app.name, app.figure),
+									summary(expanded ? app.expandedLine : app.line, theme, app.tone),
+									Array.isReadonlyArrayEmpty(app.bars)
+										? undefined
+										: MirrorChart<never>({
+												down: [],
+												history: true,
+												readouts: [],
+												slots: SLOTS,
+												span: screen.range,
+												ticks: [],
+												up: durationPoints(app, palette)
+											}).prop('modifiers', [
+												Modifier.cases.frame.make({height: Option.some(24)}),
+												Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
+												Modifier.cases.accessibilityHidden.make({hidden: true})
+											])
+								),
+							turningChevron<never>(system, {expanded})
+						)
+				),
+			'buttonPress',
+			app.app
+		),
+		...(expanded
+			? Array.match(app.routes, {
+					onEmpty: () => [
+						fact<never>(system, theme, {
+							color: palette.ink2,
+							id: `${app.id}:none`,
+							name: app.pinned ?? TRACE_WORDS.noRuns(screen.range)
+						})
+					],
+					onNonEmpty: routes =>
+						Array.map(routes, route => listedRoute(screen, theme, route, shown, `${app.id}:${route.id}`))
+				})
+			: [])
+	]
+}
+
+function waiting(key: string, title: string, count: number) {
+	return section<never>(
+		system,
+		key,
+		title,
+		Array.makeBy(count, index => placeholder<never>(system, `${key}:${index}`))
+	)
+}
+
+// The same pinned routes on both sides of a fold.
+function overviewRows(screen: ScopeScreen, theme: Theme, shown: Option.Option<string>) {
+	const loading = PaneRead.is('Loading')(screen.overviewRead)
+	const heat = Option.getOrElse(screen.heat, () => ({bars: [], label: 'Peak'}))
+
+	return [
+		section<never>(system, 'heat', heat.label, [
+			Option.isNone(screen.heat)
+				? placeholder<never>(system, 'strip', [Modifier.cases.frame.make({height: Option.some(36)})])
 				: MirrorChart<never>({
 						down: [],
 						history: true,
@@ -115,96 +206,38 @@ function appRows(screen: ScopeScreen, theme: Theme, app: AppRow, shown: Option.O
 						slots: SLOTS,
 						span: screen.range,
 						ticks: [],
-						up: durationPoints(app, palette)
-					}).prop('modifiers', [
-						Modifier.cases.frame.make({height: Option.some(24)}),
-						Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
-						Modifier.cases.accessibilityHidden.make({hidden: true})
-					]),
-			id: app.id,
-			label: app.label,
-
-			name: app.name,
-			subtitle: Option.getOrElse(app.word, () => app.facts),
-			subtitleColor: Option.isSome(app.word) ? ink : undefined,
-			subtitleDetail: Option.isSome(app.word) ? ` · ${app.facts}` : undefined,
-			value: app.figure
-		}),
-		...(expanded
-			? [
-					...Array.match(app.routes, {
-						onEmpty: () => [
-							fact<never>(system, theme, {
-								color: palette.ink2,
-								id: `${app.id}:none`,
-								name: TRACE_WORDS.noRuns(screen.range)
-							})
-						],
-						onNonEmpty: routes =>
-							Array.map(routes, route => listedRoute(screen, theme, route, shown, `${app.id}:${route.id}`))
-					}),
-					// Then the app's own logs and metrics, the sections narrowed to it.
-					...Array.map(['logs', 'metrics'] as const, id => {
-						const target = sectionOf(SECTIONS, id)
-						return linkRow<never>(
-							system,
-							theme,
-							{
-								id: `${app.id}:${id}`,
-								label: `${target.label} of ${app.name}`,
-								mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: target.symbol}),
-								name: target.label,
-								opens: 'inside'
-							},
-							el => screen.appSection(el, 'buttonPress', {app: app.app, section: id})
-						)
+						up: durationPoints(heat, {
+							progress: iphonePalettes[theme.scheme].ink2,
+							warning: iphonePalettes[theme.scheme].error
+						})
 					})
-				]
-			: [])
-	]
-}
-
-// The same pinned routes on both sides of a fold.
-function overviewRows(screen: ScopeScreen, theme: Theme, shown: Option.Option<string>) {
-	const heat = Option.getOrElse(screen.heat, () => ({bars: [], label: 'Peak p95'}))
-	if (PaneRead.is('Loading')(screen.overviewRead)) return [loadingSection<never>(system, 'overview', 8)]
-	return [
-		section<never>(system, 'heat', heat.label, [
-			MirrorChart<never>({
-				down: [],
-				history: true,
-				readouts: [],
-				slots: SLOTS,
-				span: screen.range,
-				ticks: [],
-				up: durationPoints(heat, {
-					progress: iphonePalettes[theme.scheme].ink2,
-					warning: iphonePalettes[theme.scheme].error
-				})
-			})
-				.key('strip')
-				.prop('modifiers', [
-					Modifier.cases.frame.make({height: Option.some(36)}),
-					Modifier.cases.accessibilityLabel.make({label: heat.label})
-				])
+						.key('strip')
+						.prop('modifiers', [
+							Modifier.cases.frame.make({height: Option.some(36)}),
+							Modifier.cases.accessibilityLabel.make({label: heat.label})
+						])
 		]),
-		Array.isReadonlyArrayNonEmpty(screen.look) &&
-			section<never>(
-				system,
-				'attention',
-				'Routes',
-				Array.map(screen.look, item => listedRoute(screen, theme, item, shown)),
-				{count: screen.look.length}
-			),
-		Array.isReadonlyArrayNonEmpty(screen.slowest) &&
-			section<never>(
-				system,
-				'slowest',
-				'Slowest routes',
-				Array.map(screen.slowest, item => listedRoute(screen, theme, item, shown, `slowest:${item.id}`))
-			),
-		PaneRead.is('Loading')(screen.historyRead) && Array.isReadonlyArrayEmpty(screen.apps)
-			? loadingSection<never>(system, 'apps', 4)
+		loading
+			? waiting('attention', 'Routes', 1)
+			: Array.isReadonlyArrayNonEmpty(screen.look) &&
+				section<never>(
+					system,
+					'attention',
+					'Routes',
+					Array.map(screen.look, item => listedRoute(screen, theme, item, shown)),
+					{count: screen.look.length}
+				),
+		loading
+			? waiting('slowest', 'Slowest routes', 3)
+			: Array.isReadonlyArrayNonEmpty(screen.slowest) &&
+				section<never>(
+					system,
+					'slowest',
+					'Slowest routes',
+					Array.map(screen.slowest, item => listedRoute(screen, theme, item, shown, `slowest:${item.id}`))
+				),
+		loading || (PaneRead.is('Loading')(screen.historyRead) && Array.isReadonlyArrayEmpty(screen.apps))
+			? waiting('apps', 'Apps', 4)
 			: Array.isReadonlyArrayNonEmpty(screen.apps) &&
 				section<never>(
 					system,

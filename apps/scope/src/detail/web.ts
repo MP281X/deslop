@@ -7,7 +7,7 @@ import {READY} from '@deslop/components/panes'
 import {sectionOf as sectionNamed} from '@deslop/components/sections'
 import {colors} from '@deslop/components/tokens'
 import {ChartBlock} from '@deslop/components/web/chart'
-import {Button, IconButton} from '@deslop/components/web/controls'
+import {IconButton} from '@deslop/components/web/controls'
 import {Block} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
@@ -26,16 +26,19 @@ import {traceContent} from '#traces/web.ts'
 // A run: its root's name, then how it ended, its app, its duration and where it spent its time; its spans on one clock with a page turn where it has several, then its logs.
 function runPage(h: WebHost, screen: ScopeScreen) {
 	const found = screen.detail
-	if (found.state !== 'ready') return {content: Function.constUndefined, read: screen.detailRead, title: 'Run'}
+	if (found.state !== 'ready') {
+		return {
+			bones: {rows: 6},
+			code: true,
+			content: Function.constUndefined,
+			read: screen.detailRead,
+			title: screen.pendingTitle
+		}
+	}
 	const page = Number.increment(found.page)
 	return {
 		code: true,
-		content: () => [
-			...traceContent(h, found, {page: screen.disclosures.page, screen}),
-			// Beside the list there is no Back: a route's run ends by leading to the route's other runs.
-			(Option.isSome(screen.route.search.operation) || screen.defaultShown) &&
-				Block(h, {key: 'runs'}).children(screen.allRuns(Button(h).children('All runs'), 'click'))
-		],
+		content: () => traceContent(h, found, {page: screen.disclosures.page, screen}),
 		controls: found.pages > 1 && [
 			screen
 				.turnTrace(
@@ -128,5 +131,5 @@ export function detail(h: WebHost, screen: ScopeScreen): PaneOptions<never> {
 			title: NOT_FOUND
 		} satisfies PaneOptions<never>
 	}
-	return {content: Function.constUndefined, read: READY, title: screen.title}
+	return {bones: {rows: 6}, content: Function.constUndefined, read: READY, title: ''}
 }

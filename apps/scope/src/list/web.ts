@@ -1,7 +1,7 @@
 import {Array, Filter, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
-import {inZone, rangeLabel} from '@deslop/components/format'
+import {READING, inZone, middle, rangeLabel} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import {sectionOf} from '@deslop/components/sections'
 import {Spark} from '@deslop/components/web/chart'
@@ -10,7 +10,7 @@ import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {bones} from '@deslop/components/web/place'
-import {Mark, quantity} from '@deslop/components/web/status'
+import {quantity} from '@deslop/components/web/status'
 import {
 	Cell,
 	Ends,
@@ -38,12 +38,11 @@ import type {BrowserParts} from '#search/screen.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
 import {TRACE_WORDS} from '#traces/screen.ts'
 import type {runRow} from '#traces/screen.ts'
-import {logTable} from '#traces/web.ts'
+import {logTable, type LogTarget} from '#traces/web.ts'
 
 // The Overview's rows: a name with its line, the range's bars where the row has room, and the figure it answers with.
 const ROW = {
-	figure: {end: true, label: 'p95', width: 'minmax(64px, max-content)'},
-	history: {label: 'History', optional: true, width: 'minmax(80px, 120px)'},
+	figure: {end: true, label: 'p95', width: '72px'},
 	name: {label: 'Name', width: 'minmax(0, 1fr)'}
 } satisfies Record<string, ColumnOptions>
 
@@ -57,7 +56,7 @@ const RUN = {
 	name: {label: 'Run', width: 'minmax(0, 1fr)'}
 } satisfies Record<string, ColumnOptions>
 
-const COLUMNS = [ROW.name, ROW.history, ROW.figure]
+const COLUMNS = [ROW.name, ROW.figure]
 
 // One route face for the live overview and the MCP view.
 export function routeRow(
@@ -70,16 +69,20 @@ export function routeRow(
 		readonly target?: Target<never>
 	} = {}
 ) {
-	return TableRow(h, {key: options.key ?? row.id, wrap: true}).children(
+	// Ends keeps a short suffix. For a single long token there is no separator to cut at.
+	const ends = Ends(h, row.name)
+	const name = Predicate.isString(ends) ? middle(ends, 22) : row.name
+	return TableRow(h, {key: options.key ?? row.id, lines: 2, wrap: true}).children(
 		Cell(h, ROW.name, {code: true, depth: options.depth ?? 0, name: true}).children(
 			Predicate.isNotUndefined(options.depth) && RowFoldGap(h),
 			Predicate.isUndefined(options.target)
-				? Text(h, {text: row.name})
-				: RowTarget(h, options.target, {current: options.current, label: row.label}).children(Ends(h, row.name)),
+				? Text(h, {ends: true, full: row.name, text: name})
+				: RowTarget(h, options.target, {current: options.current, label: row.label})
+						.attr('title', row.name)
+						.children(Ends(h, name)),
 			Meta(h, row.line, Option.none(), {tone: row.failing ? row.tone : undefined})
 		),
-		Cell(h, ROW.history),
-		Cell(h, ROW.figure).children(Text(h, {text: `p95 ${row.figure}`, tone: row.tone === 'error' ? 'error' : undefined}))
+		Cell(h, ROW.figure).children(Text(h, {text: row.figure, tone: row.tone === 'error' ? 'error' : undefined}))
 	)
 }
 
@@ -114,7 +117,7 @@ function historySpark(h: WebHost, bars: AppRow['bars'], label: string, options: 
 function appRows(h: WebHost, screen: ScopeScreen, app: AppRow) {
 	const expanded = Option.contains(screen.openApp, app.app)
 	return [
-		TableRow(h, {key: app.id}).children(
+		TableRow(h, {key: app.id, lines: 1, wrap: true}).children(
 			Cell(h, ROW.name, {name: true}).children(
 				screen.toggleApp(
 					RowFold(h, {expanded, label: `${expanded ? 'Hide' : 'Show'} the routes of ${app.name}`}),
@@ -127,115 +130,99 @@ function appRows(h: WebHost, screen: ScopeScreen, app: AppRow) {
 					{href: screen.links.fold(app.app), open: link => screen.toggleApp(link, ROW_OPEN, app.app)},
 					{label: app.label}
 				).children(app.name),
-				Meta(h, app.line)
+				Meta(h, expanded ? app.expandedLine : app.line)
 			),
 			// Its slots as bars, each slot's slowest run over its usual in the warning ink.
-			Cell(h, ROW.history).children(
+			Cell(h, ROW.figure).children(
+				Text(h, {text: app.figure}),
 				Array.isReadonlyArrayNonEmpty(app.bars) &&
 					historySpark(h, app.bars, `${app.name}, slowest runs over the last ${rangeLabel(screen.range)}`)
-			),
-			Cell(h, ROW.figure).children(app.figure)
+			)
 		),
 		...(expanded
-			? [
-					...Array.match(app.routes, {
-						onEmpty: () => [
-							TableRow(h, {key: `${app.id}:none`}).children(
-								Cell(h, ROW.name, {depth: 1, name: true}).children(
-									RowFoldGap(h),
-									Meta(h, TRACE_WORDS.noRuns(screen.range))
-								),
-								Cell(h, ROW.history),
-								Cell(h, ROW.figure)
-							)
-						],
-						onNonEmpty: routes =>
-							Array.map(routes, route => pageRoute(h, screen, route, {depth: 1, key: `${app.id}:${route.id}`}))
-					}),
-					// Then the app's own logs and metrics, the sections narrowed to it.
-					...Array.map(['logs', 'metrics'] as const, section =>
-						TableRow(h, {key: `${app.id}:${section}`}).children(
+			? Array.match(app.routes, {
+					onEmpty: () => [
+						TableRow(h, {key: `${app.id}:none`}).children(
 							Cell(h, ROW.name, {depth: 1, name: true}).children(
 								RowFoldGap(h),
-								Mark(h, {symbol: sectionOf(SECTIONS, section).symbol}),
-								RowTarget(
-									h,
-									{
-										href: screen.links.app(app.app, section),
-										open: link => screen.appSection(link, ROW_OPEN, {app: app.app, section})
-									},
-									{label: `${sectionOf(SECTIONS, section).label} of ${app.name}`}
-								).children(Text(h, {text: sectionOf(SECTIONS, section).label}))
+								Meta(h, app.pinned ?? TRACE_WORDS.noRuns(screen.range))
 							),
-							Cell(h, ROW.history),
 							Cell(h, ROW.figure)
 						)
-					)
-				]
+					],
+					onNonEmpty: routes =>
+						Array.map(routes, route => pageRoute(h, screen, route, {depth: 1, key: `${app.id}:${route.id}`}))
+				})
 			: [])
 	]
 }
 
+function searchRows(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
+	const symbol = sectionOf(SECTIONS, 'overview').symbol
+	const found = foundOf(filter.value, screen.routes, screen.apps)
+	if (Array.isReadonlyArrayEmpty(found.routes) && Array.isReadonlyArrayEmpty(found.apps)) {
+		return Empty(h, {symbol, title: SEARCH_WORDS.noRoutesFor(filter.value)})
+	}
+	return Table(h, {
+		columns: COLUMNS,
+		groups: [
+			Array.isReadonlyArrayNonEmpty(found.routes) &&
+				TableGroup(h, {
+					count: found.routes.length,
+					key: 'routes',
+					rows: Array.map(found.routes, row => pageRoute(h, screen, row)),
+					title: 'Routes'
+				}),
+			Array.isReadonlyArrayNonEmpty(found.apps) &&
+				TableGroup(h, {
+					count: found.apps.length,
+					key: 'apps',
+					rows: Array.flatMap(found.apps, app => appRows(h, screen, app)),
+					title: 'Apps'
+				})
+		],
+		headless: true,
+		key: 'found',
+		label: filter.label
+	})
+}
+
 // Failed routes stay above healthy routes and the complete app directory.
 export function overviewRows(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
-	const symbol = sectionOf(SECTIONS, 'overview').symbol
-	if (String.isNonEmpty(String.trim(filter.value))) {
-		const found = foundOf(filter.value, screen.routes, screen.apps)
-		if (Array.isReadonlyArrayEmpty(found.routes) && Array.isReadonlyArrayEmpty(found.apps)) {
-			return Empty(h, {symbol, title: SEARCH_WORDS.noRoutesFor(filter.value)})
-		}
-		return Table(h, {
-			columns: COLUMNS,
-			groups: [
-				Array.isReadonlyArrayNonEmpty(found.routes) &&
-					TableGroup(h, {
-						count: found.routes.length,
-						key: 'routes',
-						rows: Array.map(found.routes, row => pageRoute(h, screen, row)),
-						title: 'Routes'
-					}),
-				Array.isReadonlyArrayNonEmpty(found.apps) &&
-					TableGroup(h, {
-						count: found.apps.length,
-						key: 'apps',
-						rows: Array.flatMap(found.apps, app => appRows(h, screen, app)),
-						title: 'Apps'
-					})
-			],
-			headless: true,
-			key: 'found',
-			label: filter.label
-		})
-	}
+	const loading = PaneRead.is('Loading')(screen.overviewRead)
+	if (!loading && String.isNonEmpty(String.trim(filter.value))) return searchRows(h, screen, filter)
+
+	const heat = Option.getOrElse(screen.heat, () => ({bars: [], label: 'Peak'}))
+	const waitingForApps =
+		loading || (PaneRead.is('Loading')(screen.historyRead) && Array.isReadonlyArrayEmpty(screen.apps))
 	return [
 		Block(h, {key: 'heat'}).children(
-			Option.match(screen.heat, {
-				onNone: () => [BlockLabel(h, {label: 'Peak p95'}), bones(h, 'history', 1)],
-				onSome: heat => [
-					BlockLabel(h, {label: heat.label}),
-					Array.isReadonlyArrayNonEmpty(heat.bars) && historySpark(h, heat.bars, heat.label, {tall: true})
-				]
-			})
+			BlockLabel(h, {label: heat.label}),
+			historySpark(h, heat.bars, Option.isNone(screen.heat) ? READING : heat.label, {tall: true})
 		),
 		Table(h, {
-			columns: COLUMNS,
+			columns: loading ? [ROW.name] : COLUMNS,
 			groups: [
-				Array.isReadonlyArrayNonEmpty(screen.look) &&
-					TableGroup(h, {
-						count: screen.look.length,
-						key: 'attention',
-						rows: Array.map(screen.look, row => pageRoute(h, screen, row)),
-						title: 'Routes'
-					}),
-				Array.isReadonlyArrayNonEmpty(screen.slowest) &&
-					TableGroup(h, {
-						key: 'slowest',
-						rows: Array.map(screen.slowest, row => pageRoute(h, screen, row, {key: `slowest:${row.id}`})),
-						title: 'Slowest routes'
-					}),
+				loading
+					? TableGroup(h, {key: 'attention', rows: [bones(h, 'attention', 1, {twoLine: true})], title: 'Routes'})
+					: Array.isReadonlyArrayNonEmpty(screen.look) &&
+						TableGroup(h, {
+							count: screen.look.length,
+							key: 'attention',
+							rows: Array.map(screen.look, row => pageRoute(h, screen, row)),
+							title: 'Routes'
+						}),
+				loading
+					? TableGroup(h, {key: 'slowest', rows: [bones(h, 'slowest', 3, {twoLine: true})], title: 'Slowest routes'})
+					: Array.isReadonlyArrayNonEmpty(screen.slowest) &&
+						TableGroup(h, {
+							key: 'slowest',
+							rows: Array.map(screen.slowest, row => pageRoute(h, screen, row, {key: `slowest:${row.id}`})),
+							title: 'Slowest routes'
+						}),
 				// The apps land with their history, which can come after the routes: until then their rows hold their place.
-				PaneRead.is('Loading')(screen.historyRead) && Array.isReadonlyArrayEmpty(screen.apps)
-					? TableGroup(h, {key: 'apps', rows: [bones(h, 'apps', 4)], title: 'Apps'})
+				waitingForApps
+					? TableGroup(h, {key: 'apps', rows: [bones(h, 'apps', 4, {twoLine: true})], title: 'Apps'})
 					: Array.isReadonlyArrayNonEmpty(screen.apps) &&
 						TableGroup(h, {
 							count: screen.apps.length,
@@ -245,7 +232,7 @@ export function overviewRows(h: WebHost, screen: ScopeScreen, filter: BrowserPar
 						})
 			],
 			headless: true,
-			key: 'overview',
+			key: loading ? 'waiting' : 'overview',
 			label: 'Routes and apps'
 		})
 	]
@@ -271,8 +258,8 @@ export function logRows(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 				trace =>
 					({
 						href: screen.links.log(trace, log.span),
-						open: link => screen.logTarget(link, ROW_OPEN, trace, log.span)
-					}) satisfies Target<never>
+						open: (link, event) => screen.logTarget(link, event, trace, log.span)
+					}) satisfies LogTarget
 			),
 			text: `${filter.prefix(log)}${log.message}`,
 			time: inZone(log.time, 'second')
@@ -387,7 +374,7 @@ export function runsTable(
 	function runOf(item: ReturnType<typeof runRow>) {
 		const failed = item.state.tone === 'error'
 		const title = Text(h, {text: item.title})
-		return TableRow(h, {key: item.id, wrap: true}).children(
+		return TableRow(h, {key: item.id, lines: 2, wrap: true}).children(
 			Cell(h, RUN.name, {code: true, name: true}).children(
 				Predicate.isUndefined(screen)
 					? title
