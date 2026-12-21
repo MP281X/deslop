@@ -420,7 +420,11 @@ export const update = {
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
 	Searched: ($, message) => $.evolve({query: message.query}),
 	Select: ($, message) => {
-		const selected = $.evolve({document: message.document})
+		// A ticket chosen whole is the one its day's card shows once closed.
+		const selected = $.evolve({
+			dayDocument: Option.orElse(message.document, () => $.model.dayDocument),
+			document: message.document
+		})
 		const step = Option.contains(targetOf($.model.route), message.id)
 			? selected
 			: selected.run(navigateTo($.model.route, dayRoute(message.id)))

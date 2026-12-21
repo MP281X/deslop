@@ -109,7 +109,10 @@ export function leadOf(leg: Leg) {
 	const late = Option.filter(leg.late, minutes => minutes >= 1)
 	if (leg.state.state === 'error') return Option.some({state: leg.state.state, text: leg.state.text})
 	if (Option.isSome(late)) return Option.map(leg.lateText, text => ({state: WARNING, text}))
-	if (Option.exists(leg.onward, Struct.get('tight'))) return Option.some({state: WARNING, text: TIGHT_CHANGE})
+	// Where the tight change is, so it never reads as the change onto this train.
+	if (Option.exists(leg.onward, Struct.get('tight'))) {
+		return Option.some({state: WARNING, text: `${TIGHT_CHANGE} at ${leg.toShort}`})
+	}
 	if (String.isNonEmpty(leg.state.text)) return Option.some({state: leg.state.state, text: leg.state.text})
 	return Option.map(leg.lateText, text => ({state: leg.state.state, text}))
 }
