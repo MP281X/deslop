@@ -1,53 +1,135 @@
-import ImageIO
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-// Tapping Trips queues each ticket in the App Group for a background upload, and the card confirms it with Undo before
-// it closes; Trips shows the booking being read and lands it in its day. A share that cannot be queued stays, to say
-// why.
-final class ShareViewController: ShareHostController {
-  override var words: ShareWords { ShareWords(saving: "Adding to Trips", saved: "Added to Trips") }
+// Tapping Trips shows the shared ticket itself while Trips reads it, then the trip it became in its place. The upload is
+// a background one, so closing the sheet early loses nothing: Trips finishes the reading, and says so if it fails.
+final class ShareViewController: ShareCardController {
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    let inputs = (extensionContext?.inputItems ?? []).compactMap { $0 as? NSExtensionItem }
+    let share = SharedBooking(
+      providers: inputs.flatMap { $0.attachments ?? [] }, content: inputs.compactMap { $0.attributedContentText?.string })
+    show(ShareSheet(share: share) { [weak self] in self?.finish(kept: $0) })
+  }
+}
 
-  override func preview(_ context: NSExtensionContext) -> SharePreview {
-    let providers = Self.inputs(context).items
-    let kind =
-      if providers.contains(where: { $0.hasItemConformingToTypeIdentifier("com.apple.pkpass") }) { "Wallet pass" }
-      else if providers.contains(where: { $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) }) { "PDF" }
-      else if providers.contains(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }) { "Photo" }
-      else { "Booking text" }
-    let name = providers.lazy.compactMap(\.suggestedName).first
-    return SharePreview(title: name ?? kind, source: name == nil ? "" : kind, thumbnail: nil, symbol: "ticket")
+// One share from the sheet's opening to its trip.
+@MainActor @Observable
+final class SharedBooking {
+  private(set) var phase = SharePhase.reading(slow: false)
+  // The trip it became; none until then, or when Trips has it but cannot draw it.
+  private(set) var trip: TripCard?
+  // The ticket as it was sent, until its trip takes its place.
+  private(set) var picture: UIImage?
+  // A Wallet pass says enough of itself to stand as its trip at once.
+  private(set) var pass: PassPreview?
+  // The codes found on the ticket, which never leave the iPhone; a tile names its own by its place.
+  private(set) var codes: [TicketCodes.Found] = []
+
+  private let providers: [NSItemProvider]
+  private let content: [String]
+  private var tickets: QueuedTickets?
+  private var undone = false
+
+  init(providers: [NSItemProvider], content: [String]) {
+    self.providers = providers
+    self.content = content
   }
 
-  // A Wallet pass is read here for its route, time, coach and seat; a PDF or photo shows its first page.
-  override func detail(_ context: NSExtensionContext) async -> SharePreview? {
-    var read = preview(context)
-    let providers = Self.inputs(context).items
-    if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier("com.apple.pkpass") }),
-      let pass: PassPreview = await within(3, { done in
+  func image(_ code: String) -> UIImage? {
+    Int(code).flatMap { codes.indices.contains($0) ? UIImage(data: codes[$0].png) : nil }
+  }
+
+  private var reading: Bool {
+    if case .reading = phase { true } else { false }
+  }
+
+  func show() async {
+    if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier("com.apple.pkpass") }) {
+      let read: PassPreview? = await within(3) { done in
         _ = provider.loadFileRepresentation(forTypeIdentifier: "com.apple.pkpass") { url, _ in
           done(url.flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }.flatMap(PassPreview.init))
         }
-      })
-    {
-      read.title = pass.title
-      read.source = pass.detail
-      return read
+      }
+      if let read {
+        codes = read.codes
+        pass = read
+        return
+      }
     }
-    read.thumbnail = await SharePreview.thumbnail(from: providers)
-    return read
+    picture = await SharedPicture.first(of: providers)
   }
 
-  override func queue(_ context: NSExtensionContext) async throws -> ShareUndo {
-    let inputs = Self.inputs(context)
-    let queued = try await SharedTicket.queue(inputs.items, content: inputs.content)
-    return { try await queued.undo() }
+  func read() async {
+    do {
+      let queued = try await SharedTicket.queue(providers, content: content)
+      tickets = queued
+      if undone { return await takeBack() }
+      await land(queued)
+    } catch is CancellationError {
+      return
+    } catch {
+      phase = .failed(error.localizedDescription, again: false)
+    }
   }
 
-  private static func inputs(_ context: NSExtensionContext) -> (items: [NSItemProvider], content: [String]) {
-    let inputs = context.inputItems.compactMap { $0 as? NSExtensionItem }
-    return (inputs.flatMap { $0.attachments ?? [] }, inputs.compactMap { $0.attributedContentText?.string })
+  func again() async {
+    guard let tickets else { return }
+    phase = .reading(slow: false)
+    await land(tickets.resend())
+  }
+
+  private func land(_ queued: QueuedTickets) async {
+    tickets = queued
+    let waiting = Task {
+      try await Task.sleep(for: .seconds(6))
+      if reading { phase = .reading(slow: true) }
+    }
+    defer { waiting.cancel() }
+    if pass == nil { codes = await queued.codes() }
+    let answers = await queued.answers()
+    guard reading, !undone else { return }
+    let refused = answers.filter { !$0.accepted }
+    if let first = refused.first {
+      let cause = first.message.isEmpty ? "Trips could not be reached." : first.message
+      phase = .failed(
+        answers.count == 1 ? cause : "\(refused.count) of \(answers.count) tickets: \(cause)",
+        // Only an answer that never came, or an outage, is worth asking again; the same ticket is refused the same way.
+        again: refused.allSatisfy { $0.status == 0 || $0.status >= 500 })
+      return
+    }
+    let card = await queued.card(codes.map(\.text))
+    guard reading, !undone else { return }
+    trip = card
+    phase = .added(card?.lead.value ?? "Added to Trips", tone: card?.lead.tone)
+  }
+
+  func takeBack() async {
+    undone = true
+    phase = .undoing
+    // Still being copied out of the app that shared it: `read` takes it back once it is.
+    guard let tickets else { return }
+    do {
+      phase = .undone(kept: try await tickets.undo())
+    } catch {
+      phase = .failed(error.localizedDescription, again: false)
+    }
+  }
+
+  // Whether a ticket is with Trips or on its way, so the app that shared hears of a success.
+  var kept: Bool {
+    switch phase {
+    case .reading: tickets != nil
+    case .added: true
+    case .failed(_, let again): again
+    case .undoing, .undone: false
+    }
+  }
+
+  // Closing on a refusal already read here lets the ticket go, so Trips never tells it twice.
+  func close() {
+    if case .failed(_, again: false) = phase { tickets?.drop() }
   }
 }
 
@@ -63,6 +145,77 @@ private struct QueuedTickets: @unchecked Sendable {
     configuration.httpShouldSetCookies = false
     return URLSession(configuration: configuration, delegate: ShareRedirectGuard(), delegateQueue: nil)
   }()
+
+  func codes() async -> [TicketCodes.Found] {
+    let bodies = sent.map(\.body)
+    return await Task.detached(priority: .userInitiated) {
+      bodies.flatMap { body -> [TicketCodes.Found] in
+        guard let data = try? Data(contentsOf: body, options: .mappedIfSafe) else { return [] }
+        struct Captioned: Decodable { let image: Data }
+        switch body.pathExtension {
+        case "pdf": return TicketCodes.read(data, pdf: true)
+        case "jpg": return TicketCodes.read(data, pdf: false)
+        case "captioned":
+          return (try? JSONDecoder().decode(Captioned.self, from: data)).map { TicketCodes.read($0.image, pdf: false) } ?? []
+        default: return []
+        }
+      }
+    }.value
+  }
+
+  // Each upload's answer, as the background session's recorder writes it beside the body.
+  func answers() async -> [ShareAnswer] {
+    var answers: [ShareAnswer] = []
+    for (body, _) in sent {
+      while !Task.isCancelled {
+        if let data = try? Data(contentsOf: ShareAnswer.file(for: body)),
+          let answer = try? JSONDecoder().decode(ShareAnswer.self, from: data)
+        {
+          answers.append(answer)
+          break
+        }
+        // Undone, or taken over by Trips opened beside the sheet.
+        guard FileManager.default.fileExists(atPath: body.path) else { return answers }
+        try? await Task.sleep(for: .milliseconds(200))
+      }
+    }
+    return answers
+  }
+
+  // The first ticket's trip with the legs of every ticket sent along; one Trips cannot draw is only left out.
+  func card(_ texts: [String]) async -> TripCard? {
+    var card: TripCard?
+    for (body, _) in sent {
+      guard let request = try? queue.cardRequest(for: body, texts: texts),
+        let (data, response) = try? await Self.foreground.data(for: request),
+        (response as? HTTPURLResponse)?.statusCode == 200, let read = try? JSONDecoder().decode(TripCard.self, from: data)
+      else { continue }
+      let known = Set(card?.legs.map(\.id) ?? [])
+      if card == nil { card = read } else { card?.legs += read.legs.filter { !known.contains($0.id) } }
+    }
+    return card
+  }
+
+  func resend() -> QueuedTickets {
+    QueuedTickets(
+      queue: queue,
+      sent: sent.compactMap { body, task in
+        if let data = try? Data(contentsOf: ShareAnswer.file(for: body)),
+          let answer = try? JSONDecoder().decode(ShareAnswer.self, from: data), answer.accepted
+        {
+          return (body, task)
+        }
+        try? FileManager.default.removeItem(at: ShareAnswer.file(for: body))
+        return SharedTicket.send(body, queue: queue).map { (body, $0) }
+      })
+  }
+
+  func drop() {
+    for (body, _) in sent {
+      try? FileManager.default.removeItem(at: body)
+      try? FileManager.default.removeItem(at: ShareAnswer.file(for: body))
+    }
+  }
 
   func undo() async throws -> String? {
     struct Undone: Decodable {
@@ -148,7 +301,7 @@ private enum SharedTicket {
   }
 
   // The task carries the body's name, so whichever process hears the answer records it beside the body.
-  private static func send(_ body: URL, queue: ShareQueue) -> URLSessionUploadTask? {
+  static func send(_ body: URL, queue: ShareQueue) -> URLSessionUploadTask? {
     guard let request = queue.request(for: body) else { return nil }
     let id = body.deletingPathExtension().lastPathComponent
     let session = URLSession(

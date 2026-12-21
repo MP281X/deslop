@@ -1,4 +1,4 @@
-import {Array, Effect, Filter, Layer, Option, Queue, Schema, Stream, String} from 'effect'
+import {Array, Effect, Filter, Layer, Option, Queue, Schema, Stream, String, pipe} from 'effect'
 
 import {Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
@@ -17,16 +17,17 @@ import type {RunningActivities} from '#activities/contract.ts'
 import {Handset} from '#board/screen.ts'
 import {nativeCall, decodeReply} from '#capture/screen.ts'
 import type {ActivityModule} from '#capture/screen.ts'
-import type {BookingDocument, DocumentId} from '#flights/contract.ts'
+import type {BookingDocument, DocumentId, TicketPage} from '#flights/contract.ts'
 import {NativeShares, settledShares} from '#flights/screen.ts'
 import type {ShareId} from '#flights/screen.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import {PushPhone} from '#push/screen.ts'
 import {scheme, sessionKey, sessionService} from '#push/shared.ts'
+import {TicketCode} from '#tickets/codes.ts'
 import {makeTickets} from '#tickets/screen.ts'
 import {nativeWorkspace} from '#workspace/iphone.ts'
 
-const scanner = requireNativeModule<{code: (uri: string) => PromiseLike<string>}>('TripsTicket')
+const scanner = requireNativeModule<{codes: (uri: string) => PromiseLike<unknown>}>('TripsTicket')
 const trips = requireNativeModule<ActivityModule>('TripsActivity')
 
 // The tickets of the flights ahead, kept whole in the app's own files.
@@ -123,7 +124,7 @@ const layerActions = Layer.succeed(Handset, {
 	previewDocument: Effect.fnUntraced(function* <E>(
 		id: DocumentId,
 		read: Effect.Effect<BookingDocument, E>,
-		_rendered: Effect.Effect<readonly Uint8Array[], E>
+		_rendered: Effect.Effect<readonly TicketPage[], E>
 	) {
 		const uri = yield* tickets.open(id, read)
 		return {pages: [], uri}
@@ -148,10 +149,13 @@ const layerActions = Layer.succeed(Handset, {
 			Effect.map(settledShares)
 		)
 	}),
-	ticketCode: Effect.fnUntraced(function* (ticket: {uri: string}) {
-		return yield* nativeCall(() => scanner.code(ticket.uri), 'Couldn’t read ticket code.').pipe(
+	ticketCodes: Effect.fnUntraced(function* (ticket: {uri: string}) {
+		return yield* pipe(
+			nativeCall(() => scanner.codes(ticket.uri), 'Couldn’t read the ticket’s codes.'),
+			Effect.flatMap(decodeReply(Schema.Array(TicketCode), 'Couldn’t read the ticket’s codes.')),
+			Effect.tapError(() => Effect.logWarning('Ticket codes unavailable')),
 			Effect.option,
-			Effect.map(Option.filter(String.isNonEmpty))
+			Effect.map(Option.getOrElse(Array.empty<TicketCode>))
 		)
 	})
 })

@@ -1,4 +1,17 @@
-import {ByteSize, Effect, Match, Metric, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
+import {
+	ByteSize,
+	DateTime,
+	Effect,
+	Match,
+	Metric,
+	Option,
+	Predicate,
+	Record,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 import type {SchemaIssue} from 'effect'
 
 import {HttpIncomingMessage, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -22,6 +35,7 @@ import {BookingSource, retryable} from './import.ts'
 import {passBooking} from './pkpass.ts'
 import {Flights} from './server.ts'
 
+import {SharedCodes, TripCard, sharedCard} from '#home/card.ts'
 import {boardingPages} from '#tickets/render.ts'
 
 // Booking imports by channel and how they ended.
@@ -125,6 +139,30 @@ export const flightsHttp = layerHttp(
 					)
 				),
 				Effect.withSpan('Trips.share')
+			)
+		),
+		// The trip a share became, for the sheet to show in the ticket's place. The codes stay on the iPhone; the text beside them tells whose each one is.
+		route.member(
+			'POST',
+			'/share/:id/card',
+			Effect.gen(function* () {
+				const request = yield* HttpServerRequest.HttpServerRequest
+				const receipt = yield* flights.shared((yield* CurrentUser).id, (yield* shareIdParam).id)
+				const texts = yield* Schema.decodeUnknownEffect(SharedCodes)(yield* request.json)
+				const board = yield* flights.list
+				const now = yield* DateTime.now
+				const card = Option.flatMap(receipt, found => sharedCard(found, board, texts, now))
+				if (Option.isNone(card)) return HttpServerResponse.empty({status: 404})
+				return yield* HttpServerResponse.schemaJson(TripCard)(card.value)
+			}).pipe(
+				Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(IMAGE_BYTES)),
+				Effect.catchTags({
+					FlightsError: error => Effect.succeed(HttpServerResponse.text(error.message, {status: 503})),
+					HttpServerError: () => Effect.succeed(HttpServerResponse.empty({status: 400})),
+					ImportError: error => Effect.succeed(HttpServerResponse.text(error.message, {status: 503})),
+					SchemaError: () => Effect.succeed(HttpServerResponse.empty({status: 400}))
+				}),
+				Effect.withSpan('Trips.shareCard')
 			)
 		),
 		// The share sheet's Undo: what the share added goes, and a reading still underway never lands.

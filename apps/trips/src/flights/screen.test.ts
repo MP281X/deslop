@@ -34,7 +34,7 @@ it('keeps the live board through an outage and calls it stale, never a saved one
 			previousSuccess: Option.some(AsyncResult.success(board, {timestamp: DateTime.toEpochMillis(LAST_UPDATE)}))
 		})
 	})
-	const overdue = 'Live updates overdue. FR123 last checked 23 Nov at 08:15.'
+	const overdue = 'No updates since 08:15'
 	assert.strictEqual(notCurrent(outage, Option.some(overdue)), `Reconnecting… ${overdue}`)
 	assert.strictEqual(notCurrent(connected, Option.some(overdue)), overdue)
 	assert.deepStrictEqual([outage.local, outage.stale, Option.isSome(outage.snapshot)], [false, true, true])

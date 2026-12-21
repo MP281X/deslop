@@ -75,11 +75,8 @@ const ACTIVITY = {
 		delay: Duration.zero,
 		done: {glyph: 'airplane.arrival', verb: 'Landed'},
 		freshUntil: Option.none(),
-		gate: Option.none(),
 		legs: [],
-		line: {end: DEPARTS, parts: [], start: DEPARTS, ticks: []},
-		phase: 'gate',
-		steps: []
+		phase: 'gate'
 	}),
 	startedAt: DEPARTS
 }
@@ -480,7 +477,7 @@ function liveFor(flight: typeof RYANAIR, live: Partial<typeof FlightTracking.Enc
 	})
 }
 
-// FR1234 on its own times, as a flight or a train, estimated that many minutes late and read that long before the booked departure.
+// FR 1234 on its own times, as a flight or a train, estimated that many minutes late and read that long before the booked departure.
 function delayAfter(minutes: number, leg: {readonly before: Duration.Duration; readonly mode: Flight['mode']}) {
 	return Option.map(
 		alertAt(
@@ -515,15 +512,15 @@ it('tells the delay of any leg in five-minute steps of whole minutes, from three
 			Option.some(['5', 'FR 1234 is 5\u00a0min late', 'Now departs 10:35']),
 			Option.some(['5', 'FR 1234 is 9\u00a0min late', 'Now departs 10:39']),
 			Option.some(['10', 'FR 1234 is 10\u00a0min late', 'Now departs 10:40']),
-			Option.some(['20', 'FR1234 is 23\u00a0min late', 'Now departs 10:53']),
-			Option.some(['20', 'FR1234 is 23\u00a0min late', 'Now departs 10:53']),
+			Option.some(['20', 'FR 1234 is 23\u00a0min late', 'Now departs 10:53']),
+			Option.some(['20', 'FR 1234 is 23\u00a0min late', 'Now departs 10:53']),
 			Option.none()
 		]
 	)
 })
 
 it('warns of a change between flights only under half an hour', () => {
-	// FR206 leaves Stansted at 13:00, 85 minutes after FR1234 is booked to land.
+	// FR 206 leaves Stansted at 13:00, 85 minutes after FR 1234 is booked to land.
 	const onward = Flight.make({
 		...RYANAIR,
 		arrives: DateTime.makeUnsafe('2026-11-24T14:20:00Z'),
@@ -548,13 +545,13 @@ it('warns of a change between flights only under half an hour', () => {
 		[
 			Option.none(),
 			Option.none(),
-			Option.some(['15', '25\u00a0min to change for FR206', 'FR1234 lands 12:35 · FR206 departs 13:00'])
+			Option.some(['15', '25\u00a0min to change for FR 206', 'FR 1234 lands 12:35 · FR 206 departs 13:00'])
 		]
 	)
 })
 
 it('says what a change between flights was booked as once it shrinks under half an hour', () => {
-	// FR206 leaves Stansted at 12:20, 45 minutes after FR1234 is booked to land at 11:35.
+	// FR 206 leaves Stansted at 12:20, 45 minutes after FR 1234 is booked to land at 11:35.
 	const onward = Flight.make({
 		...RYANAIR,
 		arrives: DateTime.makeUnsafe('2026-11-24T13:40:00Z'),
@@ -579,14 +576,14 @@ it('says what a change between flights was booked as once it shrinks under half 
 			[{label: '45\u00a0min to change', tight: false, was: Option.none()}, Option.none()],
 			[
 				{label: '25\u00a0min to change', tight: true, was: Option.some('was 45\u00a0min')},
-				Option.some('25\u00a0min to change for FR206')
+				Option.some('25\u00a0min to change for FR 206')
 			]
 		]
 	)
 })
 
 it('warns of a tight connection, but not from a diverted or cancelled flight', () => {
-	// FR1234 lands at Stansted at 11:35; FR206 leaves Stansted at 13:00.
+	// FR 1234 lands at Stansted at 11:35; FR 206 leaves Stansted at 13:00.
 	const onward = Flight.make({
 		...RYANAIR,
 		arrives: DateTime.makeUnsafe('2026-11-24T14:20:00Z'),
@@ -662,8 +659,8 @@ it('calls boarding ten minutes before the pass says, moved by the delay, and aga
 			Option.map(moved, alert => [perDevice(alert), announced([sentAlert('boarding', '0')], alert)])
 		],
 		[
-			Option.some(['FR1234 boards at 10:00', '0']),
-			Option.some(['FR1234 boards at 10:50', '45']),
+			Option.some(['FR 1234 boards at 10:00', '0']),
+			Option.some(['FR 1234 boards at 10:50', '45']),
 			Option.some([true, false])
 		]
 	)
@@ -691,8 +688,8 @@ it('keeps boarding tied to the last reported timing and departure state, but dro
 				])
 		),
 		[
-			Option.some(['Gate A3', 'FR1234 boards at 10:50', '45']),
-			Option.some(['Check the gate', 'FR1234 boards at 10:50', '45']),
+			Option.some(['Gate A3', 'FR 1234 boards at 10:50', '45']),
+			Option.some(['Check the gate', 'FR 1234 boards at 10:50', '45']),
 			Option.none()
 		]
 	)

@@ -27,48 +27,50 @@ extension LiveActivityAttributes.ContentState {
 }
 
 struct JourneyProps: Decodable {
-    struct Step: Decodable {
-        let at: Date
-        let compact: String?
-        let detail: String
-        let detailWarn: Bool
-        let glyph: String
-        let leg: Int
-        let post: String?
-        let problem: String?
-        let verb: String
-    }
-
     struct Done: Decodable {
         let glyph: String
         let verb: String
     }
 
+    // One line under a leg, in the ink of the state it tells.
+    struct Note: Decodable {
+        let text: String
+        let tone: String?
+    }
+
+    struct Boards: Decodable {
+        let at: Date
+        let clock: String
+    }
+
+    // Where to stand, with no value until it is posted.
+    struct Post: Decodable {
+        let label: String
+        let value: String?
+        let was: String?
+    }
+
     struct Leg: Decodable {
+        let aboard: Note?
+        let ahead: Note?
         let arrives: String
-        // When the leg arrives and leaves, so the line fills on the phone's clock; older payloads carry only the clocks.
-        let arrivesAt: Date?
-        let arrivesChanged: Bool?
+        let arrivesAt: Date
+        let arrivesWas: String?
+        let boards: Boards?
         let departs: String
-        let departsAt: Date?
-        let departsChanged: Bool?
-        let from: String
+        let departsAt: Date
+        let departsWas: String?
         let glyph: String
-        // The wait before this leg leaves, such as `1 h 20`, at the stop it leaves from.
-        let layover: String?
-        let position: String?
-        // The booked seat, with its coach on a train: `22C`, `Coach 7 · 12C`.
-        let seat: String?
+        let places: String?
+        let post: Post?
+        let problem: String?
         let title: String
         let to: String
     }
 
     let updatedAt: Date?
     let freshUntil: Date?
-    // Minutes the leg underway or next leaves after its booked time, as the server last heard.
-    let delay: Double?
     let held: Int?
     let done: Done
     let legs: [Leg]
-    let steps: [Step]
 }

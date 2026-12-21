@@ -4,21 +4,22 @@ import {STATUS, clockIn, inZone, spanOf} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import type {State} from '@deslop/components/tokens'
 
-import {bookedPlaces, postMove, stationChange} from './shared.ts'
+import {bookedPlaces, changeWords} from './shared.ts'
 
 import {comingOf, flightIndex, journeyOf, openedDay, pastOf} from '#connections/shared.ts'
 import {MODE_GLYPHS} from '#day/shared.ts'
 import type {DocumentId, Flight, FlightDocument, FlightId, FlightList, FlightPhase, Mode} from '#flights/contract.ts'
 import {
-	arrivalClockOf,
 	arrivalOf,
 	cancelledOf,
 	cityOf,
 	daysBetween,
 	departureOf,
-	gateAt,
+	isBooked,
+	lastKnownGate,
 	mapsLink,
 	moved,
+	placeOf,
 	postOf,
 	reported,
 	routeOf,
@@ -104,7 +105,38 @@ function lateOf(flight: Flight, phase: FlightPhase, now: DateTime.Utc) {
 
 export type UpdateOptions = {readonly current?: boolean; readonly renumbered?: readonly FlightId[]}
 
-function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOptions) {
+// What a change between two legs asks of the traveller: enough time, a tight one, or one that no longer works.
+export type ChangeState = typeof ChangeState.Type
+export const ChangeState = Schema.Literals(['broken', 'fine', 'tight'])
+
+export type Change = {
+	readonly number: string
+	readonly state: ChangeState
+	readonly text: string
+	readonly wait: Option.Option<string>
+}
+
+function changeTo(flight: Flight, next: Flight) {
+	const number = titleOf(next)
+	if (cancelledOf(next)) {
+		return {number, state: 'broken', text: 'Connection cancelled', wait: Option.none()} satisfies Change
+	}
+	const words = changeWords(flight, next)
+	const wait = pipe(changeOf(flight, next), Option.map(Struct.get('now')), Option.filter(Duration.isPositive))
+	if (Option.isNone(wait)) return {number, state: 'broken', text: words.label, wait: Option.none()} satisfies Change
+	return {
+		number,
+		state: words.tight ? 'tight' : 'fine',
+		text: words.label,
+		wait: Option.map(wait, spanOf)
+	} satisfies Change
+}
+
+function firstName(name: string) {
+	return Array.headNonEmpty(String.split(String.trim(name), /\s+/u))
+}
+
+export function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOptions) {
 	const flight = day[index] ?? Array.headNonEmpty(day)
 	const current = options.current !== false
 	const step = stepOf([flight], now)
@@ -112,8 +144,9 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOp
 	const cancelled = step.phase === 'cancelled'
 	const going = state.state === 'progress'
 	const number = titleOf(flight)
+	// Only a fresh report names the platform to walk to, a bus's printed bay aside. A quiet one, or a saved board, tells what was last seen and when, never as the platform now.
 	const gate = pipe(
-		flight.mode === 'bus' ? step.gate.current : step.gate.lastKnown,
+		flight.mode === 'bus' || current ? step.gate.current : Option.none<string>(),
 		Option.filter(() => going),
 		Option.map(value => {
 			const previous = pipe(
@@ -124,21 +157,17 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOp
 			return {changed: Option.isSome(previous), label: postOf(flight), previous, value}
 		})
 	)
+	const seen = pipe(
+		lastKnownGate(flight, now, {current}),
+		Option.filter(() => going && Option.isNone(gate)),
+		Option.map(last => ({at: last.checked, label: postOf(flight), value: last.value}))
+	)
 	const late = lateOf(flight, step.phase, now)
-	const overdue = pipe(
-		step.gate.checkedAt,
-		Option.filter(() => going && step.gate.stale),
-		Option.map(at => `${number} last checked ${inZone(at, 'day')} at ${inZone(at, 'minute')}`)
-	)
+	const overdue = Option.filter(step.gate.checkedAt, () => going && step.gate.stale)
 
-	const overnight = daysBetween(
-		departureOf(Array.headNonEmpty(day)),
-		Array.headNonEmpty(day).from.timeZone,
-		departureOf(flight),
-		flight.from.timeZone
-	)
-	const departs = `${clockIn(departureOf(flight), flight.from.timeZone)}${overnight > 0 ? ` +${overnight}` : ''}`
-	const arrives = arrivalClockOf(flight)
+	// The legs follow one another down the page, so a clock past midnight needs no day beside it.
+	const departs = clockIn(departureOf(flight), flight.from.timeZone)
+	const arrives = clockIn(arrivalOf(flight), flight.to.timeZone)
 	const duration = spanOf(DateTime.distance(departureOf(flight), arrivalOf(flight)))
 	const apart = cityOf(flight.from) !== cityOf(flight.to)
 
@@ -146,39 +175,23 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOp
 	const carriage = pipe(places.coaches, Array.join(' · '), Option.liftPredicate(String.isNonEmpty))
 	const seat = pipe(places.seats, Array.join(', '), Option.liftPredicate(String.isNonEmpty))
 
+	// Who travels, each with their own seat, by first name while that tells them apart.
+	const riders = Array.filter(flight.travellers, isBooked)
+	const firstNames = Array.map(Array.getSomes(Array.map(riders, Struct.get('name'))), firstName)
+	const seats = Array.map(riders, traveller => ({
+		name: Option.map(traveller.name, name =>
+			Array.countBy(firstNames, found => found === firstName(name)) > 1 ? name : firstName(name)
+		),
+		seat: placeOf(traveller, flight.mode).seat,
+		traveller
+	}))
+
+	// The change to the next leg. A next leg that will not run breaks the journey as surely as a missed one, so it always speaks; after a leg that will not run itself there is no change to make.
 	const onward = pipe(
 		day,
 		Array.get(Number.increment(index)),
-		Option.filter(next => !cancelledOf(next) && !cancelled),
-		Option.map(next =>
-			pipe(
-				changeOf(flight, next),
-				Option.filter(change => Duration.isPositive(change.now)),
-				Option.match({
-					onNone: () => ({instruction: 'Connection at risk', tight: true, wait: ''}),
-					onSome: change => ({
-						instruction: pipe(
-							stationChange(flight, next),
-							Option.orElse(() =>
-								pipe(
-									Option.all({
-										from: Option.flatMap(flight.live, Struct.get('arrivalPlatform')),
-										to: DateTime.isGreaterThanOrEqualTo(now, departureOf(next))
-											? gateAt(next, now).lastKnown
-											: gateAt(next, now).current
-									}),
-									Option.filter(() => flight.mode === 'train' && next.mode === 'train' && current),
-									Option.map(posts => postMove('Platform', posts.from, posts.to))
-								)
-							),
-							Option.getOrElse(() => (flight.mode === 'train' && next.mode === 'train' ? 'Change trains' : 'Change'))
-						),
-						tight: change.tight,
-						wait: spanOf(change.now)
-					})
-				})
-			)
-		)
+		Option.filter(() => !cancelled),
+		Option.map(next => changeTo(flight, next))
 	)
 
 	return {
@@ -232,6 +245,9 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOp
 		// Its cities, short enough for a folded row; the stations' names where both ends share a city.
 		route: routeOf(flight),
 		seat,
+		seats,
+		// The platform last reported and when, once nobody can say it still holds.
+		seen,
 		state,
 		symbol: MODE_GLYPHS[flight.mode],
 		to: flight.to.name,
@@ -257,7 +273,10 @@ export const TIGHT_CHANGE = 'Tight change'
 function sidebarBadge(legs: readonly Leg[]) {
 	const failed = Array.findFirst(legs, leg => leg.state.state === 'error')
 	if (Option.isSome(failed)) return Option.map(failed, Struct.get('state'))
-	if (Array.some(legs, leg => Option.exists(leg.onward, Struct.get('tight')))) {
+	if (Array.some(legs, leg => Option.exists(leg.onward, change => change.state === 'broken'))) {
+		return Option.some<LegState>({state: 'error', text: 'Connection at risk'})
+	}
+	if (Array.some(legs, leg => Option.exists(leg.onward, change => change.state === 'tight'))) {
 		return Option.some<LegState>({state: 'warning', text: TIGHT_CHANGE})
 	}
 	return pipe(
@@ -379,9 +398,13 @@ export function itinerary(
 		)
 	)
 
-	const overdue = Array.flatMap(upcoming, day => Array.getSomes(Array.map(day.legs, Struct.get('overdue'))))
-	const notice = Option.liftPredicate(`Live updates overdue. ${Array.join(overdue, '. ')}.`, () =>
-		Array.isReadonlyArrayNonEmpty(overdue)
+	// The oldest report among the trains whose next one is late.
+	const notice = pipe(
+		upcoming,
+		Array.flatMap(day => Array.getSomes(Array.map(day.legs, Struct.get('overdue')))),
+		Option.liftPredicate(Array.isArrayNonEmpty),
+		Option.map(Array.min(DateTime.Order)),
+		Option.map(at => `No updates since ${inZone(at, 'minute')}`)
 	)
 	// Every ticket of the open day, its legs in order.
 	const dayDocuments: readonly TripDocument[] = Option.match(selected, {

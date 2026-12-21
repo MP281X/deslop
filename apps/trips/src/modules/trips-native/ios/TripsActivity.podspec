@@ -9,6 +9,7 @@ Pod::Spec.new do |s|
   s.platform = :ios, '26.0'
   s.swift_version = '5.9'
   s.static_framework = true
+  s.dependency 'DeslopComponents'
   s.dependency 'ExpoModulesCore'
   s.frameworks = 'ActivityKit', 'CoreLocation', 'PassKit', 'PDFKit', 'Security', 'UIKit'
   s.source_files = '*.swift'

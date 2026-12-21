@@ -775,3 +775,73 @@
 		line-height: var(--control);
 	}
 }
+
+/* One bar over both columns, at the top at every width: the columns have no header of their own, and the page under it titles itself. */
+.ui-shell[data-bar] {
+	grid-template-rows: var(--bar) minmax(0, 1fr);
+}
+
+.ui-shell[data-bar] > .ui-bar {
+	grid-row: 1;
+	grid-template-columns: minmax(0, 1fr) max-content;
+	height: var(--bar);
+	padding: 0 8px;
+	border-top: 0;
+	border-bottom: 1px solid var(--line);
+}
+
+.ui-shell[data-bar] > .ui-bar > .ui-tabs {
+	display: none;
+}
+
+.ui-shell[data-bar] > .ui-bar > .ui-bar-start,
+.ui-shell[data-bar] > .ui-bar .ui-home {
+	display: flex;
+}
+
+.ui-shell[data-bar] > .ui-bar > .ui-bar-end {
+	grid-column: 2;
+}
+
+.ui-shell[data-bar] .ui-back {
+	margin-inline-start: 0;
+}
+
+.ui-shell[data-bar] > .ui-pane {
+	grid-row: 2;
+}
+
+/* The open row, marked at its edge as well as filled, since the page beside it carries no name of its own. */
+.ui-shell[data-bar] .ui-tr:has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
+	box-shadow: inset 2px 0 var(--fg);
+}
+
+@media (width < 640px) {
+	.ui-shell[data-bar] > .ui-pane > .ui-pane-body {
+		padding-bottom: env(safe-area-inset-bottom);
+	}
+	.ui-shell[data-bar] .ui-account > .ui-menu {
+		inset: calc(env(safe-area-inset-top) + var(--bar)) 8px auto auto;
+	}
+	/* Folded, with nothing opened, the page its bar stands for comes first and the list follows it in the same scroll, so the answer needs no tap. */
+	.ui-shell[data-bar][data-beside]:not([data-open]) {
+		grid-template-rows: var(--bar) max-content max-content;
+		align-content: start;
+		overflow-y: auto;
+	}
+	.ui-shell[data-bar][data-beside]:not([data-open]) > .ui-bar {
+		position: sticky;
+		z-index: 1;
+		top: 0;
+	}
+	.ui-shell[data-bar][data-beside]:not([data-open]) > .ui-pane {
+		display: flex;
+		grid-row: 3;
+	}
+	.ui-shell[data-bar][data-beside]:not([data-open]) > [data-pane='detail'] {
+		grid-row: 2;
+	}
+	.ui-shell[data-bar][data-beside]:not([data-open]) > .ui-pane > .ui-pane-body {
+		overflow: visible;
+	}
+}

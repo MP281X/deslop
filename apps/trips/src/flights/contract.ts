@@ -396,12 +396,14 @@ export class StoredImport extends Model.Class<StoredImport>('StoredImport')({
 	static readonly table = 'import_receipts'
 }
 
+// One page of a ticket drawn for a browser, and the text it prints.
+export class TicketPage extends Schema.Class<TicketPage, {readonly brand: unique symbol}>('trips/TicketPage')({
+	image: Schema.Uint8ArrayFromBase64,
+	text: Schema.String
+}) {}
+
 export const FlightsRpcs = RpcGroup.make(
-	Rpc.make('flights.pages', {
-		error: FlightsError,
-		payload: {id: DocumentId},
-		success: Schema.Array(Schema.Uint8ArrayFromBase64)
-	}),
+	Rpc.make('flights.pages', {error: FlightsError, payload: {id: DocumentId}, success: Schema.Array(TicketPage)}),
 	Rpc.make('flights.document', {error: FlightsError, payload: {id: DocumentId}, success: BookingDocument}),
 	Rpc.make('flights.events', {error: FlightsError, stream: true, success: BoardEvent}),
 	Rpc.make('flights.remove', {error: FlightsError, payload: {id: FlightId}, success: Schema.Boolean})

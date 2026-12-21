@@ -30,7 +30,7 @@ import {journeyOf} from '#connections/shared.ts'
 import {Board, DocumentId, FlightId, ReadBoard} from '#flights/contract.ts'
 import type {FlightList} from '#flights/contract.ts'
 import {QueuedShare, SettledShares, ShareId, changedNumbers, shownBoard} from '#flights/screen.ts'
-import {titleOf} from '#flights/shared.ts'
+import {departureOf, titleOf} from '#flights/shared.ts'
 import {
 	LocalBoard,
 	TripsRoute,
@@ -138,12 +138,25 @@ export const Message = UiSchema.TaggedEnum({
 	Waited: {}
 })
 
-// Where an open day goes once the train it was opened by is gone: to a train of the same day still on the board, else home.
+// Where an open day goes once the train it was opened by is gone: to a train of the same day still on the board, else the next trip, else the one before, else home.
 export function afterLoss(before: FlightList, after: FlightList, id: FlightId) {
+	const left = pipe(
+		after,
+		Array.filter(flight => flight.id !== id),
+		Array.sortWith(departureOf, DateTime.Order)
+	)
 	return pipe(
 		Array.findFirst(before, flight => flight.id === id),
-		Option.flatMap(flight => journeyOf(before, flight)),
-		Option.flatMap(Array.findFirst(flight => flight.id !== id && hasFlight(after, flight.id))),
+		Option.flatMap(lost =>
+			pipe(
+				journeyOf(before, lost),
+				Option.flatMap(Array.findFirst(flight => hasFlight(left, flight.id))),
+				Option.orElse(() =>
+					Array.findFirst(left, flight => DateTime.isGreaterThan(departureOf(flight), departureOf(lost)))
+				),
+				Option.orElse(() => Array.last(left))
+			)
+		),
 		Option.match({onNone: () => home, onSome: flight => dayRoute(flight.id)})
 	)
 }
@@ -284,7 +297,7 @@ export const update = {
 		if (!TripsRoute.isAnyOf(['Day'])($.model.route) || Option.isNone($.model.route.search.ticket)) return closed
 		return closed.run(Command.asNoop(Router.patchSearch(TripsRoute, $.model.route, {ticket: Option.none()})))
 	},
-	// The train leaves the board as the delete is confirmed; a day it opened stays open on its other trains, else closes.
+	// The train leaves the board as the delete is confirmed; a day it opened stays open on its other trains, else gives way to the trip after it.
 	ConfirmedDelete: ($, message) => {
 		if (!AsyncResult.isSuccess($.model.board)) return $.model
 		const flights = $.model.board.value.flights

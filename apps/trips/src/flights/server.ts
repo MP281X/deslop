@@ -358,6 +358,10 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 					receipts.once(identity, userId, prepareTicket, ticket => merge(ticket.flights, ticket.attachment))
 				)
 			}),
+			// The trips a share landed in, as its receipt names them.
+			shared: Effect.fn('Flights.shared')(function* (userId: UserId, id: ImportId) {
+				return yield* receipts.saved(id, userId)
+			}),
 			// Takes a share back by its id: a reading underway stops, and the flights it added go with their files; flights it changed keep the change.
 			undo: Effect.fn('Flights.undo')(function* (userId: UserId, id: ImportId) {
 				yield* Effect.annotateCurrentSpan({importId: id, userId})

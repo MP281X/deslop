@@ -4,17 +4,17 @@ import {Array, Function, Option, String} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
+import {Answer, AnswerLead} from './answer.ts'
 import {Axis, Bars, Moments, Spark, Stop, Timeline, Tracks, Tree, TreeRow, Waterfall} from './chart.ts'
 import {Button, IconButton, Input, Field, Kbd, LinkButton, Search, SegmentButton, Segmented} from './controls.ts'
 import {Block, BlockLabel, Code, Facts, Prose, Readout, Readouts, Stack} from './detail.ts'
 import {Empty, Notice, Spinner, Toast} from './feedback.ts'
 import {GALLERY_SECTIONS, States, galleryAccount} from './gallery-states.ts'
-import {Headline} from './headline.ts'
 import {Icon} from './icon.ts'
-import {RouteStrip} from './route.ts'
 import {Shell, navSections} from './shell.ts'
 import {Chip, Mark, meter} from './status.ts'
 import {Cell, Meta, RowFold, RowFoldGap, RowTarget, Table, TableGroup, TableRow, Text} from './table.ts'
+import {CodeRow, Journey, SeatTile, TripLeg} from './trip.ts'
 
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import {LOADING, READY} from '#src/shared/panes.ts'
@@ -43,6 +43,10 @@ const PROCESSES = [
 	{depth: 1, expanded: undefined, name: 'worker 2'},
 	{depth: 0, expanded: undefined, name: 'sqlite3'}
 ] as const
+
+function unmoved(value: string) {
+	return {tone: Option.none<Tone>(), value, was: Option.none<string>()}
+}
 
 // Every primitive in the light and the dark scheme, side by side, at rest in an app's shell and then in each state it has and under hostile data: `vp run --filter @deslop/components gallery`. `still` is the press every control gets and `choose` every menu's choice, neither going anywhere.
 export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['choose']) {
@@ -278,26 +282,47 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 				TreeRow(h, {depth: 1, key: 'caddy', name: 'caddy', trailing: '12 MB'})
 			)
 		),
-		Headline(h, 'headline', {
-			after: RouteStrip(h, {
-				stops: [
-					{alert: false, name: 'Zürich', note: Option.none(), time: '07:14'},
-					{alert: true, name: 'Olten', note: Option.some('4 min · P7 → 12'), time: '07:40'},
-					{alert: false, name: 'Bern', note: Option.none(), time: '08:12'}
-				],
-				weights: [26, 28]
-			}),
-			facts: [
-				{key: 'platform', label: 'Platform', tone: 'warning', value: 'P9', was: 'P7'},
-				{key: 'places', label: 'Seat', value: 'C4 · 61'}
-			],
-			figure: {delta: {text: '+12 min', tone: 'warning'}, tone: 'warning', value: '07:14', was: '07:02'},
-			label: 'IC 712, departs 07:14, 12 min late, platform 9',
-			lead: Mark(h, {symbol: 'train.side.front.car'}),
-			note: 'Zürich HB → Bern',
-			title: 'IC 712',
-			trailing: {text: 'in 24 min'}
-		}),
+		Block(h, {key: 'trip', label: 'Trip'}).children(
+			Answer(h).children(
+				AnswerLead(h, {
+					note: {text: 'to Bern, 08:12, 1 change', tone: Option.none()},
+					trouble: Option.some({text: '12 min late, platform changed', tone: Option.some('warning')}),
+					value: {text: '24 min', tone: Option.none()}
+				}),
+				Journey(h, {
+					end: 'Bern',
+					label: 'Zürich HB 07:14 to Bern 08:12, change at Olten',
+					rides: [
+						{
+							arrives: unmoved('07:40'),
+							departs: {tone: Option.some('warning'), value: '07:14', was: Option.some('07:02')},
+							from: {text: 'Zürich HB', tone: Option.none()},
+							key: 'one',
+							weight: 26
+						},
+						{
+							arrives: unmoved('08:12'),
+							departs: unmoved('07:44'),
+							from: {text: 'Olten, 4 min', tone: Option.some('warning')},
+							key: 'two',
+							weight: 28
+						}
+					]
+				}),
+				TripLeg(h, {
+					body: CodeRow(h).children(
+						SeatTile(h, {name: 'Ada', seat: '61'}).key('ada'),
+						SeatTile(h, {name: 'Noor', seat: '62'}).key('noor')
+					),
+					key: 'leg',
+					label: 'IC 712, platform 9, was 7',
+					places: 'Coach 4',
+					post: Option.some({quiet: false, tone: Option.some('warning'), value: 'Platform 9', was: Option.some('7')}),
+					symbol: 'tram.fill',
+					title: 'IC 712'
+				})
+			)
+		),
 		Block(h, {key: 'timeline', label: 'Timeline'}).children(
 			BlockLabel(h, {label: 'Timeline'}),
 			Timeline(h, 'Trip').children(

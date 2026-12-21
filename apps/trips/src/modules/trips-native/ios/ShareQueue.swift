@@ -65,6 +65,17 @@ struct ShareQueue: Sendable {
     return signed(request)
   }
 
+  // The trip a taken body became, told with the text of the page each code found on the iPhone was on.
+  func cardRequest(for body: URL, texts: [String]) throws -> URLRequest {
+    var request = URLRequest(url: server.appendingPathComponent("share/\(body.deletingPathExtension().lastPathComponent)/card"))
+    request.httpMethod = "POST"
+    request.timeoutInterval = 10
+    request.httpShouldHandleCookies = false
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONEncoder().encode(texts)
+    return signed(request)
+  }
+
   // Gateway names the caller from the session cookie the app saved in the Keychain; a device on the tailnet has none and needs none.
   private func signed(_ request: URLRequest) -> URLRequest {
     var request = request

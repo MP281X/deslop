@@ -1,0 +1,104 @@
+/* A page that answers one question: the answer large, then what it rests on. Colour is only a state's. */
+.ui-answer {
+	display: grid;
+	align-content: start;
+	gap: 32px;
+	box-sizing: border-box;
+	max-width: 960px;
+	padding: 32px 32px 40px;
+	container: answer / inline-size;
+}
+
+.ui-answer-lead {
+	display: grid;
+	gap: 4px;
+}
+
+.ui-answer-lead > h1 {
+	margin: 0;
+	color: var(--fg);
+	font: 600 40px/44px var(--font);
+	font-variant-numeric: tabular-nums;
+	letter-spacing: -0.03em;
+}
+
+.ui-answer-lead > p {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 16px;
+	margin: 0;
+	color: var(--muted);
+	font: 400 14px/20px var(--font);
+}
+
+/* A value that moved: its state's ink, and the one it replaced struck beside it. */
+:is(.ui-answer, .ui-mcp) [data-tone='warning'] {
+	color: light-dark(color-mix(in srgb, var(--warning), var(--ink) 35%), var(--warning));
+}
+
+:is(.ui-answer, .ui-mcp) [data-tone='error'] {
+	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
+}
+
+:is(.ui-answer, .ui-mcp) s {
+	color: var(--faint);
+	font-weight: 400;
+}
+
+.ui-answer-lines {
+	display: grid;
+	grid-template-columns: repeat(var(--columns), max-content);
+	gap: 0 24px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.ui-answer-lines > li {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+	align-items: baseline;
+	padding: 8px 0;
+	border-top: 1px solid var(--line);
+	color: var(--muted);
+	font: 400 13px/20px var(--font);
+	font-variant-numeric: tabular-nums;
+}
+
+.ui-answer-lines b {
+	color: var(--fg);
+	font-weight: 600;
+}
+
+.ui-answer-lines > li > span {
+	display: flex;
+	gap: 8px;
+}
+
+@container pane (width < 480px) {
+	.ui-answer {
+		gap: 24px;
+		padding: 24px 16px 32px;
+	}
+}
+
+/* An answer in a narrow chat: the last value takes a line of its own. */
+@media (width < 560px) {
+	.ui-answer-lines {
+		grid-template-columns: max-content minmax(0, 1fr) max-content;
+		gap: 0 12px;
+	}
+	.ui-answer-lines > li > span:last-child {
+		grid-column: 2 / -1;
+	}
+}
+
+.ui-mcp > .ui-answer-lead {
+	padding-bottom: 12px;
+}
+
+.ui-mcp > .ui-answer-lead > h1 {
+	font-size: 28px;
+	line-height: 32px;
+}

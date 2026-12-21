@@ -1,11 +1,12 @@
 import Compression
-import Foundation
+import CoreImage.CIFilterBuiltins
+import UIKit
 
-// A Wallet pass as the share card names it, read on the phone from the pass's own pass.json: `R 9713 · Udine → Milano
-// Centrale` over `Thu 18 Dec · 06:16 · Coach 8 · Seat 7B`. The server reads the booking itself; this is only the card's.
-struct PassPreview: Sendable {
-  let title: String
-  let detail: String
+// A Wallet pass as the trip card draws it, read on the phone from the pass's own pass.json, so it is there before the
+// server has read the booking: its service, times, coach and seat, and its code drawn again from what it encodes.
+struct PassPreview {
+  let leg: TripCard.Leg
+  let codes: [TicketCodes.Found]
 
   init?(_ archive: Data) {
     guard let json = PassArchive.entry("pass.json", in: archive),
@@ -44,11 +45,10 @@ struct PassPreview: Sendable {
       ?? text((tags["destinationLocation"] as? [String: Any])?["name"]) ?? primary.dropFirst().first.flatMap { text($0["value"]) }
     let flight = text(tags["airlineCode"]).flatMap { code in text(tags["flightNumber"]).map { "\(code) \($0)" } }
     let service = flight ?? text(tags["vehicleNumber"]) ?? text(tags["vehicleName"]) ?? text(pass["organizationName"])
-    let route = [from, to].compactMap { $0 }.joined(separator: " → ")
-    let title = [service, route.isEmpty ? nil : route].compactMap { $0 }.joined(separator: " · ")
-
     // A rescheduled pass shows its current time.
     let departs = text(tags["currentDepartureDate"]) ?? text(tags["originalDepartureDate"]) ?? text(pass["relevantDate"])
+    let arrives = text(tags["currentArrivalDate"]) ?? text(tags["originalArrivalDate"])
+    guard let service, let from, let to, let leaves = departs.flatMap(Self.clock) else { return nil }
     let seat = (tags["seats"] as? [[String: Any]])?.first.flatMap { seat in
       text(seat["seatIdentifier"])
         ?? text(seat["seatRow"]).flatMap { row in text(seat["seatNumber"]).map { $0.hasPrefix(row) ? $0 : row + $0 } }
@@ -56,39 +56,53 @@ struct PassPreview: Sendable {
     } ?? printed(["seat", "platz", "posto", "asiento", "siège"])
     let coach = text(tags["carNumber"])
       ?? printed(["coach", "carriage", "wagen", "carrozza", "vettura", "voiture", "coche", "car"])
-    let detail = [
-      departs.flatMap(Self.when), coach.map { "Coach \($0)" }, seat.map { "Seat \($0)" },
-    ].compactMap { $0 }.joined(separator: " · ")
-    guard !title.isEmpty || !detail.isEmpty else { return nil }
-    self.title = title.isEmpty ? text(pass["description"]) ?? "Wallet pass" : title
-    self.detail = detail.isEmpty ? "Wallet pass" : detail
+    let person = tags["passengerName"] as? [String: Any]
+    let name = text(person?["givenName"]) ?? text(tags["passengerName"])
+    let gate = text(tags["currentGate"]) ?? text(tags["departureGate"])
+    let platform = text(tags["departurePlatform"])
+    let picture = Self.code(((pass["barcodes"] as? [[String: Any]])?.first ?? pass["barcode"] as? [String: Any]) ?? [:])
+    codes = picture.map { [TicketCodes.Found(png: $0, text: ([service, name ?? ""] + fields.compactMap { text($0["value"]) }).joined(separator: "\n"))] } ?? []
+    leg = TripCard.Leg(
+      actions: [], arrives: .init(tone: nil, value: arrives.flatMap(Self.clock) ?? "", was: nil), booking: nil, change: nil,
+      departs: .init(tone: nil, value: leaves, was: nil), failed: nil, from: from, id: "pass",
+      label: "\(service), \(from), \(leaves), \(to)", number: service, past: false, places: coach.map { "Coach \($0)" } ?? "",
+      post: (gate.map { ("Gate", $0) } ?? platform.map { ("Platform", $0) })
+        .map { .init(label: $0.0, seenAt: nil, tone: nil, value: $0.1, was: nil) },
+      reading: false, symbol: style["transitType"] as? String == "PKTransitTypeAir" ? "airplane" : "tram.fill",
+      tiles: seat != nil || picture != nil ? [.init(code: picture == nil ? nil : "0", name: name, seat: seat)] : [], to: to,
+      wallet: nil)
   }
 
-  // `Thu 18 Dec · 06:16` at the place it departs: the date's own offset, in 24-hour time.
-  private static func when(_ stamp: String) -> String? {
+  // `06:16` at the place it departs: the date's own offset, in 24-hour time.
+  private static func clock(_ stamp: String) -> String? {
     let parser = ISO8601DateFormatter()
     let fractional = ISO8601DateFormatter()
     fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    guard let date = parser.date(from: stamp) ?? fractional.date(from: stamp) else { return nil }
-    let offset = stamp.suffix(6)
-    let zone: TimeZone
-    if stamp.hasSuffix("Z") {
-      zone = TimeZone(secondsFromGMT: 0) ?? .current
-    } else if offset.count == 6, let sign = offset.first, sign == "+" || sign == "-",
-      let hours = Int(offset.dropFirst().prefix(2)), let minutes = Int(offset.suffix(2))
-    {
-      zone = TimeZone(secondsFromGMT: (sign == "-" ? -1 : 1) * (hours * 3600 + minutes * 60)) ?? .current
-    } else {
-      zone = .current
+    guard parser.date(from: stamp) ?? fractional.date(from: stamp) != nil, let time = stamp.split(separator: "T").last else {
+      return nil
     }
-    let day = DateFormatter()
-    day.timeZone = zone
-    day.setLocalizedDateFormatFromTemplate("EEEdMMM")
-    let time = DateFormatter()
-    time.timeZone = zone
-    time.locale = Locale(identifier: "en_GB")
-    time.dateFormat = "HH:mm"
-    return "\(day.string(from: date)) · \(time.string(from: date))"
+    return String(time.prefix(5))
+  }
+
+  // The pass prints no picture of its code, only what it says, so the same symbol is drawn from that.
+  private static func code(_ barcode: [String: Any]) -> Data? {
+    guard let message = barcode["message"] as? String,
+      let data = message.data(using: barcode["messageEncoding"] as? String == "utf-8" ? .utf8 : .isoLatin1)
+    else { return nil }
+    let drawn: CIImage?
+    switch barcode["format"] as? String {
+    case "PKBarcodeFormatQR":
+      let filter = CIFilter.qrCodeGenerator()
+      filter.message = data
+      drawn = filter.outputImage
+    case "PKBarcodeFormatAztec":
+      let filter = CIFilter.aztecCodeGenerator()
+      filter.message = data
+      drawn = filter.outputImage
+    default: drawn = nil
+    }
+    guard let image = drawn?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)) else { return nil }
+    return CIContext().pngRepresentation(of: image, format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
   }
 }
 

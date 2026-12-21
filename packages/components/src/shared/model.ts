@@ -155,7 +155,7 @@ export const SymbolName = Schema.Literals([
 	'tag',
 	'terminal',
 	'ticket',
-	'train.side.front.car',
+	'tram.fill',
 	'trash',
 	'waveform.path.ecg',
 	'wifi.slash',

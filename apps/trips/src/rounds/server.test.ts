@@ -373,7 +373,7 @@ it.layer(
 	)
 
 	test.effect(
-		'a connection refreshes the same activity, restores the full route and ends after the final arrival',
+		'a connection refreshes the same activity, moves it on to the next leg and ends after the final arrival',
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const standIn = yield* running(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
@@ -406,13 +406,12 @@ it.layer(
 					yield* registered
 					const runningHere = activities.running({bundle: 'xyz.mp281x.trips', phone: STARTER.phone})
 					const original = yield* runningHere
-					assert.strictEqual(original[0]?.props.steps[0]?.leg, 0)
+					assert.strictEqual(original[0]?.props.legs.length, 2)
 					yield* TestClock.adjust('1 minute')
 					yield* rounds.tick
 					const connected = yield* runningHere
 					assert.strictEqual(connected[0]?.channel, original[0]?.channel)
-					assert.strictEqual(connected[0]?.props.steps[0]?.leg, 1)
-					assert.deepStrictEqual(Array.map(connected[0]?.props.legs ?? [], Struct.get('to')), ['LHR', 'DUB'])
+					assert.deepStrictEqual(Array.map(connected[0]?.props.legs ?? [], Struct.get('to')), ['Dublin'])
 					assert.strictEqual(MutableRef.get(standIn.created), 1)
 					const attempts = MutableRef.get(standIn.attempts)
 					yield* rounds.tick
@@ -451,7 +450,7 @@ it.layer(
 					MutableRef.get(standIn.told),
 					Array.filter(MutableRef.get(standIn.sent), pair => String.includes(pair[1], 'Gate'))
 				],
-				[['BA553 · Gate B12'], []]
+				[['BA 553 · Gate B12'], []]
 			)
 		})
 	)

@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, Schema, Struct} from 'effect'
+import {Array, DateTime, Option, Schema, String, Struct} from 'effect'
 
-import {nextTrainOf, rowOf, shownDays} from './screen.ts'
+import {dayRow, nextDayOf, tripOf} from './screen.ts'
 
 import {Flight, FlightId, FlightTracking, Place, Traveller} from '#flights/contract.ts'
 import {itinerary, lateWords} from '#itinerary/screen.ts'
@@ -48,7 +48,7 @@ function train(
 		boardingAt: Option.none(),
 		departs: options.departs,
 		from: options.from ?? UDINE,
-		id: FlightId.make(`00000000-0000-4000-8000-00000000000${id}`),
+		id: FlightId.make(`00000000-0000-4000-8000-${String.padStart(id, 12, '0')}`),
 		live: Option.fromUndefinedOr(options.live),
 		mode: 'train',
 		number: options.number,
@@ -57,16 +57,13 @@ function train(
 	})
 }
 
-function report(encoded: Omit<typeof FlightTracking.Encoded, 'checkedAt'>) {
-	return Schema.decodeSync(FlightTracking)({...encoded, checkedAt: DateTime.toEpochMillis(NOW)})
-}
-
 // On board since 06:16, booked into Milano at 10:16 and running a minute late, from platform 6 in coach 8, seat 7B.
 const ON_BOARD = train('1', {
 	arrives: at('10:16'),
 	departs: at('06:16'),
-	live: report({
+	live: Schema.decodeSync(FlightTracking)({
 		arrivalEstimated: DateTime.toEpochMillis(at('10:17')),
+		checkedAt: DateTime.toEpochMillis(NOW),
 		departureActual: DateTime.toEpochMillis(at('06:16')),
 		departureGate: '6',
 		state: 'departed'
@@ -94,86 +91,130 @@ it('says lateness in whole minutes, or on time', () => {
 	])
 })
 
-it('leads the home with the train under way: its times, the booked arrival struck beside the late one, and its platform, coach and seat', () => {
-	const board = itinerary([ON_BOARD, LATER], NOW, [])
-	const hero = Option.getOrThrow(nextTrainOf(board, NOW))
-	assert.strictEqual(hero.id, ON_BOARD.id)
-	assert.strictEqual(hero.heading, 'Today · Mon 23 Nov')
-	assert.strictEqual(hero.service, 'R 9713 · Direct · 4\u00a0h\u00a001\u00a0min')
-	assert.deepStrictEqual(Option.map(hero.state, Struct.get('text')), Option.some('On board'))
-	assert.deepStrictEqual(
-		Array.map(hero.times, time => [time.label, time.value, time.was, time.tone]),
-		[
-			['Departs', '06:16', Option.none(), Option.none()],
-			['Arrives', '10:17', Option.some('10:16'), Option.some('warning')]
-		]
-	)
-	assert.deepStrictEqual(hero.lateness, Option.some({state: Option.some('warning'), text: '1\u00a0min late'}))
-	assert.strictEqual(hero.remaining, '3\u00a0h\u00a017\u00a0min to go')
-	assert.isTrue(hero.progress > 0.18 && hero.progress < 0.19)
-	assert.deepStrictEqual(
-		Array.map(hero.tiles, tile => [tile.label, tile.value]),
-		[
-			['Platform', '6'],
-			['Coach', '8'],
-			['Seat', '7B']
-		]
-	)
-})
+// Today's trip with a change: FR 9737 at 22:10, twelve minutes late and moved from platform 7 to 9, then RV 3522 from Verona.
+const VERONA = Schema.decodeSync(Place)({city: 'Verona', code: 'VR', name: 'Verona Porta Nuova', timeZone: 'UTC'})
+function named(name: string, seat: string) {
+	return Traveller.make({...Struct.omit(seated(Option.some('8'), Option.some(seat)), []), name: Option.some(name)})
+}
 
-it('keeps every tile in place before anything is known, so the card never moves when the platform is posted', () => {
-	const board = itinerary([LATER], at('08:00', 25), [])
-	const hero = Option.getOrThrow(nextTrainOf(board, at('08:00', 25)))
-	assert.strictEqual(hero.progress, 0)
-	assert.strictEqual(hero.remaining, 'Leaves in 9\u00a0h\u00a005\u00a0min')
-	assert.strictEqual(
-		Option.getOrThrow(nextTrainOf(itinerary([LATER], at('08:00', 22), []), at('08:00', 22))).remaining,
-		'Leaves in 3 days'
-	)
-	assert.deepStrictEqual(hero.lateness, Option.none())
-	assert.deepStrictEqual(
-		Array.map(hero.tiles, tile => [tile.label, tile.value]),
-		[
-			['Platform', '—'],
-			['Coach', '3'],
-			['Seat', '12A']
-		]
-	)
-})
+const PAIR = [named('Sam Rossi', '7B'), named('Alex Bianchi', '7C')]
 
-it('draws each train as one row whose line leads with its state word and whose trailing figures are its departure and places', () => {
-	const moved = train('3', {
-		arrives: at('10:16'),
-		departs: at('07:30'),
-		live: report({departureGate: '9', previousGate: '4', state: 'scheduled'}),
-		number: '2461',
-		travellers: [seated(Option.none(), Option.none())]
+function first(live: Partial<typeof FlightTracking.Encoded> = {}) {
+	return train('3', {
+		arrives: at('23:22'),
+		departs: at('22:10'),
+		from: MILANO,
+		live: Schema.decodeSync(FlightTracking)({
+			arrivalEstimated: DateTime.toEpochMillis(at('23:34')),
+			checkedAt: DateTime.toEpochMillis(at('22:05')),
+			departureEstimated: DateTime.toEpochMillis(at('22:22')),
+			departureGate: '9',
+			previousGate: '7',
+			state: 'scheduled',
+			...live
+		}),
+		number: '9737',
+		to: VERONA,
+		travellers: PAIR
 	})
-	// Booked at 07:20, now expected at 07:32.
-	const delayed = train('4', {
-		arrives: at('11:00'),
-		departs: at('07:20'),
-		live: report({departureEstimated: DateTime.toEpochMillis(at('07:32')), state: 'scheduled'}),
-		number: '2462',
-		travellers: [seated(Option.some('5'), Option.none())]
+}
+
+function second(state: FlightTracking['state'] = 'scheduled') {
+	return train('4', {
+		arrives: at('01:40', 24),
+		departs: at('23:42'),
+		from: VERONA,
+		live: Schema.decodeSync(FlightTracking)({checkedAt: DateTime.toEpochMillis(at('22:05')), state}),
+		number: '3522',
+		to: UDINE,
+		travellers: PAIR
 	})
-	const rows = Array.flatMap(itinerary([moved, delayed, LATER], NOW, []).upcoming, day => Array.map(day.legs, rowOf))
+}
+
+function shown(flights: readonly Flight[], now: DateTime.Utc) {
+	return tripOf(Option.getOrThrow(nextDayOf(itinerary(flights, now, []))), now)
+}
+
+it('leads with the time left, then the late departure, the platform it moved to, both seats and a tight change', () => {
+	const trip = shown([first(), second(), LATER], at('22:05'))
+	assert.deepStrictEqual([trip.lead.value, trip.lead.note], ['17\u00a0min', 'to Udine, 01:40, 1 change'])
 	assert.deepStrictEqual(
-		Array.map(rows, row => [row.title, row.line, row.time, row.places]),
+		trip.trouble,
+		Option.some({text: '12\u00a0min late, platform changed', tone: Option.some('warning' as const)})
+	)
+	assert.deepStrictEqual(trip.legs[0].departs, {
+		tone: Option.some('warning' as const),
+		value: '22:22',
+		was: Option.some('22:10')
+	})
+	assert.deepStrictEqual(
+		trip.legs[0].post,
+		Option.some({
+			label: 'Platform',
+			seenAt: Option.none(),
+			tone: Option.some('warning' as const),
+			value: '9',
+			was: Option.some('7')
+		})
+	)
+	assert.deepStrictEqual(
+		Array.map(trip.legs[0].seats, seat => [seat.seat, seat.name]),
 		[
-			['Udine → Milano', 'On time · R 2461 · Platform 4 → 9', '07:30', '—'],
-			['Udine → Milano', '12\u00a0min late · R 2462', '07:32', 'Coach 5'],
-			['Milano → Udine', 'R 9541', '17:05', 'Coach 3 · 12A']
+			[Option.some('7B'), Option.some('Sam')],
+			[Option.some('7C'), Option.some('Alex')]
 		]
 	)
-	assert.deepStrictEqual(Option.map(rows[1]?.lead ?? Option.none(), Struct.get('state')), Option.some('warning'))
+	assert.deepStrictEqual(
+		Option.map(trip.legs[1]?.change ?? Option.none(), Struct.pick(['text', 'tone'])),
+		Option.some({text: '8\u00a0min to change', tone: Option.some('warning' as const)})
+	)
 })
 
-it('keeps upcoming and past days together and searches both', () => {
-	const board = itinerary([ON_BOARD, LATER], at('12:00', 24), [])
-	for (const query of ['', 'udine']) {
-		const days = shownDays(board, query)
-		assert.deepStrictEqual(Array.map(days.upcoming, Struct.get('id')), [LATER.id])
-		assert.deepStrictEqual(Array.map(days.past, Struct.get('id')), [ON_BOARD.id])
-	}
+it('says the connection is cancelled in the lead while the first train still runs well', () => {
+	const trip = shown([first(), second('cancelled')], at('22:05'))
+	assert.deepStrictEqual(
+		[trip.lead.value, trip.lead.note, trip.lead.noteTone],
+		['17\u00a0min', 'Connection cancelled, R 3522', Option.some('error')]
+	)
+	assert.deepStrictEqual(trip.legs[1]?.failed, Option.some('Cancelled'))
+	assert.deepStrictEqual(
+		Option.flatMap(trip.legs[1]?.change ?? Option.none(), Struct.get('tone')),
+		Option.some('error' as const)
+	)
+})
+
+it('counts down to where the train under way ends, and leads with a train that will not run', () => {
+	const aboard = shown([ON_BOARD, LATER], NOW)
+	assert.deepStrictEqual([aboard.lead.value, aboard.lead.note], ['3\u00a0h\u00a017\u00a0min', 'to Milano, 10:17'])
+	const cancelled = shown([first({state: 'cancelled'})], at('22:05'))
+	assert.deepStrictEqual(
+		[cancelled.lead.value, cancelled.lead.note, cancelled.lead.tone],
+		['Cancelled', 'R 9737 to Verona, 22:22', Option.some('error')]
+	)
+})
+
+it('dims a platform nobody can vouch for and tells when it was seen', () => {
+	const trip = shown([first({checkedAt: DateTime.toEpochMillis(at('21:40'))})], at('22:05'))
+	assert.deepStrictEqual(
+		trip.legs[0].post,
+		Option.some({label: 'Platform', seenAt: Option.some('21:40'), tone: Option.none(), value: '9', was: Option.none()})
+	)
+})
+
+it('counts whole days ahead, and names a travelled trip by its date', () => {
+	const ahead = shown([LATER], at('08:00', 22))
+	assert.deepStrictEqual([ahead.lead.value, ahead.lead.note], ['3 days', 'to Udine, Wed 25 Nov'])
+	const over = shown([LATER], at('08:00', 28))
+	assert.deepStrictEqual([over.lead.value, over.lead.note], ['25 Nov', 'Milano to Udine'])
+})
+
+it('lists each trip on one line with what needs a look', () => {
+	const rows = Array.map(itinerary([first(), second('cancelled'), LATER], at('22:05'), []).upcoming, dayRow)
+	assert.deepStrictEqual(
+		Array.map(rows, row => [row.date, `${row.from} to ${row.to}`, row.time, Option.map(row.alert, Struct.get('text'))]),
+		[
+			['23 Nov', 'Milano to Udine', '22:22', Option.some('Cancelled')],
+			['25 Nov', 'Milano to Udine', '17:05', Option.none()]
+		]
+	)
 })

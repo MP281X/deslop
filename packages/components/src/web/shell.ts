@@ -248,14 +248,47 @@ function accountMenu<M>(h: Html.H<M>, account: AccountOptions) {
 		)
 }
 
+// Folded, the way from an open item to what it was opened from.
+function backLink<M>(h: Html.H<M>, back: BackOptions) {
+	return back
+		.press(
+			RowLink(h, Option.some(back.href))
+				.key('back')
+				.class('ui-icon-button ui-back')
+				.attrs({'aria-label': `Back to ${back.label}`, 'data-back': '', title: back.label}),
+			ROW_OPEN
+		)
+		.children(Icon(h, 'chevron.left'))
+}
+
+// A refresh that failed since the page drew: a warning in its bar that opens the whole of why, its words beside it where they show once.
+function headNotice<M>(h: Html.H<M>, notice: string, options: {readonly name: string; readonly worded: boolean}) {
+	return h.span
+		.key('notice')
+		.class('ui-head-notice')
+		.children(
+			h.button
+				.attrs({'aria-label': notice, popovertarget: `ui-notice-${options.name}`, title: notice, type: 'button'})
+				.children(
+					Icon(h, 'exclamationmark.triangle', 14),
+					// The detail beside the list leaves the words to the list's bar, so they show once.
+					options.worded && h.span.attr('aria-hidden', 'true').children(notice)
+				),
+			h.span.attrs({id: `ui-notice-${options.name}`, popover: 'auto', role: 'status'}).children(notice)
+		)
+}
+
 // The app's one bar, the same on every page of every app: on top where the window is open, at the thumb's foot where it is folded. The app's mark and name lead home, its sections stand as tabs, and at its end search waits behind one button, ⌘K on a keyboard, growing into the command bar in place, then the account's picture. A sidebar's toggle leads only where the app has pages beyond its sections. An app of one section keeps only its end, the account over its column's header, and no bar of its own. Nothing page-specific stands in it, so nothing in it moves between pages.
 function appBar<M>(
 	h: Html.H<M>,
 	options: {
 		readonly account: AccountOptions
 		readonly app: string
+		// Where Back leads and what a failed refresh says, where the bar stands over columns with no header of their own.
+		readonly back: Option.Option<BackOptions>
 		readonly home: Option.Option<NavSection>
 		readonly name: string
+		readonly notice: Option.Option<string>
 		readonly search: Option.Option<View.Input<M>>
 		readonly sections: readonly NavSection[]
 		readonly sidebar: boolean
@@ -280,6 +313,7 @@ function appBar<M>(
 		.class('ui-bar')
 		.children(
 			h.div.class('ui-bar-start').children(
+				Option.getOrUndefined(Option.map(options.back, back => backLink(h, back))),
 				options.sidebar &&
 					h.button
 						.class('ui-icon-button')
@@ -306,6 +340,7 @@ function appBar<M>(
 				.attrs({'aria-label': options.name, 'data-pages': ''})
 				.children(Array.map(options.sections, nav => sectionItem(h, nav))),
 			h.div.class('ui-bar-end').children(
+				...Option.toArray(Option.map(options.notice, notice => headNotice(h, notice, {name: 'bar', worded: true}))),
 				h.div
 					.class('ui-command')
 					.attr('data-command', '')
@@ -346,18 +381,7 @@ function head<M>(
 		.class('ui-head')
 		.attr('data-two-line', pane.twoLine === true ? '' : undefined)
 		.children(
-			Option.getOrUndefined(
-				Option.map(place.back, back =>
-					back
-						.press(
-							RowLink(h, Option.some(back.href))
-								.class('ui-icon-button ui-back')
-								.attrs({'aria-label': `Back to ${back.label}`, 'data-back': '', title: back.label}),
-							ROW_OPEN
-						)
-						.children(Icon(h, 'chevron.left'))
-				)
-			),
+			Option.getOrUndefined(Option.map(place.back, back => backLink(h, back))),
 			Predicate.isNotUndefined(pane.lead) && h.span.class('ui-lead').attr('aria-hidden', 'true').children(pane.lead),
 			Option.isSome(place.heading) && title,
 			Option.getOrUndefined(Option.map(place.count, figure => h.span.class('ui-count').children(figure))),
@@ -368,24 +392,7 @@ function head<M>(
 			h.span.class('ui-end'),
 			// A refresh that failed after the column drew, such as a lost connection: a warning in its bar, saying why in the list's and opening the whole of it, so the rows stay where they are. It sits at the bar's end before the controls, so a subtitle that changes never moves it.
 			Predicate.isNotUndefined(place.notice) &&
-				h.span
-					.key('notice')
-					.class('ui-head-notice')
-					.children(
-						h.button
-							.attrs({
-								'aria-label': place.notice,
-								popovertarget: `ui-notice-${place.name}`,
-								title: place.notice,
-								type: 'button'
-							})
-							.children(
-								Icon(h, 'exclamationmark.triangle', 14),
-								// The detail beside the list leaves the words to the list's bar, so they show once.
-								place.name === 'list' && h.span.attr('aria-hidden', 'true').children(place.notice)
-							),
-						h.span.attrs({id: `ui-notice-${place.name}`, popover: 'auto', role: 'status'}).children(place.notice)
-					),
+				headNotice(h, place.notice, {name: place.name, worded: place.name === 'list'}),
 			pane.controls
 		)
 }
@@ -397,6 +404,8 @@ function column<M>(
 		readonly back: Option.Option<BackOptions>
 		readonly contentKey: string
 		readonly count: Option.Option<string>
+		// The app's one bar stands over both columns, so this one draws no header.
+		readonly headless: boolean
 		// The list's key, such as its section, whose scroll offset it returns to.
 		readonly listKey?: string | undefined
 		readonly name: string
@@ -404,7 +413,7 @@ function column<M>(
 		readonly retry: Press
 	}
 ) {
-	const heading = String.isEmpty(pane.title) ? undefined : `ui-title-${place.name}`
+	const heading = String.isEmpty(pane.title) || place.headless ? undefined : `ui-title-${place.name}`
 	const body = h.div.key(place.contentKey).class('ui-pane-body').attr('data-scroll', '')
 	const scroller = Predicate.isUndefined(place.listKey) ? body : body.onMount(ListPlace({key: place.listKey}))
 	const paneBody = PaneRead.match(pane.read, {
@@ -433,10 +442,11 @@ function column<M>(
 		.class('ui-pane')
 		.attrs({
 			'aria-busy': PaneRead.is('Loading')(pane.read) ? 'true' : undefined,
+			'aria-label': place.headless ? pane.title : undefined,
 			'aria-labelledby': heading,
 			'data-pane': place.name
 		})
-		.children(head(h, pane, {...place, heading: Option.fromUndefinedOr(heading)}), paneBody)
+		.children(!place.headless && head(h, pane, {...place, heading: Option.fromUndefinedOr(heading)}), paneBody)
 }
 
 // An app's page: its shell, or a reader, and what opens over it, such as a dialog or a toast.
@@ -453,6 +463,8 @@ export function Shell<M>(
 		readonly app: string
 		// Where Back leads while an item is chosen; none shows the list alone.
 		readonly back: Option.Option<BackOptions>
+		// One bar over both columns, which draw no header of their own: the app's mark and name at its start, a failed refresh's notice and the account at its end. For an app of one page whose content titles itself.
+		readonly bar?: boolean | undefined
 		// A selected item's detail, or the first row's where a home starts on one, stands beside the list wherever the list has room. Folded, the list stands alone. Set it while the list's first read loads too, when the page will open beside it: the split stands from the first frame, at the window's own width, with bones in the detail, so nothing snaps narrower when the answer lands.
 		readonly beside?: boolean | undefined
 		// What an item shows beside the list; an app whose rows open elsewhere, such as a reader, has none, and the list takes the width.
@@ -480,7 +492,8 @@ export function Shell<M>(
 ) {
 	const detailKey = options.detailKey ?? Option.none()
 	// One section and no other pages: the column's header is the one bar, with no bar of the app's own.
-	const single = options.sections.length <= 1 && Predicate.isUndefined(options.extra)
+	const barred = options.bar === true
+	const single = !barred && options.sections.length <= 1 && Predicate.isUndefined(options.extra)
 	// Beside a list still waiting for its first answer, the detail waits with it, in bones at its own width.
 	const detailPane = Option.map(Option.fromUndefinedOr(options.detail), detail =>
 		options.beside === true && PaneRead.is('Loading')(options.list.read) && Option.isNone(options.back)
@@ -492,6 +505,7 @@ export function Shell<M>(
 		.onMount(KeepPlace({}))
 		.attrs({
 			'data-app': options.app,
+			'data-bar': barred ? '' : undefined,
 			'data-beside': options.beside === true ? '' : undefined,
 			'data-monochrome-marks': options.monochromeMarks === true ? '' : undefined,
 			'data-open': Option.isSome(options.back) ? Option.getOrElse(detailKey, Function.constant('')) : undefined,
@@ -502,8 +516,10 @@ export function Shell<M>(
 			appBar(h, {
 				account: options.account,
 				app: options.app,
+				back: Option.filter(options.back, () => barred),
 				home: Array.head(options.sections),
 				name: options.name,
+				notice: Option.filter(Option.fromUndefinedOr(options.notice), () => barred),
 				search: Option.fromUndefinedOr(options.search),
 				sections: options.sections,
 				sidebar: Predicate.isNotUndefined(options.extra)
@@ -536,6 +552,7 @@ export function Shell<M>(
 					Option.filter(nav => single && nav.section.label === options.list.title),
 					Option.flatMap(nav => nav.line.figure)
 				),
+				headless: barred,
 				listKey: options.listKey,
 				name: 'list',
 				notice: options.notice,
@@ -547,6 +564,7 @@ export function Shell<M>(
 						back: options.back,
 						contentKey: Option.match(detailKey, {onNone: Function.constant('default'), onSome: key => `detail:${key}`}),
 						count: Option.none(),
+						headless: barred,
 						name: 'detail',
 						notice: options.notice,
 						retry: options.retry

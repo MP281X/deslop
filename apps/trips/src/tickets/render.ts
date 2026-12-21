@@ -1,7 +1,8 @@
 import {Array, Effect, Option, FileSystem, Path, Stream, String, pipe} from 'effect'
 
-import {ChildProcess} from 'effect/process'
+import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
+import {TicketPage} from '#flights/contract.ts'
 import type {BookingDocument} from '#flights/contract.ts'
 
 // Browsers without PDF support can show the boarding pages using the host's
@@ -26,10 +27,33 @@ export const boardingPages = Effect.fn('Trips.boardingPages')(
 			return []
 		}
 
+		// What each page prints tells whose code it holds and for which train; without it the pages still show.
+		const printed = yield* pipe(
+			ChildProcessSpawner.ChildProcessSpawner,
+			Effect.flatMap(spawner =>
+				spawner.string(
+					ChildProcess.make('pdftotext', ['-l', '8', '-layout', '-', '-'], {
+						forceKillAfter: '2 seconds',
+						stderr: 'ignore',
+						stdin: Stream.make(ticket.data)
+					})
+				)
+			),
+			Effect.map(String.split('\f')),
+			Effect.tapError(() => Effect.logWarning('Ticket text unavailable')),
+			Effect.option,
+			Effect.map(Option.getOrElse(Array.empty<string>))
+		)
 		return yield* pipe(
 			yield* fs.readDirectory(directory),
 			Array.sort(String.Order),
-			Effect.forEach(file => fs.readFile(path.join(directory, file)), {concurrency: 1})
+			Effect.forEach(
+				(file, index) =>
+					Effect.map(fs.readFile(path.join(directory, file)), image =>
+						TicketPage.make({image, text: printed[index] ?? ''})
+					),
+				{concurrency: 1}
+			)
 		)
 	},
 	Effect.scoped,

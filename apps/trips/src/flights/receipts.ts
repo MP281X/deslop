@@ -83,6 +83,12 @@ export const importReceipts = Effect.gen(function* () {
 				})
 			)
 		},
+		// What a share its owner sent already saved.
+		saved: (raw: ImportId, owner: UserId) =>
+			Effect.mapBoth(find(ImportId.make(String.toLowerCase(raw))), {
+				onFailure: storageError,
+				onSuccess: Option.flatMap(row => Option.liftPredicate(row.result.receipt, () => row.owner === owner))
+			}),
 		// Marks the share undone first, which stops a reading that holds the share's lock, so no later reading or commit of it lands; then hands what it already saved to `revert` under that lock.
 		undo<A>(
 			raw: ImportId,

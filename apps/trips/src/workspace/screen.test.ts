@@ -51,11 +51,15 @@ function train(n: number, from: string, to: string, departs: string) {
 	})
 }
 
-it('keeps a day open on its other train when the train it was opened by goes, and goes home with none left', () => {
+it('keeps a day open on its other train when the train it was opened by goes, then opens the next trip, the one before, and home', () => {
 	const first = train(1, 'UD', 'VE', '2026-11-25T07:00:00Z')
 	const second = train(2, 'VE', 'BO', '2026-11-25T09:00:00Z')
 	const later = train(3, 'BO', 'FI', '2026-11-28T09:00:00Z')
-	const before = [first, second, later]
-	assert.deepStrictEqual(afterLoss(before, [second, later], first.id), dayRoute(second.id))
-	assert.deepStrictEqual(afterLoss(before, [first, second], later.id), home)
+	const last = train(4, 'FI', 'BO', '2026-12-02T09:00:00Z')
+	// The board lists the coming trips before the travelled ones, so the order given never decides.
+	const before = [later, last, second, first]
+	assert.deepStrictEqual(afterLoss(before, [later, last, second], first.id), dayRoute(second.id))
+	assert.deepStrictEqual(afterLoss([later, last, first], [last, first], later.id), dayRoute(last.id))
+	assert.deepStrictEqual(afterLoss([first, later], [first], later.id), dayRoute(first.id))
+	assert.deepStrictEqual(afterLoss([first], [], first.id), home)
 })

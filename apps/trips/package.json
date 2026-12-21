@@ -90,10 +90,17 @@
 			"shareIcon": "src/iphone/app.icon/Assets/icon.png",
 			"sharedSwift": {
 				"activities": [
-					"LiveActivityAttributes.swift"
+					"@deslop/components/ios/AppInks.swift",
+					"LiveActivityAttributes.swift",
+					"TripInks.swift"
 				],
 				"share": [
-					"ShareQueue.swift"
+					"@deslop/components/ios/AppInks.swift",
+					"@deslop/components/ios/ShareCard.swift",
+					"ShareQueue.swift",
+					"TicketCodes.swift",
+					"TripCard.swift",
+					"TripInks.swift"
 				]
 			}
 		},

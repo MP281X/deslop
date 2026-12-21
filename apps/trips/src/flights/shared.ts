@@ -144,17 +144,15 @@ export function postOf(flight: Flight) {
 	return flight.mode === 'train' ? 'Platform' : 'Gate'
 }
 
-// A service's number as a departures board prints it, its designator joined to its digits: "178" and "BA 178" both read "BA178", a Frecciarossa "FR9515". An operator named in a word, such as Italo, keeps its space.
+// A service's number as the ticket prints it, its designator beside its digits: "178" and "BA178" both read "BA 178", a Frecciarossa "FR 9515".
 export function titleOf(flight: Flight) {
 	if (String.isEmpty(flight.number)) return flight.airline
-	const printed = String.startsWith(flight.number, flight.airlineCode)
-		? flight.number
-		: `${flight.airlineCode} ${flight.number}`
-	if (flight.mode === 'train' && String.isNonEmpty(flight.airlineCode)) {
-		const number = String.trim(String.slice(printed, flight.airlineCode.length))
-		return String.isEmpty(number) ? flight.airlineCode : `${flight.airlineCode} ${number}`
-	}
-	return flight.airlineCode.length > 3 ? printed : String.replaceAll(printed, /\s+/gu, '')
+	const number = String.trim(
+		String.startsWith(flight.number, flight.airlineCode)
+			? String.slice(flight.number, flight.airlineCode.length)
+			: flight.number
+	)
+	return String.trim(`${flight.airlineCode} ${number}`)
 }
 
 export function cityOf(place: Place) {

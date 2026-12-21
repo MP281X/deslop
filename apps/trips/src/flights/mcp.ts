@@ -12,8 +12,8 @@ import {Flights} from './server.ts'
 import {arrived, cancelledOf, departureOf, gateAt, postOf, routeOf} from './shared.ts'
 
 import {comingOf, feederOf} from '#connections/shared.ts'
-import {nextTrainOf, platformOf} from '#home/screen.ts'
-import {upcomingPage} from '#home/web.ts'
+import {nextDayOf, tripOf} from '#home/screen.ts'
+import {tripAnswer} from '#home/web.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {changeWords, postMove, troubleOf} from '#itinerary/shared.ts'
 import {delayOf, landingDelayOf} from '#journey/shared.ts'
@@ -56,7 +56,7 @@ export const Summary = Schema.Struct({
 
 const showItinerary = Tool.make('show_itinerary', {
 	description:
-		'Next departure with its platform and how late it runs, and up to eight changed trains. Its view shows the next train’s platform, coach, seat and delay, then every later train.',
+		'Next departure with its platform and how late it runs, and up to eight changed trains. Its view shows the next trip: the time left, then each train’s platform, coach, seats and delay.',
 	failure: FlightsError,
 	parameters: Tool.EmptyParams,
 	success: Summary
@@ -109,7 +109,14 @@ export function legsOf(flights: FlightList, now: DateTime.Utc) {
 			departs: clockIn(departureOf(flight), flight.from.timeZone),
 			late: Option.flatMap(leg, Struct.get('lateText')),
 			mode: flight.mode,
-			platform: Option.flatMap(leg, platformOf),
+			platform: Option.flatMap(leg, found =>
+				Option.map(found.gate, post =>
+					Option.match(post.previous, {
+						onNone: () => `${post.label} ${post.value}`,
+						onSome: previous => postMove(post.label, previous, post.value)
+					})
+				)
+			),
 			route: routeOf(flight)
 		})
 	})
@@ -139,11 +146,16 @@ export const itineraryToolHandlers = itineraryTools.toLayer(
 	Effect.map(Flights, flights =>
 		itineraryTools.of({
 			show_itinerary: () => flights.list.pipe(Effect.zipWith(DateTime.now, legsOf), Effect.map(summaryOf)),
-			// The home's upcoming page as it reads: the next train's card, then the later trains' rows, read-only.
+			// The next trip alone: the time left and a line per leg, read-only and without a code or a name.
 			show_itinerary_view: Effect.fnUntraced(function* () {
 				const now = yield* DateTime.now
 				const board = itinerary(yield* flights.list, now, [])
-				return yield* renderMcp(h => upcomingPage(h, board, nextTrainOf(board, now), {current: Option.none()}))
+				const trip = pipe(
+					nextDayOf(board),
+					Option.filter(Struct.get('coming')),
+					Option.map(day => tripOf(day, now))
+				)
+				return yield* renderMcp(h => tripAnswer(h, trip))
 			})
 		})
 	)
