@@ -33,7 +33,7 @@ function unavailable(
 	return {content: () => Empty(h, options), read: READY, title: ''} satisfies PaneOptions<never>
 }
 
-// The detail beside or over the list: the machine or the service chosen, else the first service.
+// The detail beside or over the list: the service chosen, else the one in the worst trouble, else the machine.
 export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 	const app = screen.detail
 	if (screen.machineSelected) return hostPane(h, screen, directory)

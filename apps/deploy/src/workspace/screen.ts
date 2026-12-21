@@ -11,6 +11,7 @@ import {
 	Schema,
 	String,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -51,6 +52,7 @@ import {AppId, ItemId, type InventoryItem, type InventoryWatch} from '#inventory
 import {
 	absenceConfirmed,
 	listItem,
+	restartsCount,
 	workloadPage,
 	workloadTitle,
 	rowsOf,
@@ -66,6 +68,7 @@ import {
 	metricsFields,
 	metricsMessages,
 	startsOf,
+	type StartsRead,
 	AppRead,
 	type MetricsRead,
 	type ProcessDaysRead
@@ -185,23 +188,41 @@ export function selectHistory(
 		readonly defaultApp: Option.Option<ItemId>
 		readonly effectiveApp: Option.Option<AppId>
 		readonly processDays: ProcessDaysRead
+		readonly starts: StartsRead
 	},
 	route: DeployRoute,
 	inventory: InventoryRead,
 	layout: {readonly implicitDetailVisible: boolean}
 ) {
 	const rows = rowsOf(inventory)
-	// Until a service is chosen the home opens the one in the worst trouble, a failed one before a warning, else the machine, as soon as there is an inventory to show it from.
-	function trouble(health: InventoryItem['health']) {
-		return Array.findFirst(rows, row => row.item.health === health && workloadPage(row.item) !== 'previews')
-	}
+	// Until a service is chosen the home opens the row its ranking leads with when that row is in trouble, else the machine, as soon as there is an inventory to show it from.
 	const defaultApp =
 		pageOf(route) === 'exposures'
 			? Option.map(Array.head(exposureRows(rows)), Struct.get('opens'))
 			: pipe(
-					trouble('error'),
-					Option.orElse(() => trouble('warning')),
-					Option.map(row => row.item.id),
+					// The failed or restarting row the home ranks first, as its ranking orders trouble: the most restarts in the hour, then the Apps page's services before any other row, each in the inventory's order.
+					rows,
+					Array.filter(row => row.item.health === 'error' && row.item.kind !== 'exposure'),
+					Array.map(row => ({
+						elsewhere: workloadPage(row.item) !== 'apps' || row.item.kind === 'port',
+						id: row.item.id,
+						restarts: Option.match(AsyncResult.value(inventory), {
+							onNone: Function.constant(0),
+							onSome: found => restartsCount(startsOf(current.starts, row.item), found.time)
+						})
+					})),
+					Array.match({
+						onEmpty: Option.none,
+						onNonEmpty: found =>
+							Option.some(
+								Array.min(
+									found,
+									Order.mapInput(Order.Tuple([Order.flip(Order.Number), Order.Boolean]), entry =>
+										Tuple.make(entry.restarts, entry.elsewhere)
+									)
+								).id
+							)
+					}),
 					Option.filter(() => pageOf(route) === HOME),
 					Option.orElse(() => Option.liftPredicate(MACHINE, () => Option.isSome(AsyncResult.value(inventory))))
 				)
@@ -220,7 +241,8 @@ export function selectHistory(
 		effectiveApp,
 		implicitDetailVisible: layout.implicitDetailVisible,
 		inventory,
-		processDays: Equal.equals(current.effectiveApp, effectiveApp) ? current.processDays : AsyncResult.initial()
+		processDays: Equal.equals(current.effectiveApp, effectiveApp) ? current.processDays : AsyncResult.initial(),
+		starts: current.starts
 	}
 }
 

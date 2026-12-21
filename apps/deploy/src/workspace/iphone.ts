@@ -57,7 +57,7 @@ function page(screen: DeployScreen, theme: Theme) {
 	} satisfies ColumnOptions<never>
 }
 
-// The page's list beside the chosen service, or folded the list with the service pushed over it; the home fills the window alone until one of its rows opens a service beside it.
+// The page's list beside the chosen service, or folded the list with the service pushed over it; open, the home's list stands beside its first answer from the start.
 export function Workspace(h: PhoneHost, screen: DeployScreen) {
 	return NativeTheme(h, theme => {
 		const ui = nativeComponents<never>(theme.scheme)

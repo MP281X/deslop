@@ -14,7 +14,7 @@ import {AppId, InventoryItem, InventoryWatch, ItemId, SourceRead, UnitId} from '
 import {rowsOf} from '#inventory/screen.ts'
 import {DeployError} from '#machine/contract.ts'
 import {MACHINE} from '#machine/screen.ts'
-import {AppHour} from '#metrics/contract.ts'
+import {AppHour, AppStarts} from '#metrics/contract.ts'
 
 const now = DateTime.makeUnsafe(0)
 const first = ItemId.make('user:deslop-first.service')
@@ -25,7 +25,8 @@ const empty = {
 	appHistory: AsyncResult.initial(),
 	defaultApp: Option.none(),
 	effectiveApp: Option.none(),
-	processDays: AsyncResult.initial()
+	processDays: AsyncResult.initial(),
+	starts: AsyncResult.initial()
 }
 
 function unitItem(id: ItemId) {
@@ -62,6 +63,35 @@ it('maps only owned app units to their exact Scope source over the hour on scree
 	assert.deepStrictEqual(scopePath({...service, owned: Option.none()}), Option.none())
 	assert.deepStrictEqual(scopePath({...service, scope: Option.some('system')}), Option.none())
 	assert.deepStrictEqual(scopePath(unitItem(ItemId.make('user:preview-stash.service'))), Option.none())
+})
+
+it('opens the failed row the home ranks first: the most restarts, else the inventory order', () => {
+	const failing = AsyncResult.success(
+		InventoryWatch.make({
+			items: [
+				{...unitItem(first), health: 'error' as const},
+				{...unitItem(second), health: 'error' as const}
+			],
+			scopeOrigin: Option.none(),
+			sources: [],
+			time: now
+		})
+	)
+	assert.deepStrictEqual(
+		selectHistory(empty, home, failing, {implicitDetailVisible: true}).defaultApp,
+		Option.some(first)
+	)
+	const starts = AsyncResult.success(
+		AppStarts.make({
+			apps: [{at: Array.makeBy(5, minute => DateTime.makeUnsafe(-minute * 60_000)), id: secondKey}],
+			error: Option.none(),
+			time: now
+		})
+	)
+	assert.deepStrictEqual(
+		selectHistory({...empty, starts}, home, failing, {implicitDetailVisible: true}).defaultApp,
+		Option.some(second)
+	)
 })
 
 it('shows the machine until a service is chosen, without asking for any process history', () => {

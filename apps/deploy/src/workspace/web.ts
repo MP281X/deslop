@@ -68,7 +68,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 				name: 'Deploy',
 				notice: screen.notice,
 				retry: screen.retry,
-				// The same search the iPhone's bar sends: the page's rows, and on the home every app and job.
+				// The bar's search: the page's rows, and on the home every app and job.
 				search: screen
 					.search(SearchInput(h, {label: screen.searchPrompt, placeholder: SEARCH_OR_JUMP}), 'input')
 					.attr('name', 'search')

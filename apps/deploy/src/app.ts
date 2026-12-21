@@ -286,9 +286,20 @@ const Screen = Component.define({
 		},
 		Sort: ($, message) => $.evolve({sort: nextSort($.model.sort, message.metric)}),
 		SortBy: ($, message) => $.evolve({sort: sortBy($.model.sort, message.choice)}),
-		Starts: ($, message) => $.evolve({starts: message.result}),
-		// Elsewhere, such as the Apps page, an app opens without holding the home's ranking.
-		ToggleRoot: ($, message) => $.evolve({expanded: toggleRoot($.model.expanded, message.key), held: []}),
+		// Restarts reorder trouble, so the home's default detail follows its ranking.
+		Starts: ($, message) =>
+			$.evolve({
+				...selectHistory({...$.model, starts: message.result}, $.model.route, $.model.inventory, {
+					implicitDetailVisible: $.model.implicitDetailVisible
+				}),
+				starts: message.result
+			}),
+		// Elsewhere, such as the Apps page, an app opens without holding the home's ranking; a branch opened in the home's detail keeps it held.
+		ToggleRoot: ($, message) =>
+			$.evolve({
+				expanded: toggleRoot($.model.expanded, message.key),
+				held: pageOf($.model.route) === HOME ? $.model.held : []
+			}),
 		Tracks: ($, message) => $.evolve({tracks: {...$.model.tracks, [message.id]: message.result}})
 	}
 })

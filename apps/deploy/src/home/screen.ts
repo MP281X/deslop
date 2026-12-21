@@ -580,6 +580,11 @@ export function heatOf(
 	return 'calm'
 }
 
+// Whether a row's newest CPU spikes, which alone gives its figure the warning ink: a warning state says itself in its line.
+export function spikes(cpu: Series) {
+	return Option.exists(latestOf(cpu), value => value >= SPIKE)
+}
+
 // A restart count as the home prints it beside a name, `↻5`: a lone restart, such as an update, says nothing.
 export function restartMark(count: number) {
 	return count <= 1 ? undefined : `↻${count}`
@@ -592,7 +597,8 @@ export type HeatRank = {readonly heat: Heat; readonly load: number; readonly res
 export const heatOrder = Order.combineAll<HeatRank>([
 	Order.mapInput(Order.Number, entry => HEAT_RANK[entry.heat]),
 	Order.mapInput(Order.flip(Order.Number), entry => (entry.heat === 'error' ? entry.restarts : 0)),
-	Order.mapInput(Order.flip(Order.Number), entry => entry.load)
+	// Trouble keeps the inventory's order past its restarts, as the default detail picks it; the rest rank by load.
+	Order.mapInput(Order.flip(Order.Number), entry => (entry.heat === 'error' ? 0 : entry.load))
 ])
 
 // What a ranked row says under its name: its state word while it needs a look, then why it stopped, or else how long it has run, such as `Restarting · exit 1`.
@@ -618,20 +624,30 @@ export function alarmOf(state: State) {
 }
 
 // The machine's live strip, CPU · RAM · Disk side by side: each one's newest figure in its state's ink, what it is of, and its span as a spark on the machine's real capacity.
-export function hostBands(board: Board, machine: {readonly diskTotal: number; readonly memoryTotal: number}) {
+export function hostBands(
+	board: Board,
+	machine: {
+		readonly diskTotal: number
+		readonly diskUsed: Option.Option<number>
+		readonly latestCpu: Option.Option<number>
+		readonly memoryTotal: number
+	}
+) {
 	const totals = timeline(board, Option.none())
 	return Array.map(
 		[
-			{capacity: 100, metric: 'cpu', points: totals.cpu},
-			{capacity: machine.memoryTotal, metric: 'memory', points: totals.memory},
+			{capacity: 100, latest: machine.latestCpu, metric: 'cpu', points: totals.cpu},
+			{capacity: machine.memoryTotal, latest: Option.none<number>(), metric: 'memory', points: totals.memory},
 			{
 				capacity: machine.diskTotal,
+				latest: machine.diskUsed,
 				metric: 'storage',
 				points: Array.map(board.moments, moment => Option.flatMap(moment, Struct.get('storage')))
 			}
 		] as const,
 		band => {
-			const newest = latestOf(band.points)
+			// The figure as last measured where the machine reads it apart from the slots, which a long span averages; else the newest slot.
+			const newest = Option.orElse(band.latest, () => latestOf(band.points))
 			// CPU says its peak over the span; RAM and disk what they are of.
 			const peakNote = pipe(
 				peak(band.points),

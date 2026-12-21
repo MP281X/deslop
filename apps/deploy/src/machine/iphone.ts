@@ -20,7 +20,16 @@ import {MACHINE, HISTORY_UNAVAILABLE, noReadings} from './screen.ts'
 
 import {appRow, resourceBands} from '#home/iphone.ts'
 import type {TimelineMetric} from '#home/screen.ts'
-import {alarmOf, capacityBands, capacityPoints, hasReadings, heatLine, latestOf, restartMark} from '#home/screen.ts'
+import {
+	alarmOf,
+	capacityBands,
+	capacityPoints,
+	hasReadings,
+	heatLine,
+	latestOf,
+	restartMark,
+	spikes
+} from '#home/screen.ts'
 import type {AppId} from '#inventory/contract.ts'
 
 // The spans the iPhone's switch offers: a month's ten-minute slots read too fine at its width.
@@ -146,7 +155,7 @@ function heatValue(theme: Theme, entry: DeployScreen['usage'][number]) {
 	if (entry.heat === 'error') {
 		return {color: palette.error, value: restartMark(entry.restarts) ?? cpu}
 	}
-	return {color: entry.heat === 'warning' ? palette.warning : undefined, value: cpu}
+	return {color: spikes(entry.cpu) ? palette.warning : undefined, value: cpu}
 }
 
 // The machine's page, the app's home: the live CPU · RAM · Disk strip, then every service ranked by heat, trouble first, each opening its processes in place. A search shows only what it finds.

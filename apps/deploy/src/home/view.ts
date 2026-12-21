@@ -1,7 +1,7 @@
 import {Array, Function, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
-import {STATUS, percentOf} from '@deslop/components/format'
+import {STATUS, figureText, percentOf} from '@deslop/components/format'
 import {sectionOf} from '@deslop/components/sections'
 import type {Tone} from '@deslop/components/tokens'
 import {Spark} from '@deslop/components/web/chart'
@@ -41,6 +41,7 @@ import {
 	processFigure,
 	restartMark,
 	restartsLine,
+	spikes,
 	saysState,
 	sortLabel,
 	subtree,
@@ -64,10 +65,12 @@ const COLUMNS = {
 	status: {label: 'Status', width: 'max-content'}
 } satisfies Record<string, ColumnOptions>
 
-// The home's ranked rows: the name, then its CPU over the span beside its figure. RAM stands in the detail.
+// The home's ranked rows: the name, then its CPU over the span beside its figure; RAM stands in the detail. An MCP view ranked by RAM or disk shows that figure instead.
 const HEAT_COLUMNS = {
 	cpu: {end: true, label: LABEL.cpu, width: 'minmax(104px, 144px)'},
-	name: COLUMNS.name
+	memory: {end: true, label: LABEL.memory, width: 'minmax(88px, 144px)'},
+	name: COLUMNS.name,
+	storage: {end: true, label: LABEL.storage, width: 'minmax(88px, 144px)'}
 } satisfies Record<string, ColumnOptions>
 
 // The CPU cell a row of each table draws, kept as one value each so a row's cell is built again only when its readings change.
@@ -359,6 +362,29 @@ export function emptyLine(h: WebHost, screen: AppsTableOptions) {
 	]
 }
 
+// A ranked row's figure: its CPU over the span beside its newest reading, in the warning ink while it spikes; an MCP view ranked by RAM or disk says that reading.
+function heatFigure(
+	h: WebHost,
+	screen: HeatOptions,
+	entry: HeatOptions['usage'][number],
+	options: {readonly charted: boolean}
+) {
+	if (screen.usageMetric !== 'cpu') {
+		return Cell(h, HEAT_COLUMNS[screen.usageMetric])
+			.key(screen.usageMetric)
+			.children(
+				Text(h, {
+					text: Option.match(entry.reading, {
+						onNone: Function.constant('—'),
+						onSome: reading => figureText(reading.figure)
+					})
+				})
+			)
+	}
+	if (!options.charted || Option.isNone(screen.machine)) return Cell(h, HEAT_COLUMNS.cpu).key('cpu')
+	return h.lazy(cpuCell, entry.cpu, screen.processBoard, entry.app.title, spikes(entry.cpu) ? HEAT_SPIKE : HEAT_CPU)
+}
+
 // The ranked services as the home draws them or an MCP view reads them: without `expandApp` the rows only read.
 export type HeatOptions = AppsTableOptions & {
 	readonly expandApp?: DeployScreen['expandApp']
@@ -370,8 +396,8 @@ export type HeatOptions = AppsTableOptions & {
 export function heatTable(h: WebHost, screen: HeatOptions) {
 	const axis = trackAxis(screen.processBoard, screen)
 	return Table(h, {
-		columns: [HEAT_COLUMNS.name, HEAT_COLUMNS.cpu],
-		head: ['Name', [Meta(h, `${axis[0]}–${axis[1]}`), LABEL.cpu]],
+		columns: [HEAT_COLUMNS.name, HEAT_COLUMNS[screen.usageMetric]],
+		head: ['Name', [Meta(h, `${axis[0]}–${axis[1]}`), LABEL[screen.usageMetric]]],
 		key: 'heat',
 		label: 'Services by heat',
 		rows: Array.flatMap(screen.usage, entry => {
@@ -386,7 +412,6 @@ export function heatTable(h: WebHost, screen: HeatOptions) {
 			const tone = Option.getOrUndefined(alarmOf(entry.app.status.tone))
 			const charted = entry.app.page === 'apps' && entry.app.item.kind !== 'port'
 			const line = heatLine(entry.app)
-			const cpu = entry.heat === 'warning' ? HEAT_SPIKE : HEAT_CPU
 			return [
 				TableRow(h, {key: entry.app.id}).children(
 					Cell(h, HEAT_COLUMNS.name, {name: true}).children(
@@ -410,9 +435,7 @@ export function heatTable(h: WebHost, screen: HeatOptions) {
 						),
 						...Option.toArray(Option.map(line, text => Meta(h, text, Option.none(), {tone})))
 					),
-					charted && Predicate.isNotUndefined(screen.machine)
-						? h.lazy(cpuCell, entry.cpu, screen.processBoard, entry.app.title, cpu)
-						: Cell(h, HEAT_COLUMNS.cpu).key('cpu')
+					heatFigure(h, screen, entry, {charted})
 				),
 				...Array.map(proc.rows, process =>
 					TableRow(h, {key: `${entry.app.id}:${process.row.key}`}).children(
@@ -422,7 +445,9 @@ export function heatTable(h: WebHost, screen: HeatOptions) {
 							Text(h, {ends: true, text: process.title}),
 							process.row.stopped && Meta(h, STATUS.stopped)
 						),
-						Cell(h, HEAT_COLUMNS.cpu).children(Text(h, {text: processFigure(process.row, 'cpu')}))
+						Cell(h, HEAT_COLUMNS[screen.usageMetric]).children(
+							Text(h, {text: processFigure(process.row, screen.usageMetric)})
+						)
 					)
 				)
 			]
