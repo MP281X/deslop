@@ -78,6 +78,8 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 				detail: detail(h, screen),
 				detailKey: screen.selection.id,
 				list: {
+					// Headless rows under their day, led on Upcoming by the next train's card, so the rows land where the bones stood.
+					bones: screen.section === 'upcoming' ? {slots: ['hero']} : {},
 					content: () =>
 						Option.match(screen.itinerary, {
 							onNone: Function.constUndefined,

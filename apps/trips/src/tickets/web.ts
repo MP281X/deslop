@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, String, pipe} from 'effect'
+import {Array, Function, HashSet, Number, Option, String, Struct, pipe} from 'effect'
 
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Icon} from '@deslop/components/web'
@@ -22,17 +22,19 @@ import {OPENING_TICKET, Preview, TICKET_WORDS} from './view.ts'
 import {TRIPS_WORDS, ticketNote} from '#home/screen.ts'
 import type {TripDocument} from '#itinerary/screen.ts'
 
-// Several tickets for the open day are a choice in the block's label, each by its short name so the row fits a folded pane; one shows as it is. One that can't open offline can't be chosen.
+// Several tickets for the open day are a choice on their own line inside the block's gutter, each by its short name so the row fits a folded pane; one shows as it is. One that can't open offline can't be chosen.
 function chooser(h: WebHost, screen: TripsScreen) {
 	if (screen.tickets.length < 2) return undefined
-	return Segmented(h, 'Tickets').children(
-		Array.map(screen.tickets, doc =>
-			screen.legAction(
-				SegmentButton(h, {current: Option.exists(screen.ticket, chosen => chosen.id === doc.id), label: doc.label})
-					.key(doc.id)
-					.disabled(screen.local && !doc.saved),
-				'click',
-				() => Option.some(`ticket:${doc.id}`)
+	return Block(h, {key: 'choose'}).children(
+		Segmented(h, 'Tickets').children(
+			Array.map(screen.tickets, doc =>
+				screen.legAction(
+					SegmentButton(h, {current: Option.exists(screen.ticket, chosen => chosen.id === doc.id), label: doc.short})
+						.key(doc.id)
+						.disabled(screen.local && !doc.saved),
+					'click',
+					() => Option.some(`ticket:${doc.id}`)
+				)
 			)
 		)
 	)
@@ -88,28 +90,56 @@ export function ticketBlock(h: WebHost, screen: TripsScreen) {
 	)
 	const zoomed = Preview.is('Ready')(screen.preview.result) && screen.preview.result.zoomed
 	if (!screen.ticketChosen) {
+		// The card's ticket shows under the buttons, so its code is ready at the gate without a tap; the buttons keep only what the card does not show, and several card tickets switch in place.
+		const card = Option.filter(screen.dayTicket, () => !Preview.is('Failed')(screen.preview.result))
+		const shown = HashSet.fromIterable(Option.isSome(card) ? Array.map(screen.dayTickets, Struct.get('id')) : [])
+		const listed = Array.filter(screen.tickets, doc => !HashSet.has(shown, doc.id))
 		return Block(h, {key: 'ticket', label}).children(
-			BlockLabel(h, {count: screen.tickets.length > 1 ? screen.tickets.length : undefined, label}),
-			Wrap(h).children(
-				Array.map(screen.tickets, doc => {
-					const button = Button(h, {
-						disabled: (screen.local && !doc.saved) || Option.contains(screen.openingDocument, doc.id)
+			BlockLabel(h, {
+				count: screen.tickets.length > 1 ? screen.tickets.length : undefined,
+				label,
+				// The card's ticket opens whole, where it zooms, as a press on its own button did.
+				trailing: Option.getOrUndefined(
+					Option.map(card, ticket =>
+						screen.legAction(
+							IconButton(h, {label: 'Zoom ticket', symbol: 'magnifyingglass'}).key('zoom'),
+							'click',
+							() => Option.some(`ticket:${ticket.id}`)
+						)
+					)
+				)
+			}),
+			Array.isReadonlyArrayNonEmpty(listed) &&
+				Wrap(h).children(
+					Array.map(listed, doc => {
+						const button = Button(h, {
+							disabled: (screen.local && !doc.saved) || Option.contains(screen.openingDocument, doc.id)
+						})
+							.key(doc.id)
+							.attr('title', Option.getOrUndefined(ticketNote(screen, doc)))
+						return (
+							doc.mime === 'application/vnd.apple.pkpass'
+								? screen.openDocument(button, 'click', doc.id)
+								: screen.legAction(button, 'click', () => Option.some(`ticket:${doc.id}`))
+						).children(Icon(h, doc.symbol, 14), doc.label)
 					})
-						.key(doc.id)
-						.attr('title', Option.getOrUndefined(ticketNote(screen, doc)))
-					return (
-						doc.mime === 'application/vnd.apple.pkpass'
-							? screen.openDocument(button, 'click', doc.id)
-							: screen.legAction(button, 'click', () => Option.some(`ticket:${doc.id}`))
-					).children(Icon(h, doc.symbol, 14), doc.label)
-				})
-			),
-			// The open day's own ticket under the buttons, so its code is ready at the gate without a tap.
+				),
 			...pipe(
-				screen.dayTicket,
-				Option.filter(() => Preview.is('Ready')(screen.preview.result)),
-				Option.map(ticket => ticketView(h, screen, ticket)),
-				Option.toArray
+				card,
+				Option.map(ticket => [
+					screen.dayTickets.length > 1 &&
+						Segmented(h, 'Tickets').children(
+							Array.map(screen.dayTickets, doc =>
+								screen.chooseDayTicket(
+									SegmentButton(h, {current: doc.id === ticket.id, label: doc.short}).key(doc.id),
+									'click',
+									() => Option.some(doc.id)
+								)
+							)
+						),
+					ticketView(h, screen, ticket)
+				]),
+				Option.getOrElse(Array.empty)
 			)
 		)
 	}

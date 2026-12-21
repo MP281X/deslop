@@ -76,6 +76,8 @@ export const Model = Schema.Struct({
 	board: BoardRead,
 	copy: Schema.OptionFromUndefinedOr(LocalBoard),
 	copyReady: Schema.Boolean,
+	// The ticket switched to on the open day's ticket card, which shows its own code in place; the day's first otherwise. Preserved across folds.
+	dayDocument: Schema.OptionFromUndefinedOr(DocumentId),
 	detailVisible: Schema.Boolean,
 	dialog: Schema.OptionFromUndefinedOr(Dialog),
 	document: Schema.OptionFromUndefinedOr(DocumentId),
@@ -121,8 +123,10 @@ export const Message = UiSchema.TaggedEnum({
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
 	OpenDocument: {id: DocumentId},
 	OpenUrl: {url: Schema.String},
-	OpenedDelete: {id: FlightId},
 	// A train's row opens its travel day, which lists its tickets; a ticket opens only when chosen there.
+	// The next train's card: its day, or with `ticket` the day's ticket as the Live Activity's tap opens it.
+	OpenedCard: {id: FlightId, ticket: Schema.Boolean},
+	OpenedDelete: {id: FlightId},
 	OpenedLeg: {id: FlightId},
 	Reachable: {reachable: Schema.Boolean},
 	Reopened: {copy: Schema.OptionFromUndefinedOr(LocalBoard)},
@@ -134,6 +138,8 @@ export const Message = UiSchema.TaggedEnum({
 	Searched: {query: Schema.String},
 	Select: {document: Schema.Option(DocumentId), id: FlightId},
 	Shares: {settled: SettledShares},
+	// Another of the open day's tickets on its card, switched in place.
+	ShowDayTicket: {id: DocumentId},
 	ShowList: {},
 	ShowSection: {section: TripsTab},
 	Waited: {}
@@ -353,6 +359,16 @@ export const update = {
 		$.evolve({error: Option.none(), openingDocument: Option.some(message.id)}).run(openWallet(message.id)),
 	OpenUrl: ($, message) =>
 		$.run(Command.match(OpenUrl.make({url: message.url}), {onFailure: openFailure, onSuccess: () => Component.noop})),
+	OpenedCard: ($, message) =>
+		$.evolve({document: Option.none()}).run(
+			navigateTo(
+				$.model.route,
+				TripsRoute.Day({
+					params: {id: message.id},
+					search: {ticket: message.ticket ? Option.some('open' as const) : Option.none()}
+				})
+			)
+		),
 	OpenedDelete: ($, message) => {
 		if (!AsyncResult.isSuccess($.model.board)) return $.model
 		if (Option.isNone(ownerOf($.model.account)) || Option.isSome($.model.dialog)) {
@@ -393,6 +409,8 @@ export const update = {
 				...(Option.exists($.model.dialog, Dialog.isAnyOf(['Failure'])) && {dialog: Option.none()}),
 				...(isOpen($.model.route) &&
 					!Equal.equals(targetOf($.model.route), targetOf(message.route)) && {document: Option.none()}),
+				// The ticket switched to on one day's card is that day's only.
+				...(!Equal.equals(targetOf($.model.route), targetOf(message.route)) && {dayDocument: Option.none()}),
 				route: message.route
 			}),
 			isOpen,
@@ -402,7 +420,11 @@ export const update = {
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
 	Searched: ($, message) => $.evolve({query: message.query}),
 	Select: ($, message) => {
-		const selected = $.evolve({document: message.document})
+		// A ticket chosen whole is the one its day's card shows once closed.
+		const selected = $.evolve({
+			dayDocument: Option.orElse(message.document, () => $.model.dayDocument),
+			document: message.document
+		})
 		const step = Option.contains(targetOf($.model.route), message.id)
 			? selected
 			: selected.run(navigateTo($.model.route, dayRoute(message.id)))
@@ -445,6 +467,7 @@ export const update = {
 		}
 		return $.evolve({shares: message.settled.queued})
 	},
+	ShowDayTicket: ($, message) => $.evolve({dayDocument: Option.some(message.id)}),
 	// The web breadcrumb always opens the trips list.
 	ShowList: $ => $.run(navigation.issue('back', $.model.route, home)),
 	// Another section closes the day open from this one, so its journey and ticket do not stand beside the other list.

@@ -5,7 +5,16 @@ import {NOT_FOUND, STATUS, spanOf} from '@deslop/components/format'
 import {swipeRow} from '@deslop/components/native/commands'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {MONO_LINE, MONO_VALUE, fact, linkRow, list, section, statusChip} from '@deslop/components/native/pane'
+import {
+	MONO_LINE,
+	MONO_VALUE,
+	fact,
+	linkRow,
+	list,
+	rowAction,
+	section,
+	statusChip
+} from '@deslop/components/native/pane'
 import type {Leaf} from '@deslop/components/native/pane'
 import {routeStrip} from '@deslop/components/native/route'
 import type {ColumnOptions} from '@deslop/components/native/split'
@@ -26,7 +35,7 @@ import {DAY_TITLE, changedTo, routeOfDay, ticketNote, TRIPS_WORDS} from '#home/s
 import {TIGHT_CHANGE} from '#itinerary/screen.ts'
 import type {Leg} from '#itinerary/screen.ts'
 import {postShort, postWas} from '#itinerary/shared.ts'
-import {WALLET, dayTicketView, ticketContent, ticketRows} from '#tickets/iphone.ts'
+import {dayTicketView, listedTickets, ticketContent, ticketRows} from '#tickets/iphone.ts'
 import {Dialog} from '#workspace/screen.ts'
 
 // While the day loads its title is the noun it will name, so the header never stands empty.
@@ -84,19 +93,18 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 				)
 		})
 	}
+	// The station's name opens it in Maps; the timeline's dot already marks the place, so the name carries no pin of its own.
 	function station(name: string, url: string) {
 		return screen.openUrl(
 			system
 				.Button<never>()
-				.prop('label', name)
-				.prop('systemImage', 'mappin')
 				.prop('modifiers', [
 					PLAIN,
-					HEADING,
-					Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
 					Modifier.cases.accessibilityLabel.make({label: PLACE_WORDS.maps(name)}),
-					Modifier.cases.frame.make({minHeight: Option.some(44)})
-				]),
+					// Tall enough to tap, without pushing its platform a line away from it.
+					Modifier.cases.frame.make({minHeight: Option.some(32)})
+				])
+				.children(text(name, [HEADING, Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}})])),
 			'buttonPress',
 			url
 		)
@@ -208,6 +216,7 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 				system
 					.Column<never>()
 					.prop('alignment', 'leading')
+					.prop('spacing', 2)
 					.prop('modifiers', [LEADING])
 					.children(
 						station(leg.from, leg.fromMapUrl),
@@ -221,6 +230,7 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 				system
 					.Column<never>()
 					.prop('alignment', 'leading')
+					.prop('spacing', 2)
 					.prop('modifiers', [LEADING])
 					.children(
 						station(leg.to, leg.toMapUrl),
@@ -264,9 +274,9 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 	})
 }
 
-// The open day: its trains down one timeline, each with its own swipe to delete, a change to a flight with its distance check, the day's tickets, then what the booking says and who travels.
+// The open day: its trains down one timeline, each with its own swipe to delete, a change to a flight with its distance check, the day's ticket card, any ticket it does not show, then what the booking says and who travels.
 function dayList(screen: TripsScreen, theme: Theme, pass: TripDetail) {
-	const documents = Array.filter(screen.tickets, doc => doc.mime !== WALLET)
+	const documents = listedTickets(screen)
 	const day = Option.flatMap(screen.itinerary, Struct.get('selected'))
 	return list<never>(system, {
 		grouped: true,
@@ -292,7 +302,9 @@ function dayList(screen: TripsScreen, theme: Theme, pass: TripDetail) {
 					section<never>(
 						system,
 						'day-ticket',
-						pipe(screen.dayTicket, Option.map(Struct.get('label')), Option.getOrElse(Function.constant('Ticket'))),
+						screen.dayTickets.length > 1
+							? 'Tickets'
+							: pipe(screen.dayTicket, Option.map(Struct.get('label')), Option.getOrElse(Function.constant('Ticket'))),
 						view
 					)
 				)
@@ -351,7 +363,28 @@ function dayList(screen: TripsScreen, theme: Theme, pass: TripDetail) {
 							wrap: true
 						})
 					)
-				)
+				),
+			// A single train's Delete closes its day, as Calendar closes an event with its own: a labelled Delete beside the title would crowd it out of a folded bar, and its swipe alone goes unfound. It asks at the train's row.
+			...pipe(
+				Array.head(pass.entries),
+				Option.filter(() => pass.entries.length === 1 && !screen.local && !screen.stale),
+				Option.map(entry =>
+					section<never>(system, 'delete', '', [
+						rowAction<never>(
+							system,
+							{
+								destructive: true,
+								disabled: false,
+								label: DELETE.label,
+								spoken: `${DELETE.label} ${entry.leg.number}`,
+								symbol: DELETE.symbol
+							},
+							el => screen.legAction(el, 'buttonPress', () => Option.some(entry.leg.id))
+						)
+					])
+				),
+				Option.toArray
+			)
 		]
 	})
 }
@@ -370,7 +403,7 @@ export function detail(screen: TripsScreen, theme: Theme) {
 				read: screen.loading ? LOADING : READY,
 				title: DAY_TITLE
 			}) satisfies ColumnOptions<never>,
-		// A train opens its day, named by its stations over its date, with the day's one Delete in its toolbar; a ticket opens in the page's place, with Back to the day.
+		// A train opens its day, named by its stations over its date, with its trains' Deletes in its toolbar's overflow; a ticket opens in the page's place, with Back to the day.
 		onSome: pass => {
 			const day = Option.flatMap(screen.itinerary, Struct.get('selected'))
 			const title = Option.match(day, {onNone: () => DAY_TITLE, onSome: found => found.route})
@@ -387,9 +420,11 @@ export function detail(screen: TripsScreen, theme: Theme) {
 				title: screen.ticketChosen
 					? Option.match(screen.ticket, {onNone: Function.constant(TRIPS_WORDS.chooseTicket), onSome: doc => doc.label})
 					: title,
-				toolbar: screen.ticketChosen
-					? undefined
-					: {actions: deleteActions(pass.entries, {live: !screen.local && !screen.stale}), choose: screen.legAction}
+				// A single train's Delete ends its day's page; several go under the bar's overflow.
+				toolbar:
+					screen.ticketChosen || pass.entries.length < 2
+						? undefined
+						: {actions: deleteActions(pass.entries, {live: !screen.local && !screen.stale}), choose: screen.legAction}
 			} satisfies ColumnOptions<never>
 		}
 	})

@@ -5,7 +5,7 @@ import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
 import type {State} from '@deslop/components/tokens'
 import {Timeline, Stop} from '@deslop/components/web/chart'
 import type {StopPlaceOptions} from '@deslop/components/web/chart'
-import {LinkButton} from '@deslop/components/web/controls'
+import {Button} from '@deslop/components/web/controls'
 import {Wrap} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
 import {Headline} from '@deslop/components/web/headline'
@@ -13,7 +13,7 @@ import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {RouteStrip} from '@deslop/components/web/route'
 import {Chip, Mark} from '@deslop/components/web/status'
-import {Cell, Meta, RowTarget, Table, TableRow, Text} from '@deslop/components/web/table'
+import {Cell, Meta, RowTarget, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions, Target} from '@deslop/components/web/table'
 
 import type {TripsScreen} from '#app'
@@ -29,7 +29,6 @@ import type {Itinerary, Leg, LegState} from '#itinerary/screen.ts'
 import {postShort, postWas} from '#itinerary/shared.ts'
 
 const COMPACT = {
-	day: {label: 'Day', width: '64px'},
 	leg: {label: 'Train', width: 'minmax(0, 1fr)'},
 	places: {end: true, label: 'Seat', width: 'minmax(48px, max-content)'},
 	time: {end: true, label: 'Departs', width: '56px'}
@@ -123,18 +122,21 @@ export function dayTimeline(h: WebHost, legs: readonly Leg[]) {
 	return Timeline(h, 'Timeline').children(Array.flatMap(legs, leg => legStops(h, leg)))
 }
 
-// The board the home leads with while a train is within a day of leaving, as the iPhone's board: its number and countdown, the actual departure large beside the booked one struck and how late it runs, its stations, the platform with the one it moved from, the coach and seat, and the day drawn to scale. Nothing carries a label. Its day and ticket open from it.
+// What a press on the next train's card opens in place, as a row's select opens it: no page load.
+export type CardOpening = (button: ReturnType<typeof Button<never>>) => ReturnType<typeof Button<never>>
+
+// The board the home leads with while a train is within a day of leaving, as the iPhone's board: its number and countdown, the actual departure large beside the booked one struck and how late it runs, its stations, the platform with the one it moved from, the coach and seat, and the day drawn to scale. Nothing carries a label. Its day and ticket open from it in place.
 export function boardHeadline(
 	h: WebHost,
 	train: NextTrain,
-	links: {readonly day: Option.Option<string>; readonly ticket: Option.Option<string>}
+	links: {readonly day: Option.Option<CardOpening>; readonly ticket: Option.Option<CardOpening>}
 ) {
 	return Headline(h, 'next', {
 		after: [
 			RouteStrip(h, train.route),
 			Wrap(h).children(
-				...Option.toArray(Option.map(links.ticket, href => LinkButton(h, {href}).children('Ticket'))),
-				...Option.toArray(Option.map(links.day, href => LinkButton(h, {href}).children(DAY_TITLE)))
+				...Option.toArray(Option.map(links.ticket, open => open(Button(h).key('ticket')).children('Ticket'))),
+				...Option.toArray(Option.map(links.day, open => open(Button(h).key('day')).children(DAY_TITLE)))
 			)
 		],
 		facts: [
@@ -188,48 +190,45 @@ export function noTrips(h: WebHost, flights: Pick<Itinerary, 'count'>, section: 
 	return Empty(h, {symbol, title: noneOf(section === 'past' ? 'past trips' : 'upcoming trips')})
 }
 
-// The coming trains one line each, as a departures list sets them: the day, the stations' short names, when it leaves and where its travellers sit; trouble takes the line's state ink.
+// The coming trains one line each under their day, as a departures list sets them: the stations' short names, when it leaves and where its travellers sit; trouble takes the line's state ink, under the names where the column is narrow, so the names keep the row's width.
 function comingTable(
 	h: WebHost,
 	days: readonly (DayRows & {readonly date: string})[],
 	opening: RowOpeningOptions & {readonly key: string}
 ) {
 	return Table(h, {
-		columns: [COMPACT.day, COMPACT.leg, COMPACT.time, COMPACT.places],
+		columns: [COMPACT.leg, COMPACT.time, COMPACT.places],
+		groups: Array.map(days, day =>
+			TableGroup(h, {
+				key: day.id,
+				rows: Array.map(day.legs, leg => {
+					const row = rowOf(leg)
+					const name = `${leg.fromShort} → ${leg.toShort}`
+					return TableRow(h, {key: leg.id}).children(
+						Cell(h, COMPACT.leg, {code: true, name: true}).children(
+							Predicate.isUndefined(opening.target)
+								? Text(h, {text: name})
+								: RowTarget(h, opening.target(leg.id), {
+										current: Option.contains(opening.current, leg.id),
+										label: row.label
+									}).children(Text(h, {text: name})),
+							...pipe(
+								row.lead,
+								Option.filter(lead => lead.state === 'error' || lead.state === 'warning'),
+								Option.map(lead => Meta(h, lead.text, Option.none(), {tone: lead.state})),
+								Option.toArray
+							)
+						),
+						Cell(h, COMPACT.time).children(Text(h, {text: row.time, tone: Option.getOrUndefined(row.timeTone)})),
+						Cell(h, COMPACT.places).children(Text(h, {text: Option.getOrElse(leg.seat, Function.constant(''))}))
+					)
+				}),
+				title: Array.join(Array.dedupe([day.title, day.date]), ' · ')
+			})
+		),
 		headless: true,
 		key: opening.key,
-		label: 'Trains',
-		rows: Array.flatMap(days, day =>
-			Array.map(day.legs, leg => {
-				const row = rowOf(leg)
-				const name = `${leg.fromShort} → ${leg.toShort}`
-				return TableRow(h, {key: leg.id}).children(
-					// `Today`, else `18 Dec` without its weekday.
-					Cell(h, COMPACT.day).children(
-						Meta(
-							h,
-							day.title === 'Today' ? day.title : pipe(day.date, String.split(' '), Array.drop(1), Array.join(' '))
-						)
-					),
-					Cell(h, COMPACT.leg, {code: true, name: true}).children(
-						Predicate.isUndefined(opening.target)
-							? Text(h, {text: name})
-							: RowTarget(h, opening.target(leg.id), {
-									current: Option.contains(opening.current, leg.id),
-									label: row.label
-								}).children(Text(h, {text: name})),
-						...pipe(
-							row.lead,
-							Option.filter(lead => lead.state === 'error' || lead.state === 'warning'),
-							Option.map(lead => Text(h, {text: lead.text, tone: lead.state})),
-							Option.toArray
-						)
-					),
-					Cell(h, COMPACT.time).children(Text(h, {text: row.time, tone: Option.getOrUndefined(row.timeTone)})),
-					Cell(h, COMPACT.places).children(Text(h, {text: Option.getOrElse(leg.seat, Function.constant(''))}))
-				)
-			})
-		)
+		label: 'Trains'
 	})
 }
 
@@ -238,7 +237,10 @@ export function upcomingPage(
 	h: WebHost,
 	flights: Itinerary,
 	train: Option.Option<NextTrain>,
-	opening: RowOpeningOptions & {readonly ticket?: ((id: FlightId) => Option.Option<string>) | undefined}
+	opening: RowOpeningOptions & {
+		readonly day?: ((id: FlightId) => CardOpening) | undefined
+		readonly ticket?: ((id: FlightId) => Option.Option<CardOpening>) | undefined
+	}
 ) {
 	if (Array.isReadonlyArrayEmpty(flights.upcoming)) return [noTrips(h, flights, 'upcoming')]
 	const leading = Option.filter(train, Struct.get('soon'))
@@ -253,7 +255,7 @@ export function upcomingPage(
 			Option.map(leading, found =>
 				boardHeadline(h, found, {
 					// Its day, with the rail, the booking and the delete, opens from the card as a row opens it.
-					day: Predicate.isUndefined(opening.target) ? Option.none() : Option.some(opening.target(found.id).href),
+					day: Predicate.isUndefined(opening.day) ? Option.none() : Option.some(opening.day(found.id)),
 					ticket: Predicate.isUndefined(opening.ticket) ? Option.none() : opening.ticket(found.id)
 				})
 			)
@@ -275,11 +277,9 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 	if (!searching && screen.section === 'upcoming') {
 		return upcomingPage(h, flights, screen.nextTrain, {
 			...opening,
+			day: id => button => screen.openCard(button, 'click', id, false),
 			ticket: id =>
-				Option.liftPredicate(
-					TripsRoute.print(TripsRoute.Day({params: {id}, search: {ticket: Option.some('open')}})),
-					() => screen.ticketed(id)
-				)
+				screen.ticketed(id) ? Option.some(button => screen.openCard(button, 'click', id, true)) : Option.none()
 		})
 	}
 	const days = shownDays(flights, screen.section, screen.query)
