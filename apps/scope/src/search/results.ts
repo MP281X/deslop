@@ -34,20 +34,7 @@ import type {
 	Overview,
 	Runtime
 } from '#telemetry/contract.ts'
-import {failureMessage, logLevelOf} from '#telemetry/shared.ts'
-
-// Apply the same boundary to result text, timeline logs and expanded details.
-export function diagnosticText(text: string) {
-	return pipe(
-		text,
-		String.replaceAll(/https?:\/\/[^\s]+/giu, '[URL]'),
-		String.replaceAll(/\b(?:Bearer|Basic)\s+[^\s,;]+/giu, '[credential]'),
-		String.replaceAll(
-			/\b(?:authorization|cookie|password|token|secret|api[_-]?key)\s*[:=]\s*[^\r\n]+/giu,
-			'[credential]'
-		)
-	)
-}
+import {diagnosticText, failureMessage, logLevelOf} from '#telemetry/shared.ts'
 
 // One flat object of primitive attribute values, without keys that only repeat the span or carry no diagnosis.
 export function attributesFlat(attributes: Attributes, name: string, options: {readonly failedSpan: boolean}) {

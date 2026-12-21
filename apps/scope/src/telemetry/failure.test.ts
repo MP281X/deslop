@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Option, String} from 'effect'
 
-import {failureSummary} from './shared.ts'
+import {failureSummary, logSummary} from './shared.ts'
 
 it('separates the cause from a downloader’s wrapper, retries and stack', () => {
 	const output = [
@@ -21,7 +21,7 @@ it('names common causes and keeps an unfamiliar failure to its first clause', ()
 	assert.strictEqual(failureSummary('(FiberFailure) TimeoutException: timed out').headline, 'Connection timed out')
 	assert.strictEqual(
 		failureSummary('curl: (22) The requested URL returned error: 502').headline,
-		'HTTP 502 from upstream'
+		'HTTP 502 · Bad Gateway'
 	)
 	assert.strictEqual(failureSummary('SQLiteError: SQLITE_BUSY: database is locked').headline, 'Database is locked')
 	assert.deepStrictEqual(failureSummary('Error: Invalid archive; no index found\n    at open'), {
@@ -29,4 +29,16 @@ it('names common causes and keeps an unfamiliar failure to its first clause', ()
 		headline: 'Invalid archive'
 	})
 	assert.isAtMost(failureSummary(String.repeat('a', 500)).headline.length, 60)
+})
+
+it('ignores a retry warning once a request has a final status and preserves counts in ordinary text', () => {
+	assert.strictEqual(
+		failureSummary('WARNING: timed out. Retrying\nERROR: HTTP Error 403: Forbidden').headline,
+		'HTTP 403 · Forbidden'
+	)
+	assert.strictEqual(failureSummary('500 jobs failed to import').headline, '500 jobs failed to import')
+	assert.strictEqual(logSummary('Loaded settings\nConnection refused earlier', 'info'), 'Loaded settings')
+	assert.isFalse(
+		Option.exists(failureSummary('Error: Authorization: Bearer private-key').detail, String.includes('private-key'))
+	)
 })

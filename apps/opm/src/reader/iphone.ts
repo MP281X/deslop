@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, Struct} from 'effect'
+import {Array, Function, Number, Option, Predicate, Struct} from 'effect'
 
 import {couldNotLoad, readingOf} from '@deslop/components/format'
 import {Modifier} from '@deslop/components/native/modifiers'
@@ -12,6 +12,7 @@ import type {OpmScreen} from '#app'
 import {LOADING_PAGE, PAGE_WORDS} from './screen.ts'
 
 import {chapterTitle} from '#chapters/contract.ts'
+import {pageLine} from '#chapters/shared.ts'
 import {loadingChapter} from '#library/screen.ts'
 
 const FILL = Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)})
@@ -26,7 +27,9 @@ function waiting(label: string) {
 // One page of a slot. The pager frames it from the slot's own size, alone or at its side of the spread, so it carries no frame of its own.
 function pageView(screen: OpmScreen, page: Page) {
 	const key = `${screen.renderer}:${page.index}:${page.src}`
-	const label = Modifier.cases.accessibilityLabel.make({label: PAGE_WORDS.page(page.page)})
+	const label = Modifier.cases.accessibilityLabel.make({
+		label: `${screen.reader?.title ?? ''}, ${pageLine(Number.increment(page.page), page.count)}`
+	})
 	// Download retries keep their slot while the other pages remain readable.
 	if (page.failed || page.downloadFailed) {
 		return unavailable<never>(system, {

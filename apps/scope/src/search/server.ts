@@ -30,12 +30,12 @@ import {
 	TracesAnswer
 } from './contract.ts'
 import type {FindTracesParams, ListOperationsParams, MeasureLatencyParams, SearchLogsParams} from './contract.ts'
-import {attributesFlat, diagnosticText, operationPage, pageOf, phrase, pickOperations, traceRow} from './results.ts'
+import {attributesFlat, operationPage, pageOf, phrase, pickOperations, traceRow} from './results.ts'
 
 import {LOG_LEVELS, Log, LogCursor, SourceLog, Span, appName, sideOf} from '#telemetry/contract.ts'
 import type {AppName, ServiceName, SourceLogQuery} from '#telemetry/contract.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
-import {logLevelOf} from '#telemetry/shared.ts'
+import {diagnosticText, logLevelOf} from '#telemetry/shared.ts'
 
 export class Search extends Context.Service<Search>()('@deslop/scope/search/server/Search', {
 	make: Effect.gen(function* () {

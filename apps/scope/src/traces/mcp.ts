@@ -24,7 +24,7 @@ import {landedPage, landedTrace} from './screen.ts'
 import {traceContent} from './web.ts'
 
 import {CompactLog, ToolAttributes} from '#search/contract.ts'
-import {attributesFlat, compactLog, diagnosticText} from '#search/results.ts'
+import {attributesFlat, compactLog} from '#search/results.ts'
 import {
 	AppName,
 	DiagnosticQuery,
@@ -38,7 +38,7 @@ import {
 import type {Attributes, DiagnosticLog, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 import {spanFailureText} from '#telemetry/screen.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
-import {brokenSpans, failureMessage} from '#telemetry/shared.ts'
+import {brokenSpans, diagnosticText, failureMessage} from '#telemetry/shared.ts'
 
 // The failing span's own lines the model reads; the page shows every span's.
 const FAILURE_LOGS = 10

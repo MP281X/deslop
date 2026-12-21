@@ -25,7 +25,7 @@ import {ScopeReadFailure, ScopeReads, readProblem} from '#reads'
 
 import {DiagnosticLog, DiagnosticQuery, DiagnosticRead, LogCursor, SpanLocator, TraceRead} from './contract.ts'
 import type {Attributes, TraceId, TraceSpan} from './contract.ts'
-import {failureMessage, failureSummary, logLevelOf, logSummary} from './shared.ts'
+import {HTTP_REASONS, failureMessage, failureSummary, httpStatusLabel, logLevelOf, logSummary} from './shared.ts'
 
 // The HTTP attributes a failed span's error line already reads, so its details do not repeat them.
 const HTTP_ATTRIBUTES = [
@@ -37,22 +37,6 @@ const HTTP_ATTRIBUTES = [
 	'url.path',
 	'url.scheme'
 ] as const
-
-// Name common HTTP failures even when the trace records only the numeric code.
-export const HTTP_REASONS: Readonly<Record<string, string>> = {
-	'400': 'Bad Request',
-	'401': 'Unauthorized',
-	'403': 'Forbidden',
-	'404': 'Not Found',
-	'405': 'Method Not Allowed',
-	'408': 'Request Timeout',
-	'409': 'Conflict',
-	'429': 'Too Many Requests',
-	'500': 'Internal Server Error',
-	'502': 'Bad Gateway',
-	'503': 'Service Unavailable',
-	'504': 'Gateway Timeout'
-}
 
 export type DiagnosticResult = typeof DiagnosticResult.Type
 export const DiagnosticResult = AsyncResult.Schema({error: ScopeReadFailure, success: DiagnosticRead})
@@ -272,7 +256,7 @@ function httpStatus(code: string) {
 export function failureOf(span: TraceSpan) {
 	const message = Option.getOrElse(failureMessage(span), Function.constant('Failed without a message'))
 	return pipe(
-		message,
+		String.trim(message),
 		String.match(/^StatusCode error \((?<status>\d{3}) (?<method>\w+) (?<address>https?:\/\/[^\s)]+)\)$/u),
 		Option.flatMap(parts =>
 			Option.map(Option.fromUndefinedOr(httpUrl(parts.groups?.['address'] ?? '')), url => ({
@@ -289,25 +273,11 @@ export function failureOf(span: TraceSpan) {
 	)
 }
 
-export function httpStatusLabel(code: string) {
-	const reason = HTTP_REASONS[code]
-	return Predicate.isUndefined(reason) ? `HTTP ${code}` : `HTTP ${code} · ${reason}`
-}
-
-// Keep the familiar status and reason for an Effect HTTP request.
-export function failureWords(error: string) {
-	return pipe(
-		String.match(error, /^StatusCode error \((?<code>\d{3}) \w+ https?:\/\/[^\s)]+\)$/u),
-		Option.flatMap(found => Option.fromUndefinedOr(found.groups?.['code'])),
-		Option.match({onNone: () => failureSummary(error).headline, onSome: httpStatusLabel})
-	)
-}
-
 // Why a run broke, as a row says it: `TimeoutError in board.fetch`, or the span alone.
 export function causeOf(failure: {readonly error: Option.Option<string>; readonly span: string}) {
 	return Option.match(failure.error, {
 		onNone: () => failure.span,
-		onSome: error => `${failureWords(error)} in ${failure.span}`
+		onSome: error => `${failureSummary(error).headline} in ${failure.span}`
 	})
 }
 
@@ -336,7 +306,8 @@ export function spanFailureText(
 	attributes: Option.Option<Attributes> = Option.none(),
 	raw = failureMessage(span)
 ) {
-	const message = Option.filter(raw, text => text !== span.name)
+	const message = Option.filter(raw, text => String.trim(text) !== span.name)
+	const trimmed = Option.map(message, String.trim)
 	const attrDetail = Option.flatMap(attributes, values => {
 		const method = pipe(values, Record.get('http.request.method'), Option.filter(Predicate.isString))
 		return pipe(
@@ -346,7 +317,7 @@ export function spanFailureText(
 		)
 	})
 	const parsedStatus = pipe(
-		message,
+		trimmed,
 		Option.flatMap(text =>
 			String.match(text, /^StatusCode error \((?<status>\d{3}) (?<method>\w+) (?<address>https?:\/\/\S+)\)$/u)
 		),
@@ -360,7 +331,7 @@ export function spanFailureText(
 		}))
 	)
 	const parsedCode = pipe(
-		message,
+		trimmed,
 		Option.flatMap(text => String.match(text, /^(?:HTTP\s+)?(?<status>[45]\d{2})$/u)),
 		Option.map(matched => ({detail: attrDetail, error: Option.some(httpStatusLabel(matched.groups?.['status'] ?? ''))}))
 	)
@@ -394,9 +365,9 @@ export function spanSummary(span: TraceSpan, attributes: Option.Option<Attribute
 	const summary = Option.map(cause.error, failureSummary)
 	return {
 		detail: pipe(
-			summary,
-			Option.flatMap(Struct.get('detail')),
-			Option.orElse(() => Option.map(cause.detail, String.slice(0, 72)))
+			cause.detail,
+			Option.map(String.slice(0, 72)),
+			Option.orElse(() => Option.flatMap(summary, Struct.get('detail')))
 		),
 		error: Option.map(summary, Struct.get('headline'))
 	}

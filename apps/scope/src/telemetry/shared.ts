@@ -21,6 +21,22 @@ const CAUSES = [
 	[/EACCES|EPERM/iu, 'Permission denied']
 ] as const
 
+// Name common HTTP failures even when the trace records only the numeric code.
+export const HTTP_REASONS: Readonly<Record<string, string>> = {
+	'400': 'Bad Request',
+	'401': 'Unauthorized',
+	'403': 'Forbidden',
+	'404': 'Not Found',
+	'405': 'Method Not Allowed',
+	'408': 'Request Timeout',
+	'409': 'Conflict',
+	'429': 'Too Many Requests',
+	'500': 'Internal Server Error',
+	'502': 'Bad Gateway',
+	'503': 'Service Unavailable',
+	'504': 'Gateway Timeout'
+}
+
 // Minimum passing baseline samples required to establish a reliable usual duration.
 export const BASELINE_MIN_SAMPLES = 5
 // Historical lookback for the usual baseline duration (7 days).
@@ -164,6 +180,24 @@ export function slowestSpan(spans: readonly TraceSpan[]) {
 	)
 }
 
+export function httpStatusLabel(code: string) {
+	const reason = HTTP_REASONS[code]
+	return Predicate.isUndefined(reason) ? `HTTP ${code}` : `HTTP ${code} · ${reason}`
+}
+
+// Apply the same boundary to result text, timeline logs and expanded details.
+export function diagnosticText(text: string) {
+	return pipe(
+		text,
+		String.replaceAll(/https?:\/\/[^\s]+/giu, '[URL]'),
+		String.replaceAll(/\b(?:Bearer|Basic)\s+[^\s,;]+/giu, '[credential]'),
+		String.replaceAll(
+			/\b(?:authorization|cookie|password|token|secret|api[_-]?key)\s*[:=]\s*[^\r\n]+/giu,
+			'[credential]'
+		)
+	)
+}
+
 function clipped(limit: number) {
 	return (text: string) =>
 		text.length <= limit ? text : `${String.trimEnd(String.slice(text, 0, Number.decrement(limit)))}…`
@@ -175,7 +209,7 @@ export function failureSummary(raw: string) {
 		raw,
 		// oxlint-disable-next-line no-control-regex -- Strip the ANSI colour sequences emitted by command-line tools.
 		String.replaceAll(/\u001b\[[\d;]*m/gu, ''),
-		String.replaceAll(/https?:\/\/\S+/giu, '[URL]')
+		diagnosticText
 	)
 	const lines = pipe(
 		text,
@@ -184,14 +218,20 @@ export function failureSummary(raw: string) {
 		Array.filter(
 			line =>
 				String.isNonEmpty(line) &&
-				Option.isNone(String.match(line, /^(?:at |warning:|command failed:|stderr:*$|traceback |\[download\])/iu))
+				Option.isNone(
+					String.match(line, /^(?:at |File "|warning:|command failed:|stderr:*$|traceback |\[download\])/iu)
+				)
 		)
 	)
-	const message = pipe(
+	const line = pipe(
 		lines,
 		Array.findLast(value => Option.isSome(String.match(value, /^(?:error:|caused by:|\w+Error:)/iu))),
-		Option.getOrElse(() => lines[0] ?? ''),
-		String.replace(/^(?:\(FiberFailure\)\s*)?(?:(?:\w*(?:Error|Exception)|caused by|stderr):\s*)+/iu, ''),
+		Option.getOrElse(() => lines[0] ?? '')
+	)
+	const message = pipe(
+		line,
+		String.replace(/^\(FiberFailure\)\s*/u, ''),
+		String.replace(/^(?:(?:\w*(?:Error|Exception)|caused by|stderr):\s*)+/iu, ''),
 		String.replace(/^\[[^\]]+\]\s*(?:[\w-]+:\s*)?/u, ''),
 		String.replace(/^SQLITE_\w+:\s*/u, ''),
 		String.replace(/^curl:?\s*\(\d+\)\s*/iu, ''),
@@ -202,21 +242,22 @@ export function failureSummary(raw: string) {
 	const status = Option.getOrUndefined(
 		String.match(
 			message,
-			/(?:\bHTTP(?:\/\d(?:\.\d)?| Error)?\s+|StatusCode error \(|returned error: |^)(?<code>[45]\d\d)\b/iu
+			/(?:\bHTTP(?:\/\d(?:\.\d)?| Error)?\s+|StatusCode error \(|returned error: |^(?=[45]\d\d$))(?<code>[45]\d\d)\b/iu
 		)
 	)?.groups?.['code']
 	const headline = pipe(
 		CAUSES,
-		Array.findFirst(pair => Option.isSome(String.match(text, pair[0]))),
+		Array.findFirst(pair => Option.isSome(String.match(line, pair[0]))),
 		Option.match({
-			onNone: () => (Predicate.isUndefined(status) ? clipped(60)(clause) : `HTTP ${status} from upstream`),
+			onNone: () => (Predicate.isUndefined(status) ? clipped(60)(clause) : httpStatusLabel(status)),
 			onSome: pair => pair[1]
 		})
 	)
-	const curl = Option.getOrUndefined(String.match(text, /curl:?\s*\((?<code>\d+)\)/iu))?.groups?.['code']
+	const curl = Option.getOrUndefined(String.match(line, /curl:?\s*\((?<code>\d+)\)/iu))?.groups?.['code']
 	const youtube = Option.isSome(String.match(text, /yt-dlp|\[youtube\]/iu))
-	const issuer = Option.isSome(String.match(text, /unable to get local issuer/iu))
-	const context = headline === clipped(60)(clause) ? (parts[1] ?? lines[1]) : message
+	const issuer = Option.isSome(String.match(line, /unable to get local issuer/iu))
+	const reason = headline === clipped(60)(clause) ? parts[1] : message
+	const context = Predicate.isNotUndefined(status) && String.startsWith(message, 'HTTP') ? undefined : reason
 	return {
 		detail: pipe(
 			[
@@ -235,9 +276,9 @@ export function failureSummary(raw: string) {
 }
 
 export function logSummary(message: string, level: string) {
-	return level === 'error' || Option.isSome(String.match(message, /[\r\n]/u))
-		? failureSummary(message).headline
-		: message
+	if (level === 'error') return failureSummary(message).headline
+	if (Option.isNone(String.match(message, /[\r\n]/u))) return message
+	return pipe(message, diagnosticText, String.split(/[\r\n]+/u), Array.headNonEmpty, clipped(68))
 }
 
 // A bounded cause for each run on a live route, including the accessible label.
