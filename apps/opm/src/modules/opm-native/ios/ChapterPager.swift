@@ -219,23 +219,19 @@ struct ChapterPagerView: ExpoSwiftUI.View {
       .ignoresSafeArea(.container, edges: .all)
     }
     .background(Color.black.ignoresSafeArea())
-    .overlay {
+    // The pager alone extends under the system edges. Keep the counter inside
+    // the host’s safe area with extra clearance for the rounded corner.
+    .overlay(alignment: .bottomTrailing) {
       if showingPlace && !props.place.isEmpty {
-        // Only the counter follows the safe area. Keep clear of the rounded corner
-        // even when the full-screen host reports no inset on that edge.
-        GeometryReader { frame in
-          Text(props.place)
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(.black.opacity(0.75), in: Capsule())
-            .padding(.trailing, max(32, frame.safeAreaInsets.trailing + 16))
-            .padding(.bottom, max(32, frame.safeAreaInsets.bottom + 16))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        }
-        .allowsHitTesting(false)
-        .transition(.opacity)
+        Text(props.place)
+          .font(.caption.monospacedDigit())
+          .foregroundStyle(.white)
+          .padding(.horizontal, 10)
+          .padding(.vertical, 5)
+          .background(.black.opacity(0.75), in: Capsule())
+          .padding([.bottom, .trailing], 28)
+          .allowsHitTesting(false)
+          .transition(.opacity)
       }
     }
     .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showingPlace)
