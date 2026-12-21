@@ -145,6 +145,8 @@ export function page(screen: ListedScreen, theme: Theme) {
 		// A failed refresh or read keeps its notice; nothing else belongs above the title.
 		notice: paneNotice(screen),
 		place: `gateway:${screen.accountGeneration}:${id}`,
+		// Its first read waits in the inset groups its rows land in.
+		placeholder: {grouped: true},
 		range: id === 'usage' ? {choose: screen.pickRange, ranges: Range.literals, selected: screen.range} : undefined,
 		read,
 		title: SECTION_TITLES[id]

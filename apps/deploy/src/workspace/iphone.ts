@@ -26,6 +26,8 @@ function page(screen: DeployScreen, theme: Theme) {
 	const column = {
 		notice: screen.notice,
 		place: screen.page,
+		// Its first read waits in the inset groups its rows land in.
+		placeholder: {grouped: true},
 		title: screen.title,
 		toolbar: {
 			actions: Array.match(screen.sortChoices, {

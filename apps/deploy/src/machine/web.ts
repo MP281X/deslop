@@ -168,7 +168,15 @@ export function hostPane(h: WebHost, screen: DeployScreen, directory: Directory)
 // The machine's page, the app's home: the live CPU · RAM · Disk strip, then every service ranked by heat, trouble first. A search shows only what it finds.
 export function machinePage(h: WebHost, screen: DeployScreen) {
 	return Option.match(screen.machine, {
-		onNone: () => ({content: Function.constUndefined, controls: undefined, read: screen.inventoryRead, title: ''}),
+		// Its first read waits as the host strip over the table of services, each led by its mark.
+		onNone: () =>
+			({
+				bones: {head: true, mark: true, slots: ['strip']},
+				content: Function.constUndefined,
+				controls: undefined,
+				read: screen.inventoryRead,
+				title: ''
+			}) satisfies PaneOptions<never>,
 		onSome: machine =>
 			({
 				content: () => {

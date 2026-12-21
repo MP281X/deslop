@@ -32,6 +32,8 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 						content: layout => saved(screen, theme, layout),
 						notice: screen.saved,
 						place: `stash:${screen.accountGeneration}:notes`,
+						// Its first read waits in the inset groups its rows land in.
+						placeholder: {figure: false, grouped: true},
 						read: screen.notesRead,
 						subtitle: screen.home.headLine,
 						subtitled: true,

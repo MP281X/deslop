@@ -54,7 +54,11 @@
 	.ui-tag::after {
 		content: '';
 		position: absolute;
-		inset: calc((28px - 44px) / 2) 0;
+		inset: calc((28px - 2px - 44px) / 2) 0;
+	}
+	/* Wrapped tags stand a whole margin apart, so no two targets overlap. */
+	.ui-article-tags {
+		row-gap: calc(44px - 28px);
 	}
 }
 

@@ -408,6 +408,8 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 					),
 			read: READY,
 			subtitle: screen.looking.line,
+			// Who is looking lands after the page shows, so its line is held from the first frame.
+			subtitled: true,
 			title: ProfileScreen.name,
 			toolbar: screen.toolbar
 		} satisfies ColumnOptions<never>

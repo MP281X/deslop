@@ -49,6 +49,8 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 					content: () => chapterList(screen, theme),
 					notice: screen.notice,
 					place: placeOf(screen, `chapters:${screen.section}`),
+					// Its first read waits in the inset groups its rows land in.
+					placeholder: {figure: false, grouped: true},
 					read,
 					subtitle: screen.headLine,
 					title: sectionOf(SECTIONS, screen.section).label

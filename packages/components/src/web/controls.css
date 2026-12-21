@@ -627,7 +627,12 @@
 	.ui-segmented > :is(a, button)::after {
 		content: '';
 		position: absolute;
-		inset: calc((var(--control) - 44px) / 2) 0;
+		/* Measured from inside the button's hairline. */
+		inset: calc((var(--control) - 2px - 44px) / 2) 0;
+	}
+	/* A cell clips what overflows it, so a button in a row's cell, such as Allow or Deny, keeps its whole margin. */
+	.ui-cell:has(> .ui-button) {
+		overflow: visible;
 	}
 	/* A segment stands 26 px inside its switch's hairline and padding. */
 	.ui-segmented > :is(a, button)::after {

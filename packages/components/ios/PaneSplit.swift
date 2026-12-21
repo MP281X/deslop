@@ -339,6 +339,8 @@ struct PaneSplitView: ExpoSwiftUI.View {
   @State private var refocus = false
   // The section the reader chose, which leads the screen's own until the screen catches up.
   @State private var chosen = ""
+  // The sections chosen on their way to the screen, oldest first: each comes back as the screen's section, and only one none of them explains is the screen's own.
+  @State private var sentSections: [String] = []
   @State private var text = ""
   // The field's edits on their way to the screen, oldest first: each comes back as the screen's query, and only a query none of them explains is the screen's own.
   @State private var inFlight: [String] = []
@@ -350,6 +352,13 @@ struct PaneSplitView: ExpoSwiftUI.View {
   var body: some View {
     sectioned
     .onChange(of: props.section) { _, section in
+      // An echo of an earlier choice leaves the later one standing.
+      if let echo = sentSections.firstIndex(of: section) {
+        sentSections.removeFirst(echo + 1)
+        if !sentSections.isEmpty { return }
+      } else {
+        sentSections = []
+      }
       chosen = section
     }
     .onChange(of: props.query) { _, query in
@@ -386,7 +395,8 @@ struct PaneSplitView: ExpoSwiftUI.View {
       TabView(selection: Binding(get: { current }, set: { choose($0) })) {
         ForEach(props.sections, id: \.id) { section in
           Tab(section.label, systemImage: section.symbol, value: section.id) {
-            if section.id == current {
+            // The split stands once the screen shows this section, so a tab never draws the last section's rows under its name.
+            if section.id == current && section.id == props.section {
               tinted
             } else {
               Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
@@ -445,7 +455,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
       // Keep the split sized to the current proposal.
       GeometryReader { bounds in
         NavigationSplitView(columnVisibility: $visibility, preferredCompactColumn: $preferredColumn) {
-          barred(list, account: !accountOnDetail)
+          barred(list, account: accountOnList)
             // Open, the list stands on the same black canvas as the detail, its groups the only surfaces.
             .containerBackground(Color(uiColor: .systemGroupedBackground), for: .navigation)
             // Regular-width search scopes extend beyond a narrow column.
@@ -470,10 +480,14 @@ struct PaneSplitView: ExpoSwiftUI.View {
     chosen.isEmpty ? props.section : chosen
   }
 
+  // Every choice reaches the screen, even one back to the section it still shows, so a quick A, B, A ends on A. The section left hands its reading position on by its key first, since its list leaves the window with its tab.
   private func choose(_ next: String) {
     guard next != current else { return }
+    listPosition.handOff()
+    detailPosition.handOff()
     chosen = next
-    if next != props.section { props.onSection(["section": next]) }
+    sentSections = Array((sentSections + [next]).suffix(8))
+    props.onSection(["section": next])
   }
 
   private func query(_ value: String) {
@@ -529,9 +543,9 @@ struct PaneSplitView: ExpoSwiftUI.View {
     return .topBarTrailing
   }
 
-  // The window's top-trailing column carries the account: the list folded or alone, the detail beside it or alone.
-  private var accountOnDetail: Bool {
-    !props.single && (width == .regular || props.compactDetail)
+  // The window's top-trailing column carries the account: the list folded or alone, the detail beside it, alone or pushed over the folded list.
+  private var accountOnList: Bool {
+    props.single || (width != .regular && !props.compactDetail)
   }
 
   // The account's one button at the bar's trailing corner, opening who is signed in and Sign out.
@@ -585,7 +599,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
     return column(1, position: detailPosition)
       .environment(\.detailColumn, $preferredColumn)
       .toolbar {
-        if accountOnDetail { accountItem }
+        if !props.single { accountItem }
       }
   }
 

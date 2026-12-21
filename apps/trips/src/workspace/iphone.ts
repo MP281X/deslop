@@ -63,6 +63,8 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 								),
 							notice: screen.notice,
 							place: screen.listPlace,
+							// Its first read waits in the inset groups its rows land in.
+							placeholder: {grouped: true},
 							read: screen.listRead,
 							subtitle: screen.headLine,
 							subtitled: true,
