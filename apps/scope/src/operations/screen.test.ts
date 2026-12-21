@@ -146,7 +146,7 @@ it('says what needs a look, the worst first, each opening its newest failure or 
 	const look = lookOf(routes)
 	assert.deepStrictEqual(Array.map(look, Struct.get('name')), ['POST /notes'])
 	assert.deepStrictEqual(Array.map(look, Struct.get('run')), [traceId(3)])
-	assert.deepStrictEqual(Array.map(look, Struct.get('line')), ['2/3 failed · Stash · Timeout in SELECT'])
+	assert.deepStrictEqual(Array.map(look, Struct.get('line')), ['2/3 failed · Stash · Timeout'])
 	assert.deepStrictEqual(Array.map(look, Struct.get('figure')), [durationOf(Duration.millis(100))])
 	// The slowest of the rest by p95, three at most.
 	const slowest = slowestOf(routes)

@@ -337,7 +337,7 @@ export function traceContent(h: WebHost, ready: TraceReady, options: TraceConten
 	const notes = traceNotes(ready, options.page)
 	return [
 		...spanChart(h, ready, options),
-		...Array.flatMap(Option.toArray(notes.failure), cause => failureNotice(h, cause)),
+		...Array.map(Option.toArray(notes.failure), cause => Block(h, {key: 'failure'}).children(failureNotice(h, cause))),
 		traceLogs(h, notes.logs, options)
 	] as const
 }

@@ -273,12 +273,9 @@ export function failureOf(span: TraceSpan) {
 	)
 }
 
-// Why a run broke, as a row says it: `TimeoutError in board.fetch`, or the span alone.
+// Rows name the cause alone. The waterfall identifies the span, or it stands in here when there is no message.
 export function causeOf(failure: {readonly error: Option.Option<string>; readonly span: string}) {
-	return Option.match(failure.error, {
-		onNone: () => failure.span,
-		onSome: error => `${failureSummary(error).headline} in ${failure.span}`
-	})
+	return Option.match(failure.error, {onNone: () => failure.span, onSome: error => failureSummary(error).headline})
 }
 
 function httpDetailFromUrl(name: string, method: Option.Option<string>, address: string) {
