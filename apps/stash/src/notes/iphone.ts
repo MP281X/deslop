@@ -109,6 +109,12 @@ function sourceLogo(theme: Theme, note: Pick<ReturnType<typeof noteRow>, 'mark'>
 		)
 }
 
+// What stands in a picture's box fills it exactly, whatever its own shape.
+const FILL_FRAME = [
+	Modifier.cases.frame.make({maxWidth: Option.some(Infinity), minWidth: Option.some(0)}),
+	Modifier.cases.frame.make({maxHeight: Option.some(Infinity), minHeight: Option.some(0)})
+]
+
 // A picture at one size whatever it holds, the tile's colour while it loads and after it fails, so the words under it never move: across the column at one height, or a grid's tile at its shape. The note's own picture and a tile fill it, cropped; a picture in its words fits whole.
 function framedPicture(
 	screen: StashScreen,
@@ -116,11 +122,12 @@ function framedPicture(
 	key: Option.Option<string>,
 	options: {readonly fill: boolean; readonly frame: readonly Modifier[]}
 ) {
+	// The frame is the outer box's alone, and what stands in it fills exactly that box: a picture that fills, taller than its tile, is cropped to the tile instead of growing it.
 	// The tile's colour stands in the picture's place while it loads and after it fails; the file, once the device keeps it, is asked for when the place comes on screen.
 	const place = system
 		.Stack<never>()
 		.prop('modifiers', [
-			...options.frame,
+			...FILL_FRAME,
 			Modifier.cases.background.make({
 				cornerRadius: Option.some(IPHONE_MARK.radius),
 				shape: Option.some('roundedRectangle'),
@@ -129,7 +136,7 @@ function framedPicture(
 			HIDDEN
 		])
 	return Option.match(key, {
-		onNone: () => place,
+		onNone: () => system.Stack<never>().prop('modifiers', options.frame).children(place),
 		onSome: found =>
 			Option.match(screen.thumbnail(found), {
 				onNone: () =>
@@ -137,7 +144,7 @@ function framedPicture(
 						system
 							.Stack<never>()
 							.key(`wait:${found}`)
-							.prop('modifiers', [Modifier.cases.onAppear.make({})])
+							.prop('modifiers', [...options.frame, Modifier.cases.onAppear.make({})])
 							.children(place),
 						'globalEvent',
 						found
@@ -146,13 +153,14 @@ function framedPicture(
 					system
 						.Overlay<never>()
 						.key(found)
+						.prop('modifiers', options.frame)
 						.children(
 							place,
 							screen.pictureFailed(
 								system.sourceImage<never>(
 									file,
 									[
-										...options.frame,
+										...FILL_FRAME,
 										Modifier.cases.clipped.make({}),
 										Modifier.cases.cornerRadius.make({radius: IPHONE_MARK.radius}),
 										HIDDEN
@@ -186,6 +194,8 @@ function openable(screen: StashScreen, src: string, alt: string, content: Return
 			.key(`open:${src}`)
 			.prop('modifiers', [
 				Modifier.cases.buttonStyle.make({style: 'plain'}),
+				// A picture that fills draws past its tile before the crop: the tap and VoiceOver keep to the tile.
+				Modifier.cases.contentShape.make({shape: 'rectangle'}),
 				Modifier.cases.accessibilityLabel.make({label: NOTE_WORDS.openPicture(alt)})
 			])
 			.children(content),
@@ -230,10 +240,12 @@ function pictureSet(screen: StashScreen, theme: Theme, pictures: readonly Inline
 							...Array.map(pair, found =>
 								screen.pictureUnavailable(found.src)
 									? system
-											.Stack<never>()
+											.Overlay<never>()
 											.key(found.src)
-											.prop('modifiers', TILE_FRAME)
-											.children(text(found.alt, [SECONDARY]))
+											.children(
+												framedPicture(screen, theme, Option.none(), {fill: true, frame: TILE_FRAME}),
+												text(found.alt, [SECONDARY, Modifier.cases.padding.make({all: Option.some(8)})])
+											)
 									: openable(
 											screen,
 											found.src,
