@@ -143,7 +143,7 @@ function appRows(h: WebHost, screen: ScopeScreen, app: AppRow) {
 			? Array.match(app.routes, {
 					onEmpty: () => [
 						TableRow(h, {key: `${app.id}:none`}).children(
-							Cell(h, ROW.name, {depth: 1, name: true}).children(
+							Cell(h, ROW.name, {depth: 1}).children(
 								RowFoldGap(h),
 								Meta(h, app.pinned ?? TRACE_WORDS.noRuns(screen.range))
 							),
