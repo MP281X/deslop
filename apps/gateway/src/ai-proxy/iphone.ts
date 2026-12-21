@@ -42,7 +42,7 @@ export function replaceSheet(h: PhoneHost, screen: ListedScreen, theme: Theme, p
 							wrap: true
 						})
 					: formField(h, system, {
-							autoFocus: true,
+							autoFocus: Option.isNone(saved),
 							content: 'key',
 							disabled: keys.busy || !keys.writable,
 							input: (el, event) => keys.edit(el, event, inputValue),
@@ -52,6 +52,7 @@ export function replaceSheet(h: PhoneHost, screen: ListedScreen, theme: Theme, p
 								onSome: item => `${words.field} · ${keyLine(item).line}`
 							}),
 							placeholder: words.hint,
+							...Option.getOrUndefined(Option.map(saved, item => ({title: keyLine(item).line}))),
 							value: keys.draft
 						}),
 				Option.getOrUndefined(
