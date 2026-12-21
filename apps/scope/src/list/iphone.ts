@@ -254,6 +254,8 @@ function overviewRows(screen: ScopeScreen, theme: Theme, shown: Option.Option<st
 							Modifier.cases.accessibilityLabel.make({label: heat.label})
 						])
 		]),
+		Predicate.isNotUndefined(screen.noRoutes) &&
+			section<never>(system, 'no-routes', '', [fact<never>(system, theme, {id: 'no-routes', name: screen.noRoutes})]),
 		loading
 			? waiting('attention', 'Failing routes', 1)
 			: Array.isReadonlyArrayNonEmpty(screen.look) &&
@@ -286,12 +288,7 @@ function overviewRows(screen: ScopeScreen, theme: Theme, shown: Option.Option<st
 }
 
 // Keep the app filter with its rows, including in an empty range. The time switch stays above the list.
-export function sectionList(
-	screen: ScopeScreen,
-	theme: Theme,
-
-	layout: {readonly beside: boolean}
-) {
+export function sectionList(screen: ScopeScreen, theme: Theme, layout: {readonly beside: boolean}) {
 	const selected = shownItem<string>({
 		beside: layout.beside,
 		chosen: Option.filter(screen.selection.id, () => !screen.defaultShown),

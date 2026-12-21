@@ -105,7 +105,7 @@ export function deployLink(h: WebHost, app: AppName) {
 
 // The newest errors link to their trace and open the span that logged them.
 function logRows(h: WebHost, screen: ScopeScreen) {
-	if (screen.errorsLoading) return bones(h, 'logs', 1)
+	if (screen.errorsLoading) return bones(h, 'logs', 5)
 	if (Array.isReadonlyArrayEmpty(screen.errors)) {
 		return Meta(h, screen.errorProblem ?? SEARCH_WORDS.noErrors(screen.range))
 	}
@@ -173,7 +173,7 @@ function metricList(h: WebHost, screen: ScopeScreen) {
 	})
 }
 
-// Failed routes stay above healthy routes and the complete app directory.
+// Keep the groups below routes in place until the first route count lands.
 export function overviewRows(h: WebHost, screen: ScopeScreen) {
 	const loading = PaneRead.is('Loading')(screen.overviewRead)
 	const heat = Option.getOrElse(screen.heat, () => ({bars: [], label: READING}))
@@ -195,37 +195,41 @@ export function overviewRows(h: WebHost, screen: ScopeScreen) {
 			screen.failures &&
 				screen.clearFailures(Button(h, {variant: 'ghost'}).children('Failures only', Icon(h, 'xmark', 14)), 'click')
 		),
-		Table(h, {
-			columns: loading ? [ROW.name] : COLUMNS,
-			groups: [
-				loading
-					? TableGroup(h, {
-							key: 'attention',
-							rows: [bones(h, 'attention', 1, {twoLine: true})],
-							title: 'Failing routes'
-						})
-					: Array.isReadonlyArrayNonEmpty(screen.look) &&
-						TableGroup(h, {
-							count: screen.look.length,
-							key: 'attention',
-							rows: Array.map(screen.look, row => pageRoute(h, screen, row)),
-							title: 'Failing routes'
-						}),
-				loading
-					? TableGroup(h, {key: 'slowest', rows: [bones(h, 'slowest', 3, {twoLine: true})], title: 'Slowest routes'})
-					: Array.isReadonlyArrayNonEmpty(screen.slowest) &&
-						TableGroup(h, {
-							key: 'slowest',
-							rows: Array.map(screen.slowest, row => pageRoute(h, screen, row, {key: `slowest:${row.id}`})),
-							title: 'Slowest routes'
-						})
-			],
-			headless: true,
-			key: loading ? 'waiting' : 'overview',
-			label: 'Routes'
-		}),
-		Block(h, {flush: true, key: 'errors'}).children(BlockLabel(h, {label: 'Latest errors'}), logRows(h, screen)),
-		Block(h, {flush: true, key: 'metrics'}).children(BlockLabel(h, {label: 'Metrics'}), metricList(h, screen)),
+		Predicate.isNotUndefined(screen.noRoutes) && Block(h, {key: 'no-routes'}).children(Meta(h, screen.noRoutes)),
+		Predicate.isUndefined(screen.noRoutes) &&
+			Table(h, {
+				columns: loading ? [ROW.name] : COLUMNS,
+				groups: [
+					loading
+						? TableGroup(h, {
+								key: 'attention',
+								rows: [bones(h, 'attention', 1, {twoLine: true})],
+								title: 'Failing routes'
+							})
+						: Array.isReadonlyArrayNonEmpty(screen.look) &&
+							TableGroup(h, {
+								count: screen.look.length,
+								key: 'attention',
+								rows: Array.map(screen.look, row => pageRoute(h, screen, row)),
+								title: 'Failing routes'
+							}),
+					loading
+						? TableGroup(h, {key: 'slowest', rows: [bones(h, 'slowest', 3, {twoLine: true})], title: 'Slowest routes'})
+						: Array.isReadonlyArrayNonEmpty(screen.slowest) &&
+							TableGroup(h, {
+								key: 'slowest',
+								rows: Array.map(screen.slowest, row => pageRoute(h, screen, row, {key: `slowest:${row.id}`})),
+								title: 'Slowest routes'
+							})
+				],
+				headless: true,
+				key: loading ? 'waiting' : 'overview',
+				label: 'Routes'
+			}),
+		!loading &&
+			Block(h, {flush: true, key: 'errors'}).children(BlockLabel(h, {label: 'Latest errors'}), logRows(h, screen)),
+		!loading &&
+			Block(h, {flush: true, key: 'metrics'}).children(BlockLabel(h, {label: 'Metrics'}), metricList(h, screen)),
 		Array.isReadonlyArrayNonEmpty(screen.other) &&
 			Table(h, {
 				columns: COLUMNS,

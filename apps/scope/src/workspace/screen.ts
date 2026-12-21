@@ -4,6 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component} from 'effect/ui'
 
 import {SERVICE_NAMES} from '@deslop/components/apps'
+import {noneWithin} from '@deslop/components/format'
 import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import type {RouteIntent} from '@deslop/components/navigation'
 import {PaneRead} from '@deslop/components/panes'
@@ -102,6 +103,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			const notFound = Predicate.isUndefined(depth)
 
 			const routes = canvasRoutes(model)
+			const routeNoun = Option.isSome(model.route.search.failures) ? 'failed routes' : 'routes'
 			const look = lookOf(routes)
 			const slowest = slowestOf(routes)
 			const pinned = HashSet.fromIterable(Array.map(slowest, Struct.get('id')))
@@ -167,6 +169,10 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				),
 				look,
 				metricProblem: Option.isNone(AsyncResult.value(model.metrics)) ? readProblem(model.metrics) : undefined,
+				noRoutes:
+					Array.isReadonlyArrayEmpty(routes) && PaneRead.is('Ready')(listRead)
+						? noneWithin(routeNoun, rangeOf(model.route.search))
+						: undefined,
 				notice:
 					keptNotice(traced.read) ??
 					Option.getOrUndefined(Option.map(traced.diagnostics.trace, page => keptNotice(page.result))) ??
@@ -340,7 +346,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					}),
 					'select'
 				),
-			// Another section opens with nothing in it; the section shown again lists every app.
+			// Home returns to all apps over the current range.
 			Section: $ => navigate($, canvasSearch($.model.route.search.range)),
 			Trace: ($, message) => navigate($, traceSearch($.model.route.search, message.id), 'select'),
 			TracePage: ($, message) => $.evolve({tracePageIndex: message.page}),

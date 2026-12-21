@@ -189,7 +189,7 @@ export const Message = UiSchema.TaggedEnum({
 	Metrics: {range: TimeFrame, result: MetricListRead},
 	OpenLink: {url: Schema.String},
 	Overview: {range: TimeFrame, result: OverviewRead},
-	// Every app or one from the Logs and Metrics pick menu.
+	// Every app or one for the whole canvas.
 	PickApp: {app: Schema.Option(AppName)},
 	// Another span from the range menu: every figure, list and search reads it.
 	PickRange: {range: Range},
