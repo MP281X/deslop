@@ -284,7 +284,9 @@ const turnTo = Effect.fnUntraced(function* (shown: Shown, route: PortfolioRoute)
 	const root = document.createElement('div')
 	root.className = shown.root.className
 	root.style.cssText = 'position:absolute;inset:0;visibility:hidden'
-	const page = yield* pageIn(root, route, state)
+	const page = yield* Effect.onError(pageIn(root, route, state), () =>
+		Effect.sync(() => Option.isSome(shown.scope) && location.reload())
+	)
 	shown.root.after(root)
 	yield* Layer.buildWithScope(page, scope)
 	shown.root.remove()
