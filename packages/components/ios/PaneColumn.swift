@@ -384,12 +384,23 @@ private final class TitleHold: ObservableObject {
     }
   }
 
+  // A column's first frame is drawn before its props arrive, so its bar lays out inline and stays collapsed once its title turns large, until `pin` sizes it a few frames later and the list jumps down under the title. A list showing its large title at its top, with no place to restore, sizes its bar as it lays out, so the first frame the reader sees already stands under the whole title.
+  private func growBar(of list: UIScrollView) {
+    guard shown, position?.placed != true, !list.isTracking, !list.isDecelerating,
+      list.contentOffset.y <= 1 - list.adjustedContentInset.top, let bar = Self.bar(of: list),
+      bar.frame.height < Self.collapsedBar
+    else { return }
+    bar.sizeToFit()
+    list.layoutIfNeeded()
+  }
+
   // The column laid out. A fold moves a page to the other panel without
   // remounting it, and the system lays it out again under a collapsed bar, so
   // a new width holds the page afresh.
   func laidOut() {
     guard let list else { return }
     if list is UICollectionView {
+      growBar(of: list)
       cover()
       return
     }

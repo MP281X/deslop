@@ -88,6 +88,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 					lead: Mark(h, {symbol: sectionOf(SECTIONS, screen.section).symbol}),
 					read: screen.listRead,
 					subtitle: screen.headLine,
+					subtitled: true,
 					title: listTitleOf(screen.section, screen.query)
 				},
 				name: 'Trips',

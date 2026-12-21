@@ -53,6 +53,8 @@ export type PaneOptions<M> = {
 	readonly status?: View.Input<M> | undefined
 	// Quiet facts after the title, such as a count or a range; a narrow bar drops them first.
 	readonly subtitle?: string | undefined
+	// A list whose line comes and goes, such as how current it is, keeps the line's room in every state, as the iPhone's does, so a narrow header that puts it on its own line never changes height and the rows under it never move when it lands or leaves.
+	readonly subtitled?: boolean | undefined
 	readonly title: string
 	// Its facts on a second line under the title from the first frame, at every width, so a page whose title, facts and controls cannot share one line in a 420 px list, such as Deploy's machine, never cuts them or changes height when an item opens beside it.
 	readonly twoLine?: boolean | undefined
@@ -357,9 +359,8 @@ function head<M>(
 			Predicate.isNotUndefined(pane.lead) && h.span.class('ui-lead').attr('aria-hidden', 'true').children(pane.lead),
 			Option.isSome(place.heading) && title,
 			Predicate.isNotUndefined(pane.status) && pane.status,
-			Predicate.isNotUndefined(pane.subtitle) &&
-				!String.isEmpty(pane.subtitle) &&
-				h.span.class('ui-subtitle').children(pane.subtitle),
+			(pane.subtitled === true || (Predicate.isNotUndefined(pane.subtitle) && !String.isEmpty(pane.subtitle))) &&
+				h.span.class('ui-subtitle').children(pane.subtitle ?? ''),
 			pane.filters,
 			h.span.class('ui-end'),
 			// A refresh that failed after the column drew, such as a lost connection: a warning in its bar, saying why in the list's and opening the whole of it, so the rows stay where they are. It sits at the bar's end before the controls, so a subtitle that changes never moves it.

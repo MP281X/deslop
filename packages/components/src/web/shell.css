@@ -285,7 +285,7 @@
 	line-height: var(--control);
 }
 
-/* A read that failed again since the column drew, such as a lost connection: a warning in its bar, its words giving way to the title and controls down to the mark, which opens why. */
+/* A read that failed again since the column drew, such as a lost connection: a warning in its bar, its words giving way to the title, the facts and controls down to the mark, which opens why. */
 .ui-head-notice {
 	display: flex;
 	flex: 0 100 auto;
@@ -313,17 +313,18 @@
 	flex: none;
 }
 
-.ui-head-notice > button > span {
+.ui-head-notice > button > span:not(.ui-icon) {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
-/* A notice with its words keeps one width whatever they say, its warning and words starting at its left edge, so words that change, as `Reconnecting…` becoming `Showing the last reading from 2 min ago`, never move it or each other. */
-.ui-head-notice:has(> button > span) {
-	flex-basis: 40ch;
+/* A notice with its words keeps one width whatever they say, its warning and words starting at its left edge, so words that change, as `Reconnecting…` becoming `Showing the last reading from 2 min ago`, never move it or each other. It takes only the room the title and facts leave, up to that width, so the title, such as Upcoming, and its facts keep every letter beside it. Its words are a span beside the warning's own, so a warning alone keeps its mark's width. */
+.ui-head-notice:has(> button > span:not(.ui-icon)) {
+	flex: 100000000 1 0;
+	max-width: 40ch;
 }
-.ui-head-notice:has(> button > span) > button {
+.ui-head-notice:has(> button > span:not(.ui-icon)) > button {
 	width: 100%;
 	justify-content: flex-start;
 }
@@ -623,6 +624,29 @@
 	}
 	.ui-tabs > .ui-nav > span:not(.ui-icon, .ui-count) {
 		flex: none;
+	}
+	/* A tab's symbol and word stand centred whatever its count: the count takes the room after them, so one that lands after the first frame, such as Upcoming's 8, never moves them. */
+	.ui-tabs:not(:has(> .ui-nav:nth-child(4))) > .ui-nav {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
+	}
+	.ui-tabs:not(:has(> .ui-nav:nth-child(4))) > .ui-nav > .ui-icon {
+		grid-column: 2;
+	}
+	/* A count shows whole or not at all: one too wide for the room after the word drops below its line, out of sight, rather than a cut `30` reading as `3`. */
+	.ui-tabs:not(:has(> .ui-nav:nth-child(4))) > .ui-nav > .ui-count {
+		display: flex;
+		flex-wrap: wrap;
+		grid-column: 4;
+		justify-self: start;
+		max-inline-size: 100%;
+		block-size: 1lh;
+		overflow: hidden;
+	}
+	/* A line-tall mark with no width holds the first line, so the count beside it either fits there or wraps onto the hidden second one. */
+	.ui-tabs:not(:has(> .ui-nav:nth-child(4))) > .ui-nav > .ui-count::before {
+		block-size: 1lh;
+		content: '';
 	}
 	.ui-tabs > .ui-nav[aria-current='page'] {
 		border-top-color: var(--accent);
