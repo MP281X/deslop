@@ -5,7 +5,8 @@ name: Release
 # A merged pull request also releases main's head: a stack merge can omit the push event.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited, closed]
+    # Even a skipped run on a body edit can displace the required Verify check.
+    types: [opened, synchronize, reopened, closed]
   push:
     branches: [main, 'testflight/**']
   workflow_dispatch:
@@ -23,11 +24,8 @@ env:
 
 jobs:
   verify:
-    # A skipped metadata edit must not shadow Verify on the same commit. Retargeting changes the merge result.
-    name: ${{ github.event.action == 'edited' && github.event.changes.base == null && 'Metadata' || 'Verify' }}
-    if: >-
-      (github.event.action != 'edited' || github.event.changes.base != null) &&
-      (github.event.action != 'closed' || (github.event.pull_request.merged && github.base_ref == 'main'))
+    name: Verify
+    if: github.event.action != 'closed' || (github.event.pull_request.merged && github.base_ref == 'main')
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     # A newer push replaces the older verification: a pull request's ref is its merge ref, and each release ships everything since the last one.
@@ -36,7 +34,6 @@ jobs:
       # Give skipped events their own group so they can never cancel a PR or release.
       group: >-
         ${{ github.workflow }}-${{
-          github.event.action == 'edited' && github.event.changes.base == null && github.run_id ||
           github.event.pull_request.merged && github.base_ref == 'main' && 'refs/heads/main' ||
           github.event.action == 'closed' && github.run_id ||
           github.ref }}

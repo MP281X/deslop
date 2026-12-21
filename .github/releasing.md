@@ -9,6 +9,8 @@ Actions use their major tag, such as `actions/checkout@v7`, never a commit; `set
 
 Push restacked branches together so the stack tip includes every lower head; lower layers run `vp check` while standalone PRs and stack tips integrate `main` and check the repository. Standalone changes confined to Markdown, agent files and app sources build and test only the touched apps, including the shared table checks, or run the agent text suite alone when no app source changed. Other changes and stack tips get all builds and tests. Shared changes also exercise both generators. If a stack splits or loses its tip, rerun Verify on each new tip before merging.
 
+PR edits never start Verify. After changing the base branch, push a commit or reopen the PR to verify the new merge result before merging.
+
 ## A new app
 
 1. Before the first upload, group ID registrations, capability changes, app and group creation and access grants for [approval](../agents/preferences.md#permissions). Use the T3 Code browser. Match the app and extension IDs to their entitlements. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, a free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access. In its TestFlight tab, add an internal group with access to all builds and the other apps' testers.
