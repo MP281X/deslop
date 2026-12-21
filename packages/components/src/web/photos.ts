@@ -28,15 +28,6 @@ export function PhotoOpen<M>(h: Html.H<M>, label: string) {
 	return h.button.class('ui-photo-open').attrs({'aria-haspopup': 'dialog', 'aria-label': label, type: 'button'})
 }
 
-// The viewer's turn to the picture beside the one it shows: the slot itself, so a swipe, a key and a button move one way.
-function turn(strip: HTMLElement, step: number) {
-	if (strip.clientWidth <= 0) return
-	strip.scrollBy({
-		behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-		left: step * strip.clientWidth
-	})
-}
-
 // Where the viewer stands: the slot that fills its strip, counted from 1.
 function shown(strip: HTMLElement) {
 	return strip.clientWidth <= 0 ? 1 : Number.increment(Number.round(strip.scrollLeft / strip.clientWidth, 0))
@@ -64,6 +55,23 @@ const LightboxPlace = Mount.makeStream(
 			// The picture tapped takes focus back once the viewer closes, so a keyboard carries on from it.
 			const opener = dialog.ownerDocument.activeElement
 			const turned = MutableRef.make(initial.index)
+			// The picture it is headed for: where a key or button sends it, and where a swipe settles, so a resize mid-turn lands on a whole picture.
+			const aim = MutableRef.make(initial.index)
+			function settle(behavior: ScrollBehavior) {
+				strip.scrollTo({behavior, left: MutableRef.get(aim) * strip.clientWidth})
+			}
+			// A turn to the picture beside the one it is headed for: the slot itself, so a swipe, a key and a button move one way.
+			function turn(step: number) {
+				if (strip.clientWidth <= 0) return
+				MutableRef.set(
+					aim,
+					Number.clamp(MutableRef.get(aim) + step, {maximum: Number.decrement(strip.children.length), minimum: 0})
+				)
+				settle(matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth')
+			}
+			function settled() {
+				MutableRef.set(aim, Number.decrement(shown(strip)))
+			}
 			// Where it stands among the pictures there now, which may grow as the note's words load; the others stay out of reach of a screen reader, and the page learns of each turn.
 			function mark() {
 				const slides = Array.fromIterable(strip.children)
@@ -84,13 +92,13 @@ const LightboxPlace = Mount.makeStream(
 				if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
 				if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
 				event.preventDefault()
-				turn(strip, event.key === 'ArrowLeft' ? -1 : 1)
+				turn(event.key === 'ArrowLeft' ? -1 : 1)
 			}
 			function click(event: MouseEvent) {
 				if (!(event.target instanceof Element)) return
 				const step = event.target.closest<HTMLElement>('[data-turn]')
 				if (Predicate.isNotNull(step)) {
-					turn(strip, Option.getOrElse(Number.parse(step.dataset['turn'] ?? ''), Function.constant(0)))
+					turn(Option.getOrElse(Number.parse(step.dataset['turn'] ?? ''), Function.constant(0)))
 					return
 				}
 				// The black around a picture closes the viewer, as Escape does; the bar's controls do their own work.
@@ -102,6 +110,10 @@ const LightboxPlace = Mount.makeStream(
 			dialog.addEventListener('click', click)
 			dialog.addEventListener('dblclick', zoom)
 			strip.addEventListener('scroll', mark, {passive: true})
+			strip.addEventListener('scrollend', settled)
+			// A window resized mid-turn keeps the picture it was headed for, whole.
+			const resized = new ResizeObserver(() => settle('instant'))
+			resized.observe(strip)
 			// Pictures that land after it opens take their place in the count and out of a screen reader's reach.
 			const arrivals = new MutationObserver(mark)
 			arrivals.observe(strip, {childList: true})
@@ -126,6 +138,8 @@ const LightboxPlace = Mount.makeStream(
 				dialog.removeEventListener('click', click)
 				dialog.removeEventListener('dblclick', zoom)
 				strip.removeEventListener('scroll', mark)
+				strip.removeEventListener('scrollend', settled)
+				resized.disconnect()
 				arrivals.disconnect()
 			}
 		})

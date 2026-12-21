@@ -400,8 +400,8 @@ const Screen = Component.define({
 					lastOpen: Option.orElse(articleOf(input.route), () => $.model.lastOpen),
 					retyped: false,
 					route: input.route,
-					// Another note, or the list, closes the viewer.
-					viewing: Equal.equals(articleOf(input.route), articleOf($.model.route)) ? $.model.viewing : Option.none()
+					// Another note, or the list, closes the viewer; choosing the note it already shows keeps it open.
+					viewing: Equal.equals(articleOf(input.route), shownArticle($.model)) ? $.model.viewing : Option.none()
 				})
 			)
 			// The list a search typed on a note went back to takes that search into its address.
@@ -425,7 +425,14 @@ const Screen = Component.define({
 			}),
 		ToggleLook: $ => $.evolve({lookOpen: !$.model.lookOpen}),
 		Unstick: ($, input) => $.evolve({waiting: unstuck($.model, input.id)}),
-		ViewPicture: ($, input) => $.evolve({viewing: Option.some(input.src)}),
+		ViewPicture: ($, input) => {
+			const viewed = $.evolve({viewing: Option.some(input.src)})
+			// The note the wide page opens on by itself becomes the chosen one, so a narrower window keeps it and its viewer.
+			return Option.match(Option.isSome(articleOf($.model.route)) ? Option.none() : shownArticle($.model), {
+				onNone: () => viewed,
+				onSome: id => openArticle(viewed, id)
+			})
+		},
 		Wake: $ =>
 			$.evolve({thumbnails: retryPictures($.model)}).run(
 				Command.map(Settle.make({recheck: true}), refused => Message.Refused({refused}))
