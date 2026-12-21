@@ -10,7 +10,6 @@ final class ChapterPagerProps: UIBaseViewProps {
   @Field var selection = ""
   @Field var renderer = 0
   @Field var placed = 0
-  @Field var place = ""
   var onSettled = EventDispatcher()
 }
 
@@ -39,9 +38,6 @@ struct ChapterPagerView: ExpoSwiftUI.View {
   @State private var settleTask: Task<Void, Never>?
   // Tracks whether the active slot was single (0), right (+1) or left (-1) of a spread so zoom pan stays on the same page across folds.
   @State private var lastSide = 0
-  @State private var showingPlace = false
-  @State private var hiding: Task<Void, Never>?
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(props: ChapterPagerProps) {
     self.props = props
@@ -135,18 +131,6 @@ struct ChapterPagerView: ExpoSwiftUI.View {
             }
             lastSide = newSide
           }
-          .onTapGesture {
-            guard pinch == nil else { return }
-            hiding?.cancel()
-            showingPlace.toggle()
-            if showingPlace {
-              hiding = Task { @MainActor in
-                try? await Task.sleep(for: .seconds(2))
-                guard !Task.isCancelled else { return }
-                showingPlace = false
-              }
-            }
-          }
           .scrollIndicators(.hidden)
           .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
           .scrollPosition(id: $position, anchor: .center)
@@ -158,7 +142,6 @@ struct ChapterPagerView: ExpoSwiftUI.View {
             place(proxy, force: true)
           }
           .onDisappear {
-            hiding?.cancel()
             settleTask?.cancel()
           }
           // Re-anchor quietly when returning to the foreground without tearing down the pager.
@@ -194,7 +177,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
             } else if phase == .idle {
               let origin = gesture
               gesture = nil
-              // If a fold or resize overlapped the end of a swipe, clear the gesture so re-anchoring and taps are never stranded.
+              // If a fold or resize overlapped the end of a swipe, clear the gesture so re-anchoring is never stranded.
               if resizing {
                 place(proxy, force: true)
                 return
@@ -219,22 +202,6 @@ struct ChapterPagerView: ExpoSwiftUI.View {
       .ignoresSafeArea(.container, edges: .all)
     }
     .background(Color.black.ignoresSafeArea())
-    // The pager alone extends under the system edges. Keep the counter inside
-    // the host’s safe area with extra clearance for the rounded corner.
-    .overlay(alignment: .bottomTrailing) {
-      if showingPlace && !props.place.isEmpty {
-        Text(props.place)
-          .font(.caption.monospacedDigit())
-          .foregroundStyle(.white)
-          .padding(.horizontal, 10)
-          .padding(.vertical, 5)
-          .background(.black.opacity(0.75), in: Capsule())
-          .padding([.bottom, .trailing], 28)
-          .allowsHitTesting(false)
-          .transition(.opacity)
-      }
-    }
-    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showingPlace)
     .environment(\.colorScheme, .dark)
   }
 

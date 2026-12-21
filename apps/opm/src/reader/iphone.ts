@@ -65,7 +65,6 @@ const pagerView = packageView<{
 	aspects: readonly number[]
 	keys: readonly string[]
 	mounted: readonly string[]
-	place: string
 	placed: number
 	renderer: number
 	selection: string
@@ -79,7 +78,6 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	const base = pagerView<never>()
 		// Native layout re-anchors the slot on fold or resize without rebuilding the pager or losing pinch/pan.
 		.key(`pager:${screen.renderer}`)
-		.prop('place', screen.place)
 	return screen
 		.turned(
 			base

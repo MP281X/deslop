@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, Schema, Struct} from 'effect'
+import {Function, Option, Predicate} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
@@ -7,7 +7,6 @@ import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {Modifier} from '@deslop/components/native/modifiers'
 import {sectionsOf, splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
@@ -19,7 +18,7 @@ import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
 
 import {chapterList, chapterListPlaceholder, placeOf} from '#library/iphone.ts'
-import {CHAPTERS, FILTERS, SECTIONS} from '#library/screen.ts'
+import {CHAPTERS, FILTERS} from '#library/screen.ts'
 import {Reader} from '#reader/iphone.ts'
 
 // One list in every pose. The reader pushes over it so the system edge swipe can return to it.
@@ -46,37 +45,6 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 				account: screen.accountSignOut,
 				detail: {content: Function.constUndefined, read: READY, title: ''},
 				list: {
-					// Put the picker in the navigation bar. On an open landscape launch the large title can intercept taps below the bar.
-					accessory: screen.choose(
-						system
-							.Picker<never>()
-							.prop('label', 'Series')
-							.prop('selection', screen.section)
-							.prop('modifiers', [
-								Modifier.cases.pickerStyle.make({style: 'segmented'}),
-								Modifier.cases.fixedSize.make({horizontal: true})
-							])
-							.children(
-								system
-									.Slot<never>()
-									.prop('name', 'content')
-									.children(
-										...Array.map(FILTERS, item =>
-											system
-												.Text<never>()
-												.key(item.id)
-												.prop('text', item.label)
-												.prop('modifiers', [Modifier.cases.tag.make({tag: item.id})])
-										)
-									)
-							),
-						'selectionChange',
-						payload =>
-							Option.map(
-								Schema.decodeUnknownOption(Schema.Struct({selection: Schema.NonEmptyString}))(payload),
-								Struct.get('selection')
-							)
-					),
 					content: () => chapterList(screen, theme),
 					notice: screen.notice,
 					place: placeOf(screen, `chapters:${screen.section}`),
@@ -88,7 +56,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 				},
 				presentation: Predicate.isUndefined(page) ? presentation : undefined,
 				retry: screen.retry,
-				sections: sectionsOf(SECTIONS, {choose: screen.choose, selected: CHAPTERS.id}),
+				sections: sectionsOf(FILTERS, {choose: screen.choose, selected: screen.section}),
 				single: true
 			})
 			// The stack is there to push a chapter. Without one it would hold the split alone, and a cold launch on a folded Duo would draw nothing until a resize.
