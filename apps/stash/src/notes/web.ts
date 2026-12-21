@@ -1,6 +1,7 @@
 import {Number, Option, Predicate} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
+import {PhotoOpen} from '@deslop/components/web/photos'
 import {Mark, Picture} from '@deslop/components/web/status'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
@@ -10,6 +11,7 @@ import {StashRoute} from '#reads'
 import type {noteRow} from '#home/screen.ts'
 import {withTag} from '#home/screen.ts'
 import type {TagName} from '#notes/contract.ts'
+import {NOTE_WORDS} from '#notes/screen.ts'
 import {namedSize} from '#notes/shared.ts'
 import type {PictureSize} from '#notes/shared.ts'
 
@@ -57,20 +59,25 @@ export function pictureBox(size: PictureSize) {
 export function cover(h: WebHost, screen: StashScreen, note: ReturnType<typeof noteRow>, markdown: string) {
 	return Option.getOrUndefined(
 		Option.map(screen.picture(note), src =>
-			screen.pictureFailed(
-				Picture(h, src, {
-					alt: note.title,
-					size: Option.match(namedSize(markdown, src), {
-						onNone: () => COVER,
-						onSome: found => ({
-							height: COVER.height,
-							width: Number.round((found.width * COVER.height) / found.height, 0)
-						})
-					})
-				}),
-				'error',
-				src
-			)
+			// A tap opens the viewer on it, turning through the note's other pictures.
+			screen
+				.viewPicture(PhotoOpen(h, NOTE_WORDS.openPicture(note.title)).key('cover'), 'click', src)
+				.children(
+					screen.pictureFailed(
+						Picture(h, src, {
+							alt: note.title,
+							size: Option.match(namedSize(markdown, src), {
+								onNone: () => COVER,
+								onSome: found => ({
+									height: COVER.height,
+									width: Number.round((found.width * COVER.height) / found.height, 0)
+								})
+							})
+						}),
+						'error',
+						src
+					)
+				)
 		)
 	)
 }

@@ -8,6 +8,7 @@ import {
 	Option,
 	Predicate,
 	Random,
+	Result,
 	Schema,
 	String,
 	Struct,
@@ -46,6 +47,8 @@ const LIST_LINE = /^(?:(?<ordered>\d+[.)])|[-*•])\s+(?<item>.*)$/u
 const INLINE_ITEM = /(?:^|\s+)[*•]\s+/u
 // Two or more hashtags closing a paragraph.
 const CLOSING_HASHTAGS = /\s+(?<tags>#[\p{L}\p{N}_]+(?:\s+#[\p{L}\p{N}_]+)+)\s*$/u
+// A paragraph of pictures alone, such as a post's photos each set apart by a blank line.
+const PICTURES_ONLY = /^(?:!\[[^\]\n]*\]\([^)\s]+(?:\s+"[^"]*")?\)\s*)+$/u
 // A fenced code block, its text never Markdown; splitting on it leaves the code at odd places.
 export const FENCED_CODE = /(?<fenced>^```[^\n]*\n[\s\S]*?(?:^```[ \t]*$|(?![\s\S])))/mu
 export const MARKDOWN_HEADING = /^(?<hashes>#{1,6})\s+(?<title>[^\n]*)$/u
@@ -59,6 +62,22 @@ export const URL_PATTERN = /https?:\/\/[^\s<>"]+/iu
 export const X_MEDIA_LINK =
 	/^https?:\/\/(?:[\w-]+\.)?(?:x|twitter)\.com\/(?<handle>\w+)\/status\/(?<id>\d+)\/(?:photo|video)\/\d+(?:[?#][\w%&=+.~/?#-]*[\w/=])?$/u
 
+// Whether words name a link as written, bare, with or without a sentence's closing mark after it.
+export function namesLink(words: string, link: string) {
+	return Array.some(Array.fromIterable(String.matchAll(words, /https?:\/\/[^\s<>"]+/giu)), found => {
+		const named = found[0]
+		const after = String.slice(named, link.length)
+		// A closing parenthesis ends the address itself while the address leaves one open, as in `…/Test_(a)`.
+		const open = String.split(link, '(').length > String.split(link, ')').length
+		return (
+			named === link ||
+			(String.startsWith(named, link) &&
+				Option.isSome(String.match(after, /^[.,;:!?)\]"'”’]+$/u)) &&
+				!(open && String.includes(after, ')')))
+		)
+	})
+}
+
 function withoutTrailingPunctuation(link: string) {
 	// Index the last complete token once, even for arbitrarily long punctuation runs.
 	return String.slice(
@@ -70,7 +89,7 @@ function withoutTrailingPunctuation(link: string) {
 
 			return {
 				balance: state.balance + (char === '(' ? 1 : 0) - (closes ? 1 : 0),
-				end: !closes && String.includes('.,;:!?])', char) ? state.end : offset,
+				end: !closes && String.includes('.,;:!?])"\'”’', char) ? state.end : offset,
 				offset
 			}
 		}).end
@@ -388,7 +407,7 @@ function plainRun(text: string) {
 	}
 }
 
-function tokenRuns(match: RegExpMatchArray, owner: PictureOwner) {
+function tokenRuns(match: RegExpMatchArray, owner: PictureOwner, options: {readonly keepCover: boolean}) {
 	const token = match[0]
 	const raw = match[2]
 	if (Predicate.isNotUndefined(raw)) {
@@ -415,7 +434,7 @@ function tokenRuns(match: RegExpMatchArray, owner: PictureOwner) {
 						Option.getOrElse(Function.constant(''))
 					)
 					const src = `/api/notes/${owner.id}/pictures/${picture[1]}${revision}`
-					return Option.contains(owner.picture, src)
+					return !options.keepCover && Option.contains(owner.picture, src)
 						? []
 						: [{...plainRun(''), image: Option.some({alt: label, size, src})}]
 				}
@@ -433,8 +452,8 @@ function tokenRuns(match: RegExpMatchArray, owner: PictureOwner) {
 	return String.isNonEmpty(trailing) ? [head, plainRun(trailing)] : [head]
 }
 
-// Saved text is untrusted: Markdown is read as styled text, safe http(s) links and safe images, with unsafe targets degraded or dropped.
-export function inlineRuns(text: string, owner: PictureOwner): readonly MarkdownRun[] {
+// Saved text is untrusted: Markdown is read as styled text, safe http(s) links and safe images, with unsafe targets degraded or dropped. The note's own picture shows over its words, so it leaves them unless asked to stay.
+function runsOf(text: string, owner: PictureOwner, options: {readonly keepCover: boolean}) {
 	const [end, chunks] = Array.mapAccum(
 		Array.fromIterable(String.matchAll(text, MARKDOWN_INLINE)),
 		{from: 0},
@@ -443,7 +462,7 @@ export function inlineRuns(text: string, owner: PictureOwner): readonly Markdown
 			const token = match[0]
 			return Tuple.make({from: at + token.length}, [
 				plainRun(String.slice(text, state.from, at)),
-				...tokenRuns(match, owner)
+				...tokenRuns(match, owner, options)
 			])
 		}
 	)
@@ -453,6 +472,11 @@ export function inlineRuns(text: string, owner: PictureOwner): readonly Markdown
 		Array.append(plainRun(String.slice(text, end.from))),
 		Array.filter(run => String.isNonEmpty(run.text) || Option.isSome(run.image))
 	)
+}
+
+// A note's words as styled runs, without the note's own picture, which shows over them.
+export function inlineRuns(text: string, owner: PictureOwner) {
+	return runsOf(text, owner, {keepCover: false})
 }
 
 export function runsText(runs: readonly MarkdownRun[]) {
@@ -516,65 +540,137 @@ export function markdownBlocks(
 	markdown: string,
 	options: {readonly owner?: PictureOwner} = {}
 ): readonly MarkdownBlock[] {
-	return Array.flatMap(markdownSections(markdown), block => {
-		// A picture used as the cover leaves no empty paragraph in the article.
-		if (
-			Predicate.isNotUndefined(options.owner) &&
-			String.startsWith(block, '![') &&
-			Array.isReadonlyArrayEmpty(inlineRuns(block, options.owner))
-		) {
-			return []
-		}
-		if (String.startsWith(block, '```')) {
-			return [blank('code', {text: pipe(block, String.replace(/^```[^\n]*\n?/u, ''), String.replace(/\n?```$/u, ''))})]
-		}
-		if (Option.isSome(String.match(block, /^(?:---+|\*\*\*+|___+)$/u))) return [blank('rule')]
-		const heading = Option.getOrUndefined(String.match(block, MARKDOWN_HEADING))
-		if (Predicate.isNotUndefined(heading)) {
-			return [
-				blank('heading', {
-					level: heading.groups?.['hashes']?.length ?? 1,
-					text: String.trim(heading.groups?.['title'] ?? '')
-				})
-			]
-		}
-		// Continuation lines stay with their item. A change of marker starts a different list.
-		return pipe(
-			String.split(block, '\n'),
-			Array.map(line => {
-				const text = String.trim(line)
-				return pipe(
-					text,
-					String.match(LIST_LINE),
-					Option.match({
-						onNone: () => ({
-							indented: Option.isSome(String.match(line, /^\s/u)),
-							kind: String.startsWith(text, '> ') || text === '>' ? 'quote' : 'prose',
-							text
-						}),
-						onSome: match => ({
-							indented: false,
-							kind: Predicate.isNotUndefined(match.groups?.['ordered']) ? 'ordered' : 'unordered',
-							text: String.trim(match.groups?.['item'] ?? '')
-						})
-					})
+	// A paragraph of pictures alone and the paragraphs after it that open with pictures read as one, so a post's photos set apart by blank lines still show as one grid, a caption under the last included.
+	return pipe(
+		markdownSections(markdown),
+		Array.match({
+			onEmpty: Array.empty<string>,
+			onNonEmpty: found =>
+				pipe(
+					found,
+					Array.groupWith(
+						(next, head) =>
+							Option.isSome(String.match(next, /^!\[[^\]\n]*\]\([^)\s]+(?:\s+"[^"]*")?\)/u)) &&
+							Option.isSome(String.match(head, PICTURES_ONLY))
+					),
+					Array.map(Array.join('\n'))
 				)
-			}),
-			Array.groupWith((next, head) => (head.kind === 'ordered' || head.kind === 'unordered') && next.indented),
-			Array.map(item => ({
-				kind: Array.headNonEmpty(item).kind,
-				text: pipe(item, Array.map(Struct.get('text')), Array.join(' '))
-			})),
-			Array.groupWith((next, head) => next.kind === head.kind),
-			Array.flatMap(run => {
-				const kind = Array.headNonEmpty(run).kind
-				const items = Array.map(run, Struct.get('text'))
-				if (kind === 'prose') return prose(Array.join(items, '\n'))
-				if (kind === 'quote') {
-					return [blank('quote', {text: pipe(items, Array.map(String.replace(/^> ?/u, '')), Array.join('\n'))})]
-				}
-				return [blank(kind === 'ordered' ? 'ordered' : 'list', {items})]
-			})
-		)
+		}),
+		Array.flatMap(block => {
+			// A picture used as the cover leaves no empty paragraph in the article.
+			if (
+				Predicate.isNotUndefined(options.owner) &&
+				String.startsWith(block, '![') &&
+				Array.isReadonlyArrayEmpty(inlineRuns(block, options.owner))
+			) {
+				return []
+			}
+			if (String.startsWith(block, '```')) {
+				return [
+					blank('code', {text: pipe(block, String.replace(/^```[^\n]*\n?/u, ''), String.replace(/\n?```$/u, ''))})
+				]
+			}
+			if (Option.isSome(String.match(block, /^(?:---+|\*\*\*+|___+)$/u))) return [blank('rule')]
+			const heading = Option.getOrUndefined(String.match(block, MARKDOWN_HEADING))
+			if (Predicate.isNotUndefined(heading)) {
+				return [
+					blank('heading', {
+						level: heading.groups?.['hashes']?.length ?? 1,
+						text: String.trim(heading.groups?.['title'] ?? '')
+					})
+				]
+			}
+			// Continuation lines stay with their item. A change of marker starts a different list.
+			return pipe(
+				String.split(block, '\n'),
+				Array.map(line => {
+					const text = String.trim(line)
+					return pipe(
+						text,
+						String.match(LIST_LINE),
+						Option.match({
+							onNone: () => ({
+								indented: Option.isSome(String.match(line, /^\s/u)),
+								kind: String.startsWith(text, '> ') || text === '>' ? 'quote' : 'prose',
+								text
+							}),
+							onSome: match => ({
+								indented: false,
+								kind: Predicate.isNotUndefined(match.groups?.['ordered']) ? 'ordered' : 'unordered',
+								text: String.trim(match.groups?.['item'] ?? '')
+							})
+						})
+					)
+				}),
+				Array.groupWith((next, head) => (head.kind === 'ordered' || head.kind === 'unordered') && next.indented),
+				Array.map(item => ({
+					kind: Array.headNonEmpty(item).kind,
+					text: pipe(item, Array.map(Struct.get('text')), Array.join(' '))
+				})),
+				Array.groupWith((next, head) => next.kind === head.kind),
+				Array.flatMap(run => {
+					const kind = Array.headNonEmpty(run).kind
+					const items = Array.map(run, Struct.get('text'))
+					if (kind === 'prose') return prose(Array.join(items, '\n'))
+					if (kind === 'quote') {
+						return [blank('quote', {text: pipe(items, Array.map(String.replace(/^> ?/u, '')), Array.join('\n'))})]
+					}
+					return [blank(kind === 'ordered' ? 'ordered' : 'list', {items})]
+				})
+			)
+		})
+	)
+}
+
+// A picture in a note's words, at its place among them.
+export type InlinePicture = Option.Option.Value<MarkdownRun['image']>
+
+// A part of a paragraph as the reader sets it: its words, or the pictures standing together in it, which show as one grid.
+export type RunGroup = {readonly pictures: readonly InlinePicture[]; readonly runs: readonly MarkdownRun[]}
+
+// A paragraph's runs in reading order, each set of pictures with nothing but blank space between them gathered as one part, so a post's four photos read as one grid and the words around them keep their lines.
+export function runGroups(runs: readonly MarkdownRun[]) {
+	// Blank space after a picture stands with it, so the next picture joins the same set.
+	const [, placed] = Array.mapAccum(runs, false, (afterPicture, run) => {
+		const space = String.isEmpty(String.trim(run.text)) && Option.isNone(run.href) && Option.isNone(run.image)
+		const pictured = Option.isSome(run.image) || (space && afterPicture)
+		return Tuple.make(pictured, {pictured, run})
 	})
+	return Array.match(placed, {
+		onEmpty: Array.empty<RunGroup>,
+		onNonEmpty: found =>
+			pipe(
+				found,
+				Array.groupWith((next, head) => next.pictured === head.pictured),
+				Array.map(group =>
+					Array.headNonEmpty(group).pictured
+						? ({
+								pictures: Array.filterMap(group, part => Result.fromOption(part.run.image, Function.constUndefined)),
+								runs: []
+							} satisfies RunGroup)
+						: ({pictures: [], runs: Array.map(group, Struct.get('run'))} satisfies RunGroup)
+				)
+			)
+	})
+}
+
+// A paragraph's parts as the reader sets them: the note's own picture stays in a set of pictures it stands in, so a post's two photos still read as one grid, and leaves where it stands alone, as it shows over the words.
+export function pictureGroups(text: string, owner: PictureOwner) {
+	return Array.filter(
+		runGroups(runsOf(text, owner, {keepCover: true})),
+		group =>
+			!(group.pictures.length === 1 && Array.some(group.pictures, found => Option.contains(owner.picture, found.src)))
+	)
+}
+
+// Every picture a note's words show, in reading order, as the viewer turns through them; an example in code shows none.
+export function picturesOf(markdown: string, owner: PictureOwner) {
+	return pipe(
+		markdownBlocks(markdown, {owner}),
+		Array.filter(block => block.kind !== 'code'),
+		Array.flatMap(block => (block.kind === 'list' || block.kind === 'ordered' ? block.items : [block.text])),
+		Array.flatMap(text => runsOf(text, owner, {keepCover: true})),
+		Array.filterMap(run => Result.fromOption(run.image, Function.constUndefined)),
+		Array.dedupeWith((left, right) => left.src === right.src)
+	)
 }

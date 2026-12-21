@@ -54,8 +54,14 @@ export const READ_AGAIN = 'Read again'
 // The question before a note is deleted, and Read again as VoiceOver and the web's label name it, both by the note's title.
 export const NOTE_WORDS = {
 	delete: (title: string) => confirmTitle(DELETE.label, title),
+	// A picture tapped opens the viewer on it, named by what it shows where its alt says.
+	openPicture: (alt: string) => (String.isEmpty(String.trim(alt)) ? 'Open picture' : `Open ${String.trim(alt)}`),
+	// A set of pictures standing together, as `4 pictures`.
+	pictures: (count: number) => `${count} pictures`,
 	readAgain: (title: string) => `Read ${title} again`
 } as const
+// The viewer over a note's pictures.
+export const PICTURES = 'Pictures'
 // The one word for what Stash keeps, on every surface, and what heads its tags.
 export const NOTES = 'Notes'
 export const TAGS = 'Tags'

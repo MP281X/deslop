@@ -27,6 +27,7 @@ import {readPublicArticle} from './reader.ts'
 import {conversationExtraction, conversationPlan, tikTokExtraction} from './x.ts'
 
 import {sourceProxy} from '#media/deadline.ts'
+import {withoutPageChrome} from '#notes/chrome.ts'
 import {publicUrl, webUrl} from '#notes/content.ts'
 import {Extraction, Image, ImageType, NotesError} from '#notes/contract.ts'
 import {canonical, isYouTube, plainText, sourceOf} from '#notes/shared.ts'
@@ -126,7 +127,8 @@ const reader = Effect.fnUntraced(function* (url: URL, captured: URL) {
 	return Extraction.make({
 		author: Option.some(url.hostname),
 		image: Option.none(),
-		text: answer.data.content,
+		// The reader keeps the site's menus and foot around the page's words.
+		text: withoutPageChrome(answer.data.content),
 		title: plainText(answer.data.title),
 		url: canonical(url),
 		video: Option.none()

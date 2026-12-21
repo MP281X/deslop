@@ -14,6 +14,7 @@ import {Action, StashRoute, articleOf, navigation, parentOf, queryParam, tagOf} 
 
 import {
 	Message,
+	availablePicture,
 	paneOf,
 	rereadingNotes,
 	settle,
@@ -30,6 +31,7 @@ import {savedMatches} from '#home/shared.ts'
 import {NoteId} from '#notes/contract.ts'
 import type {NoteItem, TagName} from '#notes/contract.ts'
 import {ALREADY_SAVED, READING, libraryRow, lineOf, needsLook} from '#notes/screen.ts'
+import {picturesOf} from '#notes/shared.ts'
 
 // The id a note's row is selected by on the iPhone, so a share's row never opens a note.
 export function noteRowId(id: NoteId) {
@@ -182,26 +184,45 @@ export function reading(model: Model, now: DateTime.Utc) {
 		onNone: Function.constant(read),
 		onSome: () => (offline || AsyncResult.isInitial(model.article) ? READY : paneOf(model.article, 'note'))
 	})
+	const article = Option.map(item, note => {
+		const content = note.status === 'ready' ? Option.getOrElse(body, Function.constant('')) : ''
+		const row = rowOf(model, note, now)
+		const gist = String.trim(row.description)
+		return {
+			body: gist === String.trim(content) ? '' : content,
+			// What it is about, the lede over its full text.
+			gist: gist === String.trim(row.title) ? '' : gist,
+			// The one line under its headline, in words: who wrote it and where, and when it was saved, as `Lena Fischer on example.com, saved 21 Dec at 09:12`.
+			meta: `${String.isEmpty(row.byline) || row.byline === row.mark.label ? row.mark.label : `${row.byline} on ${row.mark.label}`}, saved ${row.day} at ${inZone(note.createdAt, 'minute')}`,
+			note: row,
+			// Every picture it shows, its own first, as the viewer turns through them.
+			pictures: pipe(
+				availablePicture(model.thumbnails, row),
+				Option.map(src => ({alt: row.title, size: Option.none(), src})),
+				Option.toArray,
+				Array.appendAll(picturesOf(content, row)),
+				Array.dedupeWith((left, right) => left.src === right.src),
+				// One that failed shows its words in the article, so the viewer leaves it out.
+				Array.filter(found => model.thumbnails[found.src] !== 'failed')
+			),
+			summaryOnly: note.status === 'ready' && offline && Option.isNone(body) && !AsyncResult.isInitial(model.article),
+			// Its tags in its head from the first frame, each narrowing the notes to it, so the text that lands under them never moves.
+			tags: note.tags
+		}
+	})
 	return {
-		article: Option.map(item, note => {
-			const content = note.status === 'ready' ? Option.getOrElse(body, Function.constant('')) : ''
-			const row = rowOf(model, note, now)
-			const gist = String.trim(row.description)
-			return {
-				body: gist === String.trim(content) ? '' : content,
-				// What it is about, the lede over its full text.
-				gist: gist === String.trim(row.title) ? '' : gist,
-				// The one line under its headline, in words: who wrote it and where, and when it was saved, as `Lena Fischer on example.com, saved 21 Dec at 09:12`.
-				meta: `${String.isEmpty(row.byline) || row.byline === row.mark.label ? row.mark.label : `${row.byline} on ${row.mark.label}`}, saved ${row.day} at ${inZone(note.createdAt, 'minute')}`,
-				note: row,
-				summaryOnly: note.status === 'ready' && offline && Option.isNone(body) && !AsyncResult.isInitial(model.article),
-				// Its tags in its head from the first frame, each narrowing the notes to it, so the text that lands under them never moves.
-				tags: note.tags
-			}
-		}),
+		article,
 		articleMissing: missing,
 		articleOpen: Option.isSome(articleOf(model.route)),
-		articleRead: loaded
+		articleRead: loaded,
+		// The open note's pictures while the viewer shows one, and where it stands among them; a picture the note no longer holds closes it.
+		viewer: Option.flatMap(Option.all({found: article, src: model.viewing}), open =>
+			pipe(
+				open.found.pictures,
+				Array.findFirstIndex(picture => picture.src === open.src),
+				Option.map(index => ({index, pictures: open.found.pictures}))
+			)
+		)
 	}
 }
 export const isDetail = StashRoute.isAnyOf(['Article'])

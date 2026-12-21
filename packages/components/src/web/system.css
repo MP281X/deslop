@@ -12,6 +12,7 @@
 @import './reader.css';
 @import './route.css';
 @import './article.css';
+@import './photos.css';
 
 html[data-design='house'] {
 	background: var(--panel);

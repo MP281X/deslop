@@ -11,7 +11,10 @@ import {
 	inlineRuns,
 	linkKey,
 	markdownBlocks,
+	namesLink,
 	openTarget,
+	pictureGroups,
+	picturesOf,
 	runsText
 } from './shared.ts'
 
@@ -148,4 +151,37 @@ it('preserves fenced code and separates adjacent headings, lists and quotes', ()
 	)
 	assert.deepStrictEqual(Array.map(blocks, Struct.get('kind')), ['heading', 'ordered', 'quote', 'rule', 'code'])
 	assert.strictEqual(blocks[4]?.text, 'const n=1\n\n## Transcript')
+})
+
+it('keeps the note’s own picture in a grid it stands in, and leaves it where it stands alone', () => {
+	const owner = {...OWNER, picture: Option.some(`/api/notes/${OWNER.id}/pictures/0`)}
+	function sources(text: string) {
+		return Array.map(pictureGroups(text, owner), group => Array.map(group.pictures, Struct.get('src')))
+	}
+	assert.deepStrictEqual(sources('![A](picture:0)\n![B](picture:1)'), [
+		[`/api/notes/${OWNER.id}/pictures/0`, `/api/notes/${OWNER.id}/pictures/1`]
+	])
+	assert.deepStrictEqual(sources('![A](picture:0)'), [])
+	// Photos each set apart by a blank line still read as one grid.
+	assert.deepStrictEqual(
+		Array.map(markdownBlocks('![A](picture:0)\n\n![B](picture:1)\n\nWords.', {owner}), Struct.get('kind')),
+		['paragraph', 'paragraph']
+	)
+	const captioned = Array.map(markdownBlocks('![A](picture:0)\n\n![B](picture:1)\nPhoto by Alice.', {owner}), block =>
+		block.kind === 'paragraph' ? sources(block.text) : []
+	)
+	assert.deepStrictEqual(captioned, [[[`/api/notes/${OWNER.id}/pictures/0`, `/api/notes/${OWNER.id}/pictures/1`], []]])
+	// The viewer turns through what the words show, never an example in code.
+	assert.deepStrictEqual(
+		Array.map(picturesOf('![C](picture:2)\n\n```\n![B](picture:1)\n```', owner), Struct.get('src')),
+		[`/api/notes/${OWNER.id}/pictures/2`]
+	)
+})
+
+it('names a link only where the words show it whole, its own closing parenthesis included', () => {
+	assert.isTrue(namesLink('See https://example.org/doc.', 'https://example.org/doc'))
+	assert.isTrue(namesLink('(https://example.org/wiki/Test_(a))', 'https://example.org/wiki/Test_(a)'))
+	assert.isFalse(namesLink('https://example.org/wiki/Test_(a)', 'https://example.org/wiki/Test_(a'))
+	assert.isFalse(namesLink('https://example.org/docs/more', 'https://example.org/doc'))
+	assert.isTrue(namesLink('Read “https://a.dev/path”', 'https://a.dev/path'))
 })
