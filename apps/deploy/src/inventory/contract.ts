@@ -3,8 +3,9 @@ import {Effect, Function, Option, Schema, SchemaGetter, String, pipe} from 'effe
 import {Rpc, RpcGroup} from 'effect/rpc'
 
 import {AuthError, RpcMember} from '@deslop/runtime/shared/auth'
+import {LocalCause} from '@deslop/runtime/shared/cause'
 import {RuntimeConfig} from '@deslop/runtime/shared/schema'
-import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
+import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployError} from '#machine/contract.ts'
 
@@ -224,7 +225,17 @@ export class LogFrame extends Schema.Class<LogFrame, {readonly brand: unique sym
 	revision: Schema.Natural
 }) {}
 
+export class FailureCount extends Schema.Class<FailureCount, {readonly brand: unique symbol}>('deploy/FailureCount')({
+	app: Schema.String,
+	count: Schema.Int
+}) {}
+
 export const InventoryRpcs = RpcGroup.make(
+	Rpc.make('inventory.failures', {
+		payload: TimeFrame,
+		stream: true,
+		success: Schema.Option(Schema.Array(FailureCount))
+	}),
 	Rpc.make('inventory.watch', {error: Schema.Union([AuthError, DeployError]), stream: true, success: InventoryWatch})
 ).middleware(RpcMember)
 
@@ -333,3 +344,32 @@ export const AppLifecycleEvent = Schema.fromJsonString(
 		USER_INVOCATION_ID: Schema.OptionFromOptional(Schema.String)
 	})
 )
+
+// Scope's activity.watch binary wire format. Decode all fields, but only forward per-app failure totals.
+class Count extends Schema.Class<Count, {readonly brand: unique symbol}>('deploy/Count')({
+	at: Schema.Int,
+	failures: Schema.Int,
+	runs: Schema.Int
+}) {}
+export class ScopeActivity extends Schema.Class<ScopeActivity, {readonly brand: unique symbol}>('deploy/ScopeActivity')(
+	{
+		apps: Schema.Array(Schema.Struct({name: Schema.String, slots: Schema.Array(Count)})),
+		first: Schema.Int,
+		operations: Schema.Array(
+			Schema.Struct({
+				app: Schema.String,
+				name: Schema.String,
+				runtime: Schema.Literals(['web', 'mobile', 'server', 'unknown']),
+				slots: Schema.Array(Schema.Struct({...Count.fields, p95Ms: DurationFromFiniteMillis}))
+			})
+		),
+		slot: Schema.Finite
+	}
+) {}
+class TelemetryError extends Schema.TaggedError<TelemetryError, {readonly brand: unique symbol}>()('TelemetryError', {
+	cause: LocalCause,
+	message: Schema.String
+}) {}
+export const activity = RpcGroup.make(
+	Rpc.make('activity.watch', {error: TelemetryError, payload: TimeFrame, stream: true, success: ScopeActivity})
+).middleware(RpcMember)

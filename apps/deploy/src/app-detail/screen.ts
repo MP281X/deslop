@@ -5,16 +5,15 @@ import {AsyncResult} from 'effect/reactivity'
 import {countFormat, countOf, inZone, noneOf, READING, windowOf} from '@deslop/components/format'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
-import {DeployRoute, isDetail, scopePath} from '#reads'
+import {scopeApp} from '#reads'
 
-import {ItemId} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
 import {accessLabel, host, shown, reasonOf, itemStatus, problemOf, workloadTitle} from '#inventory/screen.ts'
-import {historyApp, ownerOf} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
+import {historyApp, ownerOf} from '#inventory/shared.ts'
 import type {Sample} from '#metrics/contract.ts'
-import {appCpu, restartReason} from '#metrics/screen.ts'
-import type {AppRead, ProcessDaysRead} from '#metrics/screen.ts'
+import type {ProcessDaysRead, AppRead} from '#metrics/screen.ts'
+import {appCpu} from '#metrics/screen.ts'
 import {processRows, processRowsAt, processRowsBetween} from '#processes/screen.ts'
 
 function endpointsOf(row: Row) {
@@ -57,11 +56,10 @@ function fact(label: string, value: string) {
 	return {id: label, label, value} satisfies Fact
 }
 
-// The facts under an app's chart: restarts where no chart plots them, uptime, next run, unit, and each port with who can reach it.
+// The facts under an app's chart: uptime, next run, and each port with who can reach it.
 function appFacts(
 	row: Row,
 	context: {
-		readonly charted: boolean
 		readonly endpoints: ReturnType<typeof endpointsOf>
 		readonly now: DateTime.Utc
 		readonly restartPending: boolean
@@ -70,34 +68,26 @@ function appFacts(
 	}
 ) {
 	const item = row.item
-	const empty = context.restartPending ? READING : 'None in 1h'
-	const restart = restartReason(context.restarts, context.now)
 	const scheduled = Option.contains(item.scheduled, true)
 	const ports = context.endpoints.ports
 	// An exposure of no port on the list, such as a site served elsewhere, still says who can reach it.
 	const others = Array.filter(row.exposures, site => !Array.some(ports, port => Equal.equals(port.port, site.port)))
-	// A charted service plots its restarts under its CPU and RAM instead.
-	const listed = !context.charted
 	return [
-		...(listed &&
-		Option.isSome(ownerOf(item)) &&
-		!context.restartUnavailable &&
-		Array.isReadonlyArrayEmpty(context.restarts)
-			? [fact('Restarts', empty)]
-			: []),
-		...(listed && Array.isReadonlyArrayNonEmpty(context.restarts)
-			? [fact('Restarts', restart ?? `${countFormat.format(context.restarts.length)} in 1h`)]
-			: []),
+		...(scheduled && Option.isNone(ownerOf(item)) ? [fact('Restarts', 'Not recorded')] : []),
 		// A running app's uptime holds its line while the restarts are read, so the facts under it never move down: since its last restart in the hour, else more than the hour.
-		...(Option.isSome(ownerOf(item)) && item.active && item.running && !context.restartUnavailable
+		...(item.running && (Option.isSome(item.started) || (Option.isSome(ownerOf(item)) && !context.restartUnavailable))
 			? [
 					fact(
 						'Uptime',
-						Option.match(Array.last(context.restarts), {
-							onNone: () => (context.restartPending ? READING : 'More than 1h'),
-							// An age, as the list's `up 50m` reads it.
-							onSome: at => windowOf(DateTime.distance(at, context.now))
-						})
+						pipe(
+							item.started,
+							Option.orElse(() => Array.last(context.restarts)),
+							Option.match({
+								onNone: () => (context.restartPending ? READING : 'More than 1h'),
+								// An age, as the list's `up 50m` reads it.
+								onSome: at => windowOf(DateTime.distance(at, context.now))
+							})
+						)
 					)
 				]
 			: []),
@@ -151,8 +141,7 @@ export function appDetail(
 ) {
 	const app = AsyncResult.value(read)
 	const problems = hourProblems(read)
-	const charted =
-		!Option.contains(row.item.scheduled, true) && (row.item.kind === 'service' || row.item.kind === 'container')
+	const charted = row.item.kind === 'service' || row.item.kind === 'container'
 	const endpoints = endpointsOf(row)
 	const restartPending = AsyncResult.isInitial(read) || Option.exists(app, Struct.get('restartPending'))
 	const restartUnavailable = problems.hour || problems.restarts
@@ -161,8 +150,8 @@ export function appDetail(
 		charted,
 		cpu: appCpu(row.item, context.latest),
 		exposures: endpoints.exposures,
-		facts: appFacts(row, {charted, endpoints, now: context.now, restartPending, restartUnavailable, restarts}),
-		hourProblem: problems.hour ? Option.some('Couldn’t read the last hour') : Option.none(),
+		facts: appFacts(row, {endpoints, now: context.now, restartPending, restartUnavailable, restarts}),
+		hourProblem: problems.hour ? Option.some('Couldn’t read process and restart history') : Option.none(),
 		item: row.item,
 		name: workloadTitle(row.item),
 		// Device copies contain restarts but no process history.
@@ -240,63 +229,9 @@ export function processSection(app: ReturnType<typeof appDetail>, pick: ProcessP
 	}
 }
 
-// Home is 0, a service or the worker 1, and a job opened from a service 2.
-export function routeDepth(route: DeployRoute) {
-	if (!DeployRoute.isAnyOf(['Home'])(route)) return Option.none<number>()
-	if (!isDetail(route)) return Option.some(0)
-	if (Option.isSome(route.search.from)) return Option.some(2)
-	return Option.some(1)
-}
-
-// Back from a job is the service it was opened from, from a service the list; the range chosen stays.
-export function listRoute(route: DeployRoute, state: {readonly missing: boolean}) {
-	if (!DeployRoute.isAnyOf(['Home'])(route)) return DeployRoute.Home({search: {}})
-	if (Option.isNone(route.search.app) || !isDetail(route) || state.missing) {
-		return DeployRoute.Home({search: {page: route.search.page, range: route.search.range}})
-	}
-	if (Option.isSome(route.search.from)) {
-		return DeployRoute.Home({
-			search: {app: route.search.from, page: route.search.page, pane: Option.some('process'), range: route.search.range}
-		})
-	}
-	return DeployRoute.Home({
-		search: {app: route.search.app, page: route.search.page, pane: Option.some('apps'), range: route.search.range}
-	})
-}
-
-// The link to an app's traces in Scope, over the hour on screen; none while the server names no Scope.
-export function tracesSite(app: {readonly item: InventoryItem}, scopeOrigin: Option.Option<string>) {
-	return Option.map(Option.all({origin: scopeOrigin, path: scopePath(app.item)}), found => ({
-		id: ItemId.make('traces'),
-		label: 'Traces',
-		line: undefined,
-		path: found.path,
-		status: undefined,
-		url: new URL(found.path, found.origin).href
-	}))
-}
-
-// Where a row leads: its own detail, the worker's too, over the range chosen; a job opened from its service's detail remembers the service for Back.
-export function selectRoute(route: Extract<DeployRoute, {_tag: 'Home'}>, id: ItemId, rows: readonly Row[]) {
-	const from = pipe(
-		Option.all([
-			Array.findFirst(rows, row => row.item.id === id),
-			Array.findFirst(rows, row => Option.contains(route.search.app, row.item.id))
-		]),
-		Option.filter(
-			found =>
-				Option.contains(found[0].item.scheduled, true) &&
-				found[0].item.name === String.replace(found[1].item.name, /\.service$/u, '-update.service')
-		),
-		Option.flatMap(() => route.search.app)
-	)
-	return DeployRoute.Home({
-		search: {
-			app: Option.some(id),
-			from,
-			page: route.search.page,
-			pane: Option.some('process'),
-			range: route.search.range
-		}
+export function tracesSite(app: {readonly item: InventoryItem}, scopeOrigin: Option.Option<string>, range: string) {
+	return Option.map(Option.all({app: scopeApp(app.item), origin: scopeOrigin}), found => {
+		const path = `/?app=${found.app}&range=${range}`
+		return {path, url: new URL(path, found.origin).href}
 	})
 }

@@ -8,6 +8,7 @@ import {Origins} from '@deslop/runtime/server/origins'
 import {AppList, InventoryCursor, InventoryQuery, InventoryRpcs, InventoryWatch, ManagedApp} from './contract.ts'
 import {APPS, appsView} from './mcp-app.ts'
 import {inventoryPage} from './page.ts'
+import {watchFailures} from './scope.ts'
 
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
@@ -103,6 +104,9 @@ export const inventoryHandlers = InventoryRpcs.toLayer(
 		const machine = yield* Machine
 		const scopeOrigin = Option.map((yield* Origins).domain, domain => domain.traces.origin)
 		const watch = Stream.map(machine.watch, snapshot => InventoryWatch.make(Struct.assign(snapshot, {scopeOrigin})))
-		return InventoryRpcs.of({'inventory.watch': Function.constant(watch)})
+		return InventoryRpcs.of({
+			'inventory.failures': range => watchFailures(scopeOrigin, range),
+			'inventory.watch': Function.constant(watch)
+		})
 	})
 )

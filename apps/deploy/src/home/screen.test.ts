@@ -244,7 +244,8 @@ it('plots restarts where their minute’s readings are, over the hour they are r
 		'24h'
 	)
 	assert.strictEqual(restartTrack(day, {at: [], pending: false}).from, 57)
-	// Over ten minutes a restart before the span is counted but not drawn, and the hairline ends at now inside the newest slot.
+	assert.strictEqual(restartTrack(day, {at: [time], pending: false}).note, '1 in latest 1h only')
+	// Over ten minutes a restart before the span is excluded, and the hairline ends at now inside the newest slot.
 	const tail = boardOf(
 		{
 			disks: [],
@@ -262,7 +263,7 @@ it('plots restarts where their minute’s readings are, over the hour they are r
 		pending: false
 	})
 	assert.deepStrictEqual(recent.at, [58.5])
-	assert.strictEqual(recent.note, '2 in 1h')
+	assert.strictEqual(recent.note, '1 in 10m')
 	assert.strictEqual(recent.to, 59)
 	// A lone restart, such as an update, takes no ink.
 	const once = restartTrack(hour, {at: [DateTime.makeUnsafe(23.5 * 3_600_000)], pending: false})
