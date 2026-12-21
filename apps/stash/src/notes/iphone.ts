@@ -14,22 +14,13 @@ import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
+import {thumbnail} from '@deslop/components/native/tile'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {APP_TINTS, IPHONE_MARK, iphonePalettes} from '@deslop/components/tokens'
 
 import type {StashScreen} from '#app'
 
-import {
-	DELETE_IMPACT,
-	NOTE_GONE,
-	NOTE_WORDS,
-	READ_AGAIN,
-	MORE,
-	SAVED_COPY,
-	filterBy,
-	openOn,
-	type libraryRow
-} from './screen.ts'
+import {DELETE_IMPACT, NOTE_GONE, NOTE_WORDS, READ_AGAIN, MORE, filterBy, openOn, type libraryRow} from './screen.ts'
 import {inlineRuns, markdownBlocks, runsText} from './shared.ts'
 import type {MarkdownBlock, MarkdownRun} from './shared.ts'
 
@@ -38,6 +29,10 @@ import {OFFLINE_SUMMARY, noteRowId} from '#saved/screen.ts'
 
 // The height of a picture across the reader.
 const WIDE = 200
+// A row's picture: one square, inside a two-line row's height.
+const THUMBNAIL = 40
+// A source's logo tile at the head of a row's line, the height of its words.
+const LOGO = 18
 // The new mark's size, small enough to stay quiet beside a headline.
 const FRESH = 8
 // What VoiceOver says first of a row the new mark sets apart.
@@ -59,6 +54,38 @@ function freshMark(theme: Theme, options: {readonly fresh: boolean}) {
 			Modifier.cases.opacity.make({value: options.fresh ? 1 : 0}),
 			HIDDEN
 		])
+}
+
+// Where a note is from, at the head of its row's line: the platform's or site's logo on a small tile, dark under a white logo in light mode, or its kind's symbol.
+function sourceLogo(theme: Theme, note: Pick<ReturnType<typeof noteRow>, 'mark'>) {
+	const backed = Predicate.hasProperty(note.mark, 'pale') && note.mark.pale && theme.scheme === 'light'
+	return system
+		.Stack<never>()
+		.prop('modifiers', [
+			Modifier.cases.frame.make({height: Option.some(LOGO), width: Option.some(LOGO)}),
+			Modifier.cases.background.make({
+				cornerRadius: Option.some(4),
+				shape: Option.some('roundedRectangle'),
+				style: backed ? iphonePalettes[theme.scheme].ink : iphonePalettes[theme.scheme].tile
+			}),
+			HIDDEN
+		])
+		.children(
+			Predicate.hasProperty(note.mark, 'source')
+				? system.sourceImage<never>(note.mark.source, [
+						Modifier.cases.frame.make({height: Option.some(LOGO - 6), width: Option.some(LOGO - 6)}),
+						HIDDEN
+					])
+				: system
+						.Image<never>()
+						.prop('systemName', note.mark.symbol)
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('caption2')}),
+							Modifier.cases.imageScale.make({scale: 'small'}),
+							Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].ink2}),
+							HIDDEN
+						])
+		)
 }
 
 // A picture across the column at one height whatever it holds, the tile's colour while it loads and after it fails, so the words under it never move: the note's own picture fills it, a picture in its words fits whole.
@@ -126,10 +153,11 @@ function widePicture(
 	})
 }
 
-// Why a note's read stopped, its state and Read again, in the open note; a failed read keeps Read again apart from the link to the original, so each tap has one effect.
+// Why a note's read stopped, its state and Read again, in the open note; a failed read keeps Read again apart from the link to the original, so each tap has one effect. While the read Read again started runs, the chip says Reading and Read again stays in its place, disabled, over the same reason, so nothing under it moves.
 function failure(screen: StashScreen, theme: Theme, note: ReturnType<typeof libraryRow>) {
 	if (Predicate.isUndefined(note.indicator)) return undefined
-	const pending = Array.contains(screen.waiting, note.id)
+	const rereading = Array.contains(screen.rereading, note.id)
+	const pending = rereading || Array.contains(screen.waiting, note.id) || note.indicator.state !== 'error'
 	return system
 		.Column<never>()
 		.key('failure')
@@ -144,7 +172,7 @@ function failure(screen: StashScreen, theme: Theme, note: ReturnType<typeof libr
 					statusChip<never>(system, theme.scheme, note.indicator.state, note.indicator.label),
 					system.Spacer<never>().prop('minLength', 0),
 					screen.canCapture &&
-						note.indicator.state === 'error' &&
+						(note.indicator.state === 'error' || rereading || note.status === 'failed') &&
 						rowAction<never>(
 							system,
 							{
@@ -156,10 +184,106 @@ function failure(screen: StashScreen, theme: Theme, note: ReturnType<typeof libr
 							el => screen.retryNote(el, 'buttonPress', note.id)
 						)
 				),
-			text(note.status === 'ready' ? SAVED_COPY : note.line, [
-				Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-				SECONDARY
-			])
+			String.isNonEmpty(note.reason) &&
+				text(note.reason, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY])
+		)
+}
+
+// What trails a note row. In what needs a look, Read again, disabled while the read it started runs or the scheduler will read it again. Elsewhere, the note's picture at one square size, with the tile's colour standing in while it loads so the row never changes height. The file is asked for when the row comes on screen, and a note without a picture gives its headline the width.
+function rowEnd(
+	screen: StashScreen,
+	theme: Theme,
+	note: ReturnType<typeof libraryRow>,
+	options: {readonly look: boolean}
+) {
+	const rereading = Array.contains(screen.rereading, note.id)
+	const error = note.indicator?.state === 'error'
+	// A failed read the scheduler will try again keeps Read again in place, disabled, as the web row does.
+	if (options.look && (error || rereading || note.status === 'failed') && screen.canCapture) {
+		return rowAction<never>(
+			system,
+			{
+				disabled: Array.contains(screen.waiting, note.id) || rereading || !error,
+				label: READ_AGAIN,
+				spoken: NOTE_WORDS.readAgain(note.title),
+				symbol: 'arrow.clockwise'
+			},
+			el => screen.retryNote(el, 'buttonPress', note.id)
+		)
+	}
+	const frame = Modifier.cases.frame.make({height: Option.some(THUMBNAIL), width: Option.some(THUMBNAIL)})
+	const place = system
+		.Stack<never>()
+		.prop('modifiers', [
+			frame,
+			Modifier.cases.background.make({
+				cornerRadius: Option.some(IPHONE_MARK.radius),
+				shape: Option.some('roundedRectangle'),
+				style: iphonePalettes[theme.scheme].tile
+			}),
+			HIDDEN
+		])
+	return Option.getOrUndefined(
+		Option.map(screen.picture(note), found =>
+			Option.match(screen.thumbnail(found), {
+				onNone: () =>
+					screen.loadPicture(
+						system
+							.Stack<never>()
+							.key(`wait:${found}`)
+							.prop('modifiers', [Modifier.cases.onAppear.make({})])
+							.children(place),
+						'globalEvent',
+						found
+					),
+				onSome: file =>
+					system
+						.Overlay<never>()
+						.key(found)
+						.children(
+							place,
+							screen.pictureFailed(
+								thumbnail<never>(system, file, {height: THUMBNAIL, radius: IPHONE_MARK.radius, width: THUMBNAIL}),
+								'error',
+								found
+							)
+						)
+			})
+		)
+	)
+}
+
+// A note row's line under its headline: its source's logo, then its state word in the state's ink and why, or where it is from and when it was saved, as `lena.makes · 2 h`, so its picture alone trails the row.
+function sourceLine(theme: Theme, note: ReturnType<typeof libraryRow>) {
+	const error = note.indicator?.state === 'error'
+	const state = String.isEmpty(note.state) ? note.detail : note.state
+	const detail = pipe(
+		[String.isEmpty(note.state) ? '' : note.detail, String.isEmpty(note.state) ? note.figure : ''],
+		Array.filter(String.isNonEmpty),
+		Array.map(part => ` · ${part}`),
+		Array.join('')
+	)
+	return system
+		.Stack<never>()
+		.prop('spacing', 6)
+		.children(
+			sourceLogo(theme, note),
+			system
+				.Text<never>()
+				.key(`${note.indicator?.state ?? 'quiet'}:${state}:${detail}`)
+				.prop('modifiers', [
+					Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+					Modifier.cases.lineLimit.make({limit: 1})
+				])
+				.children(
+					system
+						.Text<never>()
+						.prop('text', state)
+						.prop('modifiers', [
+							error ? Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].error}) : SECONDARY
+						]),
+					String.isNonEmpty(detail) && system.Text<never>().prop('text', detail).prop('modifiers', [SECONDARY])
+				)
 		)
 }
 
@@ -185,7 +309,7 @@ export function unsentRow(screen: StashScreen, theme: Theme, share: ReturnType<t
 	})
 }
 
-// A note in the list as a digest sets it, one height whatever its state: the new mark while it is from the last day, its headline, where it is from with its state word first in the state's ink, and when it was saved trailing. In what needs a look, Read again stands in that place. The row opens the note; a swipe or a long press deletes it, the full swipe first, or opens its original.
+// A note in the list as a digest sets it, one height whatever its state: the new mark while it is from the last day and its source's logo, its headline, where it is from with its state word first in the state's ink, its picture at one square size and when it was saved trailing. In what needs a look, Read again stands in that place, and stays there, disabled, while the read it started runs. The row opens the note; a swipe or a long press deletes it, the full swipe first, or opens its original.
 export function noteListRow(
 	screen: StashScreen,
 	theme: Theme,
@@ -194,10 +318,17 @@ export function noteListRow(
 ) {
 	const key = noteRowId(note.id)
 	const pending = Array.contains(screen.waiting, note.id)
-	const error = note.indicator?.state === 'error'
-	const retry = error
-		? [Control.cases.Command.make({id: `retry:${note.id}`, label: READ_AGAIN, symbol: Option.some('arrow.clockwise')})]
-		: []
+	// Read again stays out of the swipe where the row already shows it.
+	const retry =
+		note.indicator?.state === 'error' && options.look !== true
+			? [
+					Control.cases.Command.make({
+						id: `retry:${note.id}`,
+						label: READ_AGAIN,
+						symbol: Option.some('arrow.clockwise')
+					})
+				]
+			: []
 	const original = Option.match(note.link, {
 		onNone: () => [],
 		onSome: () => [
@@ -208,24 +339,9 @@ export function noteListRow(
 			})
 		]
 	})
-	// The age trails as the row's action in the system font, so beside a two-line headline it keeps its place on the right instead of moving under the name as a value does.
 	const content = row<never>(system, theme, {
-		action:
-			options.look === true && error && screen.canCapture
-				? rowAction<never>(
-						system,
-						{disabled: pending, label: READ_AGAIN, spoken: NOTE_WORDS.readAgain(note.title), symbol: 'arrow.clockwise'},
-						el => screen.retryNote(el, 'buttonPress', note.id)
-					)
-				: system
-						.Text<never>()
-						.prop('text', note.figure)
-						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-							Modifier.cases.monospacedDigit.make({}),
-							SECONDARY,
-							Modifier.cases.lineLimit.make({limit: 1})
-						]),
+		action: rowEnd(screen, theme, note, {look: options.look === true}),
+		figures: sourceLine(theme, note),
 		id: key,
 		label: pipe(
 			[note.fresh ? NEW : '', note.title, note.line, note.figure],
@@ -237,10 +353,7 @@ export function noteListRow(
 		match: Option.isSome(screen.home.results) ? screen.matchText : undefined,
 		name: note.title,
 		nameLines: 2,
-		pending,
-		subtitle: String.isEmpty(note.state) ? note.detail : note.state,
-		subtitleColor: error ? iphonePalettes[theme.scheme].error : undefined,
-		subtitleDetail: String.isEmpty(note.state) || String.isEmpty(note.detail) ? undefined : ` · ${note.detail}`
+		pending
 	})
 	return swipeRow<never>(system, {
 		actions: screen.canCapture ? [deleteItem(`ask:${note.id}`, {disabled: false}), ...original, ...retry] : original,
@@ -461,13 +574,14 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 				read: screen.articleRead,
 				// The bar carries only Back and the note's actions; its headline leads its text, whole.
 				title: '',
-				// More at the rail's end holds Open on its site, then Delete, which asks from the headline: the system's own overflow, so the rail shows its symbol in every pose.
+				// More at the rail's end holds Open on its site, then Delete, which asks from the headline: the system's own overflow, so the rail shows its symbol in every pose. A lone action stands in the bar itself, since a menu of one is one tap too many.
 				toolbar: {
 					actions: Array.match([...original, ...remove], {
 						onEmpty: Array.empty<ToolbarAction>,
-						onNonEmpty: items => [
-							Control.cases.Menu.make({id: 'more', items, label: MORE, symbol: Option.some('ellipsis')})
-						]
+						onNonEmpty: items =>
+							items.length === 1
+								? items
+								: [Control.cases.Menu.make({id: 'more', items, label: MORE, symbol: Option.some('ellipsis')})]
 					}),
 					choose: screen.rowChoice
 				},

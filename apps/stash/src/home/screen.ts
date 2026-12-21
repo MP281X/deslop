@@ -3,7 +3,6 @@ import {
 	Cause,
 	DateTime,
 	Duration,
-	Equal,
 	Function,
 	HashSet,
 	Number,
@@ -71,10 +70,16 @@ export const Thumbnail = Schema.Union([Schema.Literal('failed'), Schema.Struct({
 
 // A write on a note, and the note as it stood when asked: the note's row waits, dimmed, until the note changes or the write fails, so it never wakes for a moment before it goes.
 export class Waiting extends Schema.Class<Waiting, {readonly brand: unique symbol}>('stash/Waiting')({
+	// Which write this is, so only its own reply answers it: a late reply to an earlier write on the same note leaves it alone.
+	attempt: Schema.Int,
 	before: Schema.Option(NoteItem.json),
 	id: NoteId,
 	// A delete: its note leaves every list at once, and comes back only if the delete fails.
 	removal: Schema.Boolean,
+	// Read again: its row reads Reading, undimmed, in the place it had, from the tap until the read it started lands, however soon the server answers.
+	retry: Schema.Boolean,
+	// A retried note was seen being read, so the next state that is not reading is where its read landed.
+	seen: Schema.Boolean,
 	settled: Schema.Boolean
 }) {}
 
@@ -87,6 +92,8 @@ export type Model = typeof Model.Type
 export const Model = Schema.Struct({
 	account: AsyncResult.Schema({error: AuthError, success: Account}),
 	article: AsyncResult.Schema({error: ReadFailure, success: Schema.String}),
+	// How many writes on notes were sent, each wait numbered by it.
+	asked: Schema.Int,
 	capturing: Schema.Option(NoteId),
 	deleting: Schema.Option(NoteId),
 	// Where Delete was asked, so its question grows out of that place alone: a row's swipe, or the open note's bar.
@@ -146,10 +153,17 @@ export const Message = UiSchema.TaggedEnum({
 	SavedSignOut: {value: Schema.Boolean},
 	Search: {result: Model.fields.notes, revision: Schema.Int},
 	SearchText: {text: Schema.String},
-	Settled: {action: Action, problem: Schema.OptionFromUndefinedOr(Schema.String), saved: Schema.Option(NoteId)},
+	Settled: {
+		action: Action,
+		attempt: Schema.Int,
+		problem: Schema.OptionFromUndefinedOr(Schema.String),
+		saved: Schema.Option(NoteId)
+	},
 	Thumbnail: {file: Schema.Option(Schema.String), key: Schema.String},
 	// The home's verdict opens or closes what needs a look.
 	ToggleLook: {},
+	// A retried note never seen being read stops reading after a while: the server may have answered with the note as it was.
+	Unstick: {id: NoteId},
 	Wake: {}
 })
 
@@ -160,6 +174,7 @@ export function initialModel(route: StashRoute): Model {
 	return {
 		account: AsyncResult.initial(),
 		article: AsyncResult.initial(),
+		asked: 0,
 		capturing: Option.none(),
 		deleting: Option.none(),
 		deletingFrom: 'row',
@@ -205,12 +220,22 @@ function writtenNote(action: Action) {
 	})
 }
 
+// Whether two readings of a note say the same, field by field: the copy a write keeps is a plain record, never the listed instance.
+const sameNote = Schema.toEquivalence(NoteItem.json)
+
+// Whether two readings of a note left it read the same: a repeat share that only moves its original link, or tags rebalanced apart from any read, is no read.
+const sameRead = Schema.toEquivalence(
+	NoteItem.json.mapFields(
+		Struct.pick(['coverRevision', 'failure', 'issue', 'pictures', 'reread', 'retryAt', 'status', 'summary', 'title'])
+	)
+)
+
 // Whether a note no longer stands as it did when its write was asked: changed, gone, or, for a capture, there at last.
 function changed(waiting: Waiting, notes: readonly NoteItem[]) {
 	const now = Array.findFirst(notes, note => note.id === waiting.id)
 	return !Option.match(waiting.before, {
 		onNone: () => Option.isNone(now),
-		onSome: before => Option.exists(now, found => Equal.equals(found, before))
+		onSome: before => Option.exists(now, found => sameNote(found, before))
 	})
 }
 
@@ -226,7 +251,25 @@ export function withoutRemoved(notes: Model['notes'], waiting: readonly Waiting[
 	)
 }
 
-// A write sent: its note's row waits from now, and a deleted note leaves the list at once. A second write on a note already waiting is not sent.
+// Whether the server is reading a note now: a first read, or a kept copy being read again.
+export function isReading(note: NoteItem) {
+	return note.status === 'organizing' || note.reread === 'reading'
+}
+
+// Whether a retried note's read is over: gone, or no longer reading once it was seen reading or came back changed.
+function readLanded(waiting: Waiting, notes: readonly NoteItem[]) {
+	return pipe(
+		notes,
+		Array.findFirst(note => note.id === waiting.id),
+		Option.match({
+			onNone: Function.constTrue,
+			onSome: now =>
+				!isReading(now) && (waiting.seen || !Option.exists(waiting.before, before => sameRead(before, now)))
+		})
+	)
+}
+
+// A write sent: its note's row waits from now, and a deleted note leaves the list at once. A second write on a note already waiting is not sent, except a delete of a note being read again, which takes over its wait.
 export function begin(model: Model, action: Action) {
 	const capturing = Action.isAnyOf(['Capture'])(action) ? Option.some(action.id) : model.capturing
 	// A new drop leaves the last one's mark on the note it found.
@@ -239,19 +282,23 @@ export function begin(model: Model, action: Action) {
 			return Option.some({...model, discarding: [...model.discarding, action.id]} satisfies Model)
 		},
 		onSome: id =>
-			Array.some(model.waiting, found => found.id === id)
+			Array.some(model.waiting, found => found.id === id && !(found.retry && Action.isAnyOf(['Remove'])(action)))
 				? Option.none<Model>()
 				: Option.some({
 						...model,
+						asked: Number.increment(model.asked),
 						capturing,
 						deleting: Option.filter(model.deleting, asked => asked !== id),
 						duplicate,
 						waiting: [
-							...model.waiting,
+							...Array.filter(model.waiting, found => found.id !== id),
 							Waiting.make({
+								attempt: Number.increment(model.asked),
 								before: Array.findFirst(valueOf(model.notes), note => note.id === id),
 								id,
 								removal: Action.isAnyOf(['Remove'])(action),
+								retry: Action.isAnyOf(['Retry'])(action),
+								seen: false,
 								settled: false
 							})
 						]
@@ -259,34 +306,57 @@ export function begin(model: Model, action: Action) {
 	})
 }
 
-// A write answered: a failure says why and wakes its row at once; a success keeps the row waiting until the note it changed arrives, then plays its haptic. A capture has no row to wait in. A retry can already have failed identically when the next update arrives.
-export function settle(model: Model, action: Action, problem: Option.Option<string>) {
+// A write answered: a failure says why and wakes its row at once; a success keeps the row waiting until the note it changed arrives, then plays its haptic. A capture has no row to wait in. A retry keeps reading until its read lands, which may already have happened.
+export function settle(
+	model: Model,
+	reply: {readonly action: Action; readonly attempt: number; readonly problem: Option.Option<string>}
+) {
+	const action = reply.action
+	const problem = reply.problem
 	const id = writtenNote(action)
 	const isWrite = !Action.isAnyOf(['OpenLink'])(action)
 	const feedback = Option.isSome(problem) ? 'error' : 'success'
 	// A deleted share leaves the shares once its file is gone, and `discarding` keeps it hidden until a read of the shares omits it too; a failed delete shows it again.
 	const gone = Action.isAnyOf(['Discard'])(action) && Option.isNone(problem) ? Option.some(action.id) : Option.none()
+	// A reply answers only the write that asked it: a read again a delete took over, or an earlier one, answers nothing.
+	function answers(found: Waiting) {
+		return Option.contains(id, found.id) && found.attempt === reply.attempt
+	}
+	// Once the server was seen reading a retried note, the read's outcome is what its row shows, not a failed reply.
+	const heard =
+		Option.isNone(id) ||
+		Array.some(model.waiting, found => answers(found) && !(Option.isSome(problem) && found.retry && found.seen))
 	return {
 		...model,
 		discarding:
 			Action.isAnyOf(['Discard'])(action) && Option.isSome(problem)
 				? Array.filter(model.discarding, share => share !== action.id)
 				: model.discarding,
-		problem: Option.orElse(problem, () => model.problem),
+		problem: heard ? Option.orElse(problem, () => model.problem) : model.problem,
 		refused: Array.filter(model.refused, share => !Option.contains(gone, share.id)),
 		waiting: Array.filterMap(model.waiting, found => {
-			if (!Option.contains(id, found.id)) return Result.succeed(found)
+			if (!answers(found)) return Result.succeed(found)
 			// A delete already took its note out of the shown list, so only a landed list that omits it ends the wait; until then a late list cannot bring it back.
 			if (
-				Option.isSome(problem) ||
-				Action.isAnyOf(['Capture', 'Retry'])(action) ||
-				(!found.removal && changed(found, valueOf(model.notes)))
+				(Option.isSome(problem) && !(found.retry && found.seen)) ||
+				Action.isAnyOf(['Capture'])(action) ||
+				(found.retry ? readLanded(found, valueOf(model.notes)) : !found.removal && changed(found, valueOf(model.notes)))
 			) {
 				return Result.failVoid
 			}
-			return Result.succeed(Waiting.make({before: found.before, id: found.id, removal: found.removal, settled: true}))
+			return Result.succeed(
+				Waiting.make({
+					attempt: found.attempt,
+					before: found.before,
+					id: found.id,
+					removal: found.removal,
+					retry: found.retry,
+					seen: found.seen,
+					settled: true
+				})
+			)
 		}),
-		writes: isWrite ? {count: Number.increment(model.writes.count), feedback} : model.writes
+		writes: isWrite && heard ? {count: Number.increment(model.writes.count), feedback} : model.writes
 	} satisfies Model
 }
 
@@ -315,14 +385,26 @@ export function fetchedPicture(model: Model, input: Extract<Message, {_tag: 'Thu
 	return {...model.thumbnails, [input.key]: result}
 }
 
-// New notes arrived: a row whose write was answered stops waiting once its note changed, and a deleted note stays hidden until the read drops it.
+// New notes arrived: a row whose write was answered stops waiting once its note changed, a retried note once its read landed, and a deleted note stays hidden until the read drops it.
 export function landed(model: Model, notes: Model['notes']) {
 	const listed = Option.getOrElse(AsyncResult.value(notes), Array.empty<NoteItem>)
 	const ids = HashSet.fromIterable(Array.map(listed, Struct.get('id')))
-	const waiting = Array.filter(
-		model.waiting,
-		found => !found.settled || (found.removal ? HashSet.has(ids, found.id) : !changed(found, listed))
-	)
+	const waiting = Array.filterMap(model.waiting, found => {
+		if (found.retry) {
+			const next = Waiting.make({
+				attempt: found.attempt,
+				before: found.before,
+				id: found.id,
+				removal: false,
+				retry: true,
+				seen: found.seen || Array.some(listed, note => note.id === found.id && isReading(note)),
+				settled: found.settled
+			})
+			return found.settled && readLanded(next, listed) ? Result.failVoid : Result.succeed(next)
+		}
+		const kept = found.removal ? HashSet.has(ids, found.id) : !changed(found, listed)
+		return !found.settled || kept ? Result.succeed(found) : Result.failVoid
+	})
 	return {
 		...model,
 		deleting: Option.filter(model.deleting, id =>
@@ -341,9 +423,26 @@ export function landed(model: Model, notes: Model['notes']) {
 	} satisfies Model
 }
 
-// The notes whose rows wait on a write.
+// The notes whose rows wait, dimmed, on a write; a retried note reads Reading instead.
 export function waitingNotes(model: Model) {
-	return Array.map(model.waiting, Struct.get('id'))
+	return Array.filterMap(model.waiting, found => (found.retry ? Result.failVoid : Result.succeed(found.id)))
+}
+
+// The notes being read again since Read again, each keeping its place and its Read again, disabled, until the read lands.
+export function rereadingNotes(model: Model) {
+	return Array.filterMap(model.waiting, found => (found.retry ? Result.succeed(found.id) : Result.failVoid))
+}
+
+// The retried notes the server has answered but never shown being read, each given a while before it stops reading.
+export function unseenRetries(model: Model) {
+	return Array.filterMap(model.waiting, found =>
+		found.retry && found.settled && !found.seen ? Result.succeed(found.id) : Result.failVoid
+	)
+}
+
+// A retried note never seen being read stops reading: its row shows the note as the server last listed it.
+export function unstuck(model: Model, id: NoteId) {
+	return Array.filter(model.waiting, found => !(found.id === id && found.retry && found.settled && !found.seen))
 }
 
 // Every list's notes and shares, web and iPhone alike: without those a delete is taking away.

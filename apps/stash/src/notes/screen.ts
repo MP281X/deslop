@@ -72,7 +72,6 @@ export const NOTE_GONE = 'It may have been deleted.'
 export function filterBy(tag: string) {
 	return `Show notes tagged ${tag}`
 }
-export const SAVED_COPY = 'Saved copy'
 export function openOn(source: string) {
 	return `Open on ${source}`
 }
@@ -137,9 +136,9 @@ function makeRow(note: NoteItem, now: DateTime.Utc) {
 	return {...row, detail: row.facts, indicator, line: lineOf(state, row.facts), reason: '', state, status: note.status}
 }
 
-// Whether a note needs a look: a read that failed for good, or an update of a kept copy that failed; Read again answers both.
-export function needsLook(note: Pick<ReturnType<typeof makeRow>, 'indicator'>) {
-	return note.indicator?.state === 'error'
+// Whether a note needs a look: a read that failed, for good or until the scheduler's next attempt, or an update of a kept copy that failed; Read again answers both, as shares Stash can't take yet stay under the verdict until retried.
+export function needsLook(note: ReturnType<typeof makeRow>) {
+	return note.indicator?.state === 'error' || note.status === 'failed'
 }
 
 // An article, picture or selection update leaves the list unchanged. A new read or clock tick refreshes it.

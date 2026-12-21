@@ -1,4 +1,4 @@
-import {Array, Cause, Equal, Filter, Function, Option, Result, Schema, String, Struct, pipe} from 'effect'
+import {Array, Cause, Equal, Filter, Function, HashSet, Option, Result, Schema, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -15,6 +15,7 @@ import {Action, StashRoute, articleOf, navigation, parentOf, queryParam, tagOf} 
 import {
 	Message,
 	paneOf,
+	rereadingNotes,
 	settle,
 	shareRow,
 	shownNotes,
@@ -88,8 +89,21 @@ export function shownArticle(model: Model) {
 // A note's row as every list draws it: one whose write waits reads as Reading, and a note Stash already had when it was dropped again says so first.
 export function rowOf(model: Model, note: NoteItem, now: DateTime.Utc) {
 	const row = libraryRow(note, now)
-	if (Array.some(model.waiting, found => found.id === note.id && !found.removal)) {
-		return {...row, detail: row.facts, indicator: READING, line: lineOf(READING.label, row.facts), state: READING.label}
+	const waiting = Array.findFirst(model.waiting, found => found.id === note.id && !found.removal)
+	if (Option.isSome(waiting)) {
+		return {
+			...row,
+			detail: row.facts,
+			indicator: READING,
+			line: lineOf(READING.label, row.facts),
+			// A note read again keeps the reason its last read stopped, so the words under its state never change length while it reads.
+			reason: pipe(
+				waiting,
+				Option.flatMap(Struct.get('before')),
+				Option.match({onNone: () => row.reason, onSome: before => libraryRow(before, now).reason})
+			),
+			state: READING.label
+		}
 	}
 	if (Option.contains(model.duplicate, note.id)) {
 		return {...row, detail: row.line, line: lineOf(ALREADY_SAVED, row.line), state: ALREADY_SAVED}
@@ -104,9 +118,12 @@ export function homeOf(model: Model, now: DateTime.Utc) {
 	const rail = tagRail(all, {query, tag: tagOf(model.route)})
 	const notes = Option.match(rail.chosen, {onNone: () => all, onSome: tag => taggedNotes(all, tag)})
 	const shares = Array.map(shownShares(model), shareRow)
-	// A note needs a look by what Stash last stored, so one being read again keeps its place under the verdict, saying Reading, until the read lands.
+	// A note needs a look by what Stash last stored, so one being read again keeps its place under the verdict, saying Reading, until the read lands, even while the server shows it being read.
+	const rereading = HashSet.fromIterable(rereadingNotes(model))
 	const [look, kept] = Array.partition(notes, note =>
-		needsLook(libraryRow(note, now)) ? Result.succeed(rowOf(model, note, now)) : Result.fail(rowOf(model, note, now))
+		needsLook(libraryRow(note, now)) || HashSet.has(rereading, note.id)
+			? Result.succeed(rowOf(model, note, now))
+			: Result.fail(rowOf(model, note, now))
 	)
 	const rows = [...look, ...kept]
 	const [refused, sending] = Array.partition(
@@ -209,7 +226,7 @@ export function back($: Component.Step<Model, Message, never>) {
 
 // A drop answered: a link Stash already kept marks its row in place, where the list shows it, and nothing else moves.
 export function settled($: Component.Step<Model, Message, never>, input: Extract<Message, {_tag: 'Settled'}>) {
-	const next = $.set(settle($.model, input.action, input.problem))
+	const next = $.set(settle($.model, input))
 	if (!Action.isAnyOf(['Capture'])(input.action) || !Option.contains($.model.capturing, input.action.id)) {
 		return next
 	}

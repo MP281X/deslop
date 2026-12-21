@@ -30,19 +30,18 @@ import {StashRoute, queryParam} from '#reads'
 import {OFFLINE_SUMMARY} from './screen.ts'
 
 import type {TagName} from '#notes/contract.ts'
-import {MORE, NOTES, NOTE_GONE, NOTE_WORDS, READING, READ_AGAIN, SAVED_COPY, filterBy, openOn} from '#notes/screen.ts'
+import {NOTES, NOTE_GONE, NOTE_WORDS, READ_AGAIN, filterBy, lineOf, openOn} from '#notes/screen.ts'
 import type {libraryRow} from '#notes/screen.ts'
 import {inlineRuns, markdownBlocks} from '#notes/shared.ts'
-import {COLUMNS, TRACKS, filterHref, image} from '#notes/web.ts'
+import {COLUMNS, TRACKS, cover, filterHref, pictureBox, sourceLogo, thumbnail} from '#notes/web.ts'
 
-// What a note says of itself beyond its words: still being read or a read that failed.
-function indicatorOf(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
-	return Array.contains(screen.waiting, note.id) ? READING : note.indicator
-}
-
-// Read again sits where the failure shows; while the scheduler owns the next attempt, or a write runs, there is none.
-function canRetry(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
-	return note.indicator?.state === 'error' && !Array.contains(screen.waiting, note.id) && screen.canCapture
+// Read again sits where a failed read shows. While the scheduler owns the next attempt, a write runs or the read it started, it stays in its place, disabled, so nothing beside it moves.
+function retryOf(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
+	const rereading = Array.contains(screen.rereading, note.id)
+	return {
+		disabled: rereading || Array.contains(screen.waiting, note.id) || note.indicator?.state !== 'error',
+		shown: screen.canCapture && (note.indicator?.state === 'error' || rereading || note.status === 'failed')
+	}
 }
 
 // The note's own page beside the list, opened in place by a plain click.
@@ -56,7 +55,7 @@ export function opens(screen: StashScreen, note: Pick<ReturnType<typeof libraryR
 	} satisfies Target<never>
 }
 
-// A note's row as a digest sets it: the new mark in the gutter while it is from the last day, its headline opening it beside the list, where it is from with its state word first, and when it was saved at the end; in what needs a look, Read again in that place. An MCP view passes the row alone and draws it read-only.
+// A note's row as a digest sets it: the new mark in the gutter while it is from the last day, its source's logo, its headline opening it beside the list, where it is from with its state word first, its picture at one square size, and when it was saved at the end; in what needs a look, Read again in that place. An MCP view passes the row alone and draws it read-only, without its picture.
 export function entry(
 	h: WebHost,
 	note: ReturnType<typeof libraryRow>,
@@ -64,14 +63,21 @@ export function entry(
 ) {
 	if (Predicate.isUndefined(options.screen)) {
 		return TableRow(h, {fresh: note.fresh, key: note.id}).children(
-			Cell(h, COLUMNS.name, {name: true}).children(Text(h, {text: note.title}), Meta(h, note.line)),
+			Cell(h, COLUMNS.name, {name: true}).children(
+				sourceLogo(h, note),
+				Text(h, {text: note.title}),
+				Meta(h, note.line)
+			),
+			Cell(h, COLUMNS.picture),
 			Cell(h, COLUMNS.figure).children(Text(h, {text: note.figure}))
 		)
 	}
 	// A search's results mark what it found in each note's title and line.
 	const found = Option.isSome(options.screen.home.results)
+	const retry = retryOf(options.screen, note)
 	return TableRow(h, {busy: Array.contains(options.screen.waiting, note.id), fresh: note.fresh, key: note.id}).children(
 		Cell(h, COLUMNS.name, {name: true}).children(
+			sourceLogo(h, note),
 			RowTarget(h, opens(options.screen, note), {
 				current: Option.exists(options.screen.article, shown => shown.note.id === note.id),
 				label: note.title
@@ -82,10 +88,15 @@ export function entry(
 				Option.liftPredicate(options.screen.matchText(note.line), () => found)
 			)
 		),
+		Cell(h, COLUMNS.picture).children(thumbnail(h, options.screen, note)),
 		Cell(h, COLUMNS.figure).children(
-			options.look === true && canRetry(options.screen, note)
+			options.look === true && retry.shown
 				? options.screen.retryNote(
-						IconButton(h, {label: NOTE_WORDS.readAgain(note.title), symbol: 'arrow.clockwise'}),
+						IconButton(h, {
+							disabled: retry.disabled,
+							label: NOTE_WORDS.readAgain(note.title),
+							symbol: 'arrow.clockwise'
+						}),
 						'click',
 						note.id
 					)
@@ -129,7 +140,13 @@ function inline(h: WebHost, screen: StashScreen, text: string, note: ReturnType<
 		const picture = Option.getOrUndefined(run.image)
 		if (Predicate.isNotUndefined(picture)) {
 			if (screen.pictureUnavailable(picture.src)) return picture.alt
-			return screen.pictureFailed(Picture(h, picture.src, {alt: picture.alt}).key(`${index}`), 'error', picture.src)
+			// A picture whose shape the article names keeps its box from the first frame.
+			const size = Option.getOrUndefined(Option.map(picture.size, pictureBox))
+			return screen.pictureFailed(
+				Picture(h, picture.src, {alt: picture.alt, size}).key(`${index}`),
+				'error',
+				picture.src
+			)
 		}
 		const href = Option.getOrUndefined(run.href)
 		if (Predicate.isNotUndefined(href)) return ExternalLink(h, {href}).key(`${index}`).children(run.text)
@@ -174,20 +191,19 @@ function block(
 		.children(inline(h, screen, content.text, note))
 }
 
-// Why the open note needs a look, with Read again where it can help: a failed read, one still running, or an update of a kept copy.
+// Why the open note needs a look, with Read again where it can help: a failed read, one still running, or an update of a kept copy. Read again keeps its words and its place, disabled, while the read it started runs, so the text under the notice never moves.
 function problem(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryRow>) {
-	const indicator = indicatorOf(screen, note)
-	if (Predicate.isUndefined(indicator)) return false
-	const kept = note.status === 'ready' ? `${indicator.label} · ${SAVED_COPY}` : indicator.label
+	if (Predicate.isUndefined(note.indicator)) return false
+	const retry = retryOf(screen, note)
 	return Notice(h, {
 		action:
-			canRetry(screen, note) &&
+			retry.shown &&
 			screen
-				.retryNote(Button(h), 'click', note.id)
+				.retryNote(Button(h, {disabled: retry.disabled}), 'click', note.id)
 				.attr('aria-label', NOTE_WORDS.readAgain(note.title))
 				.children(READ_AGAIN),
-		text: note.status === 'failed' && !Array.contains(screen.waiting, note.id) ? note.line : kept,
-		tone: indicator.state === 'error' ? 'error' : undefined
+		text: lineOf(note.indicator.label, note.reason),
+		tone: note.indicator.state === 'error' ? 'error' : undefined
 	}).key('problem')
 }
 
@@ -205,7 +221,7 @@ function tagLinks(h: WebHost, screen: StashScreen, tags: readonly TagName[]) {
 	)
 }
 
-// The open note as a reader sets it, with Open on its site at the bar's end and Delete tucked under More, as on the iPhone: why it needs a look, then its headline, one line of who wrote it, where and when it was saved, its tags, its picture, its gist and its full text in one scroll with nothing dividing them.
+// The open note as a reader sets it, with Open on its site and Delete at the bar's end: why it needs a look, then its headline, one line of who wrote it, where and when it was saved, its tags, its picture, its gist and its full text in one scroll with nothing dividing them.
 export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 	return Option.match(screen.article, {
 		// A note that is gone says so; one a search leaves out leaves no detail, as the list says.
@@ -230,7 +246,7 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 						.key(`story:${note.id}`)
 						.children(
 							ArticleHead(h, {meta: found.meta, tags: tagLinks(h, screen, found.tags), title: note.title}),
-							image(h, screen, note, note.title),
+							cover(h, screen, note, found.body),
 							Prose(h).children(
 								String.isNonEmpty(found.gist) && ProseText(h, 'paragraph').key('gist').children(found.gist),
 								body
@@ -254,15 +270,10 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 								})
 							)
 						),
-						Control.cases.Menu.make({
-							id: 'more',
-							items: [
-								deleteItem(`ask:${note.id}`, {disabled: !screen.canCapture || Array.contains(screen.waiting, note.id)})
-							],
-							label: MORE,
-							primary: false,
-							symbol: Option.some('ellipsis')
-						})
+						// Delete stands in the bar itself: a menu holding one command is one press too many.
+						...(screen.canCapture
+							? [deleteItem(`ask:${note.id}`, {disabled: Array.contains(screen.waiting, note.id)})]
+							: [])
 					],
 					choose: screen.rowChoice
 				}),

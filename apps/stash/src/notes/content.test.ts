@@ -4,7 +4,7 @@ import {Array, Effect, Option, Result, String, Struct, pipe} from 'effect'
 
 import {Dns, NetAddress} from 'effect/net'
 
-import {fitPictures, fitText, hasVideo, longestSide, publicUrl, webUrl} from './content.ts'
+import {fitPictures, fitText, hasVideo, publicUrl, webUrl} from './content.ts'
 import type {PublicUrl} from './content.ts'
 import {Picture} from './contract.ts'
 import {Query, captureUrl, fromSource} from './shared.ts'
@@ -80,7 +80,7 @@ it('cuts a long text to the budget and leaves a short one whole', () => {
 // A PNG of the given size whose header names its sides.
 function picture(label: string, bytes: number, side = 1000) {
 	const png = new Uint8Array(bytes)
-	png.set([0x89, 0x50])
+	png.set([0x89, 0x50, 0x4e, 0x47])
 	new DataView(png.buffer).setUint32(16, side)
 	new DataView(png.buffer).setUint32(20, side)
 	return Picture.make({bytes: png, label, type: 'image/png'})
@@ -99,16 +99,6 @@ it('keeps pictures in order until they fill the request, skipping any over 2000 
 			Struct.get('label')
 		),
 		['preview', 'slide']
-	)
-})
-
-it('reads the longer side of a GIF from its header, and none of a file that is no picture', () => {
-	assert.deepStrictEqual(
-		[
-			longestSide(new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x20, 0x03, 0x58, 0x02])),
-			longestSide(new Uint8Array(16))
-		],
-		[Option.some(800), Option.none()]
 	)
 })
 

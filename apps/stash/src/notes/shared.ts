@@ -4,6 +4,7 @@ import {
 	Filter,
 	Function,
 	Match,
+	Number,
 	Option,
 	Predicate,
 	Random,
@@ -45,6 +46,8 @@ const LIST_LINE = /^(?:(?<ordered>\d+[.)])|[-*•])\s+(?<item>.*)$/u
 const INLINE_ITEM = /(?:^|\s+)[*•]\s+/u
 // Two or more hashtags closing a paragraph.
 const CLOSING_HASHTAGS = /\s+(?<tags>#[\p{L}\p{N}_]+(?:\s+#[\p{L}\p{N}_]+)+)\s*$/u
+// A fenced code block, its text never Markdown; splitting on it leaves the code at odd places.
+export const FENCED_CODE = /(?<fenced>^```[^\n]*\n[\s\S]*?(?:^```[ \t]*$|(?![\s\S])))/mu
 export const MARKDOWN_HEADING = /^(?<hashes>#{1,6})\s+(?<title>[^\n]*)$/u
 
 export const UNCONFIRMED = 'Stash could not confirm the AI response. Reading again may incur another charge.'
@@ -307,6 +310,48 @@ export function fromSource(word: string, url: string) {
 	)
 }
 
+// A picture's shape as a browser draws it, turned as its EXIF orientation says.
+export type PictureSize = {readonly height: number; readonly width: number}
+
+// A picture's shape as the title of its Markdown image, `![alt](picture:3 "1200x800")`, which the reader reserves before the picture loads.
+export function sizeTitle(found: PictureSize) {
+	return `${found.width}x${found.height}`
+}
+
+export function sizeOfTitle(title: string) {
+	return pipe(
+		title,
+		String.match(/^(?<width>\d{1,5})x(?<height>\d{1,5})$/u),
+		Option.flatMap(match =>
+			Option.flatMap(Option.all([Number.parse(match[1] ?? ''), Number.parse(match[2] ?? '')]), sides =>
+				Option.liftPredicate(
+					{height: sides[1], width: sides[0]} satisfies PictureSize,
+					found => found.width > 0 && found.height > 0
+				)
+			)
+		)
+	)
+}
+
+// The shape an article names for one of its saved pictures by the picture's address, as the cover's; none when it names none outside code.
+export function namedSize(markdown: string, src: string) {
+	return pipe(
+		String.match(src, /\/pictures\/(?<position>\d{1,4})(?:\?|$)/u),
+		Option.flatMap(found =>
+			pipe(
+				String.split(markdown, FENCED_CODE),
+				// Code shows a picture's Markdown as text, never as a picture.
+				Array.filter((_, index) => index % 2 === 0),
+				Array.flatMap(part =>
+					Array.fromIterable(String.matchAll(part, /\]\(picture:(?<position>\d{1,4}) "(?<title>[^"]*)"\)/gu))
+				),
+				Array.findFirst(link => link[1] === found[1])
+			)
+		),
+		Option.flatMap(link => sizeOfTitle(link[2] ?? ''))
+	)
+}
+
 export type MarkdownKind = typeof MarkdownKind.Type
 export const MarkdownKind = Schema.Literals(['code', 'heading', 'list', 'ordered', 'paragraph', 'quote', 'rule'])
 
@@ -317,7 +362,7 @@ export type MarkdownRun = {
 	readonly bold: boolean
 	readonly code: boolean
 	readonly href: Option.Option<string>
-	readonly image: Option.Option<{readonly alt: string; readonly src: string}>
+	readonly image: Option.Option<{readonly alt: string; readonly size: Option.Option<PictureSize>; readonly src: string}>
 	readonly italic: boolean
 	readonly text: string
 }
@@ -334,7 +379,7 @@ function plainRun(text: string) {
 		bold: false,
 		code: false,
 		href: Option.none<string>(),
-		image: Option.none<{readonly alt: string; readonly src: string}>(),
+		image: Option.none<{readonly alt: string; readonly size: Option.Option<PictureSize>; readonly src: string}>(),
 		italic: false,
 		text
 	}
@@ -346,6 +391,12 @@ function tokenRuns(match: RegExpMatchArray, owner: PictureOwner) {
 	if (Predicate.isNotUndefined(raw)) {
 		const label = match[1] ?? ''
 		const target = pipe(raw, String.trim, String.replace(/\s+["'][^"']*["']$/u, ''))
+		// The article stream names each saved picture's shape as its title, so the reader reserves its place before it loads.
+		const size = pipe(
+			String.trim(raw),
+			String.match(/\s+["'](?<title>[^"']*)["']$/u),
+			Option.flatMap(found => sizeOfTitle(found[1] ?? ''))
+		)
 		if (!String.startsWith(token, '!')) return [{...plainRun(label), href: Option.liftPredicate(target, isWebLink)}]
 		// Network pictures are imported by the reader. A post cannot make the visitor fetch an arbitrary URL.
 		return pipe(
@@ -361,7 +412,9 @@ function tokenRuns(match: RegExpMatchArray, owner: PictureOwner) {
 						Option.getOrElse(Function.constant(''))
 					)
 					const src = `/api/notes/${owner.id}/pictures/${picture[1]}${revision}`
-					return Option.contains(owner.picture, src) ? [] : [{...plainRun(''), image: Option.some({alt: label, src})}]
+					return Option.contains(owner.picture, src)
+						? []
+						: [{...plainRun(''), image: Option.some({alt: label, size, src})}]
 				}
 			})
 		)
@@ -446,7 +499,7 @@ function prose(text: string) {
 export function markdownSections(markdown: string) {
 	return pipe(
 		String.replaceAll(markdown, /\r\n?/gu, '\n'),
-		String.split(/(?<fenced>^```[^\n]*\n[\s\S]*?(?:^```[ \t]*$|(?![\s\S])))/mu),
+		String.split(FENCED_CODE),
 		Array.flatMap((part, index) =>
 			index % 2 === 1 ? [part] : String.split(part, /^(?<heading>#{1,6}[ \t][^\n]*)$/mu)
 		),

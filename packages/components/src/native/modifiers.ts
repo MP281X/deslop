@@ -125,6 +125,13 @@ export const Modifier = Schema.TaggedUnion({
 	layoutPriority: {priority: Schema.Finite},
 	lineLimit: {limit: Schema.Finite},
 	listRowBackground: {color: Color},
+	// A row's own insets inside its list, such as a sideways rail reaching its group's edges; an edge left out is 0.
+	listRowInsets: {
+		bottom: optional(Schema.Finite),
+		leading: optional(Schema.Finite),
+		top: optional(Schema.Finite),
+		trailing: optional(Schema.Finite)
+	},
 	listRowSeparator: {visibility: Schema.Literal('hidden')},
 	// A screen's list is plain, rows full-bleed between hairlines as Mail and Linear draw them; a sheet's form stays inset grouped.
 	listStyle: {style: Schema.Literals(['insetGrouped', 'plain'])},

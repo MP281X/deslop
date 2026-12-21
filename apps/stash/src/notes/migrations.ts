@@ -1,11 +1,12 @@
 import type {Context, FileSystem, Path} from 'effect'
-import {Array, DateTime, Effect, Function, Option, Record, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Effect, Function, Option, Record, Result, Schema, String, Struct, pipe} from 'effect'
 
 import type {Digest} from 'effect/crypto'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 import type {Statement} from 'effect/sql'
 
-import {tagSymbolOf} from './contract.ts'
+import {NoteId, tagSymbolOf} from './contract.ts'
+import {withoutLinkQuote} from './document.ts'
 import {keptIdentities} from './identity.ts'
 import {searchable} from './shared.ts'
 
@@ -464,6 +465,27 @@ export function migrations(files: Context.Context<NoteFiles>) {
 			'0019_drop_rule_changes': Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient
 				yield* sql`DROP TABLE rule_changes`
+			}),
+			// A read quoted the shared words with only the stored, cleaned link taken out, so a document could open on the link itself or the query it left, as `> ?s=12`; that quote goes, and the note's change reaches every open list and reader.
+			'0020_link_quotes': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				const cleaned = Array.filterMap(
+					yield* SqlSchema.findAll({
+						Request: Schema.Void,
+						Result: Schema.Struct({document: Schema.String, id: NoteId, text: Schema.String, url: Schema.String}),
+						execute: () => sql`SELECT id, document, text, url FROM notes WHERE document LIKE '>%' AND url IS NOT NULL`
+					})(),
+					row => {
+						const document = withoutLinkQuote(row.document, row)
+						return document === row.document ? Result.failVoid : Result.succeed({document, id: row.id})
+					}
+				)
+				if (Array.isReadonlyArrayEmpty(cleaned)) return
+				yield* Effect.forEach(cleaned, row => sql`UPDATE notes SET document = ${row.document} WHERE id = ${row.id}`, {
+					concurrency: 1,
+					discard: true
+				})
+				yield* indexNotes(sql, sql`id IN ${sql.in(Array.map(cleaned, Struct.get('id')))}`)
 			})
 		}),
 		table: 'notes_migrations'
