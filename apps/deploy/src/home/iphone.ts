@@ -10,6 +10,7 @@ import {
 	fact,
 	linkRow,
 	list,
+	MONO_VALUE,
 	row,
 	section,
 	statusChip,
@@ -249,19 +250,31 @@ export function appRow(
 	)
 	const cover = workloadCover(app.title, app.item)
 	const options = {
-		action: trailing(
-			theme,
-			chip,
-			pipe(
-				proc,
-				Option.filter(Struct.get('hasChildren')),
-				Option.map(found =>
-					disclosure<never>(system, {expanded: found.expanded, label: `${found.action} processes`}, el =>
-						screen.toggleRoot(el, 'buttonPress', found.id)
+		// The home's figure is its action: it stays trailing however long the line under the name runs.
+		action: Option.match(homeRow, {
+			onNone: () =>
+				trailing(
+					theme,
+					chip,
+					pipe(
+						proc,
+						Option.filter(Struct.get('hasChildren')),
+						Option.map(found =>
+							disclosure<never>(system, {expanded: found.expanded, label: `${found.action} processes`}, el =>
+								screen.toggleRoot(el, 'buttonPress', found.id)
+							)
+						)
 					)
-				)
-			)
-		),
+				),
+			onSome: found =>
+				text(found.value, [
+					MONO_VALUE,
+					Predicate.isUndefined(found.valueColor)
+						? SECONDARY
+						: Modifier.cases.foregroundStyle.make({style: found.valueColor}),
+					Modifier.cases.lineLimit.make({limit: 1})
+				])
+		}),
 		chip: Option.getOrUndefined(chip),
 		id: app.id,
 		mark: LogoTile<never>(system, {
@@ -275,12 +288,8 @@ export function appRow(
 		subtitle,
 		subtitleColor: Option.getOrUndefined(Option.flatMapNullishOr(homeRow, Struct.get('subtitleColor'))),
 		subtitleMono: true,
-		// The home's figure, or a job waiting for its next run says when.
-		value: Option.match(homeRow, {
-			onNone: () => (app.job && app.status.tone === 'scheduled' ? app.trailing : undefined),
-			onSome: Struct.get('value')
-		}),
-		valueColor: Option.getOrUndefined(Option.flatMapNullishOr(homeRow, Struct.get('valueColor')))
+		// A job waiting for its next run says when.
+		value: Option.isNone(homeRow) && app.job && app.status.tone === 'scheduled' ? app.trailing : undefined
 	}
 	if (app.page === 'previews') {
 		// A preview opens its site; one without a site opens nothing.
