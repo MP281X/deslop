@@ -29,6 +29,9 @@ import type {Page, Scene, VisitReport} from './contract.ts'
 import {PREFERRED, Color, JoinVisitor, MoveVisitor, PresenceError, PresenceRpcs, Visitor} from './contract.ts'
 import {Drawing, Viewport, appendTrails, frame} from './shared.ts'
 
+import {CommitRpcs} from '#commits/contract.ts'
+import {CommitTrail} from '#commits/shared.ts'
+
 // Each join owns its sender. Only a meaningful move from the last acknowledged position can start it again.
 export const cursorPublisher = Effect.fn('Presence.cursorPublisher')(function* (
 	moves: Stream.Stream<Option.Option<MoveVisitor>>
@@ -70,8 +73,9 @@ export const cursorPublisher = Effect.fn('Presence.cursorPublisher')(function* (
 	}
 })
 
-class RpcClient extends AtomRpc.Service<RpcClient>()('@deslop/portfolio/presence/screen/RpcClient', {
-	group: PresenceRpcs.middleware(RpcStream),
+// The page's one socket: the room, and the apps' newest commits.
+export class RpcClient extends AtomRpc.Service<RpcClient>()('@deslop/portfolio/presence/screen/RpcClient', {
+	group: PresenceRpcs.merge(CommitRpcs).middleware(RpcStream),
 	protocol: layerGuestPageProtocol
 }) {}
 
@@ -174,14 +178,20 @@ export const RosterRead = AsyncResult.Schema({
 	success: Schema.Array(Person)
 })
 
-// The visitor's own colour, who is looking, where the other cursors are, and the viewport they are drawn in.
+// The visitor's own colour, the newest commits, who is looking, where the other cursors are, and the viewport they are drawn in.
 export type PresenceModel = typeof PresenceModel.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- an Effect UI model is a plain struct that $.evolve copies field by field.
-export const PresenceModel = Schema.Struct({color: Color, roster: RosterRead, scene: Schema.Option(Drawing)})
+export const PresenceModel = Schema.Struct({
+	color: Color,
+	commits: Schema.Array(CommitTrail),
+	roster: RosterRead,
+	scene: Schema.Option(Drawing)
+})
 
 export type PresenceMessage = typeof PresenceMessage.Type
 export const PresenceMessage = UiSchema.TaggedEnum({
 	ColorChanged: {color: Color},
+	CommitsChanged: {commits: Schema.Array(CommitTrail)},
 	RosterChanged: {roster: RosterRead},
 	SceneChanged: {scene: Schema.Option(Drawing)}
 })
@@ -196,7 +206,7 @@ export type PresenceHost = {
 }
 
 export function initialPresence(): PresenceModel {
-	return {color: PREFERRED[0], roster: AsyncResult.initial(), scene: Option.none()}
+	return {color: PREFERRED[0], commits: [], roster: AsyncResult.initial(), scene: Option.none()}
 }
 
 // What the visit read, sent to the room it joined every few seconds.
@@ -226,9 +236,13 @@ export function drawings(motion: Stream.Stream<boolean>, frames: Stream.Stream<R
 				)
 			)
 			const trails = appendTrails(last?.scene.trails ?? [], last?.points ?? [], next.points, next.viewport, next.at)
-			const scene = Drawing.make({bots: next.bots, trails, viewport: next.viewport, visitors: next.visitors})
-			return Tuple.make(Option.some({points: next.points, scene}), [Option.some(scene)])
+			const scene = Drawing.make({trails, viewport: next.viewport, visitors: next.visitors})
+			return Tuple.make(Option.some({points: next.points, scene}), [scene])
 		}
+	).pipe(
+		// A still room draws nothing new, so the page rests until a cursor moves or a trail has faded.
+		Stream.changesWith(Drawing.isStill),
+		Stream.map(Option.some)
 	)
 	return motion.pipe(
 		Stream.changes,

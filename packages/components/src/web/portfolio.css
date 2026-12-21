@@ -359,7 +359,7 @@ body,
 	color: var(--cursor-color);
 	filter: drop-shadow(0 0 1px var(--panel)) drop-shadow(0 0 1px var(--panel));
 }
-.portfolio-cursor .portfolio-name {
+:is(.portfolio-cursor, .portfolio-commit) .portfolio-name {
 	background: #0d0c0c;
 	color: #f5f4f1;
 	border: 1px solid var(--cursor-color);
@@ -414,6 +414,49 @@ body,
 .portfolio-stage {
 	display: none;
 }
+/* The apps' newest commits, still on the grid beside the column. They need room for a trail and its label, so a page without gutters draws none. */
+.portfolio-commits {
+	display: none;
+}
+@media screen and (width >= 75rem) {
+	.portfolio-commits {
+		--gutter: calc((100vw - 48rem) / 2);
+		/* Past a 1512px window's gutters, spread the trails into the wider ones. */
+		--spread: max(0px, var(--gutter) - 372px);
+		display: contents;
+	}
+	.portfolio-commit {
+		--cursor-color: var(--accent);
+		position: fixed;
+		top: round(down, var(--top) * 100dvh, 26px);
+		display: flex;
+		align-items: center;
+		pointer-events: none;
+		&.start {
+			left: round(down, 26px + var(--from) * 26px + var(--spread) * 0.4, 26px);
+		}
+		&.end {
+			left: round(up, 50vw + 24rem + 8px + var(--from) * 26px + var(--spread) * 0.3, 26px);
+		}
+		& i {
+			width: 25px;
+			height: 25px;
+			margin-right: 1px;
+			background: var(--accent);
+			opacity: calc(var(--strength) * (0.12 + 0.88 * var(--step)));
+		}
+		& .portfolio-name {
+			margin-left: 8px;
+			opacity: calc(0.55 + 0.45 * var(--strength));
+		}
+		/* A narrower gutter keeps the head and its label. */
+		@media (width < 84rem) {
+			& i:not(:nth-last-child(-n + 4)) {
+				display: none;
+			}
+		}
+	}
+}
 .portfolio-cursor {
 	position: fixed;
 	top: 0;
@@ -440,13 +483,6 @@ body,
 	/* Smooth the room's 50ms steps. The local pointer tracks input directly. */
 	.portfolio-cursor:not(.own) {
 		transition: transform 90ms linear;
-	}
-	/* When the column leaves no room for a name, distinguish the bot without putting text over text. */
-	.portfolio-cursor.bot:not(:has(.portfolio-name)) {
-		opacity: 0.75;
-		& .ui-icon {
-			mask-image: url('@phosphor-icons/core/regular/robot.svg');
-		}
 	}
 	.portfolio-cursor.own {
 		display: none;
@@ -511,26 +547,19 @@ body,
 		backdrop-filter: none;
 	}
 }
+/* Paper gets the CV, whichever page is open. */
 @media print {
 	:root {
 		color-scheme: light;
 	}
 	.portfolio-shell:not(:empty),
-	.portfolio-shell main {
+	.portfolio-shell :is(main, .portfolio-print) {
 		display: block;
 		height: auto;
 		overflow: visible;
 		padding: 0;
 	}
-	.portfolio-page footer {
+	.portfolio-page > :not(.portfolio-print) {
 		display: none;
-	}
-	.portfolio-column {
-		padding-bottom: var(--edge-gap);
-		& > :is(header, section) {
-			background: var(--panel);
-			-webkit-backdrop-filter: none;
-			backdrop-filter: none;
-		}
 	}
 }

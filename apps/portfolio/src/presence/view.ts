@@ -1,10 +1,11 @@
-import {Array, DateTime, Option, pipe} from 'effect'
+import {Array, DateTime, Option, Stream, pipe} from 'effect'
 
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
-import {Component} from 'effect/ui'
+import {Component, Subscription} from 'effect/ui'
 
 import type {WebHost, WebVocabulary} from '@deslop/components/web/page'
 import {
+	CommitTrails,
 	CursorTrails,
 	OwnCursor,
 	PresenceStage,
@@ -17,6 +18,8 @@ import {PresenceMessage, PresenceModel, initialPresence, presenceSubscriptions} 
 import type {PresenceHost} from './screen.ts'
 import {cursorLayout} from './shared.ts'
 
+import {COMMIT_PLACES, COMMITS_TITLE, commitTrailChanges} from '#commits/screen.ts'
+import {PrintedCv} from '#cv/view.ts'
 import {ProfileScreen} from '#profile/shared.ts'
 import {ReadingSections} from '#profile/view.ts'
 
@@ -35,13 +38,32 @@ function Footer<M>(h: WebHost<M>, color: PresenceModel['color'], roster: Presenc
 	})
 }
 
+function Commits<M>(h: WebHost<M>, commits: PresenceModel['commits']) {
+	return CommitTrails(h, {
+		label: COMMITS_TITLE,
+		trails: Array.map(commits, trail => ({
+			name: `${trail.app} · ${trail.age}`,
+			place: COMMIT_PLACES[trail.app],
+			strength: trail.strength
+		}))
+	})
+}
+
+// The profile a visitor reads, with the CV beside it for paper alone.
 export function ProfilePage(elements: WebVocabulary, host: PresenceHost) {
 	return pipe(
 		Component.withElements(elements)({message: PresenceMessage, model: PresenceModel, name: 'Portfolio'}).make({
 			init: initialPresence,
-			subscriptions: () => presenceSubscriptions(host),
+			subscriptions: () => [
+				...presenceSubscriptions(host),
+				Subscription.make(
+					'commits',
+					Stream.map(commitTrailChanges, commits => PresenceMessage.CommitsChanged({commits}))
+				)
+			],
 			update: {
 				ColorChanged: ($, message) => $.evolve({color: message.color}),
+				CommitsChanged: ($, message) => $.evolve({commits: message.commits}),
 				RosterChanged: ($, message) => $.evolve({roster: message.roster}),
 				SceneChanged: ($, message) => $.evolve({scene: message.scene})
 			},
@@ -51,26 +73,23 @@ export function ProfilePage(elements: WebVocabulary, host: PresenceHost) {
 						OwnCursor(h, model.color),
 						Array.flatMap(Option.toArray(model.scene), scene => [
 							CursorTrails(h, scene.trails),
-							...pipe(
-								scene.visitors,
-								Array.appendAll(scene.bots),
-								Array.map((visitor, index) => {
-									const layout = cursorLayout(visitor, scene.viewport)
-									return VisitorCursor(h, {
-										...layout,
-										color: visitor.color,
-										github: visitor.github,
-										id: visitor.id,
-										kind: index < scene.visitors.length ? 'visitor' : 'bot',
-										labelled: !layout.over,
-										name: visitor.name
-									})
+							...Array.map(scene.visitors, visitor => {
+								const layout = cursorLayout(visitor, scene.viewport)
+								return VisitorCursor(h, {
+									...layout,
+									color: visitor.color,
+									github: visitor.github,
+									id: visitor.id,
+									labelled: !layout.over,
+									name: visitor.name
 								})
-							)
+							})
 						])
 					),
 					h.lazy(ReadingSections),
-					h.lazy(Footer, model.color, model.roster)
+					Array.isReadonlyArrayNonEmpty(model.commits) && h.lazy(Commits, model.commits),
+					h.lazy(Footer, model.color, model.roster),
+					h.lazy(PrintedCv)
 				)
 		}),
 		Component.provide(AtomRegistry.layer)

@@ -1,11 +1,14 @@
-import {Array, Effect, Option, Predicate, Schema, String} from 'effect'
+import {Array, Effect, Number, Option, Predicate, Schema, String} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
-import type {View} from 'effect/ui'
-import type {Html} from 'effect/ui/html'
+import type {Renderer, View} from 'effect/ui'
+import {Html, HtmlHydrate, HtmlServer} from 'effect/ui/html'
+import type {BrowserHost} from 'effect/ui/html'
 
 import {Icon} from './icon.ts'
 import type {LogoName} from './icon.ts'
+import {mountPublicWeb} from './page.ts'
+import type {WebVocabulary} from './page.ts'
 
 import {countFormat} from '#src/shared/format.ts'
 import type {SymbolName} from '#src/shared/model.ts'
@@ -15,6 +18,37 @@ import type {SymbolName} from '#src/shared/model.ts'
 // A link out of the page opens in a new tab; mail, phone and the CV open in place.
 function outward(href: string) {
 	return String.startsWith(href, 'https://') ? {rel: 'noopener noreferrer', target: '_blank'} : {}
+}
+
+// A public page as the server draws it once, to read and print before any script arrives: its markup, and its state as JSON a script element can hold.
+export function drawPublicWeb<Name extends string, Props, Model, Msg, Events, R, V extends View.Elements, RP = never>(
+	app: (
+		elements: WebVocabulary
+	) => Component.Members<Name, Props, Model, Msg, Events, R, V, unknown> & BrowserHost.HtmlRoot<V>,
+	props: Component.PropsInput<Props, never, RP>
+) {
+	return Effect.map(HtmlServer.renderToHtml(app(Html.vocabulary), props, {static: true}), page => ({
+		html: page.html,
+		state: HtmlServer.serializeState(page.state)
+	}))
+}
+
+// Shows a public page in `root`: with the state the server drew it with, takes over what stands there and keeps its scroll, selection and focus; otherwise replaces it.
+export function showPublicWeb<Name extends string, Props, Model, Msg, Events, R, V extends View.Elements, RP = never>(
+	app: (
+		elements: WebVocabulary
+	) => Component.Members<Name, Props, Model, Msg, Events, R, V, unknown> & BrowserHost.HtmlRoot<V>,
+	props: Component.PropsInput<Props, never, RP>,
+	root: HTMLElement,
+	served: Option.Option<Renderer.State>
+) {
+	return Option.match(served, {
+		onNone: () => {
+			root.replaceChildren()
+			return mountPublicWeb(app, props, root)
+		},
+		onSome: state => HtmlHydrate.hydrate(app(Html.vocabulary), props, root, state)
+	})
 }
 
 // The page under the profile: its column, then the visitors' cursors over it and the footer.
@@ -239,9 +273,6 @@ export function OwnCursor<M>(h: Html.H<M>, color: string) {
 		.children(VisitorArrow(h))
 }
 
-export type CursorKind = typeof CursorKind.Type
-export const CursorKind = Schema.Literals(['visitor', 'bot'])
-
 // Only other cursors carry labels, and only outside the reading column.
 export function VisitorCursor<M>(
 	h: Html.H<M>,
@@ -250,7 +281,6 @@ export function VisitorCursor<M>(
 		readonly flipped: boolean
 		readonly github: boolean
 		readonly id: string
-		readonly kind: CursorKind
 		readonly labelled: boolean
 		readonly name: string
 		readonly upward: boolean
@@ -260,9 +290,48 @@ export function VisitorCursor<M>(
 ) {
 	return h.div
 		.key(cursor.id)
-		.class('portfolio-cursor', cursor.kind, cursor.flipped && 'flipped', cursor.upward && 'upward')
+		.class('portfolio-cursor', cursor.flipped && 'flipped', cursor.upward && 'upward')
 		.style({'--cursor-color': cursor.color, '--cursor-transform': `translate3d(${cursor.x}px, ${cursor.y}px, 0)`})
 		.children(VisitorArrow(h), cursor.labelled && VisitorName(h, cursor))
+}
+
+// The side of the reading column a recent commit's trail stands on.
+export type CommitSide = typeof CommitSide.Type
+export const CommitSide = Schema.Literals(['start', 'end'])
+
+// Where a recent commit's trail stands: beside the reading column at its start or end, how far down the window as a fraction, its first cell past the edge, and its cells.
+export type CommitPlace = {
+	readonly cells: number
+	readonly from: number
+	readonly side: CommitSide
+	readonly top: number
+}
+
+// The newest commits as still trails on the grid beside the column, each inked by `strength` towards its head, where a visitor's own label says what changed and how long ago.
+export function CommitTrails<M>(
+	h: Html.H<M>,
+	options: {
+		readonly label: string
+		readonly trails: readonly {readonly name: string; readonly place: CommitPlace; readonly strength: number}[]
+	}
+) {
+	return h.ul
+		.class('portfolio-commits')
+		.attr('aria-label', options.label)
+		.children(
+			Array.map(options.trails, trail =>
+				h.li
+					.key(`${trail.place.side}-${trail.place.top}`)
+					.class('portfolio-commit', trail.place.side)
+					.style({'--from': `${trail.place.from}`, '--strength': `${trail.strength}`, '--top': `${trail.place.top}`})
+					.children(
+						Array.makeBy(trail.place.cells, cell =>
+							h.i.key(`${cell}`).style({'--step': `${cell / Number.max(1, Number.decrement(trail.place.cells))}`})
+						),
+						VisitorName(h, {github: false, name: trail.name})
+					)
+			)
+		)
 }
 
 // How the list of who is looking stands: closed, peeked at by hover or focus, or pinned open by a press.
@@ -399,6 +468,11 @@ export function ProfileFooter<M>(
 // The printable CV: its bar on screen, then the A4 page.
 export function CvPage<M>(h: Html.H<M>) {
 	return h.main.class('portfolio-cv').attrs({tabindex: '0'})
+}
+
+// The CV as the profile prints it: the same sheet, on paper only.
+export function CvPrint<M>(h: Html.H<M>) {
+	return h.div.class('portfolio-print')
 }
 
 // The CV's bar on screen: back to the profile, and Print, which also saves a PDF.

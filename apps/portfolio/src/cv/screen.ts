@@ -45,29 +45,33 @@ export function escaped(text: string) {
 	)
 }
 
-export function link(target: {href: string; value: string}) {
+function link(target: {href: string; value: string}) {
 	return `<a href="${escaped(target.href)}">${escaped(target.value)}</a>`
 }
 
-// The CV as plain HTML, from the same data as its page: the web's fallback for readers without script, and what the iPhone prints with no connection.
-export function cvBody() {
-	return Array.join(
+// What the iPhone prints with no connection: the whole CV as one document, styled inline since the app has no stylesheet to load, and tight enough for one A4 or Letter page inside the system's own margins.
+export function cvDocument() {
+	const body = Array.join(
 		[
 			`<h1>${escaped(CvScreen.title)}</h1>`,
 			`<p>${escaped(`${CvScreen.profile.title}. ${CvScreen.summary}`)}</p>`,
 			`<p>${escaped(CvScreen.profile.location)}</p>`,
-			'<h2>Contact</h2><ul>',
-			...Array.map(
+			`<p>${Array.join(
 				[
-					CvScreen.contacts.phone,
-					CvScreen.contacts.email,
-					CvScreen.contacts.github,
-					CvScreen.contacts.pec,
-					CvScreen.website
+					...Array.map(
+						[
+							CvScreen.contacts.phone,
+							CvScreen.contacts.email,
+							CvScreen.contacts.github,
+							{href: CvScreen.contacts.pec.href, value: `PEC ${CvScreen.contacts.pec.value}`},
+							CvScreen.website
+						],
+						link
+					),
+					escaped(`VAT ${CvScreen.profile.vat}`)
 				],
-				contact => `<li>${escaped(contact.value)}: ${link(contact)}</li>`
-			),
-			`<li>${escaped(`VAT ${CvScreen.profile.vat}`)}</li></ul>`,
+				' · '
+			)}</p>`,
 			`<h2>${SECTION_TITLES.skills}</h2><ul>`,
 			...Array.map(CvScreen.skills, skill => `<li>${escaped(`${skill.area}: ${skill.items}`)}</li>`),
 			`</ul><h2>${SECTION_TITLES.experience}</h2><ul>`,
@@ -91,9 +95,5 @@ export function cvBody() {
 		],
 		''
 	)
-}
-
-// The whole printable CV as one document, styled inline for A4 paper since the iPhone has no stylesheet to load.
-export function cvDocument() {
-	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escaped(CvScreen.title)}</title><style>@page{margin:14mm}body{color:#0a0a0a;font:10pt/1.4 -apple-system,system-ui,sans-serif;margin:0}h1{font-size:18pt;margin:0 0 2pt}h2{border-bottom:0.5pt solid #64625d;font-size:11pt;margin:10pt 0 4pt;padding-bottom:2pt}p{margin:0 0 3pt}ul{margin:0;padding-left:12pt}li{break-inside:avoid;margin:0 0 2pt}a{color:inherit;text-decoration:none}</style></head><body>${cvBody()}</body></html>`
+	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escaped(CvScreen.title)}</title><style>@page{margin:12mm}body{color:#0a0a0a;font:9.5pt/1.35 -apple-system,system-ui,sans-serif;margin:0}h1{font-size:18pt;margin:0 0 2pt}h2{border-bottom:0.5pt solid #64625d;font-size:11pt;margin:8pt 0 3pt;padding-bottom:2pt}p{margin:0 0 3pt}ul{margin:0;padding-left:12pt}li{break-inside:avoid;margin:0 0 2pt}a{color:inherit;text-decoration:none}</style></head><body>${body}</body></html>`
 }

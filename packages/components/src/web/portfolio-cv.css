@@ -1,5 +1,5 @@
 /* design-scale: off -- The public portfolio and its CV are documents with their own typography, read by visitors outside the house apps. */
-.portfolio-cv {
+:is(.portfolio-cv, .portfolio-print) {
 	padding: 5rem 1.5rem calc(1.5rem + env(safe-area-inset-bottom));
 	user-select: text;
 	& article {
@@ -128,7 +128,7 @@
 .cv-intro {
 	gap: 0.5rem;
 }
-.portfolio-cv .cv-role {
+:is(.portfolio-cv, .portfolio-print) .cv-role {
 	display: flex;
 	align-items: center;
 	gap: 0.5rem;
@@ -210,7 +210,7 @@
 	}
 }
 @media screen and (width >= 40rem), print {
-	.portfolio-cv {
+	:is(.portfolio-cv, .portfolio-print) {
 		padding-top: 4rem;
 		& article > header {
 			min-height: 11.5rem;
@@ -226,6 +226,12 @@
 		}
 	}
 }
+/* The profile carries the sheet for paper alone. */
+@media screen {
+	.portfolio-print {
+		display: none;
+	}
+}
 @page {
 	size: A4;
 	margin: 10mm;
@@ -235,7 +241,7 @@
 		display: none;
 	}
 	/* Leave room for Safari's page header and footer even at 100% scale. */
-	.portfolio-cv {
+	:is(.portfolio-cv, .portfolio-print) {
 		& article {
 			width: 100%;
 			line-height: 1.35;
