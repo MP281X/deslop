@@ -84,9 +84,8 @@ export function trackHeader(
 	const note = text(track.note, [
 		options.font,
 		DIGITS,
-		ONE_LINE,
-		// Only a narrow column shrinks a figure to fit; a full-width line has room for its own size.
-		...(options.stacked ? [Modifier.cases.minimumScaleFactor.make({factor: 0.7})] : []),
+		// A narrow column wraps its figure under the word `peak`, which a no-break space keeps whole; a full-width line has room for it on one line.
+		options.stacked ? Modifier.cases.lineLimit.make({limit: 2}) : ONE_LINE,
 		Predicate.isUndefined(track.tone)
 			? SECONDARY
 			: Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme][track.tone]})

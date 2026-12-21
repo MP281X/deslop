@@ -103,7 +103,7 @@ struct TrendTrackView: ExpoSwiftUI.View {
     .chartXAxis(.hidden)
     .chartYAxis(.hidden)
     .chartLegend(.hidden)
-    // The words beside the track say what it shows; its drawing coordinates are no data to read.
-    .accessibilityHidden(true)
+    // The words beside the track say what it shows; its drawing coordinates are no data to read. Swift Charts keeps announcing its own elements through accessibilityHidden, so the chart stands in as nothing at all.
+    .accessibilityRepresentation { Color.clear.accessibilityHidden(true) }
   }
 }

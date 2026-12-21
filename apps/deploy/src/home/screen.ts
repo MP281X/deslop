@@ -214,17 +214,16 @@ export function trackOf(
 		)
 	)
 	const figure = Option.map(top, found => (band.metric === 'cpu' ? percentOf(found.value) : bytesLabel(found.value)))
-	const idle = read ? percentOf(0) : '—'
+	// Every header names its figure a peak, so none reads as a live value; an unread track says so with a dash.
+	const idle = read ? `peak ${percentOf(0)}` : '—'
 	return {
 		capacity: band.capacity,
 		label: LABEL[band.metric],
 		metric: band.metric,
 		note: Option.match(top, {
-			onNone: () => (options.note === 'share' ? idle : ''),
+			onNone: () => idle,
 			onSome: found =>
-				options.note === 'share'
-					? percentOf(found.fraction * 100)
-					: `peak ${Option.getOrElse(figure, Function.constant(''))}`
+				`peak ${options.note === 'share' ? percentOf(found.fraction * 100) : Option.getOrElse(figure, Function.constant(''))}`
 		}),
 		peak: Option.map(top, found => ({x: found.index, y: found.fraction})),
 		points: fixedLinePoints(band.points, band.capacity),

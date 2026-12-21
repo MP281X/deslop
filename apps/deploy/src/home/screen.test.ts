@@ -209,7 +209,7 @@ it('labels the boundaries of end-stamped minutes, leaving missing slots blank an
 		{capacity: 64, metric: 'memory', points: [Option.some(8), Option.some(16)]},
 		{note: 'share', service: false}
 	)
-	assert.strictEqual(memory.note, '25\u00a0%')
+	assert.strictEqual(memory.note, 'peak 25\u00a0%')
 	assert.strictEqual(memory.tone, undefined)
 	// A service's CPU needs a look from a spike, as its ranked row does, long before the machine is full.
 	const service = trackOf(
