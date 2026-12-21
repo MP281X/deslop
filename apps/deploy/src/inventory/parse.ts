@@ -10,6 +10,7 @@ import {
 	Option,
 	Predicate,
 	Record,
+	Result,
 	Schema,
 	String,
 	Struct,
@@ -17,8 +18,12 @@ import {
 	pipe
 } from 'effect'
 
+import {countOf} from '@deslop/components/format'
+
 import {APP_LIFECYCLE_MESSAGES, AppId, AppLifecycleEvent, ProcessIdFromString, UnitId} from './contract.ts'
 import {CADDY_UNIT, T3_CODE, ipv4Reachable} from './shared.ts'
+
+import {DeployError} from '#machine/contract.ts'
 
 const APP_UNIT = /^deslop-[a-z0-9-]+\.service$/u
 
@@ -32,6 +37,28 @@ const SIGNALS: Record<number, string> = {
 }
 
 const [STARTED, , RESTART_SCHEDULED] = APP_LIFECYCLE_MESSAGES
+
+// What a source answered: the rows read, and how many could not be, so one damaged row neither hides the others nor passes for gone.
+export type Read<A> = {readonly rows: readonly A[]; readonly unreadable: number}
+
+// An answer with nothing readable in it is a failure, never an empty source.
+export function readRows<A>(answers: readonly Result.Result<A, unknown>[]) {
+	const [rows, unreadable] = Array.separate(answers)
+	if (Array.isReadonlyArrayEmpty(rows) && Array.isReadonlyArrayNonEmpty(unreadable)) {
+		return Result.fail(DeployError.make({message: 'None of its rows could be read'}))
+	}
+	return Result.succeed({rows, unreadable: unreadable.length} satisfies Read<A>)
+}
+
+export function unreadRows(count: number) {
+	return `${countOf(count, 'row', 'rows')} could not be read`
+}
+
+// Every row or none, where a missing one could pass for a free port.
+export function wholeRead<A>(read: Read<A>) {
+	if (read.unreadable === 0) return Result.succeed(read.rows)
+	return Result.fail(DeployError.make({message: unreadRows(read.unreadable)}))
+}
 
 export function appUnitName(name: string) {
 	return !String.endsWith(name, '-update.service') && Option.isSome(String.match(name, APP_UNIT))

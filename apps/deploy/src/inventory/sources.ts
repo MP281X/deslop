@@ -30,7 +30,8 @@ import {InventoryItem, ItemId, Process, ProcessIdFromString, Timer, UnitId} from
 import type {AppId, ServiceScope} from './contract.ts'
 import {executableLabel} from './labels.ts'
 import {statFields} from './listeners.ts'
-import {appUnitName, jobUnit, ownedUnits, packagedUnits, unitFailures, unitStarts} from './parse.ts'
+import {appUnitName, jobUnit, ownedUnits, packagedUnits, readRows, unitFailures, unitStarts} from './parse.ts'
+import type {Read} from './parse.ts'
 
 import {DeployError} from '#machine/contract.ts'
 
@@ -82,10 +83,6 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 	// Each systemctl call costs a few hundred milliseconds, so the timers and units are read side by side.
 	const listed = yield* Effect.all(
 		{
-			rows: Effect.flatMap(
-				command('systemctl', [...scopeFlags, 'list-units', '--all', '--type=service', '--output=json', '--no-pager']),
-				Schema.decodeEffect(Schema.fromJsonString(Schema.Array(Unit)))
-			),
 			// Only a known next start participates in ordering; a malformed timer cannot hide a different timer's valid target.
 			scheduled: command('systemctl', [...scopeFlags, 'list-timers', '--all', '--output=json', '--no-pager']).pipe(
 				Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))),
@@ -121,19 +118,26 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 						)
 					)
 				)
+			),
+			units: Effect.flatMap(
+				command('systemctl', [...scopeFlags, 'list-units', '--all', '--type=service', '--output=json', '--no-pager']),
+				Effect.fnUntraced(function* (text) {
+					const listing = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))(text)
+					return yield* Effect.fromResult(readRows(Array.map(listing, row => Schema.decodeUnknownResult(Unit)(row))))
+				})
 			)
 		},
 		{concurrency: 'unbounded'}
 	)
 	// A unit waiting out its restart after a crash says why it stopped, as a failed one does.
 	const failed = pipe(
-		listed.rows,
+		listed.units.rows,
 		Array.filter(row => row.active === 'failed' || row.sub === 'auto-restart'),
 		Array.map(Struct.get('unit'))
 	)
 	yield* Metric.update(Metric.withAttributes(failedUnits, {scope}), Array.length(failed))
 	const names = pipe(
-		listed.rows,
+		listed.units.rows,
 		Array.map(Struct.get('unit')),
 		Array.filter(name => scope === 'user' && appUnitName(name) && !HashMap.has(listed.scheduled, name))
 	)
@@ -172,7 +176,7 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 							'--property=Id,FragmentPath,ActiveEnterTimestamp',
 							'--timestamp=unix',
 							'--',
-							...Array.map(listed.rows, Struct.get('unit'))
+							...Array.map(listed.units.rows, Struct.get('unit'))
 						],
 						'3 seconds'
 					),
@@ -186,34 +190,37 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 		},
 		{concurrency: 'unbounded'}
 	)
-	return Array.map(listed.rows, row =>
-		InventoryItem.make({
-			active: row.active === 'active',
-			detail: `${scope} · ${row.description}`,
-			failure: Record.get(metadata.failures, row.unit),
-			// A unit waiting out its restart after a crash is in trouble, not stopped: it stays listed between its runs.
-			health: row.active === 'failed' || row.sub === 'auto-restart' ? ('error' as const) : ('quiet' as const),
-			id: ItemId.make(`${scope}:${row.unit}`),
-			kind: 'service',
-			name: row.unit,
-			next: Option.flatten(HashMap.get(listed.scheduled, row.unit)),
-			owned: Option.liftPredicate(true, () => HashSet.has(metadata.owned, row.unit)),
-			packaged: Option.map(metadata.files, files => HashSet.has(files.packaged, row.unit)),
-			running:
-				row.active === 'activating' ||
-				row.active === 'deactivating' ||
-				(row.active === 'active' && row.sub === 'running'),
-			scheduled: pipe(listed.scheduled, HashMap.get(row.unit), Option.map(Function.constTrue)),
-			scope: Option.some(scope),
-			started: pipe(
-				metadata.files,
-				Option.filter(() => row.active === 'active'),
-				Option.flatMap(files => Record.get(files.starts, row.unit))
-			),
-			state: row.active === 'active' || row.active === row.sub ? row.sub : `${row.active} · ${row.sub}`,
-			url: Option.none()
-		})
-	)
+	return {
+		rows: Array.map(listed.units.rows, row =>
+			InventoryItem.make({
+				active: row.active === 'active',
+				detail: `${scope} · ${row.description}`,
+				failure: Record.get(metadata.failures, row.unit),
+				// A unit waiting out its restart after a crash is in trouble, not stopped: it stays listed between its runs.
+				health: row.active === 'failed' || row.sub === 'auto-restart' ? ('error' as const) : ('quiet' as const),
+				id: ItemId.make(`${scope}:${row.unit}`),
+				kind: 'service',
+				name: row.unit,
+				next: Option.flatten(HashMap.get(listed.scheduled, row.unit)),
+				owned: Option.liftPredicate(true, () => HashSet.has(metadata.owned, row.unit)),
+				packaged: Option.map(metadata.files, files => HashSet.has(files.packaged, row.unit)),
+				running:
+					row.active === 'activating' ||
+					row.active === 'deactivating' ||
+					(row.active === 'active' && row.sub === 'running'),
+				scheduled: pipe(listed.scheduled, HashMap.get(row.unit), Option.map(Function.constTrue)),
+				scope: Option.some(scope),
+				started: pipe(
+					metadata.files,
+					Option.filter(() => row.active === 'active'),
+					Option.flatMap(files => Record.get(files.starts, row.unit))
+				),
+				state: row.active === 'active' || row.active === row.sub ? row.sub : `${row.active} · ${row.sub}`,
+				url: Option.none()
+			})
+		),
+		unreadable: listed.units.unreadable
+	} satisfies Read<InventoryItem>
 })
 
 export type CpuTicks = typeof CpuTicks.Type

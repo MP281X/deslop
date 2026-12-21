@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, FileSystem, Option, Record, Schema, String} from 'effect'
+import {Array, DateTime, Duration, Effect, FileSystem, Option, Record, Schema, String, Struct} from 'effect'
 
 import {Digest} from 'effect/crypto'
 
@@ -58,9 +58,9 @@ it('measures CPU deltas only across readings of the same live process', () => {
 })
 
 it.effect(
-	'rejects a partial unit listing as well as an unreadable listing',
+	'keeps the units it can read beside one it cannot, and rejects an unreadable listing',
 	Effect.fnUntraced(function* () {
-		const partial = units(
+		const partial = yield* units(
 			(_name, args) =>
 				Effect.succeed(
 					Array.contains(args, 'list-units')
@@ -69,7 +69,7 @@ it.effect(
 				),
 			'system'
 		)
-		assert.strictEqual((yield* Effect.flip(partial))._tag, 'SchemaError')
+		assert.deepStrictEqual([Array.map(partial.rows, Struct.get('name')), partial.unreadable], [['kept.service'], 1])
 		assert.strictEqual((yield* Effect.flip(units(() => Effect.succeed('not a listing'), 'system')))._tag, 'SchemaError')
 	})
 )

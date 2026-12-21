@@ -208,13 +208,6 @@ export class AppRequest extends Schema.Class<AppRequest, {readonly brand: unique
 	id: AppId
 }) {}
 
-export const LOG_LINES = 200
-export const LOG_CHARS = 200_000
-export class LogFrame extends Schema.Class<LogFrame, {readonly brand: unique symbol}>('deploy/LogFrame')({
-	lines: Schema.Array(Schema.String),
-	revision: Schema.Natural
-}) {}
-
 export class FailureCount extends Schema.Class<FailureCount, {readonly brand: unique symbol}>('deploy/FailureCount')({
 	app: Schema.String,
 	count: Schema.Int

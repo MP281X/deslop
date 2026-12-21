@@ -1,6 +1,7 @@
 import {Array, DateTime, Effect, Function, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {InventoryItem, ItemId} from './contract.ts'
+import {readRows} from './parse.ts'
 import type {Command} from './sources.ts'
 
 // A row of `docker ps`, as Docker names its fields.
@@ -52,23 +53,25 @@ export function dockerSource(command: Command) {
 				listing,
 				String.split('\n'),
 				Array.filter(String.isNonEmpty),
-				Effect.forEach(line => Schema.decodeEffect(Schema.fromJsonString(Container))(line), {concurrency: 1})
+				Array.map(line => Schema.decodeResult(Schema.fromJsonString(Container))(line)),
+				readRows,
+				Effect.fromResult
 			)
 		),
-		Effect.flatMap(rows =>
+		Effect.flatMap(containers =>
 			Array.match(
 				pipe(
-					rows,
+					containers.rows,
 					Array.filter(row => row.State === 'running'),
 					Array.map(Struct.get('ID'))
 				),
 				{
-					onEmpty: () => Effect.succeed({rows, starts: Record.empty<string, DateTime.Utc>()}),
+					onEmpty: () => Effect.succeed({containers, starts: Record.empty<string, DateTime.Utc>()}),
 					onNonEmpty: ids =>
 						command('docker', ['inspect', '--format', '{{.Id}} {{.State.StartedAt}}', ...ids], '3 seconds').pipe(
 							Effect.option,
 							Effect.map(text => ({
-								rows,
+								containers,
 								starts: Option.match(text, {
 									onNone: () => Record.empty<string, DateTime.Utc>(),
 									onSome: found => containerStarts(found, ids)
@@ -78,8 +81,8 @@ export function dockerSource(command: Command) {
 				}
 			)
 		),
-		Effect.map(read =>
-			Array.map(read.rows, row =>
+		Effect.map(read => ({
+			rows: Array.map(read.containers.rows, row =>
 				InventoryItem.make({
 					active: Array.contains(['running', 'restarting', 'paused'], row.State),
 					bindings: Option.some(
@@ -135,7 +138,8 @@ export function dockerSource(command: Command) {
 					state: String.includes(row.Status, 'unhealthy') ? 'unhealthy' : row.State,
 					url: Option.none()
 				})
-			)
-		)
+			),
+			unreadable: read.containers.unreadable
+		}))
 	)
 }

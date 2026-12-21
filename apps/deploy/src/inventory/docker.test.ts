@@ -14,9 +14,9 @@ const LISTING = `{"ID":"a","Names":"web","Ports":"","State":"running","Status":"
 it.effect(
 	'says a container runs while Docker runs or restarts it',
 	Effect.fnUntraced(function* () {
-		const items = yield* dockerSource(() => Effect.succeed(LISTING))
+		const read = yield* dockerSource(() => Effect.succeed(LISTING))
 		assert.deepStrictEqual(
-			Array.map(items, item => [item.name, item.kind === 'container' && item.running]),
+			Array.map(read.rows, item => [item.name, item.kind === 'container' && item.running]),
 			[
 				['web', true],
 				['db', true],
@@ -32,7 +32,7 @@ it.effect(
 	'says when each running container started, by the ID the listing shows, and none when Docker can’t say',
 	Effect.fnUntraced(function* () {
 		const inspected = 'a0f1 2026-12-14T10:00:00.123456789Z\nb0e2 0001-01-01T00:00:00Z'
-		const items = yield* dockerSource((_, args) =>
+		const read = yield* dockerSource((_, args) =>
 			Effect.succeed(
 				args[0] === 'inspect'
 					? inspected
@@ -40,7 +40,7 @@ it.effect(
 			)
 		)
 		assert.deepStrictEqual(
-			Array.map(items, item => [item.name, Option.map(item.started, DateTime.formatIso)]),
+			Array.map(read.rows, item => [item.name, Option.map(item.started, DateTime.formatIso)]),
 			[
 				['web', Option.some('2026-12-14T10:00:00.123Z')],
 				['db', Option.none()],
@@ -50,5 +50,14 @@ it.effect(
 			]
 		)
 		assert.deepStrictEqual(containerStarts('garbage\n', ['a0']), {})
+	})
+)
+
+it.effect(
+	'keeps the containers it can read beside one it cannot, and counts that one',
+	Effect.fnUntraced(function* () {
+		const read = yield* dockerSource(() => Effect.succeed(`{"ID":7}\n${LISTING}`))
+		assert.deepStrictEqual([read.rows.length, read.unreadable], [5, 1])
+		assert.isTrue(yield* Effect.isFailure(dockerSource(() => Effect.succeed('{"ID":7}'))))
 	})
 )
