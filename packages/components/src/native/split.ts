@@ -13,7 +13,7 @@ import type {SwiftUI} from './swift-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
 
 import {couldNotLoad, listTitle} from '#src/shared/format.ts'
-import {checkedActions} from '#src/shared/model.ts'
+import {Profile, checkedActions} from '#src/shared/model.ts'
 import type {Press, SignedIn, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead} from '#src/shared/panes.ts'
 import {pickMenu, rangeMenu} from '#src/shared/range.ts'
@@ -38,7 +38,7 @@ export type ColumnOptions<M> = {
 	readonly place?: string | undefined
 	// The shape of the list its first read will fill, such as inset groups of rows without figures, so the placeholder is the list that lands. Without it, a plain list of rows ending on a figure.
 	readonly placeholder?: PlaceholderOptions | undefined
-	// The page's one range menu under its title, after its views, such as `30 d`: every figure on the page reads that span.
+	// The page's one range menu under its title, after its views, such as `30d`: every figure on the page reads that span.
 	readonly range?: RangeOptions | undefined
 	readonly read: PaneRead
 	// A line under the title, such as a key's masked value or the list's count.
@@ -286,6 +286,8 @@ export type BottomSearch = {readonly input: Press; readonly prompt: string; read
 // The system's split in Swift, its first child the list and its second the detail.
 const split = packageView<{
 	readonly accent: string
+	readonly accountAvatar: string
+	readonly accountInitial: string
 	readonly accountName: string
 	readonly compactDetail: boolean
 	readonly detailPlace: string
@@ -319,14 +321,17 @@ function splitProps(options: {
 	readonly sections: SectionsOptions
 	readonly single?: boolean
 }) {
+	const profile = pipe(
+		Option.fromUndefinedOr(options.account),
+		Option.flatMap(Struct.get('account')),
+		Option.flatMap(Struct.get('profile'))
+	)
 	return {
 		accent: options.accent ?? '',
-		accountName: pipe(
-			Option.fromUndefinedOr(options.account),
-			Option.flatMap(Struct.get('account')),
-			Option.flatMap(Struct.get('profile')),
-			Option.match({onNone: Function.constant(''), onSome: profile => profile.name})
-		),
+		// The account's GitHub picture in the bar's Account circle, its initial where it has none or offline.
+		accountAvatar: pipe(profile, Option.flatMap(Struct.get('avatar')), Option.getOrElse(Function.constant(''))),
+		accountInitial: Option.match(profile, {onNone: Function.constant(''), onSome: Profile.initial}),
+		accountName: Option.match(profile, {onNone: Function.constant(''), onSome: Struct.get('name')}),
 		compactDetail: options.compactDetail === true,
 		detailPlace: options.detail.place ?? '',
 		listPlace: options.list.place ?? '',
@@ -404,6 +409,8 @@ export function splitPane<M>(
 				.prop('sections', props.sections)
 				.prop('section', props.section)
 				.prop('accountName', props.accountName)
+				.prop('accountAvatar', props.accountAvatar)
+				.prop('accountInitial', props.accountInitial)
 				.prop('signsOut', props.signsOut)
 				.prop('signingOut', props.signingOut)
 				.prop('search', props.search)

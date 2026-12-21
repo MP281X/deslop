@@ -44,20 +44,20 @@ const FIGURES = Option.some(figuresOf(Option.some(3), Option.some(96e6)))
 
 it('describes a running app by its uptime and figures, without a chip', () => {
 	const running = app('scope', {started: DateTime.subtract(NOW, {days: 3, hours: 2})})
-	assert.deepStrictEqual(appLine(running, FIGURES), Option.some('up 3 d · CPU 3 % · RAM 96 MB'))
+	assert.deepStrictEqual(appLine(running, FIGURES), Option.some('up 3d · CPU 3 % · RAM 96 MB'))
 	assert.deepStrictEqual(chipOf(running), Option.none())
 })
 
 it('says a failing app’s restarts before its figures and marks it failed', () => {
 	const failing = app('stash', {failed: true, restarts: 1})
-	assert.deepStrictEqual(appLine(failing, FIGURES), Option.some('1 restart in 1 h · CPU 3 % · RAM 96 MB'))
+	assert.deepStrictEqual(appLine(failing, FIGURES), Option.some('1 restart in 1h · CPU 3 % · RAM 96 MB'))
 	assert.deepStrictEqual(chipOf(failing), Option.some({label: 'Failed', state: 'error' as const}))
 	assert.deepStrictEqual(appLine(app('trips', {failed: true}), Option.none()), Option.some('Killed by SIGKILL'))
 })
 
 it('marks repeated restarts of a running app while its line keeps its uptime', () => {
 	const restarting = app('gateway', {restarts: 2, started: DateTime.subtract(NOW, {minutes: 40})})
-	assert.deepStrictEqual(appLine(restarting, Option.none()), Option.some('up 40 min'))
+	assert.deepStrictEqual(appLine(restarting, Option.none()), Option.some('up 40m'))
 	assert.deepStrictEqual(chipOf(restarting), Option.some({label: '2 restarts', state: 'warning' as const}))
 })
 

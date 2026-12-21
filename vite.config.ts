@@ -43,7 +43,7 @@ const REPOSITORY_SYNTAX = [
 	},
 	{
 		message:
-			'Write a length of time with spanOf, ageOf or durationOf from @deslop/components/format: they join its number and unit with a no-break space, so a line never splits them.',
+			'Write a length of time with spanOf, windowOf, ageOf or durationOf from @deslop/components/format: each writes its span one way on every surface, a range or an age as one compact token such as `7d`, a duration with a no-break space a line never splits.',
 		// After a space, ` min`, or straight after the number, `+${minutes}m`.
 		selector:
 			'TemplateElement[value.raw=/^ (?:min|h|d|ms)(?![\\w])/u], TemplateElement:not(:first-child)[value.raw=/^(?:m|min|h|d|ms)(?![\\w])/u]'

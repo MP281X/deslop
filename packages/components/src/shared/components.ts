@@ -1,5 +1,6 @@
-import {Option, Schema} from 'effect'
+import {Option, Record, Schema, String} from 'effect'
 
+import {appMarks} from '#src/shared/marks.ts'
 import {Control} from '#src/shared/model.ts'
 import type {ButtonOptions, FailureAlertOptions, PaneLeaf, Press, SymbolName} from '#src/shared/model.ts'
 import {STATE_SYMBOLS} from '#src/shared/sections.ts'
@@ -20,12 +21,33 @@ export const MESSAGE_SYMBOLS = {
 // A whole-screen message: a short title, and the one-line cause under it.
 export type MessageOptions = {cause?: string | undefined; kind: MessageKind; title: string}
 
+// The screen an app opens on before it knows who is there, worded alike in every app on both platforms: the app's mark and name, how one signs in, and one full-width way in.
+export const SIGN_IN = {
+	action: 'Continue with GitHub',
+	running: 'Signing in…',
+	subtitle: 'Sign in with your Gateway account'
+} as const
+
+// An app's sign-in: its name, such as Deploy, whose mark leads the screen, why the last attempt failed, and the way in, which waits while a sign-in runs.
+export type SignInOptions = {
+	readonly app: string
+	readonly failure: Option.Option<string>
+	readonly press: Press
+	readonly running: boolean
+}
+
+// An app's own mark by its name, such as `Deploy` or `OPM`, where the catalog draws one.
+export function appMarkOf(app: string) {
+	return Record.get<string, string>(appMarks, String.toLowerCase(app))
+}
+
 // What a screen's view draws with, implemented once per host: `H` is the host's element builders and `C` its content.
 export type Components<H, C, S> = {
 	button: (host: H, options: ButtonOptions) => PaneLeaf<C>
 	layout: (host: H, options: {content: C}) => S
 	message: (host: H, options: MessageOptions, actions: readonly C[]) => PaneLeaf<C>
 	notice: (host: H, text: string) => PaneLeaf<C>
+	signIn: (host: H, options: SignInOptions) => PaneLeaf<C>
 }
 
 // Delete, for what is owned and goes for good, worded and drawn alike in every app's rows, toolbars, swipes and questions.

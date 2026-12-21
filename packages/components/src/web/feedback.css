@@ -52,6 +52,64 @@
 	margin-block-start: 16px;
 }
 
+/* An app's sign-in, as the iPhone grounds it: the app's mark on a tile, its name, how one signs in, then one full-width way in, centred in a column a thumb's reach wide. */
+.ui-sign-in {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	width: min(100%, 400px);
+	min-height: 100%;
+	margin-inline: auto;
+	padding: 32px 24px;
+	color: var(--fg);
+	text-align: center;
+}
+
+.ui-sign-in-mark {
+	display: grid;
+	place-items: center;
+	width: 64px;
+	height: 64px;
+	margin-block-end: 16px;
+	background: var(--press);
+	color: var(--muted);
+}
+
+.ui-sign-in-mark > .ui-icon {
+	width: 28px;
+	height: 28px;
+}
+
+.ui-sign-in > h2 {
+	margin: 0 0 4px;
+	font: 600 24px/32px var(--font);
+}
+
+.ui-sign-in > p {
+	margin: 0;
+	color: var(--muted);
+	font: 400 13px/20px var(--font);
+	overflow-wrap: anywhere;
+}
+
+.ui-sign-in > p[data-tone='error'] {
+	margin-block-start: 12px;
+	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
+	font-size: 12px;
+	line-height: 16px;
+}
+
+.ui-sign-in > .ui-button {
+	justify-content: center;
+	width: 100%;
+	height: 44px;
+	margin-block-start: 32px;
+	font-size: 13px;
+}
+
 /* A notice: a quiet line about the data under it, such as a saved copy, with its one action. */
 .ui-notice {
 	display: flex;

@@ -20,15 +20,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {SLOTS, momentLabel} from '@deslop/components/board'
 import {SORT_SYMBOLS} from '@deslop/components/components'
-import {
-	countFormat,
-	countOf,
-	memoryFigure,
-	percentFigure,
-	percentOf,
-	rangeLabel,
-	READING
-} from '@deslop/components/format'
+import {countFormat, countOf, memoryFigure, percentFigure, percentOf, READING} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import type {State} from '@deslop/components/tokens'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -165,7 +157,7 @@ export function capacityAxis(board: Board) {
 
 // A retained hour ends at the recorded time, not necessarily now.
 export function trackAxis(board: Board, state: {readonly stale: boolean}) {
-	return state.stale ? [momentLabel(board, board.range, 0), boardEnd(board)] : [`−${rangeLabel(board.range)}`, 'Now']
+	return state.stale ? [momentLabel(board, board.range, 0), boardEnd(board)] : [`−${board.range}`, 'Now']
 }
 
 export function capacityBands(
@@ -250,7 +242,7 @@ export function restartTrack(
 	board: Board,
 	restarts: {readonly at: readonly DateTime.Utc[]; readonly pending: boolean}
 ) {
-	const hour = rangeLabel('1h')
+	const hour = '1h'
 	const counted = Array.isReadonlyArrayEmpty(restarts.at)
 		? {note: `None in ${hour}`, summary: 'Restarts, none in the last hour'}
 		: {
@@ -564,7 +556,7 @@ export function inventoryHistory(item: InventoryItem, previous: Option.Option<Ap
 
 // A workload's restarts in the last hour, as its row says them on the web and the iPhone.
 export function restartsLine(count: number) {
-	return count <= 0 ? undefined : `${countOf(count, 'restart', 'restarts')} in ${rangeLabel('1h')}`
+	return count <= 0 ? undefined : `${countOf(count, 'restart', 'restarts')} in 1h`
 }
 
 // Whether a row says its state in words: when it isn't running as it should, and always for a job, a listener or another page's item, which have no meters to show instead.

@@ -1,6 +1,6 @@
 import {Array, Function, Option, Predicate, Struct, pipe} from 'effect'
 
-import {couldNotLoad, READING, percentOf, rangeLabel} from '@deslop/components/format'
+import {couldNotLoad, READING, percentOf, noneWithin} from '@deslop/components/format'
 import {historyTicks} from '@deslop/components/native/mirror'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {fact, list, section} from '@deslop/components/native/pane'
@@ -15,7 +15,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
-import {MACHINE, HISTORY_UNAVAILABLE, noReadings} from './screen.ts'
+import {MACHINE, HISTORY_UNAVAILABLE} from './screen.ts'
 
 import {appRow, CAPTION, resourceBands, trackHeader, trackLine} from '#home/iphone.ts'
 import {
@@ -81,7 +81,7 @@ export function chartSection(screen: DeployScreen, theme: Theme, id: Option.Opti
 			fact<never>(system, theme, {
 				color: iphonePalettes[theme.scheme].ink2,
 				id: 'no-readings',
-				name: noReadings(screen.processBoard.range)
+				name: noneWithin('readings', screen.processBoard.range)
 			})
 		)
 	}
@@ -239,7 +239,7 @@ export function hostColumn(screen: DeployScreen, theme: Theme) {
 export function spanViews(screen: DeployScreen) {
 	return {
 		choose: screen.pickRange,
-		items: Array.map(PHONE_RANGES, range => ({id: range, label: rangeLabel(range)})),
+		items: Array.map(PHONE_RANGES, range => ({id: range, label: range})),
 		selected: screen.range
 	}
 }

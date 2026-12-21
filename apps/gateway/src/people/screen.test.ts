@@ -82,8 +82,8 @@ it('dates requests from sign-in, and members from their latest activity', () => 
 	assert.deepStrictEqual(
 		Array.map(rows, row => [row.handle, row.age, row.mark.initial]),
 		[
-			['@alex', '2\u00a0h', 'AT'],
-			['@sam', '1\u00a0h', 'S']
+			['@alex', '2h', 'AT'],
+			['@sam', '1h', 'S']
 		]
 	)
 })
@@ -131,14 +131,14 @@ it('shows an answer as done in its row, in place, from the moment it is sent, an
 		NOW
 	)
 	assert.deepStrictEqual(lines(rows), [
-		'ada: Waiting 1\u00a0h · GitHub',
+		'ada: Waiting 1h · GitHub',
 		'admin: GitHub · Admin',
-		'ken: GitHub · Last active 3\u00a0h ago'
+		'ken: GitHub · Last active 3h ago'
 	])
 	assert.deepStrictEqual(lines(answeredRows(rows, shownAfter('approve', 'github:2'))), [
 		'ada: Allowed · GitHub',
 		'admin: GitHub · Admin',
-		'ken: GitHub · Last active 3\u00a0h ago'
+		'ken: GitHub · Last active 3h ago'
 	])
 	assert.deepStrictEqual(lines(answeredRows(rows, shownAfter('deny', 'github:2')))[0], 'ada: Denied · GitHub')
 	assert.deepStrictEqual(Array.map(answeredRows(rows, shownAfter('remove', 'github:3')), Struct.get('answered')), [

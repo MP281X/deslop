@@ -16,8 +16,10 @@ final class PaneSplitProps: UIBaseViewProps {
   // The app's sections in the system's tab bar, folded or open, and the one shown.
   @Field var sections: [PaneSection] = []
   @Field var section = ""
-  // The account, behind the bar's pinned Account button: its name, and whether its session can end here and is ending.
+  // The account, behind the bar's pinned Account button: its name, its GitHub picture and the letter drawn without one, and whether its session can end here and is ending.
   @Field var accountName = ""
+  @Field var accountAvatar = ""
+  @Field var accountInitial = ""
   @Field var signsOut = false
   @Field var signingOut = false
   // Search, where the app has it, is a button that grows into the field in place and searches every section.
@@ -378,9 +380,11 @@ struct PaneSearch: ViewModifier {
 struct PaneSplitView: ExpoSwiftUI.View {
   @ObservedObject var props: PaneSplitProps
   @State private var preferredColumn: NavigationSplitViewColumn = .sidebar
-  // Open, both columns always show: the list never hides behind a toggle.
+  // Open landscape, both columns always show. Open portrait, the detail takes the whole width and the list opens over it as a drawer from the bar's toggle.
   @State private var visibility: NavigationSplitViewVisibility = .all
   @State private var bent = false
+  // The open window stands taller than wide: the Duo's open portrait.
+  @State private var portrait = false
   @Environment(\.horizontalSizeClass) private var width
   @State private var listPosition = ReadingPosition()
   @State private var detailPosition = ReadingPosition()
@@ -509,20 +513,44 @@ struct PaneSplitView: ExpoSwiftUI.View {
             .containerBackground(Color(uiColor: .systemGroupedBackground), for: .navigation)
             // Regular-width search scopes extend beyond a narrow column.
             .environment(\.horizontalSizeClass, props.scopedSearch || width != .regular ? .compact : .regular)
-            .navigationSplitViewColumnWidth(bent ? bounds.size.width / 2 : props.listWidth)
-            // The list keeps its column: no toggle hides it beside the detail.
-            .toolbar(removing: .sidebarToggle)
-            .background(SplitTiles())
+            .navigationSplitViewColumnWidth(listWidth(in: bounds.size))
+            // Open landscape, the list keeps its column: no toggle hides it beside the detail. Open portrait, the toggle opens it as a drawer.
+            .toolbar(removing: portrait ? nil : ToolbarDefaultItemKind.sidebarToggle)
+            .background(SplitTiles(overlay: portrait))
         } detail: {
           detail
         }
         .navigationSplitViewStyle(.balanced)
         .frame(width: bounds.size.width, height: bounds.size.height)
+        .onChange(of: isPortrait(bounds.size), initial: true) { _, next in
+          guard next != portrait else { return }
+          listPosition.save()
+          detailPosition.save()
+          portrait = next
+          // A turn into portrait gives the detail the whole width; a turn out of it stands the list beside it again.
+          visibility = next ? .detailOnly : .all
+        }
         .onChange(of: visibility) { _, next in
-          if next != .all { visibility = .all }
+          if !portrait && next != .all { visibility = .all }
+        }
+        // Choosing an item in the drawer closes it over the detail it opened.
+        .onChange(of: props.detailPlace) {
+          if portrait && visibility != .detailOnly { visibility = .detailOnly }
         }
       }
     }
+  }
+
+  // Taller than wide while the window is open and flat: the hinge's bent pose keeps its halves.
+  private func isPortrait(_ size: CGSize) -> Bool {
+    width == .regular && !bent && size.height > size.width
+  }
+
+  // Beside the detail, the list keeps the width the app asks for. As the portrait drawer it is wider, so its rows read whole over the detail, and leaves a strip of the detail to tap it closed.
+  private func listWidth(in size: CGSize) -> CGFloat {
+    if bent { return size.width / 2 }
+    if portrait { return max(props.listWidth, min(420, size.width - 88)) }
+    return props.listWidth
   }
 
   // The section shown: the reader's choice until the screen's own catches up.
@@ -607,10 +635,9 @@ struct PaneSplitView: ExpoSwiftUI.View {
         Menu {
           accountItems
         } label: {
-          Label("Account", systemImage: "person.crop.circle")
-            .labelStyle(.iconOnly)
+          AccountBadge(avatar: URL(string: props.accountAvatar), initial: props.accountInitial)
         }
-        .accessibilityLabel(Text("Account"))
+        .accessibilityLabel(Text(props.accountName.isEmpty ? "Account" : "Account, @\(props.accountName)"))
       }
     }
   }
@@ -674,30 +701,71 @@ struct PaneSplitView: ExpoSwiftUI.View {
   }
 }
 
-// UIKit settles a split launched straight into the open portrait window as an overlay, the list over a dimmed detail, though the balanced style asks for tiles and the same window tiles after any fold or turn. Asking for tiles again once the split has laid out at a width lets UIKit stand the list beside the detail; it asks once per width, so a window too narrow to tile keeps UIKit's overlay.
+// The account's picture in the bar's Account circle: the GitHub picture, the account's initial while it loads or offline, and the person glyph before an account is read.
+private struct AccountBadge: View {
+  let avatar: URL?
+  let initial: String
+  @ScaledMetric(relativeTo: .body) private var size: CGFloat = 28
+
+  var body: some View {
+    AsyncImage(url: avatar) { phase in
+      if let image = phase.image {
+        image.renderingMode(.original).resizable().scaledToFill()
+      } else if !initial.isEmpty {
+        Text(initial)
+          .font(.system(size: size * 0.46, weight: .semibold))
+          .foregroundStyle(Color(uiColor: .label))
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .background(Color(uiColor: .tertiarySystemFill))
+      } else {
+        Image(systemName: "person.crop.circle")
+          .resizable()
+          .scaledToFit()
+      }
+    }
+    .frame(width: size, height: size)
+    .clipShape(Circle())
+    .accessibilityHidden(true)
+  }
+}
+
+// How the split stands its list: open landscape beside the detail, open portrait over it. UIKit settles a split launched straight into the open portrait window as an overlay though the balanced style asks for tiles, and the same window tiles after any fold or turn; the probe asks UIKit for the pose's own behaviour each time the split lays out at a new width or the pose changes.
 private struct SplitTiles: UIViewRepresentable {
+  let overlay: Bool
+
   final class Probe: UIView {
-    private var askedAt: CGFloat?
+    var overlay = false
+    private var asked: (width: CGFloat, overlay: Bool)?
 
     override func layoutSubviews() {
       super.layoutSubviews()
+      settle()
+    }
+
+    func settle() {
       var responder: UIResponder? = self
       while let current = responder, !(current is UIViewController) { responder = current.next }
-      guard let split = (responder as? UIViewController)?.splitViewController, !split.isCollapsed,
-        split.preferredSplitBehavior == .tile, split.splitBehavior == .overlay,
-        askedAt != split.view.bounds.width
-      else { return }
-      askedAt = split.view.bounds.width
+      guard let split = (responder as? UIViewController)?.splitViewController, !split.isCollapsed else { return }
+      let width = split.view.bounds.width
+      guard asked?.width != width || asked?.overlay != overlay else { return }
+      asked = (width, overlay)
+      let wanted: UISplitViewController.SplitBehavior = overlay ? .overlay : .tile
+      guard split.splitBehavior != wanted || split.preferredSplitBehavior != wanted else { return }
       split.preferredSplitBehavior = .displace
-      split.preferredSplitBehavior = .tile
+      split.preferredSplitBehavior = wanted
     }
   }
 
   func makeUIView(context: Context) -> Probe {
     let view = Probe()
     view.isUserInteractionEnabled = false
+    view.overlay = overlay
     return view
   }
 
-  func updateUIView(_ view: Probe, context: Context) {}
+  func updateUIView(_ view: Probe, context: Context) {
+    guard view.overlay != overlay else { return }
+    view.overlay = overlay
+    view.setNeedsLayout()
+  }
 }

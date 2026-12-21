@@ -3,7 +3,7 @@ import {String, Array, Function, Option, Predicate} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {ticksOf} from '@deslop/components/board'
-import {compactCountFormat, countPart, shortHash} from '@deslop/components/format'
+import {compactCountFormat, countPart, shortHash, noneWithin} from '@deslop/components/format'
 import {sectionOf} from '@deslop/components/sections'
 import {colors} from '@deslop/components/tokens'
 import {ChartBlock} from '@deslop/components/web/chart'
@@ -16,7 +16,7 @@ import type {ColumnOptions} from '@deslop/components/web/table'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {MetricDetail} from './contract.ts'
-import {chartBars, figureText, metricFigures, metricLine, noSamples, failingName} from './screen.ts'
+import {chartBars, figureText, metricFigures, metricLine, failingName} from './screen.ts'
 import type {ScopeMetric} from './screen.ts'
 
 import {SECTIONS, appTitle} from '#activity/shared.ts'
@@ -31,7 +31,7 @@ const LABEL = {
 export function metricBlocks(h: WebHost, detail: MetricDetail, range: TimeFrame) {
 	return [
 		detail.count === 0
-			? Empty(h, {symbol: sectionOf(SECTIONS, 'metrics').symbol, title: noSamples(range)}).key('none')
+			? Empty(h, {symbol: sectionOf(SECTIONS, 'metrics').symbol, title: noneWithin('samples', range)}).key('none')
 			: Block(h, {key: 'chart'}).children(
 					Readouts(
 						h,

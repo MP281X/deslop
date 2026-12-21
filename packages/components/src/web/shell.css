@@ -1,5 +1,6 @@
 /* The shell: one full-bleed surface split by hairlines into sidebar · list · detail. Every column's header is one 48 px bar on one line. Folded, one column shows at a time and the detail is pushed over the list; the list and the detail stay mounted so a fold keeps their scroll, focus and pending work. */
 .ui-shell {
+	position: relative;
 	display: grid;
 	grid-template-rows: var(--bar) minmax(0, 1fr);
 	grid-template-columns: minmax(0, 1fr);
@@ -62,9 +63,11 @@
 	outline-offset: 2px;
 }
 
-/* The open item's mark keeps its size beside a long title. */
+/* The open item's mark keeps its size beside a long title and centres on the title's line: a box of its own, so the picture never sits on the text's baseline above its descender. */
 .ui-head > .ui-lead {
+	display: flex;
 	flex: none;
+	align-items: center;
 }
 
 /* Its weight is large enough that the title's share of the overflow rounds to nothing, so a title that fits is never cut by a fraction of a pixel. */
@@ -233,6 +236,9 @@
 	.ui-shell .ui-back {
 		display: none;
 	}
+	.ui-shell[data-single]:is([data-open], [data-beside]) > [data-pane='list'] > .ui-head {
+		padding-inline-end: 8px;
+	}
 }
 
 /* The sidebar takes its own column once the list and the detail both fit beside it. */
@@ -258,6 +264,39 @@
 		inset: auto;
 		overflow-y: auto;
 	}
+}
+
+/* One section needs no bar of its own: the column's header is the page's one bar, the account at the window's top-trailing corner over the header's end, so the page keeps its whole height at every width and nothing stands at its foot. Search still opens from ⌘K, in place. */
+.ui-shell[data-single] {
+	--bar-end: calc(var(--control) + 16px);
+
+	grid-template-rows: minmax(0, 1fr);
+}
+
+.ui-shell[data-single] > .ui-bar {
+	position: absolute;
+	inset: 0 0 auto auto;
+	z-index: 1;
+	display: flex;
+	grid-row: 1;
+	grid-column: 1 / -1;
+	height: var(--bar);
+	padding: 0 8px 0 0;
+	border: 0;
+	background: none;
+}
+
+.ui-shell[data-single] > .ui-bar > :is(.ui-bar-start, .ui-tabs) {
+	display: none;
+}
+
+.ui-shell[data-single] > .ui-pane {
+	grid-row: 1;
+}
+
+/* The header under the account keeps its end clear of it: the list's, or the detail's once it stands at the window's edge. */
+.ui-shell[data-single] > .ui-pane > .ui-head {
+	padding-inline-end: var(--bar-end);
 }
 
 /* A list alone on a very wide screen keeps to a readable width, so a row's answer, such as Approve, never sits a screen away from its name; past its hairline the surface stays bare. */
@@ -670,17 +709,30 @@
 	.ui-tabs:has(> .ui-nav:nth-child(4)) > .ui-nav > .ui-count {
 		display: none;
 	}
-	.ui-bar .ui-icon-button,
 	.ui-bar .ui-command > .ui-search {
-		min-width: 44px;
-		height: 44px;
+		min-width: var(--touch);
+		height: var(--touch);
 	}
 	.ui-command > .ui-search > .ui-kbd {
 		display: none;
 	}
 	/* What the bar opens rises from it. */
-	.ui-account > .ui-menu {
+	.ui-shell:not([data-single]) .ui-account > .ui-menu {
 		inset: auto 8px calc(env(safe-area-inset-bottom) + var(--thumb-bar) + 4px) auto;
+	}
+	/* With no bar at the foot, the page runs to the screen's edge: its last rows scroll clear of the home indicator. */
+	.ui-shell[data-single] {
+		grid-template-rows: minmax(0, 1fr);
+		padding-bottom: 0;
+	}
+	.ui-shell[data-single] > .ui-pane > .ui-pane-body {
+		padding-bottom: env(safe-area-inset-bottom);
+	}
+	.ui-shell[data-single] > .ui-bar {
+		grid-row: 1;
+		height: var(--bar);
+		padding: 0 8px 0 0;
+		border: 0;
 	}
 	.ui-sidebar:popover-open {
 		inset: env(safe-area-inset-top) auto calc(env(safe-area-inset-bottom) + var(--thumb-bar)) 0;

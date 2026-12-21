@@ -9,7 +9,7 @@ import {isTestFile} from '#lib/test-api.ts'
 // The spans of the shared range menu.
 const SPANS = ['10m', '1h', '24h', '7d', '30d']
 
-// Every page with history offers the same range menu, `10 min · 1 h · 24 h · 7 d · 30 d`, from the shared `Range`: an app's own list of spans drifts from the others.
+// Every page with history offers the same range menu, `10m · 1h · 24h · 7d · 30d`, from the shared `Range`: an app's own list of spans drifts from the others.
 export const oneRange = defineRule({
 	create: context => {
 		if (Predicate.isUndefined(appSource(context.filename)) || isTestFile(context)) return {}

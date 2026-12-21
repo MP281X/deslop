@@ -22,8 +22,21 @@ html[data-design='house'] {
 	-webkit-font-smoothing: antialiased;
 }
 
+/* The page itself never scrolls or bounces: each column scrolls inside the shell. Without this, Safari's rubber band pulls a void of the page's colour out from under the bar at the foot. */
+html[data-design='house'],
+html[data-design='house'] body {
+	overscroll-behavior: none;
+}
+
 html[data-design='house'] body {
 	margin: 0;
+}
+
+/* Folded, the bar at the foot runs to the screen's edge in its own colour: whatever Safari shows under its floating toolbar, or below the page as its toolbar slides away, is the bar's surface, never a band of the column's. */
+@media (width < 640px) {
+	html[data-design='house']:has(.ui-shell:not([data-single], [hidden])) {
+		background: var(--canvas);
+	}
 }
 
 html[data-design='house'] #root {

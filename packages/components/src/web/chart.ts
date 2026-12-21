@@ -459,7 +459,7 @@ export function Spark<M>(h: Html.H<M>, options: SparkOptions) {
 		)
 }
 
-// A time axis under or over the sparks it labels, such as −1 h … now.
+// A time axis under or over the sparks it labels, such as −1h … now.
 export function Axis<M>(h: Html.H<M>, ticks: readonly string[]) {
 	return h.span
 		.class('ui-axis')

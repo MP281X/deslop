@@ -17,7 +17,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import {SLOTS, momentOf} from '@deslop/components/board'
-import {inZone, noneWithin, rangeLabel, couldNotLoad} from '@deslop/components/format'
+import {inZone, couldNotLoad} from '@deslop/components/format'
 import {Range} from '@deslop/components/range'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
@@ -272,8 +272,3 @@ export function linePoints(board: Board, id: Option.Option<AppId>, read: typeof 
 
 // What the machine's bands say when their history cannot be read, on the web and the iPhone.
 export const HISTORY_UNAVAILABLE = 'History unavailable'
-
-// What the machine's bands say over a range with no readings, on the web and the iPhone.
-export function noReadings(range: Span) {
-	return noneWithin('readings', rangeLabel(range))
-}

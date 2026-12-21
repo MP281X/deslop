@@ -107,7 +107,7 @@ export type SegmentOptions = {
 	readonly count?: number | undefined
 	readonly current: boolean
 	readonly label: string
-	// Only where the pane is wide, such as a range's 30 d beside its shorter spans; a narrow pane keeps the rest on one line.
+	// Only where the pane is wide, such as a range's 30d beside its shorter spans; a narrow pane keeps the rest on one line.
 	readonly wide?: boolean | undefined
 }
 

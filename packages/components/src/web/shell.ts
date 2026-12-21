@@ -248,7 +248,7 @@ function accountMenu<M>(h: Html.H<M>, account: AccountOptions) {
 		)
 }
 
-// The app's one bar, the same on every page of every app: on top where the window is open, at the thumb's foot where it is folded. The app's mark and name lead home, its sections stand as tabs, and at its end search waits behind one button, ⌘K on a keyboard, growing into the command bar in place, then the account's picture. A sidebar's toggle leads only where the app has pages beyond its sections. Nothing page-specific stands in it, so nothing in it moves between pages.
+// The app's one bar, the same on every page of every app: on top where the window is open, at the thumb's foot where it is folded. The app's mark and name lead home, its sections stand as tabs, and at its end search waits behind one button, ⌘K on a keyboard, growing into the command bar in place, then the account's picture. A sidebar's toggle leads only where the app has pages beyond its sections. An app of one section keeps only its end, the account over its column's header, and no bar of its own. Nothing page-specific stands in it, so nothing in it moves between pages.
 function appBar<M>(
 	h: Html.H<M>,
 	options: {
@@ -475,6 +475,8 @@ export function Shell<M>(
 	}
 ) {
 	const detailKey = options.detailKey ?? Option.none()
+	// One section and no other pages: the column's header is the one bar, with no bar of the app's own.
+	const single = options.sections.length <= 1 && Predicate.isUndefined(options.extra)
 	// Beside a list still waiting for its first answer, the detail waits with it, in bones at its own width.
 	const detailPane = Option.map(Option.fromUndefinedOr(options.detail), detail =>
 		options.beside === true && PaneRead.is('Loading')(options.list.read) && Option.isNone(options.back)
@@ -489,6 +491,7 @@ export function Shell<M>(
 			'data-beside': options.beside === true ? '' : undefined,
 			'data-monochrome-marks': options.monochromeMarks === true ? '' : undefined,
 			'data-open': Option.isSome(options.back) ? Option.getOrElse(detailKey, Function.constant('')) : undefined,
+			'data-single': single ? '' : undefined,
 			hidden: options.hidden === true ? '' : undefined
 		})
 		.children(

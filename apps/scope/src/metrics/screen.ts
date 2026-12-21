@@ -9,8 +9,6 @@ import {
 	countPart,
 	durationFigure,
 	figureText as textOf,
-	noneWithin,
-	rangeLabel,
 	STATUS
 } from '@deslop/components/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -125,11 +123,6 @@ export function chosenMetric(id: string, metrics: Option.Option<MetricList>) {
 		Option.flatMap(current => Array.findFirst(current.metrics, metric => metricRowId(metric) === id)),
 		Option.map(metric => Message.Metric({app: metric.app, name: metric.name}))
 	)
-}
-
-// What a metric's pane says in place of its chart, the same on the web and the iPhone.
-export function noSamples(range: string) {
-	return noneWithin('samples', rangeLabel(range))
 }
 
 // One figure over a metric's chart: its name, the number large and its unit beside it.

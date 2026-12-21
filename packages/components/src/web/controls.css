@@ -46,6 +46,18 @@
 	color: var(--muted);
 }
 
+/* On touch, an icon button keeps its compact 32 px look and takes a 44 px tap: an invisible margin around it, so a row of them never grows to fit a thumb. */
+@media (pointer: coarse) {
+	.ui-icon-button {
+		position: relative;
+	}
+	.ui-icon-button::after {
+		position: absolute;
+		inset: calc((var(--control) - var(--touch)) / 2);
+		content: '';
+	}
+}
+
 .ui-icon-button[data-danger] {
 	color: var(--error);
 }

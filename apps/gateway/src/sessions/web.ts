@@ -1,7 +1,7 @@
 import {Array, Number, Option, Predicate, Struct} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
-import {countFormat, countOf, inZone, rangeLabel} from '@deslop/components/format'
+import {countFormat, countOf, inZone} from '@deslop/components/format'
 import {browserMark} from '@deslop/components/marks'
 import type {Press} from '@deslop/components/model'
 import {colors} from '@deslop/components/tokens'
@@ -32,7 +32,7 @@ function activity(h: WebHost, screen: ListedScreen, session: BoardRow) {
 	if (Predicate.isUndefined(history) || Predicate.isUndefined(board)) return undefined
 	const bars = sessionBars(session, colors.muted, colors.error)
 	return Block(h, {key: 'activity', label: 'Activity'}).children(
-		BlockLabel(h, {label: `Activity · ${rangeLabel('24h')}`}),
+		BlockLabel(h, {label: 'Activity · 24h'}),
 		history.chart
 			? [
 					Key(h, [

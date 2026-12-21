@@ -1,7 +1,7 @@
 import {Array, Function, Number, Option, pipe} from 'effect'
 
 import {HEADROOM, bars} from '@deslop/components/board'
-import {figureText, rangeLabel} from '@deslop/components/format'
+import {figureText} from '@deslop/components/format'
 import {text} from '@deslop/components/native/grouped'
 import {MirrorChart, historyTicks} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
@@ -20,7 +20,7 @@ const SPEND_HEIGHT = 64
 // The span's spend as one figure and its bars, slot by slot; until the span is read the same rows stand redacted.
 export function spendSection(theme: Theme, usage: Option.Option<Usage>, range: Range) {
 	const palette = iphonePalettes[theme.scheme]
-	const label = `${USAGE_WORDS.spend} · ${rangeLabel(range)}`
+	const label = `${USAGE_WORDS.spend} · ${range}`
 	const points = Option.match(usage, {onNone: Array.empty<number>, onSome: found => found.points})
 	const flat = Option.exists(usage, found => !found.empty && Option.isNone(found.peak))
 	const top = pipe(points, Array.reduce(0, Number.max), Number.max(1e-9)) * HEADROOM
@@ -57,7 +57,7 @@ export function spendSection(theme: Theme, usage: Option.Option<Usage>, range: R
 					Modifier.cases.frame.make({height: Option.some(SPEND_HEIGHT)}),
 					Modifier.cases.frame.make({maxWidth: Option.some(Infinity)})
 				]),
-				historyTicks([`−${rangeLabel(range)}`, 'Now']),
+				historyTicks([`−${range}`, 'Now']),
 				text(Option.match(usage, {onNone: Function.constant('—'), onSome: found => spendContext(found, range)}), [
 					Modifier.cases.font.make({textStyle: Option.some('footnote')}),
 					SECONDARY

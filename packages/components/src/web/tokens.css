@@ -35,8 +35,9 @@
 	--font: 'Geist Variable', system-ui, sans-serif;
 	--mono: 'Geist Mono Variable', ui-monospace, monospace;
 
-	/* One 4 px grid: 32 px controls, 48 px column bars, 40 px rows, a 16 px gutter, a 240 px sidebar and a 420 px list beside an open item, whose detail takes the rest. */
+	/* One 4 px grid: 32 px controls, each taking a 44 px touch, 48 px column bars, 40 px rows, a 16 px gutter, a 240 px sidebar and a 420 px list beside an open item, whose detail takes the rest. */
 	--control: 32px;
+	--touch: 44px;
 	--bar: 48px;
 	--thumb-bar: 56px;
 	--row: 40px;
