@@ -25,7 +25,16 @@ import {
 import {History} from '#activity/contract.ts'
 import {Section} from '#activity/shared.ts'
 import {MetricDetail, MetricList} from '#metrics/contract.ts'
-import {AppName, OperationKey, SpanId, SpanLocator, TimelineQuery, TraceId, TraceRead} from '#telemetry/contract.ts'
+import {
+	AppName,
+	LogId,
+	OperationKey,
+	SpanId,
+	SpanLocator,
+	TimelineQuery,
+	TraceId,
+	TraceRead
+} from '#telemetry/contract.ts'
 import type {Runtime} from '#telemetry/contract.ts'
 import {DiagnosticStates, DiagnosticUpdate, LogScope, diagnosticReads} from '#telemetry/screen.ts'
 
@@ -162,6 +171,8 @@ export const Model = Schema.Struct({
 	diagnostics: DiagnosticStates,
 	// Every app over the range chosen, in 60 slots.
 	history: HistoryRead,
+	// Several log entries can lead to the same trace and span. Keep the line the reader actually chose.
+	log: Schema.OptionFromOptionalKey(LogId),
 	// The metric the URL names, with the range it was read for.
 	metric: Schema.OptionFromOptionalKey(
 		Schema.Struct({app: AppName, name: Schema.String, range: TimeFrame, result: MetricDetailRead})
@@ -183,7 +194,7 @@ export const Message = UiSchema.TaggedEnum({
 	Diagnostic: DiagnosticUpdate.fields,
 	History: {range: TimeFrame, result: HistoryRead},
 	LogPage: {scope: LogScope},
-	LogTarget: {span: Schema.Option(SpanId), trace: TraceId},
+	LogTarget: {log: LogId, span: Schema.Option(SpanId), trace: TraceId},
 	Metric: {app: AppName, name: Schema.String},
 	MetricRead: {app: AppName, name: Schema.String, range: TimeFrame, result: MetricDetailRead},
 	Metrics: {range: TimeFrame, result: MetricListRead},

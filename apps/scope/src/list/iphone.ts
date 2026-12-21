@@ -278,9 +278,14 @@ function logRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 							system
 								.Button<never>()
 								.key(`log:${log.id}`)
-								.prop('modifiers', [Modifier.cases.buttonStyle.make({style: 'plain'})])
+								.prop('modifiers', [
+									Modifier.cases.buttonStyle.make({style: 'plain'}),
+									Modifier.cases.tag.make({tag: `log:${log.id}`}),
+									Modifier.cases.rowAnchor.make({key: `log:${log.id}`, selects: Option.some(`log:${log.id}`)})
+								])
 								.children(line),
 							'buttonPress',
+							log.id,
 							trace,
 							log.span
 						)
@@ -355,6 +360,9 @@ export function sectionList(
 			),
 			...rows
 		],
-		selection: {id: selected, select: screen.chosen}
+		selection: {
+			id: screen.section === 'logs' ? Option.map(screen.log, id => `log:${id}`) : selected,
+			select: screen.chosen
+		}
 	})
 }

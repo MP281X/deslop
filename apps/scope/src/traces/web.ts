@@ -56,7 +56,7 @@ export function levelMark(h: WebHost, level: LogLevel) {
 	})
 }
 
-export type LogTarget = {readonly href: string; readonly open: Press}
+export type LogTarget = {readonly current: boolean; readonly href: string; readonly open: Press}
 
 // The text owns its native scroll and selection. Forward a click to the real link only when it didn't finish a selection.
 const OpenLog = Mount.make('Scope/OpenLog', {}, (message: HTMLElement) =>
@@ -113,6 +113,7 @@ export function logTable(
 							target
 								.open(
 									RowLink(h, Option.some(target.href)).attrs({
+										'aria-current': target.current ? 'true' : undefined,
 										'aria-label': `${log.level}, ${log.text}, ${log.time}`,
 										'data-row-link': ''
 									}),

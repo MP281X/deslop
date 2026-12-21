@@ -53,7 +53,7 @@ import {
 	traceSearch,
 	type scopeNavigation
 } from '#operations/screen.ts'
-import {AppName, OperationKey, TraceRead, type SpanId, type TraceId} from '#telemetry/contract.ts'
+import {AppName, OperationKey, TraceRead, type LogId, type SpanId, type TraceId} from '#telemetry/contract.ts'
 import type {LogScope} from '#telemetry/screen.ts'
 import {changePage, recordDiagnostic, traceReadState} from '#telemetry/screen.ts'
 import {detailOf, detailReadOf, runsOf} from '#traces/screen.ts'
@@ -95,6 +95,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			besideShown: false,
 			diagnostics: {span: Option.none(), trace: Option.none()},
 			history: AsyncResult.initial(),
+			log: Option.none(),
 			metric: Option.none(),
 			metrics: AsyncResult.initial(),
 			overview: AsyncResult.initial(),
@@ -172,10 +173,11 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				heat: Option.map(AsyncResult.value(model.history), heatOf),
 				historyRead: paneRead(model.history, 'runs'),
 				links: linksOf(model.route.search),
+				log: model.log,
 				// The next page of a scope's entries: the web's last line coming into view, the iPhone's last row coming on screen.
 				logPage: p.part((el, event: string, scope: LogScope) => el.on(event, Message.LogPage({scope}))),
-				logTarget: p.part((el, event: string, id: TraceId, span: Option.Option<SpanId>) =>
-					el.on(event, Message.LogTarget({span, trace: id}))
+				logTarget: p.part((el, event: string, log: LogId, id: TraceId, span: Option.Option<SpanId>) =>
+					el.on(event, Message.LogTarget({log, span, trace: id}))
 				),
 				look,
 				notice:
@@ -286,7 +288,8 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					changePage($.model.diagnostics, traceReadsOf($.model, shownSearch($.model)).diagnostics, message),
 					{onNone: () => $.model, onSome: diagnostics => $.evolve({diagnostics})}
 				),
-			LogTarget: ($, message) => navigate($, logSearch($.model.route.search, message), 'select'),
+			LogTarget: ($, message) =>
+				navigate($.evolve({log: Option.some(message.log)}), logSearch($.model.route.search, message), 'select'),
 			Metric: ($, message) => navigate($, metricSearch($.model.route.search, message), 'select'),
 			MetricRead: ($, message) => {
 				const next = metricReadOf($.model, message)
@@ -317,6 +320,10 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 							metrics: AsyncResult.initial(),
 							overview: AsyncResult.initial()
 						}),
+						log: Option.filter(
+							$.model.log,
+							() => sectionOf(message.route.search) === 'logs' && Option.isSome(message.route.search.trace)
+						),
 						route: message.route,
 						trace: Option.filter($.model.trace, trace => Option.contains(shown, trace.id)),
 						tracePageIndex: Equal.equals(shownSearch($.model).trace, shown) ? $.model.tracePageIndex : 0

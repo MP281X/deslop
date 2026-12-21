@@ -257,8 +257,9 @@ export function logRows(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 				log.trace,
 				trace =>
 					({
+						current: Option.contains(screen.log, log.id),
 						href: screen.links.log(trace, log.span),
-						open: (link, event) => screen.logTarget(link, event, trace, log.span)
+						open: (link, event) => screen.logTarget(link, event, log.id, trace, log.span)
 					}) satisfies LogTarget
 			),
 			text: `${filter.prefix(log)}${log.message}`,
