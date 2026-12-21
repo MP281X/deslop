@@ -9,7 +9,9 @@ import {listMessage, loadingSection} from '@deslop/components/native/states'
 import {system, packageView} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
+import {toolbarControl} from '@deslop/components/native/toolbar-control'
 import {PaneRead, shownItem} from '@deslop/components/panes'
+import {pickMenu} from '@deslop/components/range'
 import {sectionOf} from '@deslop/components/sections'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme, Tone} from '@deslop/components/tokens'
@@ -292,7 +294,7 @@ function metricList(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 	]
 }
 
-// The section shown, in one list across reads so the bar's search keeps the keyboard while rows land. Beside an Overview with something to look at, its first route stands chosen.
+// Keep the app filter with its rows, including in an empty range. The time switch stays above the list.
 export function sectionList(
 	screen: ScopeScreen,
 	theme: Theme,
@@ -312,7 +314,14 @@ export function sectionList(
 	return list<never>(system, {
 		grouped: true,
 		key: screen.section,
-		rows,
+		rows: [
+			...Option.toArray(
+				Option.map(Option.fromUndefinedOr(screen.pick), pick =>
+					toolbarControl<never>(system, pickMenu(pick), pick.choose, {neutral: true})
+				)
+			),
+			...rows
+		],
 		selection: {id: selected, select: screen.chosen}
 	})
 }

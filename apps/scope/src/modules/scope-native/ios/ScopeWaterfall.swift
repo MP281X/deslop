@@ -28,11 +28,18 @@ struct LogLineView: ExpoSwiftUI.View {
     HStack(spacing: 8) {
       Text(verbatim: props.time).font(.caption).monospacedDigit().foregroundStyle(.secondary)
         .fixedSize()
-      ScrollView(.horizontal) {
-        Text(verbatim: props.message).font(.footnote).lineLimit(1)
-          .foregroundStyle(props.color ?? .primary)
+      let line = Text(verbatim: props.message).font(.footnote).lineLimit(1)
+        .foregroundStyle(props.color ?? .primary)
+      ViewThatFits(in: .horizontal) {
+        line.fixedSize()
+        HStack(spacing: 4) {
+          ScrollView(.horizontal) { line }
+            .scrollBounceBehavior(.basedOnSize)
+          Image(systemName: "arrow.left.and.right")
+            .font(.caption2).foregroundStyle(.secondary)
+        }
       }
-      .scrollBounceBehavior(.basedOnSize)
+      .frame(maxWidth: .infinity, alignment: .leading)
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text(verbatim: "\(props.time), \(props.level), \(props.message)"))

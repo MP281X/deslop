@@ -40,11 +40,9 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 									accent: APP_TINTS.scope[theme.scheme],
 									account: screen.accountSignOut,
 									detail: detail(screen, theme),
-
 									list: {
 										content: layout => sectionList(screen, theme, filter, layout),
 										notice: screen.notice ?? screen.disclosures.notice ?? filter.notice,
-										pick: screen.pick,
 										place: screen.section,
 										read: screen.section === 'overview' ? screen.overviewRead : screen.historyRead,
 										title: screen.title,
