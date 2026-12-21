@@ -433,24 +433,48 @@ body,
 .portfolio-stage {
 	display: none;
 }
-/* The apps' newest commits, still on the grid beside the column. They need room for a trail and its label, so a page without gutters draws none. */
+/* The apps' newest commits, still on the grid. */
 .portfolio-commits {
-	display: none;
+	display: contents;
 }
-@media screen and (width >= 78rem) {
-	.portfolio-commits {
-		--gutter: calc((100vw - 48rem) / 2);
-		/* Past a 1512px window's gutters, spread the trails into the wider ones. */
-		--spread: max(0px, var(--gutter) - 372px);
-		display: contents;
+.portfolio-commit {
+	--cursor-color: var(--accent);
+	/* Without gutters only the newest shows, in the gap above the first card, and scrolls away with it. */
+	position: absolute;
+	top: 0;
+	left: round(up, max(12px, 50vw - 24rem), 26px);
+	display: flex;
+	align-items: center;
+	pointer-events: none;
+	&:not(:first-child) {
+		display: none;
 	}
-	.portfolio-commit {
-		--cursor-color: var(--accent);
+	& i {
+		width: 25px;
+		height: 24px;
+		margin-right: 1px;
+		background: var(--accent);
+		opacity: calc(var(--strength) * (0.12 + 0.88 * var(--step)));
+	}
+	& .portfolio-name {
+		margin-left: 8px;
+		opacity: calc(0.55 + 0.45 * var(--strength));
+	}
+	/* Short of a wide gutter, a trail keeps its head and its label. */
+	@media (width < 87rem) {
+		& i:not(:nth-last-child(-n + 4)) {
+			display: none;
+		}
+	}
+	/* Gutters wide enough for a trail and its label hold every app's, each in its own place beside the column. */
+	@media (width >= 78rem) {
+		/* Past a 1512px window's gutters, spread the trails into the wider ones. */
+		--spread: max(0px, (100vw - 48rem) / 2 - 372px);
 		position: fixed;
 		top: round(down, var(--top) * 100dvh, 26px);
-		display: flex;
-		align-items: center;
-		pointer-events: none;
+		&:not(:first-child) {
+			display: flex;
+		}
 		&.start {
 			left: round(down, 26px + var(--from) * 26px + var(--spread) * 0.4, 26px);
 		}
@@ -458,21 +482,7 @@ body,
 			left: round(up, 50vw + 24rem + 8px + var(--from) * 26px + var(--spread) * 0.3, 26px);
 		}
 		& i {
-			width: 25px;
 			height: 25px;
-			margin-right: 1px;
-			background: var(--accent);
-			opacity: calc(var(--strength) * (0.12 + 0.88 * var(--step)));
-		}
-		& .portfolio-name {
-			margin-left: 8px;
-			opacity: calc(0.55 + 0.45 * var(--strength));
-		}
-		/* A narrower gutter keeps the head and its label. */
-		@media (width < 87rem) {
-			& i:not(:nth-last-child(-n + 4)) {
-				display: none;
-			}
 		}
 	}
 }
