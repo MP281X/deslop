@@ -188,9 +188,10 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					(SELECT json_object('name', own.name, 'durationMs', own.ms) FROM (
 						SELECT span.name, max(0, coalesce(span.duration, 0) - coalesce((
 							SELECT sum(coalesce(child.duration, 0)) FROM spans AS child
-							WHERE child.trace = span.trace AND child.parent = span.span
+							WHERE child.trace = span.trace AND child.parent = span.span AND abs(child.duration) < 9e999
 						), 0)) AS ms
 						FROM spans AS span WHERE span.trace = traces.id AND span.span IS NOT traces.root
+						AND abs(coalesce(span.duration, 0)) < 9e999
 						ORDER BY ms DESC LIMIT 1
 					) AS own) AS slowest
 				FROM json_each(${arrivals}) AS picked CROSS JOIN traces ON traces.id = picked.value

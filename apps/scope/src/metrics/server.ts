@@ -6,6 +6,7 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Function,
 	Layer,
 	Number,
 	Option,
@@ -33,7 +34,7 @@ import {AppName, ServiceName, StoredResource, TelemetryError, ourService} from '
 import type {ReadFailure} from '#telemetry/diagnostics.ts'
 import {paceOf, sharedTail, slotWake} from '#telemetry/live.ts'
 import {asTelemetryError} from '#telemetry/server.ts'
-import {slotJournal} from '#telemetry/slots.ts'
+import {readablePoint, slotJournal, type SlotBounds} from '#telemetry/slots.ts'
 
 function columnOf<S extends Schema.Constraint>(item: S) {
 	return Schema.fromJsonString(Schema.Array(item))
@@ -81,7 +82,7 @@ const openSeries = Effect.fnUntraced(function* (
 	// Most intervals report that nothing happened and add nothing: SQL counts them and hands over the others.
 	const adds = sql`FILTER (WHERE metrics.kind = 1 OR metrics.temporality != 1 OR coalesce(point.value, point.count, 1) != 0)`
 	// A point nothing can read is left out, not the whole slot with it, and nothing counts from it.
-	const readable = sql`json_valid(point.bounds) AND json_valid(point.buckets)`
+	const readable = readablePoint(sql)
 	const seriesIn = SqlSchema.findAll({
 		Request: Schema.Struct({from: DateTimeUtcFromFiniteMillis, until: DateTimeUtcFromFiniteMillis}),
 		Result: ReadableRow,
@@ -107,19 +108,30 @@ const openSeries = Effect.fnUntraced(function* (
 			GROUP BY metrics.id HAVING max(point.time) >= ${query.from}
 		`
 	})
-	const readSlot = Effect.fnUntraced(function* (at: number, from: DateTime.Utc) {
+	const readSlot = Effect.fnUntraced(function* (bounds: SlotBounds) {
 		return pipe(
-			yield* seriesIn({from, until: DateTime.makeUnsafe((Number.increment(at) * length) / SLOTS)}),
+			yield* seriesIn({
+				from: bounds.from,
+				// A fast clock's point counts once its time has come.
+				until: Option.getOrElse(
+					bounds.until,
+					Function.constant(DateTime.addDuration(yield* DateTime.now, Duration.millis(1)))
+				)
+			}),
 			Array.getSomes,
 			Array.filter(row => ourService(row.service)),
-			Array.map(row => slotOf(row, at, DateTime.toEpochMillis(from)))
+			Array.map(row => slotOf(row, bounds.at, DateTime.toEpochMillis(bounds.from)))
 		)
 	})
-	const readSlots = yield* openSlots(length / SLOTS, bounds => readSlot(bounds.at, bounds.from))
+	const readSlots = yield* openSlots(length / SLOTS, readSlot)
 	return {
 		read: Effect.gen(function* () {
 			const window = windowOf(yield* Clock.currentTimeMillis, length)
-			const starting = yield* readSlot(window.first, DateTime.makeUnsafe(window.cutoff))
+			const starting = yield* readSlot({
+				at: window.first,
+				from: DateTime.makeUnsafe(window.cutoff),
+				until: Option.some(DateTime.makeUnsafe(Number.increment(window.first) * window.slot))
+			})
 			const kept = yield* readSlots(Number.increment(window.first), window.first + Number.decrement(window.slots))
 			return {series: seriesOf([...starting, ...Array.flatten(kept)]), window}
 		})

@@ -41,23 +41,21 @@ it.layer(layer)(test =>
 				]
 			)
 			MutableList.clear(reads)
-			assert.deepStrictEqual(yield* readsOf(1, 3), [])
+			// The newest slot is read each time: it is still being written to.
+			assert.deepStrictEqual(yield* readsOf(1, 3), [3])
 			yield* sql`INSERT INTO traces (id, start) VALUES (1, ${2 * MINUTE + 500})`
-			assert.deepStrictEqual(yield* readsOf(1, 3), [2])
+			assert.deepStrictEqual(yield* readsOf(1, 3), [2, 3])
 			// A root that arrives later can move its trace: both slots are read again.
 			yield* sql`UPDATE traces SET start = ${MINUTE + 500} WHERE id = 1`
-			assert.deepStrictEqual(yield* readsOf(1, 3), [1, 2])
+			assert.deepStrictEqual(yield* readsOf(1, 3), [1, 2, 3])
 			const undone = yield* Effect.flip(
 				sql.withTransaction(Effect.andThen(sql`DELETE FROM traces`, Effect.fail('undone' as const)))
 			)
 			assert.strictEqual(undone, 'undone')
-			assert.deepStrictEqual(yield* readsOf(1, 3), [])
-			// What a fast clock dates past the newest slot is held in it.
-			yield* sql`INSERT INTO traces (id, start) VALUES (2, ${5 * MINUTE})`
 			assert.deepStrictEqual(yield* readsOf(1, 3), [3])
 			// The slot that was newest ends once the range moves on, and the one left behind is forgotten.
 			assert.deepStrictEqual(yield* readsOf(2, 4), [3, 4])
-			assert.deepStrictEqual(yield* readsOf(1, 4), [1])
+			assert.deepStrictEqual(yield* readsOf(1, 4), [1, 4])
 		})
 	)
 )
@@ -68,7 +66,7 @@ it.layer(layer)(test =>
 		Effect.fnUntraced(function* () {
 			const sql = yield* SqlClient.SqlClient
 			yield* sql`CREATE TABLE metrics (id INTEGER PRIMARY KEY, unit TEXT)`
-			yield* sql`CREATE TABLE metric_points (id INTEGER PRIMARY KEY, metric INTEGER, time REAL, value REAL)`
+			yield* sql`CREATE TABLE metric_points (id INTEGER PRIMARY KEY, metric INTEGER, time REAL, value REAL, bounds TEXT DEFAULT '[]', buckets TEXT DEFAULT '[]')`
 			const reads = MutableList.make<number>()
 			const readsNow = pipe(
 				yield* (yield* slotJournal(sql, 'metrics'))(MINUTE, bounds => {
@@ -82,13 +80,19 @@ it.layer(layer)(test =>
 			yield* sql`INSERT INTO metric_points (metric, time) VALUES (1, ${MINUTE}), (1, ${5 * MINUTE}), (2, ${4 * MINUTE})`
 			assert.lengthOf(yield* readsNow, 9)
 			yield* sql`INSERT INTO metric_points (metric, time) VALUES (1, ${3 * MINUTE})`
-			assert.deepStrictEqual(yield* readsNow, [3, 5])
+			assert.deepStrictEqual(yield* readsNow, [3, 5, 9])
 			// A corrected definition reaches every slot of its series, and no other's.
 			yield* sql`UPDATE metrics SET unit = 's' WHERE id = 1`
-			assert.deepStrictEqual(yield* readsNow, [1, 3, 5])
+			assert.deepStrictEqual(yield* readsNow, [1, 3, 5, 9])
 			// So does a point let go to the one after it.
 			yield* sql`DELETE FROM metric_points WHERE metric = 1 AND time = ${3 * MINUTE}`
-			assert.deepStrictEqual(yield* readsNow, [3, 5])
+			assert.deepStrictEqual(yield* readsNow, [3, 5, 9])
+			// A point nothing can read is no point to count from: the one after it changes.
+			yield* sql`UPDATE metric_points SET buckets = '["bad"]' WHERE metric = 1 AND time = ${5 * MINUTE}`
+			yield* sql`INSERT INTO metric_points (metric, time) VALUES (1, ${8 * MINUTE})`
+			assert.deepStrictEqual(yield* readsNow, [5, 8, 9])
+			yield* sql`DELETE FROM metric_points WHERE metric = 1 AND time = ${MINUTE}`
+			assert.deepStrictEqual(yield* readsNow, [1, 8, 9])
 			// An identified export replaces a point whose minute is still marked.
 			yield* sql`CREATE UNIQUE INDEX series ON metric_points (metric, time)`
 			yield* Effect.repeat(
@@ -96,7 +100,7 @@ it.layer(layer)(test =>
 					ON CONFLICT (metric, time) DO UPDATE SET value = excluded.value`,
 				{times: 2}
 			)
-			assert.deepStrictEqual(yield* readsNow, [7])
+			assert.deepStrictEqual(yield* readsNow, [7, 8, 9])
 		})
 	)
 )

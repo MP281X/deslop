@@ -81,12 +81,6 @@ function readsOf(model: Model, route: {readonly notFound: boolean}, traceReads: 
 	]
 }
 
-// A run no longer shown lets its log lines go, whatever put another in its place.
-function linesOf(model: Model, next: Model) {
-	if (Equal.equals(shownSearch(model).trace, shownSearch(next).trace)) return {}
-	return {diagnostics: {span: Option.none(), trace: Option.none()}}
-}
-
 // A route's row: its telling run, the route's runs one Back behind it.
 function routeRun(row: {readonly key: OperationKey; readonly run: TraceId}) {
 	return Message.RouteRun({operation: row.key, trace: Option.some(row.run)})
@@ -94,6 +88,11 @@ function routeRun(row: {readonly key: OperationKey; readonly run: TraceId}) {
 
 export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 	type Step = Component.Step<Model, Message, never>
+	// A change that can put another run in the detail: the one no longer shown lets its log lines go.
+	function show($: Step, change: Partial<Model>) {
+		if (Equal.equals(shownSearch($.model).trace, shownSearch({...$.model, ...change}).trace)) return $.evolve(change)
+		return $.evolve({...change, diagnostics: {span: Option.none(), trace: Option.none()}})
+	}
 	function navigate($: Step, search: Search, intent: RouteIntent = 'change') {
 		return $.run(navigation.issue(intent, $.model.route, ScopeRoute.Home({search})))
 	}
@@ -304,8 +303,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			Account: ($, message) => $.evolve({account: message.result, savedSignOut: message.savedSignOut}),
 			Action: $ => back($, {dismissed: true}),
 			Back: $ => back($, {dismissed: false}),
-			BesideShown: ($, message) =>
-				$.evolve({besideShown: message.visible, ...linesOf($.model, {...$.model, besideShown: message.visible})}),
+			BesideShown: ($, message) => show($, {besideShown: message.visible}),
 			ClearFailures: $ => navigate($, {...$.model.route.search, failures: Option.none()}),
 			Diagnostic: ($, message) =>
 				Option.match(
@@ -319,7 +317,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					? $.evolve({errors: message.result})
 					: $.model,
 			History: ($, message) =>
-				message.range === rangeOf($.model.route.search) ? $.evolve({history: message.result}) : $.model,
+				message.range === rangeOf($.model.route.search) ? show($, {history: message.result}) : $.model,
 			LogPage: ($, message) =>
 				Option.match(
 					changePage($.model.diagnostics, traceReadsOf($.model, shownSearch($.model)).diagnostics, message),
@@ -340,7 +338,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			Overview: ($, message) => {
 				// An answer over another span than the one chosen never stands under its name.
 				if (message.range !== rangeOf($.model.route.search)) return $.model
-				return $.evolve({overview: message.result, ...linesOf($.model, {...$.model, overview: message.result})})
+				return show($, {overview: message.result})
 			},
 			PickApp: ($, message) => navigate($, {...canvasSearch($.model.route.search.range), app: message.app}),
 			PickRange: ($, message) =>
@@ -349,7 +347,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				// The run read stays while the detail still shows it, the URL's own or the one beside an Overview with nothing chosen: its read does not start again.
 				const shown = shownSearch({...$.model, route: message.route}).trace
 				return slide(
-					$.evolve({
+					show($, {
 						// Another span reads its figures afresh: the last span's never stand under the new one's name.
 						...(rangeOf($.model.route.search) !== rangeOf(message.route.search) && {
 							errors: AsyncResult.initial(),
@@ -360,7 +358,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 						...(!Equal.equals(appOf($.model.route.search), appOf(message.route.search)) && {
 							errors: AsyncResult.initial()
 						}),
-						...linesOf($.model, {...$.model, route: message.route}),
 						log: Option.filter(
 							$.model.log,
 							() => Option.isSome(message.route.search.trace) && Option.isNone(message.route.search.operation)
