@@ -1,4 +1,4 @@
-import {DateTime, Effect, Stream} from 'effect'
+import {DateTime, Effect, Option, Stream} from 'effect'
 import type {Record} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
@@ -40,7 +40,8 @@ const commitsAtom = Atom.keepAlive(
 export const commitTrailChanges = Stream.unwrap(
 	Effect.map(AtomRegistry.AtomRegistry, registry =>
 		AtomRegistry.toStream(registry, commitsAtom).pipe(
-			Stream.map(read => (AsyncResult.isSuccess(read) ? read.value : [])),
+			// A dropped connection keeps the commits it last read.
+			Stream.map(read => Option.getOrElse(AsyncResult.value(read), () => [])),
 			Stream.zipLatestWith(
 				Stream.mapEffect(Stream.tick('1 minute'), () => DateTime.now),
 				commitTrails

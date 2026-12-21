@@ -105,6 +105,9 @@ const motion = Stream.suspend(() => {
 	)
 })
 
+// Whether this visit printed, noted from the start so a print before the room answers still counts.
+const printed = MutableRef.make(false)
+
 // The visit's own readings, every fifteen seconds and as soon as the page prints: seconds each section of the profile was at least half in view, or the CV shown, while the page showed, whether it printed, and a phone or a computer.
 function visitReports(page: Page) {
 	return Stream.suspend(() => {
@@ -118,7 +121,6 @@ function visitReports(page: Page) {
 			skills: 0
 		} satisfies Record<ReadPart, number>
 		const showing = MutableRef.make(HashSet.fromIterable<ReadPart>(page === 'cv' ? ['cv'] : []))
-		const printed = MutableRef.make(false)
 		const observer = new IntersectionObserver(
 			entries => {
 				for (const entry of entries) {
@@ -244,8 +246,7 @@ const beacon = Stream.unwrap(
 )
 
 // A route's page in `root`: the printable CV, or the public profile.
-function pageIn(root: HTMLElement, route: PortfolioRoute) {
-	const state = MutableRef.getAndSet(served, Option.none())
+function pageIn(root: HTMLElement, route: PortfolioRoute, state: Option.Option<Renderer.State>) {
 	if (PortfolioRoute.isAnyOf(['Cv'])(route)) {
 		return Effect.map(
 			Effect.promise(() => import('#cv/view.ts')),
@@ -272,24 +273,24 @@ function pageIn(root: HTMLElement, route: PortfolioRoute) {
 	)
 }
 
-// Draws the next page out of sight in a root of its own and only then drops the one before, so no blank frame shows between them.
+// Takes over the page the server drew, or draws the next one out of sight in a root of its own and only then drops the one before, so no blank frame shows between them.
 const turnTo = Effect.fnUntraced(function* (shown: Shown, route: PortfolioRoute) {
 	const scope = yield* Scope.make()
-	if (Option.isNone(shown.scope)) {
-		yield* Layer.buildWithScope(yield* pageIn(shown.root, route), scope)
+	const state = MutableRef.getAndSet(served, Option.none())
+	if (Option.isSome(state) || !shown.root.hasChildNodes()) {
+		yield* Layer.buildWithScope(yield* pageIn(shown.root, route, state), scope)
 		return {root: shown.root, scope: Option.some(scope)}
 	}
 	const root = document.createElement('div')
 	root.className = shown.root.className
 	root.style.cssText = 'position:absolute;inset:0;visibility:hidden'
-	// The address already names the next page, so the browser loads it whole if its code cannot be read.
-	const page = yield* Effect.onError(pageIn(root, route), () => Effect.sync(() => location.reload()))
+	const page = yield* pageIn(root, route, state)
 	shown.root.after(root)
 	yield* Layer.buildWithScope(page, scope)
 	shown.root.remove()
 	root.id = shown.root.id
 	root.removeAttribute('style')
-	yield* Scope.close(shown.scope.value, Exit.void)
+	if (Option.isSome(shown.scope)) yield* Scope.close(shown.scope.value, Exit.void)
 	return {root, scope: Option.some(scope)}
 })
 
@@ -299,6 +300,11 @@ Effect.gen(function* () {
 	if (Predicate.isNull(root)) return yield* Effect.die('Portfolio has no mount element')
 
 	yield* Effect.forkScoped(enableOfflineShell(['/', '/cv']))
+	yield* pipe(
+		Stream.fromEventListener(window, 'beforeprint'),
+		Stream.runForEach(() => Effect.sync(() => MutableRef.set(printed, true))),
+		Effect.forkScoped
+	)
 	yield* routes.pipe(
 		Stream.changesWith((one, other) => one._tag === other._tag),
 		Stream.runFoldEffect(Function.constant<Shown>({root, scope: Option.none()}), turnTo)

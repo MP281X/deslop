@@ -158,6 +158,7 @@ export const ProfileScreen = {
 	// The CV as the web's head offers it, after the ways to reach the person; the iPhone prints it from its bar instead.
 	cv: {href: CV_PATH, label: 'CV', symbol: 'doc.text', value: `${PROFILE.portfolio}${CV_PATH}`} satisfies Reach,
 	cvPath: CV_PATH,
+	documentTitle: `${PROFILE.firstName} ${PROFILE.lastName} – ${PROFILE.title}`,
 	education: EDUCATION,
 	experience: JOBS,
 	languageSummary: pipe(

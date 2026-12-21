@@ -54,7 +54,7 @@ export const profilePlugins = [
 					tag: 'link'
 				}))
 			),
-			{children: escaped(`${ProfileScreen.name} – ${ProfileScreen.profile.title}`), injectTo: 'head', tag: 'title'},
+			{children: escaped(ProfileScreen.documentTitle), injectTo: 'head', tag: 'title'},
 			{attrs: {content: ProfileScreen.name, name: 'author'}, injectTo: 'head', tag: 'meta'},
 			{attrs: {content: description, name: 'description'}, injectTo: 'head', tag: 'meta'},
 			{attrs: {content: 'profile', property: 'og:type'}, injectTo: 'head', tag: 'meta'},

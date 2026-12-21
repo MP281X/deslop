@@ -1,7 +1,7 @@
 import {Array, DateTime, Option, Stream, pipe} from 'effect'
 
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
-import {Component, Subscription} from 'effect/ui'
+import {Component, Head, Subscription} from 'effect/ui'
 
 import type {WebHost, WebVocabulary} from '@deslop/components/web/page'
 import {
@@ -53,6 +53,7 @@ function Commits<M>(h: WebHost<M>, commits: PresenceModel['commits']) {
 export function ProfilePage(elements: WebVocabulary, host: PresenceHost) {
 	return pipe(
 		Component.withElements(elements)({message: PresenceMessage, model: PresenceModel, name: 'Portfolio'}).make({
+			head: () => [Head.title(ProfileScreen.documentTitle)],
 			init: initialPresence,
 			subscriptions: () => [
 				...presenceSubscriptions(host),
