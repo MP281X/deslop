@@ -3,6 +3,7 @@ internal import ExpoUI
 import SwiftUI
 
 final class ChapterPagerProps: UIBaseViewProps {
+  @Field var accent = ""
   @Field var keys: [String] = []
   // Each child's slot and the shape of its page, in reading order: a spread's right page, then its left.
   @Field var mounted: [String] = []
@@ -10,12 +11,15 @@ final class ChapterPagerProps: UIBaseViewProps {
   @Field var selection = ""
   @Field var renderer = 0
   @Field var placed = 0
-  // What the bar over the pages says: the chapter, where the reader stands in it, and where Back leads.
+  @Field var page = 0
+  @Field var pageCount = 0
+  // What the transient chrome over the pages says: the chapter, where the reader stands in it, and where Back leads.
   @Field var title = ""
   @Field var line = ""
   @Field var back = ""
   var onSettled = EventDispatcher()
   var onBack = EventDispatcher()
+  var onScrub = EventDispatcher()
 }
 
 private struct Leaf {
@@ -32,22 +36,29 @@ private struct Placement: Equatable {
 struct ChapterPagerView: ExpoSwiftUI.View {
   @ObservedObject var props: ChapterPagerProps
   @State private var position: String?
-  @State private var activation = 0
   @State private var zoom: CGFloat = 1
   @State private var pan: CGSize = .zero
   @GestureState private var pinch: MagnifyGesture.Value?
   @GestureState private var drag: CGSize = .zero
   @State private var gesture: Placement?
   @State private var pending: [String] = []
-  // The bar over the pages shows for a moment as the chapter opens and on a tap in the middle of the page, then hides.
+  // Guards against spurious scroll-phase events while a fold or resize re-anchors the live ScrollView.
+  @State private var resizing = false
+  @State private var settleTask: Task<Void, Never>?
+  // Tracks whether the active slot was single (0), right (+1) or left (-1) of a spread so zoom pan stays on the same page across folds.
+  @State private var lastSide = 0
+  // The transient chrome shows briefly as the chapter opens and on a middle tap, then disappears completely.
   @State private var chrome = false
   @State private var hiding: Task<Void, Never>?
+  @State private var scrubbing = false
+  @State private var scrubPage: Double = 1
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
   init(props: ChapterPagerProps) {
     self.props = props
     _position = State(initialValue: props.selection)
+    _scrubPage = State(initialValue: Double(max(1, props.page)))
   }
 
   private var destination: Placement {
@@ -59,7 +70,24 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     pending.last ?? props.selection
   }
 
-  // A slot is named by its first page. When a wide page reflows the slots, a name that no longer exists falls to the slot now holding that page.
+  // Side of the active reading page within its slot: 0 when single, +1 when on the right half of a spread, -1 when on the left.
+  private func activeSide(in pages: [String: [Leaf]]) -> Int {
+    guard let slot = resolved(target), let found = pages[slot], found.count == 2 else { return 0 }
+    return 1
+  }
+
+  // The app's muted earthy accent on active progress controls, or white fallback.
+  private var accentColor: Color {
+    let hex = props.accent.hasPrefix("#") ? String(props.accent.dropFirst()) : props.accent
+    guard hex.count == 6, let value = UInt32(hex, radix: 16) else { return .white }
+    return Color(
+      red: Double((value >> 16) & 0xFF) / 255,
+      green: Double((value >> 8) & 0xFF) / 255,
+      blue: Double(value & 0xFF) / 255
+    )
+  }
+
+  // A slot is named by its first page. When a wide page or fold reflows the slots, a name that no longer exists falls to the slot now holding that page.
   private func resolved(_ slot: String) -> String? {
     if props.keys.contains(slot) { return slot }
     guard let page = Int(slot) else { return nil }
@@ -70,6 +98,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     // Capture the current child views in the observed body. An unchanged
     // slot geometry must not keep the placeholder from an earlier render.
     let pages = leaves()
+    let side = activeSide(in: pages)
     GeometryReader { frame in
       let size = frame.size
       let scale = min(5, max(1, zoom * (pinch?.magnification ?? 1)))
@@ -108,13 +137,28 @@ struct ChapterPagerView: ExpoSwiftUI.View {
           .onEnded { value in
             pan = translation(in: size, scale: zoom, anchor: .center, drag: value.translation)
           }, isEnabled: zoom > 1)
+        // Re-anchor in place across folds and rotations without rebuilding the ScrollView, preserving page, zoom and pan focal point.
         .onChange(of: frame.size) { old, new in
+          guard new.width > 0, new.height > 0 else { return }
           if old.width > 0, old.height > 0 {
-            pan = CGSize(width: pan.width * new.width / old.width, height: pan.height * new.height / old.height)
+            let unshifted = pan.width + CGFloat(lastSide) * old.width * 0.25 * zoom
+            let scaledX = unshifted * new.width / old.width - CGFloat(side) * new.width * 0.25 * zoom
+            let scaledY = pan.height * new.height / old.height
+            pan = clampPan(CGSize(width: scaledX, height: scaledY), in: new, scale: zoom)
           }
-          if gesture == nil { place(proxy, force: true) }
+          lastSide = side
+          reanchor(proxy)
         }
-        // A tap on either outer third turns the page within a thumb's reach: pages read right to left, so the left goes forward. The middle third shows the chapter, its page and Back for a moment, or hides them.
+        .onChange(of: side) { oldSide, newSide in
+          guard oldSide != newSide, size.width > 0 else { return }
+          if zoom > 1 {
+            let unshifted = pan.width + CGFloat(oldSide) * size.width * 0.25 * zoom
+            let shifted = unshifted - CGFloat(newSide) * size.width * 0.25 * zoom
+            pan = clampPan(CGSize(width: shifted, height: pan.height), in: size, scale: zoom)
+          }
+          lastSide = newSide
+        }
+        // A tap on either outer third turns the page within a thumb's reach: pages read right to left, so the left goes forward. The middle third toggles transient chrome.
         .onTapGesture(coordinateSpace: .local) { location in
           let width = frame.size.width
           guard width > 0, scale == 1, pinch == nil else { return }
@@ -131,23 +175,24 @@ struct ChapterPagerView: ExpoSwiftUI.View {
         .scrollIndicators(.hidden)
         .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
         .scrollPosition(id: $position, anchor: .center)
-        // Give the scroll container fresh slot geometry on a fold. The outer
-        // pager retains the selection and zoom independently of this layout.
         .contentMargins(.all, 0, for: .scrollContent)
         .frame(width: size.width, height: size.height)
         .clipped()
-        .onAppear { place(proxy, force: true) }
-        .id(frame.size)
-        .id(activation)
-        // The system can suspend a slot while it is measuring or decoding.
-        // Recreate its layout from the same page, retaining zoom and pan.
+        .onAppear {
+          lastSide = side
+          place(proxy, force: true)
+        }
+        .onDisappear {
+          hiding?.cancel()
+          settleTask?.cancel()
+        }
+        // Re-anchor quietly when returning to the foreground without tearing down the pager.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
           guard gesture == nil else { return }
-          position = resolved(target)
-          activation += 1
+          reanchor(proxy)
         }
-        // The page follows the appearance on the same grouped canvas as the reader's loading and edge states, so nothing flashes as pages arrive.
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        // Pure #000 chrome-free reading canvas where artwork owns the entire screen.
+        .background(Color.black.ignoresSafeArea())
         .onChange(of: destination) { previous, next in
           // An acknowledgement can arrive during the following swipe.
           if previous.renderer == next.renderer, previous.placed == next.placed,
@@ -160,11 +205,13 @@ struct ChapterPagerView: ExpoSwiftUI.View {
           if gesture == nil { place(proxy, force: false) }
         }
         .onChange(of: props.keys, initial: true) {
-          // Slots that appear or reflow keep the turn shown in view, rather than whichever slot now lies under the scroll offset.
-          if gesture == nil { place(proxy, force: true) }
+          // Slots that appear or reflow on fold/unfold keep the exact reading page in view without a jump.
+          if gesture == nil { reanchor(proxy) }
         }
         .onScrollPhaseChange { _, phase in
           if phase == .interacting {
+            resizing = false
+            settleTask?.cancel()
             // Catching a swipe that is still settling keeps the turn it started from.
             if gesture == nil {
               gesture = Placement(renderer: props.renderer, placed: props.placed, selection: resolved(target) ?? target)
@@ -172,6 +219,11 @@ struct ChapterPagerView: ExpoSwiftUI.View {
           } else if phase == .idle {
             let origin = gesture
             gesture = nil
+            // If a fold or resize overlapped the end of a swipe, clear the gesture so re-anchoring and taps are never stranded.
+            if resizing {
+              place(proxy, force: true)
+              return
+            }
             // A swipe that came back, or one the slots moved under, as on a fold, returns to the turn shown.
             guard let origin, origin.renderer == props.renderer, origin.placed == props.placed,
                   let slot = position, let page = Int(slot), props.keys.contains(slot),
@@ -191,15 +243,29 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     }
     .overlay(alignment: .top) {
       if chrome {
-        bar.transition(.opacity)
+        bar.safeAreaPadding(.top).transition(.opacity)
       }
     }
+    .overlay(alignment: .bottom) {
+      if chrome && props.pageCount >= 2 {
+        scrubberBar.safeAreaPadding(.bottom).transition(.opacity)
+      }
+    }
+    // Fill the entire horizontal display width for both artwork and transient overlays, ignoring the hidden Duo right-edge rail safe area.
+    .ignoresSafeArea(.container, edges: .horizontal)
+    .environment(\.colorScheme, .dark)
     .accessibilityAction(named: "Show chapter and page") { showChrome() }
-    // Each chapter shows the bar as it opens, also when reading flows on into the next one; a fold or a return to the app keeps the chapter, so the bar stays as it was.
+    // Each chapter shows the bar briefly as it opens, also when reading flows on into the next one; a fold or a return to the app keeps the chapter, so the bar stays as it was.
     .onChange(of: props.title, initial: true) { showChrome() }
+    .onChange(of: props.page, initial: true) { _, next in
+      if !scrubbing, next > 0 { scrubPage = Double(next) }
+    }
+    .onChange(of: props.placed) {
+      if !scrubbing, props.page > 0 { scrubPage = Double(props.page) }
+    }
   }
 
-  // Back, the chapter and where the reader stands in it, on the system's glass over the top of the pages.
+  // Back, the chapter and where the reader stands in it, on Liquid Glass over the top of the pages.
   private var bar: some View {
     HStack(spacing: 12) {
       Button {
@@ -225,19 +291,75 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     .padding(.horizontal, 16)
     .padding(.vertical, 8)
     .background {
-      Color.clear.glassEffect(.regular, in: .rect(cornerRadius: 24))
+      Color.clear.glassEffect(.regular.tint(.black.opacity(0.45)), in: .rect(cornerRadius: 24))
     }
     .padding(.horizontal, 12)
+  }
+
+  // Transient right-to-left page scrubber in OPM's earthy accent, matching the web reader's scrubber.
+  private var scrubberBar: some View {
+    HStack(spacing: 12) {
+      Text("\(props.pageCount)")
+        .font(.footnote)
+        .monospacedDigit()
+        .foregroundStyle(.secondary)
+      Slider(
+        value: $scrubPage,
+        in: 1...Double(max(2, props.pageCount)),
+        step: 1
+      ) { editing in
+        scrubbing = editing
+        if editing {
+          hiding?.cancel()
+        } else {
+          let chosen = Int(scrubPage.rounded())
+          if chosen != props.page {
+            let currentSlot = resolved(target)
+            let chapterStart = (currentSlot.flatMap(Int.init) ?? 0) - max(0, props.page - 1)
+            let slotForChosen = resolved("\(max(0, chapterStart + chosen - 1))")
+            if slotForChosen == currentSlot {
+              // Scrubbing within the spread already on screen snaps the thumb back to the spread's anchor page.
+              scrubPage = Double(max(1, props.page))
+            } else {
+              zoom = 1
+              pan = .zero
+              props.onScrub(["value": "\(chosen)"])
+            }
+          }
+          scheduleHide()
+        }
+      }
+      .environment(\.layoutDirection, .rightToLeft)
+      .tint(accentColor)
+      .accessibilityLabel(Text("Page"))
+      .accessibilityValue(Text("Page \(Int(scrubPage.rounded())) of \(props.pageCount)"))
+      Text("1")
+        .font(.footnote)
+        .monospacedDigit()
+        .foregroundStyle(.secondary)
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 10)
+    .background {
+      Color.clear.glassEffect(.regular.tint(.black.opacity(0.45)), in: .capsule)
+    }
+    .padding(.horizontal, 16)
+    .padding(.bottom, 12)
   }
 
   private func showChrome() {
     hiding?.cancel()
     withAnimation(reduceMotion ? nil : .snappy) { chrome = true }
-    // With VoiceOver the bar stays until the middle is tapped again, so its Back is never pulled from under the reader's focus.
-    guard !voiceOver else { return }
+    scheduleHide()
+  }
+
+  private func scheduleHide() {
+    hiding?.cancel()
+    // With VoiceOver or while scrubbing, the chrome stays until dismissed or released.
+    guard !voiceOver, !scrubbing else { return }
     hiding = Task { @MainActor in
       try? await Task.sleep(for: .seconds(2))
-      guard !Task.isCancelled else { return }
+      guard !Task.isCancelled, !scrubbing else { return }
       withAnimation(reduceMotion ? nil : .snappy) { chrome = false }
     }
   }
@@ -247,15 +369,22 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     withAnimation(reduceMotion ? nil : .snappy) { chrome = false }
   }
 
+  private func clampPan(_ proposed: CGSize, in size: CGSize, scale: CGFloat) -> CGSize {
+    let limitX = size.width * (scale - 1) / 2
+    let limitY = size.height * (scale - 1) / 2
+    return CGSize(
+      width: min(limitX, max(-limitX, proposed.width)),
+      height: min(limitY, max(-limitY, proposed.height))
+    )
+  }
+
   // Pinch around the fingers and keep the page inside the current slot.
   private func translation(in size: CGSize, scale: CGFloat, anchor: UnitPoint, drag: CGSize) -> CGSize {
-    func bounded(_ old: CGFloat, _ length: CGFloat, _ point: CGFloat, _ travel: CGFloat) -> CGFloat {
-      let limit = length * (scale - 1) / 2
-      let next = old + (old + length * (0.5 - point)) * (scale / zoom - 1) + travel
-      return min(limit, max(-limit, next))
-    }
-    return CGSize(width: bounded(pan.width, size.width, anchor.x, drag.width),
-                  height: bounded(pan.height, size.height, anchor.y, drag.height))
+    let proposed = CGSize(
+      width: pan.width + (pan.width + size.width * (0.5 - anchor.x)) * (scale / zoom - 1) + drag.width,
+      height: pan.height + (pan.height + size.height * (0.5 - anchor.y)) * (scale / zoom - 1) + drag.height
+    )
+    return clampPan(proposed, in: size, scale: scale)
   }
 
   // A tapped turn settles as a swipe does: it reports the page it lands on, unless that is the next chapter's edge or the strip's end.
@@ -279,8 +408,28 @@ struct ChapterPagerView: ExpoSwiftUI.View {
 
   private func place(_ proxy: ScrollViewProxy, force: Bool) {
     guard let slot = resolved(target), force || position != slot else { return }
-    position = slot
-    proxy.scrollTo(slot, anchor: .center)
+    var transaction = Transaction()
+    transaction.disablesAnimations = true
+    withTransaction(transaction) {
+      position = slot
+      proxy.scrollTo(slot, anchor: .center)
+    }
+  }
+
+  // Re-anchor across layout changes (fold, unfold, rotation, spread reflow) once the updated slot frames settle.
+  private func reanchor(_ proxy: ScrollViewProxy) {
+    resizing = true
+    settleTask?.cancel()
+    if gesture == nil { place(proxy, force: true) }
+    settleTask = Task { @MainActor in
+      await Task.yield()
+      guard !Task.isCancelled else { return }
+      if gesture == nil { place(proxy, force: true) }
+      try? await Task.sleep(for: .milliseconds(120))
+      guard !Task.isCancelled else { return }
+      if gesture == nil { place(proxy, force: true) }
+      resizing = false
+    }
   }
 
   // The pages mounted in a slot, in reading order. Children and their slots arrive apart; until they agree, the slot shows the spinner rather than another slot's page.

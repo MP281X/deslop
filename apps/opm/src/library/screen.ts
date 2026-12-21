@@ -123,7 +123,15 @@ function rowOf(
 	const state = stateOf({done, fresh: options.fresh, reading: Predicate.isNotUndefined(progress)})
 	// The state word leads the line, as "Page 7 of 15" while part read; then the chapter's own name, its series and the day it came out.
 	const word = progress?.line ?? CHAPTER_STATES[state].label
-	const facts = Array.filter([named ? name : '', SERIES_NAMES[entry.series], date], String.isNonEmpty)
+	const subtitle = named ? name : ''
+	const facts = Array.filter([subtitle, SERIES_NAMES[entry.series], date], String.isNonEmpty)
+	const progressRatio =
+		Predicate.isNotUndefined(progress) && entry.pageCount > 0
+			? Number.clamp(progress.page / entry.pageCount, {maximum: 1, minimum: 0})
+			: undefined
+	const progressShort = Predicate.isNotUndefined(progress)
+		? `${countFormat.format(progress.page)}/${countFormat.format(entry.pageCount)}`
+		: undefined
 	return {
 		cover: Option.getOrUndefined(entry.cover),
 		data: {id: ChapterIdentity.format(entry), number: entry.number, title},
@@ -140,15 +148,27 @@ function rowOf(
 		// When it came out, which orders the two series in one list.
 		posted: entry.postedAt,
 		progress,
+		progressRatio,
+		progressShort,
 		series: entry.series,
 		// What VoiceOver and the web's link say for the row: the chapter once, then its line.
 		spoken: Array.join([title, word, ...facts], ', '),
 		state,
+		subtitle,
 		word
 	}
 }
 
 export type ChapterRow = ReturnType<typeof rowOf>
+
+// Quiet facts under or beside a chapter's title: omit the series name when the section already filters to it.
+export function rowMeta(chapter: ChapterRow, section: SectionId) {
+	return pipe(
+		[chapter.subtitle, section === 'chapters' ? SERIES_NAMES[chapter.series] : '', chapter.date],
+		Array.filter(String.isNonEmpty),
+		Array.join(' · ')
+	)
+}
 
 // latest_chapters' answer as the MCP view's model, one per series: its count of new chapters, its newest chapter and where to pick up, as the rows the list draws them. The answer carries no cover, so each row shows its series' glyph.
 export function latestShelves(shelves: readonly SeriesLatest[], now: DateTime.Utc) {
@@ -259,6 +279,12 @@ export function newCount(count: number) {
 export function newOf(shelves: Record<Series, readonly ChapterRow[]>, section: SectionId) {
 	const fresh = freshCount(shelves, section)
 	return Option.liftPredicate(newCount(fresh), () => fresh > 0)
+}
+
+// A section tab's compact new-chapter figure (digits only), so narrow bottom bars never crowd.
+export function newFigure(shelves: Record<Series, readonly ChapterRow[]>, section: SectionId) {
+	const fresh = freshCount(shelves, section)
+	return Option.liftPredicate(countFormat.format(fresh), () => fresh > 0)
 }
 
 export type Selection = {readonly places: Places; readonly positions: Progress['positions']}

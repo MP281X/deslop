@@ -1,33 +1,67 @@
 import {Array, Function, HashSet, Option, Predicate, String, pipe} from 'effect'
 
 import {STATUS, noneFor} from '@deslop/components/format'
-import {Modifier} from '@deslop/components/native/modifiers'
-import {list, row, section} from '@deslop/components/native/pane'
+import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
+import {MONO_VALUE, list, row, section} from '@deslop/components/native/pane'
 import {sectionsOf} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile, thumbnail} from '@deslop/components/native/tile'
 import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
-import {iphonePalettes} from '@deslop/components/tokens'
+import {APP_TINTS, iphonePalettes} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
-import {CONTINUE, NO_CHAPTERS, SECTIONS, SERIES_GLYPHS, foundGroups, newOf} from './screen.ts'
+import {CONTINUE, NO_CHAPTERS, SECTIONS, SERIES_GLYPHS, foundGroups, newOf, rowMeta} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
-// A chapter's cover in its row, large enough to tell chapters apart at a glance.
+// A chapter's cover in its row, large enough to tell chapters apart at a glance; the pinned Continue row leads taller.
 const COVER = {height: 48, width: 34}
+const PINNED_COVER = {height: 60, width: 42}
 
 const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
+const ONE_LINE = Modifier.cases.lineLimit.make({limit: 1})
 
-// A chapter: its cover, its title, then its line led by its state word, as `New · Manga · 6 Dec` or `Page 7 of 15 · Manga`; `lead` puts the pinned row's word first. The word New is in the ink, every other line quiet; a read chapter recedes, its cover dimmed.
-function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow, lead = Option.none<string>()) {
+// The trailing figure or state word on a chapter row: compact page ratio while reading, New for fresh releases, else Unread or Read.
+function rowValue(chapter: ChapterRow) {
+	if (Predicate.isNotUndefined(chapter.progressShort)) return chapter.progressShort
+	if (chapter.fresh) return STATUS.new
+	return chapter.word
+}
+
+// A chapter: its cover, its title, quiet metadata, and unread/reading progress in the earthy accent; read chapters recede.
+function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow, options: {readonly pinned?: boolean} = {}) {
 	const palette = iphonePalettes[theme.scheme]
+	const accent = APP_TINTS.opm[theme.scheme]
+	const pinned = options.pinned === true
+	const size = pinned ? PINNED_COVER : COVER
+	const meta = rowMeta(chapter, screen.section)
+	const fallbackSubtitle = Predicate.isNotUndefined(chapter.progress) ? chapter.word : undefined
+	const progressBar = Predicate.isNotUndefined(chapter.progressRatio)
+		? system
+				.Progress<never>()
+				.prop('value', chapter.progressRatio)
+				.prop('modifiers', [
+					Modifier.cases.meterTrack.make({}),
+					Modifier.cases.tint.make({tint: accent}),
+					Modifier.cases.padding.make({top: Option.some(4)}),
+					HIDDEN
+				])
+		: undefined
+	const value = rowValue(chapter)
+	const valueInk =
+		Predicate.isNotUndefined(chapter.progressShort) || chapter.fresh
+			? Modifier.cases.foregroundStyle.make({style: accent})
+			: SECONDARY
+	const trailing = system.Text<never>().prop('text', value).prop('modifiers', [MONO_VALUE, valueInk, ONE_LINE])
 	return row<never>(system, theme, {
+		action: trailing,
 		color: chapter.muted ? palette.ink2 : undefined,
-		id: Option.isSome(lead) ? `pinned:${chapter.data.id}` : chapter.data.id,
-		label: Option.match(lead, {onNone: () => chapter.spoken, onSome: word => `${word}, ${chapter.spoken}`}),
+		figures: progressBar,
+		headline: pinned,
+		id: pinned ? `pinned:${chapter.data.id}` : chapter.data.id,
+		label: pinned ? `${CONTINUE}, ${chapter.spoken}` : chapter.spoken,
 		// Its cover, or the series' glyph on the shared tile in a frame of that size while it has none, so the row keeps its height whichever it draws. A cover that does not load asks for the chapter's art again.
 		mark: pipe(
 			Option.fromUndefinedOr(chapter.cover),
@@ -37,7 +71,7 @@ function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow, lead =
 					system
 						.Stack<never>()
 						.prop('modifiers', [
-							Modifier.cases.frame.make({height: Option.some(COVER.height), width: Option.some(COVER.width)}),
+							Modifier.cases.frame.make({height: Option.some(size.height), width: Option.some(size.width)}),
 							Modifier.cases.opacity.make({value: chapter.muted ? 0.45 : 1}),
 							HIDDEN
 						])
@@ -51,7 +85,7 @@ function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow, lead =
 				onSome: src =>
 					screen.coverFailed(
 						thumbnail<never>(system, src, {
-							...COVER,
+							...size,
 							background: iphonePalettes[theme.scheme].tile,
 							dim: chapter.muted,
 							progress: true
@@ -64,9 +98,7 @@ function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow, lead =
 		),
 		name: chapter.data.title,
 		selects: chapter.data.id,
-		subtitle: Option.match(lead, {onNone: () => chapter.word, onSome: word => `${word} · ${chapter.word}`}),
-		subtitleColor: chapter.fresh ? palette.new : undefined,
-		subtitleDetail: Array.join(['', ...chapter.facts], ' · ')
+		subtitle: String.isNonEmpty(meta) ? meta : fallbackSubtitle
 	})
 }
 
@@ -87,7 +119,7 @@ export function placeOf(screen: OpmScreen, shown: string) {
 	return String.isEmpty(screen.owner) ? '' : `${screen.owner}:${shown}`
 }
 
-// OPM's sections in the bar's menu, each saying how many new chapters it has.
+// OPM's sections in the rail's capsule, each saying how many new chapters it has.
 export function chapterSections(screen: OpmScreen) {
 	return sectionsOf(SECTIONS, {
 		choose: screen.choose,
@@ -96,7 +128,7 @@ export function chapterSections(screen: OpmScreen) {
 	})
 }
 
-// The section's chapters as one plain list: the chapter to pick up pinned on top, then what is new under its count, then the rest; the bar's search lists what it found across both series instead.
+// The section's chapters as Apple's native inset grouped list on pure black: the chapter to pick up pinned on top, then what is new under its count, then the rest.
 export function chapterList(screen: OpmScreen, theme: Theme) {
 	const shelf = screen.shelf
 	const symbol = sectionOf(SECTIONS, screen.section).symbol
@@ -108,10 +140,11 @@ export function chapterList(screen: OpmScreen, theme: Theme) {
 			const fresh = Array.take(shelf.fresh, shown)
 			const earlier = Array.take(shelf.earlier, shown - fresh.length)
 			return list<never>(system, {
+				grouped: true,
 				key: `chapters:${screen.section}`,
 				rows: [
 					...Array.map(pinned, chapter =>
-						section<never>(system, 'pinned', '', chapterRow(screen, theme, chapter, Option.some(CONTINUE)))
+						section<never>(system, 'pinned', CONTINUE, chapterRow(screen, theme, chapter, {pinned: true}))
 					),
 					Array.isReadonlyArrayNonEmpty(fresh) &&
 						section<never>(
@@ -138,6 +171,7 @@ export function chapterList(screen: OpmScreen, theme: Theme) {
 			}
 			const covered = Array.take(found, coveredLength(screen, found))
 			return list<never>(system, {
+				grouped: true,
 				key: 'chapters:found',
 				rows: Array.map(foundGroups(covered), group =>
 					section<never>(

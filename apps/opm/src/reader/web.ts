@@ -385,5 +385,7 @@ export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNu
 				? undefined
 				: screen.scrubbed(Scrubber(h, screen.scrub), 'change', screen.scrub.start),
 		title: reader.title
-	}).onMount(ReaderChrome({chapter: reader.title}))
+	})
+		.attr('data-app', 'opm')
+		.onMount(ReaderChrome({chapter: reader.title}))
 }

@@ -13,12 +13,13 @@ import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {LOADING, READY} from '@deslop/components/panes'
 import {sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
+import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
 
 import {chapterList, chapterSections, placeOf} from '#library/iphone.ts'
-import {SEARCH_CHAPTERS, SECTIONS} from '#library/screen.ts'
+import {SECTIONS} from '#library/screen.ts'
 import {Reader} from '#reader/iphone.ts'
 
 // OPM's one screen: the section's chapters, both series on the home, the chapter to pick up pinned first, in one column folded or open; the bar's menu switches section and its search finds a chapter of either series. A chapter is pushed over them full-screen, where the edge swipe goes back.
@@ -41,6 +42,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 					)
 				}) ?? accountAlert<never>(system, screen.accountSignOut)
 			const pane = splitPane<never>(h, system, {
+				accent: APP_TINTS.opm[theme.scheme],
 				account: screen.accountSignOut,
 				detail: {content: Function.constUndefined, read: READY, title: ''},
 				list: {
@@ -49,12 +51,10 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 					place: placeOf(screen, `chapters:${screen.section}`),
 					read,
 					subtitle: screen.headLine,
-					subtitled: true,
 					title: sectionOf(SECTIONS, screen.section).label
 				},
 				presentation: Predicate.isUndefined(page) ? presentation : undefined,
 				retry: screen.retry,
-				search: {input: screen.searchInput, prompt: SEARCH_CHAPTERS, query: screen.query},
 				sections: chapterSections(screen),
 				single: true
 			})
@@ -79,7 +79,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 											.key('chapter')
 											.prop('name', 'destination')
 											.prop('extraProps', {value: page.id})
-											.children(Reader(screen, theme.scheme, page))
+											.children(Reader(screen, page))
 									),
 								'pathChange'
 							),
