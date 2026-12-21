@@ -342,7 +342,11 @@ function rankedHeat(
 			apps,
 			Array.map(app => {
 				const series = timeline(read.board, Option.some(itemOwner(app.item)))
-				const tier = heatTier(app, latestOf(series.cpu))
+				// A spike ranks only by CPU: by RAM or disk the rest rank by what they hold.
+				const tier = heatTier(
+					app,
+					Option.filter(latestOf(series.cpu), () => read.metric === 'cpu')
+				)
 				const reading = Option.flatMap(read.machine, totals =>
 					usageReading(read.board, itemOwner(app.item), read.metric, totals)
 				)
