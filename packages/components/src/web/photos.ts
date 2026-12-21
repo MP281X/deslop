@@ -1,17 +1,15 @@
 import './system.css'
 
-import {Array, Function, MutableRef, Number, Option, Predicate, Schema} from 'effect'
+import {Array, Function, MutableRef, Number, Option, Predicate, Queue, Schema} from 'effect'
 
 import {Mount} from 'effect/ui'
+import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {IconButton} from './controls.ts'
 import {watch} from './layout.ts'
 
 import type {Press} from '#src/shared/model.ts'
-
-// The event a viewer sends as it turns, carrying the `src` of the picture it shows as its detail.
-const TURN = 'phototurn'
 
 // Pictures standing together, such as a post's four photos: one grid of equal tiles, two across and three on a wide column, each a `PhotoOpen` holding its picture. Every tile keeps its box from the first frame, so nothing under the grid moves as they load.
 export function PhotoGrid<M>(h: Html.H<M>, options: {readonly count: number; readonly label: string}) {
@@ -45,12 +43,12 @@ function zoom(event: MouseEvent) {
 	event.target.closest('[data-slide]')?.toggleAttribute('data-zoomed')
 }
 
-// The viewer opens on the picture tapped; ← and → or its buttons turn the pictures, a double tap or click zooms one to its full size and back, and a click on the black around a picture closes it as Escape does.
+// The viewer opens on the picture tapped and reports the `src` of each picture it turns to, so the page reopens there; ← and → or its buttons turn the pictures, a double tap or click zooms one to its full size and back, and a click on the black around a picture closes it as Escape does.
 const LightboxPlace = Mount.makeStream(
 	'PhotoLightboxPlace',
 	{args: {index: Schema.Int}},
 	(node: unknown, initial: {readonly index: number}) =>
-		watch<never>(() => {
+		watch<string>(out => {
 			if (!(node instanceof HTMLDialogElement)) throw new TypeError('The photo viewer needs a dialog element')
 			const dialog = node
 			const found = dialog.querySelector<HTMLElement>('[data-strip]')
@@ -75,7 +73,7 @@ const LightboxPlace = Mount.makeStream(
 				const src = slides[at]?.getAttribute('data-src')
 				if (at === MutableRef.get(turned) || Predicate.isNullish(src)) return
 				MutableRef.set(turned, at)
-				dialog.dispatchEvent(new CustomEvent(TURN, {detail: {src}}))
+				Queue.offerUnsafe(out, src)
 			}
 			function keydown(event: KeyboardEvent) {
 				if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
@@ -132,20 +130,19 @@ export function Lightbox<M>(
 		readonly index: number
 		readonly label: string
 		readonly pictures: readonly {readonly alt: string; readonly src: string}[]
-		// Learns of each turn, with the `src` of the picture it shows, so the page reopens there.
-		readonly turn: Press
+		// Learns of each turn, with the `src` of the picture it shows, so the page reopens there: the page's part that maps the viewer's mount to its message.
+		readonly turned: View.Part<string, [mount: ReturnType<typeof LightboxPlace>]>
 	}
 ) {
 	const several = options.pictures.length > 1
 	return options
 		.dismiss(
-			options.turn(
+			options.turned(
 				h.dialog.modal(true).attr('closedby', 'any').on('cancel', Function.constUndefined, {preventDefault: 'always'}),
-				TURN
+				LightboxPlace({index: options.index})
 			),
 			'cancel'
 		)
-		.onMount(LightboxPlace({index: options.index}))
 		.class('ui-lightbox')
 		.attr('aria-label', options.label)
 		.children(

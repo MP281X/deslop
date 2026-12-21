@@ -288,7 +288,7 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 								index: viewer.index,
 								label: PICTURES,
 								pictures: viewer.pictures,
-								turn: screen.turnPicture
+								turned: screen.turnedViewer
 							}).key(`viewer:${note.id}`)
 						)
 					)

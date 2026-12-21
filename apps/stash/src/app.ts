@@ -1,7 +1,7 @@
-import {Array, Effect, Equal, Function, Option, Record, Schema, Stream, String, Struct, pipe} from 'effect'
+import {Array, Effect, Equal, Function, Option, Record, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {Command, Component, Router, Subscription} from 'effect/ui'
+import {Command, Component, Mount, Router, Subscription} from 'effect/ui'
 
 import {ownKey, pageKeys} from '@deslop/components/keys'
 import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
@@ -225,21 +225,19 @@ const Screen = Component.define({
 			signedIn: signedIn({account: AsyncResult.value(model.account), saved: model.savedSignOut}),
 			thumbnail: (key: string) => keptFile(model.thumbnails, key),
 			toggleLook: p.part((el, event: string) => el.on(event, Message.ToggleLook())),
-			// The viewer's turn to another picture, so a fold or a new pane reopens on it: the iPhone's carries its key, the web's event its `src` as its detail.
+			// The iPhone viewer's turn to another picture, by its key, so a fold reopens on it.
 			turnPicture: p.part((el, event: string) =>
 				el.on(event, (payload: unknown) =>
-					pipe(
-						Schema.decodeUnknownOption(Schema.Struct({src: Schema.String}))(payload),
-						Option.orElse(() =>
-							Option.map(
-								Schema.decodeUnknownOption(Schema.Struct({detail: Schema.Struct({src: Schema.String})}))(payload),
-								Struct.get('detail')
-							)
-						),
-						Option.map(found => Message.ViewPicture({src: found.src})),
-						Option.getOrUndefined
+					Option.getOrUndefined(
+						Option.map(Schema.decodeUnknownOption(Schema.Struct({src: Schema.String}))(payload), found =>
+							Message.ViewPicture({src: found.src})
+						)
 					)
 				)
+			),
+			// The web viewer's turns, each the `src` of the picture it shows, so a new pane reopens on it.
+			turnedViewer: p.part((el, mount: Mount.Issued<string, never, unknown, never>) =>
+				el.onMount(Mount.map(mount, src => Message.ViewPicture({src})))
 			),
 			// A picture of the open note tapped, which the viewer shows over everything.
 			viewPicture: p.part((el, event: string, src: string) => el.on(event, Message.ViewPicture({src}))),
