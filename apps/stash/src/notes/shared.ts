@@ -8,6 +8,7 @@ import {
 	Option,
 	Predicate,
 	Random,
+	Result,
 	Schema,
 	String,
 	Struct,
@@ -58,6 +59,18 @@ export const URL_PATTERN = /https?:\/\/[^\s<>"]+/iu
 // The address of one photo or video of an X post, naming the post. X names it among the post's links, though the post shows the photo or video itself.
 export const X_MEDIA_LINK =
 	/^https?:\/\/(?:[\w-]+\.)?(?:x|twitter)\.com\/(?<handle>\w+)\/status\/(?<id>\d+)\/(?:photo|video)\/\d+(?:[?#][\w%&=+.~/?#-]*[\w/=])?$/u
+
+// Whether words name a link as written, bare, with or without a sentence's closing mark after it.
+export function namesLink(words: string, link: string) {
+	return Array.some(Array.fromIterable(String.matchAll(words, /https?:\/\/[^\s<>"]+/giu)), found => {
+		const named = found[0]
+		return (
+			named === link ||
+			(String.startsWith(named, link) &&
+				Option.isSome(String.match(String.slice(named, link.length), /^[.,;:!?)\]]+$/u)))
+		)
+	})
+}
 
 function withoutTrailingPunctuation(link: string) {
 	// Index the last complete token once, even for arbitrarily long punctuation runs.
@@ -577,4 +590,47 @@ export function markdownBlocks(
 			})
 		)
 	})
+}
+
+// A picture in a note's words, at its place among them.
+export type InlinePicture = Option.Option.Value<MarkdownRun['image']>
+
+// A part of a paragraph as the reader sets it: its words, or the pictures standing together in it, which show as one grid.
+export type RunGroup = {readonly pictures: readonly InlinePicture[]; readonly runs: readonly MarkdownRun[]}
+
+// A paragraph's runs in reading order, each set of pictures with nothing but blank space between them gathered as one part, so a post's four photos read as one grid and the words around them keep their lines.
+export function runGroups(runs: readonly MarkdownRun[]) {
+	// Blank space after a picture stands with it, so the next picture joins the same set.
+	const [, placed] = Array.mapAccum(runs, false, (afterPicture, run) => {
+		const space = String.isEmpty(String.trim(run.text)) && Option.isNone(run.href) && Option.isNone(run.image)
+		const pictured = Option.isSome(run.image) || (space && afterPicture)
+		return Tuple.make(pictured, {pictured, run})
+	})
+	return Array.match(placed, {
+		onEmpty: Array.empty<RunGroup>,
+		onNonEmpty: found =>
+			pipe(
+				found,
+				Array.groupWith((next, head) => next.pictured === head.pictured),
+				Array.map(group =>
+					Array.headNonEmpty(group).pictured
+						? ({
+								pictures: Array.filterMap(group, part => Result.fromOption(part.run.image, Function.constUndefined)),
+								runs: []
+							} satisfies RunGroup)
+						: ({pictures: [], runs: Array.map(group, Struct.get('run'))} satisfies RunGroup)
+				)
+			)
+	})
+}
+
+// Every picture a note's words hold, in reading order, as the viewer turns through them.
+export function picturesOf(markdown: string, owner: PictureOwner) {
+	return pipe(
+		markdownBlocks(markdown, {owner}),
+		Array.flatMap(block => (block.kind === 'list' || block.kind === 'ordered' ? block.items : [block.text])),
+		Array.flatMap(text => inlineRuns(text, owner)),
+		Array.filterMap(run => Result.fromOption(run.image, Function.constUndefined)),
+		Array.dedupeWith((left, right) => left.src === right.src)
+	)
 }

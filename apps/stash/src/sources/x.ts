@@ -19,7 +19,7 @@ import {PostId} from './contract.ts'
 import type {FxArticle, FxConversation, FxAnyPost, TikTokPage} from './contract.ts'
 
 import {Extraction} from '#notes/contract.ts'
-import {X_MEDIA_LINK, canonical, plainText} from '#notes/shared.ts'
+import {X_MEDIA_LINK, canonical, namesLink, plainText} from '#notes/shared.ts'
 
 const X_LINK = /^https?:\/\/(?:[\w-]+\.)?(?:x|twitter)\.com\//u
 
@@ -117,8 +117,13 @@ function pictured(post: FxAnyPost) {
 			),
 			...pipe(
 				facetLinks(post),
-				// The links a post names, whole, since its text shows them shortened; the post's own photo or video is no link to read.
-				Array.filter(link => !ownMedia(post, link) && (!X_LINK.test(link) || String.includes(link, '/status/'))),
+				// The links a post names, whole, where its words show them shortened; the post's own photo or video is no link to read, and one its words already show whole stands there.
+				Array.filter(
+					link =>
+						!ownMedia(post, link) &&
+						!namesLink(wordsOf(post), link) &&
+						(!X_LINK.test(link) || String.includes(link, '/status/'))
+				),
 				Array.map(link => `[${link}](${link})`)
 			)
 		],

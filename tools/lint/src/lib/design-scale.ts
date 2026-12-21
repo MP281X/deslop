@@ -12,8 +12,8 @@ const COMMENT = /\/\*[\s\S]*?\*\//gu
 const RULE_HEAD = /(?<selector>[^{};]*)\{[^{}]*$/u
 // The document root: the house page sets its scheme there and an MCP App's host replaces it there.
 const DOCUMENT_ROOT = /^(?:html(?:\[[^\]]*\])*|:root)$/u
-// The reader keeps the iPhone's black canvas in both appearances, so it is the one surface that pins the dark scheme below the root.
-const DARK_SURFACE = /^\.ui-reader$/u
+// The reader and the photo viewer keep the iPhone's black canvas in both appearances, so they are the surfaces that pin the dark scheme below the root.
+const DARK_SURFACE = /^\.ui-(?:lightbox|reader)$/u
 // Generated content that is only a glyph, such as a disclosure triangle, with no alternative text after it.
 // light-dark() whose first branch is not a colour, such as a percentage: no browser accepts it, so whatever reads the value falls back.
 const SCHEMED_NUMBER = /light-dark\(\s*-?[\d.]+(?:%|px|em|rem)?\s*,/u

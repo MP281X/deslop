@@ -1,5 +1,6 @@
 import CryptoKit
 import ExpoModulesCore
+import ExpoUI
 import Foundation
 import ImageIO
 
@@ -28,14 +29,19 @@ public final class StashNativeModule: Module {
     AsyncFunction("thumbnail") { (key: String) in
       try await Thumbnails.file(key: key)
     }
+
+    ExpoUIView(PhotoViewerView.self)
   }
 }
 
 // Stash's pictures need the session, which the shared picture view never sends, so a row's picture is fetched here
-// once, sized for the reader and kept in the caches, where iOS may clear it; the row draws the file.
-private enum Thumbnails {
+// once, sized for the reader and kept in the caches, where iOS may clear it; the row draws the file. The viewer asks
+// for a larger rendition of the same picture, kept beside it, so a zoomed picture stays sharp.
+enum Thumbnails {
   // The list and the 320 pt reader share one cached rendition at up to 3x.
-  private static let pixels = 960
+  static let reader = 960
+  // The viewer's rendition: a full screen at 3x, zoomed in.
+  static let viewer = 2880
   private static let pictureKey = try! Regex(
     #"^/api/(?:images/[0-9A-Fa-f-]{36}/(?:original|[0-9a-f]{64})|notes/[0-9A-Fa-f-]{36}/pictures/[0-9]{1,4}(?:\?v=\.read-[a-zA-Z0-9]+)?)$"#)
 
@@ -48,7 +54,7 @@ private enum Thumbnails {
     SHA256.hash(data: Data(text.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
   }
 
-  static func file(key: String) async throws -> String {
+  static func file(key: String, pixels: Int = reader) async throws -> String {
     guard let components = URLComponents(string: key), (try? key.wholeMatch(of: pictureKey)) != nil
     else { throw URLError(.badURL) }
     let manager = FileManager.default
@@ -64,18 +70,19 @@ private enum Thumbnails {
     if let revision = components.queryItems { request.url?.append(queryItems: revision) }
     let (data, response) = try await StashServer.foreground.data(for: request)
     guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-    let jpeg = try await Task.detached(priority: .utility) { try Thumbnails.small(data) }.value
+    let jpeg = try await Task.detached(priority: .utility) { try Thumbnails.small(data, pixels: pixels) }.value
     try manager.createDirectory(at: folder, withIntermediateDirectories: true)
     try jpeg.write(to: file, options: .atomic)
+    // A rendition of another size stays: the reader and the viewer keep one each.
     for old in prior
-    where old.hasPrefix("\(picture)-") && old != file.lastPathComponent {
+    where old.hasPrefix("\(picture)-") && old.hasSuffix("-\(pixels).jpg") && old != file.lastPathComponent {
       try? manager.removeItem(at: folder.appendingPathComponent(old))
     }
     return file.absoluteString
   }
 
   // ImageIO decodes the picture straight to its small size, upright, and writes it as a JPEG.
-  private static func small(_ data: Data) throws -> Data {
+  private static func small(_ data: Data, pixels: Int) throws -> Data {
     let options: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,

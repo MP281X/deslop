@@ -6,7 +6,7 @@ import {UserId} from '@deslop/runtime/shared/auth'
 
 import {newNote} from './changes.ts'
 import {Note, NoteId} from './contract.ts'
-import {articleOf, documentOf, withoutLinkQuote, withoutMediaLinks} from './document.ts'
+import {articleOf, documentOf, withoutLinkQuote, withoutMediaLinks, withoutRepeatedLinks} from './document.ts'
 
 const READ = {
 	...newNote(
@@ -139,4 +139,25 @@ it('drops the lines linking a post’s own photo or video by its address, and ke
 	)
 	const untouched = '# Post\n\n  Indented, see https://x.com/a/status/1 and https://x.com/a/status/1/photos.'
 	assert.strictEqual(withoutMediaLinks(untouched, ''), untouched)
+})
+
+it('drops a link line its post’s words already show whole, and keeps a shortened one, another post’s, a new link and code', () => {
+	const docs = 'https://openorange.dev/docs/'
+	const kept = [
+		`**Name (@a)**: Get started: ${docs}.`,
+		'![Photo 1 by @a](picture:0)',
+		'[https://t.co/abc](https://t.co/abc)',
+		'[https://example.com/new](https://example.com/new)',
+		`**Reader (@b)**: A reply.`,
+		`[${docs}](${docs})`,
+		`\`\`\`\n${docs}\n[${docs}](${docs})\n\`\`\``,
+		'## Linked page',
+		`[${docs}](${docs})`
+	]
+	assert.strictEqual(
+		withoutRepeatedLinks(Array.join([...Array.take(kept, 2), `[${docs}](${docs})`, ...Array.drop(kept, 2)], '\n\n')),
+		Array.join(kept, '\n\n')
+	)
+	// A link right under the words, on the next line, goes the same way.
+	assert.strictEqual(withoutRepeatedLinks(`Words ${docs}\n[${docs}](${docs})`), `Words ${docs}`)
 })

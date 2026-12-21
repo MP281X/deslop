@@ -14,7 +14,7 @@ import {APP_TINTS} from '@deslop/components/tokens'
 import type {StashScreen} from '#app'
 
 import {SECTIONS} from '#home/shared.ts'
-import {article} from '#notes/iphone.ts'
+import {article, pictureViewer} from '#notes/iphone.ts'
 import {saved} from '#saved/iphone.ts'
 
 // Stash's notes on the system's grouped surfaces, the tag rail over them and the open note beside or over them, Liquid Glass only in the rail at the edge.
@@ -41,14 +41,17 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 					},
 					// Wide enough for a headline and its age beside the open note.
 					listWidth: 360,
+					// The picture viewer stands over everything while it is open.
 					presentation:
+						pictureViewer(screen) ??
 						overlay(h, system, {
 							sheet: Option.getOrUndefined(
 								Option.map(screen.actionProblem, cause =>
 									failureAlert({cause, dismiss: screen.dismissProblem, title: ACTION_FAILED})
 								)
 							)
-						}) ?? accountAlert<never>(system, screen.accountSignOut),
+						}) ??
+						accountAlert<never>(system, screen.accountSignOut),
 					retry: screen.retry,
 					// Stash's one section needs no tab bar: the account stands alone at the bar's top-trailing corner, and the tag rail over the list narrows it.
 					sections: {choose: screen.section, items: [], selected: SECTIONS[0].id},

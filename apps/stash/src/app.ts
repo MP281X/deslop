@@ -1,4 +1,4 @@
-import {Array, Effect, Function, Option, Record, Schema, Stream, String, pipe} from 'effect'
+import {Array, Effect, Equal, Function, Option, Record, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -168,6 +168,8 @@ const Screen = Component.define({
 			closeSearch: p.part((el, event: string) =>
 				el.on(event, ownKey('Escape', Message.CloseSearch()), {preventDefault: true})
 			),
+			// The viewer's close, its ✕, a swipe down, Escape or a click outside the picture.
+			closeViewer: p.part((el, event: string) => el.on(event, Message.CloseViewer())),
 			confirmDelete: p.part((el, event: string, id: NoteId) => el.on(event, Message.ConfirmDelete({id}))),
 			deleting: model.deleting,
 			deletingFrom: model.deletingFrom,
@@ -223,6 +225,18 @@ const Screen = Component.define({
 			signedIn: signedIn({account: AsyncResult.value(model.account), saved: model.savedSignOut}),
 			thumbnail: (key: string) => keptFile(model.thumbnails, key),
 			toggleLook: p.part((el, event: string) => el.on(event, Message.ToggleLook())),
+			// The iPhone viewer's turn to another picture, by its key, so a fold reopens on it.
+			turnPicture: p.part((el, event: string) =>
+				el.on(event, (payload: unknown) =>
+					Option.getOrUndefined(
+						Option.map(Schema.decodeUnknownOption(Schema.Struct({src: Schema.String}))(payload), found =>
+							Message.ViewPicture({src: found.src})
+						)
+					)
+				)
+			),
+			// A picture of the open note tapped, which the viewer shows over everything.
+			viewPicture: p.part((el, event: string, src: string) => el.on(event, Message.ViewPicture({src}))),
 			// The notes whose rows wait, dimmed, on a write.
 			waiting: waitingNotes(model),
 			// Each ended write, for its haptic.
@@ -237,10 +251,12 @@ const Screen = Component.define({
 		// `/` opens the web's search over saved notes, or returns to it once open, such as after it found nothing; Escape goes Back while a note is open.
 		const searchable = Array.isReadonlyArrayNonEmpty(valueOf($.model.notes))
 
+		const leave = isDetail($.model.route) ? Option.some(Message.Back()) : Option.none()
 		return [
 			pageKeys<Message>({
 				'/': searchable ? Option.some(Message.OpenSearch()) : Option.none(),
-				Escape: isDetail($.model.route) ? Option.some(Message.Back()) : Option.none()
+				// The viewer closes before the note does.
+				Escape: Option.isSome($.model.viewing) ? Option.some(Message.CloseViewer()) : leave
 			}),
 			Router.subscription(StashRoute, $.model.route, route => Message.Route({route})),
 			Subscription.make(
@@ -321,6 +337,7 @@ const Screen = Component.define({
 		AskDelete: ($, input) => $.evolve({deleting: Option.some(input.id), deletingFrom: input.from}),
 		Back: back,
 		CloseSearch: $ => keepQuery($.set(showing($.model, changeSearch($.model, ''))), $.model.route, ''),
+		CloseViewer: $ => $.evolve({viewing: Option.none()}),
 		ConfirmDelete: ($, input) =>
 			Option.contains($.model.deleting, input.id)
 				? start($.evolve({deleting: Option.none()}), Action.cases.Remove.make({id: input.id}))
@@ -378,7 +395,9 @@ const Screen = Component.define({
 					duplicate: Option.filter($.model.duplicate, id => Option.contains(articleOf(input.route), id)),
 					lastOpen: Option.orElse(articleOf(input.route), () => $.model.lastOpen),
 					retyped: false,
-					route: input.route
+					route: input.route,
+					// Another note, or the list, closes the viewer.
+					viewing: Equal.equals(articleOf(input.route), articleOf($.model.route)) ? $.model.viewing : Option.none()
 				})
 			)
 			// The list a search typed on a note went back to takes that search into its address.
@@ -396,6 +415,7 @@ const Screen = Component.define({
 		Thumbnail: ($, input) => $.evolve({thumbnails: fetchedPicture($.model, input)}),
 		ToggleLook: $ => $.evolve({lookOpen: !$.model.lookOpen}),
 		Unstick: ($, input) => $.evolve({waiting: unstuck($.model, input.id)}),
+		ViewPicture: ($, input) => $.evolve({viewing: Option.some(input.src)}),
 		Wake: $ =>
 			$.evolve({thumbnails: retryPictures($.model)}).run(
 				Command.map(Settle.make({recheck: true}), refused => Message.Refused({refused}))

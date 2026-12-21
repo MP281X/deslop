@@ -116,6 +116,8 @@ export const Model = Schema.Struct({
 	search: Schema.Struct({result: ReadNotes, revision: Schema.Int, text: Schema.String}),
 	// The rows' pictures this device keeps, by their picture's key, as local files: the iPhone draws them offline and never sends its session to fetch them while drawing.
 	thumbnails: Schema.Record(Schema.String, Thumbnail),
+	// The open note's picture the viewer shows over everything, by its key, until it closes or the note goes.
+	viewing: Schema.Option(Schema.String),
 	waiting: Schema.Array(Waiting),
 	writes: Schema.Struct({count: Schema.Int, feedback: Schema.Literals(['error', 'success'])})
 })
@@ -130,6 +132,8 @@ export const Message = UiSchema.TaggedEnum({
 	Back: {},
 	// Escape in the web's search field, or leaving it empty.
 	CloseSearch: {},
+	// The viewer's close, a swipe down on the iPhone, Escape or a click outside the picture on the web.
+	CloseViewer: {},
 	ConfirmDelete: {id: NoteId},
 	DismissDelete: {},
 	DismissedProblem: {},
@@ -164,6 +168,8 @@ export const Message = UiSchema.TaggedEnum({
 	ToggleLook: {},
 	// A retried note never seen being read stops reading after a while: the server may have answered with the note as it was.
 	Unstick: {id: NoteId},
+	// A picture of the open note tapped, or turned to in the viewer, which shows it over everything.
+	ViewPicture: {src: Schema.String},
 	Wake: {}
 })
 
@@ -191,6 +197,7 @@ export function initialModel(route: StashRoute): Model {
 		// A reload or a link keeps the search its address carries.
 		search: {result: AsyncResult.initial(), revision: 0, text: Option.getOrElse(queryOf(route), Function.constant(''))},
 		thumbnails: {},
+		viewing: Option.none(),
 		waiting: [],
 		writes: {count: 0, feedback: 'success'}
 	}

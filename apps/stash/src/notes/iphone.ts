@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, Predicate, String, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {DELETE, deleteItem} from '@deslop/components/components'
 import {NOT_FOUND} from '@deslop/components/format'
@@ -12,7 +12,7 @@ import type {FontWeight, TextStyle} from '@deslop/components/native/modifiers'
 import {chipFlow, list, row, rowAction, section, statusChip, tagChip} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
-import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
+import {NO_SEPARATOR, packageView, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {thumbnail} from '@deslop/components/native/tile'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
@@ -21,8 +21,8 @@ import {APP_TINTS, IPHONE_MARK, iphonePalettes} from '@deslop/components/tokens'
 import type {StashScreen} from '#app'
 
 import {DELETE_IMPACT, NOTE_GONE, NOTE_WORDS, READ_AGAIN, MORE, filterBy, openOn, type libraryRow} from './screen.ts'
-import {inlineRuns, markdownBlocks, runsText} from './shared.ts'
-import type {MarkdownBlock, MarkdownRun} from './shared.ts'
+import {inlineRuns, markdownBlocks, runGroups, runsText} from './shared.ts'
+import type {InlinePicture, MarkdownBlock, MarkdownRun} from './shared.ts'
 
 import type {noteRow, shareRow} from '#home/screen.ts'
 import {OFFLINE_SUMMARY, noteRowId} from '#saved/screen.ts'
@@ -37,6 +37,27 @@ const LOGO = 18
 const FRESH = 8
 // What VoiceOver says first of a row the new mark sets apart.
 const NEW = 'New'
+
+// The gap between a grid's tiles.
+const GRID_GAP = 4
+
+// The viewer's props, by the names Swift reads.
+type PhotoViewerEncoded = {
+	readonly alts?: readonly string[]
+	readonly files?: readonly string[]
+	readonly index?: number
+	readonly keys?: readonly string[]
+}
+
+// Stash's own viewer, which reports `close` when it is dismissed and `turn` with the picture's key when a swipe shows another.
+const photoViewer = packageView<PhotoViewerEncoded>(
+	'PhotoViewerView',
+	{
+		topClose: (node, payload: unknown, host) => host.fire(node, 'close', payload),
+		topTurn: (node, payload: unknown, host) => host.fire(node, 'turn', payload)
+	},
+	'StashNative'
+)
 
 const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
 const LEADING = Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
@@ -88,23 +109,18 @@ function sourceLogo(theme: Theme, note: Pick<ReturnType<typeof noteRow>, 'mark'>
 		)
 }
 
-// A picture across the column at one height whatever it holds, the tile's colour while it loads and after it fails, so the words under it never move: the note's own picture fills it, a picture in its words fits whole.
-function widePicture(
+// A picture at one size whatever it holds, the tile's colour while it loads and after it fails, so the words under it never move: across the column at one height, or a grid's tile at its shape. The note's own picture and a tile fill it, cropped; a picture in its words fits whole.
+function framedPicture(
 	screen: StashScreen,
 	theme: Theme,
 	key: Option.Option<string>,
-	options: {readonly fill: boolean; readonly label: string}
+	options: {readonly fill: boolean; readonly frame: readonly Modifier[]}
 ) {
-	// Expo's frame drops a flexible width beside a fixed height, so the width is its own frame: a wide picture that fills is cropped to the column instead of widening it.
-	const frame = [
-		Modifier.cases.frame.make({height: Option.some(WIDE)}),
-		Modifier.cases.frame.make({maxWidth: Option.some(Infinity), minWidth: Option.some(0)})
-	]
 	// The tile's colour stands in the picture's place while it loads and after it fails; the file, once the device keeps it, is asked for when the place comes on screen.
 	const place = system
 		.Stack<never>()
 		.prop('modifiers', [
-			...frame,
+			...options.frame,
 			Modifier.cases.background.make({
 				cornerRadius: Option.some(IPHONE_MARK.radius),
 				shape: Option.some('roundedRectangle'),
@@ -136,12 +152,10 @@ function widePicture(
 								system.sourceImage<never>(
 									file,
 									[
-										...frame,
+										...options.frame,
 										Modifier.cases.clipped.make({}),
 										Modifier.cases.cornerRadius.make({radius: IPHONE_MARK.radius}),
-										String.isEmpty(options.label)
-											? HIDDEN
-											: Modifier.cases.accessibilityLabel.make({label: options.label})
+										HIDDEN
 									],
 									{fill: options.fill}
 								),
@@ -151,6 +165,106 @@ function widePicture(
 						)
 			})
 	})
+}
+
+// Expo's frame drops a flexible width beside a fixed height, so the width is its own frame: a wide picture that fills is cropped to the column instead of widening it.
+const WIDE_FRAME = [
+	Modifier.cases.frame.make({height: Option.some(WIDE)}),
+	Modifier.cases.frame.make({maxWidth: Option.some(Infinity), minWidth: Option.some(0)})
+]
+// A grid's tile: half the column's width, four by three, its box set before its picture loads.
+const TILE_FRAME = [
+	Modifier.cases.frame.make({maxWidth: Option.some(Infinity), minWidth: Option.some(0)}),
+	Modifier.cases.aspectRatio.make({contentMode: 'fit', ratio: Option.some(4 / 3)})
+]
+
+// A picture a tap opens in the viewer, named for VoiceOver by what it shows.
+function openable(screen: StashScreen, src: string, alt: string, content: ReturnType<typeof framedPicture>) {
+	return screen.viewPicture(
+		system
+			.Button<never>()
+			.key(`open:${src}`)
+			.prop('modifiers', [
+				Modifier.cases.buttonStyle.make({style: 'plain'}),
+				Modifier.cases.accessibilityLabel.make({label: NOTE_WORDS.openPicture(alt)})
+			])
+			.children(content),
+		'buttonPress',
+		src
+	)
+}
+
+// Pictures standing together in the note's words: two or more as one grid, two across, so a post's four photos fit one screen; one alone across the column, whole. A picture that cannot load gives way to its alt text.
+function pictureSet(screen: StashScreen, theme: Theme, pictures: readonly InlinePicture[]) {
+	const shown = Array.filter(pictures, found => !screen.pictureUnavailable(found.src))
+	if (shown.length < 2) {
+		return system
+			.Column<never>()
+			.prop('alignment', 'leading')
+			.prop('spacing', 8)
+			.children(
+				...Array.map(pictures, found =>
+					screen.pictureUnavailable(found.src)
+						? text(found.alt, [SECONDARY]).key(found.src)
+						: openable(
+								screen,
+								found.src,
+								found.alt,
+								framedPicture(screen, theme, Option.some(found.src), {fill: false, frame: WIDE_FRAME})
+							)
+				)
+			)
+	}
+	return system
+		.Column<never>()
+		.prop('spacing', GRID_GAP)
+		.children(
+			...pipe(
+				shown,
+				Array.chunksOf(2),
+				Array.map((pair, at) =>
+					system
+						.Stack<never>()
+						.key(`${at}`)
+						.prop('spacing', GRID_GAP)
+						.children(
+							...Array.map(pair, found =>
+								openable(
+									screen,
+									found.src,
+									found.alt,
+									framedPicture(screen, theme, Option.some(found.src), {fill: true, frame: TILE_FRAME})
+								)
+							),
+							// A last picture alone keeps a tile's width, its neighbour's place left empty.
+							pair.length === 1 && system.Stack<never>().prop('modifiers', [...TILE_FRAME, HIDDEN])
+						)
+				)
+			)
+		)
+}
+
+// The open note's pictures over everything, as Photos shows them: one at a time on black, a swipe turning to the next, a pinch or double tap zooming in, a swipe down or ✕ closing it. It opens on the picture tapped and keeps the one shown across a fold.
+export function pictureViewer(screen: StashScreen) {
+	return Option.getOrUndefined(
+		Option.map(screen.viewer, viewer =>
+			screen.turnPicture(
+				screen.closeViewer(
+					photoViewer<never>()
+						.key('viewer')
+						.prop('keys', Array.map(viewer.pictures, Struct.get('src')))
+						.prop(
+							'files',
+							Array.map(viewer.pictures, found => Option.getOrElse(screen.thumbnail(found.src), Function.constant('')))
+						)
+						.prop('alts', Array.map(viewer.pictures, Struct.get('alt')))
+						.prop('index', viewer.index),
+					'close'
+				),
+				'turn'
+			)
+		)
+	)
 }
 
 // Why a note's read stopped, its state and Read again, in the open note; a failed read keeps Read again apart from the link to the original, so each tap has one effect. While the read Read again started runs, the chip says Reading and Read again stays in its place, disabled, over the same reason, so nothing under it moves.
@@ -433,21 +547,17 @@ function articleBlock(
 	function inline(value: string, options: Parameters<typeof articleLine>[1]) {
 		const runs = inlineRuns(value, note)
 		if (!Array.some(runs, run => Option.isSome(run.image))) return articleLine(runs, options)
-		const groups = Array.groupWith(runs, (next, head) => Option.isNone(next.image) && Option.isNone(head.image))
 		return system
 			.Column<never>()
 			.prop('alignment', 'leading')
 			.prop('spacing', 8)
 			.prop('modifiers', [LEADING, NO_SEPARATOR, ...Option.toArray(Option.fromUndefinedOr(options.anchor))])
 			.children(
-				...Array.map(groups, (group, at) =>
-					Option.match(Array.headNonEmpty(group).image, {
-						onNone: () => articleLine(group, {...options, anchor: undefined}),
-						onSome: picture =>
-							screen.pictureUnavailable(picture.src)
-								? text(picture.alt, [SECONDARY])
-								: widePicture(screen, theme, Option.some(picture.src), {fill: false, label: picture.alt})
-					}).key(`${at}`)
+				...Array.map(runGroups(runs), (group, at) =>
+					(Array.isReadonlyArrayEmpty(group.pictures)
+						? articleLine(group.runs, {...options, anchor: undefined})
+						: pictureSet(screen, theme, group.pictures)
+					).key(`${at}`)
 				)
 			)
 	}
@@ -533,8 +643,17 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 								)
 							)
 						).key('tags'),
-					Option.isSome(screen.picture(note)) &&
-						widePicture(screen, theme, screen.picture(note), {fill: true, label: ''}),
+					// The note's own picture, a tap from the viewer.
+					Option.getOrUndefined(
+						Option.map(screen.picture(note), src =>
+							openable(
+								screen,
+								src,
+								note.title,
+								framedPicture(screen, theme, Option.some(src), {fill: true, frame: WIDE_FRAME})
+							)
+						)
+					),
 					String.isNonEmpty(found.gist) &&
 						text(found.gist, [Modifier.cases.font.make({textStyle: Option.some('body')})]),
 					found.summaryOnly && text(OFFLINE_SUMMARY, [SECONDARY])

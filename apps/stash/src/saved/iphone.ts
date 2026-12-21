@@ -6,7 +6,7 @@ import {Modifier} from '@deslop/components/native/modifiers'
 import {linkRow, list, section, verdictRow} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
 import {listMessage, searching} from '@deslop/components/native/states'
-import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
+import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {shownItem} from '@deslop/components/panes'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
@@ -20,6 +20,9 @@ import {SEARCHING, SECTIONS} from '#home/shared.ts'
 import type {TagName} from '#notes/contract.ts'
 import {noteListRow, unsentRow} from '#notes/iphone.ts'
 import {ALL, NOTES, TAGS, filterBy} from '#notes/screen.ts'
+
+// How far past the groups' edge the tag rail reaches, the inset groups' margin, so its tags run to the column's edge.
+const RAIL_BLEED = 20
 
 type Results = Option.Option.Value<StashScreen['home']['results']>
 
@@ -98,44 +101,60 @@ function railChip(
 	)
 }
 
-// The tags over the notes, the most used first, on one line that scrolls sideways under the thumb: `All`, then each a tap from narrowing the notes to it. It stands on the canvas, not in a group, so it reads as the list's control rather than a row.
+// The tags over the notes, the most used first, on one line that scrolls sideways under the thumb: `All`, then each a tap from narrowing the notes to it. It stands on the canvas as the section's header, never a row, so no group's rounded corner clips it: it reaches past the groups' edges to the column's, its tags running off the edge as they scroll, its first tag on the title's edge.
 function tagRail(screen: StashScreen, theme: Theme) {
 	const rail = screen.home.rail
 	if (Array.isReadonlyArrayEmpty(rail.tags)) return undefined
-	return section<never>(system, 'rail', '', [
-		system
-			.Scroll<never>()
-			.key('rail')
-			.prop('axes', 'horizontal')
-			.prop('showsIndicators', false)
-			.prop('modifiers', [
-				Modifier.cases.listRowBackground.make({color: iphonePalettes[theme.scheme].canvas}),
-				NO_SEPARATOR,
-				// The rail's row has no side insets, so it scrolls to the edges of the groups under it, its first tag on the title's edge.
-				Modifier.cases.listRowInsets.make({
-					bottom: Option.none(),
-					leading: Option.some(0),
-					top: Option.none(),
-					trailing: Option.some(0)
-				})
-			])
-			.children(
-				system
-					.Stack<never>()
-					.prop('spacing', 8)
-					.children(
-						railChip(screen, theme, {chosen: Option.isNone(rail.chosen), label: ALL, spoken: ALL, tag: Option.none()}),
-						...Array.map(rail.tags, choice =>
-							railChip(screen, theme, {
-								chosen: Option.contains(rail.chosen, choice.tag),
-								label: `#${choice.tag}`,
-								spoken: filterBy(choice.tag),
-								tag: Option.some(choice.tag)
-							})
+	return system
+		.Section<never>()
+		.key('rail')
+		.children(
+			system
+				.Slot<never>()
+				.prop('name', 'header')
+				.children(
+					system
+						.Scroll<never>()
+						.key('rail')
+						.prop('axes', 'horizontal')
+						.prop('showsIndicators', false)
+						.prop('modifiers', [
+							// The header's own insets go, so the rail starts on the groups' edge, then reaches the column's past the group margin on each side.
+							Modifier.cases.listRowInsets.make({
+								bottom: Option.some(8),
+								leading: Option.some(0),
+								top: Option.some(0),
+								trailing: Option.some(0)
+							}),
+							Modifier.cases.padding.make({leading: Option.some(-RAIL_BLEED), trailing: Option.some(-RAIL_BLEED)})
+						])
+						.children(
+							system
+								.Stack<never>()
+								.prop('spacing', 8)
+								.prop('modifiers', [
+									Modifier.cases.padding.make({leading: Option.some(RAIL_BLEED), trailing: Option.some(RAIL_BLEED)})
+								])
+								.children(
+									railChip(screen, theme, {
+										chosen: Option.isNone(rail.chosen),
+										label: ALL,
+										spoken: ALL,
+										tag: Option.none()
+									}),
+									...Array.map(rail.tags, choice =>
+										railChip(screen, theme, {
+											chosen: Option.contains(rail.chosen, choice.tag),
+											label: `#${choice.tag}`,
+											spoken: filterBy(choice.tag),
+											tag: Option.some(choice.tag)
+										})
+									)
+								)
 						)
-					)
-			)
-	])
+				),
+			system.Slot<never>().prop('name', 'content')
+		)
 }
 
 // The home's list, folded or beside the open note, on the system's grouped surfaces: the tag rail, what needs a look only while something does, then the shares still on their way and every note newest first; a search of words lists what it found below it. Beside the detail, the note it shows is selected before any tap.

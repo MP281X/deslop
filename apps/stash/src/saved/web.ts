@@ -19,6 +19,7 @@ import {
 import {Empty, Notice} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
+import {Lightbox, PhotoGrid, PhotoOpen} from '@deslop/components/web/photos'
 import type {PaneOptions} from '@deslop/components/web/shell'
 import {Picture} from '@deslop/components/web/status'
 import {Cell, Matched, Meta, RowTarget, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
@@ -30,9 +31,10 @@ import {StashRoute, queryParam} from '#reads'
 import {OFFLINE_SUMMARY} from './screen.ts'
 
 import type {TagName} from '#notes/contract.ts'
-import {NOTES, NOTE_GONE, NOTE_WORDS, READ_AGAIN, filterBy, lineOf, openOn} from '#notes/screen.ts'
+import {NOTES, NOTE_GONE, NOTE_WORDS, PICTURES, READ_AGAIN, filterBy, lineOf, openOn} from '#notes/screen.ts'
 import type {libraryRow} from '#notes/screen.ts'
-import {inlineRuns, markdownBlocks} from '#notes/shared.ts'
+import {inlineRuns, markdownBlocks, runGroups} from '#notes/shared.ts'
+import type {InlinePicture, MarkdownRun} from '#notes/shared.ts'
 import {COLUMNS, TRACKS, cover, filterHref, pictureBox, sourceLogo, thumbnail} from '#notes/web.ts'
 
 // Read again sits where a failed read shows. While the scheduler owns the next attempt, a write runs or the read it started, it stays in its place, disabled, so nothing beside it moves.
@@ -135,18 +137,21 @@ export function notesTable(
 	})
 }
 
-function inline(h: WebHost, screen: StashScreen, text: string, note: ReturnType<typeof libraryRow>) {
-	return Array.map(inlineRuns(text, note), (run, index) => {
-		const picture = Option.getOrUndefined(run.image)
-		if (Predicate.isNotUndefined(picture)) {
-			if (screen.pictureUnavailable(picture.src)) return picture.alt
-			// A picture whose shape the article names keeps its box from the first frame.
-			const size = Option.getOrUndefined(Option.map(picture.size, pictureBox))
-			return screen.pictureFailed(
-				Picture(h, picture.src, {alt: picture.alt, size}).key(`${index}`),
-				'error',
-				picture.src
-			)
+// A picture in the note's words, a tap from the viewer: alone it keeps its own shape, reserved before it loads, and in a grid it fills its tile. One that cannot load gives way to its alt text.
+function picture(h: WebHost, screen: StashScreen, found: InlinePicture, options: {readonly tile: boolean}) {
+	// A picture whose shape the article names keeps its box from the first frame.
+	const size = options.tile ? undefined : Option.getOrUndefined(Option.map(found.size, pictureBox))
+	return screen
+		.viewPicture(PhotoOpen(h, NOTE_WORDS.openPicture(found.alt)).key(found.src), 'click', found.src)
+		.children(screen.pictureFailed(Picture(h, found.src, {alt: found.alt, size}), 'error', found.src))
+}
+
+function inline(h: WebHost, screen: StashScreen, runs: readonly MarkdownRun[]) {
+	return Array.map(runs, (run, index) => {
+		const found = Option.getOrUndefined(run.image)
+		if (Predicate.isNotUndefined(found)) {
+			if (screen.pictureUnavailable(found.src)) return found.alt
+			return picture(h, screen, found, {tile: false})
 		}
 		const href = Option.getOrUndefined(run.href)
 		if (Predicate.isNotUndefined(href)) return ExternalLink(h, {href}).key(`${index}`).children(run.text)
@@ -165,30 +170,51 @@ function block(
 	index: number
 ) {
 	if (content.kind === 'heading') {
-		return ProseText(h, content.level <= 2 ? 'heading' : 'subheading')
-			.key(`${index}`)
-			.children(inline(h, screen, content.text, note))
+		return [
+			ProseText(h, content.level <= 2 ? 'heading' : 'subheading')
+				.key(`${index}`)
+				.children(inline(h, screen, inlineRuns(content.text, note)))
+		]
 	}
 	if (content.kind === 'list' || content.kind === 'ordered') {
-		return ProseList(h, content.kind)
-			.key(`${index}`)
-			.children(
-				...Array.map(content.items, (item, at) =>
-					ProseItem(h)
-						.key(`${at}`)
-						.children(inline(h, screen, item, note))
+		return [
+			ProseList(h, content.kind)
+				.key(`${index}`)
+				.children(
+					...Array.map(content.items, (item, at) =>
+						ProseItem(h)
+							.key(`${at}`)
+							.children(inline(h, screen, inlineRuns(item, note)))
+					)
 				)
-			)
+		]
 	}
 	if (content.kind === 'quote') {
-		return ProseText(h, 'quote')
-			.key(`${index}`)
-			.children(inline(h, screen, content.text, note))
+		return [
+			ProseText(h, 'quote')
+				.key(`${index}`)
+				.children(inline(h, screen, inlineRuns(content.text, note)))
+		]
 	}
-	if (content.kind === 'code') return ProseCode(h, content.text).key(`${index}`)
-	return ProseText(h, 'paragraph')
-		.key(`${index}`)
-		.children(inline(h, screen, content.text, note))
+	if (content.kind === 'code') return [ProseCode(h, content.text).key(`${index}`)]
+	// A paragraph's words, and each set of pictures standing together in it as one grid between them; a picture alone keeps its shape.
+	return Array.map(runGroups(inlineRuns(content.text, note)), (group, at) => {
+		const shown = Array.filter(group.pictures, found => !screen.pictureUnavailable(found.src))
+		if (shown.length < 2) {
+			return ProseText(h, 'paragraph')
+				.key(`${index}:${at}`)
+				.children(
+					Array.isReadonlyArrayEmpty(group.pictures)
+						? inline(h, screen, group.runs)
+						: Array.map(group.pictures, found =>
+								screen.pictureUnavailable(found.src) ? found.alt : picture(h, screen, found, {tile: false})
+							)
+				)
+		}
+		return PhotoGrid(h, {count: shown.length, label: NOTE_WORDS.pictures(shown.length)})
+			.key(`${index}:${at}`)
+			.children(Array.map(shown, found => picture(h, screen, found, {tile: true})))
+	})
 }
 
 // Why the open note needs a look, with Read again where it can help: a failed read, one still running, or an update of a kept copy. Read again keeps its words and its place, disabled, while the read it started runs, so the text under the notice never moves.
@@ -237,7 +263,7 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 			const body = pipe(
 				markdownBlocks(found.body, {owner: note}),
 				Array.filter(content => content.kind !== 'rule'),
-				Array.map((content, index) => block(h, screen, note, content, index))
+				Array.flatMap((content, index) => block(h, screen, note, content, index))
 			)
 			return {
 				content: () => [
@@ -253,7 +279,18 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 							),
 							// Under the gist, as on the iPhone: it lands once the text is known not to come, so nothing above it moves.
 							found.summaryOnly && BlockLabel(h, {label: OFFLINE_SUMMARY})
+						),
+					// The picture tapped, over everything, turning through the note's others.
+					Option.getOrUndefined(
+						Option.map(screen.viewer, viewer =>
+							Lightbox(h, {
+								dismiss: screen.closeViewer,
+								index: viewer.index,
+								label: PICTURES,
+								pictures: viewer.pictures
+							}).key(`viewer:${note.id}`)
 						)
+					)
 				],
 				controls: Toolbar(h, {
 					actions: [

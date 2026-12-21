@@ -72,3 +72,25 @@ it('shows a post’s photos without their own addresses, and keeps the links it 
 	)
 	assert.deepStrictEqual(plan.posts, ['9'])
 })
+
+it('leaves out a link the post’s words already show whole', () => {
+	const shared = Schema.decodeSync(FxConversation)({
+		status: {
+			...post('1', 'a', 'GitHub: https://github.com/rivet-dev/open-orange and https://t.co/abc', 1),
+			raw_text: {
+				facets: [
+					{replacement: 'https://github.com/rivet-dev/open-orange'},
+					{replacement: 'https://openorange.dev/docs/'}
+				]
+			}
+		}
+	})
+	assert.strictEqual(
+		conversationExtraction(
+			new URL('https://x.com/usera/status/1'),
+			conversationPlan(shared, shared.status, Option.none()),
+			[]
+		).text,
+		'**Name a (@usera)**: GitHub: https://github.com/rivet-dev/open-orange and https://t.co/abc\n\n[https://openorange.dev/docs/](https://openorange.dev/docs/)'
+	)
+})
