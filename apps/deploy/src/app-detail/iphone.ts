@@ -8,7 +8,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
-import {LIVE, processSection, tracesSite} from './screen.ts'
+import {tracesSite} from './screen.ts'
 
 import {processRow, subtreeRows, resourceBands} from '#home/iphone.ts'
 import {PROCESS_HOUR, subtree, capacityBands, hasReadings, restartTrack} from '#home/screen.ts'
@@ -78,13 +78,12 @@ export function chartSection(screen: DeployScreen, theme: Theme, id: Option.Opti
 // The service's processes: its hour's forest when the hour holds one, titled for its hour whatever the range, else what the inventory last read.
 function processRows(screen: DeployScreen, theme: Theme, app: NonNullable<DeployScreen['detail']>) {
 	const hour = subtree(screen.processBoard, app.item, screen, {detail: true})
-	const live = processSection(app, LIVE)
 	const charted = app.charted && Option.isSome(screen.machine) && hour.hasChildren
 	return {
 		rows: [
 			...(charted
 				? subtreeRows(screen, theme, hour)
-				: Array.map(live.rows, process =>
+				: Array.map(app.processes, process =>
 						processRow(screen, theme, {
 							depth: process.depth,
 							key: process.key,
@@ -95,7 +94,7 @@ function processRows(screen: DeployScreen, theme: Theme, app: NonNullable<Deploy
 							usage: process.stopped ? '' : process.value
 						})
 					)),
-			problemRow(theme, 'processes-problem', live.problem)
+			problemRow(theme, 'processes-problem', app.processProblem)
 		],
 		title: charted ? PROCESS_HOUR : 'Processes'
 	}

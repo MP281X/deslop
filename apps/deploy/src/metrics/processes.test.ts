@@ -5,7 +5,6 @@ import {
 	DateTime,
 	Effect,
 	Fiber,
-	HashMap,
 	Number,
 	Option,
 	PubSub,
@@ -20,9 +19,9 @@ import {
 
 import {TestClock} from 'effect/testing'
 
-import {ProcessSample, ProcessUsage, ProcessTotal} from './contract.ts'
+import {ProcessSample, ProcessUsage} from './contract.ts'
 import type {AppHistoryFrame} from './contract.ts'
-import {makeAppHistories, processSlots} from './processes.ts'
+import {makeAppHistories} from './processes.ts'
 import type {ProcessUpdate} from './processes.ts'
 import {appHistoryFrames, packAppHistory, processTrackUsage} from './shared.ts'
 
@@ -138,37 +137,6 @@ it.effect(
 		})
 	}, Effect.scoped)
 )
-
-it('weights partial hours within the chart slot and excludes missing CPU deltas, gaps and future readings', () => {
-	const now = DateTime.makeUnsafe('2026-12-16T13:00:00Z')
-	const end = DateTime.makeUnsafe('2026-12-11T12:00:00Z')
-	const total = {cpu: 12, detail: '', memory: 300, name: 'node', readings: 3, time: end, unread: 1}
-	const totals = Array.map(
-		[
-			{...total, cpu: 8, memory: 100, readings: 1, time: DateTime.subtract(end, {hours: 2}), unread: 0},
-			total,
-			{...total, cpu: 6, memory: 40, name: 'helper', readings: 0, unread: 0},
-			{...total, time: DateTime.add(end, {milliseconds: 1}), unread: 3},
-			{...total, time: DateTime.subtract(now, {days: 10})},
-			{...total, time: DateTime.add(now, {seconds: 1})}
-		],
-		value => ProcessTotal.make(value)
-	)
-	const slots = processSlots(HashMap.empty(), totals, now)
-	const key = DateTime.toEpochMillis(end) / 14_400_000
-	assert.strictEqual(HashMap.size(slots), 2)
-	const first = Option.getOrThrow(HashMap.get(slots, key))
-	assert.deepStrictEqual(
-		Array.map(first, track => [track.label.name, track.cpu, track.memory]),
-		[
-			['node', Option.some(20 / 3), 100],
-			['helper', Option.some(1.5), 10]
-		]
-	)
-	assert.deepStrictEqual(Option.getOrThrow(HashMap.get(slots, Number.increment(key)))[0]?.cpu, Option.none())
-	const changed = processSlots(slots, [...totals, ProcessTotal.make({...total, time: now})], now)
-	assert.strictEqual(Option.getOrThrow(HashMap.get(changed, key)), first)
-})
 
 function worker(instance: string, pid: number, cpu: Option.Option<number>) {
 	return Process.make({

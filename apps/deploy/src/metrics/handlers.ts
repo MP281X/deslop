@@ -17,7 +17,7 @@ import type {InventoryItem} from '#inventory/contract.ts'
 import {workloadName} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
-import {readScreen} from '#workspace/screen.ts'
+import {readMachine} from '#workspace/screen.ts'
 
 // The home's metric for each measure the model can rank by.
 const USAGE = {cpu: 'cpu', disk: 'storage', memory: 'memory'} as const satisfies Record<ResourceSort, TimelineMetric>
@@ -100,7 +100,7 @@ export const metricsToolHandlers = metricsTools.toLayer(
 					item => item.kind === 'exposure' || HashSet.has(named, workloadName(item))
 				)
 				// The home's rows, ranked by the measure the model ranked: CPU, RAM or disk.
-				const home = readScreen(read, {page: 'machine', usage: USAGE[input.result.sort]})
+				const home = readMachine(read, USAGE[input.result.sort])
 				return yield* renderMcp(h =>
 					resourcesView(h, home, {hour: Duration.equals(input.result.minutes, Duration.hours(1))})
 				)
@@ -113,7 +113,6 @@ export const metricsHandlers = MetricsRpcs.toLayer(
 	Effect.map(Metrics, metrics =>
 		MetricsRpcs.of({
 			'metrics.app': metrics.watchApp,
-			'metrics.processDays': metrics.watchProcessDays,
 			'metrics.starts': Function.constant(metrics.watchStarts),
 			'metrics.watch': metrics.watch
 		})

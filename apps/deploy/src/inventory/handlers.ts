@@ -14,7 +14,7 @@ import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
 import type {AppStorage} from '#metrics/contract.ts'
 import {pageRead, viewServices} from '#metrics/handlers.ts'
-import {readScreen} from '#workspace/screen.ts'
+import {readPage} from '#workspace/screen.ts'
 
 export type PageLimit = typeof PageLimit.Type
 export const PageLimit = pipe(
@@ -81,16 +81,16 @@ export const inventoryToolHandlers = inventoryTools.toLayer(
 				// Exposures stay, since an app's row reads its site from them.
 				const read = yield* pageRead(services, item => item.kind === 'exposure' || HashSet.has(named, item.id))
 				const pages = {
-					apps: readScreen(read, {page: 'apps'}),
+					apps: readPage(read, 'apps'),
 					exposures: pipe(
 						input.result.exposures,
 						Option.filter(Array.isReadonlyArrayNonEmpty),
-						Option.map(() => readScreen(read, {page: 'exposures'}))
+						Option.map(() => readPage(read, 'exposures'))
 					),
 					jobs: pipe(
 						input.result.jobs,
 						Option.filter(Array.isReadonlyArrayNonEmpty),
-						Option.map(() => readScreen(read, {page: 'jobs'}))
+						Option.map(() => readPage(read, 'jobs'))
 					)
 				}
 				return yield* renderMcp(h => appsView(h, pages))

@@ -17,17 +17,14 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import {SLOTS, momentOf} from '@deslop/components/board'
-import {inZone, couldNotLoad} from '@deslop/components/format'
-import {Range} from '@deslop/components/range'
+import {couldNotLoad} from '@deslop/components/format'
+import type {Range} from '@deslop/components/range'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
-
-import {TEN_DAYS} from '#reads'
 
 import {ItemId} from '#inventory/contract.ts'
 import type {AppId, InventoryWatch} from '#inventory/contract.ts'
 import type {AppSample, AppStorage, MachineHistory, Sample} from '#metrics/contract.ts'
-import {bytesLabel} from '#metrics/screen.ts'
 import type {MetricsRead} from '#metrics/screen.ts'
 
 export const MACHINE = ItemId.make('machine')
@@ -46,29 +43,14 @@ export function machineHost(snapshot: Pick<InventoryWatch, 'items'>) {
 	)
 }
 
-// What is used of what there is, so the figure says what its number is; a unit both share is said once.
-export function usedLabel(used: number, total: number) {
-	if (total <= 0) return bytesLabel(used)
-	const part = bytesLabel(used)
-	const whole = bytesLabel(total)
-	return String.endsWith(part, String.slice(whole, -3))
-		? `${String.slice(part, 0, -3)} / ${whole}`
-		: `${part} / ${whole}`
-}
-
 export function machineDetail(snapshot: InventoryWatch, history: Option.Option<MachineHistory>) {
 	const latest = Option.flatMap(history, found => Array.last(found.samples))
-	const disks = Option.match(history, {onNone: Array.empty, onSome: found => found.disks})
-	const used = Number.sumAll(Array.map(disks, Struct.get('used')))
-	const total = Number.sumAll(Array.map(disks, Struct.get('total')))
-
 	return {
-		disk: total > 0 ? usedLabel(used, total) : '—',
-		diskTotal: total,
-		diskUsed: Option.liftPredicate(used, () => total > 0),
-		history,
-		// The machine's CPU as last measured, apart from the span's slots, which a long span averages.
-		latestCpu: Option.flatMap(history, Struct.get('latestCpu')),
+		diskTotal: pipe(
+			history,
+			Option.map(found => Number.sumAll(Array.map(found.disks, Struct.get('total')))),
+			Option.getOrElse(Function.constant(0))
+		),
 		memoryTotal: Option.match(latest, {onNone: Function.constant(0), onSome: sample => sample.memoryTotal}),
 		name: Option.match(machineHost(snapshot), {
 			onNone: Function.constant('Machine'),
@@ -95,8 +77,8 @@ export type Board = {
 	readonly moments: readonly Option.Option<Moment>[]
 	// Whether its history is still to be read: its sparks then wait in place.
 	readonly pending: boolean
-	// The span the board covers, which names its moments: a range of the menu, or the ten days a detail sets it against.
-	readonly range: Span
+	// The span the board covers, which names its moments.
+	readonly range: Range
 	// One slot's length in milliseconds.
 	readonly slot: number
 	readonly time: DateTime.Utc
@@ -118,13 +100,9 @@ export function boardEnd(board: Board) {
 
 export type HistoryFields = Schema.Struct.Type<typeof MachineHistory.fields>
 
-// The spans a board covers: the range the screen reads, and the ten days a detail sets it against.
-export type Span = typeof Span.Type
-export const Span = Schema.Union([Range, Schema.Literal('10d')])
-
 // The history's slots as the board's 60, each with its newest sample.
-export function boardOf(history: HistoryFields, span: Span) {
-	const slot = Duration.toMillis(span === '10d' ? TEN_DAYS : TIME_FRAME_DURATIONS[span]) / SLOTS
+export function boardOf(history: HistoryFields, span: Range) {
+	const slot = Duration.toMillis(TIME_FRAME_DURATIONS[span]) / SLOTS
 	const first = slotNumber(slot, DateTime.toEpochMillis(history.time)) - Number.decrement(SLOTS)
 	const samples = Record.fromIterableWith(history.samples, (sample: Sample) =>
 		Tuple.make(
@@ -166,29 +144,10 @@ export function boardOf(history: HistoryFields, span: Span) {
 	} satisfies Board
 }
 
-// The first slot also holds any visible part of the preceding slot, as on the server.
-export function slotSpan(board: Board, index: number) {
-	const start = (board.first + index) * board.slot
-	return {
-		end: DateTime.makeUnsafe(start + board.slot),
-		start: DateTime.makeUnsafe(index === 0 ? DateTime.toEpochMillis(board.time) - board.slot * SLOTS : start)
-	}
-}
-
-// A four-hour slot needs both the date and the clock. The edge slots cover
-// the partial spans at the start and end of the rolling ten days.
-export function dayReadout(board: Board, index: number) {
-	const span = slotSpan(board, index)
-	const end = DateTime.min(board.time, span.end)
-	const day = inZone(span.start, 'day')
-	const until = inZone(end, 'day')
-	return `${day} ${inZone(span.start, 'minute')}–${until === day ? '' : `${until} `}${inZone(end, 'minute')}`
-}
-
 const boards = new WeakMap<HistoryFields, Board>()
 
 // The history as a board over its span, kept for as long as the history is the one drawn; each span has its own history.
-export function boardOfHistory(history: HistoryFields, span: Span) {
+export function boardOfHistory(history: HistoryFields, span: Range) {
 	const saved = boards.get(history)
 	if (Predicate.isNotUndefined(saved)) return saved
 	const board = boardOf(history, span)
@@ -260,13 +219,6 @@ export function fixedLinePoints(readings: readonly Option.Option<number>[], capa
 			onNone: () => [],
 			onSome: value => [{x, y: Number.clamp(value / capacity, {maximum: 1, minimum: 0})}]
 		})
-	)
-}
-
-export function linePoints(board: Board, id: Option.Option<AppId>, read: typeof memoryAt, capacity: number) {
-	return fixedLinePoints(
-		Array.map(board.moments, moment => read(moment, id)),
-		capacity
 	)
 }
 

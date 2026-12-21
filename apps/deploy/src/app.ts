@@ -91,7 +91,6 @@ const Screen = Component.define({
 		...model,
 		...selectHistory(model, props.route, AsyncResult.initial()),
 		awaitRanking: Option.isNone(appOf(props.route)),
-		context: AsyncResult.initial(),
 		failures: Option.some([]),
 		metrics: AsyncResult.initial(),
 		route: props.route,
@@ -102,7 +101,6 @@ const Screen = Component.define({
 	init: $ => ({
 		appHistory: AsyncResult.initial(),
 		awaitRanking: Option.isNone(appOf($.props.route)),
-		context: AsyncResult.initial(),
 		effectiveApp: Option.none(),
 		expanded: [],
 		failures: Option.some([]),
@@ -110,8 +108,6 @@ const Screen = Component.define({
 		inventory: AsyncResult.initial(),
 		jumpKey: false,
 		metrics: AsyncResult.initial(),
-		processDays: AsyncResult.initial(),
-		query: '',
 		route: $.props.route,
 		signedIn: Option.none(),
 		sort: Option.none(),
@@ -167,7 +163,6 @@ const Screen = Component.define({
 			return $.evolve({appHistory: message.result})
 		},
 		CloseJump: $ => $.evolve({jumpKey: !$.model.jumpKey}),
-		Context: ($, message) => $.evolve({context: message.result}),
 		ExpandApp: ($, message) => {
 			const route = $.model.route
 			if (!DeployRoute.isAnyOf(['Home'])(route)) return $.model
@@ -231,10 +226,6 @@ const Screen = Component.define({
 					)
 				)
 			)
-		},
-		ProcessDays: ($, message) => {
-			if (!Option.contains($.model.effectiveApp, message.id)) return $.model
-			return $.evolve({processDays: message.result})
 		},
 		Route: ($, message) => {
 			const next = $.evolve({

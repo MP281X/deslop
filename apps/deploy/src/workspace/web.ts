@@ -13,12 +13,12 @@ import type {DeployScreen} from '#app'
 import {SECTIONS} from './screen.ts'
 
 import {appsTable, emptyLine} from '#home/view.ts'
-import type {AppsTableOptions} from '#home/view.ts'
+import type {ListPageOptions} from '#home/view.ts'
 import {machinePage} from '#machine/web.ts'
 
 // An apps page, or with nothing to list its empty state in the list's place.
-export function appsPage(h: WebHost, screen: AppsTableOptions) {
-	if (Array.isReadonlyArrayEmpty(screen.list) && Array.isReadonlyArrayEmpty(screen.previews)) {
+export function appsPage(h: WebHost, screen: ListPageOptions) {
+	if (Array.isReadonlyArrayEmpty([...screen.workloads, ...screen.simple, ...screen.previews])) {
 		return [Empty(h, {symbol: sectionOf(SECTIONS, screen.page).symbol, title: screen.emptyLabel})]
 	}
 	return [...emptyLine(h, screen), appsTable(h, screen)]

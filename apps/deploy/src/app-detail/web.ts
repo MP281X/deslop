@@ -12,7 +12,7 @@ import {Cell, Meta, RowExternal, Table, TableRow, Text} from '@deslop/components
 
 import type {DeployScreen} from '#app'
 
-import {LIVE, processSection, tracesSite} from './screen.ts'
+import {tracesSite} from './screen.ts'
 
 import {capacityAxis, capacityBands, hasReadings, restartTrack, trackOf} from '#home/screen.ts'
 import {processTree, trackSpark} from '#home/view.ts'
@@ -134,7 +134,6 @@ export function detail(h: WebHost, screen: DeployScreen, app: NonNullable<Deploy
 				: [{id: site.id, line: site.line, name: site.label, tone, url: site.url}]
 		})
 	]
-	const processes = processSection(app, LIVE)
 	const tree = processTree(h, screen)
 	return [
 		Predicate.isNotUndefined(app.reason) &&
@@ -142,14 +141,13 @@ export function detail(h: WebHost, screen: DeployScreen, app: NonNullable<Deploy
 		...usageBlocks(h, screen, app),
 		problemRow(h, 'hour-problem', app.hourProblem),
 		(Predicate.isNotUndefined(tree) ||
-			Array.isReadonlyArrayNonEmpty(processes.rows) ||
-			Option.isSome(processes.note) ||
-			Option.isSome(processes.problem)) &&
+			Array.isReadonlyArrayNonEmpty(app.processes) ||
+			Option.isSome(app.processProblem)) &&
 			Block(h, {flush: Predicate.isNotUndefined(tree), key: 'processes', label: 'Processes'}).children(
-				BlockLabel(h, {count: processes.rows.length, label: 'Processes'}),
+				BlockLabel(h, {count: app.processes.length, label: 'Processes'}),
 				tree ??
 					Tree(h, 'Processes').children(
-						Array.map(processes.rows, process =>
+						Array.map(app.processes, process =>
 							TreeRow(h, {
 								depth: process.depth,
 								key: process.key,
@@ -159,8 +157,7 @@ export function detail(h: WebHost, screen: DeployScreen, app: NonNullable<Deploy
 							})
 						)
 					),
-				Option.getOrUndefined(Option.map(processes.note, text => Meta(h, text))),
-				problemRow(h, 'processes-problem', processes.problem)
+				problemRow(h, 'processes-problem', app.processProblem)
 			),
 		Array.isReadonlyArrayNonEmpty(links) &&
 			Block(h, {flush: true, key: 'links', label: 'Links'}).children(

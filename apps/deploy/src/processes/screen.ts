@@ -6,9 +6,8 @@ import {STATUS, percentOf} from '@deslop/components/format'
 import {processList} from './shared.ts'
 
 import {INSTANCE_TRACK_PREFIX, type InventoryItem, ProcessTrack} from '#inventory/contract.ts'
-import type {AppHour, ProcessDays} from '#metrics/contract.ts'
+import type {AppHour} from '#metrics/contract.ts'
 import {bytesLabel} from '#metrics/screen.ts'
-import {processAverage} from '#metrics/shared.ts'
 
 const heaviest = pipe(
 	Order.flip(Order.Number),
@@ -30,57 +29,6 @@ function roleRow(entry: {depth: number; row: ProcessTrack; title: string}, optio
 		stopped: options.stopped,
 		value: options.stopped ? STATUS.stopped : usageLabel(entry.row.cpu, Option.some(entry.row.memory))
 	}
-}
-
-// The part of the hour a chart's picked slot stands for: readings after `start`, up to and including `end`.
-export type ProcessInterval = {readonly end: DateTime.Utc; readonly start: DateTime.Utc}
-
-export function processRowsAt(history: ProcessDays, slot: number) {
-	return pipe(
-		history.slots,
-		Array.findFirst(entry => entry[0] === slot),
-		Option.match({onNone: Array.empty<ProcessTrack>, onSome: entry => entry[1]}),
-		Array.sort(heaviest),
-		processList,
-		Array.map(entry => roleRow(entry, {stopped: false}))
-	)
-}
-
-// A service's processes by instance over one span of the hour, heaviest first: each one's mean over the span's readings of the service. A reading that didn't hold an executable counts it as using nothing then, as an app missing from a measured sample does; one whose CPU wasn't read yet counts for memory alone. Executables the span never read are absent.
-export function processRowsBetween(history: AppHour, span: ProcessInterval) {
-	const tracks = Array.map(history.processes, track => ({
-		samples: Array.filter(
-			track.samples,
-			sample => DateTime.isGreaterThan(sample.time, span.start) && DateTime.isLessThanOrEqualTo(sample.time, span.end)
-		),
-		track
-	}))
-	const readings = pipe(
-		tracks,
-		Array.flatMap(entry => Array.map(entry.samples, sample => DateTime.toEpochMillis(sample.time))),
-		Array.dedupe
-	).length
-	return pipe(
-		tracks,
-		Array.filter(entry => Array.isReadonlyArrayNonEmpty(entry.samples)),
-		Array.map(entry => {
-			const cpu = Array.getSomes(Array.map(entry.samples, Struct.get('cpu')))
-			return ProcessTrack.make({
-				...processAverage({
-					cpu: Number.sumAll(cpu),
-					memory: Number.sumAll(Array.map(entry.samples, Struct.get('memory'))),
-					readings,
-					unread: entry.samples.length - cpu.length
-				}),
-				key: entry.track.key,
-				label: entry.track.label,
-				parentKey: entry.track.parentKey
-			})
-		}),
-		Array.sort(heaviest),
-		processList,
-		Array.map(entry => roleRow(entry, {stopped: false}))
-	)
 }
 
 // A service's processes by instance, heaviest first: the live readings, then each one that stopped in the last hour, which says so in place of a memory it no longer holds.

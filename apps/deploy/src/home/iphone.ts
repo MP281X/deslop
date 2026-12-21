@@ -17,7 +17,7 @@ import {iphonePalettes, resourceInks} from '@deslop/components/tokens'
 import type {DeployScreen} from '#app'
 
 import type {Track, TimelineMetric, Series, Alarm, subtree} from './screen.ts'
-import {capacityAxis, capacityBands, figuresOf, latestOf, restartTrack, trackOf} from './screen.ts'
+import {capacityAxis, capacityBands, latestOf, restartTrack, trackOf} from './screen.ts'
 
 import type {AppId} from '#inventory/contract.ts'
 import {processMark} from '#inventory/screen.ts'
@@ -26,15 +26,12 @@ import {usageLabel} from '#processes/screen.ts'
 
 export type Machine = Option.Option.Value<DeployScreen['machine']>
 
-// A row's figures: the newest CPU and RAM, such as the inventory's own reading while the hour loads, or that the hour is still being read when nothing is read yet, so the line holds its place either way. A process reads its figures bare; an app names its CPU.
-function usageOf(
-	series: {readonly cpu: Series; readonly memory: Series},
-	options: {readonly named?: boolean; readonly pending: boolean}
-) {
+// A row's figures: the newest CPU and RAM, such as the inventory's own reading while the hour loads, or that the hour is still being read when nothing is read yet, so the line holds its place either way.
+function usageOf(series: {readonly cpu: Series; readonly memory: Series}, options: {readonly pending: boolean}) {
 	const cpu = latestOf(series.cpu)
 	const memory = latestOf(series.memory)
 	if (options.pending && Option.isNone(cpu) && Option.isNone(memory)) return READING
-	return options.named === true ? figuresOf(cpu, memory) : usageLabel(cpu, memory)
+	return usageLabel(cpu, memory)
 }
 
 // A track header's size: a caption over the host strip's narrow columns, a footnote over a detail's full-width tracks.

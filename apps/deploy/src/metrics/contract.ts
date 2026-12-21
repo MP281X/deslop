@@ -6,7 +6,7 @@ import {Model} from 'effect/schema'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, DurationFromSeconds} from '@deslop/runtime/shared/time'
 
-import {AppId, AppRequest, ProcessTrack, ProcessLabel, TextFromEmpty} from '#inventory/contract.ts'
+import {AppId, AppRequest, ProcessTrack, TextFromEmpty} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
 export type BandId = typeof BandId.Type
@@ -16,7 +16,7 @@ export const BandId = Schema.Union([AppId, Schema.Literals(['other', 'system'])]
 export const DEFAULT_RANGE = '24h' as const
 
 export type HistoryMinutes = typeof HistoryMinutes.Type
-// The shared time frames, and the ten days an app's detail sets its hour against, in minutes.
+// The shared time frames, and the ten days read_resource_history also answers, in minutes.
 export const HistoryMinutes = Schema.Literals([10, 60, 1440, 10_080, 14_400, 43_200])
 
 // A range, encoded in minutes for the URL and metrics queries.
@@ -165,27 +165,7 @@ export class AppHistoryFrame extends Schema.Class<AppHistoryFrame, {readonly bra
 	upsert: AppHour.fields.processes
 }) {}
 
-// Four-hour process means keyed by the same absolute slots as the ten-day chart.
-export class ProcessDays extends Schema.Class<ProcessDays, {readonly brand: unique symbol}>('deploy/ProcessDays')({
-	slots: Schema.Array(Schema.Tuple([Schema.Int, ProcessTracks]))
-}) {}
-
-export class ProcessDaysFrame extends Schema.Class<ProcessDaysFrame, {readonly brand: unique symbol}>(
-	'deploy/ProcessDaysFrame'
-)({
-	remove: Schema.Array(Schema.Int),
-	revision: Schema.Int,
-	status: Schema.Struct({time: DateTimeUtcFromFiniteMillis}),
-	upsert: ProcessDays.fields.slots
-}) {}
-
 export const MetricsRpcs = RpcGroup.make(
-	Rpc.make('metrics.processDays', {
-		error: Schema.Union([AuthError, DeployError]),
-		payload: AppRequest,
-		stream: true,
-		success: ProcessDaysFrame
-	}),
 	Rpc.make('metrics.watch', {
 		error: Schema.Union([AuthError, DeployError]),
 		payload: HistoryQuery,
@@ -293,23 +273,6 @@ export class ProcessSample extends Model.Class<ProcessSample>('ProcessSample')({
 	time: MachineSample.fields.time
 }) {
 	static readonly table = 'process_samples'
-}
-
-export class ProcessTotal extends Model.Class<ProcessTotal>('ProcessTotal')({
-	...ProcessLabel.fields,
-	cpu: Schema.Finite,
-	memory: Schema.Finite,
-	readings: Schema.Int,
-	time: ProcessSample.fields.time,
-	unread: Schema.Int
-}) {}
-
-export class ProcessHour extends Model.Class<ProcessHour>('ProcessHour')({
-	...ProcessTotal.fields,
-	app: AppId,
-	hour: Schema.Int
-}) {
-	static readonly table = 'process_hours'
 }
 
 // What the history reads or writes, each failing on its own.

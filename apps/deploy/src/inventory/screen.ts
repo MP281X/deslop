@@ -30,7 +30,6 @@ import {InventoryItem, InventoryWatch} from './contract.ts'
 import {rowOrder, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
-import type {Span} from '#machine/screen.ts'
 import {processSymbol} from '#processes/shared.ts'
 
 const ROW_SOURCES: Readonly<Record<string, string>> = {
@@ -116,7 +115,7 @@ export function problemOf(item: InventoryItem, now: DateTime.Utc) {
 
 export const JOB_SYMBOL = 'clock' as const
 
-export function restartWindow(range: Span) {
+export function restartWindow(range: TimeFrame) {
 	return range === '10m' || range === '1h' ? range : 'latest 1h only'
 }
 export function restartsCount(restarts: readonly DateTime.Utc[], now: DateTime.Utc) {
@@ -237,7 +236,9 @@ export function listItem(
 		),
 		status,
 		title: workloadTitle(row.item),
-		trailing: job && !row.item.running && Option.isSome(row.item.next) ? next.text : status.text,
+		// A job in trouble says so: its next run never stands in for the failure.
+		trailing:
+			job && row.item.health === 'quiet' && !row.item.running && Option.isSome(row.item.next) ? next.text : status.text,
 		uptime: uptimeOf(row.item, now)
 	}
 }

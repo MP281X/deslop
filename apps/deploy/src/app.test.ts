@@ -33,7 +33,6 @@ const empty = {
 	appHistory: AsyncResult.initial(),
 	defaultApp: Option.none(),
 	effectiveApp: Option.none(),
-	processDays: AsyncResult.initial(),
 	starts: AsyncResult.initial()
 }
 
