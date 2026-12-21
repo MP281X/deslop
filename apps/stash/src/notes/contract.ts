@@ -208,12 +208,18 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 export type NoteDestination = typeof NoteDestination.Type
 export const NoteDestination = Schema.TaggedUnion({Joined: {into: NoteId}, Missing: {}, Removed: {}})
 
+// How far a reader has heard the list. It counts only while the server that gave it runs, since a restart may follow a restored backup whose versions name other changes.
+export class ListVersion extends Schema.Class<ListVersion, {readonly brand: unique symbol}>('stash/ListVersion')({
+	epoch: Schema.String,
+	version: Schema.Int
+}) {}
+
 // What changed in the list, up to a version a reader sends back when it opens again, so it hears only what it missed.
 export class NotesEvent extends Schema.Class<NotesEvent, {readonly brand: unique symbol}>('stash/NotesEvent')({
 	removed: Schema.Array(NoteId),
 	reset: Schema.Boolean,
 	upserted: Schema.Array(NoteItem.json),
-	version: Schema.Int
+	version: ListVersion
 }) {}
 
 // The notes a search matches, by id alone: the reader already holds every note, and shows these of them.
@@ -439,7 +445,7 @@ export const NotesRpcs = RpcGroup.make(
 	Rpc.make('notes.article', {error: NotesError, payload: {id: NoteId}, stream: true, success: Schema.String}),
 	Rpc.make('notes.events', {
 		error: NotesError,
-		payload: {version: Schema.OptionFromOptional(Schema.Int)},
+		payload: {version: Schema.OptionFromOptional(ListVersion)},
 		stream: true,
 		success: NotesEvent
 	}),

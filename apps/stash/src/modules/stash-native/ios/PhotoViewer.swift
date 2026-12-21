@@ -39,6 +39,8 @@ private struct PhotoPager: View {
   let close: () -> Void
   // The picture shown, which the strip is scrolled to: a swipe sets it, and it holds its place when the phone folds.
   @State private var shown: Int?
+  // The pictures swiped to that the screen has not answered yet, by key.
+  @State private var turns: [String] = []
   @State private var zoomed = false
   @State private var drop: CGFloat = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -91,11 +93,22 @@ private struct PhotoPager: View {
     .preferredColorScheme(.dark)
     .statusBarHidden(drop != 0)
     .onChange(of: props.index) { _, index in
+      // The answer to a swipe may land after the next one, and must not turn the pictures back.
+      if index < count, let answered = turns.firstIndex(of: props.keys[index]) {
+        turns.removeFirst(answered + 1)
+        return
+      }
+      turns = []
       if clamped(index) != selection { shown = clamped(index) }
     }
     .onChange(of: selection) { _, turned in
       zoomed = false
-      if turned < count, turned != props.index { props.onTurn(["src": props.keys[turned]]) }
+      guard turned < count else { return }
+      let key = props.keys[turned]
+      let told = turns.last ?? (props.index < count ? props.keys[props.index] : nil)
+      guard key != told else { return }
+      turns.append(key)
+      props.onTurn(["src": key])
     }
   }
 

@@ -2,7 +2,7 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, FileSystem, HashSet, Layer, Option, Stream, String, Struct} from 'effect'
+import {Array, Effect, FileSystem, HashSet, Layer, Option, Stream, String, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -21,13 +21,13 @@ const SECOND = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c02')
 const THIRD = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c03')
 
 // The notes and their listing on a fresh database and folder; no worker reads them.
-const notesLayer = Layer.provide(
+const notesLayer = Layer.provideMerge(
 	Layer.unwrap(
 		Effect.gen(function* () {
 			return Listing.layer.pipe(
 				Layer.provideMerge(Notes.layer(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped())),
 				Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
-				Layer.provide(Runs.layer)
+				Layer.provideMerge(Runs.layer)
 			)
 		})
 	),
@@ -461,6 +461,30 @@ it.layer(notesLayer)(test =>
 			const late = yield* Effect.flip(notes.capture(USER, Capture.make({id: THIRD, text: 'Late words'})))
 			assert.deepStrictEqual(Option.getOrUndefined(late.reason), 'Removed')
 			assert.deepStrictEqual(yield* found(''), [FIRST])
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'starts with a damaged note without letting go of any saved picture',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			const sql = yield* SqliteClient.SqliteClient
+			const fs = yield* FileSystem.FileSystem
+			const jpeg = new Uint8Array([0xff, 0xd8, 9, 0xff, 0xd9])
+			yield* notes.captureFile(USER, {body: Stream.make(jpeg), id: FIRST, type: 'image/jpeg'})
+			yield* readWith(notes, [jpeg], 'interface')
+			const kept = [
+				yield* fs.readDirectory(notes.directories.images),
+				yield* fs.readDirectory(notes.directories.pictures)
+			]
+			yield* sql`UPDATE notes SET coverRevision = 'damaged', file = NULL WHERE id = ${FIRST}`
+			yield* pipe(Notes.layer(notes.directories.root), Layer.fresh, Layer.build)
+			assert.deepStrictEqual(
+				[yield* fs.readDirectory(notes.directories.images), yield* fs.readDirectory(notes.directories.pictures)],
+				kept
+			)
 		})
 	)
 )

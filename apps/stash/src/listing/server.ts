@@ -1,10 +1,11 @@
-import {Array, Context, Effect, HashSet, Layer, Number, Option, Stream, String, Struct, Tuple, pipe} from 'effect'
+import {Array, Context, Effect, HashSet, Layer, Option, Stream, String, Struct, Tuple, pipe} from 'effect'
 
+import {SecureRandom} from 'effect/crypto'
 import {SqlClient} from 'effect/sql'
 
 import {listingQueries} from './queries.ts'
 
-import {MatchesEvent, NotesEvent} from '#notes/contract.ts'
+import {ListVersion, MatchesEvent, NotesEvent} from '#notes/contract.ts'
 import type {NoteId, NoteItem, NotesCursor} from '#notes/contract.ts'
 import {Notes} from '#notes/server.ts'
 import {Query} from '#notes/shared.ts'
@@ -22,14 +23,15 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		const queries = listingQueries(sql)
 		const notes = yield* Notes
 
-		// What a reader who heard everything up to `since` missed: the changes after it, or none when it must start over, at first or when its version is not of this database, such as one restored from a backup.
+		const epoch = yield* Effect.sync(() => SecureRandom.uuidV4Unsafe())
+
+		// What a reader who heard everything up to `since` missed: the changes after it, or none when it must start over.
 		const missed = Effect.fnUntraced(function* (since: Option.Option<number>) {
 			const latest = (yield* queries.latestVersion()).version
-			const known = Option.filter(since, version => version <= latest)
 			return {
-				changed: Option.isNone(known)
+				changed: Option.isNone(since)
 					? Option.none<readonly NoteId[]>()
-					: Option.some(Array.map(yield* queries.listChanges(known.value), Struct.get('id'))),
+					: Option.some(Array.map(yield* queries.listChanges(since.value), Struct.get('id'))),
 				latest
 			}
 		})
@@ -63,24 +65,32 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 
 		return {
 			article: (id: NoteId) => sql.reactive({noteDetail: [id]}, notes.get(id)),
-			events: (since: Option.Option<number>) =>
+			events: (held: Option.Option<ListVersion>) =>
 				Stream.withSpan(
-					cuts(since, cut =>
-						Option.match(cut.changed, {
-							onNone: () =>
-								Effect.map(queries.listItems, items =>
-									NotesEvent.make({removed: [], reset: true, upserted: items, version: cut.latest})
-								),
-							onSome: changed =>
-								Effect.map(queries.itemsOf(changed), items =>
-									NotesEvent.make({
-										removed: without(changed, Array.map(items, Struct.get('id'))),
-										reset: false,
-										upserted: items,
-										version: cut.latest
-									})
-								)
-						})
+					cuts(
+						pipe(
+							held,
+							Option.filter(at => at.epoch === epoch),
+							Option.map(Struct.get('version'))
+						),
+						cut => {
+							const version = ListVersion.make({epoch, version: cut.latest})
+							return Option.match(cut.changed, {
+								onNone: () =>
+									Effect.map(queries.listItems, items =>
+										NotesEvent.make({removed: [], reset: true, upserted: items, version})
+									),
+								onSome: changed =>
+									Effect.map(queries.itemsOf(changed), items =>
+										NotesEvent.make({
+											removed: without(changed, Array.map(items, Struct.get('id'))),
+											reset: false,
+											upserted: items,
+											version
+										})
+									)
+							})
+						}
 					),
 					'Notes.events',
 					{attributes: {'rpc.stream': true}}
@@ -105,20 +115,19 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 				// The page and its total come from one short read, so a deletion between them cannot disagree.
 				const read = yield* pipe(
 					Effect.gen(function* () {
-						const found = yield* queries.pageCursors({
-							cursor: input.cursor,
-							limit: Number.increment(input.limit),
-							query: words
-						})
-						const page = Array.take(found, input.limit)
-						const items = yield* queries.itemsOf(Array.map(page, Struct.get('id')))
-						return {items, more: found.length > input.limit, page, total: (yield* queries.countMatching(words)).count}
+						const page = yield* queries.page({cursor: input.cursor, limit: input.limit, query: words})
+						const items = yield* queries.itemsOf(Array.map(page.cursors, Struct.get('id')))
+						return {items, page, total: (yield* queries.countMatching(words)).count}
 					}),
 					sql.withTransaction,
 					asNotesError
 				)
 				// A page ends at its last note even when that one could not be read, so the next page never repeats or skips one.
-				return {items: read.items, next: Option.filter(Array.last(read.page), () => read.more), total: read.total}
+				return {
+					items: read.items,
+					next: Option.filter(Array.last(read.page.cursors), () => read.page.more),
+					total: read.total
+				}
 			}),
 			search: (text: string) => {
 				const query = Option.some(Query.parse(text))

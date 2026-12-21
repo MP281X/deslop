@@ -6,6 +6,7 @@ import {
 	DateTime,
 	Effect,
 	Function,
+	HashSet,
 	Layer,
 	MutableRef,
 	Option,
@@ -32,6 +33,7 @@ import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {NoteId, NotesError, NotesRpcs, NoteItem, TagName} from '#notes/contract.ts'
+import type {ListVersion} from '#notes/contract.ts'
 import {CaptureOffer, DroppedItem} from '#notes/shared.ts'
 
 // How many notes open offline: with the articles kept beside them, their copy stays inside what a device saves.
@@ -138,19 +140,28 @@ export class SavedStash extends Schema.Class<SavedStash, {readonly brand: unique
 			Array.appendAll(Option.match(previous, {onNone: Array.empty<SavedArticle>, onSome: Struct.get('articles')})),
 			Array.dedupeWith((one, other) => one.id === other.id),
 			Array.filter(saved => Array.some(current.notes, note => note.id === saved.id && note.status === 'ready')),
-			Array.take(20)
+			Array.take(20),
+			Array.mapAccum(0, (used, article) => {
+				const next = used + String.length(article.body)
+				return Tuple.make(
+					next,
+					Option.liftPredicate(article, () => next <= 400_000)
+				)
+			}),
+			Tuple.get(1),
+			Array.getSomes
+		)
+		const opened = HashSet.fromIterable(Array.map(articles, Struct.get('id')))
+		const newest = newestOf(current.notes)
+		// An older note opened lately stays listed too, or its article could not be reached.
+		const older = pipe(
+			current.notes,
+			Array.drop(OFFLINE_NOTES),
+			Array.filter(note => HashSet.has(opened, note.id))
 		)
 		return SavedStash.make({
-			articles: Array.getSomes(
-				Array.mapAccum(articles, 0, (used, article) => {
-					const next = used + String.length(article.body)
-					return Tuple.make(
-						next,
-						Option.liftPredicate(article, () => next <= 400_000)
-					)
-				})[1]
-			),
-			notes: newestOf(current.notes)
+			articles,
+			notes: Array.isReadonlyArrayEmpty(older) ? newest : Array.appendAll(newest, older)
 		})
 	}
 
@@ -174,14 +185,13 @@ const makeReads = Effect.fnUntraced(function* () {
 
 	// The list outlives a dropped connection: opened again, it asks only for what changed since the version it holds. Another account starts over.
 	const notes = shell.stream(Client.runtime, get => {
-		const held = MutableRef.make(Option.none<{readonly notes: readonly NoteItem[]; readonly version: number}>())
+		const held = MutableRef.make(Option.none<{readonly notes: readonly NoteItem[]; readonly version: ListVersion}>())
 		const listed = Client.pipe(
 			Effect.map(call => call('notes.events', {version: Option.map(MutableRef.get(held), Struct.get('version'))})),
 			Stream.unwrap,
 			Stream.map(event => {
 				const before = Option.match(MutableRef.get(held), {onNone: Array.empty<NoteItem>, onSome: Struct.get('notes')})
 				// Nothing missed keeps the very list on screen, so nothing is worked out again.
-
 				const after =
 					!event.reset && Array.isReadonlyArrayEmpty(event.removed) && Array.isReadonlyArrayEmpty(event.upserted)
 						? before

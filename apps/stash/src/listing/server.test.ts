@@ -23,7 +23,7 @@ import {UserId} from '@deslop/runtime/shared/auth'
 
 import {Listing} from './server.ts'
 
-import {Capture, NoteId} from '#notes/contract.ts'
+import {Capture, ListVersion, NoteId} from '#notes/contract.ts'
 import type {NotesError} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
@@ -83,11 +83,11 @@ it.layer(fixture)(test =>
 
 it.layer(fixture)(test =>
 	test.effect(
-		'tells a reader that opens again only what it missed, a deleted note included, and starts over from a version it never gave',
+		'tells a reader that opens again only what it missed, a deleted note included, and starts over from a version another run gave',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
 			const listing = yield* Listing
-			const opened = Effect.fnUntraced(function* (version: Option.Option<number>) {
+			const opened = Effect.fnUntraced(function* (version: Option.Option<ListVersion>) {
 				return yield* Effect.flatMap(Stream.runHead(listing.events(version)), Effect.fromOption)
 			})
 			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'Grid layouts'}))
@@ -102,7 +102,8 @@ it.layer(fixture)(test =>
 				[missed.reset, Array.map(missed.upserted, Struct.get('id')), missed.removed],
 				[false, [THIRD], [FIRST]]
 			)
-			assert.isTrue((yield* opened(Option.some(missed.version + 100))).reset)
+			const other = ListVersion.make({epoch: 'another run', version: missed.version.version})
+			assert.isTrue((yield* opened(Option.some(other))).reset)
 		})
 	)
 )
@@ -125,6 +126,19 @@ it.layer(fixture)(test =>
 			assert.deepStrictEqual(Array.map(page.items, Struct.get('id')), [FIRST])
 			const rest = yield* listing.list({cursor: page.next, limit: 2, query: ''})
 			assert.deepStrictEqual(Array.map(rest.items, Struct.get('id')), [THIRD])
+			// An id that cannot be read hides no other note either.
+			yield* sql`UPDATE notes SET id = 'damaged' WHERE id = ${SECOND}`
+			const first = yield* listing.list({cursor: Option.none(), limit: 1, query: ''})
+			assert.deepStrictEqual(Array.map(first.items, Struct.get('id')), [FIRST])
+			const last = yield* listing.list({cursor: first.next, limit: 1, query: ''})
+			assert.deepStrictEqual(Array.map(last.items, Struct.get('id')), [THIRD])
+			const resumed = yield* Effect.flatMap(
+				Stream.runHead(listing.events(Option.some(listed.version))),
+				Effect.fromOption
+			)
+			assert.isFalse(resumed.reset)
+			const matching = yield* Effect.flatMap(Stream.runHead(listing.search('a')), Effect.fromOption)
+			assert.deepStrictEqual(matching.upserted, [])
 		})
 	)
 )

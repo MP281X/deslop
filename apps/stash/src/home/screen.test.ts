@@ -537,6 +537,20 @@ it('keeps the bodies read last for notes that still exist, newest first, within 
 	assert.deepStrictEqual(pruned.articles, [])
 })
 
+it('keeps an older note opened lately beside the newest ones, so its article opens offline', () => {
+	const notes = Array.makeBy(1001, index => ({
+		...note('ready'),
+		id: NoteId.make(`00000000-0000-4000-8000-${String.padStart(`${index}`, 12, '0')}`)
+	}))
+	const oldest = Array.lastNonEmpty(notes).id
+	const copy = SavedStash.keep(
+		{article: Option.some(SavedArticle.make({body: 'Old body', id: oldest})), notes},
+		Option.none()
+	)
+	assert.isTrue(Array.some(copy.notes, kept => kept.id === oldest))
+	assert.strictEqual(SavedStash.keep({article: Option.none(), notes}, Option.none()).notes.length, 1000)
+})
+
 it('returns from an open note to the list, keeping the search', () => {
 	const open = Option.getOrThrow(StashRoute.parse(`/notes/${ID}?q=bread`))
 	assert.strictEqual(StashRoute.print(parentOf(open)), '/?q=bread')

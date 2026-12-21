@@ -596,7 +596,7 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		picture,
 		title:
 			photo && note.status !== 'ready'
-				? `Photo · ${day} ${inZone(note.createdAt, 'second')}`
+				? `Photo · ${day} ${inZone(DateTime.setZone(note.createdAt, localClock(now).zone), 'second')}`
 				: Option.getOrElse(caption(note.title), () =>
 						Option.match(link, {
 							onNone: () => mark.label,
