@@ -102,7 +102,9 @@ export function waitingEntry(screen: ListedScreen, theme: Theme, person: PersonR
 		mark: mark(theme, person),
 		name: person.name,
 		pending: Option.contains(screen.answering, person.id),
-		role: 'fact'
+		role: 'fact',
+		// The name wraps whole, so two long handles never read alike; the line under it keeps one line.
+		wrap: true
 	})
 }
 

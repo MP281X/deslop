@@ -54,7 +54,7 @@ function personAction(h: WebHost, screen: ListedScreen, person: PersonRow, act: 
 function personLine(h: WebHost, person: PersonRow) {
 	if (person.role !== 'Waiting') return Meta(h, person.line)
 	return Meta(h, '')
-		.attrs({title: person.line})
+		.attrs({'aria-label': person.line, role: 'img', title: person.line})
 		.children(Icon(h, SIGN_IN_MARKS[person.source], 12), ` ${person.brief}`)
 }
 
@@ -68,7 +68,10 @@ function personRows(h: WebHost, person: PersonRow, options: {readonly screen?: L
 	return [
 		TableRow(h, {
 			busy: Predicate.isNotUndefined(screen) && Option.contains(screen.answering, person.id),
-			key: person.id
+			key: person.id,
+			// A request's name wraps whole, so two long handles never read alike; the line under it keeps one line.
+			lines: 1,
+			wrap: waiting
 		}).children(
 			Cell(h, PERSON_COLUMNS.name, {name: true}).children(
 				Predicate.isUndefined(screen) || waiting
