@@ -189,7 +189,7 @@ function failure(screen: StashScreen, theme: Theme, note: ReturnType<typeof libr
 		)
 }
 
-// What trails a note row. In what needs a look, Read again, disabled while the read it started runs. Elsewhere, the note's picture at one square size, with the tile's colour standing in while it loads so the row never changes height. The file is asked for when the row comes on screen, and a note without a picture gives its headline the width.
+// What trails a note row. In what needs a look, Read again, disabled while the read it started runs or the scheduler will read it again. Elsewhere, the note's picture at one square size, with the tile's colour standing in while it loads so the row never changes height. The file is asked for when the row comes on screen, and a note without a picture gives its headline the width.
 function rowEnd(
 	screen: StashScreen,
 	theme: Theme,
@@ -197,11 +197,13 @@ function rowEnd(
 	options: {readonly look: boolean}
 ) {
 	const rereading = Array.contains(screen.rereading, note.id)
-	if (options.look && (note.indicator?.state === 'error' || rereading) && screen.canCapture) {
+	const error = note.indicator?.state === 'error'
+	// A failed read the scheduler will try again keeps Read again in place, disabled, as the web row does.
+	if (options.look && (error || rereading || note.status === 'failed') && screen.canCapture) {
 		return rowAction<never>(
 			system,
 			{
-				disabled: Array.contains(screen.waiting, note.id) || rereading,
+				disabled: Array.contains(screen.waiting, note.id) || rereading || !error,
 				label: READ_AGAIN,
 				spoken: NOTE_WORDS.readAgain(note.title),
 				symbol: 'arrow.clockwise'
