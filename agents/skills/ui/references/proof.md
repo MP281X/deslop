@@ -15,12 +15,21 @@ Send only the approved screenshots, inspected for state, scale, legibility and p
 
 ## Blind UI walk
 
-On the finished head, give a fresh walker only the goal, the approved screenshots, the platforms and the running builds (base and head, or head only for a new flow) — no click path, diff, PR or claims. The walker confirms which build is running, starts at the normal entry point, completes the task, leaves and returns, on the same data and viewports, including empty, many, long and failed states, least privilege, keyboard and pointer, and a mid-task resize. Ask what it could do unaided and why. Fix unexplained drift and replay only the affected paths; missing proof blocks 🟢 HUMAN REVIEW.
+Give a fresh walker only the goal, approved screenshots, platforms and running builds (base and finished head, or head alone for a new flow). Withhold click paths, diff, PR and claims. Confirm each build and use the same safe data and viewports with least privilege. Start at the normal entry, finish unaided, leave and return.
+
+- **Cold start.** Slow the first response. Watch the skeleton give way to content for jumps, flicker or lost input.
+- **Messy data.** Try empty, single-section and crowded views, long names and transparent avatars. Force a long multiline error, retry and check for lost work or duplicate results.
+- **Input.** Use touch, pointer and keyboard where supported. Open and dismiss menus, including any on bottom bars. Check what moved and which action fired.
+- **Web and Dual.** Check desktop and mobile, resizing mid-task.
+- **Native iOS only.** Use all three Duo poses (folded, open landscape, open portrait). Swipe across glass bars, reverse and release. Fold and rotate mid-gesture, then resume. Check focus, scroll, selection and pending work.
+
+Ask what the walker could finish and where it stumbled. Capture failures through recovery, fix unexplained drift and replay the affected paths. Missing proof blocks 🟢 HUMAN REVIEW.
 
 ## PR evidence
 
 Prove real builds on the PR with the same task, data, viewport and crop on both sides, and the changed controls marked, following the one-proof rule; a new flow shows After only. Use safe data and inspect every frame for private information.
 
+- **Native.** Capture the Simulator with T3’s bound `agent-device` command. For web and Dual use the browser tools below.
 - **Clips.** Record each build with `preview_recording_start` / `preview_recording_stop`, same steps on both. A bare video URL in a table cell plays inline.
 - **Stills.** `preview_snapshot` with `save: true`.
 - **Upload.** See [worker](../../worker/SKILL.md#screenshots-and-video), then put them in one `| Before | After |` table, one row per change.

@@ -5,7 +5,8 @@ name: Release
 # A merged pull request also releases main's head: a stack merge can omit the push event.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited, closed]
+    # Even a skipped run on a body edit can displace the required Verify check.
+    types: [opened, synchronize, reopened, closed]
   push:
     branches: [main, 'testflight/**']
   workflow_dispatch:
@@ -24,14 +25,18 @@ env:
 jobs:
   verify:
     name: Verify
-    # Title and body edits verify nothing; retargeting a pull request changes the merge result.
-    if: (github.event.action != 'closed' && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event.pull_request.merged && github.base_ref == 'main')
+    if: github.event.action != 'closed' || (github.event.pull_request.merged && github.base_ref == 'main')
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     # A newer push replaces the older verification: a pull request's ref is its merge ref, and each release ships everything since the last one.
     # Only this job cancels: an upload already under way finishes, and the next run skips what it shipped.
     concurrency:
-      group: ${{ github.workflow }}-${{ github.event.pull_request.merged && 'refs/heads/main' || github.ref }}
+      # Give skipped events their own group so they can never cancel a PR or release.
+      group: >-
+        ${{ github.workflow }}-${{
+          github.event.pull_request.merged && github.base_ref == 'main' && 'refs/heads/main' ||
+          github.event.action == 'closed' && github.run_id ||
+          github.ref }}
       cancel-in-progress: true
     permissions:
       actions: write
@@ -69,8 +74,27 @@ jobs:
           fi
           # A stack's merge ref includes its immediate base, which may lag main.
           git -c user.name=Verify -c user.email=verify@localhost merge --no-commit --no-ff origin/main
-          if ! git diff --quiet origin/main -- tools packages package.json pnpm-lock.yaml pnpm-workspace.yaml vite.config.ts tsconfig.json; then
-            echo "generate=true" >> "$GITHUB_OUTPUT"
+          # Compare the integrated index, including both sides of moves. Stack tips always get the full suite.
+          git diff --cached --name-only --no-renames -z origin/main > "$RUNNER_TEMP/changes"
+          declare -A apps=()
+          full=false
+          generate=false
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              tools/create/*/template/*.md) generate=true; continue ;;
+              agents/*|*.md) continue ;;
+              tools/*|packages/*|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|vite.config.ts|tsconfig.json) generate=true ;;
+            esac
+            if [[ "$path" =~ ^(apps/[a-z][a-z0-9-]*)/src/ && -f "${BASH_REMATCH[1]}/package.json" ]]; then
+              apps[${BASH_REMATCH[1]}/]=1
+            else
+              full=true
+            fi
+          done < "$RUNNER_TEMP/changes"
+          echo "generate=$generate" >> "$GITHUB_OUTPUT"
+          if [[ -z "$tip" && "$full" == false ]]; then
+            echo "scoped=true" >> "$GITHUB_OUTPUT"
+            echo "apps=${!apps[*]}" >> "$GITHUB_OUTPUT"
           fi
       - uses: voidzero-dev/setup-vp@v1.23.1
         with:
@@ -81,10 +105,24 @@ jobs:
         run: vp check
       - name: Check repository, build and test
         if: steps.stack.outputs.lower != 'true'
+        env:
+          SCOPED: ${{ steps.stack.outputs.scoped }}
+          APPS: ${{ steps.stack.outputs.apps }}
         run: |
           vp run check
-          vp run build
-          vp test
+          if [[ "$SCOPED" != true ]]; then
+            vp run build
+            vp test
+          elif [[ -n "$APPS" ]]; then
+            read -ra apps <<< "$APPS"
+            filters=()
+            for app in "${apps[@]}"; do filters+=(--filter "./$app"); done
+            vp run --fail-if-no-match "${filters[@]}" build
+            # The runtime table suite discovers migrations across all apps.
+            vp test "${apps[@]}" packages/runtime/src/server/tables.test.ts
+          else
+            vp test tools/lint/src/agent-text.test.ts
+          fi
       # Check the generated projects again after name substitution and workspace installation.
       - name: Generate, build and type-check an app and a package
         if: steps.stack.outputs.generate == 'true'
