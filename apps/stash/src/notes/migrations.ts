@@ -487,18 +487,18 @@ export function migrations(files: Context.Context<NoteFiles>) {
 				})
 				yield* indexNotes(sql, sql`id IN ${sql.in(Array.map(cleaned, Struct.get('id')))}`)
 			}),
-			// A read of an X post kept the addresses of its photos and videos among its links, so a bare one stood under the post that shows them; each goes, and the note's change reaches every open list and reader.
+			// A read of an X post kept the addresses of its photos and videos among its links, so a bare one stood under the post that shows them; each the post's own goes, and the note's change reaches every open list and reader.
 			'0021_media_links': Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient
 				const cleaned = Array.filterMap(
 					yield* SqlSchema.findAll({
 						Request: Schema.Void,
-						Result: Schema.Struct({document: Schema.String, id: NoteId}),
+						Result: Schema.Struct({document: Schema.String, id: NoteId, url: Schema.OptionFromNullOr(Schema.String)}),
 						execute: () =>
-							sql`SELECT id, document FROM notes WHERE document LIKE '%/status/%/photo/%' OR document LIKE '%/status/%/video/%'`
+							sql`SELECT id, document, url FROM notes WHERE document LIKE '%/status/%/photo/%' OR document LIKE '%/status/%/video/%'`
 					})(),
 					row => {
-						const document = withoutMediaLinks(row.document)
+						const document = withoutMediaLinks(row.document, Option.getOrElse(row.url, Function.constant('')))
 						return document === row.document ? Result.failVoid : Result.succeed({document, id: row.id})
 					}
 				)

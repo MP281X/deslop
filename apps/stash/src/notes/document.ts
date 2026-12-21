@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, String, Tuple, pipe} from 'effect'
+import {Array, Function, HashSet, Number, Option, Result, String, Tuple, pipe} from 'effect'
 
 import {commentOf} from './content.ts'
 import type {Note} from './contract.ts'
@@ -7,7 +7,10 @@ import {MARKDOWN_HEADING, X_MEDIA_LINK, markdownSections} from './shared.ts'
 const LEADING_BREAKS = /^\n+/u
 const URL_ONLY = /^https?:\/\/\S+$/u
 const AUTHOR_URL = /^[^\n]+ · https?:\/\/\S+$/u
-const FENCE = /^\s*(?:```|~~~)/u
+const FENCE = /^\s*(?<fence>`{3,}|~{3,})/u
+// A post a read quoted, by its author's handle.
+const POST_AUTHOR = /^(?:Quoting )?\*\*[^*\n]*\(@(?<handle>\w+)\)\*\*/u
+const STATUS_ID = /\/status\/(?<id>\d+)/u
 const LINK_LINE = /^\[(?<text>[^\]\n]+)\]\((?<url>[^)\s]+)\)$/u
 const MEDIA_DETAILS = /^[^\n]+,\s*\d{4}-\d{2}-\d{2},\s*\d{2}:\d{2}$/u
 // A note's whole text; one not read whole yet answers with the texts Stash had saved. The owner's own lines the text does not hold yet, such as words a repeat share brought after its read, follow it once each, without their links.
@@ -47,27 +50,65 @@ export function withoutLinkQuote(document: string, shared: {readonly text: strin
 	return pipe(document, String.slice(quote.length), String.replace(LEADING_BREAKS, ''))
 }
 
-// A document without the lines of their own linking an X photo or video by its address, as an earlier read put one under the post that shows it, nor the paragraphs they leave empty; code keeps every line.
-export function withoutMediaLinks(document: string) {
+type Reading = {readonly author: string; readonly fence: string}
+
+function groupOf(line: string, pattern: RegExp, name: string) {
+	return pipe(
+		line,
+		String.match(pattern),
+		Option.flatMap(found => Option.fromUndefinedOr(found.groups?.[name]))
+	)
+}
+
+// A document without the lines of their own linking a post's own photo or video by its address, as an earlier read put one under the post that shows it, nor the paragraphs they leave empty; a line naming another post stays, and code keeps every line. Lines are read in order: a fence opens or closes code, and a post sets whose words follow. A link is the post's own when it names the post above it by handle, or by id the saved post or a post the document read, as its byline says.
+export function withoutMediaLinks(document: string, url: string) {
+	const read = pipe(
+		String.split(document, '\n'),
+		Array.filter(line => AUTHOR_URL.test(line)),
+		Array.prepend(url),
+		Array.filterMap(line => Result.fromOption(groupOf(line, STATUS_ID, 'id'), Function.constUndefined)),
+		HashSet.fromIterable
+	)
 	const [, paragraphs] = pipe(
 		document,
 		String.split('\n\n'),
-		Array.mapAccum(false, (fenced, paragraph) => {
+		Array.mapAccum({author: '', fence: ''} satisfies Reading, (start, paragraph) => {
 			const [after, lines] = pipe(
 				paragraph,
 				String.split('\n'),
-				Array.mapAccum(fenced, (inside, line) => {
-					if (FENCE.test(line)) return Tuple.make(!inside, Option.some(line))
-					const media = pipe(
-						String.trimEnd(line),
-						String.match(LINK_LINE),
-						Option.exists(found => {
-							const url = found.groups?.['url'] ?? ''
-							return found.groups?.['text'] === url && X_MEDIA_LINK.test(url)
-						})
-					)
-					return Tuple.make(inside, !inside && media ? Option.none() : Option.some(line))
-				})
+				Array.mapAccum(start, (state: Reading, line: string) =>
+					Option.match(groupOf(line, FENCE, 'fence'), {
+						onNone: () => {
+							if (String.isNonEmpty(state.fence)) return Tuple.make(state, Option.some(line))
+							return Option.match(groupOf(line, POST_AUTHOR, 'handle'), {
+								onNone: () => {
+									const own = pipe(
+										String.trimEnd(line),
+										String.match(LINK_LINE),
+										Option.filter(found => found.groups?.['text'] === found.groups?.['url']),
+										Option.flatMap(found => String.match(found.groups?.['url'] ?? '', X_MEDIA_LINK)),
+										Option.exists(
+											found =>
+												String.toLowerCase(found.groups?.['handle'] ?? '') === state.author ||
+												HashSet.has(read, found.groups?.['id'] ?? '')
+										)
+									)
+									return Tuple.make(
+										state,
+										Option.filter(Option.some(line), () => !own)
+									)
+								},
+								onSome: screenName => Tuple.make({...state, author: String.toLowerCase(screenName)}, Option.some(line))
+							})
+						},
+						onSome: fence => {
+							const opens = String.isEmpty(state.fence)
+							const closes = fence[0] === state.fence[0] && fence.length >= state.fence.length
+							const next = opens ? fence : ''
+							return Tuple.make(opens || closes ? {...state, fence: next} : state, Option.some(line))
+						}
+					})
+				)
 			)
 			const kept = Array.getSomes(lines)
 			return Tuple.make(
