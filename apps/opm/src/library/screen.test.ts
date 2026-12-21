@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, HashMap, Option, Struct, Tuple} from 'effect'
+import {Array, DateTime, HashMap, Option, Struct, Tuple, pipe} from 'effect'
 
 import {ProgressPoint, ChapterEntry, ChapterNumber, Position, keyOf} from '#chapters/contract.ts'
 import type {Series} from '#chapters/contract.ts'
@@ -40,29 +40,78 @@ function saved(opened: readonly {done: boolean; number: number; page: number}[])
 	}
 }
 
-it('marks the chapters newer than the newest opened and fills each line to how far in the reader is', () => {
+function newOf(numbers: readonly number[], opened: Parameters<typeof saved>[0]) {
+	const chapters = indexLibrary(
+		Array.map(numbers, number =>
+			ChapterEntry.make({
+				cover: Option.none<string>(),
+				number: ChapterNumber.make(number),
+				pageCount: 10,
+				// Every other chapter has no date, which says nothing of what is new.
+				postedAt: number % 2 === 0 ? Option.some(DateTime.makeUnsafe(number * DAY)) : Option.none(),
+				series: 'manga' as const,
+				title: ''
+			})
+		)
+	)
+	return pipe(
+		libraryRows(chapters, 'manga', DateTime.makeUnsafe(0), saved(opened)),
+		Array.filter(Struct.get('fresh')),
+		Array.map(Struct.get('number'))
+	)
+}
+
+it('marks the unread chapters after the last one finished as new and fills each line to how far in the reader is', () => {
 	const rows = libraryRows(
 		library,
 		'manga',
 		DateTime.makeUnsafe(0),
 		saved([
 			{done: false, number: 244, page: 3},
-			{done: true, number: 243, page: 9}
+			{done: true, number: 242, page: 9}
 		])
 	)
-	assert.deepStrictEqual(Array.map(rows, Struct.get('fresh')), [true, false, false, false])
-	assert.deepStrictEqual(Array.map(rows, Struct.get('word')), ['New', 'Page 4 of 10', 'Read', 'Unread'])
+	assert.deepStrictEqual(Array.map(rows, Struct.get('fresh')), [true, false, true, false])
 	assert.deepStrictEqual(Array.map(rows, Struct.get('line')), [
 		'New · Manga',
 		'Page 4 of 10 · Manga',
-		'Read · Manga',
-		'Unread · Manga'
+		'New · Manga',
+		'Read · Manga'
 	])
 })
 
-it('marks no chapter new before any is opened', () => {
-	const rows = libraryRows(library, 'manga', DateTime.makeUnsafe(1), saved([]))
-	assert.deepStrictEqual(Array.map(rows, Struct.get('fresh')), [false, false, false, false])
+it('keeps a skipped chapter new, dated or not and whole or decimal, until a later one is finished', () => {
+	const numbers = [238, 237, 236.5, 236, 235, 234]
+	const finished = {done: true, number: 235, page: 9}
+	assert.deepStrictEqual(newOf(numbers, [finished, {done: false, number: 237, page: 0}]), ['238', '236.5', '236'])
+	assert.deepStrictEqual(newOf(numbers, [finished, {done: true, number: 236.5, page: 9}]), ['238', '237'])
+})
+
+it('marks nothing new before a chapter is finished, and every later one after only the first is', () => {
+	const archive = Array.reverse(Array.range(1, 160))
+	assert.deepStrictEqual(newOf(archive, []), [])
+	assert.deepStrictEqual(newOf(archive, [{done: false, number: 40, page: 2}]), [])
+	assert.deepStrictEqual(
+		newOf(archive, [{done: true, number: 1, page: 9}]),
+		Array.map(Array.reverse(Array.range(2, 160)), number => `${number}`)
+	)
+})
+
+it('keeps every row a mark does not touch, and the whole list while nothing changed', () => {
+	const now = DateTime.makeUnsafe(5)
+	const before = saved([{done: true, number: 243, page: 9}])
+	const rows = libraryRows(library, 'manga', now, before)
+	assert.strictEqual(libraryRows(library, 'manga', DateTime.makeUnsafe(60_000), before), rows)
+	const after = libraryRows(library, 'manga', now, {
+		...before,
+		positions: HashMap.union(before.positions, saved([{done: false, number: 244, page: 1}]).positions)
+	})
+	assert.deepStrictEqual(
+		Array.map(after, (row, index) => row === rows[index]),
+		[true, false, true, true]
+	)
+	const shelves = {manga: rows, webcomic: []}
+	assert.strictEqual(shelfOf(shelves, 'chapters', ''), shelfOf(shelves, 'chapters', ' '))
 })
 
 // Both series, each chapter out on its own day: the manga weekly, the webcomic in between.
@@ -124,6 +173,7 @@ it('lists both series on the home, newest first by the day each came out, and on
 it('pins the chapter to pick up, then lists what is new, then the rest, each chapter once', () => {
 	const shelves = shelvesOf([
 		{done: false, number: 244, page: 3, series: 'manga'},
+		{done: true, number: 243, page: 9, series: 'manga'},
 		{done: true, number: 159, page: 9, series: 'webcomic'}
 	])
 	const shelf = shelfOf(shelves, 'chapters', '')
@@ -210,9 +260,9 @@ it('picks up the newest chapter part read, and nothing once every opened chapter
 	assert.deepStrictEqual(numberOf([]), Option.none())
 })
 
-it('counts a chapter opened at its first page as opened, so older releases are not new', () => {
+it('counts a chapter opened at its first page as part read, which makes nothing new', () => {
 	const rows = libraryRows(library, 'manga', DateTime.makeUnsafe(3), saved([{done: false, number: 243, page: 0}]))
-	assert.deepStrictEqual(Array.map(rows, Struct.get('fresh')), [true, true, false, false])
+	assert.deepStrictEqual(Array.map(rows, Struct.get('fresh')), [false, false, false, false])
 	assert.deepStrictEqual(numberOf(rows), Option.some('243'))
 	assert.strictEqual(rows[2]?.progress?.line, 'Page 1 of 10')
 	assert.strictEqual(rows[2]?.progressShort, '1/10')

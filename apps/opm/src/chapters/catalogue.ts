@@ -9,6 +9,7 @@ import {
 	HashMap,
 	Option,
 	Result,
+	Schedule,
 	Schema,
 	SchemaGetter,
 	Semaphore,
@@ -18,11 +19,12 @@ import {
 	pipe
 } from 'effect'
 
-import {SecureRandom} from 'effect/crypto'
+import {Digest, SecureRandom} from 'effect/crypto'
 import type {SqlError} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {listEvents} from '@deslop/runtime/shared/list'
+import type {ListEvent} from '@deslop/runtime/shared/list'
 
 import {
 	Chapter,
@@ -42,7 +44,8 @@ import {
 	keyOf,
 	readingAt
 } from './contract.ts'
-import type {ReadingSave} from './contract.ts'
+import type {ChapterKey, ReadingSave} from './contract.ts'
+import {Progress, reduceChapters} from './shared.ts'
 
 export type EntryRow = typeof EntryRow.Type
 export const EntryRow = Schema.Struct({
@@ -65,27 +68,98 @@ export class ManifestRow extends Schema.Class<ManifestRow, {readonly brand: uniq
 export type ManifestPages = typeof ManifestPages.Type
 export const ManifestPages = Schema.fromJsonString(ReadingChapter.fields.pages)
 
+export type EntriesJson = typeof EntriesJson.Type
+export const EntriesJson = Schema.fromJsonString(Schema.Array(ChapterEntry))
+
+// The rows that still decode. A broken one is left out and logged, so it never takes the rest of the list with it.
+export function readable<Row extends Schema.ConstraintDecoder<unknown>>(row: Row) {
+	return Effect.fnUntraced(function* (rows: readonly unknown[]) {
+		const read = Array.separate(Array.map(rows, item => Schema.decodeUnknownResult(row)(item)))
+		if (Array.isReadonlyArrayNonEmpty(read[1])) {
+			yield* Effect.logWarning(`Left out ${read[1].length} unreadable rows`, read[1][0])
+		}
+		return read[0]
+	})
+}
+
 function readError(cause: SqlError.SqlError | Schema.SchemaError) {
 	return ChaptersError.make({cause: Option.some(cause), message: 'The chapter storage failed.'})
 }
 
+// A reader that holds the revision before or after the last change is sent that change or nothing; any other is sent the list.
+export function catalogueEvent(
+	held: Option.Option<string>,
+	current: {
+		readonly change: ListEvent<ChapterEntry, ChapterKey>
+		readonly entries: readonly ChapterEntry[]
+		readonly previous: string
+		readonly revision: string
+	}
+) {
+	const unchanged = {removed: [], reset: false, upserted: []}
+	const whole = {removed: [], reset: true, upserted: current.entries}
+	const step = Option.contains(held, current.previous) ? current.change : whole
+	return CatalogueEvent.make({
+		...(Option.contains(held, current.revision) ? unchanged : step),
+		revision: current.revision
+	})
+}
+
+// Every point carries the version that set it, so a reader is sent the points after the version it holds. A restart starts the versions again under a new epoch.
+export function progressEvent(held: Option.Option<ProgressVersion>, current: Progress) {
+	const since = pipe(
+		held,
+		Option.filter(found => found.epoch === current.epoch),
+		Option.map(Struct.get('version'))
+	)
+	return ProgressEvent.make({
+		epoch: current.epoch,
+		reset: Option.isNone(since),
+		upserted: pipe(
+			HashMap.values(current.positions),
+			Array.fromIterable,
+			Array.filter(point => !Option.exists(since, version => point.version <= version))
+		),
+		version: current.version
+	})
+}
+
 export const makeCatalogue = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
-	const listCatalogue = SqlSchema.findAll({
-		Request: Schema.Void,
-		Result: EntryRow,
-		execute: () => sql`
+	const digest = yield* Digest.Digest
+	const listCatalogue = Effect.flatMap(
+		sql`
 			SELECT series, number, title, postedAt,
 				CASE WHEN json_valid(pages) THEN
 					CASE WHEN json_type(pages, '$[0]') = 'text' THEN NULLIF(json_extract(pages, '$[0]'), '') END
 				END AS cover,
 				CASE WHEN json_valid(pages) THEN json_array_length(pages) ELSE 0 END AS pageCount
 			FROM chapters ORDER BY number DESC, series
-		`
-	})
-	const catalogue = yield* sql
-		.reactive(['chapters'], listCatalogue())
-		.pipe(Stream.mapError(readError), Stream.share({capacity: 1, replay: 1, strategy: 'sliding'}))
+		`,
+		readable(EntryRow)
+	)
+	// The list, the change that led to it and the revision on either side. Its content names a revision, so one a reader kept through a server restart still matches.
+	const catalogue = yield* listEvents(
+		Stream.mapError(sql.reactive(['chapters'], listCatalogue), readError),
+		keyOf
+	).pipe(
+		Stream.mapAccumEffect(
+			() => ({entries: Array.empty<ChapterEntry>(), revision: ''}),
+			Effect.fnUntraced(function* (before, change: ListEvent<ChapterEntry, ChapterKey>) {
+				const entries = reduceChapters(before.entries, change)
+				const text = yield* Effect.mapError(Schema.encodeEffect(EntriesJson)(entries), readError)
+				const revision = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text))
+				return Tuple.make({entries, revision}, [{change, entries, previous: before.revision, revision}])
+			})
+		),
+		Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
+	)
+	// One reader stays on the list, so a connection finds it read. A failed read lets it go, and the next one reads it afresh.
+	yield* Stream.runDrain(catalogue).pipe(
+		Effect.ignore({log: 'Warn', message: 'The chapters could not be read'}),
+		Effect.repeat(Schedule.spaced('1 second')),
+		Effect.forkScoped
+	)
 
 	const readManifest = SqlSchema.findOneOption({
 		Request: ChapterIdentity,
@@ -111,27 +185,25 @@ export const makeCatalogue = Effect.gen(function* () {
 		`
 	})
 
-	const positions = yield* Effect.mapError(
-		SqlSchema.findAll({
-			Request: Schema.Void,
-			Result: ReadingPosition,
-			execute: () => sql`SELECT * FROM ${sql(ReadingPosition.table)}`
-		})(),
-		readError
+	const positions = yield* sql`SELECT * FROM ${sql(ReadingPosition.table)}`.pipe(
+		Effect.flatMap(readable(ReadingPosition.select)),
+		Effect.mapError(readError)
 	)
 	// An Unread leaves its chapter's point without a position, so the version a reader saw stays comparable until the next restart.
-	const progress = yield* SubscriptionRef.make({
-		last: Option.none<ProgressPoint>(),
-		positions: HashMap.fromIterable(
-			Array.map(positions, position => {
-				const key = keyOf(position)
-				const reading = Option.some(Position.make({done: position.done, page: position.page}))
-				return Tuple.make(key, ProgressPoint.make({key, reading, version: 0}))
-			})
-		),
-		version: 0
-	})
 	const epoch = yield* Effect.sync(() => SecureRandom.uuidV4Unsafe())
+	const progress = yield* SubscriptionRef.make(
+		Progress.make({
+			epoch,
+			positions: HashMap.fromIterable(
+				Array.map(positions, position => {
+					const key = keyOf(position)
+					const reading = Option.some(Position.make({done: position.done, page: position.page}))
+					return Tuple.make(key, ProgressPoint.make({key, reading, version: 0}))
+				})
+			),
+			version: 0
+		})
+	)
 
 	const permit = Semaphore.makeUnsafe(1)
 	const upsert = SqlSchema.void({
@@ -146,7 +218,24 @@ export const makeCatalogue = Effect.gen(function* () {
 	})
 
 	return {
-		events: Stream.map(listEvents(catalogue, keyOf), event => CatalogueEvent.make(event)),
+		// The newest first list and where each chapter stands, for a caller that reads them once.
+		current: Effect.catchTag(
+			Effect.gen(function* () {
+				const listed = yield* Effect.flatMap(Stream.runHead(catalogue), Effect.fromOption)
+				const saved = yield* SubscriptionRef.get(progress)
+				return {entries: listed.entries, epoch, positions: saved.positions}
+			}),
+			'NoSuchElementError',
+			cause => Effect.fail(ChaptersError.make({cause: Option.some(cause), message: 'The chapters could not be read.'}))
+		),
+		events: (request: {readonly held: Option.Option<string>}) =>
+			catalogue.pipe(
+				Stream.buffer({capacity: 1, strategy: 'sliding'}),
+				Stream.mapAccum(
+					() => request.held,
+					(held, current) => Tuple.make(Option.some(current.revision), [catalogueEvent(held, current)])
+				)
+			),
 		manifest: (chapter: ChapterIdentity) => {
 			const key = keyOf(chapter)
 			return sql.reactive([ChapterIdentity.format(chapter)], readManifest(chapter)).pipe(
@@ -175,14 +264,17 @@ export const makeCatalogue = Effect.gen(function* () {
 				Stream.changes
 			)
 		},
-		progress: SubscriptionRef.changes(progress).pipe(
-			Stream.buffer({capacity: 1, strategy: 'sliding'}),
-			Stream.mapAccum(Function.constant(-1), (previous, snapshot) => {
-				const reset = previous < 0 || Number.increment(previous) !== snapshot.version
-				const upserted = reset ? Array.fromIterable(HashMap.values(snapshot.positions)) : Option.toArray(snapshot.last)
-				return Tuple.make(snapshot.version, [ProgressEvent.make({epoch, reset, upserted, version: snapshot.version})])
-			})
-		),
+		progress: (request: {readonly held: Option.Option<ProgressVersion>}) =>
+			SubscriptionRef.changes(progress).pipe(
+				Stream.buffer({capacity: 1, strategy: 'sliding'}),
+				Stream.mapAccum(
+					() => request.held,
+					(held, snapshot) => {
+						const event = progressEvent(held, snapshot)
+						return Tuple.make(Option.some(ProgressVersion.make(snapshot)), [event])
+					}
+				)
+			),
 		write: Effect.fn('Chapters.write')(
 			function* (save: ReadingSave) {
 				const chapter = save.intent.chapter
@@ -219,11 +311,10 @@ export const makeCatalogue = Effect.gen(function* () {
 				// A committed point and its version refer to the same commit.
 				const version = Number.increment(current.version)
 				const next = ProgressPoint.make({key, reading: reading.success, version})
-				yield* SubscriptionRef.set(progress, {
-					last: Option.some(next),
-					positions: HashMap.set(current.positions, key, next),
-					version
-				})
+				yield* SubscriptionRef.set(
+					progress,
+					Progress.make({epoch, positions: HashMap.set(current.positions, key, next), version})
+				)
 				return ReadingWrite.cases.Saved.make({base: ProgressVersion.make({epoch, version})})
 			},
 			(effect, save) =>

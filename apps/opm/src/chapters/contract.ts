@@ -158,8 +158,14 @@ export class ReadingChapter extends Schema.Class<ReadingChapter, {readonly brand
 
 export type ChapterList = readonly ReadingChapter[]
 
+// What changed in the catalogue, and the revision that names the list it leads to.
 export class CatalogueEvent extends Schema.Class<CatalogueEvent, {readonly brand: unique symbol}>('opm/CatalogueEvent')(
-	{removed: Schema.Array(ChapterKey), reset: Schema.Boolean, upserted: Schema.Array(ChapterEntry)}
+	{
+		removed: Schema.Array(ChapterKey),
+		reset: Schema.Boolean,
+		revision: Schema.String,
+		upserted: Schema.Array(ChapterEntry)
+	}
 ) {}
 
 // A chapter's committed position among the points, none while it is unread.
@@ -189,17 +195,21 @@ export class ReadingSave extends Schema.Class<ReadingSave, {readonly brand: uniq
 export type ReadingWrite = typeof ReadingWrite.Type
 export const ReadingWrite = Schema.TaggedUnion({Saved: {base: ProgressVersion}, Stale: {base: ProgressVersion}})
 
-// A release is new while unread and newer than the newest chapter opened; before any is opened, none is.
-export function isNewRelease(reading: Reading, number: ChapterNumber, newest: Option.Option<ChapterNumber>) {
-	return reading === 'unread' && Option.exists(newest, opened => number > opened)
+// A chapter is new while unread and after the last one finished in its series; before any is finished, none is.
+export function isNewRelease(reading: Reading, number: ChapterNumber, finished: Option.Option<ChapterNumber>) {
+	return reading === 'unread' && Option.exists(finished, last => number > last)
 }
 
-// The newest chapter the reader opened, none before any is.
-export function newestOpened(numbers: readonly ChapterNumber[]) {
-	return Array.match(numbers, {
-		onEmpty: Option.none<ChapterNumber>,
-		onNonEmpty: owned => Option.some(Array.max(owned, Order.Number))
-	})
+// The last chapter finished in a series listed newest first, none before any is.
+export function lastFinished<Chapter extends Pick<ChapterIdentity, 'number'>>(
+	newestFirst: readonly Chapter[],
+	readingOf: (chapter: Chapter, index: number) => Reading
+) {
+	return pipe(
+		newestFirst,
+		Array.findFirst((chapter, index) => readingOf(chapter, index) === 'read'),
+		Option.map(Struct.get('number'))
+	)
 }
 
 export type Manifest = typeof Manifest.Type
@@ -218,9 +228,20 @@ export class ChapterRepair extends Schema.Class<ChapterRepair, {readonly brand: 
 }) {}
 
 export const ChaptersRpcs = RpcGroup.make(
-	Rpc.make('chapters.events', {error: ChaptersError, stream: true, success: CatalogueEvent}),
+	// Each live list opens from what its reader already holds, so an unchanged list is not sent again.
+	Rpc.make('chapters.events', {
+		error: ChaptersError,
+		payload: {held: Schema.OptionFromOptionalKey(Schema.String)},
+		stream: true,
+		success: CatalogueEvent
+	}),
 	Rpc.make('chapters.manifest', {error: ChaptersError, payload: ChapterIdentity, stream: true, success: Manifest}),
-	Rpc.make('chapters.progress', {error: ChaptersError, stream: true, success: ProgressEvent}),
+	Rpc.make('chapters.progress', {
+		error: ChaptersError,
+		payload: {held: Schema.OptionFromOptionalKey(ProgressVersion)},
+		stream: true,
+		success: ProgressEvent
+	}),
 	Rpc.make('chapters.repair', {error: ChaptersError, payload: ChapterRepair}),
 	Rpc.make('chapters.write', {error: ReadingError, payload: ReadingSave, success: ReadingWrite})
 )
@@ -241,9 +262,9 @@ export class Chapter extends Model.Class<Chapter>('Chapter')({
 	static readonly table = 'chapters'
 }
 
-// What discovery compares a source against: a chapter without its pages, so a round does not read every page list.
+// What discovery compares a source against: which chapters are saved and where each was read.
 export class ChapterState extends Schema.Class<ChapterState, {readonly brand: unique symbol}>('opm/ChapterState')(
-	Chapter.select.mapFields(Struct.pick(['notified', 'number', 'postedAt', 'revisedAt', 'series', 'source']))
+	Chapter.select.mapFields(Struct.pick(['number', 'series', 'source']))
 ) {}
 
 // A cubari series answer: imgur pages are objects, every other source's pages are links.

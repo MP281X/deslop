@@ -1,5 +1,7 @@
-import {Array, Context, Effect, Layer, Metric, Option, Order, Queue, Schema, Struct, pipe} from 'effect'
+import type {Schema} from 'effect'
+import {Array, Context, Effect, Layer, Metric, Option, Order, Queue, Struct, pipe} from 'effect'
 
+import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
@@ -7,7 +9,7 @@ import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 import {counted} from '@deslop/runtime/shared/metrics'
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
-import {makeCatalogue} from './catalogue.ts'
+import {makeCatalogue, readable} from './catalogue.ts'
 import {Chapter, ChapterIdentity, ChapterRepair, ChapterState, ChaptersError, Series} from './contract.ts'
 import {makeDiscovery} from './discovery.ts'
 import {migrations, readingMigrations} from './migrations.ts'
@@ -38,11 +40,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 		const syncs = Metric.counter('opm.syncs', {description: 'Chapter sync rounds by outcome'})
 		const newChapters = Metric.counter('opm.chapters.new', {description: 'New chapters by series'})
 
-		const listStates = SqlSchema.findAll({
-			Request: Schema.Void,
-			Result: ChapterState,
-			execute: () => sql`SELECT series, number, notified, postedAt, revisedAt, source FROM chapters`
-		})
+		const listStates = Effect.flatMap(sql`SELECT series, number, source FROM chapters`, readable(ChapterState))
 		const reportedPage = SqlSchema.findOneOption({
 			Request: ChapterRepair,
 			Result: ChapterIdentity,
@@ -52,11 +50,10 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 				AND EXISTS (SELECT 1 FROM json_each(chapters.pages) WHERE value = ${request.src})
 			`
 		})
-		const listPending = SqlSchema.findAll({
-			Request: Schema.Void,
-			Result: Chapter,
-			execute: () => sql`SELECT * FROM chapters WHERE notified = 0 ORDER BY number, series`
-		})
+		const listPending = Effect.flatMap(
+			sql`SELECT * FROM chapters WHERE notified = 0 ORDER BY number, series`,
+			readable(Chapter.select)
+		)
 		const insertChapter = SqlSchema.void({
 			Request: Chapter.insert,
 			execute: row => sql`INSERT INTO ${sql(Chapter.table)} ${sql.insert(row)}`
@@ -75,7 +72,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 				WHERE series = ${row.series} AND number = ${row.number}
 			`
 		})
-		const states = Effect.mapError(listStates(), asStorageChaptersError)
+		const states = Effect.mapError(listStates, asStorageChaptersError)
 
 		const sync = counted(
 			syncs,
@@ -158,7 +155,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 		// Discovery has no say in what the iPhone sees, so marking a chapter announced tells no subscriber.
 		const notify = Effect.ignore(
 			Effect.gen(function* () {
-				for (const chapter of yield* Effect.mapError(listPending(), asStorageChaptersError)) {
+				for (const chapter of yield* Effect.mapError(listPending, asStorageChaptersError)) {
 					yield* Effect.ignore(
 						Effect.gen(function* () {
 							if (!(yield* push.announce(chapter))) return
@@ -220,5 +217,5 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 		Layer.effectDiscard(Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'chapters_migrations'}))
 	)
 
-	static readonly layer = Layer.effect(this, this.make)
+	static readonly layer = Layer.provide(Layer.effect(this, this.make), Digest.layerWebCrypto)
 }

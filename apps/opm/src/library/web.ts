@@ -31,40 +31,39 @@ const PROGRESS = {end: true, label: 'Progress', width: 'max-content'} satisfies 
 // The MCP view's mark action, at the row's end.
 const MARK = {end: true, label: 'Mark', width: 'max-content'} satisfies ColumnOptions
 
-// What a chapter row draws: its covers and the section it opens over, with the page's handlers where it can be pressed. An MCP view passes none and its rows only read.
+// How a chapter row is drawn: the cover it shows, empty for its series' glyph, and the section it opens over, with the page's handlers where it can be pressed. An MCP view passes none and its rows only read.
 export type ChapterRowOptions = {
-	readonly coverFailed?: OpmScreen['coverFailed']
-	readonly failedArt: OpmScreen['failedArt']
+	readonly cover: string
+	readonly parts?: OpmScreen['row']
+	readonly pinned: boolean
 	readonly section: SectionId
-	readonly selection?: OpmScreen['selection']
 }
 
 // A chapter's cover, or its series' glyph where it has none or it failed.
-function cover(h: WebHost, screen: ChapterRowOptions, chapter: ChapterRow) {
-	const src: ChapterRow['cover'] = chapter.cover
-	if (Predicate.isUndefined(src) || String.isEmpty(src) || HashSet.has(screen.failedArt, src)) {
+function cover(h: WebHost, chapter: ChapterRow, options: ChapterRowOptions) {
+	if (String.isEmpty(options.cover)) {
 		return Mark(h, {symbol: SERIES_GLYPHS[chapter.series]}).key(`none:${chapter.data.id}`)
 	}
-	const picture = Picture(h, src, {size: {height: 28, width: 20}})
-	return Predicate.isUndefined(screen.coverFailed)
+	const picture = Picture(h, options.cover, {size: {height: 28, width: 20}})
+	return Predicate.isUndefined(options.parts)
 		? picture
-		: screen.coverFailed(picture, 'error', chapter.identity, src)
+		: options.parts.coverFailed(picture, 'error', chapter.identity, options.cover)
 }
 
 // A chapter: its cover, its title opening it in the reader, and quiet metadata without repeating the current series.
-function chapterCell(h: WebHost, screen: ChapterRowOptions, chapter: ChapterRow, options: {readonly pinned: boolean}) {
-	const selection = screen.selection
-	const meta = rowMeta(chapter, screen.section)
+function chapterCell(h: WebHost, chapter: ChapterRow, options: ChapterRowOptions) {
+	const parts = options.parts
+	const meta = rowMeta(chapter, options.section)
 	const label = options.pinned ? `${CONTINUE}, ${chapter.spoken}` : chapter.spoken
 	return Cell(h, CHAPTER, {name: true}).children(
-		cover(h, screen, chapter),
-		Predicate.isUndefined(selection)
+		cover(h, chapter, options),
+		Predicate.isUndefined(parts)
 			? Text(h, {text: chapter.data.title})
 			: RowTarget(
 					h,
 					{
-						href: chapterPath({number: chapter.data.number, series: chapter.series}, screen.section),
-						open: link => selection.select(link, ROW_OPEN, chapter.data.id)
+						href: chapterPath({number: chapter.data.number, series: chapter.series}, options.section),
+						open: link => parts.select(link, ROW_OPEN, chapter.data.id)
 					},
 					{label}
 				).children(chapter.data.title),
@@ -90,20 +89,70 @@ function progressCell(h: WebHost, chapter: ChapterRow) {
 	return Cell(h, PROGRESS).children(Text(h, {text: chapter.word}))
 }
 
-function chapterRow(
-	h: WebHost,
-	screen: ChapterRowOptions,
-	chapter: ChapterRow,
-	options: {readonly pinned?: boolean} = {}
-) {
-	const pinned = options.pinned === true
-	return TableRow(h, {key: pinned ? `pinned:${chapter.data.id}` : chapter.data.id}).children(
-		chapterCell(h, screen, chapter, {pinned}),
+// A chapter's row, drawn again only when one of these changes, so a mark or a page turn never redraws the archive.
+function chapterRow(h: WebHost, chapter: ChapterRow, parts: OpmScreen['row'], section: SectionId, art: string) {
+	return TableRow(h, {key: chapter.data.id}).children(
+		chapterCell(h, chapter, {cover: art, parts, pinned: false, section}),
 		progressCell(h, chapter)
 	)
 }
 
-// The section's list: the chapter to pick up under Continue, then what is new under its count, then the rest; a search lists what it found across both series.
+function pinnedRow(h: WebHost, chapter: ChapterRow, parts: OpmScreen['row'], section: SectionId, art: string) {
+	return TableRow(h, {key: `pinned:${chapter.data.id}`}).children(
+		chapterCell(h, chapter, {cover: art, parts, pinned: true, section}),
+		progressCell(h, chapter)
+	)
+}
+
+type ListOptions = {
+	readonly failedArt: OpmScreen['failedArt']
+	readonly row: OpmScreen['row']
+	readonly section: SectionId
+}
+
+// The cover a row shows, empty once it failed.
+function artOf(screen: ListOptions, chapter: ChapterRow) {
+	const art = chapter.cover ?? ''
+	return HashSet.has(screen.failedArt, art) ? '' : art
+}
+
+function rowsOf(h: WebHost, screen: ListOptions, chapters: readonly ChapterRow[]) {
+	return Array.map(chapters, chapter => h.lazy(chapterRow, chapter, screen.row, screen.section, artOf(screen, chapter)))
+}
+
+// The chapter to pick up under Continue, then what is new under its count, then the rest. The shelf comes first, as `h.lazy` tells its calls apart; the whole list stays as drawn while the reader over it turns pages.
+function shelfTable(
+	h: WebHost,
+	shelf: OpmScreen['shelf'],
+	row: ListOptions['row'],
+	section: SectionId,
+	failedArt: ListOptions['failedArt']
+) {
+	const screen = {failedArt, row, section}
+	return Table(h, {
+		columns: [CHAPTER, PROGRESS],
+		groups: [
+			Option.getOrUndefined(
+				Option.map(shelf.pinned, pinned =>
+					TableGroup(h, {
+						key: 'continue',
+						rows: h.lazy(pinnedRow, pinned, row, section, artOf(screen, pinned)),
+						title: CONTINUE
+					})
+				)
+			),
+			Array.isReadonlyArrayNonEmpty(shelf.fresh) &&
+				TableGroup(h, {count: shelf.fresh.length, key: 'new', rows: rowsOf(h, screen, shelf.fresh), title: STATUS.new}),
+			Array.isReadonlyArrayNonEmpty(shelf.earlier) &&
+				TableGroup(h, {key: 'earlier', rows: rowsOf(h, screen, shelf.earlier), title: 'Earlier'})
+		],
+		headless: true,
+		key: section,
+		label: CHAPTERS.label
+	})
+}
+
+// The section's list; a search lists what it found across both series.
 export function chapterList(h: WebHost, screen: OpmScreen) {
 	const shelf = screen.shelf
 	const symbol = CHAPTERS.symbol
@@ -111,32 +160,7 @@ export function chapterList(h: WebHost, screen: OpmScreen) {
 		onNone: () => {
 			// An empty section is a quiet state, as on the iPhone, not a failure.
 			if (screen.chapters.empty) return Empty(h, {symbol, title: NO_CHAPTERS})
-			return Table(h, {
-				columns: [CHAPTER, PROGRESS],
-				groups: [
-					Option.getOrUndefined(
-						Option.map(shelf.pinned, pinned =>
-							TableGroup(h, {key: 'continue', rows: chapterRow(h, screen, pinned, {pinned: true}), title: CONTINUE})
-						)
-					),
-					Array.isReadonlyArrayNonEmpty(shelf.fresh) &&
-						TableGroup(h, {
-							count: shelf.fresh.length,
-							key: 'new',
-							rows: Array.map(shelf.fresh, chapter => chapterRow(h, screen, chapter)),
-							title: STATUS.new
-						}),
-					Array.isReadonlyArrayNonEmpty(shelf.earlier) &&
-						TableGroup(h, {
-							key: 'earlier',
-							rows: Array.map(shelf.earlier, chapter => chapterRow(h, screen, chapter)),
-							title: 'Earlier'
-						})
-				],
-				headless: true,
-				key: screen.section,
-				label: CHAPTERS.label
-			})
+			return h.lazy(shelfTable, shelf, screen.row, screen.section, screen.failedArt)
 		},
 		onSome: found =>
 			Array.isReadonlyArrayEmpty(found)
@@ -147,7 +171,7 @@ export function chapterList(h: WebHost, screen: OpmScreen) {
 							TableGroup(h, {
 								count: group.rows.length,
 								key: group.key,
-								rows: Array.map(group.rows, chapter => chapterRow(h, screen, chapter)),
+								rows: rowsOf(h, screen, group.rows),
 								title: group.label
 							})
 						),
@@ -176,13 +200,12 @@ export function latestTable(
 	}
 	return Table(h, {
 		columns: [CHAPTER, PROGRESS, MARK],
-		groups: Array.map(listed, shelf => {
-			const screen = {failedArt: HashSet.empty<string>(), section: shelf.series} as const
-			return TableGroup(h, {
+		groups: Array.map(listed, shelf =>
+			TableGroup(h, {
 				key: shelf.series,
 				rows: Array.map(shelf.chapters, chapter =>
 					TableRow(h, {key: chapter.data.id}).children(
-						chapterCell(h, screen, chapter, {pinned: false}),
+						chapterCell(h, chapter, {cover: chapter.cover ?? '', pinned: false, section: shelf.series}),
 						progressCell(h, chapter),
 						Cell(h, MARK).children(
 							pipe(
@@ -202,7 +225,7 @@ export function latestTable(
 				title: shelf.label,
 				trailing: shelf.newer > 0 ? newCount(shelf.newer) : undefined
 			})
-		}),
+		),
 		headless: true,
 		key: 'latest',
 		label: 'Latest chapters'

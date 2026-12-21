@@ -89,7 +89,7 @@ function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow, option
 							})
 						),
 				onSome: src =>
-					screen.coverFailed(
+					screen.row.coverFailed(
 						thumbnail<never>(system, src, {
 							...size,
 							background: iphonePalettes[theme.scheme].tile,

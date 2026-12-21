@@ -15,6 +15,8 @@ import {keyOf} from '#chapters/contract.ts'
 import {
 	ReadingState,
 	catalogued,
+	chapterToFollow,
+	followed,
 	forgetChapters,
 	isChapter,
 	manifested,
@@ -59,7 +61,28 @@ const navigation = workspaceNavigation(
 
 // Back closes the chapter onto the section it was opened from, where the chapter shown before stays shown.
 function closeChapter($: Step) {
-	return $.run(goBack($.model, HOME, {chapter: Option.none()}))
+	return $.run(goBack($.model, HOME, {chapter: Option.none(), series: Option.none()}))
+}
+
+// Reading on into another chapter moves the address there in place, so a reload opens the chapter being read.
+function follow(step: Step) {
+	const chapter = chapterToFollow(step.model)
+	const reader = Option.getOrUndefined(step.model.reader)
+	if (Predicate.isUndefined(chapter) || Predicate.isUndefined(reader)) return step
+	return step
+		.evolve({
+			reader: Option.some(ReadingState.make(Struct.assign(reader, {following: [...reader.following, chapter.number]})))
+		})
+		.run(
+			Command.asNoop(
+				Router.patchSearch(
+					OpmRoute,
+					libraryOf(step.model.route),
+					{chapter: Option.some(chapter.number), series: Option.some(chapter.series)},
+					SCROLL
+				)
+			)
+		)
 }
 
 function chooseSection($: Step, id: SectionId) {
@@ -148,15 +171,8 @@ const Screen = Component.define({
 			return failed.run(Command.asNoop(RepairChapter.make({chapter: keyOf(entry), src: next.src})))
 		},
 		Expired: ($, next) => {
-			const target = targetOf($.model.route)
 			const reader = Option.getOrUndefined($.model.reader)
-			if (
-				Predicate.isUndefined(reader) ||
-				Predicate.isUndefined(target) ||
-				!Equal.equals(keyOf(next.chapter), keyOf(target))
-			) {
-				return $.model
-			}
+			if (Predicate.isUndefined(reader) || !Equal.equals(next.chapter, reader.opened)) return $.model
 			return $.evolve({reader: Option.some(ReadingState.make(Struct.assign(reader, {expired: true})))})
 		},
 		Image: ($, message) => {
@@ -196,13 +212,13 @@ const Screen = Component.define({
 				const refreshed = refreshArt(model, next.result)
 				if (refreshed !== model) return $.set(newRenderer(refreshed))
 			}
-			if (Predicate.isNotUndefined(targetOf($.model.route)) && revisedArt($.model.manifest, model.manifest)) {
+			if (Option.isSome($.model.reader) && revisedArt($.model.manifest, model.manifest)) {
 				return $.set(newRenderer(refreshArt(model)))
 			}
 			// A pager waiting at the edge turns into the chapter's first page once its pages come.
 			const before = Option.match($.model.reader, {onNone: Array.empty, onSome: reader => reader.strip})
 			if (Option.exists(model.reader, reader => reader.edge && reader.strip.length > before.length)) {
-				return recordPage($, rested(model, Number.sumAll(Array.map(before, chapter => chapter.pages.length))))
+				return follow(recordPage($, rested(model, Number.sumAll(Array.map(before, chapter => chapter.pages.length)))))
 			}
 			return $.set(model)
 		},
@@ -239,7 +255,8 @@ const Screen = Component.define({
 		Route: ($, next) => {
 			const previous = targetOf($.model.route)
 			const target = targetOf(next.route)
-
+			const moved = followed($.model, next.route)
+			if (Option.isSome(moved)) return $.evolve({reader: moved, route: next.route})
 			if (previous?.number === target?.number && previous?.series === target?.series) {
 				return $.evolve({route: next.route})
 			}
@@ -284,7 +301,7 @@ const Screen = Component.define({
 		Turned: ($, next) => {
 			const model = settleTurn($.model, next)
 			if (model === $.model) return $.model
-			return recordPage($, model)
+			return follow(recordPage($, model))
 		}
 	}
 })

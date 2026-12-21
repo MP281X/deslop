@@ -10,6 +10,7 @@ import {
 	HashSet,
 	Number,
 	Option,
+	Order,
 	Result,
 	Schema,
 	pipe
@@ -17,6 +18,7 @@ import {
 
 import {STATUS, countFormat} from '@deslop/components/format'
 import type {State} from '@deslop/components/tokens'
+import {listReducer} from '@deslop/runtime/shared/list'
 
 import {
 	ReadingChapter,
@@ -28,10 +30,11 @@ import {
 	ReadingIntent,
 	ReadingSave,
 	Position,
+	byChapterNumber,
 	keyOf,
 	readingAt
 } from './contract.ts'
-import type {ChapterList, ChapterNumber, ProgressEvent} from './contract.ts'
+import type {CatalogueEvent, ChapterList, ChapterNumber, ProgressEvent} from './contract.ts'
 
 // Where reading a chapter stands, in the word and state each surface marks it with: the shelf on the web and the iPhone, and the latest chapters in an MCP view.
 export const CHAPTER_STATES = {
@@ -128,8 +131,27 @@ export class Progress extends Schema.Class<Progress, {readonly brand: unique sym
 	positions: Schema.HashMap(ChapterKey, ProgressPoint)
 }) {}
 
+// Folds a change into the chapters, newest first, on the server and on every reader of its list.
+export const reduceChapters = listReducer<ChapterEntry, ChapterKey>(
+	Order.flip(byChapterNumber),
+	keyOf,
+	Order.Struct({series: Order.String})
+)
+
+// The chapters a reader holds, and the revision the server names that list by.
+export class Catalogue extends Schema.Class<Catalogue, {readonly brand: unique symbol}>('opm/Catalogue')({
+	entries: Schema.Array(ChapterEntry),
+	revision: Schema.String
+}) {}
+
+// An event that leads to the revision already held keeps the list itself, so nothing drawn from it is drawn again.
+export function catalogueWith(previous: Catalogue, event: CatalogueEvent) {
+	if (!event.reset && event.revision === previous.revision) return previous
+	return Catalogue.make({entries: reduceChapters(previous.entries, event), revision: event.revision})
+}
+
 export class SavedChapters extends Schema.Class<SavedChapters, {readonly brand: unique symbol}>('opm/SavedChapters')({
-	catalogue: Schema.OptionFromOptionalKey(Schema.Array(ChapterEntry)),
+	catalogue: Schema.OptionFromOptionalKey(Catalogue),
 	manifests: Schema.Array(Manifest),
 	progress: Schema.OptionFromOptionalKey(Schema.toCodecJson(Progress))
 }) {}
@@ -162,6 +184,7 @@ export type Places = typeof Places.Type
 export const Places = Schema.HashMap(ChapterKey, Place)
 
 export function progressWith(previous: Progress, event: ProgressEvent): Progress {
+	if (!event.reset && event.version === previous.version) return previous
 	return Progress.make({
 		epoch: event.epoch,
 		positions: Array.reduce(event.upserted, event.reset ? HashMap.empty() : previous.positions, (positions, point) =>

@@ -32,6 +32,7 @@ import {
 	keyOf
 } from './contract.ts'
 import {
+	Catalogue,
 	Place,
 	Progress,
 	PlaceState,
@@ -84,7 +85,7 @@ it.effect(
 		const identity = ChapterIdentity.make({number: ChapterNumber.make(240), series: 'manga'})
 		const key = keyOf(identity)
 		const copy = SavedChapters.make({
-			catalogue: Option.some([]),
+			catalogue: Option.some(Catalogue.make({entries: [], revision: 'one'})),
 			manifests: [
 				Manifest.cases.Selected.make({
 					chapter: ReadingChapter.make(

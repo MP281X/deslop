@@ -47,12 +47,9 @@ function releasePost(number: number, at: string, link: string) {
 	})
 }
 
-function chapter(series: Series, number: number, postedAt = Option.none<DateTime.Utc>()) {
+function chapter(series: Series, number: number) {
 	return ChapterState.make({
-		notified: true,
 		number: ChapterNumber.make(number),
-		postedAt,
-		revisedAt: Option.none(),
 		series,
 		source: `https://cubari.moe/read/gist/JYHJU/${number}/1/`
 	})
@@ -178,11 +175,7 @@ it.effect(
 			[WEBCOMIC_INDEX]: () => response('{"chapters": {}}'),
 			[cover]: () => response('still here')
 		})
-		const current = [
-			ChapterState.make(
-				Struct.assign(chapter('manga', 243, Option.some(DateTime.makeUnsafe('2026-11-21T00:00:00Z'))), {source: saved})
-			)
-		]
+		const current = [ChapterState.make(Struct.assign(chapter('manga', 243), {source: saved}))]
 		const round = yield* fixture.round(current, [
 			[ChapterIdentity.make({number: ChapterNumber.make(243), series: 'manga'}), cover]
 		])
