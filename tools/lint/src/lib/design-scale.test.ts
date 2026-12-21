@@ -12,3 +12,16 @@ it('rejects light-dark() between amounts, and accepts it between colours', () =>
 	)
 	assert.deepStrictEqual(accepted, [])
 })
+
+it('keeps color-scheme on the root, except the dark scheme the reader pins', () => {
+	assert.deepStrictEqual(stylesheetFindings(':root {\n\tcolor-scheme: light dark;\n}\n'), [])
+	assert.deepStrictEqual(stylesheetFindings('.ui-reader {\n\tcolor-scheme: dark;\n}\n'), [])
+	assert.deepStrictEqual(
+		Array.map(stylesheetFindings('.ui-reader {\n\tcolor-scheme: light;\n}\n'), Struct.get('line')),
+		[2]
+	)
+	assert.deepStrictEqual(
+		Array.map(stylesheetFindings('.ui-card {\n\tcolor-scheme: dark;\n}\n'), Struct.get('line')),
+		[2]
+	)
+})

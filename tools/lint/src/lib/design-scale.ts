@@ -12,6 +12,8 @@ const COMMENT = /\/\*[\s\S]*?\*\//gu
 const RULE_HEAD = /(?<selector>[^{};]*)\{[^{}]*$/u
 // The document root: the house page sets its scheme there and an MCP App's host replaces it there.
 const DOCUMENT_ROOT = /^(?:html(?:\[[^\]]*\])*|:root)$/u
+// The reader keeps the iPhone's black canvas in both appearances, so it is the one surface that pins the dark scheme below the root.
+const DARK_SURFACE = /^\.ui-reader$/u
 // Generated content that is only a glyph, such as a disclosure triangle, with no alternative text after it.
 // light-dark() whose first branch is not a colour, such as a percentage: no browser accepts it, so whatever reads the value falls back.
 const SCHEMED_NUMBER = /light-dark\(\s*-?[\d.]+(?:%|px|em|rem)?\s*,/u
@@ -147,7 +149,7 @@ export function offScale(property: string, value: string): Option.Option<string>
 }
 
 // A colour scheme set below the root, read from the stylesheet before its declaration, resets what the page or the host chose for everything inside it.
-function schemeOffRoot(before: string) {
+function schemeOffRoot(before: string, value: string) {
 	return pipe(
 		before,
 		String.replaceAll(COMMENT, ''),
@@ -157,7 +159,11 @@ function schemeOffRoot(before: string) {
 			pipe(
 				selector,
 				String.split(','),
-				Array.every(part => DOCUMENT_ROOT.test(String.trim(part)))
+				Array.every(
+					part =>
+						DOCUMENT_ROOT.test(String.trim(part)) ||
+						(DARK_SURFACE.test(String.trim(part)) && String.trim(value) === 'dark')
+				)
 			)
 		)
 	)
@@ -180,7 +186,7 @@ export function stylesheetFindings(css: string) {
 					Option.fromUndefinedOr(found.groups?.['property']),
 					Option.flatMap(property => {
 						const value = found.groups?.['value'] ?? ''
-						if (property === 'color-scheme') return schemeOffRoot(String.slice(css, 0, found.index))
+						if (property === 'color-scheme') return schemeOffRoot(String.slice(css, 0, found.index), value)
 						if (property === 'content' && SPOKEN_GLYPH.test(String.trim(value))) {
 							return Option.some(
 								`content ${String.trim(value)} is read aloud as part of its element's name. Give the glyph empty alternative text: content: ${String.trim(value)} / ''.`

@@ -113,10 +113,15 @@ const PageShape = Mount.makeStream('Opm/PageShape', {args: {src: Schema.String}}
 	)
 )
 
-// Which third of the page a tap or click landed in, none on a control or while the page is zoomed: the outer thirds turn the page, the middle one shows the chapter, its page and Back.
+// Which third of the page a tap or click landed in, none on a control, on the bar or scrubber, or while the page is zoomed: the outer thirds turn the page, the middle one shows the chapter, its page and Back.
 function thirdOf(node: HTMLElement, event: MouseEvent) {
 	if ((window.visualViewport?.scale ?? 1) > 1) return undefined
-	if (event.target instanceof Element && Predicate.isNotNull(event.target.closest('a, button, input'))) return undefined
+	if (
+		event.target instanceof Element &&
+		Predicate.isNotNull(event.target.closest('a, button, input, header, footer'))
+	) {
+		return undefined
+	}
 	const frame = node.getBoundingClientRect()
 	if (frame.width <= 0) return undefined
 	const at = (event.clientX - frame.left) / frame.width
@@ -364,7 +369,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 		)
 }
 
-// The reader fills the screen with the chapter's pages; Back stays in the corner, the chapter and where you are in it show over the pages for a moment as it opens, on a tap in the middle of the page, and on hover.
+// The reader fills the screen with the chapter's pages; Back, the chapter and where you are in it show over the pages for a moment as it opens, on a tap in the middle of the page and on hover, and stay while no pages show.
 export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	const line =
 		screen.saveProblem ?? pipe([screen.notice ?? '', screen.place], Array.filter(String.isNonEmpty), Array.join(' · '))

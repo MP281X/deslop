@@ -363,6 +363,9 @@
 .ui-meter[data-tone='ink'] {
 	color: var(--fg);
 }
+.ui-meter[data-tone='accent'] {
+	color: var(--accent);
+}
 
 /* A bar across its whole line, such as how far along a train is. */
 .ui-meter[data-span] {

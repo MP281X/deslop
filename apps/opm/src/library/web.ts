@@ -6,7 +6,7 @@ import {ToolButton} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Chip, Mark, Picture, quantity} from '@deslop/components/web/status'
+import {Mark, Picture, quantity} from '@deslop/components/web/status'
 import {Cell, Meta, RowTarget, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
@@ -72,7 +72,7 @@ function chapterCell(h: WebHost, screen: ChapterRowOptions, chapter: ChapterRow,
 	)
 }
 
-// Unread progress or release state at the row's trailing edge: in-progress chapters draw a sharp meter + page ratio.
+// Unread progress or release state at the row's trailing edge: in-progress chapters draw a meter in OPM's tint and the page ratio.
 function progressCell(h: WebHost, chapter: ChapterRow) {
 	if (Predicate.isNotUndefined(chapter.progressRatio) && Predicate.isNotUndefined(chapter.progressShort)) {
 		return Cell(h, PROGRESS).children(
@@ -80,11 +80,12 @@ function progressCell(h: WebHost, chapter: ChapterRow) {
 				h,
 				chapter.progressRatio,
 				Figure.make({prefix: '', slot: 'none', unit: '', value: chapter.progressShort}),
-				{label: chapter.word, tone: 'ink'}
+				{label: chapter.word, tone: 'accent'}
 			)
 		)
 	}
-	if (chapter.fresh) return Cell(h, PROGRESS).children(Chip(h, {label: STATUS.new, tone: 'new'}))
+	// New in OPM's tint, as the iPhone says it, rather than a filled chip on every row.
+	if (chapter.fresh) return Cell(h, PROGRESS).children(Text(h, {text: STATUS.new, tone: 'accent'}))
 	if (chapter.muted) return Cell(h, PROGRESS).children(Meta(h, chapter.word))
 	return Cell(h, PROGRESS).children(Text(h, {text: chapter.word}))
 }

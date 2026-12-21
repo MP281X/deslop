@@ -62,6 +62,7 @@ private struct Frame: Equatable, Sendable {
 private struct LoadKey: Equatable {
   let url: URL?
   let frame: Frame
+  let wake: Int
 }
 
 // A picture from the network or a file on the iPhone, decoded off the main thread at the size it is drawn, never at the source's full size.
@@ -70,6 +71,8 @@ struct RemoteImageView: ExpoSwiftUI.View {
   // The picture last drawn, the address it came from and the frame it was decoded for, kept through a resize; a new address draws nothing of the old one.
   @State private var loaded: (url: URL, image: UIImage, frame: Frame)?
   @State private var size: CGSize = .zero
+  // Counts returns to the foreground that found the picture still missing, so a load the system suspended or dropped in the background starts again.
+  @State private var wake = 0
   @Environment(\.displayScale) private var scale
 
   init(props: RemoteImageProps) {
@@ -116,7 +119,10 @@ struct RemoteImageView: ExpoSwiftUI.View {
       }
     }
     .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-    .task(id: LoadKey(url: props.url, frame: frame)) { await load() }
+    .task(id: LoadKey(url: props.url, frame: frame, wake: wake)) { await load() }
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+      if props.url != nil, loaded?.url != props.url, cached == nil { wake += 1 }
+    }
   }
 
   private func load() async {

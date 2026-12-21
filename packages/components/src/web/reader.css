@@ -1,5 +1,8 @@
-/* The reader: whole pages on the canvas without bars. Back always floats in the corner; the title and progress show on hover or focus, and for a moment as a chapter opens or the middle of the page is tapped (`data-chrome`). */
+/* The reader: whole pages on black without bars. Back, the title and progress show on hover or focus, for a moment as a chapter opens or the middle of the page is tapped (`data-chrome`), and whenever no pages show, so Back stays within reach while a chapter loads or fails. */
 .ui-reader {
+	/* Black in both appearances, as on the iPhone; the dark scheme keeps the words and controls over it legible. */
+	--canvas: var(--reader-canvas);
+	color-scheme: dark;
 	display: flex;
 	position: relative;
 	box-sizing: border-box;
@@ -25,20 +28,27 @@
 	pointer-events: auto;
 }
 
+/* Behind the reader the page is black too, so a safe area never shows a light band. */
+html[data-design='house']:has(#root > .ui-reader) {
+	background: var(--reader-canvas);
+}
+
 /* Hidden, the bar including Back lets a tap through to the page, keeping the reading canvas chrome-free until hover, focus or middle tap. */
 .ui-reader > .ui-head > :not([role='alert']) {
 	opacity: 0;
 	pointer-events: none;
 }
 
-/* Hover, focus or an alert, such as a save that failed, shows the whole line on the canvas, so the words never sit on a scan. */
+/* Hover, focus or an alert, such as a save that failed, shows the whole line on the canvas, so the words never sit on a scan; with no pages to read, as while a chapter loads or after it failed, the line stays. */
 .ui-reader > .ui-head:is(:hover, :focus-within, :has([role='alert'])),
-.ui-reader[data-chrome] > .ui-head {
+.ui-reader[data-chrome] > .ui-head,
+.ui-reader:not(:has(.ui-strip)) > .ui-head {
 	background: var(--canvas);
 }
 
 .ui-reader > .ui-head:is(:hover, :focus-within, :has([role='alert'])) > *,
-.ui-reader[data-chrome] > .ui-head > * {
+.ui-reader[data-chrome] > .ui-head > *,
+.ui-reader:not(:has(.ui-strip)) > .ui-head > * {
 	opacity: 1;
 	pointer-events: auto;
 }
@@ -68,6 +78,13 @@
 	background: var(--canvas);
 	opacity: 1;
 	pointer-events: auto;
+}
+
+/* With a mouse, the bar and the scrubber's lines answer hover, so pointing at the top or foot reveals them; a touch passes through to the page. */
+@media (hover: hover) {
+	.ui-reader > :is(.ui-head, .ui-reader-scrub) {
+		pointer-events: auto;
+	}
 }
 
 .ui-reader-scrub > input {
