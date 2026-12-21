@@ -116,23 +116,13 @@ const Screen = Component.define({
 	}),
 	parts: (p, model) => {
 		const screen = screenOf(model, p.props.now)
+		const shown = Array.map(screen.usage, entry => entry.app.id)
 		return {
 			...screen,
 
 			choose: p.part(chooseToolbar(Page, () => Message.ShowPage())),
 			expandApp: p.part((el, event: string, id: ItemId) =>
-				el.on(
-					event,
-					Message.ExpandApp({
-						held: heldAfter(
-							model.held,
-							Array.map(screen.usage, entry => entry.app.id),
-							screen.id,
-							id
-						),
-						id
-					})
-				)
+				el.on(event, Message.ExpandApp({held: heldAfter(model.held, shown, screen.id, id), id}))
 			),
 			expanded: model.expanded,
 			// This field only jumps. A retained query would sit over the range switch after a jump.

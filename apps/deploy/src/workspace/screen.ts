@@ -396,7 +396,11 @@ export function screenOf(model: Model, now: DateTime.Utc, metric: TimelineMetric
 	}
 }
 
-type MachineRead = {readonly history: MachineHistory; readonly inventory: InventoryWatch; readonly now: DateTime.Utc}
+export type MachineRead = {
+	readonly history: MachineHistory
+	readonly inventory: InventoryWatch
+	readonly now: DateTime.Utc
+}
 
 // The screen's model over one read of the machine and its last hour, with nothing selected.
 function readModel(read: MachineRead) {

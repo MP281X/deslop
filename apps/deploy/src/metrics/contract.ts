@@ -13,7 +13,6 @@ export type BandId = typeof BandId.Type
 export const BandId = Schema.Union([AppId, Schema.Literals(['other', 'system'])])
 
 // The range a read covers when the caller names none.
-export const DEFAULT_RANGE = '24h' as const
 
 export type HistoryMinutes = typeof HistoryMinutes.Type
 // The shared time frames, and the ten days read_resource_history also answers, in minutes.
