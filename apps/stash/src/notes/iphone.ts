@@ -3,12 +3,13 @@ import {Array, Function, Number, Option, Predicate, String, pipe} from 'effect'
 import {DELETE, deleteItem} from '@deslop/components/components'
 import {NOT_FOUND} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
-import {swipeRow, titledLabel} from '@deslop/components/native/commands'
+import type {ToolbarAction} from '@deslop/components/model'
+import {swipeRow} from '@deslop/components/native/commands'
 import {confirmFrom} from '@deslop/components/native/confirmation'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import type {FontWeight, TextStyle} from '@deslop/components/native/modifiers'
-import {chipFlow, list, row, rowAction, section, statusChip, tagChip} from '@deslop/components/native/pane'
+import {MONO_VALUE, chipFlow, list, row, rowAction, section, statusChip, tagChip} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
@@ -133,7 +134,7 @@ function failure(screen: StashScreen, theme: Theme, note: ReturnType<typeof libr
 		.key('failure')
 		.prop('alignment', 'leading')
 		.prop('spacing', 6)
-		.prop('modifiers', [Modifier.cases.rowAnchor.make({key: `failure:${note.id}`}), LEADING, NO_SEPARATOR])
+		.prop('modifiers', [LEADING, NO_SEPARATOR, Modifier.cases.rowAnchor.make({key: `failure:${note.id}`})])
 		.children(
 			system
 				.Stack<never>()
@@ -206,6 +207,7 @@ export function noteListRow(
 			})
 		]
 	})
+	// The age trails as the row's action, so beside a two-line headline it keeps its place on the right instead of moving under the name as a value does.
 	const content = row<never>(system, theme, {
 		action:
 			options.look === true && error && screen.canCapture
@@ -214,7 +216,10 @@ export function noteListRow(
 						{disabled: pending, label: READ_AGAIN, spoken: NOTE_WORDS.readAgain(note.title), symbol: 'arrow.clockwise'},
 						el => screen.retryNote(el, 'buttonPress', note.id)
 					)
-				: undefined,
+				: system
+						.Text<never>()
+						.prop('text', note.figure)
+						.prop('modifiers', [MONO_VALUE, SECONDARY, Modifier.cases.lineLimit.make({limit: 1})]),
 		id: key,
 		label: pipe(
 			[note.fresh ? NEW : '', note.title, note.line, note.figure],
@@ -229,8 +234,7 @@ export function noteListRow(
 		pending,
 		subtitle: String.isEmpty(note.state) ? note.detail : note.state,
 		subtitleColor: error ? iphonePalettes[theme.scheme].error : undefined,
-		subtitleDetail: String.isEmpty(note.state) || String.isEmpty(note.detail) ? undefined : ` · ${note.detail}`,
-		value: options.look === true && error ? undefined : note.figure
+		subtitleDetail: String.isEmpty(note.state) || String.isEmpty(note.detail) ? undefined : ` · ${note.detail}`
 	})
 	return swipeRow<never>(system, {
 		actions: screen.canCapture ? [deleteItem(`ask:${note.id}`, {disabled: false}), ...original, ...retry] : original,
@@ -260,14 +264,15 @@ function articleLine(
 ) {
 	const style = options.textStyle ?? 'body'
 	const base = [
-		...(Predicate.isUndefined(options.anchor) ? [] : [options.anchor]),
 		Modifier.cases.font.make({
 			textStyle: Option.some(style),
 			...(Predicate.isUndefined(options.weight) ? {} : {weight: Option.some(options.weight)})
 		}),
 		...(Predicate.isUndefined(options.color) ? [] : [Modifier.cases.foregroundStyle.make({style: options.color})]),
 		LEADING,
-		NO_SEPARATOR
+		NO_SEPARATOR,
+		// The anchor goes outermost: it sets the row's own separator, which would otherwise win over the hidden one.
+		...(Predicate.isUndefined(options.anchor) ? [] : [options.anchor])
 	]
 	if (!Array.some(runs, run => run.bold || run.code || run.italic || Option.isSome(run.href))) {
 		return text(runsText(runs), base)
@@ -314,7 +319,7 @@ function articleBlock(
 			.Column<never>()
 			.prop('alignment', 'leading')
 			.prop('spacing', 8)
-			.prop('modifiers', [...Option.toArray(Option.fromUndefinedOr(options.anchor)), LEADING, NO_SEPARATOR])
+			.prop('modifiers', [LEADING, NO_SEPARATOR, ...Option.toArray(Option.fromUndefinedOr(options.anchor))])
 			.children(
 				...Array.map(groups, (group, at) =>
 					Option.match(Array.headNonEmpty(group).image, {
@@ -341,7 +346,7 @@ function articleBlock(
 			.Column<never>()
 			.prop('alignment', 'leading')
 			.prop('spacing', 4)
-			.prop('modifiers', [anchor, LEADING, NO_SEPARATOR])
+			.prop('modifiers', [LEADING, NO_SEPARATOR, anchor])
 			.children(
 				// The bullet hangs beside its item, so a wrapped line starts under the words, not under the bullet.
 				...Array.map(block.items, (item, at) =>
@@ -362,10 +367,10 @@ function articleBlock(
 	}
 	if (block.kind === 'code') {
 		return text(block.text, [
-			anchor,
 			Modifier.cases.font.make({design: Option.some('monospaced'), textStyle: Option.some('subheadline')}),
 			LEADING,
-			NO_SEPARATOR
+			NO_SEPARATOR,
+			anchor
 		])
 	}
 	return inline(block.text, {anchor})
@@ -390,7 +395,7 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 				.prop('alignment', 'leading')
 				.key('head')
 				.prop('spacing', 10)
-				.prop('modifiers', [Modifier.cases.rowAnchor.make({key: `head:${note.id}`}), LEADING, NO_SEPARATOR])
+				.prop('modifiers', [LEADING, NO_SEPARATOR, Modifier.cases.rowAnchor.make({key: `head:${note.id}`})])
 				.children(
 					text(note.title, [
 						Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('bold')}),
@@ -418,65 +423,48 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 			const body = Array.map(blocks, (block, index) =>
 				articleBlock(screen, block, index, note, theme).key(`body:${index}`)
 			)
-			const lead = section<never>(system, 'article', '', [head, failure(screen, theme, note)])
 			const pending = Array.contains(screen.waiting, note.id)
+			const original = Option.isSome(note.link)
+				? [
+						Control.cases.Command.make({
+							id: `open:${note.id}`,
+							label: openOn(note.mark.label),
+							nativeSymbol: Option.some('safari'),
+							symbol: Option.some('arrow.up.right')
+						})
+					]
+				: []
+			const remove = screen.canCapture ? [deleteItem(`delete:${note.id}`, {disabled: pending})] : []
+			// Delete asks from the headline it names, as the system's dialog grows out of what asked.
+			const asked = screen.canCapture
+				? confirmFrom<never>(system, head, {
+						action: DELETE.label,
+						asked: Option.contains(screen.deleting, note.id) && screen.deletingFrom === 'detail',
+						confirm: (el, event) => screen.confirmDelete(el, event, note.id),
+						dismiss: screen.dismissDelete,
+						message: DELETE_IMPACT,
+						symbol: DELETE.symbol,
+						title: NOTE_WORDS.delete(note.title)
+					})
+				: head
+			const lead = section<never>(system, 'article', '', [asked, failure(screen, theme, note)])
 			return {
-				// Open on its site, then More with Delete, at the bar's end, as on the web; Delete asks first, from More.
-				accessory: system
-					.Stack<never>()
-					.key('actions')
-					.prop('spacing', 8)
-					.children(
-						Option.isSome(note.link) &&
-							screen.openNote(
-								system
-									.Button<never>()
-									.key('original')
-									.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: openOn(note.mark.label)})])
-									.children(titledLabel<never>(system, openOn(note.mark.label), Option.some('safari'))),
-								'buttonPress',
-								note.id
-							),
-						screen.canCapture &&
-							confirmFrom<never>(
-								system,
-								system
-									.Menu<never>()
-									.key('more')
-									.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: MORE})])
-									.children(
-										system
-											.Slot<never>()
-											.prop('name', 'label')
-											.children(titledLabel<never>(system, MORE, Option.some('ellipsis'))),
-										screen.askDelete(
-											system
-												.Button<never>()
-												.key('delete')
-												.prop('buttonRole', 'destructive')
-												.prop('modifiers', [Modifier.cases.disabled.make({disabled: pending})])
-												.children(titledLabel<never>(system, DELETE.label, Option.some(DELETE.symbol))),
-											'buttonPress',
-											note.id
-										)
-									),
-								{
-									action: DELETE.label,
-									asked: Option.contains(screen.deleting, note.id) && screen.deletingFrom === 'detail',
-									confirm: (el, event) => screen.confirmDelete(el, event, note.id),
-									dismiss: screen.dismissDelete,
-									message: DELETE_IMPACT,
-									symbol: DELETE.symbol,
-									title: NOTE_WORDS.delete(note.title)
-								}
-							)
-					),
 				content: () =>
 					list<never>(system, {key: `article:${note.id}`, rows: [lead, section<never>(system, 'body', '', body)]}),
 				place: `stash:${screen.accountGeneration}:note:${note.id}`,
 				read: screen.articleRead,
 				// The bar carries only Back and the note's actions; its headline leads its text, whole.
 				title: '',
+				// More at the rail's end holds Open on its site, then Delete, which asks from the headline: the system's own overflow, so the rail shows its symbol in every pose.
+				toolbar: {
+					actions: Array.match([...original, ...remove], {
+						onEmpty: Array.empty<ToolbarAction>,
+						onNonEmpty: items => [
+							Control.cases.Menu.make({id: 'more', items, label: MORE, symbol: Option.some('ellipsis')})
+						]
+					}),
+					choose: screen.rowChoice
+				},
 				// The head stands while the full text is read, so it lands under it and nothing above moves.
 				waiting: () => list<never>(system, {key: `article:${note.id}`, rows: [lead]})
 			}

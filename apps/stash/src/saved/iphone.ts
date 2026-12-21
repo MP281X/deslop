@@ -21,6 +21,9 @@ import type {TagName} from '#notes/contract.ts'
 import {noteListRow, unsentRow} from '#notes/iphone.ts'
 import {ALL, NOTES, TAGS, filterBy} from '#notes/screen.ts'
 
+// The inset a grouped list gives each row inside its group, which the rail scrolls through.
+const RAIL_INSET = 20
+
 type Results = Option.Option.Value<StashScreen['home']['results']>
 
 // What a search found: the tags the word being typed names, each a tap from filtering by it, then the notes it finds.
@@ -110,12 +113,15 @@ function tagRail(screen: StashScreen, theme: Theme) {
 			.prop('showsIndicators', false)
 			.prop('modifiers', [
 				Modifier.cases.listRowBackground.make({color: iphonePalettes[theme.scheme].canvas}),
-				NO_SEPARATOR
+				NO_SEPARATOR,
+				// The rail scrolls to the edges of the notes under it, its first tag on the title's edge.
+				Modifier.cases.padding.make({leading: Option.some(-RAIL_INSET), trailing: Option.some(-RAIL_INSET)})
 			])
 			.children(
 				system
 					.Stack<never>()
 					.prop('spacing', 8)
+					.prop('modifiers', [Modifier.cases.padding.make({trailing: Option.some(RAIL_INSET)})])
 					.children(
 						railChip(screen, theme, {chosen: Option.isNone(rail.chosen), label: ALL, spoken: ALL, tag: Option.none()}),
 						...Array.map(rail.tags, choice =>

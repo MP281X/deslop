@@ -157,7 +157,6 @@ const Screen = Component.define({
 			actionProblem: model.problem,
 			// A tag a search named or a note carries becomes the search's filter, on the home's list.
 			applyTag: p.part((el, event: string, tag: TagName) => el.on(event, Message.ApplyTag({tag}))),
-			askDelete: p.part((el, event: string, id: NoteId) => el.on(event, Message.AskDelete({from: 'detail', id}))),
 			canCapture: admittedToStash(model.account) && AsyncResult.isSuccess(model.notes),
 			// The row a native list's selection opens, or none after Back.
 			chosen: p.part(chooseRow<Message>({back: Message.Back(), open: selected})),
@@ -189,7 +188,6 @@ const Screen = Component.define({
 			openArticle: p.part((el, event: string, id: NoteId) => el.on(event, Message.OpenArticle({id}))),
 			openHome: p.part((el, event: string) => el.on(event, Message.Home())),
 			// A note's original, by its id, opened outside Stash.
-			openNote: p.part((el, event: string, id: NoteId) => el.on(event, Message.OpenOriginal({id}))),
 			parent: StashRoute.print(parentOf(model.route)),
 			pending: writing(model),
 			// The file this device keeps for a row's picture, by the picture's key.
