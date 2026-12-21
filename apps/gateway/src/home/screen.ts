@@ -20,9 +20,7 @@ import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import type {Range} from '@deslop/components/range'
 import {NO_LINE, sections} from '@deslop/components/sections'
 import type {Section, SectionLine} from '@deslop/components/sections'
-import type {Freshness} from '@deslop/components/verdict'
-import {headLine, verdictOf} from '@deslop/components/verdict'
-import {isSavedRead, readFreshness, savedNotice} from '@deslop/runtime/client/snapshot'
+import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 import type {SignedAccount, ListedSession, SlotRequests} from '@deslop/runtime/shared/identity'
 import {IDLE_DAYS, SLOTS, SLOT_MINUTES} from '@deslop/runtime/shared/identity'
@@ -31,6 +29,7 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 import {GatewayRoute, isHome, REQUEST_WINDOW, readValue} from '#reads'
 import type {GatewaySection, Reader} from '#reads'
 
+import {AiProvider} from '#ai-proxy/contract.ts'
 import type {FixedKeyRow} from '#ai-proxy/contract.ts'
 import type {Model} from '#identity/screen.ts'
 import {problem, standingOf} from '#people/screen.ts'
@@ -42,13 +41,13 @@ import type {Usage} from '#usage/screen.ts'
 const NONE = {allowed: 0, denied: 0}
 
 // What each section lists, as its failed read names it: “Couldn’t load AI keys”.
-const SECTION_NOUNS = {keys: 'AI keys', people: 'people', sessions: 'sessions', usage: 'spend'} as const
+const SECTION_NOUNS = {keys: 'AI keys', people: 'people', sessions: 'sessions'} as const
 
 export const SECTION_TITLES = {
 	keys: 'AI keys',
 	people: 'People',
 	sessions: 'Sessions',
-	usage: 'Usage'
+	usage: 'Overview'
 } as const satisfies Record<GatewaySection, string>
 
 // Each page's symbol, beside its title in the web's sidebar and in the iPhone's section menu.
@@ -81,7 +80,7 @@ export const NO_SESSIONS = noneOf('browser sessions')
 // People with only the admin reading it: they are the header's, not a row.
 export const NO_PEOPLE = noneOf('other people')
 // The groups of people, as People heads them on the web and the iPhone: the sign-ins waiting for an answer, then members.
-export const PEOPLE_GROUPS = {members: 'Members', waiting: 'Waiting'} as const
+export const PEOPLE_GROUPS = {members: 'People', waiting: 'Access requests'} as const
 
 export type Count = {readonly allowed: number; readonly denied: number}
 
@@ -165,12 +164,16 @@ export function sessionBars(row: BoardRow, allowed: string, denied: string) {
 	}
 }
 
-// A row open in place, with what it holds under it: a person on People, or a browser session with its last day.
+// A single selection shared by the inline rows and the open Duo’s detail column.
 export type Fold = typeof Fold.Type
-export const Fold = Schema.TaggedUnion({Person: {id: UserId}, Session: {id: SessionId}})
+export const Fold = Schema.TaggedUnion({Key: {id: AiProvider}, Person: {id: UserId}, Session: {id: SessionId}})
 
 export function foldId(fold: Fold) {
-	return Fold.match(fold, {Person: person => `person:${person.id}`, Session: session => `session:${session.id}`})
+	return Fold.match(fold, {
+		Key: key => `key:${key.id}`,
+		Person: person => `person:${person.id}`,
+		Session: session => `session:${session.id}`
+	})
 }
 
 // The row the route opens in place, if any.
@@ -179,15 +182,8 @@ export function foldOfRoute(route: GatewayRoute) {
 	return pipe(
 		route.search.person,
 		Option.map(id => Fold.cases.Person.make({id})),
+		Option.orElse(() => Option.map(route.search.provider, id => Fold.cases.Key.make({id}))),
 		Option.orElse(() => Option.map(route.search.session, id => Fold.cases.Session.make({id})))
-	)
-}
-
-// The session whose last day is drawn: the one open in place.
-export function activitySession(model: {readonly route: GatewayRoute}) {
-	return Option.flatMap(
-		foldOfRoute(model.route),
-		Fold.match({Person: Option.none, Session: found => Option.some(found.id)})
 	)
 }
 
@@ -205,6 +201,23 @@ export function sectionOfRoute(route: GatewayRoute, options: {readonly admin: bo
 	)
 }
 
+// The split starts on the first visible session even before a row is opened.
+export function activitySession(model: Model) {
+	const fold = foldOfRoute(model.route)
+	if (Option.isSome(fold)) {
+		return Option.flatMap(
+			fold,
+			Fold.match({Key: Option.none, Person: Option.none, Session: found => Option.some(found.id)})
+		)
+	}
+	if (sectionOfRoute(model.route, {admin: false}) !== 'sessions') return Option.none<SessionId>()
+	return pipe(
+		readValue(model.sessions),
+		Option.flatMap(Array.findFirst(session => !HashSet.has(model.endPending, session.id))),
+		Option.map(Struct.get('id'))
+	)
+}
+
 // The same page with `fold` open in place, or shut when it already is: one row open at a time.
 export function toggleRoute(
 	route: Extract<GatewayRoute, {_tag: 'Home'}>,
@@ -217,10 +230,12 @@ export function toggleRoute(
 		search: {
 			...route.search,
 			person: Option.none<UserId>(),
-			section: Option.liftPredicate(section, found => found !== HOME),
+			provider: Option.none<AiProvider>(),
+			section: Option.liftPredicate(section, found => found !== HOME || !open),
 			session: Option.none<SessionId>(),
 			...(!open &&
 				Fold.match(fold, {
+					Key: found => ({provider: Option.some(found.id)}),
 					Person: found => ({person: Option.some(found.id)}),
 					Session: found => ({session: Option.some(found.id)})
 				}))
@@ -327,15 +342,14 @@ function readOf(reads: readonly ReturnType<typeof readState>[], noun: string) {
 	})
 }
 
-// The spend page draws its own wait under the verdict, so it waits only on the verdict's reads until they are live or have failed: a saved copy keeps no one waiting, so what needs a look would land above figures already drawn.
-function spendRead(usage: PaneRead, verdict: readonly AsyncResult.AsyncResult<unknown, unknown>[]) {
-	if (PaneRead.is('Failed')(usage)) return usage
-	return Array.some(verdict, read => AsyncResult.isInitial(read) || isSavedRead(read)) ? LOADING : READY
-}
-
 // A saved copy without this section, while the connection opens again.
 function offline(noun: string) {
 	return PaneRead.Failed({cause: RECONNECTING, noun})
+}
+
+// A cached directory omits requests. Wait for the first answer before placing a one-tap decision over a saved row.
+function waitingForDirectory(model: Model) {
+	return AsyncResult.isInitial(model.people) || (isSavedRead(model.people) && model.people.waiting)
 }
 
 // A section's outage never hides navigation or another section's data.
@@ -348,31 +362,29 @@ function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 	const keys = readState(model.keys, 'keys')
 	const usage = readState(model.usage, 'usage')
 	const saved = isSavedRead(model.account) && !model.account.waiting
+	const awaitingRequests = admin && !saved && waitingForDirectory(model)
+	const directory = saved && people.missing ? offline(SECTION_NOUNS.people) : readOf([people], SECTION_NOUNS.people)
 	const reads = {
 		keys: saved && keys.missing ? offline(SECTION_NOUNS.keys) : readOf([keys], SECTION_NOUNS.keys),
-		people: saved && people.missing ? offline(SECTION_NOUNS.people) : readOf([people], SECTION_NOUNS.people),
+		people: awaitingRequests ? LOADING : directory,
 		sessions: saved && sessions.missing ? offline(SECTION_NOUNS.sessions) : readOf([sessions], SECTION_NOUNS.sessions),
-		usage: spendRead(
-			saved && usage.missing ? offline(SECTION_NOUNS.usage) : readOf([usage], SECTION_NOUNS.usage),
-			admin ? [model.people, model.keys] : [model.keys]
-		)
+		usage: Option.isSome(viewer) && !awaitingRequests ? READY : LOADING
 	}
 	return {
 		sectionReads: reads,
-		// A live read that has landed: an item it lacks is gone, not still loading or left out of a saved copy, which is a failure.
-		settled: {
-			keys: AsyncResult.isSuccess(model.keys),
-			people: AsyncResult.isSuccess(model.people),
-			sessions: AsyncResult.isSuccess(model.sessions),
-			usage: AsyncResult.isSuccess(model.usage)
-		},
 		stale: pipe(
 			{
 				keys: [keys],
 				people: [people],
 				// A session's activity is drawn under its row while it is open.
 				sessions: Option.isSome(activitySession(model)) ? [sessions, requests] : [sessions],
-				usage: [usage]
+				usage: [
+					usage,
+					keys,
+					sessions,
+					...(admin ? [people, readState(model.devices, 'devices')] : []),
+					...(Option.isSome(activitySession(model)) ? [requests] : [])
+				]
 			}[section],
 			Array.filter(found => !found.missing || PaneRead.is('Ready')(reads[section])),
 			Array.flatMap(Struct.get('notices')),
@@ -382,32 +394,27 @@ function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 	}
 }
 
-function freshnessOfRead(read: AsyncResult.AsyncResult<unknown, unknown>) {
-	return readFreshness(read, {live: !AsyncResult.isFailure(read) && !isSavedRead(read)})
-}
-
 export function homeOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAccount>) {
 	const reads = readsOf(model, viewer)
 	const board = requestBoard(model, now, viewer, REQUEST_WINDOW)
+	const selected = activitySession(model)
 	return {
 		activity: Option.flatMap(board, found =>
 			pipe(
 				found.rows,
-				Array.findFirst(row => Option.contains(activitySession(model), row.id)),
+				Array.findFirst(row => Option.contains(selected, row.id)),
 				Option.map(row => activityOf(found, row, model))
 			)
 		),
 		board,
-		// How current each page's figures are, in the line under its title: live while its read streams, offline while it shows a copy or its read is away.
-		freshness: {
-			keys: freshnessOfRead(model.keys),
-			people: freshnessOfRead(model.people),
-			sessions: freshnessOfRead(model.sessions),
-			usage: freshnessOfRead(model.usage)
-		},
+		devices:
+			!isSavedRead(model.account) &&
+			Option.exists(viewer, found => found.role === 'Admin') &&
+			AsyncResult.isSuccess(model.devices)
+				? model.devices.value
+				: [],
 		range: REQUEST_WINDOW,
 		sectionReads: reads.sectionReads,
-		settled: reads.settled,
 		stale: isSavedRead(model.account) ? savedNotice(model.account) : reads.stale
 	}
 }
@@ -420,27 +427,15 @@ export function paneNotice(screen: {
 	return Option.getOrUndefined(Option.orElse(screen.home.stale, () => Option.map(screen.problem, Struct.get('text'))))
 }
 
-// What needs a look on the spend: each request waiting for an answer, then each key its provider refused. An answered request stays under it, saying its answer, until the page is left, so the rows under the verdict never close under the pointer; the verdict counts it out from the moment the answer is sent.
-export function lookOf(input: {
-	readonly keys: readonly FixedKeyRow[]
-	readonly members: readonly PersonRow[]
-	readonly waiting: readonly PersonRow[]
-}) {
-	const refused = Array.filter(input.keys, key => Option.isSome(key.problem))
-	return {
-		// Answered rows still under the verdict, which keeps them open under it even once it says Everything ok.
-		kept: Array.some(input.waiting, person => Option.isSome(person.answered)),
-		keys: refused,
-		verdict: verdictOf([
-			...Array.map(standingOf(input).waiting, Struct.get('name')),
-			...Array.map(refused, key => `${key.name} key`)
-		]),
-		waiting: input.waiting
-	}
+export const DEVICES = 'Tailnet devices'
+export function deviceSymbol(os: string) {
+	return os === 'iOS' || os === 'android' || os === 'Android' ? 'iphone' : 'laptopcomputer'
 }
 
-export type LookInput = {
-	readonly home: {readonly board: Option.Option<Board>; readonly freshness: Record<GatewaySection, Freshness>}
+export const ONLINE = 'Online'
+
+export type SectionInput = {
+	readonly home: {readonly board: Option.Option<Board>}
 	readonly keys: readonly FixedKeyRow[]
 	readonly members: readonly PersonRow[]
 	readonly range: Range
@@ -448,21 +443,13 @@ export type LookInput = {
 	readonly waiting: readonly PersonRow[]
 }
 
-function counted(input: LookInput) {
-	const sessions = Option.map(input.home.board, board => board.rows.length)
-	const standing = standingOf(input)
-	return {
-		members: standing.members,
+export function sectionLines(input: SectionInput) {
+	const count = {
 		refused: Array.countBy(input.keys, key => Option.isSome(key.problem)),
 		saved: Array.countBy(input.keys, key => key.saved && Option.isNone(key.problem)),
-		sessions,
-		waiting: standing.waiting.length
+		sessions: Option.map(input.home.board, board => board.rows.length),
+		waiting: standingOf(input).waiting.length
 	}
-}
-
-// What each section says of itself: its figure after its label in the web's sidebar, its line under it in the iPhone's menu.
-export function sectionLines(input: LookInput) {
-	const count = counted(input)
 	return (id: GatewaySection) => {
 		if (id === 'usage') {
 			return Option.match(input.usage, {
@@ -495,41 +482,9 @@ export function sectionLines(input: LookInput) {
 	}
 }
 
-// The line under each page's title: how current it is, then what holds for the page, such as `Live · ~$41.20 in 30 d · 1.2M tokens`.
-export function headLines(input: LookInput) {
-	const count = counted(input)
-	return {
-		keys: headLine(input.home.freshness.keys, [
-			`${countFormat.format(count.saved)} saved`,
-			count.refused > 0 ? `${countFormat.format(count.refused)} refused` : ''
-		]),
-		people: headLine(input.home.freshness.people, [
-			`${countFormat.format(count.waiting)} waiting`,
-			`${countOf(count.members, 'member', 'members')} besides you`
-		]),
-		sessions: headLine(
-			input.home.freshness.sessions,
-			Option.match(count.sessions, {
-				onNone: Array.empty<string>,
-				onSome: sessions => [countOf(sessions, 'browser', 'browsers')]
-			})
-		),
-		usage: headLine(
-			input.home.freshness.usage,
-			Option.match(input.usage, {
-				onNone: Function.constant([rangeLabel(input.range)]),
-				onSome: usage => [
-					`${figureText(usage.total.spend)} in ${rangeLabel(input.range)}`,
-					`${usage.total.tokens} tokens`
-				]
-			})
-		)
-	} satisfies Record<GatewaySection, string>
-}
-
 export type Found = Option.Option.Value<ReturnType<typeof foundOf>>
 
-// What the bar's search looks through, as its label and the iPhone's prompt say.
+// What the bar's search looks through, as its label  say.
 export const SEARCH_PROMPT = 'Search people, sessions, keys and spend'
 
 // The bar's one query over every section, each kind in its own group as the section lists it: people by name or handle, sessions by browser, place or address, keys by provider, and the span's spend by app, model or person. None while nothing is typed.

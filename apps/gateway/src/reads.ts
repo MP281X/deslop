@@ -17,7 +17,8 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
-import {AiKeyEntry, AiSetKey} from '#ai-proxy/contract.ts'
+import {AiProvider, AiKeyEntry, AiSetKey} from '#ai-proxy/contract.ts'
+import {SPEND_RANGE} from '#usage/contract.ts'
 
 export type GatewayReadFailure = typeof GatewayReadFailure.Type
 export const GatewayReadFailure = Schema.Union([
@@ -27,22 +28,21 @@ export const GatewayReadFailure = Schema.Union([
 ])
 
 export type Reader = typeof Reader.Type
-export const Reader = Schema.Literals(['account', 'keys', 'people', 'requests', 'sessions', 'usage'])
+export const Reader = Schema.Literals(['account', 'devices', 'keys', 'people', 'requests', 'sessions', 'usage'])
 
 export type GatewaySection = typeof GatewaySection.Type
 export const GatewaySection = Schema.Literals(['usage', 'people', 'sessions', 'keys'])
-
-// The spans the spend reads over: the last hour for a spike, up to the thirty days Gateway keeps.
-export const SPEND_RANGE: Range = '30d'
 
 export type GatewayRoute = typeof GatewayRoute.Type
 export const GatewayRoute = Route.union({
 	Home: Route.make('/', {
 		search: {
 			error: Schema.OptionFromOptional(Schema.String),
+
 			next: Schema.OptionFromOptional(Schema.String),
-			// The person whose row is open in place, on People or under the verdict.
+			// The person whose row is open in place, on People or the overview.
 			person: Schema.OptionFromOptional(UserId),
+			provider: Schema.OptionFromOptional(AiProvider),
 			// The span the spend reads over; thirty days when none is chosen.
 			range: Schema.OptionFromOptional(Range),
 			// The page shown; the spend, the home, needs none.
@@ -99,6 +99,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	}) {}
 
 	const account = liveAtom(shell, Client, 'people.account')
+	const deviceAtoms = Atom.family((_viewer: UserId) => liveAtom(shell, Client, 'tailnet.devices'))
 	const peopleAtoms = Atom.family((_viewer: UserId) => liveAtom(shell, Client, 'people.watch'))
 	const sessionAtoms = Atom.family((_viewer: UserId) => liveAtom(shell, Client, 'sessions.watch'))
 	const keyAtoms = Atom.family((_viewer: UserId) => liveAtom(shell, Client, 'ai-proxy.key'))
@@ -130,6 +131,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			// A write uses one client snapshot, so rebuilding the RPC runtime cannot send it again.
 			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('people.admit', args))
 		}),
+		devices: deviceAtoms,
 		endSession: Effect.fnUntraced(function* (id: SessionId) {
 			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('sessions.end', {id}))
 		}),
@@ -162,7 +164,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		signedOut: Atom.readable(get => get(shell.blocked) && Option.isSome(get(shell.outcome))),
 		// The spend over the chosen span, everyone's for an admin, read live while Gateway is open; no copy is kept.
 		usage: Atom.family((range: Range) =>
-			Atom.family((_viewer: UserId) => liveAtom(shell, Client, 'ai-metering.usage', range))
+			Atom.family((_viewer: string) => liveAtom(shell, Client, 'ai-metering.usage', range))
 		)
 	}
 })

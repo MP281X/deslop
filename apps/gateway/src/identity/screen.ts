@@ -9,8 +9,8 @@ import type {Press} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
-import type {SessionId, UserId} from '@deslop/runtime/shared/auth'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import type {SessionId} from '@deslop/runtime/shared/auth'
+import {AuthError, UserId} from '@deslop/runtime/shared/auth'
 import type {AskedAct} from '@deslop/runtime/shared/identity'
 import {SignedAccount} from '@deslop/runtime/shared/identity'
 
@@ -36,6 +36,7 @@ import {Asking, fits, isPending, peopleFields, peopleMessages, questionOf, shown
 import type {Answer, PeopleRead} from '#people/screen.ts'
 import {sessionsFields, sessionsMessages} from '#sessions/screen.ts'
 import type {SessionsRead} from '#sessions/screen.ts'
+import {OnlineDevice} from '#tailnet/contract.ts'
 import {usageFields, usageMessages} from '#usage/screen.ts'
 
 export type AccountRead = typeof AccountRead.Type
@@ -51,10 +52,19 @@ export class Writes extends Schema.Class<Writes, {readonly brand: unique symbol}
 	}
 }
 
+export type DevicesRead = typeof DevicesRead.Type
+export const DevicesRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(OnlineDevice)})
+
 // The signed-in account and Gateway’s sign-in, with the messages that fill them.
-const identityFields = {account: AccountRead, signInError: Schema.OptionFromOptional(Schema.String), writes: Writes}
+const identityFields = {
+	account: AccountRead,
+	devices: DevicesRead,
+	signInError: Schema.OptionFromOptional(Schema.String),
+	writes: Writes
+}
 const identityMessages = {
 	Account: {result: AccountRead},
+	Devices: {result: DevicesRead, viewer: UserId},
 	// The failure an alert said is acknowledged.
 	DismissFailure: {},
 	SignIn: {},
@@ -257,6 +267,7 @@ export function pickStep(model: Model, section: GatewaySection) {
 				search: {
 					...route.search,
 					person: Option.none<UserId>(),
+					provider: Option.none(),
 					section: Option.liftPredicate(section, found => found !== HOME),
 					session: Option.none<SessionId>()
 				}
@@ -276,6 +287,7 @@ export function leaveGone(
 		foldOfRoute(route),
 		Option.filter(fold =>
 			Fold.match(fold, {
+				Key: Function.constFalse,
 				Person: found =>
 					pipe(
 						Option.fromUndefinedOr(reads.people),

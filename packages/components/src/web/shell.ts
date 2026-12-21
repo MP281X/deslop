@@ -453,6 +453,8 @@ export function Shell<M>(
 		readonly list: PaneOptions<M>
 		// What the list shows, such as its section: a fold or a cover keeps the list's scroll offset, and each key returns to where it was last left.
 		readonly listKey?: string | undefined
+		// Keep logo artwork neutral where colour is reserved for status.
+		readonly monochromeMarks?: boolean
 		// The app's name in its bar, such as Deploy.
 		readonly name: string
 		readonly notice?: string | undefined
@@ -470,6 +472,7 @@ export function Shell<M>(
 		.attrs({
 			'data-app': options.app,
 			'data-beside': options.beside === true ? '' : undefined,
+			'data-monochrome-marks': options.monochromeMarks === true ? '' : undefined,
 			'data-open': Option.isSome(options.back) ? Option.getOrElse(detailKey, Function.constant('')) : undefined,
 			hidden: options.hidden === true ? '' : undefined
 		})

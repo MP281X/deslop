@@ -56,6 +56,7 @@ export function keyProblem(entry: AiKeyEntry) {
 }
 
 export type FixedKeyRow = {
+	readonly added: Option.Option<AiKeyEntry['addedAt']>
 	readonly masked: string
 	readonly name: string
 	readonly problem: Option.Option<string>
@@ -73,6 +74,7 @@ export function fixedKeyRows(keys: readonly AiKeyEntry[]): readonly FixedKeyRow[
 			Option.match({
 				onNone: () =>
 					({
+						added: Option.none(),
 						masked: 'Not set',
 						name: PROVIDERS[provider].name,
 						problem: Option.none(),
@@ -81,6 +83,7 @@ export function fixedKeyRows(keys: readonly AiKeyEntry[]): readonly FixedKeyRow[
 					}) satisfies FixedKeyRow,
 				onSome: entry =>
 					({
+						added: Option.some(entry.addedAt),
 						masked: String.isEmpty(entry.last4) ? '••••' : `•••• ${entry.last4}`,
 						name: PROVIDERS[provider].name,
 						problem: keyProblem(entry),

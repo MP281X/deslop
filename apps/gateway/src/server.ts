@@ -27,6 +27,7 @@ import {sessionsHandlers, sessionsHttp} from '#sessions/handlers.ts'
 import {Sessions} from '#sessions/server.ts'
 import {signInsHttp} from '#sign-ins/handlers.ts'
 import {SignIns} from '#sign-ins/server.ts'
+import {deviceHandlers} from '#tailnet/handlers.ts'
 import {Tailnet} from '#tailnet/server.ts'
 import {Usage} from '#usage/server.ts'
 import icon from '#web/icon.svg'
@@ -73,6 +74,7 @@ runApp({
 					handlers: Layer.mergeAll(
 						aiProxyHandlers,
 						aiMeteringHandlers,
+						deviceHandlers,
 						identityHandlers,
 						peopleHandlers,
 						sessionsHandlers

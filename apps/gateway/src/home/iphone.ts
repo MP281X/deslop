@@ -1,17 +1,23 @@
-import {Array, Option, String} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
-import {RESULTS, noneFor} from '@deslop/components/format'
-import {list, section, verdictRow} from '@deslop/components/native/pane'
+import {rangeLabel} from '@deslop/components/format'
+import {list, section, fact} from '@deslop/components/native/pane'
+import type {Content} from '@deslop/components/native/pane'
 import {sectionsOf} from '@deslop/components/native/split'
-import type {ColumnOptions} from '@deslop/components/native/split'
+import type {ColumnLayout, ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {READY} from '@deslop/components/panes'
+import {LogoTile} from '@deslop/components/native/tile'
+import {READY, shownItem} from '@deslop/components/panes'
 import {Range} from '@deslop/components/range'
-import {STATE_SYMBOLS} from '@deslop/components/sections'
 
 import {
+	DEVICES,
+	deviceSymbol,
+	ONLINE,
+	Fold,
+	foldId,
 	NO_PEOPLE,
 	NO_SESSIONS,
 	PEOPLE_GROUPS,
@@ -20,13 +26,12 @@ import {
 	paneNotice,
 	shownSections
 } from './screen.ts'
-import type {Found} from './screen.ts'
 
-import {keyEntry, keyRows} from '#ai-proxy/iphone.ts'
+import {keyDetail, keyRows} from '#ai-proxy/iphone.ts'
 import type {ListedScreen} from '#identity/screen.ts'
-import {memberEntries, waitingEntry} from '#people/iphone.ts'
+import {memberEntry, waitingEntry} from '#people/iphone.ts'
 import {standingOf} from '#people/screen.ts'
-import {sessionRows} from '#sessions/iphone.ts'
+import {sessionMore, sessionRows} from '#sessions/iphone.ts'
 import {spendSection, usageSections} from '#usage/iphone.ts'
 
 // Gateway's sections in the Menu, folded or open, each with what holds for it now, such as People's waiting count.
@@ -38,7 +43,7 @@ export function sectionMenu(screen: ListedScreen) {
 	})
 }
 
-function people(screen: ListedScreen, theme: Theme) {
+function people(screen: ListedScreen, theme: Theme, options: {readonly beside: boolean}) {
 	return [
 		// The sign-ins waiting lead People, each answered in place with one tap.
 		Array.isReadonlyArrayNonEmpty(screen.waiting) &&
@@ -54,76 +59,70 @@ function people(screen: ListedScreen, theme: Theme) {
 				system,
 				'members',
 				PEOPLE_GROUPS.members,
-				Array.flatMap(screen.members, person => memberEntries(screen, theme, person)),
+				Array.flatMap(screen.members, person => {
+					const entry = memberEntry(screen, theme, person)
+					return [entry.shown, ...(entry.open && !options.beside ? entry.facts : [])]
+				}),
 				{count: standingOf(screen).members}
 			)
 	]
 }
 
-// The spend, the home: the verdict, always in its place and open while something needs a look, then the span's figure and bars, then by app, by model and by person.
-function usage(screen: ListedScreen, theme: Theme) {
+function overview(screen: ListedScreen, theme: Theme, layout: ColumnLayout) {
+	const [waiting, members] = people(screen, theme, layout)
+
 	return [
-		section<never>(system, 'verdict', '', [
-			verdictRow<never>(system, theme, {
-				expanded: screen.lookOpen,
-				kept: screen.look.kept,
-				toggle: el => screen.toggleLook(el, 'buttonPress'),
-				verdict: screen.look.verdict
-			}),
-			...(screen.lookOpen && (!screen.look.verdict.ok || screen.look.kept)
-				? [
-						...Array.map(screen.look.waiting, person => waitingEntry(screen, theme, person)),
-						...Array.map(screen.look.keys, key => keyEntry(screen, theme, key))
-					]
-				: [])
-		]),
 		spendSection(theme, screen.usage, screen.range),
-		...Option.match(screen.usage, {onNone: Array.empty, onSome: found => usageSections(theme, found)})
+		waiting,
+		Array.isReadonlyArrayNonEmpty(screen.home.devices) &&
+			section<never>(
+				system,
+				'devices',
+				DEVICES,
+				Array.map(screen.home.devices, device =>
+					fact<never>(system, theme, {
+						chip: {label: ONLINE, state: 'muted'},
+						id: device.name,
+						mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: deviceSymbol(device.os)}),
+						name: device.name,
+						subtitle: `${device.os} · ${device.owner}`,
+						wrap: true
+					})
+				),
+				{count: screen.home.devices.length}
+			),
+		members,
+		Array.isReadonlyArrayNonEmpty(screen.keys.rows) &&
+			section<never>(system, 'keys', SECTION_TITLES.keys, keyRows(screen, theme, layout)),
+		...(Option.exists(screen.home.board, board => Array.isReadonlyArrayNonEmpty(board.rows))
+			? sessionRows(screen, theme, {beside: layout.beside, title: SECTION_TITLES.sessions})
+			: []),
+		...(layout.beside
+			? []
+			: Option.match(screen.usage, {onNone: Array.empty, onSome: usage => usageSections(theme, usage)}))
 	]
 }
 
-// What the bar's query finds, each kind in its own section as its page lists it: people, sessions, keys, then the span's spend.
-function results(screen: ListedScreen, theme: Theme, found: Found) {
-	const shown = {...screen, home: {...screen.home, board: found.board}, members: found.members, waiting: found.waiting}
+// The same selection opens inline on the cover. The overview starts with the spend breakdown beside it.
+function selectedScreen(screen: ListedScreen, options: {readonly beside: boolean}) {
+	const board = Option.getOrUndefined(screen.home.board)
+	const fallback = {
+		keys: () => Option.map(Array.head(screen.keys.rows), key => Fold.cases.Key.make({id: key.provider})),
+		people: () => Option.map(Array.head(screen.members), person => Fold.cases.Person.make({id: person.id})),
+		sessions: () => Option.map(Array.head(board?.rows ?? []), session => Fold.cases.Session.make({id: session.id})),
+		usage: () => Option.none<Fold>()
+	}
 	return {
-		content: found.none
-			? () =>
-					unavailable<never>(system, {
-						symbol: STATE_SYMBOLS.search,
-						title: noneFor('matches', String.trim(screen.query))
-					})
-			: () =>
-					list<never>(system, {
-						key: 'found',
-						rows: [
-							...people(shown, theme),
-							...(Option.exists(found.board, board => Array.isReadonlyArrayNonEmpty(board.rows))
-								? sessionRows(shown, theme, {title: SECTION_TITLES.sessions})
-								: []),
-							Array.isReadonlyArrayNonEmpty(found.keys) &&
-								section<never>(
-									system,
-									'keys',
-									SECTION_TITLES.keys,
-									Array.map(found.keys, key => keyEntry(screen, theme, key)),
-									{count: found.keys.length}
-								),
-							...Option.match(found.usage, {onNone: Array.empty, onSome: spend => usageSections(theme, spend)})
-						]
-					}),
-		notice: paneNotice(screen),
-		place: `gateway:${screen.accountGeneration}:found`,
-		read: READY,
-		subtitle: screen.heads[screen.section],
-		title: RESULTS
-	} satisfies ColumnOptions<never>
+		...screen,
+		fold: shownItem({beside: options.beside, chosen: screen.fold, opensOn: fallback[screen.section]()})
+	}
 }
 
-function sectionPage(screen: ListedScreen, theme: Theme) {
+export function page(screen: ListedScreen, theme: Theme) {
 	const id = screen.section
 	const read = screen.home.sectionReads[id]
 	return {
-		content: () => {
+		content: layout => {
 			// With no browser signed in, the page says so in the system's empty state rather than a row.
 			if (id === 'sessions' && !Option.exists(screen.home.board, board => Array.isReadonlyArrayNonEmpty(board.rows))) {
 				return unavailable<never>(system, {symbol: SECTION_SYMBOLS.sessions, title: NO_SESSIONS})
@@ -131,13 +130,15 @@ function sectionPage(screen: ListedScreen, theme: Theme) {
 			if (id === 'people' && Array.isReadonlyArrayEmpty(screen.waiting) && Array.isReadonlyArrayEmpty(screen.members)) {
 				return unavailable<never>(system, {symbol: SECTION_SYMBOLS.people, title: NO_PEOPLE})
 			}
+			const listScreen = selectedScreen(screen, {beside: layout.beside})
 			return list<never>(system, {
+				grouped: true,
 				key: id,
 				rows: {
-					keys: () => section<never>(system, id, '', keyRows(screen, theme)),
-					people: () => people(screen, theme),
-					sessions: () => sessionRows(screen, theme),
-					usage: () => usage(screen, theme)
+					keys: () => section<never>(system, id, '', keyRows(listScreen, theme, layout)),
+					people: () => people(listScreen, theme, layout),
+					sessions: () => sessionRows(listScreen, theme, layout),
+					usage: () => overview(screen, theme, layout)
 				}[id]()
 			})
 		},
@@ -145,17 +146,78 @@ function sectionPage(screen: ListedScreen, theme: Theme) {
 		notice: paneNotice(screen),
 		place: `gateway:${screen.accountGeneration}:${id}`,
 		range: id === 'usage' ? {choose: screen.pickRange, ranges: Range.literals, selected: screen.range} : undefined,
-		// The spend draws its own wait, as redacted rows under the verdict, once the verdict has read; only a failure with nothing kept takes its place.
 		read,
-		subtitle: screen.heads[id],
 		title: SECTION_TITLES[id]
 	} satisfies ColumnOptions<never>
 }
 
-// The section its menu item shows, under its large title and the line saying how current it is; rows open in place. While the search holds a query, what it finds across every section.
-export function page(screen: ListedScreen, theme: Theme) {
-	return Option.match(screen.found, {
-		onNone: () => sectionPage(screen, theme),
-		onSome: found => results(screen, theme, found)
-	})
+export function detail(listed: ListedScreen, theme: Theme): ColumnOptions<never> {
+	const screen = selectedScreen(listed, {beside: true})
+	function column(id: string, title: string, rows: Content<never>) {
+		return {
+			content: () => list<never>(system, {grouped: true, key: id, rows: section<never>(system, id, '', rows)}),
+			place: `gateway:${screen.accountGeneration}:${id}`,
+			read: READY,
+			title
+		}
+	}
+	return pipe(
+		screen.fold,
+		Option.flatMap(
+			Fold.match({
+				Key: fold =>
+					pipe(
+						screen.keys.rows,
+						Array.findFirst(item => item.provider === fold.id),
+						Option.map(key => column(foldId(fold), key.name, keyDetail(screen, theme, key)))
+					),
+				Person: fold =>
+					pipe(
+						screen.members,
+						Array.findFirst(item => item.id === fold.id),
+						Option.map(person => column(foldId(fold), person.name, memberEntry(screen, theme, person).facts))
+					),
+				Session: fold =>
+					Option.flatMap(screen.home.board, found =>
+						pipe(
+							found.rows,
+							Array.findFirst(item => item.id === fold.id),
+							Option.map(session => column(foldId(fold), session.title, sessionMore(screen, theme, found, session)))
+						)
+					)
+			})
+		),
+		Option.getOrElse(() =>
+			screen.section === 'usage'
+				? {
+						content: () =>
+							list<never>(system, {
+								grouped: true,
+								key: 'breakdown',
+								rows: Option.match(screen.usage, {
+									onNone: () => [spendSection(theme, screen.usage, screen.range)],
+									onSome: usage =>
+										usage.empty ? [spendSection(theme, screen.usage, screen.range)] : usageSections(theme, usage)
+								})
+							}),
+						place: `gateway:${screen.accountGeneration}:spend`,
+						read: READY,
+						subtitle: Option.match(screen.usage, {
+							onNone: () => rangeLabel(screen.range),
+							onSome: usage => `${usage.total.tokens} tokens · ${rangeLabel(screen.range)}`
+						}),
+						title: 'Breakdown'
+					}
+				: {
+						content: () =>
+							unavailable<never>(system, {
+								symbol: SECTION_SYMBOLS[screen.section],
+								title: screen.section === 'people' ? NO_PEOPLE : NO_SESSIONS
+							}),
+						place: `gateway:${screen.accountGeneration}:empty`,
+						read: screen.home.sectionReads[screen.section],
+						title: SECTION_TITLES[screen.section]
+					}
+		)
+	)
 }

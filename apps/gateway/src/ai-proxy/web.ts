@@ -13,6 +13,9 @@ import {inputValue, keyLine, replaceWords} from './screen.ts'
 
 import {SECTION_TITLES} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
+import {SPEND_RANGE} from '#usage/contract.ts'
+import type {Usage} from '#usage/screen.ts'
+import {spendBlock} from '#usage/web.ts'
 
 const FORM = 'gateway-replace-key'
 const FIELD = 'gateway-key-entry'
@@ -131,4 +134,11 @@ export function replaceDialog(h: WebHost, screen: ListedScreen) {
 			}
 		})
 	)
+}
+
+export function keyOverview(h: WebHost, keys: readonly FixedKeyRow[], spend: Option.Option<Usage>) {
+	return [
+		Option.isSome(spend) && spendBlock(h, spend, SPEND_RANGE, {heading: true}),
+		keysTable(h, keys, {title: SECTION_TITLES.keys})
+	]
 }

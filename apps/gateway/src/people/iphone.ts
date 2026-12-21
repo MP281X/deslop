@@ -8,24 +8,25 @@ import {fact, foldRow, row, rowAction} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
-import {iphonePalettes} from '@deslop/components/tokens'
+import {APP_TINTS} from '@deslop/components/tokens'
 import {ACTS, type PersonAct} from '@deslop/runtime/shared/identity'
 
-import {answerId, personCommands} from './screen.ts'
+import {actionLabel, answerId, personCommands} from './screen.ts'
 import type {PersonRow} from './screen.ts'
 
 import {Fold, foldId} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
-// An act on a person, with the one mark it has on every surface: Approve filled in the text colour, Deny and Remove in red.
+// An act on a person, with the one mark it has on every surface: Allow filled, Deny secondary, Remove destructive.
 function decision(screen: ListedScreen, person: PersonRow, act: PersonAct) {
 	return rowAction<never>(
 		system,
 		{
-			destructive: act !== 'approve',
+			destructive: act === 'remove',
 			disabled: Option.isSome(screen.answering) || screen.kind !== 'directory' || Option.isNone(screen.ask),
-			label: ACTS[act].label,
-			spoken: `${ACTS[act].label} ${person.handle}`,
+			label: actionLabel(act),
+			secondary: act === 'deny',
+			spoken: `${actionLabel(act)} ${person.handle}`,
 			symbol: ACTS[act].symbol
 		},
 		el => screen.choose(el.key(act), 'buttonPress', () => Option.some(answerId(act, person.id)))
@@ -36,7 +37,7 @@ function mark(theme: Theme, person: PersonRow) {
 	return LogoTile<never>(system, {letter: person.mark.initial, scheme: theme.scheme})
 }
 
-// A request waiting for an answer, Deny and Approve in its row, sent at once; once answered it says so in place, until the page is left.
+// A request waiting for an answer, Allow and Deny in its row, sent at once; once answered it says so in place, until the page is left.
 export function waitingEntry(screen: ListedScreen, theme: Theme, person: PersonRow) {
 	return row<never>(system, theme, {
 		action: Option.isNone(person.answered)
@@ -52,12 +53,13 @@ export function waitingEntry(screen: ListedScreen, theme: Theme, person: PersonR
 		pending: Option.contains(screen.answering, person.id),
 		role: 'fact',
 		subtitle: person.line,
-		subtitleColor: Option.isNone(person.answered) ? iphonePalettes[theme.scheme].warning : undefined
+		subtitleColor: Option.isNone(person.answered) ? APP_TINTS.gateway[theme.scheme] : undefined,
+		wrap: true
 	})
 }
 
 // A member opens in place their account, where they signed in and when they were last active, then Remove, asked first; Remove is also a swipe and a long press away.
-export function memberEntries(screen: ListedScreen, theme: Theme, person: PersonRow) {
+export function memberEntry(screen: ListedScreen, theme: Theme, person: PersonRow) {
 	const fold = Fold.cases.Person.make({id: person.id})
 	const id = foldId(fold)
 	const open = Option.exists(screen.fold, found => foldId(found) === id)
@@ -103,31 +105,34 @@ export function memberEntries(screen: ListedScreen, theme: Theme, person: Person
 				pending
 			})
 	})
-	const facts = [
-		fact<never>(system, theme, {id: `${id}:account`, name: 'Account', value: person.handle}),
-		fact<never>(system, theme, {id: `${id}:source`, name: 'Sign-in', value: person.source}),
-		...Option.toArray(
-			Option.map(person.lastActive, at =>
-				fact<never>(system, theme, {
-					id: `${id}:active`,
-					name: 'Last active',
-					value: `${inZone(at, 'day')} · ${inZone(at, 'minute')}`
-				})
+	return {
+		facts: [
+			fact<never>(system, theme, {id: `${id}:account`, name: 'Account', value: person.handle}),
+			fact<never>(system, theme, {id: `${id}:source`, name: 'Sign-in', value: person.source}),
+			...Option.toArray(
+				Option.map(person.lastActive, at =>
+					fact<never>(system, theme, {
+						id: `${id}:active`,
+						name: 'Last active',
+						value: `${inZone(at, 'day')} · ${inZone(at, 'minute')}`
+					})
+				)
+			),
+			...Option.toArray(
+				Option.map(confirmation, found =>
+					fact<never>(system, theme, {
+						action: confirmFrom<never>(system, decision(screen, person, 'remove'), {
+							...found,
+							asked: found.asked && open
+						}),
+						id: `${id}:remove`,
+						name: 'Access',
+						subtitle: 'Ends their browser sessions'
+					})
+				)
 			)
-		),
-		...Option.toArray(
-			Option.map(confirmation, found =>
-				fact<never>(system, theme, {
-					action: confirmFrom<never>(system, decision(screen, person, 'remove'), {
-						...found,
-						asked: found.asked && open
-					}),
-					id: `${id}:remove`,
-					name: 'Access',
-					subtitle: 'Ends their browser sessions'
-				})
-			)
-		)
-	]
-	return [shown, ...(open ? facts : [])]
+		],
+		open,
+		shown
+	}
 }

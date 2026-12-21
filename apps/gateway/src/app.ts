@@ -34,7 +34,6 @@ import {
 	GatewaySection,
 	EndSession,
 	ReplaceKey,
-	SPEND_RANGE,
 	StartSignIn,
 	isHome,
 	navigation,
@@ -50,9 +49,7 @@ import {
 	activitySession,
 	foldOfRoute,
 	foundOf,
-	headLines,
 	homeOf,
-	lookOf,
 	sectionLines,
 	sectionOfRoute,
 	shutFold,
@@ -98,6 +95,7 @@ import {
 } from '#people/screen.ts'
 import type {PersonRow} from '#people/screen.ts'
 import {endable, endingOf, isListed} from '#sessions/screen.ts'
+import {SPEND_RANGE} from '#usage/contract.ts'
 import {usageShown} from '#usage/screen.ts'
 
 function readKeyEntry(text: Parameters<ToolbarOptions['choose']>[2], message: (entry: KeyEntryDraft) => Message) {
@@ -131,6 +129,7 @@ const Screen = Component.define({
 		admission: Option.none(),
 		answered: [],
 		asking: Option.none(),
+		devices: AsyncResult.initial(),
 		...resetSessions,
 		frame: [],
 		keyBusy: false,
@@ -138,7 +137,6 @@ const Screen = Component.define({
 		keyError: Option.none(),
 		keyVersion: 0,
 		keys: AsyncResult.initial(),
-		lookClosed: false,
 		people: AsyncResult.initial(),
 		query: '',
 		replacing: Option.none(),
@@ -208,10 +206,8 @@ const Screen = Component.define({
 				version: String.String(model.keyVersion),
 				writable: canReplace(model)
 			},
-			// Whether the verdict shows what needs a look under it: open until folded shut.
-			lookOpen: !model.lookClosed,
 			pickRange: p.part(chooseToolbar(Range, choice => Message.PickRange({range: choice.id}))),
-			// The bar's query and each edit of it, from the web's field and the iPhone's search alike.
+			// The web command bar’s query.
 			query: model.query,
 			range,
 			reads: [],
@@ -220,7 +216,6 @@ const Screen = Component.define({
 			section: activeSection,
 			signedIn: signedIn({account: viewer, saved: false}),
 			toggle: p.part((el, event: string, fold: Fold) => el.on(event, Message.Toggle({fold}))),
-			toggleLook: p.part((el, event: string) => el.on(event, Message.ToggleLook())),
 			usage: usageShown(model.usage, range, personNames(model.people, viewer)),
 			writes: model.writes
 		} as const
@@ -255,12 +250,8 @@ const Screen = Component.define({
 					usage: answered.usage,
 					waiting: groups.waiting
 				}),
-				// The line under each page's title.
-				heads: headLines({home, keys: keyRows, range, usage: answered.usage, ...groups}),
 				// What each section says of itself in the sidebar and the section menu.
 				lines: sectionLines({home, keys: keyRows, range, usage: answered.usage, ...groups}),
-				// What needs a look, under the verdict the spend leads with.
-				look: lookOf({keys: keyRows, ...groups}),
 				people
 			}
 		}
@@ -326,7 +317,20 @@ const Screen = Component.define({
 					),
 					Option.getOrUndefined
 				),
-			// The verdict on the spend names a refused key, so the keys are read on every page.
+			home &&
+				!isSavedRead($.model.account) &&
+				pipe(
+					adminOf($.model.account),
+					Option.map(admin =>
+						Subscription.make('devices', admin.id, id =>
+							observeRead(
+								GatewayReads.useSync(reads => reads.devices(id)),
+								result => Message.Devices({result, viewer: id})
+							)
+						)
+					),
+					Option.getOrUndefined
+				),
 			home &&
 				pipe(
 					member,
@@ -340,15 +344,21 @@ const Screen = Component.define({
 					),
 					Option.getOrUndefined
 				),
-			// The sidebar shows the spend beside Usage on every page, so it is read on every page.
+			// The Overview tab shows the total on every page.
 			home &&
 				pipe(
 					member,
 					Option.map(found =>
-						Subscription.make('usage', `${found.id} ${rangeOf($.model.route)}`, () =>
+						Subscription.make('usage', `${found.id} ${found.role} ${rangeOf($.model.route)}`, () =>
 							observeRead(
-								GatewayReads.useSync(reads => reads.usage(rangeOf($.model.route))(found.id)),
-								result => Message.Usage({range: rangeOf($.model.route), result, viewer: found.id})
+								GatewayReads.useSync(reads => reads.usage(rangeOf($.model.route))(`${found.id}:${found.role}`)),
+								result =>
+									Message.Usage({
+										admin: found.role === 'Admin',
+										range: rangeOf($.model.route),
+										result,
+										viewer: found.id
+									})
 							)
 						)
 					),
@@ -402,6 +412,7 @@ const Screen = Component.define({
 				admission: Option.none(),
 				answered: [],
 				asking: Option.none(),
+				devices: AsyncResult.initial(),
 				...resetSessions,
 				frame: [],
 				keyBusy: false,
@@ -413,7 +424,7 @@ const Screen = Component.define({
 				requests: AsyncResult.initial(),
 				sessions: sameSessionOwner(previous, next) ? $.model.sessions : AsyncResult.initial(),
 				signInError: Option.none(),
-				usage: sameSessionOwner(previous, next) ? $.model.usage : AsyncResult.initial()
+				usage: AsyncResult.initial()
 			}).run(...returning, ...refresh)
 		},
 		Admission: ($, message) => {
@@ -470,6 +481,10 @@ const Screen = Component.define({
 						...shutFold($.model.route, Fold.cases.Person.make({id: found.target.id}), {admin: true})
 					)
 			}),
+		Devices: ($, message) =>
+			Option.exists(adminOf($.model.account), admin => admin.id === message.viewer)
+				? $.evolve({devices: message.result})
+				: $.model,
 		DismissFailure: $ =>
 			$.evolve({admission: Option.filter($.model.admission, Struct.get('pending')), endFailed: Option.none()}),
 		DismissReplaceKey: $ =>
@@ -611,8 +626,7 @@ const Screen = Component.define({
 						$.model.answered,
 						found => !Option.exists(readValue($.model.people), people => Admission.shown(found, people))
 					),
-					frame: [],
-					lookClosed: false
+					frame: []
 				}),
 				// A removal asked on one page is not asked over the next.
 				asking: moved ? Option.none() : $.model.asking,
@@ -665,10 +679,15 @@ const Screen = Component.define({
 			const admin = {admin: Option.isSome(adminOf($.model.account))}
 			return $.run(Command.asNoop(Router.Replace.make({route: toggleRoute($.model.route, message.fold, admin)})))
 		},
-		ToggleLook: $ => $.evolve({lookClosed: !$.model.lookClosed}),
 		Usage: ($, message) => {
 			// A figure read over the last span never lands under the new one's name.
-			if (!isMember($.model.account, message.viewer) || rangeOf($.model.route) !== message.range) return $.model
+			if (
+				message.admin !== Option.isSome(adminOf($.model.account)) ||
+				!isMember($.model.account, message.viewer) ||
+				rangeOf($.model.route) !== message.range
+			) {
+				return $.model
+			}
 			return $.evolve({usage: message.result})
 		}
 	}

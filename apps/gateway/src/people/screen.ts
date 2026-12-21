@@ -131,7 +131,7 @@ export function problem(result: AsyncResult.AsyncResult<unknown, unknown>, reade
 export type PersonRow = ReturnType<typeof personRow>
 
 // What an answered row says first while the read catches up: the answer, in place of the state it had.
-export const ANSWERED = {approve: 'Approved', deny: 'Denied', remove: 'Removed'} as const satisfies Record<
+export const ANSWERED = {approve: 'Allowed', deny: 'Denied', remove: 'Removed'} as const satisfies Record<
 	PersonAct,
 	string
 >
@@ -209,7 +209,7 @@ export function shownAnswers(answered: readonly AdmissionTarget[], admission: Op
 	)
 }
 
-// The rows as the admin's answers leave them, from the moment each is sent until a refusal or the page is left: each answered row keeps its place in `frame`, the rows as they stood when the first answer was sent, and says its answer first, Approved, Denied or Removed, even once the read has moved it. Every other row is the read's, those the frame lacks after it.
+// The rows as the admin's answers leave them, from the moment each is sent until a refusal or the page is left: each answered row keeps its place in `frame`, the rows as they stood when the first answer was sent, and says its answer first, Allowed, Denied or Removed, even once the read has moved it. Every other row is the read's, those the frame lacks after it.
 export function answeredRows(rows: readonly PersonRow[], answers: readonly Answer[], frame: readonly PersonRow[] = []) {
 	// The latest answer to each person.
 	const latest = Record.fromIterableWith(answers, answer => Tuple.make(answer.id, answer.act))
@@ -251,7 +251,7 @@ export function peopleGroups(people: readonly PersonRow[]) {
 	return {members, waiting}
 }
 
-// Who still waits and how many members there are as the admin's answers leave them, for every count and the verdict: from the moment an answer is sent, an answered request no longer waits, an approved one is a member and a removed member is gone, while each answered row keeps its place.
+// Who still waits and how many members there are as the admin's answers leave them, for every count: from the moment an answer is sent, an answered request no longer waits, an approved one is a member and a removed member is gone, while each answered row keeps its place.
 export function standingOf(people: {readonly members: readonly PersonRow[]; readonly waiting: readonly PersonRow[]}) {
 	const waiting = Array.filter(people.waiting, person => Option.isNone(person.answered))
 	return {
@@ -275,6 +275,10 @@ export function peopleOf(people: PeopleRead, now: DateTime.Utc, viewer: Option.O
 	)
 }
 
+export function actionLabel(act: PersonAct) {
+	return act === 'approve' ? 'Allow' : ACTS[act].label
+}
+
 // What an act's control names, which `Answer` reads back.
 export function answerId(act: PersonAct, id: UserId) {
 	return `${act}:${id}` as const
@@ -289,7 +293,7 @@ export function personCommands(
 			destructive: ACTS[act].destructive,
 			disabled: options.disabled,
 			id: answerId(act, person.id),
-			label: ACTS[act].label,
+			label: actionLabel(act),
 			primary: true,
 			symbol: Option.some(ACTS[act].symbol)
 		})
