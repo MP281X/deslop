@@ -247,7 +247,7 @@ const Screen = Component.define({
 
 			signedIn: signedIn({account: viewer, saved: false}),
 			toggle: p.part((el, event: string, fold: Fold) => el.on(event, Message.Toggle({fold}))),
-			usage: usageShown(model.usage, range, personNames(model.people, viewer)),
+			usage: usageShown(model.usage, range),
 			writes: model.writes
 		} as const
 		const route = model.route

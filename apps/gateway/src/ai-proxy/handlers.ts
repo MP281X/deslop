@@ -1,4 +1,4 @@
-import {Array, Effect, Function, Option, Schema, Stream, String, Struct} from 'effect'
+import {Array, Effect, Option, Schema, Stream, String, Struct} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -68,7 +68,7 @@ export const aiProxyToolHandlers = aiProxyTools.toLayer(
 						Effect.option,
 						Effect.map(Option.flatten)
 					),
-					window => usageOf(window, SPEND_RANGE, Function.constant(''))
+					window => usageOf(window, SPEND_RANGE)
 				)
 				return yield* renderMcp(h => keyOverview(h, keys, spend))
 			}),

@@ -46,7 +46,15 @@ export class AiKeyEntry extends Schema.Class<AiKeyEntry, {readonly brand: unique
 	provider: AiProvider
 }) {}
 
-// Why a saved key no longer works, from the provider's last answer to it.
+// The status to keep from a provider's answer, when it says anything about the key: refused, or accepted for a call. A rate limit, a provider error or OpenCode's catalogue, which answers anyone, leaves the last one standing.
+export function keyVerdict(method: string, status: number) {
+	return Option.liftPredicate(
+		status,
+		found => Array.contains(REFUSED_STATUSES, found) || (method === 'POST' && found >= 200 && found < 300)
+	)
+}
+
+// Why a saved key no longer works, from the last answer that said so.
 export function keyProblem(entry: AiKeyEntry) {
 	return pipe(
 		entry.lastStatus,

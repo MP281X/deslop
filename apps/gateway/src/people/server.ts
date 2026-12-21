@@ -163,10 +163,14 @@ export class People extends Context.Service<
 				function existing(id: UserId) {
 					return Effect.flatMap(find(id), Effect.fromOption)
 				}
-				const all = SqlSchema.findAll({
-					Request: Schema.Void,
-					Result: Member,
-					execute: () => sql`SELECT * FROM ${table} ORDER BY since DESC, rowid DESC`
+				// Each row is read alone, so one that no longer reads is left out of the list, never the whole list with it. Signing in still reads its own row and refuses.
+				const all = Effect.gen(function* () {
+					const rows = yield* sql`SELECT * FROM ${table} ORDER BY since DESC, rowid DESC`
+					const readable = Array.getSomes(Array.map(rows, row => Schema.decodeUnknownOption(Member)(row)))
+					if (readable.length < rows.length) {
+						yield* Effect.logWarning(`${rows.length - readable.length} stored people could not be read`)
+					}
+					return readable
 				})
 				const upsert = SqlSchema.void({
 					Request: Member.insert,
@@ -191,7 +195,7 @@ export class People extends Context.Service<
 						function sessionsOf(id: UserId) {
 							return Array.map(activity[id] ?? [], Struct.get('lastActivityAt'))
 						}
-						const known = Array.map(yield* all(), row =>
+						const known = Array.map(yield* all, row =>
 							ListedPerson.make({...personFields(admins, row), sessions: sessionsOf(row.id)})
 						)
 						const knownIds = HashSet.fromIterable(Array.map(known, person => person.id))

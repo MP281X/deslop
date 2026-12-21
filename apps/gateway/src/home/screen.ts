@@ -376,7 +376,9 @@ export function accessTree(
 	const others = Array.groupBy(home.others, Struct.get('userId'))
 	return pipe(
 		nodes,
-		Array.dedupeWith((a, b) => a.id === b.id),
+		Array.groupBy(Struct.get('id')),
+		Record.values,
+		Array.map(Array.headNonEmpty),
 		Array.map(node => ({
 			...node,
 			devices: devices[node.id] ?? [],

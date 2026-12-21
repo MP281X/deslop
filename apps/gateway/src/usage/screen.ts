@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	DateTime,
 	Duration,
 	Function,
@@ -26,7 +25,8 @@ import {GatewayReadFailure, readValue} from '#reads'
 
 import {type UsageLine, modelOf, routesOf} from './shared.ts'
 
-import {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'
+import {AiUsageWindow, UseSum} from '#ai-metering/contract.ts'
+import type {AiUsageRoute, AiUse} from '#ai-metering/contract.ts'
 
 export type UsageRead = typeof UsageRead.Type
 export const UsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiUsageWindow})
@@ -44,7 +44,6 @@ export const USAGE_WORDS = {
 	models: 'By model',
 	// Calls that named no app or no model.
 	other: 'Other',
-	people: 'By person',
 	spend: 'AI spend',
 	tokens: 'tokens',
 	total: 'Total'
@@ -56,80 +55,45 @@ export function spendContext(usage: Usage, range: Range) {
 	return Option.getOrElse(usage.peak, () => `${usage.total.tokens} ${USAGE_WORDS.tokens}`)
 }
 
-// What some calls spent and counted. Either figure is uncertain when a call's own is estimated or missing.
-type Use = {
-	readonly cost: number
-	readonly costUncertain: boolean
-	readonly tokens: number
-	readonly tokensUncertain: boolean
-}
-
-// Sums the figures; a sum is uncertain when any part is.
-const UseSum = Struct.makeReducer<Use>({
-	cost: Number.ReducerSum,
-	costUncertain: Boolean.ReducerOr,
-	tokens: Number.ReducerSum,
-	tokensUncertain: Boolean.ReducerOr
-})
-
-function useOf(buckets: readonly AiUsageBucket[]) {
-	return UseSum.combineAll(
-		Array.map(buckets, bucket => ({
-			cost: bucket.costUsd,
-			costUncertain: AiUsageBucket.uncertain(bucket),
-			// Rows whose count nobody reported are left out of the sum, which is then a floor.
-			tokens: Option.getOrElse(bucket.tokens, Function.constant(0)),
-			tokensUncertain: bucket.unknownTokenRows > 0
-		}))
-	)
-}
-
 // Dollars to the cent, `~` before an estimated or incomplete sum.
-function spendFigure(use: Use) {
+function spendFigure(use: AiUse) {
 	// Grouping the same calls another way leaves sub-nanodollar roundoff that can tip a half cent.
-	const figure = usdFigure(Number.round(use.cost, 10))
+	const figure = usdFigure(Number.round(use.costUsd, 10))
 	return use.costUncertain
 		? Figure.make({prefix: `~${figure.prefix}`, slot: figure.slot, unit: figure.unit, value: figure.value})
 		: figure
 }
 
-function lineOf(id: string, name: string, use: Use, whole: number) {
+function lineOf(id: string, name: string, use: AiUse) {
 	const tokens = compactCountFormat.format(use.tokens)
-	return {
-		id,
-		name,
-		share: whole > 0 ? Number.clamp(use.cost / whole, {maximum: 1, minimum: 0}) : 0,
-		spend: spendFigure(use),
-		tokens: use.tokensUncertain ? `~${tokens}` : tokens
-	} satisfies UsageLine
+	return {id, name, spend: spendFigure(use), tokens: use.tokensUncertain ? `~${tokens}` : tokens} satisfies UsageLine
 }
 
 // The most spent first, then the most tokens, then by name, so a line keeps its place while its figures hold.
-const BY_USE = Order.combineAll<{readonly id: string; readonly use: Use}>([
-	Order.mapInput(Order.flip(Order.Number), part => part.use.cost),
+const BY_USE = Order.combineAll<{readonly id: string; readonly use: AiUse}>([
+	Order.mapInput(Order.flip(Order.Number), part => part.use.costUsd),
 	Order.mapInput(Order.flip(Order.Number), part => part.use.tokens),
 	Order.mapInput(Order.String, Struct.get('id'))
 ])
 
 // Each name the calls carry as a line, the calls that carry none last as Other.
 function linesBy(
-	buckets: readonly AiUsageBucket[],
-	whole: number,
-	name: (bucket: AiUsageBucket) => Option.Option<string>,
+	routes: readonly AiUsageRoute[],
+	name: (route: AiUsageRoute) => Option.Option<string>,
 	label: (id: string) => string
 ) {
-	const named = Array.flatMap(buckets, bucket => Option.toArray(Option.map(name(bucket), id => ({bucket, id}))))
-	const unnamed = Array.filter(buckets, bucket => Option.isNone(name(bucket)))
+	const named = Array.flatMap(routes, route => Option.toArray(Option.map(name(route), id => ({id, route}))))
+	const unnamed = Array.filter(routes, route => Option.isNone(name(route)))
 	return [
 		...pipe(
 			named,
 			Array.groupBy(Struct.get('id')),
 			Record.toEntries,
-			Array.map(entry => ({id: entry[0], use: useOf(Array.map(entry[1], Struct.get('bucket')))})),
+			Array.map(entry => ({id: entry[0], use: UseSum.combineAll(Array.map(entry[1], Struct.get('route')))})),
 			Array.sort(BY_USE),
-			Array.map(part => lineOf(part.id, label(part.id), part.use, whole))
+			Array.map(part => lineOf(part.id, label(part.id), part.use))
 		),
-		...(Array.isReadonlyArrayNonEmpty(unnamed) ? [lineOf('', USAGE_WORDS.other, useOf(unnamed), whole)] : [])
+		...(Array.isReadonlyArrayNonEmpty(unnamed) ? [lineOf('', USAGE_WORDS.other, UseSum.combineAll(unnamed))] : [])
 	]
 }
 
@@ -139,28 +103,15 @@ export function appTitle(app: string) {
 	return pipe(String.split(app, '-'), Array.map(String.capitalize), Array.join(' '))
 }
 
-// What the spend shows over its span: every call's, its chart slot by slot, oldest first, with its costliest slot, then each app's, each model's and, for an admin, each person's by their account. A slot with no calls spent nothing; one person's calls need no line of their own.
+// What the spend shows over its span: every call's, its chart slot by slot, oldest first, with its costliest slot, then each app's and each model's. A slot with no calls spent nothing.
 function figuresOf(window: AiUsageWindow, range: Range) {
-	const total = useOf(window.report.series)
-	const size = Number.max(1, Duration.toMillis(window.range.size))
-	const from = DateTime.toEpochMillis(window.range.from)
-	const bySlot = Array.groupBy(window.report.series, bucket =>
-		String.String(Math.floor((DateTime.toEpochMillis(bucket.at) - from) / size))
-	)
-	const points = pipe(
-		(DateTime.toEpochMillis(window.range.to) - from) / size,
-		Number.round(0),
-		Number.max(1),
-		Array.makeBy(index => Number.sumAll(Array.map(bySlot[String.String(index)] ?? [], Struct.get('costUsd'))))
-	)
-	const people = linesBy(window.report.series, total.cost, bucket => Option.some(bucket.owner), Function.identity)
 	return {
-		apps: linesBy(window.report.series, total.cost, Struct.get('app'), appTitle),
-		empty: Array.isReadonlyArrayEmpty(window.report.series),
-		models: linesBy(window.report.series, total.cost, modelOf, Function.identity),
+		apps: linesBy(window.routes, Struct.get('app'), appTitle),
+		empty: Array.isReadonlyArrayEmpty(window.routes),
+		models: linesBy(window.routes, modelOf, Function.identity),
 		// The costliest slot, for the chart's readout: `peak $1.20 at 14:00`, or on a day for spans of days.
 		peak: pipe(
-			points,
+			window.slots,
 			Array.map((value, index) => ({index, value})),
 			Array.filter(slot => slot.value > 0),
 			Array.match({
@@ -175,27 +126,26 @@ function figuresOf(window: AiUsageWindow, range: Range) {
 					)}`
 			)
 		),
-		people: people.length > 1 ? people : [],
-		points,
-		routes: routesOf(window.report.series),
-		total: lineOf('total', USAGE_WORDS.total, total, total.cost)
+		points: window.slots,
+		routes: routesOf(window.routes),
+		total: lineOf('total', USAGE_WORDS.total, UseSum.combineAll(window.routes))
 	}
 }
 
 // A page update that leaves the spend's read and span alone, such as answering a request, reuses its figures.
 const figures = new WeakMap<AiUsageWindow, {readonly figures: ReturnType<typeof figuresOf>; readonly range: Range}>()
 
-// The spend over its span, each person's line by the name `personName` gives their account.
-export function usageOf(window: AiUsageWindow, range: Range, personName: (owner: UserId) => string) {
+export function usageOf(window: AiUsageWindow, range: Range) {
 	const cached = figures.get(window)
-	const found = Predicate.isNotUndefined(cached) && cached.range === range ? cached.figures : figuresOf(window, range)
-	if (found !== cached?.figures) figures.set(window, {figures: found, range})
-	return {...found, people: Array.map(found.people, line => ({...line, name: personName(UserId.make(line.id))}))}
+	if (Predicate.isNotUndefined(cached) && cached.range === range) return cached.figures
+	const found = figuresOf(window, range)
+	figures.set(window, {figures: found, range})
+	return found
 }
 
 export type Usage = ReturnType<typeof usageOf>
 
 // What the spend shows from its read, once the read holds a window.
-export function usageShown(read: UsageRead, range: Range, personName: (owner: UserId) => string) {
-	return Option.map(readValue(read), window => usageOf(window, range, personName))
+export function usageShown(read: UsageRead, range: Range) {
+	return Option.map(readValue(read), window => usageOf(window, range))
 }

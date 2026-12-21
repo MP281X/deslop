@@ -4,6 +4,7 @@ import {
 	MutableHashMap,
 	Number,
 	Option,
+	Order,
 	Predicate,
 	Record,
 	Schema,
@@ -21,7 +22,7 @@ import type {Range} from '@deslop/components/range'
 import {APP_TINTS} from '@deslop/components/tokens'
 import {aiModelName} from '@deslop/runtime/shared/ai'
 
-import type {AiUsageBucket} from '#ai-metering/contract.ts'
+import type {AiUsageRoute} from '#ai-metering/contract.ts'
 import {AiProvider, PROVIDERS} from '#ai-proxy/contract.ts'
 import type {FixedKeyRow} from '#ai-proxy/contract.ts'
 
@@ -36,20 +37,20 @@ function modelMark(name: string) {
 	return ''
 }
 
-export function modelOf(bucket: AiUsageBucket) {
-	return pipe(bucket.model, Option.map(aiModelName), Option.filter(String.isNonEmpty))
+export function modelOf(route: AiUsageRoute) {
+	return pipe(route.model, Option.map(aiModelName), Option.filter(String.isNonEmpty))
 }
 
 // Aggregate the observed routes, never a product of the column totals. A model
 // can use several credentials and its maker need not be the billed provider.
-export function routesOf(buckets: readonly AiUsageBucket[]) {
+export function routesOf(routes: readonly AiUsageRoute[]) {
 	return pipe(
-		buckets,
-		Array.map(bucket => ({
-			app: Option.getOrElse(bucket.app, Function.constant('')),
-			cost: bucket.costUsd,
-			model: Option.getOrElse(modelOf(bucket), Function.constant('')),
-			provider: Option.getOrElse(bucket.provider, Function.constant(''))
+		routes,
+		Array.map(route => ({
+			app: Option.getOrElse(route.app, Function.constant('')),
+			cost: route.costUsd,
+			model: Option.getOrElse(modelOf(route), Function.constant('')),
+			provider: Option.getOrElse(route.provider, Function.constant(''))
 		})),
 		Array.groupBy(row => Array.join([row.app, row.provider, row.model], ':')),
 		Record.values,
@@ -69,14 +70,15 @@ export function scopePath(app: string, range: Range) {
 	return `/?app=${encodeURIComponent(app)}&range=${range}`
 }
 
-// One line of the spend: what an app, a model, a person or every call spent and counted, `~` marking an uncertain figure, and its share of the whole.
-export type UsageLine = {
-	readonly id: string
-	readonly name: string
-	// Its part of every call's spend, from 0 to 1, as the bar beside its figure.
-	readonly share: number
-	readonly spend: Figure
-	readonly tokens: string
+// One line of the spend: what an app, a model or every call spent and counted, `~` marking an uncertain figure.
+export type UsageLine = {readonly id: string; readonly name: string; readonly spend: Figure; readonly tokens: string}
+
+function costOf(routes: Option.Option<ReturnType<typeof routesOf>>) {
+	return Number.sumAll(pipe(routes, Option.getOrElse(Array.empty), Array.map(Struct.get('cost'))))
+}
+
+function valueOr(values: MutableHashMap.MutableHashMap<string, number>, id: string) {
+	return pipe(values, MutableHashMap.get(id), Option.getOrElse(Function.constant(0)))
 }
 
 export function flowOf(
@@ -125,6 +127,7 @@ export function flowOf(
 	const rows = Number.max(apps.length, Number.max(models.length, targets.length))
 	const total = Number.sumAll(Array.map(routes, Struct.get('cost')))
 	const selected = String.isNonEmpty(focus) && Array.some(models, line => line.id === focus) ? focus : ''
+	const modelIndex = MutableHashMap.fromIterable(Array.map(models, (item, index) => Tuple.make(item.id, index)))
 	// Both sides use one scale. Stack each route at both ends in column order.
 	function ribbons(
 		left: readonly ReturnType<typeof node>[],
@@ -133,59 +136,44 @@ export function flowOf(
 		to: Field
 	) {
 		const scale = total > 0 ? 0.76 / rows / total : 0
-		function positions(nodes: readonly ReturnType<typeof node>[], field: Field) {
+		// Grouped once and looked up by own name, so a chart costs what its routes do, not every pair of its nodes.
+		const leaving = Array.groupBy(routes, Struct.get(from))
+		const arriving = Array.groupBy(routes, Struct.get(to))
+		const order = MutableHashMap.fromIterable(Array.map(right, (item, index) => Tuple.make(item.id, index)))
+		function positions(nodes: readonly ReturnType<typeof node>[], grouped: typeof leaving) {
 			return MutableHashMap.fromIterable(
-				Array.map(nodes, item =>
-					Tuple.make(
-						item.id,
-						item.center -
-							(scale *
-								Number.sumAll(
-									pipe(
-										routes,
-										Array.filter(r => r[field] === item.id),
-										Array.map(Struct.get('cost'))
-									)
-								)) /
-								2
-					)
-				)
+				Array.map(nodes, item => Tuple.make(item.id, item.center - (scale * costOf(Record.get(grouped, item.id))) / 2))
 			)
 		}
-		const a = positions(left, from)
-		const b = positions(right, to)
+		const a = positions(left, leaving)
+		const b = positions(right, arriving)
 		return Array.flatMap(left, source =>
-			Array.flatMap(right, target => {
-				const cost = Number.sumAll(
-					pipe(
-						routes,
-						Array.filter(r => r[from] === source.id && r[to] === target.id),
-						Array.map(Struct.get('cost'))
-					)
-				)
-				if (cost <= 0) return []
-				const start = pipe(a, MutableHashMap.get(source.id), Option.getOrElse(Function.constant(0)))
-				const end = pipe(b, MutableHashMap.get(target.id), Option.getOrElse(Function.constant(0)))
-				const width = scale * cost
-				MutableHashMap.set(a, source.id, start + width)
-				MutableHashMap.set(b, target.id, end + width)
-				const model = from === 'model' ? source.id : target.id
-				const index = pipe(
-					models,
-					Array.findFirstIndex(item => item.id === model),
-					Option.getOrElse(Function.constant(0))
-				)
-				return [
-					{
+			pipe(
+				Record.get(leaving, source.id),
+				Option.toArray,
+				Array.flatten,
+				Array.groupBy(Struct.get(to)),
+				Record.toEntries,
+				Array.map(entry => ({cost: costOf(Option.some(entry[1])), id: entry[0]})),
+				Array.filter(target => target.cost > 0),
+				Array.sortWith(target => valueOr(order, target.id), Order.Number),
+				Array.map(target => {
+					const start = valueOr(a, source.id)
+					const end = valueOr(b, target.id)
+					const width = scale * target.cost
+					MutableHashMap.set(a, source.id, start + width)
+					MutableHashMap.set(b, target.id, end + width)
+					const model = from === 'model' ? source.id : target.id
+					return {
 						active: String.isEmpty(selected) || selected === model,
 						end,
 						model,
 						start,
-						tint: tones[index % tones.length] ?? APP_TINTS.gateway,
+						tint: tones[valueOr(modelIndex, model) % tones.length] ?? APP_TINTS.gateway,
 						width
 					}
-				]
-			})
+				})
+			)
 		)
 	}
 	return {
