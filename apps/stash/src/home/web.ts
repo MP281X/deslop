@@ -4,6 +4,7 @@ import {ACTION_FAILED, failureAlert, DELETE} from '@deslop/components/components
 import {NEEDS_LOOK, RESULTS, couldNotLoad, countFormat, listTitle, noneFor, noneYetOf} from '@deslop/components/format'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
+import {TagLink, TagRail} from '@deslop/components/web/article'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {Button, SearchInput} from '@deslop/components/web/controls'
 import {Dialog, Empty, Notice} from '@deslop/components/web/feedback'
@@ -19,8 +20,8 @@ import {StashRoute} from '#reads'
 
 import {SEARCHING, SEARCH_LABEL, SECTIONS} from './shared.ts'
 
-import {DELETE_IMPACT, NOTES, NOTE_WORDS, TAGS, filterBy} from '#notes/screen.ts'
-import {COLUMNS, TRACKS, image, tagHref} from '#notes/web.ts'
+import {ALL, DELETE_IMPACT, NOTES, NOTE_WORDS, TAGS, filterBy} from '#notes/screen.ts'
+import {COLUMNS, TRACKS, filterHref, image, tagHref} from '#notes/web.ts'
 import {article, entry, notesTable} from '#saved/web.ts'
 
 // What a drop on the page does, said where the list would be while it holds no note.
@@ -91,6 +92,37 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 	]
 }
 
+// The tags over the notes, the most used first: `All`, then each a tap from narrowing the notes to it, the one shown in the app's tint.
+function tagRail(h: WebHost, screen: StashScreen) {
+	const rail = screen.home.rail
+	if (Array.isReadonlyArrayEmpty(rail.tags)) return undefined
+	return TagRail(h, TAGS)
+		.key('rail')
+		.children(
+			screen
+				.filter(
+					TagLink(h, {current: Option.isNone(rail.chosen), href: filterHref(Option.none()), label: ALL}),
+					ROW_OPEN,
+					Option.none()
+				)
+				.key('all'),
+			...Array.map(rail.tags, choice =>
+				screen
+					.filter(
+						TagLink(h, {
+							current: Option.contains(rail.chosen, choice.tag),
+							href: filterHref(Option.some(choice.tag)),
+							label: `#${choice.tag}`,
+							spoken: filterBy(choice.tag)
+						}),
+						ROW_OPEN,
+						Option.some(choice.tag)
+					)
+					.key(`tag:${choice.tag}`)
+			)
+		)
+}
+
 // The notes beside the open note, which is the newest while none is chosen. Keeping one is a drop anywhere on the page; the bar's search finds notes by any word, `#tag` or `from:site`.
 export function Stash(h: WebHost, screen: StashScreen) {
 	return Option.getOrElse(shellProblem(h, components, screen), () =>
@@ -114,21 +146,23 @@ export function Stash(h: WebHost, screen: StashScreen) {
 				detailKey: screen.selection.id,
 				list: {
 					content: () => [
-						// The home's verdict, always in its place: `Everything ok`, or how many notes need a look, which it opens under it with Read again in each row.
-						Table(h, {
-							columns: TRACKS,
-							groups: [
-								VerdictRow(h, {
-									expanded: screen.home.lookOpen,
-									rows: Array.map(screen.home.look.notes, note => entry(h, note, {look: true, screen})),
-									toggle: button => screen.toggleLook(button, 'click'),
-									verdict: screen.home.verdict
-								})
-							],
-							headless: true,
-							key: 'verdict',
-							label: NEEDS_LOOK
-						}),
+						tagRail(h, screen),
+						// How many notes need a look, which it opens under it with Read again in each row; nothing while none does.
+						!screen.home.verdict.ok &&
+							Table(h, {
+								columns: TRACKS,
+								groups: [
+									VerdictRow(h, {
+										expanded: screen.home.lookOpen,
+										rows: Array.map(screen.home.look.notes, note => entry(h, note, {look: true, screen})),
+										toggle: button => screen.toggleLook(button, 'click'),
+										verdict: screen.home.verdict
+									})
+								],
+								headless: true,
+								key: 'verdict',
+								label: NEEDS_LOOK
+							}),
 						...Option.match(screen.home.results, {
 							onNone: () =>
 								Array.isReadonlyArrayEmpty(screen.home.notes)
@@ -160,7 +194,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					.value(screen.searchText),
 				sections: navSections(SECTIONS, {
 					current: NOTES_SECTION.id,
-					href: () => StashRoute.print(StashRoute.Home({search: {q: Option.none()}})),
+					href: () => StashRoute.print(StashRoute.Home({search: {q: Option.none(), tag: Option.none()}})),
 					line: () => ({figure: Option.some(countFormat.format(screen.home.notes.length)), summary: Option.none()}),
 					press: () => screen.openHome
 				})

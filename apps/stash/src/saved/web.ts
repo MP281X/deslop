@@ -4,16 +4,15 @@ import {deleteItem} from '@deslop/components/components'
 import {NOT_FOUND, countFormat, countOf} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
+import {Article, ArticleHead, TagLink} from '@deslop/components/web/article'
 import {Button, IconButton, Toolbar} from '@deslop/components/web/controls'
 import {
-	Block,
 	BlockLabel,
 	ExternalLink,
 	Prose,
 	ProseCode,
 	ProseItem,
 	ProseList,
-	ProseRule,
 	ProseStyled,
 	ProseText
 } from '@deslop/components/web/detail'
@@ -21,7 +20,7 @@ import {Empty, Notice} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import type {PaneOptions} from '@deslop/components/web/shell'
-import {Mark, Picture} from '@deslop/components/web/status'
+import {Picture} from '@deslop/components/web/status'
 import {Cell, Matched, Meta, RowTarget, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
 import type {Target} from '@deslop/components/web/table'
 
@@ -31,21 +30,10 @@ import {StashRoute, queryParam} from '#reads'
 import {OFFLINE_SUMMARY} from './screen.ts'
 
 import type {TagName} from '#notes/contract.ts'
-import {
-	NOTE,
-	NOTES,
-	NOTE_GONE,
-	NOTE_WORDS,
-	READING,
-	READ_AGAIN,
-	SAVED_COPY,
-	TAGS,
-	filterBy,
-	openOn
-} from '#notes/screen.ts'
+import {MORE, NOTES, NOTE_GONE, NOTE_WORDS, READING, READ_AGAIN, SAVED_COPY, filterBy, openOn} from '#notes/screen.ts'
 import type {libraryRow} from '#notes/screen.ts'
 import {inlineRuns, markdownBlocks} from '#notes/shared.ts'
-import {COLUMNS, TRACKS, image, noteMark, sourceLogo, tagHref} from '#notes/web.ts'
+import {COLUMNS, TRACKS, filterHref, image} from '#notes/web.ts'
 
 // What a note says of itself beyond its words: still being read or a read that failed.
 function indicatorOf(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
@@ -60,32 +48,30 @@ function canRetry(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
 // The note's own page beside the list, opened in place by a plain click.
 export function opens(screen: StashScreen, note: Pick<ReturnType<typeof libraryRow>, 'id'>) {
 	return {
-		href: StashRoute.Article.href({params: {id: note.id}, search: {q: queryParam(screen.searchText)}}),
+		href: StashRoute.Article.href({
+			params: {id: note.id},
+			search: {q: queryParam(screen.searchText), tag: screen.home.rail.chosen}
+		}),
 		open: link => screen.openArticle(link, ROW_OPEN, note.id)
 	} satisfies Target<never>
 }
 
-// A note's row: its picture or source, its title opening it beside the list, its line with its state word first, and when it was saved; in what needs a look, Read again in that place. An MCP view passes the row alone and draws it read-only, its source as its mark.
+// A note's row as a digest sets it: the new mark in the gutter while it is from the last day, its headline opening it beside the list, where it is from with its state word first, and when it was saved at the end; in what needs a look, Read again in that place. An MCP view passes the row alone and draws it read-only.
 export function entry(
 	h: WebHost,
 	note: ReturnType<typeof libraryRow>,
 	options: {readonly look?: boolean; readonly screen?: StashScreen} = {}
 ) {
 	if (Predicate.isUndefined(options.screen)) {
-		return TableRow(h, {key: note.id}).children(
-			Cell(h, COLUMNS.name, {name: true}).children(
-				sourceLogo(h, note),
-				Text(h, {text: note.title}),
-				Meta(h, note.line)
-			),
+		return TableRow(h, {fresh: note.fresh, key: note.id}).children(
+			Cell(h, COLUMNS.name, {name: true}).children(Text(h, {text: note.title}), Meta(h, note.line)),
 			Cell(h, COLUMNS.figure).children(Text(h, {text: note.figure}))
 		)
 	}
 	// A search's results mark what it found in each note's title and line.
 	const found = Option.isSome(options.screen.home.results)
-	return TableRow(h, {busy: Array.contains(options.screen.waiting, note.id), key: note.id}).children(
+	return TableRow(h, {busy: Array.contains(options.screen.waiting, note.id), fresh: note.fresh, key: note.id}).children(
 		Cell(h, COLUMNS.name, {name: true}).children(
-			noteMark(h, options.screen, note),
 			RowTarget(h, opens(options.screen, note), {
 				current: Option.exists(options.screen.article, shown => shown.note.id === note.id),
 				label: note.title
@@ -158,10 +144,9 @@ function block(
 	h: WebHost,
 	screen: StashScreen,
 	note: ReturnType<typeof libraryRow>,
-	content: ReturnType<typeof markdownBlocks>[number],
+	content: Exclude<ReturnType<typeof markdownBlocks>[number], {readonly kind: 'rule'}>,
 	index: number
 ) {
-	if (content.kind === 'rule') return ProseRule(h).key(`${index}`)
 	if (content.kind === 'heading') {
 		return ProseText(h, content.level <= 2 ? 'heading' : 'subheading')
 			.key(`${index}`)
@@ -206,35 +191,21 @@ function problem(h: WebHost, screen: StashScreen, note: ReturnType<typeof librar
 	}).key('problem')
 }
 
-// The open note's tags, each a row that filters the notes by it.
-function tagRows(h: WebHost, screen: StashScreen, tags: readonly TagName[]) {
-	return (
-		Array.isReadonlyArrayNonEmpty(tags) &&
-		Block(h, {flush: true, key: 'tags', label: TAGS}).children(
-			BlockLabel(h, {count: tags.length, label: TAGS}),
-			Table(h, {
-				columns: [COLUMNS.name],
-				headless: true,
-				key: 'tags',
-				label: TAGS,
-				rows: Array.map(tags, tag =>
-					TableRow(h, {key: tag}).children(
-						Cell(h, COLUMNS.name, {name: true}).children(
-							Mark(h, {symbol: 'tag'}),
-							RowTarget(
-								h,
-								{href: tagHref(screen, tag), open: link => screen.applyTag(link, ROW_OPEN, tag)},
-								{label: filterBy(tag)}
-							).children(`#${tag}`)
-						)
-					)
-				)
-			})
-		)
+// The open note's tags in its head, each narrowing the notes to it as the rail over the list does.
+function tagLinks(h: WebHost, screen: StashScreen, tags: readonly TagName[]) {
+	if (Array.isReadonlyArrayEmpty(tags)) return undefined
+	return Array.map(tags, tag =>
+		screen
+			.filter(
+				TagLink(h, {href: filterHref(Option.some(tag)), label: `#${tag}`, spoken: filterBy(tag)}),
+				ROW_OPEN,
+				Option.some(tag)
+			)
+			.key(tag)
 	)
 }
 
-// The open note: where it is from and when it was saved under it, Open and Delete at the bar's end, the same place as on the iPhone; then why it needs a look, its picture, its gist and its full text in one scroll, and its tags.
+// The open note as a reader sets it, with Open on its site at the bar's end and Delete tucked under More, as on the iPhone: why it needs a look, then its headline, one line of who wrote it, where and when it was saved, its tags, its picture, its gist and its full text in one scroll with nothing dividing them.
 export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 	return Option.match(screen.article, {
 		// A note that is gone says so; one a search leaves out leaves no detail, as the list says.
@@ -243,28 +214,30 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 				? () => Empty(h, {cause: NOTE_GONE, symbol: STATE_SYMBOLS.missing, title: NOT_FOUND})
 				: Function.constUndefined,
 			read: screen.articleRead,
-			title: NOTE
+			title: ''
 		}),
 		onSome: found => {
 			const note = found.note
-			const body = Array.map(markdownBlocks(found.body, {owner: note}), (content, index) =>
-				block(h, screen, note, content, index)
+			const body = pipe(
+				markdownBlocks(found.body, {owner: note}),
+				Array.filter(content => content.kind !== 'rule'),
+				Array.map((content, index) => block(h, screen, note, content, index))
 			)
 			return {
 				content: () => [
 					problem(h, screen, note),
-					Block(h, {key: `story:${note.id}`}).children(
-						Prose(h).children(
-							ProseText(h, 'title').key('title').children(note.title),
+					Article(h)
+						.key(`story:${note.id}`)
+						.children(
+							ArticleHead(h, {meta: found.meta, tags: tagLinks(h, screen, found.tags), title: note.title}),
 							image(h, screen, note, note.title),
-							String.isNonEmpty(found.gist) && ProseText(h, 'paragraph').key('gist').children(found.gist),
-							String.isNonEmpty(found.gist) && Array.isReadonlyArrayNonEmpty(body) && ProseRule(h).key('gist-rule'),
-							body
-						),
-						// Under the gist, as on the iPhone: it lands once the text is known not to come, so nothing above it moves.
-						found.summaryOnly && BlockLabel(h, {label: OFFLINE_SUMMARY})
-					),
-					tagRows(h, screen, found.tags)
+							Prose(h).children(
+								String.isNonEmpty(found.gist) && ProseText(h, 'paragraph').key('gist').children(found.gist),
+								body
+							),
+							// Under the gist, as on the iPhone: it lands once the text is known not to come, so nothing above it moves.
+							found.summaryOnly && BlockLabel(h, {label: OFFLINE_SUMMARY})
+						)
 				],
 				controls: Toolbar(h, {
 					actions: [
@@ -274,26 +247,28 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 									href,
 									id: 'open',
 									label: openOn(note.mark.label),
+									nativeSymbol: Option.some('safari'),
 									primary: false,
 									symbol: Option.some('arrow.up.right'),
 									webLabel: Option.none()
 								})
 							)
 						),
-						deleteItem(`ask:${note.id}`, {disabled: !screen.canCapture || Array.contains(screen.waiting, note.id)})
+						Control.cases.Menu.make({
+							id: 'more',
+							items: [
+								deleteItem(`ask:${note.id}`, {disabled: !screen.canCapture || Array.contains(screen.waiting, note.id)})
+							],
+							label: MORE,
+							primary: false,
+							symbol: Option.some('ellipsis')
+						})
 					],
 					choose: screen.rowChoice
 				}),
-				lead: noteMark(h, screen, note),
 				read: screen.articleRead,
-				subtitle: pipe(
-					[note.mark.label, note.byline, found.saved],
-					Array.filter(String.isNonEmpty),
-					Array.dedupe,
-					Array.join(' · ')
-				),
-				// The pane is titled as it is from its first frame, whatever note it shows; the note's own title leads its text, whole.
-				title: NOTE
+				// The bar carries only its actions; the note's headline leads its text, whole.
+				title: ''
 			}
 		}
 	})

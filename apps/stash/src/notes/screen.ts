@@ -56,10 +56,12 @@ export const NOTE_WORDS = {
 	delete: (title: string) => confirmTitle(DELETE.label, title),
 	readAgain: (title: string) => `Read ${title} again`
 } as const
-// The one word for what Stash keeps, on every surface, one and many, and what heads a note's tags.
-export const NOTE = 'Note'
+// The one word for what Stash keeps, on every surface, and what heads its tags.
 export const NOTES = 'Notes'
 export const TAGS = 'Tags'
+// The open note's menu at its bar's end, where Delete waits, and the rail's choice of every note.
+export const MORE = 'More'
+export const ALL = 'All'
 // The web's words, which the iPhone says the same way.
 export const ALREADY_SAVED = 'Already saved'
 // What Delete's question says it does, in one sentence, on the web and the iPhone.
@@ -82,7 +84,7 @@ export function admittedToStash(account: Model['account']) {
 
 export type RowChoice = typeof RowChoice.Type
 export const RowChoice = Schema.Union([
-	Schema.TemplateLiteralParser([Schema.Literals(['retry', 'remove', 'ask', 'open']), ':', NoteId]),
+	Schema.TemplateLiteralParser([Schema.Literals(['retry', 'remove', 'ask', 'delete', 'open']), ':', NoteId]),
 	Schema.TemplateLiteralParser(['discard:', ShareId])
 ])
 
@@ -90,6 +92,8 @@ export function rowMessage(choice: RowChoice) {
 	if (choice.length === 2) return Message.Run({action: Action.cases.Discard.make({id: choice[1]})})
 	const [kind, , id] = choice
 	if (kind === 'ask') return Message.AskDelete({from: 'row', id})
+	// Delete from an open note's own More asks from the note, not from its row.
+	if (kind === 'delete') return Message.AskDelete({from: 'detail', id})
 	if (kind === 'open') return Message.OpenOriginal({id})
 	return Message.Run({action: kind === 'retry' ? Action.cases.Retry.make({id}) : Action.cases.Remove.make({id})})
 }

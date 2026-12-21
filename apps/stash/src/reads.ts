@@ -29,17 +29,21 @@ import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
-import {NoteId, NotesError, NotesRpcs, NoteItem} from '#notes/contract.ts'
+import {NoteId, NotesError, NotesRpcs, NoteItem, TagName} from '#notes/contract.ts'
 import {CaptureOffer, DroppedItem} from '#notes/shared.ts'
 
 export type SearchQuery = typeof SearchQuery.Type
 // The search typed travels in every route as `q`, so a reload or a shared link keeps it.
 export const SearchQuery = Schema.OptionFromOptional(Schema.NonEmptyString)
 
+export type TagFilter = typeof TagFilter.Type
+// The tag the rail narrows the notes to travels beside the search as `tag`, apart from it, so the bar's search stays closed while a tag is chosen.
+export const TagFilter = Schema.OptionFromOptional(TagName)
+
 export type StashRoute = typeof StashRoute.Type
 export const StashRoute = Route.union({
-	Article: Route.make('/notes/:id', {params: {id: NoteId}, search: {q: SearchQuery}}),
-	Home: Route.make('/', {search: {q: SearchQuery}}),
+	Article: Route.make('/notes/:id', {params: {id: NoteId}, search: {q: SearchQuery, tag: TagFilter}}),
+	Home: Route.make('/', {search: {q: SearchQuery, tag: TagFilter}}),
 	NotFound: Route.make('/*')
 })
 
@@ -48,9 +52,23 @@ export function queryOf(route: StashRoute) {
 	return StashRoute.isAnyOf(['NotFound'])(route) ? Option.none<string>() : route.search.q
 }
 
+// The tag a route narrows the notes to, none on a page that has no list.
+export function tagOf(route: StashRoute) {
+	return StashRoute.isAnyOf(['NotFound'])(route) ? Option.none<TagName>() : route.search.tag
+}
+
 // A search as a route keeps it: none for an empty one.
 export function queryParam(text: string) {
 	return Option.liftPredicate(String.trim(text), String.isNonEmpty)
+}
+
+// The note the home opens on: the newest ready one the rail's tag keeps, any while no note carries the tag.
+function openedOn(notes: readonly NoteItem[], tag: Option.Option<TagName>) {
+	const tagged = Option.match(tag, {
+		onNone: () => notes,
+		onSome: chosen => Array.filter(notes, note => Array.contains(note.tags, chosen))
+	})
+	return Array.findFirst(Array.isReadonlyArrayEmpty(tagged) ? notes : tagged, note => note.status === 'ready')
 }
 
 export function articleOf(route: StashRoute) {
@@ -155,10 +173,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		StashRoute,
 		(read, route, previous) => {
 			const listed = read(notes)
-			const newest = Option.flatMap(
-				listed,
-				Array.findFirst(note => note.status === 'ready')
-			)
+			const newest = Option.flatMap(listed, found => openedOn(found, tagOf(route)))
 			const shownId = Option.orElse(articleOf(route), () =>
 				StashRoute.isAnyOf(['Home'])(route) ? Option.map(newest, Struct.get('id')) : Option.none()
 			)
@@ -374,7 +389,7 @@ export class Settle extends Command.Service<Settle>()('Stash/Settle', {
 }
 
 export function parentOf(route: StashRoute) {
-	return StashRoute.Home({search: {q: queryOf(route)}})
+	return StashRoute.Home({search: {q: queryOf(route), tag: tagOf(route)}})
 }
 
 function depthOf(route: StashRoute) {

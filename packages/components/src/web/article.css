@@ -1,0 +1,106 @@
+/* A rail of filters over a list: one line under the column's bar that scrolls sideways, flat tags on the panel, the one shown filled with the app's tint. Nothing divides it from the rows. */
+.ui-tag-rail {
+	display: flex;
+	gap: 8px;
+	padding: 8px var(--gutter);
+	overflow-x: auto;
+	scrollbar-width: none;
+	overscroll-behavior-x: contain;
+}
+
+.ui-tag {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	box-sizing: border-box;
+	height: 28px;
+	padding: 0 8px;
+	background: var(--fill);
+	color: var(--muted);
+	font: 500 12px/16px var(--font);
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+.ui-tag:focus-visible {
+	outline: 2px solid var(--ink);
+	outline-offset: -2px;
+}
+
+.ui-tag:active {
+	background: var(--press);
+}
+
+.ui-tag[aria-current='true'] {
+	background: var(--accent);
+	color: var(--panel);
+}
+
+@media (hover: hover) {
+	.ui-tag:hover:not([aria-current='true']) {
+		color: var(--fg);
+	}
+}
+
+/* A new row, such as a save from the last day: one small filled square in the gutter before its name, the system's new mark. */
+.ui-tr[data-fresh]::before {
+	content: '';
+	position: absolute;
+	top: calc(50% - 4px / 2);
+	left: calc((var(--gutter) - 4px) / 2);
+	width: 4px;
+	height: 4px;
+	background: var(--new);
+}
+
+/* An item read whole: the headline, one quiet line and the tags over prose set large, nothing dividing them. */
+.ui-article {
+	box-sizing: border-box;
+	min-width: 0;
+	max-width: calc(72ch + 2 * var(--gutter));
+	padding: 24px var(--gutter) 32px;
+}
+
+.ui-article-head {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-bottom: 24px;
+}
+
+.ui-article-head > h2 {
+	margin: 0;
+	color: var(--ink);
+	font: 600 24px/28px var(--font);
+	overflow-wrap: anywhere;
+}
+
+.ui-article-head > p {
+	margin: 0;
+	color: var(--muted);
+	font: 400 12px/16px var(--font);
+}
+
+.ui-article-tags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding-top: 4px;
+}
+
+.ui-article-tags > .ui-tag {
+	color: var(--accent);
+}
+
+.ui-article .ui-prose {
+	font: 400 16px/24px var(--font);
+}
+
+.ui-article .ui-prose :is(p, ul, ol, blockquote, pre, figure) {
+	margin: 0 0 16px;
+}
+
+.ui-article .ui-prose :is(h3, h4) {
+	margin: 32px 0 8px;
+	font: 600 16px/24px var(--font);
+}

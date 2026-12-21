@@ -10,6 +10,7 @@
 @import './palette.css';
 @import './reader.css';
 @import './route.css';
+@import './article.css';
 
 html[data-design='house'] {
 	background: var(--panel);

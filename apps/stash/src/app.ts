@@ -27,7 +27,8 @@ import {
 	navigation,
 	parentOf,
 	queryOf,
-	queryParam
+	queryParam,
+	tagOf
 } from './reads.ts'
 
 import {
@@ -79,8 +80,8 @@ function start($: Step, action: Action) {
 		onNone: () => $.model,
 		onSome: next =>
 			leaving
-				? $.set(next).run(send, navigation.issue('back', $.model.route, parentOf($.model.route)))
-				: $.set(next).run(send)
+				? $.set(showing($.model, next)).run(send, navigation.issue('back', $.model.route, parentOf($.model.route)))
+				: $.set(showing($.model, next)).run(send)
 	})
 }
 
@@ -114,9 +115,28 @@ function searchFor($: Step, text: string) {
 	if (!isDetail($.model.route) || String.isEmpty(String.trim(text))) {
 		return keepQuery($.set(showing($.model, searched)), $.model.route, text)
 	}
-	const home = StashRoute.Home({search: {q: queryParam(text)}})
+	const home = StashRoute.Home({search: {q: queryParam(text), tag: tagOf($.model.route)}})
 	return $.set(showing($.model, {...searched, retyped: true, route: home})).run(
 		navigation.issue('back', $.model.route, home)
+	)
+}
+
+// The rail's choice, or a tag in the open note, narrows the home's notes to that tag, or shows them all; any search gives way, since a search looks through every note. The address's `q` and `tag` are replaced, so choosing never fills Back. Chosen beside an open note, the note gives way to the list, which keeps showing it while it carries the tag.
+function chooseTag($: Step, tag: Option.Option<TagName>) {
+	if (StashRoute.isAnyOf(['NotFound'])($.model.route)) return $.model
+	const cleared = $.set(showing($.model, changeSearch($.model, '')))
+	if (isDetail($.model.route)) {
+		return cleared.run(navigation.issue('select', $.model.route, StashRoute.Home({search: {q: Option.none(), tag}})))
+	}
+	return cleared.run(
+		Command.asNoop(
+			Router.patchSearch(
+				StashRoute,
+				$.model.route,
+				{q: undefined, tag: Option.getOrUndefined(Option.map(tag, Option.some))},
+				{history: 'replace', scroll: false}
+			)
+		)
 	)
 }
 
@@ -137,7 +157,6 @@ const Screen = Component.define({
 			actionProblem: model.problem,
 			// A tag a search named or a note carries becomes the search's filter, on the home's list.
 			applyTag: p.part((el, event: string, tag: TagName) => el.on(event, Message.ApplyTag({tag}))),
-			askDelete: p.part((el, event: string, id: NoteId) => el.on(event, Message.AskDelete({from: 'detail', id}))),
 			canCapture: admittedToStash(model.account) && AsyncResult.isSuccess(model.notes),
 			// The row a native list's selection opens, or none after Back.
 			chosen: p.part(chooseRow<Message>({back: Message.Back(), open: selected})),
@@ -157,6 +176,8 @@ const Screen = Component.define({
 			dismissDelete: p.part((el, event: string) => el.on(event, Message.DismissDelete())),
 			// OK on the alert that says why an action failed.
 			dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissedProblem())),
+			// The tag rail's choice: a tag narrows the notes to it, none shows them all.
+			filter: p.part((el, event: string, tag: Option.Option<TagName>) => el.on(event, Message.Filter({tag}))),
 			home,
 			leaveSearch: p.part((el, event: string) =>
 				el.on(event, () => (String.isEmpty(model.search.text) ? Message.CloseSearch() : undefined))
@@ -167,7 +188,6 @@ const Screen = Component.define({
 			openArticle: p.part((el, event: string, id: NoteId) => el.on(event, Message.OpenArticle({id}))),
 			openHome: p.part((el, event: string) => el.on(event, Message.Home())),
 			// A note's original, by its id, opened outside Stash.
-			openNote: p.part((el, event: string, id: NoteId) => el.on(event, Message.OpenOriginal({id}))),
 			parent: StashRoute.print(parentOf(model.route)),
 			pending: writing(model),
 			// The file this device keeps for a row's picture, by the picture's key.
@@ -301,8 +321,15 @@ const Screen = Component.define({
 				onSome: droppedItem => start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: droppedItem}))
 			}),
 		Dropped: ($, input) => $.run(Command.map(ReadDrop.make({offer: input.offer}), Message.DropRead)),
+		Filter: ($, input) => chooseTag($, input.tag),
 		Home: $ =>
-			$.run(navigation.issue('select', $.model.route, StashRoute.Home({search: {q: queryParam($.model.search.text)}}))),
+			$.run(
+				navigation.issue(
+					'select',
+					$.model.route,
+					StashRoute.Home({search: {q: queryParam($.model.search.text), tag: tagOf($.model.route)}})
+				)
+			),
 		LoadPicture: loadPicture,
 		Notes: ($, input) => {
 			const next = $.set(showing($.model, landed($.model, input.result)))

@@ -1,29 +1,30 @@
 import {Option} from 'effect'
 
 import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
-import {countFormat} from '@deslop/components/format'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {sectionsOf, splitPane} from '@deslop/components/native/split'
+import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
+import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {StashScreen} from '#app'
 
-import {SEARCH_PROMPT, SECTIONS} from '#home/shared.ts'
+import {SECTIONS} from '#home/shared.ts'
 import {article} from '#notes/iphone.ts'
 import {saved} from '#saved/iphone.ts'
 
-// Stash's one section, its notes, under the bottom bar's section menu and search, the open note beside or over it.
+// Stash's notes on the system's grouped surfaces, the tag rail over them and the open note beside or over them, Liquid Glass only in the rail at the edge.
 export function StashPhone(h: PhoneHost, screen: StashScreen) {
 	return NativeTheme(h, theme => {
 		const ui = nativeComponents<never>(theme.scheme)
 		return Option.getOrElse(shellProblem(h, ui, screen), () =>
 			h.view.style(frame(theme)).children(
 				splitPane<never>(h, system, {
+					accent: APP_TINTS.stash[theme.scheme],
 					// Sign out waits for a pending write.
 					account: {...screen.accountSignOut, pending: screen.pending || screen.accountSignOut.pending},
 					detail: article(screen, theme),
@@ -36,6 +37,8 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 						subtitled: true,
 						title: SECTIONS[0].label
 					},
+					// Wide enough for a headline and its age beside the open note.
+					listWidth: 360,
 					presentation:
 						overlay(h, system, {
 							sheet: Option.getOrUndefined(
@@ -45,16 +48,10 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 							)
 						}) ?? accountAlert<never>(system, screen.accountSignOut),
 					retry: screen.retry,
-					// The bar's search finds notes by any word, `#tag` or `from:site`.
-					search: {input: screen.searchInput, prompt: SEARCH_PROMPT, query: screen.searchText},
-					sections: sectionsOf(SECTIONS, {
-						choose: screen.section,
-						line: () => ({
-							figure: Option.some(countFormat.format(screen.home.notes.length)),
-							summary: Option.some(screen.home.headLine)
-						}),
-						selected: SECTIONS[0].id
-					}),
+					// Stash's one section needs no menu, so the rail holds only the account; the tag rail over the list narrows it.
+					sections: {choose: screen.section, items: [], selected: SECTIONS[0].id},
+					// The list fills the window only with no note to open, so a note never stands blank beside it.
+					single: Option.isNone(screen.article) && !screen.articleMissing,
 					writes: screen.writes
 				})
 			)

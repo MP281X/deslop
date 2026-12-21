@@ -9,6 +9,7 @@ import {
 	Number,
 	Option,
 	Order,
+	Predicate,
 	Record,
 	Result,
 	Schema,
@@ -127,6 +128,8 @@ export const Message = UiSchema.TaggedEnum({
 	DismissedProblem: {},
 	DropRead: {input: Schema.OptionFromOptional(DroppedItem), problem: Schema.OptionFromOptional(Schema.String)},
 	Dropped: {offer: CaptureOffer},
+	// The tag rail's choice: one tag narrows the notes to it, none shows them all.
+	Filter: {tag: Schema.Option(TagName)},
 	// The app's mark: the notes with nothing open.
 	Home: {},
 	LoadPicture: {key: Schema.String},
@@ -409,9 +412,14 @@ function localDay(at: DateTime.Utc, now: DateTime.Utc) {
 	return dayOf(DateTime.setZone(at, zone), now)
 }
 
+// Saved within the last day: its row carries the new mark and ends on its age rather than its day.
+function isFresh(at: DateTime.Utc, now: DateTime.Utc) {
+	return Duration.toHours(DateTime.distance(at, now)) < 24
+}
+
 // When a note was saved, as its row's trailing figure: its age within a day, as `now` or `2 h`, else its day, as `13 Dec`.
 function savedFigure(at: DateTime.Utc, now: DateTime.Utc) {
-	return Duration.toHours(DateTime.distance(at, now)) < 24 ? ageOf(at, now) : localDay(at, now)
+	return isFresh(at, now) ? ageOf(at, now) : localDay(at, now)
 }
 
 export function noteRow(note: NoteItem, now: DateTime.Utc) {
@@ -440,17 +448,12 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		// The day it was saved, as "13 Dec".
 		day,
 		description: note.summary,
-		// Where it is from and its first tag, the facts its row's line holds once it is read, as `example.com · #design`.
-		facts: pipe(
-			[
-				Option.getOrElse(author, () => mark.label),
-				...Option.toArray(Option.map(Array.head(note.tags), tag => `#${tag}`))
-			],
-			Array.filter(String.isNonEmpty),
-			Array.join(' · ')
-		),
+		// Where it is from, the fact its row's line holds once it is read: a site's domain, as `example.com`, or for a post on a known platform who posted it, as `lena.makes`. Its tags stand in the rail over the list and in the open note.
+		facts: Predicate.hasProperty(mark, 'source') ? Option.getOrElse(author, () => mark.label) : mark.label,
 		// When it was saved as its row ends: `now`, `2 h`, or `13 Dec`.
 		figure: savedFigure(note.createdAt, now),
+		// Saved within the last day, which its row marks as new.
+		fresh: isFresh(note.createdAt, now),
 		id: note.id,
 		link,
 		mark,
@@ -526,6 +529,32 @@ export function tagMatches(notes: readonly NoteItem[], query: string) {
 			)
 		}
 	})
+}
+
+// A tag of the rail and how many notes carry it.
+export type TagCount = {readonly count: number; readonly tag: TagName}
+
+// The tags over the list, the most used first, then by name: each a tap from narrowing the notes to it, the one chosen marked, chosen only while a note carries it. None while a search runs, which looks through every note, or with fewer than two tags to choose between and none chosen, so a chosen tag always keeps All in reach.
+export function tagRail(
+	notes: readonly NoteItem[],
+	options: {readonly query: string; readonly tag: Option.Option<TagName>}
+) {
+	const searching = String.isNonEmpty(String.trim(options.query))
+	const tags = pipe(
+		notes,
+		Array.flatMap(Struct.get('tags')),
+		Array.groupBy(Function.identity),
+		Record.values,
+		Array.map(found => ({count: found.length, tag: Array.headNonEmpty(found)}) satisfies TagCount),
+		Array.sort(
+			Order.combine(
+				Order.flip(Order.mapInput(Order.Number, (entry: TagCount) => entry.count)),
+				Order.mapInput(Order.String, (entry: TagCount) => entry.tag)
+			)
+		)
+	)
+	const chosen = Option.filter(options.tag, tag => !searching && Array.some(tags, entry => entry.tag === tag))
+	return {chosen, tags: !searching && (tags.length > 1 || Option.isSome(chosen)) ? tags : Array.empty<TagCount>()}
 }
 
 // The search once a tag becomes its filter: the word being typed gives way to `#tag`, a `#` word only to a tag that completes it, so `#eng` becomes `#engineering` while `#cooking` keeps its place beside `#design`; the rest of the search stays, and the tag is never named twice.
