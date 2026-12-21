@@ -253,26 +253,19 @@ export function storageAt(moment: Option.Option<Moment>, id: Option.Option<AppId
 
 // A measured zero keeps the line on the baseline. Only absent readings interrupt it.
 // Normalized to a fixed 0–100% scale of real capacity, omitting raw value so Swift Charts draws no auto-fitted axis labels.
-export function fixedLinePoints(readings: readonly Option.Option<number>[], color: string, capacity: number) {
-	if (capacity <= 0) return Array.empty<{readonly color: string; readonly x: number; readonly y: number}>()
+export function fixedLinePoints(readings: readonly Option.Option<number>[], capacity: number) {
+	if (capacity <= 0) return Array.empty<{readonly x: number; readonly y: number}>()
 	return Array.flatMap(readings, (reading, x) =>
 		Option.match(reading, {
 			onNone: () => [],
-			onSome: value => [{color, x, y: Number.clamp(value / capacity, {maximum: 1, minimum: 0})}]
+			onSome: value => [{x, y: Number.clamp(value / capacity, {maximum: 1, minimum: 0})}]
 		})
 	)
 }
 
-export function linePoints(
-	board: Board,
-	color: string,
-	id: Option.Option<AppId>,
-	read: typeof memoryAt,
-	capacity: number
-) {
+export function linePoints(board: Board, id: Option.Option<AppId>, read: typeof memoryAt, capacity: number) {
 	return fixedLinePoints(
 		Array.map(board.moments, moment => read(moment, id)),
-		color,
 		capacity
 	)
 }

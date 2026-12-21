@@ -93,7 +93,9 @@ export function detail(screen: DeployScreen, theme: Theme) {
 	const processes = processRows(screen, theme, app)
 	return {
 		content: () =>
+			// Inset grouped cards, as Health and Battery set a detail: the state, the span's graphs, where it is reached, what it runs and its facts.
 			list<never>(system, {
+				grouped: true,
 				key: app.item.id,
 				rows: [
 					(app.status.tone !== 'healthy' || Predicate.isNotUndefined(app.reason)) &&

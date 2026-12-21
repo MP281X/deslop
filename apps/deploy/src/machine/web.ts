@@ -1,13 +1,14 @@
+import type {DateTime} from 'effect'
 import {Array, Function, Option, Predicate} from 'effect'
 
-import {momentLabel} from '@deslop/components/board'
-import {couldNotLoad, listTitle, percentOf, rangeLabel, READING} from '@deslop/components/format'
+import {SLOTS} from '@deslop/components/board'
+import {couldNotLoad, listTitle, rangeLabel, READING} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import {Range} from '@deslop/components/range'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
-import {Axis, Spark} from '@deslop/components/web/chart'
+import {Moments, Tracks} from '@deslop/components/web/chart'
 import {Button, Segmented, SegmentButton} from '@deslop/components/web/controls'
-import {Block, BlockLabel, Readout} from '@deslop/components/web/detail'
+import {Block, Facts} from '@deslop/components/web/detail'
 import {Empty, Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {bones} from '@deslop/components/web/place'
@@ -21,15 +22,13 @@ import type {DeployScreen} from '#app'
 import type {Board} from './screen.ts'
 import {HISTORY_UNAVAILABLE, noReadings} from './screen.ts'
 
-import type {TimelineMetric} from '#home/screen.ts'
-import {capacityAxis, capacityBands, hasReadings, peakSlot, peakTone, stateLine} from '#home/screen.ts'
-import {heatTable, hostStrip, opening} from '#home/view.ts'
+import {capacityAxis, capacityBands, hasReadings, restartTrack, stateLine, trackOf} from '#home/screen.ts'
+import {heatTable, hostStrip, opening, trackSpark} from '#home/view.ts'
 import type {OpeningOptions} from '#home/view.ts'
 import type {AppId} from '#inventory/contract.ts'
 import {rowLabel} from '#inventory/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import {cover} from '#inventory/web.ts'
-import {bytesLabel} from '#metrics/screen.ts'
 
 // What a search on the home finds: a name with its state word leading its line.
 const FOUND_COLUMNS = {
@@ -56,56 +55,67 @@ export function directoryOf(screen: DeployScreen) {
 	return {board: screen.board} satisfies Directory
 }
 
-// The machine's or one app's range: a block per resource, its peak and its spark on the range's axis.
+// The machine's or one service's span in one block: CPU and RAM, Disk for the machine and a service's restarts, stacked on one time axis, so a spike reads straight down to the restart under it.
 export function resourceBands(
 	h: WebHost,
 	board: Board,
 	machine: Machine,
 	id: Option.Option<AppId>,
-	options: {readonly only?: TimelineMetric} = {}
+	restarts: Option.Option<{readonly at: readonly DateTime.Utc[]; readonly pending: boolean}> = Option.none()
 ) {
-	const bands = Array.filter(
-		capacityBands(board, machine, id),
-		band => Predicate.isUndefined(options.only) || band.metric === options.only
-	)
-	// While the range is on its way each block stands in its place, so the readings land without moving what is under them.
-	if (!hasReadings(bands) && !board.pending) return [Notice(h, {text: noReadings(board.range)})]
-	const ticks = capacityAxis(board)
-	return Array.map(bands, band => {
-		const best = peakSlot(band.points, band.capacity)
-		const percent = band.metric === 'cpu'
-		const idle = Array.some(band.points, Option.isSome) ? 'idle' : 'not read'
-		const quiet = board.pending ? 'reading' : idle
-		return Block(h, {key: band.metric, label: `${band.note} · ${rangeLabel(board.range)}`}).children(
-			BlockLabel(h, {label: `${band.note} · ${rangeLabel(board.range)}`}),
-			Readout(h, {
-				context: Option.match(best, {
-					onNone: () => quiet,
-					onSome: found => `peak at ${momentLabel(board, board.range, found.index)}`
-				}),
-				value: Option.match(best, {
-					onNone: Function.constant('—'),
-					onSome: found => (percent ? percentOf(found.value) : bytesLabel(found.value))
-				})
-			}),
-			Spark(h, {
-				bars: true,
-				label: Option.match(best, {
-					onNone: () => `${band.note}, ${quiet}`,
-					onSome: found =>
-						`${band.note}, peak ${percent ? percentOf(found.value) : bytesLabel(found.value)} at ${momentLabel(board, board.range, found.index)}`
-				}),
-				max: band.capacity,
-				points: band.points,
-				tall: true,
-				tone: Option.getOrUndefined(Option.flatMap(best, found => Option.fromUndefinedOr(peakTone(found.fraction))))
-			}),
-			Axis(h, ticks)
+	const bands = capacityBands(board, machine, id)
+	// While the range is on its way the tracks stand in their place, so the readings land without moving what is under them.
+	if (
+		!hasReadings(bands) &&
+		!board.pending &&
+		!Option.exists(restarts, found => found.pending || Array.isReadonlyArrayNonEmpty(found.at))
+	) {
+		return [Notice(h, {text: noReadings(board.range)}).key('usage')]
+	}
+	const label = `${Option.isSome(id) ? 'Usage' : 'Machine'} · ${rangeLabel(board.range)}`
+	return [
+		Block(h, {key: 'usage', label}).children(
+			Tracks(h, {
+				axis: capacityAxis(board),
+				key: 'tracks',
+				label,
+				tracks: [
+					...Array.map(bands, band => {
+						const track = trackOf(band, {note: 'reading', service: Option.isSome(id)})
+						return {
+							chart: trackSpark(h, track, {pending: board.pending}),
+							key: band.metric,
+							label: track.label,
+							note: board.pending ? READING : track.note,
+							tone: track.tone
+						}
+					}),
+					...Option.toArray(
+						Option.map(restarts, found => {
+							const track = restartTrack(board, found)
+							return {
+								chart: Moments(h, {
+									at: track.at,
+									from: track.from,
+									label: track.summary,
+									slots: SLOTS,
+									to: track.to,
+									tone: track.tone
+								}),
+								key: 'restarts',
+								label: track.label,
+								note: track.note,
+								tone: track.tone
+							}
+						})
+					)
+				]
+			})
 		)
-	})
+	]
 }
 
-// Last-hour CPU and RAM on fixed 0–100% of real machine capacity, or why there are none.
+// The span's CPU, RAM and restarts on fixed 0–100% of real machine capacity, or why there are none.
 export function usageBlocks(
 	h: WebHost,
 	screen: DeployScreen,
@@ -116,9 +126,18 @@ export function usageBlocks(
 	const machine = Option.getOrUndefined(screen.machine)
 	if (!app.charted) return []
 	if (Predicate.isNotUndefined(machine) && (Predicate.isNotUndefined(board) || screen.history === 'pending')) {
-		return resourceBands(h, board ?? screen.processBoard, machine, Option.some(itemOwner(app.item)))
+		return resourceBands(h, board ?? screen.processBoard, machine, Option.some(itemOwner(app.item)), app.restarts)
 	}
-	return [Notice(h, {text: screen.history === 'pending' ? READING : HISTORY_UNAVAILABLE}).key('usage')]
+	// Restarts are read apart from the history, so a history that failed still says how often the service restarted.
+	return [
+		Notice(h, {text: screen.history === 'pending' ? READING : HISTORY_UNAVAILABLE}).key('usage'),
+		...Option.toArray(
+			Option.map(app.restarts, found => {
+				const track = restartTrack(screen.processBoard, found)
+				return Facts(h, 'restarts', [{key: 'restarts', label: track.label, value: track.note}])
+			})
+		)
+	]
 }
 
 // A row a search found: its mark, its name opening its detail, and its line, the state word first when it needs a look.

@@ -1,6 +1,7 @@
 import {
 	Array,
 	DateTime,
+	Duration,
 	Function,
 	HashSet,
 	MutableHashMap,
@@ -19,7 +20,15 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {SLOTS, momentLabel} from '@deslop/components/board'
 import {SORT_SYMBOLS} from '@deslop/components/components'
-import {countOf, memoryFigure, percentFigure, percentOf, rangeLabel} from '@deslop/components/format'
+import {
+	countFormat,
+	countOf,
+	memoryFigure,
+	percentFigure,
+	percentOf,
+	rangeLabel,
+	READING
+} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import type {State} from '@deslop/components/tokens'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -35,8 +44,8 @@ import {
 	boardEnd,
 	boardOf,
 	cpuAt,
-	memoryAt,
 	fixedLinePoints,
+	memoryAt,
 	slotNumber,
 	storageAt
 } from '#machine/screen.ts'
@@ -76,6 +85,9 @@ export function peakSlot(points: Series, capacity: number) {
 		Option.map(index => ({fraction: Number.clamp(value / capacity, {maximum: 1, minimum: 0}), index, value}))
 	)
 }
+
+// A service holding a tenth of the machine's CPU, more than one core of ten, is spiking: it ranks under trouble and its figure takes the warning ink.
+export const SPIKE = 10
 
 export function peakTone(fraction: number) {
 	if (fraction >= NEARLY_FULL) return 'error' as const
@@ -151,8 +163,6 @@ export function capacityAxis(board: Board) {
 	return [momentLabel(board, board.range, 0), momentLabel(board, board.range, SLOTS / 2), boardEnd(board)]
 }
 
-export const CAPACITY_MIDPOINT = '50'
-
 // A retained hour ends at the recorded time, not necessarily now.
 export function trackAxis(board: Board, state: {readonly stale: boolean}) {
 	return state.stale ? [momentLabel(board, board.range, 0), boardEnd(board)] : [`−${rangeLabel(board.range)}`, 'Now']
@@ -185,19 +195,87 @@ export function hasReadings(bands: readonly CapacityBand[]) {
 	return Array.some(bands, band => band.capacity > 0 && Array.some(band.points, Option.isSome))
 }
 
-// Keep measured idle minutes visible. High readings carry a coloured cap without tinting the rest of the hour.
-export function capacityPoints(
-	band: {readonly capacity: number; readonly points: Series},
-	palette: {readonly error: string; readonly progress: string; readonly warning: string}
+// What a track's header says of its peak: a share of capacity, as the host strip sets its three side by side, or the reading itself, as a detail does.
+export type PeakNote = typeof PeakNote.Type
+export const PeakNote = Schema.Literals(['share', 'reading'])
+
+// A resource over the span as a track: its readings on fixed 0–100 % of real capacity, where a slot not read breaks the line, and its peak, inked once it needs a look. A service's CPU needs one from a spike, as its row in the ranking does; the rest near capacity.
+export function trackOf(
+	band: {readonly capacity: number; readonly metric: TimelineMetric; readonly points: Series},
+	options: {readonly note: PeakNote; readonly service: boolean}
 ) {
-	return Array.flatMap(fixedLinePoints(band.points, palette.progress, band.capacity), point => {
-		const tone = peakTone(point.y)
-		if (Predicate.isUndefined(tone)) return [{...point, y: Number.max(1 / 42, point.y)}]
-		return [
-			{...point, y: point.y - 0.1},
-			{color: palette[tone], x: point.x, y: 0.1}
-		]
-	})
+	const top = peakSlot(band.points, band.capacity)
+	const read = band.capacity > 0 && Array.some(band.points, Option.isSome)
+	const tone = Option.flatMap(top, found =>
+		Option.fromUndefinedOr(
+			options.service && band.metric === 'cpu'
+				? Option.getOrUndefined(Option.liftPredicate('warning' as const, () => found.value >= SPIKE))
+				: peakTone(found.fraction)
+		)
+	)
+	const figure = Option.map(top, found => (band.metric === 'cpu' ? percentOf(found.value) : bytesLabel(found.value)))
+	// Every header names its figure a peak, so none reads as a live value; an unread track says so with a dash.
+	const idle = read ? `peak ${percentOf(0)}` : '—'
+	return {
+		capacity: band.capacity,
+		label: LABEL[band.metric],
+		metric: band.metric,
+		note: Option.match(top, {
+			onNone: () => idle,
+			onSome: found =>
+				`peak ${options.note === 'share' ? percentOf(found.fraction * 100) : Option.getOrElse(figure, Function.constant(''))}`
+		}),
+		peak: Option.map(top, found => ({x: found.index, y: found.fraction})),
+		points: fixedLinePoints(band.points, band.capacity),
+		read,
+		// The readings as read, which the web's spark scales to the capacity itself.
+		series: band.points,
+		// What VoiceOver and a hover read for the track: its peak and what it is of, or that it is idle or unread.
+		summary: Option.match(figure, {
+			onNone: () => `${LABEL[band.metric]} ${read ? 'idle' : 'not read'}`,
+			onSome: value => `${LABEL[band.metric]} peak ${value}`
+		}),
+		tone: Option.getOrUndefined(tone)
+	}
+}
+export type Track = ReturnType<typeof trackOf>
+
+// A moment on the board's slots: slot `i` is drawn at `i`, so a moment within it lands where its reading does.
+export function slotPosition(board: Board, time: DateTime.Utc) {
+	return DateTime.toEpochMillis(time) / board.slot - board.first - 0.5
+}
+
+// A service's restarts over the hour Deploy reads them for, as moments on the board's slots, each under the spike it caused. Its hairline runs only over that hour, which a longer range shows at its right end; a lone restart, such as an update, takes no ink.
+export function restartTrack(
+	board: Board,
+	restarts: {readonly at: readonly DateTime.Utc[]; readonly pending: boolean}
+) {
+	const hour = rangeLabel('1h')
+	const counted = Array.isReadonlyArrayEmpty(restarts.at)
+		? {note: `None in ${hour}`, summary: 'Restarts, none in the last hour'}
+		: {
+				note: `${countFormat.format(restarts.at.length)} in ${hour}`,
+				summary: `Restarts, ${countOf(restarts.at.length, 'restart', 'restarts')} in the last hour`
+			}
+	// The span's right edge is now, which may fall inside its newest slot; a restart before the span's left edge is counted but not drawn.
+	const to = Number.clamp(slotPosition(board, board.time), {maximum: SLOTS - 0.5, minimum: -0.5})
+	return {
+		at: pipe(
+			restarts.at,
+			Array.map(at => slotPosition(board, at)),
+			Array.filter(at => at >= -0.5),
+			Array.map(at => Number.min(at, to))
+		),
+		from: Number.clamp(slotPosition(board, DateTime.subtractDuration(board.time, Duration.hours(1))), {
+			maximum: to,
+			minimum: -0.5
+		}),
+		label: 'Restarts',
+		note: restarts.pending ? READING : counted.note,
+		summary: restarts.pending ? `Restarts, ${READING}` : counted.summary,
+		to,
+		tone: restarts.at.length > 1 ? ('error' as const) : undefined
+	}
 }
 
 // What process rows are titled where no axis names their span: they keep the last hour whatever the range.
@@ -561,9 +639,6 @@ export function lookRank(app: {readonly restarts: number; readonly status: {read
 	return 2
 }
 
-// A service holding a tenth of the machine's CPU, more than one core of ten, is spiking: it ranks under trouble and its figure takes the warning ink.
-export const SPIKE = 10
-
 // How hot a row runs, which the home ranks by: trouble first, as a failed or restarting service, then a spike, then the rest by load.
 export type Heat = typeof Heat.Type
 export const Heat = Schema.Literals(['error', 'warning', 'calm'])
@@ -628,59 +703,19 @@ export function alarmOf(state: State) {
 	return Option.liftPredicate(state, Schema.is(Alarm))
 }
 
-// The machine's live strip, CPU · RAM · Disk side by side: each one's newest figure in its state's ink, what it is of, and its span as a spark on the machine's real capacity.
-export function hostBands(
-	board: Board,
-	machine: {
-		readonly diskTotal: number
-		readonly diskUsed: Option.Option<number>
-		readonly latestCpu: Option.Option<number>
-		readonly memoryTotal: number
-	}
-) {
+// The machine's strip, CPU · RAM · Disk side by side: each over the span on the machine's real capacity, headed by its peak as a share of it.
+export function hostBands(board: Board, machine: {readonly diskTotal: number; readonly memoryTotal: number}) {
 	const totals = timeline(board, Option.none())
 	return Array.map(
 		[
-			{capacity: 100, latest: machine.latestCpu, metric: 'cpu', points: totals.cpu},
-			{capacity: machine.memoryTotal, latest: Option.none<number>(), metric: 'memory', points: totals.memory},
+			{capacity: 100, metric: 'cpu', points: totals.cpu},
+			{capacity: machine.memoryTotal, metric: 'memory', points: totals.memory},
 			{
 				capacity: machine.diskTotal,
-				latest: machine.diskUsed,
 				metric: 'storage',
 				points: Array.map(board.moments, moment => Option.flatMap(moment, Struct.get('storage')))
 			}
 		] as const,
-		band => {
-			// The figure as last measured where the machine reads it apart from the slots, which a long span averages; else the newest slot.
-			const newest = Option.orElse(band.latest, () => latestOf(band.points))
-			// CPU says its peak over the span; RAM and disk what they are of.
-			const peakNote = pipe(
-				peak(band.points),
-				Number.max(Option.getOrElse(band.latest, Function.constant(0))),
-				Option.liftPredicate(Number.isGreaterThan(0)),
-				Option.map(top => `peak ${percentOf(top)}`)
-			)
-			const ofNote = pipe(
-				band.capacity,
-				Option.liftPredicate(Number.isGreaterThan(0)),
-				Option.map(whole => `of ${bytesLabel(whole)}`)
-			)
-			return {
-				...band,
-				// The figure whole, as a screen reader and the iPhone say it, and its number and unit apart, as the web's strip sets them.
-				figure: Option.map(newest, value => (band.metric === 'cpu' ? percentFigure(value) : memoryFigure(value / 1e6))),
-				label: LABEL[band.metric],
-				note: Option.getOrUndefined(band.metric === 'cpu' ? peakNote : ofNote),
-				tone: Option.getOrUndefined(
-					Option.flatMap(newest, value =>
-						Option.fromUndefinedOr(band.capacity > 0 ? peakTone(value / band.capacity) : undefined)
-					)
-				),
-				value: Option.match(newest, {
-					onNone: Function.constant('—'),
-					onSome: value => (band.metric === 'cpu' ? percentOf(value) : bytesLabel(value))
-				})
-			}
-		}
+		band => trackOf(band, {note: 'share', service: false})
 	)
 }
