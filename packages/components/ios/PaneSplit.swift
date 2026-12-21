@@ -528,7 +528,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
             .navigationSplitViewColumnWidth(listWidth(in: bounds.size))
             // Open landscape, the list keeps its column: no toggle hides it beside the detail. Open portrait, the toggle opens it as a drawer.
             .toolbar(removing: portrait ? nil : ToolbarDefaultItemKind.sidebarToggle)
-            .background(SplitTiles(drawer: portrait ? listWidth(in: bounds.size) : nil))
+            .background(SplitTiles(overlay: portrait))
         } detail: {
           detail
         }
@@ -554,11 +554,9 @@ struct PaneSplitView: ExpoSwiftUI.View {
     width == .regular && !bent && size.height > size.width
   }
 
-  // Beside the detail, the list keeps the width the app asks for. As the portrait drawer it is wider, so its rows read whole over the detail, and leaves a strip of the detail to tap it closed.
+  // Beside the detail, the list keeps the width the app asks for, half the window while the hinge bends. As the portrait drawer it takes UIKit's own overlay width.
   private func listWidth(in size: CGSize) -> CGFloat {
-    if bent { return size.width / 2 }
-    if portrait { return max(props.listWidth, min(420, size.width - 88)) }
-    return props.listWidth
+    bent ? size.width / 2 : props.listWidth
   }
 
   // The section shown: the reader's choice until the screen's own catches up.
@@ -741,14 +739,11 @@ private struct AccountBadge: View {
 
 // How the split stands its list: open landscape beside the detail, open portrait over it. UIKit settles a split launched straight into the open portrait window as an overlay though the balanced style asks for tiles, and the same window tiles after any fold or turn; the probe asks UIKit for the pose's own behaviour each time the split lays out at a new width or the pose changes.
 private struct SplitTiles: UIViewRepresentable {
-  // The portrait drawer's width; none stands the list beside the detail.
-  let drawer: CGFloat?
+  let overlay: Bool
 
   final class Probe: UIView {
-    var drawer: CGFloat?
-    private var asked: (width: CGFloat, drawer: CGFloat?)?
-    // The column widths the split had before it opened as a drawer, which it takes back beside the detail.
-    private var beside: (preferred: CGFloat, maximum: CGFloat)?
+    var overlay = false
+    private var asked: (width: CGFloat, overlay: Bool)?
 
     override func layoutSubviews() {
       super.layoutSubviews()
@@ -760,19 +755,9 @@ private struct SplitTiles: UIViewRepresentable {
       while let current = responder, !(current is UIViewController) { responder = current.next }
       guard let split = (responder as? UIViewController)?.splitViewController, !split.isCollapsed else { return }
       let width = split.view.bounds.width
-      guard asked?.width != width || asked?.drawer != drawer else { return }
-      asked = (width, drawer)
-      // UIKit draws an overlay at its own 320 pt whatever the column asks for: the drawer sets its width itself, and gives the split's own back when it stands beside the detail again.
-      if let drawer {
-        if beside == nil { beside = (split.preferredPrimaryColumnWidth, split.maximumPrimaryColumnWidth) }
-        split.maximumPrimaryColumnWidth = drawer
-        split.preferredPrimaryColumnWidth = drawer
-      } else if let beside {
-        split.maximumPrimaryColumnWidth = beside.maximum
-        split.preferredPrimaryColumnWidth = beside.preferred
-        self.beside = nil
-      }
-      let wanted: UISplitViewController.SplitBehavior = drawer == nil ? .tile : .overlay
+      guard asked?.width != width || asked?.overlay != overlay else { return }
+      asked = (width, overlay)
+      let wanted: UISplitViewController.SplitBehavior = overlay ? .overlay : .tile
       guard split.splitBehavior != wanted || split.preferredSplitBehavior != wanted else { return }
       split.preferredSplitBehavior = .displace
       split.preferredSplitBehavior = wanted
@@ -782,13 +767,13 @@ private struct SplitTiles: UIViewRepresentable {
   func makeUIView(context: Context) -> Probe {
     let view = Probe()
     view.isUserInteractionEnabled = false
-    view.drawer = drawer
+    view.overlay = overlay
     return view
   }
 
   func updateUIView(_ view: Probe, context: Context) {
-    guard view.drawer != drawer else { return }
-    view.drawer = drawer
+    guard view.overlay != overlay else { return }
+    view.overlay = overlay
     view.setNeedsLayout()
   }
 }
