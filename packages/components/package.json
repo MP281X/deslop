@@ -39,6 +39,7 @@
 		"./web/fonts.css": "./src/web/fonts.css",
 		"./web/fonts/*": "./src/web/fonts/*",
 		"./web/headline": "./src/web/headline.ts",
+		"./web/inline-expand": "./src/web/inline-expand.ts",
 		"./web/icon.css": "./src/web/icon.css",
 		"./web/layout": "./src/web/layout.ts",
 		"./web/menu": "./src/web/menu.ts",

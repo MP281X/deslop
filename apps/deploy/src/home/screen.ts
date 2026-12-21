@@ -25,8 +25,9 @@ import {Control} from '@deslop/components/model'
 import type {State} from '@deslop/components/tokens'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
-import type {AppId, InventoryItem, ProcessLabel, ProcessTrack} from '#inventory/contract.ts'
+import type {ProcessTrack, ProcessLabel, InventoryItem, AppId} from '#inventory/contract.ts'
 import {INSTANCE_TRACK_PREFIX} from '#inventory/contract.ts'
+import {restartWindow} from '#inventory/screen.ts'
 import type {listItem} from '#inventory/screen.ts'
 import {historyApp, itemOwner} from '#inventory/shared.ts'
 import type {Board} from '#machine/screen.ts'
@@ -117,15 +118,6 @@ export function latestOf(series: Series) {
 // A row's newest CPU and memory in words: "CPU 3 % · RAM 96 MB", a dash for a reading it lacks.
 export function figuresOf(cpu: Option.Option<number>, memory: Option.Option<number>) {
 	return `${LABEL.cpu} ${Option.match(cpu, {onNone: Function.constant('—'), onSome: percentOf})} · ${LABEL.memory} ${Option.match(memory, {onNone: Function.constant('—'), onSome: bytesLabel})}`
-}
-
-// A process's newest reading of the metric the home ranks by; disk is its app's alone, so there a process names its CPU and RAM instead.
-export function processFigure(row: {readonly cpu: Series; readonly memory: Series}, metric: TimelineMetric) {
-	if (metric === 'storage') return figuresOf(latestOf(row.cpu), latestOf(row.memory))
-	return Option.match(latestOf(row[metric]), {
-		onNone: Function.constant('—'),
-		onSome: value => (metric === 'cpu' ? percentOf(value) : bytesLabel(value))
-	})
 }
 
 // Each board's series per app, kept while the board is the one drawn, so a redraw that changed no reading hands every row the same series and its spark isn't built again.
@@ -242,36 +234,34 @@ export function restartTrack(
 	board: Board,
 	restarts: {readonly at: readonly DateTime.Utc[]; readonly pending: boolean}
 ) {
-	const hour = '1h'
-	const counted = Array.isReadonlyArrayEmpty(restarts.at)
-		? {note: `None in ${hour}`, summary: 'Restarts, none in the last hour'}
-		: {
-				note: `${countFormat.format(restarts.at.length)} in ${hour}`,
-				summary: `Restarts, ${countOf(restarts.at.length, 'restart', 'restarts')} in the last hour`
-			}
-	// The span's right edge is now, which may fall inside its newest slot; a restart before the span's left edge is counted but not drawn.
+	const span = board.range === '10m' ? '10m' : '1h'
+	const start = DateTime.subtractDuration(board.time, span === '10m' ? Duration.minutes(10) : Duration.hours(1))
+	const visible = Array.filter(restarts.at, at => DateTime.isGreaterThanOrEqualTo(at, start))
+	const coverage = restartWindow(board.range)
+
+	const counted = {
+		note: `${Array.isArrayEmpty(visible) ? 'None' : countFormat.format(visible.length)} in ${coverage}`,
+		summary: `Restarts, ${countOf(visible.length, 'restart', 'restarts')} in ${coverage}`
+	}
 	const to = Number.clamp(slotPosition(board, board.time), {maximum: SLOTS - 0.5, minimum: -0.5})
 	return {
 		at: pipe(
-			restarts.at,
+			visible,
 			Array.map(at => slotPosition(board, at)),
 			Array.filter(at => at >= -0.5),
 			Array.map(at => Number.min(at, to))
 		),
-		from: Number.clamp(slotPosition(board, DateTime.subtractDuration(board.time, Duration.hours(1))), {
-			maximum: to,
-			minimum: -0.5
-		}),
+		from: Number.clamp(slotPosition(board, start), {maximum: to, minimum: -0.5}),
 		label: 'Restarts',
 		note: restarts.pending ? READING : counted.note,
 		summary: restarts.pending ? `Restarts, ${READING}` : counted.summary,
 		to,
-		tone: restarts.at.length > 1 ? ('error' as const) : undefined
+		tone: visible.length > 1 ? ('error' as const) : undefined
 	}
 }
 
 // What process rows are titled where no axis names their span: they keep the last hour whatever the range.
-export const PROCESS_HOUR = 'Processes · last hour'
+export const PROCESS_HOUR = 'Processes · 1h'
 
 // Each range's board with its hour, kept while the board is the one drawn.
 const hours = new WeakMap<Board, Board>()
@@ -580,20 +570,6 @@ export function appLine(app: ReturnType<typeof listItem>, figures: Option.Option
 				: Option.orElse(restarts, () => Option.orElse(reason, () => app.uptime)),
 			figures
 		],
-		Array.getSomes,
-		Array.join(' · '),
-		Option.liftPredicate(String.isNonEmpty)
-	)
-}
-
-// A row's line with what needs a look first: its state word, as `Failed · exit 1`, or its restarts while it runs, as `2 restarts in 1 h · up 46 min`; else how long it has run.
-export function stateLine(app: ReturnType<typeof listItem>) {
-	const lead =
-		app.status.tone === 'healthy'
-			? Option.filter(Option.fromUndefinedOr(restartsLine(app.restarts)), () => app.restarts > 1)
-			: Option.liftPredicate(app.trailing, () => app.trailing !== '—')
-	return pipe(
-		[lead, Option.filter(appLine(app, Option.none()), line => !Option.contains(lead, line))],
 		Array.getSomes,
 		Array.join(' · '),
 		Option.liftPredicate(String.isNonEmpty)

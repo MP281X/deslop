@@ -5,6 +5,7 @@
 @import './controls.css';
 @import './shell.css';
 @import './table.css';
+@import './inline-expand.css';
 @import './detail.css';
 @import './chart.css';
 @import './sankey.css';

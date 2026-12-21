@@ -53,25 +53,12 @@ export const DeployRoute = Route.union({
 	Home: Route.make('/', {
 		search: {
 			app: Schema.OptionFromOptional(ItemId),
-			// The service a job was opened from: Back returns to it.
-			from: Schema.OptionFromOptional(ItemId),
-			// The default page is the machine's, the home the app's mark opens.
-			page: Schema.OptionFromOptional(Page),
-			pane: Schema.OptionFromOptional(Schema.Literals(['apps', 'process'])),
 			// The span every chart and figure reads; none is the last hour.
 			range: Schema.OptionFromOptional(Range)
 		}
 	}),
 	NotFound: Route.make('/*')
 })
-
-export function isDetail(route: DeployRoute) {
-	return (
-		DeployRoute.isAnyOf(['Home'])(route) &&
-		Option.isSome(route.search.app) &&
-		!Option.contains(route.search.pane, 'apps')
-	)
-}
 
 export function appOf(route: DeployRoute) {
 	if (DeployRoute.isAnyOf(['Home'])(route)) return route.search.app
@@ -191,8 +178,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		// The app whose detail the route opens.
 		const items = Record.fromIterableBy(watch.items, Struct.get('id'))
 		const id = pipe(
-			Option.liftPredicate(route, isDetail),
-			Option.flatMap(appOf),
+			appOf(route),
 			Option.flatMap(item => Record.get(items, item)),
 			Option.flatMap(historyApp),
 			Option.getOrUndefined
@@ -217,6 +203,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		app: Atom.family((id: AppId) => saved.read(appAtoms(id), copy => SavedDeploy.appOf(copy, id))),
 		// Ten days only while a detail shows them; nothing keeps a copy.
 		context: historyAtom(TEN_DAYS),
+		failures: Atom.family((range: Range) => liveAtom(shell, Client, 'inventory.failures', range)),
 		inventory: saved.read(inventoryAtom, copy => Option.some(copy.inventory)),
 		// The machine's history over a span, the saved copy's while it is of the same span.
 		metrics: Atom.family((range: Range) =>
@@ -243,7 +230,7 @@ export class DeployReads extends Context.Service<DeployReads, Effect.Success<Ret
 // Deploy's own part of what an app mounts on: its reads.
 export const layerDeploy = DeployReads.layer
 
-export function scopePath(item: InventoryItem) {
+export function scopeApp(item: InventoryItem) {
 	if (item.kind !== 'service' || !Option.contains(item.owned, true) || !Option.contains(item.scope, 'user')) {
 		return Option.none<string>()
 	}
@@ -251,7 +238,6 @@ export function scopePath(item: InventoryItem) {
 		item.name,
 		// Ownership comes from the collector; the unit carries the exact package name without its scope prefix.
 		String.match(/^deslop-(?<source>[a-z0-9-]+)\.service$/u),
-		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['source'])),
-		Option.map(source => `/?source=${source}`)
+		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['source']))
 	)
 }

@@ -7,8 +7,6 @@ import type {Tone} from '@deslop/components/tokens'
 import {Spark, Tracks} from '@deslop/components/web/chart'
 import {Block} from '@deslop/components/web/detail'
 import {Notice} from '@deslop/components/web/feedback'
-import type {RowLink} from '@deslop/components/web/menu'
-import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Chip} from '@deslop/components/web/status'
 import {
@@ -18,7 +16,6 @@ import {
 	RowExternal,
 	RowFold,
 	RowFoldGap,
-	RowTarget,
 	SortButton,
 	Table,
 	TableRow,
@@ -28,18 +25,19 @@ import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {DeployScreen} from '#app'
 
+import type {Track, Series, Metric} from './screen.ts'
 import {
 	LABEL,
 	PREVIEW,
 	PROCESS_HOUR,
 	alarmOf,
 	heatLine,
+	restartMark,
+	lookRank,
 	hourOf,
 	latestOf,
 	peakSlot,
 	peakTone,
-	processFigure,
-	restartMark,
 	restartsLine,
 	spikes,
 	saysState,
@@ -47,13 +45,11 @@ import {
 	subtree,
 	trackAxis
 } from './screen.ts'
-import type {Metric, Series, Track} from './screen.ts'
 
-import type {ItemId} from '#inventory/contract.ts'
 import {rowLabel} from '#inventory/screen.ts'
 import {cover, processCover} from '#inventory/web.ts'
-import {HISTORY_UNAVAILABLE} from '#machine/screen.ts'
 import type {Board} from '#machine/screen.ts'
+import {HISTORY_UNAVAILABLE} from '#machine/screen.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 import {SECTIONS} from '#workspace/screen.ts'
 import type {screenOf} from '#workspace/screen.ts'
@@ -80,31 +76,10 @@ const HEAT_SPIKE = {column: HEAT_COLUMNS.cpu, tone: Option.some<Tone>('warning')
 
 type App = DeployScreen['list'][number]
 
-// The row's address, and whether it is the one the detail shows.
-// What a row opens, from the page's screen model: its link where the page can select it, none in a read-only MCP view.
-export type OpeningOptions = {
-	readonly active: DeployScreen['active']
-	readonly href: DeployScreen['href']
-	readonly selection?: DeployScreen['selection']
-}
-
-export function opening(screen: OpeningOptions, id: ItemId) {
-	const href = screen.href(id)
-	const selection = screen.selection
-	return {
-		active: Option.contains(screen.active, id),
-		id,
-		link:
-			Predicate.isUndefined(href) || Predicate.isUndefined(selection)
-				? undefined
-				: {href, open: (link: ReturnType<typeof RowLink<never>>) => selection.select(link, ROW_OPEN, id)}
-	} as const
-}
-
 // The Apps table's screen model, with the page's handlers where it can be pressed. An MCP view passes the model alone and draws the same rows, read-only.
 export type AppsTableOptions = ReturnType<typeof screenOf> & {
 	readonly order?: DeployScreen['order']
-	readonly selection?: DeployScreen['selection']
+
 	readonly sort: DeployScreen['sort']
 }
 
@@ -215,16 +190,12 @@ function sortHead(h: WebHost, screen: AppsTableOptions, metric: Metric) {
 
 // One app's row: its mark, name and restarts, its state where it needs attention, and its last-hour CPU and RAM. The row opens the app's detail.
 function appRow(h: WebHost, screen: AppsTableOptions, app: App, rowUsage: Option.Option<RowUsage>) {
-	const open = opening(screen, app.id)
 	const plain = Text(h, {ends: true, text: app.title})
-	const internal = Predicate.isUndefined(open.link)
-		? plain
-		: RowTarget(h, open.link, {current: open.active, label: rowLabel(app)}).children(Ends(h, app.title))
 	// A preview opens its site; one without a site opens nothing, as on the iPhone.
 	const preview = Predicate.isUndefined(app.previewUrl)
 		? plain
 		: RowExternal(h, {href: app.previewUrl, label: rowLabel(app)}).children(Ends(h, app.title))
-	const name = app.page === 'previews' ? preview : internal
+	const name = app.page === 'previews' ? preview : plain
 	const restarts = restartsLine(app.restarts)
 	const found = Option.getOrUndefined(rowUsage)
 	const stateTone = app.status.tone === 'healthy' ? undefined : app.status.tone
@@ -367,10 +338,10 @@ export function emptyLine(h: WebHost, screen: AppsTableOptions) {
 }
 
 // A ranked row's figure: its CPU over the span beside its newest reading, in the warning ink while it spikes; an MCP view ranked by RAM or disk says that reading.
-function heatFigure(
+export function heatFigure(
 	h: WebHost,
-	screen: HeatOptions,
-	entry: HeatOptions['usage'][number],
+	screen: AppsTableOptions,
+	entry: AppsTableOptions['usage'][number],
 	options: {readonly charted: boolean}
 ) {
 	if (screen.usageMetric !== 'cpu') {
@@ -390,72 +361,40 @@ function heatFigure(
 }
 
 // The ranked services as the home draws them or an MCP view reads them: without `expandApp` the rows only read.
-export type HeatOptions = AppsTableOptions & {
-	readonly expandApp?: DeployScreen['expandApp']
-	readonly expanded?: readonly string[]
-	readonly track?: DeployScreen['track']
-}
 
-// The home's services ranked by heat, one line each: a failed or restarting one first in the error ink with its restarts, `↻5`, then a spike with its CPU in the warning ink, then the rest by load. Each opens its detail beside the list, and its processes in place under it.
-export function heatTable(h: WebHost, screen: HeatOptions) {
-	const axis = trackAxis(screen.processBoard, screen)
+export function heatTable(h: WebHost, screen: AppsTableOptions) {
 	return Table(h, {
 		columns: [HEAT_COLUMNS.name, HEAT_COLUMNS[screen.usageMetric]],
-		head: [nameHead(h, axis), LABEL[screen.usageMetric]],
+		head: [nameHead(h, trackAxis(screen.processBoard, screen)), LABEL[screen.usageMetric]],
 		key: 'heat',
 		label: 'Services by heat',
-		rows: Array.flatMap(screen.usage, entry => {
-			const open = opening(screen, entry.app.id)
-			const proc = subtree(screen.processBoard, entry.app.item, {
-				expanded: screen.expanded ?? [],
-				sort: Option.none(),
-				track: screen.track ?? (() => Option.none())
-			})
-			const expand = screen.expandApp
-			// The line takes the ink of the row's state, never of a spike, which its figure carries.
-			const tone = Option.getOrUndefined(alarmOf(entry.app.status.tone))
-			const charted = entry.app.page === 'apps' && entry.app.item.kind !== 'port'
-			const line = heatLine(entry.app)
-			return [
+		rows: pipe(
+			screen.usage,
+			Array.filter(
+				entry =>
+					(entry.app.page === 'apps' && entry.app.item.kind !== 'port' && entry.app.item.kind !== 'exposure') ||
+					lookRank(entry.app) < 2
+			),
+			Array.map(entry =>
 				TableRow(h, {key: entry.app.id}).children(
 					Cell(h, HEAT_COLUMNS.name, {name: true}).children(
-						proc.hasChildren && Predicate.isNotUndefined(expand)
-							? expand(
-									RowFold(h, {expanded: proc.expanded, label: `${proc.action} the processes of ${entry.app.title}`}),
-									'click',
-									proc.id
-								)
-							: RowFoldGap(h),
 						cover(h, entry.app.item),
-						Predicate.isUndefined(open.link)
-							? Text(h, {ends: true, text: entry.app.title})
-							: RowTarget(h, open.link, {current: open.active, label: rowLabel(entry.app)}).children(
-									Ends(h, entry.app.title)
-								),
+						Text(h, {text: entry.app.title}),
 						...Option.toArray(
 							Option.map(Option.fromUndefinedOr(restartMark(entry.restarts)), mark =>
 								Text(h, {text: mark, tone: entry.heat === 'error' ? 'error' : 'warning'})
 							)
 						),
-						...Option.toArray(Option.map(line, text => Meta(h, text, Option.none(), {tone})))
-					),
-					heatFigure(h, screen, entry, {charted})
-				),
-				...Array.map(proc.rows, process =>
-					TableRow(h, {key: `${entry.app.id}:${process.row.key}`}).children(
-						Cell(h, HEAT_COLUMNS.name, {depth: process.depth, name: true}).children(
-							RowFoldGap(h),
-							processCover(h, process.row.label.name, process.title),
-							Text(h, {ends: true, text: process.title}),
-							process.row.stopped && Meta(h, STATUS.stopped)
-						),
-						Cell(h, HEAT_COLUMNS[screen.usageMetric]).children(
-							Text(h, {text: processFigure(process.row, screen.usageMetric)})
+						Option.getOrUndefined(
+							Option.map(heatLine(entry.app), line =>
+								Meta(h, line, Option.none(), {tone: Option.getOrUndefined(alarmOf(entry.app.status.tone))})
+							)
 						)
-					)
+					),
+					heatFigure(h, screen, entry, {charted: entry.app.item.kind !== 'port'})
 				)
-			]
-		})
+			)
+		)
 	})
 }
 

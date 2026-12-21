@@ -1,4 +1,4 @@
-import {Layer} from 'effect'
+import {Function, Layer} from 'effect'
 
 import {Router} from 'effect/ui'
 
@@ -6,7 +6,7 @@ import {registerPhone} from '@deslop/components/native/app'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {DeployApp} from '#app'
-import {DeployRoute, isDetail, layerDeploy} from '#reads'
+import {DeployRoute, layerDeploy} from '#reads'
 
 import {Workspace} from '#workspace/iphone.ts'
 
@@ -18,7 +18,7 @@ registerPhone(
 			app,
 			Layer.provideMerge(
 				layerDeploy,
-				layerIPhoneShell({name: 'deploy', notifications: true, replace: isDetail, route: DeployRoute})
+				layerIPhoneShell({name: 'deploy', notifications: true, replace: Function.constFalse, route: DeployRoute})
 			)
 		)
 )

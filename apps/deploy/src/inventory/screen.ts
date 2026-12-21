@@ -20,15 +20,17 @@ import {APP_TITLES} from '@deslop/components/apps'
 import {STATUS, ageOf, countOf, inZone, windowOf} from '@deslop/components/format'
 import {appMarks, brandMarks, executableMark} from '@deslop/components/marks'
 import type {State} from '@deslop/components/tokens'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployReadFailure} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
-import {InventoryItem, InventoryWatch, ItemId} from './contract.ts'
-import type {ProcessTrack} from './contract.ts'
+import type {ItemId, ProcessTrack} from './contract.ts'
+import {InventoryItem, InventoryWatch} from './contract.ts'
 import {rowOrder, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
+import type {Span} from '#machine/screen.ts'
 import {processSymbol} from '#processes/shared.ts'
 
 const ROW_SOURCES: Readonly<Record<string, string>> = {
@@ -47,7 +49,7 @@ export const InventoryRead = AsyncResult.Schema({error: DeployReadFailure, succe
 // This part of the screen's model and the messages that fill it.
 export const inventoryFields = {inventory: InventoryRead}
 
-export const inventoryMessages = {Inventory: {result: InventoryRead}, Select: {id: ItemId}}
+export const inventoryMessages = {Inventory: {result: InventoryRead}}
 
 export function host(url: string) {
 	return pipe(url, String.replace(/^https?:\/\//u, ''), String.split('/'))[0]
@@ -114,6 +116,9 @@ export function problemOf(item: InventoryItem, now: DateTime.Utc) {
 
 export const JOB_SYMBOL = 'clock' as const
 
+export function restartWindow(range: Span) {
+	return range === '10m' || range === '1h' ? range : 'latest 1h only'
+}
 export function restartsCount(restarts: readonly DateTime.Utc[], now: DateTime.Utc) {
 	return Array.countBy(restarts, at => Duration.toHours(DateTime.distance(at, now)) <= 1)
 }
@@ -126,7 +131,12 @@ export class Badge extends Schema.Class<Badge, {readonly brand: unique symbol}>(
 }) {}
 
 // The hour's recorded starts come first, then why the row needs a look. The list reads them together and the detail reads the selected app.
-export function badgeOf(item: InventoryItem, now: DateTime.Utc, restarts: readonly DateTime.Utc[]) {
+export function badgeOf(
+	item: InventoryItem,
+	now: DateTime.Utc,
+	restarts: readonly DateTime.Utc[],
+	range: TimeFrame = '1h'
+) {
 	const reason = item.health === 'quiet' ? undefined : reasonOf(item)
 	const recent = Array.filter(restarts, at => Duration.toHours(DateTime.distance(at, now)) <= 1)
 	const last = Option.getOrUndefined(Array.last(recent))
@@ -136,7 +146,7 @@ export function badgeOf(item: InventoryItem, now: DateTime.Utc, restarts: readon
 			Badge.make({
 				label: Array.join(
 					[
-						`${countOf(recent.length, 'restart', 'restarts')} in 1h, last ${time}`,
+						`${countOf(recent.length, 'restart', 'restarts')} in ${restartWindow(range)}, last ${time}`,
 						...(Predicate.isUndefined(reason) ? [] : [reason])
 					],
 					' · '
@@ -185,13 +195,24 @@ export function uptimeOf(item: InventoryItem, now: DateTime.Utc) {
 	)
 }
 
-export function listItem(row: Omit<Row, 'listeners'>, now: DateTime.Utc, restarts: readonly DateTime.Utc[]) {
+export function listItem(
+	row: Omit<Row, 'listeners'>,
+	now: DateTime.Utc,
+	starts: readonly DateTime.Utc[],
+	range: TimeFrame = '1h'
+) {
+	const restarts =
+		range === '10m'
+			? Array.filter(starts, at =>
+					DateTime.isGreaterThanOrEqualTo(at, DateTime.subtractDuration(now, Duration.minutes(10)))
+				)
+			: starts
 	const page = workloadPage(row.item)
 	const job = page === 'jobs'
 	const status = itemStatus(row.item)
 	const next = schedule(row.item.next)
 	return {
-		badge: badgeOf(row.item, now, restarts),
+		badge: badgeOf(row.item, now, restarts, range),
 		id: row.item.id,
 		item: row.item,
 		job,
@@ -209,6 +230,11 @@ export function listItem(row: Omit<Row, 'listeners'>, now: DateTime.Utc, restart
 				: undefined,
 		reason: problemOf(row.item, now),
 		restarts: restartsCount(restarts, now),
+		sites: Array.getSomes(
+			Array.map(row.exposures, site =>
+				Option.map(site.url, url => ({access: accessLabel(site), id: site.id, label: host(url), url}))
+			)
+		),
 		status,
 		title: workloadTitle(row.item),
 		trailing: job && !row.item.running && Option.isSome(row.item.next) ? next.text : status.text,
