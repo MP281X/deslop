@@ -156,52 +156,65 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			)
 		)
 		// A save that keeps failing holds no bucket its range has already dropped, so the backlog stays bounded.
-		const flush = pipe(
-			detached(
-				'Metrics.flush',
-				withOutcome(
-					Effect.gen(function* () {
-						const rows = yield* Ref.get(pending)
-						const processes = yield* Ref.get(processMinutes)
-						const saved = yield* Effect.exit(
-							Effect.gen(function* () {
-								if (Array.isReadonlyArrayNonEmpty(rows)) yield* store.saveSamples(rows)
-								const minutes = Array.fromIterable(HashMap.values(processes))
-								if (Array.isArrayNonEmpty(minutes)) yield* store.saveProcessMinutes(minutes)
-							}).pipe(
-								sql.withTransaction,
-								asHistoryError,
-								Effect.withSpan('Metrics.save', {
-									attributes: {buckets: rows.length, processes: HashMap.size(processes)}
-								})
+		// A running bucket of a quarter-hour or longer hardly moves in ten seconds, so it is saved with `everything`, once a minute and at the end.
+		function flush(options: {readonly everything: boolean}) {
+			return pipe(
+				detached(
+					'Metrics.flush',
+					withOutcome(
+						Effect.gen(function* () {
+							const started = yield* DateTime.now
+							const [rows, held] = Array.partition(
+								yield* Ref.get(pending),
+								Filter.fromPredicate(
+									(row: Sample) =>
+										options.everything || Duration.isLessThan(row.step, SERIES[1440]) || !sameBucket(row, started)
+								)
 							)
-						)
-						const time = yield* DateTime.now
-						const minute = minuteOf(time)
-						// A row a reading joined while it was being saved stays for the next save.
-						yield* Ref.update(
-							processMinutes,
-							HashMap.filter((row, key) =>
-								Exit.isSuccess(saved)
-									? row.minute >= minute || !pipe(processes, HashMap.get(key), Option.contains(row))
-									: row.minute >= minute - 59
+							const processes = yield* Ref.get(processMinutes)
+							const saved = yield* Effect.exit(
+								Effect.gen(function* () {
+									if (Array.isReadonlyArrayNonEmpty(rows)) yield* store.saveSamples(rows)
+									const minutes = Array.fromIterable(HashMap.values(processes))
+									if (Array.isArrayNonEmpty(minutes)) yield* store.saveProcessMinutes(minutes)
+								}).pipe(
+									sql.withTransaction,
+									asHistoryError,
+									Effect.withSpan('Metrics.save', {
+										attributes: {buckets: rows.length, processes: HashMap.size(processes)}
+									})
+								)
 							)
-						)
-						yield* Ref.set(
-							pending,
-							Array.filter(rows, row => (Exit.isSuccess(saved) ? sameBucket(row, time) : !expired(row, time)))
-						)
-						yield* Metric.update(Metric.withAttributes(flushes, {outcome: Exit.isSuccess(saved) ? 'ok' : 'failed'}), 1)
-						return yield* saved
-					})
+							const time = yield* DateTime.now
+							const minute = minuteOf(time)
+							// A row a reading joined while it was being saved stays for the next save.
+							yield* Ref.update(
+								processMinutes,
+								HashMap.filter((row, key) =>
+									Exit.isSuccess(saved)
+										? row.minute >= minute || !pipe(processes, HashMap.get(key), Option.contains(row))
+										: row.minute >= minute - 59
+								)
+							)
+							yield* Ref.set(pending, [
+								...held,
+								...Array.filter(rows, row => (Exit.isSuccess(saved) ? sameBucket(row, time) : !expired(row, time)))
+							])
+							yield* Metric.update(
+								Metric.withAttributes(flushes, {outcome: Exit.isSuccess(saved) ? 'ok' : 'failed'}),
+								1
+							)
+							return yield* saved
+						})
+					),
+					{sampled: false}
 				),
-				{sampled: false}
-			),
-			writes.withPermits(1),
-			Effect.andThen(report('save', Option.none())),
-			Effect.tapError(cause => report('save', Option.some(cause.message))),
-			Effect.ignore({log: 'Error', message: 'Resource history could not be saved'})
-		)
+				writes.withPermits(1),
+				Effect.andThen(report('save', Option.none())),
+				Effect.tapError(cause => report('save', Option.some(cause.message))),
+				Effect.ignore({log: 'Error', message: 'Resource history could not be saved'})
+			)
+		}
 		// The wall clock read beside the monotonic one, and since when the two have kept pace: history is pruned only by a wall clock that has kept time for ten minutes, so a clock stepped ahead and then corrected deletes nothing.
 		const reading = Effect.gen(function* () {
 			const monotonic = Duration.nanos(yield* Clock.monotonicTimeNanos)
@@ -235,14 +248,18 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		// The first sample doesn't wait for df: its disks arrive with the first answer.
 		yield* collect
 		// Registered before the collectors: their scoped fibers stop before the final commit.
-		yield* Effect.addFinalizer(() => flush)
+		yield* Effect.addFinalizer(() => flush({everything: true}))
 		// The samplers run every few seconds for the life of the app: a trace each was nine in ten of every app's traces, so their traces stay unsampled; their SQL still counts in the metrics, and failures still log.
 		yield* collect.pipe(
 			Effect.withSpan('Metrics.collect', {root: true, sampled: false}),
 			Effect.schedule(Schedule.fixed(Duration.seconds(1))),
 			Effect.forkScoped
 		)
-		yield* flush.pipe(Effect.schedule(Schedule.fixed(Duration.seconds(10))), Effect.forkScoped)
+		yield* Effect.forEach(
+			Array.range(1, 6),
+			turn => Effect.andThen(Effect.sleep(Duration.seconds(10)), flush({everything: turn === 6})),
+			{concurrency: 1, discard: true}
+		).pipe(Effect.forever, Effect.forkScoped)
 		yield* sampleProcesses.pipe(Effect.repeat(Schedule.spaced(Duration.seconds(5))), Effect.forkScoped)
 		yield* sampler.refreshStorage.pipe(Effect.repeat(Schedule.spaced(Duration.seconds(30))), Effect.forkScoped)
 		// Each workload's disk space is walked at most every ten minutes, and a costly walk less often still.
