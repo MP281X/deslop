@@ -45,6 +45,7 @@ export const notesHandlers = NotesRpcs.toLayer(
 				Effect.flatMap(CurrentUser, user => Effect.map(notes.capture(user.id, input), Struct.get('id'))),
 			'notes.events': input => listing.events(input.version),
 			'notes.remove': input => notes.remove(input.id),
+			'notes.restore': input => notes.restore(input.id),
 			'notes.retry': input => Effect.flatMap(CurrentUser, user => notes.retry(user.id, input.id)),
 			'notes.search': input => listing.search(input.query)
 		})

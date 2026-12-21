@@ -106,7 +106,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 
 	const notes = yield* SqlModel.makeRepository(Note, {idColumn: 'id', spanPrefix: 'Notes', tableName: Note.table})
 
-	// The note a capture resends or repeats: one post, link, text or photo is one note, whichever id brought it.
+	// The note a capture resends or repeats: one post, link, text or photo is one note, whichever id brought it, even one deleted that Undo can still bring back.
 	const findSaved = SqlSchema.findOneOption({
 		Request: Schema.Struct({id: NoteId, identity: Schema.String}),
 		Result: Note,
@@ -121,7 +121,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		Request: Schema.Struct({source: Schema.Option(Source), tag: Schema.Option(Schema.String)}),
 		Result: Note,
 		execute: request => sql`
-				SELECT * FROM notes
+				SELECT * FROM saved_notes AS notes
 				WHERE ${sql.and([
 					sql`1`,
 					...Array.map(Option.toArray(request.source), source => sql`source = ${source}`),
@@ -145,7 +145,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		Result: TagEntry,
 		execute: () => sql`
 				SELECT tags.name, tags.definition, tags.symbol, count(*) AS count
-				FROM note_tags JOIN tags ON tags.name = note_tags.tag
+				FROM note_tags JOIN tags ON tags.name = note_tags.tag JOIN saved_notes ON saved_notes.id = note_tags.noteId
 				GROUP BY tags.name
 				ORDER BY count DESC, tags.name
 			`
@@ -184,9 +184,25 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		execute: id => sql`DELETE FROM ${sql(NoteTag.table)} WHERE noteId = ${id}`
 	})
 
+	// A deleted note that Undo can still bring back is not a saved one, so no reader, run or change finds it.
+	const savedNote = SqlSchema.findOneOption({
+		Request: NoteId,
+		Result: Note,
+		execute: id => sql`SELECT * FROM saved_notes WHERE id = ${id}`
+	})
 	function findNote(id: NoteId) {
-		return notes.findById(id).pipe(Effect.catchNoSuchElement, asNotesError)
+		return asNotesError(savedNote(id))
 	}
+	const setDeleteAt = SqlSchema.void({
+		Request: Schema.Struct({deleteAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis), id: NoteId}),
+		execute: row => sql`UPDATE notes SET deleteAt = ${row.deleteAt} WHERE id = ${row.id}`
+	})
+	// Hides a note or shows it again, on every open list; the posts that share its first slide change picture with it.
+	const changeDeletion = Effect.fnUntraced(function* (note: Note, deleteAt: Option.Option<DateTime.Utc>) {
+		const first = yield* pictures.picture({noteId: note.id, position: 0})
+		yield* pictures.refreshPeers(note.id, Option.flatMap(first, Struct.get('fingerprint')))
+		yield* Reactivity.mutation(setDeleteAt({deleteAt, id: note.id}), detailKeys(note.id))
+	})
 
 	// Only text and tag writes touch the full-text index. The retry clock belongs to this note and survives restarts.
 	const updateNote = Effect.fnUntraced(function* (before: Note, note: typeof Note.update.Type, update: NoteChange) {
@@ -266,6 +282,21 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		)
 	}
 
+	// Brings back a note waiting to be deleted: its tags may have moved meanwhile, and a read its deletion stopped starts again.
+	const restore = Effect.fnUntraced(function* (note: Note) {
+		yield* changeDeletion(note, Option.none())
+		yield* reindex(note.id)
+		if (note.status === 'organizing') yield* organizeLater(note.id)
+	})
+
+	// Saved again, a deleted note is back in the same write, and one whose read failed is read again as a new save would be.
+	const saveAgain = Effect.fnUntraced(function* (note: Note, requester: UserId) {
+		yield* restore(note)
+		if (note.status !== 'failed') return
+		yield* changeIn(note.id, NoteChange.cases.retry.make({requester}))
+		yield* organizeLater(note.id)
+	})
+
 	// An unchanged share must never restart work. Explicit Retry can still reopen a failed read.
 	const share = Effect.fnUntraced(function* (
 		saved: Note,
@@ -274,6 +305,11 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		location: Option.Option<CaptureLocation>
 	) {
 		if (saved.id === capture.id) return false
+		if (Option.isSome(saved.deleteAt)) {
+			yield* saveAgain(saved, requester)
+			yield* storeChange(saved, NoteChange.cases.share.make({capture, location}))
+			return true
+		}
 		const changed = yield* storeChange(saved, NoteChange.cases.share.make({capture, location}))
 		if (changed && (saved.status === 'failed' || runs.isUnrecorded(saved.id) || saved.status === 'organizing')) {
 			yield* changeIn(saved.id, NoteChange.cases.retry.make({requester}))
@@ -344,6 +380,9 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		findLatest,
 		findNote,
 		findSaved,
+		// The note even while it waits to be deleted.
+		findStored: (id: NoteId) => notes.findById(id).pipe(Effect.catchNoSuchElement, asNotesError),
+		hide: (note: Note, deleteAt: DateTime.Utc) => changeDeletion(note, Option.some(deleteAt)),
 		// A new note is searchable and waits for a claim from the transaction that saves it.
 		insertNote: Effect.fnUntraced(function* (note: ReturnType<typeof newNote>) {
 			return yield* Note.insert.makeEffect(note).pipe(
@@ -374,6 +413,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		// The note read whole lands together or not at all, and watchers hear of it once it commits; a note removed meanwhile stays removed.
 		read: (id: NoteId, input: Parameters<typeof writeRead>[1]) =>
 			pipe(writeRead(id, input), sql.withTransaction, runs.exclusive, untilStored, asNotesError),
+		restore,
 		retire,
 		retired,
 		retry: Effect.fnUntraced(function* (id: NoteId, requester: UserId, version: Option.Option<number>) {
@@ -413,6 +453,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 				asNotesError
 			)
 		}),
+		saveAgain,
 		share,
 		storeChange
 	}

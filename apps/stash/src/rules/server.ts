@@ -56,7 +56,9 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			Result: Schema.Struct({definition: NamedTag.fields.definition}),
 			execute: tag => sql`
 				SELECT definition FROM tags
-				WHERE name = ${tag} AND EXISTS (SELECT 1 FROM note_tags WHERE note_tags.tag = tags.name)
+				WHERE name = ${tag} AND EXISTS (
+					SELECT 1 FROM note_tags JOIN saved_notes ON saved_notes.id = note_tags.noteId WHERE note_tags.tag = tags.name
+				)
 			`
 		})
 		const latest = SqlSchema.findOneOption({
@@ -74,7 +76,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				title: Schema.String
 			}),
 			execute: request => sql`
-				SELECT notes.id, notes.lessons, notes.readAt, notes.title FROM notes JOIN note_tags ON note_tags.noteId = notes.id
+				SELECT notes.id, notes.lessons, notes.readAt, notes.title FROM saved_notes AS notes JOIN note_tags ON note_tags.noteId = notes.id
 				WHERE note_tags.tag = ${request.tag} AND (${request.since} IS NULL OR notes.readAt > ${request.since}) AND notes.lessons IS NOT NULL
 				ORDER BY notes.readAt
 			`
@@ -82,7 +84,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		const payer = SqlSchema.findOneOption({
 			Request: Schema.Void,
 			Result: Schema.Struct({requester: UserId}),
-			execute: () => sql`SELECT requester FROM notes ORDER BY createdAt DESC LIMIT 1`
+			execute: () => sql`SELECT requester FROM saved_notes ORDER BY createdAt DESC LIMIT 1`
 		})
 		const markWritten = SqlSchema.void({
 			Request: Schema.Struct({name: TagName, writtenAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
@@ -91,7 +93,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		const titlesOf = SqlSchema.findAll({
 			Request: Schema.Array(NoteId),
 			Result: Schema.Struct({id: NoteId, title: Schema.String}),
-			execute: ids => sql`SELECT id, title FROM notes WHERE id IN ${sql.in(ids)}`
+			execute: ids => sql`SELECT id, title FROM saved_notes WHERE id IN ${sql.in(ids)}`
 		})
 		// The rules as they stand now: a deleted note is no longer cited, and a rule it alone supported is gone.
 		const live = Effect.fnUntraced(function* (rules: readonly Rule[]) {
@@ -144,8 +146,16 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			)
 		}, Effect.withSpan('Pages.write'))
 
-		// The tags in balance, then every page with lessons it has not taken; the AI failing leaves them for the next pass.
+		const undoable = SqlSchema.findOne({
+			Request: Schema.Void,
+			Result: Schema.Struct({count: Schema.Int}),
+			execute: () => sql`SELECT count(*) AS count FROM notes WHERE deleteAt IS NOT NULL`
+		})
+		const touched = Effect.asVoid(Queue.offer(signals, undefined))
+
+		// The tags in balance, then every page with lessons it has not taken; the AI failing leaves them for the next pass. A page written while Undo can still bring a note back would drop what that note taught, so the pass waits for the deletion to settle.
 		const pass = Effect.gen(function* () {
+			if ((yield* asNotesError(undoable())).count > 0) return yield* touched
 			const userId = Option.getOrUndefined(yield* asNotesError(payer()))?.requester
 			if (Predicate.isUndefined(userId)) return
 			for (const tag of yield* balanceTags(userId)) {
@@ -154,6 +164,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 						Option.match(tag.writtenAt, {onNone: Function.constTrue, onSome: DateTime.isLessThan(newest)})
 					)
 				) {
+					if ((yield* asNotesError(undoable())).count > 0) return yield* touched
 					yield* write(userId, tag)
 				}
 			}
@@ -195,7 +206,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				return pageMarkdown(shown.page, shown.titles)
 			}),
 			// A note was read whole, so its tags' pages have lessons to take.
-			touched: Effect.asVoid(Queue.offer(signals, undefined))
+			touched
 		}
 	})
 }) {

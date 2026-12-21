@@ -134,6 +134,8 @@ export class Note extends Model.Class<Note>('Note')({
 	content: Schema.String,
 	coverRevision: Model.FieldOption(CoverRevision),
 	createdAt: Model.DateTimeInsertFromNumber,
+	// When a deleted note goes for good; until then Undo, or saving it again, brings it back.
+	deleteAt: Model.Field({select: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
 	// The whole post as Markdown, its pictures inline as `picture:N`, and the pages it led to; absent until read the new way.
 	document: Model.FieldOption(Schema.String),
 	// How a failed read's issue was classified, so retrying never guesses from its words.
@@ -176,6 +178,7 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	...Struct.omit(Model.fields(Note), [
 		'body',
 		'content',
+		'deleteAt',
 		'document',
 		'identity',
 		'image',
@@ -452,5 +455,8 @@ export const NotesRpcs = RpcGroup.make(
 	Rpc.make('notes.search', {error: NotesError, payload: {query: Schema.String}, stream: true, success: MatchesEvent}),
 	Rpc.make('notes.capture', {error: NotesError, payload: Capture, success: NoteId}),
 	Rpc.make('notes.retry', {error: NotesError, payload: {id: NoteId}, success: Schema.Void}),
-	Rpc.make('notes.remove', {error: NotesError, payload: {id: NoteId}, success: Schema.Boolean})
+	// Hides the note at once and deletes it for good once its time to undo is over; false when it was already deleted.
+	Rpc.make('notes.remove', {error: NotesError, payload: {id: NoteId}, success: Schema.Boolean}),
+	// Undoes a removal; false when the note is gone for good.
+	Rpc.make('notes.restore', {error: NotesError, payload: {id: NoteId}, success: Schema.Boolean})
 ).middleware(RpcMember)

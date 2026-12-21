@@ -37,6 +37,13 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 		execute: noteId => sql`SELECT coalesce(folder, noteId) AS folder, fingerprint, type, position FROM note_pictures
 			WHERE noteId = ${noteId}`
 	})
+	// A picture of a note still saved, as a reader asks for it.
+	const shown = SqlSchema.findOneOption({
+		Request: Schema.Struct({noteId: NoteId, position: Schema.Int}),
+		Result: Stored,
+		execute: key => sql`SELECT coalesce(folder, noteId) AS folder, fingerprint, type FROM note_pictures
+			WHERE noteId = ${key.noteId} AND position = ${key.position} AND noteId IN (SELECT id FROM saved_notes)`
+	})
 	const insert = SqlSchema.void({
 		Request: Schema.NonEmptyArray(Schema.Struct({...Stored.fields, noteId: NoteId, position: Schema.Int})),
 		execute: rows => sql`INSERT INTO ${sql(NotePicture.table)} ${sql.insert(rows)}`
@@ -80,7 +87,8 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 				)
 			}
 			return Option.map(previous, Struct.get('folder'))
-		})
+		}),
+		shown
 	}
 }
 
@@ -92,7 +100,7 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 	const path = yield* Path.Path
 	const digest = yield* Digest.Digest
 
-	// One row that cannot be read must not stop the start, but which files are its own is then unknown.
+	// A deleted note keeps its files while Undo can bring it back. One row that cannot be read must not stop the start, but which files are its own is then unknown.
 	const ownerRows = yield* sql`SELECT id, file, coverRevision FROM notes`
 	const Owner = Schema.Struct({
 		coverRevision: Schema.OptionFromNullOr(CoverRevision),
