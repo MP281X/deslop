@@ -26,6 +26,7 @@ import type {MetricRow} from '#metrics/screen.ts'
 import {SEARCH_WORDS} from '#search/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
+import {logSummary} from '#telemetry/shared.ts'
 import {TRACE_WORDS} from '#traces/screen.ts'
 
 // The ink a state word takes: only a state that needs a look has one.
@@ -268,7 +269,7 @@ function logRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 				const line = logRow(theme.scheme, {
 					id: `log:${log.id}`,
 					level: log.level,
-					message: `${filter.prefix(log)}${log.message}`,
+					message: `${filter.prefix(log)}${logSummary(log.message, log.level)}`,
 					time: inZone(log.time, 'second')
 				})
 				return Option.match(log.trace, {

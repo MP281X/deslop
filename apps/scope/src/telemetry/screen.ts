@@ -25,7 +25,7 @@ import {ScopeReadFailure, ScopeReads, readProblem} from '#reads'
 
 import {DiagnosticLog, DiagnosticQuery, DiagnosticRead, LogCursor, SpanLocator, TraceRead} from './contract.ts'
 import type {Attributes, TraceId, TraceSpan} from './contract.ts'
-import {diagnosis, failureMessage, logLevelOf} from './shared.ts'
+import {failureMessage, failureSummary, logLevelOf, logSummary} from './shared.ts'
 
 // The HTTP attributes a failed span's error line already reads, so its details do not repeat them.
 const HTTP_ATTRIBUTES = [
@@ -233,7 +233,7 @@ export function logRows(page: Option.Option<ReturnType<typeof diagnosticOf>>) {
 				failed: log.severity >= 17,
 				id: `${log.id}`,
 				level: logLevelOf(log.severity),
-				text: log.message,
+				text: logSummary(log.message, logLevelOf(log.severity)),
 				time: inZone(log.time, 'second')
 			}))
 		),
@@ -270,7 +270,7 @@ function httpStatus(code: string) {
 
 // Why a span failed, in one line every surface words alike: an HTTP status from the request it names, such as `HTTP 404 from` and `POST api.example.com/mcp`, else its diagnosis in the span it names.
 export function failureOf(span: TraceSpan) {
-	const message = Option.getOrElse(diagnosis(span), Function.constant('Failed without a message'))
+	const message = Option.getOrElse(failureMessage(span), Function.constant('Failed without a message'))
 	return pipe(
 		message,
 		String.match(/^StatusCode error \((?<status>\d{3}) (?<method>\w+) (?<address>https?:\/\/[^\s)]+)\)$/u),
@@ -285,7 +285,7 @@ export function failureOf(span: TraceSpan) {
 				text: `HTTP ${parts.groups?.['status'] ?? ''} from`
 			}))
 		),
-		Option.getOrElse(() => ({code: span.name, text: `${message} in`}))
+		Option.getOrElse(() => ({code: span.name, text: `${failureSummary(message).headline} in`}))
 	)
 }
 
@@ -294,12 +294,12 @@ export function httpStatusLabel(code: string) {
 	return Predicate.isUndefined(reason) ? `HTTP ${code}` : `HTTP ${code} · ${reason}`
 }
 
-// A failure's message as every surface says it: a client's bare status error, such as `StatusCode error (502 Bad Gateway https://…)`, as its HTTP code and reason, anything else as written.
+// Keep the familiar status and reason for an Effect HTTP request.
 export function failureWords(error: string) {
 	return pipe(
 		String.match(error, /^StatusCode error \((?<code>\d{3}) \w+ https?:\/\/[^\s)]+\)$/u),
 		Option.flatMap(found => Option.fromUndefinedOr(found.groups?.['code'])),
-		Option.match({onNone: () => error, onSome: httpStatusLabel})
+		Option.match({onNone: () => failureSummary(error).headline, onSome: httpStatusLabel})
 	)
 }
 
@@ -334,9 +334,9 @@ function httpStatusFromAttributes(attributes: Attributes) {
 export function spanFailureText(
 	span: TraceSpan,
 	attributes: Option.Option<Attributes> = Option.none(),
-	messageOf = failureMessage
+	raw = failureMessage(span)
 ) {
-	const message = Option.filter(messageOf(span), text => text !== span.name)
+	const message = Option.filter(raw, text => text !== span.name)
 	const attrDetail = Option.flatMap(attributes, values => {
 		const method = pipe(values, Record.get('http.request.method'), Option.filter(Predicate.isString))
 		return pipe(
@@ -388,6 +388,20 @@ export function spanFailureText(
 	)
 }
 
+// Only human-facing views condense process output. The tool result keeps the diagnostic.
+export function spanSummary(span: TraceSpan, attributes: Option.Option<Attributes> = Option.none()) {
+	const cause = spanFailureText(span, attributes)
+	const summary = Option.map(cause.error, failureSummary)
+	return {
+		detail: pipe(
+			summary,
+			Option.flatMap(Struct.get('detail')),
+			Option.orElse(() => Option.map(cause.detail, String.slice(0, 72)))
+		),
+		error: Option.map(summary, Struct.get('headline'))
+	}
+}
+
 // A span's attributes, without what its failure already says, and its name.
 export function spanDetail(span: TraceSpan, values: Attributes) {
 	const failing = span.status === 'failed'
@@ -421,6 +435,10 @@ export function spanDetail(span: TraceSpan, values: Attributes) {
 					attribute.value !== span.name &&
 					attribute.value !== span.spanId &&
 					attribute.key !== 'trace.label' &&
+					Option.isNone(
+						String.match(attribute.key, /(?:^|[._-])(?:stderr|stacktrace|stack|exception\.message|error\.message)$/iu)
+					) &&
+					!Option.contains(failureMessage(span), attribute.value) &&
 					!(failing && Array.contains(HTTP_ATTRIBUTES, attribute.key)) &&
 					(attribute.key !== 'error.type' ||
 						!pipe(

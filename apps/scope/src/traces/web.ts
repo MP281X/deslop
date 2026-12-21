@@ -24,7 +24,7 @@ import {SpanDirection, SpanNode, spanInDirection} from './shared.ts'
 
 import {SECTIONS} from '#activity/shared.ts'
 import {DiagnosticRead, SpanLocator, type LogLevel, type TraceSpan} from '#telemetry/contract.ts'
-import {logRows, spanDetail, spanFailureText} from '#telemetry/screen.ts'
+import {logRows, spanDetail, spanSummary} from '#telemetry/screen.ts'
 
 // Each level's mark, the same as the iPhone's.
 const LEVELS = {
@@ -212,6 +212,15 @@ function traceLogs(h: WebHost, page: ReturnType<typeof logRows>, options: TraceC
 	)
 }
 
+function failureNotice(h: WebHost, cause: ReturnType<typeof spanSummary>) {
+	return [
+		Notice(h, {text: Option.getOrElse(cause.error, Function.constant(SPAN_STATES.failed.label)), tone: 'error'}).key(
+			'cause'
+		),
+		Option.getOrUndefined(Option.map(cause.detail, text => Meta(h, text).key('excerpt')))
+	]
+}
+
 // What an opened span holds: why it failed, when it started, its attributes, a page one names as its link out, and its own log lines.
 function attributes(
 	h: WebHost,
@@ -223,12 +232,11 @@ function attributes(
 		span,
 		Option.getOrElse(page.attributes, () => ({}))
 	).fields
-	const cause = span.status === 'ok' ? undefined : spanFailureText(span, page.attributes)
+	const cause = span.status === 'ok' ? undefined : spanSummary(span, page.attributes)
 	const missing = Option.exists(AsyncResult.value(page.result), DiagnosticRead.isAnyOf(['Missing']))
 	const lines = logRows(Option.some(page))
 	return [
-		Predicate.isNotUndefined(cause) &&
-			Notice(h, {text: Array.join(Array.getSomes([cause.error, cause.detail]), ' · '), tone: 'error'}).key('cause'),
+		...(Predicate.isUndefined(cause) ? [] : failureNotice(h, cause)),
 		AsyncResult.isInitial(page.result) && Meta(h, READING).key('loading').attr('role', 'status'),
 		missing && Meta(h, TRACE_WORDS.spanMissing).key('missing').attr('role', 'status'),
 		Facts(h, 'fields', [
@@ -329,7 +337,7 @@ export function traceContent(h: WebHost, ready: TraceReady, options: TraceConten
 	const notes = traceNotes(ready, options.page)
 	return [
 		...spanChart(h, ready, options),
-		...Option.toArray(Option.map(notes.failure, text => Notice(h, {text, tone: 'error'}).key('failure'))),
+		...Array.flatMap(Option.toArray(notes.failure), cause => failureNotice(h, cause)),
 		traceLogs(h, notes.logs, options)
 	] as const
 }

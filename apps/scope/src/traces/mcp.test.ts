@@ -53,10 +53,10 @@ const tree = TraceTree.make({
 	start: DateTime.makeUnsafe(0)
 })
 
-it('gives the model the failing span, its first error line and the slowest spans below the root', () => {
+it('gives the model the failing span, its full error and the slowest spans below the root', () => {
 	const verdict = verdictOf(tree, [])
 	const origin = Array.findFirst(verdict.timeline, row => row.spanId === broken.spanId)
-	assert.deepEqual(Option.flatMap(origin, Struct.get('error')), Option.some('Could not verify the port'))
+	assert.deepEqual(Option.flatMap(origin, Struct.get('error')), Option.some('Could not verify the port\nat stack'))
 	assert.strictEqual(verdict.spans, 4)
 	assert.deepEqual(verdict.app, Option.some(AppName.make('deploy')))
 	assert.deepEqual(verdict.operation, Option.some('Span 1'))

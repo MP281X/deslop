@@ -34,7 +34,7 @@ import type {
 	Overview,
 	Runtime
 } from '#telemetry/contract.ts'
-import {diagnosis, logLevelOf} from '#telemetry/shared.ts'
+import {failureMessage, logLevelOf} from '#telemetry/shared.ts'
 
 // Apply the same boundary to result text, timeline logs and expanded details.
 export function diagnosticText(text: string) {
@@ -109,7 +109,7 @@ const newestFailureLast = pipe(
 export function traceRow(row: FoundTrace) {
 	const side = sideOf(row.service, row.runtime)
 	const relay = Option.flatMap(row.relay, attributes => attributesFlat(attributes, 'Gateway.call', {failedSpan: false}))
-	const error = Option.map(diagnosis(row), diagnosticText)
+	const error = Option.map(failureMessage(row), diagnosticText)
 	return TraceRow.make({
 		app: appName(row.service),
 		at: row.start,
@@ -194,7 +194,11 @@ export function operationPage(overview: Overview, last: Option.Option<CountedOpe
 						const newest = Array.max(operation.traces, newestFailureLast)
 						return OperationRow.make({
 							failedTraces: Option.liftPredicate(operation.failures, count => count > 0),
-							failure: Option.map(newest.failure, failure => ({...failure, trace: newest.id})),
+							failure: Option.map(newest.failure, failure => ({
+								...failure,
+								error: Option.map(failure.error, diagnosticText),
+								trace: newest.id
+							})),
 							name: operation.name,
 							p50Ms: operation.p50Ms.pipe(Duration.toMillis, Number.round(1), Duration.millis),
 							p95Ms: operation.p95Ms.pipe(Duration.toMillis, Number.round(1), Duration.millis),

@@ -3,7 +3,6 @@ internal import ExpoUI
 import SwiftUI
 
 final class ChapterPagerProps: UIBaseViewProps {
-  @Field var accent = ""
   @Field var keys: [String] = []
   // Each child's slot and the shape of its page, in reading order: a spread's right page, then its left.
   @Field var mounted: [String] = []
@@ -11,15 +10,8 @@ final class ChapterPagerProps: UIBaseViewProps {
   @Field var selection = ""
   @Field var renderer = 0
   @Field var placed = 0
-  @Field var page = 0
-  @Field var pageCount = 0
-  // What the transient chrome over the pages says: the chapter, where the reader stands in it, and where Back leads.
-  @Field var title = ""
-  @Field var line = ""
-  @Field var back = ""
+  @Field var place = ""
   var onSettled = EventDispatcher()
-  var onBack = EventDispatcher()
-  var onScrub = EventDispatcher()
 }
 
 private struct Leaf {
@@ -47,18 +39,13 @@ struct ChapterPagerView: ExpoSwiftUI.View {
   @State private var settleTask: Task<Void, Never>?
   // Tracks whether the active slot was single (0), right (+1) or left (-1) of a spread so zoom pan stays on the same page across folds.
   @State private var lastSide = 0
-  // The transient chrome shows briefly as the chapter opens and on a tap, then disappears completely.
-  @State private var chrome = false
+  @State private var showingPlace = false
   @State private var hiding: Task<Void, Never>?
-  @State private var scrubbing = false
-  @State private var scrubPage: Double = 1
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
   init(props: ChapterPagerProps) {
     self.props = props
     _position = State(initialValue: props.selection)
-    _scrubPage = State(initialValue: Double(max(1, props.page)))
   }
 
   private var destination: Placement {
@@ -76,17 +63,6 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     return 1
   }
 
-  // The app's muted earthy accent on active progress controls, or white fallback.
-  private var accentColor: Color {
-    let hex = props.accent.hasPrefix("#") ? String(props.accent.dropFirst()) : props.accent
-    guard hex.count == 6, let value = UInt32(hex, radix: 16) else { return .white }
-    return Color(
-      red: Double((value >> 16) & 0xFF) / 255,
-      green: Double((value >> 8) & 0xFF) / 255,
-      blue: Double(value & 0xFF) / 255
-    )
-  }
-
   // A slot is named by its first page. When a wide page or fold reflows the slots, a name that no longer exists falls to the slot now holding that page.
   private func resolved(_ slot: String) -> String? {
     if props.keys.contains(slot) { return slot }
@@ -99,7 +75,6 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     // slot geometry must not keep the placeholder from an earlier render.
     let pages = leaves()
     let side = activeSide(in: pages)
-    // The chrome keeps to all safe areas (including camera-side horizontal insets in landscape) while the pages own the whole display edge-to-edge on pure #000.
     Color.clear.overlay {
       GeometryReader { frame in
         let size = frame.size
@@ -160,13 +135,16 @@ struct ChapterPagerView: ExpoSwiftUI.View {
             }
             lastSide = newSide
           }
-          // Tapping anywhere on the page only toggles transient chrome; pages turn by swipe or scrubber.
           .onTapGesture {
             guard pinch == nil else { return }
-            if chrome {
-              hideChrome()
-            } else {
-              showChrome()
+            hiding?.cancel()
+            showingPlace.toggle()
+            if showingPlace {
+              hiding = Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                showingPlace = false
+              }
             }
           }
           .scrollIndicators(.hidden)
@@ -241,154 +219,21 @@ struct ChapterPagerView: ExpoSwiftUI.View {
       .ignoresSafeArea(.container, edges: .all)
     }
     .background(Color.black.ignoresSafeArea())
-    .overlay(alignment: .top) {
-      if chrome {
-        bar.safeAreaPadding(.top).transition(.opacity)
+    .overlay(alignment: .bottomTrailing) {
+      if showingPlace && !props.place.isEmpty {
+        Text(props.place)
+          .font(.caption.monospacedDigit())
+          .foregroundStyle(.white)
+          .padding(.horizontal, 10)
+          .padding(.vertical, 5)
+          .background(.black.opacity(0.75), in: Capsule())
+          .padding(16)
+          .allowsHitTesting(false)
+          .transition(.opacity)
       }
     }
-    .overlay(alignment: .bottom) {
-      if chrome && props.pageCount >= 2 {
-        scrubberBar.safeAreaPadding(.bottom).transition(.opacity)
-      }
-    }
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showingPlace)
     .environment(\.colorScheme, .dark)
-    .accessibilityAction(named: "Show chapter and page") { showChrome() }
-    // Each chapter shows the bar briefly as it opens, also when reading flows on into the next one; a fold or a return to the app keeps the chapter, so the bar stays as it was.
-    .onChange(of: props.title, initial: true) { showChrome() }
-    .onChange(of: props.page, initial: true) { _, next in
-      if !scrubbing, next > 0 { scrubPage = Double(next) }
-    }
-    .onChange(of: props.placed) {
-      if !scrubbing, props.page > 0 { scrubPage = Double(props.page) }
-    }
-  }
-
-  // Back, the chapter and where the reader stands in it, on Liquid Glass over the top of the pages.
-  private var bar: some View {
-    HStack(spacing: 12) {
-      Button {
-        props.onBack([:])
-      } label: {
-        Label(props.back, systemImage: "chevron.backward")
-          .labelStyle(.iconOnly)
-      }
-      .buttonStyle(.glass)
-      .buttonBorderShape(.circle)
-      .tint(.primary)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(props.title)
-          .font(.headline)
-        Text(props.line)
-          .font(.subheadline)
-          .monospacedDigit()
-          .foregroundStyle(.secondary)
-      }
-      .accessibilityElement(children: .combine)
-      Spacer(minLength: 0)
-    }
-    .padding(.horizontal, 16)
-    .padding(.vertical, 8)
-    .background {
-      Color.clear.glassEffect(.regular.tint(.black.opacity(0.45)), in: .rect(cornerRadius: 24))
-    }
-    .padding(.horizontal, 12)
-  }
-
-  // Transient right-to-left page scrubber in OPM's earthy accent, matching the web reader's scrubber.
-  private var scrubberBar: some View {
-    HStack(spacing: 12) {
-      Text("\(props.pageCount)")
-        .font(.footnote)
-        .monospacedDigit()
-        .foregroundStyle(.secondary)
-      Slider(
-        value: $scrubPage,
-        in: 1...Double(max(2, props.pageCount)),
-        step: 1
-      ) { editing in
-        scrubbing = editing
-        if editing {
-          hiding?.cancel()
-        } else {
-          let chosen = Int(scrubPage.rounded())
-          if chosen != props.page {
-            let currentSlot = resolved(target)
-            let chapterStart = (currentSlot.flatMap(Int.init) ?? 0) - max(0, props.page - 1)
-            let slotForChosen = resolved("\(max(0, chapterStart + chosen - 1))")
-            if slotForChosen == currentSlot {
-              // Scrubbing within the spread already on screen snaps the thumb back to the spread's anchor page.
-              scrubPage = Double(max(1, props.page))
-            } else {
-              zoom = 1
-              pan = .zero
-              props.onScrub(["value": "\(chosen)"])
-            }
-          }
-          scheduleHide()
-        }
-      }
-      .environment(\.layoutDirection, .rightToLeft)
-      .tint(accentColor)
-      Text("1")
-        .font(.footnote)
-        .monospacedDigit()
-        .foregroundStyle(.secondary)
-    }
-    // VoiceOver hears the scrubber as one adjustable control: a swipe up or down never ends an edit, so it turns a page or spread itself, as the web scrubber's arrows do.
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(Text("Page"))
-    .accessibilityValue(Text("Page \(Int(scrubPage.rounded())) of \(props.pageCount)"))
-    .accessibilityAdjustableAction { direction in
-      switch direction {
-      case .increment: step(by: 1)
-      case .decrement: step(by: -1)
-      @unknown default: break
-      }
-    }
-    .padding(.horizontal, 16)
-    .padding(.vertical, 10)
-    .background {
-      Color.clear.glassEffect(.regular.tint(.black.opacity(0.45)), in: .capsule)
-    }
-    .padding(.horizontal, 16)
-    .padding(.bottom, 12)
-  }
-
-  // The scrubber turns to the slot beside the last one asked for, within the chapter: its first page is the page it reports. Quick steps chain from the one still on its way, not from the page the screen last confirmed.
-  private func step(by offset: Int) {
-    guard let origin = resolved(target), let index = props.keys.firstIndex(of: origin),
-          let shown = resolved(props.selection).flatMap(Int.init) else { return }
-    let next = index + offset
-    guard props.keys.indices.contains(next), let slot = Int(props.keys[next]) else { return }
-    let chosen = slot - (shown - max(0, props.page - 1)) + 1
-    guard chosen >= 1, chosen <= props.pageCount else { return }
-    zoom = 1
-    pan = .zero
-    pending.append(props.keys[next])
-    scrubPage = Double(chosen)
-    props.onScrub(["value": "\(chosen)"])
-  }
-
-  private func showChrome() {
-    hiding?.cancel()
-    withAnimation(reduceMotion ? nil : .snappy) { chrome = true }
-    scheduleHide()
-  }
-
-  private func scheduleHide() {
-    hiding?.cancel()
-    // With VoiceOver or while scrubbing, the chrome stays until dismissed or released.
-    guard !voiceOver, !scrubbing else { return }
-    hiding = Task { @MainActor in
-      try? await Task.sleep(for: .seconds(2))
-      guard !Task.isCancelled, !scrubbing else { return }
-      withAnimation(reduceMotion ? nil : .snappy) { chrome = false }
-    }
-  }
-
-  private func hideChrome() {
-    hiding?.cancel()
-    withAnimation(reduceMotion ? nil : .snappy) { chrome = false }
   }
 
   private func clampPan(_ proposed: CGSize, in size: CGSize, scale: CGFloat) -> CGSize {

@@ -342,7 +342,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				items: readonly CountedOperation[]
 				last: Option.Option<CountedOperation>
 			} = everyOperation,
-			latestFailure: typeof diagnosis = diagnosis
+			latestFailure: typeof diagnosis = failureMessage
 		) {
 			const selection = pick(counts.counted)
 			const kept = Array.map(
@@ -353,7 +353,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					key: OperationKey.of(row),
 					trace: OperationTrace.make({
 						duration: row.duration,
-						// Only the failure read aloud on the live route needs the complete message.
+						// Keep the full message for the newest failure returned by list_operations.
 						failure: Option.all({
 							error: Option.some(row.failureRank === 1 ? latestFailure(row) : diagnosis(row)),
 							span: row.broken
@@ -643,7 +643,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				fromCounts(
 					range,
 					'Telemetry.watch',
-					counted => Effect.map(overviewFrom(counted, everyOperation, failureMessage), Struct.get('overview')),
+					counted => Effect.map(overviewFrom(counted, everyOperation, diagnosis), Struct.get('overview')),
 					Schema.toEquivalence(Overview)
 				)
 		})

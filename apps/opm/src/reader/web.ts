@@ -8,7 +8,6 @@ import {
 	Number,
 	Option,
 	Predicate,
-	Record,
 	Schema,
 	String,
 	Stream,
@@ -22,7 +21,7 @@ import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
 import {Empty, Spinner} from '@deslop/components/web/feedback'
 import {WatchLayout, watch} from '@deslop/components/web/layout'
 import type {WebHost} from '@deslop/components/web/page'
-import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Scrubber, Strip, Turn} from '@deslop/components/web/reader'
+import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Strip, Turn} from '@deslop/components/web/reader'
 
 import type {OpmScreen} from '#app'
 
@@ -32,9 +31,6 @@ import {SECTIONS, loadingChapter, sectionPath} from '#library/screen.ts'
 import {imaged, readerSized, Message} from '#navigation/screen.ts'
 import {spreadFrame, LOADING_PAGE, PAGE_WORDS} from '#reader/screen.ts'
 import {scanPath, scanBounds} from '#reader/shared.ts'
-
-// The scrubber's arrows as turns: it runs right to left as the pages do, so ← and ↑ go on and → and ↓ go back.
-const SCRUB_STEPS: Readonly<Record<string, number>> = {ArrowDown: -1, ArrowLeft: 1, ArrowRight: -1, ArrowUp: 1}
 
 export type ImageEvent = typeof ImageEvent.Type
 export const ImageEvent = Schema.Literals(['load', 'error'])
@@ -113,14 +109,12 @@ const PageShape = Mount.makeStream('Opm/PageShape', {args: {src: Schema.String}}
 	)
 )
 
-// Whether a tap or click landed on the page itself rather than on a control, the bar or the scrubber.
+// Whether a tap or click landed on the page itself rather than on Back.
 function onPage(event: MouseEvent) {
-	return !(
-		event.target instanceof Element && Predicate.isNotNull(event.target.closest('a, button, input, header, footer'))
-	)
+	return !(event.target instanceof Element && Predicate.isNotNull(event.target.closest('a, button, header')))
 }
 
-// The chapter, its page and Back over the pages: shown for two seconds, or hidden at once by a tap while they show.
+// The page count and Back over the pages: shown for two seconds, or hidden at once by a tap while they show.
 function chrome(reader: Element, options: {readonly tapped: boolean}) {
 	if (options.tapped && reader.hasAttribute('data-chrome')) {
 		return Effect.sync(() => reader.removeAttribute('data-chrome'))
@@ -132,16 +126,16 @@ function chrome(reader: Element, options: {readonly tapped: boolean}) {
 	)
 }
 
-// Whether a mouse moved over the line of the bar or the scrubber, which reveals them; a finger never does, so a touch on a hybrid screen still reaches the page under the hidden controls.
+// Whether a mouse moved over the page count and Back, which reveals them; a finger never does, so a touch on a hybrid screen still reaches the page under the hidden controls.
 function overChrome(node: HTMLElement, event: PointerEvent) {
 	if (event.pointerType !== 'mouse') return false
-	return Array.some(Array.fromIterable(node.querySelectorAll(':scope > header, :scope > footer')), line => {
+	return Array.some(Array.fromIterable(node.querySelectorAll(':scope > header')), line => {
 		const frame = line.getBoundingClientRect()
 		return Number.between(event.clientY, {maximum: frame.bottom, minimum: frame.top})
 	})
 }
 
-// On the reader: the chapter, its page and Back show over the pages for two seconds as each chapter opens, also when reading flows on into the next, and on a tap anywhere on the page, a newer reveal restarting the two seconds; they also stay while a mouse rests on their line (`data-pointed`).
+// On the reader: the page count and Back show over the pages for two seconds as each chapter opens, also when reading flows on into the next, and on a tap anywhere on the page, a newer reveal restarting the two seconds; they also stay while a mouse rests on their line (`data-pointed`).
 const ReaderChrome = Mount.makeStream(
 	'Opm/ReaderChrome',
 	{args: {chapter: Schema.String}},
@@ -169,7 +163,7 @@ const ReaderChrome = Mount.makeStream(
 
 // Only keys request smooth scrolling. Catching up with a settled swipe never moves the strip.
 function navigation(node: HTMLElement, slot: Element, options: {readonly place: boolean}) {
-	// The keys reach the whole reader: its page and the scrubber at its foot.
+	// The keys reach the whole reader.
 	const parent = node.closest<HTMLElement>('[data-reader]')
 	if (Predicate.isNull(parent)) return Stream.empty
 	// Pages read right to left, so a step of 1, to the left, is the next slot and -1, to the right, the one before.
@@ -193,18 +187,6 @@ function navigation(node: HTMLElement, slot: Element, options: {readonly place: 
 	// ← turns to the next page and → back, as the pages read; Space turns to the next and Shift+Space back, as a book reader's does.
 	function keydown(event: KeyboardEvent) {
 		if (event.altKey || event.metaKey || event.ctrlKey) return
-		// The scrubber's arrows turn as the page's do, a spread at a time, so a step never lands inside the spread shown and snaps back; its other keys stay its own.
-		if (event.target instanceof HTMLInputElement) {
-			pipe(
-				SCRUB_STEPS,
-				Record.get(event.key),
-				Option.map(step => {
-					event.preventDefault()
-					turn(step)
-				})
-			)
-			return
-		}
 		if (event.key === ' ') {
 			event.preventDefault()
 			turn(event.shiftKey ? -1 : 1)
@@ -290,7 +272,7 @@ const ReaderFocus = Mount.make('Opm/ReaderFocus', {}, (node: unknown) =>
 	})
 )
 
-// The chapter's pages in a strip, one page or the two of a spread to a slot, turned by swipe, scrubber and keyboard.
+// The chapter's pages in a strip, one page or the two of a spread to a slot, turned by swipe and keyboard.
 function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	return screen
 		.watch(ReaderPage(h, reader.title), Mount.map(WatchLayout({}), readerSized))
@@ -367,10 +349,9 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 		)
 }
 
-// The reader fills the screen with the chapter's pages; Back, the chapter and where you are in it show over the pages for a moment as it opens, on a tap anywhere on the page and on hover, and stay while no pages show.
+// The reader fills the screen with the chapter's pages; Back and the page count show over the pages for a moment as it opens, on a tap anywhere on the page and on hover, and stay while no pages show.
 export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	const line =
-		screen.saveProblem ?? pipe([screen.notice ?? '', screen.place], Array.filter(String.isNonEmpty), Array.join(' · '))
+	const line = screen.saveProblem ?? screen.notice ?? ''
 	return Reader(h, {
 		// Back to the section the chapter was opened from.
 		back: {
@@ -378,16 +359,9 @@ export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNu
 			label: sectionOf(SECTIONS, screen.section).label,
 			press: screen.selection.back
 		},
-		line: Option.liftPredicate(
-			{alert: Predicate.isNotUndefined(screen.saveProblem ?? screen.notice), text: line},
-			found => String.isNonEmpty(found.text)
-		),
+		line: Option.liftPredicate({alert: true, text: line}, found => String.isNonEmpty(found.text)),
 		page: strip(h, screen, reader),
-		scrubber:
-			Predicate.isUndefined(screen.scrub) || screen.scrub.count < 2
-				? undefined
-				: screen.scrubbed(Scrubber(h, screen.scrub), 'change', screen.scrub.start),
-		title: reader.title
+		title: String.isEmpty(screen.place) ? reader.title : screen.place
 	})
 		.attr('data-app', 'opm')
 		.onMount(ReaderChrome({chapter: reader.title}))

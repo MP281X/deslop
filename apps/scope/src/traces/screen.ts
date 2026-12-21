@@ -53,7 +53,7 @@ import {
 	DiagnosticUpdate,
 	logRows,
 	recordDiagnostic,
-	spanFailureText
+	spanSummary
 } from '#telemetry/screen.ts'
 import {brokenSpans, slowestSpan} from '#telemetry/shared.ts'
 
@@ -440,7 +440,7 @@ export function traceNotes(ready: Extract<ReturnType<typeof detailOf>, {state: '
 		failure: pipe(
 			ready.chart.rows,
 			Array.findFirst(row => row.state === 'failed' && Predicate.isUndefined(page(row.id))),
-			Option.flatMap(row => spanFailureText(row.span).error)
+			Option.map(row => spanSummary(row.span))
 		),
 		logs: {...ready.logs, entries: Array.filter(ready.logs.entries, entry => !HashSet.has(shown, entry.id))}
 	}

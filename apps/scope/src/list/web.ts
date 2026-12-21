@@ -36,6 +36,7 @@ import type {OperationsAnswer} from '#search/contract.ts'
 import {SEARCH_WORDS} from '#search/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
+import {logSummary} from '#telemetry/shared.ts'
 import {TRACE_WORDS} from '#traces/screen.ts'
 import type {runRow} from '#traces/screen.ts'
 import {logTable, type LogTarget} from '#traces/web.ts'
@@ -262,7 +263,7 @@ export function logRows(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 						open: (link, event) => screen.logTarget(link, event, log.id, trace, log.span)
 					}) satisfies LogTarget
 			),
-			text: `${filter.prefix(log)}${log.message}`,
+			text: `${filter.prefix(log)}${logSummary(log.message, log.level)}`,
 			time: inZone(log.time, 'second')
 		}))
 	})
@@ -358,7 +359,7 @@ export function logsView(
 			id: `log:${log.id}`,
 			level: log.level,
 			target: Option.none(),
-			text: log.message,
+			text: logSummary(log.message, log.level),
 			time: inZone(log.at, 'second')
 		}))
 	})

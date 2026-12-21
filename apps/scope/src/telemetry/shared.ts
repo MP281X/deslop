@@ -1,7 +1,25 @@
-import {Array, Duration, Function, HashSet, Number, Option, String, Struct, pipe} from 'effect'
+import {Array, Duration, Function, HashSet, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {LOG_LEVELS, SpanLocator} from './contract.ts'
 import type {AppState, LogLevel, OperationState, TraceSpan} from './contract.ts'
+
+const CAUSES = [
+	[
+		/certificate[_ ]verify[_ ]failed|ssl certificate (?:problem|error)|unable to get local issuer|self.signed certificate|curl:?\s*\(60\)/iu,
+		'SSL certificate verification failed'
+	],
+	[/timed out|Timeout(?:Exception|Error)|ETIMEDOUT|deadline exceeded|curl:?\s*\(28\)/iu, 'Connection timed out'],
+	[/ECONNREFUSED|connection refused/iu, 'Connection refused'],
+	[/ECONNRESET|connection reset/iu, 'Connection reset'],
+	[/ENOTFOUND|EAI_AGAIN|could not resolve host|curl:?\s*\(6\)/iu, 'Host not found'],
+	[/SQLITE_(?:BUSY|LOCKED)|database is locked/iu, 'Database is locked'],
+	[/SQLITE_CONSTRAINT|constraint failed/iu, 'Database constraint failed'],
+	[/SQLITE_READONLY/iu, 'Database is read-only'],
+	[/SQLITE_CANTOPEN/iu, 'Cannot open database'],
+	[/SQLITE_FULL|ENOSPC/iu, 'Disk is full'],
+	[/ENOENT/iu, 'File not found'],
+	[/EACCES|EPERM/iu, 'Permission denied']
+] as const
 
 // Minimum passing baseline samples required to establish a reliable usual duration.
 export const BASELINE_MIN_SAMPLES = 5
@@ -83,7 +101,7 @@ export function rollupAppState(states: readonly OperationState[]): AppState {
 	)
 }
 
-// The app keeps the full message for the trace and the route's accessible label.
+// The complete diagnostic before presentation formatting.
 export function failureMessage(span: {
 	readonly error: Option.Option<string>
 	readonly exception: Option.Option<string>
@@ -91,18 +109,7 @@ export function failureMessage(span: {
 	return pipe(
 		span.exception,
 		Option.orElse(() => span.error),
-		Option.map(String.trim),
-		Option.filter(String.isNonEmpty)
-	)
-}
-
-// The diagnostic a failed span is remembered by: its exception's message or its status line, first line only, no stack trace.
-export function diagnosis(span: {readonly error: Option.Option<string>; readonly exception: Option.Option<string>}) {
-	return pipe(
-		span.exception,
-		Option.orElse(() => span.error),
-		Option.map(message => pipe(message, String.split('\n'), Array.headNonEmpty, String.trim, String.slice(0, 300))),
-		Option.filter(String.isNonEmpty)
+		Option.filter(value => String.isNonEmpty(String.trim(value)))
 	)
 }
 
@@ -155,4 +162,85 @@ export function slowestSpan(spans: readonly TraceSpan[]) {
 		),
 		Option.map(Struct.get('span'))
 	)
+}
+
+function clipped(limit: number) {
+	return (text: string) =>
+		text.length <= limit ? text : `${String.trimEnd(String.slice(text, 0, Number.decrement(limit)))}…`
+}
+
+// Prefer the actual error over progress, retries, command arguments and stack frames.
+export function failureSummary(raw: string) {
+	const text = pipe(
+		raw,
+		// oxlint-disable-next-line no-control-regex -- Strip the ANSI colour sequences emitted by command-line tools.
+		String.replaceAll(/\u001b\[[\d;]*m/gu, ''),
+		String.replaceAll(/https?:\/\/\S+/giu, '[URL]')
+	)
+	const lines = pipe(
+		text,
+		String.split(/[\r\n]+/u),
+		Array.map(String.trim),
+		Array.filter(
+			line =>
+				String.isNonEmpty(line) &&
+				Option.isNone(String.match(line, /^(?:at |warning:|command failed:|stderr:*$|traceback |\[download\])/iu))
+		)
+	)
+	const message = pipe(
+		lines,
+		Array.findLast(value => Option.isSome(String.match(value, /^(?:error:|caused by:|\w+Error:)/iu))),
+		Option.getOrElse(() => lines[0] ?? ''),
+		String.replace(/^(?:\(FiberFailure\)\s*)?(?:(?:\w*(?:Error|Exception)|caused by|stderr):\s*)+/iu, ''),
+		String.replace(/^\[[^\]]+\]\s*(?:[\w-]+:\s*)?/u, ''),
+		String.replace(/^SQLITE_\w+:\s*/u, ''),
+		String.replace(/^curl:?\s*\(\d+\)\s*/iu, ''),
+		String.trim
+	)
+	const parts = String.split(message, /(?:[.;]\s+|:\s+|\s+\(caused by|\s+at \S+\s*\()/iu)
+	const clause = String.isNonEmpty(parts[0]) ? parts[0] : 'Operation failed'
+	const status = Option.getOrUndefined(
+		String.match(
+			message,
+			/(?:\bHTTP(?:\/\d(?:\.\d)?| Error)?\s+|StatusCode error \(|returned error: |^)(?<code>[45]\d\d)\b/iu
+		)
+	)?.groups?.['code']
+	const headline = pipe(
+		CAUSES,
+		Array.findFirst(pair => Option.isSome(String.match(text, pair[0]))),
+		Option.match({
+			onNone: () => (Predicate.isUndefined(status) ? clipped(60)(clause) : `HTTP ${status} from upstream`),
+			onSome: pair => pair[1]
+		})
+	)
+	const curl = Option.getOrUndefined(String.match(text, /curl:?\s*\((?<code>\d+)\)/iu))?.groups?.['code']
+	const youtube = Option.isSome(String.match(text, /yt-dlp|\[youtube\]/iu))
+	const issuer = Option.isSome(String.match(text, /unable to get local issuer/iu))
+	const context = headline === clipped(60)(clause) ? (parts[1] ?? lines[1]) : message
+	return {
+		detail: pipe(
+			[
+				youtube ? `yt-dlp: ${clause}` : context,
+				issuer ? 'Missing issuer' : undefined,
+				Predicate.isUndefined(curl) ? undefined : `curl ${curl}`
+			],
+			Array.filter(Predicate.isNotUndefined),
+			Array.filter(value => String.isNonEmpty(value) && String.toLowerCase(value) !== String.toLowerCase(headline)),
+			Array.join(' · '),
+			clipped(68),
+			Option.liftPredicate(String.isNonEmpty)
+		),
+		headline
+	}
+}
+
+export function logSummary(message: string, level: string) {
+	return level === 'error' || Option.isSome(String.match(message, /[\r\n]/u))
+		? failureSummary(message).headline
+		: message
+}
+
+// A bounded cause for each run on a live route, including the accessible label.
+export function diagnosis(span: Parameters<typeof failureMessage>[0]) {
+	return Option.map(failureMessage(span), message => failureSummary(message).headline)
 }
