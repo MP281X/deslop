@@ -2,6 +2,7 @@ import type {Record} from 'effect'
 import {
 	Array,
 	Effect,
+	Exit,
 	Function,
 	Layer,
 	MutableRef,
@@ -11,26 +12,26 @@ import {
 	Predicate,
 	Queue,
 	Schema,
+	Scope,
 	Stream,
 	String,
 	Struct,
 	pipe
 } from 'effect'
 
-import {AtomRegistry} from 'effect/reactivity'
-import {Command, Component, Head, Subscription} from 'effect/ui'
+import type {Renderer} from 'effect/ui'
 
 // The public page is a document of its own: the shared tokens, fonts and symbols under its own sheet, never the house shell's controls.
 import '@deslop/components/web/tokens.css'
 import '@deslop/components/web/fonts.css'
 import '@deslop/components/web/icon.css'
 import '@deslop/components/web/portfolio.css'
-import {mountPublicWeb} from '@deslop/components/web/page'
+import '@deslop/components/web/portfolio-cv.css'
+import {showPublicWeb} from '@deslop/components/web/portfolio'
 import {addPageTelemetry, enableOfflineShell} from '@deslop/runtime/web/client'
 
 import {PortfolioRoute} from '#app'
 
-import {CvScreen} from '#cv/screen.ts'
 import {type Page, type ReferrerSite, ReadPart, VisitReport} from '#presence/contract.ts'
 import {roomPosition} from '#presence/shared.ts'
 
@@ -45,7 +46,12 @@ const REFERRER_SITES = [
 	{host: /(?:^|\.)reddit\.com$/u, site: 'Reddit'}
 ] satisfies readonly {readonly host: RegExp; readonly site: ReferrerSite}[]
 
-const Print = Command.make('Portfolio/Print', {args: {}}, () => Effect.sync(() => print()))
+export type ServedState = typeof ServedState.Type
+// A page's state as the server wrote it into the document.
+export const ServedState = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown))
+
+// The page on screen: its root, and what closes it.
+type Shown = {readonly root: HTMLElement; readonly scope: Option.Option<Scope.Closeable>}
 
 function readViewport() {
 	return {height: innerHeight, width: innerWidth}
@@ -97,6 +103,9 @@ const motion = Stream.suspend(() => {
 	)
 })
 
+// Whether the page on screen printed, noted from the start so a print before the room answers still counts; each page starts its own visit.
+const printed = MutableRef.make(false)
+
 // The visit's own readings, every fifteen seconds and as soon as the page prints: seconds each section of the profile was at least half in view, or the CV shown, while the page showed, whether it printed, and a phone or a computer.
 function visitReports(page: Page) {
 	return Stream.suspend(() => {
@@ -110,7 +119,6 @@ function visitReports(page: Page) {
 			skills: 0
 		} satisfies Record<ReadPart, number>
 		const showing = MutableRef.make(HashSet.fromIterable<ReadPart>(page === 'cv' ? ['cv'] : []))
-		const printed = MutableRef.make(false)
 		const observer = new IntersectionObserver(
 			entries => {
 				for (const entry of entries) {
@@ -207,7 +215,6 @@ const routes = Stream.concat(
 			Effect.sync(() => {
 				const path = PortfolioRoute.print(route)
 				if (path !== location.pathname) history.pushState(undefined, '', path)
-				scrollTo(0, 0)
 			})
 		),
 		Stream.merge(
@@ -218,70 +225,75 @@ const routes = Stream.concat(
 	)
 )
 
+// The state the server drew this address with, which only the first page takes over.
+const served = pipe(
+	Option.fromNullishOr(document.querySelector(`#portfolio-state[data-path="${CSS.escape(location.pathname)}"]`)),
+	Option.flatMap(script => Schema.decodeOption(ServedState)(script.textContent)),
+	MutableRef.make<Option.Option<Renderer.State>>
+)
+
 // Telemetry joins once, with the first profile: the printable CV opened on its own stays without it.
 const telemetryAdded = MutableRef.make(false)
 
-// One page drawn in the root: the printable CV, which joins the room without a cursor so its reader counts and a print is told, or the public profile.
-function drawPage(root: HTMLElement, route: PortfolioRoute) {
-	root.replaceChildren()
+// The CV's reader counts and a print is told, through a room joined without a cursor; a failed load leaves the CV as it is.
+const beacon = Stream.unwrap(
+	Effect.promise(() => import('#presence/screen.ts')).pipe(
+		Effect.map(presence => presence.beacon(visitReports('cv'))),
+		Effect.catchCause(cause => Effect.as(Effect.logWarning('The CV beacon did not load', cause), Stream.empty))
+	)
+)
+
+// A route's page in `root`: the printable CV, or the public profile.
+function pageIn(root: HTMLElement, route: PortfolioRoute, state: Option.Option<Renderer.State>) {
 	if (PortfolioRoute.isAnyOf(['Cv'])(route)) {
-		return Effect.flatMap(
+		return Effect.map(
 			Effect.promise(() => import('#cv/view.ts')),
-			drawing =>
-				Layer.launch(
-					mountPublicWeb(
-						elements =>
-							pipe(
-								Component.withElements(elements)({
-									message: Schema.Literal('Print'),
-									model: Schema.Void,
-									name: 'PortfolioCV'
-								}).make({
-									head: () => [Head.title(CvScreen.title)],
-									init: Function.constUndefined,
-									// The sheet never waits for the beacon: it loads once the CV is up, and a failed load leaves the CV as it is.
-									subscriptions: () => [
-										Subscription.make(
-											'beacon',
-											Stream.unwrap(
-												Effect.promise(() => import('#presence/screen.ts')).pipe(
-													Effect.map(presence => presence.beacon(visitReports('cv'))),
-													Effect.catchCause(cause =>
-														Effect.as(Effect.logWarning('The CV beacon did not load', cause), Stream.empty)
-													)
-												)
-											)
-										)
-									],
-									update: $ => $.run(Command.asNoop(Print.make({}))),
-									view: drawing.WebCv
-								}),
-								Component.provide(AtomRegistry.layer)
-							),
-						{},
-						root
-					)
-				)
+			cv => showPublicWeb(elements => cv.CvDocument(elements, {beacon}), {}, root, state)
 		)
 	}
-	return Effect.gen(function* () {
-		if (!MutableRef.getAndSet(telemetryAdded, true)) addPageTelemetry('@deslop/portfolio')
-		const view = yield* Effect.promise(() => import('#presence/view.ts'))
-		return yield* Layer.launch(
-			mountPublicWeb(
+	return Effect.map(
+		Effect.promise(() => import('#presence/view.ts')),
+		profile => {
+			if (!MutableRef.getAndSet(telemetryAdded, true)) addPageTelemetry('@deslop/portfolio')
+			return showPublicWeb(
 				elements =>
-					view.ProfilePage(elements, {
+					profile.ProfilePage(elements, {
 						motion,
 						pointer: pointerPositions,
 						viewport: readViewport,
 						visit: visitReports('profile')
 					}),
 				{},
-				root
+				root,
+				state
 			)
-		)
-	})
+		}
+	)
 }
+
+// Takes over the page the server drew, or draws the next one out of sight in a root of its own and only then drops the one before, so no blank frame shows between them.
+const turnTo = Effect.fnUntraced(function* (shown: Shown, route: PortfolioRoute) {
+	const scope = yield* Scope.make()
+	const state = MutableRef.getAndSet(served, Option.none())
+	if (Option.isSome(state) || !shown.root.hasChildNodes()) {
+		yield* Layer.buildWithScope(yield* pageIn(shown.root, route, state), scope)
+		return {root: shown.root, scope: Option.some(scope)}
+	}
+	const root = document.createElement('div')
+	root.className = shown.root.className
+	root.style.cssText = 'position:absolute;inset:0;visibility:hidden'
+	const page = yield* Effect.onError(pageIn(root, route, state), () =>
+		Effect.sync(() => Option.isSome(shown.scope) && location.reload())
+	)
+	MutableRef.set(printed, false)
+	shown.root.after(root)
+	yield* Layer.buildWithScope(page, scope)
+	shown.root.remove()
+	root.id = shown.root.id
+	root.removeAttribute('style')
+	if (Option.isSome(shown.scope)) yield* Scope.close(shown.scope.value, Exit.void)
+	return {root, scope: Option.some(scope)}
+})
 
 // The page owns this app for its whole life: a link between the profile and the CV swaps the page in place, without loading the site again.
 Effect.gen(function* () {
@@ -289,20 +301,13 @@ Effect.gen(function* () {
 	if (Predicate.isNull(root)) return yield* Effect.die('Portfolio has no mount element')
 
 	yield* Effect.forkScoped(enableOfflineShell(['/', '/cv']))
-	// The page draws once its two faces are in, which the head preloads, so text never reflows under the reader as they swap in; a slow font gives way after a moment.
-	yield* Effect.timeoutOption(
-		Effect.all(
-			Array.map(['1rem "Geist Variable"', '0.75rem "Geist Mono Variable"'], face =>
-				Effect.promise(() => document.fonts.load(face))
-			),
-			{concurrency: 'unbounded'}
-		),
-		'800 millis'
+	yield* pipe(
+		Stream.fromEventListener(window, 'beforeprint'),
+		Stream.runForEach(() => Effect.sync(() => MutableRef.set(printed, true))),
+		Effect.forkScoped
 	)
-
-	return yield* routes.pipe(
+	yield* routes.pipe(
 		Stream.changesWith((one, other) => one._tag === other._tag),
-		Stream.switchMap(route => Stream.fromEffect(drawPage(root, route))),
-		Stream.runDrain
+		Stream.runFoldEffect(Function.constant<Shown>({root, scope: Option.none()}), turnTo)
 	)
 }).pipe(Layer.effectDiscard, Layer.launch, Effect.runFork)
