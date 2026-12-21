@@ -39,6 +39,7 @@ import {
 	SortChoice,
 	heatOf,
 	heatOrder,
+	heatTier,
 	hostBands,
 	latestOf,
 	lookRank,
@@ -341,18 +342,19 @@ function rankedHeat(
 			apps,
 			Array.map(app => {
 				const series = timeline(read.board, Option.some(itemOwner(app.item)))
-				const cpu = latestOf(series.cpu)
+				const tier = heatTier(app, latestOf(series.cpu))
 				const reading = Option.flatMap(read.machine, totals =>
 					usageReading(read.board, itemOwner(app.item), read.metric, totals)
 				)
 				return {
 					app,
 					cpu: series.cpu,
-					heat: heatOf(app, cpu),
+					heat: heatOf(tier),
 					load: Option.match(reading, {onNone: Function.constant(-1), onSome: Struct.get('value')}),
 					memory: series.memory,
 					reading,
-					restarts: app.restarts
+					restarts: app.restarts,
+					tier
 				}
 			}),
 			Array.sort(heatOrder)

@@ -287,7 +287,8 @@ export function appRow(
 		nameMiddle: true,
 		subtitle,
 		subtitleColor: Option.getOrUndefined(Option.flatMapNullishOr(homeRow, Struct.get('subtitleColor'))),
-		subtitleMono: true,
+		// The home's line says a state in words, as the web's does; elsewhere it holds figures.
+		subtitleMono: Option.isNone(homeRow),
 		// A job waiting for its next run says when.
 		value: Option.isNone(homeRow) && app.job && app.status.tone === 'scheduled' ? app.trailing : undefined
 	}

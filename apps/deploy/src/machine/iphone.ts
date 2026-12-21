@@ -161,6 +161,8 @@ function heatValue(theme: Theme, entry: DeployScreen['usage'][number]) {
 	if (entry.heat === 'error') {
 		return {color: palette.error, value: restartMark(entry.restarts) ?? cpu}
 	}
+	// A service that keeps restarting says how often while its CPU stays low, as a crash loop between its runs.
+	if (entry.tier === 2) return {color: palette.warning, value: restartMark(entry.restarts) ?? cpu}
 	return {color: spikes(entry.cpu) ? palette.warning : undefined, value: cpu}
 }
 

@@ -47,8 +47,6 @@ import {checkedSince} from '#processes/screen.ts'
 import {processList} from '#processes/shared.ts'
 
 // Trouble ranks first, then a spike, then the rest.
-const HEAT_RANK = {calm: 2, error: 0, warning: 1} as const satisfies Record<Heat, number>
-
 export const LABEL = {cpu: 'CPU', memory: 'RAM', storage: 'Disk'} as const
 
 export type Metric = typeof Metric.Type
@@ -570,14 +568,21 @@ export const SPIKE = 10
 export type Heat = typeof Heat.Type
 export const Heat = Schema.Literals(['error', 'warning', 'calm'])
 
-export function heatOf(
+// Where a row ranks: trouble, then a warning state or a spike, then a service that keeps restarting, as a crash loop between its runs, then the rest.
+export function heatTier(
 	app: {readonly restarts: number; readonly status: {readonly tone: State}},
 	cpu: Option.Option<number>
-): Heat {
+) {
 	const rank = lookRank(app)
-	if (rank === 0) return 'error'
-	if (rank === 1 || Option.exists(cpu, value => value >= SPIKE)) return 'warning'
-	return 'calm'
+	if (rank === 0) return 0
+	if (app.status.tone === 'warning' || Option.exists(cpu, value => value >= SPIKE)) return 1
+	return rank === 1 ? 2 : 3
+}
+
+// The ink of a tier: trouble in the error colour, a spike or restarts in the warning colour.
+export function heatOf(tier: number): Heat {
+	if (tier === 0) return 'error'
+	return tier === 3 ? 'calm' : 'warning'
 }
 
 // Whether a row's newest CPU spikes, which alone gives its figure the warning ink: a warning state says itself in its line.
@@ -591,14 +596,14 @@ export function restartMark(count: number) {
 }
 
 // What the home ranks a row by.
-export type HeatRank = {readonly heat: Heat; readonly load: number; readonly restarts: number}
+export type HeatRank = {readonly load: number; readonly restarts: number; readonly tier: number}
 
-// The order the home ranks by: trouble, then spikes, then load, the largest first; restarts break ties among trouble.
+// The order the home ranks by: its tier, then the most restarts among trouble and restarting services, the largest load among the rest.
 export const heatOrder = Order.combineAll<HeatRank>([
-	Order.mapInput(Order.Number, entry => HEAT_RANK[entry.heat]),
-	Order.mapInput(Order.flip(Order.Number), entry => (entry.heat === 'error' ? entry.restarts : 0)),
-	// Trouble keeps the inventory's order past its restarts, as the default detail picks it; the rest rank by load.
-	Order.mapInput(Order.flip(Order.Number), entry => (entry.heat === 'error' ? 0 : entry.load))
+	Order.mapInput(Order.Number, Struct.get('tier')),
+	Order.mapInput(Order.flip(Order.Number), entry => (entry.tier === 0 || entry.tier === 2 ? entry.restarts : 0)),
+	// Trouble keeps the inventory's order past its restarts, as the default detail picks it.
+	Order.mapInput(Order.flip(Order.Number), entry => (entry.tier === 1 || entry.tier === 3 ? entry.load : 0))
 ])
 
 // What a ranked row says under its name: its state word while it needs a look, then why it stopped, or else how long it has run, such as `Restarting · exit 1`.
