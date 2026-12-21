@@ -52,7 +52,8 @@ import {
 	AiProvider,
 	AiRefusalError,
 	JsonBody,
-	keyProvider
+	keyProvider,
+	keyVerdict
 } from './contract.ts'
 import type {AiSetKey} from './contract.ts'
 import {prepareInference} from './inference.ts'
@@ -204,7 +205,14 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 		})
 		const saveKey = SqlSchema.void({
 			Request: AiKey.insert,
-			execute: row => sql`INSERT OR REPLACE INTO ${sql(AiKey.table)} ${sql.insert(row)}`
+			// The key already saved keeps what its provider last said of it: pasting a refused key again does not make it work.
+			execute: row => sql`
+				INSERT INTO ${sql(AiKey.table)} ${sql.insert(row)}
+				ON CONFLICT (owner, provider) DO UPDATE SET
+					addedAt = excluded.addedAt, keyId = excluded.keyId, last4 = excluded.last4,
+					lastStatus = excluded.lastStatus, secret = excluded.secret
+				WHERE secret <> excluded.secret
+			`
 		})
 		const deleteKey = SqlSchema.findOneOption({
 			Request: Schema.Struct({owner: AiKey.fields.owner, provider: AiProvider}),
@@ -295,21 +303,24 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					)
 					yield* Metric.update(Metric.withAttributes(AI_REQUESTS, {provider, status: `${answer.response.status}`}), 1)
 					// Key bookkeeping cannot turn an upstream action that committed into a failed forwarding request.
-					yield* Effect.ignore(
-						markKey({
-							keyId: key.keyId,
-							lastStatus: Option.some(answer.response.status),
-							owner: key.owner,
-							provider: key.provider
-						}).pipe(
-							Effect.tap(row => {
-								if (Option.isNone(row)) return Effect.void
-								return reactivity.invalidate({aiKeys: [person.id]})
-							}),
-							asAuthError
-						),
-						{log: 'Warn', message: 'AI key status could not be saved'}
-					)
+					const verdict = Option.getOrUndefined(keyVerdict(sent.method, answer.response.status))
+					if (Predicate.isNotUndefined(verdict)) {
+						yield* Effect.ignore(
+							markKey({
+								keyId: key.keyId,
+								lastStatus: Option.some(verdict),
+								owner: key.owner,
+								provider: key.provider
+							}).pipe(
+								Effect.tap(row => {
+									if (Option.isNone(row)) return Effect.void
+									return reactivity.invalidate({aiKeys: [person.id]})
+								}),
+								asAuthError
+							),
+							{log: 'Warn', message: 'AI key status could not be saved'}
+						)
+					}
 					return yield* observedAnswer(
 						answer.response.stream.pipe(
 							Stream.timeoutOrElse({

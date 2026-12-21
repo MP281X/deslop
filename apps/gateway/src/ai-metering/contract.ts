@@ -1,10 +1,10 @@
-import {Schema, Struct} from 'effect'
+import {Boolean, Number, Schema, Struct} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {AiApp, AiModelId} from '@deslop/runtime/shared/ai'
-import {AuthError, RpcMember, User, UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, RpcMember, User} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AiKeyId, AiProvider} from '#ai-proxy/contract.ts'
@@ -13,36 +13,38 @@ import {UsageRange} from '#usage/contract.ts'
 export type SpendSource = typeof SpendSource.Type
 export const SpendSource = Schema.Literals(['balance', 'byok', 'openai', 'free', 'go', 'go-plus'])
 
-export class AiUsageBucket extends Schema.Class<AiUsageBucket, {readonly brand: unique symbol}>(
-	'gateway/AiUsageBucket'
-)({
-	app: Schema.OptionFromNullOr(AiApp),
-	at: DateTimeUtcFromFiniteMillis,
+// What some calls spent and counted. A figure is uncertain when any call's own is estimated or missing, which `~` marks.
+const useFields = {
+	costUncertain: Schema.Boolean,
 	costUsd: Schema.Finite,
-	estimatedCalls: Schema.Finite,
-	model: Schema.OptionFromNullOr(AiModelId),
-	// Whose calls these are.
-	owner: UserId,
-	provider: Schema.OptionFromNullOr(AiProvider),
-	spendSource: SpendSource,
-	tokens: Schema.OptionFromNullOr(Schema.Finite),
-	unknownCostCalls: Schema.Finite,
-	unknownTokenRows: Schema.Finite
-}) {
-	// `~` marks a figure that is estimated or missing a call's cost.
-	static uncertain(row: AiUsageBucket) {
-		return (
-			row.spendSource === 'byok' || row.spendSource === 'openai' || row.estimatedCalls > 0 || row.unknownCostCalls > 0
-		)
-	}
+	tokens: Schema.Finite,
+	tokensUncertain: Schema.Boolean
 }
-export class AiUsageReport extends Schema.Class<AiUsageReport, {readonly brand: unique symbol}>(
-	'gateway/AiUsageReport'
-)({series: Schema.Array(AiUsageBucket)}) {}
+export type AiUse = Schema.Struct.Type<typeof useFields>
+export const UseSum = Struct.makeReducer<AiUse>({
+	costUncertain: Boolean.ReducerOr,
+	costUsd: Number.ReducerSum,
+	tokens: Number.ReducerSum,
+	tokensUncertain: Boolean.ReducerOr
+})
 
+// Every call one app made to one model on one provider over the span.
+export class AiUsageRoute extends Schema.Class<AiUsageRoute, {readonly brand: unique symbol}>('gateway/AiUsageRoute')({
+	...useFields,
+	app: Schema.OptionFromNullOr(AiApp),
+	model: Schema.OptionFromNullOr(AiModelId),
+	provider: Schema.OptionFromNullOr(AiProvider)
+}) {}
+
+// A span's spend, by route and by slot: both sum the same calls, so the figure, its chart and its peak always agree.
 export class AiUsageWindow extends Schema.Class<AiUsageWindow, {readonly brand: unique symbol}>(
 	'gateway/AiUsageWindow'
-)({range: UsageRange, report: AiUsageReport}) {}
+)({
+	range: UsageRange,
+	routes: Schema.Array(AiUsageRoute),
+	// What each of the range's slots cost, oldest first.
+	slots: Schema.Array(Schema.Finite)
+}) {}
 
 export const AiMeteringRpcs = RpcGroup.make(
 	Rpc.make('ai-metering.usage', {error: AuthError, payload: TimeFrame, stream: true, success: AiUsageWindow})

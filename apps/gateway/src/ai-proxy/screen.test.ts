@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Option, Result} from 'effect'
 
-import {AiKeyEntry, fixedKeyRows} from './contract.ts'
+import {AiKeyEntry, fixedKeyRows, keyVerdict} from './contract.ts'
 import {keyLine, replaceOutcome, replaceWords} from './screen.ts'
 
 const at = DateTime.makeUnsafe('2026-12-16T15:00:00Z')
@@ -42,4 +42,12 @@ it('accepts only a key whose prefix matches the fixed provider being replaced', 
 		[replaceWords('opencode', {saved: false}).title, replaceWords('opencode', {saved: false}).submit],
 		['Add OpenCode key', 'Add']
 	)
+})
+
+it('a refusal stands until a call goes through: errors, rate limits and the public catalogue say nothing of the key', () => {
+	assert.deepStrictEqual(
+		Array.map([401, 403, 200, 429, 404, 500], status => Option.getOrUndefined(keyVerdict('POST', status))),
+		[401, 403, 200, undefined, undefined, undefined]
+	)
+	assert.deepStrictEqual([keyVerdict('GET', 200), keyVerdict('GET', 401)], [Option.none(), Option.some(401)])
 })

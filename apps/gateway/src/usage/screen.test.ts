@@ -1,48 +1,37 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Number, Option, String, Struct} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Schema, String, Struct} from 'effect'
 
 import {figureText} from '@deslop/components/format'
 import {AiModelId} from '@deslop/runtime/shared/ai'
-import {UserId} from '@deslop/runtime/shared/auth'
 
 import {UsageRange} from './contract.ts'
-import {appTitle, spendContext, usageOf as usageOver} from './screen.ts'
+import {appTitle, spendContext, usageOf} from './screen.ts'
 import {type UsageLine, flowOf} from './shared.ts'
 
-import {AiUsageBucket, AiUsageReport, AiUsageWindow} from '#ai-metering/contract.ts'
+import {SpendBucket, spendWindow} from '#ai-metering/report.ts'
 
 const AT = DateTime.makeUnsafe('2026-12-17T12:00:00Z')
-const ADA = UserId.make('github:1')
-const KEN = UserId.make('github:2')
 
-function bucket(fields: Partial<AiUsageBucket>) {
-	return AiUsageBucket.make({
+function bucket(fields: Partial<SpendBucket>) {
+	return SpendBucket.make({
 		app: Option.none(),
-		at: DateTime.subtract(AT, {hours: 1}),
+		at: DateTime.toEpochMillis(DateTime.subtract(AT, {hours: 1})),
+		costUncertain: false,
 		costUsd: 0,
-		estimatedCalls: 0,
 		model: Option.none(),
-		owner: ADA,
 		provider: Option.none(),
-		spendSource: 'balance',
-		tokens: Option.none(),
-		unknownCostCalls: 0,
-		unknownTokenRows: 0,
+		tokens: 0,
+		tokensUncertain: false,
 		...fields
 	})
 }
 
-function windowOf(series: readonly AiUsageBucket[]) {
-	return AiUsageWindow.make({
-		range: UsageRange.make({from: DateTime.subtract(AT, {days: 1}), size: Duration.minutes(15), to: AT}),
-		report: AiUsageReport.make({series})
-	})
-}
-
-// The day's spend, each person by their handle.
-function usageOf(window: AiUsageWindow) {
-	return usageOver(window, '24h', owner => (owner === ADA ? 'ada' : 'ken'))
+function windowOf(buckets: readonly SpendBucket[]) {
+	return spendWindow(
+		UsageRange.make({from: DateTime.subtract(AT, {days: 1}), size: Duration.minutes(15), to: AT}),
+		buckets
+	)
 }
 
 // A line as it reads, its spend as text.
@@ -57,10 +46,11 @@ describe('usage', () => {
 	it('sums every call, then each app and model, the most spent first', () => {
 		const usage = usageOf(
 			windowOf([
-				bucket({app: Option.some('stash'), costUsd: 0.25, model: Option.some(haiku), tokens: Option.some(1200)}),
-				bucket({app: Option.some('opm'), costUsd: 1.5, model: Option.some(sonnet), tokens: Option.some(40_000)}),
-				bucket({app: Option.some('stash'), costUsd: 0.5, model: Option.some(sonnet), tokens: Option.some(800)})
-			])
+				bucket({app: Option.some('stash'), costUsd: 0.25, model: Option.some(haiku), tokens: 1200}),
+				bucket({app: Option.some('opm'), costUsd: 1.5, model: Option.some(sonnet), tokens: 40_000}),
+				bucket({app: Option.some('stash'), costUsd: 0.5, model: Option.some(sonnet), tokens: 800})
+			]),
+			'24h'
 		)
 		assert.isFalse(usage.empty)
 		assert.deepStrictEqual(text(usage.total), {id: 'total', name: 'Total', spend: '$2.25', tokens: '42K'})
@@ -80,10 +70,11 @@ describe('usage', () => {
 	it('marks an estimated or incomplete figure with ~, in every sum it reaches', () => {
 		const usage = usageOf(
 			windowOf([
-				bucket({app: Option.some('trips'), costUsd: 0.1, spendSource: 'byok', tokens: Option.some(10)}),
-				bucket({app: Option.some('scope'), costUsd: 0.2, tokens: Option.some(20), unknownTokenRows: 1}),
-				bucket({app: Option.some('deploy'), costUsd: 0.3, tokens: Option.some(30), unknownCostCalls: 2})
-			])
+				bucket({app: Option.some('trips'), costUncertain: true, costUsd: 0.1, tokens: 10}),
+				bucket({app: Option.some('scope'), costUsd: 0.2, tokens: 20, tokensUncertain: true}),
+				bucket({app: Option.some('deploy'), costUncertain: true, costUsd: 0.3, tokens: 30})
+			]),
+			'24h'
 		)
 		assert.deepStrictEqual(text(usage.total), {id: 'total', name: 'Total', spend: '~$0.60', tokens: '~60'})
 		assert.deepStrictEqual(Array.map(usage.apps, text), [
@@ -96,9 +87,10 @@ describe('usage', () => {
 	it('lists calls that name no app or model last, as Other', () => {
 		const usage = usageOf(
 			windowOf([
-				bucket({costUsd: 3, tokens: Option.some(5)}),
+				bucket({costUsd: 3, tokens: 5}),
 				bucket({app: Option.some('stash'), costUsd: 0.01, model: Option.some(haiku)})
-			])
+			]),
+			'24h'
 		)
 		assert.deepStrictEqual(Array.map(usage.apps, Struct.get('name')), ['Stash', 'Other'])
 		assert.deepStrictEqual(Array.map(usage.models, Struct.get('name')), ['Claude Haiku 5.5', 'Other'])
@@ -107,9 +99,10 @@ describe('usage', () => {
 	it('names each model once, a dated snapshot on its model’s line', () => {
 		const usage = usageOf(
 			windowOf([
-				bucket({costUsd: 0.25, model: Option.some(haiku), tokens: Option.some(100)}),
-				bucket({costUsd: 0.5, model: Option.some(AiModelId.make('claude-haiku-5-5-20261001')), tokens: Option.some(50)})
-			])
+				bucket({costUsd: 0.25, model: Option.some(haiku), tokens: 100}),
+				bucket({costUsd: 0.5, model: Option.some(AiModelId.make('claude-haiku-5-5-20261001')), tokens: 50})
+			]),
+			'24h'
 		)
 		assert.deepStrictEqual(Array.map(usage.models, text), [
 			{id: 'Claude Haiku 5.5', name: 'Claude Haiku 5.5', spend: '$0.75', tokens: '150'}
@@ -117,56 +110,37 @@ describe('usage', () => {
 	})
 
 	it('counts a model id that names nothing as Other', () => {
-		const usage = usageOf(windowOf([bucket({costUsd: 0.1, model: Option.some(AiModelId.make('anthropic/'))})]))
+		const usage = usageOf(windowOf([bucket({costUsd: 0.1, model: Option.some(AiModelId.make('anthropic/'))})]), '24h')
 		assert.deepStrictEqual(Array.map(usage.models, Struct.get('name')), ['Other'])
 	})
 
 	it('counts tokens even when calls cost nothing', () => {
-		const usage = usageOf(windowOf([bucket({tokens: Option.some(500)})]))
+		const usage = usageOf(windowOf([bucket({tokens: 500})]), '24h')
 		assert.strictEqual(spendContext(usage, '24h'), '500 tokens')
 	})
 
 	it('says when there were no calls', () => {
-		const usage = usageOf(windowOf([]))
+		const usage = usageOf(windowOf([]), '24h')
 		assert.isTrue(usage.empty)
 		assert.deepStrictEqual(Array.map(usage.apps, text), [])
 		assert.strictEqual(figureText(usage.total.spend), '$0.00')
 		assert.isTrue(Option.isNone(usage.peak))
 	})
 
-	it('gives each line its share of the whole, as its bar', () => {
-		const usage = usageOf(
-			windowOf([bucket({app: Option.some('opm'), costUsd: 3}), bucket({app: Option.some('stash'), costUsd: 1})])
-		)
-		assert.deepStrictEqual(Array.map(usage.apps, Struct.get('share')), [0.75, 0.25])
-		assert.strictEqual(usage.total.share, 1)
-	})
-
 	it('charts every slot of the span, an empty one as nothing spent, and reads out the costliest', () => {
 		const usage = usageOf(
 			windowOf([
-				bucket({at: DateTime.subtract(AT, {minutes: 30}), costUsd: 0.5}),
-				bucket({at: DateTime.subtract(AT, {minutes: 25}), costUsd: 0.75}),
-				bucket({at: DateTime.subtract(AT, {hours: 2}), costUsd: 0.25})
-			])
+				bucket({at: DateTime.toEpochMillis(DateTime.subtract(AT, {minutes: 30})), costUsd: 0.5}),
+				bucket({at: DateTime.toEpochMillis(DateTime.subtract(AT, {minutes: 25})), costUsd: 0.75}),
+				bucket({at: DateTime.toEpochMillis(DateTime.subtract(AT, {hours: 2})), costUsd: 0.25})
+			]),
+			'24h'
 		)
 		assert.strictEqual(usage.points.length, 96)
 		assert.strictEqual(usage.points[94], 1.25)
 		assert.strictEqual(usage.points[88], 0.25)
 		assert.strictEqual(Number.sumAll(usage.points), 1.5)
 		assert.isTrue(Option.exists(usage.peak, String.startsWith('peak $1.25 at ')))
-	})
-
-	it('lists each person’s spend only when more than one person spent', () => {
-		assert.deepStrictEqual(usageOf(windowOf([bucket({costUsd: 1})])).people, [])
-		const usage = usageOf(windowOf([bucket({costUsd: 1}), bucket({costUsd: 2, owner: KEN})]))
-		assert.deepStrictEqual(
-			Array.map(usage.people, line => [line.name, figureText(line.spend)]),
-			[
-				['ken', '$2.00'],
-				['ada', '$1.00']
-			]
-		)
 	})
 
 	it('names an app Gateway does not list by its words', () => {
@@ -183,7 +157,8 @@ it('conserves spend across fan-in and fan-out and keeps unused credentials acces
 			bucket({app: Option.some('stash'), costUsd: 2, model, provider: Option.some('anthropic')}),
 			bucket({app: Option.some('stash'), costUsd: 1, model, provider: Option.some('opencode')}),
 			bucket({costUsd: 1})
-		])
+		]),
+		'24h'
 	)
 	const flow = flowOf(Option.some(report), [], '7d', 'Claude Haiku 5.5')
 	assert.deepStrictEqual(Array.map(flow.targets, Struct.get('id')), ['anthropic', 'openai', 'opencode', ''])
@@ -195,4 +170,28 @@ it('conserves spend across fan-in and fan-out and keeps unused credentials acces
 		assert.strictEqual(Array.countBy(side, Struct.get('active')), 2)
 	}
 	assert.strictEqual(flowOf(Option.none(), [], '10m', '').targets.length, 3)
+})
+
+it('counts a stored call whose app does not read as Other, with its cost', () => {
+	const stored = {
+		at: DateTime.toEpochMillis(DateTime.subtract(AT, {hours: 1})),
+		costUncertain: 0,
+		costUsd: 0.5,
+		model: haiku,
+		provider: 'anthropic',
+		tokens: 1,
+		tokensUncertain: 0
+	}
+	const usage = usageOf(
+		windowOf(Array.map(['My Script', 'stash'], app => Schema.decodeUnknownSync(SpendBucket)({...stored, app}))),
+		'24h'
+	)
+	assert.deepStrictEqual(
+		Array.map(usage.apps, line => [line.name, figureText(line.spend)]),
+		[
+			['Stash', '$0.50'],
+			['Other', '$0.50']
+		]
+	)
+	assert.strictEqual(figureText(usage.total.spend), '$1.00')
 })

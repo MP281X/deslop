@@ -1,14 +1,14 @@
 import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, FileSystem, Layer, Option, Order, Stream, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, FileSystem, Function, Layer, Option, Order, Stream, pipe} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import type {AiUsageBucket} from './contract.ts'
+import type {AiUsageRoute} from './contract.ts'
 import {AiMetering, EVERYONE} from './server.ts'
 
 import {AiKeyId, AiKeyIdentity} from '#ai-proxy/contract.ts'
@@ -18,20 +18,23 @@ import {AiProxy} from '#ai-proxy/server.ts'
 const OWNER = UserId.make('github:1')
 const DAY = Duration.toMillis(Duration.days(1))
 
-function spend(window: {readonly report: {readonly series: readonly AiUsageBucket[]}}) {
+type Window = {readonly routes: readonly AiUsageRoute[]}
+
+// Each route's model, cost and whether `~` marks it, the costliest first.
+function spend(window: Window) {
 	return pipe(
-		window.report.series,
-		Array.sortBy(Order.mapInput(Order.flip(Order.Number), row => row.costUsd)),
-		Array.map(row => [row.spendSource, row.costUsd, row.estimatedCalls])
+		window.routes,
+		Array.sortBy(Order.mapInput(Order.flip(Order.Number), route => route.costUsd)),
+		Array.map(route => [Option.getOrElse(route.model, Function.constant('')), route.costUsd, route.costUncertain])
 	)
 }
 
-function receiptRows(window: {readonly report: {readonly series: readonly AiUsageBucket[]}}) {
-	return Array.map(window.report.series, row => [
-		row.spendSource,
-		row.unknownCostCalls,
-		row.unknownTokenRows,
-		row.costUsd
+function receipts(window: Window) {
+	return Array.map(window.routes, route => [
+		Option.getOrUndefined(route.provider),
+		route.costUncertain,
+		route.tokensUncertain,
+		route.costUsd
 	])
 }
 
@@ -74,50 +77,42 @@ it.layer(layer)(test =>
 				yield* record(
 					OWNER,
 					DateTime.makeUnsafe(12 * DAY),
-					`{"usage":{"cost":${payer[1]},"opencode":{"billing_source":"${payer[0]}"}}}`,
+					`{"model":"${payer[0]}","usage":{"cost":${payer[1]},"opencode":{"billing_source":"${payer[0]}"}}}`,
 					'opencode'
 				)
 			}
 			yield* record(
 				OWNER,
 				now,
-				'{"usage":{"cost":2.5,"opencode":{"billing_source":"openai","estimated":true}}}',
+				'{"model":"estimated","usage":{"cost":2.5,"opencode":{"billing_source":"openai","estimated":true}}}',
 				'opencode'
 			)
 			yield* record(OWNER, now, '{}', 'openai')
 			yield* record(
 				UserId.make('github:other'),
 				now,
-				'{"usage":{"cost":10,"opencode":{"billing_source":"openai"}}}',
+				'{"model":"other","usage":{"cost":10,"opencode":{"billing_source":"go"}}}',
 				'opencode'
 			)
 			assert.deepStrictEqual(spend(Option.getOrThrow(yield* Stream.runHead(metering.usage(OWNER, '7d')))), [
-				['openai', 2.5, 1],
-				['byok', 1.25, 0],
-				['go-plus', 1, 0],
-				['balance', 0.75, 0],
-				['go', 0.5, 0],
-				['free', 0.25, 0],
-				['openai', 0, 0]
+				['estimated', 2.5, true],
+				['byok', 1.25, true],
+				['go-plus', 1, false],
+				['balance', 0.75, false],
+				['go', 0.5, false],
+				['free', 0.25, false],
+				['', 0, true]
 			])
 			assert.deepStrictEqual(spend(Option.getOrThrow(yield* Stream.runHead(metering.usage(OWNER, '10m')))), [
-				['openai', 2.5, 1],
-				['openai', 0, 0]
+				['estimated', 2.5, true],
+				['', 0, true]
 			])
-			// An admin's report holds everyone's calls, each bucket naming its owner; a person's holds only their own.
-			const everyone = Option.getOrThrow(yield* Stream.runHead(metering.usage(EVERYONE, '10m')))
-			assert.deepStrictEqual(
-				pipe(
-					everyone.report.series,
-					Array.sortBy(Order.mapInput(Order.flip(Order.Number), row => row.costUsd)),
-					Array.map(row => [row.owner, row.costUsd])
-				),
-				[
-					['github:other', 10],
-					[OWNER, 2.5],
-					[OWNER, 0]
-				]
-			)
+			// An admin's report holds everyone's calls; a person's holds only their own.
+			assert.deepStrictEqual(spend(Option.getOrThrow(yield* Stream.runHead(metering.usage(EVERYONE, '10m')))), [
+				['other', 10, false],
+				['estimated', 2.5, true],
+				['', 0, true]
+			])
 		})
 	)
 )
@@ -141,15 +136,15 @@ it.layer(layer)(test =>
 			const routed = yield* observe('opencode')
 			const encoder = new TextEncoder()
 			yield* routed.write(encoder.encode('data: {"usage":{"input_tokens":10}}\n\n'))
-			assert.deepStrictEqual(receiptRows(yield* read), [
-				['byok', 1, 1, 0],
-				['openai', 1, 1, 0]
+			assert.deepStrictEqual(receipts(yield* read), [
+				['anthropic', true, true, 0],
+				['openai', true, true, 0]
 			])
 			yield* routed.write(encoder.encode('data: {"usage":{"opencode":{"billing_source":"go"}}}\n\n'))
-			assert.deepStrictEqual(receiptRows(yield* read), [
-				['byok', 1, 1, 0],
-				['go', 1, 1, 0],
-				['openai', 1, 1, 0]
+			assert.deepStrictEqual(receipts(yield* read), [
+				['anthropic', true, true, 0],
+				['openai', true, true, 0],
+				['opencode', true, true, 0]
 			])
 			yield* routed.write(encoder.encode('data: {"usage":{"output_tokens":2,"cost":0.5}}\n\n'))
 			yield* routed.save
@@ -160,11 +155,54 @@ it.layer(layer)(test =>
 				)
 			)
 			yield* partial.save
-			assert.deepStrictEqual(receiptRows(yield* read), [
-				['byok', 1, 1, 0.000001],
-				['go', 0, 0, 0.5],
-				['openai', 1, 1, 0]
+			assert.deepStrictEqual(receipts(yield* read), [
+				['openai', true, true, 0],
+				['opencode', false, false, 0.5],
+				['anthropic', true, true, 0.000001]
 			])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'an open report re-reads only the slots calls changed, and still matches a report read whole',
+		Effect.fnUntraced(function* () {
+			const metering = yield* AiMetering
+			const start = 40 * DAY + Duration.toMillis(Duration.hours(5))
+			yield* TestClock.setTime(start)
+			const call = Effect.fnUntraced(function* (hoursAgo: number, cost: number) {
+				const metered = yield* metering.observe(
+					AiKeyIdentity.make({keyId: AiKeyId.make('key'), owner: OWNER, provider: 'opencode'}),
+					{
+						app: Option.some('stash'),
+						at: DateTime.subtract(yield* DateTime.now, {hours: hoursAgo}),
+						model: Option.none()
+					},
+					{accepted: true, sse: false}
+				)
+				yield* metered.write(
+					new TextEncoder().encode(`{"usage":{"cost":${cost},"opencode":{"billing_source":"balance"}}}`)
+				)
+				return metered
+			})
+			const live = metering.usage(EVERYONE, '7d').pipe(Stream.runHead, Effect.flatMap(Effect.fromOption))
+			yield* (yield* call(100, 1)).save
+			yield* (yield* call(3, 2)).save
+			yield* live
+			// A call that began hours ago ends only now, and one arrives while nobody watches the next hour begin.
+			const late = yield* call(50, 4)
+			yield* live
+			yield* late.save
+			yield* (yield* call(0, 8)).save
+			yield* live
+			yield* TestClock.setTime(start + Duration.toMillis(Duration.hours(70)))
+			yield* (yield* call(0, 16)).save
+			const kept = yield* live
+			const whole = yield* metering.usage(OWNER, '7d').pipe(Stream.runHead, Effect.flatMap(Effect.fromOption))
+			assert.deepStrictEqual(kept, whole)
+			// The call made 100 hours before the first read has left the seven days.
+			assert.deepStrictEqual(spend(kept), [['', 30, false]])
 		})
 	)
 )

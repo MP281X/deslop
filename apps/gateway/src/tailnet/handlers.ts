@@ -1,4 +1,18 @@
-import {Array, Effect, Option, Order, Schema, Stream, String, Struct, pipe, Record, Tuple} from 'effect'
+import {
+	Array,
+	Deferred,
+	Duration,
+	Effect,
+	Option,
+	Order,
+	Schema,
+	Stream,
+	String,
+	Struct,
+	pipe,
+	Record,
+	Tuple
+} from 'effect'
 
 import {UserId} from '@deslop/runtime/shared/auth'
 
@@ -11,6 +25,9 @@ import {People} from '#people/server.ts'
 function profileName(profile: Profile) {
 	return String.isNonEmpty(profile.DisplayName) ? profile.DisplayName : profile.LoginName
 }
+
+// The page draws once it knows the devices, so a slow Tailscale holds it no longer than this and its devices join late.
+const PATIENCE = Duration.seconds(1)
 
 // Read the same minute-cached status as identity, only while an admin is watching.
 // Looking at a peer never registers a person or resolves a GitHub login again.
@@ -56,10 +73,17 @@ export const deviceHandlers = DeviceRpcs.toLayer(
 		})
 		return {
 			'tailnet.devices': () =>
-				Stream.tick('1 minute').pipe(
-					Stream.mapEffect(() => list),
-					Stream.changesWith(Schema.toEquivalence(Schema.Array(OnlineDevice)))
-				)
+				Effect.map(Deferred.make<void>(), known =>
+					Stream.tick('1 minute').pipe(
+						Stream.mapEffect(() => Effect.ensuring(list, Deferred.succeed(known, undefined))),
+						Stream.merge(
+							Stream.interruptWhen(
+								Stream.fromEffect(Effect.as(Effect.sleep(PATIENCE), Array.empty<OnlineDevice>())),
+								Deferred.await(known)
+							)
+						)
+					)
+				).pipe(Stream.unwrap, Stream.changesWith(Schema.toEquivalence(Schema.Array(OnlineDevice))))
 		}
 	})
 )

@@ -21,7 +21,7 @@ import type {Range} from '@deslop/components/range'
 import {APP_TINTS} from '@deslop/components/tokens'
 import {aiModelName} from '@deslop/runtime/shared/ai'
 
-import type {AiUsageBucket} from '#ai-metering/contract.ts'
+import type {AiUsageRoute} from '#ai-metering/contract.ts'
 import {AiProvider, PROVIDERS} from '#ai-proxy/contract.ts'
 import type {FixedKeyRow} from '#ai-proxy/contract.ts'
 
@@ -36,20 +36,20 @@ function modelMark(name: string) {
 	return ''
 }
 
-export function modelOf(bucket: AiUsageBucket) {
-	return pipe(bucket.model, Option.map(aiModelName), Option.filter(String.isNonEmpty))
+export function modelOf(route: AiUsageRoute) {
+	return pipe(route.model, Option.map(aiModelName), Option.filter(String.isNonEmpty))
 }
 
 // Aggregate the observed routes, never a product of the column totals. A model
 // can use several credentials and its maker need not be the billed provider.
-export function routesOf(buckets: readonly AiUsageBucket[]) {
+export function routesOf(routes: readonly AiUsageRoute[]) {
 	return pipe(
-		buckets,
-		Array.map(bucket => ({
-			app: Option.getOrElse(bucket.app, Function.constant('')),
-			cost: bucket.costUsd,
-			model: Option.getOrElse(modelOf(bucket), Function.constant('')),
-			provider: Option.getOrElse(bucket.provider, Function.constant(''))
+		routes,
+		Array.map(route => ({
+			app: Option.getOrElse(route.app, Function.constant('')),
+			cost: route.costUsd,
+			model: Option.getOrElse(modelOf(route), Function.constant('')),
+			provider: Option.getOrElse(route.provider, Function.constant(''))
 		})),
 		Array.groupBy(row => Array.join([row.app, row.provider, row.model], ':')),
 		Record.values,
@@ -69,15 +69,8 @@ export function scopePath(app: string, range: Range) {
 	return `/?app=${encodeURIComponent(app)}&range=${range}`
 }
 
-// One line of the spend: what an app, a model, a person or every call spent and counted, `~` marking an uncertain figure, and its share of the whole.
-export type UsageLine = {
-	readonly id: string
-	readonly name: string
-	// Its part of every call's spend, from 0 to 1, as the bar beside its figure.
-	readonly share: number
-	readonly spend: Figure
-	readonly tokens: string
-}
+// One line of the spend: what an app, a model or every call spent and counted, `~` marking an uncertain figure.
+export type UsageLine = {readonly id: string; readonly name: string; readonly spend: Figure; readonly tokens: string}
 
 export function flowOf(
 	usage: Option.Option<{
@@ -133,36 +126,28 @@ export function flowOf(
 		to: Field
 	) {
 		const scale = total > 0 ? 0.76 / rows / total : 0
-		function positions(nodes: readonly ReturnType<typeof node>[], field: Field) {
+		// Each node's routes, grouped once: a chart of many apps and models never goes through every route again for each pair.
+		const leaving = Array.groupBy(routes, Struct.get(from))
+		const arriving = Array.groupBy(routes, Struct.get(to))
+		function positions(
+			nodes: readonly ReturnType<typeof node>[],
+			grouped: Readonly<Record<string, ReturnType<typeof routesOf>>>
+		) {
 			return MutableHashMap.fromIterable(
 				Array.map(nodes, item =>
 					Tuple.make(
 						item.id,
-						item.center -
-							(scale *
-								Number.sumAll(
-									pipe(
-										routes,
-										Array.filter(r => r[field] === item.id),
-										Array.map(Struct.get('cost'))
-									)
-								)) /
-								2
+						item.center - (scale * Number.sumAll(Array.map(grouped[item.id] ?? [], Struct.get('cost')))) / 2
 					)
 				)
 			)
 		}
-		const a = positions(left, from)
-		const b = positions(right, to)
-		return Array.flatMap(left, source =>
-			Array.flatMap(right, target => {
-				const cost = Number.sumAll(
-					pipe(
-						routes,
-						Array.filter(r => r[from] === source.id && r[to] === target.id),
-						Array.map(Struct.get('cost'))
-					)
-				)
+		const a = positions(left, leaving)
+		const b = positions(right, arriving)
+		return Array.flatMap(left, source => {
+			const reached = Array.groupBy(leaving[source.id] ?? [], Struct.get(to))
+			return Array.flatMap(right, target => {
+				const cost = Number.sumAll(Array.map(reached[target.id] ?? [], Struct.get('cost')))
 				if (cost <= 0) return []
 				const start = pipe(a, MutableHashMap.get(source.id), Option.getOrElse(Function.constant(0)))
 				const end = pipe(b, MutableHashMap.get(target.id), Option.getOrElse(Function.constant(0)))
@@ -186,7 +171,7 @@ export function flowOf(
 					}
 				]
 			})
-		)
+		})
 	}
 	return {
 		apps,
