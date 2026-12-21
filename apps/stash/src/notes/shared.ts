@@ -333,14 +333,18 @@ export function sizeOfTitle(title: string) {
 	)
 }
 
-// The shape an article names for one of its saved pictures by the picture's address, as the cover's; none when it names none.
+// The shape an article names for one of its saved pictures by the picture's address, as the cover's; none when it names none outside code.
 export function namedSize(markdown: string, src: string) {
 	return pipe(
 		String.match(src, /\/pictures\/(?<position>\d{1,4})(?:\?|$)/u),
 		Option.flatMap(found =>
 			pipe(
-				String.matchAll(markdown, /\]\(picture:(?<position>\d{1,4}) "(?<title>[^"]*)"\)/gu),
-				Array.fromIterable,
+				String.split(markdown, FENCED_CODE),
+				// Code shows a picture's Markdown as text, never as a picture.
+				Array.filter((_, index) => index % 2 === 0),
+				Array.flatMap(part =>
+					Array.fromIterable(String.matchAll(part, /\]\(picture:(?<position>\d{1,4}) "(?<title>[^"]*)"\)/gu))
+				),
 				Array.findFirst(link => link[1] === found[1])
 			)
 		),

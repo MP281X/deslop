@@ -226,7 +226,7 @@ export function back($: Component.Step<Model, Message, never>) {
 
 // A drop answered: a link Stash already kept marks its row in place, where the list shows it, and nothing else moves.
 export function settled($: Component.Step<Model, Message, never>, input: Extract<Message, {_tag: 'Settled'}>) {
-	const next = $.set(settle($.model, input.action, input.problem))
+	const next = $.set(settle($.model, input))
 	if (!Action.isAnyOf(['Capture'])(input.action) || !Option.contains($.model.capturing, input.action.id)) {
 		return next
 	}

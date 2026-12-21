@@ -70,6 +70,8 @@ export const Thumbnail = Schema.Union([Schema.Literal('failed'), Schema.Struct({
 
 // A write on a note, and the note as it stood when asked: the note's row waits, dimmed, until the note changes or the write fails, so it never wakes for a moment before it goes.
 export class Waiting extends Schema.Class<Waiting, {readonly brand: unique symbol}>('stash/Waiting')({
+	// Which write this is, so only its own reply answers it: a late reply to an earlier write on the same note leaves it alone.
+	attempt: Schema.Int,
 	before: Schema.Option(NoteItem.json),
 	id: NoteId,
 	// A delete: its note leaves every list at once, and comes back only if the delete fails.
@@ -90,6 +92,8 @@ export type Model = typeof Model.Type
 export const Model = Schema.Struct({
 	account: AsyncResult.Schema({error: AuthError, success: Account}),
 	article: AsyncResult.Schema({error: ReadFailure, success: Schema.String}),
+	// How many writes on notes were sent, each wait numbered by it.
+	asked: Schema.Int,
 	capturing: Schema.Option(NoteId),
 	deleting: Schema.Option(NoteId),
 	// Where Delete was asked, so its question grows out of that place alone: a row's swipe, or the open note's bar.
@@ -149,7 +153,12 @@ export const Message = UiSchema.TaggedEnum({
 	SavedSignOut: {value: Schema.Boolean},
 	Search: {result: Model.fields.notes, revision: Schema.Int},
 	SearchText: {text: Schema.String},
-	Settled: {action: Action, problem: Schema.OptionFromUndefinedOr(Schema.String), saved: Schema.Option(NoteId)},
+	Settled: {
+		action: Action,
+		attempt: Schema.Int,
+		problem: Schema.OptionFromUndefinedOr(Schema.String),
+		saved: Schema.Option(NoteId)
+	},
 	Thumbnail: {file: Schema.Option(Schema.String), key: Schema.String},
 	// The home's verdict opens or closes what needs a look.
 	ToggleLook: {},
@@ -165,6 +174,7 @@ export function initialModel(route: StashRoute): Model {
 	return {
 		account: AsyncResult.initial(),
 		article: AsyncResult.initial(),
+		asked: 0,
 		capturing: Option.none(),
 		deleting: Option.none(),
 		deletingFrom: 'row',
@@ -213,21 +223,10 @@ function writtenNote(action: Action) {
 // Whether two readings of a note say the same, field by field: the copy a write keeps is a plain record, never the listed instance.
 const sameNote = Schema.toEquivalence(NoteItem.json)
 
-// Whether two readings of a note left it read the same: a repeat share that only moves its original link is no read.
+// Whether two readings of a note left it read the same: a repeat share that only moves its original link, or tags rebalanced apart from any read, is no read.
 const sameRead = Schema.toEquivalence(
 	NoteItem.json.mapFields(
-		Struct.pick([
-			'coverRevision',
-			'failure',
-			'issue',
-			'pictures',
-			'reread',
-			'retryAt',
-			'status',
-			'summary',
-			'tags',
-			'title'
-		])
+		Struct.pick(['coverRevision', 'failure', 'issue', 'pictures', 'reread', 'retryAt', 'status', 'summary', 'title'])
 	)
 )
 
@@ -287,12 +286,14 @@ export function begin(model: Model, action: Action) {
 				? Option.none<Model>()
 				: Option.some({
 						...model,
+						asked: Number.increment(model.asked),
 						capturing,
 						deleting: Option.filter(model.deleting, asked => asked !== id),
 						duplicate,
 						waiting: [
 							...Array.filter(model.waiting, found => found.id !== id),
 							Waiting.make({
+								attempt: Number.increment(model.asked),
 								before: Array.findFirst(valueOf(model.notes), note => note.id === id),
 								id,
 								removal: Action.isAnyOf(['Remove'])(action),
@@ -306,19 +307,20 @@ export function begin(model: Model, action: Action) {
 }
 
 // A write answered: a failure says why and wakes its row at once; a success keeps the row waiting until the note it changed arrives, then plays its haptic. A capture has no row to wait in. A retry keeps reading until its read lands, which may already have happened.
-export function settle(model: Model, action: Action, problem: Option.Option<string>) {
+export function settle(
+	model: Model,
+	reply: {readonly action: Action; readonly attempt: number; readonly problem: Option.Option<string>}
+) {
+	const action = reply.action
+	const problem = reply.problem
 	const id = writtenNote(action)
 	const isWrite = !Action.isAnyOf(['OpenLink'])(action)
 	const feedback = Option.isSome(problem) ? 'error' : 'success'
 	// A deleted share leaves the shares once its file is gone, and `discarding` keeps it hidden until a read of the shares omits it too; a failed delete shows it again.
 	const gone = Action.isAnyOf(['Discard'])(action) && Option.isNone(problem) ? Option.some(action.id) : Option.none()
-	// A reply answers only the write that asked it: a read again a delete took over answers nothing.
+	// A reply answers only the write that asked it: a read again a delete took over, or an earlier one, answers nothing.
 	function answers(found: Waiting) {
-		return (
-			Option.contains(id, found.id) &&
-			found.retry === Action.isAnyOf(['Retry'])(action) &&
-			found.removal === Action.isAnyOf(['Remove'])(action)
-		)
+		return Option.contains(id, found.id) && found.attempt === reply.attempt
 	}
 	// Once the server was seen reading a retried note, the read's outcome is what its row shows, not a failed reply.
 	const heard =
@@ -344,6 +346,7 @@ export function settle(model: Model, action: Action, problem: Option.Option<stri
 			}
 			return Result.succeed(
 				Waiting.make({
+					attempt: found.attempt,
 					before: found.before,
 					id: found.id,
 					removal: found.removal,
@@ -389,6 +392,7 @@ export function landed(model: Model, notes: Model['notes']) {
 	const waiting = Array.filterMap(model.waiting, found => {
 		if (found.retry) {
 			const next = Waiting.make({
+				attempt: found.attempt,
 				before: found.before,
 				id: found.id,
 				removal: false,

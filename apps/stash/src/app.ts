@@ -77,14 +77,15 @@ type Step = Component.Step<Model, Message, never>
 
 // Sends a write; its note's row waits until the write fails or the note changes, and every other row stays usable. A deleted save leaves at once, so the detail that showed it goes Back with it.
 function start($: Step, action: Action) {
-	const send = Command.map(Run.make({action}), answer => Message.Settled({action, ...answer}))
 	const leaving = Action.isAnyOf(['Remove'])(action) && Option.contains(articleOf($.model.route), action.id)
 	return Option.match(begin($.model, action), {
 		onNone: () => $.model,
-		onSome: next =>
-			leaving
+		onSome: next => {
+			const send = Command.map(Run.make({action}), answer => Message.Settled({action, attempt: next.asked, ...answer}))
+			return leaving
 				? $.set(showing($.model, next)).run(send, navigation.issue('back', $.model.route, parentOf($.model.route)))
 				: $.set(showing($.model, next)).run(send)
+		}
 	})
 }
 

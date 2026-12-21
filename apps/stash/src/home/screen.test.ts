@@ -75,6 +75,11 @@ function asked(model: Model, action: Action) {
 	return Option.getOrThrow(begin(model, action))
 }
 
+// The reply to the write asked last.
+function answer(model: Model, action: Action, problem: Option.Option<string>) {
+	return settle(model, {action, attempt: model.asked, problem})
+}
+
 it('takes a deleted note out of every list as it is asked, until the server stops listing it', () => {
 	const remove = Action.cases.Remove.make({id: ID})
 	const shown = AsyncResult.success([note('ready')])
@@ -82,7 +87,7 @@ it('takes a deleted note out of every list as it is asked, until the server stop
 	assert.deepStrictEqual(shownNotes(sent), [])
 	assert.isTrue(writing(sent))
 	assert.deepStrictEqual(shownNotes(landed(sent, shown)), [])
-	const answered = settle(sent, remove, Option.none())
+	const answered = answer(sent, remove, Option.none())
 	assert.deepStrictEqual(waitingNotes(answered), [ID])
 	assert.deepStrictEqual(answered.writes, {count: 1, feedback: 'success'})
 	// A list read before the delete landed still names the note: it stays out until a list omits it.
@@ -104,10 +109,10 @@ it('keeps a deleted share hidden until a read of the shares omits it, and shows 
 	const sent = asked({...listing(AsyncResult.success([])), refused: [share]}, discard)
 	assert.deepStrictEqual(shownShares(sent), [])
 	assert.isTrue(Option.isNone(begin(sent, discard)))
-	const answered = settle(sent, discard, Option.none())
+	const answered = answer(sent, discard, Option.none())
 	assert.deepStrictEqual(shownShares(landedShares(answered, [share])), [])
 	assert.deepStrictEqual(landedShares(answered, []).discarding, [])
-	assert.deepStrictEqual(shownShares(settle(sent, discard, Option.some('The file is busy.'))), [share])
+	assert.deepStrictEqual(shownShares(answer(sent, discard, Option.some('The file is busy.'))), [share])
 })
 
 it('hides a save being deleted from search results too, and shows it again where it stood if the delete fails', () => {
@@ -116,7 +121,7 @@ it('hides a save being deleted from search results too, and shows it again where
 	const found = AsyncResult.success([NoteItem.make(note('ready')), other])
 	const sent = asked(listing(found), remove)
 	assert.deepStrictEqual(Array.map(valueOf(withoutRemoved(found, sent.waiting)), Struct.get('id')), [other.id])
-	const failed = settle(sent, remove, Option.some('Stash did not answer in time.'))
+	const failed = answer(sent, remove, Option.some('Stash did not answer in time.'))
 	assert.deepStrictEqual(Array.map(valueOf(withoutRemoved(found, failed.waiting)), Struct.get('id')), [ID, other.id])
 })
 
@@ -132,8 +137,12 @@ it('puts a note back where it stood when its delete fails, and says why', () => 
 		createdAt: DateTime.makeUnsafe(-1),
 		id: NoteId.make('00000000-0000-4000-8000-000000000003')
 	})
-	const sent = asked(listing(AsyncResult.success([newer, NoteItem.make(note('ready')), older])), remove)
-	const answered = settle(sent, remove, Option.some('Stash did not answer in time.'))
+
+	const answered = answer(
+		asked(listing(AsyncResult.success([newer, NoteItem.make(note('ready')), older])), remove),
+		remove,
+		Option.some('Stash did not answer in time.')
+	)
 	assert.deepStrictEqual(Array.map(shownNotes(answered), Struct.get('id')), [newer.id, ID, older.id])
 	assert.deepStrictEqual(waitingNotes(answered), [])
 	assert.deepStrictEqual(answered.problem, Option.some('Stash did not answer in time.'))
@@ -141,7 +150,7 @@ it('puts a note back where it stood when its delete fails, and says why', () => 
 
 it('wakes a retried note at once when its write fails, and says why', () => {
 	const retry = Action.cases.Retry.make({id: ID})
-	const answered = settle(
+	const answered = answer(
 		asked(listing(AsyncResult.success([note('failed')])), retry),
 		retry,
 		Option.some('Stash did not answer in time.')
@@ -167,7 +176,7 @@ it('keeps a retried note reading in its place under the verdict, undimmed, from 
 	assert.deepStrictEqual(waitingNotes(sent), [])
 	assert.deepStrictEqual(rereadingNotes(sent), [ID])
 	// The write answers before the server shows the read: the row still reads Reading, in the same place.
-	const answered = settle(sent, retry, Option.none())
+	const answered = answer(sent, retry, Option.none())
 	assert.deepStrictEqual(lookIds(answered), [ID])
 	assert.deepStrictEqual(states(answered), ['Reading'])
 	// The server reads it: still in place.
@@ -187,8 +196,8 @@ it('ends a retry whose read already landed when the write answers, and one never
 	const retry = Action.cases.Retry.make({id: ID})
 	const sent = asked(listing(AsyncResult.success([note('failed')])), retry)
 	const done = landed(landed(sent, AsyncResult.success([note('organizing')])), AsyncResult.success([note('ready')]))
-	assert.deepStrictEqual(rereadingNotes(settle(done, retry, Option.none())), [])
-	const quiet = settle(sent, retry, Option.none())
+	assert.deepStrictEqual(rereadingNotes(answer(done, retry, Option.none())), [])
+	const quiet = answer(sent, retry, Option.none())
 	assert.deepStrictEqual(unseenRetries(quiet), [ID])
 	assert.deepStrictEqual(unstuck(quiet, ID), [])
 	// A read the server shows is never cut short.
@@ -206,17 +215,46 @@ it('lets a delete take over a note being read again', () => {
 	assert.deepStrictEqual(waitingNotes(removing), [ID])
 	assert.isTrue(Option.isNone(begin(removing, Action.cases.Retry.make({id: ID}))))
 	// The read's late failure answers nothing: the note stays gone, and the delete's own answer still governs.
-	const late = settle(removing, Action.cases.Retry.make({id: ID}), Option.some('Stash did not answer in time.'))
+	const late = settle(removing, {
+		action: Action.cases.Retry.make({id: ID}),
+		attempt: 1,
+		problem: Option.some('Stash did not answer in time.')
+	})
 	assert.deepStrictEqual(shownNotes(late), [])
 	assert.deepStrictEqual(late.problem, Option.none())
-	assert.deepStrictEqual(shownNotes(settle(late, Action.cases.Remove.make({id: ID}), Option.none())), [])
+	assert.deepStrictEqual(
+		shownNotes(settle(late, {action: Action.cases.Remove.make({id: ID}), attempt: 2, problem: Option.none()})),
+		[]
+	)
+	// The delete fails and the note is read again: the first read's late failure still answers nothing.
+
+	const again = asked(
+		settle(removing, {
+			action: Action.cases.Remove.make({id: ID}),
+			attempt: 2,
+			problem: Option.some('The file is busy.')
+		}),
+		Action.cases.Retry.make({id: ID})
+	)
+	const stale = settle(again, {
+		action: Action.cases.Retry.make({id: ID}),
+		attempt: 1,
+		problem: Option.some('Stash did not answer in time.')
+	})
+	assert.deepStrictEqual(rereadingNotes(stale), [ID])
+	assert.deepStrictEqual(stale.writes, again.writes)
+	assert.deepStrictEqual(stale.problem, again.problem)
 })
 
 it('lets a read the server showed decide its row when the write fails afterwards, and ignores a moved link', () => {
 	const retry = Action.cases.Retry.make({id: ID})
 	const failed = AsyncResult.success([NoteItem.make(note('failed'))])
-	const read = landed(asked(listing(failed), retry), AsyncResult.success([NoteItem.make(note('organizing'))]))
-	const dropped = settle(read, retry, Option.some('Stash did not answer in time.'))
+
+	const dropped = answer(
+		landed(asked(listing(failed), retry), AsyncResult.success([NoteItem.make(note('organizing'))])),
+		retry,
+		Option.some('Stash did not answer in time.')
+	)
 	assert.deepStrictEqual(rereadingNotes(dropped), [ID])
 	assert.deepStrictEqual(lookIds(dropped), [ID])
 	assert.deepStrictEqual(dropped.problem, Option.none())
@@ -224,8 +262,11 @@ it('lets a read the server showed decide its row when the write fails afterwards
 	const moved = AsyncResult.success([
 		NoteItem.make({...note('failed'), openUrl: Option.some('https://example.com/again')})
 	])
-	const quiet = settle(asked(listing(failed), retry), retry, Option.none())
+	const quiet = answer(asked(listing(failed), retry), retry, Option.none())
 	assert.deepStrictEqual(rereadingNotes(landed(quiet, moved)), [ID])
+	// Tags rebalanced apart from any read are no read either.
+	const retagged = AsyncResult.success([NoteItem.make({...note('failed'), tags: [TRAVEL]})])
+	assert.deepStrictEqual(rereadingNotes(landed(quiet, retagged)), [ID])
 })
 
 it('sends no second write on a note that is still waiting', () => {
@@ -562,7 +603,15 @@ it('leads the home with its verdict over failed reads and refused shares, the re
 		{
 			...model,
 			waiting: [
-				Waiting.make({before: Option.none(), id: ID, removal: false, retry: false, seen: false, settled: false})
+				Waiting.make({
+					attempt: 1,
+					before: Option.none(),
+					id: ID,
+					removal: false,
+					retry: false,
+					seen: false,
+					settled: false
+				})
 			]
 		},
 		now

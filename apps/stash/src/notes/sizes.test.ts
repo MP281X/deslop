@@ -44,4 +44,9 @@ it('finds the shape an article names for the picture at an address, and none for
 	)
 	assert.deepStrictEqual(namedSize(markdown, '/api/notes/n/pictures/12'), Option.none())
 	assert.deepStrictEqual(namedSize(markdown, '/api/notes/n/cover'), Option.none())
+	// An example in code names no picture.
+	assert.deepStrictEqual(
+		namedSize(`\`\`\`\n![A](picture:1 "600x200")\n\`\`\`\n\n${markdown}`, '/api/notes/n/pictures/1'),
+		Option.some({height: 400, width: 300})
+	)
 })
