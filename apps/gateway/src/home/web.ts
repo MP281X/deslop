@@ -1,131 +1,146 @@
-import {Array, Option, String} from 'effect'
+import {Array, Function, Option, Predicate, String} from 'effect'
 
-import {RESULTS, noneFor} from '@deslop/components/format'
-import {READY} from '@deslop/components/panes'
+import {APP_PORTS} from '@deslop/components/apps'
+import {figureText} from '@deslop/components/format'
 import {Range} from '@deslop/components/range'
-import {STATE_SYMBOLS} from '@deslop/components/sections'
-import {Segmented, SegmentButton} from '@deslop/components/web/controls'
-import {Empty} from '@deslop/components/web/feedback'
+import {Segmented, SegmentButton, IconButton} from '@deslop/components/web/controls'
+import {Block, Readout} from '@deslop/components/web/detail'
 import type {WebHost} from '@deslop/components/web/page'
+import {Sankey, SankeyPanel} from '@deslop/components/web/sankey'
 import {navSections} from '@deslop/components/web/shell'
 import type {PaneOptions} from '@deslop/components/web/shell'
-import {Mark} from '@deslop/components/web/status'
-import {Table, TableGroup, TableRow, Cell, Text, Meta} from '@deslop/components/web/table'
+import {Avatar, Mark} from '@deslop/components/web/status'
+import {Cell, Meta, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
 
-import {GatewayRoute} from '#reads'
+import {SECTIONS, deviceSymbol} from './screen.ts'
 
-import {DEVICES, deviceSymbol, HOME, SECTION_TITLES, shownSections} from './screen.ts'
-import type {Found} from './screen.ts'
-
-import {keysTable} from '#ai-proxy/web.ts'
 import type {ListedScreen} from '#identity/screen.ts'
-import {peopleTable} from '#people/web.ts'
-import {sessionsTable} from '#sessions/web.ts'
-import {SPEND_RANGE} from '#usage/contract.ts'
-import {spendBlock, usageTable} from '#usage/web.ts'
+import {personRows} from '#people/web.ts'
+import {sessionRows} from '#sessions/web.ts'
+import {spendContext} from '#usage/screen.ts'
 
-// Gateway's sections in the sidebar under its mark, which opens the spend; each says what holds for it now, such as People's waiting count.
+const NAME = {label: 'Person', width: 'minmax(0, 1fr)'}
+const ACTION = {end: true, label: 'Action', width: 'max-content'}
+
 export function sidebar(screen: ListedScreen) {
-	return navSections(shownSections({admin: screen.kind === 'directory'}), {
-		current: screen.section,
-		href: section =>
-			GatewayRoute.Home.href({
-				search: {
-					range: Option.liftPredicate(screen.range, range => range !== SPEND_RANGE),
-					section: Option.liftPredicate(section, found => found !== HOME)
-				}
-			}),
-		line: screen.lines,
-		press: section => (el, event) => screen.directory.open(el, event, section)
+	return navSections(SECTIONS, {
+		current: 'usage',
+		href: Function.constant('/'),
+		press: () => (el, event) => screen.directory.open(el, event, 'usage')
 	})
 }
 
-// What the bar's query finds, each kind under its section's own rows: people, sessions, keys, then the span's spend.
-function resultsPage(h: WebHost, screen: ListedScreen, found: Found) {
-	const shown = {...screen, home: {...screen.home, board: found.board}, members: found.members, waiting: found.waiting}
-	return {
-		content: found.none
-			? () => Empty(h, {symbol: STATE_SYMBOLS.search, title: noneFor('matches', String.trim(screen.query))})
-			: () => [
-					(Array.isReadonlyArrayNonEmpty(found.waiting) || Array.isReadonlyArrayNonEmpty(found.members)) &&
-						peopleTable(h, shown, {screen: shown}),
-					Option.exists(found.board, board => Array.isReadonlyArrayNonEmpty(board.rows)) &&
-						sessionsTable(h, shown, {title: SECTION_TITLES.sessions}),
-					Array.isReadonlyArrayNonEmpty(found.keys) && keysTable(h, found.keys, {screen, title: SECTION_TITLES.keys}),
-					...Option.toArray(Option.map(found.usage, spend => usageTable(h, spend)))
-				],
-		read: READY,
-		title: RESULTS
-	} satisfies PaneOptions<never>
+function scopeHref(path: string) {
+	const url = new URL(path, location.origin)
+	if (String.startsWith(url.hostname, 'gateway.')) url.hostname = String.replace(url.hostname, /^gateway\./u, 'scope.')
+	else url.port = String.String(APP_PORTS.scope)
+	return url.href
 }
 
-function devices(h: WebHost, screen: ListedScreen) {
-	if (Array.isReadonlyArrayEmpty(screen.home.devices)) return false
-	const name = {label: 'Device', width: 'minmax(0, 1fr)'}
-
-	return Table(h, {
-		columns: [name],
-		groups: [
-			TableGroup(h, {
-				count: screen.home.devices.length,
-				key: 'online',
-				rows: Array.map(screen.home.devices, device =>
-					TableRow(h, {key: device.name, lines: 2}).children(
-						Cell(h, name, {name: true}).children(
-							Mark(h, {symbol: deviceSymbol(device.os)}),
-							Text(h, {text: device.name}),
-							Meta(h, `${device.os} · ${device.owner}`)
+function tree(h: WebHost, screen: ListedScreen) {
+	function rows(node: ListedScreen['tree'][number]) {
+		const source = node.self ? 'You' : 'Tailnet'
+		return [
+			...(Predicate.isUndefined(node.person)
+				? [
+						TableRow(h, {key: node.id, lines: 1}).children(
+							Cell(h, NAME, {name: true}).children(
+								Avatar(h, {initial: String.toUpperCase(String.slice(node.name, 0, 1)), url: Option.none()}),
+								Text(h, {text: node.name}),
+								Meta(h, source)
+							)
 						)
+					]
+				: personRows(h, node.person, {screen})),
+			...Array.map(node.devices, device =>
+				TableRow(h, {key: `device:${device.name}`, lines: 1}).children(
+					Cell(h, NAME, {depth: 1, name: true}).children(
+						Mark(h, {symbol: deviceSymbol(device.os)}),
+						Text(h, {text: device.name}),
+						Meta(h, `${device.os} · Tailnet`)
 					)
-				),
-				title: DEVICES
-			})
-		],
-		headless: true,
-		key: 'devices',
-		label: DEVICES
-	})
-}
-
-function sectionPage(h: WebHost, screen: ListedScreen) {
-	const section = screen.section
-	if (section === 'usage') {
-		function spend() {
-			return spendBlock(h, screen.usage, screen.range, {heading: true})
-		}
-		return {
-			content: () => [
-				spend(),
-				Array.isReadonlyArrayNonEmpty(screen.requests) &&
-					peopleTable(h, {members: [], waiting: screen.requests}, {screen}),
-				devices(h, screen),
-				!screen.breakdownVisible && Option.getOrUndefined(Option.map(screen.usage, usage => usageTable(h, usage)))
-			],
-			controls: Segmented(h, 'Range').children(
-				Array.map(Range.literals, range =>
-					screen.pickSpan(SegmentButton(h, {current: screen.range === range, label: range}), 'click', range)
 				)
 			),
-			read: screen.home.sectionReads.usage,
-			title: SECTION_TITLES.usage,
-			waiting: spend
-		} satisfies PaneOptions<never>
+			...Array.map(node.sessions, session =>
+				TableRow(h, {key: session.id, lines: 1}).children(
+					Cell(h, NAME, {depth: 1, name: true}).children(
+						Mark(h, {symbol: 'globe'}),
+						Text(h, {text: session.browser}),
+						Meta(h, session.age)
+					),
+					Cell(h, ACTION).children(
+						screen.askEndSession(
+							IconButton(h, {
+								disabled: !screen.canEndSession,
+								label: `End ${node.name} ${session.browser} session`,
+								symbol: 'xmark'
+							}),
+							'click',
+							session.id
+						)
+					)
+				)
+			),
+			...(node.self
+				? Array.flatMap(Option.toArray(screen.home.board), board =>
+						Array.flatMap(board.rows, row => sessionRows(h, screen, row))
+					)
+				: [])
+		]
 	}
-	return {
-		content: () => {
-			if (section === 'keys') return keysTable(h, screen.keys.rows, {screen})
-			if (section === 'people') return peopleTable(h, screen, {screen})
-			return sessionsTable(h, screen)
-		},
-		read: screen.home.sectionReads[section],
-		title: SECTION_TITLES[section]
-	} satisfies PaneOptions<never>
+	const requests = Array.filter(screen.tree, node => node.person?.waiting === true)
+	const members = Array.filter(screen.tree, node => node.person?.waiting !== true)
+	return Table(h, {
+		columns: [NAME, ACTION],
+		groups: [
+			Array.isReadonlyArrayNonEmpty(requests) &&
+				TableGroup(h, {
+					count: screen.requests.length,
+					key: 'waiting',
+					rows: Array.flatMap(requests, rows),
+					title: 'Access requests'
+				}),
+			TableGroup(h, {count: members.length, key: 'members', rows: Array.flatMap(members, rows), title: 'People'})
+		],
+		headless: true,
+		key: 'people',
+		label: 'People'
+	})
 }
 
-// The page its sidebar item shows, under its title and the line saying how current it is; while the bar holds a query, what it finds across every page.
 export function page(h: WebHost, screen: ListedScreen) {
-	return Option.match(screen.found, {
-		onNone: () => sectionPage(h, screen),
-		onSome: found => resultsPage(h, screen, found)
-	})
+	return {
+		content: () =>
+			SankeyPanel(h, {
+				chart: [
+					Block(h, {key: 'spend', label: 'AI spend'}).children(
+						Readout(
+							h,
+							Option.match(screen.usage, {
+								onNone: () => ({context: 'AI spend', value: '—'}),
+								onSome: usage => ({
+									context: `${screen.kind === 'directory' ? 'AI spend · Everyone' : 'AI spend'} · ${spendContext(usage, screen.range)}`,
+									value: figureText(usage.total.spend)
+								})
+							})
+						)
+					),
+					Sankey(h, {
+						...screen.flow,
+						href: scopeHref,
+						manage: id => (el, event) => screen.manage(el, event, () => Option.some(id)),
+						model: id => (el, event) => screen.highlight(el, event, () => Option.some(id)),
+						writable: screen.keys.writable && !screen.keys.busy
+					})
+				],
+				details: tree(h, screen)
+			}),
+		controls: Segmented(h, 'Range').children(
+			Array.map(Range.literals, range =>
+				screen.pickSpan(SegmentButton(h, {current: screen.range === range, label: range}), 'click', range)
+			)
+		),
+		read: screen.home.sectionReads.usage,
+		title: 'Gateway'
+	} satisfies PaneOptions<never>
 }

@@ -65,7 +65,8 @@ function answer(screen: ListedScreen, person: PersonRow, act: PersonAct) {
 					style: allow ? PlatformColor('systemBackground') : {hierarchical: 'primary'}
 				}),
 				neutralTint,
-				Modifier.cases.controlSize.make({size: 'large'}),
+				Modifier.cases.controlSize.make({size: 'small'}),
+				Modifier.cases.frame.make({height: Option.some(44), width: Option.some(44)}),
 				...iconModifiers(`${actionLabel(act)} ${person.handle}`)
 			]),
 		'buttonPress',
@@ -73,13 +74,13 @@ function answer(screen: ListedScreen, person: PersonRow, act: PersonAct) {
 	)
 }
 
-// A request waiting for an answer, Deny and Allow side by side in its row, sent at once; once answered it says so in place, until the page is left.
+// A request waiting for an answer, Deny and Allow side by side in its row, sent at once; once answered it says so in place, until the directory reflects it.
 export function waitingEntry(screen: ListedScreen, theme: Theme, person: PersonRow) {
 	return row<never>(system, theme, {
 		action: Option.isNone(person.answered)
 			? system
 					.Stack<never>()
-					.prop('spacing', 8)
+					.prop('spacing', 0)
 					.children(answer(screen, person, 'deny'), answer(screen, person, 'approve'))
 			: undefined,
 		// The line under the name, one line in any column: the mark of where it signed in, then how long it has waited or its answer, such as `1 h`.

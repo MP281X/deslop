@@ -28,7 +28,7 @@ import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 import {ListedSession, SlotRequests, IDLE_DAYS, SLOTS, SLOT_MINUTES} from '@deslop/runtime/shared/identity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {CookieSession, LiveSession, RequestCount} from './contract.ts'
+import {CookieSession, DirectorySession, LiveSession, RequestCount} from './contract.ts'
 import {sessionsMigrations} from './migrations.ts'
 
 import type {Machine} from '#tailnet/server.ts'
@@ -73,8 +73,9 @@ export class Sessions extends Context.Service<
 		readonly forget: (secret: string) => Effect.Effect<void, AuthError>
 		readonly forgetPerson: (user: UserId) => Effect.Effect<void, AuthError>
 		readonly list: (user: UserId) => Effect.Effect<CookieSession[], AuthError>
-		// Every live session, whoever it belongs to, for the people list.
 		readonly live: Effect.Effect<LiveSession[], AuthError>
+		// Every live session, whoever it belongs to, for the people list.
+		readonly others: (viewer: UserId) => Stream.Stream<readonly DirectorySession[], AuthError>
 		readonly remove: (id: string, user: UserId) => Effect.Effect<void, AuthError>
 		readonly requests: (user: UserId, range: TimeFrame) => Stream.Stream<readonly SlotRequests[], AuthError>
 		readonly watch: (user: UserId, secret: Option.Option<string>) => Stream.Stream<readonly ListedSession[], AuthError>
@@ -293,8 +294,34 @@ export class Sessions extends Context.Service<
 					}, asAuthError('Cannot sign out the person; no changes committed')),
 					list,
 					live: everyLive,
+					others: viewer => {
+						const read = Effect.gen(function* () {
+							const since = cutoff(yield* DateTime.now)
+							return yield* SqlSchema.findAll({
+								Request: Schema.Void,
+								Result: DirectorySession,
+								execute: () =>
+									sql`SELECT id,userId,browser,createdAt,lastActivityAt FROM ${table} WHERE userId <> ${viewer} AND lastSeenAt > ${since} ORDER BY coalesce(lastActivityAt,createdAt) DESC,createdAt DESC`
+							})()
+						}).pipe(asAuthError('Cannot list browser sessions'))
+						return sql.reactive(['sessions'], read).pipe(
+							Stream.merge(
+								Stream.tick(REFRESH).pipe(
+									Stream.drop(1),
+									Stream.mapEffect(() => read)
+								)
+							),
+							Stream.changesWith(Schema.toEquivalence(Schema.Array(DirectorySession)))
+						)
+					},
 					remove: Effect.fn('Sessions.remove')(function* (id: string, user: UserId) {
-						yield* sql`DELETE FROM ${table} WHERE id = ${id} AND userId = ${user}`
+						const removed = yield* sql`DELETE FROM ${table} WHERE id = ${id} AND userId = ${user} RETURNING userId`
+						if (Array.isReadonlyArrayEmpty(removed)) {
+							return yield* AuthError.make({
+								message: 'Session no longer available.',
+								reason: AuthReason.cases.Failed.make({})
+							})
+						}
 						yield* changed(user, {identity: true})
 					}, asAuthError('Cannot sign out the session; no changes committed')),
 					requests: (user, range) =>

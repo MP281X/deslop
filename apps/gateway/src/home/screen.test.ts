@@ -18,8 +18,7 @@ import {
 	foldOfRoute,
 	homeOf,
 	requestBoard,
-	sectionOfRoute,
-	shownSections,
+	SECTIONS,
 	sessionBars,
 	shutFold,
 	toggleRoute,
@@ -73,21 +72,22 @@ function modelOf(sessions: readonly ListedSession[], requests: AsyncResult.Async
 		admission: Option.none(),
 		answered: [],
 		asking: Option.none(),
-		breakdownVisible: false,
 		devices: AsyncResult.initial(),
 		endFailed: Option.none(),
 		endPending: HashSet.empty(),
 		ending: Option.none(),
 		frame: [],
+		highlight: '',
 		keyBusy: false,
 		keyDraft: Option.none(),
 		keyError: Option.none(),
 		keyVersion: 0,
 		keys: AsyncResult.initial(),
+		others: AsyncResult.initial(),
 		people: AsyncResult.initial(),
-		query: '',
 		replacing: Option.none(),
 		requests,
+		revoking: false,
 		route: GatewayRoute.Home({search: {}}),
 		sessions: AsyncResult.success(sessions),
 		signInError: Option.none(),
@@ -283,23 +283,8 @@ it('keeps the rows of a read that failed to refresh and says the figures may be 
 	assert.isTrue(Option.isNone(homeOf(modelOf([phone], AsyncResult.success([])), now, Option.some(viewer)).stale))
 })
 
-it('lands on the spend for everyone, keeps People for admins, and opens a notification’s page', () => {
-	assert.deepStrictEqual(Array.map(shownSections({admin: true}), Struct.get('id')), [
-		'usage',
-		'people',
-		'sessions',
-		'keys'
-	])
-	assert.deepStrictEqual(Array.map(shownSections({admin: false}), Struct.get('id')), ['usage', 'sessions', 'keys'])
-	assert.strictEqual(sectionOfRoute(GatewayRoute.Home({search: {}}), {admin: true}), 'usage')
-	const notification = Option.getOrThrow(GatewayRoute.parse('/?section=people'))
-	assert.strictEqual(sectionOfRoute(notification, {admin: true}), 'people')
-	assert.strictEqual(sectionOfRoute(notification, {admin: false}), 'usage')
-	assert.strictEqual(sectionOfRoute(Option.getOrThrow(GatewayRoute.parse('/?session=mac')), {admin: false}), 'sessions')
-	assert.strictEqual(
-		sectionOfRoute(GatewayRoute.Home({search: {section: Option.some('keys')}}), {admin: false}),
-		'keys'
-	)
+it('uses one Gateway section across roles', () => {
+	assert.deepStrictEqual(Array.map(SECTIONS, Struct.get('id')), ['usage'])
 })
 
 it('keeps host and IP rows without inventing counts when activity is unavailable', () => {
@@ -337,15 +322,12 @@ it('allows ending only a live session that is neither current nor pending', () =
 	assert.deepStrictEqual(endable(sessions, HashSet.empty(), mac.id), Option.some(mac))
 })
 
-it('shows activity for the selected session or the first visible one in Sessions', () => {
+it('reads activity only for the selected session', () => {
 	const model = modelOf([phone, mac], AsyncResult.success([sent('phone', 12, 4, 1)]))
 	function home(open: Option.Option<SessionId>) {
 		return homeOf({...model, route: GatewayRoute.Home({search: {session: open}})}, now, Option.some(viewer))
 	}
 	assert.isTrue(Option.isNone(home(Option.none()).activity))
-	const sessions = {...model, route: GatewayRoute.Home({search: {section: Option.some('sessions')}})}
-	assert.isTrue(Option.getOrThrow(homeOf(sessions, now, Option.some(viewer)).activity).chart)
-	assert.deepStrictEqual(activitySession({...sessions, endPending: HashSet.make(phone.id)}), Option.some(mac.id))
 	assert.isFalse(Option.getOrThrow(home(Option.some(mac.id)).activity).chart)
 	assert.isTrue(Option.getOrThrow(home(Option.some(phone.id)).activity).chart)
 	const person = GatewayRoute.Home({search: {person: Option.some(UserId.make('github:2'))}})
@@ -353,23 +335,20 @@ it('shows activity for the selected session or the first visible one in Sessions
 })
 
 it('opens one row in place on its own page, and a second tap shuts it there', () => {
-	const people = GatewayRoute.Home({search: {section: Option.some('people')}})
+	const people = GatewayRoute.Home({search: {}})
 	const ada = Fold.cases.Person.make({id: UserId.make('github:2')})
-	const open = toggleRoute(people, ada, {admin: true})
-	assert.strictEqual(GatewayRoute.print(open), '/?person=github%3A2&section=people')
+	const open = toggleRoute(people, ada)
+	assert.strictEqual(GatewayRoute.print(open), '/?person=github%3A2')
 	assert.deepStrictEqual(foldOfRoute(open), Option.some(ada))
-	assert.strictEqual(GatewayRoute.print(toggleRoute(open, ada, {admin: true})), '/?section=people')
+	assert.strictEqual(GatewayRoute.print(toggleRoute(open, ada)), '/')
 	const macFold = Fold.cases.Session.make({id: mac.id})
-	const moved = toggleRoute(open, macFold, {admin: true})
-	assert.strictEqual(GatewayRoute.print(moved), '/?section=people&session=mac')
+	const moved = toggleRoute(open, macFold)
+	assert.strictEqual(GatewayRoute.print(moved), '/?session=mac')
 	const linked = Option.getOrThrow(GatewayRoute.parse('/?session=mac'))
 	if (!Predicate.isTagged(linked, 'Home')) return assert.fail('Expected the home')
-	assert.strictEqual(GatewayRoute.print(toggleRoute(linked, macFold, {admin: false})), '/?section=sessions')
+	assert.strictEqual(GatewayRoute.print(toggleRoute(linked, macFold)), '/')
 	const ranged = GatewayRoute.Home({search: {range: Option.some('7d')}})
-	assert.strictEqual(
-		GatewayRoute.print(toggleRoute(ranged, ada, {admin: true})),
-		'/?person=github%3A2&range=7d&section=usage'
-	)
+	assert.strictEqual(GatewayRoute.print(toggleRoute(ranged, ada)), '/?person=github%3A2&range=7d')
 })
 
 it('takes a session whose end is on its way off the board at once', () => {
@@ -380,12 +359,9 @@ it('takes a session whose end is on its way off the board at once', () => {
 
 it('shuts the open row when a write takes it off the list, and leaves another open row alone', () => {
 	const open = GatewayRoute.Home({search: {session: Option.some(mac.id)}})
-	assert.strictEqual(shutFold(open, Fold.cases.Session.make({id: mac.id}), {admin: false}).length, 1)
-	assert.strictEqual(shutFold(open, Fold.cases.Session.make({id: phone.id}), {admin: false}).length, 0)
-	assert.strictEqual(
-		shutFold(GatewayRoute.Home({search: {}}), Fold.cases.Session.make({id: mac.id}), {admin: false}).length,
-		0
-	)
+	assert.strictEqual(shutFold(open, Fold.cases.Session.make({id: mac.id})).length, 1)
+	assert.strictEqual(shutFold(open, Fold.cases.Session.make({id: phone.id})).length, 0)
+	assert.strictEqual(shutFold(GatewayRoute.Home({search: {}}), Fold.cases.Session.make({id: mac.id})).length, 0)
 })
 
 it('says the requests could not refresh for a session open in place', () => {

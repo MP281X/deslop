@@ -50,6 +50,7 @@
 		"./web/portfolio.css": "./src/web/portfolio.css",
 		"./web/reader": "./src/web/reader.ts",
 		"./web/route": "./src/web/route.ts",
+		"./web/sankey": "./src/web/sankey.ts",
 		"./web/shell": "./src/web/shell.ts",
 		"./web/status": "./src/web/status.ts",
 		"./web/system.css": "./src/web/system.css",

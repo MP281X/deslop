@@ -2,7 +2,7 @@ import {Array, Effect, Option, Predicate, Record, Schema, String, pipe} from 'ef
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
-import {AuthError, RpcAdmin, RpcMember} from '@deslop/runtime/shared/auth'
+import {AuthError, RpcAdmin, RpcMember, UserId} from '@deslop/runtime/shared/auth'
 
 // Tailscale's user ids exceed JavaScript's safe integers, so every number in its answers is read as the decimal text it wrote.
 function exactNumbers(_key: string, value: unknown, context: {readonly source?: string}) {
@@ -95,7 +95,8 @@ export const StatusJson = Schema.fromJsonString(Status, {reviver: exactNumbers})
 export class OnlineDevice extends Schema.Class<OnlineDevice, {readonly brand: unique symbol}>('gateway/OnlineDevice')({
 	name: Schema.NonEmptyString,
 	os: Schema.String,
-	owner: Schema.String
+	owner: Schema.String,
+	ownerId: UserId
 }) {}
 
 export const DeviceRpcs = RpcGroup.make(

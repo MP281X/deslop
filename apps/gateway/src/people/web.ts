@@ -2,9 +2,10 @@ import {Array, Option, Predicate} from 'effect'
 
 import {inZone} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
+import {sectionOf} from '@deslop/components/sections'
 import {Icon} from '@deslop/components/web'
 import type {LogoName} from '@deslop/components/web'
-import {Button} from '@deslop/components/web/controls'
+import {Button, IconButton} from '@deslop/components/web/controls'
 import type {ButtonVariant} from '@deslop/components/web/controls'
 import {Facts} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
@@ -20,7 +21,7 @@ import type {PersonAct} from '@deslop/runtime/shared/identity'
 import {actionLabel, answerId, standingOf} from './screen.ts'
 import type {PersonRow, SignIn} from './screen.ts'
 
-import {Fold, NO_PEOPLE, PEOPLE_GROUPS, SECTION_SYMBOLS, foldId} from '#home/screen.ts'
+import {Fold, NO_PEOPLE, PEOPLE_GROUPS, SECTIONS, foldId} from '#home/screen.ts'
 import type {DirectoryScreen, ListedScreen} from '#identity/screen.ts'
 
 const VARIANTS = {approve: 'primary', deny: 'default', remove: 'danger'} as const satisfies Record<
@@ -41,13 +42,18 @@ const PERSON_COLUMNS = {
 function personAction(h: WebHost, screen: ListedScreen, person: PersonRow, act: PersonAct) {
 	const disabled = screen.kind !== 'directory' || Option.isNone(screen.ask) || Option.isSome(screen.answering)
 	const label = `${actionLabel(act)} ${person.handle}`
+	if (act !== 'remove') {
+		return screen.choose(IconButton(h, {disabled, label, symbol: ACTS[act].symbol}).key(act), 'click', () =>
+			Option.some(answerId(act, person.id))
+		)
+	}
 	return screen
 		.choose(
 			Button(h, {disabled, variant: VARIANTS[act]}).key(act).attrs({'aria-label': label, title: label}),
 			'click',
 			() => Option.some(answerId(act, person.id))
 		)
-		.children(Icon(h, ACTS[act].symbol, 14), act === 'remove' && actionLabel(act))
+		.children(Icon(h, ACTS[act].symbol, 14), actionLabel(act))
 }
 
 // The line under a name: a request's sign-in mark and how long it has waited, such as `1 h`, on one line however narrow; a member's where they signed in and when they were last active.
@@ -58,8 +64,8 @@ function personLine(h: WebHost, person: PersonRow) {
 		.children(Icon(h, SIGN_IN_MARKS[person.source], 12), ` ${person.brief}`)
 }
 
-// A person's row, opening in place what People knows of them: their account, where they signed in and when they were last active. A request answers from its row with Allow and Deny, and once answered says so in place until the page is left; a member's Remove waits in the opened part and asks first. An MCP view passes no screen and reads it only.
-function personRows(h: WebHost, person: PersonRow, options: {readonly screen?: ListedScreen} = {}) {
+// A person's row, opening in place what People knows of them: their account, where they signed in and when they were last active. A request answers from its row with Allow and Deny, and once answered says so in place until the directory reflects it; a member's Remove waits in the opened part and asks first. An MCP view passes no screen and reads it only.
+export function personRows(h: WebHost, person: PersonRow, options: {readonly screen?: ListedScreen} = {}) {
 	const screen = options.screen
 	const fold = Fold.cases.Person.make({id: person.id})
 	const open = Predicate.isNotUndefined(screen) && Option.exists(screen.fold, found => foldId(found) === foldId(fold))
@@ -78,7 +84,7 @@ function personRows(h: WebHost, person: PersonRow, options: {readonly screen?: L
 					? undefined
 					: screen.toggle(RowFold(h, {expanded: open, label: `${verb} ${person.name}`}), 'click', fold),
 				Avatar(h, {initial: person.mark.initial, url: person.mark.url}),
-				Predicate.isUndefined(screen)
+				Predicate.isUndefined(screen) || waiting
 					? Text(h, {text: person.name})
 					: RowTarget(
 							h,
@@ -121,7 +127,7 @@ export function peopleTable(
 	options: {readonly screen?: ListedScreen} = {}
 ) {
 	if (Array.isReadonlyArrayEmpty(people.waiting) && Array.isReadonlyArrayEmpty(people.members)) {
-		return Empty(h, {symbol: SECTION_SYMBOLS.people, title: NO_PEOPLE})
+		return Empty(h, {symbol: sectionOf(SECTIONS, 'usage').symbol, title: NO_PEOPLE})
 	}
 	const standing = standingOf(people)
 	return Table(h, {

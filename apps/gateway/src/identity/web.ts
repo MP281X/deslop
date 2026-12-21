@@ -3,25 +3,22 @@ import {Option} from 'effect'
 import type {View} from 'effect/ui'
 
 import {failureAlert} from '@deslop/components/components'
-import {noneWithin} from '@deslop/components/format'
 import type {PaneLeaf} from '@deslop/components/model'
 import {problemScreen} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
-import {SearchInput} from '@deslop/components/web/controls'
-import {Empty, Dialog} from '@deslop/components/web/feedback'
+import {Dialog} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
-import {SEARCH_OR_JUMP, Screen, Shell} from '@deslop/components/web/shell'
+import {Screen, Shell} from '@deslop/components/web/shell'
 
 import type {GatewayScreen} from '#app'
 
 import {MISSING_PAGE, accessProblem} from './screen.ts'
 
 import {replaceDialog} from '#ai-proxy/web.ts'
-import {SEARCH_PROMPT, SECTION_SYMBOLS, paneNotice} from '#home/screen.ts'
+import {paneNotice} from '#home/screen.ts'
 import {page, sidebar} from '#home/web.ts'
 import {askDialog} from '#people/web.ts'
 import {endingDialog} from '#sessions/web.ts'
-import {usageTable} from '#usage/web.ts'
 
 type WebLeaf = PaneLeaf<View.Input<never>>
 
@@ -44,39 +41,19 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 				: undefined
 		})
 	}
-	const breakdown = Option.filter(screen.usage, () => screen.breakdownVisible)
-	const overview = screen.section === 'usage' && Option.isNone(screen.found)
 	return Screen(h).children(
 		Shell(h, {
 			account: {...screen.accountSignOut, signIn: screen.authenticate},
 			app: 'gateway',
 			back: Option.none(),
-			beside: overview,
-			detail: overview
-				? {
-						content: () =>
-							Option.getOrUndefined(
-								Option.map(breakdown, usage =>
-									usage.empty
-										? Empty(h, {symbol: SECTION_SYMBOLS.usage, title: noneWithin('AI calls', screen.range)})
-										: usageTable(h, usage)
-								)
-							),
-						read: screen.home.breakdownRead,
-						title: 'Breakdown'
-					}
-				: undefined,
+			beside: false,
+			detail: undefined,
 			list: page(h, screen),
-			listKey: screen.section,
+			listKey: 'gateway',
 			monochromeMarks: true,
 			name: 'Gateway',
 			notice: paneNotice(screen),
 			retry: screen.retry,
-			// Keyboard search covers people, sessions, keys and spend, across every page.
-			search: screen
-				.search(SearchInput(h, {label: SEARCH_PROMPT, placeholder: SEARCH_OR_JUMP}), 'input')
-				.attr('name', 'search')
-				.value(screen.query),
 			sections: sidebar(screen)
 		}),
 		replaceDialog(h, screen),

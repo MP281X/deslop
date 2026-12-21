@@ -105,6 +105,7 @@ export class AiKeyState extends Schema.Class<AiKeyState, {readonly brand: unique
 
 export const AiProxyRpcs = RpcGroup.make(
 	Rpc.make('ai-proxy.key', {error: AuthError, stream: true, success: Schema.Array(AiKeyEntry)}),
+	Rpc.make('ai-proxy.removeKey', {error: AuthError, payload: {provider: AiProvider}}),
 	Rpc.make('ai-proxy.setKey', {error: AuthError, payload: AiSetKey})
 ).middleware(RpcMember)
 

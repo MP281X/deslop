@@ -1,8 +1,9 @@
 import {Schema} from 'effect'
 
+import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {SessionId, UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, RpcAdmin, RpcMember, SessionId, UserId} from '@deslop/runtime/shared/auth'
 
 // One browser signed in at Gateway; its cookie holds the secret whose hash is the id.
 export class CookieSession extends Model.Class<CookieSession>('CookieSession')({
@@ -32,3 +33,15 @@ export class RequestCount extends Model.Class<RequestCount>('RequestCount')({
 }) {
 	static readonly table = 'session_requests'
 }
+
+// A directory row carries activity times and the browser family, without the user agent or address.
+export class DirectorySession extends Schema.Class<DirectorySession, {readonly brand: unique symbol}>(
+	'gateway/DirectorySession'
+)({...LiveSession.fields, browser: Schema.String, createdAt: CookieSession.fields.createdAt, id: SessionId}) {}
+
+export const DirectorySessions = RpcGroup.make(
+	Rpc.make('sessions.others', {error: AuthError, stream: true, success: Schema.Array(DirectorySession)}),
+	Rpc.make('sessions.revoke', {error: AuthError, payload: {id: SessionId, person: UserId}})
+)
+	.middleware(RpcAdmin)
+	.middleware(RpcMember)

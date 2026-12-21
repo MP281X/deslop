@@ -33,8 +33,7 @@ registerPhone(
 				layerIPhoneShell({
 					name: 'gateway',
 					notifications: true,
-					replace: person =>
-						isHome(person) && (Option.isSome(person.search.person) || Option.contains(person.search.section, 'people')),
+					replace: person => isHome(person) && Option.isSome(person.search.person),
 					route: GatewayRoute
 				})
 			)

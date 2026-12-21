@@ -4,10 +4,12 @@ import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {identifyRequestOf, route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
-import {CurrentUser, SessionId} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason, CurrentAdmin, CurrentUser, SessionId} from '@deslop/runtime/shared/auth'
 import {ListedSession, SessionsRpcs} from '@deslop/runtime/shared/identity'
 
+import {DirectorySession, DirectorySessions} from './contract.ts'
 import {Sessions} from './server.ts'
+import {browserOf} from './shared.ts'
 
 import {authResponse} from '#identity/handlers.ts'
 import {Tailnet, isTailnetAddress, machineCaller} from '#tailnet/server.ts'
@@ -68,6 +70,32 @@ export const sessionsHandlers = SessionsRpcs.toLayer(
 							)
 					)
 				)
+		}
+	})
+)
+
+export const directoryHandlers = DirectorySessions.toLayer(
+	Effect.gen(function* () {
+		const sessions = yield* Sessions
+		return {
+			'sessions.others': () =>
+				Stream.unwrap(
+					Effect.map(CurrentAdmin, admin =>
+						Stream.map(
+							sessions.others(admin.id),
+							Array.map(row => DirectorySession.make(Struct.assign(row, {browser: browserOf(row.browser)})))
+						)
+					)
+				),
+			'sessions.revoke': Effect.fnUntraced(function* (input) {
+				if (input.person === (yield* CurrentAdmin).id) {
+					return yield* AuthError.make({
+						message: 'Use your own session controls.',
+						reason: AuthReason.cases.Failed.make({})
+					})
+				}
+				yield* sessions.remove(input.id, input.person)
+			})
 		}
 	})
 )
