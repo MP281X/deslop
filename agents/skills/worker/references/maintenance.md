@@ -1,6 +1,6 @@
 # Maintenance
 
-This file is the desired state of `worker`. A pass runs on request or from the nightly Codex housekeeping schedule: Update, then compare actual state with [State](#state), Reconcile safe differences (install missing declared tools, remove undeclared recreatable state), recheck, and report only faults, denied steps and remaining drift (one row each with item, owner and rule).
+This file is the desired state of `worker`. A pass runs on request or from the nightly housekeeping schedule: Update, then compare actual state with [State](#state), Reconcile safe differences (install missing declared tools, remove undeclared recreatable state), recheck, and report only faults, denied steps and remaining drift (one row each with item, owner and rule).
 
 - **User-only:** `t3 update`, `t3 doctor --fix`, `t3 service restart`, reboots.
 - **Never touch:** history (T3 DBs/logs, `~/.claude/projects`, `~/.codex/sessions`, `~/.gemini/antigravity-cli/conversations`, `~/.t3/userdata/providers/antigravity`, apart from the [Agent links](#agent-links) config symlinks), credentials, `~/dumps`, production and preview data, branch protections, live work (running jobs, previews in use, threads with an active turn), project roots (`~/deslop`, `~/dual`) and active checkouts beyond [Update](#update)’s fast-forward, and the AWS CLI beyond its update.

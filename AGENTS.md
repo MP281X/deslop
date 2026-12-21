@@ -13,8 +13,8 @@ One developer, one user. Break routes, RPCs, keys and stored shapes rather than 
 
 - **Tests.** Our own logic only, with Effect layer stand-ins. No UI, request or regression tests.
 - **Contracts.** Serve changed RPCs and MCP tools on scratch data with `node apps/<app>/dist/server.js` after `vp run build`.
-- **Web.** Rows and controls: 1512×982 and Duo folded (466×678, Safari width 382). Shell and layout: also 3440×1440 and Duo open (669×951).
+- **Web.** Rows and controls: desktop (1512×982) and mobile (466×678, Safari width 382). Shell and layout: also 3440×1440 and 669×951.
 - **Web speed & MCP views.** Compare web vitals with `node tools/proof/vitals.js --keep <dir>` before building, then `node tools/proof/vitals.js --before <dir> [--viewport 382x678]`. Capture built MCP views across light/dark and narrow/wide hosts with `node tools/proof/mcp-views.js <out-dir> [app ...] [--clip <app>/<tool>]`.
-- **Native.** Use the Duo Simulator for iPhone views and native features. Fold mid-gesture, reverse and resume; check jumps, keyboard focus, light/dark and reduced motion/transparency, and record both poses for fold-sensitive changes.
+- **Native.** Use the Duo Simulator for iPhone views and native features. Fold mid-gesture, reverse and resume; check jumps, keyboard focus, light/dark and reduced motion/transparency, and record all three poses for fold-sensitive changes (folded, open landscape, open portrait).
 - **Stacks.** Treat a stack as one delivery unless the user specifies otherwise. Keep lower layers coherent with targeted checks, run full validation, builds and integrated review on the stack tip, and revalidate the combined result whenever a layer changes.
 - **Agent changes.** Refresh [agent links](agents/skills/worker/references/maintenance.md#agent-links) when adding or removing a skill.
