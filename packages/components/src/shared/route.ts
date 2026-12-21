@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, pipe} from 'effect'
+import {Array, Function, HashMap, Number, Option, Order, Struct, pipe} from 'effect'
 
 // Half the strip is shared evenly between the rides and the rest by their length, so a 14 min feeder before a 3 h ride still leaves room for both stations' names.
 const EVEN_SHARE = 0.5
@@ -56,5 +56,100 @@ export function routeLabel(route: Route) {
 			)
 		),
 		Array.join(', ')
+	)
+}
+
+// The room kept between two stops' labels on a strip, in points or pixels.
+export const ROUTE_LABEL_GAP = 8
+
+// One stop's labels as a strip lays them out: where its dot sits, from 0 to 1, the width of its name or its time, whichever is wider, and whether it needs attention.
+export type RouteLabel = {readonly alert: boolean; readonly place: number; readonly width: number}
+
+// A stop whose labels the strip still tries to show, by its place among all the stops.
+type ShownLabel = RouteLabel & {readonly index: number}
+
+// A middle stop, and how close its dot comes to its shown neighbours'.
+type CrowdedLabel = ShownLabel & {readonly room: number}
+
+// Each stop's start once `shown` fits: the first from the leading edge, the last to the trailing edge, the rest centred on their dots, then nudged apart so no two come closer than the gap and kept inside the strip. Where they cannot all fit, it tries again without the middle stop that gives way first, a quiet one before one that needs attention and then the most crowded; with no middle stop left, only the ends keep their labels.
+function fitShown(
+	labels: readonly RouteLabel[],
+	shown: readonly ShownLabel[],
+	width: number
+): readonly Option.Option<number>[] {
+	const last = Number.decrement(labels.length)
+	const [, pushed] = Array.mapAccum(shown, Option.none<number>(), (end, stop) => {
+		const centred = stop.index === last ? width - stop.width : width * stop.place - stop.width / 2
+		const wanted = stop.index === 0 ? 0 : centred
+		const start = Option.match(end, {
+			onNone: () => wanted,
+			onSome: found => Number.max(wanted, found + ROUTE_LABEL_GAP)
+		})
+		return [Option.some(start + stop.width), {start, width: stop.width}]
+	})
+	const [, pulled] = pipe(
+		pushed,
+		Array.reverse,
+		Array.mapAccum(width + ROUTE_LABEL_GAP, (next, stop) => {
+			const start = Number.min(stop.start, next - ROUTE_LABEL_GAP - stop.width)
+			return [start, start]
+		})
+	)
+	return pipe(
+		pulled,
+		Array.reverse,
+		Option.liftPredicate(starts => Option.exists(Array.head(starts), first => first >= -0.5)),
+		Option.match({
+			onNone: () =>
+				pipe(
+					shown,
+					Array.map(
+						(stop, at) =>
+							({
+								...stop,
+								room: Number.min(
+									stop.place - (shown[Number.decrement(at)]?.place ?? 0),
+									(shown[Number.increment(at)]?.place ?? 1) - stop.place
+								)
+							}) satisfies CrowdedLabel
+					),
+					Array.drop(1),
+					Array.dropRight(1),
+					Array.match({
+						onEmpty: () =>
+							Array.map(labels, (label, index) =>
+								Option.liftPredicate(index === 0 ? 0 : width - label.width, () => index === 0 || index === last)
+							),
+						onNonEmpty: middle => {
+							const drop = Array.min(
+								middle,
+								pipe(
+									Order.Boolean,
+									Order.mapInput((stop: CrowdedLabel) => stop.alert),
+									Order.combine(Order.mapInput(Order.Number, (stop: CrowdedLabel) => stop.room))
+								)
+							)
+							return fitShown(
+								labels,
+								Array.filter(shown, stop => stop.index !== drop.index),
+								width
+							)
+						}
+					})
+				),
+			onSome: starts => {
+				const byStop = pipe(shown, Array.map(Struct.get('index')), Array.zip(starts), HashMap.fromIterable)
+				return Array.map(labels, (_, index) => HashMap.get(byStop, index))
+			}
+		})
+	)
+}
+
+// Where each stop's labels start along a strip `width` wide, or none for a stop that gives up its labels so no two labels overlap; its dot still marks it, and the ends always keep theirs.
+export function fitRouteLabels(labels: readonly RouteLabel[], width: number) {
+	return fitShown(
+		labels,
+		Array.map(labels, (label, index) => ({...label, index})),
+		width
 	)
 }

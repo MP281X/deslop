@@ -44,6 +44,19 @@ export function deleteItem(id: string, options: {disabled: boolean}) {
 	})
 }
 
+// The standard system controls whose symbol alone says what they do, as iOS draws them: Close, Back, a disclosure's chevron, the sort's chevrons, Share, the keyboard's Dismiss, Confirm's checkmark and Delete's trash. A toolbar draws an action with one of these as its symbol alone, where the system places it; `@deslop/lint`'s `action-symbol` allows a symbol alone only from the same list.
+export const SYSTEM_CONTROL_SYMBOLS: readonly string[] = [
+	'checkmark',
+	'chevron.backward',
+	'chevron.down',
+	'chevron.right',
+	'chevron.up',
+	'keyboard.chevron.compact.down',
+	'square.and.arrow.up',
+	'trash',
+	'xmark'
+]
+
 // The question before a destructive action, worded alike on every surface: the action's own word, then what it acts on, such as “Delete FR 206?” or “Remove @ada?”. The dialog's button repeats the word.
 export function confirmTitle(action: string, subject: string) {
 	return `${action} ${subject}?`

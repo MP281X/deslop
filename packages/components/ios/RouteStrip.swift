@@ -55,11 +55,28 @@ struct RouteStripView: ExpoSwiftUI.View {
 
   var body: some View {
     let places = positions
-    VStack(alignment: .leading, spacing: 6) {
-      labels(places, top: true)
+    // The names over the line and the times and notes under it, in one layout, so a stop that has no room drops its name and its time together.
+    RouteLabels(places: places, alerts: props.stops.map(\.alert), spacing: 6) {
+      ForEach(Array(props.stops.enumerated()), id: \.offset) { index, stop in
+        Text(stop.name).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
+      }
+      ForEach(Array(props.stops.enumerated()), id: \.offset) { index, stop in
+        VStack(alignment: alignment(index), spacing: 2) {
+          Text(stop.time).font(.footnote).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+          if !stop.note.isEmpty {
+            Label(stop.note, systemImage: stop.alert ? "exclamationmark.triangle.fill" : "arrow.triangle.swap")
+              .labelStyle(.titleAndIcon)
+              .font(.footnote.weight(stop.alert ? .semibold : .regular))
+              .monospacedDigit()
+              .foregroundStyle(stop.alert ? ink(stop) : .secondary)
+              .lineLimit(1)
+          }
+        }
+        .fixedSize()
+      }
       line(places).frame(height: dot + 2)
-      labels(places, top: false)
     }
+    .clipped()
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text(props.label))
   }
@@ -86,56 +103,106 @@ struct RouteStripView: ExpoSwiftUI.View {
       }
     }
   }
-
-  // The names over the line, or the times and notes under it, each anchored on its dot and kept inside the strip.
-  private func labels(_ places: [CGFloat], top: Bool) -> some View {
-    RouteLabels(places: places) {
-      ForEach(Array(props.stops.enumerated()), id: \.offset) { index, stop in
-        VStack(alignment: alignment(index), spacing: 2) {
-          if top {
-            Text(stop.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-          } else {
-            Text(stop.time).font(.footnote).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
-            if !stop.note.isEmpty {
-              Label(stop.note, systemImage: stop.alert ? "exclamationmark.triangle.fill" : "arrow.triangle.swap")
-                .labelStyle(.titleAndIcon)
-                .font(.footnote.weight(stop.alert ? .semibold : .regular))
-                .monospacedDigit()
-                .foregroundStyle(stop.alert ? ink(stop) : .secondary)
-                .lineLimit(1)
-            }
-          }
-        }
-        .fixedSize()
-      }
-    }
-  }
 }
 
-// Lays each stop's label out on its dot: the first from the leading edge, the last to the trailing edge, the rest centred, each kept inside the strip.
+// Lays out a strip's stops: each name over the line and each time under it, on its dot, the first from the leading edge, the last to the trailing edge and the rest centred. Labels too close to their dots' neighbours move apart along the strip; where the strip is too narrow for them all, a middle stop gives up its labels, a quiet one before one that needs attention, so no two labels ever overlap and its dot still marks it.
+// Its subviews are each stop's name, then each stop's time and note, then the line.
 private struct RouteLabels: Layout {
   let places: [CGFloat]
+  let alerts: [Bool]
+  let spacing: CGFloat
+  // The room kept between two stops' labels.
+  private let gap: CGFloat = 8
+
+  private struct Rows {
+    let names: [CGSize]
+    let footers: [CGSize]
+    let line: CGFloat
+    var nameHeight: CGFloat { names.map(\.height).max() ?? 0 }
+    var footerHeight: CGFloat { footers.map(\.height).max() ?? 0 }
+  }
+
+  private func rows(_ subviews: Subviews) -> Rows {
+    let count = places.count
+    let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+    guard subviews.count == 2 * count + 1 else { return Rows(names: [], footers: [], line: 0) }
+    return Rows(names: Array(sizes[0..<count]), footers: Array(sizes[count..<(2 * count)]), line: sizes[2 * count].height)
+  }
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-    let height = subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
-    return CGSize(width: proposal.width ?? 0, height: height)
+    let found = rows(subviews)
+    return CGSize(width: proposal.width ?? 0, height: found.nameHeight + spacing + found.line + spacing + found.footerHeight)
+  }
+
+  // Where each shown stop's labels start along the strip, or none for a stop with no room; the ends always show.
+  private func starts(widths: [CGFloat], width: CGFloat) -> [CGFloat?] {
+    var shown = Array(widths.indices)
+    while true {
+      if let placed = fit(shown, widths: widths, width: width) {
+        return widths.indices.map { placed[$0] }
+      }
+      // The quiet middle stop most crowded by its neighbour gives way first.
+      let middle = shown.dropFirst().dropLast()
+      guard let drop = middle.min(by: { lhs, rhs in
+        if alerts[lhs] != alerts[rhs] { return !alerts[lhs] }
+        return crowding(lhs, in: shown) > crowding(rhs, in: shown)
+      }) else {
+        return widths.indices.map { index in
+          index == 0 ? 0 : index == widths.count - 1 ? width - widths[index] : nil
+        }
+      }
+      shown.removeAll { $0 == drop }
+    }
+  }
+
+  private func crowding(_ index: Int, in shown: [Int]) -> CGFloat {
+    guard let at = shown.firstIndex(of: index), at > 0, at < shown.count - 1 else { return 0 }
+    return 1 / max(min(places[index] - places[shown[at - 1]], places[shown[at + 1]] - places[index]), 0.001)
+  }
+
+  // Each shown stop's start, nudged apart from its neighbours and kept inside the strip, or none when they cannot all fit.
+  private func fit(_ shown: [Int], widths: [CGFloat], width: CGFloat) -> [Int: CGFloat]? {
+    guard let last = shown.last else { return [:] }
+    var starts: [CGFloat] = shown.map { index in
+      if index == 0 { return 0 }
+      if index == last { return width - widths[index] }
+      return width * places[index] - widths[index] / 2
+    }
+    for at in starts.indices.dropFirst() {
+      starts[at] = max(starts[at], starts[at - 1] + widths[shown[at - 1]] + gap)
+    }
+    if let end = starts.indices.last { starts[end] = min(starts[end], width - widths[last]) }
+    for at in starts.indices.dropLast().reversed() {
+      starts[at] = min(starts[at], starts[at + 1] - gap - widths[shown[at]])
+    }
+    guard let first = starts.first, first >= -0.5 else { return nil }
+    return Dictionary(uniqueKeysWithValues: zip(shown, starts))
   }
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-    for (index, subview) in subviews.enumerated() {
-      let size = subview.sizeThatFits(.unspecified)
-      let place = index < places.count ? places[index] : 0
-      let anchor = bounds.minX + bounds.width * place
-      var x: CGFloat
-      if index == 0 {
-        x = bounds.minX
-      } else if index == subviews.count - 1 {
-        x = bounds.maxX - size.width
-      } else {
-        x = anchor - size.width / 2
+    let count = places.count
+    let found = rows(subviews)
+    guard found.names.count == count else { return }
+    let widths = (0..<count).map { max(found.names[$0].width, found.footers[$0].width) }
+    let starts = starts(widths: widths, width: bounds.width)
+    let lineTop = bounds.minY + found.nameHeight + spacing
+    let footerTop = lineTop + found.line + spacing
+    subviews[2 * count].place(
+      at: CGPoint(x: bounds.minX, y: lineTop), proposal: ProposedViewSize(width: bounds.width, height: found.line))
+    for index in 0..<count {
+      // A stop with no room draws its labels outside the strip, which clips them away.
+      let start = starts[index].map { bounds.minX + $0 } ?? bounds.maxX + 1000
+      for (row, size, top) in [(index, found.names[index], bounds.minY), (count + index, found.footers[index], footerTop)] {
+        let x: CGFloat
+        if index == 0 {
+          x = start
+        } else if index == count - 1 {
+          x = start + widths[index] - size.width
+        } else {
+          x = start + (widths[index] - size.width) / 2
+        }
+        subviews[row].place(at: CGPoint(x: x, y: top), proposal: .unspecified)
       }
-      x = min(max(x, bounds.minX), bounds.maxX - size.width)
-      subview.place(at: CGPoint(x: x, y: bounds.minY), proposal: .unspecified)
     }
   }
 }

@@ -512,6 +512,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
             .navigationSplitViewColumnWidth(bent ? bounds.size.width / 2 : props.listWidth)
             // The list keeps its column: no toggle hides it beside the detail.
             .toolbar(removing: .sidebarToggle)
+            .background(SplitTiles())
         } detail: {
           detail
         }
@@ -671,4 +672,32 @@ struct PaneSplitView: ExpoSwiftUI.View {
         .environment(\.paneNarrow, index == 0 && width == .regular && !props.single && !bent)
     }
   }
+}
+
+// UIKit settles a split launched straight into the open portrait window as an overlay, the list over a dimmed detail, though the balanced style asks for tiles and the same window tiles after any fold or turn. Asking for tiles again once the split has laid out at a width lets UIKit stand the list beside the detail; it asks once per width, so a window too narrow to tile keeps UIKit's overlay.
+private struct SplitTiles: UIViewRepresentable {
+  final class Probe: UIView {
+    private var askedAt: CGFloat?
+
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      var responder: UIResponder? = self
+      while let current = responder, !(current is UIViewController) { responder = current.next }
+      guard let split = (responder as? UIViewController)?.splitViewController, !split.isCollapsed,
+        split.preferredSplitBehavior == .tile, split.splitBehavior == .overlay,
+        askedAt != split.view.bounds.width
+      else { return }
+      askedAt = split.view.bounds.width
+      split.preferredSplitBehavior = .displace
+      split.preferredSplitBehavior = .tile
+    }
+  }
+
+  func makeUIView(context: Context) -> Probe {
+    let view = Probe()
+    view.isUserInteractionEnabled = false
+    return view
+  }
+
+  func updateUIView(_ view: Probe, context: Context) {}
 }

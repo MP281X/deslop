@@ -220,7 +220,9 @@ export const more = ui
 	.Button()
 	.prop('label', 'Dismiss')
 	.prop('systemImage', expanded ? 'xmark' : 'keyboard.chevron.compact.down')
-	.prop('modifiers', [Modifier.cases.labelStyle.make({style: 'iconOnly'})])`
+	.prop('modifiers', [Modifier.cases.labelStyle.make({style: 'iconOnly'})])
+export const remove = ui.Button().prop('label', 'Delete').prop('systemImage', 'trash').prop('modifiers', [...iconModifiers('Delete')])
+export const allow = ui.Button().prop('label', 'Allow').prop('systemImage', 'checkmark').prop('modifiers', [...iconModifiers('Allow')])`
 					},
 					{
 						'apps/gateway/src/people/iphone.ts': `declare const ui: {Button: () => {children: (...content: object[]) => object}; Image: () => {prop: (name: string, value: string) => ReturnType<typeof ui.Image>}}

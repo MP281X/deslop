@@ -34,11 +34,13 @@ it('accepts a Swift control with its word, or a standard system control drawn as
 		'Button("Back to rules", systemImage: "chevron.backward") { back() }.labelStyle(.iconOnly)',
 		'Button(action: lowerKeyboard) { Image(systemName: "keyboard.chevron.compact.down") }',
 		'Button("Close", systemImage: "xmark", action: close)',
-		'  .labelStyle(.iconOnly) // a comment naming Image(systemName: "trash")',
+		'  .labelStyle(.iconOnly) // a comment naming Image(systemName: "list.bullet")',
+		'Button("Delete", systemImage: "trash", role: .destructive) { remove() }.labelStyle(.iconOnly)',
+		'Button(action: allow) { Image(systemName: "checkmark") }',
 		'Button { open() } label: { HStack { Image(systemName: "arrow.up.right"); Text("Open") } }',
 		'Button("Retry", systemImage: "arrow.clockwise") { retry() }',
 		'Menu { Button("Newest") { sort() } } label: { Image(uiImage: picture) }',
-		'let title = "Image(systemName: \\"trash\\") \\(count > 1 ? "items" : "item")"',
+		'let title = "Image(systemName: \\"list.bullet\\") \\(count > 1 ? "items" : "item")"',
 		'Label("Seat", systemImage: "chair").labelStyle(.iconOnly)'
 	]
 	assert.deepStrictEqual(swiftSymbolOnly('View.swift', Array.join(accepted, '\n')), [])

@@ -83,3 +83,14 @@
 	justify-items: end;
 	transform: none;
 }
+
+/* Laid out by its strip once it stands: each stop's labels from where they fit, so none overlaps its neighbour, and a middle stop with no room keeps only its dot. */
+.ui-route-stop[data-fitted] {
+	right: auto;
+	left: var(--start);
+	transform: none;
+}
+
+.ui-route-stop[data-hidden] {
+	visibility: hidden;
+}
