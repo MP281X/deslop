@@ -3,7 +3,6 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, Effect, Function, HashMap, Option, Stream, pipe} from 'effect'
 
 import {AppHistoryFrame} from './contract.ts'
-import type {ProcessTracks} from './contract.ts'
 import {appHistoryFrames, historyFrames, processTrackUsage, roundedPercent} from './shared.ts'
 
 import {Process, ProcessId, ProcessLabel} from '#inventory/contract.ts'
@@ -56,9 +55,9 @@ it.effect(
 			restarts: [],
 			time: DateTime.makeUnsafe(0)
 		}
-		const snapshot = {rows: HashMap.empty<number, ProcessTracks>(), status}
+		const snapshot = {rows: HashMap.empty<number, string>(), status}
 		assert.deepStrictEqual(
-			yield* Stream.runCollect(historyFrames(Stream.make(snapshot, snapshot), Function.constTrue)),
+			yield* Stream.runCollect(historyFrames(Stream.make(snapshot, snapshot), {sameStatus: Function.constTrue})),
 			[{remove: [], revision: 0, status, upsert: []}]
 		)
 		const gap = yield* pipe(

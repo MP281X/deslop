@@ -121,7 +121,7 @@ export class SavedDeploy extends Schema.Class<SavedDeploy, {readonly brand: uniq
 						Struct.assign(found, {
 							error: Option.none(),
 							// The hour's chart holds about sixty points; twice that bounds the copy whatever a series holds.
-							samples: Array.takeRight(found.samples, 120),
+							points: Array.takeRight(found.points, 120),
 							stale: true
 						})
 					)

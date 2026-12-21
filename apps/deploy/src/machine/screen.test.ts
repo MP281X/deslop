@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, Struct} from 'effect'
+import {Array, DateTime, Option, Record, Struct, Tuple} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -8,47 +8,36 @@ import {historyNotice, boardOf, cpuAt as cpuReading, fixedLinePoints, memoryAt} 
 
 import {usageReading} from '#home/screen.ts'
 import {AppId} from '#inventory/contract.ts'
-import {AppSample, AppStorage, Disk, MachineHistory, Sample} from '#metrics/contract.ts'
+import {AppUse, Disk, HistoryPoint, MachineHistory} from '#metrics/contract.ts'
 
 const GB = 1e9
 const now = DateTime.makeUnsafe(86_400_000)
-const second = Duration.seconds(1)
 const build = AppId.make('service:user:build.service')
 const web = AppId.make('service:user:web.service')
 
 function app(id: AppId, cpu: number, memory: number) {
-	return AppSample.make({cpu: Option.some(cpu), cpuCoverage: Option.some(second), id, memory: memory * GB})
+	return Tuple.make(id, AppUse.make({cpu: Option.some(cpu), memory: memory * GB}))
 }
 
-// The sample that closes the slot `ago` slots before the newest; a slot of the hour lasts a minute.
-function sample(ago: number, cpu: number, apps: readonly AppSample[]) {
-	const time = DateTime.makeUnsafe(DateTime.toEpochMillis(now) - ago * 60_000)
-	return Sample.make({
-		appStorage: Option.none(),
-		apps: Option.some(apps),
-		appsCoverage: second,
+// The point that closes the slot `ago` slots before the newest; a slot of the hour lasts a minute.
+function point(ago: number, cpu: number, apps: readonly (readonly [AppId, AppUse])[]) {
+	return HistoryPoint.make({
+		apps: Record.fromEntries(apps),
 		cpu: Option.some(cpu),
-		cpuCoverage: second,
-		memoryCoverage: second,
+		memory: Option.some(16 * GB),
 		memoryTotal: 64 * GB,
-		memoryUsed: 16 * GB,
-		since: time,
-		step: second,
-		storageCoverage: second,
-		storageUsed: Option.some(100 * GB),
-		time
+		storage: Option.some(100 * GB),
+		time: DateTime.makeUnsafe(DateTime.toEpochMillis(now) - ago * 60_000)
 	})
 }
 
 const history = MachineHistory.make({
 	disks: [Disk.make({mount: '/', total: 400 * GB, used: 100 * GB})],
 	error: Option.none(),
-	latestCpu: Option.none(),
-	load: [],
-	samples: [
-		sample(30, 20, [app(build, 6, 0.2), app(web, 2, 2)]),
-		sample(10, 80, [app(build, 70, 0.3), app(web, 3, 2.5)]),
-		sample(0, 10, [app(build, 3, 0.2), app(web, 2, 2)])
+	points: [
+		point(30, 20, [app(build, 6, 0.2), app(web, 2, 2)]),
+		point(10, 80, [app(build, 70, 0.3), app(web, 3, 2.5)]),
+		point(0, 10, [app(build, 3, 0.2), app(web, 2, 2)])
 	],
 	stale: false,
 	time: now
@@ -59,7 +48,7 @@ function cpuAt(index: number) {
 	return Option.flatMap(board.moments[index] ?? Option.none(), Struct.get('cpu'))
 }
 
-it('puts each sample in the slot its time lies in, the newest last, and leaves unread slots empty', () => {
+it('puts each point in the slot its time lies in, the newest last, and leaves unread slots empty', () => {
 	assert.strictEqual(board.moments.length, 60)
 	assert.deepStrictEqual(cpuAt(59), Option.some(10))
 	assert.deepStrictEqual(cpuAt(49), Option.some(80))
@@ -76,13 +65,13 @@ it('judges a live history by its sampling time even as it awaits the next sample
 
 it('keeps a measured zero as a reading, against the full capacity it is given', () => {
 	const points = Array.map(
-		boardOf(Struct.assign(history, {samples: [sample(0, 0, [app(web, 0, 0)])]}), '1h').moments,
+		boardOf(Struct.assign(history, {points: [point(0, 0, [app(web, 0, 0)])]}), '1h').moments,
 		moment => cpuReading(moment, Option.some(web))
 	)
 	assert.deepStrictEqual(fixedLinePoints(points, 100), [{x: 59, y: 0}])
 	const memory = Array.map(board.moments, moment => memoryAt(moment, Option.some(web)))
 	assert.deepStrictEqual(
-		Array.map(fixedLinePoints(memory, 64 * GB), point => [point.x, point.y]),
+		Array.map(fixedLinePoints(memory, 64 * GB), at => [at.x, at.y]),
 		[
 			[29, 2 / 64],
 			[49, 2.5 / 64],
@@ -93,11 +82,9 @@ it('keeps a measured zero as a reading, against the full capacity it is given', 
 
 it('ranks an app by its newest reading of the metric chosen, its disk from the newest storage read', () => {
 	const stored = Struct.assign(history, {
-		samples: [
-			Struct.assign(sample(10, 80, [app(build, 70, 0.3)]), {
-				appStorage: Option.some([AppStorage.make({id: build, used: 40 * GB})])
-			}),
-			sample(0, 10, [app(build, 3, 0.2)])
+		points: [
+			Struct.assign(point(10, 80, [app(build, 70, 0.3)]), {storageApps: {[build]: 40 * GB}}),
+			point(0, 10, [app(build, 3, 0.2)])
 		]
 	})
 	const machine = {diskTotal: 400 * GB, memoryTotal: 64 * GB}

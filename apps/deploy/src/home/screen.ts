@@ -265,18 +265,7 @@ export function hourOf(board: Board) {
 	const kept = hours.get(board)
 	if (Predicate.isNotUndefined(kept)) return kept
 	const made = {
-		...boardOf(
-			{
-				disks: [],
-				error: Option.none(),
-				latestCpu: Option.none(),
-				load: [],
-				samples: [],
-				stale: false,
-				time: board.time
-			},
-			'1h'
-		),
+		...boardOf({disks: [], error: Option.none(), points: [], stale: false, time: board.time}, '1h'),
 		pending: board.pending
 	}
 	hours.set(board, made)

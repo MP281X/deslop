@@ -289,9 +289,7 @@ function boardsOf(model: Model, now: DateTime.Utc) {
 				{
 					disks: [],
 					error: Option.none(),
-					latestCpu: Option.none(),
-					load: [],
-					samples: [],
+					points: [],
 					stale: false,
 					time: Option.match(snapshot, {onNone: () => now, onSome: Struct.get('time')})
 				},

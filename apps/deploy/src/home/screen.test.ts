@@ -35,10 +35,7 @@ function sample(ms: number, cpu: number) {
 
 it('retains a transient peak and gaps, clipping both ends to the board', () => {
 	const time = DateTime.makeUnsafe(3_600_000 + 30_000)
-	const board = boardOf(
-		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
-		'1h'
-	)
+	const board = boardOf({disks: [], error: Option.none(), points: [], stale: false, time}, '1h')
 	const points = processPeaks(
 		board,
 		ProcessHistory.make({
@@ -55,10 +52,7 @@ it('retains a transient peak and gaps, clipping both ends to the board', () => {
 
 it("draws a process's last hour on an hour board over a longer range, and keeps no slot in the future", () => {
 	const time = DateTime.makeUnsafe('2026-12-18T14:40:00Z')
-	const week = boardOf(
-		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
-		'7d'
-	)
+	const week = boardOf({disks: [], error: Option.none(), points: [], stale: false, time}, '7d')
 	const hour = hourOf(week)
 	assert.strictEqual(hour.range, '1h')
 	assert.strictEqual(hour.slot, 60_000)
@@ -89,10 +83,7 @@ it('locates peaks against capacity without turning gaps into readings', () => {
 
 it('opens a whole workload or a detail root, keeping live and sampled descendants together', () => {
 	const time = DateTime.makeUnsafe(3_600_000)
-	const board = boardOf(
-		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
-		'1h'
-	)
+	const board = boardOf({disks: [], error: Option.none(), points: [], stale: false, time}, '1h')
 	const label = ProcessLabel.make({detail: '', name: 'node'})
 	const parent = ProcessTrack.make({cpu: Option.none(), key: 'executable:instance:a', label, memory: 10})
 	const child = ProcessTrack.make({
@@ -179,10 +170,7 @@ it('opens a whole workload or a detail root, keeping live and sampled descendant
 
 it('labels the boundaries of end-stamped minutes, leaving missing slots blank and capping high readings', () => {
 	const time = DateTime.makeUnsafe(3_600_000)
-	const board = boardOf(
-		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
-		'1h'
-	)
+	const board = boardOf({disks: [], error: Option.none(), points: [], stale: false, time}, '1h')
 	assert.deepStrictEqual(
 		capacityAxis(board),
 		Array.map([0, 1_800_000, 3_600_000], ms => inZone(DateTime.makeUnsafe(ms), 'minute'))
@@ -225,10 +213,7 @@ it('labels the boundaries of end-stamped minutes, leaving missing slots blank an
 
 it('plots restarts where their minute’s readings are, over the hour they are read for', () => {
 	const time = DateTime.makeUnsafe(24 * 3_600_000)
-	const hour = boardOf(
-		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
-		'1h'
-	)
+	const hour = boardOf({disks: [], error: Option.none(), points: [], stale: false, time}, '1h')
 	// Half a minute into the board's tenth minute sits on that minute's reading; the hour's start is the board's left edge.
 	const restarts = restartTrack(hour, {
 		at: [DateTime.makeUnsafe(23 * 3_600_000 + 9.5 * 60_000), DateTime.makeUnsafe(24 * 3_600_000 - 30_000)],
@@ -239,23 +224,12 @@ it('plots restarts where their minute’s readings are, over the hour they are r
 	assert.strictEqual(restarts.note, '2 in 1h')
 	assert.strictEqual(restarts.tone, 'error')
 	// Over a day the hour they are read for is the board's right end.
-	const day = boardOf(
-		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
-		'24h'
-	)
+	const day = boardOf({disks: [], error: Option.none(), points: [], stale: false, time}, '24h')
 	assert.strictEqual(restartTrack(day, {at: [], pending: false}).from, 57)
 	assert.strictEqual(restartTrack(day, {at: [time], pending: false}).note, '1 in latest 1h only')
 	// Over ten minutes a restart before the span is excluded, and the hairline ends at now inside the newest slot.
 	const tail = boardOf(
-		{
-			disks: [],
-			error: Option.none(),
-			latestCpu: Option.none(),
-			load: [],
-			samples: [],
-			stale: false,
-			time: DateTime.makeUnsafe(24 * 3_600_000 + 5000)
-		},
+		{disks: [], error: Option.none(), points: [], stale: false, time: DateTime.makeUnsafe(24 * 3_600_000 + 5000)},
 		'10m'
 	)
 	const recent = restartTrack(tail, {

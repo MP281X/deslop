@@ -106,5 +106,33 @@ export const migrations = {
 				PRIMARY KEY (step, since, app)
 			) STRICT, WITHOUT ROWID
 		`
-	)
+	),
+	// An hour's chart draws a process's peak each minute, so its history keeps that peak rather than every reading; the ten days of hourly totals had no reader left.
+	'0008_process_minutes': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`
+			CREATE TABLE process_minutes (
+				app TEXT NOT NULL,
+				minute INTEGER NOT NULL,
+				processes TEXT NOT NULL,
+				PRIMARY KEY (app, minute)
+			) STRICT, WITHOUT ROWID
+		`
+		// `key` would name json_each's own column, the process's place in the reading.
+		yield* sql`
+			INSERT INTO process_minutes (app, minute, processes)
+			SELECT app, minute, json_group_array(json_patch('{}', json_object(
+				'cpu', cpu, 'key', track, 'label', json(label), 'memory', memory, 'parentKey', parentKey, 'time', time)))
+			FROM (
+				SELECT s.app, (s.time - 1) / 60000 AS minute, j.value ->> '$.key' AS track,
+					j.value -> '$.label' AS label, MAX(j.value ->> '$.cpu') AS cpu,
+					MAX(j.value ->> '$.memory') AS memory, MIN(j.value ->> '$.parentKey') AS parentKey, MAX(s.time) AS time
+				FROM process_samples s, json_each(s.processes) j
+				GROUP BY s.app, minute, track
+			)
+			GROUP BY app, minute
+		`
+		yield* sql`DROP TABLE process_samples`
+		yield* sql`DROP TABLE process_hours`
+	})
 }

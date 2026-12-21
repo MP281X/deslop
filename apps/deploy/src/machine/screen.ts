@@ -24,7 +24,7 @@ import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import {ItemId} from '#inventory/contract.ts'
 import type {AppId, InventoryWatch} from '#inventory/contract.ts'
-import type {AppSample, AppStorage, MachineHistory, Sample} from '#metrics/contract.ts'
+import type {HistoryPoint, MachineHistory} from '#metrics/contract.ts'
 import type {MetricsRead} from '#metrics/screen.ts'
 
 export const MACHINE = ItemId.make('machine')
@@ -44,14 +44,14 @@ export function machineHost(snapshot: Pick<InventoryWatch, 'items'>) {
 }
 
 export function machineDetail(snapshot: InventoryWatch, history: Option.Option<MachineHistory>) {
-	const latest = Option.flatMap(history, found => Array.last(found.samples))
+	const latest = Option.flatMap(history, found => Array.last(found.points))
 	return {
 		diskTotal: pipe(
 			history,
 			Option.map(found => Number.sumAll(Array.map(found.disks, Struct.get('total')))),
 			Option.getOrElse(Function.constant(0))
 		),
-		memoryTotal: Option.match(latest, {onNone: Function.constant(0), onSome: sample => sample.memoryTotal}),
+		memoryTotal: Option.match(latest, {onNone: Function.constant(0), onSome: Struct.get('memoryTotal')}),
 		name: Option.match(machineHost(snapshot), {
 			onNone: Function.constant('Machine'),
 			onSome: hostname => Array.headNonEmpty(String.split(hostname, '.'))
@@ -59,22 +59,10 @@ export function machineDetail(snapshot: InventoryWatch, history: Option.Option<M
 	}
 }
 
-// One slot's readings: the machine's CPU and memory, and each service's memory, in bytes.
-export type Moment = {
-	readonly apps: Readonly<Record<AppId, AppSample>>
-	readonly cpu: Option.Option<number>
-	readonly memory: Option.Option<number>
-	// The space used on the machine's disks, in bytes.
-	readonly storage: Option.Option<number>
-	// The space each workload owns, in bytes, as last read when the moment was; none for a workload not read yet.
-	readonly storageApps: Readonly<Record<AppId, number>>
-	readonly time: DateTime.Utc
-}
-
 export type Board = {
 	// The slot number of index 0: slots are calendar boundaries, so a moment keeps its number as the window slides.
 	readonly first: number
-	readonly moments: readonly Option.Option<Moment>[]
+	readonly moments: readonly Option.Option<HistoryPoint>[]
 	// Whether its history is still to be read: its sparks then wait in place.
 	readonly pending: boolean
 	// The span the board covers, which names its moments.
@@ -100,43 +88,24 @@ export function boardEnd(board: Board) {
 
 export type HistoryFields = Schema.Struct.Type<typeof MachineHistory.fields>
 
-// The history's slots as the board's 60, each with its newest sample.
+// The history's slots as the board's 60, each with its newest point.
 export function boardOf(history: HistoryFields, span: Range) {
 	const slot = Duration.toMillis(TIME_FRAME_DURATIONS[span]) / SLOTS
 	const first = slotNumber(slot, DateTime.toEpochMillis(history.time)) - Number.decrement(SLOTS)
-	const samples = Record.fromIterableWith(history.samples, (sample: Sample) =>
+	const points = Record.fromIterableWith(history.points, point =>
 		Tuple.make(
 			String.String(
-				Number.clamp(slotNumber(slot, DateTime.toEpochMillis(sample.time)) - first, {
+				Number.clamp(slotNumber(slot, DateTime.toEpochMillis(point.time)) - first, {
 					maximum: Number.decrement(SLOTS),
 					minimum: 0
 				})
 			),
-			{
-				apps: pipe(
-					sample.apps,
-					Option.filter(() => Duration.isPositive(sample.appsCoverage)),
-					Option.getOrElse(Array.empty<AppSample>),
-					Record.fromIterableBy(Struct.get('id'))
-				),
-				cpu: Option.filter(sample.cpu, () => Duration.isPositive(sample.cpuCoverage)),
-				memory: Option.liftPredicate(
-					sample.memoryUsed,
-					() => Duration.isPositive(sample.memoryCoverage) && sample.memoryTotal > 0
-				),
-				storage: Option.filter(sample.storageUsed, () => Duration.isPositive(sample.storageCoverage)),
-				storageApps: pipe(
-					sample.appStorage,
-					Option.getOrElse(Array.empty<AppStorage>),
-					Record.fromIterableWith(entry => Tuple.make(entry.id, entry.used))
-				),
-				time: sample.time
-			} satisfies Moment
+			point
 		)
 	)
 	return {
 		first,
-		moments: Array.makeBy(SLOTS, index => Option.fromUndefinedOr(samples[index])),
+		moments: Array.makeBy(SLOTS, index => Option.fromUndefinedOr(points[index])),
 		pending: false,
 		range: span,
 		slot,
@@ -182,7 +151,7 @@ export function historyNotice(metrics: MetricsRead, now: DateTime.Utc) {
 }
 
 // What the machine, or one service, held in a moment; none when the moment wasn't read.
-export function memoryAt(moment: Option.Option<Moment>, id: Option.Option<AppId>) {
+export function memoryAt(moment: Option.Option<HistoryPoint>, id: Option.Option<AppId>) {
 	return Option.match(id, {
 		onNone: () => Option.flatMap(moment, Struct.get('memory')),
 		onSome: app => Option.flatMapNullishOr(moment, found => found.apps[app]?.memory)
@@ -190,20 +159,20 @@ export function memoryAt(moment: Option.Option<Moment>, id: Option.Option<AppId>
 }
 
 // The share of the machine's CPU a service, or the whole machine, used in a moment; none for a moment that didn't read it.
-export function cpuAt(moment: Option.Option<Moment>, id: Option.Option<AppId>) {
+export function cpuAt(moment: Option.Option<HistoryPoint>, id: Option.Option<AppId>) {
 	return Option.match(id, {
 		onNone: () => Option.flatMap(moment, Struct.get('cpu')),
 		onSome: app =>
 			pipe(
 				moment,
 				Option.flatMapNullishOr(found => found.apps[app]),
-				Option.flatMap(sample => Option.filter(sample.cpu, () => !Option.exists(sample.cpuCoverage, Duration.isZero)))
+				Option.flatMap(Struct.get('cpu'))
 			)
 	})
 }
 
 // The space the machine's disks, or one workload, held in a moment; none when the moment wasn't read.
-export function storageAt(moment: Option.Option<Moment>, id: Option.Option<AppId>) {
+export function storageAt(moment: Option.Option<HistoryPoint>, id: Option.Option<AppId>) {
 	return Option.match(id, {
 		onNone: () => Option.flatMap(moment, Struct.get('storage')),
 		onSome: app => Option.flatMapNullishOr(moment, found => found.storageApps[app])

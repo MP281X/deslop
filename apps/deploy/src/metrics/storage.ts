@@ -3,7 +3,7 @@ import {Number, Array, Duration, Effect, Option, Schema, Struct, pipe} from 'eff
 import {SqlSchema} from 'effect/sql'
 import type {SqlClient} from 'effect/sql'
 
-import {AppHistory, AppStorageHistory, MachineSample, ProcessSample, Sample} from './contract.ts'
+import {AppHistory, AppStorageHistory, MachineSample, ProcessMinute, Sample} from './contract.ts'
 import {STEPS, retention} from './history.ts'
 
 // The history's tables, as the sampler writes them and the charts read them.
@@ -101,24 +101,22 @@ export function makeStore(sql: SqlClient.SqlClient) {
 		execute: query =>
 			sql`${joinedSamples} WHERE s.step = ${query.step} AND s.since > ${query.after} GROUP BY s.step, s.since ORDER BY s.since`
 	})
-	const listProcessSamples = SqlSchema.findAll({
-		Request: Schema.Struct({
-			after: ProcessSample.fields.time,
-			app: ProcessSample.fields.app,
-			now: ProcessSample.fields.time
-		}),
-		Result: ProcessSample,
+	const listProcessRows = SqlSchema.findAll({
+		Request: Schema.Struct({app: Schema.Option(ProcessMinute.fields.app), from: ProcessMinute.fields.minute}),
+		Result: Schema.Unknown,
 		execute: query =>
-			sql`SELECT * FROM ${sql(ProcessSample.table)} WHERE app = ${query.app} AND time > ${query.after} AND time <= ${query.now} ORDER BY time`
+			sql`SELECT * FROM ${sql(ProcessMinute.table)} WHERE minute >= ${query.from}${Option.match(query.app, {
+				onNone: () => sql``,
+				onSome: app => sql` AND app = ${app}`
+			})}`
 	})
-	const saveProcessSamples = SqlSchema.void({
-		Request: Schema.NonEmptyArray(ProcessSample.insert),
-		execute: rows => sql`INSERT OR REPLACE INTO ${sql(ProcessSample.table)} ${sql.insert(rows)}`
+	const saveProcessMinutes = SqlSchema.void({
+		Request: Schema.NonEmptyArray(ProcessMinute.insert),
+		execute: rows => sql`INSERT OR REPLACE INTO ${sql(ProcessMinute.table)} ${sql.insert(rows)}`
 	})
 	const deleteExpiredProcesses = SqlSchema.void({
-		Request: ProcessSample.fields.time,
-		execute: now =>
-			sql`DELETE FROM ${sql(ProcessSample.table)} WHERE time <= ${now - Duration.toMillis(Duration.hours(1))}`
+		Request: ProcessMinute.fields.minute,
+		execute: from => sql`DELETE FROM ${sql(ProcessMinute.table)} WHERE minute < ${from}`
 	})
 	// Each series keeps its range, and a bucket goes once all of it has aged out.
 	return {
@@ -139,9 +137,14 @@ export function makeStore(sql: SqlClient.SqlClient) {
 		}),
 		deleteExpiredProcesses,
 		listBuckets,
-		listProcessSamples,
+		// One unreadable minute leaves a gap, not an unreadable hour.
+		listProcessMinutes: (query: Parameters<typeof listProcessRows>[0]) =>
+			Effect.map(
+				listProcessRows(query),
+				Array.filterMap(row => Schema.decodeUnknownResult(ProcessMinute)(row))
+			),
 		listSeries,
-		saveProcessSamples,
+		saveProcessMinutes,
 		saveSamples
 	}
 }

@@ -43,9 +43,7 @@ const watch = InventoryWatch.make({
 const history = MachineHistory.make({
 	disks: [],
 	error: Option.some('sampler stopped'),
-	latestCpu: Option.none(),
-	load: [],
-	samples: [],
+	points: [],
 	stale: false,
 	time: now
 })

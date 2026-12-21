@@ -10,6 +10,7 @@ import {RESOURCES, resourcesView} from './mcp-app.ts'
 import {ResourceHistoryInput, ResourceSummary, focusedResourceHistory} from './mcp.ts'
 import type {ResourceSort} from './mcp.ts'
 import {Metrics} from './server.ts'
+import {pointOf} from './shared.ts'
 
 import type {TimelineMetric} from '#home/screen.ts'
 import {InventoryWatch} from '#inventory/contract.ts'
@@ -60,9 +61,7 @@ export const pageRead = Effect.fn('Metrics.pageRead')(function* (
 		history: MachineHistory.make({
 			disks: history.disks,
 			error: history.error,
-			latestCpu: history.latestCpu,
-			load: history.load,
-			samples: history.samples,
+			points: Array.map(history.samples, pointOf),
 			stale: history.stale,
 			time: history.time
 		}),
