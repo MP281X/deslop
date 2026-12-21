@@ -9,7 +9,7 @@ import {quantity} from '@deslop/components/web/status'
 import {Cell, Meta, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
-import {USAGE_WORDS, noCallsWithin} from './screen.ts'
+import {USAGE_WORDS, spendContext} from './screen.ts'
 import type {Usage, UsageLine} from './screen.ts'
 
 // A line's name with its tokens under it, then its spend with its share of the whole as a bar.
@@ -73,10 +73,7 @@ export function spendBlock(
 				Spark(h, {label: `${label}, reading the span`, max: 1, pending: true, points: [], tall: true})
 			],
 			onSome: found => [
-				Readout(h, {
-					context: Option.getOrElse(found.peak, () => noCallsWithin(range)),
-					value: figureText(found.total.spend)
-				}),
+				Readout(h, {context: spendContext(found, range), value: figureText(found.total.spend)}),
 				Spark(h, {
 					bars: true,
 					label: `${label}, ${figureText(found.total.spend)}${Option.match(found.peak, {onNone: Function.constant(''), onSome: peak => `, ${peak}`})}`,

@@ -19,7 +19,6 @@ import type {Found} from './screen.ts'
 
 import {keysTable} from '#ai-proxy/web.ts'
 import type {ListedScreen} from '#identity/screen.ts'
-import {standingOf} from '#people/screen.ts'
 import {peopleTable} from '#people/web.ts'
 import {sessionsTable} from '#sessions/web.ts'
 import {SPEND_RANGE} from '#usage/contract.ts'
@@ -91,14 +90,14 @@ function devices(h: WebHost, screen: ListedScreen) {
 function sectionPage(h: WebHost, screen: ListedScreen) {
 	const section = screen.section
 	if (section === 'usage') {
-		const waiting = standingOf(screen).waiting
 		function spend() {
 			return spendBlock(h, screen.usage, screen.range, {heading: true})
 		}
 		return {
 			content: () => [
 				spend(),
-				Array.isReadonlyArrayNonEmpty(waiting) && peopleTable(h, {members: [], waiting}, {screen}),
+				Array.isReadonlyArrayNonEmpty(screen.requests) &&
+					peopleTable(h, {members: [], waiting: screen.requests}, {screen}),
 				devices(h, screen),
 				!screen.breakdownVisible && Option.getOrUndefined(Option.map(screen.usage, usage => usageTable(h, usage)))
 			],

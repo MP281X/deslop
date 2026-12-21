@@ -424,6 +424,7 @@ export function screenOf(model: Model, now: DateTime.Utc, metric: TimelineMetric
 	const machine = Option.map(snapshot, value => machineDetail(value, history))
 	const usage = rankedHeat(model, rows, now, {board: processBoard, machine, metric, page})
 	return {
+		active: Option.filter(id, () => model.implicitDetailVisible || isDetail(model.route)),
 		board,
 		// The ten days a detail sets its hour against, and whether they are read yet.
 		context: {
@@ -484,6 +485,7 @@ export function screenOf(model: Model, now: DateTime.Utc, metric: TimelineMetric
 		notice: Option.isSome(snapshot)
 			? Option.getOrUndefined(
 					Option.orElse(listStatus, () => {
+						if (page === HOME && historyState(model.metrics) === 'failed') return warning
 						if (!exposuresPage && startsFailure) return Option.some(couldNotLoad('app starts'))
 						if (Option.isSome(age)) return Option.map(age, value => `Last read ${value}`)
 						if (exposuresPage && Option.isNone(id)) return Option.none()

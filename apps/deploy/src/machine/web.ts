@@ -10,6 +10,7 @@ import {Button, Segmented, SegmentButton} from '@deslop/components/web/controls'
 import {Block, BlockLabel, Readout} from '@deslop/components/web/detail'
 import {Empty, Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
+import {bones} from '@deslop/components/web/place'
 import type {PaneOptions} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
 import {Cell, Ends, Meta, RowTarget, Table, TableRow, Text} from '@deslop/components/web/table'
@@ -169,42 +170,44 @@ export function hostPane(h: WebHost, screen: DeployScreen, directory: Directory)
 // The machine's page, the app's home: the live CPU · RAM · Disk strip, then every service ranked by heat, trouble first. A search shows only what it finds.
 export function machinePage(h: WebHost, screen: DeployScreen) {
 	const failed = PaneRead.is('Failed')(screen.inventoryRead) ? screen.inventoryRead : undefined
-	function content() {
-		if (screen.searching && PaneRead.is('Ready')(screen.inventoryRead)) {
-			return [
-				Array.isReadonlyArrayEmpty(screen.homeRows)
-					? Empty(h, {symbol: STATE_SYMBOLS.search, title: screen.emptyLabel})
-					: Table(h, {
-							columns: [FOUND_COLUMNS.name, FOUND_COLUMNS.figure],
-							headless: true,
-							key: 'found',
-							label: screen.searchPrompt,
-							// Why it needs a look is the answer here, so its line takes the lines it needs rather than end in an ellipsis.
-							rows: Array.map(screen.homeRows, app =>
-								TableRow(h, {key: app.id, wrap: true}).children(nameCell(h, screen, app), Cell(h, FOUND_COLUMNS.figure))
-							)
-						})
-			]
-		}
-		return [
-			hostStrip(h, screen),
-			Predicate.isNotUndefined(failed)
-				? Empty(h, {
-						actions: [screen.retry(Button(h), 'click').children('Retry')],
-						cause: failed.cause,
-						symbol: STATE_SYMBOLS.failed,
-						title: couldNotLoad(failed.noun),
-						tone: 'error'
-					})
-				: heatTable(h, screen)
-		]
-	}
 	return {
-		content,
+		content: () => {
+			if (screen.searching && PaneRead.is('Ready')(screen.inventoryRead)) {
+				return [
+					Array.isReadonlyArrayEmpty(screen.homeRows)
+						? Empty(h, {symbol: STATE_SYMBOLS.search, title: screen.emptyLabel})
+						: Table(h, {
+								columns: [FOUND_COLUMNS.name, FOUND_COLUMNS.figure],
+								headless: true,
+								key: 'found',
+								label: screen.searchPrompt,
+								// Why it needs a look is the answer here, so its line takes the lines it needs rather than end in an ellipsis.
+								rows: Array.map(screen.homeRows, app =>
+									TableRow(h, {key: app.id, wrap: true}).children(
+										nameCell(h, screen, app),
+										Cell(h, FOUND_COLUMNS.figure)
+									)
+								)
+							})
+				]
+			}
+			return [
+				hostStrip(h, screen),
+				Predicate.isNotUndefined(failed)
+					? Empty(h, {
+							actions: [screen.retry(Button(h), 'click').children('Retry')],
+							cause: failed.cause,
+							symbol: STATE_SYMBOLS.failed,
+							title: couldNotLoad(failed.noun),
+							tone: 'error'
+						})
+					: heatTable(h, screen)
+			]
+		},
 		controls: rangeSwitch(h, screen),
 		lead: Mark(h, {symbol: 'server.rack'}),
 		read: Predicate.isNotUndefined(failed) ? READY : screen.inventoryRead,
 		title: listTitle(screen.machineTitle, screen.query),
-		waiting: content
+		waiting: () => [hostStrip(h, screen), bones(h, 'services', 12, {head: true, mark: true, twoLine: true})]
 	} satisfies PaneOptions<never>
 }

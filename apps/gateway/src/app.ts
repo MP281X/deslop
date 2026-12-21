@@ -255,7 +255,12 @@ const Screen = Component.define({
 				}),
 				// What each section says of itself in the sidebar and the section menu.
 				lines: sectionLines({home, keys: keyRows, range, usage: answered.usage, ...groups}),
-				people
+				people,
+				// Keep the row under the finger while a decision is in flight. Only People keeps accepted answers.
+				requests: Array.filter(
+					groups.waiting,
+					person => Option.isNone(person.answered) || Option.contains(answered.answering, person.id)
+				)
 			}
 		}
 		if (AsyncResult.isInitial(model.account)) {

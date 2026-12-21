@@ -7,7 +7,7 @@ import {MirrorChart} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {fact, list, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
-import {listMessage} from '@deslop/components/native/states'
+import {listMessage, loadingSection} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {PaneRead, READY} from '@deslop/components/panes'
@@ -205,7 +205,8 @@ export function machinePage(screen: DeployScreen, theme: Theme) {
 						symbol: STATE_SYMBOLS.failed,
 						title: couldNotLoad(failed.noun)
 					}),
-				Predicate.isUndefined(failed) &&
+				PaneRead.is('Loading')(screen.inventoryRead) && loadingSection<never>(system, 'services'),
+				PaneRead.is('Ready')(screen.inventoryRead) &&
 					section<never>(
 						system,
 						'services',

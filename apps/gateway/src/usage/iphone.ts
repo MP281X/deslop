@@ -11,7 +11,7 @@ import type {Theme} from '@deslop/components/native/theme'
 import type {Range} from '@deslop/components/range'
 import {iphonePalettes} from '@deslop/components/tokens'
 
-import {USAGE_WORDS, noCallsWithin} from './screen.ts'
+import {USAGE_WORDS, spendContext} from './screen.ts'
 import type {Usage} from './screen.ts'
 
 // The chart's height, which it keeps while the span is read, so nothing under it moves when it lands.
@@ -22,6 +22,7 @@ export function spendSection(theme: Theme, usage: Option.Option<Usage>, range: R
 	const palette = iphonePalettes[theme.scheme]
 	const label = `${USAGE_WORDS.spend} · ${rangeLabel(range)}`
 	const points = Option.match(usage, {onNone: Array.empty<number>, onSome: found => found.points})
+	const flat = Option.exists(usage, found => !found.empty && Option.isNone(found.peak))
 	const top = pipe(points, Array.reduce(0, Number.max), Number.max(1e-9)) * HEADROOM
 	return section<never>(system, 'spend', '', [
 		system
@@ -43,24 +44,24 @@ export function spendSection(theme: Theme, usage: Option.Option<Usage>, range: R
 				MirrorChart<never>({
 					down: [],
 					label,
+					line: flat,
 					readouts: [],
 					slots: Number.max(1, points.length),
 					span: range,
 					ticks: [],
 					unit: 'usd',
-					up: Array.flatMap(points, (value, at) => bars(at, [{color: palette.ink2, value}], top))
+					up: flat
+						? Array.map(points, (value, x) => ({color: palette.ink2, value, x, y: 0}))
+						: Array.flatMap(points, (value, at) => bars(at, [{color: palette.ink2, value}], top))
 				}).prop('modifiers', [
 					Modifier.cases.frame.make({height: Option.some(SPEND_HEIGHT)}),
 					Modifier.cases.frame.make({maxWidth: Option.some(Infinity)})
 				]),
 				historyTicks([`−${rangeLabel(range)}`, 'Now']),
-				text(
-					Option.match(usage, {
-						onNone: Function.constant('—'),
-						onSome: found => Option.getOrElse(found.peak, () => noCallsWithin(range))
-					}),
-					[Modifier.cases.font.make({textStyle: Option.some('footnote')}), SECONDARY]
-				)
+				text(Option.match(usage, {onNone: Function.constant('—'), onSome: found => spendContext(found, range)}), [
+					Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+					SECONDARY
+				])
 			)
 	])
 }

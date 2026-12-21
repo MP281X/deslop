@@ -7,7 +7,7 @@ import {AiModelId} from '@deslop/runtime/shared/ai'
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {UsageRange} from './contract.ts'
-import {type UsageLine, appTitle, usageOf as usageOver} from './screen.ts'
+import {type UsageLine, appTitle, spendContext, usageOf as usageOver} from './screen.ts'
 
 import {AiUsageBucket, AiUsageReport, AiUsageWindow} from '#ai-metering/contract.ts'
 
@@ -118,6 +118,11 @@ describe('usage', () => {
 	it('counts a model id that names nothing as Other', () => {
 		const usage = usageOf(windowOf([bucket({costUsd: 0.1, model: Option.some(AiModelId.make('anthropic/'))})]))
 		assert.deepStrictEqual(Array.map(usage.models, Struct.get('name')), ['Other'])
+	})
+
+	it('counts tokens even when calls cost nothing', () => {
+		const usage = usageOf(windowOf([bucket({tokens: Option.some(500)})]))
+		assert.strictEqual(spendContext(usage, '24h'), '500 tokens')
 	})
 
 	it('says when there were no calls', () => {

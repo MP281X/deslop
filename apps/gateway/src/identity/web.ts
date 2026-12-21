@@ -44,6 +44,7 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 				: undefined
 		})
 	}
+	const breakdown = Option.filter(screen.usage, () => screen.breakdownVisible)
 	const overview = screen.section === 'usage' && Option.isNone(screen.found)
 	return Screen(h).children(
 		Shell(h, {
@@ -55,7 +56,7 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 				? {
 						content: () =>
 							Option.getOrUndefined(
-								Option.map(screen.usage, usage =>
+								Option.map(breakdown, usage =>
 									usage.empty
 										? Empty(h, {symbol: SECTION_SYMBOLS.usage, title: noCallsWithin(screen.range)})
 										: usageTable(h, usage)

@@ -83,8 +83,8 @@ type App = DeployScreen['list'][number]
 // The row's address, and whether it is the one the detail shows.
 // What a row opens, from the page's screen model: its link where the page can select it, none in a read-only MCP view.
 export type OpeningOptions = {
+	readonly active: DeployScreen['active']
 	readonly href: DeployScreen['href']
-	readonly id: DeployScreen['id']
 	readonly selection?: DeployScreen['selection']
 }
 
@@ -92,7 +92,7 @@ export function opening(screen: OpeningOptions, id: ItemId) {
 	const href = screen.href(id)
 	const selection = screen.selection
 	return {
-		active: Option.contains(screen.id, id),
+		active: Option.contains(screen.active, id),
 		id,
 		link:
 			Predicate.isUndefined(href) || Predicate.isUndefined(selection)

@@ -74,11 +74,9 @@ function people(screen: ListedScreen, theme: Theme, options: {readonly beside: b
 }
 
 function overview(screen: ListedScreen, theme: Theme, layout: ColumnLayout) {
-	const waiting = standingOf(screen).waiting
-
 	return [
 		spendSection(theme, screen.usage, screen.range),
-		requests(screen, theme, waiting, waiting.length),
+		requests(screen, theme, screen.requests, screen.requests.length),
 		Array.isReadonlyArrayNonEmpty(screen.home.devices) &&
 			section<never>(
 				system,
