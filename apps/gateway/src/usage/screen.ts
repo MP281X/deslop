@@ -63,6 +63,12 @@ export function noCallsWithin(range: Range) {
 	return noneWithin('AI calls', rangeLabel(range))
 }
 
+// A recorded call may have tokens but no reported charge.
+export function spendContext(usage: Usage, range: Range) {
+	if (usage.empty) return noCallsWithin(range)
+	return Option.getOrElse(usage.peak, () => `${usage.total.tokens} ${USAGE_WORDS.tokens}`)
+}
+
 // What some calls spent and counted. Either figure is uncertain when a call's own is estimated or missing.
 type Use = {
 	readonly cost: number

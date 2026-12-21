@@ -1,25 +1,24 @@
 import {Array, Option, String} from 'effect'
 
-import {RESULTS, noneFor} from '@deslop/components/format'
+import {RESULTS, noneFor, rangeLabel} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
 import {Range} from '@deslop/components/range'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
-import {RangeMenu} from '@deslop/components/web/controls'
+import {Segmented, SegmentButton} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {navSections} from '@deslop/components/web/shell'
 import type {PaneOptions} from '@deslop/components/web/shell'
-import {Chip, Mark} from '@deslop/components/web/status'
+import {Mark} from '@deslop/components/web/status'
 import {Table, TableGroup, TableRow, Cell, Text, Meta} from '@deslop/components/web/table'
 
 import {GatewayRoute} from '#reads'
 
-import {DEVICES, deviceSymbol, ONLINE, HOME, SECTION_TITLES, shownSections} from './screen.ts'
+import {DEVICES, deviceSymbol, HOME, SECTION_TITLES, shownSections} from './screen.ts'
 import type {Found} from './screen.ts'
 
 import {keysTable} from '#ai-proxy/web.ts'
 import type {ListedScreen} from '#identity/screen.ts'
-import {standingOf} from '#people/screen.ts'
 import {peopleTable} from '#people/web.ts'
 import {sessionsTable} from '#sessions/web.ts'
 import {SPEND_RANGE} from '#usage/contract.ts'
@@ -63,9 +62,9 @@ function resultsPage(h: WebHost, screen: ListedScreen, found: Found) {
 function devices(h: WebHost, screen: ListedScreen) {
 	if (Array.isReadonlyArrayEmpty(screen.home.devices)) return false
 	const name = {label: 'Device', width: 'minmax(0, 1fr)'}
-	const status = {end: true, label: 'Status', width: 'max-content'}
+
 	return Table(h, {
-		columns: [name, status],
+		columns: [name],
 		groups: [
 			TableGroup(h, {
 				count: screen.home.devices.length,
@@ -76,8 +75,7 @@ function devices(h: WebHost, screen: ListedScreen) {
 							Mark(h, {symbol: deviceSymbol(device.os)}),
 							Text(h, {text: device.name}),
 							Meta(h, `${device.os} · ${device.owner}`)
-						),
-						Cell(h, status).children(Chip(h, {label: ONLINE}))
+						)
 					)
 				),
 				title: DEVICES
@@ -92,23 +90,25 @@ function devices(h: WebHost, screen: ListedScreen) {
 function sectionPage(h: WebHost, screen: ListedScreen) {
 	const section = screen.section
 	if (section === 'usage') {
+		function spend() {
+			return spendBlock(h, screen.usage, screen.range, {heading: true})
+		}
 		return {
 			content: () => [
-				spendBlock(h, screen.usage, screen.range),
-				Array.isReadonlyArrayNonEmpty(screen.waiting) &&
-					peopleTable(h, {members: [], waiting: screen.waiting}, {screen, standing: standingOf(screen)}),
+				spend(),
+				Array.isReadonlyArrayNonEmpty(screen.requests) &&
+					peopleTable(h, {members: [], waiting: screen.requests}, {screen}),
 				devices(h, screen),
-				Array.isReadonlyArrayNonEmpty(screen.members) &&
-					peopleTable(h, {members: screen.members, waiting: []}, {screen, standing: standingOf(screen)}),
-				Array.isReadonlyArrayNonEmpty(screen.keys.rows) &&
-					keysTable(h, screen.keys.rows, {screen, title: SECTION_TITLES.keys}),
-				Option.exists(screen.home.board, board => Array.isReadonlyArrayNonEmpty(board.rows)) &&
-					sessionsTable(h, screen, {title: SECTION_TITLES.sessions}),
-				...Option.toArray(Option.map(screen.usage, usage => usageTable(h, usage)))
+				!screen.breakdownVisible && Option.getOrUndefined(Option.map(screen.usage, usage => usageTable(h, usage)))
 			],
-			controls: RangeMenu(h, {choose: screen.pickRange, ranges: Range.literals, selected: screen.range}),
+			controls: Segmented(h, 'Range').children(
+				Array.map(Range.literals, range =>
+					screen.pickSpan(SegmentButton(h, {current: screen.range === range, label: rangeLabel(range)}), 'click', range)
+				)
+			),
 			read: screen.home.sectionReads.usage,
-			title: 'AI spend'
+			title: SECTION_TITLES.usage,
+			waiting: spend
 		} satisfies PaneOptions<never>
 	}
 	return {

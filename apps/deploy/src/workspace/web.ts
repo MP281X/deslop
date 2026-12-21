@@ -58,7 +58,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 					press: screen.selection.back,
 					symbol: Option.isSome(service) ? 'server.rack' : sectionOf(SECTIONS, screen.page).symbol
 				})),
-				// The home's first answer, the service in trouble or else the machine, and an exposure stand beside the list wherever it has room, from the first frame while the inventory loads.
+				// The home's first answer, the highest priority service, and an exposure stand beside the list wherever it has room, from the first frame while the inventory loads.
 				beside:
 					(screen.page === HOME ||
 						(screen.exposuresPage && (!screen.emptyExposures || PaneRead.is('Loading')(screen.inventoryRead)))) &&

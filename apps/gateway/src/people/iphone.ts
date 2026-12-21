@@ -42,7 +42,7 @@ export function waitingEntry(screen: ListedScreen, theme: Theme, person: PersonR
 	return row<never>(system, theme, {
 		action: Option.isNone(person.answered)
 			? system
-					.Stack<never>()
+					.Column<never>()
 					.prop('spacing', 8)
 					.children(decision(screen, person, 'deny'), decision(screen, person, 'approve'))
 			: undefined,

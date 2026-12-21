@@ -656,6 +656,7 @@ export function hostBands(
 			// CPU says its peak over the span; RAM and disk what they are of.
 			const peakNote = pipe(
 				peak(band.points),
+				Number.max(Option.getOrElse(band.latest, Function.constant(0))),
 				Option.liftPredicate(Number.isGreaterThan(0)),
 				Option.map(top => `peak ${percentOf(top)}`)
 			)

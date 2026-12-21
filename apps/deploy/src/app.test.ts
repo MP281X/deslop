@@ -94,14 +94,14 @@ it('opens the failed row the home ranks first: the most restarts, else the inven
 	)
 })
 
-it('shows the machine until a service is chosen, without asking for any process history', () => {
+it('opens a service by default and reads its history only when visible', () => {
 	const result = inventory([first, second], {failed: false})
 	const folded = selectHistory(empty, home, result, {implicitDetailVisible: false})
-	assert.deepStrictEqual(folded.defaultApp, Option.some(MACHINE))
+	assert.deepStrictEqual(folded.defaultApp, Option.some(first))
 	assert.isTrue(Option.isNone(folded.effectiveApp))
 	const wide = selectHistory(folded, home, result, {implicitDetailVisible: true})
-	assert.deepStrictEqual(wide.defaultApp, Option.some(MACHINE))
-	assert.isTrue(Option.isNone(wide.effectiveApp))
+	assert.deepStrictEqual(wide.defaultApp, Option.some(first))
+	assert.deepStrictEqual(wide.effectiveApp, Option.some(AppId.make('service:user:deslop-first.service')))
 	assert.isTrue(
 		Option.isNone(selectHistory(empty, home, AsyncResult.initial(), {implicitDetailVisible: true}).defaultApp)
 	)
@@ -116,7 +116,7 @@ it('returning from a folded detail never selects the implicit history', () => {
 	assert.deepStrictEqual(detail.effectiveApp, Option.some(secondKey))
 	// The route reaches Deploy before the layout receives its new props.
 	const back = selectHistory(detail, home, result, {implicitDetailVisible: detail.implicitDetailVisible})
-	assert.deepStrictEqual(back.defaultApp, Option.some(MACHINE))
+	assert.deepStrictEqual(back.defaultApp, Option.some(first))
 	assert.isTrue(Option.isNone(back.effectiveApp))
 })
 
@@ -166,15 +166,15 @@ it('opens only the linked unit, keeps its history through a temporary failure, a
 	)
 })
 
-it('keeps the machine as the default through a degraded inventory', () => {
+it('uses an available service through a degraded inventory', () => {
 	const degraded = selectHistory(
 		selectHistory(empty, home, inventory([first, second], {failed: false}), {implicitDetailVisible: true}),
 		home,
 		inventory([second], {failed: true}),
 		{implicitDetailVisible: true}
 	)
-	assert.deepStrictEqual(degraded.defaultApp, Option.some(MACHINE))
-	assert.isTrue(Option.isNone(degraded.effectiveApp))
+	assert.deepStrictEqual(degraded.defaultApp, Option.some(second))
+	assert.deepStrictEqual(degraded.effectiveApp, Option.some(secondKey))
 })
 
 it('a job opened from its service goes back to that service, a service back to the list, and the worker opens its own detail', () => {

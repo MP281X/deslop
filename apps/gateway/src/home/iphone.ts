@@ -15,7 +15,6 @@ import {Range} from '@deslop/components/range'
 import {
 	DEVICES,
 	deviceSymbol,
-	ONLINE,
 	Fold,
 	foldId,
 	NO_PEOPLE,
@@ -33,6 +32,7 @@ import {memberEntry, waitingEntry} from '#people/iphone.ts'
 import {standingOf} from '#people/screen.ts'
 import {sessionMore, sessionRows} from '#sessions/iphone.ts'
 import {spendSection, usageSections} from '#usage/iphone.ts'
+import {noCallsWithin} from '#usage/screen.ts'
 
 // Gateway's sections in the tab bar, folded or open, each with what holds for it now, such as People's waiting count.
 export function sectionMenu(screen: ListedScreen) {
@@ -43,17 +43,22 @@ export function sectionMenu(screen: ListedScreen) {
 	})
 }
 
+function requests(screen: ListedScreen, theme: Theme, waiting: ListedScreen['waiting'], count: number) {
+	return (
+		Array.isReadonlyArrayNonEmpty(waiting) &&
+		section<never>(
+			system,
+			'waiting',
+			PEOPLE_GROUPS.waiting,
+			Array.map(waiting, person => waitingEntry(screen, theme, person)),
+			{count}
+		)
+	)
+}
+
 function people(screen: ListedScreen, theme: Theme, options: {readonly beside: boolean}) {
 	return [
-		// The sign-ins waiting lead People, each answered in place with one tap.
-		Array.isReadonlyArrayNonEmpty(screen.waiting) &&
-			section<never>(
-				system,
-				'waiting',
-				PEOPLE_GROUPS.waiting,
-				Array.map(screen.waiting, person => waitingEntry(screen, theme, person)),
-				{count: standingOf(screen).waiting.length}
-			),
+		requests(screen, theme, screen.waiting, standingOf(screen).waiting.length),
 		Array.isReadonlyArrayNonEmpty(screen.members) &&
 			section<never>(
 				system,
@@ -69,11 +74,9 @@ function people(screen: ListedScreen, theme: Theme, options: {readonly beside: b
 }
 
 function overview(screen: ListedScreen, theme: Theme, layout: ColumnLayout) {
-	const [waiting, members] = people(screen, theme, layout)
-
 	return [
 		spendSection(theme, screen.usage, screen.range),
-		waiting,
+		requests(screen, theme, screen.requests, screen.requests.length),
 		Array.isReadonlyArrayNonEmpty(screen.home.devices) &&
 			section<never>(
 				system,
@@ -81,7 +84,6 @@ function overview(screen: ListedScreen, theme: Theme, layout: ColumnLayout) {
 				DEVICES,
 				Array.map(screen.home.devices, device =>
 					fact<never>(system, theme, {
-						chip: {label: ONLINE, state: 'muted'},
 						id: device.name,
 						mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: deviceSymbol(device.os)}),
 						name: device.name,
@@ -91,12 +93,6 @@ function overview(screen: ListedScreen, theme: Theme, layout: ColumnLayout) {
 				),
 				{count: screen.home.devices.length}
 			),
-		members,
-		Array.isReadonlyArrayNonEmpty(screen.keys.rows) &&
-			section<never>(system, 'keys', SECTION_TITLES.keys, keyRows(screen, theme, layout)),
-		...(Option.exists(screen.home.board, board => Array.isReadonlyArrayNonEmpty(board.rows))
-			? sessionRows(screen, theme, {beside: layout.beside, title: SECTION_TITLES.sessions})
-			: []),
 		...(layout.beside
 			? []
 			: Option.match(screen.usage, {onNone: Array.empty, onSome: usage => usageSections(theme, usage)}))
@@ -147,9 +143,23 @@ export function page(screen: ListedScreen, theme: Theme) {
 		place: `gateway:${screen.accountGeneration}:${id}`,
 		// Its first read waits in the inset groups its rows land in.
 		placeholder: {grouped: true},
-		range: id === 'usage' ? {choose: screen.pickRange, ranges: Range.literals, selected: screen.range} : undefined,
 		read,
-		title: SECTION_TITLES[id]
+		title: SECTION_TITLES[id],
+		views:
+			id === 'usage'
+				? {
+						choose: screen.pickRange,
+						items: Array.map(Range.literals, range => ({
+							id: range,
+							label: range === '10m' ? range : rangeLabel(range)
+						})),
+						selected: screen.range
+					}
+				: undefined,
+		waiting:
+			id === 'usage'
+				? () => list<never>(system, {grouped: true, key: id, rows: [spendSection(theme, screen.usage, screen.range)]})
+				: undefined
 	} satisfies ColumnOptions<never>
 }
 
@@ -193,17 +203,15 @@ export function detail(listed: ListedScreen, theme: Theme): ColumnOptions<never>
 			screen.section === 'usage'
 				? {
 						content: () =>
-							list<never>(system, {
-								grouped: true,
-								key: 'breakdown',
-								rows: Option.match(screen.usage, {
-									onNone: () => [spendSection(theme, screen.usage, screen.range)],
-									onSome: usage =>
-										usage.empty ? [spendSection(theme, screen.usage, screen.range)] : usageSections(theme, usage)
-								})
-							}),
+							Option.getOrUndefined(
+								Option.map(screen.usage, usage =>
+									usage.empty
+										? unavailable<never>(system, {symbol: SECTION_SYMBOLS.usage, title: noCallsWithin(screen.range)})
+										: list<never>(system, {grouped: true, key: 'breakdown', rows: usageSections(theme, usage)})
+								)
+							),
 						place: `gateway:${screen.accountGeneration}:spend`,
-						read: READY,
+						read: screen.home.breakdownRead,
 						subtitle: Option.match(screen.usage, {
 							onNone: () => rangeLabel(screen.range),
 							onSome: usage => `${usage.total.tokens} tokens · ${rangeLabel(screen.range)}`

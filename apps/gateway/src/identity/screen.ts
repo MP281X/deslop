@@ -58,14 +58,15 @@ export const DevicesRead = AsyncResult.Schema({error: GatewayReadFailure, succes
 // The signed-in account and Gateway’s sign-in, with the messages that fill them.
 const identityFields = {
 	account: AccountRead,
+	breakdownVisible: Schema.Boolean,
 	devices: DevicesRead,
 	signInError: Schema.OptionFromOptional(Schema.String),
 	writes: Writes
 }
 const identityMessages = {
 	Account: {result: AccountRead},
+	BreakdownVisibility: {visible: Schema.Boolean},
 	Devices: {result: DevicesRead, viewer: UserId},
-	// The failure an alert said is acknowledged.
 	DismissFailure: {},
 	SignIn: {},
 	SignInFailed: {error: AuthError}

@@ -1,15 +1,16 @@
 import {Array, Function, Option, Predicate} from 'effect'
 
 import {SLOTS} from '@deslop/components/board'
-import {READING, percentOf, rangeLabel} from '@deslop/components/format'
+import {couldNotLoad, READING, percentOf, rangeLabel} from '@deslop/components/format'
 import {text} from '@deslop/components/native/grouped'
 import {MirrorChart} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {fact, list, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
-import {listMessage} from '@deslop/components/native/states'
+import {listMessage, loadingSection} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
+import {PaneRead, READY} from '@deslop/components/panes'
 import type {Range} from '@deslop/components/range'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {iphonePalettes, resourceInks} from '@deslop/components/tokens'
@@ -82,14 +83,14 @@ export function chartSection(
 }
 
 // The machine's live strip, CPU · RAM · Disk side by side: each figure in its state's ink near the top, what it is of, and its span drawn on the machine's real capacity. Until the span is read the same tiles stand redacted, so nothing moves when it lands.
-function hostTiles(screen: DeployScreen, theme: Theme, bands: Option.Option.Value<DeployScreen['host']>) {
+function hostTiles(screen: DeployScreen, theme: Theme, bands: DeployScreen['host']) {
 	const palette = iphonePalettes[theme.scheme]
 	const pending = screen.history === 'pending'
 	return system
 		.Stack<never>()
 		.key('host')
 		.prop('alignment', 'top')
-		.prop('spacing', 16)
+		.prop('spacing', 8)
 		.prop('modifiers', [
 			Modifier.cases.padding.make({bottom: Option.some(4), top: Option.some(4)}),
 			...(pending ? [Modifier.cases.redacted.make({reasons: ['placeholder']})] : [])
@@ -120,7 +121,7 @@ function hostTiles(screen: DeployScreen, theme: Theme, bands: Option.Option.Valu
 							DIGITS,
 							NUMERIC,
 							ONE_LINE,
-							Modifier.cases.minimumScaleFactor.make({factor: 0.7}),
+							Modifier.cases.minimumScaleFactor.make({factor: 0.6}),
 							...(Predicate.isUndefined(band.tone)
 								? []
 								: [Modifier.cases.foregroundStyle.make({style: palette[band.tone]})])
@@ -130,7 +131,7 @@ function hostTiles(screen: DeployScreen, theme: Theme, bands: Option.Option.Valu
 							SECONDARY,
 							DIGITS,
 							ONE_LINE,
-							Modifier.cases.minimumScaleFactor.make({factor: 0.75})
+							Modifier.cases.minimumScaleFactor.make({factor: 0.6})
 						]),
 						MirrorChart<never>({
 							down: [],
@@ -168,77 +169,76 @@ function heatValue(theme: Theme, entry: DeployScreen['usage'][number]) {
 
 // The machine's page, the app's home: the live CPU · RAM · Disk strip, then every service ranked by heat, trouble first, each opening its processes in place. A search shows only what it finds.
 export function machinePage(screen: DeployScreen, theme: Theme) {
-	return Option.match(screen.machine, {
-		onNone: () => ({content: Function.constUndefined, read: screen.inventoryRead, title: ''}),
-		onSome: machine =>
-			({
-				content: () => {
-					// An app opens its processes holding the ranking it was pressed in.
-					const ranked = {...screen, toggleRoot: screen.expandApp}
-					const palette = iphonePalettes[theme.scheme]
-					if (screen.searching) {
-						return list<never>(system, {
-							grouped: true,
-							key: 'found',
-							rows: Array.isReadonlyArrayEmpty(screen.homeRows)
-								? [listMessage<never>(system, {symbol: STATE_SYMBOLS.search, title: screen.emptyLabel})]
-								: [
-										section<never>(
-											system,
-											'found',
-											'',
-											Array.flatMap(screen.homeRows, app =>
-												appRow(ranked, theme, app, Option.none(), Option.some({value: ''}))
-											)
-										)
-									],
-							selection: {id: screen.selection.id, select: screen.chosen}
-						})
-					}
-					return list<never>(system, {
-						grouped: true,
-						key: MACHINE,
-						rows: [
-							screen.history === 'failed'
-								? section<never>(system, 'host', '', problemRow(theme, 'history', Option.some(HISTORY_UNAVAILABLE)))
-								: Option.getOrUndefined(
-										Option.map(screen.host, bands =>
-											section<never>(system, 'host', '', hostTiles(screen, theme, bands))
-										)
-									),
+	const failed = PaneRead.is('Failed')(screen.inventoryRead) ? screen.inventoryRead : undefined
+	function content() {
+		// An app opens its processes holding the ranking it was pressed in.
+		const ranked = {...screen, toggleRoot: screen.expandApp}
+		const palette = iphonePalettes[theme.scheme]
+		if (screen.searching && PaneRead.is('Ready')(screen.inventoryRead)) {
+			return list<never>(system, {
+				grouped: true,
+				key: 'found',
+				rows: Array.isReadonlyArrayEmpty(screen.homeRows)
+					? [listMessage<never>(system, {symbol: STATE_SYMBOLS.search, title: screen.emptyLabel})]
+					: [
 							section<never>(
 								system,
-								'services',
-								'Services',
-								Array.flatMap(screen.usage, entry => {
-									const figure = heatValue(theme, entry)
-									// The line takes the ink of the row's state, never of a spike, which its figure carries.
-									const tone = Option.getOrUndefined(
-										Option.map(alarmOf(entry.app.status.tone), state => palette[state])
-									)
-									return appRow(
-										ranked,
-										theme,
-										entry.app,
-										Option.none(),
-										Option.some({
-											subtitle: heatLine(entry.app),
-											subtitleColor: tone,
-											value: figure.value,
-											valueColor: figure.color
-										})
-									)
-								})
+								'found',
+								'',
+								Array.flatMap(screen.homeRows, app =>
+									appRow(ranked, theme, app, Option.none(), Option.some({value: ''}))
+								)
 							)
 						],
-						selection: {id: screen.selection.id, select: screen.chosen}
-					})
-				},
-				// The rows stand on the inventory; the strip draws the span's first read itself, redacted.
-				read: screen.inventoryRead,
-				title: machine.name
-			}) satisfies ColumnOptions<never>
-	})
+				selection: {id: screen.selection.id, select: screen.chosen}
+			})
+		}
+		return list<never>(system, {
+			grouped: true,
+			key: MACHINE,
+			rows: [
+				section<never>(system, 'host', '', hostTiles(screen, theme, screen.host)),
+				Predicate.isNotUndefined(failed) &&
+					listMessage<never>(system, {
+						cause: failed.cause,
+						retry: screen.retry,
+						symbol: STATE_SYMBOLS.failed,
+						title: couldNotLoad(failed.noun)
+					}),
+				PaneRead.is('Loading')(screen.inventoryRead) && loadingSection<never>(system, 'services'),
+				PaneRead.is('Ready')(screen.inventoryRead) &&
+					section<never>(
+						system,
+						'services',
+						'Services',
+						Array.flatMap(screen.usage, entry => {
+							const figure = heatValue(theme, entry)
+							// The line takes the ink of the row's state, never of a spike, which its figure carries.
+							const tone = Option.getOrUndefined(Option.map(alarmOf(entry.app.status.tone), state => palette[state]))
+							return appRow(
+								ranked,
+								theme,
+								entry.app,
+								Option.none(),
+								Option.some({
+									subtitle: heatLine(entry.app),
+									subtitleColor: tone,
+									value: figure.value,
+									valueColor: figure.color
+								})
+							)
+						})
+					)
+			],
+			selection: {id: screen.selection.id, select: screen.chosen}
+		})
+	}
+	return {
+		content,
+		read: Predicate.isNotUndefined(failed) ? READY : screen.inventoryRead,
+		title: screen.machineTitle,
+		waiting: content
+	} satisfies ColumnOptions<never>
 }
 
 // The machine beside the list where no service is chosen: its CPU, RAM and disk over the span on fixed 0–100 % of real capacity.

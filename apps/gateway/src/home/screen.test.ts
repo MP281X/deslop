@@ -73,6 +73,7 @@ function modelOf(sessions: readonly ListedSession[], requests: AsyncResult.Async
 		admission: Option.none(),
 		answered: [],
 		asking: Option.none(),
+		breakdownVisible: false,
 		devices: AsyncResult.initial(),
 		endFailed: Option.none(),
 		endPending: HashSet.empty(),
@@ -223,6 +224,7 @@ it('distinguishes a known sign-in from recorded requests, and a quiet browser fr
 it('draws each section once its own reads arrive, and says where one could not be read', () => {
 	const waiting = homeOf(modelOf([phone], AsyncResult.initial()), now, Option.some(viewer))
 	assert.deepStrictEqual(waiting.sectionReads.sessions, READY)
+	assert.deepStrictEqual(waiting.sectionReads.usage, READY)
 	assert.deepStrictEqual(
 		homeOf(modelOf([phone], AsyncResult.success([])), now, Option.some(viewer)).sectionReads.sessions,
 		READY
@@ -232,6 +234,7 @@ it('draws each section once its own reads arrive, and says where one could not b
 		{
 			...modelOf([phone], AsyncResult.success([])),
 			account: AsyncResult.success(Option.some(admin)),
+			devices: AsyncResult.success([]),
 			people: AsyncResult.failure(
 				Cause.fail(AuthError.make({message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})}))
 			)
@@ -241,6 +244,7 @@ it('draws each section once its own reads arrive, and says where one could not b
 	)
 	const failed = PaneRead.Failed({cause: 'Reconnecting…', noun: 'people'})
 	assert.deepStrictEqual([home.sectionReads.people, home.sectionReads.sessions], [failed, READY])
+	assert.deepStrictEqual(home.sectionReads.usage, READY)
 	assert.deepStrictEqual(home.stale, Option.some('Reconnecting…'))
 	// An admin's people draw while the sessions and their requests are still on their way, with no board of zeroes.
 	const people = homeOf(
@@ -254,6 +258,7 @@ it('draws each section once its own reads arrive, and says where one could not b
 		Option.some(admin)
 	)
 	assert.deepStrictEqual([people.sectionReads.people, people.sectionReads.sessions], [READY, LOADING])
+	assert.deepStrictEqual(people.sectionReads.usage, LOADING)
 	assert.isTrue(Option.isNone(people.board))
 	assert.isTrue(Option.isNone(people.stale))
 })

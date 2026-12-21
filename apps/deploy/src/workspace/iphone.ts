@@ -65,18 +65,19 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 		const ui = nativeComponents<never>(theme.scheme)
 		return Option.match(shellProblem(h, ui, screen), {
 			onNone: () =>
-				h.view.style(frame(theme)).children(
-					splitPane<never>(h, system, {
-						accent: APP_TINTS.deploy[theme.scheme],
-						account: screen.accountSignOut,
-						detail: {...detail(screen, theme), place: Option.getOrElse(screen.selection.id, () => screen.page)},
-						list: page(screen, theme),
-						presentation: accountAlert<never>(system, screen.accountSignOut),
-						retry: screen.retry,
-						sections: sectionsOf(SECTIONS, {choose: screen.choose, selected: screen.page})
-						// Open, the home's list stands beside its first answer: the service in trouble, else the machine.
-					})
-				),
+				h.view
+					.style(frame(theme))
+					.children(
+						splitPane<never>(h, system, {
+							accent: APP_TINTS.deploy[theme.scheme],
+							account: screen.accountSignOut,
+							detail: {...detail(screen, theme), place: Option.getOrElse(screen.selection.id, () => screen.page)},
+							list: page(screen, theme),
+							presentation: accountAlert<never>(system, screen.accountSignOut),
+							retry: screen.retry,
+							sections: sectionsOf(SECTIONS, {choose: screen.choose, selected: screen.page})
+						})
+					),
 			onSome: Function.identity
 		})
 	})
