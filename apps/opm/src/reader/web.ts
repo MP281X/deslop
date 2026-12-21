@@ -114,9 +114,9 @@ function onPage(event: MouseEvent) {
 	return !(event.target instanceof Element && Predicate.isNotNull(event.target.closest('a, button, header')))
 }
 
-// The page count and Back over the pages: shown for two seconds, or hidden at once by a tap while they show.
-function chrome(reader: Element, options: {readonly tapped: boolean}) {
-	if (options.tapped && reader.hasAttribute('data-chrome')) {
+// A tap reveals Back for two seconds. A second tap dismisses it.
+function chrome(reader: Element) {
+	if (reader.hasAttribute('data-chrome')) {
 		return Effect.sync(() => reader.removeAttribute('data-chrome'))
 	}
 	return pipe(
@@ -135,31 +135,25 @@ function overChrome(node: HTMLElement, event: PointerEvent) {
 	})
 }
 
-// On the reader: the page count and Back show over the pages for two seconds as each chapter opens, also when reading flows on into the next, and on a tap anywhere on the page, a newer reveal restarting the two seconds; they also stay while a mouse rests on their line (`data-pointed`).
-const ReaderChrome = Mount.makeStream(
-	'Opm/ReaderChrome',
-	{args: {chapter: Schema.String}},
-	(node: unknown, _args, chapters) => {
-		if (!(node instanceof HTMLElement)) return Stream.empty
-		const taps = Stream.filter(Stream.fromEventListener<MouseEvent>(node, 'click'), onPage)
-		const pointed = pipe(
-			Stream.fromEventListener<PointerEvent>(node, 'pointermove', {passive: true}),
-			Stream.map(event => overChrome(node, event)),
-			Stream.merge(Stream.as(Stream.fromEventListener(node, 'pointerleave'), false)),
-			Stream.changes,
-			Stream.tap(inside => Effect.sync(() => node.toggleAttribute('data-pointed', inside))),
-			Stream.drain
-		)
-		return pipe(
-			chapters,
-			Stream.as(false),
-			Stream.merge(Stream.as(taps, true)),
-			Stream.switchMap(tapped => Stream.fromEffect(chrome(node, {tapped}))),
-			Stream.drain,
-			Stream.merge(pointed)
-		)
-	}
-)
+// Keep the pages clear until a tap, keyboard focus or a mouse hovering over the header.
+const ReaderChrome = Mount.makeStream('Opm/ReaderChrome', {args: {}}, (node: unknown) => {
+	if (!(node instanceof HTMLElement)) return Stream.empty
+	const taps = Stream.filter(Stream.fromEventListener<MouseEvent>(node, 'click'), onPage)
+	const pointed = pipe(
+		Stream.fromEventListener<PointerEvent>(node, 'pointermove', {passive: true}),
+		Stream.map(event => overChrome(node, event)),
+		Stream.merge(Stream.as(Stream.fromEventListener(node, 'pointerleave'), false)),
+		Stream.changes,
+		Stream.tap(inside => Effect.sync(() => node.toggleAttribute('data-pointed', inside))),
+		Stream.drain
+	)
+	return pipe(
+		taps,
+		Stream.switchMap(() => Stream.fromEffect(chrome(node))),
+		Stream.drain,
+		Stream.merge(pointed)
+	)
+})
 
 // Only keys request smooth scrolling. Catching up with a settled swipe never moves the strip.
 function navigation(node: HTMLElement, slot: Element, options: {readonly place: boolean}) {
@@ -349,16 +343,18 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 		)
 }
 
-// The reader fills the screen with the chapter's pages; Back and the page count show over the pages for a moment as it opens, on a tap anywhere on the page and on hover, and stay while no pages show.
+// On phones a tap brings back the chapter title and Back without a page counter.
 export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	const line = screen.saveProblem ?? screen.notice ?? ''
+	const showCount =
+		screen.readerSize.width >= 640 && matchMedia('(hover: hover)').matches && String.isNonEmpty(screen.place)
 	return Reader(h, {
 		// Back to the section the chapter was opened from.
 		back: {href: sectionPath(screen.section), label: CHAPTERS.label, press: screen.selection.back},
 		line: Option.liftPredicate({alert: true, text: line}, found => String.isNonEmpty(found.text)),
 		page: strip(h, screen, reader),
-		title: String.isEmpty(screen.place) ? reader.title : screen.place
+		title: showCount ? screen.place : reader.title
 	})
 		.attr('data-app', 'opm')
-		.onMount(ReaderChrome({chapter: reader.title}))
+		.onMount(ReaderChrome({}))
 }

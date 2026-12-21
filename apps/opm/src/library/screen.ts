@@ -19,7 +19,7 @@ import {
 import {Route} from 'effect/ui'
 
 import {countFormat, dayOf, noneYetOf, readingOf} from '@deslop/components/format'
-import {sections} from '@deslop/components/sections'
+import {sections, type Section} from '@deslop/components/sections'
 
 import {
 	ChapterNumberFromString,
@@ -71,12 +71,12 @@ export const SectionId = Schema.Literals(['chapters', ...Series.literals])
 export const SECTIONS = sections([{id: 'chapters', key: 'c', label: 'Chapters', symbol: 'book.closed.fill'}])
 export const CHAPTERS = SECTIONS[0]
 
-// Keep the list's filter in the chapter URL so Back restores both the series and its scroll position.
-export const FILTERS = [
-	{id: 'chapters', label: 'All'},
-	{id: 'manga', label: SERIES_NAMES.manga},
-	{id: 'webcomic', label: 'Web'}
-] as const satisfies readonly {id: SectionId; label: string}[]
+// The same series choices drive the iPhone tabs and the web list's inline filter.
+export const FILTERS = sections([
+	{...CHAPTERS, label: 'All'},
+	{id: 'manga', key: 'm', label: SERIES_NAMES.manga, symbol: SERIES_GLYPHS.manga},
+	{id: 'webcomic', key: 'w', label: 'Web', symbol: SERIES_GLYPHS.webcomic}
+] as const satisfies readonly Section<SectionId>[])
 
 function neighbours(items: readonly ChapterEntry[]) {
 	return pipe(items, Array.drop(1), Array.zip(items))
