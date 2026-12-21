@@ -176,13 +176,11 @@ export function routeOfDay(day: TripDay) {
 			const arrival = {
 				alert: Option.exists(leg.onward, Struct.get('tight')),
 				name: leg.toCity,
-				note: Option.map(leg.onward, change =>
-					// `Platform 2 → 9` as a strip has room for it: `P2 → 9`.
-					pipe(
-						[change.wait, String.replace(change.instruction, /^Platform /u, 'P')],
-						Array.filter(String.isNonEmpty),
-						Array.join(' · ')
-					)
+				// Only a tight change speaks on the strip, by its wait, `8 min`, or `Connection at risk`: two changes close together on a folded card never write over each other, and the day's timeline gives every change with where to go.
+				note: pipe(
+					leg.onward,
+					Option.filter(Struct.get('tight')),
+					Option.map(change => (String.isNonEmpty(change.wait) ? change.wait : change.instruction))
 				),
 				time: leg.arrives
 			} satisfies RouteStop

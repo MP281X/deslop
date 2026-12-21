@@ -140,6 +140,7 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOp
 	const departs = `${clockIn(departureOf(flight), flight.from.timeZone)}${overnight > 0 ? ` +${overnight}` : ''}`
 	const arrives = arrivalClockOf(flight)
 	const duration = spanOf(DateTime.distance(departureOf(flight), arrivalOf(flight)))
+	const apart = cityOf(flight.from) !== cityOf(flight.to)
 
 	const places = bookedPlaces(flight)
 	const carriage = pipe(places.coaches, Array.join(' · '), Option.liftPredicate(String.isNonEmpty))
@@ -213,7 +214,8 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOp
 		// Its cities alone, as a journey's strip names its stops.
 		fromCity: cityOf(flight.from),
 		fromMapUrl: mapsLink(flight.from, 'place'),
-		fromShort: Option.getOrElse(flight.from.code, () => flight.from.name),
+		// Its ends as a one-line row names them: codes where the booking prints them, else cities where they differ, `Bologna → Firenze`, else the stations' names.
+		fromShort: Option.getOrElse(flight.from.code, () => (apart ? cityOf(flight.from) : flight.from.name)),
 		gate,
 		id: flight.id,
 		inFlight: step.phase === 'airborne' || step.phase === 'taxiing',
@@ -235,7 +237,7 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOp
 		to: flight.to.name,
 		toCity: cityOf(flight.to),
 		toMapUrl: mapsLink(flight.to, 'place'),
-		toShort: Option.getOrElse(flight.to.code, () => flight.to.name),
+		toShort: Option.getOrElse(flight.to.code, () => (apart ? cityOf(flight.to) : flight.to.name)),
 		trackUrl: Option.liftPredicate('https://www.flixbus.it/track/', () => flight.mode === 'bus')
 	}
 }

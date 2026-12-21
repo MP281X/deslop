@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, String, pipe} from 'effect'
+import {Array, Function, HashSet, Number, Option, String, Struct, pipe} from 'effect'
 
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Icon} from '@deslop/components/web'
@@ -90,28 +90,43 @@ export function ticketBlock(h: WebHost, screen: TripsScreen) {
 	)
 	const zoomed = Preview.is('Ready')(screen.preview.result) && screen.preview.result.zoomed
 	if (!screen.ticketChosen) {
+		// The card's ticket shows under the buttons, so its code is ready at the gate without a tap; the buttons keep only what the card does not show, and several card tickets switch in place.
+		const card = Option.filter(screen.dayTicket, () => !Preview.is('Failed')(screen.preview.result))
+		const shown = HashSet.fromIterable(Option.isSome(card) ? Array.map(screen.dayTickets, Struct.get('id')) : [])
+		const listed = Array.filter(screen.tickets, doc => !HashSet.has(shown, doc.id))
 		return Block(h, {key: 'ticket', label}).children(
 			BlockLabel(h, {count: screen.tickets.length > 1 ? screen.tickets.length : undefined, label}),
-			Wrap(h).children(
-				Array.map(screen.tickets, doc => {
-					const button = Button(h, {
-						disabled: (screen.local && !doc.saved) || Option.contains(screen.openingDocument, doc.id)
+			Array.isReadonlyArrayNonEmpty(listed) &&
+				Wrap(h).children(
+					Array.map(listed, doc => {
+						const button = Button(h, {
+							disabled: (screen.local && !doc.saved) || Option.contains(screen.openingDocument, doc.id)
+						})
+							.key(doc.id)
+							.attr('title', Option.getOrUndefined(ticketNote(screen, doc)))
+						return (
+							doc.mime === 'application/vnd.apple.pkpass'
+								? screen.openDocument(button, 'click', doc.id)
+								: screen.legAction(button, 'click', () => Option.some(`ticket:${doc.id}`))
+						).children(Icon(h, doc.symbol, 14), doc.label)
 					})
-						.key(doc.id)
-						.attr('title', Option.getOrUndefined(ticketNote(screen, doc)))
-					return (
-						doc.mime === 'application/vnd.apple.pkpass'
-							? screen.openDocument(button, 'click', doc.id)
-							: screen.legAction(button, 'click', () => Option.some(`ticket:${doc.id}`))
-					).children(Icon(h, doc.symbol, 14), doc.label)
-				})
-			),
-			// The open day's own ticket under the buttons, so its code is ready at the gate without a tap.
+				),
 			...pipe(
-				screen.dayTicket,
-				Option.filter(() => Preview.is('Ready')(screen.preview.result)),
-				Option.map(ticket => ticketView(h, screen, ticket)),
-				Option.toArray
+				card,
+				Option.map(ticket => [
+					screen.dayTickets.length > 1 &&
+						Segmented(h, 'Tickets').children(
+							Array.map(screen.dayTickets, doc =>
+								screen.chooseDayTicket(
+									SegmentButton(h, {current: doc.id === ticket.id, label: doc.short}).key(doc.id),
+									'click',
+									() => Option.some(doc.id)
+								)
+							)
+						),
+					ticketView(h, screen, ticket)
+				]),
+				Option.getOrElse(Array.empty)
 			)
 		)
 	}

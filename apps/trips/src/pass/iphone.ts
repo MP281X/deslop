@@ -92,7 +92,8 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 				.prop('modifiers', [
 					PLAIN,
 					Modifier.cases.accessibilityLabel.make({label: PLACE_WORDS.maps(name)}),
-					Modifier.cases.frame.make({minHeight: Option.some(44)})
+					// Tall enough to tap, without pushing its platform a line away from it.
+					Modifier.cases.frame.make({minHeight: Option.some(32)})
 				])
 				.children(text(name, [HEADING, Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}})])),
 			'buttonPress',
@@ -206,6 +207,7 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 				system
 					.Column<never>()
 					.prop('alignment', 'leading')
+					.prop('spacing', 2)
 					.prop('modifiers', [LEADING])
 					.children(
 						station(leg.from, leg.fromMapUrl),
@@ -219,6 +221,7 @@ function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
 				system
 					.Column<never>()
 					.prop('alignment', 'leading')
+					.prop('spacing', 2)
 					.prop('modifiers', [LEADING])
 					.children(
 						station(leg.to, leg.toMapUrl),
@@ -370,7 +373,7 @@ export function detail(screen: TripsScreen, theme: Theme) {
 				read: screen.loading ? LOADING : READY,
 				title: DAY_TITLE
 			}) satisfies ColumnOptions<never>,
-		// A train opens its day, named by its stations over its date, with the day's one Delete in its toolbar; a ticket opens in the page's place, with Back to the day.
+		// A train opens its day, named by its stations over its date, with its trains' Deletes in its toolbar's overflow; a ticket opens in the page's place, with Back to the day.
 		onSome: pass => {
 			const day = Option.flatMap(screen.itinerary, Struct.get('selected'))
 			const title = Option.match(day, {onNone: () => DAY_TITLE, onSome: found => found.route})
@@ -387,9 +390,11 @@ export function detail(screen: TripsScreen, theme: Theme) {
 				title: screen.ticketChosen
 					? Option.match(screen.ticket, {onNone: Function.constant(TRIPS_WORDS.chooseTicket), onSome: doc => doc.label})
 					: title,
-				toolbar: screen.ticketChosen
-					? undefined
-					: {actions: deleteActions(pass.entries, {live: !screen.local && !screen.stale}), choose: screen.legAction}
+				// A single train's Delete is its row's swipe, which asks first: a labelled Delete beside the title would crowd it out of a folded bar.
+				toolbar:
+					screen.ticketChosen || pass.entries.length < 2
+						? undefined
+						: {actions: deleteActions(pass.entries, {live: !screen.local && !screen.stale}), choose: screen.legAction}
 			} satisfies ColumnOptions<never>
 		}
 	})
