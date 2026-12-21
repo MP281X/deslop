@@ -140,24 +140,48 @@ export function pointOf(sample: Sample) {
 	})
 }
 
-export function packMachineHistory(frame: HistoryFrame<number, Sample, MachineHistoryFrame['status']>) {
-	const upsert = Array.map(frame.upsert, row => Tuple.make(row[0], pointOf(row[1])))
+// The points a list draws. A machine starts thousands of units that live for minutes, so of the apps only the `listed` ones are sent; a list that changes sends every point again.
+export function listedPoints<S>(
+	previous: {readonly listed: HashSet.HashSet<AppId>; readonly points: WeakMap<Sample, HistoryPoint>},
+	snapshot: HistorySnapshot<number, Sample, S>,
+	listed: HashSet.HashSet<AppId>
+) {
+	const state = Equal.equals(previous.listed, listed) ? previous : {listed, points: new WeakMap<Sample, HistoryPoint>()}
+	return Tuple.make(state, {
+		rows: HashMap.map(snapshot.rows, sample => {
+			const known = state.points.get(sample)
+			if (Predicate.isNotUndefined(known)) return known
+			const point = pointOf(
+				Struct.assign(sample, {
+					apps: Option.map(
+						sample.apps,
+						Array.filter(app => HashSet.has(listed, app.id))
+					)
+				})
+			)
+			state.points.set(sample, point)
+			return point
+		}),
+		status: snapshot.status
+	})
+}
+
+export function packMachineHistory(frame: HistoryFrame<number, HistoryPoint, MachineHistoryFrame['status']>) {
 	return MachineHistoryFrame.make({
 		...frame,
 		apps: pipe(
-			Array.flatMap(upsert, row => Record.keys(row[1].apps)),
+			Array.flatMap(frame.upsert, row => Record.keys(row[1].apps)),
 			HashSet.fromIterable,
 			Array.fromIterable,
 			Array.map(id => {
-				const uses = Array.map(upsert, row => Record.get(row[1].apps, id))
+				const uses = Array.map(frame.upsert, row => Record.get(row[1].apps, id))
 				return {
 					cpu: Array.map(uses, Option.flatMap(Struct.get('cpu'))),
 					id,
 					memory: Array.map(uses, Option.map(Struct.get('memory')))
 				}
 			})
-		),
-		upsert
+		)
 	})
 }
 

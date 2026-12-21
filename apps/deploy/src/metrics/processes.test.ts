@@ -19,7 +19,7 @@ import {
 
 import {TestClock} from 'effect/testing'
 
-import {ProcessMinute, ProcessPeak, ProcessUsage} from './contract.ts'
+import {ProcessMinute, ProcessPeak} from './contract.ts'
 import type {AppHistoryFrame} from './contract.ts'
 import {joinReading, keyedMinutes, makeAppHistories} from './processes.ts'
 import type {ProcessUpdate} from './processes.ts'
@@ -70,7 +70,7 @@ it.effect(
 		const reset = yield* Queue.take(first)
 		assert.strictEqual(reset.revision, 0)
 		assert.deepStrictEqual(Array.map(reset.upsert, Struct.get('samples')), [
-			[ProcessUsage.make({cpu: Option.none(), memory: 4, time: DateTime.makeUnsafe(62_000)})]
+			[{cpu: Option.none(), memory: 4, time: DateTime.makeUnsafe(62_000)}]
 		])
 		const b = yield* stream.pipe(
 			Stream.runForEach(value => Queue.offer(second, value)),
@@ -88,7 +88,7 @@ it.effect(
 		const update = yield* Queue.take(first)
 		assert.deepStrictEqual(yield* Queue.take(second), update)
 		assert.deepStrictEqual(Array.map(update.upsert, Struct.get('samples')), [
-			[ProcessUsage.make({cpu: Option.none(), memory: 6, time: DateTime.makeUnsafe(3_607_000)})]
+			[{cpu: Option.none(), memory: 6, time: DateTime.makeUnsafe(3_607_000)}]
 		])
 		assert.strictEqual(update.revision, 1)
 		// The same minute with another process joined sends that process alone.

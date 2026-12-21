@@ -336,6 +336,17 @@ export const rowOrder = pipe(
 	Order.combine(Order.mapInput(Order.String, (row: Row) => row.item.id))
 )
 
+// The workloads the list shows, by the name their history is kept under.
+export function listedApps(items: readonly InventoryItem[]) {
+	return HashSet.fromIterable(
+		pipe(
+			items,
+			Array.filter(item => (item.kind === 'service' || item.kind === 'container') && important(item)),
+			Array.map(itemOwner)
+		)
+	)
+}
+
 export function machineHost(items: readonly InventoryItem[]) {
 	return pipe(
 		items,

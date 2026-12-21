@@ -1,4 +1,4 @@
-import {Duration, Effect, Number, Option, Schema, SchemaGetter, SchemaParser, Struct, pipe} from 'effect'
+import {Duration, Effect, Number, Option, Schema, SchemaGetter, SchemaParser, String, Struct, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -6,7 +6,7 @@ import {Model} from 'effect/schema'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, DurationFromSeconds} from '@deslop/runtime/shared/time'
 
-import {AppId, AppRequest, ProcessTrack, TextFromEmpty} from '#inventory/contract.ts'
+import {AppId, AppRequest, INSTANCE_TRACK_PREFIX, ProcessTrack, TextFromEmpty} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
 export type BandId = typeof BandId.Type
@@ -202,6 +202,18 @@ export class MachineHistoryFrame extends Schema.Class<MachineHistoryFrame, {read
 	upsert: Schema.Array(Schema.Tuple([Schema.Int, HistoryPoint.mapFields(Struct.omit(['apps', 'storageApps']))]))
 }) {}
 
+// An app like T3 Code starts thousands of processes an hour, so a frame leaves out the prefix all their keys share.
+export type TrackKeyFromShort = typeof TrackKeyFromShort.Type
+export const TrackKeyFromShort = pipe(
+	Schema.String,
+	Schema.decodeTo(Schema.String, {
+		decode: SchemaGetter.transform(value => String.replace(value, /^:/u, INSTANCE_TRACK_PREFIX)),
+		encode: SchemaGetter.transform(value =>
+			String.startsWith(value, INSTANCE_TRACK_PREFIX) ? `:${String.slice(value, INSTANCE_TRACK_PREFIX.length)}` : value
+		)
+	})
+)
+
 export class AppHistoryFrame extends Schema.Class<AppHistoryFrame, {readonly brand: unique symbol}>(
 	'deploy/AppHistoryFrame'
 )({
@@ -209,7 +221,20 @@ export class AppHistoryFrame extends Schema.Class<AppHistoryFrame, {readonly bra
 	revision: Schema.Int,
 	status: AppHour.mapFields(Struct.omit(['processes'])),
 	// Labels travel once per changed track, and a minute already sent carries only the peaks that rose.
-	upsert: AppHour.fields.processes
+	upsert: Schema.Array(
+		ProcessHistory.mapFields(fields => ({
+			...fields,
+			key: TrackKeyFromShort,
+			parentKey: Schema.OptionFromOptionalKey(TrackKeyFromShort),
+			samples: Schema.Array(
+				ProcessUsage.mapFields(usage => ({
+					cpu: Schema.OptionFromOptionalKey(ThousandthsFromInt),
+					memory: BytesFromKiB,
+					time: usage.time
+				}))
+			)
+		}))
+	)
 }) {}
 
 export const MetricsRpcs = RpcGroup.make(

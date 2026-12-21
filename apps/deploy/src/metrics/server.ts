@@ -10,6 +10,7 @@ import {
 	Filter,
 	Function,
 	HashMap,
+	HashSet,
 	Layer,
 	Metric,
 	Option,
@@ -34,7 +35,7 @@ import type {SqlError} from 'effect/sql'
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {HistoryQuery, HistoryRead} from './contract.ts'
-import type {AppSample, Disk, HistoryMinutes, MetricSource, Sample, Counters, Point} from './contract.ts'
+import type {AppSample, Disk, HistoryMinutes, HistoryPoint, MetricSource, Sample, Counters, Point} from './contract.ts'
 import {SERIES, alignedSamples, expired, EMPTY_HISTORY, historySamples, rollup, updateHistory} from './history.ts'
 import {watchJournal, watchStarts} from './journal.ts'
 import {machineSampler} from './machine-sampler.ts'
@@ -42,11 +43,13 @@ import {migrations} from './migrations.ts'
 import {STORAGE_INTERVAL} from './owned-storage.ts'
 import {joinReading, keyedMinutes, makeAppHistories} from './processes.ts'
 import type {ProcessUpdate} from './processes.ts'
-import {chartWindow, historyFrames, minuteOf, packMachineHistory, sameHistoryInfo} from './shared.ts'
+import {chartWindow, historyFrames, listedPoints, minuteOf, packMachineHistory, sameHistoryInfo} from './shared.ts'
 import {storageSampler} from './storage-sampler.ts'
 import {makeStore} from './storage.ts'
 
+import type {AppId} from '#inventory/contract.ts'
 import {Inventory} from '#inventory/server.ts'
+import {listedApps} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 
 // Metric flushes by how they ended.
@@ -333,10 +336,18 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 									? Duration.seconds(5)
 									: pipe(Duration.minutes(minutes), Duration.divideUnsafe(60), Duration.min(Duration.seconds(30)))
 							),
-							() => EMPTY_HISTORY,
-							Effect.fnUntraced(function* (previous: typeof EMPTY_HISTORY) {
-								const next = yield* projection(minutes, previous, PubSub.takeUpTo(subscription, Infinity))
-								return Tuple.make(next.state, [next])
+							() => ({
+								history: EMPTY_HISTORY,
+								shown: {listed: HashSet.empty<AppId>(), points: new WeakMap<Sample, HistoryPoint>()}
+							}),
+							Effect.fnUntraced(function* (previous) {
+								const next = yield* projection(minutes, previous.history, PubSub.takeUpTo(subscription, Infinity))
+								const [shown, points] = listedPoints(
+									previous.shown,
+									next,
+									listedApps((yield* inventory.snapshot).items)
+								)
+								return Tuple.make({history: next.state, shown}, [points])
 							})
 						)
 					),
