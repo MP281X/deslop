@@ -1,9 +1,7 @@
-import {Array, DateTime, Duration, Function, Number, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, String, Struct, pipe} from 'effect'
 
-import {countFormat, countOf, listTitle, noneOf, spanOf} from '@deslop/components/format'
+import {countFormat, countOf, noneOf, spanOf} from '@deslop/components/format'
 import type {Route, RouteStop} from '@deslop/components/route'
-import {sectionOf, sections} from '@deslop/components/sections'
-import type {Section, SectionLine} from '@deslop/components/sections'
 import type {State} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
@@ -43,24 +41,11 @@ export const TRIPS_WORDS = {
 	search: 'Search trains'
 } as const
 
-// The trips the section menu shows: upcoming or past.
-export type TripsTab = typeof TripsTab.Type
-export const TripsTab = Schema.Literals(['upcoming', 'past'])
-
-// Trips' sections, declared once: the web's sidebar, the iPhone's section menu, the G jumps and the empty states read them.
-export const SECTIONS = sections([
-	{id: 'upcoming', key: 'u', label: 'Upcoming', symbol: 'train.side.front.car'},
-	{id: 'past', key: 'p', label: 'Past', symbol: 'clock.arrow.circlepath'}
-] as const satisfies readonly Section<TripsTab>[])
-
-// What the list is titled: its section, or `Results` while a search, which spans both sections, narrows it.
-export function listTitleOf(section: TripsTab, query: string) {
-	return listTitle(sectionOf(SECTIONS, section).label, query)
-}
-
+export const TRIPS_SYMBOL = 'train.side.front.car'
 // What the search narrows the trips to: each travel day, kept whole, with a train whose stations or number hold the text, in the order given; every day while the search is empty.
 export function matchingDays(days: readonly TripDay[], query: string) {
 	const text = String.toLowerCase(String.trim(query))
+	if (String.isEmpty(text)) return days
 	return Array.filter(days, day =>
 		Array.some(day.legs, leg =>
 			Array.some([leg.from, leg.to, leg.fromShort, leg.toShort, leg.number], field =>
@@ -70,10 +55,9 @@ export function matchingDays(days: readonly TripDay[], query: string) {
 	)
 }
 
-// The days a section lists: a search looks through upcoming and past alike, otherwise the section's own.
-export function shownDays(flights: Itinerary, section: TripsTab, query: string) {
-	if (String.isNonEmpty(String.trim(query))) return matchingDays([...flights.upcoming, ...flights.past], query)
-	return section === 'past' ? flights.past : flights.upcoming
+// Keep day ordering and search identical in both timelines.
+export function shownDays(flights: Itinerary, query: string) {
+	return {past: matchingDays(flights.past, query), upcoming: matchingDays(flights.upcoming, query)}
 }
 
 // Where a train is boarded: its platform, moved as `Platform 7 → 12`.
@@ -319,31 +303,4 @@ export function nextTrainOf(flights: Itinerary, now: DateTime.Utc) {
 			)
 		)
 	)
-}
-
-// What each section says about itself: how many trips it holds after its label (none when it holds none), and under the upcoming one when the next train leaves and how late it runs.
-export function sectionLine(flights: Option.Option<Itinerary>, now: DateTime.Utc) {
-	return (id: TripsTab) =>
-		({
-			figure: pipe(
-				flights,
-				Option.map(found => (id === 'past' ? found.past : found.upcoming).length),
-				Option.filter(count => count > 0),
-				Option.map(count => countFormat.format(count))
-			),
-			summary: pipe(
-				flights,
-				Option.filter(() => id === 'upcoming'),
-				Option.flatMap(found => nextTrainOf(found, now)),
-				Option.map(train =>
-					Array.join(
-						[
-							...pipe(train.times, Array.take(1), Array.map(Struct.get('value'))),
-							...Option.toArray(Option.map(train.lateness, Struct.get('text')))
-						],
-						' · '
-					)
-				)
-			)
-		}) satisfies SectionLine
 }

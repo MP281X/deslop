@@ -55,6 +55,7 @@
 		"./web/status": "./src/web/status.ts",
 		"./web/system.css": "./src/web/system.css",
 		"./web/table": "./src/web/table.ts",
+		"./web/ticket-strip": "./src/web/ticket-strip.ts",
 		"./web/tokens.css": "./src/web/tokens.css"
 	},
 	"scripts": {

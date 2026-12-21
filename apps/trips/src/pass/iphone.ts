@@ -297,18 +297,13 @@ function dayList(screen: TripsScreen, theme: Theme, pass: TripDetail) {
 				'',
 				Array.map(pass.entries, entry => timeline(screen, theme, entry.leg))
 			),
-			...Option.toArray(
-				Option.map(dayTicketView(screen), view =>
-					section<never>(
-						system,
-						'day-ticket',
-						screen.dayTickets.length > 1
-							? 'Tickets'
-							: pipe(screen.dayTicket, Option.map(Struct.get('label')), Option.getOrElse(Function.constant('Ticket'))),
-						view
-					)
-				)
-			),
+			Array.isReadonlyArrayNonEmpty(screen.dayTickets) &&
+				section<never>(
+					system,
+					'day-ticket',
+					screen.dayTickets.length > 1 ? 'Tickets' : 'Ticket',
+					dayTicketView(screen)
+				),
 			...Array.flatMap(pass.entries, entry =>
 				Option.toArray(
 					Option.map(entry.transfer, point =>

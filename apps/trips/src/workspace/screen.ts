@@ -31,7 +31,6 @@ import {Board, DocumentId, FlightId, ReadBoard} from '#flights/contract.ts'
 import type {FlightList} from '#flights/contract.ts'
 import {QueuedShare, SettledShares, ShareId, changedNumbers, shownBoard} from '#flights/screen.ts'
 import {titleOf} from '#flights/shared.ts'
-import {TripsTab} from '#home/screen.ts'
 import {
 	LocalBoard,
 	TripsRoute,
@@ -76,8 +75,6 @@ export const Model = Schema.Struct({
 	board: BoardRead,
 	copy: Schema.OptionFromUndefinedOr(LocalBoard),
 	copyReady: Schema.Boolean,
-	// The ticket switched to on the open day's ticket card, which shows its own code in place; the day's first otherwise. Preserved across folds.
-	dayDocument: Schema.OptionFromUndefinedOr(DocumentId),
 	detailVisible: Schema.Boolean,
 	dialog: Schema.OptionFromUndefinedOr(Dialog),
 	document: Schema.OptionFromUndefinedOr(DocumentId),
@@ -94,8 +91,6 @@ export const Model = Schema.Struct({
 	route: TripsRoute,
 	// The tickets this device holds, so trips show which open with no connection.
 	savedDocuments: Schema.Array(DocumentId),
-	// The section shown, upcoming until the person picks Past; the clock never switches it. Preserved across folds.
-	section: TripsTab,
 	// The bookings shared from other apps that the server has not taken yet.
 	shares: Schema.Array(QueuedShare),
 	// The first moments after launch passed, so a saved board says it is saved even while the server still answers.
@@ -138,10 +133,8 @@ export const Message = UiSchema.TaggedEnum({
 	Searched: {query: Schema.String},
 	Select: {document: Schema.Option(DocumentId), id: FlightId},
 	Shares: {settled: SettledShares},
-	// Another of the open day's tickets on its card, switched in place.
-	ShowDayTicket: {id: DocumentId},
 	ShowList: {},
-	ShowSection: {section: TripsTab},
+
 	Waited: {}
 })
 
@@ -243,8 +236,7 @@ export const update = {
 			document: Option.none(),
 			openingDocument: Option.none(),
 			removing: [],
-			renumbered: [],
-			section: 'upcoming' as const
+			renumbered: []
 		})
 	},
 	Back: $ => $.run(Command.asNoop(CloseTrip.make({}))),
@@ -409,8 +401,6 @@ export const update = {
 				...(Option.exists($.model.dialog, Dialog.isAnyOf(['Failure'])) && {dialog: Option.none()}),
 				...(isOpen($.model.route) &&
 					!Equal.equals(targetOf($.model.route), targetOf(message.route)) && {document: Option.none()}),
-				// The ticket switched to on one day's card is that day's only.
-				...(!Equal.equals(targetOf($.model.route), targetOf(message.route)) && {dayDocument: Option.none()}),
 				route: message.route
 			}),
 			isOpen,
@@ -420,11 +410,7 @@ export const update = {
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
 	Searched: ($, message) => $.evolve({query: message.query}),
 	Select: ($, message) => {
-		// A ticket chosen whole is the one its day's card shows once closed.
-		const selected = $.evolve({
-			dayDocument: Option.orElse(message.document, () => $.model.dayDocument),
-			document: message.document
-		})
+		const selected = $.evolve({document: message.document})
 		const step = Option.contains(targetOf($.model.route), message.id)
 			? selected
 			: selected.run(navigateTo($.model.route, dayRoute(message.id)))
@@ -467,15 +453,7 @@ export const update = {
 		}
 		return $.evolve({shares: message.settled.queued})
 	},
-	ShowDayTicket: ($, message) => $.evolve({dayDocument: Option.some(message.id)}),
 	// The web breadcrumb always opens the trips list.
 	ShowList: $ => $.run(navigation.issue('back', $.model.route, home)),
-	// Another section closes the day open from this one, so its journey and ticket do not stand beside the other list.
-	ShowSection: ($, message) =>
-		message.section === $.model.section
-			? $
-			: $.evolve({document: Option.none(), section: message.section}).run(
-					navigation.issue('back', $.model.route, home)
-				),
 	Waited: $ => $.evolve({waited: true})
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>

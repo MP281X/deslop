@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Option, Schema, Struct} from 'effect'
 
-import {nextTrainOf, rowOf, sectionLine, shownDays} from './screen.ts'
+import {nextTrainOf, rowOf, shownDays} from './screen.ts'
 
 import {Flight, FlightId, FlightTracking, Place, Traveller} from '#flights/contract.ts'
 import {itinerary, lateWords} from '#itinerary/screen.ts'
@@ -169,14 +169,11 @@ it('draws each train as one row whose line leads with its state word and whose t
 	assert.deepStrictEqual(Option.map(rows[1]?.lead ?? Option.none(), Struct.get('state')), Option.some('warning'))
 })
 
-it('lists a section’s days, or searches upcoming and past alike', () => {
+it('keeps upcoming and past days together and searches both', () => {
 	const board = itinerary([ON_BOARD, LATER], at('12:00', 24), [])
-	assert.deepStrictEqual(Array.map(shownDays(board, 'past', ''), Struct.get('id')), [ON_BOARD.id])
-	assert.deepStrictEqual(Array.map(shownDays(board, 'upcoming', ''), Struct.get('id')), [LATER.id])
-	assert.deepStrictEqual(Array.map(shownDays(board, 'upcoming', 'udine'), Struct.get('id')), [LATER.id, ON_BOARD.id])
-	assert.deepStrictEqual(sectionLine(Option.some(board), at('12:00', 24))('upcoming'), {
-		figure: Option.some('1'),
-		summary: Option.some('17:05')
-	})
-	assert.deepStrictEqual(sectionLine(Option.some(board), at('12:00', 24))('past').summary, Option.none())
+	for (const query of ['', 'udine']) {
+		const days = shownDays(board, query)
+		assert.deepStrictEqual(Array.map(days.upcoming, Struct.get('id')), [LATER.id])
+		assert.deepStrictEqual(Array.map(days.past, Struct.get('id')), [ON_BOARD.id])
+	}
 })

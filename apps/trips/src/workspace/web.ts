@@ -1,25 +1,26 @@
 import {Function, Option, pipe} from 'effect'
 
 import {ACTION_FAILED, confirmTitle, failureAlert, DELETE} from '@deslop/components/components'
-import {sectionOf} from '@deslop/components/sections'
+import {listTitle} from '@deslop/components/format'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {Button, SearchInput} from '@deslop/components/web/controls'
 import {Dialog as Modal} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
-import {SEARCH_OR_JUMP, Screen, Shell, navSections} from '@deslop/components/web/shell'
+import {SEARCH_OR_JUMP, Screen, Shell} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
 
 import type {TripsScreen} from '#app'
 
 import {Dialog} from './screen.ts'
 
-import {SECTIONS, TRIPS_WORDS, listTitleOf} from '#home/screen.ts'
+import {TRIPS_SYMBOL, TRIPS_WORDS} from '#home/screen.ts'
 import {directory} from '#home/web.ts'
 import {TripsRoute, home} from '#itinerary/contract.ts'
 import {deleteImpact} from '#pass/screen.ts'
 import {detail} from '#pass/web.ts'
+import {zoomedTicket} from '#tickets/web.ts'
 
 // Trips' one screen: the next train and every trip, and beside them the day a train opens, its timeline and tickets together. Bookings arrive by sharing them, so there is no Add.
 export function TripsPage(h: WebHost, screen: TripsScreen) {
@@ -69,9 +70,9 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 				app: 'trips',
 				back: Option.map(screen.selection.id, () => ({
 					href: TripsRoute.print(home),
-					label: listTitleOf(screen.section, screen.query),
+					label: listTitle('Trips', screen.query),
 					press: screen.showList,
-					symbol: sectionOf(SECTIONS, screen.section).symbol
+					symbol: TRIPS_SYMBOL
 				})),
 				// The day beside the board, from the first frame while the board loads, so the list never snaps narrower when it lands.
 				beside: Option.isSome(screen.board) || screen.loading,
@@ -79,17 +80,17 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 				detailKey: screen.selection.id,
 				list: {
 					// Headless rows under their day, led on Upcoming by the next train's card, so the rows land where the bones stood.
-					bones: screen.section === 'upcoming' ? {slots: ['hero']} : {},
+					bones: {slots: ['hero']},
 					content: () =>
 						Option.match(screen.itinerary, {
 							onNone: Function.constUndefined,
 							onSome: flights => directory(h, flights, screen)
 						}),
-					lead: Mark(h, {symbol: sectionOf(SECTIONS, screen.section).symbol}),
+					lead: Mark(h, {symbol: TRIPS_SYMBOL}),
 					read: screen.listRead,
 					subtitle: screen.headLine,
 					subtitled: true,
-					title: listTitleOf(screen.section, screen.query)
+					title: listTitle('Trips', screen.query)
 				},
 				name: 'Trips',
 				notice: screen.notice,
@@ -99,14 +100,10 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 					.searchInput(SearchInput(h, {label: TRIPS_WORDS.search, placeholder: SEARCH_OR_JUMP}), 'input')
 					.attr('name', 'search')
 					.value(screen.query),
-				sections: navSections(SECTIONS, {
-					current: screen.section,
-					href: () => TripsRoute.print(home),
-					line: screen.sectionLine,
-					press: tab => (el, event) => screen.tripsTab(el, event, () => Option.some(tab))
-				})
+				sections: []
 			}),
 			Modal(h, asked),
+			zoomedTicket(h, screen),
 			...Option.toArray(
 				Option.match(failed, {
 					onNone: () => accountNotice(h, screen.accountSignOut),

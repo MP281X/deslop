@@ -80,11 +80,9 @@ export function detail(h: WebHost, screen: TripsScreen) {
 				})
 			] satisfies readonly FactOptions<never>[]
 			return {
-				// A ticket asked for leads the day, so its code is in view at the gate without scrolling past the journey.
 				content: () => [
-					screen.ticketChosen && ticketBlock(h, screen),
 					Block(h, {key: `day:${board.id}`}).children(dayTimeline(h, Array.map(board.entries, Struct.get('leg')))),
-					!screen.ticketChosen && ticketBlock(h, screen),
+					ticketBlock(h, screen),
 					Array.isReadonlyArrayNonEmpty(facts) &&
 						Section(h, {body: Facts(h, 'facts', facts), key: 'facts', label: 'Booking'})
 				],

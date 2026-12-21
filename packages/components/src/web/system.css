@@ -14,6 +14,7 @@
 @import './route.css';
 @import './article.css';
 @import './photos.css';
+@import './ticket-strip.css';
 
 html[data-design='house'] {
 	background: var(--panel);

@@ -78,7 +78,8 @@ export class Handset extends Context.Service<
 		readonly keepDocuments: <E>(
 			ids: readonly DocumentId[],
 			read: (id: DocumentId) => Effect.Effect<BookingDocument, E>,
-			retained: readonly DocumentId[]
+			retained: readonly DocumentId[],
+			render: (id: DocumentId) => Effect.Effect<readonly Uint8Array[], E>
 		) => Effect.Effect<void>
 		// Wallet opens in the system presenter.
 		readonly openDocument: <E>(
@@ -100,6 +101,10 @@ export class Handset extends Context.Service<
 		// The tickets kept on this device, at once and after each change.
 		readonly savedDocuments: Stream.Stream<readonly DocumentId[]>
 		readonly shares: Option.Option<ShareQueue>
+		readonly ticketCode: (ticket: {
+			pages: readonly string[]
+			uri: string
+		}) => Effect.Effect<Option.Option<string>, never, Scope.Scope>
 	}
 >()('@deslop/trips/board/screen/Handset') {}
 
@@ -291,6 +296,13 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 		})
 		const sessions = yield* AtomRegistry.AtomRegistry
 		// The socket may reopen while fetching a ticket. Never carry the read to another sign-in.
+		const rendered = Effect.fn('TripsReads.rendered')(function* (id: DocumentId) {
+			const context = yield* shell.writeContext(Client.runtime)
+			return yield* Client.pipe(
+				Effect.flatMap(call => call('flights.pages', {id})),
+				Effect.provideContext(context)
+			)
+		})
 		const document = Effect.fn('TripsReads.document')(function* (id: DocumentId) {
 			const generation = sessions.get(shell.credentials)
 			const context = yield* shell.writeContext(Client.runtime)
@@ -379,7 +391,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 												Stream.merge(device.activation, recovered),
 												Stream.prepend([undefined]),
 												Stream.mapEffect(
-													Function.constant(device.keepDocuments(tickets.ids, document, tickets.retained))
+													Function.constant(device.keepDocuments(tickets.ids, document, tickets.retained, rendered))
 												)
 											)
 										)
@@ -400,13 +412,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 					writeOutcome
 				)
 			}),
-			rendered: Effect.fn('TripsReads.rendered')(function* (id: DocumentId) {
-				const context = yield* shell.writeContext(Client.runtime)
-				return yield* Client.pipe(
-					Effect.flatMap(call => call('flights.pages', {id})),
-					Effect.provideContext(context)
-				)
-			}),
+			rendered,
 			reopen
 		}
 	})

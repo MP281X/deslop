@@ -27,6 +27,7 @@
 		"#app": "./src/app.ts",
 		"#board/*": "./src/board/*",
 		"#capture/*": "./src/capture/*",
+		"#code/*": "./src/code/*",
 		"#connections/*": "./src/connections/*",
 		"#contracts": "./src/contracts.ts",
 		"#day/*": "./src/day/*",
