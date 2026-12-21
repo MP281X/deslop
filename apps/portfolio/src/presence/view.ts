@@ -4,7 +4,14 @@ import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Component} from 'effect/ui'
 
 import type {WebVocabulary} from '@deslop/components/web/page'
-import {PresenceStage, ProfileFooter, ProfilePage as Page, VisitorCursor} from '@deslop/components/web/portfolio'
+import {
+	CursorTrails,
+	OwnCursor,
+	PresenceStage,
+	ProfileFooter,
+	ProfilePage as Page,
+	VisitorCursor
+} from '@deslop/components/web/portfolio'
 
 import {PresenceMessage, PresenceModel, initialPresence, presenceSubscriptions} from './screen.ts'
 import type {PresenceHost} from './screen.ts'
@@ -23,38 +30,36 @@ const LEGAL = {
 export function ProfilePage(elements: WebVocabulary, host: PresenceHost) {
 	return pipe(
 		Component.withElements(elements)({message: PresenceMessage, model: PresenceModel, name: 'Portfolio'}).make({
-			init: () => initialPresence(host),
+			init: initialPresence,
 			subscriptions: () => presenceSubscriptions(host),
 			update: {
 				ColorChanged: ($, message) => $.evolve({color: message.color}),
-				Resized: ($, message) => $.evolve({viewport: message.viewport}),
 				RosterChanged: ($, message) => $.evolve({roster: message.roster}),
 				SceneChanged: ($, message) => $.evolve({scene: message.scene})
 			},
 			view: (h, model) =>
 				Page(h).children(
-					// The other visitors' cursors on the profile where the room has them; a reader of the CV alone has none here.
 					PresenceStage(h).children(
-						pipe(
-							Option.toArray(model.scene),
-							Array.flatMap(scene =>
-								Array.filter(scene.visitors, visitor => visitor.id !== scene.own && visitor.onProfile)
-							),
-							Array.map(visitor => {
-								const layout = cursorLayout(visitor, model.viewport)
-								return VisitorCursor(h, {
-									color: visitor.color,
-									flipped: layout.flipped,
-									github: visitor.github,
-									id: visitor.id,
-									labelled: !layout.over,
-									name: visitor.name,
-									upward: layout.upward,
-									x: layout.x,
-									y: layout.y
+						OwnCursor(h, model.color),
+						Array.flatMap(Option.toArray(model.scene), scene => [
+							CursorTrails(h, scene.trails),
+							...pipe(
+								scene.visitors,
+								Array.appendAll(scene.bots),
+								Array.map((visitor, index) => {
+									const layout = cursorLayout(visitor, scene.viewport)
+									return VisitorCursor(h, {
+										...layout,
+										color: visitor.color,
+										github: visitor.github,
+										id: visitor.id,
+										kind: index < scene.visitors.length ? 'visitor' : 'bot',
+										labelled: !layout.over,
+										name: visitor.name
+									})
 								})
-							})
-						)
+							)
+						])
 					),
 					h.lazy(ReadingSections),
 					// The legal line, then who is looking once the room answers; until then, or without the room, the visitor sees no status at all.
