@@ -17,7 +17,8 @@ function healthOf(row: {readonly State: string; readonly Status: string}) {
 	if (String.includes(row.Status, 'unhealthy') || Option.isSome(String.match(row.Status, /Exited \([1-9]/u))) {
 		return 'error' as const
 	}
-	if (row.State === 'restarting') return 'warning' as const
+	// A container between crashed runs is in trouble, as a unit waiting out its restart is.
+	if (row.State === 'restarting') return 'error' as const
 	return 'quiet' as const
 }
 

@@ -138,7 +138,7 @@ export function unitFailures(text: string) {
 			if (
 				!String.isNonEmpty(id) ||
 				!String.isNonEmpty(fields['ExecMainCode'] ?? '') ||
-				fields['ActiveState'] !== 'failed' ||
+				(fields['ActiveState'] !== 'failed' && fields['SubState'] !== 'auto-restart') ||
 				!String.isNonEmpty(result) ||
 				result === 'success'
 			) {

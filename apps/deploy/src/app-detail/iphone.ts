@@ -17,7 +17,7 @@ import {LIVE, processSection, tracesSite} from './screen.ts'
 import {processRow, subtreeRows} from '#home/iphone.ts'
 import {PROCESS_HOUR, subtree} from '#home/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
-import {chartSection, machinePage, problemRow} from '#machine/iphone.ts'
+import {chartSection, hostColumn, problemRow} from '#machine/iphone.ts'
 import {SECTIONS} from '#workspace/screen.ts'
 
 function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
@@ -50,10 +50,10 @@ function processRows(screen: DeployScreen, theme: Theme, app: NonNullable<Deploy
 	}
 }
 
-// The detail beside or over the list: the machine or the service chosen, else the machine.
+// The detail beside or over the list: the service chosen, else the one in the worst trouble, else the machine.
 export function detail(screen: DeployScreen, theme: Theme) {
 	const app = screen.detail
-	if (screen.machineSelected) return machinePage(screen, theme)
+	if (screen.machineSelected) return hostColumn(screen, theme)
 	if (Predicate.isUndefined(app)) {
 		if (Option.isNone(screen.machine)) return {content: Function.constUndefined, read: screen.inventoryRead, title: ''}
 		// No exposure to open: the page itself says so.

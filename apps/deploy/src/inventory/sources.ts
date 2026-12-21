@@ -125,9 +125,10 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 		},
 		{concurrency: 'unbounded'}
 	)
+	// A unit waiting out its restart after a crash says why it stopped, as a failed one does.
 	const failed = pipe(
 		listed.rows,
-		Array.filter(row => row.active === 'failed'),
+		Array.filter(row => row.active === 'failed' || row.sub === 'auto-restart'),
 		Array.map(Struct.get('unit'))
 	)
 	yield* Metric.update(Metric.withAttributes(failedUnits, {scope}), Array.length(failed))
@@ -148,7 +149,7 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 							...scopeFlags,
 							'show',
 							'-p',
-							'Id,ActiveState,Result,ExecMainCode,ExecMainStatus,StateChangeTimestamp',
+							'Id,ActiveState,SubState,Result,ExecMainCode,ExecMainStatus,StateChangeTimestamp',
 							'--timestamp=unix',
 							'--',
 							...failedNames
@@ -190,7 +191,8 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 			active: row.active === 'active',
 			detail: `${scope} · ${row.description}`,
 			failure: Record.get(metadata.failures, row.unit),
-			health: row.active === 'failed' ? ('error' as const) : ('quiet' as const),
+			// A unit waiting out its restart after a crash is in trouble, not stopped: it stays listed between its runs.
+			health: row.active === 'failed' || row.sub === 'auto-restart' ? ('error' as const) : ('quiet' as const),
 			id: ItemId.make(`${scope}:${row.unit}`),
 			kind: 'service',
 			name: row.unit,

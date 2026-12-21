@@ -5,18 +5,23 @@ import {Array, DateTime, Option} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {inZone} from '@deslop/components/format'
+import type {State} from '@deslop/components/tokens'
 
 import {
 	capacityAxis,
 	capacityPoints,
+	heatOf,
+	heatOrder,
+	heatTier,
 	hourOf,
 	inventoryHistory,
 	peakSlot,
 	peakTone,
 	processPeaks,
+	restartMark,
 	subtree,
-	trackAxis,
-	toggleRoot
+	toggleRoot,
+	trackAxis
 } from './screen.ts'
 
 import {InventoryItem, ItemId, ProcessLabel, ProcessTrack, UnitId} from '#inventory/contract.ts'
@@ -187,12 +192,7 @@ it('labels the boundaries of end-stamped minutes, leaving missing slots blank an
 		Array.map([0, 3_600_000], ms => inZone(DateTime.makeUnsafe(ms), 'minute'))
 	)
 	const points = capacityPoints(
-		{
-			capacity: 100,
-			metric: 'cpu',
-			note: 'CPU',
-			points: [Option.some(0), Option.none(), Option.some(50), Option.some(75), Option.some(105)]
-		},
+		{capacity: 100, points: [Option.some(0), Option.none(), Option.some(50), Option.some(75), Option.some(105)]},
 		{error: 'red', progress: 'ink', warning: 'orange'}
 	)
 	assert.deepStrictEqual(
@@ -206,4 +206,35 @@ it('labels the boundaries of end-stamped minutes, leaving missing slots blank an
 			[4, 0.1, 'red']
 		]
 	)
+})
+
+function heatRow(restarts: number, tone: State, cpu: number) {
+	const tier = heatTier({restarts, status: {tone}}, Option.some(cpu))
+	return {heat: heatOf(tier), load: cpu, restarts, tier}
+}
+
+it('ranks trouble first by restarts, then a spike, then repeated restarts, then the rest by load', () => {
+	const failed = heatRow(0, 'error', 0)
+	const looping = heatRow(5, 'error', 0)
+	const spiking = heatRow(0, 'healthy', 42)
+	// A crash loop between its runs stays above calm services, however low its CPU.
+	const flapping = heatRow(9, 'healthy', 0)
+	const redeployed = heatRow(3, 'healthy', 0.2)
+	const busy = heatRow(1, 'healthy', 3)
+	const idle = heatRow(0, 'healthy', 0.1)
+	assert.deepStrictEqual(Array.sort([idle, busy, redeployed, flapping, spiking, failed, looping], heatOrder), [
+		looping,
+		failed,
+		spiking,
+		flapping,
+		redeployed,
+		busy,
+		idle
+	])
+	assert.strictEqual(flapping.heat, 'warning')
+	assert.strictEqual(spiking.heat, 'warning')
+	assert.strictEqual(busy.heat, 'calm')
+	// A lone restart, such as an update, is no trouble.
+	assert.strictEqual(restartMark(1), undefined)
+	assert.strictEqual(restartMark(5), '↻5')
 })

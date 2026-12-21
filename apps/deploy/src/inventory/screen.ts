@@ -82,7 +82,16 @@ export function schedule(next: Option.Option<DateTime.Utc>) {
 	})
 }
 
+// What a unit waiting out its restart after a crash says in place of Failed.
+export const RESTARTING = 'Restarting'
+
+// Whether a unit or container is between crashed runs, which it says in place of Failed.
+function restarting(item: InventoryItem) {
+	return item.health === 'error' && (String.endsWith(item.state, 'auto-restart') || item.state === 'restarting')
+}
+
 export function itemStatus(item: InventoryItem): Status {
+	if (restarting(item)) return {text: RESTARTING, tone: 'error'}
 	if (item.health === 'error') return {text: STATUS.failed, tone: 'error'}
 	if (item.health === 'warning') return {text: 'Warning', tone: 'warning'}
 	if (item.kind === 'exposure') return {text: 'Online', tone: 'healthy'}
@@ -144,11 +153,11 @@ export function badgeOf(item: InventoryItem, now: DateTime.Utc, restarts: readon
 		return Option.some(
 			Badge.make({
 				label: Option.match(at, {
-					onNone: () => `${STATUS.failed} · ${reason}`,
-					onSome: found => `${STATUS.failed} · ${reason} · ${ageOf(found, now)}`
+					onNone: () => `${itemStatus(item).text} · ${reason}`,
+					onSome: found => `${itemStatus(item).text} · ${reason} · ${ageOf(found, now)}`
 				}),
 				symbol: 'xmark.octagon',
-				text: Option.match(at, {onNone: Function.constant(STATUS.failed), onSome: found => inZone(found, 'minute')}),
+				text: Option.match(at, {onNone: () => itemStatus(item).text, onSome: found => inZone(found, 'minute')}),
 				tone: item.health
 			})
 		)

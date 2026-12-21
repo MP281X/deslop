@@ -67,6 +67,8 @@ export function machineDetail(snapshot: InventoryWatch, history: Option.Option<M
 		diskTotal: total,
 		diskUsed: Option.liftPredicate(used, () => total > 0),
 		history,
+		// The machine's CPU as last measured, apart from the span's slots, which a long span averages.
+		latestCpu: Option.flatMap(history, Struct.get('latestCpu')),
 		memoryTotal: Option.match(latest, {onNone: Function.constant(0), onSome: sample => sample.memoryTotal}),
 		name: Option.match(machineHost(snapshot), {
 			onNone: Function.constant('Machine'),

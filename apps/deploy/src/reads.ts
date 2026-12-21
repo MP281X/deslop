@@ -78,7 +78,7 @@ export function appOf(route: DeployRoute) {
 	return Option.none<ItemId>()
 }
 
-// The span the screen reads unless the range menu picks another: the last hour.
+// The span the screen reads unless the range switch picks another: the last hour.
 export const RANGE = '1h' satisfies TimeFrame
 
 // The span the route reads.

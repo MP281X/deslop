@@ -133,6 +133,12 @@
 	color: var(--fg);
 }
 
+@container pane (width < 400px) {
+	.ui-segmented > [data-wide]:not([aria-pressed='true']) {
+		display: none;
+	}
+}
+
 .ui-count {
 	color: var(--faint);
 	font-weight: 400;

@@ -10,6 +10,7 @@ import {
 	fact,
 	linkRow,
 	list,
+	MONO_VALUE,
 	row,
 	section,
 	statusChip,
@@ -215,8 +216,13 @@ export function subtreeRows(screen: DeployScreen, theme: Theme, proc: ReturnType
 	]
 }
 
-// On the home a row says its state word first in its line, never in a chip, and trails the figure it is ranked by.
-export type HomeRow = {readonly value: string}
+// On the home a row says its state word first in its line, never in a chip, and trails the figure it is ranked by, each in its state's ink where it needs a look.
+export type HomeRowOptions = {
+	readonly subtitle?: Option.Option<string> | undefined
+	readonly subtitleColor?: string | undefined
+	readonly value: string
+	readonly valueColor?: string | undefined
+}
 
 // A service, job or listener: a tap opens its detail, a preview opens its site. Its line describes it in words: how long it has run, or its restarts or why it stopped, then its CPU and memory. A chip appears only when it needs a look. A service with processes opens them with its own disclosure.
 export function appRow(
@@ -224,7 +230,7 @@ export function appRow(
 	theme: Theme,
 	app: App,
 	usage: Option.Option<string>,
-	homeRow: Option.Option<HomeRow> = Option.none()
+	homeRow: Option.Option<HomeRowOptions> = Option.none()
 ) {
 	// A preview among the apps says it is one in place of a state that needs no look, such as Running.
 	const preview = app.page === 'previews'
@@ -234,26 +240,41 @@ export function appRow(
 		Option.orElse(() => Option.liftPredicate({label: PREVIEW, state: 'muted' as const}, () => preview)),
 		Option.filter(() => Option.isNone(homeRow))
 	)
-	const subtitle = Option.getOrUndefined(Option.isSome(homeRow) ? stateLine(app) : appLine(app, usage))
+	const subtitle = Option.getOrUndefined(
+		Option.match(homeRow, {onNone: () => appLine(app, usage), onSome: found => found.subtitle ?? stateLine(app)})
+	)
 	const proc = Option.liftPredicate(
 		subtree(screen.processBoard, app.item, screen),
-		() => app.page === 'apps' && app.item.kind !== 'port'
+		// The heat list keeps its figure trailing on every name: a row's processes open in its detail instead.
+		() => app.page === 'apps' && app.item.kind !== 'port' && Option.isNone(homeRow)
 	)
 	const cover = workloadCover(app.title, app.item)
 	const options = {
-		action: trailing(
-			theme,
-			chip,
-			pipe(
-				proc,
-				Option.filter(Struct.get('hasChildren')),
-				Option.map(found =>
-					disclosure<never>(system, {expanded: found.expanded, label: `${found.action} processes`}, el =>
-						screen.toggleRoot(el, 'buttonPress', found.id)
+		// The home's figure is its action: it stays trailing however long the line under the name runs.
+		action: Option.match(homeRow, {
+			onNone: () =>
+				trailing(
+					theme,
+					chip,
+					pipe(
+						proc,
+						Option.filter(Struct.get('hasChildren')),
+						Option.map(found =>
+							disclosure<never>(system, {expanded: found.expanded, label: `${found.action} processes`}, el =>
+								screen.toggleRoot(el, 'buttonPress', found.id)
+							)
+						)
 					)
-				)
-			)
-		),
+				),
+			onSome: found =>
+				text(found.value, [
+					MONO_VALUE,
+					Predicate.isUndefined(found.valueColor)
+						? SECONDARY
+						: Modifier.cases.foregroundStyle.make({style: found.valueColor}),
+					Modifier.cases.lineLimit.make({limit: 1})
+				])
+		}),
 		chip: Option.getOrUndefined(chip),
 		id: app.id,
 		mark: LogoTile<never>(system, {
@@ -265,12 +286,11 @@ export function appRow(
 		// Services sharing a long prefix differ at their end.
 		nameMiddle: true,
 		subtitle,
-		subtitleMono: true,
-		// The home's figure, or a job waiting for its next run says when.
-		value: Option.match(homeRow, {
-			onNone: () => (app.job && app.status.tone === 'scheduled' ? app.trailing : undefined),
-			onSome: Struct.get('value')
-		})
+		subtitleColor: Option.getOrUndefined(Option.flatMapNullishOr(homeRow, Struct.get('subtitleColor'))),
+		// The home's line says a state in words, as the web's does; elsewhere it holds figures.
+		subtitleMono: Option.isNone(homeRow),
+		// A job waiting for its next run says when.
+		value: Option.isNone(homeRow) && app.job && app.status.tone === 'scheduled' ? app.trailing : undefined
 	}
 	if (app.page === 'previews') {
 		// A preview opens its site; one without a site opens nothing.

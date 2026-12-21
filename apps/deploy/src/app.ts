@@ -27,7 +27,7 @@ import {
 	selectHistory
 } from './workspace/screen.ts'
 
-import {type Metric, SortChoice, TimelineMetric, inventoryHistory, nextSort, sortBy, toggleRoot} from '#home/screen.ts'
+import {type Metric, SortChoice, inventoryHistory, nextSort, sortBy, toggleRoot} from '#home/screen.ts'
 import {type AppId, ItemId} from '#inventory/contract.ts'
 import {rowsOf, workloadPage} from '#inventory/screen.ts'
 import {historyApp, itemOwner} from '#inventory/shared.ts'
@@ -136,7 +136,6 @@ const Screen = Component.define({
 		held: [],
 		implicitDetailVisible: false,
 		inventory: AsyncResult.initial(),
-		lookOpen: false,
 		metrics: AsyncResult.initial(),
 		processDays: AsyncResult.initial(),
 		query: '',
@@ -144,8 +143,7 @@ const Screen = Component.define({
 		signedIn: Option.none(),
 		sort: Option.none(),
 		starts: AsyncResult.initial(),
-		tracks: {},
-		usage: 'cpu'
+		tracks: {}
 	}),
 	parts: (p, model) => {
 		const screen = screenOf(model, p.props.now)
@@ -165,11 +163,10 @@ const Screen = Component.define({
 			expanded: model.expanded,
 			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
 			order: p.part((el, event: string, metric: Metric) => el.on(event, Message.Sort({metric}))),
-			// The home's CPU · RAM · Disk: a web segment's press, or the iPhone's segmented choice.
-			// Another span from the range menu: every chart and figure reads it.
+			// Another span from the iPhone's segmented switch: every chart and figure reads it.
 			pickRange: p.part(chooseToolbar(Range, choice => Message.PickRange({range: choice.id}))),
-			pickUsage: p.part((el, event: string, metric: TimelineMetric) => el.on(event, Message.PickUsage({metric}))),
-			pickUsageChoice: p.part(chooseToolbar(TimelineMetric, choice => Message.PickUsage({metric: choice.id}))),
+			// Another span from a web segment's press.
+			pickSpan: p.part((el, event: string, range: Range) => el.on(event, Message.PickRange({range}))),
 			// The bar's search: each edit's text, as Swift sends it.
 			search: p.part(searchEdit(value => Message.SearchText({value}))),
 			selection: selection(p, {
@@ -182,7 +179,6 @@ const Screen = Component.define({
 			signedIn: model.signedIn,
 			sort: model.sort,
 			sortBy: p.part(chooseToolbar(SortChoice, choice => Message.SortBy({choice: choice.id}))),
-			toggleLook: p.part((el, event: string) => el.on(event, Message.ToggleLook())),
 			toggleRoot: p.part((el, event: string, id: string) => el.on(event, Message.ToggleRoot({key: id}))),
 			// Exposures keeps only the selected app's subscription alive.
 			track: (id: AppId) =>
@@ -248,8 +244,6 @@ const Screen = Component.define({
 				)
 			)
 		},
-		// Another metric re-ranks the apps at once, as the person asked; the processes open under the old ranking close with it.
-		PickUsage: ($, message) => $.evolve({expanded: [], held: [], usage: message.metric}),
 		ProcessDays: ($, message) => {
 			if (!Option.contains($.model.effectiveApp, message.id)) return $.model
 			return $.evolve({processDays: message.result})
@@ -292,10 +286,20 @@ const Screen = Component.define({
 		},
 		Sort: ($, message) => $.evolve({sort: nextSort($.model.sort, message.metric)}),
 		SortBy: ($, message) => $.evolve({sort: sortBy($.model.sort, message.choice)}),
-		Starts: ($, message) => $.evolve({starts: message.result}),
-		ToggleLook: $ => $.evolve({lookOpen: !$.model.lookOpen}),
-		// Elsewhere, such as the Apps page, an app opens without holding the home's ranking.
-		ToggleRoot: ($, message) => $.evolve({expanded: toggleRoot($.model.expanded, message.key), held: []}),
+		// Restarts reorder trouble, so the home's default detail follows its ranking.
+		Starts: ($, message) =>
+			$.evolve({
+				...selectHistory({...$.model, starts: message.result}, $.model.route, $.model.inventory, {
+					implicitDetailVisible: $.model.implicitDetailVisible
+				}),
+				starts: message.result
+			}),
+		// Elsewhere, such as the Apps page, an app opens without holding the home's ranking; a branch opened in the home's detail keeps it held.
+		ToggleRoot: ($, message) =>
+			$.evolve({
+				expanded: toggleRoot($.model.expanded, message.key),
+				held: pageOf($.model.route) === HOME ? $.model.held : []
+			}),
 		Tracks: ($, message) => $.evolve({tracks: {...$.model.tracks, [message.id]: message.result}})
 	}
 })

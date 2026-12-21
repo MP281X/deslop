@@ -46,6 +46,7 @@ import type {AppRead} from '#metrics/screen.ts'
 import {checkedSince} from '#processes/screen.ts'
 import {processList} from '#processes/shared.ts'
 
+// Trouble ranks first, then a spike, then the rest.
 export const LABEL = {cpu: 'CPU', memory: 'RAM', storage: 'Disk'} as const
 
 export type Metric = typeof Metric.Type
@@ -186,7 +187,7 @@ export function hasReadings(bands: readonly CapacityBand[]) {
 
 // Keep measured idle minutes visible. High readings carry a coloured cap without tinting the rest of the hour.
 export function capacityPoints(
-	band: CapacityBand,
+	band: {readonly capacity: number; readonly points: Series},
 	palette: {readonly error: string; readonly progress: string; readonly warning: string}
 ) {
 	return Array.flatMap(fixedLinePoints(band.points, palette.progress, band.capacity), point => {
@@ -558,4 +559,127 @@ export function lookRank(app: {readonly restarts: number; readonly status: {read
 	if (app.status.tone === 'error') return 0
 	if (app.status.tone === 'warning' || app.restarts > 1) return 1
 	return 2
+}
+
+// A service holding a tenth of the machine's CPU, more than one core of ten, is spiking: it ranks under trouble and its figure takes the warning ink.
+export const SPIKE = 10
+
+// How hot a row runs, which the home ranks by: trouble first, as a failed or restarting service, then a spike, then the rest by load.
+export type Heat = typeof Heat.Type
+export const Heat = Schema.Literals(['error', 'warning', 'calm'])
+
+// Where a row ranks: trouble, then a warning state or a spike, then a service that keeps restarting, as a crash loop between its runs, then the rest.
+export function heatTier(
+	app: {readonly restarts: number; readonly status: {readonly tone: State}},
+	cpu: Option.Option<number>
+) {
+	const rank = lookRank(app)
+	if (rank === 0) return 0
+	if (app.status.tone === 'warning' || Option.exists(cpu, value => value >= SPIKE)) return 1
+	return rank === 1 ? 2 : 3
+}
+
+// The ink of a tier: trouble in the error colour, a spike or restarts in the warning colour.
+export function heatOf(tier: number): Heat {
+	if (tier === 0) return 'error'
+	return tier === 3 ? 'calm' : 'warning'
+}
+
+// Whether a row's newest CPU spikes, which alone gives its figure the warning ink: a warning state says itself in its line.
+export function spikes(cpu: Series) {
+	return Option.exists(latestOf(cpu), value => value >= SPIKE)
+}
+
+// A restart count as the home prints it beside a name, `↻5`: a lone restart, such as an update, says nothing.
+export function restartMark(count: number) {
+	return count <= 1 ? undefined : `↻${count}`
+}
+
+// What the home ranks a row by.
+export type HeatRank = {readonly load: number; readonly restarts: number; readonly tier: number}
+
+// The order the home ranks by: its tier, then the most restarts among trouble and restarting services, the largest load among the rest.
+export const heatOrder = Order.combineAll<HeatRank>([
+	Order.mapInput(Order.Number, Struct.get('tier')),
+	Order.mapInput(Order.flip(Order.Number), entry => (entry.tier === 0 || entry.tier === 2 ? entry.restarts : 0)),
+	// Trouble keeps the inventory's order past its restarts, as the default detail picks it.
+	Order.mapInput(Order.flip(Order.Number), entry => (entry.tier === 1 || entry.tier === 3 ? entry.load : 0))
+])
+
+// What a ranked row says under its name: its state word while it needs a look, then why it stopped, or else how long it has run, such as `Restarting · exit 1`.
+export function heatLine(app: ReturnType<typeof listItem>) {
+	return pipe(
+		[
+			Option.liftPredicate(app.status.text, () => app.status.tone !== 'healthy' && app.status.tone !== 'scheduled'),
+			Option.orElse(Option.fromUndefinedOr(app.reason), () => app.uptime)
+		],
+		Array.getSomes,
+		Array.dedupe,
+		Array.join(' · '),
+		Option.liftPredicate(String.isNonEmpty)
+	)
+}
+
+// A state worth its ink in a row's line: a failure or a warning; a spike says itself in its figure.
+export type Alarm = typeof Alarm.Type
+export const Alarm = Schema.Literals(['error', 'warning'])
+
+export function alarmOf(state: State) {
+	return Option.liftPredicate(state, Schema.is(Alarm))
+}
+
+// The machine's live strip, CPU · RAM · Disk side by side: each one's newest figure in its state's ink, what it is of, and its span as a spark on the machine's real capacity.
+export function hostBands(
+	board: Board,
+	machine: {
+		readonly diskTotal: number
+		readonly diskUsed: Option.Option<number>
+		readonly latestCpu: Option.Option<number>
+		readonly memoryTotal: number
+	}
+) {
+	const totals = timeline(board, Option.none())
+	return Array.map(
+		[
+			{capacity: 100, latest: machine.latestCpu, metric: 'cpu', points: totals.cpu},
+			{capacity: machine.memoryTotal, latest: Option.none<number>(), metric: 'memory', points: totals.memory},
+			{
+				capacity: machine.diskTotal,
+				latest: machine.diskUsed,
+				metric: 'storage',
+				points: Array.map(board.moments, moment => Option.flatMap(moment, Struct.get('storage')))
+			}
+		] as const,
+		band => {
+			// The figure as last measured where the machine reads it apart from the slots, which a long span averages; else the newest slot.
+			const newest = Option.orElse(band.latest, () => latestOf(band.points))
+			// CPU says its peak over the span; RAM and disk what they are of.
+			const peakNote = pipe(
+				peak(band.points),
+				Option.liftPredicate(Number.isGreaterThan(0)),
+				Option.map(top => `peak ${percentOf(top)}`)
+			)
+			const ofNote = pipe(
+				band.capacity,
+				Option.liftPredicate(Number.isGreaterThan(0)),
+				Option.map(whole => `of ${bytesLabel(whole)}`)
+			)
+			return {
+				...band,
+				// The figure whole, as a screen reader and the iPhone say it, and its number and unit apart, as the web's strip sets them.
+				figure: Option.map(newest, value => (band.metric === 'cpu' ? percentFigure(value) : memoryFigure(value / 1e6))),
+				label: LABEL[band.metric],
+				note: Option.getOrUndefined(band.metric === 'cpu' ? peakNote : ofNote),
+				tone: Option.getOrUndefined(
+					Option.flatMap(newest, value =>
+						Option.fromUndefinedOr(band.capacity > 0 ? peakTone(value / band.capacity) : undefined)
+					)
+				),
+				value: Option.match(newest, {
+					onNone: Function.constant('—'),
+					onSome: value => (band.metric === 'cpu' ? percentOf(value) : bytesLabel(value))
+				})
+			}
+		}
+	)
 }
