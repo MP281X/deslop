@@ -3,14 +3,14 @@ import {Predicate, Struct, Array, Equal, Function, HashMap, HashSet, Number, Opt
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {readingOf} from '@deslop/components/format'
+import {readingOf as loadingOf} from '@deslop/components/format'
 
 import type {ChapterKey, ReadingChapter} from '#chapters/contract.ts'
 import {ChapterIdentity, Manifest, ReadingIntent, chapterTitle, keyOf} from '#chapters/contract.ts'
 import type {ChaptersModel} from '#chapters/screen.ts'
-import {ReadingState, emptyPositions, nextTargetOf, opened} from '#chapters/screen.ts'
+import {ReadingState, emptyPositions, nextTargetOf, opened, openedOf, readingOf} from '#chapters/screen.ts'
 import {PlannedSave, PlaceState, basedTurn, bookOf, isPending, problemOf, turnPage, turnsOf} from '#chapters/shared.ts'
-import {libraryRows, sectionOf, sectionRows, targetOf} from '#library/screen.ts'
+import {libraryRows, sectionOf, sectionRows} from '#library/screen.ts'
 
 type ReadingPages = readonly {chapter: ChapterKey; count: number; page: number; src: string}[]
 
@@ -107,14 +107,13 @@ export function undrawnPages(model: ChaptersModel) {
 }
 
 function turnTo<Model extends ChaptersModel>(model: Model, index: number) {
-	const target = targetOf(model.route)
 	const reading = chapterView(model)
 	const current = Option.getOrUndefined(model.reader)
-	if (Predicate.isUndefined(target) || Predicate.isUndefined(current) || Predicate.isUndefined(reading)) return model
+	if (Predicate.isUndefined(current) || Predicate.isUndefined(reading)) return model
 	const pages = reading.turns[index]
 	if (Predicate.isUndefined(pages)) return model
 	const progress = AsyncResult.value(model.progress)
-	const turned = Option.getOrUndefined(turnPage(current, {opened: target.number, pages}))
+	const turned = Option.getOrUndefined(turnPage(current, {opened: current.opened.number, pages}))
 	if (Predicate.isUndefined(turned)) return model
 	// Crossing only finishes a chapter when its final turn was the one actually read.
 	const before = reading.turns[reading.turn]
@@ -333,18 +332,14 @@ function shelvesOf(model: ChaptersModel, now: DateTime.Utc) {
 }
 
 export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options: {readonly viewer: boolean}) {
-	const target = targetOf(model.route)
+	const start = openedOf(model)
 	// The list waits for the reading places too: they decide what is pinned and what is new, so rows never regroup once drawn.
 	const waiting =
 		!options.viewer ||
 		Option.isNone(AsyncResult.value(model.catalogue)) ||
 		(Option.isNone(AsyncResult.value(model.progress)) && !AsyncResult.isFailure(model.progress))
 	const reading = options.viewer ? chapterView(model) : undefined
-	const current = pipe(
-		model.reader,
-		Option.flatMap(Struct.get('inView')),
-		Option.orElse(() => Option.map(Option.fromUndefinedOr(target), Struct.get('number')))
-	)
+	const current = Option.map(model.reader, readingOf)
 	const shelves = shelvesOf(model, now)
 	const section = sectionOf(model.route)
 	const chapters = sectionRows(shelves, section)
@@ -377,13 +372,13 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 		place:
 			Predicate.isUndefined(visible) || atEdge ? '' : `${Number.increment(visible.page)}${last} / ${visible.count}`,
 		reader: Option.getOrUndefined(
-			Option.map(Option.fromUndefinedOr(target), chapter => ({
+			Option.map(Option.fromUndefinedOr(start), chapter => ({
 				id: ChapterIdentity.format(chapter),
 				placed: Option.match(model.reader, {onNone: Function.constant(0), onSome: reader => reader.placed}),
 				ready: turn >= 0,
 				// The place the pager rests on: the turn's first page, or the next chapter's.
 				selection: atEdge ? edge.key : `${reading?.turns[turn]?.[0] ?? 0}`,
-				title: chapterTitle(Option.getOrElse(current, Function.constant(chapter.number))),
+				title: chapterTitle(Option.getOrElse(current, Function.constant(chapter)).number),
 				waiting:
 					turn < 0 &&
 					(!options.viewer ||
@@ -392,7 +387,7 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 		),
 		saveProblem: pipe(
 			current,
-			Option.flatMap(number => HashMap.get(model.places, keyOf({number, series: target?.series ?? 'manga'}))),
+			Option.flatMap(chapter => HashMap.get(model.places, chapter)),
 			Option.filter(place => !PlaceState.isAnyOf(['Stale'])(place.state) || place.readerVisit === model.readerVisit),
 			Option.flatMap(problemOf),
 			Option.getOrUndefined
@@ -412,7 +407,7 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 }
 
 // What a page says while it loads, on the web and the iPhone.
-export const LOADING_PAGE = readingOf('page')
+export const LOADING_PAGE = loadingOf('page')
 
 // A page as VoiceOver and the web's picture name it, and its slot while it is fetched again.
 export const PAGE_WORDS = {

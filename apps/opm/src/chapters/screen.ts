@@ -1,4 +1,4 @@
-import {Effect, Predicate, Struct, Array, Equal, Function, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
+import {Effect, Predicate, Struct, Array, Equal, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -18,7 +18,11 @@ export class ReadingState extends Schema.Class<ReadingState, {readonly brand: un
 	// The pager rests on the place of a next chapter whose pages have not arrived.
 	edge: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	expired: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
+	// The chapters the address was moved to as reading flowed into them, until the Router answers each: such a move never opens the reader again.
+	following: Schema.Array(ChapterNumber).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 	inView: Schema.Option(ChapterNumber).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	// The chapter the strip starts with. The address moves on to the chapter in view while this one stays.
+	opened: ChapterIdentity,
 	page: Schema.OptionFromUndefinedOr(Schema.Natural).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	pending: Schema.Array(PlannedSave).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 	// How often the pager was told to come back to the turn shown: a reflow or a rest that was no turn.
@@ -65,16 +69,25 @@ export type ChaptersModel = Schema.Struct.Type<typeof chaptersFields> & {
 	readonly route: OpmRoute
 }
 
-const initialReader = ReadingState.make({})
+// The chapter the reader was opened on, which its strip and its manifest belong to.
+export function openedOf(model: Pick<ChaptersModel, 'reader'>) {
+	return Option.getOrUndefined(Option.map(model.reader, Struct.get('opened')))
+}
+
+// The chapter being read: the one in view, else the one opened.
+export function readingOf(reader: ReadingState) {
+	return ChapterIdentity.make({
+		number: Option.getOrElse(reader.inView, () => reader.opened.number),
+		series: reader.opened.series
+	})
+}
 
 export function nextTargetOf(model: ChaptersModel) {
 	return Option.getOrUndefined(
 		Option.flatMap(model.reader, reader => {
 			const last = Array.last(reader.strip)
-			const current = Option.orElse(reader.inView, () =>
-				Option.map(Option.fromUndefinedOr(targetOf(model.route)), Struct.get('number'))
-			)
-			if (!Option.exists(last, chapter => Option.contains(current, chapter.number))) return Option.none()
+			const current = readingOf(reader).number
+			if (!Option.exists(last, chapter => chapter.number === current)) return Option.none()
 			return Option.flatMap(last, chapter => HashMap.get(model.library.adjacent, keyOf(chapter)))
 		})
 	)
@@ -94,8 +107,6 @@ function selected(read: ChaptersModel['manifest'], key: ChapterKey) {
 
 // Opening another chapter only extends the strip. Repairs replace artwork separately.
 export function opened<Model extends ChaptersModel>(model: Model) {
-	const target = targetOf(model.route)
-	if (Predicate.isUndefined(target)) return model
 	return Option.match(model.reader, {
 		onNone: () => model,
 		onSome: reader => {
@@ -116,7 +127,7 @@ export function opened<Model extends ChaptersModel>(model: Model) {
 					})
 				})
 			}
-			return Option.match(selected(model.manifest, keyOf(target)), {
+			return Option.match(selected(model.manifest, reader.opened), {
 				onNone: () => model,
 				onSome: chapter => {
 					const shown = openedPlace(chapter, model.places, AsyncResult.value(model.progress))
@@ -150,7 +161,37 @@ export function isChapter(route: OpmRoute) {
 }
 
 export function readerFor(route: OpmRoute) {
-	return isChapter(route) ? Option.some(initialReader) : Option.none()
+	return Option.map(Option.fromUndefinedOr(targetOf(route)), chapter => ReadingState.make({opened: chapter}))
+}
+
+// The address names the chapter being read, so a reload opens it. Undefined while it already does, or a move to it is on its way.
+export function chapterToFollow(model: ChaptersModel) {
+	const reader = Option.getOrUndefined(model.reader)
+	if (Predicate.isUndefined(reader)) return undefined
+	const reading = readingOf(reader)
+
+	return Option.getOrElse(Array.last(reader.following), () => targetOf(model.route)?.number) === reading.number
+		? undefined
+		: reading
+}
+
+// The reader once the Router answers a move it made itself, or none when the address was changed by anything else.
+export function followed(model: ChaptersModel, route: OpmRoute) {
+	const target = targetOf(route)
+	return Option.flatMap(model.reader, reader =>
+		pipe(
+			reader.following,
+			Array.findFirstIndex(number => target?.series === reader.opened.series && target.number === number),
+			Option.map(at =>
+				ReadingState.make(Struct.assign(reader, {following: Array.drop(reader.following, Number.increment(at))}))
+			)
+		)
+	)
+}
+
+// The chapter being read, opened again on its own, where the address already stands.
+function restarted(reader: ReadingState) {
+	return ReadingState.make({following: reader.following, opened: readingOf(reader)})
 }
 
 export function forgetChapters<Model extends ChaptersModel>(model: Model): Model {
@@ -158,7 +199,7 @@ export function forgetChapters<Model extends ChaptersModel>(model: Model): Model
 		...model,
 		failed: HashSet.empty(),
 		loaded: HashSet.empty(),
-		reader: Option.map(model.reader, Function.constant(initialReader)),
+		reader: Option.map(model.reader, restarted),
 		shapes: HashMap.empty(),
 		widePages: HashSet.empty()
 	}
@@ -209,7 +250,10 @@ export function refreshArt<Model extends ChaptersModel>(model: Model, result = m
 		widePages: HashSet.empty()
 	}
 	if (!Manifest.isAnyOf(['Selected'])(revision)) {
-		return index === 0 ? {...reset, reader: Option.some(initialReader)} : model
+		// A chapter already read past keeps the pages it has; only the one being read starts over.
+		return Equal.equals(revision.key, readingOf(reader)) && index === 0
+			? {...reset, reader: Option.some(restarted(reader))}
+			: model
 	}
 	const chapter: ReadingChapter = revision.chapter
 	if (result !== model.manifest && Equal.equals(previous.pages, chapter.pages)) return model
@@ -243,9 +287,9 @@ export function manifested<Model extends ChaptersModel>(
 	key: ChapterKey,
 	result: ChaptersModel['manifest']
 ): Model {
-	const target = targetOf(model.route)
+	const target = openedOf(model)
 	const next = nextTargetOf(model)
-	if (Predicate.isNotUndefined(target) && Equal.equals(key, keyOf(target))) {
+	if (Predicate.isNotUndefined(target) && Equal.equals(key, target)) {
 		if (denied(result)) return forgetChapters({...model, manifest: result})
 		return opened({...model, manifest: result})
 	}

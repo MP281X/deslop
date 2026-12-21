@@ -1,47 +1,44 @@
 import {
 	Struct,
-	Equal,
 	Cause,
 	Context,
 	Effect,
+	Function,
 	HashMap,
 	MutableRef,
 	Layer,
 	Option,
-	Order,
 	Predicate,
 	Redacted,
 	Schema,
-	Stream,
-	pipe
+	Stream
 } from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Command, Subscription} from 'effect/ui'
 
-import {foldDeltas, isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
+import {isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {observeRead} from '@deslop/runtime/client/shell'
 import type {ApnsToken} from '@deslop/runtime/shared/apns'
 import {AuthError, AuthReason, isDenied} from '@deslop/runtime/shared/auth'
-import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {RpcContracts} from '#contracts'
 
-import {
-	ReadingChapter,
-	ChapterEntry,
-	ChapterIdentity,
-	ChaptersError,
-	Manifest,
-	byChapterNumber,
-	keyOf
-} from '#chapters/contract.ts'
+import {ChapterEntry, ChapterIdentity, ChaptersError, Manifest, ProgressVersion, keyOf} from '#chapters/contract.ts'
 import type {ChapterKey} from '#chapters/contract.ts'
-import {PlannedSave, Progress, pendingPlaces, progressWith} from '#chapters/shared.ts'
-import type {Places, SavedChapters} from '#chapters/shared.ts'
+import {
+	Catalogue,
+	PlannedSave,
+	Progress,
+	catalogueWith,
+	pendingPlaces,
+	progressWith,
+	savedManifest
+} from '#chapters/shared.ts'
+import type {Places} from '#chapters/shared.ts'
 import {NOTHING_SAVED, chapterSnapshot} from '#offline/screen.ts'
 import {progressWrites} from '#progress/screen.ts'
 import type {ChapterBundle} from '#push/contract.ts'
@@ -59,34 +56,9 @@ export type ManifestRead = typeof ManifestRead.Type
 export const ManifestRead = AsyncResult.Schema({error: ReadError, success: Manifest})
 export type ProgressRead = typeof ProgressRead.Type
 export const ProgressRead = AsyncResult.Schema({error: ReadError, success: Progress})
-const reduceChapters = listReducer<ChapterEntry, ChapterKey>(
-	Order.flip(byChapterNumber),
-	keyOf,
-	Order.Struct({series: Order.String})
-)
 
-// The saved copy of a chapter's manifest, at the place the saved progress holds for it.
-function savedManifest(saved: SavedChapters, key: ChapterKey) {
-	for (const manifest of saved.manifests) {
-		if (Equal.equals(manifest.key, key)) {
-			if (!Manifest.isAnyOf(['Selected'])(manifest)) return Option.some(manifest)
-			return Option.some(
-				pipe(
-					saved.progress,
-					Option.flatMap(progress => HashMap.get(progress.positions, key)),
-					Option.match({
-						onNone: () => manifest,
-						onSome: found => ({
-							...manifest,
-							chapter: ReadingChapter.make(Struct.assign(manifest.chapter, {reading: found.reading}))
-						})
-					})
-				)
-			)
-		}
-	}
-	return Option.none()
-}
+const NO_CATALOGUE = Catalogue.make({entries: [], revision: ''})
+const NO_PROGRESS = Progress.make({epoch: '', positions: HashMap.empty(), version: 0})
 
 const makeReads = Effect.fnUntraced(function* () {
 	const snapshot = yield* chapterSnapshot
@@ -139,17 +111,33 @@ const makeReads = Effect.fnUntraced(function* () {
 		})
 	}
 
-	const chaptersAtom = liveRead(
-		foldDeltas(Stream.unwrap(Effect.map(Client, call => call('chapters.events', undefined))), reduceChapters),
-		(generation, catalogue) => snapshot.remember(generation, {catalogue})
+	// Each connection opens from what this device already holds, so the server only sends what changed since.
+	const chaptersAtom = Atom.map(
+		liveRead(
+			Stream.unwrap(
+				Effect.map(Client, call => {
+					const held = snapshot.held().catalogue
+					const start = Option.getOrElse(held, Function.constant(NO_CATALOGUE))
+					return call('chapters.events', {held: Option.map(held, Struct.get('revision'))}).pipe(
+						Stream.scan(Function.constant(start), catalogueWith),
+						Stream.drop(1)
+					)
+				})
+			),
+			(generation, catalogue) => snapshot.remember(generation, {catalogue})
+		),
+		AsyncResult.map(Struct.get('entries'))
 	)
 	const progressAtom = liveRead(
-		Stream.unwrap(Effect.map(Client, call => call('chapters.progress', undefined))).pipe(
-			Stream.scan(
-				() => Progress.make({epoch: '', positions: HashMap.empty(), version: 0}) satisfies Progress,
-				progressWith
-			),
-			Stream.drop(1)
+		Stream.unwrap(
+			Effect.map(Client, call => {
+				const held = snapshot.held().progress
+				const start = Option.getOrElse(held, Function.constant(NO_PROGRESS))
+				return call('chapters.progress', {held: Option.map(held, progress => ProgressVersion.make(progress))}).pipe(
+					Stream.scan(Function.constant(start), progressWith),
+					Stream.drop(1)
+				)
+			})
 		),
 		(generation, progress) => snapshot.remember(generation, {progress})
 	)
@@ -167,7 +155,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			saved => savedManifest(saved, key)
 		)
 	})
-	const chaptersViewAtom = snapshot.withCopy(chaptersAtom, saved => saved.catalogue)
+	const chaptersViewAtom = snapshot.withCopy(chaptersAtom, saved => Option.map(saved.catalogue, Struct.get('entries')))
 	const progressView = snapshot.withCopy(progressAtom, saved => saved.progress)
 	const progressViewAtom = Atom.make(get => {
 		const progress = get(progressView)

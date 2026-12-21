@@ -20,9 +20,9 @@ const handlers = RpcContracts.toLayer(
 		const chapters = yield* Chapters
 		const push = yield* Push
 		return RpcContracts.of({
-			'chapters.events': () => chapters.events,
+			'chapters.events': chapters.events,
 			'chapters.manifest': chapters.manifest,
-			'chapters.progress': () => chapters.progress,
+			'chapters.progress': chapters.progress,
 			'chapters.repair': chapters.repair,
 			'chapters.write': chapters.write,
 			'push.register': push.register

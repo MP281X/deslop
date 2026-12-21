@@ -1,6 +1,7 @@
 import {
 	DateTime,
 	Effect,
+	Equal,
 	Array,
 	Filter,
 	Function,
@@ -28,7 +29,7 @@ import {
 	ChapterEntry,
 	ChapterKey,
 	isNewRelease,
-	newestOpened,
+	lastFinished,
 	keyOf,
 	readingAt,
 	Position,
@@ -139,7 +140,7 @@ function rowOf(
 		data: {id: ChapterIdentity.format(entry), number: entry.number, title},
 		date,
 		facts,
-		// A chapter newer than any opened and not opened itself.
+		// Unread and after the last chapter finished in its series.
 		fresh: options.fresh,
 		identity: keyOf(entry),
 		line: Array.join([word, ...facts], ' · '),
@@ -229,14 +230,21 @@ function postedTimes(rows: readonly ChapterRow[]) {
 	return Array.reverse(oldestFirst)
 }
 
-// The rows a section lists, newest first: both series together on the home, by the day each came out; a series' own chapters keep their order on the same day.
-export function sectionRows(shelves: Record<Series, readonly ChapterRow[]>, section: SectionId) {
+export type Shelves = Record<Series, readonly ChapterRow[]>
+const cachedHome = new WeakMap<Shelves['manga'], {rows: readonly ChapterRow[]; webcomic: Shelves['webcomic']}>()
+
+// The rows a section lists, newest first: both series together on the home, by the day each came out; a series' own chapters keep their order on the same day. The same rows are the same list.
+export function sectionRows(shelves: Shelves, section: SectionId) {
 	if (section !== 'chapters') return shelves[section]
-	return pipe(
+	const cached = cachedHome.get(shelves.manga)
+	if (cached?.webcomic === shelves.webcomic) return cached.rows
+	const rows = pipe(
 		[...postedTimes(shelves.manga), ...postedTimes(shelves.webcomic)],
 		Array.sortWith(Struct.get('at'), Order.flip(Order.Number)),
 		Array.map(Struct.get('row'))
 	)
+	cachedHome.set(shelves.manga, {rows, webcomic: shelves.webcomic})
+	return rows
 }
 
 // The word the pinned row leads with.
@@ -247,24 +255,41 @@ export function resumeOf(rows: readonly ChapterRow[]) {
 	return Array.findFirst(rows, row => row.state === 'reading')
 }
 
-// A section's list: the chapter part read pinned on top, then what is new, then the rest; each chapter once. A search lists what it matches across both series instead.
-export function shelfOf(shelves: Record<Series, readonly ChapterRow[]>, section: SectionId, query: string) {
-	if (String.isNonEmpty(String.trim(query))) {
+export type Shelf = {
+	readonly earlier: readonly ChapterRow[]
+	readonly found: Option.Option<readonly ChapterRow[]>
+	readonly fresh: readonly ChapterRow[]
+	readonly pinned: Option.Option<ChapterRow>
+}
+const cachedShelves = new WeakMap<readonly ChapterRow[], {query: string; shelf: Shelf}>()
+
+function shelve(rows: readonly ChapterRow[], query: string) {
+	if (String.isNonEmpty(query)) {
 		return {
 			earlier: [],
-			found: Option.some(matchingChapters(sectionRows(shelves, 'chapters'), query)),
+			found: Option.some(matchingChapters(rows, query)),
 			fresh: [],
 			pinned: Option.none()
-		}
+		} satisfies Shelf
 	}
-	const rows = sectionRows(shelves, section)
 	const pinned = resumeOf(rows)
 	const [fresh, earlier] = pipe(
 		rows,
 		Array.filter(row => !Option.exists(pinned, found => found === row)),
 		Array.partition(Filter.fromPredicate(Struct.get('fresh')))
 	)
-	return {earlier, found: Option.none<readonly ChapterRow[]>(), fresh, pinned}
+	return {earlier, found: Option.none(), fresh, pinned} satisfies Shelf
+}
+
+// A section's list: the chapter part read pinned on top, then what is new, then the rest; each chapter once. A search lists what it matches across both series instead. The same rows and search are the same shelf, so a list drawn from it is not drawn again.
+export function shelfOf(shelves: Shelves, section: SectionId, query: string) {
+	const searched = String.trim(query)
+	const rows = sectionRows(shelves, String.isNonEmpty(searched) ? 'chapters' : section)
+	const cached = cachedShelves.get(rows)
+	if (cached?.query === searched) return cached.shelf
+	const shelf: Shelf = shelve(rows, searched)
+	cachedShelves.set(rows, {query: searched, shelf})
+	return shelf
 }
 
 export function newCount(count: number) {
@@ -272,45 +297,37 @@ export function newCount(count: number) {
 }
 
 export type Selection = {readonly places: Places; readonly positions: Progress['positions']}
-function positionOf(chapter: ChapterEntry, state: Selection) {
-	const key = keyOf(chapter)
-	// The reader moves immediately. The shelf reports a finish only once acknowledged.
-	const committed = pipe(
-		state.places,
-		HashMap.get(key),
-		Option.filter(place => PlaceState.isAnyOf(['Saved'])(place.state))
-	)
-	return shownReading(committed, readingAt(state.positions, key))
-}
-
-type Rows = Selection & {now: DateTime.Utc; rows: readonly ChapterRow[]}
+type Rows = Selection & {readings: readonly Option.Option<Position>[]; rows: readonly ChapterRow[]; today: string}
 const cachedRows = new WeakMap<readonly ChapterEntry[], Rows>()
 
-// Image, gesture and layout messages don't derive the catalogue again. Progress only reshapes rows whose position changed.
+// Image, gesture and layout messages don't derive the catalogue again. Progress only reshapes rows whose position changed, and the clock only on a new day.
 export function libraryRows(library: Library, series: Series, now: DateTime.Utc, saved: Selection) {
 	const entries = library[series]
+	const today = dayOf(now, now)
 	const previous = cachedRows.get(entries)
-	if (previous?.now === now && previous.places === saved.places && previous.positions === saved.positions) {
-		return previous.rows
-	}
-	const latest = newestOpened(
-		pipe(
-			entries,
-			Array.filter(chapter => Position.reading(positionOf(chapter, saved)) !== 'unread'),
-			Array.map(Struct.get('number'))
+	const kept = previous?.today === today ? previous : undefined
+	if (kept?.places === saved.places && kept.positions === saved.positions) return kept.rows
+	const readings = Array.map(entries, (chapter, index) => {
+		// A row keeps its key, whose hash is worked out once.
+		const key = previous?.rows[index]?.identity ?? keyOf(chapter)
+		// The reader moves immediately. The shelf reports a finish only once acknowledged.
+		const committed = pipe(
+			saved.places,
+			HashMap.get(key),
+			Option.filter(place => PlaceState.isAnyOf(['Saved'])(place.state))
 		)
-	)
-	const rows = Array.map(entries, (chapter, index) => {
-		const progress = positionOf(chapter, saved)
-		const cached = previous?.rows[index]
-
-		const fresh = isNewRelease(Position.reading(progress), chapter.number, latest)
-		if (Predicate.isNotUndefined(cached) && previous?.now === now && cached.fresh === fresh) {
-			if (Option.getOrUndefined(positionOf(chapter, previous)) === Option.getOrUndefined(progress)) return cached
-		}
-		return rowOf(chapter, now, progress, {fresh})
+		return shownReading(committed, readingAt(saved.positions, key))
 	})
-	cachedRows.set(entries, {...saved, now, rows})
+	const states = Array.map(readings, reading => Position.reading(reading))
+	const finished = lastFinished(entries, (_, index) => states[index] ?? 'unread')
+	const rows = Array.map(entries, (chapter, index) => {
+		const reading = readings[index] ?? Option.none()
+		const fresh = isNewRelease(states[index] ?? 'unread', chapter.number, finished)
+		const cached = kept?.rows[index]
+		if (cached?.fresh === fresh && Equal.equals(kept?.readings[index], reading)) return cached
+		return rowOf(chapter, now, reading, {fresh})
+	})
+	cachedRows.set(entries, {...saved, readings, rows, today})
 	return rows
 }
 

@@ -1,7 +1,7 @@
 # OPM intent
 
 - Discover new English chapters the day they appear. Follow communities, not one translator. No pasted sources. Prioritise manga over webcomic.
-- Highlight a release only if unread and newer than the newest chapter opened. Never interrupt reading for discovery.
+- Highlight a chapter as New while it is unread and after the last finished chapter of its series; before one is finished, nothing is New. Never interrupt reading for discovery.
 - Turn right to left, one page at a time. Show whole pages without bars, cropping or zoom. Spreads share a scale, meet at the spine and never cross chapters. Keep the saved page through turns and folds. Flow straight into the next chapter.
 - Send one release notification per chapter. No registration backlog.
 

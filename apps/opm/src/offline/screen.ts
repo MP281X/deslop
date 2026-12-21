@@ -7,9 +7,8 @@ import {Shell} from '@deslop/runtime/client/shell'
 import {savedRead} from '@deslop/runtime/client/snapshot'
 
 import {Manifest} from '#chapters/contract.ts'
-import type {ChapterEntry} from '#chapters/contract.ts'
-import {PageDevice, SavedChapters} from '#chapters/shared.ts'
-import type {Progress} from '#chapters/shared.ts'
+import {PageDevice, SavedChapters, withoutCovers} from '#chapters/shared.ts'
+import type {Catalogue, Progress} from '#chapters/shared.ts'
 
 export function denied(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return AsyncResult.isFailure(read) && isDeniedCause(read.cause)
@@ -18,7 +17,7 @@ export function denied(read: AsyncResult.AsyncResult<unknown, unknown>) {
 export const NOTHING_SAVED = SavedChapters.make({catalogue: Option.none(), manifests: [], progress: Option.none()})
 
 export type RememberOptions = {
-	readonly catalogue?: readonly ChapterEntry[]
+	readonly catalogue?: Catalogue
 	readonly progress?: Progress
 	readonly revision?: Manifest
 }
@@ -26,7 +25,7 @@ export type RememberOptions = {
 export const chapterSnapshot = Effect.gen(function* () {
 	const shell = yield* Shell
 	const device = Option.getOrUndefined(yield* Effect.serviceOption(PageDevice))
-	const snapshot = shell.snapshot(SavedChapters)
+	const snapshot = shell.snapshot(SavedChapters, {compact: withoutCovers})
 	const copy = Option.getOrUndefined(yield* snapshot.load)
 	const launched = yield* DateTime.now
 	const remembered = MutableRef.make({
@@ -74,6 +73,11 @@ export const chapterSnapshot = Effect.gen(function* () {
 
 	return {
 		device,
+		// What this device holds for the credentials in use, which a new connection continues from.
+		held() {
+			const found = MutableRef.get(remembered)
+			return found.generation === deviceRegistry.get(shell.credentials) ? found.value : NOTHING_SAVED
+		},
 		offlineAtom,
 		refusedAtom,
 		remember(generation: number, options: RememberOptions) {

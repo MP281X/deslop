@@ -35,10 +35,11 @@ import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {OpmReads, watchManifest} from '#reads'
 
 import {ChapterKey, ChapterIdentity, ReadingIntent, keyOf} from '#chapters/contract.ts'
-import {ReaderSize, chaptersFields, chaptersMessages, nextTargetOf} from '#chapters/screen.ts'
+import {ReaderSize, chaptersFields, chaptersMessages, nextTargetOf, openedOf} from '#chapters/screen.ts'
 import {problemOf} from '#chapters/shared.ts'
 import {nativeArtFields, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
 import {OpmRoute, SectionId, shelfOf, targetOf} from '#library/screen.ts'
+import type {Library} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chapterView, chaptersScreen, readingWindow, undrawnPages, windowOf} from '#reader/screen.ts'
 
@@ -101,7 +102,8 @@ export class PagerSelection extends Schema.Class<PagerSelection, {readonly brand
 ) {}
 
 export function chapterSubscriptions(model: Model) {
-	const target = targetOf(model.route)
+	// The strip's own chapter, not the address, which moves on as reading does.
+	const target = openedOf(model)
 	const next = nextTargetOf(model)
 	const reading = chapterView(model)
 	const neighbours = Predicate.isUndefined(reading)
@@ -111,7 +113,7 @@ export function chapterSubscriptions(model: Model) {
 				Array.map(index => reading.pages[index]?.chapter),
 				Array.dedupe,
 				Array.flatMap(key =>
-					Predicate.isUndefined(key) || (Predicate.isNotUndefined(target) && Equal.equals(keyOf(target), key))
+					Predicate.isUndefined(key) || Equal.equals(target, key)
 						? []
 						: Option.toArray(HashMap.get(model.library.entries, key))
 				)
@@ -186,10 +188,30 @@ function liveness(read: Model['catalogue']) {
 	}
 }
 
-export function chapterParts(
-	p: Component.PartsHelper<Message, {readonly now: DateTimeUtcFromFiniteMillis}, View.Elements>,
-	model: Model
-) {
+export type Parts = Component.PartsHelper<Message, {readonly now: DateTimeUtcFromFiniteMillis}, View.Elements>
+
+function rowParts(p: Parts) {
+	return {
+		coverFailed: p.part((el, event: string, id: ChapterKey, src: string) =>
+			el.on(event, Message.CoverFailed({id, src}))
+		),
+		select: p.part((el, event: string, id: string) =>
+			el.on(event, Message.Select({chapter: Schema.decodeUnknownOption(ChapterKey)(id)}))
+		)
+	}
+}
+const cachedRowParts = new WeakMap<Library, ReturnType<typeof rowParts>>()
+
+// A row is drawn again only when what it is given changes, so its handlers stay the same for as long as the screen's library does.
+function rowPartsOf(p: Parts, library: Library) {
+	const cached = cachedRowParts.get(library)
+	if (Predicate.isNotUndefined(cached)) return cached
+	const parts = rowParts(p)
+	cachedRowParts.set(library, parts)
+	return parts
+}
+
+export function chapterParts(p: Parts, model: Model) {
 	const viewer = AsyncResult.value(model.account)
 	const target = targetOf(model.route)
 	const reads = [model.account, model.catalogue, model.manifest, model.nextManifest, model.progress]
@@ -229,9 +251,6 @@ export function chapterParts(
 			})
 		),
 		choose: p.part(chooseToolbar(Step, choice => Message.Chosen({id: choice.id}))),
-		coverFailed: p.part((el, event: string, id: ChapterKey, src: string) =>
-			el.on(event, Message.CoverFailed({id, src}))
-		),
 		failed,
 		// The art URLs that failed, for the index's covers and the reader's pages alike.
 		failedArt: model.failed,
@@ -275,6 +294,8 @@ export function chapterParts(
 		renderer: model.renderer,
 		// A chapters read that failed is what the page shows, before a route it does not answer.
 		routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
+		// What a list row answers to: its cover failing, and a press that opens it.
+		row: rowPartsOf(p, model.library),
 		saveAlert: Option.map(issue, place => ({
 			cause: Option.getOrElse(problemOf(place), Function.constant('Try again.')),
 			title: ReadingIntent.match(place.intent, {
