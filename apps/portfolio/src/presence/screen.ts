@@ -1,6 +1,7 @@
 import {
 	Array,
 	Cause,
+	DateTime,
 	Deferred,
 	Effect,
 	Filter,
@@ -12,6 +13,7 @@ import {
 	Schema,
 	Stream,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -23,8 +25,9 @@ import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/l
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerGuestPageProtocol} from '@deslop/runtime/web/client'
 
-import type {Page, VisitReport} from './contract.ts'
-import {PREFERRED, Color, JoinVisitor, MoveVisitor, PresenceError, PresenceRpcs, Scene, Visitor} from './contract.ts'
+import type {Page, Scene, VisitReport} from './contract.ts'
+import {PREFERRED, Color, JoinVisitor, MoveVisitor, PresenceError, PresenceRpcs, Visitor} from './contract.ts'
+import {Drawing, Viewport, appendTrails, frame} from './shared.ts'
 
 // Each join owns its sender. Only a meaningful move from the last acknowledged position can start it again.
 export const cursorPublisher = Effect.fn('Presence.cursorPublisher')(function* (
@@ -80,7 +83,10 @@ const ownColorAtom = Atom.make<Color>(
 )
 
 // Changes only with this tab's pointer: a tab joining for a guest already present must not move the shared cursor.
-const ownCursorAtom = Atom.make(Option.none<MoveVisitor>())
+const ownCursorAtom = Atom.keepAlive(Atom.make(Option.none<MoveVisitor>()))
+
+// Lifting a finger ends this trail, but a reconnect still joins at the last position sent to the room.
+const contactAtom = Atom.keepAlive(Atom.make(Option.none<MoveVisitor>()))
 
 // The visit's latest own report, which the page reads every few seconds.
 const ownVisitAtom = Atom.make(Option.none<VisitReport>())
@@ -147,10 +153,6 @@ const sceneAtom = Atom.keepAlive(
 	)
 )
 
-export class Viewport extends Schema.Class<Viewport, {readonly brand: unique symbol}>('portfolio/Viewport')({
-	height: Schema.Finite,
-	width: Schema.Finite
-}) {}
 // Roster updates ignore pointer coordinates.
 class Person extends Schema.Class<Person, {readonly brand: unique symbol}>('portfolio/Person')(
 	Struct.pick(Visitor.fields, ['color', 'github', 'id', 'name'])
@@ -172,40 +174,29 @@ export const RosterRead = AsyncResult.Schema({
 	success: Schema.Array(Person)
 })
 
-// The visitor's own colour, who is looking, where the other cursors are, and the viewport they are drawn in. The visitor's own pointer stays the system's.
+// The visitor's own colour, who is looking, where the other cursors are, and the viewport they are drawn in.
 export type PresenceModel = typeof PresenceModel.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- an Effect UI model is a plain struct that $.evolve copies field by field.
-export const PresenceModel = Schema.Struct({
-	color: Color,
-	roster: RosterRead,
-	scene: Schema.Option(Scene),
-	viewport: Viewport
-})
+export const PresenceModel = Schema.Struct({color: Color, roster: RosterRead, scene: Schema.Option(Drawing)})
 
 export type PresenceMessage = typeof PresenceMessage.Type
 export const PresenceMessage = UiSchema.TaggedEnum({
 	ColorChanged: {color: Color},
-	Resized: {viewport: Viewport},
 	RosterChanged: {roster: RosterRead},
-	SceneChanged: {scene: Schema.Option(Scene)}
+	SceneChanged: {scene: Schema.Option(Drawing)}
 })
 
 // The page's readings, which become the presence's own values here.
 export type PresenceHost = {
-	readonly pointer: Stream.Stream<typeof MoveVisitor.Encoded>
-	readonly resize: Stream.Stream<typeof Viewport.Encoded>
+	readonly motion: Stream.Stream<boolean>
+	readonly pointer: Stream.Stream<Option.Option<typeof MoveVisitor.Encoded>>
 	readonly viewport: () => typeof Viewport.Encoded
 	// What the visit has read so far, every few seconds while the page is open.
 	readonly visit: Stream.Stream<VisitReport>
 }
 
-export function initialPresence(host: PresenceHost): PresenceModel {
-	return {
-		color: PREFERRED[0],
-		roster: AsyncResult.initial(),
-		scene: Option.none(),
-		viewport: Viewport.make(host.viewport())
-	}
+export function initialPresence(): PresenceModel {
+	return {color: PREFERRED[0], roster: AsyncResult.initial(), scene: Option.none()}
 }
 
 // What the visit read, sent to the room it joined every few seconds.
@@ -221,16 +212,39 @@ function visitReporting(visit: Stream.Stream<VisitReport>) {
 	)
 }
 
+// Sample the local pointer and the room together. A pause drops every pass and stops the clock without leaving the room.
+export function drawings(motion: Stream.Stream<boolean>, frames: Stream.Stream<ReturnType<typeof frame>>) {
+	const active = Stream.mapAccum(
+		frames,
+		() => Option.none<{points: ReturnType<typeof frame>['points']; scene: Drawing}>(),
+		(previous, next) => {
+			const last = Option.getOrUndefined(
+				Option.filter(
+					previous,
+					prior =>
+						prior.scene.viewport.width === next.viewport.width && prior.scene.viewport.height === next.viewport.height
+				)
+			)
+			const trails = appendTrails(last?.scene.trails ?? [], last?.points ?? [], next.points, next.viewport, next.at)
+			const scene = Drawing.make({bots: next.bots, trails, viewport: next.viewport, visitors: next.visitors})
+			return Tuple.make(Option.some({points: next.points, scene}), [Option.some(scene)])
+		}
+	)
+	return motion.pipe(
+		Stream.changes,
+		Stream.switchMap(enabled => (enabled ? active : Stream.make(Option.none<Drawing>())))
+	)
+}
+
 export function presenceSubscriptions(host: PresenceHost) {
 	return [
 		Subscription.make(
 			'presence',
 			Stream.unwrap(
-				Effect.map(AtomRegistry.AtomRegistry, registry => {
-					const room = AtomRegistry.toStream(registry, sceneAtom)
-					return Stream.mergeAll<PresenceMessage, never, never>(
+				Effect.map(AtomRegistry.AtomRegistry, registry =>
+					Stream.mergeAll<PresenceMessage, never, never>(
 						[
-							room.pipe(
+							AtomRegistry.toStream(registry, sceneAtom).pipe(
 								// A live id keeps its name and colour. Skip the room’s 20 Hz position updates before allocating rows.
 								Stream.changesWith(
 									(a, b) =>
@@ -243,10 +257,24 @@ export function presenceSubscriptions(host: PresenceHost) {
 								Stream.map(read => AsyncResult.map(read, Person.roster)),
 								Stream.map(roster => PresenceMessage.RosterChanged({roster}))
 							),
-							Stream.map(room, read =>
-								PresenceMessage.SceneChanged({
-									scene: AsyncResult.isSuccess(read) ? Option.some(read.value) : Option.none()
-								})
+							Stream.map(
+								drawings(
+									host.motion,
+									Stream.tick('50 millis').pipe(
+										Stream.mapEffect(() => DateTime.now),
+										Stream.map(now => {
+											const room = registry.get(sceneAtom)
+											return frame(
+												AsyncResult.isSuccess(room) ? Option.some(room.value) : Option.none(),
+												registry.get(contactAtom),
+												registry.get(ownColorAtom),
+												DateTime.toEpochMillis(now),
+												Viewport.make(host.viewport())
+											)
+										})
+									)
+								),
+								scene => PresenceMessage.SceneChanged({scene})
 							),
 							pipe(
 								registry,
@@ -256,7 +284,7 @@ export function presenceSubscriptions(host: PresenceHost) {
 						],
 						{concurrency: 'unbounded'}
 					)
-				})
+				)
 			)
 		),
 		Subscription.make(
@@ -264,17 +292,19 @@ export function presenceSubscriptions(host: PresenceHost) {
 			Stream.unwrap(
 				Effect.map(AtomRegistry.AtomRegistry, registry =>
 					host.pointer.pipe(
-						Stream.tap(move => Effect.sync(() => registry.set(ownCursorAtom, Option.some(MoveVisitor.make(move))))),
+						Stream.map(Option.map(point => MoveVisitor.make(point))),
+						Stream.tap(move =>
+							Effect.sync(() => {
+								registry.set(contactAtom, move)
+								if (Option.isSome(move)) registry.set(ownCursorAtom, move)
+							})
+						),
 						Stream.drain
 					)
 				)
 			)
 		),
-		Subscription.make('visit', visitReporting(host.visit)),
-		Subscription.make(
-			'resize',
-			Stream.map(host.resize, viewport => PresenceMessage.Resized({viewport: Viewport.make(viewport)}))
-		)
+		Subscription.make('visit', visitReporting(host.visit))
 	]
 }
 

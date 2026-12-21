@@ -157,9 +157,62 @@ export function ProfileLanguages<M>(
 		)
 }
 
-// The cursors of the other visitors, drawn over the page while motion is allowed.
+// Position the arrow in the input event itself. Until a pointer arrives the browser keeps its native cursor.
+const Pointer = Mount.make('Portfolio/Pointer', {}, (arrow: HTMLElement) =>
+	Effect.as(
+		Effect.scoped(
+			Effect.gen(function* () {
+				const page = arrow.closest('main')
+				if (Predicate.isNull(page)) return
+				const options = {signal: yield* Effect.abortSignal}
+				function hide() {
+					arrow.removeAttribute('data-pointing')
+					arrow.style.removeProperty('--pointer-x')
+					arrow.style.removeProperty('--pointer-y')
+				}
+				function follow(event: PointerEvent) {
+					if (event.pointerType === 'touch') {
+						hide()
+						return
+					}
+					arrow.style.setProperty('--pointer-x', `${event.clientX}px`)
+					arrow.style.setProperty('--pointer-y', `${event.clientY}px`)
+					arrow.toggleAttribute('data-left', event.clientX > innerWidth - 14)
+					arrow.toggleAttribute('data-up', event.clientY > innerHeight - 14)
+					arrow.toggleAttribute('data-pointing', true)
+				}
+				page.addEventListener('pointermove', follow, options)
+				page.addEventListener('pointerdown', follow, options)
+				page.addEventListener('pointerleave', hide, options)
+				page.addEventListener('pointercancel', hide, options)
+				addEventListener('blur', hide, options)
+				addEventListener('resize', hide, options)
+				return yield* Effect.never
+			})
+		),
+		Component.noop
+	)
+)
+
 export function PresenceStage<M>(h: Html.H<M>) {
 	return h.div.class('portfolio-stage').attr('aria-hidden', 'true')
+}
+
+export function CursorTrails<M>(
+	h: Html.H<M>,
+	cells: readonly {readonly color: string; readonly key: string; readonly x: number; readonly y: number}[]
+) {
+	return h
+		.el('svg')
+		.attrs({class: 'portfolio-trails', 'shape-rendering': 'crispEdges'})
+		.children(
+			Array.map(cells, cell =>
+				h
+					.el('rect')
+					.key(cell.key)
+					.attrs({fill: cell.color, height: '24', width: '24', x: `${cell.x}`, y: `${cell.y}`})
+			)
+		)
 }
 
 // A visitor's name, after GitHub's mark where they signed in with it; the mark says so to VoiceOver.
@@ -177,7 +230,19 @@ function VisitorArrow<M>(h: Html.H<M>) {
 	return h.span.class('portfolio-arrow').children(Icon(h, 'cursorarrow'))
 }
 
-// Another visitor's cursor where the room has it, in pixels of this viewport; its name beside it unless it would cover the reading column.
+export function OwnCursor<M>(h: Html.H<M>, color: string) {
+	return h.div
+		.key('own')
+		.class('portfolio-cursor', 'own')
+		.onMount(Pointer({}))
+		.style({'--cursor-color': color})
+		.children(VisitorArrow(h))
+}
+
+export type CursorKind = typeof CursorKind.Type
+export const CursorKind = Schema.Literals(['visitor', 'bot'])
+
+// Only other cursors carry labels, and only outside the reading column.
 export function VisitorCursor<M>(
 	h: Html.H<M>,
 	cursor: {
@@ -185,6 +250,7 @@ export function VisitorCursor<M>(
 		readonly flipped: boolean
 		readonly github: boolean
 		readonly id: string
+		readonly kind: CursorKind
 		readonly labelled: boolean
 		readonly name: string
 		readonly upward: boolean
@@ -194,7 +260,7 @@ export function VisitorCursor<M>(
 ) {
 	return h.div
 		.key(cursor.id)
-		.class('portfolio-cursor', cursor.flipped && 'flipped', cursor.upward && 'upward')
+		.class('portfolio-cursor', cursor.kind, cursor.flipped && 'flipped', cursor.upward && 'upward')
 		.style({'--cursor-color': cursor.color, '--cursor-transform': `translate3d(${cursor.x}px, ${cursor.y}px, 0)`})
 		.children(VisitorArrow(h), cursor.labelled && VisitorName(h, cursor))
 }

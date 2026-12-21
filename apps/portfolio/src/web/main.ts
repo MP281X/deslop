@@ -2,7 +2,6 @@ import type {Record} from 'effect'
 import {
 	Array,
 	Effect,
-	Filter,
 	Function,
 	Layer,
 	MutableRef,
@@ -67,19 +66,36 @@ const touches = Stream.fromEventListener<TouchEvent>(document, 'touchstart', {pa
 	}))
 )
 
-const pointerPositions = hovers.pipe(
-	Stream.merge(touches),
-	// Only the profile shares a cursor; the visitor's own pointer stays the system's.
-	Stream.filterMap(
-		Filter.fromPredicateOption(input =>
-			input.target instanceof Element && Predicate.isNotNull(input.target.closest('#portfolio-page'))
-				? roomPosition(input.points, readViewport())
-				: Option.none()
-		)
-	)
+const pointerEnds = Stream.mergeAll(
+	[
+		Stream.fromEventListener(document, 'touchend'),
+		Stream.fromEventListener(document, 'touchcancel'),
+		Stream.fromEventListener(document.documentElement, 'pointerleave'),
+		Stream.fromEventListener(window, 'blur'),
+		Stream.fromEventListener(window, 'resize')
+	],
+	{concurrency: 'unbounded'}
 )
 
-const resizes = Stream.map(Stream.fromEventListener(window, 'resize'), readViewport)
+// A new contact starts a fresh trail instead of drawing across the gap between taps.
+const pointerPositions = hovers.pipe(
+	Stream.merge(touches),
+	Stream.map(input =>
+		input.target instanceof Element && Predicate.isNotNull(input.target.closest('#portfolio-page'))
+			? roomPosition(input.points, readViewport())
+			: Option.none()
+	),
+	Stream.merge(Stream.map(pointerEnds, () => Option.none()))
+)
+
+const motion = Stream.suspend(() => {
+	const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+	return Stream.fromEventListener(document, 'visibilitychange').pipe(
+		Stream.merge(Stream.fromEventListener(reduced, 'change')),
+		Stream.prepend([undefined]),
+		Stream.map(() => !document.hidden && !reduced.matches)
+	)
+})
 
 // The visit's own readings, every fifteen seconds and as soon as the page prints: seconds each section of the profile was at least half in view, or the CV shown, while the page showed, whether it printed, and a phone or a computer.
 function visitReports(page: Page) {
@@ -255,8 +271,8 @@ function drawPage(root: HTMLElement, route: PortfolioRoute) {
 			mountPublicWeb(
 				elements =>
 					view.ProfilePage(elements, {
+						motion,
 						pointer: pointerPositions,
-						resize: resizes,
 						viewport: readViewport,
 						visit: visitReports('profile')
 					}),
