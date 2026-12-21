@@ -125,7 +125,13 @@ function hostTiles(screen: DeployScreen, theme: Theme, bands: Option.Option.Valu
 								? []
 								: [Modifier.cases.foregroundStyle.make({style: palette[band.tone]})])
 						]),
-						text(band.note ?? ' ', [CAPTION, SECONDARY, DIGITS, ONE_LINE]),
+						text(band.note ?? ' ', [
+							CAPTION,
+							SECONDARY,
+							DIGITS,
+							ONE_LINE,
+							Modifier.cases.minimumScaleFactor.make({factor: 0.75})
+						]),
 						MirrorChart<never>({
 							down: [],
 							history: true,

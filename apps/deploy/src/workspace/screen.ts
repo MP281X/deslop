@@ -440,7 +440,7 @@ export function screenOf(model: Model, now: DateTime.Utc, metric: TimelineMetric
 		// The hour's state where the list draws its meters: pending, failed, or read, which may hold no samples.
 		history: historyState(model.metrics),
 		// What a search on the home finds: every app, job and preview.
-		homeRows: searching ? itemsOf(model, rows, Function.constTrue, now) : [],
+		homeRows: Array.filter(itemsOf(model, rows, Function.constTrue, now), () => searching),
 		// The machine's live strip, CPU · RAM · Disk side by side: each one's newest figure in its state's ink, what it is of, and its span as a spark on the machine's real capacity.
 		host: Option.map(machine, found => hostBands(processBoard, found)),
 		// The link a row opens: the route Select goes to.

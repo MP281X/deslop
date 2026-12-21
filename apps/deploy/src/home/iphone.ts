@@ -244,7 +244,8 @@ export function appRow(
 	)
 	const proc = Option.liftPredicate(
 		subtree(screen.processBoard, app.item, screen),
-		() => app.page === 'apps' && app.item.kind !== 'port'
+		// The heat list keeps its figure trailing on every name: a row's processes open in its detail instead.
+		() => app.page === 'apps' && app.item.kind !== 'port' && Option.isNone(homeRow)
 	)
 	const cover = workloadCover(app.title, app.item)
 	const options = {
