@@ -118,7 +118,7 @@ export const migrations = {
 				PRIMARY KEY (app, minute)
 			) STRICT, WITHOUT ROWID
 		`
-		// Only keys and labels taken from the executable may be published; the oldest rows took theirs from command arguments. A damaged reading or process is left behind alone.
+		// Only keys and labels taken from the executable may be published; the oldest rows took theirs from command arguments. A damaged reading or process is left behind alone, as is one with a number no process reaches and a history frame could not carry.
 		// `key` would name json_each's own column, the process's place in the reading.
 		yield* sql`
 			INSERT INTO process_minutes (app, minute, processes)
@@ -137,9 +137,9 @@ export const migrations = {
 					AND json_type(process, '$.label.name') = 'text'
 					AND json_type(process, '$.label.detail') = 'text'
 					AND json_type(process, '$.memory') IN ('integer', 'real')
-					AND process ->> '$.memory' >= 0 AND process ->> '$.memory' < 9e999
+					AND process ->> '$.memory' BETWEEN 0 AND 1e15
 					AND COALESCE(json_type(process, '$.cpu'), 'null') IN ('integer', 'real', 'null')
-					AND COALESCE(process ->> '$.cpu', 0) >= 0 AND COALESCE(process ->> '$.cpu', 0) < 9e999
+					AND COALESCE(process ->> '$.cpu', 0) BETWEEN 0 AND 1e9
 					AND COALESCE(json_type(process, '$.parentKey'), 'null') IN ('text', 'null')
 				GROUP BY app, minute, track
 			)
