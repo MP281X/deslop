@@ -167,6 +167,10 @@ it('keeps the note’s own picture in a grid it stands in, and leaves it where i
 		Array.map(markdownBlocks('![A](picture:0)\n\n![B](picture:1)\n\nWords.', {owner}), Struct.get('kind')),
 		['paragraph', 'paragraph']
 	)
+	const captioned = Array.map(markdownBlocks('![A](picture:0)\n\n![B](picture:1)\nPhoto by Alice.', {owner}), block =>
+		block.kind === 'paragraph' ? sources(block.text) : []
+	)
+	assert.deepStrictEqual(captioned, [[[`/api/notes/${OWNER.id}/pictures/0`, `/api/notes/${OWNER.id}/pictures/1`], []]])
 	// The viewer turns through what the words show, never an example in code.
 	assert.deepStrictEqual(
 		Array.map(picturesOf('![C](picture:2)\n\n```\n![B](picture:1)\n```', owner), Struct.get('src')),
@@ -179,4 +183,5 @@ it('names a link only where the words show it whole, its own closing parenthesis
 	assert.isTrue(namesLink('(https://example.org/wiki/Test_(a))', 'https://example.org/wiki/Test_(a)'))
 	assert.isFalse(namesLink('https://example.org/wiki/Test_(a)', 'https://example.org/wiki/Test_(a'))
 	assert.isFalse(namesLink('https://example.org/docs/more', 'https://example.org/doc'))
+	assert.isTrue(namesLink('Read “https://a.dev/path”', 'https://a.dev/path'))
 })

@@ -72,7 +72,7 @@ export function namesLink(words: string, link: string) {
 		return (
 			named === link ||
 			(String.startsWith(named, link) &&
-				Option.isSome(String.match(after, /^[.,;:!?)\]]+$/u)) &&
+				Option.isSome(String.match(after, /^[.,;:!?)\]"'”’]+$/u)) &&
 				!(open && String.includes(after, ')')))
 		)
 	})
@@ -89,7 +89,7 @@ function withoutTrailingPunctuation(link: string) {
 
 			return {
 				balance: state.balance + (char === '(' ? 1 : 0) - (closes ? 1 : 0),
-				end: !closes && String.includes('.,;:!?])', char) ? state.end : offset,
+				end: !closes && String.includes('.,;:!?])"\'”’', char) ? state.end : offset,
 				offset
 			}
 		}).end
@@ -540,7 +540,7 @@ export function markdownBlocks(
 	markdown: string,
 	options: {readonly owner?: PictureOwner} = {}
 ): readonly MarkdownBlock[] {
-	// Paragraphs of pictures alone one after another read as one, so a post's photos set apart by blank lines still show as one grid.
+	// A paragraph of pictures alone and the paragraphs after it that open with pictures read as one, so a post's photos set apart by blank lines still show as one grid, a caption under the last included.
 	return pipe(
 		markdownSections(markdown),
 		Array.match({
@@ -550,7 +550,8 @@ export function markdownBlocks(
 					found,
 					Array.groupWith(
 						(next, head) =>
-							Option.isSome(String.match(next, PICTURES_ONLY)) && Option.isSome(String.match(head, PICTURES_ONLY))
+							Option.isSome(String.match(next, /^!\[[^\]\n]*\]\([^)\s]+(?:\s+"[^"]*")?\)/u)) &&
+							Option.isSome(String.match(head, PICTURES_ONLY))
 					),
 					Array.map(Array.join('\n'))
 				)

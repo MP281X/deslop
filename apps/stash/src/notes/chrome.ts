@@ -9,6 +9,8 @@ const MENU_HEADING =
 	/^#{1,6}\s+(?:breadcrumbs|footer|footer navigation|main navigation|navigation|navigation menu|primary navigation|repository navigation|site navigation)\s*$/iu
 // What a site's foot says: its copyright and its trademarks; a ™ in a product's name is no foot.
 const FOOTER = /©|all rights reserved|\btrademarks?\b/iu
+// A foot's own line of words: one opening with its copyright, saying all rights are reserved, or naming whose trademarks are whose.
+const LEGAL_TEXT = /^(?:©|\(c\)|copyright\b)|all rights reserved|\b(?:is a|are)(?: registered)? trademarks? of\b/iu
 // A link a site's foot names by its legal page alone, such as `[Privacy Policy](…)`; a citation's title says more.
 const LEGAL_LINK =
 	/\[(?:cookies?(?: policy| preferences| settings)?|imprint|impressum|legal|privacy(?: notice| policy)?|terms(?: (?:&|and) conditions| of (?:service|use))?)\]\([^)\s]*\)/giu
@@ -86,9 +88,14 @@ function fenced(open: string, mark: string) {
 	return mark[0] === open[0] && mark.length >= open.length ? '' : open
 }
 
-// A line of a site's foot alone: its copyright, its trademarks, or links to its legal pages and nothing else.
+// A line of a site's foot alone: its copyright or trademark notice in words of its own, or links to its legal pages and nothing else. A picture, a heading, a list's item or a table's row naming a copyright is the page's.
 function legalLine(trimmed: string) {
-	if (Option.isSome(String.match(trimmed, FOOTER))) return true
+	if (
+		Option.isNone(String.match(trimmed, /^(?:[!#|*+-]|\d+\.|\[)/u)) &&
+		Option.isSome(String.match(trimmed, LEGAL_TEXT))
+	) {
+		return true
+	}
 	const rest = pipe(trimmed, String.replaceAll(LEGAL_LINK, ''), String.replace(/^\s*(?:[*+-]|\d+\.)(?:\s+|$)/u, ''))
 	return rest !== trimmed && String.isEmpty(String.replaceAll(rest, /[\s|·•,]/gu, ''))
 }
@@ -139,7 +146,10 @@ export function withoutPageChrome(markdown: string) {
 	// The legal lines that close the page, read up from its end; a short heading over only them goes with them.
 	const [, closing] = Array.mapAccum(Array.reverse(all), true, (open, at) => {
 		const trimmed = String.trim(lines[at] ?? '')
-		const legal = open && at > start && (String.isEmpty(trimmed) || legalLine(trimmed))
+		const legal =
+			open &&
+			at > start &&
+			(String.isEmpty(trimmed) || (!Array.contains(['caption', 'heading', 'picture'], read[at]) && legalLine(trimmed)))
 		return Tuple.make(legal, legal)
 	})
 	const foot = pipe(
@@ -160,7 +170,20 @@ export function withoutPageChrome(markdown: string) {
 	)
 	const kept = Array.filter(
 		all,
-		at => !((at < head && Array.contains(MENU, read[at] ?? 'content')) || at >= foot || (inside[at] ?? false))
+		at =>
+			!(
+				(at < head &&
+					Array.contains(MENU, read[at] ?? 'content') &&
+					(read[at] !== 'label' ||
+						// A short label over the words is a menu's only while menu lines follow it, as `Solutions` over its links; an article's own title, byline or date stays.
+						pipe(
+							Array.range(Number.increment(at), Number.decrement(start)),
+							Array.findFirst(next => read[next] !== 'blank'),
+							Option.exists(next => Array.contains(['nav', 'navHeading', 'skip'], read[next]))
+						))) ||
+				at >= foot ||
+				(inside[at] ?? false)
+			)
 	)
 	if (kept.length === lines.length) return markdown
 	// One blank line between what stays, outside code: a blank line inside code reads as words and stays.

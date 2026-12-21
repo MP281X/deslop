@@ -62,6 +62,10 @@ it('keeps a page whose links are its words, references, tables, a menu of dishes
 	assert.strictEqual(withoutPageChrome(`[Skip to content](https://a.dev/#main)\n\n${dishes}`), dishes)
 	const credited = `![Harbour](picture:0)\n\nPhoto by [Alice](https://alice.dev/)\n\n${WORDS[1]}`
 	assert.strictEqual(withoutPageChrome(`[Skip to content](https://a.dev/#main)\n\n${credited}`), credited)
+	const gallery2 = '# Gallery\n\n![Dawn © 2025 Alice](picture:0)'
+	assert.strictEqual(withoutPageChrome(gallery2), gallery2)
+	const byline = 'On memory\n\nBy Alice Nguyen\n\n10 February 2026\n\nMemory is how a system keeps what it learned.'
+	assert.strictEqual(withoutPageChrome(`[Skip to content](https://a.dev/#main)\n\n${byline}`), byline)
 	const sources = `${WORDS[1]}\n\n## References\n\n- [Cookies in HTTP](https://a.dev/cookies)\n\n- [Privacy by design](https://b.dev/)`
 	assert.strictEqual(
 		withoutPageChrome(
