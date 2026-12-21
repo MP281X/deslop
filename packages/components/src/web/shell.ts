@@ -530,9 +530,10 @@ export function Shell<M>(
 			column(h, options.list, {
 				back: Option.none(),
 				contentKey: `content:${options.listKey ?? ''}`,
+				// The section's figure counts the section, so it stands only beside the section's own name: a search titled Results has its own count.
 				count: pipe(
 					Array.head(options.sections),
-					Option.filter(() => single),
+					Option.filter(nav => single && nav.section.label === options.list.title),
 					Option.flatMap(nav => nav.line.figure)
 				),
 				listKey: options.listKey,

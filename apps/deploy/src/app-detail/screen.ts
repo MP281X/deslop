@@ -2,7 +2,7 @@ import {Array, DateTime, Equal, Function, Option, Predicate, Schema, String, Str
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {countFormat, countOf, durationOf, inZone, noneOf, READING} from '@deslop/components/format'
+import {countFormat, countOf, inZone, noneOf, READING, windowOf} from '@deslop/components/format'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
 import {DeployRoute, isDetail, scopePath} from '#reads'
@@ -95,7 +95,8 @@ function appFacts(
 						'Uptime',
 						Option.match(Array.last(context.restarts), {
 							onNone: () => (context.restartPending ? READING : 'More than 1h'),
-							onSome: at => durationOf(DateTime.distance(at, context.now))
+							// An age, as the list's `up 50m` reads it.
+							onSome: at => windowOf(DateTime.distance(at, context.now))
 						})
 					)
 				]
