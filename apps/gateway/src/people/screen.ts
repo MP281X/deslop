@@ -136,9 +136,13 @@ export const ANSWERED = {approve: 'Allowed', deny: 'Denied', remove: 'Removed'} 
 	string
 >
 
+// Where a person signed in from, by the account their id names.
+export type SignIn = typeof SignIn.Type
+export const SignIn = Schema.Literals(['GitHub', 'Tailnet'])
+
 function personRow(person: ListedPerson, now: DateTime.Utc) {
 	const waiting = person.role === 'Waiting'
-	const source = String.startsWith(person.id, 'github:') ? 'GitHub' : 'Tailnet'
+	const source: SignIn = String.startsWith(person.id, 'github:') ? 'GitHub' : 'Tailnet'
 	const lastActive = personSessions(person.sessions, now).lastActive
 	const asked = Option.orElse(person.requestedAt, () => person.since)
 	const waitingFor = Option.match(asked, {
@@ -155,6 +159,8 @@ function personRow(person: ListedPerson, now: DateTime.Utc) {
 		),
 		// No answer on its way: the row reads as the people read has it.
 		answered: Option.none<PersonAct>(),
+		// What a request's row says beside its sign-in's logo, on one line however narrow the column: how long it has waited, such as `1 h`, or its answer once given.
+		brief: Option.match(asked, {onNone: () => STATUS.waiting, onSome: at => ageOf(at, now)}),
 		handle: `@${person.name}`,
 		id: person.id,
 		// When their latest browser session last made a request, if one has.
@@ -223,7 +229,12 @@ export function answeredRows(rows: readonly PersonRow[], answers: readonly Answe
 		row =>
 			pipe(
 				Record.get(latest, row.id),
-				Option.map(act => ({...row, answered: Option.some(act), line: `${ANSWERED[act]} · ${row.source}`})),
+				Option.map(act => ({
+					...row,
+					answered: Option.some(act),
+					brief: ANSWERED[act],
+					line: `${ANSWERED[act]} · ${row.source}`
+				})),
 				Option.getOrElse(() => row)
 			)
 	)
