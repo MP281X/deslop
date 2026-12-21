@@ -1,5 +1,6 @@
-import {Array, Option} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
+import {Modifier} from '@deslop/components/native/modifiers'
 import {fact, linkRow, list} from '@deslop/components/native/pane'
 import {unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
@@ -14,6 +15,9 @@ import {ticketNote, TRIPS_WORDS} from '#home/screen.ts'
 import type {TripDocument} from '#itinerary/screen.ts'
 
 export const WALLET = 'application/vnd.apple.pkpass'
+
+// Tall enough for a ticket's code to scan beside its journey.
+const TICKET_HEIGHT = 320
 
 const ticketView = packageView<{label: string; uri: string}>('TripsTicketView', {}, 'TripsTicket')
 
@@ -36,6 +40,31 @@ function ticketRow(screen: TripsScreen, theme: Theme, doc: TripDocument) {
 
 export function ticketRows(screen: TripsScreen, theme: Theme, documents: readonly TripDocument[]) {
 	return Array.map(documents, doc => ticketRow(screen, theme, doc))
+}
+
+// The open day's ticket under its journey, so its code is ready at the gate without a tap; nothing while it opens or when it cannot.
+export function dayTicketView(screen: TripsScreen) {
+	return pipe(
+		screen.dayTicket,
+		Option.filter(() => !screen.ticketChosen),
+		Option.flatMap(ticket =>
+			Preview.match(screen.preview.result, {
+				Failed: () => Option.none(),
+				Loading: () => Option.none(),
+				Ready: ready =>
+					Option.some(
+						system
+							.Column<never>()
+							.key(`day-ticket:${ticket.id}`)
+							.prop('modifiers', [
+								Modifier.cases.frame.make({height: Option.some(TICKET_HEIGHT)}),
+								Modifier.cases.accessibilityLabel.make({label: ticket.label})
+							])
+							.children(ticketView<never>().key(ticket.id).prop('label', ticket.label).prop('uri', ready.uri))
+					)
+			})
+		)
+	)
 }
 
 export function ticketContent(screen: TripsScreen, theme: Theme) {

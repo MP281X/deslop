@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, String} from 'effect'
+import {Array, Function, Number, Option, String, pipe} from 'effect'
 
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Icon} from '@deslop/components/web'
@@ -103,6 +103,13 @@ export function ticketBlock(h: WebHost, screen: TripsScreen) {
 							: screen.legAction(button, 'click', () => Option.some(`ticket:${doc.id}`))
 					).children(Icon(h, doc.symbol, 14), doc.label)
 				})
+			),
+			// The open day's own ticket under the buttons, so its code is ready at the gate without a tap.
+			...pipe(
+				screen.dayTicket,
+				Option.filter(() => Preview.is('Ready')(screen.preview.result)),
+				Option.map(ticket => ticketView(h, screen, ticket)),
+				Option.toArray
 			)
 		)
 	}
@@ -111,7 +118,6 @@ export function ticketBlock(h: WebHost, screen: TripsScreen) {
 		BlockLabel(h, {
 			label: Option.match(note, {onNone: Function.constant(label), onSome: found => `${label} · ${found}`}),
 			trailing: Wrap(h).children(
-				chooser(h, screen),
 				zoomable &&
 					screen.preview.zoom(
 						IconButton(h, {label: zoomed ? 'Fit ticket' : 'Zoom ticket', pressed: zoomed, symbol: 'magnifyingglass'}),
@@ -122,6 +128,8 @@ export function ticketBlock(h: WebHost, screen: TripsScreen) {
 				)
 			)
 		}),
+		// The tickets to switch between take their own line, so a narrow column never pushes them past its edge.
+		chooser(h, screen),
 		Option.match(screen.ticket, {
 			onNone: () => Placeholder(h, TRIPS_WORDS.chooseTicket),
 			onSome: ticket => ticketView(h, screen, ticket)

@@ -233,7 +233,7 @@ export type ViewsOptions = {
 	readonly selected: string
 }
 
-// The app's sections, from its `SECTIONS`, in the glass Menu at the foot of its list, folded or open: each with its live line. `choose` hears the section chosen by its id.
+// The app's sections, from its `SECTIONS`, in the rail's glass capsule at the foot of its list, folded or open: each with its live line. `choose` hears the section chosen by its id.
 export type SectionsOptions = {
 	readonly choose: ToolbarOptions['choose']
 	readonly items: readonly (Section & {readonly line: SectionLine})[]
@@ -277,6 +277,7 @@ export type BottomSearch = {readonly input: Press; readonly prompt: string; read
 
 // The system's split in Swift, its first child the list and its second the detail.
 const split = packageView<{
+	readonly accent: string
 	readonly accountName: string
 	readonly compactDetail: boolean
 	readonly detailPlace: string
@@ -299,6 +300,7 @@ const split = packageView<{
 
 // What the Swift split is given, each option with its default.
 function splitProps(options: {
+	readonly accent?: string | undefined
 	readonly account?: AccountOptions | undefined
 	readonly compactDetail?: boolean
 	readonly detail: Pick<ColumnOptions<never>, 'place'>
@@ -310,6 +312,7 @@ function splitProps(options: {
 	readonly single?: boolean
 }) {
 	return {
+		accent: options.accent ?? '',
 		accountName: pipe(
 			Option.fromUndefinedOr(options.account),
 			Option.flatMap(Struct.get('account')),
@@ -346,7 +349,9 @@ export function splitPane<M>(
 	h: Native.H<M>,
 	ui: SwiftUI,
 	options: {
-		// The signed-in account, the Menu's last group; an app nobody signs in to, such as Portfolio, has none.
+		// The app's muted tint, such as `APP_TINTS.trips.dark`: only the section shown and alerts take it.
+		readonly accent?: string | undefined
+		// The signed-in account, the overflow's last group; an app nobody signs in to, such as Portfolio, has none.
 		readonly account?: AccountOptions | undefined
 		// A fixed sidebar, such as Portfolio's rail, gives way to the detail alone when folded.
 		readonly compactDetail?: boolean
@@ -386,6 +391,7 @@ export function splitPane<M>(
 			)
 			const props = splitProps(options)
 			const pane = split<M>()
+				.prop('accent', props.accent)
 				.prop('scopedSearch', props.scopedSearch)
 				.prop('sections', props.sections)
 				.prop('section', props.section)

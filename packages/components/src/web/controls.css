@@ -216,7 +216,7 @@
 	padding: 0 4px;
 	background: var(--press);
 	color: var(--muted);
-	font: 400 11px/20px var(--font);
+	font: 400 11px/20px var(--mono);
 }
 
 /* A form's field: its label over the input, and why the value was refused under it. */
@@ -596,5 +596,11 @@
 	}
 	.ui-segmented {
 		height: auto;
+	}
+	/* A field a finger types into reads at 16 px, so Safari never zooms the page to it. */
+	.ui-search > input,
+	.ui-input {
+		font-size: 16px;
+		line-height: 24px;
 	}
 }

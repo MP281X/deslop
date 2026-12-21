@@ -675,10 +675,11 @@ export function verdictRow<M>(
 	})
 }
 
-// The list a column scrolls, plain and edge to edge as the web's rows; `selection` names the row whose detail is shown, or the rows, such as a run and the span under it. A tap selects its row alone.
+// The list a column scrolls, plain and edge to edge as the web's rows, or `grouped` in Apple's inset groups on the black canvas; `selection` names the row whose detail is shown, or the rows, such as a run and the span under it. A tap selects its row alone.
 export function list<M>(
 	ui: SwiftUI,
 	options: {
+		readonly grouped?: boolean | undefined
 		readonly key: string
 		readonly meterRows?: boolean
 		readonly rows: Content<M>
@@ -690,7 +691,7 @@ export function list<M>(
 		onNone: () => Array.empty<string>(),
 		onSome: selection => (Option.isOption(selection.id) ? Option.toArray(selection.id) : selection.id)
 	})
-	const surface = {meterRows: options.meterRows === true, selected: ids}
+	const surface = {grouped: options.grouped === true, meterRows: options.meterRows === true, selected: ids}
 	const base = ui.List<M>().key(options.key).prop('modifiers', listSurface(surface))
 	const selected = Option.match(Option.fromUndefinedOr(options.selection), {
 		onNone: () => base,

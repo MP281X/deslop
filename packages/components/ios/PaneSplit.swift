@@ -13,14 +13,14 @@ struct PaneSection: Record {
 
 final class PaneSplitProps: UIBaseViewProps {
   @Field var scopedSearch = false
-  // The app's sections in the glass Menu at the bar's leading end, folded or open, and the one shown. An app with one section still has the Menu, so the bar never changes between apps.
+  // The app's sections in the rail's glass capsule, folded or open, and the one shown.
   @Field var sections: [PaneSection] = []
   @Field var section = ""
-  // The account, the Menu's last group: its name, and whether its session can end here and is ending.
+  // The account, the overflow's last group: its name, and whether its session can end here and is ending.
   @Field var accountName = ""
   @Field var signsOut = false
   @Field var signingOut = false
-  // The bar's trailing end is search: the button grows into the field in place and searches every section.
+  // Search, where the app has it, is a button that grows into the field in place and searches every section.
   @Field var search = false
   @Field var query = ""
   @Field var prompt = ""
@@ -34,6 +34,8 @@ final class PaneSplitProps: UIBaseViewProps {
   // only the columns that still show the same thing.
   @Field var listPlace = ""
   @Field var detailPlace = ""
+  // The app's muted tint as `#rrggbb`, only on the section shown; empty, the label colour.
+  @Field var accent = ""
 }
 
 // The split owns both reading positions. A rebuilt List can restore the same row
@@ -202,17 +204,28 @@ extension EnvironmentValues {
   @Entry var paneCovers = false
   // The list beside the detail: a sidebar, whose rows have no lines between them and whose selection is its fill.
   @Entry var paneSidebar = false
+  // The list draws Apple's inset groups.
+  @Entry var paneGrouped = false
   // The selection tags of the rows the list selects.
   @Entry var paneSelected: Set<String> = []
 }
 
-// A list's style: plain and edge to edge, as the web's rows. The system's sidebar style draws cards on iPhone, so beside the detail the rows draw the sidebar's rounded selection themselves.
+// A list's style: plain and edge to edge, as the web's rows, or Apple's inset groups on the black canvas. The system's sidebar style draws cards on iPhone, so a plain list beside the detail draws the sidebar's rounded selection itself.
 struct PaneList: ViewModifier, Record {
   @Field var selected: [String] = []
+  @Field var grouped = false
 
+  @ViewBuilder
   func body(content: Content) -> some View {
-    content.listStyle(.plain)
-      .environment(\.paneSelected, Set(selected))
+    if grouped {
+      content.listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
+        .environment(\.paneSelected, Set(selected))
+        .environment(\.paneGrouped, true)
+    } else {
+      content.listStyle(.plain)
+        .environment(\.paneSelected, Set(selected))
+    }
   }
 }
 
@@ -220,9 +233,23 @@ struct RowAnchor: ViewModifier, Record {
   @Field var key = ""
   @Field var selects: String?
   @Environment(\.paneSidebar) private var sidebar
+  @Environment(\.paneGrouped) private var grouped
   @Environment(\.paneSelected) private var selected
 
   func body(content: Content) -> some View {
+    let chosen = selects.map(selected.contains) == true
+    if grouped {
+      // A group's rows keep the system's lines and cell fill; the row a detail shows takes a fill a step lighter, as a selected cell does.
+      content.id(key)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .listRowBackground(chosen ? Color(uiColor: .systemGray4) : Color(uiColor: .secondarySystemGroupedBackground))
+    } else {
+      plain(content, chosen: chosen)
+    }
+  }
+
+  @ViewBuilder
+  private func plain(_ content: Content, chosen: Bool) -> some View {
     // Measure both separator guides on the full row, even for a single short label.
     let anchored = content.id(key)
       .listRowSeparator(sidebar ? .hidden : .automatic)
@@ -235,7 +262,7 @@ struct RowAnchor: ViewModifier, Record {
       // A row background replaces the system's edge-to-edge selection.
       anchored.listRowBackground(
         RoundedRectangle(cornerRadius: 12, style: .continuous)
-          .fill(selects.map(selected.contains) == true ? Color(uiColor: .tertiarySystemFill) : .clear)
+          .fill(chosen ? Color(uiColor: .tertiarySystemFill) : .clear)
           .padding(.horizontal, 8)
       )
     } else {
@@ -301,17 +328,16 @@ struct PaneSearch: ViewModifier {
 struct PaneSplitView: ExpoSwiftUI.View {
   @ObservedObject var props: PaneSplitProps
   @State private var preferredColumn: NavigationSplitViewColumn = .sidebar
+  // Open, both columns always show: the list never hides behind a toggle.
+  @State private var visibility: NavigationSplitViewVisibility = .all
   @State private var bent = false
   @Environment(\.horizontalSizeClass) private var width
-  @State private var portrait = false
   @State private var listPosition = ReadingPosition()
   @State private var detailPosition = ReadingPosition()
   @FocusState private var searching: Bool
   @State private var refocus = false
   // The section the reader chose, which leads the screen's own until the screen catches up.
   @State private var chosen = ""
-  // The open pose's sidebar, floating over the list without narrowing it.
-  @State private var sidebarShown = false
   @State private var text = ""
   // The field's edits on their way to the screen, oldest first: each comes back as the screen's query, and only a query none of them explains is the screen's own.
   @State private var inFlight: [String] = []
@@ -322,26 +348,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
 
   var body: some View {
     split
-    // Open, the sidebar floats over the list from its leading edge and never changes the list's width or scroll.
-    .overlay(alignment: .topLeading) {
-      if sidebarShown && width == .regular {
-        ZStack(alignment: .topLeading) {
-          // A tap beside the sidebar closes it, as a popover's would.
-          Color.clear
-            .contentShape(.rect)
-            .onTapGesture { sidebarShown = false }
-            .accessibilityHidden(true)
-          sidebar
-            .frame(width: 320)
-            .padding(8)
-            // VoiceOver's scrub closes it too.
-            .accessibilityAction(.escape) { sidebarShown = false }
-        }
-        .transition(.move(edge: .leading).combined(with: .opacity))
-      }
-    }
-    .animation(.snappy, value: sidebarShown)
-    // Controls, the bar and Back draw in the text colour: colour belongs to state.
+    // Controls, the bar and Back draw in the text colour: colour belongs to state, and the app's tint marks only the section shown.
     .tint(Color(uiColor: .label))
     .onChange(of: props.section) { _, section in
       chosen = section
@@ -396,48 +403,42 @@ struct PaneSplitView: ExpoSwiftUI.View {
 #endif
   }
 
-  // Keep both navigation stacks alive while the hinge moves. Changing only
-  // their layout lets a drag or text entry continue through the bend.
+  // One system split for both poses: folded it collapses to the list with the
+  // detail pushed over it, open it stands the list beside the detail. The same
+  // view across a fold keeps both navigation stacks, their scroll and focus.
   @ViewBuilder
   private var columns: some View {
     if props.single {
-      NavigationStack { barred(list, sidebarToggle: width == .regular) }
-    } else if width == .regular {
-      let stacked = bent && portrait
-      GeometryReader { bounds in
-        let insets = bounds.safeAreaInsets
-        let halfHeight = (bounds.size.height + insets.bottom - insets.top) / 2
-        let halfWidth = (bounds.size.width + insets.trailing - insets.leading) / 2
-        let layout = stacked
-          ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-        layout {
-          let listWidth = stacked ? bounds.size.width : (bent ? halfWidth : props.listWidth)
-          NavigationStack { barred(list, sidebarToggle: true) }
-            // Regular-width search scopes extend beyond a narrow column.
-            .environment(\.horizontalSizeClass, props.scopedSearch ? .compact : .regular)
-            .frame(width: stacked ? nil : listWidth, height: stacked ? max(0, halfHeight) : nil)
-          Divider()
-          NavigationStack { detail }
-        }
-      }
-      .ignoresSafeArea(stacked ? .keyboard : [])
-      .background {
-        // A keyboard can leave less height than width in portrait.
-        Color.clear
-          .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width } action: { portrait = $0 }
-          .ignoresSafeArea(.keyboard)
-      }
-    } else if props.compactDetail {
+      NavigationStack { barred(list, sections: true) }
+    } else if props.compactDetail && width != .regular {
       NavigationStack { detail }
     } else {
       // During a fold the size class can change before the new window settles.
-      // Keep the compact navigation controller sized to the current proposal.
+      // Keep the split sized to the current proposal.
       GeometryReader { bounds in
-        NavigationSplitView(preferredCompactColumn: $preferredColumn) { barred(list) } detail: { detail }
-          .frame(width: bounds.size.width, height: bounds.size.height)
+        NavigationSplitView(columnVisibility: $visibility, preferredCompactColumn: $preferredColumn) {
+          barred(list, sections: !railOnDetail)
+            // Open, the list stands on the same black canvas as the detail, its groups the only surfaces.
+            .containerBackground(Color(uiColor: .systemGroupedBackground), for: .navigation)
+            // Regular-width search scopes extend beyond a narrow column.
+            .environment(\.horizontalSizeClass, props.scopedSearch || width != .regular ? .compact : .regular)
+            .navigationSplitViewColumnWidth(bent ? bounds.size.width / 2 : props.listWidth)
+            // The list keeps its column: no toggle hides it beside the detail.
+            .toolbar(removing: .sidebarToggle)
+        } detail: {
+          detail
+        }
+        .navigationSplitViewStyle(.balanced)
+        .frame(width: bounds.size.width, height: bounds.size.height)
+        .onChange(of: visibility) { _, next in
+          if next != .all { visibility = .all }
+        }
       }
     }
   }
+
+  // Open, the sections join the detail's rail at the window's right edge.
+  private var railOnDetail: Bool { width == .regular && !props.compactDetail }
 
   // The section shown: the reader's choice until the screen's own catches up.
   private var current: String {
@@ -462,7 +463,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
     props.sections.first { $0.id == current } ?? props.sections.first
   }
 
-  // A section's row in the Menu and the sidebar: its name over its live line, with its symbol.
+  // A section's row in the overflow Menu: its name over its live line, with its symbol.
   private func sectionLabel(_ section: PaneSection) -> some View {
     Label {
       Text(section.label)
@@ -472,7 +473,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
     }
   }
 
-  // The Menu's last group: who is signed in, and Sign out where the session can end here.
+  // The overflow's last group: who is signed in, and Sign out where the session can end here.
   @ViewBuilder
   private var accountItems: some View {
     if !props.accountName.isEmpty || props.signsOut {
@@ -497,79 +498,97 @@ struct PaneSplitView: ExpoSwiftUI.View {
     }
   }
 
-  // The glass Menu at the bar's leading end: its label says where the reader is, its items are the sections with their live lines and a checkmark, then the account.
-  private var sectionMenu: some View {
-    Menu {
-      Picker("Section", selection: Binding(get: { current }, set: { choose($0) })) {
-        ForEach(props.sections, id: \.id) { section in
-          sectionLabel(section).tag(section.id)
-        }
-      }
-      .pickerStyle(.inline)
-      accountItems
-    } label: {
-      HStack(spacing: 6) {
-        if let section = shownSection {
-          Label(section.label, systemImage: section.symbol)
-            .labelStyle(.titleAndIcon)
-        }
-        Image(systemName: "chevron.up.chevron.down")
-          .imageScale(.small)
-          .foregroundStyle(.secondary)
-      }
-      .accessibilityElement(children: .combine)
-      .accessibilityLabel(Text("Section, \(shownSection?.label ?? "")"))
-    }
-    .sensoryFeedback(.selection, trigger: current)
+  // Up to four sections stand as their own buttons in one glass capsule, as a tab bar does; more fold into the overflow.
+  private var tabbed: Bool { props.sections.count > 1 && props.sections.count <= 4 }
+
+  // The app's tint, or the label colour without one.
+  private var accent: Color {
+    let hex = props.accent.hasPrefix("#") ? String(props.accent.dropFirst()) : props.accent
+    guard hex.count == 6, let value = UInt32(hex, radix: 16) else { return Color(uiColor: .label) }
+    return Color(
+      red: Double((value >> 16) & 0xFF) / 255,
+      green: Double((value >> 8) & 0xFF) / 255,
+      blue: Double(value & 0xFF) / 255
+    )
   }
 
-  // The open pose's sidebar: the same sections and account as the Menu, over the list in glass; choosing one closes it.
-  private var sidebar: some View {
-    List {
-      Section {
-        ForEach(props.sections, id: \.id) { section in
-          Button {
-            choose(section.id)
-            sidebarShown = false
-          } label: {
-            HStack {
-              sectionLabel(section)
-              Spacer(minLength: 0)
-              if section.id == current {
-                Image(systemName: "checkmark").foregroundStyle(.secondary)
-              }
+  // One section's button in the capsule: its symbol, filled and in the app's tint while it is shown.
+  private func sectionButton(_ section: PaneSection) -> some View {
+    let shown = section.id == current
+    return Button {
+      choose(section.id)
+    } label: {
+      Label(section.label, systemImage: section.symbol)
+        .symbolVariant(shown ? .fill : .none)
+        .labelStyle(.iconOnly)
+        .accessibilityLabel(Text(section.label))
+    }
+    .accessibilityLabel(Text(section.label))
+    .accessibilityValue(Text(section.summary))
+    .tint(shown ? accent : Color(uiColor: .secondaryLabel))
+    .foregroundStyle(shown ? accent : Color(uiColor: .secondaryLabel))
+    .accessibilityAddTraits(shown ? .isSelected : [])
+  }
+
+  // The overflow: the sections when there are too many for the capsule, then the account.
+  @ViewBuilder
+  private var overflow: some View {
+    if !tabbed && !props.sections.isEmpty || !props.accountName.isEmpty || props.signsOut {
+      Menu {
+        if !tabbed && !props.sections.isEmpty {
+          Picker("Section", selection: Binding(get: { current }, set: { choose($0) })) {
+            ForEach(props.sections, id: \.id) { section in
+              sectionLabel(section).tag(section.id)
             }
           }
-          .buttonStyle(.plain)
+          .pickerStyle(.inline)
+        }
+        accountItems
+      } label: {
+        if props.sections.count == 1, let section = shownSection {
+          // An app with one section, such as Portfolio, keeps its section's name in the bar, as it always has.
+          HStack(spacing: 6) {
+            Label(section.label, systemImage: section.symbol)
+              .labelStyle(.titleAndIcon)
+            Image(systemName: "chevron.up.chevron.down")
+              .imageScale(.small)
+              .foregroundStyle(.secondary)
+          }
+          .accessibilityElement(children: .combine)
+          .accessibilityLabel(Text("Section, \(section.label)"))
+        } else {
+          Label(tabbed ? "More" : "Section, \(shownSection?.label ?? "")", systemImage: tabbed ? "ellipsis" : (shownSection?.symbol ?? "ellipsis"))
+            .labelStyle(.iconOnly)
         }
       }
-      accountItems
     }
-    .listStyle(.insetGrouped)
-    .scrollContentBackground(.hidden)
-    .glassEffect(.regular, in: .rect(cornerRadius: 28))
-    .accessibilityAddTraits(.isModal)
   }
 
-  // The list's bar, the same on every section of every app, folded and open: the section Menu leading, search trailing, and open the sidebar's toggle at the top.
-  private func barred(_ content: some View, sidebarToggle: Bool = false) -> some View {
+  // The sections' rail, the same on every section of every app: on the Duo's right-edge rail the sections stand in one glass capsule at its foot, the overflow beside them. Folded it belongs to the list; open, to the detail, so nothing floats over the list's rows.
+  @ToolbarContentBuilder
+  private var sectionItems: some ToolbarContent {
+    if tabbed {
+      ToolbarItemGroup(placement: .bottomBar) {
+        ForEach(props.sections, id: \.id) { section in
+          sectionButton(section)
+        }
+      }
+      ToolbarSpacer(.fixed, placement: .bottomBar)
+    }
+    ToolbarItem(placement: .bottomBar) { overflow }
+  }
+
+  // The list's bar: the sections where the list stands alone, and search, where the app has it, as a button that grows into its field.
+  private func barred(_ content: some View, sections: Bool) -> some View {
     content
       .toolbar {
-        if sidebarToggle {
-          ToolbarItem(placement: .topBarLeading) {
-            Button {
-              sidebarShown.toggle()
-            } label: {
-              Label("Sidebar", systemImage: "sidebar.left")
-            }
-          }
-        }
-        ToolbarItem(placement: .bottomBar) { sectionMenu }
+        if sections { sectionItems }
         ToolbarSpacer(.flexible, placement: .bottomBar)
         if props.search {
           DefaultToolbarItem(kind: .search, placement: .bottomBar)
         }
       }
+      .sensoryFeedback(.selection, trigger: current)
       .modifier(
         PaneSearch(
           enabled: props.search,
@@ -584,6 +603,9 @@ struct PaneSplitView: ExpoSwiftUI.View {
     detailPosition.key = props.detailPlace.isEmpty ? "" : "detail:\(props.detailPlace)"
     return column(1, position: detailPosition)
       .environment(\.detailColumn, $preferredColumn)
+      .toolbar {
+        if railOnDetail { sectionItems }
+      }
   }
 
   private var list: some View {
@@ -597,11 +619,11 @@ struct PaneSplitView: ExpoSwiftUI.View {
       let view: any View = children[index].childView
       AnyView(view)
         .environment(\.readingPosition, position)
-        .environment(\.paneBeside, width == .regular)
+        .environment(\.paneBeside, width == .regular && !props.single)
         .environment(\.paneCovers, index == 1 && width != .regular && !props.single && !props.compactDetail)
         .environment(\.paneSidebar, index == 0 && width == .regular && !props.single)
         // The list beside the detail is narrower than the folded screen.
-        .environment(\.paneNarrow, index == 0 && width == .regular && !(bent && portrait))
+        .environment(\.paneNarrow, index == 0 && width == .regular && !props.single && !bent)
     }
   }
 }

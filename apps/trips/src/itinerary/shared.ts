@@ -50,6 +50,16 @@ export function troubleOf(flight: Flight, now: DateTime.Utc) {
 }
 
 // A move between two gates or platforms, such as "platform 4 → 7"; one that stays put names its post once, "platform 4".
+// A platform or gate in the short form a board prints, `P6` or `Gate B12`.
+export function postShort(label: string, value: string) {
+	return label === 'Platform' ? `P${value}` : `${label} ${value}`
+}
+
+// A platform or gate that moved, as a board prints it: `P6 was P4`.
+export function postWas(label: string, from: string, to: string) {
+	return from === to ? postShort(label, to) : `${postShort(label, to)} was ${postShort(label, from)}`
+}
+
 export function postMove(label: string, from: string, to: string) {
 	return from === to ? `${label} ${to}` : `${label} ${from} → ${to}`
 }

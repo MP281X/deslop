@@ -4,11 +4,11 @@ import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 import type {Component, View} from 'effect/ui'
 
-import {RECONNECTING, countOf} from '@deslop/components/format'
+import {RECONNECTING} from '@deslop/components/format'
 import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
-import {freshnessOf, headLine} from '@deslop/components/verdict'
+import {Freshness, freshnessOf, headLine} from '@deslop/components/verdict'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -83,45 +83,68 @@ const Screen = definition.make({
 		const id = targetOf(model.route)
 		const notFound = TripsRoute.isAnyOf(['NotFound'])(model.route)
 		const loaded = Option.isNone(read.problem) && Option.isSome(flights) && !notFound
-		const listed = pipe(
-			flights,
-			Option.filter(() => loaded),
-			Option.map(rows =>
-				itinerary(rows, now, documents, {
-					current: !read.local && !read.stale,
-					renumbered: model.renumbered,
-					saved: model.savedDocuments,
-					target: id
-				})
+		function listedFor(target: typeof id) {
+			return pipe(
+				flights,
+				Option.filter(() => loaded),
+				Option.map(rows =>
+					itinerary(rows, now, documents, {
+						current: !read.local && !read.stale,
+						renumbered: model.renumbered,
+						saved: model.savedDocuments,
+						target
+					})
+				)
 			)
-		)
+		}
+		const asked = listedFor(id)
+		// With nothing chosen the day of the next train stands open, so the open Duo and a wide window show its journey and ticket beside the list without a tap; folded, the list still leads.
+		const listed =
+			Option.isSome(id) || model.section !== 'upcoming'
+				? asked
+				: pipe(
+						asked,
+						Option.flatMap(found => nextTrainOf(found, now)),
+						Option.match({onNone: () => asked, onSome: next => listedFor(Option.some(next.id))})
+					)
 		const selected = Option.flatMap(listed, Struct.get('selected'))
 		const missing = Option.isSome(id) && loaded && Option.isNone(selected)
 		const board = Option.map(selected, day => tripDetail(day, now))
 		const defaultId = Option.flatMap(listed, Struct.get('focus'))
-		const tickets = pipe(listed, Option.map(Struct.get('documents')), Option.getOrElse(Array.empty<TripDocument>))
+		// One document that covers several trains, such as a through ticket, is one ticket.
+		const tickets = pipe(
+			listed,
+			Option.map(Struct.get('documents')),
+			Option.getOrElse(Array.empty<TripDocument>),
+			Array.dedupeWith((one, other) => one.id === other.id)
+		)
 		// A ticket chosen in the open day, or the one the Live Activity's tap opens: the first of its train under way that is not a Wallet pass.
 		const linked = TripsRoute.isAnyOf(['Day'])(model.route) && Option.isSome(model.route.search.ticket)
 		const active = Option.map(selected, Struct.get('active'))
-		const ticket = Option.orElse(ticketOf(tickets, model.document), () =>
-			pipe(
-				tickets,
-				Array.filter(doc => linked && doc.mime !== 'application/vnd.apple.pkpass'),
-				found =>
-					pipe(
-						found,
-						Array.findFirst(doc => Option.contains(active, doc.flightId)),
-						Option.orElse(() => Array.head(found))
-					)
+		// The first ticket `keep` allows: its train under way first, else the day's first.
+		function activeFirst(keep: (doc: TripDocument) => boolean) {
+			return pipe(tickets, Array.filter(keep), found =>
+				pipe(
+					found,
+					Array.findFirst(doc => Option.contains(active, doc.flightId)),
+					Option.orElse(() => Array.head(found))
+				)
 			)
+		}
+		const ticket = Option.orElse(ticketOf(tickets, model.document), () =>
+			activeFirst(doc => linked && doc.mime !== 'application/vnd.apple.pkpass')
 		)
 		// A ticket opens only when asked: chosen, or the Live Activity's tap.
 		const ticketOpen = Option.isSome(model.document) || (linked && Option.isSome(ticket))
-		const previewId = pipe(
-			ticket,
-			Option.filter(doc => ticketOpen && doc.mime !== 'application/vnd.apple.pkpass' && (!read.local || doc.saved)),
-			Option.map(Struct.get('id'))
-		)
+		// The open day's own ticket, shown under its journey without a tap: never a Wallet pass, and only one this device can reach.
+		const dayTicket = activeFirst(doc => doc.mime !== 'application/vnd.apple.pkpass' && (!read.local || doc.saved))
+		const previewId = ticketOpen
+			? pipe(
+					ticket,
+					Option.filter(doc => doc.mime !== 'application/vnd.apple.pkpass' && (!read.local || doc.saved)),
+					Option.map(Struct.get('id'))
+				)
+			: Option.map(dayTicket, Struct.get('id'))
 		const failure = pipe(
 			read.problem,
 			Option.filter(problem => !isDeniedCause(problem)),
@@ -150,6 +173,7 @@ const Screen = definition.make({
 				})
 			),
 			confirm: p.part((el, event: string, flightId: FlightId) => el.on(event, Message.ConfirmedDelete({id: flightId}))),
+			dayTicket,
 			defaultId,
 			detailPlace: Option.getOrUndefined(
 				Option.map(defaultId, dayId => `${Option.getOrElse(owner, Function.constant('local'))}:day:${dayId}`)
@@ -158,14 +182,8 @@ const Screen = definition.make({
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			dropShare: p.part((el, event: string, shareId: ShareId) => el.on(event, Message.DropShare({id: shareId}))),
 			error: model.error,
-			// The line under the title: how current the board is, then the trips it holds.
-			headLine: headLine(
-				freshness,
-				Option.match(listed, {
-					onNone: () => [],
-					onSome: found => [countOf((model.section === 'past' ? found.past : found.upcoming).length, 'trip', 'trips')]
-				})
-			),
+			// The line under the title only when the board is not current: when it last answered, or offline. Live, the title stands alone.
+			headLine: Freshness.isAnyOf(['Live'])(freshness) ? '' : headLine(freshness, []),
 			itinerary: listed,
 			// Actions in the selected leg and its journey.
 			legAction: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
@@ -314,7 +332,7 @@ export function TripsApp<V extends View.Elements, R>(
 	return app(elements, (h, screen) =>
 		TicketPreview(h, {
 			key: 'ticket-preview',
-			props: {id: screen.previewId, local: screen.local},
+			props: {chosen: screen.ticketChosen, id: screen.previewId, local: screen.local},
 			view: preview =>
 				view(h, {...screen, preview, reload: (el, event) => screen.retry(screen.reload(el, event), event)})
 		})

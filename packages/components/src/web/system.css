@@ -9,6 +9,7 @@
 @import './feedback.css';
 @import './palette.css';
 @import './reader.css';
+@import './route.css';
 
 html[data-design='house'] {
 	background: var(--panel);

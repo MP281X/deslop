@@ -18,8 +18,8 @@ const SCHEMED_NUMBER = /light-dark\(\s*-?[\d.]+(?:%|px|em|rem)?\s*,/u
 
 const SPOKEN_GLYPH = /^(?<quote>['"])[^\p{L}\p{N}'"]+\k<quote>$/u
 
-// Deslop's design scale, the one every web view, stylesheet and MCP App uses, in Geist Mono. Type roles: axis and key 11/16, meta and controls 12/16, body 13/20, readout 24/28.
-const FONT_SIZES = [11, 12, 13, 24]
+// Deslop's design scale, the one every web view, stylesheet and MCP App uses, words in Geist and figures in Geist Mono. Type roles: axis and key 11/16, meta and controls 12/16, body 13/20, a coarse pointer's input and a figure's context 16/24, readout 24/28, and a page's one focal figure 40/40.
+const FONT_SIZES = [11, 12, 13, 16, 24, 40]
 // Regular text, a strong word or a control's label, and a heading.
 const FONT_WEIGHTS = [400, 500, 600]
 // Square corners; a circle is 50%.

@@ -250,11 +250,13 @@ button.ui-fold::before {
 .ui-cell[data-align='end'] {
 	justify-content: flex-end;
 	color: var(--muted);
+	font-family: var(--mono);
 	font-size: 12px;
 	text-align: right;
 }
 
 .ui-cell[data-code] {
+	font-family: var(--mono);
 	font-weight: 400;
 }
 

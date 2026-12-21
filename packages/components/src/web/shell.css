@@ -39,7 +39,6 @@
 	box-sizing: border-box;
 	height: var(--bar);
 	padding: 0 8px 0 var(--gutter);
-	border-bottom: 1px solid var(--line);
 	white-space: nowrap;
 }
 
@@ -52,6 +51,10 @@
 	color: var(--fg);
 	font: 600 13px/20px var(--font);
 	text-overflow: ellipsis;
+}
+
+.ui-head > :is(h1, h2)[data-code] {
+	font-family: var(--mono);
 }
 
 .ui-head > :is(h1, h2):focus-visible {
@@ -338,11 +341,11 @@
 	overflow-wrap: anywhere;
 }
 
-/* The one bar over every page: the sidebar toggle and the app at the start, the search centred on the window, the account at the end. Its outer tracks share what the field leaves, so the field stays centred whatever stands beside it. */
+/* The app's one bar: the app and its section tabs at the start, search behind one button and the account at the end. On top where the window is open; at the foot, under the thumb, where it is folded. */
 .ui-bar {
 	display: grid;
 	grid-column: 1 / -1;
-	grid-template-columns: minmax(max-content, 1fr) minmax(0, var(--command)) minmax(max-content, 1fr);
+	grid-template-columns: max-content minmax(0, 1fr) max-content;
 	align-items: center;
 	gap: 8px;
 	box-sizing: border-box;
@@ -350,7 +353,47 @@
 	padding: 0 8px;
 	border-bottom: 1px solid var(--line);
 	background: var(--canvas);
-	--command: 560px;
+}
+
+/* The sections as tabs: the one shown in the text colour over the app's tint, the rest muted. */
+.ui-tabs {
+	display: flex;
+	grid-column: 2;
+	align-items: stretch;
+	gap: 4px;
+	align-self: stretch;
+	min-width: 0;
+}
+
+.ui-tabs > .ui-nav {
+	height: auto;
+	border-bottom: 2px solid transparent;
+}
+
+.ui-tabs > .ui-nav[aria-current='page'] {
+	border-bottom-color: var(--accent);
+	background: none;
+}
+
+.ui-tabs > .ui-nav[aria-current='page'] > .ui-icon {
+	color: var(--accent);
+}
+
+.ui-tabs > .ui-nav > .ui-count {
+	min-inline-size: 0;
+	color: var(--faint);
+	font-family: var(--mono);
+}
+
+/* Search stands nowhere in the bar until ⌘K or Ctrl+K asks for it, or while it holds a query: until then the field is only for the keyboard and the screen reader. */
+.ui-bar .ui-command > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) {
+	position: absolute;
+	width: 1px;
+	min-width: 0;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
 }
 
 .ui-bar-start,
@@ -365,6 +408,11 @@
 	/* Its track is named, so the command bar leaving the grid as it opens never pulls the account into the middle. */
 	grid-column: 3;
 	justify-content: flex-end;
+}
+
+/* A field holding a query keeps a readable width at the bar's end. */
+.ui-bar .ui-command > .ui-search:has(> input:not(:placeholder-shown)) {
+	width: min(280px, 40vw);
 }
 
 .ui-bar .ui-home[aria-current='page'] {
@@ -533,16 +581,74 @@
 	color: var(--muted);
 }
 
-/* Narrow, the bar keeps its toggle, its field and its picture; the app's name gives way. */
+/* Folded, the bar moves under the thumb: the sections share its width as tabs, then search and the account, each a 44 px target. The app's name gives way to the column's own title above. */
 @media (width < 640px) {
+	.ui-shell {
+		grid-template-rows: minmax(0, 1fr) var(--thumb-bar);
+	}
+	.ui-shell > .ui-pane {
+		grid-row: 1;
+	}
+	.ui-bar {
+		grid-row: 2;
+		grid-template-columns: auto minmax(0, 1fr) max-content;
+		height: var(--thumb-bar);
+		padding: 0 4px;
+		border-top: 1px solid var(--line);
+		border-bottom: 0;
+	}
+	.ui-bar-start:not(:has(> .ui-icon-button)) {
+		display: none;
+	}
 	.ui-bar .ui-home {
 		display: none;
 	}
-	.ui-bar {
-		grid-template-columns: max-content minmax(0, 1fr) max-content;
+	.ui-tabs > .ui-nav {
+		flex: 1;
+		justify-content: center;
+		min-width: 44px;
+		border-top: 2px solid transparent;
+		border-bottom: 0;
+	}
+	.ui-tabs > .ui-nav > span:not(.ui-icon, .ui-count) {
+		flex: none;
+	}
+	.ui-tabs > .ui-nav[aria-current='page'] {
+		border-top-color: var(--accent);
+	}
+	/* Four sections or more stack each tab's word under its symbol, as the iPhone's tab bar does, so every word fits beside search and the account. */
+	.ui-tabs:has(> .ui-nav:nth-child(4)) > .ui-nav {
+		flex-direction: column;
+		gap: 0;
+		min-width: 0;
+		padding: 0;
+	}
+	.ui-tabs:has(> .ui-nav:nth-child(4)) > .ui-nav > span:not(.ui-icon, .ui-count) {
+		flex: initial;
+		max-width: 100%;
+		overflow: hidden;
+		font-size: 11px;
+		line-height: 12px;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.ui-tabs:has(> .ui-nav:nth-child(4)) > .ui-nav > .ui-count {
+		display: none;
+	}
+	.ui-bar .ui-icon-button,
+	.ui-bar .ui-command > .ui-search {
+		min-width: 44px;
+		height: 44px;
 	}
 	.ui-command > .ui-search > .ui-kbd {
 		display: none;
+	}
+	/* What the bar opens rises from it. */
+	.ui-account > .ui-menu {
+		inset: auto 8px calc(env(safe-area-inset-bottom) + var(--thumb-bar) + 4px) auto;
+	}
+	.ui-sidebar:popover-open {
+		inset: env(safe-area-inset-top) auto calc(env(safe-area-inset-bottom) + var(--thumb-bar)) 0;
 	}
 	/* Narrow, a column's facts take their own line under its title, as the iPhone's subtitle does, so a page's controls never cut them; every header is the same two lines tall, so none moves when its facts arrive. The title's line never wraps: a notice that comes or goes narrows the title, never pushes a control onto a line of its own. */
 	.ui-head {

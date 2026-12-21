@@ -1,0 +1,85 @@
+/* A journey to scale: the stations over a 2 px line, a dot per stop at its share of the journey, the times and any change under it. The first stop holds the left edge, the last the right, the rest centre on their dots. */
+.ui-route {
+	position: relative;
+	display: grid;
+	grid-template-rows: 20px 12px auto;
+	min-height: 76px;
+	padding: 0 4px;
+}
+
+.ui-route-line {
+	position: relative;
+	grid-row: 2;
+	margin: 0 4px;
+	border-top: 2px solid var(--line);
+	transform: translateY(5px);
+}
+
+.ui-route-line > i {
+	position: absolute;
+	top: -7px;
+	left: calc(var(--at) * 100%);
+	box-sizing: border-box;
+	width: 12px;
+	height: 12px;
+	border: 2px solid var(--fg);
+	background: var(--panel);
+	transform: translateX(-50%);
+}
+
+.ui-route-line > i[data-end] {
+	background: var(--fg);
+}
+
+.ui-route-line > i[data-alert] {
+	border-color: var(--warning);
+}
+
+.ui-route-stop {
+	position: absolute;
+	top: 0;
+	left: calc(var(--at) * 100%);
+	display: grid;
+	grid-template-rows: 20px 16px 16px 16px;
+	justify-items: center;
+	color: var(--fg);
+	white-space: nowrap;
+	transform: translateX(-50%);
+}
+
+.ui-route-stop > strong {
+	font: 600 13px/20px var(--font);
+}
+
+.ui-route-stop > .ui-route-time {
+	grid-row: 3;
+	color: var(--muted);
+	font: 400 12px/16px var(--mono);
+}
+
+.ui-route-stop > .ui-route-note {
+	display: flex;
+	grid-row: 4;
+	align-items: center;
+	gap: 4px;
+	color: var(--muted);
+	font: 400 12px/16px var(--mono);
+}
+
+.ui-route-stop[data-alert] > .ui-route-note {
+	color: light-dark(color-mix(in srgb, var(--warning), var(--ink) 35%), var(--warning));
+	font-weight: 600;
+}
+
+.ui-route-stop[data-edge='start'] {
+	left: 0;
+	justify-items: start;
+	transform: none;
+}
+
+.ui-route-stop[data-edge='end'] {
+	right: 0;
+	left: auto;
+	justify-items: end;
+	transform: none;
+}

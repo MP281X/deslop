@@ -29,14 +29,44 @@
 	--scheduled: light-dark(oklch(0.55 0.1 195), oklch(0.78 0.11 195));
 	--inactive: var(--muted);
 
-	/* Geist Mono for every word; 13 px body, 12 px meta and controls, 11 px axes and keys, 24 px readouts. */
-	--font: 'Geist Mono Variable', ui-monospace, monospace;
+	/* Geist for words and Geist Mono, in tabular figures, for numbers, times, codes and logs; 13 px body, 12 px meta and controls, 11 px axes and keys, 24 px readouts. */
+	--font: 'Geist Variable', system-ui, sans-serif;
+	--mono: 'Geist Mono Variable', ui-monospace, monospace;
 
 	/* One 4 px grid: 32 px controls, 48 px column bars, 40 px rows, a 16 px gutter, a 240 px sidebar and a 420 px list beside an open item, whose detail takes the rest. */
 	--control: 32px;
 	--bar: 48px;
+	--thumb-bar: 56px;
 	--row: 40px;
 	--gutter: 16px;
 	--sidebar: 240px;
 	--list: 420px;
+	/* The app's one muted tint, on the control that is active and nothing else; the label colour until an app names its own. */
+	--accent: var(--ink);
+}
+
+/* Each app's muted, earthy tint, as APP_TINTS gives it to the iPhone. Never blue or purple. */
+:root[data-app='deploy'],
+[data-app='deploy'] {
+	--accent: light-dark(#7f4a2c, #c49a7a);
+}
+:root[data-app='gateway'],
+[data-app='gateway'] {
+	--accent: light-dark(#625238, #b8a88f);
+}
+:root[data-app='opm'],
+[data-app='opm'] {
+	--accent: light-dark(#6f5220, #c2a06a);
+}
+:root[data-app='scope'],
+[data-app='scope'] {
+	--accent: light-dark(#5c5418, #b9ad6b);
+}
+:root[data-app='stash'],
+[data-app='stash'] {
+	--accent: light-dark(#4b5a32, #9fae84);
+}
+:root[data-app='trips'],
+[data-app='trips'] {
+	--accent: light-dark(#3c6a4d, #8fb39b);
 }

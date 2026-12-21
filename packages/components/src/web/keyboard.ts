@@ -33,6 +33,7 @@ const LIST = '[data-pane="list"]'
 const FIELD = '[data-command] input'
 // The general line the ? sheet replaces with each section's G letter.
 const JUMP_LABEL = 'Jump to a section'
+const SIDEBAR_LABEL = 'Toggle the sidebar'
 // The most a query draws; more matches wait for a narrower one.
 const SHOWN = 50
 // Where the window is wide enough for the sidebar's own column.
@@ -337,8 +338,14 @@ function sidebarKey() {
 	return `deslop:sidebar:${document.querySelector('[data-app]')?.getAttribute('data-app') ?? ''}`
 }
 
+// Only an app with pages beyond its sections draws the sidebar.
+function hasSidebar() {
+	return Option.isSome(first(document, '#ui-pages'))
+}
+
 // A column that hides where the window is wide, a sheet over the list where it isn't.
 function toggleSidebar() {
+	if (!hasSidebar()) return
 	if (matchMedia(WIDE).matches) {
 		const hidden = !document.documentElement.hasAttribute('data-sidebar-hidden')
 		document.documentElement.toggleAttribute('data-sidebar-hidden', hidden)
@@ -371,7 +378,7 @@ export const SHORTCUTS: readonly {readonly keys: readonly string[]; readonly lab
 	{keys: ['Esc'], label: 'Close, clear or go back'},
 	{keys: ['G', 'letter'], label: JUMP_LABEL},
 	{keys: ['1', '2', '3'], label: 'Switch the view'},
-	{keys: ['⌘', '\\'], label: 'Toggle the sidebar'},
+	{keys: ['⌘', '\\'], label: SIDEBAR_LABEL},
 	{keys: ['?'], label: 'Show these shortcuts'}
 ]
 
@@ -669,7 +676,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	function showShortcuts() {
 		close()
 		// G's letters are the sections the app draws now, each by its name; an app without them keeps the general line.
-		const jumps = Array.flatMap(elements(document, 'nav[popover] [data-section-key]'), link =>
+		const jumps = Array.flatMap(elements(document, 'nav[data-pages] [data-section-key]'), link =>
 			Option.toArray(
 				Option.map(Option.fromNullishOr(link.getAttribute('data-section-key')), key => ({
 					keys: ['G', String.toUpperCase(key)],
@@ -683,6 +690,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 				Array.flatMap(shortcut =>
 					shortcut.label === JUMP_LABEL && Array.isReadonlyArrayNonEmpty(jumps) ? jumps : [shortcut]
 				),
+				Array.filter(shortcut => shortcut.label !== SIDEBAR_LABEL || hasSidebar()),
 				Array.flatMap(shortcut => {
 					const keys = document.createElement('dt')
 					keys.append(...Array.map(shortcut.keys, kbd))
@@ -837,7 +845,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			)
 		)
 		const sections = Array.map(
-			elements(document, 'nav[popover] [data-menu-item]'),
+			elements(document, 'nav[data-pages] [data-menu-item]'),
 			link =>
 				({
 					control: Option.none(),
@@ -864,7 +872,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 				...sections,
 				...actions,
 				...rowActions,
-				...builtIn,
+				...Array.filter(builtIn, entry => entry.run !== toggleSidebar || hasSidebar()),
 				...otherApps()
 			])
 		)
@@ -1038,7 +1046,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 				MutableRef.getAndSet(armed, Option.none()),
 				Option.filter(at => event.timeStamp - at < JUMP_MS && event.key.length === 1),
 				Option.flatMap(() =>
-					first(document, `nav[popover] [data-section-key="${CSS.escape(String.toLowerCase(event.key))}"]`)
+					first(document, `nav[data-pages] [data-section-key="${CSS.escape(String.toLowerCase(event.key))}"]`)
 				),
 				Option.map(link => () => {
 					link.click()

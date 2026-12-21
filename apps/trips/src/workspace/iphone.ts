@@ -11,6 +11,7 @@ import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {sectionOf} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
+import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
@@ -41,6 +42,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 				})
 				return host.view.style(frame(theme)).children(
 					splitPane<never>(host, system, {
+						accent: APP_TINTS.trips[theme.scheme],
 						account: screen.accountSignOut,
 						detail: detail(screen, theme),
 						list: {
@@ -66,16 +68,17 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 							subtitled: true,
 							title: listTitleOf(screen.section, screen.query)
 						},
+						// Wide enough for the departure board beside the open day.
+						listWidth: 360,
 						presentation: overlay(host, system, {sheet}) ?? accountAlert<never>(system, screen.accountSignOut),
 						retry: screen.reload,
-						search: {input: screen.searchInput, prompt: TRIPS_WORDS.search, query: screen.query},
 						sections: sectionsOf(SECTIONS, {
 							choose: screen.tripsTab,
 							line: screen.sectionLine,
 							selected: screen.section
 						}),
-						// The list fills the window until a train is chosen, so its day never stands blank beside it.
-						single: Option.isNone(screen.selection.id),
+						// The list fills the window only with no train to open, so a day never stands blank beside it.
+						single: Option.isNone(screen.board),
 						writes: screen.writes
 					})
 				)

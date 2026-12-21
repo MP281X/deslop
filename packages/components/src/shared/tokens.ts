@@ -41,6 +41,16 @@ export const Role = Schema.Literals([
 	'inactive'
 ])
 
+// Each app's one muted, earthy tint, light and dark: only the control that is active, such as the section shown, and nothing else takes it. Never blue or purple.
+export const APP_TINTS = {
+	deploy: {dark: '#c49a7a', light: '#7f4a2c'},
+	gateway: {dark: '#b8a88f', light: '#625238'},
+	opm: {dark: '#c2a06a', light: '#6f5220'},
+	scope: {dark: '#b9ad6b', light: '#5c5418'},
+	stash: {dark: '#9fae84', light: '#4b5a32'},
+	trips: {dark: '#8fb39b', light: '#3c6a4d'}
+} as const satisfies Record<string, Record<Scheme, string>>
+
 // The iPhone's grouped list, as iOS draws it, under the same names where the role is the same.
 export const iphonePalettes = {
 	dark: {

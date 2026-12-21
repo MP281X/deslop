@@ -1,6 +1,7 @@
 import {Array, DateTime, Duration, Function, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {countFormat, countOf, listTitle, noneOf, spanOf} from '@deslop/components/format'
+import type {Route, RouteStop} from '@deslop/components/route'
 import {sectionOf, sections} from '@deslop/components/sections'
 import type {Section, SectionLine} from '@deslop/components/sections'
 import type {State} from '@deslop/components/tokens'
@@ -11,7 +12,7 @@ import type {DocumentId} from '#flights/contract.ts'
 import {PLACE_WORDS} from '#flights/shared.ts'
 import {TIGHT_CHANGE} from '#itinerary/screen.ts'
 import type {Itinerary, Leg, TripDay, TripDocument} from '#itinerary/screen.ts'
-import {postMove} from '#itinerary/shared.ts'
+import {postMove, postShort} from '#itinerary/shared.ts'
 
 const WARNING: State = 'warning'
 
@@ -158,6 +159,47 @@ function remainingOf(leg: Leg, now: DateTime.Utc) {
 	return `Leaves in ${spanOf(wait)}`
 }
 
+// How long until it leaves, as a board counts down: `in 24 min`, then how long is left on board; what went wrong for a train that will not run.
+function countdownOf(leg: Leg, now: DateTime.Utc) {
+	if (leg.state.state === 'error') return leg.state.text
+	if (leg.past) return 'Arrived'
+	if (DateTime.isGreaterThanOrEqualTo(now, leg.departsAt)) {
+		return `${spanOf(DateTime.distance(now, leg.arrivesAt))} to go`
+	}
+	return `in ${spanOf(DateTime.distance(now, leg.departsAt))}`
+}
+
+// The day's legs as one journey to scale: each station where a ride starts or ends, a change named by its wait and platforms, in the warning ink when it is tight.
+export function routeOfDay(day: TripDay) {
+	return {
+		stops: Array.flatMap(day.legs, (leg, index) => {
+			const arrival = {
+				alert: Option.exists(leg.onward, Struct.get('tight')),
+				name: leg.toCity,
+				note: Option.map(leg.onward, change =>
+					// `Platform 2 → 9` as a strip has room for it: `P2 → 9`.
+					pipe(
+						[change.wait, String.replace(change.instruction, /^Platform /u, 'P')],
+						Array.filter(String.isNonEmpty),
+						Array.join(' · ')
+					)
+				),
+				time: leg.arrives
+			} satisfies RouteStop
+			return index === 0
+				? [{alert: false, name: leg.fromCity, note: Option.none(), time: leg.departs} satisfies RouteStop, arrival]
+				: [arrival]
+		}),
+		weights: Array.map(day.legs, leg => Duration.toMinutes(DateTime.distance(leg.departsAt, leg.arrivesAt)))
+	} satisfies Route
+}
+
+// A leg is on the board from a day before it leaves until it arrives.
+function onBoard(leg: Leg, now: DateTime.Utc) {
+	const wait = DateTime.distance(now, leg.departsAt)
+	return !leg.past && Duration.isLessThanOrEqualTo(wait, Duration.days(1)) && DateTime.isLessThan(now, leg.arrivesAt)
+}
+
 function heroOf(day: TripDay, leg: Leg, now: DateTime.Utc) {
 	const position = pipe(
 		day.legs,
@@ -180,21 +222,56 @@ function heroOf(day: TripDay, leg: Leg, now: DateTime.Utc) {
 		],
 		() => leg.mode === 'train'
 	)
+	const late = Option.filter(leg.late, minutes => minutes >= 1)
+	const departure = {
+		label: 'Departs',
+		place: leg.from,
+		tone: timeTone({error, moved: leg.departsChanged}),
+		value: leg.departs,
+		was: leg.departsWas
+	}
+	const arrival = {
+		label: 'Arrives',
+		place: leg.to,
+		tone: timeTone({error, moved: leg.arrivesChanged}),
+		value: leg.arrives,
+		was: leg.arrivesWas
+	}
+	// The board's answers, each without a label: the countdown, how late it runs as `+12 min`, the platform with the one it moved from, the coach and seat, its stations and the day to scale.
 	return {
+		arrival,
+		countdown: countdownOf(leg, now),
+		// Beside the departure only until it leaves: after that the leg's lateness is its arrival's.
+		delay: pipe(
+			late,
+			Option.filter(() => DateTime.isLessThan(now, leg.departsAt)),
+			Option.map(minutes => `+${spanOf(Duration.minutes(minutes))}`)
+		),
+		departure,
 		// The day it belongs to, as its title and date: `Today · Thu 18 Dec`. The stations stand under the times, so the line never wraps on a folded phone.
 		heading: Array.join(Array.dedupe([day.title, day.date]), ' · '),
 		id: leg.id,
 		// How late it runs, beside the bar, in the warning ink while it is late.
-		lateness: Option.map(leg.lateText, text => ({
-			state: timeTone({error: false, moved: Option.exists(leg.late, minutes => minutes >= 1)}),
-			text
+		lateness: Option.map(leg.lateText, text => ({state: timeTone({error: false, moved: Option.isSome(late)}), text})),
+		places: pipe(
+			[...Option.toArray(Option.map(leg.carriage, carriage => `C${carriage}`)), ...Option.toArray(leg.seat)],
+			Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
+			Option.map(Array.join(' · '))
+		),
+		platform: Option.map(leg.gate, gate => ({
+			value: postShort(gate.label, gate.value),
+			was: Option.map(gate.previous, previous => postShort(gate.label, previous))
 		})),
 		// How far along it is, empty until it leaves and full once it arrives, so the bar never comes and goes.
 		progress: span > 0 ? Number.clamp(gone / span, {maximum: 1, minimum: 0}) : 0,
 		// Under the bar: how long is left on board, or until it leaves.
 		remaining: remainingOf(leg, now),
+		route: routeOfDay(day),
 		service: Array.join([leg.number, day.legs.length === 1 ? 'Direct' : order, leg.duration], ' · '),
+		// Within a day of leaving, or under way: the home leads with the board.
+		soon: onBoard(leg, now),
 		state: Option.liftPredicate({state: leg.state.state, text: leg.state.text}, found => String.isNonEmpty(found.text)),
+		stations: `${leg.from} → ${leg.to}`,
 		symbol: leg.symbol,
 		// The answers the card exists for, always in their places: the platform, the coach on a train and the seat, `—` until known.
 		tiles: [
@@ -212,35 +289,33 @@ function heroOf(day: TripDay, leg: Leg, now: DateTime.Utc) {
 				was: Option.none<string>()
 			}
 		],
-		times: [
-			{
-				label: 'Departs',
-				place: leg.from,
-				tone: timeTone({error, moved: leg.departsChanged}),
-				value: leg.departs,
-				was: leg.departsWas
-			},
-			{
-				label: 'Arrives',
-				place: leg.to,
-				tone: timeTone({error, moved: leg.arrivesChanged}),
-				value: leg.arrives,
-				was: leg.arrivesWas
-			}
-		]
+		times: [departure, arrival]
 	}
 }
 
 export type NextTrain = ReturnType<typeof heroOf>
 
-// The train the home leads with: the first coming day's train under way or next to leave.
+// The train the home leads with: the first coming train under way or next to leave, past a day that already arrived; the first day's own train when every one arrived.
 export function nextTrainOf(flights: Itinerary, now: DateTime.Utc) {
-	return Option.flatMap(Array.head(flights.upcoming), day =>
-		pipe(
-			day.legs,
-			Array.findFirst(leg => leg.id === day.active),
-			Option.orElse(() => Array.head(day.legs)),
-			Option.map(leg => heroOf(day, leg, now))
+	return pipe(
+		flights.upcoming,
+		Array.findFirst(day =>
+			pipe(
+				day.legs,
+				Array.findFirst(leg => leg.id === day.active && !leg.past),
+				Option.orElse(() => Array.findFirst(day.legs, leg => !leg.past)),
+				Option.map(leg => heroOf(day, leg, now))
+			)
+		),
+		Option.orElse(() =>
+			Option.flatMap(Array.head(flights.upcoming), day =>
+				pipe(
+					day.legs,
+					Array.findFirst(leg => leg.id === day.active),
+					Option.orElse(() => Array.head(day.legs)),
+					Option.map(leg => heroOf(day, leg, now))
+				)
+			)
 		)
 	)
 }

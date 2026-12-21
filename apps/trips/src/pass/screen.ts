@@ -129,7 +129,7 @@ export function tripDetail(trip: TripDay, now: DateTime.Utc) {
 	return {details, entries, id: trip.id, past: trip.past, title: trip.title, trackLinks, travellers}
 }
 
-// The open day's one Delete, in its toolbar on the web and the iPhone: the train itself on a day of one, else a menu naming each. A saved board takes no writes.
+// The open day's overflow, in its toolbar on the web and the iPhone: a Delete for each train. A saved board takes no writes.
 export function deleteActions(entries: readonly TimelineEntry[], options: {readonly live: boolean}) {
 	if (!options.live) return Array.empty<ToolbarAction>()
 	const commands = Array.map(entries, entry =>
@@ -141,14 +141,14 @@ export function deleteActions(entries: readonly TimelineEntry[], options: {reado
 			symbol: Option.some('trash')
 		})
 	)
-	if (commands.length < 2) return commands
+	// Deleting stays out of the header's way: one overflow holds it, also beside a single train, and the row's swipe offers the same.
 	return [
 		Control.cases.Menu.make({
 			disabled: false,
-			id: 'delete',
+			id: 'more',
 			items: commands,
-			label: 'Delete',
-			symbol: Option.some('trash')
+			label: 'More',
+			symbol: Option.some('ellipsis')
 		})
 	] satisfies readonly ToolbarAction[]
 }
