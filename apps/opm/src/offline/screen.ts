@@ -7,7 +7,7 @@ import {Shell} from '@deslop/runtime/client/shell'
 import {savedRead} from '@deslop/runtime/client/snapshot'
 
 import {Manifest} from '#chapters/contract.ts'
-import {PageDevice, SavedChapters} from '#chapters/shared.ts'
+import {PageDevice, SavedChapters, withoutCovers} from '#chapters/shared.ts'
 import type {Catalogue, Progress} from '#chapters/shared.ts'
 
 export function denied(read: AsyncResult.AsyncResult<unknown, unknown>) {
@@ -25,7 +25,7 @@ export type RememberOptions = {
 export const chapterSnapshot = Effect.gen(function* () {
 	const shell = yield* Shell
 	const device = Option.getOrUndefined(yield* Effect.serviceOption(PageDevice))
-	const snapshot = shell.snapshot(SavedChapters)
+	const snapshot = shell.snapshot(SavedChapters, {compact: withoutCovers})
 	const copy = Option.getOrUndefined(yield* snapshot.load)
 	const launched = yield* DateTime.now
 	const remembered = MutableRef.make({

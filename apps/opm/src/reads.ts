@@ -1,6 +1,5 @@
 import {
 	Struct,
-	Equal,
 	Cause,
 	Context,
 	Effect,
@@ -12,8 +11,7 @@ import {
 	Predicate,
 	Redacted,
 	Schema,
-	Stream,
-	pipe
+	Stream
 } from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
@@ -29,19 +27,18 @@ import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {RpcContracts} from '#contracts'
 
-import {
-	ReadingChapter,
-	ChapterEntry,
-	ChapterIdentity,
-	ChaptersError,
-	Manifest,
-	ProgressVersion,
-	keyOf,
-	readingAt
-} from '#chapters/contract.ts'
+import {ChapterEntry, ChapterIdentity, ChaptersError, Manifest, ProgressVersion, keyOf} from '#chapters/contract.ts'
 import type {ChapterKey} from '#chapters/contract.ts'
-import {Catalogue, PlannedSave, Progress, catalogueWith, pendingPlaces, progressWith} from '#chapters/shared.ts'
-import type {Places, SavedChapters} from '#chapters/shared.ts'
+import {
+	Catalogue,
+	PlannedSave,
+	Progress,
+	catalogueWith,
+	pendingPlaces,
+	progressWith,
+	savedManifest
+} from '#chapters/shared.ts'
+import type {Places} from '#chapters/shared.ts'
 import {NOTHING_SAVED, chapterSnapshot} from '#offline/screen.ts'
 import {progressWrites} from '#progress/screen.ts'
 import type {ChapterBundle} from '#push/contract.ts'
@@ -62,28 +59,6 @@ export const ProgressRead = AsyncResult.Schema({error: ReadError, success: Progr
 
 const NO_CATALOGUE = Catalogue.make({entries: [], revision: ''})
 const NO_PROGRESS = Progress.make({epoch: '', positions: HashMap.empty(), version: 0})
-
-// The saved copy of a chapter's manifest, at the place the saved progress holds for it.
-function savedManifest(saved: SavedChapters, key: ChapterKey) {
-	for (const manifest of saved.manifests) {
-		if (Equal.equals(manifest.key, key)) {
-			if (!Manifest.isAnyOf(['Selected'])(manifest)) return Option.some(manifest)
-			return pipe(
-				saved.progress,
-				Option.match({
-					onNone: () => manifest,
-					// A chapter without a place there is unread, whatever its page list was saved with.
-					onSome: progress => ({
-						...manifest,
-						chapter: ReadingChapter.make(Struct.assign(manifest.chapter, {reading: readingAt(progress.positions, key)}))
-					})
-				}),
-				Option.some
-			)
-		}
-	}
-	return Option.none()
-}
 
 const makeReads = Effect.fnUntraced(function* () {
 	const snapshot = yield* chapterSnapshot

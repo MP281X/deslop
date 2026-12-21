@@ -28,6 +28,10 @@ export const ChapterNumber = pipe(
 	Schema.brand('ChapterNumber')
 )
 
+export type StoredNumber = typeof StoredNumber.Type
+// The same number as a row stores it. One that names no chapter is left out when the row is read, so storage admits what it always did.
+export const StoredNumber = pipe(Schema.Finite, Schema.brand('ChapterNumber'))
+
 export type ChapterNumberFromString = typeof ChapterNumberFromString.Type
 // A chapter number as a source writes it, digits with an optional decimal part, so "NaN", "Infinity" or "1e12" names no chapter.
 export const ChapterNumberFromString = pipe(
@@ -87,7 +91,7 @@ export class ReadingError extends Schema.TaggedError<ReadingError, {readonly bra
 
 export class ReadingPosition extends Model.Class<ReadingPosition>('ReadingPosition')({
 	done: Schema.BooleanFromBit,
-	number: ChapterNumber,
+	number: StoredNumber,
 	page: Schema.Natural,
 	series: Series
 }) {
@@ -257,6 +261,7 @@ export class Chapter extends Model.Class<Chapter>('Chapter')({
 	// Set once every iPhone registered when the chapter was saved has been told, or when the chapter arrived before anyone could be.
 	notified: Schema.BooleanFromBit,
 	...ChapterIdentity.fields,
+	number: StoredNumber,
 	pages: Model.JsonFromString(Schema.Array(Schema.String)),
 	postedAt: Model.FieldOption(DateTimeUtcFromFiniteMillis),
 	// Publication date of the source used for the last repair.

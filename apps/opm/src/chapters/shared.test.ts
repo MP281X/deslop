@@ -41,11 +41,13 @@ import {
 	openedPlace,
 	pendingPlaces,
 	problemOf,
+	savedManifest,
 	savedPage,
 	settlePlace,
 	shownReading,
 	turnPage,
-	turnsOf
+	turnsOf,
+	withoutCovers
 } from './shared.ts'
 import type {ReaderState} from './shared.ts'
 
@@ -303,4 +305,51 @@ it('shows a mark only while it is on its way and never opens the reader at it', 
 	const failed = Place.make(Struct.assign(saving, {state: PlaceState.cases.Failed.make({problem: 'Refused'})}))
 	assert.deepStrictEqual(shownReading(Option.some(failed), read), read)
 	assert.isTrue(isPending(saving) && !isPending(failed))
+})
+
+it('opens a saved page list at the newer of the two saved places, and at the first page once progress was cleared', () => {
+	const chapter = ReadingChapter.make(
+		Struct.assign(item(240, 4), {
+			base: ProgressVersion.make({epoch: 'server', version: 7}),
+			reading: Option.some(Position.make({done: false, page: 2}))
+		})
+	) satisfies ReadingChapter
+	const key = keyOf(chapter)
+	const manifest = Manifest.cases.Selected.make({chapter, key, revision: Option.none()})
+	function opened(progress: Option.Option<Progress>) {
+		return pipe(
+			savedManifest(SavedChapters.make({catalogue: Option.none(), manifests: [manifest], progress}), key),
+			Option.filter(Manifest.isAnyOf(['Selected'])),
+			Option.map(shown => savedPage(shown.chapter))
+		)
+	}
+	const nothingRead = {positions: HashMap.empty(), version: 6}
+	assert.deepStrictEqual(opened(Option.none()), Option.some(2))
+	assert.deepStrictEqual(opened(Option.some(Progress.make({...nothingRead, epoch: 'server'}))), Option.some(2))
+	assert.deepStrictEqual(opened(Option.some(Progress.make({...nothingRead, epoch: 'restarted'}))), Option.some(0))
+	const later = progressAt(chapter, Option.some(Position.make({done: false, page: 1})), 8)
+	assert.deepStrictEqual(opened(Option.some(later)), Option.some(1))
+})
+
+it('keeps every chapter of a copy too large to save, and asks for its covers again', () => {
+	const entry = ChapterEntry.make({
+		cover: Option.some('https://example.com/cover.png'),
+		number: ChapterNumber.make(240),
+		pageCount: 4,
+		postedAt: Option.none(),
+		series: 'manga',
+		title: 'Kept'
+	})
+	const catalogue = pipe(
+		SavedChapters.make({
+			catalogue: Option.some(Catalogue.make({entries: [entry], revision: 'server'})),
+			manifests: [],
+			progress: Option.none()
+		}),
+		withoutCovers,
+		Struct.get('catalogue'),
+		Option.getOrThrow
+	)
+	assert.deepStrictEqual(catalogue.entries, [ChapterEntry.make(Struct.assign(entry, {cover: Option.none<string>()}))])
+	assert.notStrictEqual(catalogue.revision, 'server')
 })

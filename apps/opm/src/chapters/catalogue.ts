@@ -32,6 +32,7 @@ import {
 	ProgressEvent,
 	ChapterEntry,
 	ChapterIdentity,
+	ChapterNumber,
 	ChaptersError,
 	Manifest,
 	ProgressPoint,
@@ -71,10 +72,18 @@ export const ManifestPages = Schema.fromJsonString(ReadingChapter.fields.pages)
 export type EntriesJson = typeof EntriesJson.Type
 export const EntriesJson = Schema.fromJsonString(Schema.Array(ChapterEntry))
 
-// The rows that still decode. A broken one is left out and logged, so it never takes the rest of the list with it.
-export function readable<Row extends Schema.ConstraintDecoder<unknown>>(row: Row) {
+// The rows that still decode and name a chapter. A broken one is left out and logged, so it never takes the rest of the list with it.
+export function readable<Row extends Schema.ConstraintDecoder<{readonly number: ChapterNumber}>>(row: Row) {
 	return Effect.fnUntraced(function* (rows: readonly unknown[]) {
-		const read = Array.separate(Array.map(rows, item => Schema.decodeUnknownResult(row)(item)))
+		const read = Array.separate(
+			Array.map(rows, item =>
+				Result.filterOrFail(
+					Schema.decodeUnknownResult(row)(item),
+					found => Schema.is(ChapterNumber)(found.number),
+					found => `${found.number} names no chapter`
+				)
+			)
+		)
 		if (Array.isReadonlyArrayNonEmpty(read[1])) {
 			yield* Effect.logWarning(`Left out ${read[1].length} unreadable rows`, read[1][0])
 		}

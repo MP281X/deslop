@@ -1,9 +1,17 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, HashMap, Option, Struct, Tuple} from 'effect'
+import {Array, Effect, HashMap, Option, Struct, Tuple} from 'effect'
 
-import {catalogueEvent, progressEvent} from './catalogue.ts'
-import {ChapterEntry, ChapterNumber, Position, ProgressPoint, ProgressVersion, keyOf} from './contract.ts'
+import {catalogueEvent, progressEvent, readable} from './catalogue.ts'
+import {
+	ChapterEntry,
+	ChapterNumber,
+	Position,
+	ProgressPoint,
+	ProgressVersion,
+	ReadingPosition,
+	keyOf
+} from './contract.ts'
 import {Catalogue, Progress, catalogueWith, progressWith} from './shared.ts'
 
 function entry(number: number) {
@@ -84,3 +92,13 @@ it('sends the places set after the version a reader holds, and every place after
 	assert.deepStrictEqual([restarted.reset, restarted.upserted.length], [true, 3])
 	assert.deepStrictEqual(progressWith(held, restarted), now)
 })
+
+it.effect(
+	'leaves out a stored row that does not decode or whose number names no chapter',
+	Effect.fnUntraced(function* () {
+		const row = {done: 0, page: 1, series: 'manga'}
+		const rows = Array.map([-1, 1e-7, 1e21, 0, 236.5], number => ({...row, number}))
+		const read = yield* readable(ReadingPosition.select)([...rows, {...row, number: 7, page: -1}])
+		assert.deepStrictEqual(Array.map(read, Struct.get('number')), [0, 236.5])
+	})
+)

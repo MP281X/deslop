@@ -180,6 +180,43 @@ export class PlannedSave extends Schema.Class<PlannedSave, {readonly brand: uniq
 	pages: Schema.Natural
 }) {}
 
+// The saved copy of a chapter's page list, at the place the saved progress holds for it.
+export function savedManifest(saved: SavedChapters, key: ChapterKey) {
+	return pipe(
+		saved.manifests,
+		Array.findFirst(manifest => Equal.equals(manifest.key, key)),
+		Option.map(manifest => {
+			const progress = Option.getOrUndefined(saved.progress)
+			if (!Manifest.isAnyOf(['Selected'])(manifest) || Predicate.isUndefined(progress)) return manifest
+			// The two are saved apart, so the page list can hold a later place than the progress does.
+			if (manifest.chapter.base.epoch === progress.epoch && manifest.chapter.base.version > progress.version) {
+				return manifest
+			}
+			return {
+				...manifest,
+				// A chapter without a place there is unread, whatever its page list was saved with.
+				chapter: ReadingChapter.make(Struct.assign(manifest.chapter, {reading: readingAt(progress.positions, key)}))
+			}
+		})
+	)
+}
+
+// What is kept of a copy too large to save: every chapter without its cover, under a revision no server names, so the next connection brings the covers back.
+export function withoutCovers(saved: SavedChapters) {
+	return SavedChapters.make(
+		Struct.assign(saved, {
+			catalogue: Option.map(saved.catalogue, catalogue =>
+				Catalogue.make({
+					entries: Array.map(catalogue.entries, entry =>
+						ChapterEntry.make(Struct.assign(entry, {cover: Option.none<string>()}))
+					),
+					revision: 'without covers'
+				})
+			)
+		})
+	)
+}
+
 export type Places = typeof Places.Type
 export const Places = Schema.HashMap(ChapterKey, Place)
 
