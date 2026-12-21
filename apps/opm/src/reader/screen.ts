@@ -9,17 +9,7 @@ import type {ChapterKey, ReadingChapter} from '#chapters/contract.ts'
 import {ChapterIdentity, Manifest, ReadingIntent, chapterTitle, keyOf} from '#chapters/contract.ts'
 import type {ChaptersModel} from '#chapters/screen.ts'
 import {ReadingState, emptyPositions, nextTargetOf, opened} from '#chapters/screen.ts'
-import {
-	PlannedSave,
-	PlaceState,
-	basedTurn,
-	bookOf,
-	isPending,
-	pageLine,
-	problemOf,
-	turnPage,
-	turnsOf
-} from '#chapters/shared.ts'
+import {PlannedSave, PlaceState, basedTurn, bookOf, isPending, problemOf, turnPage, turnsOf} from '#chapters/shared.ts'
 import {libraryRows, sectionOf, sectionRows, targetOf} from '#library/screen.ts'
 
 type ReadingPages = readonly {chapter: ChapterKey; count: number; page: number; src: string}[]
@@ -342,14 +332,6 @@ function shelvesOf(model: ChaptersModel, now: DateTime.Utc) {
 	}
 }
 
-// The scrubber over the chapter shown: its pages, the one it stands on and where the chapter starts in the strip; none at the next chapter's edge or before a page shows.
-function scrubOf(at: {atEdge: boolean; reading: ReturnType<typeof chapterView>; turn: number}) {
-	const first = at.reading?.turns[at.turn]?.[0]
-	const visible = Predicate.isUndefined(first) ? undefined : at.reading?.pages[first]
-	if (at.atEdge || Predicate.isUndefined(first) || Predicate.isUndefined(visible)) return undefined
-	return {count: visible.count, page: Number.increment(visible.page), start: first - visible.page}
-}
-
 export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options: {readonly viewer: boolean}) {
 	const target = targetOf(model.route)
 	// The list waits for the reading places too: they decide what is pinned and what is new, so rows never regroup once drawn.
@@ -385,18 +367,15 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 	const visible = reading?.pages[reading.turns[turn]?.[0] ?? -1]
 	// A spread shows two pages: the place runs to the turn's last one.
 	const through = reading?.pages[Option.getOrElse(Array.last(reading.turns[turn] ?? []), Function.constant(-1))]
+	const last =
+		Predicate.isNotUndefined(visible) && Predicate.isNotUndefined(through) && through.page > visible.page
+			? `–${Number.increment(through.page)}`
+			: ''
 	return {
 		chapters: {empty: Array.isReadonlyArrayEmpty(chapters), rows: chapters},
 		edge,
-		// Where the reader stands, as the list says it: Page 3 of 20, or a spread's Page 3–4 of 20; empty at the next chapter's edge.
 		place:
-			Predicate.isUndefined(visible) || atEdge
-				? ''
-				: pageLine(
-						Number.increment(Number.min(visible.page, through?.page ?? visible.page)),
-						visible.count,
-						Number.increment(Number.max(visible.page, through?.page ?? visible.page))
-					),
+			Predicate.isUndefined(visible) || atEdge ? '' : `${Number.increment(visible.page)}${last} / ${visible.count}`,
 		reader: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(target), chapter => ({
 				id: ChapterIdentity.format(chapter),
@@ -418,7 +397,6 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 			Option.flatMap(problemOf),
 			Option.getOrUndefined
 		),
-		scrub: scrubOf({atEdge, reading, turn}),
 		section,
 		// Every series' chapters, for the sections' counts of what is new.
 		shelves,

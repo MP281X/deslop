@@ -1,18 +1,19 @@
-import {Array, Function, Option, Predicate, Struct} from 'effect'
+import {Array, Function, Number, Option, Predicate, Struct} from 'effect'
 
 import {couldNotLoad, readingOf} from '@deslop/components/format'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
-import {STATE_SYMBOLS, sectionOf} from '@deslop/components/sections'
-import {APP_TINTS, iphonePalettes} from '@deslop/components/tokens'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
+import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
 import {LOADING_PAGE, PAGE_WORDS} from './screen.ts'
 
 import {chapterTitle} from '#chapters/contract.ts'
-import {SECTIONS, loadingChapter} from '#library/screen.ts'
+import {pageLine} from '#chapters/shared.ts'
+import {loadingChapter} from '#library/screen.ts'
 
 const FILL = Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)})
 
@@ -26,7 +27,9 @@ function waiting(label: string) {
 // One page of a slot. The pager frames it from the slot's own size, alone or at its side of the spread, so it carries no frame of its own.
 function pageView(screen: OpmScreen, page: Page) {
 	const key = `${screen.renderer}:${page.index}:${page.src}`
-	const label = Modifier.cases.accessibilityLabel.make({label: PAGE_WORDS.page(page.page)})
+	const label = Modifier.cases.accessibilityLabel.make({
+		label: `${screen.reader?.title ?? ''}, ${pageLine(Number.increment(page.page), page.count)}`
+	})
 	// Download retries keep their slot while the other pages remain readable.
 	if (page.failed || page.downloadFailed) {
 		return unavailable<never>(system, {
@@ -59,48 +62,27 @@ function pageView(screen: OpmScreen, page: Page) {
 }
 
 const pagerView = packageView<{
-	accent: string
 	aspects: readonly number[]
-	back: string
 	keys: readonly string[]
-	line: string
 	mounted: readonly string[]
-	page: number
-	pageCount: number
+	place: string
 	placed: number
 	renderer: number
 	selection: string
-	title: string
-}>(
-	'ChapterPagerView',
-	{
-		topBack: (node, payload: unknown, host) => host.fire(node, 'back', payload),
-		topScrub: (node, payload: unknown, host) => host.fire(node, 'scrub', payload),
-		topSettled: (node, payload: unknown, host) => host.fire(node, 'settled', payload)
-	},
-	'OpmReader'
-)
+}>('ChapterPagerView', {topSettled: (node, payload: unknown, host) => host.fire(node, 'settled', payload)}, 'OpmReader')
 
-// Only nearby turns cross the bridge, a child per page in reading order with its slot and shape; every other slot shows the system's spinner. A tap anywhere on the page toggles the chapter, its page, scrubber and Back over the pages, as they also show briefly when the chapter opens; their Back goes back.
+// Only nearby turns cross the bridge, a child per page in reading order with its slot and shape; every other slot shows the system's spinner.
 function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	const pages = Array.flatMap(screen.turns, turn => Array.map(turn.pages, page => ({page, slot: turn.key})))
 	const edge: OpmScreen['edge'] = screen.edge
 	const tail = Array.fromNullishOr(edge?.key)
-	const scrub: OpmScreen['scrub'] = screen.scrub
 	const base = pagerView<never>()
 		// Native layout re-anchors the slot on fold or resize without rebuilding the pager or losing pinch/pan.
 		.key(`pager:${screen.renderer}`)
-		.prop('accent', APP_TINTS.opm.dark)
-		.prop('title', reader.title)
-		.prop('line', screen.saveProblem ?? screen.place)
-		.prop('back', sectionOf(SECTIONS, screen.section).label)
-		.prop('page', scrub?.page ?? 0)
-		.prop('pageCount', scrub?.count ?? 0)
-	const view = Predicate.isUndefined(scrub) ? base : screen.scrubbed(base, 'scrub', scrub.start)
+		.prop('place', screen.place)
 	return screen
 		.turned(
-			screen.selection
-				.back(view, 'back')
+			base
 				.prop('renderer', screen.renderer)
 				.prop('selection', reader.selection)
 				.prop('placed', reader.placed)

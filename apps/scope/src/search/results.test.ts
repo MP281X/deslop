@@ -2,7 +2,9 @@ import {assert, it} from '@effect/vitest'
 
 import {Option} from 'effect'
 
-import {attributesFlat, diagnosticText} from './results.ts'
+import {attributesFlat} from './results.ts'
+
+import {diagnosticText} from '#telemetry/shared.ts'
 
 it('keeps safe span metadata without passing along HTTP credentials or query values', () => {
 	const url = 'https://user:secret@example.com/a(b)?token=secret'

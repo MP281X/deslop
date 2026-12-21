@@ -60,7 +60,7 @@ export function traceKey(id: TraceId) {
 export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function* (sql: SqlClient.SqlClient) {
 	// Ids are blobs in SQL and hex outside; `nullif` turns `hex(NULL)`'s '' back into an absence.
 	// A single export can be a megabyte. Bound the text too so even 512 wide spans fit a binary frame.
-	// Diagnostics display only the first 300 characters. Inspection reads the original attributes separately.
+	// Inspection reads complete failures with the selected spans’ attributes.
 	const spanColumns = sql`
 			lower(hex(traces.traceId)) AS traceId, lower(hex(spans.span)) AS spanId,
 			nullif(lower(hex(spans.parent)), '') AS parentSpanId,
@@ -229,12 +229,14 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 		Request: SpanLocator,
 		Result: Schema.Struct({
 			attributes: Schema.fromJsonString(Attributes),
+			error: SpanMetadata.fields.error,
+			exception: SpanMetadata.fields.exception,
 			failed: Schema.BooleanFromBit,
 			name: Schema.String,
 			statement: Schema.OptionFromNullOr(Schema.String)
 		}),
 		execute: locator => sql`
-				SELECT spans.attributes, spans.name, spans.status = 1 AS failed, statements.text AS statement
+				SELECT spans.attributes, spans.error, spans.exception, spans.name, spans.status = 1 AS failed, statements.text AS statement
 				FROM traces JOIN spans ON spans.trace = traces.id
 				LEFT JOIN statements ON spans.statement = statements.id
 				WHERE traces.traceId = unhex(${locator.traceId}) AND spans.span = unhex(${locator.spanId})
@@ -309,6 +311,8 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 				onNone: () => Record.remove(row.attributes, 'db.query.text'),
 				onSome: text => Record.set(row.attributes, 'db.query.text', text)
 			}),
+			error: row.error,
+			exception: row.exception,
 			failed: row.failed,
 			name: row.name
 		}))

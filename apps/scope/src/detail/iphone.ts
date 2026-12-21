@@ -21,7 +21,7 @@ import {logRow} from '#list/iphone.ts'
 import {metricDetail} from '#metrics/iphone.ts'
 import {parentSearch} from '#operations/screen.ts'
 import {DiagnosticRead, SpanLocator, type TraceSpan} from '#telemetry/contract.ts'
-import {logRows, spanDetail, spanFailureText} from '#telemetry/screen.ts'
+import {logRows, spanDetail, spanSummary} from '#telemetry/screen.ts'
 import {spanRows} from '#traces/iphone.ts'
 import {SPAN_STATES, TRACE_WORDS, traceNotes, milliseconds, type Disclosures} from '#traces/screen.ts'
 
@@ -61,7 +61,7 @@ function spanDetails(
 		span,
 		Option.getOrElse(page.attributes, () => ({}))
 	).fields
-	const cause = span.status === 'ok' ? undefined : spanFailureText(span, page.attributes)
+	const cause = span.status === 'ok' ? undefined : spanSummary(span, page.attributes)
 	const missing = Option.exists(AsyncResult.value(page.result), DiagnosticRead.isAnyOf(['Missing']))
 	return [
 		// Why it failed, in the error's ink, then where it started on the trace's clock.
@@ -122,8 +122,14 @@ function waterfall(screen: ScopeScreen, theme: Theme, ready: Ready) {
 				: section<never>(system, 'waterfall', '', [
 						...spanRows(screen, ready, theme, (span, page) => spanDetails(screen, theme, span, page)),
 						...Option.toArray(
-							Option.map(notes.failure, name =>
-								fact<never>(system, theme, {color: iphonePalettes[theme.scheme].error, id: 'failure', name, wrap: true})
+							Option.map(notes.failure, cause =>
+								fact<never>(system, theme, {
+									color: iphonePalettes[theme.scheme].error,
+									id: 'failure',
+									name: Option.getOrElse(cause.error, Function.constant(SPAN_STATES.failed.label)),
+									subtitle: Option.getOrUndefined(cause.detail),
+									wrap: true
+								})
 							)
 						)
 					]),

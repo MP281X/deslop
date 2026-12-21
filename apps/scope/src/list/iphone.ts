@@ -26,6 +26,7 @@ import type {MetricRow} from '#metrics/screen.ts'
 import {SEARCH_WORDS} from '#search/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
+import {logSummary} from '#telemetry/shared.ts'
 import {TRACE_WORDS} from '#traces/screen.ts'
 
 // The ink a state word takes: only a state that needs a look has one.
@@ -50,14 +51,14 @@ export function logRow(
 		.prop('color', log.level === 'error' ? palette.error : warning)
 }
 
-// A latency belongs to the name's first baseline, regardless of the lines below it.
-function heading(theme: Theme, name: string, value: string) {
-	const title = text(name, [
+// Stack latency below the name at large type sizes and in the narrow portrait sidebar.
+function heading(screen: ScopeScreen, theme: Theme, item: RouteRow | AppRow) {
+	const title = text(item.name, [
 		Modifier.cases.lineLimit.make({limit: 1}),
 		Modifier.cases.truncationMode.make({mode: 'middle'})
 	])
-	const latency = text(value, [MONO_VALUE, SECONDARY, Modifier.cases.fixedSize.make({horizontal: true})])
-	if (theme.large) {
+	const latency = text(item.figure, [MONO_VALUE, SECONDARY, Modifier.cases.fixedSize.make({horizontal: true})])
+	if (theme.large || (screen.wide && theme.height > theme.width)) {
 		return system.Column<never>().prop('alignment', 'leading').prop('spacing', 2).children(title, latency)
 	}
 	return system
@@ -99,7 +100,7 @@ function listedRoute(
 				Modifier.cases.accessibilityLabel.make({label: item.label})
 			])
 			.children(
-				heading(theme, item.name, item.figure),
+				heading(screen, theme, item),
 				summary(item.failing ? Option.getOrElse(item.cause, () => item.line) : item.line, theme, item.tone),
 				item.failing &&
 					Option.isSome(item.cause) &&
@@ -141,7 +142,7 @@ function appRows(screen: ScopeScreen, theme: Theme, app: AppRow, shown: Option.O
 								.prop('alignment', 'leading')
 								.prop('spacing', 2)
 								.children(
-									heading(theme, app.name, app.figure),
+									heading(screen, theme, app),
 									summary(expanded ? app.expandedLine : app.line, theme, app.tone),
 									Array.isReadonlyArrayEmpty(app.bars)
 										? undefined
@@ -268,7 +269,7 @@ function logRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 				const line = logRow(theme.scheme, {
 					id: `log:${log.id}`,
 					level: log.level,
-					message: `${filter.prefix(log)}${log.message}`,
+					message: `${filter.prefix(log)}${logSummary(log.message, log.level)}`,
 					time: inZone(log.time, 'second')
 				})
 				return Option.match(log.trace, {

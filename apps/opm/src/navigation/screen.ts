@@ -6,7 +6,6 @@ import {
 	Effect,
 	Function,
 	HashMap,
-	Number,
 	Option,
 	Order,
 	Predicate,
@@ -87,8 +86,6 @@ export const Message = UiSchema.TaggedEnum({
 	ReaderLayout: {size: ReaderSize},
 	Route: {route: OpmRoute},
 	SaveSeen: {sequence: Schema.Natural},
-	// The scrubber was let go on a page of the chapter shown: its place in the strip.
-	Scrubbed: {page: Schema.Natural},
 	Searched: {query: Schema.String},
 	Select: {chapter: Schema.Option(ChapterKey)}
 })
@@ -292,16 +289,6 @@ export function chapterParts(
 				Message.SaveSeen({
 					sequence: Option.match(issue, {onNone: () => model.seenSave, onSome: place => place.sequence})
 				})
-			)
-		),
-		// The scrubber let go on a page of the chapter, as its place in the strip.
-		scrubbed: p.part((el, event: string, start: number) =>
-			el.on(event, payload =>
-				pipe(
-					Schema.decodeUnknownOption(Schema.Struct({value: Schema.NumberFromString.check(Schema.isInt())}))(payload),
-					Option.map(moved => Message.Scrubbed({page: Number.max(0, Number.decrement(start + moved.value))})),
-					Option.getOrUndefined
-				)
 			)
 		),
 		// Each edit of the search.

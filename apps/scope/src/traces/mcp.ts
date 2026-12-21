@@ -10,7 +10,6 @@ import {
 	Record,
 	Schema,
 	Stream,
-	String,
 	Struct,
 	Tuple,
 	pipe
@@ -25,7 +24,7 @@ import {landedPage, landedTrace} from './screen.ts'
 import {traceContent} from './web.ts'
 
 import {CompactLog, ToolAttributes} from '#search/contract.ts'
-import {attributesFlat, compactLog, diagnosticText} from '#search/results.ts'
+import {attributesFlat, compactLog} from '#search/results.ts'
 import {
 	AppName,
 	DiagnosticQuery,
@@ -39,7 +38,7 @@ import {
 import type {Attributes, DiagnosticLog, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 import {spanFailureText} from '#telemetry/screen.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
-import {brokenSpans, diagnosis} from '#telemetry/shared.ts'
+import {brokenSpans, diagnosticText, failureMessage} from '#telemetry/shared.ts'
 
 // The failing span's own lines the model reads; the page shows every span's.
 const FAILURE_LOGS = 10
@@ -189,7 +188,7 @@ function selectTimeline(tree: TraceTree) {
 export function verdictOf(
 	tree: TraceTree,
 	failureLogs: readonly DiagnosticLog[],
-	spanAttributes: Readonly<Record<string, Attributes>> = {}
+	diagnostics: Readonly<Record<string, {attributes: Attributes; message: Option.Option<string>}>> = {}
 ) {
 	const plan = selectTimeline(tree)
 	const traceApp = Option.map(plan.root, span => appName(span.service))
@@ -205,7 +204,10 @@ export function verdictOf(
 			const key = SpanLocator.key(span)
 			const failed = HashSet.has(plan.broken, key)
 			const spanApp = appName(span.service)
-			const failure = failed ? spanFailureText(span, Record.get(spanAttributes, key), diagnosis) : undefined
+			const diagnostic = diagnostics[key]
+			const failure = failed
+				? spanFailureText(span, Option.fromUndefinedOr(diagnostic?.attributes), diagnostic?.message)
+				: undefined
 			return TimelineSpan.make({
 				app: Option.liftPredicate(spanApp, value => !Option.contains(traceApp, value)),
 				detail: Predicate.isUndefined(failure) ? Option.none() : failure.detail,
@@ -213,7 +215,7 @@ export function verdictOf(
 				logs: pipe(
 					tree.failure,
 					Option.filter(locator => SpanLocator.same(span, locator) && Array.isReadonlyArrayNonEmpty(failureLogs)),
-					Option.map(() => Array.map(failureLogs, log => pipe(log.message, diagnosticText, String.slice(0, 300))))
+					Option.map(() => Array.map(failureLogs, log => diagnosticText(log.message)))
 				),
 				ms: Duration.toMillis(span.durationMs),
 				name: diagnosticText(span.name),
@@ -234,7 +236,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 		const failureAttributes = Effect.fnUntraced(function* (ids: readonly TraceId[], span: SpanLocator) {
 			return yield* Effect.map(
 				telemetry.readAttributes(ids, span),
-				Option.map(row => Tuple.make(SpanLocator.key(span), row.attributes))
+				Option.map(row => Tuple.make(SpanLocator.key(span), {attributes: row.attributes, message: failureMessage(row)}))
 			)
 		})
 		const verdict = Effect.fnUntraced(function* (id: TraceId) {
@@ -244,14 +246,10 @@ export const traceAppHandlers = traceAppTools.toLayer(
 				onSome: span => Effect.map(logsOf(read.ids, span, FAILURE_LOGS), Struct.get('logs'))
 			})
 			const plan = selectTimeline(read.tree)
-			// Enrich failed timeline spans that lack an explicit StatusCode error message with their HTTP attributes.
+			// Only the selected failures need their full messages beyond the live timeline's frame limit.
 			const [attributeRows, attributeErrors] = yield* pipe(
 				plan.selected,
-				Array.filter(
-					span =>
-						HashSet.has(plan.broken, SpanLocator.key(span)) &&
-						!Option.exists(diagnosis(span), String.startsWith('StatusCode error ('))
-				),
+				Array.filter(span => HashSet.has(plan.broken, SpanLocator.key(span))),
 				Effect.partition(span => failureAttributes(read.ids, SpanLocator.of(span)), {concurrency: 4})
 			)
 			if (Array.isArrayNonEmpty(attributeErrors)) {
@@ -281,7 +279,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 				),
 				error: failed
 					? Option.map(
-							spanFailureText(found.value, Option.some(kept.value.attributes), diagnosis).error,
+							spanFailureText(found.value, Option.some(kept.value.attributes), failureMessage(kept.value)).error,
 							diagnosticText
 						)
 					: Option.none(),
