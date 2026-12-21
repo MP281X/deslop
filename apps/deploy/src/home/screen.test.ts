@@ -41,7 +41,7 @@ it('retains a transient peak and gaps, clipping both ends to the board', () => {
 		ProcessHistory.make({
 			key: 'worker',
 			label: ProcessLabel.make({detail: '', name: 'worker'}),
-			samples: [sample(30_000, 98), sample(35_000, 12), sample(60_000, 86), sample(3_630_000, 6), sample(3_660_001, 80)]
+			samples: [sample(0, 98), sample(1000, 86), sample(60_000, 12), sample(3_630_000, 6), sample(3_660_001, 80)]
 		})
 	)
 	assert.deepEqual(points.cpu[0], Option.some(86))

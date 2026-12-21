@@ -137,7 +137,9 @@ export const migrations = {
 					AND json_type(process, '$.label.name') = 'text'
 					AND json_type(process, '$.label.detail') = 'text'
 					AND json_type(process, '$.memory') IN ('integer', 'real')
+					AND ABS(process ->> '$.memory') < 9e999
 					AND COALESCE(json_type(process, '$.cpu'), 'null') IN ('integer', 'real', 'null')
+					AND ABS(COALESCE(process ->> '$.cpu', 0)) < 9e999
 					AND COALESCE(json_type(process, '$.parentKey'), 'null') IN ('text', 'null')
 				GROUP BY app, minute, track
 			)

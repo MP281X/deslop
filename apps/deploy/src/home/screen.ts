@@ -272,15 +272,15 @@ export function hourOf(board: Board) {
 }
 
 // Keep brief spikes, even in a minute with just one observation. Missing processes leave a gap.
-// A process can be read after the board was: a peak it reaches within the running slot still counts, as it stands for the lower one before it.
+// A slot holds one peak, whenever in it that came, so slots count whole: the running one, though read after the board was, and the oldest, though only partly inside the span.
 export function processPeaks(board: Board, track: Pick<ProcessHistory, 'samples'>) {
 	const cpu = Array.makeBy(SLOTS, () => Option.none<number>())
 	const memory = Array.makeBy(SLOTS, () => Option.none<number>())
-	const end = DateTime.toEpochMillis(board.time)
+	const oldest = Math.floor(DateTime.toEpochMillis(board.time) / board.slot) - SLOTS
 	for (const sample of track.samples) {
-		const time = DateTime.toEpochMillis(sample.time)
-		const i = Number.max(0, slotNumber(board.slot, time) - board.first)
-		if (time > end - board.slot * SLOTS && i < SLOTS) {
+		const slot = slotNumber(board.slot, DateTime.toEpochMillis(sample.time))
+		const i = Number.max(0, slot - board.first)
+		if (slot >= oldest && i < SLOTS) {
 			Option.map(sample.cpu, value => {
 				cpu[i] = Option.some(Number.max(Option.getOrUndefined(cpu[i] ?? Option.none()) ?? 0, value))
 			})

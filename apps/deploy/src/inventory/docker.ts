@@ -23,9 +23,9 @@ function healthOf(row: {readonly State: string; readonly Status: string}) {
 	return 'quiet' as const
 }
 
-// The host ports one entry of Docker's list publishes, a range on each of its ports; an entry without an arrow publishes none. SCTP has no place among the bindings.
+// The host ports one entry of Docker's list publishes, a range on each of its ports; a port alone publishes none. SCTP has no place among the bindings.
 function publishedPorts(entry: string) {
-	if (!String.includes(entry, '->')) return Result.succeed([])
+	if (Option.isSome(String.match(entry, /^(?:[0-9]+(?:-[0-9]+)?\/(?:tcp|udp|sctp))?$/iu))) return Result.succeed([])
 
 	return pipe(
 		String.match(

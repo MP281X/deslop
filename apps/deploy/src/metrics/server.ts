@@ -35,17 +35,7 @@ import type {SqlError} from 'effect/sql'
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {HistoryQuery, HistoryRead} from './contract.ts'
-import type {
-	AppSample,
-	Disk,
-	HistoryMinutes,
-	HistoryPoint,
-	MetricSource,
-	ProcessMinute,
-	Sample,
-	Counters,
-	Point
-} from './contract.ts'
+import type {AppSample, Disk, HistoryMinutes, HistoryPoint, MetricSource, Sample, Counters, Point} from './contract.ts'
 import {SERIES, alignedSamples, expired, EMPTY_HISTORY, historySamples, rollup, updateHistory} from './history.ts'
 import {watchJournal, watchStarts} from './journal.ts'
 import {machineSampler} from './machine-sampler.ts'
@@ -104,9 +94,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 				Array.dedupe,
 				Array.filter(app => !HashMap.has(held, minuteKey({app, minute})))
 			)
-			const stored = yield* Array.isArrayNonEmpty(apps)
-				? asHistoryError(store.listAppsMinute({apps, minute}))
-				: Effect.succeed(Array.empty<ProcessMinute>())
+			const stored = yield* asHistoryError(store.listAppsMinute({apps, minute}))
 			const [rows, joined] = joinReading(HashMap.setMany(held, HashMap.toEntries(keyedMinutes(stored))), current)
 			yield* Ref.set(processMinutes, joined)
 			yield* PubSub.publish(processChanges, {error: Option.none(), rows})

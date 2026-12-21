@@ -142,7 +142,13 @@ export function makeStore(sql: SqlClient.SqlClient) {
 				)
 		}),
 		deleteExpiredProcesses,
-		listAppsMinute: (query: Parameters<typeof listAppsMinute>[0]) => Effect.map(listAppsMinute(query), readableMinutes),
+		listAppsMinute: (query: {readonly apps: readonly ProcessMinute['app'][]; readonly minute: number}) =>
+			pipe(
+				query.apps,
+				Array.chunksOf(500),
+				Effect.forEach(apps => listAppsMinute({apps, minute: query.minute}), {concurrency: 1}),
+				Effect.map(chunks => readableMinutes(Array.flatten(chunks)))
+			),
 		listBuckets,
 		listProcessMinutes: (query: Parameters<typeof listProcessRows>[0]) =>
 			Effect.map(listProcessRows(query), readableMinutes),
