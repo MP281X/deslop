@@ -101,7 +101,10 @@ it.effect(
 		})
 		assert.deepStrictEqual(Array.map((yield* Queue.take(first)).upsert, Struct.get('key')), [joined.key])
 		yield* Queue.take(second)
+		// A minute partly inside the hour stays until all of it has left.
 		yield* TestClock.adjust('55 seconds')
+		assert.strictEqual(yield* Queue.size(second), 0)
+		yield* TestClock.adjust('1 minute')
 		const expired = yield* Queue.take(second)
 		assert.deepStrictEqual(expired.remove, [1])
 		assert.isEmpty(expired.upsert)

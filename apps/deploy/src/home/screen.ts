@@ -272,14 +272,15 @@ export function hourOf(board: Board) {
 }
 
 // Keep brief spikes, even in a minute with just one observation. Missing processes leave a gap.
+// A process can be read after the board was: a peak it reaches within the running slot still counts, as it stands for the lower one before it.
 export function processPeaks(board: Board, track: Pick<ProcessHistory, 'samples'>) {
 	const cpu = Array.makeBy(SLOTS, () => Option.none<number>())
 	const memory = Array.makeBy(SLOTS, () => Option.none<number>())
 	const end = DateTime.toEpochMillis(board.time)
 	for (const sample of track.samples) {
 		const time = DateTime.toEpochMillis(sample.time)
-		if (time > end - board.slot * SLOTS && time <= end) {
-			const i = Number.max(0, slotNumber(board.slot, time) - board.first)
+		const i = Number.max(0, slotNumber(board.slot, time) - board.first)
+		if (time > end - board.slot * SLOTS && i < SLOTS) {
 			Option.map(sample.cpu, value => {
 				cpu[i] = Option.some(Number.max(Option.getOrUndefined(cpu[i] ?? Option.none()) ?? 0, value))
 			})
@@ -326,7 +327,7 @@ export type ProcessRowSeries = {
 	readonly stopped: boolean
 }
 
-// Inventory can lead history by a scan. Keep new children visible while their first sample arrives.
+// Inventory can lead history by a scan. Keep new children visible while their first sample arrives, without a reading: the list holds an app's readings back, so the one it has can be old.
 // During a rollout an older executable summary can overlap several newer instance tracks.
 function appProcesses(
 	board: Board,
@@ -374,17 +375,7 @@ function appProcesses(
 						Option.exists(options.processesAt, time => DateTime.isGreaterThanOrEqualTo(time, sample.time))
 					)
 				return {
-					...processPeaks(hourOf(board), {
-						samples:
-							track?.samples ??
-							(Predicate.isUndefined(measured)
-								? []
-								: Option.toArray(
-										Option.map(options.processesAt, time =>
-											ProcessUsage.make({cpu: measured.cpu, memory: measured.memory, time})
-										)
-									))
-					}),
+					...processPeaks(hourOf(board), {samples: track?.samples ?? []}),
 					key: row.key,
 					label: measured?.label ?? row.label,
 					parentKey: Option.orElse(row.parentKey, () => measured?.parentKey ?? Option.none<string>()),
@@ -585,8 +576,15 @@ export function heatLine(app: ReturnType<typeof listItem>) {
 	)
 }
 
-// What a job says under its name: when it runs next, after what went wrong in its last run.
-export function jobLine(app: ReturnType<typeof listItem>) {
+// What follows a failed job's state: why, and when it runs next.
+export function failedRun(app: ReturnType<typeof listItem>) {
+	if (!app.job || app.item.health === 'quiet') return []
+	return Array.getSomes([Option.fromUndefinedOr(app.reason), Option.map(app.item.next, () => app.next.text)])
+}
+
+// What a row says under its name: a job when it runs next, after what went wrong in its last run.
+export function rowLine(app: ReturnType<typeof listItem>) {
+	if (!app.job) return heatLine(app)
 	if (app.item.health === 'quiet') return Option.some(app.trailing)
 	return pipe(
 		[heatLine(app), Option.map(app.item.next, () => app.next.text)],

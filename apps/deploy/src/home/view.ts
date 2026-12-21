@@ -31,7 +31,7 @@ import {
 	PREVIEW,
 	PROCESS_HOUR,
 	alarmOf,
-	heatLine,
+	failedRun,
 	restartMark,
 	lookRank,
 	hourOf,
@@ -39,6 +39,7 @@ import {
 	peakSlot,
 	peakTone,
 	restartsLine,
+	rowLine,
 	spikes,
 	saysState,
 	sortLabel,
@@ -205,13 +206,15 @@ function appRow(h: WebHost, screen: ListPageOptions, app: App, rowUsage: Option.
 		Array.filter(String.isNonEmpty),
 		Array.join(' · ')
 	)
+	// Beside a state column only what the state leaves out.
+	const notes = [...failedRun(app), ...Option.toArray(Option.fromUndefinedOr(restarts))]
 	return TableRow(h, {key: app.id}).children(
 		Cell(h, COLUMNS.name, {name: true}).children(
 			cover(h, app.item),
 			name,
 			screen.page === 'apps'
 				? String.isNonEmpty(line) && Meta(h, line, Option.none(), {tone: stateTone})
-				: Predicate.isNotUndefined(restarts) && Meta(h, restarts)
+				: Array.isReadonlyArrayNonEmpty(notes) && Meta(h, Array.join(notes, ' · '))
 		),
 		screen.page !== 'apps' &&
 			Cell(h, COLUMNS.status).children(
@@ -386,7 +389,7 @@ export function heatTable(h: WebHost, screen: CanvasOptions) {
 							)
 						),
 						Option.getOrUndefined(
-							Option.map(heatLine(entry.app), line =>
+							Option.map(rowLine(entry.app), line =>
 								Meta(h, line, Option.none(), {tone: Option.getOrUndefined(alarmOf(entry.app.status.tone))})
 							)
 						)

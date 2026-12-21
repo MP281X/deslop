@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Function, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Effect, Function, Number, Option, Record, Result, Schema, String, Struct, pipe} from 'effect'
 
 import {InventoryItem, ItemId} from './contract.ts'
 import {readRows} from './parse.ts'
@@ -21,6 +21,48 @@ function healthOf(row: {readonly State: string; readonly Status: string}) {
 	// A container between crashed runs is in trouble, as a unit waiting out its restart is.
 	if (row.State === 'restarting') return 'error' as const
 	return 'quiet' as const
+}
+
+// The host ports one entry of Docker's list publishes, a range on each of its ports; an entry without an arrow publishes none. SCTP has no place among the bindings.
+function publishedPorts(entry: string) {
+	if (!String.includes(entry, '->')) return Result.succeed([])
+
+	return pipe(
+		String.match(
+			entry,
+			/^(?<host>[0-9.]+|\[[^\]]+\]|::):(?<from>[0-9]+)(?:-(?<to>[0-9]+))?->[0-9]+(?:-[0-9]+)?\/(?<protocol>tcp|udp|sctp)$/iu
+		),
+		Option.flatMap(match => {
+			const from = Number.parse(match.groups?.['from'] ?? '')
+			return Option.all({
+				from,
+				host: Option.fromUndefinedOr(match.groups?.['host']),
+				protocol: Option.map(Option.fromUndefinedOr(match.groups?.['protocol']), String.toLowerCase),
+				to: Option.match(Option.fromUndefinedOr(match.groups?.['to']), {onNone: () => from, onSome: Number.parse})
+			})
+		}),
+		Option.filter(range => range.from > 0 && range.from <= range.to && range.to <= 65_535),
+		Option.map(range =>
+			range.protocol === 'sctp'
+				? []
+				: Array.map(Array.range(range.from, range.to), port => ({
+						address: `${range.host}:${port}`,
+						port,
+						protocol: range.protocol === 'udp' ? ('udp' as const) : ('tcp' as const)
+					}))
+		),
+		Result.fromOption(() => entry)
+	)
+}
+
+function bindingsOf(row: Container) {
+	const [published, unread] = pipe(
+		row.Ports,
+		String.split(','),
+		Array.map(entry => publishedPorts(String.trim(entry))),
+		Array.separate
+	)
+	return {published: Array.flatten(published), whole: Array.isArrayEmpty(unread)}
 }
 
 // When each container's current run began, by the ID `docker ps` shows, from one `docker inspect --format '{{.Id}} {{.State.StartedAt}}'` line per container. Docker's full ID starts with the short one.
@@ -102,19 +144,7 @@ export function dockerSource(command: Command) {
 										protocol: 'tcp' as const
 									})
 								),
-								...Array.map(
-									Array.fromIterable(
-										String.matchAll(
-											row.Ports,
-											/(?<host>[0-9.]+|\[[0-9a-f:]+\]):(?<port>[0-9]+)->[0-9]+\/(?<protocol>tcp|udp)/giu
-										)
-									),
-									match => ({
-										address: `${match.groups?.['host']}:${match.groups?.['port']}`,
-										port: Option.getOrElse(Number.parse(match.groups?.['port'] ?? ''), Function.constant(0)),
-										protocol: match.groups?.['protocol'] === 'udp' ? ('udp' as const) : ('tcp' as const)
-									})
-								)
+								...bindingsOf(row).published
 							],
 							binding => binding.port > 0 && binding.port <= 65_535
 						)
@@ -139,7 +169,8 @@ export function dockerSource(command: Command) {
 					url: Option.none()
 				})
 			),
-			unreadable: read.containers.unreadable
+			// A container with a port it could not read counts too: that port must not pass for a free one.
+			unreadable: read.containers.unreadable + Array.countBy(read.containers.rows, row => !bindingsOf(row).whole)
 		}))
 	)
 }

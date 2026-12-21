@@ -23,7 +23,7 @@ import {
 
 import {ProcessMinute, ProcessPeak} from './contract.ts'
 import type {AppHistoryFrame, AppHour} from './contract.ts'
-import {historyFrames, minuteOf, packAppHistory, processTrackUsage, sameHistoryInfo} from './shared.ts'
+import {historyFrames, minuteOf, oldestMinute, packAppHistory, processTrackUsage, sameHistoryInfo} from './shared.ts'
 import type {HistorySnapshot} from './shared.ts'
 
 import {AppRequest} from '#inventory/contract.ts'
@@ -67,8 +67,12 @@ function joinPeaks(peaks: readonly ProcessPeak[], reading: readonly ProcessTrack
 	return joined.length === peaks.length && Array.every(joined, (peak, index) => peak === peaks[index]) ? peaks : joined
 }
 
+export function minuteKey(row: {readonly app: AppRequest['id']; readonly minute: number}) {
+	return `${row.minute}:${row.app}`
+}
+
 export function keyedMinutes(rows: readonly ProcessMinute[]) {
-	return HashMap.fromIterable(Array.map(rows, row => Tuple.make(`${row.minute}:${row.app}`, row)))
+	return HashMap.fromIterable(Array.map(rows, row => Tuple.make(minuteKey(row), row)))
 }
 
 // One reading of every app, joined into the minutes held: the rows it changed or confirmed, then all of them.
@@ -86,7 +90,7 @@ export function joinReading(
 		Record.values,
 		Array.map(group => {
 			const app = group[0].app
-			const known = HashMap.get(held, `${minute}:${app}`)
+			const known = HashMap.get(held, minuteKey({app, minute}))
 			const peaks = Option.match(known, {onNone: Array.empty<ProcessPeak>, onSome: Struct.get('processes')})
 			const processes = joinPeaks(peaks, processTrackUsage(Array.map(group, Struct.get('process'))), current.time)
 			return pipe(
@@ -133,8 +137,7 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 					Effect.fnUntraced(function* (state: State, update: Option.Option<ProcessUpdate>) {
 						const time = yield* DateTime.now
 						const newest = minuteOf(time)
-						// The hour's chart has sixty slots, the running minute the last.
-						const from = newest - 59
+						const from = oldestMinute(time)
 						const next = yield* Option.match(state.readTime, {
 							onNone: Function.constTrue,
 							onSome: at => DateTime.isLessThan(time, at)

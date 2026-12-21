@@ -118,17 +118,28 @@ export const migrations = {
 				PRIMARY KEY (app, minute)
 			) STRICT, WITHOUT ROWID
 		`
+		// Only keys and labels taken from the executable may be published; the oldest rows took theirs from command arguments. A damaged reading or process is left behind alone.
 		// `key` would name json_each's own column, the process's place in the reading.
 		yield* sql`
 			INSERT INTO process_minutes (app, minute, processes)
 			SELECT app, minute, json_group_array(json_patch('{}', json_object(
 				'cpu', cpu, 'key', track, 'label', json(label), 'memory', memory, 'parentKey', parentKey, 'time', time)))
 			FROM (
-				SELECT s.app, (s.time - 1) / 60000 AS minute, j.value ->> '$.key' AS track,
-					j.value -> '$.label' AS label, MAX(j.value ->> '$.cpu') AS cpu,
-					MAX(j.value ->> '$.memory') AS memory, MIN(j.value ->> '$.parentKey') AS parentKey, MAX(s.time) AS time
-				FROM process_samples s, json_each(s.processes) j
-				GROUP BY s.app, minute, track
+				SELECT app, (at - 1) / 60000 AS minute, process ->> '$.key' AS track,
+					process -> '$.label' AS label, MAX(process ->> '$.cpu') AS cpu,
+					MAX(process ->> '$.memory') AS memory, MIN(process ->> '$.parentKey') AS parentKey, MAX(at) AS time
+				FROM (
+					SELECT s.app, s.time AS at, CASE WHEN j.type = 'object' THEN j.value END AS process
+					FROM process_samples s, json_each(CASE WHEN json_valid(s.processes) THEN s.processes ELSE '[]' END) j
+				)
+				WHERE process ->> '$.key' GLOB 'executable:*'
+					AND json_type(process, '$.key') = 'text'
+					AND json_type(process, '$.label.name') = 'text'
+					AND json_type(process, '$.label.detail') = 'text'
+					AND json_type(process, '$.memory') IN ('integer', 'real')
+					AND COALESCE(json_type(process, '$.cpu'), 'null') IN ('integer', 'real', 'null')
+					AND COALESCE(json_type(process, '$.parentKey'), 'null') IN ('text', 'null')
+				GROUP BY app, minute, track
 			)
 			GROUP BY app, minute
 		`

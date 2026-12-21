@@ -41,13 +41,20 @@ it('retains a transient peak and gaps, clipping both ends to the board', () => {
 		ProcessHistory.make({
 			key: 'worker',
 			label: ProcessLabel.make({detail: '', name: 'worker'}),
-			samples: [sample(30_000, 98), sample(35_000, 12), sample(60_000, 86), sample(3_630_000, 6), sample(3_630_001, 80)]
+			samples: [sample(30_000, 98), sample(35_000, 12), sample(60_000, 86), sample(3_630_000, 6), sample(3_660_001, 80)]
 		})
 	)
 	assert.deepEqual(points.cpu[0], Option.some(86))
 	assert.deepEqual(points.memory[0], Option.some(88))
 	assert.deepEqual(points.cpu[1], Option.none())
 	assert.deepEqual(points.cpu[59], Option.some(6))
+	// The running minute's peak rose since the board was read.
+	const risen = ProcessHistory.make({
+		key: 'worker',
+		label: ProcessLabel.make({detail: '', name: 'worker'}),
+		samples: [sample(3_659_000, 93)]
+	})
+	assert.deepEqual(processPeaks(board, risen).cpu[59], Option.some(93))
 })
 
 it("draws a process's last hour on an hour board over a longer range, and keeps no slot in the future", () => {
@@ -147,7 +154,8 @@ it('opens a whole workload or a detail root, keeping live and sampled descendant
 	)
 	assert.deepStrictEqual(open.rows[0]?.row.cpu[59], Option.some(5))
 	assert.deepStrictEqual(open.rows[1]?.row.cpu[58], Option.some(3))
-	assert.deepStrictEqual(open.rows[2]?.row.memory[59], Option.some(10))
+	// Its first sample is still to come, and the list's own reading of it may be old.
+	assert.isTrue(Array.every(open.rows[2]?.row.memory ?? [], Option.isNone))
 	assert.isTrue(Array.every(open.rows, entry => Option.isNone(entry.toggle)))
 	assert.isEmpty(subtree(board, item, {...state, expanded: toggleRoot(expanded, closed.id)}).rows)
 	const detail = subtree(board, item, {...state, expanded}, {detail: true})

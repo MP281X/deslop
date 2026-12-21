@@ -37,13 +37,12 @@ import {
 	Metric,
 	Sort,
 	heatOf,
-	heatLine,
 	alarmOf,
 	restartMark,
 	heatOrder,
 	heatTier,
 	hostBands,
-	jobLine,
+	rowLine,
 	latestOf,
 	lookRank,
 	timeline,
@@ -237,7 +236,7 @@ function rankedHeat(
 						Option.liftPredicate(
 							pipe(
 								[
-									app.job ? jobLine(app) : heatLine(app),
+									rowLine(app),
 									Option.map(
 										Option.fromUndefinedOr(restartMark(app.restarts)),
 										mark => `${mark} · ${restartWindow(read.board.range)}`

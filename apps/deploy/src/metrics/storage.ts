@@ -6,6 +6,9 @@ import type {SqlClient} from 'effect/sql'
 import {AppHistory, AppStorageHistory, MachineSample, ProcessMinute, Sample} from './contract.ts'
 import {STEPS, retention} from './history.ts'
 
+// One unreadable minute leaves a gap, not an unreadable hour.
+const readableMinutes = Array.filterMap((row: unknown) => Schema.decodeUnknownResult(ProcessMinute)(row))
+
 // The history's tables, as the sampler writes them and the charts read them.
 export function makeStore(sql: SqlClient.SqlClient) {
 	// Legacy app rows have no CPU coverage; never infer it from the machine. A measured empty app list is distinct from an unread one.
@@ -102,17 +105,20 @@ export function makeStore(sql: SqlClient.SqlClient) {
 			sql`${joinedSamples} WHERE s.step = ${query.step} AND s.since > ${query.after} GROUP BY s.step, s.since ORDER BY s.since`
 	})
 	const listProcessRows = SqlSchema.findAll({
-		Request: Schema.Struct({app: Schema.Option(ProcessMinute.fields.app), from: ProcessMinute.fields.minute}),
+		Request: Schema.Struct({app: ProcessMinute.fields.app, from: ProcessMinute.fields.minute}),
 		Result: Schema.Unknown,
 		execute: query =>
-			sql`SELECT * FROM ${sql(ProcessMinute.table)} WHERE minute >= ${query.from}${Option.match(query.app, {
-				onNone: () => sql``,
-				onSome: app => sql` AND app = ${app}`
-			})}`
+			sql`SELECT * FROM ${sql(ProcessMinute.table)} WHERE app = ${query.app} AND minute >= ${query.from}`
 	})
 	const saveProcessMinutes = SqlSchema.void({
 		Request: Schema.NonEmptyArray(ProcessMinute.insert),
 		execute: rows => sql`INSERT OR REPLACE INTO ${sql(ProcessMinute.table)} ${sql.insert(rows)}`
+	})
+	const listAppsMinute = SqlSchema.findAll({
+		Request: Schema.Struct({apps: Schema.NonEmptyArray(ProcessMinute.fields.app), minute: ProcessMinute.fields.minute}),
+		Result: Schema.Unknown,
+		execute: query =>
+			sql`SELECT * FROM ${sql(ProcessMinute.table)} WHERE minute = ${query.minute} AND ${sql.in('app', query.apps)}`
 	})
 	const deleteExpiredProcesses = SqlSchema.void({
 		Request: ProcessMinute.fields.minute,
@@ -136,15 +142,13 @@ export function makeStore(sql: SqlClient.SqlClient) {
 				)
 		}),
 		deleteExpiredProcesses,
+		listAppsMinute: (query: Parameters<typeof listAppsMinute>[0]) => Effect.map(listAppsMinute(query), readableMinutes),
 		listBuckets,
-		// One unreadable minute leaves a gap, not an unreadable hour.
 		listProcessMinutes: (query: Parameters<typeof listProcessRows>[0]) =>
-			Effect.map(
-				listProcessRows(query),
-				Array.filterMap(row => Schema.decodeUnknownResult(ProcessMinute)(row))
-			),
+			Effect.map(listProcessRows(query), readableMinutes),
 		listSeries,
-		saveProcessMinutes,
+		saveProcessMinutes: (rows: readonly ProcessMinute[]) =>
+			pipe(rows, Array.chunksOf(500), Effect.forEach(saveProcessMinutes, {concurrency: 1})),
 		saveSamples
 	}
 }

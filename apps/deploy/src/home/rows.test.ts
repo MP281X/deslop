@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
-import {jobLine, lookRank} from './screen.ts'
+import {lookRank, rowLine} from './screen.ts'
 
 import {InventoryItem, ItemId, UnitId} from '#inventory/contract.ts'
 import {listItem} from '#inventory/screen.ts'
@@ -61,7 +61,7 @@ it('says a failed job failed, why, and when it runs next, and only its next run 
 	function job(options: {readonly failed: boolean}) {
 		const row = app('backup', {failed: options.failed})
 		return Option.getOrThrow(
-			jobLine(
+			rowLine(
 				listItem(
 					{exposures: [], item: InventoryItem.make({...row.item, next, running: false, scheduled: Option.some(true)})},
 					NOW,

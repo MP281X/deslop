@@ -222,6 +222,11 @@ export function minuteOf(time: DateTime.Utc) {
 	return Number.decrement(Math.ceil(DateTime.toEpochMillis(time) / 60_000))
 }
 
+// The oldest minute with a reading of the hour before this moment, itself only partly inside it.
+export function oldestMinute(time: DateTime.Utc) {
+	return minuteOf(DateTime.subtractDuration(time, Duration.hours(1)))
+}
+
 export type ProcessFrame = HistoryFrame<number, readonly ProcessPeak[], AppHistoryFrame['status']>
 // Each track is indexed by minute; a rise or an expiry updates only its own tracks.
 type Tracks = HashMap.HashMap<string, HistoryRows<number, ProcessPeak>>

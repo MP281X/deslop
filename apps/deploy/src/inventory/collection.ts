@@ -1,6 +1,6 @@
 import {
 	Array,
-	DateTime,
+	Clock,
 	Duration,
 	Effect,
 	FiberHandle,
@@ -34,11 +34,12 @@ const makeSource = Effect.fnUntraced(function* <E extends {readonly message: str
 	read: Effect.Effect<Read<InventoryItem>, E, R>
 ) {
 	const reading = yield* FiberHandle.make<void, never>()
+	// The monotonic time of the last answer, as a wall clock set back would make an old one recent.
 	const last = yield* Ref.make<{
+		readonly at: Option.Option<Duration.Duration>
 		readonly error: Option.Option<string>
 		readonly items: readonly InventoryItem[]
-		readonly time: Option.Option<DateTime.Utc>
-	}>({error: Option.none(), items: [], time: Option.none()})
+	}>({at: Option.none(), error: Option.none(), items: []})
 	const settle = read.pipe(
 		Effect.timeout(Duration.seconds(20)),
 		Effect.withSpan('Inventory.collect', {attributes: {source: name}}),
@@ -52,8 +53,8 @@ const makeSource = Effect.fnUntraced(function* <E extends {readonly message: str
 		}),
 		Effect.flatMap(
 			Effect.fnUntraced(function* (answer) {
-				const time = yield* DateTime.now
-				yield* Ref.update(last, before => ({...before, ...answer, time: Option.some(time)}))
+				const at = Duration.nanos(yield* Clock.monotonicTimeNanos)
+				yield* Ref.update(last, before => ({...before, ...answer, at: Option.some(at)}))
 			})
 		)
 	)
@@ -62,10 +63,10 @@ const makeSource = Effect.fnUntraced(function* <E extends {readonly message: str
 			yield* FiberHandle.run(reading, settle, {onlyIfMissing: true})
 			const answered = yield* Effect.timeoutOption(FiberHandle.awaitEmpty(reading), GRACE)
 			const found = yield* Ref.get(last)
-			const now = yield* DateTime.now
+			const now = Duration.nanos(yield* Clock.monotonicTimeNanos)
 			const waiting =
 				Option.isNone(answered) &&
-				!Option.exists(found.time, at => pipe(at, DateTime.distance(now), Duration.isLessThan(RECENT)))
+				!Option.exists(found.at, at => pipe(now, Duration.subtract(at), Duration.isLessThan(RECENT)))
 			return {
 				items: found.items,
 				source: SourceRead.make({error: waiting ? Option.some('Still reading') : found.error, name})

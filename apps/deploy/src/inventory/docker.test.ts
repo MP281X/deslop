@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, Option, String, pipe} from 'effect'
+import {Array, DateTime, Effect, Option, String, Struct, pipe} from 'effect'
 
 import {containerStarts, dockerSource} from './docker.ts'
 
@@ -50,6 +50,35 @@ it.effect(
 			]
 		)
 		assert.deepStrictEqual(containerStarts('garbage\n', ['a0']), {})
+	})
+)
+
+function published(ports: string) {
+	return Effect.map(
+		dockerSource(() =>
+			Effect.succeed(`{"ID":"a","Names":"web","Ports":"${ports}","State":"exited","Status":"Exited (0) 2 days ago"}`)
+		),
+		read => [
+			pipe(
+				read.rows,
+				Array.map(Struct.get('bindings')),
+				Array.getSomes,
+				Array.flatten,
+				Array.map(Struct.get('address'))
+			),
+			read.unreadable
+		]
+	)
+}
+
+it.effect(
+	'reads every published port, a range on each of its ports, and counts a container with one it cannot read',
+	Effect.fnUntraced(function* () {
+		assert.deepStrictEqual(
+			yield* published('0.0.0.0:8000-8001->80-81/tcp, [::]:8080->80/tcp, :::9000->90/udp, 443/tcp, 0.0.0.0:7->7/sctp'),
+			[['0.0.0.0:8000', '0.0.0.0:8001', '[::]:8080', ':::9000'], 0]
+		)
+		assert.deepStrictEqual(yield* published('127.0.0.1:8080->bad/tcp, 127.0.0.1:81->81/tcp'), [['127.0.0.1:81'], 1])
 	})
 )
 

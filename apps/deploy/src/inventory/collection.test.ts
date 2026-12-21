@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Duration, Effect, Fiber, Number, Option, Ref} from 'effect'
+import {Array, Duration, Effect, Fiber, Number, Option, Ref, pipe} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -36,5 +36,31 @@ it.effect(
 		// A recent answer stands while the next is read.
 		assert.deepStrictEqual(yield* scan(5), [1, false])
 		assert.strictEqual(yield* Ref.get(reads), 2)
+	}, Effect.scoped)
+)
+
+it.effect(
+	'says an old answer is old even after the clock was set back',
+	Effect.fnUntraced(function* () {
+		const docker = pipe(
+			yield* Ref.make(0),
+			Ref.updateAndGet(Number.increment),
+			Effect.flatMap(count => (count > 1 ? Effect.never : Effect.succeed('')))
+		)
+		const sources = yield* inventorySources(
+			name => {
+				if (name === 'docker') return docker
+				return Effect.succeed(name === 'tailscale' ? '{}' : '[]')
+			},
+			Effect.succeed({rows: [], unreadable: 0})
+		)
+		yield* TestClock.setTime(300_000)
+		yield* sources.rest
+		yield* TestClock.adjust(Duration.minutes(5))
+		yield* TestClock.setTime(301_000)
+		const pending = yield* Effect.forkChild(sources.rest)
+		yield* TestClock.adjust(Duration.seconds(2))
+		const found = Option.getOrThrow(Array.head(yield* Fiber.join(pending)))
+		assert.deepStrictEqual(found.source.error, Option.some('Still reading'))
 	}, Effect.scoped)
 )
