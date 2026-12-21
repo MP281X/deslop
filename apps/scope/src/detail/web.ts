@@ -3,7 +3,7 @@ import {Array, Duration, Function, Number, Option, Predicate} from 'effect'
 import {ticksOf} from '@deslop/components/board'
 import {PAGE_TURNS} from '@deslop/components/components'
 import {NOT_FOUND, durationOf} from '@deslop/components/format'
-import {LOADING, READY} from '@deslop/components/panes'
+import {READY} from '@deslop/components/panes'
 import {sectionOf as sectionNamed} from '@deslop/components/sections'
 import {colors} from '@deslop/components/tokens'
 import {ChartBlock} from '@deslop/components/web/chart'
@@ -21,15 +21,12 @@ import {appMark} from '#activity/web.ts'
 import {noRuns, runsTable} from '#list/web.ts'
 import {metricDetail} from '#metrics/web.ts'
 import {parentSearch} from '#operations/screen.ts'
-import {appName} from '#telemetry/contract.ts'
 import {traceContent} from '#traces/web.ts'
 
 // A run: its root's name, then how it ended, its app, its duration and where it spent its time; its spans on one clock with a page turn where it has several, then its logs.
 function runPage(h: WebHost, screen: ScopeScreen) {
 	const found = screen.detail
 	if (found.state !== 'ready') return {content: Function.constUndefined, read: screen.detailRead, title: 'Run'}
-	if (screen.disclosures.waiting) return {content: Function.constUndefined, read: LOADING, title: 'Run'}
-	const root = Option.getOrUndefined(Array.head(found.chart.rows))?.span
 	const page = Number.increment(found.page)
 	return {
 		code: true,
@@ -49,7 +46,6 @@ function runPage(h: WebHost, screen: ScopeScreen) {
 				.key('previous'),
 			screen.turnTrace(IconButton(h, {...PAGE_TURNS.next, disabled: page >= found.pages}), 'click', page).key('next')
 		],
-		lead: Predicate.isUndefined(root) ? undefined : appMark(h, appName(root.service)),
 		read: screen.detailRead,
 		subtitle: found.pages > 1 ? `${found.heading.subtitle} · page ${page} of ${found.pages}` : found.heading.subtitle,
 		title: found.heading.title
@@ -92,7 +88,7 @@ export function detail(h: WebHost, screen: ScopeScreen): PaneOptions<never> {
 			content: () => [
 				// Its p95 over the range against its usual, the part over it in the warning ink.
 				...Option.toArray(
-					Option.map(route.chart({progress: colors.muted, warning: colors.warning}), chart =>
+					Option.map(route.chart({error: colors.error, progress: colors.muted, warning: colors.warning}), chart =>
 						Block(h, {key: 'chart'}).children(
 							ChartBlock(h, {
 								caption: chart.caption,

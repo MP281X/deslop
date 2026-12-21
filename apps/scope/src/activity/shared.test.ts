@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, Duration, Option} from 'effect'
 
 import {History, HistoryApp, HistoryOperation, HistorySlot} from './contract.ts'
-import {overviewAppHistories} from './shared.ts'
+import {heatOf, overviewAppHistories} from './shared.ts'
 
 import {AppName} from '#telemetry/contract.ts'
 
@@ -49,4 +49,31 @@ it('compares durations on one scale and caps only the part above that operationâ
 			['quiet', []]
 		]
 	)
+})
+
+it('lights a slot for a fast failure while keeping the slower routeâ€™s p95', () => {
+	const history = History.make({
+		apps: [
+			HistoryApp.make({
+				name: AppName.make('stash'),
+				operations: [
+					operation('load', 700, Option.none()),
+					HistoryOperation.make({
+						count: 1,
+						failures: 1,
+						name: 'read',
+						runtime: 'server',
+						slots: [HistorySlot.make({at: FIRST + 8, durationMs: Duration.millis(20), failures: 1, runs: 1})],
+						state: 'failing',
+						usualMs: Option.none()
+					})
+				],
+				slots: [],
+				state: 'partial'
+			})
+		],
+		first: FIRST,
+		slot: 60_000
+	})
+	assert.deepStrictEqual(heatOf(history).bars, [{at: 8, base: 0, excess: 1}])
 })

@@ -149,9 +149,7 @@ export function diagnosticReads(timeline: Option.Option<TraceRead>, diagnostics:
 			onSome: result =>
 				({
 					span: Option.none(),
-					trace: Array.isReadonlyArrayEmpty(result.trace.spans)
-						? Option.some(diagnosticOf(result.trace.id, Option.none(), diagnostics.trace))
-						: Option.none()
+					trace: Option.some(diagnosticOf(result.trace.id, Option.none(), diagnostics.trace))
 				}) satisfies DiagnosticSelection
 		})
 	)

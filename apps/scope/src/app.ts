@@ -32,8 +32,7 @@ export function scopeApp<V extends View.Elements, R>(
 		TraceDisclosures(h, {
 			key: 'disclosures',
 			props: {
-				// A run opens with the span where it broke, else where it spent its time, already expanded, on the web and the iPhone.
-				focus: screen.detail.state === 'ready' ? screen.detail.focus : Option.none(),
+				// Explicit log links open their span. A route opens the full timeline and combined logs.
 				id: screen.detail.state === 'ready' ? Option.some(screen.detail.traceId) : Option.none(),
 				pinned: screen.route.search.span
 			},

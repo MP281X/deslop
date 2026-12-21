@@ -1,11 +1,9 @@
-import {Array, DateTime, Duration, Function, Number, Option, Order, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Order, Predicate, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {READING, countFormat, countOf, durationOf, rangeLabel} from '@deslop/components/format'
-import {verdictOf} from '@deslop/components/verdict'
+import {READING, countFormat, countOf, durationOf} from '@deslop/components/format'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
-import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ListOverview, Search} from '#reads'
 import {ScopeRoute, levelOf, sectionOf, sectionSearch} from '#reads'
@@ -74,15 +72,12 @@ export function routeFace(route: RouteFigures) {
 	const title = appTitle(route.app)
 	const runs = countOf(route.runs, 'run', 'runs')
 	const failing = route.state !== 'healthy' && route.state !== 'slow'
-	// A failing route's app is its mark; its line keeps to how many failed and why, which the web keeps to one line.
+	const failedCount = `${countFormat.format(route.failures)}/${countFormat.format(route.runs)} failed`
 	const facts = failing
-		? [
-				`${countFormat.format(route.failures)} of ${countFormat.format(route.runs)} failed`,
-				...Option.toArray(route.cause)
-			]
+		? [failedCount, title, ...Option.toArray(route.cause)]
 		: [title, ...Option.toArray(Option.map(route.usual, usual => `usually ${durationOf(usual)}`)), runs]
 	const line = lineOf(
-		route.state === 'healthy' ? Option.none() : Option.some(STATE_INFO[route.state].label),
+		route.state === 'healthy' || route.state === 'failing' ? Option.none() : Option.some(STATE_INFO[route.state].label),
 		Array.join(facts, ' · ')
 	)
 	const figure = durationOf(route.p95)
@@ -90,6 +85,8 @@ export function routeFace(route: RouteFigures) {
 		...line,
 		app: route.app,
 		appTitle: title,
+		cause: route.cause,
+		failedCount,
 		failing,
 		figure,
 		label: `${route.name}, ${line.line}, p95 ${figure}`,
@@ -142,6 +139,7 @@ export function routeRowsOf(overview: Option.Option<ListOverview>, read: {readon
 							// The run its row opens, with the span to open in it.
 							run: telling.id,
 							runs: operation.count,
+							runsInRange: operation.traces,
 							state: operation.state,
 							// When it last failed, which orders what needs a look.
 							when: telling.start
@@ -183,6 +181,7 @@ export function lookOf(rows: readonly RouteRow[]) {
 		// A route needs a look while it fails, failed in the range, or runs slower than it usually does.
 		Array.filter(row => row.state !== 'healthy'),
 		Array.sortBy(
+			Order.mapInput(Order.Number, (row: RouteRow) => (row.failing ? 0 : 1)),
 			Order.mapInput(Order.Number, (row: RouteRow) => OPERATION_STATE_RANK[row.state]),
 			Order.mapInput(Order.flip(DateTime.Order), (row: RouteRow) => row.when)
 		)
@@ -271,21 +270,6 @@ export function appRowsOf(
 	)
 }
 
-// The Overview's verdict over what needs a look, by route name.
-export function overviewVerdict(look: readonly RouteRow[]) {
-	return verdictOf(Array.map(look, Struct.get('name')))
-}
-
-// The facts after the Overview's freshness: its window, its apps and its runs.
-export function overviewFacts(apps: readonly AppRow[], routes: readonly RouteRow[], range: TimeFrame) {
-	const runs = Number.sumAll(Array.map(routes, Struct.get('runs')))
-	return [
-		`last ${rangeLabel(range)}`,
-		...(Array.isReadonlyArrayEmpty(apps) ? [] : [countOf(apps.length, 'app', 'apps')]),
-		...(runs > 0 ? [countOf(runs, 'run', 'runs')] : [])
-	]
-}
-
 // What the Overview's search finds: the routes and the apps whose name holds the text, each in its own group.
 export function foundOf(query: string, routes: readonly RouteRow[], apps: readonly AppRow[]) {
 	const text = String.toLowerCase(String.trim(query))
@@ -342,22 +326,29 @@ export function linksOf(search: Search) {
 	}
 }
 
-// The first route needing a look at its telling run, while the Overview stands beside an empty detail.
+// The first failure or, on a healthy overview, the slowest route, while the Overview stands beside an empty detail.
 export function defaultSearch(model: {
 	readonly besideShown: boolean
 	readonly overview: Model['overview']
 	readonly route: ScopeRoute
+	readonly trace?: Model['trace']
 }) {
 	if (!model.besideShown || levelOf(model.route.search) > 0 || sectionOf(model.route.search) !== 'overview') {
 		return Option.none<Search>()
 	}
-	return pipe(
-		routeRowsOf(AsyncResult.value(model.overview), {saved: isSavedRead(model.overview)}),
-		lookOf,
-		Array.head,
-		Option.map(row =>
-			select(model.route.search, {operation: row.key, spanId: Option.none(), traceId: Option.some(row.run)})
-		)
+	const rows = routeRowsOf(AsyncResult.value(model.overview), {saved: isSavedRead(model.overview)})
+	const slowest = slowestOf(rows)
+	// Keep an inspected healthy run while it is still listed, even as the p95 order changes.
+	const current = Option.getOrUndefined(model.trace ?? Option.none())
+	const retained = Predicate.isUndefined(current)
+		? Option.none()
+		: pipe(
+				slowest,
+				Array.findFirst(row => Array.some(row.runsInRange, run => run.id === current.id)),
+				Option.map(row => ({key: row.key, run: current.id}))
+			)
+	return Option.map(Option.firstSomeOf([Array.head(lookOf(rows)), retained, Array.head(slowest)]), row =>
+		select(model.route.search, {operation: row.key, spanId: Option.none(), traceId: Option.some(row.run)})
 	)
 }
 

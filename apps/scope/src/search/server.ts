@@ -165,7 +165,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 			}),
 			Result: Schema.Struct({...Struct.omit(SourceLog.fields, ['level']), severity: Schema.Int}),
 			execute: query => sql`
-				SELECT logs.id, logs.message, logs.severity, logs.time,
+				SELECT logs.id, logs.message, logs.severity, logs.time, resources.service,
 					nullif(lower(hex(traces.traceId)), '') AS trace, nullif(lower(hex(named.span)), '') AS span
 				${telemetry.fragments.logFrom}
 				LEFT JOIN spans AS named ON named.trace = logs.trace AND named.span = logs.span

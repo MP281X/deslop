@@ -12,7 +12,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 import type {ScopeScreen} from '#app'
 
 import {TRACE_WORDS} from './screen.ts'
-import type {Disclosures, SpanState} from './screen.ts'
+import type {Disclosures} from './screen.ts'
 
 import {SpanLocator, type TraceSpan} from '#telemetry/contract.ts'
 
@@ -21,8 +21,8 @@ type WaterfallRowEncoded = {
 	fraction?: number
 	left?: number
 	name: string
-	state?: SpanState
 	ticks?: readonly string[]
+	tint?: string
 	value: string
 }
 const waterfallRow = packageView<WaterfallRowEncoded>('WaterfallRowView', {}, 'ScopeWaterfall')
@@ -70,6 +70,7 @@ export function spanRows(
 			]),
 		...Array.flatMap(ready.chart.rows, row => {
 			const read = screen.disclosures.page(row.id)
+			const denied = row.state === 'denied' ? palette.warning : undefined
 			const open = Predicate.isNotUndefined(read)
 			const button = system
 				.Button<never>()
@@ -87,8 +88,13 @@ export function spanRows(
 						.prop('depth', row.depth)
 						.prop('left', row.left)
 						.prop('fraction', row.fraction)
-						.prop('state', row.state)
-						.prop('modifiers', [Modifier.cases.contentShape.make({shape: 'rectangle'})])
+						.prop('tint', row.state === 'failed' ? palette.error : denied)
+						// Use the list's vertical inset for the button's hit area without spacing the bars farther apart.
+						.prop('modifiers', [
+							Modifier.cases.frame.make({minHeight: Option.some(44)}),
+							Modifier.cases.contentShape.make({shape: 'rectangle'}),
+							Modifier.cases.padding.make({bottom: Option.some(-12), top: Option.some(-12)})
+						])
 				)
 			return [
 				screen.disclosures.toggle(button, 'buttonPress', SpanLocator.of(row.span)),

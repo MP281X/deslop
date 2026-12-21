@@ -2,7 +2,7 @@ import {Array, Duration, Function, Number, Option, Order, Record, Schema, String
 
 import {APP_TITLES} from '@deslop/components/apps'
 import {HEADROOM, bars} from '@deslop/components/board'
-import {countFormat, durationOf, windowOf} from '@deslop/components/format'
+import {countFormat, durationOf, noneOf, windowOf} from '@deslop/components/format'
 import {appMarks} from '@deslop/components/marks'
 import type {SymbolName} from '@deslop/components/model'
 import {sections, STATE_SYMBOLS} from '@deslop/components/sections'
@@ -77,6 +77,44 @@ function historyOf(name: string, state: AppState, samples: ReturnType<typeof sam
 		label: `${name}, ${STATE_INFO[state].label}${spikes ? ', above usual duration' : ''}`,
 		name,
 		state
+	}
+}
+
+// A slot's height is its slowest route p95. Any failure in the slot colours the whole bar,
+// including a fast failure while another route was slow.
+export function heatOf(history: History) {
+	const measured = pipe(
+		history.apps,
+		Array.flatMap(Struct.get('operations')),
+		Array.flatMap(Struct.get('slots')),
+		Array.filter(slot => slot.runs > 0 && slot.at >= history.first && slot.at < history.first + SLOTS)
+	)
+	const slots = Array.groupBy(measured, slot => String.String(slot.at))
+	const failed = Number.sumAll(Array.map(measured, Struct.get('failures')))
+	const runs = Number.sumAll(Array.map(measured, Struct.get('runs')))
+	const samples = Array.makeBy(SLOTS, at => {
+		const rows = slots[String.String(history.first + at)] ?? []
+		return {
+			at,
+			failed: Array.some(rows, row => row.failures > 0),
+			ms: Array.reduce(rows, 0, (high, row) => Number.max(high, Duration.toMillis(row.durationMs))),
+			read: Array.isReadonlyArrayNonEmpty(rows)
+		}
+	})
+	const peak = Array.reduce(samples, 0, (high, sample) => Number.max(high, sample.ms))
+	return {
+		bars: pipe(
+			samples,
+			Array.filter(Struct.get('read')),
+			Array.map(sample => {
+				const height = Number.max(0.1, sample.ms / Number.max(1, peak))
+				return {at: sample.at, base: sample.failed ? 0 : height, excess: sample.failed ? height : 0}
+			})
+		),
+		label:
+			runs === 0
+				? noneOf('runs')
+				: `Peak p95 ${durationOf(Duration.millis(peak))} · ${countFormat.format(failed)}/${countFormat.format(runs)} failed`
 	}
 }
 
@@ -218,7 +256,7 @@ export function figuresLine(figures: Figures) {
 export function routeChart(
 	history: Option.Option<History>,
 	route: {readonly app: AppName; readonly name: string; readonly runtime: string},
-	palette: {readonly progress: string; readonly warning: string}
+	palette: {readonly error: string; readonly progress: string; readonly warning: string}
 ) {
 	return Option.flatMap(history, found =>
 		pipe(
@@ -239,6 +277,11 @@ export function routeChart(
 			})),
 			Option.filter(ran => !Record.isEmptyRecord(ran.byAt)),
 			Option.map(ran => {
+				const failed = pipe(
+					ran.operation.slots,
+					Array.filter(slot => slot.failures > 0),
+					Array.map(Struct.get('at'))
+				)
 				const usual = Option.map(ran.operation.usualMs, Duration.toMillis)
 				const points = Array.makeBy(SLOTS, index => Record.get(ran.byAt, String.String(found.first + index)))
 				const scale =
@@ -253,6 +296,9 @@ export function routeChart(
 						Option.match(point, {
 							onNone: Array.empty,
 							onSome: ms => {
+								if (Array.contains(failed, found.first + index)) {
+									return bars(index, [{color: palette.error, value: ms}], scale)
+								}
 								const within = Option.match(usual, {onNone: () => ms, onSome: high => Number.min(ms, high)})
 								return bars(
 									index,

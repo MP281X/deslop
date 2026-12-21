@@ -445,6 +445,7 @@ export class SourceLog extends Schema.Class<SourceLog, {readonly brand: unique s
 	id: LogId,
 	level: LogLevel,
 	message: Schema.String,
+	service: Span.fields.service,
 	span: Schema.OptionFromNullOr(SpanId),
 	time: StoredLog.fields.time,
 	trace: Schema.OptionFromNullOr(TraceId)

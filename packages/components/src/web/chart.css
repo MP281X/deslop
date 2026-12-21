@@ -44,6 +44,10 @@
 	fill: var(--warning);
 }
 
+.ui-spark[data-failures] [data-excess] {
+	fill: var(--error);
+}
+
 /* Nothing measured yet, or nothing ever: a dashed baseline instead of a flat line. */
 .ui-spark:is([data-empty], [data-pending]) {
 	background: repeating-linear-gradient(to right, var(--line) 0 4px, transparent 4px 8px) bottom / 100% 1px no-repeat;
@@ -434,14 +438,19 @@
 	border-bottom: 1px solid var(--line);
 }
 
+.ui-waterfall-row[data-state='warning'] .ui-waterfall-track > i {
+	background: var(--warning);
+}
+
 @container pane (width < 480px) {
 	.ui-waterfall {
-		grid-template-columns: minmax(0, 1fr) 64px;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 64px;
 	}
-	/* Without the bars the scale has nothing to measure: each duration carries its own unit. */
-	.ui-waterfall-track,
-	.ui-waterfall-ticks,
+	.ui-waterfall-row,
 	.ui-waterfall-scale {
+		column-gap: 8px;
+	}
+	.ui-waterfall-ticks > span:nth-child(even) {
 		display: none;
 	}
 }

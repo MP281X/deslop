@@ -229,7 +229,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 	Effect.gen(function* () {
 		const telemetry = yield* Telemetry
 		function logsOf(ids: readonly TraceId[], span: SpanLocator, limit: number) {
-			return telemetry.readLogs(ids, Option.some(span), Option.none(), limit, {orphans: false})
+			return telemetry.readLogs(ids, Option.some(span), Option.none(), limit)
 		}
 		const failureAttributes = Effect.fnUntraced(function* (ids: readonly TraceId[], span: SpanLocator) {
 			return yield* Effect.map(

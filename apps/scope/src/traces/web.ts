@@ -18,7 +18,7 @@ import type {ColumnOptions, Target} from '@deslop/components/web/table'
 
 import type {ScopeScreen} from '#app'
 
-import {milliseconds, SPAN_STATES, TRACE_WORDS, type Disclosures} from './screen.ts'
+import {milliseconds, traceNotes, SPAN_STATES, TRACE_WORDS, type Disclosures} from './screen.ts'
 import {SpanDirection, SpanNode, spanInDirection} from './shared.ts'
 
 import {SECTIONS} from '#activity/shared.ts'
@@ -55,7 +55,7 @@ export function levelMark(h: WebHost, level: LogLevel) {
 	})
 }
 
-// Log lines in a table that says what they are: each one's level, its words wrapped whole, and its time; a line written in a trace opens it.
+// Log lines in a table that says what they are: each one's level, its words on one scrollable line, and its time; a line written in a trace opens it.
 export function logTable(
 	h: WebHost,
 	options: {
@@ -76,10 +76,10 @@ export function logTable(
 		key: options.key,
 		label: 'Logs',
 		rows: Array.map(options.rows, log => {
-			const text = Text(h, {text: log.text, tone: log.failed ? 'error' : undefined})
-			return TableRow(h, {key: log.id, wrap: true}).children(
+			const text = Text(h, {text: String.replace(log.text, /[\r\n]+/gu, ' '), tone: log.failed ? 'error' : undefined})
+			return TableRow(h, {key: log.id}).children(
 				Cell(h, LOG.level).children(levelMark(h, log.level)),
-				Cell(h, LOG.message, {code: true, name: true}).children(
+				Cell(h, LOG.message, {code: true, name: true, scroll: true}).children(
 					Option.match(log.target, {onNone: () => text, onSome: target => RowTarget(h, target).children(text)})
 				),
 				Cell(h, LOG.time).children(log.time)
@@ -162,7 +162,7 @@ function logLines(
 
 // The trace's own log lines, under the waterfall.
 function traceLogs(h: WebHost, page: ReturnType<typeof logRows>, options: TraceContentOptions) {
-	if (!Array.isReadonlyArrayNonEmpty(page.entries) && Predicate.isUndefined(page.problem)) return false
+	if (!page.more && !Array.isReadonlyArrayNonEmpty(page.entries) && Predicate.isUndefined(page.problem)) return false
 	return Block(h, {flush: true, key: 'logs', label: 'Trace logs'}).children(
 		BlockLabel(h, {count: page.entries.length, label: TRACE_WORDS.traceLogs}),
 		logLines(h, page, {...(Predicate.isNotUndefined(options.screen) && {screen: options.screen})})
@@ -283,5 +283,10 @@ export type TraceReady = Extract<ScopeScreen['detail'], {state: 'ready'}>
 
 // A trace's spans on one clock with its own log lines beneath, as its page draws them.
 export function traceContent(h: WebHost, ready: TraceReady, options: TraceContentOptions) {
-	return [...spanChart(h, ready, options), traceLogs(h, ready.logs, options)] as const
+	const notes = traceNotes(ready, options.page)
+	return [
+		...spanChart(h, ready, options),
+		...Option.toArray(Option.map(notes.failure, text => Notice(h, {text, tone: 'error'}).key('failure'))),
+		traceLogs(h, notes.logs, options)
+	] as const
 }

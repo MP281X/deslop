@@ -162,18 +162,13 @@ export const Model = Schema.Struct({
 	diagnostics: DiagnosticStates,
 	// Every app over the range chosen, in 60 slots.
 	history: HistoryRead,
-	// Whether the verdict shows what needs a look under it; it starts open, so a failure is one tap away.
-	lookOpen: Schema.Boolean,
 	// The metric the URL names, with the range it was read for.
 	metric: Schema.OptionFromOptionalKey(
 		Schema.Struct({app: AppName, name: Schema.String, range: TimeFrame, result: MetricDetailRead})
 	),
 	metrics: MetricListRead,
 	overview: OverviewRead,
-	// Whether an Overview has answered since the page opened: until then the header's controls wait, so they don't jump left as a route opens beside; a reload over another range keeps them, and the focus on them, in place.
 	overviewAnswered: Schema.Boolean,
-	// When the Overview last answered live, which its header says once it stops.
-	overviewAt: Schema.Option(Schema.DateTimeUtc),
 	route: ScopeRoute,
 	savedSignOut: Schema.Boolean,
 	trace: Schema.OptionFromOptionalKey(Schema.Struct({id: TraceId, result: TimelineResult})),
@@ -210,7 +205,6 @@ export const Message = UiSchema.TaggedEnum({
 	Section: {section: Section},
 	// An app's row on the Overview: its routes open under it, or close.
 	ToggleApp: {app: AppName},
-	ToggleLook: {},
 	Trace: {id: TraceId},
 	TracePage: {page: Schema.Natural},
 	TraceRead: {query: TimelineQuery, result: TimelineResult}

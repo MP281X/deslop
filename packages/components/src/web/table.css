@@ -260,6 +260,14 @@ button.ui-fold::before {
 	font-weight: 400;
 }
 
+/* A long log line scrolls under its timestamp, including when it links to a trace. */
+.ui-cell[data-pan] > :is(.ui-text, .ui-tr-link) {
+	overflow-x: auto;
+	text-overflow: clip;
+	white-space: pre;
+	scrollbar-width: thin;
+}
+
 /* A name cut in its middle: its start gives way, its last part always shows. */
 .ui-ends {
 	display: flex;
