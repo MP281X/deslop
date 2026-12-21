@@ -98,7 +98,7 @@ function hostGraphs(screen: DeployScreen, theme: Theme) {
 								Modifier.cases.accessibilityElement.make({children: 'ignore'}),
 								Modifier.cases.accessibilityLabel.make({label: pending ? `${track.label}, ${READING}` : track.summary})
 							])
-							.children(trackHeader(theme, track, CAPTION), trackLine(theme, track, 40))
+							.children(trackHeader(theme, track, {font: CAPTION, stacked: true}), trackLine(theme, track, 40))
 					)
 				),
 			historyTicks(trackAxis(screen.processBoard, screen))

@@ -4,7 +4,7 @@ import {Array, Function, Option, String} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
-import {Axis, Bars, Spark, Stop, Timeline, Tree, TreeRow, Waterfall} from './chart.ts'
+import {Axis, Bars, Moments, Spark, Stop, Timeline, Tracks, Tree, TreeRow, Waterfall} from './chart.ts'
 import {Button, IconButton, Input, Field, Kbd, LinkButton, Search, SegmentButton, Segmented} from './controls.ts'
 import {Block, BlockLabel, Code, Facts, Prose, Readout, Readouts, Stack} from './detail.ts'
 import {Empty, Notice, Spinner, Toast} from './feedback.ts'
@@ -153,6 +153,47 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 		)
 	})
 	const charts = [
+		Block(h, {key: 'tracks', label: 'Usage · 1 h'}).children(
+			Tracks(h, {
+				axis: ['01:05', '01:35', '02:05'],
+				key: 'tracks',
+				label: 'Usage · 1 h',
+				tracks: [
+					{
+						chart: Spark(h, {
+							label: 'CPU peak 88 %',
+							max: 100,
+							peak: {index: 46, tone: 'warning'},
+							points: WAVE,
+							track: true
+						}),
+						key: 'cpu',
+						label: 'CPU',
+						note: 'peak 88 %',
+						tone: 'warning'
+					},
+					{
+						chart: Spark(h, {label: 'RAM peak 2.1 GB', max: 90, points: GAPPED, track: true}),
+						key: 'memory',
+						label: 'RAM',
+						note: 'peak 2.1 GB'
+					},
+					{
+						chart: Moments(h, {
+							at: [11.4, 29, 46.2],
+							from: -0.5,
+							label: 'Restarts, 3 in the last hour',
+							slots: 60,
+							tone: 'error'
+						}),
+						key: 'restarts',
+						label: 'Restarts',
+						note: '3 in 1 h',
+						tone: 'error'
+					}
+				]
+			})
+		),
 		Block(h, {key: 'readout', label: 'CPU · 1 h'}).children(
 			BlockLabel(h, {label: 'CPU · 1 h'}),
 			Readout(h, {context: 'peak at 01:45', value: '62 %'}),

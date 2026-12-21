@@ -74,28 +74,27 @@ export function trackInk(theme: Theme, metric: TimelineMetric) {
 	return metric === 'storage' ? iphonePalettes[theme.scheme].ink2 : resourceInks[theme.scheme][metric]
 }
 
-// A track's quiet header: what it is, and trailing its peak or count, in a state's ink only where it needs a look.
+// A track's quiet header: what it is, and its peak or count, in a state's ink only where it needs a look: trailing on one line over a detail's full width, or under it in the host strip's narrow columns, so neither is ever cut.
 export function trackHeader(
 	theme: Theme,
 	track: {readonly label: string; readonly note: string; readonly tone?: Alarm | undefined},
-	font: Modifier
+	options: {readonly font: Modifier; readonly stacked: boolean}
 ) {
-	return system
-		.Stack<never>()
-		.prop('spacing', 6)
-		.children(
-			text(track.label, [font, SECONDARY, ONE_LINE]),
-			system.Spacer<never>().prop('minLength', 0),
-			text(track.note, [
-				font,
-				DIGITS,
-				ONE_LINE,
-				Modifier.cases.minimumScaleFactor.make({factor: 0.7}),
-				Predicate.isUndefined(track.tone)
-					? SECONDARY
-					: Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme][track.tone]})
-			])
-		)
+	const label = text(track.label, [options.font, SECONDARY, ONE_LINE])
+	const note = text(track.note, [
+		options.font,
+		DIGITS,
+		ONE_LINE,
+		// Only a narrow column shrinks a figure to fit; a full-width line has room for its own size.
+		...(options.stacked ? [Modifier.cases.minimumScaleFactor.make({factor: 0.7})] : []),
+		Predicate.isUndefined(track.tone)
+			? SECONDARY
+			: Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme][track.tone]})
+	])
+	if (options.stacked) {
+		return system.Column<never>().prop('alignment', 'leading').prop('spacing', 0).children(label, note)
+	}
+	return system.Stack<never>().prop('spacing', 6).children(label, system.Spacer<never>().prop('minLength', 0), note)
 }
 
 // A resource's line over the span, its peak dotted in its state's ink once it needs a look.
@@ -155,7 +154,7 @@ export function resourceBands(
 							label: options.pending ? `${track.label}, ${READING}` : track.summary
 						})
 					])
-					.children(trackHeader(theme, track, FOOTNOTE), trackLine(theme, track, 44))
+					.children(trackHeader(theme, track, {font: FOOTNOTE, stacked: false}), trackLine(theme, track, 44))
 			),
 			Option.getOrUndefined(
 				Option.map(restarts, track =>
@@ -169,7 +168,7 @@ export function resourceBands(
 							Modifier.cases.accessibilityLabel.make({label: track.summary})
 						])
 						.children(
-							trackHeader(theme, track, FOOTNOTE),
+							trackHeader(theme, track, {font: FOOTNOTE, stacked: false}),
 							TrendTrack<never>({
 								color: palette.ink2,
 								events: {

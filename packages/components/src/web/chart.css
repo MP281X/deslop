@@ -669,6 +669,13 @@
 	white-space: nowrap;
 }
 
+/* Side by side, a track's peak sits under its name, so a narrow column never cuts either. */
+.ui-tracks[data-columns] > div > div > div {
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 0;
+}
+
 .ui-tracks > div > div > div > span {
 	overflow: hidden;
 	font-family: var(--mono);
