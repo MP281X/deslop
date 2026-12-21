@@ -5,7 +5,16 @@ import {NOT_FOUND, STATUS, spanOf} from '@deslop/components/format'
 import {swipeRow} from '@deslop/components/native/commands'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {MONO_LINE, MONO_VALUE, fact, linkRow, list, section, statusChip} from '@deslop/components/native/pane'
+import {
+	MONO_LINE,
+	MONO_VALUE,
+	fact,
+	linkRow,
+	list,
+	rowAction,
+	section,
+	statusChip
+} from '@deslop/components/native/pane'
 import type {Leaf} from '@deslop/components/native/pane'
 import {routeStrip} from '@deslop/components/native/route'
 import type {ColumnOptions} from '@deslop/components/native/split'
@@ -354,7 +363,28 @@ function dayList(screen: TripsScreen, theme: Theme, pass: TripDetail) {
 							wrap: true
 						})
 					)
-				)
+				),
+			// A single train's Delete closes its day, as Calendar closes an event with its own: a labelled Delete beside the title would crowd it out of a folded bar, and its swipe alone goes unfound. It asks at the train's row.
+			...pipe(
+				Array.head(pass.entries),
+				Option.filter(() => pass.entries.length === 1 && !screen.local && !screen.stale),
+				Option.map(entry =>
+					section<never>(system, 'delete', '', [
+						rowAction<never>(
+							system,
+							{
+								destructive: true,
+								disabled: false,
+								label: DELETE.label,
+								spoken: `${DELETE.label} ${entry.leg.number}`,
+								symbol: DELETE.symbol
+							},
+							el => screen.legAction(el, 'buttonPress', () => Option.some(entry.leg.id))
+						)
+					])
+				),
+				Option.toArray
+			)
 		]
 	})
 }
@@ -390,7 +420,7 @@ export function detail(screen: TripsScreen, theme: Theme) {
 				title: screen.ticketChosen
 					? Option.match(screen.ticket, {onNone: Function.constant(TRIPS_WORDS.chooseTicket), onSome: doc => doc.label})
 					: title,
-				// A single train's Delete is its row's swipe, which asks first: a labelled Delete beside the title would crowd it out of a folded bar.
+				// A single train's Delete ends its day's page; several go under the bar's overflow.
 				toolbar:
 					screen.ticketChosen || pass.entries.length < 2
 						? undefined
