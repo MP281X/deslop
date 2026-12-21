@@ -19,9 +19,6 @@ import {NoteId, NotesError} from './contract.ts'
 import type {NoteItem} from './contract.ts'
 
 const X_HOSTS = ['twitter.com', 'www.twitter.com', 'mobile.twitter.com', 'x.com', 'www.x.com', 'mobile.x.com']
-// The address of one photo or video of an X post. X names it among the post's links, but the post is read whole with its photos, so the address adds nothing a reader can use.
-const X_MEDIA =
-	/https?:\/\/(?:[\w-]+\.)?(?:x|twitter)\.com\/[^/\s]+\/status\/\d+\/(?:photo|video)\/\d+(?:[?#][^\s()[\]]*)?/u
 
 const TRACKING_PARAMETERS = [
 	'fbclid',
@@ -58,10 +55,9 @@ export const ORGANIZER_DENIED = 'The organizer was denied access.'
 export const ORGANIZER_FAILED = 'Stash could not organize this note.'
 
 export const URL_PATTERN = /https?:\/\/[^\s<>"]+/iu
-// An X photo or video address on its own.
-export const X_MEDIA_LINK = new RegExp(`^${X_MEDIA.source}$`, 'u')
-// One among other words, standing apart from them rather than inside a Markdown link: opening them with the space after it, or after a space.
-export const X_MEDIA_WORDS = new RegExp(`^${X_MEDIA.source}(?:\\s+|$)|\\s+${X_MEDIA.source}(?!\\S)`, 'gu')
+// The address of one photo or video of an X post, naming the post. X names it among the post's links, though the post shows the photo or video itself.
+export const X_MEDIA_LINK =
+	/^https?:\/\/(?:[\w-]+\.)?(?:x|twitter)\.com\/\w+\/status\/(?<id>\d+)\/(?:photo|video)\/\d+(?:[?#][^\s()[\]]*)?$/u
 
 function withoutTrailingPunctuation(link: string) {
 	// Index the last complete token once, even for arbitrarily long punctuation runs.

@@ -100,42 +100,34 @@ it('drops a lead quote of nothing but links or what their query left, and keeps 
 	assert.strictEqual(withoutLinkQuote('# Post\n\n> ?s=12', shared), '# Post\n\n> ?s=12')
 })
 
-it('drops the X photo and video addresses a read kept, and keeps real links, bylines and other words whole', () => {
+it('drops the lines linking an X photo or video by its address, and keeps words, real links, bylines and code whole', () => {
 	const photo = 'https://x.com/a/status/1/photo/1'
 	const video = 'https://twitter.com/a/status/2/video/1?s=46'
+	const byline = 'Name · https://x.com/a/status/1/photo/1'
+	const kept = [
+		`**Name (@a)**: The post. ${photo}`,
+		'[https://openorange.dev/docs/](https://openorange.dev/docs/)',
+		`[the photo](${photo})`,
+		`- ${photo}`,
+		'See https://x.com/home?next=/status/1/photo/1',
+		`\`\`\`sh\n[${photo}](${photo})\n\n[${photo}](${photo})\n\`\`\``,
+		''
+	]
 	assert.strictEqual(
 		withoutMediaLinks(
 			Array.join(
 				[
-					'Name · https://x.com/a/status/1/photo/1',
-					`**Name (@a)**: The post. ${photo}`,
+					byline,
 					`![Photo 1 by @a](picture:0)\n[${photo}](${photo})\n[${video}](${video})`,
-					`[${video}](${video})`,
-					'[https://openorange.dev/docs/](https://openorange.dev/docs/)',
-					`[the photo](${photo})`,
-					photo,
-					'',
+					`[${video}](${video})  \r`,
+					...kept,
 					'## Replies'
 				],
 				'\n\n'
 			)
 		),
-		Array.join(
-			[
-				'Name · https://x.com/a/status/1/photo/1',
-				'**Name (@a)**: The post.',
-				'![Photo 1 by @a](picture:0)',
-				'[https://openorange.dev/docs/](https://openorange.dev/docs/)',
-				`[the photo](${photo})`,
-				photo,
-				'',
-				'## Replies'
-			],
-			'\n\n'
-		)
+		Array.join([byline, '![Photo 1 by @a](picture:0)', ...kept, '## Replies'], '\n\n')
 	)
-	assert.strictEqual(withoutMediaLinks(`- One\n  - Two ${photo}\n    Three`), '- One\n  - Two\n    Three')
-	const untouched =
-		'# Post\n\n  Indented, no media here, see https://x.com/a/status/1 and https://x.com/a/status/1/photos.'
+	const untouched = '# Post\n\n  Indented, see https://x.com/a/status/1 and https://x.com/a/status/1/photos.'
 	assert.strictEqual(withoutMediaLinks(untouched), untouched)
 })

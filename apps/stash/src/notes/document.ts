@@ -1,12 +1,13 @@
-import {Array, Function, Number, Option, Result, String, Tuple, pipe} from 'effect'
+import {Array, Function, Number, Option, String, Tuple, pipe} from 'effect'
 
 import {commentOf} from './content.ts'
 import type {Note} from './contract.ts'
-import {MARKDOWN_HEADING, X_MEDIA_LINK, X_MEDIA_WORDS, markdownSections} from './shared.ts'
+import {MARKDOWN_HEADING, X_MEDIA_LINK, markdownSections} from './shared.ts'
 
 const LEADING_BREAKS = /^\n+/u
 const URL_ONLY = /^https?:\/\/\S+$/u
 const AUTHOR_URL = /^[^\n]+ · https?:\/\/\S+$/u
+const FENCE = /^\s*(?:```|~~~)/u
 const LINK_LINE = /^\[(?<text>[^\]\n]+)\]\((?<url>[^)\s]+)\)$/u
 const MEDIA_DETAILS = /^[^\n]+,\s*\d{4}-\d{2}-\d{2},\s*\d{2}:\d{2}$/u
 // A note's whole text; one not read whole yet answers with the texts Stash had saved. The owner's own lines the text does not hold yet, such as words a repeat share brought after its read, follow it once each, without their links.
@@ -46,38 +47,38 @@ export function withoutLinkQuote(document: string, shared: {readonly text: strin
 	return pipe(document, String.slice(quote.length), String.replace(LEADING_BREAKS, ''))
 }
 
-// A document without the X photo and video addresses an earlier read kept: a line of its own linking one under a post, the paragraph it leaves empty, or one closing a post's words. A line that only names a page, or its author and the page, stays whole, as the reader hides it.
+// A document without the lines of their own linking an X photo or video by its address, as an earlier read put one under the post that shows it, nor the paragraphs they leave empty; code keeps every line.
 export function withoutMediaLinks(document: string) {
-	return pipe(
-		String.split(document, '\n\n'),
-		Array.filterMap(paragraph => {
-			const lines = pipe(
+	const [, paragraphs] = pipe(
+		document,
+		String.split('\n\n'),
+		Array.mapAccum(false, (fenced, paragraph) => {
+			const [after, lines] = pipe(
 				paragraph,
 				String.split('\n'),
-				Array.filterMap(line => {
-					if (
-						pipe(
-							line,
-							String.match(LINK_LINE),
-							Option.exists(
-								found =>
-									found.groups?.['text'] === found.groups?.['url'] && X_MEDIA_LINK.test(found.groups?.['url'] ?? '')
-							)
-						)
-					) {
-						return Result.failVoid
-					}
-					if (Array.some([URL_ONLY, AUTHOR_URL], pattern => pattern.test(line))) return Result.succeed(line)
-					const words = String.replaceAll(line, X_MEDIA_WORDS, '')
-					return String.isEmpty(words) && String.isNonEmpty(line) ? Result.failVoid : Result.succeed(words)
+				Array.mapAccum(fenced, (inside, line) => {
+					if (FENCE.test(line)) return Tuple.make(!inside, Option.some(line))
+					const media = pipe(
+						String.trimEnd(line),
+						String.match(LINK_LINE),
+						Option.exists(found => {
+							const url = found.groups?.['url'] ?? ''
+							return found.groups?.['text'] === url && X_MEDIA_LINK.test(url)
+						})
+					)
+					return Tuple.make(inside, !inside && media ? Option.none() : Option.some(line))
 				})
 			)
-			return Array.isReadonlyArrayEmpty(lines) && String.isNonEmpty(paragraph)
-				? Result.failVoid
-				: Result.succeed(Array.join(lines, '\n'))
-		}),
-		Array.join('\n\n')
+			const kept = Array.getSomes(lines)
+			return Tuple.make(
+				after,
+				String.isNonEmpty(paragraph) && Array.isReadonlyArrayEmpty(kept)
+					? Option.none()
+					: Option.some(Array.join(kept, '\n'))
+			)
+		})
 	)
+	return Array.join(Array.getSomes(paragraphs), '\n\n')
 }
 
 function metadataBlock(text: string) {
