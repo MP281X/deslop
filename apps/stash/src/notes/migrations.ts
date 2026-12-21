@@ -6,7 +6,7 @@ import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 import type {Statement} from 'effect/sql'
 
 import {NoteId, tagSymbolOf} from './contract.ts'
-import {withoutLinkQuote} from './document.ts'
+import {withoutLinkQuote, withoutMediaLinks} from './document.ts'
 import {keptIdentities} from './identity.ts'
 import {searchable} from './shared.ts'
 
@@ -477,6 +477,28 @@ export function migrations(files: Context.Context<NoteFiles>) {
 					})(),
 					row => {
 						const document = withoutLinkQuote(row.document, row)
+						return document === row.document ? Result.failVoid : Result.succeed({document, id: row.id})
+					}
+				)
+				if (Array.isReadonlyArrayEmpty(cleaned)) return
+				yield* Effect.forEach(cleaned, row => sql`UPDATE notes SET document = ${row.document} WHERE id = ${row.id}`, {
+					concurrency: 1,
+					discard: true
+				})
+				yield* indexNotes(sql, sql`id IN ${sql.in(Array.map(cleaned, Struct.get('id')))}`)
+			}),
+			// A read of an X post kept the addresses of its photos and videos among its links, so a bare one stood under the post that shows them; each the post's own goes, and the note's change reaches every open list and reader.
+			'0021_media_links': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				const cleaned = Array.filterMap(
+					yield* SqlSchema.findAll({
+						Request: Schema.Void,
+						Result: Schema.Struct({document: Schema.String, id: NoteId, url: Schema.OptionFromNullOr(Schema.String)}),
+						execute: () =>
+							sql`SELECT id, document, url FROM notes WHERE document LIKE '%/status/%/photo/%' OR document LIKE '%/status/%/video/%'`
+					})(),
+					row => {
+						const document = withoutMediaLinks(row.document, Option.getOrElse(row.url, Function.constant('')))
 						return document === row.document ? Result.failVoid : Result.succeed({document, id: row.id})
 					}
 				)

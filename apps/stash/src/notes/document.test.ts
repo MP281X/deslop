@@ -1,12 +1,12 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option} from 'effect'
+import {Array, DateTime, Option, pipe} from 'effect'
 
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {newNote} from './changes.ts'
 import {Note, NoteId} from './contract.ts'
-import {articleOf, documentOf, withoutLinkQuote} from './document.ts'
+import {articleOf, documentOf, withoutLinkQuote, withoutMediaLinks} from './document.ts'
 
 const READ = {
 	...newNote(
@@ -98,4 +98,45 @@ it('drops a lead quote of nothing but links or what their query left, and keeps 
 	assert.strictEqual(withoutLinkQuote('> ?why\n\nThe post.', shared), '> ?why\n\nThe post.')
 	assert.strictEqual(withoutLinkQuote('> ?s=12x\n\nThe post.', shared), '> ?s=12x\n\nThe post.')
 	assert.strictEqual(withoutLinkQuote('# Post\n\n> ?s=12', shared), '# Post\n\n> ?s=12')
+})
+
+it('drops the lines linking a post’s own photo or video by its address, and keeps another post’s, words, real links, bylines and code', () => {
+	const photo = 'https://x.com/a/status/1/photo/1'
+	const video = 'https://twitter.com/A/status/2/video/1?s=46'
+	const renamed = 'https://x.com/old/status/7/photo/1'
+	const other = 'https://x.com/c/status/9/video/1'
+	const kept = [
+		'Name · https://x.com/a/status/1',
+		'**Name (@a)**: The post.',
+		'![Photo 1 by @a](picture:0)',
+		'Renamed · https://x.com/new/status/7',
+		'**Renamed (@new)**: Their post.',
+		'**Reader (@b)**: A reply.',
+		`[${other}](${other})`,
+		`**Name (@a)**: More. ${photo}`,
+		'[https://openorange.dev/docs/](https://openorange.dev/docs/)',
+		`[the photo](${photo})`,
+		`- ${photo}`,
+		`\`\`\`sh\n~~~\n[${photo}](${photo})\n\n[${photo}](${photo})\n\`\`\``,
+		''
+	]
+	assert.strictEqual(
+		withoutMediaLinks(
+			Array.join(
+				[
+					...Array.take(kept, 2),
+					`![Photo 1 by @a](picture:0)\n[${photo}](${photo})\n[${video}](${video})`,
+					`[${video}](${video})  \r`,
+					...pipe(kept, Array.drop(3), Array.take(2)),
+					`[${renamed}](${renamed})`,
+					...Array.drop(kept, 5)
+				],
+				'\n\n'
+			),
+			'https://x.com/a/status/1'
+		),
+		Array.join(kept, '\n\n')
+	)
+	const untouched = '# Post\n\n  Indented, see https://x.com/a/status/1 and https://x.com/a/status/1/photos.'
+	assert.strictEqual(withoutMediaLinks(untouched, ''), untouched)
 })

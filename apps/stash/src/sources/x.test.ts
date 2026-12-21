@@ -41,3 +41,34 @@ it('keeps the author’s follow-ups with the post, answers beside the question, 
 		)
 	)
 })
+
+it('shows a post’s photos without their own addresses, and keeps the links it names, another post’s video among them', () => {
+	const shared = Schema.decodeSync(FxConversation)({
+		status: {
+			...post('1', 'a', 'The saved post. https://x.com/usera/status/1/photo/2', 1),
+			media: {all: [{type: 'photo', url: 'https://pbs.twimg.com/media/one.jpg'}]},
+			raw_text: {
+				facets: [
+					{replacement: 'https://x.com/usera/status/1/photo/1'},
+					{replacement: 'https://x.com/userb/status/9/video/1?s=46'},
+					{replacement: 'https://openorange.dev/docs/'}
+				]
+			}
+		}
+	})
+	const plan = conversationPlan(shared, shared.status, Option.none())
+	assert.strictEqual(
+		conversationExtraction(new URL('https://x.com/usera/status/1'), plan, []).text,
+		Array.join(
+			[
+				'**Name a (@usera)**: The saved post.',
+				'',
+				'![Photo 1 by @usera](https://pbs.twimg.com/media/one.jpg)',
+				'[https://x.com/userb/status/9/video/1?s=46](https://x.com/userb/status/9/video/1?s=46)',
+				'[https://openorange.dev/docs/](https://openorange.dev/docs/)'
+			],
+			'\n'
+		)
+	)
+	assert.deepStrictEqual(plan.posts, ['9'])
+})

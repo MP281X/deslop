@@ -55,6 +55,9 @@ export const ORGANIZER_DENIED = 'The organizer was denied access.'
 export const ORGANIZER_FAILED = 'Stash could not organize this note.'
 
 export const URL_PATTERN = /https?:\/\/[^\s<>"]+/iu
+// The address of one photo or video of an X post, naming the post. X names it among the post's links, though the post shows the photo or video itself.
+export const X_MEDIA_LINK =
+	/^https?:\/\/(?:[\w-]+\.)?(?:x|twitter)\.com\/(?<handle>\w+)\/status\/(?<id>\d+)\/(?:photo|video)\/\d+(?:[?#][\w%&=+.~/?#-]*[\w/=])?$/u
 
 function withoutTrailingPunctuation(link: string) {
 	// Index the last complete token once, even for arbitrarily long punctuation runs.
