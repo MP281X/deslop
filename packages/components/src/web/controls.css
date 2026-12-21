@@ -1,4 +1,4 @@
-/* Controls: 32 px, square, told apart by fill and weight rather than borders. The primary action alone is filled in the ink. */
+/* Controls: 32 px and square at every pointer. A button and a segmented switch carry a hairline edge over a quiet fill, so stacked rows never fuse into one slab; icon buttons stay bare. The primary action alone is filled in the ink. */
 .ui-button,
 .ui-icon-button {
 	display: inline-flex;
@@ -18,12 +18,20 @@
 	cursor: pointer;
 }
 
+.ui-button {
+	position: relative;
+	border: 1px solid var(--line);
+	background: var(--fill);
+}
+
 .ui-button[data-variant='primary'] {
+	border-color: var(--ink);
 	background: var(--ink);
 	color: var(--panel);
 }
 
 .ui-button[data-variant='ghost'] {
+	border-color: transparent;
 	background: none;
 }
 
@@ -77,6 +85,7 @@
 
 .ui-button:is(:disabled, [aria-disabled='true']),
 .ui-icon-button:is(:disabled, [aria-disabled='true']) {
+	border-color: var(--line);
 	background: var(--fill);
 	color: var(--faint);
 	cursor: default;
@@ -111,10 +120,12 @@
 	box-sizing: border-box;
 	height: var(--control);
 	padding: calc((32px - 28px) / 2);
+	border: 1px solid var(--line);
 	background: var(--fill);
 }
 
 .ui-segmented > :is(a, button) {
+	position: relative;
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -392,14 +403,14 @@
 	padding: calc(1px * 2);
 }
 
-/* A quantity drawn and said: its bar, then its number. */
+/* A quantity drawn and said: its bar, then its number in the figures' mono. */
 .ui-quantity {
 	display: inline-flex;
 	align-items: center;
 	justify-content: flex-end;
 	gap: 8px;
 	color: var(--muted);
-	font: 400 12px/16px var(--font);
+	font: 400 12px/16px var(--mono);
 }
 
 /* An item's mark: a logo, a glyph or a person, square except for a person's picture. */
@@ -440,10 +451,18 @@
 	font: 500 11px/16px var(--font);
 }
 
-/* A person's picture covers their initial; one still loading or that failed leaves the initial showing. */
+/* A person's picture covers their initial; one still loading or that failed leaves the initial showing. Once it has loaded, the initial and the square's fill step aside, so a transparent picture never shows a letter through it. */
 .ui-mark[data-person] > img {
 	position: absolute;
 	inset: 0;
+}
+
+.ui-mark[data-person]:has(> img[data-loaded]) {
+	background: none;
+}
+
+.ui-mark[data-person]:has(> img[data-loaded]) > .ui-initial {
+	visibility: hidden;
 }
 
 .ui-mark[data-plain] {
@@ -595,19 +614,29 @@
 	}
 }
 
-/* Touch screens get a 44 px target around each 32 px control. */
+/* Touch screens get a 44 px target around each control. A button and a segmented switch keep their drawn 32 px and reach 44 px through an unseen margin, so rows of them never swell into grey slabs; bare icon buttons and menu items grow to 44 px themselves. */
 @media (pointer: coarse) {
-	.ui-button,
 	.ui-icon-button,
-	.ui-menu-item,
-	.ui-segmented > :is(a, button) {
+	.ui-menu-item {
 		min-height: 44px;
 	}
 	.ui-icon-button {
 		min-width: 44px;
 	}
-	.ui-segmented {
-		height: auto;
+	.ui-button::after,
+	.ui-segmented > :is(a, button)::after {
+		content: '';
+		position: absolute;
+		/* Measured from inside the button's hairline. */
+		inset: calc((var(--control) - 2px - 44px) / 2) 0;
+	}
+	/* A cell clips what overflows it, so a button in a row's cell, such as Allow or Deny, keeps its whole margin. */
+	.ui-cell:has(> .ui-button) {
+		overflow: visible;
+	}
+	/* A segment stands 26 px inside its switch's hairline and padding. */
+	.ui-segmented > :is(a, button)::after {
+		inset: calc((26px - 44px) / 2) 0;
 	}
 	/* A field a finger types into reads at 16 px, so Safari never zooms the page to it. */
 	.ui-search > input,

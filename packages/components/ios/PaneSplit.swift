@@ -13,10 +13,10 @@ struct PaneSection: Record {
 
 final class PaneSplitProps: UIBaseViewProps {
   @Field var scopedSearch = false
-  // The app's sections in the rail's glass capsule, folded or open, and the one shown.
+  // The app's sections in the system's tab bar, folded or open, and the one shown.
   @Field var sections: [PaneSection] = []
   @Field var section = ""
-  // The account, the overflow's last group: its name, and whether its session can end here and is ending.
+  // The account, behind the bar's pinned Account button: its name, and whether its session can end here and is ending.
   @Field var accountName = ""
   @Field var signsOut = false
   @Field var signingOut = false
@@ -52,6 +52,7 @@ final class ReadingPosition {
   // disappears its list has already left the window and reset to the top.
   private var read: Place?
   private var observation: NSKeyValueObservation?
+  private var sizeObservation: NSKeyValueObservation?
 
   // What the column shows, such as its title. Only a column showing the same
   // thing takes over a place, so another screen or item opens at its own top.
@@ -69,6 +70,8 @@ final class ReadingPosition {
 
   // Give this split's place to the split that replaces it.
   func handOff() {
+    // Where the reader left the list, else where it stands now, as a tab switch leaves it still in the window.
+    let read = read ?? list.flatMap(Self.place(of:))
     guard let read, !key.isEmpty else { return }
     let shown = Self.live.allObjects.filter { $0 !== self && $0.key == key && $0.list != nil }
     if shown.isEmpty { Self.carried[key] = read }
@@ -97,7 +100,8 @@ final class ReadingPosition {
 
   // The line under whatever covers the list's top, in the list's own
   // coordinates: the navigation bar's bottom edge, whether it shows a large
-  // title, an inline one or none, or the safe area's top without a bar.
+  // title, an inline one or none, or the safe area's top, which a bar under
+  // the title, such as a range picker, extends past the navigation bar.
   private static func visibleTop(of list: UIScrollView) -> CGFloat {
     let safe = list.contentOffset.y + list.safeAreaInsets.top
     var responder: UIResponder? = list
@@ -106,7 +110,7 @@ final class ReadingPosition {
     }
     guard let bar = (responder as? UIViewController)?.navigationController?.navigationBar,
       bar.window != nil, !bar.isHidden, bar.alpha > 0 else { return safe }
-    return max(list.contentOffset.y, bar.convert(CGPoint(x: 0, y: bar.bounds.maxY), to: list).y)
+    return max(safe, bar.convert(CGPoint(x: 0, y: bar.bounds.maxY), to: list).y)
   }
 
   // Expo builds a List with a ForEach of its own child identities. The id on
@@ -120,6 +124,9 @@ final class ReadingPosition {
     return (index, (visible - frame.minY) / frame.height)
   }
 
+  // Each column finds its list again now, such as before a tab switch takes it away.
+  static let refind = Notification.Name("DeslopRefindList")
+
   // A list's bar collapsed or grew back: a detail waiting to be pushed over it
   // reads `barCollapsed` again.
   static let barChanged = Notification.Name("DeslopBarCollapsed")
@@ -132,6 +139,7 @@ final class ReadingPosition {
   }
   // Taller than an inline bar, shorter than one showing its large title.
   static let collapsedBar: CGFloat = 70
+  private static let waitingLimit = 30
 
   // Whether a list on screen sits under a bar collapsed below `height`, as a
   // scrolled list's is, so a column about to be pushed over it knows before
@@ -149,9 +157,17 @@ final class ReadingPosition {
     }
   }
 
+  // A list mounted with a tab or a fold can lay out before its rows arrive; a place waiting for them is tried again on its next layouts, a few times at most.
+  private var waitingTries = 0
+
   func attach(_ scroll: UIScrollView?) {
-    guard let view = scroll as? UICollectionView, view !== list else { return }
+    guard let view = scroll as? UICollectionView else { return }
+    if view === list {
+      if top != nil { restore() }
+      return
+    }
     list = view
+    waitingTries = 0
     read = nil
     if top == nil, !key.isEmpty { top = Self.carried.removeValue(forKey: key) }
     // Only the reader's own scrolling moves the place; a list torn down or
@@ -160,7 +176,16 @@ final class ReadingPosition {
       MainActor.assumeIsolated {
         Self.noteBar()
         guard list.isTracking || list.isDecelerating else { return }
+        // The reader took the list: a place still waiting for its rows gives way.
+        self?.top = nil
         self?.read = Self.place(of: list)
+      }
+    }
+    // Rows arriving grow the list: a place waiting for them lands then.
+    sizeObservation = view.observe(\.contentSize) { [weak self] list, _ in
+      MainActor.assumeIsolated {
+        guard let self, self.list === list, self.top != nil else { return }
+        self.restore()
       }
     }
     restore()
@@ -179,9 +204,16 @@ final class ReadingPosition {
           if restoring == 0 { settled?() }
         }
       }
-      guard let view, self?.list === view, !view.isTracking, !view.isDecelerating,
-        top.index.section < view.numberOfSections,
-        top.index.item < view.numberOfItems(inSection: top.index.section) else { return }
+      guard let view, let self, self.list === view, !view.isTracking, !view.isDecelerating else { return }
+      guard top.index.section < view.numberOfSections,
+        top.index.item < view.numberOfItems(inSection: top.index.section) else {
+        // The rows have not arrived yet: wait for them on the list's next layouts.
+        if self.top == nil, self.waitingTries < Self.waitingLimit {
+          self.waitingTries += 1
+          self.top = top
+        }
+        return
+      }
       // Resolve estimated heights up to the saved cell before reading its frame.
       view.scrollToItem(at: top.index, at: .top, animated: false)
       view.layoutIfNeeded()
@@ -338,6 +370,8 @@ struct PaneSplitView: ExpoSwiftUI.View {
   @State private var refocus = false
   // The section the reader chose, which leads the screen's own until the screen catches up.
   @State private var chosen = ""
+  // The sections chosen on their way to the screen, oldest first: each comes back as the screen's section, and only one none of them explains is the screen's own.
+  @State private var sentSections: [String] = []
   @State private var text = ""
   // The field's edits on their way to the screen, oldest first: each comes back as the screen's query, and only a query none of them explains is the screen's own.
   @State private var inFlight: [String] = []
@@ -347,10 +381,15 @@ struct PaneSplitView: ExpoSwiftUI.View {
   }
 
   var body: some View {
-    split
-    // Controls, the bar and Back draw in the text colour: colour belongs to state, and the app's tint marks only the section shown.
-    .tint(Color(uiColor: .label))
+    sectioned
     .onChange(of: props.section) { _, section in
+      // An echo of an earlier choice leaves the later one standing.
+      if let echo = sentSections.firstIndex(of: section) {
+        sentSections.removeFirst(echo + 1)
+        if !sentSections.isEmpty { return }
+      } else {
+        sentSections = []
+      }
       chosen = section
     }
     .onChange(of: props.query) { _, query in
@@ -378,6 +417,36 @@ struct PaneSplitView: ExpoSwiftUI.View {
       listPosition.handOff()
       detailPosition.handOff()
     }
+  }
+
+  // The system's tab bar over the app's sections: Apple's own bar at the foot folded and in open portrait, its vertical rail in open landscape, each with its interactive glass lens. Only the section shown holds the split, so a section switch starts the next one's columns clean while each list keeps its place by its own key.
+  @ViewBuilder
+  private var sectioned: some View {
+    if tabbed {
+      TabView(selection: Binding(get: { current }, set: { choose($0) })) {
+        ForEach(props.sections, id: \.id) { section in
+          Tab(section.label, systemImage: section.symbol, value: section.id) {
+            // The split stands once the screen shows this section, so a tab never draws the last section's rows under its name.
+            if section.id == current && section.id == props.section {
+              tinted
+            } else {
+              Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
+            }
+          }
+          .accessibilityValue(Text(section.summary))
+        }
+      }
+      .tabViewStyle(.tabBarOnly)
+      // Only the section shown takes the app's tint.
+      .tint(accent)
+    } else {
+      tinted
+    }
+  }
+
+  // Controls, the bar and Back draw in the text colour: colour belongs to state, and the app's tint marks only the section shown.
+  private var tinted: some View {
+    split.tint(Color(uiColor: .label))
   }
 
   @ViewBuilder
@@ -409,7 +478,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
   @ViewBuilder
   private var columns: some View {
     if props.single {
-      NavigationStack { barred(list, sections: true) }
+      NavigationStack { barred(list, account: true) }
     } else if props.compactDetail && width != .regular {
       NavigationStack { detail }
     } else {
@@ -417,7 +486,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
       // Keep the split sized to the current proposal.
       GeometryReader { bounds in
         NavigationSplitView(columnVisibility: $visibility, preferredCompactColumn: $preferredColumn) {
-          barred(list, sections: !railOnDetail)
+          barred(list, account: accountOnList)
             // Open, the list stands on the same black canvas as the detail, its groups the only surfaces.
             .containerBackground(Color(uiColor: .systemGroupedBackground), for: .navigation)
             // Regular-width search scopes extend beyond a narrow column.
@@ -437,18 +506,20 @@ struct PaneSplitView: ExpoSwiftUI.View {
     }
   }
 
-  // Open, the sections join the detail's rail at the window's right edge.
-  private var railOnDetail: Bool { width == .regular && !props.compactDetail }
-
   // The section shown: the reader's choice until the screen's own catches up.
   private var current: String {
     chosen.isEmpty ? props.section : chosen
   }
 
+  // Every choice reaches the screen, even one back to the section it still shows, so a quick A, B, A ends on A. The section left hands its reading position on by its key first, since its list leaves the window with its tab.
   private func choose(_ next: String) {
     guard next != current else { return }
+    NotificationCenter.default.post(name: ReadingPosition.refind, object: nil)
+    listPosition.handOff()
+    detailPosition.handOff()
     chosen = next
-    if next != props.section { props.onSection(["section": next]) }
+    sentSections = Array((sentSections + [next]).suffix(8))
+    props.onSection(["section": next])
   }
 
   private func query(_ value: String) {
@@ -459,47 +530,31 @@ struct PaneSplitView: ExpoSwiftUI.View {
     props.onSearchText(["value": value])
   }
 
-  private var shownSection: PaneSection? {
-    props.sections.first { $0.id == current } ?? props.sections.first
-  }
-
-  // A section's row in the overflow Menu: its name over its live line, with its symbol.
-  private func sectionLabel(_ section: PaneSection) -> some View {
-    Label {
-      Text(section.label)
-      if !section.summary.isEmpty { Text(section.summary) }
-    } icon: {
-      Image(systemName: section.symbol)
-    }
-  }
-
-  // The overflow's last group: who is signed in, and Sign out where the session can end here.
+  // Who is signed in, and Sign out where the session can end here, under the bar's pinned Account button.
   @ViewBuilder
   private var accountItems: some View {
-    if !props.accountName.isEmpty || props.signsOut {
-      Section {
-        if !props.accountName.isEmpty {
-          Label {
-            Text(props.accountName)
-            Text("Signed in with GitHub")
-          } icon: {
-            Image(systemName: "person.crop.circle")
-          }
-        }
-        if props.signsOut {
-          Button {
-            props.onSignOut([:])
-          } label: {
-            Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
-          }
-          .disabled(props.signingOut)
-        }
+    if !props.accountName.isEmpty {
+      Label {
+        Text(props.accountName)
+        Text("Signed in with GitHub")
+      } icon: {
+        Image(systemName: "person.crop.circle")
       }
+    }
+    if props.signsOut {
+      Button(role: .destructive) {
+        props.onSignOut([:])
+      } label: {
+        Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
+      }
+      .disabled(props.signingOut)
     }
   }
 
-  // Up to four sections stand as their own buttons in one glass capsule, as a tab bar does; more fold into the overflow.
-  private var tabbed: Bool { props.sections.count > 1 && props.sections.count <= 4 }
+  private var hasAccount: Bool { !props.accountName.isEmpty || props.signsOut }
+
+  // Two sections or more stand in the system's tab bar: a horizontal bar at the foot, or the Duo's vertical rail, with its glass selection lens. One section, or none, needs no bar at all.
+  private var tabbed: Bool { props.sections.count > 1 }
 
   // The app's tint, or the label colour without one.
   private var accent: Color {
@@ -512,87 +567,55 @@ struct PaneSplitView: ExpoSwiftUI.View {
     )
   }
 
-  // One section's button in the capsule: its symbol, filled and in the app's tint while it is shown.
-  private func sectionButton(_ section: PaneSection) -> some View {
-    let shown = section.id == current
-    return Button {
-      choose(section.id)
-    } label: {
-      Label(section.label, systemImage: section.symbol)
-        .symbolVariant(shown ? .fill : .none)
-        .labelStyle(.iconOnly)
-        .accessibilityLabel(Text(section.label))
-    }
-    .accessibilityLabel(Text(section.label))
-    .accessibilityValue(Text(section.summary))
-    .tint(shown ? accent : Color(uiColor: .secondaryLabel))
-    .foregroundStyle(shown ? accent : Color(uiColor: .secondaryLabel))
-    .accessibilityAddTraits(shown ? .isSelected : [])
+  // The account stays at the top-trailing corner of the window, never folded into an overflow beside other items.
+  private static var accountPlacement: ToolbarItemPlacement {
+#if compiler(>=6.4) // Xcode 27
+    if #available(iOS 27.0, *) { return .topBarPinnedTrailing }
+#endif
+    return .topBarTrailing
   }
 
-  // The overflow: the sections when there are too many for the capsule, then the account.
-  @ViewBuilder
-  private var overflow: some View {
-    if !tabbed && !props.sections.isEmpty || !props.accountName.isEmpty || props.signsOut {
-      Menu {
-        if !tabbed && !props.sections.isEmpty {
-          Picker("Section", selection: Binding(get: { current }, set: { choose($0) })) {
-            ForEach(props.sections, id: \.id) { section in
-              sectionLabel(section).tag(section.id)
-            }
-          }
-          .pickerStyle(.inline)
-        }
-        accountItems
-      } label: {
-        if props.sections.isEmpty {
-          // An app that needs no section menu, such as Stash, keeps only its account here.
+  // The window's top-trailing column carries the account: the list folded or alone, the detail beside it, alone or pushed over the folded list.
+  private var accountOnList: Bool {
+    props.single || (width != .regular && !props.compactDetail)
+  }
+
+  // The account's one button at the bar's trailing corner, opening who is signed in and Sign out.
+  @ToolbarContentBuilder
+  private var accountItem: some ToolbarContent {
+    if hasAccount {
+      ToolbarItem(placement: Self.accountPlacement) {
+        Menu {
+          accountItems
+        } label: {
           Label("Account", systemImage: "person.crop.circle")
             .labelStyle(.iconOnly)
-        } else if props.sections.count == 1, let section = shownSection {
-          // An app with one section, such as Portfolio, keeps its section's name in the bar, as it always has.
-          HStack(spacing: 6) {
-            Label(section.label, systemImage: section.symbol)
-              .labelStyle(.titleAndIcon)
-            Image(systemName: "chevron.up.chevron.down")
-              .imageScale(.small)
-              .foregroundStyle(.secondary)
-          }
-          .accessibilityElement(children: .combine)
-          .accessibilityLabel(Text("Section, \(section.label)"))
-        } else {
-          Label(tabbed ? "More" : "Section, \(shownSection?.label ?? "")", systemImage: tabbed ? "ellipsis" : (shownSection?.symbol ?? "ellipsis"))
-            .labelStyle(.iconOnly)
         }
+        .accessibilityLabel(Text("Account"))
       }
     }
   }
 
-  // The sections' rail, the same on every section of every app: on the Duo's right-edge rail the sections stand in one glass capsule at its foot, the overflow beside them. Folded it belongs to the list; open, to the detail, so nothing floats over the list's rows.
+  // Search, where the app has it, as a button that grows into its field: at the foot where no tab bar stands, at the top beside the account where one does, so there is never a bar over the tab bar.
   @ToolbarContentBuilder
-  private var sectionItems: some ToolbarContent {
-    if tabbed {
-      ToolbarItemGroup(placement: .bottomBar) {
-        ForEach(props.sections, id: \.id) { section in
-          sectionButton(section)
-        }
+  private var searchItem: some ToolbarContent {
+    if props.search {
+      if tabbed {
+        DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
+      } else {
+        ToolbarSpacer(.flexible, placement: .bottomBar)
+        DefaultToolbarItem(kind: .search, placement: .bottomBar)
       }
-      ToolbarSpacer(.fixed, placement: .bottomBar)
     }
-    ToolbarItem(placement: .bottomBar) { overflow }
   }
 
-  // The list's bar: the sections where the list stands alone, and search, where the app has it, as a button that grows into its field.
-  private func barred(_ content: some View, sections: Bool) -> some View {
+  // The list's bar: the account where the list holds the window's top-trailing corner, and search, where the app has it.
+  private func barred(_ content: some View, account: Bool) -> some View {
     content
       .toolbar {
-        if sections { sectionItems }
-        ToolbarSpacer(.flexible, placement: .bottomBar)
-        if props.search {
-          DefaultToolbarItem(kind: .search, placement: .bottomBar)
-        }
+        if account { accountItem }
+        searchItem
       }
-      .sensoryFeedback(.selection, trigger: current)
       .modifier(
         PaneSearch(
           enabled: props.search,
@@ -608,7 +631,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
     return column(1, position: detailPosition)
       .environment(\.detailColumn, $preferredColumn)
       .toolbar {
-        if railOnDetail { sectionItems }
+        if !props.single { accountItem }
       }
   }
 

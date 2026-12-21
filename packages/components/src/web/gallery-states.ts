@@ -1,3 +1,5 @@
+import './system.css'
+
 import {Array, Function, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
@@ -48,6 +50,7 @@ import {
 import {Empty, Notice, Spinner, Toast} from './feedback.ts'
 import {Icon} from './icon.ts'
 import {Group, stillPalette} from './keyboard.ts'
+import {bones} from './place.ts'
 import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Scrubber, Strip, Turn} from './reader.ts'
 import type {LeafSide} from './reader.ts'
 import {Page, Shell, navSections} from './shell.ts'
@@ -86,6 +89,9 @@ const SENTENCE =
 	'The machine did not answer within 30 seconds after three attempts, so the last reading from 2 h ago is shown until it does'
 // A picture that fails to load.
 const MISSING_PICTURE = '/gallery-missing-picture.png'
+// A person's picture with a transparent ground, as a GitHub avatar can be: no initial may show through it.
+const TRANSPARENT_PICTURE =
+	"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'><circle cx='10' cy='7' r='4' fill='%238c867c'/><path d='M3 19c1-4 4-6 7-6s6 2 7 6' fill='%238c867c'/></svg>"
 
 // A dialog's question.
 const DIALOG_BODY = 'The note and its pictures are removed for good.'
@@ -924,7 +930,8 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 						Mark(h, {picture: MISSING_PICTURE}),
 						Avatar(h, {initial: 'M', url: Option.some(MISSING_PICTURE)})
 					)
-				}
+				},
+				{label: 'transparent picture', view: row(h, Avatar(h, {initial: 'M', url: Option.some(TRANSPARENT_PICTURE)}))}
 			],
 			label: 'Mark · Avatar',
 			none: 'Not interactive. A failed mark tells its caller, which falls back to the item’s symbol; a person’s failed picture shows their initial.',
@@ -1669,6 +1676,17 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 						tone: 'error'
 					})
 				}
+			]
+		}),
+		primitive(h, {
+			data: [{label: 'two-line rows with marks', view: bones(h, 'two-line', 3, {mark: true, twoLine: true})}],
+			label: 'Bones',
+			none: 'Not interactive; the read that lands replaces it.',
+			states: [
+				{label: 'table', view: bones(h, 'table', 3, {head: true})},
+				{label: 'tag rail', view: bones(h, 'rail', 2, {slots: ['rail']})},
+				{label: 'strip', view: bones(h, 'strip', 2, {slots: ['strip']})},
+				{label: 'hero', view: bones(h, 'hero', 2, {slots: ['hero']})}
 			]
 		}),
 		primitive(h, {

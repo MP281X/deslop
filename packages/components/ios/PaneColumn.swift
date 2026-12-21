@@ -98,16 +98,16 @@ struct PaneColumnView: ExpoSwiftUI.View {
   }
 
   private var titled: some View {
-    ForEach(content, id: \.childIdentity) { child in
-      let view: any View = child.childView
-      AnyView(view)
-    }
-    // A switch between the column's views, such as an app's Runs · Logs · Metrics, stays under the title as the rows scroll beneath it, behind the system's scroll edge.
-    .safeAreaBar(edge: .top, spacing: 0) {
-      ForEach(items.filter { $0.view.props.placement == .range }) { item in
+    // A switch between the column's views, such as an app's Runs · Logs · Metrics, or its range stands on the canvas under the title, above the rows rather than over them: the list starts under it, so no row, such as a chart's Peak p95, ever shows through or around the picker, and the list's real top is the picker's foot.
+    VStack(spacing: 0) {
+      ForEach(ranges) { item in
         item.view
           .padding(.horizontal, 16)
           .padding(.vertical, 6)
+      }
+      ForEach(content, id: \.childIdentity) { child in
+        let view: any View = child.childView
+        AnyView(view)
       }
     }
     .toolbar {
@@ -148,6 +148,10 @@ struct PaneColumnView: ExpoSwiftUI.View {
 
   private var displayedLarge: Bool {
     hold.large(props.large, position: position, covers: covers)
+  }
+
+  private var ranges: [Item] {
+    items.filter { $0.view.props.placement == .range }
   }
 
   private var content: [any ExpoSwiftUI.AnyChild] {
@@ -538,6 +542,31 @@ private struct ListFinder: UIViewRepresentable {
   final class Probe: UIView {
     weak var hold: TitleHold?
     weak var position: ReadingPosition?
+    private var refinding: NSObjectProtocol?
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      refinding = NotificationCenter.default.addObserver(forName: ReadingPosition.refind, object: nil, queue: nil) {
+        [weak self] _ in
+        MainActor.assumeIsolated { self?.refind() }
+      }
+    }
+
+    required init?(coder: NSCoder) {
+      fatalError("init(coder:) is not supported")
+    }
+
+    deinit {
+      if let refinding { NotificationCenter.default.removeObserver(refinding) }
+    }
+
+    // The column's list as it stands now: content that swapped its list, such as placeholder rows for the rows that landed, attaches the new one.
+    func refind() {
+      guard window != nil else { return }
+      let list = columnScrollView
+      position?.attach(list)
+      hold?.list = list
+    }
 
     // A folded detail popped off screen tries its large title afresh on the next push.
     override func didMoveToWindow() {
@@ -564,6 +593,8 @@ private struct ListFinder: UIViewRepresentable {
   func updateUIView(_ view: Probe, context: Context) {
     view.hold = hold
     view.position = position
+    // After this update lays out, the column's content may stand on a new list.
+    DispatchQueue.main.async { [weak view] in view?.refind() }
   }
 }
 

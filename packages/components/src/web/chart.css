@@ -83,7 +83,7 @@
 	gap: 8px;
 	min-width: 0;
 	color: var(--faint);
-	font: 400 11px/16px var(--font);
+	font: 400 11px/16px var(--mono);
 	white-space: nowrap;
 }
 
@@ -99,7 +99,7 @@
 	grid-template-rows: var(--bars-height) auto;
 	min-width: 0;
 	color: var(--muted);
-	font: 400 11px/16px var(--font);
+	font: 400 11px/16px var(--mono);
 }
 
 .ui-bars[data-summary] {
@@ -298,7 +298,7 @@
 	min-height: var(--control);
 	border-bottom: 1px solid var(--line);
 	color: var(--faint);
-	font: 400 11px/16px var(--font);
+	font: 400 11px/16px var(--mono);
 }
 
 .ui-waterfall-ticks {
@@ -426,8 +426,10 @@
 	background: var(--error);
 }
 
+/* A span's duration, in the figures' mono. */
 .ui-waterfall-row > :last-child {
 	color: var(--muted);
+	font-family: var(--mono);
 	text-align: right;
 	white-space: nowrap;
 }
@@ -510,7 +512,7 @@
 .ui-stop > .ui-stop-time {
 	padding-block: calc((20px - 16px) / 2);
 	color: var(--muted);
-	font: 400 12px/16px var(--font);
+	font: 400 12px/16px var(--mono);
 	text-align: right;
 }
 

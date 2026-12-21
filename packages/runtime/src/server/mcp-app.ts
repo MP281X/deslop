@@ -5,6 +5,8 @@ import {McpSchema, McpServer, Tool} from 'effect/ai'
 import type {View} from 'effect/ui'
 import {Html, HtmlServer} from 'effect/ui/html'
 
+import sansLatinExt from '@deslop/components/web/fonts/geist-latin-ext-wght-normal.woff2'
+import sansLatin from '@deslop/components/web/fonts/geist-latin-wght-normal.woff2'
 import monoLatinExt from '@deslop/components/web/fonts/geist-mono-latin-ext-wght-normal.woff2'
 import monoLatin from '@deslop/components/web/fonts/geist-mono-latin-wght-normal.woff2'
 import type {WebHost} from '@deslop/components/web/page'
@@ -227,9 +229,11 @@ export type McpViewOptions = {
 export function layerMcpView(options: McpViewOptions) {
 	return Layer.unwrap(
 		Effect.gen(function* () {
-			// The sandbox loads fonts only from data: URLs, so Geist Mono travels inside the page and every face it cannot reach is dropped.
+			// The sandbox loads fonts only from data: URLs, so Geist for words and Geist Mono for figures travel inside the page and every face it cannot reach is dropped.
 			const css = pipe(
 				yield* stylesheet,
+				String.replaceAll(/url\([^)]*geist-latin-wght-normal[^)]*\)/gu, `url(${sansLatin})`),
+				String.replaceAll(/url\([^)]*geist-latin-ext-wght-normal[^)]*\)/gu, `url(${sansLatinExt})`),
 				String.replaceAll(/url\([^)]*geist-mono-latin-wght-normal[^)]*\)/gu, `url(${monoLatin})`),
 				String.replaceAll(/url\([^)]*geist-mono-latin-ext-wght-normal[^)]*\)/gu, `url(${monoLatinExt})`),
 				String.replaceAll(/@font-face\s*\{(?:(?!url\(data:)[^}])*\}/gu, '')

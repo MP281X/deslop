@@ -6,8 +6,8 @@
 	display: flex;
 	position: relative;
 	box-sizing: border-box;
-	/* The root pads the viewport by its safe areas. */
-	height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+	/* Full bleed: the pages run under the safe areas, and the head and scrubber keep their controls inside them. */
+	height: 100dvh;
 	background: var(--canvas);
 	color: var(--fg);
 	font: 400 13px/20px var(--font);
@@ -17,7 +17,8 @@
 
 .ui-reader > .ui-head {
 	position: absolute;
-	inset: 0 0 auto;
+	/* Under the status bar, whose band is the reader's own black. */
+	inset: env(safe-area-inset-top) 0 auto;
 	z-index: 1;
 	border-bottom-color: transparent;
 	background: none;
@@ -63,7 +64,8 @@ html[data-design='house']:has(.ui-reader):not(:has(.ui-gallery)) {
 .ui-reader > .ui-reader-scrub {
 	display: flex;
 	position: absolute;
-	inset: auto 0 0;
+	/* Over the home indicator, whose band is the reader's own black. */
+	inset: auto 0 env(safe-area-inset-bottom);
 	z-index: 1;
 	align-items: center;
 	box-sizing: border-box;

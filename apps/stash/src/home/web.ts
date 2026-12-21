@@ -145,6 +145,8 @@ export function Stash(h: WebHost, screen: StashScreen) {
 				detail: article(h, screen),
 				detailKey: screen.selection.id,
 				list: {
+					// Its first read waits as the tag rail over rows led by their marks.
+					bones: {mark: true, slots: ['rail']},
 					content: () => [
 						tagRail(h, screen),
 						// How many notes need a look, which it opens under it with Read again in each row; nothing while none does.

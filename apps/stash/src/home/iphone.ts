@@ -32,6 +32,8 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 						content: layout => saved(screen, theme, layout),
 						notice: screen.saved,
 						place: `stash:${screen.accountGeneration}:notes`,
+						// Its first read waits in the inset groups its rows land in.
+						placeholder: {figure: false, grouped: true},
 						read: screen.notesRead,
 						subtitle: screen.home.headLine,
 						subtitled: true,
@@ -48,7 +50,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 							)
 						}) ?? accountAlert<never>(system, screen.accountSignOut),
 					retry: screen.retry,
-					// Stash's one section needs no menu, so the rail holds only the account; the tag rail over the list narrows it.
+					// Stash's one section needs no tab bar: the account stands alone at the bar's top-trailing corner, and the tag rail over the list narrows it.
 					sections: {choose: screen.section, items: [], selected: SECTIONS[0].id},
 					// The list fills the window only with no note to open, so a note never stands blank beside it.
 					single: Option.isNone(screen.article) && !screen.articleMissing,

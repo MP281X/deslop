@@ -34,7 +34,7 @@ import {standingOf} from '#people/screen.ts'
 import {sessionMore, sessionRows} from '#sessions/iphone.ts'
 import {spendSection, usageSections} from '#usage/iphone.ts'
 
-// Gateway's sections in the Menu, folded or open, each with what holds for it now, such as People's waiting count.
+// Gateway's sections in the tab bar, folded or open, each with what holds for it now, such as People's waiting count.
 export function sectionMenu(screen: ListedScreen) {
 	return sectionsOf(shownSections({admin: screen.kind === 'directory'}), {
 		choose: screen.directory.tab,
@@ -145,6 +145,8 @@ export function page(screen: ListedScreen, theme: Theme) {
 		// A failed refresh or read keeps its notice; nothing else belongs above the title.
 		notice: paneNotice(screen),
 		place: `gateway:${screen.accountGeneration}:${id}`,
+		// Its first read waits in the inset groups its rows land in.
+		placeholder: {grouped: true},
 		range: id === 'usage' ? {choose: screen.pickRange, ranges: Range.literals, selected: screen.range} : undefined,
 		read,
 		title: SECTION_TITLES[id]

@@ -73,7 +73,8 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 					press: screen.showList,
 					symbol: sectionOf(SECTIONS, screen.section).symbol
 				})),
-				beside: Option.isSome(screen.board),
+				// The day beside the board, from the first frame while the board loads, so the list never snaps narrower when it lands.
+				beside: Option.isSome(screen.board) || screen.loading,
 				detail: detail(h, screen),
 				detailKey: screen.selection.id,
 				list: {

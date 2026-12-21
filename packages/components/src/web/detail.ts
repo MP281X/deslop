@@ -1,3 +1,5 @@
+import './system.css'
+
 import {Array, Match, Option, Predicate, Schema} from 'effect'
 
 import type {View} from 'effect/ui'

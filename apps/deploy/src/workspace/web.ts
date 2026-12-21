@@ -58,10 +58,11 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 					press: screen.selection.back,
 					symbol: Option.isSome(service) ? 'server.rack' : sectionOf(SECTIONS, screen.page).symbol
 				})),
-				// The home's first answer, the service in trouble or else the machine, and an exposure stand beside the list wherever it has room.
+				// The home's first answer, the service in trouble or else the machine, and an exposure stand beside the list wherever it has room, from the first frame while the inventory loads.
 				beside:
-					(screen.page === HOME || (screen.exposuresPage && !screen.emptyExposures)) &&
-					PaneRead.is('Ready')(screen.inventoryRead),
+					(screen.page === HOME ||
+						(screen.exposuresPage && (!screen.emptyExposures || PaneRead.is('Loading')(screen.inventoryRead)))) &&
+					!PaneRead.is('Failed')(screen.inventoryRead),
 				detail: detail(h, screen, directory),
 				detailKey: screen.selection.id,
 				list: page,

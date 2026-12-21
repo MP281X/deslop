@@ -136,6 +136,84 @@
 	height: 6px;
 }
 
+/* A row's mark, as large as the mark that lands, before its name. */
+.ui-bone > .ui-bone-mark {
+	order: -1;
+	flex: none;
+	width: 20px;
+	height: 20px;
+	background: var(--fill);
+}
+
+/* Narrow, rows whose facts move under their name stand two lines tall, as the rows that land do. */
+@container pane (width < 480px) {
+	.ui-bones[data-two-line] > .ui-bone:not([data-head]) {
+		flex-wrap: wrap;
+		align-content: center;
+		row-gap: 8px;
+		min-height: calc(var(--row) + 12px);
+		padding-block: 8px;
+	}
+	.ui-bones[data-two-line] > .ui-bone:not([data-head])::after {
+		order: 1;
+		flex-basis: 100%;
+		max-width: 32%;
+		margin-inline-start: 0;
+	}
+	.ui-bones[data-two-line] > .ui-bone:has(> .ui-bone-mark):not([data-head])::after {
+		margin-inline-start: calc(20px + 16px);
+	}
+}
+
+/* Blocks reserved over the rows at the height they take once they land. */
+.ui-bone-slot {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	box-sizing: border-box;
+	padding: 0 var(--gutter);
+}
+
+/* A tag rail: its 28 px tags between 8 px of panel above and below. */
+.ui-bone-slot[data-slot='rail'] {
+	height: calc(28px + 2 * 8px);
+}
+
+.ui-bone-slot[data-slot='rail']::before,
+.ui-bone-slot[data-slot='rail']::after {
+	content: '';
+	width: 64px;
+	height: 28px;
+	background: var(--fill);
+}
+
+/* A strip of readouts, such as hosts or heat: their labels over their figures, under a hairline. */
+.ui-bone-slot[data-slot='strip'] {
+	height: 72px;
+	border-bottom: 1px solid var(--line);
+}
+
+.ui-bone-slot[data-slot='strip']::before {
+	content: '';
+	flex: 1;
+	height: 40px;
+	background: var(--fill);
+}
+
+/* A hero card, such as a home's headline figure and its line. */
+.ui-bone-slot[data-slot='hero'] {
+	height: 128px;
+	padding-block: var(--gutter);
+	border-bottom: 1px solid var(--line);
+}
+
+.ui-bone-slot[data-slot='hero']::before {
+	content: '';
+	flex: 1;
+	align-self: stretch;
+	background: var(--fill);
+}
+
 /* A dialog: a raised surface over a scrim, its title, what it asks and its answers at the foot. */
 .ui-dialog {
 	box-sizing: border-box;
