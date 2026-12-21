@@ -111,7 +111,10 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 			...Array.fromOption(Option.liftPredicate<string>(owner.id, () => Option.isSome(owner.file)))
 		])
 	)
-	const kept = HashSet.fromIterable(Array.map(documents, Struct.get('folder')))
+	// Every folder any picture names, not only the first's, so a damaged first one never costs the rest.
+	const kept = HashSet.fromIterable(
+		Array.map(yield* sql`SELECT DISTINCT coalesce(folder, noteId) AS folder FROM note_pictures`, row => row['folder'])
+	)
 	const sweep = Effect.fnUntraced(function* (folder: string, keep: (name: string) => boolean) {
 		yield* pipe(
 			yield* fs.readDirectory(folder),

@@ -474,17 +474,23 @@ it.layer(notesLayer)(test =>
 			const fs = yield* FileSystem.FileSystem
 			const jpeg = new Uint8Array([0xff, 0xd8, 9, 0xff, 0xd9])
 			yield* notes.captureFile(USER, {body: Stream.make(jpeg), id: FIRST, type: 'image/jpeg'})
-			yield* readWith(notes, [jpeg], 'interface')
+			yield* readWith(notes, [jpeg, jpeg], 'interface')
 			const kept = [
 				yield* fs.readDirectory(notes.directories.images),
 				yield* fs.readDirectory(notes.directories.pictures)
 			]
-			yield* sql`UPDATE notes SET coverRevision = 'damaged', file = NULL WHERE id = ${FIRST}`
-			yield* pipe(Notes.layer(notes.directories.root), Layer.fresh, Layer.build)
-			assert.deepStrictEqual(
-				[yield* fs.readDirectory(notes.directories.images), yield* fs.readDirectory(notes.directories.pictures)],
-				kept
-			)
+			// One picture that lost its folder, then a note whose cover cannot be told.
+			for (const damage of [
+				sql`UPDATE note_pictures SET folder = NULL WHERE position = 0`,
+				sql`UPDATE notes SET coverRevision = 'damaged', file = NULL WHERE id = ${FIRST}`
+			]) {
+				yield* damage
+				yield* pipe(Notes.layer(notes.directories.root), Layer.fresh, Layer.build)
+				assert.deepStrictEqual(
+					[yield* fs.readDirectory(notes.directories.images), yield* fs.readDirectory(notes.directories.pictures)],
+					kept
+				)
+			}
 		})
 	)
 )

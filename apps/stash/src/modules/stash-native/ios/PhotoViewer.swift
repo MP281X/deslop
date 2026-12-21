@@ -8,7 +8,7 @@ final class PhotoViewerProps: UIBaseViewProps {
   @Field var keys: [String] = []
   @Field var files: [String] = []
   @Field var alts: [String] = []
-  // The picture tapped, or the one the screen last heard a swipe turn to.
+  // Where the picture tapped stands. Swipes are the viewer's own from then on.
   @Field var index = 0
   var onClose = EventDispatcher()
   var onTurn = EventDispatcher()
@@ -37,21 +37,20 @@ struct PhotoViewerView: ExpoSwiftUI.View {
 private struct PhotoPager: View {
   @ObservedObject var props: PhotoViewerProps
   let close: () -> Void
-  // The picture shown, which the strip is scrolled to: a swipe sets it, and it holds its place when the phone folds.
-  @State private var shown: Int?
-  // The pictures swiped to that the screen has not answered yet, by key.
-  @State private var turns: [String] = []
+  // The key of the picture shown, which the strip is scrolled to: a swipe sets it, and it holds its place when the phone
+  // folds or the note gains or loses another picture.
+  @State private var shown: String?
   @State private var zoomed = false
   @State private var drop: CGFloat = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private var count: Int { props.keys.count }
-  private var selection: Int { clamped(shown ?? props.index) }
+  private var selection: Int { shown.flatMap { props.keys.firstIndex(of: $0) } ?? min(max(props.index, 0), max(count - 1, 0)) }
 
   init(props: PhotoViewerProps, close: @escaping () -> Void) {
     self.props = props
     self.close = close
-    _shown = State(initialValue: min(max(props.index, 0), max(props.keys.count - 1, 0)))
+    _shown = State(initialValue: props.keys.indices.contains(props.index) ? props.keys[props.index] : props.keys.first)
   }
 
   var body: some View {
@@ -65,7 +64,7 @@ private struct PhotoPager: View {
       GeometryReader { screen in
         ScrollView(.horizontal) {
           LazyHStack(spacing: 0) {
-            ForEach(Array(props.keys.enumerated()), id: \.offset) { at, key in
+            ForEach(Array(props.keys.enumerated()), id: \.element) { at, key in
               ZoomablePicture(
                 key: key,
                 file: at < props.files.count ? props.files[at] : "",
@@ -92,22 +91,9 @@ private struct PhotoPager: View {
     }
     .preferredColorScheme(.dark)
     .statusBarHidden(drop != 0)
-    .onChange(of: props.index) { _, index in
-      // The answer to a swipe may land after the next one, and must not turn the pictures back.
-      if index < count, let answered = turns.firstIndex(of: props.keys[index]) {
-        turns.removeFirst(answered + 1)
-        return
-      }
-      turns = []
-      if clamped(index) != selection { shown = clamped(index) }
-    }
-    .onChange(of: selection) { _, turned in
+    .onChange(of: shown) { _, key in
+      guard let key else { return }
       zoomed = false
-      guard turned < count else { return }
-      let key = props.keys[turned]
-      let told = turns.last ?? (props.index < count ? props.keys[props.index] : nil)
-      guard key != told else { return }
-      turns.append(key)
       props.onTurn(["src": key])
     }
   }
@@ -160,10 +146,6 @@ private struct PhotoPager: View {
           withAnimation(reduceMotion ? nil : .snappy) { drop = 0 }
         }
       }
-  }
-
-  private func clamped(_ index: Int) -> Int {
-    min(max(index, 0), max(count - 1, 0))
   }
 }
 
