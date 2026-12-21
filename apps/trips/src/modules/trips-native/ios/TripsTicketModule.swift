@@ -11,9 +11,14 @@ public final class TripsTicketModule: Module {
             guard let url = URL(string: uri), url.isFileURL,
                   let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
                                             options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]) else { return "" }
-            func scan(_ image: UIImage?) -> String? {
-                guard let image, let source = CIImage(image: image),
-                      let code = detector.features(in: source).first as? CIQRCodeFeature else { return nil }
+            // The booking has no mapping from symbols to legs or travellers.
+            // Keep documents with ambiguous codes in the full ticket viewer.
+            var found: String?
+            func scan(_ image: UIImage?) -> Bool {
+                guard let image, let source = CIImage(image: image) else { return false }
+                let features = detector.features(in: source)
+                if features.isEmpty { return true }
+                guard found == nil, features.count == 1, let code = features.first as? CIQRCodeFeature else { return false }
                 // Keep the original symbol, including binary payloads. Straighten the four corners, then add a white quiet zone.
                 let upright = source.applyingFilter("CIPerspectiveCorrection", parameters: [
                     "inputTopLeft": CIVector(cgPoint: code.topLeft), "inputTopRight": CIVector(cgPoint: code.topRight),
@@ -21,17 +26,21 @@ public final class TripsTicketModule: Module {
                 ])
                 let margin = max(upright.extent.width, upright.extent.height) / 5
                 let white = CIImage(color: .white).cropped(to: upright.extent.insetBy(dx: -margin, dy: -margin))
-                return CIContext().pngRepresentation(of: upright.composited(over: white), format: .RGBA8,
+                found = CIContext().pngRepresentation(of: upright.composited(over: white), format: .RGBA8,
                     colorSpace: CGColorSpaceCreateDeviceRGB())?.base64EncodedString()
+                return found != nil
             }
-            if url.pathExtension == "jpg" { return scan(UIImage(contentsOfFile: url.path)) ?? "" }
-            guard let document = PDFDocument(url: url) else { return "" }
-            for index in 0..<min(document.pageCount, 8) {
-                if let code = autoreleasepool(invoking: {
-                    scan(document.page(at: index)?.thumbnail(of: CGSize(width: 1800, height: 1800), for: .cropBox))
-                }) { return code }
+            if url.pathExtension == "jpg" {
+                guard scan(UIImage(contentsOfFile: url.path)) else { return "" }
+            } else {
+                guard let document = PDFDocument(url: url), document.pageCount <= 8 else { return "" }
+                for index in 0..<document.pageCount {
+                    guard autoreleasepool(invoking: {
+                        scan(document.page(at: index)?.thumbnail(of: CGSize(width: 1800, height: 1800), for: .cropBox))
+                    }) else { return "" }
+                }
             }
-            return ""
+            return found ?? ""
         }
     }
 }
@@ -118,6 +127,29 @@ private final class PhotoScroll: UIScrollView, UIScrollViewDelegate {
     }
 }
 
+// PDFKit's automatic scale fits width in landscape. Keep the whole ticket
+// visible on entry, preserving any additional pinch zoom through a fold.
+private final class TicketPDF: PDFView {
+    private var fitted = CGSize.zero
+    private var fit: CGFloat = 0
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.size != fitted, bounds.width > 0, bounds.height > 0,
+              let page = currentPage ?? document?.page(at: 0) else { return }
+        let size = page.bounds(for: displayBox).size
+        guard size.width > 0, size.height > 0 else { return }
+        fitted = bounds.size
+        let factor = fit > 0 ? max(1, scaleFactor / fit) : 1
+        let rotated = page.rotation % 180 != 0
+        fit = min(bounds.width / (rotated ? size.height : size.width),
+                  bounds.height / (rotated ? size.width : size.height))
+        minScaleFactor = fit
+        maxScaleFactor = max(12, fit * 6)
+        scaleFactor = min(maxScaleFactor, fit * factor)
+    }
+}
+
 private struct TicketPages: UIViewRepresentable {
     let url: URL
     let ticket: TripsTicketProps
@@ -133,7 +165,7 @@ private struct TicketPages: UIViewRepresentable {
         if url.pathExtension == "jpg", let image = UIImage(contentsOfFile: url.path) {
             return PhotoScroll(image: image, label: ticket.label)
         }
-        let view = PDFView()
+        let view = TicketPDF()
         view.backgroundColor = .clear
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
@@ -148,8 +180,8 @@ private struct TicketPages: UIViewRepresentable {
             view.addSubview(error)
             return view
         }
-        view.autoScales = true
-        view.maxScaleFactor = 12
+        view.displaysPageBreaks = false
+        if document.pageCount == 1 { view.displayMode = .singlePage }
         return view
     }
 

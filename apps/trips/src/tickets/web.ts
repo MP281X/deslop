@@ -61,7 +61,7 @@ export function zoomedTicket(h: WebHost, screen: TripsScreen) {
 				return (
 					Preview.is('Ready')(result) &&
 					Option.getOrUndefined(
-						Option.map(result.code, src =>
+						Option.map(preview.source(id), src =>
 							TicketViewer(h, 'Departure code', close)
 								.attr('data-code', '')
 								.children(PreviewImage(h, {alt: 'Departure code', src}))

@@ -9,6 +9,12 @@ import {IconButton} from './controls.ts'
 
 import type {Press} from '#src/shared/model.ts'
 
+function reveal(event: FocusEvent) {
+	if (event.target instanceof HTMLButtonElement) {
+		event.target.scrollIntoView({behavior: 'instant', block: 'nearest', inline: 'nearest'})
+	}
+}
+
 // A wider pane can temporarily fit the entire strip. Remember where the user
 // left it even while the browser clamps scrollLeft to zero.
 const TicketPlace = Mount.make('TicketPlace', {}, (strip: HTMLElement) =>
@@ -31,9 +37,11 @@ const TicketPlace = Mount.make('TicketPlace', {}, (strip: HTMLElement) =>
 					})
 				})
 				resized.observe(strip)
+				strip.addEventListener('focusin', reveal)
 				strip.addEventListener('scroll', remember, {passive: true})
 				return () => {
 					resized.disconnect()
+					strip.removeEventListener('focusin', reveal)
 					strip.removeEventListener('scroll', remember)
 				}
 			}),

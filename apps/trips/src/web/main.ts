@@ -69,38 +69,6 @@ const saveTicket = Effect.fnUntraced(function* (at: number, ticket: BookingDocum
 	if (at === MutableRef.get(epoch)) registry.update(savedAtom, HashSet.add(ticket.id))
 })
 
-const download = Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {
-	const at = MutableRef.get(epoch)
-	if (HashSet.has(registry.get(savedAtom), id)) return
-	yield* saveTicket(at, yield* read)
-})
-
-const keep = Effect.fnUntraced(
-	function* <E>(
-		ids: readonly DocumentId[],
-		read: (id: DocumentId) => Effect.Effect<BookingDocument, E>,
-		retained: readonly DocumentId[] = ids
-	) {
-		const at = MutableRef.get(epoch)
-		const cache = yield* openCache
-		const obsolete = HashSet.difference(registry.get(savedAtom), HashSet.fromIterable(retained))
-		for (const id of obsolete) {
-			yield* Effect.tryPromise({catch: storageError, try: () => cache.delete(cacheUrl(id), {ignoreSearch: true})})
-			registry.update(savedAtom, HashSet.remove(id))
-		}
-		yield* Effect.forEach(
-			ids,
-			id =>
-				Effect.ignore(at === MutableRef.get(epoch) ? download(id, read(id)) : Effect.void, {
-					log: 'Warn',
-					message: 'Could not keep a ticket offline'
-				}),
-			{concurrency: 2, discard: true}
-		)
-	},
-	Effect.ignore({log: 'Warn', message: 'Offline ticket storage is unavailable'})
-)
-
 const clear = Effect.gen(function* () {
 	MutableRef.increment(epoch)
 	registry.set(savedAtom, HashSet.empty())
@@ -152,11 +120,62 @@ const cachedPages = Effect.fnUntraced(function* <E>(id: DocumentId, rendered: Ef
 	return pages
 })
 
+const download = Effect.fnUntraced(function* <E>(
+	id: DocumentId,
+	read: Effect.Effect<BookingDocument, E>,
+	rendered: Effect.Effect<readonly Uint8Array[], E>
+) {
+	const at = MutableRef.get(epoch)
+	const cache = yield* openCache
+	const cached = yield* Effect.tryPromise({catch: storageError, try: () => cache.match(cacheUrl(id))})
+	if (Predicate.isUndefined(cached)) {
+		const ticket = yield* read
+		yield* saveTicket(at, ticket)
+		if (ticket.mime !== 'application/pdf') return
+	} else {
+		if (cached.headers.get('content-type') !== 'application/pdf') return
+		if (
+			Predicate.isNotUndefined(
+				yield* Effect.tryPromise({catch: storageError, try: () => cache.match(`${cacheUrl(id)}?pages`)})
+			)
+		) {
+			return
+		}
+	}
+	if (at === MutableRef.get(epoch)) yield* cachedPages(id, rendered)
+})
+
+const keep = Effect.fnUntraced(
+	function* <E>(
+		ids: readonly DocumentId[],
+		read: (id: DocumentId) => Effect.Effect<BookingDocument, E>,
+		retained: readonly DocumentId[],
+		render: (id: DocumentId) => Effect.Effect<readonly Uint8Array[], E>
+	) {
+		const at = MutableRef.get(epoch)
+		const cache = yield* openCache
+		const obsolete = HashSet.difference(registry.get(savedAtom), HashSet.fromIterable(retained))
+		for (const id of obsolete) {
+			yield* Effect.tryPromise({catch: storageError, try: () => cache.delete(cacheUrl(id), {ignoreSearch: true})})
+			registry.update(savedAtom, HashSet.remove(id))
+		}
+		yield* Effect.forEach(
+			ids,
+			id =>
+				Effect.ignore(at === MutableRef.get(epoch) ? download(id, read(id), render(id)) : Effect.void, {
+					log: 'Warn',
+					message: 'Could not keep a ticket offline'
+				}),
+			{concurrency: 2, discard: true}
+		)
+	},
+	Effect.ignore({log: 'Warn', message: 'Offline ticket storage is unavailable'})
+)
+
 const previewDocument = Effect.fnUntraced(function* <E>(
 	id: DocumentId,
 	read: Effect.Effect<BookingDocument, E>,
-	rendered: Effect.Effect<readonly Uint8Array[], E>,
-	options: {readonly departure: boolean}
+	rendered: Effect.Effect<readonly Uint8Array[], E>
 ) {
 	const origin = MutableRef.get(epoch)
 	const blob = yield* openTicket(id, read)
@@ -165,15 +184,18 @@ const previewDocument = Effect.fnUntraced(function* <E>(
 		? cachedPages(id, rendered).pipe(Effect.option, Effect.map(Option.getOrElse(() => [])))
 		: Effect.succeed(Array.empty<Uint8Array>())
 	if (origin !== MutableRef.get(epoch)) return yield* FlightsError.make({message: 'Session changed.'})
-	const images = Array.map(pages, page => new Blob([new Uint8Array(page)], {type: 'image/jpeg'}))
-	const urls = yield* Effect.forEach(images, leasedUrl, {concurrency: 1})
-	const sources = blob.type === 'image/jpeg' ? [blob] : images
-	const scanned = yield* options.departure ? departureCode(sources) : Effect.succeed(Option.none<Blob>())
-	const code = yield* Option.match(scanned, {
-		onNone: () => Effect.succeed(Option.none<string>()),
-		onSome: found => Effect.asSome(leasedUrl(found))
-	})
-	return {code, pages: urls, uri}
+	return {
+		pages: yield* Effect.forEach(pages, page => leasedUrl(new Blob([new Uint8Array(page)], {type: 'image/jpeg'})), {
+			concurrency: 1
+		}),
+		uri
+	}
+})
+
+const ticketCode = Effect.fnUntraced(function* (ticket: {pages: readonly string[]; uri: string}) {
+	const scanned = yield* departureCode(Array.isReadonlyArrayEmpty(ticket.pages) ? [ticket.uri] : ticket.pages)
+	if (Option.isNone(scanned)) return Option.none<string>()
+	return yield* Effect.asSome(leasedUrl(scanned.value))
 })
 
 const openWallet = Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {
@@ -207,7 +229,8 @@ const layerActions = Layer.succeed(Handset, {
 	push: Option.none(),
 	restoreActivities: Option.none(),
 	savedDocuments: saved,
-	shares: Option.none()
+	shares: Option.none(),
+	ticketCode
 })
 
 mountPage(TripsRoute, root =>

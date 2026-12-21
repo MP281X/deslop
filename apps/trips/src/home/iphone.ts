@@ -91,6 +91,7 @@ function boardCard(theme: Theme, train: NextTrain, screen: TripsScreen) {
 						.Column<never>()
 						.prop('alignment', 'leading')
 						.prop('spacing', 8)
+						.prop('modifiers', [Modifier.cases.accessibilityElement.make({children: 'combine'})])
 						.children(
 							text(train.departure.value, [
 								DEPARTURE,

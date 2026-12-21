@@ -123,17 +123,10 @@ const layerActions = Layer.succeed(Handset, {
 	previewDocument: Effect.fnUntraced(function* <E>(
 		id: DocumentId,
 		read: Effect.Effect<BookingDocument, E>,
-		_rendered: Effect.Effect<readonly Uint8Array[], E>,
-		options: {readonly departure: boolean}
+		_rendered: Effect.Effect<readonly Uint8Array[], E>
 	) {
 		const uri = yield* tickets.open(id, read)
-		const code = yield* options.departure
-			? nativeCall(() => scanner.code(uri), 'Couldn’t read ticket code.').pipe(
-					Effect.option,
-					Effect.map(Option.filter(String.isNonEmpty))
-				)
-			: Effect.succeed(Option.none<string>())
-		return {code, pages: [], uri}
+		return {pages: [], uri}
 	}),
 	push: Option.some({
 		device: Effect.flatMap(
@@ -153,6 +146,12 @@ const layerActions = Layer.succeed(Handset, {
 		settle: nativeCall(() => trips.settleShares(), 'The shared bookings could not be read.').pipe(
 			Effect.flatMap(decodeReply(NativeShares, 'The shared bookings could not be read.')),
 			Effect.map(settledShares)
+		)
+	}),
+	ticketCode: Effect.fnUntraced(function* (ticket: {uri: string}) {
+		return yield* nativeCall(() => scanner.code(ticket.uri), 'Couldn’t read ticket code.').pipe(
+			Effect.option,
+			Effect.map(Option.filter(String.isNonEmpty))
 		)
 	})
 })
