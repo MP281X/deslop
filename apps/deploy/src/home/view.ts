@@ -1,11 +1,11 @@
-import {Array, Function, Number, Option, Predicate, String, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, String, pipe} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
 import {STATUS, figureText, percentOf} from '@deslop/components/format'
 import {sectionOf} from '@deslop/components/sections'
 import type {Tone} from '@deslop/components/tokens'
-import {Spark} from '@deslop/components/web/chart'
-import {Block, Readouts} from '@deslop/components/web/detail'
+import {Spark, Tracks} from '@deslop/components/web/chart'
+import {Block} from '@deslop/components/web/detail'
 import {Notice} from '@deslop/components/web/feedback'
 import type {RowLink} from '@deslop/components/web/menu'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -47,7 +47,7 @@ import {
 	subtree,
 	trackAxis
 } from './screen.ts'
-import type {Metric, Series} from './screen.ts'
+import type {Metric, Series, Track} from './screen.ts'
 
 import type {ItemId} from '#inventory/contract.ts'
 import {rowLabel} from '#inventory/screen.ts'
@@ -459,30 +459,39 @@ export function heatTable(h: WebHost, screen: HeatOptions) {
 	})
 }
 
-// The machine's live strip, CPU · RAM · Disk side by side, each figure over its span's spark on the machine's real capacity, in its state's ink near the top.
+// A track's line over the span on the machine's real capacity, its peak dotted once it needs a look.
+export function trackSpark(h: WebHost, track: Track, options: {readonly pending: boolean}) {
+	return Spark(h, {
+		label: track.summary,
+		max: Number.max(track.capacity, 1),
+		peak: Option.getOrUndefined(
+			Option.flatMap(track.peak, found =>
+				Option.map(Option.fromUndefinedOr(track.tone), tone => ({index: found.x, tone}))
+			)
+		),
+		pending: options.pending,
+		points: track.series,
+		track: true
+	})
+}
+
+// The machine's strip, CPU · RAM · Disk side by side: each a quiet header with its peak as a share of capacity over its line on that capacity, one time axis under all three. Until the span is read the same tracks stand in place, so nothing moves when it lands.
 export function hostStrip(h: WebHost, screen: AppsTableOptions) {
+	const pending = screen.history === 'pending'
 	return Block(h, {key: 'host', label: 'Machine'}).children(
-		Readouts(
-			h,
-			'host',
-			Array.map(screen.host, band => ({
-				chart: Spark(h, {
-					label: `${band.label}, ${band.value}`,
-					max: Number.max(band.capacity, 1),
-					pending: screen.history === 'pending',
-					points: band.points,
-					tall: true,
-					tone: band.tone
-				}),
-				label: band.label,
-				note: band.note ?? '\u00a0',
-				tone: band.tone,
-				unit: Option.getOrUndefined(Option.map(band.figure, Struct.get('unit'))),
-				value: Option.match(band.figure, {
-					onNone: () => band.value,
-					onSome: figure => `${figure.prefix}${figure.value}`
-				})
+		Tracks(h, {
+			axis: trackAxis(screen.processBoard, screen),
+			columns: true,
+			key: 'host',
+			label: 'Machine',
+			tracks: Array.map(screen.host, track => ({
+				chart: trackSpark(h, track, {pending}),
+				key: track.metric,
+				label: track.label,
+				// A no-break space holds the header's line while the span is read.
+				note: pending ? '\u00a0' : track.note,
+				tone: track.tone
 			}))
-		)
+		})
 	)
 }

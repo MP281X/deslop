@@ -57,10 +57,11 @@ function fact(label: string, value: string) {
 	return {id: label, label, value} satisfies Fact
 }
 
-// The facts under an app's chart: restarts, uptime, next run, unit, and each port with who can reach it.
+// The facts under an app's chart: restarts where no chart plots them, uptime, next run, unit, and each port with who can reach it.
 function appFacts(
 	row: Row,
 	context: {
+		readonly charted: boolean
 		readonly endpoints: ReturnType<typeof endpointsOf>
 		readonly now: DateTime.Utc
 		readonly restartPending: boolean
@@ -75,11 +76,16 @@ function appFacts(
 	const ports = context.endpoints.ports
 	// An exposure of no port on the list, such as a site served elsewhere, still says who can reach it.
 	const others = Array.filter(row.exposures, site => !Array.some(ports, port => Equal.equals(port.port, site.port)))
+	// A charted service plots its restarts under its CPU and RAM instead.
+	const listed = !context.charted
 	return [
-		...(Option.isSome(ownerOf(item)) && !context.restartUnavailable && Array.isReadonlyArrayEmpty(context.restarts)
+		...(listed &&
+		Option.isSome(ownerOf(item)) &&
+		!context.restartUnavailable &&
+		Array.isReadonlyArrayEmpty(context.restarts)
 			? [fact('Restarts', empty)]
 			: []),
-		...(Array.isReadonlyArrayNonEmpty(context.restarts)
+		...(listed && Array.isReadonlyArrayNonEmpty(context.restarts)
 			? [fact('Restarts', restart ?? `${countFormat.format(context.restarts.length)} in ${rangeLabel('1h')}`)]
 			: []),
 		// A running app's uptime holds its line while the restarts are read, so the facts under it never move down: since its last restart in the hour, else more than the hour.
@@ -147,17 +153,14 @@ export function appDetail(
 	const charted =
 		!Option.contains(row.item.scheduled, true) && (row.item.kind === 'service' || row.item.kind === 'container')
 	const endpoints = endpointsOf(row)
+	const restartPending = AsyncResult.isInitial(read) || Option.exists(app, Struct.get('restartPending'))
+	const restartUnavailable = problems.hour || problems.restarts
+	const restarts = Option.match(app, {onNone: Array.empty<DateTime.Utc>, onSome: found => found.restarts})
 	return {
 		charted,
 		cpu: appCpu(row.item, context.latest),
 		exposures: endpoints.exposures,
-		facts: appFacts(row, {
-			endpoints,
-			now: context.now,
-			restartPending: AsyncResult.isInitial(read) || Option.exists(app, Struct.get('restartPending')),
-			restartUnavailable: problems.hour || problems.restarts,
-			restarts: Option.match(app, {onNone: Array.empty<DateTime.Utc>, onSome: found => found.restarts})
-		}),
+		facts: appFacts(row, {charted, endpoints, now: context.now, restartPending, restartUnavailable, restarts}),
 		hourProblem: problems.hour ? Option.some('Couldn’t read the last hour') : Option.none(),
 		item: row.item,
 		name: workloadTitle(row.item),
@@ -175,6 +178,11 @@ export function appDetail(
 		processes: charted ? processRows(row.item, context.now, app) : [],
 		reason: problemOf(row.item, context.now),
 		restartProblem: problems.restarts ? Option.some('Couldn’t read restarts') : Option.none(),
+		// The hour's restarts a charted service plots under its CPU and RAM, while they can be read.
+		restarts: Option.liftPredicate(
+			{at: restarts, pending: restartPending},
+			() => charted && Option.isSome(ownerOf(row.item)) && !restartUnavailable
+		),
 		status:
 			Option.contains(row.item.scheduled, true) &&
 			!row.item.running &&

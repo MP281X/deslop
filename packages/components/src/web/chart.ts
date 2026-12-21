@@ -357,12 +357,16 @@ export type SparkOptions = {
 	readonly label: string
 	// The value the top of the cell stands for, such as the machine's capacity.
 	readonly max: number
+	// The highest slot, dotted in its state's ink: a line that needs a look says where without tinting the rest of the span.
+	readonly peak?: {readonly index: number; readonly tone: Tone} | undefined
 	// Nothing read yet: a dashed, breathing baseline.
 	readonly pending?: boolean | undefined
 	readonly points: readonly Option.Option<number>[]
 	// A 24 px spark, for a row with room, such as a timeline's.
 	readonly tall?: boolean | undefined
 	readonly tone?: Tone | undefined
+	// A 40 px line over the span in a stack of tracks, such as a detail's CPU over RAM.
+	readonly track?: boolean | undefined
 }
 
 // One bar per slot read, each standing on what `under` holds in its slot; a reading above zero keeps at least `least` of the height, so a slot read small never looks unread.
@@ -412,10 +416,20 @@ export function Spark<M>(h: Html.H<M>, options: SparkOptions) {
 			'data-pending': options.pending === true ? '' : undefined,
 			'data-tall': options.tall === true ? '' : undefined,
 			'data-tone': options.tone,
+			'data-track': options.track === true ? '' : undefined,
 			role: 'img',
 			title: options.label
 		})
 		.children(
+			read &&
+				Predicate.isNotUndefined(options.peak) &&
+				h.i
+					.key('peak')
+					.attrs({'aria-hidden': 'true', 'data-tone': options.peak.tone})
+					.style({
+						bottom: `${((pipe(Array.get(options.points, options.peak.index), Option.flatten, Option.getOrElse(Function.constant(0)), Number.clamp({maximum: top, minimum: 0})) / top) * 100).toFixed(2)}%`,
+						left: `${(((options.peak.index + 0.5) / slots) * 100).toFixed(2)}%`
+					}),
 			read &&
 				h
 					.el('svg')
@@ -451,6 +465,79 @@ export function Axis<M>(h: Html.H<M>, ticks: readonly string[]) {
 		.class('ui-axis')
 		.attr('aria-hidden', 'true')
 		.children(Array.map(ticks, (tick, index) => h.span.key(`${index}`).children(tick)))
+}
+
+// Moments over the span, such as a service's restarts, as dots on a hairline that runs from `from`, where their reading starts; slot `i` is drawn at `i`, as a spark draws it, so a dot sits under the spike above it.
+export function Moments<M>(
+	h: Html.H<M>,
+	options: {
+		readonly at: readonly number[]
+		readonly from: number
+		readonly label: string
+		readonly slots: number
+		readonly tone?: Tone | undefined
+	}
+) {
+	const slots = Number.max(1, options.slots)
+	function left(at: number) {
+		return `${((Number.clamp(at + 0.5, {maximum: slots, minimum: 0}) / slots) * 100).toFixed(2)}%`
+	}
+	return h.span
+		.class('ui-moments')
+		.attrs({'aria-label': options.label, 'data-tone': options.tone, role: 'img', title: options.label})
+		.children(
+			h.i
+				.key('track')
+				.attr('data-track', '')
+				.style({left: left(options.from)}),
+			Array.map(options.at, (at, index) => h.i.key(`${index}`).style({left: left(at)}))
+		)
+}
+
+// One track of a stack: a quiet header, what it is and trailing its peak or count, over its chart.
+export type TrackOptions<M> = {
+	readonly chart: View.Input<M>
+	readonly key: string
+	readonly label: string
+	readonly note: string
+	readonly tone?: Tone | undefined
+}
+
+// Tracks over one span on one time axis, such as a service's CPU over its RAM over its restarts, so a spike reads straight down to the restart under it; `columns` sets them side by side, such as a machine's CPU · RAM · Disk, the axis under all of them.
+export function Tracks<M>(
+	h: Html.H<M>,
+	options: {
+		readonly axis: readonly string[]
+		readonly columns?: boolean | undefined
+		readonly key: string
+		readonly label: string
+		readonly tracks: readonly TrackOptions<M>[]
+	}
+) {
+	const columns = options.columns === true
+	return h.div
+		.key(options.key)
+		.class('ui-tracks')
+		.attrs({'aria-label': options.label, 'data-columns': columns ? '' : undefined, role: 'group'})
+		.children(
+			!columns && Axis(h, options.axis),
+			h.div
+				.key('tracks')
+				.children(
+					Array.map(options.tracks, track =>
+						h.div
+							.key(track.key)
+							.children(
+								h.div.children(
+									h.small.children(track.label),
+									h.span.attr('data-tone', track.tone).children(track.note)
+								),
+								track.chart
+							)
+					)
+				),
+			columns && Axis(h, options.axis)
+		)
 }
 
 // A chart's key: a square in each series' colour beside its name.

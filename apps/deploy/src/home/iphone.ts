@@ -1,9 +1,10 @@
+import type {DateTime} from 'effect'
 import {Array, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {SLOTS} from '@deslop/components/board'
-import {percentOf, STATUS, READING} from '@deslop/components/format'
+import {STATUS, READING} from '@deslop/components/format'
 import {text} from '@deslop/components/native/grouped'
-import {historyAxis, historyPlot} from '@deslop/components/native/mirror'
+import {historyTicks} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {
 	disclosure,
@@ -21,32 +22,30 @@ import {unavailable} from '@deslop/components/native/states'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
+import {TrendTrack} from '@deslop/components/native/trend'
 import {sectionOf} from '@deslop/components/sections'
 import {iphonePalettes, resourceInks} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
 import {
-	CAPACITY_MIDPOINT,
 	capacityAxis,
 	capacityBands,
-	capacityPoints,
-	LABEL,
 	appLine,
 	chipOf,
 	figuresOf,
 	latestOf,
+	restartTrack,
 	subtree,
-	peakSlot,
 	PREVIEW,
-	stateLine
+	stateLine,
+	trackOf
 } from './screen.ts'
-import type {Series, TimelineMetric} from './screen.ts'
+import type {Alarm, Series, TimelineMetric, Track} from './screen.ts'
 
 import type {AppId} from '#inventory/contract.ts'
 import {processMark, workloadCover} from '#inventory/screen.ts'
 import type {Board} from '#machine/screen.ts'
-import {bytesLabel} from '#metrics/screen.ts'
 import {usageLabel} from '#processes/screen.ts'
 import {SECTIONS} from '#workspace/screen.ts'
 
@@ -64,66 +63,127 @@ function usageOf(
 	return options.named === true ? figuresOf(cpu, memory) : usageLabel(cpu, memory)
 }
 
-function seriesSummary(metric: TimelineMetric, points: Series, capacity: number) {
-	if (capacity <= 0 || !Array.some(points, Option.isSome)) return `${LABEL[metric]} not read`
-	return Option.match(peakSlot(points, capacity), {
-		onNone: () => `${LABEL[metric]} idle`,
-		onSome: found => `${LABEL[metric]} peak ${metric === 'cpu' ? percentOf(found.value) : bytesLabel(found.value)}`
-	})
+// A track header's size: a caption over the host strip's narrow columns, a footnote over a detail's full-width tracks.
+export const CAPTION = Modifier.cases.font.make({textStyle: Option.some('caption')})
+export const FOOTNOTE = Modifier.cases.font.make({textStyle: Option.some('footnote')})
+const ONE_LINE = Modifier.cases.lineLimit.make({limit: 1})
+const DIGITS = Modifier.cases.monospacedDigit.make({})
+
+// A track's line ink: CPU and RAM in their resource ink, disk in the quiet ink.
+export function trackInk(theme: Theme, metric: TimelineMetric) {
+	return metric === 'storage' ? iphonePalettes[theme.scheme].ink2 : resourceInks[theme.scheme][metric]
 }
 
-// The hour's CPU and RAM, and Disk for the machine, on fixed 0–100% of real capacity. Until the hour is read the same bands stand empty and redacted, so nothing moves when it lands.
+// A track's quiet header: what it is, and trailing its peak or count, in a state's ink only where it needs a look.
+export function trackHeader(
+	theme: Theme,
+	track: {readonly label: string; readonly note: string; readonly tone?: Alarm | undefined},
+	font: Modifier
+) {
+	return system
+		.Stack<never>()
+		.prop('spacing', 6)
+		.children(
+			text(track.label, [font, SECONDARY, ONE_LINE]),
+			system.Spacer<never>().prop('minLength', 0),
+			text(track.note, [
+				font,
+				DIGITS,
+				ONE_LINE,
+				Modifier.cases.minimumScaleFactor.make({factor: 0.7}),
+				Predicate.isUndefined(track.tone)
+					? SECONDARY
+					: Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme][track.tone]})
+			])
+		)
+}
+
+// A resource's line over the span, its peak dotted in its state's ink once it needs a look.
+export function trackLine(theme: Theme, track: Track, height: number) {
+	const palette = iphonePalettes[theme.scheme]
+	return TrendTrack<never>({
+		color: trackInk(theme, track.metric),
+		peak: Option.getOrUndefined(
+			Option.flatMap(track.peak, found =>
+				Option.map(Option.fromUndefinedOr(track.tone), tone => ({...found, color: palette[tone]}))
+			)
+		),
+		points: track.points,
+		slots: SLOTS
+	}).prop('modifiers', [
+		Modifier.cases.frame.make({height: Option.some(height)}),
+		Modifier.cases.frame.make({maxWidth: Option.some(Infinity)})
+	])
+}
+
+// The span's CPU and RAM, Disk for the machine, and a service's restarts, stacked in one card on one time axis, so a spike reads straight down to the restart that caused it. Until the span is read the same tracks stand empty and redacted, so nothing moves when it lands.
 export function resourceBands(
 	theme: Theme,
 	machine: Machine,
 	board: Board,
 	id: Option.Option<AppId>,
-	options: {readonly only?: TimelineMetric | undefined; readonly pending: boolean}
+	options: {
+		readonly pending: boolean
+		readonly restarts: Option.Option<{readonly at: readonly DateTime.Utc[]; readonly pending: boolean}>
+	}
 ) {
 	const palette = iphonePalettes[theme.scheme]
-	const bands = Array.filter(
-		capacityBands(board, machine, id),
-		band => Predicate.isUndefined(options.only) || band.metric === options.only
+	const tracks = Array.map(capacityBands(board, machine, id), band =>
+		trackOf(band, {note: 'reading', service: Option.isSome(id)})
 	)
+	const restarts = Option.map(options.restarts, found => restartTrack(board, found))
 	return system
 		.Column<never>()
-		.prop('spacing', 16)
+		.prop('alignment', 'leading')
+		.prop('spacing', 14)
 		.prop('modifiers', [
 			NO_SEPARATOR,
-			...(options.pending
-				? [
-						Modifier.cases.redacted.make({reasons: ['placeholder']}),
-						Modifier.cases.accessibilityLabel.make({label: READING})
-					]
-				: [])
+			Modifier.cases.padding.make({bottom: Option.some(4), top: Option.some(4)}),
+			...(options.pending ? [Modifier.cases.redacted.make({reasons: ['placeholder']})] : [])
 		])
 		.children(
-			historyAxis(capacityAxis(board), 64, CAPACITY_MIDPOINT),
-			...Array.map(bands, band =>
+			historyTicks(capacityAxis(board)).key('axis'),
+			...Array.map(tracks, track =>
 				system
-					.Stack<never>()
-					.key(band.metric)
-					.prop('spacing', 8)
+					.Column<never>()
+					.key(track.metric)
+					.prop('alignment', 'leading')
+					.prop('spacing', 6)
 					.prop('modifiers', [
 						Modifier.cases.accessibilityElement.make({children: 'ignore'}),
-						Modifier.cases.accessibilityLabel.make({label: seriesSummary(band.metric, band.points, band.capacity)})
+						Modifier.cases.accessibilityLabel.make({
+							label: options.pending ? `${track.label}, ${READING}` : track.summary
+						})
 					])
-					.children(
-						text(LABEL[band.metric], [
-							SECONDARY,
-							Modifier.cases.lineLimit.make({limit: 1}),
-							Modifier.cases.frame.make({alignment: Option.some('leading'), width: Option.some(56)})
-						]),
-						historyPlot(
-							capacityPoints(band, {
-								...palette,
-								progress: band.metric === 'storage' ? palette.ink2 : resourceInks[theme.scheme][band.metric]
-							}),
-							SLOTS,
-							CAPACITY_MIDPOINT,
-							{verticalGuide: false}
+					.children(trackHeader(theme, track, FOOTNOTE), trackLine(theme, track, 44))
+			),
+			Option.getOrUndefined(
+				Option.map(restarts, track =>
+					system
+						.Column<never>()
+						.key('restarts')
+						.prop('alignment', 'leading')
+						.prop('spacing', 6)
+						.prop('modifiers', [
+							Modifier.cases.accessibilityElement.make({children: 'ignore'}),
+							Modifier.cases.accessibilityLabel.make({label: track.summary})
+						])
+						.children(
+							trackHeader(theme, track, FOOTNOTE),
+							TrendTrack<never>({
+								color: palette.ink2,
+								events: {
+									at: track.at,
+									color: Predicate.isUndefined(track.tone) ? palette.ink2 : palette[track.tone],
+									from: track.from
+								},
+								slots: SLOTS
+							}).prop('modifiers', [
+								Modifier.cases.frame.make({height: Option.some(12)}),
+								Modifier.cases.frame.make({maxWidth: Option.some(Infinity)})
+							])
 						)
-					)
+				)
 			)
 		)
 }

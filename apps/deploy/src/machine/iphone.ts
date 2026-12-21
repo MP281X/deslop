@@ -1,10 +1,8 @@
-import {Array, Function, Option, Predicate} from 'effect'
+import {Array, Function, Option, Predicate, Struct, pipe} from 'effect'
 
-import {SLOTS} from '@deslop/components/board'
 import {couldNotLoad, READING, percentOf, rangeLabel} from '@deslop/components/format'
-import {text} from '@deslop/components/native/grouped'
-import {MirrorChart} from '@deslop/components/native/mirror'
-import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
+import {historyTicks} from '@deslop/components/native/mirror'
+import {Modifier} from '@deslop/components/native/modifiers'
 import {fact, list, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {listMessage, loadingSection} from '@deslop/components/native/states'
@@ -13,34 +11,18 @@ import type {Theme} from '@deslop/components/native/theme'
 import {PaneRead, READY} from '@deslop/components/panes'
 import type {Range} from '@deslop/components/range'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
-import {iphonePalettes, resourceInks} from '@deslop/components/tokens'
+import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
 import {MACHINE, HISTORY_UNAVAILABLE, noReadings} from './screen.ts'
 
-import {appRow, resourceBands} from '#home/iphone.ts'
-import type {TimelineMetric} from '#home/screen.ts'
-import {
-	alarmOf,
-	capacityBands,
-	capacityPoints,
-	hasReadings,
-	heatLine,
-	latestOf,
-	restartMark,
-	spikes
-} from '#home/screen.ts'
+import {appRow, CAPTION, resourceBands, trackHeader, trackLine} from '#home/iphone.ts'
+import {alarmOf, capacityBands, hasReadings, heatLine, latestOf, restartMark, spikes, trackAxis} from '#home/screen.ts'
 import type {AppId} from '#inventory/contract.ts'
 
 // The spans the iPhone's switch offers: a month's ten-minute slots read too fine at its width.
 const PHONE_RANGES = ['10m', '1h', '24h', '7d'] as const satisfies readonly Range[]
-
-const CAPTION = Modifier.cases.font.make({textStyle: Option.some('caption')})
-const FIGURE = Modifier.cases.font.make({textStyle: Option.some('title3'), weight: Option.some('semibold')})
-const DIGITS = Modifier.cases.monospacedDigit.make({})
-const ONE_LINE = Modifier.cases.lineLimit.make({limit: 1})
-const NUMERIC = Modifier.cases.contentTransition.make({transitionType: 'numericText'})
 
 export function problemRow(theme: Theme, id: string, problem: Option.Option<string>) {
 	return Option.getOrUndefined(
@@ -48,21 +30,26 @@ export function problemRow(theme: Theme, id: string, problem: Option.Option<stri
 	)
 }
 
-// The hour's CPU and RAM, and Disk for the machine, as the first section of a detail. It holds its height from the first read on: empty, redacted bands until the hour lands, a line only when the history failed.
-export function chartSection(
-	screen: DeployScreen,
-	theme: Theme,
-	id: Option.Option<AppId>,
-	options: {readonly only?: TimelineMetric} = {}
-) {
+// The span's CPU and RAM, Disk for the machine and a service's restarts, as the first card of a detail. It holds its height from the first read on: empty, redacted tracks until the span lands, a line only when the history failed.
+export function chartSection(screen: DeployScreen, theme: Theme, id: Option.Option<AppId>) {
 	const machine = Option.getOrUndefined(screen.machine)
 	if (Predicate.isUndefined(machine)) return undefined
 	const key = `chart:${Option.getOrElse(id, () => MACHINE)}`
 	if (screen.history === 'failed') {
 		return section<never>(system, key, '', problemRow(theme, 'history', Option.some(HISTORY_UNAVAILABLE)))
 	}
-	// A read hour with nothing in it says so, where a pending one holds the bands' place.
-	if (screen.history === 'read' && !hasReadings(capacityBands(screen.processBoard, machine, id))) {
+	// A service's restarts plot under its CPU and RAM, even through a span with no readings, as a crash loop's can be.
+	const restarts = pipe(
+		id,
+		Option.flatMap(() => Option.fromUndefinedOr(screen.detail)),
+		Option.flatMap(Struct.get('restarts'))
+	)
+	// A read span with nothing in it says so, where a pending one holds the tracks' place.
+	if (
+		screen.history === 'read' &&
+		!hasReadings(capacityBands(screen.processBoard, machine, id)) &&
+		!Option.exists(restarts, found => Array.isReadonlyArrayNonEmpty(found.at))
+	) {
 		return section<never>(
 			system,
 			key,
@@ -78,80 +65,45 @@ export function chartSection(
 		system,
 		key,
 		'',
-		resourceBands(theme, machine, screen.processBoard, id, {only: options.only, pending: screen.history === 'pending'})
+		resourceBands(theme, machine, screen.processBoard, id, {pending: screen.history === 'pending', restarts})
 	)
 }
 
-// The machine's live strip, CPU · RAM · Disk side by side: each figure in its state's ink near the top, what it is of, and its span drawn on the machine's real capacity. Until the span is read the same tiles stand redacted, so nothing moves when it lands.
-function hostTiles(screen: DeployScreen, theme: Theme, bands: DeployScreen['host']) {
-	const palette = iphonePalettes[theme.scheme]
+// The machine's strip, CPU · RAM · Disk side by side in one card: each a quiet header with its peak as a share of capacity over its line on that capacity, and one time axis under all three. Until the span is read the same tracks stand redacted, so nothing moves when it lands.
+function hostGraphs(screen: DeployScreen, theme: Theme) {
 	const pending = screen.history === 'pending'
 	return system
-		.Stack<never>()
+		.Column<never>()
 		.key('host')
-		.prop('alignment', 'top')
-		.prop('spacing', 8)
+		.prop('alignment', 'leading')
+		.prop('spacing', 6)
 		.prop('modifiers', [
-			Modifier.cases.padding.make({bottom: Option.some(4), top: Option.some(4)}),
+			Modifier.cases.padding.make({bottom: Option.some(2), top: Option.some(4)}),
 			...(pending ? [Modifier.cases.redacted.make({reasons: ['placeholder']})] : [])
 		])
 		.children(
-			...Array.map(bands, band =>
-				system
-					.Column<never>()
-					.key(band.metric)
-					.prop('alignment', 'leading')
-					.prop('spacing', 4)
-					.prop('modifiers', [
-						Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
-						Modifier.cases.accessibilityElement.make({children: 'ignore'}),
-						Modifier.cases.accessibilityLabel.make({
-							label: pending
-								? `${band.label}, ${READING}`
-								: Array.join(
-										[`${band.label} ${band.value}`, ...Option.toArray(Option.fromUndefinedOr(band.note))],
-										', '
-									)
-						})
-					])
-					.children(
-						text(band.label, [CAPTION, SECONDARY, ONE_LINE]),
-						text(band.value, [
-							FIGURE,
-							DIGITS,
-							NUMERIC,
-							ONE_LINE,
-							Modifier.cases.minimumScaleFactor.make({factor: 0.6}),
-							...(Predicate.isUndefined(band.tone)
-								? []
-								: [Modifier.cases.foregroundStyle.make({style: palette[band.tone]})])
-						]),
-						text(band.note ?? ' ', [
-							CAPTION,
-							SECONDARY,
-							DIGITS,
-							ONE_LINE,
-							Modifier.cases.minimumScaleFactor.make({factor: 0.6})
-						]),
-						MirrorChart<never>({
-							down: [],
-							history: true,
-							readouts: [],
-							slots: SLOTS,
-							span: screen.range,
-							ticks: [],
-							up: capacityPoints(band, {
-								...palette,
-								progress: band.metric === 'storage' ? palette.ink2 : resourceInks[theme.scheme][band.metric]
-							}),
-							verticalGuide: false
-						}).prop('modifiers', [
-							Modifier.cases.frame.make({height: Option.some(28)}),
-							Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
-							Modifier.cases.accessibilityHidden.make({hidden: true})
-						])
+			system
+				.Stack<never>()
+				.prop('alignment', 'top')
+				.prop('spacing', 14)
+				.children(
+					...Array.map(screen.host, track =>
+						system
+							.Column<never>()
+							.key(track.metric)
+							.prop('alignment', 'leading')
+							.prop('spacing', 6)
+							.prop('modifiers', [
+								Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
+								Modifier.cases.accessibilityElement.make({children: 'ignore'}),
+								Modifier.cases.accessibilityLabel.make({label: pending ? `${track.label}, ${READING}` : track.summary})
+							])
+							.children(trackHeader(theme, track, CAPTION), trackLine(theme, track, 40))
 					)
-			)
+				),
+			historyTicks(trackAxis(screen.processBoard, screen))
+				.key('axis')
+				.prop('modifiers', [Modifier.cases.accessibilityHidden.make({hidden: true})])
 		)
 }
 
@@ -197,7 +149,7 @@ export function machinePage(screen: DeployScreen, theme: Theme) {
 			grouped: true,
 			key: MACHINE,
 			rows: [
-				section<never>(system, 'host', '', hostTiles(screen, theme, screen.host)),
+				section<never>(system, 'host', '', hostGraphs(screen, theme)),
 				Predicate.isNotUndefined(failed) &&
 					listMessage<never>(system, {
 						cause: failed.cause,

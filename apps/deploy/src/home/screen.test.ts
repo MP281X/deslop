@@ -9,7 +9,6 @@ import type {State} from '@deslop/components/tokens'
 
 import {
 	capacityAxis,
-	capacityPoints,
 	heatOf,
 	heatOrder,
 	heatTier,
@@ -19,9 +18,11 @@ import {
 	peakTone,
 	processPeaks,
 	restartMark,
+	restartTrack,
 	subtree,
 	toggleRoot,
-	trackAxis
+	trackAxis,
+	trackOf
 } from './screen.ts'
 
 import {InventoryItem, ItemId, ProcessLabel, ProcessTrack, UnitId} from '#inventory/contract.ts'
@@ -191,21 +192,62 @@ it('labels the boundaries of end-stamped minutes, leaving missing slots blank an
 		trackAxis(board, {stale: true}),
 		Array.map([0, 3_600_000], ms => inZone(DateTime.makeUnsafe(ms), 'minute'))
 	)
-	const points = capacityPoints(
-		{capacity: 100, points: [Option.some(0), Option.none(), Option.some(50), Option.some(75), Option.some(105)]},
-		{error: 'red', progress: 'ink', warning: 'orange'}
+	const cpu = trackOf(
+		{capacity: 100, metric: 'cpu', points: [Option.some(0), Option.none(), Option.some(50), Option.some(105)]},
+		{note: 'reading', service: false}
 	)
-	assert.deepStrictEqual(
-		Array.map(points, p => [p.x, p.y, p.color]),
-		[
-			[0, 1 / 42, 'ink'],
-			[2, 0.5, 'ink'],
-			[3, 0.65, 'ink'],
-			[3, 0.1, 'orange'],
-			[4, 0.9, 'ink'],
-			[4, 0.1, 'red']
-		]
+	// A slot not read leaves a gap; a reading over capacity stays on the track's top.
+	assert.deepStrictEqual(cpu.points, [
+		{x: 0, y: 0},
+		{x: 2, y: 0.5},
+		{x: 3, y: 1}
+	])
+	assert.deepStrictEqual(cpu.peak, Option.some({x: 3, y: 1}))
+	assert.strictEqual(cpu.tone, 'error')
+	// The host strip heads RAM with its peak as a share of capacity; a calm one takes no ink.
+	const memory = trackOf(
+		{capacity: 64, metric: 'memory', points: [Option.some(8), Option.some(16)]},
+		{note: 'share', service: false}
 	)
+	assert.strictEqual(memory.note, '25\u00a0%')
+	assert.strictEqual(memory.tone, undefined)
+	// A service's CPU needs a look from a spike, as its ranked row does, long before the machine is full.
+	const service = trackOf(
+		{capacity: 100, metric: 'cpu', points: [Option.some(4), Option.some(12)]},
+		{note: 'reading', service: true}
+	)
+	assert.strictEqual(service.tone, 'warning')
+	assert.strictEqual(
+		trackOf({capacity: 100, metric: 'cpu', points: [Option.none()]}, {note: 'share', service: false}).note,
+		'—'
+	)
+})
+
+it('plots restarts where their minute’s readings are, over the hour they are read for', () => {
+	const time = DateTime.makeUnsafe(24 * 3_600_000)
+	const hour = boardOf(
+		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
+		'1h'
+	)
+	// Half a minute into the board's tenth minute sits on that minute's reading; the hour's start is the board's left edge.
+	const restarts = restartTrack(hour, {
+		at: [DateTime.makeUnsafe(23 * 3_600_000 + 9.5 * 60_000), DateTime.makeUnsafe(24 * 3_600_000 - 30_000)],
+		pending: false
+	})
+	assert.deepStrictEqual(restarts.at, [9, 59])
+	assert.strictEqual(restarts.from, -0.5)
+	assert.strictEqual(restarts.note, '2 in 1\u00a0h')
+	assert.strictEqual(restarts.tone, 'error')
+	// Over a day the hour they are read for is the board's right end.
+	const day = boardOf(
+		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
+		'24h'
+	)
+	assert.strictEqual(restartTrack(day, {at: [], pending: false}).from, 57)
+	// A lone restart, such as an update, takes no ink.
+	const once = restartTrack(hour, {at: [DateTime.makeUnsafe(23.5 * 3_600_000)], pending: false})
+	assert.strictEqual(once.tone, undefined)
+	assert.strictEqual(restartTrack(hour, {at: [], pending: true}).note, 'Reading…')
 })
 
 function heatRow(restarts: number, tone: State, cpu: number) {

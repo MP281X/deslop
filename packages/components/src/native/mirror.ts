@@ -1,7 +1,7 @@
 import {Array, Option, Schema} from 'effect'
 
 import {Modifier, SECONDARY} from './modifiers.ts'
-import {NO_SEPARATOR, packageView, system} from './swift-ui.ts'
+import {packageView, system} from './swift-ui.ts'
 
 import {momentLabel, ticksOf} from '#src/shared/board.ts'
 import type {Axis} from '#src/shared/board.ts'
@@ -72,48 +72,6 @@ const TICK = [
 	Modifier.cases.minimumScaleFactor.make({factor: 0.75})
 ]
 
-export function historyReference(midpoint: string, options: {readonly hidden?: boolean} = {}) {
-	return system
-		.Text<never>()
-		.prop('text', midpoint)
-		.prop('modifiers', [
-			...TICK,
-			...(options.hidden === true
-				? [Modifier.cases.opacity.make({value: 0}), Modifier.cases.accessibilityHidden.make({hidden: true})]
-				: []),
-			Modifier.cases.fixedSize.make({horizontal: true}),
-			Modifier.cases.frame.make({alignment: Option.some('trailing'), minWidth: Option.some(28)})
-		])
-}
-
-export function historyPlot(
-	points: readonly PlotPoint[],
-	slots: number,
-	midpoint: string,
-	options: {readonly verticalGuide?: boolean} = {}
-) {
-	return system
-		.Stack<never>()
-		.prop('spacing', 8)
-		.prop('modifiers', [Modifier.cases.accessibilityHidden.make({hidden: true})])
-		.children(
-			MirrorChart<never>({
-				down: [],
-				history: true,
-				readouts: [],
-				slots,
-				span: 'hour',
-				ticks: [],
-				up: points,
-				...options
-			}).prop('modifiers', [
-				Modifier.cases.frame.make({height: Option.some(42)}),
-				Modifier.cases.frame.make({maxWidth: Option.some(Infinity)})
-			]),
-			historyReference(midpoint)
-		)
-}
-
 export function historyTicks(ticks: readonly string[]) {
 	return system
 		.Stack<never>()
@@ -124,14 +82,4 @@ export function historyTicks(ticks: readonly string[]) {
 				system.Text<never>().prop('text', tick).prop('modifiers', TICK)
 			])
 		)
-}
-
-// Reserve exactly the same trailing width as the labels in the rows, including at larger text sizes.
-export function historyAxis(ticks: readonly string[], leading: number, midpoint: string) {
-	return system
-		.Stack<never>()
-		.key('axis')
-		.prop('spacing', 8)
-		.prop('modifiers', [NO_SEPARATOR, Modifier.cases.padding.make({leading: Option.some(leading)})])
-		.children(historyTicks(ticks), historyReference(midpoint, {hidden: true}))
 }
