@@ -1,8 +1,8 @@
 import {Array, Function, Schema, pipe} from 'effect'
-import type {Effect, Stream} from 'effect'
+import type {Stream} from 'effect'
 
 import {AtomRegistry} from 'effect/reactivity'
-import {Command, Component, Head, Subscription} from 'effect/ui'
+import {Component, Head, Subscription} from 'effect/ui'
 
 import type {WebHost, WebVocabulary} from '@deslop/components/web/page'
 import {
@@ -89,17 +89,15 @@ export function PrintedCv<M>(h: WebHost<M>) {
 // The printable CV under a bar that only the screen shows. The sheet never waits for `beacon`, which counts its reader.
 export function CvDocument(
 	elements: WebVocabulary,
-	host: {readonly beacon: Stream.Stream<never, never, AtomRegistry.AtomRegistry>; readonly print: Effect.Effect<void>}
+	host: {readonly beacon: Stream.Stream<never, never, AtomRegistry.AtomRegistry>}
 ) {
-	const Print = Command.make('Portfolio/Print', {args: {}}, () => host.print)
 	return pipe(
-		Component.withElements(elements)({message: Schema.Literal('Print'), model: Schema.Void, name: 'PortfolioCV'}).make({
+		Component.withElements(elements)({message: Schema.Never, model: Schema.Void, name: 'PortfolioCV'}).make({
 			head: () => [Head.title(CvScreen.title)],
 			init: Function.constUndefined,
 			subscriptions: () => [Subscription.make('beacon', host.beacon)],
-			update: $ => $.run(Command.asNoop(Print.make({}))),
-			view: h =>
-				CvPage(h).children(CvBar(h, {back: 'Portfolio', home: CvScreen.homePath, print: 'Print'}), h.lazy(Sheet))
+			update: Function.constUndefined,
+			view: h => CvPage(h).children(CvBar(h, {back: 'Portfolio', home: CvScreen.homePath}), h.lazy(Sheet))
 		}),
 		Component.provide(AtomRegistry.layer)
 	)

@@ -53,8 +53,6 @@ export const ServedState = Schema.fromJsonString(Schema.Record(Schema.String, Sc
 // The page on screen: its root, and what closes it.
 type Shown = {readonly root: HTMLElement; readonly scope: Option.Option<Scope.Closeable>}
 
-const printPage = Effect.sync(() => print())
-
 function readViewport() {
 	return {height: innerHeight, width: innerWidth}
 }
@@ -105,7 +103,7 @@ const motion = Stream.suspend(() => {
 	)
 })
 
-// Whether this visit printed, noted from the start so a print before the room answers still counts.
+// Whether the page on screen printed, noted from the start so a print before the room answers still counts; each page starts its own visit.
 const printed = MutableRef.make(false)
 
 // The visit's own readings, every fifteen seconds and as soon as the page prints: seconds each section of the profile was at least half in view, or the CV shown, while the page showed, whether it printed, and a phone or a computer.
@@ -250,7 +248,7 @@ function pageIn(root: HTMLElement, route: PortfolioRoute, state: Option.Option<R
 	if (PortfolioRoute.isAnyOf(['Cv'])(route)) {
 		return Effect.map(
 			Effect.promise(() => import('#cv/view.ts')),
-			cv => showPublicWeb(elements => cv.CvDocument(elements, {beacon, print: printPage}), {}, root, state)
+			cv => showPublicWeb(elements => cv.CvDocument(elements, {beacon}), {}, root, state)
 		)
 	}
 	return Effect.map(
@@ -287,6 +285,7 @@ const turnTo = Effect.fnUntraced(function* (shown: Shown, route: PortfolioRoute)
 	const page = yield* Effect.onError(pageIn(root, route, state), () =>
 		Effect.sync(() => Option.isSome(shown.scope) && location.reload())
 	)
+	MutableRef.set(printed, false)
 	shown.root.after(root)
 	yield* Layer.buildWithScope(page, scope)
 	shown.root.remove()

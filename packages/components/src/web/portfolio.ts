@@ -475,14 +475,13 @@ export function CvPrint<M>(h: Html.H<M>) {
 	return h.div.class('portfolio-print')
 }
 
-// The CV's bar on screen: back to the profile, and Print, which also saves a PDF.
-export function CvBar<M>(h: Html.H<M>, options: {readonly back: string; readonly home: string; readonly print: M}) {
+// The CV's bar on screen: back to the profile, and Print, which also saves a PDF. The button's own markup prints, so it works from the first paint and without the app's code.
+export function CvBar<M>(h: Html.H<M>, options: {readonly back: string; readonly home: string}) {
 	return h.header.class('portfolio-cv-bar').children(
 		// The whole bar's height is the link's target.
 		h.a.attr('href', options.home).children(`← ${options.back}`),
 		h.button
-			.attrs({'aria-label': 'Print or save as PDF', type: 'button'})
-			.on('click', options.print)
+			.attrs({'aria-label': 'Print or save as PDF', onclick: 'print()', type: 'button'})
 			.children(Icon(h, 'printer'), 'Print')
 	)
 }

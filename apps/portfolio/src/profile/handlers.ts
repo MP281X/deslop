@@ -53,7 +53,7 @@ export const pages = layerHttp(
 				servedPage(
 					['/cv'],
 					'cv.html',
-					drawPublicWeb(elements => CvDocument(elements, {beacon: Stream.empty, print: Effect.void}), {})
+					drawPublicWeb(elements => CvDocument(elements, {beacon: Stream.empty}), {})
 				)
 			],
 			{concurrency: 'unbounded'}
