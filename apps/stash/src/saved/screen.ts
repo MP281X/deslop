@@ -89,8 +89,21 @@ export function shownArticle(model: Model) {
 // A note's row as every list draws it: one whose write waits reads as Reading, and a note Stash already had when it was dropped again says so first.
 export function rowOf(model: Model, note: NoteItem, now: DateTime.Utc) {
 	const row = libraryRow(note, now)
-	if (Array.some(model.waiting, found => found.id === note.id && !found.removal)) {
-		return {...row, detail: row.facts, indicator: READING, line: lineOf(READING.label, row.facts), state: READING.label}
+	const waiting = Array.findFirst(model.waiting, found => found.id === note.id && !found.removal)
+	if (Option.isSome(waiting)) {
+		return {
+			...row,
+			detail: row.facts,
+			indicator: READING,
+			line: lineOf(READING.label, row.facts),
+			// A note read again keeps the reason its last read stopped, so the words under its state never change length while it reads.
+			reason: pipe(
+				waiting,
+				Option.flatMap(Struct.get('before')),
+				Option.match({onNone: () => row.reason, onSome: before => libraryRow(before, now).reason})
+			),
+			state: READING.label
+		}
 	}
 	if (Option.contains(model.duplicate, note.id)) {
 		return {...row, detail: row.line, line: lineOf(ALREADY_SAVED, row.line), state: ALREADY_SAVED}

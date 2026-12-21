@@ -35,12 +35,12 @@ import type {libraryRow} from '#notes/screen.ts'
 import {inlineRuns, markdownBlocks} from '#notes/shared.ts'
 import {COLUMNS, TRACKS, cover, filterHref, pictureBox, sourceMark, thumbnail} from '#notes/web.ts'
 
-// Read again sits where the failure shows; while the scheduler owns the next attempt there is none. While a write runs, or the read it started, it stays in its place, disabled, so nothing beside it moves.
+// Read again sits where a failed read shows. While the scheduler owns the next attempt, a write runs or the read it started, it stays in its place, disabled, so nothing beside it moves.
 function retryOf(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
 	const rereading = Array.contains(screen.rereading, note.id)
 	return {
-		disabled: rereading || Array.contains(screen.waiting, note.id),
-		shown: screen.canCapture && (note.indicator?.state === 'error' || rereading)
+		disabled: rereading || Array.contains(screen.waiting, note.id) || note.indicator?.state !== 'error',
+		shown: screen.canCapture && (note.indicator?.state === 'error' || rereading || note.status === 'failed')
 	}
 }
 

@@ -157,7 +157,7 @@ function widePicture(
 function failure(screen: StashScreen, theme: Theme, note: ReturnType<typeof libraryRow>) {
 	if (Predicate.isUndefined(note.indicator)) return undefined
 	const rereading = Array.contains(screen.rereading, note.id)
-	const pending = rereading || Array.contains(screen.waiting, note.id)
+	const pending = rereading || Array.contains(screen.waiting, note.id) || note.indicator.state !== 'error'
 	return system
 		.Column<never>()
 		.key('failure')
@@ -172,7 +172,7 @@ function failure(screen: StashScreen, theme: Theme, note: ReturnType<typeof libr
 					statusChip<never>(system, theme.scheme, note.indicator.state, note.indicator.label),
 					system.Spacer<never>().prop('minLength', 0),
 					screen.canCapture &&
-						(note.indicator.state === 'error' || rereading) &&
+						(note.indicator.state === 'error' || rereading || note.status === 'failed') &&
 						rowAction<never>(
 							system,
 							{
