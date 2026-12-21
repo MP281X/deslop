@@ -2,7 +2,7 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, FileSystem, Function, Layer, Number, Option, Ref, String, Struct} from 'effect'
+import {Array, DateTime, Effect, FileSystem, Function, Layer, Number, Option, Ref, String, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
@@ -111,6 +111,22 @@ it.layer(fixture)(test =>
 			yield* (yield* Notes).restore(FIRST)
 			const page = yield* pageWhere(String.includes(SECOND))
 			assert.include(page, FIRST)
+		})
+	)
+)
+
+it.layer(fixture)(test =>
+	test.effect(
+		'takes the lessons of a note again when it comes back after its time but before the sweep',
+		Effect.fnUntraced(function* () {
+			const sql = yield* SqliteClient.SqliteClient
+			yield* read(FIRST)
+			yield* pageWhere(String.includes(FIRST))
+			const before = (yield* (yield* Notes).get(FIRST)).readAt
+			yield* sql`UPDATE notes SET deleteAt = 1 WHERE id = ${FIRST}`
+			assert.isTrue(yield* (yield* Notes).restore(FIRST))
+			const after = (yield* (yield* Notes).get(FIRST)).readAt
+			assert.isTrue(DateTime.isLessThan(Option.getOrThrow(before), Option.getOrThrow(after)))
 		})
 	)
 )

@@ -3,6 +3,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Deferred, Effect, Schema} from 'effect'
 
+import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
 
 import {sweepDeletions} from './deletions.ts'
@@ -36,6 +37,23 @@ it.layer(layerMemoryStore)(test =>
 				['later'],
 				['stuck']
 			])
+		})
+	)
+)
+
+it.layer(layerMemoryStore)(test =>
+	test.effect(
+		'sweeps a row on time even when a change lands the moment it is due',
+		Effect.fnUntraced(function* () {
+			const sql = yield* SqliteClient.SqliteClient
+			const swept = yield* Deferred.make<void>()
+			yield* sql`CREATE TABLE things (id TEXT PRIMARY KEY, deleteAt INTEGER) STRICT`
+			yield* sql`INSERT INTO things VALUES ('due', 30000)`
+			yield* sweepDeletions('things', {id: RowId, keys: ['things'], purge: () => Deferred.succeed(swept, undefined)})
+			yield* TestClock.adjust('29999 millis')
+			assert.isFalse(yield* Deferred.isDone(swept))
+			yield* Effect.all([TestClock.adjust('1 millis'), Reactivity.invalidate(['things'])], {concurrency: 'unbounded'})
+			yield* Deferred.await(swept)
 		})
 	)
 )

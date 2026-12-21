@@ -44,8 +44,9 @@ export const sweepDeletions = Effect.fn('Deletions.sweep')(function* <Id extends
 	})
 	yield* pipe(
 		sql.reactive(options.keys, DateTime.now),
-		Stream.switchMap(now => Stream.unfold(now, passing)),
-		// The first tick finishes what an earlier run left due; the others try again what failed.
+		// A change may land at the very moment a row is due and restart its timer, so each one also sweeps at once, which finishes what an earlier run left due too.
+		Stream.switchMap(now => Stream.concat(Stream.make(now), Stream.unfold(now, passing))),
+		// What failed is tried again.
 		Stream.merge(Stream.mapEffect(Stream.tick('1 minute'), () => DateTime.now)),
 		Stream.runForEach(sweep),
 		// A database busy for a moment must not end the sweep until the next restart.

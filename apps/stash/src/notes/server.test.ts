@@ -314,9 +314,8 @@ it.layer(notesLayer)(test =>
 			assert.isTrue((yield* upload(fresh(1))).inserted)
 			assert.deepStrictEqual(yield* upload(fresh(2)), {id: fresh(1), inserted: false})
 			assert.deepStrictEqual(yield* upload(fresh(2)), {id: fresh(1), inserted: false})
-			yield* notes.remove(FIRST)
-			yield* notes.remove(fresh(1))
-			yield* TestClock.adjust('30 seconds')
+			yield* notes.undo(FIRST)
+			yield* notes.undo(fresh(1))
 			const resends = [
 				Effect.asVoid(notes.capture(USER, Capture.make({id: SECOND, text: 'Plain words'}))),
 				Effect.asVoid(upload(fresh(2))),

@@ -179,6 +179,12 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		execute: () =>
 			sql`SELECT max(stamp) AS readAt FROM (SELECT max(readAt) AS stamp FROM notes UNION ALL SELECT max(writtenAt) FROM tags)`
 	})
+	const nextReadAt = Effect.gen(function* () {
+		const now = yield* DateTime.now
+		const last = (yield* latestRead()).readAt
+		if (Option.isNone(last)) return now
+		return DateTime.max(now, DateTime.add(last.value, {milliseconds: 1}))
+	})
 	const deleteNoteTags = SqlSchema.void({
 		Request: NoteId,
 		execute: id => sql`DELETE FROM ${sql(NoteTag.table)} WHERE noteId = ${id}`
@@ -282,8 +288,11 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		)
 	}
 
-	// Brings back a note waiting to be deleted: its tags may have moved meanwhile, and a read its deletion stopped starts again.
+	// Brings back a note waiting to be deleted: its tags may have moved meanwhile, and a read its deletion stopped starts again. Pages count a note past its time as gone, so one the sweep had not reached yet is stamped as just read, and they take its lessons again.
 	const restore = Effect.fnUntraced(function* (note: Note) {
+		if (Option.isSome(note.readAt) && Option.exists(note.deleteAt, DateTime.isLessThanOrEqualTo(yield* DateTime.now))) {
+			yield* sql`UPDATE notes SET readAt = ${DateTime.toEpochMillis(yield* nextReadAt)} WHERE id = ${note.id}`
+		}
 		yield* changeDeletion(note, Option.none())
 		yield* reindex(note.id)
 		if (note.status === 'organizing') yield* organizeLater(note.id)
@@ -297,7 +306,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 	) {
 		yield* restore(note)
 		yield* sql`UPDATE notes SET savedAgainAs = ${share.id} WHERE id = ${note.id}`
-		if (Option.isSome(share.words)) yield* storeChange(note, share.words.value)
+		if (Option.isSome(share.words)) yield* changeIn(note.id, share.words.value)
 		if (note.status !== 'failed') return
 		yield* changeIn(note.id, NoteChange.cases.retry.make({requester}))
 		yield* organizeLater(note.id)
@@ -342,12 +351,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		if (Predicate.isUndefined(note) || note.status === 'failed' || !(yield* current(id, input.version))) {
 			return Option.map(input.pictures, Struct.get('folder'))
 		}
-		const latest = (yield* asNotesError(latestRead())).readAt
-		const now = yield* DateTime.now
-		const readAt = Option.match(latest, {
-			onNone: () => now,
-			onSome: last => DateTime.max(now, DateTime.add(last, {milliseconds: 1}))
-		})
+		const readAt = yield* asNotesError(nextReadAt)
 		const found = reconcileOrganization(input.organization, Array.map(yield* listTagEntries(), Struct.get('name')))
 		yield* deleteNoteTags(id)
 		yield* Array.match(found.tags, {
