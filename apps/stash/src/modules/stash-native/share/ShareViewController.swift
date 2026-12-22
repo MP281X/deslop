@@ -231,7 +231,7 @@ private enum SharedLink {
 
 // Why Undo could not take the share back.
 private struct UndoFailed: LocalizedError {
-  var errorDescription: String? { "Stash could not take it back. Delete it in Stash." }
+  var errorDescription: String? { "Stash did not confirm it. If it is still there, delete it in Stash." }
 }
 
 private struct TextTooLong: LocalizedError {
@@ -286,8 +286,8 @@ private struct QueuedUpload: @unchecked Sendable {
   func undo() async throws {
     let manager = FileManager.default
     let outcome = ShareAnswer.file(for: body)
-    // None once the app has sent it and let it go.
-    let payload = try? Data(contentsOf: body)
+    // Gone once the app has sent it and let it go.
+    let queued = manager.fileExists(atPath: body.path)
     try? manager.removeItem(at: body)
     // Its file would be sent again, so it is not taken back while that stands.
     if manager.fileExists(atPath: body.path) { throw UndoFailed() }
@@ -297,7 +297,7 @@ private struct QueuedUpload: @unchecked Sendable {
     let answer = try? JSONDecoder().decode(ShareAnswer.self, from: Data(contentsOf: outcome))
     try? manager.removeItem(at: outcome)
     let refused = answer?.final == true
-    let arrived = payload == nil || answer?.accepted == true || (!refused && task.countOfBytesSent > 0)
+    let arrived = !queued || answer?.accepted == true || answer?.resent == true || (!refused && task.countOfBytesSent > 0)
     // Stash also refuses the upload if it arrives later, so the request is sent even when nothing seems to have left.
     do {
       let (_, response) = try await StashServer.foreground.data(for: store.undoRequest(id))
@@ -306,13 +306,7 @@ private struct QueuedUpload: @unchecked Sendable {
       }
     } catch {
       // A share that never left the phone has nothing on the server to take back.
-      guard arrived else { return }
-      // Whether Stash has it is not known, so it is sent again: what the card says is then true.
-      if let payload {
-        try? JSONEncoder().encode(ShareAnswer(data: Data(), response: nil)).write(to: outcome, options: .atomic)
-        try? payload.write(to: body, options: .atomic)
-      }
-      throw UndoFailed()
+      if arrived { throw UndoFailed() }
     }
   }
 }

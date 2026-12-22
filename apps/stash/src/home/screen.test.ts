@@ -131,19 +131,16 @@ it('gives the page of a note whose Undo failed to the note after it', () => {
 			notes: AsyncResult.success(listed)
 		}
 	}
-	assert.deepStrictEqual(
-		leftOpen(undone, answered(Option.some('unsent'), [kept]), now),
-		Option.some(Option.some(second))
-	)
-	assert.deepStrictEqual(
-		leftOpen(undone, answered(Option.some('refused'), [kept]), now),
-		Option.some(Option.some(second))
-	)
-	// The server never deleted it, or gave it back: it stays open.
-	assert.isTrue(
-		Option.isNone(leftOpen(undone, answered(Option.some('refused'), [NoteItem.make(note('ready')), kept]), now))
-	)
-	assert.isTrue(Option.isNone(leftOpen(undone, answered(Option.none(), [kept]), now)))
+	const none = {gone: Option.none(), now}
+	const next = Option.some(Option.some(second))
+	assert.deepStrictEqual(leftOpen(undone, answered(Option.some('unsent'), [kept]), none), next)
+	assert.deepStrictEqual(leftOpen(undone, answered(Option.some('refused'), [kept]), none), next)
+	// The server brought it back: it stays open.
+	assert.isTrue(Option.isNone(leftOpen(undone, answered(Option.none(), [kept]), none)))
+	// Refused, it is gone for good, also while a list read earlier still has it.
+	const stale = answered(Option.some('refused'), [NoteItem.make(note('ready')), kept])
+	assert.isTrue(Option.isNone(leftOpen(undone, stale, none)))
+	assert.deepStrictEqual(leftOpen(undone, stale, {gone: Option.some(ID), now}), next)
 })
 
 it('keeps a deleted share hidden until a read of the shares omits it, and shows it again if the delete fails', () => {

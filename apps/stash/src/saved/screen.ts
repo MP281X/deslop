@@ -186,15 +186,20 @@ export function listedNotes(model: Model, now: DateTime.Utc) {
 	)
 }
 
-// What takes the place of the open note once it left the notes: the one that followed it, else the one before, else none. None at all while the open note is still there, or was not there before.
-export function leftOpen(before: Model, after: Model, now: DateTime.Utc) {
+// What takes the place of the open note once it left the notes: the one that followed it, else the one before, else none. None at all while the open note is still there, or was not there before; one known to be `gone` is not, whatever a list read earlier says.
+export function leftOpen(
+	before: Model,
+	after: Model,
+	options: {readonly gone: Option.Option<string>; readonly now: DateTime.Utc}
+) {
 	return pipe(
 		shownArticle(before),
 		Option.filter(
 			id =>
-				Array.some(shownNotes(before), note => note.id === id) && !Array.some(shownNotes(after), note => note.id === id)
+				Array.some(shownNotes(before), note => note.id === id) &&
+				(Option.contains(options.gone, id) || !Array.some(shownNotes(after), note => note.id === id))
 		),
-		Option.map(id => Option.map(openAfterDelete(listedNotes(before, now), id), Struct.get('id')))
+		Option.map(id => Option.map(openAfterDelete(listedNotes(before, options.now), id), Struct.get('id')))
 	)
 }
 

@@ -168,12 +168,11 @@ private actor PendingShares {
   private static func send(_ body: URL, route: (path: String, type: String), store: ShareStore) async throws
     -> ShareAnswer
   {
+    ShareAnswer.resending.record(for: body)
     let (data, response) = try await StashServer.foreground.upload(
       for: store.request(route.path, type: route.type), fromFile: body)
     let answer = ShareAnswer(data: data, response: response)
-    if let encoded = try? JSONEncoder().encode(answer) {
-      try? encoded.write(to: ShareAnswer.file(for: body), options: .atomic)
-    }
+    answer.record(for: body)
     return answer
   }
 

@@ -531,7 +531,13 @@ const Screen = Component.define({
 				input.failure
 			)
 			// An Undo that failed takes the note away again, and its page goes to the next one, as when it was deleted.
-			return Option.match(leftOpen($.model, told.model, $.props.now), {
+			const gone = pipe(
+				$.model.deletions.items,
+				Array.findFirst(item => item.attempt === input.attempt),
+				Option.filter(() => Option.exists(input.failure, failure => failure.kind === 'refused')),
+				Option.map(item => item.row.id)
+			)
+			return Option.match(leftOpen($.model, told.model, {gone, now: $.props.now}), {
 				onNone: () => told,
 				onSome: instead => showInstead(told, {...told.model, closed: articleOf($.model.route)}, instead)
 			})

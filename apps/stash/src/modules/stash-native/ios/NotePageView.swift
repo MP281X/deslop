@@ -132,6 +132,9 @@ private final class ReadingPlace {
 
   func resized() { settling = .now + 0.3 }
 
+  // A finger that comes down after a fold scrolls from there.
+  func touched() { settling = .distantPast }
+
   func scrolled(to top: CGFloat, in room: CGSize) {
     if room != self.room {
       self.room = room
@@ -229,10 +232,8 @@ private struct NoteReader: View {
   @State private var past = false
 
   private var lead: NotePicture? { leadless ? nil : page.lead }
-  private var beside: [NotePicture] {
-    let pictures = leadless ? page.pictures.filter { $0 != page.lead } : page.pictures
-    return wide ? pictures : []
-  }
+  // One of its own that is missing keeps its place among them, without room, so it can still load.
+  private var beside: [NotePicture] { wide && !(leadless && page.pictures.count == 1) ? page.pictures : [] }
 
   var body: some View {
     // The picture starts at the screen's own edge: the Duo keeps its clock and controls at the side. Upright and open they lie along the top, where a page without a picture starts under them.
@@ -248,7 +249,9 @@ private struct NoteReader: View {
     return HStack(spacing: 0) {
       if !beside.isEmpty {
         ScrollView {
-          PictureGrid(pictures: beside, leads: lead != nil, tallest: room.height * 0.86, width: column, zoom: zoom, view: view)
+          PictureGrid(
+            pictures: beside, leads: page.lead != nil, tallest: room.height * 0.86, width: column, zoom: zoom, view: view,
+            missing: page.lead == nil ? nil : { leadless = $0 })
             .padding(.bottom, 20)
         }
         .scrollIndicators(.hidden)
@@ -269,7 +272,10 @@ private struct NoteReader: View {
         .coordinateSpace(.named(ReadingPlace.page))
       }
       .scrollPosition($place, anchor: .top)
-      .onScrollPhaseChange { _, phase in reading.moving = phase != .idle && phase != .animating }
+      .onScrollPhaseChange { before, phase in
+        reading.moving = phase != .idle && phase != .animating
+        if before == .idle, reading.moving { reading.touched() }
+      }
       .onScrollGeometryChange(for: CGRect.self) { CGRect(origin: $0.contentOffset, size: $0.containerSize) } action: {
         reading.scrolled(to: $1.minY, in: $1.size)
       }
@@ -495,6 +501,8 @@ private struct PictureGrid: View {
   let width: CGFloat
   let zoom: Namespace.ID
   let view: (NotePicture) -> Void
+  // Told whether the note's own picture is missing.
+  var missing: ((Bool) -> Void)?
 
   private var across: [NotePicture] { leads || pictures.count == 1 ? Array(pictures.prefix(1)) : [] }
   private var pairs: [[NotePicture]] {
@@ -505,7 +513,7 @@ private struct PictureGrid: View {
   var body: some View {
     let half = max((width - 4) / 2, 0)
     LazyVStack(spacing: 4) {
-      ForEach(across) { PictureTile(picture: $0, width: width, tallest: tallest, zoom: zoom, view: view) }
+      ForEach(across) { PictureTile(picture: $0, width: width, tallest: tallest, zoom: zoom, view: view, missing: missing) }
       ForEach(pairs, id: \.first?.key) { pair in
         HStack(spacing: 4) {
           ForEach(pair) { PictureTile(picture: $0, width: half, tallest: half, zoom: zoom, view: view).frame(width: half) }
@@ -530,6 +538,7 @@ private struct PictureTile: View {
 
   // One on its way back into view is drawn at once while it is still kept.
   private var image: UIImage? { load.image ?? PictureLoad.kept(picture.key) }
+  private var gone: Bool { image == nil && (load.failed || PictureLoad.lost(picture.key)) }
 
   private var size: CGSize {
     let shape = image?.size ?? PictureLoad.shape(picture.key) ?? picture.shape ?? CGSize(width: 4, height: 3)
@@ -539,9 +548,9 @@ private struct PictureTile: View {
 
   var body: some View {
     Group {
-      if load.failed, missing != nil {
+      if gone, missing != nil {
         Color.clear.frame(height: 0)
-      } else if load.failed {
+      } else if gone {
         Text(picture.alt.isEmpty ? "Picture unavailable" : picture.alt)
           .font(.footnote)
           .foregroundStyle(.secondary)
@@ -569,7 +578,7 @@ private struct PictureTile: View {
     .task(id: picture.key) { await load.start(picture) }
     // Off screen it holds no picture, which its cache may then let go.
     .onDisappear { load.rest() }
-    .onChange(of: load.failed) { missing?($1) }
+    .onChange(of: gone, initial: true) { missing?($1) }
   }
 }
 
@@ -584,8 +593,8 @@ extension NotePicture {
     return nil
   }
 
-  // How long a missing picture waits before each time it is asked for again.
-  static let waits = [0, 2, 10, 30, 60]
+  // How many seconds a missing picture waits before it is asked for again, for as long as it is on screen.
+  static func wait(after tries: Int) -> Int { tries < 3 ? [0, 2, 10][tries] : 30 }
 }
 
 // One of the note's pictures, kept on the device once it was fetched, and asked for again while it is missing.
@@ -604,22 +613,27 @@ final class PictureLoad {
   @ObservationIgnored private static var shapes: [String: CGSize] = [:]
 
   static func kept(_ key: String) -> UIImage? { cache.object(forKey: key as NSString) }
+  // The pictures that could not load last, which a place that shows one again knows at once.
+  @ObservationIgnored private static var missing: Set<String> = []
+  static func lost(_ key: String) -> Bool { missing.contains(key) }
   static func shape(_ key: String) -> CGSize? { shapes[key] }
 
   func rest() { image = nil }
 
   func start(_ picture: NotePicture) async {
     if let known = Self.kept(picture.key) { return show(known) }
-    for wait in NotePicture.waits {
-      try? await Task.sleep(for: .seconds(wait))
+    for tries in 0... {
+      try? await Task.sleep(for: .seconds(NotePicture.wait(after: tries)))
       if Task.isCancelled { return }
       let read = await picture.read()
       if Task.isCancelled { return }
       if let read {
         Self.cache.setObject(read, forKey: picture.key as NSString, cost: (read.cgImage?.bytesPerRow ?? 0) * (read.cgImage?.height ?? 0))
         Self.shapes[picture.key] = read.size
+        Self.missing.remove(picture.key)
         return show(read)
       }
+      Self.missing.insert(picture.key)
       failed = true
     }
   }

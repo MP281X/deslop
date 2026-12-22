@@ -152,6 +152,19 @@ struct ShareAnswer: Codable {
     status = (response as? HTTPURLResponse)?.statusCode ?? 0
   }
 
+  // The app is sending it itself, which an Undo in the share sheet has to know: written before the file is read.
+  static let resending = ShareAnswer(message: "", status: -1)
+  var resent: Bool { status == Self.resending.status }
+
+  private init(message: String, status: Int) {
+    self.message = message
+    self.status = status
+  }
+
+  func record(for body: URL) {
+    if let encoded = try? JSONEncoder().encode(self) { try? encoded.write(to: Self.file(for: body), options: .atomic) }
+  }
+
   static func file(for body: URL) -> URL {
     body.appendingPathExtension("outcome")
   }
@@ -188,10 +201,7 @@ final class ShareUploadRecorder: StashRedirectGuard, URLSessionDataDelegate, @un
     guard FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) else { return }
     // iOS's transfer daemon follows redirects without asking its delegate. Never count that response as Stash's receipt.
     let response = error == nil && task.originalRequest?.url == task.response?.url ? task.response : nil
-    let answer = ShareAnswer(data: data, response: response)
-    if let encoded = try? JSONEncoder().encode(answer) {
-      try? encoded.write(to: ShareAnswer.file(for: folder.appendingPathComponent(name)), options: .atomic)
-    }
+    ShareAnswer(data: data, response: response).record(for: folder.appendingPathComponent(name))
   }
 
   func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {

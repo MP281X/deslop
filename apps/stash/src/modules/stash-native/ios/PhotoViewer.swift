@@ -219,8 +219,8 @@ private struct ZoomScroll: UIViewRepresentable {
       image?.image = picture.flatMap { PictureLoad.kept($0.key) }
       guard let picture else { return }
       task = Task { @MainActor [weak self, weak scroll] in
-        for wait in NotePicture.waits {
-          try? await Task.sleep(for: .seconds(wait))
+        for tries in 0... {
+          try? await Task.sleep(for: .seconds(NotePicture.wait(after: tries)))
           if Task.isCancelled { return }
           let sharp = await picture.read(pixels: Thumbnails.viewer)
           // The rendition the note draws may be on the device when the sharper one is not.
