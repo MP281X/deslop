@@ -8,9 +8,10 @@ import type {WebVocabulary} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
 
 import {scopeApp} from '#app'
-import {ScopeRoute, canvasSearch} from '#reads'
+import {ScopeRoute, canvasSearch, routeKeyOf} from '#reads'
 
 import {appsPane, pagePane} from '#page/web.ts'
+import {OperationKey} from '#telemetry/contract.ts'
 
 const ui = webComponents<never>()
 
@@ -33,7 +34,13 @@ export function ScopeWebApp(elements: WebVocabulary) {
 						),
 						beside: true,
 						detail: pagePane(h, screen),
-						detailKey: Option.some(screen.page.place),
+						// A route chosen far down the list is a page of its own, which starts at its top.
+						detailKey: Option.some(
+							Array.join(
+								[screen.page.place, ...Option.toArray(Option.map(routeKeyOf(screen.route.search), OperationKey.id))],
+								':'
+							)
+						),
 						list: {
 							content: () => appsPane(h, screen),
 							controls: Segmented(h, 'Time range').children(
