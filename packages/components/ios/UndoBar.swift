@@ -1,0 +1,62 @@
+import SwiftUI
+
+// What the last delete took away, for as long as Undo can bring it back.
+public struct UndoOffer: Decodable, Equatable, Sendable {
+  let text: String
+
+  public init(text: String) { self.text = text }
+}
+
+extension View {
+  // The one Undo over a page's foot, under the thumb. It stands while there is something to bring back; a later delete takes its place.
+  public func undoBar(_ offer: UndoOffer?, inks: AppInks, foot: CGFloat = 12, undo: @escaping () -> Void) -> some View {
+    modifier(UndoBar(offer: offer, inks: inks, foot: foot, undo: undo))
+  }
+}
+
+private struct UndoBar: ViewModifier {
+  let offer: UndoOffer?
+  let inks: AppInks
+  let foot: CGFloat
+  let undo: () -> Void
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  func body(content: Content) -> some View {
+    content
+      .overlay(alignment: .bottom) {
+        if let offer {
+          bar(offer)
+            .padding(.horizontal, 16)
+            .padding(.bottom, foot)
+            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        }
+      }
+      .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: offer)
+      .sensoryFeedback(.impact(weight: .light), trigger: offer) { _, next in next != nil }
+      .onChange(of: offer) { _, next in
+        if let next { AccessibilityNotification.Announcement("\(next.text). Undo is at the foot of the page.").post() }
+      }
+  }
+
+  private func bar(_ offer: UndoOffer) -> some View {
+    HStack(spacing: 12) {
+      Text(offer.text)
+        .font(.subheadline.weight(.medium))
+        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+        .truncationMode(.middle)
+        .contentTransition(.opacity)
+      Button("Undo", action: undo)
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(inks.accent)
+        .buttonStyle(.plain)
+        .padding(.vertical, 14)
+        .padding(.horizontal, 16)
+        .contentShape(.rect)
+    }
+    .padding(.leading, 20)
+    .frame(minHeight: 48)
+    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
+    .frame(maxWidth: 420)
+  }
+}

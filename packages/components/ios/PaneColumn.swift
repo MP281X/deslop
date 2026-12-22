@@ -626,3 +626,43 @@ private extension UIView {
     return nil
   }
 }
+
+// Keeps a list's reading place across a fold where no split does.
+struct ListPlace: UIViewRepresentable {
+  let position: ReadingPosition
+
+  final class Probe: UIView {
+    weak var position: ReadingPosition?
+
+    // The nearest list: two may stand side by side on one page.
+    private var list: UICollectionView? {
+      var around = superview
+      while let view = around {
+        if let found = Self.first(in: view) { return found }
+        around = view.superview
+      }
+      return nil
+    }
+
+    private static func first(in view: UIView) -> UICollectionView? {
+      if let list = view as? UICollectionView { return list }
+      return view.subviews.lazy.compactMap(first(in:)).first
+    }
+
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      position?.attach(list)
+    }
+  }
+
+  func makeUIView(context: Context) -> Probe {
+    let view = Probe()
+    view.isUserInteractionEnabled = false
+    return view
+  }
+
+  func updateUIView(_ view: Probe, context: Context) {
+    view.position = position
+    DispatchQueue.main.async { [weak view] in view?.setNeedsLayout() }
+  }
+}

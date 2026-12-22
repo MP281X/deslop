@@ -17,7 +17,7 @@ final class RemoteImageProps: UIBaseViewProps {
 }
 
 // Pictures already decoded for the frame they were drawn in, so a row scrolled back into a list draws its picture at once instead of loading it again.
-private enum DecodedImages {
+enum DecodedImages {
   static let cache: NSCache<NSString, Decoded> = {
     let cache = NSCache<NSString, Decoded>()
     cache.countLimit = 300
@@ -25,12 +25,12 @@ private enum DecodedImages {
     return cache
   }()
 
-  static func key(_ url: URL, frame: Frame) -> NSString {
+  static func key(_ url: URL, frame: PictureFrame) -> NSString {
     "\(frame.scan ? "scan" : frame.fill ? "fill" : "fit")#\(url.absoluteString)" as NSString
   }
 
   // A picture decoded for a frame at least this large serves it, so a fitted picture that shrinks its frame to its own shape is not decoded again.
-  static func serving(_ url: URL, frame: Frame) -> Decoded? {
+  static func serving(_ url: URL, frame: PictureFrame) -> Decoded? {
     guard let found = cache.object(forKey: key(url, frame: frame)),
           found.frame.width >= frame.width, found.frame.height >= frame.height
     else { return nil }
@@ -38,13 +38,13 @@ private enum DecodedImages {
   }
 }
 
-private final class Decoded: @unchecked Sendable {
-  let frame: Frame
+final class Decoded: @unchecked Sendable {
+  let frame: PictureFrame
   let image: UIImage
   // The source's own size in pixels, upright, which the screen lays a page out by.
   let source: CGSize
 
-  init(frame: Frame, image: UIImage, source: CGSize) {
+  init(frame: PictureFrame, image: UIImage, source: CGSize) {
     self.frame = frame
     self.image = image
     self.source = source
@@ -52,7 +52,7 @@ private final class Decoded: @unchecked Sendable {
 }
 
 // The frame a picture is drawn in, in pixels, and whether it fills it or fits inside it.
-private struct Frame: Equatable, Sendable {
+struct PictureFrame: Equatable, Sendable {
   let width: Int
   let height: Int
   let fill: Bool
@@ -61,7 +61,7 @@ private struct Frame: Equatable, Sendable {
 
 private struct LoadKey: Equatable {
   let url: URL?
-  let frame: Frame
+  let frame: PictureFrame
   let wake: Int
 }
 
@@ -69,7 +69,7 @@ private struct LoadKey: Equatable {
 struct RemoteImageView: ExpoSwiftUI.View {
   @ObservedObject var props: RemoteImageProps
   // The picture last drawn, the address it came from and the frame it was decoded for, kept through a resize; a new address draws nothing of the old one.
-  @State private var loaded: (url: URL, image: UIImage, frame: Frame)?
+  @State private var loaded: (url: URL, image: UIImage, frame: PictureFrame)?
   @State private var size: CGSize = .zero
   // Counts returns to the foreground that found a scanned page still missing, so a load the system suspended or dropped in the background starts again.
   @State private var wake = 0
@@ -80,8 +80,8 @@ struct RemoteImageView: ExpoSwiftUI.View {
   }
 
   // The frame the picture is drawn in, in pixels; empty until the view is measured.
-  private var frame: Frame {
-    Frame(
+  private var frame: PictureFrame {
+    PictureFrame(
       width: Int((size.width * scale).rounded(.up)),
       height: Int((size.height * scale).rounded(.up)),
       fill: props.fill, scan: props.scan
@@ -143,11 +143,8 @@ struct RemoteImageView: ExpoSwiftUI.View {
       if Task.isCancelled { return }
     }
     do {
-      let (data, _) = try await URLSession.shared.data(from: url)
-      let decoded = try await Self.decode(data, frame: frame, scale: scale)
+      let decoded = try await Self.picture(url, frame: frame, scale: scale)
       if Task.isCancelled { return }
-      let cost = decoded.image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
-      DecodedImages.cache.setObject(decoded, forKey: DecodedImages.key(url, frame: frame), cost: cost)
       loaded = (url, decoded.image, frame)
       props.onLoad(["source": ["width": decoded.source.width, "height": decoded.source.height]])
     } catch {
@@ -156,8 +153,17 @@ struct RemoteImageView: ExpoSwiftUI.View {
     }
   }
 
+  // Fetched, decoded for its frame and kept for the next view that draws it there.
+  static func picture(_ url: URL, frame: PictureFrame, scale: CGFloat) async throws -> Decoded {
+    let (data, _) = try await URLSession.shared.data(from: url)
+    let decoded = try await decode(data, frame: frame, scale: scale)
+    let cost = decoded.image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+    DecodedImages.cache.setObject(decoded, forKey: DecodedImages.key(url, frame: frame), cost: cost)
+    return decoded
+  }
+
   // ImageIO draws the picture no larger than its frame needs, upright, never above its own size, and decodes it before it reaches the main thread.
-  private static func decode(_ data: Data, frame: Frame, scale: CGFloat) async throws -> Decoded {
+  private static func decode(_ data: Data, frame: PictureFrame, scale: CGFloat) async throws -> Decoded {
     try await Task.detached(priority: .userInitiated) {
       guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
       else { throw URLError(.cannotDecodeContentData) }

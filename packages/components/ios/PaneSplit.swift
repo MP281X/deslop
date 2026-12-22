@@ -29,6 +29,9 @@ final class PaneSplitProps: UIBaseViewProps {
   var onSection = EventDispatcher()
   var onSignOut = EventDispatcher()
   var onSearchText = EventDispatcher()
+  // What the last delete took away, while Undo can bring it back.
+  @Field var undo = ""
+  var onUndo = EventDispatcher()
   @Field var single = false
   @Field var listWidth: Double = 300
   @Field var compactDetail = false
@@ -482,6 +485,10 @@ struct PaneSplitView: ExpoSwiftUI.View {
   // Controls, the bar and Back draw in the text colour: colour belongs to state, and the app's tint marks only the section shown.
   private var tinted: some View {
     split.tint(Color(uiColor: .label))
+      // Clear of the search at the foot.
+      .undoBar(
+        props.undo.isEmpty ? nil : UndoOffer(text: props.undo), inks: AppInks(accent: accent), foot: props.search ? 68 : 12
+      ) { props.onUndo([:]) }
   }
 
   @ViewBuilder

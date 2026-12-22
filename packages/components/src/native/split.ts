@@ -20,6 +20,7 @@ import {pickMenu, rangeMenu} from '#src/shared/range.ts'
 import type {PickOptions, RangeOptions} from '#src/shared/range.ts'
 import {NO_LINE, STATE_SYMBOLS} from '#src/shared/sections.ts'
 import type {Section, SectionLine} from '#src/shared/sections.ts'
+import type {UndoOptions} from '#src/shared/undo.ts'
 
 export type ColumnLayout = {readonly beside: boolean}
 
@@ -302,10 +303,12 @@ const split = packageView<{
 	readonly signingOut: boolean
 	readonly signsOut: boolean
 	readonly single: boolean
+	readonly undo: string
 }>('PaneSplitView', {
 	topSearchText: (node, payload: unknown, host) => host.fire(node, 'searchText', payload),
 	topSection: (node, payload: unknown, host) => host.fire(node, 'section', payload),
-	topSignOut: (node, payload: unknown, host) => host.fire(node, 'signOut', payload)
+	topSignOut: (node, payload: unknown, host) => host.fire(node, 'signOut', payload),
+	topUndo: (node, payload: unknown, host) => host.fire(node, 'undo', payload)
 })
 
 // What the Swift split is given, each option with its default.
@@ -377,6 +380,8 @@ export function splitPane<M>(
 		readonly search?: BottomSearch | undefined
 		readonly sections: SectionsOptions
 		readonly single?: boolean
+		// What the last delete took away, over the foot of the page while it can come back.
+		readonly undo?: UndoOptions | undefined
 		readonly writes?: Writes | undefined
 	}
 ) {
@@ -418,6 +423,7 @@ export function splitPane<M>(
 				.prop('prompt', props.prompt)
 				.prop('compactDetail', props.compactDetail)
 				.prop('single', props.single)
+				.prop('undo', options.undo?.text ?? '')
 				.prop('listPlace', props.listPlace)
 				.prop('listWidth', props.listWidth)
 				.prop('detailPlace', props.detailPlace)
@@ -435,14 +441,15 @@ export function splitPane<M>(
 						.children(listColumn),
 					ui.Group<M>().key('detail').children(detailColumn)
 				)
-			// The split hears a section chosen in its tab bar, by its id, Sign out, and each edit of the bar's search.
+			// The split hears a section chosen in its tab bar, by its id, Undo, Sign out, and each edit of the bar's search.
 			const sectioned = options.sections.choose(pane, 'section', payload =>
 				Option.map(
 					Schema.decodeUnknownOption(Schema.Struct({section: Schema.NonEmptyString}))(payload),
 					Struct.get('section')
 				)
 			)
-			const chosen = Predicate.isUndefined(options.account) ? sectioned : options.account.press(sectioned, 'signOut')
+			const offered = Predicate.isUndefined(options.undo) ? sectioned : options.undo.undo(sectioned, 'undo')
+			const chosen = Predicate.isUndefined(options.account) ? offered : options.account.press(offered, 'signOut')
 			return ui
 				.Host<M>()
 				.key('pane')

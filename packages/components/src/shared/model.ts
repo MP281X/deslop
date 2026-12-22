@@ -294,3 +294,15 @@ export function chooseRow<M>(choice: {readonly back?: M; readonly open: (id: str
 			return Option.getOrUndefined(choice.open(payload.selection[0]))
 		})
 }
+
+// The pictures a native list has on screen and the app has not fetched yet, by the names its marks give them, as the screen's message.
+export function wantPictures<M>(message: (keys: readonly string[]) => NoInfer<M>) {
+	return (el: View.ContainerBuilder<M>, event: string) =>
+		el.on(event, payload =>
+			pipe(
+				Schema.decodeUnknownOption(Schema.Struct({keys: Schema.Array(Schema.String)}))(payload),
+				Option.map(asked => message(asked.keys)),
+				Option.getOrUndefined
+			)
+		)
+}
