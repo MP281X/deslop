@@ -48,12 +48,7 @@ export function RowSpark(
 ) {
 	return Option.getOrUndefined(
 		Option.map(options.spark, points =>
-			Spark(h, {
-				label: `${options.title} CPU`,
-				max: 1,
-				points: Array.map(points, Option.some),
-				tone: Option.getOrUndefined(options.tone)
-			})
+			Spark(h, {label: `${options.title} CPU`, max: 1, points, tone: Option.getOrUndefined(options.tone)})
 		)
 	)
 }

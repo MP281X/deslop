@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Array, Function, Number, Option, Schema, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Schema, pipe} from 'effect'
 
 import {SLOTS, momentLabel} from '@deslop/components/board'
 import {READING, countOf, noneWithin, percentOf} from '@deslop/components/format'
@@ -17,6 +17,9 @@ export const LOAD = {cpu: 'CPU', memory: 'Memory', storage: 'Disk'} as const
 // A history's state where it is drawn: pending until its first read, failed with nothing kept, else read, which may hold no samples at all.
 export type HistoryState = typeof HistoryState.Type
 export const HistoryState = Schema.Literals(['failed', 'pending', 'read'])
+
+// The longest slot that shows a restart as a gap, in milliseconds.
+const RESTART_SLOT = Duration.toMillis('1 minute')
 
 // The axis names three moments, at the span's start and each third of it.
 const TICKS = [0, SLOTS / 3, (SLOTS * 2) / 3]
@@ -57,8 +60,9 @@ export function loadChart(
 		return alone ? bytesLabel(value) : percentOf(Number.clamp((value / top) * 100, {maximum: 100, minimum: 0}))
 	}
 	const notes = {failed: HISTORY_UNAVAILABLE, pending: READING, read: noneWithin('readings', board.range)}
+	// A restart takes seconds. Only slots of up to a minute show one as a gap close to its length: 30 days' slots hold twelve hours each, so there a gap is time the app was down.
 	const restarts = pipe(
-		options.restarts,
+		board.slot > RESTART_SLOT ? [] : options.restarts,
 		Array.map(at => slotOf(board, at)),
 		Array.filter(slot => slot >= 0)
 	)
@@ -94,17 +98,13 @@ export function loadChart(
 }
 export type LoadChart = ReturnType<typeof loadChart>
 
-// A row's history as fractions of its little chart, which tops out at two thirds of the machine so a busy app still shows its shape.
+// A row's history as fractions of its little chart, which tops out at two thirds of the machine so a busy app still shows its shape. A slot not read stays open, as in the chart beside it.
 const SPARK_TOP = 60
 
 export function sparkOf(cpu: Series) {
-	if (!Array.some(cpu, Option.isSome)) return Option.none<readonly number[]>()
-	return Option.some(
-		Array.map(cpu, value =>
-			Option.match(value, {
-				onNone: Function.constant(0),
-				onSome: found => Number.clamp(found / SPARK_TOP, {maximum: 1, minimum: 0})
-			})
-		)
+	return pipe(
+		cpu,
+		Array.map(Option.map(found => Number.clamp(found / SPARK_TOP, {maximum: 1, minimum: 0}))),
+		Option.liftPredicate(Array.some(Option.isSome))
 	)
 }
