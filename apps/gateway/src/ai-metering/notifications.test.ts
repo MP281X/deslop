@@ -2,12 +2,11 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Duration, Option} from 'effect'
 
-import {SessionId, UserId} from '@deslop/runtime/shared/auth'
+import {SessionId} from '@deslop/runtime/shared/auth'
 
 import {NewSession, RefusedKey, Spend, gatewayNotices, unusualSpend} from './notifications.ts'
 
 const NOTHING = {keys: [], sessions: [], spend: []}
-const owner = UserId.make('github:1')
 
 it('requires both a material amount and a spike above the payer’s normal hourly spend', () => {
 	assert.isFalse(unusualSpend(4.99, 0))
@@ -23,19 +22,11 @@ it('words a spike with its multiple, its biggest provider and app, and ~ while e
 			Spend.make({
 				app: Option.some('stash'),
 				estimated: true,
-				owner,
 				previous: 33.6,
 				provider: Option.some('anthropic'),
 				recent: 5.2
 			}),
-			Spend.make({
-				app: Option.none(),
-				estimated: false,
-				owner: UserId.make('github:2'),
-				previous: 48,
-				provider: Option.none(),
-				recent: 6
-			})
+			Spend.make({app: Option.none(), estimated: false, previous: 48, provider: Option.none(), recent: 6})
 		]
 	})
 	assert.deepStrictEqual(
@@ -51,20 +42,14 @@ it('tells a payer of a refused key, and of a sign-in from outside the tailnet bu
 	const away = SessionId.make('away')
 	const notices = gatewayNotices({
 		...NOTHING,
-		keys: [RefusedKey.make({owner, provider: 'anthropic'})],
+		keys: [RefusedKey.make({provider: 'anthropic'})],
 		sessions: [
 			NewSession.make({
 				address: Option.some('203.0.113.4'),
 				browser: 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0',
-				id: away,
-				userId: owner
+				id: away
 			}),
-			NewSession.make({
-				address: Option.some('100.64.0.7'),
-				browser: 'Safari/605',
-				id: SessionId.make('home'),
-				userId: owner
-			})
+			NewSession.make({address: Option.some('100.64.0.7'), browser: 'Safari/605', id: SessionId.make('home')})
 		]
 	})
 	assert.deepStrictEqual(

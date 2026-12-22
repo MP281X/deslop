@@ -4,6 +4,7 @@ import type {View} from 'effect/ui'
 
 import {SIGN_OUT, failureAlert} from '@deslop/components/components'
 import {noneWithin, noneYetOf} from '@deslop/components/format'
+import {PaneRead, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {Answer} from '@deslop/components/web/answer'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
@@ -57,7 +58,7 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 				list: {
 					content: () =>
 						Array.isReadonlyArrayEmpty(screen.browsers)
-							? Empty(h, {title: noneYetOf('browsers')})
+							? PaneRead.is('Ready')(screen.home.read) && Empty(h, {title: noneYetOf('browsers')})
 							: Table(h, {
 									columns: [BROWSER, ACTIVE, SIGNED_OUT],
 									groups: [
@@ -88,7 +89,8 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 							screen.pickSpan(SegmentButton(h, {current: screen.picked === range, label: range}), 'click', range)
 						)
 					),
-					read: screen.home.read,
+					// What failed is said once, beside it.
+					read: PaneRead.is('Failed')(screen.home.read) ? READY : screen.home.read,
 					title: BROWSERS
 				},
 				listAtEnd: true,

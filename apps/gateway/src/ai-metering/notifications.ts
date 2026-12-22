@@ -4,9 +4,11 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {figureText, usdFigure} from '@deslop/components/format'
 import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
-import {SessionId, UserId} from '@deslop/runtime/shared/auth'
+import {SessionId} from '@deslop/runtime/shared/auth'
+import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {AiProvider, PROVIDERS} from '#ai-proxy/contract.ts'
+import {ownerId} from '#github/server.ts'
 import {Sessions} from '#sessions/server.ts'
 import {browserOf, deviceOf} from '#sessions/shared.ts'
 import {isTailnetAddress} from '#tailnet/server.ts'
@@ -20,7 +22,6 @@ export function unusualSpend(recent: number, previous: number) {
 export class Spend extends Schema.Class<Spend, {readonly brand: unique symbol}>('gateway/Spend')({
 	app: Schema.OptionFromNullOr(Schema.String),
 	estimated: Schema.BooleanFromBit,
-	owner: UserId,
 	previous: Schema.Finite,
 	provider: Schema.OptionFromNullOr(AiProvider),
 	recent: Schema.Finite
@@ -30,12 +31,10 @@ export class Spend extends Schema.Class<Spend, {readonly brand: unique symbol}>(
 export class NewSession extends Schema.Class<NewSession, {readonly brand: unique symbol}>('gateway/NewSession')({
 	address: Schema.OptionFromNullOr(Schema.String),
 	browser: Schema.String,
-	id: SessionId,
-	userId: UserId
+	id: SessionId
 }) {}
 
 export class RefusedKey extends Schema.Class<RefusedKey, {readonly brand: unique symbol}>('gateway/RefusedKey')({
-	owner: UserId,
 	provider: AiProvider
 }) {}
 
@@ -108,7 +107,7 @@ export function gatewayNotices(state: {
 	]
 }
 
-const readState = Effect.fnUntraced(function* (owners: readonly UserId[]) {
+const readState = Effect.fnUntraced(function* (owner: UserId) {
 	const sql = yield* SqlClient.SqlClient
 	const now = yield* Clock.currentTimeMillis
 	const since = now - 3_600_000
@@ -116,30 +115,29 @@ const readState = Effect.fnUntraced(function* (owners: readonly UserId[]) {
 		Request: Schema.Void,
 		Result: Spend,
 		execute: () => sql`WITH calls AS (
-				SELECT * FROM ai_calls WHERE owner IN ${sql.in(owners)} AND at >= ${since - 86_400_000} AND at <= ${now}
+				SELECT * FROM ai_calls WHERE owner = ${owner} AND at >= ${since - 86_400_000} AND at <= ${now}
 				AND costKnown AND spendSource IN ('balance', 'byok', 'openai')
 			), lead AS (
-				SELECT owner, provider, app, row_number() OVER (PARTITION BY owner ORDER BY total(costUsd) DESC) AS position
-				FROM calls WHERE at >= ${since} GROUP BY owner, provider, app
+				SELECT provider, app FROM calls WHERE at >= ${since}
+				GROUP BY provider, app ORDER BY total(costUsd) DESC LIMIT 1
 			)
-			SELECT calls.owner, max(estimated) AS estimated, total(costUsd) FILTER (WHERE at >= ${since}) AS recent,
+			SELECT max(estimated) AS estimated, total(costUsd) FILTER (WHERE at >= ${since}) AS recent,
 				total(costUsd) FILTER (WHERE at < ${since}) AS previous, lead.provider, lead.app
-			FROM calls LEFT JOIN lead ON lead.owner = calls.owner AND lead.position = 1 GROUP BY calls.owner`
+			FROM calls LEFT JOIN lead HAVING count(*) > 0`
 	})()
 	const keys = yield* SqlSchema.findAll({
 		Request: Schema.Void,
 		Result: RefusedKey,
-		execute: () =>
-			sql`SELECT owner, provider FROM ai_keys WHERE owner IN ${sql.in(owners)} AND lastStatus IN (401, 403)`
+		execute: () => sql`SELECT provider FROM ai_keys WHERE owner = ${owner} AND lastStatus IN (401, 403)`
 	})()
 	// One waiting for Undo keeps its notice, so its owner can still end it for good.
 	const sessions = yield* SqlSchema.findAll({
 		Request: Schema.Void,
 		Result: NewSession,
-		execute: () => sql`SELECT id, userId, address, browser FROM (
+		execute: () => sql`SELECT id, address, browser FROM (
 				SELECT id, userId, address, browser, createdAt FROM cookie_sessions
 				UNION ALL SELECT id, userId, address, browser, createdAt FROM revoked_sessions WHERE deleteAt > ${now}
-			) WHERE userId IN ${sql.in(owners)} AND createdAt >= ${now - Duration.toMillis(NEW_SIGN_IN)}`
+			) WHERE userId = ${owner} AND createdAt >= ${now - Duration.toMillis(NEW_SIGN_IN)}`
 	})()
 	return {keys, sessions, spend}
 })
@@ -148,6 +146,7 @@ const readState = Effect.fnUntraced(function* (owners: readonly UserId[]) {
 export const gatewayNotifications = Layer.unwrap(
 	Effect.gen(function* () {
 		const sessions = yield* Sessions
+		const owner = yield* ownerId
 		return layerNotifications({
 			act: Effect.fnUntraced(function* (request) {
 				if (request.action !== 'sign-out') return
@@ -156,7 +155,7 @@ export const gatewayNotifications = Layer.unwrap(
 			app: 'gateway',
 			cooldown: '15 minutes',
 			events: Stream.tick('30 seconds'),
-			read: owners => Effect.map(readState(owners), gatewayNotices)
+			read: () => Effect.map(readState(owner), gatewayNotices)
 		})
 	})
 )

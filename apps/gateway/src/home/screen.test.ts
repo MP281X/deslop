@@ -4,7 +4,7 @@ import {Array, Cause, DateTime, Duration, Option, String, Struct, pipe} from 'ef
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {LOADING, READY} from '@deslop/components/panes'
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {NO_DELETIONS, deleteAnswered, deleteRow, offeredUndo, undoDelete} from '@deslop/components/undo'
 import type {DeleteFailure} from '@deslop/components/undo'
 import {savedRead} from '@deslop/runtime/client/snapshot'
@@ -164,6 +164,9 @@ it('draws once every read has answered, and says which one could not refresh', (
 	for (const read of ['keys', 'sessions', 'usage']) {
 		assert.deepStrictEqual(homeOf(modelOf({[read]: AsyncResult.initial()})).read, LOADING)
 	}
+	// The reads wait for the account, so its outage is what the page tells of.
+	const away = modelOf({account: AsyncResult.failure(Cause.fail(unavailable)), keys: AsyncResult.initial()})
+	assert.deepStrictEqual(homeOf(away).read, PaneRead.Failed({cause: 'Reconnecting…', noun: 'Gateway'}))
 	const failed = modelOf({usage: AsyncResult.failure(Cause.fail(unavailable))})
 	assert.deepStrictEqual(homeOf(failed), {read: READY, stale: Option.some('Reconnecting…')})
 	const stale = AsyncResult.failure(Cause.fail(unavailable), {previousSuccess: Option.some(AsyncResult.success([mac]))})

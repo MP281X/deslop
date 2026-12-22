@@ -43,9 +43,6 @@ export const SessionId = Schema.String.pipe(Schema.brand('SessionId'))
 export type GitHubId = typeof GitHubId.Type
 export const GitHubId = pipe(Schema.Int, Schema.brand('GitHubId'))
 
-export type GitHubIdFromString = typeof GitHubIdFromString.Type
-export const GitHubIdFromString = pipe(Schema.FiniteFromString, Schema.decodeTo(GitHubId))
-
 export class User extends Schema.Class<User, {readonly brand: unique symbol}>('runtime/User')({
 	id: UserId,
 	name: Schema.NonEmptyString

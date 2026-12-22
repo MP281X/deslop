@@ -358,7 +358,7 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 	// Keeps receipts and mutes in memory only, so nothing about a notice outlives the process.
 	readonly ephemeral?: true
 	readonly events: Stream.Stream<void, never, R>
-	readonly read: (owners: readonly UserId[]) => Effect.Effect<readonly Notice[], E, R>
+	readonly read: () => Effect.Effect<readonly Notice[], E, R>
 }) {
 	return Layer.provide(
 		layerHttp(
@@ -391,7 +391,7 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 				const check = Effect.gen(function* () {
 					const devices = yield* store.targets()
 					if (Array.isReadonlyArrayEmpty(devices)) return
-					const notices = yield* options.read(Array.dedupe(Array.map(devices, Struct.get('owner'))))
+					const notices = yield* options.read()
 					const now = yield* DateTime.now
 					function muted(id: NoticeId) {
 						return pipe(
@@ -435,7 +435,7 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 					if (!pipe(yield* roles([device]), Option.flatMap(Array.head), Option.contains('admin'))) return 403
 					const notice = Option.getOrUndefined(
 						Array.findFirst(
-							yield* options.read([device.owner]),
+							yield* options.read(),
 							found => found.id === request.notice && !found.replaces && Notice.allows(found, request.action)
 						)
 					)

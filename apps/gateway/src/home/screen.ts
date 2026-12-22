@@ -5,7 +5,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
 
 import {RECONNECTING} from '@deslop/components/format'
-import {LOADING, READY} from '@deslop/components/panes'
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {blockingFailure} from '@deslop/runtime/client/live-stream'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -86,13 +86,24 @@ function noticeOf(read: AsyncResult.AsyncResult<unknown, unknown>, what: string)
 	return Option.some(Option.isSome(blockingFailure(read)) ? RECONNECTING : `Couldn’t refresh ${what}`)
 }
 
-// Whether the page can be drawn without moving again, and what it last failed to read. One read's outage never hides another's data.
+// Whether the page can be drawn without moving again. The reads wait for the account, so one that is out of reach is why there is nothing yet.
+function readOf(model: Model) {
+	if (!(
+		AsyncResult.isInitial(model.keys) ||
+		AsyncResult.isInitial(model.sessions) ||
+		AsyncResult.isInitial(model.usage)
+	)) {
+		return READY
+	}
+	return Option.isSome(blockingFailure(model.account))
+		? PaneRead.Failed({cause: RECONNECTING, noun: 'Gateway'})
+		: LOADING
+}
+
+// How the page stands, and what it last failed to read. One read's outage never hides another's data.
 export function homeOf(model: Model) {
 	return {
-		read:
-			AsyncResult.isInitial(model.keys) || AsyncResult.isInitial(model.sessions) || AsyncResult.isInitial(model.usage)
-				? LOADING
-				: READY,
+		read: readOf(model),
 		stale: Array.head(
 			Array.getSomes([
 				noticeOf(model.usage, 'usage'),

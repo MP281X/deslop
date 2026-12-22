@@ -20,8 +20,8 @@ export class Recipient extends Schema.Class<Recipient, {readonly brand: unique s
 export type Recipients = typeof Recipients.Type
 export const Recipients = Schema.Array(Recipient)
 export type RecipientRoles = typeof RecipientRoles.Type
-// Whether each device is still its owner's: `admin` is, in the word releases from before one person also read.
-export const RecipientRoles = Schema.Array(Schema.Literals(['admin', 'denied']))
+// Whether each device is still its owner's: `admin` is, in the word releases from before one person also read. Such a release may still answer `member`, which opens nothing here.
+export const RecipientRoles = Schema.Array(Schema.Literals(['admin', 'denied', 'member']))
 
 // How a notice may interrupt: passive never sounds or lights the screen, time-sensitive breaks through Focus.
 export type NoticeLevel = typeof NoticeLevel.Type

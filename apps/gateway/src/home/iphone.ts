@@ -10,11 +10,12 @@ import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {rowList, rowsOf} from '@deslop/components/native/rows'
 import {sidebarPage} from '@deslop/components/native/sidebar'
-import {loadingView} from '@deslop/components/native/states'
+import {loadingView, unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {frame} from '@deslop/components/native/theme'
 import type {Theme} from '@deslop/components/native/theme'
-import {PaneRead} from '@deslop/components/panes'
+import {PaneRead, paneProblem} from '@deslop/components/panes'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {APP_TINTS} from '@deslop/components/tokens'
 
@@ -52,6 +53,15 @@ function browsers(screen: GatewayScreen) {
 // The spend, then the browsers signed in. Open wide, those stand beside it instead.
 function main(screen: GatewayScreen, theme: Theme) {
 	if (PaneRead.is('Loading')(screen.home.read)) return loadingView<never>(system, {grouped: true})
+	const problem = Option.getOrUndefined(paneProblem(screen.home.read))
+	if (Predicate.isNotUndefined(problem)) {
+		return unavailable<never>(system, {
+			cause: problem.cause,
+			retry: screen.retry,
+			symbol: STATE_SYMBOLS.failed,
+			title: problem.title
+		})
+	}
 	return rowList<never>({
 		accent: APP_TINTS.gateway[theme.scheme],
 		choose: screen.rowChoice,
