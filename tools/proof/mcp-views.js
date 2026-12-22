@@ -178,7 +178,15 @@ const NOTE_IDS = NOTES.map(note => quoted(note.id)).join(', ')
 
 // Each view draws the model's result through its served `<tool>_view`, which mounts the page's own region: `args` calls the real tool on the scratch server, `result` stands in for what the model received, and `scratch` writes the app's scratch database for the captures, such as rows the view reads, and undoes it after.
 const VIEWS = [
-	{app: 'gateway', args: {}, tool: 'list_ai_keys'},
+	{
+		app: 'gateway',
+		args: {},
+		scratch: {
+			apply: `INSERT INTO ai_keys (keyId, owner, provider, secret, last4, lastStatus) VALUES ('proof-anthropic', 'github:0', 'anthropic', 'scratch', 'x7Qa', 200), ('proof-opencode', 'github:0', 'opencode', 'scratch', 'k2Lm', 401)`,
+			undo: `DELETE FROM ai_keys WHERE keyId LIKE 'proof-%'`
+		},
+		tool: 'list_ai_keys'
+	},
 	{app: 'deploy', args: {}, tool: 'list_apps'},
 	{app: 'deploy', args: {series: true}, tool: 'read_resource_history'},
 	{app: 'scope', args: {}, tool: 'list_operations'},
