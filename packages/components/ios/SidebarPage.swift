@@ -380,8 +380,7 @@ public struct PagePose {
   func strip(_ screen: GeometryProxy, controls: Int) -> CGRect {
     let gap: CGFloat = 12
     // What the system draws there: its clock, the camera and a Live Activity, which pushes the controls along. Only a view that reaches under them is told.
-    var taken: [CGRect] = []
-    if #available(iOS 27.1, *) { taken = screen.reservedRegions(kind: .occlusion).map(\.frame) }
+    let taken = screen.reservedRegions(kind: .occlusion).map(\.frame)
     if across {
       // The bar is 58 points tall, its controls 48 and at most 60 apart, and they end where the clock begins.
       let end = taken.filter { $0.minY < insets.top && $0.midX > size.width / 2 }.map(\.minX).min() ?? size.width - 16
