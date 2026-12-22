@@ -12,18 +12,26 @@ export class SpendBucket extends Schema.Class<SpendBucket, {readonly brand: uniq
 	app: AiUsageRoute.fields.app.pipe(Schema.catchDecoding(() => Effect.succeedSome(Option.none()))),
 	at: Schema.Finite,
 	costUncertain: Schema.BooleanFromBit,
-	// Whose calls these are, in everyone's report alone.
+	tokensUncertain: Schema.BooleanFromBit
+}) {}
+
+// One slot of one person's calls, for everyone's report. A stored person who no longer reads is left out, while their calls still count above.
+export class PersonBucket extends Schema.Class<PersonBucket, {readonly brand: unique symbol}>('gateway/PersonBucket')({
+	...Struct.omit(PersonSpend.fields, ['person']),
+	at: Schema.Finite,
+	costUncertain: Schema.BooleanFromBit,
 	person: Schema.OptionFromNullOr(UserId).pipe(Schema.catchDecoding(() => Effect.succeedSome(Option.none()))),
 	tokensUncertain: Schema.BooleanFromBit
 }) {}
 
-export function spendWindow(range: UsageRange, buckets: readonly SpendBucket[]) {
+export type SpendRead = {readonly people: readonly PersonBucket[]; readonly routes: readonly SpendBucket[]}
+export function spendWindow(range: UsageRange, read: SpendRead) {
 	const from = DateTime.toEpochMillis(range.from)
 	const size = Duration.toMillis(range.size)
 	const length = (DateTime.toEpochMillis(range.to) - from) / size
 	return AiUsageWindow.make({
 		apps: pipe(
-			buckets,
+			read.routes,
 			Array.groupBy(bucket => Option.getOrElse(bucket.app, Function.constant(''))),
 			Record.values,
 			Array.map(found => {
@@ -36,7 +44,7 @@ export function spendWindow(range: UsageRange, buckets: readonly SpendBucket[]) 
 			})
 		),
 		people: pipe(
-			buckets,
+			read.people,
 			Array.flatMap(bucket => Option.toArray(Option.map(bucket.person, person => ({bucket, person})))),
 			Array.groupBy(Struct.get('person')),
 			Record.values,
@@ -49,7 +57,7 @@ export function spendWindow(range: UsageRange, buckets: readonly SpendBucket[]) 
 		),
 		range,
 		routes: pipe(
-			buckets,
+			read.routes,
 			Array.groupBy(bucket =>
 				pipe(
 					[bucket.app, bucket.provider, bucket.model],

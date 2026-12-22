@@ -9,7 +9,7 @@ import {UsageRange} from './contract.ts'
 import {appTitle, spendContext, usageOf} from './screen.ts'
 import {type UsageLine, flowOf} from './shared.ts'
 
-import {SpendBucket, spendWindow} from '#ai-metering/report.ts'
+import {PersonBucket, SpendBucket, spendWindow} from '#ai-metering/report.ts'
 
 const AT = DateTime.makeUnsafe('2026-12-17T12:00:00Z')
 
@@ -20,7 +20,6 @@ function bucket(fields: Partial<SpendBucket>) {
 		costUncertain: false,
 		costUsd: 0,
 		model: Option.none(),
-		person: Option.none(),
 		provider: Option.none(),
 		tokens: 0,
 		tokensUncertain: false,
@@ -28,11 +27,11 @@ function bucket(fields: Partial<SpendBucket>) {
 	})
 }
 
-function windowOf(buckets: readonly SpendBucket[]) {
-	return spendWindow(
-		UsageRange.make({from: DateTime.subtract(AT, {days: 1}), size: Duration.hours(1), to: AT}),
-		buckets
-	)
+function windowOf(routes: readonly SpendBucket[], people: readonly PersonBucket[] = []) {
+	return spendWindow(UsageRange.make({from: DateTime.subtract(AT, {days: 1}), size: Duration.hours(1), to: AT}), {
+		people,
+		routes
+	})
 }
 
 // A line as it reads, its spend as text.
@@ -185,16 +184,14 @@ it('counts a stored call whose app or person does not read, with its cost', () =
 		costUncertain: 0,
 		costUsd: 0.5,
 		model: haiku,
-		person: 'github:1',
 		provider: 'anthropic',
 		tokens: 1,
 		tokensUncertain: 0
 	}
 	const usage = usageOf(
 		windowOf(
-			Array.map([{app: 'My Script'}, {app: 'stash', person: ''}], broken =>
-				Schema.decodeUnknownSync(SpendBucket)({...stored, ...broken})
-			)
+			Array.map(['My Script', 'stash'], app => Schema.decodeUnknownSync(SpendBucket)({...stored, app})),
+			Array.map(['', 'github:1'], person => Schema.decodeUnknownSync(PersonBucket)({...stored, person}))
 		),
 		'24h'
 	)
