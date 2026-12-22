@@ -152,14 +152,9 @@ struct ShareAnswer: Codable {
     status = (response as? HTTPURLResponse)?.statusCode ?? 0
   }
 
-  // The app is sending it itself, which an Undo in the share sheet has to know: written before the file is read.
-  static let resending = ShareAnswer(message: "", status: -1)
-  var resent: Bool { status == Self.resending.status }
-
-  private init(message: String, status: Int) {
-    self.message = message
-    self.status = status
-  }
+  // Written before the app sends a share itself. Any answer that is not a final refusal, this one included, tells an
+  // Undo in the share sheet that Stash may have the note.
+  static let resending = ShareAnswer(data: Data(), response: nil)
 
   func record(for body: URL) throws {
     try JSONEncoder().encode(self).write(to: Self.file(for: body), options: .atomic)

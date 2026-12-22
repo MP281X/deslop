@@ -302,8 +302,8 @@ private struct QueuedUpload: @unchecked Sendable {
     for _ in 0..<40 where task.state != .completed { try? await Task.sleep(for: .milliseconds(50)) }
     let answer = try? JSONDecoder().decode(ShareAnswer.self, from: Data(contentsOf: outcome))
     try? manager.removeItem(at: outcome)
-    let refused = answer?.final == true
-    let arrived = !queued || answer?.accepted == true || answer?.resent == true || (!refused && task.countOfBytesSent > 0)
+    // Only a final refusal says Stash does not have it. A lost or failed reply may follow a save.
+    let arrived = !queued || (answer.map { !$0.final } ?? (task.countOfBytesSent > 0))
     // Stash also refuses the upload if it arrives later, so the request is sent even when nothing seems to have left.
     do {
       let (_, response) = try await StashServer.foreground.data(for: store.undoRequest(id))
