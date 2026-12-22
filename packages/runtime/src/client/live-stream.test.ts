@@ -224,21 +224,27 @@ it('says Reconnecting… only for a dropped connection, else one short line of t
 	assert.strictEqual(readCause(Cause.die({}), 'OPM'), 'Check the OPM service.')
 })
 
-it('asks for an update only when the server and the app read different contracts, not for a fault in the server', () => {
+it('asks for an update only when the server and the app read different contracts, not for a fault that may pass', () => {
 	const unread = Result.getFailure(Schema.decodeUnknownResult(Schema.Struct({title: Schema.String}))({}))
+	const lost = RpcClientError.RpcClientError.make({
+		reason: RpcClientError.RpcClientDefect.make({cause: 'closed', message: 'Unknown socket error'})
+	})
+	assert.isTrue(Option.isSome(unread))
 	for (const cause of [
 		Cause.die('Unknown request tag: notes.list'),
-		...Option.toArray(Option.map(unread, Cause.die)),
-		Cause.fail(
-			RpcClientError.RpcClientError.make({
-				reason: RpcClientError.RpcClientDefect.make({cause: 'frame', message: 'Error decoding message'})
-			})
-		)
+		Cause.die('Expected string, got undefined\n  at ["id"]'),
+		...Option.toArray(Option.map(unread, Cause.die))
 	]) {
 		assert.isTrue(isOutdated(cause))
 	}
-	assert.isTrue(Option.isSome(unread))
-	for (const cause of [Cause.fail(unavailable), Cause.fail(failure('Broken')), Cause.die(failure('A handler broke'))]) {
+	for (const cause of [
+		Cause.fail(unavailable),
+		Cause.fail(failure('Broken')),
+		Cause.die(failure('A handler broke')),
+		Cause.die('boom'),
+		Cause.fail(lost),
+		Cause.die(lost)
+	]) {
 		assert.isFalse(isOutdated(cause))
 	}
 })

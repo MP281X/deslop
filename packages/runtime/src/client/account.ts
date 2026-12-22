@@ -319,9 +319,9 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			Effect.suspend(() => {
 				if (registry.get(state.credentialsAtom) !== expected || Option.isNone(state.snapshots)) return Effect.void
 				MutableRef.set(state.copyAllowed, false)
-				// The sign-in did not change, so a save already on its way still passes for this person's. It has no owner until the server names them again.
-				MutableRef.set(state.confirmed, Option.none())
-				return Effect.ignore(state.commit(expected, state.clearCopy), {
+				// The sign-in did not change, so a save would still pass for this person's. It has no owner until the server names them again, not by an answer already waiting its turn.
+				const disown = Effect.sync(() => MutableRef.set(state.confirmed, Option.none()))
+				return Effect.ignore(state.commit(expected, Effect.andThen(disown, state.clearCopy)), {
 					log: 'Warn',
 					message: 'The credential epoch changed during refusal'
 				})

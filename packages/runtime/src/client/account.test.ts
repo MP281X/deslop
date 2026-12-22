@@ -1,6 +1,7 @@
 import {assert, it} from '@effect/vitest'
 
 import {
+	Array,
 	Struct,
 	Number,
 	Context,
@@ -604,5 +605,29 @@ it.effect(
 		yield* Effect.yieldNow
 		yield* copy.save(generation, 'read again')
 		assert.isTrue(Option.isSome(yield* kept))
+
+		// The same person named again by an answer already waiting, before or after the refusal, does not let the old save through.
+		for (const first of ['answer', 'refusal'] as const) {
+			const held = yield* Deferred.make<void>()
+			const holding = yield* Effect.forkChild(app.lifecycle.commit(generation, Deferred.await(held)), {
+				startImmediately: true
+			})
+			const refuse = Effect.forkChild(app.lifecycle.refuseSnapshot(generation), {startImmediately: true})
+			const answer = Effect.gen(function* () {
+				app.lifecycle.check()
+				yield* Queue.offer(answers, github)
+				yield* Effect.forEach(Array.range(1, 10), () => Effect.yieldNow, {concurrency: 1, discard: true})
+			})
+			const early = yield* first === 'answer' ? Effect.andThen(answer, refuse) : Effect.tap(refuse, () => answer)
+			const late = yield* Effect.forkChild(copy.save(generation, 'private'), {startImmediately: true})
+			yield* Deferred.succeed(held, undefined)
+			yield* Effect.forEach([holding, early, late], Fiber.join, {concurrency: 1, discard: true})
+			assert.isTrue(Option.isNone(yield* kept), first)
+			app.lifecycle.check()
+			yield* Queue.offer(answers, github)
+			yield* Effect.forEach(Array.range(1, 10), () => Effect.yieldNow, {concurrency: 1, discard: true})
+			yield* copy.save(generation, `read after ${first}`)
+			assert.isTrue(Option.isSome(yield* kept), first)
+		}
 	})
 )

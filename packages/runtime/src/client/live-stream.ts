@@ -32,6 +32,9 @@ import {AuthError, isDenied} from '#shared/auth.ts'
 import {ReadMethod} from '#shared/rpc.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 
+// How the server words a method it does not know or a question it cannot read, the only ones it answers with these words.
+const UNREAD_QUESTION = /^(?:Unknown request tag|Expected |Missing key|Unexpected key)/u
+
 // How long a failure's own words may run under “Couldn’t load …”: one short line, the rest cut.
 const CAUSE_LENGTH = 80
 
@@ -152,15 +155,12 @@ export function isDropped(error: unknown) {
 	return Schema.is(RpcClientError.RpcClientError)(error) && !Schema.is(RpcClientError.RpcClientDefect)(error.reason)
 }
 
-// Whether this app and its server no longer speak the same contract, which only the app's update mends: the server does not know the method or cannot read what it was asked, both of which it answers in words alone, or the app cannot read the answer. A fault inside a handler comes back as an error and is not one of these.
+// Whether this app and its server no longer speak the same contract, which only the app's update mends: the server does not know the method or cannot read what it was asked, or the app cannot read the answer. Any other fault, in a handler or on the way, may pass, so it keeps its Retry.
 export function isOutdated(cause: Cause.Cause<unknown>) {
 	return Array.some(cause.reasons, reason => {
-		if (Cause.isDieReason(reason)) return Predicate.isString(reason.defect) || Schema.isSchemaError(reason.defect)
-		return (
-			Cause.isFailReason(reason) &&
-			Schema.is(RpcClientError.RpcClientError)(reason.error) &&
-			Schema.is(RpcClientError.RpcClientDefect)(reason.error.reason)
-		)
+		if (!Cause.isDieReason(reason)) return false
+		if (Predicate.isString(reason.defect)) return Option.isSome(String.match(reason.defect, UNREAD_QUESTION))
+		return Schema.isSchemaError(reason.defect)
 	})
 }
 
