@@ -142,20 +142,6 @@ const PLACEHOLDER = [
 	Modifier.cases.accessibilityLabel.make({label: 'Loading'})
 ]
 
-// Keep search attached to the same list through the first read: the section holds placeholder rows.
-export function loadingSection<M>(ui: SwiftUI, key: string, count = 6) {
-	return ui
-		.Section<M>()
-		.key(key)
-		.prop('modifiers', PLACEHOLDER)
-		.children(
-			ui
-				.Slot<M>()
-				.prop('name', 'content')
-				.children(Array.makeBy(count, index => placeholderRow<M>(ui, index)))
-		)
-}
-
 // A pane's first read: the list it will become, plain or in inset groups, its rows as placeholders, so the rows land where the shapes stood.
 export function loadingView<M>(ui: SwiftUI, options: PlaceholderOptions) {
 	const rows = Array.makeBy(options.rows ?? 10, index => placeholderRow<M>(ui, index, options))

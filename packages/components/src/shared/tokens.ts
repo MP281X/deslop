@@ -140,9 +140,3 @@ export const brandInks = {
 export function brandInk(brand: InkedBrand) {
 	return `light-dark(${brandInks[brand].light}, ${brandInks[brand].dark})` as const
 }
-
-// The iPhone's resource histories: CPU in the text colour, memory in grey, so neither reads as a state.
-export const resourceInks = {
-	dark: {cpu: '#ffffff', memory: '#b0b0b7'},
-	light: {cpu: '#000000', memory: '#545459'}
-} as const
