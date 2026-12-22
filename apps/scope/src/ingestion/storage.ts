@@ -1,4 +1,4 @@
-import {Array, Effect, Filter, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, Filter, Function, HashMap, Number, Option, Schema, Struct, Tuple, pipe} from 'effect'
 
 import type {SqlClient, Statement} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
@@ -14,6 +14,7 @@ import {
 	DroppedTrace,
 	LOG_LEVELS,
 	Log,
+	Recovery,
 	Span,
 	SpanLink,
 	StoredLog,
@@ -43,8 +44,6 @@ const MCP_LISTINGS = [
 
 // How many spans one batch deletes, so it gives the database back within a few milliseconds.
 export const REMOVED_SPANS = 512
-// How many earlier runs of a name are read to find its app's own, as apps share names such as `sqlite`.
-const EARLIER_RUNS = 32
 
 // The requests one app sends another by itself: which release answers, and who a caller is.
 const HANDSHAKES = [`GET ${RUNTIME_PATH}`, `POST ${IDENTIFY_PATH}`]
@@ -55,8 +54,37 @@ export type Endpoint = typeof Endpoint.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- A SQL row read once in place.
 export const Endpoint = Schema.Struct({...TraceChange.fields, endpoint: TraceId})
 
+export type Recoveries = typeof Recoveries.Type
+export const Recoveries = Schema.fromJsonString(Schema.Array(Recovery))
+
 export type IdList = typeof IdList.Type
 export const IdList = Schema.fromJsonString(Schema.Array(Schema.Int))
+
+export type Judged = typeof Judged.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- A SQL row read once in place.
+export const Judged = Schema.Struct({
+	...TraceChange.fields,
+	failed: Schema.BooleanFromBit,
+	name: Schema.String,
+	routine: Schema.BooleanFromBit,
+	service: Schema.String
+})
+
+// Counts a trace among the first passes of its route after a failure, which stay with it, as they say the route recovered.
+function countPass(owed: HashMap.HashMap<string, Recovery>, row: Judged) {
+	const route = Recovery.route(row)
+	const passes = pipe(
+		owed,
+		HashMap.get(route),
+		Option.match({onNone: Function.constant(0), onSome: Struct.get('passes')})
+	)
+	const counted = row.failed || passes > 0
+	const next = Recovery.make({
+		...Struct.pick(row, ['name', 'service']),
+		passes: row.failed ? RECOVERY_PASSES : Number.decrement(passes)
+	})
+	return Tuple.make(counted ? HashMap.set(owed, route, next) : owed, {...row, counted})
+}
 
 function decodeChanges(rows: unknown) {
 	return Schema.decodeUnknownEffect(Schema.Array(TraceChange))(rows)
@@ -323,14 +351,14 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			return [yield* changesOf([...removed, ...added])]
 		})
 	})
-	// The oldest of these traces that one batch can go through: as many as hold its number of spans together, or one that holds more by itself. The newest trace, while it holds more, stays until another comes: a new one takes the id after the last, which must not be one whose spans are still going.
+	// The oldest of these traces that one batch can go through: as many as hold its number of spans together, or the first one when it holds more. The newest trace, while it holds more, stays until another comes: a new one takes the id after the last, which must not be one whose spans are still going.
 	function oldest(traces: Statement.Fragment) {
 		return sql`(
 			SELECT * FROM (
-				SELECT *, sum(spans) OVER (ORDER BY receivedAt, id) AS held FROM (
+				SELECT *, sum(spans) OVER earlier AS held, row_number() OVER earlier AS place FROM (
 					SELECT * FROM ${traces} AND (spans <= ${REMOVED_SPANS} OR id < (SELECT max(id) FROM traces)) ORDER BY receivedAt, id LIMIT 128
-				)
-			) WHERE held <= ${REMOVED_SPANS} OR held = spans
+				) WINDOW earlier AS (ORDER BY receivedAt, id)
+			) WHERE held <= ${REMOVED_SPANS} OR place = 1
 		)`
 	}
 	const findVictims = SqlSchema.findAll({
@@ -404,12 +432,12 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 	const deleteTraces = Effect.fnUntraced(function* (cutoff: Option.Option<Trace['receivedAt']>) {
 		return yield* removeTraces(yield* findVictims(cutoff))
 	})
-	// The oldest traces not judged yet, and whether each is routine: a server's own pass or a handshake between programs, answered, with no step that failed, was refused, stopped or never ended, and no warning. A request, a subscription and what one of them started are not, nor is a trace whose first span never came or one that a link ties to another. The first passes after a failure stay with it, as they say the route recovered.
+	// The oldest traces not judged yet, and whether each is routine: a server's own pass or a handshake between programs, answered, with no step that failed, was refused, stopped or never ended, and no warning. A request, a subscription and what one of them started are not, nor is a trace whose first span never came or one that a link ties to another.
 	const findUnjudged = SqlSchema.findAll({
 		Request: Trace.fields.receivedAt,
-		Result: Schema.Struct({...TraceChange.fields, routine: Schema.BooleanFromBit}),
+		Result: Judged,
 		execute: cutoff => sql`
-			SELECT traces.id AS trace, coalesce(
+			SELECT traces.id AS trace, traces.name, resources.service, traces.broken IS NOT NULL AS failed, coalesce(
 				traces.broken IS NULL AND NOT traces.waits AND ${effectiveRuntime(sql, sql`resources.service`, sql`resources.runtime`)} = 'server'
 				AND CASE
 					WHEN traces.name IN ${sql.in(HANDSHAKES)} THEN root.attributes ->> '$."http.response.status_code"' IS NOT NULL
@@ -427,34 +455,45 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						OR attributes ->> '$."error.type"' IS NOT NULL OR attributes ->> '$."http.response.status_code"' >= 400
 					)
 				)
-				AND NOT EXISTS (SELECT 1 FROM logs WHERE trace = traces.id AND severity >= ${LOG_LEVELS.warn})
-				AND NOT EXISTS (
-					SELECT 1 FROM (
-						SELECT earlier.broken FROM (
-							SELECT broken, resource, start FROM traces AS run INDEXED BY traces_by_operation_start
-							WHERE run.name = traces.name AND NOT run.waits AND run.start < traces.start
-							ORDER BY run.start DESC LIMIT ${EARLIER_RUNS}
-						) AS earlier
-						JOIN resources AS sender ON sender.id = earlier.resource
-						WHERE sender.service = resources.service
-						ORDER BY earlier.start DESC LIMIT ${RECOVERY_PASSES}
-					) WHERE broken IS NOT NULL
-				), 0) AS routine
+				AND NOT EXISTS (SELECT 1 FROM logs WHERE trace = traces.id AND severity >= ${LOG_LEVELS.warn}), 0) AS routine
 			FROM ${oldest(sql`traces INDEXED BY traces_unjudged WHERE NOT judged AND receivedAt < ${cutoff}`)} AS traces
 			JOIN resources ON resources.id = traces.resource
-			LEFT JOIN spans AS root ON root.trace = traces.id AND root.span = traces.root`
+			LEFT JOIN spans AS root ON root.trace = traces.id AND root.span = traces.root
+			ORDER BY traces.receivedAt, traces.id`
+	})
+	const listRecoveries = SqlSchema.findAll({
+		Request: Schema.Void,
+		Result: Recovery,
+		execute: () => sql`SELECT service, name, passes FROM ${sql(Recovery.table)}`
 	})
 	// Drops the routine ones among the next traces to judge and marks the others kept; none once all that arrived before `cutoff` are judged.
 	const dropRoutine = Effect.fnUntraced(function* (cutoff: Trace['receivedAt']) {
-		const [routine, kept] = Array.partition(
+		const [recoveries, rows] = Array.mapAccum(
 			yield* findUnjudged(cutoff),
-			Filter.fromPredicate(row => row.routine)
+			HashMap.fromIterable(Array.map(yield* listRecoveries(), row => Tuple.make(Recovery.route(row), row))),
+			countPass
+		)
+		if (Array.some(rows, Struct.get('counted'))) {
+			const owed = pipe(
+				recoveries,
+				HashMap.values,
+				Array.fromIterable,
+				Array.filter(row => row.passes > 0)
+			)
+			yield* sql`DELETE FROM ${sql(Recovery.table)}`
+			yield* sql`INSERT INTO ${sql(Recovery.table)} (service, name, passes)
+				SELECT value ->> 'service', value ->> 'name', value ->> 'passes'
+				FROM json_each(${yield* Schema.encodeEffect(Recoveries)(owed)})`
+		}
+		const [routine, kept] = Array.partition(
+			rows,
+			Filter.fromPredicate(row => row.routine && !row.counted)
 		)
 		if (Array.isReadonlyArrayNonEmpty(kept)) {
 			yield* sql`UPDATE traces SET judged = 1
 				WHERE id IN (SELECT value FROM json_each(${yield* encodeIds(Array.map(kept, Struct.get('trace')))}))`
 		}
-		return {...(yield* removeTraces(routine)), judged: kept.length + routine.length}
+		return {...(yield* removeTraces(routine)), judged: rows.length}
 	})
 	const retainedSize = SqlSchema.findOne({
 		Request: Schema.Void,

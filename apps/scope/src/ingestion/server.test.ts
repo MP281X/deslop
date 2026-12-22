@@ -785,6 +785,13 @@ it.layer(metricLayer)(test =>
 				),
 				'identified'
 			)
+			// The same name in another app says nothing of this one.
+			yield* ingestion.ingestTraces(
+				yield* serverExport('@deslop/trips-server', [
+					spanIn(30, {endTimeUnixNano: '5000000', name: 'Push.round', startTimeUnixNano: '4500000'})
+				]),
+				'identified'
+			)
 			yield* TestClock.adjust('26 hours')
 			assert.deepStrictEqual(
 				yield* SqlSchema.findAll({

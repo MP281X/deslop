@@ -130,6 +130,16 @@ export class DroppedTrace extends Model.Class<DroppedTrace>('DroppedTrace')({tra
 	static readonly table = 'dropped_traces'
 }
 
+// How many of its next passes a server's route that failed still keeps.
+export class Recovery extends Model.Class<Recovery>('Recovery')({
+	name: Schema.String,
+	passes: Schema.Int,
+	service: Schema.String
+}) {
+	static readonly table = 'recoveries'
+	static readonly route = (row: {readonly name: string; readonly service: string}) => `${row.service} ${row.name}`
+}
+
 // A span with constant attribute keys and its SQL statement stripped from its attributes; its row id keys its search entry.
 export class StoredSpan extends Model.Class<StoredSpan>('StoredSpan')({
 	attributes: Model.JsonFromString(Attributes),
