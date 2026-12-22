@@ -246,9 +246,11 @@ struct RowListView: ExpoSwiftUI.View {
     noteRows()
   }
 
+  // Every shape the page takes, also the one iOS turns it to for a picture while the app is away: any of them measures the rows anew.
   private struct Pose: Equatable {
     let wide: Bool
     let width: UserInterfaceSizeClass?
+    let window: String?
   }
 
   // Tells whoever keeps the reading place which rows each line holds now.
@@ -306,7 +308,7 @@ struct RowListView: ExpoSwiftUI.View {
     .modifier(Refreshes(enabled: props.refreshes) { props.onRefresh([:]) })
     .onChange(of: returns) { position.start(animated: !reduceMotion) }
     .background { ListPlace(position: position, leads: pose?.across != false) }
-    .onChange(of: Pose(wide: wide, width: width)) {
+    .onChange(of: Pose(wide: wide, width: width, window: pose?.window)) {
       position.save()
       noteRows()
     }
