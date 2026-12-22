@@ -1,14 +1,5 @@
 import {DateTime, Duration, Schema, SchemaGetter, pipe} from 'effect'
 
-// What a screen calls the window: "last 24 hours".
-export const TIME_FRAME_LABELS: Record<TimeFrame, string> = {
-	'1h': 'last hour',
-	'7d': 'last 7 days',
-	'10m': 'last 10 minutes',
-	'24h': 'last 24 hours',
-	'30d': 'last 30 days'
-}
-
 export type TimeFrame = typeof TimeFrame.Type
 export const TimeFrame = Schema.Literals(['10m', '1h', '24h', '7d', '30d'])
 

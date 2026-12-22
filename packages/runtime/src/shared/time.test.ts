@@ -1,22 +1,14 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, Schema} from 'effect'
+import {DateTime, Duration, Option, Schema} from 'effect'
 
 import {
 	DateTimeUtcFromFiniteMillis,
 	DateTimeUtcFromFiniteSeconds,
 	DateTimeUtcFromSeconds,
 	DurationFromFiniteMillis,
-	DurationFromSeconds,
-	TIME_FRAME_LABELS
+	DurationFromSeconds
 } from './time.ts'
-
-it('labels every time frame', () => {
-	assert.deepStrictEqual(
-		Array.map(['10m', '1h', '24h', '7d', '30d'] as const, frame => TIME_FRAME_LABELS[frame]),
-		['last 10 minutes', 'last hour', 'last 24 hours', 'last 7 days', 'last 30 days']
-	)
-})
 
 it.each([
 	{codec: DateTimeUtcFromFiniteMillis, decoded: 1234.125, millis: 1234.125, wire: 1234.125},

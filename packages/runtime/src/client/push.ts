@@ -18,18 +18,6 @@ import {AsyncResult, Atom} from 'effect/reactivity'
 import {isDeniedCause, isDropped} from '#client/live-stream.ts'
 import {ApnsToken} from '#shared/apns.ts'
 
-// A mounted target can be checked again after foregrounding, even when it did not change.
-export function observeVisibleActivityTargets<A, R, R2>(
-	targets: Stream.Stream<Option.Option<A>, never, R>,
-	foreground: Stream.Stream<boolean, never, R2>
-) {
-	return targets.pipe(
-		Stream.zipLatestWith(Stream.rechunk(foreground, 1), (target, active) => Option.filter(target, () => active)),
-		Stream.changes,
-		Stream.filterMap(Filter.fromPredicateOption(Function.identity))
-	)
-}
-
 export type Registration = typeof Registration.Type
 export const Registration = Schema.Literals(['acknowledged', 'failed', 'pending', 'refused'])
 

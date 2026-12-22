@@ -262,21 +262,3 @@ export function Meta<M>(
 			Option.match(runs, {onNone: () => text, onSome: found => Matched(h, found)})
 		)
 }
-
-// The end of a row or of a group's heading that shows a value at rest, such as when a device was last seen, and under a pointer or the keyboard the one thing to end or remove there, such as Sign out, in the same place: focus never lands on it by itself and the command bar never offers it. Under a finger the value stays and the row's menu holds the act, so give it there too. `label` says it whole, such as Sign out of Safari.
-export function Swap<M>(
-	h: Html.H<M>,
-	options: {
-		readonly act: {readonly label: string; readonly press: Press; readonly text: string}
-		readonly rest: View.Input<M>
-	}
-) {
-	return h.span
-		.class('ui-swap')
-		.children(
-			h.span.children(options.rest),
-			options.act
-				.press(h.button.attrs({'aria-label': options.act.label, 'data-danger': '', type: 'button'}), 'click')
-				.children(options.act.text)
-		)
-}
