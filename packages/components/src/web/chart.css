@@ -260,28 +260,6 @@
 	color: var(--warning);
 }
 
-/* A moment on the floor of a plot, in its state's ink, ringed so it stands clear of the line over it. */
-.ui-bars-plot > i {
-	position: absolute;
-	bottom: -4px;
-	left: calc(var(--at) * 100%);
-	box-sizing: border-box;
-	width: 8px;
-	height: 8px;
-	border: 1px solid var(--panel);
-	border-radius: 50%;
-	background: var(--muted);
-	transform: translateX(-50%);
-}
-
-.ui-bars-plot > i[data-tone='error'] {
-	background: var(--error);
-}
-
-.ui-bars-plot > i[data-tone='warning'] {
-	background: var(--warning);
-}
-
 /* What a chart reads under the pointer: a line through the moment, or a band over a bar's slot, and a card that never leaves the plot's sides. */
 .ui-hover {
 	position: absolute;

@@ -2,7 +2,7 @@ import {Array, Option} from 'effect'
 
 import {rowList} from '@deslop/components/native/rows'
 import type {Theme} from '@deslop/components/native/theme'
-import {APP_TINTS, iphonePalettes} from '@deslop/components/tokens'
+import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
@@ -24,10 +24,7 @@ export function machinePage(screen: DeployScreen, theme: Theme, overview: Overvi
 			...noticeSection(screen),
 			...Array.map(overview.machine, (chart, index) => ({
 				// The three share one screen, the first leading.
-				content: LoadChart(chart, {
-					height: [128, 96, 80][index] ?? 80,
-					restartColor: iphonePalettes[theme.scheme].error
-				}),
+				content: LoadChart(chart, {height: [128, 96, 80][index] ?? 80}),
 				id: chart.title
 			})),
 			...Array.map(appSections(overview), section => ({...section, shown: 'narrow' as const}))

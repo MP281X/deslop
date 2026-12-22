@@ -29,16 +29,15 @@ final class LoadChartProps: UIBaseViewProps {
   @Field var machine: [LoadPoint] = []
   // The scale's floor, middle and top.
   @Field var grid: [String] = []
-  @Field var peak = ""
   // The leading reading of each slot and its time, as a finger across the chart reads them.
   @Field var figures: [String] = []
   @Field var times: [String] = []
-  @Field var restarts: [Double] = []
+  // The slots the app came back in after a restart, where its line begins again.
+  @Field var starts: [Double] = []
   @Field var ticks: [LoadTick] = []
   @Field var slots = 60
   @Field var height = 128.0
   @Field var color: Color?
-  @Field var restartColor: Color?
   // Why there is nothing to draw.
   @Field var note = ""
   @Field var spoken = ""
@@ -51,7 +50,7 @@ private final class Finger {
   var slot: Double?
 }
 
-// One measure over the span on its scale: the machine in the text colour, or an app's CPU in its ink over the whole machine in grey, with a mark where it restarted.
+// One measure over the span on its scale: the machine in the text colour, or an app's CPU in its ink over the whole machine in grey, with a gap where it restarted.
 struct LoadChartView: ExpoSwiftUI.View {
   @ObservedObject var props: LoadChartProps
   @State private var finger = Finger.shared
@@ -87,7 +86,7 @@ struct LoadChartView: ExpoSwiftUI.View {
       @unknown default: break
       }
     }
-    .accessibilityAction(named: "Show peak") { finger.slot = nil }
+    .accessibilityAction(named: "Whole chart") { finger.slot = nil }
   }
 
   private var spoken: String {
@@ -105,8 +104,6 @@ struct LoadChartView: ExpoSwiftUI.View {
         Text("\(Text(time(slot)).font(.subheadline).foregroundStyle(.secondary))  \(Text(props.figures[slot]).font(.headline))")
       } else if !props.note.isEmpty {
         Text(props.note).font(.subheadline).foregroundStyle(.secondary)
-      } else if !props.peak.isEmpty {
-        Text("\(Text("peak").font(.subheadline).foregroundStyle(.secondary)) \(Text(props.peak).font(.headline))")
       }
     }
     .monospacedDigit()
@@ -122,7 +119,7 @@ struct LoadChartView: ExpoSwiftUI.View {
             .foregroundStyle(.gray.opacity(0.2))
         }
       }
-      ForEach(LoadRun.runs(props.points, "lead")) { run in
+      ForEach(LoadRun.runs(props.points, "lead", starts: props.starts)) { run in
         ForEach(run.points) { point in
           AreaMark(x: .value("Time", point.x), y: .value("Use", point.y), series: .value("Run", run.id), stacking: .unstacked)
             .foregroundStyle(props.color?.opacity(0.25) ?? .gray.opacity(0.24))
@@ -134,15 +131,6 @@ struct LoadChartView: ExpoSwiftUI.View {
         if run.points.count == 1, let point = run.points.first {
           PointMark(x: .value("Time", point.x), y: .value("Use", point.y)).foregroundStyle(ink).symbolSize(16)
         }
-      }
-      ForEach(Array(props.restarts.enumerated()), id: \.offset) { _, at in
-        PointMark(x: .value("Time", at), y: .value("Restart", 0.03))
-          .symbol {
-            Image(systemName: "arrow.clockwise.circle.fill")
-              .symbolRenderingMode(.palette)
-              .foregroundStyle(.background, props.restartColor ?? Color.secondary)
-              .font(.system(size: 15))
-          }
       }
       if let slot {
         RuleMark(x: .value("Time", Double(slot))).foregroundStyle(Color.secondary).lineStyle(StrokeStyle(lineWidth: 1))
@@ -176,7 +164,7 @@ struct LoadChartView: ExpoSwiftUI.View {
   }
 }
 
-// Readings one slot after the other; a slot not read breaks the line.
+// Readings one slot after the other. A slot not read breaks the line, leaving two open; a restart leaves one.
 private struct LoadRun: Identifiable {
   struct Point: Identifiable {
     let x: Double
@@ -187,11 +175,11 @@ private struct LoadRun: Identifiable {
   let id: String
   var points: [Point]
 
-  static func runs(_ readings: [LoadPoint], _ name: String) -> [LoadRun] {
+  static func runs(_ readings: [LoadPoint], _ name: String, starts: [Double] = []) -> [LoadRun] {
     var runs: [LoadRun] = []
     for reading in readings {
       let point = Point(x: reading.x, y: min(max(reading.y, 0), 1))
-      if let last = runs.last?.points.last, point.x - last.x <= 1.5 {
+      if let last = runs.last?.points.last, point.x - last.x <= 1.5, !starts.contains(point.x) {
         runs[runs.count - 1].points.append(point)
       } else {
         runs.append(LoadRun(id: "\(name) \(runs.count)", points: [point]))

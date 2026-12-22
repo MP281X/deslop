@@ -217,28 +217,28 @@ function appPage(entry: AppEntry, context: Context) {
 	const charted = entry.app.item.kind === 'service' || entry.app.item.kind === 'container'
 	const restarts = startsOf(context.starts, entry.app.item)
 	const stops = endsOf(context.starts, entry.app.item)
-	function load(metric: Metric, marks: typeof restarts) {
+	function load(metric: Metric) {
 		return loadChart(context.board, {
 			app: Option.some({id, metric}),
 			machine: context.machine,
 			metric,
-			restarts: marks,
+			restarts,
 			state: context.history
 		})
 	}
-	const cpu = load('cpu', restarts)
-	const memory = load('memory', [])
+	const cpu = load('cpu')
+	const memory = load('memory')
 	const exposed = pipe(entry.row.exposures, Array.map(Struct.get('port')), Array.getSomes, HashSet.fromIterable)
 	return {
 		// A service with nothing read says so once; a job that did not run within the span has no chart.
 		charts: Array.filter([cpu, memory], chart => charted && (chart.read || (chart === cpu && !entry.app.job))),
 		// A calm job says it under its name already.
 		next: Option.filter(entry.next, () => entry.needs),
-		// Its memory with each restart, where running out of it is why the app needs the person.
+		// Its memory, where running out of it is why the app needs the person.
 		outOfMemory: pipe(
 			restartReason(entry, {restarts, stops}),
 			Option.filter(reason => entry.needs && memory.read && reason === OUT_OF_MEMORY),
-			Option.map(() => load('memory', restarts))
+			Option.map(() => memory)
 		),
 		programs: entry.row.programs,
 		// Its addresses with who can open them or why they fail, then its other ports with who reaches those.

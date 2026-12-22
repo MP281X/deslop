@@ -5,7 +5,7 @@ import {SLOTS, momentLabel} from '@deslop/components/board'
 import {READING, countOf, noneWithin, percentOf} from '@deslop/components/format'
 
 import type {Metric, Series, TimelineMetric} from '#home/screen.ts'
-import {slotPosition, storageSeries, timeline} from '#home/screen.ts'
+import {slotOf, storageSeries, timeline} from '#home/screen.ts'
 import type {AppId} from '#inventory/contract.ts'
 import type {Board} from '#machine/screen.ts'
 import {HISTORY_UNAVAILABLE, boardEnd} from '#machine/screen.ts'
@@ -25,7 +25,7 @@ function machineSeries(board: Board, metric: TimelineMetric) {
 	return metric === 'storage' ? storageSeries(board) : timeline(board, Option.none())[metric]
 }
 
-// One measure over the span, headed by its peak: the machine's or an app's CPU before the machine's as a share of what the machine has, and an app's memory alone, in bytes from zero to a round step above its peak.
+// One measure over the span: the machine's or an app's CPU before the machine's as a share of what the machine has, and an app's memory alone, in bytes from zero to a round step above its peak.
 export function loadChart(
 	board: Board,
 	options: {
@@ -57,11 +57,10 @@ export function loadChart(
 		return alone ? bytesLabel(value) : percentOf(Number.clamp((value / top) * 100, {maximum: 100, minimum: 0}))
 	}
 	const notes = {failed: HISTORY_UNAVAILABLE, pending: READING, read: noneWithin('readings', board.range)}
-	const marks = pipe(
+	const restarts = pipe(
 		options.restarts,
-		Array.map(at => slotPosition(board, at)),
-		Array.filter(at => at >= -0.5),
-		Array.map(at => Number.min(at, SLOTS - 0.5))
+		Array.map(at => slotOf(board, at)),
+		Array.filter(slot => slot >= 0)
 	)
 	return {
 		// A reading in the measure's own unit, as a pointer on the web reads it: percent for CPU, bytes for the rest.
@@ -73,15 +72,18 @@ export function loadChart(
 		lead,
 		metric: options.metric,
 		note: read ? '' : notes[options.state],
-		peak: read ? scaled(highest) : '',
 		pending: !read && options.state === 'pending',
 		read,
-		restarts: marks,
 		scaled,
 		spoken: Array.join(
-			[`Peak ${scaled(highest)}`, ...(Array.isArrayEmpty(marks) ? [] : [countOf(marks.length, 'restart', 'restarts')])],
+			[
+				`Peak ${scaled(highest)}`,
+				...(Array.isArrayEmpty(restarts) ? [] : [countOf(restarts.length, 'restart', 'restarts')])
+			],
 			', '
 		),
+		// The slots the app came back in, where its line begins again.
+		starts: Array.dedupe(restarts),
 		ticks: Array.map(TICKS, slot => ({label: momentLabel(board, board.range, slot), x: slot - 0.5})),
 		time: (slot: number) => momentLabel(board, board.range, slot),
 		title: LOAD[options.metric],

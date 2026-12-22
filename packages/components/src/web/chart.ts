@@ -292,8 +292,8 @@ export function Bars<M>(h: Html.H<M>, options: BarsOptions) {
 export function plotPaths(
 	points: readonly Option.Option<number>[],
 	top: number,
-	// `edges` carries the first and the last reading to the plot's own ends, half a slot past their middles.
-	options: {readonly edges?: boolean} = {}
+	// `edges` carries the first and the last reading to the plot's own ends, half a slot past their middles; `starts` are the slots a run begins anew in.
+	options: {readonly edges?: boolean; readonly starts?: PlotSeriesOptions['starts']} = {}
 ) {
 	const readings = Array.map(points, (point, index) =>
 		Option.map(point, value => ({
@@ -304,7 +304,12 @@ export function plotPaths(
 	const runs = Array.isReadonlyArrayNonEmpty(readings)
 		? pipe(
 				readings,
-				Array.groupWith((left, right) => Option.isSome(left) === Option.isSome(right)),
+				// Each reading is asked against the first of its run, so one that starts anew ends the run before it.
+				Array.groupWith(
+					(next, first) =>
+						Option.isSome(next) === Option.isSome(first) &&
+						!Option.exists(next, point => Array.contains(options.starts ?? [], point.at))
+				),
 				Array.map(group => Array.getSomes(group)),
 				Array.map(run =>
 					options.edges === true
@@ -459,17 +464,18 @@ export type PlotSeriesOptions = {
 	readonly key: string
 	readonly points: readonly Option.Option<number>[]
 	readonly quiet?: boolean | undefined
+	// The slots its line begins again in, such as where an app came back after a restart. It leaves one slot open, where one not read leaves two.
+	readonly starts?: readonly number[] | undefined
 	readonly tone?: Tone | undefined
 }
 
-// Lines over one span on one round scale, such as an app's CPU before its machine's, with three gridlines, the time under them, a dot on the floor at each moment that matters, such as a restart, and what it reads under the pointer.
+// Lines over one span on one round scale, such as an app's CPU before its machine's, with three gridlines, the time under them and what it reads under the pointer.
 export function Plot<M>(
 	h: Html.H<M>,
 	options: {
 		readonly format: (value: number) => string
 		readonly hover?: HoverOptions | undefined
 		readonly label: string
-		readonly marks?: {readonly at: readonly number[]; readonly tone: Tone} | undefined
 		// Drawn in their order, so the one to read comes last.
 		readonly series: readonly PlotSeriesOptions[]
 		readonly slots: number
@@ -497,7 +503,7 @@ export function Plot<M>(
 							.attr('aria-hidden', 'true')
 							.children(gridLines(h, {format: options.format, lines, top})),
 						Array.map(options.series, series => {
-							const paths = plotPaths(series.points, top, {edges: true})
+							const paths = plotPaths(series.points, top, {edges: true, starts: series.starts})
 							return h
 								.el('svg')
 								.key(series.key)
@@ -514,13 +520,6 @@ export function Plot<M>(
 								)
 						})
 					),
-					Predicate.isNotUndefined(options.marks) &&
-						Array.map(options.marks.at, slot =>
-							h.i
-								.key(`mark:${slot}`)
-								.attrs({'aria-hidden': 'true', 'data-tone': options.marks?.tone})
-								.style({'--at': `${(slot + 0.5) / options.slots}`})
-						),
 					Predicate.isNotUndefined(options.hover) && Hover(h, {...options.hover, slots: options.slots})
 				),
 			slotTicks(h, options.ticks, options.slots)

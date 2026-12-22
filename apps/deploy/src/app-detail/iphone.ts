@@ -14,7 +14,7 @@ import {chartTone} from '#overview/screen.ts'
 import type {Overview} from '#overview/screen.ts'
 import {programLabel} from '#processes/shared.ts'
 
-// One app: why it needs the person, its CPU with each restart, its memory, what it runs by program with the memory held now, then where it is reached. It is the machine's own list with other sections, so a move along the sidebar redraws the lines and shifts nothing.
+// One app: why it needs the person, its CPU and memory with a gap at each restart, what it runs by program with the memory held now, then where it is reached. It is the machine's own list with other sections, so a move along the sidebar redraws the lines and shifts nothing.
 export function appPage(screen: DeployScreen, theme: Theme, page: Option.Option.Value<Overview['app']>) {
 	const palette = iphonePalettes[theme.scheme]
 	const tint = APP_TINTS.deploy[theme.scheme]
@@ -38,8 +38,7 @@ export function appPage(screen: DeployScreen, theme: Theme, page: Option.Option.
 						onNone: () => (chart.metric === 'cpu' ? tint : undefined),
 						onSome: tone => palette[tone]
 					}),
-					height: index === 0 ? 210 : 104,
-					restartColor: page.entry.needs ? palette[page.entry.tone] : palette.ink2
+					height: index === 0 ? 210 : 104
 				}),
 				id: chart.title
 			})),
