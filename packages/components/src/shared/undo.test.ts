@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Option, Struct, pipe} from 'effect'
+import {Array, Function, Option, Struct, pipe} from 'effect'
 
 import {
 	NO_DELETIONS,
@@ -151,7 +151,19 @@ it('takes the list for the answer of a delete whose own was lost', () => {
 		attempt: left.attempt,
 		failure: Option.none()
 	})
-	assert.deepStrictEqual(slow.deletions.items, [])
+	// Landed late, with the list still the one from before: away until the next.
+	assert.deepStrictEqual(ids(shownRows(slow.deletions, LISTED)), ['a', 'c'])
+	assert.deepStrictEqual(rowsRead(slow.deletions, without).items, [])
+})
+
+it('keeps a deleted row away past its offer until a list was read since, such as with the connection lost', () => {
+	const left = deleted(none, 'b', {})
+	const answered = deleteAnswered(left.deletions, {attempt: left.attempt, failure: Option.none()}).deletions
+	// The same list handed over again, as when the connection drops, is no news.
+	const same = rowsRead(answered, LISTED, Function.constFalse)
+	const over = undoExpired(same, left.attempt)
+	assert.deepStrictEqual([ids(shownRows(over, LISTED)), undoEnds(over)], [['a', 'c'], Option.none()])
+	assert.deepStrictEqual(ids(shownRows(rowsRead(over, LISTED), LISTED)), ['a', 'b', 'c'])
 })
 
 it('keeps a row away while Undo is offered, whatever a late list says, then lets the list decide', () => {

@@ -1,9 +1,22 @@
-import {Array, DateTime, Duration, Function, Number, Option, Redacted, Result, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Function,
+	HashMap,
+	Number,
+	Option,
+	Redacted,
+	Result,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {ShowAction} from '#activities/contract.ts'
 import type {Activity, ActivityProps, ActivityLeg} from '#activities/contract.ts'
 import {dayEndOf} from '#day/shared.ts'
-import type {Flight} from '#flights/contract.ts'
+import type {Flight, FlightId} from '#flights/contract.ts'
 import {cancelledOf, departureOf, gateAt, HOUR, labelled, line, postOf, routeOf, titleOf} from '#flights/shared.ts'
 import {autoStartOf, stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
@@ -179,6 +192,26 @@ export function showPlan(
 					return Result.succeed<ShowAction>(ShowAction.cases.refresh.make({target}))
 				}
 			})
+	)
+}
+
+// The activities without those that ended before a flight of their day came back at an Undo, so the day, whole again, starts afresh.
+export function resumed(
+	activities: readonly Activity[],
+	journeys: readonly Journey[],
+	returned: HashMap.HashMap<FlightId, DateTime.Utc>
+) {
+	if (HashMap.isEmpty(returned)) return activities
+	return Array.filter(
+		activities,
+		activity =>
+			!Array.some(
+				Array.flatten(Array.filter(journeys, journey => Array.headNonEmpty(journey).id === activity.flightId)),
+				flight =>
+					Option.exists(Option.all({back: HashMap.get(returned, flight.id), ended: activity.endedAt}), at =>
+						DateTime.isGreaterThan(at.back, at.ended)
+					)
+			)
 	)
 }
 

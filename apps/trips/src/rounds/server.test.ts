@@ -8,6 +8,7 @@ import {
 	Duration,
 	Effect,
 	FileSystem,
+	HashMap,
 	Layer,
 	MutableRef,
 	Option,
@@ -105,7 +106,6 @@ function delayedBy(minutes: number) {
 	])
 }
 const delayed = delayedBy(150)
-const both = Effect.map(DateTime.now, now => [flightAt(now, ID, Option.none()), flightAt(now, OTHER, Option.none())])
 
 export type StartOutcome = typeof StartOutcome.Type
 export const StartOutcome = Schema.Literals(['fails', 'hangs'])
@@ -243,6 +243,8 @@ const serve = Effect.fnUntraced(function* <A, E>(
 			Layer.provide(apns),
 			Layer.provide(
 				Layer.mock(Flights, {
+					kept: Effect.succeed(Array.map(snapshot, Struct.get('id'))),
+					returned: Effect.succeed(HashMap.empty()),
 					watch: Deferred.succeed(listed, undefined).pipe(
 						Effect.as(Board.make({documents: [], flights: snapshot})),
 						Stream.fromEffect,
@@ -366,9 +368,16 @@ it.layer(
 			yield* serve(folder, kept.layer, booked, registered)
 			// The flight left while the server was down, and the end Apple took left its channel to delete.
 			assert.strictEqual(yield* serve(folder, kept.layer, Effect.succeed([]), Queue.take(kept.asked)), 'c1')
-			// The flight back, its ended activity stays ended; the other flight starts on a channel of its own.
-			yield* serve(folder, kept.layer, both, registered)
+			yield* serve(
+				folder,
+				kept.layer,
+				Effect.map(DateTime.now, now => [flightAt(now, OTHER, Option.none())]),
+				registered
+			)
 			assert.strictEqual(MutableRef.get(kept.created), 2)
+			// The first one back, as after an Undo, it starts afresh: its ended activity went with it.
+			yield* serve(folder, kept.layer, booked, registered)
+			assert.strictEqual(MutableRef.get(kept.created), 3)
 		})
 	)
 

@@ -12,7 +12,6 @@ import {
 	Schedule,
 	Semaphore,
 	Stream,
-	Struct,
 	Tuple,
 	pipe
 } from 'effect'
@@ -22,7 +21,7 @@ import {SqlClient} from 'effect/sql'
 import {Apns} from '@deslop/runtime/server/apns'
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
-import {activeWindow, expiredActivities, showPlan} from '#activities/policy.ts'
+import {activeWindow, expiredActivities, resumed, showPlan} from '#activities/policy.ts'
 import {Activities} from '#activities/server.ts'
 import type {RoundState} from '#activities/server.ts'
 import {flightIndex} from '#connections/shared.ts'
@@ -57,13 +56,14 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 						if (Predicate.isUndefined(latest)) return
 
 						const now = yield* DateTime.now
-						const state = yield* roundState
+						const journeys = flightIndex(latest.flights).journeys
+						const saved = yield* roundState
+						const state = {...saved, activities: resumed(saved.activities, journeys, yield* flights.returned)}
 
 						const alerts = Record.fromIterableWith(latest.flights, flight =>
 							Tuple.make(flight.id, alertsOf(flight, now, latest))
 						)
 						// When windows overlap, keep a single journey on the Island. A finished window cannot suppress another start.
-						const journeys = flightIndex(latest.flights).journeys
 						const active = pipe(
 							journeys,
 							Array.findFirst(journey => {
@@ -89,11 +89,15 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 								}),
 							{concurrency: 1, discard: true}
 						)
-						// Nothing reads an activity two days after it ended, or the alerts of a flight that left.
+						// Nothing reads an ended activity after two days or once its day left, or the alerts of a flight gone for good; one deleted a moment ago may come back, and must not be told twice.
+						const kept = yield* flights.kept
 						yield* pipe(
 							Effect.andThen(
-								activities.forgetEndedBefore(DateTime.subtractDuration(now, Duration.days(2))),
-								push.forgetAlertsExcept(Array.map(latest.flights, Struct.get('id')))
+								activities.forgetEnded({
+									before: DateTime.subtractDuration(now, Duration.days(2)),
+									days: Array.map(journeys, journey => Array.headNonEmpty(journey).id)
+								}),
+								push.forgetAlertsExcept(kept)
 							),
 							sql.withTransaction,
 							asPushSaveError

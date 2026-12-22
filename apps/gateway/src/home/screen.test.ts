@@ -182,7 +182,7 @@ it('takes a key or a browser away at the tap, and brings it back in its place at
 	const gone = answered(revoked(model, 'mac'), Option.none())
 	assert.deepStrictEqual(ids(gone), [keyId, 'phone', 'lena'])
 	// The server's list has let go of it before Undo is pressed.
-	const read = settled({...gone, sessions: AsyncResult.success([phone])})
+	const read = settled(gone, {...gone, sessions: AsyncResult.success([phone])})
 	const back = Option.getOrThrow(undoDelete(read.deletions, read.deletions.attempts))
 	assert.deepStrictEqual(ids({...read, deletions: back.deletions}), [keyId, 'phone', 'mac', 'lena'])
 	// Until the server has it back, it cannot be revoked again.

@@ -412,7 +412,16 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				)
 			}),
 			rendered,
-			reopen
+			reopen,
+			restore: Effect.fn('TripsReads.restore')(function* (id: FlightId) {
+				const context = yield* shell.writeContext(Client.runtime)
+				return yield* pipe(
+					Client,
+					Effect.flatMap(call => call('flights.restore', {id})),
+					Effect.provideContext(context),
+					writeOutcome
+				)
+			})
 		}
 	})
 }) {

@@ -1,16 +1,19 @@
 import {
 	Array,
 	Context,
+	DateTime,
 	Duration,
 	Effect,
 	Equal,
 	Exit,
+	HashMap,
 	HashSet,
 	Layer,
 	MutableRef,
 	Option,
 	Predicate,
 	Record,
+	Ref,
 	Result,
 	Schema,
 	Stream,
@@ -26,6 +29,7 @@ import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 
+import {sweepDeletions, undoUntil} from '@deslop/runtime/server/deletions'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import {fetchDecoded, retryRead} from '@deslop/runtime/shared/fetch'
 import {withOutcome} from '@deslop/runtime/shared/spans'
@@ -33,6 +37,7 @@ import {withOutcome} from '@deslop/runtime/shared/spans'
 import {CutBoard, boardEvents} from './board.ts'
 import {mergeBooking} from './bookings.ts'
 import {
+	type Flight,
 	type DocumentId,
 	Board,
 	BoardCut,
@@ -40,7 +45,6 @@ import {
 	FlightChanges,
 	FlightDocumentLink,
 	FlightId,
-	Flight,
 	FlightsError,
 	ImportError,
 	type ImportId,
@@ -166,38 +170,70 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		const flights = yield* SqlModel.makeRepository(SavedFlight, {
 			idColumn: 'id',
 			spanPrefix: 'Flights',
-			tableName: Flight.table
+			tableName: SavedFlight.table
 		})
 
-		// Soonest first, live delays included, as the phone lists them.
+		// Soonest first, live delays included, as the phone lists them, without the deleted ones an Undo can still bring back.
 		const listAll = Effect.map(
 			SqlSchema.findAll({
 				Request: Schema.Void,
 				Result: SavedFlight,
-				execute: () => sql`SELECT * FROM ${sql(Flight.table)}`
+				execute: () => sql`SELECT * FROM ${sql(SavedFlight.table)} WHERE deleteAt IS NULL`
 			})(),
 			Array.sort(byDeparture)
 		)
 
+		const listIds = SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: Schema.Struct({id: FlightId}),
+			execute: () => sql`SELECT id FROM ${sql(SavedFlight.table)}`
+		})()
+		const listHidden = SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: SavedFlight,
+			execute: () => sql`SELECT * FROM ${sql(SavedFlight.table)} WHERE deleteAt IS NOT NULL`
+		})()
+
 		const find = SqlSchema.findOneOption({
 			Request: FlightId,
 			Result: SavedFlight,
-			execute: id => sql`SELECT * FROM ${sql(Flight.table)} WHERE id = ${id}`
+			execute: id => sql`SELECT * FROM ${sql(SavedFlight.table)} WHERE id = ${id} AND deleteAt IS NULL`
 		})
-		const findMany = SqlSchema.findAll({
+		const findStored = SqlSchema.findAll({
 			Request: Schema.Array(FlightId),
 			Result: SavedFlight,
 			execute: ids =>
 				Array.isReadonlyArrayEmpty(ids)
-					? sql`SELECT * FROM ${sql(Flight.table)} WHERE 0`
-					: sql`SELECT * FROM ${sql(Flight.table)} WHERE id IN ${sql.in(ids)}`
+					? sql`SELECT * FROM ${sql(SavedFlight.table)} WHERE 0`
+					: sql`SELECT * FROM ${sql(SavedFlight.table)} WHERE id IN ${sql.in(ids)}`
 		})
+		// When each flight last came back at an Undo, whose ended Live Activity may then start again; known in memory only, so a restart in those seconds leaves it ended.
+		const returned = yield* Ref.make(HashMap.empty<FlightId, DateTime.Utc>())
 
 		const documents = yield* makeDocuments
 		// A flight goes with its links to booking files; the caller prunes files nothing links any more.
 		function forget(id: FlightId) {
 			return Effect.andThen(documents.forget(id), flights.delete(id))
 		}
+		// A flight two devices delete stays for the later one's Undo, whole as long.
+		const hide = SqlSchema.findOneOption({
+			Request: Schema.Struct({deleteAt: Schema.DateTimeUtcFromMillis, id: FlightId}),
+			Result: Schema.Struct({id: FlightId}),
+			execute: row =>
+				sql`UPDATE ${sql(SavedFlight.table)} SET deleteAt = ${row.deleteAt} WHERE id = ${row.id} RETURNING id`
+		})
+		const unhide = SqlSchema.findOneOption({
+			Request: FlightId,
+			Result: Schema.Struct({id: FlightId}),
+			execute: id =>
+				sql`UPDATE ${sql(SavedFlight.table)} SET deleteAt = NULL WHERE id = ${id} AND deleteAt IS NOT NULL RETURNING id`
+		})
+		const findDue = SqlSchema.findOneOption({
+			Request: Schema.Struct({due: Schema.DateTimeUtcFromMillis, id: FlightId}),
+			Result: Schema.Struct({id: FlightId}),
+			execute: asked =>
+				sql`SELECT id FROM ${sql(SavedFlight.table)} WHERE id = ${asked.id} AND deleteAt <= ${asked.due}`
+		})
 
 		const board = sql.withTransaction(
 			Effect.gen(function* () {
@@ -213,7 +249,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
 			)
 
-		// Every segment merges into the flights as they are inside the caller's write transaction, so two saves never lose each other's merge; a flight a rebooking left with nobody on it goes.
+		// Every segment merges into the flights as they are inside the caller's write transaction, so two saves never lose each other's merge; a flight a rebooking left with nobody on it goes. A deleted flight is gone here too; a ticket that would have changed it, such as another for the same service or a rebooking off it, ends its Undo, which would bring back what that ticket replaced.
 		const merge = Effect.fnUntraced(function* (
 			incoming: readonly SavedFlight[],
 			attachment: Option.Option<TicketAttachment>
@@ -236,6 +272,13 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				attachment,
 				Array.filter(Array.dedupe(merged.touched), id => Record.has(kept, id))
 			)
+			// Each deleted flight is judged on its own, so no other one deleted with it holds the ticket back.
+			const ended = Array.filter(yield* listHidden, flight => {
+				const alone = mergeBooking([flight], incoming)
+				return Array.contains(alone.touched, flight.id) || !Equal.equals(Array.head(alone.flights), Option.some(flight))
+			})
+			yield* Effect.forEach(ended, flight => forget(flight.id), {concurrency: 1, discard: true})
+			if (Array.isReadonlyArrayNonEmpty(ended)) yield* documents.prune
 			const changed = pipe(
 				writes,
 				Array.map(publicFlight),
@@ -299,6 +342,19 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				})
 			)
 		})
+		yield* sweepDeletions(SavedFlight.table, {
+			id: FlightId,
+			keys: ['flights'],
+			purge: (id, due) =>
+				pipe(
+					findDue({due, id}),
+					Effect.flatMap(
+						Option.match({onNone: () => Effect.void, onSome: () => Effect.andThen(forget(id), documents.prune)})
+					),
+					sql.withTransaction
+				)
+		})
+
 		// Takes back what the tickets of one share saved.
 		const takeBack = Effect.fnUntraced(function* (saved: readonly StoredImport['result'][], ids: readonly ImportId[]) {
 			const taken = Array.map(saved, Struct.get('receipt'))
@@ -311,16 +367,24 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				Array.intersection(Array.flatMap(saved, Struct.get('linked'))),
 				Array.difference(others)
 			)
-			const reached = Array.flatMap(taken, receipt => [...receipt.inserted.ids, ...receipt.unchanged.ids])
-			const present = Array.map(
-				yield* findMany(
-					pipe(
-						claims,
-						Array.flatMap(share => share.receipt.inserted.ids),
-						Array.intersection(reached)
-					)
-				),
-				Struct.get('id')
+			const reached = Array.flatMap(taken, receipt => [
+				...receipt.inserted.ids,
+				...receipt.unchanged.ids,
+				...receipt.updated.ids
+			])
+			// One deleted meanwhile goes for good too, so no Undo brings back a share that was taken back, though it is not counted: it had already left. One another share is on may still come back, so it counts as kept.
+			const stored = yield* findStored(
+				pipe(
+					claims,
+					Array.flatMap(share => share.receipt.inserted.ids),
+					Array.intersection(reached)
+				)
+			)
+			const present = Array.map(stored, Struct.get('id'))
+			const hidden = pipe(
+				stored,
+				Array.filter(flight => Option.isSome(flight.deleteAt)),
+				Array.map(Struct.get('id'))
 			)
 			const joined = Array.map(yield* receipts.landedOn({flights: present, ids}), Struct.get('id'))
 			const added = Array.difference(present, joined)
@@ -333,7 +397,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			const changed = Array.flatMap(taken, receipt => [...receipt.updated.ids, ...receipt.removed.ids])
 			return UndoneShare.make({
 				kept: Array.difference(Array.dedupe([...changed, ...joined]), added).length,
-				removed: added.length
+				removed: Array.difference(added, hidden).length
 			})
 		})
 
@@ -351,16 +415,25 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				find(id).pipe(Effect.map(Option.map(publicFlight)), asFlightsError)
 			),
 			findMany: Effect.fn('Flights.findMany')((ids: readonly FlightId[]) =>
-				findMany(ids).pipe(Effect.map(Array.map(publicFlight)), asFlightsError)
+				findStored(ids).pipe(
+					Effect.map(
+						flow(
+							Array.filter(flight => Option.isNone(flight.deleteAt)),
+							Array.map(publicFlight)
+						)
+					),
+					asFlightsError
+				)
 			),
+			// Every flight kept, with the deleted ones an Undo can still bring back, whose traces stay as long.
+			kept: Effect.map(asFlightsError(listIds), Array.map(Struct.get('id'))),
 			list: listAll.pipe(Effect.map(Array.map(publicFlight)), asFlightsError, Effect.withSpan('Flights.list')),
+			// Hides the flight everywhere at once; the sweep deletes it unless it is brought back first.
 			remove: Effect.fn('Flights.remove')(function* (id: FlightId) {
 				yield* Effect.annotateCurrentSpan('flightId', id)
 				return yield* pipe(
 					Effect.gen(function* () {
-						if (Option.isNone(yield* find(id))) return false
-						yield* forget(id)
-						yield* documents.prune
+						if (Option.isNone(yield* hide({deleteAt: yield* undoUntil, id}))) return false
 						yield* publish
 						return true
 					}),
@@ -393,6 +466,25 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 					asFlightsError
 				)
 			}),
+			// Undoes a removal, whole as it was, unless the flight is gone for good.
+			restore: Effect.fn('Flights.restore')(function* (id: FlightId) {
+				yield* Effect.annotateCurrentSpan('flightId', id)
+				return yield* pipe(
+					Effect.gen(function* () {
+						if (Option.isNone(yield* unhide(id))) return Option.isSome(yield* find(id))
+						const now = yield* DateTime.now
+						yield* Ref.update(returned, HashMap.set(id, now))
+						yield* publish
+						return true
+					}),
+					sql.withTransaction,
+					Effect.mapError(cause =>
+						FlightsError.make({cause: Option.some(cause), message: 'The train was not brought back.'})
+					)
+				)
+			}),
+			// When flights came back at an Undo.
+			returned: Ref.get(returned),
 			save: Effect.fn('Flights.save')(function* <E, R>(
 				userId: UserId,
 				source: Effect.Effect<BookingSource, E, R>,

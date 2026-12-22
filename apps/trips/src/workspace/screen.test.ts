@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {DateTime, Option, Schema} from 'effect'
 
-import {Dialog, afterLoss, failedDelete} from './screen.ts'
+import {afterLoss, failedDelete} from './screen.ts'
 
 import {Flight, FlightId, Place} from '#flights/contract.ts'
 import {dayRoute, home} from '#itinerary/contract.ts'
@@ -22,11 +22,6 @@ it('names every failed delete in one message, each distinct reason once', () => 
 		[third.title, third.text],
 		['Couldn’t delete FR 206, FR 207, and SA 501', `${TIMED_OUT} The train is gone.`]
 	)
-})
-
-it('starts a new message when the dialog on show is the delete question, not a failure', () => {
-	const asked = Dialog.cases.Delete.make({id: FlightId.make('00000000-0000-4000-8000-000000000001'), name: 'FR 206'})
-	assert.deepStrictEqual(failedDelete(Option.some(asked), 'FR 207', TIMED_OUT).failed, ['FR 207'])
 })
 
 const NOW = DateTime.makeUnsafe('2026-11-24T09:00:00Z')

@@ -27,6 +27,8 @@ export type Deletion<Row extends DeletedRow> = {
 	readonly after: Option.Option<string>
 	// Which delete this is, so a late reply to an earlier one answers nothing.
 	readonly attempt: number
+	// A list was read since the server answered, so once the offer runs out the list alone says what is left of it.
+	readonly heard: boolean
 	// A list read since no longer had it, so the delete landed whatever its answer says, and a list that has it again is news.
 	readonly missing: boolean
 	// The item was open, so Undo opens it again.
@@ -55,6 +57,7 @@ export function deletionsOf<Row extends Schema.Codec<DeletedRow, unknown>>(row: 
 			Schema.Struct({
 				after: Schema.Option(Schema.String),
 				attempt: Schema.Int,
+				heard: Schema.Boolean,
 				missing: Schema.Boolean,
 				open: Schema.Boolean,
 				over: Schema.Boolean,
@@ -162,6 +165,7 @@ export function deleteRow<Row extends DeletedRow>(state: Deletions<Row>, input: 
 							Option.map(Struct.get('id'))
 						),
 						attempt,
+						heard: false,
 						missing: false,
 						open,
 						over: false,
@@ -231,7 +235,7 @@ export function deleteAnswered<Row extends DeletedRow>(
 				const failed = Option.isSome(reply.failure) && !item.missing
 				const keeps = failed
 					? Option.contains(reply.failure, 'unsure') && Option.contains(state.offered, reply.attempt)
-					: !item.over
+					: !item.over || !item.missing
 				const stage = failed ? 'unsure' : 'deleted'
 				return {
 					deletions: {
@@ -246,8 +250,12 @@ export function deleteAnswered<Row extends DeletedRow>(
 	)
 }
 
-// The list was read again: what it already says is no longer held here. A list read before a delete landed still has the row, which stays hidden, as does every row Undo is still offered for, since what a late list says may be about an earlier delete; after that, one that had let it go and has it again got it from elsewhere, such as the same link saved again. One unsure, or whose Undo is on its way, is let go as soon as it came back; once an Undo was answered, the next list decides.
-export function rowsRead<Row extends DeletedRow>(state: Deletions<Row>, listed: readonly DeletedRow[]): Deletions<Row> {
+// The list was read again: what it already says is no longer held here. A list read before a delete landed still has the row, which stays hidden, as does every row Undo is still offered for, since what a late list says may be about an earlier delete; after that, one that had let it go and has it again got it from elsewhere, such as the same link saved again. One unsure, or whose Undo is on its way, is let go as soon as it came back; once an Undo was answered, the next list decides. `isNews` says whether a row's list was read anew: the same one handed over again, such as when the connection drops, tells nothing.
+export function rowsRead<Row extends DeletedRow>(
+	state: Deletions<Row>,
+	listed: readonly DeletedRow[],
+	isNews: (row: Row) => boolean = Function.constTrue
+): Deletions<Row> {
 	if (Array.isReadonlyArrayEmpty(state.items)) return state
 	const ids = HashSet.fromIterable(Array.map(listed, Struct.get('id')))
 	return {
@@ -255,12 +263,18 @@ export function rowsRead<Row extends DeletedRow>(state: Deletions<Row>, listed: 
 		items: pipe(
 			state.items,
 			Array.filter(item => {
+				if (!isNews(item.row)) return true
 				if (item.stage === 'restored') return false
 				const cameBack = HashSet.has(ids, item.row.id) && item.missing
 				if (item.stage === 'restoring' || item.stage === 'unsure') return !cameBack
+				if (item.over && item.stage === 'deleted') return false
 				return Option.contains(state.offered, item.attempt) || (HashSet.has(ids, item.row.id) && !item.missing)
 			}),
-			Array.map(item => (HashSet.has(ids, item.row.id) ? item : {...item, missing: true}))
+			Array.map(item =>
+				isNews(item.row)
+					? {...item, heard: item.stage === 'deleted', missing: item.missing || !HashSet.has(ids, item.row.id)}
+					: item
+			)
 		)
 	}
 }
@@ -293,13 +307,19 @@ export function undoAnswered<Row extends DeletedRow>(
 	}
 }
 
-// The offer ran out, `UNDO_SHOWN` after its delete; a later delete's stays. The list has been read since, so it alone says what is left of this delete and those before it, but for one still unanswered.
+// The offer ran out, `UNDO_SHOWN` after its delete; a later delete's stays. The list alone then says what is left of this delete and those before it, but for one still unanswered, and one that landed while no list came since, such as with the connection lost: that stays away until the next.
 export function undoExpired<Row extends DeletedRow>(state: Deletions<Row>, attempt: number): Deletions<Row> {
 	return {
 		...state,
 		items: pipe(
 			state.items,
-			Array.filter(item => item.attempt > attempt || !isAway(item) || (item.stage === 'deleting' && !item.missing)),
+			Array.filter(
+				item =>
+					item.attempt > attempt ||
+					!isAway(item) ||
+					(item.stage === 'deleting' && !item.missing) ||
+					(item.stage === 'deleted' && !item.missing && !item.heard)
+			),
 			Array.map(item => (item.attempt > attempt ? item : {...item, over: true}))
 		),
 		offered: Option.filter(state.offered, offered => offered !== attempt)

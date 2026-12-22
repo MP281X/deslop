@@ -25,9 +25,12 @@ import {RECONNECTING} from '@deslop/components/format'
 import {searchEdit} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, READY} from '@deslop/components/panes'
+import {NO_DELETIONS, OPEN_SETTLES, offeredUndo} from '@deslop/components/undo'
+import type {UndoOptions} from '@deslop/components/undo'
 import {Freshness, freshnessOf, headLine} from '@deslop/components/verdict'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
+import {undoEnding, undoText} from '@deslop/runtime/client/deletes'
 import {failedPane, isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeDetailPane, observeRead} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
@@ -36,7 +39,7 @@ import {selection} from '@deslop/runtime/client/workspace'
 import {TripsReads, activated, keepBoard, registering, reopenBoard, savedDocuments} from './board/screen.ts'
 import {legActions} from './pass/screen.ts'
 import type {LegAction} from './pass/screen.ts'
-import {Run, navigation} from './reads.ts'
+import {Delete, navigation} from './reads.ts'
 import {boardingCodes} from './tickets/shared.ts'
 import type {TicketCode} from './tickets/shared.ts'
 import {TicketPreview} from './tickets/view.ts'
@@ -46,10 +49,10 @@ import {queuedShares} from '#capture/screen.ts'
 import {FlightId} from '#flights/contract.ts'
 import type {Flight, FlightDocument, DocumentId} from '#flights/contract.ts'
 import {ShareId, notCurrent, shownBoard} from '#flights/screen.ts'
-import {nextGateExpiry} from '#flights/shared.ts'
-import {nextDayOf, ticketOf, tripOf} from '#home/screen.ts'
+import {nextGateExpiry, titleOf} from '#flights/shared.ts'
+import {ticketOf, tripOf} from '#home/screen.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
-import {itinerary} from '#itinerary/screen.ts'
+import {itinerary, nextDayOf} from '#itinerary/screen.ts'
 import type {TripDocument} from '#itinerary/screen.ts'
 import {gateCutover} from '#tracking/screen.ts'
 
@@ -62,15 +65,14 @@ const Screen = definition.make({
 		board: AsyncResult.initial(),
 		copy: Option.none(),
 		copyReady: false,
-
+		deletions: NO_DELETIONS,
 		detailVisible: false,
-		dialog: Option.none(),
 		document: Option.none(),
 		error: Option.none(),
+		failure: Option.none(),
 		openingDocument: Option.none(),
 		query: '',
 		reachable: true,
-		removing: [],
 		renumbered: [],
 		route: $.props.route,
 		savedDocuments: [],
@@ -81,7 +83,7 @@ const Screen = definition.make({
 		writes: Writes.none
 	}),
 	parts: (p, model) => {
-		const pending = p.isRunning(Run)
+		const pending = p.isRunning(Delete)
 		const now = DateTime.max(
 			p.props.now,
 			Option.getOrElse(model.woke, () => p.props.now)
@@ -235,15 +237,13 @@ const Screen = definition.make({
 						)
 					)
 				),
-			// Sends the asked delete of one leg.
-			confirm: p.part((el, event: string, flightId: FlightId) => el.on(event, Message.ConfirmedDelete({id: flightId}))),
 			defaultId,
 			detailPlace: Option.getOrUndefined(
 				Option.map(defaultId, dayId => `${Option.getOrElse(owner, Function.constant('local'))}:day:${dayId}`)
 			),
-			dialog: model.dialog,
-			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
+			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedFailure())),
 			error: model.error,
+			failure: model.failure,
 			// The line under the title only when the board is not current: when it last answered, or offline. Live, the title stands alone.
 			headLine: Freshness.isAnyOf(['Live', 'Waiting'])(freshness) ? '' : headLine(freshness, []),
 			itinerary: listed,
@@ -314,6 +314,16 @@ const Screen = definition.make({
 			tickets,
 			// The trip on show.
 			trip: Option.map(selected, day => tripOf(day, now)),
+			// The train deleted last, while it can still be brought back.
+			undo: Option.map(
+				offeredUndo(model.deletions),
+				item =>
+					({
+						attempt: item.attempt,
+						text: undoText(item, {problem: Option.map(model.failure, Struct.get('text')), title: titleOf(item.row)}),
+						undo: p.part((el, event: string) => el.on(event, Message.Undo({attempt: item.attempt})))
+					}) satisfies UndoOptions
+			),
 			writes: model.writes
 		}
 	},
@@ -367,6 +377,14 @@ const Screen = definition.make({
 				? undefined
 				: Subscription.make('waited', Stream.fromEffect(Effect.as(Effect.sleep(SETTLE), Message.Waited()))),
 			gateCutover(expires, at => Message.GateExpired({now: at})),
+			...undoEnding($.model.deletions, attempt => Message.UndoExpired({attempt})),
+			...Option.toArray(
+				Option.map($.model.deletions.settling, opened =>
+					Subscription.make('open-settled', opened, () =>
+						Stream.fromEffect(Effect.as(Effect.sleep(OPEN_SETTLES), Message.OpenSettled()))
+					)
+				)
+			),
 			Subscription.make(
 				'foreground',
 				Stream.map(activated, () => Message.Reread({foreground: true}))

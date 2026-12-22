@@ -329,16 +329,6 @@ export function dayRow(day: TripDay) {
 	}
 }
 
-// The trip the app opens on: the first with a leg still to arrive, else the last one travelled.
-export function nextDayOf(flights: Itinerary) {
-	return pipe(
-		flights.upcoming,
-		Array.findFirst(day => Array.some(day.legs, leg => !leg.past)),
-		Option.orElse(() => Array.head(flights.upcoming)),
-		Option.orElse(() => Array.head(flights.past))
-	)
-}
-
 export type Told = typeof Told.Type
 // A trip as the iPhone's Swift views draw it, in the app and in the share sheet: the same card from the same JSON, so a ticket read in the sheet is already the trip it opens in Trips.
 export const Told = Schema.OptionFromOptionalKey(Schema.String)

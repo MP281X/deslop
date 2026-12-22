@@ -99,9 +99,26 @@ export function replacedKey(model: Model) {
 	)
 }
 
-// The reads moved on: what they already say is no longer held.
-export function settled(model: Model) {
-	return {...model, deletions: rowsRead(model.deletions, listed(model))}
+// Whether a read brought another list, not the same one over again.
+function isNew<A>(before: AsyncResult.AsyncResult<A, unknown>, after: AsyncResult.AsyncResult<A, unknown>) {
+	return Option.getOrUndefined(readValue(before)) !== Option.getOrUndefined(readValue(after))
+}
+
+// The reads moved on: what they already say is no longer held. A read tells only of its own rows.
+export function settled(before: Model, model: Model) {
+	const viewer = Option.flatten(readValue(model.account))
+	return {
+		...model,
+		deletions: rowsRead(model.deletions, listed(model), row =>
+			Revocable.match(row, {
+				Key: () => isNew(before.keys, model.keys),
+				Session: found =>
+					Option.exists(viewer, own => own.id === found.session.person)
+						? isNew(before.sessions, model.sessions)
+						: isNew(before.others, model.others)
+			})
+		)
+	}
 }
 
 // Nothing of the last person's stays, and a late answer to one of theirs finds no revoke of the next person's.

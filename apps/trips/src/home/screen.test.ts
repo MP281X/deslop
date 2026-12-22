@@ -2,10 +2,10 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Option, Schema, String, Struct} from 'effect'
 
-import {dayRow, nextDayOf, tripOf, sharedCard} from './screen.ts'
+import {dayRow, tripOf, sharedCard} from './screen.ts'
 
 import {Flight, FlightId, FlightTracking, Place, Traveller} from '#flights/contract.ts'
-import {itinerary} from '#itinerary/screen.ts'
+import {itinerary, nextDayOf} from '#itinerary/screen.ts'
 import {lateWords} from '#itinerary/shared.ts'
 
 function at(time: string, day = 23) {

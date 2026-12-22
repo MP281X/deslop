@@ -1,10 +1,11 @@
-import {Cause, Effect, Layer, Option, Predicate, Schema, pipe} from 'effect'
+import {Cause, Effect, Layer, Option, Predicate, Schema} from 'effect'
 
 import {AtomRegistry} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Command} from 'effect/ui'
 
 import {backOrHome} from '@deslop/components/navigation'
+import {DeleteProblem, deleteOutcome} from '@deslop/runtime/client/deletes'
 import {WriteError} from '@deslop/runtime/client/protocol'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -15,8 +16,8 @@ import {DocumentId, FlightId, FlightsError, ImportError} from '#flights/contract
 import {SettledShares, ShareId} from '#flights/screen.ts'
 import {TripsRoute, home} from '#itinerary/contract.ts'
 
-export type Action = typeof Action.Type
-export const Action = Schema.TaggedUnion({Delete: {id: FlightId}})
+// What a write that never answered leaves to do.
+const UNCONFIRMED = 'Trips couldn’t confirm this. Check the trip after reconnecting before trying again.'
 
 export type FlightsReadFailure = typeof FlightsReadFailure.Type
 export const FlightsReadFailure = Schema.Union([
@@ -39,43 +40,30 @@ export function writeProblem(cause: WriteCause) {
 			if (Predicate.isError(defect)) return defect.message
 			return Cause.pretty(cause)
 		},
-		onSome: error =>
-			Schema.is(WriteError)(error) && error.outcome === 'uncertain'
-				? 'Trips couldn’t confirm the deletion. Check the trip after reconnecting before deleting again.'
-				: error.message
+		onSome: error => (Schema.is(WriteError)(error) && error.outcome === 'uncertain' ? UNCONFIRMED : error.message)
 	})
 }
 
-// How a write ended: saved, or the failure that stopped it.
-class Written extends Schema.Class<Written, {readonly brand: unique symbol}>('trips/Written')({
-	error: Schema.OptionFromUndefinedOr(WriteCause),
-	saved: Schema.Boolean
-}) {}
-
-// Runs what the person asked: one at a time, in the order asked, and only while someone is signed in.
-export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Action}, success: Written}) {
+// Deletes a train, or brings it back while the server still keeps it: one at a time, in the order asked, and only while someone is signed in.
+export class Delete extends Command.Service<Delete>()('Trips/Delete', {
+	args: {id: FlightId, undo: Schema.Boolean},
+	success: Schema.Option(DeleteProblem)
+}) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* TripsReads
 			const registry = yield* AtomRegistry.AtomRegistry
-			return (request: {readonly action: Action}) =>
-				pipe(
-					Action.match(request.action, {
-						Delete: input =>
-							Effect.matchCause(
-								Effect.gen(function* () {
-									if (Option.isNone(registry.get(reads.owner))) {
-										return yield* FlightsError.make({message: 'Sign in to delete a train.'})
-									}
-									yield* reads.remove(input.id)
-								}),
-								{
-									onFailure: error => Written.make({error: Option.some(error), saved: false}),
-									onSuccess: () => Written.make({error: Option.none(), saved: true})
-								}
-							)
-					}),
-					// A delete confirmed while another runs waits its turn: the leg already left the board, so dropping it would bring it back unsaved.
+			return (request: {readonly id: FlightId; readonly undo: boolean}) =>
+				Effect.gen(function* () {
+					if (Option.isNone(registry.get(reads.owner))) {
+						return yield* FlightsError.make({message: 'Sign in to delete a train.'})
+					}
+					if (!request.undo) return yield* reads.remove(request.id)
+					if (yield* reads.restore(request.id)) return true
+					return yield* FlightsError.make({message: 'It was already deleted for good.'})
+				}).pipe(
+					deleteOutcome(UNCONFIRMED),
+					// An Undo waits for its delete, and a delete for the one before it, since the server may run two requests in any order.
 					reads.exclusive.withPermits(1)
 				)
 		})
@@ -171,7 +159,7 @@ export const navigation = workspaceNavigation(
 
 export const layerTrips = Layer.provideMerge(
 	Layer.mergeAll(
-		Run.layer,
+		Delete.layer,
 		ActOnShare.layer,
 		Reload.layer,
 		OpenDocument.layer,

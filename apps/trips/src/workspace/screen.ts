@@ -4,21 +4,33 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
 import {listOf} from '@deslop/components/format'
+import {
+	NO_DELETIONS,
+	deleteAnswered,
+	deleteRow,
+	deletionsOf,
+	openSettled,
+	rowsRead,
+	shownRows,
+	undoAnswered,
+	undoDelete,
+	undoExpired
+} from '@deslop/components/undo'
+import {DeleteProblem} from '@deslop/runtime/client/deletes'
 import {slide} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {
-	Action,
 	ActOnShare,
 	CheckDistance,
 	CloseTrip,
+	Delete,
 	FlightsReadFailure,
 	OpenDocument,
 	OpenUrl,
 	Reload,
-	Run,
 	ShareAction,
 	WriteCause,
 	type WriteFailure,
@@ -27,7 +39,7 @@ import {
 } from '#reads'
 
 import {journeyOf, onBoard} from '#connections/shared.ts'
-import {Board, DocumentId, FlightId, ReadBoard} from '#flights/contract.ts'
+import {Board, DocumentId, Flight, FlightId, ReadBoard} from '#flights/contract.ts'
 import type {FlightList} from '#flights/contract.ts'
 import {QueuedShare, SettledShares, ShareId, changedNumbers, shownBoard} from '#flights/screen.ts'
 import {departureOf, titleOf} from '#flights/shared.ts'
@@ -42,6 +54,7 @@ import {
 	navigateTo,
 	targetOf
 } from '#itinerary/contract.ts'
+import {itinerary, nextDayOf} from '#itinerary/screen.ts'
 
 export type AccountRead = typeof AccountRead.Type
 export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
@@ -49,12 +62,12 @@ export const AccountRead = AsyncResult.Schema({error: AuthError, success: Accoun
 export type BoardRead = typeof BoardRead.Type
 export const BoardRead = AsyncResult.Schema({error: FlightsReadFailure, success: ReadBoard})
 
-export type Dialog = typeof Dialog.Type
-export const Dialog = Schema.TaggedUnion({
-	Delete: {id: FlightId, name: Schema.String},
-	// Writes that failed: the legs they named, what failed, such as “Couldn’t delete FR 206 and FR 207”, and why.
-	Failure: {failed: Schema.Array(Schema.String), text: Schema.String, title: Schema.String}
-})
+// Writes that failed: the legs whose delete did, what failed, such as “Couldn’t delete FR 206 and FR 207”, and why.
+export class Failure extends Schema.Class<Failure, {readonly brand: unique symbol}>('trips/Failure')({
+	failed: Schema.Array(Schema.String),
+	text: Schema.String,
+	title: Schema.String
+}) {}
 
 // How many writes have finished, a delete or a shared booking taken or refused, and how the last one ended: the iPhone plays one haptic for each.
 export class Writes extends Schema.Class<Writes, {readonly brand: unique symbol}>('trips/Writes')({
@@ -75,18 +88,18 @@ export const Model = Schema.Struct({
 	board: BoardRead,
 	copy: Schema.OptionFromUndefinedOr(LocalBoard),
 	copyReady: Schema.Boolean,
+	// The trains on their way out, or back.
+	deletions: deletionsOf(Flight),
 	detailVisible: Schema.Boolean,
-	dialog: Schema.OptionFromUndefinedOr(Dialog),
 	document: Schema.OptionFromUndefinedOr(DocumentId),
 	error: Schema.OptionFromUndefinedOr(Schema.String),
+	failure: Schema.OptionFromUndefinedOr(Failure),
 	// Ticket currently being opened, so the sidebar/toolbar shows in-flight state.
 	openingDocument: Schema.OptionFromUndefinedOr(DocumentId),
 	// What the search narrows the trains to, across upcoming and past trips.
 	query: Schema.String,
 	// Whether the latest attempt to reach the server got an answer.
 	reachable: Schema.Boolean,
-	// Legs whose delete is on its way: they leave the board as it is confirmed and come back only if the write fails.
-	removing: Schema.Array(FlightId),
 	renumbered: Schema.Array(FlightId),
 	route: TripsRoute,
 	// The tickets this device holds, so trips show which open with no connection.
@@ -106,27 +119,28 @@ export const Message = UiSchema.TaggedEnum({
 	Back: {},
 	Board: {result: BoardRead},
 	CheckDistance: {latitude: Schema.Finite, longitude: Schema.Finite, name: Schema.String},
-	ClosedDialog: {},
+	ClosedFailure: {},
 	// The iPhone's way back from a ticket to its leg's page.
 	ClosedTicket: {},
-	// The delete a row's question confirmed, named by its leg, so it holds whichever of the dialog's close and this arrives first.
-	ConfirmedDelete: {id: FlightId},
-	Deleted: {error: Schema.OptionFromUndefinedOr(WriteCause), id: FlightId, name: Schema.String, saved: Schema.Boolean},
+	// Deletes a train at the tap, with Undo to take it back.
+	DeleteLeg: {id: FlightId},
+	Deleted: {attempt: Schema.Int, problem: Schema.Option(DeleteProblem)},
 	DetailVisible: {visible: Schema.Boolean},
 	DocumentOpened: {error: Schema.OptionFromUndefinedOr(WriteCause), id: DocumentId},
 	DropShare: {id: ShareId},
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
 	OpenDocument: {id: DocumentId},
+	OpenSettled: {},
 	OpenUrl: {url: Schema.String},
 	// A train's row opens its travel day, which lists its tickets; a ticket opens only when chosen there.
 	// The next train's card: its day, or with `ticket` the day's ticket as the Live Activity's tap opens it.
 	OpenedCard: {id: FlightId, ticket: Schema.Boolean},
-	OpenedDelete: {id: FlightId},
 	OpenedLeg: {id: FlightId},
 	Reachable: {reachable: Schema.Boolean},
 	Reopened: {copy: Schema.OptionFromUndefinedOr(LocalBoard)},
 	Reported: {error: WriteCause},
 	Reread: {foreground: Schema.Boolean},
+	Restored: {attempt: Schema.Int, problem: Schema.Option(DeleteProblem)},
 	RetryShare: {id: ShareId},
 	Route: {route: TripsRoute},
 	SavedDocuments: {ids: Schema.Array(DocumentId)},
@@ -134,7 +148,8 @@ export const Message = UiSchema.TaggedEnum({
 	Select: {document: Schema.Option(DocumentId), id: FlightId},
 	Shares: {settled: SettledShares},
 	ShowList: {},
-
+	Undo: {attempt: Schema.Int},
+	UndoExpired: {attempt: Schema.Int},
 	Waited: {}
 })
 
@@ -165,31 +180,29 @@ export function ownerOf(account: Model['account']) {
 	return Option.map(AsyncResult.value(account), Struct.get('id'))
 }
 
-// The board as it stands once the deletes on their way have landed.
-export function shownWithout(model: Parameters<typeof shownBoard>[0] & {readonly removing: readonly FlightId[]}) {
+// The board without the trains just deleted, and with an undone one back in its place before the server lists it again.
+export function shownWithout(model: Parameters<typeof shownBoard>[0] & Pick<Model, 'deletions'>) {
 	const read = shownBoard(model)
-	if (Array.isReadonlyArrayEmpty(model.removing)) return read
-	const removing = HashSet.fromIterable(model.removing)
+	if (Array.isReadonlyArrayEmpty(model.deletions.items)) return read
 	return {
 		...read,
-		snapshot: Option.map(read.snapshot, board =>
-			Board.make({
-				documents: Array.filter(board.documents, doc => !HashSet.has(removing, doc.flightId)),
-				flights: Array.filter(board.flights, flight => !HashSet.has(removing, flight.id))
-			})
-		)
+		snapshot: Option.map(read.snapshot, board => {
+			const flights = shownRows(model.deletions, board.flights)
+			const ids = HashSet.fromIterable(Array.map(flights, Struct.get('id')))
+			return Board.make({documents: Array.filter(board.documents, doc => HashSet.has(ids, doc.flightId)), flights})
+		})
 	}
 }
 
 // A failed delete's message: a delete queued behind one that failed can fail too, so one message names every failed leg and each distinct reason.
-export function failedDelete(dialog: Model['dialog'], name: string, reason: string) {
-	const earlier = Option.filter(dialog, Dialog.isAnyOf(['Failure']))
+export function failedDelete(failure: Model['failure'], name: string, reason: string) {
+	const earlier = Option.filter(failure, found => Array.isReadonlyArrayNonEmpty(found.failed))
 	const failed = pipe(
 		earlier,
 		Option.match({onNone: Array.empty<string>, onSome: Struct.get('failed')}),
 		Array.append(name)
 	)
-	return Dialog.cases.Failure.make({
+	return Failure.make({
 		failed,
 		text: Option.match(earlier, {
 			onNone: () => reason,
@@ -209,20 +222,82 @@ export const definition = Component.define({
 			...model,
 			copy: Option.none(),
 			copyReady: false,
+			deletions: NO_DELETIONS,
 			detailVisible: false,
-			dialog: Option.none(),
 			document: Option.none(),
+			failure: Option.none(),
 			openingDocument: Option.none(),
-			reachable: true,
-			removing: []
+			reachable: true
 		}) satisfies Model
 })
+
+type Step = Component.Step<Model, Message, never>
+
+function shownFlights(model: Model) {
+	return Option.map(shownWithout(model).snapshot, Struct.get('flights'))
+}
+
+// The train on show: the one its day was opened by, else, beside the list, the next trip's, which stands open with nothing chosen.
+function standing(model: Model, now: DateTime.Utc) {
+	return Option.orElse(targetOf(model.route), () =>
+		pipe(
+			shownFlights(model),
+			Option.filter(() => model.detailVisible),
+			Option.flatMap(flights => nextDayOf(itinerary(flights, now, []))),
+			Option.map(Struct.get('id'))
+		)
+	)
+}
+
+// Leaves the open day once its train is no longer shown, for the trip that takes its place.
+function leaveLost($: Step, now: DateTime.Utc, changed: Partial<Model>) {
+	const next = $.evolve(changed)
+	const before = shownFlights($.model)
+	const after = Option.getOrElse(shownFlights(next.model), Array.empty<Flight>)
+	return pipe(
+		Option.all({before, id: targetOf($.model.route)}),
+		Option.filter(lost => flightDisappeared(after, before, Option.some(lost.id))),
+		Option.match({
+			onNone: () => next,
+			onSome: lost => next.run(Command.asNoop(Router.replace(TripsRoute, afterLoss(lost.before, after, lost.id, now))))
+		})
+	)
+}
 
 // Sends a queued share again or lets it go, then shows the queue as it is after.
 function actOnShare(action: ShareAction) {
 	return Command.match(ActOnShare.make({action}), {
 		onFailure: error => Message.Reported({error: Cause.fail(error)}),
 		onSuccess: settled => Message.Shares({settled})
+	})
+}
+
+// What a delete or its Undo came to, with why it failed when that is news: `say` words it with the train's name.
+function told(
+	$: Step,
+	reply: {
+		readonly answered: {readonly deletions: Model['deletions']; readonly failed: boolean}
+		readonly attempt: number
+		readonly now: DateTime.Utc
+		readonly problem: Option.Option<DeleteProblem>
+	},
+	say: (name: string, text: string) => Failure
+) {
+	const news = pipe(
+		Option.all({
+			item: Array.findFirst($.model.deletions.items, item => item.attempt === reply.attempt),
+			problem: reply.problem
+		}),
+		Option.filter(() => reply.answered.failed),
+		Option.map(found => say(titleOf(found.item.row), found.problem.text))
+	)
+	return leaveLost($, reply.now, {
+		deletions: reply.answered.deletions,
+		failure: Option.orElse(news, () => $.model.failure),
+		writes: Option.match(reply.problem, {
+			onNone: () => Writes.after($.model.writes, 'success'),
+			onSome: () => (Option.isSome(news) ? Writes.after($.model.writes, 'error') : $.model.writes)
+		})
 	})
 }
 
@@ -245,44 +320,29 @@ export const update = {
 		return $.evolve({
 			account: message.result,
 			board: AsyncResult.initial(),
-			dialog: Option.none(),
+			deletions: NO_DELETIONS,
 			document: Option.none(),
+			failure: Option.none(),
 			openingDocument: Option.none(),
-			removing: [],
 			renumbered: []
 		})
 	},
 	Back: $ => $.run(Command.asNoop(CloseTrip.make({}))),
 	Board: ($, message) => {
-		const board = message.result
-		const before = Option.map(shownWithout($.model).snapshot, Struct.get('flights'))
-		const renumbered = AsyncResult.isSuccess(board)
-			? Option.match(before, {
-					onNone: () => $.model.renumbered,
-					onSome: flights => changedNumbers(flights, board.value.flights, $.model.renumbered)
-				})
-			: $.model.renumbered
-		// A deleted leg stays hidden until the board itself drops it.
-		const removing = AsyncResult.isSuccess(board)
-			? Array.filter($.model.removing, id => hasFlight(board.value.flights, id))
-			: $.model.removing
-		const step = $.evolve({board, removing, renumbered})
-		const next = Option.exists(
-			$.model.dialog,
-			dialog =>
-				Dialog.isAnyOf(['Delete'])(dialog) && AsyncResult.isSuccess(board) && !hasFlight(board.value.flights, dialog.id)
-		)
-			? step.evolve({dialog: Option.none()})
-			: step
-		if (!AsyncResult.isSuccess(board)) return next
-		const target = targetOf($.model.route)
-		if (!flightDisappeared(board.value.flights, before, target)) return next
-		return Option.match(Option.all({before, id: target}), {
-			onNone: () => next,
-			onSome: lost =>
-				next.run(
-					Command.asNoop(Router.replace(TripsRoute, afterLoss(lost.before, board.value.flights, lost.id, $.props.now)))
-				)
+		if (!AsyncResult.isSuccess(message.result)) return $.evolve({board: message.result})
+		const read = message.result.value
+		const flights = read.flights
+		return leaveLost($, $.props.now, {
+			board: message.result,
+			deletions: rowsRead(
+				$.model.deletions,
+				flights,
+				() => Option.getOrUndefined(AsyncResult.value($.model.board)) !== read
+			),
+			renumbered: Option.match(shownFlights($.model), {
+				onNone: () => $.model.renumbered,
+				onSome: before => changedNumbers(before, flights, $.model.renumbered)
+			})
 		})
 	},
 	CheckDistance: ($, message) =>
@@ -292,56 +352,56 @@ export const update = {
 				{onFailure: openFailure, onSuccess: () => Component.noop}
 			)
 		),
-	ClosedDialog: $ => $.evolve({dialog: Option.none()}),
+	ClosedFailure: $ => $.evolve({failure: Option.none()}),
 	// Back from the document to its leg; one the Live Activity opened leaves its link too.
 	ClosedTicket: $ => {
 		const closed = $.evolve({document: Option.none()})
 		if (!TripsRoute.isAnyOf(['Day'])($.model.route) || Option.isNone($.model.route.search.ticket)) return closed
 		return closed.run(Command.asNoop(Router.patchSearch(TripsRoute, $.model.route, {ticket: Option.none()})))
 	},
-	// The train leaves the board as the delete is confirmed; a day it opened stays open on its other trains, else gives way to the trip after it.
-	ConfirmedDelete: ($, message) => {
-		if (!AsyncResult.isSuccess($.model.board)) return $.model
-		const flights = $.model.board.value.flights
-		return pipe(
-			Array.findFirst(flights, item => item.id === message.id),
-			Option.filter(() => Option.isSome(ownerOf($.model.account)) && !Array.contains($.model.removing, message.id)),
-			Option.match({
-				onNone: () => $.evolve({dialog: Option.none()}),
-				onSome: found => {
-					const removing = Array.append($.model.removing, found.id)
-					const sent = $.evolve({dialog: Option.none(), removing}).run(
-						Command.map(Run.make({action: Action.cases.Delete.make({id: found.id})}), result =>
-							Message.Deleted({error: result.error, id: found.id, name: titleOf(found), saved: result.saved})
+	// The train leaves the board at the tap; a day it opened stays open on its other trains, else gives way to the trip after it.
+	DeleteLeg: ($, message) => {
+		if (!AsyncResult.isSuccess($.model.board) || Option.isNone(ownerOf($.model.account))) return $.model
+		const rows = Option.getOrElse(shownFlights($.model), Array.empty<Flight>)
+		return Option.match(
+			deleteRow($.model.deletions, {
+				id: message.id,
+				listed: $.model.board.value.flights,
+				open: standing($.model, $.props.now),
+				rows
+			}),
+			{
+				onNone: () => $.evolve({failure: Option.none()}),
+				onSome: gone => {
+					const after = Array.filter(rows, flight => flight.id !== message.id)
+					const route = isOpen($.model.route) ? afterLoss(rows, after, message.id, $.props.now) : $.model.route
+					// The train that takes its place, once it is on show, can be deleted in turn.
+					const settling = Option.isSome(gone.opens)
+						? standing({...$.model, deletions: gone.deletions, route}, $.props.now)
+						: gone.deletions.settling
+					return leaveLost($, $.props.now, {deletions: {...gone.deletions, settling}, failure: Option.none()}).run(
+						Command.map(Delete.make({id: message.id, undo: false}), problem =>
+							Message.Deleted({attempt: gone.attempt, problem})
 						)
 					)
-					const after = Array.filter(flights, flight => flight.id !== found.id)
-					return flightDisappeared(after, Option.some(flights), targetOf($.model.route))
-						? sent.run(Command.asNoop(Router.replace(TripsRoute, afterLoss(flights, after, found.id, $.props.now))))
-						: sent
 				}
-			})
+			}
 		)
 	},
-	// A failed delete puts the leg back and says why; a saved one stays hidden until the board drops it, so it never flashes back.
-	Deleted: ($, message) => {
-		const removing = Array.filter($.model.removing, id => id !== message.id)
-		// The board as shown, a failed read's last answer included: a saved delete stays hidden while that still lists it.
-		const listed = Option.exists(shownBoard($.model).snapshot, board => hasFlight(board.flights, message.id))
-		return Option.match(message.error, {
-			onNone: () =>
-				$.evolve({
-					removing: message.saved && listed ? $.model.removing : removing,
-					writes: message.saved ? Writes.after($.model.writes, 'success') : $.model.writes
+	// A failed delete puts the leg back and says why; one that never answered stays away while its Undo is offered.
+	Deleted: ($, message) =>
+		told(
+			$,
+			{
+				...message,
+				answered: deleteAnswered($.model.deletions, {
+					attempt: message.attempt,
+					failure: Option.map(message.problem, Struct.get('kind'))
 				}),
-			onSome: error =>
-				$.evolve({
-					dialog: Option.some(failedDelete($.model.dialog, message.name, writeProblem(error))),
-					removing,
-					writes: Writes.after($.model.writes, 'error')
-				})
-		})
-	},
+				now: $.props.now
+			},
+			(name, text) => failedDelete($.model.failure, name, text)
+		),
 	DetailVisible: ($, message) => $.evolve({detailVisible: message.visible}),
 	DocumentOpened: ($, message) => {
 		const cleared = Option.contains($.model.openingDocument, message.id)
@@ -364,6 +424,7 @@ export const update = {
 		}),
 	OpenDocument: ($, message) =>
 		$.evolve({error: Option.none(), openingDocument: Option.some(message.id)}).run(openWallet(message.id)),
+	OpenSettled: $ => $.evolve({deletions: openSettled($.model.deletions)}),
 	OpenUrl: ($, message) =>
 		$.run(Command.match(OpenUrl.make({url: message.url}), {onFailure: openFailure, onSuccess: () => Component.noop})),
 	OpenedCard: ($, message) =>
@@ -376,20 +437,6 @@ export const update = {
 				})
 			)
 		),
-	OpenedDelete: ($, message) => {
-		if (!AsyncResult.isSuccess($.model.board)) return $.model
-		if (Option.isNone(ownerOf($.model.account)) || Option.isSome($.model.dialog)) {
-			return $.model
-		}
-		return pipe(
-			$.model.board.value.flights,
-			Array.findFirst(item => item.id === message.id),
-			Option.match({
-				onNone: () => $.model,
-				onSome: found => $.evolve({dialog: Option.some(Dialog.cases.Delete.make({id: found.id, name: titleOf(found)}))})
-			})
-		)
-	},
 	OpenedLeg: ($, message) => {
 		const page = $.evolve({document: Option.none()})
 		return Option.contains(targetOf($.model.route), message.id)
@@ -404,6 +451,23 @@ export const update = {
 		if (message.foreground) return step.run(Command.asNoop(Reload.make({})))
 		return step
 	},
+	Restored: ($, message) =>
+		told(
+			$,
+			{
+				...message,
+				answered: undoAnswered($.model.deletions, {
+					attempt: message.attempt,
+					failure: Option.map(message.problem, Struct.get('kind')),
+					listed: Option.match(shownBoard($.model).snapshot, {
+						onNone: Array.empty<Flight>,
+						onSome: Struct.get('flights')
+					})
+				}),
+				now: $.props.now
+			},
+			(name, text) => Failure.make({failed: [], text, title: `Couldn’t bring back ${name}`})
+		),
 	RetryShare: ($, message) =>
 		$.evolve({
 			shares: Array.map($.model.shares, share =>
@@ -413,7 +477,13 @@ export const update = {
 	Route: ($, message) =>
 		slide(
 			$.evolve({
-				...(Option.exists($.model.dialog, Dialog.isAnyOf(['Failure'])) && {dialog: Option.none()}),
+				// What failed stays told when the screen only left a train that is gone, as after an Undo that came too late.
+				failure: Option.filter($.model.failure, () =>
+					Option.exists(
+						Option.all({flights: shownFlights($.model), id: targetOf($.model.route)}),
+						open => !hasFlight(open.flights, open.id)
+					)
+				),
 				...(isOpen($.model.route) &&
 					!Equal.equals(targetOf($.model.route), targetOf(message.route)) && {document: Option.none()}),
 				route: message.route
@@ -470,5 +540,26 @@ export const update = {
 	},
 	// The web breadcrumb always opens the trips list.
 	ShowList: $ => $.run(navigation.issue('back', $.model.route, home)),
+	Undo: ($, message) =>
+		Option.match(undoDelete($.model.deletions, message.attempt), {
+			onNone: () => $.model,
+			onSome: undone => {
+				const back = $.evolve({deletions: undone.deletions, failure: Option.none()}).run(
+					Command.map(Delete.make({id: undone.row.id, undo: true}), problem =>
+						Message.Restored({attempt: undone.attempt, problem})
+					)
+				)
+				return pipe(
+					undone.opens,
+					// The next trip, back in its place, already stands open.
+					Option.filter(flight => !Option.contains(standing(back.model, $.props.now), flight.id)),
+					Option.match({
+						onNone: () => back,
+						onSome: flight => back.run(Command.asNoop(Router.replace(TripsRoute, dayRoute(flight.id))))
+					})
+				)
+			}
+		}),
+	UndoExpired: ($, message) => leaveLost($, $.props.now, {deletions: undoExpired($.model.deletions, message.attempt)}),
 	Waited: $ => $.evolve({waited: true})
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>

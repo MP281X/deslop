@@ -106,7 +106,8 @@ it.layer(store)(test =>
 							'boardingAt',
 							'live',
 							'travellers',
-							'mode'
+							'mode',
+							'deleteAt'
 						],
 						name => ({name})
 					),

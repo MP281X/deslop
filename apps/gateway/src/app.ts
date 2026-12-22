@@ -694,7 +694,7 @@ const Screen = Component.define({
 		},
 		Keys: ($, message) => {
 			if (!isMember($.model.account, message.viewer)) return $.model
-			return $.set(settled({...$.model, keys: message.result}))
+			return $.set(settled($.model, {...$.model, keys: message.result}))
 		},
 		OpenReplaceKey: ($, message) => {
 			if ($.model.keyBusy || !canReplace($.model)) return $.model
@@ -708,7 +708,7 @@ const Screen = Component.define({
 		OpenRequest: ($, message) => searched($, {request: Option.some(message.id), requested: message.requestedAt}),
 		Others: ($, message) => {
 			if (!Option.exists(adminOf($.model.account), admin => admin.id === message.viewer)) return $.model
-			return $.set(settled({...$.model, others: message.result}))
+			return $.set(settled($.model, {...$.model, others: message.result}))
 		},
 		People: ($, message) => {
 			if (!Option.exists(adminOf($.model.account), found => found.id === message.viewer)) return $.model
@@ -809,7 +809,7 @@ const Screen = Component.define({
 		},
 		Sessions: ($, message) => {
 			if (!isMember($.model.account, message.viewer)) return $.model
-			return $.set(settled({...$.model, sessions: message.result}))
+			return $.set(settled($.model, {...$.model, sessions: message.result}))
 		},
 		SignIn: $ => {
 			if (!isHome($.model.route)) return $.model
@@ -836,8 +836,7 @@ const Screen = Component.define({
 						)
 				}
 			),
-		UndoExpired: ($, message) =>
-			$.set(settled({...$.model, deletions: undoExpired($.model.deletions, message.attempt)})),
+		UndoExpired: ($, message) => $.evolve({deletions: undoExpired($.model.deletions, message.attempt)}),
 		Usage: ($, message) => {
 			if (
 				message.admin !== Option.isSome(adminOf($.model.account)) ||

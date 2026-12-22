@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, Redacted, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, HashMap, Option, Redacted, Schema, String, Struct, pipe} from 'effect'
 
 import {ApnsToken} from '@deslop/runtime/shared/apns'
 
@@ -14,6 +14,7 @@ import {
 	activityPhones,
 	announced,
 	expiredActivities,
+	resumed,
 	holds,
 	perDevice,
 	ridingAlerts,
@@ -227,6 +228,15 @@ it('refreshes a covering activity or launches a new one per app while an ended l
 		Array.map(showPlan([Device.make(STARTER)], [Activity.make(ACTIVITY)], [cancelled], window), Struct.get('_tag')),
 		['refresh']
 	)
+})
+
+it('starts a day afresh once a flight of it came back after its activity ended, never one ended since', () => {
+	const other = Flight.make({...FLIGHT, id: FlightId.make('aaaaaaaa-0d0a-4a5e-9d8f-5b2a1c3d4e5f')})
+	const ended = Activity.make({...ACTIVITY, endedAt: Option.some(DEPARTS)})
+	function kept(at: DateTime.Utc) {
+		return resumed([ended], [[FLIGHT, other]], HashMap.make([other.id, at])).length
+	}
+	assert.deepStrictEqual([kept(DateTime.add(DEPARTS, {seconds: 5})), kept(DEPARTS)], [0, 1])
 })
 
 it('ends only running activities whose day or window is gone', () => {

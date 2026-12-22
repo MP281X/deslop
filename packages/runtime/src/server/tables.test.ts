@@ -48,7 +48,8 @@ const schemas = import.meta.glob<Record<string, unknown>>(
 	[
 		'../../../../apps/*/src/contracts.ts',
 		'../../../../apps/*/src/server/*/schema.ts',
-		'../../../../apps/*/src/*/contract.ts'
+		'../../../../apps/*/src/*/contract.ts',
+		'../../../../apps/*/src/*/saved.ts'
 	],
 	{eager: true}
 )

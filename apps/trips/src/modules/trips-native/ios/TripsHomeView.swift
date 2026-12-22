@@ -4,11 +4,6 @@ import SwiftUI
 
 // Everything the page shows, decoded from the one value the screen sends.
 struct TripsPage: Decodable, Equatable {
-  struct Asked: Decodable, Equatable {
-    var message: String
-    var title: String
-  }
-
   struct Day: Decodable, Equatable, Identifiable {
     var alert: String?
     var date: String
@@ -53,7 +48,6 @@ struct TripsPage: Decodable, Equatable {
   }
 
   var account: SidebarAccount
-  var asked: Asked?
   var coming: [Day]
   var loading: Bool
   var notice: String?
@@ -64,6 +58,7 @@ struct TripsPage: Decodable, Equatable {
   var ticket: Ticket?
   var travelled: [Day]
   var trip: TripCard?
+  var undo: UndoOffer?
   var words: Words
 }
 
@@ -79,11 +74,10 @@ final class TripsHomeProps: ExpoSwiftUI.ViewProps {
   var onAct = EventDispatcher()
   var onOpenDay = EventDispatcher()
   var onCloseTicket = EventDispatcher()
-  var onConfirm = EventDispatcher()
-  var onDismiss = EventDispatcher()
   var onReload = EventDispatcher()
   var onSettleShare = EventDispatcher()
   var onSignOut = EventDispatcher()
+  var onUndo = EventDispatcher()
 }
 
 // The pictures of the codes on show, each decoded once however often its card is drawn.
@@ -115,7 +109,6 @@ struct TripsHomeView: ExpoSwiftUI.View {
   // Counts the taps on the trip already open, which lead back to its top, as a tab's does.
   @State private var returns = 0
   @State private var code: OpenCode?
-  @State private var confirming = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var typeSize
   @Namespace private var zoom
@@ -135,7 +128,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
   var body: some View {
     SidebarPage(
       account: page?.account, items: page?.sidebar.map(\.stop) ?? [], selected: chosen ?? page?.trip?.id, inks: inks,
-      open: open, signOut: { props.onSignOut([:]) }, content: content)
+      open: open, signOut: { props.onSignOut([:]) }, undo: page?.undo, bringBack: { props.onUndo(["attempt": $0]) }, content: content)
     .onChange(of: props.page, initial: true) { _, value in
       guard let next = try? JSONDecoder().decode(TripsPage.self, from: Data(value.utf8)) else { return }
       withAnimation(reduceMotion || page == nil ? nil : .smooth(duration: 0.3)) { page = next }
@@ -194,17 +187,6 @@ struct TripsHomeView: ExpoSwiftUI.View {
         .contentMargins(.bottom, pose.foot, for: .scrollContent)
         .scrollIndicators(.hidden)
         .refreshable { await reload() }
-        .confirmationDialog(
-          page.asked?.title ?? "", isPresented: Binding(get: { page.asked != nil }, set: { if !$0 { closeQuestion() } }),
-          titleVisibility: .visible
-        ) {
-          Button("Delete", role: .destructive) {
-            confirming = true
-            props.onConfirm([:])
-          }
-        } message: {
-          Text(page.asked?.message ?? "")
-        }
         // Another trip starts at its lead, however far down the list it was picked from.
         .onChange(of: "\(trip.id) \(returns)") {
           withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { reader.scrollTo(Self.lead, anchor: .top) }
@@ -308,8 +290,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
             .contextMenu { menu(leg) }
             .swipeActions(edge: .trailing) {
               ForEach(leg.actions.filter(\.destructive)) { action in
-                // Not the destructive role: that would take the row away before its question is answered.
-                Button("Delete", systemImage: action.symbol) { act(action.id) }.tint(.red)
+                Button("Delete", systemImage: action.symbol, role: .destructive) { act(action.id) }.tint(.red)
               }
               if let ticket = leg.actions.first(where: { $0.id.contains(":ticket:") }) {
                 Button("Ticket", systemImage: ticket.symbol) { act(ticket.id) }.tint(Color(uiColor: .systemGray))
@@ -389,12 +370,6 @@ struct TripsHomeView: ExpoSwiftUI.View {
   private func act(_ id: String) { props.onAct(["id": id]) }
 
   private func settle(_ share: TripsPage.Share, retry: Bool) { props.onSettleShare(["id": share.id, "retry": retry]) }
-
-  // The dialog closes on either answer; only one left unanswered is a dismissal.
-  private func closeQuestion() {
-    if !confirming { props.onDismiss([:]) }
-    confirming = false
-  }
 
   // The board streams its own changes, so a pull only asks again and lets the spinner be seen to land.
   private func reload() async {
