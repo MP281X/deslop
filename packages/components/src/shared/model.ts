@@ -306,3 +306,18 @@ export function wantPictures<M>(message: (keys: readonly string[]) => NoInfer<M>
 			)
 		)
 }
+
+// A picture of a native list that would not load, as the screen's message, if it has one: the row it stands for, and the name it was wanted by, else where it is.
+export function lostPicture<M>(
+	message: (lost: {readonly id: string; readonly picture: string}) => Option.Option<NoInfer<M>>
+) {
+	return (el: View.ContainerBuilder<M>, event: string) =>
+		el.on(event, payload =>
+			pipe(
+				// oxlint-disable-next-line @deslop/lint/typed-id -- each screen names its own rows
+				Schema.decodeUnknownOption(Schema.Struct({id: Schema.String, picture: Schema.String}))(payload),
+				Option.flatMap(message),
+				Option.getOrUndefined
+			)
+		)
+}

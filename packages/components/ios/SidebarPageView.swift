@@ -47,6 +47,7 @@ final class SidebarPageProps: UIBaseViewProps {
   var onOpen = EventDispatcher()
   var onAct = EventDispatcher()
   var onWants = EventDispatcher()
+  var onLost = EventDispatcher()
   var onUndo = EventDispatcher()
   var onSignOut = EventDispatcher()
 
@@ -83,6 +84,7 @@ struct SidebarPageView: ExpoSwiftUI.View {
     .environment(\.itemPictures, pictures)
     .onChange(of: props.pictures, initial: true) { pictures = RowRef.pictures($1) }
     .environment(\.itemWants, wants)
+    .environment(\.itemLost, ItemLost { [props] in props.onLost(["id": $0, "picture": $1]) })
     .background { ForEach(Array(parts.filter { $0.props.part == .over }.enumerated()), id: \.offset) { $1 } }
     .onAppear { if wants == nil { wants = ItemWants { [props] keys in props.onWants(["keys": keys]) } } }
     .onChange(of: props.items, initial: true) { items = SidebarItems(rows: RowRef.rows($1)) }

@@ -27,6 +27,10 @@ extension EnvironmentValues {
   @Entry var itemPictures: [String: String] = [:]
   // Asks the app for pictures it has not fetched.
   @Entry var itemWants: ItemWants? = nil
+  // Tells the app of a picture that would not load.
+  @Entry var itemLost: ItemLost? = nil
+  // The row or stop a mark stands for.
+  @Entry var itemId = ""
 }
 
 // Gathers what comes on screen together into one ask, so a list that opens asks once and not once a row.
@@ -48,6 +52,28 @@ final class ItemWants {
   }
 }
 
+// Hears a picture that would not load: its item's id, then the name it was wanted by, else where it is.
+struct ItemLost {
+  let tell: (String, String) -> Void
+
+  init(_ tell: @escaping (String, String) -> Void) { self.tell = tell }
+}
+
+// Asks for a mark's picture while the app has none to give.
+struct Wanted: ViewModifier {
+  let mark: ItemMark
+  @Environment(\.itemWants) private var wants
+
+  func body(content: Content) -> some View {
+    content.task(id: mark) {
+      guard mark.source == nil, let name = mark.wants, let wants else { return }
+      // One a scroll or a sliding thumb only passes is never fetched.
+      try? await Task.sleep(for: .milliseconds(120))
+      if !Task.isCancelled { wants.want(name) }
+    }
+  }
+}
+
 // A mark drawn in a square of `size`. Its row or its sidebar stop names it for VoiceOver.
 public struct ItemMarkView: View {
   let mark: ItemMark
@@ -56,8 +82,6 @@ public struct ItemMarkView: View {
   var radius: CGFloat?
   // On a tile of its own, as a small logo beside a row's words.
   var tiled = false
-  @Environment(\.itemPictures) private var pictures
-  @Environment(\.itemWants) private var wants
   @Environment(\.colorScheme) private var scheme
 
   public init(mark: ItemMark, size: CGFloat, radius: CGFloat? = nil, tiled: Bool = false) {
@@ -70,17 +94,7 @@ public struct ItemMarkView: View {
   public var body: some View {
     content
       .accessibilityHidden(true)
-      .task(id: mark.wants) {
-        guard let key = mark.wants, let wants else { return }
-        // One a scroll or a sliding thumb only passes is never fetched.
-        try? await Task.sleep(for: .milliseconds(120))
-        if !Task.isCancelled { wants.want(key) }
-      }
-  }
-
-  private var source: String? {
-    guard let source = mark.source, source.hasPrefix("#") else { return mark.source }
-    return pictures[source]
+      .modifier(Wanted(mark: mark))
   }
 
   private var tile: Color { tiled ? Color(uiColor: .tertiarySystemFill) : .clear }
@@ -91,8 +105,8 @@ public struct ItemMarkView: View {
     case .symbol:
       symbol(mark.symbol ?? "questionmark").background(tile, in: .rect(cornerRadius: radius ?? size * 0.22))
     case .logo:
-      if let source {
-        MarkPicture(source: source, fill: false) { Color.clear }
+      if mark.source != nil {
+        MarkPicture(mark: mark, fill: false) { Color.clear }
           .padding(mark.pale == true || tiled ? size * 0.16 : 0)
           .frame(width: size, height: size)
           .background(mark.pale == true && scheme == .light ? Color(uiColor: .label) : tile)
@@ -103,8 +117,8 @@ public struct ItemMarkView: View {
     case .picture:
       ZStack {
         Color(uiColor: .tertiarySystemFill)
-        if let source {
-          MarkPicture(source: source, fill: true) { standIn }
+        if mark.source != nil {
+          MarkPicture(mark: mark, fill: true) { standIn }
         } else {
           standIn
         }
@@ -114,8 +128,8 @@ public struct ItemMarkView: View {
     case .person:
       ZStack {
         Color(uiColor: .tertiarySystemFill)
-        if let source {
-          MarkPicture(source: source, fill: true) { initials }
+        if mark.source != nil {
+          MarkPicture(mark: mark, fill: true) { initials }
         } else {
           initials
         }
@@ -151,12 +165,21 @@ public struct ItemMarkView: View {
 
 // A picture decoded once for the size it is drawn at and kept, so a row scrolled back or a stop slid past draws it at once.
 struct MarkPicture<Rest: View>: View {
-  let source: String
+  let mark: ItemMark
   let fill: Bool
   @ViewBuilder let rest: Rest
+  @Environment(\.itemPictures) private var pictures
+  @Environment(\.itemLost) private var lost
+  @Environment(\.itemId) private var id
   @State private var loaded: (source: String, image: UIImage)?
   @State private var size: CGSize = .zero
   @Environment(\.displayScale) private var scale
+
+  // One the list keeps for all its rows goes by its name.
+  private var source: String {
+    let source = mark.source ?? ""
+    return source.hasPrefix("#") ? pictures[source] ?? "" : source
+  }
 
   private var known: UIImage? {
     if source.hasPrefix("data:") { return InlinePictures.picture(source) }
@@ -182,8 +205,12 @@ struct MarkPicture<Rest: View>: View {
       .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
       .task(id: "\(source) \(frame.width)") {
         guard !source.hasPrefix("data:"), known == nil, frame.width > 0, let url = URL(string: source) else { return }
-        guard let decoded = try? await RemoteImageView.picture(url, frame: frame, scale: scale), !Task.isCancelled else { return }
-        loaded = (source, decoded.image)
+        do {
+          let decoded = try await RemoteImageView.picture(url, frame: frame, scale: scale)
+          if !Task.isCancelled { loaded = (source, decoded.image) }
+        } catch {
+          if !Task.isCancelled { lost?.tell(id, mark.wants ?? source) }
+        }
       }
   }
 }

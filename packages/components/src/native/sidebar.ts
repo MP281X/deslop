@@ -56,6 +56,7 @@ const page = packageView<SidebarPageEncoded>('SidebarPageView', {
 		host.fire(node, 'range', payload)
 		host.fire(node, 'pick', payload)
 	},
+	topLost: (node, payload: unknown, host) => host.fire(node, 'lost', payload),
 	topOpen: (node, payload: unknown, host) => host.fire(node, 'open', payload),
 	topSignOut: (node, payload: unknown, host) => host.fire(node, 'signOut', payload),
 	topUndo: (node, payload: unknown, host) => host.fire(node, 'undo', payload),
@@ -122,6 +123,8 @@ export function sidebarPage<M>(
 		readonly controls?: ToolbarOptions | undefined
 		// The items the sidebar moves between, one or none of which draws no list.
 		readonly items: readonly SidebarItemOptions[]
+		// Hears a picture that would not load, made with `lostPicture`.
+		readonly lost?: Press | undefined
 		readonly main: (layout: ColumnLayout) => Leaf<M>
 		readonly open: Press
 		// Over everything, such as an alert.
@@ -202,7 +205,8 @@ export function sidebarPage<M>(
 				)
 			const opens = options.open(view, 'open')
 			const wants = Predicate.isUndefined(options.wants) ? opens : options.wants(opens, 'wants')
-			const undo = Predicate.isUndefined(options.undo) ? wants : options.undo.undo(wants, 'undo')
+			const lost = Predicate.isUndefined(options.lost) ? wants : options.lost(wants, 'lost')
+			const undo = Predicate.isUndefined(options.undo) ? lost : options.undo.undo(lost, 'undo')
 			const range = Predicate.isUndefined(options.range)
 				? undo
 				: options.range.choose(undo, 'range', chosenPick('range'))

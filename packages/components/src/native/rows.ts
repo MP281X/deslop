@@ -135,6 +135,7 @@ type RowListEncoded = {
 
 const rowListView = packageView<RowListEncoded>('RowListView', {
 	topAct: (node, payload: unknown, host) => host.fire(node, 'act', payload),
+	topLost: (node, payload: unknown, host) => host.fire(node, 'lost', payload),
 	topMore: (node, payload: unknown, host) => host.fire(node, 'more', payload),
 	topOpen: (node, payload: unknown, host) => host.fire(node, 'open', payload),
 	topRefresh: (node, payload: unknown, host) => host.fire(node, 'refresh', payload),
@@ -226,6 +227,8 @@ export function rowList<M>(options: {
 	readonly choose?: ToolbarOptions['choose'] | undefined
 	readonly key: string
 	readonly lead?: RowLeadOptions | undefined
+	// Hears a picture that would not load, made with `lostPicture`.
+	readonly lost?: Press | undefined
 	// Asked for as the last row nears, while more follow it.
 	readonly more?: Press | undefined
 	readonly open: Press
@@ -272,7 +275,8 @@ export function rowList<M>(options: {
 		.children(...pipe(options.sections, Array.map(Struct.get('content')), Array.filter(Predicate.isNotUndefined)))
 	const opens = options.open(view, 'open')
 	const wants = Predicate.isUndefined(options.wants) ? opens : options.wants(opens, 'wants')
-	const refreshes = Predicate.isUndefined(options.refresh) ? wants : options.refresh(wants, 'refresh')
+	const lost = Predicate.isUndefined(options.lost) ? wants : options.lost(wants, 'lost')
+	const refreshes = Predicate.isUndefined(options.refresh) ? lost : options.refresh(lost, 'refresh')
 	const more = Predicate.isUndefined(options.more) ? refreshes : options.more(refreshes, 'more')
 	return Predicate.isUndefined(options.choose) ? more : options.choose(more, 'act', chosenAct)
 }

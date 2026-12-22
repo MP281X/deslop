@@ -21,6 +21,6 @@ export type ItemMarkOptions = {
 	readonly text?: string | undefined
 	// A symbol's own ink, such as `#30d158`; the row's by default.
 	readonly tint?: string | undefined
-	// The name of a picture the app has not fetched yet: the list asks for it through `wants` once it rests on screen.
+	// The app’s own name for a picture: without a `source` the list asks for it through `wants` once it rests on screen, and one that fails is told by it.
 	readonly wants?: string | undefined
 }

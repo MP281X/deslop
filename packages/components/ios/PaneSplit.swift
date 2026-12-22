@@ -49,7 +49,10 @@ final class PaneSplitProps: UIBaseViewProps {
 final class ReadingPosition {
   // The row at the top of what the reader sees, and how far into it the
   // line under the bar falls.
-  typealias Place = (index: IndexPath, fraction: CGFloat)
+  typealias Place = (index: IndexPath, fraction: CGFloat, row: String?)
+
+  // Where a list that knows its rows has each one, so a place holds its row when a fold gives a grid more columns or shows other sections.
+  var rows: RowPlaces?
 
   private weak var list: UICollectionView?
   private var top: Place?
@@ -76,7 +79,7 @@ final class ReadingPosition {
   // Give this split's place to the split that replaces it.
   func handOff() {
     // Where the reader left the list, else where it stands now, as a tab switch leaves it still in the window.
-    let read = read ?? list.flatMap(Self.place(of:))
+    let read = read ?? list.flatMap(place(of:))
     guard let read, !key.isEmpty else { return }
     let shown = Self.live.allObjects.filter { $0 !== self && $0.key == key && $0.list != nil }
     if shown.isEmpty { Self.carried[key] = read }
@@ -100,7 +103,7 @@ final class ReadingPosition {
   // was given, so a display too short to reach it, such as the cover at the
   // end of a list, does not move it on the way back.
   func save() {
-    top = read ?? list.flatMap(Self.place(of:))
+    top = read ?? list.flatMap(place(of:))
   }
 
   // The line under whatever covers the list's top, in the list's own
@@ -120,13 +123,13 @@ final class ReadingPosition {
 
   // Expo builds a List with a ForEach of its own child identities. The id on
   // a nested label is invisible to ScrollViewReader, so use the visible cell.
-  private static func place(of list: UICollectionView) -> Place? {
+  private func place(of list: UICollectionView) -> Place? {
     guard list.contentOffset.y + list.adjustedContentInset.top > 1 else { return nil }
-    let visible = visibleTop(of: list)
+    let visible = Self.visibleTop(of: list)
     guard let index = list.indexPathsForVisibleItems.filter({
       (list.layoutAttributesForItem(at: $0)?.frame.maxY ?? 0) > visible
     }).min(), let frame = list.layoutAttributesForItem(at: index)?.frame, frame.height > 0 else { return nil }
-    return (index, (visible - frame.minY) / frame.height)
+    return (index, (visible - frame.minY) / frame.height, rows?.row(at: index))
   }
 
   // Each column finds its list again now, such as before a tab switch takes it away.
@@ -183,7 +186,7 @@ final class ReadingPosition {
         guard list.isTracking || list.isDecelerating else { return }
         // The reader took the list: a place still waiting for its rows gives way.
         self?.top = nil
-        self?.read = Self.place(of: list)
+        self?.read = self?.place(of: list)
       }
     }
     // Rows arriving grow the list: a place waiting for them lands then.
@@ -210,8 +213,8 @@ final class ReadingPosition {
         }
       }
       guard let view, let self, self.list === view, !view.isTracking, !view.isDecelerating else { return }
-      guard top.index.section < view.numberOfSections,
-        top.index.item < view.numberOfItems(inSection: top.index.section) else {
+      let index = top.row.flatMap { self.rows?.index(of: $0) } ?? top.index
+      guard index.section < view.numberOfSections, index.item < view.numberOfItems(inSection: index.section) else {
         // The rows have not arrived yet: wait for them on the list's next layouts.
         if self.top == nil, self.waitingTries < Self.waitingLimit {
           self.waitingTries += 1
@@ -220,15 +223,32 @@ final class ReadingPosition {
         return
       }
       // Resolve estimated heights up to the saved cell before reading its frame.
-      view.scrollToItem(at: top.index, at: .top, animated: false)
+      view.scrollToItem(at: index, at: .top, animated: false)
       view.layoutIfNeeded()
-      guard let frame = view.layoutAttributesForItem(at: top.index)?.frame else { return }
+      guard let frame = view.layoutAttributesForItem(at: index)?.frame else { return }
       let inset = view.adjustedContentInset
       let covered = Self.visibleTop(of: view) - view.contentOffset.y
       let offset = frame.minY + frame.height * top.fraction - covered
       let end = view.contentSize.height + inset.bottom - view.bounds.height
       view.contentOffset.y = max(-inset.top, min(offset, end))
     }
+  }
+}
+
+// Which rows each line of a list holds, by section: one, or a grid's tiles; none on a line the app drew itself.
+struct RowPlaces {
+  let sections: [[[String]]]
+
+  func row(at index: IndexPath) -> String? {
+    guard sections.indices.contains(index.section), sections[index.section].indices.contains(index.item) else { return nil }
+    return sections[index.section][index.item].first
+  }
+
+  func index(of row: String) -> IndexPath? {
+    for (section, lines) in sections.enumerated() {
+      if let item = lines.firstIndex(where: { $0.contains(row) }) { return IndexPath(item: item, section: section) }
+    }
+    return nil
   }
 }
 

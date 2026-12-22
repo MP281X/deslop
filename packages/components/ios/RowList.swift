@@ -75,17 +75,33 @@ struct RowContent: Decodable, Equatable {
 // A row by its id and its JSON, which stays the same text while nothing on the row changed.
 struct RowRef: Equatable, Identifiable {
   let id: String
-  let source: String
+  // Its part of the list's one text, never a copy.
+  let source: Substring
 
   // Every row as one text, a line each: the id, a tab and the row's JSON, which holds neither. Thousands cross from JavaScript as one value, and the same text means nothing changed.
   static func rows(_ feed: String) -> [RowRef] {
-    var feed = feed
-    return feed.withUTF8 { bytes in
-      bytes.split(separator: 0x0A).compactMap { line in
-        guard let tab = line.firstIndex(of: 0x09) else { return nil }
-        return RowRef(
-          id: String(decoding: line[..<tab], as: UTF8.self), source: String(decoding: line[line.index(after: tab)...], as: UTF8.self))
+    var text = feed
+    text.makeContiguousUTF8()
+    let ends = text.utf8.withContiguousStorageIfAvailable { bytes -> [(start: Int, tab: Int, end: Int)] in
+      guard let base = bytes.baseAddress else { return [] }
+      var found: [(start: Int, tab: Int, end: Int)] = []
+      var start = 0
+      while start < bytes.count {
+        let line = memchr(base + start, 0x0A, bytes.count - start).map { base.distance(to: $0.assumingMemoryBound(to: UInt8.self)) }
+        let end = line ?? bytes.count
+        if let tab = memchr(base + start, 0x09, end - start) {
+          found.append((start, base.distance(to: tab.assumingMemoryBound(to: UInt8.self)), end))
+        }
+        start = end + 1
       }
+      return found
+    }
+    let utf8 = text.utf8
+    return (ends ?? []).map { row in
+      let tab = utf8.index(utf8.startIndex, offsetBy: row.tab)
+      return RowRef(
+        id: String(text[utf8.index(utf8.startIndex, offsetBy: row.start)..<tab]),
+        source: text[utf8.index(after: tab)..<utf8.index(utf8.startIndex, offsetBy: row.end)])
     }
   }
 }
@@ -93,7 +109,7 @@ struct RowRef: Equatable, Identifiable {
 extension RowRef {
   // The pictures many rows share, sent once: a line each, its name and where it is.
   static func pictures(_ feed: String) -> [String: String] {
-    Dictionary(rows(feed).map { ($0.id, $0.source) }, uniquingKeysWith: { first, _ in first })
+    Dictionary(rows(feed).map { ($0.id, String($0.source)) }, uniquingKeysWith: { first, _ in first })
   }
 }
 
@@ -148,6 +164,7 @@ final class RowListProps: UIBaseViewProps {
   var onOpen = EventDispatcher()
   var onAct = EventDispatcher()
   var onWants = EventDispatcher()
+  var onLost = EventDispatcher()
   var onRefresh = EventDispatcher()
   var onMore = EventDispatcher()
 
@@ -219,6 +236,26 @@ struct RowListView: ExpoSwiftUI.View {
     // A row or a few that come or go move; another list altogether stands there at once.
     let few = !blocks.isEmpty && abs(count(blocks) - count(next)) <= 12 && blocks.map(\.id) == next.map(\.id)
     withAnimation(few && !reduceMotion ? .smooth(duration: 0.3) : nil) { blocks = next }
+    place()
+  }
+
+  private struct Pose: Equatable {
+    let wide: Bool
+    let width: UserInterfaceSizeClass?
+  }
+
+  // Tells whoever keeps the reading place which rows each line holds now.
+  private func place() {
+    let lead: [[[String]]] = self.lead == nil ? [] : [[[]]]
+    (outer ?? position).rows = RowPlaces(
+      sections: lead
+        + blocks.filter { isShown($0.section) }.map { block in
+          let drawn: [[String]] = block.drawing != nil && block.section.bare != true ? [[]] : []
+          guard let tiles = block.section.tiles else { return drawn + block.rows.map { [$0.id] } }
+          return drawn
+            + TileLine.lines(block.rows, columns: wide ? tiles.wide : tiles.narrow, leads: tiles.leads == true)
+            .map { $0.tiles.map(\.id) }
+        })
   }
 
   private func count(_ blocks: [Block]) -> Int { blocks.reduce(0) { $0 + $1.rows.count } }
@@ -259,10 +296,14 @@ struct RowListView: ExpoSwiftUI.View {
     }
     // Inside a split, its column keeps the reading place; alone, the list keeps its own across a fold.
     .background { if outer == nil { ListPlace(position: position) } }
-    .onChange(of: width) { if outer == nil { position.save() } }
+    .onChange(of: Pose(wide: wide, width: width)) {
+      if outer == nil { position.save() }
+      place()
+    }
     .environment(\.itemPictures, pictures)
     .onChange(of: props.pictures, initial: true) { pictures = RowRef.pictures($1) }
     .environment(\.itemWants, wants)
+    .environment(\.itemLost, ItemLost { [props] in props.onLost(["id": $0, "picture": $1]) })
     .onChange(of: Feed(rows: props.rows, sections: props.sections, lead: props.lead), initial: true) { take($1) }
     .onAppear { if wants == nil { wants = ItemWants { [props] keys in props.onWants(["keys": keys]) } } }
   }
@@ -281,6 +322,7 @@ struct RowListView: ExpoSwiftUI.View {
       } else {
         ForEach(block.rows) { row in
           RowCell(row: row, selected: row.id == props.selected, inks: props.inks, send: send).equatable()
+            .environment(\.itemId, row.id)
             .listRowBackground(row.id == props.selected ? Color(uiColor: .systemGray5) : nil)
         }
       }
@@ -511,7 +553,7 @@ private enum RowDecoder {
   private static let decoder = JSONDecoder()
 
   static func row(_ ref: RowRef) -> RowContent? {
-    let key = ref.source as NSString
+    let key = String(ref.source) as NSString
     if let kept = cache.object(forKey: key) { return kept.row }
     let row = try? decoder.decode(RowContent.self, from: Data(ref.source.utf8))
     cache.setObject(Kept(row), forKey: key)
@@ -656,7 +698,7 @@ private struct TileLineView: View, Equatable {
 
   var body: some View {
     TileLayout(columns: line.columns, leads: line.leads, shape: shape, gap: Self.gap) {
-      ForEach(line.tiles) { tile in TileView(row: tile, inks: inks, send: send) }
+      ForEach(line.tiles) { tile in TileView(row: tile, inks: inks, send: send).environment(\.itemId, tile.id) }
     }
   }
 }
@@ -741,21 +783,12 @@ private struct TileView: View {
 private struct TilePicture: View {
   let mark: ItemMark
   let title: String
-  @Environment(\.itemWants) private var wants
 
   var body: some View {
     Group {
-      if let source = mark.source {
-        MarkPicture(source: source, fill: true) { words }
-      } else {
-        words
-      }
+      if mark.source != nil { MarkPicture(mark: mark, fill: true) { words } } else { words }
     }
-    .task(id: mark.wants) {
-      guard let key = mark.wants, let wants else { return }
-      try? await Task.sleep(for: .milliseconds(120))
-      if !Task.isCancelled { wants.want(key) }
-    }
+    .modifier(Wanted(mark: mark))
   }
 
   // The chapter's name stands in its picture's place until it is there.

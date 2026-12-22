@@ -397,6 +397,7 @@ private struct SidebarRail: View {
     ForEach(items.ids, id: \.self) { id in
       if let item = items.item(id) {
         face(item)
+          .environment(\.itemId, id)
           .scaleEffect(1 + closeness(id) * 0.3)
           .frame(width: across ? Self.step : 48, height: across ? 48 : Self.step)
           .contentShape(.rect)
