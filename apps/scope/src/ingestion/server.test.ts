@@ -712,7 +712,7 @@ it.layer(metricLayer)(test =>
 					spanIn(15, {...mcp, name: 'POST /mcp'}),
 					spanIn(15, {
 						...called,
-						attributes: [attribute('mcp.method.name', 'tools/list'), attribute('error.type', '-32602')],
+						attributes: [attribute('mcp.method.name', 'tools/list'), attribute('rpc.status_code', '-32602')],
 						name: 'tools/list'
 					}),
 					spanIn(16, {

@@ -406,6 +406,12 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 	const deleteTraces = Effect.fnUntraced(function* (cutoff: Option.Option<Trace['receivedAt']>) {
 		return yield* removeTraces(yield* findVictims(cutoff))
 	})
+	// The runs of a trace's own route before it, found by this index.
+	function ownRuns(index: Statement.Fragment) {
+		return sql`traces AS run INDEXED BY ${index} CROSS JOIN resources AS sender ON sender.id = run.resource
+			WHERE NOT run.waits AND run.name = traces.name AND (run.start, run.id) < (traces.start, traces.id)
+			AND sender.service = resources.service`
+	}
 	// The oldest traces not judged yet, and whether each is routine: a server's own pass or a handshake between programs, answered, with no step that failed, was refused, stopped or never ended, and no warning. The first passes after a failure of their route stay with it, as they say it recovered. A request, a subscription and what one of them started are not, nor is a trace whose first span never came or one that a link ties to another.
 	const findUnjudged = SqlSchema.findAll({
 		Request: Trace.fields.receivedAt,
@@ -426,19 +432,20 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 				AND NOT EXISTS (
 					SELECT 1 FROM spans WHERE trace = traces.id AND (
 						status != 0 OR duration IS NULL OR attributes ->> '$."effect.fiber.interrupted"'
-						OR attributes ->> '$."error.type"' IS NOT NULL OR attributes ->> '$."http.response.status_code"' >= 400
+						OR attributes ->> '$."error.type"' IS NOT NULL OR attributes ->> '$."rpc.status_code"' IS NOT NULL
+						OR attributes ->> '$."http.response.status_code"' >= 400
 					)
 				)
 				AND NOT EXISTS (SELECT 1 FROM logs WHERE trace = traces.id AND severity >= ${LOG_LEVELS.warn})
-				AND NOT EXISTS (
-					SELECT 1 FROM (
-						SELECT earlier.broken FROM traces AS earlier JOIN resources AS sender ON sender.id = earlier.resource
-						WHERE NOT earlier.waits AND earlier.name = traces.name AND (earlier.start, earlier.id) < (traces.start, traces.id)
-						AND (${appOf(sql, sql`sender.service`)}) = (${appOf(sql, sql`resources.service`)})
-						AND ${effectiveRuntime(sql, sql`sender.service`, sql`sender.runtime`)} = 'server'
-						ORDER BY earlier.start DESC, earlier.id DESC LIMIT ${RECOVERY_PASSES}
-					) WHERE broken IS NOT NULL
-				), 0) AS routine
+				AND coalesce((
+					SELECT (SELECT count(*) FROM (
+						SELECT 1 FROM ${ownRuns(sql`traces_by_operation_start`)} AND (run.start, run.id) > (failure.start, failure.id)
+						ORDER BY run.start, run.id LIMIT ${RECOVERY_PASSES}
+					)) FROM (
+						SELECT run.start, run.id FROM ${ownRuns(sql`traces_by_operation_failure`)} AND run.broken IS NOT NULL
+						ORDER BY run.start DESC, run.id DESC LIMIT 1
+					) AS failure
+				), ${RECOVERY_PASSES}) = ${RECOVERY_PASSES}, 0) AS routine
 			FROM ${oldest(sql`traces INDEXED BY traces_unjudged WHERE NOT judged AND receivedAt < ${cutoff}`)} AS traces
 			JOIN resources ON resources.id = traces.resource
 			LEFT JOIN spans AS root ON root.trace = traces.id AND root.span = traces.root
