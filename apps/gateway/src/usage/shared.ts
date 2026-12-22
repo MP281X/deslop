@@ -13,10 +13,10 @@ import {
 	pipe
 } from 'effect'
 
-import {APP_NAMES} from '@deslop/components/apps'
+import {appMarkOf} from '@deslop/components/components'
 import {figureText} from '@deslop/components/format'
 import type {Figure} from '@deslop/components/format'
-import {appMarks, brandMarks} from '@deslop/components/marks'
+import {brandMarks} from '@deslop/components/marks'
 import type {Range} from '@deslop/components/range'
 import {APP_TINTS} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
@@ -153,7 +153,7 @@ export function flowOf(
 	const routes = report?.routes ?? []
 	const apps = Array.map(report?.apps ?? [], line => ({
 		id: line.id,
-		mark: Schema.is(Schema.Literals(APP_NAMES))(line.id) ? appMarks[line.id] : '',
+		mark: Option.getOrElse(appMarkOf(line.id), Function.constant('')),
 		path: String.isEmpty(line.id) ? '' : scopePath(line.id, {range}),
 		title: line.name,
 		value: figureText(line.spend)
