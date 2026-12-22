@@ -36,25 +36,29 @@ private enum SharedTicket {
     let batch = try queue.batch()
     let bodies: [URL]
     do {
-      if attachments.isEmpty {
-        let text = try await text(from: providers, content: content)
-        guard !text.isEmpty else { throw failure("Share booking text, a calendar event, an image, a PDF or a Wallet pass.") }
-        guard text.utf16.count <= 60_000 else { throw failure("Share up to 60,000 characters.") }
-        try queue.copy(Data(text.utf8), kind: "txt", into: batch)
-      }
       var written: [String] = []
-      for provider in attachments.isEmpty ? [] : files {
+      for provider in files {
         let text = try await text(from: [provider], content: [])
         guard !text.isEmpty else { throw failure("One of the files can’t be read.") }
-        guard text.utf16.count <= 60_000 else { throw failure("Share up to 60,000 characters.") }
         written.append(text)
       }
-      if !captioned { for text in written { try queue.copy(Data(text.utf8), kind: "txt", into: batch) } }
+      let message = providers.filter { one in !files.contains { $0 === one } }
+      if attachments.isEmpty {
+        let words = try await text(from: message, content: content)
+        // The words of a file can come beside it a second time.
+        written = [([words] + written.filter { !words.contains($0) }).filter { !$0.isEmpty }.joined(separator: "\n")]
+        guard written != [""] else { throw failure("Share booking text, a calendar event, an image, a PDF or a Wallet pass.") }
+      }
+      if !captioned {
+        for text in written {
+          guard text.utf16.count <= 60_000 else { throw failure("Share up to 60,000 characters.") }
+          try queue.copy(Data(text.utf8), kind: "txt", into: batch)
+        }
+      }
       for provider in attachments {
         // A preview and the itinerary it accompanies are one import. A broken preview can still leave usable text.
         var caption = ""
         if captioned {
-          let message = providers.filter { one in !files.contains { $0 === one } }
           let words = (try? await text(from: message, content: content)) ?? ""
           caption = ([words] + written).filter { !$0.isEmpty }.joined(separator: "\n")
         }
