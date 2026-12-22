@@ -316,7 +316,7 @@ struct RowListView: ExpoSwiftUI.View {
     .modifier(Refreshes(enabled: props.refreshes) { props.onRefresh([:]) })
     .onChange(of: returns) { (outer ?? position).start(animated: !reduceMotion) }
     // Inside a split, its column keeps the reading place; alone, the list keeps its own across a fold.
-    .background { if outer == nil { ListPlace(position: position) } }
+    .background { if outer == nil { ListPlace(position: position, leads: pose?.across != false) } }
     .onChange(of: Pose(wide: wide, width: width)) {
       if outer == nil { position.save() }
       noteRows()

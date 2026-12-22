@@ -659,9 +659,12 @@ private extension UIView {
 // Keeps a list's reading place across a fold where no split does.
 struct ListPlace: UIViewRepresentable {
   let position: ReadingPosition
+  // Whether a tap at the very top leads to the list's start. Where the list runs up to the edge with the clock beside it, such a tap opens a row, which must not lose the place.
+  let leads: Bool
 
   final class Probe: UIView {
     weak var position: ReadingPosition?
+    var leads = true
 
     // The nearest list: two may stand side by side on one page.
     private var list: UICollectionView? {
@@ -680,6 +683,8 @@ struct ListPlace: UIViewRepresentable {
 
     override func layoutSubviews() {
       super.layoutSubviews()
+      let list = list
+      list?.scrollsToTop = leads
       position?.attach(list)
     }
   }
@@ -692,6 +697,7 @@ struct ListPlace: UIViewRepresentable {
 
   func updateUIView(_ view: Probe, context: Context) {
     view.position = position
+    view.leads = leads
     DispatchQueue.main.async { [weak view] in view?.setNeedsLayout() }
   }
 }
