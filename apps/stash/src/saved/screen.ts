@@ -229,7 +229,7 @@ export function reading(model: Model, now: DateTime.Utc) {
 			// What it is about, the lede over its full text.
 			gist: gist === String.trim(row.title) ? '' : gist,
 			// The one line under its headline, in words: who wrote it and where, and when it was saved, as `Lena Fischer on example.com, 24m ago`.
-			meta: `${String.isEmpty(row.byline) || row.byline === row.mark.label ? row.mark.label : `${row.byline} on ${row.mark.label}`}, ${row.when}`,
+			meta: `${row.from}, ${row.when}`,
 			note: row,
 			// Its text may still land, and with it the shape of its picture.
 			pending: note.status === 'ready' && !offline && Option.isNone(body),
@@ -350,9 +350,7 @@ function markOf(row: ReturnType<typeof rowOf>, pictured: Pictured) {
 		} as const
 	}
 	if (Option.isSome(noteTone(row))) return {kind: 'symbol', symbol: 'exclamationmark.arrow.circlepath'} as const
-	return Predicate.hasProperty(row.mark, 'source')
-		? ({kind: 'logo', pale: Predicate.hasProperty(row.mark, 'pale'), source: row.mark.source} as const)
-		: ({kind: 'symbol', symbol: row.mark.symbol} as const)
+	return {kind: 'symbol', symbol: row.mark.symbol} as const
 }
 
 function makeStop(row: ReturnType<typeof rowOf>, pictured: Pictured) {

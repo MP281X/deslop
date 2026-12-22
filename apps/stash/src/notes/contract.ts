@@ -153,6 +153,8 @@ export class Note extends Model.Class<Note>('Note')({
 	retryAt: Model.Field({select: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
 	// The share that saved the note again after it was deleted: Undo in the share sheet belongs to that share alone from then on.
 	savedAgainAs: Model.Field({select: Schema.OptionFromNullOr(NoteId)}),
+	// The site its link is from, whose icon the list shows.
+	site: Model.FieldOption(Schema.String),
 	source: Source,
 	status: NoteStatus,
 	summary: Schema.String,
@@ -176,10 +178,13 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 		'retries',
 		'retryAt',
 		'savedAgainAs',
+		'site',
 		'source',
 		'status',
 		'text'
 	]),
+	// The address of its site's own icon, once Stash has it.
+	icon: Model.FieldOption(Schema.String),
 	// The first picture of the document, or the photo saved; a new read gives it a new address.
 	picture: Model.FieldOption(Schema.String),
 	// The scheduler alone decides whether another attempt is due.

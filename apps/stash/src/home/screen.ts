@@ -24,7 +24,6 @@ import type {Component} from 'effect/ui'
 
 import {ageOf, agoOf, dayOf, inZone} from '@deslop/components/format'
 import {focusTarget} from '@deslop/components/keys'
-import {executableMark} from '@deslop/components/marks'
 import {LOADING, READY} from '@deslop/components/panes'
 import {NO_DELETIONS, deletionsOf, isDeleting, rowsRead, shownRows} from '@deslop/components/undo'
 import {blockingFailure, failedPane, readCause} from '@deslop/runtime/client/live-stream'
@@ -34,18 +33,21 @@ import {Account} from '@deslop/runtime/shared/schema'
 
 import {Action, Fetched, LoadPictures, Refused, ShareId, StashRoute, WriteFailure, articleOf, queryOf} from '#reads'
 
-import {artwork} from './artwork.gen.ts'
 import {savedMatches} from './shared.ts'
 
 import {NoteId, NoteItem, NotesError, TagName} from '#notes/contract.ts'
-import {CaptureOffer, DroppedItem, captureTarget, isYouTube, openTarget, FROM, Query, sourceOf} from '#notes/shared.ts'
+import {
+	CaptureOffer,
+	DroppedItem,
+	captureTarget,
+	isYouTube,
+	openTarget,
+	FROM,
+	Query,
+	siteOf,
+	sourceOf
+} from '#notes/shared.ts'
 import {tagLabel} from '#rules/shared.ts'
-
-const SITES: Readonly<Record<string, string>> = {
-	'developer.chrome.com': 'Chrome',
-	'nodejs.org': 'Node.js',
-	'typescriptlang.org': 'TypeScript'
-}
 
 export type ReadFailure = typeof ReadFailure.Type
 export const ReadFailure = Schema.Union([
@@ -454,7 +456,7 @@ export function writing(model: Model) {
 	return Array.some(model.waiting, found => !found.settled) || isDeleting(model.deletions)
 }
 
-// Source marks are bundled. Never send a saved URL to an icon service. The notes view names a save's source with the same words.
+// Where a link is from, in words, and the symbol that stands for it where it has no picture. The notes view names a save's source with the same words.
 export function sourceMark(link: Option.Option<string>, options: {readonly photo: boolean}) {
 	return Option.match(link, {
 		onNone: () => ({
@@ -463,31 +465,10 @@ export function sourceMark(link: Option.Option<string>, options: {readonly photo
 		}),
 		onSome: href => {
 			const site = sourceOf(href)
-			if (site === 'X') return {label: site, pale: true, source: artwork.x}
-			if (site === 'TikTok') return {label: site, pale: true, source: artwork.tiktok}
-			if (isYouTube(href)) return {label: 'YouTube', source: artwork.youtube}
-			const host = String.replace(new URL(href).hostname, /^www\./u, '')
-			if (host === 'github.com' || host === 'gist.github.com') {
-				return {label: 'GitHub', pale: true, source: artwork.github}
-			}
-
-			return pipe(
-				Record.get(SITES, host),
-				Option.flatMap(name => Option.map(executableMark(name), source => ({label: name, source}))),
-				Option.getOrElse(() => ({label: host, symbol: 'link' as const}))
-			)
+			if (site === 'X' || site === 'TikTok') return {label: site, symbol: 'link' as const}
+			return {label: isYouTube(href) ? 'YouTube' : siteOf(href), symbol: 'link' as const}
 		}
 	})
-}
-
-// New shares use the URL as the provisional title and older sites often saved the hostname as author.
-function caption(value: string) {
-	return Option.liftPredicate(
-		String.trim(value),
-		text =>
-			String.isNonEmpty(text) &&
-			Option.isNone(String.match(text, /^(?:https?:\/\/|(?:[\w-]+\.)+[a-z]{2,}(?:[/?#:]|$))/iu))
-	)
 }
 
 // Resolve the device zone and its day once per clock tick, including after a change of zone.
@@ -535,20 +516,44 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 			String.startsWith(path, prefix) &&
 			Option.isSome(String.match(String.slice(path, prefix.length), /^\d{1,4}(?:\?v=\.read-[a-zA-Z0-9]+)?$/u))
 	)
-	const author = Option.flatMap(note.author, caption)
+	// Older sites were saved with their address as the author.
+	const author = pipe(
+		note.author,
+		Option.map(String.trim),
+		Option.filter(
+			name =>
+				String.isNonEmpty(name) &&
+				!Array.some(Array.getSomes([link, note.url]), href =>
+					String.includes(`${new URL(href).hostname}/`, `${name}/`)
+				) &&
+				Option.isNone(String.match(name, /^https?:\/\//iu))
+		)
+	)
+	// Only the listing's own kept icons can be requested, never an address a note brings.
+	const icon = Option.filter(note.icon, String.startsWith('/api/icons/'))
+	const from = pipe(
+		author,
+		Option.filter(name => name !== mark.label),
+		Option.match({
+			onNone: () => ({short: mark.label, whole: mark.label}),
+			onSome: name => ({short: name, whole: `${name} on ${mark.label}`})
+		})
+	)
 	return {
 		author,
-		// Who posted it, as "lena.makes"; the source is carried by its mark.
-		byline: Option.getOrElse(author, Function.constant('')),
 		// The day it was saved, as "13 Dec".
 		day,
 		description: note.summary,
-		// Where it is from, under its title: a site's domain, as `example.com`, or the platform, as `X`.
-		facts: mark.label,
+		// Who posted it, under its title, where its site's icon says the rest: `lena.makes`, else `lena.makes on X`, or the site alone, as `example.com`.
+		facts: Option.isSome(icon) ? from.short : from.whole,
 		// When it was saved as its row ends: `now`, `2 h`, or `13 Dec`.
 		figure: savedFigure(note.createdAt, now),
 		// Saved within the last day, which its row marks as new.
 		fresh: isFresh(note.createdAt, now),
+		// Who posted it and where, in words, as `lena.makes on X`.
+		from: from.whole,
+		// Its site's own icon, by its key.
+		icon,
 		id: note.id,
 		link,
 		mark,
@@ -556,11 +561,18 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		title:
 			photo && note.status !== 'ready'
 				? `Photo · ${day} ${inZone(DateTime.setZone(note.createdAt, localClock(now).zone), 'second')}`
-				: Option.getOrElse(caption(note.title), () =>
-						Option.match(link, {
-							onNone: () => mark.label,
-							onSome: href => String.replace(href, /^https?:\/\/(?:www\.)?|\/?(?:[?#].*)?$/giu, '')
-						})
+				: pipe(
+						Option.some(String.trim(note.title)),
+						// New shares use the URL as the provisional title.
+						Option.filter(
+							text =>
+								String.isNonEmpty(text) &&
+								Option.isNone(String.match(text, /^(?:https?:\/\/|(?:[\w-]+\.)+[a-z]{2,}(?:[/?#:]|$))/iu))
+						),
+						Option.orElse(() =>
+							Option.map(link, href => String.replace(href, /^https?:\/\/(?:www\.)?|\/?(?:[?#].*)?$/giu, ''))
+						),
+						Option.getOrElse(Function.constant(mark.label))
 					),
 		// When it was saved, in words: `24m ago` within a day, else `13 Dec`.
 		when: isFresh(note.createdAt, now) ? String.uncapitalize(agoOf(note.createdAt, now)) : day

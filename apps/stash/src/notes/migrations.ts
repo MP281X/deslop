@@ -9,7 +9,7 @@ import {withoutLinkedPageChrome} from './chrome.ts'
 import {NoteId, tagSymbolOf} from './contract.ts'
 import {withoutLinkQuote, withoutMediaLinks, withoutRepeatedLinks} from './document.ts'
 import {keptIdentities} from './identity.ts'
-import {searchable} from './shared.ts'
+import {searchable, siteOf} from './shared.ts'
 
 const NOTE_UPDATE = {event: 'UPDATE', note: 'new.id', table: 'notes', trigger: 'notes_update'}
 
@@ -563,6 +563,24 @@ export function migrations(files: Context.Context<NoteFiles>) {
 					SELECT tag, rules FROM page_revisions JOIN tags ON tags.name = tag
 					WHERE revision = (SELECT max(revision) FROM page_revisions AS newer WHERE newer.tag = page_revisions.tag)`
 				yield* sql`DROP TABLE page_revisions`
+			}),
+			// Each site's own icon, kept once for all its notes. Recording a note's site is not a change to it.
+			'0027_site_icons': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* sql`CREATE TABLE site_icons (site TEXT PRIMARY KEY, icon BLOB, hash TEXT, checkedAt INTEGER NOT NULL) STRICT`
+				yield* sql`ALTER TABLE notes ADD COLUMN site TEXT`
+				yield* sql`CREATE INDEX notes_by_site ON notes (site)`
+				yield* sql`DROP TRIGGER notes_update`
+				yield* Effect.forEach(
+					yield* SqlSchema.findAll({
+						Request: Schema.Void,
+						Result: Schema.Struct({id: NoteId, url: Schema.String}),
+						execute: () => sql`SELECT id, url FROM notes WHERE url IS NOT NULL`
+					})(),
+					row => sql`UPDATE notes SET site = ${siteOf(row.url)} WHERE id = ${row.id}`,
+					{concurrency: 1, discard: true}
+				)
+				yield* recordChange(sql, NOTE_UPDATE)
 			})
 		}),
 		table: 'notes_migrations'

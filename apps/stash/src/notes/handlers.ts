@@ -23,6 +23,7 @@ import {
 } from './contract.ts'
 import type {Image} from './contract.ts'
 import {articleOf, documentOf} from './document.ts'
+import {SiteIcons} from './icons.ts'
 import {NOTES_VIEW} from './mcp-app.ts'
 import {libraryRow} from './screen.ts'
 import {Notes} from './server.ts'
@@ -307,7 +308,14 @@ export const notesToolHandlers = notesTools.toLayer(
 					items,
 					// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- a picture that fails answers none, so no row stops its siblings.
 					yield* Effect.forEach(items, inlined, {concurrency: 4}),
-					(note, picture) => ({picture, row: libraryRow(note, now)})
+					// The view loads nothing itself, so its rows say where a note is from in words.
+					(note, picture) => ({
+						picture,
+						row: libraryRow(
+							NoteItem.make({...Struct.pick(note, Struct.keys(NoteItem.fields)), icon: Option.none()}),
+							now
+						)
+					})
 				)
 				return yield* renderMcp(h => notesAnswer(h, rows, input.result.query))
 			})
@@ -318,6 +326,8 @@ export const notesToolHandlers = notesTools.toLayer(
 const pictureParams = HttpRouter.schemaPathParams(
 	Schema.Struct({id: NoteId, position: Schema.FiniteFromString.check(Schema.isInt())})
 )
+
+const siteParam = HttpRouter.schemaPathParams(Schema.Struct({site: Schema.String}))
 
 const noteIdParam = HttpRouter.schemaPathParams(Schema.Struct({id: NoteId}))
 
@@ -340,6 +350,7 @@ function refusal(error: NotesError) {
 export const notesHttp = layerHttp(
 	Effect.gen(function* () {
 		const notes = yield* Notes
+		const icons = yield* SiteIcons
 		const capture = Effect.catchTags(
 			Effect.gen(function* () {
 				yield* notes.capture((yield* CurrentUser).id, yield* HttpServerRequest.schemaBodyJson(Capture))
@@ -381,6 +392,18 @@ export const notesHttp = layerHttp(
 				Effect.gen(function* () {
 					yield* notes.undo((yield* noteIdParam).id)
 					return HttpServerResponse.empty({status: 204})
+				})
+			),
+			route.member(
+				'GET',
+				'/api/icons/:site',
+				Effect.gen(function* () {
+					const query = yield* HttpServerRequest.schemaSearchParams(Schema.Struct({v: Schema.String}))
+					// Its address names its content, so it never changes.
+					return HttpServerResponse.uint8Array(yield* icons.read((yield* siteParam).site, query.v), {
+						contentType: 'image/png',
+						headers: {'cache-control': 'private, max-age=31536000, immutable'}
+					})
 				})
 			),
 			route.member(

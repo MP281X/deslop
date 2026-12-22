@@ -39,8 +39,18 @@ import {publicUrl, sticky} from '#notes/content.ts'
 import {NotesError} from '#notes/contract.ts'
 import type {Image} from '#notes/contract.ts'
 import {isYouTube} from '#notes/shared.ts'
+import {plateOf} from '#sources/icons.ts'
+import type {IconFormat, Plate} from '#sources/icons.ts'
 
+// An icon's side in pixels, sharp at the 11 points a row draws it on any screen, and the largest one opened.
+const ICON_SIDE = 48
+const PLATES = {dark: '0x1c1c1e', light: '0xf2f2f2'} as const satisfies Record<Plate, string>
 const NOTE_DEADLINE = Duration.hours(1)
+
+// An icon fitted whole into this many pixels, centred on a clear square.
+function iconDrawing(side: number) {
+	return `[0:v]format=rgba,scale=${side}:${side}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${ICON_SIDE}:${ICON_SIDE}:(ow-iw)/2:(oh-ih)/2:color=0x00000000`
+}
 
 export class Media extends Context.Service<Media>()('@deslop/stash/media/server/Media', {
 	make: Effect.fnUntraced(function* (directory: string) {
@@ -274,6 +284,62 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 				Effect.scoped,
 				withProcesses,
 				(effect, budget) => withinDeadline(budget)(effect)
+			),
+			// A site's icon as one small PNG, drawn again from its pixels so nothing else its file holds is kept, on a square of its own where a page would swallow it.
+			icon: Effect.fn('Media.icon')(
+				function* (found: {readonly bytes: Uint8Array; readonly format: IconFormat}) {
+					const own = yield* allowance
+					const work = yield* workspace(own, 'deslop-icon-')
+					const input = path.join(work, 'icon')
+					yield* fs.writeFile(input, found.bytes)
+					const draw = Effect.fnUntraced(function* (graph: string, output: readonly string[]) {
+						const result = yield* run(
+							own,
+							'ffmpeg',
+							[
+								'-v',
+								'error',
+								...LOCAL_ONLY,
+								'-max_pixels',
+								`${2048 * 2048}`,
+								'-f',
+								found.format,
+								'-i',
+								input,
+								'-filter_complex',
+								graph,
+								'-frames:v',
+								'1',
+								...output,
+								'pipe:1'
+							],
+							{output: ByteSize.kibibytes(256), stdin: Option.none()}
+						)
+						if (result.exitCode !== 0) {
+							return yield* MediaError.make({
+								message: `ffmpeg cannot draw the icon: ${result.stderr}`,
+								reason: Option.none()
+							})
+						}
+						return result.stdout
+					})
+					const plate = plateOf(yield* draw(iconDrawing(ICON_SIDE), ['-f', 'rawvideo', '-pix_fmt', 'rgba']))
+					return yield* draw(
+						Option.match(plate, {
+							onNone: () => iconDrawing(ICON_SIDE),
+							onSome: shade =>
+								`${iconDrawing(ICON_SIDE - 14)}[icon];color=${PLATES[shade]}:s=${ICON_SIDE}x${ICON_SIDE}[plate];[plate][icon]overlay`
+						}),
+						['-f', 'image2pipe', '-c:v', 'png']
+					)
+				},
+				Effect.scoped,
+				Effect.timeoutOrElse({
+					duration: '30 seconds',
+					orElse: () =>
+						Effect.fail(MediaError.make({message: 'Drawing the icon took too long.', reason: Option.none()}))
+				}),
+				withProcesses
 			),
 			inspect: Effect.fn('Media.inspect')(
 				function* (budget: MediaBudget, link: string, video: Option.Option<string>) {

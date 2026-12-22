@@ -19,7 +19,7 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 import {commentOf} from './content.ts'
 import {CaptureLocation, Note, NoteChangeResult} from './contract.ts'
 import type {Capture, Failure, FileType, NoteChange, NoteId} from './contract.ts'
-import {captureTarget, sourceOf} from './shared.ts'
+import {captureTarget, siteOf, sourceOf} from './shared.ts'
 
 const earlier = Order.isLessThan(Order.Tuple([DateTime.Order, Order.String]))
 
@@ -154,6 +154,7 @@ export function newNote(
 		openUrlOrder: Option.map(location, Struct.get('order')),
 		readAt: Option.none(),
 		requester,
+		site: Option.map(url, siteOf),
 		source: Option.match(url, {onNone: Function.constant('Note' as const), onSome: sourceOf}),
 		status: 'organizing' as const,
 		summary: '',

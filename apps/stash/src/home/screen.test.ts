@@ -49,6 +49,7 @@ function note(status: NoteItem['status']) {
 		createdAt: DateTime.makeUnsafe(0),
 		failure: Option.none(),
 		file: Option.none(),
+		icon: Option.none(),
 		id: ID,
 		issue: Option.none(),
 		openUrl: Option.none(),
@@ -342,7 +343,17 @@ it('drops the previous article body before showing the next title', () => {
 	assert.strictEqual(Option.getOrThrow(reading(next, first.createdAt).article).note.description, 'Second summary')
 })
 
-it('uses only bundled marks and retains the original target when a title or byline is an address', () => {
+it('names who posted a note by its site’s icon, or in words without one, and asks only for icons Stash keeps', () => {
+	const post = {...note('ready'), author: Option.some('lena.makes'), url: Option.some('https://x.com/lena/status/1')}
+	const kept = `/api/icons/x.com?v=${String.repeat('0a', 32)}`
+	const row = noteRow(NoteItem.make({...post, icon: Option.some(kept)}), post.createdAt)
+	assert.deepStrictEqual([row.icon, row.facts, row.from], [Option.some(kept), 'lena.makes', 'lena.makes on X'])
+	assert.strictEqual(noteRow(NoteItem.make(post), post.createdAt).facts, 'lena.makes on X')
+	const elsewhere = noteRow(NoteItem.make({...post, icon: Option.some('https://x.com/favicon.ico')}), post.createdAt)
+	assert.deepStrictEqual(elsewhere.icon, Option.none())
+})
+
+it('retains the original target when a title or byline is an address', () => {
 	const post = note('organizing')
 	const title = 'https://youtu.be/abcd?secret=value'
 	const row = noteRow(
@@ -413,7 +424,7 @@ it('names the author without a status on completed saves', () => {
 	}
 	assert.isUndefined(row('2026-12-14T02:00:00Z').indicator)
 	assert.isUndefined(row('2026-12-13T11:00:00Z').indicator)
-	assert.strictEqual(row('2026-12-14T02:00:00Z').byline, 'Lena Ruiz')
+	assert.strictEqual(row('2026-12-14T02:00:00Z').from, 'Lena Ruiz on TikTok')
 })
 
 it('keeps the summary and selection through a dropped article read and recovers the body in place', () => {

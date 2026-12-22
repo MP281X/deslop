@@ -36,7 +36,7 @@ import {NOTES, NOTE_GONE, NOTE_WORDS, PICTURES, READ_AGAIN, lineOf, noteTone, op
 import type {libraryRow} from '#notes/screen.ts'
 import {inlineRuns, markdownBlocks, pictureGroups} from '#notes/shared.ts'
 import type {InlinePicture, MarkdownRun} from '#notes/shared.ts'
-import {COLUMNS, ROW_HEIGHT, TRACKS, sourceLogo, thumbnail} from '#notes/web.ts'
+import {COLUMNS, ROW_HEIGHT, TRACKS, kindMark, thumbnail} from '#notes/web.ts'
 
 // Read again sits where a failed read shows. While the scheduler owns the next attempt, a write runs or the read it started, it stays in its place, disabled, so nothing beside it moves.
 function retryOf(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
@@ -47,7 +47,7 @@ function retryOf(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
 	}
 }
 
-// A note's row: its picture, or its source's logo where it has none, its title opening it beside the list, and where it is from with its state word first, in that state's ink while it needs a look. A search marks what it found in both.
+// A note's row: its picture, or its kind's symbol where it has none, its title opening it beside the list, and its site's icon before who posted it, or its state word first, in that state's ink while it needs a look. A search marks what it found in both.
 export function entry(h: WebHost, note: ReturnType<typeof libraryRow>, screen: StashScreen) {
 	const list = screen.rows
 	const opens = {
@@ -57,8 +57,8 @@ export function entry(h: WebHost, note: ReturnType<typeof libraryRow>, screen: S
 	return TableRow(h, {busy: Array.contains(screen.waiting, note.id), key: note.id}).children(
 		Cell(h, COLUMNS.picture).children(
 			Option.match(screen.picture(note), {
-				onNone: () => sourceLogo(h, note),
-				// One that fails gives way to the next the note keeps, then to its source's logo.
+				onNone: () => kindMark(h, note),
+				// One that fails gives way to its kind's symbol.
 				onSome: src => list.pictureFailed(thumbnail(h, src), 'error', src)
 			})
 		),
@@ -71,7 +71,11 @@ export function entry(h: WebHost, note: ReturnType<typeof libraryRow>, screen: S
 				h,
 				note.line,
 				Option.map(list.found, match => match(note.line)),
-				{tone: Option.getOrUndefined(noteTone(note))}
+				{
+					// A state says what its row needs, so it stands alone.
+					icon: Option.getOrUndefined(Option.filter(note.icon, () => String.isEmpty(note.state))),
+					tone: Option.getOrUndefined(noteTone(note))
+				}
 			)
 		),
 		Cell(h, COLUMNS.figure).children(Text(h, {text: note.figure}))

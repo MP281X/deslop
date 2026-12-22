@@ -210,6 +210,15 @@ export function isYouTube(url: string) {
 	return Option.isSome(String.match(new URL(url).hostname, /(?:^|\.)(?:youtube\.com|youtu\.be)$/u))
 }
 
+// The site a link is from, by the name its icon goes under: a platform's many hosts are one site.
+export function siteOf(url: string) {
+	const source = sourceOf(url)
+	if (source === 'X') return 'x.com'
+	if (source === 'TikTok') return 'tiktok.com'
+	if (isYouTube(url)) return 'youtube.com'
+	return String.replace(new URL(url).hostname, /^www\./u, '')
+}
+
 export function openTarget(note: {openUrl: Option.Option<string>; url: Option.Option<string>}) {
 	return pipe(
 		note.openUrl,
