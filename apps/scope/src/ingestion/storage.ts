@@ -38,7 +38,6 @@ const MCP_LISTINGS = [
 	'resources/list',
 	'resources/templates/list',
 	'server/discover',
-	'subscriptions/listen',
 	'tools/list'
 ]
 
@@ -324,11 +323,13 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			return [yield* changesOf([...removed, ...added])]
 		})
 	})
-	// The oldest of these traces that one batch can go through: as many as hold its number of spans together, or one that holds more by itself.
+	// The oldest of these traces that one batch can go through: as many as hold its number of spans together, or one that holds more by itself. The newest trace, while it holds more, stays until another comes: a new one takes the id after the last, which must not be one whose spans are still going.
 	function oldest(traces: Statement.Fragment) {
 		return sql`(
 			SELECT * FROM (
-				SELECT *, sum(spans) OVER (ORDER BY receivedAt, id) AS held FROM (SELECT * FROM ${traces} ORDER BY receivedAt, id LIMIT 128)
+				SELECT *, sum(spans) OVER (ORDER BY receivedAt, id) AS held FROM (
+					SELECT * FROM ${traces} AND (spans <= ${REMOVED_SPANS} OR id < (SELECT max(id) FROM traces)) ORDER BY receivedAt, id LIMIT 128
+				)
 			) WHERE held <= ${REMOVED_SPANS} OR held = spans
 		)`
 	}
@@ -338,7 +339,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 		execute: cutoff =>
 			sql`SELECT id AS trace FROM ${oldest(
 				Option.match(Option.fromNullOr(cutoff), {
-					onNone: () => sql`traces`,
+					onNone: () => sql`traces WHERE true`,
 					onSome: before => sql`traces WHERE receivedAt < ${before}`
 				})
 			)}`
@@ -359,12 +360,11 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			WHERE id IN (SELECT value FROM json_each(${yield* encodeIds(Array.dedupe(Array.getSomes(Array.map(rows, Struct.get('statement')))))}))
 			AND NOT EXISTS (SELECT 1 FROM spans WHERE statement = statements.id)`
 	})
-	// Deletes the spans of traces that are gone, a bounded number at a time, as one trace can hold a hundred thousand; whether there were any. A new trace takes the id after the last one, so spans that stand at or past it all go at once.
+	// Deletes the spans of traces that are gone, a bounded number at a time, as one trace can hold a hundred thousand; whether there were any.
 	const dropSpans = Effect.fnUntraced(function* () {
 		const gone = yield* decodeSpans(
 			yield* sql`DELETE FROM ${sql(StoredSpan.table)} WHERE id IN (
-				SELECT spans.id FROM dropped_traces CROSS JOIN spans ON spans.trace = dropped_traces.trace
-				LIMIT iif((SELECT max(trace) FROM dropped_traces) > (SELECT coalesce(max(id), 0) FROM traces), -1, ${REMOVED_SPANS})
+				SELECT spans.id FROM dropped_traces CROSS JOIN spans ON spans.trace = dropped_traces.trace LIMIT ${REMOVED_SPANS}
 			) RETURNING resource, statement`
 		)
 		if (Array.isReadonlyArrayEmpty(gone)) return false
@@ -410,13 +410,13 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 		Result: Schema.Struct({...TraceChange.fields, routine: Schema.BooleanFromBit}),
 		execute: cutoff => sql`
 			SELECT traces.id AS trace, coalesce(
-				traces.broken IS NULL AND ${effectiveRuntime(sql, sql`resources.service`, sql`resources.runtime`)} = 'server'
+				traces.broken IS NULL AND NOT traces.waits AND ${effectiveRuntime(sql, sql`resources.service`, sql`resources.runtime`)} = 'server'
 				AND CASE
 					WHEN traces.name IN ${sql.in(HANDSHAKES)} THEN root.attributes ->> '$."http.response.status_code"' IS NOT NULL
 					WHEN root.attributes ->> '$."http.route"' = ${MCP_PATH} THEN root.attributes ->> '$."http.response.status_code"' IS NOT NULL AND NOT EXISTS (
 						SELECT 1 FROM spans WHERE trace = traces.id AND attributes ->> '$."mcp.method.name"' NOT IN ${sql.in(MCP_LISTINGS)}
 					)
-					ELSE traces.rooted AND NOT traces.waits AND root.attributes ->> '$."http.request.method"' IS NULL
+					ELSE traces.rooted AND root.attributes ->> '$."http.request.method"' IS NULL
 						AND root.attributes ->> '$."rpc.method"' IS NULL AND root.attributes ->> '$."mcp.method.name"' IS NULL
 				END
 				AND NOT EXISTS (SELECT 1 FROM span_links WHERE trace = traces.id)
@@ -463,7 +463,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			(SELECT page_size FROM pragma_page_size) *
 			((SELECT page_count FROM pragma_page_count) - (SELECT freelist_count FROM pragma_freelist_count)) AS bytes,
 			EXISTS (SELECT 1 FROM metric_points) AS metrics,
-			EXISTS (SELECT 1 FROM traces) AS traces`
+			(SELECT count(*) FROM (SELECT 1 FROM traces LIMIT 2)) > 1 AS traces`
 	})
 	// Pick the newest real sender per app and side; only its run and release contribute to that row.
 

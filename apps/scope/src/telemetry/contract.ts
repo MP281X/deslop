@@ -11,7 +11,7 @@ import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '
 
 // What a read of a trace the store keeps nothing of says.
 export const MISSING =
-	'No kept telemetry has this trace id: check the id, check ingestion with check_ingestion, or reproduce it if it is older than thirty days.'
+	'No kept telemetry has this trace id: check the id, check ingestion with check_ingestion, or reproduce it: a routine success is kept for a day, the rest for thirty.'
 
 // OTLP, URLs and agents may spell hex ids in either case; decoding lowercases them once, so every id in memory compares as stored.
 export type TraceId = typeof TraceId.Type
