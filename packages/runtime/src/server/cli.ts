@@ -47,7 +47,7 @@ import {isInstalled, refuseLive, scratchPort} from '#server/scratch.ts'
 import {installService, installUpdateService, serviceStatus, uninstallService} from '#server/services.ts'
 import {dataDirectory, dataPath, layerDataStore, layerMemoryStore} from '#server/store.ts'
 import {confirmRelease, linkRelease, runtimeUrls, updateRelease, updaterNpm, withLifecycleLock} from '#server/update.ts'
-import type {RpcAdmin, RpcMember, RpcPublic} from '#shared/auth.ts'
+import type {RpcMember, RpcPublic} from '#shared/auth.ts'
 import {Port} from '#shared/schema.ts'
 
 const DEFAULT_HOST = '127.0.0.1'
@@ -132,7 +132,6 @@ export type Provided =
 	| AppRouter
 	| Auth
 	| Origins
-	| RpcAdmin
 	| RpcMember
 	| RpcPublic
 	| Layer.Success<ReturnType<typeof layerDataStore>>
@@ -154,7 +153,7 @@ export const RequestRequiresKind = Schema.Literals(['Requires', 'GlobalRequires'
 
 export type AppOptions<A, E> = {
 	readonly auth?: Layer.Layer<
-		Auth | RpcAdmin | RpcMember | RpcPublic,
+		Auth | RpcMember | RpcPublic,
 		E,
 		Layer.Success<typeof layerPlatform> | Layer.Success<ReturnType<typeof layerDataStore>> | Origins
 	>

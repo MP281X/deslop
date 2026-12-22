@@ -9,7 +9,7 @@ import {UsageRange} from './contract.ts'
 import {spendContext, usageOf} from './screen.ts'
 import {type UsageLine, flowOf} from './shared.ts'
 
-import {PersonBucket, SpendBucket, spendWindow} from '#ai-metering/report.ts'
+import {SpendBucket, spendWindow} from '#ai-metering/report.ts'
 
 const AT = DateTime.makeUnsafe('2026-12-17T12:00:00Z')
 
@@ -27,11 +27,8 @@ function bucket(fields: Partial<SpendBucket>) {
 	})
 }
 
-function windowOf(routes: readonly SpendBucket[], people: readonly PersonBucket[] = []) {
-	return spendWindow(UsageRange.make({from: DateTime.subtract(AT, {days: 1}), size: Duration.hours(1), to: AT}), {
-		people,
-		routes
-	})
+function windowOf(calls: readonly SpendBucket[]) {
+	return spendWindow(UsageRange.make({from: DateTime.subtract(AT, {days: 1}), size: Duration.hours(1), to: AT}), calls)
 }
 
 // A line as it reads, its spend as text.
@@ -181,7 +178,7 @@ it('conserves spend across fan-in and fan-out and keeps unused credentials acces
 		]),
 		'24h'
 	)
-	const flow = flowOf(Option.some(report), Option.some([]), '7d', 'Claude Haiku 5.5')
+	const flow = flowOf(Option.some(report), [], '7d', 'Claude Haiku 5.5')
 	assert.deepStrictEqual(Array.map(flow.targets, Struct.get('id')), ['anthropic', 'openai', 'opencode', ''])
 	assert.deepStrictEqual(Array.map(flow.apps, Struct.get('path')), ['/?app=stash&range=7d', '/?app=trips&range=7d', ''])
 	assert.strictEqual(flow.left.length, 3)
@@ -194,16 +191,10 @@ it('conserves spend across fan-in and fan-out and keeps unused credentials acces
 		)
 		assert.strictEqual(Array.countBy(side, Struct.get('active')), 2)
 	}
-	assert.strictEqual(flowOf(Option.none(), Option.some([]), '24h', '').targets.length, 3)
-
-	// Beside another person's spend, only what it was charged to: the viewer's own keys say nothing about theirs.
-	const theirs = flowOf(Option.some(report), Option.none(), '24h', '')
-	assert.isFalse(theirs.manageable)
-	assert.deepStrictEqual(Array.map(theirs.targets, Struct.get('value')), ['$5.00', '$1.00', '$1.00'])
-	assert.deepStrictEqual(flowOf(Option.none(), Option.none(), '24h', '').targets, [])
+	assert.strictEqual(flowOf(Option.none(), [], '24h', '').targets.length, 3)
 })
 
-it('counts a stored call whose app or person does not read, with its cost', () => {
+it('counts a stored call whose app does not read, with its cost', () => {
 	const stored = {
 		at: DateTime.toEpochMillis(DateTime.subtract(AT, {hours: 1})),
 		costUncertain: 0,
@@ -214,10 +205,7 @@ it('counts a stored call whose app or person does not read, with its cost', () =
 		tokensUncertain: 0
 	}
 	const usage = usageOf(
-		windowOf(
-			Array.map(['My Script', 'stash'], app => Schema.decodeUnknownSync(SpendBucket)({...stored, app})),
-			Array.map(['', 'github:1'], person => Schema.decodeUnknownSync(PersonBucket)({...stored, person}))
-		),
+		windowOf(Array.map(['My Script', 'stash'], app => Schema.decodeUnknownSync(SpendBucket)({...stored, app}))),
 		'24h'
 	)
 	assert.deepStrictEqual(
@@ -235,6 +223,6 @@ it('charts a model named like a property every object has, beside an app that ne
 		bucket({app: Option.some('stash'), costUsd: 1, model: Option.some(AiModelId.make('vendor/__proto__'))}),
 		bucket({app: Option.some('trips'), costUsd: 1, model: Option.some(haiku)})
 	]
-	const flow = flowOf(Option.some(usageOf(windowOf(routes), '24h')), Option.some([]), '24h', '')
+	const flow = flowOf(Option.some(usageOf(windowOf(routes), '24h')), [], '24h', '')
 	assert.deepStrictEqual([flow.models.length, flow.left.length, flow.right.length], [2, 2, 2])
 })

@@ -9,23 +9,14 @@ import {TestClock} from 'effect/testing'
 
 import {hearChanges, makeChanges, whileAdmitted} from './changes.ts'
 
-import {
-	AccessChange,
-	AuthError,
-	AuthReason,
-	PersonPrint,
-	SESSION_COOKIE,
-	SessionId,
-	User,
-	UserId
-} from '#shared/auth.ts'
+import {AccessChange, AuthError, AuthReason, SESSION_COOKIE, SessionId, User, UserId} from '#shared/auth.ts'
 
-const lena = User.make({admin: false, id: UserId.make('github:7'), name: 'lena'})
-const omar = User.make({admin: false, id: UserId.make('github:8'), name: 'omar'})
+const lena = User.make({id: UserId.make('github:7'), name: 'lena'})
+const omar = User.make({id: UserId.make('github:8'), name: 'omar'})
 const signIn = Effect.fail(AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})}))
 const outage = Effect.fail(AuthError.make({message: 'Gateway is down', reason: AuthReason.cases.Unavailable.make({})}))
 
-// Names each session and person by itself, so a test reads who a change is about.
+// Names each session by its own secret, so a test reads which one a change is about.
 const digest = Digest.Digest.of({
 	digest: Effect.fnUntraced(function* (_algorithm, bytes) {
 		return yield* Effect.succeed(bytes)
@@ -34,8 +25,8 @@ const digest = Digest.Digest.of({
 		return yield* Effect.succeed(Hex.encode(bytes))
 	})
 })
-function personChange(id: string) {
-	return AccessChange.make({person: Option.some(PersonPrint.make(Base64Url.encode(id))), sessions: []})
+function ended(secret: string) {
+	return AccessChange.make({sessions: [SessionId.make(Base64Url.encode(secret))]})
 }
 
 function openings() {
@@ -73,21 +64,19 @@ function openings() {
 }
 
 it.effect(
-	'a change ends what the session or person it names has open, asks nothing first and leaves everyone else',
+	'a change ends what the session it names has open, asks nothing first and leaves everyone else',
 	Effect.fnUntraced(function* () {
 		const app = openings()
 		const own = yield* app.open('lena-secret')
 		MutableRef.set(app.answer, Effect.succeed(omar))
 		const other = yield* app.open('omar-secret')
 		assert.deepStrictEqual(MutableRef.get(app.shown), ['lena', 'omar'])
-		app.changes.heard(
-			AccessChange.make({person: Option.none(), sessions: [SessionId.make(Base64Url.encode('lena-secret'))]})
-		)
-		const ended = yield* Fiber.join(own)
-		assert.strictEqual(ended.reason._tag, 'Refused')
-		assert.isTrue(Option.isSome(ended.readmit))
+		app.changes.heard(ended('lena-secret'))
+		const refusal = yield* Fiber.join(own)
+		assert.strictEqual(refusal.reason._tag, 'Refused')
+		assert.isTrue(Option.isSome(refusal.readmit))
 		assert.isTrue(Predicate.isUndefined(other.pollUnsafe()))
-		app.changes.heard(personChange(omar.id))
+		app.changes.heard(ended('omar-secret'))
 		assert.isTrue(Option.isSome((yield* Fiber.join(other)).readmit))
 		assert.strictEqual(MutableRef.get(app.asked), 2)
 	})
@@ -101,7 +90,7 @@ it.effect(
 		MutableRef.set(app.answer, Effect.flatten(Queue.take(held)))
 		const page = yield* app.open('lena-secret')
 		// Nobody is named yet, so any change may be about whoever the answer under way names.
-		app.changes.heard(personChange(lena.id))
+		app.changes.heard(ended('another-secret'))
 		yield* Queue.offer(held, Effect.succeed(lena))
 		yield* Queue.offer(held, signIn)
 		assert.strictEqual((yield* Fiber.join(page)).reason._tag, 'SignIn')

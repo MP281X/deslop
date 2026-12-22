@@ -15,9 +15,9 @@ import {isSaved} from './contract.ts'
 import type {AiProvider} from './contract.ts'
 import {inputValue, keyLine, replaceWords} from './screen.ts'
 
-import type {ListedScreen} from '#identity/screen.ts'
+import type {GatewayScreen} from '#home/screen.ts'
 
-export function replaceSheet(h: PhoneHost, screen: ListedScreen, theme: Theme, provider: AiProvider) {
+export function replaceSheet(h: PhoneHost, screen: GatewayScreen, theme: Theme, provider: AiProvider) {
 	const keys = screen.keys
 	// A provider with no key yet is added, not replaced, as on the web.
 	const saved = Array.findFirst(keys.rows, item => item.provider === provider && isSaved(item))

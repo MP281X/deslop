@@ -6,17 +6,16 @@ import {Control} from '#src/shared/model.ts'
 import type {ButtonOptions, FailureAlertOptions, PaneLeaf, Press, SymbolName} from '#src/shared/model.ts'
 import {STATE_SYMBOLS} from '#src/shared/sections.ts'
 
-// What a whole-screen message is about, which picks its symbol: a sign-in to make, a wait on someone else, a refusal, a link that leads nowhere, a failure, or work under way.
+// What a whole-screen message is about, which picks its symbol: a sign-in to make, a refusal, a link that leads nowhere, a failure, or work under way.
 export type MessageKind = typeof MessageKind.Type
-export const MessageKind = Schema.Literals(['busy', 'failure', 'missing', 'refused', 'sign-in', 'waiting'])
+export const MessageKind = Schema.Literals(['busy', 'failure', 'missing', 'refused', 'sign-in'])
 
 // Each whole-screen message's symbol, the same on the web and the iPhone; work under way draws its spinner instead.
 export const MESSAGE_SYMBOLS = {
 	failure: STATE_SYMBOLS.failed,
 	missing: STATE_SYMBOLS.missing,
 	refused: 'lock',
-	'sign-in': 'person.crop.circle',
-	waiting: 'hourglass'
+	'sign-in': 'person.crop.circle'
 } as const satisfies Record<Exclude<MessageKind, 'busy'>, SymbolName>
 
 // A whole-screen message: a short title, and the one-line cause under it.

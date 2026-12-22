@@ -24,7 +24,7 @@ import {TestClock} from 'effect/testing'
 
 import type {Guest} from '@deslop/runtime/server/guests'
 import {GuestId} from '@deslop/runtime/server/guests'
-import {DEVELOPER, User, UserId} from '@deslop/runtime/shared/auth'
+import {User, UserId} from '@deslop/runtime/shared/auth'
 
 import {Presence} from './server.ts'
 
@@ -284,7 +284,7 @@ it.effect(
 	'never shows or counts the owner, whose own tabs still read the room',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
-		const owner = User.make({admin: true, id: UserId.make('github:7'), name: 'owner'})
+		const owner = User.make({id: UserId.make('github:7'), name: 'owner'})
 		const looking = yield* presence.looking.pipe(
 			Stream.filter(found => Array.length(found.visitors) === 1),
 			Stream.runHead,
@@ -337,48 +337,20 @@ it.effect(
 )
 
 it.effect(
-	'only a GitHub login supplied by Gateway can label a cursor, even when two sockets carry the same guest cookie',
+	'a page cannot name its own cursor',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
-		const account = User.make({admin: false, id: UserId.make('github:7'), name: 'public-login'})
-		const signed = yield* tab(presence, guest(GUEST.id, Option.some(account)), 1)
 		const spoofed = yield* Schema.decodeUnknownEffect(JoinVisitor)({
 			color: '#da702c',
 			github: true,
 			key: GUEST.id,
-			name: account.name,
+			name: 'public-login',
 			page: 'profile'
 		})
-		const scene = Option.getOrThrow(yield* Stream.runHead(presence.join(spoofed, 2, Stream.succeed(GUEST))))
-		assert.notStrictEqual(signed.own, scene.own)
+		const scene = Option.getOrThrow(yield* Stream.runHead(presence.join(spoofed, 1, Stream.succeed(GUEST))))
 		assert.deepStrictEqual(Array.map(scene.visitors, Struct.pick(['github', 'name'])), [
-			{github: true, name: 'public-login'},
 			{github: false, name: 'Guest-a3b4c5'}
 		])
-	})
-)
-
-it.effect(
-	'keeps the developer, tailnet display names, placeholder names and email addresses out of public scenes',
-	Effect.fnUntraced(function* () {
-		const presence = yield* room
-		// The local developer is the admin, so the owner: never shown at all.
-		const developer = Option.getOrThrow(
-			yield* Stream.runHead(presence.join(join, 1, Stream.succeed(guest(GUEST.id, Option.some(DEVELOPER)))))
-		)
-		assert.deepStrictEqual(developer.visitors, [])
-		for (const person of [
-			User.make({admin: false, id: UserId.make('tailnet:example'), name: 'private'}),
-			User.make({admin: false, id: UserId.make('github:3'), name: 'GitHub 3'}),
-			User.make({admin: false, id: UserId.make('github:4'), name: 'private@example.test'})
-		]) {
-			const scene = Option.getOrThrow(
-				yield* Stream.runHead(presence.join(join, 1, Stream.succeed(guest(GUEST.id, Option.some(person)))))
-			)
-			assert.deepStrictEqual(Array.map(scene.visitors, Struct.pick(['github', 'name'])), [
-				{github: false, name: 'Guest-a3b4c5'}
-			])
-		}
 	})
 )
 
@@ -391,7 +363,7 @@ it.effect(
 			Stream.runForEach(() => Ref.update(seen, Number.increment)),
 			Effect.forkScoped
 		)
-		const owner = User.make({admin: true, id: UserId.make('github:7'), name: 'owner'})
+		const owner = User.make({id: UserId.make('github:7'), name: 'owner'})
 		yield* tab(presence, guest(GUEST.id, Option.some(owner)), 1)
 		yield* tab(presence, {...OBSERVER, authAvailable: false}, 3)
 		yield* presence.move(MoveVisitor.make({x: 0.3, y: 0.4}), 3)
@@ -406,11 +378,11 @@ it.effect(
 )
 
 it.effect(
-	'releases the signed-in cursor before a socket rejoins as a guest after revocation',
+	'shows the owner’s page as a guest’s once they sign out of it',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
-		const account = User.make({admin: false, id: UserId.make('github:7'), name: 'public-login'})
-		const current = yield* SubscriptionRef.make(guest(GUEST.id, Option.some(account)))
+		const owner = User.make({id: UserId.make('github:7'), name: 'owner'})
+		const current = yield* SubscriptionRef.make(guest(GUEST.id, Option.some(owner)))
 		// Nothing in a still room yields to the joining fiber, so the test waits for its first scene before revoking.
 		const started1 = yield* Deferred.make<void>()
 		const scenes = yield* presence.join(join, 1, SubscriptionRef.changes(current)).pipe(
@@ -426,75 +398,8 @@ it.effect(
 		yield* publish
 		assert.deepStrictEqual(
 			Array.map(yield* Fiber.join(scenes), scene => Array.map(scene.visitors, Struct.get('github'))),
-			[[true], [false]]
+			[[], [false]]
 		)
-	})
-)
-
-it.effect(
-	'shares one cursor across devices and sibling tabs for the same signed-in account without leaking private names',
-	Effect.fnUntraced(function* () {
-		const presence = yield* room
-		const account = User.make({admin: false, id: UserId.make('github:7'), name: 'public-login'})
-		const deviceOne = guest('device-one', Option.some(account))
-		const deviceTwo = guest('device-two', Option.some(account))
-
-		const first = yield* tab(presence, deviceOne, 1)
-		const sibling = yield* tab(presence, deviceOne, 2)
-		const secondDevice = yield* tab(presence, deviceTwo, 3)
-		yield* publish
-
-		assert.strictEqual(sibling.own, first.own)
-		assert.strictEqual(secondDevice.own, first.own)
-		const signedScene = yield* secondDevice.latest
-		assert.deepStrictEqual(Array.map(signedScene.visitors, Struct.pick(['github', 'name'])), [
-			{github: true, name: 'public-login'}
-		])
-
-		yield* Fiber.interrupt(first.fiber)
-		yield* Fiber.interrupt(sibling.fiber)
-		yield* presence.move(MoveVisitor.make({x: 0.65, y: 0.25}), 3)
-		yield* publish
-		assert.isTrue(at(first.own, 0.65, 0.25)(yield* secondDevice.latest))
-
-		// Revoking one device releases only its slot on the account cursor and rejoins it as a separate guest.
-		const revoking = yield* SubscriptionRef.make(deviceOne)
-		// Nothing in a still room yields to the joining fiber, so the test waits for its first scene before revoking.
-		const started6 = yield* Deferred.make<void>()
-		const revokingScenes = yield* presence.join(join, 6, SubscriptionRef.changes(revoking)).pipe(
-			Stream.tap(() => Deferred.succeed(started6, undefined)),
-			Stream.changesWith((previous, next) => previous.own === next.own),
-			Stream.take(2),
-			Stream.runCollect,
-			Effect.forkScoped
-		)
-		yield* Deferred.await(started6)
-		yield* publish
-		yield* SubscriptionRef.set(revoking, guest('device-one'))
-		yield* publish
-		const [beforeRevoke, afterRevoke] = yield* Fiber.join(revokingScenes)
-		assert.strictEqual(beforeRevoke?.own, first.own)
-		assert.notStrictEqual(afterRevoke?.own, first.own)
-		assert.deepStrictEqual(Array.map(afterRevoke?.visitors ?? [], Struct.pick(['github', 'name'])), [
-			{github: true, name: 'public-login'},
-			{github: false, name: 'Guest-device'}
-		])
-
-		// A private account also merges across devices while keeping an anonymous public alias.
-		const privateUser = User.make({admin: false, id: UserId.make('tailnet:example'), name: 'private'})
-		const privateOne = yield* tab(presence, guest('priv-a1b2c3', Option.some(privateUser)), 4)
-		const privateTwo = yield* tab(presence, guest('priv-d4e5f6', Option.some(privateUser)), 5)
-		yield* publish
-		assert.strictEqual(privateTwo.own, privateOne.own)
-		const merged = yield* privateTwo.latest
-		assert.deepStrictEqual(Array.map(merged.visitors, Struct.pick(['github', 'name'])), [
-			{github: true, name: 'public-login'},
-			{github: false, name: 'Guest-priv-a'}
-		])
-
-		yield* Fiber.interrupt(secondDevice.fiber)
-		yield* Fiber.interrupt(privateOne.fiber)
-		yield* Fiber.interrupt(privateTwo.fiber)
 	})
 )
 
@@ -567,38 +472,6 @@ it.effect(
 		yield* publish
 		assert.isTrue(at(visitor.own, 0.8, 0.35)(yield* visitor.latest))
 		yield* presence.move(MoveVisitor.make({x: 0.9, y: 0.35}), 1)
-		yield* publish
-		assert.strictEqual(yield* Ref.get(seen), 1)
-	})
-)
-
-it.effect(
-	'removes and restores a verified name without resetting the pointer or sending another alert',
-	Effect.fnUntraced(function* () {
-		const presence = yield* room
-		const seen = yield* Ref.make(0)
-		yield* presence.visits.pipe(
-			Stream.runForEach(() => Ref.update(seen, Number.increment)),
-			Effect.forkScoped
-		)
-		const account = User.make({admin: false, id: UserId.make('github:8'), name: 'public-login'})
-		const signed = guest(GUEST.id, Option.some(account))
-		const current = yield* SubscriptionRef.make<Guest>(signed)
-		const visitor = yield* tab(presence, SubscriptionRef.changes(current), 1)
-		yield* presence.move(MoveVisitor.make({x: 0.32, y: 0.81}), 1)
-		yield* publish
-		yield* SubscriptionRef.set(current, {...GUEST, authAvailable: false})
-		yield* publish
-		const anonymous = yield* visitor.latest
-		assert.isTrue(at(anonymous.own, 0.32, 0.81)(anonymous))
-		assert.deepStrictEqual(Array.map(anonymous.visitors, Struct.get('name')), ['Guest-a3b4c5'])
-		yield* presence.move(MoveVisitor.make({x: 0.35, y: 0.85}), 1)
-		yield* SubscriptionRef.set(current, signed)
-		yield* publish
-		const recovered = yield* visitor.latest
-		assert.isTrue(at(recovered.own, 0.35, 0.85)(recovered))
-		assert.deepStrictEqual(Array.map(recovered.visitors, Struct.get('name')), ['public-login'])
-		yield* presence.move(MoveVisitor.make({x: 0.52, y: 0.4}), 1)
 		yield* publish
 		assert.strictEqual(yield* Ref.get(seen), 1)
 	})

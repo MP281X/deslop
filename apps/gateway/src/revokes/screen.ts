@@ -2,9 +2,8 @@ import {Array, Option, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {NO_DELETIONS, deletionsOf, offeredUndo, rowsRead, shownRows, undoExpired} from '@deslop/components/undo'
-import {SessionId, UserId} from '@deslop/runtime/shared/auth'
-import type {ListedPerson} from '@deslop/runtime/shared/identity'
+import {deletionsOf, offeredUndo, rowsRead, shownRows, undoExpired} from '@deslop/components/undo'
+import {SessionId} from '@deslop/runtime/shared/auth'
 
 import {RevokeFailure, readValue} from '#reads'
 
@@ -12,7 +11,7 @@ import {Revocable, SignedBrowser} from './shared.ts'
 
 import {AiKeyId, PROVIDERS} from '#ai-proxy/contract.ts'
 import type {AiProvider} from '#ai-proxy/contract.ts'
-import type {Model} from '#identity/screen.ts'
+import type {Model} from '#home/screen.ts'
 
 // What is revoked and may still come back, and what the server refused, with the messages that fill them.
 export const revokeFields = {
@@ -20,7 +19,7 @@ export const revokeFields = {
 	// Every revoke or Undo that failed, oldest first, each shown until dismissed.
 	refused: Schema.Array(Schema.Struct({text: Schema.String, title: Schema.String}))
 }
-const answer = {attempt: Schema.Int, failure: Schema.Option(RevokeFailure), viewer: UserId}
+const answer = {attempt: Schema.Int, failure: Schema.Option(RevokeFailure)}
 export const revokeMessages = {
 	Restored: answer,
 	Revoke: {id: SessionId},
@@ -33,32 +32,18 @@ export const revokeMessages = {
 	UndoExpired: {attempt: Schema.Int}
 }
 
-function sessionRow(session: SignedBrowser) {
-	return Revocable.cases.Session.make({id: session.id, session})
-}
-
 // Every key and browser as the server last listed them.
 export function listed(model: Model): readonly Revocable[] {
-	const viewer = Option.flatten(readValue(model.account))
 	return [
 		...pipe(
 			readValue(model.keys),
 			Option.getOrElse(Array.empty),
 			Array.map(key => Revocable.cases.Key.make({id: key.id, key}))
 		),
-		...Option.match(viewer, {
-			onNone: () => [],
-			onSome: found =>
-				pipe(
-					readValue(model.sessions),
-					Option.getOrElse(Array.empty),
-					Array.map(row => sessionRow(SignedBrowser.own(row, found.id)))
-				)
-		}),
 		...pipe(
-			readValue(model.others),
+			readValue(model.sessions),
 			Option.getOrElse(Array.empty),
-			Array.map(row => sessionRow(SignedBrowser.other(row)))
+			Array.map(row => Revocable.cases.Session.make({id: row.id, session: SignedBrowser.of(row)}))
 		)
 	]
 }
@@ -75,16 +60,10 @@ export function shown(model: Model) {
 
 // Whether the server's own list, not a saved copy, says this can go, once no Undo of it is still on its way; the browser in use signs out from the account instead.
 export function canRevoke(model: Model, row: Revocable) {
-	if (!AsyncResult.isSuccess(model.account)) return false
 	if (Array.some(model.deletions.items, item => item.row.id === row.id && item.stage === 'restoring')) return false
-	const viewer = model.account.value
 	return Revocable.match(row, {
 		Key: () => AsyncResult.isSuccess(model.keys),
-		Session: found =>
-			!found.session.current &&
-			(Option.exists(viewer, own => own.id === found.session.person)
-				? AsyncResult.isSuccess(model.sessions)
-				: AsyncResult.isSuccess(model.others))
+		Session: found => !found.session.current && AsyncResult.isSuccess(model.sessions)
 	})
 }
 
@@ -106,24 +85,15 @@ function isNew<A>(before: AsyncResult.AsyncResult<A, unknown>, after: AsyncResul
 
 // The reads moved on: what they already say is no longer held. A read tells only of its own rows.
 export function settled(before: Model, model: Model) {
-	const viewer = Option.flatten(readValue(model.account))
 	return {
 		...model,
 		deletions: rowsRead(model.deletions, listed(model), row =>
 			Revocable.match(row, {
 				Key: () => isNew(before.keys, model.keys),
-				Session: found =>
-					Option.exists(viewer, own => own.id === found.session.person)
-						? isNew(before.sessions, model.sessions)
-						: isNew(before.others, model.others)
+				Session: () => isNew(before.sessions, model.sessions)
 			})
 		)
 	}
-}
-
-// Nothing of the last person's stays, and a late answer to one of theirs finds no revoke of the next person's.
-export function forgotten(model: Model) {
-	return {...NO_DELETIONS, attempts: model.deletions.attempts}
 }
 
 // A key saved in a revoked one's place ends its Undo, which would not bring it back over the new one.
@@ -144,27 +114,18 @@ export function withoutFailed(deletions: Model['deletions'], attempt: number) {
 	}
 }
 
-// What Undo stands beside: `Signed out Safari, lena-k`, `Revoked Anthropic key`.
-export function revokedText(row: Revocable, nameOf: (person: UserId) => Option.Option<string>) {
+// What Undo stands beside: `Signed out Safari on Mac`, `Revoked Anthropic key`.
+export function revokedText(row: Revocable) {
 	return Revocable.match(row, {
 		Key: found => `Revoked ${PROVIDERS[found.key.provider].name} key`,
-		Session: found =>
-			`Signed out ${pipe([Option.some(found.session.title), nameOf(found.session.person)], Array.getSomes, Array.join(', '))}`
+		Session: found => `Signed out ${found.session.title}`
 	})
 }
 
-// Refused, unsent or never answered: whatever the reason, nobody should take it for gone. Someone else's browser is told by whose it is.
-export function refusedTitle(model: Model, row: Revocable) {
-	const own = Option.map(Option.flatten(readValue(model.account)), Struct.get('id'))
+// Refused, unsent or never answered: whatever the reason, nobody should take it for gone.
+export function refusedTitle(row: Revocable) {
 	return Revocable.match(row, {
 		Key: found => `The ${PROVIDERS[found.key.provider].name} key may still work`,
-		Session: found =>
-			`${pipe(
-				readValue(model.people),
-				Option.getOrElse(Array.empty<ListedPerson>),
-				Array.findFirst(person => person.id === found.session.person),
-				Option.filter(person => !Option.contains(own, person.id)),
-				Option.match({onNone: () => found.session.title, onSome: person => `${person.name}’s ${found.session.title}`})
-			)} may still be signed in`
+		Session: found => `${found.session.title} may still be signed in`
 	})
 }

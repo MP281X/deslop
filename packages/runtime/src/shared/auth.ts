@@ -1,5 +1,4 @@
 import {Array, Context, Duration, Effect, Match, Option, Predicate, Schedule, Schema, String, pipe} from 'effect'
-import type {Brand} from 'effect'
 
 import {HttpClient} from 'effect/http'
 import {RpcMiddleware} from 'effect/rpc'
@@ -24,11 +23,11 @@ export class AuthError extends Schema.TaggedError<AuthError, {readonly brand: un
 	}
 }
 
-// `github:<id>` for a GitHub account, `tailnet:<login>` for a tailnet login from another identity provider.
+// `github:<id>`, the GitHub account Gateway lets in.
 export type UserId = typeof UserId.Type
 export const UserId = pipe(Schema.NonEmptyString, Schema.brand('UserId'))
 
-// The GitHub picture of a GitHub account; a tailnet login has none.
+// The GitHub picture of a GitHub account; the developer's `github:0` has none.
 export function avatarOf(id: UserId) {
 	return pipe(
 		id,
@@ -41,10 +40,6 @@ export function avatarOf(id: UserId) {
 export type SessionId = typeof SessionId.Type
 export const SessionId = Schema.String.pipe(Schema.brand('SessionId'))
 
-// A person as Gateway names them in a change: the hash of their id, since some ids hold a login name.
-export type PersonPrint = typeof PersonPrint.Type
-export const PersonPrint = Schema.String.pipe(Schema.brand('PersonPrint'))
-
 export type GitHubId = typeof GitHubId.Type
 export const GitHubId = pipe(Schema.Int, Schema.brand('GitHubId'))
 
@@ -52,19 +47,9 @@ export type GitHubIdFromString = typeof GitHubIdFromString.Type
 export const GitHubIdFromString = pipe(Schema.FiniteFromString, Schema.decodeTo(GitHubId))
 
 export class User extends Schema.Class<User, {readonly brand: unique symbol}>('runtime/User')({
-	admin: Schema.Boolean,
 	id: UserId,
 	name: Schema.NonEmptyString
-}) {
-	// The same person with the same access; a new display name changes neither.
-	static sameAccess(self: User, that: User) {
-		return self.id === that.id && self.admin === that.admin
-	}
-}
-
-export type Admin = User & Brand.Brand<'Admin'>
-
-export class CurrentAdmin extends Context.Service<CurrentAdmin, Admin>()('@deslop/runtime/shared/auth/CurrentAdmin') {}
+}) {}
 
 // The browser sign-in every `*.<domain>` app reads; tailnet callers need none.
 export const SESSION_COOKIE = '__Secure-deslop-session'
@@ -72,20 +57,17 @@ export const SESSION_COOKIE = '__Secure-deslop-session'
 // The client address the runtime derived from its proxy, replacing any value a caller sent.
 export const CLIENT_HEADER = 'x-deslop-client'
 
-// A Deslop app on Gateway's machine acting for a person, as an app does for its AI calls.
-export const ON_BEHALF_HEADER = 'x-deslop-user'
-
 // Effect appends each frame's headers to the upgrade request's; this entry marks where a client's own begin.
 export const FRAME_HEADERS = 'x-deslop-frame'
 
-// The derived address, an app's on-behalf claim and the session cookie come only from the upgrade request the proxy and `clientAddress` checked; browsers and iOS apps send the cookie there.
+// The derived address and the session cookie come only from the upgrade request the proxy and `clientAddress` checked; browsers and iOS apps send the cookie there.
 export function upgradeOnlyHeaders(headers: readonly [string, string][]) {
 	const start = Array.findFirstIndex(headers, entry => entry[0] === FRAME_HEADERS)
 	return Array.filter(
 		headers,
 		(entry, index) =>
 			Option.exists(start, boundary => index < boundary) ||
-			!Array.contains([FRAME_HEADERS, CLIENT_HEADER, ON_BEHALF_HEADER, 'cookie'], String.toLowerCase(entry[0]))
+			!Array.contains([FRAME_HEADERS, CLIENT_HEADER, 'cookie'], String.toLowerCase(entry[0]))
 	)
 }
 
@@ -99,7 +81,6 @@ export class IdentifyRequest extends Schema.Class<IdentifyRequest, {readonly bra
 	'runtime/IdentifyRequest'
 )({
 	address: Schema.OptionFromOptionalKey(Schema.NonEmptyString),
-	onBehalfOf: Schema.OptionFromOptionalKey(UserId),
 	purpose: IdentifyPurpose,
 	session: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(Schema.NonEmptyString))
 }) {}
@@ -108,13 +89,12 @@ export class IdentifyRequest extends Schema.Class<IdentifyRequest, {readonly bra
 export const CHANGES_PATH = `${IDENTIFY_PATH}/changes`
 export const CHANGES_TYPE = 'application/x-ndjson'
 
-// Whose access one committed change touched: the sessions that ended or came back, and the person when they were removed.
+// The sessions one committed change ended or brought back.
 export class AccessChange extends Schema.Class<AccessChange, {readonly brand: unique symbol}>('runtime/AccessChange')({
-	person: Schema.OptionFromOptionalKey(PersonPrint),
 	sessions: Schema.Array(SessionId)
 }) {}
 
-export const DEVELOPER = User.make({admin: true, id: UserId.make('github:0'), name: 'dev'})
+export const DEVELOPER = User.make({id: UserId.make('github:0'), name: 'dev'})
 
 // The app's own route, which hands the browser to Gateway and back.
 export function signInUrl(next: string) {
@@ -165,7 +145,7 @@ export const accountChanged = AuthError.make({
 	reason: AuthReason.cases.Refused.make({})
 })
 
-// Fails once Gateway refuses the caller, names someone else or changes their access (a new display name is the same person), or stays unreachable until its last answer is fifteen minutes old, counting the time an unanswered check is in flight.
+// Fails once Gateway refuses the caller or names another account, or stays unreachable until its last answer is fifteen minutes old, counting the time an unanswered check is in flight.
 // `sooner` asks before the five minutes are up, within the same fifteen.
 export function recheckUser(
 	current: Effect.Effect<User, AuthError>,
@@ -195,7 +175,7 @@ export function recheckUser(
 				)
 		}),
 		Effect.filterOrFail(
-			next => User.sameAccess(next, found),
+			next => next.id === found.id,
 			() => accountChanged
 		),
 		Effect.forever
@@ -204,17 +184,11 @@ export function recheckUser(
 
 export class CurrentUser extends Context.Service<CurrentUser, User>()('@deslop/runtime/shared/auth/CurrentUser') {}
 
-// Every RPC names who may call it, and the server refuses a group that leaves one unnamed: anyone, a member, or an admin inside a member group.
+// Every RPC names who may call it, and the server refuses a group that leaves one unnamed: anyone, or the owner alone.
 export class RpcPublic extends RpcMiddleware.Service<RpcPublic>()('@deslop/runtime/shared/auth/RpcPublic') {}
 
 export class RpcMember extends RpcMiddleware.Service<RpcMember, {provides: CurrentUser}>()(
 	'@deslop/runtime/shared/auth/RpcMember',
-	{error: AuthError}
-) {}
-
-// Only inside RpcMember: the caller it names is the one checked.
-export class RpcAdmin extends RpcMiddleware.Service<RpcAdmin, {provides: CurrentAdmin; requires: CurrentUser}>()(
-	'@deslop/runtime/shared/auth/RpcAdmin',
 	{error: AuthError}
 ) {}
 

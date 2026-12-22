@@ -36,7 +36,6 @@ import {layerMemoryStore} from './store.ts'
 
 import {ApnsToken, apnsAnswer} from '#shared/apns.ts'
 import {SessionId, UserId} from '#shared/auth.ts'
-import type {RecipientRoles} from '#shared/notifications.ts'
 
 const owner = UserId.make('github:1')
 const other = UserId.make('github:2')
@@ -47,7 +46,6 @@ const OPTIONS = {cooldown: '30 minutes', muted: Function.constFalse} as const
 const SETTINGS = {app: 'scope', cooldown: '30 minutes', muted: Function.constFalse} as const
 const FAILING = Notice.make({
 	actions: Option.some('mute'),
-	audience: 'members',
 	body: 'Trips · 6 of 9 runs failed since 06:08',
 	id: NoticeId.make('route:trips:rpc syncBoard'),
 	path: Option.some('/?trace=abc'),
@@ -64,12 +62,12 @@ const RECOVERED = Notice.make(
 )
 const database = Layer.provideMerge(notificationMigrations, layerMemoryStore)
 
-function phone(receipts: readonly Receipt[] = [], account = owner) {
-	return Registered.make({owner: account, receipts, session, token})
+function phone(receipts: readonly Receipt[] = []) {
+	return Registered.make({owner, receipts, session, token})
 }
 
-function stepsOf(device: Registered, notices: readonly Notice[], at = NOW, role: RecipientRoles[number] = 'member') {
-	return Array.map(Registered.plan(device, notices, role, at, OPTIONS).steps, step => ({
+function stepsOf(device: Registered, notices: readonly Notice[], at = NOW) {
+	return Array.map(Registered.plan(device, notices, at, OPTIONS).steps, step => ({
 		id: step.receipt.id,
 		open: step.receipt.open,
 		tag: step._tag
@@ -98,7 +96,7 @@ it('opens an incident once, replaces it only when its title or level changes, an
 it('replaces an open alert quietly unless the update raises its level', () => {
 	const sent = phone([sentReceipt(FAILING)])
 	function levelsOf(notice: Notice) {
-		return Array.map(Registered.plan(sent, [notice], 'member', NOW, OPTIONS).steps, step =>
+		return Array.map(Registered.plan(sent, [notice], NOW, OPTIONS).steps, step =>
 			Step.match(step, {Send: send => send.notice.level, Withdraw: Function.constant('withdrawn')})
 		)
 	}
@@ -112,13 +110,7 @@ it('replaces an open alert quietly unless the update raises its level', () => {
 
 it('sends a recovery even while the incident is muted, and holds a reopening for the cooldown after it', () => {
 	const muted = {cooldown: '30 minutes', muted: (id: NoticeId) => id === FAILING.id} as const
-	const recovered = Registered.plan(
-		phone([sentReceipt(FAILING)]),
-		[RECOVERED],
-		'member',
-		DateTime.add(NOW, {minutes: 40}),
-		muted
-	)
+	const recovered = Registered.plan(phone([sentReceipt(FAILING)]), [RECOVERED], DateTime.add(NOW, {minutes: 40}), muted)
 	assert.deepStrictEqual(Array.map(recovered.steps, Struct.get('_tag')), ['Send'])
 	const closed = phone(Array.map(recovered.steps, Struct.get('receipt')))
 	assert.deepStrictEqual(stepsOf(closed, [FAILING], DateTime.add(NOW, {minutes: 60})), [])
@@ -129,7 +121,7 @@ it('sends a recovery even while the incident is muted, and holds a reopening for
 
 it('lets a recovery replace only a notification the phone shows, then closes it', () => {
 	assert.deepStrictEqual(stepsOf(phone(), [RECOVERED]), [])
-	const steps = Registered.plan(phone([sentReceipt(FAILING)]), [RECOVERED], 'member', NOW, OPTIONS).steps
+	const steps = Registered.plan(phone([sentReceipt(FAILING)]), [RECOVERED], NOW, OPTIONS).steps
 	assert.deepStrictEqual(
 		Array.map(steps, step => [step._tag, step.receipt.open]),
 		[['Send', false]]
@@ -149,21 +141,17 @@ it('withdraws an incident that ended without a recovery, and holds a reopening u
 	const spend = Notice.make(Struct.assign(FAILING, {reopen: Option.some(Duration.hours(3))}))
 	assert.deepStrictEqual(stepsOf(closed, [spend], DateTime.add(NOW, {hours: 2})), [])
 	// A receipt older than a day is forgotten.
-	assert.deepStrictEqual(Registered.plan(closed, [], 'member', DateTime.add(NOW, {days: 2}), OPTIONS).kept, [])
+	assert.deepStrictEqual(Registered.plan(closed, [], DateTime.add(NOW, {days: 2}), OPTIONS).kept, [])
 })
 
-it('sends a muted incident nothing, neither an update nor a withdrawal, and reaches only its audience', () => {
+it('sends a muted incident nothing, neither an update nor a withdrawal', () => {
 	const muted = {cooldown: '30 minutes', muted: (id: NoticeId) => id === FAILING.id} as const
-	assert.deepStrictEqual(Registered.plan(phone(), [FAILING], 'member', NOW, muted).steps, [])
-	const admin = Notice.make(Struct.assign(FAILING, {audience: 'admin' as const}))
-	const mine = Notice.make(Struct.assign(FAILING, {audience: {owner: other}}))
-	assert.deepStrictEqual(stepsOf(phone(), [admin, mine]), [])
-	assert.deepStrictEqual(stepsOf(phone(), [admin], NOW, 'admin'), [{id: FAILING.id, open: true, tag: 'Send'}])
+	assert.deepStrictEqual(Registered.plan(phone(), [FAILING], NOW, muted).steps, [])
 })
 
 it('replaces a lasting digest whenever it changes and never withdraws it', () => {
 	const digest = Notice.make(Struct.assign(FAILING, {actions: Option.none(), lasting: true, revision: '4'}))
-	const [sent] = Registered.plan(phone(), [digest], 'member', NOW, OPTIONS).steps
+	const [sent] = Registered.plan(phone(), [digest], NOW, OPTIONS).steps
 	assert.deepStrictEqual([sent?._tag, sent?.receipt.open], ['Send', false])
 	const shown = phone(Option.fromUndefinedOr(sent).pipe(Option.map(Struct.get('receipt')), Option.toArray))
 	assert.deepStrictEqual(stepsOf(shown, [digest]), [])
@@ -215,7 +203,7 @@ it.layer(database)(test => {
 			const store = yield* Effect.provideContext(notificationStore({ephemeral: false}), yield* Layer.build(apns))
 			yield* store.register({owner, session, token})
 			const round = Effect.fnUntraced(function* (notices: readonly Notice[]) {
-				for (const device of yield* store.targets()) yield* store.deliver(device, notices, 'member', SETTINGS)
+				for (const device of yield* store.targets()) yield* store.deliver(device, notices, {allowed: true}, SETTINGS)
 			})
 			yield* round([FAILING])
 			yield* Ref.set(status, 200)
@@ -258,7 +246,7 @@ it.layer(database)(test => {
 			yield* visits.register({owner, session, token})
 			const [visitor] = yield* visits.targets()
 			if (Predicate.isUndefined(visitor)) return assert.fail('Expected a phone')
-			const delivery = yield* Effect.forkScoped(visits.deliver(visitor, [FAILING], 'member', SETTINGS))
+			const delivery = yield* Effect.forkScoped(visits.deliver(visitor, [FAILING], {allowed: true}, SETTINGS))
 			yield* Deferred.await(sending)
 			const next = Option.some(SessionId.make('next'))
 			yield* visits.register({owner, session: next, token})
@@ -289,11 +277,11 @@ it.layer(database)(test => {
 			const [previous] = yield* store.targets()
 			if (Predicate.isUndefined(previous)) return assert.fail('Expected a phone')
 			yield* store.register({owner: other, session: Option.none(), token})
-			yield* store.deliver(previous, [FAILING], 'denied', SETTINGS)
+			yield* store.deliver(previous, [FAILING], {allowed: false}, SETTINGS)
 			const [current] = yield* store.targets()
 			if (Predicate.isUndefined(current)) return assert.fail('Expected a new registration')
 			assert.strictEqual(current.owner, other)
-			yield* store.deliver(current, [], 'denied', SETTINGS)
+			yield* store.deliver(current, [], {allowed: false}, SETTINGS)
 			assert.deepStrictEqual(yield* store.targets(), [])
 		})
 	)

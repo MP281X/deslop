@@ -2,8 +2,6 @@ import {Array, Predicate, Option, Redacted, Result, Schema, String, pipe} from '
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {UserId} from '@deslop/runtime/shared/auth'
-
 import {GatewayReadFailure} from '#reads'
 
 import {AiKeyEntry, AiKeySecret, AiProvider, AiSetKey, PROVIDERS, keyProvider} from './contract.ts'
@@ -43,9 +41,9 @@ export const keysFields = {
 export const keysMessages = {
 	DismissReplaceKey: {},
 	KeyEdited: {entry: KeyEntryDraft, submit: Schema.Boolean},
-	KeySaveFailed: {error: Schema.String, viewer: UserId},
-	KeySaved: {viewer: UserId},
-	Keys: {result: KeysRead, viewer: UserId},
+	KeySaveFailed: {error: Schema.String},
+	KeySaved: {},
+	Keys: {result: KeysRead},
 	OpenReplaceKey: {provider: AiProvider}
 }
 

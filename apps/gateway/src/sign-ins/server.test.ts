@@ -1,143 +1,78 @@
-import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, FileSystem, Layer, MutableRef, Option, Redacted, Result, Schema} from 'effect'
+import {Array, ConfigProvider, DateTime, Effect, Layer, MutableRef, Option, Redacted, Result, Schema} from 'effect'
 
 import {Headers} from 'effect/http'
-import {TestClock} from 'effect/testing'
 
 import {Origins} from '@deslop/runtime/server/origins'
-import {layerDataStore} from '@deslop/runtime/server/store'
-import {AuthError, AuthReason, GitHubId, SESSION_COOKIE, UserId} from '@deslop/runtime/shared/auth'
-import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
-import {SignedAccount} from '@deslop/runtime/shared/identity'
+import {AuthError, AuthReason, GitHubId, SESSION_COOKIE} from '@deslop/runtime/shared/auth'
 
 import {SignIns, loginCookie} from './server.ts'
 
 import {AppSignIn, GitHubOAuthState, GitHubUser, PendingSignIn, SignInParams} from '#github/contract.ts'
-import {pendingSignIns} from '#github/pending.ts'
 import {GitHub} from '#github/server.ts'
-import {Identity} from '#identity/server.ts'
-import {Member} from '#people/contract.ts'
-import {People} from '#people/server.ts'
 import {Sessions} from '#sessions/server.ts'
 
-const ID = UserId.make('github:2')
-const member = {
-	fullName: Option.none(),
-	id: ID,
-	name: 'person',
-	requestedAt: Option.none(),
-	since: Option.none(),
-	status: Option.some('Allowed' as const),
-	tailnet: false
-}
-export type Admission = typeof Admission.Type
-export const Admission = Schema.Literals(['Denied', 'Member', 'Waiting'])
+// Every browser signed in, by the name it was signed in with.
+const created = MutableRef.make(Array.empty<string>())
 
-// A sealed login cookie stands in as its own state; the code `refused` is one GitHub turns down.
-function layer(
-	admission = MutableRef.make<Admission>('Member'),
-	forgotten = MutableRef.make(Array.empty<string>()),
-	purposes = MutableRef.make(Array.empty<IdentifyPurpose>())
-) {
-	return SignIns.layer.pipe(
-		Layer.provide(
-			pendingSignIns.pipe(
-				Effect.map(pending =>
-					Layer.mock(GitHub, {
-						finish: code => {
-							if (code === 'refused') {
-								return Effect.fail(
-									AuthError.make({
-										message: 'The sign-in expired; sign in again',
-										reason: AuthReason.cases.Failed.make({})
-									})
-								)
-							}
-							return Effect.succeed(GitHubUser.make({id: GitHubId.make(2), login: 'person', name: Option.none()}))
-						},
-						openWaiting: pending.openWaiting,
-						resume: (state, sealed) => {
-							if (sealed !== state) {
-								return Effect.fail(
-									AuthError.make({message: 'The sign-in expired', reason: AuthReason.cases.Failed.make({})})
-								)
-							}
-							return Effect.map(DateTime.now, now =>
-								PendingSignIn.start(
-									SignInParams.make({
-										app: Schema.decodeUnknownOption(AppSignIn)({app: state}),
-										next: 'https://stash.example.test/'
-									}),
-									Redacted.make('verifier'),
-									now
-								)
-							)
-						},
-						sealWaiting: pending.sealWaiting,
-						start: () =>
-							Effect.succeed({sealed: 'sealed', state: GitHubOAuthState.make('state'), url: 'https://github.com/login'})
-					})
-				),
-				Layer.unwrap,
-				Layer.provide(NodeCrypto.layer)
-			)
-		),
-		Layer.provide(
-			Layer.mock(People, {find: () => Effect.succeedNone, register: () => Effect.succeed(Member.make(member))})
-		),
-		Layer.provide(
-			Layer.mock(Sessions, {
-				create: () => Effect.succeed('secret'),
-				forget: secret => Effect.sync(() => MutableRef.update(forgotten, Array.append(secret)))
-			})
-		),
-		Layer.provide(
-			Layer.mock(Identity, {
-				session: (_secret, purpose) => {
-					MutableRef.update(purposes, Array.append(purpose))
-					const role = MutableRef.get(admission)
-					if (role === 'Denied') {
-						return Effect.fail(AuthError.make({message: 'Not admitted', reason: AuthReason.cases.Refused.make({})}))
-					}
-					return Effect.succeed(
-						SignedAccount.make({
-							admin: false,
-							fullName: member.fullName,
-							id: ID,
-							name: member.name,
-							role,
-							signOut: true
-						})
+// A sealed login cookie stands in as its own state. The code says who comes back from GitHub: the owner, somebody else or nobody.
+const layer = SignIns.layer.pipe(
+	Layer.provide(
+		Layer.mock(GitHub, {
+			finish: code => {
+				if (code === 'refused') {
+					return Effect.fail(
+						AuthError.make({message: 'The sign-in expired; sign in again', reason: AuthReason.cases.Failed.make({})})
 					)
 				}
+				// A login says nothing of who it is: only the account's number does.
+				return Effect.succeed(GitHubUser.make({id: GitHubId.make(code === 'somebody' ? 2 : 1), login: 'person'}))
+			},
+			resume: (state, sealed) => {
+				if (sealed !== state) {
+					return Effect.fail(AuthError.make({message: 'The sign-in expired', reason: AuthReason.cases.Failed.make({})}))
+				}
+				return Effect.map(DateTime.now, now =>
+					PendingSignIn.start(
+						SignInParams.make({
+							app: Schema.decodeUnknownOption(AppSignIn)({app: state}),
+							next: 'https://stash.example.test/'
+						}),
+						Redacted.make('verifier'),
+						now
+					)
+				)
+			},
+			start: () =>
+				Effect.succeed({sealed: 'sealed', state: GitHubOAuthState.make('state'), url: 'https://github.com/login'})
+		})
+	),
+	Layer.provide(
+		Layer.mock(Sessions, {
+			create: browser =>
+				Effect.sync(() => {
+					MutableRef.update(created, Array.append(browser.name))
+					return 'secret'
+				})
+		})
+	),
+	Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({GITHUB_ADMINS: '1'}))),
+	Layer.provide(
+		Layer.succeed(
+			Origins,
+			Origins.of({
+				app: new URL('https://gateway.example.test'),
+				domain: Option.some({
+					gateway: new URL('https://gateway.example.test'),
+					traces: new URL('https://scope.example.test')
+				})
 			})
-		),
-		Layer.provide(
-			Layer.unwrap(
-				Effect.gen(function* () {
-					return layerDataStore(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped())
-				})
-			)
-		),
-		Layer.provide(NodeServices.layer),
-		Layer.provide(
-			Layer.succeed(
-				Origins,
-				Origins.of({
-					app: new URL('https://gateway.example.test'),
-					domain: Option.some({
-						gateway: new URL('https://gateway.example.test'),
-						traces: new URL('https://scope.example.test')
-					})
-				})
-			)
 		)
 	)
-}
+)
 
-it.layer(layer())(test => {
+it.layer(layer)(test => {
 	test.effect.each(AppSignIn.fields.app.literals)(
 		'hands %s only to Gateway HTTPS, never a browser cookie, and a refusal or cancel there too',
 		Effect.fnUntraced(function* (app) {
@@ -204,72 +139,25 @@ it.layer(layer())(test => {
 			)
 		})
 	)
-})
 
-const admission = MutableRef.make<Admission>('Waiting')
-const forgotten = MutableRef.make(Array.empty<string>())
-const purposes = MutableRef.make(Array.empty<IdentifyPurpose>())
-
-it.layer(layer(admission, forgotten, purposes))(test =>
 	test.effect(
-		'Gateway shows waiting sessions, and only the matching native flow can finish after approval',
+		'another GitHub account gets no session, on the web or in an app, and is told it has no access',
 		Effect.fnUntraced(function* () {
 			const signIns = yield* SignIns
-			const awaiting = yield* signIns.finish(
-				new URLSearchParams({code: 'code', state: 'stash'}),
-				Headers.fromInput({cookie: `${loginCookie('stash')}=stash`})
+			const before = MutableRef.get(created)
+			const cookie = Headers.fromInput({cookie: `${loginCookie('state')}=state; ${loginCookie('stash')}=stash`})
+			const web = yield* signIns.finish(new URLSearchParams({code: 'somebody', state: 'state'}), cookie)
+			assert.deepStrictEqual(
+				[web.session, new URL(web.target).searchParams.get('error')],
+				[Option.none(), 'This account has no access']
 			)
-			const browser = yield* signIns.finish(
-				new URLSearchParams({code: 'code', state: 'state'}),
-				Headers.fromInput({cookie: `${loginCookie('state')}=state`})
+			const app = yield* signIns.finish(new URLSearchParams({code: 'somebody', state: 'stash'}), cookie)
+			assert.strictEqual(
+				app.target,
+				`https://gateway.example.test/signed-in/stash?${new URLSearchParams({error: 'This account has no access'})}`
 			)
-			assert.equal(
-				browser.target,
-				`https://gateway.example.test/?${new URLSearchParams({next: 'https://stash.example.test/'})}`
-			)
-			assert.isTrue(Option.isSome(browser.session))
-			const ownGateway = yield* signIns.finish(
-				new URLSearchParams({code: 'code', state: 'gateway'}),
-				Headers.fromInput({cookie: `${loginCookie('gateway')}=gateway`})
-			)
-			assert.equal(ownGateway.target, 'https://gateway.example.test/signed-in/gateway?session=secret')
-			assert.equal(awaiting.target, '/auth/github/wait?app=stash&state=stash')
-			assert.isTrue(Option.isNone(awaiting.session))
-			const sealed = Option.getOrThrow(awaiting.waiting)
-			const headers = Headers.fromInput({
-				cookie: `${loginCookie('stash')}=${sealed}; ${SESSION_COOKIE}=another-session`
-			})
-			const wait = signIns.wait(new URLSearchParams({app: 'stash', state: 'stash'}), headers)
-			assert.isTrue(Option.isNone(yield* wait))
-			assert.deepStrictEqual(MutableRef.get(purposes), ['verify', 'verify', 'verify', 'verify'])
-			assert.isTrue(
-				Result.isFailure(
-					yield* Effect.result(signIns.wait(new URLSearchParams({app: 'deploy', state: 'stash'}), headers))
-				)
-			)
-			MutableRef.set(admission, 'Member')
-			assert.equal(
-				Option.getOrUndefined(yield* wait)?.target,
-				'https://gateway.example.test/signed-in/stash?session=secret'
-			)
-			MutableRef.set(admission, 'Denied')
-			assert.equal(
-				new URL(Option.getOrThrow(yield* wait).target).searchParams.get('error'),
-				'The sign-in was denied or expired; sign in again'
-			)
-			yield* TestClock.adjust('10 minutes')
-			MutableRef.set(admission, 'Member')
-			assert.equal(
-				new URL(Option.getOrThrow(yield* wait).target).searchParams.get('error'),
-				'The sign-in expired; sign in again'
-			)
-			assert.deepStrictEqual(MutableRef.get(forgotten), [])
-			MutableRef.set(admission, 'Waiting')
-			assert.equal(
-				new URL(Option.getOrThrow(yield* wait).target).searchParams.get('error'),
-				'The sign-in expired; sign in again'
-			)
-			assert.deepStrictEqual(MutableRef.get(forgotten), ['secret'])
+			assert.isTrue(Option.isNone(app.session))
+			assert.deepStrictEqual(MutableRef.get(created), before)
 		})
 	)
-)
+})

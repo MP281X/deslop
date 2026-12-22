@@ -1,7 +1,5 @@
 import {Array, Function, Number, Option, String, pipe} from 'effect'
 
-import type {View} from 'effect/ui'
-
 import {figureText, usdFigure} from '@deslop/components/format'
 import type {Range} from '@deslop/components/range'
 import {AnswerLead} from '@deslop/components/web/answer'
@@ -15,7 +13,7 @@ import {spendContext} from './screen.ts'
 import type {Usage} from './screen.ts'
 import {appInk} from './shared.ts'
 
-import type {ListedScreen} from '#identity/screen.ts'
+import type {GatewayScreen} from '#home/screen.ts'
 
 // The bars count in cents, since a gridline never stands on a fraction: `$2`, `$0.50`.
 function gridDollars(cents: number) {
@@ -23,13 +21,8 @@ function gridDollars(cents: number) {
 }
 
 // What was spent, first of all and large, beside what it is about.
-export function spendLead(
-	h: WebHost,
-	usage: Option.Option<Usage>,
-	options: {readonly end?: View.Input<never>; readonly note: string}
-) {
+export function spendLead(h: WebHost, usage: Option.Option<Usage>, options: {readonly note: string}) {
 	return AnswerLead(h, {
-		end: options.end,
 		named: true,
 		note: {text: options.note, tone: Option.none()},
 		value: {
@@ -75,7 +68,7 @@ export function spendBars(h: WebHost, usage: Usage, options: {readonly pending: 
 	})
 }
 
-type FlowName = ListedScreen['flow']['models'][number]
+type FlowName = GatewayScreen['flow']['models'][number]
 
 function flowName(name: FlowName) {
 	return {
@@ -87,10 +80,10 @@ function flowName(name: FlowName) {
 	} satisfies Partial<FlowNodeOptions>
 }
 
-// How the spend went from app to model to the key that paid. An app opens its traces in Scope, a model lights what runs through it, and the viewer's own key opens to be replaced.
-export function spendFlow(h: WebHost, screen: ListedScreen) {
+// How the spend went from app to model to the key that paid. An app opens its traces in Scope, a model lights what runs through it, and a key opens to be replaced.
+export function spendFlow(h: WebHost, screen: GatewayScreen) {
 	const flow = screen.flow
-	const managed = flow.manageable && screen.keys.writable && !screen.keys.busy
+	const managed = screen.keys.writable && !screen.keys.busy
 	return Flow(h, {
 		bands: [flow.left, flow.right],
 		columns: [

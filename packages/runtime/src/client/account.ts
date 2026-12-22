@@ -103,10 +103,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 
 	const approve = Effect.fnUntraced(function* (answer: Account, kept: Option.Option<Account>, timing: FirstValue) {
 		if (registry.get(state.sealedAtom) && answer.signOut) return
-		const replaces = Option.exists(
-			kept,
-			old => old.id !== answer.id || old.admin !== answer.admin || old.signOut !== answer.signOut
-		)
+		const replaces = Option.exists(kept, old => old.id !== answer.id || old.signOut !== answer.signOut)
 		const differentCopy = Option.exists(MutableRef.get(state.copiedFrom), owner => owner !== answer.id)
 		const admitted = Option.exists(AsyncResult.error(registry.get(state.currentAtom)), isDenied)
 		if (replaces || admitted || differentCopy) state.verify()

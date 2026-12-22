@@ -1,9 +1,8 @@
-import {Array, Clock, Duration, Effect, Function, Layer, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, Clock, Duration, Effect, Layer, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
-import {UserId} from '@deslop/runtime/shared/auth'
 
 import {RetryPlan, retryPlan} from '#notes/changes.ts'
 import {Failure, Note, NoteId, Source} from '#notes/contract.ts'
@@ -31,19 +30,17 @@ export const exhaustedNotes = Effect.gen(function* () {
 			Result: Schema.Struct({
 				failure: Failure,
 				id: NoteId,
-				requester: UserId,
 				retries: Note.fields.retries,
 				source: Source,
 				title: Schema.String
 			}),
 			execute: () =>
-				sql`SELECT id, requester, failure, retries, source, title FROM saved_notes WHERE status = 'failed' AND retryAt IS NULL AND createdAt >= ${since}`
+				sql`SELECT id, failure, retries, source, title FROM saved_notes WHERE status = 'failed' AND retryAt IS NULL AND createdAt >= ${since}`
 		})(),
 		Array.filter(note => RetryPlan.isAnyOf(['Exhausted'])(retryPlan(note.failure, note.retries))),
 		Array.map(note =>
 			Notice.make({
 				actions: Option.some('retry'),
-				audience: {owner: note.requester},
 				body: `Shared from ${SOURCE_WORDS[note.source]} · ${FAILURE_WORDS[note.failure]} after ${note.retries} tries.`,
 				id: NoticeId.make(`save:${note.id}`),
 				path: Option.some(`/notes/${encodeURIComponent(note.id)}`),
@@ -68,7 +65,6 @@ export const failedNotifications = Layer.unwrap(
 			}),
 			app: 'stash',
 			cooldown: '15 minutes',
-			eligible: Function.constTrue,
 			events: Stream.tick('1 minute'),
 			read: () => exhaustedNotes
 		})

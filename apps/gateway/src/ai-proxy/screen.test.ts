@@ -1,28 +1,14 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, Result} from 'effect'
+import {Array, Option, Result} from 'effect'
 
 import {AiKeyEntry, AiKeyId, fixedKeyRows, keyVerdict} from './contract.ts'
 import {keyLine, replaceOutcome, replaceWords} from './screen.ts'
 
-const at = DateTime.makeUnsafe('2026-12-16T15:00:00Z')
-
 it('always lists the three fixed providers in order, masked when saved, untested until a call uses them', () => {
 	const rows = fixedKeyRows([
-		AiKeyEntry.make({
-			addedAt: at,
-			id: AiKeyId.make('one'),
-			last4: '6120',
-			lastStatus: Option.none(),
-			provider: 'opencode'
-		}),
-		AiKeyEntry.make({
-			addedAt: at,
-			id: AiKeyId.make('two'),
-			last4: '1773',
-			lastStatus: Option.some(401),
-			provider: 'anthropic'
-		})
+		AiKeyEntry.make({id: AiKeyId.make('one'), last4: '6120', lastStatus: Option.none(), provider: 'opencode'}),
+		AiKeyEntry.make({id: AiKeyId.make('two'), last4: '1773', lastStatus: Option.some(401), provider: 'anthropic'})
 	])
 	assert.deepStrictEqual(
 		Array.map(rows, row => [row.provider, row.name, row.masked, row.state]),

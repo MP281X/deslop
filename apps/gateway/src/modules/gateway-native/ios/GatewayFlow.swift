@@ -58,7 +58,6 @@ struct SpendPage: Decodable, Equatable {
   let spoken: String
   let ticks: [Tick]
   // Whether the keys are the reader's own to manage; on another person's page they only name what was charged.
-  let manageable: Bool
   let writable: Bool
 }
 
@@ -275,7 +274,7 @@ private struct SpendFlow: View {
   @ViewBuilder
   private func button(_ node: SpendPage.Node, key: Bool) -> some View {
     let selected = !key && node.path.isEmpty && !page.selected.isEmpty && node.id == page.selected
-    if node.id.isEmpty || (key && !page.manageable) {
+    if node.id.isEmpty {
       name(node).accessibilityElement(children: .combine)
     } else {
       Button {

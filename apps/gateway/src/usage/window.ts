@@ -1,5 +1,4 @@
 import {DateTime, Duration, Effect, Option, RcMap, Stream, Tuple, pipe} from 'effect'
-import type {Scope} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -43,14 +42,13 @@ export function usageWindow<A, E, R>(
 	)
 }
 
-// Share only complete snapshots among current observers. A new group after disconnect starts with a new read; what `read` keeps for it is let go once nobody has watched for a while.
+// Share only complete snapshots among current observers. A new group after disconnect starts with a new read.
 export const shareUsageWindows = Effect.fn('Window.shareUsageWindows')(function* <K, A, E, R>(
-	read: (key: K) => Effect.Effect<Stream.Stream<A, E, R>, never, Scope.Scope>
+	read: (key: K) => Stream.Stream<A, E, R>
 ) {
 	const streams = yield* RcMap.make({
 		idleTimeToLive: Duration.hours(1),
-		lookup: (key: K) =>
-			Effect.flatMap(read(key), windows => Stream.share(windows, {capacity: 1, replay: 1, strategy: 'sliding'}))
+		lookup: (key: K) => Stream.share(read(key), {capacity: 1, replay: 1, strategy: 'sliding'})
 	})
 	return (key: K) => Stream.unwrap(RcMap.get(streams, key))
 })

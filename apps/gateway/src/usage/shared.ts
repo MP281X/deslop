@@ -144,8 +144,7 @@ export function flowOf(
 		readonly providers: readonly UsageLine[]
 		readonly routes: ReturnType<typeof routesOf>
 	}>,
-	// The viewer's own keys; none beside another person's spend, whose keys only they can read.
-	keys: Option.Option<readonly FixedKeyRow[]>,
+	keys: readonly FixedKeyRow[],
 	range: Range,
 	focus: string
 ) {
@@ -170,14 +169,8 @@ export function flowOf(
 			}) satisfies FlowName
 	)
 	const charged = Array.groupBy(routes, Struct.get('provider'))
-	const providers = [
-		...Array.filter(AiProvider.literals, id => Option.isSome(keys) || Record.has(charged, id)),
-		...(Record.has(charged, '') ? [''] : [])
-	]
-	const credentials = Option.match(keys, {
-		onNone: () => Record.empty<string, FixedKeyRow>(),
-		onSome: rows => Record.fromIterableBy(rows, Struct.get('provider'))
-	})
+	const providers = [...AiProvider.literals, ...(Record.has(charged, '') ? [''] : [])]
+	const credentials: Readonly<Record<string, FixedKeyRow>> = Record.fromIterableBy(keys, Struct.get('provider'))
 	const targets = Array.map(providers, id => {
 		const key = Option.getOrUndefined(Record.get(credentials, id))
 		const known = Schema.is(AiProvider)(id)
@@ -270,8 +263,6 @@ export function flowOf(
 	return {
 		apps: stood.apps,
 		left: ribbons(stood.apps, stood.models, 'app', 'model'),
-		// Its keys are the viewer's, so each opens to be replaced.
-		manageable: Option.isSome(keys),
 		models: stood.models,
 		right: ribbons(stood.models, stood.targets, 'model', 'provider'),
 		selected,

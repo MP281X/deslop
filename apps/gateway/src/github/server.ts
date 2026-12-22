@@ -1,21 +1,38 @@
-import {Config, Context, Effect, Layer, Option, Redacted, pipe} from 'effect'
+import {Config, Context, Effect, Layer, Option, Redacted, Schema, pipe} from 'effect'
 
 import {Digest, SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
-import {HttpClientError, HttpClientRequest, UrlParams} from 'effect/http'
+import {HttpClientRequest, UrlParams} from 'effect/http'
 import type {HttpClient} from 'effect/http'
 
 import {Origins} from '@deslop/runtime/server/origins'
-import {asAuthError, AuthError, AuthReason, DEVELOPER, GitHubId} from '@deslop/runtime/shared/auth'
+import {asAuthError, AuthError, AuthReason, DEVELOPER, GitHubId, UserId} from '@deslop/runtime/shared/auth'
 import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 
 import {GitHubClientId, GitHubOAuthState, GitHubToken, GitHubUser} from './contract.ts'
-import type {PendingSignIn, SignInParams, WaitingSignIn} from './contract.ts'
+import type {PendingSignIn, SignInParams} from './contract.ts'
 import {pendingSignIns} from './pending.ts'
 import {accessTokenOf} from './token.ts'
 
 const HEADERS = {accept: 'application/vnd.github+json', 'user-agent': '@deslop/gateway'}
-const DEVELOPER_PROFILE = GitHubUser.make({id: GitHubId.make(0), login: DEVELOPER.name, name: Option.none()})
+const DEVELOPER_PROFILE = GitHubUser.make({id: GitHubId.make(0), login: DEVELOPER.name})
+
+// How GITHUB_ADMINS names the one account let in: its number, which stays when its login changes hands.
+export type AllowedAccount = typeof AllowedAccount.Type
+export const AllowedAccount = Schema.String.check(
+	Schema.isPattern(/^[1-9]\d*$/u, {message: 'Set GITHUB_ADMINS to the one GitHub user id let in'})
+)
+
+// The one person let in; a local install's is its developer. Gateway does not start without knowing who.
+export const ownerId = Effect.gen(function* () {
+	if (Option.isNone((yield* Origins).domain)) return DEVELOPER.id
+	return UserId.make(`github:${yield* Config.schema(AllowedAccount, 'GITHUB_ADMINS')}`)
+})
+
+export const noAccess = AuthError.make({
+	message: 'This account has no access',
+	reason: AuthReason.cases.Refused.make({})
+})
 
 function unavailable(message: string) {
 	return Effect.mapError(cause =>
@@ -28,10 +45,7 @@ export class GitHub extends Context.Service<
 	GitHub,
 	{
 		readonly finish: (code: string, pending: PendingSignIn) => Effect.Effect<GitHubUser, AuthError>
-		readonly login: (login: string) => Effect.Effect<GitHubUser, AuthError>
-		readonly openWaiting: (state: GitHubOAuthState, sealed: string) => Effect.Effect<WaitingSignIn, AuthError>
 		readonly resume: (state: GitHubOAuthState, sealed: string) => Effect.Effect<PendingSignIn, AuthError>
-		readonly sealWaiting: (state: GitHubOAuthState, waiting: WaitingSignIn) => Effect.Effect<string, AuthError>
 		readonly start: (
 			flow: SignInParams
 		) => Effect.Effect<{sealed: string; state: GitHubOAuthState; url: string}, AuthError>
@@ -43,7 +57,6 @@ export class GitHub extends Context.Service<
 			const origins = yield* Origins
 			const CALLBACK = new URL('/auth/github/callback', origins.app).href
 			const sealing = yield* pendingSignIns
-			const waiting = {openWaiting: sealing.openWaiting, sealWaiting: sealing.sealWaiting}
 
 			const nonce = Effect.map((yield* SecureRandom.SecureRandom).randomBytes(32), Base64Url.encode)
 			const start = Effect.fnUntraced(function* (flow: SignInParams) {
@@ -51,12 +64,10 @@ export class GitHub extends Context.Service<
 				const verifier = Redacted.make(yield* nonce)
 				return {sealed: yield* sealing.seal(state, flow, verifier), state, verifier}
 			})
-			// Without an issuer there is no GitHub app: the GitHub step returns at once as the developer, an admin there.
+			// Without an issuer there is no GitHub app: the GitHub step returns at once as the developer.
 			if (Option.isNone(origins.domain)) {
 				return GitHub.of({
-					...waiting,
 					finish: Effect.fn('GitHub.finish')(() => Effect.succeed(DEVELOPER_PROFILE)),
-					login: Effect.fn('GitHub.login')(() => Effect.succeed(DEVELOPER_PROFILE)),
 					resume: sealing.open,
 					start: Effect.fn('GitHub.start')(function* (flow: SignInParams) {
 						const started = yield* start(flow)
@@ -81,7 +92,6 @@ export class GitHub extends Context.Service<
 				)
 			})
 			return GitHub.of({
-				...waiting,
 				finish: Effect.fn('GitHub.finish')(function* (code: string, pending: PendingSignIn) {
 					const token = yield* fetchDecoded(
 						pipe(
@@ -105,24 +115,6 @@ export class GitHub extends Context.Service<
 					return yield* pipe(
 						user(HttpClientRequest.bearerToken(HttpClientRequest.get('https://api.github.com/user'), token)),
 						unavailable('GitHub could not read the account')
-					)
-				}),
-				// Only a tailnet user's first sighting asks, well within the 60 anonymous lookups GitHub answers an hour.
-				login: Effect.fn('GitHub.login')(function* (login: string) {
-					return yield* Effect.mapError(
-						user(HttpClientRequest.get(`https://api.github.com/users/${encodeURIComponent(login)}`)),
-						cause =>
-							HttpClientError.isHttpClientError(cause) && cause.response?.status === 404
-								? AuthError.make({
-										cause: Option.some(cause),
-										message: 'GitHub no longer knows this login',
-										reason: AuthReason.cases.Failed.make({})
-									})
-								: AuthError.make({
-										cause: Option.some(cause),
-										message: 'GitHub could not be reached',
-										reason: AuthReason.cases.Unavailable.make({})
-									})
 					)
 				}),
 				resume: sealing.open,

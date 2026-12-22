@@ -2,23 +2,12 @@ import {Array, Effect, Option, Predicate, Redacted, Schema, Stream, String, Stru
 
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {identifyRequestOf, requireAdmin, route} from '@deslop/runtime/server/auth'
+import {identifyRequestOf, route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
-import {
-	AccessChange,
-	AuthError,
-	AuthReason,
-	CHANGES_PATH,
-	CHANGES_TYPE,
-	CurrentAdmin,
-	CurrentUser,
-	SessionId
-} from '@deslop/runtime/shared/auth'
-import {ListedSession, SessionsRpcs} from '@deslop/runtime/shared/identity'
+import {AccessChange, CHANGES_PATH, CHANGES_TYPE, SessionId} from '@deslop/runtime/shared/auth'
 
-import {DirectorySession, DirectorySessions} from './contract.ts'
+import {ListedSession, SessionsRpcs} from './contract.ts'
 import {Sessions} from './server.ts'
-import {browserOf} from './shared.ts'
 
 import {authResponse} from '#identity/handlers.ts'
 import {Tailnet, isTailnetAddress, machineCaller} from '#tailnet/server.ts'
@@ -41,7 +30,7 @@ export const sessionsHttp = layerHttp(
 				})
 			)
 		),
-		// Stays open: each app on this machine ends what a caller has open the moment their access changes.
+		// Stays open: each app on this machine ends what a browser has open the moment its session does.
 		route.public(
 			'GET',
 			CHANGES_PATH,
@@ -89,55 +78,13 @@ export const sessionsHandlers = SessionsRpcs.toLayer(
 			return ListedSession.make(Struct.assign(row, {host}))
 		})
 		return {
-			'sessions.end': Effect.fnUntraced(function* (input) {
-				const by = (yield* CurrentUser).id
-				yield* sessions.revoke({by, id: input.id, person: by}, input.revoke)
-			}),
-			'sessions.requests': input =>
-				Stream.unwrap(Effect.map(CurrentUser, user => sessions.requests(user.id, input.range))),
+			'sessions.end': sessions.revoke,
+			'sessions.restore': sessions.restore,
 			'sessions.watch': (_, options) =>
-				Stream.unwrap(
-					Effect.map(CurrentUser, user =>
-						sessions
-							.watch(user.id, Option.map(identifyRequestOf(options.headers, 'verify').session, Redacted.value))
-							.pipe(
-								Stream.mapEffect(rows => Effect.all(Array.map(rows, withHost), {concurrency: 4})),
-								Stream.changesWith(Schema.toEquivalence(Schema.Array(ListedSession)))
-							)
-					)
+				sessions.watch(Option.map(identifyRequestOf(options.headers, 'verify').session, Redacted.value)).pipe(
+					Stream.mapEffect(rows => Effect.all(Array.map(rows, withHost), {concurrency: 4})),
+					Stream.changesWith(Schema.toEquivalence(Schema.Array(ListedSession)))
 				)
-		}
-	})
-)
-
-export const directoryHandlers = DirectorySessions.toLayer(
-	Effect.gen(function* () {
-		const sessions = yield* Sessions
-		return {
-			'sessions.others': () =>
-				Stream.unwrap(
-					Effect.map(CurrentAdmin, admin =>
-						Stream.map(
-							sessions.others(admin.id),
-							Array.map(row => DirectorySession.make(Struct.assign(row, {browser: browserOf(row.browser)})))
-						)
-					)
-				),
-			'sessions.restore': Effect.fnUntraced(function* (input) {
-				const user = yield* CurrentUser
-				if (input.person !== user.id) yield* requireAdmin(user, 'Only an admin can bring back someone else’s session')
-				yield* sessions.restore({by: user.id, id: input.id, person: input.person}, input.revoke)
-			}),
-			'sessions.revoke': Effect.fnUntraced(function* (input) {
-				const by = (yield* CurrentAdmin).id
-				if (input.person === by) {
-					return yield* AuthError.make({
-						message: 'Use your own session controls.',
-						reason: AuthReason.cases.Failed.make({})
-					})
-				}
-				yield* sessions.revoke({by, id: input.id, person: input.person}, input.revoke)
-			})
 		}
 	})
 )

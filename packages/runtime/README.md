@@ -11,10 +11,9 @@ Every app installs with `npm install --global @deslop/<app>` and runs as `<app> 
 - An app whose services call `AiGateway` provides `AiGateway.layer` in its own routes, so other servers do not bundle the model client.
 - Run commands with `server/process.executeProcess`.
 - An app whose RPC payloads exceed 1 MiB passes `runApp` a larger `maxFrameSize`.
-- An app serves only through `layerHttp`, `layerRpc` and `layerMcp`, so every surface names who may call it or the app does not compile: a route is `route.public`, `route.member` or `route.admin`; an RPC group carries `RpcPublic` or `RpcMember`, with `RpcAdmin` on an RPC inside `RpcMember`; every MCP tool is a member's. `rg "route\.public|RpcPublic"` lists everything anonymous.
+- An app serves only through `layerHttp`, `layerRpc` and `layerMcp`, so every surface names who may call it or the app does not compile: a route is `route.public` or `route.member`; an RPC group carries `RpcPublic` or `RpcMember`; every MCP tool is a member's. The one member is the owner Gateway names. `rg "route\.public|RpcPublic"` lists everything anonymous.
 - Only what a service unit starts is the installed app. Any other start is a test server: it listens on 20000–29999 (25102 for Deploy unless told otherwise) and refuses the installed apps' ports, their data in `~/.deslop` and a database copied with Deploy's live addresses in it.
 - Without a domain, an app that starts while Tailscale is offline answers only on its own machine, and restarts itself under its tailnet name once Tailscale is back.
-- Admin-only work takes the `Admin` that `server/auth.requireAdmin` returns; admin RPC and HTTP handlers read `CurrentAdmin`, and MCP handlers call `requireAdmin` before the service.
 
 ## iPhone builds
 

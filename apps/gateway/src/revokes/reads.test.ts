@@ -5,7 +5,7 @@ import {Array, DateTime, Effect, Fiber, Option, Ref, Struct, pipe} from 'effect'
 import {TestClock} from 'effect/testing'
 
 import {UNDO_SHOWN} from '@deslop/components/undo'
-import {SessionId, UserId} from '@deslop/runtime/shared/auth'
+import {SessionId} from '@deslop/runtime/shared/auth'
 
 import {revoker} from '#reads'
 
@@ -16,7 +16,6 @@ function browser(id: string) {
 		at: DateTime.makeUnsafe(0),
 		current: false,
 		id: SessionId.make(id),
-		person: UserId.make('github:1'),
 		title: 'Safari'
 	})
 	return Revocable.cases.Session.make({id: session.id, session})
@@ -37,16 +36,15 @@ it.effect(
 			endSession: input => send('end', input.id),
 			removeKey: () => Effect.void,
 			restore: input => send('restore', input.id),
-			restoreKey: () => Effect.void,
-			revoke: () => Effect.void
+			restoreKey: () => Effect.void
 		})
-		const hung = yield* Effect.forkChild(revoke({attempt: 1, own: true, row: browser('hung'), undo: false}), {
+		const hung = yield* Effect.forkChild(revoke({attempt: 1, row: browser('hung'), undo: false}), {
 			startImmediately: true
 		})
-		const undo = yield* Effect.forkChild(revoke({attempt: 1, own: true, row: browser('hung'), undo: true}), {
+		const undo = yield* Effect.forkChild(revoke({attempt: 1, row: browser('hung'), undo: true}), {
 			startImmediately: true
 		})
-		assert.isTrue(Option.isNone(yield* revoke({attempt: 2, own: true, row: browser('other'), undo: false})))
+		assert.isTrue(Option.isNone(yield* revoke({attempt: 2, row: browser('other'), undo: false})))
 		assert.deepStrictEqual(yield* Ref.get(sent), ['end hung', 'end other'])
 		yield* TestClock.adjust(UNDO_SHOWN)
 		assert.deepStrictEqual(Option.map(yield* Fiber.join(hung), Struct.get('kind')), Option.some('refused'))

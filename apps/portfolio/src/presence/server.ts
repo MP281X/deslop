@@ -104,8 +104,8 @@ function identity(session: Guest) {
 	)
 	return {
 		github: Option.isSome(github),
-		// The owner is whoever Gateway names admin: a GITHUB_ADMINS account, signed in with GitHub or over a GitHub tailnet login.
-		isOwner: Option.exists(session.user, Struct.get('admin')),
+		// Gateway names the owner and nobody else.
+		isOwner: Option.isSome(session.user),
 		key: Option.match(session.user, {onNone: () => `guest:${session.id}`, onSome: user => `account:${user.id}`}),
 		name: Option.getOrElse(github, () => `Guest-${String.slice(session.id, 0, 6)}`)
 	}
