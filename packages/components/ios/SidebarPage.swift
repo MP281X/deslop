@@ -106,7 +106,7 @@ extension EnvironmentValues {
   @Entry var pageReturns = 0
 }
 
-public struct SidebarAccount: Decodable, Equatable {
+public struct SidebarAccount: Decodable, Hashable {
   let avatar: String?
   let initial: String?
   let name: String?
@@ -170,11 +170,8 @@ public struct SidebarPage<Content: View>: View {
             .undoBar(undo, inks: inks, foot: pose.across ? pose.foot : 12, undo: bringBack)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-              // The window in each shape has buttons of its own. While it folds or turns, the bar going out and the one coming in ask for the same button's one view; shared, it left with the old bar and the new one stood empty.
-              ForEach([pose.window], id: \.self) { _ in
-                profile
-                actions
-              }
+              profile(pose.window)
+              actions(pose.window)
             }
         }
         if items.ids.count > 1 {
@@ -194,15 +191,18 @@ public struct SidebarPage<Content: View>: View {
   }
 
   // The bar keeps an item as it first drew it, so one that changed is another item, as is one in another ink, such as after a switch to light.
-  private struct Drawn: Hashable {
-    let control: SidebarControl
+  // The window in each shape has items of its own too. While it folds or turns, the bar going out and the one coming in ask for the same item's one view; shared, it left with the old bar and the new one stood empty.
+  // Each item says so itself: a group around them that starts empty, before the account is known, never shows what comes later.
+  private struct Drawn<Shown: Hashable>: Hashable {
+    let shown: Shown
     let ink: Color
+    let window: String
   }
 
   // Each an image alone, for the same reason as the account's.
-  private var actions: some ToolbarContent {
-    ForEach(controls.map { Drawn(control: $0, ink: ink($0)) }, id: \.self) { drawn in
-      let control = drawn.control
+  private func actions(_ window: String) -> some ToolbarContent {
+    ForEach(controls.map { Drawn(shown: $0, ink: ink($0), window: window) }, id: \.self) { drawn in
+      let control = drawn.shown
       ToolbarItem(placement: .topBarTrailing) {
         if let items = control.items {
           Menu {
@@ -253,9 +253,9 @@ public struct SidebarPage<Content: View>: View {
   }
 
   // An image alone, so on the Duo iOS stands it in the sidebar with the system's own buttons.
-  @ToolbarContentBuilder
-  private var profile: some ToolbarContent {
-    if let account, account.name != nil || account.signsOut {
+  private func profile(_ window: String) -> some ToolbarContent {
+    ForEach((hasAccount ? [account].compactMap(\.self) : []).map { Drawn(shown: $0, ink: inks.accent, window: window) }, id: \.self) { drawn in
+      let account = drawn.shown
       ToolbarItem(placement: .topBarTrailing) {
         Menu {
           if account.signsOut {
