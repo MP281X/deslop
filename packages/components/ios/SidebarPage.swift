@@ -128,6 +128,7 @@ public struct SidebarPage<Content: View>: View {
   let signOut: () -> Void
   let content: (PagePose) -> Content
   @Environment(\.horizontalSizeClass) private var width
+  @State private var face = AccountFace()
 
   public init(
     account: SidebarAccount?, items: [SidebarItem], selected: String?, inks: AppInks, open: @escaping (String) -> Void,
@@ -169,8 +170,11 @@ public struct SidebarPage<Content: View>: View {
             .undoBar(undo, inks: inks, foot: pose.across ? pose.foot : 12, undo: bringBack)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-              profile
-              actions
+              // The window in each shape has buttons of its own. While it folds or turns, the bar going out and the one coming in ask for the same button's one view; shared, it left with the old bar and the new one stood empty.
+              ForEach([pose.window], id: \.self) { _ in
+                profile
+                actions
+              }
             }
         }
         if items.ids.count > 1 {
@@ -186,6 +190,7 @@ public struct SidebarPage<Content: View>: View {
       }
     }
     .tint(inks.accent)
+    .task(id: account?.avatar) { await face.load(account?.avatar) }
   }
 
   // The bar keeps an item as it first drew it, so one that changed is another item, as is one in another ink, such as after a switch to light.
@@ -263,7 +268,7 @@ public struct SidebarPage<Content: View>: View {
             Text(account.name.map { "@\($0)" } ?? "")
           }
         } label: {
-          AccountPicture(avatar: account.avatar.flatMap(URL.init), initial: account.initial)
+          AccountPicture(face: face, initial: account.initial)
         }
         .accessibilityLabel(account.name.map { "Account, @\($0)" } ?? "Account")
       }
@@ -278,6 +283,8 @@ public struct PagePose {
   public let wide: Bool
   // With no strip at the side, the items lie across the foot; a page keeps this much clear for them.
   public var foot: CGFloat { across ? 84 : 20 }
+  // The window's shape, and the side its strip is on.
+  let window: String
   let across: Bool
   // The sidebar's strip is on the leading side, such as with the Duo turned over.
   let leading: Bool
@@ -296,6 +303,8 @@ public struct PagePose {
     across = strip < 40 || (open && !wide)
     // The strip's upper part is the system's: its clock, the account, and a Live Activity that pushes them down.
     short = !across && height < 500 ? height : nil
+    // With the safe area added back, a keyboard leaves it as it is.
+    window = "\(Int((bounds.size.width + insets.leading + insets.trailing).rounded()))x\(Int(height.rounded())) \(leading)"
     room = across ? min(SidebarRail.length(9), bounds.size.width - 40) : SidebarRail.length(open ? 9 : 7)
     railOffset = across ? 0 : (leading ? -1 : 1) * (strip / 2 + SidebarRail.breadth / 2 - 5)
   }
@@ -557,20 +566,27 @@ private struct RestingSlide: UIGestureRecognizerRepresentable {
   }
 }
 
+// The picture of who is signed in. The page holds it, so the button a fold makes anew has it from its first frame and a sign-out lets it go.
+@MainActor
+@Observable
+private final class AccountFace {
+  private(set) var picture: UIImage?
+
+  func load(_ avatar: String?) async {
+    picture = nil
+    guard let url = avatar.flatMap(URL.init), let (data, _) = try? await URLSession.shared.data(from: url), !Task.isCancelled
+    else { return }
+    picture = UIImage(data: data)
+  }
+}
+
 // The account's picture as one round image, which the Duo's sidebar takes as it takes the system's own symbols; its initial while the picture loads or offline.
 private struct AccountPicture: View {
-  let avatar: URL?
+  let face: AccountFace
   let initial: String?
-  @State private var picture: UIImage?
 
   var body: some View {
-    Group {
-      if picture != nil || initial != nil { Image(uiImage: round) } else { Image(systemName: "person.crop.circle") }
-    }
-    .task(id: avatar) {
-      guard let avatar, let (data, _) = try? await URLSession.shared.data(from: avatar) else { return }
-      picture = UIImage(data: data)
-    }
+    if face.picture != nil || initial != nil { Image(uiImage: round) } else { Image(systemName: "person.crop.circle") }
   }
 
   // Drawn at one scale on every screen: the bar keeps a picture asked for while the Duo changes screens, which has none to draw at.
@@ -580,7 +596,7 @@ private struct AccountPicture: View {
     format.scale = 3
     return UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
       UIBezierPath(ovalIn: bounds).addClip()
-      if let picture {
+      if let picture = face.picture {
         let fill = max(bounds.width / picture.size.width, bounds.height / picture.size.height)
         let size = CGSize(width: picture.size.width * fill, height: picture.size.height * fill)
         picture.draw(in: CGRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2, width: size.width, height: size.height))
