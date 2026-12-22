@@ -143,7 +143,7 @@ export function pageList(screen: ScopeScreen, theme: Theme, layout: {readonly be
 	}
 	return Option.match(paneProblem(page.read), {
 		onNone: () => {
-			if (PaneRead.is('Loading')(page.read)) return loadingView<never>(system, {figure: true, grouped: true})
+			if (PaneRead.is('Loading')(page.read)) return loadingView<never>(system)
 			return rowList<never>({
 				accent: APP_TINTS.scope[theme.scheme],
 				choose: screen.rowAct,

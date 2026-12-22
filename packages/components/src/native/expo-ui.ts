@@ -48,7 +48,6 @@ function expoStyle(style: Extract<Modifier, {readonly _tag: 'tint'}>['tint']) {
 // Build the matcher once, not once per modifier in every row.
 const styleFields = pipe(
 	Match.type<Modifier>(),
-	Match.tag('border', bordered => ({content: expoStyle(bordered.content)})),
 	Match.tag('tint', tinted => ({tint: expoStyle(tinted.tint)})),
 	Match.tag('foregroundStyle', 'background', styled => ({style: expoStyle(styled.style)})),
 	Match.orElse(Function.constUndefined)
@@ -97,25 +96,19 @@ const contentEvents: Events = {
 	topGlobalEvent: (node, payload: unknown, host) => host.fire(node, 'globalEvent', payload)
 }
 
-// Each Deslop view's Expo UI name, and how its native events reach Effect: a press as `press` and `buttonPress`, an edit as `textChange`, a search as `searchText` and `searchScope`.
+// Each Deslop view's Expo UI name, and how its native events reach Effect: a press as `press` and `buttonPress`, and an edit as `textChange`.
 export type ExpoView = typeof ExpoView.Type
 export const ExpoView = Schema.Literals([
 	'Alert',
 	'Button',
 	'Column',
-	'Confirmation',
-	'ContextMenu',
-	'DisclosureGroup',
 	'Field',
 	'Group',
 	'Host',
 	'Image',
-	'Labeled',
 	'List',
 	'Menu',
 	'Navigation',
-	'Overlay',
-	'Picker',
 	'Progress',
 	'RNHost',
 	'Scroll',
@@ -125,9 +118,6 @@ export const ExpoView = Schema.Literals([
 	'Slot',
 	'Spacer',
 	'Stack',
-	'Swipe',
-	'Tab',
-	'Tabs',
 	'Text',
 	'Toggle',
 	'Toolbar',
@@ -158,46 +148,15 @@ const EXPO_VIEWS = {
 		props: {buttonRole: (node, value, host) => host.set(node, 'role', value)}
 	},
 	Column: {events: contentEvents, name: 'VStackView'},
-	// A tap outside the dialog closes it, which Effect hears as `isPresentedChange`.
-	Confirmation: {
-		events: {topIsPresentedChange: (node, payload, host) => host.fire(node, 'isPresentedChange', payload)},
-		name: 'ConfirmationDialogView'
-	},
-	ContextMenu: {name: 'ContextMenu'},
-	DisclosureGroup: {
-		events: {topIsExpandedChange: (node, payload, host) => host.fire(node, 'isExpandedChange', payload)},
-		name: 'DisclosureGroupView'
-	},
 	Field: {events: fieldEvents, name: 'TextFieldView'},
 	Group: {events: contentEvents, name: 'GroupView'},
 	Host: {name: 'HostView'},
 	Image: {name: 'ImageView'},
-	Labeled: {name: 'LabeledContentView'},
-	List: {
-		events: {
-			topGlobalEvent: (node, payload: unknown, host) => {
-				if (Schema.is(Schema.Struct({searchable: Schema.Struct({text: Schema.String})}))(payload)) {
-					nativeEdit(node, payload.searchable.text)
-					host.fire(node, 'searchText', {value: payload.searchable.text})
-				} else if (Schema.is(Schema.Struct({searchScope: Schema.Struct({scope: Schema.String})}))(payload)) {
-					host.fire(node, 'searchScope', {value: payload.searchScope.scope})
-				} else {
-					host.fire(node, 'globalEvent', payload)
-				}
-			},
-			topSelectionChange: (node, payload, host) => host.fire(node, 'selectionChange', payload)
-		},
-		name: 'ListView'
-	},
+	List: {events: contentEvents, name: 'ListView'},
 	Menu: {name: 'MenuView'},
 	Navigation: {
 		events: {topPathChange: (node, payload: unknown, host) => host.fire(node, 'pathChange', payload)},
 		name: 'NavigationStackView'
-	},
-	Overlay: {name: 'ZStackView'},
-	Picker: {
-		events: {topSelectionChange: (node, payload, host) => host.fire(node, 'selectionChange', payload)},
-		name: 'PickerView'
 	},
 	Progress: {name: 'ProgressView'},
 	RNHost: {name: 'RNHostView'},
@@ -209,9 +168,6 @@ const EXPO_VIEWS = {
 	Slot: {name: 'SlotView'},
 	Spacer: {name: 'SpacerView'},
 	Stack: {name: 'HStackView'},
-	Swipe: {name: 'SwipeActionsView'},
-	Tab: {name: 'Tab'},
-	Tabs: {name: 'TabView'},
 	Text: {name: 'TextView'},
 	Toggle: {
 		events: {topIsOnChange: (node, payload, host) => host.fire(node, 'isOnChange', payload)},

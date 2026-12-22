@@ -124,7 +124,7 @@ const Screen = Component.define({
 	parts: (p, model) => ({
 		dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissedProblem())),
 		failures: model.failures,
-		// Who is looking now: the header's line, the Menu's summary, the row and its names.
+		// Who is looking now: the line under the name, the row and its names.
 		looking: {...lookingOf(model.looking, model.updated), open: model.lookingOpen},
 		// The page's scroll, as Swift reports the line now at its top.
 		moved: p.part((el, event: string) =>
@@ -177,7 +177,7 @@ const Screen = Component.define({
 				lookingOpen: $.model.lookingOpen && AsyncResult.isSuccess(message.read),
 				updated: AsyncResult.isSuccess(message.read) ? Option.some(message.at) : $.model.updated
 			}),
-		// A fold reversed mid-gesture can rebuild the page's scroll view under the split, which then reports the page's first line. Accept a return from either the profile or the Experience heading (line 2), and keep the place on a reset from deeper in the document.
+		// A fold reversed mid-gesture can rebuild the page's scroll view which then reports the page's first line. Accept a return from either the profile or the Experience heading (line 2), and keep the place on a reset from deeper in the document.
 		Moved: ($, message) =>
 			(message.line === 0 && $.model.place > 2) || $.model.place === message.line
 				? $.model

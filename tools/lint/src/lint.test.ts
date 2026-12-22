@@ -1467,15 +1467,15 @@ declare module '@deslop/components/web/feedback' {
 	testApi.effect(
 		'traces exported Effect functions by module and name, and leaves local helpers untraced',
 		Effect.fnUntraced(function* () {
-			const name = 'packages/runtime/src/server/launchd.ts'
+			const name = 'packages/runtime/src/server/services.ts'
 			const source = Array.join(
 				[
 					"import {Effect} from 'effect'",
 					'export const install = Effect.fnUntraced(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported',
-					"export const named = Effect.fn('Launchd.named')(function* (id: string) { yield* Effect.logDebug(id); return id })",
+					"export const named = Effect.fn('Services.named')(function* (id: string) { yield* Effect.logDebug(id); return id })",
 					'export const bare = Effect.fn(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported',
-					"const helper = Effect.fn('Launchd.helper')(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported",
-					"const plain = Effect.fn('Launchd.plain')((id: string) => Effect.succeed(id)) // reported",
+					"const helper = Effect.fn('Services.helper')(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported",
+					"const plain = Effect.fn('Services.plain')((id: string) => Effect.succeed(id)) // reported",
 					'const quiet = Effect.fnUntraced(function* (id: string) { yield* Effect.logDebug(id); return id })',
 					'const later = Effect.fnUntraced(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported',
 					'export function status(id: string) { // reported',
@@ -1502,11 +1502,11 @@ declare module '@deslop/components/web/feedback' {
 				['--fix']
 			)
 			const text = fixed.sources[1] ?? ''
-			assert.include(text, "export const install = Effect.fn('Launchd.install')(function* (id: string)")
-			assert.include(text, "export const bare = Effect.fn('Launchd.bare')(function* (id: string)")
+			assert.include(text, "export const install = Effect.fn('Services.install')(function* (id: string)")
+			assert.include(text, "export const bare = Effect.fn('Services.bare')(function* (id: string)")
 			assert.include(text, 'const helper = Effect.fnUntraced(function* (id: string)')
-			assert.include(text, "const plain = Effect.fn('Launchd.plain')")
-			assert.include(text, "const later = Effect.fn('Launchd.later')(function* (id: string)")
+			assert.include(text, "const plain = Effect.fn('Services.plain')")
+			assert.include(text, "const later = Effect.fn('Services.later')(function* (id: string)")
 			assert.include(text, 'export function status(id: string) {')
 			assert.include(fixed.sources[0] ?? '', "Effect.fn('Notes.capture')")
 			assert.deepStrictEqual(
@@ -1517,7 +1517,7 @@ declare module '@deslop/components/web/feedback' {
 				),
 				[
 					'Write this local helper as a plain function returning its Effect; only exported functions and service methods carry spans.',
-					"Trace this exported function with Effect.fn('Launchd.status')."
+					"Trace this exported function with Effect.fn('Services.status')."
 				]
 			)
 			assert.deepStrictEqual(
@@ -4234,12 +4234,7 @@ export type Unknown = 'ready' | unknown`
 			assert.deepStrictEqual(
 				pipe(
 					result.stdout.diagnostics,
-					Array.filter(diagnostic =>
-						Array.contains(
-							['@deslop/lint(recover-named-failures)', '@deslop/lint(no-error-message-control-flow)'],
-							diagnostic.code
-						)
-					),
+					Array.filter(diagnostic => diagnostic.code === '@deslop/lint(recover-named-failures)'),
 					Array.map(
 						diagnostic =>
 							String.split(result.sources[0] ?? '', '\n')[Number.decrement(diagnostic.labels[0]?.span.line ?? 0)] ?? ''
@@ -4640,108 +4635,6 @@ export type Unknown = 'ready' | unknown`
 					)
 				}),
 				'name-by-kind'
-			)
-			assert.deepStrictEqual(lines.reported, lines.marked)
-		})
-	)
-
-	testApi.effect(
-		'rejects a guard repeated after an exit on the same test, unless something between could change it',
-		Effect.fnUntraced(function* () {
-			const lines = reportedLines(
-				yield* lintSource({
-					'guards.ts': Array.join(
-						[
-							'declare const order: {total: number}',
-							'declare function refresh(): void',
-							'declare function check(): boolean',
-							'export function discount() {',
-							'	if (order.total <= 0) return 0',
-							'	const rate = order.total > 100 ? 0.1 : 0.05',
-							'	if (order.total <= 0) return 0 // reported',
-							'	return order.total * rate',
-							'}',
-							'export function afterCall() {',
-							'	if (order.total <= 0) return 0',
-							'	refresh()',
-							'	if (order.total <= 0) return 0',
-							'	return order.total',
-							'}',
-							'export function implied() {',
-							'	if (order.total <= 0) return 0',
-							'	if (order.total < 0) return 1 // reported',
-							'	if (-1 >= order.total) return 2 // reported',
-							'	if (order.total === 0) return 3 // reported',
-							'	return order.total',
-							'}',
-							'export function differentTest() {',
-							'	if (order.total < 0) return 0',
-							'	if (order.total <= 0) return 1',
-							'	if (order.total < 5) return 2',
-							'	if (order.total > 100) return 3',
-							'	return order.total',
-							'}',
-							'export function otherSubject(limit: number) {',
-							'	if (order.total <= 0) return 0',
-							'	if (limit < 0) return 1',
-							'	return order.total',
-							'}',
-							'export function assigned() {',
-							'	if (order.total <= 0) order.total = 1',
-							'	if (order.total <= 0) return 0',
-							'	return order.total',
-							'}',
-							'export function withElse() {',
-							'	if (order.total <= 0) {',
-							'		return 0',
-							'	} else {',
-							'		order.total = 1',
-							'	}',
-							'	if (order.total <= 0) return 1',
-							'	return 2',
-							'}',
-							'export function inCallback() {',
-							'	if (order.total <= 0) return []',
-							'	return [1].map(() => { if (order.total <= 0) return 0; return 1 })',
-							'}',
-							'export function called() {',
-							'	if (check()) return 0',
-							'	if (check()) return 1',
-							'	return 2',
-							'}',
-							'export function skipped(items: number[]) {',
-							'	for (const item of items) {',
-							'		if (item < 0) continue',
-							'		if (item < 0) continue // reported',
-							'	}',
-							'}',
-							'export function either(x: number, y: number) {',
-							'	if (x === 0 || y === 0) return 0',
-							'	if (x === 0) return 1 // reported',
-							'	return x + y',
-							'}',
-							// The compiler narrows a repeated reference check, so typescript/no-unnecessary-condition owns it.
-							'export function narrowed(input: {readonly ready: boolean}) {',
-							'	if (input.ready) return 1',
-							'	if (input.ready) return 2',
-							'	return 3',
-							'}',
-							'export function discount(order: {total: number}) {',
-							'	if (order.total <= 0) return 0',
-							'	const rate = order.total > 100 ? 0.1 : 0.05',
-							'	if (order.total < 0) return 0 // reported',
-							'	return order.total * rate',
-							'}',
-							'export function kept(order: {total: number}) {',
-							'	if (order.total <= 0) return 0',
-							'	const rate = order.total > 100 ? 0.1 : 0.05',
-							'	return order.total * rate',
-							'}'
-						],
-						'\n'
-					)
-				}),
-				'no-repeated-guard'
 			)
 			assert.deepStrictEqual(lines.reported, lines.marked)
 		})

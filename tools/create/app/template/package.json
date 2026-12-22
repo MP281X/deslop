@@ -52,8 +52,7 @@
 		"iphone": {
 			"signIn": true,
 			"ios": {
-				"icon": "./src/iphone/app.icon",
-				"supportsTablet": true
+				"icon": "./src/iphone/app.icon"
 			},
 			"name": "template-app"
 		},

@@ -4,7 +4,6 @@ Every app installs with `npm install --global @deslop/<app>` and runs as `<app> 
 
 - **Secrets** go in `~/.deslop/<app>.env`, never in flags.
 - **Node** comes from Vite+: the updater runs the npm beside it.
-- **macOS.** Keep a GUI user logged in, even when installing over SSH: launch agents start only at login.
 
 ## Server
 

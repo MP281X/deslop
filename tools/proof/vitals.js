@@ -239,15 +239,11 @@ function toolsDir(home, server) {
 async function serve(home, server, ports) {
 	const {app} = server
 	const tools = toolsDir(home, server)
-	const child = spawn(
-		process.execPath,
-		[join(home, app, 'dist/server.js'), '--port', String(ports[app]), ...(server.flags?.(ports) ?? [])],
-		{
-			cwd: home,
-			env: {...process.env, HOME: home, NODE_ENV: 'development', ...(tools && {PATH: `${tools}:${process.env.PATH}`})},
-			stdio: ['ignore', 'pipe', 'pipe']
-		}
-	)
+	const child = spawn(process.execPath, [join(home, app, 'dist/server.js'), '--port', String(ports[app])], {
+		cwd: home,
+		env: {...process.env, HOME: home, NODE_ENV: 'development', ...(tools && {PATH: `${tools}:${process.env.PATH}`})},
+		stdio: ['ignore', 'pipe', 'pipe']
+	})
 	let log = ''
 	await new Promise((resolve, reject) => {
 		function read(chunk) {
@@ -328,7 +324,7 @@ async function runOnce(app, journey, seed, options, run) {
 		await send('Page.addScriptToEvaluateOnNewDocument', {source: collector(CONDITIONS.socketMs, journey.steps[0].wait)})
 		const shown = journey.servers.at(-1).app
 		const driver = pageDriver(send, options.shots && join(options.shots, `${app}-${run}`))
-		await send('Page.navigate', {url: `http://127.0.0.1:${ports[shown]}${journey.path ?? '/'}`})
+		await send('Page.navigate', {url: `http://127.0.0.1:${ports[shown]}/`})
 		const folded = width < 700
 		let loaded
 		for (const step of journey.steps.filter(found => found.folded === undefined || found.folded === folded)) {
@@ -341,7 +337,7 @@ async function runOnce(app, journey, seed, options, run) {
 			loaded ??= received
 		}
 		// Late answers and their shifts land inside the window too.
-		await sleep(journey.settle ?? 2500)
+		await sleep(2500)
 		await driver.capture('settled')
 		const vitals = await driver.evaluate('window.__vitals')
 		return {
@@ -422,25 +418,13 @@ function pageDriver(send, shots) {
 			y: point.y
 		})
 	}
-	const KEYS = {
-		Delete: {code: 'Delete', key: 'Delete', keyCode: 46},
-		Enter: {code: 'Enter', key: 'Enter', keyCode: 13, text: '\r'},
-		Escape: {code: 'Escape', key: 'Escape', keyCode: 27}
-	}
+	const DELETE = {code: 'Delete', key: 'Delete', windowsVirtualKeyCode: 46}
 	async function step(step) {
 		if (step.wait !== undefined) await find(step.wait, step.timeout)
 		if (step.click !== undefined) await click(await find(step.click, step.timeout))
-		if (step.type !== undefined) {
-			if (step.into !== undefined) await click(await find(step.into, step.timeout))
-			for (const char of step.type) {
-				await send('Input.dispatchKeyEvent', {key: char, text: char, type: 'keyDown'})
-				await send('Input.dispatchKeyEvent', {key: char, type: 'keyUp'})
-			}
-		}
-		if (step.press !== undefined) {
-			const key = KEYS[step.press]
-			await send('Input.dispatchKeyEvent', {...key, type: 'keyDown', windowsVirtualKeyCode: key.keyCode})
-			await send('Input.dispatchKeyEvent', {...key, type: 'keyUp', windowsVirtualKeyCode: key.keyCode})
+		if (step.press === 'Delete') {
+			await send('Input.dispatchKeyEvent', {...DELETE, type: 'keyDown'})
+			await send('Input.dispatchKeyEvent', {...DELETE, type: 'keyUp'})
 		}
 		// The time from the step's own input until what it should show appears, or what it removes is gone.
 		if (step.until !== undefined || step.gone !== undefined) {
@@ -550,7 +534,7 @@ if (options.serve) {
 		stops.push(await serve(home, server, ports))
 		await server.ingest?.(`http://127.0.0.1:${ports[server.app]}`)
 	}
-	console.log(`http://127.0.0.1:${ports[journey.servers.at(-1).app]}${journey.path ?? '/'}`)
+	console.log(`http://127.0.0.1:${ports[journey.servers.at(-1).app]}/`)
 	await new Promise(resolve => process.once('SIGINT', resolve).once('SIGTERM', resolve))
 	for (const stop of stops) await stop()
 	rmSync(home, {force: true, recursive: true})

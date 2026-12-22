@@ -242,24 +242,19 @@ it.effect(
 )
 
 it.effect(
-	'counts one visit on the first meaningful move across tabs and ignores joins',
+	'counts one visit across tabs once a meaningful move shows a person, and ignores joins',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
-		const seen = yield* Ref.make(0)
-		yield* presence.visits.pipe(
-			Stream.runForEach(() => Ref.update(seen, Number.increment)),
-			Effect.forkScoped
-		)
 		yield* tab(presence, GUEST, 1)
 		yield* tab(presence, GUEST, 2)
 		yield* presence.move(MoveVisitor.make({x: 0.501, y: 0.5}), 1)
-		yield* publish
-		assert.strictEqual(yield* Ref.get(seen), 0)
+		yield* TestClock.adjust('30 seconds')
+		assert.lengthOf((yield* presence.seen).visits, 0)
 		yield* presence.move(MoveVisitor.make({x: 0.2, y: 0.3}), 1)
 		yield* publish
 		yield* presence.move(MoveVisitor.make({x: 0.7, y: 0.8}), 2)
 		yield* publish
-		assert.strictEqual(yield* Ref.get(seen), 1)
+		assert.lengthOf((yield* presence.seen).visits, 1)
 	})
 )
 
@@ -353,22 +348,17 @@ it.effect(
 	'owner moves and unverified moves during an outage leave the next visitor’s alert available',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
-		const seen = yield* Ref.make(0)
-		yield* presence.visits.pipe(
-			Stream.runForEach(() => Ref.update(seen, Number.increment)),
-			Effect.forkScoped
-		)
 		const owner = User.make({id: UserId.make('github:7'), name: 'owner'})
 		yield* tab(presence, guest(GUEST.id, Option.some(owner)), 1)
 		yield* tab(presence, {...OBSERVER, authAvailable: false}, 3)
 		yield* presence.move(MoveVisitor.make({x: 0.3, y: 0.4}), 3)
 		yield* presence.move(MoveVisitor.make({x: 0.3, y: 0.4}), 1)
-		yield* publish
-		assert.strictEqual(yield* Ref.get(seen), 0)
+		yield* TestClock.adjust('30 seconds')
+		assert.lengthOf((yield* presence.seen).visits, 0)
 		yield* tab(presence, GUEST, 2)
 		yield* presence.move(MoveVisitor.make({x: 0.3, y: 0.4}), 2)
-		yield* publish
-		assert.strictEqual(yield* Ref.get(seen), 1)
+		yield* TestClock.adjust('30 seconds')
+		assert.lengthOf((yield* presence.seen).visits, 1)
 	})
 )
 
@@ -447,14 +437,9 @@ it.effect(
 )
 
 it.effect(
-	'keeps an anonymous cursor in place through a Gateway outage and counts only one visit',
+	'keeps an anonymous cursor in place through a Gateway outage',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
-		const seen = yield* Ref.make(0)
-		yield* presence.visits.pipe(
-			Stream.runForEach(() => Ref.update(seen, Number.increment)),
-			Effect.forkScoped
-		)
 		const current = yield* SubscriptionRef.make<Guest>(GUEST)
 		const visitor = yield* tab(presence, SubscriptionRef.changes(current), 1)
 		yield* presence.move(MoveVisitor.make({x: 0.2, y: 0.35}), 1)
@@ -466,8 +451,5 @@ it.effect(
 		yield* SubscriptionRef.set(current, GUEST)
 		yield* publish
 		assert.isTrue(at(visitor.own, 0.8, 0.35)(yield* visitor.latest))
-		yield* presence.move(MoveVisitor.make({x: 0.9, y: 0.35}), 1)
-		yield* publish
-		assert.strictEqual(yield* Ref.get(seen), 1)
 	})
 )

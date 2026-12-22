@@ -8,7 +8,7 @@ import {memberName, propertyKey, resolveBinding} from '#lib/ast.ts'
 import {isTestFile} from '#lib/test-api.ts'
 
 // The primitives that draw a pane's empty, missing or failed state: the web's `Empty`, the iPhone's `unavailable` and its list form, and an app's own wrapper of one.
-const STATE_CALLS = ['Empty', 'listMessage', 'unavailable', 'unavailableColumn', 'unavailableView']
+const STATE_CALLS = ['Empty', 'listMessage', 'unavailable', 'unavailableView']
 
 const CHEVRON = /^chevron\.(?:backward|down|forward|left|right|up)$/u
 
@@ -56,7 +56,7 @@ export const stateSymbol = defineRule({
 				if (Predicate.isString(node.value) && CHEVRON.test(node.value)) {
 					context.report({
 						message:
-							"A chevron belongs to the shared primitives: a row's disclosure (`turningChevron`, `RowFold`), the shell's Back or `SORT_SYMBOLS`, so it turns and points one way in every app.",
+							"A chevron belongs to the shared primitives: a row's disclosure (`turningChevron`) or the shell's Back, so it turns and points one way in every app.",
 						node
 					})
 				}

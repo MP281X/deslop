@@ -22,8 +22,6 @@ export type SwiftUIPropsEncoded<Known extends object> = Known & {
 
 export type FieldAxis = typeof FieldAxis.Type
 export const FieldAxis = Schema.Literals(['horizontal', 'vertical'])
-export type OverlayAlignment = typeof OverlayAlignment.Type
-export const OverlayAlignment = Schema.Literals(['bottom', 'bottomTrailing', 'center', 'leading', 'trailing'])
 export type ColumnAlignment = typeof ColumnAlignment.Type
 export const ColumnAlignment = Schema.Literals(['center', 'leading', 'trailing'])
 export type RowAlignment = typeof RowAlignment.Type
@@ -48,10 +46,7 @@ export type SwiftUIViewsEncoded = {
 	// SwiftUI's role is not the RN view's accessibility role, so the button takes it as `buttonRole`.
 	Button: {readonly buttonRole?: ButtonRole | undefined; readonly label?: string; readonly systemImage?: SFSymbol}
 	Column: {readonly alignment?: ColumnAlignment; readonly spacing?: number}
-	Confirmation: {readonly isPresented?: boolean; readonly title?: string; readonly titleVisibility?: 'visible'}
-	DisclosureGroup: {readonly isExpanded: boolean}
 	// A field's text is the object id of the shared state that holds it.
-	// Open on its first frame when `isExpanded`; a tap folds it after that.
 	Field: {
 		readonly autoFocus?: boolean
 		readonly axis?: FieldAxis
@@ -68,10 +63,6 @@ export type SwiftUIViewsEncoded = {
 	}
 	// Expo's ImageView takes no size or colour: a symbol's point size is a `font` modifier, its colour a `foregroundStyle`.
 	Image: {readonly systemName?: SFSymbol; readonly uiImage?: string}
-	Labeled: {readonly label?: string}
-	List: {readonly selection?: readonly (number | string)[]}
-	Overlay: {readonly alignment?: OverlayAlignment}
-	Picker: {readonly label?: string; readonly selection?: number | string; readonly systemImage?: SFSymbol}
 	Progress: {readonly value?: number | null}
 	// The React Native host inside SwiftUI sizes itself from its content.
 	RNHost: {
@@ -123,22 +114,14 @@ export const system = {
 	Alert: expoView<SwiftUIViewEncoded<'Alert'>>('Alert'),
 	Button: expoView<SwiftUIViewEncoded<'Button'>>('Button'),
 	Column: expoView<SwiftUIViewEncoded<'Column'>>('Column'),
-	// The system's confirmation dialog, which iOS grows out of its trigger, the button or row that asked.
-	Confirmation: expoView<SwiftUIViewEncoded<'Confirmation'>>('Confirmation'),
-	ContextMenu: expoView<SwiftUIPropsEncoded<object>>('ContextMenu'),
-	DisclosureGroup: expoView<SwiftUIViewEncoded<'DisclosureGroup'>>('DisclosureGroup'),
 	Field: expoView<SwiftUIViewEncoded<'Field'>>('Field'),
 	Group: expoView<SwiftUIPropsEncoded<object>>('Group'),
 	Host: <M>() => hostView<M>().prop('seedColor', CONTROL_TINT),
 	Image: image,
-	Labeled: expoView<SwiftUIViewEncoded<'Labeled'>>('Labeled'),
-	// A list with `selection` reports the rows a tap or Back leaves selected; a searchable one, each edit of its field and the scope chosen under it.
-	List: expoView<SwiftUIViewEncoded<'List'>>('List'),
+	List: expoView<SwiftUIPropsEncoded<object>>('List'),
 	Menu: expoView<SwiftUIPropsEncoded<object>>('Menu'),
 	// The screen binds `path` to its own state and hears each step the stack takes, such as a swipe back.
 	Navigation: expoView<SwiftUIPropsEncoded<object>>('Navigation'),
-	Overlay: expoView<SwiftUIViewEncoded<'Overlay'>>('Overlay'),
-	Picker: expoView<SwiftUIViewEncoded<'Picker'>>('Picker'),
 	Progress: expoView<SwiftUIViewEncoded<'Progress'>>('Progress'),
 	RNHost: expoView<SwiftUIViewEncoded<'RNHost'>>('RNHost'),
 	Scroll: expoView<SwiftUIPropsEncoded<object>>('Scroll'),
@@ -148,9 +131,6 @@ export const system = {
 	Slot: expoView<SwiftUIViewEncoded<'Slot'>>('Slot'),
 	Spacer: expoView<SwiftUIViewEncoded<'Spacer'>>('Spacer'),
 	Stack: expoView<SwiftUIViewEncoded<'Stack'>>('Stack'),
-	Swipe: expoView<SwiftUIPropsEncoded<object>>('Swipe'),
-	Tab: expoView<SwiftUIPropsEncoded<object>>('Tab'),
-	Tabs: expoView<SwiftUIPropsEncoded<object>>('Tabs'),
 	Text: expoView<SwiftUIViewEncoded<'Text'>>('Text'),
 	Toggle: expoView<SwiftUIViewEncoded<'Toggle'>>('Toggle'),
 	Toolbar: expoView<SwiftUIPropsEncoded<object>>('Toolbar'),

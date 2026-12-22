@@ -6,7 +6,7 @@ import {RpcClientError} from 'effect/rpc'
 import {Socket} from 'effect/socket'
 import {TestClock} from 'effect/testing'
 
-import {observePushTokens, observeVisibleActivityTargets} from './push.ts'
+import {observePushTokens} from './push.ts'
 
 import type {ApnsToken} from '#shared/apns.ts'
 import {AuthError, AuthReason} from '#shared/auth.ts'
@@ -103,45 +103,6 @@ it.effect(
 		yield* TestClock.adjust('2 minutes')
 		assert.isEmpty(yield* Queue.clear(phone.asked))
 		assert.isEmpty(yield* Queue.clear(phone.acknowledged))
-	})
-)
-
-it.effect(
-	'checks the same visible chapter on foreground for an Activity that arrived 100 milliseconds later',
-	Effect.fnUntraced(function* () {
-		const targets = yield* Queue.unbounded<Option.Option<string>>()
-		const foreground = yield* Queue.unbounded<boolean>()
-		const activity = yield* Ref.make(Option.none<string>())
-		const checks = yield* Queue.unbounded<string>()
-		yield* observeVisibleActivityTargets(Stream.fromQueue(targets), Stream.fromQueue(foreground)).pipe(
-			Stream.runForEach(
-				Effect.fnUntraced(function* (chapter: string) {
-					yield* Ref.update(
-						activity,
-						Option.filter(current => current !== chapter)
-					)
-					yield* Queue.offer(checks, chapter)
-				})
-			),
-			Effect.forkChild
-		)
-		yield* Queue.offer(foreground, true)
-		yield* Queue.offer(targets, Option.some('manga:245'))
-		assert.strictEqual(yield* Queue.take(checks), 'manga:245')
-		yield* TestClock.adjust('100 millis')
-		yield* Ref.set(activity, Option.some('manga:245'))
-		yield* Queue.offer(foreground, false)
-		yield* TestClock.adjust('1 second')
-		assert.isTrue(Option.contains(yield* Ref.get(activity), 'manga:245'))
-		assert.isEmpty(yield* Queue.clear(checks))
-		yield* Queue.offer(foreground, true)
-		yield* TestClock.adjust('1 millis')
-		assert.deepStrictEqual(yield* Queue.clear(checks), ['manga:245'])
-		assert.isTrue(Option.isNone(yield* Ref.get(activity)))
-		yield* Queue.offer(foreground, true)
-		yield* Queue.offer(targets, Option.some('manga:245'))
-		yield* TestClock.adjust('1 millis')
-		assert.isEmpty(yield* Queue.clear(checks))
 	})
 )
 

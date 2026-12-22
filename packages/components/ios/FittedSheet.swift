@@ -15,20 +15,3 @@ struct FittedSheet: ViewModifier, Record {
       .presentationDetents([height > 0 ? .height(height) : .medium])
   }
 }
-
-internal enum WriteFeedback: String, Enumerable {
-  case success
-  case error
-}
-
-// One haptic as a write completes: the system's success or error, played each time `count` changes.
-struct WriteHaptic: ViewModifier, Record {
-  @Field var count: Int = 0
-  @Field var feedback: WriteFeedback = .success
-
-  func body(content: Content) -> some View {
-    content.sensoryFeedback(trigger: count) { _, _ in
-      feedback == .success ? .success : .error
-    }
-  }
-}

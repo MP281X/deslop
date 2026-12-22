@@ -3,18 +3,19 @@ import type {Native} from '@effect/ui-native'
 import {Array, Function, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {Beside} from './beside.ts'
+import type {ColumnLayout} from './beside.ts'
 import {symbolOf} from './commands.ts'
 import type {ItemMarkOptions} from './mark.ts'
+import type {WriteFeedback} from './modifiers.ts'
 import type {Leaf} from './pane.ts'
 import {chosenAct, encodeItems, encodeJson, inksOf} from './rows.ts'
-import type {AccountOptions, ColumnLayout, Writes} from './split.ts'
 import {packageView} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 import type {Theme} from './theme.ts'
 import {encodeUndo, undoEvent, undoPressed} from './undo.ts'
 
 import {Control, Profile, checkedActions} from '#src/shared/model.ts'
-import type {MenuItem, Press, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
+import type {MenuItem, Press, SignedIn, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 import {pickMenu, rangePick} from '#src/shared/range.ts'
 import type {PickOptions, RangeOptions} from '#src/shared/range.ts'
 import type {State} from '#src/shared/tokens.ts'
@@ -33,6 +34,16 @@ export type SidebarItemOptions = {
 	// A state that needs a look, as a dot in its ink.
 	readonly tone?: State | undefined
 }
+
+// The account behind the sidebar's button: the screen's `accountSignOut`.
+export type AccountOptions = {
+	readonly account: Option.Option<SignedIn>
+	readonly pending: boolean
+	readonly press: Press
+}
+
+// Each completed write as one haptic: `count` grows by one per write, `feedback` says how the last one ended.
+export type Writes = {readonly count: number; readonly feedback: WriteFeedback}
 
 type SidebarPageEncoded = {
 	readonly accent: string
@@ -149,7 +160,8 @@ export function sidebarPage<M>(
 		// Hears a picture that would not load, made with `lostPicture`.
 		readonly lost?: Press | undefined
 		readonly main: (layout: ColumnLayout) => Leaf<M>
-		readonly open: Press
+		// Hears the item chosen; a page with none has nothing to open.
+		readonly open?: Press | undefined
 		// Over everything, such as an alert.
 		readonly over?: Leaf<M> | undefined
 		// What the page narrows to, such as one tag's notes: its symbol takes the tint while anything but the first choice is shown.
@@ -217,7 +229,7 @@ export function sidebarPage<M>(
 				: options.range.choose(undo, 'range', chosenPick('range'))
 			const pick = Predicate.isUndefined(options.pick) ? range : options.pick.choose(range, 'pick', chosenPick('pick'))
 			const acts = Predicate.isUndefined(options.controls) ? pick : options.controls.choose(pick, 'act', chosenAct)
-			const opens = options.open(acts, 'open')
+			const opens = Predicate.isUndefined(options.open) ? acts : options.open(acts, 'open')
 			const wants = Predicate.isUndefined(options.wants) ? opens : options.wants(opens, 'wants')
 			const heard = Predicate.isUndefined(options.lost) ? wants : options.lost(wants, 'lost')
 			return ui

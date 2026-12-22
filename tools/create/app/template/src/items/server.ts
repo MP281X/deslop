@@ -33,14 +33,6 @@ export class Items extends Context.Service<Items>()('@deslop/template-app/items/
 				sql.withTransaction,
 				Effect.mapError(cause => ItemsError.make({cause: Option.some(cause), message: 'The item could not be added.'}))
 			),
-			detail: Effect.fn('Items.detail')(
-				SqlSchema.findOneOption({
-					Request: ItemId,
-					Result: Schema.Struct({body: Schema.String}),
-					execute: id => sql`SELECT body FROM ${sql(Item.table)} WHERE id = ${id}`
-				}),
-				Effect.mapError(cause => ItemsError.make({cause: Option.some(cause), message: 'The item could not be read.'}))
-			),
 			list: items,
 			// The items now, and again after each change to them.
 			watch: Reactivity.stream(items, ['items'])

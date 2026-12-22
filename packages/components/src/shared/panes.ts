@@ -1,4 +1,4 @@
-import {Array, Option, Order, Record, Schema, Struct, Tuple, pipe} from 'effect'
+import {Option, Schema} from 'effect'
 
 import {UiSchema} from 'effect/ui'
 
@@ -27,26 +27,4 @@ export function paneProblem(read: PaneRead) {
 			Option.some({cause: updateToRead(outdated.app), retry: false, title: couldNotLoad(outdated.noun)}),
 		Ready: () => Option.none()
 	})
-}
-
-// Rows in the order the person last saw while they hold the list, a row open or chosen or the pointer over it: a live re-sort waits until they let go. Rows still there keep their places, new ones join at the end in their new order, and gone ones leave.
-export function stableOrder<A>(
-	rows: readonly A[],
-	options: {readonly held: boolean; readonly id: (row: A) => string; readonly shown: readonly string[]}
-) {
-	if (!options.held) return rows
-	const places = Record.fromEntries(Array.map(options.shown, (id, index) => Tuple.make(id, index)))
-	return pipe(
-		rows,
-		Array.map((row, index) => ({
-			place: pipe(
-				places,
-				Record.get(options.id(row)),
-				Option.getOrElse(() => options.shown.length + index)
-			),
-			row
-		})),
-		Array.sortWith(Struct.get('place'), Order.Number),
-		Array.map(Struct.get('row'))
-	)
 }

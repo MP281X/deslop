@@ -1,8 +1,5 @@
-import {platform} from 'node:process'
-
 import {Array, Config, Effect, FileSystem, Path, String, pipe} from 'effect'
 
-import {agentStatus, installAgent, installUpdateAgent, restartAgent, uninstallAgents} from '#server/launchd.ts'
 import {executeProcess} from '#server/process.ts'
 
 // The apps' own slice, beside the app.slice where agents run: under contention the apps get ten times an agent's CPU share, and reclaim spares their first gigabyte. Both weigh only what the apps use, so idle apps take nothing from agents.
@@ -27,7 +24,6 @@ export const installService = Effect.fn('Services.installService')(function* (
 	command: string[],
 	options: {restart?: false} = {}
 ) {
-	if (platform === 'darwin') return yield* installAgent(name, command)
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const home = yield* Config.String('HOME')
@@ -55,7 +51,6 @@ export const installUpdateService = Effect.fn('Services.installUpdateService')(f
 	name: string,
 	command: string[]
 ) {
-	if (platform === 'darwin') return yield* installUpdateAgent(name, command)
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const directory = yield* unitDirectory
@@ -75,12 +70,11 @@ export const installUpdateService = Effect.fn('Services.installUpdateService')(f
 })
 
 export const uninstallService = Effect.fn('Services.uninstallService')(function* (name: string) {
-	if (platform === 'darwin') return yield* uninstallAgents(name)
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const directory = yield* unitDirectory
 	yield* systemctl('disable', '--now', `deslop-${name}-update.timer`, `deslop-${name}.service`)
-	// The timer's oneshot may already be running; stopping waits for it, as launchd's bootout does for its agent.
+	// The timer's oneshot may already be running; stopping waits for it.
 	yield* systemctl('stop', `deslop-${name}-update.service`)
 	yield* Effect.forEach(
 		[`deslop-${name}.service`, `deslop-${name}-update.service`, `deslop-${name}-update.timer`],
@@ -92,11 +86,9 @@ export const uninstallService = Effect.fn('Services.uninstallService')(function*
 })
 
 export function serviceStatus(name: string) {
-	if (platform === 'darwin') return agentStatus(name)
 	return systemctl('show', `deslop-${name}.service`, '--property=LoadState,ActiveState,SubState,MainPID')
 }
 
 export function restartService(name: string) {
-	if (platform === 'darwin') return restartAgent(name)
 	return systemctl('restart', `deslop-${name}.service`)
 }

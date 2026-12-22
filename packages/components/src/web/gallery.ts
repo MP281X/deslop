@@ -17,7 +17,7 @@ import {List} from './list.ts'
 import {Shell} from './shell.ts'
 import type {AccountOptions} from './shell.ts'
 import {Avatar, Mark, quantity} from './status.ts'
-import {Cell, Meta, RowTarget, Swap, Table, TableGroup, TableRow, Text} from './table.ts'
+import {Cell, Meta, RowTarget, Table, TableGroup, TableRow, Text} from './table.ts'
 import {Tiles} from './tiles.ts'
 import {CodeRow, CodeTile, Line, LineChange, LineLead, LineRide, LineRow, LineStop, LineTrip, Ticket} from './trip.ts'
 import type {RideOptions} from './trip.ts'
@@ -375,7 +375,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 					menu: {choose, items: [deleteItem('remove:ada', {disabled: false})], label: 'ada'},
 					rows: [],
 					title: 'ada',
-					trailing: Swap(h, {act: {label: 'Remove ada', press: still, text: 'Remove'}, rest: '~$8.70'})
+					trailing: '~$8.70'
 				},
 				{count: 200, key: 'notes', rows: NOTES, title: 'Notes'}
 			],

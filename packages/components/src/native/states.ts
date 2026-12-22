@@ -2,7 +2,7 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Option} from 'effect'
 
-import {Modifier, listSurface} from './modifiers.ts'
+import {Modifier} from './modifiers.ts'
 import {NO_SEPARATOR} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
@@ -84,19 +84,7 @@ export function listMessage<M>(ui: SwiftUI, options: Parameters<typeof unavailab
 	}).key('none')
 }
 
-// The shape of the rows a first read will fill, so the placeholder list is the list that lands: its style, its row count and whether rows end on a figure.
-export type PlaceholderOptions = {
-	// A figure at each row's end, such as a size or a time.
-	readonly figure?: boolean | undefined
-	// Apple's inset groups on the black canvas, as a grouped list draws them; otherwise plain rows edge to edge.
-	readonly grouped?: boolean | undefined
-	readonly rows?: number | undefined
-}
-
-// A plain list of rows that end on a figure: the default for a column's first read.
-export const PLAIN_PLACEHOLDER: PlaceholderOptions = {figure: true}
-
-function placeholderRow<M>(ui: SwiftUI, index: number, options: PlaceholderOptions = PLAIN_PLACEHOLDER) {
+function placeholderRow<M>(ui: SwiftUI, index: number) {
 	return ui
 		.Stack<M>()
 		.key(`placeholder:${index}`)
@@ -115,32 +103,28 @@ function placeholderRow<M>(ui: SwiftUI, index: number, options: PlaceholderOptio
 						.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')})])
 				),
 			ui.Spacer<M>(),
-			options.figure !== false &&
-				ui
-					.Text<M>()
-					.prop('text', '000 MB')
-					.prop('modifiers', [
-						Modifier.cases.font.make({design: Option.some('monospaced'), textStyle: Option.some('subheadline')})
-					])
+			ui
+				.Text<M>()
+				.prop('text', '000 MB')
+				.prop('modifiers', [
+					Modifier.cases.font.make({design: Option.some('monospaced'), textStyle: Option.some('subheadline')})
+				])
 		)
 }
 
 const PLACEHOLDER = [
+	Modifier.cases.listStyle.make({style: 'insetGrouped'}),
 	Modifier.cases.redacted.make({reasons: ['placeholder']}),
 	Modifier.cases.disabled.make({disabled: true}),
 	Modifier.cases.accessibilityLabel.make({label: 'Loading'})
 ]
 
-// A pane's first read: the list it will become, plain or in inset groups, its rows as placeholders, so the rows land where the shapes stood.
-export function loadingView<M>(ui: SwiftUI, options: PlaceholderOptions) {
-	const rows = Array.makeBy(options.rows ?? 10, index => placeholderRow<M>(ui, index, options))
+// A pane's first read: the grouped list it will become, its rows as placeholders, so the rows land where the shapes stood.
+export function loadingView<M>(ui: SwiftUI) {
+	const rows = Array.makeBy(10, index => placeholderRow<M>(ui, index))
 	return ui
 		.List<M>()
 		.key('loading')
-		.prop('modifiers', [...listSurface({grouped: options.grouped, meterRows: false, selected: []}), ...PLACEHOLDER])
-		.children(
-			options.grouped === true
-				? ui.Section<M>().key('placeholders').children(ui.Slot<M>().prop('name', 'content').children(rows))
-				: rows
-		)
+		.prop('modifiers', PLACEHOLDER)
+		.children(ui.Section<M>().key('placeholders').children(ui.Slot<M>().prop('name', 'content').children(rows)))
 }

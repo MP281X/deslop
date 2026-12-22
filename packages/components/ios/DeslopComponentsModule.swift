@@ -41,11 +41,6 @@ public class DeslopComponentsModule: Module {
 
     ExpoUIView(RemoteImageView.self)
     ExpoUIView(MirrorChartView.self)
-    ExpoUIView(MeterRingView.self)
-    ExpoUIView(PaneSplitView.self)
-    ExpoUIView(PaneColumnView.self)
-    ExpoUIView(PaneToolbarItemView.self)
-    ExpoUIView(PaneRowView.self)
     ExpoUIView(FlowStackView.self)
     ExpoUIView(RowListView.self)
     ExpoUIView(SidebarPageView.self)
@@ -63,50 +58,13 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("readerChrome") { params, appContext, eventDispatcher in
         try ReaderChrome(from: params, appContext: appContext, eventDispatcher: eventDispatcher)
       }
-      ViewModifierRegistry.register("searchScopes") { params, appContext, eventDispatcher in
-        try SearchScopes(from: params, appContext: appContext, eventDispatcher: eventDispatcher)
-      }
       ViewModifierRegistry.register("keyboardDismiss") { params, appContext, _ in
         try KeyboardDismiss(from: params, appContext: appContext)
-      }
-      ViewModifierRegistry.register("meterTrack") { _, _, _ in
-        MeterTrack()
-      }
-      ViewModifierRegistry.register("meterRows") { _, _, _ in
-        MeterRows()
-      }
-      ViewModifierRegistry.register("timelineMark") { params, appContext, _ in
-        try TimelineMark(from: params, appContext: appContext)
-      }
-      ViewModifierRegistry.register("paneList") { params, appContext, _ in
-        try PaneList(from: params, appContext: appContext)
-      }
-      ViewModifierRegistry.register("pageRoom") { params, appContext, _ in
-        try PageRoom(from: params, appContext: appContext)
-      }
-      ViewModifierRegistry.register("pageTail") { _, _, _ in
-        PageTail()
-      }
-      ViewModifierRegistry.register("rowAnchor") { params, appContext, _ in
-        try RowAnchor(from: params, appContext: appContext)
       }
       ViewModifierRegistry.register("fittedSheet") { params, appContext, _ in
         try FittedSheet(from: params, appContext: appContext)
       }
-      ViewModifierRegistry.register("writeHaptic") { params, appContext, _ in
-        try WriteHaptic(from: params, appContext: appContext)
-      }
-      ViewModifierRegistry.register("largeContentViewer") { _, _, _ in
-        LargeContentViewer()
-      }
     }
-  }
-}
-
-// A control that keeps its size at any reader's text size, as the system's tab bar does, shows its label enlarged on a long press at the accessibility sizes.
-struct LargeContentViewer: ViewModifier {
-  func body(content: Content) -> some View {
-    content.accessibilityShowsLargeContentViewer()
   }
 }
 

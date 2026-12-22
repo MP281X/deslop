@@ -29,7 +29,6 @@ const looking = Looking.make({
 it('heads the page with how many look now and how many have the CV open, and names them', () => {
 	const found = lookingOf(AsyncResult.success(looking), Option.some(AT))
 	assert.strictEqual(found.line, 'Live · 3 looking now · 2 on CV')
-	assert.deepStrictEqual(found.summary, Option.some('3 looking now · 2 on CV'))
 	assert.strictEqual(found.title, '3 looking now')
 	assert.strictEqual(found.subtitle, 'public-login, Guest-3fa2c1, and Guest-91be04')
 	assert.strictEqual(found.tap, 'toggle')
@@ -67,7 +66,6 @@ it('asks the owner to sign in when the server does, and never replaces the CV', 
 	const found = lookingOf(signIn, Option.none())
 	assert.strictEqual(found.line, 'Offline')
 	assert.strictEqual(found.tap, 'signIn')
-	assert.isTrue(Option.isNone(found.summary))
 })
 
 it('tells an account that is not the owner that visitors are the owner’s', () => {

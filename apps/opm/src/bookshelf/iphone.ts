@@ -55,7 +55,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 								system
 									.Group<never>()
 									.key('shelf')
-									.prop('modifiers', [Modifier.cases.ignoreSafeArea.make({edges: Option.none()})])
+									.prop('modifiers', [Modifier.cases.ignoreSafeArea.make({})])
 									.children(shelf),
 								Predicate.isNotUndefined(page) &&
 									system

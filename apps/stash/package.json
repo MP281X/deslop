@@ -66,7 +66,6 @@
 			"signIn": true,
 			"ios": {
 				"appleTeamId": "99K7MQUK7F",
-				"deploymentTarget": "26.0",
 				"entitlements": {
 					"aps-environment": "production",
 					"com.apple.security.application-groups": [
@@ -82,8 +81,7 @@
 					"UIBackgroundModes": [
 						"remote-notification"
 					]
-				},
-				"supportsTablet": true
+				}
 			},
 			"name": "Stash",
 			"serverPlist": true,

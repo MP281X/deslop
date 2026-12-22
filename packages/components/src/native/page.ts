@@ -1,8 +1,9 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Duration, Effect, Function, Option, Predicate, Schema, Stream, String, Struct, pipe} from 'effect'
+import {Array, Duration, Effect, Function, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
 import {Component, Mount, UiSchema} from 'effect/ui'
+import {PlatformColor} from 'react-native'
 
 import {Modifier} from './modifiers.ts'
 import type {Leaf} from './pane.ts'
@@ -37,7 +38,7 @@ const placeAfter = Effect.fnUntraced(function* (
 	wait: Duration.Duration
 ) {
 	yield* Effect.sleep(wait)
-	// A page whose place is its first line opens at its natural top, under the whole large title: placing that line would scroll it under a bar laid out collapsed.
+	// A page whose place is its first line opens at its natural top.
 	if (place.value === place.first) return
 	// Only SwiftUI's own writes are undone: nothing yet, the top a rebuilt scroll view reports, or the place itself, which a scroll view built after it was set ignores without writing its own top, as the first unfold after launch does. A reader's scroll to another line stays.
 	if (!Array.contains(['', place.first, place.value], state.getValue())) return
@@ -96,63 +97,46 @@ const NativePlace = Component.define({
 	update: {Attached: ($, event) => $.evolve({id: Option.some(event.id)}), Placed: $ => $.evolve({placed: true})}
 })
 
-// A reading page that scrolls as one document, such as a CV: its parts stacked under the title, each a run of lines. Swift names the line `n` of part `id` as `id:n`. The line at its top is the screen's `place`, so a fold or a rotation keeps it there to the line, and each scroll reports the new one to `moved` as a `globalEvent`.
+// A reading page that scrolls as one document, such as a CV. Swift names its line `n` as `key:n`. The line at its top is the screen's `place`, so a fold or a rotation keeps it there to the line, and each scroll reports the new one to `moved` as a `globalEvent`.
 export function anchoredPage<M>(
 	h: Native.H<M>,
 	ui: SwiftUI,
-	options: {
-		readonly key: string
-		readonly moved: Press
-		readonly parts: readonly {readonly id: string; readonly lines: readonly Leaf<M>[]}[]
-		readonly place: string
-	}
+	options: {readonly key: string; readonly lines: readonly Leaf<M>[]; readonly moved: Press; readonly place: string}
 ) {
 	return NativePlace(h, {
 		key: options.key,
 		view: field => {
-			const first = `${pipe(
-				Array.head(options.parts),
-				Option.map(Struct.get('id')),
-				Option.getOrElse(Function.constant(''))
-			)}:0`
-			const tail = Option.map(Array.last(options.parts), part => `${part.id}:0`)
 			const column = ui
 				.Column<M>()
 				.prop('alignment', 'leading')
 				.prop('spacing', 0)
 				.prop('modifiers', [
 					Modifier.cases.scrollTargetLayout.make({}),
-					Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
-					// Only a page with multiple parts needs room to align its final heading at the top.
-					Modifier.cases.pageRoom.make({atTop: options.place === first})
+					Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
 				])
 				.children(
-					Array.flatMap(options.parts, part =>
-						Array.map(part.lines, (line, index) =>
-							ui
-								.Column<M>()
-								.key(`${part.id}:${index}`)
-								.prop('alignment', 'leading')
-								.prop('spacing', 0)
-								.prop('modifiers', [
-									Modifier.cases.id.make({id: `${part.id}:${index}`}),
-									Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
-									...(Option.contains(tail, `${part.id}:${index}`) ? [Modifier.cases.pageTail.make({})] : [])
-								])
-								.children(line)
-						)
+					Array.map(options.lines, (line, index) =>
+						ui
+							.Column<M>()
+							.key(`${options.key}:${index}`)
+							.prop('alignment', 'leading')
+							.prop('spacing', 0)
+							.prop('modifiers', [
+								Modifier.cases.id.make({id: `${options.key}:${index}`}),
+								Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
+							])
+							.children(line)
 					)
 				)
 			// The scroll view appears only once its place is bound, so one rebuilt by a fold opens at the part it was on rather than at the top.
-			return field.bind(ui.Group<M>(), {first, value: options.place}).children(
+			return field.bind(ui.Group<M>(), {first: `${options.key}:0`, value: options.place}).children(
 				Option.match(field.id, {
 					onNone: Function.constNull,
 					onSome: id => {
 						const scroll = ui.Scroll<M>().prop('modifiers', [
-							// Lines of text pass under the title, where a soft edge leaves them legible enough to collide with it: the hard edge is the system's for dense text.
-							Modifier.cases.scrollEdgeEffectStyle.make({edges: 'top', style: 'hard'}),
-							Modifier.cases.scrollEdgeEffectStyle.make({edges: 'bottom', style: 'soft'}),
-							Modifier.cases.scrollPosition.make({anchor: 'top', id})
+							Modifier.cases.scrollPosition.make({anchor: 'top', id}),
+							// Text read straight down has no cards to set off, so it stands on plain paper, not the grouped grey behind other pages.
+							Modifier.cases.background.make({style: PlatformColor('systemBackground')})
 						])
 						return (field.placed ? options.moved(scroll, 'globalEvent') : scroll).children(column)
 					}

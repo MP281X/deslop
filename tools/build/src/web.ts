@@ -2,7 +2,7 @@
 
 import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
-import {Array, Effect, FileSystem, Hash, Option, Path, Predicate, Record, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Hash, Option, Path, Record, Schema, String, pipe} from 'effect'
 
 import {build} from 'vite-plus'
 import type {Plugin, PluginOption} from 'vite-plus'
@@ -40,9 +40,7 @@ class Web extends Schema.Class<Web, {readonly brand: unique symbol}>('build/Web'
 }) {}
 
 export type WebManifest = typeof WebManifest.Type
-export const WebManifest = Schema.fromJsonString(
-	Schema.Struct({config: Schema.Union([Schema.Struct({service: Schema.Literal(true)}), Schema.Struct({web: Web})])})
-)
+export const WebManifest = Schema.fromJsonString(Schema.Struct({config: Schema.Struct({web: Web})}))
 
 function escaped(value: string) {
 	return pipe(value, String.replaceAll('&', '&amp;'), String.replaceAll('<', '&lt;'), String.replaceAll('"', '&quot;'))
@@ -143,18 +141,16 @@ ${frame.html}
 
 const buildApp = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
-	const config = (yield* Schema.decodeEffect(WebManifest)(yield* fs.readFileString('package.json'))).config
-	const service = Predicate.hasProperty(config, 'service')
-	if (!service) yield* buildClient(config.web)
-	const server = service ? {heap: 512, tools: []} : config.web
+	const web = (yield* Schema.decodeEffect(WebManifest)(yield* fs.readFileString('package.json'))).config.web
+	yield* buildClient(web)
 	yield* Effect.tryPromise({
 		catch: cause => WebBuildError.make({cause, message: 'Server pack failed'}),
 		try: () =>
 			pack({
-				banner: `#!/usr/bin/env -S node --max-old-space-size=${server.heap} --report-on-fatalerror`,
-				// Never package a stale client when an app becomes a backend service.
-				clean: service,
-				copy: Array.map(server.tools, from => ({from, to: 'bin'})),
+				banner: `#!/usr/bin/env -S node --max-old-space-size=${web.heap} --report-on-fatalerror`,
+				// The client built beside it stays.
+				clean: false,
+				copy: Array.map(web.tools, from => ({from, to: 'bin'})),
 				deps: {alwaysBundle: [/./u], onlyBundle: false},
 				entry: ['src/server.ts'],
 				// The icon a server serves at /icon, as its SVG markup, and the fonts an MCP view carries inside its sandboxed page.

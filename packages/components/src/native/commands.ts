@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, Schema} from 'effect'
+import {Array, Option, Schema} from 'effect'
 
 import {PlatformColor} from 'react-native'
 
@@ -40,17 +40,11 @@ export function symbolOf(item: MenuItem | ToolbarAction) {
 	return Option.getOrUndefined(Option.orElse(item.nativeSymbol, () => item.symbol))
 }
 
-// A swiped action's fill: red for what can't be undone, the app's tint for any other, as Mail fills its own.
-function swipeTint(item: {readonly destructive: boolean}, tint: Option.Option<string>) {
-	if (item.destructive) return Option.some(Modifier.cases.tint.make({tint: PlatformColor('systemRed')}))
-	return Option.map(tint, found => Modifier.cases.tint.make({tint: found}))
-}
-
 export function command<M>(
 	ui: SwiftUI,
 	item: MenuItem,
 	choose: ToolbarOptions['choose'],
-	look: {neutral?: boolean; swiped?: {readonly tint: Option.Option<string>}; titled?: boolean} = {}
+	look: {neutral?: boolean; titled?: boolean} = {}
 ) {
 	const neutral = look.neutral === true ? [neutralTint] : Array.empty<Modifier>()
 	if (Control.isAnyOf(['Choice'])(item)) {
@@ -82,19 +76,15 @@ export function command<M>(
 					)
 			: ui.Button<M>().key(item.id).prop('label', item.label).prop('systemImage', symbolOf(item))
 		)
-			// A destructive role in a swipe lets UIKit take the row out at once, before the confirmation, so the later removal finds one row fewer than the list holds: the swipe takes the red tint alone.
-			.prop('buttonRole', destructive && Predicate.isUndefined(look.swiped) ? 'destructive' : undefined)
+			.prop('buttonRole', destructive ? 'destructive' : undefined)
 			.prop('modifiers', [
 				...(look.titled === true ? [Modifier.cases.accessibilityLabel.make({label: item.label})] : Array.empty()),
-				...(destructive && Predicate.isUndefined(look.swiped)
+				...(destructive
 					? [
 							Modifier.cases.foregroundStyle.make({style: PlatformColor('systemRed')}),
 							Modifier.cases.tint.make({tint: PlatformColor('systemRed')})
 						]
 					: neutral),
-				...Option.toArray(
-					Option.flatMap(Option.fromUndefinedOr(look.swiped), swiped => swipeTint({destructive}, swiped.tint))
-				),
 				Modifier.cases.disabled.make({disabled: item.disabled})
 			]),
 		'buttonPress',

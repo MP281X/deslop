@@ -60,12 +60,11 @@ export function replaceSheet(h: PhoneHost, screen: GatewayScreen, theme: Theme, 
 						system,
 						'error',
 						'',
-						fact<never>(system, theme, {
+						fact<never>(system, {
 							color: iphonePalettes[theme.scheme].error,
 							id: 'error',
 							mark: stateMark<never>(system, theme.scheme, 'error', 'Error'),
-							name: text,
-							wrap: true
+							name: text
 						})
 					)
 				)

@@ -4,7 +4,7 @@ Pod::Spec.new do |s|
   s.summary = 'Portfolio prints its bundled CV.'
   s.author = 'mp281x'
   s.homepage = 'https://github.com/MP281X/deslop'
-  s.platforms = { :ios => '26.0' }
+  s.platforms = { :ios => '27.1' }
   s.source = { :path => '.' }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
