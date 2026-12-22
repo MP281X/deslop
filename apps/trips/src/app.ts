@@ -73,7 +73,6 @@ const Screen = definition.make({
 		openingDocument: Option.none(),
 		query: '',
 		reachable: true,
-		renumbered: [],
 		route: $.props.route,
 		savedDocuments: [],
 
@@ -103,12 +102,7 @@ const Screen = definition.make({
 				flights,
 				Option.filter(() => loaded),
 				Option.map(rows =>
-					itinerary(rows, now, documents, {
-						current: !read.local && !read.stale,
-						renumbered: model.renumbered,
-						saved: model.savedDocuments,
-						target
-					})
+					itinerary(rows, now, documents, {current: !read.local && !read.stale, saved: model.savedDocuments, target})
 				)
 			)
 		}
@@ -156,8 +150,7 @@ const Screen = definition.make({
 					legActions(day, index, {
 						documents: Option.match(listed, {onNone: Array.empty<TripDocument>, onSome: Struct.get('documents')}),
 						live: writable,
-						local: read.local,
-						now
+						local: read.local
 					})
 				)
 		})

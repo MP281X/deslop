@@ -20,7 +20,7 @@ import type {Flight, FlightId} from '#flights/contract.ts'
 import {cancelledOf, departureOf, gateAt, HOUR, labelled, line, postOf, routeOf, titleOf} from '#flights/shared.ts'
 import {autoStartOf, stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
-import type {AlertCategory, AlertDelivery, Device, SentAlert} from '#push/contract.ts'
+import type {AlertCategory, AlertDelivery, Device} from '#push/contract.ts'
 import type {Alert} from '#push/policy.ts'
 
 // ActivityKit ends a Live Activity after eight hours; half an hour stays in reserve for delays.
@@ -52,13 +52,8 @@ function stepped(alert: Alert) {
 	return alert.category === 'delay' || alert.category === 'connection'
 }
 
-// A gate is a value each phone must end on, so it is reconciled per device, never skipped for a flight-wide record; the other categories are once per flight.
-export function perDevice(alert: Alert) {
-	return Option.isSome(alert.value) && !stepped(alert)
-}
-
 // `sent` holds the keys sent for the flight, oldest first.
-export function announced(sent: readonly (SentAlert | AlertDelivery)[], alert: Alert) {
+export function announced(sent: readonly AlertDelivery[], alert: Alert) {
 	if (Option.isNone(alert.value) || stepped(alert)) {
 		return Array.some(
 			sent,
@@ -95,7 +90,6 @@ export function activityPhones(devices: readonly Device[], activity: {bundle: st
 // A change rides only the Activity on its registered phone.
 export function ridingAlerts(
 	alerts: readonly Alert[],
-	sent: readonly SentAlert[],
 	deliveries: readonly AlertDelivery[],
 	devices: readonly Device[],
 	activity: {bundle: string; phone: Activity['phone']}
@@ -105,7 +99,6 @@ export function ridingAlerts(
 		alerts,
 		alert =>
 			Array.contains(ACTIVITY_CATEGORIES, alert.category) &&
-			(perDevice(alert) || !announced(sent, alert)) &&
 			Array.isReadonlyArrayNonEmpty(unannouncedDevices(phones, deliveries, alert))
 	)
 }

@@ -1,39 +1,11 @@
-import {Array, DateTime, Duration, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
+import {Array, Number, Option, Schema, Struct, pipe} from 'effect'
 
 import type {SymbolName} from '@deslop/components/model'
 
 import type {Flight} from '#flights/contract.ts'
-import {PLACE_WORDS, arrivalOf, cancelledOf, departureOf, isBooked} from '#flights/shared.ts'
+import {PLACE_WORDS, isBooked} from '#flights/shared.ts'
 import type {TripDay, TripDocument} from '#itinerary/screen.ts'
-import {divertedOf} from '#journey/shared.ts'
 import {Message} from '#workspace/screen.ts'
-
-// Only airports come from a directory with verified coordinates. A station name alone is ambiguous, so a change between trains offers none.
-function transferPoint(inbound: Flight, next: Flight, now: DateTime.Utc) {
-	if (inbound.mode !== 'flight' && next.mode !== 'flight') return Option.none()
-	const airport = next.mode === 'flight' ? next.from : inbound.to
-	const latitude = Option.getOrUndefined(airport.latitude)
-	const longitude = Option.getOrUndefined(airport.longitude)
-	if (
-		Predicate.isUndefined(latitude) ||
-		Predicate.isUndefined(longitude) ||
-		(latitude === 0 && longitude === 0) ||
-		Math.abs(latitude) > 90 ||
-		Math.abs(longitude) > 180 ||
-		divertedOf(inbound) ||
-		divertedOf(next) ||
-		cancelledOf(inbound) ||
-		cancelledOf(next) ||
-		!DateTime.isLessThan(now, departureOf(next)) ||
-		!DateTime.between(now, {
-			maximum: DateTime.addDuration(arrivalOf(inbound), Duration.hours(1)),
-			minimum: DateTime.subtractDuration(arrivalOf(inbound), Duration.hours(1))
-		})
-	) {
-		return Option.none()
-	}
-	return Option.some({latitude, longitude, name: airport.name})
-}
 
 // Names one action of one leg, `<leg>:ticket:<document>`, in every menu that offers it.
 export type LegActionId = typeof LegActionId.Type
@@ -50,26 +22,17 @@ export type LegAction = {
 	readonly symbol: SymbolName
 }
 
-// Everything a leg offers beyond what its card already shows: its ticket as it was sent, its stations in Maps, the way to its flight, the operator's own tracker, and its delete, last. A saved board opens only the tickets kept with it and takes no delete.
+// Everything a leg offers beyond what its card already shows: its ticket as it was sent, its stations in Maps, the operator's own tracker, and its delete, last. A saved board opens only the tickets kept with it and takes no delete.
 export function legActions(
 	day: TripDay,
 	index: number,
-	options: {
-		readonly documents: readonly TripDocument[]
-		readonly live: boolean
-		readonly local: boolean
-		readonly now: DateTime.Utc
-	}
+	options: {readonly documents: readonly TripDocument[]; readonly live: boolean; readonly local: boolean}
 ) {
 	const leg = day.legs[index] ?? Array.headNonEmpty(day.legs)
 	const tickets = Array.filter(options.documents, doc => doc.flightId === leg.id && (!options.local || doc.saved))
 	function idOf(name: string) {
 		return LegActionId.make(`${leg.id}:${name}`)
 	}
-	const transfer = Option.flatMap(
-		Option.all([Array.get(day.journey, index), Array.get(day.journey, Number.increment(index))]),
-		pair => transferPoint(pair[0], pair[1], options.now)
-	)
 	function maps(id: string, name: string, url: string) {
 		return {
 			destructive: false,
@@ -97,20 +60,6 @@ export function legActions(
 		}),
 		maps('from', leg.from, leg.fromMapUrl),
 		maps('to', leg.to, leg.toMapUrl),
-		...Option.toArray(
-			Option.map(
-				transfer,
-				point =>
-					({
-						destructive: false,
-						href: Option.none(),
-						id: idOf('distance'),
-						label: `Check distance to ${point.name}`,
-						message: Message.CheckDistance(point),
-						symbol: 'location'
-					}) satisfies LegAction
-			)
-		),
 		...Option.toArray(
 			Option.map(
 				leg.trackUrl,

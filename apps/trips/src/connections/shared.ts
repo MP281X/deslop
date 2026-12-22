@@ -3,7 +3,6 @@ import {
 	Chunk,
 	DateTime,
 	Duration,
-	Function,
 	MutableHashSet,
 	HashMap,
 	Option,
@@ -16,17 +15,7 @@ import {
 } from 'effect'
 
 import type {Flight, FlightId, FlightList} from '#flights/contract.ts'
-import {
-	afterArrival,
-	airborneReportExpired,
-	arrivalOf,
-	byDeparture,
-	cancelledOf,
-	daysBetween,
-	samePlace,
-	cityOf
-} from '#flights/shared.ts'
-import {currentLegIndexOf, legIndexOf} from '#journey/shared.ts'
+import {afterArrival, arrivalOf, byDeparture, cancelledOf, daysBetween, samePlace, cityOf} from '#flights/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 
 const CONNECTION_LIMIT = Duration.hours(12)
@@ -150,11 +139,6 @@ export function journeyOf(flights: FlightList, flight: Flight) {
 	return HashMap.get(flightIndex(flights).members, flight.id)
 }
 
-// Flights not yet an hour past their landing, soonest first.
-function upcomingOf(flights: FlightList, now: DateTime.Utc) {
-	return Array.filter(flightIndex(flights).ordered, flight => !afterArrival(flight, now))
-}
-
 // Whether Trips still lists a flight: every one ahead, and those that landed in the last thirty days.
 export function onBoard(flight: Flight, now: DateTime.Utc) {
 	return DateTime.isGreaterThan(arrivalOf(flight), DateTime.subtractDuration(now, Duration.days(30)))
@@ -172,8 +156,11 @@ export function pastOf(flights: FlightList, now: DateTime.Utc) {
 // The coming flights, soonest day first, each day whole: a connection follows the change to it, found among every flight saved so it keeps its row across a date and after the flight before it left the list.
 export function comingOf(flights: FlightList, now: DateTime.Utc) {
 	const seen = MutableHashSet.empty<FlightId>()
-	return Array.flatten(
-		Array.filterMap(upcomingOf(flights, now), flight =>
+	return pipe(
+		flightIndex(flights).ordered,
+		// Not yet an hour past their landing.
+		Array.filter(flight => !afterArrival(flight, now)),
+		Array.filterMap(flight =>
 			pipe(
 				journeyOf(flights, flight),
 				Option.filter(day => !MutableHashSet.has(seen, Array.headNonEmpty(day).id)),
@@ -184,32 +171,8 @@ export function comingOf(flights: FlightList, now: DateTime.Utc) {
 				Option.filter(Array.isArrayNonEmpty),
 				Option.match({onNone: () => Result.failVoid, onSome: Result.succeed})
 			)
-		)
-	)
-}
-
-// The next current flight's whole day, so a connection still has the flight before it.
-function nextJourney(flights: FlightList, now: DateTime.Utc) {
-	const coming = upcomingOf(flights, now)
-	const first = coming[0]
-	if (Predicate.isUndefined(first)) return Option.none<Journey>()
-	const journey = journeyOf(flights, first)
-	if (
-		!airborneReportExpired(first, now) &&
-		!Option.exists(journey, day => airborneReportExpired(day[legIndexOf(day, now)] ?? first, now))
-	) {
-		return journey
-	}
-	return journeyOf(flights, coming[Option.getOrElse(currentLegIndexOf(coming, now), Function.constant(0))] ?? first)
-}
-
-// The flight under way or next, the one the board shows: the flight its day is at, so a landing hands the board to the connection. A cancelled flight never leads it; the next one still going does.
-export function boardOf(flights: FlightList, now: DateTime.Utc) {
-	return pipe(
-		nextJourney(flights, now),
-		Option.flatMap(journey => Array.get(journey, legIndexOf(journey, now))),
-		Option.filter(flight => !cancelledOf(flight)),
-		Option.orElse(() => Array.findFirst(upcomingOf(flights, now), flight => !cancelledOf(flight)))
+		),
+		Array.flatten
 	)
 }
 

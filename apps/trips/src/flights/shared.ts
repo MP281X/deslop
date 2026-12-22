@@ -1,18 +1,4 @@
-import {
-	Array,
-	DateTime,
-	Duration,
-	Number,
-	Option,
-	Order,
-	Predicate,
-	Record,
-	Result,
-	Schema,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Order, Predicate, Record, Result, String, Struct, pipe} from 'effect'
 
 import {clockIn} from '@deslop/components/format'
 
@@ -21,10 +7,9 @@ import type {Flight, FlightList, FlightTracking, Mode, Place, Traveller} from '.
 // Titles a pass prints after a name, which say nothing about who travels.
 const TITLES = ['MR', 'MRS', 'MS', 'MISS', 'MSTR', 'DR']
 
-// A coach, a place on a map and a day's heading as every surface words them.
+// A coach and a place on a map as every surface words them.
 export const PLACE_WORDS = {
 	coach: (coach: string) => `Coach ${coach}`,
-	day: (day: {readonly destination: string; readonly title: string}) => `${day.title} · ${day.destination}`,
 	maps: (name: string) => `Map of ${name}`
 } as const
 
@@ -392,10 +377,7 @@ export function afterArrival(flight: Flight, now: DateTime.Utc) {
 	)
 }
 
-export type MapMode = typeof MapMode.Type
-export const MapMode = Schema.Literals(['place', 'directions'])
-
-export function mapsLink(place: Place, mode: MapMode) {
+export function mapsLink(place: Place) {
 	const target = Option.match(Option.all({latitude: place.latitude, longitude: place.longitude}), {
 		onNone: () =>
 			Option.match(place.city, {
@@ -407,7 +389,6 @@ export function mapsLink(place: Place, mode: MapMode) {
 			}),
 		onSome: coordinates => `${coordinates.latitude},${coordinates.longitude}`
 	})
-	if (mode === 'directions') return `https://maps.apple.com/?${new URLSearchParams({daddr: target})}`
 	const pinned = Option.isSome(place.latitude) && Option.isSome(place.longitude)
 	return `https://maps.apple.com/?${new URLSearchParams(pinned ? {ll: target, q: place.name} : {q: target})}`
 }

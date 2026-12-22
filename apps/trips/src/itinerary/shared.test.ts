@@ -8,7 +8,7 @@ import {inZone} from '@deslop/components/format'
 
 import {flightDisappeared} from './contract.ts'
 
-import {boardOf, comingOf, openedDay, pastOf} from '#connections/shared.ts'
+import {comingOf, openedDay, pastOf} from '#connections/shared.ts'
 import {FlightId, Flight, FlightTracking, Place, Traveller} from '#flights/contract.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
 import {tripOf} from '#home/screen.ts'
@@ -67,11 +67,6 @@ it('opens every Live Activity link on the same travel day', () => {
 	assert.deepStrictEqual(
 		[openedDay(DAY, FIRST.id), openedDay(DAY, SECOND.id)],
 		[Option.some(FIRST.id), Option.some(FIRST.id)]
-	)
-	// The board moves to the connection at landing, not an hour after it.
-	assert.deepStrictEqual(
-		Array.map([at('10:00'), at('11:05')], now => Option.map(boardOf(DAY, now), Struct.get('number'))),
-		[Option.some('1234'), Option.some('206')]
 	)
 })
 
@@ -179,30 +174,15 @@ it.effect(
 	})
 )
 
-it('gives the next flight the lead once an overdue airborne report expires, without assuming a landing', () => {
+it('keeps a day whose airborne report expired whole and off the past, without assuming a landing', () => {
 	const overdue = edit(flight('33333333', '205', BERGAMO, STANSTED, at('00:10'), at('02:19')), {
 		live: tracking({checkedAt: at('00:44'), state: 'airborne'})
 	})
-	const independent = flight('44444444', '207', NEWARK, DUBLIN, at('06:24'), at('12:45'))
-	const onward = edit(independent, {from: STANSTED})
+	const connected = [overdue, flight('44444444', '207', STANSTED, DUBLIN, at('06:24'), at('12:45'))]
 	const now = at('05:12')
-	assert.strictEqual(Option.getOrUndefined(boardOf([overdue, independent], now))?.id, independent.id)
-	const connected = [overdue, onward]
-	assert.strictEqual(Option.getOrUndefined(boardOf(connected, now))?.id, onward.id)
-	assert.deepStrictEqual(openedDay(connected, onward.id), Option.some(overdue.id))
+	assert.deepStrictEqual(openedDay(connected, connected[1]?.id ?? overdue.id), Option.some(overdue.id))
 	assert.deepStrictEqual(itinerary([overdue], now, []).upcoming[0]?.legs[0]?.state, {state: 'progress', text: ''})
 	assert.deepStrictEqual(pastOf(connected, now), [])
-
-	const recent = edit(overdue, {live: tracking({checkedAt: at('04:16'), state: 'airborne'})})
-	assert.strictEqual(Option.getOrUndefined(boardOf([recent, onward], at('04:25')))?.id, recent.id)
-
-	const lateReport = edit(overdue, {live: tracking({checkedAt: at('04:22'), state: 'airborne'})})
-	assert.strictEqual(Option.getOrUndefined(boardOf([lateReport, onward], at('04:54')))?.id, lateReport.id)
-	assert.strictEqual(Option.getOrUndefined(boardOf([lateReport, onward], at('04:55')))?.id, onward.id)
-	assert.deepStrictEqual(itinerary([lateReport], at('04:55'), []).upcoming[0]?.legs[0]?.state, {
-		state: 'progress',
-		text: ''
-	})
 })
 
 it('calls a change between trains tight only under ten minutes, and one onto a flight under half an hour', () => {

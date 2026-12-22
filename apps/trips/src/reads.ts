@@ -124,13 +124,6 @@ export class OpenDocument extends Command.Service<OpenDocument>()('Trips/OpenDoc
 	)
 }
 
-export class CheckDistance extends Command.Service<CheckDistance>()('Trips/CheckDistance', {
-	args: {latitude: Schema.Finite, longitude: Schema.Finite, name: Schema.String},
-	error: FlightsError
-}) {
-	static readonly layer = this.toLayer(Effect.map(Handset, device => request => device.checkDistance(request)))
-}
-
 // Opens a link in the host, and says what went wrong, if anything.
 export class OpenUrl extends Command.Service<OpenUrl>()('Trips/OpenUrl', {
 	args: {url: Schema.String},
@@ -158,14 +151,6 @@ export const navigation = workspaceNavigation(
 )
 
 export const layerTrips = Layer.provideMerge(
-	Layer.mergeAll(
-		Delete.layer,
-		ActOnShare.layer,
-		Reload.layer,
-		OpenDocument.layer,
-		CheckDistance.layer,
-		OpenUrl.layer,
-		CloseTrip.layer
-	),
+	Layer.mergeAll(Delete.layer, ActOnShare.layer, Reload.layer, OpenDocument.layer, OpenUrl.layer, CloseTrip.layer),
 	TripsReads.layer
 )

@@ -106,12 +106,6 @@ const layerShell = layerIPhoneShell({
 
 const layerActions = Layer.succeed(Handset, {
 	activation,
-	checkDistance: Effect.fnUntraced(function* (point: Parameters<Handset['Service']['checkDistance']>[0]) {
-		return yield* nativeCall(
-			() => trips.checkDistance(point.latitude, point.longitude, point.name),
-			'The distance could not be checked.'
-		)
-	}),
 	clearDocuments: Effect.ignore(tickets.clear, {log: 'Warn', message: 'Could not clear offline tickets'}),
 	keepDocuments: tickets.keep,
 	openDocument: Effect.fn('Trips.openTicket')(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {

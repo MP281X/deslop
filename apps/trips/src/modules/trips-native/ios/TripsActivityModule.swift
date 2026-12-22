@@ -6,7 +6,6 @@ import UIKit
 public final class TripsActivityModule: Module {
     private var observing: Task<Void, Never>?
     private var arrivals: Task<Void, Never>?
-    private var transfer: TransferLocation?
 
     public func definition() -> ModuleDefinition {
         Name("TripsActivity")
@@ -23,14 +22,6 @@ public final class TripsActivityModule: Module {
                 "bundle": bundle,
                 "phone": UIDevice.current.identifierForVendor?.uuidString,
             ]
-        }.runOnQueue(.main)
-
-        AsyncFunction("checkDistance") { (latitude: Double, longitude: Double, name: String) throws in
-            try MainActor.assumeIsolated {
-                guard UIApplication.shared.applicationState == .active,
-                      let presenter = Self.topViewController() else { throw CocoaError(.userCancelled) }
-                self.transfer = TransferLocation(latitude: latitude, longitude: longitude, name: name, presenter: presenter)
-            }
         }.runOnQueue(.main)
 
         AsyncFunction("openDocument") { (url: URL) throws in

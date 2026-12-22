@@ -24,7 +24,6 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {
 	ActOnShare,
-	CheckDistance,
 	CloseTrip,
 	Delete,
 	FlightsReadFailure,
@@ -33,7 +32,6 @@ import {
 	Reload,
 	ShareAction,
 	WriteCause,
-	type WriteFailure,
 	navigation,
 	writeProblem
 } from '#reads'
@@ -41,7 +39,7 @@ import {
 import {journeyOf, onBoard} from '#connections/shared.ts'
 import {Board, DocumentId, Flight, FlightId, ReadBoard} from '#flights/contract.ts'
 import type {FlightList} from '#flights/contract.ts'
-import {QueuedShare, SettledShares, ShareId, changedNumbers, shownBoard} from '#flights/screen.ts'
+import {QueuedShare, SettledShares, ShareId, shownBoard} from '#flights/screen.ts'
 import {departureOf, titleOf} from '#flights/shared.ts'
 import {
 	LocalBoard,
@@ -100,7 +98,6 @@ export const Model = Schema.Struct({
 	query: Schema.String,
 	// Whether the latest attempt to reach the server got an answer.
 	reachable: Schema.Boolean,
-	renumbered: Schema.Array(FlightId),
 	route: TripsRoute,
 	// The tickets this device holds, so trips show which open with no connection.
 	savedDocuments: Schema.Array(DocumentId),
@@ -118,7 +115,6 @@ export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead},
 	Back: {},
 	Board: {result: BoardRead},
-	CheckDistance: {latitude: Schema.Finite, longitude: Schema.Finite, name: Schema.String},
 	ClosedFailure: {},
 	// The iPhone's way back from a ticket to its leg's page.
 	ClosedTicket: {},
@@ -133,8 +129,6 @@ export const Message = UiSchema.TaggedEnum({
 	OpenSettled: {},
 	OpenUrl: {url: Schema.String},
 	// A train's row opens its travel day, which lists its tickets; a ticket opens only when chosen there.
-	// The next train's card: its day, or with `ticket` the day's ticket as the Live Activity's tap opens it.
-	OpenedCard: {id: FlightId, ticket: Schema.Boolean},
 	OpenedLeg: {id: FlightId},
 	Reachable: {reachable: Schema.Boolean},
 	Reopened: {copy: Schema.OptionFromUndefinedOr(LocalBoard)},
@@ -301,10 +295,6 @@ function told(
 	})
 }
 
-function openFailure(error: WriteFailure) {
-	return Message.Reported({error: Cause.fail(error)})
-}
-
 function openWallet(id: DocumentId) {
 	return Command.match(OpenDocument.make({id}), {
 		onFailure: error => Message.DocumentOpened({error: Option.some(Cause.fail(error)), id}),
@@ -323,35 +313,22 @@ export const update = {
 			deletions: NO_DELETIONS,
 			document: Option.none(),
 			failure: Option.none(),
-			openingDocument: Option.none(),
-			renumbered: []
+			openingDocument: Option.none()
 		})
 	},
 	Back: $ => $.run(Command.asNoop(CloseTrip.make({}))),
 	Board: ($, message) => {
 		if (!AsyncResult.isSuccess(message.result)) return $.evolve({board: message.result})
 		const read = message.result.value
-		const flights = read.flights
 		return leaveLost($, $.props.now, {
 			board: message.result,
 			deletions: rowsRead(
 				$.model.deletions,
-				flights,
+				read.flights,
 				() => Option.getOrUndefined(AsyncResult.value($.model.board)) !== read
-			),
-			renumbered: Option.match(shownFlights($.model), {
-				onNone: () => $.model.renumbered,
-				onSome: before => changedNumbers(before, flights, $.model.renumbered)
-			})
+			)
 		})
 	},
-	CheckDistance: ($, message) =>
-		$.run(
-			Command.match(
-				CheckDistance.make({latitude: message.latitude, longitude: message.longitude, name: message.name}),
-				{onFailure: openFailure, onSuccess: () => Component.noop}
-			)
-		),
 	ClosedFailure: $ => $.evolve({failure: Option.none()}),
 	// Back from the document to its leg; one the Live Activity opened leaves its link too.
 	ClosedTicket: $ => {
@@ -426,16 +403,11 @@ export const update = {
 		$.evolve({error: Option.none(), openingDocument: Option.some(message.id)}).run(openWallet(message.id)),
 	OpenSettled: $ => $.evolve({deletions: openSettled($.model.deletions)}),
 	OpenUrl: ($, message) =>
-		$.run(Command.match(OpenUrl.make({url: message.url}), {onFailure: openFailure, onSuccess: () => Component.noop})),
-	OpenedCard: ($, message) =>
-		$.evolve({document: Option.none()}).run(
-			navigateTo(
-				$.model.route,
-				TripsRoute.Day({
-					params: {id: message.id},
-					search: {ticket: message.ticket ? Option.some('open' as const) : Option.none()}
-				})
-			)
+		$.run(
+			Command.match(OpenUrl.make({url: message.url}), {
+				onFailure: error => Message.Reported({error: Cause.fail(error)}),
+				onSuccess: () => Component.noop
+			})
 		),
 	OpenedLeg: ($, message) => {
 		const page = $.evolve({document: Option.none()})

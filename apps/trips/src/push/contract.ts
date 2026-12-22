@@ -35,36 +35,24 @@ export class RegisteredDevice extends Model.Class<RegisteredDevice>('RegisteredD
 	static readonly table = 'devices'
 }
 
-// One row of `sent_alerts`: an alert sent for a flight, so each is sent once; the latest of a category tells a change back from a repeat.
 export type AlertCategory = typeof AlertCategory.Type
 export const AlertCategory = Schema.Literals(['cancelled', 'diverted', 'boarding', 'gate', 'delay', 'connection'])
 
-export class SentAlert extends Model.Class<SentAlert>('SentAlert')({
+// What a phone was told of one flight.
+export class AlertReceipt extends Model.Class<AlertReceipt>('AlertReceipt')({
 	category: AlertCategory,
-	disposition: Schema.Literals(['legacy', 'accepted']),
 	flightId: FlightId,
 	sentAt: Schema.DateTimeUtcFromMillis,
 	value: Model.FieldOption(Schema.String)
-}) {
-	static readonly table = 'sent_alerts'
-}
+}) {}
 
-// Accepted device answers and historical receipts, including partial rounds; kept until the flight leaves.
+// A receipt with the phone that took it, so each alert is sent once; the latest of a category tells a change back from a repeat. Kept until the flight leaves.
 export class AlertDelivery extends Model.Class<AlertDelivery>('Delivery')({
-	...Model.fields(SentAlert),
+	...Model.fields(AlertReceipt),
+	disposition: Schema.Literals(['legacy', 'accepted']),
 	token: Model.Sensitive(Schema.RedactedFromValue(ApnsToken))
 }) {
 	static readonly table = 'deliveries'
-}
-
-// A permanently rejected payload for one flight, alert category and device, not a delivery receipt.
-export class AbandonedAlert extends Model.Class<AbandonedAlert>('AbandonedAlert')({
-	category: AlertCategory,
-	flightId: FlightId,
-	payload: Schema.String,
-	token: Model.Sensitive(Schema.RedactedFromValue(ApnsToken))
-}) {
-	static readonly table = 'abandoned_alerts'
 }
 
 export const PushRpcs = RpcGroup.make(

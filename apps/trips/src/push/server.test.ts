@@ -85,18 +85,11 @@ it.layer(
 					const push = yield* Push
 					assert.deepStrictEqual(Array.map(yield* push.devices, Struct.get('token')), [rotated.token])
 					const receipts = yield* push.receipts(ID)
-					assert.deepStrictEqual(Array.map(receipts.delivered, Struct.get('disposition')), [
-						'accepted',
-						'accepted',
-						'accepted'
-					])
-					assert.isTrue(pipe(receipts.delivered, Array.map(Struct.get('token')), Array.contains(rotated.token)))
-					assert.deepStrictEqual(
-						Option.map(Array.last(receipts.delivered), Struct.get('token')),
-						Option.some(rotated.token)
-					)
+					assert.deepStrictEqual(Array.map(receipts, Struct.get('disposition')), ['accepted', 'accepted', 'accepted'])
+					assert.isTrue(pipe(receipts, Array.map(Struct.get('token')), Array.contains(rotated.token)))
+					assert.deepStrictEqual(Option.map(Array.last(receipts), Struct.get('token')), Option.some(rotated.token))
 					yield* push.forgetAlertsExcept([])
-					assert.isEmpty((yield* push.receipts(ID)).delivered)
+					assert.isEmpty(yield* push.receipts(ID))
 				})
 			)
 		})

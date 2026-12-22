@@ -411,9 +411,6 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				return found.value
 			}),
 			events: Stream.withSpan(boardEvents(watch), 'Flights.events', {attributes: {'rpc.stream': true}}),
-			find: Effect.fn('Flights.find')((id: FlightId) =>
-				find(id).pipe(Effect.map(Option.map(publicFlight)), asFlightsError)
-			),
 			findMany: Effect.fn('Flights.findMany')((ids: readonly FlightId[]) =>
 				findStored(ids).pipe(
 					Effect.map(

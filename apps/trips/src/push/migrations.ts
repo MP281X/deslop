@@ -228,5 +228,11 @@ export const migrations = {
 			ON CONFLICT (channel) DO NOTHING
 		`
 		yield* sql`DELETE FROM activities`
+	}),
+	// Each phone's own receipts say what it was told, so nothing writes or reads an alert sent to every phone or one given up on.
+	'0018_deliveries_only': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`DROP TABLE sent_alerts`
+		yield* sql`DROP TABLE abandoned_alerts`
 	})
 }
