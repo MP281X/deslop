@@ -169,7 +169,7 @@ xcodebuild_cached() {
   if ((status != 0)) && grep -q 'The Xcode build system has crashed' "$log"; then
     echo "::warning::Xcode crashed building $scheme; building it again without the native cache"
     status=0
-    xcodebuild "$@" || status=$?
+    xcodebuild "$@" COMPILATION_CACHE_ENABLE_CACHING=NO || status=$?
   fi
   return "$status"
 }
