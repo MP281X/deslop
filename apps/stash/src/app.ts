@@ -563,7 +563,14 @@ const Screen = Component.define({
 		SavedSignOut: ($, input) => $.evolve({savedSignOut: input.value}),
 		Search: ($, input) => {
 			if (input.revision !== $.model.search.revision) return $.model
-			return $.set(showing($.model, {...$.model, search: {...$.model.search, result: input.result}}))
+			// A note on its way out leaves the matches the server sends, but stays among those the same search found before, so Undo brings it back under that search.
+			const leaving = pipe(
+				$.model.deletions.items,
+				Array.map(item => item.row.id),
+				Array.intersection(valueOf($.model.search.result))
+			)
+			const result = AsyncResult.map(input.result, ids => Array.union(ids, leaving))
+			return $.set(showing($.model, {...$.model, search: {...$.model.search, result}}))
 		},
 		SearchText: ($, input) => searchFor($, input.text),
 		Settled: ($, input) =>

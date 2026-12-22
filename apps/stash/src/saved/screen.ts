@@ -266,10 +266,16 @@ export function showing(model: Model, next: Model) {
 	return Equal.equals(shownArticle(next), shownArticle(model)) ? next : {...next, article: AsyncResult.initial()}
 }
 
-// Shows another note in a deleted one's place, or a note Undo brought back: an open one gives its page to it, and with none left goes back to the list; on the home it is the one shown beside the list. A note whose page closed with it opens its page again. One that a search typed or a tag chosen since leaves out clears both, so the list beside it has it.
+// Shows another note in a deleted one's place, or a note Undo brought back: an open one gives its page to it, and with none left goes back to the list; on the home it is the one shown beside the list. A note whose page closed with it opens its page again. One that a search typed or a tag chosen since leaves out clears both, so the list beside it has it; so does a note Undo brought back while a search still runs, whose matches may leave it out.
 export function showInstead($: Component.Step<Model, Message, never>, next: Model, id: Option.Option<NoteId>) {
 	const opened = {...next, lastOpen: id, viewing: Option.none<string>()}
-	const leftOut = Option.exists(id, found => !Array.some(narrowedNotes(opened), note => note.id === found))
+	const searching = String.isNonEmpty(String.trim(opened.search.text)) && Option.isNone(searchFound(opened))
+	const leftOut = Option.exists(
+		id,
+		found =>
+			!Array.some(narrowedNotes(opened), note => note.id === found) ||
+			(searching && !Array.some(shownNotes($.model), note => note.id === found))
+	)
 	const shown = leftOut ? changeSearch(opened, '') : opened
 	const reopens = Option.exists($.model.closed, closed => Option.contains(id, closed))
 	if (!isDetail($.model.route) && !reopens) {
