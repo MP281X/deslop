@@ -5,10 +5,11 @@ import {execFileSync, spawn} from 'node:child_process'
 import {randomBytes} from 'node:crypto'
 import {chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
-import {createServer as createNetServer} from 'node:net'
 import {homedir, tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
+
+import {freePort} from './ports.js'
 
 const root = resolve(import.meta.dirname, '../..')
 const WIDTHS = {narrow: 380, wide: 760}
@@ -276,16 +277,6 @@ function contentSecurityPolicy(csp = {}) {
 		.map(part => part.trim())
 		.join('; ')
 }
-
-const freePort = () =>
-	new Promise((done, fail) => {
-		const server = createNetServer()
-		server.once('error', fail)
-		server.listen(20_000 + Math.floor(Math.random() * 10_000), '127.0.0.1', () => {
-			const {port} = server.address()
-			server.close(() => done(port))
-		})
-	}).catch(freePort)
 
 const sleep = ms => new Promise(done => setTimeout(done, ms))
 

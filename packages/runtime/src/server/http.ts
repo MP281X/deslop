@@ -30,6 +30,7 @@ import {
 	FetchHttpClient,
 	HttpClient,
 	HttpMiddleware,
+	HttpPlatform,
 	HttpRouter,
 	HttpServerRequest,
 	HttpServerResponse,
@@ -241,6 +242,14 @@ export function layerIcon(icon: string) {
 	return layerHttp([route.public('GET', '/icon', response), route.public('GET', '/favicon.ico', response)])
 }
 
+// Tailscale Serve and a direct visit send what the app sends, so its files leave compressed, and Caddy passes them on as they are. Only the files: an answer or a live stream is never held back to be compressed.
+const compressedFiles = HttpRouter.middleware(
+	Effect.map(
+		HttpPlatform.HttpPlatform,
+		platform => app => Effect.provideService(HttpMiddleware.compression()(app), HttpPlatform.HttpPlatform, platform)
+	)
+).layer
+
 export const layerWeb = Layer.unwrap(
 	Effect.gen(function* () {
 		const path = yield* Path.Path
@@ -272,12 +281,17 @@ export const layerWeb = Layer.unwrap(
 					)
 				)
 			]),
-			HttpStaticServer.layer({
-				cacheControl: 'public, max-age=31536000, immutable',
-				prefix: '/assets',
-				root: `${client}/assets`
-			}),
-			HttpStaticServer.layer({cacheControl: 'no-cache', index: 'index.html', root: client, spa: true})
+			Layer.provide(
+				Layer.mergeAll(
+					HttpStaticServer.layer({
+						cacheControl: 'public, max-age=31536000, immutable',
+						prefix: '/assets',
+						root: `${client}/assets`
+					}),
+					HttpStaticServer.layer({cacheControl: 'no-cache', index: 'index.html', root: client, spa: true})
+				),
+				compressedFiles
+			)
 		)
 	})
 )

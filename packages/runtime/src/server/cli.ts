@@ -13,7 +13,9 @@ import {
 	Logger,
 	Option,
 	Path,
+	Predicate,
 	Record,
+	Schedule,
 	Schema,
 	Stdio,
 	Stream,
@@ -41,6 +43,7 @@ import {appName, packageMetadata, packageRoot} from '#server/package.ts'
 import {executeProcess} from '#server/process.ts'
 import type {AppRouter} from '#server/router.ts'
 import {layerAppRouter} from '#server/router.ts'
+import {isInstalled, refuseLive, scratchPort} from '#server/scratch.ts'
 import {installService, installUpdateService, serviceStatus, uninstallService} from '#server/services.ts'
 import {dataDirectory, layerDataStore, layerMemoryStore} from '#server/store.ts'
 import {confirmRelease, linkRelease, runtimeUrl, updateRelease, updaterNpm, withLifecycleLock} from '#server/update.ts'
@@ -64,25 +67,42 @@ const SETTINGS = {
 	HOST: {description: `Listen address; defaults to ${DEFAULT_HOST}`, flag: 'host', schema: Schema.NonEmptyString}
 } satisfies Record<string, Setting>
 
-// Without a domain, Tailscale Serve publishes the app on this machine's tailnet name at the same port, as worker Deploys and previews do.
-const deriveOrigins = Effect.fnUntraced(function* (given: Record<string, string>, port: string) {
-	const domain = Option.fromUndefinedOr(given['DOMAIN'])
-	if (Option.isNone(domain)) {
-		const status = yield* Schema.decodeEffect(
-			Schema.fromJsonString(Schema.Struct({Self: Schema.Struct({DNSName: Schema.NonEmptyString})}))
-		)(yield* executeProcess('tailscale', ['status', '--json'], {timeout: '5 seconds'}))
-		return Origins.of({
-			app: new URL(`https://${String.replace(status.Self.DNSName, /\.$/u, '')}:${port}`),
-			domain: Option.none()
-		})
-	}
+// The app's address under its domain, with Gateway and Scope beside it.
+const domainOrigins = Effect.fnUntraced(function* (domain: string) {
 	return Origins.of({
-		app: new URL(`https://${yield* appName}.${domain.value}`),
-		domain: Option.some({
-			gateway: new URL(`https://gateway.${domain.value}`),
-			traces: new URL(`https://scope.${domain.value}`)
-		})
+		app: new URL(`https://${yield* appName}.${domain}`),
+		domain: Option.some({gateway: new URL(`https://gateway.${domain}`), traces: new URL(`https://scope.${domain}`)})
 	})
+})
+
+// Without a domain, Tailscale Serve publishes the app on this machine's tailnet name at the same port, as worker Deploys and previews do.
+const tailnetOrigins = Effect.fnUntraced(function* (port: string) {
+	const status = yield* Schema.decodeEffect(
+		Schema.fromJsonString(Schema.Struct({Self: Schema.Struct({DNSName: Schema.NonEmptyString})}))
+	)(yield* executeProcess('tailscale', ['status', '--json'], {timeout: '5 seconds'}))
+	return Origins.of({
+		app: new URL(`https://${String.replace(status.Self.DNSName, /\.$/u, '')}:${port}`),
+		domain: Option.none()
+	})
+})
+
+// Serves on this machine's tailnet name. While Tailscale cannot name it, the app answers only here, by loopback or IP address, and any other host name stays refused; once named, it starts over under that name, because its layers read their address once.
+export const serveOnTailnet = Effect.fn('Cli.serveOnTailnet')(function* <E, R>(
+	port: string,
+	serve: (origins: Origins['Service']) => Effect.Effect<never, E, R>
+) {
+	const named = yield* Effect.option(tailnetOrigins(port))
+	if (Option.isSome(named)) return yield* serve(named.value)
+	yield* Effect.logWarning('Tailscale did not name this machine: serving on this machine only until it does')
+	const later = yield* Effect.raceFirst(
+		serve(Origins.of({app: new URL(`http://${DEFAULT_HOST}:${port}`), domain: Option.none()})),
+		Effect.option(tailnetOrigins(port)).pipe(
+			Effect.repeat({schedule: Schedule.spaced('10 seconds'), until: Option.isSome}),
+			Effect.flatMap(Effect.fromOption)
+		)
+	)
+	yield* Effect.logInfo(`Tailscale is back: serving as ${later.app.host}`)
+	return yield* serve(later)
 })
 
 const layerPlatform = Layer.mergeAll(NodeServices.layer, NodeHttpClient.layerFetch, NodeCrypto.layer)
@@ -170,12 +190,19 @@ function output(text: string) {
 }
 
 export function runApp<A, E>(app: AppOptions<A, E>) {
+	function serve(origins: Origins['Service']) {
+		return Layer.launch(Layer.provide(server(app), Layer.succeed(Origins, origins)))
+	}
 	const program = Effect.gen(function* () {
 		const metadata = yield* packageMetadata
 		const name = yield* appName
 		const settings: Record<string, Setting> = {
 			...SETTINGS,
-			PORT: {description: `Listen port; defaults to ${metadata.config.port}`, flag: 'port', schema: Port},
+			PORT: {
+				description: `Listen port; defaults to ${metadata.config.port} installed and ${scratchPort(metadata.config.port)} otherwise`,
+				flag: 'port',
+				schema: Port
+			},
 			...app.settings
 		}
 		const root = Command.withSharedFlags(
@@ -198,17 +225,21 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 			Command.withHandler(
 				Effect.fnUntraced(function* (input) {
 					const flags = Record.getSomes(input)
-					const port = flags['PORT'] ?? `${metadata.config.port}`
-					return yield* server(app).pipe(
-						Layer.provide(Layer.succeed(Origins, yield* deriveOrigins(flags, port))),
-						Layer.launch,
-						Effect.provideService(
-							ConfigProvider.ConfigProvider,
-							// The flags first, then the environment, for the settings that are settings: the listen address and each app's own.
-							ConfigProvider.orElse(
-								ConfigProvider.fromUnknown({HOST: DEFAULT_HOST, ...flags, PORT: port}),
-								ConfigProvider.fromEnv()
-							)
+					const installed = yield* isInstalled(name)
+					const port = flags['PORT'] ?? `${installed ? metadata.config.port : scratchPort(metadata.config.port)}`
+					if (!installed) {
+						yield* refuseLive(yield* Schema.decodeEffect(Schema.FiniteFromString)(port), yield* dataDirectory)
+					}
+					return yield* Effect.provideService(
+						Effect.gen(function* () {
+							if (Predicate.isUndefined(flags['DOMAIN'])) return yield* serveOnTailnet(port, serve)
+							return yield* serve(yield* domainOrigins(flags['DOMAIN']))
+						}),
+						ConfigProvider.ConfigProvider,
+						// The flags first, then the environment, for the settings that are settings: the listen address and each app's own.
+						ConfigProvider.orElse(
+							ConfigProvider.fromUnknown({HOST: DEFAULT_HOST, ...flags, PORT: port}),
+							ConfigProvider.fromEnv()
 						)
 					)
 				})
@@ -222,8 +253,6 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 							const fs = yield* FileSystem.FileSystem
 							const path = yield* Path.Path
 							const flags = yield* given
-							// Without a domain the service needs Tailscale to name its address: fail here, not at its first start.
-							yield* deriveOrigins(flags, flags['PORT'] ?? `${metadata.config.port}`)
 							// The timer this installs can only ever succeed with an npm beside this Node and an address to check.
 							yield* updaterNpm
 							const url = yield* runtimeUrl(flags['HOST'] ?? DEFAULT_HOST, flags['PORT'] ?? `${metadata.config.port}`)
