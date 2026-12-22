@@ -84,5 +84,9 @@ export const readingMigrations = {
 		SELECT series, number, json_extract(reading, '$.done'), json_extract(reading, '$.page')
 		FROM chapters WHERE reading IS NOT NULL`
 		yield* sql`ALTER TABLE chapters DROP COLUMN reading`
+	}),
+	// When each chapter was last read; nobody noted it before.
+	'0003_read_at': Effect.gen(function* () {
+		yield* (yield* SqlClient.SqlClient)`ALTER TABLE reading ADD COLUMN readAt INTEGER`
 	})
 }

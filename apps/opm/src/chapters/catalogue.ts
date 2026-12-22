@@ -1,4 +1,5 @@
 import {
+	DateTime,
 	Number,
 	Predicate,
 	Struct,
@@ -135,6 +136,19 @@ export function progressEvent(held: Option.Option<ProgressVersion>, current: Pro
 	})
 }
 
+// When a place was read: now, or when the iPhone that kept it says. Never before its chapter was last read, nor in the future.
+export function readTime(intent: ReadingIntent, now: DateTime.Utc, before: ProgressPoint['readAt']) {
+	const at = pipe(
+		Option.liftPredicate(intent, ReadingIntent.isAnyOf(['Resume'])),
+		Option.flatMap(Struct.get('readAt')),
+		Option.getOrElse(Function.constant(now))
+	)
+	return DateTime.min(
+		now,
+		Option.match(before, {onNone: Function.constant(at), onSome: last => DateTime.max(at, last)})
+	)
+}
+
 export const makeCatalogue = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
 	const digest = yield* Digest.Digest
@@ -209,7 +223,7 @@ export const makeCatalogue = Effect.gen(function* () {
 				Array.map(positions, position => {
 					const key = keyOf(position)
 					const reading = Option.some(Position.make({done: position.done, page: position.page}))
-					return Tuple.make(key, ProgressPoint.make({key, reading, version: 0}))
+					return Tuple.make(key, ProgressPoint.make({key, readAt: position.readAt, reading, version: 0}))
 				})
 			),
 			version: 0
@@ -220,7 +234,7 @@ export const makeCatalogue = Effect.gen(function* () {
 	const upsert = SqlSchema.void({
 		Request: ReadingPosition.insert,
 		execute: row =>
-			sql`INSERT INTO ${sql(ReadingPosition.table)} ${sql.insert(row)} ON CONFLICT (series, number) DO UPDATE SET done = excluded.done, page = excluded.page`
+			sql`INSERT INTO ${sql(ReadingPosition.table)} ${sql.insert(row)} ON CONFLICT (series, number) DO UPDATE SET done = excluded.done, page = excluded.page, readAt = excluded.readAt`
 	})
 	const forget = SqlSchema.void({
 		Request: ChapterIdentity,
@@ -317,13 +331,19 @@ export const makeCatalogue = Effect.gen(function* () {
 					}
 					return yield* ReadingError.make({message: reading.failure})
 				}
-				if (Equal.equals(reading.success, before)) return ReadingWrite.cases.Saved.make({base})
+				const last = Option.flatMap(Option.fromUndefinedOr(point), Struct.get('readAt'))
+				const readAt = Option.some(readTime(save.intent, yield* DateTime.now, last))
+				// A page turned to again was read later. A Finish or a mark that changes nothing is no commit, which would outdate a place kept elsewhere.
+				const read = ReadingIntent.isAnyOf(['Resume', 'Turn'])(save.intent) && !Equal.equals(readAt, last)
+				if (Equal.equals(reading.success, before) && !read) {
+					return ReadingWrite.cases.Saved.make({base})
+				}
 				yield* pipe(
 					reading.success,
 					Option.match({
 						onNone: () => forget(chapter),
 						onSome: position =>
-							upsert(ReadingPosition.make(Struct.assign(chapter, {done: position.done, page: position.page})))
+							upsert(ReadingPosition.make(Struct.assign(chapter, {done: position.done, page: position.page, readAt})))
 					}),
 					Effect.mapError(cause =>
 						ReadingError.make({cause: Option.some(cause), message: 'The reading position could not be saved.'})
@@ -331,7 +351,7 @@ export const makeCatalogue = Effect.gen(function* () {
 				)
 				// A committed point and its version refer to the same commit.
 				const version = Number.increment(current.version)
-				const next = ProgressPoint.make({key, reading: reading.success, version})
+				const next = ProgressPoint.make({key, readAt, reading: reading.success, version})
 				yield* SubscriptionRef.set(
 					progress,
 					Progress.make({epoch, positions: HashMap.set(current.positions, key, next), version})

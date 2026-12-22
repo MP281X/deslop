@@ -2,6 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
+	DateTime,
 	Deferred,
 	Effect,
 	Equal,
@@ -14,6 +15,7 @@ import {
 	Result,
 	Schema,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -22,7 +24,7 @@ import {Atom, AtomRegistry} from 'effect/reactivity'
 import {WriteError} from '@deslop/runtime/client/protocol'
 
 import {unsentWrites} from './screen.ts'
-import {isSettled, manifestWithUnsent, reconciled, recorded, stillUnsent, withUnsent} from './shared.ts'
+import {isSettled, manifestWithUnsent, reconciled, recorded, turnedAt, withUnsent} from './shared.ts'
 import type {UnsentPlaces} from './shared.ts'
 
 import {
@@ -58,6 +60,8 @@ function progressOf(server: Server) {
 	}) satisfies Progress
 }
 
+const READ_AT = DateTime.makeUnsafe(1000)
+
 // Turns pages on the phone, each over what it last heard from the server.
 function read(places: UnsentPlaces, last: Server, pages: readonly number[]) {
 	return Array.reduce(pages, places, (kept, page) =>
@@ -68,7 +72,8 @@ function read(places: UnsentPlaces, last: Server, pages: readonly number[]) {
 				intent: ReadingIntent.cases.Turn.make({chapter, page}),
 				pages: PAGES,
 				seen: last.reading
-			})
+			}),
+			READ_AT
 		)
 	)
 }
@@ -132,7 +137,39 @@ it('keeps one place for each chapter, still finished after turning back, and sho
 	assert.deepStrictEqual(readingAt(shown.positions, key), at(2, {done: true}))
 	// The version stays the server's, so the next page is still read over what the phone last heard.
 	assert.deepStrictEqual(baseOf(shown, key), ProgressVersion.make(LAST_SEEN))
-	assert.isTrue(HashMap.isEmpty(stillUnsent(read(HashMap.empty(), LAST_SEEN, [1]), Option.some(progressOf(LAST_SEEN)))))
+	// Turned there and back, it stands where the server does, but was read later.
+	assert.isFalse(HashMap.every(read(HashMap.empty(), LAST_SEEN, [2, 1]), isSettled))
+	// Leaving a chapter already finished finishes it again, which changes nothing.
+	const left = recorded(
+		HashMap.empty(),
+		PlannedSave.make({
+			base: ProgressVersion.make(LAST_SEEN),
+			intent: ReadingIntent.cases.Finish.make({chapter}),
+			pages: PAGES,
+			seen: at(5, {done: true})
+		}),
+		READ_AT
+	)
+	assert.isTrue(HashMap.every(left, isSettled))
+})
+
+it('counts a page turned now as read after everything shown, even on a phone whose clock is slow', () => {
+	const other = keyOf({number: ChapterNumber.make(241), series: 'manga'})
+	const shown = Progress.make({
+		epoch: 'a',
+		positions: HashMap.make([
+			other,
+			ProgressPoint.make({
+				key: other,
+				readAt: Option.some(DateTime.makeUnsafe(5000)),
+				reading: at(1, {done: false}),
+				version: 0
+			})
+		]),
+		version: 0
+	}) satisfies Progress
+	assert.strictEqual(DateTime.toEpochMillis(turnedAt(shown, DateTime.makeUnsafe(9000))), 9000)
+	assert.strictEqual(DateTime.toEpochMillis(turnedAt(shown, DateTime.makeUnsafe(1000))), 5001)
 })
 
 it.effect(
@@ -189,6 +226,47 @@ it.layer(AtomRegistry.layer)(test => {
 	)
 
 	test.effect(
+		'sends the chapters in the order they were read, each with when that was',
+		Effect.fnUntraced(function* () {
+			const registry = yield* AtomRegistry.AtomRegistry
+			const places = HashMap.fromIterable(
+				Array.map([3000, 1000, 2000], (readAt, index) => {
+					const identity = ChapterIdentity.make({number: ChapterNumber.make(index), series: 'manga'})
+					const turned = PlannedSave.make({
+						base: ProgressVersion.make(LAST_SEEN),
+						intent: ReadingIntent.cases.Turn.make({chapter: identity, page: 2}),
+						pages: PAGES,
+						seen: Option.none()
+					})
+					const place = recorded(HashMap.empty(), turned, DateTime.makeUnsafe(readAt))
+					return Tuple.make(keyOf(identity), pipe(place, HashMap.get(keyOf(identity)), Option.getOrThrow))
+				})
+			)
+			const sent = MutableRef.make(Array.empty<ReadingIntent>())
+			yield* unsentWrites(
+				registry,
+				{active: Function.constTrue, recheck: Function.constVoid},
+				Atom.keepAlive(Atom.make(places)),
+				Effect.fnUntraced(function* (save) {
+					MutableRef.update(sent, Array.append(save.intent))
+					return yield* Effect.succeed(ReadingWrite.cases.Saved.make({base: save.base}))
+				})
+			)(0)
+			assert.deepStrictEqual(
+				MutableRef.get(sent),
+				Array.map([1, 2, 0], number =>
+					ReadingIntent.cases.Resume.make({
+						chapter: ChapterIdentity.make({number: ChapterNumber.make(number), series: 'manga'}),
+						done: false,
+						page: 2,
+						readAt: Option.some(DateTime.makeUnsafe([3000, 1000, 2000][number] ?? 0))
+					})
+				)
+			)
+		})
+	)
+
+	test.effect(
 		'recognises its own page when the answer was lost, and sends the ones read after it',
 		Effect.fnUntraced(function* () {
 			const registry = yield* AtomRegistry.AtomRegistry
@@ -198,6 +276,17 @@ it.layer(AtomRegistry.layer)(test => {
 			registry.set(phone.unsentAtom, read(yield* phone.places, LAST_SEEN, [3, 5]))
 			yield* phone.send
 			assert.deepStrictEqual(MutableRef.get(phone.server).reading, at(5, {done: true}))
+			assert.isTrue(HashMap.every(yield* phone.places, isSettled))
+		})
+	)
+
+	test.effect(
+		'sends a page read again even where the server stands at it from before a restart',
+		Effect.fnUntraced(function* () {
+			// Turned there and back, and sent before the phone hears of the restart.
+			const phone = yield* sentTo(read(HashMap.empty(), LAST_SEEN, [2, 1]), {...LAST_SEEN, epoch: 'b', version: 0})
+			yield* phone.send
+			assert.strictEqual(MutableRef.get(phone.server).version, 1)
 			assert.isTrue(HashMap.every(yield* phone.places, isSettled))
 		})
 	)

@@ -31,6 +31,7 @@ import {
 	ChapterKey,
 	isNewRelease,
 	lastFinished,
+	lastRead,
 	keyOf,
 	type ProgressPoint,
 	Position,
@@ -106,7 +107,7 @@ function rowOf(
 	entry: ChapterEntry,
 	now: DateTime.Utc,
 	reading: Option.Option<Position>,
-	options: {readonly fresh: boolean}
+	options: {readonly fresh: boolean; readonly readAt: ProgressPoint['readAt']}
 ) {
 	const done = Option.exists(reading, Struct.get('done'))
 	const progress = pipe(
@@ -144,6 +145,8 @@ function rowOf(
 		// When it came out, which orders the two series in one list.
 		posted: entry.postedAt,
 		progressRatio,
+		// When it was last read, which chooses the chapter to pick up.
+		readAt: options.readAt,
 		series: entry.series,
 		// What VoiceOver and the web's link say for the row: the chapter once, then its line.
 		spoken: Array.join([title, word, ...facts], ', '),
@@ -210,9 +213,13 @@ export function sectionRows(shelves: Shelves, section: SectionId) {
 	return rows
 }
 
-// The chapter to pick up: the newest one part read. None while nothing is part read, as what is new already leads.
+// The chapter to pick up: the part read one read last, the newest of those whose time nobody noted. None while nothing is part read, as what is new already leads.
 export function resumeOf(rows: readonly ChapterRow[]) {
-	return Array.findFirst(rows, row => row.state === 'reading')
+	return pipe(
+		rows,
+		Array.filter(row => row.state === 'reading'),
+		lastRead(Struct.get('readAt'))
+	)
 }
 
 export type Shelf = {
@@ -336,11 +343,12 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 	const drawn = Array.map(entries, (chapter, index) => {
 		const reading = marks[index]?.reading ?? Option.none()
 		const cached = kept?.rows[index]
-		const moved = kept?.marks[index]?.reading !== reading
+		const readAt = Option.flatMap(marks[index]?.point ?? Option.none(), Struct.get('readAt'))
+		const moved = kept?.marks[index]?.reading !== reading || !Equal.equals(cached?.readAt, readAt)
 		if (Predicate.isNotUndefined(cached) && lasts && !moved) return cached
 		const fresh = isNewRelease(Position.reading(reading), chapter.number, finished)
 		if (cached?.fresh === fresh && !moved) return cached
-		return rowOf(chapter, now, reading, {fresh})
+		return rowOf(chapter, now, reading, {fresh, readAt})
 	})
 	const rows = Array.every(drawn, (row, index) => row === kept?.rows[index]) ? (kept?.rows ?? drawn) : drawn
 	cachedRows.set(entries, {...saved, finished, marks, rows, today})
