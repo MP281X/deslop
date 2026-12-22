@@ -27,8 +27,9 @@
 	border-bottom: 0;
 }
 
-/* With no inset to stand in, an open row's fill and its mark reach past its words. */
+/* With no inset to stand in, an open row's fill and its mark reach past its words, and no line crosses it. */
 .ui-shell .ui-answer .ui-tr:has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
+	border-bottom-color: transparent;
 	background: var(--selected);
 	box-shadow:
 		-8px 0 var(--selected),
