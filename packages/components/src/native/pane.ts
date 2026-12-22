@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Function, String, Array, Option, Predicate, Schema, Struct, pipe} from 'effect'
+import {Function, String, Array, Option, Predicate, Schema, pipe} from 'effect'
 
 import {PlatformColor} from 'react-native'
 
@@ -14,7 +14,6 @@ import type {Theme} from './theme.ts'
 import {countFormat} from '#src/shared/format.ts'
 import type {Press, SFSymbol} from '#src/shared/model.ts'
 import {State, iphonePalettes, type Scheme} from '#src/shared/tokens.ts'
-import type {Verdict} from '#src/shared/verdict.ts'
 
 // The gap between a row's mark and its text, as Settings draws it.
 export const MARK_GAP = 12
@@ -116,44 +115,6 @@ export function chipFlow<M>(chips: readonly Leaf<M>[]) {
 		.prop('spacing', 6)
 		.prop('lineSpacing', 6)
 		.children(...chips)
-}
-
-// A tag that opens its page, as the web's tag link: its name in mono on a quiet fill, in the label colour or an app's `tint`, the whole chip a plain button, sized to its word so several share a line in `chipFlow`; a tag longer than the line ends in an ellipsis.
-export function tagChip<M>(
-	ui: SwiftUI,
-	scheme: Scheme,
-	options: {readonly label: string; readonly spoken: string; readonly tint?: string | undefined},
-	press: (el: ButtonElement<M>) => Leaf<M>
-) {
-	return press(
-		ui
-			.Button<M>()
-			.prop('modifiers', [
-				Modifier.cases.buttonStyle.make({style: 'plain'}),
-				Modifier.cases.accessibilityLabel.make({label: options.spoken})
-			])
-			.children(
-				ui
-					.Text<M>()
-					.prop('text', options.label)
-					.prop('modifiers', [
-						MONO_HEADER,
-						Modifier.cases.foregroundStyle.make({style: options.tint ?? iphonePalettes[scheme].ink}),
-						Modifier.cases.lineLimit.make({limit: 1}),
-						Modifier.cases.padding.make({
-							bottom: Option.some(3),
-							leading: Option.some(7),
-							top: Option.some(3),
-							trailing: Option.some(7)
-						}),
-						Modifier.cases.background.make({
-							cornerRadius: Option.some(4),
-							shape: Option.some('roundedRectangle'),
-							style: `${iphonePalettes[scheme].ink}14`
-						})
-					])
-			)
-	)
 }
 
 // A list's section: an optional header over its rows, as the web heads a group: its name in the secondary ink, and how many it holds in mono at the trailing edge.
@@ -513,74 +474,6 @@ export function turningChevron<M>(
 			Modifier.cases.animation.make({animatedValue: options.expanded, animation: {type: 'snappy'}}),
 			...(options.modifiers ?? [])
 		])
-}
-
-// A row that opens what it holds in place under it, such as a session's last day: the whole row is the button, a second tap shuts it, and its chevron turns down while it is open, as the web's does. Under it the caller sets what it holds.
-export function foldRow<M>(
-	ui: SwiftUI,
-	theme: Theme,
-	options: Omit<Parameters<typeof row<M>>[2], 'action'> & {
-		readonly expanded: boolean
-		readonly toggle: (el: ButtonElement<M>) => Leaf<M>
-	}
-) {
-	return options.toggle(
-		ui
-			.Button<M>()
-			.key(options.id)
-			.prop('modifiers', [
-				// Anchored where the list scrolls back to it, and taking no second tap while its row waits dimmed with its spinner.
-				Modifier.cases.rowAnchor.make({key: options.id}),
-				Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
-				Modifier.cases.disabled.make({disabled: options.pending === true}),
-				Modifier.cases.accessibilityLabel.make({
-					label: `${options.label ?? options.name}, ${options.expanded ? 'Collapse' : 'Expand'}`
-				})
-			])
-			.children(
-				row<M>(ui, theme, {
-					...Struct.omit(options, ['expanded', 'toggle']),
-					action: turningChevron<M>(ui, {expanded: options.expanded}),
-					id: `${options.id}:row`,
-					role: 'label'
-				})
-			)
-	)
-}
-
-// The row a home leads with, always in its place so nothing under it moves: `Everything ok` with its check, opening nothing, or how many need a look, their names on its line, a tap opening them under it and a second closing them, its chevron turning as the web's does.
-export function verdictRow<M>(
-	ui: SwiftUI,
-	theme: Theme,
-	options: {
-		readonly expanded: boolean
-		// Rows answered on this page, kept under the verdict until it is left even once it says Everything ok.
-		readonly kept?: boolean
-		readonly toggle: (el: ButtonElement<M>) => Leaf<M>
-		readonly verdict: Verdict
-	}
-) {
-	const mark = ui
-		.Image<M>()
-		.prop('systemName', options.verdict.ok ? 'checkmark.circle' : 'exclamationmark.triangle')
-		.prop('modifiers', [
-			Modifier.cases.font.make({textStyle: Option.some('body')}),
-			options.verdict.ok
-				? SECONDARY
-				: Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].warning})
-		])
-	if (options.verdict.ok && options.kept !== true) {
-		return row<M>(ui, theme, {id: 'verdict', mark, name: options.verdict.title, role: 'fact'})
-	}
-	return foldRow<M>(ui, theme, {
-		expanded: options.expanded,
-		id: 'verdict',
-		label: pipe([options.verdict.title, options.verdict.line], Array.filter(String.isNonEmpty), Array.join(', ')),
-		mark,
-		name: options.verdict.title,
-		subtitle: options.verdict.line,
-		toggle: options.toggle
-	})
 }
 
 // The list a column scrolls, plain and edge to edge as the web's rows, or `grouped` in Apple's inset groups on the black canvas; `selection` names the row whose detail is shown, or the rows, such as a run and the span under it. A tap selects its row alone.

@@ -344,9 +344,6 @@ export function updateToRead(app: string) {
 // What an address or a chosen item that is gone says on every surface.
 export const NOT_FOUND = 'Not found'
 
-// The group a home leads with on every surface: what failed, warns or keeps restarting, such as Deploy's failed units or Scope's failing operations.
-export const NEEDS_LOOK = 'Needs a look'
-
 // An empty list as every surface words it, by the plural it would hold: "No exposures".
 export function noneOf(plural: string) {
 	return `No ${plural}`
