@@ -54,7 +54,6 @@ private final class Finger {
 struct LoadChartView: ExpoSwiftUI.View {
   @ObservedObject var props: LoadChartProps
   @State private var finger = Finger.shared
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(props: LoadChartProps) {
     self.props = props
@@ -160,7 +159,6 @@ struct LoadChartView: ExpoSwiftUI.View {
       }
     }
     .sensoryFeedback(.selection, trigger: slot)
-    .animation(reduceMotion ? nil : .snappy, value: props.title + props.spoken)
   }
 }
 
