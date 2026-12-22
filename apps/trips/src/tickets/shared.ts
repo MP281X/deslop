@@ -68,7 +68,7 @@ function ownedOn(codes: readonly TicketCode[], here: readonly Traveller[], gone:
 	}
 	if (everyone.length === codes.length) {
 		return Array.filter(
-			told(everyone, {known: true}),
+			told(everyone, {known: Array.isReadonlyArrayEmpty(namedOn(text, gone))}),
 			entry => !Option.exists(entry.owner, owner => Array.contains(gone, owner))
 		)
 	}
@@ -99,17 +99,30 @@ export function boardingCodes(
 ): readonly BoardingCode[] {
 	const booked = ridersOf(flight)
 	const cancelled = Array.filter(flight.travellers, traveller => traveller.status === 'cancelled')
-	// One person's name may be printed longer on another ticket, which makes nobody a stranger.
-	const here = Array.map(flight.travellers, nameOf)
+	// One person's name may be printed longer on another ticket, which makes nobody a stranger; nor is anyone one beside a rider booked without a name.
+	const here = [
+		...Array.map(booked, nameOf),
+		...pipe(
+			cancelled,
+			Array.map(nameOf),
+			Array.filter(name => HashSet.size(name) > 0)
+		)
+	]
 	const elsewhere = pipe(
 		board,
-		Array.flatMap(other => ridersOf(other)),
+		Array.flatMap(Struct.get('travellers')),
 		Array.filter(traveller => {
 			const name = nameOf(traveller)
 			return !Array.some(here, one => HashSet.isSubset(one, name) || HashSet.isSubset(name, one))
 		})
 	)
-	const gone = Array.dedupeWith([...cancelled, ...elsewhere], (one, other) => Equal.equals(nameOf(one), nameOf(other)))
+	// Cancelled and booked again, they still travel.
+	const gone = pipe(
+		cancelled,
+		Array.filter(traveller => !Array.some(booked, rider => Equal.equals(nameOf(rider), nameOf(traveller)))),
+		Array.appendAll(elsewhere),
+		Array.dedupeWith((one, other) => Equal.equals(nameOf(one), nameOf(other)))
+	)
 	const own = Array.map(tickets, ticket =>
 		pipe(
 			legCodes(ticket.codes, flight, ticket.served, flight.travellers.length),

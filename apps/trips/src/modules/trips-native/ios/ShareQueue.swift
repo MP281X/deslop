@@ -36,11 +36,19 @@ struct ShareQueue: Sendable {
     self.app = app
   }
 
-  // The body's file, written whole before anything sends it.
-  func write(_ data: Data, kind: String) throws -> URL {
+  // A ticket copied out of the app that shared it, kept out of the queue until the whole share is in.
+  func copy(_ data: Data, kind: String) throws -> URL {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString.lowercased()).\(kind)")
+    try data.write(to: file, options: .atomic)
+    return file
+  }
+
+  // The copy as a body of the queue, dated now, since Trips gives one just queued the time to be sent.
+  func add(_ copy: URL) throws -> URL {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let body = folder.appendingPathComponent("\(UUID().uuidString.lowercased()).\(kind)")
-    try data.write(to: body, options: .atomic)
+    let body = folder.appendingPathComponent(copy.lastPathComponent)
+    try FileManager.default.setAttributes([.modificationDate: Date.now], ofItemAtPath: copy.path)
+    try FileManager.default.moveItem(at: copy, to: body)
     return body
   }
 

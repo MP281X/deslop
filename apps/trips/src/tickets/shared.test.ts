@@ -173,6 +173,18 @@ it('never shows the code of a traveller who cancelled as another’s', () => {
 	assert.deepStrictEqual(seats(codesOf(pair, alone)), [['b', '7C']])
 	assert.deepStrictEqual(seats(codesOf(Array.reverse(pair), alone)), [['b', '7C']])
 	assert.deepStrictEqual(codesOf(Array.take(pair, 1), alone), [])
+	// Of two codes of Alex's own, the one from the ticket naming Alex alone.
+	const page = 'Sam Rossi Alex Bianchi'
+	const before = {codes: [code('a', page), code('b', page)], served: [alone]}
+	const newer = {codes: [code('c', 'Alex Bianchi')], served: [alone]}
+	assert.deepStrictEqual(seats(codesOf([before], alone)), [['b', '7C']])
+	assert.deepStrictEqual(seats(codesOf([before, newer], alone)), [['c', '7C']])
+	assert.deepStrictEqual(seats(codesOf([newer, before], alone)), [['c', '7C']])
+})
+
+it('keeps the code of a traveller who cancelled and booked the same train again', () => {
+	const again = train('1', '9737', [seated('Sam Rossi', '7B', 'cancelled'), seated('Sam Rossi', '9A')])
+	assert.deepStrictEqual(seats(codesOf([{codes: [code('a', 'Sam Rossi')], served: [again]}], again)), [['a', '9A']])
 })
 
 it('never shows the old code of a traveller who moved to another train as another’s', () => {
@@ -185,6 +197,15 @@ it('never shows the old code of a traveller who moved to another train as anothe
 	assert.deepStrictEqual(seats(codesOf([old, hers], left, board)), [['b', '7C']])
 	assert.deepStrictEqual(seats(codesOf([both, hers], left, board)), [['b', '7C']])
 	assert.deepStrictEqual(codesOf([both, {...both, codes: [code('d', 'Alex Bianchi Sam Rossi')]}], left, board), [])
+	// Sam cancelled the train they moved to, or somebody nameless cancelled here: still Sam's code.
+	const cancelled = [train('2', '3522', [seated('Sam Rossi', '9A', 'cancelled')])]
+	assert.deepStrictEqual(codesOf([old], left, cancelled), [])
+	const nameless = Traveller.make({
+		...Struct.pick(ALEX, Struct.keys(Traveller.fields)),
+		name: Option.none(),
+		status: 'cancelled'
+	})
+	assert.deepStrictEqual(codesOf([old], train('1', '9737', [nameless, ALEX]), board), [])
 	// Sam may only have paid for it, so alone it is still Alex's.
 	assert.deepStrictEqual(seats(codesOf([both], left, board)), [['c', '7C']])
 })

@@ -281,14 +281,15 @@ private enum SharedTicket {
         || $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
         || $0.hasItemConformingToTypeIdentifier(UTType.image.identifier)
     }
-    // Every ticket is read before any is sent, so a share that fails here sends none.
+    // Every ticket is read before any is queued, so a share that fails or is undone here leaves none behind.
+    var copies: [URL] = []
     var bodies: [URL] = []
     do {
       if attachments.isEmpty {
         let text = try await text(from: providers, content: content)
         guard !text.isEmpty else { throw failure("Share booking text, a calendar event, an image, a PDF or a Wallet pass.") }
         guard text.utf16.count <= 60_000 else { throw failure("Share up to 60,000 characters.") }
-        bodies.append(try queue.write(Data(text.utf8), kind: "txt"))
+        copies.append(try queue.copy(Data(text.utf8), kind: "txt"))
       }
       for provider in attachments {
         // A preview and the itinerary it accompanies are one import. A broken preview can still leave usable text.
@@ -297,11 +298,12 @@ private enum SharedTicket {
           caption = (try? await text(from: providers, content: content)) ?? ""
         }
         let (data, kind) = try await read(provider, caption: caption)
-        bodies.append(try queue.write(data, kind: kind))
+        copies.append(try queue.copy(data, kind: kind))
       }
       try Task.checkCancellation()
+      for copy in copies { bodies.append(try queue.add(copy)) }
     } catch {
-      for body in bodies { try? FileManager.default.removeItem(at: body) }
+      for file in copies + bodies { try? FileManager.default.removeItem(at: file) }
       throw error
     }
     return QueuedTickets(queue: queue, sent: bodies.compactMap { body in send(body, queue: queue).map { (body, $0) } })
