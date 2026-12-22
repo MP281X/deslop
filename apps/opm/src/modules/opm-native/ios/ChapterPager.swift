@@ -24,6 +24,11 @@ private struct Placement: Equatable {
   let selection: String
 }
 
+private struct Held {
+  let keys: [String]
+  let placement: Placement
+}
+
 struct ChapterPagerView: ExpoSwiftUI.View {
   @ObservedObject var props: ChapterPagerProps
   @State private var position: String?
@@ -33,6 +38,8 @@ struct ChapterPagerView: ExpoSwiftUI.View {
   @GestureState private var drag: CGSize = .zero
   @State private var gesture: Placement?
   @State private var pending: [String] = []
+  // The slots a swipe started on.
+  @State private var held: Held?
   // Guards against spurious scroll-phase events while a fold or resize re-anchors the live ScrollView.
   @State private var resizing = false
   @State private var settleTask: Task<Void, Never>?
@@ -48,6 +55,15 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     Placement(renderer: props.renderer, placed: props.placed, selection: props.selection)
   }
 
+  // The strip runs right to left, so a chapter joining its far end would carry a swipe under way along to that chapter's last page. Its slots join once the swipe is over and answered. Pages that pair up anew, as a wide one does, take their slots at once.
+  private var slots: [String] {
+    guard let held, held.placement.renderer == props.renderer, held.placement.placed == props.placed,
+          gesture != nil || held.placement.selection == props.selection,
+          props.keys.starts(with: held.keys.dropLast())
+    else { return props.keys }
+    return held.keys
+  }
+
   // Where the pager belongs: the last turn it reported, or the one the screen shows.
   private var target: String {
     pending.last ?? props.selection
@@ -61,9 +77,9 @@ struct ChapterPagerView: ExpoSwiftUI.View {
 
   // A slot is named by its first page. When a wide page or fold reflows the slots, a name that no longer exists falls to the slot now holding that page.
   private func resolved(_ slot: String) -> String? {
-    if props.keys.contains(slot) { return slot }
+    if slots.contains(slot) { return slot }
     guard let page = Int(slot) else { return nil }
-    return props.keys.last { key in Int(key).map { $0 <= page } ?? false }
+    return slots.last { key in Int(key).map { $0 <= page } ?? false }
   }
 
   var body: some View {
@@ -81,7 +97,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
             // The window includes the neighbouring turns so their images decode
             // before a swipe. All other slots keep their stable IDs and show a spinner.
             HStack(spacing: 0) {
-              ForEach(props.keys, id: \.self) { key in
+              ForEach(slots, id: \.self) { key in
                 ZStack {
                   Color.clear
                   artwork(pages[key] ?? [], in: size)
@@ -152,6 +168,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
           // Pure #000 chrome-free reading canvas where artwork owns the entire screen.
           .background(Color.black.ignoresSafeArea())
           .onChange(of: destination) { previous, next in
+            if gesture == nil { held = nil }
             // An acknowledgement can arrive during the following swipe.
             if previous.renderer == next.renderer, previous.placed == next.placed,
                let acknowledged = pending.lastIndex(of: next.selection) {
@@ -162,7 +179,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
             // A swipe under way is never pulled back mid-gesture; it returns to the turn shown once it rests.
             if gesture == nil { place(proxy, force: false) }
           }
-          .onChange(of: props.keys, initial: true) {
+          .onChange(of: slots, initial: true) {
             // Slots that appear or reflow on fold/unfold keep the exact reading page in view without a jump.
             if gesture == nil { reanchor(proxy) }
           }
@@ -173,20 +190,25 @@ struct ChapterPagerView: ExpoSwiftUI.View {
               // Catching a swipe that is still settling keeps the turn it started from.
               if gesture == nil {
                 gesture = Placement(renderer: props.renderer, placed: props.placed, selection: resolved(target) ?? target)
+                held = Held(keys: slots, placement: destination)
               }
             } else if phase == .idle {
               let origin = gesture
+              // Where the swipe rests is one of the slots it moved over, which letting go can replace.
+              let passed = slots
               gesture = nil
               // If a fold or resize overlapped the end of a swipe, clear the gesture so re-anchoring is never stranded.
               if resizing {
+                held = nil
                 place(proxy, force: true)
                 return
               }
               // A swipe that came back, or one the slots moved under, as on a fold, returns to the turn shown.
               guard let origin, origin.renderer == props.renderer, origin.placed == props.placed,
-                    let slot = position, let page = Int(slot), props.keys.contains(slot),
+                    let slot = position, let page = Int(slot), passed.contains(slot),
                     slot != origin.selection
               else {
+                held = nil
                 place(proxy, force: false)
                 return
               }
