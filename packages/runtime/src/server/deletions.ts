@@ -27,7 +27,9 @@ export const sweepDeletions = Effect.fn('Deletions.sweep')(function* <Id extends
 	})
 	// Each due time still to come, as it passes. A timer may fire a moment early, and what it was set for is due all the same.
 	const passing = Effect.fnUntraced(function* (after: DateTime.Utc) {
-		const due = Option.getOrUndefined((yield* nextAfter(after)).deleteAt)
+		const due = Option.getOrUndefined(
+			(yield* Effect.withSpan(nextAfter(after), 'Deletions.next', {attributes: {table}, root: true})).deleteAt
+		)
 		if (Predicate.isUndefined(due)) return undefined
 		yield* Effect.sleep(pipe(yield* DateTime.now, DateTime.distance(due), Duration.max(Duration.zero)))
 		return Tuple.make(due, due)
@@ -48,7 +50,7 @@ export const sweepDeletions = Effect.fn('Deletions.sweep')(function* <Id extends
 		Stream.switchMap(now => Stream.concat(Stream.make(now), Stream.unfold(now, passing))),
 		// What failed is tried again.
 		Stream.merge(Stream.mapEffect(Stream.tick('1 minute'), () => DateTime.now)),
-		// The app's start runs it for good: each pass is a trace of its own.
+		// The app's start runs it for good: each pass, and each look for the next one, is a trace of its own.
 		Stream.runForEach(passed => Effect.withSpan(sweep(passed), 'Deletions.pass', {attributes: {table}, root: true})),
 		// A database busy for a moment must not end the sweep until the next restart.
 		Effect.catch(error =>

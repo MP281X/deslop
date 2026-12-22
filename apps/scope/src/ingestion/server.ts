@@ -93,8 +93,13 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		// Thirty days of telemetry cover the longest time frame. A batch holds the event loop, so requests and exporters get it back after each.
 		yield* Effect.gen(function* () {
 			const now = yield* DateTime.now
-			while (yield* pruneBatch(DateTime.subtractDuration(now, Duration.days(30)))) yield* Effect.sleep(PAUSE)
-			while (yield* dropBatch(DateTime.subtractDuration(now, Duration.days(1)))) yield* Effect.sleep(PAUSE)
+			// What a batch left half deleted goes first, as the oldest there is.
+			while (
+				(yield* pruneBatch(DateTime.subtractDuration(now, Duration.days(30)))) ||
+				(yield* dropBatch(DateTime.subtractDuration(now, Duration.days(1))))
+			) {
+				yield* Effect.sleep(PAUSE)
+			}
 		}).pipe(
 			Effect.ensuring(Ref.set(cleared, true)),
 			Effect.andThen(sql.withTransaction(boundSize)),

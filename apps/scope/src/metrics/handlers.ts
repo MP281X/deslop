@@ -13,7 +13,8 @@ import {metricView} from './web.ts'
 import {METRIC} from '#traces/mcp-app.ts'
 
 const queryMetric = Tool.make('query_metric', {
-	description: 'Read a metric summary. Set detail to true for 60 chart slots and all label values, failures first.',
+	description:
+		'Read a metric summary. Set detail to true for the chart (up to 61 slots, none shorter than five minutes) and all label values, failures first.',
 	failure: TelemetryError,
 	parameters: Schema.Struct({...MetricQuery.fields, detail: Schema.OptionFromOptionalKey(Schema.Boolean)}),
 	success: MetricDetail.mapFields(fields => ({

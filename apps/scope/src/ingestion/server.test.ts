@@ -27,7 +27,7 @@ import {TestClock} from 'effect/testing'
 import {type Attribute, LogsRequest, MetricsRequest, TracesRequest} from './contract.ts'
 import {EVICTED_POINTS} from './metric-storage.ts'
 import {Ingestion} from './server.ts'
-import {ingestionStore} from './storage.ts'
+import {REMOVED_ROWS, ingestionStore} from './storage.ts'
 
 import {FindTracesParams, SearchLogsParams} from '#search/contract.ts'
 import {Search} from '#search/server.ts'
@@ -669,14 +669,15 @@ it.layer(metricLayer)(test =>
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			const sql = yield* SqlClient.SqlClient
-			const mcp = {attributes: [attribute('http.request.method', 'POST'), attribute('http.route', '/mcp')]}
+			const answered = {key: 'http.response.status_code', value: {intValue: 200}}
+			const mcp = {attributes: [attribute('http.request.method', 'POST'), attribute('http.route', '/mcp'), answered]}
 			const called = {parentSpanId: OWN_ID, spanId: '0000000000000002'}
 			yield* ingestion.ingestTraces(
 				yield* serverExport('@deslop/stash-server', [
 					spanIn(1, {name: 'Push.round'}),
 					spanIn(2, {name: 'Push.failed', status: {code: 2}}),
 					spanIn(3, {
-						attributes: [attribute('http.request.method', 'GET'), attribute('http.route', '/api/runtime')],
+						attributes: [attribute('http.request.method', 'GET'), attribute('http.route', '/api/runtime'), answered],
 						name: 'GET /api/runtime'
 					}),
 					spanIn(4, {
@@ -690,7 +691,24 @@ it.layer(metricLayer)(test =>
 					spanIn(8, {...mcp, name: 'POST /mcp'}),
 					spanIn(8, {...called, attributes: [attribute('mcp.method.name', 'tools/call')], name: 'tools/call'}),
 					// Its parent has not arrived, so nothing says it is a pass.
-					spanIn(9, {name: 'Notes.read', parentSpanId: '9999999999999999'})
+					spanIn(9, {name: 'Notes.read', parentSpanId: '9999999999999999'}),
+					// A handshake refused without an error of its own, and one a tool call links back to.
+					spanIn(10, {
+						attributes: [
+							attribute('http.request.method', 'POST'),
+							attribute('http.route', '/mcp'),
+							{key: 'http.response.status_code', value: {intValue: 406}}
+						],
+						name: 'POST /mcp'
+					}),
+					spanIn(11, {...mcp, name: 'POST /mcp'}),
+					spanIn(12, {
+						attributes: [attribute('mcp.method.name', 'tools/call')],
+						links: [{spanId: OWN_ID, traceId: String.padStart('11', 32, 'c')}],
+						name: 'tools/call'
+					}),
+					// A subscription is a request however it is named.
+					spanIn(13, {attributes: [{key: 'rpc.stream', value: {boolValue: true}}], name: 'Notes.watch'})
 				]),
 				'identified'
 			)
@@ -704,9 +722,13 @@ it.layer(metricLayer)(test =>
 				Array.map(row => [row.name, row.spans])
 			)
 			yield* TestClock.adjust('23 hours')
-			assert.lengthOf(yield* left, 9)
+			assert.lengthOf(yield* left, 13)
 			yield* TestClock.adjust('2 hours')
 			assert.deepStrictEqual(yield* left, [
+				['POST /mcp', 1],
+				['POST /mcp', 1],
+				['tools/call', 1],
+				['Notes.watch', 1],
 				['Push.failed', 1],
 				['GET /api/notes', 1],
 				['notes.capture', 1],
@@ -750,6 +772,38 @@ it.layer(metricLayer)(test =>
 				})(),
 				[{start: 3}, {start: 4}, {start: 5}, {start: 6}]
 			)
+		})
+	)
+)
+
+it.layer(metricLayer)(test =>
+	test.effect(
+		'deletes a long pass whole over several batches, so a failure that arrives meanwhile stands on its own',
+		Effect.fnUntraced(function* () {
+			const ingestion = yield* Ingestion
+			const sql = yield* SqlClient.SqlClient
+			const names = Effect.map(sql`SELECT name, spans FROM traces`.values, Array.fromIterable)
+			yield* TestClock.adjust('40 days')
+			yield* ingestion.ingestTraces(
+				yield* serverExport('@deslop/stash-server', [
+					spanIn(14, {name: 'Push.round'}),
+					...Array.makeBy(Number.increment(REMOVED_ROWS), step =>
+						spanIn(14, {name: 'step', parentSpanId: OWN_ID, spanId: String.padStart(`${step}`, 16, 'd')})
+					)
+				]),
+				'identified'
+			)
+			// The first batch has run and the next one waits.
+			yield* TestClock.adjust('25 hours')
+			assert.lengthOf(yield* sql`SELECT id FROM spans`, 2)
+			yield* ingestion.ingestTraces(
+				yield* serverExport('@deslop/stash-server', [
+					spanIn(14, {name: 'late', parentSpanId: OWN_ID, spanId: '0000000000000002', status: {code: 2}})
+				]),
+				'identified'
+			)
+			yield* TestClock.adjust('1 second')
+			assert.deepStrictEqual(yield* names, [['late', 1]])
 		})
 	)
 )
