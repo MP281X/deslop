@@ -311,6 +311,7 @@ export const migrations = {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`ALTER TABLE traces ADD COLUMN judged INTEGER NOT NULL DEFAULT 0`
 		yield* sql`CREATE INDEX traces_unjudged ON traces (receivedAt, id) WHERE NOT judged`
+		yield* sql`CREATE INDEX traces_by_sender_failure ON traces (resource, name, start DESC, id DESC) WHERE NOT waits AND broken IS NOT NULL`
 		yield* sql`CREATE TABLE dropped_traces (trace INTEGER PRIMARY KEY NOT NULL) STRICT`
 	}),
 	// No read showed a trace's label, and nothing sends one.

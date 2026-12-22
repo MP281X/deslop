@@ -715,6 +715,8 @@ it.layer(metricLayer)(test =>
 						attributes: [attribute('mcp.method.name', 'tools/list'), attribute('rpc.status_code', '-32602')],
 						name: 'tools/list'
 					}),
+					// Answered, but nothing says it was a listing: the request could not be read.
+					spanIn(18, {...mcp, name: 'POST /mcp'}),
 					spanIn(16, {
 						attributes: [{key: 'effect.fiber.interrupted', value: {boolValue: true}}],
 						name: 'Exposures.reconcile'
@@ -740,7 +742,7 @@ it.layer(metricLayer)(test =>
 				Array.map(row => [row.name, row.spans])
 			)
 			yield* TestClock.adjust('23 hours')
-			assert.lengthOf(yield* left, 17)
+			assert.lengthOf(yield* left, 18)
 			yield* TestClock.adjust('2 hours')
 			assert.deepStrictEqual(yield* left, [
 				['POST /mcp', 1],
@@ -751,6 +753,7 @@ it.layer(metricLayer)(test =>
 				['POST /mcp', 2],
 				['Exposures.reconcile', 1],
 				['Commits.refresh', 2],
+				['POST /mcp', 1],
 				['Push.failed', 1],
 				['GET /api/notes', 1],
 				['notes.capture', 1],

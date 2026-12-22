@@ -406,12 +406,8 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 	const deleteTraces = Effect.fnUntraced(function* (cutoff: Option.Option<Trace['receivedAt']>) {
 		return yield* removeTraces(yield* findVictims(cutoff))
 	})
-	// The runs of a trace's own route before it, found by this index.
-	function ownRuns(index: Statement.Fragment) {
-		return sql`traces AS run INDEXED BY ${index} CROSS JOIN resources AS sender ON sender.id = run.resource
-			WHERE NOT run.waits AND run.name = traces.name AND (run.start, run.id) < (traces.start, traces.id)
-			AND sender.service = resources.service`
-	}
+	// The runs of a trace's own route that came before it.
+	const earlierRuns = sql`NOT run.waits AND run.name = traces.name AND (run.start, run.id) < (traces.start, traces.id)`
 	// The oldest traces not judged yet, and whether each is routine: a server's own pass or a handshake between programs, answered, with no step that failed, was refused, stopped or never ended, and no warning. The first passes after a failure of their route stay with it, as they say it recovered. A request, a subscription and what one of them started are not, nor is a trace whose first span never came or one that a link ties to another.
 	const findUnjudged = SqlSchema.findAll({
 		Request: Trace.fields.receivedAt,
@@ -421,8 +417,8 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 				traces.broken IS NULL AND NOT traces.waits AND ${effectiveRuntime(sql, sql`resources.service`, sql`resources.runtime`)} = 'server'
 				AND CASE
 					WHEN traces.name IN ${sql.in(HANDSHAKES)} THEN root.attributes ->> '$."http.response.status_code"' IS NOT NULL
-					WHEN root.attributes ->> '$."http.route"' = ${MCP_PATH} THEN root.attributes ->> '$."http.response.status_code"' IS NOT NULL AND NOT EXISTS (
-						SELECT 1 FROM spans WHERE trace = traces.id AND attributes ->> '$."mcp.method.name"' NOT IN ${sql.in(MCP_LISTINGS)}
+					WHEN root.attributes ->> '$."http.route"' = ${MCP_PATH} THEN root.attributes ->> '$."http.response.status_code"' IS NOT NULL AND (
+						SELECT min(attributes ->> '$."mcp.method.name"' IN ${sql.in(MCP_LISTINGS)}) FROM spans WHERE trace = traces.id
 					)
 					ELSE traces.rooted AND root.attributes ->> '$."http.request.method"' IS NULL
 						AND root.attributes ->> '$."rpc.method"' IS NULL AND root.attributes ->> '$."mcp.method.name"' IS NULL
@@ -439,11 +435,18 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 				AND NOT EXISTS (SELECT 1 FROM logs WHERE trace = traces.id AND severity >= ${LOG_LEVELS.warn})
 				AND coalesce((
 					SELECT (SELECT count(*) FROM (
-						SELECT 1 FROM ${ownRuns(sql`traces_by_operation_start`)} AND (run.start, run.id) > (failure.start, failure.id)
+						SELECT 1 FROM traces AS run INDEXED BY traces_by_operation_start
+						CROSS JOIN resources AS sender ON sender.id = run.resource AND sender.service = resources.service
+						WHERE ${earlierRuns} AND (run.start, run.id) > (failure.start, failure.id)
 						ORDER BY run.start, run.id LIMIT ${RECOVERY_PASSES}
 					)) FROM (
-						SELECT run.start, run.id FROM ${ownRuns(sql`traces_by_operation_failure`)} AND run.broken IS NOT NULL
-						ORDER BY run.start DESC, run.id DESC LIMIT 1
+						SELECT failed.start, failed.id FROM resources AS sender CROSS JOIN traces AS failed ON failed.id = (
+							SELECT run.id FROM traces AS run INDEXED BY traces_by_sender_failure
+							WHERE run.resource = sender.id AND run.broken IS NOT NULL AND ${earlierRuns}
+							ORDER BY run.start DESC, run.id DESC LIMIT 1
+						)
+						WHERE sender.service = resources.service
+						ORDER BY failed.start DESC, failed.id DESC LIMIT 1
 					) AS failure
 				), ${RECOVERY_PASSES}) = ${RECOVERY_PASSES}, 0) AS routine
 			FROM ${oldest(sql`traces INDEXED BY traces_unjudged WHERE NOT judged AND receivedAt < ${cutoff}`)} AS traces
