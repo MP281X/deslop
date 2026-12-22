@@ -54,7 +54,6 @@ import {
 	rangeOf,
 	readValue
 } from './reads.ts'
-import type {RevokeFailure} from './reads.ts'
 
 import {AiProvider, fixedKeyRows} from '#ai-proxy/contract.ts'
 import {PASTED_LENGTH, replaceOutcome} from '#ai-proxy/screen.ts'
@@ -85,20 +84,18 @@ import {
 	AdmissionTarget,
 	Answer,
 	Asking,
-	answeredRows,
 	frameOf,
-	peopleRows,
 	shownAnswers,
 	peopleGroups,
-	peopleOf,
 	problem,
 	hasStood,
 	questionOf,
-	requestsOf
+	requestsOf,
+	listedRows,
+	requestRows
 } from '#people/screen.ts'
 import type {Actable, PersonRow} from '#people/screen.ts'
 import {
-	asListed,
 	canRevoke,
 	forgotten,
 	listed,
@@ -107,7 +104,8 @@ import {
 	replacedKey,
 	revokedText,
 	settled,
-	shown
+	shown,
+	withoutFailed
 } from '#revokes/screen.ts'
 import {Revocable, SignOut} from '#revokes/shared.ts'
 import {SPEND_RANGE, SpendRange} from '#usage/contract.ts'
@@ -157,7 +155,9 @@ type Step = Component.Step<Model, Message, never>
 function send(viewer: UserId, asked: {readonly attempt: number; readonly row: Revocable; readonly undo: boolean}) {
 	const own = Revocable.isAnyOf(['Key'])(asked.row) || asked.row.session.person === viewer
 	return Command.map(Revoke.make({attempt: asked.attempt, own, row: asked.row, undo: asked.undo}), failure =>
-		(asked.undo ? Message.Restored : Message.Revoked)({attempt: asked.attempt, failure, viewer})
+		asked.undo
+			? Message.Restored({attempt: asked.attempt, failure, viewer})
+			: Message.Revoked({attempt: asked.attempt, failure, row: asked.row, viewer})
 	)
 }
 
@@ -173,31 +173,11 @@ function revoke($: Step, id: string) {
 		{
 			onNone: () => $.model,
 			onSome: found =>
-				$.evolve({deletions: found.gone.deletions, refused: Option.none()}).run(
+				$.evolve({deletions: found.gone.deletions}).run(
 					send(found.viewer.id, {attempt: found.gone.attempt, row: found.row, undo: false})
 				)
 		}
 	)
-}
-
-// How a revoke or its Undo ended: its haptic, and why when the server refused.
-function ended(
-	model: Model,
-	title: string,
-	answer: Pick<Model, 'deletions'> & {readonly failed: boolean},
-	failure: Option.Option<RevokeFailure>
-) {
-	return {
-		deletions: answer.deletions,
-		refused: pipe(
-			failure,
-			// Once the list shows it landed, a lost answer tells nothing new.
-			Option.filter(() => answer.failed),
-			Option.map(found => ({text: found.text, title})),
-			Option.orElse(() => model.refused)
-		),
-		writes: Writes.next(model.writes, answer.failed ? 'error' : 'success')
-	}
 }
 
 const Screen = Component.define({
@@ -223,7 +203,7 @@ const Screen = Component.define({
 		keys: AsyncResult.initial(),
 		others: AsyncResult.initial(),
 		people: AsyncResult.initial(),
-		refused: Option.none(),
+		refused: [],
 		replacing: Option.none(),
 		route: $.props.route,
 		sessions: AsyncResult.initial(),
@@ -359,10 +339,7 @@ const Screen = Component.define({
 				// The person opened; everyone, or a member's own page, when none.
 				person: Option.flatMap(picked.person, id => Array.findFirst(seated, person => person.id === id)),
 				// Keep the row under the finger while a decision is in flight. Move it once the directory confirms the change.
-				requests: Array.filter(
-					groups.waiting,
-					person => Option.isNone(person.answered) || Option.contains(answered.answering, person.id)
-				),
+				requests: requestRows(people, model.admission),
 				// A revoke or its Undo still on its way, which signing out waits for.
 				revoking: isDeleting(model.deletions),
 				// Whom the figures on screen are of.
@@ -408,16 +385,7 @@ const Screen = Component.define({
 			onSome: member => {
 				if (member.role !== 'Admin') return {...listedWith([]), kind: 'own'} as const
 				return {
-					...listedWith(
-						answeredRows(
-							peopleOf(model.people, p.props.now, Option.some(member.id)),
-							shownAnswers(model.answered, model.admission),
-							peopleRows(
-								Array.filter(model.frame, person => person.id !== member.id),
-								p.props.now
-							)
-						)
-					),
+					...listedWith(listedRows(model, p.props.now, Option.some(member.id))),
 					ask: Option.map(answeringAdmin(model), () => ask),
 					kind: 'directory'
 				} as const
@@ -436,7 +404,7 @@ const Screen = Component.define({
 					Stream.fromEffect(Effect.delay(Effect.succeed(Message.UndoExpired({attempt})), UNDO_SHOWN))
 				)
 			),
-			!Array.makeEquivalence((one: UserId, other: UserId) => one === other)(requests, $.model.standing) &&
+			!Array.makeEquivalence((one: string, other: string) => one === other)(requests, $.model.standing) &&
 				Subscription.make('standing', requests, stood =>
 					Stream.fromEffect(Effect.delay(Effect.succeed(Message.Stood({requests: stood})), OPEN_SETTLES))
 				),
@@ -571,7 +539,7 @@ const Screen = Component.define({
 				keys: sameSessionOwner(previous, next) ? $.model.keys : AsyncResult.initial(),
 				others: AsyncResult.initial(),
 				people: AsyncResult.initial(),
-				refused: Option.none(),
+				refused: [],
 				replacing: Option.none(),
 				sessions: sameSessionOwner(previous, next) ? $.model.sessions : AsyncResult.initial(),
 				signInError: Option.none(),
@@ -588,7 +556,12 @@ const Screen = Component.define({
 			}
 			const writes = Writes.next($.model.writes, Option.isSome(message.error) ? 'error' : 'success')
 			if (Option.isSome(message.error)) {
-				return $.evolve({admission: Option.map(found => Admission.settled(found, message.error)), writes})
+				return $.evolve({
+					admission: Option.map(found => Admission.settled(found, message.error)),
+					// What the directory said while this one was on its way counts now.
+					...reconcile($.model.answered, $.model.people),
+					writes
+				})
 			}
 			// An accepted write joins the page's others, so answering the next request keeps this one done.
 			return $.evolve({
@@ -616,7 +589,7 @@ const Screen = Component.define({
 						})
 					}
 					// Another took this place a moment ago: the tap was meant for that one.
-					if (!hasStood($.model, found.target.id)) return $.model
+					if (!hasStood($.model, found.target)) return $.model
 					// Keep the row under the finger while the answer is being saved.
 					const answered = $.evolve({
 						admission: Option.some(Admission.sent(found.target)),
@@ -652,7 +625,9 @@ const Screen = Component.define({
 				? $.evolve({devices: message.result}).run(...leaveGone({...$.model, devices: message.result}))
 				: $.model,
 		DismissFailure: $ =>
-			$.evolve({admission: Option.filter($.model.admission, Struct.get('pending')), refused: Option.none()}),
+			Array.isReadonlyArrayNonEmpty($.model.refused)
+				? $.evolve({refused: Array.tailNonEmpty($.model.refused)})
+				: $.evolve({admission: Option.filter($.model.admission, Struct.get('pending'))}),
 		DismissReplaceKey: $ =>
 			$.model.keyBusy
 				? $.model
@@ -759,7 +734,20 @@ const Screen = Component.define({
 				),
 				listed: listed($.model)
 			})
-			return $.evolve(ended($.model, 'Couldn’t undo', answer, message.failure))
+			return $.evolve({
+				deletions: answer.deletions,
+				refused: [
+					...$.model.refused,
+					...pipe(
+						message.failure,
+						// Once the list shows it back, a lost answer tells nothing new.
+						Option.filter(() => answer.failed),
+						Option.map(failure => ({text: failure.text, title: 'Couldn’t undo'})),
+						Option.toArray
+					)
+				],
+				writes: Writes.next($.model.writes, answer.failed ? 'error' : 'success')
+			})
 		},
 		Revoke: ($, message) => revoke($, message.id),
 		RevokeKey: ($, message) =>
@@ -774,17 +762,22 @@ const Screen = Component.define({
 			),
 		Revoked: ($, message) => {
 			if (!isViewer($.model.account, message.viewer)) return $.model
-			// A failed revoke puts its row back and always says so: a list that lacks the row may be telling of an earlier one.
-			const answer = deleteAnswered(
-				Option.isSome(message.failure) ? asListed($.model.deletions, message.attempt) : $.model.deletions,
-				{attempt: message.attempt, failure: Option.map(message.failure, Struct.get('kind'))}
-			)
-			const title = pipe(
-				$.model.deletions.items,
-				Array.findFirst(item => item.attempt === message.attempt),
-				Option.match({onNone: Function.constant('Couldn’t revoke'), onSome: item => refusedTitle(item.row)})
-			)
-			return $.evolve(ended($.model, title, answer, message.failure))
+			const failure = Option.getOrUndefined(message.failure)
+			if (Predicate.isUndefined(failure)) {
+				return $.evolve({
+					deletions: deleteAnswered($.model.deletions, {attempt: message.attempt, failure: Option.none()}).deletions,
+					writes: Writes.next($.model.writes, 'success')
+				})
+			}
+			// Its Undo is next in turn, and says itself how that ends.
+			if (Array.some($.model.deletions.items, item => item.attempt === message.attempt && item.stage === 'restoring')) {
+				return $.model
+			}
+			return $.evolve({
+				deletions: withoutFailed($.model.deletions, message.attempt),
+				refused: Array.append($.model.refused, {text: failure.text, title: refusedTitle(message.row)}),
+				writes: Writes.next($.model.writes, 'error')
+			})
 		},
 		Route: ($, message) => {
 			const moved = isHome($.model.route) !== isHome(message.route)

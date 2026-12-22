@@ -1,18 +1,4 @@
-import {
-	Array,
-	Cause,
-	Context,
-	Effect,
-	Function,
-	Layer,
-	Match,
-	Option,
-	Predicate,
-	Random,
-	Schema,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Cause, Context, Effect, Layer, Option, Predicate, Random, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -317,13 +303,8 @@ export const revoker = Effect.fn('Gateway.revoker')(function* (reads: RevokeCall
 				onFailure: error =>
 					Option.some(
 						RevokeFailure.make({
-							kind: Match.value(error).pipe(
-								// A revoke nobody confirmed puts its row back, as one never sent does: what may still work must not look revoked.
-								// An Undo nobody confirmed leaves it to the list too, and is not offered again: it may have landed.
-								Match.when({outcome: 'uncertain'}, () => (request.undo ? ('refused' as const) : ('unsent' as const))),
-								Match.when(Schema.is(WriteError), Function.constant('unsent' as const)),
-								Match.orElse(Function.constant('refused' as const))
-							),
+							// Only what was never sent is offered again: anything else may have landed, and the list says what is left of it.
+							kind: Schema.is(WriteError)(error) && error.outcome === 'unchanged' ? 'unsent' : 'refused',
 							text: error.message
 						})
 					),

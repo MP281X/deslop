@@ -252,7 +252,7 @@ export function accessProblem(screen: AccessScreen) {
 
 // The write that failed last, shown as an alert.
 export function failureOf(model: Model) {
-	return Option.orElse(model.refused, () =>
+	return Option.orElse(Array.head(model.refused), () =>
 		Option.flatMap(model.admission, found => Option.map(found.error, text => ({text, title: 'Access update'})))
 	)
 }

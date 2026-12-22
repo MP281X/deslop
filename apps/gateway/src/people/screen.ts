@@ -138,8 +138,8 @@ export const peopleFields = {
 	// Empty until an answer is sent on this page; an answered row keeps its place in it until the directory reflects it.
 	frame: Schema.Array(ListedPerson),
 	people: PeopleRead,
-	// The requests in the order they have stood long enough to be seen, so a tap meant for one never answers the next, moved up under the finger.
-	standing: Schema.Array(UserId)
+	// The requests on screen, in the order they have stood long enough to be seen, so a tap meant for one never answers the next, moved up under the finger.
+	standing: Schema.Array(Schema.String)
 }
 export const peopleMessages = {
 	Admission: {error: Schema.OptionFromOptionalKey(Schema.String), id: UserId, viewer: UserId},
@@ -147,7 +147,7 @@ export const peopleMessages = {
 	CancelAsk: {},
 	Confirm: {act: AskedAct, id: UserId},
 	People: {result: PeopleRead, viewer: UserId},
-	Stood: {requests: Schema.Array(UserId)}
+	Stood: {requests: Schema.Array(Schema.String)}
 }
 
 // An answer is on its way, so no other answer can be given yet.
@@ -230,34 +230,6 @@ export function fits(person: Actable & {readonly role: Role}, act: PersonAct, an
 	return (
 		Array.contains(actsFor(person.role), act) &&
 		!Array.some(answers, answer => answer.id === person.id && isDrawnFor(person, answer))
-	)
-}
-
-// The requests an admin sees waiting, in the order their rows stand: as when the first answer was sent, then those since.
-export function requestsOf(model: {
-	readonly answered: readonly AdmissionTarget[]
-	readonly frame: readonly ListedPerson[]
-	readonly people: PeopleRead
-}) {
-	const read = Option.getOrElse(readValue(model.people), Array.empty<ListedPerson>)
-	const known = Record.fromIterableWith(read, person => Tuple.make(person.id, person))
-	const framed = Record.fromIterableWith(model.frame, person => Tuple.make(person.id, person.id))
-	return pipe(
-		[
-			...Array.getSomes(Array.map(model.frame, person => Record.get(known, person.id))),
-			...Array.filter(read, person => !Record.has(framed, person.id))
-		],
-		Array.filter(person => person.role === 'Waiting' && fits(person, 'deny', model.answered)),
-		Array.map(Struct.get('id'))
-	)
-}
-
-// Whether a request has stood in its place long enough to be the one a tap means.
-export function hasStood(model: Parameters<typeof requestsOf>[0] & {readonly standing: readonly UserId[]}, id: UserId) {
-	return pipe(
-		requestsOf(model),
-		Array.findFirstIndex(found => found === id),
-		Option.exists(index => pipe(model.standing, Array.get(index), Option.contains(id)))
 	)
 }
 
@@ -375,4 +347,54 @@ export function actionLabel(act: PersonAct) {
 // What an act's control names, which `Answer` reads back.
 export function answerId(act: PersonAct, person: Actable) {
 	return `${act}:${person.id}:${Option.match(actedAt(person, act), {onNone: Function.constant(UNTIMED), onSome: DateTime.toEpochMillis})}` as const
+}
+
+// Whom an admin's screen lists: the read, with the page's answers done in it.
+export type Listing = {
+	readonly admission: Option.Option<Admission>
+	readonly answered: readonly AdmissionTarget[]
+	readonly frame: readonly ListedPerson[]
+	readonly people: PeopleRead
+}
+export function listedRows(model: Listing, now: DateTime.Utc, viewer: Option.Option<UserId> = Option.none()) {
+	return answeredRows(
+		peopleOf(model.people, now, viewer),
+		shownAnswers(model.answered, model.admission),
+		peopleRows(
+			Array.filter(model.frame, person => !Option.contains(viewer, person.id)),
+			now
+		)
+	)
+}
+
+// The requests on screen: an answered one keeps its row under the finger until its answer is in.
+export function requestRows(rows: readonly PersonRow[], admission: Option.Option<Admission>) {
+	return Array.filter(
+		peopleGroups(rows).waiting,
+		person =>
+			Option.isNone(person.answered) || Option.exists(admission, found => found.pending && found.id === person.id)
+	)
+}
+
+// Each request on screen by what its button names, in the order the rows stand; when it is does not matter to that.
+export function requestsOf(model: Listing) {
+	return Array.map(requestRows(listedRows(model, DateTime.makeUnsafe(0)), model.admission), person =>
+		answerId('approve', person)
+	)
+}
+
+// Whether a request has stood in its place long enough to be the one a tap means.
+export function hasStood(model: Listing & {readonly standing: readonly string[]}, target: AdmissionTarget) {
+	const named = answerId('approve', {id: target.id, requestedAt: target.at, since: Option.none()})
+	return pipe(
+		requestsOf(model),
+		Array.findFirstIndex(found => found === named),
+		Option.exists(index =>
+			pipe(
+				model.standing,
+				Array.get(index),
+				Option.exists(stood => stood === named)
+			)
+		)
+	)
 }

@@ -253,15 +253,39 @@ it('asks to remove only the very membership the question was about', () => {
 	assert.isTrue(Option.isNone(asked(personOf('github:3', 'ken', 'Member', {since: Option.some(NOW)}))))
 })
 
+function target(person: ListedPerson, act: PersonAct = 'approve') {
+	return AdmissionTarget.make({act, at: person.requestedAt, id: person.id})
+}
+
 it('answers a request only once it has stood in its place, never the one that moved up under the finger', () => {
-	const [ada, grace] = [personOf('github:2', 'ada', 'Waiting'), personOf('github:4', 'grace', 'Waiting')] as const
-	const before = {answered: [], frame: [], people: AsyncResult.success([ada, grace])}
+	const ada = personOf('github:2', 'ada', 'Waiting', {requestedAt: Option.some(hoursAgo(3))})
+	const grace = personOf('github:4', 'grace', 'Waiting', {requestedAt: Option.some(hoursAgo(2))})
+	const before = {
+		admission: Option.none<Admission>(),
+		answered: [],
+		frame: [],
+		people: AsyncResult.success([ada, grace])
+	}
 	const standing = requestsOf(before)
-	assert.isTrue(hasStood({...before, standing}, grace.id))
-	const after = {...before, answered: [AdmissionTarget.make({act: 'approve', at: Option.none(), id: ada.id})]}
-	assert.isFalse(hasStood({...after, standing}, grace.id))
-	assert.isTrue(hasStood({...after, standing: requestsOf(after)}, grace.id))
-	// Nor does one that just arrived above push another under it.
-	const arrived = {...before, people: AsyncResult.success([personOf('github:5', 'linus', 'Waiting'), ada, grace])}
-	assert.isFalse(hasStood({...arrived, standing}, ada.id))
+	assert.isTrue(hasStood({...before, standing}, target(grace, 'deny')))
+
+	// The directory has ada's answer before it is acknowledged: her row still stands first on screen.
+	const sent = {
+		...before,
+		admission: Option.some(Admission.sent(target(ada))),
+		frame: [ada, grace],
+		people: AsyncResult.success([grace, personOf('github:2', 'ada', 'Member')])
+	}
+	assert.deepStrictEqual(requestsOf(sent), standing)
+	const acknowledged = {...sent, admission: Option.none<Admission>(), frame: []}
+	assert.isFalse(hasStood({...acknowledged, standing}, target(grace)))
+	assert.isTrue(hasStood({...acknowledged, standing: requestsOf(acknowledged)}, target(grace)))
+
+	// Nor does one that just arrived above, or a newer request of the same person.
+	const linus = personOf('github:5', 'linus', 'Waiting')
+	const arrived = {...before, people: AsyncResult.success([linus, ada, grace])}
+	assert.isFalse(hasStood({...arrived, standing}, target(ada)))
+	const again = personOf('github:2', 'ada', 'Waiting', {requestedAt: Option.some(NOW)})
+	const replaced = {...before, people: AsyncResult.success([again, grace])}
+	assert.isFalse(hasStood({...replaced, standing}, target(again)))
 })

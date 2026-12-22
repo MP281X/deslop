@@ -23,7 +23,7 @@ function browser(id: string) {
 }
 
 it.effect(
-	'a revoke that hangs holds up its own Undo only, and puts its browser back once nobody answers',
+	'a revoke that hangs holds up its own Undo only, and fails once nobody answers',
 	Effect.fnUntraced(function* () {
 		const sent = yield* Ref.make(Array.empty<string>())
 		function send(act: string, id: string) {
@@ -49,8 +49,7 @@ it.effect(
 		assert.isTrue(Option.isNone(yield* revoke({attempt: 2, own: true, row: browser('other'), undo: false})))
 		assert.deepStrictEqual(yield* Ref.get(sent), ['end hung', 'end other'])
 		yield* TestClock.adjust(UNDO_SHOWN)
-		// Put back on the list, as one never sent is.
-		assert.deepStrictEqual(Option.map(yield* Fiber.join(hung), Struct.get('kind')), Option.some('unsent'))
+		assert.deepStrictEqual(Option.map(yield* Fiber.join(hung), Struct.get('kind')), Option.some('refused'))
 		assert.isTrue(Option.isNone(yield* Fiber.join(undo)))
 		assert.deepStrictEqual(yield* Ref.get(sent), ['end hung', 'end other', 'restore hung'])
 	})

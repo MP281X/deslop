@@ -20,7 +20,7 @@ import {AiKeyEntry, AiKeyId} from '#ai-proxy/contract.ts'
 import type {Model} from '#identity/screen.ts'
 import {Writes, answerOf} from '#identity/screen.ts'
 import {Answer, answerId, peopleRows} from '#people/screen.ts'
-import {asListed, canRevoke, listed, replaced, revokedText, settled, shown} from '#revokes/screen.ts'
+import {canRevoke, listed, replaced, revokedText, settled, shown, withoutFailed} from '#revokes/screen.ts'
 import {DirectorySession} from '#sessions/contract.ts'
 import {OnlineDevice} from '#tailnet/contract.ts'
 import {SPEND_RANGE} from '#usage/contract.ts'
@@ -104,7 +104,7 @@ function modelOf(fields: Partial<Model> = {}) {
 		keys: AsyncResult.success([key]),
 		others: AsyncResult.success([lena]),
 		people: AsyncResult.success([personOf(LENA, 'lena', 'Member')]),
-		refused: Option.none(),
+		refused: [],
 		replacing: Option.none(),
 		route: GatewayRoute.Home({search: {}}),
 		sessions: AsyncResult.success([phone, mac]),
@@ -288,13 +288,12 @@ it('answers only the request its button was drawn for', () => {
 	assert.isFalse(answers(asked.requestedAt, untimed))
 })
 
-it('says a revoke failed even when an earlier one’s news had taken its row off the list', () => {
-	const first = revoked(modelOf(), 'mac')
-	// The list tells of the first revoke only now, after its Undo and a second revoke.
-	const late = settled({...first, sessions: AsyncResult.success([])})
-	const reply = {attempt: late.deletions.attempts, failure: Option.some('refused' as const)}
-	assert.isFalse(deleteAnswered(late.deletions, reply).failed)
-	const told = deleteAnswered(asListed(late.deletions, reply.attempt), reply)
-	assert.isTrue(told.failed)
-	assert.deepStrictEqual(ids({...modelOf(), deletions: told.deletions}), ids(modelOf()))
+it('puts a failed revoke’s row back and stops offering it, whatever was revoked since', () => {
+	const model = modelOf()
+	const one = revoked(model, 'mac')
+	const both = revoked(one, 'lena')
+	const first = withoutFailed(both.deletions, one.deletions.attempts)
+	assert.deepStrictEqual(ids({...model, deletions: first}), [keyId, 'phone', 'mac'])
+	assert.isTrue(Option.isSome(offeredUndo(first)))
+	assert.isTrue(Option.isNone(offeredUndo(withoutFailed(first, both.deletions.attempts))))
 })

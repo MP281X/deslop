@@ -16,7 +16,8 @@ import type {Model} from '#identity/screen.ts'
 // What is revoked and may still come back, and what the server refused, with the messages that fill them.
 export const revokeFields = {
 	deletions: deletionsOf(Revocable),
-	refused: Schema.OptionFromOptional(Schema.Struct({text: Schema.String, title: Schema.String}))
+	// Every revoke or Undo that failed, oldest first, each shown until dismissed.
+	refused: Schema.Array(Schema.Struct({text: Schema.String, title: Schema.String}))
 }
 const answer = {attempt: Schema.Int, failure: Schema.Option(RevokeFailure), viewer: UserId}
 export const revokeMessages = {
@@ -24,7 +25,8 @@ export const revokeMessages = {
 	Revoke: {id: SessionId},
 	// The very key its dialog showed: one saved since stays.
 	RevokeKey: {id: AiKeyId},
-	Revoked: answer,
+	// With its row, so a failure is told whatever became of the row meanwhile.
+	Revoked: {...answer, row: Revocable},
 	// The very revoke its offer was drawn for.
 	Undo: {attempt: Schema.Int},
 	UndoExpired: {attempt: Schema.Int}
@@ -115,11 +117,12 @@ export function replaced(model: Model, provider: AiProvider) {
 	)
 }
 
-// The deletes with one read as still listed, so its failure is told whatever an earlier list said.
-export function asListed(deletions: Model['deletions'], attempt: number) {
+// The deletes without one that failed: its row is the list's again, and it is no longer offered back.
+export function withoutFailed(deletions: Model['deletions'], attempt: number) {
 	return {
 		...deletions,
-		items: Array.map(deletions.items, item => (item.attempt === attempt ? {...item, missing: false} : item))
+		items: Array.filter(deletions.items, item => item.attempt !== attempt),
+		offered: Option.filter(deletions.offered, offered => offered !== attempt)
 	}
 }
 
