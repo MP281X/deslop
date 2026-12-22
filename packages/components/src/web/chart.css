@@ -40,12 +40,9 @@
 	fill: currentColor;
 }
 
-.ui-spark [data-excess] {
-	fill: var(--warning);
-}
-
-.ui-spark[data-failures] [data-excess] {
-	fill: var(--error);
+/* Bars among which some are marked: the others stand back. */
+.ui-spark [data-quiet] {
+	fill: var(--quiet);
 }
 
 /* Nothing measured yet, or nothing ever: a dashed baseline instead of a flat line. */

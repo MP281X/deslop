@@ -97,6 +97,29 @@
 	text-overflow: ellipsis;
 }
 
+/* On the one-bar page, words after a name, such as why it fails, give way before the name does. */
+.ui-shell[data-bar] .ui-cell[data-name] > .ui-tr-link + .ui-text {
+	flex: 0 1000 auto;
+}
+
+/* A row's second line, such as its chart, under its name. */
+.ui-tr:has(> .ui-tr-under) {
+	row-gap: 4px;
+	padding-block: 12px;
+}
+
+.ui-tr-under {
+	grid-column: 1 / -1;
+	order: 3;
+	min-width: 0;
+	/* The mark and the gap after it. */
+	padding-inline-start: calc(20px + 8px);
+}
+
+.ui-tr-under > .ui-spark {
+	height: 24px;
+}
+
 .ui-tr-link::after {
 	content: '';
 	position: absolute;
@@ -472,6 +495,33 @@ button.ui-group {
 	.ui-tr > .ui-cell[data-optional] > .ui-spark {
 		flex: none;
 		width: 96px;
+	}
+	/* On the one-bar page they share one line under the name. */
+	.ui-shell[data-bar] .ui-tr:not([data-head]):has(> [data-optional]) {
+		display: flex;
+		flex-wrap: wrap;
+		row-gap: 0;
+	}
+	.ui-shell[data-bar] .ui-tr:not([data-head]):has(> [data-optional])::after {
+		content: '';
+		order: 1;
+		flex: 0 0 100%;
+	}
+	.ui-shell[data-bar] .ui-tr:has(> [data-optional]) > .ui-cell[data-name] {
+		flex: 1 1 0;
+	}
+	.ui-shell[data-bar] .ui-tr > .ui-cell[data-optional] {
+		order: 2;
+	}
+	/* A chart needs no name between a row's figures, and leaves them their room. */
+	.ui-shell[data-bar] .ui-tr > .ui-cell[data-optional] > .ui-spark {
+		width: 64px;
+	}
+	.ui-shell[data-bar] .ui-tr > .ui-cell[data-optional]:has(> .ui-spark)::before {
+		display: none;
+	}
+	.ui-shell[data-bar] .ui-tr:has(> [data-optional]) > .ui-tr-under {
+		flex: 0 0 100%;
 	}
 	.ui-tr > .ui-cell[data-optional]:empty {
 		display: none;

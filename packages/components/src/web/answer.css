@@ -1,6 +1,7 @@
 /* A page that answers one question: the answer large, then what it rests on. Colour is only a state's. */
 .ui-answer {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	align-content: start;
 	gap: 32px;
 	box-sizing: border-box;
@@ -12,6 +13,18 @@
 .ui-answer-lead {
 	display: grid;
 	gap: 4px;
+	/* A name without a space, such as a route, breaks instead of widening the page. */
+	overflow-wrap: anywhere;
+}
+
+/* What an answer rests on starts at the page's own edge, under its headline. */
+.ui-answer :is(.ui-table, .ui-waterfall) {
+	--gutter: 0px;
+}
+
+/* Its spans stand back, so the one that failed is the one to read. */
+.ui-answer .ui-waterfall-row:not([data-state]) .ui-waterfall-track > i {
+	background: var(--quiet);
 }
 
 .ui-answer-lead > h1 {

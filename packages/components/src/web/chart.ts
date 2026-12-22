@@ -351,11 +351,11 @@ export function plotPaths(points: readonly Option.Option<number>[], top: number)
 export type SparkOptions = {
 	// A bar per slot instead of a line over its faint area.
 	readonly bars?: boolean | undefined
-	// With bars: the part of each slot's bar over its usual, stacked on it in the warning hue, such as a run slower than usual.
-	readonly excess?: readonly Option.Option<number>[] | undefined
 	// What a slot of a track reads, where the pointer stands.
 	readonly hover?: HoverOptions | undefined
 	readonly label: string
+	// With bars: the slots to read, such as those with a failed run, in the spark's tone; the others are quiet.
+	readonly marked?: readonly boolean[] | undefined
 	// The value the top of the cell stands for, such as the machine's capacity.
 	readonly max: number
 	// The highest slot, dotted in its state's ink: a line that needs a look says where without tinting the rest of the span.
@@ -370,16 +370,8 @@ export type SparkOptions = {
 	readonly track?: boolean | undefined
 }
 
-// One bar per slot read, each standing on what `under` holds in its slot; a reading above zero keeps at least `least` of the height, so a slot read small never looks unread.
-function barPath(
-	points: readonly Option.Option<number>[],
-	top: number,
-	under: readonly Option.Option<number>[],
-	least = 0
-) {
-	function height(value: number) {
-		return (Number.clamp(value, {maximum: top, minimum: 0}) / top) * 100
-	}
+// One bar per slot read; a reading above zero keeps at least `least` of the height, so a slot read small never looks unread.
+function barPath(points: readonly Option.Option<number>[], top: number, least: number) {
 	return pipe(
 		points,
 		Array.map((point, index) =>
@@ -389,10 +381,9 @@ function barPath(
 				Option.match({
 					onNone: Function.constant(''),
 					onSome: value => {
-						const floor = pipe(Array.get(under, index), Option.flatten, Option.getOrElse(Function.constant(0)), height)
-						const tall = pipe(height(value), Number.max(least), Number.min(100 - floor))
+						const tall = Number.max(least, (Number.min(value, top) / top) * 100)
 						// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- an SVG path's h command after a coordinate, not an hour.
-						return `M${(index + 0.15).toFixed(2)} ${(100 - floor - tall).toFixed(2)}h0.7v${tall.toFixed(2)}h-0.7z`
+						return `M${(index + 0.15).toFixed(2)} ${(100 - tall).toFixed(2)}h0.7v${tall.toFixed(2)}h-0.7z`
 					}
 				})
 			)
@@ -409,6 +400,12 @@ export function Spark<M>(h: Html.H<M>, options: SparkOptions) {
 	const slots = Number.max(1, options.points.length)
 	// One pixel of the spark's 16 or 24 px height, in its 100-unit viewBox.
 	const pixel = 100 / (options.tall === true ? 24 : 16)
+	const bars = Array.map(options.points, (point, index) =>
+		Option.filter(point, () => options.marked?.[index] !== false)
+	)
+	const quiet = Array.map(options.points, (point, index) =>
+		Option.filter(point, () => options.marked?.[index] === false)
+	)
 	return h.span
 		.class('ui-spark')
 		.attrs({
@@ -443,15 +440,15 @@ export function Spark<M>(h: Html.H<M>, options: SparkOptions) {
 					.children(
 						options.bars === true
 							? [
+									Predicate.isNotUndefined(options.marked) &&
+										h
+											.el('path')
+											.key('quiet')
+											.attrs({d: barPath(quiet, top, pixel), 'data-quiet': ''}),
 									h
 										.el('path')
 										.key('bars')
-										.attrs({d: barPath(options.points, top, [], pixel), 'data-bars': ''}),
-									Predicate.isNotUndefined(options.excess) &&
-										h
-											.el('path')
-											.key('excess')
-											.attrs({d: barPath(options.excess, top, options.points), 'data-excess': ''})
+										.attrs({d: barPath(bars, top, pixel), 'data-bars': ''})
 								]
 							: [
 									h.el('path').key('area').attrs({d: plot.fill, 'data-area': ''}),

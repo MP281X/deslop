@@ -413,7 +413,7 @@ export function List<M, A extends {readonly id: string}>(
 	h: Html.H<M>,
 	options: {
 		readonly columns: readonly ListColumnOptions[]
-		// The open item's id, marked on its row by its own `RowTarget`.
+		// The id of the item someone opened, which the list keeps in view; its own `RowTarget` marks it. An item the page only starts with is marked but not passed here: folded, the list follows that page in one scroll and would skip it.
 		readonly current?: Option.Option<string> | undefined
 		readonly groups: readonly ListGroupOptions<A, M>[]
 		// The header line over the rows, drawn when given: a control per column, such as sort buttons, or none for the columns' labels.

@@ -184,6 +184,11 @@ export function Cell<M>(
 		})
 }
 
+// A second line of a row over its whole width, starting under its name, such as a chart of its last hour.
+export function RowUnder<M>(h: Html.H<M>) {
+	return h.div.class('ui-tr-under')
+}
+
 // The row's link to its item, inside the name cell; it covers the row, so the whole row opens the item while a cell's own action stays separate.
 export function RowTarget<M>(
 	h: Html.H<M>,
