@@ -22,6 +22,14 @@
 	--gutter: 0px;
 }
 
+/* With no inset to stand in, an open row's fill and its mark reach past its words. */
+.ui-shell[data-bar] .ui-answer .ui-tr:has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
+	box-shadow:
+		-8px 0 var(--selected),
+		8px 0 var(--selected),
+		-10px 0 var(--fg);
+}
+
 /* Its spans stand back, so the one that failed is the one to read. */
 .ui-answer .ui-waterfall-row:not([data-state]) .ui-waterfall-track > i {
 	background: var(--quiet);
