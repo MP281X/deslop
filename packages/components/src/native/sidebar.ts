@@ -29,7 +29,6 @@ export type SidebarItemOptions = {
 	// What VoiceOver reads; the title by default.
 	readonly label?: string | undefined
 	readonly mark: ItemMarkOptions
-	// Said beside the thumb while it rests there.
 	readonly title: string
 	// A state that needs a look, as a dot in its ink.
 	readonly tone?: State | undefined
@@ -131,7 +130,7 @@ function controlsOf(input: {
 	]
 }
 
-// One page under the Duo's sidebar: the account and the page's controls at its top and every item under them, or along the foot when folded. A tap or a slide along the items opens one through `open`, made with `chooseRow`; sliding opens only the one the thumb lifts on. Thousands of items cost what the few in view do.
+// One page under the Duo's sidebar: the account and the page's controls at its top and every item under them, or along the top on the open Duo in portrait. A tap opens an item through `open`, made with `chooseRow`, and a slide opens each it passes at once, so `open` may come several times in quick succession. Thousands of items cost what the few in view do.
 export function sidebarPage<M>(
 	h: Native.H<M>,
 	ui: SwiftUI,

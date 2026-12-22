@@ -470,7 +470,7 @@ extension View {
   }
 }
 
-// A page's list stands clear of the items at the foot and shows no scroll bar beside the sidebar; in a split it keeps the system's margins.
+// A page's list ends clear of the screen's foot and shows no scroll bar beside the sidebar; in a split it keeps the system's margins.
 private struct PageMargins: ViewModifier {
   @Environment(\.pagePose) private var pose
 

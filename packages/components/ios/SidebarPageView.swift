@@ -88,7 +88,12 @@ struct SidebarPageView: ExpoSwiftUI.View {
     .background { ForEach(Array(parts.filter { $0.props.part == .over }.enumerated()), id: \.offset) { $1 } }
     .onAppear { if wants == nil { wants = ItemWants { [props] keys in props.onWants(["keys": keys]) } } }
     .onChange(of: props.items, initial: true) { items = SidebarItems(rows: RowRef.rows($1)) }
-    .onChange(of: props.selected) { chosen = nil }
+    // A slide passes items whose pages arrive after it has moved on; only the last one's answer counts, or a moment without it.
+    .onChange(of: props.selected) { if $1 == chosen { chosen = nil } }
+    .task(id: chosen) {
+      try? await Task.sleep(for: .seconds(1))
+      if !Task.isCancelled { chosen = nil }
+    }
     .onChange(of: props.account, initial: true) { account = Self.decoded($1) }
     .onChange(of: props.controls, initial: true) { controls = Self.decoded($1) ?? [] }
     .sensoryFeedback(trigger: props.writeCount) { _, _ in props.writeFeedback == "error" ? .error : .success }
