@@ -3,6 +3,7 @@ import type {Native} from '@effect/ui-native'
 import {Array, Duration, Effect, Function, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
 import {Component, Mount, UiSchema} from 'effect/ui'
+import {PlatformColor} from 'react-native'
 
 import {Modifier} from './modifiers.ts'
 import type {Leaf} from './pane.ts'
@@ -132,7 +133,11 @@ export function anchoredPage<M>(
 				Option.match(field.id, {
 					onNone: Function.constNull,
 					onSome: id => {
-						const scroll = ui.Scroll<M>().prop('modifiers', [Modifier.cases.scrollPosition.make({anchor: 'top', id})])
+						const scroll = ui.Scroll<M>().prop('modifiers', [
+							Modifier.cases.scrollPosition.make({anchor: 'top', id}),
+							// Text read straight down has no cards to set off, so it stands on plain paper, not the grouped grey behind other pages.
+							Modifier.cases.background.make({style: PlatformColor('systemBackground')})
+						])
 						return (field.placed ? options.moved(scroll, 'globalEvent') : scroll).children(column)
 					}
 				})
