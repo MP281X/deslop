@@ -217,7 +217,7 @@ private final class TitleHold: ObservableObject {
     cover()
   }
 
-  private func cover() {
+  func cover() {
     guard stacked else { return }
     let next: Bool
     if let list, list.window != nil {
@@ -225,9 +225,10 @@ private final class TitleHold: ObservableObject {
       if let coordinator = Self.navigation(of: list)?.transitionCoordinator {
         guard !coverLanding else { return }
         coverLanding = true
-        let queued = coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+        let queued = coordinator.animate(alongsideTransition: nil) { [weak self] transition in
           self?.coverLanding = false
-          self?.cover()
+          // A swipe back let go early uncovered nothing, so the list still waits.
+          if !transition.isCancelled { self?.cover() }
         }
         if queued { return }
         coverLanding = false
@@ -606,11 +607,12 @@ private struct ListFinder: UIViewRepresentable {
       hold?.list = list
     }
 
-    // A folded detail popped off screen tries its large title afresh on the next push.
+    // A folded detail popped off screen tries its large title afresh on the next push. One that comes on screen may not lay out again, so its title is asked for here.
     override func didMoveToWindow() {
       super.didMoveToWindow()
       // After the update that removed it.
-      if window == nil { DispatchQueue.main.async { [weak hold] in hold?.left() } }
+      let left = window == nil
+      DispatchQueue.main.async { [weak hold] in left ? hold?.left() : hold?.cover() }
     }
 
     override func layoutSubviews() {

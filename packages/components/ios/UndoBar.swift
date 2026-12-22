@@ -59,6 +59,9 @@ private struct UndoBar: ViewModifier {
         .padding(.vertical, 14)
         .padding(.horizontal, 16)
         .contentShape(.rect)
+        // A press belongs to the offer it began on: another one's button is a new button, there at once.
+        .id(offer.attempt)
+        .transition(.identity)
     }
     .padding(.leading, 20)
     .frame(minHeight: 48)
