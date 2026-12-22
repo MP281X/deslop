@@ -1,7 +1,7 @@
 import {Array, Equal, HashSet, Number, Option, Order, Record, Schema, String, Struct, pipe} from 'effect'
 
 import type {Flight, Traveller} from '#flights/contract.ts'
-import {ridersOf} from '#flights/shared.ts'
+import {ridersOf, wordsOf} from '#flights/shared.ts'
 
 // A code found on a ticket, with whatever text its page prints, which tells whose it is.
 export type TicketCode = typeof TicketCode.Type
@@ -10,10 +10,6 @@ export const TicketCode = Schema.Struct({src: Schema.String, text: Schema.String
 
 // One code as it is scanned at the gate: its traveller, or none when one code covers everyone on the ticket.
 export type BoardingCode = {readonly src: string; readonly traveller: Option.Option<Traveller>}
-
-function wordsOf(text: string) {
-	return pipe(String.toUpperCase(text), String.split(/[^\p{L}\p{N}]+/u), Array.filter(String.isNonEmpty))
-}
 
 // Whether a page prints the train's number whole: 9737 is not in 19737.
 function names(code: TicketCode, flight: Flight) {
@@ -73,41 +69,42 @@ function ownedOn(codes: readonly TicketCode[], here: readonly Traveller[], gone:
 		)
 	}
 	const mentions = named([...here, ...gone])
-	const everyone = orderOf(mentions).people
-	const riding = named(here)
-	const others = named(gone)
-	const left = Array.isReadonlyArrayNonEmpty(others)
+	const everyone = orderOf(mentions)
+	const left = Array.isReadonlyArrayNonEmpty(named(gone))
 	// Neighbouring names of one family share a word, which tells nothing wrong; one name inside another does, and so does any word shared with someone gone.
-	const tangled = Array.some(mentions, one =>
-		Array.some(
-			mentions,
-			other =>
-				one.traveller !== other.traveller &&
-				(left ? one.at < other.end && other.at < one.end : other.at <= one.at && one.end <= other.end)
+	const told =
+		everyone.clear &&
+		everyone.people.length === codes.length &&
+		!Array.some(mentions, one =>
+			Array.some(
+				mentions,
+				other =>
+					one.traveller !== other.traveller &&
+					(left ? one.at < other.end && other.at < one.end : other.at <= one.at && one.end <= other.end)
+			)
 		)
-	)
-	function told(owners: readonly Traveller[]) {
-		return Array.map(codes, (code, index) => ({code, owner: Array.get(owners, index), sure: !left}) satisfies Owned)
-	}
-	if (!tangled && orderOf(mentions).clear && everyone.length === codes.length) {
-		return Array.filter(told(everyone), entry => !Option.exists(entry.owner, owner => Array.contains(gone, owner)))
-	}
-	if (!left) return told([])
-	// Someone known only from another train often just paid: the page is the travellers' own when it names them last and prints their seats.
-	const order = orderOf(riding)
-	const last = Option.map(Array.last(riding), Struct.get('end'))
-	return !tangled &&
-		order.clear &&
-		order.people.length === codes.length &&
-		Array.every(
-			others,
-			other => other.traveller.status !== 'cancelled' && Option.exists(last, end => other.end < end)
-		) &&
-		Array.every(order.people, traveller =>
+	// With someone gone, a page that prints neither a traveller's name nor their seat may be theirs under another spelling.
+	const known =
+		Array.isReadonlyArrayEmpty(gone) ||
+		Array.isReadonlyArrayEmpty(words) ||
+		Array.isReadonlyArrayNonEmpty(named(here)) ||
+		Array.some(here, traveller =>
 			Option.exists(traveller.seat, seat => Array.contains(words, String.toUpperCase(seat)))
 		)
-		? told(order.people)
-		: []
+	if (!told && (left || !known)) return []
+	return pipe(
+		codes,
+		Array.map((code, index) => ({
+			code,
+			owner: pipe(
+				everyone.people,
+				Array.get(index),
+				Option.filter(() => told)
+			),
+			sure: !left
+		})),
+		Array.filter(entry => !Option.exists(entry.owner, owner => Array.contains(gone, owner)))
+	)
 }
 
 // The codes one ticket holds for one leg. A page that prints a train's number belongs to that train; a ticket that tells its trains apart nowhere holds each traveller's one code for the whole trip.

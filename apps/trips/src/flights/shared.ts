@@ -18,6 +18,9 @@ import {clockIn} from '@deslop/components/format'
 
 import type {Flight, FlightList, FlightTracking, Mode, Place, Traveller} from './contract.ts'
 
+// Titles a pass prints after a name, which say nothing about who travels.
+const TITLES = ['MR', 'MRS', 'MS', 'MISS', 'MSTR', 'DR']
+
 // A coach, a place on a map and a day's heading as every surface words them.
 export const PLACE_WORDS = {
 	coach: (coach: string) => `Coach ${coach}`,
@@ -50,6 +53,19 @@ export function placeOf(traveller: Traveller, mode: Mode) {
 	const parts = pipe(traveller.seat, Option.map(String.split(' ')), Option.getOrElse(Array.empty<string>))
 	if (parts.length < 2) return {coach: Option.none<string>(), seat: traveller.seat}
 	return {coach: Option.some(pipe(parts, Array.dropRight(1), Array.join(' '))), seat: Array.last(parts)}
+}
+
+// The words of a name or a page in any script, without case, accents or titles, so José García and JOSE GARCIA MR read alike.
+export function wordsOf(text: string) {
+	return pipe(
+		text,
+		String.normalize('NFD'),
+		String.replaceAll(/[\u0300-\u036F]/gu, ''),
+		String.normalize('NFC'),
+		String.toUpperCase,
+		String.split(/[^\p{L}\p{M}\p{N}]+/u),
+		Array.filter(word => String.isNonEmpty(word) && !Array.contains(TITLES, word))
+	)
 }
 
 // Everyone booked on a flight, by seat as they sit side by side, whatever order the booking names them in.

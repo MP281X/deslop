@@ -1,10 +1,7 @@
 import {Array, Equal, HashSet, Option, Order, Result, String, Struct, pipe} from 'effect'
 
 import {SavedTraveller} from './saved.ts'
-import {isBooked} from './shared.ts'
-
-// Titles a pass prints after a name, which say nothing about who travels.
-const TITLES = ['MR', 'MRS', 'MS', 'MISS', 'MSTR', 'DR']
+import {isBooked, wordsOf} from './shared.ts'
 
 // A field as printed, so "abc123 " and "ABC123" are the same code.
 export function printed(value: Option.Option<string>) {
@@ -16,23 +13,11 @@ export function ticketOf(traveller: SavedTraveller) {
 	return pipe(printed(traveller.ticket), Option.map(String.replaceAll(/\D/gu, '')), Option.filter(String.isNonEmpty))
 }
 
-// A name as a pass or a booking prints it, so ROSSI/MATTEO MR and Matteo Rossi are one person: its words in any script and any order, without case, accents or titles.
+// One person's name whatever order its words are printed in, so ROSSI/MATTEO MR and Matteo Rossi are one.
 export function nameOf(traveller: SavedTraveller) {
 	return pipe(
 		traveller.name,
-		Option.map(name =>
-			pipe(
-				name,
-				String.normalize('NFD'),
-				String.replaceAll(/[̀-ͯ]/gu, ''),
-				String.normalize('NFC'),
-				String.toUpperCase,
-				String.split(/[^\p{L}\p{M}\p{N}]+/u),
-				Array.filter(word => String.isNonEmpty(word) && !Array.contains(TITLES, word)),
-				Array.sort(String.Order),
-				Array.join(' ')
-			)
-		),
+		Option.map(name => pipe(wordsOf(name), Array.sort(String.Order), Array.join(' '))),
 		Option.filter(String.isNonEmpty)
 	)
 }
