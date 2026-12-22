@@ -2,35 +2,37 @@ import './system.css'
 
 import {Array, Function, Number, Option, String, pipe} from 'effect'
 
+import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {Answer, AnswerLead, AnswerRows, AnswerTiles} from './answer.ts'
 import {TagLink, TagRail} from './article.ts'
-import {Axis, Bars, Moments, Plot, Spark, Tracks, Waterfall} from './chart.ts'
+import {Bars, Plot, Spark, Waterfall} from './chart.ts'
 import {Button, IconButton, Input, Field, Kbd, LinkButton, Search, SegmentButton, Segmented} from './controls.ts'
-import {Block, BlockLabel, Code, Columns, Facts, Prose, Readout, Stack} from './detail.ts'
+import {BlockLabel, Columns, Facts, Prose, Stack} from './detail.ts'
 import {Empty, Notice, Spinner, Toast} from './feedback.ts'
 import {Flow} from './flow.ts'
-import {States, galleryAccount} from './gallery-states.ts'
 import {Icon} from './icon.ts'
 import {List} from './list.ts'
 import {Shell} from './shell.ts'
-import {Avatar, Chip, Mark, meter} from './status.ts'
+import type {AccountOptions} from './shell.ts'
+import {Avatar, Mark, quantity} from './status.ts'
 import {Cell, Meta, RowTarget, Swap, Table, TableGroup, TableRow, Text} from './table.ts'
 import {Tiles} from './tiles.ts'
 import {CodeRow, Journey, SeatTile, TripLeg, TripLegs} from './trip.ts'
 
 import {deleteItem} from '#src/shared/components.ts'
-import {Control} from '#src/shared/model.ts'
+import {percentFigure} from '#src/shared/format.ts'
+import {Control, Profile, SignedIn} from '#src/shared/model.ts'
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import {LOADING, READY} from '#src/shared/panes.ts'
-import type {Scheme} from '#src/shared/tokens.ts'
-import {APP_TINTS, Tone} from '#src/shared/tokens.ts'
+import type {Scheme, Tone} from '#src/shared/tokens.ts'
+import {APP_TINTS} from '#src/shared/tokens.ts'
 
 const COLUMNS = {
 	cpu: {label: 'CPU', optional: true, width: 'minmax(64px, 160px)'},
-	name: {label: 'Name', width: 'minmax(0, 1fr)'},
-	status: {label: 'Status', width: 'max-content'}
+	memory: {end: true, label: 'Memory', width: 'max-content'},
+	name: {label: 'Name', width: 'minmax(0, 1fr)'}
 } as const
 
 const WAVE = Array.makeBy(60, index => Option.some(30 + 25 * Math.sin(index / 6) + (index % 7) * 3))
@@ -38,10 +40,16 @@ const WAVE = Array.makeBy(60, index => Option.some(30 + 25 * Math.sin(index / 6)
 const GAPPED = Array.makeBy(60, index => (index > 20 && index < 28 ? Option.none() : Option.some((index * 37) % 90)))
 
 const ROWS = [
-	{cpu: WAVE, meta: '', name: 'Scope', tone: undefined},
-	{cpu: GAPPED, meta: '3 restarts', name: 'Gateway', tone: 'warning'},
-	{cpu: Array.makeBy(60, () => Option.none<number>()), meta: '', name: 'nightly-backup', tone: 'scheduled'},
-	{cpu: WAVE, meta: 'Exited (1)', name: 'minecraft', tone: 'error'}
+	{cpu: WAVE, memory: '420 MB', meta: '', name: 'Scope', tone: undefined},
+	{cpu: GAPPED, memory: '96 MB', meta: '3 restarts', name: 'Gateway', tone: 'warning'},
+	{
+		cpu: Array.makeBy(60, () => Option.none<number>()),
+		memory: '',
+		meta: 'Next 03:00',
+		name: 'nightly-backup',
+		tone: undefined
+	},
+	{cpu: WAVE, memory: '', meta: 'Exited (1)', name: 'minecraft', tone: 'error'}
 ] as const
 
 const NOTES = Array.map(Array.range(1, 200), number => ({id: `note-${number}`, title: `Note ${number}`}))
@@ -53,61 +61,76 @@ function unmoved(value: string) {
 	return {tone: Option.none<Tone>(), value, was: Option.none<string>()}
 }
 
-// Every primitive in one scheme, at rest in an app's shell and then in each state it has and under hostile data: `vp run --filter @deslop/components gallery` stands the light and the dark side by side. `still` is the press every control gets and `choose` every menu's choice, neither going anywhere. A list and a chart's hover are components, so each is drawn under a key of its own.
+function galleryAccount(still: Press) {
+	return {
+		account: Option.some(
+			SignedIn.make({profile: Option.some(Profile.make({avatar: Option.none(), name: 'Ada'})), signOut: true})
+		),
+		pending: false,
+		press: still,
+		signIn: still
+	} satisfies AccountOptions
+}
+
+// The primitives of one kind under their name.
+function part<M>(h: Html.H<M>, label: string, ...content: readonly View.Input<M>[]) {
+	return Stack(h)
+		.key(label)
+		.children(BlockLabel(h, {label}), ...content)
+}
+
+// The primitives in one scheme, in an app's shell: `vp run --filter @deslop/components gallery` stands the light and the dark side by side. `still` is the press every control gets and `choose` every menu's choice, neither going anywhere. A list and a chart's hover are components, so each is drawn under a key of its own.
 export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: ToolbarOptions['choose']) {
-	const controls = Block(h, {key: 'controls', label: 'Controls'}).children(
-		BlockLabel(h, {label: 'Controls'}),
-		Stack(h).children(
-			h.div
-				.class('ui-wrap')
-				.children(
-					Button(h, {variant: 'primary'}).children('Add item'),
-					Button(h).children('Cancel'),
-					Button(h, {variant: 'ghost'}).children('Details'),
-					Button(h, {variant: 'danger'}).children('Delete'),
-					Button(h, {disabled: true}).children('Disabled'),
-					LinkButton(h, {href: '#'}).children(Icon(h, 'arrow.down.circle'), 'Download'),
-					IconButton(h, {label: 'Refresh', symbol: 'arrow.clockwise'}),
-					IconButton(h, {danger: true, label: 'Delete', symbol: 'trash'}),
-					IconButton(h, {label: 'Starred', pressed: true, symbol: 'eye'}),
-					Kbd(h, '/')
-				),
-			Segmented(h, 'Filter').children(
-				SegmentButton(h, {count: 12, current: true, label: 'All'}),
-				SegmentButton(h, {count: 3, current: false, label: 'Failing'}),
-				SegmentButton(h, {current: false, label: 'Jobs'})
-			),
-			Search(h, h.input.attrs({'aria-label': 'Search', placeholder: 'Search', type: 'search'}), {shortcut: '/'}),
-			Field(h, {
-				control: Input(h, {id: 'gallery-name'}).attr('value', 'deploy-caddy'),
-				id: 'gallery-name',
-				label: 'Name'
-			}),
-			Field(h, {
-				control: Input(h, {id: 'gallery-port', invalid: true}).attr('value', '80'),
-				error: 'Choose a port above 1024',
-				id: 'gallery-port',
-				label: 'Port'
-			})
-		)
-	)
-	const status = Block(h, {key: 'status', label: 'Status'}).children(
-		BlockLabel(h, {label: 'Status'}),
+	const controls = part(
+		h,
+		'Controls',
 		h.div
 			.class('ui-wrap')
-			.children(Chip(h, {label: 'Plain'}), ...Array.map(Tone.literals, tone => Chip(h, {label: tone, tone}).key(tone))),
+			.children(
+				Button(h, {variant: 'primary'}).children('Add item'),
+				Button(h).children('Cancel'),
+				Button(h, {variant: 'ghost'}).children('Details'),
+				Button(h, {variant: 'danger'}).children('Delete'),
+				Button(h, {disabled: true}).children('Disabled'),
+				LinkButton(h, {href: '#'}).children(Icon(h, 'arrow.down.circle'), 'Download'),
+				IconButton(h, {label: 'Refresh', symbol: 'arrow.clockwise'}),
+				IconButton(h, {danger: true, label: 'Delete', symbol: 'trash'}),
+				IconButton(h, {label: 'Starred', pressed: true, symbol: 'eye'}),
+				Kbd(h, '/')
+			),
+		Segmented(h, 'Filter').children(
+			SegmentButton(h, {current: true, label: 'All'}),
+			SegmentButton(h, {current: false, label: 'Failing'}),
+			SegmentButton(h, {current: false, label: 'Jobs'})
+		),
+		Search(h, h.input.attrs({'aria-label': 'Search', placeholder: 'Search', type: 'search'}), {shortcut: '/'}),
+		Field(h, {
+			control: Input(h, {id: 'gallery-name'}).attr('value', 'deploy-caddy'),
+			id: 'gallery-name',
+			label: 'Name'
+		}),
+		Field(h, {
+			control: Input(h, {id: 'gallery-port', invalid: true}).attr('value', '80'),
+			error: 'Choose a port above 1024',
+			id: 'gallery-port',
+			label: 'Port'
+		})
+	)
+	const status = part(
+		h,
+		'Status',
 		h.div
 			.class('ui-wrap')
 			.children(
 				Mark(h, {symbol: 'terminal'}),
 				Mark(h, {symbol: 'globe'}),
 				Mark(h, {symbol: 'clock'}),
-				meter(h, 0.42, {label: 'Disk'}),
-				meter(h, 0.91, {label: 'Memory', tone: 'error'})
+				quantity(h, 0.42, percentFigure(42)),
+				quantity(h, 0.91, percentFigure(91), {tone: 'error'})
 			)
 	)
 	const table = Table(h, {
-		columns: [COLUMNS.name, COLUMNS.status, COLUMNS.cpu],
+		columns: [COLUMNS.name, COLUMNS.memory, COLUMNS.cpu],
 		groups: [
 			TableGroup(h, {
 				count: ROWS.length,
@@ -120,12 +143,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 							// A line that reports a failure takes the error tone.
 							Meta(h, row.meta, Option.none(), {tone: row.tone === 'error' ? 'error' : undefined})
 						),
-						Cell(h, COLUMNS.status).children(
-							Option.match(Option.fromUndefinedOr(row.tone), {
-								onNone: Function.constUndefined,
-								onSome: tone => Chip(h, {label: tone === 'scheduled' ? 'Next 03:00' : tone, tone})
-							})
-						),
+						Cell(h, COLUMNS.memory).children(Text(h, {text: row.memory})),
 						Cell(h, COLUMNS.cpu).children(
 							Spark(h, {
 								label: `${row.name} CPU`,
@@ -143,59 +161,11 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 		label: 'Apps'
 	})
 	const charts = [
-		Block(h, {key: 'tracks', label: 'Usage · 1h'}).children(
-			Tracks(h, {
-				axis: ['01:05', '01:35', '02:05'],
-				key: 'tracks',
-				label: 'Usage · 1h',
-				tracks: [
-					{
-						chart: Spark(h, {
-							label: 'CPU peak 73 %',
-							max: 100,
-							peak: {index: 48, tone: 'warning'},
-							points: WAVE,
-							track: true
-						}),
-						key: 'cpu',
-						label: 'CPU',
-						note: 'peak 73 %',
-						tone: 'warning'
-					},
-					{
-						chart: Spark(h, {label: 'RAM peak 2.1 GB', max: 90, points: GAPPED, track: true}),
-						key: 'memory',
-						label: 'RAM',
-						note: 'peak 2.1 GB'
-					},
-					{
-						chart: Moments(h, {
-							at: [11.4, 29, 48.2],
-							from: -0.5,
-							label: 'Restarts, 3 in the last hour',
-							slots: 60,
-							to: 59.5,
-							tone: 'error'
-						}),
-						key: 'restarts',
-						label: 'Restarts',
-						note: '3 in 1h',
-						tone: 'error'
-					}
-				]
-			})
-		),
-		Block(h, {key: 'readout', label: 'CPU · 1h'}).children(
-			BlockLabel(h, {label: 'CPU · 1h'}),
-			Readout(h, {context: 'peak at 01:45', value: '62 %'}),
-			Spark(h, {bars: true, label: 'CPU, peak 62 %', max: 100, points: WAVE, tall: true}),
-			Axis(h, ['01:05', '01:35', '02:05'])
-		),
-		Block(h, {key: 'readouts', label: 'Requests'}).children(
-			BlockLabel(h, {label: 'Requests'}),
+		part(
+			h,
+			'Requests',
 			Bars(h, {
 				down: Array.makeBy(24, index => ({color: 'var(--error)', value: index % 5, x: index, y: (index % 5) / 20})),
-				height: '96px',
 				hover: {
 					key: `requests:${scheme}`,
 					read: index => [
@@ -221,8 +191,9 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 				}))
 			})
 		),
-		Block(h, {key: 'flow', label: 'Spend'}).children(
-			BlockLabel(h, {label: 'Spend'}),
+		part(
+			h,
+			'Spend',
 			Flow(h, {
 				bands: [
 					[
@@ -266,10 +237,10 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 				label: 'Spend by app and key'
 			})
 		),
-		Block(h, {key: 'waterfall', label: 'Trace'}).children(
-			BlockLabel(h, {label: 'Trace'}),
+		part(
+			h,
+			'Trace',
 			Waterfall.Root(h).children(
-				Waterfall.Scale(h, {start: '0', ticks: ['50', '100', '150', '182'], unit: 'ms'}),
 				Waterfall.Row(
 					h,
 					{depth: 0, left: 0, name: 'GET /api/apps', root: true, value: '182 ms', width: 1},
@@ -297,7 +268,9 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 				)
 			)
 		),
-		Block(h, {key: 'trip', label: 'Trip'}).children(
+		part(
+			h,
+			'Trip',
 			Answer(h).children(
 				AnswerLead(h, {
 					note: {text: 'to Bern, 08:12, 1 change', tone: Option.none()},
@@ -341,8 +314,9 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 			)
 		)
 	]
-	const feedback = Block(h, {key: 'feedback', label: 'Feedback'}).children(
-		BlockLabel(h, {label: 'Feedback'}),
+	const feedback = part(
+		h,
+		'Feedback',
 		Notice(h, {text: 'Showing the last reading from 2m ago', tone: 'warning'}),
 		Notice(h, {action: Button(h).children('Retry'), text: 'The machine did not answer', tone: 'error'}),
 		Toast(h, {text: 'Saved'}).style({position: 'static', transform: 'none'}),
@@ -411,7 +385,6 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 	function plot(key: string) {
 		return Plot(h, {
 			format: value => `${value}%`,
-			height: '160px',
 			hover: {
 				key: `${key}:${scheme}`,
 				read: slot =>
@@ -426,7 +399,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 						Option.toArray
 					)
 			},
-			label: 'CPU, peak 40 %',
+			label: 'CPU',
 			marks: {at: [14, 27, 41, 53], tone: 'error'},
 			series: [
 				{key: 'machine', points: WAVE, quiet: true},
@@ -483,31 +456,29 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 				app: 'deploy',
 				back: Option.some({href: '#', label: 'Apps', press: still}),
 				detail: {
-					content: () => [
-						...charts,
-						Block(h, {flush: true, key: 'facts', label: 'Details'}).children(
-							BlockLabel(h, {label: 'Details'}),
-							Facts(h, 'facts', [
-								{label: 'Unit', value: 'deslop-scope.service'},
-								{label: 'Port', value: '5101'},
-								{label: 'Restarts', value: Text(h, {text: '3 in 1h', tone: 'warning'})}
-							])
+					content: () =>
+						Answer(h).children(
+							...charts,
+							part(
+								h,
+								'Details',
+								Facts(h, 'facts', [
+									{label: 'Unit', value: 'deslop-scope.service'},
+									{label: 'Port', value: '5101'},
+									{label: 'Restarts', value: Text(h, {text: '3 in 1h', tone: 'warning'})}
+								])
+							)
 						),
-						Block(h, {key: 'code', label: 'Command'}).children(
-							BlockLabel(h, {label: 'Command'}),
-							Code(h).children('node --env-file=.env dist/server.js')
-						)
-					],
 					read: READY,
 					title: 'Scope'
 				},
 				detailKey: Option.some('scope'),
 				list: {
-					content: () => [table, list('apps'), controls, status, feedback],
+					content: () => [table, list('apps'), Answer(h).key('parts').children(controls, status, feedback)],
 					controls: Button(h, {variant: 'primary'}).children('Add'),
 					filters: Segmented(h, 'Filter').children(
-						SegmentButton(h, {count: 4, current: true, label: 'All'}),
-						SegmentButton(h, {count: 1, current: false, label: 'Failing'})
+						SegmentButton(h, {current: true, label: 'All'}),
+						SegmentButton(h, {current: false, label: 'Failing'})
 					),
 					read: READY,
 					title: 'Apps',
@@ -582,7 +553,6 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 					src: Option.liftPredicate(COVER, () => note.id !== 'note-4'),
 					title: note.title
 				})
-			}),
-			States(h, still, choose)
+			})
 		)
 }

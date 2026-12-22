@@ -44,7 +44,6 @@ export function spendBars(h: WebHost, usage: Usage, options: {readonly pending: 
 	return Bars(h, {
 		down: [],
 		grid: gridDollars,
-		height: 'clamp(112px, 14dvh, 200px)',
 		held: options.pending,
 		hover: {
 			key: 'spend',

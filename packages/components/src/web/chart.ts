@@ -10,7 +10,7 @@ import {Hover} from './hover.ts'
 import type {HoverOptions} from './hover.ts'
 import {watch} from './layout.ts'
 
-import {drawsChart, mirrorSpans} from '#src/shared/slots.ts'
+import {mirrorSpans} from '#src/shared/slots.ts'
 import type {MirrorBar, MirrorTick, PlotPoint} from '#src/shared/slots.ts'
 import type {Tone} from '#src/shared/tokens.ts'
 
@@ -74,8 +74,6 @@ export type BarsOptions = {
 	readonly down: readonly MirrorBar[]
 	// Round gridlines over a whole chart, each labelled by this, and the bars drawn to that scale.
 	readonly grid?: (value: number) => string
-	// A CSS length: the height of both halves and the gap between them.
-	readonly height: `${number}px` | `clamp(${number}px, ${number}dvh, ${number}px)`
 	// Data that is no longer current: the chart is dimmed, says it is updating and answers no tap or key.
 	readonly held?: boolean
 	// What a slot reads, such as 14:00 · 3 allowed, over its bar under the pointer, also while a slider lies over the bars.
@@ -86,8 +84,6 @@ export type BarsOptions = {
 	// The slot a tap chose, marked behind its bar.
 	readonly picked?: number | undefined
 	readonly slots: number
-	// A summary keeps the full chart scale and omits the axes.
-	readonly summary?: boolean
 	// Labels under chosen slots; none leaves the time axis out.
 	readonly ticks: readonly MirrorTick[]
 	readonly up: readonly MirrorBar[]
@@ -287,16 +283,14 @@ export function Bars<M>(h: Html.H<M>, options: BarsOptions) {
 		)
 	return h.div
 		.class('ui-bars')
-		.attr('data-summary', options.summary === true ? '' : undefined)
 		.attr('data-held', held ? '' : undefined)
 		.attr('data-grid', Option.isSome(grid) ? '' : undefined)
-		.style({'--bars-height': options.height})
 		.children(
 			Option.match(Option.fromUndefinedOr(options.watch), {
 				onNone: Function.constant(plot),
 				onSome: watching => watching(plot, Tap({}))
 			}),
-			options.summary !== true && slotTicks(h, options.ticks, options.slots)
+			slotTicks(h, options.ticks, options.slots)
 		)
 }
 
@@ -376,23 +370,17 @@ export function plotPaths(
 export type SparkOptions = {
 	// A bar per slot instead of a line over its faint area.
 	readonly bars?: boolean | undefined
-	// What a slot of a track reads, where the pointer stands.
-	readonly hover?: HoverOptions | undefined
 	readonly label: string
 	// With bars: the slots to read, such as those with a failed run, in the spark's tone; the others are quiet.
 	readonly marked?: readonly boolean[] | undefined
 	// The value the top of the cell stands for, such as the machine's capacity.
 	readonly max: number
-	// The highest slot, dotted in its state's ink: a line that needs a look says where without tinting the rest of the span.
-	readonly peak?: {readonly index: number; readonly tone: Tone} | undefined
 	// Nothing read yet: a dashed, breathing baseline.
 	readonly pending?: boolean | undefined
 	readonly points: readonly Option.Option<number>[]
 	// A 24 px spark, for a row with room, such as a timeline's.
 	readonly tall?: boolean | undefined
 	readonly tone?: Tone | undefined
-	// A 40 px line over the span in a stack of tracks, such as a detail's CPU over RAM.
-	readonly track?: boolean | undefined
 }
 
 // One bar per slot read; a reading above zero keeps at least `least` of the height, so a slot read small never looks unread.
@@ -439,21 +427,10 @@ export function Spark<M>(h: Html.H<M>, options: SparkOptions) {
 			'data-pending': options.pending === true ? '' : undefined,
 			'data-tall': options.tall === true ? '' : undefined,
 			'data-tone': options.tone,
-			'data-track': options.track === true ? '' : undefined,
 			role: 'img',
-			title: Predicate.isUndefined(options.hover) ? options.label : undefined
+			title: options.label
 		})
 		.children(
-			read && options.track === true && Predicate.isNotUndefined(options.hover) && Hover(h, {...options.hover, slots}),
-			read &&
-				Predicate.isNotUndefined(options.peak) &&
-				h.i
-					.key('peak')
-					.attrs({'aria-hidden': 'true', 'data-tone': options.peak.tone})
-					.style({
-						bottom: `${((pipe(Array.get(options.points, options.peak.index), Option.flatten, Option.getOrElse(Function.constant(0)), Number.clamp({maximum: top, minimum: 0})) / top) * 100).toFixed(2)}%`,
-						left: `${(((options.peak.index + 0.5) / slots) * 100).toFixed(2)}%`
-					}),
 			read &&
 				h
 					.el('svg')
@@ -496,7 +473,6 @@ export function Plot<M>(
 	h: Html.H<M>,
 	options: {
 		readonly format: (value: number) => string
-		readonly height: BarsOptions['height']
 		readonly hover?: HoverOptions | undefined
 		readonly label: string
 		readonly marks?: {readonly at: readonly number[]; readonly tone: Tone} | undefined
@@ -515,7 +491,6 @@ export function Plot<M>(
 			'data-grid': '',
 			'data-wide': Array.some(lines, line => String.length(options.format(line)) > 6) ? '' : undefined
 		})
-		.style({'--bars-height': options.height})
 		.children(
 			h.div
 				.class('ui-bars-plot')
@@ -555,121 +530,6 @@ export function Plot<M>(
 					Predicate.isNotUndefined(options.hover) && Hover(h, {...options.hover, slots: options.slots})
 				),
 			slotTicks(h, options.ticks, options.slots)
-		)
-}
-
-// A time axis under or over the sparks it labels, such as −1h … now.
-export function Axis<M>(h: Html.H<M>, ticks: readonly string[]) {
-	return h.span
-		.class('ui-axis')
-		.attr('aria-hidden', 'true')
-		.children(Array.map(ticks, (tick, index) => h.span.key(`${index}`).children(tick)))
-}
-
-// Moments over the span, such as a service's restarts, as dots on a hairline that runs from `from`, where their reading starts; slot `i` is drawn at `i`, as a spark draws it, so a dot sits under the spike above it.
-export function Moments<M>(
-	h: Html.H<M>,
-	options: {
-		readonly at: readonly number[]
-		readonly from: number
-		readonly label: string
-		readonly slots: number
-		// Where the hairline ends: now, which may fall inside the newest slot.
-		readonly to: number
-		readonly tone?: Tone | undefined
-	}
-) {
-	const slots = Number.max(1, options.slots)
-	function share(at: number) {
-		return (Number.clamp(at + 0.5, {maximum: slots, minimum: 0}) / slots) * 100
-	}
-	return h.span
-		.class('ui-moments')
-		.attrs({'aria-label': options.label, 'data-tone': options.tone, role: 'img', title: options.label})
-		.children(
-			h.i
-				.key('track')
-				.attr('data-track', '')
-				.style({left: `${share(options.from).toFixed(2)}%`, right: `${(100 - share(options.to)).toFixed(2)}%`}),
-			Array.map(options.at, (at, index) => h.i.key(`${index}`).style({left: `${share(at).toFixed(2)}%`}))
-		)
-}
-
-// One track of a stack: a quiet header, what it is and trailing its peak or count, over its chart.
-export type TrackOptions<M> = {
-	readonly chart: View.Input<M>
-	readonly key: string
-	readonly label: string
-	readonly note: string
-	readonly tone?: Tone | undefined
-}
-
-// Tracks over one span on one time axis, such as a service's CPU over its RAM over its restarts, so a spike reads straight down to the restart under it; `columns` sets them side by side, such as a machine's CPU · RAM · Disk, the axis under all of them.
-export function Tracks<M>(
-	h: Html.H<M>,
-	options: {
-		readonly axis: readonly string[]
-		readonly columns?: boolean | undefined
-		readonly key: string
-		readonly label: string
-		readonly tracks: readonly TrackOptions<M>[]
-	}
-) {
-	const columns = options.columns === true
-	return h.div
-		.key(options.key)
-		.class('ui-tracks')
-		.attrs({'aria-label': options.label, 'data-columns': columns ? '' : undefined, role: 'group'})
-		.children(
-			!columns && Axis(h, options.axis),
-			h.div
-				.key('tracks')
-				.children(
-					Array.map(options.tracks, track =>
-						h.div
-							.key(track.key)
-							.children(
-								h.div.children(
-									h.small.children(track.label),
-									h.span.attr('data-tone', track.tone).children(track.note)
-								),
-								track.chart
-							)
-					)
-				),
-			columns && Axis(h, options.axis)
-		)
-}
-
-// A chart's key: a square in each series' colour beside its name.
-export function Key<M>(h: Html.H<M>, items: readonly {readonly color: string; readonly label: string}[]) {
-	return h.span
-		.class('ui-key')
-		.children(Array.map(items, item => h.span.key(item.label).style({'--key': item.color}).children(item.label)))
-}
-
-// The one chart over a range, under its readout when it has one, such as 7.1M tokens.
-export function ChartBlock<M>(
-	h: Html.H<M>,
-	options: {
-		readonly caption?: string
-		readonly chart: BarsOptions
-		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
-	}
-) {
-	const drawn = drawsChart(options.chart)
-	if (!drawn && Option.isNone(options.total)) return false
-	return h.div
-		.key('chart')
-		.class('ui-stack')
-		.children(
-			Option.getOrUndefined(
-				Option.map(options.total, total =>
-					h.p.class('ui-readout').children(h.b.children(total.value, h.i.children(total.unit)))
-				)
-			),
-			drawn && Bars(h, options.chart),
-			drawn && Predicate.isNotUndefined(options.caption) && h.p.class('ui-meta').children(options.caption)
 		)
 }
 
@@ -737,26 +597,5 @@ export const Waterfall = {
 	Root: <M>(h: Html.H<M>) => h.div.class('ui-waterfall').attrs({'aria-label': 'Spans', role: 'group'}),
 	// One span: its name indented by its depth, its bar and its duration; `wire` gives the button its press, such as opening the span.
 	Row: <M, R>(h: Html.H<M>, options: WaterfallRowOptions, wire: (button: ReturnType<typeof waterfallButton<M>>) => R) =>
-		wire(waterfallButton(h, options)),
-	// The time scale: where it starts, its ticks at quarters and its unit.
-	Scale: <M>(
-		h: Html.H<M>,
-		options: {readonly start: string; readonly ticks: readonly string[]; readonly unit: string}
-	) =>
-		h.div
-			.key('scale')
-			.class('ui-waterfall-scale')
-			.attr('aria-hidden', 'true')
-			.children(
-				h.span.children(options.start),
-				h.span.class('ui-waterfall-ticks').children(
-					Array.map(options.ticks, (tick, index) =>
-						h.span
-							.key(`tick:${index}`)
-							.style({'--tick': `${(index * 100) / Number.max(1, Number.decrement(options.ticks.length))}%`})
-							.children(tick)
-					)
-				),
-				h.span.children(options.unit)
-			)
+		wire(waterfallButton(h, options))
 }

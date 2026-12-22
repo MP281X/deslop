@@ -9,7 +9,7 @@
 		"tools/create/app/template/src/server.ts",
 		"tools/create/package/template/src/shared/schema.ts",
 		"apps/portfolio/src/profile/document.ts",
-		// The gallery page draws every primitive from this module.
+		// The gallery page draws the primitives from this module.
 		"packages/components/src/web/gallery.ts"
 	],
 	"includeEntryExports": true,

@@ -78,7 +78,7 @@
 }
 .ui-icon-button:active:not(:disabled, [aria-disabled='true']),
 .ui-button[data-variant='ghost']:active:not(:disabled, [aria-disabled='true']),
-.ui-segmented > :is(a, button):active {
+.ui-segmented > button:active {
 	background: var(--press);
 	color: var(--fg);
 }
@@ -95,25 +95,7 @@
 	background: none;
 }
 
-/* A file chosen through a button: the input covers it, unseen. */
-.ui-button:has(> input[type='file']) {
-	position: relative;
-}
-
-.ui-button > input[type='file'] {
-	position: absolute;
-	inset: 0;
-	width: 100%;
-	opacity: 0;
-	cursor: inherit;
-}
-
-.ui-button:has(> input[type='file']:focus-visible) {
-	outline: 2px solid var(--ink);
-	outline-offset: -2px;
-}
-
-/* A choice of views or ranges, each with its count. */
+/* A choice of views or ranges. */
 .ui-segmented {
 	display: inline-flex;
 	flex: none;
@@ -124,7 +106,7 @@
 	background: var(--fill);
 }
 
-.ui-segmented > :is(a, button) {
+.ui-segmented > button {
 	position: relative;
 	display: flex;
 	align-items: center;
@@ -139,15 +121,9 @@
 	cursor: pointer;
 }
 
-.ui-segmented > :is([aria-current='page'], [aria-current='true'], [aria-pressed='true']) {
+.ui-segmented > [aria-pressed='true'] {
 	background: var(--raised);
 	color: var(--fg);
-}
-
-@container pane (width < 400px) {
-	.ui-segmented > [data-wide]:not([aria-pressed='true']) {
-		display: none;
-	}
 }
 
 .ui-count {
@@ -172,7 +148,7 @@
 }
 
 @media (hover: hover) {
-	.ui-segmented > :is(a, button):hover:not([aria-current='page'], [aria-current='true'], [aria-pressed='true']) {
+	.ui-segmented > button:hover:not([aria-pressed='true']) {
 		color: var(--fg);
 	}
 	.ui-search:hover:not(:has(> input:disabled)),
@@ -313,49 +289,10 @@
 	text-overflow: ellipsis;
 }
 
-.ui-chip[data-tone='healthy'] {
-	--tone: var(--healthy);
-}
 .ui-chip[data-tone='warning'] {
 	--tone: var(--warning);
 }
-.ui-chip[data-tone='error'] {
-	--tone: var(--error);
-}
-.ui-chip[data-tone='progress'] {
-	--tone: var(--progress);
-}
-.ui-chip[data-tone='new'] {
-	--tone: var(--new);
-	background: var(--new);
-	color: var(--canvas);
-}
-
-/* New is the one filled chip: the fill is its mark. */
-.ui-chip[data-tone='new']::before {
-	display: none;
-}
-.ui-chip[data-tone='scheduled'] {
-	--tone: var(--scheduled);
-}
-
-.ui-chip:is([data-tone='inactive'], :not([data-tone])) {
-	background: var(--fill);
-	color: var(--muted);
-}
-
-.ui-chip[data-tone='inactive']::before {
-	background: none;
-	outline: 1px solid currentColor;
-	outline-offset: -1px;
-}
-
-/* A plain label with no state, such as a tag. */
-.ui-chip:not([data-tone])::before {
-	display: none;
-}
-
-/* A share of a whole: a bar, or a ring for a share of a capacity. */
+/* A share of a whole. */
 .ui-meter {
 	--amount: 0%;
 	display: inline-block;
@@ -366,44 +303,9 @@
 	color: var(--muted);
 }
 
-.ui-meter[data-tone='healthy'] {
-	color: var(--healthy);
-}
-.ui-meter[data-tone='warning'] {
-	color: var(--warning);
-}
 .ui-meter[data-tone='error'] {
 	color: var(--error);
 }
-.ui-meter[data-tone='progress'] {
-	color: var(--progress);
-}
-.ui-meter[data-tone='ink'] {
-	color: var(--fg);
-}
-.ui-meter[data-tone='accent'] {
-	color: var(--accent);
-}
-
-/* A bar across its whole line, such as how far along a train is. */
-.ui-meter[data-span] {
-	display: block;
-	width: 100%;
-}
-
-/* A ring is a filled share inside its whole outline, so it reads as how far along, never as a spinner's open arc. */
-.ui-meter[data-ring] {
-	box-sizing: border-box;
-	width: 16px;
-	height: 16px;
-	border: 1px solid currentColor;
-	border-radius: 50%;
-	background: conic-gradient(currentColor var(--amount), transparent var(--amount));
-	background-clip: content-box;
-	/* A gap of the outline's width between the outline and the share. */
-	padding: calc(1px * 2);
-}
-
 /* A quantity drawn and said: its bar, then its number in the figures' mono. */
 .ui-quantity {
 	display: inline-flex;
@@ -433,9 +335,6 @@
 	object-fit: contain;
 }
 
-[data-monochrome-marks] .ui-mark > img {
-	filter: grayscale(1);
-}
 /* An app's own pixel icon fills the square. */
 .ui-mark > img[data-pixel] {
 	width: 20px;
@@ -530,16 +429,10 @@
 		flip-block flip-inline;
 }
 
+/* The command bar's No matches. */
 .ui-menu-note {
-	max-width: 240px;
 	padding: 8px;
 	color: var(--muted);
-	overflow-wrap: anywhere;
-}
-
-.ui-menu-note + .ui-menu-item,
-.ui-menu-account {
-	margin-block-start: 4px;
 }
 
 .ui-menu-account {

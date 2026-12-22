@@ -11,7 +11,6 @@
 	"exports": {
 		"./apps": "./src/shared/apps.gen.ts",
 		"./board": "./src/shared/board.ts",
-		"./chart": "./src/shared/chart.ts",
 		"./components": "./src/shared/components.ts",
 		"./format": "./src/shared/format.ts",
 		"./keys": "./src/shared/keys.ts",

@@ -150,7 +150,7 @@ html[data-design='house'] #root {
 	}
 }
 
-/* The gallery: every primitive in each scheme, the light beside the dark where they fit, split by hairlines. */
+/* The gallery: the primitives in each scheme, the light beside the dark where they fit, split by hairlines. */
 .ui-galleries {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(min(100%, 1200px), 1fr));
@@ -175,77 +175,4 @@ html[data-design='house'] #root {
 .ui-gallery > .ui-shell + .ui-shell {
 	height: 240px;
 	border-top: 1px solid var(--line);
-}
-
-/* Under each scheme's shells: every primitive in each state it has, then under hostile data, each case under its caption. */
-.ui-gallery-board {
-	border-top: 1px solid var(--line);
-	background: var(--panel);
-	container: pane / inline-size;
-}
-
-.ui-gallery-title {
-	margin: 0;
-	padding: 12px var(--gutter);
-	border-bottom: 1px solid var(--line);
-	font: 600 13px/20px var(--font);
-}
-
-.ui-gallery-cases {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
-	gap: 16px;
-}
-
-.ui-gallery-cases + .ui-gallery-cases {
-	padding-block-start: 16px;
-	border-top: 1px dashed var(--line);
-}
-
-.ui-gallery-case {
-	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: 8px;
-	min-width: 0;
-	margin: 0;
-}
-
-.ui-gallery-case[data-wide] {
-	grid-column: 1 / -1;
-	align-items: stretch;
-}
-
-.ui-gallery-case > figcaption {
-	color: var(--faint);
-	font: 400 11px/16px var(--font);
-}
-
-.ui-gallery-case > .ui-menu {
-	position: static;
-}
-
-.ui-gallery-case > :is(.ui-shell, .ui-lone, .ui-reader, .ui-wrap, [data-force-state]) {
-	align-self: stretch;
-}
-
-.ui-gallery-case :is(.ui-shell, .ui-lone, .ui-reader) {
-	height: 320px;
-	border: 1px solid var(--line);
-}
-
-.ui-gallery-case .ui-reader {
-	height: 240px;
-}
-
-.ui-gallery-case > .ui-preview {
-	align-self: stretch;
-	height: 320px;
-	border: 1px solid var(--line);
-}
-
-/* The palette open where it stands, rather than over the page. */
-.ui-gallery-case > .ui-palette {
-	position: static;
-	margin: 0;
 }

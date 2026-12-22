@@ -87,11 +87,9 @@ export const SymbolName = Schema.Literals([
 	'arrow.clockwise',
 	'arrow.down.circle',
 	'arrow.up.right',
-	'bolt',
 	'book.closed.fill',
 	'bus',
 	'calendar',
-	'chair',
 	'checkmark',
 	'checkmark.circle',
 	'checkmark.seal',
@@ -118,8 +116,6 @@ export const SymbolName = Schema.Literals([
 	'globe',
 	'hourglass',
 	'info.circle',
-	'internaldrive',
-	'ipad',
 	'iphone',
 	'key',
 	'keyboard',
@@ -130,13 +126,10 @@ export const SymbolName = Schema.Literals([
 	'location',
 	'lock',
 	'magnifyingglass',
-	'mappin',
-	'memorychip',
 	'person.badge.minus',
 	'person.crop.circle',
 	'phone',
 	'photo',
-	'play',
 	'plus',
 	'point.topleft.down.to.point.bottomright.curvepath',
 	'printer',
@@ -205,13 +198,8 @@ export class Profile extends Schema.Class<Profile, {readonly brand: unique symbo
 }
 
 export type Menu = typeof Menu.Type
-// A menu drawn behind its button; the account menu draws its account's picture, or initial, on its button and over its items.
-export const Menu = Schema.TaggedStruct('Menu', {
-	...ControlFields,
-	...Lead,
-	items: Schema.Array(MenuItem),
-	profile: optional(Profile)
-})
+// A menu drawn behind its button.
+export const Menu = Schema.TaggedStruct('Menu', {...ControlFields, ...Lead, items: Schema.Array(MenuItem)})
 
 // What a toolbar, a menu or a swiped row offers; build one with `Control.cases.<tag>.make`.
 export type Control = typeof Control.Type

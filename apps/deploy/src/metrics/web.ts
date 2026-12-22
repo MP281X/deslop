@@ -60,7 +60,7 @@ export function resourcesAnswer(
 		Option.match(overview.app, {onNone: () => (answer.focused ? [] : overview.machine), onSome: page => page.charts}),
 		Array.findFirst(found => found.title === measure),
 		Option.filter(() => answer.charted),
-		Option.map(found => LoadPlot(h, found, {height: '160px', tone: Option.none()})),
+		Option.map(found => LoadPlot(h, found, {tone: Option.none()})),
 		Option.getOrUndefined
 	)
 	return pipe(

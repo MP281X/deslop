@@ -4,7 +4,7 @@ import {ticksOf} from '@deslop/components/board'
 import {countPart, shortHash, noneWithin} from '@deslop/components/format'
 import {colors} from '@deslop/components/tokens'
 import {AnswerLead} from '@deslop/components/web/answer'
-import {ChartBlock} from '@deslop/components/web/chart'
+import {Bars} from '@deslop/components/web/chart'
 import {Stack} from '@deslop/components/web/detail'
 import type {WebHost} from '@deslop/components/web/page'
 import {Cell, Meta, Table, TableRow, Text} from '@deslop/components/web/table'
@@ -50,19 +50,14 @@ export function metricView(h: WebHost, detail: MetricDetail, range: TimeFrame) {
 		}),
 		Stack(h).children(
 			detail.count > 0 &&
-				ChartBlock(h, {
-					chart: {
-						down: [],
-						// A slow metric's scale reads 15 s, never 15K.
-						grid: value => scaleText(value, detail.unit),
-						height: 'clamp(160px, 28dvh, 320px)',
-						label: `${detail.name} over ${range}`,
-						slots: detail.points.length,
-						ticks: ticksOf({first: detail.first, moments: detail.points, slot: detail.slot}, range),
-						up: chartBars(detail, colors.muted).up
-					},
-					// The lead already says the figure.
-					total: Option.none()
+				Bars(h, {
+					down: [],
+					// A slow metric's scale reads 15 s, never 15K.
+					grid: value => scaleText(value, detail.unit),
+					label: `${detail.name} over ${range}`,
+					slots: detail.points.length,
+					ticks: ticksOf({first: detail.first, moments: detail.points, slot: detail.slot}, range),
+					up: chartBars(detail, colors.muted).up
 				}),
 			...Array.map(detail.labels, label =>
 				Table(h, {

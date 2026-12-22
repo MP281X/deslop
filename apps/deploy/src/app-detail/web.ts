@@ -150,13 +150,7 @@ export function appPage(h: WebHost, page: AppPage) {
 				note: {text: Option.getOrElse(page.entry.line, Function.constant('')), tone},
 				value: {text: page.entry.title, tone: Option.none()}
 			}),
-			Array.map(page.charts, (chart, index) =>
-				LoadBlock(h, chart, {
-					height: index === 0 ? 'clamp(160px, 26dvh, 320px)' : 'clamp(96px, 12dvh, 160px)',
-					hover: page.entry.id,
-					tone: chartTone(page, chart)
-				})
-			),
+			Array.map(page.charts, chart => LoadBlock(h, chart, {hover: page.entry.id, tone: chartTone(page, chart)})),
 			stopsTable(h, page),
 			programsTable(h, page),
 			reachTable(h, page, first)

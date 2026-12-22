@@ -62,17 +62,6 @@
 	}
 }
 
-/* A new row, such as a save from the last day: one small filled square in the gutter before its name, the system's new mark. */
-.ui-tr[data-fresh]::before {
-	content: '';
-	position: absolute;
-	top: calc(50% - 4px / 2);
-	left: calc((var(--gutter) - 4px) / 2);
-	width: 4px;
-	height: 4px;
-	background: var(--new);
-}
-
 /* An item read whole: the headline, one quiet line and the tags over prose set large, nothing dividing them. */
 .ui-article {
 	box-sizing: border-box;

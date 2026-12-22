@@ -217,7 +217,7 @@
 	color: var(--fg);
 }
 
-.ui-shell > .ui-bar .ui-segmented > :is([aria-current='page'], [aria-current='true'], [aria-pressed='true']) {
+.ui-shell > .ui-bar .ui-segmented > [aria-pressed='true'] {
 	background: var(--press);
 }
 
@@ -440,12 +440,6 @@
 .ui-shortcuts dd {
 	margin: 0;
 	color: var(--muted);
-}
-
-@media (width < 640px) {
-	.ui-segmented > [data-wide] {
-		display: none;
-	}
 }
 
 @media (width < 640px) {

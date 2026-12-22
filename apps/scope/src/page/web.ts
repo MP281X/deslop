@@ -7,7 +7,7 @@ import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {colors} from '@deslop/components/tokens'
 import {Answer, AnswerLead} from '@deslop/components/web/answer'
-import {ChartBlock, Spark} from '@deslop/components/web/chart'
+import {Bars, Spark} from '@deslop/components/web/chart'
 import {Button} from '@deslop/components/web/controls'
 import {Stack} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
@@ -260,46 +260,42 @@ export function pagePane(h: WebHost, screen: ScopeScreen): PaneOptions<never> {
 							return Array.findFirst(chart.latency, item => item.at === index)
 						}
 						const moment = momentLabel(chart, screen.range, at)
-						return ChartBlock(h, {
-							chart: {
-								down: [],
-								grid: ms => durationOf(Duration.millis(ms)),
-								height: 'clamp(160px, 28dvh, 320px)',
-								hover: {
-									key: `latency:${page.place}:${screen.range}`,
-									read: index =>
-										pipe(
-											slotAt(index),
-											Option.map(found => ({
-												label: momentLabel(chart, screen.range, index),
-												note: found.failed ? {text: 'a run failed', tone: chart.tone} : undefined,
-												value: durationOf(Duration.millis(found.ms))
-											})),
-											Option.toArray
-										)
-								},
-								label: `${screen.page.lead.title}, slowest runs over the last ${screen.range}`,
-								moment: {
-									index: at,
-									text: Option.match(slotAt(at), {
-										onNone: () => `${moment}, no runs`,
-										onSome: found =>
-											`${moment}, ${durationOf(Duration.millis(found.ms))}${found.failed ? ', a run failed' : ''}`
-									})
-								},
-								picked: Option.getOrUndefined(chart.marked),
-								slots: SLOTS,
-								ticks: ticksOf(
-									{first: chart.first, moments: Array.makeBy(SLOTS, Function.identity), slot: chart.slot},
-									screen.range
-								),
-								up: latencyBars(chart.latency, {
-									failed: chart.tone === 'warning' ? colors.warning : colors.error,
-									quiet: colors.quiet
-								}),
-								watch: screen.tapBar
+						return Bars(h, {
+							down: [],
+							grid: ms => durationOf(Duration.millis(ms)),
+							hover: {
+								key: `latency:${page.place}:${screen.range}`,
+								read: index =>
+									pipe(
+										slotAt(index),
+										Option.map(found => ({
+											label: momentLabel(chart, screen.range, index),
+											note: found.failed ? {text: 'a run failed', tone: chart.tone} : undefined,
+											value: durationOf(Duration.millis(found.ms))
+										})),
+										Option.toArray
+									)
 							},
-							total: Option.none()
+							label: `${screen.page.lead.title}, slowest runs over the last ${screen.range}`,
+							moment: {
+								index: at,
+								text: Option.match(slotAt(at), {
+									onNone: () => `${moment}, no runs`,
+									onSome: found =>
+										`${moment}, ${durationOf(Duration.millis(found.ms))}${found.failed ? ', a run failed' : ''}`
+								})
+							},
+							picked: Option.getOrUndefined(chart.marked),
+							slots: SLOTS,
+							ticks: ticksOf(
+								{first: chart.first, moments: Array.makeBy(SLOTS, Function.identity), slot: chart.slot},
+								screen.range
+							),
+							up: latencyBars(chart.latency, {
+								failed: chart.tone === 'warning' ? colors.warning : colors.error,
+								quiet: colors.quiet
+							}),
+							watch: screen.tapBar
 						})
 					}),
 					Option.toArray

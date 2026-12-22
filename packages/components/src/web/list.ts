@@ -27,7 +27,7 @@ import {VirtualList, VirtualListScrollTarget} from 'effect/ui/kit'
 import {Menu} from './controls.ts'
 import {observeByFrame, scrollerOf, watch} from './layout.ts'
 import {DELETE_KEY, PRESSES, menuKeyOf, swallow} from './menu.ts'
-import {RowTarget, tableHead, tableTracks} from './table.ts'
+import {RowTarget, tableTracks} from './table.ts'
 import type {ColumnOptions, TableRow, Target} from './table.ts'
 
 import {countFormat} from '#src/shared/format.ts'
@@ -64,8 +64,6 @@ export type ListGroupOptions<A, M = never> = {
 	readonly menu?: RowMenuOptions | undefined
 	// Where the heading itself leads, such as a person's spend; the row keys then reach it too.
 	readonly open?: Target<M> | undefined
-	// What it leads to is on show.
-	readonly opened?: boolean | undefined
 	readonly rows: readonly A[]
 	readonly title?: string | undefined
 	readonly trailing?: View.Input<M>
@@ -473,8 +471,6 @@ export function List<M, A extends {readonly id: string}>(
 		// The id of the item someone opened, which the list keeps in view; its own `RowTarget` marks it. An item the page only starts with is marked but not passed here: folded, the list follows that page in one scroll and would skip it.
 		readonly current?: Option.Option<string> | undefined
 		readonly groups: readonly ListGroupOptions<A, M>[]
-		// The header line over the rows, drawn when given: a control per column, such as sort buttons, or none for the columns' labels.
-		readonly head?: Option.Option<readonly View.Input<M>[]> | undefined
 		// Another key is another list, such as another tag's, which opens at its own place.
 		readonly key: string
 		readonly label: string
@@ -515,7 +511,6 @@ export function List<M, A extends {readonly id: string}>(
 				})
 				.style(tableTracks(options.columns))
 				.children(
-					Predicate.isNotUndefined(options.head) && tableHead(h, options.columns, options.head),
 					VirtualList(h, {
 						key: 'rows',
 						props: {
@@ -546,9 +541,7 @@ export function List<M, A extends {readonly id: string}>(
 															.children(
 																Predicate.isUndefined(line.group.open)
 																	? h.span.children(line.group.title)
-																	: RowTarget(h, line.group.open, {current: line.group.opened}).children(
-																			line.group.title
-																		),
+																	: RowTarget(h, line.group.open).children(line.group.title),
 																Predicate.isNotUndefined(line.group.count) &&
 																	h.span.class('ui-count').children(countFormat.format(line.group.count)),
 																Predicate.isNotUndefined(line.group.trailing) && h.span.children(line.group.trailing)

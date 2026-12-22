@@ -10,13 +10,12 @@
 		<script type="module">
 			import '#src/web/icon.ts'
 
-			// Every primitive in both schemes, at rest and in each state it has, drawn once as static markup with the system's styles. A forced state copies the system's own rules onto `data-force`, so the primitives stay as the apps get them.
+			// The primitives in both schemes, drawn once as static markup with the system's styles.
 			import {Array, Effect, Function, Schema} from 'effect'
 
 			import {Html, HtmlServer} from 'effect/ui/html'
 
 			import {Scheme} from '#src/shared/tokens.ts'
-			import {drawPalettes, forcedStates} from '#src/web/gallery-states.ts'
 			import {Gallery} from '#src/web/gallery.ts'
 
 			const still = (element, event) => element.attr('data-press', event)
@@ -27,17 +26,6 @@
 					h.div.class('ui-galleries').children(Array.map(Scheme.literals, scheme => Gallery(h, scheme, still, still)))
 			})
 			document.body.innerHTML = (await Effect.runPromise(HtmlServer.renderToHtml(gallery, {}, {static: true}))).html
-			// The palette, built by its own code outside the view, opens where the gallery holds its place.
-			drawPalettes(document)
-			// Parts a primitive builds inside itself take the state their wrapper names.
-			for (const wrapper of document.querySelectorAll('[data-force-state]')) {
-				for (const part of wrapper.querySelectorAll(wrapper.dataset.forceTarget)) {
-					part.setAttribute('data-force', wrapper.dataset.forceState)
-				}
-			}
-			const forced = new CSSStyleSheet()
-			forced.replaceSync(forcedStates(document.styleSheets))
-			document.adoptedStyleSheets = [...document.adoptedStyleSheets, forced]
 		</script>
 	</body>
 </html>
