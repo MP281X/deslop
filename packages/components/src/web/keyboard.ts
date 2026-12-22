@@ -779,13 +779,14 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		const needsLook = Array.filter(links, link => Predicate.isNotNull(link.closest('[data-verdict]')))
 		const rows = Array.filter(links, link => Predicate.isNull(link.closest('[data-verdict]')))
 		const actions = pipe(
-			elements(document, '[data-pane] > header'),
+			// With one bar over both columns, their controls stand at its end.
+			elements(document, '[data-pane] > header, [data-bar] > .ui-bar > .ui-bar-end'),
 			// A folded column's actions wait until it shows, so none acts on an item out of sight.
 			Array.filter(bar => bar.checkVisibility()),
 			Array.flatMap(bar =>
 				elements(
 					bar,
-					`:is(button, a[href]):not(:disabled, [popovertarget], [popover] *, [data-back], ${DESTRUCTIVE}), [data-menu] [data-menu-item]:not(:disabled, ${DESTRUCTIVE})`
+					`:is(button, a[href]):not(:disabled, [popovertarget], [popover] *, [data-back], [data-command] *, ${DESTRUCTIVE}), [data-menu] [data-menu-item]:not(:disabled, .ui-account *, ${DESTRUCTIVE})`
 				)
 			),
 			Array.map(

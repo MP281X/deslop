@@ -803,6 +803,58 @@
 	grid-column: 2;
 }
 
+/* What narrows the list follows the app's name and scrolls sideways before it pushes anything out. */
+.ui-shell[data-bar] > .ui-bar .ui-home {
+	flex: 0 0 auto;
+}
+
+.ui-shell[data-bar] > .ui-bar .ui-tag-rail {
+	flex: 0 1 auto;
+	gap: 4px;
+	min-width: 0;
+	padding: 0;
+}
+
+/* In the bar a filter is quiet, the one shown filled like a range beside it. */
+.ui-shell[data-bar] > .ui-bar .ui-tag {
+	border-color: transparent;
+	background: none;
+}
+
+.ui-shell[data-bar] > .ui-bar .ui-tag[aria-current='true'] {
+	background: var(--press);
+	color: var(--fg);
+}
+
+.ui-shell[data-bar] > .ui-bar .ui-segmented {
+	border-color: transparent;
+	background: none;
+}
+
+.ui-shell[data-bar] > .ui-bar .ui-segmented > :is([aria-current='page'], [aria-current='true'], [aria-pressed='true']) {
+	background: var(--press);
+}
+
+/* A page with only a list, such as covers, takes the whole window. */
+.ui-shell[data-bar]:not(:has(> [data-pane='detail'])) > [data-pane='list'] {
+	max-width: none;
+	border-right: 0;
+}
+
+@media (width >= 640px) {
+	.ui-shell[data-list-end]:is([data-open], [data-beside]) {
+		grid-template-columns: minmax(0, 1fr) min(var(--list), 40%);
+	}
+	.ui-shell[data-list-end] > [data-pane='detail'] {
+		grid-column: 1;
+		border-left: 0;
+	}
+	.ui-shell[data-list-end] > [data-pane='list'] {
+		grid-column: 2;
+		border-left: 1px solid var(--line);
+	}
+}
+
 .ui-shell[data-bar] .ui-back {
 	margin-inline-start: 0;
 }
@@ -822,6 +874,26 @@
 	}
 	.ui-shell[data-bar] .ui-account > .ui-menu {
 		inset: calc(env(safe-area-inset-top) + var(--bar)) 8px auto auto;
+	}
+	/* Folded, an open item covers the list, so the list's filters leave with it, and Back stands for the app's name. Its mark alone also makes room where a bar holds both filters and a range. */
+	.ui-shell[data-bar][data-open] > .ui-bar .ui-tag-rail,
+	.ui-shell[data-bar]:is([data-open], :has(> .ui-bar .ui-tag-rail):has(> .ui-bar .ui-segmented))
+		.ui-home
+		> span:last-child {
+		display: none;
+	}
+	/* Folded, Back and the app's mark keep their room, as do one or two filters, and a range too long beside them scrolls in place. */
+	.ui-shell[data-bar] > .ui-bar {
+		grid-template-columns: minmax(72px, 1fr) minmax(0, max-content);
+	}
+	.ui-shell[data-bar]:not([data-open]):has(> .ui-bar .ui-tag-rail) > .ui-bar {
+		grid-template-columns: minmax(136px, 1fr) minmax(0, max-content);
+	}
+	.ui-shell[data-bar] > .ui-bar .ui-segmented {
+		flex: 0 1 auto;
+		min-width: 0;
+		overflow-x: auto;
+		scrollbar-width: none;
 	}
 	/* Folded, with nothing opened, the page its bar stands for comes first and the list follows it in the same scroll, so the answer needs no tap. */
 	.ui-shell[data-bar][data-beside]:not([data-open]) {

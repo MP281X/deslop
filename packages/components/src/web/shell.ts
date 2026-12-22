@@ -286,7 +286,11 @@ function appBar<M>(
 		readonly app: string
 		// Where Back leads and what a failed refresh says, where the bar stands over columns with no header of their own.
 		readonly back: Option.Option<BackOptions>
+		// What the open item, or the page, puts at the bar's end, and what narrows the list after the app's name, where the bar stands for both columns.
+		readonly controls: View.Input<M>
+		readonly filters: View.Input<M>
 		readonly home: Option.Option<NavSection>
+		readonly listControls: View.Input<M>
 		readonly name: string
 		readonly notice: Option.Option<string>
 		readonly search: Option.Option<View.Input<M>>
@@ -332,7 +336,8 @@ function appBar<M>(
 							.press(RowLink(h, Option.some(home.href)), ROW_OPEN)
 							.class('ui-home')
 							.attrs({'aria-current': homeCurrent})
-							.children(mark, h.span.children(options.name))
+							.children(mark, h.span.children(options.name)),
+				options.filters
 			),
 			h.nav
 				.key('tabs')
@@ -341,6 +346,8 @@ function appBar<M>(
 				.children(Array.map(options.sections, nav => sectionItem(h, nav))),
 			h.div.class('ui-bar-end').children(
 				...Option.toArray(Option.map(options.notice, notice => headNotice(h, notice, {name: 'bar', worded: true}))),
+				options.controls,
+				options.listControls,
 				h.div
 					.class('ui-command')
 					.attr('data-command', '')
@@ -463,7 +470,7 @@ export function Shell<M>(
 		readonly app: string
 		// Where Back leads while an item is chosen; none shows the list alone.
 		readonly back: Option.Option<BackOptions>
-		// One bar over both columns, which draw no header of their own: the app's mark and name at its start, a failed refresh's notice and the account at its end. For an app of one page whose content titles itself.
+		// One bar over both columns, which draw no header of their own, for an app of one page whose content titles itself: the app's mark, its name and the list's `filters`, such as its tags; at its end a failed refresh's notice, the open item's `controls`, the list's, such as its range, and the account.
 		readonly bar?: boolean | undefined
 		// A selected item's detail, or the first row's where a home starts on one, stands beside the list wherever the list has room. Folded, the list stands alone. Set it while the list's first read loads too, when the page will open beside it: the split stands from the first frame, at the window's own width, with bones in the detail, so nothing snaps narrower when the answer lands.
 		readonly beside?: boolean | undefined
@@ -476,6 +483,8 @@ export function Shell<M>(
 		// Kept mounted while something covers it, such as the list under a reader, so Back restores its scroll.
 		readonly hidden?: boolean | undefined
 		readonly list: PaneOptions<M>
+		// The list stands at the page's end, beside what it is about, such as Gateway's people beside what they spent. Folded it still comes after the page, so it marks no current row, which would scroll the page to it.
+		readonly listAtEnd?: boolean | undefined
 		// What the list shows, such as its section: a fold or a cover keeps the list's scroll offset, and each key returns to where it was last left.
 		readonly listKey?: string | undefined
 		// Keep logo artwork neutral where colour is reserved for status.
@@ -507,6 +516,7 @@ export function Shell<M>(
 			'data-app': options.app,
 			'data-bar': barred ? '' : undefined,
 			'data-beside': options.beside === true ? '' : undefined,
+			'data-list-end': options.listAtEnd === true ? '' : undefined,
 			'data-monochrome-marks': options.monochromeMarks === true ? '' : undefined,
 			'data-open': Option.isSome(options.back) ? Option.getOrElse(detailKey, Function.constant('')) : undefined,
 			'data-single': single ? '' : undefined,
@@ -517,7 +527,10 @@ export function Shell<M>(
 				account: options.account,
 				app: options.app,
 				back: Option.filter(options.back, () => barred),
+				controls: barred && options.detail?.controls,
+				filters: barred && options.list.filters,
 				home: Array.head(options.sections),
+				listControls: barred && options.list.controls,
 				name: options.name,
 				notice: Option.filter(Option.fromUndefinedOr(options.notice), () => barred),
 				search: Option.fromUndefinedOr(options.search),

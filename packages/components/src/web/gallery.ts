@@ -1,19 +1,20 @@
 import './system.css'
 
-import {Array, Function, Option, String} from 'effect'
+import {Array, Function, Number, Option, String, pipe} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
-import {Answer, AnswerLead} from './answer.ts'
-import {Axis, Bars, Moments, Spark, Stop, Timeline, Tracks, Tree, TreeRow, Waterfall} from './chart.ts'
+import {Answer, AnswerLead, AnswerRows, AnswerTiles} from './answer.ts'
+import {TagLink, TagRail} from './article.ts'
+import {Axis, Bars, Moments, Plot, Spark, Stop, Timeline, Tracks, Tree, TreeRow, Waterfall} from './chart.ts'
 import {Button, IconButton, Input, Field, Kbd, LinkButton, Search, SegmentButton, Segmented} from './controls.ts'
-import {Block, BlockLabel, Code, Facts, Prose, Readout, Readouts, Stack} from './detail.ts'
+import {Block, BlockLabel, Code, Columns, Facts, Prose, Readout, Readouts, Stack} from './detail.ts'
 import {Empty, Notice, Spinner, Toast} from './feedback.ts'
 import {GALLERY_SECTIONS, States, galleryAccount} from './gallery-states.ts'
 import {Icon} from './icon.ts'
 import {List} from './list.ts'
 import {Shell, navSections} from './shell.ts'
-import {Chip, Mark, meter} from './status.ts'
+import {Avatar, Chip, Mark, meter} from './status.ts'
 import {Cell, Meta, RowFold, RowFoldGap, RowTarget, Table, TableGroup, TableRow, Text} from './table.ts'
 import {CodeRow, Journey, SeatTile, TripLeg, TripLegs} from './trip.ts'
 
@@ -21,6 +22,7 @@ import {deleteItem} from '#src/shared/components.ts'
 import {Control} from '#src/shared/model.ts'
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import {LOADING, READY} from '#src/shared/panes.ts'
+import type {Scheme} from '#src/shared/tokens.ts'
 import {Tone} from '#src/shared/tokens.ts'
 
 const COLUMNS = {
@@ -42,6 +44,9 @@ const ROWS = [
 
 const NOTES = Array.map(Array.range(1, 200), number => ({id: `note-${number}`, title: `Note ${number}`}))
 
+// A cover at a chapter's shape.
+const COVER = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="112"><rect width="80" height="112" fill="gray"/></svg>')}`
+
 const PROCESSES = [
 	{depth: 0, expanded: true, name: 'node server.js'},
 	{depth: 1, expanded: false, name: 'worker 1'},
@@ -53,8 +58,8 @@ function unmoved(value: string) {
 	return {tone: Option.none<Tone>(), value, was: Option.none<string>()}
 }
 
-// Every primitive in the light and the dark scheme, side by side, at rest in an app's shell and then in each state it has and under hostile data: `vp run --filter @deslop/components gallery`. `still` is the press every control gets and `choose` every menu's choice, neither going anywhere.
-export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['choose']) {
+// Every primitive in one scheme, at rest in an app's shell and then in each state it has and under hostile data: `vp run --filter @deslop/components gallery` stands the light and the dark side by side. `still` is the press every control gets and `choose` every menu's choice, neither going anywhere. A list and a chart's hover are components, so each is drawn under a key of its own.
+export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: ToolbarOptions['choose']) {
 	const controls = Block(h, {key: 'controls', label: 'Controls'}).children(
 		BlockLabel(h, {label: 'Controls'}),
 		Stack(h).children(
@@ -229,11 +234,17 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 			Bars(h, {
 				down: Array.makeBy(24, index => ({color: 'var(--error)', value: index % 5, x: index, y: (index % 5) / 20})),
 				height: '96px',
+				hover: {
+					key: `requests:${scheme}`,
+					read: index => [
+						{
+							label: `${String.padStart(String.String(index), 2, '0')}:00`,
+							note: index % 5 > 0 ? ({text: `${index % 5} denied`, tone: 'error'} as const) : undefined,
+							value: `${40 + index} allowed`
+						}
+					]
+				},
 				label: 'Requests per hour',
-				readouts: Array.makeBy(
-					24,
-					index => `${String.padStart(String.String(index), 2, '0')}:00 · ${40 + index} allowed, ${index % 5} denied`
-				),
 				slots: 24,
 				ticks: [
 					{label: '−24h', x: 0},
@@ -364,113 +375,205 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 					.children(Button(h).children('Cancel'), Button(h, {variant: 'danger'}).children('Delete'))
 			)
 	)
-	return h.div.class('ui-galleries').children(
-		Array.map(['light', 'dark'] as const, name =>
-			h.section
-				.key(name)
-				.class('ui-gallery')
-				.attrs({'aria-label': name, 'data-scheme': name})
-				.style({colorScheme: name})
-				.children(
-					Shell(h, {
-						account: galleryAccount(still),
-						app: 'deploy',
-						back: Option.some({href: '#', label: 'Apps', press: still}),
-						detail: {
-							content: () => [
-								...charts,
-								Block(h, {flush: true, key: 'facts', label: 'Details'}).children(
-									BlockLabel(h, {label: 'Details'}),
-									Facts(h, 'facts', [
-										{label: 'Unit', value: 'deslop-scope.service'},
-										{label: 'Port', value: '5101'},
-										{label: 'Restarts', value: Text(h, {text: '3 in 1h', tone: 'warning'})}
-									])
-								),
-								Block(h, {key: 'code', label: 'Command'}).children(
-									BlockLabel(h, {label: 'Command'}),
-									Code(h).children('node --env-file=.env dist/server.js')
-								)
-							],
-							lead: Mark(h, {symbol: 'terminal'}),
-							read: READY,
-							status: Chip(h, {label: 'Failed', tone: 'error'}),
-							title: 'Scope'
-						},
-						detailKey: Option.some('scope'),
-						list: {
-							content: () => [
-								table,
-								// Rows of any number under headings that stay on top, each offering its menu on a right click.
-								List(h, {
-									columns: [
-										{label: 'Name', width: 'minmax(0, 1fr)'},
-										{end: true, label: 'Saved', width: '48px'}
-									],
-									current: Option.some('note-2'),
-									groups: [{count: 200, key: 'notes', rows: NOTES, title: 'Notes'}],
-									key: `list:${name}`,
-									label: 'Notes',
-									menu: note => ({
-										choose,
-										items: [
-											Control.cases.Command.make({
-												id: `copy:${note.id}`,
-												label: 'Copy link',
-												symbol: Option.some('link')
-											}),
-											deleteItem(`remove:${note.id}`, {disabled: false})
-										],
-										label: note.title
-									}),
-									row: note =>
-										TableRow(h, {key: note.id}).children(
-											Cell(h, {label: 'Name', width: 'minmax(0, 1fr)'}, {name: true}).children(
-												RowTarget(
-													h,
-													{href: `#${note.id}`, open: link => link},
-													{current: note.id === 'note-2'}
-												).children(note.title)
-											),
-											Cell(h, {end: true, label: 'Saved', width: '48px'}).children(Text(h, {text: '2h'}))
-										)
-								}),
-								tree,
-								controls,
-								status,
-								feedback
-							],
-							controls: Button(h, {variant: 'primary'}).children('Add'),
-							filters: Segmented(h, 'Filter').children(
-								SegmentButton(h, {count: 4, current: true, label: 'All'}),
-								SegmentButton(h, {count: 1, current: false, label: 'Failing'})
-							),
-							read: READY,
-							title: 'Apps',
-							waiting: undefined
-						},
-						name: 'Deploy',
-						retry: still,
-						sections: navSections(GALLERY_SECTIONS, {
-							current: 'apps',
-							href: id => `#${id}`,
-							line: id => ({figure: Option.some(id === 'machine' ? '3 %' : '27'), summary: Option.none()}),
-							press: () => still
-						})
-					}),
-					Shell(h, {
-						account: {...galleryAccount(still), account: Option.none()},
-						app: 'deploy',
-						back: Option.none(),
-						detail: {content: Function.constUndefined, read: LOADING, title: 'Loading'},
-						detailKey: Option.none(),
-						list: {content: Function.constUndefined, read: LOADING, title: 'Loading'},
-						name: 'Deploy',
-						retry: still,
-						sections: navSections(GALLERY_SECTIONS, {current: 'machine', href: id => `#${id}`, press: () => still})
-					}),
-					States(h, still, choose)
+	// Rows of any number under headings that stay on top, each offering its menu on a right click.
+	function list(key: string) {
+		return List(h, {
+			columns: [
+				{label: 'Name', width: 'minmax(0, 1fr)'},
+				{end: true, label: 'Saved', width: '48px'}
+			],
+			current: key === 'page' ? Option.none() : Option.some('note-2'),
+			groups: [{count: 200, key: 'notes', rows: NOTES, title: 'Notes'}],
+			key: `${key}:${scheme}`,
+			label: 'Notes',
+			menu: note => ({
+				choose,
+				items: [
+					Control.cases.Command.make({id: `copy:${note.id}`, label: 'Copy link', symbol: Option.some('link')}),
+					deleteItem(`remove:${note.id}`, {disabled: false})
+				],
+				label: note.title
+			}),
+			row: note =>
+				TableRow(h, {key: note.id}).children(
+					Cell(h, {label: 'Name', width: 'minmax(0, 1fr)'}, {name: true}).children(
+						RowTarget(
+							h,
+							{href: `#${note.id}`, open: link => link},
+							{current: key !== 'page' && note.id === 'note-2'}
+						).children(note.title)
+					),
+					Cell(h, {end: true, label: 'Saved', width: '48px'}).children(Text(h, {text: '2h'}))
 				)
-		)
+		})
+	}
+	function plot(key: string) {
+		return Plot(h, {
+			format: value => `${value}%`,
+			height: '160px',
+			hover: {
+				key: `${key}:${scheme}`,
+				read: slot =>
+					pipe(
+						Array.get(WAVE, slot),
+						Option.flatten,
+						Option.map(value => ({
+							label: `21:${String.padStart(`${slot}`, 2, '0')}`,
+							note: {text: `of ${Number.round(value, 0)}%`},
+							value: `${Number.round(value / 3, 0)}%`
+						})),
+						Option.toArray
+					)
+			},
+			label: 'CPU, peak 40 %',
+			marks: {at: [14, 27, 41, 53], tone: 'error'},
+			series: [
+				{key: 'machine', points: WAVE, quiet: true},
+				{key: 'app', points: Array.map(WAVE, Option.map(Number.multiply(0.3))), tone: 'error'}
+			],
+			slots: 60,
+			ticks: [
+				{label: '21:05', x: 0},
+				{label: '21:35', x: 30},
+				{label: '22:05', x: 59}
+			],
+			top: 100
+		})
+	}
+	const answers = [
+		AnswerRows(h, [
+			{
+				end: [Button(h).children('Deny'), Button(h, {variant: 'primary'}).children('Allow')],
+				key: 'ada',
+				lead: Avatar(h, {initial: 'A', url: Option.none()}),
+				note: '2h',
+				title: 'ada'
+			},
+			{
+				end: '24m',
+				key: 'note',
+				lead: Mark(h, {symbol: 'link'}),
+				line: 'example.com',
+				title: 'A note with a title long enough that it has to end in an ellipsis on a narrow screen'
+			}
+		]).key('rows'),
+		AnswerTiles(
+			h,
+			Array.map(['211', '154', '210', '153'], label => ({alt: `Chapter ${label}`, key: label, label, src: COVER}))
+		).key('tiles')
+	]
+	const page = Answer(h).children(
+		AnswerLead(h, {
+			end: 'trips.example.dev',
+			named: true,
+			note: {text: 'Restarted 4 times this hour', tone: Option.some('error')},
+			value: {text: 'Trips', tone: Option.none()}
+		}),
+		Columns(h, {main: plot('page'), side: answers, sideLabel: 'Chapters'})
 	)
+	return h.section
+		.key(scheme)
+		.class('ui-gallery')
+		.attrs({'aria-label': scheme, 'data-scheme': scheme})
+		.style({colorScheme: scheme})
+		.children(
+			Shell(h, {
+				account: galleryAccount(still),
+				app: 'deploy',
+				back: Option.some({href: '#', label: 'Apps', press: still}),
+				detail: {
+					content: () => [
+						...charts,
+						Block(h, {flush: true, key: 'facts', label: 'Details'}).children(
+							BlockLabel(h, {label: 'Details'}),
+							Facts(h, 'facts', [
+								{label: 'Unit', value: 'deslop-scope.service'},
+								{label: 'Port', value: '5101'},
+								{label: 'Restarts', value: Text(h, {text: '3 in 1h', tone: 'warning'})}
+							])
+						),
+						Block(h, {key: 'code', label: 'Command'}).children(
+							BlockLabel(h, {label: 'Command'}),
+							Code(h).children('node --env-file=.env dist/server.js')
+						)
+					],
+					lead: Mark(h, {symbol: 'terminal'}),
+					read: READY,
+					status: Chip(h, {label: 'Failed', tone: 'error'}),
+					title: 'Scope'
+				},
+				detailKey: Option.some('scope'),
+				list: {
+					content: () => [table, list('apps'), tree, controls, status, feedback],
+					controls: Button(h, {variant: 'primary'}).children('Add'),
+					filters: Segmented(h, 'Filter').children(
+						SegmentButton(h, {count: 4, current: true, label: 'All'}),
+						SegmentButton(h, {count: 1, current: false, label: 'Failing'})
+					),
+					read: READY,
+					title: 'Apps',
+					waiting: undefined
+				},
+				name: 'Deploy',
+				retry: still,
+				sections: navSections(GALLERY_SECTIONS, {
+					current: 'apps',
+					href: id => `#${id}`,
+					line: id => ({figure: Option.some(id === 'machine' ? '3 %' : '27'), summary: Option.none()}),
+					press: () => still
+				})
+			}),
+			// One bar over the page: what narrows the list after the name, the range at its end, the list at the window's end.
+			Shell(h, {
+				account: galleryAccount(still),
+				app: 'deploy',
+				back: Option.none(),
+				bar: true,
+				beside: true,
+				detail: {content: () => page, read: READY, title: 'Trips'},
+				detailKey: Option.some('page'),
+				list: {
+					content: () => list('page'),
+					controls: Segmented(h, 'Range').children(
+						Array.map(['10m', '1h', '24h', '7d', '30d'], range =>
+							SegmentButton(h, {current: range === '1h', label: range})
+						)
+					),
+					filters: TagRail(h, 'Tags').children(
+						Array.map(['All', 'design', 'ios', 'agents'], (tag, index) =>
+							TagLink(h, {current: index === 0, href: `#${tag}`, label: tag})
+						)
+					),
+					read: READY,
+					title: 'Notes'
+				},
+				listAtEnd: true,
+				name: 'Deploy',
+				retry: still,
+				sections: []
+			}),
+			// An answer in T3 Code: the same parts with nothing around them.
+			h.div
+				.class('ui-mcp')
+				.children(
+					AnswerLead(h, {
+						note: {text: 'restarted 4 times this hour, out of memory', tone: Option.some('error')},
+						value: {text: 'Trips', tone: Option.none()}
+					}),
+					plot('answer'),
+					answers
+				),
+			Shell(h, {
+				account: {...galleryAccount(still), account: Option.none()},
+				app: 'deploy',
+				back: Option.none(),
+				detail: {content: Function.constUndefined, read: LOADING, title: 'Loading'},
+				detailKey: Option.none(),
+				list: {content: Function.constUndefined, read: LOADING, title: 'Loading'},
+				name: 'Deploy',
+				retry: still,
+				sections: navSections(GALLERY_SECTIONS, {current: 'machine', href: id => `#${id}`, press: () => still})
+			}),
+			States(h, still, choose)
+		)
 }

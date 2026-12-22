@@ -270,3 +270,24 @@
 .ui-block:not([data-flush]) > .ui-preview > img {
 	max-height: 320px;
 }
+
+/* Two columns once the pane holds both: the item, then what goes with it, parted by a hairline as tall as the longer one. */
+.ui-columns {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 24px;
+}
+
+.ui-columns > :empty {
+	display: none;
+}
+
+@container pane (width >= 900px) {
+	.ui-columns:has(> aside:not(:empty)) {
+		grid-template-columns: minmax(0, 1fr) 320px;
+	}
+	.ui-columns > aside {
+		padding-inline-start: 24px;
+		border-inline-start: 1px solid var(--line);
+	}
+}

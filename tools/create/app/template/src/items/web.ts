@@ -4,18 +4,20 @@ import {NOT_FOUND, noneOf} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
+import {Answer, AnswerLead} from '@deslop/components/web/answer'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import {Button, Field, Form, Input, Toolbar} from '@deslop/components/web/controls'
-import {Block, Prose} from '@deslop/components/web/detail'
+import {Prose} from '@deslop/components/web/detail'
 import {Dialog, Empty, Notice} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
+import {List} from '@deslop/components/web/list'
+import type {ListColumnOptions} from '@deslop/components/web/list'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Screen, Shell, navSections} from '@deslop/components/web/shell'
+import {Screen, Shell} from '@deslop/components/web/shell'
 import type {PaneOptions} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
-import {Cell, Meta, RowTarget, Table, TableRow, Text} from '@deslop/components/web/table'
-import type {ColumnOptions} from '@deslop/components/web/table'
+import {Cell, Meta, RowTarget, TableRow, Text} from '@deslop/components/web/table'
 
 import type {ItemsScreen} from '#app'
 import {AppRoute} from '#reads'
@@ -25,7 +27,7 @@ import {ADD_ITEM, SECTIONS, Shown, addToolbar, paneRead, shownDetail, staleLine}
 const ADD_FORM = 'add-item'
 const TITLE_FIELD = 'add-item-title'
 
-const NAME = {label: 'Item', width: 'minmax(0, 1fr)'} satisfies ColumnOptions
+const NAME = {label: 'Item', width: 'minmax(0, 1fr)'} satisfies ListColumnOptions
 
 // A detail with nothing to show says why in its place.
 // An item that is gone, or none to open, is a quiet state rather than a failure.
@@ -41,11 +43,13 @@ function unavailable(h: WebHost, title: string) {
 export function itemsList(h: WebHost, list: ItemsScreen['list'], options: {readonly screen?: ItemsScreen} = {}) {
 	const screen = options.screen
 	if (Array.isReadonlyArrayEmpty(list)) return Empty(h, {symbol: SECTIONS[0].symbol, title: noneOf('items')})
-	return Table(h, {
+	return List(h, {
 		columns: [NAME],
+		current: Option.flatMap(Option.fromUndefinedOr(screen), shown => shown.selection.id),
+		groups: [{key: 'items', rows: list}],
 		key: 'items',
 		label: 'Items',
-		rows: Array.map(list, item =>
+		row: item =>
 			TableRow(h, {key: item.id}).children(
 				Cell(h, NAME, {name: true}).children(
 					Mark(h, {symbol: 'doc.text'}),
@@ -64,11 +68,10 @@ export function itemsList(h: WebHost, list: ItemsScreen['list'], options: {reado
 					Meta(h, item.line)
 				)
 			)
-		)
 	})
 }
 
-// The items screen drawn for the web: the items beside the one chosen, and Add's dialog over them.
+// The items screen drawn for the web: one bar over the items and the one chosen, and Add's dialog over them.
 export function Workspace(h: WebHost, screen: ItemsScreen) {
 	const ui = webComponents<never>()
 	return Option.getOrElse(shellProblem(h, ui, screen), () => {
@@ -84,12 +87,23 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 					press: screen.selection.back,
 					symbol: 'list.bullet'
 				})),
+				bar: true,
+				beside: true,
 				detail: Shown.match(shownDetail(screen, read), {
 					Item: found =>
 						({
-							content: () => Block(h, {key: `item:${found.item.id}`}).children(Prose(h).children(found.item.body)),
+							content: () =>
+								Answer(h)
+									.key(`item:${found.item.id}`)
+									.children(
+										AnswerLead(h, {
+											named: true,
+											note: {text: found.item.line, tone: Option.none()},
+											value: {text: found.item.title, tone: Option.none()}
+										}),
+										Prose(h).children(found.item.body)
+									),
 							read: READY,
-							subtitle: found.item.line,
 							title: found.item.title
 						}) satisfies PaneOptions<never>,
 					Missing: () => unavailable(h, NOT_FOUND),
@@ -112,11 +126,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 				},
 				name: 'template-app',
 				retry: screen.retry,
-				sections: navSections(SECTIONS, {
-					current: 'items',
-					href: () => AppRoute.print(AppRoute.Home({search: {item: screen.id, pane: Option.some('items')}})),
-					press: () => screen.selection.back
-				})
+				sections: []
 			}),
 			// Add's dialog: the title field, and Cancel and Add at its foot; closed, it stays drawn so it can fade out.
 			Dialog(

@@ -7,6 +7,8 @@ import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {ExternalLink} from './detail.ts'
+import {Hover} from './hover.ts'
+import type {HoverOptions} from './hover.ts'
 import {Icon} from './icon.ts'
 import {watch} from './layout.ts'
 
@@ -79,13 +81,13 @@ export type BarsOptions = {
 	readonly height: `${number}px` | `clamp(${number}px, ${number}dvh, ${number}px)`
 	// Data that is no longer current: the chart is dimmed, says it is updating and answers no tap or key.
 	readonly held?: boolean
+	// What a slot reads, such as 14:00 · 3 allowed, over its bar under the pointer, also while a slider lies over the bars.
+	readonly hover?: HoverOptions | undefined
 	readonly label: string
 	// The moment the chart shows: its slot and what it reads there. Given, the chart is one slider the arrow keys move; none leaves it a picture.
 	readonly moment?: {readonly index: number; readonly text: string}
 	// The slot a tap chose, marked behind its bar.
 	readonly picked?: number | undefined
-	// What each slot reads, such as 14:00 · 3 allowed, 1 denied, shown over its bar on hover when the chart is a picture.
-	readonly readouts?: readonly string[]
 	readonly slots: number
 	// A summary keeps the full chart scale and omits the axes.
 	readonly summary?: boolean
@@ -175,6 +177,45 @@ function gridOf(bars: readonly MirrorBar[], format: (value: number) => string, m
 	return {format, lines: Array.makeBy(Number.increment(Number.round(top / step, 0)), index => index * step), top}
 }
 
+// Each line of a grid carries its label, out in the gutter at the plot's end.
+function gridLines<M>(
+	h: Html.H<M>,
+	grid: {readonly format: (value: number) => string; readonly lines: readonly number[]; readonly top: number}
+) {
+	return Array.map(grid.lines, value =>
+		h.span
+			.key(String.String(value))
+			.style({'--at': String.String(value / grid.top)})
+			.children(h.span.children(grid.format(value)))
+	)
+}
+
+// Labels under chosen slots, the first and the last kept inside the plot.
+function slotTicks<M>(h: Html.H<M>, ticks: readonly MirrorTick[], slots: number) {
+	if (Array.isReadonlyArrayEmpty(ticks)) return undefined
+	return h.div
+		.key('ticks')
+		.class('ui-bars-ticks')
+		.attr('aria-hidden', 'true')
+		.children(
+			Array.map(ticks, tick =>
+				h.span
+					.key(String.String(tick.x))
+					.style({'--at': String.String((tick.x + 0.5) / slots)})
+					.attr(
+						'data-edge',
+						pipe(
+							Match.value(tick.x),
+							Match.when(0, Function.constant('start')),
+							Match.when(Number.decrement(slots), Function.constant('end')),
+							Match.orElse(Function.constUndefined)
+						)
+					)
+					.children(tick.label)
+			)
+		)
+}
+
 // Bars over the range, or two charts back to back about a centre line, such as CPU above and memory below. Every chart drawn with the same slots lines up with the others.
 export function Bars<M>(h: Html.H<M>, options: BarsOptions) {
 	// The chart fills its height with one half, and mirrors about the centre line once the lower half carries bars.
@@ -191,26 +232,16 @@ export function Bars<M>(h: Html.H<M>, options: BarsOptions) {
 		onNone: () => options.down,
 		onSome: found => Array.map(options.down, bar => ({...bar, y: bar.value / found.top}))
 	})
-	const upperHalf = h.div.class('ui-bars-half').children(
-		...Option.toArray(
-			Option.map(grid, found =>
-				h.div
-					.key('grid')
-					.class('ui-bars-grid')
-					.attr('aria-hidden', 'true')
-					.children(
-						// Each line carries its label, out in the gutter at the plot's end.
-						Array.map(found.lines, value =>
-							h.span
-								.key(String.String(value))
-								.style({'--at': String.String(value / found.top)})
-								.children(h.span.children(found.format(value)))
-						)
-					)
-			)
-		),
-		half(h, up, options.slots, {up: true})
-	)
+	const upperHalf = h.div
+		.class('ui-bars-half')
+		.children(
+			...Option.toArray(
+				Option.map(grid, found =>
+					h.div.key('grid').class('ui-bars-grid').attr('aria-hidden', 'true').children(gridLines(h, found))
+				)
+			),
+			half(h, up, options.slots, {up: true})
+		)
 	const lowerHalf =
 		hasDown &&
 		h.div.class('ui-bars-half ui-bars-lower').children(
@@ -247,18 +278,9 @@ export function Bars<M>(h: Html.H<M>, options: BarsOptions) {
 					.class('ui-bars-picked')
 					.attr('aria-hidden', 'true')
 					.style({'--at': String.String(options.picked / options.slots), '--width': String.String(1 / options.slots)}),
-			// Behind the bars, so a hovered slot's band never covers them.
-			Predicate.isUndefined(options.moment) &&
-				Predicate.isNotUndefined(options.readouts) &&
-				h.div
-					.key('slots')
-					.class('ui-bars-slots')
-					.attr('aria-hidden', 'true')
-					.children(
-						Array.map(options.readouts, (readout, index) => h.span.key(String.String(index)).attr('title', readout))
-					),
 			upperHalf,
 			lowerHalf,
+			Predicate.isNotUndefined(options.hover) && Hover(h, {...options.hover, band: true, slots: options.slots}),
 			// A held chart keeps its slider in place, so focus on it survives the next read; it reads as updating and moves no more.
 			Predicate.isNotUndefined(options.moment) && chartSlider(h, options, options.moment)
 		)
@@ -273,30 +295,7 @@ export function Bars<M>(h: Html.H<M>, options: BarsOptions) {
 				onNone: Function.constant(plot),
 				onSome: watching => watching(plot, Tap({}))
 			}),
-			options.summary !== true &&
-				!Array.isReadonlyArrayEmpty(options.ticks) && [
-					h.div
-						.key('ticks')
-						.class('ui-bars-ticks')
-						.attr('aria-hidden', 'true')
-						.children(
-							Array.map(options.ticks, tick =>
-								h.span
-									.key(String.String(tick.x))
-									.style({'--at': String.String((tick.x + 0.5) / options.slots)})
-									.attr(
-										'data-edge',
-										pipe(
-											Match.value(tick.x),
-											Match.when(0, Function.constant('start')),
-											Match.when(Number.decrement(options.slots), Function.constant('end')),
-											Match.orElse(Function.constUndefined)
-										)
-									)
-									.children(tick.label)
-							)
-						)
-				]
+			options.summary !== true && slotTicks(h, options.ticks, options.slots)
 		)
 }
 
@@ -354,6 +353,8 @@ export type SparkOptions = {
 	readonly bars?: boolean | undefined
 	// With bars: the part of each slot's bar over its usual, stacked on it in the warning hue, such as a run slower than usual.
 	readonly excess?: readonly Option.Option<number>[] | undefined
+	// What a slot of a track reads, where the pointer stands.
+	readonly hover?: HoverOptions | undefined
 	readonly label: string
 	// The value the top of the cell stands for, such as the machine's capacity.
 	readonly max: number
@@ -418,9 +419,10 @@ export function Spark<M>(h: Html.H<M>, options: SparkOptions) {
 			'data-tone': options.tone,
 			'data-track': options.track === true ? '' : undefined,
 			role: 'img',
-			title: options.label
+			title: Predicate.isUndefined(options.hover) ? options.label : undefined
 		})
 		.children(
+			read && options.track === true && Predicate.isNotUndefined(options.hover) && Hover(h, {...options.hover, slots}),
 			read &&
 				Predicate.isNotUndefined(options.peak) &&
 				h.i
@@ -456,6 +458,77 @@ export function Spark<M>(h: Html.H<M>, options: SparkOptions) {
 									h.el('path').key('line').attrs({d: plot.line, 'data-line': ''})
 								]
 					)
+		)
+}
+
+// One line of a plot, over its faint area: `quiet` for what it is compared with, such as the whole machine behind one app.
+export type PlotSeriesOptions = {
+	readonly key: string
+	readonly points: readonly Option.Option<number>[]
+	readonly quiet?: boolean | undefined
+	readonly tone?: Tone | undefined
+}
+
+// Lines over one span on one round scale, such as an app's CPU before its machine's, with three gridlines, the time under them, a dot on the floor at each moment that matters, such as a restart, and what it reads under the pointer.
+export function Plot<M>(
+	h: Html.H<M>,
+	options: {
+		readonly format: (value: number) => string
+		readonly height: BarsOptions['height']
+		readonly hover?: HoverOptions | undefined
+		readonly label: string
+		readonly marks?: {readonly at: readonly number[]; readonly tone: Tone} | undefined
+		// Drawn in their order, so the one to read comes last.
+		readonly series: readonly PlotSeriesOptions[]
+		readonly slots: number
+		readonly ticks: readonly MirrorTick[]
+		readonly top: number
+	}
+) {
+	const top = Number.max(options.top, 1e-9)
+	return h.div
+		.class('ui-bars ui-plot')
+		.attr('data-grid', '')
+		.style({'--bars-height': options.height})
+		.children(
+			h.div
+				.class('ui-bars-plot')
+				.attrs({'aria-label': options.label, role: 'img'})
+				.children(
+					h.div.class('ui-bars-half').children(
+						h.div
+							.key('grid')
+							.class('ui-bars-grid')
+							.attr('aria-hidden', 'true')
+							.children(gridLines(h, {format: options.format, lines: [0, top / 2, top], top})),
+						Array.map(options.series, series => {
+							const paths = plotPaths(series.points, top)
+							return h
+								.el('svg')
+								.key(series.key)
+								.attrs({
+									'aria-hidden': 'true',
+									'data-quiet': series.quiet === true ? '' : undefined,
+									'data-tone': series.tone,
+									preserveAspectRatio: 'none',
+									viewBox: `-0.5 0 ${options.slots} 100`
+								})
+								.children(
+									h.el('path').key('area').attrs({d: paths.fill, 'data-area': ''}),
+									h.el('path').key('line').attrs({d: paths.line, 'data-line': ''})
+								)
+						})
+					),
+					Predicate.isNotUndefined(options.marks) &&
+						Array.map(options.marks.at, slot =>
+							h.i
+								.key(`mark:${slot}`)
+								.attrs({'aria-hidden': 'true', 'data-tone': options.marks?.tone})
+								.style({'--at': `${(slot + 0.5) / options.slots}`})
+						),
+					Predicate.isNotUndefined(options.hover) && Hover(h, {...options.hover, slots: options.slots})
+				),
+			slotTicks(h, options.ticks, options.slots)
 		)
 }
 

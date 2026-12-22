@@ -1,4 +1,4 @@
-import {Array, Number, Option, Predicate, Struct} from 'effect'
+import {Array, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
 import {countFormat, countOf, inZone} from '@deslop/components/format'
@@ -41,12 +41,23 @@ function activity(h: WebHost, screen: ListedScreen, session: BoardRow) {
 					Bars(h, {
 						down: bars.down,
 						height: '64px',
+						hover: {
+							key: session.id,
+							read: slot =>
+								pipe(
+									Array.get(session.counts, slot),
+									Option.map(count => ({
+										label: momentLabel(board, screen.home.range, slot),
+										note:
+											count.denied > 0
+												? ({text: `${countFormat.format(count.denied)} denied`, tone: 'error'} as const)
+												: undefined,
+										value: `${countFormat.format(count.allowed)} allowed`
+									})),
+									Option.toArray
+								)
+						},
 						label: history.label,
-						readouts: Array.map(
-							session.counts,
-							(count, index) =>
-								`${momentLabel(board, screen.home.range, index)} · ${countFormat.format(count.allowed)} allowed, ${countFormat.format(count.denied)} denied`
-						),
 						slots: session.counts.length,
 						ticks: [
 							{label: ACTIVITY_TICKS[0], x: 0},

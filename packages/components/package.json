@@ -41,6 +41,7 @@
 		"./web/fonts/*": "./src/web/fonts/*",
 		"./web/inline-expand": "./src/web/inline-expand.ts",
 		"./web/icon.css": "./src/web/icon.css",
+		"./web/hover": "./src/web/hover.ts",
 		"./web/layout": "./src/web/layout.ts",
 		"./web/list": "./src/web/list.ts",
 		"./web/links": "./src/web/links.ts",
