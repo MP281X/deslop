@@ -12,9 +12,11 @@ const CAPTURE = Capture.make({id: NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9
 const NOTE = Note.make({
 	...newNote(USER, CAPTURE, Option.none(), Option.none(), Option.none(), 'text:lentils cumin'),
 	createdAt: DateTime.makeUnsafe(0),
+	deleteAt: Option.none(),
 	identity: Option.some('text:lentils cumin'),
 	retries: 0,
-	retryAt: Option.none()
+	retryAt: Option.none(),
+	savedAgainAs: Option.none()
 })
 
 it('uses a shared comment as the title and an uploaded photo as its preview', () => {

@@ -7,6 +7,7 @@ import {
 	Context,
 	DateTime,
 	Effect,
+	Equal,
 	Fiber,
 	FileSystem,
 	Function,
@@ -27,13 +28,14 @@ import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 
+import {sweepDeletions, undoUntil} from '@deslop/runtime/server/deletions'
 import {dataDirectory} from '@deslop/runtime/server/store'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
 import {captureLocation, newNote} from './changes.ts'
-import {Capture, Note, NoteChange, NoteDestination, NotesError} from './contract.ts'
-import type {CoverRevision, FileType, Image, NoteId, Source, TagName} from './contract.ts'
+import {Capture, Note, NoteChange, NoteDestination, NoteId, NotesError} from './contract.ts'
+import type {CoverRevision, FileType, Image, Source, TagName} from './contract.ts'
 import {coverFiles} from './cover.ts'
 import {migrations} from './migrations.ts'
 import type {NoteFiles} from './migrations.ts'
@@ -43,6 +45,7 @@ import {FENCED_CODE, captureKey, captureUrl, imageKey, sizeTitle} from './shared
 import type {PictureSize} from './shared.ts'
 import {stageUpload} from './upload.ts'
 import {asNotesError, noteWrites} from './writes.ts'
+import type {asStorageNotesError} from './writes.ts'
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
@@ -176,6 +179,9 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					const found = Option.getOrUndefined(yield* writes.findSaved({id: input.id, identity}))
 					// The same photo again brings no words, so the note it repeats has nothing new to read.
 					if (Predicate.isNotUndefined(found)) {
+						if (Option.isSome(found.deleteAt)) {
+							yield* writes.saveAgain(found, userId, {id: input.id, words: Option.none()})
+						}
 						yield* retireInto(input.id, found)
 						return {id: found.id, inserted: false}
 					}
@@ -214,35 +220,64 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			)
 		}
 
-		// Removes a saved note and its files, retiring its id so queued resends do not bring it back.
-		const remove = Effect.fnUntraced(function* (id: NoteId) {
-			const outcome = yield* runs.exclusive(
-				Effect.uninterruptible(
-					pipe(
-						Effect.gen(function* () {
-							const current = Option.getOrUndefined(yield* writes.findNote(id))
-							if (Predicate.isUndefined(current)) {
-								return Option.none()
-							}
-							const first = yield* writes.pictures.picture({noteId: id, position: 0})
-							yield* writes.pictures.refreshPeers(id, Option.flatMap(first, Struct.get('fingerprint')))
-							yield* writes.storeChange(current, NoteChange.cases.remove.make({into: Option.none()}))
-							return Option.some({
-								cancel: yield* runs.cancel(id, {removed: true}),
-								folder: Option.map(first, Struct.get('folder')),
-								removed: current
-							})
-						}),
-						sql.withTransaction,
-						asNotesError
-					)
-				)
+		// The note a share made or brought back, which its Undo deletes; none when it left an earlier note as it was. An id not seen yet is retired as removed.
+		const madeBy = Effect.fnUntraced(function* (id: NoteId) {
+			const own = yield* writes.findStored(id)
+			if (Option.isSome(own)) return Option.filter(own, note => Option.isNone(note.savedAgainAs))
+			const row = yield* writes.retired.retired(id)
+			if (Option.isNone(row)) {
+				yield* Reactivity.mutation(writes.retire({id, mergedInto: Option.none()}), {noteDetail: [id]})
+				return Option.none()
+			}
+			return Option.filter(
+				Option.flatten(yield* Effect.transposeOption(Option.map(row.value.mergedInto, writes.findStored))),
+				note => Option.contains(note.savedAgainAs, id)
 			)
-			if (Option.isNone(outcome)) return false
-			yield* Effect.forEach(Option.toArray(outcome.value.cancel), Fiber.await, {concurrency: 1, discard: true})
-			yield* publication(id, forgetFiles(outcome.value.removed, outcome.value.folder))
-			return true
+		})
+
+		// Changes a note in one turn with its run, stopping the run, and waits for it to end.
+		const stopping = Effect.fnUntraced(function* <A, E extends Parameters<typeof asStorageNotesError>[0], R>(
+			id: NoteId,
+			change: Effect.Effect<Option.Option<A>, E, R>
+		) {
+			const outcome = yield* pipe(
+				change,
+				Effect.flatMap(
+					Effect.fnUntraced(function* (changed) {
+						return Option.isNone(changed)
+							? Option.none()
+							: Option.some({changed: changed.value, run: yield* runs.cancel(id, {removed: true})})
+					})
+				),
+				sql.withTransaction,
+				asNotesError,
+				Effect.uninterruptible,
+				runs.exclusive
+			)
+			if (Option.isSome(outcome) && Option.isSome(outcome.value.run)) yield* Fiber.await(outcome.value.run.value)
+			return Option.map(outcome, Struct.get('changed'))
+		})
+
+		// Deletes a note and its files for good, retiring its id so queued resends do not bring it back.
+		const purge = Effect.fnUntraced(function* (id: NoteId, wanted: (note: Note) => boolean) {
+			const purged = yield* stopping(
+				id,
+				Effect.gen(function* () {
+					const current = Option.getOrUndefined(Option.filter(yield* writes.findStored(id), wanted))
+					if (Predicate.isUndefined(current)) return Option.none()
+					const first = yield* writes.pictures.picture({noteId: id, position: 0})
+					yield* writes.pictures.refreshPeers(id, Option.flatMap(first, Struct.get('fingerprint')))
+					yield* writes.storeChange(current, NoteChange.cases.remove.make({into: Option.none()}))
+					return Option.some({folder: Option.map(first, Struct.get('folder')), note: current})
+				})
+			)
+			if (Option.isSome(purged)) yield* publication(id, forgetFiles(purged.value.note, purged.value.folder))
 		}, withReactivity)
+		yield* sweepDeletions(Note.table, {
+			id: NoteId,
+			keys: ['notes'],
+			purge: (id, due) => purge(id, note => Option.exists(note.deleteAt, DateTime.isLessThanOrEqualTo(due)))
+		})
 
 		return {
 			capture: Effect.fn('Notes.capture')(function* (userId: UserId, input: Capture) {
@@ -315,7 +350,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				(id: NoteId, position: number, revision: Option.Option<string> = Option.none()) =>
 					publication(
 						id,
-						writes.pictures.picture({noteId: id, position}).pipe(
+						writes.pictures.shown({noteId: id, position}).pipe(
 							Effect.flatMap(row => files.read(row, position, revision)),
 							asNotesError
 						)
@@ -333,7 +368,32 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					{concurrency: 1, discard: true}
 				)
 			}, withReactivity),
-			remove,
+			// Hides the note everywhere at once; the sweep deletes it unless it is brought back first.
+			remove: Effect.fn('Notes.remove')(function* (id: NoteId) {
+				return Option.isSome(
+					yield* stopping(
+						id,
+						Effect.gen(function* () {
+							const current = yield* writes.findNote(id)
+							if (Option.isSome(current)) yield* writes.hide(current.value, yield* undoUntil)
+							return current
+						})
+					)
+				)
+			}, withReactivity),
+			// Undoes a removal, whole as it was, unless the note is gone for good.
+			restore: Effect.fn('Notes.restore')(function* (id: NoteId) {
+				return yield* pipe(
+					Effect.gen(function* () {
+						const current = yield* writes.findStored(id)
+						if (Option.isSome(current) && Option.isSome(current.value.deleteAt)) yield* writes.restore(current.value)
+						return Option.isSome(current)
+					}),
+					sql.withTransaction,
+					runs.exclusive,
+					asNotesError
+				)
+			}, withReactivity),
 			// A note whose read failed is read again on behalf of whoever asked; any other is left as it is.
 			retry: Effect.fn('Notes.retry')(function* (
 				userId: UserId,
@@ -368,21 +428,20 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				}),
 			// A picture of a note read whole, by its place in the document.
 			tagEntries: writes.listTagEntries,
-			// Undoes a share by its id: the note it made goes; an id not seen yet is retired as removed, so its upload still on the way is refused; a share that repeated an earlier note leaves that note.
+			// Undoes a share by its id: the note it made goes; an id not seen yet is retired as removed, so its upload still on the way is refused; a share that repeated an earlier note leaves that note, unless that share brought it back from being deleted.
 			undo: Effect.fn('Notes.undo')(
 				(id: NoteId) =>
 					pipe(
-						Effect.gen(function* () {
-							if (Option.isSome(yield* writes.findNote(id))) return true
-							if (Option.isNone(yield* writes.retired.retired(id))) {
-								yield* Reactivity.mutation(writes.retire({id, mergedInto: Option.none()}), {noteDetail: [id]})
-							}
-							return false
-						}),
+						madeBy(id),
 						sql.withTransaction,
 						runs.exclusive,
 						asNotesError,
-						Effect.flatMap(made => (made ? Effect.asVoid(remove(id)) : Effect.void))
+						Effect.flatMap(
+							Option.match({
+								onNone: () => Effect.void,
+								onSome: made => purge(made.id, note => Equal.equals(note.savedAgainAs, made.savedAgainAs))
+							})
+						)
 					),
 				withReactivity
 			)

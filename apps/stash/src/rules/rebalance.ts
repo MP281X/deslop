@@ -29,7 +29,7 @@ export const balanceTags = Effect.fn('Pages.rebalance')(function* (userId: UserI
 		Result: TagRow,
 		execute: () => sql`
 				SELECT tags.name, tags.definition, tags.symbol, tags.createdAt, tags.writtenAt, count(*) AS count, max(notes.readAt) AS newest
-				FROM tags JOIN note_tags ON note_tags.tag = tags.name JOIN notes ON notes.id = note_tags.noteId
+				FROM tags JOIN note_tags ON note_tags.tag = tags.name JOIN saved_notes AS notes ON notes.id = note_tags.noteId
 				GROUP BY tags.name ORDER BY count DESC, tags.name
 			`
 	})
@@ -38,7 +38,7 @@ export const balanceTags = Effect.fn('Pages.rebalance')(function* (userId: UserI
 		Request: TagName,
 		Result: Member,
 		execute: tag => sql`
-			SELECT notes.id, notes.readAt, notes.summary, notes.title FROM notes JOIN note_tags ON note_tags.noteId = notes.id
+			SELECT notes.id, notes.readAt, notes.summary, notes.title FROM saved_notes AS notes JOIN note_tags ON note_tags.noteId = notes.id
 			WHERE note_tags.tag = ${tag} ORDER BY notes.createdAt DESC, notes.id DESC
 		`
 	})
@@ -46,7 +46,7 @@ export const balanceTags = Effect.fn('Pages.rebalance')(function* (userId: UserI
 		Request: Schema.Void,
 		Result: Schema.Struct({count: Schema.Int}),
 		execute: () =>
-			sql`SELECT count(*) AS count FROM notes WHERE document IS NULL AND rereadIssue IS NULL AND status = 'ready'`
+			sql`SELECT count(*) AS count FROM saved_notes WHERE document IS NULL AND rereadIssue IS NULL AND status = 'ready'`
 	})
 
 	const split = Effect.fnUntraced(function* (
