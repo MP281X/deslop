@@ -47,8 +47,7 @@ function namedOn(text: string, people: readonly Traveller[]) {
 				Option.toArray
 			)
 		}),
-		Array.sortWith(Struct.get('at'), Order.Number),
-		Array.map(Struct.get('traveller'))
+		Array.sortWith(Struct.get('at'), Order.Number)
 	)
 }
 
@@ -59,23 +58,27 @@ function ownedOn(codes: readonly TicketCode[], here: readonly Traveller[], gone:
 	const text = codes[0]?.text ?? ''
 	const booked = namedOn(text, here)
 	const everyone = namedOn(text, [...here, ...gone])
-	const sure = booked.length === everyone.length
-	function told(owners: readonly Traveller[], options: {readonly known: boolean}) {
+	const left = Array.isReadonlyArrayNonEmpty(namedOn(text, gone))
+	function told(owners: typeof everyone) {
 		return Array.map(
 			codes,
-			(code, index) => ({code, owner: Array.get(owners, index), sure: options.known}) satisfies Owned
+			(code, index) =>
+				({
+					code,
+					owner: pipe(owners, Array.get(index), Option.map(Struct.get('traveller'))),
+					sure: !left
+				}) satisfies Owned
 		)
 	}
+	// Two people of one name, or one name inside another, stand at the same words, so the page tells neither apart.
+	if (Array.dedupe(Array.map(everyone, Struct.get('at'))).length < everyone.length) return left ? [] : told([])
 	if (everyone.length === codes.length) {
-		return Array.filter(
-			told(everyone, {known: Array.isReadonlyArrayEmpty(namedOn(text, gone))}),
-			entry => !Option.exists(entry.owner, owner => Array.contains(gone, owner))
-		)
+		return Array.filter(told(everyone), entry => !Option.exists(entry.owner, owner => Array.contains(gone, owner)))
 	}
 	if (booked.length === codes.length) {
-		return Array.some(everyone, traveller => traveller.status === 'cancelled') ? [] : told(booked, {known: sure})
+		return Array.some(everyone, found => found.traveller.status === 'cancelled') ? [] : told(booked)
 	}
-	return sure ? told([], {known: true}) : []
+	return left ? [] : told([])
 }
 
 // The codes one ticket holds for one leg. A page that prints a train's number belongs to that train; a ticket that tells its trains apart nowhere holds each traveller's one code for the whole trip.
@@ -116,13 +119,7 @@ export function boardingCodes(
 			return !Array.some(here, one => HashSet.isSubset(one, name) || HashSet.isSubset(name, one))
 		})
 	)
-	// Cancelled and booked again, they still travel.
-	const gone = pipe(
-		cancelled,
-		Array.filter(traveller => !Array.some(booked, rider => Equal.equals(nameOf(rider), nameOf(traveller)))),
-		Array.appendAll(elsewhere),
-		Array.dedupeWith((one, other) => Equal.equals(nameOf(one), nameOf(other)))
-	)
+	const gone = Array.dedupeWith([...cancelled, ...elsewhere], (one, other) => Equal.equals(nameOf(one), nameOf(other)))
 	const own = Array.map(tickets, ticket =>
 		pipe(
 			legCodes(ticket.codes, flight, ticket.served, flight.travellers.length),

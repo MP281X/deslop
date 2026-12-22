@@ -182,9 +182,30 @@ it('never shows the code of a traveller who cancelled as another’s', () => {
 	assert.deepStrictEqual(seats(codesOf([newer, before], alone)), [['c', '7C']])
 })
 
-it('keeps the code of a traveller who cancelled and booked the same train again', () => {
-	const again = train('1', '9737', [seated('Sam Rossi', '7B', 'cancelled'), seated('Sam Rossi', '9A')])
-	assert.deepStrictEqual(seats(codesOf([{codes: [code('a', 'Sam Rossi')], served: [again]}], again)), [['a', '9A']])
+it('never tells two travellers of one name apart by it', () => {
+	const [one, other] = [seated('Alex Kim', '14A'), seated('Alex Kim', '14B')]
+	const both = train('1', '9737', [one, other])
+	const page = 'Alex Kim 14B Alex Kim 14A'
+	const together = [{codes: [code('b', page), code('a', page)], served: [both]}]
+	assert.deepStrictEqual(seats(codesOf(together, both)), [
+		['b', 'everyone'],
+		['a', 'everyone']
+	])
+	const alone = train('1', '9737', [one, seated('Alex Kim', '14B', 'cancelled')])
+	const each = [
+		{codes: [code('b', 'Alex Kim 14B')], served: [alone]},
+		{codes: [code('a', 'Alex Kim 14A')], served: [alone]}
+	]
+	assert.deepStrictEqual(codesOf(each, alone), [])
+	assert.deepStrictEqual(codesOf(Array.take(each, 1), alone), [])
+	assert.deepStrictEqual(codesOf(together, alone), [])
+	// One name inside another, on one page.
+	const longer = train('1', '9737', [one, seated('Alex Kim Lee', '14B')])
+	const pages = [{codes: [code('b', 'Alex Kim Lee Alex Kim'), code('a', 'Alex Kim Lee Alex Kim')], served: [longer]}]
+	assert.deepStrictEqual(seats(codesOf(pages, longer)), [
+		['b', 'everyone'],
+		['a', 'everyone']
+	])
 })
 
 it('never shows the old code of a traveller who moved to another train as another’s', () => {
