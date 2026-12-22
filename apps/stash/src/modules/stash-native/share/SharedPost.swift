@@ -26,6 +26,7 @@ final class SharedPost {
   private var leaving: Date?
   private var undoing: ShareUndo?
   private var undone = false
+  private var copying: Task<ShareUndo, Error>?
   private let detail: () async -> SharePreview
   private let queue: () async throws -> ShareUndo
 
@@ -43,31 +44,37 @@ final class SharedPost {
       if case .reading = phase { phase = .reading(slow: true) }
     }
     defer { waiting.cancel() }
+    let copying = Task { try await queue() }
+    self.copying = copying
     do {
-      let undo = try await queue()
-      // Undone while it was still being copied: it goes back the moment it is queued.
-      if undone {
-        try? await undo()
-        return
-      }
+      let undo = try await withTaskCancellationHandler { try await copying.value } onCancel: { copying.cancel() }
       undoing = undo
-      phase = .added("Saved", tone: nil)
+      // Undone while it was still being copied, but queued before the copy could stop.
+      if undone { await giveBack(undo) } else { phase = .added("Saved", tone: nil) }
     } catch {
-      if !undone, !(error is CancellationError) { phase = .failed(error.localizedDescription, again: false) }
+      if undone {
+        // It never left the app that shared it.
+        phase = .undone(kept: nil)
+      } else if !(error is CancellationError) {
+        phase = .failed(error.localizedDescription, again: false)
+      }
     }
   }
 
   func takeBack() async {
     undone = true
-    guard let undoing else {
-      phase = .undone(kept: nil)
-      return
-    }
     phase = .undoing
+    // While it is still being copied, `save` says how that ended.
+    if let undoing { await giveBack(undoing) } else { copying?.cancel() }
+  }
+
+  // Undone is said only once Stash no longer has the share.
+  private func giveBack(_ undo: ShareUndo) async {
     do {
-      try await undoing()
+      try await undo()
       phase = .undone(kept: nil)
     } catch {
+      undone = false
       phase = .failed(error.localizedDescription, again: false)
     }
   }
@@ -97,7 +104,7 @@ struct ShareSheet: View {
 
   var body: some View {
     ShareCard(
-      phase: post.phase, reading: "Saving", inks: .stash, undo: { await post.takeBack() }, again: {},
+      phase: post.phase, reading: "Saving", inks: .stash, linger: 2, undo: { await post.takeBack() }, again: {},
       close: {
         if post.close() { finish(post.kept) }
       }

@@ -72,15 +72,14 @@ enum SharePhase: Equatable {
   case failed(String, again: Bool)
 }
 
-// How long the added item stays before the sheet closes by itself.
-private let linger: TimeInterval = 5
-
 // The shared item while it is read, what it became in its place, and one line under both that says where it stands.
 struct ShareCard<Content: View>: View {
   let phase: SharePhase
   // What it says while it reads: `Reading ticket`.
   let reading: String
   let inks: AppInks
+  // How long the added item stays before the sheet closes by itself: longer where what was read needs checking.
+  var linger: TimeInterval = 5
   let undo: () async -> Void
   let again: () async -> Void
   let close: () -> Void
