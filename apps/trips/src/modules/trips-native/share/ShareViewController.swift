@@ -45,6 +45,7 @@ private enum SharedTicket {
         let (data, kind) = try await read(provider, caption: caption)
         copies.append(try queue.copy(data, kind: kind))
       }
+      try Task.checkCancellation()
       for copy in copies { bodies.append(try queue.add(copy)) }
     } catch {
       for file in copies + bodies { try? FileManager.default.removeItem(at: file) }

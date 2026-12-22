@@ -59,6 +59,7 @@ private struct Upload {
   // The task carries the body's name, so whichever process hears the answer records it beside the body; the server
   // keys each save by its id, so a resend is not a duplicate.
   func queue(_ payload: Data, named name: String, to path: String, type: String, id: String) throws {
+    try Task.checkCancellation()
     let body = store.folder.appendingPathComponent(name)
     try payload.write(to: body, options: .atomic)
     let configuration = store.backgroundConfiguration("\(store.group).share.\(id)")

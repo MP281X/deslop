@@ -4,7 +4,8 @@ import UserNotifications
 // A share sheet with nothing to see: it queues what was shared and closes at once, and the app sends it. Only a share that cannot be queued stays, to say why.
 class ShareAndForgetController: UIViewController {
   private let spinner = UIActivityIndicatorView(style: .large)
-  private var queueing: Task<Void, Never>?
+  // Set once the sheet closes or says why it cannot, which it does once.
+  private var done = false
 
   override init(nibName: String?, bundle: Bundle?) {
     super.init(nibName: nibName, bundle: bundle)
@@ -30,25 +31,29 @@ class ShareAndForgetController: UIViewController {
       spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor), spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor),
     ])
     guard let context = extensionContext else { return }
-    // A copy that takes this long, such as a photo still in iCloud, holds the sheet open, which has to show for it.
-    let slow = Task { [spinner] in
-      try await Task.sleep(for: .seconds(1))
-      spinner.startAnimating()
-    }
-    queueing = Task { [weak self] in
+    let queueing = Task {
       do {
-        try await self?.queue(context)
-        slow.cancel()
+        try await queue(context)
+        if done { return }
+        done = true
         context.completeRequest(returningItems: nil)
-      } catch {
-        slow.cancel()
-        self?.tell(error, in: context)
-      }
+      } catch { tell(error, in: context) }
+    }
+    Task {
+      // A copy that takes this long, such as a photo still in iCloud, holds the sheet open, which has to show for it.
+      try await Task.sleep(for: .seconds(1))
+      if !done { spinner.startAnimating() }
+      // One the other app never hands over does not hold it for good.
+      try await Task.sleep(for: .seconds(29))
+      queueing.cancel()
+      tell(NotHandedOver(), in: context)
     }
   }
 
   // The app that shared hears of a cancel, never a success.
   private func tell(_ error: Error, in context: NSExtensionContext) {
+    if done { return }
+    done = true
     spinner.stopAnimating()
     let alert = UIAlertController(title: failure, message: error.localizedDescription, preferredStyle: .alert)
     alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in context.cancelRequest(withError: CocoaError(.userCancelled)) })
@@ -69,6 +74,10 @@ class ShareAndForgetController: UIViewController {
   private func clearSheet() {
     for behind in sequence(first: view as UIView, next: \.superview) { behind.backgroundColor = .clear }
   }
+}
+
+private struct NotHandedOver: LocalizedError {
+  var errorDescription: String? { "The app you shared from did not hand it over. Try again." }
 }
 
 // Tells of a queued share that did not arrive, once its sheet is long gone: whichever process iOS gives the answer to says it, and the app lists the share until it is settled.
