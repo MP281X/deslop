@@ -15,7 +15,7 @@ import {Looker, Looking, VisitorId} from '#presence/contract.ts'
 const AT = DateTime.makeUnsafe('2026-12-18T10:42:00Z')
 
 function person(name: string, pages: {readonly onCv: boolean; readonly onProfile: boolean}) {
-	return Looker.make({github: false, id: VisitorId.make(`v-${name}`), name, ...pages})
+	return Looker.make({id: VisitorId.make(`v-${name}`), name, ...pages})
 }
 
 const looking = Looking.make({

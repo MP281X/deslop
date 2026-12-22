@@ -139,22 +139,25 @@ function seedOpm(db, now) {
 	for (let number = 1; number <= 20; number++) read.run('manga', number)
 }
 
+// A month of made-up AI calls, and the browsers signed in.
 function seedGateway(db, now) {
-	const member = db.prepare(
-		'INSERT INTO members (id, name, fullName, since, status, tailnet, requestedAt) VALUES (?, ?, ?, ?, ?, 0, ?)'
+	const call = db.prepare(
+		`INSERT INTO ai_calls (id, owner, at, app, model, provider, spendSource, costUsd, costKnown, estimated, tokens, tokensKnown)
+			VALUES (?, 'github:0', ?, ?, ?, ?, ?, ?, 1, 0, 9000, 1)`
 	)
-	const names = ['ada', 'grace', 'linus', 'margaret', 'ken', 'barbara', 'dennis', 'frances']
-	names.forEach((name, index) => {
-		const waiting = index < 3
-		member.run(
-			`github:${1000 + index}`,
-			name,
-			`${name[0].toUpperCase()}${name.slice(1)} Scratch`,
-			waiting ? null : now - (index + 1) * 30 * DAY,
-			waiting ? 'Waiting' : 'Allowed',
-			waiting ? now - (index + 1) * HOUR : null
-		)
-	})
+	const uses = [
+		['stash', 'claude-opus-5-6', 'anthropic', 'byok', 0.11],
+		['stash', 'gpt-6.3-astra', 'openai', 'openai', 0.04],
+		['trips', 'gpt-6.3-astra', 'openai', 'openai', 0.05],
+		['opm', 'gemini-4-neon', 'opencode', 'balance', 0.03]
+	]
+	// Ten rounds a day, as many calls as a busy month really holds.
+	for (let round = 0; round < 295; round++) {
+		uses.forEach(([app, model, provider, payer, cost], index) => {
+			const at = now - Math.round(round * 2.4 * HOUR) - index * 60_000
+			call.run(`scratch-call-${round}-${index}`, at, app, model, provider, payer, cost * (1 + ((round * 7) % 10) / 10))
+		})
+	}
 	const session = db.prepare(
 		'INSERT INTO cookie_sessions (id, userId, address, browser, createdAt, lastSeenAt, lastActivityAt) VALUES (?, ?, ?, ?, ?, ?, ?)'
 	)
@@ -164,39 +167,18 @@ function seedGateway(db, now) {
 		'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1',
 		'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:150.0) Gecko/20100101 Firefox/150.0'
 	]
-	for (let index = 0; index < 8; index++) {
+	browsers.forEach((browser, index) => {
+		const seen = now - index * HOUR
 		session.run(
 			`scratch-session-${index}`,
 			'github:0',
 			`192.0.2.${10 + index}`,
-			browsers[index % browsers.length],
+			browser,
 			now - (index + 1) * DAY,
-			now - index * HOUR,
-			now - index * HOUR
+			seen,
+			seen
 		)
-	}
-	const minute = db.prepare('INSERT INTO session_requests (sessionId, minute, allowed, denied) VALUES (?, ?, ?, ?)')
-	for (let index = 0; index < 8; index++) {
-		for (let step = 0; step < 24; step++)
-			minute.run(
-				`scratch-session-${index}`,
-				Math.floor((now - step * HOUR) / 60_000),
-				10 + ((step * 7 + index) % 30),
-				step % 5 === 0 ? 2 : 0
-			)
-	}
-}
-
-// An invented tailnet of one person and two devices, so no real device or login reaches a capture.
-function gatewayTools() {
-	const peer = (name, os) => ({DNSName: `${name}.example.ts.net.`, InNetworkMap: true, OS: os, Online: true, UserID: 1})
-	const status = {
-		BackendState: 'Running',
-		Peer: {laptop: peer('scratch-laptop', 'macOS'), phone: peer('scratch-phone', 'iOS')},
-		Self: {DNSName: 'scratch.example.ts.net.', UserID: 1},
-		User: {1: {DisplayName: 'Scratch Owner', ID: 1, LoginName: 'scratch@example.com'}}
-	}
-	return {tailscale: `process.stdout.write(${JSON.stringify(JSON.stringify(status))})`}
+	})
 }
 
 // Deploy reads the machine through these commands; each run answers them with the same invented apps, so both builds list the same inventory on any host, and no real unit, process or workload name reaches a capture.
@@ -373,8 +355,6 @@ function failing(run, depth) {
 }
 
 // Steps with `result` add the time from their input to what they wait for to the run's time to result; `folded: true` runs a step only below 700 px, where the shell shows one column.
-const allowAda = 'button:is([aria-label="Allow @ada"], [aria-label="Approve @ada"])'
-
 export const journeys = {
 	deploy: {
 		name: 'Open a service, then another',
@@ -388,13 +368,12 @@ export const journeys = {
 		]
 	},
 	gateway: {
-		name: 'Allow a waiting request',
-		// Match the same request on both sides of the action’s rename.
-		servers: [{app: 'gateway', seed: seedGateway, tools: gatewayTools}],
+		name: 'Look at one week of spend',
+		servers: [{app: 'gateway', seed: seedGateway}],
 		steps: [
-			// A row answers once it has stood half a second, so a quick tap never lets in the next person.
-			{idle: 600, label: 'requests', wait: allowAda},
-			{click: allowAda, label: 'approve', gone: allowAda, result: true}
+			{label: 'month', wait: '~$98.3'},
+			// The month's total, which the seed always adds up to, gives way to the week's.
+			{click: '7d', gone: '~$98.3', label: 'week', result: true}
 		]
 	},
 	opm: {

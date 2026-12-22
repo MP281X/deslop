@@ -49,7 +49,6 @@ it('draws the other visitors on the profile and uses only this tab for its own t
 	function guest(id: string, page: Page) {
 		return Visitor.make({
 			...START,
-			github: false,
 			id: VisitorId.make(id),
 			name: id,
 			onCv: page === 'cv',

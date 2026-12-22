@@ -130,7 +130,6 @@ it.effect(
 			Option.some(
 				Visitor.make({
 					color: '#d0a215',
-					github: false,
 					id: first.own,
 					name: 'Guest-a3b4c5',
 					onCv: false,
@@ -154,7 +153,6 @@ it.effect(
 			Option.some(
 				Visitor.make({
 					color: '#d0a215',
-					github: false,
 					id: first.own,
 					name: 'Guest-a3b4c5',
 					onCv: false,
@@ -342,15 +340,12 @@ it.effect(
 		const presence = yield* room
 		const spoofed = yield* Schema.decodeUnknownEffect(JoinVisitor)({
 			color: '#da702c',
-			github: true,
 			key: GUEST.id,
 			name: 'public-login',
 			page: 'profile'
 		})
 		const scene = Option.getOrThrow(yield* Stream.runHead(presence.join(spoofed, 1, Stream.succeed(GUEST))))
-		assert.deepStrictEqual(Array.map(scene.visitors, Struct.pick(['github', 'name'])), [
-			{github: false, name: 'Guest-a3b4c5'}
-		])
+		assert.deepStrictEqual(Array.map(scene.visitors, Struct.pick(['name'])), [{name: 'Guest-a3b4c5'}])
 	})
 )
 
@@ -397,8 +392,8 @@ it.effect(
 		yield* SubscriptionRef.set(current, GUEST)
 		yield* publish
 		assert.deepStrictEqual(
-			Array.map(yield* Fiber.join(scenes), scene => Array.map(scene.visitors, Struct.get('github'))),
-			[[], [false]]
+			Array.map(yield* Fiber.join(scenes), scene => Array.map(scene.visitors, Struct.get('name'))),
+			[[], ['Guest-a3b4c5']]
 		)
 	})
 )

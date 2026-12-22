@@ -15,13 +15,10 @@ export function roomPosition(points: readonly {readonly clientX: number; readonl
 }
 
 // Pixel placement of a cursor inside the viewport: keeps the cursor on screen across resizes and hides labels over the 768px reading column.
-export function cursorLayout(
-	cursor: {readonly github: boolean; readonly name: string; readonly x: number; readonly y: number},
-	viewport: Size
-) {
+export function cursorLayout(cursor: {readonly name: string; readonly x: number; readonly y: number}, viewport: Size) {
 	const x = Number.clamp(cursor.x * viewport.width, {maximum: Number.max(0, viewport.width), minimum: 0})
 	// An 8px glyph plus 28px for the icon and padding.
-	const labelWidth = cursor.name.length * 8 + (cursor.github ? 45 : 28)
+	const labelWidth = cursor.name.length * 8 + 28
 	// The label sits right of the cursor, or left of it near the screen's edge, and hides where it would cover the 768px column.
 	const labelFlipped = x + labelWidth > viewport.width - 8
 	const start = labelFlipped ? x - labelWidth : x

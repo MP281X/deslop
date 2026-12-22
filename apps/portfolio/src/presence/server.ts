@@ -15,7 +15,6 @@ import {
 	Predicate,
 	Queue,
 	Record,
-	Schema,
 	Stream,
 	String,
 	Struct,
@@ -51,14 +50,6 @@ function availableColor(visitors: readonly Visitor[], preferred: Color) {
 		Option.getOrElse(Function.constant(preferred))
 	)
 }
-
-// Only GitHub accounts with public login names have a label. Gateway also names tailnet
-// logins, the local developer (github:0) and accounts with placeholder display names.
-export type GitHubLogin = typeof GitHubLogin.Type
-export const GitHubLogin = Schema.String.check(
-	Schema.isMaxLength(39),
-	Schema.isPattern(/^[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*$/u)
-)
 
 // A socket's moves average one per 50 ms, 20 a second; one may arrive a whole spacing early, since the network bunches the browser's evenly throttled moves.
 const MOVE_SPACING = Duration.millis(50)
@@ -97,17 +88,11 @@ function lookingKey(visitors: Visitors) {
 }
 
 function identity(session: Guest) {
-	const github = Option.flatMap(session.user, user =>
-		Option.isSome(String.match(user.id, /^github:[1-9]\d*$/u))
-			? Schema.decodeOption(GitHubLogin)(user.name)
-			: Option.none()
-	)
 	return {
-		github: Option.isSome(github),
 		// Gateway names the owner and nobody else.
 		isOwner: Option.isSome(session.user),
 		key: Option.match(session.user, {onNone: () => `guest:${session.id}`, onSome: user => `account:${user.id}`}),
-		name: Option.getOrElse(github, () => `Guest-${String.slice(session.id, 0, 6)}`)
+		name: `Guest-${String.slice(session.id, 0, 6)}`
 	}
 }
 
@@ -237,7 +222,6 @@ export class Presence extends Context.Service<
 											Visitor.make({
 												...point,
 												color: availableColor(scene.visitors, point.color),
-												github: person.github,
 												id,
 												name: person.name,
 												...pagesOf(tabs)
@@ -295,7 +279,7 @@ export class Presence extends Context.Service<
 				changes: Stream.fromQueue(visitChanges),
 				join: (payload, connection, sessions) =>
 					Stream.suspend(() => {
-						// Gateway can change the label or the room key, but it doesn't start a new visit.
+						// Gateway can change the room key, but it doesn't start a new visit.
 						const socket: Socket = {
 							connection,
 							counted: MutableRef.make(false),
@@ -312,7 +296,7 @@ export class Presence extends Context.Service<
 								socket.verified = session.authAvailable
 								return identity(session)
 							}),
-							Stream.changesWith((a, b) => a.key === b.key && a.name === b.name && a.isOwner === b.isOwner),
+							Stream.changesWith((a, b) => a.key === b.key),
 							Stream.switchMap(person => Stream.unwrap(enter(socket, person))),
 							Stream.withSpan('Presence.join', {sampled: false})
 						)
@@ -323,7 +307,7 @@ export class Presence extends Context.Service<
 					Stream.map(visitors =>
 						Looking.make({
 							visitors: Array.map(visitors, visitor =>
-								Looker.make(Struct.pick(visitor, ['github', 'id', 'name', 'onCv', 'onProfile']))
+								Looker.make(Struct.pick(visitor, ['id', 'name', 'onCv', 'onProfile']))
 							)
 						})
 					)

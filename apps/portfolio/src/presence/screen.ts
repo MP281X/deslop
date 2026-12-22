@@ -159,16 +159,11 @@ const sceneAtom = Atom.keepAlive(
 
 // Roster updates ignore pointer coordinates.
 class Person extends Schema.Class<Person, {readonly brand: unique symbol}>('portfolio/Person')(
-	Struct.pick(Visitor.fields, ['color', 'github', 'id', 'name'])
+	Struct.pick(Visitor.fields, ['color', 'id', 'name'])
 ) {
 	static roster(this: void, scene: Scene) {
 		return Array.map(scene.visitors, visitor =>
-			Person.make({
-				color: visitor.color,
-				github: visitor.id !== scene.own && visitor.github,
-				id: visitor.id,
-				name: visitor.id === scene.own ? 'You' : visitor.name
-			})
+			Person.make({color: visitor.color, id: visitor.id, name: visitor.id === scene.own ? 'You' : visitor.name})
 		)
 	}
 }
