@@ -103,7 +103,7 @@ extension EnvironmentValues {
   // How the page that holds this view stands; none outside a `SidebarPage`.
   @Entry public var pagePose: PagePose? = nil
   // Counts the taps on the item already open, which lead back to its top, as a tab's does.
-  @Entry var pageReturns = 0
+  @Entry public var pageReturns = 0
 }
 
 public struct SidebarAccount: Decodable, Hashable {

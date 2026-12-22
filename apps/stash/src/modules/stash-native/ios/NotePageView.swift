@@ -110,6 +110,8 @@ final class NotePageProps: UIBaseViewProps {
 private final class ReadingPlace {
   // The page's own coordinates, which a scroll does not change.
   nonisolated static let page = "page"
+  // The page's own top, whatever stands first there.
+  static let start = -3
   static let lead = -2
   static let words = -1
 
@@ -131,6 +133,12 @@ private final class ReadingPlace {
   }
 
   func resized() { settling = .now + 0.3 }
+
+  // Read from its top again, so a fold on the way there lands on it too. A page still coasting no longer moves the place.
+  func restarted() {
+    moving = false
+    at = (Self.start, 0)
+  }
 
   // A finger that comes down after a fold scrolls from there.
   func touched() { settling = .distantPast }
@@ -225,11 +233,14 @@ private struct NoteReader: View {
   let view: (NotePicture) -> Void
   @State private var reading = ReadingPlace()
   @State private var place = ScrollPosition(idType: Int.self)
+  @State private var gallery = ScrollPosition(edge: .top)
 
   // The note's own picture could not load: the page starts at its headline until it can.
   @State private var leadless = false
   // The text has reached the top, where the system softens it under the controls; the picture lies there as it is.
   @State private var past = false
+  @Environment(\.pageReturns) private var returns
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private var lead: NotePicture? { leadless ? nil : page.lead }
   // One of its own that is missing keeps its place among them, without room, so it can still load.
@@ -254,6 +265,7 @@ private struct NoteReader: View {
             missing: page.lead == nil ? nil : { leadless = $0 })
             .padding(.bottom, 20)
         }
+        .scrollPosition($gallery)
         .scrollIndicators(.hidden)
         .frame(width: column)
       }
@@ -274,7 +286,7 @@ private struct NoteReader: View {
       .scrollPosition($place, anchor: .top)
       .onScrollPhaseChange { before, phase in
         reading.moving = phase != .idle && phase != .animating
-        if before == .idle, reading.moving { reading.touched() }
+        if before == .idle || before == .animating, reading.moving { reading.touched() }
       }
       .onScrollGeometryChange(for: CGRect.self) { CGRect(origin: $0.contentOffset, size: $0.containerSize) } action: {
         reading.scrolled(to: $1.minY, in: $1.size)
@@ -282,6 +294,13 @@ private struct NoteReader: View {
       .onChange(of: room) {
         reading.resized()
         goBack()
+      }
+      .onChange(of: returns) {
+        reading.restarted()
+        withAnimation(reduceMotion ? nil : .smooth) {
+          place.scrollTo(edge: .top)
+          gallery.scrollTo(edge: .top)
+        }
       }
       .onChange(of: page.lead?.key) { leadless = false }
       .contentMargins(.bottom, foot, for: .scrollContent)
@@ -294,7 +313,7 @@ private struct NoteReader: View {
   private func goBack() {
     guard let at = reading.at else { return }
     // Beside the text its pictures have left it: the text that follows them is where the reading goes on.
-    if !beside.isEmpty, at.block == ReadingPlace.lead { return place.scrollTo(edge: .top) }
+    if at.block == ReadingPlace.start || (!beside.isEmpty && at.block == ReadingPlace.lead) { return place.scrollTo(edge: .top) }
     let kept = page.blocks.filter { beside.isEmpty || $0.kind != .pictures }
     let stands = at.block < 0 || kept.contains { $0.id == at.block }
     let block = stands ? at.block : kept.first { $0.id > at.block }?.id ?? kept.last?.id ?? ReadingPlace.words
