@@ -1,112 +1,259 @@
 import './system.css'
 
-import {Array, Function, Number, Option, Predicate, pipe} from 'effect'
+import {Array, Effect, Function, Option, Predicate, Schema, String, Struct} from 'effect'
 
+import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {Moved, Told} from './answer.ts'
-import type {MovedOptions, ToldOptions} from './answer.ts'
+import {Told} from './answer.ts'
+import type {ToldOptions} from './answer.ts'
 import {IconButton} from './controls.ts'
 import {Icon} from './icon.ts'
+import {RowLink} from './menu.ts'
 
 import type {Press, SymbolName} from '#src/shared/model.ts'
+import type {Tone} from '#src/shared/tokens.ts'
 
-// Where to stand for a leg; `quiet` for one only last seen there, which nobody can say still holds.
-export type PostOptions = MovedOptions & {readonly quiet: boolean}
+// A clock as it stands now, in the ink of what moved it.
+export type ClockOptions = {readonly tone: Option.Option<Tone>; readonly value: string}
 
-// One ride of a journey: how long it is beside the others, when it leaves and arrives, and what stands at its start.
+// Where to board; last seen there at `seenAt` when nobody can say it still holds.
+export type StandOptions = ClockOptions & {readonly label: string; readonly seenAt: Option.Option<string>}
+
+export type RailState = typeof RailState.Type
+// What a part of the line stands for: the ride whose ticket is wanted now, or any other.
+export const RailState = Schema.Literals(['now', 'ride'])
+
+export type RailNode = typeof RailNode.Type
+export const RailNode = Schema.Literals(['end', 'start'])
+
+// One ride as the line and its ticket name it.
 export type RideOptions = {
-	readonly arrives: MovedOptions
-	readonly departs: MovedOptions
-	readonly from: ToldOptions
-	readonly key: string
-	readonly weight: number
+	readonly cells: readonly {readonly label: string; readonly value: string}[]
+	readonly coach: Option.Option<string>
+	readonly departs: ClockOptions
+	readonly duration: string
+	readonly facts: string
+	readonly failed: Option.Option<string>
+	readonly number: string
+	readonly post: Option.Option<StandOptions>
+	readonly seat: Option.Option<string>
+	readonly symbol: SymbolName
 }
 
-// A journey to scale: a bar per ride as long as the ride, its times over it and its start under it, the end of the last at the right edge.
-export function Journey<M>(
-	h: Html.H<M>,
-	options: {readonly end: string; readonly label: string; readonly rides: readonly RideOptions[]}
-) {
-	const last = Number.decrement(options.rides.length)
+// Opens the line at the trip on show, with what came before it above.
+const OpensAtShown = Mount.make('OpenTripLine', {}, (line: HTMLElement) =>
+	Effect.sync(() => {
+		line.querySelector('[data-shown]')?.scrollIntoView({behavior: 'instant', block: 'start'})
+		return Component.noop
+	})
+)
+
+// Every trip on one vertical line, and the tickets of the one on show beside it where both fit. The tickets come first for the keyboard, ahead of every later trip.
+export function Line<M>(h: Html.H<M>, options: {readonly tickets: View.Input<M>; readonly trips: View.Input<M>}) {
 	return h.div
-		.class('ui-journey')
-		.attrs({'aria-label': options.label, role: 'img'})
-		.style({
-			'--rides': pipe(
-				options.rides,
-				Array.map(ride => `minmax(128px, ${Number.max(1, ride.weight)}fr)`),
-				Array.join(' ')
-			)
-		})
+		.class('ui-line')
+		.onMount(OpensAtShown({}))
 		.children(
-			Array.map(options.rides, (ride, index) =>
-				h.div
-					.key(ride.key)
-					.children(
-						h.p.children(h.span.children(Moved(h, ride.departs)), h.span.children(Moved(h, ride.arrives))),
-						h.i.attr('data-tone', Option.getOrUndefined(ride.departs.tone)),
-						h.p.children(Told(h, ride.from), index === last && h.span.children(options.end))
-					)
-			)
+			h.aside.class('ui-tickets').attr('aria-label', 'Tickets').children(options.tickets),
+			h.div.children(options.trips)
 		)
 }
 
-// A trip's legs, side by side where they fit.
-export function TripLegs<M>(h: Html.H<M>) {
-	return h.div.class('ui-trip-legs')
-}
-
-// One leg of a trip: its service and places, where to stand at its end, and what it is boarded with under them.
-export function TripLeg<M>(
+// One trip of the line: a row, and its stops and rides while it stands open.
+export function LineTrip<M>(
 	h: Html.H<M>,
-	options: {
-		// What follows its first line, such as its codes.
-		readonly body?: View.Input<M>
-		readonly controls?: View.Input<M>
-		readonly dimmed?: boolean | undefined
-		readonly key: string
-		readonly label: string
-		readonly places: string
-		readonly post: Option.Option<PostOptions>
-		readonly symbol: SymbolName
-		readonly title: string
-	}
+	options: {readonly key: string; readonly leads: boolean; readonly past: boolean; readonly shown: boolean}
 ) {
 	return h.section
 		.key(options.key)
-		.class('ui-trip-leg')
-		.attrs({'aria-label': options.label, 'data-dimmed': options.dimmed === true ? '' : undefined})
+		.class('ui-line-trip')
+		.attrs({
+			'data-leads': options.leads ? '' : undefined,
+			'data-past': options.past ? '' : undefined,
+			'data-shown': options.shown ? '' : undefined
+		})
+}
+
+// The line beside a row: solid along a ride, with a ring where one starts or ends.
+function rail<M>(h: Html.H<M>, options: {readonly node?: RailNode; readonly state?: RailState} = {}) {
+	return h.i
+		.class('ui-line-rail')
+		.attrs({'aria-hidden': 'true', 'data-node': options.node, 'data-rail': options.state})
+		.children(Predicate.isNotUndefined(options.node) && h.span)
+}
+
+// A clock whose colour alone would tell it runs late.
+function clock<M>(h: Html.H<M>, time: ClockOptions) {
+	return h.time
+		.attr('data-tone', Option.getOrUndefined(time.tone))
+		.children(time.value, Option.contains(time.tone, 'warning') && h.span.class('ui-hidden').children(' late'))
+}
+
+// What leads the line: the time left, large, under what it counts to. While another trip is on show a press brings its tickets back.
+export function LineLead<M>(
+	h: Html.H<M>,
+	lead: ClockOptions & {readonly href: Option.Option<string>; readonly label: string}
+) {
+	return RowLink(h, lead.href)
+		.class('ui-line-lead')
+		.attr('data-row-link', Option.isSome(lead.href) ? '' : undefined)
+		.children(h.p.children(lead.label), h.h1.attr('data-tone', Option.getOrUndefined(lead.tone)).children(lead.value))
+}
+
+// A trip as one row: its date, its ends and when it leaves. A press opens it where it stands, and folds it again.
+export function LineRow<M>(
+	h: Html.H<M>,
+	options: {
+		readonly alert: Option.Option<{readonly state: Tone}>
+		readonly date: string
+		readonly href: string
+		readonly label: string
+		readonly open: boolean
+		readonly shown: boolean
+		readonly symbol: SymbolName
+		readonly time: string
+		readonly title: string
+	}
+) {
+	return RowLink(h, Option.some(options.href))
+		.key('row')
+		.class('ui-line-row')
+		.attrs({
+			'aria-current': options.shown ? 'true' : undefined,
+			'aria-expanded': options.open ? 'true' : 'false',
+			'aria-label': options.label,
+			'data-row-link': ''
+		})
 		.children(
-			h.header.children(
-				Icon(h, options.symbol),
-				h.h2.children(options.title),
-				h.span.class('ui-trip-places').children(options.places),
-				...Option.toArray(
-					Option.map(options.post, post =>
-						h.span
-							.class('ui-trip-post')
-							.attr('data-quiet', post.quiet ? '' : undefined)
-							// Struck first, as a board moves it: `7 Platform 9`.
-							.children(Array.reverse(Moved(h, post)))
-					)
-				),
-				options.controls
-			),
-			options.body
+			h.span.children(options.date),
+			rail(h),
+			h.b.children(Icon(h, options.symbol), h.span.children(options.title)),
+			// Its first stop says it while it stands open.
+			!options.open &&
+				h.time
+					.attr('data-tone', Option.getOrUndefined(Option.map(options.alert, Struct.get('state'))))
+					.children(options.time)
 		)
 }
 
-// Every traveller's code side by side.
-export function CodeRow<M>(h: Html.H<M>) {
-	return h.div.class('ui-codes')
+// A station a ride leaves from or ends at, with where to board it.
+export function LineStop<M>(
+	h: Html.H<M>,
+	options: {
+		readonly name: string
+		readonly past: boolean
+		readonly post: Option.Option<StandOptions>
+		readonly rail: RailState
+		readonly starts: boolean
+		readonly time: ClockOptions
+	}
+) {
+	return h.div
+		.class('ui-line-stop')
+		.attr('data-past', options.past ? '' : undefined)
+		.children(
+			clock(h, options.time),
+			rail(h, {node: options.starts ? 'start' : 'end', state: options.rail}),
+			h.b.children(options.name),
+			...Option.toArray(
+				Option.map(options.post, post =>
+					h.span
+						.class('ui-line-post')
+						.attrs({'data-quiet': Option.isSome(post.seenAt) ? '' : undefined, title: post.label})
+						.children(
+							h.span.class('ui-hidden').children(`${post.label} `),
+							h.b.attr('data-tone', Option.getOrUndefined(post.tone)).children(post.value),
+							...Option.toArray(Option.map(post.seenAt, at => h.small.children(`at ${at}`)))
+						)
+				)
+			)
+		)
 }
 
-// A code on its own white, its seat and name under it, opening over the page for the scanner. Always white, so it scans in the dark as in the light.
+// The ride between two stops: how long, what runs, where to sit, and its codes where no ticket stands beside the line.
+export function LineRide<M>(
+	h: Html.H<M>,
+	options: {
+		readonly codes?: View.Input<M>
+		readonly controls?: View.Input<M>
+		readonly past: boolean
+		readonly rail: RailState
+		readonly ride: RideOptions
+	}
+) {
+	const places = Array.getSomes([
+		Option.map(options.ride.coach, value => ({label: 'Coach', value})),
+		Option.map(options.ride.seat, value => ({label: 'Seat', value}))
+	])
+	return h.div
+		.class('ui-line-ride')
+		.attr('data-past', options.past ? '' : undefined)
+		.children(
+			h.span.class('ui-line-span').children(options.ride.duration),
+			rail(h, {state: options.rail}),
+			h.div
+				.class('ui-line-about')
+				.children(
+					h.p.children(
+						Icon(h, options.ride.symbol),
+						h.span.children(options.ride.number),
+						...Option.toArray(
+							Option.map(options.ride.failed, text => h.span.attr('data-tone', 'error').children(text))
+						),
+						options.controls
+					),
+					Array.isReadonlyArrayNonEmpty(places) &&
+						h.dl.children(
+							Array.map(places, place =>
+								h.div.key(place.label).children(h.dt.children(place.label), h.dd.children(place.value))
+							)
+						),
+					String.isNonEmpty(options.ride.facts) && h.p.children(options.ride.facts)
+				),
+			Predicate.isNotUndefined(options.codes) && h.div.class('ui-line-codes').children(options.codes)
+		)
+}
+
+// The time to change between two rides, in the ink of a change that is tight or no longer works.
+export function LineChange<M>(h: Html.H<M>, change: ToldOptions) {
+	return h.div.class('ui-line-change').children(rail(h), Told(h, change))
+}
+
+// A ride's ticket on its own white: where to board and sit, its codes, and what they are for.
+export function Ticket<M>(h: Html.H<M>, options: {readonly codes: View.Input<M>; readonly ride: RideOptions}) {
+	return h.article
+		.class('ui-ticket')
+		.attr('aria-label', options.ride.number)
+		.children(
+			h.dl.children(
+				Array.map(options.ride.cells, cell =>
+					h.div
+						.key(cell.label)
+						.children(
+							h.dt.children(cell.label),
+							h.dd.attr('data-long', cell.value.length > 4 ? '' : undefined).children(cell.value)
+						)
+				)
+			),
+			h.div.class('ui-ticket-codes').children(options.codes),
+			h.footer.children(
+				h.b.children(options.ride.number),
+				h.b.children(Option.getOrElse(options.ride.failed, () => options.ride.departs.value))
+			)
+		)
+}
+
+// The codes of one ride.
+export function CodeRow<M>(h: Html.H<M>, options: {readonly count: number}) {
+	return h.div.class('ui-codes').attr('data-several', options.count > 1 ? '' : undefined)
+}
+
+// A code on its own white, opening over the page for the scanner; beside others its seat stands under it. Always white, so it scans in the dark as in the light.
 export function CodeTile<M>(
 	h: Html.H<M>,
-	options: {readonly label: string; readonly name: string; readonly seat: string; readonly src: Option.Option<string>}
+	options: {readonly label: string; readonly mark?: string | undefined; readonly src: Option.Option<string>}
 ) {
 	return h.button
 		.class('ui-code')
@@ -119,13 +266,8 @@ export function CodeTile<M>(
 		})
 		.children(
 			Option.match(options.src, {onNone: () => h.i, onSome: src => h.img.attrs({alt: '', draggable: 'false', src})}),
-			h.span.children(h.b.children(options.seat), h.span.children(options.name))
+			Predicate.isNotUndefined(options.mark) && h.b.children(options.mark)
 		)
-}
-
-// A traveller's place where the ticket has no code to show.
-export function SeatTile<M>(h: Html.H<M>, options: {readonly name: string; readonly seat: string}) {
-	return h.p.class('ui-seat').children(h.b.children(options.seat), h.span.children(options.name))
 }
 
 // A ticket or a code over the whole page, closed by its button or Escape.

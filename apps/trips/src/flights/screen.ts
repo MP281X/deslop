@@ -19,9 +19,11 @@ const UNCONFIRMED = 'Booking unconfirmed'
 export function notCurrent(read: ReturnType<typeof shownBoard>, overdue: Option.Option<string> = Option.none()) {
 	if (read.settling) return undefined
 	if (!read.local && !read.stale) return Option.getOrUndefined(overdue)
-	// The header line already says when the board was last current.
-	const reason = read.failureReason ?? (read.local ? 'Showing saved trips while reconnecting.' : RECONNECTING)
-	return Option.match(overdue, {onNone: () => reason, onSome: detail => `${reason} ${detail}`})
+	// How old the times are says more than that the server is away, so only a failure stands beside it.
+	return Array.match(Array.getSomes([Option.fromUndefinedOr(read.failureReason), overdue]), {
+		onEmpty: () => (read.local ? 'Showing saved trips while reconnecting.' : RECONNECTING),
+		onNonEmpty: Array.join(' ')
+	})
 }
 
 // The saved board shows at once in place of a live one not yet read, through a pending sign-in, a stall and an outage, but never after a refusal; the reads layer withholds the copy once credentials change or the account is blocked. It takes no writes, and it says it is saved only once the live read failed, the server is out of reach or the first moments passed.

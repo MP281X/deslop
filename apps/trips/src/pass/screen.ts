@@ -52,9 +52,7 @@ export function legActions(
 				href: Option.none(),
 				id: idOf(`ticket:${doc.id}`),
 				label: wallet ? 'Open in Wallet' : numbered,
-				message: wallet
-					? Message.OpenDocument({id: doc.id})
-					: Message.Select({document: Option.some(doc.id), id: leg.id}),
+				message: wallet ? Message.OpenDocument({id: doc.id}) : Message.Select({id: doc.id}),
 				symbol: doc.symbol
 			} satisfies LegAction
 		}),

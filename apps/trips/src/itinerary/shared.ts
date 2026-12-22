@@ -7,6 +7,7 @@ import type {State} from '@deslop/components/tokens'
 import {MODE_GLYPHS} from '#day/shared.ts'
 import type {Flight, FlightPhase, Mode} from '#flights/contract.ts'
 import {
+	airborneReportExpired,
 	arrivalClockOf,
 	arrivalOf,
 	arrived,
@@ -121,27 +122,18 @@ export type UpdateOptions = {readonly current?: boolean}
 export type ChangeState = typeof ChangeState.Type
 export const ChangeState = Schema.Literals(['broken', 'fine', 'tight'])
 
-export type Change = {
-	readonly number: string
-	readonly state: ChangeState
-	readonly text: string
-	readonly wait: Option.Option<string>
-}
+export type Change = {readonly number: string; readonly state: ChangeState; readonly text: string}
 
 function changeTo(flight: Flight, next: Flight) {
 	const number = titleOf(next)
 	if (cancelledOf(next)) {
-		return {number, state: 'broken', text: 'Connection cancelled', wait: Option.none()} satisfies Change
+		return {number, state: 'broken', text: 'Connection cancelled'} satisfies Change
 	}
 	const words = changeWords(flight, next)
-	const wait = pipe(changeOf(flight, next), Option.map(Struct.get('now')), Option.filter(Duration.isPositive))
-	if (Option.isNone(wait)) return {number, state: 'broken', text: words.label, wait: Option.none()} satisfies Change
-	return {
-		number,
-		state: words.tight ? 'tight' : 'fine',
-		text: words.label,
-		wait: Option.map(wait, spanOf)
-	} satisfies Change
+	if (!Option.exists(changeOf(flight, next), change => Duration.isPositive(change.now))) {
+		return {number, state: 'broken', text: words.label} satisfies Change
+	}
+	return {number, state: words.tight ? 'tight' : 'fine', text: words.label} satisfies Change
 }
 
 function firstName(name: string) {
@@ -175,7 +167,10 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 		Option.map(last => ({at: last.checked, label: postOf(flight), value: last.value}))
 	)
 	const late = lateOf(flight, step.phase, now)
-	const overdue = Option.filter(step.gate.checkedAt, () => going && step.gate.stale)
+	const overdue = Option.filter(
+		step.gate.checkedAt,
+		() => going && step.gate.stale && !airborneReportExpired(flight, now)
+	)
 
 	const departs = clockIn(departureOf(flight), flight.from.timeZone)
 	const lands = clockIn(arrivalOf(flight), flight.to.timeZone)
@@ -186,7 +181,6 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 		lands < departs
 			? lands
 			: arrivalClockOf(flight)
-	const apart = cityOf(flight.from) !== cityOf(flight.to)
 
 	const carriage = pipe(bookedPlaces(flight).coaches, Array.join(' · '), Option.liftPredicate(String.isNonEmpty))
 
@@ -230,11 +224,7 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 			() => !cancelled && moved(flight.departs, departureOf(flight))
 		),
 		from: flight.from.name,
-		// Its cities alone, as a journey's strip names its stops.
-		fromCity: cityOf(flight.from),
 		fromMapUrl: mapsLink(flight.from),
-		// Its ends as a one-line row names them: codes where the booking prints them, else cities where they differ, `Bologna → Firenze`, else the stations' names.
-		fromShort: Option.getOrElse(flight.from.code, () => (apart ? cityOf(flight.from) : flight.from.name)),
 		gate,
 		id: flight.id,
 		late,
@@ -254,7 +244,6 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 		to: flight.to.name,
 		toCity: cityOf(flight.to),
 		toMapUrl: mapsLink(flight.to),
-		toShort: Option.getOrElse(flight.to.code, () => (apart ? cityOf(flight.to) : flight.to.name)),
 		trackUrl: Option.liftPredicate('https://www.flixbus.it/track/', () => flight.mode === 'bus')
 	}
 }

@@ -350,7 +350,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 										function* (board) {
 											const registry = yield* AtomRegistry.AtomRegistry
 											const savedAt = yield* DateTime.now
-											const saved = SavedTrips.make(yield* savedTrips(board, savedAt))
+											const saved = savedTrips(board, savedAt)
 
 											if (session.generation === 0 && Option.contains(registry.get(signedInAtom), session.generation)) {
 												registry.set(

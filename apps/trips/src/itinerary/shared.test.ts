@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, Option, Schema, Struct} from 'effect'
+import {Array, DateTime, Effect, Option, Schema, Struct, pipe} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -8,8 +8,9 @@ import {inZone} from '@deslop/components/format'
 
 import {flightDisappeared} from './contract.ts'
 
-import {comingOf, openedDay, pastOf} from '#connections/shared.ts'
+import {comingOf, pastOf} from '#connections/shared.ts'
 import {FlightId, Flight, FlightTracking, Place, Traveller} from '#flights/contract.ts'
+import {legsOf} from '#flights/mcp.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
 import {tripOf} from '#home/screen.ts'
 import {itinerary} from '#itinerary/screen.ts'
@@ -56,6 +57,11 @@ const FIRST = flight('11111111', '1234', BERGAMO, STANSTED, at('09:00'), at('11:
 const SECOND = flight('22222222', '206', STANSTED, DUBLIN, at('18:00'), at('20:00'))
 const DAY = [FIRST, SECOND]
 
+// The travel day a train opens, by its first.
+function dayOf(all: readonly Flight[], id: FlightId) {
+	return Option.map(itinerary(all, at('08:00'), {target: Option.some(id)}).selected, Struct.get('id'))
+}
+
 it('leaves the selected flight alone unless it was on the board and then disappeared', () => {
 	assert.isTrue(flightDisappeared([SECOND], Option.some(DAY), Option.some(FIRST.id)))
 	assert.isFalse(flightDisappeared([SECOND], Option.some(DAY), Option.some(SECOND.id)))
@@ -64,10 +70,7 @@ it('leaves the selected flight alone unless it was on the board and then disappe
 })
 
 it('opens every Live Activity link on the same travel day', () => {
-	assert.deepStrictEqual(
-		[openedDay(DAY, FIRST.id), openedDay(DAY, SECOND.id)],
-		[Option.some(FIRST.id), Option.some(FIRST.id)]
-	)
+	assert.deepStrictEqual([dayOf(DAY, FIRST.id), dayOf(DAY, SECOND.id)], [Option.some(FIRST.id), Option.some(FIRST.id)])
 })
 
 it('keeps a connection in the coming flights across a date, from the whole day', () => {
@@ -130,8 +133,8 @@ it('gives an interleaved connection one feeder on the pass and day', () => {
 		flight('33333333', '205', NEWARK, DUBLIN, at('10:00'), at('16:00')),
 		FIRST
 	]
-	assert.deepStrictEqual(openedDay(all, SECOND.id), Option.some(FIRST.id))
-	const day = Array.findFirst(itinerary(all, at('11:05'), []).sections, item => item.id === FIRST.id)
+	assert.deepStrictEqual(dayOf(all, SECOND.id), Option.some(FIRST.id))
+	const day = Array.findFirst(itinerary(all, at('11:05')).days, item => item.id === FIRST.id)
 	assert.deepStrictEqual(Array.map(Option.getOrThrow(day).legs, Struct.get('id')), [FIRST.id, SECOND.id])
 })
 
@@ -147,13 +150,13 @@ it.effect(
 		const expired = yield* DateTime.now
 		assert.deepStrictEqual(nextGateExpiry(all, expired), Option.none())
 		assert.isFalse(Array.some(alertsOf(gate, expired, {flights: all}), alert => alert.category === 'gate'))
-		const list = itinerary(all, expired, [])
-		const leg = list.sections[0]?.legs[0]
+		const list = itinerary(all, expired)
+		const leg = list.days[0]?.legs[0]
 		assert.deepStrictEqual(leg?.gate, Option.none())
 		assert.deepStrictEqual(leg?.seen, Option.some({at: '09:14', label: 'Gate', value: 'E38'}))
 		assert.strictEqual(Option.getOrUndefined(list.notice), `No updates since ${inZone(at('08:14'), 'minute')}`)
 		assert.strictEqual(leg?.state.text, '')
-		assert.deepStrictEqual(list.sections[0]?.badge, Option.none())
+		assert.deepStrictEqual(list.days[0]?.badge, Option.none())
 	})
 )
 
@@ -164,8 +167,8 @@ it.effect(
 		yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-24T00:01:00+01:00')))
 		const now = yield* DateTime.now
 		assert.deepStrictEqual(pastOf([flying], now), [])
-		assert.deepStrictEqual(openedDay([flying, SECOND], FIRST.id), Option.some(FIRST.id))
-		assert.deepStrictEqual(itinerary([flying], now, []).upcoming[0]?.legs[0]?.state, {state: 'progress', text: ''})
+		assert.deepStrictEqual(dayOf([flying, SECOND], FIRST.id), Option.some(FIRST.id))
+		assert.deepStrictEqual(itinerary([flying], now).days[0]?.legs[0]?.state, {state: 'progress', text: ''})
 		assert.deepStrictEqual(pastOf([FIRST], now), [FIRST])
 		const arrived = edit(flying, {live: tracking({arrivalActual: Option.some(at('22:30')), state: 'landed'})})
 		assert.deepStrictEqual(pastOf([arrived], now), [])
@@ -180,9 +183,19 @@ it('keeps a day whose airborne report expired whole and off the past, without as
 	})
 	const connected = [overdue, flight('44444444', '207', STANSTED, DUBLIN, at('06:24'), at('12:45'))]
 	const now = at('05:12')
-	assert.deepStrictEqual(openedDay(connected, connected[1]?.id ?? overdue.id), Option.some(overdue.id))
-	assert.deepStrictEqual(itinerary([overdue], now, []).upcoming[0]?.legs[0]?.state, {state: 'progress', text: ''})
+	assert.deepStrictEqual(dayOf(connected, connected[1]?.id ?? overdue.id), Option.some(overdue.id))
+	assert.deepStrictEqual(itinerary([overdue], now).days[0]?.legs[0]?.state, {state: 'progress', text: ''})
 	assert.deepStrictEqual(pastOf(connected, now), [])
+	// With only a cancelled train after it, nothing of that day leads or counts any more.
+	const stranded = [
+		overdue,
+		edit(flight('44444444', '207', STANSTED, DUBLIN, at('04:24'), at('05:00')), {live: tracking({state: 'cancelled'})}),
+		flight('66666666', '209', BERGAMO, STANSTED, at('23:10'), at('23:55'))
+	]
+	const board = itinerary(stranded, now)
+	assert.deepStrictEqual(Option.map(board.next, Struct.get('id')), Option.map(Array.last(stranded), Struct.get('id')))
+	assert.deepStrictEqual(board.notice, Option.none())
+	assert.lengthOf(legsOf(stranded, now), 1)
 })
 
 it('calls a change between trains tight only under ten minutes, and one onto a flight under half an hour', () => {
@@ -208,16 +221,16 @@ it('keeps the onward flight but stops quoting a change time after the inbound di
 	const diverted = edit(FIRST, {live: tracking({state: 'diverted'})})
 	const all = [diverted, SECOND]
 	const now = at('10:00')
-	assert.deepStrictEqual(openedDay(all, SECOND.id), Option.some(diverted.id))
+	assert.deepStrictEqual(dayOf(all, SECOND.id), Option.some(diverted.id))
 	assert.deepStrictEqual(
-		itinerary(all, now, []).upcoming[0]?.legs[0]?.onward,
-		Option.some({number: 'FR 206', state: 'broken', text: 'Connection at risk', wait: Option.none()})
+		itinerary(all, now).days[0]?.legs[0]?.onward,
+		Option.some({number: 'FR 206', state: 'broken', text: 'Connection at risk'})
 	)
 	assert.isFalse(Array.some(alertsOf(SECOND, now, {flights: all}), alert => alert.category === 'connection'))
 })
 
 it('lays a flight on its clock: boarding at its gate, the departure beside its seat, then the arrival, the rest as details', () => {
-	const day = Option.getOrThrow(Array.head(itinerary([FIRST_AT_GATE], at('07:00'), []).sections))
+	const day = Option.getOrThrow(Array.head(itinerary([FIRST_AT_GATE], at('07:00')).days))
 	const leg = tripOf(day, at('07:00')).legs[0]
 	assert.deepStrictEqual(
 		[leg.departs.value, leg.arrives.value, leg.places, Option.map(leg.post, Struct.get('value'))],
@@ -227,24 +240,27 @@ it('lays a flight on its clock: boarding at its gate, the departure beside its s
 
 it('breaks the journey at a cancelled onward leg, never leaving the first one looking healthy', () => {
 	const cancelled = edit(SECOND, {live: tracking({state: 'cancelled'})})
-	const day = itinerary([FIRST, cancelled], at('08:00'), []).upcoming[0]
+	const day = itinerary([FIRST, cancelled], at('08:00')).days[0]
 	assert.deepStrictEqual(
 		day?.legs[0]?.onward,
-		Option.some({number: 'FR 206', state: 'broken', text: 'Connection cancelled', wait: Option.none()})
+		Option.some({number: 'FR 206', state: 'broken', text: 'Connection cancelled'})
 	)
 	assert.deepStrictEqual(day?.legs[1]?.state, {state: 'error', text: 'Cancelled'})
 })
 
 // Each row as the list draws it under its day: its times and the line under its route, and how many legs are still to come.
 function rows(now: DateTime.Utc) {
-	const list = itinerary([FIRST_AT_GATE, SECOND], now, [])
+	const list = itinerary([FIRST_AT_GATE, SECOND], now)
 	return {
-		coming: list.coming,
-		rows: Array.flatMap(list.sections, section =>
+		coming: pipe(
+			list.days,
+			Array.flatMap(Struct.get('legs')),
+			Array.countBy(leg => !leg.past)
+		),
+		rows: Array.flatMap(list.days, day =>
 			Array.map(
-				section.legs,
-				leg =>
-					`${section.title}: ${leg.number} ${leg.from} → ${leg.to} ${leg.departs} ${Option.getOrUndefined(leg.gate)?.value ?? '—'}`
+				day.legs,
+				leg => `${leg.number} ${leg.from} → ${leg.to} ${leg.departs} ${Option.getOrUndefined(leg.gate)?.value ?? '—'}`
 			)
 		)
 	}
@@ -253,10 +269,10 @@ function rows(now: DateTime.Utc) {
 it('gives each row its joined number over its ends, its local departure and, until it arrives, its gate, and counts only the legs to come', () => {
 	assert.deepStrictEqual(rows(at('07:00')), {
 		coming: 2,
-		rows: ['Today: FR 1234 Milan Bergamo → London Stansted 10:00 E38', 'Today: FR 206 London Stansted → Dublin 18:00 —']
+		rows: ['FR 1234 Milan Bergamo → London Stansted 10:00 E38', 'FR 206 London Stansted → Dublin 18:00 —']
 	})
 	assert.deepStrictEqual(rows(at('12:30')), {
 		coming: 1,
-		rows: ['Today: FR 1234 Milan Bergamo → London Stansted 10:00 —', 'Today: FR 206 London Stansted → Dublin 18:00 —']
+		rows: ['FR 1234 Milan Bergamo → London Stansted 10:00 —', 'FR 206 London Stansted → Dublin 18:00 —']
 	})
 })

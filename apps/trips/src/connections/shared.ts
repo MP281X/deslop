@@ -175,12 +175,3 @@ export function comingOf(flights: FlightList, now: DateTime.Utc) {
 		Array.flatten
 	)
 }
-
-// The travel day a link opens: the whole journey containing that leg, keyed by its first leg.
-export function openedDay(flights: FlightList, id: FlightId) {
-	return pipe(
-		HashMap.get(flightIndex(flights).byId, id),
-		Option.flatMap(flight => journeyOf(flights, flight)),
-		Option.map(day => Array.headNonEmpty(day).id)
-	)
-}

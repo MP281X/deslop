@@ -4,24 +4,6 @@ import SwiftUI
 
 // Everything the page shows, decoded from the one value the screen sends.
 struct TripsPage: Decodable, Equatable {
-  struct Day: Decodable, Equatable, Identifiable {
-    var alert: String?
-    var date: String
-    var id: String
-    var label: String
-    var past: Bool
-    var symbol: String
-    var time: String
-    var title: String
-
-    var stop: SidebarItem {
-      let parts = date.split(separator: " ").map(String.init)
-      return SidebarItem(
-        id: id, top: parts.first ?? "", bottom: parts.dropFirst().first ?? "", title: title, label: label, dimmed: past,
-        tone: alert)
-    }
-  }
-
   struct Problem: Decodable, Equatable {
     var cause: String
     var retry: Bool
@@ -42,24 +24,26 @@ struct TripsPage: Decodable, Equatable {
     var uri: String?
   }
 
-  struct Words: Decodable, Equatable {
-    var coming: String
-    var travelled: String
-  }
-
   var account: SidebarAccount
-  var coming: [Day]
-  var loading: Bool
+  // Every trip in the order it is travelled.
+  var line: [Stop]
   var notice: String?
+  // Whether the Live Activity asked for the trip and its ticket.
+  var linked: Bool
+  // The trip a link or a tap opened, none while the next one is on show by itself.
+  var opened: String?
   var problem: Problem?
   var reading: String?
+  var selected: String?
   var shares: [Share]
-  var sidebar: [Day]
   var ticket: Ticket?
-  var travelled: [Day]
-  var trip: TripCard?
   var undo: UndoOffer?
-  var words: Words
+
+  func trains(_ trip: String?) -> [String] { line.first { $0.id == trip }?.trip?.rides.map(\.id) ?? [] }
+
+  func ride(_ id: String) -> Stop.Ride? {
+    line.lazy.compactMap { $0.trip?.rides.first { $0.id == id } }.first
+  }
 }
 
 final class TripsHomeProps: ExpoSwiftUI.ViewProps {
@@ -72,7 +56,8 @@ final class TripsHomeProps: ExpoSwiftUI.ViewProps {
   @Field var writeCount = 0
   @Field var writeFeedback = "success"
   var onAct = EventDispatcher()
-  var onOpenDay = EventDispatcher()
+  var onOpenTrip = EventDispatcher()
+  var onFoldTrip = EventDispatcher()
   var onCloseTicket = EventDispatcher()
   var onReload = EventDispatcher()
   var onSettleShare = EventDispatcher()
@@ -80,38 +65,26 @@ final class TripsHomeProps: ExpoSwiftUI.ViewProps {
   var onUndo = EventDispatcher()
 }
 
-// The pictures of the codes on show, each decoded once however often its card is drawn.
-@MainActor
-private enum CodePictures {
-  private static let cache = NSCache<NSString, UIImage>()
-
-  static func picture(_ code: String) -> UIImage? {
-    if let known = cache.object(forKey: code as NSString) { return known }
-    guard let data = Data(base64Encoded: code), let image = UIImage(data: data) else { return nil }
-    cache.setObject(image, forKey: code as NSString)
-    return image
-  }
-}
-
-// A leg's codes opened over the whole screen, on the one that was tapped.
+// A ride's codes opened over the whole screen, on the one that was tapped.
 private struct OpenCode: Identifiable {
-  let leg: String
+  let ride: String
   let index: Int
-  var id: String { "\(leg):\(index)" }
+  var id: String { "\(ride):\(index)" }
 }
 
 struct TripsHomeView: ExpoSwiftUI.View {
   @ObservedObject var props: TripsHomeProps
-  // The last page that decoded, so a value cut short never blanks the trip.
+  // The last page that decoded, so a value cut short never blanks the line.
   @State private var page: TripsPage?
-  // Counts the taps on the trip already open, which lead back to its top, as a tab's does.
-  @State private var returns = 0
+  // The trip a tap on the line is opening, which stays where it was tapped.
+  @State private var tapped: String?
+  // Counts what leads the line to the trip on show: its date in the sidebar, or a link.
+  @State private var leads = 0
+  // The ride whose ticket was asked for beside the line; the one the trip is at until then.
+  @State private var ridden: String?
   @State private var code: OpenCode?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.dynamicTypeSize) private var typeSize
   @Namespace private var zoom
-
-  private static let lead = "lead"
 
   init(props: TripsHomeProps) {
     self.props = props
@@ -125,17 +98,27 @@ struct TripsHomeView: ExpoSwiftUI.View {
 
   var body: some View {
     SidebarPage(
-      account: page?.account, items: page?.sidebar.map(\.stop) ?? [], selected: page?.trip?.id, inks: inks,
-      open: open, signOut: { props.onSignOut([:]) }, undo: page?.undo, bringBack: { props.onUndo(["attempt": $0]) }, content: content)
+      account: page?.account, items: page?.line.map(\.item) ?? [], selected: page?.selected, inks: inks,
+      open: jump, signOut: { props.onSignOut([:]) }, undo: page?.undo, bringBack: { props.onUndo(["attempt": $0]) }, content: content)
     .onChange(of: props.page, initial: true) { _, value in
       guard let next = try? JSONDecoder().decode(TripsPage.self, from: Data(value.utf8)) else { return }
+      // Another trip opened from anywhere but the line; one that only lost a train is still the same.
+      let moved = next.opened != page?.opened
+      let led = next.linked && page?.linked != true
+        || moved && next.opened != nil && next.opened != tapped
+          && Set(next.trains(next.opened)).isDisjoint(with: page?.trains(page?.opened) ?? [])
+      let shown = page?.selected
       withAnimation(reduceMotion || page == nil ? nil : .smooth(duration: 0.3)) { page = next }
+      if led { leads += 1 }
+      if moved { tapped = nil }
+      // A trip left and opened again shows the ticket it is at, not the one last asked for.
+      if let ridden, !next.trains(next.selected).contains(ridden), next.selected != shown { self.ridden = nil }
+      if let code, next.ride(code.ride)?.codes.indices.contains(code.index) != true { self.code = nil }
     }
     .sensoryFeedback(trigger: props.writeCount) { _, _ in props.writeFeedback == "error" ? .error : .success }
     .fullScreenCover(item: $code) { open in
-      if let leg = page?.trip?.legs.first(where: { $0.id == open.leg }) {
-        BrightCodes(leg: leg, index: open.index)
-          .navigationTransition(.zoom(sourceID: open.id, in: zoom))
+      if let ride = page?.ride(open.ride) {
+        BrightCodes(codes: ride.codes, index: open.index).navigationTransition(.zoom(sourceID: open.id, in: zoom))
       }
     }
     .fullScreenCover(isPresented: Binding(get: { page?.ticket != nil }, set: { if !$0 { props.onCloseTicket([:]) } })) {
@@ -147,51 +130,12 @@ struct TripsHomeView: ExpoSwiftUI.View {
 
   @ViewBuilder
   private func content(_ pose: PagePose) -> some View {
-    if let page, let trip = page.trip {
-      ScrollViewReader { reader in
-        List {
-          told(page)
-          Section {
-            VStack(alignment: .leading, spacing: 6) {
-              HStack(alignment: .bottom, spacing: 14) {
-                TripLead(lead: trip.lead, inks: inks)
-                // Beside the lead, over the second card it leads to.
-                if pose.open, trip.legs.count == 2, let change = trip.legs[1].change {
-                  TripChange(change: change, inks: inks).frame(maxWidth: .infinity, alignment: .leading)
-                }
-              }
-              if let notice = page.notice {
-                HStack(spacing: 6) {
-                  Image(systemName: "wifi.exclamationmark").accessibilityHidden(true)
-                  Text(notice)
-                }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-              }
-            }
-            // Clear of the corners iOS rounds off a section, which would cut the first letters.
-            .padding(.horizontal, 12)
-            .bare()
-            .id(Self.lead)
-          }
-          legs(trip, pose)
-          others(page.words.coming, page.coming)
-          others(page.words.travelled, page.travelled)
-        }
-        .listStyle(.insetGrouped)
-        .listSectionSpacing(12)
-        .contentMargins(.top, 0, for: .scrollContent)
-        .contentMargins(.bottom, pose.foot, for: .scrollContent)
-        .scrollIndicators(.hidden)
-        .refreshable { await reload() }
-        // Another trip starts at its lead, however far down the list it was picked from.
-        .onChange(of: "\(trip.id) \(returns)") {
-          withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { reader.scrollTo(Self.lead, anchor: .top) }
-        }
-      }
+    if let page, !page.line.isEmpty {
+      LinePage(
+        page: page, pose: pose, leads: leads, ridden: ridden, inks: inks, zoom: zoom, actions: actions,
+        settle: settle, reload: reload)
     } else if let page, let problem = page.problem {
-      List { told(page) }
-        .listStyle(.insetGrouped)
+      ScrollView { ToldCards(page: page, inks: inks, settle: settle).padding(.horizontal, 16) }
         .refreshable { await reload() }
         .overlay {
           ContentUnavailableView {
@@ -203,23 +147,218 @@ struct TripsHomeView: ExpoSwiftUI.View {
           }
         }
     } else {
-      List {
-        Section { TripLead(lead: Self.waiting.lead, inks: inks).padding(.horizontal, 12).bare() }
-        ForEach(Self.waiting.legs) { leg in Section { LegCard(leg: leg, inks: inks, image: { _ in nil }) } }
-      }
-      .listStyle(.insetGrouped)
-      .contentMargins(.top, 0, for: .scrollContent)
-      .redacted(reason: .placeholder)
-      .scrollDisabled(true)
-      .accessibilityLabel("Loading trips")
+      StopView(stop: Self.waiting, shown: true, ticketed: pose.open, inks: inks, zoom: zoom, actions: actions)
+        .padding(.leading, LinePage.margin)
+        .padding(.trailing, 11)
+        .padding(.top, 16)
+        .ignoresSafeArea(.container, edges: pose.open && !pose.wide ? [] : .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .redacted(reason: .placeholder)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading trips")
     }
   }
 
-  // Bookings shared from other apps: how many are being read, then each that did not simply land, with why and its way out.
+  // MARK: What the page asks of the screen
+
+  private var actions: LineActions {
+    LineActions(
+      act: { props.onAct(["id": $0]) },
+      code: { code = OpenCode(ride: $0.id, index: $1) },
+      open: { stop in
+        tapped = stop.id
+        open(stop.id, alone: false)
+      },
+      fold: { props.onFoldTrip(["id": $0.id]) },
+      show: { stop, ride in
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { ridden = ride.id }
+        guard stop.id != page?.selected else { return }
+        tapped = stop.id
+        open(stop.id, alone: false)
+      })
+  }
+
+  // A date of the sidebar leads the line to its trip, which opens alone; the one on show leads back to its top, as a tab's does.
+  private func jump(_ trip: String) {
+    if trip == page?.selected { return leads += 1 }
+    open(trip, alone: true)
+  }
+
+  private func open(_ trip: String, alone: Bool) { props.onOpenTrip(["id": trip, "alone": alone]) }
+
+  private func settle(_ share: TripsPage.Share, retry: Bool) { props.onSettleShare(["id": share.id, "retry": retry]) }
+
+  // The board streams its own changes, so a pull only asks again and lets the spinner be seen to land.
+  private func reload() async {
+    props.onReload([:])
+    try? await Task.sleep(for: .milliseconds(600))
+  }
+
+  // The shape of a trip while the first one loads.
+  private static let waiting: Stop = {
+    let time = Stop.Clock(tone: nil, value: "00:00")
+    let ride = Stop.Ride(
+      actions: [], arrives: time, booking: nil, cells: [], change: nil, coach: "0", codes: [], departs: time, duration: "0 h 00", facts: "",
+      failed: nil, from: "Departure", id: "", label: "", number: "FR 0000", opens: nil, past: false,
+      post: .init(label: "Platform", seenAt: nil, tone: nil, value: "0"), reading: false, seat: "00", symbol: "tram.fill", to: "Arrival")
+    return Stop(
+      alert: nil, date: "", id: "", label: "", past: false, symbol: "", time: "", title: "",
+      trip: .init(at: "", lead: .init(label: "Leaves in", tone: nil, value: "00 min"), rides: [ride]))
+  }()
+}
+
+// The line, and beside it on an open iPhone the ticket of the ride it is at. It starts at the next trip, with the past ones above it.
+private struct LinePage: View {
+  static let margin: CGFloat = 23
+
+  let page: TripsPage
+  let pose: PagePose
+  let leads: Int
+  let ridden: String?
+  let inks: AppInks
+  let zoom: Namespace.ID
+  let actions: LineActions
+  let settle: (TripsPage.Share, Bool) -> Void
+  let reload: () async -> Void
+  @State private var place: ScrollPosition
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  init(
+    page: TripsPage, pose: PagePose, leads: Int, ridden: String?, inks: AppInks, zoom: Namespace.ID, actions: LineActions,
+    settle: @escaping (TripsPage.Share, Bool) -> Void, reload: @escaping () async -> Void
+  ) {
+    self.page = page
+    self.pose = pose
+    self.leads = leads
+    self.ridden = ridden
+    self.inks = inks
+    self.zoom = zoom
+    self.actions = actions
+    self.settle = settle
+    self.reload = reload
+    _place = State(initialValue: page.selected.map { ScrollPosition(id: $0, anchor: .top) } ?? ScrollPosition(edge: .top))
+  }
+
+  // Open in portrait the bar lies along the top; anywhere else the line starts at the screen's edge.
+  private var tall: Bool { pose.open && !pose.wide }
+  private var top: CGFloat { tall ? 8 : 16 }
+
+  private var shown: Stop? { page.line.first { $0.id == page.selected } }
+
+  var body: some View {
+    GeometryReader { bounds in
+      HStack(alignment: .top, spacing: 0) {
+        line(bounds.size.height + (tall ? 0 : bounds.safeAreaInsets.top)).ignoresSafeArea(.container, edges: tall ? [] : .top)
+        if pose.open {
+          ticket.frame(width: min(348, (bounds.size.width - Self.margin) * 0.43)).padding(.trailing, pose.wide ? 8 : 16)
+        }
+      }
+    }
+  }
+
+  private func line(_ height: CGFloat) -> some View {
+    ScrollView {
+      LineStack(room: height - top - pose.foot, lead: page.line.firstIndex { $0.trip?.lead != nil } ?? 0) { stops }
+        .scrollTargetLayout()
+      .padding(.leading, Self.margin)
+      .padding(.trailing, pose.wide ? 40 : pose.open ? 20 : 11)
+    }
+    .holdsSwipes()
+    .scrollPosition($place, anchor: .top)
+    .contentMargins(.top, top, for: .scrollContent)
+    .contentMargins(.bottom, pose.foot, for: .scrollContent)
+    .scrollIndicators(.hidden)
+    .refreshable { await reload() }
+    // The next trip stands at the top from the first frame.
+    .onAppear { if let trip = page.selected { place.scrollTo(id: trip, anchor: .top) } }
+    .onChange(of: leads) { lead() }
+  }
+
+  private func lead() {
+    guard let trip = page.selected else { return }
+    withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { place.scrollTo(id: trip, anchor: .top) }
+  }
+
+  private var stops: some View {
+    ForEach(page.line) { stop in
+      VStack(alignment: .leading, spacing: 0) {
+        if stop.trip?.lead != nil { ToldCards(page: page, inks: inks, settle: settle) }
+        StopView(
+          stop: stop, notice: stop.trip?.lead == nil ? nil : page.notice, shown: stop.id == page.selected, ticketed: pose.open, inks: inks, zoom: zoom, actions: actions
+        ).equatable()
+      }
+      .id(stop.id)
+    }
+  }
+
   @ViewBuilder
-  private func told(_ page: TripsPage) -> some View {
+  private var ticket: some View {
+    if let trip = shown?.trip, let ride = trip.rides.first(where: { $0.id == ridden }) ?? trip.rides.first(where: { $0.id == trip.at }) {
+      ScrollView {
+        VStack(spacing: 14) {
+          TicketCard(ride: ride, zoom: zoom, actions: actions).id(ride.id).transition(.opacity)
+          if let stop = shown, let place = trip.rides.firstIndex(of: ride), trip.rides.indices.contains(place + 1) {
+            let after = trip.rides[place + 1]
+            Button {
+              actions.show(stop, after)
+            } label: {
+              HStack(alignment: .firstTextBaseline) {
+                Text("Next: " + [after.number, after.stand].compactMap(\.self).joined(separator: ", "))
+                Spacer(minLength: 8)
+                if after.failed == nil {
+                  Text(after.departs.value).monospacedDigit().foregroundStyle(inks.style(after.departs.tone, else: .secondary))
+                }
+              }
+              .foregroundStyle(.secondary)
+              .padding(.horizontal, 4)
+              .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+          }
+        }
+      }
+      .scrollBounceBehavior(.basedOnSize)
+      .scrollIndicators(.hidden)
+      .contentMargins(.top, 8, for: .scrollContent)
+      .contentMargins(.bottom, pose.foot, for: .scrollContent)
+    }
+  }
+}
+
+// The trips under each other, with room enough after the next one for it to stand at the top, however little follows it.
+private struct LineStack: Layout {
+  let room: CGFloat
+  let lead: Int
+
+  private func heights(_ width: CGFloat?, _ subviews: Subviews) -> [CGFloat] {
+    subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let heights = heights(proposal.width, subviews)
+    let above = heights.prefix(lead).reduce(0, +)
+    return CGSize(width: proposal.width ?? 0, height: max(heights.reduce(0, +), above + room))
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    var y = bounds.minY
+    for (subview, height) in zip(subviews, heights(bounds.width, subviews)) {
+      subview.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: nil))
+      y += height
+    }
+  }
+}
+
+// Bookings shared from other apps: how many are being read, then each that did not simply land, with why and its way out.
+private struct ToldCards: View {
+  let page: TripsPage
+  let inks: AppInks
+  let settle: (TripsPage.Share, Bool) -> Void
+
+  var body: some View {
     if page.reading != nil || !page.shares.isEmpty {
-      Section {
+      VStack(alignment: .leading, spacing: 12) {
         if let reading = page.reading {
           HStack(spacing: 10) {
             ProgressView()
@@ -237,164 +376,26 @@ struct TripsHomeView: ExpoSwiftUI.View {
               Text(share.cause).font(.subheadline).foregroundStyle(.secondary)
               HStack {
                 if share.retry {
-                  Button("Send Again") { settle(share, retry: true) }.buttonStyle(.borderedProminent)
-                    .foregroundStyle(.background)
+                  Button("Send Again") { settle(share, true) }.buttonStyle(.borderedProminent).foregroundStyle(.background)
                 }
-                Button(share.retry ? "Discard" : "Dismiss") { settle(share, retry: false) }.buttonStyle(.bordered)
+                Button(share.retry ? "Discard" : "Dismiss") { settle(share, false) }.buttonStyle(.bordered)
               }
               .padding(.top, 8)
             }
           }
-          .padding(.vertical, 4)
         }
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(16)
+      .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 22))
+      .padding(.bottom, 16)
     }
-  }
-
-  // Folded, each leg is a card of its own under the change that leads to it; with room for two they stand side by side.
-  @ViewBuilder
-  private func legs(_ trip: TripCard, _ pose: PagePose) -> some View {
-    if pose.open {
-      ForEach(pairs(trip.legs), id: \.first?.id) { pair in
-        Section {
-          HStack(alignment: .top, spacing: 14) {
-            ForEach(pair) { leg in
-              VStack(alignment: .leading, spacing: 10) {
-                if let change = leg.change, trip.legs.count > 2 {
-                  TripChange(change: change, inks: inks).padding(.leading, 16)
-                }
-                card(leg, narrow: !pose.wide && pair.count == 2)
-                  .padding(.horizontal, 16)
-                  .padding(.vertical, 8)
-                  .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 26))
-                  .contentShape(.contextMenuPreview, .rect(cornerRadius: 26))
-                  .contextMenu { menu(leg) }
-              }
-              .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            }
-          }
-          .frame(maxWidth: trip.legs.count == 1 ? 560 : .infinity)
-          .bare()
-        }
-      }
-    } else {
-      ForEach(trip.legs) { leg in
-        if let change = leg.change {
-          Section { TripChange(change: change, inks: inks).padding(.leading, 12).bare() }
-        }
-        Section {
-          card(leg)
-            .contextMenu { menu(leg) }
-            .swipeActions(edge: .trailing) {
-              ForEach(leg.actions.filter(\.destructive)) { action in
-                Button("Delete", systemImage: action.symbol, role: .destructive) { act(action.id) }.tint(.red)
-              }
-              if let ticket = leg.actions.first(where: { $0.id.contains(":ticket:") }) {
-                Button("Ticket", systemImage: ticket.symbol) { act(ticket.id) }.tint(Color(uiColor: .systemGray))
-              }
-            }
-        }
-      }
-    }
-  }
-
-  private func pairs(_ legs: [TripCard.Leg]) -> [[TripCard.Leg]] {
-    stride(from: 0, to: legs.count, by: 2).map { Array(legs[$0..<min($0 + 2, legs.count)]) }
-  }
-
-  private func card(_ leg: TripCard.Leg, narrow: Bool = false) -> some View {
-    LegCard(
-      leg: leg, inks: inks, image: CodePictures.picture, narrow: narrow, zoom: zoom,
-      open: { code = OpenCode(leg: leg.id, index: $0) }, act: act)
-  }
-
-  @ViewBuilder
-  private func menu(_ leg: TripCard.Leg) -> some View {
-    Section(leg.booking ?? "") {
-      ForEach(leg.actions.filter { !$0.destructive }) { action in
-        Button(action.label, systemImage: action.symbol) { act(action.id) }
-      }
-    }
-    ForEach(leg.actions.filter(\.destructive)) { action in
-      Button(action.label, systemImage: action.symbol, role: .destructive) { act(action.id) }.tint(.red)
-    }
-  }
-
-  @ViewBuilder
-  private func others(_ title: String, _ days: [TripsPage.Day]) -> some View {
-    if !days.isEmpty {
-      Section(title) {
-        ForEach(days) { day in
-          Button {
-            open(day.id)
-          } label: {
-            Group {
-              if typeSize.isAccessibilitySize {
-                VStack(alignment: .leading) {
-                  Text(day.title)
-                  Text("\(day.date), \(day.time)").foregroundStyle(inks.style(day.alert, else: .secondary))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-              } else {
-                HStack(spacing: 12) {
-                  Text(day.date).foregroundStyle(.secondary).frame(minWidth: 58, alignment: .leading)
-                  Image(systemName: day.symbol).foregroundStyle(inks.accent).accessibilityHidden(true)
-                  Text(day.title).lineLimit(1)
-                  Spacer(minLength: 8)
-                  Text(day.time).foregroundStyle(inks.style(day.alert, else: .secondary))
-                }
-              }
-            }
-            .monospacedDigit()
-            .contentShape(.rect)
-          }
-          .buttonStyle(.plain)
-          .opacity(day.past ? 0.6 : 1)
-          .accessibilityLabel(day.label)
-        }
-      }
-    }
-  }
-
-  // MARK: What the page asks of the screen
-
-  private func open(_ day: String) {
-    if day == page?.trip?.id { return returns += 1 }
-    props.onOpenDay(["id": day])
-  }
-
-  private func act(_ id: String) { props.onAct(["id": id]) }
-
-  private func settle(_ share: TripsPage.Share, retry: Bool) { props.onSettleShare(["id": share.id, "retry": retry]) }
-
-  // The board streams its own changes, so a pull only asks again and lets the spinner be seen to land.
-  private func reload() async {
-    props.onReload([:])
-    try? await Task.sleep(for: .milliseconds(600))
-  }
-
-  // The shape of a trip while the first one loads.
-  private static let waiting: TripCard = {
-    let time = TripCard.Moved(tone: nil, value: "00:00", was: nil)
-    let leg = TripCard.Leg(
-      actions: [], arrives: time, booking: nil, change: nil, departs: time, failed: nil, from: "Departure", id: "1",
-      label: "", number: "FR 0000", past: false, places: "Coach 0",
-      post: .init(label: "Platform", seenAt: nil, tone: nil, value: "0", was: nil), reading: false, symbol: "tram.fill",
-      tiles: [], to: "Arrival", wallet: nil)
-    return TripCard(id: "", lead: .init(note: "to a city, 00:00", noteTone: nil, tone: nil, value: "00 min"), legs: [leg])
-  }()
-}
-
-private extension View {
-  // A row with no card of its own, on the page's margin.
-  func bare() -> some View {
-    listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)).listRowSeparator(.hidden)
   }
 }
 
-// A leg's codes one at a time over the whole screen, at full brightness for the scanner; a swipe goes to the next traveller's.
+// A ride's codes one at a time over the whole screen, at full brightness for the scanner; a swipe goes to the next.
 private struct BrightCodes: View {
-  let leg: TripCard.Leg
+  let codes: [Stop.Code]
   @State var index: Int
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
@@ -404,24 +405,16 @@ private struct BrightCodes: View {
     NavigationStack {
       VStack(spacing: 20) {
         TabView(selection: $index) {
-          ForEach(Array(leg.tiles.enumerated()), id: \.offset) { place, tile in
-            if let image = tile.code.flatMap(CodePictures.picture) {
+          ForEach(codes.indices, id: \.self) { place in
+            if let image = CodePictures.picture(codes[place].src) {
               Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
-                .accessibilityLabel("Code, \(tile.spoken)")
+                .accessibilityLabel(codes[place].spoken)
                 .tag(place)
             }
           }
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
-        if leg.tiles.count > 1 {
-          Picker("Traveller", selection: $index) {
-            ForEach(Array(leg.tiles.enumerated()), id: \.offset) { place, tile in Text(name(tile)).tag(place) }
-          }
-          .pickerStyle(.segmented)
-          .controlSize(.large)
-        } else if let tile = leg.tiles.first {
-          Text(name(tile)).font(.title.bold())
-        }
+        if codes.indices.contains(index), let seat = codes[index].seat { Text(seat).font(.title.bold()) }
       }
       .padding(24)
       .frame(maxWidth: 520)
@@ -437,8 +430,6 @@ private struct BrightCodes: View {
     .onChange(of: phase, initial: true) { _, value in brighten(value == .active) }
     .onDisappear { brighten(false) }
   }
-
-  private func name(_ tile: TripCard.Tile) -> String { [tile.seat, tile.name].compactMap(\.self).joined(separator: " ") }
 
   private func brighten(_ active: Bool) {
     guard let screen = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.screen }).first else { return }
