@@ -338,6 +338,8 @@ private struct SidebarRail: View {
   @State private var thumb: CGFloat?
   @State private var scrolled: CGFloat = 0
   @State private var place = ScrollPosition()
+  // Where the list is on its way to, until it rests or a finger takes it.
+  @State private var bound: CGFloat?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   static func length(_ count: Int) -> CGFloat { CGFloat(count) * step + margin * 2 }
@@ -361,6 +363,7 @@ private struct SidebarRail: View {
       .contentMargins(Self.margin, for: .scrollContent)
       .scrollPosition($place)
       .onScrollGeometryChange(for: CGFloat.self) { across ? $0.contentOffset.x : $0.contentOffset.y } action: { scrolled = $1 }
+      .onScrollPhaseChange { _, phase in if phase != .animating { bound = nil } }
       .scrollTargetBehavior(WholeStops(step: Self.step, across: across))
       // Up to two stops before the one on show, so the next ones have the room.
       .onAppear { scroll(to: CGFloat((items.place(selected) ?? 0) - min(2, Int(length / Self.step) - 1)) * Self.step) }
@@ -379,6 +382,7 @@ private struct SidebarRail: View {
 
   private func scroll(to start: CGFloat) {
     let start = min(max(start, 0), max(Self.length(items.ids.count) - length, 0))
+    bound = start
     if across { place.scrollTo(x: start) } else { place.scrollTo(y: start) }
   }
 
@@ -392,17 +396,18 @@ private struct SidebarRail: View {
 
   // Items that come or go above leave the ones in view where they are. The one on show is brought in view when it was just chosen, comes back after Undo or was in view before it moved; one the reader scrolled away from is left there.
   private func follow(_ before: Shown) {
-    var start = scrolled
-    let first = min(max(Int((scrolled / Self.step).rounded()), 0), before.items.ids.count - 1)
+    let from = bound ?? scrolled
+    var start = from
+    let first = min(max(Int((from / Self.step).rounded()), 0), before.items.ids.count - 1)
     if before.items != items,
       let still = before.items.ids[max(first, 0)...].first(where: { items.place($0) != nil }),
       let was = before.items.place(still), let now = items.place(still)
     {
       start += CGFloat(now - was) * Self.step
     }
-    let seen = before.items.place(selected).map { (scrolled - Self.step...scrolled + length).contains(CGFloat($0) * Self.step) }
+    let seen = before.items.place(selected).map { (from - Self.step...from + length).contains(CGFloat($0) * Self.step) }
     if before.selected != selected || seen != false { start = revealing(selected, from: start) }
-    guard start != scrolled else { return }
+    guard start != from else { return }
     withAnimation(before.items == items && !reduceMotion ? .snappy : nil) { scroll(to: start) }
   }
 
