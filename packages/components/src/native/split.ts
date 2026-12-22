@@ -12,10 +12,10 @@ import {neutralTint, packageView} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
 
-import {couldNotLoad, listTitle} from '#src/shared/format.ts'
+import {listTitle} from '#src/shared/format.ts'
 import {Profile, checkedActions} from '#src/shared/model.ts'
 import type {Press, SignedIn, ToolbarOptions} from '#src/shared/model.ts'
-import {PaneRead} from '#src/shared/panes.ts'
+import {PaneRead, paneProblem} from '#src/shared/panes.ts'
 import {pickMenu, rangeMenu} from '#src/shared/range.ts'
 import type {PickOptions, RangeOptions} from '#src/shared/range.ts'
 import {NO_LINE, STATE_SYMBOLS} from '#src/shared/sections.ts'
@@ -96,19 +96,20 @@ function column<M>(
 	pane: ColumnOptions<M>,
 	place: {readonly beside: boolean; readonly extra?: Option.Option<ToolbarOptions> | undefined; readonly retry: Press}
 ) {
-	const content = PaneRead.match(pane.read, {
-		Failed: failed =>
-			unavailable<M>(ui, {
-				cause: failed.cause,
-				retry: place.retry,
-				symbol: STATE_SYMBOLS.failed,
-				title: couldNotLoad(failed.noun)
-			}),
-		Loading: () =>
-			Predicate.isUndefined(pane.waiting)
+	const content = Option.match(paneProblem(pane.read), {
+		onNone: () => {
+			if (PaneRead.is('Ready')(pane.read)) return pane.content({beside: place.beside})
+			return Predicate.isUndefined(pane.waiting)
 				? loadingView<M>(ui, pane.placeholder ?? PLAIN_PLACEHOLDER)
-				: pane.waiting({beside: place.beside}),
-		Ready: () => pane.content({beside: place.beside})
+				: pane.waiting({beside: place.beside})
+		},
+		onSome: problem =>
+			unavailable<M>(ui, {
+				cause: problem.cause,
+				retry: problem.retry ? place.retry : undefined,
+				symbol: STATE_SYMBOLS.failed,
+				title: problem.title
+			})
 	})
 	const toolbar = Option.fromUndefinedOr(pane.toolbar)
 	const extra = place.extra ?? Option.none()

@@ -5,7 +5,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Mount, Router, Subscription} from 'effect/ui'
 
 import {ownKey, pageKeys} from '@deslop/components/keys'
-import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
+import {chooseRow, chooseToolbar, searchEdit, wantPictures} from '@deslop/components/model'
 import {
 	OPEN_SETTLES,
 	UNDO_SHOWN,

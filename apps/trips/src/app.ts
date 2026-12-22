@@ -1,5 +1,6 @@
 import {
 	Array,
+	Cause,
 	DateTime,
 	Effect,
 	HashMap,
@@ -23,11 +24,11 @@ import type {Component, View} from 'effect/ui'
 import {RECONNECTING} from '@deslop/components/format'
 import {searchEdit} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
-import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {LOADING, READY} from '@deslop/components/panes'
 import {Freshness, freshnessOf, headLine} from '@deslop/components/verdict'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
-import {isDeniedCause} from '@deslop/runtime/client/live-stream'
+import {failedPane, isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeDetailPane, observeRead} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
 import {selection} from '@deslop/runtime/client/workspace'
@@ -250,7 +251,11 @@ const Screen = definition.make({
 			// Waiting for the board, or the board failed with nothing saved to show; a refusal is the shell's.
 			listRead: Option.match(failure, {
 				onNone: () => (loading ? LOADING : READY),
-				onSome: cause => PaneRead.Failed({cause, noun: 'trips'})
+				onSome: why =>
+					failedPane(
+						Option.getOrElse(read.problem, () => Cause.empty),
+						{app: 'Trips', noun: 'trips', why}
+					)
 			}),
 			loading,
 			local: read.local,

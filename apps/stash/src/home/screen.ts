@@ -156,8 +156,6 @@ export const Message = UiSchema.TaggedEnum({
 	// The app's mark: the notes with nothing open.
 	Home: {},
 	LoadPicture: {key: Schema.String},
-	// The pictures of the rows on screen, asked for together.
-	LoadPictures: {keys: Schema.Array(Schema.String)},
 	Notes: {result: Model.fields.notes},
 	OpenArticle: {id: NoteId},
 	// A note's original, opened outside Stash.
@@ -361,14 +359,9 @@ export function retryPictures(model: Model) {
 	return Record.filter(model.thumbnails, result => result !== 'failed')
 }
 
-export function loadPictures($: Component.Step<Model, Message, never>, keys: readonly string[]) {
-	return $.run(
-		...pipe(
-			keys,
-			Array.filter(key => !Record.has($.model.thumbnails, key)),
-			Array.map(key => Command.map(LoadPicture.make({key}), file => Message.Thumbnail({file, key})))
-		)
-	)
+export function loadPicture($: Component.Step<Model, Message, never>, input: Extract<Message, {_tag: 'LoadPicture'}>) {
+	if (Record.has($.model.thumbnails, input.key)) return $.model
+	return $.run(Command.map(LoadPicture.make({key: input.key}), file => Message.Thumbnail({file, key: input.key})))
 }
 
 export function keptFile(thumbnails: Model['thumbnails'], key: string) {

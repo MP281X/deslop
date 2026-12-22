@@ -1,6 +1,6 @@
 import {Array, Function, Option, Struct, pipe} from 'effect'
 
-import {couldNotLoad, noneFor, noneYetOf} from '@deslop/components/format'
+import {noneFor, noneYetOf} from '@deslop/components/format'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {verdictRow} from '@deslop/components/native/pane'
@@ -9,7 +9,7 @@ import type {ColumnLayout} from '@deslop/components/native/split'
 import {listMessage, searching} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {PaneRead, shownItem} from '@deslop/components/panes'
+import {PaneRead, paneProblem, shownItem} from '@deslop/components/panes'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {APP_TINTS, iphonePalettes} from '@deslop/components/tokens'
 
@@ -157,51 +157,51 @@ export function saved(screen: StashScreen, theme: Theme, layout: ColumnLayout) {
 							}
 				],
 				// The tags the word being typed names, each a tap from filtering by it, then the notes it finds.
-				onSome: results => {
-					const none = Array.isReadonlyArrayEmpty(results.rows)
-					return [
-						{
-							id: 'tags',
-							rows: Array.map(results.tags, tag => ({
-								found: pipe(
-									screen.matchText(`#${tag}`),
-									Array.filter(Struct.get('match')),
-									Array.map(Struct.get('text'))
-								),
-								id: `tag:${tag}`,
-								label: filterBy(tag),
-								title: `#${tag}`
-							})),
-							title: TAGS
-						},
-						{id: 'found', rows: Array.map(results.rows, note => noteListRow(screen, note)), title: NOTES},
-						...PaneRead.match(results.read, {
-							Failed: failed => [
+				onSome: results => [
+					{
+						id: 'tags',
+						rows: Array.map(results.tags, tag => ({
+							found: pipe(
+								screen.matchText(`#${tag}`),
+								Array.filter(Struct.get('match')),
+								Array.map(Struct.get('text'))
+							),
+							id: `tag:${tag}`,
+							label: filterBy(tag),
+							title: `#${tag}`
+						})),
+						title: TAGS
+					},
+					{id: 'found', rows: Array.map(results.rows, note => noteListRow(screen, note)), title: NOTES},
+					...Option.match(paneProblem(results.read), {
+						onNone: () => {
+							if (!Array.isReadonlyArrayEmpty(results.rows)) return []
+							if (PaneRead.is('Loading')(results.read)) {
+								return [{content: searching<never>(system, theme, SEARCHING), id: 'searching'}]
+							}
+							if (Array.isReadonlyArrayNonEmpty(results.tags)) return []
+							return [
 								{
 									content: listMessage<never>(system, {
-										cause: failed.cause,
-										symbol: STATE_SYMBOLS.failed,
-										title: couldNotLoad(failed.noun)
+										symbol: STATE_SYMBOLS.search,
+										title: noneFor('notes', screen.searchText)
 									}),
-									id: 'failed'
+									id: 'none'
 								}
-							],
-							Loading: () => (none ? [{content: searching<never>(system, theme, SEARCHING), id: 'searching'}] : []),
-							Ready: () =>
-								none && Array.isReadonlyArrayEmpty(results.tags)
-									? [
-											{
-												content: listMessage<never>(system, {
-													symbol: STATE_SYMBOLS.search,
-													title: noneFor('notes', screen.searchText)
-												}),
-												id: 'none'
-											}
-										]
-									: []
-						})
-					]
-				}
+							]
+						},
+						onSome: problem => [
+							{
+								content: listMessage<never>(system, {
+									cause: problem.cause,
+									symbol: STATE_SYMBOLS.failed,
+									title: problem.title
+								}),
+								id: 'failed'
+							}
+						]
+					})
+				]
 			})
 		],
 		selected: Option.getOrUndefined(

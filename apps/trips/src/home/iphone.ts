@@ -1,10 +1,9 @@
 import {Array, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {confirmTitle, DELETE} from '@deslop/components/components'
-import {couldNotLoad} from '@deslop/components/format'
 import {packageView} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {PaneRead} from '@deslop/components/panes'
+import {PaneRead, paneProblem} from '@deslop/components/panes'
 import {APP_TINTS, State, iphonePalettes} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
@@ -133,8 +132,9 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 			Option.orElse(() => Option.liftPredicate(screen.headLine, String.isNonEmpty))
 		),
 		problem: PaneRead.match(screen.listRead, {
-			Failed: failed => Option.some({cause: failed.cause, retry: true, title: couldNotLoad(failed.noun)}),
+			Failed: () => paneProblem(screen.listRead),
 			Loading: () => Option.none(),
+			Outdated: () => paneProblem(screen.listRead),
 			Ready: () => {
 				if (Option.exists(screen.itinerary, found => found.count === 0)) {
 					return Option.some({...TRIPS_WORDS.noTrips, retry: false})

@@ -25,6 +25,7 @@ import {RpcClientError} from 'effect/rpc'
 import type {Rpc, RpcClient, RpcSchema} from 'effect/rpc'
 
 import {RECONNECTING} from '@deslop/components/format'
+import {PaneRead} from '@deslop/components/panes'
 
 import type {Shell} from '#client/shell.ts'
 import {AuthError, isDenied} from '#shared/auth.ts'
@@ -149,6 +150,28 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 export function isDropped(error: unknown) {
 	if (Schema.is(AuthError)(error)) return Predicate.isTagged(error.reason, 'Unavailable')
 	return Schema.is(RpcClientError.RpcClientError)(error) && !Schema.is(RpcClientError.RpcClientDefect)(error.reason)
+}
+
+// Whether this app and its server no longer speak the same contract, which only the app's update mends: the server does not know the method or cannot read what it was asked, both of which it answers in words alone, or the app cannot read the answer. A fault inside a handler comes back as an error and is not one of these.
+export function isOutdated(cause: Cause.Cause<unknown>) {
+	return Array.some(cause.reasons, reason => {
+		if (Cause.isDieReason(reason)) return Predicate.isString(reason.defect) || Schema.isSchemaError(reason.defect)
+		return (
+			Cause.isFailReason(reason) &&
+			Schema.is(RpcClientError.RpcClientError)(reason.error) &&
+			Schema.is(RpcClientError.RpcClientDefect)(reason.error.reason)
+		)
+	})
+}
+
+// A pane whose read failed with nothing to show, `why` in the app's words, or one the app is too old to read.
+export function failedPane(
+	cause: Cause.Cause<unknown>,
+	pane: {readonly app: string; readonly noun: string; readonly why: string}
+) {
+	return isOutdated(cause)
+		? PaneRead.Outdated({app: pane.app, noun: pane.noun})
+		: PaneRead.Failed({cause: pane.why, noun: pane.noun})
 }
 
 // Why a read with nothing kept failed, as every pane words it under “Couldn’t load …” beside Retry: Reconnecting… only while a dropped connection opens again, else the first line of the failure's own words, cut to one short line, else the app's service to check.

@@ -20,10 +20,9 @@ import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
 import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
-import {PaneRead} from '@deslop/components/panes'
 import {Freshness, freshnessOf, headLine} from '@deslop/components/verdict'
 import {observe} from '@deslop/runtime/client/atom'
-import {blockingFailure, readCause} from '@deslop/runtime/client/live-stream'
+import {blockingFailure, failedPane, readCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
@@ -222,7 +221,7 @@ export function chapterParts(p: Parts, model: Model) {
 			...(Predicate.isUndefined(target) ? [model.catalogue] : [])
 		],
 		Array.findFirst(read => blockingFailure<unknown, unknown>(read)),
-		Option.map(cause => PaneRead.Failed({cause: readCause(cause, 'OPM'), noun: 'chapters'}))
+		Option.map(cause => failedPane(cause, {app: 'OPM', noun: 'chapters', why: readCause(cause, 'OPM')}))
 	)
 	const failed = Option.isSome(failure)
 	const freshness = freshnessOf(liveness(model.catalogue))

@@ -336,6 +336,11 @@ export function readingOf(thing: string) {
 // Why a read is not there yet while its live connection opens again, on every surface.
 export const RECONNECTING = 'Reconnecting…'
 
+// What an app too old for its server says instead: only its update helps.
+export function updateToRead(app: string) {
+	return `Update ${app} to read this data`
+}
+
 // What an address or a chosen item that is gone says on every surface.
 export const NOT_FOUND = 'Not found'
 
