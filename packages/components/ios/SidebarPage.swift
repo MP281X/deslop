@@ -128,6 +128,10 @@ public struct SidebarPage<Content: View>: View {
   let content: (PagePose) -> Content
   @Environment(\.horizontalSizeClass) private var width
   @State private var face = AccountFace()
+  // The item the person chose last, lit at once while its page is on the way.
+  @State private var wanted: String?
+  // The item asked of the app, until it is shown. A slide passes several faster than they open, and one asked for before the last has answered would be dropped.
+  @State private var asked: String?
 
   public init(
     account: SidebarAccount?, items: [SidebarItem], selected: String?, inks: AppInks, open: @escaping (String) -> Void,
@@ -177,9 +181,10 @@ public struct SidebarPage<Content: View>: View {
           // The items alone measure from the screen's edges; the page keeps its safe area, which a stack that pushes over it would not give back.
           GeometryReader { screen in
             let strip = pose.strip(screen, controls: controls.count + (hasAccount ? 1 : 0))
-            if let room = SidebarRail.room(items.ids.count, in: strip, most: pose.open ? 9 : 7) {
+            if let room = SidebarRail.room(items.ids.count, in: pose.across ? strip.width : strip.height, most: pose.open ? 9 : 7) {
               SidebarRail(
-                items: items, selected: selected ?? "", window: pose.window, across: pose.across, room: room, inks: inks, open: open)
+                items: items, selected: wanted ?? selected ?? "", window: pose.window, across: pose.across, space: room, inks: inks,
+                open: choose)
                 .frame(width: strip.width, height: strip.height, alignment: pose.across ? .leading : .bottom)
                 .position(x: strip.midX, y: strip.midY)
             }
@@ -190,6 +195,30 @@ public struct SidebarPage<Content: View>: View {
     }
     .tint(inks.accent)
     .task(id: account?.avatar) { await face.load(account?.avatar) }
+    .onChange(of: selected) { settle(wanted == selected) }
+    .task(id: asked) {
+      // One the app will not open is let go.
+      try? await Task.sleep(for: .seconds(1))
+      if !Task.isCancelled, asked != nil { settle(wanted == asked) }
+    }
+  }
+
+  private func choose(_ id: String) {
+    // The item already open leads back to its top; one still on its way needs no second ask.
+    if wanted == nil, id == selected { return open(id) }
+    wanted = id
+    if asked == nil { ask(id) }
+  }
+
+  private func ask(_ id: String) {
+    asked = id
+    open(id)
+  }
+
+  // Done with the last item chosen, or on to it.
+  private func settle(_ done: Bool) {
+    asked = nil
+    if done { wanted = nil } else if let wanted { ask(wanted) }
   }
 
   // The bar keeps an item as it first drew it, so one that changed is another item, as is one in another ink, such as after a switch to light.
@@ -344,9 +373,11 @@ private struct SidebarRail: View {
   let selected: String
   let window: String
   let across: Bool
-  let room: CGFloat
+  let space: CGFloat
   let inks: AppInks
   let open: (String) -> Void
+  // The room it had when a slide began, kept until the thumb lifts: the page a slide opens may have more controls or fewer.
+  @State private var held: CGFloat?
   // Where a sliding thumb is along the list; none once it lifts, leaves the list or the system takes the touch away.
   @State private var thumb: CGFloat?
   // The item this slide opened last.
@@ -361,11 +392,12 @@ private struct SidebarRail: View {
   private static func length(_ count: Int) -> CGFloat { CGFloat(count) * step + margin * 2 }
 
   // Every item where they all fit, else whole stops of them, `most` at the most; none where not one fits.
-  static func room(_ count: Int, in strip: CGRect, most: Int) -> CGFloat? {
-    let stops = Int((max(strip.width, strip.height) - margin * 2) / step)
+  static func room(_ count: Int, in free: CGFloat, most: Int) -> CGFloat? {
+    let stops = Int((free - margin * 2) / step)
     return stops < 1 ? nil : length(count <= stops ? count : min(stops, most))
   }
 
+  private var room: CGFloat { held ?? space }
   private var scrolls: Bool { Self.length(items.ids.count) > room }
   private var length: CGFloat { min(Self.length(items.ids.count), room) }
 
@@ -425,6 +457,7 @@ private struct SidebarRail: View {
     let seen = (from - 4)...(from + length + 4)
     guard seen.contains(along), (-Self.reach...(48 + Self.reach)).contains(beside) else { return thumb = nil }
     thumb = along
+    if held == nil { held = space }
     let id = items.ids[self.at(along)]
     guard id != slid ?? selected else { return }
     slid = id
@@ -440,6 +473,7 @@ private struct SidebarRail: View {
     }
     thumb = nil
     slid = nil
+    held = nil
   }
 
   private func scroll(to start: CGFloat, gliding: Bool = false) {
