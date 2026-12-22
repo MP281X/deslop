@@ -49,7 +49,7 @@ final class PaneSplitProps: UIBaseViewProps {
 final class ReadingPosition {
   // The row at the top of what the reader sees, and how far into it the
   // line under the bar falls.
-  typealias Place = (index: IndexPath, fraction: CGFloat, row: String?)
+  typealias Place = (index: IndexPath, fraction: CGFloat, row: RowPlaces.Row?)
 
   // Where a list that knows its rows has each one, so a place holds its row when a fold gives a grid more columns or shows other sections.
   var rows: RowPlaces?
@@ -253,22 +253,32 @@ final class ReadingPosition {
 
 // Which rows each line of a list holds, by section: one, or a grid's tiles; none on a line the app drew itself.
 final class RowPlaces {
-  // Worked out only once a place is asked for, so a change to thousands of rows costs nothing here.
-  private lazy var sections = lines()
-  private let lines: () -> [[[String]]]
-
-  init(_ lines: @escaping () -> [[[String]]]) { self.lines = lines }
-
-  func row(at index: IndexPath) -> String? {
-    guard sections.indices.contains(index.section), sections[index.section].indices.contains(index.item) else { return nil }
-    return sections[index.section][index.item].first
+  // A row may stand in two sections, such as a note that needs a look and is also found by a search.
+  struct Row {
+    let section: String
+    let id: String
   }
 
-  func index(of row: String) -> IndexPath? {
-    for (section, lines) in sections.enumerated() {
-      if let item = lines.firstIndex(where: { $0.contains(row) }) { return IndexPath(item: item, section: section) }
+  typealias Section = (id: String, lines: [[String]])
+
+  // Worked out only once a place is asked for, so a change to thousands of rows costs nothing here.
+  private lazy var sections = read()
+  private let read: () -> [Section]
+
+  init(_ read: @escaping () -> [Section]) { self.read = read }
+
+  func row(at index: IndexPath) -> Row? {
+    guard sections.indices.contains(index.section), sections[index.section].lines.indices.contains(index.item) else { return nil }
+    let section = sections[index.section]
+    return section.lines[index.item].first.map { Row(section: section.id, id: $0) }
+  }
+
+  // Where it stands now: in its own section, else wherever else it is.
+  func index(of row: Row) -> IndexPath? {
+    let found = sections.enumerated().compactMap { at, section in
+      section.lines.firstIndex { $0.contains(row.id) }.map { (own: section.id == row.section, index: IndexPath(item: $0, section: at)) }
     }
-    return nil
+    return (found.first(where: \.own) ?? found.first)?.index
   }
 }
 

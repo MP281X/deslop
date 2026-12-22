@@ -261,18 +261,17 @@ struct RowListView: ExpoSwiftUI.View {
 
   // Tells whoever keeps the reading place which rows each line holds now.
   private func noteRows() {
-    let lead: [[[String]]] = self.lead == nil ? [] : [[[]]]
+    let lead: [RowPlaces.Section] = self.lead == nil ? [] : [(id: "", lines: [[]])]
     let shown = blocks.filter { isShown($0.section) }
     let wide = wide
     (outer ?? position).rows = RowPlaces {
       lead
         + shown.map { block in
           let drawn: [[String]] = Self.drawsRow(block) ? [[]] : []
-          guard let tiles = block.section.tiles else { return drawn + block.rows.map { [$0.id] } }
+          guard let tiles = block.section.tiles else { return (id: block.id, lines: drawn + block.rows.map { [$0.id] }) }
           // Its drawing's row, or the edge's.
-          return [[]]
-            + TileLine.lines(block.rows, columns: wide ? tiles.wide : tiles.narrow, leads: tiles.leads == true)
-            .map { $0.tiles.map(\.id) }
+          let lines = TileLine.lines(block.rows, columns: wide ? tiles.wide : tiles.narrow, leads: tiles.leads == true)
+          return (id: block.id, lines: [[]] + lines.map { $0.tiles.map(\.id) })
         }
     }
   }
@@ -823,12 +822,12 @@ private struct TileView: View {
               if let progress = content.progress { ProgressView(value: min(max(progress, 0), 1)).tint(.white).padding(12).accessibilityHidden(true) }
             }
             .clipShape(.rect(cornerRadius: 14))
-            .opacity(content.dimmed == true ? 0.55 : 1)
+            .opacity(content.dimmed == true || content.pending == true ? 0.55 : 1)
         }
         .contentShape([.interaction, .accessibility, .contextMenuPreview], .rect(cornerRadius: 14))
       }
       .buttonStyle(.plain)
-      .disabled(content.still == true)
+      .disabled(content.still == true || content.pending == true)
       .modifier(RowMenu(acts: content.acts ?? []) { send.act(row.id, $0) })
       .accessibilityLabel(content.label ?? content.title)
     }
