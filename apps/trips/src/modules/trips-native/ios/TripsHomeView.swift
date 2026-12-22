@@ -112,11 +112,15 @@ struct TripsHomeView: ExpoSwiftUI.View {
   @State private var page: TripsPage?
   // The trip chosen in the sidebar, lit at once while its page is on the way.
   @State private var chosen: String?
+  // Counts the taps on the trip already open, which lead back to its top, as a tab's does.
+  @State private var returns = 0
   @State private var code: OpenCode?
   @State private var confirming = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var typeSize
   @Namespace private var zoom
+
+  private static let lead = "lead"
 
   init(props: TripsHomeProps) {
     self.props = props
@@ -154,50 +158,57 @@ struct TripsHomeView: ExpoSwiftUI.View {
   @ViewBuilder
   private func content(_ pose: PagePose) -> some View {
     if let page, let trip = page.trip {
-      List {
-        told(page)
-        Section {
-          VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .bottom, spacing: 14) {
-              TripLead(lead: trip.lead, inks: inks)
-              // Beside the lead, over the second card it leads to.
-              if pose.open, trip.legs.count == 2, let change = trip.legs[1].change {
-                TripChange(change: change, inks: inks).frame(maxWidth: .infinity, alignment: .leading)
+      ScrollViewReader { reader in
+        List {
+          told(page)
+          Section {
+            VStack(alignment: .leading, spacing: 6) {
+              HStack(alignment: .bottom, spacing: 14) {
+                TripLead(lead: trip.lead, inks: inks)
+                // Beside the lead, over the second card it leads to.
+                if pose.open, trip.legs.count == 2, let change = trip.legs[1].change {
+                  TripChange(change: change, inks: inks).frame(maxWidth: .infinity, alignment: .leading)
+                }
+              }
+              if let notice = page.notice {
+                HStack(spacing: 6) {
+                  Image(systemName: "wifi.exclamationmark").accessibilityHidden(true)
+                  Text(notice)
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
               }
             }
-            if let notice = page.notice {
-              HStack(spacing: 6) {
-                Image(systemName: "wifi.exclamationmark").accessibilityHidden(true)
-                Text(notice)
-              }
-              .font(.footnote)
-              .foregroundStyle(.secondary)
-            }
+            // Clear of the corners iOS rounds off a section, which would cut the first letters.
+            .padding(.horizontal, 12)
+            .bare()
+            .id(Self.lead)
           }
-          // Clear of the corners iOS rounds off a section, which would cut the first letters.
-          .padding(.horizontal, 12)
-          .bare()
+          legs(trip, pose)
+          others(page.words.coming, page.coming)
+          others(page.words.travelled, page.travelled)
         }
-        legs(trip, pose)
-        others(page.words.coming, page.coming)
-        others(page.words.travelled, page.travelled)
-      }
-      .listStyle(.insetGrouped)
-      .listSectionSpacing(12)
-      .contentMargins(.top, 0, for: .scrollContent)
-      .contentMargins(.bottom, pose.foot, for: .scrollContent)
-      .scrollIndicators(.hidden)
-      .refreshable { await reload() }
-      .confirmationDialog(
-        page.asked?.title ?? "", isPresented: Binding(get: { page.asked != nil }, set: { if !$0 { closeQuestion() } }),
-        titleVisibility: .visible
-      ) {
-        Button("Delete", role: .destructive) {
-          confirming = true
-          props.onConfirm([:])
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(12)
+        .contentMargins(.top, 0, for: .scrollContent)
+        .contentMargins(.bottom, pose.foot, for: .scrollContent)
+        .scrollIndicators(.hidden)
+        .refreshable { await reload() }
+        .confirmationDialog(
+          page.asked?.title ?? "", isPresented: Binding(get: { page.asked != nil }, set: { if !$0 { closeQuestion() } }),
+          titleVisibility: .visible
+        ) {
+          Button("Delete", role: .destructive) {
+            confirming = true
+            props.onConfirm([:])
+          }
+        } message: {
+          Text(page.asked?.message ?? "")
         }
-      } message: {
-        Text(page.asked?.message ?? "")
+        // Another trip starts at its lead, however far down the list it was picked from.
+        .onChange(of: "\(trip.id) \(returns)") {
+          withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { reader.scrollTo(Self.lead, anchor: .top) }
+        }
       }
     } else if let page, let problem = page.problem {
       List { told(page) }
@@ -370,6 +381,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
   // MARK: What the page asks of the screen
 
   private func open(_ day: String) {
+    if day == chosen ?? page?.trip?.id { return returns += 1 }
     chosen = day
     props.onOpenDay(["id": day])
   }

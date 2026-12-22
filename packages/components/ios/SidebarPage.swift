@@ -81,11 +81,14 @@ public struct SidebarPage<Content: View>: View {
     if let account, account.name != nil || account.signsOut {
       ToolbarItem(placement: .topBarTrailing) {
         Menu {
-          Section(account.name.map { "@\($0)" } ?? "") {
-            if account.signsOut {
+          if account.signsOut {
+            Section(account.name.map { "@\($0)" } ?? "") {
               Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive, action: signOut)
                 .disabled(account.signingOut)
             }
+          } else {
+            // Known by its device, it has no session to end; a menu with no row would never open.
+            Text(account.name.map { "@\($0)" } ?? "")
           }
         } label: {
           AccountPicture(avatar: account.avatar.flatMap(URL.init), initial: account.initial)
