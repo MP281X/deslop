@@ -14,6 +14,16 @@ public struct SidebarItem: Decodable, Equatable, Identifiable {
   // A state that needs a look, as a dot in its ink; it colours the count where there is one.
   var tone: String?
 
+  // What VoiceOver adds to the item: how many wait, and the state its dot shows.
+  var waiting: String {
+    let state = switch tone {
+    case "error": "Failed"
+    case "warning": "Needs a look"
+    default: tone?.capitalized
+    }
+    return [count.flatMap { $0 > 0 ? "\($0)" : nil }, state].compactMap { $0 }.joined(separator: ", ")
+  }
+
   // Two short lines, such as a day over its month.
   public init(id: String, top: String, bottom: String, title: String, label: String, dimmed: Bool, tone: String?) {
     self.id = id
@@ -325,15 +335,7 @@ private struct SidebarRail: View {
       .scrollTargetBehavior(WholeStops(step: Self.step, across: across))
       // Two stops before the one on show, so the next ones have the room.
       .onAppear { scroll(to: CGFloat(max((items.place(selected) ?? 0) - 2, 0)) * Self.step) }
-      .onChange(of: items) { before, _ in
-        // Items that come or go above leave the ones in view where they are.
-        let first = min(max(Int((scrolled / Self.step).rounded()), 0), before.ids.count - 1)
-        if let still = before.ids[max(first, 0)...].first(where: { items.place($0) != nil }), let now = items.place(still) {
-          let was = before.place(still) ?? now
-          if now != was { scroll(to: scrolled + CGFloat(now - was) * Self.step) }
-        }
-      }
-      .onChange(of: selected) { withAnimation(reduceMotion ? nil : .snappy) { reveal(selected) } }
+      .onChange(of: Shown(items: items, selected: selected)) { before, _ in follow(before) }
       // Turned or folded, the list starts again at the item on show.
       .id("\(across) \(room)")
       .frame(width: across ? length : 48, height: across ? 48 : length)
@@ -351,15 +353,36 @@ private struct SidebarRail: View {
     if across { place.scrollTo(x: start) } else { place.scrollTo(y: start) }
   }
 
-  // No further than it takes to have the item in view.
-  private func reveal(_ id: String) {
-    guard let index = items.place(id) else { return }
-    let start = CGFloat(index) * Self.step
-    if start < scrolled {
-      scroll(to: start)
-    } else if start + Self.step + Self.margin * 2 > scrolled + length {
-      scroll(to: start + Self.step + Self.margin * 2 - length)
+  @MainActor
+  private struct Shown: @MainActor Equatable {
+    let items: SidebarItems
+    let selected: String
+
+    static func == (one: Shown, other: Shown) -> Bool { one.selected == other.selected && one.items == other.items }
+  }
+
+  // Items that come or go above leave the ones in view where they are. The one on show is brought in view when it was just chosen, comes back after Undo or was in view before it moved; one the reader scrolled away from is left there.
+  private func follow(_ before: Shown) {
+    var start = scrolled
+    let first = min(max(Int((scrolled / Self.step).rounded()), 0), before.items.ids.count - 1)
+    if before.items != items,
+      let still = before.items.ids[max(first, 0)...].first(where: { items.place($0) != nil }),
+      let was = before.items.place(still), let now = items.place(still)
+    {
+      start += CGFloat(now - was) * Self.step
     }
+    let seen = before.items.place(selected).map { (scrolled - Self.step...scrolled + length).contains(CGFloat($0) * Self.step) }
+    if before.selected != selected || seen != false { start = revealing(selected, from: start) }
+    guard start != scrolled else { return }
+    withAnimation(before.items == items && !reduceMotion ? .snappy : nil) { scroll(to: start) }
+  }
+
+  // No further than it takes to have the item in view.
+  private func revealing(_ id: String, from start: CGFloat) -> CGFloat {
+    guard let index = items.place(id) else { return start }
+    let top = CGFloat(index) * Self.step
+    let foot = top + Self.step + Self.margin * 2
+    return foot > start + length ? foot - length : min(start, top)
   }
 
   private var list: some View {
@@ -404,6 +427,7 @@ private struct SidebarRail: View {
           .onTapGesture { open(id) }
           .accessibilityElement(children: .ignore)
           .accessibilityLabel(item.label ?? item.title)
+          .accessibilityValue(item.waiting)
           .accessibilityAddTraits(id == selected ? [.isButton, .isSelected] : .isButton)
           .accessibilityAction { open(id) }
       } else {
@@ -425,7 +449,7 @@ private struct SidebarRail: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 4.5)
             .frame(minWidth: 16, minHeight: 16)
-            .background(Color(uiColor: .systemRed), in: .capsule)
+            .background(item.tone.map { inks.style($0) } ?? AnyShapeStyle(Color(uiColor: .systemGray)), in: .capsule)
             .fixedSize()
             .offset(x: 7, y: -5)
         } else if let tone = item.tone {
