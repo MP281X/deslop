@@ -548,6 +548,12 @@ export function migrations(files: Context.Context<NoteFiles>) {
 				for (const column of ['body', 'content', 'rereadIssue', 'screenText', 'topics', 'transcript']) {
 					yield* sql`ALTER TABLE notes DROP COLUMN ${sql(column)}`
 				}
+			}),
+			// A note shows its document's first picture, so the copy kept beside it goes; the start removes its file.
+			'0025_drop_covers': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* sql`ALTER TABLE notes DROP COLUMN coverRevision`
+				yield* sql`ALTER TABLE notes DROP COLUMN image`
 			})
 		}),
 		table: 'notes_migrations'

@@ -111,17 +111,12 @@ export function notePage(screen: StashScreen, theme: Theme) {
 		empty: emptyOf(screen),
 		id: Option.map(note, Struct.get('id')),
 		lead: Option.flatMap(screen.article, shown =>
-			pipe(
-				shown.note.picture,
-				Option.orElse(() => shown.note.cover),
-				Option.map(key => ({
-					alt: shown.note.title,
-					height: Option.map(shown.size, Struct.get('height')),
-					instead: Option.filter(shown.note.cover, cover => cover !== key),
-					key,
-					width: Option.map(shown.size, Struct.get('width'))
-				}))
-			)
+			Option.map(shown.note.picture, key => ({
+				alt: shown.note.title,
+				height: Option.map(shown.size, Struct.get('height')),
+				key,
+				width: Option.map(shown.size, Struct.get('width'))
+			}))
 		),
 		loading: Option.isNone(screen.article) && PaneRead.is('Loading')(screen.notesRead),
 		meta: Option.map(screen.article, Struct.get('meta')),

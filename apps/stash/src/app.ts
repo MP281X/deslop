@@ -234,7 +234,7 @@ const Screen = Component.define({
 			leaveSearch: p.part((el, event: string) =>
 				el.on(event, () => (String.isEmpty(model.search.text) ? Message.CloseSearch() : undefined))
 			),
-			// A picture the sidebar could not draw stands aside for the note's cover, or its source's logo.
+			// A picture the sidebar could not draw stands aside.
 			lostPicture: p.part(
 				lostPicture(lost =>
 					Option.map(lostKey(model.thumbnails, lost.picture), key =>

@@ -7,8 +7,6 @@ import SwiftUI
 struct NotePicture: Decodable, Equatable, Identifiable {
   let key: String
   let alt: String
-  // The note's saved copy of it, shown when the picture itself cannot load.
-  var instead: String?
   var width: Double?
   var height: Double?
 
@@ -602,14 +600,10 @@ private struct PictureTile: View {
 }
 
 extension NotePicture {
-  // The picture, else its saved copy, decoded away from the screen's own thread.
+  // The picture, decoded away from the screen's own thread.
   func read(pixels: Int = Thumbnails.reader) async -> UIImage? {
-    for key in [key, instead].compactMap(\.self) where !Task.isCancelled {
-      guard let file = try? await Thumbnails.file(key: key, pixels: pixels), let url = URL(string: file) else { continue }
-      let read = Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: url.path)?.preparingForDisplay() }
-      if let image = await read.value { return image }
-    }
-    return nil
+    guard let file = try? await Thumbnails.file(key: key, pixels: pixels), let url = URL(string: file) else { return nil }
+    return await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: url.path)?.preparingForDisplay() }.value
   }
 
   // How many seconds a missing picture waits before it is asked for again, for as long as it is on screen.

@@ -137,10 +137,6 @@ it.layer(NodeServices.layer, {excludeTestServices: true})(test => {
 			assert.isTrue(Array.isReadonlyArrayNonEmpty(Option.toArray(note.document)))
 			const third = yield* serve(folder, asked, Option.none())
 			assert.deepStrictEqual((yield* third.notes.picture(NOTE, 0)).bytes, new Uint8Array([7]))
-			assert.deepStrictEqual(
-				(yield* third.notes.image(NOTE, yield* Effect.fromOption(note.coverRevision))).bytes,
-				new Uint8Array([7])
-			)
 			yield* Scope.close(third.scope, Exit.void)
 			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 2, organize: 1})
 		})

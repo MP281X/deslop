@@ -38,17 +38,7 @@ import {artwork} from './artwork.gen.ts'
 import {savedMatches} from './shared.ts'
 
 import {NoteId, NoteItem, NotesError, TagName} from '#notes/contract.ts'
-import {
-	CaptureOffer,
-	DroppedItem,
-	captureTarget,
-	coverPath,
-	isYouTube,
-	openTarget,
-	FROM,
-	Query,
-	sourceOf
-} from '#notes/shared.ts'
+import {CaptureOffer, DroppedItem, captureTarget, isYouTube, openTarget, FROM, Query, sourceOf} from '#notes/shared.ts'
 import {tagLabel} from '#rules/shared.ts'
 
 const SITES: Readonly<Record<string, string>> = {
@@ -233,9 +223,7 @@ function writtenNote(action: Action) {
 
 // Whether two readings of a note left it read the same: a repeat share that only moves its original link, or tags rebalanced apart from any read, is no read.
 const sameRead = Schema.toEquivalence(
-	NoteItem.json.mapFields(
-		Struct.pick(['coverRevision', 'failure', 'issue', 'pictures', 'retryAt', 'status', 'summary', 'title'])
-	)
+	NoteItem.json.mapFields(Struct.pick(['failure', 'issue', 'picture', 'retryAt', 'status', 'summary', 'title']))
 )
 
 // Whether the server is reading a note now.
@@ -539,24 +527,19 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 	const photo = Option.isSome(note.file)
 	const day = localDay(note.createdAt, now)
 	const mark = sourceMark(link, {photo})
-	const cover = Option.fromUndefinedOr(coverPath(note))
 	// Only the listing's own saved, revisioned pictures (including generated video stills) can be requested.
 	const prefix = `/api/notes/${note.id}/pictures/`
-	const picture = pipe(
+	const picture = Option.filter(
 		note.picture,
-		Option.filter(
-			path =>
-				String.startsWith(path, prefix) &&
-				Option.isSome(String.match(String.slice(path, prefix.length), /^\d{1,4}(?:\?v=\.read-[a-zA-Z0-9]+)?$/u))
-		),
-		Option.orElse(() => cover)
+		path =>
+			String.startsWith(path, prefix) &&
+			Option.isSome(String.match(String.slice(path, prefix.length), /^\d{1,4}(?:\?v=\.read-[a-zA-Z0-9]+)?$/u))
 	)
 	const author = Option.flatMap(note.author, caption)
 	return {
 		author,
 		// Who posted it, as "lena.makes"; the source is carried by its mark.
 		byline: Option.getOrElse(author, Function.constant('')),
-		cover,
 		// The day it was saved, as "13 Dec".
 		day,
 		description: note.summary,
@@ -584,9 +567,9 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 	}
 }
 
-// On a failed document picture, try the independently kept original cover before the source mark.
+// A note's picture, unless it would not load.
 export function availablePicture(thumbnails: Model['thumbnails'], note: ReturnType<typeof noteRow>) {
-	return Array.findFirst(Array.getSomes([note.picture, note.cover]), key => thumbnails[key] !== 'failed')
+	return Option.filter(note.picture, key => thumbnails[key] !== 'failed')
 }
 
 // The picture a list says would not load, by its key: it names one the device never got by that, and one it keeps by its file.

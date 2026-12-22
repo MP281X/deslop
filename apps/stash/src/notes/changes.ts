@@ -143,13 +143,11 @@ export function newNote(
 ) {
 	return {
 		author: Option.none(),
-		coverRevision: Option.as(file, 'original'),
 		document: Option.none(),
 		failure: Option.none(),
 		file,
 		id: input.id,
 		identity,
-		image: file,
 		issue: Option.none(),
 		lessons: Option.none(),
 		openUrl: Option.map(location, Struct.get('url')),

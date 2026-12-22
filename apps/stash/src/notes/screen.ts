@@ -188,8 +188,6 @@ export type Picture = typeof Picture.Type
 export const Picture = Schema.Struct({
 	alt: Schema.String,
 	height: Schema.OptionFromOptionalKey(Schema.Finite),
-	// The note's saved copy of it, for when the picture itself cannot load.
-	instead: Told,
 	key: Schema.String,
 	width: Schema.OptionFromOptionalKey(Schema.Finite)
 })
@@ -240,7 +238,6 @@ function partsOf(text: string, owner: PictureOwner, part: Partial<PagePart> & Pi
 							Array.map(group.pictures, found => ({
 								alt: found.alt,
 								height: Option.map(found.size, Struct.get('height')),
-								instead: Option.none(),
 								key: found.src,
 								width: Option.map(found.size, Struct.get('width'))
 							}))

@@ -16,7 +16,6 @@ import {
 	availablePicture,
 	begin,
 	initialModel,
-	keptFile,
 	landed,
 	landedShares,
 	noteRow,
@@ -47,7 +46,6 @@ const ID = NoteId.make('00000000-0000-4000-8000-000000000001')
 function note(status: NoteItem['status']) {
 	return {
 		author: Option.none(),
-		coverRevision: Option.none(),
 		createdAt: DateTime.makeUnsafe(0),
 		failure: Option.none(),
 		file: Option.none(),
@@ -55,7 +53,6 @@ function note(status: NoteItem['status']) {
 		issue: Option.none(),
 		openUrl: Option.none(),
 		picture: Option.none(),
-		pictures: 0,
 		retryAt: Option.none(),
 		status,
 		summary: '',
@@ -272,8 +269,8 @@ it('sends no second write on a note that is still waiting', () => {
 it('identifies a saved photo even when the organizer was unavailable', () => {
 	const photo = {
 		...note('failed'),
-		coverRevision: Option.some('original'),
 		file: Option.some('image/jpeg' as const),
+		picture: Option.some(`/api/notes/${ID}/pictures/0?v=.read-new`),
 		title: 'photo',
 		url: Option.none<string>()
 	}
@@ -284,7 +281,7 @@ it('identifies a saved photo even when the organizer was unavailable', () => {
 			now
 		)
 		assert.strictEqual(row.title, `Photo · ${dayOf(photo.createdAt, now)} ${inZone(photo.createdAt, 'second')}`)
-		assert.deepStrictEqual(row.picture, Option.some(`/api/images/${ID}/original`))
+		assert.deepStrictEqual(row.picture, photo.picture)
 		assert.strictEqual(row.reason, 'Check your AI key in Gateway.')
 		assert.strictEqual(row.line, 'Failed · Check your AI key in Gateway.')
 	}
@@ -364,22 +361,12 @@ it('uses only bundled marks and retains the original target when a title or byli
 	assert.deepStrictEqual(other.mark, {label: 'youtube.com.example.org', symbol: 'link'})
 })
 
-it('tries the saved cover when a picture fails and keeps a fresh revision independent of stale files', () => {
-	const post = note('ready')
+it('shows no picture once it would not load, and a new read shows its own', () => {
 	const path = `/api/notes/${ID}/pictures/0?v=.read-new`
-	const row = noteRow(
-		NoteItem.make({...post, coverRevision: Option.some('original'), picture: Option.some(path)}),
-		post.createdAt
-	)
-	const cover = `/api/images/${ID}/original`
-	const warm = {
-		[`/api/notes/${ID}/pictures/0?v=.read-old`]: {file: 'file:///old.jpg'},
-		[cover]: {file: 'file:///original.jpg'}
-	}
+	const row = noteRow(NoteItem.make({...note('ready'), picture: Option.some(path)}), note('ready').createdAt)
+	const warm = {[`/api/notes/${ID}/pictures/0?v=.read-old`]: 'failed' as const}
 	assert.deepStrictEqual(availablePicture(warm, row), Option.some(path))
-	assert.deepStrictEqual(availablePicture({...warm, [path]: 'failed'}, row), Option.some(cover))
-	assert.deepStrictEqual(keptFile(warm, cover), Option.some('file:///original.jpg'))
-	assert.deepStrictEqual(availablePicture({[cover]: 'failed', [path]: 'failed'}, row), Option.none())
+	assert.deepStrictEqual(availablePicture({...warm, [path]: 'failed'}, row), Option.none())
 })
 
 it('opens the home on the newest note that opens and keeps its body when that note is chosen', () => {

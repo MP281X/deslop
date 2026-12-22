@@ -31,7 +31,6 @@ import {Media} from '#media/server.ts'
 import {commentOf, fitPictures, hasVideo, parseUrl, webUrl} from '#notes/content.ts'
 import {Extraction, NoteId, NotesError, Organization, Picture, TagName} from '#notes/contract.ts'
 import type {Note} from '#notes/contract.ts'
-import {coverName} from '#notes/cover.ts'
 import {Notes} from '#notes/server.ts'
 import {canonical, captureTarget, sourceOf, UNCONFIRMED} from '#notes/shared.ts'
 import {asNotesError} from '#notes/writes.ts'
@@ -238,14 +237,12 @@ function* makeReader() {
 	const documentOf = Effect.fnUntraced(function* (note: Note, step: Step) {
 		const comment = String.trim(note.text)
 		if (Option.isSome(note.file)) {
-			const photo = yield* Effect.mapError(
-				fs.readFile(path.join(notes.directories.images, coverName(note.id, 'original'))),
-				cause =>
-					NotesError.make({
-						cause: Option.some(cause),
-						message: 'The saved photo could not be read.',
-						reason: Option.some('UnreadablePhoto')
-					})
+			const photo = yield* Effect.mapError(fs.readFile(path.join(notes.directories.images, note.id)), cause =>
+				NotesError.make({
+					cause: Option.some(cause),
+					message: 'The saved photo could not be read.',
+					reason: Option.some('UnreadablePhoto')
+				})
 			)
 			return {
 				author: Option.none<string>(),

@@ -19,7 +19,7 @@ const NOTE = Note.make({
 	savedAgainAs: Option.none()
 })
 
-it('uses a shared comment as the title and an uploaded photo as its preview', () => {
+it('uses a shared comment as the title', () => {
 	const link = newNote(
 		USER,
 		{id: CAPTURE.id, text: '  Read this https://example.com/article  '},
@@ -29,10 +29,6 @@ it('uses a shared comment as the title and an uploaded photo as its preview', ()
 		'link:https://example.com/article'
 	)
 	assert.deepStrictEqual([link.title, link.text], ['Read this', 'Read this https://example.com/article'])
-	assert.deepStrictEqual(
-		newNote(USER, CAPTURE, Option.none(), Option.some('image/jpeg'), Option.none(), 'image:00').image,
-		Option.some('image/jpeg')
-	)
 })
 
 it('keeps another share’s comment as written, once, while a retried capture stays unchanged', () => {

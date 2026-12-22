@@ -4,8 +4,8 @@ import {Digest} from 'effect/crypto'
 import type {SqlClient} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
-import {CoverRevision, Image, ImageType, Note, NoteId, NotePicture, NotesError} from './contract.ts'
-import {coverName} from './cover.ts'
+import {Image, ImageType, NoteId, NotePicture, NotesError} from './contract.ts'
+import type {Note} from './contract.ts'
 import {HEADER_BYTES, pictureSize} from './sizes.ts'
 
 // Old documents own their note id's directory. New ones own a fresh directory per read.
@@ -63,7 +63,10 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 		picture,
 		pictures,
 		refreshPeers,
-		replace: Effect.fnUntraced(function* (note: Note, input: Option.Option<Staged>) {
+		replace: Effect.fnUntraced(function* (
+			note: {readonly id: NoteId; readonly source: Note['source']},
+			input: Option.Option<Staged>
+		) {
 			const previous = yield* picture({noteId: note.id, position: 0})
 			const old = Option.flatMap(previous, Struct.get('fingerprint'))
 			const next = pipe(
@@ -102,23 +105,20 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 	const digest = yield* Digest.Digest
 
 	// A deleted note keeps its files while Undo can bring it back. One row that cannot be read must not stop the start, but which files are its own is then unknown.
-	const ownerRows = yield* sql`SELECT id, file, coverRevision FROM notes`
-	const Owner = Schema.Struct({
-		coverRevision: Schema.OptionFromNullOr(CoverRevision),
-		file: Schema.OptionFromNullOr(Schema.String),
-		id: NoteId
-	})
+	const ownerRows = yield* sql`SELECT id, file FROM notes`
+	const Owner = Schema.Struct({file: Schema.OptionFromNullOr(Schema.String), id: NoteId})
 	const owners = Array.getSomes(Array.map(ownerRows, row => Schema.decodeUnknownOption(Owner)(row)))
 	const documentRows = yield* sql`SELECT coalesce(folder, noteId) AS folder, noteId,
 		(source = 'TikTok' AND fingerprint IS NULL) AS hash
 		FROM note_pictures JOIN notes ON notes.id = note_pictures.noteId WHERE position = 0`
 	const Document = Schema.Struct({folder: Folder, hash: Schema.Int, noteId: NoteId})
 	const documents = Array.getSomes(Array.map(documentRows, row => Schema.decodeUnknownOption(Document)(row)))
-	const covers = HashSet.fromIterable(
-		Array.flatMap(owners, owner => [
-			...Array.fromOption(Option.map(owner.coverRevision, revision => coverName(owner.id, revision))),
-			...Array.fromOption(Option.liftPredicate<string>(owner.id, () => Option.isSome(owner.file)))
-		])
+	const photos = HashSet.fromIterable<string>(
+		pipe(
+			owners,
+			Array.filter(owner => Option.isSome(owner.file)),
+			Array.map(Struct.get('id'))
+		)
 	)
 	// Every folder any picture names, not only the first's, so a damaged first one never costs the rest.
 	const kept = HashSet.fromIterable(
@@ -137,7 +137,7 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 	})
 	// This runs before the workflow layer starts, including its automatic resumes.
 	if (owners.length === ownerRows.length && documents.length === documentRows.length) {
-		yield* sweep(directories.images, name => HashSet.has(covers, name))
+		yield* sweep(directories.images, name => HashSet.has(photos, name))
 		yield* sweep(directories.pictures, name => HashSet.has(kept, name))
 	} else {
 		yield* Effect.logWarning('A saved note could not be read, so unused files stay until it can')
@@ -161,19 +161,6 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 	}
 	return {
 		discard,
-		// A hard link keeps the original preview through later reads, even if a signed picture URL expires.
-		preview: Effect.fnUntraced(function* (note: Note, input: Option.Option<Staged>) {
-			if (Option.isSome(note.coverRevision) || Option.isNone(input)) return note
-			const destination = path.join(directories.images, coverName(note.id, input.value.fingerprint))
-			if (!(yield* fs.exists(destination))) {
-				yield* fs.link(path.join(directories.pictures, input.value.folder, '0'), destination)
-			}
-			return Note.make({
-				...Struct.pick(note, Struct.keys(Note.fields)),
-				coverRevision: Option.some(input.value.fingerprint),
-				image: Option.some(Array.headNonEmpty(input.value.types))
-			})
-		}),
 		// A late request must never cache new bytes under the discarded read's revision.
 		read: Effect.fnUntraced(function* (row: Option.Option<Stored>, position: number, revision: Option.Option<string>) {
 			if (Option.isNone(row) || (Option.isSome(revision) && !Option.contains(revision, row.value.folder))) {

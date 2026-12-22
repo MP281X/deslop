@@ -9,7 +9,7 @@ import {Query} from '#notes/shared.ts'
 // What the person reads of the notes: the list and its changes, a note's text, and the pictures its post shows.
 export function listingQueries(sql: SqlClient.SqlClient) {
 	// Repeated TikTok title slides use the next image when available. Documents keep their original order.
-	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['picture', 'pictures'])))},
+	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['picture'])))},
 			(SELECT '/api/notes/' || id || '/pictures/' ||
 				CASE WHEN first.fingerprint IS NOT NULL AND EXISTS (
 					SELECT 1 FROM note_pictures peer JOIN saved_notes ON saved_notes.id = peer.noteId
@@ -17,8 +17,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 				) AND EXISTS (SELECT 1 FROM note_pictures WHERE noteId = notes.id AND position = 1)
 				THEN '1' ELSE '0' END || coalesce('?v=' || first.folder, '')
 			 FROM note_pictures first WHERE first.noteId = notes.id AND first.position = 0) AS picture,
-			(SELECT count(*) FROM note_pictures WHERE noteId = notes.id) AS pictures, (
-			SELECT json_group_array(tag) FROM (SELECT tag FROM note_tags WHERE noteId = notes.id ORDER BY position)
+			(SELECT json_group_array(tag) FROM (SELECT tag FROM note_tags WHERE noteId = notes.id ORDER BY position)
 		) AS tags`
 
 	// No query is every note.

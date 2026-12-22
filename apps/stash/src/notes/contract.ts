@@ -1,4 +1,4 @@
-import {Result, Array, Effect, Function, HashSet, Schema, String, Struct, pipe, Option} from 'effect'
+import {Result, Array, Function, HashSet, Schema, String, Struct, pipe, Option} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -101,9 +101,6 @@ export const Source = Schema.Literals(['TikTok', 'X', 'Website', 'Note'])
 export type ImageType = typeof ImageType.Type
 export const ImageType = Schema.Literals(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
 
-export type CoverRevision = typeof CoverRevision.Type
-export const CoverRevision = Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{64})$/u))
-
 // Only a photo arrives as a file; links, videos among them, arrive as text.
 export type FileType = typeof FileType.Type
 export const FileType = Schema.Literal('image/jpeg')
@@ -130,7 +127,6 @@ export const NoteStatus = Schema.Literals(['organizing', 'ready', 'failed'])
 // One row of `notes`, and what the server, the web and the phone know a note by: absent is `Option.none()` in code, NULL in the row and a missing key on the wire.
 export class Note extends Model.Class<Note>('Note')({
 	author: Model.FieldOption(Schema.String),
-	coverRevision: Model.FieldOption(CoverRevision),
 	createdAt: Model.DateTimeInsertFromNumber,
 	// When a deleted note goes for good; until then Undo, or saving it again, brings it back.
 	deleteAt: Model.Field({select: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
@@ -143,7 +139,6 @@ export class Note extends Model.Class<Note>('Note')({
 	id: NoteId,
 	// What makes a later capture this note, from `captureKey` or `imageKey`; only a new note writes it, and an older duplicate kept apart has none.
 	identity: Model.Field({insert: Schema.String, select: Schema.OptionFromNullOr(Schema.String)}),
-	image: Model.FieldOption(ImageType),
 	issue: Model.FieldOption(Schema.String),
 	// The rules the note teaches, which its tags' pages are distilled from.
 	lessons: Lesson.pipe(Schema.Array, Schema.fromJsonString, Model.FieldOption),
@@ -174,7 +169,6 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 		'deleteAt',
 		'document',
 		'identity',
-		'image',
 		'lessons',
 		'openUrlOrder',
 		'readAt',
@@ -186,10 +180,8 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 		'status',
 		'text'
 	]),
-	// The first picture of the document, the cover of a note not read whole yet.
+	// The first picture of the document, or the photo saved; a new read gives it a new address.
 	picture: Model.FieldOption(Schema.String),
-	// How many pictures the read document keeps, counted from its pictures; none before it is read whole. A copy saved before the count was sent reads as none, so it still opens offline.
-	pictures: Schema.Int.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
 	// The scheduler alone decides whether another attempt is due.
 	retryAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	status: NoteStatus,

@@ -166,21 +166,6 @@ it.layer(notesLayer)(test =>
 
 it.layer(notesLayer)(test =>
 	test.effect(
-		'keeps the first thumbnail when the document later loses its picture',
-		Effect.fnUntraced(function* () {
-			const notes = yield* Notes
-			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'https://example.com/post'}))
-			yield* readWith(notes, [new Uint8Array([5])], 'interface')
-			const cover = yield* Effect.fromOption((yield* notes.get(FIRST)).coverRevision)
-			yield* readWith(notes, [], 'interface')
-			assert.deepStrictEqual((yield* notes.image(FIRST, cover)).bytes, new Uint8Array([5]))
-			assert.instanceOf(yield* Effect.flip(notes.picture(FIRST, 0)), NotesError)
-		})
-	)
-)
-
-it.layer(notesLayer)(test =>
-	test.effect(
 		'leaves a newer share pending when the previous read answers or fails',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
@@ -202,10 +187,7 @@ it.layer(notesLayer)(test =>
 			})
 			yield* notes.persist(FIRST, NoteChange.cases.fail.make({failure: 'Transient', issue: 'Stale'}), version)
 			const pending = yield* notes.get(FIRST)
-			assert.deepStrictEqual(
-				[pending.status, pending.document, pending.coverRevision],
-				['organizing', Option.none(), Option.none()]
-			)
+			assert.deepStrictEqual([pending.status, pending.document], ['organizing', Option.none()])
 			assert.deepStrictEqual(yield* found('added'), [FIRST])
 			assert.instanceOf(yield* Effect.flip(notes.picture(FIRST, 0)), NotesError)
 		})
@@ -480,10 +462,10 @@ it.layer(notesLayer)(test =>
 				yield* fs.readDirectory(notes.directories.images),
 				yield* fs.readDirectory(notes.directories.pictures)
 			]
-			// One picture that lost its folder, then a note whose cover cannot be told.
+			// One picture that lost its folder, then a note whose id cannot be read.
 			for (const damage of [
 				sql`UPDATE note_pictures SET folder = NULL WHERE position = 0`,
-				sql`UPDATE notes SET coverRevision = 'damaged', file = NULL WHERE id = ${FIRST}`
+				sql`INSERT INTO notes (id, createdAt, requester, source, status, title, summary, text) VALUES ('damaged', 0, ${USER}, 'Note', 'ready', '', '', '')`
 			]) {
 				yield* damage
 				yield* pipe(Notes.layer(notes.directories.root), Layer.fresh, Layer.build)
@@ -544,6 +526,7 @@ it.layer(notesLayer)(test =>
 			const jpeg = new Uint8Array([0xff, 0xd8, 9, 0xff, 0xd9])
 			const gone = yield* Deferred.make<void>()
 			yield* notes.captureFile(USER, {body: Stream.make(jpeg), id: FIRST, type: 'image/jpeg'})
+			assert.deepStrictEqual((yield* notes.picture(FIRST, 0)).bytes, jpeg)
 			yield* readWith(notes, [jpeg], 'interface')
 			yield* notes.remove(FIRST)
 			const stop = (yield* Reactivity.Reactivity).registerUnsafe(['notes'], () => {

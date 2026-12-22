@@ -94,8 +94,7 @@ function untilStored<A, E extends NotesError | SqlError.SqlError | Schema.Schema
 export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 	sql: SqlClient.SqlClient,
 	runs: Runs['Service'],
-	reactivity: Reactivity.Reactivity,
-	preview: (note: Note, input: Option.Option<Staged>) => Effect.Effect<Note, PlatformError.PlatformError>
+	reactivity: Reactivity.Reactivity
 ) {
 	function reindex(id: NoteId) {
 		return indexNotes(sql, sql`id = ${id}`)
@@ -360,9 +359,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		})
 		const previous = yield* pictures.replace(note, input.pictures)
 		yield* storeChange(
-			yield* Effect.catch(preview(note, input.pictures), error =>
-				Effect.as(Effect.logWarning('The fallback preview could not be kept', error), note)
-			),
+			note,
 			NoteChange.cases.read.make({
 				author: input.author,
 				document: input.document,

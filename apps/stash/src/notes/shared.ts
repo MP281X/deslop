@@ -17,7 +17,6 @@ import {
 } from 'effect'
 
 import {NoteId, NotesError} from './contract.ts'
-import type {NoteItem} from './contract.ts'
 
 const X_HOSTS = ['twitter.com', 'www.twitter.com', 'mobile.twitter.com', 'x.com', 'www.x.com', 'mobile.x.com']
 
@@ -217,10 +216,6 @@ export function openTarget(note: {openUrl: Option.Option<string>; url: Option.Op
 		Option.orElse(() => note.url),
 		Option.filter(isWebLink)
 	)
-}
-
-export function coverPath(note: {readonly coverRevision: NoteItem['coverRevision']; readonly id: NoteId}) {
-	return Option.getOrUndefined(Option.map(note.coverRevision, revision => `/api/images/${note.id}/${revision}`))
 }
 
 // The link a drop holds, with the scheme it may lack, or why none can be saved.

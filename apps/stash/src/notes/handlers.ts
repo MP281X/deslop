@@ -11,7 +11,6 @@ import {CurrentUser} from '@deslop/runtime/shared/auth'
 
 import {
 	Capture,
-	CoverRevision,
 	FileType,
 	NoteId,
 	NotesCursor,
@@ -226,23 +225,15 @@ export const notesToolHandlers = notesTools.toLayer(
 		const reader = yield* Reader
 		const media = yield* Media
 
-		// A note's picture inside the view, small: the one its row shows, or the cover kept apart from it. One that cannot be read or shrunk leaves the row its source's logo.
+		// The picture a note's row shows inside the view, small. One that cannot be read or shrunk leaves the row without.
 		const inlined = Effect.fnUntraced(function* (note: NoteItem) {
 			return yield* pipe(
-				[
-					...Option.toArray(
-						pipe(
-							note.picture,
-							Option.flatMap(String.match(/\/pictures\/(?<position>\d{1,4})/u)),
-							Option.flatMap(found => Number.parse(found[1] ?? '')),
-							Option.map(at => notes.picture(note.id, at))
-						)
-					),
-					...Option.toArray(Option.map(note.coverRevision, revision => notes.image(note.id, revision))),
-					Effect.fail(noPicture)
-				],
-				Array.map(Effect.flatMap(media.thumbnail)),
-				Effect.firstSuccessOf,
+				note.picture,
+				Option.flatMap(String.match(/\/pictures\/(?<position>\d{1,4})/u)),
+				Option.flatMap(found => Number.parse(found[1] ?? '')),
+				Effect.fromOption,
+				Effect.flatMap(at => notes.picture(note.id, at)),
+				Effect.flatMap(media.thumbnail),
 				Effect.map(bytes => `data:image/jpeg;base64,${Base64.encode(bytes)}`),
 				Effect.option
 			)
@@ -324,8 +315,6 @@ export const notesToolHandlers = notesTools.toLayer(
 	})
 )
 
-const coverParams = HttpRouter.schemaPathParams(Schema.Struct({id: NoteId, revision: CoverRevision}))
-
 const pictureParams = HttpRouter.schemaPathParams(
 	Schema.Struct({id: NoteId, position: Schema.FiniteFromString.check(Schema.isInt())})
 )
@@ -344,13 +333,6 @@ function refusal(error: NotesError) {
 				Match.when('Removed', () => Effect.succeed(HttpServerResponse.text(error.message, {status: 410}))),
 				Match.orElse(() => Effect.fail(error))
 			)
-	})
-}
-
-function image(found: Image) {
-	return HttpServerResponse.uint8Array(found.bytes, {
-		contentType: found.type,
-		headers: {'cache-control': 'private, max-age=300'}
 	})
 }
 
@@ -403,21 +385,17 @@ export const notesHttp = layerHttp(
 			),
 			route.member(
 				'GET',
-				'/api/images/:id/:revision',
-				Effect.gen(function* () {
-					const params = yield* coverParams
-					return image(yield* notes.image(params.id, params.revision))
-				})
-			),
-			route.member(
-				'GET',
 				'/api/notes/:id/pictures/:position',
 				Effect.gen(function* () {
 					const params = yield* pictureParams
 					const query = yield* HttpServerRequest.schemaSearchParams(
 						Schema.Struct({v: Schema.OptionFromOptionalKey(Schema.String)})
 					)
-					return image(yield* notes.picture(params.id, params.position, query.v))
+					const found = yield* notes.picture(params.id, params.position, query.v)
+					return HttpServerResponse.uint8Array(found.bytes, {
+						contentType: found.type,
+						headers: {'cache-control': 'private, max-age=300'}
+					})
 				})
 			)
 		]
