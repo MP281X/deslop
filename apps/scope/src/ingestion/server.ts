@@ -77,30 +77,24 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			}
 		})
 
-		const pruneBatch = Effect.fnUntraced(function* (cutoff: DateTime.Utc) {
+		// One step of a clean-up, and whether there was anything to do. The spans the last step left go before it chooses more, in one transaction: a trace that arrived in between could otherwise take the number of one whose spans are still there.
+		const pruneBatch = Effect.fnUntraced(function* (now: DateTime.Utc) {
 			if (yield* store.dropSpans()) return true
-			const change = yield* store.deleteTraces(Option.some(cutoff))
+			const expired = DateTime.subtractDuration(now, Duration.days(30))
+			const change = yield* store.deleteTraces(Option.some(expired))
 			yield* publish(change)
-			const metrics = yield* store.deleteMetrics(Option.some(cutoff))
+			const metrics = yield* store.deleteMetrics(Option.some(expired))
 			if (metrics) yield* Reactivity.invalidate(['metrics'])
-			return change.changed || metrics
-		}, sql.withTransaction)
-		// Successful passes and handshakes are most of what arrives and tell nothing once their day is over.
-		const dropBatch = Effect.fnUntraced(function* (cutoff: DateTime.Utc) {
-			const change = yield* store.dropRoutine(cutoff)
-			yield* publish(change)
-			return change.judged > 0
+			if (change.changed || metrics) return true
+			// Successful passes and handshakes are most of what arrives and tell nothing once their day is over.
+			const routine = yield* store.dropRoutine(DateTime.subtractDuration(now, Duration.days(1)))
+			yield* publish(routine)
+			return routine.judged > 0
 		}, sql.withTransaction)
 		// Thirty days of telemetry cover the longest time frame. A batch holds the event loop, so requests and exporters get it back after each.
 		yield* Effect.gen(function* () {
 			const now = yield* DateTime.now
-			// The spans a batch left go before more traces do.
-			while (
-				(yield* pruneBatch(DateTime.subtractDuration(now, Duration.days(30)))) ||
-				(yield* dropBatch(DateTime.subtractDuration(now, Duration.days(1))))
-			) {
-				yield* Effect.sleep(PAUSE)
-			}
+			while (yield* pruneBatch(now)) yield* Effect.sleep(PAUSE)
 		}).pipe(
 			Effect.ensuring(Ref.set(cleared, true)),
 			Effect.andThen(sql.withTransaction(boundSize)),

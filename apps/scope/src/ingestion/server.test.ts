@@ -770,19 +770,24 @@ it.layer(metricLayer)(test =>
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			const sql = yield* SqlClient.SqlClient
-			// Runs a millisecond apart: two passes, a failure, then five passes.
+			// Runs a millisecond apart: two passes, a failure, then five passes. The failure is stored last, and a subscription of the same name is no run.
 			yield* ingestion.ingestTraces(
-				yield* serverExport(
-					'@deslop/stash-server',
-					Array.makeBy(8, run =>
-						spanIn(10 + run, {
+				yield* serverExport('@deslop/stash-server', [
+					...Array.makeBy(8, run =>
+						spanIn(run === 2 ? 99 : 10 + run, {
 							endTimeUnixNano: `${run + 2}000000`,
 							name: 'Push.round',
 							startTimeUnixNano: `${Number.increment(run)}000000`,
 							...(run === 2 && {status: {code: 2}})
 						})
-					)
-				),
+					),
+					spanIn(50, {
+						attributes: [{key: 'rpc.stream', value: {boolValue: true}}],
+						endTimeUnixNano: '4000000',
+						name: 'Push.round',
+						startTimeUnixNano: '3500000'
+					})
+				]),
 				'identified'
 			)
 			// The same name in another app says nothing of this one.
@@ -799,7 +804,7 @@ it.layer(metricLayer)(test =>
 					Result: Schema.Struct({start: Schema.Finite}),
 					execute: () => sql`SELECT start FROM traces ORDER BY start`
 				})(),
-				[{start: 3}, {start: 4}, {start: 5}, {start: 6}]
+				[{start: 3}, {start: 3.5}, {start: 4}, {start: 5}, {start: 6}]
 			)
 		})
 	)

@@ -306,15 +306,12 @@ export const migrations = {
 			WHERE metrics.id = labels.key AND metrics.attributes <> labels.value
 		`
 	}),
-	// Each trace is judged once, a day after it arrived: a routine success goes, the rest stay their thirty days. What is stored already is judged in the same small batches, a trace deleted before all its spans is named until they are gone, and a route that failed is counted until enough of its passes are kept.
+	// Each trace is judged once, a day after it arrived: a routine success goes, the rest stay their thirty days. What is stored already is judged in the same small batches, and a trace deleted before all its spans is named until they are gone.
 	'0017_judged_traces': Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`ALTER TABLE traces ADD COLUMN judged INTEGER NOT NULL DEFAULT 0`
 		yield* sql`CREATE INDEX traces_unjudged ON traces (receivedAt, id) WHERE NOT judged`
 		yield* sql`CREATE TABLE dropped_traces (trace INTEGER PRIMARY KEY NOT NULL) STRICT`
-		yield* sql`CREATE TABLE recoveries (
-			service TEXT NOT NULL, name TEXT NOT NULL, passes INTEGER NOT NULL, PRIMARY KEY (service, name)
-		) STRICT, WITHOUT ROWID`
 	}),
 	// No read showed a trace's label, and nothing sends one.
 	'0018_trace_label': Effect.gen(function* () {
