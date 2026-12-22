@@ -42,6 +42,34 @@ it('names an HTTP server span by its route, and an unrouted one apart from every
 	assert.deepStrictEqual(Array.map(rows.spans, Struct.get('name')), ['GET /api/notes', 'GET (no route)'])
 })
 
+it('keeps no credential or person in a name or in the words of a structured log line', () => {
+	const named = spansOf(
+		exported('stash-server', [
+			span({name: 'fetch token=sample'}),
+			span({name: 'GET /users/alice?tab=stars', spanId: '2222222222222222'})
+		]),
+		RECEIVED
+	)
+	assert.deepStrictEqual(Array.map(named.spans, Struct.get('name')), ['fetch [private]', 'GET /users/:user'])
+	const body = {
+		kvlistValue: {
+			values: [
+				{key: 'message', value: {stringValue: 'signed in'}},
+				{key: 'token', value: {stringValue: 'sample-key'}},
+				{key: 'by', value: {kvlistValue: {values: [{key: 'user.name', value: {stringValue: 'alice'}}]}}}
+			]
+		}
+	}
+	const lines = logGroups(
+		Schema.decodeSync(LogsRequest)({resourceLogs: [{scopeLogs: [{logRecords: [{body, timeUnixNano: '0'}]}]}]})
+	)
+	const log = Option.getOrThrow(Array.head(lines.groups[0]?.records ?? []))
+	assert.strictEqual(
+		logOf(senderOf(Option.none()), log, LogId.make(1), RECEIVED, Duration.zero).message,
+		'message signed in by'
+	)
+})
+
 it('calls a failed span denied when every exception is an AuthError or the response is a 401', () => {
 	const failed = {status: {code: 2}}
 	const rows = spansOf(

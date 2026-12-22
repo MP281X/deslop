@@ -15,22 +15,15 @@ import type {FoundTrace, ListOperationsParams} from './contract.ts'
 
 import {SpanLocator, appName, sideOf} from '#telemetry/contract.ts'
 import type {Attributes, CountedOperation, DiagnosticLog, TraceId} from '#telemetry/contract.ts'
-import {diagnosticText, failureMessage, logLevelOf} from '#telemetry/shared.ts'
+import {diagnosticText, failureMessage, isPrivateAttribute, logLevelOf} from '#telemetry/shared.ts'
 
 // One flat object of primitive attribute values, without keys that only repeat the span or carry no diagnosis.
-export function attributesFlat(attributes: Attributes, name: string, options: {readonly failedSpan: boolean}) {
+export function attributesFlat(attributes: Attributes, name: string) {
 	const entries = pipe(
 		Record.toEntries(attributes),
 		Array.flatMap(entry => {
 			const value = entry[1]
-			if (
-				Option.isSome(
-					String.match(
-						entry[0],
-						/(?:authorization|cookie|token|secret|password|api[_-]?key|^url\.(?:full|query|fragment|user|password)$)/iu
-					)
-				)
-			) {
+			if (entry[0] === 'url.full' || isPrivateAttribute(entry[0])) {
 				return []
 			}
 			if (Predicate.isString(value)) return [[entry[0], diagnosticText(value)] as const]
@@ -53,9 +46,7 @@ export function attributesFlat(attributes: Attributes, name: string, options: {r
 				return false
 			}
 			if (key === 'http.request.method' && String.startsWith(name, `${value}`)) return false
-			if (key === 'client.address' && (value === '127.0.0.1' || value === '::1')) return false
 			if (key === 'rpc.method' && value === name) return false
-			if (key === 'user_agent.original' && !options.failedSpan) return false
 			return value !== name
 		})
 	)
@@ -69,14 +60,15 @@ export function phrase(text: string) {
 
 export function traceRow(row: FoundTrace) {
 	const side = sideOf(row.service, row.runtime)
-	const relay = Option.flatMap(row.relay, attributes => attributesFlat(attributes, 'Gateway.call', {failedSpan: false}))
+	const relay = Option.flatMap(row.relay, attributes => attributesFlat(attributes, 'Gateway.call'))
 	const error = Option.map(failureMessage(row), diagnosticText)
 	return TraceRow.make({
 		app: appName(row.service),
 		at: row.start,
-		failure: Option.map(row.broken, span =>
-			Option.match(error, {onNone: () => span, onSome: message => `${span}: ${message}`})
-		),
+		failure: Option.map(row.broken, broken => {
+			const span = diagnosticText(broken)
+			return Option.match(error, {onNone: () => span, onSome: message => `${span}: ${message}`})
+		}),
 		id: row.id,
 		ms: row.duration.pipe(Duration.toMillis, Number.round(1), Duration.millis),
 		operation: diagnosticText(row.name),

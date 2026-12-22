@@ -338,7 +338,7 @@ export function screenOf(model: Model, now: DateTime.Utc, metric: TimelineMetric
 						Record.get(totals, target.app),
 						Option.filter(value => value.count > 0),
 						Option.map(value => {
-							const path = scopePath(target.app, {failures: true, range: read.range})
+							const path = scopePath(target.app, {range: read.range})
 							return {label: `${value.count} err ↗`, path, url: new URL(path, target.origin).href}
 						})
 					)

@@ -1,4 +1,5 @@
-import {Array, Duration, Function, HashSet, Number, Option, Predicate, String, Struct, pipe} from 'effect'
+import {Array, Duration, Function, HashSet, Number, Option, Predicate, Record, String, pipe} from 'effect'
+import type {Schema} from 'effect'
 
 import {LOG_LEVELS, SpanLocator} from './contract.ts'
 import type {LogLevel, OperationState, TraceSpan} from './contract.ts'
@@ -41,9 +42,6 @@ export const HTTP_REASONS: Readonly<Record<string, string>> = {
 export const BASELINE_MIN_SAMPLES = 5
 // Historical lookback for the usual baseline duration (7 days).
 export const BASELINE_DAYS = 7
-// Excess above usual must exceed both a relative ratio and a small ms floor so fast-op jitter never flashes orange.
-export const EXCESS_RATIO = 1.05
-export const EXCESS_MIN_MS = 5
 // Reliable operation-level slowness thresholds.
 export const SLOW_RATIO = 1.5
 export const SLOW_MIN_EXCESS_MS = 50
@@ -56,18 +54,6 @@ export const OPERATION_STATE_RANK: Readonly<Record<OperationState, number>> = {
 	partial: 1,
 	recovered: 3,
 	slow: 2
-}
-
-// Excess duration above a reliable usual baseline; returns 0 when within usual or when no reliable baseline exists.
-export function excessOverUsual(durationMs: number, usualMs: Option.Option<number>) {
-	return Option.match(usualMs, {
-		onNone: Function.constant(0),
-		onSome: usual => {
-			if (usual < 0 || durationMs <= usual * EXCESS_RATIO) return 0
-			const delta = durationMs - usual
-			return delta >= EXCESS_MIN_MS ? delta : 0
-		}
-	})
 }
 
 // Whether an operation's current duration is reliably slower than its usual baseline.
@@ -144,54 +130,84 @@ export function brokenSpans(spans: readonly TraceSpan[]) {
 	)
 }
 
-// Where a run spent its time: the span whose own time, its length less its children's, is longest, the root left out; none when the run is the root alone.
-export function slowestSpan(spans: readonly TraceSpan[]) {
-	const children = pipe(
-		spans,
-		Array.flatMap(span => Option.toArray(Option.map(span.parent, parent => ({key: SpanLocator.key(parent), span})))),
-		Array.groupBy(Struct.get('key'))
-	)
-	return pipe(
-		spans,
-		Array.filter(span => span.depth > 0),
-		Array.map(span => ({
-			own: Number.max(
-				0,
-				Duration.toMillis(span.durationMs) -
-					Number.sumAll(
-						Array.map(children[SpanLocator.key(span)] ?? [], child => Duration.toMillis(child.span.durationMs))
-					)
-			),
-			span
-		})),
-		Array.reduce(Option.none<{readonly own: number; readonly span: TraceSpan}>(), (slowest, entry) =>
-			Option.exists(slowest, found => found.own >= entry.own) ? slowest : Option.some(entry)
-		),
-		Option.map(Struct.get('span'))
-	)
-}
-
 export function httpStatusLabel(code: string) {
 	const reason = HTTP_REASONS[code]
 	return Predicate.isUndefined(reason) ? `HTTP ${code}` : `HTTP ${code} · ${reason}`
 }
 
-// Apply the same boundary to result text, timeline logs and expanded details.
-export function diagnosticText(text: string) {
-	return pipe(
-		text,
-		String.replaceAll(/https?:\/\/[^\s]+/giu, '[URL]'),
-		String.replaceAll(/\b(?:Bearer|Basic)\s+[^\s,;]+/giu, '[credential]'),
-		String.replaceAll(
-			/\b(?:authorization|cookie|password|token|secret|api[_-]?key)\s*[:=]\s*[^\r\n]+/giu,
-			'[credential]'
+// Whether an attribute's key says it holds a credential, what an address carries or who a visitor is. How many tokens a model used is none of them.
+export function isPrivateAttribute(key: string) {
+	return (
+		Option.isNone(String.match(key, /^gen_ai\.usage\.\w+_tokens$/u)) &&
+		Option.isSome(
+			String.match(
+				key,
+				/authorization|cookie|token|secret|passw(?:or)?d|credential|api[._-]?key|forwarded|e-?mail|(?:^|[._-])user(?:[._-]?(?:agent|id|login|name)|[._-]profile[\w.-]*)$|(?:^|[._-])ip$|(?:client|remote)[._-]?(?:addr(?:ess)?|ip)$|^(?:client|enduser|user|user_agent)\.|^http\.(?:client_ip|request\.header\.)|^net(?:work)?\.(?:sock\.)?peer|^url\.(?:query|fragment|user)$/iu
+			)
 		)
 	)
+}
+
+function leaves(value: Schema.Json): string[] {
+	if (Array.isArray<Schema.Json>(value)) return Array.flatMap(value, leaves)
+	if (String.isString(value) || Predicate.isNumber(value) || Predicate.isBoolean(value)) return [`${value}`]
+	// OTLP sends each pair as its key beside its value.
+	if (Predicate.isNull(value) || (String.isString(value['key']) && isPrivateAttribute(value['key']))) return []
+	return Array.flatMap(Record.toEntries(value), entry => (isPrivateAttribute(entry[0]) ? [] : leaves(entry[1])))
+}
+
+// The words of a structured value, as a log line or an attribute can be one, without what its private keys hold.
+export function wordsIn(value: Schema.Json) {
+	return Array.join(leaves(value), ' ')
+}
+
+// An address or a path without its query and its account, either of which can carry a key, and without the person it is about, as GitHub's `/users/name`.
+export function plainAddress(text: string) {
+	return pipe(
+		text,
+		String.replaceAll(/(?<=\/[^\s?#]*)[?#]\S*/gu, ''),
+		String.replaceAll(/(?<=:\/\/)[^\s/@]*@/gu, ''),
+		String.replaceAll(/(?<=\/users\/)[^\s/]+/gu, ':user')
+	)
+}
+
+// Words without the credentials and the people in them, as every name and text leaves here: what a private key holds, and an address of either kind. A line can be a megabyte, so a key is only looked for within a bounded word.
+export function publicText(text: string) {
+	return pipe(
+		text,
+		String.replaceAll(/\b(?:Bearer|Basic)\s+[^\s,;]+/giu, '[private]'),
+		String.replaceAll(
+			/["']?(?<![\w-])[\w-]{0,64}(?:authorization|cookie|passw(?:or)?d|token|secret|api[_-]?key|credential)[\w-]{0,64}["']?\s*[:=]\s*[^\r\n]+/giu,
+			'[private]'
+		),
+		// Who a visitor is ends with its value, so the words after it stay.
+		String.replaceAll(
+			/["']?(?<![\w.-])[\w.-]{0,64}(?:user[._-]?(?:agent|id|login|name)|e-?mail|(?:client|connecting|real|remote)[._-]?(?:addr(?:ess)?|ip))["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;)}\]]+)/giu,
+			'[private]'
+		),
+		String.replaceAll(/(?<![\w.+-])[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/giu, '[private]'),
+		plainAddress
+	)
+}
+
+// The same boundary for result text, timeline logs and expanded details, which leave out whole addresses too.
+export function diagnosticText(text: string) {
+	return pipe(text, String.replaceAll(/https?:\/\/[^\s]+/giu, '[URL]'), publicText)
 }
 
 function clipped(limit: number) {
 	return (text: string) =>
 		text.length <= limit ? text : `${String.trimEnd(String.slice(text, 0, Number.decrement(limit)))}…`
+}
+
+// A clause as words for a person: without the marks left where an address or something private stood, and none at all where what is left is data or code, not a sentence.
+function wordsOf(clause: string) {
+	return pipe(
+		clause,
+		String.replaceAll(/\s*(?:\b(?:at|by|for|from|of|to|via)\s+)?\[(?:URL|private)\]/giu, ''),
+		String.trim,
+		Option.liftPredicate(text => Option.isSome(String.match(text, /^[\p{L}\p{N}“‘'"][^{}<>]*$/u)))
+	)
 }
 
 // Prefer the actual error over progress, retries, command arguments and stack frames.
@@ -229,7 +245,7 @@ export function failureSummary(raw: string) {
 		String.trim
 	)
 	const parts = String.split(message, /(?:[.;]\s+|:\s+|\s+\(caused by|\s+at \S+\s*\()/iu)
-	const clause = String.isNonEmpty(parts[0]) ? parts[0] : 'Operation failed'
+	const clause = Option.getOrElse(wordsOf(parts[0]), Function.constant('Operation failed'))
 	const status = Option.getOrUndefined(
 		String.match(
 			message,
@@ -252,7 +268,9 @@ export function failureSummary(raw: string) {
 	return {
 		detail: pipe(
 			[
-				youtube ? `yt-dlp: ${clause}` : context,
+				youtube
+					? `yt-dlp: ${clause}`
+					: pipe(Option.fromUndefinedOr(context), Option.flatMap(wordsOf), Option.getOrUndefined),
 				issuer ? 'Missing issuer' : undefined,
 				Predicate.isUndefined(curl) ? undefined : `curl ${curl}`
 			],
@@ -268,11 +286,20 @@ export function failureSummary(raw: string) {
 
 export function logSummary(message: string, level: string) {
 	if (level === 'error') return failureSummary(message).headline
-	if (Option.isNone(String.match(message, /[\r\n]/u))) return message
-	return pipe(message, diagnosticText, String.split(/[\r\n]+/u), Array.headNonEmpty, clipped(68))
+	const text = diagnosticText(message)
+	if (Option.isNone(String.match(text, /[\r\n]/u))) return text
+	return pipe(text, String.split(/[\r\n]+/u), Array.headNonEmpty, clipped(68))
 }
 
 // A bounded cause for each run on a live route, including the accessible label.
 export function diagnosis(span: Parameters<typeof failureMessage>[0]) {
 	return Option.map(failureMessage(span), message => failureSummary(message).headline)
+}
+
+// Rows name the cause alone. The waterfall identifies the span, or it stands in here when there is no message.
+export function causeOf(failure: {readonly error: Option.Option<string>; readonly span: string}) {
+	return Option.match(failure.error, {
+		onNone: () => publicText(failure.span),
+		onSome: error => failureSummary(error).headline
+	})
 }

@@ -9,11 +9,10 @@ import {DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 // Every range is drawn in this many slots, the newest last.
 export const SLOTS = 60
 
-// One slot of an app: its slowest operation's p95, how many runs settled in it and failed, and whether an operation ran over its usual.
+// One slot of an app: how long its slowest run took, and how many runs settled in it and failed.
 export class HeatSlot extends Schema.Class<HeatSlot, {readonly brand: unique symbol}>('scope/HeatSlot')({
 	...Count.fields,
-	durationMs: DurationFromFiniteMillis,
-	slow: Schema.Boolean
+	durationMs: DurationFromFiniteMillis
 }) {}
 
 // Every app that ran in the range in 60 slots, the first slot's number counting from the epoch.

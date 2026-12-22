@@ -105,7 +105,6 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 			ids: TraceIds,
 			page: Schema.Natural,
 			pins: Schema.fromJsonString(Schema.Array(SpanLocator)),
-			slowest: Schema.Boolean,
 			spanId: Schema.OptionFromNullOr(SpanId)
 		}),
 		Result: Schema.Struct({
@@ -125,17 +124,12 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 				UNION SELECT (SELECT id FROM spans WHERE trace = m.id ORDER BY start + coalesce(duration, 0) DESC LIMIT 1) FROM members m
 				UNION SELECT s.id FROM json_each(${query.pins}) p CROSS JOIN members m ON m.traceId = unhex(p.value ->> 'traceId')
 					CROSS JOIN spans s ON s.trace = m.id AND s.span = unhex(p.value ->> 'spanId')
-				${
-					query.slowest
-						? sql`
-					-- Only show_trace needs the three slowest children across the complete trace.
-					UNION SELECT id FROM (
-						SELECT s.id FROM members m CROSS JOIN spans s ON s.trace = m.id
-						CROSS JOIN spans parent ON parent.trace = s.trace AND parent.span = s.parent
-						ORDER BY coalesce(s.duration, 0) DESC, s.start, s.id LIMIT 3
-					)`
-						: sql``
-				}
+				-- The longest steps of the whole run, as many as a page shows of a long one.
+				UNION SELECT id FROM (
+					SELECT s.id FROM members m CROSS JOIN spans s ON s.trace = m.id
+					CROSS JOIN spans parent ON parent.trace = s.trace AND parent.span = s.parent
+					ORDER BY coalesce(s.duration, 0) DESC, s.start, s.id LIMIT 8
+				)
 			), ancestors(id) AS (
 				SELECT id FROM essential WHERE id IS NOT NULL
 				UNION SELECT parent.id FROM ancestors
@@ -293,9 +287,8 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 		ids: readonly TraceId[],
 		options: {
 			readonly page?: number
-			readonly slowest?: boolean
 			readonly span?: Option.Option<SpanLocator>
-			readonly spanId?: SpanId
+			readonly spanId?: Option.Option<SpanId>
 		}
 	) {
 		if (Array.isReadonlyArrayEmpty(ids)) return TraceRead.cases.Missing.make({})
@@ -304,8 +297,7 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 			ids,
 			page: options.page ?? 0,
 			pins: [...Option.toArray(options.span ?? Option.none()), ...Array.map(links, SpanLink.target)],
-			slowest: options.slowest ?? false,
-			spanId: Option.fromUndefinedOr(options.spanId)
+			spanId: options.spanId ?? Option.none()
 		})
 		if (Array.isReadonlyArrayNonEmpty(spans)) {
 			return TraceRead.cases.Present.make({
@@ -384,12 +376,9 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 		fragments: {logColumns, logFrom},
 		readAttributes: attributesOf,
 		readLogs: logsOf,
-		readTimeline: Effect.fnUntraced(function* (
-			id: TraceId,
-			options: {readonly slowest?: boolean; readonly spanId?: SpanId} = {}
-		) {
+		readTimeline: Effect.fnUntraced(function* (id: TraceId, spanId: Option.Option<SpanId> = Option.none()) {
 			const ids = yield* linkedIds(id)
-			const result = yield* timelineOf(id, ids, options)
+			const result = yield* timelineOf(id, ids, {spanId})
 			if (TraceRead.isAnyOf(['Missing'])(result)) {
 				return yield* TelemetryError.make({message: MISSING})
 			}

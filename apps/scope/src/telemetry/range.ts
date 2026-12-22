@@ -1,5 +1,4 @@
 import {Array, DateTime, Duration, Function, Number, Option, Order, Record, Struct, pipe} from 'effect'
-import type {Schema} from 'effect'
 
 import {ActivityOverview, Count, OperationCount} from '@deslop/runtime/shared/activity'
 import type {AppName} from '@deslop/runtime/shared/activity'
@@ -7,20 +6,19 @@ import type {AppName} from '@deslop/runtime/shared/activity'
 import {
 	Operation,
 	OperationKey,
-	OperationTrace,
 	Overview,
 	RetainedService,
 	RouteRuns,
 	RouteSlot,
+	RouteTrend,
 	TellingRun,
 	appName
 } from './contract.ts'
-import type {TraceId} from './contract.ts'
-import {keptRuns} from './runs.ts'
+import type {RunBehind, TraceId} from './contract.ts'
 import type {CountedRuns, RunColumns, Settled, SlotUse} from './runs.ts'
-import {OPERATION_STATE_RANK, diagnosis, excessOverUsual, failureMessage} from './shared.ts'
+import {OPERATION_STATE_RANK, diagnosis, failureMessage, publicText} from './shared.ts'
 
-import {HeatSlot, History} from '#activity/contract.ts'
+import {HeatSlot, History, SLOTS} from '#activity/contract.ts'
 
 // The home shows this many operations, those with the most failures first.
 const BUSIEST = 30
@@ -46,7 +44,7 @@ export function usualOf(usual: Usual, key: OperationKey) {
 
 // Where a run broke and why; none for a run that passed.
 function failureOf(row: Parameters<typeof diagnosis>[0] & {readonly broken: Option.Option<string>}, read = diagnosis) {
-	return Option.map(row.broken, span => ({error: read(row), span}))
+	return Option.map(row.broken, span => ({error: read(row), span: publicText(span)}))
 }
 
 // What a row says of a run beyond its numbers, by the order it arrived in.
@@ -59,7 +57,7 @@ const attentionFirst = pipe(
 	Order.combine(Order.mapInput(Order.flip(Order.Number), (counted: CountedRuns) => counted.latest))
 )
 
-// The run an operation's row opens: its newest failed run while it needs a look, else its slowest.
+// The run that explains the most: the newest failed one, else the slowest.
 export function tellingOf(counted: CountedRuns) {
 	return Option.getOrElse(counted.newestFailure, Function.constant(counted.slowest))
 }
@@ -97,7 +95,7 @@ export function overviewOf(
 				Option.map(row => ({
 					app: found.operation.app,
 					row: Operation.make({
-						...Struct.omit(found.operation, ['app', 'p50Ms']),
+						...Struct.omit(found.operation, ['app']),
 						telling: TellingRun.make({
 							failure: failureOf(row),
 							id: row.id,
@@ -192,43 +190,89 @@ export function activityOf(frame: RangeFrame) {
 	})
 }
 
-// Every app that ran in the range, each slot as tall as its slowest operation.
+// How long the slowest run of these took, which is the run their bar opens when none failed.
+function slowestIn(uses: Array.NonEmptyReadonlyArray<SlotUse>) {
+	return Duration.millis(
+		pipe(
+			uses,
+			Array.map(use => use.slowest.duration),
+			Array.max(Order.Number)
+		)
+	)
+}
+
+// Every app that ran in the range, each slot as tall as its slowest run.
 export function historyOf(frame: RangeFrame) {
 	return History.make({
 		apps: byApp(frame.uses, group =>
-			HeatSlot.make({
-				...Count.Total.combineAll(group),
-				at: group[0].at,
-				durationMs: pipe(group, Array.map(Struct.get('durationMs')), Array.max(Duration.Order)),
-				slow: Array.some(
-					group,
-					use =>
-						excessOverUsual(
-							Duration.toMillis(use.durationMs),
-							Option.map(usualOf(frame.usual, use.key), Duration.toMillis)
-						) > 0
-				)
-			})
+			HeatSlot.make({...Count.Total.combineAll(group), at: group[0].at, durationMs: slowestIn(group)})
 		),
 		first: frame.first,
 		slot: frame.slot
 	})
 }
 
-// The runs a route lists, before what their rows say is read.
-export function routeRuns(frame: RangeFrame, key: OperationKey) {
-	const id = OperationKey.id(key)
-	return keptRuns(
-		Array.flatMap(frame.slots, slot => Array.filter(slot, columns => OperationKey.id(columns) === id)),
-		frame.settled
+// The small chart of every route of an app, in the order they first ran.
+export function trendsOf(frame: {readonly first: number; readonly uses: readonly SlotUse[]}, app: AppName) {
+	return pipe(
+		frame.uses,
+		Array.filter(use => use.key.app === app),
+		Array.groupBy(use => OperationKey.id(use.key)),
+		Record.values,
+		Array.map(uses => {
+			const slowest = Number.max(1, Duration.toMillis(slowestIn(uses)))
+			const byAt = Record.fromIterableBy(uses, use => `${use.at - frame.first}`)
+			return RouteTrend.make({
+				...Struct.pick(uses[0].key, ['name', 'runtime']),
+				failed: pipe(
+					uses,
+					Array.filter(use => use.failures > 0),
+					Array.map(use => use.at - frame.first)
+				),
+				// A slot that ran at all stands at one hundredth or more, apart from one that did not.
+				slots: Array.makeBy(SLOTS, at =>
+					pipe(
+						byAt,
+						Record.get(`${at}`),
+						Option.match({
+							onNone: Function.constant(0),
+							onSome: use => Number.max(1, Number.round((use.slowest.duration * 100) / slowest, 0))
+						})
+					)
+				)
+			})
+		})
 	)
 }
 
-export function routeOf(
-	frame: RangeFrame,
-	key: OperationKey,
-	runs: readonly (Parameters<typeof failureOf>[0] & Schema.Struct.Type<Omit<typeof OperationTrace.fields, 'failure'>>)[]
-) {
+// The run a chart's bar opens, by the order it arrived in: of the bar's app and route when it names them, its newest failure, else its slowest.
+export function runBehind(frame: Pick<RangeFrame, 'uses'>, bar: RunBehind) {
+	const uses = Array.filter(
+		frame.uses,
+		use =>
+			use.at === bar.at &&
+			!Option.exists(bar.app, app => app !== use.key.app) &&
+			!Option.exists(bar.operation, key => OperationKey.id(key) !== OperationKey.id(use.key))
+	)
+	const failures = Array.getSomes(Array.map(uses, Struct.get('newestFailure')))
+	if (Array.isReadonlyArrayNonEmpty(failures)) {
+		return Option.some(Array.max(failures, Order.mapInput(Order.Number, Struct.get('start'))).id)
+	}
+	return pipe(
+		uses,
+		Option.liftPredicate(Array.isReadonlyArrayNonEmpty<SlotUse>),
+		Option.map(
+			ran =>
+				Array.max(
+					ran,
+					Order.mapInput(Order.Number, use => use.slowest.duration)
+				).slowest.id
+		)
+	)
+}
+
+// The slots of one route, which its chart draws.
+export function routeOf(frame: RangeFrame, key: OperationKey) {
 	const id = OperationKey.id(key)
 	return RouteRuns.make({
 		first: frame.first,
@@ -236,14 +280,9 @@ export function routeOf(
 		slots: pipe(
 			frame.uses,
 			Array.filter(use => OperationKey.id(use.key) === id),
-			Array.map(use => RouteSlot.make({at: use.at, durationMs: use.durationMs, failed: use.failures > 0}))
-		),
-		traces: Array.map(runs, row =>
-			OperationTrace.make({
-				...Struct.pick(row, ['duration', 'id', 'label', 'slowest', 'start']),
-				failure: failureOf(row)
-			})
-		),
-		usualMs: usualOf(frame.usual, key)
+			Array.map(use =>
+				RouteSlot.make({at: use.at, durationMs: Duration.millis(use.slowest.duration), failed: use.failures > 0})
+			)
+		)
 	})
 }

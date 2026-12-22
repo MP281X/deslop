@@ -3,39 +3,40 @@ import {Array, Function, Option} from 'effect'
 import {Range} from '@deslop/components/range'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
-import {PickMenu, SegmentButton, Segmented} from '@deslop/components/web/controls'
+import {SegmentButton, Segmented} from '@deslop/components/web/controls'
 import type {WebVocabulary} from '@deslop/components/web/page'
-import {Screen, Shell, navSections} from '@deslop/components/web/shell'
+import {Screen, Shell} from '@deslop/components/web/shell'
 
 import {scopeApp} from '#app'
 import {ScopeRoute, canvasSearch} from '#reads'
 
-import {SECTIONS} from '#activity/shared.ts'
-import {detail, detailOpen, parent} from '#detail/web.ts'
-import {overviewRows} from '#list/web.ts'
+import {appsPane, pagePane} from '#page/web.ts'
 
 const ui = webComponents<never>()
 
+// Scope on the web: every app, and beside them the page of the one that needs a look or was chosen.
 export function ScopeWebApp(elements: WebVocabulary) {
-	return scopeApp(elements, (h, screen) =>
+	return scopeApp(elements, {detailed: true}, (h, screen) =>
 		Option.match(shellProblem(h, ui, screen), {
 			onNone: () =>
 				Screen(h).children(
 					Shell(h, {
 						account: {...screen.accountSignOut, signIn: screen.authenticate},
 						app: 'scope',
-						back: detailOpen(screen) ? Option.some(parent(screen)) : Option.none(),
-						// Beside an Overview with something to look at, the first one stands in the detail before a tap; while the Overview loads the split stands already, so it never snaps narrower.
-						beside: screen.defaultReady,
-						detail: detail(h, screen),
-						// What the detail holds, so a fold keeps its place and another one starts at the top.
-						detailKey: Option.orElse(screen.route.search.trace, () =>
-							screen.defaultShown && screen.detail.state === 'ready'
-								? Option.some(screen.detail.traceId)
-								: screen.selection.id
+						back: Option.liftPredicate(
+							{
+								href: ScopeRoute.print(ScopeRoute.Home({search: canvasSearch(screen.route.search.range)})),
+								label: 'Apps',
+								press: screen.selection.back
+							},
+							() => screen.opened
 						),
+						bar: true,
+						beside: true,
+						detail: pagePane(h, screen),
+						detailKey: Option.some(screen.page.place),
 						list: {
-							content: () => overviewRows(h, screen),
+							content: () => appsPane(h, screen),
 							controls: Segmented(h, 'Time range').children(
 								Array.map(Range.literals, id =>
 									screen.pickRange(SegmentButton(h, {current: id === screen.range, label: id}).key(id), 'click', () =>
@@ -43,20 +44,13 @@ export function ScopeWebApp(elements: WebVocabulary) {
 									)
 								)
 							),
-							filters: PickMenu(h, screen.pick),
-							read: screen.overviewRead,
-							title: '',
-							waiting: () => overviewRows(h, screen)
+							read: screen.page.read,
+							title: 'Apps'
 						},
-						listKey: screen.section,
 						name: 'Scope',
-						notice: screen.notice ?? screen.disclosures.notice,
+						notice: screen.page.notice ?? screen.disclosures.notice,
 						retry: screen.retry,
-						sections: navSections(SECTIONS, {
-							current: screen.section,
-							href: () => ScopeRoute.print(ScopeRoute.Home({search: canvasSearch(screen.route.search.range)})),
-							press: id => (el, event) => screen.showSection(el, event, id)
-						})
+						sections: []
 					}),
 					...Option.toArray(accountNotice(h, screen.accountSignOut))
 				),

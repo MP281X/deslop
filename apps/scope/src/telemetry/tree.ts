@@ -2,7 +2,7 @@ import {Array, DateTime, Duration, HashMap, HashSet, Number, Option, Order, Reco
 
 import {SpanLink, SpanLocator, TraceSpan, TraceTree} from './contract.ts'
 import type {SpanMetadata, TraceId} from './contract.ts'
-import {brokenSpans} from './shared.ts'
+import {brokenSpans, publicText} from './shared.ts'
 
 const byStart = Order.mapInput(DateTime.Order, (span: Pick<SpanMetadata, 'start'>) => span.start)
 
@@ -111,7 +111,6 @@ export function traceTree(
 					'duration',
 					'error',
 					'exception',
-					'name',
 					'run',
 					'runtime',
 					'service',
@@ -124,26 +123,42 @@ export function traceTree(
 				depth: step.depth,
 				durationMs: spanDuration(step.node.span),
 				failedChildOmitted: step.node.span.failedChildOmitted,
+				// One stored before names were cleaned on arrival is cleaned here.
+				name: publicText(step.node.span.name),
 				offsetMs: DateTime.distance(timing.start, step.node.span.start),
 				// The span the walk reached it from, so a span that starts its own branch where parents loop has none and no parent chain loops.
 				parent: step.depth === 0 ? Option.none() : Option.map(step.node.parent, parent => SpanLocator.of(parent.span))
 			})
 	)
-	// The earliest span where a failure began, read from the walked tree as the rows read it.
-	const broken = brokenSpans(walked)
-	const failure = pipe(
-		walked,
-		Array.filter(span => HashSet.has(broken, SpanLocator.key(span))),
-		Array.match({
-			onEmpty: () => Option.none<SpanLocator>(),
-			onNonEmpty: candidates => Option.some(SpanLocator.of(Array.min(candidates, byStart)))
-		})
+	// The earliest span of these where a failure began, read from the walked tree as the rows read it.
+	function firstBroken(among: readonly TraceSpan[]) {
+		const broken = brokenSpans(among)
+		return pipe(
+			among,
+			Array.filter(span => HashSet.has(broken, SpanLocator.key(span))),
+			Array.match({
+				onEmpty: () => Option.none<SpanLocator>(),
+				onNonEmpty: candidates => Option.some(SpanLocator.of(Array.min(candidates, byStart)))
+			})
+		)
+	}
+	// The trace's own spans that hang under none of its own, one sent without a parent before one whose parent never came, as its row names it.
+	const tops = Array.filter(
+		ordered,
+		span => span.traceId === id && !Option.exists(SpanLocator.parentOf(span), parent => HashMap.has(byId, parent))
 	)
 	return TraceTree.make({
 		durationMs: timing.durationMs,
-		failure,
+		// Where the trace itself broke, as its row says it, before where one joined to it did.
+		failure: Option.orElse(firstBroken(Array.filter(walked, span => span.traceId === id)), () => firstBroken(walked)),
 		id,
 		omitted: total - walked.length,
+		root: pipe(
+			tops,
+			Array.findFirst(span => Option.isNone(span.parentSpanId)),
+			Option.orElse(() => Array.head(tops)),
+			Option.map(SpanLocator.of)
+		),
 		spans: walked,
 		start: timing.start
 	})

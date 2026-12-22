@@ -1,28 +1,48 @@
-import {Array, Duration, Effect, Function, MutableRef, Option, Predicate, Schema, Stream, String, Struct} from 'effect'
+import {
+	Array,
+	Duration,
+	Effect,
+	Function,
+	MutableRef,
+	Option,
+	Predicate,
+	Schema,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {Component, Mount} from 'effect/ui'
+import {Mount} from 'effect/ui'
 
-import type {Press, SymbolName} from '@deslop/components/model'
-import {sectionOf} from '@deslop/components/sections'
+import {countOf, inZone} from '@deslop/components/format'
+import type {SymbolName} from '@deslop/components/model'
 import type {Tone} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
+import {AnswerLead} from '@deslop/components/web/answer'
 import {Waterfall} from '@deslop/components/web/chart'
-import {Block, BlockLabel, ExternalLink, Facts} from '@deslop/components/web/detail'
-import {Empty, Notice} from '@deslop/components/web/feedback'
-import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
+import {BlockLabel, ExternalLink, Facts} from '@deslop/components/web/detail'
+import {Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {NEXT_PAGE, NextPage} from '@deslop/components/web/place'
 import {Cell, Meta, Table, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
-import type {ScopeScreen} from '#app'
-
-import {milliseconds, traceNotes, SPAN_STATES, TRACE_WORDS, type Disclosures} from './screen.ts'
+import {SPAN_STATES, TRACE_WORDS, milliseconds, outcomeOf, timelineOf} from './screen.ts'
+import type {Disclosures, TimelineRow} from './screen.ts'
 import {SpanDirection, SpanNode, spanInDirection} from './shared.ts'
 
-import {SECTIONS} from '#activity/shared.ts'
-import {DiagnosticRead, SpanLocator, type LogLevel, type TraceSpan} from '#telemetry/contract.ts'
+import {appTitle} from '#activity/shared.ts'
+import {stepsOf} from '#page/screen.ts'
+import {
+	DiagnosticRead,
+	SpanLocator,
+	appName,
+	type LogLevel,
+	type TraceSpan,
+	type TraceTree
+} from '#telemetry/contract.ts'
 import {logRows, spanDetail, spanSummary} from '#telemetry/screen.ts'
 
 // Each level's mark, the same as the iPhone's.
@@ -55,33 +75,7 @@ export function levelMark(h: WebHost, level: LogLevel) {
 	})
 }
 
-export type LogTarget = {readonly current: boolean; readonly href: string; readonly open: Press}
-
-// The text stays selectable. Forward a click to the real link only when it didn't finish a selection.
-const OpenLog = Mount.make('Scope/OpenLog', {}, (message: HTMLElement) =>
-	Effect.as(
-		Effect.acquireUseRelease(
-			Effect.sync(() => {
-				function open(event: MouseEvent) {
-					if (event.button > 1 || window.getSelection()?.isCollapsed === false) return
-					const link = message.closest('[role="listitem"]')?.querySelector('a')
-					link?.dispatchEvent(new MouseEvent(event.type, event))
-				}
-				message.addEventListener('click', open)
-				message.addEventListener('auxclick', open)
-				return () => {
-					message.removeEventListener('click', open)
-					message.removeEventListener('auxclick', open)
-				}
-			}),
-			() => Effect.never,
-			cleanup => Effect.sync(cleanup)
-		),
-		Component.noop
-	)
-)
-
-// Log lines in a table that says what they are: each one's level, its words wrapped beside the time; a line written in a trace opens it.
+// Log lines in a table that says what they are: each one's level, its words wrapped beside the time.
 export function logTable(
 	h: WebHost,
 	options: {
@@ -90,7 +84,6 @@ export function logTable(
 			readonly failed: boolean
 			readonly id: string
 			readonly level: LogLevel
-			readonly target: Option.Option<LogTarget>
 			readonly text: string
 			readonly time: string
 		}[]
@@ -101,32 +94,15 @@ export function logTable(
 		headless: true,
 		key: options.key,
 		label: 'Logs',
-		rows: Array.map(options.rows, log => {
-			const text = Text(h, {text: String.replace(log.text, /[\r\n]+/gu, ' '), tone: log.failed ? 'error' : undefined})
-			return TableRow(h, {key: log.id, wrap: true}).children(
-				// Keep the link on the level mark. A full-row link would cover the selectable message.
-				Cell(h, LOG.level).children(
-					Option.match(log.target, {
-						onNone: () => levelMark(h, log.level),
-						onSome: target =>
-							target
-								.open(
-									RowLink(h, Option.some(target.href)).attrs({
-										'aria-current': target.current ? 'true' : undefined,
-										'aria-label': `${log.level}, ${log.text}, ${log.time}`,
-										'data-row-link': ''
-									}),
-									ROW_OPEN
-								)
-								.children(levelMark(h, log.level))
-					})
-				),
+		rows: Array.map(options.rows, log =>
+			TableRow(h, {key: log.id, wrap: true}).children(
+				Cell(h, LOG.level).children(levelMark(h, log.level)),
 				Cell(h, LOG.message, {code: true, name: true}).children(
-					Option.isSome(log.target) ? text.onMount(OpenLog({})) : text
+					Text(h, {text: String.replace(log.text, /[\r\n]+/gu, ' '), tone: log.failed ? 'error' : undefined})
 				),
 				Cell(h, LOG.time).children(log.time)
 			)
-		})
+		)
 	})
 }
 
@@ -175,69 +151,71 @@ const NavigateSpans = Mount.makeStream(
 		)
 )
 
-// A trace's screen model beside its spans: the open span's details by its key, from the page's disclosures or the one span an MCP view opens, and the page's handlers where it can be pressed.
-export type TraceContentOptions = {readonly page: Disclosures['page']; readonly screen?: ScopeScreen}
+// The longest name a step's row shows whole on every page.
+const NAME_LETTERS = 24
 
-// The log entries read so far, oldest first; while there are others, the place under them reads the next page as it comes into view.
+// A run's open steps by their key, from the page's disclosures or the one step a chat's view opens.
+export type StepOptions = {
+	readonly more?: Disclosures['more']
+	readonly page: Disclosures['page']
+	// The cause the page already leads with, which a step then leaves unsaid.
+	readonly said?: string
+}
+
+// The log entries of a step read so far, oldest first; on the page, while there are others, the place under them reads the next ones as it comes into view.
 function logLines(
 	h: WebHost,
 	page: ReturnType<typeof logRows>,
-	options: {readonly screen?: ScopeScreen; readonly span?: string}
+	more: Option.Option<{readonly key: string; readonly read: Disclosures['more']}>
 ) {
-	const key = options.span ?? 'trace'
 	return [
 		Array.isReadonlyArrayNonEmpty(page.entries) &&
-			logTable(h, {
-				key: 'lines',
-				rows: Array.map(page.entries, entry => ({...entry, id: `${entry.id}`, target: Option.none()}))
-			}),
-		Option.match(Option.fromUndefinedOr(options.screen), {
-			onNone: Function.constUndefined,
-			onSome: screen =>
-				page.more &&
+			logTable(h, {key: 'lines', rows: Array.map(page.entries, entry => ({...entry, id: `${entry.id}`}))}),
+		page.more &&
+			Option.getOrUndefined(
 				// Keyed by the pages read, so a page too short to push it out of view still reads the next.
-				Option.match(Option.fromUndefinedOr(options.span), {
-					onNone: () => screen.logPage(NextPage(h, `more:${key}:${page.pages}`), NEXT_PAGE, 'trace'),
-					onSome: span => screen.disclosures.more(NextPage(h, `more:${key}:${page.pages}`), NEXT_PAGE, span)
-				})
-		}),
+				Option.map(more, next => next.read(NextPage(h, `more:${next.key}:${page.pages}`), NEXT_PAGE, next.key))
+			),
 		Predicate.isNotUndefined(page.problem) && Notice(h, {text: page.problem, tone: 'warning'}).key('problem')
 	]
 }
 
-// The trace's own log lines, under the waterfall.
-function traceLogs(h: WebHost, page: ReturnType<typeof logRows>, options: TraceContentOptions) {
-	if (!page.more && !Array.isReadonlyArrayNonEmpty(page.entries) && Predicate.isUndefined(page.problem)) return false
-	return Block(h, {flush: true, key: 'logs', label: 'Trace logs'}).children(
-		BlockLabel(h, {count: page.entries.length, label: TRACE_WORDS.traceLogs}),
-		logLines(h, page, {...(Predicate.isNotUndefined(options.screen) && {screen: options.screen})})
-	)
-}
-
-function failureNotice(h: WebHost, cause: ReturnType<typeof spanSummary>) {
-	const headline = Option.getOrElse(cause.error, Function.constant(SPAN_STATES.failed.label))
-	return Notice(h, {text: Array.join([headline, ...Option.toArray(cause.detail)], ' · '), tone: 'error'}).key('cause')
-}
-
 // What an opened span holds: why it failed, when it started, its attributes, a page one names as its link out, and its own log lines.
-function attributes(
+export function stepDetails(
 	h: WebHost,
 	span: TraceSpan,
 	page: NonNullable<ReturnType<Disclosures['page']>>,
-	options: TraceContentOptions
+	options: StepOptions
 ) {
 	const fields = spanDetail(
 		span,
 		Option.getOrElse(page.attributes, () => ({}))
 	).fields
-	const cause = span.status === 'ok' ? undefined : spanSummary(span, page.attributes)
+	const cause = pipe(
+		spanSummary(span, page.attributes),
+		Option.liftPredicate(
+			found =>
+				span.status !== 'ok' &&
+				(Option.isSome(found.detail) || !Option.exists(found.error, headline => headline === options.said))
+		),
+		Option.map(found =>
+			Notice(h, {
+				text: Array.join(
+					[Option.getOrElse(found.error, Function.constant(SPAN_STATES.failed.label)), ...Option.toArray(found.detail)],
+					' · '
+				),
+				tone: 'error'
+			}).key('cause')
+		)
+	)
 	const missing = Option.exists(AsyncResult.value(page.result), DiagnosticRead.isAnyOf(['Missing']))
 	const lines = logRows(Option.some(page))
 	return [
-		Predicate.isNotUndefined(cause) && failureNotice(h, cause),
-
+		...Option.toArray(cause),
 		missing && Meta(h, TRACE_WORDS.spanMissing).key('missing').attr('role', 'status'),
 		Facts(h, 'fields', [
+			// Its row may have cut it short.
+			...(String.length(span.name) > NAME_LETTERS ? [{label: 'Name', value: span.name}] : []),
 			{label: 'Start', value: `+${milliseconds(Duration.toMillis(span.offsetMs))}`},
 			...Array.map(fields, field => ({
 				label: field.label,
@@ -249,15 +227,16 @@ function attributes(
 		]),
 		(Array.isReadonlyArrayNonEmpty(lines.entries) || Predicate.isNotUndefined(lines.problem)) &&
 			BlockLabel(h, {count: lines.entries.length, label: 'Logs'}),
-		...logLines(h, lines, {
-			...(Predicate.isNotUndefined(options.screen) && {screen: options.screen}),
-			span: SpanLocator.key(span)
-		})
+		...logLines(
+			h,
+			lines,
+			Option.map(Option.fromUndefinedOr(options.more), read => ({key: SpanLocator.key(span), read}))
+		)
 	]
 }
 
 // A span's bar on the trace's clock, its state's ink only where it broke or was refused.
-function barOf(row: TraceReady['chart']['rows'][number]) {
+function barOf(row: TimelineRow) {
 	const tone = SPAN_STATES[row.state].tone
 	return {
 		depth: row.depth,
@@ -270,73 +249,90 @@ function barOf(row: TraceReady['chart']['rows'][number]) {
 	}
 }
 
-// The trace's spans on one clock: each row opens what its span holds beneath it, the arrow keys walk the tree and Escape closes a row. A read-only view opens each span in place with no script: the one it read with all it holds, the others with when they started.
-function spanChart(h: WebHost, ready: TraceReady, options: TraceContentOptions) {
-	if (Array.isReadonlyArrayEmpty(ready.chart.rows)) {
-		return [Empty(h, {symbol: sectionOf(SECTIONS, 'overview').symbol, title: TRACE_WORDS.noSpans}).key('none')]
-	}
-	const spans = Array.map(ready.chart.rows, Struct.get('span'))
-	const screen = options.screen
-	return [
-		Option.exists(Option.fromUndefinedOr(screen), found =>
-			Option.exists(found.route.search.span, locator => !Array.some(spans, span => SpanLocator.same(span, locator)))
+// The steps of a run on the page: each opens what it holds beneath it, the arrow keys walk them and Escape closes one.
+export function StepRows(
+	h: WebHost,
+	rows: readonly TimelineRow[],
+	options: {readonly disclosures: Disclosures; readonly said: string}
+) {
+	return Waterfall.Root(h)
+		.onMount(NavigateSpans({spans: Array.map(rows, Struct.get('span'))}))
+		.children(
+			Array.flatMap(rows, row => {
+				const panel = `scope-details-${row.id}`
+				const read = options.disclosures.page(row.id)
+				return [
+					Waterfall.Row(h, barOf(row), button =>
+						options.disclosures
+							.toggle(button, 'click', SpanLocator.of(row.span))
+							.key(row.id)
+							.attrs({
+								'aria-busy': options.disclosures.pending(row.id) ? 'true' : undefined,
+								'aria-controls': panel,
+								'aria-expanded': Predicate.isNotUndefined(read) ? 'true' : 'false',
+								'aria-label': row.label,
+								'data-span-key': row.id
+							})
+					),
+					Predicate.isNotUndefined(read) &&
+						Waterfall.More(h, {depth: row.depth, id: panel})
+							.key(`more:${row.id}`)
+							.children(stepDetails(h, row.span, read, {...options.disclosures, said: options.said}))
+				]
+			})
 		)
-			? Notice(h, {text: TRACE_WORDS.spanMissing, tone: 'warning'}).key('gone')
-			: undefined,
-		Waterfall.Root(h)
-			.key(`${ready.traceId}:${ready.page}`)
-			.onMount(NavigateSpans({spans}))
-			.children(
-				Waterfall.Scale(h, {start: ready.chart.start, ticks: ready.chart.ticks, unit: ready.chart.unit}),
-				Predicate.isUndefined(screen) &&
-					Array.map(ready.chart.rows, row => {
-						const read = options.page(row.id)
-						return Waterfall.Fold(
-							h,
-							{...barOf(row), key: row.id, label: row.label, open: Predicate.isNotUndefined(read)},
-							Predicate.isUndefined(read)
-								? Facts(h, 'fields', [
-										{label: 'Start', value: `+${milliseconds(Duration.toMillis(row.span.offsetMs))}`}
-									])
-								: attributes(h, row.span, read, options)
-						)
-					}),
-				Predicate.isNotUndefined(screen) &&
-					Array.flatMap(ready.chart.rows, row => {
-						const panel = `scope-details-${row.id}`
-						const read = options.page(row.id)
-						return [
-							Waterfall.Row(h, barOf(row), button =>
-								screen.disclosures
-									.toggle(button, 'click', SpanLocator.of(row.span))
-									.key(row.id)
-									.attrs({
-										'aria-busy': screen.disclosures.pending(row.id) ? 'true' : undefined,
-										'aria-controls': panel,
-										'aria-expanded': Predicate.isNotUndefined(read) ? 'true' : 'false',
-										'aria-label': row.label,
-										'data-span-key': row.id
-									})
-							),
-							Predicate.isNotUndefined(read) &&
-								Waterfall.More(h, {depth: row.depth, id: panel})
-									.key(`more:${row.id}`)
-									.children(attributes(h, row.span, read, options))
-						]
-					})
-			)
-	]
 }
 
-// A trace's ready screen model: its spans on one clock, its logs, and where it broke.
-export type TraceReady = Extract<ScopeScreen['detail'], {state: 'ready'}>
-
-// A trace's spans on one clock with its own log lines beneath, as its page draws them.
-export function traceContent(h: WebHost, ready: TraceReady, options: TraceContentOptions) {
-	const notes = traceNotes(ready, options.page)
+// A run in a chat: what it came to, then its steps, each opening in place with no script. `asked` starts open; a step that was not read says when it started.
+export function traceView(
+	h: WebHost,
+	trace: TraceTree,
+	options: {readonly asked: Option.Option<SpanLocator>; readonly page: Disclosures['page']}
+) {
+	const outcome = outcomeOf(trace)
+	const steps = stepsOf(timelineOf(trace.spans, trace.durationMs, trace.failure), {
+		all: false,
+		kept: Array.getSomes([
+			Option.map(outcome.root, SpanLocator.of),
+			Option.map(outcome.failed, SpanLocator.of),
+			options.asked
+		]),
+		omitted: trace.omitted
+	})
+	const unseen = steps.hidden + steps.omitted
 	return [
-		...spanChart(h, ready, options),
-		...Array.map(Option.toArray(notes.failure), cause => Block(h, {key: 'failure'}).children(failureNotice(h, cause))),
-		traceLogs(h, notes.logs, options)
-	] as const
+		AnswerLead(h, {
+			note: {
+				text: Array.join(
+					[
+						...Option.toArray(Option.map(outcome.root, root => appTitle(appName(root.service)))),
+						inZone(outcome.start, 'second')
+					],
+					' · '
+				),
+				tone: Option.none()
+			},
+			value: {text: outcome.line, tone: Option.as(outcome.failed, 'error' as const)}
+		}),
+		Waterfall.Root(h)
+			.key(trace.id)
+			.children(
+				Array.map(steps.rows, row => {
+					const read = options.page(row.id)
+					return Waterfall.Fold(
+						h,
+						{
+							...barOf(row),
+							key: row.id,
+							label: row.label,
+							open: Option.exists(options.asked, asked => SpanLocator.key(asked) === row.id)
+						},
+						Predicate.isUndefined(read)
+							? Facts(h, 'fields', [{label: 'Start', value: `+${milliseconds(Duration.toMillis(row.span.offsetMs))}`}])
+							: stepDetails(h, row.span, read, {page: options.page, said: outcome.line})
+					)
+				})
+			),
+		unseen > 0 && Meta(h, countOf(unseen, 'more step', 'more steps'))
+	]
 }

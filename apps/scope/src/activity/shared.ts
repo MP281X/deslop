@@ -1,19 +1,13 @@
-import {Array, Duration, Function, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import {Option, Record, Schema, String} from 'effect'
 
 import {APP_TITLES} from '@deslop/components/apps'
-import {HEADROOM, bars} from '@deslop/components/board'
-import {countFormat, durationOf, noneOf, windowOf} from '@deslop/components/format'
 import {appMarks} from '@deslop/components/marks'
 import type {SymbolName} from '@deslop/components/model'
 import {sections, STATE_SYMBOLS} from '@deslop/components/sections'
 import type {Section as SectionOptions} from '@deslop/components/sections'
 import type {Tone} from '@deslop/components/tokens'
-import type {AppName} from '@deslop/runtime/shared/activity'
 
-import {SLOTS} from './contract.ts'
-import type {History} from './contract.ts'
-
-import type {OperationState, RouteRuns} from '#telemetry/contract.ts'
+import type {OperationState} from '#telemetry/contract.ts'
 
 // Accessible labels, icons and tones for every health state across web and iPhone.
 export const STATE_INFO = {
@@ -35,106 +29,8 @@ export function appTitle(app: string) {
 	return Option.getOrUndefined(Record.get<string, string>(APP_TITLES, app)) ?? String.capitalize(app)
 }
 
-// A slot's height is its slowest route p95. Any failure in the slot colours the whole bar,
-// including a fast failure while another route was slow.
-export function heatOf(history: History, app: Option.Option<AppName> = Option.none()) {
-	const measured = pipe(
-		history.apps,
-		Array.filter(item => Option.isNone(app) || Option.contains(app, item.name)),
-		Array.flatMap(Struct.get('slots')),
-		Array.filter(slot => slot.at >= history.first && slot.at < history.first + SLOTS)
-	)
-	const slots = Array.groupBy(measured, slot => String.String(slot.at))
-	const failed = Number.sumAll(Array.map(measured, Struct.get('failures')))
-	const runs = Number.sumAll(Array.map(measured, Struct.get('runs')))
-	const samples = Array.makeBy(SLOTS, at => {
-		const rows = slots[String.String(history.first + at)] ?? []
-		return {
-			at,
-			failed: Array.some(rows, row => row.failures > 0),
-			ms: Array.reduce(rows, 0, (high, row) => Number.max(high, Duration.toMillis(row.durationMs))),
-			read: Array.isReadonlyArrayNonEmpty(rows),
-			slow: Array.some(rows, Struct.get('slow'))
-		}
-	})
-	const peak = Array.reduce(samples, 0, (high, sample) => Number.max(high, sample.ms))
-	return {
-		bars: pipe(
-			samples,
-			Array.filter(Struct.get('read')),
-			Array.map(sample => {
-				const normal = sample.slow ? ('warning' as const) : ('muted' as const)
-				const height = Number.max(0.1, sample.ms / Number.max(1, peak))
-				return {at: sample.at, height, ms: sample.ms, tone: sample.failed ? ('error' as const) : normal}
-			})
-		),
-		label:
-			runs === 0
-				? noneOf('runs')
-				: `Peak ${durationOf(Duration.millis(peak))} · ${countFormat.format(failed)}/${countFormat.format(runs)} failed`
-	}
-}
-
-export function heatPoints(
-	heat: ReturnType<typeof heatOf>,
-	palette: {readonly error: string; readonly muted: string; readonly warning: string}
-) {
-	return Array.map(heat.bars, bar => ({color: palette[bar.tone], value: bar.ms, x: bar.at, y: bar.height}))
-}
-
 export type Section = typeof Section.Type
 export const Section = Schema.Literal('overview')
 export const SECTIONS = sections([
 	{id: 'overview', key: 'o', label: 'Scope', symbol: 'waveform.path.ecg'}
 ] as const satisfies readonly SectionOptions<Section>[])
-
-// A route's p95 in each slot of the range against its usual, every bar against the slowest or the usual, whichever is higher: the part up to its usual in the progress ink, the part over it in the warning ink. None while no run of it is read.
-export function routeChart(
-	runs: Option.Option<RouteRuns>,
-	palette: {readonly error: string; readonly progress: string; readonly warning: string}
-) {
-	return pipe(
-		runs,
-		Option.filter(found => Array.isReadonlyArrayNonEmpty(found.slots)),
-		Option.map(found => {
-			const byAt = Record.fromIterableBy(found.slots, slot => String.String(slot.at))
-			const slots = Array.makeBy(SLOTS, index => Record.get(byAt, String.String(found.first + index)))
-			const usual = Option.map(found.usualMs, Duration.toMillis)
-			const points = Array.map(
-				slots,
-				Option.map(slot => Duration.toMillis(slot.durationMs))
-			)
-			const scale =
-				Array.reduce(Array.getSomes(points), Number.max(1, Option.getOrElse(usual, Function.constant(0))), Number.max) *
-				HEADROOM
-			return {
-				axis: {first: found.first, moments: points, slot: found.slot},
-				bars: Array.flatMap(slots, (slot, index) =>
-					Option.match(slot, {
-						onNone: Array.empty,
-						onSome: ran => {
-							const ms = Duration.toMillis(ran.durationMs)
-							if (ran.failed) return bars(index, [{color: palette.error, value: ms}], scale)
-							const within = Option.match(usual, {onNone: () => ms, onSome: high => Number.min(ms, high)})
-							return bars(
-								index,
-								[
-									{color: palette.progress, value: within},
-									{color: palette.warning, value: ms - within}
-								],
-								scale
-							)
-						}
-					})
-				),
-				caption: Array.join(
-					[
-						`p95 per ${windowOf(Duration.millis(found.slot))}`,
-						...Option.toArray(Option.map(found.usualMs, ms => `usually ${durationOf(ms)}`))
-					],
-					' · '
-				)
-			}
-		})
-	)
-}

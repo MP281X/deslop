@@ -156,15 +156,6 @@ export function loadingSection<M>(ui: SwiftUI, key: string, count = 6) {
 		)
 }
 
-// One placeholder row among rows already read, such as the next page's place at a list's foot or a span's details on their way; `modifiers` can make it read that page once it comes on screen.
-export function placeholder<M>(ui: SwiftUI, key: string, modifiers: readonly Modifier[] = []) {
-	return ui
-		.Group<M>()
-		.key(key)
-		.prop('modifiers', [...PLACEHOLDER, ...modifiers])
-		.children(placeholderRow<M>(ui, 0))
-}
-
 // A pane's first read: the list it will become, plain or in inset groups, its rows as placeholders, so the rows land where the shapes stood.
 export function loadingView<M>(ui: SwiftUI, options: PlaceholderOptions) {
 	const rows = Array.makeBy(options.rows ?? 10, index => placeholderRow<M>(ui, index, options))

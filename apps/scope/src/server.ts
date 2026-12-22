@@ -28,18 +28,15 @@ const layerServices = Layer.provideMerge(
 
 const handlers = RpcContracts.toLayer(
 	Effect.gen(function* () {
-		const metrics = yield* MetricReads
-		const search = yield* Search
 		const telemetry = yield* Telemetry
 		return RpcContracts.of({
 			'activity.history': telemetry.watchHistory,
 			'activity.watch': telemetry.watchActivity,
-			'metrics.read': metrics.metric,
-			'metrics.watch': metrics.metrics,
+			'telemetry.behind': telemetry.behind,
 			'telemetry.diagnostic': telemetry.watchDiagnostic,
-			'telemetry.errors': search.sourceLogs,
 			'telemetry.route': telemetry.watchRoute,
 			'telemetry.trace': telemetry.watchTrace,
+			'telemetry.trends': telemetry.watchTrends,
 			'telemetry.watch': telemetry.watch
 		})
 	})

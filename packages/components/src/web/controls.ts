@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Number, Array, Filter, HashSet, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
+import {Number, Array, Filter, HashSet, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -14,8 +14,6 @@ import {Avatar} from './status.ts'
 
 import {Control, Profile, checkedActions} from '#src/shared/model.ts'
 import type {MenuItem, SymbolName, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
-import {pickMenu} from '#src/shared/range.ts'
-import type {PickOptions} from '#src/shared/range.ts'
 
 // A button's weight: the default fill, the primary action in the ink, a ghost with no fill, or a destructive one in the failure colour.
 export type ButtonVariant = typeof ButtonVariant.Type
@@ -389,26 +387,5 @@ export function Toolbar<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 						}),
 						Menu(h, {choose: toolbar.choose, id: narrowId, items: narrow.items, label: 'More'}).attr('popover', 'auto')
 					)
-		)
-}
-
-// A page's pick menu in its header, before its range: a button named by the choice shown, such as `Stash`, opening every choice with the shown one checked.
-export function PickMenu<M>(h: Html.H<M>, options: PickOptions) {
-	const menu = pickMenu(options)
-	const key = String.toLowerCase(options.name)
-	const id = `ui-menu-${key}`
-	return h.div
-		.key(key)
-		.attr('data-action', key)
-		.children(
-			Button(h)
-				.attrs({
-					'aria-controls': id,
-					'aria-label': `${options.name}, ${menu.label}`,
-					popovertarget: id,
-					title: options.name
-				})
-				.children(menu.label, Icon(h, 'chevron.down', 12)),
-			Menu(h, {choose: options.choose, id, items: menu.items, label: options.name}).attr('popover', 'auto')
 		)
 }

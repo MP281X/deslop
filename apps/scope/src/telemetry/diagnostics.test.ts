@@ -143,7 +143,9 @@ it.layer(layer)(test =>
 			assert.strictEqual(read.trace.spans.length, TIMELINE_SPANS)
 			assert.strictEqual(read.trace.omitted, rows.length - TIMELINE_SPANS)
 			assert.strictEqual(Duration.toMillis(read.trace.durationMs), 100)
-			assert.deepStrictEqual(read.trace.failure, Option.some(failure))
+			// The trace's own failure comes first; the one joined to it still shows.
+			assert.deepStrictEqual(read.trace.failure, Option.some(SpanLocator.make({spanId: SPAN, traceId: ID})))
+			assert.isTrue(Array.some(read.trace.spans, span => SpanLocator.same(span, failure)))
 			assert.isTrue(Array.some(read.trace.spans, span => SpanLocator.same(span, pick)))
 			assert.isTrue(Array.some(read.trace.spans, span => span.name === 'linked' && span.depth === 1))
 			assert.strictEqual(read.pages, 2)
@@ -159,7 +161,7 @@ it.layer(layer)(test =>
 				Array.dedupe(Array.map([...read.trace.spans, ...next.trace.spans], SpanLocator.key)).length,
 				rows.length
 			)
-			const summary = yield* telemetry.readTimeline(ID, {slowest: true})
+			const summary = yield* telemetry.readTimeline(ID)
 			assert.isTrue(Array.some(summary.tree.spans, span => span.name === 'slow' && span.depth === 1))
 		})
 	)

@@ -1,31 +1,27 @@
-import {
-	Array,
-	DateTime,
-	Equal,
-	Formatter,
-	Function,
-	Number,
-	Option,
-	Predicate,
-	Record,
-	Schema,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, DateTime, Equal, Function, Number, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Subscription} from 'effect/ui'
 
 import {STATUS, inZone, shortHash} from '@deslop/components/format'
-import {blockingFailure, needsSignInCause} from '@deslop/runtime/client/live-stream'
-import {observeRead, readState} from '@deslop/runtime/client/shell'
+import {blockingFailure} from '@deslop/runtime/client/live-stream'
+import {observeRead} from '@deslop/runtime/client/shell'
 
 import {ScopeReadFailure, ScopeReads, readProblem} from '#reads'
 
-import {DiagnosticQuery, DiagnosticRead, LogCursor, LogId, LogLevel, SpanLocator, TraceRead} from './contract.ts'
+import {DiagnosticQuery, DiagnosticRead, LogCursor, LogId, LogLevel, SpanLocator} from './contract.ts'
 import type {Attributes, DiagnosticLog, TraceId, TraceSpan} from './contract.ts'
-import {HTTP_REASONS, failureMessage, failureSummary, httpStatusLabel, logLevelOf, logSummary} from './shared.ts'
+import {
+	diagnosticText,
+	failureMessage,
+	failureSummary,
+	httpStatusLabel,
+	isPrivateAttribute,
+	logLevelOf,
+	logSummary,
+	plainAddress,
+	wordsIn
+} from './shared.ts'
 
 // The HTTP attributes a failed span's error line already reads, so its details do not repeat them.
 const HTTP_ATTRIBUTES = [
@@ -146,37 +142,6 @@ export function changePage(
 	)
 }
 
-export function diagnosticReads(timeline: Option.Option<TraceRead>, diagnostics: DiagnosticStates) {
-	return pipe(
-		timeline,
-		Option.filter(TraceRead.isAnyOf(['Present'])),
-		Option.match({
-			onNone: Function.constant<DiagnosticSelection>({span: Option.none(), trace: Option.none()}),
-			onSome: result =>
-				({
-					span: Option.none(),
-					trace: Option.some(diagnosticOf(result.trace.id, Option.none(), diagnostics.trace))
-				}) satisfies DiagnosticSelection
-		})
-	)
-}
-
-export function traceReadState(
-	timeline: AsyncResult.AsyncResult<TraceRead, ScopeReadFailure>,
-	diagnostics: DiagnosticSelection
-) {
-	const reads = Array.getSomes(
-		Array.map([diagnostics.span, diagnostics.trace], item => Option.map(item, Struct.get('result')))
-	)
-	return {
-		diagnosticState: readState(reads),
-		signInReads: Array.filter<AsyncResult.AsyncResult<unknown, ScopeReadFailure>>([timeline, ...reads], result =>
-			Option.exists(AsyncResult.cause(result), needsSignInCause)
-		),
-		traceState: readState([timeline])
-	}
-}
-
 function diagnosticSubscription<M>(
 	receive: (update: DiagnosticUpdate) => M,
 	scope: LogScope,
@@ -248,10 +213,6 @@ export function logRows(page: Option.Option<ReturnType<typeof diagnosticOf>>) {
 export type Wrapped = typeof Wrapped.Type
 export const Wrapped = Schema.Record(Schema.String, Schema.Json)
 
-function urlLabel(url: URL) {
-	return `${url.host}${url.pathname}`
-}
-
 function httpUrl(value: string) {
 	if (!URL.canParse(value)) return undefined
 	const url = new URL(value)
@@ -259,46 +220,13 @@ function httpUrl(value: string) {
 	return undefined
 }
 
-function httpStatus(code: string) {
-	const reason = HTTP_REASONS[code]
-	return Predicate.isUndefined(reason) ? `HTTP ${code}` : `HTTP ${code} ${reason}`
-}
-
-// Why a span failed, in one line every surface words alike: an HTTP status from the request it names, such as `HTTP 404 from` and `POST api.example.com/mcp`, else its diagnosis in the span it names.
-export function failureOf(span: TraceSpan) {
-	const message = Option.getOrElse(failureMessage(span), Function.constant('Failed without a message'))
-	return pipe(
-		String.trim(message),
-		String.match(/^StatusCode error \((?<status>\d{3}) (?<method>\w+) (?<address>https?:\/\/[^\s)]+)\)$/u),
-		Option.flatMap(parts =>
-			Option.map(Option.fromUndefinedOr(httpUrl(parts.groups?.['address'] ?? '')), url => ({
-				code: `${parts.groups?.['method'] ?? ''} ${urlLabel(url)}`,
-				http: {
-					host: url.host,
-					path: `${parts.groups?.['method'] ?? ''} ${url.pathname}`,
-					status: httpStatus(parts.groups?.['status'] ?? '')
-				},
-				text: `HTTP ${parts.groups?.['status'] ?? ''} from`
-			}))
-		),
-		Option.getOrElse(() => ({code: span.name, text: `${failureSummary(message).headline} in`}))
-	)
-}
-
-// Rows name the cause alone. The waterfall identifies the span, or it stands in here when there is no message.
-export function causeOf(failure: {readonly error: Option.Option<string>; readonly span: string}) {
-	return Option.match(failure.error, {onNone: () => failure.span, onSome: error => failureSummary(error).headline})
-}
-
 function httpDetailFromUrl(name: string, method: Option.Option<string>, address: string) {
 	return Option.map(Option.fromUndefinedOr(httpUrl(address)), url => {
-		if (name === Option.match(method, {onNone: () => url.pathname, onSome: verb => `${verb} ${url.pathname}`})) {
+		const path = plainAddress(url.pathname)
+		if (name === Option.match(method, {onNone: () => path, onSome: verb => `${verb} ${path}`})) {
 			return url.host
 		}
-		return Option.match(method, {
-			onNone: () => `${url.host}${url.pathname}`,
-			onSome: verb => `${verb} ${url.host}${url.pathname}`
-		})
+		return Option.match(method, {onNone: () => `${url.host}${path}`, onSome: verb => `${verb} ${url.host}${path}`})
 	})
 }
 
@@ -402,7 +330,7 @@ export function spanDetail(span: TraceSpan, values: Attributes) {
 					Schema.decodeUnknownOption(Wrapped)(entry[1]),
 					Option.flatMap(wrapped => Array.head(Record.values(wrapped))),
 					Option.filter(inner => Predicate.isString(inner) || Predicate.isNumber(inner) || Predicate.isBoolean(inner)),
-					Option.match({onNone: () => Formatter.formatJson(entry[1]), onSome: inner => `${inner}`})
+					Option.match({onNone: () => wordsIn(entry[1]), onSome: inner => `${inner}`})
 				)
 			}
 		})
@@ -416,8 +344,15 @@ export function spanDetail(span: TraceSpan, values: Attributes) {
 					attribute.value !== span.spanId &&
 					attribute.key !== 'trace.label' &&
 					Option.isNone(
-						String.match(attribute.key, /(?:^|[._-])(?:stderr|stacktrace|stack|exception\.message|error\.message)$/iu)
+						String.match(
+							attribute.key,
+							/(?:^|[._-])(?:stderr|stacktrace|stack|cause|exception\.message|error\.message)$/iu
+						)
 					) &&
+					!isPrivateAttribute(attribute.key) &&
+					// A value of several lines is a dump, and one that carries something private stays with the agents' tools.
+					Option.isNone(String.match(attribute.value, /[\r\n]/u)) &&
+					!String.includes(diagnosticText(attribute.value), '[private]') &&
 					!Option.contains(failureMessage(span), attribute.value) &&
 					!(failing && Array.contains(HTTP_ATTRIBUTES, attribute.key)) &&
 					(attribute.key !== 'error.type' ||
@@ -431,15 +366,24 @@ export function spanDetail(span: TraceSpan, values: Attributes) {
 				if (attribute.key === 'url.full') {
 					const url = httpUrl(attribute.value)
 					if (Predicate.isNotUndefined(url)) {
-						return {full: url.href, id: 'attribute:url.full', label: 'URL', url: url.href, value: urlLabel(url)}
+						// Its query can carry a key, so neither the words nor the link keep it.
+						const address = plainAddress(url.href)
+						return {
+							full: address,
+							id: 'attribute:url.full',
+							label: 'URL',
+							url: address,
+							value: String.replace(address, `${url.protocol}//`, '')
+						}
 					}
 				}
+				const value = plainAddress(attribute.value)
 				return {
-					full: attribute.value,
+					full: value,
 					id: `attribute:${attribute.key}`,
 					label: attribute.key,
 					url: undefined,
-					value: shortHash(attribute.value)
+					value: shortHash(value)
 				}
 			})
 		),

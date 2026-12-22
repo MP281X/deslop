@@ -412,15 +412,13 @@ export const journeys = {
 		]
 	},
 	scope: {
-		name: 'Open a failing route, then another',
+		name: 'Open one failing app, then another',
 		servers: [{app: 'scope', ingest: ingestScope}],
 		steps: [
-			{label: 'overview', wait: '~RPC board.read'},
-			{click: '~RPC board.read', label: 'open board.read', result: true, until: '~board.read.step3'},
-			// Folded, the run stands alone: Back leads to its route's runs, then to the overview.
-			{click: '[data-back]', folded: true, label: 'back to runs', until: 'Back to Scope'},
-			{click: '[data-back]', folded: true, label: 'back to overview', until: '~RPC chapters.read'},
-			{click: '~RPC chapters.read', label: 'open chapters.read', result: true, until: '~chapters.read.step3'}
+			{label: 'page', wait: '.ui-answer h1'},
+			{click: 'a[href="/?app=deploy"]', label: 'open Deploy', result: true, until: '~inventory.list.step3'},
+			{click: '[data-back]', folded: true, label: 'back to the page', until: 'a[href="/?app=opm"]'},
+			{click: 'a[href="/?app=opm"]', label: 'open OPM', result: true, until: '~chapters.read.step3'}
 		]
 	},
 	stash: {
