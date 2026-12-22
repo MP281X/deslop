@@ -107,6 +107,8 @@ export const Model = Schema.Struct({
 	discarding: Schema.Array(ShareId),
 	// A dropped link Stash already kept: its row says so in place, until the next drop or route.
 	duplicate: Schema.Option(NoteId),
+	// The note whose page was open when it was deleted with none to open after it, so Undo opens it again.
+	emptied: Schema.Option(NoteId),
 	// The note opened last, which the home keeps showing and marking after Back or a search while it is still there.
 	lastOpen: Schema.Option(NoteId),
 	// Whether the home's verdict shows what needs a look under it.
@@ -203,6 +205,7 @@ export function initialModel(route: StashRoute): Model {
 		deletions: NO_DELETIONS,
 		discarding: [],
 		duplicate: Option.none(),
+		emptied: Option.none(),
 		lastOpen: articleOf(route),
 		lookOpen: false,
 		mounted: {},

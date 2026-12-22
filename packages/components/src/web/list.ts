@@ -2,6 +2,7 @@ import './system.css'
 
 import {
 	Array,
+	Duration,
 	Effect,
 	Function,
 	MutableRef,
@@ -30,6 +31,7 @@ import type {ColumnOptions, TableRow} from './table.ts'
 
 import {countFormat} from '#src/shared/format.ts'
 import type {MenuItem, ToolbarOptions} from '#src/shared/model.ts'
+import {OPEN_SETTLES} from '#src/shared/undo.ts'
 
 const ROW = '[data-row-link]'
 const ITEM = '[data-key]'
@@ -99,17 +101,14 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 	const ask = MutableRef.make(Option.none<AskOptions>())
 	// The row focus is on its way to, until it is drawn.
 	const pending = MutableRef.make(Option.none<number>())
-	// The row that last held focus, by its id and place.
-	const held = MutableRef.make(Option.none<{readonly at: number; readonly key: string}>())
+	// Until when Delete leaves the rows alone: the row that takes focus from a deleted one stands a moment first, so a double press takes one.
+	const settles = MutableRef.make(0)
 
 	function countOf() {
 		return pipe(node.dataset['count'] ?? '', Number.parse, Option.getOrElse(Function.constant(0)))
 	}
 	function rowAt(index: number) {
 		return Option.fromNullishOr(node.querySelector<HTMLElement>(`[data-index="${index}"] ${ROW}`))
-	}
-	function openRow() {
-		return Option.fromNullishOr(node.querySelector<HTMLElement>(`${ROW}[aria-current="true"]`))
 	}
 	function focus(link: HTMLElement) {
 		MutableRef.set(pending, Option.none())
@@ -194,10 +193,20 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			})
 		)
 	}
+	// Focus gone elsewhere, such as to the search ⌘K opens, closes the menu.
+	function onFocus(event: FocusEvent) {
+		pipe(
+			openMenu(),
+			Option.filter(drawn => !(event.target instanceof Node && drawn.contains(event.target))),
+			Option.map(drawn => drawn.hidePopover())
+		)
+	}
 	// In the open menu, an item's own key presses it and Escape closes it.
 	function onMenuKey(event: KeyboardEvent) {
-		if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
+		if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return
 		Option.map(openMenu(), drawn => {
+			// A key typed anywhere else is not the menu's.
+			if (document.activeElement !== document.body && !drawn.contains(document.activeElement)) return
 			if (event.key === 'Escape') drawn.hidePopover()
 			else if (Option.isNone(press(event.key)(drawn))) return
 			event.preventDefault()
@@ -227,17 +236,6 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			}
 			function settle() {
 				pipe(MutableRef.get(pending), Option.flatMap(rowAt), Option.map(focus))
-				// Deleting the focused row leaves focus nowhere: the open row takes it, else the one now in its place, else the one before.
-				if (document.activeElement === document.body) {
-					pipe(
-						MutableRef.get(held),
-						Option.filter(row => Predicate.isNull(node.querySelector(`[data-key="${CSS.escape(row.key)}"]`))),
-						Option.map(row => [seek(Number.decrement(row.at), 1), seek(row.at, -1)]),
-						Option.map(Array.map(Option.flatMap(rowAt))),
-						Option.flatMap(near => Option.firstSomeOf([openRow(), ...near])),
-						Option.map(focus)
-					)
-				}
 				const all = Array.fromIterable(node.querySelectorAll<HTMLElement>(ROW))
 				// The focused row, else the open one, else the first.
 				const stop = Option.firstSomeOf([
@@ -245,16 +243,6 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 					Array.findFirst(all, link => link.matches('[aria-current="true"]')),
 					Array.head(all)
 				])
-				Option.map(focusedRow(node), link => {
-					const item = link.closest<HTMLElement>(ITEM)
-					MutableRef.set(
-						held,
-						Option.all({
-							at: Number.parse(link.closest('[data-index]')?.getAttribute('data-index') ?? ''),
-							key: Option.fromUndefinedOr(item?.dataset['key'])
-						})
-					)
-				})
 				for (const link of all) {
 					const tabIndex = Option.contains(stop, link) ? 0 : -1
 					if (link.tabIndex !== tabIndex) link.tabIndex = tabIndex
@@ -294,7 +282,11 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 				pipe(
 					focusedRow(node),
 					// The open row stands in while focus is on the page, as Safari leaves it after a click.
-					Option.orElse(() => (document.activeElement === document.body ? openRow() : Option.none())),
+					Option.orElse(() =>
+						document.activeElement === document.body
+							? Option.fromNullishOr(node.querySelector<HTMLElement>(`${ROW}[aria-current="true"]`))
+							: Option.none()
+					),
 					menuRow,
 					Option.map(item => {
 						if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
@@ -303,6 +295,10 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 							open(item, box.left + 16, box.bottom)
 						} else if (!event.repeat && Array.contains(ROW_KEYS, menuKeyOf(event.key))) {
 							event.preventDefault()
+							if (menuKeyOf(event.key) === DELETE_KEY) {
+								if (performance.now() < MutableRef.get(settles)) return
+								MutableRef.set(settles, performance.now() + Duration.toMillis(OPEN_SETTLES))
+							}
 							askFor(item, press(event.key))
 						}
 					})
@@ -325,6 +321,7 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			// The page's own keys wait at the window, so one a list takes is never taken twice.
 			document.addEventListener('keydown', onRowKey)
 			document.addEventListener('keydown', onMenuKey)
+			document.addEventListener('focusin', onFocus)
 			document.addEventListener('pointerdown', onPointerDown, true)
 			settle()
 			return () => {
@@ -333,6 +330,7 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 				node.removeEventListener('contextmenu', onContextMenu)
 				document.removeEventListener('keydown', onRowKey)
 				document.removeEventListener('keydown', onMenuKey)
+				document.removeEventListener('focusin', onFocus)
 				document.removeEventListener('pointerdown', onPointerDown, true)
 			}
 		}),

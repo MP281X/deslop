@@ -78,9 +78,15 @@ it('puts an undone row back in its place and opens it, before the server or the 
 		undoAnswered(undone.deletions, {attempt: left.attempt, failed: false, listed: LISTED}).items,
 		[]
 	)
-	// An Undo that failed takes it away again.
-	const failed = undoAnswered(undone.deletions, {attempt: left.attempt, failed: true, listed: LISTED})
-	assert.deepStrictEqual(ids(shownRows(failed, LISTED)), ['a', 'c'])
+	// One that failed leaves it to the list: away while the list lacks it, there if the list has it after all.
+	const failed = undoAnswered(undone.deletions, {attempt: left.attempt, failed: true, listed: without})
+	assert.deepStrictEqual(
+		[ids(shownRows(failed, without)), ids(shownRows(failed, LISTED))],
+		[
+			['a', 'c'],
+			['a', 'b', 'c']
+		]
+	)
 })
 
 it('asks for an unanswered delete back only once it lands', () => {
@@ -90,9 +96,24 @@ it('asks for an unanswered delete back only once it lands', () => {
 	assert.deepStrictEqual(ids(shownRows(undone.deletions, LISTED)), ['a', 'b', 'c'])
 	const answered = deleteAnswered(undone.deletions, {attempt: left.attempt, failed: false})
 	assert.deepStrictEqual(answered.restore, Option.some({id: 'a'}))
-	// One that failed left nothing to bring back.
-	const failed = deleteAnswered(undone.deletions, {attempt: left.attempt, failed: true})
-	assert.deepStrictEqual([failed.restore, failed.deletions.items], [Option.none(), []])
+	// One whose answer was lost may still have landed, so it is asked back all the same.
+	const lost = deleteAnswered(undone.deletions, {attempt: left.attempt, failed: true})
+	assert.deepStrictEqual(lost.restore, Option.some({id: 'a'}))
+	assert.deepStrictEqual(ids(shownRows(lost.deletions, LISTED)), ['a', 'b', 'c'])
+})
+
+it('shows a deleted item that came back from elsewhere, such as a link saved again', () => {
+	const left = deleted(none, 'b', {})
+	const answered = deleteAnswered(left.deletions, {attempt: left.attempt, failed: false}).deletions
+	// A list read before the delete landed still has it: hidden.
+	const stale = rowsRead(answered, LISTED)
+	assert.deepStrictEqual(ids(shownRows(stale, LISTED)), ['a', 'c'])
+	const without = Array.filter(LISTED, row => row.id !== 'b')
+	const back = rowsRead(rowsRead(stale, without), LISTED)
+	assert.deepStrictEqual(ids(shownRows(back, LISTED)), ['a', 'b', 'c'])
+	assert.deepStrictEqual(offeredUndo(back), Option.none())
+	// Once the offer ran out, the list alone says.
+	assert.deepStrictEqual(ids(shownRows(undoExpired(stale, left.attempt), LISTED)), ['a', 'b', 'c'])
 })
 
 it('brings a row back when its delete fails, and answers only the delete that asked', () => {

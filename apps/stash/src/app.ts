@@ -13,7 +13,6 @@ import {
 	deleteRow,
 	offeredUndo,
 	openSettled,
-	rowsRead,
 	undoAnswered,
 	undoDelete,
 	undoExpired
@@ -123,12 +122,21 @@ function deleteNote($: Step, id: NoteId, now: DateTime.Utc) {
 					// A read again of it answers nothing any more.
 					waiting: Array.filter($.model.waiting, found => found.id !== id)
 				}
-				return Option.match(gone.opens, {
-					onNone: () => $.set(showing($.model, next)),
-					onSome: instead => showInstead($, next, Option.map(instead, Struct.get('id')))
-				}).run(
-					Command.map(Delete.make({id, undo: false}), problem => Message.Deleted({attempt: gone.attempt, problem}))
+				const send = Command.map(Delete.make({id, undo: false}), problem =>
+					Message.Deleted({attempt: gone.attempt, problem})
 				)
+				return Option.match(gone.opens, {
+					onNone: () => $.set(showing($.model, next)).run(send),
+					onSome: instead => {
+						const moved = showInstead(
+							$,
+							{...next, emptied: Option.filter(articleOf($.model.route), () => Option.isNone(instead))},
+							Option.map(instead, Struct.get('id'))
+						)
+						// Whatever stands in its place now, also when its tag left with it and the list widened, waits to settle.
+						return moved.evolve({deletions: {...gone.deletions, settling: shownArticle(moved.model)}}).run(send)
+					}
+				})
 			}
 		}
 	)
@@ -537,15 +545,14 @@ const Screen = Component.define({
 			Option.match(undoDelete($.model.deletions), {
 				onNone: () => $.model,
 				onSome: undone => {
-					const next = {...$.model, deletions: undone.deletions}
+					const next = {...$.model, deletions: undone.deletions, emptied: Option.none<NoteId>()}
 					return Option.match(undone.opens, {
 						onNone: () => $.set(showing($.model, next)),
 						onSome: row => showInstead($, next, Option.some(row.id))
 					}).run(...(undone.restore ? [restore(undone.row.id, undone.attempt)] : []))
 				}
 			}),
-		UndoExpired: ($, input) =>
-			$.evolve({deletions: rowsRead(undoExpired($.model.deletions, input.attempt), valueOf($.model.notes))}),
+		UndoExpired: ($, input) => $.evolve({deletions: undoExpired($.model.deletions, input.attempt)}),
 		Unstick: ($, input) => $.evolve({waiting: unstuck($.model, input.id)}),
 		ViewPicture: ($, input) => {
 			const viewed = $.evolve({viewing: Option.some(input.src)})

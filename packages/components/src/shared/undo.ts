@@ -14,8 +14,8 @@ export type UndoOptions = {readonly text: string; readonly undo: Press}
 export type DeletedRow = {readonly id: string}
 
 export type Stage = typeof Stage.Type
-// Deleting until the server answers, then deleted; undone while its delete is still unanswered, then restoring until the server has it again, and restored until the list has it too.
-export const Stage = Schema.Literals(['deleting', 'deleted', 'undone', 'restoring', 'restored'])
+// Deleting until the server answers, then deleted, and gone once the list no longer has it; undone while its delete is still unanswered, then restoring until the server has it again, and restored until the list has it too.
+export const Stage = Schema.Literals(['deleting', 'deleted', 'gone', 'undone', 'restoring', 'restored'])
 
 // One item on its way out, or back: hidden at the tap, and back in its place at Undo, whatever the list has heard by then.
 export type Deletion<Row extends DeletedRow> = {
@@ -53,8 +53,13 @@ export function deletionsOf<Row extends Schema.Codec<DeletedRow, unknown>>(row: 
 
 export const NO_DELETIONS: Deletions<never> = {attempts: 0, items: [], offered: Option.none(), settling: Option.none()}
 
+// The server has let it go.
+function isLeft(item: Deletion<DeletedRow>) {
+	return item.stage === 'deleted' || item.stage === 'gone'
+}
+
 function isAway(item: Deletion<DeletedRow>) {
-	return item.stage === 'deleting' || item.stage === 'deleted'
+	return item.stage === 'deleting' || isLeft(item)
 }
 
 // The row to open once one goes: the next, else the previous, else none.
@@ -156,23 +161,23 @@ export function undoDelete<Row extends DeletedRow>(state: Deletions<Row>) {
 		attempt: item.attempt,
 		deletions: {
 			...state,
-			items: staged(state, item.attempt, item.stage === 'deleted' ? 'restoring' : 'undone'),
+			items: staged(state, item.attempt, isLeft(item) ? 'restoring' : 'undone'),
 			offered: Option.none(),
 			settling: item.open ? Option.none() : state.settling
 		} satisfies Deletions<Row>,
 		opens: Option.liftPredicate(item.row, () => item.open),
-		restore: item.stage === 'deleted',
+		restore: isLeft(item),
 		row: item.row
 	}))
 }
 
-// The server answered a delete. A failed one brings its row back where it was; the screen says why. `restore` is the row to ask back now, when Undo was tapped meanwhile.
+// The server answered a delete. A failed one brings its row back where it was; the screen says why. `restore` is the row to ask back now, when Undo was tapped meanwhile: also after a failure, since a delete whose answer was lost may still have landed.
 export function deleteAnswered<Row extends DeletedRow>(
 	state: Deletions<Row>,
 	reply: {readonly attempt: number; readonly failed: boolean}
 ) {
-	const stage = Option.map(find(state, reply.attempt), Struct.get('stage'))
-	if (reply.failed) {
+	const undone = pipe(find(state, reply.attempt), Option.map(Struct.get('stage')), Option.contains('undone'))
+	if (reply.failed && !undone) {
 		return {
 			deletions: {
 				...state,
@@ -182,7 +187,6 @@ export function deleteAnswered<Row extends DeletedRow>(
 			restore: Option.none<Row>()
 		}
 	}
-	const undone = Option.contains(stage, 'undone')
 	return {
 		deletions: {
 			...state,
@@ -196,31 +200,48 @@ export function deleteAnswered<Row extends DeletedRow>(
 	}
 }
 
-// The list was read again: what it already says is no longer held here.
+// The list was read again: what it already says is no longer held here. A list read before a delete landed still has the row, which stays hidden; one that had let it go and has it again got it from elsewhere, such as the same link saved again.
 export function rowsRead<Row extends DeletedRow>(state: Deletions<Row>, listed: readonly DeletedRow[]): Deletions<Row> {
 	if (Array.isReadonlyArrayEmpty(state.items)) return state
 	const ids = HashSet.fromIterable(Array.map(listed, Struct.get('id')))
 	return {
 		...state,
-		items: Array.filter(state.items, item => {
+		items: Array.filterMap(state.items, item => {
+			const listedNow = HashSet.has(ids, item.row.id)
+			const kept = Result.succeed(item)
+			if (item.stage === 'restored') return listedNow ? Result.failVoid : kept
+			if (!isLeft(item) || (listedNow && item.stage === 'deleted')) return kept
 			// Kept while Undo can still bring it back.
-			if (item.stage === 'deleted') return HashSet.has(ids, item.row.id) || Option.contains(state.offered, item.attempt)
-			return item.stage !== 'restored' || !HashSet.has(ids, item.row.id)
+			return !listedNow && Option.contains(state.offered, item.attempt)
+				? Result.succeed({...item, stage: 'gone' as const})
+				: Result.failVoid
 		})
 	}
 }
 
-// The server answered an Undo. A failed one takes the row away again; the screen says why. `listed` is the list as last read.
+// The server answered an Undo. A failed one leaves the row to the list, which has it or not; the screen says why. `listed` is the list as last read.
 export function undoAnswered<Row extends DeletedRow>(
 	state: Deletions<Row>,
 	reply: {readonly attempt: number; readonly failed: boolean; readonly listed: readonly DeletedRow[]}
 ): Deletions<Row> {
-	return rowsRead({...state, items: staged(state, reply.attempt, reply.failed ? 'deleted' : 'restored')}, reply.listed)
+	return rowsRead(
+		{
+			...state,
+			items: reply.failed
+				? Array.filter(state.items, item => item.attempt !== reply.attempt)
+				: staged(state, reply.attempt, 'restored')
+		},
+		reply.listed
+	)
 }
 
-// The offer ran out, `UNDO_SHOWN` after its delete; a later delete's stays.
+// The offer ran out, `UNDO_SHOWN` after its delete; a later delete's stays. The list has been read since, so it alone says what is left of this delete and those before it.
 export function undoExpired<Row extends DeletedRow>(state: Deletions<Row>, attempt: number): Deletions<Row> {
-	return {...state, offered: Option.filter(state.offered, offered => offered !== attempt)}
+	return {
+		...state,
+		items: Array.filter(state.items, item => !isLeft(item) || item.attempt > attempt),
+		offered: Option.filter(state.offered, offered => offered !== attempt)
+	}
 }
 
 // The item opened in a deleted one's place is on screen, or could not be read, so Delete acts on it again; an item the person opens settles it too.

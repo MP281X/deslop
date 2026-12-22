@@ -254,10 +254,11 @@ export function showing(model: Model, next: Model) {
 	return Equal.equals(shownArticle(next), shownArticle(model)) ? next : {...next, article: AsyncResult.initial()}
 }
 
-// Shows another note in a deleted one's place, or a note Undo brought back: an open one gives its page to it, and with none left goes back to the list; on the home it is the one shown beside the list.
+// Shows another note in a deleted one's place, or a note Undo brought back: an open one gives its page to it, and with none left goes back to the list; on the home it is the one shown beside the list. A note whose page closed with it, none left to open, opens its page again.
 export function showInstead($: Component.Step<Model, Message, never>, next: Model, id: Option.Option<NoteId>) {
 	const shown = {...next, lastOpen: id, viewing: Option.none<string>()}
-	if (!isDetail($.model.route)) return $.set(showing($.model, shown))
+	const reopens = Option.exists($.model.emptied, emptied => Option.contains(id, emptied))
+	if (!isDetail($.model.route) && !reopens) return $.set(showing($.model, shown))
 	const route = Option.match(id, {
 		onNone: () => parentOf($.model.route),
 		onSome: found =>
