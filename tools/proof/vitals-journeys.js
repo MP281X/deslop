@@ -429,13 +429,7 @@ export const journeys = {
 		steps: [
 			{label: 'list', wait: 'Scratch save 01: design notes worth keeping'},
 			{click: 'Scratch save 02: typography notes worth keeping', label: 'open'},
-			{click: 'Delete', label: 'delete'},
-			{
-				click: 'dialog button:last-child',
-				gone: 'Scratch save 02: typography notes worth keeping',
-				label: 'confirm',
-				result: true
-			}
+			{click: 'Delete', gone: 'Scratch save 02: typography notes worth keeping', label: 'delete', result: true}
 		]
 	},
 	trips: {

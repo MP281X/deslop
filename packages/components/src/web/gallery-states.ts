@@ -47,7 +47,7 @@ import {
 	Stack,
 	Wrap
 } from './detail.ts'
-import {Empty, Notice, Spinner, Toast} from './feedback.ts'
+import {Empty, Notice, Spinner, Toast, UndoToast} from './feedback.ts'
 import {Icon} from './icon.ts'
 import {Group, stillPalette} from './keyboard.ts'
 import {bones} from './place.ts'
@@ -1718,6 +1718,13 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 			none: 'Not interactive; its action is a Button.',
 			states: [
 				{label: 'rest', view: toast(h, {action: Button(h, {variant: 'ghost'}).children('Undo'), text: 'Saved'})},
+				{
+					label: 'undo',
+					view: UndoToast(h, {text: 'Deleted “Milano to Udine”', undo: still}).style({
+						position: 'static',
+						transform: 'none'
+					})
+				},
 				// A failed write, as `failureToast` draws every app's: its title and cause, OK, and Retry when asking again can help.
 				{
 					label: 'failed',

@@ -1,0 +1,513 @@
+import './system.css'
+
+import {
+	Array,
+	Duration,
+	Equal,
+	Effect,
+	Function,
+	MutableRef,
+	Number,
+	Option,
+	Predicate,
+	Queue,
+	Record,
+	Schema,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
+
+import {Mount} from 'effect/ui'
+import type {View} from 'effect/ui'
+import {Html} from 'effect/ui/html'
+import {VirtualList, VirtualListScrollTarget} from 'effect/ui/kit'
+
+import {Menu} from './controls.ts'
+import {observeByFrame, watch} from './layout.ts'
+import {DELETE_KEY, menuKeyOf} from './menu.ts'
+import {tableHead, tableTracks} from './table.ts'
+import type {ColumnOptions, TableRow} from './table.ts'
+
+import {countFormat} from '#src/shared/format.ts'
+import type {MenuItem, ToolbarOptions} from '#src/shared/model.ts'
+import {OPEN_SETTLES} from '#src/shared/undo.ts'
+
+const ROW = '[data-row-link]'
+const ITEM = '[data-key]'
+// How long a finger rests on a row before its menu opens, and how far it may drift meanwhile.
+const HOLD = '500 millis'
+// How near the window's edge a menu may stand.
+const EDGE = 8
+// Rows drawn before the browser has measured the pane: a tall screen's worth.
+const FIRST_ROWS = 32
+// The keys a row answers by itself: its menu's letters, but for those that walk or jump in every app, and delete.
+const ROW_KEYS = [DELETE_KEY, ...String.split('ABCDEFHILMNOPQRSTUVWXYZ', '')]
+
+// One width in every row, since only the rows in view exist to size a column: pixels, or a share of the room left.
+export type ListColumnOptions = Omit<ColumnOptions, 'width'> & {
+	readonly width: `${number}px` | `minmax(0, ${number}fr)`
+}
+
+// Rows under their heading and count, and at its end what holds for all of them; without a title, the rows alone.
+export type ListGroupOptions<A, M = never> = {
+	readonly count?: number | undefined
+	readonly key: string
+	readonly rows: readonly A[]
+	readonly title?: string | undefined
+	readonly trailing?: View.Input<M>
+}
+
+// What a row offers beyond opening, the same items as the iPhone's touch menu.
+export type RowMenuOptions = Pick<ToolbarOptions, 'choose'> & {
+	readonly items: readonly MenuItem[]
+	readonly label: string
+}
+
+// What was asked of a row: its menu, where it was asked to open, or the item one of its keys names.
+type AskOptions = {readonly act: (menu: HTMLElement) => unknown; readonly row: string}
+
+// Presses the item of a menu that a key names.
+function press(key: string) {
+	return (menu: HTMLElement) =>
+		Option.map(
+			Option.fromNullishOr(
+				menu.querySelector<HTMLElement>(`[aria-keyshortcuts="${CSS.escape(menuKeyOf(key))}"]:not(:disabled)`)
+			),
+			item => item.click()
+		)
+}
+
+// The click that ends a press which only closed a menu. Enter's click, which no pointer made, still counts.
+function swallow(event: MouseEvent) {
+	if (event.detail === 0) return
+	event.preventDefault()
+	event.stopPropagation()
+}
+
+function reveal(link: HTMLElement) {
+	;(link.closest(ITEM) ?? link).scrollIntoView({block: 'nearest'})
+}
+
+function keyOf(link: HTMLElement) {
+	return Option.fromNullishOr(link.closest<HTMLElement>(ITEM)?.dataset['key'])
+}
+
+function focusedRow(node: HTMLElement) {
+	return Option.filter(
+		Option.fromNullishOr(document.activeElement),
+		(active): active is HTMLElement => active instanceof HTMLElement && active.matches(ROW) && node.contains(active)
+	)
+}
+
+// What a pointer and a keyboard do to a list: one Tab stop; ↑ ↓ j k Home and End reach every row, drawn yet or not; and a row's menu opens by a right click, a resting finger or the Menu key, or its item runs from its key alone. Sends the row whose menu to draw.
+const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLElement) => {
+	const ask = MutableRef.make(Option.none<AskOptions>())
+	// The row focus is on its way to, until it is drawn.
+	const pending = MutableRef.make(Option.none<number>())
+	// Until when Delete leaves the rows alone: the row that takes focus from a deleted one stands a moment first, so a double press takes one.
+	const settles = MutableRef.make(0)
+	// The open row, as last drawn.
+	const opened = MutableRef.make(Option.none<string>())
+	// A finger rests on the menu it opened, until it lifts.
+	const held = MutableRef.make(false)
+
+	function countOf() {
+		return pipe(node.dataset['count'] ?? '', Number.parse, Option.getOrElse(Function.constant(0)))
+	}
+	function rowAt(index: number) {
+		return Option.fromNullishOr(node.querySelector<HTMLElement>(`[data-index="${index}"] ${ROW}`))
+	}
+	function focus(link: HTMLElement) {
+		MutableRef.set(pending, Option.none())
+		link.focus({preventScroll: true})
+		reveal(link)
+	}
+	// The next row from `from`, past any group's heading.
+	function seek(from: number, by: number): Option.Option<number> {
+		const next = from + by
+		if (next < 0 || next >= countOf()) return Option.none()
+		return pipe(node.dataset['headings'] ?? '', String.split(' '), Array.contains(`${next}`))
+			? seek(next, by)
+			: Option.some(next)
+	}
+	// A row far off is not drawn: once the list has scrolled there, it is, and takes focus.
+	function go(target: Option.Option<number>, scroll: () => void) {
+		Option.map(target, index =>
+			Option.match(rowAt(index), {
+				onNone: () => {
+					MutableRef.set(pending, target)
+					scroll()
+				},
+				onSome: focus
+			})
+		)
+	}
+	// The neighbour's own row, once in view, has those around it drawn.
+	function step(at: number, by: number) {
+		go(seek(at, by), () => {
+			Option.map(rowAt(at), reveal)
+		})
+	}
+	const walks: Readonly<Record<string, (at: number) => void>> = {
+		ArrowDown: at => step(at, 1),
+		ArrowUp: at => step(at, -1),
+		End: () => go(seek(countOf(), -1), () => node.scrollIntoView({behavior: 'instant', block: 'end'})),
+		// To what stands over the rows too, such as tags to narrow them by.
+		Home: () => {
+			;(node.closest('[data-scroll]') ?? document.scrollingElement)?.scrollTo({behavior: 'instant', top: 0})
+			go(seek(-1, 1), Function.constVoid)
+		},
+		j: at => step(at, 1),
+		k: at => step(at, -1)
+	}
+
+	function menu() {
+		return Option.fromNullishOr(node.querySelector<HTMLElement>('[data-list-menu]'))
+	}
+	function openMenu() {
+		return Option.filter(menu(), found => found.matches(':popover-open'))
+	}
+	// The open menu, when something happens outside it.
+	function menuBeside(event: Event) {
+		return Option.filter(openMenu(), drawn => !(event.target instanceof Node && drawn.contains(event.target)))
+	}
+	// Whether a Delete, on a row or in its menu, follows another too closely to be meant.
+	function deletesTwice(key: string) {
+		if (menuKeyOf(key) !== DELETE_KEY) return false
+		const twice = performance.now() < MutableRef.get(settles)
+		if (!twice) MutableRef.set(settles, performance.now() + Duration.toMillis(OPEN_SETTLES))
+		return twice
+	}
+	// Once the list has drawn what was asked for, the menu does it, or nothing when the row offers none: what a row could not do then is never done later.
+	function answer() {
+		Option.map(MutableRef.get(ask), asked => {
+			const row = node.querySelector(`[data-key="${CSS.escape(asked.row)}"]`)
+			if (Predicate.isNotNull(row) && !row.hasAttribute('data-asked')) return
+			MutableRef.set(ask, Option.none())
+			pipe(
+				menu(),
+				Option.filter(drawn => drawn.getAttribute('data-list-menu') === asked.row),
+				Option.map(asked.act)
+			)
+		})
+	}
+	// The row an element stands in, where rows have menus.
+	function menuRow(target: Option.Option<Element>) {
+		return pipe(
+			target,
+			Option.filter(found => node.hasAttribute('data-menus') && node.contains(found)),
+			Option.flatMapNullishOr(found => found.closest<HTMLElement>(ITEM)),
+			Option.filter(item => Predicate.isNotNull(item.querySelector(ROW)))
+		)
+	}
+
+	// A press outside an open menu closes it and does nothing else; a right click then opens another row's.
+	function onPointerDown(event: PointerEvent) {
+		removeEventListener('click', swallow, true)
+		Option.map(menuBeside(event), drawn => {
+			drawn.hidePopover()
+			if (event.button === 0) addEventListener('click', swallow, {capture: true, once: true})
+		})
+	}
+	// That finger lifting is no press of the row or the menu under it, which would take focus or run an item.
+	function onLift(event: TouchEvent) {
+		if (MutableRef.getAndSet(held, false)) event.preventDefault()
+	}
+	// Focus gone elsewhere, such as to the search ⌘K opens, closes the menu.
+	function onFocus(event: FocusEvent) {
+		Option.map(menuBeside(event), drawn => drawn.hidePopover())
+	}
+	// In the open menu, an item's own key presses it and Escape closes it.
+	function onMenuKey(event: KeyboardEvent) {
+		if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return
+		Option.map(openMenu(), drawn => {
+			// A key typed anywhere else is not the menu's.
+			if (document.activeElement !== document.body && !drawn.contains(document.activeElement)) return
+			if (event.key === 'Escape') drawn.hidePopover()
+			else if (deletesTwice(event.key) || Option.isNone(press(event.key)(drawn))) return
+			event.preventDefault()
+		})
+	}
+
+	// Safari on a phone sends no contextmenu, so a finger resting on a row asks for its menu, unless it lifts, scrolls or drifts first.
+	return Stream.merge(
+		watch<string>(out => {
+			function askFor(item: HTMLElement, act: AskOptions['act']) {
+				const row = item.dataset['key'] ?? ''
+				MutableRef.set(ask, Option.some({act, row}))
+				Queue.offerUnsafe(out, row)
+				answer()
+			}
+			// Focus stands on the row, where the menu gives it back; the menu opens at the point, inside the window.
+			function open(item: HTMLElement, x: number, y: number) {
+				item.querySelector<HTMLElement>(ROW)?.focus({preventScroll: true})
+				askFor(item, drawn => {
+					drawn.showPopover()
+					const box = drawn.getBoundingClientRect()
+					const left = Number.clamp(x, {maximum: innerWidth - box.width - EDGE, minimum: EDGE})
+					const top = y + box.height <= innerHeight - EDGE ? y : Number.max(EDGE, y - box.height)
+					drawn.style.setProperty('left', `${left}px`)
+					drawn.style.setProperty('top', `${top}px`)
+				})
+			}
+			function settle() {
+				pipe(MutableRef.get(pending), Option.flatMap(rowAt), Option.map(focus))
+				const all = Array.fromIterable(node.querySelectorAll<HTMLElement>(ROW))
+				const current = Array.findFirst(all, link => link.matches('[aria-current="true"]'))
+				// Focus on the open row, or on nothing, such as after a press on Undo, goes along when another opens in its place, so the keys act on the item on show.
+				Option.map(current, link => {
+					const before = MutableRef.getAndSet(opened, keyOf(link))
+					if (Option.isNone(before) || Equal.equals(before, keyOf(link))) return
+					if (
+						document.activeElement === document.body ||
+						pipe(focusedRow(node), Option.flatMap(keyOf), Equal.equals(before))
+					) {
+						focus(link)
+					}
+				})
+				// The focused row, else the open one, else the first.
+				const stop = Option.firstSomeOf([focusedRow(node), current, Array.head(all)])
+				for (const link of all) {
+					const tabIndex = Option.contains(stop, link) ? 0 : -1
+					if (link.tabIndex !== tabIndex) link.tabIndex = tabIndex
+				}
+				answer()
+			}
+			// On a row, the keys that walk, then the one that opens its menu, then its menu's own.
+			function onRowKey(event: KeyboardEvent) {
+				if (
+					event.defaultPrevented ||
+					event.altKey ||
+					event.ctrlKey ||
+					event.metaKey ||
+					event.isComposing ||
+					Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))
+				) {
+					return
+				}
+				if (
+					Option.isSome(
+						Option.map(
+							Option.all({
+								at: pipe(
+									focusedRow(node),
+									Option.flatMapNullishOr(link => link.closest('[data-index]')?.getAttribute('data-index')),
+									Option.flatMap(Number.parse)
+								),
+								walk: Record.get(walks, event.key)
+							}),
+							found => found.walk(Option.getOrElse(MutableRef.get(pending), Function.constant(found.at)))
+						)
+					)
+				) {
+					event.preventDefault()
+					return
+				}
+				pipe(
+					focusedRow(node),
+					// The open row stands in while focus is on the page, as Safari leaves it after a click.
+					Option.orElse(() =>
+						document.activeElement === document.body
+							? Option.fromNullishOr(node.querySelector<HTMLElement>(`${ROW}[aria-current="true"]`))
+							: Option.none()
+					),
+					menuRow,
+					Option.map(item => {
+						if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+							event.preventDefault()
+							const box = item.getBoundingClientRect()
+							open(item, box.left + 16, box.bottom)
+						} else if (!event.repeat && Array.contains(ROW_KEYS, menuKeyOf(event.key))) {
+							event.preventDefault()
+							if (!deletesTwice(event.key)) askFor(item, press(event.key))
+						}
+					})
+				)
+			}
+			function onContextMenu(event: MouseEvent) {
+				pipe(
+					Option.liftPredicate(event.target, (target): target is Element => target instanceof Element),
+					menuRow,
+					Option.map(item => {
+						event.preventDefault()
+						open(item, event.clientX, event.clientY)
+					})
+				)
+			}
+			const observer = observeByFrame(settle)
+			observer.observe(node, {attributeFilter: ['aria-current', 'data-asked'], childList: true, subtree: true})
+			node.addEventListener('focusin', settle)
+			node.addEventListener('contextmenu', onContextMenu)
+			node.addEventListener('touchend', onLift)
+			node.addEventListener('touchcancel', onLift)
+			// The page's own keys wait at the window, so one a list takes is never taken twice.
+			document.addEventListener('keydown', onRowKey)
+			document.addEventListener('keydown', onMenuKey)
+			document.addEventListener('focusin', onFocus)
+			document.addEventListener('pointerdown', onPointerDown, true)
+			settle()
+			return () => {
+				observer.disconnect()
+				node.removeEventListener('focusin', settle)
+				node.removeEventListener('contextmenu', onContextMenu)
+				node.removeEventListener('touchend', onLift)
+				node.removeEventListener('touchcancel', onLift)
+				document.removeEventListener('keydown', onRowKey)
+				document.removeEventListener('keydown', onMenuKey)
+				document.removeEventListener('focusin', onFocus)
+				document.removeEventListener('pointerdown', onPointerDown, true)
+			}
+		}),
+		pipe(
+			Stream.fromEventListener<PointerEvent>(node, 'pointerdown'),
+			Stream.filter(down => down.pointerType === 'touch'),
+			Stream.switchMap(down =>
+				Stream.interruptWhen(
+					Stream.fromEffect(Effect.as(Effect.sleep(HOLD), down)),
+					pipe(
+						['pointerup', 'pointercancel', 'pointermove'],
+						Array.map(name => Stream.fromEventListener<PointerEvent>(document, name)),
+						Stream.mergeAll({concurrency: 'unbounded'}),
+						Stream.filter(
+							moved =>
+								moved.type !== 'pointermove' ||
+								Math.hypot(moved.clientX - down.clientX, moved.clientY - down.clientY) > 10
+						),
+						Stream.runHead
+					)
+				)
+			),
+			Stream.tap(down =>
+				Effect.sync(() => {
+					// A browser that sends its own contextmenu has opened it by now.
+					if (Option.isSome(openMenu())) return
+					MutableRef.set(held, true)
+					down.target?.dispatchEvent(
+						new MouseEvent('contextmenu', {
+							bubbles: true,
+							cancelable: true,
+							clientX: down.clientX,
+							clientY: down.clientY
+						})
+					)
+				})
+			),
+			Stream.drain
+		)
+	)
+})
+
+// The row whose menu was last asked for: one menu is drawn per list, never one per row.
+const AskedRow = Html.component({message: Schema.String, model: Schema.Option(Schema.String), name: 'DeslopList'}).make(
+	{
+		init: Option.none,
+		parts: (p, asked) => ({asked, root: p.part(['div'], el => el.onMount(ListInput({})))}),
+		update: ($, id) => $.set(Option.some(id))
+	}
+)
+
+// Rows of any number, drawing only those in view: 5,000 cost what 30 do. Each row is `row`'s cells in `columns`, at any height; a group's heading stays on top while its rows scroll under it. `current` is brought into view when it changes, such as the next item after a delete. It scrolls with its pane, or whatever scrolls around it; a server draws every row.
+export function List<M, A extends {readonly id: string}>(
+	h: Html.H<M>,
+	options: {
+		readonly columns: readonly ListColumnOptions[]
+		// The open item's id, marked on its row by its own `RowTarget`.
+		readonly current?: Option.Option<string> | undefined
+		readonly groups: readonly ListGroupOptions<A, M>[]
+		// The header line over the rows, drawn when given: a control per column, such as sort buttons, or none for the columns' labels.
+		readonly head?: Option.Option<readonly View.Input<M>[]> | undefined
+		// Another key is another list, such as another tag's, which opens at its own place.
+		readonly key: string
+		readonly label: string
+		// What a row offers on a right click, a resting finger or its keys, asked only for the row that needs it.
+		readonly menu?: ((row: A) => RowMenuOptions) | undefined
+		// The row's own drawing, called only for rows in view.
+		readonly row: (row: A) => ReturnType<typeof TableRow<M>>
+		// The usual row's height, which places the scrollbar before rows are measured: 40 px on one line, 53 on two.
+		readonly rowHeight?: number | undefined
+	}
+) {
+	const lines = Array.flatMap(options.groups, group => [
+		...(Predicate.isUndefined(group.title) || Array.isReadonlyArrayEmpty(group.rows)
+			? []
+			: [{group, key: `group:${group.key}`, row: Option.none<A>()}]),
+		...Array.map(group.rows, row => ({group, key: row.id, row: Option.some(row)}))
+	])
+	const headings = Array.flatMap(lines, (line, index) => (Option.isNone(line.row) ? [index] : []))
+	const current = Option.getOrUndefined(options.current ?? Option.none())
+	return AskedRow(h, {
+		key: options.key,
+		props: {},
+		view: list =>
+			list
+				.root(h.div)
+				.class('ui-table')
+				.attrs({
+					'data-count': `${lines.length}`,
+					'data-headings': pipe(headings, Array.map(String.String), Array.join(' ')),
+					'data-list': '',
+					'data-menus': Predicate.isUndefined(options.menu) ? undefined : ''
+				})
+				.style(tableTracks(options.columns))
+				.children(
+					Predicate.isNotUndefined(options.head) && tableHead(h, options.columns, options.head),
+					VirtualList(h, {
+						key: 'rows',
+						props: {
+							initialCount: typeof document === 'undefined' ? lines.length : FIRST_ROWS,
+							itemSize: options.rowHeight ?? 40,
+							keys: Array.map(lines, Struct.get('key')),
+							scrollContainer: 'nearest',
+							...(Predicate.isNotUndefined(current) && {
+								scrollTo: {align: 'nearest' as const, id: current, target: VirtualListScrollTarget.Key({key: current})}
+							}),
+							sticky: headings
+						},
+						view: rows =>
+							rows.list(h.div.class('ui-list').attr('aria-label', options.label)).children(
+								Array.flatMap(rows.items, index => {
+									const line = lines[index]
+									if (Predicate.isUndefined(line)) return []
+									const drawn = Option.match(line.row, {
+										onNone: () =>
+											h.div
+												.class('ui-group')
+												.children(
+													h.span.children(line.group.title),
+													Predicate.isNotUndefined(line.group.count) &&
+														h.span.class('ui-count').children(countFormat.format(line.group.count)),
+													Predicate.isNotUndefined(line.group.trailing) && h.span.children(line.group.trailing)
+												),
+										onSome: row =>
+											options.row(row).attr('data-asked', Option.contains(list.asked, line.key) ? '' : undefined)
+									})
+									return [rows.item({element: drawn.key(line.key), index})]
+								})
+							)
+					}),
+					Option.getOrUndefined(
+						pipe(
+							Array.findFirst(lines, line => Option.contains(list.asked, line.key)),
+							Option.flatMap(Struct.get('row')),
+							Option.flatMap(row =>
+								Option.map(Option.fromUndefinedOr(options.menu), menu => ({id: row.id, offers: menu(row)}))
+							),
+							// A row with nothing to offer opens none.
+							Option.filter(found => Array.isReadonlyArrayNonEmpty(found.offers.items)),
+							Option.map(found =>
+								Menu(h, {
+									choose: found.offers.choose,
+									items: found.offers.items,
+									keyed: true,
+									label: found.offers.label
+								})
+									.key('menu')
+									.attrs({'data-list-menu': found.id, popover: 'manual'})
+							)
+						)
+					)
+				)
+	})
+}

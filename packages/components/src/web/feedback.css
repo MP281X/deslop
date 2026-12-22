@@ -351,6 +351,7 @@
 	left: 50%;
 	z-index: 10;
 	box-sizing: border-box;
+	width: max-content;
 	max-width: calc(100% - 32px);
 	min-height: var(--row);
 	padding: 4px 4px 4px 12px;

@@ -19,12 +19,13 @@ import {
 	ProseText
 } from '@deslop/components/web/detail'
 import {Empty, Notice} from '@deslop/components/web/feedback'
+import {List} from '@deslop/components/web/list'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Lightbox, PhotoGrid, PhotoMissing, PhotoOpen} from '@deslop/components/web/photos'
 import type {PaneOptions} from '@deslop/components/web/shell'
 import {Picture} from '@deslop/components/web/status'
-import {Cell, Matched, Meta, RowTarget, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
+import {Cell, Matched, Meta, RowTarget, TableRow, Text} from '@deslop/components/web/table'
 import type {Target} from '@deslop/components/web/table'
 
 import type {StashScreen} from '#app'
@@ -37,15 +38,7 @@ import {NOTES, NOTE_GONE, NOTE_WORDS, PICTURES, READ_AGAIN, filterBy, lineOf, op
 import type {RowList, libraryRow} from '#notes/screen.ts'
 import {inlineRuns, markdownBlocks, pictureGroups} from '#notes/shared.ts'
 import type {InlinePicture, MarkdownRun} from '#notes/shared.ts'
-import {COLUMNS, TRACKS, cover, filterHref, pictureBox, sourceLogo, thumbnail} from '#notes/web.ts'
-
-// Whether a row waits on a write and whether its note is the open one, each pair one object, so a kept row knows it by identity.
-const PLAIN = {busy: false, current: false}
-const OPEN = {busy: false, current: true}
-const WAITING = {busy: true, current: false}
-const WAITING_OPEN = {busy: true, current: true}
-
-type RowMark = typeof PLAIN
+import {COLUMNS, ROW_HEIGHT, TRACKS, cover, filterHref, pictureBox, sourceLogo, thumbnail} from '#notes/web.ts'
 
 // Read again sits where a failed read shows. While the scheduler owns the next attempt, a write runs or the read it started, it stays in its place, disabled, so nothing beside it moves.
 function retryOf(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
@@ -56,17 +49,16 @@ function retryOf(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
 	}
 }
 
-function markOf(row: RowMark) {
-	if (row.busy) return row.current ? WAITING_OPEN : WAITING
-	return row.current ? OPEN : PLAIN
-}
-
 // A note's row as a digest sets it: the new mark in the gutter while it is from the last day, its source's logo, its headline opening it beside the list, where it is from with its state word first, its picture, named by `src` or empty for none, at one square size, and `end`, which is when it was saved or Read again. A search's results mark what it found in each note's title and line.
 function noteEntry(
 	h: WebHost,
 	note: ReturnType<typeof libraryRow>,
 	list: RowList,
-	shown: {readonly end: View.Input<never>; readonly mark: RowMark; readonly src: string}
+	shown: {
+		readonly end: View.Input<never>
+		readonly mark: {readonly busy: boolean; readonly current: boolean}
+		readonly src: string
+	}
 ) {
 	const opens = {
 		href: StashRoute.Article.href({params: {id: note.id}, search: list.search}),
@@ -89,11 +81,6 @@ function noteEntry(
 	)
 }
 
-// A row drawn once and kept until one of these changes, so an update to one note leaves every other row alone.
-function keptEntry(h: WebHost, note: ReturnType<typeof libraryRow>, list: RowList, mark: RowMark, src: string) {
-	return noteEntry(h, note, list, {end: Text(h, {text: note.figure}), mark, src})
-}
-
 // A note's row in the home's lists; in what needs a look, Read again stands where the others say when they were saved. An MCP view passes the row alone and draws it read-only, without its picture.
 export function entry(
 	h: WebHost,
@@ -111,53 +98,84 @@ export function entry(
 			Cell(h, COLUMNS.figure).children(Text(h, {text: note.figure}))
 		)
 	}
-	const mark = markOf({
-		busy: Array.contains(options.screen.waiting, note.id),
-		current: Option.exists(options.screen.article, shown => shown.note.id === note.id)
-	})
-	const src = Option.getOrElse(options.screen.picture(note), Function.constant(''))
 	const retry = retryOf(options.screen, note)
-	if (options.look !== true || !retry.shown) {
-		return h.lazy(keptEntry, note, options.screen.rows, mark, src)
-	}
 	return noteEntry(h, note, options.screen.rows, {
-		end: options.screen.retryNote(
-			IconButton(h, {disabled: retry.disabled, label: NOTE_WORDS.readAgain(note.title), symbol: 'arrow.clockwise'}),
-			'click',
-			note.id
-		),
-		mark,
-		src
+		end:
+			options.look === true && retry.shown
+				? options.screen.retryNote(
+						IconButton(h, {
+							disabled: retry.disabled,
+							label: NOTE_WORDS.readAgain(note.title),
+							symbol: 'arrow.clockwise'
+						}),
+						'click',
+						note.id
+					)
+				: Text(h, {text: note.figure}),
+		mark: {
+			busy: Array.contains(options.screen.waiting, note.id),
+			current: Option.exists(options.screen.article, shown => shown.note.id === note.id)
+		},
+		src: Option.getOrElse(options.screen.picture(note), Function.constant(''))
 	})
 }
 
-// Notes, newest first, in one table; some of more say how many of how many.
-export function notesTable(
+// What a note offers beside opening, the same in its row's menu and in the open note's bar.
+export function noteActions(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
+	return [
+		...Option.toArray(
+			Option.map(note.link, href =>
+				Control.cases.Link.make({
+					href,
+					id: 'open',
+					label: openOn(note.mark.label),
+					nativeSymbol: Option.some('safari'),
+					primary: false,
+					symbol: Option.some('arrow.up.right'),
+					webLabel: Option.none()
+				})
+			)
+		),
+		...(screen.canCapture ? [deleteItem(`remove:${note.id}`, {disabled: Array.contains(screen.waiting, note.id)})] : [])
+	]
+}
+
+// Notes, newest first; some of more say how many of how many.
+export function notesList(
 	h: WebHost,
 	notes: readonly ReturnType<typeof libraryRow>[],
-	options: {readonly key?: string; readonly screen?: StashScreen; readonly total?: number}
+	options: {readonly screen?: StashScreen; readonly total?: number} = {}
 ) {
-	const rows = Array.map(notes, note =>
-		entry(h, note, {...(Predicate.isNotUndefined(options.screen) && {screen: options.screen})})
-	)
 	const total = options.total ?? notes.length
-	return Table(h, {
+	return List(h, {
 		columns: TRACKS,
-		headless: true,
-		key: options.key ?? 'notes',
+		current: Option.flatMap(Option.fromUndefinedOr(options.screen), screen =>
+			Option.map(screen.article, shown => shown.note.id)
+		),
+		groups: [
+			{
+				key: 'notes',
+				rows: notes,
+				...(total > notes.length && {
+					title: NOTES,
+					trailing: `${countFormat.format(notes.length)} of ${countOf(total, 'note', 'notes')}`
+				})
+			}
+		],
+		key: 'notes',
 		label: NOTES,
-		...(total > notes.length
-			? {
-					groups: [
-						TableGroup(h, {
-							key: 'notes',
-							rows,
-							title: NOTES,
-							trailing: `${countFormat.format(notes.length)} of ${countOf(total, 'note', 'notes')}`
-						})
-					]
-				}
-			: {rows})
+		...Option.match(Option.fromUndefinedOr(options.screen), {
+			onNone: () => ({}),
+			onSome: screen => ({
+				menu: (note: ReturnType<typeof libraryRow>) => ({
+					choose: screen.rowChoice,
+					items: noteActions(screen, note),
+					label: note.title
+				})
+			})
+		}),
+		row: note => entry(h, note, {...(Predicate.isNotUndefined(options.screen) && {screen: options.screen})}),
+		rowHeight: ROW_HEIGHT
 	})
 }
 
@@ -325,25 +343,8 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 					)
 				],
 				controls: Toolbar(h, {
-					actions: [
-						...Option.toArray(
-							Option.map(note.link, href =>
-								Control.cases.Link.make({
-									href,
-									id: 'open',
-									label: openOn(note.mark.label),
-									nativeSymbol: Option.some('safari'),
-									primary: false,
-									symbol: Option.some('arrow.up.right'),
-									webLabel: Option.none()
-								})
-							)
-						),
-						// Delete stands in the bar itself: a menu holding one command is one press too many.
-						...(screen.canCapture
-							? [deleteItem(`ask:${note.id}`, {disabled: Array.contains(screen.waiting, note.id)})]
-							: [])
-					],
+					// Delete stands in the bar itself: a menu holding one command is one press too many.
+					actions: noteActions(screen, note),
 					choose: screen.rowChoice
 				}),
 				read: screen.articleRead,

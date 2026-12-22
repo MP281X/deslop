@@ -8,7 +8,7 @@ import {Button as KitButton} from 'effect/ui/kit'
 
 import {NavigateMenu} from './focus.ts'
 import {Icon} from './icon.ts'
-import {RowLink} from './menu.ts'
+import {DELETE_KEY, RowLink, menuKeys} from './menu.ts'
 import {keyLabel} from './platform.ts'
 import {Avatar} from './status.ts'
 
@@ -211,11 +211,22 @@ export function Menu<M>(
 		choose: ToolbarOptions['choose']
 		id?: string
 		items: readonly MenuItem[]
+		// Each item's own key at its end, as a row's menu has.
+		keyed?: boolean
 		label: string
 		profile?: Option.Option<Profile>
 		prompt?: string
 	}
 ) {
+	const keys =
+		options.keyed === true
+			? menuKeys(
+					Array.map(options.items, item => ({
+						destructive: Control.isAnyOf(['Command'])(item) && item.destructive,
+						label: webLabel(item)
+					}))
+				)
+			: []
 	return h.div
 		.class('ui-menu')
 		.attr('data-menu', '')
@@ -244,6 +255,8 @@ export function Menu<M>(
 					Option.getOrUndefined(Option.map(item.symbol, symbol => Icon(h, symbol))),
 					h.span.children(webLabel(item))
 				]
+				const key = Option.getOrUndefined(Option.flatten(Array.get(keys, index)))
+				const hint = Predicate.isNotUndefined(key) && Kbd(h, key === DELETE_KEY ? '⌫' : key)
 				const destructive = Control.isAnyOf(['Command'])(item) && item.destructive
 				const danger = destructive ? '' : undefined
 				const checked = Control.isAnyOf(['Choice'])(item) ? Option.some(item.checked) : Option.none()
@@ -258,18 +271,19 @@ export function Menu<M>(
 								.key(item.id)
 								.class('ui-menu-item')
 								.attr('data-menu-item', '')
-								.attrs({href: item.href, rel: 'noreferrer', target: '_blank'})
-								.children(content)
+								.attrs({'aria-keyshortcuts': key, href: item.href, rel: 'noreferrer', target: '_blank'})
+								.children(content, hint)
 						: options.choose(
 								KitButton(h, {props: {disabled: item.disabled}})
 									.key(item.id)
 									.class('ui-menu-item')
 									.attrs({
+										'aria-keyshortcuts': key,
 										'aria-pressed': Option.getOrUndefined(Option.map(checked, chosen => `${chosen}` as const)),
 										'data-danger': danger,
 										'data-menu-item': ''
 									})
-									.children(...content, Option.contains(checked, true) && Icon(h, 'checkmark')),
+									.children(...content, Option.contains(checked, true) && Icon(h, 'checkmark'), hint),
 								'click',
 								() => (item.disabled ? Option.none() : Option.some(item.id))
 							)

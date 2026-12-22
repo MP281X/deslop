@@ -41,8 +41,8 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 		columns: [COLUMNS.date, COLUMNS.trip, COLUMNS.time],
 		groups: pipe(
 			[
-				{days: days.upcoming, title: TRIPS_WORDS.coming},
-				{days: days.past, title: TRIPS_WORDS.travelled}
+				{days: days.upcoming, title: TRIPS_WORDS.coming, tone: undefined},
+				{days: days.past, title: TRIPS_WORDS.travelled, tone: 'inactive' as const}
 			],
 			Array.filter(group => Array.isReadonlyArrayNonEmpty(group.days)),
 			Array.map(group =>
@@ -56,15 +56,22 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 							open: (link: Parameters<Target<never>['open']>[0]) => screen.selection.select(link, ROW_OPEN, day.id)
 						} satisfies Target<never>
 						return TableRow(h, {key: row.id}).children(
-							Cell(h, COLUMNS.date, {code: true}).children(Text(h, {text: row.date})),
+							Cell(h, COLUMNS.date, {code: true}).children(Text(h, {text: row.date, tone: group.tone})),
 							Cell(h, COLUMNS.trip, {name: true}).children(
 								RowTarget(h, target, {
 									current: Option.exists(screen.trip, trip => trip.id === row.id),
 									label: row.label
-								}).children(Text(h, {text: `${row.from} → ${row.to}`}))
+								}).children(Text(h, {text: `${row.from} → ${row.to}`, tone: group.tone}))
 							),
 							Cell(h, COLUMNS.time, {code: true}).children(
-								Text(h, {text: row.time, tone: Option.getOrUndefined(Option.map(row.alert, Struct.get('state')))})
+								Text(h, {
+									text: row.time,
+									tone: pipe(
+										row.alert,
+										Option.map(Struct.get('state')),
+										Option.getOrElse(() => group.tone)
+									)
+								})
 							)
 						)
 					}),
