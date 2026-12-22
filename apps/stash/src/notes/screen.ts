@@ -24,7 +24,6 @@ const SHOWN_REASONS = [
 	UNCONFIRMED,
 	'Loading the picture took too long.',
 	'Stash could not hear the video.',
-	'The GitHub page is neither a repository nor an issue.',
 	'The link names no post.',
 	'The note changed while it was being read.',
 	'The picture is not a JPEG, PNG, WebP or GIF image.',
@@ -119,7 +118,7 @@ function reasonOf(note: NoteItem) {
 	const issue = Option.getOrElse(note.issue, Function.constant(''))
 	if (issue === 'An update interrupted this read. Retry to finish it.') return 'An update interrupted this read.'
 	if (Option.isSome(String.match(issue, /InsufficientPermissions|HTTP 403/iu))) return ORGANIZER_DENIED
-	if (Option.isSome(String.match(issue, /^(?:The link|The README) answered with status \d{3}\.$/u))) return issue
+	if (Option.isSome(String.match(issue, /^The link answered with status \d{3}\.$/u))) return issue
 	return Array.contains(SHOWN_REASONS, issue) ? issue : ORGANIZER_FAILED
 }
 

@@ -21,7 +21,6 @@ import {Dns} from 'effect/net'
 import {pageText} from './article.ts'
 import {FxConversation, FxStatus, OEmbed, Reader, TikTokPage} from './contract.ts'
 import type {FxAnyPost} from './contract.ts'
-import {gitHub} from './github.ts'
 import {imageBytes, Exit, timeLimit, page, api, attempt, follow, decode} from './http.ts'
 import {readPublicArticle} from './reader.ts'
 import {conversationExtraction, conversationPlan, tikTokExtraction} from './x.ts'
@@ -251,11 +250,7 @@ export class Sources extends Context.Service<
 							)
 						}
 						const chosen = yield* webUrl(captured)
-						const target = url.origin === chosen.origin ? chosen : url
-						if (url.hostname === 'github.com') {
-							return yield* Effect.catchTag(gitHub(url), 'NotesError', () => readPage(target, chosen))
-						}
-						return yield* readPage(target, chosen)
+						return yield* readPage(url.origin === chosen.origin ? chosen : url, chosen)
 					},
 					timeLimit('2 minutes', 'Reading the link took too long.', Option.none()),
 					through
