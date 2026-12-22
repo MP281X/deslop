@@ -31,7 +31,7 @@ const NAME = {label: 'Person', width: 'minmax(0, 1fr)'} satisfies ListColumnOpti
 const END = {end: true, label: 'Last active', width: '80px'} satisfies ListColumnOptions
 
 export type Request = ListedScreen['requests'][number]
-export type Seat = Person['seats'][number] & {readonly person: UserId}
+export type Seat = Person['seats'][number] & {readonly owner: string; readonly person: UserId}
 // Someone waiting for an answer, or what someone with access is signed in on.
 export type PeopleRow = {readonly id: string; readonly shown: Result.Result<Seat, Request>}
 
@@ -117,7 +117,10 @@ export function directory(h: WebHost, screen: ListedScreen) {
 						// Someone let in who has no device still spends, and can be removed.
 						always: true,
 						key: person.id,
-						rows: Array.map(person.seats, seat => ({id: seat.id, shown: Result.succeed({...seat, person: person.id})})),
+						rows: Array.map(person.seats, seat => ({
+							id: seat.id,
+							shown: Result.succeed({...seat, owner: person.name, person: person.id})
+						})),
 						title: person.name,
 						...personEnd(h, screen, person)
 					}))
@@ -153,7 +156,8 @@ export function directory(h: WebHost, screen: ListedScreen) {
 											href: GatewayRoute.print(GatewayRoute.Home({search: {person: Option.some(seat.person)}})),
 											open: link => screen.openPerson(link, ROW_OPEN, seat.person)
 										},
-										{label: seat.label}
+										// Two people may both have a Safari, so what is read out also says whose.
+										{label: `${seat.owner}, ${seat.label}`}
 									).children(seat.title)
 								),
 								Cell(h, END).children(
@@ -165,7 +169,7 @@ export function directory(h: WebHost, screen: ListedScreen) {
 											onSome: session =>
 												Swap(h, {
 													act: {
-														label: `${SIGN_OUT.label} ${seat.title}`,
+														label: `${SIGN_OUT.label} ${seat.owner}, ${seat.title}`,
 														press: (el, event) =>
 															screen.rowChoice(el, event, () => Option.some(`sign-out:${session.id}`)),
 														text: SIGN_OUT.label

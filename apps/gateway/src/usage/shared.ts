@@ -124,13 +124,16 @@ function valueOr(values: MutableHashMap.MutableHashMap<string, number>, id: stri
 	return pipe(values, MutableHashMap.get(id), Option.getOrElse(Function.constant(0)))
 }
 
-// What stands under a provider: a key that needs a look says so, else what it cost, else the state of its key.
+// What stands under a provider: a key that is missing or needs a look says so, else what it cost, else the state of its key.
 function keyCaption(key: Option.Option<FixedKeyRow>, spent: Option.Option<string>) {
 	const state = Option.map(key, Struct.get('state'))
 	if (Option.contains(state, 'Refused')) return 'Refused'
 	if (Option.contains(state, 'Untested')) return 'Untested'
-	return Option.getOrElse(spent, () =>
-		Option.match(state, {onNone: Function.constant('—'), onSome: found => (found === 'Not set' ? 'Add key' : found)})
+	if (Option.contains(state, 'Not set')) return 'Add key'
+	return pipe(
+		spent,
+		Option.orElse(() => state),
+		Option.getOrElse(Function.constant('—'))
 	)
 }
 
