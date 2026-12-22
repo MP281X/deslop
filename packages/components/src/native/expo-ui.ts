@@ -48,7 +48,6 @@ function expoStyle(style: Extract<Modifier, {readonly _tag: 'tint'}>['tint']) {
 // Build the matcher once, not once per modifier in every row.
 const styleFields = pipe(
 	Match.type<Modifier>(),
-	Match.tag('border', bordered => ({content: expoStyle(bordered.content)})),
 	Match.tag('tint', tinted => ({tint: expoStyle(tinted.tint)})),
 	Match.tag('foregroundStyle', 'background', styled => ({style: expoStyle(styled.style)})),
 	Match.orElse(Function.constUndefined)
@@ -97,7 +96,7 @@ const contentEvents: Events = {
 	topGlobalEvent: (node, payload: unknown, host) => host.fire(node, 'globalEvent', payload)
 }
 
-// Each Deslop view's Expo UI name, and how its native events reach Effect: a press as `press` and `buttonPress`, an edit as `textChange`, a search as `searchText` and `searchScope`.
+// Each Deslop view's Expo UI name, and how its native events reach Effect: a press as `press` and `buttonPress`, and an edit as `textChange`.
 export type ExpoView = typeof ExpoView.Type
 export const ExpoView = Schema.Literals([
 	'Alert',
@@ -175,16 +174,7 @@ const EXPO_VIEWS = {
 	Labeled: {name: 'LabeledContentView'},
 	List: {
 		events: {
-			topGlobalEvent: (node, payload: unknown, host) => {
-				if (Schema.is(Schema.Struct({searchable: Schema.Struct({text: Schema.String})}))(payload)) {
-					nativeEdit(node, payload.searchable.text)
-					host.fire(node, 'searchText', {value: payload.searchable.text})
-				} else if (Schema.is(Schema.Struct({searchScope: Schema.Struct({scope: Schema.String})}))(payload)) {
-					host.fire(node, 'searchScope', {value: payload.searchScope.scope})
-				} else {
-					host.fire(node, 'globalEvent', payload)
-				}
-			},
+			...contentEvents,
 			topSelectionChange: (node, payload, host) => host.fire(node, 'selectionChange', payload)
 		},
 		name: 'ListView'

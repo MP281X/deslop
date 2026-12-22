@@ -69,15 +69,11 @@ export const Modifier = Schema.TaggedUnion({
 	aspectRatio: {contentMode: Schema.Literals(['fill', 'fit']), ratio: optional(Schema.Finite)},
 	autocorrectionDisabled: {disabled: Schema.Boolean},
 	background: {cornerRadius: optional(Schema.Finite), shape: optional(Shape), style: ShapeStyle},
-	border: {content: ShapeStyle, width: Schema.Finite},
 	buttonBorderShape: {shape: Shape},
 	buttonStyle: {style: Schema.Literals(['bordered', 'glass', 'glassProminent', 'plain'])},
-	clipShape: {shape: Shape},
 	clipped: {},
 	contentShape: {shape: Shape},
-	contentTransition: {transitionType: Schema.Literal('numericText')},
 	controlSize: {size: Schema.Literals(['small', 'large'])},
-	cornerRadius: {radius: Schema.Finite},
 	// Where a scroll view opens, and where it stays as its content grows: at the bottom, the newest line in view.
 	defaultScrollAnchor: {anchor: Schema.Literal('bottom')},
 	disabled: {disabled: Schema.Boolean},
@@ -103,50 +99,23 @@ export const Modifier = Schema.TaggedUnion({
 		minWidth: optional(Schema.Finite),
 		width: optional(Schema.Finite)
 	},
-	// Liquid Glass behind a control that floats over content, such as the jump bar at the foot of a page.
-	glassEffect: {
-		glass: Schema.Struct({interactive: Schema.Boolean, variant: Schema.Literal('regular')}),
-		shape: Schema.Literal('capsule')
-	},
 	// A child of a scrolling page that its position names, such as `experience`.
 	// oxlint-disable-next-line @deslop/lint/typed-id -- Swift names the part by this id and each page decodes its own part union
 	id: {id: Schema.String},
 	// Around `sidebarPage` as the root of a `Navigation` that pushes over it: the page then finds the Duo's strip itself.
 	ignoreSafeArea: {edges: optional(Edges)},
-	imageScale: {scale: Schema.Literals(['small', 'medium', 'large'])},
 	keyboardDismiss: {},
 	keyboardType: {keyboardType: Schema.Literals(['decimal-pad', 'url'])},
 	// A label's symbol alone, for a standard system control only.
 	labelStyle: {style: Schema.Literal('iconOnly')},
-	labelsHidden: {},
-	// The label enlarged on a long press at the accessibility sizes, for a control that keeps its size, as the system's tab bar does.
-	largeContentViewer: {},
 	// Which sibling a stack sizes first when they cannot all fit, such as a name over the date beside it.
 	layoutPriority: {priority: Schema.Finite},
 	lineLimit: {limit: Schema.Finite},
 	listRowBackground: {color: Color},
-	// A row's own insets inside its list, such as a sideways rail reaching its group's edges; an edge left out is 0.
-	listRowInsets: {
-		bottom: optional(Schema.Finite),
-		leading: optional(Schema.Finite),
-		top: optional(Schema.Finite),
-		trailing: optional(Schema.Finite)
-	},
 	listRowSeparator: {visibility: Schema.Literal('hidden')},
-	// A screen's list is plain, rows full-bleed between hairlines as Mail and Linear draw them; a sheet's form stays inset grouped.
-	listStyle: {style: Schema.Literals(['insetGrouped', 'plain'])},
-	minimumScaleFactor: {factor: Schema.Finite},
-	monospacedDigit: {},
+	listStyle: {style: Schema.Literal('insetGrouped')},
 	navigationBarTitleDisplayMode: {displayMode: Schema.Literals(['inline', 'large'])},
 	navigationTitle: {title: Schema.String},
-	offset: {x: Schema.Finite, y: Schema.Finite},
-	// The view tells its host it came on screen as a `globalEvent` under `onAppear`, such as the last row of a list asking for the next page.
-	onAppear: {},
-	// The view reports its size to its host as a `globalEvent` under `onGeometryChange`.
-	onGeometryChange: {},
-	// A tap anywhere in the view reaches its host as a `globalEvent`.
-	onTapGesture: {},
-	opacity: {value: Schema.Finite},
 	padding: {
 		all: optional(Schema.Finite),
 		bottom: optional(Schema.Finite),
@@ -154,9 +123,6 @@ export const Modifier = Schema.TaggedUnion({
 		top: optional(Schema.Finite),
 		trailing: optional(Schema.Finite)
 	},
-	// Deslop's own: a list plain and edge to edge, or `grouped` in Apple's inset groups on the black canvas.
-	paneList: {grouped: Schema.Boolean},
-	pickerStyle: {style: Schema.Literals(['inline', 'segmented'])},
 	presentationDetents: {detents: Schema.Array(Schema.Literals(['medium', 'large']))},
 	// Deslop's own: the reader hides the navigation bars and the home indicator.
 	readerChrome: {hidden: Schema.Boolean},
@@ -169,16 +135,8 @@ export const Modifier = Schema.TaggedUnion({
 	// The child of a scrolling page at its top, as the id of the shared text object holding its `id`: scrolling writes it, and setting it scrolls there. A fold keeps the same child at the top.
 	scrollPosition: {anchor: Schema.Literal('top'), id: Schema.Finite},
 	scrollTargetLayout: {},
-	// A time that no longer holds, struck through beside the one that replaced it.
-	strikethrough: {isActive: Schema.Literal(true), pattern: Schema.Literal('solid')},
-	tabViewStyle: {indexDisplayMode: Schema.Literal('never'), type: Schema.Literal('page')},
-	tag: {tag: Schema.Union([Schema.String, Schema.Finite])},
 	textInputAutocapitalization: {autocapitalization: Schema.Literal('never')},
-	tint: {tint: ShapeStyle},
-	// Where a line too long to fit gives way: the middle keeps an identifier's distinct end in view, such as the last part of a service name.
-	truncationMode: {mode: Schema.Literals(['middle', 'tail'])},
-	// Deslop's own: the system's success or error haptic, played each time `count` changes.
-	writeHaptic: {count: Schema.Finite, feedback: WriteFeedback}
+	tint: {tint: ShapeStyle}
 })
 
 // Hierarchical secondary compounds the dimming in a List header. Use the same
@@ -187,11 +145,3 @@ const secondary = DynamicColorIOS({dark: iphonePalettes.dark.ink2, light: iphone
 export const SECONDARY = Modifier.cases.foregroundStyle.make({
 	style: Schema.is(Color)(secondary) ? secondary : PlatformColor('secondaryLabel')
 })
-
-// A list's own surface, such as the placeholder of a first read.
-export function listSurface(options: {readonly grouped: boolean}) {
-	return [
-		Modifier.cases.paneList.make(options),
-		Modifier.cases.scrollEdgeEffectStyle.make({edges: 'vertical', style: 'soft'})
-	]
-}

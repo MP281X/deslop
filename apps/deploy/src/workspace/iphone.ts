@@ -38,7 +38,7 @@ function canvas(h: PhoneHost, screen: DeployScreen, theme: Theme) {
 			items: [],
 			main: () =>
 				Option.match(paneProblem(screen.inventoryRead), {
-					onNone: () => loadingView<never>(system, {grouped: true}),
+					onNone: () => loadingView<never>(system),
 					onSome: problem =>
 						unavailable<never>(system, {
 							cause: problem.cause,

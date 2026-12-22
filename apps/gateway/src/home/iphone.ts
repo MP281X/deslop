@@ -52,7 +52,7 @@ function browsers(screen: GatewayScreen) {
 
 // The spend, then the browsers signed in. Open wide, those stand beside it instead.
 function main(screen: GatewayScreen, theme: Theme) {
-	if (PaneRead.is('Loading')(screen.home.read)) return loadingView<never>(system, {grouped: true})
+	if (PaneRead.is('Loading')(screen.home.read)) return loadingView<never>(system)
 	const problem = Option.getOrUndefined(paneProblem(screen.home.read))
 	if (Predicate.isNotUndefined(problem)) {
 		return unavailable<never>(system, {
