@@ -37,7 +37,7 @@
 		grid-template-rows: 1fr auto;
 	}
 	.ui-tile-cover {
-		align-self: stretch;
+		place-self: stretch;
 	}
 }
 
