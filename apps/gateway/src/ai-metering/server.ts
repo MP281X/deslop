@@ -153,24 +153,24 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 					start < kept.start
 						? start
 						: Number.clamp(Math.floor(kept.stale / size) * size, {maximum: end, minimum: start})
-				// Marked read before it is read: a call saved meanwhile marks its slot again, and a read that fails takes this back.
+				// Marked read before it is read, so a call saved meanwhile marks its slot again.
 				MutableHashMap.set(readings, scope, {...kept, stale: end, start})
-				const found = yield* Effect.onError(
-					listBuckets({
-						from: DateTime.makeUnsafe(from),
-						owner: Option.liftPredicate(scope.id, (id): id is UserId => id !== EVERYONE),
-						size: range.size,
-						to: range.to
-					}),
-					() => {
-						markStale(scope.id, from)
-						return Effect.void
-					}
-				)
+				const found = yield* listBuckets({
+					from: DateTime.makeUnsafe(from),
+					owner: Option.liftPredicate(scope.id, (id): id is UserId => id !== EVERYONE),
+					size: range.size,
+					to: range.to
+				})
 				const buckets = [...Array.filter(kept.buckets, bucket => bucket.at >= start && bucket.at < from), ...found]
 				MutableHashMap.modify(readings, scope, marked => ({...marked, buckets}))
 				return spendWindow(range, buckets)
 			},
+			// A read that fails or is cancelled at any point forgets what it marked, and the next one reads the whole span.
+			(effect, scope) =>
+				Effect.onError(effect, () => {
+					MutableHashMap.remove(readings, scope)
+					return Effect.void
+				}),
 			Semaphore.withPermits(reading, 1),
 			asUsageError
 		)
