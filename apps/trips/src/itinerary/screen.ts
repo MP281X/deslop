@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, HashMap, HashSet, Number, Option, Order, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, HashMap, HashSet, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {STATUS, clockIn, inZone, spanOf} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
@@ -10,6 +10,7 @@ import {comingOf, flightIndex, journeyOf, openedDay, pastOf} from '#connections/
 import {MODE_GLYPHS} from '#day/shared.ts'
 import type {DocumentId, Flight, FlightDocument, FlightId, FlightList, FlightPhase, Mode} from '#flights/contract.ts'
 import {
+	arrivalClockOf,
 	arrivalOf,
 	cancelledOf,
 	cityOf,
@@ -148,9 +149,15 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 	const late = lateOf(flight, step.phase, now)
 	const overdue = Option.filter(step.gate.checkedAt, () => going && step.gate.stale)
 
-	// The legs follow one another down the page, so a clock past midnight needs no day beside it.
 	const departs = clockIn(departureOf(flight), flight.from.timeZone)
-	const arrives = clockIn(arrivalOf(flight), flight.to.timeZone)
+	const lands = clockIn(arrivalOf(flight), flight.to.timeZone)
+
+	// Beside its departure, an earlier clock says by itself that a night passes; any other change of day is told.
+	const arrives =
+		daysBetween(departureOf(flight), flight.from.timeZone, arrivalOf(flight), flight.to.timeZone) === 1 &&
+		lands < departs
+			? lands
+			: arrivalClockOf(flight)
 	const duration = spanOf(DateTime.distance(departureOf(flight), arrivalOf(flight)))
 	const apart = cityOf(flight.from) !== cityOf(flight.to)
 
@@ -161,18 +168,13 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 	// Who travels, each with their own seat, by first name while that tells them apart.
 	const riders = ridersOf(flight)
 	const firstNames = Array.map(Array.getSomes(Array.map(riders, Struct.get('name'))), firstName)
-	// By seat, as they sit side by side, whatever order the booking names them in.
-	const seats = pipe(
-		riders,
-		Array.map(traveller => ({
-			name: Option.map(traveller.name, name =>
-				Array.countBy(firstNames, found => found === firstName(name)) > 1 ? name : firstName(name)
-			),
-			seat: placeOf(traveller, flight.mode).seat,
-			traveller
-		})),
-		Array.sortWith(Struct.get('seat'), Option.makeOrder(Order.String))
-	)
+	const seats = Array.map(riders, traveller => ({
+		name: Option.map(traveller.name, name =>
+			Array.countBy(firstNames, found => found === firstName(name)) > 1 ? name : firstName(name)
+		),
+		seat: placeOf(traveller, flight.mode).seat,
+		traveller
+	}))
 
 	// The change to the next leg. A next leg that will not run breaks the journey as surely as a missed one, so it always speaks; after a leg that will not run itself there is no change to make.
 	const onward = pipe(

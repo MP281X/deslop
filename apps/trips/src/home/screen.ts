@@ -6,6 +6,7 @@ import type {State} from '@deslop/components/tokens'
 import type {DocumentId} from '#flights/contract.ts'
 import {PLACE_WORDS, cityOf, daysBetween, travellersLine} from '#flights/shared.ts'
 import type {Itinerary, Leg, TripDay, TripDocument} from '#itinerary/screen.ts'
+import {legIndexOf} from '#journey/shared.ts'
 import {bookingLine} from '#pass/screen.ts'
 
 const ERROR: State = 'error'
@@ -160,13 +161,9 @@ function legCard(day: TripDay, leg: Leg, index: number) {
 
 export type LegCard = ReturnType<typeof legCard>
 
-// The leg the trip is at: the first still to arrive, the last once all have.
-function legNow(day: TripDay) {
-	return pipe(
-		day.legs,
-		Array.findFirst(leg => !leg.past),
-		Option.getOrElse(() => Array.lastNonEmpty(day.legs))
-	)
+// The leg the trip is at, as the whole app counts it: the first still to arrive, the last once all have.
+function legNow(day: TripDay, now: DateTime.Utc) {
+	return day.legs[legIndexOf(day.journey, now)] ?? Array.lastNonEmpty(day.legs)
 }
 
 function dateOf(day: TripDay) {
@@ -201,10 +198,11 @@ function startCity(day: TripDay) {
 
 // What the page opens with: the time left, large, and what it leads to. A trip two days out or more counts whole days; one that broke says so in its place.
 function leadOf(day: TripDay, now: DateTime.Utc) {
-	const leg = legNow(day)
+	const leg = legNow(day, now)
 	const last = Array.lastNonEmpty(day.legs)
 	const first = Array.headNonEmpty(day.journey)
-	const changes = Number.decrement(day.legs.length)
+	// The changes still ahead, so the last leg has none.
+	const changes = Number.decrement(day.legs.length) - legIndexOf(day.journey, now)
 	const count = Option.liftPredicate(countOf(changes, 'change', 'changes'), () => changes > 0)
 	const none = Option.none<State>()
 	if (day.past || (last.past && leg.past)) {
@@ -235,7 +233,7 @@ function leadOf(day: TripDay, now: DateTime.Utc) {
 						? [inZone(DateTime.makeZonedUnsafe(leg.departsAt, {timeZone: first.from.timeZone}), 'weekday')]
 						: []),
 					...(later ? [] : [end.arrives]),
-					...Option.toArray(Option.filter(count, () => !aboard || leg.id !== last.id))
+					...Option.toArray(count)
 				],
 				', '
 			)
@@ -247,8 +245,8 @@ function leadOf(day: TripDay, now: DateTime.Utc) {
 }
 
 // What needs a look about the leg the trip is at, in one line: `12 min late, platform changed`.
-function troubleLine(day: TripDay) {
-	const leg = legNow(day)
+function troubleLine(day: TripDay, now: DateTime.Utc) {
+	const leg = legNow(day, now)
 	const broken = brokenOf(day)
 	if (Option.isSome(broken)) return Option.map(broken, text => ({text, tone: Option.some(ERROR)}))
 	return pipe(
@@ -271,7 +269,7 @@ export function tripOf(day: TripDay, now: DateTime.Utc) {
 		id: day.id,
 		lead: leadOf(day, now),
 		legs: Array.map(day.legs, (leg, index) => legCard(day, leg, index)),
-		trouble: troubleLine(day)
+		trouble: troubleLine(day, now)
 	}
 }
 

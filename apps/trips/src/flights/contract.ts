@@ -249,6 +249,7 @@ export class ImportReceipt extends Schema.Class<ImportReceipt, {readonly brand: 
 }) {}
 
 export class BookingImport extends Schema.Class<BookingImport, {readonly brand: unique symbol}>('trips/BookingImport')({
+	attached: Schema.Array(FlightDocumentLink),
 	cut: BoardCut,
 	documents: Schema.Array(FlightDocument),
 	receipt: ImportReceipt,
@@ -378,7 +379,7 @@ export class FlightExtraction extends Schema.Class<FlightExtraction, {readonly b
 	trains: Schema.Array(ExtractedTrain)
 }) {}
 
-// What undoing a share took back: the flights it added, gone; the flights it changed, which keep the change.
+// What undoing a share took back: the flights it added, gone; the flights it changed or that a later share landed on, which stay as they are.
 export class UndoneShare extends Schema.Class<UndoneShare, {readonly brand: unique symbol}>('trips/UndoneShare')({
 	kept: Schema.Int,
 	removed: Schema.Int
@@ -391,7 +392,14 @@ export class StoredImport extends Model.Class<StoredImport>('StoredImport')({
 	fingerprint: Schema.String,
 	id: ImportId,
 	owner: UserId,
-	result: Schema.fromJsonString(Schema.Struct({cut: BoardCut, receipt: ImportReceipt}))
+	result: Schema.fromJsonString(
+		Schema.Struct({
+			// The files it only added to flights it left as they were, which Undo takes off again.
+			attached: Schema.Array(FlightDocumentLink).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
+			cut: BoardCut,
+			receipt: ImportReceipt
+		})
+	)
 }) {
 	static readonly table = 'import_receipts'
 }

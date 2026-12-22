@@ -1,4 +1,4 @@
-import {Cache, Deferred, Effect, Option, Predicate, Redacted, Schema, String} from 'effect'
+import {Array, Cache, Deferred, Effect, Option, Order, Predicate, Redacted, Schema, String, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {SqlClient, SqlSchema} from 'effect/sql'
@@ -7,8 +7,7 @@ import type {SqlError} from 'effect/sql'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
-import {BookingImport, FlightsError, ImportId, StoredImport} from './contract.ts'
-import type {ImportReceipt} from './contract.ts'
+import {BookingImport, FlightId, FlightsError, ImportId, StoredImport} from './contract.ts'
 import {importOutage} from './import.ts'
 
 export type ImportIdentity = {bytes: Uint8Array; id: ImportId; type: string}
@@ -33,9 +32,23 @@ export const importReceipts = Effect.gen(function* () {
 		execute: row => sql`INSERT INTO ${sql(StoredImport.table)} ${sql.insert(row)}`
 	})
 	// Each share id's undo signal, kept long enough to outlast a reading and the upload that delivers it late.
-	const undone = yield* Cache.make({capacity: 10_000, lookup: () => Deferred.make<void>(), timeToLive: '15 minutes'})
+	const undone = yield* Cache.make({
+		capacity: 10_000,
+		lookup: (_id: ImportId) => Deferred.make<void>(),
+		timeToLive: '15 minutes'
+	})
 	const refused = FlightsError.make({message: 'This share was undone.'})
 	return {
+		// Which of these flights a share other than these landed on too, whose traces no undo may take.
+		landedOn: SqlSchema.findAll({
+			Request: Schema.Struct({flights: Schema.Array(FlightId), ids: Schema.Array(ImportId)}),
+			Result: Schema.Struct({id: FlightId}),
+			execute: asked => sql`
+				SELECT DISTINCT named.value AS id
+				FROM ${sql(StoredImport.table)} AS other, json_tree(other.result, '$.receipt') AS named
+				WHERE NOT ${sql.in('other.id', asked.ids)} AND ${sql.in('named.value', asked.flights)}
+			`
+		}),
 		once<A, E, R>(
 			identity: Option.Option<ImportIdentity>,
 			owner: UserId,
@@ -89,33 +102,48 @@ export const importReceipts = Effect.gen(function* () {
 				onFailure: storageError,
 				onSuccess: Option.flatMap(row => Option.liftPredicate(row.result.receipt, () => row.owner === owner))
 			}),
-		// Marks the share undone first, which stops a reading that holds the share's lock, so no later reading or commit of it lands; then hands what it already saved to `revert` under that lock.
+		// Marks every ticket of the share undone first, which stops a reading that holds its lock, so no later reading or commit of it lands; then hands what they already saved to `revert` under their locks.
 		undo<A>(
-			raw: ImportId,
+			raw: readonly ImportId[],
 			owner: UserId,
-			revert: (receipt: Option.Option<ImportReceipt>) => Effect.Effect<A, SqlError.SqlError | Schema.SchemaError>
+			revert: (
+				saved: readonly StoredImport['result'][],
+				ids: readonly ImportId[]
+			) => Effect.Effect<A, SqlError.SqlError | Schema.SchemaError>
 		) {
-			const id = ImportId.make(String.toLowerCase(raw))
-			// Only the share's owner may stop it, so the saved row is checked before the signal and again under the lock.
+			// Locked in one order, each once, so two undos never wait on each other.
+			const ids = pipe(
+				raw,
+				Array.map(id => ImportId.make(String.toLowerCase(id))),
+				Array.dedupe,
+				Array.sort(Order.String)
+			)
+			// Only the share's owner may stop it, so the saved rows are checked before the signal and again under the locks.
 			const owned = Effect.gen(function* () {
-				const saved = yield* find(id)
-				if (Option.exists(saved, row => row.owner !== owner)) {
+				const saved = Array.getSomes(yield* Effect.forEach(ids, find, {concurrency: 1}))
+				if (Array.some(saved, row => row.owner !== owner)) {
 					return yield* FlightsError.make({message: 'This import ID already belongs to a different ticket.'})
 				}
-				return saved
+				return Array.map(saved, Struct.get('result'))
 			})
+			const reverted = Effect.mapError(
+				sql.withTransaction(Effect.flatMap(owned, saved => revert(saved, ids))),
+				storageError
+			)
 			return Effect.mapError(owned, storageError).pipe(
-				Effect.andThen(Cache.get(undone, id)),
-				Effect.flatMap(signal => Deferred.succeed(signal, undefined)),
 				Effect.andThen(
-					lock(
-						id,
-						Effect.mapError(
-							sql.withTransaction(Effect.flatMap(owned, saved => revert(Option.map(saved, row => row.result.receipt)))),
-							storageError
-						)
+					Effect.forEach(
+						ids,
+						id =>
+							pipe(
+								undone,
+								Cache.get(id),
+								Effect.flatMap(signal => Deferred.succeed(signal, undefined))
+							),
+						{concurrency: 1, discard: true}
 					)
-				)
+				),
+				Effect.andThen(Array.reduce(ids, reverted, (inner, id) => lock(id, inner)))
 			)
 		}
 	}

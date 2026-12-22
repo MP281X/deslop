@@ -1,4 +1,5 @@
 import {
+	Array,
 	ByteSize,
 	DateTime,
 	Effect,
@@ -14,7 +15,7 @@ import {
 } from 'effect'
 import type {SchemaIssue} from 'effect'
 
-import {HttpIncomingMessage, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
+import {HttpIncomingMessage, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
@@ -35,7 +36,7 @@ import {BookingSource, retryable} from './import.ts'
 import {passBooking} from './pkpass.ts'
 import {Flights} from './server.ts'
 
-import {SharedCodes, TripCard, sharedCard} from '#home/card.ts'
+import {SharedTickets, TripCard, sharedCard} from '#home/card.ts'
 import {boardingPages} from '#tickets/render.ts'
 
 // Booking imports by channel and how they ended.
@@ -82,8 +83,6 @@ const shareSources: Record.ReadonlyRecord<string, (bytes: Uint8Array) => Effect.
 	'image/jpeg': bytes => ticket(TicketSource.cases.image.makeEffect({image: bytes})),
 	'text/plain': bytes => ticket(TicketSource.cases.text.makeEffect({text: new TextDecoder().decode(bytes)}))
 }
-
-const shareIdParam = HttpRouter.schemaPathParams(Schema.Struct({id: ImportId}))
 
 export const flightsHttp = layerHttp(
 	Effect.map(Flights, flights => [
@@ -144,14 +143,20 @@ export const flightsHttp = layerHttp(
 		// The trip a share became, for the sheet to show in the ticket's place. The codes stay on the iPhone; the text beside them tells whose each one is.
 		route.member(
 			'POST',
-			'/share/:id/card',
+			'/share/card',
 			Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
-				const receipt = yield* flights.shared((yield* CurrentUser).id, (yield* shareIdParam).id)
-				const texts = yield* Schema.decodeUnknownEffect(SharedCodes)(yield* request.json)
-				const board = yield* flights.list
-				const now = yield* DateTime.now
-				const card = Option.flatMap(receipt, found => sharedCard(found, board, texts, now))
+				const userId = (yield* CurrentUser).id
+				const tickets = yield* Schema.decodeUnknownEffect(SharedTickets)(yield* request.json)
+				const receipts = Option.all(
+					yield* Effect.forEach(tickets, sent => flights.shared(userId, sent.id), {concurrency: 1})
+				)
+				if (Option.isNone(receipts)) return HttpServerResponse.empty({status: 404})
+				const card = sharedCard(
+					Array.zipWith(receipts.value, tickets, (receipt, sent) => ({receipt, texts: sent.texts})),
+					yield* flights.list,
+					yield* DateTime.now
+				)
 				if (Option.isNone(card)) return HttpServerResponse.empty({status: 404})
 				return yield* HttpServerResponse.schemaJson(TripCard)(card.value)
 			}).pipe(
@@ -165,18 +170,20 @@ export const flightsHttp = layerHttp(
 				Effect.withSpan('Trips.shareCard')
 			)
 		),
-		// The share sheet's Undo: what the share added goes, and a reading still underway never lands.
+		// The share sheet's Undo for every ticket it sent: what they added goes, and a reading still underway never lands.
 		route.member(
 			'POST',
-			'/share/:id/undo',
+			'/share/undo',
 			Effect.gen(function* () {
-				const undone = yield* flights.undo((yield* CurrentUser).id, (yield* shareIdParam).id)
-				return yield* HttpServerResponse.schemaJson(UndoneShare)(undone)
+				const request = yield* HttpServerRequest.HttpServerRequest
+				const ids = yield* Schema.decodeUnknownEffect(Schema.Array(ImportId))(yield* request.json)
+				return yield* HttpServerResponse.schemaJson(UndoneShare)(yield* flights.undo((yield* CurrentUser).id, ids))
 			}).pipe(
 				Effect.catchTags({
 					FlightsError: error => Effect.succeed(HttpServerResponse.text(error.message, {status: 422})),
+					HttpServerError: () => Effect.succeed(HttpServerResponse.empty({status: 400})),
 					ImportError: error => Effect.succeed(HttpServerResponse.text(error.message, {status: 503})),
-					SchemaError: () => Effect.succeed(HttpServerResponse.text('A share ID is required.', {status: 400}))
+					SchemaError: () => Effect.succeed(HttpServerResponse.text('Share IDs are required.', {status: 400}))
 				}),
 				Effect.withSpan('Trips.undoShare')
 			)

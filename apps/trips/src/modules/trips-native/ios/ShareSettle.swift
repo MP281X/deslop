@@ -79,7 +79,7 @@ actor PendingShares {
         continue
       }
       // Give the extension time to enqueue every file. A crash between writing and resuming leaves no task.
-      if Self.answer(for: body) == nil {
+      if ShareAnswer.read(for: body) == nil {
         let queuedAt = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
         if now.timeIntervalSince(queuedAt) < 15 {
           queued.append(["_tag": "Sending", "id": id])
@@ -87,12 +87,12 @@ actor PendingShares {
         }
         let uploading = await ShareSessions.shared.hasUpload(id, queue: queue)
         guard manager.fileExists(atPath: body.path) else { continue }
-        if retrying.contains(id) || (uploading && Self.answer(for: body) == nil) {
+        if retrying.contains(id) || (uploading && ShareAnswer.read(for: body) == nil) {
           queued.append(["_tag": "Sending", "id": id])
           continue
         }
       }
-      guard let answer = Self.answer(for: body) else {
+      guard let answer = ShareAnswer.read(for: body) else {
         queued.append(["_tag": "Interrupted", "id": id])
         continue
       }
@@ -138,10 +138,6 @@ actor PendingShares {
     return ShareQueue.types.keys.lazy
       .map { queue.folder.appendingPathComponent("\(id).\($0)") }
       .first { FileManager.default.fileExists(atPath: $0.path) }
-  }
-
-  private static func answer(for body: URL) -> ShareAnswer? {
-    try? JSONDecoder().decode(ShareAnswer.self, from: Data(contentsOf: ShareAnswer.file(for: body)))
   }
 
   private static func remove(_ body: URL) {

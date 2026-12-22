@@ -24,8 +24,10 @@ final class SharedBooking {
   private(set) var picture: UIImage?
   // A Wallet pass says enough of itself to stand as its trip at once.
   private(set) var pass: PassPreview?
-  // The codes found on the ticket, which never leave the iPhone; a tile names its own by its place.
+  // The codes found on the tickets, which never leave the iPhone; a tile names its own by its place.
   private(set) var codes: [TicketCodes.Found] = []
+  // Closed while a ticket was still being copied out of the app that shared it: the sheet leaves once it is queued.
+  private var leaving = false
 
   private let providers: [NSItemProvider]
   private let content: [String]
@@ -87,24 +89,27 @@ final class SharedBooking {
       if reading { phase = .reading(slow: true) }
     }
     defer { waiting.cancel() }
-    if pass == nil { codes = await queued.codes() }
-    let answers = await queued.answers()
+    let found = await queued.codes()
+    let refused = await queued.refused()
     guard reading, !undone else { return }
-    let refused = answers.filter { !$0.accepted }
     if let first = refused.first {
       let cause =
-        if first.status == 0 { "Trips could not be reached." } else if first.message.isEmpty {
-          "Trips could not read this ticket."
-        } else { first.message }
+        switch first.status {
+        case 0: "Trips could not be reached."
+        case 401: "Sign in to Trips, then try again."
+        default: first.message.isEmpty ? "Trips could not read this ticket." : first.message
+        }
       phase = .failed(
-        answers.count == 1 ? cause : "\(refused.count) of \(answers.count) tickets: \(cause)",
-        // Only an answer that never came, or an outage, is worth asking again; the same ticket is refused the same way.
-        again: refused.allSatisfy { $0.status == 0 || $0.status >= 500 })
+        queued.sent.count == 1 ? cause : "\(refused.count) of \(queued.sent.count) tickets: \(cause)",
+        again: refused.contains(where: \.passing))
       return
     }
-    let card = await queued.card(codes.map(\.text))
+    let card = await queued.card(found.map { $0.map(\.text) })
     guard reading, !undone else { return }
-    trip = card
+    if let card {
+      codes = found.flatMap(\.self)
+      trip = card
+    }
     phase = .added(card?.lead.value ?? "Added to Trips", tone: card?.lead.tone)
   }
 
@@ -130,10 +135,18 @@ final class SharedBooking {
     }
   }
 
-  // Closing on a refusal already read here lets the ticket go, so Trips never tells it twice.
-  func close() {
-    if case .failed(_, again: false) = phase { tickets?.drop() }
+  // Whether the sheet may go now. One still copying a ticket stays until it is queued, unless closed again.
+  func close() -> Bool {
+    if reading, tickets == nil, !leaving {
+      leaving = true
+      return false
+    }
+    // A refusal read here lets its ticket go, so Trips never tells it twice.
+    if case .failed = phase { tickets?.drop() }
+    return true
   }
+
+  var left: Bool { leaving && tickets != nil }
 }
 
 // The tickets of one share on their way, which Undo drops before their uploads take them, or asks Trips to take back
@@ -149,15 +162,17 @@ private struct QueuedTickets: @unchecked Sendable {
     return URLSession(configuration: configuration, delegate: ShareRedirectGuard(), delegateQueue: nil)
   }()
 
-  func codes() async -> [TicketCodes.Found] {
+  // Each ticket's codes, in the order the tickets were sent.
+  func codes() async -> [[TicketCodes.Found]] {
     let bodies = sent.map(\.body)
     return await Task.detached(priority: .userInitiated) {
-      bodies.flatMap { body -> [TicketCodes.Found] in
+      bodies.map { body -> [TicketCodes.Found] in
         guard let data = try? Data(contentsOf: body, options: .mappedIfSafe) else { return [] }
         struct Captioned: Decodable { let image: Data }
         switch body.pathExtension {
         case "pdf": return TicketCodes.read(data, pdf: true)
         case "jpg": return TicketCodes.read(data, pdf: false)
+        case "pkpass": return PassPreview(data)?.codes ?? []
         case "captioned":
           return (try? JSONDecoder().decode(Captioned.self, from: data)).map { TicketCodes.read($0.image, pdf: false) } ?? []
         default: return []
@@ -166,55 +181,47 @@ private struct QueuedTickets: @unchecked Sendable {
     }.value
   }
 
-  // Each upload's answer, as the background session's recorder writes it beside the body.
-  func answers() async -> [ShareAnswer] {
-    var answers: [ShareAnswer] = []
+  // The refusals among the uploads' answers, once every one is in, as the background session's recorder writes them
+  // beside the bodies. A body gone without one was undone, or taken in by Trips opened beside the sheet.
+  func refused() async -> [ShareAnswer] {
+    var refused: [ShareAnswer] = []
     for (body, _) in sent {
       while !Task.isCancelled {
-        if let data = try? Data(contentsOf: ShareAnswer.file(for: body)),
-          let answer = try? JSONDecoder().decode(ShareAnswer.self, from: data)
-        {
-          answers.append(answer)
+        if let answer = ShareAnswer.read(for: body) {
+          if !answer.accepted { refused.append(answer) }
           break
         }
-        // Undone, or taken over by Trips opened beside the sheet.
-        guard FileManager.default.fileExists(atPath: body.path) else { return answers }
+        guard FileManager.default.fileExists(atPath: body.path) else { break }
         try? await Task.sleep(for: .milliseconds(200))
       }
     }
-    return answers
+    return refused
   }
 
-  // The first ticket's trip with the legs of every ticket sent along; one Trips cannot draw is only left out.
-  func card(_ texts: [String]) async -> TripCard? {
-    var card: TripCard?
-    for (body, _) in sent {
-      guard let request = try? queue.cardRequest(for: body, texts: texts),
-        let (data, response) = try? await Self.foreground.data(for: request),
-        (response as? HTTPURLResponse)?.statusCode == 200, let read = try? JSONDecoder().decode(TripCard.self, from: data)
-      else { continue }
-      let known = Set(card?.legs.map(\.id) ?? [])
-      if card == nil { card = read } else { card?.legs += read.legs.filter { !known.contains($0.id) } }
-    }
-    return card
+  // The trip the tickets became together; none when Trips cannot draw it.
+  func card(_ texts: [[String]]) async -> TripCard? {
+    guard let request = try? queue.cardRequest(for: zip(sent, texts).map { ($0.body, $1) }),
+      let (data, response) = try? await Self.foreground.data(for: request),
+      (response as? HTTPURLResponse)?.statusCode == 200
+    else { return nil }
+    return try? JSONDecoder().decode(TripCard.self, from: data)
   }
 
+  // Sends again only what may land this time.
   func resend() -> QueuedTickets {
     QueuedTickets(
       queue: queue,
-      sent: sent.compactMap { body, task in
-        if let data = try? Data(contentsOf: ShareAnswer.file(for: body)),
-          let answer = try? JSONDecoder().decode(ShareAnswer.self, from: data), answer.accepted
-        {
-          return (body, task)
-        }
+      sent: sent.map { body, task in
+        guard ShareAnswer.read(for: body)?.passing == true else { return (body, task) }
         try? FileManager.default.removeItem(at: ShareAnswer.file(for: body))
-        return SharedTicket.send(body, queue: queue).map { (body, $0) }
+        return (body, SharedTicket.send(body, queue: queue) ?? task)
       })
   }
 
+  // Lets the tickets Trips refused for good go; any other waits for Trips to send it again.
   func drop() {
     for (body, _) in sent {
+      guard let answer = ShareAnswer.read(for: body), !answer.accepted, !answer.passing else { continue }
       try? FileManager.default.removeItem(at: body)
       try? FileManager.default.removeItem(at: ShareAnswer.file(for: body))
     }
@@ -222,33 +229,26 @@ private struct QueuedTickets: @unchecked Sendable {
 
   func undo() async throws -> String? {
     struct Undone: Decodable { let kept: Int }
-    var kept = 0
-    var stuck = 0
-    // Every ticket is taken back before any failure is told, so one that fails never leaves the others uploading.
+    var left = false
     for (body, task) in sent {
       let answer = ShareAnswer.file(for: body)
-      let left = FileManager.default.fileExists(atPath: answer.path) || task.countOfBytesSent > 0
+      if FileManager.default.fileExists(atPath: answer.path) || task.countOfBytesSent > 0 { left = true }
       try? FileManager.default.removeItem(at: body)
       task.cancel()
       try? FileManager.default.removeItem(at: answer)
-      // Trips also stops a reading underway and refuses an upload that arrives later, so the request is sent even when
-      // nothing seems to have left.
-      do {
-        let (data, response) = try await Self.foreground.data(for: queue.undoRequest(for: body))
-        guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
-          throw URLError(.badServerResponse)
-        }
-        kept += try JSONDecoder().decode(Undone.self, from: data).kept
-      } catch {
-        // A ticket that never left the phone has nothing on the server to take back.
-        if left { stuck += 1 }
-      }
     }
-    if stuck > 0 {
-      throw SharedTicket.failure(
-        sent.count == 1
-          ? "Trips could not take it back. Delete it in Trips."
-          : "Trips could not take back \(stuck) of \(sent.count) tickets. Delete \(stuck == 1 ? "it" : "them") in Trips.")
+    let kept: Int
+    // Trips also stops a reading underway and refuses an upload that arrives later, so it is asked even when nothing
+    // seems to have left.
+    do {
+      let (data, response) = try await Self.foreground.data(for: queue.undoRequest(for: sent.map(\.body)))
+      guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+      kept = try JSONDecoder().decode(Undone.self, from: data).kept
+    } catch {
+      // Tickets that never left the phone have nothing on the server to take back.
+      guard left else { return nil }
+      let them = sent.count == 1 ? "it" : "them"
+      throw SharedTicket.failure("Trips could not take \(them) back. Delete \(them) in Trips.")
     }
     // Trips keeps no earlier copy of a trip a share changed, so those keep the change.
     guard kept > 0 else { return nil }

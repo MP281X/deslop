@@ -52,27 +52,33 @@ struct ShareQueue: Sendable {
     request.timeoutInterval = 240
     request.httpShouldHandleCookies = false
     request.setValue(type, forHTTPHeaderField: "Content-Type")
-    request.setValue(body.deletingPathExtension().lastPathComponent, forHTTPHeaderField: "Idempotency-Key")
+    request.setValue(Self.id(body), forHTTPHeaderField: "Idempotency-Key")
     return signed(request)
   }
 
-  // The share sheet's Undo for one body: what it added goes, and a reading still underway never lands.
-  func undoRequest(for body: URL) -> URLRequest {
-    var request = URLRequest(url: server.appendingPathComponent("share/\(body.deletingPathExtension().lastPathComponent)/undo"))
-    request.httpMethod = "POST"
-    request.timeoutInterval = 20
-    request.httpShouldHandleCookies = false
-    return signed(request)
+  // The share sheet's Undo for every ticket it sent: what they added goes, and a reading still underway never lands.
+  func undoRequest(for bodies: [URL]) throws -> URLRequest {
+    try ask("share/undo", bodies.map(Self.id), within: 20)
   }
 
-  // The trip a taken body became, told with the text of the page each code found on the iPhone was on.
-  func cardRequest(for body: URL, texts: [String]) throws -> URLRequest {
-    var request = URLRequest(url: server.appendingPathComponent("share/\(body.deletingPathExtension().lastPathComponent)/card"))
+  // The trip the taken tickets became, each told with the text of the page each of its codes was on.
+  func cardRequest(for tickets: [(body: URL, texts: [String])]) throws -> URLRequest {
+    struct Ticket: Encodable {
+      let id: String
+      let texts: [String]
+    }
+    return try ask("share/card", tickets.map { Ticket(id: Self.id($0.body), texts: $0.texts) }, within: 10)
+  }
+
+  static func id(_ body: URL) -> String { body.deletingPathExtension().lastPathComponent }
+
+  private func ask(_ path: String, _ body: some Encodable, within seconds: TimeInterval) throws -> URLRequest {
+    var request = URLRequest(url: server.appendingPathComponent(path))
     request.httpMethod = "POST"
-    request.timeoutInterval = 10
+    request.timeoutInterval = seconds
     request.httpShouldHandleCookies = false
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONEncoder().encode(texts)
+    request.httpBody = try JSONEncoder().encode(body)
     return signed(request)
   }
 
@@ -159,7 +165,14 @@ struct ShareAnswer: Codable {
     body.appendingPathExtension("answer")
   }
 
+  static func read(for body: URL) -> ShareAnswer? {
+    try? JSONDecoder().decode(ShareAnswer.self, from: Data(contentsOf: file(for: body)))
+  }
+
   var accepted: Bool { (200..<300).contains(status) }
+
+  // Whether asking again may help: no answer, a session that ran out, a wait or an outage. A ticket Trips refused is refused again.
+  var passing: Bool { status == 0 || status >= 500 || [401, 403, 408, 429].contains(status) }
 }
 
 // Do not send an authenticated request to an endpoint other than the one the app configured.

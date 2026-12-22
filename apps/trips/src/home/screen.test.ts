@@ -238,10 +238,24 @@ it('shows a share as the trip it landed in, its train alone with each code over 
 		updated: FlightChanges.of([])
 	})
 	const page = 'RV 3524 Alex Bianchi 3D Sam Rossi 3C'
-	const card = Option.getOrThrow(sharedCard(receipt, [LATER, added], [page, page], at('08:00', 22)))
+	const card = Option.getOrThrow(sharedCard([{receipt, texts: [page, page]}], [LATER, added], at('08:00', 22)))
 	assert.deepStrictEqual([card.lead.value, Array.map(card.legs, Struct.get('id'))], ['In 3 days', [added.id]])
 	assert.deepStrictEqual(card.legs[0]?.tiles, [
 		{code: Option.some('1'), name: Option.some('Sam'), seat: Option.some('3C')},
 		{code: Option.some('0'), name: Option.some('Alex'), seat: Option.some('3D')}
+	])
+	// One ticket each, shared together, is one trip with both codes.
+	const both = Option.getOrThrow(
+		sharedCard(
+			Array.map(['RV 3524 Alex Bianchi 3D', 'RV 3524 Sam Rossi 3C'], text => ({receipt, texts: [text]})),
+			[LATER, added],
+			at('08:00', 22)
+		)
+	)
+	assert.deepStrictEqual(Array.map(both.legs, Struct.get('tiles')), [
+		[
+			{code: Option.some('1'), name: Option.some('Sam'), seat: Option.some('3C')},
+			{code: Option.some('0'), name: Option.some('Alex'), seat: Option.some('3D')}
+		]
 	])
 })

@@ -29,6 +29,8 @@ it('starts a new message when the dialog on show is the delete question, not a f
 	assert.deepStrictEqual(failedDelete(Option.some(asked), 'FR 207', TIMED_OUT).failed, ['FR 207'])
 })
 
+const NOW = DateTime.makeUnsafe('2026-11-24T09:00:00Z')
+
 function station(name: string) {
 	return Schema.decodeSync(Place)({city: name, code: name, name, timeZone: 'UTC'})
 }
@@ -58,8 +60,11 @@ it('keeps a day open on its other train when the train it was opened by goes, th
 	const last = train(4, 'FI', 'BO', '2026-12-02T09:00:00Z')
 	// The board lists the coming trips before the travelled ones, so the order given never decides.
 	const before = [later, last, second, first]
-	assert.deepStrictEqual(afterLoss(before, [later, last, second], first.id), dayRoute(second.id))
-	assert.deepStrictEqual(afterLoss([later, last, first], [last, first], later.id), dayRoute(last.id))
-	assert.deepStrictEqual(afterLoss([first, later], [first], later.id), dayRoute(first.id))
-	assert.deepStrictEqual(afterLoss([first], [], first.id), home)
+	assert.deepStrictEqual(afterLoss(before, [later, last, second], first.id, NOW), dayRoute(second.id))
+	assert.deepStrictEqual(afterLoss([later, last, first], [last, first], later.id, NOW), dayRoute(last.id))
+	assert.deepStrictEqual(afterLoss([first, later], [first], later.id, NOW), dayRoute(first.id))
+	assert.deepStrictEqual(afterLoss([first], [], first.id, NOW), home)
+	// One Trips no longer lists is never opened in its place.
+	const old = train(5, 'UD', 'VE', '2026-10-10T07:00:00Z')
+	assert.deepStrictEqual(afterLoss([old, first], [old], first.id, NOW), home)
 })

@@ -26,7 +26,7 @@ import {
 	writeProblem
 } from '#reads'
 
-import {journeyOf} from '#connections/shared.ts'
+import {journeyOf, onBoard} from '#connections/shared.ts'
 import {Board, DocumentId, FlightId, ReadBoard} from '#flights/contract.ts'
 import type {FlightList} from '#flights/contract.ts'
 import {QueuedShare, SettledShares, ShareId, changedNumbers, shownBoard} from '#flights/screen.ts'
@@ -139,10 +139,10 @@ export const Message = UiSchema.TaggedEnum({
 })
 
 // Where an open day goes once the train it was opened by is gone: to a train of the same day still on the board, else the next trip, else the one before, else home.
-export function afterLoss(before: FlightList, after: FlightList, id: FlightId) {
+export function afterLoss(before: FlightList, after: FlightList, id: FlightId, now: DateTime.Utc) {
 	const left = pipe(
 		after,
-		Array.filter(flight => flight.id !== id),
+		Array.filter(flight => flight.id !== id && onBoard(flight, now)),
 		Array.sortWith(departureOf, DateTime.Order)
 	)
 	return pipe(
@@ -280,7 +280,9 @@ export const update = {
 		return Option.match(Option.all({before, id: target}), {
 			onNone: () => next,
 			onSome: lost =>
-				next.run(Command.asNoop(Router.replace(TripsRoute, afterLoss(lost.before, board.value.flights, lost.id))))
+				next.run(
+					Command.asNoop(Router.replace(TripsRoute, afterLoss(lost.before, board.value.flights, lost.id, $.props.now)))
+				)
 		})
 	},
 	CheckDistance: ($, message) =>
@@ -315,7 +317,7 @@ export const update = {
 					)
 					const after = Array.filter(flights, flight => flight.id !== found.id)
 					return flightDisappeared(after, Option.some(flights), targetOf($.model.route))
-						? sent.run(Command.asNoop(Router.replace(TripsRoute, afterLoss(flights, after, found.id))))
+						? sent.run(Command.asNoop(Router.replace(TripsRoute, afterLoss(flights, after, found.id, $.props.now))))
 						: sent
 				}
 			})

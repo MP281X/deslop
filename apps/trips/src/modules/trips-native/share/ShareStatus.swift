@@ -11,14 +11,14 @@ struct ShareSheet: View {
       phase: share.phase, reading: "Reading ticket", inks: .trips, undo: { await share.takeBack() },
       again: { await share.again() },
       close: {
-        share.close()
-        finish(share.kept)
+        if share.close() { finish(share.kept) }
       }
     ) {
       ticket
     }
     .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: share.picture)
     .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: share.pass?.leg)
+    .onChange(of: share.left) { finish(true) }
     .task { await share.show() }
     .task { await share.read() }
   }

@@ -8,9 +8,9 @@ import {ActivityProps, ActivityPropsJson} from './contract.ts'
 import {dayDoneOf} from '#day/shared.ts'
 import type {Flight} from '#flights/contract.ts'
 import {PLACE_WORDS, arrivalOf, cancelledOf, nextGateExpiry, reported} from '#flights/shared.ts'
-import {legOf} from '#itinerary/screen.ts'
+import {lateWords, legOf} from '#itinerary/screen.ts'
 import type {Leg} from '#itinerary/screen.ts'
-import {boardsAt, delayOf, divertedOf} from '#journey/shared.ts'
+import {boardsAt, delayOf, divertedOf, landingDelayOf} from '#journey/shared.ts'
 import type {Journey, Step} from '#journey/shared.ts'
 
 const encoder = new TextEncoder()
@@ -51,7 +51,7 @@ function ending(journey: Journey, last: Flight, current: Flight, options: {held:
 }
 
 // The one line a leg needs most: a change that no longer works or is tight, then how late it runs, then a change with time to spare.
-function noteOf(leg: Leg, options: {readonly aboard: boolean; readonly live: boolean}) {
+function noteOf(leg: Leg, flight: Flight, options: {readonly aboard: boolean; readonly live: boolean}) {
 	const change = Option.map(leg.onward, onward => {
 		if (onward.state === 'broken') return {text: `${onward.text}, ${onward.number}`, tone: Option.some<State>('error')}
 		return {
@@ -60,15 +60,17 @@ function noteOf(leg: Leg, options: {readonly aboard: boolean; readonly live: boo
 		}
 	})
 	// A flight is counted down to its boarding, so its departure is told here.
+	// Each moment tells its own lateness, since the phone turns to it with no word from the server: the departure's before it, the arrival's on board.
+	const late = options.aboard ? landingDelayOf(flight) : delayOf(flight)
 	const leaves = leg.mode === 'flight' && !options.aboard ? `, leaves ${leg.departs}` : ''
 	return Option.firstSomeOf([
 		Option.filter(change, found => Option.isSome(found.tone)),
 		pipe(
-			leg.lateText,
+			leg.late,
 			Option.filter(() => options.live),
-			Option.map(text => ({
-				text: `${text}${leaves}`,
-				tone: Option.some<State>(Option.exists(leg.late, minutes => minutes >= 1) ? 'warning' : 'healthy')
+			Option.map(() => ({
+				text: `${lateWords(late)}${leaves}`,
+				tone: Option.some<State>(late >= 1 ? 'warning' : 'healthy')
 			}))
 		),
 		change
@@ -97,7 +99,7 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 						return Option.map(text, found => brief(found, limit))
 					}
 					function note(options: {readonly aboard: boolean}) {
-						return Option.map(noteOf(leg, {...options, live}), found => ({
+						return Option.map(noteOf(leg, flight, {...options, live}), found => ({
 							...found,
 							text: brief(found.text, limit + 40)
 						}))
@@ -151,8 +153,10 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 	for (const count of Array.reverse(Array.range(1, most))) {
 		for (const limit of [80, 24, 12]) {
 			const candidate = project(count, limit)
+			// A broadcast adds when it was sent, so that counts too.
+			const sent = ActivityProps.make(Struct.assign(candidate, {updatedAt: Option.some(now)}))
 			// oxlint-disable-next-line effecttsgo/schema-sync -- Measure the escaped wire representation, including the JSON string around props.
-			if (size(Schema.encodeSync(ActivityPropsJson)(candidate)) <= 2800) return candidate
+			if (size(Schema.encodeSync(ActivityPropsJson)(sent)) <= 2800) return candidate
 		}
 	}
 	return project(1, 12)

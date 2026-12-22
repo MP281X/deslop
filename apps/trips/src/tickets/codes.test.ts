@@ -140,6 +140,23 @@ it('puts one ticket each together, and leaves out a traveller who cancelled', ()
 	assert.deepStrictEqual(seats(boardingCodes([{codes: [code('b')], served: [alone]}], alone)), [['b', '7C']])
 })
 
+it('never shows the code of a traveller who cancelled as another’s', () => {
+	const alone = train('1', '9737', [seated('Sam Rossi', '7B', 'cancelled'), ALEX])
+	const each = [
+		{codes: [code('a', 'Sam Rossi')], served: [alone]},
+		{codes: [code('b', 'Alex Bianchi')], served: [alone]}
+	]
+	assert.deepStrictEqual(seats(boardingCodes(each, alone)), [['b', '7C']])
+	assert.deepStrictEqual(boardingCodes(Array.take(each, 1), alone), [])
+	const through = [{codes: [code('a', 'Sam Rossi'), code('b', 'Alex Bianchi')], served: [alone, SECOND]}]
+	assert.deepStrictEqual(seats(boardingCodes(through, alone)), [['b', '7C']])
+	const blank = [
+		{codes: [code('a')], served: [alone]},
+		{codes: [code('b')], served: [alone]}
+	]
+	assert.deepStrictEqual(boardingCodes(blank, alone), [])
+})
+
 it('never guesses when the codes match neither the travellers nor the trains', () => {
 	const codes = [code('a'), code('b'), code('c'), code('d')]
 	assert.deepStrictEqual(boardingCodes([{codes, served: [FIRST, SECOND]}], FIRST), [])

@@ -60,6 +60,16 @@ function ownersOn(codes: readonly TicketCode[], booked: readonly Traveller[]) {
 	}))
 }
 
+// Each code with its owner, page by page.
+function owned(codes: readonly TicketCode[], travellers: readonly Traveller[]) {
+	return pipe(
+		codes,
+		Array.groupBy(Struct.get('text')),
+		Record.values,
+		Array.flatMap(page => ownersOn(page, travellers))
+	)
+}
+
 // The codes one ticket holds for one leg. A page that prints a train's number belongs to that train; a ticket that tells its trains apart nowhere holds each traveller's one code for the whole trip.
 function legCodes(found: readonly TicketCode[], flight: Flight, served: readonly Flight[], seats: number) {
 	const others = Array.filter(served, other => other.id !== flight.id)
@@ -79,7 +89,18 @@ export function boardingCodes(
 	flight: Flight
 ): readonly BoardingCode[] {
 	const booked = ridersOf(flight)
-	const own = Array.map(tickets, ticket => legCodes(ticket.codes, flight, ticket.served, booked.length))
+	const cancelled = HashSet.fromIterable(Array.filter(flight.travellers, traveller => traveller.status === 'cancelled'))
+	// A code whose page names a traveller who cancelled is nobody's any more, so it never stands in for another's.
+	const own = Array.map(tickets, ticket =>
+		pipe(
+			owned(legCodes(ticket.codes, flight, ticket.served, flight.travellers.length), flight.travellers),
+			Array.filter(entry => !Option.exists(entry.owner, owner => HashSet.has(cancelled, owner))),
+			Array.map(Struct.get('code'))
+		)
+	)
+	// Once someone cancelled, several codes nobody is named on may be theirs.
+	const unnamed = Array.filter(owned(Array.flatten(own), booked), entry => Option.isNone(entry.owner))
+	if (HashSet.size(cancelled) > 0 && unnamed.length > booked.length) return []
 	// One ticket for everyone, else a ticket each, put together.
 	const found = pipe(
 		own,
@@ -91,12 +112,7 @@ export function boardingCodes(
 	if (found.length === 1 && booked.length !== 1) {
 		return Array.map(found, code => ({src: code.src, traveller: Option.none()}))
 	}
-	const told = pipe(
-		found,
-		Array.groupBy(Struct.get('text')),
-		Record.values,
-		Array.flatMap(codes => ownersOn(codes, booked))
-	)
+	const told = owned(found, booked)
 	const owners = Array.getSomes(Array.map(told, Struct.get('owner')))
 	// The last code goes to the last traveller, and one traveller named twice names nobody.
 	const known = HashSet.fromIterable(owners)

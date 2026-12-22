@@ -1,4 +1,4 @@
-import {Array, HashSet, Number, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, HashMap, HashSet, Number, Option, Schema, String, Struct, Tuple, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {State} from '@deslop/components/tokens'
@@ -6,7 +6,7 @@ import {State} from '@deslop/components/tokens'
 import {tripOf} from './screen.ts'
 import type {LegCard, Trip} from './screen.ts'
 
-import {FlightId} from '#flights/contract.ts'
+import {FlightId, ImportId} from '#flights/contract.ts'
 import type {FlightList, ImportReceipt} from '#flights/contract.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {LegActionId} from '#pass/screen.ts'
@@ -136,42 +136,83 @@ export function tripCard(
 	}
 }
 
-// The trip a share landed in, as the sheet shows it in the ticket's place: the first day it touched, its own trains alone, each with its codes.
-export function sharedCard(receipt: ImportReceipt, flights: FlightList, texts: SharedCodes, now: DateTime.Utc) {
-	const touched = HashSet.fromIterable([
-		...receipt.inserted.ids,
-		...receipt.updated.ids,
-		...receipt.unchanged.ids,
-		...receipt.cancelled
-	])
-	const served = Array.filter(flights, flight => HashSet.has(touched, flight.id))
-	const tickets = [{codes: Array.map(texts, (text, index) => ({src: `${index}`, text})), served}]
-	return pipe(
-		itinerary(flights, now, []).sections,
-		Array.findFirst(day => Array.some(day.legs, leg => HashSet.has(touched, leg.id))),
-		Option.map(day => {
-			const trip = tripCard(tripOf(day, now), leg => ({
+// The trip a share landed in, as the sheet shows it in the tickets' place: the first day each ticket touched, their own trains alone, each with its codes.
+export function sharedCard(
+	shares: readonly {readonly receipt: ImportReceipt; readonly texts: readonly string[]}[],
+	flights: FlightList,
+	now: DateTime.Utc
+) {
+	const board = itinerary(flights, now, [])
+	// Every code is told by its place among all the tickets' codes, in the order they were sent.
+	const [, tickets] = Array.mapAccum(shares, 0, (before, share) => {
+		const touched = HashSet.fromIterable([
+			...share.receipt.inserted.ids,
+			...share.receipt.updated.ids,
+			...share.receipt.unchanged.ids,
+			...share.receipt.cancelled
+		])
+		return [
+			before + share.texts.length,
+			{
+				codes: Array.map(share.texts, (text, index) => ({src: `${before + index}`, text})),
+				day: Array.findFirst(board.sections, day => Array.some(day.legs, leg => HashSet.has(touched, leg.id))),
+				served: Array.filter(flights, flight => HashSet.has(touched, flight.id))
+			}
+		]
+	})
+	const codes = pipe(
+		tickets,
+		Array.flatMap(Struct.get('served')),
+		Array.map(flight =>
+			Tuple.make(
+				flight.id,
+				boardingCodes(
+					Array.filter(tickets, ticket => Array.contains(ticket.served, flight)),
+					flight
+				)
+			)
+		),
+		HashMap.fromIterable
+	)
+	const landed = HashSet.fromIterable(
+		Array.map(Array.getSomes(Array.map(tickets, Struct.get('day'))), Struct.get('id'))
+	)
+	const trips = pipe(
+		board.sections,
+		Array.filter(day => HashSet.has(landed, day.id)),
+		Array.map(day => ({
+			card: tripCard(tripOf(day, now), leg => ({
 				actions: [],
-				codes: Option.some(
-					pipe(
-						served,
-						Array.findFirst(flight => flight.id === leg.id),
-						Option.match({onNone: Array.empty<BoardingCode>, onSome: flight => boardingCodes(tickets, flight)})
-					)
+				codes: pipe(
+					codes,
+					HashMap.get(leg.id),
+					Option.orElse(() => Option.some(Array.empty<BoardingCode>()))
 				),
 				wallet: Option.none()
-			}))
-			// Said beside a tick, so the time left reads as when: `In 3 days`.
-			const when = day.past ? `Travelled ${trip.lead.value}` : `In ${trip.lead.value}`
-			return {
-				...trip,
-				lead: {...trip.lead, value: Option.isSome(trip.lead.tone) ? trip.lead.value : when},
-				legs: Array.filter(trip.legs, leg => HashSet.has(touched, leg.id))
-			} satisfies TripCard
-		})
+			})),
+			past: day.past
+		}))
 	)
+	return Option.map(Array.head(trips), first => {
+		// Said beside a tick, so the time left reads as when: `In 3 days`.
+		const when = first.past ? `Travelled ${first.card.lead.value}` : `In ${first.card.lead.value}`
+		return {
+			...first.card,
+			lead: {...first.card.lead, value: Option.isSome(first.card.lead.tone) ? first.card.lead.value : when},
+			legs: pipe(
+				trips,
+				Array.flatMap(trip => trip.card.legs),
+				Array.filter(leg => HashMap.has(codes, leg.id))
+			)
+		} satisfies TripCard
+	})
 }
 
-// What the share sheet asks once its ticket is in: the trip it became, with the text of the page each code it found was on, in reading order. A tile's code is that code's place in the list, since the picture itself never leaves the iPhone.
-export type SharedCodes = typeof SharedCodes.Type
-export const SharedCodes = Schema.Array(Schema.String.check(Schema.isMaxLength(20_000))).check(Schema.isMaxLength(32))
+// What the share sheet asks once its tickets are in: the trip they became, each ticket with the text of the page each code found on it was on, in reading order. A tile's code is that code's place among them all, since the picture itself never leaves the iPhone.
+export type SharedTickets = typeof SharedTickets.Type
+export const SharedTickets = Schema.Array(
+	Schema.Struct({
+		id: ImportId,
+		texts: Schema.Array(Schema.String.check(Schema.isMaxLength(20_000))).check(Schema.isMaxLength(32))
+	})
+)

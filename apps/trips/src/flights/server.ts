@@ -5,6 +5,7 @@ import {
 	Effect,
 	Equal,
 	Exit,
+	HashSet,
 	Layer,
 	MutableRef,
 	Option,
@@ -45,6 +46,7 @@ import {
 	ImportReceipt,
 	Place,
 	PlaceCode,
+	type StoredImport,
 	UndoneShare
 } from './contract.ts'
 import {makeDocuments} from './documents.ts'
@@ -229,7 +231,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				flight => (Record.has(stored, flight.id) ? flights.updateVoid(flight) : flights.insertVoid(flight)),
 				{concurrency: 1, discard: true}
 			)
-			const savedDocuments = yield* documents.save(
+			const files = yield* documents.save(
 				attachment,
 				Array.filter(Array.dedupe(merged.touched), id => Record.has(kept, id))
 			)
@@ -244,7 +246,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			if (
 				Array.isArrayNonEmpty(removed) ||
 				Array.isArrayNonEmpty(changed) ||
-				Array.isReadonlyArrayNonEmpty(savedDocuments)
+				Array.isReadonlyArrayNonEmpty(files.linked)
 			) {
 				yield* publish
 			}
@@ -257,9 +259,11 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				Array.dedupe(merged.touched),
 				id => Record.has(kept, id) && !Record.has(changedById, id)
 			)
+			const untouched = HashSet.fromIterable(unchanged)
 			return BookingImport.make({
+				attached: Array.filter(files.added, link => HashSet.has(untouched, link.flightId)),
 				cut: cut(),
-				documents: savedDocuments,
+				documents: files.linked,
 				receipt: ImportReceipt.make({
 					cancelled: Array.dedupe(merged.cancelled),
 					inserted: FlightChanges.of(Array.map(inserted, Struct.get('id'))),
@@ -290,6 +294,29 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				})
 			)
 		})
+		// Takes back what the tickets of one share saved.
+		const takeBack = Effect.fnUntraced(function* (saved: readonly StoredImport['result'][], ids: readonly ImportId[]) {
+			const taken = Array.map(saved, Struct.get('receipt'))
+			const attached = Array.flatMap(saved, Struct.get('attached'))
+			const present = Array.map(
+				yield* findMany(Array.flatMap(taken, receipt => receipt.inserted.ids)),
+				Struct.get('id')
+			)
+			const joined = Array.map(yield* receipts.landedOn({flights: present, ids}), Struct.get('id'))
+			const added = Array.difference(present, joined)
+			yield* Effect.forEach(added, forget, {concurrency: 1, discard: true})
+			yield* Effect.forEach(attached, documents.detach, {concurrency: 1, discard: true})
+			if (Array.isReadonlyArrayNonEmpty(added) || Array.isReadonlyArrayNonEmpty(attached)) {
+				yield* documents.prune
+				yield* publish
+			}
+			const changed = Array.flatMap(taken, receipt => [...receipt.updated.ids, ...receipt.removed.ids])
+			return UndoneShare.make({
+				kept: Array.difference(Array.dedupe([...changed, ...joined]), added).length,
+				removed: added.length
+			})
+		})
+
 		return {
 			document: Effect.fn('Flights.document')(function* (id: DocumentId) {
 				yield* Effect.annotateCurrentSpan('documentId', id)
@@ -362,25 +389,10 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			shared: Effect.fn('Flights.shared')(function* (userId: UserId, id: ImportId) {
 				return yield* receipts.saved(id, userId)
 			}),
-			// Takes a share back by its id: a reading underway stops, and the flights it added go with their files; flights it changed keep the change.
-			undo: Effect.fn('Flights.undo')(function* (userId: UserId, id: ImportId) {
-				yield* Effect.annotateCurrentSpan({importId: id, userId})
-				return yield* receipts.undo(
-					id,
-					userId,
-					Option.match({
-						onNone: () => Effect.succeed(UndoneShare.make({kept: 0, removed: 0})),
-						onSome: Effect.fnUntraced(function* (receipt: ImportReceipt) {
-							const present = yield* findMany(receipt.inserted.ids)
-							yield* pipe(present, Array.map(Struct.get('id')), Effect.forEach(forget, {concurrency: 1, discard: true}))
-							if (Array.isReadonlyArrayNonEmpty(present)) {
-								yield* documents.prune
-								yield* publish
-							}
-							return UndoneShare.make({kept: receipt.updated.count + receipt.removed.count, removed: present.length})
-						})
-					})
-				)
+			// Takes one share's tickets back together: a reading underway stops, the flights they added go with their files, and a file they only added to a flight comes off. A flight they changed keeps the change, and one another share landed on stays whole.
+			undo: Effect.fn('Flights.undo')(function* (userId: UserId, ids: readonly ImportId[]) {
+				yield* Effect.annotateCurrentSpan({importIds: ids, userId})
+				return yield* receipts.undo(ids, userId, takeBack)
 			}),
 			watch: Stream.map(watch, snapshot => Board.make(snapshot))
 		}

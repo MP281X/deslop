@@ -200,8 +200,9 @@ private struct Day {
     }
 
     private func note(_ leg: Leg, _ moment: Moment) -> JourneyProps.Note? {
-        if stale { return .init(text: "Not updated, check the board", tone: nil) }
-        return moment == .aboard ? leg.aboard : leg.ahead
+        let note = moment == .aboard ? leg.aboard : leg.ahead
+        // A change already lost stays lost, however old the news.
+        return stale && note?.tone != "error" ? .init(text: "Not updated, check the board", tone: nil) : note
     }
 
     var card: some View {
