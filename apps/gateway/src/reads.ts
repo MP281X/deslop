@@ -31,7 +31,7 @@ import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {RpcContracts} from '#contracts'
 
 import {AiKeyEntry, AiSetKey} from '#ai-proxy/contract.ts'
-import {Revocable} from '#home/revocable.ts'
+import {Revocable} from '#revokes/shared.ts'
 import {SPEND_RANGE, SpendRange} from '#usage/contract.ts'
 
 export type GatewayReadFailure = typeof GatewayReadFailure.Type

@@ -15,12 +15,11 @@ import type {SignedAccount} from '@deslop/runtime/shared/identity'
 import {GatewayRoute, isHome, readValue} from '#reads'
 import type {Reader} from '#reads'
 
-import {Revocable} from './revocable.ts'
-import {canRevoke, shown} from './revoke.ts'
-
 import type {Model} from '#identity/screen.ts'
 import {problem} from '#people/screen.ts'
 import type {PersonRow} from '#people/screen.ts'
+import {canRevoke, shown} from '#revokes/screen.ts'
+import {Revocable} from '#revokes/shared.ts'
 import {seatOf} from '#sessions/screen.ts'
 
 export const SECTIONS = sections([{id: 'usage', key: 'u', label: 'Gateway', symbol: 'sparkles'}] as const)

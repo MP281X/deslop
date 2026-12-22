@@ -19,9 +19,9 @@ import {Admit, GatewayReadFailure, GatewayReads, GatewayRoute, Remove, ReturnTo,
 import {WAITING_TITLE} from './shared.ts'
 
 import {keysFields, keysMessages} from '#ai-proxy/screen.ts'
-import {revokeFields, revokeMessages} from '#home/revoke.ts'
 import {Asking, fits, isPending, peopleFields, peopleMessages, questionOf, shownAnswers} from '#people/screen.ts'
 import type {Answer} from '#people/screen.ts'
+import {revokeFields, revokeMessages} from '#revokes/screen.ts'
 import {sessionsFields, sessionsMessages} from '#sessions/screen.ts'
 import {OnlineDevice} from '#tailnet/contract.ts'
 import {usageFields, usageMessages} from '#usage/screen.ts'

@@ -7,7 +7,7 @@ import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 
 import {RevokeFailure, readValue} from '#reads'
 
-import {Revocable, RevocableKeyId, SignedBrowser} from './revocable.ts'
+import {Revocable, RevocableKeyId, SignedBrowser} from './shared.ts'
 
 import {PROVIDERS} from '#ai-proxy/contract.ts'
 import type {AiProvider} from '#ai-proxy/contract.ts'

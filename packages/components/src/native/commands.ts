@@ -2,15 +2,12 @@ import {Array, Option, Predicate, Schema} from 'effect'
 
 import {PlatformColor} from 'react-native'
 
-import {confirmFrom} from './confirmation.ts'
-import type {AnchoredConfirmation} from './confirmation.ts'
 import {Modifier} from './modifiers.ts'
-import type {Leaf} from './pane.ts'
 import {neutralTint} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
-import {Control, checkedActions} from '#src/shared/model.ts'
-import type {CommandControl, MenuItem, SFSymbol, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
+import {Control} from '#src/shared/model.ts'
+import type {MenuItem, SFSymbol, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 
 // A standard system control drawn as its symbol alone, as iOS draws Close and Back; VoiceOver reads its word. `action-symbol` allows it only beside such a control's symbol.
 export function iconModifiers(label: string) {
@@ -108,61 +105,4 @@ export function command<M>(
 			return Option.none()
 		}
 	)
-}
-
-// The question a swiped destructive action asks, with what it does in a sentence under it.
-export type SwipeConfirmationOptions = AnchoredConfirmation & {readonly message?: string}
-
-// A list row's actions where iOS's own lists keep them: under a trailing swipe, where a full swipe runs the first, and under a long press. The row carries its selection tag, so it still opens on a tap. While one of them is `pending` on this row, the row (drawn with `row`'s own `pending`) waits in place and offers none.
-export function swipeRow<M>(
-	ui: SwiftUI,
-	options: {
-		readonly actions: readonly CommandControl[]
-		readonly choose: ToolbarOptions['choose']
-		// The question a destructive action asks, grown out of this row when it asks.
-		readonly confirmation?: SwipeConfirmationOptions | undefined
-		readonly content: Leaf<M>
-		readonly id: string
-		readonly pending?: boolean | undefined
-		// The fill of each action that isn't destructive.
-		readonly tint?: string | undefined
-	}
-) {
-	// A row that loses its actions, such as a leg whose connection dropped, keeps a question already asked open, so its Cancel still answers it, and its action can no longer be pressed.
-	if (Array.isReadonlyArrayEmpty(checkedActions(options.actions))) {
-		return Predicate.isNotUndefined(options.confirmation) && options.confirmation.asked
-			? confirmFrom<M>(ui, options.content, {...options.confirmation, withdrawn: true})
-			: options.content
-	}
-	const items =
-		options.pending === true ? Array.map(options.actions, item => ({...item, disabled: true})) : options.actions
-	return ui
-		.Swipe<M>()
-		.key(options.id)
-		.prop('modifiers', [Modifier.cases.tag.make({tag: options.id})])
-		.children(
-			ui.ContextMenu<M>().children(
-				ui
-					.Slot<M>()
-					.prop('name', 'trigger')
-					.children(
-						Predicate.isUndefined(options.confirmation)
-							? options.content
-							: confirmFrom<M>(ui, options.content, options.confirmation)
-					),
-				ui
-					.Slot<M>()
-					.prop('name', 'items')
-					.children(Array.map(items, item => command<M>(ui, item, options.choose)))
-			),
-			ui
-				.Slot<M>()
-				.prop('name', 'actions')
-				.prop('extraProps', {allowsFullSwipe: true, edge: 'trailing'})
-				.children(
-					Array.map(items, item =>
-						command<M>(ui, item, options.choose, {swiped: {tint: Option.fromUndefinedOr(options.tint)}})
-					)
-				)
-		)
 }

@@ -57,8 +57,6 @@ import type {RevokeFailure} from './reads.ts'
 import {AiProvider, fixedKeyRows} from '#ai-proxy/contract.ts'
 import {PASTED_LENGTH, replaceOutcome} from '#ai-proxy/screen.ts'
 import type {KeyEntryDraft} from '#ai-proxy/screen.ts'
-import {Revocable, SignOut} from '#home/revocable.ts'
-import {canRevoke, forgotten, listed, refusedTitle, replaced, revokedText, settled, shown} from '#home/revoke.ts'
 import {EVERYONE, chosenPerson, homeOf, leaveGone, linkedRequest, personRoute, seatsOf} from '#home/screen.ts'
 import {
 	Message,
@@ -96,6 +94,8 @@ import {
 	questionOf
 } from '#people/screen.ts'
 import type {PersonRow} from '#people/screen.ts'
+import {canRevoke, forgotten, listed, refusedTitle, replaced, revokedText, settled, shown} from '#revokes/screen.ts'
+import {Revocable, SignOut} from '#revokes/shared.ts'
 import {SPEND_RANGE, SpendRange} from '#usage/contract.ts'
 import {SpendScope, isSameScope, usageShown} from '#usage/screen.ts'
 import {flowOf} from '#usage/shared.ts'

@@ -30,10 +30,10 @@ import {spendBars, spendFlow, spendLead} from '#usage/web.ts'
 const NAME = {label: 'Person', width: 'minmax(0, 1fr)'} satisfies ListColumnOptions
 const END = {end: true, label: 'Last active', width: '80px'} satisfies ListColumnOptions
 
-type Request = ListedScreen['requests'][number]
-type Seat = Person['seats'][number] & {readonly person: UserId}
+export type Request = ListedScreen['requests'][number]
+export type Seat = Person['seats'][number] & {readonly person: UserId}
 // Someone waiting for an answer, or what someone with access is signed in on.
-type PeopleRow = {readonly id: string; readonly shown: Result.Result<Seat, Request>}
+export type PeopleRow = {readonly id: string; readonly shown: Result.Result<Seat, Request>}
 
 // Deny and Allow answer at once; the row keeps its place until the directory has it.
 function requestRow(h: WebHost, screen: ListedScreen, person: Request) {

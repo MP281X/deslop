@@ -14,13 +14,13 @@ import type {Role} from '@deslop/runtime/shared/identity'
 
 import {GatewayRoute} from '#reads'
 
-import {canRevoke, listed, replaced, revokedText, settled, shown} from './revoke.ts'
 import {chosenPerson, homeOf, leaveGone, seatsOf, linkedRequest} from './screen.ts'
 
 import {AiKeyEntry} from '#ai-proxy/contract.ts'
 import type {Model} from '#identity/screen.ts'
 import {Writes} from '#identity/screen.ts'
 import {peopleRows} from '#people/screen.ts'
+import {canRevoke, listed, replaced, revokedText, settled, shown} from '#revokes/screen.ts'
 import {DirectorySession} from '#sessions/contract.ts'
 import {OnlineDevice} from '#tailnet/contract.ts'
 import {SPEND_RANGE} from '#usage/contract.ts'

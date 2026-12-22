@@ -19,7 +19,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {confirmTitle} from '@deslop/components/components'
 import {RECONNECTING, STATUS, ageOf, agoOf} from '@deslop/components/format'
-import {Control, accountLabel} from '@deslop/components/model'
+import {accountLabel} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {savedNotice, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError, UserId} from '@deslop/runtime/shared/auth'
@@ -296,20 +296,4 @@ export function actionLabel(act: PersonAct) {
 // What an act's control names, which `Answer` reads back.
 export function answerId(act: PersonAct, id: UserId) {
 	return `${act}:${id}` as const
-}
-
-export function personCommands(
-	person: {readonly id: UserId; readonly role: Role},
-	options: {readonly disabled: boolean}
-) {
-	return Array.map(actsFor(person.role), act =>
-		Control.cases.Command.make({
-			destructive: ACTS[act].destructive,
-			disabled: options.disabled,
-			id: answerId(act, person.id),
-			label: actionLabel(act),
-			primary: true,
-			symbol: Option.some(ACTS[act].symbol)
-		})
-	)
 }

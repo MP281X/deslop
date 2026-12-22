@@ -11,7 +11,7 @@ import {GatewayReadFailure} from '#reads'
 
 import {DirectorySession} from './contract.ts'
 
-import type {SignedBrowser} from '#home/revocable.ts'
+import type {SignedBrowser} from '#revokes/shared.ts'
 
 export type SessionsRead = typeof SessionsRead.Type
 export const SessionsRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(ListedSession)})

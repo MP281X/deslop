@@ -33,12 +33,6 @@ export type MarkOptions = {readonly brand?: Brand; readonly pixel?: boolean; rea
 export type Brand = typeof Brand.Type
 export const Brand = Schema.Literals(['anthropic', 'claude', 'dual', 'mobbin', 'openai', 'opencode', 't3'])
 
-const browsers: Readonly<Record<string, string>> = browserMarks
-
-export function browserMark(name: string) {
-	return Record.get(browsers, String.toLowerCase(name))
-}
-
 // Linux reports the executable basename. The display name, tool shims and architecture suffixes can differ.
 const programs: Readonly<Record<string, string>> = {
 	...browserMarks,
