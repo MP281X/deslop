@@ -21,7 +21,6 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Router} from 'effect/ui'
 import type {Component} from 'effect/ui'
 
-import {STATUS} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import {openAfterDelete} from '@deslop/components/undo'
 import {isDropped} from '@deslop/runtime/client/live-stream'
@@ -359,7 +358,8 @@ function markOf(row: ReturnType<typeof rowOf>, pictured: Pictured) {
 function makeStop(row: ReturnType<typeof rowOf>, pictured: Pictured) {
 	return {
 		id: noteRowId(row.id),
-		label: pipe([row.fresh ? STATUS.new : '', row.title, row.line], Array.filter(String.isNonEmpty), Array.join(', ')),
+		// Its tone says that it is new.
+		label: pipe([row.title, row.line], Array.filter(String.isNonEmpty), Array.join(', ')),
 		mark: markOf(row, pictured),
 		title: row.title,
 		tone: Option.getOrUndefined(
