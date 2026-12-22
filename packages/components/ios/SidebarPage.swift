@@ -191,8 +191,7 @@ public struct SidebarPage<Content: View>: View {
   }
 
   // The bar keeps an item as it first drew it, so one that changed is another item, as is one in another ink, such as after a switch to light.
-  // The window in each shape has items of its own too. While it folds or turns, the bar going out and the one coming in ask for the same item's one view; shared, it left with the old bar and the new one stood empty.
-  // Each item says so itself: a group around them that starts empty, before the account is known, never shows what comes later.
+  // Each shape of the window has items of its own, so the bar going out in a fold and the one coming in share no view. Each is keyed itself: a group that starts empty can stay empty until its key changes.
   private struct Drawn<Shown: Hashable>: Hashable {
     let shown: Shown
     let ink: Color
@@ -342,7 +341,7 @@ private struct SidebarRail: View {
   @State private var thumb: CGFloat?
   @State private var scrolled: CGFloat = 0
   @State private var place = ScrollPosition()
-  // Where the list is on its way to, until it rests or a finger takes it.
+  // Where a glide takes the list, until it gets there, stops or a finger takes over.
   @State private var bound: CGFloat?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -366,7 +365,10 @@ private struct SidebarRail: View {
       .scrollBounceBehavior(.basedOnSize)
       .contentMargins(Self.margin, for: .scrollContent)
       .scrollPosition($place)
-      .onScrollGeometryChange(for: CGFloat.self) { across ? $0.contentOffset.x : $0.contentOffset.y } action: { scrolled = $1 }
+      .onScrollGeometryChange(for: CGFloat.self) { across ? $0.contentOffset.x : $0.contentOffset.y } action: {
+        scrolled = $1
+        if let bound, abs(bound - $1) <= Self.margin + 1 { self.bound = nil }
+      }
       .onScrollPhaseChange { _, phase in if phase != .animating { bound = nil } }
       .scrollTargetBehavior(WholeStops(step: Self.step, across: across))
       // Up to two stops before the one on show, so the next ones have the room.
@@ -384,10 +386,10 @@ private struct SidebarRail: View {
       .frame(width: across ? nil : Self.breadth)
   }
 
-  private func scroll(to start: CGFloat) {
+  private func scroll(to start: CGFloat, gliding: Bool = false) {
     let start = min(max(start, 0), max(Self.length(items.ids.count) - length, 0))
-    bound = start
-    if across { place.scrollTo(x: start) } else { place.scrollTo(y: start) }
+    bound = gliding && abs(start - scrolled) > Self.margin + 1 ? start : nil
+    withAnimation(gliding ? .snappy : nil) { if across { place.scrollTo(x: start) } else { place.scrollTo(y: start) } }
   }
 
   @MainActor
@@ -412,7 +414,7 @@ private struct SidebarRail: View {
     let seen = before.items.place(selected).map { (from - Self.step...from + length).contains(CGFloat($0) * Self.step) }
     if before.selected != selected || seen != false { start = revealing(selected, from: start) }
     guard start != from else { return }
-    withAnimation(before.items == items && !reduceMotion ? .snappy : nil) { scroll(to: start) }
+    scroll(to: start, gliding: before.items == items && !reduceMotion)
   }
 
   // No further than it takes to have the item in view, with the one before or after it.

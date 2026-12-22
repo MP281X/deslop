@@ -81,6 +81,7 @@ final class ReadingPosition {
     top = nil
     read = nil
     forgotten += 1
+    starting = true
     // Once the rows it shows now are laid out.
     DispatchQueue.main.async { [weak self] in
       guard let list = self?.list else { return }
@@ -93,8 +94,12 @@ final class ReadingPosition {
         }
       }
       list.setContentOffset(CGPoint(x: list.contentOffset.x, y: -list.adjustedContentInset.top), animated: animated)
+      if !animated { self?.starting = false }
     }
   }
+
+  // On its way to the top, until it lands or the reader takes the list.
+  private var starting = false
 
   // Counts the jumps to the top, so a restore still on its way gives up.
   private var forgotten = 0
@@ -102,7 +107,7 @@ final class ReadingPosition {
   // Give this split's place to the split that replaces it.
   func handOff() {
     // Where the reader left the list, else where it stands now, as a tab switch leaves it still in the window.
-    let read = read ?? list.flatMap(place(of:))
+    let read = starting ? nil : read ?? list.flatMap(place(of:))
     guard let read, !key.isEmpty else { return }
     let shown = Self.live.allObjects.filter { $0 !== self && $0.key == key && $0.list != nil }
     if shown.isEmpty { Self.carried[key] = read }
@@ -126,6 +131,8 @@ final class ReadingPosition {
   // was given, so a display too short to reach it, such as the cover at the
   // end of a list, does not move it on the way back.
   func save() {
+    // A fold on the way to the top lands there rather than halfway.
+    if starting { return start(animated: false) }
     top = read ?? list.flatMap(place(of:))
   }
 
@@ -206,6 +213,7 @@ final class ReadingPosition {
     observation = view.observe(\.contentOffset) { [weak self] list, _ in
       MainActor.assumeIsolated {
         Self.noteBar()
+        if list.isTracking || list.contentOffset.y <= -list.adjustedContentInset.top { self?.starting = false }
         guard list.isTracking || list.isDecelerating else { return }
         // The reader took the list: a place still waiting for its rows gives way.
         self?.top = nil
