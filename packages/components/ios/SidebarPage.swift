@@ -176,9 +176,9 @@ public struct SidebarPage<Content: View>: View {
         }
         if items.ids.count > 1 {
           SidebarRail(
-            items: items, selected: selected ?? "", across: pose.across,
+            items: items, selected: selected ?? "", window: pose.window, across: pose.across,
             room: pose.railRoom(controls: controls.count + (hasAccount ? 1 : 0)), inks: inks, open: open)
-            .padding(.bottom, pose.across ? 14 : 20)
+            .padding(.bottom, pose.railFoot)
             .offset(x: pose.railOffset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: pose.across ? .bottom : pose.leading ? .bottomLeading : .bottomTrailing)
             // The items alone measure from the screen's edges; the page keeps its safe area, which a stack that pushes over it would not give back.
@@ -191,8 +191,7 @@ public struct SidebarPage<Content: View>: View {
   }
 
   // The bar keeps an item as it first drew it, so one that changed is another item, as is one in another ink, such as after a switch to light.
-  // The window in each shape has items of its own too. While it folds or turns, the bar going out and the one coming in ask for the same item's one view; shared, it left with the old bar and the new one stood empty.
-  // Each item says so itself: a group around them that starts empty, before the account is known, never shows what comes later.
+  // Each shape of the window has items of its own, so the bar going out in a fold and the one coming in share no view. Each is keyed itself: a group that starts empty can stay empty until its key changes.
   private struct Drawn<Shown: Hashable>: Hashable {
     let shown: Shown
     let ink: Color
@@ -309,11 +308,14 @@ public struct PagePose {
     railOffset = across ? 0 : (leading ? -1 : 1) * (strip / 2 + SidebarRail.breadth / 2 - 5)
   }
 
+  // Folded on its side with the strip trailing, the Duo has its camera at the strip's foot; the items end over it.
+  var railFoot: CGFloat { across ? 14 : short != nil && !leading ? 74 : 20 }
+
   // Each control beside the account takes its height from the items below it.
   func railRoom(controls: Int) -> CGFloat {
     if let short {
-      // The system's strip starts 82 points down there, 52 to a control; whole stops fill what is left over the foot.
-      let left = short - 82 - CGFloat(controls) * 52 - 22
+      // The system's strip starts 82 points down there, under the camera, or 24 with the camera at the foot; 52 to a control. Whole stops fill what is left over the foot.
+      let left = short - (leading ? 82 : 24) - CGFloat(controls) * 52 - railFoot
       return SidebarRail.length(max(Int((left - SidebarRail.length(0)) / SidebarRail.step), 2))
     }
     return across ? room : room - CGFloat(max(controls - 1, 0)) * SidebarRail.step
@@ -330,6 +332,7 @@ private struct SidebarRail: View {
 
   let items: SidebarItems
   let selected: String
+  let window: String
   let across: Bool
   let room: CGFloat
   let inks: AppInks
@@ -338,6 +341,8 @@ private struct SidebarRail: View {
   @State private var thumb: CGFloat?
   @State private var scrolled: CGFloat = 0
   @State private var place = ScrollPosition()
+  // Where a glide takes the list, until it gets there, stops or a finger takes over.
+  @State private var bound: CGFloat?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   static func length(_ count: Int) -> CGFloat { CGFloat(count) * step + margin * 2 }
@@ -360,13 +365,17 @@ private struct SidebarRail: View {
       .scrollBounceBehavior(.basedOnSize)
       .contentMargins(Self.margin, for: .scrollContent)
       .scrollPosition($place)
-      .onScrollGeometryChange(for: CGFloat.self) { across ? $0.contentOffset.x : $0.contentOffset.y } action: { scrolled = $1 }
+      .onScrollGeometryChange(for: CGFloat.self) { across ? $0.contentOffset.x : $0.contentOffset.y } action: {
+        scrolled = $1
+        if let bound, abs(bound - $1) <= Self.margin + 1 { self.bound = nil }
+      }
+      .onScrollPhaseChange { _, phase in if phase != .animating { bound = nil } }
       .scrollTargetBehavior(WholeStops(step: Self.step, across: across))
       // Up to two stops before the one on show, so the next ones have the room.
       .onAppear { scroll(to: CGFloat((items.place(selected) ?? 0) - min(2, Int(length / Self.step) - 1)) * Self.step) }
       .onChange(of: Shown(items: items, selected: selected)) { before, _ in follow(before) }
       // Turned or folded, the list starts again at the item on show.
-      .id("\(across) \(room)")
+      .id("\(window) \(room)")
       .frame(width: across ? length : 48, height: across ? 48 : length)
       .clipShape(.capsule)
       .glassEffect(.regular.interactive(), in: .capsule)
@@ -377,9 +386,10 @@ private struct SidebarRail: View {
       .frame(width: across ? nil : Self.breadth)
   }
 
-  private func scroll(to start: CGFloat) {
+  private func scroll(to start: CGFloat, gliding: Bool = false) {
     let start = min(max(start, 0), max(Self.length(items.ids.count) - length, 0))
-    if across { place.scrollTo(x: start) } else { place.scrollTo(y: start) }
+    bound = gliding && abs(start - scrolled) > Self.margin + 1 ? start : nil
+    withAnimation(gliding ? .snappy : nil) { if across { place.scrollTo(x: start) } else { place.scrollTo(y: start) } }
   }
 
   @MainActor
@@ -392,18 +402,19 @@ private struct SidebarRail: View {
 
   // Items that come or go above leave the ones in view where they are. The one on show is brought in view when it was just chosen, comes back after Undo or was in view before it moved; one the reader scrolled away from is left there.
   private func follow(_ before: Shown) {
-    var start = scrolled
-    let first = min(max(Int((scrolled / Self.step).rounded()), 0), before.items.ids.count - 1)
+    let from = bound ?? scrolled
+    var start = from
+    let first = min(max(Int((from / Self.step).rounded()), 0), before.items.ids.count - 1)
     if before.items != items,
       let still = before.items.ids[max(first, 0)...].first(where: { items.place($0) != nil }),
       let was = before.items.place(still), let now = items.place(still)
     {
       start += CGFloat(now - was) * Self.step
     }
-    let seen = before.items.place(selected).map { (scrolled - Self.step...scrolled + length).contains(CGFloat($0) * Self.step) }
+    let seen = before.items.place(selected).map { (from - Self.step...from + length).contains(CGFloat($0) * Self.step) }
     if before.selected != selected || seen != false { start = revealing(selected, from: start) }
-    guard start != scrolled else { return }
-    withAnimation(before.items == items && !reduceMotion ? .snappy : nil) { scroll(to: start) }
+    guard start != from else { return }
+    scroll(to: start, gliding: before.items == items && !reduceMotion)
   }
 
   // No further than it takes to have the item in view, with the one before or after it.

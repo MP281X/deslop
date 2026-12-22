@@ -81,12 +81,27 @@ final class ReadingPosition {
     top = nil
     read = nil
     forgotten += 1
+    queued += 1
     // Once the rows it shows now are laid out.
     DispatchQueue.main.async { [weak self] in
+      self?.queued -= 1
       guard let list = self?.list else { return }
+      let near = list.bounds.height - list.adjustedContentInset.top
+      if animated, list.contentOffset.y > near {
+        // Rows measured on the way up push the list back from its top, so it measures the first ones and glides over the last screen alone.
+        for y in [-list.adjustedContentInset.top, near] {
+          list.setContentOffset(CGPoint(x: list.contentOffset.x, y: y), animated: false)
+          list.layoutIfNeeded()
+        }
+      }
       list.setContentOffset(CGPoint(x: list.contentOffset.x, y: -list.adjustedContentInset.top), animated: animated)
     }
   }
+
+  // Jumps to the top still waiting for the layout.
+  private var queued = 0
+  // The app itself animates the list only on a return to the top.
+  private var returning: Bool { queued > 0 || list?.isScrollAnimating == true }
 
   // Counts the jumps to the top, so a restore still on its way gives up.
   private var forgotten = 0
@@ -94,7 +109,7 @@ final class ReadingPosition {
   // Give this split's place to the split that replaces it.
   func handOff() {
     // Where the reader left the list, else where it stands now, as a tab switch leaves it still in the window.
-    let read = read ?? list.flatMap(place(of:))
+    let read = returning ? nil : read ?? list.flatMap(place(of:))
     guard let read, !key.isEmpty else { return }
     let shown = Self.live.allObjects.filter { $0 !== self && $0.key == key && $0.list != nil }
     if shown.isEmpty { Self.carried[key] = read }
@@ -118,6 +133,8 @@ final class ReadingPosition {
   // was given, so a display too short to reach it, such as the cover at the
   // end of a list, does not move it on the way back.
   func save() {
+    // A fold on the way to the top lands there rather than halfway.
+    if returning { return start(animated: false) }
     top = read ?? list.flatMap(place(of:))
   }
 

@@ -249,7 +249,7 @@ struct RowListView: ExpoSwiftUI.View {
     // A row or a few that come or go move; another list altogether stands there at once.
     let few = !blocks.isEmpty && abs(count(blocks) - count(next)) <= 12 && blocks.map(\.id) == next.map(\.id)
     withAnimation(few && !reduceMotion ? .smooth(duration: 0.3) : nil) { blocks = next }
-    if let place, place != feed.place { start() }
+    if let place, place != feed.place { (outer ?? position).start(animated: false) }
     place = feed.place
     noteRows()
   }
@@ -313,7 +313,7 @@ struct RowListView: ExpoSwiftUI.View {
     .listSectionSpacing(pose == nil ? .compact : .custom(12))
     .modifier(PageMargins())
     .modifier(Refreshes(enabled: props.refreshes) { props.onRefresh([:]) })
-    .onChange(of: returns) { start() }
+    .onChange(of: returns) { (outer ?? position).start(animated: !reduceMotion) }
     // Inside a split, its column keeps the reading place; alone, the list keeps its own across a fold.
     .background { if outer == nil { ListPlace(position: position) } }
     .onChange(of: Pose(wide: wide, width: width)) {
@@ -397,8 +397,6 @@ struct RowListView: ExpoSwiftUI.View {
       AnyView(view)
     }
   }
-
-  private func start() { (outer ?? position).start(animated: !reduceMotion) }
 
   private func open(_ id: String) {
     // A row that did not change keeps the closure it was first drawn with, so only state may be touched here, never the pose.
