@@ -159,6 +159,12 @@ function fallback(pane: HTMLElement) {
 	return Option.none<HTMLElement>()
 }
 
+// How far down, and how wide, what scrolls a row is.
+function placeOf(row: HTMLElement) {
+	const scroller = scrollerOf(row)
+	return {top: scroller.scrollTop, width: scroller.clientWidth}
+}
+
 // Both keyed columns stay mounted. Restore only the pane that CSS just revealed.
 export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: unknown) =>
 	watch<never>(() => {
@@ -171,12 +177,15 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 		const focused = new WeakMap<Element, HTMLElement>()
 		const state = {frame: 0, pane: node}
 		const openers = new WeakMap<Element, HTMLAnchorElement>()
+		// Where the list stood as each row was pressed.
+		const pressed = new WeakMap<Element, ReturnType<typeof placeOf>>()
 		// The link that opened the reader may be a cause under a selected incident.
 		function opened(event: Event) {
 			if (!(event.target instanceof HTMLAnchorElement)) return
 			const list = event.target.closest<HTMLElement>('[data-pane="list"]')
 			if (Predicate.isNull(list)) return
 			openers.set(list, event.target)
+			pressed.set(event.target, placeOf(event.target))
 			const scroller = event.target.closest<HTMLElement>('[data-scroll]')
 			if (Predicate.isNotNull(scroller) && list.parentElement?.hasAttribute('data-open') === false) {
 				departures.set(scroller, scroller.scrollTop)
@@ -219,20 +228,11 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 				Option.orElse(() => fallback(pane))
 			)
 			Option.map(target, found => {
-				const box = found.getBoundingClientRect()
-				const scroller = scrollerOf(found)
-				const seen = scroller.getBoundingClientRect()
-				// Folded as one, the page scrolls under its bar.
-				const from = Option.match(Option.fromNullishOr(scroller.querySelector(':scope > header')), {
-					onNone: () => seen.top,
-					onSome: bar => bar.getBoundingClientRect().bottom
-				})
-				// The pane is back where it was left: a row that shows, even one cut by its end, moves nothing.
-				if (box.bottom - from > 1 && seen.bottom - box.top > 1 && !found.matches(':disabled')) {
-					found.focus({preventScroll: true})
-				} else {
-					focusStop(found)
-				}
+				const from = pressed.get(found)
+				const now = placeOf(found)
+				// Back where its row was pressed, the list stays still, even when reading moved the row to another place.
+				if (from?.width === now.width && Math.abs(from.top - now.top) < 1) found.focus({preventScroll: true})
+				else focusStop(found)
 			})
 			return Option.isSome(target)
 		}
