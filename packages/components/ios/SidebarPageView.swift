@@ -97,7 +97,8 @@ struct SidebarPageView: ExpoSwiftUI.View {
   // The page keeps its identity whether or not something stands beside it, so a fold keeps its scroll and what is open in it.
   private func page(_ pose: PagePose) -> some View {
     let beside = parts.first { $0.props.part == .beside }
-    return HStack(spacing: 0) {
+    // Each part's cards reach its own edge, so the two stand apart.
+    return HStack(spacing: pose.wide && beside != nil ? 32 : 0) {
       parts.first { $0.props.part == .main }.frame(maxWidth: .infinity, maxHeight: .infinity)
       if pose.wide, let beside {
         beside.frame(maxWidth: beside.props.breadth > 0 ? beside.props.breadth : .infinity, maxHeight: .infinity)

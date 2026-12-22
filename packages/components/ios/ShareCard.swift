@@ -166,7 +166,7 @@ struct ShareCard<Content: View>: View {
 
   private var status: String {
     switch phase {
-    case .reading(let slow): slow ? "Still reading" : reading
+    case .reading(let slow): slow ? "Still \(reading.prefix(1).lowercased())\(reading.dropFirst())" : reading
     case .added(let what, _): what
     case .undoing: "Undoing"
     case .undone(let kept): kept ?? "Undone"

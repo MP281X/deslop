@@ -31,7 +31,7 @@ private enum NotificationButtons {
       "mute": [mute],
       "crash": [button("open", "Open in Scope", "waveform.path.ecg", [.foreground]), mute],
       "access": [
-        button("approve", "Approve", "checkmark", [.authenticationRequired]),
+        button("approve", "Allow", "checkmark", [.authenticationRequired]),
         button("deny", "Deny", "xmark", [.destructive, .authenticationRequired]),
       ],
       "session": [button("sign-out", "Sign out", "rectangle.portrait.and.arrow.right", [.destructive, .authenticationRequired])],

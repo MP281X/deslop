@@ -80,7 +80,11 @@ final class ReadingPosition {
   func forget() {
     top = nil
     read = nil
+    forgotten += 1
   }
+
+  // Counts the jumps to the top, so a restore still on its way gives up.
+  private var forgotten = 0
 
   // Give this split's place to the split that replaces it.
   func handOff() {
@@ -210,6 +214,7 @@ final class ReadingPosition {
     self.top = nil
     read = top
     restoring += 1
+    let asked = forgotten
     // Read the new cell sizes and bar after layout. Never interrupt a drag or its momentum.
     DispatchQueue.main.async { [weak self, weak view] in
       defer {
@@ -218,7 +223,7 @@ final class ReadingPosition {
           if restoring == 0 { settled?() }
         }
       }
-      guard let view, let self, self.list === view, !view.isTracking, !view.isDecelerating else { return }
+      guard let view, let self, self.list === view, asked == forgotten, !view.isTracking, !view.isDecelerating else { return }
       let index = top.row.flatMap { self.rows?.index(of: $0) } ?? top.index
       guard index.section < view.numberOfSections, index.item < view.numberOfItems(inSection: index.section) else {
         // The rows have not arrived yet: wait for them on the list's next layouts.
@@ -277,6 +282,8 @@ extension EnvironmentValues {
   @Entry var paneSelected: Set<String> = []
   // The open portrait drawer's visibility: the list choosing another row closes it over the detail the row opens.
   @Entry var paneDrawer: Binding<NavigationSplitViewVisibility>? = nil
+  // Which column a folded split shows, for a list whose rows are its own buttons: opening one pushes its detail, Back closes it.
+  @Entry var paneShown: Binding<NavigationSplitViewColumn>? = nil
 }
 
 // A list's style: plain and edge to edge, as the web's rows, or Apple's inset groups on the black canvas. The system's sidebar style draws cards on iPhone, so a plain list beside the detail draws the sidebar's rounded selection itself.
@@ -739,6 +746,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
     return column(0, position: listPosition)
       // Choosing an item in the portrait drawer closes it over the detail the item opens.
       .environment(\.paneDrawer, portrait ? $visibility : nil)
+      .environment(\.paneShown, props.single ? nil : $preferredColumn)
   }
 
   @ViewBuilder

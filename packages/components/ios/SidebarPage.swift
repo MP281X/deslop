@@ -75,8 +75,8 @@ final class SidebarItems: @MainActor Equatable {
 }
 
 // A control of the page in the sidebar, under the account: a button such as Delete, or a menu such as the range or a filter.
-public struct SidebarControl: Decodable, Equatable, Identifiable, Sendable {
-  struct Choice: Decodable, Equatable, Identifiable, Sendable {
+public struct SidebarControl: Decodable, Hashable, Identifiable, Sendable {
+  struct Choice: Decodable, Hashable, Identifiable, Sendable {
     let id: String
     let label: String
     var symbol: String?
@@ -189,7 +189,8 @@ public struct SidebarPage<Content: View>: View {
   // Each an image alone, for the same reason as the account's.
   @ToolbarContentBuilder
   private var actions: some ToolbarContent {
-    ForEach(controls) { control in
+    // The bar keeps an item as it first drew it, so one that changed is another item.
+    ForEach(controls, id: \.self) { control in
       ToolbarItem(placement: .topBarTrailing) {
         if let items = control.items {
           Menu {
@@ -198,11 +199,12 @@ public struct SidebarPage<Content: View>: View {
             face(control)
           }
           .accessibilityLabel(control.label)
+          .tint(ink(control))
           .disabled(control.disabled == true)
         } else {
           Button(role: control.destructive == true ? .destructive : nil) { act(control.id) } label: { face(control) }
             .accessibilityLabel(control.label)
-            .tint(control.destructive == true ? inks.error : nil)
+            .tint(ink(control))
             .disabled(control.disabled == true)
         }
       }
@@ -227,13 +229,15 @@ public struct SidebarPage<Content: View>: View {
   @ViewBuilder
   private func face(_ control: SidebarControl) -> some View {
     if let text = control.text {
-      Image(uiImage: SidebarLetters.picture(text)).foregroundStyle(.primary)
+      Image(uiImage: SidebarLetters.picture(text)).foregroundStyle(ink(control))
     } else {
-      Image(systemName: control.symbol ?? "ellipsis")
-        .foregroundStyle(
-          control.destructive == true
-            ? AnyShapeStyle(inks.error) : control.active == true ? AnyShapeStyle(inks.accent) : AnyShapeStyle(.primary))
+      Image(systemName: control.symbol ?? "ellipsis").foregroundStyle(ink(control))
     }
+  }
+
+  // The app's tint says a filter is on; what only offers something stays in the words' ink.
+  private func ink(_ control: SidebarControl) -> Color {
+    control.destructive == true ? inks.error : control.active == true ? inks.accent : Color(uiColor: .label)
   }
 
   // An image alone, so on the Duo iOS stands it in the sidebar with the system's own buttons.
@@ -271,23 +275,32 @@ public struct PagePose {
   // The sidebar's strip is on the leading side, such as with the Duo turned over.
   let leading: Bool
   private let room: CGFloat
+  // Folded and turned on its side, the window is too short for the items to keep clear of the controls by themselves.
+  private let short: CGFloat?
   let railOffset: CGFloat
 
   init(_ bounds: GeometryProxy, open: Bool) {
     let insets = bounds.safeAreaInsets
     let strip = max(insets.leading, insets.trailing)
+    let height = bounds.size.height + insets.top + insets.bottom
     self.open = open
     wide = open && bounds.size.width > bounds.size.height
     leading = insets.leading > insets.trailing
     across = strip < 40 || (open && !wide)
     // The strip's upper part is the system's: its clock, the account, and a Live Activity that pushes them down.
+    short = !across && height < 500 ? height : nil
     room = across ? min(SidebarRail.length(9), bounds.size.width - 40) : SidebarRail.length(open ? 9 : 7)
     railOffset = across ? 0 : (leading ? -1 : 1) * (strip / 2 + SidebarRail.breadth / 2 - 5)
   }
 
   // Each control beside the account takes its height from the items below it.
   func railRoom(controls: Int) -> CGFloat {
-    across ? room : room - CGFloat(max(controls - 1, 0)) * SidebarRail.step
+    if let short {
+      // The system's strip starts 82 points down there, 52 to a control; whole stops fill what is left over the foot.
+      let left = short - 82 - CGFloat(controls) * 52 - 28
+      return SidebarRail.length(max(Int((left - SidebarRail.length(0)) / SidebarRail.step), 2))
+    }
+    return across ? room : room - CGFloat(max(controls - 1, 0)) * SidebarRail.step
   }
 }
 
@@ -333,8 +346,8 @@ private struct SidebarRail: View {
       .scrollPosition($place)
       .onScrollGeometryChange(for: CGFloat.self) { across ? $0.contentOffset.x : $0.contentOffset.y } action: { scrolled = $1 }
       .scrollTargetBehavior(WholeStops(step: Self.step, across: across))
-      // Two stops before the one on show, so the next ones have the room.
-      .onAppear { scroll(to: CGFloat(max((items.place(selected) ?? 0) - 2, 0)) * Self.step) }
+      // Up to two stops before the one on show, so the next ones have the room.
+      .onAppear { scroll(to: CGFloat((items.place(selected) ?? 0) - min(2, Int(length / Self.step) - 1)) * Self.step) }
       .onChange(of: Shown(items: items, selected: selected)) { before, _ in follow(before) }
       // Turned or folded, the list starts again at the item on show.
       .id("\(across) \(room)")
@@ -377,12 +390,13 @@ private struct SidebarRail: View {
     withAnimation(before.items == items && !reduceMotion ? .snappy : nil) { scroll(to: start) }
   }
 
-  // No further than it takes to have the item in view.
+  // No further than it takes to have the item in view, with the one before or after it.
   private func revealing(_ id: String, from start: CGFloat) -> CGFloat {
     guard let index = items.place(id) else { return start }
     let top = CGFloat(index) * Self.step
     let foot = top + Self.step + Self.margin * 2
-    return foot > start + length ? foot - length : min(start, top)
+    if foot > start + length { return foot - length + Self.step }
+    return top < start ? top - Self.step : start
   }
 
   private var list: some View {
@@ -449,7 +463,7 @@ private struct SidebarRail: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 4.5)
             .frame(minWidth: 16, minHeight: 16)
-            .background(item.tone.map { inks.style($0) } ?? AnyShapeStyle(Color(uiColor: .systemGray)), in: .capsule)
+            .background(item.tone.map { inks.style($0) } ?? AnyShapeStyle(Color(uiColor: .systemRed)), in: .capsule)
             .fixedSize()
             .offset(x: 7, y: -5)
         } else if let tone = item.tone {

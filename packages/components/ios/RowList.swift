@@ -189,11 +189,19 @@ struct RowListView: ExpoSwiftUI.View {
   @State private var pictures: [String: String] = [:]
   @State private var wants: ItemWants?
   @State private var position = ReadingPosition()
+  // What the rows show, and how often that changed: another place starts at its own top once its rows are there.
+  @State private var place: String?
+  @State private var places = 0
+  // The row just tapped, until the screen has opened it.
+  @State private var opening: String?
   @Environment(\.pagePose) private var pose
   @Environment(\.pageReturns) private var returns
   @Environment(\.readingPosition) private var outer
   @Environment(\.paneDrawer) private var drawer
+  @Environment(\.paneShown) private var shown
+  @Environment(\.paneBeside) private var beside
   @Environment(\.horizontalSizeClass) private var width
+  @Environment(\.defaultMinListRowHeight) private var rowHeight
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(props: RowListProps) {
@@ -212,6 +220,7 @@ struct RowListView: ExpoSwiftUI.View {
     let rows: String
     let sections: String
     let lead: String
+    let place: String
   }
 
   // The sections with their own rows, or none while the props are still arriving.
@@ -237,7 +246,12 @@ struct RowListView: ExpoSwiftUI.View {
     // A row or a few that come or go move; another list altogether stands there at once.
     let few = !blocks.isEmpty && abs(count(blocks) - count(next)) <= 12 && blocks.map(\.id) == next.map(\.id)
     withAnimation(few && !reduceMotion ? .smooth(duration: 0.3) : nil) { blocks = next }
-    place()
+    if let place, place != feed.place {
+      (outer ?? position).forget()
+      places += 1
+    }
+    place = feed.place
+    noteRows()
   }
 
   private struct Pose: Equatable {
@@ -246,23 +260,29 @@ struct RowListView: ExpoSwiftUI.View {
   }
 
   // Tells whoever keeps the reading place which rows each line holds now.
-  private func place() {
+  private func noteRows() {
     let lead: [[[String]]] = self.lead == nil ? [] : [[[]]]
     let shown = blocks.filter { isShown($0.section) }
     let wide = wide
     (outer ?? position).rows = RowPlaces {
       lead
         + shown.map { block in
-          let drawn: [[String]] = block.drawing != nil && block.section.bare != true ? [[]] : []
+          let drawn: [[String]] = Self.drawsRow(block) ? [[]] : []
           guard let tiles = block.section.tiles else { return drawn + block.rows.map { [$0.id] } }
-          return drawn
+          // Its drawing's row, or the edge's.
+          return [[]]
             + TileLine.lines(block.rows, columns: wide ? tiles.wide : tiles.narrow, leads: tiles.leads == true)
             .map { $0.tiles.map(\.id) }
         }
     }
   }
 
+  // Whether the app's drawing takes the section's first row, rather than its header.
+  private static func drawsRow(_ block: Block) -> Bool { block.drawing != nil && block.section.bare != true }
+
   private func count(_ blocks: [Block]) -> Int { blocks.reduce(0) { $0 + $1.rows.count } }
+
+  private var hasTiles: Bool { blocks.contains { $0.section.tiles != nil } }
 
   private var wide: Bool { pose?.wide ?? false }
 
@@ -289,11 +309,13 @@ struct RowListView: ExpoSwiftUI.View {
           }
         }
       }
+      // Only the edges of tiles are lower than a row, whose own height `RowCell` then keeps.
+      .environment(\.defaultMinListRowHeight, hasTiles ? 1 : rowHeight)
       .listStyle(.insetGrouped)
       .listSectionSpacing(pose == nil ? .compact : .custom(12))
       .modifier(PageMargins())
       .modifier(Refreshes(enabled: props.refreshes) { props.onRefresh([:]) })
-      .onChange(of: "\(props.place) \(returns)") {
+      .onChange(of: "\(places) \(returns)") {
         guard let first = lead == nil ? blocks.first(where: { !$0.rows.isEmpty })?.rows.first?.id : Self.top else { return }
         (outer ?? position).forget()
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { reader.scrollTo(first, anchor: .top) }
@@ -303,15 +325,24 @@ struct RowListView: ExpoSwiftUI.View {
     .background { if outer == nil { ListPlace(position: position) } }
     .onChange(of: Pose(wide: wide, width: width)) {
       if outer == nil { position.save() }
-      place()
+      noteRows()
     }
-    // The screen opened another row: the portrait drawer closes over the detail beside it.
-    .onChange(of: props.selected) { drawer?.wrappedValue = .detailOnly }
+    // The screen opened another row: the portrait drawer closes over the detail beside it, and folded its detail comes over the list.
+    .onChange(of: props.selected, initial: true) { before, selected in
+      if before != selected { drawer?.wrappedValue = .detailOnly }
+      // Beside the list a row may be shown before any tap; only one tapped is still open once folded.
+      if !selected.isEmpty, !beside || selected == opening { shown?.wrappedValue = .detail }
+      opening = nil
+    }
+    // Back, folded: nothing is open any more.
+    .onChange(of: shown?.wrappedValue) { before, column in
+      if before == .detail, column == .sidebar, !beside, !props.selected.isEmpty { props.onOpen(["selection": []]) }
+    }
     .environment(\.itemPictures, pictures)
     .onChange(of: props.pictures, initial: true) { pictures = RowRef.pictures($1) }
     .environment(\.itemWants, wants)
     .environment(\.itemLost, ItemLost { [props] in props.onLost(["id": $0, "picture": $1]) })
-    .onChange(of: Feed(rows: props.rows, sections: props.sections, lead: props.lead), initial: true) { take($1) }
+    .onChange(of: Feed(rows: props.rows, sections: props.sections, lead: props.lead, place: props.place), initial: true) { take($1) }
     .onAppear { if wants == nil { wants = ItemWants { [props] keys in props.onWants(["keys": keys]) } } }
   }
 
@@ -322,15 +353,21 @@ struct RowListView: ExpoSwiftUI.View {
     Section {
       if block.section.bare != true { drawing(block) }
       if let tiles = block.section.tiles {
+        // iOS rounds a section's first and last rows, which would cut the outer tiles' corners.
+        if !Self.drawsRow(block) { TilesEdge() }
         ForEach(TileLine.lines(block.rows, columns: wide ? tiles.wide : tiles.narrow, leads: tiles.leads == true)) { line in
           TileLineView(line: line, shape: tiles.shape, inks: props.inks, send: send).equatable()
             .padding(.bottom, 10).bareRow()
         }
+        TilesEdge()
       } else {
         ForEach(block.rows) { row in
           RowCell(row: row, selected: row.id == props.selected, inks: props.inks, send: send).equatable()
             .environment(\.itemId, row.id)
+            .frame(minHeight: hasTiles ? 30 : nil)
             .listRowBackground(row.id == props.selected ? Color(uiColor: .systemGray5) : nil)
+            // A bar already parts its row from the next.
+            .listRowSeparator(RowDecoder.row(row)?.span == nil ? .automatic : .hidden)
         }
       }
     } header: {
@@ -358,8 +395,14 @@ struct RowListView: ExpoSwiftUI.View {
     }
   }
 
+  private func open(_ id: String) {
+    // The one already open comes back over the folded list.
+    if id == props.selected { shown?.wrappedValue = .detail } else { opening = id }
+    props.onOpen(["selection": [id]])
+  }
+
   private var send: RowSend {
-    RowSend(open: { [props] in props.onOpen(["selection": [$0]]) }, act: { [props] in props.onAct(["row": $0, "act": $1]) })
+    RowSend(open: open, act: { [props] in props.onAct(["row": $0, "act": $1]) })
   }
 }
 
@@ -491,13 +534,14 @@ private struct RowCell: View, Equatable {
             if content.line != nil || content.rest != nil { line(content) }
           }
         }
-        if !stacks { Spacer(minLength: 0) }
+        // Takes only what the words leave: a long value is cut before it squeezes a short title.
+        if !stacks { Spacer(minLength: 0).layoutPriority(-1) }
         if let chart = content.chart, chart.bars != true {
           RowChart(chart: chart, inks: inks).frame(width: 110, height: 30)
         }
         if let value = content.value {
           Text(value).foregroundStyle(inks.style(content.valueTone, else: .secondary)).monospacedDigit()
-            .lineLimit(stacks ? nil : 1).layoutPriority(1)
+            .lineLimit(stacks ? nil : 1)
         }
         if let end = content.end { ItemMarkView(mark: end, size: 40) }
         if content.leaves == true {
@@ -674,6 +718,13 @@ private struct RowSpan: View {
 
 // MARK: Tiles
 
+// The first or the last row of a section of tiles, as good as no height.
+private struct TilesEdge: View {
+  var body: some View {
+    Color.clear.frame(height: 1).bareRow().accessibilityHidden(true)
+  }
+}
+
 // One line of a grid as one row of the list, so a grid of thousands draws only the lines on screen. The first may hold a tile two columns wide beside two lines of single ones.
 private struct TileLine: Identifiable, Equatable {
   let columns: Int
@@ -763,7 +814,7 @@ private struct TileView: View {
               }
             }
             .overlay(alignment: .bottom) {
-              if let progress = content.progress { ProgressView(value: min(max(progress, 0), 1)).tint(.white).padding(12) }
+              if let progress = content.progress { ProgressView(value: min(max(progress, 0), 1)).tint(.white).padding(12).accessibilityHidden(true) }
             }
             .clipShape(.rect(cornerRadius: 14))
             .opacity(content.dimmed == true ? 0.55 : 1)

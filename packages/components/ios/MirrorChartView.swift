@@ -82,6 +82,8 @@ final class MirrorChartProps: UIBaseViewProps {
   @Field var activity = false
   @Field var line = false
   @Field var unit: MirrorUnit = .count
+  // Below zero, none.
+  @Field var marked: Int = -1
   var onScrub = EventDispatcher()
 }
 
@@ -119,6 +121,7 @@ struct MirrorChartView: ExpoSwiftUI.View {
         label: props.label,
         unit: props.unit,
         line: props.line,
+        marked: props.marked < 0 ? nil : props.marked,
         scrubbing: { slot in props.onScrub(["scrub": slot ?? -1]) }
       )
       .background { if props.history { history } }

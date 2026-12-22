@@ -23,7 +23,7 @@ public struct AppInks: Equatable, Sendable {
     case "error": AnyShapeStyle(error)
     case "warning": AnyShapeStyle(warning)
     case "healthy": AnyShapeStyle(healthy)
-    case "accent": AnyShapeStyle(accent)
+    case "accent", "new": AnyShapeStyle(accent)
     case "scheduled": AnyShapeStyle(Color(light: "#005f5f", dark: "#66e0d5"))
     case "inactive": AnyShapeStyle(.secondary)
     default: AnyShapeStyle(rest)

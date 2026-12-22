@@ -147,10 +147,11 @@ public struct ItemMarkView: View {
   }
 
   private func symbol(_ name: String) -> some View {
-    Image(systemName: name)
-      .font(.system(size: size * 0.68, weight: .medium))
-      .foregroundStyle(mark.tint.flatMap(Color.init(token:)).map(AnyShapeStyle.init) ?? AnyShapeStyle(.foreground))
-      .frame(width: size, height: size)
+    let drawn = Image(systemName: name).font(.system(size: size * 0.68, weight: .medium)).frame(width: size, height: size)
+    // Without an ink of its own it takes the row's or the stop's.
+    return Group {
+      if let tint = mark.tint.flatMap(Color.init(token:)) { drawn.foregroundStyle(tint) } else { drawn }
+    }
   }
 
   @ViewBuilder
@@ -226,8 +227,10 @@ private enum InlinePictures {
   static func picture(_ source: String) -> UIImage? {
     if let known = cache.object(forKey: source as NSString) { return known }
     guard let comma = source.firstIndex(of: ","), let data = Data(base64Encoded: String(source[source.index(after: comma)...])),
-      let image = UIImage(data: data)?.preparingForDisplay()
+      let read = UIImage(data: data)
     else { return nil }
+    // Some encodings, such as a palette's, cannot be drawn ahead and are drawn as they are.
+    let image = read.preparingForDisplay() ?? read
     cache.setObject(image, forKey: source as NSString)
     return image
   }
