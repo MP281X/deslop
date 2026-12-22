@@ -1,3 +1,4 @@
+import type {Schema} from 'effect'
 import {
 	Array,
 	DateTime,
@@ -7,7 +8,6 @@ import {
 	Option,
 	Predicate,
 	Record,
-	Schema,
 	String,
 	Struct,
 	Tuple,
@@ -22,18 +22,9 @@ import type {Range} from '@deslop/components/range'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
-import {ItemId} from '#inventory/contract.ts'
 import type {AppId, InventoryWatch} from '#inventory/contract.ts'
 import type {HistoryPoint, MachineHistory} from '#metrics/contract.ts'
 import type {MetricsRead} from '#metrics/screen.ts'
-
-export const MACHINE = ItemId.make('machine')
-
-export type Resource = typeof Resource.Type
-export const Resource = Schema.Literals(['CPU', 'RAM', 'Disk used'])
-// High utilization turns amber; near capacity turns red.
-export const HIGH_LOAD = 0.75
-export const NEARLY_FULL = 0.9
 
 export function machineDetail(list: Pick<InventoryWatch, 'host'>, history: Option.Option<MachineHistory>) {
 	const latest = Option.flatMap(history, found => Array.last(found.points))
@@ -160,14 +151,6 @@ export function cpuAt(moment: Option.Option<HistoryPoint>, id: Option.Option<App
 				Option.flatMapNullishOr(found => found.apps[app]),
 				Option.flatMap(Struct.get('cpu'))
 			)
-	})
-}
-
-// The space the machine's disks, or one workload, held in a moment; none when the moment wasn't read.
-export function storageAt(moment: Option.Option<HistoryPoint>, id: Option.Option<AppId>) {
-	return Option.match(id, {
-		onNone: () => Option.flatMap(moment, Struct.get('storage')),
-		onSome: app => Option.flatMapNullishOr(moment, found => found.storageApps[app])
 	})
 }
 

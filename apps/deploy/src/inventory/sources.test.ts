@@ -5,9 +5,8 @@ import {Array, DateTime, Duration, Effect, FileSystem, Option, Record, Schema, S
 import {Digest} from 'effect/crypto'
 
 import {AppId, InventoryItem, ItemId, Process, Snapshot, UnitId} from './contract.ts'
+import {attachProcesses} from './shared.ts'
 import {processReadings, processes, units} from './sources.ts'
-
-import {attachProcesses} from '#processes/shared.ts'
 
 const PREVIOUS = {
 	records: [

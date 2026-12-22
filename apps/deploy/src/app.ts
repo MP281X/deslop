@@ -1,9 +1,9 @@
-import {Array, Predicate, Layer, Option, Record, Schema, Stream, Struct, Tuple, pipe} from 'effect'
+import {Effect, Layer, Option, Predicate, Schema, Stream, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 
-import {chooseToolbar} from '@deslop/components/model'
+import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import {missingSelectionMotion} from '@deslop/components/navigation'
 import {Range} from '@deslop/components/range'
 import {shellApp} from '@deslop/runtime/client/app-shell'
@@ -12,14 +12,11 @@ import {OpenUrl, observeRead} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {DeployReads, DeployRoute, Page, RANGE, appOf, rangeOf} from './reads.ts'
-import {Model, Message, heldAfter, missingApp, screenOf, selectHistory} from './workspace/screen.ts'
+import {DeployReads, DeployRoute, RANGE, appOf, rangeOf} from './reads.ts'
+import {Model, Message, missingApp, screenOf} from './workspace/screen.ts'
 
-import type {Metric} from '#home/screen.ts'
-import {inventoryHistory, nextSort, toggleRoot} from '#home/screen.ts'
-import type {ItemId, AppId} from '#inventory/contract.ts'
-import {rowsOf} from '#inventory/screen.ts'
-import {historyApp, itemOwner} from '#inventory/shared.ts'
+import {ItemId} from '#inventory/contract.ts'
+import {openedOn} from '#overview/screen.ts'
 
 function subscriptions(model: Model) {
 	return [
@@ -68,18 +65,32 @@ function subscriptions(model: Model) {
 						)
 					)
 				)
-			),
-		Option.getOrUndefined(
-			Option.map(model.effectiveApp, id =>
-				Subscription.make('app', id, app =>
-					observeRead(
-						DeployReads.useSync(reads => reads.app(app)),
-						result => Message.AppHistory({id: app, result})
-					)
-				)
 			)
-		)
 	]
+}
+
+class CopyError extends Schema.TaggedError<CopyError, {readonly brand: unique symbol}>()('CopyError', {
+	cause: Schema.Option(Schema.Defect()),
+	message: Schema.String
+}) {}
+
+const CopyAddress = Command.make('CopyAddress', {args: {url: Schema.String}}, address =>
+	Effect.ignore(
+		Effect.tryPromise({
+			catch: cause => CopyError.make({cause: Option.some(cause), message: 'The clipboard refused the address'}),
+			try: () => navigator.clipboard.writeText(address.url)
+		}),
+		{log: 'Warn', message: 'The address could not be copied'}
+	)
+)
+
+// Another item or span in the address, in place: no step in the history and no jump in the scroll.
+function patchHome(route: DeployRoute, search: Partial<Extract<DeployRoute, {readonly _tag: 'Home'}>['search']>) {
+	return Command.asNoop(
+		DeployRoute.isAnyOf(['Home'])(route)
+			? Router.patchSearch(DeployRoute, route, search, {history: 'replace', scroll: false})
+			: Router.Replace.make({route: DeployRoute.Home({search})})
+	)
 }
 
 const Screen = Component.define({
@@ -89,154 +100,87 @@ const Screen = Component.define({
 	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: DeployRoute}),
 	restore: (model, props) => ({
 		...model,
-		...selectHistory(model, props.route, AsyncResult.initial()),
-		awaitRanking: Option.isNone(appOf(props.route)),
 		failures: Option.some([]),
+		inventory: AsyncResult.initial(),
 		metrics: AsyncResult.initial(),
+		opened: Option.none(),
 		route: props.route,
-		starts: AsyncResult.initial(),
-		tracks: {}
+		settled: false,
+		starts: AsyncResult.initial()
 	})
 }).make({
 	init: $ => ({
-		appHistory: AsyncResult.initial(),
-		awaitRanking: Option.isNone(appOf($.props.route)),
-		effectiveApp: Option.none(),
-		expanded: [],
 		failures: Option.some([]),
-		held: [],
 		inventory: AsyncResult.initial(),
-		jumpKey: false,
 		metrics: AsyncResult.initial(),
+		opened: Option.none(),
 		route: $.props.route,
+		settled: false,
 		signedIn: Option.none(),
-		sort: Option.none(),
-		starts: AsyncResult.initial(),
-		tracks: {}
+		starts: AsyncResult.initial()
 	}),
-	parts: (p, model) => {
-		const screen = screenOf(model, p.props.now)
-		const shown = Array.map(screen.usage, entry => entry.app.id)
-		return {
-			...screen,
-
-			choose: p.part(chooseToolbar(Page, () => Message.ShowPage())),
-			expandApp: p.part((el, event: string, id: ItemId) =>
-				el.on(event, Message.ExpandApp({held: heldAfter(model.held, shown, screen.id, id), id}))
-			),
-			expanded: model.expanded,
-			// This field only jumps. A retained query would sit over the range switch after a jump.
-			jumpField: p.part(el => el.on('focusout', Message.CloseJump())),
-			jumpKey: model.jumpKey ? 'jump' : 'find',
-			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
-			order: p.part((el, event: string, metric: Metric) => el.on(event, Message.Sort({metric}))),
-			// Another span from the iPhone's segmented switch: every chart and figure reads it.
-			pickRange: p.part(chooseToolbar(Range, choice => Message.PickRange({range: choice.id}))),
-			// Another span from a web segment's press.
-			pickSpan: p.part((el, event: string, range: Range) => el.on(event, Message.PickRange({range}))),
-			selection: {back: p.part((el, event: string) => el.on(event, Message.ShowPage()))},
-			signedIn: model.signedIn,
-			sort: model.sort,
-			toggleRoot: p.part((el, event: string, id: string) => el.on(event, Message.ToggleRoot({key: id}))),
-			// Exposures keeps only the selected app's subscription alive.
-			track: (id: AppId) =>
-				Option.contains(model.effectiveApp, id)
-					? Option.some(model.appHistory)
-					: Option.fromUndefinedOr(model.tracks[id])
-		}
-	},
+	parts: (p, model) => ({
+		...screenOf(model, p.props.now),
+		// A tap on a row or a stop of the sidebar: an address opens outside the app, anything else is the item to show.
+		chosen: p.part(
+			chooseRow<Message>({
+				open: id =>
+					Option.some(
+						URL.canParse(id) && String.includes(id, '://')
+							? Message.OpenedUrl({url: id})
+							: Message.Show({id: ItemId.make(id)})
+					)
+			})
+		),
+		// What a web row's menu asks beyond its links: its address, copied.
+		copyAddress: p.part(chooseToolbar(Schema.String, act => Message.CopyAddress({url: act.id}))),
+		openItem: p.part((el, event: string, id: ItemId) => el.on(event, Message.Show({id}))),
+		// Another span from the iPhone's segmented switch: every chart and figure reads it.
+		pickRange: p.part(chooseToolbar(Range, choice => Message.PickRange({range: choice.id}))),
+		// Another span from a web segment's press.
+		pickSpan: p.part((el, event: string, range: Range) => el.on(event, Message.PickRange({range}))),
+		// An act of a row, such as an address of its app to open.
+		rowAct: p.part(chooseToolbar(Schema.String, act => Message.OpenedUrl({url: act.id}))),
+		selection: {back: p.part((el, event: string) => el.on(event, Message.ShowPage()))},
+		signedIn: model.signedIn
+	}),
 	subscriptions: $ => subscriptions($.model),
 	update: {
 		Account: ($, message) => $.evolve({signedIn: message.signedIn}),
-		AppHistory: ($, message) => {
-			if (!Option.contains($.model.effectiveApp, message.id)) return $.model
-			return $.evolve({appHistory: message.result})
-		},
-		CloseJump: $ => $.evolve({jumpKey: !$.model.jumpKey}),
-		ExpandApp: ($, message) => {
-			const route = $.model.route
-			if (!DeployRoute.isAnyOf(['Home'])(route)) return $.model
-			return $.evolve({held: message.held}).run(
-				Command.asNoop(
-					Router.patchSearch(
-						DeployRoute,
-						route,
-						{app: Option.liftPredicate(message.id, id => !Option.contains(route.search.app, id))},
-						{history: 'replace', scroll: false}
-					)
-				)
-			)
-		},
+		// The write starts inside the press, which the browser asks for; a refusal leaves the clipboard as it was.
+		CopyAddress: ($, message) => $.run(Command.asNoop(CopyAddress.make({url: message.url}))),
 		Failures: ($, message) =>
 			message.range === rangeOf($.model.route) ? $.evolve({failures: message.counts}) : $.model,
-		Inventory: ($, message) => {
-			const read = Option.flatMap(AsyncResult.value(message.result), Struct.get('processesAt'))
-			const tracks = pipe(
-				rowsOf(message.result),
-				Array.flatMap(row => {
-					if (row.item.kind !== 'service' && row.item.kind !== 'container') return []
-
-					const id = itemOwner(row.item)
-					const previous = Record.get($.model.tracks, id)
-					return Option.toArray(
-						Option.map(
-							Option.isSome(historyApp(row.item)) ? previous : inventoryHistory(row.item, read, previous),
-							result => Tuple.make(id, result)
-						)
-					)
-				}),
-				Record.fromEntries
-			)
-			const selection = selectHistory($.model, $.model.route, message.result)
-			// A direct link has no disclosure press to capture the initial order.
-			const held =
-				Option.isSome(appOf($.model.route)) && Array.isReadonlyArrayEmpty($.model.held)
-					? Array.map(rowsOf(message.result), row => row.item.id)
-					: $.model.held
-			// A second scan releases the list even when the history stream is stalled.
-			const awaitRanking = $.model.awaitRanking && !AsyncResult.isSuccess($.model.inventory)
-			return $.evolve({...selection, awaitRanking, held, tracks})
-		},
+		Inventory: ($, message) =>
+			$.evolve({
+				...openedOn($.model, {inventory: message.result, now: $.props.now, starts: $.model.starts}),
+				inventory: message.result
+			}),
 		// An answer over another span than the one chosen never stands under its name.
-		Metrics: ($, message) =>
-			message.range === rangeOf($.model.route)
-				? $.evolve({
-						awaitRanking: $.model.awaitRanking && AsyncResult.isInitial(message.result),
-						metrics: message.result
-					})
-				: $.model,
+		Metrics: ($, message) => (message.range === rangeOf($.model.route) ? $.evolve({metrics: message.result}) : $.model),
 		OpenedUrl: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
-		PickRange: ($, message) => {
-			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
-			return $.run(
-				Command.asNoop(
-					Router.patchSearch(
-						DeployRoute,
-						$.model.route,
-						{range: Option.liftPredicate(message.range, range => range !== RANGE)},
-						{history: 'replace', scroll: false}
-					)
-				)
-			)
-		},
+		PickRange: ($, message) =>
+			$.run(patchHome($.model.route, {range: Option.liftPredicate(message.range, range => range !== RANGE)})),
 		Route: ($, message) => {
 			const next = $.evolve({
-				...selectHistory($.model, message.route, $.model.inventory),
 				...(rangeOf($.model.route) !== rangeOf(message.route) && {
 					failures: Option.some([]),
 					metrics: AsyncResult.initial()
 				}),
-				...(Option.isNone(appOf(message.route)) && {held: []}),
 				route: message.route
 			})
 			if (Option.isSome(appOf(message.route)) || !missingApp($.model.route, $.model.inventory)) return next
 			const fade = missingSelectionMotion()
 			return Predicate.isUndefined(fade) ? next : next.viewTransition([fade])
 		},
-		ShowPage: $ => $.run(Command.asNoop(Router.Replace.make({route: DeployRoute.Home({search: {}})}))),
-		Sort: ($, message) => $.evolve({sort: nextSort($.model.sort, message.metric)}),
-		Starts: ($, message) => $.evolve({starts: message.result}),
-		ToggleRoot: ($, message) => $.evolve({expanded: toggleRoot($.model.expanded, message.key)})
+		Show: ($, message) => $.run(patchHome($.model.route, {app: Option.some(message.id)})),
+		// Back to the list, over the same span.
+		ShowPage: $ => $.run(patchHome($.model.route, {app: Option.none()})),
+		Starts: ($, message) =>
+			$.evolve({
+				...openedOn($.model, {inventory: $.model.inventory, now: $.props.now, starts: message.result}),
+				starts: message.result
+			})
 	}
 })
 

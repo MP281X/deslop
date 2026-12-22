@@ -1,45 +1,68 @@
-import {Array, Option} from 'effect'
+import {Array, Function, Option, Struct} from 'effect'
 
-import {sectionOf} from '@deslop/components/sections'
+import {LOADING, READY} from '@deslop/components/panes'
+import {Range} from '@deslop/components/range'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
-import {SearchInput} from '@deslop/components/web/controls'
-import {Empty} from '@deslop/components/web/feedback'
+import {SegmentButton, Segmented} from '@deslop/components/web/controls'
 import type {WebHost} from '@deslop/components/web/page'
-import {Screen, Shell, SEARCH_OR_JUMP} from '@deslop/components/web/shell'
+import {Screen, Shell} from '@deslop/components/web/shell'
+import type {PaneOptions} from '@deslop/components/web/shell'
 
 import type {DeployScreen} from '#app'
+import {DeployRoute, RANGE} from '#reads'
 
-import {SECTIONS} from './screen.ts'
-
-import {appsTable, emptyLine} from '#home/view.ts'
-import type {ListPageOptions} from '#home/view.ts'
+import {appPage} from '#app-detail/web.ts'
+import {itemList} from '#home/web.ts'
 import {machinePage} from '#machine/web.ts'
 
-// An apps page, or with nothing to list its empty state in the list's place.
-export function appsPage(h: WebHost, screen: ListPageOptions) {
-	if (Array.isReadonlyArrayEmpty([...screen.workloads, ...screen.simple, ...screen.previews])) {
-		return [Empty(h, {symbol: sectionOf(SECTIONS, screen.page).symbol, title: screen.emptyLabel})]
-	}
-	return [...emptyLine(h, screen), appsTable(h, screen)]
-}
-
+// The machine and its apps under one bar, the one on show beside them. Until the launch knows what needs the person, both columns wait, so neither changes under the pointer.
 export function DeployPage(h: WebHost, screen: DeployScreen) {
 	const ui = webComponents<never>()
-	return Option.getOrElse(shellProblem(h, ui, screen), () =>
-		Screen(h).children(
+	return Option.getOrElse(shellProblem(h, ui, screen), () => {
+		const read = Option.isNone(screen.overview) && screen.inventoryRead === READY ? LOADING : screen.inventoryRead
+		return Screen(h).children(
 			Shell(h, {
 				account: {...screen.accountSignOut, signIn: screen.authenticate},
 				app: 'deploy',
-				back: Option.none(),
-				list: machinePage(h, screen),
+				back: Option.map(screen.picked, () => ({
+					href: DeployRoute.print(
+						DeployRoute.Home({search: {range: Option.liftPredicate(screen.range, range => range !== RANGE)}})
+					),
+					label: 'Deploy',
+					press: screen.selection.back
+				})),
+				bar: true,
+				beside: true,
+				detail: Option.match(screen.overview, {
+					onNone: () => ({content: Function.constUndefined, read, title: ''}) satisfies PaneOptions<never>,
+					onSome: overview =>
+						({
+							content: () =>
+								Option.match(overview.app, {onNone: () => machinePage(h, overview), onSome: page => appPage(h, page)}),
+							read,
+							title: Option.match(overview.app, {onNone: () => overview.title, onSome: page => page.entry.title})
+						}) satisfies PaneOptions<never>
+				}),
+				detailKey: Option.map(screen.overview, Struct.get('id')),
+				list: {
+					bones: {mark: true},
+					content: () => Option.getOrUndefined(Option.map(screen.overview, overview => itemList(h, screen, overview))),
+					// The span every chart reads: 10m, 1h, 24h, 7d and 30d.
+					controls: Segmented(h, 'Range').children(
+						Array.map(Range.literals, range =>
+							screen.pickSpan(SegmentButton(h, {current: screen.range === range, label: range}), 'click', range)
+						)
+					),
+					read,
+					title: 'Deploy'
+				},
 				name: 'Deploy',
 				notice: screen.notice,
 				retry: screen.retry,
-				search: screen.jumpField(SearchInput(h, {label: SEARCH_OR_JUMP}).key(screen.jumpKey)),
 				sections: []
 			}),
 			...Option.toArray(accountNotice(h, screen.accountSignOut))
 		)
-	)
+	})
 }

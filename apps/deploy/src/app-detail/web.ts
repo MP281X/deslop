@@ -1,178 +1,164 @@
-import type {DateTime} from 'effect'
-import {String, Array, Option, Predicate} from 'effect'
+import {Array, Function, Option, String, pipe} from 'effect'
 
-import {SLOTS} from '@deslop/components/board'
-import {noneWithin, READING} from '@deslop/components/format'
+import {countOf, durationFigure, figureText, inZone} from '@deslop/components/format'
 import {Icon} from '@deslop/components/web'
-import {Moments, Tracks} from '@deslop/components/web/chart'
-import {BlockLabel, Block, Facts} from '@deslop/components/web/detail'
-import {Notice} from '@deslop/components/web/feedback'
+import {Answer, AnswerLead} from '@deslop/components/web/answer'
+import {ExternalLink} from '@deslop/components/web/detail'
 import type {WebHost} from '@deslop/components/web/page'
 import {Cell, Meta, RowExternal, Table, TableRow, Text} from '@deslop/components/web/table'
+import type {ColumnOptions} from '@deslop/components/web/table'
 
-import type {DeployScreen} from '#app'
+import {ACCESS} from '#inventory/screen.ts'
+import {LoadBlock} from '#load/web.ts'
+import {bytesLabel} from '#metrics/screen.ts'
+import {chartTone} from '#overview/screen.ts'
+import type {Overview} from '#overview/screen.ts'
+import {programLabel} from '#processes/shared.ts'
 
-import {tracesSite} from './screen.ts'
+const STOPS = {
+	ended: {label: 'Ended', width: 'max-content'},
+	memory: {end: true, label: 'Memory', optional: true, width: '80px'},
+	ran: {end: true, label: 'Ran for', width: '72px'},
+	why: {label: 'Why', width: 'minmax(0, 1fr)'}
+} satisfies Record<string, ColumnOptions>
 
-import {capacityAxis, capacityBands, hasReadings, restartTrack, trackOf} from '#home/screen.ts'
-import {processTree, trackSpark} from '#home/view.ts'
-import type {AppId} from '#inventory/contract.ts'
-import {itemOwner} from '#inventory/shared.ts'
-import type {Board} from '#machine/screen.ts'
-import {HISTORY_UNAVAILABLE} from '#machine/screen.ts'
+const RUNS = {
+	memory: {end: true, label: 'Memory now', width: '96px'},
+	name: {label: 'Runs', width: 'minmax(0, 1fr)'}
+} satisfies Record<string, ColumnOptions>
 
-const LINK = {label: 'Link', width: 'minmax(0, 1fr)'}
-export type Machine = Option.Option.Value<DeployScreen['machine']>
+const REACH = {
+	name: {label: 'Address', width: 'minmax(0, 1fr)'},
+	note: {end: true, label: 'Who', width: 'max-content'}
+} satisfies Record<string, ColumnOptions>
 
-// Colour is for state only: a quiet row has none.
-export function toneOf(health: string) {
-	if (health === 'error') return 'error' as const
-	if (health === 'warning') return 'warning' as const
-	return undefined
-}
+export type AppPage = Option.Option.Value<Overview['app']>
 
-export function problemRow(h: WebHost, id: string, problem: Option.Option<string>) {
-	return Option.getOrUndefined(Option.map(problem, text => Notice(h, {text, tone: 'warning'}).key(id)))
-}
-
-// The machine's or one service's span in one block: CPU and RAM, Disk for the machine and a service's restarts, stacked on one time axis, so a spike reads straight down to the restart under it.
-export function resourceBands(
-	h: WebHost,
-	board: Board,
-	machine: Machine,
-	id: Option.Option<AppId>,
-	restarts: Option.Option<{readonly at: readonly DateTime.Utc[]; readonly pending: boolean}> = Option.none()
-) {
-	const bands = capacityBands(board, machine, id)
-	// While the range is on its way the tracks stand in their place, so the readings land without moving what is under them.
-	if (
-		!hasReadings(bands) &&
-		!board.pending &&
-		!Option.exists(restarts, found => found.pending || Array.isReadonlyArrayNonEmpty(found.at))
-	) {
-		return [Notice(h, {text: noneWithin('readings', board.range)}).key('usage')]
-	}
-	const label = `${Option.isSome(id) ? 'Usage' : 'Machine'} · ${board.range}`
-	return [
-		Block(h, {key: 'usage', label}).children(
-			Tracks(h, {
-				axis: capacityAxis(board),
-				key: 'tracks',
-				label,
-				tracks: [
-					...Array.map(bands, band => {
-						const track = trackOf(band, {note: 'reading', service: Option.isSome(id)})
-						return {
-							chart: trackSpark(h, track, {pending: board.pending}),
-							key: band.metric,
-							label: track.label,
-							note: board.pending ? READING : track.note,
-							tone: track.tone
-						}
-					}),
-					...Option.toArray(
-						Option.map(restarts, found => {
-							const track = restartTrack(board, found)
-							return {
-								chart: Moments(h, {
-									at: track.at,
-									from: track.from,
-									label: track.summary,
-									slots: SLOTS,
-									to: track.to,
-									tone: track.tone
-								}),
-								key: 'restarts',
-								label: track.label,
-								note: track.note,
-								tone: track.tone
-							}
-						})
-					)
-				]
-			})
-		)
-	]
-}
-
-// The span's CPU, RAM and restarts on fixed 0–100% of real machine capacity, or why there are none.
-export function usageBlocks(h: WebHost, screen: DeployScreen, app: NonNullable<DeployScreen['detail']>) {
-	const board = Option.getOrUndefined(screen.board)
-	const machine = Option.getOrUndefined(screen.machine)
-	if (!app.charted) return []
-	if (Predicate.isNotUndefined(machine) && (Predicate.isNotUndefined(board) || screen.history === 'pending')) {
-		return resourceBands(h, board ?? screen.processBoard, machine, Option.some(itemOwner(app.item)), app.restarts)
-	}
-	// Restarts are read apart from the history, so a history that failed still says how often the service restarted.
-	return [
-		Notice(h, {text: screen.history === 'pending' ? READING : HISTORY_UNAVAILABLE}).key('usage'),
-		...Option.toArray(
-			Option.map(app.restarts, found => {
-				const track = restartTrack(screen.processBoard, found)
-				return Facts(h, 'restarts', [{key: 'restarts', label: track.label, value: track.note}])
-			})
-		)
-	]
-}
-
-export function detail(h: WebHost, screen: DeployScreen, app: NonNullable<DeployScreen['detail']>) {
-	const links = [
-		...Option.toArray(
-			Option.map(tracesSite(app, screen.scopeOrigin, screen.range), site => ({
-				id: 'scope',
-				line: undefined,
-				name: 'Scope',
-				tone: undefined,
-				url: site.url
-			}))
-		),
-		...Array.flatMap(app.exposures, site => {
-			const tone = Predicate.isUndefined(site.status) ? undefined : toneOf(site.status)
-			return Predicate.isUndefined(site.url)
-				? []
-				: [{id: site.id, line: site.line, name: site.label, tone, url: site.url}]
-		})
-	]
-	const tree = processTree(h, screen)
-	return [
-		Predicate.isNotUndefined(app.reason) &&
-			Notice(h, {text: app.reason, tone: app.status.tone === 'error' ? 'error' : 'warning'}).key('problem'),
-		...usageBlocks(h, screen, app),
-		problemRow(h, 'hour-problem', app.hourProblem),
-		(Predicate.isNotUndefined(tree) || Option.isSome(app.processProblem)) &&
-			Block(h, {flush: Predicate.isNotUndefined(tree), key: 'processes', label: 'Processes'}).children(
-				BlockLabel(h, {count: tree?.count ?? 0, label: 'Processes'}),
-				tree?.content,
-				problemRow(h, 'processes-problem', app.processProblem)
-			),
-		Array.isReadonlyArrayNonEmpty(links) &&
-			Block(h, {flush: true, key: 'links', label: 'Links'}).children(
-				BlockLabel(h, {label: 'Links'}),
-				// Each row is its link out, marked as leaving the app.
-				Table(h, {
-					columns: [LINK],
-					headless: true,
-					key: 'links',
-					label: 'Links',
-					rows: Array.map(links, link =>
-						TableRow(h, {key: link.id}).children(
-							Cell(h, LINK, {name: true}).children(
-								RowExternal(h, {href: link.url}).children(Text(h, {text: link.name, tone: link.tone})),
-								Predicate.isNotUndefined(link.line) && !String.isEmpty(link.line) && Meta(h, link.line),
-								Icon(h, 'arrow.up.right', 14)
-							)
-						)
-					)
-				})
-			),
-		(Array.isReadonlyArrayNonEmpty(app.facts) || Option.isSome(app.restartProblem)) &&
-			Block(h, {key: 'facts', label: 'Details'}).children(
-				problemRow(h, 'restarts-problem', app.restartProblem),
-				Facts(
-					h,
-					'facts',
-					Array.map(app.facts, fact => ({key: fact.id, label: fact.label, value: fact.value}))
+// How each run of the hour ended, the newest first: when, why, the most memory it held and how long it ran.
+function stopsTable(h: WebHost, page: AppPage) {
+	if (Array.isReadonlyArrayEmpty(page.stops)) return false
+	return Table(h, {
+		columns: [STOPS.ended, STOPS.why, STOPS.memory, STOPS.ran],
+		key: 'stops',
+		label: 'Ended runs',
+		rows: Array.map(page.stops, (stop, index) =>
+			TableRow(h, {key: `${index}`}).children(
+				Cell(h, STOPS.ended).children(Text(h, {text: inZone(stop.at, 'minute')})),
+				Cell(h, STOPS.why, {name: true}).children(Text(h, {text: stop.reason})),
+				Cell(h, STOPS.memory).children(
+					Option.getOrUndefined(Option.map(stop.memory, bytes => Text(h, {text: bytesLabel(bytes)})))
+				),
+				Cell(h, STOPS.ran).children(
+					Option.getOrUndefined(Option.map(stop.ran, ran => Text(h, {text: figureText(durationFigure(ran))})))
 				)
 			)
+		)
+	})
+}
+
+// What it runs by program, with the memory each holds now.
+function programsTable(h: WebHost, page: AppPage) {
+	if (Array.isReadonlyArrayEmpty(page.programs)) return false
+	return Table(h, {
+		columns: [RUNS.name, RUNS.memory],
+		key: 'programs',
+		label: 'Programs',
+		rows: Array.map(page.programs, program =>
+			// A long name takes a second line, so how many of it run is never cut.
+			TableRow(h, {key: program.name, wrap: true}).children(
+				Cell(h, RUNS.name, {name: true}).children(Text(h, {text: programLabel(program)})),
+				Cell(h, RUNS.memory).children(Text(h, {text: bytesLabel(program.memory)}))
+			)
+		)
+	})
+}
+
+// Where it is reached beyond the address its title leads to, its requests in Scope, and its other ports.
+function reachTable(h: WebHost, page: AppPage, first: Option.Option<AppPage['reach']['addresses'][number]>) {
+	const links = [
+		...pipe(
+			page.reach.addresses,
+			Array.drop(Option.isSome(first) ? 1 : 0),
+			Array.map(site => ({
+				href: site.url,
+				id: site.id,
+				note: site.line,
+				title: site.title,
+				tone: Option.getOrUndefined(site.tone)
+			}))
+		),
+		...Option.toArray(
+			Option.map(page.scope, scope => ({
+				href: scope.url,
+				id: 'scope',
+				note: Option.match(scope.failures, {
+					onNone: Function.constant(''),
+					onSome: count => countOf(count, 'failure', 'failures')
+				}),
+				title: 'Scope',
+				tone: Option.isSome(scope.failures) ? ('error' as const) : undefined
+			}))
+		)
 	]
+	if (Array.isReadonlyArrayEmpty([...links, ...page.reach.ports])) return false
+	return Table(h, {
+		columns: [REACH.name, REACH.note],
+		headless: true,
+		key: 'reach',
+		label: 'Where it is reached',
+		rows: [
+			...Array.map(links, link =>
+				TableRow(h, {key: link.id}).children(
+					Cell(h, REACH.name, {name: true}).children(
+						RowExternal(h, {href: link.href}).children(Text(h, {text: link.title})),
+						Icon(h, 'arrow.up.right', 14)
+					),
+					Cell(h, REACH.note).children(
+						String.isNonEmpty(link.note) && Meta(h, link.note, Option.none(), {tone: link.tone})
+					)
+				)
+			),
+			...Array.map(page.reach.ports, found =>
+				TableRow(h, {key: `port:${found.port}`}).children(
+					Cell(h, REACH.name, {name: true}).children(Text(h, {text: `Port ${found.port}`})),
+					Cell(h, REACH.note).children(Meta(h, found.line))
+				)
+			)
+		]
+	})
+}
+
+// One app: its name with why it needs the person or how long it has run, its CPU with each restart, its memory, how its runs ended, what it runs and where it is reached.
+export function appPage(h: WebHost, page: AppPage) {
+	const tone = Option.liftPredicate(page.entry.tone, () => page.entry.needs)
+	const first = Option.filter(Array.head(page.reach.addresses), site => Option.isNone(site.tone))
+	return Answer(h)
+		.key(page.entry.id)
+		.children(
+			AnswerLead(h, {
+				// Its address, which says so only where anyone can open it, or when a job runs next.
+				end: pipe(
+					first,
+					Option.map(site => [
+						site.line === ACCESS.public && Meta(h, ACCESS.public),
+						ExternalLink(h, {href: site.url, title: site.line}).children(site.title)
+					]),
+					Option.orElse(() => Option.map(page.next, next => [Meta(h, `Next run ${next}`)])),
+					Option.getOrUndefined
+				),
+				named: true,
+				note: {text: Option.getOrElse(page.entry.line, Function.constant('')), tone},
+				value: {text: page.entry.title, tone: Option.none()}
+			}),
+			Array.map(page.charts, (chart, index) =>
+				LoadBlock(h, chart, {
+					height: index === 0 ? 'clamp(160px, 26dvh, 320px)' : 'clamp(96px, 12dvh, 160px)',
+					hover: page.entry.id,
+					tone: chartTone(page, chart)
+				})
+			),
+			stopsTable(h, page),
+			programsTable(h, page),
+			reachTable(h, page, first)
+		)
 }

@@ -6,7 +6,6 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {historyNotice, boardOf, cpuAt as cpuReading, fixedLinePoints, memoryAt} from './screen.ts'
 
-import {usageReading} from '#home/screen.ts'
 import {AppId} from '#inventory/contract.ts'
 import {AppUse, Disk, HistoryPoint, MachineHistory} from '#metrics/contract.ts'
 
@@ -78,22 +77,4 @@ it('keeps a measured zero as a reading, against the full capacity it is given', 
 			[59, 2 / 64]
 		]
 	)
-})
-
-it('ranks an app by its newest reading of the metric chosen, its disk from the newest storage read', () => {
-	const stored = Struct.assign(history, {
-		points: [
-			Struct.assign(point(10, 80, [app(build, 70, 0.3)]), {storageApps: {[build]: 40 * GB}}),
-			point(0, 10, [app(build, 3, 0.2)])
-		]
-	})
-	const machine = {diskTotal: 400 * GB, memoryTotal: 64 * GB}
-	const read = boardOf(stored, '1h')
-	assert.deepStrictEqual(
-		Array.map(['cpu', 'memory', 'storage'] as const, metric =>
-			Option.map(usageReading(read, build, metric, machine), found => [found.value, found.share])
-		),
-		[Option.some([3, 0.03]), Option.some([0.2 * GB, 0.2 / 64]), Option.some([40 * GB, 0.1])]
-	)
-	assert.deepStrictEqual(usageReading(read, web, 'storage', machine), Option.none())
 })

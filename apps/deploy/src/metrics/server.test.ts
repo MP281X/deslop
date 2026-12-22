@@ -14,7 +14,6 @@ import {
 	Option,
 	Record,
 	Ref,
-	Stream,
 	Struct,
 	pipe
 } from 'effect'
@@ -27,28 +26,8 @@ import {layerDataStore} from '@deslop/runtime/server/store'
 import {HistoryQuery} from './contract.ts'
 import {Metrics} from './server.ts'
 
-import {AppId, AppRequest, Process, ProcessId, ProcessLabel, Snapshot} from '#inventory/contract.ts'
+import {AppId, Snapshot} from '#inventory/contract.ts'
 import {Inventory} from '#inventory/server.ts'
-
-const BUSY = AppId.make('service:system:app.service')
-
-function busyReading(current: {readonly cpu: number; readonly names: readonly string[]; readonly time: number}) {
-	return {
-		readings: Array.map(current.names, name => ({
-			app: BUSY,
-			process: Process.make({
-				cpu: Option.some(current.cpu),
-				instance: Option.some(name),
-				label: ProcessLabel.make({detail: '', name}),
-				memory: 10,
-				name,
-				parent: ProcessId.make(1),
-				pid: ProcessId.make(2)
-			})
-		})),
-		time: DateTime.makeUnsafe(current.time)
-	}
-}
 
 it.layer(NodeServices.layer)(test => {
 	test.effect(
@@ -91,7 +70,6 @@ it.layer(NodeServices.layer)(test => {
 					Layer.provide([
 						files,
 						Layer.mock(Inventory, {
-							appProcesses: Effect.map(DateTime.now, time => ({readings: [], time})),
 							ensureFresh: Effect.void,
 							snapshot: Effect.map(DateTime.now, time => Snapshot.make({items: [], sources: [], time}))
 						}),
@@ -136,43 +114,6 @@ it.layer(NodeServices.layer)(test => {
 			assert.notDeepEqual(
 				Option.flatMap(Array.last(short.samples), Struct.get('cpu')),
 				Option.flatMap(Array.last(long.samples), Struct.get('cpu'))
-			)
-		}, Effect.scoped)
-	)
-
-	test.effect(
-		'joins a late reading to the minute already saved',
-		Effect.fnUntraced(function* () {
-			yield* TestClock.setTime(52_000)
-			const latest = yield* Ref.make(busyReading({cpu: 85, names: ['node', 'git'], time: 52_000}))
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			const metrics = Context.get(
-				yield* Metrics.layer.pipe(
-					Layer.provide([
-						FileSystem.layerNoop({}),
-						Layer.mock(Inventory, {
-							appProcesses: Ref.get(latest),
-							ensureFresh: Effect.void,
-							snapshot: Effect.map(DateTime.now, time => Snapshot.make({items: [], sources: [], time}))
-						}),
-						Layer.mock(ChildProcessSpawner.ChildProcessSpawner, {spawn: Function.constant(Effect.never)})
-					]),
-					Layer.provide(layerDataStore(folder)),
-					Layer.build
-				),
-				Metrics
-			)
-			// The minute ends and is saved, then a scan taken before its end is read again.
-			yield* TestClock.adjust('12 seconds')
-			yield* Ref.set(latest, busyReading({cpu: 1, names: ['node'], time: 59_000}))
-			yield* TestClock.adjust('20 seconds')
-			const frame = Option.getOrThrow(yield* Stream.runHead(metrics.watchApp(AppRequest.make({id: BUSY}))))
-			assert.deepStrictEqual(
-				Array.map(frame.upsert, track => [track.label.name, Array.map(track.samples, Struct.get('cpu'))]),
-				[
-					['git', [Option.some(85)]],
-					['node', [Option.some(85)]]
-				]
 			)
 		}, Effect.scoped)
 	)

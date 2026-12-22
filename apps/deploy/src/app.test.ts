@@ -7,12 +7,11 @@ import {AsyncResult} from 'effect/reactivity'
 import {ActivityOverview} from '@deslop/runtime/shared/activity'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
-import {DeployRoute, scopeApp} from './reads.ts'
-import {inventoryAge, inventoryStatus, selectHistory} from './workspace/screen.ts'
+import {scopeApp} from './reads.ts'
+import {inventoryAge, inventoryStatus} from './workspace/screen.ts'
 
 import {
 	FailureCount,
-	AppId,
 	InventoryItem,
 	InventoryRow,
 	InventoryWatch,
@@ -23,19 +22,10 @@ import {
 import {totals} from '#inventory/scope.ts'
 import {rowsOf} from '#inventory/screen.ts'
 import {DeployError} from '#machine/contract.ts'
-import {AppHour} from '#metrics/contract.ts'
 
 const now = DateTime.makeUnsafe(0)
 const first = ItemId.make('user:deslop-first.service')
 const second = ItemId.make('user:deslop-second.service')
-const secondKey = AppId.make('service:user:deslop-second.service')
-const home = DeployRoute.Home({search: {}})
-const empty = {
-	appHistory: AsyncResult.initial(),
-	defaultApp: Option.none(),
-	effectiveApp: Option.none(),
-	starts: AsyncResult.initial()
-}
 
 function unitItem(id: ItemId) {
 	return InventoryItem.make({
@@ -54,7 +44,7 @@ function inventory(ids: readonly ItemId[], options: {readonly failed: boolean}) 
 	return AsyncResult.success(
 		InventoryWatch.make({
 			host: Option.none(),
-			rows: Array.map(ids, id => InventoryRow.make({exposures: [], item: unitItem(id), listeners: []})),
+			rows: Array.map(ids, id => InventoryRow.make({exposures: [], item: unitItem(id), listeners: [], programs: []})),
 			scopeOrigin: Option.none(),
 			sources: [
 				SourceRead.make({error: Option.liftPredicate('unavailable', () => options.failed), name: 'User services'})
@@ -72,36 +62,6 @@ it('maps only owned app units to their exact Scope source over the hour on scree
 	assert.deepStrictEqual(scopeApp({...service, owned: Option.none()}), Option.none())
 	assert.deepStrictEqual(scopeApp({...service, scope: Option.some('system')}), Option.none())
 	assert.deepStrictEqual(scopeApp(unitItem(ItemId.make('user:preview-stash.service'))), Option.none())
-})
-
-it('only reads history for an expanded row', () => {
-	const result = inventory([first, second], {failed: false})
-	assert.deepStrictEqual(selectHistory(empty, home, result).effectiveApp, Option.none())
-})
-
-it('opens only the linked unit, keeps its history through a temporary failure, and never opens a replacement', () => {
-	const result = inventory([first, second], {failed: false})
-	const route = DeployRoute.Home({search: {app: Option.some(second)}})
-	const linked = selectHistory(empty, route, result)
-	assert.deepStrictEqual(linked.effectiveApp, Option.some(secondKey))
-	const appHistory = AsyncResult.success(
-		AppHour.make({
-			processError: Option.none(),
-			processes: [],
-			restartError: Option.none(),
-			restartPending: false,
-			restarts: [now],
-			time: now
-		})
-	)
-	const outage = selectHistory(
-		{...linked, appHistory},
-		route,
-		AsyncResult.failure(Cause.fail(DeployError.make({message: 'Unavailable'})), {previousSuccess: Option.some(result)})
-	)
-	assert.deepStrictEqual(outage.effectiveApp, linked.effectiveApp)
-	assert.strictEqual(outage.appHistory, appHistory)
-	assert.isTrue(Option.isNone(selectHistory(outage, route, inventory([first], {failed: false})).effectiveApp))
 })
 
 it('says a kept inventory failed to refresh and how old it is, and nothing of a live one', () => {
@@ -131,22 +91,13 @@ it('names failed sources and dates a stalled inventory even while the transport 
 	)
 })
 
-it('retains the selected workload through a transport outage and clears the notice after a fresh scan', () => {
-	const current = inventory([second], {failed: false})
-	const outage = AsyncResult.failureWithPrevious(
+it('keeps the rows through a lost connection and says it is reconnecting', () => {
+	const lost = AsyncResult.failureWithPrevious(
 		Cause.fail(AuthError.make({message: 'Disconnected', reason: AuthReason.cases.Unavailable.make({})})),
-		{previous: Option.some(current)}
+		{previous: Option.some(inventory([second], {failed: false}))}
 	)
-	const route = DeployRoute.Home({search: {app: Option.some(second)}})
-	const active = selectHistory(empty, route, current)
-	const lost = selectHistory(active, route, outage)
-	assert.deepStrictEqual(inventoryStatus(lost.inventory), Option.some('Reconnecting…'))
-	assert.deepStrictEqual(lost.effectiveApp, Option.some(secondKey))
-	assert.lengthOf(rowsOf(lost.inventory), 1)
-	const resumed = selectHistory(lost, route, inventory([first, second], {failed: false}))
-	assert.deepStrictEqual(resumed.effectiveApp, lost.effectiveApp)
-	assert.deepStrictEqual(inventoryStatus(resumed.inventory), Option.none())
-	assert.lengthOf(rowsOf(resumed.inventory), 2)
+	assert.deepStrictEqual(inventoryStatus(lost), Option.some('Reconnecting…'))
+	assert.lengthOf(rowsOf(lost), 1)
 })
 
 it('sums failures across activity slots, omitting apps with no failures', () => {

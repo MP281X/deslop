@@ -2,9 +2,9 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Effect, Equal, HashMap, Number, Option, Schema, Stream, Struct, pipe} from 'effect'
 
-import {ExposureName, InventoryItem, ItemId, Process, ProcessLabel, ProcessTrack, UnitId} from './contract.ts'
+import {ExposureName, InventoryItem, ItemId, Process, ProcessLabel, ProcessTrack, Program, UnitId} from './contract.ts'
 import type {ServiceScope} from './contract.ts'
-import {historyApp, inventoryFrames, ownerOf, packInventory, steadyRows, workloads} from './shared.ts'
+import {inventoryFrames, listRow, packInventory, steadyRows, workloads} from './shared.ts'
 
 import {historyFrames, processTrackUsage} from '#metrics/shared.ts'
 import {processOwner, processTree} from '#processes/shared.ts'
@@ -92,14 +92,6 @@ function reads(parent: number) {
 		{label: label('worker'), memory: 2, name: 'worker', parent, pid: parent + 2}
 	])
 }
-
-it('offers the local T3 Code service history without ownership', () => {
-	const item = service('t3code.service', 'user')
-	assert.deepStrictEqual(historyApp(item), Option.some('service:user:t3code.service'))
-	assert.deepStrictEqual(ownerOf(item), Option.none())
-	assert.deepStrictEqual(historyApp(service('t3code.service', 'system')), Option.none())
-	assert.deepStrictEqual(historyApp(service('foreign.service', 'user')), Option.none())
-})
 
 it('attributes nested agent slices to their owning service', () => {
 	assert.deepStrictEqual(
@@ -250,7 +242,7 @@ it('keeps a child with its parent’s label and its own descendants', () => {
 	assert.lengthOf(Array.dedupe(keys(tree)), 3)
 })
 
-it('mutes processes that barely use anything without folding them away', () => {
+it('lists children heaviest first and folds none away', () => {
 	const tree = treeOf(
 		Schema.decodeSync(Schema.Array(Process))([
 			{cpu: 2, label: label('postgres'), memory: 1000, name: 'postgres', parent: 0, pid: 1},
@@ -266,13 +258,8 @@ it('mutes processes that barely use anything without folding them away', () => {
 		])
 	)
 	assert.deepStrictEqual(
-		Array.map(tree[0]?.children ?? [], node => ({name: node.label.name, small: node.small})),
-		[
-			{name: 'writer', small: false},
-			{name: 'worker 1', small: true},
-			{name: 'worker 2', small: true},
-			{name: 'worker 3', small: true}
-		]
+		Array.map(tree[0]?.children ?? [], node => node.label.name),
+		['writer', 'worker 1', 'worker 2', 'worker 3']
 	)
 })
 
@@ -325,14 +312,30 @@ function running(memory: number, ...names: readonly string[]) {
 	})
 }
 
-it('keeps the row of an app with a history until one of its processes starts or ends', () => {
-	const first = steadyRows(workloads([running(1, 'node'), SERVICE]), HashMap.empty())
-	const busier = steadyRows(workloads([running(9, 'node'), SERVICE]), first)
-	assert.isTrue(Array.every(HashMap.toEntries(first), entry => HashMap.getUnsafe(busier, entry[0]) === entry[1]))
+it('says what an app runs as finely as it is shown, and keeps the very row while that reads the same', () => {
+	const first = steadyRows(workloads([running(300.2e6, 'node'), SERVICE]), HashMap.empty())
 	const id = running(1).id
-	const forked = HashMap.getUnsafe(steadyRows(workloads([running(9, 'node', 'git'), SERVICE]), busier), id)
-	assert.deepStrictEqual(Option.map(forked.item.processes, Array.length), Option.some(2))
-	const failed = steadyRows(workloads([{...running(9, 'node'), health: 'error'}]), busier)
+	assert.deepStrictEqual(HashMap.getUnsafe(first, id).programs, [Program.make({count: 1, memory: 300e6, name: 'node'})])
+	// The processes stay the same: a change too small to show sends nothing, a larger one does.
+	const steady = steadyRows(workloads([running(300.4e6, 'node'), SERVICE]), first)
+	assert.isTrue(Array.every(HashMap.toEntries(first), entry => HashMap.getUnsafe(steady, entry[0]) === entry[1]))
+	const grown = steadyRows(workloads([running(512e6, 'node'), SERVICE]), steady)
+	assert.deepStrictEqual(Array.map(HashMap.getUnsafe(grown, id).programs, Struct.get('memory')), [512e6])
+	const forked = HashMap.getUnsafe(steadyRows(workloads([running(1.26e9, 'node', 'git')]), grown), id)
+	assert.deepStrictEqual(Array.map(forked.programs, Struct.get('memory')), [1.3e9, 1.3e9])
+	// Below a megabyte and from a hundred gigabytes the figure is coarser, and so is what counts as a change.
+	for (const pair of [[409_600, 413_696] as const, [101.1e9, 101.2e9] as const]) {
+		const held = steadyRows(workloads([running(pair[0], 'node')]), HashMap.empty())
+		assert.strictEqual(
+			HashMap.getUnsafe(steadyRows(workloads([running(pair[1], 'node')]), held), id),
+			HashMap.getUnsafe(held, id)
+		)
+	}
+	// What stands under a row, such as a container's ports, holds no processes either.
+	const copied = running(1e6, 'node')
+	const row = listRow({exposures: [copied], item: copied, listeners: [copied]})
+	assert.isTrue(Array.every([row.item, ...row.exposures, ...row.listeners], found => Option.isNone(found.processes)))
+	const failed = steadyRows(workloads([{...running(1.26e9, 'node'), health: 'error'}]), grown)
 	assert.strictEqual(HashMap.getUnsafe(failed, id).item.health, 'error')
 })
 
@@ -341,7 +344,6 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const status = {
 			host: Option.none<string>(),
-			processesAt: Option.none<DateTime.Utc>(),
 			scopeOrigin: Option.none<string>(),
 			sources: [],
 			time: DateTime.makeUnsafe(0)

@@ -147,5 +147,10 @@ export const migrations = {
 		`
 		yield* sql`DROP TABLE process_samples`
 		yield* sql`DROP TABLE process_hours`
+	}),
+	// The list's rows carry each program's memory now, so nothing reads a process's past minutes.
+	'0009_drop_process_minutes': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`DROP TABLE process_minutes`
 	})
 }

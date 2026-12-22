@@ -16,14 +16,23 @@ import {
 	pipe
 } from 'effect'
 
-import {AppId, ExposureName, InventoryFrame, InventoryRow, InventoryWatch, ItemId, UnitId} from './contract.ts'
-import type {InventoryItem, ServiceScope, Snapshot} from './contract.ts'
+import {APP_TITLES} from '@deslop/components/apps'
 
-import {applyFrames} from '#metrics/shared.ts'
+import {AppId, ExposureName, InventoryFrame, InventoryRow, InventoryWatch, ItemId, UnitId} from './contract.ts'
+import type {InventoryItem, Process, ProcessTrack, ServiceScope, Snapshot} from './contract.ts'
+
+import {applyFrames, processTrackUsage} from '#metrics/shared.ts'
 import type {HistoryFrame} from '#metrics/shared.ts'
+import {programsOf} from '#processes/shared.ts'
 
 export const CADDY_UNIT = 'deslop-deploy-caddy.service'
 export const T3_CODE = AppId.make('service:user:t3code.service')
+
+// Why a service stopped once the kernel took its memory back.
+export const OUT_OF_MEMORY = 'Killed, out of memory'
+
+// How a run ends that nothing went wrong in, such as one an update replaced.
+export const STOPPED_CLEAN = 'Stopped'
 
 type SocketAddress = {
 	readonly address: InventoryItem['address']
@@ -87,12 +96,6 @@ export function itemOwner(item: InventoryItem) {
 export function ownerOf(item: InventoryItem) {
 	if (item.kind !== 'service' || !Option.contains(item.owned, true)) return Option.none()
 	return Option.some(itemOwner(item))
-}
-
-// History also covers the local user's T3 Code service, independently of ownership.
-export function historyApp(item: InventoryItem) {
-	if (item.kind === 'service' && itemOwner(item) === T3_CODE) return Option.some(T3_CODE)
-	return ownerOf(item)
 }
 
 // Matched once, at load: a redraw names every row, so building the match per name would cost more than the name.
@@ -320,7 +323,8 @@ export function workloads(items: readonly InventoryItem[]) {
 	})
 }
 
-export type Row = Schema.Struct.Type<typeof InventoryRow.fields>
+// A row before the server says what it runs.
+export type Row = Omit<Schema.Struct.Type<typeof InventoryRow.fields>, 'programs'>
 
 export function healthRank(row: Row) {
 	if (row.item.health === 'error') return 0
@@ -357,41 +361,51 @@ export function machineHost(items: readonly InventoryItem[]) {
 
 // What the list says beside its rows.
 export function listStatus(snapshot: Snapshot) {
-	return {
-		host: machineHost(snapshot.items),
-		processesAt: snapshot.processesAt,
-		sources: snapshot.sources,
-		time: snapshot.time
-	}
+	return {host: machineHost(snapshot.items), sources: snapshot.sources, time: snapshot.time}
 }
 
-function processSet(item: InventoryItem) {
-	return Option.map(item.processes, Array.map(Struct.omit(['cpu', 'memory'])))
+// Each workload with the processes it runs now.
+export function attachProcesses(items: readonly InventoryItem[], records: readonly {owner: AppId; process: Process}[]) {
+	const owners = Array.groupBy(records, Struct.get('owner'))
+	return Array.map(items, item => ({
+		...item,
+		processes: Option.some(
+			processTrackUsage(
+				Array.map(
+					item.kind === 'service' || item.kind === 'container' ? (owners[itemOwner(item)] ?? []) : [],
+					Struct.get('process')
+				)
+			)
+		)
+	}))
 }
 
-// The rows by id, each the very row held before while it still says the same. An app with a history draws its readings from there, so here only a process that starts or ends changes it.
+// A container's addresses and ports are copies of it, with its processes.
+function withoutProcesses(item: InventoryItem) {
+	return {...item, processes: Option.none()}
+}
+
+// A row of the list as a screen receives it: the programs an app runs, never its processes, which stay on the server.
+export function listRow(row: Row) {
+	return InventoryRow.make({
+		exposures: Array.map(row.exposures, withoutProcesses),
+		item: withoutProcesses(row.item),
+		listeners: Array.map(row.listeners, withoutProcesses),
+		programs: programsOf(Option.getOrElse(row.item.processes, Array.empty<ProcessTrack>))
+	})
+}
+
+// The rows by id, each the very row held before while it still says the same, so only what changed is sent.
 export function steadyRows(rows: readonly Row[], held: HashMap.HashMap<ItemId, InventoryRow>) {
 	return HashMap.fromIterable(
 		Array.map(rows, row => {
-			const before = HashMap.get(held, row.item.id)
-			const item = pipe(
-				before,
-				Option.filter(
-					known => Option.isSome(historyApp(row.item)) && Equal.equals(processSet(known.item), processSet(row.item))
-				),
-				Option.match({onNone: () => row.item, onSome: known => ({...row.item, processes: known.item.processes})})
-			)
+			const next = listRow(row)
 			return Tuple.make(
 				row.item.id,
 				pipe(
-					before,
-					Option.filter(
-						known =>
-							Equal.equals(known.item, item) &&
-							Equal.equals(known.exposures, row.exposures) &&
-							Equal.equals(known.listeners, row.listeners)
-					),
-					Option.getOrElse(() => InventoryRow.make({...row, item}))
+					HashMap.get(held, row.item.id),
+					Option.filter(Equal.equals(next)),
+					Option.getOrElse(() => next)
 				)
 			)
 		})
@@ -421,4 +435,10 @@ export function ownerNames(snapshot: Snapshot) {
 		Array.filter(item => item.kind === 'service' || item.kind === 'container'),
 		Record.fromIterableWith((item: InventoryItem) => Tuple.make(itemOwner(item), workloadName(item)))
 	)
+}
+
+// The name a person knows it by: `Trips` for `deslop-trips`.
+export function workloadTitle(item: InventoryItem) {
+	const name = workloadName(item)
+	return Option.getOrUndefined(Record.get<string, string>(APP_TITLES, name)) ?? name
 }

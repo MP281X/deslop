@@ -13,13 +13,14 @@ import {
 	pipe
 } from 'effect'
 
-import {capacityFigure, figureText, percentOf, spanOf, timesOf, windowOf} from '@deslop/components/format'
+import {capacityFigure, figureText, memoryFigure, percentOf, spanOf, timesOf, windowOf} from '@deslop/components/format'
 import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
 import {scopePath} from '@deslop/runtime/shared/activity'
 
-import type {AppId, InventoryItem, ItemId} from '#inventory/contract.ts'
-import {itemOwner, workloadName} from '#inventory/shared.ts'
-import type {Disk} from '#metrics/contract.ts'
+import {MACHINE} from '#inventory/contract.ts'
+import type {InventoryItem, ItemId} from '#inventory/contract.ts'
+import {OUT_OF_MEMORY, STOPPED_CLEAN, itemOwner, workloadTitle} from '#inventory/shared.ts'
+import type {AppStarts, Disk} from '#metrics/contract.ts'
 
 // A crash loop: three starts within ten minutes. It holds until thirty minutes pass without a start.
 export const LOOP = {starts: 3, steady: Duration.minutes(30), window: Duration.minutes(10)} as const
@@ -123,20 +124,22 @@ function scopeSource(item: InventoryItem) {
 	)
 }
 
-// Each app in a crash loop, named as its row is, with why it last stopped.
-export function crashesOf(
-	starts: readonly {readonly at: readonly DateTime.Utc[]; readonly id: AppId}[],
-	items: readonly InventoryItem[],
-	now: DateTime.Utc
-) {
+// The newest run something went wrong in.
+function crashed(app: AppStarts['apps'][number]) {
+	return Array.findFirst(app.stops, stop => stop.reason !== STOPPED_CLEAN)
+}
+
+// Each app in a crash loop, named as its row is, with how often it started this hour, why its last run crashed and the most memory that run held.
+export function crashesOf(starts: AppStarts['apps'], items: readonly InventoryItem[], now: DateTime.Utc) {
 	const owners = Record.fromIterableBy(items, itemOwner)
 	return Array.filterMap(starts, app =>
 		Option.all({item: Option.fromUndefinedOr(owners[app.id]), loop: crashLoop(app.at, now)}).pipe(
 			Option.map(found => ({
 				item: found.item.id,
-				name: workloadName(found.item),
-				reason: Option.map(found.item.failure, Struct.get('reason')),
-				restarts: found.loop.restarts,
+				memory: Option.flatMap(crashed(app), Struct.get('memory')),
+				name: workloadTitle(found.item),
+				reason: Option.map(crashed(app), Struct.get('reason')),
+				restarts: app.at.length,
 				source: scopeSource(found.item),
 				steady: found.loop.steady
 			})),
@@ -147,6 +150,7 @@ export function crashesOf(
 
 export type Crash = {
 	readonly item: ItemId
+	readonly memory: Option.Option<number>
 	readonly name: string
 	readonly reason: Option.Option<string>
 	readonly restarts: number
@@ -164,12 +168,7 @@ export function deployNotices(state: {
 	readonly crashes: readonly Crash[]
 	readonly disk: Option.Option<{readonly grew: number; readonly left: Duration.Duration; readonly share: number}>
 	readonly ram: Option.Option<{readonly share: number; readonly total: number}>
-	readonly ramShare: Option.Option<number>
 }) {
-	const machine = state.ramShare.pipe(
-		Option.map(share => `Machine RAM ${percentOf(share)}.`),
-		Option.getOrElse(Function.constant(''))
-	)
 	return [
 		...Array.map(state.crashes, crash => {
 			const id = NoticeId.make(`crash:${crash.item}`)
@@ -186,22 +185,25 @@ export function deployNotices(state: {
 					title: `${crash.name} is stable again`
 				})
 			}
-			const exit = Option.match(crash.reason, {
-				onNone: Function.constant(''),
-				onSome: reason => ` · last exit: ${reason}`
-			})
+			// Out of memory, how much it held says more than the reason.
+
+			const stopped = pipe(
+				Option.filter(crash.memory, () => Option.contains(crash.reason, OUT_OF_MEMORY)),
+				Option.map(bytes => `killed at ${figureText(memoryFigure(bytes / 1e6))}`),
+				Option.orElse(() => Option.map(crash.reason, String.uncapitalize))
+			)
 			return Notice.make({
 				// Open in Scope only where Scope knows the app.
 				actions: Option.some(Option.isSome(crash.source) ? 'crash' : 'mute'),
 				audience: 'members',
-				body: String.trim(`Restarted ${timesOf(crash.restarts)} in ${windowOf(LOOP.window)}${exit}. ${machine}`),
+				body: Array.join([`${String.capitalize(timesOf(crash.restarts))} this hour`, ...Option.toArray(stopped)], ', '),
 				id,
 				level: 'time-sensitive',
 				// Scope's iPhone app, at the app's page.
 				link: Option.map(crash.source, source => `scope://${scopePath(source)}`),
 				path,
 				thread: 'crashes',
-				title: `${crash.name} keeps crashing`
+				title: `${crash.name} keeps restarting`
 			})
 		}),
 		...Option.toArray(
@@ -210,7 +212,7 @@ export function deployNotices(state: {
 					audience: 'members',
 					body: `${percentOf(ram.share)} of ${gigabytes(ram.total)} in use for ${spanOf(PRESSURE.sustained)}.`,
 					id: NoticeId.make('machine:ram'),
-					path: Option.some('/?page=machine'),
+					path: Option.some(`/?app=${MACHINE}`),
 					reopen: Option.some(Duration.days(1)),
 					thread: 'machine',
 					title: `RAM above ${percentOf(PRESSURE.ram)}`
@@ -223,7 +225,7 @@ export function deployNotices(state: {
 					audience: 'members',
 					body: `Full in about ${windowOf(Duration.max(disk.left, Duration.hours(1)))} · ${percentOf(disk.share)} used · grew ${gigabytes(disk.grew)} today`,
 					id: NoticeId.make('machine:disk'),
-					path: Option.some('/?page=machine'),
+					path: Option.some(`/?app=${MACHINE}`),
 					reopen: Option.some(Duration.days(1)),
 					thread: 'machine',
 					// The hours left count down in the body, which never sounds again.

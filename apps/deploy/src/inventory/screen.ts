@@ -1,36 +1,18 @@
-import {
-	DateTime,
-	Duration,
-	Array,
-	Function,
-	Number,
-	Option,
-	Order,
-	Predicate,
-	Record,
-	Schema,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {DateTime, Duration, Array, Function, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {APP_TITLES} from '@deslop/components/apps'
-import {STATUS, ageOf, countOf, inZone, windowOf} from '@deslop/components/format'
+import {STATUS, inZone} from '@deslop/components/format'
 import {appMarks, brandMarks, executableMark} from '@deslop/components/marks'
 import type {State} from '@deslop/components/tokens'
-import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployReadFailure} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
-import type {InventoryRow, ItemId, ProcessTrack} from './contract.ts'
-import {InventoryItem, InventoryWatch} from './contract.ts'
-import {workloadName} from './shared.ts'
+import type {InventoryRow, ItemId, InventoryItem} from './contract.ts'
+import {InventoryWatch} from './contract.ts'
+import {workloadTitle} from './shared.ts'
 import type {Row} from './shared.ts'
-
-import {processSymbol} from '#processes/shared.ts'
 
 const ROW_SOURCES: Readonly<Record<string, string>> = {
 	docker: 'Docker',
@@ -50,18 +32,24 @@ export const inventoryFields = {inventory: InventoryRead}
 
 export const inventoryMessages = {Inventory: {result: InventoryRead}}
 
+// Where an address is, without the port every secure one has.
 export function host(url: string) {
-	return pipe(url, String.replace(/^https?:\/\//u, ''), String.split('/'))[0]
+	return pipe(
+		url,
+		String.replace(/^https?:\/\//u, ''),
+		String.split('/'),
+		Array.headNonEmpty,
+		String.replace(/:443$/u, '')
+	)
 }
 
-export function shown<A>(value: Option.Option<A>, format: (value: A) => string) {
-	return Option.match(value, {onNone: Function.constant('—'), onSome: format})
-}
-
-// Why an app needs a look: the failure systemd recorded, else what its detail says.
+// Why an app needs a look: the failure systemd recorded, else what its detail says. A unit's detail only names it, so without a record, as in a saved list, it says no more than that it failed.
 export function reasonOf(item: InventoryItem) {
 	return Option.match(item.failure, {
-		onNone: () => (String.isEmpty(item.detail) ? item.state : item.detail),
+		onNone: () => {
+			if (item.kind === 'service') return STATUS.failed
+			return String.isEmpty(item.detail) ? item.state : item.detail
+		},
 		onSome: stop => stop.reason
 	})
 }
@@ -104,142 +92,19 @@ export function itemStatus(item: InventoryItem): Status {
 	return {text: STATUS.stopped, tone: 'inactive'}
 }
 
-export function problemOf(item: InventoryItem, now: DateTime.Utc) {
-	if (item.health === 'quiet') return undefined
-	return pipe(
-		item.failure,
-		Option.flatMap(Struct.get('at')),
-		Option.match({onNone: () => reasonOf(item), onSome: at => `${reasonOf(item)} · ${ageOf(at, now)}`})
-	)
-}
-
-export const JOB_SYMBOL = 'clock' as const
-
-export function restartWindow(range: TimeFrame) {
-	return range === '10m' || range === '1h' ? range : 'latest 1h only'
-}
-export function restartsCount(restarts: readonly DateTime.Utc[], now: DateTime.Utc) {
-	return Array.countBy(restarts, at => Duration.toHours(DateTime.distance(at, now)) <= 1)
-}
-
-export class Badge extends Schema.Class<Badge, {readonly brand: unique symbol}>('deploy/Badge')({
-	label: Schema.String,
-	symbol: Schema.Literals(['arrow.clockwise', 'exclamationmark.triangle', 'xmark.octagon']),
-	text: Schema.String,
-	tone: InventoryItem.members[0].fields.health
-}) {}
-
-// The hour's recorded starts come first, then why the row needs a look. The list reads them together and the detail reads the selected app.
-export function badgeOf(
-	item: InventoryItem,
-	now: DateTime.Utc,
-	restarts: readonly DateTime.Utc[],
-	range: TimeFrame = '1h'
-) {
-	const reason = item.health === 'quiet' ? undefined : reasonOf(item)
-	const recent = Array.filter(restarts, at => Duration.toHours(DateTime.distance(at, now)) <= 1)
-	const last = Option.getOrUndefined(Array.last(recent))
-	if (Predicate.isNotUndefined(last)) {
-		const time = inZone(last, 'minute')
-		return Option.some(
-			Badge.make({
-				label: Array.join(
-					[
-						`${countOf(recent.length, 'restart', 'restarts')} in ${restartWindow(range)}, last ${time}`,
-						...(Predicate.isUndefined(reason) ? [] : [reason])
-					],
-					' · '
-				),
-				symbol: 'arrow.clockwise',
-				text: `${recent.length} · ${time}`,
-				tone: item.health === 'quiet' && recent.length > 1 ? 'warning' : item.health
-			})
-		)
-	}
-	if (Predicate.isUndefined(reason)) return Option.none<Badge>()
-	if (item.health === 'error') {
-		const at = Option.flatMap(item.failure, Struct.get('at'))
-		return Option.some(
-			Badge.make({
-				label: Option.match(at, {
-					onNone: () => `${itemStatus(item).text} · ${reason}`,
-					onSome: found => `${itemStatus(item).text} · ${reason} · ${ageOf(found, now)}`
-				}),
-				symbol: 'xmark.octagon',
-				text: Option.match(at, {onNone: () => itemStatus(item).text, onSome: found => inZone(found, 'minute')}),
-				tone: item.health
-			})
-		)
-	}
-	return Option.some(Badge.make({label: reason, symbol: 'exclamationmark.triangle', text: reason, tone: item.health}))
-}
-
-export function workloadTitle(item: InventoryItem) {
-	const name = workloadName(item)
-	return Option.getOrUndefined(Record.get<string, string>(APP_TITLES, name)) ?? name
-}
-
-export function workloadPage(item: InventoryItem) {
-	if (Option.contains(item.scheduled, true)) return 'jobs' as const
-	if (item.kind === 'service' && String.startsWith(item.name, 'preview-')) return 'previews' as const
-	return 'apps' as const
-}
-
-// How long a running workload has run since its current start, as its row says it: "up 3 d"; none while it isn't running or the start wasn't read.
-export function uptimeOf(item: InventoryItem, now: DateTime.Utc) {
-	return pipe(
-		item.started,
-		Option.filter(() => item.running),
-		Option.map(started => `up ${windowOf(DateTime.distance(started, now))}`)
-	)
-}
-
-export function listItem(
-	row: Omit<Row, 'listeners'>,
-	now: DateTime.Utc,
-	starts: readonly DateTime.Utc[],
-	range: TimeFrame = '1h'
-) {
-	const restarts =
-		range === '10m'
-			? Array.filter(starts, at =>
-					DateTime.isGreaterThanOrEqualTo(at, DateTime.subtractDuration(now, Duration.minutes(10)))
-				)
-			: starts
-	const page = workloadPage(row.item)
-	const job = page === 'jobs'
-	const status = itemStatus(row.item)
-	const next = schedule(row.item.next)
+export function listItem(row: Omit<Row, 'listeners'>, now: DateTime.Utc, starts: readonly DateTime.Utc[]) {
 	return {
-		badge: badgeOf(row.item, now, restarts, range),
 		id: row.item.id,
 		item: row.item,
-		job,
-		next,
-		page,
-		previewUrl:
-			page === 'previews'
-				? pipe(
-						[row.item, ...row.exposures],
-						Array.map(Struct.get('url')),
-						Array.getSomes,
-						Array.findFirst(url => URL.canParse(url) && Option.isSome(String.match(url, /^https?:\/\//iu))),
-						Option.getOrUndefined
-					)
-				: undefined,
-		reason: problemOf(row.item, now),
-		restarts: restartsCount(restarts, now),
+		job: Option.contains(row.item.scheduled, true),
+		restarts: Array.countBy(starts, at => Duration.toHours(DateTime.distance(at, now)) <= 1),
 		sites: Array.getSomes(
 			Array.map(row.exposures, site =>
 				Option.map(site.url, url => ({access: accessLabel(site), id: site.id, label: host(url), url}))
 			)
 		),
-		status,
-		title: workloadTitle(row.item),
-		// A job in trouble says so: its next run never stands in for the failure.
-		trailing:
-			job && row.item.health === 'quiet' && !row.item.running && Option.isSome(row.item.next) ? next.text : status.text,
-		uptime: uptimeOf(row.item, now)
+		status: itemStatus(row.item),
+		title: workloadTitle(row.item)
 	}
 }
 
@@ -274,67 +139,21 @@ export const brands = [
 ]
 
 // A workload's logo: our own app's icon, else the brand of the program it runs. A white `pale` mark needs a dark backing.
-export function markOf(name: string, item: Option.Option<InventoryItem>) {
+function markOf(name: string, programs: InventoryRow['programs']) {
 	const app = Option.getOrUndefined(
 		Record.get<string, string>(appMarks, String.toLowerCase(Array.headNonEmpty(String.split(name, /[ -]/u))))
 	)
 	if (Predicate.isNotUndefined(app)) return {pale: false, pixel: true, source: app}
-	const process = pipe(
-		item,
-		Option.flatMap(Struct.get('processes')),
-		Option.getOrElse(Array.empty<ProcessTrack>),
-		Array.match({
-			onEmpty: Function.constant(''),
-			onNonEmpty: entries =>
-				Array.max(
-					entries,
-					Order.mapInput(Number.Order, (entry: ProcessTrack) => entry.memory)
-				).label.name
-		})
-	)
-	const program = Option.getOrUndefined(Option.orElse(executableMark(name), () => executableMark(process)))
+	// The program that holds the most memory comes first.
+	const main = Option.match(Array.head(programs), {onNone: Function.constant(''), onSome: Struct.get('name')})
+	const program = Option.getOrUndefined(Option.orElse(executableMark(name), () => executableMark(main)))
 	if (Predicate.isNotUndefined(program)) return {pale: false, pixel: false, source: program}
 	return pipe(
 		brands,
-		Array.findFirst(candidate => Option.isSome(String.match(`${name} ${process}`, candidate.pattern))),
+		Array.findFirst(candidate => Option.isSome(String.match(`${name} ${main}`, candidate.pattern))),
 		Option.map(entry => ({pale: entry.pale, pixel: false, source: entry.source})),
 		Option.getOrUndefined
 	)
-}
-
-function executableArtwork(name: string) {
-	return pipe(
-		brands,
-		Array.findFirst(candidate => Option.isSome(String.match(name, candidate.pattern))),
-		Option.map(entry => ({pale: entry.pale, source: entry.source}))
-	)
-}
-
-export function processMark(name: string, title = '') {
-	const found = Option.orElse(executableArtwork(name), () =>
-		String.isNonEmpty(title) ? executableArtwork(title) : Option.none()
-	)
-	return {
-		pale: Option.exists(found, Struct.get('pale')),
-		source: pipe(
-			executableMark(name),
-			Option.orElse(() => executableMark(title)),
-			Option.orElse(() => Option.map(found, Struct.get('source')))
-		),
-		symbol: processSymbol(name)
-	}
-}
-
-// What VoiceOver says for a row whose mark stands for its name: the name, then any state, start or reason the mark only hints at.
-export function rowLabel(app: ReturnType<typeof listItem>) {
-	const said = Option.match(app.badge, {
-		onNone: () => [
-			...(app.status.tone === 'healthy' ? [] : [app.status.text]),
-			...(Predicate.isUndefined(app.reason) ? [] : [app.reason])
-		],
-		onSome: badge => [badge.label]
-	})
-	return Array.join([app.title, ...said], ', ')
 }
 
 // What stands for a workload that has no logo.
@@ -345,9 +164,9 @@ export function symbolOf(name: string) {
 }
 
 // A workload's mark on every surface: our own app's icon, such as Deploy's on deploy-update, else the brand of the program it runs, and the symbol drawn where it has neither, a clock for a job.
-export function workloadCover(name: string, item: InventoryItem) {
+export function workloadCover(name: string, row: InventoryRow) {
 	return {
-		mark: markOf(name, Option.some(item)),
-		symbol: Option.contains(item.scheduled, true) ? JOB_SYMBOL : symbolOf(name)
+		mark: markOf(name, row.programs),
+		symbol: Option.contains(row.item.scheduled, true) ? 'clock' : symbolOf(name)
 	} as const
 }

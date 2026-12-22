@@ -36,8 +36,10 @@
 		"#exposures/*": "./src/exposures/*",
 		"#home/*": "./src/home/*",
 		"#inventory/*": "./src/inventory/*",
+		"#load/*": "./src/load/*",
 		"#machine/*": "./src/machine/*",
 		"#metrics/*": "./src/metrics/*",
+		"#overview/*": "./src/overview/*",
 		"#processes/*": "./src/processes/*",
 		"#proxies/*": "./src/proxies/*",
 		"#push/*": "./src/push/*",
@@ -68,6 +70,7 @@
 	},
 	"config": {
 		"iphone": {
+			"inlineModule": true,
 			"signIn": true,
 			"ios": {
 				"deploymentTarget": "26.0",

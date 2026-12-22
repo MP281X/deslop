@@ -15,7 +15,7 @@ import {
 	pipe
 } from 'effect'
 
-import {AppUsage, HistoryQuery, MachineNow, MetricSeries, ResourceHistory} from './contract.ts'
+import {AppResourceUsage, HistoryQuery, MachineNow, MetricSeries, ResourceHistory, ResourceSort} from './contract.ts'
 import type {AppSample, AppStorage, HistoryRead, Sample} from './contract.ts'
 import {meansOf} from './screen.ts'
 import {bandName, chartWindow, roundedPercent} from './shared.ts'
@@ -23,9 +23,6 @@ import {bandName, chartWindow, roundedPercent} from './shared.ts'
 import {AppId} from '#inventory/contract.ts'
 import type {Snapshot} from '#inventory/contract.ts'
 import {machineHost, ownerNames} from '#inventory/shared.ts'
-
-export type ResourceSort = typeof ResourceSort.Type
-export const ResourceSort = Schema.Literals(['cpu', 'memory', 'disk'])
 
 export type ResourceLimit = typeof ResourceLimit.Type
 export const ResourceLimit = pipe(
@@ -97,11 +94,6 @@ export class MetricSummary extends Schema.Class<MetricSummary, {readonly brand: 
 		})
 	}
 }
-
-export class AppResourceUsage extends AppUsage.extend<AppResourceUsage>('deploy/AppResourceUsage')({
-	cpuMax: Schema.OptionFromOptionalKey(Schema.Finite),
-	mibMax: Schema.Int
-}) {}
 
 export class AppSeries extends Schema.Class<AppSeries, {readonly brand: unique symbol}>('deploy/AppSeries')({
 	cpuPct: MetricSeries,

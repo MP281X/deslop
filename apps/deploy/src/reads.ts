@@ -1,18 +1,4 @@
-import {
-	Array,
-	Cause,
-	Context,
-	Effect,
-	Layer,
-	Option,
-	Predicate,
-	Record,
-	Schema,
-	Stream,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Cause, Context, Effect, Layer, Option, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -29,12 +15,12 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
-import {AppId, AppRequest, InventoryRow, InventoryWatch, ItemId, SourceRead} from '#inventory/contract.ts'
+import {InventoryRow, InventoryWatch, ItemId, SourceRead} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
-import {historyApp, inventoryFrames} from '#inventory/shared.ts'
+import {inventoryFrames} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
-import {AppHour, HistoryQuery, MachineHistory} from '#metrics/contract.ts'
-import {appHistoryFrames, machineHistoryFrames} from '#metrics/shared.ts'
+import {HistoryQuery, MachineHistory} from '#metrics/contract.ts'
+import {machineHistoryFrames} from '#metrics/shared.ts'
 
 export type DeployReadFailure = typeof DeployReadFailure.Type
 export const DeployReadFailure = Schema.Union([
@@ -43,11 +29,6 @@ export const DeployReadFailure = Schema.Union([
 	RpcClientError.RpcClientError,
 	Schema.declare(Cause.isNoSuchElementError)
 ])
-
-export type Page = typeof Page.Type
-export const Page = Schema.Literals(['machine', 'apps', 'jobs', 'exposures'])
-// The pages only an MCP view draws; the canvas is the machine.
-export type ListPage = Exclude<Page, 'machine'>
 
 export type DeployRoute = typeof DeployRoute.Type
 export const DeployRoute = Route.union({
@@ -74,46 +55,24 @@ export function rangeOf(route: DeployRoute): Range {
 	return DeployRoute.isAnyOf(['Home'])(route) ? Option.getOrElse(route.search.range, () => RANGE) : RANGE
 }
 
-// What the device keeps for the next launch: the list, the hour's chart and the newest twenty restarts of the last app opened. No failures, processes, starts or errors that could be stale.
+// What the device keeps for the next launch: the list and the hour's chart. No failures, programs or errors that could be stale.
 export class SavedDeploy extends Schema.Class<SavedDeploy, {readonly brand: unique symbol}>('deploy/SavedDeploy')({
-	app: Schema.OptionFromOptionalKey(Schema.Struct({hour: AppHour, id: AppId})),
 	inventory: InventoryWatch,
 	machine: Schema.OptionFromOptionalKey(MachineHistory),
 	// The span the machine's chart was read over.
 	range: Range
 }) {
-	// The live reads of the route; a chart or app the route doesn't read yet stays as the copy before held it.
+	// The live reads of the route; a chart the route doesn't read yet stays as the copy before held it.
 	static keep(
 		watch: InventoryWatch,
-		current: {
-			readonly app: Option.Option<{readonly hour: AppHour; readonly id: AppId}>
-			readonly machine: Option.Option<MachineHistory>
-			readonly range: Range
-		},
+		current: {readonly machine: Option.Option<MachineHistory>; readonly range: Range},
 		previous: Option.Option<SavedDeploy>
 	) {
 		return SavedDeploy.make({
-			app: pipe(
-				current.app,
-				Option.map(found => ({
-					hour: AppHour.make({
-						processError: Option.none(),
-						processes: [],
-						restartError: Option.none(),
-						restartPending: false,
-						restarts: Array.takeRight(found.hour.restarts, 20),
-						time: found.hour.time
-					}),
-					id: found.id
-				})),
-				Option.orElse(() => Option.flatMap(previous, Struct.get('app')))
-			),
 			inventory: InventoryWatch.make(
 				Struct.assign(watch, {
 					rows: Array.map(watch.rows, row =>
-						InventoryRow.make(
-							Struct.assign(row, {item: {...row.item, failure: Option.none(), processes: Option.none()}})
-						)
+						InventoryRow.make(Struct.assign(row, {item: {...row.item, failure: Option.none()}, programs: []}))
 					),
 					sources: Array.map(watch.sources, source => SourceRead.make({error: Option.none(), name: source.name}))
 				})
@@ -141,15 +100,6 @@ export class SavedDeploy extends Schema.Class<SavedDeploy, {readonly brand: uniq
 			range: current.range
 		})
 	}
-
-	// The hour of an app, when it is the one the copy holds.
-	static appOf(copy: SavedDeploy, id: AppId) {
-		return pipe(
-			copy.app,
-			Option.filter(found => found.id === id),
-			Option.map(Struct.get('hour'))
-		)
-	}
 }
 
 const makeReads = Effect.fnUntraced(function* () {
@@ -176,34 +126,11 @@ const makeReads = Effect.fnUntraced(function* () {
 		)
 		return shell.stream(Client.runtime, get => keepValueThroughOutages(get, frames, reconnectOnDrop))
 	})
-	const appAtoms = Atom.family((id: AppId) => {
-		const frames = appHistoryFrames(Stream.unwrap(Client.useSync(call => call('metrics.app', AppRequest.make({id})))))
-		return shell.stream(Client.runtime, get => keepValueThroughOutages(get, frames, reconnectOnDrop))
-	})
-	// The saved copy only needs the selected app's restarts. Process histories stay in memory.
 	const saved = yield* deviceView(shell, SavedDeploy, DeployRoute, (read, route, previous) => {
 		if (!DeployRoute.isAnyOf(['Home'])(route)) return Option.none()
 		const range = rangeOf(route)
-		const watch = Option.getOrUndefined(read(inventoryAtom))
-		if (Predicate.isUndefined(watch)) return Option.none()
-		const rows = Record.fromIterableBy(watch.rows, row => row.item.id)
-		// The app whose detail the route opens.
-		const id = pipe(
-			appOf(route),
-			Option.flatMap(item => Record.get(rows, item)),
-			Option.flatMap(row => historyApp(row.item)),
-			Option.getOrUndefined
-		)
-		return Option.some(
-			SavedDeploy.keep(
-				watch,
-				{
-					app: Predicate.isUndefined(id) ? Option.none() : Option.all({hour: read(appAtoms(id)), id: Option.some(id)}),
-					machine: read(historyAtoms(range)),
-					range
-				},
-				previous
-			)
+		return Option.map(read(inventoryAtom), watch =>
+			SavedDeploy.keep(watch, {machine: read(historyAtoms(range)), range}, previous)
 		)
 	})
 	const signedInAtom = Atom.readable(get =>
@@ -211,7 +138,6 @@ const makeReads = Effect.fnUntraced(function* () {
 	)
 	return {
 		account: shell.account,
-		app: Atom.family((id: AppId) => saved.read(appAtoms(id), copy => SavedDeploy.appOf(copy, id))),
 		failures: Atom.family((range: Range) => liveAtom(shell, Client, 'inventory.failures', range)),
 		inventory: saved.read(inventoryAtom, copy => Option.some(copy.inventory)),
 		// The machine's history over a span, the saved copy's while it is of the same span.

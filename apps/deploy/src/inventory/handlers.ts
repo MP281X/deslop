@@ -6,7 +6,7 @@ import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 import {Origins} from '@deslop/runtime/server/origins'
 
 import {AppList, InventoryCursor, InventoryQuery, InventoryRpcs, ManagedApp} from './contract.ts'
-import {APPS, appsView} from './mcp-app.ts'
+import {APPS} from './mcp-app.ts'
 import {inventoryPage} from './page.ts'
 import {watchFailures} from './scope.ts'
 import {packInventory} from './shared.ts'
@@ -16,7 +16,7 @@ import {Machine} from '#machine/server.ts'
 import type {AppStorage} from '#metrics/contract.ts'
 import {pageRead, viewServices} from '#metrics/handlers.ts'
 import {historyFrames} from '#metrics/shared.ts'
-import {readPage} from '#workspace/screen.ts'
+import {appsAnswer} from '#overview/web.ts'
 
 export type PageLimit = typeof PageLimit.Type
 export const PageLimit = pipe(
@@ -73,29 +73,23 @@ export const inventoryToolHandlers = inventoryTools.toLayer(
 					)
 				})
 			}),
-			// The pages' own rows for what the model received: the machine's items it names and its last hour, read as the web reads them.
+			// What the model received: the machine's items it names, how each is and its last hour.
 			list_apps_view: Effect.fnUntraced(function* (input) {
-				const named = HashSet.fromIterable([
+				const apps = [
 					...Array.map(input.result.apps, Struct.get('id')),
-					...pipe(input.result.jobs, Option.getOrElse(Array.empty), Array.map(Struct.get('id'))),
+					...pipe(input.result.jobs, Option.getOrElse(Array.empty), Array.map(Struct.get('id')))
+				]
+				const named = HashSet.fromIterable([
+					...apps,
 					...pipe(input.result.exposures, Option.getOrElse(Array.empty), Array.map(Struct.get('id')))
 				])
-				// Exposures stay, since an app's row reads its site from them.
-				const read = yield* pageRead(services, item => item.kind === 'exposure' || HashSet.has(named, item.id))
-				const pages = {
-					apps: readPage(read, 'apps'),
-					exposures: pipe(
-						input.result.exposures,
-						Option.filter(Array.isReadonlyArrayNonEmpty),
-						Option.map(() => readPage(read, 'exposures'))
-					),
-					jobs: pipe(
-						input.result.jobs,
-						Option.filter(Array.isReadonlyArrayNonEmpty),
-						Option.map(() => readPage(read, 'jobs'))
-					)
-				}
-				return yield* renderMcp(h => appsView(h, pages))
+				const overview = yield* pageRead(services, {
+					// Exposures stay, since an app's row reads its address from them.
+					keep: item => item.kind === 'exposure' || HashSet.has(named, item.id),
+					range: '1h',
+					shown: () => Option.filter(Array.head(apps), () => apps.length === 1)
+				})
+				return yield* renderMcp(h => appsAnswer(h, overview, named))
 			})
 		})
 	})

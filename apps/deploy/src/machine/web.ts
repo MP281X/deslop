@@ -1,90 +1,28 @@
-import {Array, Option, Predicate} from 'effect'
+import {Array, Function, Option} from 'effect'
 
-import {READY, paneProblem} from '@deslop/components/panes'
-import {Range} from '@deslop/components/range'
-import {STATE_SYMBOLS} from '@deslop/components/sections'
-import {Button, Segmented, SegmentButton} from '@deslop/components/web/controls'
-import {ExternalLink} from '@deslop/components/web/detail'
-import {Empty} from '@deslop/components/web/feedback'
-import {InlineExpand} from '@deslop/components/web/inline-expand'
+import {Answer, AnswerLead} from '@deslop/components/web/answer'
 import type {WebHost} from '@deslop/components/web/page'
-import {bones} from '@deslop/components/web/place'
-import type {PaneOptions} from '@deslop/components/web/shell'
-import {Mark, Chip} from '@deslop/components/web/status'
-import {Meta, Table, TableGroup} from '@deslop/components/web/table'
 
-import type {DeployScreen} from '#app'
+import {MACHINE} from '#inventory/contract.ts'
+import {LoadBlock} from '#load/web.ts'
+import type {Overview} from '#overview/screen.ts'
 
-import {detail} from '#app-detail/web.ts'
-import {heatFigure, hostStrip} from '#home/view.ts'
-import {rowLabel} from '#inventory/screen.ts'
-import {cover} from '#inventory/web.ts'
-
-// The span every figure reads, inline: 10 m · 1 h · 24 h · 7 d, and 30 d.
-export function rangeSwitch(h: WebHost, screen: DeployScreen) {
-	return Segmented(h, 'Range').children(
-		Array.map(Range.literals, range =>
-			screen.pickSpan(SegmentButton(h, {current: screen.range === range, label: range}), 'click', range)
+// The machine: how many need the person, then its three measures over the span.
+export function machinePage(h: WebHost, overview: Overview) {
+	return Answer(h)
+		.key(MACHINE)
+		.children(
+			AnswerLead(h, {
+				named: true,
+				note: {text: Option.getOrElse(overview.line, Function.constant('')), tone: Option.some('error')},
+				value: {text: overview.title, tone: Option.none()}
+			}),
+			Array.map(overview.machine, (chart, index) =>
+				LoadBlock(h, chart, {
+					height: index === 0 ? 'clamp(160px, 24dvh, 288px)' : 'clamp(96px, 14dvh, 176px)',
+					hover: MACHINE,
+					tone: Option.none()
+				})
+			)
 		)
-	)
-}
-
-export function machinePage(h: WebHost, screen: DeployScreen) {
-	const failed = Option.getOrUndefined(paneProblem(screen.inventoryRead))
-	return {
-		content: () => [
-			hostStrip(h, screen),
-			Predicate.isNotUndefined(failed)
-				? Empty(h, {
-						actions: Array.filter([screen.retry(Button(h), 'click').children('Retry')], () => failed.retry),
-						cause: failed.cause,
-						symbol: STATE_SYMBOLS.failed,
-						title: failed.title,
-						tone: 'error'
-					})
-				: Table(h, {
-						columns: [{label: 'Name', width: 'minmax(0, 1fr)'}],
-						groups: Array.map(screen.groups, group =>
-							TableGroup(h, {
-								count: group.entries.length,
-								key: group.title,
-								rows: Array.map(group.entries, entry => {
-									const app = entry.app
-									const failure = screen.failure(app.item)
-									const expanded = Option.contains(screen.id, app.id)
-									return InlineExpand(h, {
-										badges: [
-											Predicate.isNotUndefined(failure) &&
-												ExternalLink(h, {href: failure.url, label: `${app.title}, ${failure.label} in Scope`}).children(
-													Chip(h, {label: failure.label, tone: 'error'})
-												),
-											...Array.map(app.sites, site =>
-												ExternalLink(h, {href: site.url, title: site.access}).key(site.id).children(site.label)
-											),
-											Predicate.isNotUndefined(entry.line) && Meta(h, entry.line, Option.none(), {tone: entry.tone})
-										],
-										detail: expanded && Predicate.isNotUndefined(screen.detail) && detail(h, screen, screen.detail),
-										expanded,
-										key: app.id,
-										label: rowLabel(app),
-										mark: cover(h, app.item),
-										name: app.title,
-										toggle: button => screen.expandApp(button, 'click', app.id),
-										value: heatFigure(h, screen, entry, {charted: app.item.kind !== 'port'})
-									})
-								}),
-								title: group.title,
-								trailing: 'CPU'
-							})
-						),
-						headless: true,
-						key: 'services'
-					})
-		],
-		controls: rangeSwitch(h, screen),
-		lead: Mark(h, {symbol: 'server.rack'}),
-		read: Predicate.isNotUndefined(failed) ? READY : screen.inventoryRead,
-		title: screen.machineTitle,
-		waiting: () => [hostStrip(h, screen), bones(h, 'services', 12, {head: true, mark: true, twoLine: true})]
-	} satisfies PaneOptions<never>
 }
