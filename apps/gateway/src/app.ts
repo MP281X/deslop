@@ -27,7 +27,6 @@ import {
 	isDeleting,
 	offeredUndo,
 	undoAnswered,
-	undoDelete,
 	undoEnds,
 	undoExpired
 } from '@deslop/components/undo'
@@ -103,7 +102,8 @@ import {
 	replacedKey,
 	revokedText,
 	settled,
-	shown
+	shown,
+	undone
 } from '#revokes/screen.ts'
 import {Revocable, SignOut} from '#revokes/shared.ts'
 import {SPEND_RANGE, SpendRange} from '#usage/contract.ts'
@@ -261,7 +261,12 @@ const Screen = Component.define({
 				error: model.keyError,
 				replacing: model.replacing,
 				revocable: !model.keyBusy && Option.isSome(replacedKey(model)),
-				revoke: p.part((el, event: string) => el.on(event, Message.RevokeKey())),
+				revoke: p.part((el, event: string) =>
+					Option.match(replacedKey(model), {
+						onNone: () => el,
+						onSome: row => el.on(event, Message.RevokeKey({id: row.id}))
+					})
+				),
 				rows: keyRows,
 				submit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
 					el.on(
@@ -371,7 +376,7 @@ const Screen = Component.define({
 					item =>
 						({
 							text: revokedText(item.row, person => (Option.contains(ownId, person) ? Option.none() : nameOf(person))),
-							undo: p.part((el, event: string) => el.on(event, Message.Undo()))
+							undo: p.part((el, event: string) => el.on(event, Message.Undo({attempt: item.attempt})))
 						}) satisfies UndoOptions
 				)
 			}
@@ -727,10 +732,10 @@ const Screen = Component.define({
 			return $.evolve(ended($.model, 'Couldn’t undo', answer, message.failure))
 		},
 		Revoke: ($, message) => revoke($, message.id),
-		RevokeKey: $ =>
+		RevokeKey: ($, message) =>
 			pipe(
 				replacedKey($.model),
-				Option.filter(() => !$.model.keyBusy),
+				Option.filter(row => row.id === message.id && !$.model.keyBusy),
 				Option.match({
 					onNone: () => $.model,
 					onSome: row =>
@@ -788,8 +793,8 @@ const Screen = Component.define({
 			)
 		},
 		SignInFailed: ($, message) => $.evolve({signInError: Option.some(message.error.message)}),
-		Undo: $ =>
-			Option.match(Option.all({undone: undoDelete($.model.deletions), viewer: memberOf($.model.account)}), {
+		Undo: ($, message) =>
+			Option.match(Option.all({undone: undone($.model, message.attempt), viewer: memberOf($.model.account)}), {
 				onNone: () => $.model,
 				onSome: found =>
 					$.evolve({deletions: found.undone.deletions}).run(

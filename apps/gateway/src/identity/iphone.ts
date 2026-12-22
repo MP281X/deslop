@@ -111,7 +111,7 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 		sidebarPage<never>(h, system, {
 			accent: APP_TINTS.gateway[theme.scheme],
 			account: screen.accountSignOut,
-			beside: screen.kind === 'directory' ? layout => beside(screen, theme, layout) : undefined,
+			beside: layout => beside(screen, theme, layout),
 			breadth: PEOPLE_WIDTH,
 			controls: {
 				actions: pipe(

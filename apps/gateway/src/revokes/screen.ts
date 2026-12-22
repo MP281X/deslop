@@ -2,7 +2,15 @@ import {Array, DateTime, Option, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {NO_DELETIONS, deletionsOf, offeredUndo, rowsRead, shownRows, undoExpired} from '@deslop/components/undo'
+import {
+	NO_DELETIONS,
+	deletionsOf,
+	offeredUndo,
+	rowsRead,
+	shownRows,
+	undoDelete,
+	undoExpired
+} from '@deslop/components/undo'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 
 import {RevokeFailure, readValue} from '#reads'
@@ -22,9 +30,11 @@ const answer = {attempt: Schema.Int, failure: Schema.Option(RevokeFailure), view
 export const revokeMessages = {
 	Restored: answer,
 	Revoke: {id: SessionId},
-	RevokeKey: {},
+	// The very key its dialog showed: one saved since stays.
+	RevokeKey: {id: RevocableKeyId},
 	Revoked: answer,
-	Undo: {},
+	// The very revoke its offer was drawn for.
+	Undo: {attempt: Schema.Int},
 	UndoExpired: {attempt: Schema.Int}
 }
 
@@ -92,10 +102,20 @@ export function canRevoke(model: Model, row: Revocable) {
 // The key the open dialog is about, while it can be revoked.
 export function replacedKey(model: Model) {
 	return Option.flatMap(model.replacing, provider =>
-		Array.findFirst(
+		pipe(
 			shown(model).rows,
-			row => Revocable.isAnyOf(['Key'])(row) && row.key.provider === provider && canRevoke(model, row)
+			Array.filter(Revocable.isAnyOf(['Key'])),
+			Array.findFirst(row => row.key.provider === provider && canRevoke(model, row))
 		)
+	)
+}
+
+// Undo of the revoke it was offered for; pressed after a newer one took the offer, it does nothing rather than bring that one back.
+export function undone(model: Pick<Model, 'deletions'>, attempt: number) {
+	return pipe(
+		offeredUndo(model.deletions),
+		Option.filter(item => item.attempt === attempt),
+		Option.flatMap(() => undoDelete(model.deletions))
 	)
 }
 
