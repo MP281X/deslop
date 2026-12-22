@@ -581,6 +581,10 @@ export function migrations(files: Context.Context<NoteFiles>) {
 					{concurrency: 1, discard: true}
 				)
 				yield* recordChange(sql, NOTE_UPDATE)
+			}),
+			// The share sheet has no Undo, so no note keeps which share brought it back.
+			'0028_no_share_undo': Effect.gen(function* () {
+				yield* (yield* SqlClient.SqlClient)`ALTER TABLE notes DROP COLUMN savedAgainAs`
 			})
 		}),
 		table: 'notes_migrations'

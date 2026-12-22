@@ -7,7 +7,6 @@ import {
 	Context,
 	DateTime,
 	Effect,
-	Equal,
 	Fiber,
 	FileSystem,
 	Function,
@@ -170,7 +169,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					// The same photo again brings no words, so the note it repeats has nothing new to read.
 					if (Predicate.isNotUndefined(found)) {
 						if (Option.isSome(found.deleteAt)) {
-							yield* writes.saveAgain(found, userId, {id: input.id, words: Option.none()})
+							yield* writes.saveAgain(found, userId, Option.none())
 						}
 						yield* retireInto(input.id, found)
 						return {id: found.id, inserted: false}
@@ -219,21 +218,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			)
 		}
 
-		// The note a share made or brought back, which its Undo deletes; none when it left an earlier note as it was. An id not seen yet is retired as removed.
-		const madeBy = Effect.fnUntraced(function* (id: NoteId) {
-			const own = yield* writes.findStored(id)
-			if (Option.isSome(own)) return Option.filter(own, note => Option.isNone(note.savedAgainAs))
-			const row = yield* writes.retired.retired(id)
-			if (Option.isNone(row)) {
-				yield* Reactivity.mutation(writes.retire({id, mergedInto: Option.none()}), {noteDetail: [id]})
-				return Option.none()
-			}
-			return Option.filter(
-				Option.flatten(yield* Effect.transposeOption(Option.map(row.value.mergedInto, writes.findStored))),
-				note => Option.contains(note.savedAgainAs, id)
-			)
-		})
-
 		// Changes a note in one turn with its run, and stops the run; the fiber given back is the run's, until its cleanup ends.
 		const stopping = Effect.fnUntraced(function* <A, E extends Parameters<typeof asStorageNotesError>[0], R>(
 			id: NoteId,
@@ -256,12 +240,14 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		})
 
 		// Deletes a note and its files for good, retiring its id so queued resends do not bring it back.
-		const purge = Effect.fnUntraced(function* (id: NoteId, wanted: (note: Note) => boolean) {
+		const purge = Effect.fnUntraced(function* (id: NoteId, due: DateTime.Utc) {
 			const purged = yield* stopping(
 				id,
 				Effect.gen(function* () {
-					const current = Option.getOrUndefined(Option.filter(yield* writes.findStored(id), wanted))
-					if (Predicate.isUndefined(current)) return Option.none()
+					const current = Option.getOrUndefined(yield* writes.findStored(id))
+					if (Predicate.isUndefined(current) || !Option.exists(current.deleteAt, DateTime.isLessThanOrEqualTo(due))) {
+						return Option.none()
+					}
 					const first = yield* writes.pictures.picture({noteId: id, position: 0})
 					yield* writes.pictures.refreshPeers(id, Option.flatMap(first, Struct.get('fingerprint')))
 					yield* writes.storeChange(current, NoteChange.cases.remove.make({into: Option.none()}))
@@ -273,11 +259,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			if (Option.isSome(purged.value.run)) yield* Fiber.await(purged.value.run.value)
 			yield* publication(id, forgetFiles(purged.value.changed.note, purged.value.changed.folder))
 		}, withReactivity)
-		yield* sweepDeletions(Note.table, {
-			id: NoteId,
-			keys: ['notes'],
-			purge: (id, due) => purge(id, note => Option.exists(note.deleteAt, DateTime.isLessThanOrEqualTo(due)))
-		})
+		yield* sweepDeletions(Note.table, {id: NoteId, keys: ['notes'], purge})
 
 		return {
 			capture: Effect.fn('Notes.capture')(function* (userId: UserId, input: Capture) {
@@ -423,24 +405,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					shapes
 				}),
 			// A picture of a note read whole, by its place in the document.
-			tagEntries: writes.listTagEntries,
-			// Undoes a share by its id: the note it made goes; an id not seen yet is retired as removed, so its upload still on the way is refused; a share that repeated an earlier note leaves that note, unless that share brought it back from being deleted.
-			undo: Effect.fn('Notes.undo')(
-				(id: NoteId) =>
-					pipe(
-						madeBy(id),
-						sql.withTransaction,
-						runs.exclusive,
-						asNotesError,
-						Effect.flatMap(
-							Option.match({
-								onNone: () => Effect.void,
-								onSome: made => purge(made.id, note => Equal.equals(note.savedAgainAs, made.savedAgainAs))
-							})
-						)
-					),
-				withReactivity
-			)
+			tagEntries: writes.listTagEntries
 		}
 	})
 }) {
