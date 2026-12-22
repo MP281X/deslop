@@ -25,6 +25,28 @@ function nameOf(traveller: Traveller) {
 // One place a page may print something of someone's, by the words it takes.
 type Spot = {readonly at: number; readonly end: number; readonly traveller: Traveller}
 
+// Whether two spots share a word.
+function meets(one: Omit<Spot, 'traveller'>, other: Omit<Spot, 'traveller'>) {
+	return one.at < other.end && other.at < one.end
+}
+
+// A seat and a ticket number as every page is read for them, without the zeros or the dash one print adds and another drops.
+function seatOf(traveller: Traveller) {
+	return pipe(
+		traveller.seat,
+		Option.map(seat => tripNumberOf(String.toUpperCase(seat))),
+		Option.filter(String.isNonEmpty)
+	)
+}
+
+function ticketOf(traveller: Traveller) {
+	return pipe(
+		traveller.ticket,
+		Option.map(ticket => tripNumberOf(String.replaceAll(ticket, /\D/gu, ''))),
+		Option.filter(String.isNonEmpty)
+	)
+}
+
 type Owned = {readonly code: TicketCode; readonly owner: Option.Option<Traveller>}
 
 // Whose each of a page's codes is, told only by the plainest page: as many names as codes, each printed once and followed by nobody else's seat or ticket number; else nobody's. `gone` are those who no longer travel on this leg, whose codes must never stand in for another's: a page that may name one of them holds none to show, since the ticket itself still opens.
@@ -32,10 +54,10 @@ function ownedOn(
 	codes: readonly TicketCode[],
 	here: readonly Traveller[],
 	gone: readonly Traveller[],
-	options: {readonly mixed: boolean; readonly namesOnly: boolean}
+	options: {readonly goneLabels: readonly string[]; readonly mixed: boolean; readonly namesOnly: boolean}
 ) {
-	// Without its times, whose minutes would read as seats, nor the zeros one print pads a seat with and another drops.
-	const words = pipe(codes[0]?.text ?? '', String.replaceAll(/\d{1,2}:\d{2}/gu, ' '), wordsOf, Array.map(tripNumberOf))
+	// Without its times, whose minutes would read as seats.
+	const words = pipe(codes[0]?.text ?? '', String.replaceAll(/\d{1,2}:\d{2}/gu, ' '), wordsOf)
 	// Every place the page may name one of them. A name's own words stand side by side, in either order, so two people of one family are never taken for each other.
 	function named(people: readonly Traveller[]) {
 		return pipe(
@@ -64,33 +86,40 @@ function ownedOn(
 	// One printed name reads twice where a family name stands on both its sides; the one name of a page may also be printed again.
 	const turns = Array.dedupeAdjacentWith(
 		printed,
-		(one, other) => one.traveller === other.traveller && (codes.length === 1 || other.at < one.end)
+		(one, other) => one.traveller === other.traveller && (codes.length === 1 || meets(one, other))
 	)
-	const labels = Array.flatMap(here, traveller =>
-		pipe(
-			[
-				Option.map(traveller.seat, seat => tripNumberOf(String.toUpperCase(seat))),
-				Option.map(traveller.ticket, ticket => tripNumberOf(String.replaceAll(ticket, /\D/gu, '')))
-			],
-			Array.getSomes,
-			Array.filter(String.isNonEmpty),
-			Array.map(label =>
-				pipe(
-					words,
-					Array.map((_, at) => ({at, end: Number.increment(at), traveller}) satisfies Spot),
-					// A ticket number may be printed in two parts, or without its airline's three digits.
-					Array.filter(spot => {
-						const word = words[spot.at] ?? ''
-						return (
-							word === label ||
-							`${word}${words[spot.end] ?? ''}` === label ||
-							(word.length >= 8 && String.endsWith(label, word))
-						)
-					})
-				)
-			)
+	// Every one to four words in a row as one, since a ticket number may be printed in parts.
+	const runs = Array.flatMap(words, (_, at) =>
+		Array.map([1, 2, 3, 4], count => ({
+			at,
+			end: at + count,
+			text: pipe(words, Array.drop(at), Array.take(count), Array.join(''))
+		}))
+	)
+	function spotsOf(label: string) {
+		return pipe(
+			runs,
+			// A ticket number may leave out its airline's three digits.
+			Array.filter(
+				run => tripNumberOf(run.text) === label || (run.text.length >= 8 && String.endsWith(label, run.text))
+			),
+			Array.dedupeAdjacentWith(meets)
 		)
+	}
+	if (Array.some(options.goneLabels, label => Array.isReadonlyArrayNonEmpty(spotsOf(label)))) return []
+	const labels = Array.flatMap(here, traveller =>
+		Array.map(Array.getSomes([seatOf(traveller), ticketOf(traveller)]), label => ({spots: spotsOf(label), traveller}))
 	)
+	// Somebody booked without a name is told from whoever left by the seat their own page prints.
+	if (
+		unknown &&
+		Array.isReadonlyArrayNonEmpty(gone) &&
+		Array.isReadonlyArrayNonEmpty(labels) &&
+		Array.every(labels, label => Array.isReadonlyArrayEmpty(label.spots))
+	) {
+		return []
+	}
+	const lone = Option.filter(Array.head(turns), () => codes.length === 1)
 	const told =
 		!options.mixed &&
 		turns.length === codes.length &&
@@ -101,13 +130,14 @@ function ownedOn(
 		) &&
 		Array.every(
 			labels,
-			spots =>
-				(codes.length === 1 || spots.length <= 1) &&
-				Array.every(spots, spot =>
+			label =>
+				(codes.length === 1 || label.spots.length <= 1) &&
+				Array.every(label.spots, spot =>
 					pipe(
 						turns,
 						Array.findLast(turn => turn.at <= spot.at),
-						Option.exists(turn => turn.traveller === spot.traveller)
+						Option.orElse(() => lone),
+						Option.exists(turn => turn.traveller === label.traveller)
 					)
 				)
 		)
@@ -160,12 +190,19 @@ export function boardingCodes(
 	// Beside someone without a name, the one name a page prints may be who paid for theirs.
 	const mixed = flight.travellers.length > 1 && HashSet.some(riders, name => HashSet.size(name) === 0)
 	const namesOnly = Array.isReadonlyArrayNonEmpty(cancelled) || (Array.isReadonlyArrayNonEmpty(elsewhere) && !nameless)
+	// What only those gone have on a ticket: whose page prints one of these is theirs. A seat on another train says nothing here.
+	const goneLabels = pipe(
+		[...Array.map(cancelled, seatOf), ...Array.map([...cancelled, ...elsewhere], ticketOf)],
+		Array.getSomes,
+		Array.dedupe,
+		Array.difference(Array.getSomes([...Array.map(booked, seatOf), ...Array.map(booked, ticketOf)]))
+	)
 	const own = Array.map(tickets, ticket =>
 		pipe(
 			legCodes(ticket.codes, flight, ticket.served, flight.travellers.length),
 			Array.groupBy(Struct.get('text')),
 			Record.values,
-			Array.flatMap(page => ownedOn(page, booked, gone, {mixed, namesOnly}))
+			Array.flatMap(page => ownedOn(page, booked, gone, {goneLabels, mixed, namesOnly}))
 		)
 	)
 	const all = Array.flatten(own)
@@ -184,34 +221,29 @@ export function boardingCodes(
 		Option.orElse(() => Array.findFirst(own, codes => codes.length === 1)),
 		Option.getOrElse(Array.empty<Owned>)
 	)
-	// One code for several travellers covers them all, unless its page says whose it is.
-	if (!complete && found.length === 1 && booked.length !== 1) {
-		return Array.map(found, entry => ({src: entry.code.src, traveller: entry.owner}))
-	}
-	const told = complete ? named : found
-	const owners = Array.getSomes(Array.map(told, Struct.get('owner')))
-	// The last code goes to the last traveller, and one traveller named twice names nobody.
-	const known = HashSet.fromIterable(owners)
-	const rest = Array.filter(booked, traveller => !HashSet.has(known, traveller))
-	const clear = HashSet.size(known) === owners.length
-	return pipe(
-		told,
+	const [only] = booked
+	// Only its own page names a code: one left over is nobody's in particular, unless one traveller is all there is. A traveller's second code adds nothing beside the first.
+	const told = pipe(
+		complete ? named : found,
 		Array.map(entry => ({
 			src: entry.code.src,
-			traveller: pipe(
-				entry.owner,
-				Option.orElse(() => Option.filter(Array.head(rest), () => rest.length === 1)),
-				Option.filter(() => clear)
+			traveller: Option.orElse(entry.owner, () =>
+				Option.filter(Option.fromUndefinedOr(only), () => booked.length === 1)
 			)
 		})),
-		Array.sortWith(
-			entry =>
-				pipe(
-					entry.traveller,
-					Option.flatMap(owner => Array.findFirstIndex(booked, one => one === owner)),
-					Option.getOrElse(() => told.length)
-				),
-			Order.Number
+		Array.dedupeWith(
+			(one, other) =>
+				Option.isSome(one.traveller) && Option.getOrUndefined(other.traveller) === Option.getOrUndefined(one.traveller)
 		)
+	)
+	return Array.sortWith(
+		told,
+		entry =>
+			pipe(
+				entry.traveller,
+				Option.flatMap(owner => Array.findFirstIndex(booked, one => one === owner)),
+				Option.getOrElse(() => told.length)
+			),
+		Order.Number
 	)
 }
