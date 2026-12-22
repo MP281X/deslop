@@ -172,7 +172,11 @@ export function Cell<M>(
 ) {
 	return h.span
 		.class('ui-cell')
-		.style({'--depth': Predicate.isUndefined(options.depth) ? undefined : `${options.depth}`})
+		.style({
+			'--depth': Predicate.isUndefined(options.depth) ? undefined : `${options.depth}`,
+			// A fixed column keeps its width where a narrow row lays out its own line, so it stays under its header.
+			'--width': String.endsWith(column.width, 'px') ? column.width : undefined
+		})
 		.attrs({
 			'data-align': column.end === true ? 'end' : undefined,
 			'data-code': options.code === true ? '' : undefined,

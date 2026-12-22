@@ -516,6 +516,20 @@ button.ui-group {
 	.ui-shell[data-bar] .ui-tr:has(> [data-optional]) > .ui-cell[data-name] {
 		flex: 1 1 0;
 	}
+	.ui-shell[data-bar] .ui-tr:has(> [data-optional]) > .ui-cell:not([data-name], [data-optional]) {
+		flex: none;
+		width: var(--width, auto);
+	}
+	/* Under a table's one header, which the gaps between columns take their room from, half on either side. */
+	.ui-shell[data-bar] .ui-rows > .ui-tr:has(> [data-optional]) > .ui-cell:not([data-name], [data-optional]) {
+		width: calc(var(--width) - 16px);
+	}
+	.ui-shell[data-bar]
+		.ui-rows
+		> .ui-tr:has(> [data-optional])
+		> .ui-cell:not([data-name], [data-optional], :has(~ .ui-cell:not([data-optional]))) {
+		width: calc(var(--width) - 16px / 2);
+	}
 	.ui-shell[data-bar] .ui-tr > .ui-cell[data-optional] {
 		order: 2;
 	}
