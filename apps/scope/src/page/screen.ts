@@ -16,7 +16,7 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {SERVICE_NAMES} from '@deslop/components/apps'
+import {APP_NAMES} from '@deslop/components/apps'
 import {HEADROOM, bars} from '@deslop/components/board'
 import {appTitle} from '@deslop/components/components'
 import {countFormat, countOf, durationOf} from '@deslop/components/format'
@@ -43,7 +43,7 @@ import type {TimelineRow} from '#traces/screen.ts'
 // How many steps of a run stand on the page before the rest wait behind one row.
 const STEPS_SHOWN = 8
 
-const APPS = Array.map(SERVICE_NAMES, name => AppName.make(name))
+const APPS = Array.map(APP_NAMES, name => AppName.make(name))
 
 // The row that shows the rest of them.
 export const ALL_STEPS = 'steps:all'

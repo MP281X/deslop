@@ -3,7 +3,7 @@ import {Array, Option, Schema, pipe} from 'effect'
 import type {SqlClient} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
-import {SERVICE_NAMES} from '@deslop/components/apps'
+import {APP_NAMES} from '@deslop/components/apps'
 import {AppName} from '@deslop/runtime/shared/activity'
 
 import {ServiceRun} from './contract.ts'
@@ -40,7 +40,7 @@ export function serviceRuns(sql: SqlClient.SqlClient) {
 					FROM resources WHERE ${where}
 				), heard AS MATERIALIZED (
 					SELECT *, max(coalesce(lastSpan, lastLog), coalesce(lastLog, lastSpan)) AS lastEvent
-					FROM recent WHERE (lastSpan IS NOT NULL OR lastLog IS NOT NULL) AND app IN ${sql.in(SERVICE_NAMES)}
+					FROM recent WHERE (lastSpan IS NOT NULL OR lastLog IS NOT NULL) AND app IN ${sql.in(APP_NAMES)}
 				), ranked AS (
 					SELECT *, row_number() OVER (PARTITION BY app, side ORDER BY lastEvent DESC, run DESC, id) AS place
 					FROM heard

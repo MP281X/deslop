@@ -3,7 +3,7 @@ import {Array, Effect, Filter, Option, Schema, Struct, pipe} from 'effect'
 import type {SqlClient, Statement} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
-import {SERVICE_NAMES} from '@deslop/components/apps'
+import {APP_NAMES} from '@deslop/components/apps'
 import {IDENTIFY_PATH} from '@deslop/runtime/shared/auth'
 import {MCP_PATH, RUNTIME_PATH} from '@deslop/runtime/shared/schema'
 
@@ -101,7 +101,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			INSERT INTO ${sql(StoredResource.table)} (service, runtime, run, version)
 			SELECT DISTINCT ${service}, value ->> 'runtime', value ->> 'run', value ->> 'version'
 			FROM json_each(${batch}, ${path})
-			WHERE (${appOf(sql, service)}) IN ${sql.in(SERVICE_NAMES)}
+			WHERE (${appOf(sql, service)}) IN ${sql.in(APP_NAMES)}
 			ON CONFLICT DO NOTHING
 		`
 	}

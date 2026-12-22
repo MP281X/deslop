@@ -4,7 +4,7 @@ import type {DateTime} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {SERVICE_NAMES} from '@deslop/components/apps'
+import {APP_NAMES} from '@deslop/components/apps'
 import {AppName, Runtime, TelemetryError} from '@deslop/runtime/shared/activity'
 import {RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
@@ -317,7 +317,7 @@ export function appName(service: ServiceName) {
 // The apps under apps/: telemetry from any other program is neither stored nor shown.
 export function ourService(service: ServiceName) {
 	const name: string = appName(service)
-	return Array.some(SERVICE_NAMES, app => app === name)
+	return Array.some(APP_NAMES, app => app === name)
 }
 
 // Trace ids as one JSON parameter, however many a query names.
