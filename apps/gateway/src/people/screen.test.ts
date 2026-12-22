@@ -11,7 +11,6 @@ import type {PersonAct, Role} from '@deslop/runtime/shared/identity'
 import {
 	Admission,
 	AdmissionTarget,
-	Asking,
 	answeredRows,
 	fits,
 	hasStood,
@@ -245,7 +244,7 @@ it('offers nothing more on someone already answered, until they ask again or are
 
 it('asks to remove only the very membership the question was about', () => {
 	const ken = personOf('github:3', 'ken', 'Member', {since: Option.some(hoursAgo(5))})
-	const asking = Option.some(Asking.make({act: 'remove', at: ken.since, id: ken.id}))
+	const asking = Option.some(AdmissionTarget.make({act: 'remove', at: ken.since, id: ken.id}))
 	function asked(person: ListedPerson) {
 		return Option.map(questionOf(AsyncResult.success([person]), asking, []), Struct.get('label'))
 	}

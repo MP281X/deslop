@@ -17,7 +17,7 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {confirmTitle} from '@deslop/components/components'
+import {removeTitle} from '@deslop/components/components'
 import {RECONNECTING, STATUS, ageOf, agoOf} from '@deslop/components/format'
 import {accountLabel} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
@@ -25,8 +25,7 @@ import {savedNotice, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError, UserId} from '@deslop/runtime/shared/auth'
 import {
 	ACTS,
-	AskedAct,
-	QUESTIONS,
+	REMOVE_NOTE,
 	ListedPerson,
 	PeopleReadError,
 	actsFor,
@@ -123,18 +122,11 @@ export const Answer = pipe(
 	})
 )
 
-// The person an admin is asked to confirm denying or removing.
-export class Asking extends Schema.Class<Asking, {readonly brand: unique symbol}>('gateway/Asking')({
-	act: AskedAct,
-	at: AdmissionTarget.fields.at,
-	id: UserId
-}) {}
-
-// The people an admin sees, their write to one, the writes accepted on this page, the people as they stood when the first was sent, and the person they are asked to confirm denying or removing, with the messages that fill them.
+// The people an admin sees, their write to one, the writes accepted on this page, the people as they stood when the first was sent, and the person they are asked to confirm removing, with the messages that fill them.
 export const peopleFields = {
 	admission: Schema.OptionFromOptional(Admission),
 	answered: Schema.Array(AdmissionTarget),
-	asking: Schema.OptionFromOptional(Asking),
+	asking: Schema.OptionFromOptional(AdmissionTarget),
 	// Empty until an answer is sent on this page; an answered row keeps its place in it until the directory reflects it.
 	frame: Schema.Array(ListedPerson),
 	people: PeopleRead,
@@ -145,7 +137,7 @@ export const peopleMessages = {
 	Admission: {error: Schema.OptionFromOptionalKey(Schema.String), id: UserId, viewer: UserId},
 	Answer: {answer: Answer},
 	CancelAsk: {},
-	Confirm: {act: AskedAct, id: UserId},
+	Confirm: {id: UserId},
 	People: {result: PeopleRead, viewer: UserId},
 	Stood: {requests: Schema.Array(Schema.String)}
 }
@@ -233,8 +225,8 @@ export function fits(person: Actable & {readonly role: Role}, act: PersonAct, an
 	)
 }
 
-// The question before an admin denies or removes someone, for as long as that act still fits them as the rows show them.
-export function questionOf(people: PeopleRead, asking: Option.Option<Asking>, answers: readonly Answer[]) {
+// The question before an admin removes someone, for as long as that still fits them as the rows show them.
+export function questionOf(people: PeopleRead, asking: Option.Option<AdmissionTarget>, answers: readonly Answer[]) {
 	return Option.flatMap(asking, asked =>
 		pipe(
 			readValue(people),
@@ -244,13 +236,7 @@ export function questionOf(people: PeopleRead, asking: Option.Option<Asking>, an
 					person => person.id === asked.id && isDrawnFor(person, asked) && fits(person, asked.act, answers)
 				)
 			),
-			Option.map(person => ({
-				act: asked.act,
-				confirm: QUESTIONS[asked.act].confirm,
-				id: person.id,
-				label: confirmTitle(QUESTIONS[asked.act].confirm, accountLabel(person.name)),
-				note: QUESTIONS[asked.act].note
-			}))
+			Option.map(person => ({id: person.id, label: removeTitle(accountLabel(person.name)), note: REMOVE_NOTE}))
 		)
 	)
 }
