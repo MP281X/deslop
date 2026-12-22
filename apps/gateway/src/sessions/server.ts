@@ -29,7 +29,7 @@ import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 import {ListedSession, SlotRequests, IDLE_DAYS, SLOTS, SLOT_MINUTES} from '@deslop/runtime/shared/identity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {CookieSession, DirectorySession, LiveSession, RequestCount} from './contract.ts'
+import {CookieSession, DirectorySession, LiveSession, RequestCount, RevokedSession} from './contract.ts'
 import type {SessionAct} from './contract.ts'
 import {sessionsMigrations} from './migrations.ts'
 
@@ -103,9 +103,9 @@ export class Sessions extends Context.Service<
 				}
 				const table = sql(CookieSession.table)
 				const counts = sql(RequestCount.table)
-				const revoked = sql('revoked_sessions')
+				const revoked = sql(RevokedSession.table)
 				const columns = sql.literal('id, userId, address, browser, createdAt, lastSeenAt, lastActivityAt')
-				yield* sweepDeletions('revoked_sessions', {
+				yield* sweepDeletions(RevokedSession.table, {
 					id: SessionId,
 					keys: ['sessions'],
 					purge: (id, due) =>

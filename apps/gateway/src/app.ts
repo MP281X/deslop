@@ -121,6 +121,17 @@ function reconcile(answers: readonly AdmissionTarget[], people: Model['people'])
 	return {answered, ...(Array.isReadonlyArrayEmpty(answered) && {frame: []})}
 }
 
+// Another page in place of this one, never a step back.
+function inPlace(route: GatewayRoute) {
+	return Command.asNoop(Router.Replace.make({route}))
+}
+
+// The same page with some of its choices changed.
+function searched($: Step, changes: Partial<Extract<GatewayRoute, {_tag: 'Home'}>['search']>) {
+	if (!isHome($.model.route)) return $.model
+	return $.run(inPlace(GatewayRoute.Home({search: {...$.model.route.search, ...changes}})))
+}
+
 function canReplace(model: Model) {
 	return (
 		AsyncResult.isSuccess(model.account) && Option.isSome(memberOf(model.account)) && AsyncResult.isSuccess(model.keys)
@@ -394,14 +405,10 @@ const Screen = Component.define({
 		const person = chosenPerson($.model)
 		const range = rangeOf($.model.route)
 		return [
-			pipe(
-				undoEnds($.model.deletions),
-				Option.map(attempt =>
-					Subscription.make('undo', attempt, offered =>
-						Stream.fromEffect(Effect.as(Effect.sleep(UNDO_SHOWN), Message.UndoExpired({attempt: offered})))
-					)
-				),
-				Option.getOrUndefined
+			...Array.map(Option.toArray(undoEnds($.model.deletions)), ends =>
+				Subscription.make('undo', ends, attempt =>
+					Stream.fromEffect(Effect.delay(Effect.succeed(Message.UndoExpired({attempt})), UNDO_SHOWN))
+				)
 			),
 			home &&
 				!isSavedRead($.model.account) &&
@@ -580,12 +587,10 @@ const Screen = Component.define({
 					}).run(actOn(found.admin.id, found.answer))
 					// Answered here, the link's request is done with, so nothing then says that somebody else answered it.
 					if (!isHome($.model.route) || !Option.contains($.model.route.search.request, found.answer.id)) return answered
-					return answered.run(
-						Command.asNoop(Router.Replace.make({route: personRoute($.model.route, $.model.route.search.person)}))
-					)
+					return answered.run(inPlace(personRoute($.model.route, $.model.route.search.person)))
 				}
 			}),
-		Back: $ => $.run(Command.asNoop(Router.Replace.make({route: GatewayRoute.Home({search: {}})}))),
+		Back: $ => $.run(inPlace(GatewayRoute.Home({search: {}}))),
 		CancelAsk: $ => $.evolve({asking: Option.none()}),
 		Confirm: ($, message) =>
 			Option.match(confirmable($.model, message), {
@@ -673,17 +678,7 @@ const Screen = Component.define({
 				replacing: Option.some(message.provider)
 			})
 		},
-		// Another person's page in place of this one's, never a step back.
-		OpenRequest: ($, message) => {
-			if (!isHome($.model.route)) return $.model
-			return $.run(
-				Command.asNoop(
-					Router.Replace.make({
-						route: GatewayRoute.Home({search: {...$.model.route.search, request: Option.some(message.id)}})
-					})
-				)
-			)
-		},
+		OpenRequest: ($, message) => searched($, {request: Option.some(message.id)}),
 		Others: ($, message) => {
 			if (!Option.exists(adminOf($.model.account), admin => admin.id === message.viewer)) return $.model
 			return $.set(settled({...$.model, others: message.result}))
@@ -702,24 +697,12 @@ const Screen = Component.define({
 		},
 		Pick: ($, message) => {
 			if (!isHome($.model.route)) return $.model
-			return $.run(Command.asNoop(Router.Replace.make({route: personRoute($.model.route, message.person)})))
+			return $.run(inPlace(personRoute($.model.route, message.person)))
 		},
 		// Another span for the spend: the same page, read again over it.
-		PickRange: ($, message) => {
-			if (!isHome($.model.route)) return $.model
-			return $.run(
-				Command.asNoop(
-					Router.Replace.make({
-						route: GatewayRoute.Home({
-							search: {
-								...$.model.route.search,
-								range: Option.liftPredicate(message.range, found => found !== SPEND_RANGE)
-							}
-						})
-					})
-				)
-			)
-		},
+		PickRange: ($, message) =>
+			searched($, {range: Option.liftPredicate(message.range, found => found !== SPEND_RANGE)}),
+
 		Restored: ($, message) => {
 			if (!isViewer($.model.account, message.viewer)) return $.model
 			const answer = undoAnswered($.model.deletions, {

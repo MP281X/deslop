@@ -82,7 +82,8 @@ export class ListedPerson extends Schema.Class<ListedPerson, {readonly brand: un
 	...Person.fields,
 	sessions: Schema.Array(Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis))
 }) {
-	static initials(person: ListedPerson) {
+	// Up to two, of anyone with a name.
+	static initials(person: {readonly fullName: Option.Option<string>; readonly name: string}) {
 		return person.fullName.pipe(
 			Option.getOrElse(() => person.name),
 			String.trim,

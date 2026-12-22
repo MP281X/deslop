@@ -134,6 +134,15 @@ export class AiKey extends Model.Class<AiKey>('AiKey')({
 	static readonly table = 'ai_keys'
 }
 
+// A key just revoked, kept until `deleteAt` for Undo alone: nothing calls with it, and it takes its own id as the row's.
+export class RevokedKey extends Model.Class<RevokedKey>('RevokedKey')({
+	...Struct.omit(AiKey.fields, ['keyId']),
+	deleteAt: Schema.DateTimeUtcFromMillis,
+	id: AiKeyId
+}) {
+	static readonly table = 'revoked_keys'
+}
+
 export class AiKeyIdentity extends Schema.Class<AiKeyIdentity, {readonly brand: unique symbol}>(
 	'gateway/AiKeyIdentity'
 )(Struct.pick(AiKey.fields, ['keyId', 'owner', 'provider'])) {}

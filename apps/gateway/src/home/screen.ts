@@ -1,4 +1,4 @@
-import {Array, HashMap, Option, Record, String, Struct, Tuple, pipe} from 'effect'
+import {Array, HashMap, Option, Record, Struct, Tuple, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -10,6 +10,7 @@ import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {sections} from '@deslop/components/sections'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import type {SessionId, UserId} from '@deslop/runtime/shared/auth'
+import {ListedPerson} from '@deslop/runtime/shared/identity'
 import type {SignedAccount} from '@deslop/runtime/shared/identity'
 
 import {GatewayRoute, isHome, readValue} from '#reads'
@@ -106,17 +107,6 @@ export function deviceSymbol(os: string): SFSymbol {
 	return os === 'iOS' || os === 'android' || os === 'Android' ? 'iphone' : 'laptopcomputer'
 }
 
-// Up to two initials, as `ListedPerson.initials` gives everyone else.
-function initialsOf(name: string) {
-	return pipe(
-		String.split(String.trim(name), /\s+/u),
-		Array.filter(String.isNonEmpty),
-		Array.take(2),
-		Array.map(word => String.toUpperCase(String.slice(word, 0, 1))),
-		Array.join('')
-	)
-}
-
 // Everyone with access and what they are signed in on: the tailnet's devices online now, then their browsers. The account id, never a display name, connects the reads; a device of someone Gateway does not know stays under its tailnet owner.
 export function seatsOf(
 	model: Model,
@@ -138,11 +128,15 @@ export function seatsOf(
 		[
 			...Array.map(Option.toArray(viewer), user => ({
 				id: user.id,
-				initial: initialsOf(Option.getOrElse(user.fullName, () => user.name)),
+				initial: ListedPerson.initials(user),
 				name: user.name
 			})),
 			...Array.map(members, person => ({id: person.id, initial: person.mark.initial, name: person.name})),
-			...Array.map(devices, device => ({id: device.ownerId, initial: initialsOf(device.owner), name: device.owner}))
+			...Array.map(devices, device => ({
+				id: device.ownerId,
+				initial: ListedPerson.initials({fullName: Option.none(), name: device.owner}),
+				name: device.owner
+			}))
 		],
 		Array.dedupeWith((one, other) => one.id === other.id),
 		Array.map(person => ({

@@ -5,6 +5,7 @@ import {
 	Effect,
 	Function,
 	Layer,
+	Match,
 	Option,
 	Predicate,
 	Schema,
@@ -280,13 +281,10 @@ export class Revoke extends Command.Service<Revoke>()('Gateway/Revoke', {
 						onFailure: error =>
 							Option.some(
 								RevokeFailure.make({
-									kind: pipe(
-										error,
-										Option.liftPredicate(Schema.is(WriteError)),
-										Option.match({
-											onNone: Function.constant('refused' as const),
-											onSome: lost => (lost.outcome === 'uncertain' ? 'unsure' : 'unsent')
-										})
+									kind: Match.value(error).pipe(
+										Match.when({outcome: 'uncertain'}, Function.constant('unsure' as const)),
+										Match.when(Schema.is(WriteError), Function.constant('unsent' as const)),
+										Match.orElse(Function.constant('refused' as const))
 									),
 									text: error.message
 								})

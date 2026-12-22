@@ -54,7 +54,8 @@ import {
 	AiRefusalError,
 	JsonBody,
 	keyProvider,
-	keyVerdict
+	keyVerdict,
+	RevokedKey
 } from './contract.ts'
 import type {AiSetKey} from './contract.ts'
 import {prepareInference} from './inference.ts'
@@ -216,8 +217,8 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 				WHERE secret <> excluded.secret
 			`
 		})
-		const revoked = sql('revoked_keys')
-		yield* sweepDeletions('revoked_keys', {
+		const revoked = sql(RevokedKey.table)
+		yield* sweepDeletions(RevokedKey.table, {
 			id: AiKeyId,
 			keys: ['revokedKeys'],
 			purge: (id, due) => sql`DELETE FROM ${revoked} WHERE id = ${id} AND deleteAt <= ${DateTime.toEpochMillis(due)}`

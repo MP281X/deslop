@@ -18,6 +18,15 @@ export class CookieSession extends Model.Class<CookieSession>('CookieSession')({
 	static readonly table = 'cookie_sessions'
 }
 
+// A browser just signed out, kept until `deleteAt` for Undo by whoever did it: no check reads it, so its cookie opens nothing.
+export class RevokedSession extends Model.Class<RevokedSession>('RevokedSession')({
+	...CookieSession.fields,
+	deleteAt: Schema.DateTimeUtcFromMillis,
+	revokedBy: UserId
+}) {
+	static readonly table = 'revoked_sessions'
+}
+
 // What the people list needs of a live session: who it belongs to and when it last did something.
 export class LiveSession extends Schema.Class<LiveSession, {readonly brand: unique symbol}>('gateway/LiveSession')({
 	lastActivityAt: CookieSession.fields.lastActivityAt,
