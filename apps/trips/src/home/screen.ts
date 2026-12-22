@@ -387,7 +387,7 @@ export const TripCard = Schema.Struct({
 			reading: Schema.Boolean,
 			symbol: Schema.String,
 			// Each traveller's place, with the code it is scanned by once their ticket is read.
-			tiles: Schema.Array(Schema.Struct({code: Told, name: Told, seat: Told})),
+			tiles: Schema.Array(Schema.Struct({code: Told, count: Told, seat: Told})),
 			to: Schema.String,
 			// The action that opens its Wallet pass, where no code of its own can be shown.
 			wallet: Schema.OptionFromOptionalKey(LegActionId)
@@ -395,13 +395,18 @@ export const TripCard = Schema.Struct({
 	)
 })
 
-// Each traveller's code over their seat and name; one code for everyone carries every seat, codes nobody is named on are only counted, and with no code the seats still stand.
+// `1 of 2`, for a code beside others that no seat tells apart.
+function orderOf(codes: readonly BoardingCode[], index: number) {
+	return Option.liftPredicate(`${Number.increment(index)} of ${codes.length}`, () => codes.length > 1)
+}
+
+// Each traveller's code over their seat; one code for everyone carries every seat, codes beside others with no seat to tell them apart are counted, and with no code the seats still stand.
 function tilesOf(leg: LegCard, codes: readonly BoardingCode[]) {
 	if (Array.isReadonlyArrayEmpty(codes)) {
 		return pipe(
 			leg.seats,
 			Array.filter(seat => Option.isSome(seat.seat)),
-			Array.map(seat => ({code: Option.none(), name: seat.name, seat: seat.seat}))
+			Array.map(seat => ({code: Option.none(), count: Option.none(), seat: seat.seat}))
 		)
 	}
 	const everyone = pipe(
@@ -411,39 +416,30 @@ function tilesOf(leg: LegCard, codes: readonly BoardingCode[]) {
 		Array.join(', '),
 		Option.liftPredicate(String.isNonEmpty)
 	)
-	return Array.map(codes, (found, index) =>
-		Option.match(found.traveller, {
-			onNone: () =>
-				codes.length === 1
-					? {code: Option.some(found.src), name: Option.none(), seat: everyone}
-					: {
-							code: Option.some(found.src),
-							name: Option.some(`${Number.increment(index)} of ${codes.length}`),
-							seat: Option.none()
-						},
-			onSome: traveller => {
-				const place = Array.findFirst(leg.seats, seat => seat.traveller === traveller)
-				return {
-					code: Option.some(found.src),
-					name: Option.flatMap(place, Struct.get('name')),
-					seat: Option.flatMap(place, Struct.get('seat'))
-				}
-			}
-		})
-	)
+	return Array.map(codes, (found, index) => {
+		const seat =
+			codes.length === 1 && Option.isNone(found.traveller)
+				? everyone
+				: pipe(
+						found.traveller,
+						Option.flatMap(traveller => Array.findFirst(leg.seats, place => place.traveller === traveller)),
+						Option.flatMap(Struct.get('seat'))
+					)
+		return {code: Option.some(found.src), count: Option.filter(orderOf(codes, index), () => Option.isNone(seat)), seat}
+	})
 }
 
-// How a ride is boarded: its codes, each with the seat it is for, or what opens its ticket where none can be read off it.
+// How a ride is boarded: its codes, each with the seat it is for or its count, or what opens its ticket where none can be read off it.
 export function boarding(leg: LegCard, screen: TripsScreen) {
 	const found = screen.codes(leg.id, screen.preview.codes)
 	const codes = Option.getOrElse(found, Array.empty<BoardingCode>)
 	return {
-		codes: Array.map(codes, code => ({
+		codes: Array.map(codes, (code, index) => ({
 			seat: pipe(
 				code.traveller,
 				Option.flatMap(traveller => Array.findFirst(leg.seats, seat => seat.traveller === traveller)),
 				Option.flatMap(Struct.get('seat')),
-				Option.orElse(() => Option.filter(leg.seat, () => codes.length === 1))
+				Option.orElse(() => (codes.length === 1 ? leg.seat : orderOf(codes, index)))
 			),
 			src: code.src
 		})),

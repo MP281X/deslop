@@ -57,6 +57,7 @@ struct PassPreview {
     let coach = text(tags["carNumber"])
       ?? printed(["coach", "carriage", "wagen", "carrozza", "vettura", "voiture", "coche", "car"])
     let person = tags["passengerName"] as? [String: Any]
+    // Only for telling whose code it is, never shown.
     let name = text(person?["givenName"]) ?? text(tags["passengerName"])
     let gate = text(tags["currentGate"]) ?? text(tags["departureGate"])
     let platform = text(tags["departurePlatform"])
@@ -69,7 +70,7 @@ struct PassPreview {
       post: (gate.map { ("Gate", $0) } ?? platform.map { ("Platform", $0) })
         .map { .init(label: $0.0, seenAt: nil, tone: nil, value: $0.1, was: nil) },
       reading: false, symbol: style["transitType"] as? String == "PKTransitTypeAir" ? "airplane" : "tram.fill",
-      tiles: seat != nil || picture != nil ? [.init(code: picture == nil ? nil : "0", name: name, seat: seat)] : [], to: to,
+      tiles: seat != nil || picture != nil ? [.init(code: picture == nil ? nil : "0", count: nil, seat: seat)] : [], to: to,
       wallet: nil)
   }
 

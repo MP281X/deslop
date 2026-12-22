@@ -40,10 +40,11 @@ struct TripCard: Decodable, Equatable, Sendable {
 
   struct Tile: Decodable, Equatable, Sendable {
     var code: String?
-    var name: String?
+    // `1 of 2`, where no seat tells it from the codes beside it.
+    var count: String?
     var seat: String?
 
-    var spoken: String { [seat.map { "Seat \($0)" }, name].compactMap { $0 }.joined(separator: ", ") }
+    var spoken: String { seat.map { "Seat \($0)" } ?? count ?? "" }
   }
 
   struct Leg: Decodable, Equatable, Identifiable, Sendable {
@@ -228,12 +229,7 @@ struct LegCard: View {
     } else if !leg.tiles.isEmpty {
       HStack(spacing: 16) {
         ForEach(Array(leg.tiles.enumerated()), id: \.offset) { _, tile in
-          HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(tile.seat ?? "").font(.headline)
-            Text(tile.name ?? "").font(.footnote).foregroundStyle(.secondary)
-          }
-          .accessibilityElement(children: .ignore)
-          .accessibilityLabel(tile.spoken)
+          Text(tile.seat ?? "").font(.headline).accessibilityLabel(tile.spoken)
         }
       }
     }
@@ -245,7 +241,7 @@ struct LegCard: View {
   }
 }
 
-// A code on its own white, its seat and name under it: always white, so a scanner reads it in the dark as in the light.
+// A code on its own white, its seat under it: always white, so a scanner reads it in the dark as in the light.
 private struct CodeTile: View {
   let tile: TripCard.Tile
   let image: UIImage?
@@ -263,15 +259,9 @@ private struct CodeTile: View {
         }
       }
       .aspectRatio(1, contentMode: .fit)
-      if tile.seat != nil || tile.name != nil {
-        HStack(alignment: .firstTextBaseline) {
-          Text(tile.seat ?? "").font(.headline)
-          Spacer(minLength: 4)
-          Text(tile.name ?? "").font(.footnote).foregroundStyle(.black.opacity(0.6))
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
-        .foregroundStyle(.black)
+      if let told = tile.seat ?? tile.count {
+        Text(told).font(.headline).lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(.black)
+          .frame(maxWidth: .infinity, alignment: .leading)
       }
     }
     .padding(10)

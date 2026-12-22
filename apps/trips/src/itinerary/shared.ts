@@ -136,10 +136,6 @@ function changeTo(flight: Flight, next: Flight) {
 	return {number, state: words.tight ? 'tight' : 'fine', text: words.label} satisfies Change
 }
 
-function firstName(name: string) {
-	return Array.headNonEmpty(String.split(String.trim(name), /\s+/u))
-}
-
 export function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOptions) {
 	const flight = day[index] ?? Array.headNonEmpty(day)
 	const current = options.current !== false
@@ -184,16 +180,8 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 
 	const carriage = pipe(bookedPlaces(flight).coaches, Array.join(' · '), Option.liftPredicate(String.isNonEmpty))
 
-	// Who travels, each with their own seat, by first name while that tells them apart.
-	const riders = ridersOf(flight)
-	const firstNames = Array.map(Array.getSomes(Array.map(riders, Struct.get('name'))), firstName)
-	const seats = Array.map(riders, traveller => ({
-		name: Option.map(traveller.name, name =>
-			Array.countBy(firstNames, found => found === firstName(name)) > 1 ? name : firstName(name)
-		),
-		seat: placeOf(traveller, flight.mode).seat,
-		traveller
-	}))
+	// Who travels, each with their own seat.
+	const seats = Array.map(ridersOf(flight), traveller => ({seat: placeOf(traveller, flight.mode).seat, traveller}))
 
 	// The change to the next leg. A next leg that will not run breaks the journey as surely as a missed one, so it always speaks; after a leg that will not run itself there is no change to make.
 	const onward = pipe(
