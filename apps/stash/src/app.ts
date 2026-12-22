@@ -1,11 +1,10 @@
 import {Array, Effect, Equal, Function, Option, Predicate, Record, Schema, Stream, String, Struct, pipe} from 'effect'
-import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Mount, Router, Subscription} from 'effect/ui'
 
 import {ownKey, pageKeys} from '@deslop/components/keys'
-import {chooseRow, chooseToolbar, searchEdit, wantPictures} from '@deslop/components/model'
+import {chooseRow, chooseToolbar, lostPicture, searchEdit, wantPictures} from '@deslop/components/model'
 import {
 	OPEN_SETTLES,
 	UNDO_SHOWN,
@@ -58,7 +57,7 @@ import {
 	initialModel,
 	keptFile,
 	landed,
-	loadPicture,
+	loadPictures,
 	paneOf,
 	retryPictures,
 	settle,
@@ -125,44 +124,6 @@ function toldDelete(
 function restore(undone: {readonly attempt: number; readonly row: NoteItem}) {
 	return Command.map(Delete.make({id: undone.row.id, undo: true}), failure =>
 		Message.Restored({attempt: undone.attempt, failure})
-	)
-}
-
-// Deletes a note at the tap and offers Undo. The open one gives its place to the next in the list, else the previous, else the empty page.
-function deleteNote($: Step, id: NoteId, now: DateTime.Utc) {
-	const listed = listedNotes($.model, now)
-	// An open note the list leaves out, such as one opened by its address, is deleted among all of them.
-	const rows = Array.some(listed, note => note.id === id) ? listed : shownNotes($.model)
-	return Option.match(
-		deleteRow($.model.deletions, {id, listed: shownNotes($.model), open: shownArticle($.model), rows}),
-		{
-			onNone: () => $.model,
-			onSome: gone => {
-				const next = {
-					...$.model,
-					// A save sent before this answers nothing about it.
-					capturing: Option.none<NoteId>(),
-					deletions: gone.deletions,
-					// A read again of it answers nothing any more.
-					waiting: Array.filter($.model.waiting, found => found.id !== id)
-				}
-				const send = Command.map(Delete.make({id, undo: false}), failure =>
-					Message.Deleted({attempt: gone.attempt, failure})
-				)
-				return Option.match(gone.opens, {
-					onNone: () => $.set(showing($.model, next)).run(send),
-					onSome: instead => {
-						const moved = showInstead(
-							$,
-							{...next, closed: articleOf($.model.route)},
-							Option.map(instead, Struct.get('id'))
-						)
-						// Whatever stands in its place now, also when its tag left with it and the list widened, waits to settle.
-						return moved.evolve({deletions: {...gone.deletions, settling: shownArticle(moved.model)}}).run(send)
-					}
-				})
-			}
-		}
 	)
 }
 
@@ -240,7 +201,6 @@ const Screen = Component.define({
 }).make({
 	init: $ => $.set(initialModel($.props.route)),
 	parts: (p, model) => {
-		const notes = shownNotes(model)
 		const notFound = StashRoute.isAnyOf(['NotFound'])(model.route)
 		const home = homeOf(model, p.props.now)
 		const rows = rowListOf(model.mounted, {q: queryParam(model.search.text), tag: home.rail.chosen}, () => ({
@@ -263,18 +223,8 @@ const Screen = Component.define({
 			),
 			// The viewer's close, its ✕, a swipe down, Escape or a click outside the picture.
 			closeViewer: p.part((el, event: string) => el.on(event, Message.CloseViewer())),
-			confirmDelete: p.part((el, event: string, id: NoteId) => el.on(event, Message.ConfirmDelete({id}))),
 			// Deletes a note at once, with Undo to take it back.
 			deleteNote: p.part((el, event: string, id: NoteId) => el.on(event, Message.DeleteNote({id}))),
-			deleting: model.deleting,
-			deletingFrom: model.deletingFrom,
-			// The note Delete asks about, as its row reads.
-			deletingRow: pipe(
-				notes,
-				Array.findFirst(note => Option.contains(model.deleting, note.id)),
-				Option.map(note => libraryRow(note, p.props.now))
-			),
-			dismissDelete: p.part((el, event: string) => el.on(event, Message.DismissDelete())),
 			// OK on the alert that says why an action failed.
 			dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissedProblem())),
 			// The tag rail's choice: a tag narrows the notes to it, none shows them all.
@@ -284,6 +234,14 @@ const Screen = Component.define({
 				el.on(event, () => (String.isEmpty(model.search.text) ? Message.CloseSearch() : undefined))
 			),
 			loadPicture: p.part((el, event: string, key: string) => el.on(event, Message.LoadPicture({key}))),
+			// A row's kept picture that would not load; a source's logo is not one of them.
+			lostPicture: p.part(
+				lostPicture(lost =>
+					Option.liftPredicate(Message.Thumbnail({file: Option.none(), key: lost.picture}), () =>
+						Predicate.isNotUndefined(model.thumbnails[lost.picture])
+					)
+				)
+			),
 			matchText: Option.getOrElse(rows.found, () => matchText('')),
 			notesRead: paneOf(model.notes),
 			openHome: p.part((el, event: string) => el.on(event, Message.Home())),
@@ -350,6 +308,7 @@ const Screen = Component.define({
 			viewPicture: p.part((el, event: string, src: string) => el.on(event, Message.ViewPicture({src}))),
 			// The notes whose rows wait, dimmed, on a write.
 			waiting: waitingNotes(model),
+			wantPictures: p.part(wantPictures(keys => Message.LoadPictures({keys}))),
 			// Each ended write, for its haptic.
 			writes: model.writes
 		}
@@ -468,15 +427,46 @@ const Screen = Component.define({
 			if (!Option.contains(shownArticle($.model), input.id)) return $.model
 			return $.evolve({article: input.result})
 		},
-		AskDelete: ($, input) => $.evolve({deleting: Option.some(input.id), deletingFrom: input.from}),
 		Back: back,
 		CloseSearch: $ => keepQuery($.set(showing($.model, changeSearch($.model, ''))), $.model.route, ''),
 		CloseViewer: $ => $.evolve({viewing: Option.none()}),
-		ConfirmDelete: ($, input) =>
-			Option.contains($.model.deleting, input.id)
-				? deleteNote($.evolve({deleting: Option.none()}), input.id, $.props.now)
-				: $.model,
-		DeleteNote: ($, input) => deleteNote($, input.id, $.props.now),
+		// Deletes a note at the tap and offers Undo. The open one gives its place to the next in the list, else the previous, else the empty page.
+		DeleteNote: ($, input) => {
+			const listed = listedNotes($.model, $.props.now)
+			// An open note the list leaves out, such as one opened by its address, is deleted among all of them.
+			const rows = Array.some(listed, note => note.id === input.id) ? listed : shownNotes($.model)
+			return Option.match(
+				deleteRow($.model.deletions, {id: input.id, listed: shownNotes($.model), open: shownArticle($.model), rows}),
+				{
+					onNone: () => $.model,
+					onSome: gone => {
+						const next = {
+							...$.model,
+							// A save sent before this answers nothing about it.
+							capturing: Option.none<NoteId>(),
+							deletions: gone.deletions,
+							// A read again of it answers nothing any more.
+							waiting: Array.filter($.model.waiting, found => found.id !== input.id)
+						}
+						const send = Command.map(Delete.make({id: input.id, undo: false}), failure =>
+							Message.Deleted({attempt: gone.attempt, failure})
+						)
+						return Option.match(gone.opens, {
+							onNone: () => $.set(showing($.model, next)).run(send),
+							onSome: instead => {
+								const moved = showInstead(
+									$,
+									{...next, closed: articleOf($.model.route)},
+									Option.map(instead, Struct.get('id'))
+								)
+								// Whatever stands in its place now, also when its tag left with it and the list widened, waits to settle.
+								return moved.evolve({deletions: {...gone.deletions, settling: shownArticle(moved.model)}}).run(send)
+							}
+						})
+					}
+				}
+			)
+		},
 		Deleted: ($, input) =>
 			toldDelete(
 				$,
@@ -486,7 +476,6 @@ const Screen = Component.define({
 				}),
 				input.failure
 			),
-		DismissDelete: $ => $.evolve({deleting: Option.none()}),
 		DismissedProblem: $ => $.evolve({problem: Option.none()}),
 		DropRead: ($, input) =>
 			Option.match(input.input, {
@@ -503,7 +492,8 @@ const Screen = Component.define({
 					StashRoute.Home({search: {q: queryParam($.model.search.text), tag: tagOf($.model.route)}})
 				)
 			),
-		LoadPicture: loadPicture,
+		LoadPicture: ($, input) => loadPictures($, [input.key]),
+		LoadPictures: ($, input) => loadPictures($, input.keys),
 		Notes: ($, input) => {
 			const next = $.set(showing($.model, landed($.model, input.result)))
 			// A share queued while offline keeps its capture id. Never replay a screen action on reconnect.

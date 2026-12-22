@@ -302,14 +302,6 @@ it('preserves the link and offers another read when its site did not answer', ()
 	assert.strictEqual(row.line, 'Failed · The link could not be loaded.')
 })
 
-it('withdraws a delete question if another read starts or the save disappears', () => {
-	const failed = AsyncResult.success([note('failed')])
-	const asking = {...listing(failed), deleting: Option.some(ID)}
-	assert.deepStrictEqual(landed(asking, failed).deleting, Option.some(ID))
-	assert.deepStrictEqual(landed(asking, AsyncResult.success([note('organizing')])).deleting, Option.none())
-	assert.deepStrictEqual(landed(asking, AsyncResult.success([])).deleting, Option.none())
-})
-
 it('drops the previous article body before showing the next title', () => {
 	const second = NoteId.make('00000000-0000-4000-8000-000000000002')
 	const first = note('ready')

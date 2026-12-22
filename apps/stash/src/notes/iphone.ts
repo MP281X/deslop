@@ -4,7 +4,6 @@ import {DELETE, deleteItem} from '@deslop/components/components'
 import {NOT_FOUND} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import type {ToolbarAction} from '@deslop/components/model'
-import {confirmFrom} from '@deslop/components/native/confirmation'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import type {FontWeight, TextStyle} from '@deslop/components/native/modifiers'
@@ -19,7 +18,7 @@ import {APP_TINTS, IPHONE_MARK, iphonePalettes} from '@deslop/components/tokens'
 
 import type {StashScreen} from '#app'
 
-import {DELETE_IMPACT, NOTE_GONE, NOTE_WORDS, READ_AGAIN, MORE, filterBy, openOn, type libraryRow} from './screen.ts'
+import {NOTE_GONE, NOTE_WORDS, READ_AGAIN, MORE, filterBy, openOn, type libraryRow} from './screen.ts'
 import {inlineRuns, markdownBlocks, pictureGroups, runsText} from './shared.ts'
 import type {InlinePicture, MarkdownBlock, MarkdownRun} from './shared.ts'
 
@@ -298,7 +297,7 @@ const noteData = rowsOf((note: ReturnType<typeof libraryRow>, look: NoteLook) =>
 				? [
 						{
 							destructive: true,
-							id: `ask:${note.id}`,
+							id: `remove:${note.id}`,
 							label: DELETE.label,
 							place: 'swipe' as const,
 							symbol: DELETE.symbol
@@ -334,7 +333,7 @@ const noteData = rowsOf((note: ReturnType<typeof libraryRow>, look: NoteLook) =>
 					Option.map(look.picture, wants => ({
 						kind: 'picture' as const,
 						source: Option.getOrUndefined(look.file),
-						wants: Option.isSome(look.file) ? undefined : wants
+						wants
 					}))
 				),
 		found: look.found,
@@ -590,20 +589,8 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 						})
 					]
 				: []
-			const remove = screen.canCapture ? [deleteItem(`delete:${note.id}`, {disabled: pending})] : []
-			// Delete asks from the headline it names, as the system's dialog grows out of what asked.
-			const asked = screen.canCapture
-				? confirmFrom<never>(system, head, {
-						action: DELETE.label,
-						asked: Option.contains(screen.deleting, note.id) && screen.deletingFrom === 'detail',
-						confirm: (el, event) => screen.confirmDelete(el, event, note.id),
-						dismiss: screen.dismissDelete,
-						message: DELETE_IMPACT,
-						symbol: DELETE.symbol,
-						title: NOTE_WORDS.delete(note.title)
-					})
-				: head
-			const lead = section<never>(system, 'article', '', [asked, failure(screen, theme, note)])
+			const remove = screen.canCapture ? [deleteItem(`remove:${note.id}`, {disabled: pending})] : []
+			const lead = section<never>(system, 'article', '', [head, failure(screen, theme, note)])
 			return {
 				content: () =>
 					list<never>(system, {key: `article:${note.id}`, rows: [lead, section<never>(system, 'body', '', body)]}),
@@ -611,7 +598,7 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 				read: screen.articleRead,
 				// The bar carries only Back and the note's actions; its headline leads its text, whole.
 				title: '',
-				// More at the rail's end holds Open on its site, then Delete, which asks from the headline: the system's own overflow, so the rail shows its symbol in every pose. A lone action stands in the bar itself, since a menu of one is one tap too many.
+				// More at the rail's end holds Open on its site, then Delete: the system's own overflow, so the rail shows its symbol in every pose. A lone action stands in the bar itself, since a menu of one is one tap too many.
 				toolbar: {
 					actions: Array.match([...original, ...remove], {
 						onEmpty: Array.empty<ToolbarAction>,

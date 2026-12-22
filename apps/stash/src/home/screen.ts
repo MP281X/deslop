@@ -25,9 +25,9 @@ import type {Component} from 'effect/ui'
 import {ageOf, dayOf, inZone} from '@deslop/components/format'
 import {focusTarget} from '@deslop/components/keys'
 import {executableMark} from '@deslop/components/marks'
-import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {LOADING, READY} from '@deslop/components/panes'
 import {NO_DELETIONS, deletionsOf, isDeleting, rowsRead, shownRows} from '@deslop/components/undo'
-import {blockingFailure, readCause} from '@deslop/runtime/client/live-stream'
+import {blockingFailure, failedPane, readCause} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -86,9 +86,6 @@ export class Waiting extends Schema.Class<Waiting, {readonly brand: unique symbo
 	settled: Schema.Boolean
 }) {}
 
-export type AskedFrom = typeof AskedFrom.Type
-export const AskedFrom = Schema.Literals(['row', 'detail'])
-
 // What the screen keeps: the reads, the search typed, the pictures kept on the device, the saves the share extension could not hand over, the writes in flight, how many writes ended and how the last one did, and what the last failed action said.
 export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- an effect/ui Model, whose evolve updates drop a class prototype
@@ -100,9 +97,6 @@ export const Model = Schema.Struct({
 	capturing: Schema.Option(NoteId),
 	// The note whose page was open when it was deleted, so Undo opens that page again, wherever the person went since.
 	closed: Schema.Option(NoteId),
-	deleting: Schema.Option(NoteId),
-	// Where Delete was asked, so its question grows out of that place alone: a row's swipe, or the open note's bar.
-	deletingFrom: AskedFrom,
 	// The notes deleted and not yet settled, and the one Undo offered.
 	deletions: deletionsOf(NoteItem.json),
 	// The shares whose delete is in flight, gone from the list until it fails.
@@ -137,17 +131,14 @@ export const Message = UiSchema.TaggedEnum({
 	// A tag a search named or a note carries becomes the search's `#tag`.
 	ApplyTag: {tag: TagName},
 	Article: {id: NoteId, result: Model.fields.article},
-	AskDelete: {from: AskedFrom, id: NoteId},
 	Back: {},
 	// Escape in the web's search field, or leaving it empty.
 	CloseSearch: {},
 	// The viewer's close, a swipe down on the iPhone, Escape or a click outside the picture on the web.
 	CloseViewer: {},
-	ConfirmDelete: {id: NoteId},
 	// Deletes at once and offers Undo.
 	DeleteNote: {id: NoteId},
 	Deleted: {attempt: Schema.Int, failure: Schema.Option(WriteFailure)},
-	DismissDelete: {},
 	DismissedProblem: {},
 	DropRead: {input: Schema.OptionFromOptional(DroppedItem), problem: Schema.OptionFromOptional(Schema.String)},
 	Dropped: {offer: CaptureOffer},
@@ -156,6 +147,8 @@ export const Message = UiSchema.TaggedEnum({
 	// The app's mark: the notes with nothing open.
 	Home: {},
 	LoadPicture: {key: Schema.String},
+	// The pictures of the rows on screen, asked for together.
+	LoadPictures: {keys: Schema.Array(Schema.String)},
 	Notes: {result: Model.fields.notes},
 	OpenArticle: {id: NoteId},
 	// A note's original, opened outside Stash.
@@ -201,8 +194,6 @@ export function initialModel(route: StashRoute): Model {
 		asked: 0,
 		capturing: Option.none(),
 		closed: Option.none(),
-		deleting: Option.none(),
-		deletingFrom: 'row',
 		deletions: NO_DELETIONS,
 		discarding: [],
 		duplicate: Option.none(),
@@ -359,9 +350,14 @@ export function retryPictures(model: Model) {
 	return Record.filter(model.thumbnails, result => result !== 'failed')
 }
 
-export function loadPicture($: Component.Step<Model, Message, never>, input: Extract<Message, {_tag: 'LoadPicture'}>) {
-	if (Record.has($.model.thumbnails, input.key)) return $.model
-	return $.run(Command.map(LoadPicture.make({key: input.key}), file => Message.Thumbnail({file, key: input.key})))
+export function loadPictures($: Component.Step<Model, Message, never>, keys: readonly string[]) {
+	return $.run(
+		...pipe(
+			keys,
+			Array.filter(key => !Record.has($.model.thumbnails, key)),
+			Array.map(key => Command.map(LoadPicture.make({key}), file => Message.Thumbnail({file, key})))
+		)
+	)
 }
 
 export function keptFile(thumbnails: Model['thumbnails'], key: string) {
@@ -397,15 +393,6 @@ export function landed(model: Model, notes: Model['notes']) {
 	})
 	return {
 		...model,
-		deleting: Option.filter(model.deleting, id =>
-			Array.some(
-				listed,
-				note =>
-					note.id === id &&
-					note.status !== 'organizing' &&
-					Array.some(valueOf(model.notes), prior => prior.id === id && prior.status === note.status)
-			)
-		),
 		deletions: Option.match(AsyncResult.value(notes), {
 			onNone: () => model.deletions,
 			onSome: read => rowsRead(model.deletions, read)
@@ -712,6 +699,6 @@ export function withTag(query: string, tag: TagName) {
 export function paneOf(read: AsyncResult.AsyncResult<unknown, unknown>, noun = 'notes') {
 	return Option.match(blockingFailure(read), {
 		onNone: () => (Option.isNone(AsyncResult.value(read)) ? LOADING : READY),
-		onSome: cause => PaneRead.Failed({cause: readCause(cause, 'Stash'), noun})
+		onSome: cause => failedPane(cause, {app: 'Stash', noun, why: readCause(cause, 'Stash')})
 	})
 }

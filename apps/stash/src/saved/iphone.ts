@@ -120,6 +120,7 @@ export function saved(screen: StashScreen, theme: Theme, layout: ColumnLayout) {
 		accent: APP_TINTS.stash[theme.scheme],
 		choose: screen.rowChoice,
 		key: 'home',
+		lost: screen.lostPicture,
 		open: screen.chosen,
 		sections: [
 			...tagRail(screen, theme),
