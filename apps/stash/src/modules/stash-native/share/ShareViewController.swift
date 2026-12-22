@@ -1,16 +1,22 @@
 import ImageIO
 import PDFKit
-import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-// Tapping Stash queues the share in the App Group as a file the background session sends, and the card confirms it
+// Tapping Stash queues the share in the App Group as a file the background session sends, and the card shows the post
 // with Undo before it closes; Stash sends it again until the server takes or refuses it. A share that cannot be queued
 // stays, to say why.
-final class ShareViewController: ShareHostController {
-  override var words: ShareWords { ShareWords(saving: "Saving to Stash", saved: "Saved to Stash") }
+final class ShareViewController: ShareCardController {
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    guard let context = extensionContext else { return }
+    let post = SharedPost(
+      preview: preview(context), detail: { [unowned self] in await self.detail(context) },
+      queue: { [unowned self] in try await self.queue(context) })
+    show(ShareSheet(post: post) { [weak self] in self?.finish(kept: $0) })
+  }
 
-  override func preview(_ context: NSExtensionContext) -> SharePreview {
+  private func preview(_ context: NSExtensionContext) -> SharePreview {
     let items = context.inputItems.compactMap { $0 as? NSExtensionItem }
     let providers = items.flatMap { $0.attachments ?? [] }
     func text(_ shared: NSAttributedString?) -> String? {
@@ -20,10 +26,10 @@ final class ShareViewController: ShareHostController {
     let title = items.lazy.compactMap { text($0.attributedContentText) ?? text($0.attributedTitle) }.first
       ?? providers.lazy.compactMap(\.suggestedName).first
     let kind = SharedKind(providers)
-    return SharePreview(title: title ?? kind.name, source: title == nil ? "" : kind.name, thumbnail: nil, symbol: kind.symbol)
+    return SharePreview(title: title ?? kind.name, source: title == nil ? "" : kind.name, picture: nil, symbol: kind.symbol)
   }
 
-  override func detail(_ context: NSExtensionContext) async -> SharePreview? {
+  private func detail(_ context: NSExtensionContext) async -> SharePreview {
     var read = preview(context)
     let providers = context.inputItems.compactMap { ($0 as? NSExtensionItem)?.attachments }.flatMap { $0 }
     if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }),
@@ -34,11 +40,11 @@ final class ShareViewController: ShareHostController {
       if read.source.isEmpty { read.title = url.absoluteString }
       read.source = SharedKind.source(of: url)
     }
-    read.thumbnail = await SharePreview.thumbnail(from: providers)
+    read.picture = await SharedPicture.first(of: providers)
     return read
   }
 
-  override func queue(_ context: NSExtensionContext) async throws -> ShareUndo {
+  private func queue(_ context: NSExtensionContext) async throws -> ShareUndo {
     let upload = try Upload()
     var providers = ShareProviders(context)
     let shared = try await SharedText.read(from: context, providers: &providers)
@@ -145,7 +151,7 @@ private struct QueuedUpload: @unchecked Sendable {
   let body: URL
   let task: URLSessionUploadTask
 
-  func undo() async throws -> String? {
+  func undo() async throws {
     let answer = ShareAnswer.file(for: body)
     let left = FileManager.default.fileExists(atPath: answer.path) || task.countOfBytesSent > 0
     try? FileManager.default.removeItem(at: body)
@@ -161,7 +167,6 @@ private struct QueuedUpload: @unchecked Sendable {
       // A share that never left the phone has nothing on the server to take back.
       if left { throw UndoFailed() }
     }
-    return nil
   }
 }
 
