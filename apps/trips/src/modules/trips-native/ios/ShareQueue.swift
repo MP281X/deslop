@@ -58,12 +58,14 @@ struct ShareQueue: Sendable {
     return bodies(from: queued)
   }
 
-  // Takes apart the shares a sheet was cut short in.
-  func finish(before: Date) {
+  // Takes apart the shares a sheet was cut short in, and names the ones it may still be busy with.
+  func finish(before: Date) -> [String] {
     let queued = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])
-    for batch in queued ?? [] where batch.pathExtension == "batch" {
+    return (queued ?? []).filter { $0.pathExtension == "batch" }.compactMap { batch in
       let changed = (try? batch.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-      if changed < before { _ = bodies(from: batch) }
+      if changed >= before { return Self.id(batch) }
+      _ = bodies(from: batch)
+      return nil
     }
   }
 

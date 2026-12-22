@@ -26,9 +26,9 @@ private enum SharedTicket {
         || $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
         || $0.hasItemConformingToTypeIdentifier(UTType.image.identifier)
     }
-    // An image takes the words beside it as its own. Beside any other ticket, a calendar event or a file is one more; the words of a message are not.
+    // An image takes the words beside it as its own, and does without a message's it cannot read. Beside any other ticket, a calendar event or a file is one more; the words of a message are not.
     let captioned = attachments.count == 1 && attachments[0].hasItemConformingToTypeIdentifier(UTType.image.identifier)
-    let others = attachments.isEmpty || captioned ? [] : providers.filter { provider in
+    let files = providers.filter { provider in
       !attachments.contains { $0 === provider }
         && [UTType.calendarEvent, .fileURL].contains { provider.hasItemConformingToTypeIdentifier($0.identifier) }
     }
@@ -42,7 +42,7 @@ private enum SharedTicket {
         guard text.utf16.count <= 60_000 else { throw failure("Share up to 60,000 characters.") }
         try queue.copy(Data(text.utf8), kind: "txt", into: batch)
       }
-      for provider in others {
+      for provider in attachments.isEmpty || captioned ? [] : files {
         let text = try await text(from: [provider], content: [])
         guard !text.isEmpty else { throw failure("One of the files can’t be read.") }
         guard text.utf16.count <= 60_000 else { throw failure("Share up to 60,000 characters.") }
@@ -52,7 +52,7 @@ private enum SharedTicket {
         // A preview and the itinerary it accompanies are one import. A broken preview can still leave usable text.
         var caption = ""
         if captioned {
-          caption = (try? await text(from: providers, content: content)) ?? ""
+          do { caption = try await text(from: providers, content: content) } catch { if !files.isEmpty { throw error } }
         }
         let (data, kind) = try await read(provider, caption: caption)
         try queue.copy(data, kind: kind, into: batch)

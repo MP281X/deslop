@@ -76,7 +76,8 @@ actor PendingShares {
     var accepted = 0
     var queued: [[String: Any]] = []
     let now = Date()
-    queue.finish(before: now.addingTimeInterval(-15))
+    // Trips looks again while anything is sending.
+    for id in queue.finish(before: now.addingTimeInterval(-15)) { queued.append(["_tag": "Sending", "id": id]) }
     for body in try manager.contentsOfDirectory(at: queue.folder, includingPropertiesForKeys: [.contentModificationDateKey])
     where ShareQueue.types[body.pathExtension] != nil {
       let id = body.deletingPathExtension().lastPathComponent
