@@ -1,35 +1,54 @@
 import {Array, Equal, Function, HashMap, Option, Predicate, Result, Struct, pipe} from 'effect'
 
-import {Manifest, Position, ProgressPoint, ReadingChapter, readingAt} from '#chapters/contract.ts'
+import {Manifest, Position, ProgressPoint, ReadingChapter} from '#chapters/contract.ts'
 import type {ChapterKey, ProgressVersion} from '#chapters/contract.ts'
 import {Progress, Unsent} from '#chapters/shared.ts'
 import type {PlannedSave} from '#chapters/shared.ts'
 
 export type UnsentPlaces = HashMap.HashMap<ChapterKey, Unsent>
 
-// Reading on from the place kept, or from the one the server last showed. Turning back keeps a chapter finished, as it does on the server.
-export function recorded(places: UnsentPlaces, save: PlannedSave, progress: Option.Option<Progress>): UnsentPlaces {
+// Nothing is left to send: the server stands where the phone does.
+export function isSettled(place: Unsent) {
+	return Array.isReadonlyArrayEmpty(place.sent) && Option.contains(place.seen, place.position)
+}
+
+// Where a page is read on from. The place still kept, or the one the server took from this phone, unless the page was turned over something newer.
+function continues(kept: Unsent, save: PlannedSave) {
+	return !isSettled(kept) || (kept.base.epoch === save.base.epoch && kept.base.version >= save.base.version)
+}
+
+// Turning back keeps a chapter finished, as it does on the server.
+export function recorded(places: UnsentPlaces, save: PlannedSave): UnsentPlaces {
 	const key = save.intent.chapter
-	const kept = Option.getOrUndefined(HashMap.get(places, key))
-	const seen = kept?.seen ?? Option.flatMap(progress, shown => readingAt(shown.positions, key))
+	const kept = HashMap.get(places, key)
+	const from = pipe(
+		kept,
+		Option.filter(place => continues(place, save)),
+		Option.match({
+			onNone: () => ({
+				base: save.base,
+				position: save.seen,
+				seen: save.seen,
+				// Across a restart either run can be the newer one, so the place the server took stays known as this phone's own.
+				sent: pipe(
+					kept,
+					Option.filter(place => place.base.epoch !== save.base.epoch),
+					Option.map(Struct.get('position')),
+					Option.toArray
+				)
+			}),
+			onSome: place => ({base: place.base, position: Option.some(place.position), seen: place.seen, sent: place.sent})
+		})
+	)
 	return pipe(
-		Position.commit(save.intent, save.pages, Predicate.isUndefined(kept) ? seen : Option.some(kept.position)),
+		Position.commit(save.intent, save.pages, from.position),
 		Result.getOrElse(Option.none<Position>),
 		Option.match({
 			onNone: () => places,
 			onSome: position =>
-				HashMap.set(
-					places,
-					key,
-					Unsent.make({base: kept?.base ?? save.base, key, position, seen, sent: kept?.sent ?? []})
-				)
+				HashMap.set(places, key, Unsent.make({base: from.base, key, position, seen: from.seen, sent: from.sent}))
 		})
 	)
-}
-
-// Nothing is left to send: the server stands where the phone does.
-export function isSettled(place: Unsent) {
-	return Array.isReadonlyArrayEmpty(place.sent) && Option.contains(place.seen, place.position)
 }
 
 // The places the live progress does not show yet. One the server took leaves once its commit arrives.
@@ -76,11 +95,13 @@ export function withUnsent(progress: Progress, places: UnsentPlaces) {
 	)
 }
 
-// A chapter's page list opens at the place the phone kept for it.
+// A chapter's page list opens at the place the phone kept for it. One the server took counts only over a page list from before that, never over a later change made elsewhere.
 export function manifestWithUnsent(places: UnsentPlaces) {
 	return (manifest: Manifest) => {
 		const place = Option.getOrUndefined(HashMap.get(places, manifest.key))
 		if (Predicate.isUndefined(place) || !Manifest.isAnyOf(['Selected'])(manifest)) return manifest
+		const listed: ProgressVersion = manifest.chapter.base
+		if (isSettled(place) && (place.base.epoch !== listed.epoch || place.base.version <= listed.version)) return manifest
 		return {
 			...manifest,
 			chapter: ReadingChapter.make(Struct.assign(manifest.chapter, {reading: Option.some(place.position)}))

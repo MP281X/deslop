@@ -134,13 +134,15 @@ export function opened<Model extends ChaptersModel>(model: Model) {
 					// Preloading a neighbour must never count as opening it.
 					const pending: readonly PlannedSave[] =
 						Option.isNone(shown.reading) &&
-						AsyncResult.isSuccess(model.manifest) &&
+						// An iPhone keeps what it reads from its saved copy too.
+						(model.native || AsyncResult.isSuccess(model.manifest)) &&
 						!HashMap.has(model.places, keyOf(shown))
 							? [
 									PlannedSave.make({
 										base: shown.base,
 										intent: ReadingIntent.cases.Turn.make({chapter: keyOf(shown), page: 0}),
-										pages: shown.pages.length
+										pages: shown.pages.length,
+										seen: shown.reading
 									})
 								]
 							: []

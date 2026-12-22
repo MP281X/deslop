@@ -128,7 +128,10 @@ export class Position extends Schema.Class<Position, {readonly brand: unique sym
 		return ReadingIntent.match(intent, {
 			Finish: () => Result.succeed<Option.Option<Position>>(last),
 			Mark: mark => Result.succeed(mark.read ? last : Option.none<Position>()),
-			Resume: kept => turned(Option.some(Position.make({done: kept.done, page: kept.page})), kept.page),
+			Resume: kept => {
+				const done = kept.done || Option.exists(before, position => position.done)
+				return turned(Option.some(Position.make({done, page: kept.page})), kept.page)
+			},
 			Turn: turn => turned(before, turn.page)
 		})
 	}

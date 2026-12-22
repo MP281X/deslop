@@ -16,6 +16,7 @@ import {
 	Stream,
 	SubscriptionRef,
 	Tuple,
+	flow,
 	pipe
 } from 'effect'
 
@@ -295,20 +296,26 @@ export const makeCatalogue = Effect.gen(function* () {
 				const base = ProgressVersion.make({epoch, version: point?.version ?? 0})
 				// Another reader's commit is not the base this intent was decided against.
 				if (!Equal.equals(save.base, base)) return ReadingWrite.cases.Stale.make({base, reading: before})
-				const count = yield* readPageCount(chapter).pipe(
-					Effect.flatMap(Effect.fromOption),
-					Effect.flatMap(row => Effect.fromOption(row.pageCount)),
-					Effect.mapError(cause =>
-						ReadingError.make({cause: Option.some(cause), message: 'The chapter is unavailable.'})
+				const reading = yield* Effect.mapBoth(readPageCount(chapter), {
+					onFailure: cause => ReadingError.make({cause: Option.some(cause), message: 'The chapter is unavailable.'}),
+					onSuccess: flow(
+						Option.flatMap(Struct.get('pageCount')),
+						Option.match({
+							onNone: () => Result.fail('The chapter is unavailable.'),
+							onSome: pages =>
+								Result.mapError(
+									Position.commit(save.intent, pages, before),
+									Function.constant('The chapter’s pages changed before this page could be saved.')
+								)
+						})
 					)
-				)
-				const reading = Position.commit(save.intent, count, before)
+				})
 				if (Result.isFailure(reading)) {
-					// A kept place whose page is gone is outdated, not a problem to report.
+					// A kept place whose chapter or page is gone is outdated, not a problem to report or to try again.
 					if (ReadingIntent.isAnyOf(['Resume'])(save.intent)) {
 						return ReadingWrite.cases.Stale.make({base, reading: before})
 					}
-					return yield* ReadingError.make({message: 'The chapter’s pages changed before this page could be saved.'})
+					return yield* ReadingError.make({message: reading.failure})
 				}
 				if (Equal.equals(reading.success, before)) return ReadingWrite.cases.Saved.make({base})
 				yield* pipe(

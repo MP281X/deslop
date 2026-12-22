@@ -22,15 +22,17 @@ import {Atom, AtomRegistry} from 'effect/reactivity'
 import {WriteError} from '@deslop/runtime/client/protocol'
 
 import {unsentWrites} from './screen.ts'
-import {isSettled, recorded, stillUnsent, withUnsent} from './shared.ts'
+import {isSettled, manifestWithUnsent, recorded, stillUnsent, withUnsent} from './shared.ts'
 import type {UnsentPlaces} from './shared.ts'
 
 import {
 	ChapterIdentity,
 	ChapterNumber,
+	Manifest,
 	Position,
 	ProgressPoint,
 	ProgressVersion,
+	ReadingChapter,
 	ReadingIntent,
 	ReadingWrite,
 	keyOf,
@@ -64,11 +66,26 @@ function read(places: UnsentPlaces, last: Server, pages: readonly number[]) {
 			PlannedSave.make({
 				base: ProgressVersion.make(last),
 				intent: ReadingIntent.cases.Turn.make({chapter, page}),
-				pages: PAGES
-			}),
-			Option.some(progressOf(last))
+				pages: PAGES,
+				seen: last.reading
+			})
 		)
 	)
+}
+
+// The page list the server answers with, read at the place the phone opens it.
+function openedAt(places: UnsentPlaces, server: Server) {
+	const listed = ReadingChapter.make({
+		base: ProgressVersion.make(server),
+		number: chapter.number,
+		pages: ['1', '2', '3', '4', '5', '6'],
+		reading: server.reading,
+		series: chapter.series
+	}) satisfies ReadingChapter
+	const manifest = manifestWithUnsent(places)(
+		Manifest.cases.Selected.make({chapter: listed, key, revision: Option.none()})
+	)
+	return Manifest.isAnyOf(['Selected'])(manifest) ? manifest.chapter.reading : Option.none()
 }
 
 // The server's own check: a save counts only over the version it stands at.
@@ -232,6 +249,58 @@ it.layer(AtomRegistry.layer)(test => {
 			yield* phone.send
 			assert.deepStrictEqual(MutableRef.get(phone.server).reading, at(0, {done: false}))
 			assert.isTrue(HashMap.isEmpty(yield* phone.places))
+		})
+	)
+
+	test.effect(
+		'opens at the place kept until the server took it, then at whatever the server says since',
+		Effect.fnUntraced(function* () {
+			const phone = yield* sentTo(read(HashMap.empty(), LAST_SEEN, [4]), LAST_SEEN)
+			assert.deepStrictEqual(openedAt(yield* phone.places, LAST_SEEN), at(4, {done: false}))
+			yield* phone.send
+			// A page list from before the save still opens at it; a later change or reset made elsewhere is never covered.
+			assert.deepStrictEqual(openedAt(yield* phone.places, LAST_SEEN), at(4, {done: false}))
+			assert.deepStrictEqual(
+				openedAt(yield* phone.places, {...LAST_SEEN, reading: at(2, {done: false}), version: 6}),
+				at(2, {done: false})
+			)
+			assert.deepStrictEqual(
+				openedAt(yield* phone.places, {...LAST_SEEN, reading: Option.none(), version: 6}),
+				Option.none()
+			)
+			// The next page, turned before the phone heard of its own save, goes on from it.
+			yield* sentTo(read(yield* phone.places, LAST_SEEN, [5]), MutableRef.get(phone.server)).pipe(
+				Effect.tap(next => next.send),
+				Effect.map(next => assert.deepStrictEqual(MutableRef.get(next.server).reading, at(5, {done: true})))
+			)
+		})
+	)
+
+	test.effect(
+		'goes on from its own page when the server restarts right after taking it',
+		Effect.fnUntraced(function* () {
+			const phone = yield* sentTo(read(HashMap.empty(), LAST_SEEN, [2]), LAST_SEEN)
+			yield* phone.send
+			const next = yield* sentTo(read(yield* phone.places, {...LAST_SEEN, epoch: 'older run'}, [3]), {
+				epoch: 'b',
+				reading: at(2, {done: false}),
+				version: 0
+			})
+			yield* next.send
+			assert.deepStrictEqual(MutableRef.get(next.server).reading, at(3, {done: false}))
+		})
+	)
+
+	test.effect(
+		'never un-finishes a chapter the server holds finished',
+		Effect.fnUntraced(function* () {
+			const finished: Server = {epoch: 'a', reading: at(5, {done: true}), version: 5}
+			const phone = yield* sentTo(read(HashMap.empty(), finished, [4]), finished)
+			yield* phone.send
+			assert.deepStrictEqual(MutableRef.get(phone.server).reading, at(4, {done: true}))
+			const unaware = yield* sentTo(read(HashMap.empty(), {...finished, reading: at(1, {done: false})}, [4]), finished)
+			yield* unaware.send
+			assert.deepStrictEqual(MutableRef.get(unaware.server).reading, at(4, {done: true}))
 		})
 	)
 })

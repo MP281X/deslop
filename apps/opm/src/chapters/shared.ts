@@ -196,7 +196,9 @@ export class Place extends Schema.Class<Place, {readonly brand: unique symbol}>(
 // A save as the reader plans it: the intent, its witness and the chapter's page count.
 export class PlannedSave extends Schema.Class<PlannedSave, {readonly brand: unique symbol}>('opm/PlannedSave')({
 	...ReadingSave.fields,
-	pages: Schema.Natural
+	pages: Schema.Natural,
+	// The place the server held at that witness.
+	seen: Schema.OptionFromOptionalKey(Position)
 }) {}
 
 // The saved copy of a chapter's page list, at the place the saved progress holds for it.
@@ -320,14 +322,18 @@ export function settlePlace(places: Places, key: ChapterKey, sequence: number, s
 // A fresh gesture is decided against the latest committed version. Its witness then stays fixed while art loads and the write waits.
 export function basedTurn(
 	save: Schema.Struct.Type<typeof ReadingSave.fields>,
+	chapter: ReadingChapter,
 	latest: Option.Option<Progress>
-): ReadingSave {
+) {
+	const planned = {intent: save.intent, pages: chapter.pages.length}
 	return Option.match(latest, {
-		onNone: () => ReadingSave.make(save),
+		onNone: () => PlannedSave.make({...planned, base: save.base, seen: chapter.reading}),
 		onSome: progress => {
 			const base = baseOf(progress, save.intent.chapter)
-			if (progress.epoch === save.base.epoch && base.version <= save.base.version) return ReadingSave.make(save)
-			return ReadingSave.make({...save, base})
+			if (progress.epoch === save.base.epoch && base.version <= save.base.version) {
+				return PlannedSave.make({...planned, base: save.base, seen: chapter.reading})
+			}
+			return PlannedSave.make({...planned, base, seen: readingAt(progress.positions, save.intent.chapter)})
 		}
 	})
 }

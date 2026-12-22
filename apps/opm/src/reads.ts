@@ -220,13 +220,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	const keep = Effect.fnUntraced(function* (request: {generation: number; updates: readonly PlannedSave[]}) {
 		if (request.generation !== owner.get(snapshot.shell.credentials) || owner.get(snapshot.shell.blocked)) return
 		if (Option.contains(owner.get(snapshot.refusedAtom), request.generation)) return
-		const progress = AsyncResult.value(owner.get(progressView))
-		owner.set(
-			unsentAtom,
-			Array.reduce(request.updates, stillUnsent(owner.get(unsentAtom), progress), (places, update) =>
-				recorded(places, update, progress)
-			)
-		)
+		owner.set(unsentAtom, Array.reduce(request.updates, owner.get(unsentAtom), recorded))
 		yield* Queue.offer(rounds, undefined)
 	})
 	if (Predicate.isNotUndefined(snapshot.device)) {

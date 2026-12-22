@@ -111,9 +111,12 @@ export const chapterSnapshot = Effect.gen(function* () {
 						unsent: options.unsent ?? base.unsent,
 						updatedAt: base.updatedAt
 					})
-					if (!same || !Equal.equals(value, base)) {
+					// A new sign-in's first live read is saved even when it is empty; having nothing unsent is not a copy.
+					if (!Equal.equals(value, base) || (!same && Predicate.isUndefined(options.unsent))) {
 						// The copy is as old as the server's last word, not as the last page read.
-						const savedAt = yield* Predicate.isUndefined(options.unsent) ? DateTime.now : Effect.succeed(before.savedAt)
+						const savedAt = yield* same && Predicate.isNotUndefined(options.unsent)
+							? Effect.succeed(before.savedAt)
+							: DateTime.now
 						const next = SavedChapters.make(Struct.assign(value, {updatedAt: Option.some(savedAt)}))
 						yield* snapshot.save(generation, next)
 						if (!current()) return

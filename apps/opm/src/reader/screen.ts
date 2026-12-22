@@ -9,7 +9,7 @@ import type {ChapterKey, ReadingChapter} from '#chapters/contract.ts'
 import {ChapterIdentity, Manifest, ReadingIntent, chapterTitle, keyOf} from '#chapters/contract.ts'
 import type {ChaptersModel} from '#chapters/screen.ts'
 import {ReadingState, emptyPositions, nextTargetOf, opened, openedOf, readingOf} from '#chapters/screen.ts'
-import {PlannedSave, PlaceState, basedTurn, bookOf, isPending, problemOf, turnPage, turnsOf} from '#chapters/shared.ts'
+import {PlaceState, basedTurn, bookOf, isPending, problemOf, turnPage, turnsOf} from '#chapters/shared.ts'
 import {libraryRows, sectionOf, sectionRows} from '#library/screen.ts'
 
 type ReadingPages = readonly {chapter: ChapterKey; count: number; page: number; src: string}[]
@@ -143,9 +143,7 @@ function turnTo<Model extends ChaptersModel>(model: Model, index: number) {
 			pipe(
 				current.strip,
 				Array.findFirst(chapter => Equal.equals(keyOf(chapter), save.intent.chapter)),
-				Option.map(chapter =>
-					PlannedSave.make(Struct.assign(basedTurn(save, progress), {pages: chapter.pages.length}))
-				),
+				Option.map(chapter => basedTurn(save, chapter, progress)),
 				Option.toArray
 			)
 		)

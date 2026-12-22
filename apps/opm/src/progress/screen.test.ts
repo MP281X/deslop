@@ -45,7 +45,8 @@ function request(page: number, version: number) {
 			PlannedSave.make({
 				base: ProgressVersion.make({epoch: 'a', version}),
 				intent: ReadingIntent.cases.Turn.make({chapter, page}),
-				pages: 10
+				pages: 10,
+				seen: Option.none()
 			})
 		]
 	} satisfies {generation: number; readerVisit: number; updates: PlannedSave[]}
