@@ -2,12 +2,13 @@ import {
 	Array,
 	Cause,
 	Equal,
+	Equivalence,
 	Filter,
 	Function,
 	HashMap,
-	HashSet,
+	MutableRef,
 	Option,
-	Result,
+	Predicate,
 	Schema,
 	String,
 	Struct,
@@ -20,11 +21,10 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Router} from 'effect/ui'
 import type {Component} from 'effect/ui'
 
-import {inZone} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
-import {Freshness, headLine, verdictOf} from '@deslop/components/verdict'
+import {openAfterDelete} from '@deslop/components/undo'
 import {isDropped} from '@deslop/runtime/client/live-stream'
-import {isSavedRead, readFreshness} from '@deslop/runtime/client/snapshot'
+import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
 import {Action, StashRoute, articleOf, navigation, parentOf, queryParam, tagOf} from '#reads'
 
@@ -32,8 +32,8 @@ import {
 	Message,
 	availablePicture,
 	changeSearch,
+	keptFile,
 	paneOf,
-	rereadingNotes,
 	searchMatches,
 	settle,
 	shareRow,
@@ -46,8 +46,8 @@ import {
 import type {Model} from '#home/screen.ts'
 import {NoteId, TagName} from '#notes/contract.ts'
 import type {NoteItem} from '#notes/contract.ts'
-import {ALREADY_SAVED, READING, libraryRow, lineOf, needsLook} from '#notes/screen.ts'
-import {picturesOf} from '#notes/shared.ts'
+import {ALREADY_SAVED, READING, libraryRow, lineOf, noteTone} from '#notes/screen.ts'
+import {namedSize, picturesOf} from '#notes/shared.ts'
 
 // The id a note's row is selected by on the iPhone, so a share's row never opens a note.
 export function noteRowId(id: NoteId) {
@@ -92,7 +92,7 @@ function narrowingFor(model: Model, id: NoteId) {
 		: {q: Option.none(), tag: Option.none()}
 }
 
-// The note the detail shows: the one chosen, else on the home the one opened last while the list still holds it, else the newest ready one, the list's first that opens, so the open Duo's second screen and the wide web's detail are the row the list selects. A search narrows it to what it found: no match leaves no detail, as the list says. The rail's tag narrows only the note the home opens on; a note opened by name always shows.
+// The note the detail shows: the one chosen, else on the home the one opened last while the list still holds it, else the newest ready one, or the newest while none is, so the open Duo's second screen and the wide web's detail are the row the list selects. A search narrows it to what it found: no match leaves no detail, as the list says. The rail's tag narrows only the note the home opens on; a note opened by name always shows.
 export function shownArticle(model: Model) {
 	const listed = narrowedNotes(model)
 	return pipe(
@@ -107,6 +107,7 @@ export function shownArticle(model: Model) {
 							pipe(
 								listed,
 								Array.findFirst(note => note.status === 'ready'),
+								Option.orElse(() => Array.head(listed)),
 								Option.map(Struct.get('id'))
 							)
 						)
@@ -141,39 +142,24 @@ export function rowOf(model: Model, note: NoteItem, now: DateTime.Utc) {
 	return row
 }
 
-// The home, the same on every surface: the tag rail over its notes, its verdict over what needs a look only while something does, and its notes newest first with the shares still on their way on top. The rail's tag narrows the notes in place; a search keeps the verdict and lists what it found below it: the tags it names as filters, then its notes.
+// The home, the same on every surface: its tags, and its notes in one list, newest first, a failed one in its place. The tag chosen narrows them in place; a search looks through every note and lists the tags it names, then its notes.
 export function homeOf(model: Model, now: DateTime.Utc) {
 	const all = shownNotes(model)
 	const query = String.trim(model.search.text)
 	const rail = tagRail(all, {query, tag: tagOf(model.route)})
 	const notes = Option.match(rail.chosen, {onNone: () => all, onSome: tag => taggedNotes(all, tag)})
-	const shares = Array.map(shownShares(model), shareRow)
-	// A note needs a look by what Stash last stored, so one being read again keeps its place under the verdict, saying Reading, until the read lands, even while the server shows it being read.
-	const rereading = HashSet.fromIterable(rereadingNotes(model))
-	const [look, kept] = Array.partition(notes, note =>
-		needsLook(libraryRow(note, now)) || HashSet.has(rereading, note.id)
-			? Result.succeed(rowOf(model, note, now))
-			: Result.fail(rowOf(model, note, now))
+	const [refused, sending] = pipe(
+		shownShares(model),
+		Array.map(shareRow),
+		Array.partition(Filter.fromPredicate(share => !share.sending))
 	)
-	const rows = [...look, ...kept]
-	const [refused, sending] = Array.partition(
-		shares,
-		Filter.fromPredicate(share => !share.sending)
-	)
-	const read = Array.countBy(rows, row => row.indicator === READING)
 	return {
-		// The line under its title only when it says something: how many notes are being read, and when the list is not current, when it last answered or that it is offline. Live and settled, the title stands alone.
-		headLine: pipe(readFreshness(model.notes, {live: AsyncResult.isSuccess(model.notes)}), freshness => {
-			const busy = read > 0 ? [`${read} ${String.toLowerCase(READING.label)}`] : []
-			if (!Freshness.isAnyOf(['Live', 'Waiting'])(freshness)) return headLine(freshness, busy)
-			return Array.join(busy, '')
-		}),
-		// What needs a look, under the verdict: reads that failed for good and shares Stash couldn't take.
-		look: {notes: look, shares: refused},
-		lookOpen: model.lookOpen,
-		// Every note Stash holds, whatever the rail narrows the list to.
+		listed: Array.map(notes, note => rowOf(model, note, now)),
+		// Every note Stash holds, whatever the tag narrows the list to.
 		notes: all,
 		rail,
+		// The shares Stash could not take, with why, and those still on their way.
+		refused,
 		results: String.isEmpty(query)
 			? Option.none()
 			: pipe(searchMatches(model), matches =>
@@ -183,10 +169,7 @@ export function homeOf(model: Model, now: DateTime.Utc) {
 						tags: tagMatches(all, query)
 					})
 				),
-		// The rest, newest first, the shares still on their way on top.
-		rows: kept,
-		sending,
-		verdict: verdictOf([...Array.map(look, Struct.get('title')), ...Array.map(refused, Struct.get('title'))])
+		sending
 	}
 }
 
@@ -196,9 +179,26 @@ export function listedNotes(model: Model, now: DateTime.Utc) {
 	const notes = HashMap.fromIterable(Array.map(home.notes, note => Tuple.make(note.id, note)))
 	return pipe(
 		home.results,
-		Option.match({onNone: () => [...home.look.notes, ...home.rows], onSome: results => results.rows}),
+		Option.match({onNone: () => home.listed, onSome: results => results.rows}),
 		Array.map(row => HashMap.get(notes, row.id)),
 		Array.getSomes
+	)
+}
+
+// What takes the place of the open note once it left the notes: the one that followed it, else the one before, else none. None at all while the open note is still there, or was not there before; one known to be `gone` is not, whatever a list read earlier says.
+export function leftOpen(
+	before: Model,
+	after: Model,
+	options: {readonly gone: Option.Option<string>; readonly now: DateTime.Utc}
+) {
+	return pipe(
+		shownArticle(before),
+		Option.filter(
+			id =>
+				Array.some(shownNotes(before), note => note.id === id) &&
+				(Option.contains(options.gone, id) || !Array.some(shownNotes(after), note => note.id === id))
+		),
+		Option.map(id => Option.map(openAfterDelete(listedNotes(before, options.now), id), Struct.get('id')))
 	)
 }
 
@@ -228,8 +228,8 @@ export function reading(model: Model, now: DateTime.Utc) {
 			body: gist === String.trim(content) ? '' : content,
 			// What it is about, the lede over its full text.
 			gist: gist === String.trim(row.title) ? '' : gist,
-			// The one line under its headline, in words: who wrote it and where, and when it was saved, as `Lena Fischer on example.com, saved 21 Dec at 09:12`.
-			meta: `${String.isEmpty(row.byline) || row.byline === row.mark.label ? row.mark.label : `${row.byline} on ${row.mark.label}`}, saved ${row.day} at ${inZone(note.createdAt, 'minute')}`,
+			// The one line under its headline, in words: who wrote it and where, and when it was saved, as `Lena Fischer on example.com, 24m ago`.
+			meta: `${String.isEmpty(row.byline) || row.byline === row.mark.label ? row.mark.label : `${row.byline} on ${row.mark.label}`}, ${row.when}`,
 			note: row,
 			// Its text may still land, and with it the shape of its picture.
 			pending: note.status === 'ready' && !offline && Option.isNone(body),
@@ -243,7 +243,9 @@ export function reading(model: Model, now: DateTime.Utc) {
 				// One that failed shows its words in the article, so the viewer leaves it out.
 				Array.filter(found => model.thumbnails[found.src] !== 'failed')
 			),
-			summaryOnly: note.status === 'ready' && offline && Option.isNone(body) && !AsyncResult.isInitial(model.article),
+			// The shape of its own picture, once its text names it.
+			size: Option.flatMap(availablePicture(model.thumbnails, row), src => namedSize(content, src)),
+			summaryOnly: note.status === 'ready' && offline && Option.isNone(body),
 			// Its tags in its head from the first frame, each narrowing the notes to it, so the text that lands under them never moves.
 			tags: note.tags
 		}
@@ -330,3 +332,82 @@ export function settled($: Component.Step<Model, Message, never>, input: Extract
 
 // The label over a note's gist when only the gist was kept for offline reading.
 export const OFFLINE_SUMMARY = 'Offline · Summary'
+
+// The picture a note shows, by its key, and the file the device keeps of it.
+type Pictured = {readonly file: Option.Option<string>; readonly key: Option.Option<string>}
+
+// Cheaper than comparing any two values, and a scroll compares thousands.
+const samePicture = Option.makeEquivalence(Equivalence.strictEqual<string>())
+
+// What stands for a note: its picture, why it needs a look, or the logo of where it is from.
+function markOf(row: ReturnType<typeof rowOf>, pictured: Pictured) {
+	if (Option.isSome(pictured.key)) {
+		return {
+			kind: 'picture',
+			source: Option.getOrUndefined(pictured.file),
+			symbol: 'photo',
+			wants: Option.getOrUndefined(Option.filter(pictured.key, () => Option.isNone(pictured.file)))
+		} as const
+	}
+	if (Option.isSome(noteTone(row))) return {kind: 'symbol', symbol: 'exclamationmark.arrow.circlepath'} as const
+	return Predicate.hasProperty(row.mark, 'source')
+		? ({kind: 'logo', pale: Predicate.hasProperty(row.mark, 'pale'), source: row.mark.source} as const)
+		: ({kind: 'symbol', symbol: row.mark.symbol} as const)
+}
+
+function makeStop(row: ReturnType<typeof rowOf>, pictured: Pictured) {
+	return {
+		id: noteRowId(row.id),
+		// Its tone says that it is new.
+		label: pipe([row.title, row.line], Array.filter(String.isNonEmpty), Array.join(', ')),
+		mark: markOf(row, pictured),
+		title: row.title,
+		tone: Option.getOrUndefined(
+			Option.orElse(noteTone(row), () => Option.liftPredicate('new' as const, () => row.fresh))
+		)
+	}
+}
+
+// A note's stop is kept until its row or its picture changes, so a note arriving among thousands draws one stop.
+const stops = new WeakMap<
+	ReturnType<typeof rowOf>,
+	{readonly pictured: Pictured; readonly stop: ReturnType<typeof makeStop>}
+>()
+
+function stopOf(row: ReturnType<typeof rowOf>, thumbnails: Model['thumbnails']) {
+	const key = availablePicture(thumbnails, row)
+	const pictured = {file: Option.flatMap(key, found => keptFile(thumbnails, found)), key} satisfies Pictured
+	const known = stops.get(row)
+	if (
+		Predicate.isNotUndefined(known) &&
+		samePicture(known.pictured.key, pictured.key) &&
+		samePicture(known.pictured.file, pictured.file)
+	) {
+		return known.stop
+	}
+	const stop = makeStop(row, pictured)
+	stops.set(row, {pictured, stop})
+	return stop
+}
+
+// The stops drawn last, with what they were drawn from.
+const DRAWN = MutableRef.make<{
+	readonly rows: ReturnType<typeof homeOf>['listed']
+	readonly stops: readonly ReturnType<typeof makeStop>[]
+	readonly thumbnails: Model['thumbnails']
+}>({rows: [], stops: [], thumbnails: {}})
+
+// The notes as stops of the iPhone's sidebar. Most redraws, such as every picture a scroll asks for, change no note, so thousands are looked through only when one did.
+export function stopsOf(rows: ReturnType<typeof homeOf>['listed'], thumbnails: Model['thumbnails']) {
+	const drawn = MutableRef.get(DRAWN)
+	if (
+		drawn.thumbnails === thumbnails &&
+		drawn.rows.length === rows.length &&
+		Array.every(rows, (row, index) => row === drawn.rows[index])
+	) {
+		return drawn.stops
+	}
+	const next = Array.map(rows, row => stopOf(row, thumbnails))
+	MutableRef.set(DRAWN, {rows, stops: next, thumbnails})
+	return next
+}

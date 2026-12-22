@@ -1,6 +1,7 @@
-import {Array, DateTime, Effect, Function, Match, Option, Schema, Stream, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Effect, Function, Match, Number, Option, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {Prompt, Tool, Toolkit} from 'effect/ai'
+import {Base64} from 'effect/encoding'
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {route} from '@deslop/runtime/server/auth'
@@ -23,12 +24,14 @@ import {
 } from './contract.ts'
 import type {Image} from './contract.ts'
 import {articleOf, documentOf} from './document.ts'
-import {NOTES_VIEW, notesView} from './mcp-app.ts'
+import {NOTES_VIEW} from './mcp-app.ts'
 import {libraryRow} from './screen.ts'
 import {Notes} from './server.ts'
 import {openTarget} from './shared.ts'
 
+import {notesAnswer} from '#home/web.ts'
 import {Listing} from '#listing/server.ts'
+import {Media} from '#media/server.ts'
 import {Reader} from '#organizing/read.ts'
 import {Pages} from '#rules/server.ts'
 import {DocumentPart, documentParts} from '#sources/document.ts'
@@ -221,6 +224,29 @@ export const notesToolHandlers = notesTools.toLayer(
 		const listing = yield* Listing
 		const pages = yield* Pages
 		const reader = yield* Reader
+		const media = yield* Media
+
+		// A note's picture inside the view, small: the one its row shows, or the cover kept apart from it. One that cannot be read or shrunk leaves the row its source's logo.
+		const inlined = Effect.fnUntraced(function* (note: NoteItem) {
+			return yield* pipe(
+				[
+					...Option.toArray(
+						pipe(
+							note.picture,
+							Option.flatMap(String.match(/\/pictures\/(?<position>\d{1,4})/u)),
+							Option.flatMap(found => Number.parse(found[1] ?? '')),
+							Option.map(at => notes.picture(note.id, at))
+						)
+					),
+					...Option.toArray(Option.map(note.coverRevision, revision => notes.image(note.id, revision))),
+					Effect.fail(noPicture)
+				],
+				Array.map(Effect.flatMap(media.thumbnail)),
+				Effect.firstSuccessOf,
+				Effect.map(bytes => `data:image/jpeg;base64,${Base64.encode(bytes)}`),
+				Effect.option
+			)
+		})
 		return notesTools.of({
 			read_note: Effect.fnUntraced(function* (input, context) {
 				if (Option.isSome(input.id) && (Option.isSome(input.source) || Option.isSome(input.tag))) {
@@ -285,10 +311,14 @@ export const notesToolHandlers = notesTools.toLayer(
 			// The library's own rows for the notes the model received, read again by id so each keeps its byline and state.
 			search_notes_view: Effect.fnUntraced(function* (input) {
 				const now = yield* DateTime.now
-				const rows = Array.map(yield* listing.items(Array.map(input.result.notes, Struct.get('id'))), note =>
-					libraryRow(note, now)
+				const items = yield* listing.items(Array.map(input.result.notes, Struct.get('id')))
+				const rows = Array.zipWith(
+					items,
+					// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- a picture that fails answers none, so no row stops its siblings.
+					yield* Effect.forEach(items, inlined, {concurrency: 4}),
+					(note, picture) => ({picture, row: libraryRow(note, now)})
 				)
-				return yield* renderMcp(h => notesView(h, rows, input.result))
+				return yield* renderMcp(h => notesAnswer(h, rows, input.result.query))
 			})
 		})
 	})

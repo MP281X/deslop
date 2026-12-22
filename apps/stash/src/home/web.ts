@@ -1,11 +1,12 @@
 import {Array, Option, Predicate, pipe} from 'effect'
 
 import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
-import {NEEDS_LOOK, RESULTS, countFormat, listTitle, noneFor, noneYetOf} from '@deslop/components/format'
+import {RESULTS, listTitle, noneFor, noneYetOf} from '@deslop/components/format'
 import type {MenuItem} from '@deslop/components/model'
 import {paneProblem} from '@deslop/components/panes'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
+import {AnswerRows} from '@deslop/components/web/answer'
 import {TagLink, TagRail} from '@deslop/components/web/article'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {SearchInput} from '@deslop/components/web/controls'
@@ -13,17 +14,17 @@ import {Empty, Notice, UndoToast} from '@deslop/components/web/feedback'
 import {List} from '@deslop/components/web/list'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {SEARCH_OR_JUMP, Screen, Shell, navSections} from '@deslop/components/web/shell'
+import {SEARCH_OR_JUMP, Screen, Shell} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
-import {Cell, Matched, Meta, RowTarget, Table, TableRow, VerdictRow} from '@deslop/components/web/table'
+import {Cell, Matched, Meta, RowTarget, TableRow} from '@deslop/components/web/table'
 
 import type {StashScreen} from '#app'
-import {StashRoute} from '#reads'
 
 import {SEARCHING, SEARCH_LABEL, SECTIONS} from './shared.ts'
 
-import {ALL, NOTES, TAGS, filterBy} from '#notes/screen.ts'
-import {COLUMNS, ROW_HEIGHT, TRACKS, filterHref, tagHref} from '#notes/web.ts'
+import {ALL, NOTES, TAGS, filterBy, noteTone} from '#notes/screen.ts'
+import type {libraryRow} from '#notes/screen.ts'
+import {COLUMNS, ROW_HEIGHT, TRACKS, filterHref, sourceLogo, tagHref, thumbnail} from '#notes/web.ts'
 import {article, entry, noteActions, notesList} from '#saved/web.ts'
 
 // What a drop on the page does, said where the list would be while it holds no note.
@@ -36,11 +37,32 @@ const components = webComponents<never>()
 type Results = Option.Option.Value<StashScreen['home']['results']>
 
 // What the list says with no note to show: that none is kept yet and how to keep one, or that a search found none.
-export function noNotes(h: WebHost, query: Option.Option<string>) {
+function noNotes(h: WebHost, query: Option.Option<string>) {
 	return Option.match(query, {
 		onNone: () => Empty(h, {cause: DROP_CAUSE, symbol: NOTES_SECTION.symbol, title: noneYetOf('notes')}),
 		onSome: text => Empty(h, {symbol: STATE_SYMBOLS.search, title: noneFor('notes', text)})
 	})
+}
+
+// The notes search_notes found, each its picture, title, where it is from and when it was saved, or the list's own line when there are none. The view loads nothing itself, so each picture arrives inside it; a note without one leads with its source's logo.
+export function notesAnswer(
+	h: WebHost,
+	notes: readonly {readonly picture: Option.Option<string>; readonly row: ReturnType<typeof libraryRow>}[],
+	query: Option.Option<string>
+) {
+	return Array.isReadonlyArrayEmpty(notes)
+		? noNotes(h, query)
+		: AnswerRows(
+				h,
+				Array.map(notes, note => ({
+					end: note.row.figure,
+					key: note.row.id,
+					lead: Option.match(note.picture, {onNone: () => sourceLogo(h, note.row), onSome: src => thumbnail(h, src)}),
+					line: note.row.line,
+					title: note.row.title,
+					tone: Option.getOrUndefined(noteTone(note.row))
+				}))
+			)
 }
 
 // A search lists the tags the word being typed names, each one press from filtering by it, then the notes it finds.
@@ -52,8 +74,8 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 	const tags = Array.map(results.tags, tag => ({
 		draw: () =>
 			TableRow(h, {key: `tag:${tag}`}).children(
+				Cell(h, COLUMNS.picture).children(Mark(h, {symbol: 'tag'})),
 				Cell(h, COLUMNS.name, {name: true}).children(
-					Mark(h, {symbol: 'tag'}),
 					RowTarget(
 						h,
 						{href: tagHref(screen, tag), open: link => screen.applyTag(link, ROW_OPEN, tag)},
@@ -61,7 +83,6 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 					).children(Matched(h, screen.matchText(`#${tag}`))),
 					Meta(h, filterBy(tag))
 				),
-				Cell(h, COLUMNS.picture),
 				Cell(h, COLUMNS.figure)
 			),
 		id: `tag:${tag}`,
@@ -69,7 +90,7 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 		label: filterBy(tag)
 	}))
 	const notes = Array.map(results.rows, note => ({
-		draw: () => entry(h, note, {screen}),
+		draw: () => entry(h, note, screen),
 		id: note.id,
 		items: () => noteActions(screen, note),
 		label: note.title
@@ -121,7 +142,7 @@ function tagRail(h: WebHost, screen: StashScreen) {
 						TagLink(h, {
 							current: Option.contains(rail.chosen, choice.tag),
 							href: filterHref(Option.some(choice.tag)),
-							label: `#${choice.tag}`,
+							label: choice.tag,
 							spoken: filterBy(choice.tag)
 						}),
 						ROW_OPEN,
@@ -150,49 +171,32 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					symbol: NOTES_SECTION.symbol
 				})),
 				// The note stands beside the list from the first frame: while the notes load, and whenever one is shown; a search that finds none shows none.
+				bar: true,
 				beside: Predicate.isTagged(screen.notesRead, 'Loading') || Option.isSome(screen.article),
 				detail: article(h, screen),
-				detailKey: screen.selection.id,
+				// The note itself, so the one the home opens on keeps its scroll when it becomes the chosen one.
+				detailKey: pipe(
+					screen.article,
+					Option.map(shown => shown.note.id),
+					Option.orElse(() => screen.selection.id)
+				),
 				list: {
 					// Its first read waits as the tag rail over rows led by their marks.
 					bones: {mark: true, slots: ['rail']},
 					content: () => [
-						tagRail(h, screen),
-						// How many notes need a look, which it opens under it with Read again in each row; nothing while none does.
-						!screen.home.verdict.ok &&
-							Table(h, {
-								// Its rows share the table's columns, whose gaps come out of a fixed width.
-								columns: [
-									COLUMNS.name,
-									{...COLUMNS.picture, width: 'max-content'},
-									{...COLUMNS.figure, width: 'max-content'}
-								],
-								groups: [
-									VerdictRow(h, {
-										expanded: screen.home.lookOpen,
-										rows:
-											screen.home.lookOpen &&
-											Array.map(screen.home.look.notes, note => entry(h, note, {look: true, screen})),
-										toggle: button => screen.toggleLook(button, 'click'),
-										verdict: screen.home.verdict
-									})
-								],
-								headless: true,
-								key: 'verdict',
-								label: NEEDS_LOOK
-							}),
 						...Option.match(screen.home.results, {
 							onNone: () =>
 								Array.isReadonlyArrayEmpty(screen.home.notes)
 									? [noNotes(h, Option.none())]
-									: [notesList(h, screen.home.rows, {screen})],
+									: [notesList(h, screen.home.listed, screen)],
 							onSome: results => searchResults(h, screen, results)
 						})
 					],
+					filters: tagRail(h, screen),
 					read: screen.notesRead,
-					subtitle: screen.home.headLine,
 					title: listTitle(NOTES_SECTION.label, screen.searchText)
 				},
+				listAlone: true,
 				name: 'Stash',
 				notice: screen.saved,
 				retry: screen.retry,
@@ -210,12 +214,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					)
 					.attr('name', 'search')
 					.value(screen.searchText),
-				sections: navSections(SECTIONS, {
-					current: NOTES_SECTION.id,
-					href: () => StashRoute.print(StashRoute.Home({search: {q: Option.none(), tag: Option.none()}})),
-					line: () => ({figure: Option.some(countFormat.format(screen.home.notes.length)), summary: Option.none()}),
-					press: () => screen.openHome
-				})
+				sections: []
 			}),
 			Option.getOrUndefined(
 				pipe(

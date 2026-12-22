@@ -43,15 +43,6 @@ export function paneProblem(read: PaneRead) {
 	})
 }
 
-// The row the list selects: the one chosen, else, while the detail stands beside the list, the one it opens on, such as the first, so the open Duo never starts on a blank detail with nothing selected. Folded, nothing is selected until a tap.
-export function shownItem<Id>(options: {
-	readonly beside: boolean
-	readonly chosen: Option.Option<Id>
-	readonly opensOn: Option.Option<Id>
-}) {
-	return Option.orElse(options.chosen, () => Option.filter(options.opensOn, () => options.beside))
-}
-
 // Rows in the order the person last saw while they hold the list, a row open or chosen or the pointer over it: a live re-sort waits until they let go. Rows still there keep their places, new ones join at the end in their new order, and gone ones leave.
 export function stableOrder<A>(
 	rows: readonly A[],

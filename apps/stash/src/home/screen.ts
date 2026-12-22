@@ -22,7 +22,7 @@ import {RpcClientError} from 'effect/rpc'
 import {Command, UiSchema} from 'effect/ui'
 import type {Component} from 'effect/ui'
 
-import {ageOf, dayOf, inZone} from '@deslop/components/format'
+import {ageOf, agoOf, dayOf, inZone} from '@deslop/components/format'
 import {focusTarget} from '@deslop/components/keys'
 import {executableMark} from '@deslop/components/marks'
 import {LOADING, READY} from '@deslop/components/panes'
@@ -32,7 +32,7 @@ import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
-import {Action, LoadPicture, Refused, ShareId, StashRoute, WriteFailure, articleOf, queryOf} from '#reads'
+import {Action, Fetched, LoadPictures, Refused, ShareId, StashRoute, WriteFailure, articleOf, queryOf} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
 import {savedMatches} from './shared.ts'
@@ -105,8 +105,6 @@ export const Model = Schema.Struct({
 	duplicate: Schema.Option(NoteId),
 	// The note opened last, which the home keeps showing and marking after Back or a search while it is still there.
 	lastOpen: Schema.Option(NoteId),
-	// Whether the home's verdict shows what needs a look under it.
-	lookOpen: Schema.Boolean,
 	// One object per screen mounted, which keeps what its rows draw with.
 	mounted: Schema.declare(Predicate.isObject),
 	notes: ReadNotes,
@@ -144,9 +142,6 @@ export const Message = UiSchema.TaggedEnum({
 	Dropped: {offer: CaptureOffer},
 	// The tag rail's choice: one tag narrows the notes to it, none shows them all.
 	Filter: {tag: Schema.Option(TagName)},
-	// The app's mark: the notes with nothing open.
-	Home: {},
-	LoadPicture: {key: Schema.String},
 	// The pictures of the rows on screen, asked for together.
 	LoadPictures: {keys: Schema.Array(Schema.String)},
 	Notes: {result: Model.fields.notes},
@@ -171,9 +166,8 @@ export const Message = UiSchema.TaggedEnum({
 		problem: Schema.OptionFromUndefinedOr(Schema.String),
 		saved: Schema.Option(NoteId)
 	},
-	Thumbnail: {file: Schema.Option(Schema.String), key: Schema.String},
-	// The home's verdict opens or closes what needs a look.
-	ToggleLook: {},
+	// Pictures that arrived, or could not be kept or drawn, since the last ones.
+	Thumbnails: {fetched: Schema.Array(Fetched)},
 	// Brings back the note deleted last.
 	Undo: {attempt: Schema.Int},
 	UndoExpired: {attempt: Schema.Int},
@@ -198,7 +192,6 @@ export function initialModel(route: StashRoute): Model {
 		discarding: [],
 		duplicate: Option.none(),
 		lastOpen: articleOf(route),
-		lookOpen: false,
 		mounted: {},
 		notes: AsyncResult.initial(),
 		problem: Option.none(),
@@ -351,13 +344,8 @@ export function retryPictures(model: Model) {
 }
 
 export function loadPictures($: Component.Step<Model, Message, never>, keys: readonly string[]) {
-	return $.run(
-		...pipe(
-			keys,
-			Array.filter(key => !Record.has($.model.thumbnails, key)),
-			Array.map(key => Command.map(LoadPicture.make({key}), file => Message.Thumbnail({file, key})))
-		)
-	)
+	const missing = Array.filter(keys, key => !Record.has($.model.thumbnails, key))
+	return Array.isReadonlyArrayEmpty(missing) ? $.model : $.run(Command.asNoop(LoadPictures.make({keys: missing})))
 }
 
 export function keptFile(thumbnails: Model['thumbnails'], key: string) {
@@ -368,12 +356,21 @@ export function keptFile(thumbnails: Model['thumbnails'], key: string) {
 	)
 }
 
-export function fetchedPicture(model: Model, input: Extract<Message, {_tag: 'Thumbnail'}>) {
-	const result: Thumbnail = Option.match(input.file, {
-		onNone: Function.constant('failed' as const),
-		onSome: file => ({file})
-	})
-	return {...model.thumbnails, [input.key]: result}
+// Keeps the pictures that arrived. One that fails while the viewer shows it closes the viewer for good, so a retry never reopens it unasked.
+export function fetchedPictures(model: Model, fetched: readonly Fetched[]) {
+	return {
+		thumbnails: {
+			...model.thumbnails,
+			...Record.fromIterableWith(fetched, picture => [
+				picture.key,
+				Option.match(picture.file, {onNone: Function.constant('failed' as const), onSome: file => ({file})})
+			])
+		},
+		viewing: Option.filter(
+			model.viewing,
+			shown => !Array.some(fetched, picture => picture.key === shown && Option.isNone(picture.file))
+		)
+	}
 }
 
 // New notes arrived: a retried note stops waiting once its read landed, and a deleted note stays hidden until the read drops it.
@@ -562,8 +559,8 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		// The day it was saved, as "13 Dec".
 		day,
 		description: note.summary,
-		// Where it is from, the fact its row's line holds once it is read: a site's domain, as `example.com`, or for a post on a known platform who posted it, as `lena.makes`. Its tags stand in the rail over the list and in the open note.
-		facts: Predicate.hasProperty(mark, 'source') ? Option.getOrElse(author, () => mark.label) : mark.label,
+		// Where it is from, under its title: a site's domain, as `example.com`, or the platform, as `X`.
+		facts: mark.label,
 		// When it was saved as its row ends: `now`, `2 h`, or `13 Dec`.
 		figure: savedFigure(note.createdAt, now),
 		// Saved within the last day, which its row marks as new.
@@ -580,13 +577,23 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 							onNone: () => mark.label,
 							onSome: href => String.replace(href, /^https?:\/\/(?:www\.)?|\/?(?:[?#].*)?$/giu, '')
 						})
-					)
+					),
+		// When it was saved, in words: `24m ago` within a day, else `13 Dec`.
+		when: isFresh(note.createdAt, now) ? String.uncapitalize(agoOf(note.createdAt, now)) : day
 	}
 }
 
 // On a failed document picture, try the independently kept original cover before the source mark.
 export function availablePicture(thumbnails: Model['thumbnails'], note: ReturnType<typeof noteRow>) {
 	return Array.findFirst(Array.getSomes([note.picture, note.cover]), key => thumbnails[key] !== 'failed')
+}
+
+// The picture a list says would not load, by its key: it names one the device never got by that, and one it keeps by its file.
+export function lostKey(thumbnails: Model['thumbnails'], picture: string) {
+	return Array.findFirst(
+		Record.keys(thumbnails),
+		key => key === picture || Option.contains(keptFile(thumbnails, key), picture)
+	)
 }
 
 export function shareRow(share: Refused) {

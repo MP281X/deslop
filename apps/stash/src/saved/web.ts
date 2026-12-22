@@ -1,15 +1,14 @@
 import {Array, Function, Option, Predicate, String, pipe} from 'effect'
 
-import type {View} from 'effect/ui'
-
 import {deleteItem} from '@deslop/components/components'
-import {NOT_FOUND, countFormat, countOf} from '@deslop/components/format'
+import {NOT_FOUND} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
-import {Article, ArticleHead, TagLink} from '@deslop/components/web/article'
-import {Button, IconButton, Toolbar} from '@deslop/components/web/controls'
+import {Article, ArticleHead} from '@deslop/components/web/article'
+import {Button} from '@deslop/components/web/controls'
 import {
 	BlockLabel,
+	Columns,
 	ExternalLink,
 	Prose,
 	ProseCode,
@@ -22,7 +21,7 @@ import {Empty, Notice} from '@deslop/components/web/feedback'
 import {List} from '@deslop/components/web/list'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Lightbox, PhotoGrid, PhotoMissing, PhotoOpen} from '@deslop/components/web/photos'
+import {Lightbox, PhotoGrid, PhotoOpen} from '@deslop/components/web/photos'
 import type {PaneOptions} from '@deslop/components/web/shell'
 import {Picture} from '@deslop/components/web/status'
 import {Cell, Matched, Meta, RowTarget, TableRow, Text} from '@deslop/components/web/table'
@@ -33,12 +32,11 @@ import {StashRoute} from '#reads'
 
 import {OFFLINE_SUMMARY} from './screen.ts'
 
-import type {TagName} from '#notes/contract.ts'
-import {NOTES, NOTE_GONE, NOTE_WORDS, PICTURES, READ_AGAIN, filterBy, lineOf, openOn} from '#notes/screen.ts'
-import type {RowList, libraryRow} from '#notes/screen.ts'
+import {NOTES, NOTE_GONE, NOTE_WORDS, PICTURES, READ_AGAIN, lineOf, noteTone, openOn} from '#notes/screen.ts'
+import type {libraryRow} from '#notes/screen.ts'
 import {inlineRuns, markdownBlocks, pictureGroups} from '#notes/shared.ts'
 import type {InlinePicture, MarkdownRun} from '#notes/shared.ts'
-import {COLUMNS, ROW_HEIGHT, TRACKS, cover, filterHref, pictureBox, sourceLogo, thumbnail} from '#notes/web.ts'
+import {COLUMNS, ROW_HEIGHT, TRACKS, sourceLogo, thumbnail} from '#notes/web.ts'
 
 // Read again sits where a failed read shows. While the scheduler owns the next attempt, a write runs or the read it started, it stays in its place, disabled, so nothing beside it moves.
 function retryOf(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
@@ -49,80 +47,52 @@ function retryOf(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
 	}
 }
 
-// A note's row as a digest sets it: the new mark in the gutter while it is from the last day, its source's logo, its headline opening it beside the list, where it is from with its state word first, its picture, named by `src` or empty for none, at one square size, and `end`, which is when it was saved or Read again. A search's results mark what it found in each note's title and line.
-function noteEntry(
-	h: WebHost,
-	note: ReturnType<typeof libraryRow>,
-	list: RowList,
-	shown: {
-		readonly end: View.Input<never>
-		readonly mark: {readonly busy: boolean; readonly current: boolean}
-		readonly src: string
-	}
-) {
+// A note's row: its picture, or its source's logo where it has none, its title opening it beside the list, and where it is from with its state word first, in that state's ink while it needs a look. A search marks what it found in both.
+export function entry(h: WebHost, note: ReturnType<typeof libraryRow>, screen: StashScreen) {
+	const list = screen.rows
 	const opens = {
 		href: StashRoute.Article.href({params: {id: note.id}, search: list.search}),
 		open: link => list.openArticle(link, ROW_OPEN, note.id)
 	} satisfies Target<never>
-	return TableRow(h, {busy: shown.mark.busy, fresh: note.fresh, key: note.id}).children(
+	return TableRow(h, {busy: Array.contains(screen.waiting, note.id), key: note.id}).children(
+		Cell(h, COLUMNS.picture).children(
+			Option.match(screen.picture(note), {
+				onNone: () => sourceLogo(h, note),
+				// One that fails gives way to the next the note keeps, then to its source's logo.
+				onSome: src => list.pictureFailed(thumbnail(h, src), 'error', src)
+			})
+		),
 		Cell(h, COLUMNS.name, {name: true}).children(
-			sourceLogo(h, note),
-			RowTarget(h, opens, {current: shown.mark.current, label: note.title}).children(
-				Option.match(list.found, {onNone: () => note.title, onSome: match => Matched(h, match(note.title))})
-			),
+			RowTarget(h, opens, {
+				current: Option.exists(screen.article, shown => shown.note.id === note.id),
+				label: note.title
+			}).children(Option.match(list.found, {onNone: () => note.title, onSome: match => Matched(h, match(note.title))})),
 			Meta(
 				h,
 				note.line,
-				Option.map(list.found, match => match(note.line))
+				Option.map(list.found, match => match(note.line)),
+				{tone: Option.getOrUndefined(noteTone(note))}
 			)
 		),
-		Cell(h, COLUMNS.picture).children(String.isNonEmpty(shown.src) && thumbnail(h, list.pictureFailed, shown.src)),
-		Cell(h, COLUMNS.figure).children(shown.end)
+		Cell(h, COLUMNS.figure).children(Text(h, {text: note.figure}))
 	)
 }
 
-// A note's row in the home's lists; in what needs a look, Read again stands where the others say when they were saved. An MCP view passes the row alone and draws it read-only, without its picture.
-export function entry(
-	h: WebHost,
-	note: ReturnType<typeof libraryRow>,
-	options: {readonly look?: boolean; readonly screen?: StashScreen} = {}
-) {
-	if (Predicate.isUndefined(options.screen)) {
-		return TableRow(h, {fresh: note.fresh, key: note.id}).children(
-			Cell(h, COLUMNS.name, {name: true}).children(
-				sourceLogo(h, note),
-				Text(h, {text: note.title}),
-				Meta(h, note.line)
-			),
-			Cell(h, COLUMNS.picture),
-			Cell(h, COLUMNS.figure).children(Text(h, {text: note.figure}))
-		)
-	}
-	const retry = retryOf(options.screen, note)
-	return noteEntry(h, note, options.screen.rows, {
-		end:
-			options.look === true && retry.shown
-				? options.screen.retryNote(
-						IconButton(h, {
-							disabled: retry.disabled,
-							label: NOTE_WORDS.readAgain(note.title),
-							symbol: 'arrow.clockwise'
-						}),
-						'click',
-						note.id
-					)
-				: Text(h, {text: note.figure}),
-		mark: {
-			busy: Array.contains(options.screen.waiting, note.id),
-			current: Option.exists(options.screen.article, shown => shown.note.id === note.id)
-		},
-		src: Option.getOrElse(options.screen.picture(note), Function.constant(''))
-	})
-}
-
-// What a note offers beside opening, the same in its row's menu and in the open note's bar.
+// What a note's row offers under a right click, a long press or its own keys.
 export function noteActions(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
+	const retry = retryOf(screen, note)
 	return [
+		...(retry.shown
+			? [
+					Control.cases.Command.make({
+						destructive: false,
+						disabled: retry.disabled,
+						id: `retry:${note.id}`,
+						label: READ_AGAIN,
+						symbol: Option.some('arrow.clockwise')
+					})
+				]
+			: []),
 		...Option.toArray(
 			Option.map(note.link, href =>
 				Control.cases.Link.make({
@@ -140,61 +110,32 @@ export function noteActions(screen: StashScreen, note: ReturnType<typeof library
 	]
 }
 
-// Notes, newest first; some of more say how many of how many.
-export function notesList(
-	h: WebHost,
-	notes: readonly ReturnType<typeof libraryRow>[],
-	options: {readonly screen?: StashScreen; readonly total?: number} = {}
-) {
-	const total = options.total ?? notes.length
+// Notes, newest first.
+export function notesList(h: WebHost, notes: readonly ReturnType<typeof libraryRow>[], screen: StashScreen) {
 	return List(h, {
 		columns: TRACKS,
-		current: Option.flatMap(Option.fromUndefinedOr(options.screen), screen =>
-			Option.map(screen.article, shown => shown.note.id)
-		),
-		groups: [
-			{
-				key: 'notes',
-				rows: notes,
-				...(total > notes.length && {
-					title: NOTES,
-					trailing: `${countFormat.format(notes.length)} of ${countOf(total, 'note', 'notes')}`
-				})
-			}
-		],
+		current: Option.map(screen.article, shown => shown.note.id),
+		groups: [{key: 'notes', rows: notes}],
 		key: 'notes',
 		label: NOTES,
-		...Option.match(Option.fromUndefinedOr(options.screen), {
-			onNone: () => ({}),
-			onSome: screen => ({
-				menu: (note: ReturnType<typeof libraryRow>) => ({
-					choose: screen.rowChoice,
-					items: noteActions(screen, note),
-					label: note.title
-				})
-			})
-		}),
-		row: note => entry(h, note, {...(Predicate.isNotUndefined(options.screen) && {screen: options.screen})}),
+		menu: note => ({choose: screen.rowChoice, items: noteActions(screen, note), label: note.title}),
+		row: note => entry(h, note, screen),
 		rowHeight: ROW_HEIGHT
 	})
 }
 
-// A picture in the note's words, a tap from the viewer: alone it keeps its own shape, reserved before it loads, and in a grid it fills its tile. One that cannot load gives way to its alt text.
+// A note's picture, a tap from the viewer: alone it keeps its own shape, reserved before it loads, and in a grid it fills its tile. One that cannot load gives way to the others.
 function picture(h: WebHost, screen: StashScreen, found: InlinePicture, options: {readonly tile: boolean}) {
 	// A picture whose shape the article names keeps its box from the first frame.
-	const size = options.tile ? undefined : Option.getOrUndefined(Option.map(found.size, pictureBox))
+	const size = options.tile ? undefined : Option.getOrUndefined(found.size)
 	return screen
 		.viewPicture(PhotoOpen(h, NOTE_WORDS.openPicture(found.alt)).key(found.src), 'click', found.src)
 		.children(screen.pictureFailed(Picture(h, found.src, {alt: found.alt, size}), 'error', found.src))
 }
 
-function inline(h: WebHost, screen: StashScreen, runs: readonly MarkdownRun[]) {
+function inline(h: WebHost, runs: readonly MarkdownRun[]) {
 	return Array.map(runs, (run, index) => {
-		const found = Option.getOrUndefined(run.image)
-		if (Predicate.isNotUndefined(found)) {
-			if (screen.pictureUnavailable(found.src)) return found.alt
-			return picture(h, screen, found, {tile: false})
-		}
+		if (Option.isSome(run.image)) return false
 		const href = Option.getOrUndefined(run.href)
 		if (Predicate.isNotUndefined(href)) return ExternalLink(h, {href}).key(`${index}`).children(run.text)
 		if (run.bold) return ProseStyled(h, 'bold').key(`${index}`).children(run.text)
@@ -206,7 +147,6 @@ function inline(h: WebHost, screen: StashScreen, runs: readonly MarkdownRun[]) {
 
 function block(
 	h: WebHost,
-	screen: StashScreen,
 	note: ReturnType<typeof libraryRow>,
 	content: Exclude<ReturnType<typeof markdownBlocks>[number], {readonly kind: 'rule'}>,
 	index: number
@@ -215,7 +155,7 @@ function block(
 		return [
 			ProseText(h, content.level <= 2 ? 'heading' : 'subheading')
 				.key(`${index}`)
-				.children(inline(h, screen, inlineRuns(content.text, note)))
+				.children(inline(h, inlineRuns(content.text, note)))
 		]
 	}
 	if (content.kind === 'list' || content.kind === 'ordered') {
@@ -226,7 +166,7 @@ function block(
 					...Array.map(content.items, (item, at) =>
 						ProseItem(h)
 							.key(`${at}`)
-							.children(inline(h, screen, inlineRuns(item, note)))
+							.children(inline(h, inlineRuns(item, note)))
 					)
 				)
 		]
@@ -235,34 +175,16 @@ function block(
 		return [
 			ProseText(h, 'quote')
 				.key(`${index}`)
-				.children(inline(h, screen, inlineRuns(content.text, note)))
+				.children(inline(h, inlineRuns(content.text, note)))
 		]
 	}
 	if (content.kind === 'code') return [ProseCode(h, content.text).key(`${index}`)]
-	// A paragraph's words, and each set of pictures standing together in it as one grid between them; a picture alone keeps its shape.
-	return Array.map(pictureGroups(content.text, note), (group, at) => {
-		if (group.pictures.length < 2) {
-			return ProseText(h, 'paragraph')
-				.key(`${index}:${at}`)
-				.children(
-					Array.isReadonlyArrayEmpty(group.pictures)
-						? inline(h, screen, group.runs)
-						: Array.map(group.pictures, found =>
-								screen.pictureUnavailable(found.src) ? found.alt : picture(h, screen, found, {tile: false})
-							)
-				)
-		}
-		// A tile whose picture failed keeps its place and says what it showed, so nothing under the grid moves.
-		return PhotoGrid(h, {count: group.pictures.length, label: NOTE_WORDS.pictures(group.pictures.length)})
-			.key(`${index}:${at}`)
-			.children(
-				Array.map(group.pictures, found =>
-					screen.pictureUnavailable(found.src)
-						? PhotoMissing(h, found.alt).key(found.src)
-						: picture(h, screen, found, {tile: true})
-				)
-			)
-	})
+	// A paragraph's words; its pictures stand in the column beside them.
+	return pipe(
+		pictureGroups(content.text, note),
+		Array.filter(group => Array.isReadonlyArrayEmpty(group.pictures)),
+		Array.map((group, at) => ProseText(h, 'paragraph').key(`${index}:${at}`).children(inline(h, group.runs)))
+	)
 }
 
 // Why the open note needs a look, with Read again where it can help: a failed read, one still running, or an update of a kept copy. Read again keeps its words and its place, disabled, while the read it started runs, so the text under the notice never moves.
@@ -281,21 +203,7 @@ function problem(h: WebHost, screen: StashScreen, note: ReturnType<typeof librar
 	}).key('problem')
 }
 
-// The open note's tags in its head, each narrowing the notes to it as the rail over the list does.
-function tagLinks(h: WebHost, screen: StashScreen, tags: readonly TagName[]) {
-	if (Array.isReadonlyArrayEmpty(tags)) return undefined
-	return Array.map(tags, tag =>
-		screen
-			.filter(
-				TagLink(h, {href: filterHref(Option.some(tag)), label: `#${tag}`, spoken: filterBy(tag)}),
-				ROW_OPEN,
-				Option.some(tag)
-			)
-			.key(tag)
-	)
-}
-
-// The open note as a reader sets it, with Open on its site and Delete at the bar's end: why it needs a look, then its headline, one line of who wrote it, where and when it was saved, its tags, its picture, its gist and its full text in one scroll with nothing dividing them.
+// The open note: why it needs a look, then its headline, who wrote it, where and when it was saved, its gist and its full text in one scroll, with its pictures beside them where there is room and after them elsewhere.
 export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 	return Option.match(screen.article, {
 		// A note that is gone says so; one a search leaves out leaves no detail, as the list says.
@@ -311,24 +219,35 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 			const body = pipe(
 				markdownBlocks(found.body, {owner: note}),
 				Array.filter(content => content.kind !== 'rule'),
-				Array.flatMap((content, index) => block(h, screen, note, content, index))
+				Array.flatMap((content, index) => block(h, note, content, index))
 			)
+			const rest = Array.drop(found.pictures, 1)
 			return {
 				content: () => [
 					problem(h, screen, note),
-					Article(h)
-						.key(`story:${note.id}`)
-						.children(
-							ArticleHead(h, {meta: found.meta, tags: tagLinks(h, screen, found.tags), title: note.title}),
-							// Among the prose, whose pictures scale whole with their column.
-							Prose(h).children(
-								cover(h, screen, note, found),
-								String.isNonEmpty(found.gist) && ProseText(h, 'paragraph').key('gist').children(found.gist),
-								body
+					Columns(h, {
+						main: Article(h)
+							.key(`story:${note.id}`)
+							.children(
+								ArticleHead(h, {href: Option.getOrUndefined(note.link), meta: found.meta, title: note.title}),
+								Prose(h).children(
+									String.isNonEmpty(found.gist) && ProseText(h, 'paragraph').key('gist').children(found.gist),
+									body
+								),
+								// Under the gist, as on the iPhone: it lands once the text is known not to come, so nothing above it moves.
+								found.summaryOnly && BlockLabel(h, {label: OFFLINE_SUMMARY})
 							),
-							// Under the gist, as on the iPhone: it lands once the text is known not to come, so nothing above it moves.
-							found.summaryOnly && BlockLabel(h, {label: OFFLINE_SUMMARY})
+						side: Option.getOrUndefined(
+							Option.map(Array.head(found.pictures), first => [
+								picture(h, screen, {...first, size: Option.orElse(first.size, () => found.size)}, {tile: false}),
+								Array.isReadonlyArrayNonEmpty(rest) &&
+									PhotoGrid(h, {count: rest.length, label: NOTE_WORDS.pictures(rest.length)})
+										.key('rest')
+										.children(Array.map(rest, one => picture(h, screen, one, {tile: true})))
+							])
 						),
+						sideLabel: PICTURES
+					}).key(`columns:${note.id}`),
 					// The picture tapped, over everything, turning through the note's others.
 					Option.getOrUndefined(
 						Option.map(screen.viewer, viewer =>
@@ -342,13 +261,7 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 						)
 					)
 				],
-				controls: Toolbar(h, {
-					// Delete stands in the bar itself: a menu holding one command is one press too many.
-					actions: noteActions(screen, note),
-					choose: screen.rowChoice
-				}),
 				read: screen.articleRead,
-				// The bar carries only its actions; the note's headline leads its text, whole.
 				title: ''
 			}
 		}

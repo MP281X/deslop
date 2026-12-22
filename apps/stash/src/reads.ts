@@ -4,7 +4,9 @@ import {
 	Cause,
 	Context,
 	DateTime,
+	Duration,
 	Effect,
+	Fiber,
 	Function,
 	HashSet,
 	Layer,
@@ -12,6 +14,8 @@ import {
 	Option,
 	Order,
 	Predicate,
+	Queue,
+	Ref,
 	Semaphore,
 	Schema,
 	Stream,
@@ -20,7 +24,6 @@ import {
 	Tuple,
 	pipe
 } from 'effect'
-import type {Duration} from 'effect'
 
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {Command, Route} from 'effect/ui'
@@ -310,27 +313,63 @@ export function dropped(options: {available: boolean}) {
 	)
 }
 
-// A fast scroll must not start a full library download. Only appearing rows ask, at most three at once.
-export class LoadPicture extends Command.Service<LoadPicture>()('Stash/LoadPicture', {
-	args: {key: Schema.String},
-	success: Schema.Option(Schema.String)
+// A picture asked for, by its key: the file this device keeps of it, or none where it could not be kept.
+export type Fetched = typeof Fetched.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- a message's field, made in place
+export const Fetched = Schema.Struct({file: Schema.Option(Schema.String), key: Schema.String})
+
+// How often the pictures that arrive reach the page: each time redraws it, so the first shows at once and the rest of a scroll's come together.
+const ARRIVALS = Duration.millis(250)
+
+// A fast scroll must not start a full library download. Only appearing rows ask, three load at once, and the row asked for last goes first: those a scroll passed wait behind the ones it stopped on.
+export class Pictures extends Context.Service<Pictures>()('@deslop/stash/reads/Pictures', {
+	make: Effect.gen(function* () {
+		const device = yield* Device
+		const scope = yield* Effect.scope
+		const slots = yield* Semaphore.make(3)
+		const asked = yield* Ref.make<readonly string[]>([])
+		const fetched = yield* Queue.unbounded<Fetched>()
+		// Coalesce list and reader requests only while one is running. An interrupted read leaves no pending flag on the row.
+		const loading = yield* Cache.make({
+			capacity: 128,
+			lookup: (key: string) =>
+				Option.match(device.thumbnail, {
+					onNone: () => Effect.succeedNone,
+					onSome: thumbnail => Effect.option(thumbnail(key))
+				}),
+			timeToLive: 0
+		})
+		// Each turn loads the last one asked for, whichever ask it was, so every ask's turn runs to its end, also when who asked is gone.
+		const turn = Semaphore.withPermit(
+			slots,
+			Effect.gen(function* () {
+				const key = Array.last(yield* Ref.getAndUpdate(asked, Array.dropRight(1)))
+				if (Option.isNone(key)) return
+				yield* Queue.offer(fetched, Fetched.make({file: yield* Cache.get(loading, key.value), key: key.value}))
+			})
+		)
+		return {
+			arrivals: Stream.fromEffectRepeat(Effect.andThen(Effect.sleep(ARRIVALS), Queue.takeAll(fetched))),
+			fetch: Effect.fn('Pictures.fetch')(function* (key: string) {
+				yield* Ref.update(asked, Array.append(key))
+				yield* Fiber.join(yield* Effect.forkIn(turn, scope, {startImmediately: true}))
+			})
+		}
+	})
+}) {
+	static readonly layer = Layer.effect(this, this.make)
+}
+
+export class LoadPictures extends Command.Service<LoadPictures>()('Stash/LoadPictures', {
+	args: {keys: Schema.Array(Schema.String)},
+	success: Schema.Void
 }) {
 	static readonly layer = this.toLayer(
-		Effect.gen(function* () {
-			const device = yield* Device
-			const slots = yield* Semaphore.make(3)
-			// Coalesce list and reader requests only while the command is alive. An interrupted read leaves no pending flag on the row.
-			const loading = yield* Cache.make({
-				capacity: 128,
-				lookup: (key: string) =>
-					Option.match(device.thumbnail, {
-						onNone: () => Effect.succeedNone,
-						onSome: thumbnail => Effect.option(Semaphore.withPermit(slots, thumbnail(key)))
-					}),
-				timeToLive: 0
-			})
-			return request => Cache.get(loading, request.key)
-		})
+		Effect.map(
+			Pictures,
+			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- a picture that could not be kept arrives as none, so none stops its siblings.
+			pictures => request => Effect.forEach(request.keys, pictures.fetch, {concurrency: 'unbounded', discard: true})
+		)
 	)
 }
 
@@ -508,6 +547,6 @@ function depthOf(route: StashRoute) {
 export const navigation = workspaceNavigation(StashRoute, depthOf, (previous, target) => previous._tag === target._tag)
 
 export const layerStash = Layer.provideMerge(
-	Layer.mergeAll(Delete.layer, LoadPicture.layer, Run.layer, ReadDrop.layer, Settle.layer),
-	StashReads.layer
+	Layer.mergeAll(Delete.layer, LoadPictures.layer, Run.layer, ReadDrop.layer, Settle.layer),
+	Layer.merge(StashReads.layer, Pictures.layer)
 )

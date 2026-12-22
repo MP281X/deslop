@@ -27,16 +27,20 @@ final class SharedPost {
   private var undoing: ShareUndo?
   private var undone = false
   private var copying: Task<ShareUndo, Error>?
-  private let detail: () async -> SharePreview
+  private let detail: (@escaping @MainActor (SharePreview) -> Void) async -> Void
   private let queue: () async throws -> ShareUndo
 
-  init(preview: SharePreview, detail: @escaping () async -> SharePreview, queue: @escaping () async throws -> ShareUndo) {
+  init(
+    preview: SharePreview, detail: @escaping (@escaping @MainActor (SharePreview) -> Void) async -> Void,
+    queue: @escaping () async throws -> ShareUndo
+  ) {
     self.preview = preview
     self.detail = detail
     self.queue = queue
   }
 
-  func show() async { preview = await detail() }
+  // The card fills in as more of the item is read: its address first, then its title and its picture.
+  func show() async { await detail { self.preview = $0 } }
 
   func save() async {
     let waiting = Task {
@@ -74,8 +78,7 @@ final class SharedPost {
       try await undo()
       phase = .undone(kept: nil)
     } catch {
-      // The card stays to say so, even when it was asked to close.
-      undone = false
+      // Stash may still have it: the card stays to say so even when it was asked to close.
       leaving = nil
       phase = .failed(error.localizedDescription, again: false)
     }
@@ -106,7 +109,7 @@ struct ShareSheet: View {
 
   var body: some View {
     ShareCard(
-      phase: post.phase, reading: "Saving", inks: .stash, linger: 2, undo: { await post.takeBack() }, again: {},
+      phase: post.phase, reading: "Saving", inks: .stash, undo: { await post.takeBack() }, again: {},
       close: {
         if post.close() { finish(post.kept) }
       }
@@ -122,16 +125,21 @@ struct ShareSheet: View {
   private func item(_ preview: SharePreview) -> some View {
     VStack(alignment: .leading, spacing: 14) {
       if let picture = preview.picture {
-        Image(uiImage: picture).resizable().scaledToFill()
-          .frame(maxWidth: .infinity)
+        // Its place has the shape and the picture fills it, so no picture pushes the card wider.
+        Color.clear
           .aspectRatio(min(max(picture.size.width / max(picture.size.height, 1), 1.2), 1.9), contentMode: .fit)
-          .clipShape(.rect(cornerRadius: 18))
-          .transition(.opacity)
+          .overlay { Image(uiImage: picture).resizable().scaledToFill() }
+          .clipShape(.rect(cornerRadius: 24))
+          .padding([.horizontal, .top], -10)
+          // Shown once the card has made its room: sooner, it would slide over the words.
+          .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.25)), removal: .opacity))
           .accessibilityHidden(true)
       }
       HStack(alignment: .firstTextBaseline, spacing: 10) {
         if preview.picture == nil {
           Image(systemName: preview.symbol).font(.title3).foregroundStyle(.secondary).accessibilityHidden(true)
+            // Gone at once: fading, it would hang over the picture that takes its place.
+            .transition(.identity)
         }
         VStack(alignment: .leading, spacing: 4) {
           Text(preview.title)
@@ -143,6 +151,9 @@ struct ShareSheet: View {
         }
       }
       .accessibilityElement(children: .combine)
+      // Its words wrap anew at once, and move as one while the picture makes room.
+      .transaction { $0.animation = nil }
+      .geometryGroup()
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }

@@ -18,12 +18,13 @@ import {
 	undoExpired
 } from '@deslop/components/undo'
 import type {UndoOptions} from '@deslop/components/undo'
+import {headLine} from '@deslop/components/verdict'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
 import {observeRead, observeSearch} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
-import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
+import {isSavedRead, readFreshness, savedNotice} from '@deslop/runtime/client/snapshot'
 import {selection, slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -43,7 +44,8 @@ import {
 	parentOf,
 	queryOf,
 	queryParam,
-	tagOf
+	tagOf,
+	Pictures
 } from './reads.ts'
 
 import {
@@ -53,9 +55,9 @@ import {
 	availablePicture,
 	begin,
 	changeSearch,
-	fetchedPicture,
+	fetchedPictures,
 	initialModel,
-	keptFile,
+	lostKey,
 	landed,
 	loadPictures,
 	paneOf,
@@ -72,16 +74,17 @@ import {
 	writing,
 	written
 } from '#home/screen.ts'
-import {SECTIONS, matchText} from '#home/shared.ts'
+import {matchText} from '#home/shared.ts'
 import {NoteId} from '#notes/contract.ts'
 import type {NoteItem, TagName} from '#notes/contract.ts'
-import {RowChoice, admittedToStash, libraryRow, rowMessage} from '#notes/screen.ts'
+import {RowChoice, TagChoice, admittedToStash, libraryRow, rowMessage} from '#notes/screen.ts'
 import type {RowList, RowParts} from '#notes/screen.ts'
 import {captureId, openTarget} from '#notes/shared.ts'
 import {
 	back,
 	homeOf,
 	isDetail,
+	leftOpen,
 	listedNotes,
 	noteRowId,
 	openArticle,
@@ -90,7 +93,8 @@ import {
 	settled,
 	showInstead,
 	showing,
-	shownArticle
+	shownArticle,
+	stopsOf
 } from '#saved/screen.ts'
 
 type Step = Component.Step<Model, Message, never>
@@ -206,7 +210,7 @@ const Screen = Component.define({
 		const rows = rowListOf(model.mounted, {q: queryParam(model.search.text), tag: home.rail.chosen}, () => ({
 			openArticle: p.part((el, event: string, id: NoteId) => el.on(event, Message.OpenArticle({id}))),
 			pictureFailed: p.part((el, event: string, key: string) =>
-				el.on(event, Message.Thumbnail({file: Option.none(), key}))
+				el.on(event, Message.Thumbnails({fetched: [{file: Option.none(), key}]}))
 			)
 		}))
 		return {
@@ -223,8 +227,6 @@ const Screen = Component.define({
 			),
 			// The viewer's close, its ✕, a swipe down, Escape or a click outside the picture.
 			closeViewer: p.part((el, event: string) => el.on(event, Message.CloseViewer())),
-			// Deletes a note at once, with Undo to take it back.
-			deleteNote: p.part((el, event: string, id: NoteId) => el.on(event, Message.DeleteNote({id}))),
 			// OK on the alert that says why an action failed.
 			dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissedProblem())),
 			// The tag rail's choice: a tag narrows the notes to it, none shows them all.
@@ -233,25 +235,26 @@ const Screen = Component.define({
 			leaveSearch: p.part((el, event: string) =>
 				el.on(event, () => (String.isEmpty(model.search.text) ? Message.CloseSearch() : undefined))
 			),
-			loadPicture: p.part((el, event: string, key: string) => el.on(event, Message.LoadPicture({key}))),
-			// A row's kept picture that would not load; a source's logo is not one of them.
+			// A picture the sidebar could not draw stands aside for the note's cover, or its source's logo.
 			lostPicture: p.part(
 				lostPicture(lost =>
-					Option.liftPredicate(Message.Thumbnail({file: Option.none(), key: lost.picture}), () =>
-						Predicate.isNotUndefined(model.thumbnails[lost.picture])
+					Option.map(lostKey(model.thumbnails, lost.picture), key =>
+						Message.Thumbnails({fetched: [{file: Option.none(), key}]})
 					)
 				)
 			),
 			matchText: Option.getOrElse(rows.found, () => matchText('')),
 			notesRead: paneOf(model.notes),
-			openHome: p.part((el, event: string) => el.on(event, Message.Home())),
-			// A note's original, by its id, opened outside Stash.
 			parent: StashRoute.print(parentOf(model.route)),
 			pending: writing(model),
-			// The file this device keeps for a row's picture, by the picture's key.
+			// The tag the iPhone's menu narrows the notes to, or all of them.
+			pickTag: p.part(
+				chooseToolbar(TagChoice, chosen =>
+					Message.Filter({tag: chosen.id === 'all' ? Option.none() : Option.some(chosen.id[1])})
+				)
+			),
 			picture: (note: Parameters<typeof availablePicture>[1]) => availablePicture(model.thumbnails, note),
 			pictureFailed: rows.pictureFailed,
-			pictureUnavailable: (key: string) => model.thumbnails[key] === 'failed',
 			reads: notFound ? Array.empty() : [model.account, model.notes],
 			// The notes being read again since Read again, which keep their place and their Read again, disabled.
 			rereading: rereadingNotes(model),
@@ -261,12 +264,21 @@ const Screen = Component.define({
 			routeMissing: notFound,
 			rowChoice: p.part(chooseToolbar(RowChoice, chosen => rowMessage(chosen.id))),
 			rows,
-			saved: Option.getOrUndefined(savedNotice(model.notes)),
+			// Why the notes are not current: a saved copy of them, or a connection lost since they last answered.
+			saved: pipe(
+				savedNotice(model.notes),
+				Option.orElse(() =>
+					pipe(
+						Option.liftPredicate(model.notes, AsyncResult.isFailure),
+						Option.filter(read => Option.isSome(read.previousSuccess) && !isSavedRead(read)),
+						Option.map(read => `Offline · ${headLine(readFreshness(read, {live: false}), [])}`)
+					)
+				),
+				Option.getOrUndefined
+			),
 			searchField: p.part(el => el.ref(SearchField.ref)),
 			searchInput: p.part(searchEdit(text => Message.SearchText({text}))),
 			searchText: model.search.text,
-			// Stash's one section, Notes, which the iPhone's menu and the web's sidebar open on the home.
-			section: p.part(chooseToolbar(Schema.Literal(SECTIONS[0].id), () => Message.Home())),
 			selection: selection(p, {
 				back: Message.Back(),
 				id: Option.map(articleOf(model.route), noteRowId),
@@ -274,18 +286,8 @@ const Screen = Component.define({
 				select: id => Option.getOrElse(selected(id), Message.Back)
 			}),
 			signedIn: signedIn({account: AsyncResult.value(model.account), saved: model.savedSignOut}),
-			thumbnail: (key: string) => keptFile(model.thumbnails, key),
-			toggleLook: p.part((el, event: string) => el.on(event, Message.ToggleLook())),
-			// The iPhone viewer's turn to another picture, by its key, so a fold reopens on it.
-			turnPicture: p.part((el, event: string) =>
-				el.on(event, (payload: unknown) =>
-					Option.getOrUndefined(
-						Option.map(Schema.decodeUnknownOption(Schema.Struct({src: Schema.String}))(payload), found =>
-							Message.ViewPicture({src: found.src})
-						)
-					)
-				)
-			),
+			// The listed notes as the iPhone's sidebar moves between them.
+			stops: () => stopsOf(home.listed, model.thumbnails),
 			// The web viewer's turns, each the `src` of the picture it shows, so a new pane reopens on it.
 			turnedViewer: p.part((el, mount: Mount.Issued<string, never, unknown, never>) =>
 				el.onMount(Mount.map(mount, src => Message.ViewPicture({src})))
@@ -309,8 +311,8 @@ const Screen = Component.define({
 			viewPicture: p.part((el, event: string, src: string) => el.on(event, Message.ViewPicture({src}))),
 			// The notes whose rows wait, dimmed, on a write.
 			waiting: waitingNotes(model),
-			wantPictures: p.part(wantPictures(keys => Message.LoadPictures({keys}))),
 			// Each ended write, for its haptic.
+			wantPictures: p.part(wantPictures(keys => Message.LoadPictures({keys}))),
 			writes: model.writes
 		}
 	},
@@ -319,10 +321,13 @@ const Screen = Component.define({
 		// A saved copy is read before Gateway answers and while it cannot be reached, so the articles it kept open offline.
 		const readable = admitted || isSavedRead($.model.notes)
 		const query = String.trim($.model.search.text)
-		// `/` opens the web's search over saved notes, or returns to it once open, such as after it found nothing; Escape goes Back while a note is open.
+		// `/` opens the web's search over saved notes, or returns to it once open, such as after it found nothing.
 		const searchable = Array.isReadonlyArrayNonEmpty(valueOf($.model.notes))
 
-		const leave = isDetail($.model.route) ? Option.some(Message.Back()) : Option.none()
+		// Escape leaves the open note, then the search its list still shows.
+		const leave = isDetail($.model.route)
+			? Option.some(Message.Back())
+			: Option.liftPredicate(Message.CloseSearch(), () => String.isNonEmpty(query))
 		return [
 			pageKeys<Message>({
 				'/': searchable ? Option.some(Message.OpenSearch()) : Option.none(),
@@ -346,6 +351,12 @@ const Screen = Component.define({
 				observeRead(
 					StashReads.useSync(reads => reads.notes),
 					result => Message.Notes({result})
+				)
+			),
+			Subscription.make(
+				'arrivals',
+				Stream.unwrap(
+					Pictures.useSync(pictures => Stream.map(pictures.arrivals, fetched => Message.Thumbnails({fetched})))
 				)
 			),
 			...pipe(
@@ -434,10 +445,14 @@ const Screen = Component.define({
 		// Deletes a note at the tap and offers Undo. The open one gives its place to the next in the list, else the previous, else the empty page.
 		DeleteNote: ($, input) => {
 			const listed = listedNotes($.model, $.props.now)
-			// An open note the list leaves out, such as one opened by its address, is deleted among all of them.
-			const rows = Array.some(listed, note => note.id === input.id) ? listed : shownNotes($.model)
 			return Option.match(
-				deleteRow($.model.deletions, {id: input.id, listed: shownNotes($.model), open: shownArticle($.model), rows}),
+				deleteRow($.model.deletions, {
+					id: input.id,
+					listed: shownNotes($.model),
+					open: shownArticle($.model),
+					// An open note the list leaves out, such as one opened by its address, is deleted among all of them.
+					rows: Array.some(listed, note => note.id === input.id) ? listed : shownNotes($.model)
+				}),
 				{
 					onNone: () => $.model,
 					onSome: gone => {
@@ -485,15 +500,6 @@ const Screen = Component.define({
 			}),
 		Dropped: ($, input) => $.run(Command.map(ReadDrop.make({offer: input.offer}), Message.DropRead)),
 		Filter: ($, input) => chooseTag($, input.tag),
-		Home: $ =>
-			$.run(
-				navigation.issue(
-					'select',
-					$.model.route,
-					StashRoute.Home({search: {q: queryParam($.model.search.text), tag: tagOf($.model.route)}})
-				)
-			),
-		LoadPicture: ($, input) => loadPictures($, [input.key]),
 		LoadPictures: ($, input) => loadPictures($, input.keys),
 		Notes: ($, input) => {
 			const next = $.set(showing($.model, landed($.model, input.result)))
@@ -514,8 +520,8 @@ const Screen = Component.define({
 		OpenSettled: $ => $.evolve({deletions: openSettled($.model.deletions)}),
 		Refused: ($, input) =>
 			Option.match(input.refused, {onNone: () => $.model, onSome: refused => $.set(landedShares($.model, refused))}),
-		Restored: ($, input) =>
-			toldDelete(
+		Restored: ($, input) => {
+			const told = toldDelete(
 				$,
 				undoAnswered($.model.deletions, {
 					attempt: input.attempt,
@@ -523,7 +529,19 @@ const Screen = Component.define({
 					listed: valueOf($.model.notes)
 				}),
 				input.failure
-			),
+			)
+			// An Undo that failed takes the note away again, and its page goes to the next one, as when it was deleted.
+			const gone = pipe(
+				$.model.deletions.items,
+				Array.findFirst(item => item.attempt === input.attempt),
+				Option.filter(() => Option.exists(input.failure, failure => failure.kind === 'refused')),
+				Option.map(item => item.row.id)
+			)
+			return Option.match(leftOpen($.model, told.model, {gone, now: $.props.now}), {
+				onNone: () => told,
+				onSome: instead => showInstead(told, {...told.model, closed: articleOf($.model.route)}, instead)
+			})
+		},
 		RetryPictures: $ => $.evolve({thumbnails: retryPictures($.model)}),
 		Route: ($, input) => {
 			// A search the address brings, through Back, Forward or a link, replaces the one typed; the address's echo of what was typed never does, since typing only replaces the address's `q`.
@@ -600,14 +618,7 @@ const Screen = Component.define({
 					}
 				})
 			),
-		// A picture that fails while the viewer shows it closes the viewer for good, so a retry never reopens it unasked.
-		Thumbnail: ($, input) =>
-			$.evolve({
-				thumbnails: fetchedPicture($.model, input),
-				viewing:
-					Option.isNone(input.file) && Option.contains($.model.viewing, input.key) ? Option.none() : $.model.viewing
-			}),
-		ToggleLook: $ => $.evolve({lookOpen: !$.model.lookOpen}),
+		Thumbnails: ($, input) => $.evolve(fetchedPictures($.model, input.fetched)),
 		Undo: ($, input) =>
 			Option.match(undoDelete($.model.deletions, input.attempt), {
 				onNone: () => $.model,

@@ -3,10 +3,8 @@ import type {Native} from '@effect/ui-native'
 import {Array, Option} from 'effect'
 
 import {Modifier, listSurface} from './modifiers.ts'
-import {row, section} from './pane.ts'
 import {NO_SEPARATOR} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
-import type {Theme} from './theme.ts'
 
 import type {Press, SFSymbol} from '#src/shared/model.ts'
 
@@ -84,15 +82,6 @@ export function listMessage<M>(ui: SwiftUI, options: Parameters<typeof unavailab
 		...options,
 		modifiers: [Modifier.cases.listRowBackground.make({color: '#00000000'}), NO_SEPARATOR]
 	}).key('none')
-}
-
-export function searching<M>(ui: SwiftUI, theme: Theme, title: string) {
-	return section<M>(
-		ui,
-		'searching',
-		'',
-		row<M>(ui, theme, {action: ui.Progress<M>().key('searching'), id: 'searching', name: title})
-	)
 }
 
 // The shape of the rows a first read will fill, so the placeholder list is the list that lands: its style, its row count and whether rows end on a figure.
