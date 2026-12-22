@@ -1,4 +1,4 @@
-import {Effect, Function, Option, Schema, SchemaGetter, String, pipe} from 'effect'
+import {Effect, Function, Option, Schema, SchemaGetter, String, Struct, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
@@ -73,7 +73,7 @@ export type ServiceScope = typeof ServiceScope.Type
 export const ServiceScope = Schema.Literals(['user', 'system'])
 
 export type InventoryFields = typeof InventoryFields.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- the fields every inventory kind shares; each kind overrides some inside one Union, and the snapshot's port variant keeps its own wire encoding of the unit.
+// oxlint-disable-next-line @deslop/lint/schema-class -- the fields every inventory kind shares; each kind overrides some inside one Union.
 export const InventoryFields = Schema.Struct({
 	active: pipe(Schema.Boolean, Schema.withConstructorDefault(Effect.succeed(false))),
 	address: pipe(Schema.OptionFromOptionalKey(Schema.String), Schema.withConstructorDefault(Effect.succeedNone)),
@@ -118,10 +118,6 @@ export const InventoryFields = Schema.Struct({
 		Schema.OptionFromOptionalKey(Schema.Array(ProcessTrack)),
 		Schema.withConstructorDefault(Effect.succeedNone)
 	),
-	processesAt: pipe(
-		Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
-		Schema.withConstructorDefault(Effect.succeedNone)
-	),
 	protocol: pipe(
 		Schema.OptionFromOptionalKey(Schema.Literals(['tcp', 'udp'])),
 		Schema.withConstructorDefault(Effect.succeedNone)
@@ -148,31 +144,13 @@ export const InventoryFields = Schema.Struct({
 	url: TextFromEmpty
 })
 
-export type NonPortItem = typeof NonPortItem.Type
-export const NonPortItem = Schema.Union([
+export type InventoryItem = typeof InventoryItem.Type
+export const InventoryItem = Schema.Union([
 	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('service'), name: UnitId})),
 	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('exposure'), name: ExposureName})),
-	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literals(['container', 'peer'])}))
+	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literals(['container', 'peer'])})),
+	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('port')}))
 ])
-
-// Socket collectors always emit the process text, including an empty string when unavailable.
-export type PortItem = typeof PortItem.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- each inventory kind overrides these fields inside one Union, and the snapshot's port variant keeps its own wire encoding of the unit.
-export const PortItem = InventoryFields.mapFields(fields => ({
-	...fields,
-	kind: Schema.Literal('port'),
-	process: pipe(
-		Schema.OptionFromOptionalKey(TextFromEmpty),
-		Schema.decodeTo(Schema.Option(Schema.String), {
-			decode: SchemaGetter.transform(Option.flatten),
-			encode: SchemaGetter.transform(Option.some)
-		}),
-		Schema.withConstructorDefault(Effect.succeedNone)
-	)
-}))
-
-export type InventoryItem = typeof InventoryItem.Type
-export const InventoryItem = Schema.Union([...NonPortItem.members, PortItem])
 
 // A collector that failed says why; the others leave the error empty.
 export class SourceRead extends Schema.Class<SourceRead, {readonly brand: unique symbol}>('deploy/SourceRead')({
@@ -187,42 +165,47 @@ export const PortOwner = Schema.TaggedUnion({
 	Unavailable: {reason: Schema.String}
 })
 
+// Everything the collectors read, on the server alone.
 export class Snapshot extends Schema.Class<Snapshot, {readonly brand: unique symbol}>('deploy/Snapshot')({
-	// Unlike synthesized view listeners, the collectors always send a port's unit key, even when empty.
-	items: Schema.Array(
-		Schema.Union([
-			...NonPortItem.members,
-			PortItem.mapFields(fields => ({
-				...fields,
-				unit: pipe(
-					Schema.OptionFromOptionalKey(pipe(TextFromEmpty, Schema.decodeTo(Schema.Option(UnitId)))),
-					Schema.decodeTo(Schema.Option(Schema.toType(UnitId)), {
-						decode: SchemaGetter.transform(Option.flatten),
-						encode: SchemaGetter.transform(Option.some)
-					}),
-					Schema.withConstructorDefault(Effect.succeedNone)
-				)
-			}))
-		])
+	items: Schema.Array(InventoryItem),
+	// When the processes were last read, which alone can say that one is gone.
+	processesAt: pipe(
+		Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
+		Schema.withConstructorDefault(Effect.succeedNone)
 	),
 	sources: Schema.Array(SourceRead),
 	time: DateTimeUtcFromFiniteMillis
 }) {}
 
-// The snapshot with where Scope answers, which a server run without a domain has none of.
-export class InventoryWatch extends Snapshot.extend<InventoryWatch>('deploy/InventoryWatch')({
+// One line of the list: a workload with its ports and where each is reached, or an exposure of its own.
+export class InventoryRow extends Schema.Class<InventoryRow, {readonly brand: unique symbol}>('deploy/InventoryRow')({
+	exposures: Schema.Array(InventoryItem),
+	item: InventoryItem,
+	listeners: Schema.Array(InventoryItem)
+}) {}
+
+// The list as a screen holds it, problems first, with where Scope answers, which a server run without a domain has none of.
+export class InventoryWatch extends Schema.Class<InventoryWatch, {readonly brand: unique symbol}>(
+	'deploy/InventoryWatch'
+)({
+	host: Schema.OptionFromOptionalKey(Schema.String),
+	...Struct.pick(Snapshot.fields, ['processesAt', 'sources', 'time']),
+	rows: Schema.Array(InventoryRow),
 	scopeOrigin: RuntimeConfig.fields.traces
+}) {}
+
+// Revision zero is an atomic reset; each later one holds only the rows that changed or went.
+export class InventoryFrame extends Schema.Class<InventoryFrame, {readonly brand: unique symbol}>(
+	'deploy/InventoryFrame'
+)({
+	remove: Schema.Array(ItemId),
+	revision: Schema.Int,
+	status: InventoryWatch.mapFields(Struct.omit(['rows'])),
+	upsert: Schema.Array(InventoryRow)
 }) {}
 
 export class AppRequest extends Schema.Class<AppRequest, {readonly brand: unique symbol}>('deploy/AppRequest')({
 	id: AppId
-}) {}
-
-export const LOG_LINES = 200
-export const LOG_CHARS = 200_000
-export class LogFrame extends Schema.Class<LogFrame, {readonly brand: unique symbol}>('deploy/LogFrame')({
-	lines: Schema.Array(Schema.String),
-	revision: Schema.Natural
 }) {}
 
 export class FailureCount extends Schema.Class<FailureCount, {readonly brand: unique symbol}>('deploy/FailureCount')({
@@ -236,7 +219,7 @@ export const InventoryRpcs = RpcGroup.make(
 		stream: true,
 		success: Schema.Option(Schema.Array(FailureCount))
 	}),
-	Rpc.make('inventory.watch', {error: Schema.Union([AuthError, DeployError]), stream: true, success: InventoryWatch})
+	Rpc.make('inventory.watch', {error: Schema.Union([AuthError, DeployError]), stream: true, success: InventoryFrame})
 ).middleware(RpcMember)
 
 export type JobName = typeof JobName.Type

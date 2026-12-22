@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Effect, Function, HashSet, Option, Struct} from 'effect'
+import {Array, DateTime, Duration, Effect, Function, HashSet, Option, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -10,14 +10,15 @@ import {RESOURCES, resourcesView} from './mcp-app.ts'
 import {ResourceHistoryInput, ResourceSummary, focusedResourceHistory} from './mcp.ts'
 import type {ResourceSort} from './mcp.ts'
 import {Metrics} from './server.ts'
+import {pointOf} from './shared.ts'
 
 import type {TimelineMetric} from '#home/screen.ts'
-import {InventoryWatch} from '#inventory/contract.ts'
+import {InventoryRow, InventoryWatch} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
-import {workloadName} from '#inventory/shared.ts'
+import {listStatus, rowOrder, workloadName, workloads} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
-import {readScreen} from '#workspace/screen.ts'
+import {readMachine} from '#workspace/screen.ts'
 
 // The home's metric for each measure the model can rank by.
 const USAGE = {cpu: 'cpu', disk: 'storage', memory: 'memory'} as const satisfies Record<ResourceSort, TimelineMetric>
@@ -56,21 +57,23 @@ export const pageRead = Effect.fn('Metrics.pageRead')(function* (
 		[services.metrics.read(HistoryQuery.make({minutes: Duration.hours(1)})), services.machine.snapshot],
 		{concurrency: 'unbounded'}
 	)
+	const shown = Struct.assign(snapshot, {items: Array.filter(snapshot.items, keep)})
 	return {
 		history: MachineHistory.make({
 			disks: history.disks,
 			error: history.error,
-			latestCpu: history.latestCpu,
-			load: history.load,
-			samples: history.samples,
+			points: Array.map(history.samples, pointOf),
 			stale: history.stale,
 			time: history.time
 		}),
 		inventory: InventoryWatch.make({
-			items: Array.filter(snapshot.items, keep),
-			scopeOrigin: services.scopeOrigin,
-			sources: snapshot.sources,
-			time: snapshot.time
+			...listStatus(shown),
+			rows: pipe(
+				workloads(shown.items),
+				Array.sort(rowOrder),
+				Array.map(row => InventoryRow.make(row))
+			),
+			scopeOrigin: services.scopeOrigin
 		}),
 		now: yield* DateTime.now
 	}
@@ -100,7 +103,7 @@ export const metricsToolHandlers = metricsTools.toLayer(
 					item => item.kind === 'exposure' || HashSet.has(named, workloadName(item))
 				)
 				// The home's rows, ranked by the measure the model ranked: CPU, RAM or disk.
-				const home = readScreen(read, {page: 'machine', usage: USAGE[input.result.sort]})
+				const home = readMachine(read, USAGE[input.result.sort])
 				return yield* renderMcp(h =>
 					resourcesView(h, home, {hour: Duration.equals(input.result.minutes, Duration.hours(1))})
 				)
@@ -113,7 +116,6 @@ export const metricsHandlers = MetricsRpcs.toLayer(
 	Effect.map(Metrics, metrics =>
 		MetricsRpcs.of({
 			'metrics.app': metrics.watchApp,
-			'metrics.processDays': metrics.watchProcessDays,
 			'metrics.starts': Function.constant(metrics.watchStarts),
 			'metrics.watch': metrics.watch
 		})

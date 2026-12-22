@@ -6,100 +6,101 @@ import {
 	Equal,
 	Function,
 	HashMap,
+	HashSet,
 	Iterable,
 	Number,
-	Record,
 	Option,
+	Predicate,
 	PubSub,
 	RcMap,
+	Record,
 	Result,
 	Stream,
-	String,
 	Struct,
 	Tuple,
 	pipe
 } from 'effect'
 
-import type {AppHistoryFrame, AppHour, ProcessTotal, ProcessTracks, ProcessSample} from './contract.ts'
-import {historySlot} from './history.ts'
-import {historyFrames, packAppHistory, processAverage, processKey, sameHistoryInfo} from './shared.ts'
-import type {HistoryRows, HistorySnapshot} from './shared.ts'
+import {ProcessMinute, ProcessPeak} from './contract.ts'
+import type {AppHistoryFrame, AppHour} from './contract.ts'
+import {historyFrames, minuteOf, oldestMinute, packAppHistory, processTrackUsage, sameHistoryInfo} from './shared.ts'
+import type {HistorySnapshot} from './shared.ts'
 
-import {AppRequest, EXECUTABLE_TRACK_PREFIX, ProcessLabel, ProcessTrack} from '#inventory/contract.ts'
+import {AppRequest} from '#inventory/contract.ts'
+import type {Process, ProcessTrack} from '#inventory/contract.ts'
 import type {DeployError} from '#machine/contract.ts'
 
 const HOUR = Duration.hours(1)
 
-// The chart's oldest slot includes any visible part of the preceding slot.
-// Weight by readings across hours, including the unpruned end of an hour.
-export function processSlots(
-	previous: HistoryRows<ProcessTracks>,
-	totals: readonly ProcessTotal[],
-	time: DateTime.Utc
-) {
-	const range = Duration.days(10)
-	const start = DateTime.subtractDuration(time, range)
-	return pipe(
-		totals,
-		Array.filter(row => DateTime.isGreaterThan(row.time, start) && DateTime.isLessThanOrEqualTo(row.time, time)),
-		Array.groupBy(row => `${historySlot(range, time, row.time)}`),
-		Record.values,
-		Array.map(group => {
-			const slot = historySlot(range, time, group[0].time)
-			const readings = Number.sumAll(Array.map(group, Struct.get('readings')))
-			const tracks = pipe(
-				group,
-				Array.groupBy(row => processKey(ProcessLabel.make(row))),
-				Record.toEntries,
-				Array.map(entry => {
-					const [key, rows] = entry
-					return ProcessTrack.make({
-						...processAverage({
-							cpu: Number.sumAll(Array.map(rows, Struct.get('cpu'))),
-							memory: Number.sumAll(Array.map(rows, Struct.get('memory'))),
-							readings,
-							unread: Number.sumAll(Array.map(rows, Struct.get('unread')))
-						}),
-						key,
-						label: ProcessLabel.make(rows[0])
-					})
-				})
-			)
-			const saved = HashMap.get(previous, slot)
-			return Tuple.make(
-				slot,
-				pipe(
-					saved,
-					Option.filter(Equal.equals(tracks)),
-					Option.getOrElse(() => tracks)
-				)
-			)
-		}),
-		HashMap.fromIterable
-	)
-}
-
 type Status = AppHistoryFrame['status']
-type Snapshot = HistorySnapshot<ProcessTracks, Status>
+type Snapshot = HistorySnapshot<number, ProcessMinute['processes'], Status>
 
-export type ProcessUpdate = {readonly error: Option.Option<string>; readonly rows: readonly ProcessSample[]}
+export type ProcessUpdate = {readonly error: Option.Option<string>; readonly rows: readonly ProcessMinute[]}
 
 export type ReadProcesses = (input: {
-	after: DateTime.Utc
-	app: AppRequest['id']
-	now: DateTime.Utc
-}) => Effect.Effect<readonly ProcessSample[], DeployError>
+	readonly app: AppRequest['id']
+	readonly from: number
+}) => Effect.Effect<readonly ProcessMinute[], DeployError>
 export type WatchRestarts = (input: AppRequest) => Stream.Stream<Result.Result<AppHour['restarts'], DeployError>>
 
-function rowsOf(current: HistoryRows<ProcessTracks>, rows: readonly ProcessSample[]) {
-	return Array.reduce(rows, current, (map, row) => {
-		// Old keys and labels were derived from command arguments. Keep those rows on disk without publishing them.
-		const processes = Array.filter(row.processes, track => String.startsWith(track.key, EXECUTABLE_TRACK_PREFIX))
-		const key = DateTime.toEpochMillis(row.time)
-		if (Array.isArrayEmpty(processes)) return HashMap.remove(map, key)
-		if (pipe(map, HashMap.get(key), Option.exists(Equal.equals(processes)))) return map
-		return HashMap.set(map, key, processes)
-	})
+// What an app's minute holds once a reading joins it: every process seen in it, each at its highest. The same peaks stay the same value, so only what rose is sent and drawn again.
+function joinPeaks(peaks: readonly ProcessPeak[], reading: readonly ProcessTrack[], time: DateTime.Utc) {
+	const known = Record.fromIterableBy(peaks, Struct.get('key'))
+	const read = Record.fromIterableBy(reading, Struct.get('key'))
+	const joined = [
+		...Array.map(peaks, peak => {
+			const track = Option.getOrUndefined(Record.get(read, peak.key))
+			if (Predicate.isUndefined(track)) return peak
+			const cpu = Option.reduceCompact([peak.cpu, track.cpu], Option.none<number>(), (top, value) =>
+				Option.some(Option.match(top, {onNone: () => value, onSome: Number.max(value)}))
+			)
+			const memory = Number.max(peak.memory, track.memory)
+			if (memory === peak.memory && Equal.equals(cpu, peak.cpu)) return peak
+			return ProcessPeak.make(Struct.assign(peak, {cpu, memory, time}))
+		}),
+		...pipe(
+			reading,
+			Array.filter(track => !Record.has(known, track.key)),
+			Array.map(track => ProcessPeak.make(Struct.assign(track, {time})))
+		)
+	]
+	return joined.length === peaks.length && Array.every(joined, (peak, index) => peak === peaks[index]) ? peaks : joined
+}
+
+export function minuteKey(row: {readonly app: AppRequest['id']; readonly minute: number}) {
+	return `${row.minute}:${row.app}`
+}
+
+export function keyedMinutes(rows: readonly ProcessMinute[]) {
+	return HashMap.fromIterable(Array.map(rows, row => Tuple.make(minuteKey(row), row)))
+}
+
+// One reading of every app, joined into the minutes held: the rows it changed or confirmed, then all of them.
+export function joinReading(
+	held: ReturnType<typeof keyedMinutes>,
+	current: {
+		readonly readings: readonly {readonly app: AppRequest['id']; readonly process: Process}[]
+		readonly time: DateTime.Utc
+	}
+) {
+	const minute = minuteOf(current.time)
+	const rows = pipe(
+		current.readings,
+		Array.groupBy(Struct.get('app')),
+		Record.values,
+		Array.map(group => {
+			const app = group[0].app
+			const known = HashMap.get(held, minuteKey({app, minute}))
+			const peaks = Option.match(known, {onNone: Array.empty<ProcessPeak>, onSome: Struct.get('processes')})
+			const processes = joinPeaks(peaks, processTrackUsage(Array.map(group, Struct.get('process'))), current.time)
+			return pipe(
+				known,
+				Option.filter(() => processes === peaks),
+				Option.getOrElse(() => ProcessMinute.make({app, minute, processes}))
+			)
+		})
+	)
+	return Tuple.make(rows, HashMap.setMany(held, HashMap.toEntries(keyedMinutes(rows))))
 }
 
 export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<ProcessUpdate>, restarts: WatchRestarts) {
@@ -109,7 +110,7 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 				type State = {
 					readonly error: Option.Option<string>
 					readonly readTime: Option.Option<DateTime.Utc>
-					readonly rows: HistoryRows<ProcessTracks>
+					readonly rows: Snapshot['rows']
 					readonly sampleError: Option.Option<string>
 				}
 				const initial: State = {
@@ -126,7 +127,8 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 						Effect.map(subscription =>
 							Stream.fromSubscription(subscription).pipe(
 								Stream.map(Option.some),
-								Stream.merge(Stream.as(Stream.tick('1 second'), Option.none<ProcessUpdate>()))
+								// Without a reading only a minute's end or a restart leaving the hour changes anything.
+								Stream.merge(Stream.as(Stream.tick('5 seconds'), Option.none<ProcessUpdate>()))
 							)
 						),
 						Stream.unwrap
@@ -134,37 +136,36 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 					() => initial,
 					Effect.fnUntraced(function* (state: State, update: Option.Option<ProcessUpdate>) {
 						const time = yield* DateTime.now
-						const after = DateTime.subtractDuration(time, HOUR)
+						const newest = minuteOf(time)
+						const from = oldestMinute(time)
 						const next = yield* Option.match(state.readTime, {
 							onNone: Function.constTrue,
 							onSome: at => DateTime.isLessThan(time, at)
 						})
-							? Effect.match(read({after, app: id, now: time}), {
+							? Effect.match(read({app: id, from}), {
 									onFailure: cause => ({...state, error: Option.some(cause.message)}),
 									onSuccess: rows => ({
 										...state,
 										error: Option.none(),
 										readTime: Option.some(time),
-										rows: rowsOf(HashMap.empty(), rows)
+										rows: HashMap.fromIterable(Array.map(rows, row => Tuple.make(row.minute, row.processes)))
 									})
 								})
 							: Effect.succeed(state)
-						const incoming = pipe(
+						const updated = pipe(
 							update,
 							Option.map(Struct.get('rows')),
-							Option.getOrElse(Array.empty<ProcessSample>),
-							Array.filter(row => row.app === id)
+							Option.getOrElse(Array.empty<ProcessMinute>),
+							Array.filter(row => row.app === id),
+							Array.reduce(next.rows, (rows, row) => HashMap.set(rows, row.minute, row.processes))
 						)
-						const oldest = DateTime.toEpochMillis(after)
-						const newest = DateTime.toEpochMillis(time)
 						// Only expired keys change on an idle tick. A clock reversal already reloaded the range.
-						const updated = rowsOf(next.rows, incoming)
 						const rows = HashMap.removeMany(
 							updated,
-							Iterable.filter(HashMap.keys(updated), key => key <= oldest)
+							Iterable.filter(HashMap.keys(updated), minute => minute < from)
 						)
-						const visible = Iterable.some(HashMap.keys(rows), key => key > newest)
-							? HashMap.filter(rows, (_row, key) => key <= newest)
+						const visible = Iterable.some(HashMap.keys(rows), minute => minute > newest)
+							? HashMap.filter(rows, (_row, minute) => minute <= newest)
 							: rows
 						const sampleError = pipe(
 							update,
@@ -235,6 +236,15 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 			})
 		}),
 		histories => (input: AppRequest) =>
-			Stream.map(historyFrames(Stream.unwrap(RcMap.get(histories, input.id)), sameHistoryInfo), packAppHistory)
+			Stream.map(
+				historyFrames(Stream.unwrap(RcMap.get(histories, input.id)), {
+					narrow: (minute, sent) => {
+						const held = HashSet.fromIterable(sent)
+						return Array.filter(minute, peak => !HashSet.has(held, peak))
+					},
+					sameStatus: sameHistoryInfo
+				}),
+				packAppHistory
+			)
 	)
 }

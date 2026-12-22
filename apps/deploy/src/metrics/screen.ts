@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Array, Duration, Function, Number, Option, Predicate, Record, Struct, Tuple, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Record, Struct, Tuple, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -8,8 +8,8 @@ import {Range} from '@deslop/components/range'
 
 import {DeployReadFailure} from '#reads'
 
-import {AppHour, AppStarts, MachineHistory, ProcessDays} from './contract.ts'
-import type {AppSample, Sample} from './contract.ts'
+import {AppHour, AppStarts, MachineHistory} from './contract.ts'
+import type {Sample} from './contract.ts'
 
 import {AppId} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
@@ -21,26 +21,15 @@ export const MetricsRead = AsyncResult.Schema({error: DeployReadFailure, success
 export type AppRead = typeof AppRead.Type
 export const AppRead = AsyncResult.Schema({error: DeployReadFailure, success: AppHour})
 
-export type ProcessDaysRead = typeof ProcessDaysRead.Type
-export const ProcessDaysRead = AsyncResult.Schema({error: DeployReadFailure, success: ProcessDays})
-
 export type StartsRead = typeof StartsRead.Type
 export const StartsRead = AsyncResult.Schema({error: DeployReadFailure, success: AppStarts})
 
-// This part of the screen's model and the messages that fill it: the hour, the ten days a detail sets it against, and every app's starts.
-export const metricsFields = {
-	appHistory: AppRead,
-	context: MetricsRead,
-	metrics: MetricsRead,
-	processDays: ProcessDaysRead,
-	starts: StartsRead
-}
+// This part of the screen's model and the messages that fill it: the span on screen, the open app's hour, and every app's starts.
+export const metricsFields = {appHistory: AppRead, metrics: MetricsRead, starts: StartsRead}
 
 export const metricsMessages = {
 	AppHistory: {id: AppId, result: AppRead},
-	Context: {result: MetricsRead},
 	Metrics: {range: Range, result: MetricsRead},
-	ProcessDays: {id: AppId, result: ProcessDaysRead},
 	Starts: {result: StartsRead}
 }
 
@@ -51,32 +40,6 @@ export function startsOf(starts: StartsRead, item: InventoryItem) {
 		Option.filter(found => Option.isNone(found.error)),
 		Option.flatMap(found => Array.findFirst(found.apps, app => app.id === itemOwner(item))),
 		Option.match({onNone: Array.empty<DateTime.Utc>, onSome: Struct.get('at')})
-	)
-}
-
-const sampleApps = new WeakMap<Sample, Option.Option<Record<AppId, AppSample>>>()
-
-function appsOf(sample: Sample) {
-	const fresh = sampleApps.get(sample)
-	if (Predicate.isNotUndefined(fresh)) return fresh
-	const apps = Option.map(
-		sample.apps,
-		Record.fromIterableBy(app => app.id)
-	)
-	sampleApps.set(sample, apps)
-	return apps
-}
-
-// An app's CPU now: its live processes' sum when every one was read, else its cgroup's in the latest sample.
-export function appCpu(item: InventoryItem, latest: Option.Option<Sample>) {
-	const processes = Option.getOrElse(item.processes, Array.empty)
-	const cpu = Array.flatMap(processes, process => Option.toArray(process.cpu))
-	if (Array.isArrayNonEmpty(cpu) && cpu.length === processes.length) return Option.some(Number.sumAll(cpu))
-	return pipe(
-		latest,
-		Option.flatMap(appsOf),
-		Option.flatMap(Record.get(itemOwner(item))),
-		Option.flatMap(Struct.get('cpu'))
 	)
 }
 

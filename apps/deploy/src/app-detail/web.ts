@@ -2,9 +2,9 @@ import type {DateTime} from 'effect'
 import {String, Array, Option, Predicate} from 'effect'
 
 import {SLOTS} from '@deslop/components/board'
-import {STATUS, noneWithin, READING} from '@deslop/components/format'
+import {noneWithin, READING} from '@deslop/components/format'
 import {Icon} from '@deslop/components/web'
-import {Tree, TreeRow, Moments, Tracks} from '@deslop/components/web/chart'
+import {Moments, Tracks} from '@deslop/components/web/chart'
 import {BlockLabel, Block, Facts} from '@deslop/components/web/detail'
 import {Notice} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
@@ -12,13 +12,12 @@ import {Cell, Meta, RowExternal, Table, TableRow, Text} from '@deslop/components
 
 import type {DeployScreen} from '#app'
 
-import {LIVE, processSection, tracesSite} from './screen.ts'
+import {tracesSite} from './screen.ts'
 
 import {capacityAxis, capacityBands, hasReadings, restartTrack, trackOf} from '#home/screen.ts'
 import {processTree, trackSpark} from '#home/view.ts'
 import type {AppId} from '#inventory/contract.ts'
 import {itemOwner} from '#inventory/shared.ts'
-import {processCover} from '#inventory/web.ts'
 import type {Board} from '#machine/screen.ts'
 import {HISTORY_UNAVAILABLE} from '#machine/screen.ts'
 
@@ -134,33 +133,17 @@ export function detail(h: WebHost, screen: DeployScreen, app: NonNullable<Deploy
 				: [{id: site.id, line: site.line, name: site.label, tone, url: site.url}]
 		})
 	]
-	const processes = processSection(app, LIVE)
 	const tree = processTree(h, screen)
 	return [
 		Predicate.isNotUndefined(app.reason) &&
 			Notice(h, {text: app.reason, tone: app.status.tone === 'error' ? 'error' : 'warning'}).key('problem'),
 		...usageBlocks(h, screen, app),
 		problemRow(h, 'hour-problem', app.hourProblem),
-		(Predicate.isNotUndefined(tree) ||
-			Array.isReadonlyArrayNonEmpty(processes.rows) ||
-			Option.isSome(processes.note) ||
-			Option.isSome(processes.problem)) &&
+		(Predicate.isNotUndefined(tree) || Option.isSome(app.processProblem)) &&
 			Block(h, {flush: Predicate.isNotUndefined(tree), key: 'processes', label: 'Processes'}).children(
-				BlockLabel(h, {count: processes.rows.length, label: 'Processes'}),
-				tree ??
-					Tree(h, 'Processes').children(
-						Array.map(processes.rows, process =>
-							TreeRow(h, {
-								depth: process.depth,
-								key: process.key,
-								lead: processCover(h, process.name, process.label),
-								meta: process.stopped ? STATUS.stopped : undefined,
-								name: process.label
-							})
-						)
-					),
-				Option.getOrUndefined(Option.map(processes.note, text => Meta(h, text))),
-				problemRow(h, 'processes-problem', processes.problem)
+				BlockLabel(h, {count: tree?.count ?? 0, label: 'Processes'}),
+				tree?.content,
+				problemRow(h, 'processes-problem', app.processProblem)
 			),
 		Array.isReadonlyArrayNonEmpty(links) &&
 			Block(h, {flush: true, key: 'links', label: 'Links'}).children(

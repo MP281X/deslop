@@ -5,7 +5,7 @@ import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
 import {exposuresList} from '#exposures/web.ts'
-import type {AppsTableOptions} from '#home/view.ts'
+import type {ListPageOptions} from '#home/view.ts'
 import {appsPage} from '#workspace/web.ts'
 
 export const APPS: AppUri = 'ui://deploy/apps'
@@ -14,9 +14,9 @@ export const APPS: AppUri = 'ui://deploy/apps'
 export function appsView(
 	h: WebHost,
 	pages: {
-		readonly apps: AppsTableOptions
-		readonly exposures: Option.Option<AppsTableOptions>
-		readonly jobs: Option.Option<AppsTableOptions>
+		readonly apps: ListPageOptions
+		readonly exposures: Option.Option<ListPageOptions>
+		readonly jobs: Option.Option<ListPageOptions>
 	}
 ) {
 	return [

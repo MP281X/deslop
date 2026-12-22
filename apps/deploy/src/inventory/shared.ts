@@ -1,3 +1,4 @@
+import type {Schema, Stream} from 'effect'
 import {
 	Match,
 	Array,
@@ -7,6 +8,7 @@ import {
 	HashSet,
 	Option,
 	Order,
+	Predicate,
 	Record,
 	String,
 	Struct,
@@ -14,8 +16,11 @@ import {
 	pipe
 } from 'effect'
 
-import {AppId, ExposureName, ItemId, UnitId} from './contract.ts'
+import {AppId, ExposureName, InventoryFrame, InventoryRow, InventoryWatch, ItemId, UnitId} from './contract.ts'
 import type {InventoryItem, ServiceScope, Snapshot} from './contract.ts'
+
+import {applyFrames} from '#metrics/shared.ts'
+import type {HistoryFrame} from '#metrics/shared.ts'
 
 export const CADDY_UNIT = 'deslop-deploy-caddy.service'
 export const T3_CODE = AppId.make('service:user:t3code.service')
@@ -111,12 +116,19 @@ const nameOf = pipe(
 	Match.orElse(other => String.replaceAll(other.name, /^deslop-|\.service$/gu, ''))
 )
 
+// Kept with the item: sorting a long list asks for the same name again and again.
+const names = new WeakMap<InventoryItem, string>()
+
 export function workloadName(item: InventoryItem) {
-	return pipe(
+	const known = names.get(item)
+	if (Predicate.isNotUndefined(known)) return known
+	const name = pipe(
 		nameOf(item),
 		String.replaceAll(/\b(?<short>[a-f0-9]{7})[a-f0-9]+\b/giu, '$<short>'),
 		String.replaceAll(/\b(?=[a-z0-9]{10,}\b)(?=[a-z0-9]*[0-9])(?<short>[a-z0-9]{7})[a-z0-9]+\b/giu, '$<short>')
 	)
+	names.set(item, name)
+	return name
 }
 
 function socket(binding: SocketAddress) {
@@ -308,7 +320,7 @@ export function workloads(items: readonly InventoryItem[]) {
 	})
 }
 
-export type Row = ReturnType<typeof workloads>[number]
+export type Row = Schema.Struct.Type<typeof InventoryRow.fields>
 
 export function healthRank(row: Row) {
 	if (row.item.health === 'error') return 0
@@ -323,6 +335,84 @@ export const rowOrder = pipe(
 	Order.combine(Order.mapInput(Order.String, (row: Row) => String.toLowerCase(workloadName(row.item)))),
 	Order.combine(Order.mapInput(Order.String, (row: Row) => row.item.id))
 )
+
+// The workloads the list shows, by the name their history is kept under.
+export function listedApps(items: readonly InventoryItem[]) {
+	return HashSet.fromIterable(
+		pipe(
+			items,
+			Array.filter(item => (item.kind === 'service' || item.kind === 'container') && important(item)),
+			Array.map(itemOwner)
+		)
+	)
+}
+
+export function machineHost(items: readonly InventoryItem[]) {
+	return pipe(
+		items,
+		Array.findFirst(item => Option.contains(item.self, true)),
+		Option.flatMap(Struct.get('hostname'))
+	)
+}
+
+// What the list says beside its rows.
+export function listStatus(snapshot: Snapshot) {
+	return {
+		host: machineHost(snapshot.items),
+		processesAt: snapshot.processesAt,
+		sources: snapshot.sources,
+		time: snapshot.time
+	}
+}
+
+function processSet(item: InventoryItem) {
+	return Option.map(item.processes, Array.map(Struct.omit(['cpu', 'memory'])))
+}
+
+// The rows by id, each the very row held before while it still says the same. An app with a history draws its readings from there, so here only a process that starts or ends changes it.
+export function steadyRows(rows: readonly Row[], held: HashMap.HashMap<ItemId, InventoryRow>) {
+	return HashMap.fromIterable(
+		Array.map(rows, row => {
+			const before = HashMap.get(held, row.item.id)
+			const item = pipe(
+				before,
+				Option.filter(
+					known => Option.isSome(historyApp(row.item)) && Equal.equals(processSet(known.item), processSet(row.item))
+				),
+				Option.match({onNone: () => row.item, onSome: known => ({...row.item, processes: known.item.processes})})
+			)
+			return Tuple.make(
+				row.item.id,
+				pipe(
+					before,
+					Option.filter(
+						known =>
+							Equal.equals(known.item, item) &&
+							Equal.equals(known.exposures, row.exposures) &&
+							Equal.equals(known.listeners, row.listeners)
+					),
+					Option.getOrElse(() => InventoryRow.make({...row, item}))
+				)
+			)
+		})
+	)
+}
+
+export function packInventory(frame: HistoryFrame<ItemId, InventoryRow, InventoryFrame['status']>) {
+	return InventoryFrame.make({...frame, upsert: Array.map(frame.upsert, row => row[1])})
+}
+
+export function inventoryFrames<E, R>(source: Stream.Stream<InventoryFrame, E, R>) {
+	return applyFrames(source, {
+		empty: Array.empty<InventoryRow>,
+		update: (rows, frame) => {
+			if (Array.isReadonlyArrayEmpty(frame.upsert) && Array.isReadonlyArrayEmpty(frame.remove)) return rows
+			const replaced = HashSet.fromIterable([...frame.remove, ...Array.map(frame.upsert, row => row.item.id)])
+			return Array.sort([...Array.filter(rows, row => !HashSet.has(replaced, row.item.id)), ...frame.upsert], rowOrder)
+		},
+		value: (rows, frame) => InventoryWatch.make({...frame.status, rows})
+	})
+}
 
 // Each app's history name, keyed the way its samples are: `service:<scope>:<unit>` or `container:<short id>`, named as the page's rows name it.
 export function ownerNames(snapshot: Snapshot) {

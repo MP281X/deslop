@@ -19,9 +19,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import {SLOTS, momentLabel} from '@deslop/components/board'
-import {SORT_SYMBOLS} from '@deslop/components/components'
 import {countFormat, countOf, memoryFigure, percentFigure, percentOf, READING} from '@deslop/components/format'
-import {Control} from '@deslop/components/model'
 import type {State} from '@deslop/components/tokens'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
@@ -45,7 +43,6 @@ import {
 import {AppHour, ProcessUsage, ProcessHistory} from '#metrics/contract.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
-import {checkedSince} from '#processes/screen.ts'
 import {processList} from '#processes/shared.ts'
 
 // Trouble ranks first, then a spike, then the rest.
@@ -113,11 +110,6 @@ export function usageReading(
 // The newest reading of the hour, which a row's figures report.
 export function latestOf(series: Series) {
 	return Option.flatten(Array.findLast(series, Option.isSome))
-}
-
-// A row's newest CPU and memory in words: "CPU 3 % · RAM 96 MB", a dash for a reading it lacks.
-export function figuresOf(cpu: Option.Option<number>, memory: Option.Option<number>) {
-	return `${LABEL.cpu} ${Option.match(cpu, {onNone: Function.constant('—'), onSome: percentOf})} · ${LABEL.memory} ${Option.match(memory, {onNone: Function.constant('—'), onSome: bytesLabel})}`
 }
 
 // Each board's series per app, kept while the board is the one drawn, so a redraw that changed no reading hands every row the same series and its spark isn't built again.
@@ -272,18 +264,7 @@ export function hourOf(board: Board) {
 	const kept = hours.get(board)
 	if (Predicate.isNotUndefined(kept)) return kept
 	const made = {
-		...boardOf(
-			{
-				disks: [],
-				error: Option.none(),
-				latestCpu: Option.none(),
-				load: [],
-				samples: [],
-				stale: false,
-				time: board.time
-			},
-			'1h'
-		),
+		...boardOf({disks: [], error: Option.none(), points: [], stale: false, time: board.time}, '1h'),
 		pending: board.pending
 	}
 	hours.set(board, made)
@@ -291,14 +272,15 @@ export function hourOf(board: Board) {
 }
 
 // Keep brief spikes, even in a minute with just one observation. Missing processes leave a gap.
+// A slot holds one peak, whenever in it that came, so slots count whole: the running one, though read after the board was, and the oldest, though only partly inside the span.
 export function processPeaks(board: Board, track: Pick<ProcessHistory, 'samples'>) {
 	const cpu = Array.makeBy(SLOTS, () => Option.none<number>())
 	const memory = Array.makeBy(SLOTS, () => Option.none<number>())
-	const end = DateTime.toEpochMillis(board.time)
+	const oldest = Math.floor(DateTime.toEpochMillis(board.time) / board.slot) - SLOTS
 	for (const sample of track.samples) {
-		const time = DateTime.toEpochMillis(sample.time)
-		if (time > end - board.slot * SLOTS && time <= end) {
-			const i = Number.max(0, slotNumber(board.slot, time) - board.first)
+		const slot = slotNumber(board.slot, DateTime.toEpochMillis(sample.time))
+		const i = Number.max(0, slot - board.first)
+		if (slot >= oldest && i < SLOTS) {
 			Option.map(sample.cpu, value => {
 				cpu[i] = Option.some(Number.max(Option.getOrUndefined(cpu[i] ?? Option.none()) ?? 0, value))
 			})
@@ -332,36 +314,6 @@ export function nextSort(current: Option.Option<Sort>, metric: Metric) {
 	})
 }
 
-// The iPhone's sort menu: problems first, as the inventory orders rows, or by a metric's peak.
-export type SortChoice = typeof SortChoice.Type
-export const SortChoice = Schema.Literals(['problems', 'cpu', 'memory'])
-
-// The order a sort choice leaves: the chosen metric again turns its direction and a third time returns to problems first, as the web's header does.
-export function sortBy(current: Option.Option<Sort>, choice: SortChoice) {
-	return choice === 'problems' ? Option.none<Sort>() : nextSort(current, choice)
-}
-
-// The sort menu's choices, the current one checked, a metric's chevron saying which way it runs.
-export function sortChoices(sort: Option.Option<Sort>) {
-	return [
-		Control.cases.Choice.make({
-			checked: Option.isNone(sort),
-			id: 'problems',
-			label: 'Problems first',
-			symbol: Option.some('exclamationmark.triangle')
-		}),
-		...Array.map(Metric.literals, metric => {
-			const sorted = Option.filter(sort, current => current.metric === metric)
-			return Control.cases.Choice.make({
-				checked: Option.isSome(sorted),
-				id: metric,
-				label: `${LABEL[metric]} peak`,
-				symbol: Option.some(SORT_SYMBOLS[Option.exists(sorted, Struct.get('ascending')) ? 'ascending' : 'descending'])
-			})
-		})
-	]
-}
-
 export function toggleRoot(expanded: readonly string[], id: string) {
 	return Array.contains(expanded, id) ? Array.filter(expanded, existing => existing !== id) : [...expanded, id]
 }
@@ -375,13 +327,13 @@ export type ProcessRowSeries = {
 	readonly stopped: boolean
 }
 
-// Inventory can lead history by a scan. Keep new children visible while their first sample arrives.
+// Inventory can lead history by a scan. Keep new children visible while their first sample arrives, without a reading: the list holds an app's readings back, so the one it has can be old.
 // During a rollout an older executable summary can overlap several newer instance tracks.
 function appProcesses(
 	board: Board,
 	item: InventoryItem,
 	read: Option.Option<AppRead>,
-	options: {readonly collapsed: boolean}
+	options: {readonly collapsed: boolean; readonly processesAt: Option.Option<DateTime.Utc>}
 ) {
 	const hour = pipe(
 		read,
@@ -418,19 +370,12 @@ function appProcesses(
 				const stopped =
 					Predicate.isUndefined(measured) &&
 					Option.isSome(item.processes) &&
-					Option.exists(last, sample => checkedSince(item, sample.time))
+					// Only a scan since its last reading can say that a process is gone.
+					Option.exists(last, sample =>
+						Option.exists(options.processesAt, time => DateTime.isGreaterThanOrEqualTo(time, sample.time))
+					)
 				return {
-					...processPeaks(hourOf(board), {
-						samples:
-							track?.samples ??
-							(Predicate.isUndefined(measured)
-								? []
-								: Option.toArray(
-										Option.map(item.processesAt, time =>
-											ProcessUsage.make({cpu: measured.cpu, memory: measured.memory, time})
-										)
-									))
-					}),
+					...processPeaks(hourOf(board), {samples: track?.samples ?? []}),
 					key: row.key,
 					label: measured?.label ?? row.label,
 					parentKey: Option.orElse(row.parentKey, () => measured?.parentKey ?? Option.none<string>()),
@@ -447,6 +392,7 @@ export function subtree(
 	item: InventoryItem,
 	state: {
 		readonly expanded: readonly string[]
+		readonly processesAt: Option.Option<DateTime.Utc>
 		readonly sort: Option.Option<Sort>
 		readonly track: (id: AppId) => Option.Option<AppRead>
 	},
@@ -455,7 +401,7 @@ export function subtree(
 	const id = itemOwner(item)
 	const detail = options.detail === true
 	const collapsed = !detail && !Array.contains(state.expanded, id)
-	const proc = appProcesses(board, item, state.track(id), {collapsed})
+	const proc = appProcesses(board, item, state.track(id), {collapsed, processesAt: state.processesAt})
 	const visible = Array.filter(proc.rows, row => !row.stopped || Array.some(row.memory, Option.isSome))
 	const hasChildren =
 		Array.isReadonlyArrayNonEmpty(visible) ||
@@ -481,6 +427,7 @@ export function subtree(
 	})
 	return {
 		action: expanded ? 'Collapse' : 'Expand',
+		count: visible.length,
 		error: proc.error,
 		expanded,
 		hasChildren,
@@ -498,8 +445,12 @@ export function sortLabel(sorted: Option.Option<Sort>, metric: Metric) {
 
 // Containers and other visible services outside the sampler have inventory readings only.
 // Keep those observations in this screen for one hour. Never backfill the time before it opened.
-export function inventoryHistory(item: InventoryItem, previous: Option.Option<AppRead>) {
-	const time = Option.getOrUndefined(item.processesAt)
+export function inventoryHistory(
+	item: InventoryItem,
+	processesAt: Option.Option<DateTime.Utc>,
+	previous: Option.Option<AppRead>
+) {
+	const time = Option.getOrUndefined(processesAt)
 	const live = Option.getOrUndefined(item.processes)
 	if (Predicate.isUndefined(time) || Predicate.isUndefined(live)) return previous
 	const last = Option.flatMap(previous, AsyncResult.value)
@@ -559,46 +510,8 @@ export function saysState(app: {
 	return app.status.tone !== 'healthy' || app.job || app.page !== 'apps' || app.item.kind === 'port'
 }
 
-// What an app's row says of it in words: how long it has run, or, needing a look, its restarts in the hour or why it stopped; then its figures when it has them.
-export function appLine(app: ReturnType<typeof listItem>, figures: Option.Option<string>) {
-	const restarts = Option.fromUndefinedOr(restartsLine(app.restarts))
-	const reason = Option.fromUndefinedOr(app.reason)
-	return pipe(
-		[
-			app.status.tone === 'healthy'
-				? Option.orElse(app.uptime, () => Option.orElse(restarts, () => reason))
-				: Option.orElse(restarts, () => Option.orElse(reason, () => app.uptime)),
-			figures
-		],
-		Array.getSomes,
-		Array.join(' · '),
-		Option.liftPredicate(String.isNonEmpty)
-	)
-}
-
 // What marks a preview among the apps, in place of a state that needs no look.
 export const PREVIEW = 'preview'
-
-// The state a row shows in a chip, only when it needs a look: a state that isn't running as it should in its own words, or repeated restarts of one that runs. A job waiting for its next run says when as its value instead.
-export function chipOf(app: {
-	readonly item: {readonly kind: string}
-	readonly job: boolean
-	readonly page: string
-	readonly restarts: number
-	readonly status: {readonly tone: State}
-	readonly trailing: string
-}) {
-	if (saysState(app) && app.status.tone !== 'scheduled' && app.trailing !== '—') {
-		return Option.some({
-			label: app.trailing,
-			state: app.status.tone === 'healthy' ? ('muted' as const) : app.status.tone
-		})
-	}
-	if (app.restarts > 1) {
-		return Option.some({label: countOf(app.restarts, 'restart', 'restarts'), state: 'warning' as const})
-	}
-	return Option.none()
-}
 
 // Rows that need a look lead the page: failures, then warnings and repeated restarts, each group keeping the inventory's order.
 export function lookRank(app: {readonly restarts: number; readonly status: {readonly tone: State}}) {
@@ -661,6 +574,19 @@ export function heatLine(app: ReturnType<typeof listItem>) {
 		Array.join(' · '),
 		Option.liftPredicate(String.isNonEmpty)
 	)
+}
+
+// What follows a failed job's state: when it runs next, then why it failed, which a narrow row cuts first.
+export function failedRun(app: ReturnType<typeof listItem>) {
+	if (!app.job || app.item.health === 'quiet') return []
+	return Array.getSomes([Option.map(app.item.next, () => app.next.text), Option.fromUndefinedOr(app.reason)])
+}
+
+// What a row says under its name: a job when it runs next, after its state where its last run went wrong.
+export function rowLine(app: ReturnType<typeof listItem>) {
+	if (!app.job) return heatLine(app)
+	if (app.item.health === 'quiet') return Option.some(app.trailing)
+	return Option.some(pipe([app.status.text, ...failedRun(app)], Array.dedupe, Array.join(' · ')))
 }
 
 // A state worth its ink in a row's line: a failure or a warning; a spike says itself in its figure.

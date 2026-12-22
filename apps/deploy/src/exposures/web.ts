@@ -8,7 +8,7 @@ import {Chip, Mark} from '@deslop/components/web/status'
 import {Cell, Meta, Table, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
-import type {screenOf} from '#workspace/screen.ts'
+import type {readPage} from '#workspace/screen.ts'
 import {SECTIONS} from '#workspace/screen.ts'
 
 const COLUMNS = {
@@ -17,7 +17,7 @@ const COLUMNS = {
 } satisfies Record<string, ColumnOptions>
 
 // The Exposures page: every HTTPS address, who reaches it and its state, or why the machine does not serve it. A row opens its service beside the list.
-export function exposuresList(h: WebHost, screen: ReturnType<typeof screenOf>) {
+export function exposuresList(h: WebHost, screen: Pick<ReturnType<typeof readPage>, 'exposures'>) {
 	if (Array.isReadonlyArrayEmpty(screen.exposures)) {
 		return Empty(h, {symbol: sectionOf(SECTIONS, 'exposures').symbol, title: noneOf('exposures')})
 	}

@@ -14,6 +14,7 @@ import {
 	FailureCount,
 	AppId,
 	InventoryItem,
+	InventoryRow,
 	InventoryWatch,
 	ItemId,
 	SourceRead,
@@ -33,7 +34,6 @@ const empty = {
 	appHistory: AsyncResult.initial(),
 	defaultApp: Option.none(),
 	effectiveApp: Option.none(),
-	processDays: AsyncResult.initial(),
 	starts: AsyncResult.initial()
 }
 
@@ -53,7 +53,8 @@ function unitItem(id: ItemId) {
 function inventory(ids: readonly ItemId[], options: {readonly failed: boolean}) {
 	return AsyncResult.success(
 		InventoryWatch.make({
-			items: Array.map(ids, unitItem),
+			host: Option.none(),
+			rows: Array.map(ids, id => InventoryRow.make({exposures: [], item: unitItem(id), listeners: []})),
 			scopeOrigin: Option.none(),
 			sources: [
 				SourceRead.make({error: Option.liftPredicate('unavailable', () => options.failed), name: 'User services'})

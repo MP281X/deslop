@@ -35,30 +35,31 @@ function sample(ms: number, cpu: number) {
 
 it('retains a transient peak and gaps, clipping both ends to the board', () => {
 	const time = DateTime.makeUnsafe(3_600_000 + 30_000)
-	const board = boardOf(
-		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
-		'1h'
-	)
+	const board = boardOf({disks: [], error: Option.none(), points: [], stale: false, time}, '1h')
 	const points = processPeaks(
 		board,
 		ProcessHistory.make({
 			key: 'worker',
 			label: ProcessLabel.make({detail: '', name: 'worker'}),
-			samples: [sample(30_000, 98), sample(35_000, 12), sample(60_000, 86), sample(3_630_000, 6), sample(3_630_001, 80)]
+			samples: [sample(0, 98), sample(1000, 86), sample(60_000, 12), sample(3_630_000, 6), sample(3_660_001, 80)]
 		})
 	)
 	assert.deepEqual(points.cpu[0], Option.some(86))
 	assert.deepEqual(points.memory[0], Option.some(88))
 	assert.deepEqual(points.cpu[1], Option.none())
 	assert.deepEqual(points.cpu[59], Option.some(6))
+	// The running minute's peak rose since the board was read.
+	const risen = ProcessHistory.make({
+		key: 'worker',
+		label: ProcessLabel.make({detail: '', name: 'worker'}),
+		samples: [sample(3_659_000, 93)]
+	})
+	assert.deepEqual(processPeaks(board, risen).cpu[59], Option.some(93))
 })
 
 it("draws a process's last hour on an hour board over a longer range, and keeps no slot in the future", () => {
 	const time = DateTime.makeUnsafe('2026-12-18T14:40:00Z')
-	const week = boardOf(
-		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
-		'7d'
-	)
+	const week = boardOf({disks: [], error: Option.none(), points: [], stale: false, time}, '7d')
 	const hour = hourOf(week)
 	assert.strictEqual(hour.range, '1h')
 	assert.strictEqual(hour.slot, 60_000)
@@ -89,10 +90,7 @@ it('locates peaks against capacity without turning gaps into readings', () => {
 
 it('opens a whole workload or a detail root, keeping live and sampled descendants together', () => {
 	const time = DateTime.makeUnsafe(3_600_000)
-	const board = boardOf(
-		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
-		'1h'
-	)
+	const board = boardOf({disks: [], error: Option.none(), points: [], stale: false, time}, '1h')
 	const label = ProcessLabel.make({detail: '', name: 'node'})
 	const parent = ProcessTrack.make({cpu: Option.none(), key: 'executable:instance:a', label, memory: 10})
 	const child = ProcessTrack.make({
@@ -116,7 +114,6 @@ it('opens a whole workload or a detail root, keeping live and sampled descendant
 		name: UnitId.make('deslop-proof.service'),
 		owned: Option.some(true),
 		processes: Option.some([parent, child, grandchild]),
-		processesAt: Option.some(time),
 		scope: Option.some('user'),
 		state: 'active',
 		url: Option.none()
@@ -133,12 +130,10 @@ it('opens a whole workload or a detail root, keeping live and sampled descendant
 		restarts: [],
 		time
 	})
-	const first = inventoryHistory(
-		{...item, processesAt: Option.some(DateTime.subtract(time, {minutes: 2}))},
-		Option.none()
-	)
-	const history = inventoryHistory(item, first)
-	const state = {expanded: [], sort: Option.none(), track: () => Option.some(AsyncResult.success(hour))}
+	const processesAt = Option.some(time)
+	const first = inventoryHistory(item, Option.some(DateTime.subtract(time, {minutes: 2})), Option.none())
+	const history = inventoryHistory(item, processesAt, first)
+	const state = {expanded: [], processesAt, sort: Option.none(), track: () => Option.some(AsyncResult.success(hour))}
 	const closed = subtree(board, item, state)
 	assert.isTrue(closed.hasChildren)
 	assert.isFalse(closed.expanded)
@@ -159,7 +154,8 @@ it('opens a whole workload or a detail root, keeping live and sampled descendant
 	)
 	assert.deepStrictEqual(open.rows[0]?.row.cpu[59], Option.some(5))
 	assert.deepStrictEqual(open.rows[1]?.row.cpu[58], Option.some(3))
-	assert.deepStrictEqual(open.rows[2]?.row.memory[59], Option.some(10))
+	// Its first sample is still to come, and the list's own reading of it may be old.
+	assert.isTrue(Array.every(open.rows[2]?.row.memory ?? [], Option.isNone))
 	assert.isTrue(Array.every(open.rows, entry => Option.isNone(entry.toggle)))
 	assert.isEmpty(subtree(board, item, {...state, expanded: toggleRoot(expanded, closed.id)}).rows)
 	const detail = subtree(board, item, {...state, expanded}, {detail: true})
@@ -179,10 +175,7 @@ it('opens a whole workload or a detail root, keeping live and sampled descendant
 
 it('labels the boundaries of end-stamped minutes, leaving missing slots blank and capping high readings', () => {
 	const time = DateTime.makeUnsafe(3_600_000)
-	const board = boardOf(
-		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
-		'1h'
-	)
+	const board = boardOf({disks: [], error: Option.none(), points: [], stale: false, time}, '1h')
 	assert.deepStrictEqual(
 		capacityAxis(board),
 		Array.map([0, 1_800_000, 3_600_000], ms => inZone(DateTime.makeUnsafe(ms), 'minute'))
@@ -225,10 +218,7 @@ it('labels the boundaries of end-stamped minutes, leaving missing slots blank an
 
 it('plots restarts where their minute’s readings are, over the hour they are read for', () => {
 	const time = DateTime.makeUnsafe(24 * 3_600_000)
-	const hour = boardOf(
-		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
-		'1h'
-	)
+	const hour = boardOf({disks: [], error: Option.none(), points: [], stale: false, time}, '1h')
 	// Half a minute into the board's tenth minute sits on that minute's reading; the hour's start is the board's left edge.
 	const restarts = restartTrack(hour, {
 		at: [DateTime.makeUnsafe(23 * 3_600_000 + 9.5 * 60_000), DateTime.makeUnsafe(24 * 3_600_000 - 30_000)],
@@ -239,23 +229,12 @@ it('plots restarts where their minute’s readings are, over the hour they are r
 	assert.strictEqual(restarts.note, '2 in 1h')
 	assert.strictEqual(restarts.tone, 'error')
 	// Over a day the hour they are read for is the board's right end.
-	const day = boardOf(
-		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
-		'24h'
-	)
+	const day = boardOf({disks: [], error: Option.none(), points: [], stale: false, time}, '24h')
 	assert.strictEqual(restartTrack(day, {at: [], pending: false}).from, 57)
 	assert.strictEqual(restartTrack(day, {at: [time], pending: false}).note, '1 in latest 1h only')
 	// Over ten minutes a restart before the span is excluded, and the hairline ends at now inside the newest slot.
 	const tail = boardOf(
-		{
-			disks: [],
-			error: Option.none(),
-			latestCpu: Option.none(),
-			load: [],
-			samples: [],
-			stale: false,
-			time: DateTime.makeUnsafe(24 * 3_600_000 + 5000)
-		},
+		{disks: [], error: Option.none(), points: [], stale: false, time: DateTime.makeUnsafe(24 * 3_600_000 + 5000)},
 		'10m'
 	)
 	const recent = restartTrack(tail, {

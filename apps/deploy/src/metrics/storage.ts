@@ -1,20 +1,13 @@
 import {Number, Array, Duration, Effect, Option, Schema, Struct, pipe} from 'effect'
 
 import {SqlSchema} from 'effect/sql'
-import type {SqlClient, Statement} from 'effect/sql'
+import type {SqlClient} from 'effect/sql'
 
-import {
-	AppHistory,
-	AppStorageHistory,
-	MachineSample,
-	ProcessHour,
-	ProcessSample,
-	ProcessTotal,
-	Sample
-} from './contract.ts'
+import {AppHistory, AppStorageHistory, MachineSample, ProcessMinute, Sample} from './contract.ts'
 import {STEPS, retention} from './history.ts'
 
-import {EXECUTABLE_TRACK_PREFIX, INSTANCE_TRACK_PREFIX} from '#inventory/contract.ts'
+// One unreadable minute leaves a gap, not an unreadable hour.
+const readableMinutes = Array.filterMap((row: unknown) => Schema.decodeUnknownResult(ProcessMinute)(row))
 
 // The history's tables, as the sampler writes them and the charts read them.
 export function makeStore(sql: SqlClient.SqlClient) {
@@ -111,76 +104,28 @@ export function makeStore(sql: SqlClient.SqlClient) {
 		execute: query =>
 			sql`${joinedSamples} WHERE s.step = ${query.step} AND s.since > ${query.after} GROUP BY s.step, s.since ORDER BY s.since`
 	})
-	const listProcessSamples = SqlSchema.findAll({
-		Request: Schema.Struct({
-			after: ProcessSample.fields.time,
-			app: ProcessSample.fields.app,
-			now: ProcessSample.fields.time
-		}),
-		Result: ProcessSample,
+	const listProcessRows = SqlSchema.findAll({
+		Request: Schema.Struct({app: ProcessMinute.fields.app, from: ProcessMinute.fields.minute}),
+		Result: Schema.Unknown,
 		execute: query =>
-			sql`SELECT * FROM ${sql(ProcessSample.table)} WHERE app = ${query.app} AND time > ${query.after} AND time <= ${query.now} ORDER BY time`
+			sql`SELECT * FROM ${sql(ProcessMinute.table)} WHERE app = ${query.app} AND minute >= ${query.from}`
 	})
-	const saveProcessSamples = SqlSchema.void({
-		Request: Schema.NonEmptyArray(ProcessSample.insert),
-		execute: rows => sql`INSERT OR REPLACE INTO ${sql(ProcessSample.table)} ${sql.insert(rows)}`
+	const saveProcessMinutes = SqlSchema.void({
+		Request: Schema.NonEmptyArray(ProcessMinute.insert),
+		execute: rows => sql`INSERT OR REPLACE INTO ${sql(ProcessMinute.table)} ${sql.insert(rows)}`
 	})
-	// Aggregate instances before counting readings. One missing CPU delta makes that
-	// executable's reading unknown, even when several siblings started together.
-	const hour = Duration.toMillis(Duration.hours(1))
-	function rawTotals(where: Statement.Fragment) {
-		return sql`
-			SELECT app, CAST((time - 1) / ${hour} AS INTEGER) AS hour, name, detail,
-				MAX(time) AS time, SUM(position = 1) AS readings, TOTAL(cpu) AS cpu,
-				SUM(cpu IS NULL) AS unread, TOTAL(memory) AS memory
-			FROM (
-				SELECT s.app, s.time, j.value ->> '$.label.name' AS name,
-					CASE WHEN (j.value ->> '$.key') GLOB ${`${INSTANCE_TRACK_PREFIX}*`} THEN ''
-						ELSE j.value ->> '$.label.detail' END AS detail,
-					CASE WHEN COUNT(j.value ->> '$.cpu') = COUNT(*) THEN TOTAL(j.value ->> '$.cpu') END AS cpu,
-					TOTAL(j.value ->> '$.memory') AS memory,
-					ROW_NUMBER() OVER (PARTITION BY s.app, s.time) AS position
-				FROM process_samples s, json_each(s.processes) j
-				WHERE ${where} AND (j.value ->> '$.key') GLOB ${`${EXECUTABLE_TRACK_PREFIX}*`}
-				GROUP BY s.app, s.time, name, detail
-			)
-			GROUP BY app, hour, name, detail`
-	}
-	// This runs in the same transaction as the delete. A failed prune retries
-	// exactly the same raw rows, and no reading can be counted in both tables.
-	const compactProcesses = SqlSchema.void({
-		Request: ProcessSample.fields.time,
-		execute: Effect.fnUntraced(function* (now) {
-			const cutoff = now - hour
-			const oldest = Math.floor((now - Duration.toMillis(Duration.days(10))) / hour)
-			yield* sql`
-				INSERT INTO ${sql(ProcessHour.table)}
-				${rawTotals(sql`s.time > ${oldest * hour} AND s.time <= ${cutoff}`)}
-				ON CONFLICT (app, hour, name, detail) DO UPDATE SET
-					time = MAX(time, excluded.time), readings = readings + excluded.readings,
-					cpu = cpu + excluded.cpu, unread = unread + excluded.unread, memory = memory + excluded.memory`
-			yield* sql`DELETE FROM process_samples WHERE time <= ${cutoff}`
-			yield* sql`DELETE FROM ${sql(ProcessHour.table)} WHERE hour < ${oldest}`
-		})
+	const listAppsMinute = SqlSchema.findAll({
+		Request: Schema.Struct({apps: Schema.NonEmptyArray(ProcessMinute.fields.app), minute: ProcessMinute.fields.minute}),
+		Result: Schema.Unknown,
+		execute: query =>
+			sql`SELECT * FROM ${sql(ProcessMinute.table)} WHERE minute = ${query.minute} AND ${sql.in('app', query.apps)}`
 	})
-	const listProcessHours = SqlSchema.findAll({
-		Request: Schema.Struct({app: ProcessSample.fields.app, now: ProcessSample.fields.time}),
-		Result: ProcessTotal,
-		execute: query => {
-			const after = query.now - Duration.toMillis(Duration.days(10))
-			return sql`
-				SELECT hour, name, detail, MAX(time) OVER (PARTITION BY hour) AS time, readings, cpu, unread, memory
-				FROM (
-					SELECT * FROM ${sql(ProcessHour.table)} WHERE app = ${query.app} AND hour >= ${Math.floor(after / hour)}
-					UNION ALL
-					${rawTotals(sql`s.app = ${query.app} AND s.time > ${after} AND s.time <= ${query.now}`)}
-				)`
-		}
+	const deleteExpiredProcesses = SqlSchema.void({
+		Request: ProcessMinute.fields.minute,
+		execute: from => sql`DELETE FROM ${sql(ProcessMinute.table)} WHERE minute < ${from}`
 	})
 	// Each series keeps its range, and a bucket goes once all of it has aged out.
-
 	return {
-		compactProcesses,
 		deleteExpired: SqlSchema.void({
 			Request: Sample.fields.time,
 			execute: now =>
@@ -196,11 +141,20 @@ export function makeStore(sql: SqlClient.SqlClient) {
 					{concurrency: 1}
 				)
 		}),
+		deleteExpiredProcesses,
+		listAppsMinute: (query: {readonly apps: readonly ProcessMinute['app'][]; readonly minute: number}) =>
+			pipe(
+				query.apps,
+				Array.chunksOf(500),
+				Effect.forEach(apps => listAppsMinute({apps, minute: query.minute}), {concurrency: 1}),
+				Effect.map(chunks => readableMinutes(Array.flatten(chunks)))
+			),
 		listBuckets,
-		listProcessHours,
-		listProcessSamples,
+		listProcessMinutes: (query: Parameters<typeof listProcessRows>[0]) =>
+			Effect.map(listProcessRows(query), readableMinutes),
 		listSeries,
-		saveProcessSamples,
+		saveProcessMinutes: (rows: readonly ProcessMinute[]) =>
+			pipe(rows, Array.chunksOf(500), Effect.forEach(saveProcessMinutes, {concurrency: 1})),
 		saveSamples
 	}
 }

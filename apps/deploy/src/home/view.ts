@@ -31,7 +31,7 @@ import {
 	PREVIEW,
 	PROCESS_HOUR,
 	alarmOf,
-	heatLine,
+	failedRun,
 	restartMark,
 	lookRank,
 	hourOf,
@@ -39,6 +39,7 @@ import {
 	peakSlot,
 	peakTone,
 	restartsLine,
+	rowLine,
 	spikes,
 	saysState,
 	sortLabel,
@@ -52,7 +53,7 @@ import type {Board} from '#machine/screen.ts'
 import {HISTORY_UNAVAILABLE} from '#machine/screen.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 import {SECTIONS} from '#workspace/screen.ts'
-import type {screenOf} from '#workspace/screen.ts'
+import type {readPage, screenOf} from '#workspace/screen.ts'
 
 const COLUMNS = {
 	cpu: {label: LABEL.cpu, optional: true, width: 'minmax(64px, 160px)'},
@@ -74,14 +75,12 @@ const APPS_CPU = {column: COLUMNS.cpu, tone: Option.none<Tone>()}
 const HEAT_CPU = {column: HEAT_COLUMNS.cpu, tone: Option.none<Tone>()}
 const HEAT_SPIKE = {column: HEAT_COLUMNS.cpu, tone: Option.some<Tone>('warning')}
 
-type App = DeployScreen['list'][number]
+type App = ListPageOptions['simple'][number]
 
-// The Apps table's screen model, with the page's handlers where it can be pressed. An MCP view passes the model alone and draws the same rows, read-only.
-export type AppsTableOptions = ReturnType<typeof screenOf> & {
-	readonly order?: DeployScreen['order']
-
-	readonly sort: DeployScreen['sort']
-}
+// The canvas's model, which an MCP view draws the same rows from, read-only.
+export type CanvasOptions = ReturnType<typeof screenOf>
+// A list page of an MCP view.
+export type ListPageOptions = ReturnType<typeof readPage>
 
 // What a spark of `name`'s readings says: its peak and when, or that it was idle or not read.
 function sparkLabel(
@@ -181,15 +180,14 @@ function nameHead(h: WebHost, axis: ReturnType<typeof trackAxis>) {
 }
 
 // A metric's header: its name, which sorts the rows by its peak, the arrow saying which way.
-function sortHead(h: WebHost, screen: AppsTableOptions, metric: Metric) {
-	if (Predicate.isUndefined(screen.order)) return COLUMNS[metric].label
+function sortHead(h: WebHost, screen: DeployScreen, metric: Metric) {
 	const sorted = Option.filter(screen.sort, current => current.metric === metric)
 	const label = sortLabel(sorted, metric)
 	return screen.order(SortButton(h, {column: COLUMNS[metric].label, label, sorted}), 'click', metric)
 }
 
 // One app's row: its mark, name and restarts, its state where it needs attention, and its last-hour CPU and RAM. The row opens the app's detail.
-function appRow(h: WebHost, screen: AppsTableOptions, app: App, rowUsage: Option.Option<RowUsage>) {
+function appRow(h: WebHost, screen: ListPageOptions, app: App, rowUsage: Option.Option<RowUsage>) {
 	const plain = Text(h, {ends: true, text: app.title})
 	// A preview opens its site; one without a site opens nothing, as on the iPhone.
 	const preview = Predicate.isUndefined(app.previewUrl)
@@ -208,13 +206,15 @@ function appRow(h: WebHost, screen: AppsTableOptions, app: App, rowUsage: Option
 		Array.filter(String.isNonEmpty),
 		Array.join(' · ')
 	)
+	// Beside a state column only what the state leaves out.
+	const notes = [...failedRun(app), ...Option.toArray(Option.fromUndefinedOr(restarts))]
 	return TableRow(h, {key: app.id}).children(
 		Cell(h, COLUMNS.name, {name: true}).children(
 			cover(h, app.item),
 			name,
 			screen.page === 'apps'
 				? String.isNonEmpty(line) && Meta(h, line, Option.none(), {tone: stateTone})
-				: Predicate.isNotUndefined(restarts) && Meta(h, restarts)
+				: Array.isReadonlyArrayNonEmpty(notes) && Meta(h, Array.join(notes, ' · '))
 		),
 		screen.page !== 'apps' &&
 			Cell(h, COLUMNS.status).children(
@@ -228,8 +228,8 @@ function appRow(h: WebHost, screen: AppsTableOptions, app: App, rowUsage: Option
 	)
 }
 
-// The Apps page: every workload with its last-hour CPU and RAM, sortable by either peak, then the listeners. Other pages list their items and states.
-export function appsTable(h: WebHost, screen: AppsTableOptions) {
+// The Apps page: every workload with its last-hour CPU and RAM, then the listeners. Other pages list their items and states.
+export function appsTable(h: WebHost, screen: ListPageOptions) {
 	const machine = Option.getOrUndefined(screen.machine)
 	if (screen.page !== 'apps') {
 		return Table(h, {
@@ -243,7 +243,7 @@ export function appsTable(h: WebHost, screen: AppsTableOptions) {
 	const axis = trackAxis(board, screen)
 	return Table(h, {
 		columns: [COLUMNS.name, COLUMNS.cpu, COLUMNS.memory],
-		head: [nameHead(h, axis), sortHead(h, screen, 'cpu'), sortHead(h, screen, 'memory')],
+		head: [nameHead(h, axis), LABEL.cpu, LABEL.memory],
 		key: 'apps',
 		label: sectionOf(SECTIONS, 'apps').label,
 		rows: [
@@ -277,58 +277,61 @@ export function processTree(h: WebHost, screen: DeployScreen) {
 	// Processes keep their last hour whatever the range, and their head and sparks say so.
 	const hour = hourOf(screen.processBoard)
 	const axis = trackAxis(hour, screen)
-	return [
-		processes.error && Notice(h, {text: 'Process history incomplete', tone: 'warning'}),
-		Table(h, {
-			columns: [PROCESS_COLUMNS.name, PROCESS_COLUMNS.cpu, PROCESS_COLUMNS.memory],
-			head: [nameHead(h, axis), sortHead(h, screen, 'cpu'), sortHead(h, screen, 'memory')],
-			key: 'processes',
-			label: PROCESS_HOUR,
-			rows: Array.map(processes.rows, entry =>
-				TableRow(h, {key: entry.row.key}).children(
-					Cell(h, PROCESS_COLUMNS.name, {depth: entry.depth, name: true}).children(
-						Option.match(entry.toggle, {
-							onNone: () => RowFoldGap(h),
-							onSome: key =>
-								screen.toggleRoot(
-									RowFold(h, {
-										expanded: entry.expanded,
-										label: `${entry.expanded ? 'Collapse' : 'Expand'} ${entry.title}`
-									}),
-									'click',
-									key
-								)
-						}),
-						processCover(h, entry.row.label.name, entry.title),
-						Text(h, {ends: true, text: entry.title}),
-						entry.row.stopped && Meta(h, STATUS.stopped)
-					),
-					Cell(h, PROCESS_COLUMNS.cpu).children(
-						usage(h, hour, {
-							capacity: 100,
-							metric: 'cpu',
-							name: entry.title,
-							pending: processes.pending,
-							points: entry.row.cpu
-						})
-					),
-					Cell(h, PROCESS_COLUMNS.memory).children(
-						usage(h, hour, {
-							capacity: machine.memoryTotal,
-							metric: 'memory',
-							name: entry.title,
-							pending: processes.pending,
-							points: entry.row.memory
-						})
+	return {
+		content: [
+			processes.error && Notice(h, {text: 'Process history incomplete', tone: 'warning'}),
+			Table(h, {
+				columns: [PROCESS_COLUMNS.name, PROCESS_COLUMNS.cpu, PROCESS_COLUMNS.memory],
+				head: [nameHead(h, axis), sortHead(h, screen, 'cpu'), sortHead(h, screen, 'memory')],
+				key: 'processes',
+				label: PROCESS_HOUR,
+				rows: Array.map(processes.rows, entry =>
+					TableRow(h, {key: entry.row.key}).children(
+						Cell(h, PROCESS_COLUMNS.name, {depth: entry.depth, name: true}).children(
+							Option.match(entry.toggle, {
+								onNone: () => RowFoldGap(h),
+								onSome: key =>
+									screen.toggleRoot(
+										RowFold(h, {
+											expanded: entry.expanded,
+											label: `${entry.expanded ? 'Collapse' : 'Expand'} ${entry.title}`
+										}),
+										'click',
+										key
+									)
+							}),
+							processCover(h, entry.row.label.name, entry.title),
+							Text(h, {ends: true, text: entry.title}),
+							entry.row.stopped && Meta(h, STATUS.stopped)
+						),
+						Cell(h, PROCESS_COLUMNS.cpu).children(
+							usage(h, hour, {
+								capacity: 100,
+								metric: 'cpu',
+								name: entry.title,
+								pending: processes.pending,
+								points: entry.row.cpu
+							})
+						),
+						Cell(h, PROCESS_COLUMNS.memory).children(
+							usage(h, hour, {
+								capacity: machine.memoryTotal,
+								metric: 'memory',
+								name: entry.title,
+								pending: processes.pending,
+								points: entry.row.memory
+							})
+						)
 					)
 				)
-			)
-		})
-	]
+			})
+		],
+		count: processes.count
+	}
 }
 
 // While history is read, the usage cells wait in place, so only a failed read puts a line above the table.
-export function emptyLine(h: WebHost, screen: AppsTableOptions) {
+export function emptyLine(h: WebHost, screen: ListPageOptions) {
 	return [
 		screen.page === 'apps' &&
 			Option.isNone(screen.board) &&
@@ -340,8 +343,8 @@ export function emptyLine(h: WebHost, screen: AppsTableOptions) {
 // A ranked row's figure: its CPU over the span beside its newest reading, in the warning ink while it spikes; an MCP view ranked by RAM or disk says that reading.
 export function heatFigure(
 	h: WebHost,
-	screen: AppsTableOptions,
-	entry: AppsTableOptions['usage'][number],
+	screen: CanvasOptions,
+	entry: CanvasOptions['usage'][number],
 	options: {readonly charted: boolean}
 ) {
 	if (screen.usageMetric !== 'cpu') {
@@ -362,7 +365,7 @@ export function heatFigure(
 
 // The ranked services as the home draws them or an MCP view reads them: without `expandApp` the rows only read.
 
-export function heatTable(h: WebHost, screen: AppsTableOptions) {
+export function heatTable(h: WebHost, screen: CanvasOptions) {
 	return Table(h, {
 		columns: [HEAT_COLUMNS.name, HEAT_COLUMNS[screen.usageMetric]],
 		head: [nameHead(h, trackAxis(screen.processBoard, screen)), LABEL[screen.usageMetric]],
@@ -386,7 +389,7 @@ export function heatTable(h: WebHost, screen: AppsTableOptions) {
 							)
 						),
 						Option.getOrUndefined(
-							Option.map(heatLine(entry.app), line =>
+							Option.map(rowLine(entry.app), line =>
 								Meta(h, line, Option.none(), {tone: Option.getOrUndefined(alarmOf(entry.app.status.tone))})
 							)
 						)
@@ -416,7 +419,7 @@ export function trackSpark(h: WebHost, track: Track, options: {readonly pending:
 }
 
 // The machine's strip, CPU · RAM · Disk side by side: each a quiet header with its peak as a share of capacity over its line on that capacity, one time axis under all three. Until the span is read the same tracks stand in place, so nothing moves when it lands.
-export function hostStrip(h: WebHost, screen: AppsTableOptions) {
+export function hostStrip(h: WebHost, screen: CanvasOptions) {
 	const pending = screen.history === 'pending'
 	return Block(h, {key: 'host', label: 'Machine'}).children(
 		Tracks(h, {

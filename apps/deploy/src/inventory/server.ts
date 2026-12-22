@@ -1,6 +1,5 @@
 import {userInfo} from 'node:os'
 
-import type {Record} from 'effect'
 import {
 	Array,
 	Cache,
@@ -12,13 +11,13 @@ import {
 	FileSystem,
 	Filter,
 	Function,
-	HashSet,
 	Layer,
 	Option,
 	Predicate,
 	Ref,
 	Schedule,
 	Stream,
+	Struct,
 	SubscriptionRef,
 	pipe
 } from 'effect'
@@ -27,22 +26,18 @@ import {Digest} from 'effect/crypto'
 import type {HttpClient} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process'
 
-import type {Admin} from '@deslop/runtime/shared/auth'
-
 import {inventorySources} from './collection.ts'
-import {APP_LIFECYCLE_MESSAGES, AppRequest, Snapshot, SourceRead} from './contract.ts'
-import type {AppId, Process, InventoryItem, LogFrame} from './contract.ts'
+import {APP_LIFECYCLE_MESSAGES, Snapshot, SourceRead} from './contract.ts'
+import type {AppId, AppRequest, Process} from './contract.ts'
 import {dockerSource} from './docker.ts'
-import {followLogs} from './journal.ts'
 import {makeListeners} from './listeners.ts'
 import type {PortSources} from './ownership.ts'
-import {appUnit, sampledProcess, restartTimes, startsByApp} from './parse.ts'
+import {appUnit, sampledProcess, restartTimes, startsByApp, wholeRead} from './parse.ts'
 import {ownerOf} from './shared.ts'
 import type {ProcessMeasurement} from './sources.ts'
-import {processReadings, processes, appDetails, commandRunner} from './sources.ts'
+import {processReadings, processes, commandRunner} from './sources.ts'
 
 import {DeployError} from '#machine/contract.ts'
-import {scratchControlRefusal} from '#machine/controls.ts'
 import {attachProcesses, processOwner} from '#processes/shared.ts'
 
 export class Inventory extends Context.Service<
@@ -54,21 +49,13 @@ export class Inventory extends Context.Service<
 		>
 		readonly changes: Stream.Stream<Snapshot>
 		readonly ensureFresh: Effect.Effect<void>
-		readonly logs: (input: AppRequest, admin: Admin) => Stream.Stream<LogFrame, DeployError>
 		readonly portOwnership: Effect.Effect<PortSources, DeployError>
-		readonly refresh: Effect.Effect<void>
-		readonly restart: (input: AppRequest, admin: Admin) => Effect.Effect<void, DeployError>
 		readonly restarts: (input: AppRequest, time: DateTime.Utc) => Effect.Effect<readonly DateTime.Utc[], DeployError>
 		readonly serviceSnapshot: Effect.Effect<Snapshot>
 		readonly snapshot: Effect.Effect<Snapshot>
 		readonly starts: (time: DateTime.Utc) => Effect.Effect<ReturnType<typeof startsByApp>, DeployError>
 	}
 >()('@deslop/deploy/inventory/server/Inventory') {
-	static readonly scratchControls = Layer.effect(
-		this,
-		Effect.map(this, inventory => Inventory.of({...inventory, restart: Function.constant(scratchControlRefusal)}))
-	)
-
 	static readonly #source = Layer.effect(
 		this,
 		Effect.gen(function* () {
@@ -79,16 +66,6 @@ export class Inventory extends Context.Service<
 			const command = commandRunner(spawner)
 			const processState = yield* Ref.make(Option.none<ReturnType<typeof processReadings>>())
 			const uid = userInfo().uid
-			const requireOwnedUnit = Effect.fnUntraced(function* (input: AppRequest) {
-				const denied = DeployError.make({message: `${input.id} is not an owned app`})
-				const name = yield* pipe(
-					appUnit(input.id),
-					Effect.fromOption,
-					Effect.mapError(() => denied)
-				)
-				if (!HashSet.has(yield* appDetails(command, [name]), name)) return yield* denied
-				return name
-			})
 			const listeners = yield* makeListeners(command, fs, http, uid)
 			// A sampler joins the active inventory scan. With no viewer it reads details only for apps with history.
 			function scan(owner: typeof processOwner) {
@@ -135,7 +112,10 @@ export class Inventory extends Context.Service<
 			})
 			// Ownership never consults a last-known display snapshot.
 			const portOwnership = Effect.all(
-				{containers: dockerSource(command), listeners: listeners.withoutProbes},
+				{
+					containers: Effect.flatMap(dockerSource(command), found => Effect.fromResult(wholeRead(found))),
+					listeners: listeners.withoutProbes
+				},
 				{concurrency: 'unbounded'}
 			).pipe(
 				Effect.mapError(cause =>
@@ -143,9 +123,8 @@ export class Inventory extends Context.Service<
 				),
 				Effect.withSpan('Inventory.portOwnership')
 			)
-			const settled = yield* Ref.make<Readonly<Record<string, InventoryItem[]>>>({})
-			const machineSources = inventorySources(command, listeners.withProbes, settled)
-			const [services, invalidateServices] = yield* Effect.cachedInvalidateWithTTL(machineSources.services, '4 seconds')
+			const machineSources = yield* inventorySources(command, listeners.withProbes)
+			const services = yield* Effect.cachedWithTTL(machineSources.services, '4 seconds')
 			const measuredProcesses = Cache.get(scans, 'inventory').pipe(
 				Effect.flatMap(current =>
 					Effect.map(measure(processState, current), records => ({records, time: current.time}))
@@ -168,7 +147,7 @@ export class Inventory extends Context.Service<
 						const raw = Array.flatMap(sources, source => source.items)
 						const items = Option.match(collected.scan, {
 							onNone: () => raw,
-							onSome: measurement => attachProcesses(raw, measurement.records, measurement.time)
+							onSome: measurement => attachProcesses(raw, measurement.records)
 						})
 						yield* Effect.annotateCurrentSpan(
 							'failed',
@@ -176,6 +155,7 @@ export class Inventory extends Context.Service<
 						)
 						return Snapshot.make({
 							items,
+							processesAt: Option.map(collected.scan, Struct.get('time')),
 							sources: [
 								...Array.map(sources, source => source.source),
 								SourceRead.make({error: collected.error, name: 'Processes'})
@@ -187,7 +167,7 @@ export class Inventory extends Context.Service<
 				'Inventory.snapshot'
 			)
 			const snapshot = yield* SubscriptionRef.make(Snapshot.make({items: [], sources: [], time: yield* DateTime.now}))
-			const [ensureFresh, invalidate] = yield* Effect.cachedInvalidateWithTTL(
+			const ensureFresh = yield* Effect.cachedWithTTL(
 				pipe(
 					snapshot,
 					SubscriptionRef.updateEffect(() => collectSnapshot),
@@ -196,62 +176,11 @@ export class Inventory extends Context.Service<
 				Duration.seconds(5)
 			)
 			yield* ensureFresh
-			const reset = Effect.all([Cache.invalidateAll(scans), invalidateServices, invalidate], {
-				concurrency: 1,
-				discard: true
-			})
-			const refresh = Effect.andThen(reset, ensureFresh)
-			// Share a concurrent job, never a completed one. Deploy cannot wait for its own replacement.
-			const restarting = yield* Cache.make({
-				capacity: 64,
-				lookup: Effect.fnUntraced(function* (id: AppId) {
-					const unit = yield* requireOwnedUnit(AppRequest.make({id}))
-					const self = unit === 'deslop-deploy.service'
-					yield* command(
-						'systemctl',
-						['--user', 'restart', ...(self ? ['--no-block'] : []), '--', unit],
-						'20 seconds'
-					).pipe(
-						Effect.mapError(cause =>
-							DeployError.make({
-								cause: Option.some(cause),
-								message: 'Restart could not be confirmed. Check the service and its logs before retrying.'
-							})
-						),
-						Effect.ensuring(reset)
-					)
-					if (self) return
-					yield* ensureFresh
-					const current = yield* SubscriptionRef.get(snapshot)
-					if (
-						!Array.some(current.sources, source => source.name === 'User services' && Option.isNone(source.error)) ||
-						!Array.some(
-							current.items,
-							item => item.name === unit && Option.contains(item.owned, true) && item.active && item.running
-						)
-					) {
-						return yield* DeployError.make({
-							message: 'The restart job finished, but the service could not be confirmed running. Check its logs.'
-						})
-					}
-				}),
-				timeToLive: Duration.zero
-			})
 			return {
 				appProcesses,
 				changes: SubscriptionRef.changes(snapshot),
 				ensureFresh,
-				logs: input =>
-					Stream.unwrap(
-						requireOwnedUnit(input).pipe(
-							Effect.flatMap(unit => followLogs(command, spawner, unit)),
-							Effect.withSpan('Inventory.logs')
-						)
-					),
-
 				portOwnership,
-				refresh,
-				restart: Effect.fn('Inventory.restart')(input => Cache.get(restarting, input.id)),
 				restarts: Effect.fn('Inventory.restarts')(function* (input, time) {
 					const unit = appUnit(input.id)
 					if (Option.isNone(unit)) return Array.empty<DateTime.Utc>()
@@ -306,8 +235,8 @@ export class Inventory extends Context.Service<
 	static readonly layer = Layer.provide(this.#source, Digest.layerWebCrypto)
 }
 
-export function watchInventory(
-	view: (snapshot: Snapshot) => Effect.Effect<Snapshot>,
+export function watchInventory<A>(
+	view: (snapshot: Snapshot) => Effect.Effect<A>,
 	inventory: Inventory['Service'],
 	exposureChanges: Stream.Stream<unknown>
 ) {

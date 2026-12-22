@@ -1,12 +1,12 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Number, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Effect, Equal, HashMap, Number, Option, Schema, Stream, Struct, pipe} from 'effect'
 
-import {ExposureName, InventoryItem, ItemId, Process, ProcessLabel, UnitId} from './contract.ts'
+import {ExposureName, InventoryItem, ItemId, Process, ProcessLabel, ProcessTrack, UnitId} from './contract.ts'
 import type {ServiceScope} from './contract.ts'
-import {historyApp, ownerOf, workloads} from './shared.ts'
+import {historyApp, inventoryFrames, ownerOf, packInventory, steadyRows, workloads} from './shared.ts'
 
-import {processTrackUsage} from '#metrics/shared.ts'
+import {historyFrames, processTrackUsage} from '#metrics/shared.ts'
 import {processOwner, processTree} from '#processes/shared.ts'
 import type {ProcessNode} from '#processes/shared.ts'
 
@@ -311,3 +311,61 @@ it('leaves a subtree CPU total unknown until every child has a delta', () => {
 	assert.deepStrictEqual(roots[0]?.cpu, Option.none())
 	assert.strictEqual(roots[0]?.memory, 10)
 })
+
+// The app `web` running `names`, each holding `memory` bytes.
+function running(memory: number, ...names: readonly string[]) {
+	return InventoryItem.make({
+		...service('deslop-web.service', 'user'),
+		owned: Option.some(true),
+		processes: Option.some(
+			Array.map(names, name =>
+				ProcessTrack.make({cpu: Option.some(memory), key: `executable:instance:${name}`, label: label(name), memory})
+			)
+		)
+	})
+}
+
+it('keeps the row of an app with a history until one of its processes starts or ends', () => {
+	const first = steadyRows(workloads([running(1, 'node'), SERVICE]), HashMap.empty())
+	const busier = steadyRows(workloads([running(9, 'node'), SERVICE]), first)
+	assert.isTrue(Array.every(HashMap.toEntries(first), entry => HashMap.getUnsafe(busier, entry[0]) === entry[1]))
+	const id = running(1).id
+	const forked = HashMap.getUnsafe(steadyRows(workloads([running(9, 'node', 'git'), SERVICE]), busier), id)
+	assert.deepStrictEqual(Option.map(forked.item.processes, Array.length), Option.some(2))
+	const failed = steadyRows(workloads([{...running(9, 'node'), health: 'error'}]), busier)
+	assert.strictEqual(HashMap.getUnsafe(failed, id).item.health, 'error')
+})
+
+it.effect(
+	'sends a changed or gone row alone, and the reader holds the list in order',
+	Effect.fnUntraced(function* () {
+		const status = {
+			host: Option.none<string>(),
+			processesAt: Option.none<DateTime.Utc>(),
+			scopeOrigin: Option.none<string>(),
+			sources: [],
+			time: DateTime.makeUnsafe(0)
+		}
+		const first = steadyRows(workloads([SERVICE, running(1, 'node'), service('zeta.service', 'user')]), HashMap.empty())
+		const second = steadyRows(workloads([SERVICE, {...service('zeta.service', 'user'), health: 'error'}]), first)
+		const frames = yield* historyFrames(Stream.make({rows: first, status}, {rows: second, status}), {
+			sameStatus: Equal.equals
+		}).pipe(Stream.map(packInventory), Stream.runCollect)
+		assert.deepStrictEqual(
+			Array.map(frames, frame => [Array.map(frame.upsert, row => row.item.name).length, frame.remove]),
+			[
+				[3, []],
+				[1, [running(1).id]]
+			]
+		)
+		assert.deepStrictEqual(
+			Array.map(yield* Stream.runCollect(inventoryFrames(Stream.fromIterable(frames))), list =>
+				Array.map(list.rows, row => row.item.name)
+			),
+			[
+				['app.service', 'deslop-web.service', 'zeta.service'],
+				['zeta.service', 'app.service']
+			]
+		)
+	})
+)

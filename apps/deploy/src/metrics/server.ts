@@ -10,6 +10,7 @@ import {
 	Filter,
 	Function,
 	HashMap,
+	HashSet,
 	Layer,
 	Metric,
 	Option,
@@ -17,7 +18,6 @@ import {
 	Predicate,
 	PubSub,
 	RcMap,
-	Record,
 	Ref,
 	Schedule,
 	Schema,
@@ -34,22 +34,30 @@ import type {SqlError} from 'effect/sql'
 
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
-import {HistoryQuery, HistoryRead, MachineHistoryFrame, ProcessDaysFrame, ProcessSample} from './contract.ts'
-import type {AppSample, Disk, HistoryMinutes, MetricSource, Sample, Counters, Point, ProcessTracks} from './contract.ts'
+import {HistoryQuery, HistoryRead} from './contract.ts'
+import type {AppSample, Disk, HistoryMinutes, HistoryPoint, MetricSource, Sample, Counters, Point} from './contract.ts'
 import {SERIES, alignedSamples, expired, EMPTY_HISTORY, historySamples, rollup, updateHistory} from './history.ts'
 import {watchJournal, watchStarts} from './journal.ts'
 import {machineSampler} from './machine-sampler.ts'
 import {migrations} from './migrations.ts'
 import {STORAGE_INTERVAL} from './owned-storage.ts'
-import {makeAppHistories, processSlots} from './processes.ts'
+import {joinReading, keyedMinutes, makeAppHistories, minuteKey} from './processes.ts'
 import type {ProcessUpdate} from './processes.ts'
-import {chartWindow, historyFrames, processTrackUsage, sameHistoryInfo} from './shared.ts'
-import type {HistorySnapshot} from './shared.ts'
+import {
+	chartWindow,
+	historyFrames,
+	listedPoints,
+	minuteOf,
+	oldestMinute,
+	packMachineHistory,
+	sameHistoryInfo
+} from './shared.ts'
 import {storageSampler} from './storage-sampler.ts'
 import {makeStore} from './storage.ts'
 
-import type {AppRequest} from '#inventory/contract.ts'
+import type {AppId} from '#inventory/contract.ts'
 import {Inventory} from '#inventory/server.ts'
+import {listedApps} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 
 // Metric flushes by how they ended.
@@ -73,34 +81,31 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		const store = makeStore(sql)
 
 		const processChanges = yield* PubSub.unbounded<ProcessUpdate>()
+		const writes = yield* Semaphore.make(1)
+		// The process minutes not saved yet, and the running one.
+		const processMinutes = yield* Ref.make(keyedMinutes([]))
+		// A reading can be of a minute already saved and let go: one taken just before the minute ended, after a clock stepped back or before a restart. It joins what that minute stored.
+		const joinProcesses = Effect.fnUntraced(function* (current: Parameters<typeof joinReading>[1]) {
+			const minute = minuteOf(current.time)
+			const held = yield* Ref.get(processMinutes)
+			const apps = pipe(
+				current.readings,
+				Array.map(Struct.get('app')),
+				Array.dedupe,
+				Array.filter(app => !HashMap.has(held, minuteKey({app, minute})))
+			)
+			const stored = yield* asHistoryError(store.listAppsMinute({apps, minute}))
+			const [rows, joined] = joinReading(HashMap.setMany(held, HashMap.toEntries(keyedMinutes(stored))), current)
+			yield* Ref.set(processMinutes, joined)
+			yield* PubSub.publish(processChanges, {error: Option.none(), rows})
+		})
 		const sampleProcesses = Effect.catch(
 			detached(
 				'Metrics.collectProcesses',
 				withOutcome(
 					Effect.gen(function* () {
 						const current = yield* Effect.withSpan(inventory.appProcesses, 'Metrics.sampleProcesses')
-						const rows = pipe(
-							current.readings,
-							Array.groupBy(Struct.get('app')),
-							Record.values,
-							Array.map(group =>
-								ProcessSample.make({
-									app: group[0].app,
-									processes: pipe(group, Array.map(Struct.get('process')), processTrackUsage),
-									time: current.time
-								})
-							)
-						)
-						yield* Effect.uninterruptible(
-							Effect.gen(function* () {
-								if (Array.isReadonlyArrayNonEmpty(rows)) {
-									yield* Effect.withSpan(asHistoryError(store.saveProcessSamples(rows)), 'Metrics.flushProcesses', {
-										attributes: {buckets: rows.length}
-									})
-								}
-								yield* PubSub.publish(processChanges, {error: Option.none(), rows})
-							})
-						)
+						yield* joinProcesses(current).pipe(Effect.uninterruptible, writes.withPermits(1))
 					})
 				),
 				{sampled: false}
@@ -130,7 +135,6 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		const sampler = yield* machineSampler(fs, report)
 		const appStorage = yield* storageSampler(inventory, fs)
 		const pending = yield* Ref.make<readonly Sample[]>(yield* asHistoryError(store.listBuckets(yield* DateTime.now)))
-		const writes = yield* Semaphore.make(1)
 		const machineChanges = yield* PubSub.unbounded<readonly Sample[]>()
 		const sortApps = Option.map(Array.sort(Order.mapInput(Order.String, (app: AppSample) => app.id)))
 		const collect = Effect.gen(function* () {
@@ -168,40 +172,60 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			)
 		)
 		// A save that keeps failing holds no bucket its range has already dropped, so the backlog stays bounded.
-		const flush = pipe(
-			detached(
-				'Metrics.flush',
-				withOutcome(
-					Effect.gen(function* () {
-						const rows = yield* Ref.get(pending)
-						const saved = yield* Effect.exit(
-							Effect.gen(function* () {
-								if (Array.isReadonlyArrayNonEmpty(rows)) {
-									yield* pipe(
-										store.saveSamples(rows),
-										sql.withTransaction,
-										asHistoryError,
-										Effect.withSpan('Metrics.save', {attributes: {buckets: rows.length}})
-									)
-								}
-							})
-						)
-						const time = yield* DateTime.now
-						yield* Ref.set(
-							pending,
-							Array.filter(rows, row => (Exit.isSuccess(saved) ? sameBucket(row, time) : !expired(row, time)))
-						)
-						yield* Metric.update(Metric.withAttributes(flushes, {outcome: Exit.isSuccess(saved) ? 'ok' : 'failed'}), 1)
-						return yield* saved
-					})
+		// A running bucket of a quarter-hour or longer hardly moves in ten seconds, so it is saved with `everything`, once a minute and at the end.
+		function flush(options: {readonly everything: boolean}) {
+			return pipe(
+				detached(
+					'Metrics.flush',
+					withOutcome(
+						Effect.gen(function* () {
+							const started = yield* DateTime.now
+							const [rows, held] = Array.partition(
+								yield* Ref.get(pending),
+								Filter.fromPredicate(
+									(row: Sample) =>
+										options.everything || Duration.isLessThan(row.step, SERIES[1440]) || !sameBucket(row, started)
+								)
+							)
+							const processes = yield* Ref.get(processMinutes)
+							const saved = yield* Effect.exit(
+								Effect.gen(function* () {
+									if (Array.isReadonlyArrayNonEmpty(rows)) yield* store.saveSamples(rows)
+									yield* store.saveProcessMinutes(Array.fromIterable(HashMap.values(processes)))
+								}).pipe(
+									sql.withTransaction,
+									asHistoryError,
+									Effect.withSpan('Metrics.save', {
+										attributes: {buckets: rows.length, processes: HashMap.size(processes)}
+									})
+								)
+							)
+							const time = yield* DateTime.now
+							yield* Ref.set(
+								processMinutes,
+								HashMap.filter(processes, row =>
+									Exit.isSuccess(saved) ? row.minute === minuteOf(time) : row.minute >= oldestMinute(time)
+								)
+							)
+							yield* Ref.set(pending, [
+								...held,
+								...Array.filter(rows, row => (Exit.isSuccess(saved) ? sameBucket(row, time) : !expired(row, time)))
+							])
+							yield* Metric.update(
+								Metric.withAttributes(flushes, {outcome: Exit.isSuccess(saved) ? 'ok' : 'failed'}),
+								1
+							)
+							return yield* saved
+						})
+					),
+					{sampled: false}
 				),
-				{sampled: false}
-			),
-			writes.withPermits(1),
-			Effect.andThen(report('save', Option.none())),
-			Effect.tapError(cause => report('save', Option.some(cause.message))),
-			Effect.ignore({log: 'Error', message: 'Resource history could not be saved'})
-		)
+				writes.withPermits(1),
+				Effect.andThen(report('save', Option.none())),
+				Effect.tapError(cause => report('save', Option.some(cause.message))),
+				Effect.ignore({log: 'Error', message: 'Resource history could not be saved'})
+			)
+		}
 		// The wall clock read beside the monotonic one, and since when the two have kept pace: history is pruned only by a wall clock that has kept time for ten minutes, so a clock stepped ahead and then corrected deletes nothing.
 		const reading = Effect.gen(function* () {
 			const monotonic = Duration.nanos(yield* Clock.monotonicTimeNanos)
@@ -227,7 +251,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 					const now = yield* DateTime.now
 					yield* store
 						.deleteExpired(now)
-						.pipe(Effect.andThen(store.compactProcesses(now)), sql.withTransaction, asHistoryError)
+						.pipe(Effect.andThen(store.deleteExpiredProcesses(oldestMinute(now))), sql.withTransaction, asHistoryError)
 				})
 			)
 		)
@@ -235,14 +259,18 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		// The first sample doesn't wait for df: its disks arrive with the first answer.
 		yield* collect
 		// Registered before the collectors: their scoped fibers stop before the final commit.
-		yield* Effect.addFinalizer(() => flush)
+		yield* Effect.addFinalizer(() => flush({everything: true}))
 		// The samplers run every few seconds for the life of the app: a trace each was nine in ten of every app's traces, so their traces stay unsampled; their SQL still counts in the metrics, and failures still log.
 		yield* collect.pipe(
 			Effect.withSpan('Metrics.collect', {root: true, sampled: false}),
 			Effect.schedule(Schedule.fixed(Duration.seconds(1))),
 			Effect.forkScoped
 		)
-		yield* flush.pipe(Effect.schedule(Schedule.fixed(Duration.seconds(10))), Effect.forkScoped)
+		yield* Effect.forEach(
+			Array.range(1, 6),
+			turn => Effect.andThen(Effect.sleep(Duration.seconds(10)), flush({everything: turn === 6})),
+			{concurrency: 1, discard: true}
+		).pipe(Effect.forever, Effect.forkScoped)
 		yield* sampleProcesses.pipe(Effect.repeat(Schedule.spaced(Duration.seconds(5))), Effect.forkScoped)
 		yield* sampler.refreshStorage.pipe(Effect.repeat(Schedule.spaced(Duration.seconds(30))), Effect.forkScoped)
 		// Each workload's disk space is walked at most every ten minutes, and a costly walk less often still.
@@ -254,8 +282,6 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			Effect.forkScoped
 		)
 
-		type Status = MachineHistoryFrame['status']
-		type Snapshot = HistorySnapshot<Sample, Status>
 		const projection = Effect.fnUntraced(function* (
 			minutes: HistoryMinutes,
 			previous: typeof EMPTY_HISTORY,
@@ -291,7 +317,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			const newest = HashMap.reduce(observed.state.slots, Option.none<DateTime.Utc>(), (known, point) =>
 				Option.some(pipe(known, Option.getOrElse(Function.constant(point.time)), DateTime.max(point.time)))
 			)
-			const status: Status = {
+			const status = {
 				...latestReading,
 				error: pipe(
 					yield* Ref.get(problems),
@@ -318,10 +344,18 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 									? Duration.seconds(5)
 									: pipe(Duration.minutes(minutes), Duration.divideUnsafe(60), Duration.min(Duration.seconds(30)))
 							),
-							() => EMPTY_HISTORY,
-							Effect.fnUntraced(function* (previous: typeof EMPTY_HISTORY) {
-								const next = yield* projection(minutes, previous, PubSub.takeUpTo(subscription, Infinity))
-								return Tuple.make(next.state, [next satisfies Snapshot])
+							() => ({
+								history: EMPTY_HISTORY,
+								shown: {listed: HashSet.empty<AppId>(), points: new WeakMap<Sample, HistoryPoint>()}
+							}),
+							Effect.fnUntraced(function* (previous) {
+								const next = yield* projection(minutes, previous.history, PubSub.takeUpTo(subscription, Infinity))
+								const [shown, points] = listedPoints(
+									previous.shown,
+									next,
+									listedApps((yield* inventory.snapshot).items)
+								)
+								return Tuple.make({history: next.state, shown}, [points])
 							})
 						)
 					),
@@ -330,27 +364,18 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 				)
 		})
 		const watchApp = yield* makeAppHistories(
-			Effect.fn('Metrics.processHistory')(input => asHistoryError(store.listProcessSamples(input))),
+			Effect.fn('Metrics.processHistory')(function* (input) {
+				// Read before the stored rows: a save moves a row from here to there, never back.
+				const held = pipe(
+					HashMap.values(yield* Ref.get(processMinutes)),
+					Array.fromIterable,
+					Array.filter(row => row.app === input.app && row.minute >= input.from)
+				)
+				return [...(yield* asHistoryError(store.listProcessMinutes(input))), ...held]
+			}),
 			processChanges,
 			watchJournal(spawner, inventory.restarts)
 		)
-		// Read one app only while its detail is open, at the ten-day chart's cadence.
-		const processDays = yield* RcMap.make({
-			lookup: (app: AppRequest['id']) =>
-				pipe(
-					Stream.tick(Duration.seconds(30)),
-					Stream.mapAccumEffect(
-						HashMap.empty<number, ProcessTracks>,
-						Effect.fnUntraced(function* (previous: HashMap.HashMap<number, ProcessTracks>) {
-							const time = yield* DateTime.now
-							const totals = yield* asHistoryError(store.listProcessHours({app, now: time}))
-							const rows = processSlots(previous, totals, time)
-							return Tuple.make(rows, [{rows, status: {time}}])
-						})
-					),
-					Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
-				)
-		})
 		// One journal follow however many lists watch.
 		const starts = yield* Stream.share(watchStarts(spawner, inventory.starts), {
 			capacity: 1,
@@ -394,15 +419,11 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 							Effect.flatMap(minutes => RcMap.get(histories, minutes)),
 							Stream.unwrap
 						),
-						sameHistoryInfo
+						{sameStatus: sameHistoryInfo}
 					),
-					frame => MachineHistoryFrame.make(frame)
+					packMachineHistory
 				),
 			watchApp,
-			watchProcessDays: (input: AppRequest) =>
-				Stream.map(historyFrames(Stream.unwrap(RcMap.get(processDays, input.id)), sameHistoryInfo), frame =>
-					ProcessDaysFrame.make(frame)
-				),
 			watchStarts: starts
 		}
 	})

@@ -1,12 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Number, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, DateTime, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
-import {appLine, chipOf, figuresOf, lookRank, sortBy, sortChoices} from './screen.ts'
+import {lookRank, rowLine} from './screen.ts'
 
 import {InventoryItem, ItemId, UnitId} from '#inventory/contract.ts'
 import {listItem} from '#inventory/screen.ts'
-import {matchesQuery} from '#workspace/screen.ts'
 
 const NOW = DateTime.makeUnsafe('2026-12-17T12:00:00Z')
 
@@ -40,27 +39,6 @@ function app(
 	)
 }
 
-const FIGURES = Option.some(figuresOf(Option.some(3), Option.some(96e6)))
-
-it('describes a running app by its uptime and figures, without a chip', () => {
-	const running = app('scope', {started: DateTime.subtract(NOW, {days: 3, hours: 2})})
-	assert.deepStrictEqual(appLine(running, FIGURES), Option.some('up 3d · CPU 3 % · RAM 96 MB'))
-	assert.deepStrictEqual(chipOf(running), Option.none())
-})
-
-it('says a failing app’s restarts before its figures and marks it failed', () => {
-	const failing = app('stash', {failed: true, restarts: 1})
-	assert.deepStrictEqual(appLine(failing, FIGURES), Option.some('1 restart in 1h · CPU 3 % · RAM 96 MB'))
-	assert.deepStrictEqual(chipOf(failing), Option.some({label: 'Failed', state: 'error' as const}))
-	assert.deepStrictEqual(appLine(app('trips', {failed: true}), Option.none()), Option.some('Killed by SIGKILL'))
-})
-
-it('marks repeated restarts of a running app while its line keeps its uptime', () => {
-	const restarting = app('gateway', {restarts: 2, started: DateTime.subtract(NOW, {minutes: 40})})
-	assert.deepStrictEqual(appLine(restarting, Option.none()), Option.some('up 40m'))
-	assert.deepStrictEqual(chipOf(restarting), Option.some({label: '2 restarts', state: 'warning' as const}))
-})
-
 it('leads with failures, then repeated restarts, keeping the order within each', () => {
 	const rows = [
 		app('caddy', {}),
@@ -78,24 +56,20 @@ it('leads with failures, then repeated restarts, keeping the order within each',
 	])
 })
 
-it('turns a metric sort from highest first to lowest first, then back to problems first', () => {
-	const cpu = sortBy(Option.none(), 'cpu')
-	const lowest = sortBy(cpu, 'cpu')
-	assert.deepStrictEqual(
-		Array.map(sortChoices(cpu), choice => [choice.id, choice.checked]),
-		[
-			['problems', false],
-			['cpu', true],
-			['memory', false]
-		]
-	)
-	assert.isTrue(Option.exists(lowest, Struct.get('ascending')))
-	assert.deepStrictEqual(sortBy(lowest, 'cpu'), Option.none())
-	assert.deepStrictEqual(sortBy(lowest, 'problems'), Option.none())
-})
-
-it('searches any of a row’s words, ignoring case and surrounding space', () => {
-	assert.isTrue(matchesQuery('  ', ['scope']))
-	assert.isTrue(matchesQuery(' GATE', ['Gateway', 'deslop-gateway.service']))
-	assert.isFalse(matchesQuery('trips', ['Gateway']))
+it('says a failed job failed, when it runs next and why, and only its next run once it is well', () => {
+	const next = Option.some(DateTime.add(NOW, {hours: 1}))
+	function job(options: {readonly failed: boolean}) {
+		const row = app('backup', {failed: options.failed})
+		return Option.getOrThrow(
+			rowLine(
+				listItem(
+					{exposures: [], item: InventoryItem.make({...row.item, next, running: false, scheduled: Option.some(true)})},
+					NOW,
+					[]
+				)
+			)
+		)
+	}
+	assert.match(job({failed: true}), /^Failed · Next [^·]+ · Killed by SIGKILL/u)
+	assert.isTrue(String.startsWith(job({failed: false}), 'Next '))
 })

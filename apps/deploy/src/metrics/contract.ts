@@ -1,4 +1,4 @@
-import {Duration, Option, Schema, SchemaGetter, SchemaParser, Struct, pipe} from 'effect'
+import {Duration, Effect, Number, Option, Schema, SchemaGetter, SchemaParser, String, Struct, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -6,17 +6,14 @@ import {Model} from 'effect/schema'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, DurationFromSeconds} from '@deslop/runtime/shared/time'
 
-import {AppId, AppRequest, ProcessTrack, ProcessLabel, TextFromEmpty} from '#inventory/contract.ts'
+import {AppId, AppRequest, INSTANCE_TRACK_PREFIX, ProcessTrack, TextFromEmpty} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
 export type BandId = typeof BandId.Type
 export const BandId = Schema.Union([AppId, Schema.Literals(['other', 'system'])])
 
-// The range a read covers when the caller names none.
-export const DEFAULT_RANGE = '24h' as const
-
 export type HistoryMinutes = typeof HistoryMinutes.Type
-// The shared time frames, and the ten days an app's detail sets its hour against, in minutes.
+// The shared time frames, and the ten days read_resource_history also answers, in minutes.
 export const HistoryMinutes = Schema.Literals([10, 60, 1440, 10_080, 14_400, 43_200])
 
 // A range, encoded in minutes for the URL and metrics queries.
@@ -96,32 +93,56 @@ export class Disk extends Schema.Class<Disk, {readonly brand: unique symbol}>('d
 	used: Schema.Finite
 }) {}
 
+// What an app used in a point: its share of the machine's CPU, none while unread, and its memory in bytes.
+export class AppUse extends Schema.Class<AppUse, {readonly brand: unique symbol}>('deploy/AppUse')(
+	Struct.pick(AppMeasurement.fields, ['cpu', 'memory'])
+) {}
+
+// One moment of the machine as a chart draws it: only what was measured then, so an unread value is absent and never zero.
+export class HistoryPoint extends Schema.Class<HistoryPoint, {readonly brand: unique symbol}>('deploy/HistoryPoint')({
+	apps: Schema.Record(AppId, AppUse),
+	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
+	memory: Schema.OptionFromOptionalKey(Schema.Finite),
+	memoryTotal: Schema.Finite,
+	// The space used on the machine's disks, in bytes.
+	storage: Schema.OptionFromOptionalKey(Schema.Finite),
+	// The space each workload owns, which only a tool's ranking reads.
+	storageApps: pipe(
+		Schema.Record(AppId, Schema.Finite),
+		Schema.withConstructorDefault(Effect.succeed({})),
+		Schema.withDecodingDefaultKey(Effect.succeed({}))
+	),
+	time: DateTimeUtcFromFiniteMillis
+}) {}
+
 export class MachineHistory extends Schema.Class<MachineHistory, {readonly brand: unique symbol}>(
 	'deploy/MachineHistory'
 )({
-	// The newest measurement, independent of the range's accumulated samples.
 	disks: Schema.Array(Disk),
 	error: TextFromEmpty,
-	latestCpu: Schema.OptionFromOptionalKey(Schema.Finite),
-	load: Schema.Array(Schema.Finite),
-	samples: Schema.Array(Sample.json),
+	points: Schema.Array(HistoryPoint),
 	stale: Schema.Boolean,
 	time: DateTimeUtcFromFiniteMillis
 }) {}
 
-// A history read once, with its samples aligned to the range's 60 slots.
-export class HistoryRead extends MachineHistory.extend<HistoryRead>('deploy/HistoryRead')({
+// A history read once for a tool: its averages with how long each was measured, and those samples aligned to the range's 60 slots.
+export class HistoryRead extends Schema.Class<HistoryRead, {readonly brand: unique symbol}>('deploy/HistoryRead')({
+	...Struct.omit(MachineHistory.fields, ['points']),
+	// The newest measurement, independent of the range's accumulated samples.
+	latestCpu: Schema.OptionFromOptionalKey(Schema.Finite),
+	load: Schema.Array(Schema.Finite),
+	samples: Schema.Array(Sample.json),
 	slots: Schema.Array(Schema.Option(Sample.json))
 }) {}
 
-const processUsageFields = Struct.pick(ProcessTrack.fields, ['cpu', 'memory'])
-export type ProcessTracks = typeof ProcessTracks.Type
-export const ProcessTracks = Schema.Array(ProcessTrack)
-
-export class ProcessUsage extends Schema.Class<ProcessUsage, {readonly brand: unique symbol}>('deploy/ProcessUsage')({
-	...processUsageFields,
+// The most a process used within a clock minute, and when it last reached a new peak in it.
+export class ProcessPeak extends ProcessTrack.extend<ProcessPeak>('deploy/ProcessPeak')({
 	time: DateTimeUtcFromFiniteMillis
 }) {}
+
+export class ProcessUsage extends Schema.Class<ProcessUsage, {readonly brand: unique symbol}>('deploy/ProcessUsage')(
+	Struct.pick(ProcessPeak.fields, ['cpu', 'memory', 'time'])
+) {}
 
 // A process's usage over the hour, labelled once.
 export class ProcessHistory extends Schema.Class<ProcessHistory, {readonly brand: unique symbol}>(
@@ -144,16 +165,54 @@ export class AppStarts extends Schema.Class<AppStarts, {readonly brand: unique s
 	time: DateTimeUtcFromFiniteMillis
 }) {}
 
+// Whole numbers travel in a few bytes where a fraction takes eight; a chart draws no finer.
+export type ThousandthsFromInt = typeof ThousandthsFromInt.Type
+export const ThousandthsFromInt = pipe(
+	Schema.Int,
+	Schema.decodeTo(Schema.Finite, {
+		decode: SchemaGetter.transform(value => value / 1000),
+		encode: SchemaGetter.transform(value => Number.round(value * 1000, 0))
+	})
+)
+export type BytesFromKiB = typeof BytesFromKiB.Type
+export const BytesFromKiB = pipe(
+	Schema.Int,
+	Schema.decodeTo(Schema.Finite, {
+		decode: SchemaGetter.transform(value => value * 1024),
+		encode: SchemaGetter.transform(value => Number.round(value / 1024, 0))
+	})
+)
+
 // Revision zero is an atomic reset; subsequent revisions contain only changed or expired rows.
 
 export class MachineHistoryFrame extends Schema.Class<MachineHistoryFrame, {readonly brand: unique symbol}>(
 	'deploy/MachineHistoryFrame'
 )({
+	// Each app once, its readings beside the points they belong to: a name costs more than the numbers it repeats with.
+	apps: Schema.Array(
+		Schema.Struct({
+			cpu: Schema.Array(Schema.OptionFromNullOr(ThousandthsFromInt)),
+			id: AppId,
+			memory: Schema.Array(Schema.OptionFromNullOr(BytesFromKiB))
+		})
+	),
 	remove: Schema.Array(Schema.Int),
 	revision: Schema.Int,
-	status: MachineHistory.mapFields(Struct.omit(['samples'])),
-	upsert: Schema.Array(Schema.Tuple([Schema.Int, Sample.json]))
+	status: MachineHistory.mapFields(Struct.omit(['points'])),
+	upsert: Schema.Array(Schema.Tuple([Schema.Int, HistoryPoint.mapFields(Struct.omit(['apps', 'storageApps']))]))
 }) {}
+
+// An app like T3 Code starts thousands of processes an hour, so a frame leaves out the prefix all their keys share.
+export type TrackKeyFromShort = typeof TrackKeyFromShort.Type
+export const TrackKeyFromShort = pipe(
+	Schema.String,
+	Schema.decodeTo(Schema.String, {
+		decode: SchemaGetter.transform(value => String.replace(value, /^:/u, INSTANCE_TRACK_PREFIX)),
+		encode: SchemaGetter.transform(value =>
+			String.startsWith(value, INSTANCE_TRACK_PREFIX) ? `:${String.slice(value, INSTANCE_TRACK_PREFIX.length)}` : value
+		)
+	})
+)
 
 export class AppHistoryFrame extends Schema.Class<AppHistoryFrame, {readonly brand: unique symbol}>(
 	'deploy/AppHistoryFrame'
@@ -161,31 +220,24 @@ export class AppHistoryFrame extends Schema.Class<AppHistoryFrame, {readonly bra
 	remove: Schema.Array(Schema.Int),
 	revision: Schema.Int,
 	status: AppHour.mapFields(Struct.omit(['processes'])),
-	// Labels travel once per changed track, not once per measurement in the reset.
-	upsert: AppHour.fields.processes
-}) {}
-
-// Four-hour process means keyed by the same absolute slots as the ten-day chart.
-export class ProcessDays extends Schema.Class<ProcessDays, {readonly brand: unique symbol}>('deploy/ProcessDays')({
-	slots: Schema.Array(Schema.Tuple([Schema.Int, ProcessTracks]))
-}) {}
-
-export class ProcessDaysFrame extends Schema.Class<ProcessDaysFrame, {readonly brand: unique symbol}>(
-	'deploy/ProcessDaysFrame'
-)({
-	remove: Schema.Array(Schema.Int),
-	revision: Schema.Int,
-	status: Schema.Struct({time: DateTimeUtcFromFiniteMillis}),
-	upsert: ProcessDays.fields.slots
+	// Labels travel once per changed track, and a minute already sent carries only the peaks that rose.
+	upsert: Schema.Array(
+		ProcessHistory.mapFields(fields => ({
+			...fields,
+			key: TrackKeyFromShort,
+			parentKey: Schema.OptionFromOptionalKey(TrackKeyFromShort),
+			samples: Schema.Array(
+				ProcessUsage.mapFields(usage => ({
+					cpu: Schema.OptionFromOptionalKey(ThousandthsFromInt),
+					memory: BytesFromKiB,
+					time: usage.time
+				}))
+			)
+		}))
+	)
 }) {}
 
 export const MetricsRpcs = RpcGroup.make(
-	Rpc.make('metrics.processDays', {
-		error: Schema.Union([AuthError, DeployError]),
-		payload: AppRequest,
-		stream: true,
-		success: ProcessDaysFrame
-	}),
 	Rpc.make('metrics.watch', {
 		error: Schema.Union([AuthError, DeployError]),
 		payload: HistoryQuery,
@@ -287,29 +339,13 @@ export class Point extends Schema.Class<Point, {readonly brand: unique symbol}>(
 	apps: Schema.Option(Schema.Array(AppMeasurement))
 }) {}
 
-export class ProcessSample extends Model.Class<ProcessSample>('ProcessSample')({
+// One app's processes in one clock minute, numbered as the hour's chart numbers its slots.
+export class ProcessMinute extends Model.Class<ProcessMinute>('ProcessMinute')({
 	app: AppId,
-	processes: Model.JsonFromString(ProcessTracks),
-	time: MachineSample.fields.time
+	minute: Schema.Int,
+	processes: Model.JsonFromString(Schema.Array(ProcessPeak))
 }) {
-	static readonly table = 'process_samples'
-}
-
-export class ProcessTotal extends Model.Class<ProcessTotal>('ProcessTotal')({
-	...ProcessLabel.fields,
-	cpu: Schema.Finite,
-	memory: Schema.Finite,
-	readings: Schema.Int,
-	time: ProcessSample.fields.time,
-	unread: Schema.Int
-}) {}
-
-export class ProcessHour extends Model.Class<ProcessHour>('ProcessHour')({
-	...ProcessTotal.fields,
-	app: AppId,
-	hour: Schema.Int
-}) {
-	static readonly table = 'process_hours'
+	static readonly table = 'process_minutes'
 }
 
 // What the history reads or writes, each failing on its own.

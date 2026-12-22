@@ -2,7 +2,6 @@ import {
 	Array,
 	Cause,
 	Context,
-	Duration,
 	Effect,
 	Layer,
 	Option,
@@ -30,12 +29,12 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
-import {AppId, AppRequest, InventoryWatch, ItemId, SourceRead} from '#inventory/contract.ts'
+import {AppId, AppRequest, InventoryRow, InventoryWatch, ItemId, SourceRead} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
-import {historyApp} from '#inventory/shared.ts'
+import {historyApp, inventoryFrames} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {AppHour, HistoryQuery, MachineHistory} from '#metrics/contract.ts'
-import {appHistoryFrames, machineHistoryFrames, processDaysFrames} from '#metrics/shared.ts'
+import {appHistoryFrames, machineHistoryFrames} from '#metrics/shared.ts'
 
 export type DeployReadFailure = typeof DeployReadFailure.Type
 export const DeployReadFailure = Schema.Union([
@@ -47,6 +46,8 @@ export const DeployReadFailure = Schema.Union([
 
 export type Page = typeof Page.Type
 export const Page = Schema.Literals(['machine', 'apps', 'jobs', 'exposures'])
+// The pages only an MCP view draws; the canvas is the machine.
+export type ListPage = Exclude<Page, 'machine'>
 
 export type DeployRoute = typeof DeployRoute.Type
 export const DeployRoute = Route.union({
@@ -72,7 +73,6 @@ export const RANGE = '1h' satisfies TimeFrame
 export function rangeOf(route: DeployRoute): Range {
 	return DeployRoute.isAnyOf(['Home'])(route) ? Option.getOrElse(route.search.range, () => RANGE) : RANGE
 }
-export const TEN_DAYS = Duration.days(10)
 
 // What the device keeps for the next launch: the list, the hour's chart and the newest twenty restarts of the last app opened. No failures, processes, starts or errors that could be stale.
 export class SavedDeploy extends Schema.Class<SavedDeploy, {readonly brand: unique symbol}>('deploy/SavedDeploy')({
@@ -110,7 +110,11 @@ export class SavedDeploy extends Schema.Class<SavedDeploy, {readonly brand: uniq
 			),
 			inventory: InventoryWatch.make(
 				Struct.assign(watch, {
-					items: Array.map(watch.items, item => ({...item, failure: Option.none(), processes: Option.none()})),
+					rows: Array.map(watch.rows, row =>
+						InventoryRow.make(
+							Struct.assign(row, {item: {...row.item, failure: Option.none(), processes: Option.none()}})
+						)
+					),
 					sources: Array.map(watch.sources, source => SourceRead.make({error: Option.none(), name: source.name}))
 				})
 			),
@@ -121,7 +125,7 @@ export class SavedDeploy extends Schema.Class<SavedDeploy, {readonly brand: uniq
 						Struct.assign(found, {
 							error: Option.none(),
 							// The hour's chart holds about sixty points; twice that bounds the copy whatever a series holds.
-							samples: Array.takeRight(found.samples, 120),
+							points: Array.takeRight(found.points, 120),
 							stale: true
 						})
 					)
@@ -156,15 +160,22 @@ const makeReads = Effect.fnUntraced(function* () {
 		protocol: shell.protocol
 	}) {}
 
-	const inventoryAtom = liveAtom(shell, Client, 'inventory.watch')
+	const inventoryAtom = shell.stream(Client.runtime, get =>
+		keepValueThroughOutages(
+			get,
+			inventoryFrames(Stream.unwrap(Client.useSync(call => call('inventory.watch', undefined)))),
+			reconnectOnDrop
+		)
+	)
 	const startsAtom = liveAtom(shell, Client, 'metrics.starts')
-	function historyAtom(minutes: Duration.Duration) {
+	const historyAtoms = Atom.family((range: Range) => {
 		const frames = machineHistoryFrames(
-			Stream.unwrap(Client.useSync(call => call('metrics.watch', HistoryQuery.make({minutes}))))
+			Stream.unwrap(
+				Client.useSync(call => call('metrics.watch', HistoryQuery.make({minutes: TIME_FRAME_DURATIONS[range]})))
+			)
 		)
 		return shell.stream(Client.runtime, get => keepValueThroughOutages(get, frames, reconnectOnDrop))
-	}
-	const historyAtoms = Atom.family((range: Range) => historyAtom(TIME_FRAME_DURATIONS[range]))
+	})
 	const appAtoms = Atom.family((id: AppId) => {
 		const frames = appHistoryFrames(Stream.unwrap(Client.useSync(call => call('metrics.app', AppRequest.make({id})))))
 		return shell.stream(Client.runtime, get => keepValueThroughOutages(get, frames, reconnectOnDrop))
@@ -175,12 +186,12 @@ const makeReads = Effect.fnUntraced(function* () {
 		const range = rangeOf(route)
 		const watch = Option.getOrUndefined(read(inventoryAtom))
 		if (Predicate.isUndefined(watch)) return Option.none()
+		const rows = Record.fromIterableBy(watch.rows, row => row.item.id)
 		// The app whose detail the route opens.
-		const items = Record.fromIterableBy(watch.items, Struct.get('id'))
 		const id = pipe(
 			appOf(route),
-			Option.flatMap(item => Record.get(items, item)),
-			Option.flatMap(historyApp),
+			Option.flatMap(item => Record.get(rows, item)),
+			Option.flatMap(row => historyApp(row.item)),
 			Option.getOrUndefined
 		)
 		return Option.some(
@@ -201,20 +212,12 @@ const makeReads = Effect.fnUntraced(function* () {
 	return {
 		account: shell.account,
 		app: Atom.family((id: AppId) => saved.read(appAtoms(id), copy => SavedDeploy.appOf(copy, id))),
-		// Ten days only while a detail shows them; nothing keeps a copy.
-		context: historyAtom(TEN_DAYS),
 		failures: Atom.family((range: Range) => liveAtom(shell, Client, 'inventory.failures', range)),
 		inventory: saved.read(inventoryAtom, copy => Option.some(copy.inventory)),
 		// The machine's history over a span, the saved copy's while it is of the same span.
 		metrics: Atom.family((range: Range) =>
 			saved.read(historyAtoms(range), copy => (copy.range === range ? copy.machine : Option.none()))
 		),
-		processDays: Atom.family((id: AppId) => {
-			const frames = processDaysFrames(
-				Stream.unwrap(Client.useSync(call => call('metrics.processDays', AppRequest.make({id}))))
-			)
-			return shell.stream(Client.runtime, get => keepValueThroughOutages(get, frames, reconnectOnDrop))
-		}),
 		savedSignOut: () => registry.get(saved.signOut),
 		signedInAtom,
 		starts: startsAtom

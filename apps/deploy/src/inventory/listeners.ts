@@ -9,6 +9,7 @@ import {
 	HashMap,
 	Option,
 	Predicate,
+	Result,
 	String,
 	Struct,
 	Tuple,
@@ -22,11 +23,10 @@ import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 import {InventoryItem, ItemId} from './contract.ts'
 import type {ProcessId, ServiceScope, UnitId} from './contract.ts'
 import {executableLabel} from './labels.ts'
-import {probeSocket, socketLine, socketUnit} from './parse.ts'
+import {probeSocket, readRows, socketLine, socketUnit, wholeRead} from './parse.ts'
 import type {Command} from './sources.ts'
 
 import {publicHost} from '#exposures/policy.ts'
-import {DeployError} from '#machine/contract.ts'
 import {readRuntime} from '#proxies/server.ts'
 
 type Probe = (
@@ -126,18 +126,12 @@ export function makeListeners(
 			String.trim,
 			String.split('\n'),
 			Array.filter(String.isNonEmpty),
-			Effect.forEach(
-				line =>
-					pipe(
-						socketLine(line),
-						Effect.fromOption,
-						Effect.mapError(() => DeployError.make({message: 'Could not read the listening sockets'}))
-					),
-				{concurrency: 1}
-			)
+			Array.map(line => Result.fromOption(socketLine(line), Function.constant(line))),
+			readRows,
+			Effect.fromResult
 		)
 		const metadata = yield* pipe(
-			sockets,
+			sockets.rows,
 			Array.flatMap(Struct.get('processes')),
 			Array.dedupeWith((left, right) => left.pid === right.pid),
 			Effect.forEach(
@@ -176,8 +170,8 @@ export function makeListeners(
 			Effect.map(HashMap.fromIterable)
 		)
 		// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- The probe returns None for an unreadable listener. The inventory still needs an entry for every socket.
-		return yield* Effect.forEach(
-			sockets,
+		const rows = yield* Effect.forEach(
+			sockets.rows,
 			Effect.fnUntraced(function* (socket) {
 				const origins = Array.map(socket.processes, process =>
 					pipe(metadata, HashMap.get(process.pid), Option.getOrElse(Function.constant(UNREADABLE_SOCKET_PROCESS)))
@@ -221,9 +215,13 @@ export function makeListeners(
 			}),
 			{concurrency: 8}
 		)
+		return {rows, unreadable: sockets.unreadable}
 	})
 	return Effect.map(makeProbe(http), probe => ({
-		withProbes: Effect.map(read(probe), rows => Array.map(rows, Struct.get('item'))),
-		withoutProbes: read(() => Effect.succeedNone)
+		withProbes: Effect.map(read(probe), found => ({...found, rows: Array.map(found.rows, Struct.get('item'))})),
+		withoutProbes: Effect.flatMap(
+			read(() => Effect.succeedNone),
+			found => Effect.fromResult(wholeRead(found))
+		)
 	}))
 }

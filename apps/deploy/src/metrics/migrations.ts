@@ -106,5 +106,46 @@ export const migrations = {
 				PRIMARY KEY (step, since, app)
 			) STRICT, WITHOUT ROWID
 		`
-	)
+	),
+	// An hour's chart draws a process's peak each minute, so its history keeps that peak rather than every reading; the ten days of hourly totals had no reader left.
+	'0008_process_minutes': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`
+			CREATE TABLE process_minutes (
+				app TEXT NOT NULL,
+				minute INTEGER NOT NULL,
+				processes TEXT NOT NULL,
+				PRIMARY KEY (app, minute)
+			) STRICT, WITHOUT ROWID
+		`
+		// Only keys and labels taken from the executable may be published; the oldest rows took theirs from command arguments. A damaged reading or process is left behind alone, as is one with a number no process reaches and a history frame could not carry.
+		// `key` would name json_each's own column, the process's place in the reading.
+		yield* sql`
+			INSERT INTO process_minutes (app, minute, processes)
+			SELECT app, minute, json_group_array(json_patch('{}', json_object(
+				'cpu', cpu, 'key', track, 'label', json(label), 'memory', memory, 'parentKey', parentKey, 'time', time)))
+			FROM (
+				SELECT app, (at - 1) / 60000 AS minute, process ->> '$.key' AS track,
+					process -> '$.label' AS label, MAX(process ->> '$.cpu') AS cpu,
+					MAX(process ->> '$.memory') AS memory, MIN(process ->> '$.parentKey') AS parentKey, MAX(at) AS time
+				FROM (
+					SELECT s.app, s.time AS at, CASE WHEN j.type = 'object' THEN j.value END AS process
+					FROM process_samples s, json_each(CASE WHEN json_valid(s.processes) THEN s.processes ELSE '[]' END) j
+				)
+				WHERE process ->> '$.key' GLOB 'executable:*'
+					AND json_type(process, '$.key') = 'text'
+					AND json_type(process, '$.label.name') = 'text'
+					AND json_type(process, '$.label.detail') = 'text'
+					AND json_type(process, '$.memory') IN ('integer', 'real')
+					AND process ->> '$.memory' BETWEEN 0 AND 1e15
+					AND COALESCE(json_type(process, '$.cpu'), 'null') IN ('integer', 'real', 'null')
+					AND COALESCE(process ->> '$.cpu', 0) BETWEEN 0 AND 1e9
+					AND COALESCE(json_type(process, '$.parentKey'), 'null') IN ('text', 'null')
+				GROUP BY app, minute, track
+			)
+			GROUP BY app, minute
+		`
+		yield* sql`DROP TABLE process_samples`
+		yield* sql`DROP TABLE process_hours`
+	})
 }
