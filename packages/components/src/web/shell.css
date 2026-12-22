@@ -1028,20 +1028,15 @@
 		top: 0;
 	}
 	/* What stays on top of its rows stays under the bar. */
-	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) :is(.ui-tr[data-head], .ui-list > .ui-group) {
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) .ui-tr[data-head] {
 		top: var(--bar);
 	}
-	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone])
-		.ui-table:has(> [data-head])
-		> .ui-list
-		> .ui-group {
-		top: calc(var(--bar) + var(--control));
-	}
-	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) .ui-table[data-list] .ui-tr {
-		scroll-margin-top: calc(var(--bar) + 2 * var(--control));
-	}
 	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) .ui-table[data-list] {
+		--over: var(--bar);
 		scroll-margin-top: var(--bar);
+	}
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) .ui-table[data-list]:has(> [data-head]) {
+		--over: calc(var(--bar) + var(--control));
 	}
 	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) > .ui-pane {
 		display: flex;
