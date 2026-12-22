@@ -42,17 +42,21 @@ private enum SharedTicket {
         guard text.utf16.count <= 60_000 else { throw failure("Share up to 60,000 characters.") }
         try queue.copy(Data(text.utf8), kind: "txt", into: batch)
       }
-      for provider in attachments.isEmpty || captioned ? [] : files {
+      var written: [String] = []
+      for provider in attachments.isEmpty ? [] : files {
         let text = try await text(from: [provider], content: [])
         guard !text.isEmpty else { throw failure("One of the files can’t be read.") }
         guard text.utf16.count <= 60_000 else { throw failure("Share up to 60,000 characters.") }
-        try queue.copy(Data(text.utf8), kind: "txt", into: batch)
+        written.append(text)
       }
+      if !captioned { for text in written { try queue.copy(Data(text.utf8), kind: "txt", into: batch) } }
       for provider in attachments {
         // A preview and the itinerary it accompanies are one import. A broken preview can still leave usable text.
         var caption = ""
         if captioned {
-          do { caption = try await text(from: providers, content: content) } catch { if !files.isEmpty { throw error } }
+          let message = providers.filter { one in !files.contains { $0 === one } }
+          let words = (try? await text(from: message, content: content)) ?? ""
+          caption = ([words] + written).filter { !$0.isEmpty }.joined(separator: "\n")
         }
         let (data, kind) = try await read(provider, caption: caption)
         try queue.copy(data, kind: kind, into: batch)
