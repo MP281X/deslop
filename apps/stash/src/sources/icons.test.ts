@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Option, Struct} from 'effect'
+import {Array, Option, Struct, pipe} from 'effect'
 
 import {iconFormat, iconLinks, plateOf} from './icons.ts'
 
@@ -19,6 +19,24 @@ it('asks for the smallest sharp icon a page names, never a drawing, then for the
 		'https://example.com/favicon.ico',
 		'https://example.com/favicon.png',
 		'https://example.com/apple-touch-icon.png'
+	])
+})
+
+it('counts one address once however it is spelled, and asks for six of a page naming more', () => {
+	const spelled = '<link rel="icon" href="/a.png"><link rel="icon" href="https://example.com/a.png">'
+	const many = pipe(
+		9,
+		Array.makeBy(at => `<link rel="icon" href="/${at}.png">`),
+		Array.join('')
+	)
+	assert.deepStrictEqual(pipe(iconLinks(spelled + many, PAGE), Array.take(7), Array.map(Struct.get('pathname'))), [
+		'/a.png',
+		'/0.png',
+		'/1.png',
+		'/2.png',
+		'/3.png',
+		'/4.png',
+		'/favicon.ico'
 	])
 })
 

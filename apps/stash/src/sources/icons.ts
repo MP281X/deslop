@@ -48,6 +48,10 @@ function distance(sizes: string) {
 	return side >= 48 ? side - 48 : 1000 - side
 }
 
+function sameAddress(one: URL, other: URL) {
+	return one.href === other.href
+}
+
 // Where a site's icon may be, best first: those its page names, then the names every site may use.
 export function iconLinks(html: string, page: URL) {
 	const $ = load(html)
@@ -61,12 +65,12 @@ export function iconLinks(html: string, page: URL) {
 		Array.filter(link => !String.includes(String.toLowerCase(`${link.type} ${link.href}`), 'svg')),
 		Array.sortWith(Struct.get('far'), Order.Number),
 		Array.map(Struct.get('href')),
-		Array.dedupe,
-		// A page naming hundreds never has Stash ask for them all.
-		Array.take(6),
-		Array.appendAll(['/favicon.ico', '/favicon.png', '/apple-touch-icon.png']),
 		Array.filterMap(href => Result.fromOption(parseUrl(href, {base: page}), Function.constUndefined)),
-		Array.dedupeWith((one, other) => one.href === other.href)
+		// Each once however it was spelled, and a page naming hundreds never has Stash ask for them all.
+		Array.dedupeWith(sameAddress),
+		Array.take(6),
+		Array.appendAll(Array.map(['/favicon.ico', '/favicon.png', '/apple-touch-icon.png'], name => new URL(name, page))),
+		Array.dedupeWith(sameAddress)
 	)
 }
 
