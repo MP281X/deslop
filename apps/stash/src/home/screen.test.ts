@@ -102,10 +102,7 @@ it('takes a deleted note out of every list as it is asked, until the server stop
 	assert.deepStrictEqual(shownNotes(sent), [])
 	assert.isTrue(writing(sent))
 	assert.deepStrictEqual(shownNotes(landed(sent, shown)), [])
-	const answered = {
-		...sent,
-		deletions: deleteAnswered(sent.deletions, {attempt: 1, failed: false, uncertain: false}).deletions
-	}
+	const answered = {...sent, deletions: deleteAnswered(sent.deletions, {attempt: 1, failure: Option.none()}).deletions}
 	assert.isFalse(writing(answered))
 	// A list read before the delete landed still names the note: it stays out until a list omits it.
 	const late = landed(answered, shown)

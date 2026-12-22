@@ -1,4 +1,4 @@
-import {Array, Duration, Function, HashSet, Match, Number, Option, Result, Schema, Struct, pipe} from 'effect'
+import {Array, Duration, Function, HashSet, Number, Option, Result, Schema, Struct, pipe} from 'effect'
 
 import type {Press} from './model.ts'
 
@@ -11,11 +11,19 @@ export const OPEN_SETTLES = Duration.millis(500)
 // The one Undo a screen offers, on both platforms: what was deleted, such as `Deleted “Milano to Udine”`, and the press that brings it back.
 export type UndoOptions = {readonly text: string; readonly undo: Press}
 
+export type DeleteProgress = typeof DeleteProgress.Type
+// How far a delete is when it is undone: the server answered it, a list already omits what it took, or neither yet.
+export const DeleteProgress = Schema.Literals(['answered', 'landed', 'pending'])
+
 export type DeletedRow = {readonly id: string}
 
 export type Stage = typeof Stage.Type
-// Deleting until the server answers, then deleted; at Undo restoring until the server answers, then restored until the list has it.
-export const Stage = Schema.Literals(['deleting', 'deleted', 'restoring', 'restored'])
+// Deleting until the server answers, then deleted, or unsure when no answer came, which the list settles once Undo is no longer offered; at Undo restoring until the server answers, then restored until the list has it.
+export const Stage = Schema.Literals(['deleting', 'deleted', 'unsure', 'restoring', 'restored'])
+
+export type DeleteFailure = typeof DeleteFailure.Type
+// Why the server did not do it: it refused, was never reached, or never answered, so it may have done it all the same.
+export const DeleteFailure = Schema.Literals(['refused', 'unsent', 'unsure'])
 
 // One item on its way out, or back: hidden at the tap, and back in its place at Undo, whatever the list has heard by then.
 export type Deletion<Row extends DeletedRow> = {
@@ -66,7 +74,7 @@ export function deletionsOf<Row extends Schema.Codec<DeletedRow, unknown>>(row: 
 export const NO_DELETIONS: Deletions<never> = {attempts: 0, items: [], offered: Option.none(), settling: Option.none()}
 
 function isAway(item: Deletion<DeletedRow>) {
-	return item.stage === 'deleting' || item.stage === 'deleted'
+	return item.stage === 'deleting' || item.stage === 'deleted' || item.stage === 'unsure'
 }
 
 // The row to open once one goes: the next, else the previous, else none.
@@ -138,8 +146,8 @@ export function deleteRow<Row extends DeletedRow>(
 			deletions: {
 				attempts: attempt,
 				items: [
-					// Deleted again after an Undo, only its latest delete counts.
-					...Array.filter(state.items, item => item.row.id !== input.id),
+					// Deleted again after an Undo, only its latest delete counts; one unsure loses its offer to this one, so the list says what became of it.
+					...Array.filter(state.items, item => item.row.id !== input.id && item.stage !== 'unsure'),
 					{
 						after: pipe(
 							input.rows,
@@ -173,25 +181,29 @@ export function isDeleting(state: Deletions<DeletedRow>) {
 	return Array.some(state.items, item => item.stage === 'restoring' || (item.stage === 'deleting' && !item.missing))
 }
 
-// Undo, at the tap: the row is back at once, `opens` when it was the open one, and the screen asks the server for it now, once, also while its delete is unanswered. The server takes a screen's requests in their order, so from here the delete's own answer says nothing.
+// Undo, at the tap: the row is back at once, `opens` when it was the open one, and the screen asks the server for it now, in its order after the delete, whose `progress` says whether that is over; from here the delete's own answer says nothing.
 export function undoDelete<Row extends DeletedRow>(state: Deletions<Row>) {
-	return Option.map(offeredUndo(state), item => ({
-		attempt: item.attempt,
-		deletions: {
-			...state,
-			items: staged(state, item.attempt, 'restoring'),
-			offered: Option.none(),
-			settling: item.open ? Option.none() : state.settling
-		} satisfies Deletions<Row>,
-		opens: Option.liftPredicate(item.row, () => item.open),
-		row: item.row
-	}))
+	return Option.map(offeredUndo(state), item => {
+		const unanswered: DeleteProgress = item.missing ? 'landed' : 'pending'
+		return {
+			attempt: item.attempt,
+			deletions: {
+				...state,
+				items: staged(state, item.attempt, 'restoring'),
+				offered: Option.none(),
+				settling: item.open ? Option.none() : state.settling
+			} satisfies Deletions<Row>,
+			opens: Option.liftPredicate(item.row, () => item.open),
+			progress: item.stage === 'deleting' ? unanswered : ('answered' as const),
+			row: item.row
+		}
+	})
 }
 
-// The server answered a delete, or never did. One that failed puts the row back where it was; after an `uncertain` one, which may have landed all the same, such as over a dropped connection, Undo stays until it runs out and the list decides. `failed` says whether to tell why: not once the list shows it landed, nor after an Undo.
+// The server answered a delete, or never did. One that failed puts the row back where it was; one unsure keeps it away while Undo is offered, then the list decides. `failed` says whether to tell why: not once the list shows it landed, nor after an Undo.
 export function deleteAnswered<Row extends DeletedRow>(
 	state: Deletions<Row>,
-	reply: {readonly attempt: number; readonly failed: boolean; readonly uncertain: boolean}
+	reply: {readonly attempt: number; readonly failure: Option.Option<DeleteFailure>}
 ) {
 	return pipe(
 		find(state, reply.attempt),
@@ -199,12 +211,15 @@ export function deleteAnswered<Row extends DeletedRow>(
 		Option.match({
 			onNone: () => ({deletions: state, failed: false}),
 			onSome: item => {
-				const failed = reply.failed && !item.missing
-				const keeps = failed ? reply.uncertain && Option.contains(state.offered, reply.attempt) : !item.over
+				const failed = Option.isSome(reply.failure) && !item.missing
+				const keeps = failed
+					? Option.contains(reply.failure, 'unsure') && Option.contains(state.offered, reply.attempt)
+					: !item.over
+				const stage = failed ? 'unsure' : 'deleted'
 				return {
 					deletions: {
 						...state,
-						items: keeps ? staged(state, reply.attempt, 'deleted') : without(state, reply.attempt),
+						items: keeps ? staged(state, reply.attempt, stage) : without(state, reply.attempt),
 						offered: Option.filter(state.offered, attempt => keeps || attempt !== reply.attempt)
 					} satisfies Deletions<Row>,
 					failed
@@ -232,27 +247,29 @@ export function rowsRead<Row extends DeletedRow>(state: Deletions<Row>, listed: 
 	}
 }
 
-// The server answered an Undo, or never did. A failed one takes the row away again and offers Undo once more, unless a later delete's is on offer. `listed` is the list as last read.
+// The server answered an Undo, or never did. One that never reached it, or got no answer, takes the row away again and offers Undo once more, unless a later delete's is on offer; one refused leaves the row to the list. `listed` is the list as last read.
 export function undoAnswered<Row extends DeletedRow>(
 	state: Deletions<Row>,
-	reply: {readonly attempt: number; readonly failed: boolean; readonly listed: readonly DeletedRow[]}
+	reply: {
+		readonly attempt: number
+		readonly failure: Option.Option<DeleteFailure>
+		readonly listed: readonly DeletedRow[]
+	}
 ) {
 	// The list had it back before the answer came.
 	if (Option.isNone(find(state, reply.attempt))) return {deletions: state, failed: false}
 	return {
 		deletions: rowsRead(
-			Match.value({failed: reply.failed, later: Option.isSome(state.offered)}).pipe(
-				Match.when({failed: false}, () => ({...state, items: staged(state, reply.attempt, 'restored')})),
-				Match.when({later: true}, () => ({...state, items: without(state, reply.attempt)})),
-				Match.orElse(() => ({
-					...state,
-					items: staged(state, reply.attempt, 'deleted'),
-					offered: Option.some(reply.attempt)
-				}))
-			),
+			Option.match(reply.failure, {
+				onNone: () => ({...state, items: staged(state, reply.attempt, 'restored')}),
+				onSome: failure =>
+					failure === 'refused' || Option.isSome(state.offered)
+						? {...state, items: without(state, reply.attempt)}
+						: {...state, items: staged(state, reply.attempt, 'unsure'), offered: Option.some(reply.attempt)}
+			}),
 			reply.listed
 		),
-		failed: reply.failed
+		failed: Option.isSome(reply.failure)
 	}
 }
 

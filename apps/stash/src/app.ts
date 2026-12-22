@@ -132,7 +132,7 @@ function deleteNote($: Step, id: NoteId, now: DateTime.Utc) {
 					// A read again of it answers nothing any more.
 					waiting: Array.filter($.model.waiting, found => found.id !== id)
 				}
-				const send = Command.map(Delete.make({id, undo: false}), failure =>
+				const send = Command.map(Delete.make({id, undo: Option.none()}), failure =>
 					Message.Deleted({attempt: gone.attempt, failure})
 				)
 				return Option.match(gone.opens, {
@@ -323,7 +323,12 @@ const Screen = Component.define({
 				offeredUndo(model.deletions),
 				item =>
 					({
-						text: `Deleted “${libraryRow(item.row, p.props.now).title}”`,
+						// Offered again after it failed, it says why.
+						text: pipe(
+							model.problem,
+							Option.filter(() => item.stage === 'unsure'),
+							Option.getOrElse(() => `Deleted “${libraryRow(item.row, p.props.now).title}”`)
+						),
 						undo: p.part((el, event: string) => el.on(event, Message.Undo()))
 					}) satisfies UndoOptions
 			),
@@ -463,8 +468,7 @@ const Screen = Component.define({
 				$,
 				deleteAnswered($.model.deletions, {
 					attempt: input.attempt,
-					failed: Option.isSome(input.failure),
-					uncertain: Option.exists(input.failure, Struct.get('uncertain'))
+					failure: Option.map(input.failure, Struct.get('kind'))
 				}),
 				input.failure
 			),
@@ -510,7 +514,7 @@ const Screen = Component.define({
 				$,
 				undoAnswered($.model.deletions, {
 					attempt: input.attempt,
-					failed: Option.isSome(input.failure),
+					failure: Option.map(input.failure, Struct.get('kind')),
 					listed: valueOf($.model.notes)
 				}),
 				input.failure
@@ -561,12 +565,17 @@ const Screen = Component.define({
 			Option.match(undoDelete($.model.deletions), {
 				onNone: () => $.model,
 				onSome: undone => {
-					const next = {...$.model, deletions: undone.deletions, emptied: Option.none<NoteId>()}
+					const next = {
+						...$.model,
+						deletions: undone.deletions,
+						emptied: Option.none<NoteId>(),
+						problem: Option.none<string>()
+					}
 					return Option.match(undone.opens, {
 						onNone: () => $.set(showing($.model, next)),
 						onSome: row => showInstead($, next, Option.some(row.id))
 					}).run(
-						Command.map(Delete.make({id: undone.row.id, undo: true}), failure =>
+						Command.map(Delete.make({id: undone.row.id, undo: Option.some(undone.progress)}), failure =>
 							Message.Restored({attempt: undone.attempt, failure})
 						)
 					)

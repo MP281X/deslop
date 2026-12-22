@@ -24,11 +24,13 @@ import {
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {Command, Route} from 'effect/ui'
 
+import {DeleteFailure, DeleteProgress} from '@deslop/components/undo'
 import {foldDeltas, keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
+import {deletionOrder} from '@deslop/runtime/shared/deletion-order'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
@@ -392,42 +394,58 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 	)
 }
 
-// Why a write failed, and whether it may have taken effect all the same.
+// Why a delete or its Undo failed, in words and for what the screen does next.
 export class WriteFailure extends Schema.Class<WriteFailure, {readonly brand: unique symbol}>('Stash/WriteFailure')({
-	text: Schema.String,
-	uncertain: Schema.Boolean
+	kind: DeleteFailure,
+	text: Schema.String
 }) {}
 
-// Deletes a note, or brings it back while the server still keeps it, and answers with what went wrong, if anything.
+// Deletes a note, or, told how far its delete is, brings it back while the server still keeps it; answers with what went wrong, if anything.
 export class Delete extends Command.Service<Delete>()('Stash/Delete', {
-	args: {id: NoteId, undo: Schema.Boolean},
+	args: {id: NoteId, undo: Schema.Option(DeleteProgress)},
 	success: Schema.Option(WriteFailure)
 }) {
 	static readonly layer = this.toLayer(
-		Effect.map(
-			StashReads,
-			reads => request =>
-				(request.undo
-					? Effect.filterOrFail(reads.restore(request.id), Function.identity<boolean>, () =>
-							NotesError.make({message: 'It was already deleted for good.', reason: Option.none()})
-						)
-					: reads.remove(request.id)
-				).pipe(
-					confirmed,
-					Effect.matchCause({
-						onFailure: cause => {
-							const error = Cause.squash(cause)
-							return Option.some(
-								WriteFailure.make({
-									text: problemText(cause),
-									uncertain: Schema.is(WriteError)(error) && error.outcome === 'uncertain'
-								})
+		Effect.gen(function* () {
+			const reads = yield* StashReads
+			const order = yield* deletionOrder
+			return (request: {readonly id: NoteId; readonly undo: Option.Option<DeleteProgress>}) =>
+				pipe(
+					request.undo,
+					Option.match({
+						onNone: () => order.remove(request.id, confirmed(reads.remove(request.id))),
+						onSome: progress =>
+							order.restore(
+								request.id,
+								progress,
+								pipe(
+									reads.restore(request.id),
+									Effect.filterOrFail(Function.identity<boolean>, () =>
+										NotesError.make({message: 'It was already deleted for good.', reason: Option.none()})
+									),
+									confirmed
+								)
 							)
-						},
+					}),
+					Effect.matchCause({
+						onFailure: cause =>
+							Option.some(
+								WriteFailure.make({
+									kind: pipe(
+										Cause.squash(cause),
+										Option.liftPredicate(Schema.is(WriteError)),
+										Option.match({
+											onNone: Function.constant('refused' as const),
+											onSome: lost => (lost.outcome === 'uncertain' ? 'unsure' : 'unsent')
+										})
+									),
+									text: problemText(cause)
+								})
+							),
 						onSuccess: Option.none<WriteFailure>
 					})
 				)
-		)
+		})
 	)
 }
 
