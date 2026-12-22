@@ -69,11 +69,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				return sql`
 					SELECT
 						lower(hex(traces.traceId)) AS id, traces.start, traces.duration, root.service, root.runtime, traces.name,
-						broken.name AS broken, broken.error, broken.exception, traces.spans,
-						(
-							SELECT relay.attributes FROM spans AS relay
-							WHERE relay.trace = traces.id AND relay.name = 'Gateway.call' LIMIT 1
-						) AS relay
+						broken.name AS broken, broken.error, broken.exception, traces.spans
 					${traceJoins}
 					WHERE ${sql.and([
 						sql`NOT traces.waits`,

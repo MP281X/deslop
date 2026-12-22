@@ -146,41 +146,14 @@ export function levelOf(search: Search) {
 	return Option.isSome(search.app) || Option.isSome(search.everything) ? 1 : 0
 }
 
-// The route the URL opens, from the page's overview; a route without a side matches its name on any side, as a notification's link names it.
-export function openedRoute(overview: Option.Option<Overview>, search: Search) {
-	return Option.gen(function* () {
-		const app = yield* Array.findFirst((yield* overview).apps, item => Option.contains(search.app, item.name))
-		return {
-			app: app.name,
-			operation: yield* Array.findFirst(
-				app.operations,
-				item =>
-					Option.contains(search.operation, item.name) &&
-					Option.getOrElse(search.side, () => item.runtime) === item.runtime
-			)
-		}
-	})
-}
-
-// The route the URL names, once its side is known: from the overview, else from the URL.
-export function routeKeyOf(overview: Option.Option<Overview>, search: Search) {
-	return Option.map(
-		Option.all({
-			app: search.app,
-			name: search.operation,
-			runtime: pipe(
-				openedRoute(overview, search),
-				Option.map(found => found.operation.runtime),
-				Option.orElse(() => search.side)
-			)
-		}),
-		OperationKey.of
-	)
+// The route the URL names.
+export function routeKeyOf(search: Search) {
+	return Option.map(Option.all({app: search.app, name: search.operation, runtime: search.side}), OperationKey.of)
 }
 
 // What the runs of the route the URL names are read by.
-export function routeQueryOf(overview: Option.Option<Overview>, search: Search) {
-	return Option.map(routeKeyOf(overview, search), key =>
+export function routeQueryOf(search: Search) {
+	return Option.map(routeKeyOf(search), key =>
 		RouteQuery.make({...Struct.pick(key, ['app', 'name', 'runtime']), range: rangeOf(search)})
 	)
 }
@@ -259,7 +232,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		const range = rangeOf(route.search)
 		const overview = Option.getOrUndefined(read(overviewAtoms(range)))
 		if (Predicate.isUndefined(overview)) return Option.none()
-		const opening = routeQueryOf(Option.some(overview), route.search)
+		const opening = routeQueryOf(route.search)
 		return Option.some(
 			SavedScope.keep(
 				{

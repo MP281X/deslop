@@ -1,7 +1,22 @@
-import {Array, DateTime, Function, Number, Option, Order, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Function,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Record,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Runtime} from '@deslop/runtime/shared/activity'
 import type {AppName} from '@deslop/runtime/shared/activity'
+import {METRICS_INTERVAL} from '@deslop/runtime/shared/metrics'
 
 import {
 	MetricAttributes,
@@ -65,8 +80,9 @@ export type MetricWindow = {
 	readonly slots: number
 }
 
+// Sixty slots, or as many as the apps report in when the range is shorter.
 export function windowOf(now: number, range: number): MetricWindow {
-	const slot = range / SLOTS
+	const slot = Number.max(range / SLOTS, Duration.toMillis(METRICS_INTERVAL))
 	const cutoff = now - range
 	const first = Math.floor(cutoff / slot)
 	return {cutoff, first, now, slot, slots: Number.increment(Math.floor(now / slot) - first)}

@@ -32,7 +32,6 @@ function run(index: number, ms: number, failed: Option.Option<string> = Option.n
 		duration: Duration.millis(ms),
 		failure: Option.map(failed, span => ({error: Option.some('Timeout'), span})),
 		id: traceId(index),
-		label: Option.none(),
 		start: DateTime.add(NOON, {minutes: index})
 	})
 }
@@ -122,14 +121,12 @@ it('draws list_operations’ answer with the same faces the Overview draws', () 
 	assert.deepStrictEqual([view.id, view.name, view.line, view.figure], [page.id, page.name, page.line, page.figure])
 })
 
-it('opens a notification’s route whatever its side, at the run it names', () => {
-	const notice = searchOf(`/?operation=POST%20%2Fnotes&app=stash&trace=${traceId(3)}`)
+it('opens a notification’s route at the run it names', () => {
+	const notice = searchOf(`/?operation=POST%20%2Fnotes&app=stash&side=server&trace=${traceId(3)}`)
 	assert.deepStrictEqual(
-		Option.map(routeQueryOf(overview, notice), query => OperationKey.id(OperationKey.of(query))),
+		Option.map(routeQueryOf(notice), query => OperationKey.id(OperationKey.of(query))),
 		Option.some(OperationKey.id(OperationKey.make({app: stash, name: 'POST /notes', runtime: 'server'})))
 	)
-	// Without a side in the address, its slots wait for the overview to say which side ran it.
-	assert.isTrue(Option.isNone(routeQueryOf(Option.none(), notice)))
 	assert.strictEqual(levelOf(notice), 2)
 	assert.strictEqual(deployPath(stash), '/?app=user%3Adeslop-stash.service')
 })

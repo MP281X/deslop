@@ -20,7 +20,7 @@ it.layer(
 	)
 )(test =>
 	test.effect(
-		'returns every freed page to the disk in steps of 1024',
+		'returns every freed page to the disk in steps',
 		Effect.fnUntraced(function* () {
 			const sql = yield* SqlClient.SqlClient
 			const freePages = SqlSchema.findOne({
@@ -33,7 +33,7 @@ it.layer(
 			yield* sql`DELETE FROM blobs`
 			assert.isAbove((yield* freePages()).freelist_count, 2048)
 			yield* TestClock.adjust('1 hour')
-			yield* TestClock.adjust('1 second')
+			yield* TestClock.adjust('2 seconds')
 			assert.strictEqual((yield* freePages()).freelist_count, 0)
 		})
 	)

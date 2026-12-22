@@ -56,8 +56,8 @@ const tuned = Layer.effectDiscard(
 			Result: Schema.Struct({freelist_count: Schema.Int}),
 			execute: () => sql`PRAGMA freelist_count`
 		})()
-		// node:sqlite blocks the event loop per statement: freeing 200 MB at once took 0.6 s, 1024 pages take about 12 ms.
-		yield* sql`PRAGMA incremental_vacuum(1024)`.pipe(
+		// node:sqlite blocks the event loop per statement: in a database of 4 GB, 1024 pages took about 0.1 s and up to 0.9 s, 128 pages take about 15 ms.
+		yield* sql`PRAGMA incremental_vacuum(128)`.pipe(
 			Effect.andThen(freePages),
 			Effect.repeat({schedule: Schedule.spaced('50 millis'), while: Option.exists(row => row.freelist_count > 0)}),
 			Effect.andThen(sql`PRAGMA optimize`),

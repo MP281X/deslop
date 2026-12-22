@@ -18,17 +18,10 @@ import {
 	TraceId
 } from '#telemetry/contract.ts'
 
-export type McpServerName = typeof McpServerName.Type
-export const McpServerName = pipe(Schema.String, Schema.brand('ScopeMcpServerName'))
-
-export type McpToolName = typeof McpToolName.Type
-export const McpToolName = pipe(Schema.String, Schema.brand('ScopeMcpToolName'))
-
-// A trace as search_traces answers it, with its span count and the MCP relay it went through.
+// A trace as search_traces answers it, with its span count.
 export class FoundTrace extends Schema.Class<FoundTrace, {readonly brand: unique symbol}>('scope/FoundTrace')({
 	...Struct.pick(Trace.fields, ['duration', 'id', 'name', 'runtime', 'service', 'start']),
-	...Struct.omit(traceDetailFields, ['label']),
-	relay: Schema.OptionFromNullOr(Span.fields.attributes),
+	...traceDetailFields,
 	spans: Schema.Int
 }) {}
 
@@ -239,10 +232,8 @@ export class TraceRow extends Schema.Class<TraceRow, {readonly brand: unique sym
 	id: TraceId,
 	ms: DurationFromFiniteMillis.annotate({description: 'Trace duration in milliseconds.'}),
 	operation: Schema.String,
-	server: Schema.OptionFromOptionalKey(McpServerName),
 	side: Schema.OptionFromOptionalKey(Side),
-	spans: Schema.Int,
-	tool: Schema.OptionFromOptionalKey(McpToolName)
+	spans: Schema.Int
 }) {}
 
 export class TracesAnswer extends Schema.Class<TracesAnswer, {readonly brand: unique symbol}>('scope/TracesAnswer')({

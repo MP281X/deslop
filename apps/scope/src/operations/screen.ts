@@ -73,8 +73,6 @@ export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- The Effect UI model, which updates apply by spreading records.
 export const Model = Schema.Struct({
 	account: AccountRead,
-	// Whether every route of the app is listed, on the surface that cuts a long list short.
-	allRoutes: Schema.Boolean,
 	// Whether every step of a long run is shown.
 	allSteps: Schema.Boolean,
 	// Every app over the range chosen, in 60 slots.
@@ -103,7 +101,6 @@ export const Model = Schema.Struct({
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead, savedSignOut: Schema.Boolean},
-	AllRoutes: {},
 	AllSteps: {},
 	// From a route or a run to its app's own page, and from there to the list.
 	Back: {},
@@ -135,7 +132,7 @@ export function tracedOf(model: Model, search: Search) {
 	const id = Predicate.isUndefined(routeDepth(model.route)) ? Option.none<TraceId>() : search.trace
 	return {
 		id,
-		key: routeKeyOf(AsyncResult.value(model.overview), search),
+		key: routeKeyOf(search),
 		read: pipe(
 			model.trace,
 			Option.filter(trace => Option.contains(id, trace.id)),

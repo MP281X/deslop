@@ -30,7 +30,6 @@ import {detailOf, listOf, seriesOf, slotOf, windowOf} from './compute.ts'
 import type {MetricQuery} from './contract.ts'
 import {MetricDetail, MetricList, StoredMetric, StoredMetricPoint} from './contract.ts'
 
-import {SLOTS} from '#activity/contract.ts'
 import {ServiceName, StoredResource, ourService} from '#telemetry/contract.ts'
 import type {ReadFailure} from '#telemetry/diagnostics.ts'
 import {paceOf, sharedTail, slotWake} from '#telemetry/live.ts'
@@ -125,7 +124,7 @@ const openSeries = Effect.fnUntraced(function* (
 			Array.map(row => slotOf(row, bounds.at, DateTime.toEpochMillis(bounds.from)))
 		)
 	})
-	const readSlots = yield* openSlots(length / SLOTS, readSlot)
+	const readSlots = yield* openSlots(windowOf(yield* Clock.currentTimeMillis, length).slot, readSlot)
 	return {
 		read: Effect.gen(function* () {
 			const window = windowOf(yield* Clock.currentTimeMillis, length)

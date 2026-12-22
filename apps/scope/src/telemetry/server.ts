@@ -176,7 +176,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		// What a row says of a run beyond its numbers: its id, and where it broke and why.
 		const listFailures = SqlSchema.findAll({
 			Request: Arrivals,
-			Result: Schema.Struct({arrival: Schema.Int, ...Struct.omit(traceDetailFields, ['label'])}),
+			Result: Schema.Struct({arrival: Schema.Int, ...traceDetailFields}),
 			execute: arrivals => sql`
 				SELECT traces.id AS arrival, lower(hex(traces.traceId)) AS id, broken.name AS broken, broken.error, broken.exception
 				FROM json_each(${arrivals}) AS picked CROSS JOIN traces ON traces.id = picked.value

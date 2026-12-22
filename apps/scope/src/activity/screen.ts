@@ -55,7 +55,7 @@ export function subscriptionsOf(model: Model, options: {readonly detailed: boole
 			}),
 		// The slots of the route the URL names, which its chart draws.
 		...Option.toArray(
-			Option.map(routeQueryOf(AsyncResult.value(model.overview), model.route.search), query =>
+			Option.map(routeQueryOf(model.route.search), query =>
 				Subscription.make('Scope/Route', [OperationKey.id(query), range], () =>
 					observeRead(
 						ScopeReads.useSync(reads => reads.route(query)),

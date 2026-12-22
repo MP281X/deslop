@@ -1,17 +1,17 @@
-import {Array, Effect, HashMap, Number, Option, Schema, SchemaTransformation, String, Struct, pipe} from 'effect'
+import {Array, Effect, Number, Option, Schema, SchemaTransformation, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {SERVICE_NAMES} from '@deslop/components/apps'
+import {APP_NAMES} from '@deslop/components/apps'
 import {AppName, Runtime, TelemetryError} from '@deslop/runtime/shared/activity'
 import {RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 // What a read of a trace the store keeps nothing of says.
 export const MISSING =
-	'No kept telemetry has this trace id: check the id, check ingestion with check_ingestion, or reproduce it if it is older than thirty days.'
+	'No kept telemetry has this trace id: check the id, check ingestion with check_ingestion, or reproduce it: a routine success is kept for a day, the rest for thirty.'
 
 // OTLP, URLs and agents may spell hex ids in either case; decoding lowercases them once, so every id in memory compares as stored.
 export type TraceId = typeof TraceId.Type
@@ -109,7 +109,8 @@ export class StoredTrace extends Model.Class<StoredTrace>('StoredTrace')({
 	duration: Schema.DurationFromMillis,
 	end: DateTimeUtcFromFiniteMillis,
 	id: Schema.Int,
-	label: Model.FieldOption(Schema.String),
+	// Whether it was kept when it turned a day old; until then it may still be dropped as routine.
+	judged: Model.BooleanSqlite,
 	name: Schema.String,
 	receivedAt: Schema.DateTimeUtcFromMillis,
 	resource: Schema.Int,
@@ -122,6 +123,11 @@ export class StoredTrace extends Model.Class<StoredTrace>('StoredTrace')({
 	waits: Model.BooleanSqlite
 }) {
 	static readonly table = 'traces'
+}
+
+// A trace deleted before all its spans were.
+export class DroppedTrace extends Model.Class<DroppedTrace>('DroppedTrace')({trace: Schema.Int}) {
+	static readonly table = 'dropped_traces'
 }
 
 // A span with constant attribute keys and its SQL statement stripped from its attributes; its row id keys its search entry.
@@ -219,7 +225,6 @@ export class OperationTrace extends Schema.Class<OperationTrace, {readonly brand
 		Schema.Struct({error: Schema.OptionFromOptionalKey(Schema.String), span: Schema.String})
 	),
 	id: TraceId,
-	label: Schema.OptionFromOptionalKey(Schema.String),
 	start: DateTimeUtcFromFiniteMillis
 }) {}
 
@@ -317,7 +322,7 @@ export function appName(service: ServiceName) {
 // The apps under apps/: telemetry from any other program is neither stored nor shown.
 export function ourService(service: ServiceName) {
 	const name: string = appName(service)
-	return Array.some(SERVICE_NAMES, app => app === name)
+	return Array.some(APP_NAMES, app => app === name)
 }
 
 // Trace ids as one JSON parameter, however many a query names.
@@ -336,15 +341,13 @@ export class SpanLink extends Schema.Class<SpanLink, {readonly brand: unique sym
 		SpanLocator.make({spanId: link.linkedSpanId, traceId: link.linkedTraceId})
 }
 
-// What every list reads of a trace, judged again whenever one of its spans arrives; the sender, name and label are its root's.
+// What every list reads of a trace, judged again whenever one of its spans arrives; the sender and name are its root's.
 export class Trace extends Schema.Class<Trace, {readonly brand: unique symbol}>('scope/Trace')({
 	...Struct.pick(Span.fields, ['run', 'runtime', 'service', 'version']),
 	// Where the failure broke: the earliest failed span without a failed child.
 	broken: Schema.OptionFromNullOr(SpanId),
 	duration: Schema.DurationFromMillis,
 	id: TraceId,
-	// The root's `trace.label`, which names the run a row stands for.
-	label: Schema.OptionFromNullOr(Schema.String),
 	name: Schema.String,
 	// When its first span or log arrived; retention drops the whole trace from then.
 	receivedAt: Schema.DateTimeUtcFromMillis,
@@ -374,9 +377,9 @@ export class RetainedService extends Schema.Class<RetainedService, {readonly bra
 	}
 }
 
-// What a trace's row shows beyond its numbers: its label, and the name and messages of the span where it broke.
+// What a trace's row shows beyond its numbers: the name and messages of the span where it broke.
 export const traceDetailFields = {
-	...Struct.pick(Trace.fields, ['id', 'label']),
+	id: Trace.fields.id,
 	...Struct.pick(Span.fields, ['error', 'exception']),
 	broken: Schema.OptionFromNullOr(Span.fields.name)
 }
@@ -392,14 +395,6 @@ export class OperationKey extends Schema.Class<OperationKey, {readonly brand: un
 ) {
 	static readonly of = (row: {readonly app: AppName; readonly name: string; readonly runtime: Runtime}) =>
 		OperationKey.make({app: row.app, name: row.name, runtime: row.runtime})
-
-	// What each operation's rows carry, in the order the rows came.
-	static readonly group = <A, B>(rows: readonly A[], keyOf: (row: A) => OperationKey, valueOf: (row: A) => B) =>
-		Array.reduceRight(rows, HashMap.empty<OperationKey, Array.NonEmptyReadonlyArray<B>>(), (groups, row) =>
-			HashMap.modifyAt(groups, keyOf(row), held =>
-				pipe(held, Option.getOrElse(Array.empty<B>), Array.prepend(valueOf(row)), Option.some)
-			)
-		)
 
 	// The id a list row and its selection carry.
 	static readonly id = (key: {readonly app: AppName; readonly name: string; readonly runtime: Runtime}) =>

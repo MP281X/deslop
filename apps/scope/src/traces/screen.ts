@@ -37,12 +37,12 @@ import {SIDES} from '#operations/screen.ts'
 import type {TraceRow} from '#search/contract.ts'
 import {DiagnosticQuery, OperationTrace, SpanLocator, TraceId, appName, sideOf} from '#telemetry/contract.ts'
 import type {DiagnosticRead, Side, TraceSpan, TraceTree} from '#telemetry/contract.ts'
-import type {DiagnosticSelection} from '#telemetry/screen.ts'
+import type {DiagnosticPage} from '#telemetry/screen.ts'
 import {
 	changePage,
 	diagnosticOf,
-	diagnosticSubscriptions,
-	DiagnosticStates,
+	diagnosticSubscription,
+	DiagnosticState,
 	DiagnosticUpdate,
 	recordDiagnostic
 } from '#telemetry/screen.ts'
@@ -79,18 +79,13 @@ export function spanStates(spans: readonly TraceSpan[], failure = Option.none<Sp
 }
 
 // A run as every list of runs draws it: when it started, its state word and why when it failed, else how long ago, and how long it took. A run's summary never includes diagnostics: those belong to its expanded spans.
-export function runRow(trace: OperationTrace, now: DateTime.Utc, operation: Option.Option<string>) {
+export function runRow(trace: OperationTrace, now: DateTime.Utc) {
 	const state = Option.isSome(trace.failure) ? SPAN_STATES.failed : SPAN_STATES.passed
-	const age = agoOf(trace.start, now)
 	const duration = durationOf(trace.duration)
 	const title = inZone(trace.start, 'second')
-	// What tells this run apart besides when it ran and how long it took: why it failed, else its own label when it differs from the route's name, then its age.
+	// What tells this run apart besides when it ran and how long it took: why it failed, else its age.
 	const line = Option.match(trace.failure, {
-		onNone: () =>
-			Array.join(
-				[...Option.toArray(Option.filter(trace.label, label => !Option.contains(operation, label))), age],
-				' · '
-			),
+		onNone: () => agoOf(trace.start, now),
 		onSome: failure => `${state.label} · ${causeOf(failure)}`
 	})
 	return {
@@ -125,11 +120,9 @@ export function foundRuns(rows: readonly TraceRow[], now: DateTime.Utc) {
 					)
 				),
 				id: row.id,
-				label: Option.some(row.operation),
 				start: row.at
 			}),
-			now,
-			Option.some(row.operation)
+			now
 		)
 	)
 }
@@ -233,13 +226,13 @@ export const DisclosureMessage = UiSchema.TaggedEnum({
 export type OpenSpans = typeof OpenSpans.Type
 export const OpenSpans = Schema.Record(
 	Schema.String,
-	Schema.Struct({diagnostics: DiagnosticStates, locator: SpanLocator})
+	Schema.Struct({diagnostic: Schema.OptionFromOptionalKey(DiagnosticState), locator: SpanLocator})
 )
 
 export function toggleSpan(spans: OpenSpans, locator: SpanLocator) {
 	const key = SpanLocator.key(locator)
 	if (Record.has(spans, key)) return Record.remove(spans, key)
-	return Record.set(spans, key, {diagnostics: {span: Option.none(), trace: Option.none()}, locator})
+	return Record.set(spans, key, {diagnostic: Option.none(), locator})
 }
 
 function initialSpans(props: {readonly pinned: Option.Option<SpanLocator>}) {
@@ -249,31 +242,31 @@ function initialSpans(props: {readonly pinned: Option.Option<SpanLocator>}) {
 	})
 }
 
-function spanReads(id: Option.Option<TraceId>, row: OpenSpans[string]) {
-	return {
-		span: Option.map(id, trace => diagnosticOf(trace, Option.some(row.locator), row.diagnostics.span)),
-		trace: Option.none()
-	} satisfies DiagnosticSelection
-}
-
-function updateSpan(
-	spans: OpenSpans,
-	key: string,
-	update: (row: OpenSpans[string]) => Option.Option<DiagnosticStates>
-) {
-	const row = spans[key]
-	if (Predicate.isUndefined(row)) return spans
-	return Option.match(update(row), {
-		onNone: () => spans,
-		onSome: diagnostics => Record.set(spans, key, {...row, diagnostics})
-	})
+function pageOf(id: Option.Option<TraceId>, row: OpenSpans[string]) {
+	return Option.map(id, trace => diagnosticOf(trace, Option.some(row.locator), row.diagnostic))
 }
 
 function spanPage(model: OpenSpans, id: Option.Option<TraceId>, key: string) {
 	return pipe(
 		model,
 		Record.get(key),
-		Option.flatMap(row => spanReads(id, row).span)
+		Option.flatMap(row => pageOf(id, row))
+	)
+}
+
+// An update of an open span's page; one that says nothing new leaves it as it is.
+function updateSpan(
+	$: {readonly model: OpenSpans; readonly props: {readonly id: Option.Option<TraceId>}},
+	key: string,
+	update: (page: DiagnosticPage) => Option.Option<DiagnosticState>
+) {
+	return pipe(
+		spanPage($.model, $.props.id, key),
+		Option.flatMap(update),
+		Option.match({
+			onNone: () => $.model,
+			onSome: state => Record.map($.model, (row, at) => (at === key ? {...row, diagnostic: Option.some(state)} : row))
+		})
 	)
 }
 
@@ -295,7 +288,7 @@ export const TraceDisclosures = Component.define({
 		more: p.part((el, event: string, key: string) => el.on(event, DisclosureMessage.More({key}))),
 		notice: pipe(
 			Record.values(model),
-			Array.map(row => Option.map(spanReads(p.props.id, row).span, page => keptNotice(page.result))),
+			Array.map(row => Option.map(pageOf(p.props.id, row), page => keptNotice(page.result))),
 			Array.getSomes,
 			Array.findFirst(Predicate.isNotUndefined),
 			Option.getOrUndefined
@@ -315,21 +308,18 @@ export const TraceDisclosures = Component.define({
 		toggle: p.part((el, event: string, locator: SpanLocator) => el.on(event, DisclosureMessage.Toggle({locator})))
 	}),
 	subscriptions: $ =>
-		Array.flatMap(Record.values($.model), row =>
-			diagnosticSubscriptions(spanReads($.props.id, row), DisclosureMessage.Diagnostic)
+		Array.getSomes(
+			Array.map(Record.values($.model), row =>
+				Option.map(pageOf($.props.id, row), page => diagnosticSubscription(page, DisclosureMessage.Diagnostic))
+			)
 		),
 	update: {
 		Diagnostic: ($, message) =>
 			Option.match(message.key.span, {
 				onNone: () => $.model,
-				onSome: locator =>
-					updateSpan($.model, SpanLocator.key(locator), row =>
-						recordDiagnostic(row.diagnostics, spanReads($.props.id, row), message)
-					)
+				onSome: locator => updateSpan($, SpanLocator.key(locator), page => recordDiagnostic(page, message))
 			}),
-
-		More: ($, message) =>
-			updateSpan($.model, message.key, row => changePage(row.diagnostics, spanReads($.props.id, row), {scope: 'span'})),
+		More: ($, message) => updateSpan($, message.key, changePage),
 		Reset: $ => $.set(initialSpans($.props)),
 		Toggle: ($, message) => $.set(toggleSpan($.model, message.locator))
 	}

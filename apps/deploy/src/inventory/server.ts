@@ -148,7 +148,8 @@ export class Inventory extends Context.Service<
 				pipe(
 					snapshot,
 					SubscriptionRef.updateEffect(() => collectSnapshot),
-					Effect.withSpan('Inventory.refresh')
+					// Every viewer shares it, so it is no part of the request that happened to ask first.
+					Effect.withSpan('Inventory.refresh', {root: true})
 				),
 				Duration.seconds(5)
 			)

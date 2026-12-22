@@ -179,7 +179,8 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			}
 			return found
 		}).pipe(
-			Effect.withSpan('Exposures.reconcile'),
+			// The reconciler runs it for as long as Deploy does: each pass is a trace of its own, so one failure never marks the others.
+			Effect.withSpan('Exposures.reconcile', {root: true}),
 			Semaphore.withPermit(passLock),
 			Effect.timeoutOrElse({
 				duration: '45 seconds',

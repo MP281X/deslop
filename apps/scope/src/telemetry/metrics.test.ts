@@ -2,8 +2,8 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Number, Option, Predicate, Schema, Struct, Tuple, pipe} from 'effect'
 
-import type {HistogramSnapshot, NumberSnapshot} from './metrics.ts'
-import {counterDelta, histogram, histogramDeltas, histogramFigures, histogramState, mergeHistograms} from './metrics.ts'
+import type {HistogramSnapshot, NumberSnapshot, SumShape} from './metrics.ts'
+import {counterSteps, histogram, histogramDeltas, histogramFigures, mergeHistograms} from './metrics.ts'
 
 import {MetricFigure} from '#metrics/contract.ts'
 
@@ -37,6 +37,16 @@ function cumulativeSeries(input: CounterInput) {
 		const time = state.time + step.gap
 		return Tuple.make({time, value}, {time, value})
 	})[1]
+}
+
+function counterDelta(points: readonly NumberSnapshot[], cutoff: number, shape: SumShape) {
+	return Number.sumAll(Array.map(counterSteps(points, cutoff, shape), Struct.get('value')))
+}
+
+function figuresOf(snapshots: readonly HistogramSnapshot[]) {
+	const state = histogram()
+	for (const snapshot of snapshots) state.add(snapshot)
+	return histogramFigures(state)
 }
 
 // Pairwise reference for cumulative counters: first rise from baseline, then each step's rise or full restart value.
@@ -141,7 +151,7 @@ it.prop(
 		const second = args[1]
 		const snapshotA = histogramSnapshot(first, Array.sort(Array.dedupe(first), Number.Order), 10)
 		const snapshotB = histogramSnapshot(second, Array.sort(Array.dedupe(second), Number.Order), 20)
-		const state = histogramState(histogramDeltas([snapshotA, snapshotB], 0, 1), 0)
+		const state = figuresOf(histogramDeltas([snapshotA, snapshotB], 0, 1))
 		const all = [...first, ...second]
 		const lowest = Array.reduce(all, all[0] ?? 0, Number.min)
 		const highest = Array.reduce(all, all[0] ?? 0, Number.max)
@@ -181,12 +191,11 @@ it.prop(
 			histogramSnapshot([...before, ...step1, ...step2], bounds, 25)
 		]
 		const windowObservations = [...step1, ...step2]
-		const fromCumulative = histogramState(histogramDeltas(snapshots, 10, 2), 10)
+		const fromCumulative = figuresOf(histogramDeltas(snapshots, 10, 2))
 		// A cumulative point's extremes cover the run, so the window's are known only where they moved; any it does know are the window's own, and its percentiles still bound the true ones.
-		const unclamped = histogramState(
-			[{...histogramSnapshot(windowObservations, bounds, 25), max: Option.none(), min: Option.none()}],
-			10
-		)
+		const unclamped = figuresOf([
+			{...histogramSnapshot(windowObservations, bounds, 25), max: Option.none(), min: Option.none()}
+		])
 		assert.strictEqual(fromCumulative.count, windowObservations.length)
 		assert.deepStrictEqual(fromCumulative.sum, Option.some(Number.sumAll(windowObservations)))
 		assert.isTrue(
@@ -204,9 +213,7 @@ it.prop(
 )
 
 it('bounds overflow by each sender’s greatest observation, merged across different bounds', () => {
-	const first = histogramSnapshot([2, 3, 4], [1], 10)
-	const second = histogramSnapshot([9], [5], 20)
-	const merged = histogramState([first, second], 0)
+	const merged = figuresOf([histogramSnapshot([2, 3, 4], [1], 10), histogramSnapshot([9], [5], 20)])
 	assert.deepStrictEqual(
 		[merged.p50, merged.p95],
 		[
@@ -225,9 +232,9 @@ it('keeps omitted delta extremes unknown instead of zero, and known where the bu
 	const reported = histogramSnapshot([40, 60], [10, 50, 100], 10)
 	const bare = withoutExtremes(histogramSnapshot([3, 7], [10, 50, 100], 20))
 	// The bare interval lies at or below 10, under the reported greatest, so only that one is settled.
-	const state = histogramState(histogramDeltas([reported, bare], 0, 1), 0)
+	const state = figuresOf(histogramDeltas([reported, bare], 0, 1))
 	assert.deepStrictEqual([state.max, state.min, state.count], [Option.some(60), Option.none(), 4])
-	const alone = histogramState([bare], 0)
+	const alone = figuresOf([bare])
 	assert.deepStrictEqual(
 		[alone.max, alone.min, alone.p95],
 		[Option.none(), Option.none(), Option.some(MetricFigure.make({atLeast: false, value: 10}))]
@@ -235,7 +242,7 @@ it('keeps omitted delta extremes unknown instead of zero, and known where the bu
 })
 
 it('reports an overflow percentile without a greatest observation as at least the last bound', () => {
-	const state = histogramState([withoutExtremes(histogramSnapshot([3, 700, 800, 900], [10, 100], 5))], 0)
+	const state = figuresOf([withoutExtremes(histogramSnapshot([3, 700, 800, 900], [10, 100], 5))])
 	assert.deepStrictEqual(
 		[state.p50, state.p95, state.max],
 		[
@@ -244,7 +251,7 @@ it('reports an overflow percentile without a greatest observation as at least th
 			Option.none()
 		]
 	)
-	const bucketless = histogramState([{...withoutExtremes(histogramSnapshot([5], [], 5)), buckets: []}], 0)
+	const bucketless = figuresOf([{...withoutExtremes(histogramSnapshot([5], [], 5)), buckets: []}])
 	assert.deepStrictEqual([bucketless.count, bucketless.p95, bucketless.sum], [1, Option.none(), Option.some(5)])
 })
 

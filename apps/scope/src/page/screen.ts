@@ -16,7 +16,7 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {SERVICE_NAMES} from '@deslop/components/apps'
+import {APP_NAMES} from '@deslop/components/apps'
 import {HEADROOM, bars} from '@deslop/components/board'
 import {appTitle} from '@deslop/components/components'
 import {countFormat, countOf, durationOf} from '@deslop/components/format'
@@ -43,7 +43,7 @@ import type {TimelineRow} from '#traces/screen.ts'
 // How many steps of a run stand on the page before the rest wait behind one row.
 const STEPS_SHOWN = 8
 
-const APPS = Array.map(SERVICE_NAMES, name => AppName.make(name))
+const APPS = Array.map(APP_NAMES, name => AppName.make(name))
 
 // The row that shows the rest of them.
 export const ALL_STEPS = 'steps:all'
@@ -226,10 +226,7 @@ export function runSearch(
 	return pipe(
 		search.operation,
 		Option.flatMap(name =>
-			Array.findFirst(
-				rows,
-				row => row.key.name === name && !Option.exists(search.side, side => side !== row.key.runtime)
-			)
+			Array.findFirst(rows, row => row.key.name === name && Option.contains(search.side, row.key.runtime))
 		),
 		Option.orElse(() =>
 			page.place === EVERYTHING || isRouteChosen(search) ? Option.none() : routeToShow(rows, page.shown)
@@ -457,9 +454,7 @@ function chartRuns(model: Model) {
 	return pipe(
 		model.runs,
 		Option.filter(
-			read =>
-				isRouteChosen(model.route.search) &&
-				Option.contains(routeQueryOf(AsyncResult.value(model.overview), model.route.search), read.query)
+			read => isRouteChosen(model.route.search) && Option.contains(routeQueryOf(model.route.search), read.query)
 		),
 		Option.map(Struct.get('result'))
 	)
@@ -524,7 +519,7 @@ export function pageOf(model: Model) {
 		runOf(model),
 		found =>
 			Option.contains(shown.trace, found.id) ||
-			(standsIn(model, routeKeyOf(AsyncResult.value(model.overview), shown)) &&
+			(standsIn(model, routeKeyOf(shown)) &&
 				Option.exists(told, row =>
 					row.failing ? Option.isSome(found.failed) && found.line === failureOf(row) : Option.isNone(found.failed)
 				))
@@ -539,9 +534,7 @@ export function pageOf(model: Model) {
 			Array.findFirst(
 				page.rows,
 				row =>
-					row.key.name === name &&
-					Option.contains(shown.app, row.app) &&
-					!Option.exists(shown.side, side => side !== row.key.runtime)
+					row.key.name === name && Option.contains(shown.app, row.app) && Option.contains(shown.side, row.key.runtime)
 			)
 		),
 		Option.orElse(() =>
@@ -634,7 +627,7 @@ export function runBehindOf(model: Model, at: number) {
 	return RunBehind.make({
 		app: Option.filter(Option.some(pageAt(model).place), (app): app is AppName => app !== EVERYTHING),
 		at,
-		operation: Option.map(routeQueryOf(AsyncResult.value(model.overview), model.route.search), OperationKey.of),
+		operation: Option.map(routeQueryOf(model.route.search), OperationKey.of),
 		range: rangeOf(model.route.search)
 	})
 }

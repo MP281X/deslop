@@ -8,6 +8,7 @@ import {
 	Option,
 	MutableHashMap,
 	Number,
+	Ref,
 	Schedule,
 	Struct,
 	pipe
@@ -35,6 +36,8 @@ import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 
 // Scope's live pages stay under 4 GiB: past it the oldest metrics, then the oldest traces, go first.
 const RETAINED_BYTES = 4 * 1024 ** 3
+// Between two batches of a clean-up, which leaves most of the time to everyone else.
+const PAUSE = Duration.millis(20)
 
 function publish(change: {changed: boolean; ids: readonly TraceId[]}) {
 	if (!change.changed) return Effect.void
@@ -51,8 +54,11 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 
 		const store = ingestionStore(sql)
 
+		// Until the first clean-up is through, the routine traces it is about to drop would push out metrics that should stay.
+		const cleared = yield* Ref.make(false)
 		// Live pages include rows, indexes and search. Enforce the disk guard in the export transaction before acknowledging.
 		const boundSize = Effect.gen(function* () {
+			if (!(yield* Ref.get(cleared))) return
 			const state = {size: yield* store.retainedSize()}
 			const evictsMetrics = state.size.bytes > RETAINED_BYTES && state.size.metrics
 			while (state.size.bytes > RETAINED_BYTES && state.size.metrics) {
@@ -66,34 +72,37 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			yield* sql`INSERT INTO log_search (log_search, rank) VALUES ('merge', 64)`
 			state.size = yield* store.retainedSize()
 			while (state.size.bytes > RETAINED_BYTES && state.size.traces) {
-				yield* publish(yield* store.deleteTraces(Option.none()))
+				if (!(yield* store.dropSpans())) yield* publish(yield* store.deleteTraces(Option.none()))
 				state.size = yield* store.retainedSize()
 			}
 		})
 
-		const pruneBatch = Effect.fnUntraced(function* (cutoff: DateTime.Utc) {
-			const change = yield* store.deleteTraces(Option.some(cutoff))
+		// One step of a clean-up, and whether there was anything to do. The spans the last step left go before it chooses more, in one transaction: a trace that arrived in between could otherwise take the number of one whose spans are still there.
+		const pruneBatch = Effect.fnUntraced(function* (now: DateTime.Utc) {
+			if (yield* store.dropSpans()) return true
+			const expired = DateTime.subtractDuration(now, Duration.days(30))
+			const change = yield* store.deleteTraces(Option.some(expired))
 			yield* publish(change)
-			const metrics = yield* store.deleteMetrics(Option.some(cutoff))
+			const metrics = yield* store.deleteMetrics(Option.some(expired))
 			if (metrics) yield* Reactivity.invalidate(['metrics'])
-			return change.changed || metrics
+			if (change.changed || metrics) return true
+			// Successful passes and handshakes are most of what arrives and tell nothing once their day is over.
+			const routine = yield* store.dropRoutine(DateTime.subtractDuration(now, Duration.days(1)))
+			yield* publish(routine)
+			return routine.judged > 0
 		}, sql.withTransaction)
-		// Thirty days of telemetry cover the longest time frame. Each expiry batch gives the writer back to exporters.
-		const prune = pipe(
-			Effect.gen(function* () {
-				const cutoff = DateTime.subtractDuration(yield* DateTime.now, Duration.days(30))
-				while (yield* pruneBatch(cutoff)) yield* Effect.yieldNow
-				yield* sql.withTransaction(boundSize)
-			}),
+		// Thirty days of telemetry cover the longest time frame. A batch holds the event loop, so requests and exporters get it back after each.
+		yield* Effect.gen(function* () {
+			const now = yield* DateTime.now
+			while (yield* pruneBatch(now)) yield* Effect.sleep(PAUSE)
+		}).pipe(
+			Effect.ensuring(Ref.set(cleared, true)),
+			Effect.andThen(sql.withTransaction(boundSize)),
 			asTelemetryError,
 			withReactivity,
-			Effect.withSpan('Ingestion.prune')
-		)
-
-		yield* prune
-		yield* prune.pipe(
+			Effect.withSpan('Ingestion.prune'),
 			Effect.ignore({log: 'Error', message: 'Expired telemetry could not be deleted'}),
-			Effect.schedule(Schedule.spaced(Duration.hours(1))),
+			Effect.repeat(Schedule.fixed(Duration.hours(1))),
 			Effect.forkScoped
 		)
 
