@@ -88,11 +88,13 @@ final class ReadingPosition {
     }
     list = view
     waitingTries = 0
+    // A fold passes through several shapes, and one can bring a new list after the place was already given to the last.
+    top = top ?? read
     read = nil
-    // Only the reader's own scrolling moves the place; a list torn down or rebuilt moves its offset without being read there.
+    // Only the reader's own scrolling moves the place, a tap on the clock that glides to the top too; a list torn down or rebuilt moves its offset without being read there.
     observation = view.observe(\.contentOffset) { [weak self] list, _ in
       MainActor.assumeIsolated {
-        guard list.isTracking || list.isDecelerating else { return }
+        guard list.isTracking || list.isDecelerating || list.isScrollAnimating else { return }
         // The reader took the list: a place still waiting for its rows gives way.
         self?.top = nil
         self?.read = self?.place(of: list)
