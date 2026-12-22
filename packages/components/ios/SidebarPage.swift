@@ -176,9 +176,9 @@ public struct SidebarPage<Content: View>: View {
         }
         if items.ids.count > 1 {
           SidebarRail(
-            items: items, selected: selected ?? "", across: pose.across,
+            items: items, selected: selected ?? "", window: pose.window, across: pose.across,
             room: pose.railRoom(controls: controls.count + (hasAccount ? 1 : 0)), inks: inks, open: open)
-            .padding(.bottom, pose.across ? 14 : 20)
+            .padding(.bottom, pose.railFoot)
             .offset(x: pose.railOffset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: pose.across ? .bottom : pose.leading ? .bottomLeading : .bottomTrailing)
             // The items alone measure from the screen's edges; the page keeps its safe area, which a stack that pushes over it would not give back.
@@ -309,11 +309,14 @@ public struct PagePose {
     railOffset = across ? 0 : (leading ? -1 : 1) * (strip / 2 + SidebarRail.breadth / 2 - 5)
   }
 
+  // Folded on its side with the strip trailing, the Duo has its camera at the strip's foot; the items end over it.
+  var railFoot: CGFloat { across ? 14 : short != nil && !leading ? 74 : 20 }
+
   // Each control beside the account takes its height from the items below it.
   func railRoom(controls: Int) -> CGFloat {
     if let short {
-      // The system's strip starts 82 points down there, 52 to a control; whole stops fill what is left over the foot.
-      let left = short - 82 - CGFloat(controls) * 52 - 22
+      // The system's strip starts 82 points down there, under the camera, or 24 with the camera at the foot; 52 to a control. Whole stops fill what is left over the foot.
+      let left = short - (leading ? 82 : 24) - CGFloat(controls) * 52 - railFoot
       return SidebarRail.length(max(Int((left - SidebarRail.length(0)) / SidebarRail.step), 2))
     }
     return across ? room : room - CGFloat(max(controls - 1, 0)) * SidebarRail.step
@@ -330,6 +333,7 @@ private struct SidebarRail: View {
 
   let items: SidebarItems
   let selected: String
+  let window: String
   let across: Bool
   let room: CGFloat
   let inks: AppInks
@@ -369,7 +373,7 @@ private struct SidebarRail: View {
       .onAppear { scroll(to: CGFloat((items.place(selected) ?? 0) - min(2, Int(length / Self.step) - 1)) * Self.step) }
       .onChange(of: Shown(items: items, selected: selected)) { before, _ in follow(before) }
       // Turned or folded, the list starts again at the item on show.
-      .id("\(across) \(room)")
+      .id("\(window) \(room)")
       .frame(width: across ? length : 48, height: across ? 48 : length)
       .clipShape(.capsule)
       .glassEffect(.regular.interactive(), in: .capsule)
