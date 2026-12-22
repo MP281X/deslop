@@ -89,8 +89,9 @@
 	text-overflow: ellipsis;
 }
 
-/* Its scrollbar's room is kept while the rows fit, so rows that come to overflow it, such as an app's routes opening, never narrow and re-wrap every row above. */
+/* Its scrollbar's room is kept while the rows fit, so rows that come to overflow it, such as an app's routes opening, never narrow and re-wrap every row above. It is a layer of its own, so nothing in it covers the scrollbar: a Mac paints one over the rows, and what sticks or is raised in the page's layer would hide it. */
 .ui-pane-body {
+	isolation: isolate;
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
