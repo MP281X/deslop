@@ -179,7 +179,7 @@ it('conserves spend across fan-in and fan-out and keeps unused credentials acces
 	assert.deepStrictEqual(flowOf(Option.none(), Option.none(), '24h', '').targets, [])
 })
 
-it('counts a stored call whose app does not read as Other, with its cost', () => {
+it('counts a stored call whose app or person does not read, with its cost', () => {
 	const stored = {
 		at: DateTime.toEpochMillis(DateTime.subtract(AT, {hours: 1})),
 		costUncertain: 0,
@@ -191,7 +191,11 @@ it('counts a stored call whose app does not read as Other, with its cost', () =>
 		tokensUncertain: 0
 	}
 	const usage = usageOf(
-		windowOf(Array.map(['My Script', 'stash'], app => Schema.decodeUnknownSync(SpendBucket)({...stored, app}))),
+		windowOf(
+			Array.map([{app: 'My Script'}, {app: 'stash', person: ''}], broken =>
+				Schema.decodeUnknownSync(SpendBucket)({...stored, ...broken})
+			)
+		),
 		'24h'
 	)
 	assert.deepStrictEqual(

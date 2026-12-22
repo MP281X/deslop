@@ -13,7 +13,7 @@ export class SpendBucket extends Schema.Class<SpendBucket, {readonly brand: uniq
 	at: Schema.Finite,
 	costUncertain: Schema.BooleanFromBit,
 	// Whose calls these are, in everyone's report alone.
-	person: Schema.OptionFromNullOr(UserId),
+	person: Schema.OptionFromNullOr(UserId).pipe(Schema.catchDecoding(() => Effect.succeedSome(Option.none()))),
 	tokensUncertain: Schema.BooleanFromBit
 }) {}
 
