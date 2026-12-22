@@ -2,11 +2,11 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Option, Schema, String, Struct} from 'effect'
 
-import {sharedCard} from './card.ts'
-import {dayRow, nextDayOf, tripOf} from './screen.ts'
+import {dayRow, nextDayOf, tripOf, sharedCard} from './screen.ts'
 
 import {Flight, FlightChanges, FlightId, FlightTracking, ImportReceipt, Place, Traveller} from '#flights/contract.ts'
-import {itinerary, lateWords} from '#itinerary/screen.ts'
+import {itinerary} from '#itinerary/screen.ts'
+import {lateWords} from '#itinerary/shared.ts'
 
 function at(time: string, day = 23) {
 	return DateTime.makeUnsafe(`2026-11-${day}T${time}:00Z`)

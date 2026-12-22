@@ -13,7 +13,7 @@ import {Handset} from '#board/screen.ts'
 import {ticketCodes} from '#code/web.ts'
 import {BookingDocument, DocumentId, DocumentMime, FlightsError, TicketPage} from '#flights/contract.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
-import type {TicketCode} from '#tickets/codes.ts'
+import type {TicketCode} from '#tickets/shared.ts'
 import {TripsPage} from '#workspace/web.ts'
 
 const TICKET_CACHE = 'trips-tickets-v1'

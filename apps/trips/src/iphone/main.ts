@@ -23,8 +23,8 @@ import type {ShareId} from '#flights/screen.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import {PushPhone} from '#push/screen.ts'
 import {scheme, sessionKey, sessionService} from '#push/shared.ts'
-import {TicketCode} from '#tickets/codes.ts'
 import {makeTickets} from '#tickets/screen.ts'
+import {TicketCode} from '#tickets/shared.ts'
 import {nativeWorkspace} from '#workspace/iphone.ts'
 
 const scanner = requireNativeModule<{codes: (uri: string) => PromiseLike<unknown>}>('TripsTicket')

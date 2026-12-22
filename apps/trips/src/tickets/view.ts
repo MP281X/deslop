@@ -6,7 +6,7 @@ import {readingOf} from '@deslop/components/format'
 
 import {writeProblem} from '#reads'
 
-import {TicketCode} from './codes.ts'
+import {TicketCode} from './shared.ts'
 
 import {Handset, TripsReads} from '#board/screen.ts'
 import {DocumentId} from '#flights/contract.ts'

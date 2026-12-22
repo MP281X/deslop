@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Function, Option, Schema, Struct, pipe} from 'effect'
 
-import {boardingCodes} from './codes.ts'
+import {boardingCodes} from './shared.ts'
 
 import {Flight, FlightId, Place, Traveller} from '#flights/contract.ts'
 

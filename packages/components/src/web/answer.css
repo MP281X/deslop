@@ -5,7 +5,7 @@
 	gap: 32px;
 	box-sizing: border-box;
 	max-width: 1120px;
-	padding: 32px 32px 40px;
+	padding: 32px;
 	container: answer / inline-size;
 }
 
@@ -28,7 +28,7 @@
 	gap: 0 16px;
 	margin: 0;
 	color: var(--muted);
-	font: 400 14px/20px var(--font);
+	font: 400 13px/20px var(--font);
 }
 
 /* A value that moved: its state's ink, and the one it replaced struck beside it. */
@@ -100,6 +100,6 @@
 }
 
 .ui-mcp > .ui-answer-lead > h1 {
-	font-size: 28px;
+	font-size: 24px;
 	line-height: 32px;
 }

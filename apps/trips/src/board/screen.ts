@@ -40,8 +40,8 @@ import {LocalBoard, SavedTrips, keptTickets, savedTrips} from '#itinerary/contra
 import type {Device} from '#push/contract.ts'
 import type {PushPhone} from '#push/screen.ts'
 import {registerPhone, restoreActivities} from '#push/screen.ts'
-import type {TicketCode} from '#tickets/codes.ts'
 import {resumeTicketRead} from '#tickets/screen.ts'
+import type {TicketCode} from '#tickets/shared.ts'
 
 const EMPTY = ReadBoard.make({cut: Option.none(), documents: [], flights: []})
 

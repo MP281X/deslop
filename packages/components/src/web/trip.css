@@ -55,7 +55,7 @@
 .ui-trip-legs {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
-	gap: 32px 40px;
+	gap: 32px;
 }
 
 .ui-trip-leg {
@@ -92,7 +92,7 @@
 	min-width: 0;
 	overflow: hidden;
 	color: var(--muted);
-	font: 400 14px/24px var(--font);
+	font: 400 13px/24px var(--font);
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
@@ -125,8 +125,8 @@
 	max-width: 240px;
 	padding: 12px;
 	border: 1px solid var(--line);
-	background: white;
-	color: black;
+	background: var(--paper);
+	color: var(--print);
 	font: 400 12px/20px var(--font);
 	cursor: zoom-in;
 	transition: scale 120ms ease-out;
@@ -148,7 +148,7 @@
 }
 
 .ui-code > i {
-	background: rgb(0 0 0 / 6%);
+	background: color-mix(in srgb, var(--print) 6%, transparent);
 }
 
 .ui-code > span,
@@ -161,7 +161,7 @@
 
 .ui-code > span > span {
 	overflow: hidden;
-	color: rgb(0 0 0 / 60%);
+	color: color-mix(in srgb, var(--print) 66%, transparent);
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
@@ -257,13 +257,13 @@
 }
 
 .ui-ticket-viewer[data-code] {
-	background: white;
-	color: black;
+	background: var(--paper);
+	color: var(--print);
 }
 
 .ui-ticket-viewer[data-code] > button:first-child {
-	background: white;
-	color: black;
+	background: var(--paper);
+	color: var(--print);
 }
 
 .ui-ticket-viewer[data-code] > img {

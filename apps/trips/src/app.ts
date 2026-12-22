@@ -36,8 +36,8 @@ import {TripsReads, activated, keepBoard, registering, reopenBoard, savedDocumen
 import {legActions} from './pass/screen.ts'
 import type {LegAction} from './pass/screen.ts'
 import {Run, navigation} from './reads.ts'
-import {boardingCodes} from './tickets/codes.ts'
-import type {TicketCode} from './tickets/codes.ts'
+import {boardingCodes} from './tickets/shared.ts'
+import type {TicketCode} from './tickets/shared.ts'
 import {TicketPreview} from './tickets/view.ts'
 import {Message, Writes, definition, ownerOf, shownWithout, update} from './workspace/screen.ts'
 

@@ -9,8 +9,7 @@ import {APP_TINTS, State, iphonePalettes} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
-import {TripCard, tripCard} from './card.ts'
-import {TRIPS_WORDS, dayRow} from './screen.ts'
+import {TRIPS_WORDS, dayRow, Told, TripCard, tripCard} from './screen.ts'
 
 import {sendingLabel} from '#capture/screen.ts'
 import {DocumentId, FlightId} from '#flights/contract.ts'
@@ -21,9 +20,6 @@ import {OPENING_TICKET, Preview} from '#tickets/view.ts'
 import {Dialog} from '#workspace/screen.ts'
 
 const WALLET = 'application/vnd.apple.pkpass'
-
-export type Told = typeof Told.Type
-export const Told = Schema.OptionFromOptionalKey(Schema.String)
 
 export type Day = typeof Day.Type
 // A trip as one row of the list and one stop of the Duo's sidebar.

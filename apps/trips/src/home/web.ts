@@ -15,13 +15,12 @@ import {CodeRow, CodeTile, Journey, SeatTile, TripLeg, TripLegs} from '@deslop/c
 
 import type {TripsScreen} from '#app'
 
-import {tilesOf} from './card.ts'
-import {TRIPS_SYMBOL, TRIPS_WORDS, dayRow, shownDays} from './screen.ts'
+import {TRIPS_SYMBOL, TRIPS_WORDS, dayRow, shownDays, tilesOf} from './screen.ts'
 import type {LegCard, Trip} from './screen.ts'
 
 import {TripsRoute, dayRoute} from '#itinerary/contract.ts'
 import type {Itinerary} from '#itinerary/screen.ts'
-import type {BoardingCode} from '#tickets/codes.ts'
+import type {BoardingCode} from '#tickets/shared.ts'
 
 const COLUMNS = {
 	date: {label: 'Date', width: '72px'},

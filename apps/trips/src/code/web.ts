@@ -2,7 +2,7 @@ import {Array, Effect, Function, MutableRef, Number, Option, Order, Predicate, S
 
 import {Base64} from 'effect/encoding'
 
-import type {TicketCode} from '#tickets/codes.ts'
+import type {TicketCode} from '#tickets/shared.ts'
 
 // Locate the three square finder patterns without decoding or re-encoding a ticket's bytes.
 // Across the middle of a finder, black/white runs have widths 1:1:3:1:1 in both directions.

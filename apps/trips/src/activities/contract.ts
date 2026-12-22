@@ -74,8 +74,8 @@ export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: 
 }) {}
 
 // Alternate the two storage slots at each handover, however long the journey.
-export type Leg = typeof Leg.Type
-export const Leg = Schema.Literals(['departure', 'arrival'])
+export type ActivityLeg = typeof ActivityLeg.Type
+export const ActivityLeg = Schema.Literals(['departure', 'arrival'])
 
 export type ActivityPropsJson = typeof ActivityPropsJson.Type
 // The content-state's props, which ActivityKit carries as a JSON string.
@@ -91,7 +91,7 @@ export class Activity extends Model.Class<Activity>('Activity')({
 	channel: ChannelId,
 	endedAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	flightId: FlightId,
-	leg: Leg,
+	leg: ActivityLeg,
 	// The iPhone it was started on, whose alerts it tells.
 	phone: PhoneId,
 	// What it last showed, so only a change is pushed, and urgently only when its urgency changed.

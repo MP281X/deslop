@@ -36,7 +36,7 @@ import {BookingSource, retryable} from './import.ts'
 import {passBooking} from './pkpass.ts'
 import {Flights} from './server.ts'
 
-import {SharedTickets, TripCard, sharedCard} from '#home/card.ts'
+import {SharedTickets, TripCard, sharedCard} from '#home/screen.ts'
 import {boardingPages} from '#tickets/render.ts'
 
 // Booking imports by channel and how they ended.
