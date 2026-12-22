@@ -1,17 +1,4 @@
-import {
-	Array,
-	Function,
-	MutableHashMap,
-	MutableRef,
-	Option,
-	Predicate,
-	Queue,
-	Schema,
-	Stream,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Function, MutableHashMap, MutableRef, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -20,8 +7,6 @@ import {focusStop, rowAfter} from './focus.ts'
 import {holdPlace, observeByFrame, scrollerOf, standingOf, watch} from './layout.ts'
 import type {Standing} from './layout.ts'
 import {DESTRUCTIVE, ROW_OPEN} from './menu.ts'
-
-import {reportDetailPane} from '#src/shared/panes.ts'
 
 // What scrolls in a page's two columns, from its shell.
 const LIST_SCROLL = ':scope > [data-pane="list"] > [data-scroll]'
@@ -88,21 +73,6 @@ export function loadingPane<M>(h: Html.H<M>, options: BonesOptions) {
 		.class('ui-pane-body')
 		.children(bones(h, 'bones', options.rows ?? 16, options))
 }
-
-// While the detail column is drawn, beside the list or alone, the runtime hears the detail pane shown, so its reads load before a tap.
-export const DetailDrawn = Mount.makeStream('SplitDetailDrawn', {args: {}}, (node: unknown) =>
-	watch<boolean>(out => {
-		if (!(node instanceof HTMLElement)) throw new TypeError('The detail mount needs an HTML element')
-		const observer = new ResizeObserver(() => {
-			Queue.offerUnsafe(out, node.checkVisibility())
-		})
-		observer.observe(node)
-		return () => observer.disconnect()
-	}).pipe(
-		Stream.changes,
-		Stream.switchMap(drawn => (drawn ? reportDetailPane : Stream.empty))
-	)
-)
 
 // Where each keyed list was last scrolled to, for the page's life.
 const listOffsets = MutableHashMap.empty<string, number>()

@@ -2,10 +2,8 @@ import {Dimensions} from '@effect/ui-native/kit'
 
 import {Number, Equal, Schema} from 'effect'
 
-import {Component, Subscription, UiSchema} from 'effect/ui'
+import {Component, UiSchema} from 'effect/ui'
 import {Dimensions as Window} from 'react-native'
-
-import {reportDetailPane} from '#src/shared/panes.ts'
 
 class Layout extends Schema.Class<Layout, {readonly brand: unique symbol}>('components/Layout')({
 	beside: Schema.Boolean,
@@ -20,7 +18,7 @@ class Layout extends Schema.Class<Layout, {readonly brand: unique symbol}>('comp
 export type BesideMessage = typeof BesideMessage.Type
 export const BesideMessage = UiSchema.TaggedEnum({Arranged: {layout: Layout}})
 
-// The same size change drives the native split, toolbar placement and detail reads.
+// The same size change drives the native split and toolbar placement.
 export const Beside = Component.define({
 	message: BesideMessage,
 	model: Layout,
@@ -29,9 +27,6 @@ export const Beside = Component.define({
 }).make({
 	init: () => Layout.of(Window.get('window')),
 	parts: (_p, state) => state,
-	subscriptions: $ => [
-		Dimensions.onChange(size => BesideMessage.Arranged({layout: Layout.of(size.window)})),
-		$.model.beside && Subscription.make('detail-pane', reportDetailPane)
-	],
+	subscriptions: () => [Dimensions.onChange(size => BesideMessage.Arranged({layout: Layout.of(size.window)}))],
 	update: {Arranged: ($, event) => (Equal.equals($.model, event.layout) ? $ : $.set(event.layout))}
 })

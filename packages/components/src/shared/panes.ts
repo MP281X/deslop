@@ -1,18 +1,4 @@
-import {
-	Array,
-	Context,
-	Effect,
-	Number,
-	Option,
-	Order,
-	Record,
-	Schema,
-	Stream,
-	Struct,
-	SubscriptionRef,
-	Tuple,
-	pipe
-} from 'effect'
+import {Array, Option, Order, Record, Schema, Struct, Tuple, pipe} from 'effect'
 
 import {UiSchema} from 'effect/ui'
 
@@ -64,22 +50,3 @@ export function stableOrder<A>(
 		Array.map(Struct.get('row'))
 	)
 }
-
-export class DetailPane extends Context.Service<DetailPane, SubscriptionRef.SubscriptionRef<number>>()(
-	'@deslop/components/shared/panes/DetailPane'
-) {}
-
-// Scope the signal to the split that can draw an implicit detail.
-export const reportDetailPane = DetailPane.pipe(
-	Effect.serviceOption,
-	Effect.map(
-		Option.match({
-			onNone: () => Stream.empty,
-			onSome: pane =>
-				Effect.acquireRelease(SubscriptionRef.update(pane, Number.increment), () =>
-					SubscriptionRef.update(pane, Number.decrement)
-				).pipe(Effect.andThen(Effect.never), Stream.fromEffectDrain, Stream.scoped)
-		})
-	),
-	Stream.unwrap
-)
