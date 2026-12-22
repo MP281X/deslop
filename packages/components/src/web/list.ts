@@ -52,8 +52,12 @@ export type ListColumnOptions = Omit<ColumnOptions, 'width'> & {
 
 // Rows under their heading and count, and at its end what holds for all of them; without a title, the rows alone.
 export type ListGroupOptions<A, M = never> = {
+	// The heading says enough by itself, such as a person who has no device, so it stands without rows too.
+	readonly always?: boolean | undefined
 	readonly count?: number | undefined
 	readonly key: string
+	// What the heading offers, asked for as a row's menu is.
+	readonly menu?: RowMenuOptions | undefined
 	readonly rows: readonly A[]
 	readonly title?: string | undefined
 	readonly trailing?: View.Input<M>
@@ -193,13 +197,17 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			)
 		})
 	}
-	// The row an element stands in, where rows have menus.
+	// The row, or the heading, an element stands in, where it has a menu.
 	function menuRow(target: Option.Option<Element>) {
 		return pipe(
 			target,
-			Option.filter(found => node.hasAttribute('data-menus') && node.contains(found)),
+			Option.filter(found => node.contains(found)),
 			Option.flatMapNullishOr(found => found.closest<HTMLElement>(ITEM)),
-			Option.filter(item => Predicate.isNotNull(item.querySelector(ROW)))
+			Option.filter(
+				item =>
+					item.hasAttribute('data-menu') ||
+					(node.hasAttribute('data-menus') && Predicate.isNotNull(item.querySelector(ROW)))
+			)
 		)
 	}
 
@@ -430,7 +438,7 @@ export function List<M, A extends {readonly id: string}>(
 	}
 ) {
 	const lines = Array.flatMap(options.groups, group => [
-		...(Predicate.isUndefined(group.title) || Array.isReadonlyArrayEmpty(group.rows)
+		...(Predicate.isUndefined(group.title) || (group.always !== true && Array.isReadonlyArrayEmpty(group.rows))
 			? []
 			: [{group, key: `group:${group.key}`, row: Option.none<A>()}]),
 		...Array.map(group.rows, row => ({group, key: row.id, row: Option.some(row)}))
@@ -474,15 +482,15 @@ export function List<M, A extends {readonly id: string}>(
 										onNone: () =>
 											h.div
 												.class('ui-group')
+												.attr('data-menu', Predicate.isUndefined(line.group.menu) ? undefined : '')
 												.children(
 													h.span.children(line.group.title),
 													Predicate.isNotUndefined(line.group.count) &&
 														h.span.class('ui-count').children(countFormat.format(line.group.count)),
 													Predicate.isNotUndefined(line.group.trailing) && h.span.children(line.group.trailing)
 												),
-										onSome: row =>
-											options.row(row).attr('data-asked', Option.contains(list.asked, line.key) ? '' : undefined)
-									})
+										onSome: options.row
+									}).attr('data-asked', Option.contains(list.asked, line.key) ? '' : undefined)
 									return [rows.item({element: drawn.key(line.key), index})]
 								})
 							)
@@ -490,9 +498,13 @@ export function List<M, A extends {readonly id: string}>(
 					Option.getOrUndefined(
 						pipe(
 							Array.findFirst(lines, line => Option.contains(list.asked, line.key)),
-							Option.flatMap(Struct.get('row')),
-							Option.flatMap(row =>
-								Option.map(Option.fromUndefinedOr(options.menu), menu => ({id: row.id, offers: menu(row)}))
+							Option.flatMap(line =>
+								pipe(
+									line.row,
+									Option.match({onNone: () => line.group.menu, onSome: row => options.menu?.(row)}),
+									Option.fromUndefinedOr,
+									Option.map(offers => ({key: line.key, offers}))
+								)
 							),
 							// A row with nothing to offer opens none.
 							Option.filter(found => Array.isReadonlyArrayNonEmpty(found.offers.items)),
@@ -504,7 +516,7 @@ export function List<M, A extends {readonly id: string}>(
 									label: found.offers.label
 								})
 									.key('menu')
-									.attrs({'data-list-menu': found.id, popover: 'manual'})
+									.attrs({'data-list-menu': found.key, popover: 'manual'})
 							)
 						)
 					)

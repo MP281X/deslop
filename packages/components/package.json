@@ -37,6 +37,7 @@
 		"./web/detail": "./src/web/detail.ts",
 		"./web/drop": "./src/web/drop.ts",
 		"./web/feedback": "./src/web/feedback.ts",
+		"./web/flow": "./src/web/flow.ts",
 		"./web/fonts.css": "./src/web/fonts.css",
 		"./web/fonts/*": "./src/web/fonts/*",
 		"./web/inline-expand": "./src/web/inline-expand.ts",
@@ -58,6 +59,7 @@
 		"./web/status": "./src/web/status.ts",
 		"./web/system.css": "./src/web/system.css",
 		"./web/table": "./src/web/table.ts",
+		"./web/tiles": "./src/web/tiles.ts",
 		"./web/trip": "./src/web/trip.ts",
 		"./web/tokens.css": "./src/web/tokens.css"
 	},

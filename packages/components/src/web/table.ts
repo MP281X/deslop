@@ -12,6 +12,7 @@ import {Mark} from './status.ts'
 
 import {SORT_SYMBOLS} from '#src/shared/components.ts'
 import {countFormat} from '#src/shared/format.ts'
+import type {Press} from '#src/shared/model.ts'
 import type {TextTone, Tone} from '#src/shared/tokens.ts'
 import type {Verdict} from '#src/shared/verdict.ts'
 
@@ -375,5 +376,23 @@ export function VerdictRow<M>(
 						)
 				),
 			folds && options.expanded && Rows(h, {label: options.verdict.title}).key('look').children(options.rows)
+		)
+}
+
+// The end of a row or of a group's heading that shows a value at rest, such as when a device was last seen, and under a pointer or the keyboard the one thing to do there, such as Sign out, in the same place. Under a finger the value stays and the row's menu holds the act, so give it there too. `label` says it whole, such as Sign out of Safari.
+export function Swap<M>(
+	h: Html.H<M>,
+	options: {
+		readonly act: {readonly label: string; readonly press: Press; readonly text: string}
+		readonly rest: View.Input<M>
+	}
+) {
+	return h.span
+		.class('ui-swap')
+		.children(
+			h.span.children(options.rest),
+			options.act
+				.press(h.button.attrs({'aria-label': options.act.label, type: 'button'}), 'click')
+				.children(options.act.text)
 		)
 }

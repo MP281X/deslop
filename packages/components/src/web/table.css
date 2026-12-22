@@ -39,9 +39,15 @@
 	background: var(--fill);
 }
 
+/* Over the rows that scroll under it, a heading's tint stays opaque. */
+.ui-table:has([data-list-menu]:popover-open) .ui-group[data-asked] {
+	background: color-mix(in srgb, var(--ink) 8%, var(--panel));
+}
+
 @media (pointer: coarse) {
 	/* A finger resting on a row opens its menu, not the browser's own. */
-	.ui-table[data-menus] .ui-tr {
+	.ui-table[data-menus] .ui-tr,
+	.ui-group[data-menu] {
 		-webkit-touch-callout: none;
 		user-select: none;
 	}
@@ -553,4 +559,63 @@ button.ui-group {
 .ui-cell > :is(button, a, label):not(.ui-tr-link) {
 	position: relative;
 	z-index: 1;
+}
+
+/* One place at a row's end for a value at rest and the row's one act under a pointer or the keyboard, as wide as the wider, so nothing moves. A finger never swaps them: the act is in the row's menu. */
+.ui-swap {
+	display: inline-grid;
+	flex: none;
+	justify-items: end;
+	align-items: center;
+}
+
+.ui-swap > * {
+	grid-area: 1 / 1;
+}
+
+.ui-swap > button {
+	position: relative;
+	z-index: 1;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--muted);
+	font: 400 13px/20px var(--font);
+	cursor: pointer;
+	opacity: 0;
+}
+
+.ui-swap > button::before {
+	content: '';
+	position: absolute;
+	inset: -8px -12px;
+}
+
+@media (hover: hover) {
+	.ui-swap > button:hover {
+		color: var(--fg);
+	}
+	:is(.ui-tr, .ui-group):hover .ui-swap > button {
+		opacity: 1;
+	}
+	:is(.ui-tr, .ui-group):hover .ui-swap > :not(button) {
+		opacity: 0;
+	}
+}
+
+:is(.ui-tr, .ui-group):has(:focus-visible) .ui-swap > button {
+	opacity: 1;
+}
+
+:is(.ui-tr, .ui-group):has(:focus-visible) .ui-swap > :not(button) {
+	opacity: 0;
+}
+
+@media (hover: none) {
+	.ui-swap > button {
+		display: none;
+	}
+	.ui-swap > :not(button) {
+		opacity: 1;
+	}
 }

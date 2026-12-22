@@ -10,12 +10,14 @@ import {Axis, Bars, Moments, Plot, Spark, Stop, Timeline, Tracks, Tree, TreeRow,
 import {Button, IconButton, Input, Field, Kbd, LinkButton, Search, SegmentButton, Segmented} from './controls.ts'
 import {Block, BlockLabel, Code, Columns, Facts, Prose, Readout, Readouts, Stack} from './detail.ts'
 import {Empty, Notice, Spinner, Toast} from './feedback.ts'
+import {Flow} from './flow.ts'
 import {GALLERY_SECTIONS, States, galleryAccount} from './gallery-states.ts'
 import {Icon} from './icon.ts'
 import {List} from './list.ts'
 import {Shell, navSections} from './shell.ts'
 import {Avatar, Chip, Mark, meter} from './status.ts'
-import {Cell, Meta, RowFold, RowFoldGap, RowTarget, Table, TableGroup, TableRow, Text} from './table.ts'
+import {Cell, Meta, RowFold, RowFoldGap, RowTarget, Swap, Table, TableGroup, TableRow, Text} from './table.ts'
+import {Tiles} from './tiles.ts'
 import {CodeRow, Journey, SeatTile, TripLeg, TripLegs} from './trip.ts'
 
 import {deleteItem} from '#src/shared/components.ts'
@@ -23,7 +25,7 @@ import {Control} from '#src/shared/model.ts'
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import {LOADING, READY} from '#src/shared/panes.ts'
 import type {Scheme} from '#src/shared/tokens.ts'
-import {Tone} from '#src/shared/tokens.ts'
+import {APP_TINTS, Tone} from '#src/shared/tokens.ts'
 
 const COLUMNS = {
 	cpu: {label: 'CPU', optional: true, width: 'minmax(64px, 160px)'},
@@ -259,6 +261,51 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 				}))
 			})
 		),
+		Block(h, {key: 'flow', label: 'Spend'}).children(
+			BlockLabel(h, {label: 'Spend'}),
+			Flow(h, {
+				bands: [
+					[
+						{active: true, end: 0.05, start: 0.05, tint: APP_TINTS.stash, width: 0.4},
+						{active: false, end: 0.7, start: 0.45, tint: APP_TINTS.trips, width: 0.2}
+					]
+				],
+				columns: [
+					[
+						{
+							center: 0.35,
+							href: '#stash',
+							key: 'stash',
+							label: 'Stash, $39.00',
+							mark: {symbol: 'app'},
+							title: 'Stash',
+							value: '$39.00'
+						}
+					],
+					[
+						{
+							center: 0.25,
+							key: 'anthropic',
+							label: 'Manage your Anthropic key, refused',
+							mark: {brand: 'claude'},
+							press: still,
+							title: 'Anthropic',
+							tone: 'error',
+							value: 'Refused'
+						},
+						{
+							center: 0.8,
+							key: 'other',
+							label: 'OpenCode, $24.30',
+							mark: {symbol: 'terminal'},
+							title: 'OpenCode',
+							value: '$24.30'
+						}
+					]
+				],
+				label: 'Spend by app and key'
+			})
+		),
 		Block(h, {key: 'waterfall', label: 'Trace'}).children(
 			BlockLabel(h, {label: 'Trace'}),
 			Waterfall.Root(h).children(
@@ -383,7 +430,17 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 				{end: true, label: 'Saved', width: '48px'}
 			],
 			current: key === 'page' ? Option.none() : Option.some('note-2'),
-			groups: [{count: 200, key: 'notes', rows: NOTES, title: 'Notes'}],
+			groups: [
+				{
+					always: true,
+					key: 'ada',
+					menu: {choose, items: [deleteItem('remove:ada', {disabled: false})], label: 'ada'},
+					rows: [],
+					title: 'ada',
+					trailing: Swap(h, {act: {label: 'Remove ada', press: still, text: 'Remove'}, rest: '~$8.70'})
+				},
+				{count: 200, key: 'notes', rows: NOTES, title: 'Notes'}
+			],
 			key: `${key}:${scheme}`,
 			label: 'Notes',
 			menu: note => ({
@@ -573,6 +630,25 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 				name: 'Deploy',
 				retry: still,
 				sections: navSections(GALLERY_SECTIONS, {current: 'machine', href: id => `#${id}`, press: () => still})
+			}),
+			Tiles(h, {
+				key: `tiles:${scheme}`,
+				label: 'Chapters',
+				leads: true,
+				rows: Array.take(NOTES, 12),
+				shape: 5 / 7,
+				tile: note => ({
+					dimmed: note.id === 'note-9',
+					end: note.id === 'note-1' ? 'page 5 of 12' : '21 Dec',
+					href: `#${note.id}`,
+					label: note.title,
+					lead: '211',
+					lost: still,
+					open: link => link,
+					progress: note.id === 'note-1' ? 0.4 : undefined,
+					src: Option.liftPredicate(COVER, () => note.id !== 'note-4'),
+					title: note.title
+				})
 			}),
 			States(h, still, choose)
 		)
