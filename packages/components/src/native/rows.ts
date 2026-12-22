@@ -135,6 +135,7 @@ type RowListEncoded = {
 	readonly more: boolean
 	readonly pictures: string
 	readonly place: string
+	readonly plain: boolean
 	readonly refreshes: boolean
 	readonly rows: string
 	readonly sections: string
@@ -252,6 +253,8 @@ export function rowList<M>(options: {
 	readonly open: Press
 	// What the list shows, such as one app's runs: another place starts at its own top.
 	readonly place?: string | undefined
+	// Its rows stand on the page itself, each a large picture beside its words, without cards or lines between them.
+	readonly plain?: boolean | undefined
 	// A pull asks again; without it the list does not pull.
 	readonly refresh?: Press | undefined
 	readonly sections: readonly RowSectionOptions<M>[]
@@ -289,6 +292,7 @@ export function rowList<M>(options: {
 		.prop('lead', Predicate.isUndefined(options.lead) ? '' : encodeJson(options.lead))
 		.prop('selected', options.selected ?? '')
 		.prop('place', options.place ?? '')
+		.prop('plain', options.plain === true)
 		.prop('refreshes', Predicate.isNotUndefined(options.refresh))
 		.prop('more', Predicate.isNotUndefined(options.more))
 		.children(...pipe(options.sections, Array.map(Struct.get('content')), Array.filter(Predicate.isNotUndefined)))

@@ -24,7 +24,7 @@ import {SEARCHING, SEARCH_LABEL, SECTIONS} from './shared.ts'
 
 import {ALL, NOTES, TAGS, filterBy, noteTone} from '#notes/screen.ts'
 import type {libraryRow} from '#notes/screen.ts'
-import {COLUMNS, ROW_HEIGHT, TRACKS, filterHref, sourceLogo, tagHref, thumbnail} from '#notes/web.ts'
+import {COLUMNS, ROW_HEIGHT, TRACKS, filterHref, kindMark, tagHref, thumbnail} from '#notes/web.ts'
 import {article, entry, noteActions, notesList} from '#saved/web.ts'
 
 // What a drop on the page does, said where the list would be while it holds no note.
@@ -44,7 +44,7 @@ function noNotes(h: WebHost, query: Option.Option<string>) {
 	})
 }
 
-// The notes search_notes found, each its picture, title, where it is from and when it was saved, or the list's own line when there are none. The view loads nothing itself, so each picture arrives inside it; a note without one leads with its source's logo.
+// The notes search_notes found, each its picture, title, where it is from and when it was saved, or the list's own line when there are none. The view loads nothing itself, so each picture arrives inside it; a note without one leads with its kind's symbol.
 export function notesAnswer(
 	h: WebHost,
 	notes: readonly {readonly picture: Option.Option<string>; readonly row: ReturnType<typeof libraryRow>}[],
@@ -57,7 +57,7 @@ export function notesAnswer(
 				Array.map(notes, note => ({
 					end: note.row.figure,
 					key: note.row.id,
-					lead: Option.match(note.picture, {onNone: () => sourceLogo(h, note.row), onSome: src => thumbnail(h, src)}),
+					lead: Option.match(note.picture, {onNone: () => kindMark(h, note.row), onSome: src => thumbnail(h, src)}),
 					line: note.row.line,
 					title: note.row.title,
 					tone: Option.getOrUndefined(noteTone(note.row))

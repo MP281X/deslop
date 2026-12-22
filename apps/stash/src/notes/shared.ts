@@ -17,7 +17,6 @@ import {
 } from 'effect'
 
 import {NoteId, NotesError} from './contract.ts'
-import type {NoteItem} from './contract.ts'
 
 const X_HOSTS = ['twitter.com', 'www.twitter.com', 'mobile.twitter.com', 'x.com', 'www.x.com', 'mobile.x.com']
 
@@ -211,16 +210,21 @@ export function isYouTube(url: string) {
 	return Option.isSome(String.match(new URL(url).hostname, /(?:^|\.)(?:youtube\.com|youtu\.be)$/u))
 }
 
+// The site a link is from, by the name its icon goes under: a platform's many hosts are one site.
+export function siteOf(url: string) {
+	const source = sourceOf(url)
+	if (source === 'X') return 'x.com'
+	if (source === 'TikTok') return 'tiktok.com'
+	if (isYouTube(url)) return 'youtube.com'
+	return String.replace(new URL(url).hostname, /^www\./u, '')
+}
+
 export function openTarget(note: {openUrl: Option.Option<string>; url: Option.Option<string>}) {
 	return pipe(
 		note.openUrl,
 		Option.orElse(() => note.url),
 		Option.filter(isWebLink)
 	)
-}
-
-export function coverPath(note: {readonly coverRevision: NoteItem['coverRevision']; readonly id: NoteId}) {
-	return Option.getOrUndefined(Option.map(note.coverRevision, revision => `/api/images/${note.id}/${revision}`))
 }
 
 // The link a drop holds, with the scheme it may lack, or why none can be saved.
@@ -477,10 +481,6 @@ function runsOf(text: string, owner: PictureOwner, options: {readonly keepCover:
 // A note's words as styled runs, without the note's own picture, which shows over them.
 export function inlineRuns(text: string, owner: PictureOwner) {
 	return runsOf(text, owner, {keepCover: false})
-}
-
-export function runsText(runs: readonly MarkdownRun[]) {
-	return pipe(runs, Array.map(Struct.get('text')), Array.join(''))
 }
 
 function blank(kind: MarkdownKind, fields: Partial<MarkdownBlock> = {}) {

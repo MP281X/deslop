@@ -210,9 +210,9 @@ const VIEWS = [
 		result: {notes: NOTES, total: 42},
 		scratch: {
 			apply: [
-				`INSERT INTO notes (id, createdAt, requester, source, status, title, summary, text, content, url, issue) VALUES ${NOTES.map(
+				`INSERT INTO notes (id, createdAt, requester, source, status, title, summary, text, url, issue) VALUES ${NOTES.map(
 					note =>
-						`(${quoted(note.id)}, ${Date.parse(note.saved)}, 'scratch', 'Website', ${quoted(note.status)}, ${quoted(note.title)}, ${quoted(note.summary)}, '', '', ${quoted(note.url)}, ${note.status === 'failed' ? quoted('The link answered with status 403.') : 'NULL'})`
+						`(${quoted(note.id)}, ${Date.parse(note.saved)}, 'scratch', 'Website', ${quoted(note.status)}, ${quoted(note.title)}, ${quoted(note.summary)}, '', ${quoted(note.url)}, ${note.status === 'failed' ? quoted('The link answered with status 403.') : 'NULL'})`
 				).join(', ')}`,
 				`INSERT OR IGNORE INTO tags (name) VALUES ('design'), ('color'), ('web')`,
 				`INSERT INTO note_tags (noteId, tag, position) VALUES (${quoted(uuid(1))}, 'design', 0), (${quoted(uuid(1))}, 'color', 1), (${quoted(uuid(3))}, 'web', 0)`

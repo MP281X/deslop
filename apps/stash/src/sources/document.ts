@@ -29,11 +29,7 @@ export type DocumentPart = typeof DocumentPart.Type
 export const DocumentPart = Schema.TaggedUnion({Picture: {position: Schema.Int}, Text: {text: Schema.String}})
 
 // Every match of a global pattern swapped for what `swap` makes of its groups.
-export function replaceMatches(
-	text: string,
-	pattern: RegExp,
-	swap: (groups: Readonly<Record<string, string>>) => string
-) {
+function replaceMatches(text: string, pattern: RegExp, swap: (groups: Readonly<Record<string, string>>) => string) {
 	const swapped = Array.reduce(
 		Array.fromIterable(String.matchAll(text, pattern)),
 		{from: 0, out: ''},

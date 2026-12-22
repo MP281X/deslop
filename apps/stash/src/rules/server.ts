@@ -1,5 +1,4 @@
 import {
-	Number,
 	Array,
 	Context,
 	DateTime,
@@ -17,7 +16,6 @@ import {
 	pipe
 } from 'effect'
 
-import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {UserId} from '@deslop/runtime/shared/auth'
@@ -26,24 +24,13 @@ import {TagRow} from './balance.ts'
 import {balanceTags} from './rebalance.ts'
 import {citingLive, pageMarkdown} from './shared.ts'
 
-import {Lesson, NamedTag, NoteId, NotesError, Page, PageRevision, Rule, TagName} from '#notes/contract.ts'
+import {Lesson, NamedTag, NoteId, NotesError, Rule, TagName, WrittenPage} from '#notes/contract.ts'
 import {asNotesError} from '#notes/writes.ts'
 import {Organizer} from '#tags/server.ts'
 
-declare module 'effect/reactivity/Reactivity' {
-	interface Keys {
-		readonly pages: never
-	}
-}
-
-class Revision extends Schema.Class<Revision, {readonly brand: unique symbol}>('stash/Revision')({
-	createdAt: Schema.DateTimeUtcFromMillis,
-	revision: Schema.Int,
-	rules: Schema.fromJsonString(Schema.Array(Rule))
-}) {}
 const sameRules = Schema.toEquivalence(Schema.Array(Rule))
 
-// The pages of rules each tag keeps, rewritten from the lessons of the notes read since their last revision; every revision stays, and the feed is what each one changed.
+// The pages of rules each tag keeps, rewritten from the lessons of the notes read since they were last written.
 export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/Pages', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
@@ -61,11 +48,14 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				)
 			`
 		})
-		const latest = SqlSchema.findOneOption({
+		const written = SqlSchema.findOneOption({
 			Request: TagName,
-			Result: Revision,
-			execute: tag =>
-				sql`SELECT createdAt, revision, rules FROM ${sql(PageRevision.table)} WHERE tag = ${tag} ORDER BY revision DESC LIMIT 1`
+			Result: Schema.Struct({rules: WrittenPage.fields.rules}),
+			execute: tag => sql`SELECT rules FROM ${sql(WrittenPage.table)} WHERE tag = ${tag}`
+		})
+		const keep = SqlSchema.void({
+			Request: WrittenPage,
+			execute: page => sql`INSERT OR REPLACE INTO ${sql(WrittenPage.table)} ${sql.insert(page)}`
 		})
 		const lessonsSince = SqlSchema.findAll({
 			Request: Schema.Struct({since: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis), tag: TagName}),
@@ -118,14 +108,14 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			function* (tag: TagRow) {
 				if ((yield* undoable(yield* DateTime.now)).count > 0) return Option.none()
 				const lessons = yield* lessonsSince({since: tag.writtenAt, tag: tag.name})
-				const current = Option.getOrUndefined(yield* latest(tag.name))
+				const current = Option.getOrUndefined(yield* written(tag.name))
 				return Option.some({before: (yield* live(current?.rules ?? [])).rules, current, lessons})
 			},
 			sql.withTransaction,
 			asNotesError
 		)
 
-		// One page rewritten from the lessons read since its last revision; false when it must wait.
+		// One page rewritten from the lessons read since it was last written; false when it must wait.
 		const write = Effect.fnUntraced(function* (userId: UserId, tag: TagRow) {
 			const material = Option.getOrUndefined(yield* materialOf(tag))
 			if (Predicate.isUndefined(material)) return false
@@ -141,24 +131,16 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 						tag: TagRow.entry(tag)
 					})
 			})
-			const createdAt = yield* DateTime.now
-			const revision = Number.increment(material.current?.revision ?? 0)
-			const encoded = yield* Effect.mapError(
-				Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Rule)))(rules),
-				cause =>
-					NotesError.make({cause: Option.some(cause), message: 'The page could not be stored.', reason: Option.none()})
-			)
 			yield* pipe(
 				Effect.gen(function* () {
-					// Moved headings and citations alone are a revision too, so the lessons this write consumes are never lost.
+					// Moved headings and citations alone are written too, so the lessons this write consumes are never lost.
 					if (Predicate.isUndefined(material.current) || !sameRules(material.current.rules, rules)) {
-						yield* sql`INSERT INTO ${sql(PageRevision.table)} (tag, revision, createdAt, rules) VALUES (${tag.name}, ${revision}, ${DateTime.toEpochMillis(createdAt)}, ${encoded})`
+						yield* keep(WrittenPage.make({rules, tag: tag.name}))
 					}
 					yield* markWritten({name: tag.name, writtenAt: newest})
 				}),
 				sql.withTransaction,
-				asNotesError,
-				Reactivity.mutation(['pages'])
+				asNotesError
 			)
 			return true
 		}, Effect.withSpan('Pages.write'))
@@ -183,38 +165,29 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 
 		yield* Stream.merge(Stream.tick('30 minutes'), Stream.fromQueue(signals)).pipe(
 			Stream.debounce('30 seconds'),
-			Stream.runForEach(() => Effect.catch(pass, error => Effect.logWarning('The pages were not rewritten', error))),
+			Stream.runForEach(() =>
+				pass.pipe(
+					Effect.withSpan('Pages.pass', {root: true}),
+					Effect.catch(error => Effect.logWarning('The pages were not rewritten', error))
+				)
+			),
 			Effect.forkScoped
 		)
 
-		// A tag no note carries has no page, whatever revisions it kept.
-		const pageOf = Effect.fnUntraced(function* (tag: TagName) {
-			const row = yield* asNotesError(definitionOf(tag))
-			const revision = yield* Option.isNone(row) ? Effect.succeedNone : asNotesError(latest(tag))
-			const shown = yield* live(Option.match(revision, {onNone: () => [], onSome: found => found.rules}))
-			return {
-				page: Page.make({
-					definition: Option.flatMap(row, Struct.get('definition')),
-					revision: Option.match(revision, {onNone: Function.constant(0), onSome: found => found.revision}),
-					rules: shown.rules,
-					tag,
-					updatedAt: Option.map(revision, Struct.get('createdAt'))
-				}),
-				titles: shown.titles
-			}
-		})
-
 		return {
-			// The page as an agent reads it.
+			// The page as an agent reads it. A tag no note carries has none.
 			markdown: Effect.fn('Pages.markdown')(function* (tag: TagName) {
-				const shown = yield* pageOf(tag)
-				if (shown.page.revision === 0 && Option.isNone(shown.page.definition)) {
+				const row = yield* asNotesError(definitionOf(tag))
+				const definition = Option.flatMap(row, Struct.get('definition'))
+				const page = yield* Option.isNone(row) ? Effect.succeedNone : asNotesError(written(tag))
+				if (Option.isNone(page) && Option.isNone(definition)) {
 					return yield* NotesError.make({
 						message: 'No tag has this name; search_notes lists the tags notes carry.',
 						reason: Option.none()
 					})
 				}
-				return pageMarkdown(shown.page, shown.titles)
+				const shown = yield* live(Option.match(page, {onNone: () => [], onSome: Struct.get('rules')}))
+				return pageMarkdown({definition, rules: shown.rules, tag}, shown.titles)
 			}),
 			// A note was read whole, so its tags' pages have lessons to take.
 			touched

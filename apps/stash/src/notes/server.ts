@@ -34,9 +34,8 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
 import {captureLocation, newNote} from './changes.ts'
-import {Capture, Note, NoteChange, NoteDestination, NoteId, NotesError} from './contract.ts'
-import type {CoverRevision, FileType, Image, Source, TagName} from './contract.ts'
-import {coverFiles} from './cover.ts'
+import {Capture, Image, Note, NoteChange, NoteDestination, NoteId, NotesError} from './contract.ts'
+import type {FileType, Source, TagName} from './contract.ts'
 import {migrations} from './migrations.ts'
 import type {NoteFiles} from './migrations.ts'
 import {pictureFiles} from './pictures.ts'
@@ -50,9 +49,7 @@ import type {asStorageNotesError} from './writes.ts'
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
 		readonly noteDetail: NoteId
-		readonly noteRetirements: never
 		readonly notes: never
-		readonly stashGallery: string
 	}
 }
 
@@ -108,7 +105,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		const path = yield* Path.Path
 		const images = path.join(directory, 'images')
 		const pictures = path.join(directory, 'pictures')
-		const covers = yield* coverFiles(images)
 		yield* asNotesError(fs.makeDirectory(images, {mode: 0o700, recursive: true}))
 		yield* asNotesError(fs.makeDirectory(pictures, {mode: 0o700, recursive: true}))
 		const directories = {images, pictures, root: directory}
@@ -118,12 +114,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		// A joined note leaves no files behind.
 		const forgetFiles = Effect.fnUntraced(
 			function* (note: Note, folder: Option.Option<string>) {
-				yield* note.coverRevision.pipe(
-					Option.filter(revision => revision !== 'original'),
-					Option.toArray,
-					Effect.forEach(revision => covers.remove(note.id, revision), {concurrency: 1, discard: true})
-				)
-				yield* covers.remove(note.id, 'original')
+				yield* fs.remove(path.join(images, note.id), {force: true})
 				yield* Effect.forEach(Option.toArray(folder), files.discard, {concurrency: 1, discard: true})
 			},
 			Effect.mapError(cause =>
@@ -140,7 +131,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		const reactivity = yield* Reactivity.Reactivity
 		const withReactivity = Effect.provideService(Reactivity.Reactivity, reactivity)
 
-		const writes = yield* noteWrites(sql, runs, reactivity, files.preview)
+		const writes = yield* noteWrites(sql, runs, reactivity)
 		// Capture replay follows the same retired chain, without asking the provider again.
 		function replay(id: NoteId) {
 			return Effect.flatMap(
@@ -167,9 +158,8 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			const partial = path.join(yield* asNotesError(fs.makeTempDirectoryScoped({directory, prefix: 'upload-'})), 'body')
 			yield* asNotesError(stageUpload(fs, partial, input.body))
 			// The same photo shared again is the same bytes; one encoded again is not recognised.
-			const identity = imageKey(
-				yield* asNotesError(Effect.flatMap(fs.readFile(partial), bytes => digest.digestHex(Digest.sha256, bytes)))
-			)
+			const bytes = yield* asNotesError(fs.readFile(partial))
+			const identity = imageKey(yield* asNotesError(digest.digestHex(Digest.sha256, bytes)))
 			return yield* pipe(
 				Effect.gen(function* () {
 					// Removal holds the same permit, so an upload either lands before it or finds its id retired.
@@ -187,10 +177,19 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					}
 					const stored = path.join(images, input.id)
 					yield* asNotesError(fs.rename(partial, stored))
+					const note = newNote(
+						userId,
+						{id: input.id, text: ''},
+						Option.none(),
+						Option.some(input.type),
+						Option.none(),
+						identity
+					)
+					// Shown from the start, also while the read waits or fails.
+					const shown = yield* asNotesError(files.stage([Image.make({bytes, type: input.type})]))
 					yield* pipe(
-						writes.insertNote(
-							newNote(userId, {id: input.id, text: ''}, Option.none(), Option.some(input.type), Option.none(), identity)
-						),
+						writes.insertNote(note),
+						Effect.andThen(writes.pictures.replace(note, shown)),
 						asNotesError,
 						Effect.onError(
 							Function.constant(
@@ -321,13 +320,9 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				return yield* Effect.scoped(receive(userId, input))
 			}, withReactivity),
 			current: writes.current,
-			defer: writes.defer,
 			directories,
 			findNote: writes.findNote,
 			get,
-			image: Effect.fn('Notes.image')(function* (id: NoteId, revision: CoverRevision) {
-				return yield* asNotesError(Effect.flatMap(get(id), note => covers.read(note, revision)))
-			}),
 			// The newest saved note matching optional source and tag filters; fails clearly when none match.
 			latest: Effect.fn('Notes.latest')(function* (input: {
 				readonly source: Option.Option<Source>

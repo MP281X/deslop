@@ -33,7 +33,6 @@ import {layerReads} from './workflow.ts'
 import {Listing} from '#listing/server.ts'
 import {MediaBudget, MediaError} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
-import type {Note} from '#notes/contract.ts'
 import {Capture, Extraction, Image, NoteId, NotesError, Organization, TagName} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
@@ -47,7 +46,6 @@ const POST = 'https://example.com/article'
 const VIDEO = 'https://www.youtube.com/watch?v=USeyDcWyVCc'
 const DOCS = 'https://example.com/docs'
 const FIRST = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
-const SECOND = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c02')
 const USER = UserId.make('github:1')
 const GONE = NotesError.make({message: 'The post is gone.', reason: Option.some('Unreachable')})
 const REFUSAL = MediaError.make({
@@ -126,14 +124,9 @@ const start = Effect.fnUntraced(function* (
 				}),
 				Layer.mock(Transcripts, {
 					read: () =>
-						Effect.succeed({
-							info: 'Video info',
-							title: 'Video',
-							transcript: () =>
-								Predicate.isNotUndefined(options.transcriptFailure)
-									? Effect.fail(options.transcriptFailure)
-									: Effect.succeed({complete: true, text: Option.some('[00:00] Spoken words.\n')})
-						})
+						Predicate.isNotUndefined(options.transcriptFailure)
+							? Effect.fail(options.transcriptFailure)
+							: Effect.succeed({info: 'Video info', transcript: Option.some('[00:00] Spoken words.\n')})
 				})
 			])
 		)
@@ -141,7 +134,6 @@ const start = Effect.fnUntraced(function* (
 	const notes = Context.get(context, Notes)
 	const listing = Context.get(context, Listing)
 	return {
-		article: listing.article(FIRST),
 		budgets,
 		exhausted: Effect.provideContext(exhaustedNotes, context),
 		notes,
@@ -155,8 +147,7 @@ const start = Effect.fnUntraced(function* (
 				Stream.runHead,
 				Effect.flatMap(Effect.fromOption)
 			)
-		}),
-		sql: Context.get(context, SqliteClient.SqliteClient)
+		})
 	}
 })
 
@@ -335,71 +326,6 @@ it.layer(NodeServices.layer)(test => {
 			assert.deepStrictEqual(
 				[transient.status, transient.failure, transient.issue],
 				['failed', Option.some('Transient'), Option.some('Stash could not hear the video.')]
-			)
-		})
-	)
-
-	test.effect(
-		'retries one failed update and keeps its saved copy until the new read succeeds',
-		Effect.fnUntraced(function* () {
-			const failing = yield* Ref.make(1)
-			const server = yield* start(failing, yield* Ref.make('interface'))
-			const other = UserId.make('github:2')
-			for (const id of [FIRST, SECOND]) {
-				yield* server.sql`INSERT INTO notes(id,createdAt,requester,source,status,title,summary,text,content,url,rereadIssue)
-					VALUES(${id},1,${USER},'Website','ready','Saved','Original',${POST},'Old copy',${POST},'private provider details')`
-			}
-			yield* server.notes.retry(other, FIRST)
-			const kept = yield* server.article.pipe(
-				Stream.filter(note => Option.contains(note.rereadIssue, GONE.message)),
-				Stream.runHead,
-				Effect.flatMap(Effect.fromOption)
-			)
-			assert.deepStrictEqual(
-				[kept.requester, kept.content, kept.summary, kept.status],
-				[other, 'Old copy', 'Original', 'ready']
-			)
-			yield* server.notes.retry(other, FIRST)
-			const updated = yield* server.article.pipe(
-				Stream.filter(note => Option.isSome(note.document)),
-				Stream.runHead,
-				Effect.flatMap(Effect.fromOption)
-			)
-			assert.deepStrictEqual([updated.title, updated.rereadIssue], ['An article', Option.none()])
-			assert.deepStrictEqual((yield* server.notes.get(SECOND)).rereadIssue, Option.some('private provider details'))
-		})
-	)
-
-	test.effect(
-		'defers rereading a pre-document video note on Gateway refusal and records its instruction once retries exhaust',
-		Effect.fnUntraced(function* () {
-			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {transcriptFailure: REFUSAL})
-			const now = DateTime.toEpochMillis(yield* DateTime.now)
-			yield* server.sql`INSERT INTO notes (
-				id, createdAt, requester, source, status, title, summary, text, content, url
-			) VALUES (
-				${FIRST}, ${now}, ${USER}, 'Website', 'ready', 'Saved video', 'Old summary', ${VIDEO}, 'Old content', ${VIDEO}
-			)`
-			function waitFor(predicate: (note: Note) => boolean) {
-				return server.article.pipe(Stream.filter(predicate), Stream.runHead, Effect.flatMap(Effect.fromOption))
-			}
-			yield* TestClock.adjust('1 minute')
-			const first = yield* waitFor(note => note.retries === 1)
-			assert.deepStrictEqual(
-				[first.status, first.retries, first.rereadIssue, Option.isSome(first.retryAt)],
-				['ready', 1, Option.none(), true]
-			)
-			yield* TestClock.adjust('1 hour')
-			const second = yield* waitFor(note => note.retries === 2)
-			assert.deepStrictEqual(
-				[second.status, second.retries, second.rereadIssue, Option.isSome(second.retryAt)],
-				['ready', 2, Option.none(), true]
-			)
-			yield* TestClock.adjust('1 hour')
-			const final = yield* waitFor(note => Option.isSome(note.rereadIssue))
-			assert.deepStrictEqual(
-				[final.status, final.retries, final.rereadIssue, final.retryAt],
-				['ready', 2, Option.some(REFUSAL.message), Option.none()]
 			)
 		})
 	)

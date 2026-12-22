@@ -13,6 +13,7 @@ import {Listing} from '#listing/server.ts'
 import {layerMedia} from '#media/server.ts'
 import {NotesRpcs} from '#notes/contract.ts'
 import {notesHandlers, notesHttp, notesToolHandlers, notesTools} from '#notes/handlers.ts'
+import {SiteIcons} from '#notes/icons.ts'
 import {notesResource} from '#notes/mcp-app.ts'
 import {Runs} from '#notes/runs.ts'
 import {layerNotes} from '#notes/server.ts'
@@ -29,7 +30,7 @@ import icon from '#web/icon.svg'
 // Reading sources and the AI are the notes' own internals: the reader and the pages lean on the notes, and the workers on both, each note's read journaled so a restart resumes it.
 const layerServices = layerOrganizing.pipe(
 	Layer.provide(layerReads),
-	Layer.provideMerge(Layer.mergeAll(Listing.layer, Reader.layer, Pages.layer)),
+	Layer.provideMerge(Layer.mergeAll(Listing.layer, Reader.layer, Pages.layer, SiteIcons.layer)),
 	Layer.provideMerge(layerNotes),
 	Layer.provideMerge(
 		Layer.mergeAll(Runs.layer, Sources.layer, Organizer.layer, Layer.provideMerge(Transcripts.layer, layerMedia))

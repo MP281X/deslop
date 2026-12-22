@@ -3,6 +3,7 @@ import {Array, Function, Option, Predicate, String, pipe} from 'effect'
 import {deleteItem} from '@deslop/components/components'
 import {NOT_FOUND} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
+import type {Press} from '@deslop/components/model'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Article, ArticleHead} from '@deslop/components/web/article'
 import {Button} from '@deslop/components/web/controls'
@@ -36,7 +37,7 @@ import {NOTES, NOTE_GONE, NOTE_WORDS, PICTURES, READ_AGAIN, lineOf, noteTone, op
 import type {libraryRow} from '#notes/screen.ts'
 import {inlineRuns, markdownBlocks, pictureGroups} from '#notes/shared.ts'
 import type {InlinePicture, MarkdownRun} from '#notes/shared.ts'
-import {COLUMNS, ROW_HEIGHT, TRACKS, sourceLogo, thumbnail} from '#notes/web.ts'
+import {COLUMNS, ROW_HEIGHT, TRACKS, kindMark, thumbnail} from '#notes/web.ts'
 
 // Read again sits where a failed read shows. While the scheduler owns the next attempt, a write runs or the read it started, it stays in its place, disabled, so nothing beside it moves.
 function retryOf(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
@@ -47,18 +48,21 @@ function retryOf(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
 	}
 }
 
-// A note's row: its picture, or its source's logo where it has none, its title opening it beside the list, and where it is from with its state word first, in that state's ink while it needs a look. A search marks what it found in both.
+// A note's row: its picture, or its kind's symbol where it has none, its title opening it beside the list, and its site's icon before who posted it, or its state word first, in that state's ink while it needs a look. A search marks what it found in both.
 export function entry(h: WebHost, note: ReturnType<typeof libraryRow>, screen: StashScreen) {
 	const list = screen.rows
 	const opens = {
 		href: StashRoute.Article.href({params: {id: note.id}, search: list.search}),
 		open: link => list.openArticle(link, ROW_OPEN, note.id)
 	} satisfies Target<never>
+	// A state says what its row needs, so it stands alone; an icon that failed gives way to the source in words.
+	const icon = Option.filter(screen.icon(note), () => String.isEmpty(note.state))
+	const line = Option.isNone(icon) && String.isEmpty(note.state) ? note.from : note.line
 	return TableRow(h, {busy: Array.contains(screen.waiting, note.id), key: note.id}).children(
 		Cell(h, COLUMNS.picture).children(
 			Option.match(screen.picture(note), {
-				onNone: () => sourceLogo(h, note),
-				// One that fails gives way to the next the note keeps, then to its source's logo.
+				onNone: () => kindMark(h, note),
+				// One that fails gives way to its kind's symbol.
 				onSome: src => list.pictureFailed(thumbnail(h, src), 'error', src)
 			})
 		),
@@ -69,9 +73,20 @@ export function entry(h: WebHost, note: ReturnType<typeof libraryRow>, screen: S
 			}).children(Option.match(list.found, {onNone: () => note.title, onSome: match => Matched(h, match(note.title))})),
 			Meta(
 				h,
-				note.line,
-				Option.map(list.found, match => match(note.line)),
-				{tone: Option.getOrUndefined(noteTone(note))}
+				line,
+				Option.map(list.found, match => match(line)),
+				{
+					icon: pipe(
+						icon,
+						Option.map(src => ({
+							label: note.facts === note.from ? '' : note.mark.label,
+							lost: ((el, event) => list.pictureFailed(el, event, src)) satisfies Press,
+							src
+						})),
+						Option.getOrUndefined
+					),
+					tone: Option.getOrUndefined(noteTone(note))
+				}
 			)
 		),
 		Cell(h, COLUMNS.figure).children(Text(h, {text: note.figure}))

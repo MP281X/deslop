@@ -238,17 +238,29 @@ export function Matched<M>(h: Html.H<M>, runs: Runs) {
 	)
 }
 
-// The quiet words after a name, such as where it runs, with what a search found in them marked; a state that needs a look, such as a refused key, takes its tone's ink.
+// The quiet words after a name, such as where it runs, with what a search found in them marked; a state that needs a look, such as a refused key, takes its tone's ink. `icon` leads them, such as the icon of the site a save is from, named by its `label`; `lost` hears that it would not load.
 export function Meta<M>(
 	h: Html.H<M>,
 	text: string,
 	runs: Option.Option<Runs> = Option.none(),
-	options: {readonly tone?: Tone | undefined} = {}
+	options: {
+		readonly icon?: {readonly label: string; readonly lost: Press; readonly src: string} | undefined
+		readonly tone?: Tone | undefined
+	} = {}
 ) {
 	return h.span
 		.class('ui-meta')
 		.attrs({'data-tone': options.tone, title: text})
-		.children(Option.match(runs, {onNone: () => text, onSome: found => Matched(h, found)}))
+		.children(
+			Predicate.isNotUndefined(options.icon) &&
+				options.icon.lost(
+					h.img
+						.key('icon')
+						.attrs({alt: options.icon.label, decoding: 'async', referrerpolicy: 'no-referrer', src: options.icon.src}),
+					'error'
+				),
+			Option.match(runs, {onNone: () => text, onSome: found => Matched(h, found)})
+		)
 }
 
 // The end of a row or of a group's heading that shows a value at rest, such as when a device was last seen, and under a pointer or the keyboard the one thing to end or remove there, such as Sign out, in the same place: focus never lands on it by itself and the command bar never offers it. Under a finger the value stays and the row's menu holds the act, so give it there too. `label` says it whole, such as Sign out of Safari.

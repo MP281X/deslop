@@ -1,17 +1,16 @@
-import {Array, Effect, Number, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, Effect, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
 import type {SqlClient, SqlError} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
-import {NoteChangeVersion, NoteId, NoteItem, NotesCursor} from '#notes/contract.ts'
+import {NoteChangeVersion, NoteId, NoteItem, NotesCursor, Tag, TagName, TagSymbol} from '#notes/contract.ts'
 import {Query} from '#notes/shared.ts'
 
 // What the person reads of the notes: the list and its changes, a note's text, and the pictures its post shows.
 export function listingQueries(sql: SqlClient.SqlClient) {
 	// Repeated TikTok title slides use the next image when available. Documents keep their original order.
-	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['picture', 'pictures', 'reread'])))},
-			CASE WHEN status != 'ready' OR document IS NOT NULL THEN 'none'
-				WHEN rereadIssue IS NOT NULL THEN 'failed' ELSE 'reading' END AS reread,
+	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['icon', 'picture'])))},
+			(SELECT '/api/icons/' || site || '?v=' || hash FROM site_icons WHERE site = notes.site AND hash IS NOT NULL) AS icon,
 			(SELECT '/api/notes/' || id || '/pictures/' ||
 				CASE WHEN first.fingerprint IS NOT NULL AND EXISTS (
 					SELECT 1 FROM note_pictures peer JOIN saved_notes ON saved_notes.id = peer.noteId
@@ -19,8 +18,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 				) AND EXISTS (SELECT 1 FROM note_pictures WHERE noteId = notes.id AND position = 1)
 				THEN '1' ELSE '0' END || coalesce('?v=' || first.folder, '')
 			 FROM note_pictures first WHERE first.noteId = notes.id AND first.position = 0) AS picture,
-			(SELECT count(*) FROM note_pictures WHERE noteId = notes.id) AS pictures, (
-			SELECT json_group_array(tag) FROM (SELECT tag FROM note_tags WHERE noteId = notes.id ORDER BY position)
+			(SELECT json_group_array(tag) FROM (SELECT tag FROM note_tags WHERE noteId = notes.id ORDER BY position)
 		) AS tags`
 
 	// No query is every note.
@@ -91,6 +89,11 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 				...Array.map(Option.toArray(request.ids), ids => sql`id IN ${sql.in(ids)}`)
 			])}`
 	})
+	const symbolRows = SqlSchema.findAll({
+		Request: Schema.Void,
+		Result: Schema.Struct({name: TagName, symbol: TagSymbol}),
+		execute: () => sql`SELECT name, symbol FROM ${sql(Tag.table)} WHERE symbol IS NOT NULL`
+	})
 	const latestVersion = SqlSchema.findOne({
 		Request: Schema.Void,
 		Result: Schema.Struct({version: Schema.Int}),
@@ -156,6 +159,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		listItems: Effect.flatMap(itemRows(), rows => readable(NoteItem, rows)),
 		matchingIds: (request: {readonly ids: Option.Option<readonly NoteId[]>; readonly query: Option.Option<Query>}) =>
 			Effect.flatMap(matchingRows(request), rows => readable(Schema.Struct({id: NoteId}), rows)),
-		page: (request: typeof PageRequest.Type) => pageFrom(request, 0)
+		page: (request: typeof PageRequest.Type) => pageFrom(request, 0),
+		symbols: Effect.map(symbolRows(), rows => Record.fromIterableWith(rows, row => [row.name, row.symbol]))
 	}
 }

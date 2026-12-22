@@ -155,6 +155,8 @@ final class RowListProps: UIBaseViewProps {
   // What the list shows, such as one app's runs: another place starts at its own top.
   @Field var place = ""
   @Field var refreshes = false
+  // On the page itself, without cards or lines between its rows, each led by a large picture.
+  @Field var plain = false
   // More rows follow the last one, asked for as it nears.
   @Field var more = false
   @Field var accent = ""
@@ -296,7 +298,7 @@ struct RowListView: ExpoSwiftUI.View {
   var body: some View {
     List {
       if let lead {
-        Section { PageLead(lead: lead, inks: props.inks).bareRow() }
+        Section { PageLead(lead: lead, inks: props.inks).padding(.horizontal, props.plain ? 8 : 0).bareRow() }
       }
       ForEach(blocks.filter { isShown($0.section) }) { block in section(block) }
       if props.more {
@@ -309,13 +311,12 @@ struct RowListView: ExpoSwiftUI.View {
     }
     // Only the edges of tiles are lower than a row, whose own height `RowCell` then keeps.
     .environment(\.defaultMinListRowHeight, hasTiles ? 1 : rowHeight)
-    .listStyle(.insetGrouped)
-    .listSectionSpacing(pose == nil ? .compact : .custom(12))
+    .modifier(ListLook(plain: props.plain, alone: pose == nil))
     .modifier(PageMargins())
     .modifier(Refreshes(enabled: props.refreshes) { props.onRefresh([:]) })
     .onChange(of: returns) { (outer ?? position).start(animated: !reduceMotion) }
     // Inside a split, its column keeps the reading place; alone, the list keeps its own across a fold.
-    .background { if outer == nil { ListPlace(position: position) } }
+    .background { if outer == nil { ListPlace(position: position, leads: pose?.across != false) } }
     .onChange(of: Pose(wide: wide, width: width)) {
       if outer == nil { position.save() }
       noteRows()
@@ -363,12 +364,22 @@ struct RowListView: ExpoSwiftUI.View {
             .padding(.bottom, 10).bareRow()
         }
         TilesEdge()
+      } else if props.plain {
+        // Each look has its own loop: a choice inside one makes the list build every row to count them.
+        ForEach(block.rows) { row in
+          let selected = row.id == props.selected
+          PlainRow(row: row, selected: selected, inks: props.inks, send: send).equatable()
+            .environment(\.itemId, row.id)
+            .listRowBackground(selected ? OpenRowFill().clipShape(.rect(cornerRadius: 16)).padding(.horizontal, 10) : nil)
+            .listRowInsets(EdgeInsets(top: 11, leading: 20, bottom: 11, trailing: 20)).listRowSeparator(.hidden)
+        }
       } else {
         ForEach(block.rows) { row in
-          RowCell(row: row, selected: row.id == props.selected, inks: props.inks, send: send).equatable()
+          let selected = row.id == props.selected
+          RowCell(row: row, selected: selected, inks: props.inks, send: send).equatable()
             .environment(\.itemId, row.id)
             .frame(minHeight: hasTiles ? 30 : nil)
-            .listRowBackground(row.id == props.selected ? OpenRowFill() : nil)
+            .listRowBackground(selected ? OpenRowFill() : nil)
             // A bar already parts its row from the next.
             .listRowSeparator(RowDecoder.row(row)?.span == nil ? .automatic : .hidden)
         }
@@ -480,6 +491,19 @@ private struct PageMargins: ViewModifier {
         .scrollIndicators(.hidden)
     } else {
       content
+    }
+  }
+}
+
+private struct ListLook: ViewModifier {
+  let plain: Bool
+  let alone: Bool
+
+  func body(content: Content) -> some View {
+    if plain {
+      content.listStyle(.plain).listSectionSpacing(0)
+    } else {
+      content.listStyle(.insetGrouped).listSectionSpacing(alone ? .compact : .custom(12))
     }
   }
 }
@@ -613,6 +637,57 @@ private struct RowCell: View, Equatable {
 
 extension Character {
   fileprivate var isWord: Bool { isLetter || isNumber }
+}
+
+// A row of a plain list: its picture, then its title over one quiet line and a dot at the end while it is new.
+private struct PlainRow: View, Equatable {
+  let row: RowRef
+  let selected: Bool
+  let inks: AppInks
+  let send: RowSend
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  static func == (one: PlainRow, other: PlainRow) -> Bool {
+    one.row == other.row && one.selected == other.selected && one.inks == other.inks
+  }
+
+  var body: some View {
+    if let content = RowDecoder.row(row) {
+      HStack(alignment: .top, spacing: 12) {
+        if content.still == true {
+          words(content)
+        } else {
+          Button { send.open(row.id) } label: { words(content).contentShape(.rect) }.foregroundStyle(.primary)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+        }
+        ForEach((content.acts ?? []).filter { $0.place == .button }) { act in RowButton(act: act, inks: inks) { send.act(row.id, act.id) } }
+      }
+      .opacity(content.pending == true || content.dimmed == true ? 0.5 : 1)
+      .disabled(content.pending == true)
+    } else {
+      // Data this build cannot read: the row keeps its place and says nothing.
+      Color.clear.frame(height: 24)
+    }
+  }
+
+  private func words(_ content: RowContent) -> some View {
+    HStack(alignment: .top, spacing: 12) {
+      if let mark = content.mark { ItemMarkView(mark: mark, size: content.markSize ?? 54, radius: 11) }
+      VStack(alignment: .leading, spacing: 3) {
+        Text(content.title).font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : content.lines ?? 2)
+        HStack(spacing: 5) {
+          if let mark = content.lineMark { ItemMarkView(mark: mark, size: 11, radius: 2) }
+          Text("\(Text(content.line ?? "").foregroundStyle(inks.style(content.lineTone, else: .secondary)))\(Text(content.rest ?? "").foregroundStyle(.secondary))")
+            .lineLimit(typeSize.isAccessibilitySize ? nil : content.lineTone == nil ? 1 : 2)
+        }
+        .font(.subheadline)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      if content.fresh == true, !selected { Circle().fill(inks.accent).frame(width: 8, height: 8).padding(.top, 7).accessibilityHidden(true) }
+    }
+    .accessibilityElement(children: content.label == nil ? .combine : .ignore)
+    .accessibilityLabel(Text(content.label ?? ""), isEnabled: content.label != nil)
+  }
 }
 
 // Rows already decoded, by their JSON, so scrolling back decodes nothing.

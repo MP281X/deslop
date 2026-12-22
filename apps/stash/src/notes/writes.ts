@@ -94,8 +94,7 @@ function untilStored<A, E extends NotesError | SqlError.SqlError | Schema.Schema
 export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 	sql: SqlClient.SqlClient,
 	runs: Runs['Service'],
-	reactivity: Reactivity.Reactivity,
-	preview: (note: Note, input: Option.Option<Staged>) => Effect.Effect<Note, PlatformError.PlatformError>
+	reactivity: Reactivity.Reactivity
 ) {
 	function reindex(id: NoteId) {
 		return indexNotes(sql, sql`id = ${id}`)
@@ -220,10 +219,6 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 			if (Predicate.isTagged(update, 'read') || note.text !== before.text) yield* reindex(before.id)
 			return
 		}
-		if (Predicate.isTagged(update, 'reread')) {
-			yield* sql`UPDATE notes SET rereadIssue = ${update.issue}, retryAt = NULL WHERE id = ${before.id}`
-			return
-		}
 		if (Predicate.isTagged(update, 'retry')) {
 			yield* sql`UPDATE notes SET status = 'organizing', issue = NULL, failure = NULL, requester = ${update.requester},
 				retries = 0, retryAt = NULL WHERE id = ${before.id}`
@@ -259,7 +254,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 							)
 						})
 					),
-					Reactivity.mutation({...detailKeys(note.id), noteRetirements: []}),
+					Reactivity.mutation(detailKeys(note.id)),
 					Effect.as(true)
 				)
 			),
@@ -364,9 +359,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		})
 		const previous = yield* pictures.replace(note, input.pictures)
 		yield* storeChange(
-			yield* Effect.catch(preview(note, input.pictures), error =>
-				Effect.as(Effect.logWarning('The fallback preview could not be kept', error), note)
-			),
+			note,
 			NoteChange.cases.read.make({
 				author: input.author,
 				document: input.document,
@@ -381,12 +374,6 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 
 	return {
 		current,
-		defer: Effect.fnUntraced(function* (id: NoteId, version: number) {
-			const due = DateTime.toEpochMillis(DateTime.add(yield* DateTime.now, {hours: 1}))
-			yield* asNotesError(sql`UPDATE notes SET retries = retries + 1, retryAt = ${due}
-				WHERE id = ${id} AND (SELECT version FROM note_changes WHERE id = ${id}) = ${version}`)
-			yield* reactivity.invalidate({noteDetail: [id]})
-		}),
 		findLatest,
 		findNote,
 		findSaved,
@@ -403,7 +390,6 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 			)
 		}),
 		listTagEntries,
-		organizeLater,
 		// A change that stores a provider's answer or settles the run; each try takes the permit on its own, so the pause before the next does not hold it.
 		persist: Effect.fnUntraced(function* (id: NoteId, update: NoteChange, version: number) {
 			return yield* Effect.when(changeIn(id, update), current(id, version)).pipe(
@@ -428,20 +414,6 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		retired,
 		retry: Effect.fnUntraced(function* (id: NoteId, requester: UserId, version: Option.Option<number>) {
 			const note = Option.getOrUndefined(yield* findNote(id))
-			if (
-				note?.status === 'ready' &&
-				Option.isNone(note.document) &&
-				Option.isSome(note.rereadIssue) &&
-				Option.isNone(version)
-			) {
-				// Leave the note ready throughout. Only the successful read transaction may replace its words and tags.
-				yield* Reactivity.mutation(
-					sql`UPDATE notes SET requester = ${requester}, rereadIssue = NULL, retries = 0, retryAt = NULL WHERE id = ${id}`,
-					detailKeys(id)
-				)
-				yield* sql.afterCommit(Effect.asVoid(runs.reread))
-				return true
-			}
 			if (note?.status !== 'failed') return false
 			if (Option.isNone(version)) {
 				yield* storeChange(note, NoteChange.cases.retry.make({requester}))

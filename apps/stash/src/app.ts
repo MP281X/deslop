@@ -51,6 +51,7 @@ import {
 	Message,
 	Model,
 	SearchField,
+	availableIcon,
 	availablePicture,
 	begin,
 	changeSearch,
@@ -64,6 +65,7 @@ import {
 	settle,
 	landedShares,
 	shownNotes,
+	symbolOf,
 	valueOf,
 	rereadingNotes,
 	unseenRetries,
@@ -76,7 +78,7 @@ import {
 import {matchText} from '#home/shared.ts'
 import {NoteId} from '#notes/contract.ts'
 import type {NoteItem, TagName} from '#notes/contract.ts'
-import {RowChoice, TagChoice, admittedToStash, libraryRow, rowMessage} from '#notes/screen.ts'
+import {RowChoice, admittedToStash, libraryRow, rowMessage, tagMessage} from '#notes/screen.ts'
 import type {RowList, RowParts} from '#notes/screen.ts'
 import {captureId, openTarget} from '#notes/shared.ts'
 import {
@@ -87,13 +89,13 @@ import {
 	listedNotes,
 	noteRowId,
 	openArticle,
+	phoneRowsOf,
 	reading,
 	selected,
 	settled,
 	showInstead,
 	showing,
-	shownArticle,
-	stopsOf
+	shownArticle
 } from '#saved/screen.ts'
 
 type Step = Component.Step<Model, Message, never>
@@ -231,10 +233,11 @@ const Screen = Component.define({
 			// The tag rail's choice: a tag narrows the notes to it, none shows them all.
 			filter: p.part((el, event: string, tag: Option.Option<TagName>) => el.on(event, Message.Filter({tag}))),
 			home,
+			icon: (note: Parameters<typeof availableIcon>[1]) => availableIcon(model.thumbnails, note),
 			leaveSearch: p.part((el, event: string) =>
 				el.on(event, () => (String.isEmpty(model.search.text) ? Message.CloseSearch() : undefined))
 			),
-			// A picture the sidebar could not draw stands aside for the note's cover, or its source's logo.
+			// A picture the sidebar could not draw stands aside.
 			lostPicture: p.part(
 				lostPicture(lost =>
 					Option.map(lostKey(model.thumbnails, lost.picture), key =>
@@ -246,12 +249,10 @@ const Screen = Component.define({
 			notesRead: paneOf(model.notes),
 			parent: StashRoute.print(parentOf(model.route)),
 			pending: writing(model),
-			// The tag the iPhone's menu narrows the notes to, or all of them.
-			pickTag: p.part(
-				chooseToolbar(TagChoice, chosen =>
-					Message.Filter({tag: chosen.id === 'all' ? Option.none() : Option.some(chosen.id[1])})
-				)
-			),
+			// The listed notes as the iPhone draws them.
+			phoneRows: () => phoneRowsOf(home.listed, model.thumbnails),
+			// The tag the iPhone's side bar narrows the notes to, or all of them.
+			pickTag: p.part(chooseRow<Message>({open: tagMessage})),
 			picture: (note: Parameters<typeof availablePicture>[1]) => availablePicture(model.thumbnails, note),
 			pictureFailed: rows.pictureFailed,
 			reads: notFound ? Array.empty() : [model.account, model.notes],
@@ -260,6 +261,8 @@ const Screen = Component.define({
 			retryNote: p.part((el, event: string, id: NoteId) =>
 				el.on(event, Message.Run({action: Action.cases.Retry.make({id})}))
 			),
+			// Counts the taps on the row of the note already open.
+			returns: model.returns,
 			routeMissing: notFound,
 			rowChoice: p.part(chooseToolbar(RowChoice, chosen => rowMessage(chosen.id))),
 			rows,
@@ -285,8 +288,8 @@ const Screen = Component.define({
 				select: id => Option.getOrElse(selected(id), Message.Back)
 			}),
 			signedIn: signedIn({account: AsyncResult.value(model.account), saved: model.savedSignOut}),
-			// The listed notes as the iPhone's sidebar moves between them.
-			stops: () => stopsOf(home.listed, model.thumbnails),
+			// The symbol a tag wears.
+			symbolOf: (tag: TagName) => symbolOf(model, tag),
 			// The web viewer's turns, each the `src` of the picture it shows, so a new pane reopens on it.
 			turnedViewer: p.part((el, mount: Mount.Issued<string, never, unknown, never>) =>
 				el.onMount(Mount.map(mount, src => Message.ViewPicture({src})))
@@ -351,6 +354,13 @@ const Screen = Component.define({
 				'arrivals',
 				Stream.unwrap(
 					Pictures.useSync(pictures => Stream.map(pictures.arrivals, fetched => Message.Thumbnails({fetched})))
+				)
+			),
+			Subscription.make(
+				'symbols',
+				observeRead(
+					StashReads.useSync(reads => reads.symbols),
+					result => Message.Symbols({result})
 				)
 			),
 			...pipe(
@@ -428,6 +438,8 @@ const Screen = Component.define({
 			return $.evolve({article: input.result})
 		},
 		Back: back,
+		Choose: ($, input) =>
+			Option.match(articleOf($.model.route), {onNone: () => openArticle($, input.id), onSome: () => $.set($.model)}),
 		CloseSearch: $ => keepQuery($.set(showing($.model, changeSearch($.model, ''))), $.model.route, ''),
 		CloseViewer: $ => $.evolve({viewing: Option.none()}),
 		// Deletes a note at the tap and offers Undo. The open one gives its place to the next in the list, else the previous, else the empty page.
@@ -606,6 +618,7 @@ const Screen = Component.define({
 					}
 				})
 			),
+		Symbols: ($, input) => $.evolve({symbols: input.result}),
 		Thumbnails: ($, input) => $.evolve(fetchedPictures($.model, input.fetched)),
 		Undo: ($, input) =>
 			Option.match(undoDelete($.model.deletions, input.attempt), {

@@ -16,7 +16,6 @@ import {
 	availablePicture,
 	begin,
 	initialModel,
-	keptFile,
 	landed,
 	landedShares,
 	noteRow,
@@ -47,16 +46,14 @@ const ID = NoteId.make('00000000-0000-4000-8000-000000000001')
 function note(status: NoteItem['status']) {
 	return {
 		author: Option.none(),
-		coverRevision: Option.none(),
 		createdAt: DateTime.makeUnsafe(0),
 		failure: Option.none(),
 		file: Option.none(),
+		icon: Option.none(),
 		id: ID,
 		issue: Option.none(),
 		openUrl: Option.none(),
 		picture: Option.none(),
-		pictures: 0,
-		reread: 'none',
 		retryAt: Option.none(),
 		status,
 		summary: '',
@@ -273,8 +270,8 @@ it('sends no second write on a note that is still waiting', () => {
 it('identifies a saved photo even when the organizer was unavailable', () => {
 	const photo = {
 		...note('failed'),
-		coverRevision: Option.some('original'),
 		file: Option.some('image/jpeg' as const),
+		picture: Option.some(`/api/notes/${ID}/pictures/0?v=.read-new`),
 		title: 'photo',
 		url: Option.none<string>()
 	}
@@ -285,7 +282,7 @@ it('identifies a saved photo even when the organizer was unavailable', () => {
 			now
 		)
 		assert.strictEqual(row.title, `Photo · ${dayOf(photo.createdAt, now)} ${inZone(photo.createdAt, 'second')}`)
-		assert.deepStrictEqual(row.picture, Option.some(`/api/images/${ID}/original`))
+		assert.deepStrictEqual(row.picture, photo.picture)
 		assert.strictEqual(row.reason, 'Check your AI key in Gateway.')
 		assert.strictEqual(row.line, 'Failed · Check your AI key in Gateway.')
 	}
@@ -346,7 +343,17 @@ it('drops the previous article body before showing the next title', () => {
 	assert.strictEqual(Option.getOrThrow(reading(next, first.createdAt).article).note.description, 'Second summary')
 })
 
-it('uses only bundled marks and retains the original target when a title or byline is an address', () => {
+it('names who posted a note by its site’s icon, or in words without one, and asks only for icons Stash keeps', () => {
+	const post = {...note('ready'), author: Option.some('lena.makes'), url: Option.some('https://x.com/lena/status/1')}
+	const kept = `/api/icons/x.com?v=${String.repeat('0a', 32)}`
+	const row = noteRow(NoteItem.make({...post, icon: Option.some(kept)}), post.createdAt)
+	assert.deepStrictEqual([row.icon, row.facts, row.from], [Option.some(kept), 'lena.makes', 'lena.makes on X'])
+	assert.strictEqual(noteRow(NoteItem.make(post), post.createdAt).facts, 'lena.makes on X')
+	const elsewhere = noteRow(NoteItem.make({...post, icon: Option.some('https://x.com/favicon.ico')}), post.createdAt)
+	assert.deepStrictEqual(elsewhere.icon, Option.none())
+})
+
+it('retains the original target when a title or byline is an address', () => {
 	const post = note('organizing')
 	const title = 'https://youtu.be/abcd?secret=value'
 	const row = noteRow(
@@ -365,22 +372,12 @@ it('uses only bundled marks and retains the original target when a title or byli
 	assert.deepStrictEqual(other.mark, {label: 'youtube.com.example.org', symbol: 'link'})
 })
 
-it('tries the saved cover when a picture fails and keeps a fresh revision independent of stale files', () => {
-	const post = note('ready')
+it('shows no picture once it would not load, and a new read shows its own', () => {
 	const path = `/api/notes/${ID}/pictures/0?v=.read-new`
-	const row = noteRow(
-		NoteItem.make({...post, coverRevision: Option.some('original'), picture: Option.some(path)}),
-		post.createdAt
-	)
-	const cover = `/api/images/${ID}/original`
-	const warm = {
-		[`/api/notes/${ID}/pictures/0?v=.read-old`]: {file: 'file:///old.jpg'},
-		[cover]: {file: 'file:///original.jpg'}
-	}
+	const row = noteRow(NoteItem.make({...note('ready'), picture: Option.some(path)}), note('ready').createdAt)
+	const warm = {[`/api/notes/${ID}/pictures/0?v=.read-old`]: 'failed' as const}
 	assert.deepStrictEqual(availablePicture(warm, row), Option.some(path))
-	assert.deepStrictEqual(availablePicture({...warm, [path]: 'failed'}, row), Option.some(cover))
-	assert.deepStrictEqual(keptFile(warm, cover), Option.some('file:///original.jpg'))
-	assert.deepStrictEqual(availablePicture({[cover]: 'failed', [path]: 'failed'}, row), Option.none())
+	assert.deepStrictEqual(availablePicture({...warm, [path]: 'failed'}, row), Option.none())
 })
 
 it('opens the home on the newest note that opens and keeps its body when that note is chosen', () => {
@@ -427,7 +424,7 @@ it('names the author without a status on completed saves', () => {
 	}
 	assert.isUndefined(row('2026-12-14T02:00:00Z').indicator)
 	assert.isUndefined(row('2026-12-13T11:00:00Z').indicator)
-	assert.strictEqual(row('2026-12-14T02:00:00Z').byline, 'Lena Ruiz')
+	assert.strictEqual(row('2026-12-14T02:00:00Z').from, 'Lena Ruiz on TikTok')
 })
 
 it('keeps the summary and selection through a dropped article read and recovers the body in place', () => {
@@ -662,4 +659,19 @@ it('narrows the home to the tag its rail chose, on the device, the most used tag
 	// A note saved within the day carries the new mark.
 	assert.isTrue(libraryRow(NoteItem.make(trip), now).fresh)
 	assert.isFalse(libraryRow(NoteItem.make(trip), DateTime.makeUnsafe(2 * 86_400_000)).fresh)
+})
+
+it('says when a note was saved by its age within a day, then as yesterday, then by its day', () => {
+	const saved = DateTime.makeUnsafe('2026-12-20T12:00:00Z')
+	const after = [0, 24 / 60, 2.9, 23.5, 25, 60]
+	assert.deepStrictEqual(
+		Array.map(after, hours =>
+			String.replaceAll(
+				noteRow(NoteItem.make({...note('ready'), createdAt: saved}), DateTime.add(saved, {hours})).since,
+				'\u00a0',
+				' '
+			)
+		),
+		['now', '24 min', '2 h', '23 h', 'Yesterday', dayOf(DateTime.setZone(saved, DateTime.zoneMakeLocal()), saved)]
+	)
 })

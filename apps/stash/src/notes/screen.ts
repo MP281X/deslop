@@ -24,7 +24,6 @@ const SHOWN_REASONS = [
 	UNCONFIRMED,
 	'Loading the picture took too long.',
 	'Stash could not hear the video.',
-	'The GitHub page is neither a repository nor an issue.',
 	'The link names no post.',
 	'The note changed while it was being read.',
 	'The picture is not a JPEG, PNG, WebP or GIF image.',
@@ -33,11 +32,9 @@ const SHOWN_REASONS = [
 	'The source answered in an unknown format.',
 	'This link could not be read directly. Stash did not send it to the external article reader because it may be private.',
 	'Only public web links can be read.',
-	'Stash did not answer in time.',
 	'Tagging stopped before it finished.',
 	'The link could not be loaded.',
 	'The link host could not be found.',
-	'The link is not a web address.',
 	'The link points to a private network.',
 	'The link redirects too often.',
 	PHOTO_TOO_LARGE,
@@ -77,9 +74,10 @@ export const PICTURES = 'Pictures'
 // The one word for what Stash keeps, on every surface, and what heads its tags.
 export const NOTES = 'Notes'
 export const TAGS = 'Tags'
-export const TAG = 'Tag'
 // The tag rail's choice of every note.
 export const ALL = 'All'
+// The id of the iPhone's item for every note.
+export const EVERY_NOTE = 'all'
 // The web's words, which the iPhone says the same way.
 export const ALREADY_SAVED = 'Already saved'
 // Why an opened note is not found.
@@ -99,17 +97,23 @@ export function admittedToStash(account: Model['account']) {
 
 export type RowChoice = typeof RowChoice.Type
 export const RowChoice = Schema.Union([
-	Schema.TemplateLiteralParser([Schema.Literals(['retry', 'remove', 'open']), ':', NoteId]),
+	Schema.TemplateLiteralParser([Schema.Literals(['choose', 'open', 'remove', 'retry']), ':', NoteId]),
 	Schema.TemplateLiteralParser(['discard:', ShareId])
 ])
 
 export type TagChoice = typeof TagChoice.Type
-// What the iPhone's tag menu narrows the notes to, by its choice's id.
-export const TagChoice = Schema.Union([Schema.Literal('all'), Schema.TemplateLiteralParser(['tag:', TagName])])
+// What the iPhone's side bar narrows the notes to, by its item's id: one tag, or every note.
+export const TagChoice = Schema.TemplateLiteralParser(['tag:', TagName])
+
+export function tagMessage(id: string) {
+	if (id === EVERY_NOTE) return Option.some(Message.Filter({tag: Option.none()}))
+	return Option.map(Schema.decodeUnknownOption(TagChoice)(id), choice => Message.Filter({tag: Option.some(choice[1])}))
+}
 
 export function rowMessage(choice: RowChoice) {
 	if (choice.length === 2) return Message.Run({action: Action.cases.Discard.make({id: choice[1]})})
 	const [kind, , id] = choice
+	if (kind === 'choose') return Message.Choose({id})
 	if (kind === 'open') return Message.OpenOriginal({id})
 	return kind === 'retry' ? Message.Run({action: Action.cases.Retry.make({id})}) : Message.DeleteNote({id})
 }
@@ -119,12 +123,11 @@ function reasonOf(note: NoteItem) {
 	const issue = Option.getOrElse(note.issue, Function.constant(''))
 	if (issue === 'An update interrupted this read. Retry to finish it.') return 'An update interrupted this read.'
 	if (Option.isSome(String.match(issue, /InsufficientPermissions|HTTP 403/iu))) return ORGANIZER_DENIED
-	if (Option.isSome(String.match(issue, /^(?:The link|The README) answered with status \d{3}\.$/u))) return issue
+	if (Option.isSome(String.match(issue, /^The link answered with status \d{3}\.$/u))) return issue
 	return Array.contains(SHOWN_REASONS, issue) ? issue : ORGANIZER_FAILED
 }
 
 export const WAITING_TO_READ: Indicator = {label: 'Waiting to read', state: 'progress'}
-export const UPDATE_FAILED: Indicator = {label: 'Update failed', state: 'error'}
 
 // A row's line: its state word first while it has one, then the rest, as `Reading · example.com`.
 export function lineOf(state: string, detail: string) {
@@ -147,8 +150,7 @@ function makeRow(note: NoteItem, now: DateTime.Utc) {
 			status: note.status
 		}
 	}
-	const update = note.reread === 'failed' ? UPDATE_FAILED : undefined
-	const indicator = note.status === 'organizing' || note.reread === 'reading' ? READING : update
+	const indicator = note.status === 'organizing' ? READING : undefined
 	const state = indicator?.label ?? ''
 	return {...row, detail: row.facts, indicator, line: lineOf(state, row.facts), reason: '', state, status: note.status}
 }
@@ -193,8 +195,6 @@ export type Picture = typeof Picture.Type
 export const Picture = Schema.Struct({
 	alt: Schema.String,
 	height: Schema.OptionFromOptionalKey(Schema.Finite),
-	// The note's saved copy of it, for when the picture itself cannot load.
-	instead: Told,
 	key: Schema.String,
 	width: Schema.OptionFromOptionalKey(Schema.Finite)
 })
@@ -245,7 +245,6 @@ function partsOf(text: string, owner: PictureOwner, part: Partial<PagePart> & Pi
 							Array.map(group.pictures, found => ({
 								alt: found.alt,
 								height: Option.map(found.size, Struct.get('height')),
-								instead: Option.none(),
 								key: found.src,
 								width: Option.map(found.size, Struct.get('width'))
 							}))

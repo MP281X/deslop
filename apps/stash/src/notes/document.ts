@@ -15,21 +15,9 @@ const LINK_LINE = /^\[(?<text>[^\]\n]+)\]\((?<url>[^)\s]+)\)$/u
 // A line of pictures alone, such as a post's photos.
 const PICTURE_LINE = /^(?:!\[[^\]\n]*\]\([^)\s]+\)\s*)+$/u
 const MEDIA_DETAILS = /^[^\n]+,\s*\d{4}-\d{2}-\d{2},\s*\d{2}:\d{2}$/u
-// A note's whole text; one not read whole yet answers with the texts Stash had saved. The owner's own lines the text does not hold yet, such as words a repeat share brought after its read, follow it once each, without their links.
+// A note's whole text; one not read yet answers with what was shared. The owner's own lines the text does not hold yet, such as words a repeat share brought after its read, follow it once each, without their links.
 export function documentOf(note: Note) {
-	const shown = Option.getOrElse(note.document, () =>
-		pipe(
-			[
-				`# ${note.title}`,
-				Option.getOrElse(note.body, Function.constant('')),
-				note.content,
-				Option.match(note.transcript, {onNone: Function.constant(''), onSome: text => `## Transcript\n\n${text}`}),
-				String.isEmpty(note.content) ? note.text : ''
-			],
-			Array.filter(String.isNonEmpty),
-			Array.join('\n\n')
-		)
-	)
+	const shown = Option.getOrElse(note.document, () => `# ${note.title}\n\n${note.text}`)
 	const held = commentOf(shown)
 	return pipe(
 		note.text,

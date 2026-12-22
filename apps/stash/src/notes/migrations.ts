@@ -9,7 +9,7 @@ import {withoutLinkedPageChrome} from './chrome.ts'
 import {NoteId, tagSymbolOf} from './contract.ts'
 import {withoutLinkQuote, withoutMediaLinks, withoutRepeatedLinks} from './document.ts'
 import {keptIdentities} from './identity.ts'
-import {searchable} from './shared.ts'
+import {searchable, siteOf} from './shared.ts'
 
 const NOTE_UPDATE = {event: 'UPDATE', note: 'new.id', table: 'notes', trigger: 'notes_update'}
 
@@ -117,7 +117,7 @@ export const indexNotes = Effect.fn('Notes.indexNotes')(function* (
 			Result: Schema.Struct({rowid: Schema.Int, tags: Schema.String, text: Schema.String}),
 			execute: () => sql`
 			SELECT rowid,
-				concat_ws(' ', title, summary, author, text, content, topics, body, screenText, transcript, url, document) AS text,
+				concat_ws(' ', title, summary, author, text, url, document) AS text,
 				coalesce((SELECT group_concat(tag, ' ') FROM note_tags WHERE noteId = notes.id), '') AS tags
 			FROM notes WHERE ${condition}
 		`
@@ -540,6 +540,47 @@ export function migrations(files: Context.Context<NoteFiles>) {
 				yield* sql`ALTER TABLE notes ADD COLUMN savedAgainAs TEXT`
 				yield* sql`CREATE INDEX notes_by_deletion ON notes (deleteAt) WHERE deleteAt IS NOT NULL`
 				yield* sql`CREATE VIEW saved_notes AS SELECT rowid, * FROM notes WHERE deleteAt IS NULL`
+			}),
+			// Every note is read whole, so the texts of the reads before documents go, with what read those notes again.
+			'0024_documents_only': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* sql`DROP INDEX notes_by_unread`
+				for (const column of ['body', 'content', 'rereadIssue', 'screenText', 'topics', 'transcript']) {
+					yield* sql`ALTER TABLE notes DROP COLUMN ${sql(column)}`
+				}
+			}),
+			// A note shows its document's first picture, so the copy kept beside it goes; the start removes its file.
+			'0025_drop_covers': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* sql`ALTER TABLE notes DROP COLUMN coverRevision`
+				yield* sql`ALTER TABLE notes DROP COLUMN image`
+			}),
+			// Only a page as it stands is read, so each tag in use keeps its newest one.
+			'0026_one_page': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* sql`CREATE TABLE pages (tag TEXT PRIMARY KEY, rules TEXT NOT NULL) STRICT, WITHOUT ROWID`
+				yield* sql`INSERT INTO pages (tag, rules)
+					SELECT tag, rules FROM page_revisions JOIN tags ON tags.name = tag
+					WHERE revision = (SELECT max(revision) FROM page_revisions AS newer WHERE newer.tag = page_revisions.tag)`
+				yield* sql`DROP TABLE page_revisions`
+			}),
+			// Each site's own icon, kept once for all its notes. Recording a note's site is not a change to it.
+			'0027_site_icons': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* sql`CREATE TABLE site_icons (site TEXT PRIMARY KEY, icon BLOB, hash TEXT, checkedAt INTEGER NOT NULL) STRICT`
+				yield* sql`ALTER TABLE notes ADD COLUMN site TEXT`
+				yield* sql`CREATE INDEX notes_by_site ON notes (site)`
+				yield* sql`DROP TRIGGER notes_update`
+				yield* Effect.forEach(
+					yield* SqlSchema.findAll({
+						Request: Schema.Void,
+						Result: Schema.Struct({id: NoteId, url: Schema.String}),
+						execute: () => sql`SELECT id, url FROM notes WHERE url IS NOT NULL`
+					})(),
+					row => sql`UPDATE notes SET site = ${siteOf(row.url)} WHERE id = ${row.id}`,
+					{concurrency: 1, discard: true}
+				)
+				yield* recordChange(sql, NOTE_UPDATE)
 			})
 		}),
 		table: 'notes_migrations'

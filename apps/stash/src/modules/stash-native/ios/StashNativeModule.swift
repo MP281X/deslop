@@ -27,10 +27,14 @@ public final class StashNativeModule: Module {
     }
 
     AsyncFunction("thumbnail") { (key: String) in
-      try await Thumbnails.file(key: key)
+      // An icon crosses as inline data, which every row from its site shares.
+      key.hasPrefix("/api/icons/")
+        ? "data:image/png;base64,\(try await Thumbnails.icon(key: key).base64EncodedString())"
+        : try await Thumbnails.file(key: key)
     }
 
     ExpoUIView(NotePageView.self)
+    ExpoUIView(NotesView.self)
   }
 }
 
@@ -43,7 +47,7 @@ enum Thumbnails {
   // The viewer's rendition: a full screen at 3x, zoomed in.
   static let viewer = 2880
   private static let pictureKey = try! Regex(
-    #"^/api/(?:images/[0-9A-Fa-f-]{36}/(?:original|[0-9a-f]{64})|notes/[0-9A-Fa-f-]{36}/pictures/[0-9]{1,4}(?:\?v=\.read-[a-zA-Z0-9]+)?)$"#)
+    #"^/api/(?:icons/[a-z0-9.-]+\?v=[0-9a-f]{64}|notes/[0-9A-Fa-f-]{36}/pictures/[0-9]{1,4}(?:\?v=\.read-[a-zA-Z0-9]+)?)$"#)
 
   private static var folder: URL {
     FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -54,9 +58,38 @@ enum Thumbnails {
     SHA256.hash(data: Data(text.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
   }
 
-  static func file(key: String, pixels: Int = reader) async throws -> String {
+  // What Stash answers for one of its own pictures, asked with the session.
+  private static func fetched(_ components: URLComponents) async throws -> Data {
+    var request = try StashServer(app: .main).request(String(components.path.dropFirst()), method: "GET")
+    if let revision = components.queryItems { request.url?.append(queryItems: revision) }
+    let (data, response) = try await StashServer.foreground.data(for: request)
+    guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+    return data
+  }
+
+  private static func named(_ key: String) throws -> URLComponents {
     guard let components = URLComponents(string: key), (try? key.wholeMatch(of: pictureKey)) != nil
     else { throw URLError(.badURL) }
+    return components
+  }
+
+  // A site's icon: a few kilobytes that every note from there shares.
+  static func icon(key: String) async throws -> Data {
+    let components = try named(key)
+    let file = folder.appendingPathComponent("\(digest(key)).png")
+    let kept = try? Data(contentsOf: file)
+    let png: Data
+    if let kept { png = kept } else { png = try await fetched(components) }
+    guard UIImage(data: png) != nil else { throw URLError(.cannotDecodeContentData) }
+    if kept == nil {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      try png.write(to: file, options: .atomic)
+    }
+    return png
+  }
+
+  static func file(key: String, pixels: Int = reader) async throws -> String {
+    let components = try named(key)
     let manager = FileManager.default
     let path = components.path
     let picture = digest(path)
@@ -66,10 +99,7 @@ enum Thumbnails {
     { return file.absoluteString }
     // A previous read can finish after this one. Only retire files that predate this request.
     let prior = (try? manager.contentsOfDirectory(atPath: folder.path)) ?? []
-    var request = try StashServer(app: .main).request(String(path.dropFirst()), method: "GET")
-    if let revision = components.queryItems { request.url?.append(queryItems: revision) }
-    let (data, response) = try await StashServer.foreground.data(for: request)
-    guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+    let data = try await fetched(components)
     let jpeg = try await Task.detached(priority: .utility) { try Thumbnails.small(data, pixels: pixels) }.value
     try manager.createDirectory(at: folder, withIntermediateDirectories: true)
     try jpeg.write(to: file, options: .atomic)

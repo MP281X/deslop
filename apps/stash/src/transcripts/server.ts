@@ -22,7 +22,6 @@ import {AiGateway} from '@deslop/runtime/server/ai'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {MAX_TRANSCRIPTION_DURATION, NO_SPEECH, audioReader} from './audio.ts'
-import type {TranscriptionProgress} from './speech.ts'
 
 import {CreatorCaptions, MediaError} from '#media/contract.ts'
 import type {MediaBudget, MediaMetadata} from '#media/contract.ts'
@@ -184,12 +183,11 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			userId: UserId,
 			link: string,
 			media: MediaMetadata,
-			video: Option.Option<string>,
-			progress: TranscriptionProgress
+			video: Option.Option<string>
 		) {
 			const work = yield* tools.workspace(budget, 'deslop-media-')
 			const captions = yield* readCaptions(budget, link, media)
-			if (Option.isSome(captions.text)) return {complete: true, text: captions.text}
+			if (Option.isSome(captions.text)) return captions.text
 			if (Option.exists(media.duration, seconds => Duration.isGreaterThan(seconds, MAX_TRANSCRIPTION_DURATION))) {
 				yield* Effect.logInfo('No captions, and the audio is too long to transcribe')
 				return NO_SPEECH
@@ -204,9 +202,9 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 				yield* Effect.logInfo('No captions, and the audio is too long or of unknown length to transcribe')
 				return NO_SPEECH
 			}
-			const heard = yield* listen(budget, userId, {file: audio, progress, seconds})
+			const heard = yield* listen(budget, userId, {file: audio, seconds})
 			// A listed caption track proves someone speaks, so silence after a failed or blocked download is not confirmed.
-			if (captions.missed && Option.isNone(heard.text)) {
+			if (captions.missed && Option.isNone(heard)) {
 				return yield* MediaError.make({
 					message: 'Captions exist but could not be downloaded, and no speech was heard.',
 					reason: Option.none()
@@ -221,14 +219,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 					const found = yield* tools.inspect(budget, link, video)
 					return {
 						info: mediaMarkdown(found.media, link),
-						title: found.media.title,
-						transcript: Effect.fnUntraced(function* (progress: TranscriptionProgress) {
-							return yield* transcribe(budget, userId, found.url, found.media, video, progress).pipe(
-								Effect.scoped,
-								tools.withProcesses,
-								withinDeadline(budget)
-							)
-						})
+						transcript: yield* transcribe(budget, userId, found.url, found.media, video)
 					}
 				},
 				Effect.scoped,

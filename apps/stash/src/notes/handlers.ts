@@ -11,7 +11,6 @@ import {CurrentUser} from '@deslop/runtime/shared/auth'
 
 import {
 	Capture,
-	CoverRevision,
 	FileType,
 	NoteId,
 	NotesCursor,
@@ -24,6 +23,7 @@ import {
 } from './contract.ts'
 import type {Image} from './contract.ts'
 import {articleOf, documentOf} from './document.ts'
+import {SiteIcons} from './icons.ts'
 import {NOTES_VIEW} from './mcp-app.ts'
 import {libraryRow} from './screen.ts'
 import {Notes} from './server.ts'
@@ -50,7 +50,8 @@ export const notesHandlers = NotesRpcs.toLayer(
 			'notes.remove': input => notes.remove(input.id),
 			'notes.restore': input => notes.restore(input.id),
 			'notes.retry': input => Effect.flatMap(CurrentUser, user => notes.retry(user.id, input.id)),
-			'notes.search': input => listing.search(input.query)
+			'notes.search': input => listing.search(input.query),
+			'notes.symbols': () => listing.symbols
 		})
 	})
 )
@@ -226,23 +227,15 @@ export const notesToolHandlers = notesTools.toLayer(
 		const reader = yield* Reader
 		const media = yield* Media
 
-		// A note's picture inside the view, small: the one its row shows, or the cover kept apart from it. One that cannot be read or shrunk leaves the row its source's logo.
+		// The picture a note's row shows inside the view, small. One that cannot be read or shrunk leaves the row without.
 		const inlined = Effect.fnUntraced(function* (note: NoteItem) {
 			return yield* pipe(
-				[
-					...Option.toArray(
-						pipe(
-							note.picture,
-							Option.flatMap(String.match(/\/pictures\/(?<position>\d{1,4})/u)),
-							Option.flatMap(found => Number.parse(found[1] ?? '')),
-							Option.map(at => notes.picture(note.id, at))
-						)
-					),
-					...Option.toArray(Option.map(note.coverRevision, revision => notes.image(note.id, revision))),
-					Effect.fail(noPicture)
-				],
-				Array.map(Effect.flatMap(media.thumbnail)),
-				Effect.firstSuccessOf,
+				note.picture,
+				Option.flatMap(String.match(/\/pictures\/(?<position>\d{1,4})/u)),
+				Option.flatMap(found => Number.parse(found[1] ?? '')),
+				Effect.fromOption,
+				Effect.flatMap(at => notes.picture(note.id, at)),
+				Effect.flatMap(media.thumbnail),
 				Effect.map(bytes => `data:image/jpeg;base64,${Base64.encode(bytes)}`),
 				Effect.option
 			)
@@ -316,7 +309,14 @@ export const notesToolHandlers = notesTools.toLayer(
 					items,
 					// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- a picture that fails answers none, so no row stops its siblings.
 					yield* Effect.forEach(items, inlined, {concurrency: 4}),
-					(note, picture) => ({picture, row: libraryRow(note, now)})
+					// The view loads nothing itself, so its rows say where a note is from in words.
+					(note, picture) => ({
+						picture,
+						row: libraryRow(
+							NoteItem.make({...Struct.pick(note, Struct.keys(NoteItem.fields)), icon: Option.none()}),
+							now
+						)
+					})
 				)
 				return yield* renderMcp(h => notesAnswer(h, rows, input.result.query))
 			})
@@ -324,11 +324,11 @@ export const notesToolHandlers = notesTools.toLayer(
 	})
 )
 
-const coverParams = HttpRouter.schemaPathParams(Schema.Struct({id: NoteId, revision: CoverRevision}))
-
 const pictureParams = HttpRouter.schemaPathParams(
 	Schema.Struct({id: NoteId, position: Schema.FiniteFromString.check(Schema.isInt())})
 )
+
+const siteParam = HttpRouter.schemaPathParams(Schema.Struct({site: Schema.String}))
 
 const noteIdParam = HttpRouter.schemaPathParams(Schema.Struct({id: NoteId}))
 
@@ -347,17 +347,11 @@ function refusal(error: NotesError) {
 	})
 }
 
-function image(found: Image) {
-	return HttpServerResponse.uint8Array(found.bytes, {
-		contentType: found.type,
-		headers: {'cache-control': 'private, max-age=300'}
-	})
-}
-
 // The share extension sends captures and photos over HTTP, and the pages show pictures from here.
 export const notesHttp = layerHttp(
 	Effect.gen(function* () {
 		const notes = yield* Notes
+		const icons = yield* SiteIcons
 		const capture = Effect.catchTags(
 			Effect.gen(function* () {
 				yield* notes.capture((yield* CurrentUser).id, yield* HttpServerRequest.schemaBodyJson(Capture))
@@ -403,10 +397,16 @@ export const notesHttp = layerHttp(
 			),
 			route.member(
 				'GET',
-				'/api/images/:id/:revision',
+				'/api/icons/:site',
 				Effect.gen(function* () {
-					const params = yield* coverParams
-					return image(yield* notes.image(params.id, params.revision))
+					const query = yield* HttpServerRequest.schemaSearchParams(Schema.Struct({v: Schema.String}))
+					const icon = yield* icons.read((yield* siteParam).site, query.v)
+					if (Option.isNone(icon)) return HttpServerResponse.empty({status: 404})
+					// Its address names its content, so it never changes.
+					return HttpServerResponse.uint8Array(icon.value, {
+						contentType: 'image/png',
+						headers: {'cache-control': 'private, max-age=31536000, immutable'}
+					})
 				})
 			),
 			route.member(
@@ -417,7 +417,11 @@ export const notesHttp = layerHttp(
 					const query = yield* HttpServerRequest.schemaSearchParams(
 						Schema.Struct({v: Schema.OptionFromOptionalKey(Schema.String)})
 					)
-					return image(yield* notes.picture(params.id, params.position, query.v))
+					const found = yield* notes.picture(params.id, params.position, query.v)
+					return HttpServerResponse.uint8Array(found.bytes, {
+						contentType: found.type,
+						headers: {'cache-control': 'private, max-age=300'}
+					})
 				})
 			)
 		]

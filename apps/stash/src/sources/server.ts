@@ -21,8 +21,9 @@ import {Dns} from 'effect/net'
 import {pageText} from './article.ts'
 import {FxConversation, FxStatus, OEmbed, Reader, TikTokPage} from './contract.ts'
 import type {FxAnyPost} from './contract.ts'
-import {gitHub} from './github.ts'
 import {imageBytes, Exit, timeLimit, page, api, attempt, follow, decode} from './http.ts'
+import {iconFormat, iconLinks} from './icons.ts'
+import type {IconFormat} from './icons.ts'
 import {readPublicArticle} from './reader.ts'
 import {conversationExtraction, conversationPlan, tikTokExtraction} from './x.ts'
 
@@ -34,6 +35,9 @@ import {canonical, isYouTube, plainText, sourceOf} from '#notes/shared.ts'
 
 const CHALLENGE =
 	/Just a moment\.\.\.|Verify you are human|Attention Required! \| Cloudflare|Enable JavaScript and cookies to continue|Performing security verification/u
+
+// An icon is a few kilobytes; this leaves room for one that holds every size.
+const ICON_BYTES = 1024 * 1024
 
 function fx<S extends Schema.Constraint>(schema: S, path: string) {
 	return decode(schema, new URL(`https://api.fxtwitter.com/2/${path}`))
@@ -213,10 +217,37 @@ const xThread = Effect.fnUntraced(function* (url: URL) {
 	)
 })
 
+const fetchIcon = Effect.fnUntraced(function* (url: URL) {
+	const bytes = (yield* follow(url, response => imageBytes(response, ICON_BYTES), 0)).body
+	const format = yield* pipe(
+		iconFormat(bytes),
+		Effect.fromOption,
+		Effect.mapError(() => NotesError.make({message: 'The icon is no picture.', reason: Option.none()}))
+	)
+	return {bytes, format}
+})
+
+type SiteIcon = {readonly bytes: Uint8Array; readonly format: IconFormat}
+
+const siteIcon = Effect.fnUntraced(function* <A, E>(site: string, draw: (icon: SiteIcon) => Effect.Effect<A, E>) {
+	const home = yield* webUrl(`https://${site}/`)
+	// A site whose page does not answer may still serve its icon.
+	const links = yield* follow(home, page, 0).pipe(
+		Effect.map(found => iconLinks(found.body, found.url)),
+		Effect.catchTag('NotesError', () => Effect.succeed(iconLinks('', home)))
+	)
+	return yield* Effect.firstSuccessOf(Array.map(links, link => Effect.flatMap(fetchIcon(link), draw)))
+})
+
 export class Sources extends Context.Service<
 	Sources,
 	{
 		readonly extract: (url: string, captured: string) => Effect.Effect<Extraction, NotesError>
+		// The first of a site's own icons that can be drawn, by the site's name.
+		readonly icon: <A, E>(
+			site: string,
+			draw: (icon: SiteIcon) => Effect.Effect<A, E>
+		) => Effect.Effect<A, E | NotesError>
 		readonly image: (url: string, remaining: number) => Effect.Effect<Image, NotesError>
 	}
 >()('@deslop/stash/sources/server/Sources') {
@@ -251,13 +282,14 @@ export class Sources extends Context.Service<
 							)
 						}
 						const chosen = yield* webUrl(captured)
-						const target = url.origin === chosen.origin ? chosen : url
-						if (url.hostname === 'github.com') {
-							return yield* Effect.catchTag(gitHub(url), 'NotesError', () => readPage(target, chosen))
-						}
-						return yield* readPage(target, chosen)
+						return yield* readPage(url.origin === chosen.origin ? chosen : url, chosen)
 					},
 					timeLimit('2 minutes', 'Reading the link took too long.', Option.none()),
+					through
+				),
+				icon: Effect.fn('Sources.icon')(
+					siteIcon,
+					timeLimit('1 minute', 'Loading the icon took too long.', Option.none()),
 					through
 				),
 				image: Effect.fn('Sources.image')(

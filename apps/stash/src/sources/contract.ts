@@ -110,29 +110,6 @@ export class TikTokPage extends Schema.Class<TikTokPage, {readonly brand: unique
 	})
 }) {}
 
-export class GitHubRepo extends Schema.Class<GitHubRepo, {readonly brand: unique symbol}>('stash/GitHubRepo')({
-	description: Schema.OptionFromNullOr(Schema.String),
-	full_name: Schema.String,
-	homepage: Schema.OptionFromOptionalKey(Schema.OptionFromNullOr(Schema.String)),
-	owner: Schema.Struct({login: Schema.String}),
-	topics: Schema.OptionFromOptionalKey(Schema.Array(Schema.String))
-}) {}
-
-export class GitHubComment extends Schema.Class<GitHubComment, {readonly brand: unique symbol}>('stash/GitHubComment')({
-	body: Schema.OptionFromNullOr(Schema.String),
-	user: Schema.Struct({login: Schema.String})
-}) {}
-
-export class GitHubIssue extends Schema.Class<GitHubIssue, {readonly brand: unique symbol}>('stash/GitHubIssue')({
-	...GitHubComment.fields,
-	state: Schema.String,
-	title: Schema.String
-}) {}
-
-export class GitHubReadme extends Schema.Class<GitHubReadme, {readonly brand: unique symbol}>('stash/GitHubReadme')({
-	download_url: Schema.URLFromString
-}) {}
-
 export class Reader extends Schema.Class<Reader, {readonly brand: unique symbol}>('stash/Reader')({
 	data: Schema.Struct({content: Schema.String, title: Schema.String})
 }) {}

@@ -1,4 +1,4 @@
-import {Result, Array, Effect, Function, HashSet, Schema, String, Struct, pipe, Option} from 'effect'
+import {Result, Array, Function, HashSet, Schema, String, Struct, pipe, Option} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -101,9 +101,6 @@ export const Source = Schema.Literals(['TikTok', 'X', 'Website', 'Note'])
 export type ImageType = typeof ImageType.Type
 export const ImageType = Schema.Literals(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
 
-export type CoverRevision = typeof CoverRevision.Type
-export const CoverRevision = Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{64})$/u))
-
 // Only a photo arrives as a file; links, videos among them, arrive as text.
 export type FileType = typeof FileType.Type
 export const FileType = Schema.Literal('image/jpeg')
@@ -130,13 +127,10 @@ export const NoteStatus = Schema.Literals(['organizing', 'ready', 'failed'])
 // One row of `notes`, and what the server, the web and the phone know a note by: absent is `Option.none()` in code, NULL in the row and a missing key on the wire.
 export class Note extends Model.Class<Note>('Note')({
 	author: Model.FieldOption(Schema.String),
-	body: Model.FieldOption(Schema.String),
-	content: Schema.String,
-	coverRevision: Model.FieldOption(CoverRevision),
 	createdAt: Model.DateTimeInsertFromNumber,
 	// When a deleted note goes for good; until then Undo, or saving it again, brings it back.
 	deleteAt: Model.Field({select: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
-	// The whole post as Markdown, its pictures inline as `picture:N`, and the pages it led to; absent until read the new way.
+	// The whole post as Markdown, its pictures inline as `picture:N`, and the pages it led to; absent until it is read.
 	document: Model.FieldOption(Schema.String),
 	// How a failed read's issue was classified, so retrying never guesses from its words.
 	failure: Model.FieldOption(Failure),
@@ -145,31 +139,27 @@ export class Note extends Model.Class<Note>('Note')({
 	id: NoteId,
 	// What makes a later capture this note, from `captureKey` or `imageKey`; only a new note writes it, and an older duplicate kept apart has none.
 	identity: Model.Field({insert: Schema.String, select: Schema.OptionFromNullOr(Schema.String)}),
-	image: Model.FieldOption(ImageType),
 	issue: Model.FieldOption(Schema.String),
 	// The rules the note teaches, which its tags' pages are distilled from.
 	lessons: Lesson.pipe(Schema.Array, Schema.fromJsonString, Model.FieldOption),
 	openUrl: Model.FieldOption(Schema.String),
 	// Receipt time in milliseconds and the id that brought this URL, even if its note joined another.
 	openUrlOrder: CaptureOrder.pipe(Schema.fromJsonString, Model.Sensitive, Model.FieldOption),
-	// When the document was last read whole; the pages take every note read since their last revision.
+	// When the document was last read whole; the pages take every note read since they were last written.
 	readAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	// Whose AI keys organize the note, so a restart resumes it on their behalf; it never leaves the server.
 	requester: Model.Sensitive(User.fields.id),
-	// Why reading a note saved before documents again found nothing, such as a post that is gone; it keeps what it had.
-	rereadIssue: Model.FieldOption(Schema.String),
 	retries: Model.Field({select: Schema.Natural}),
 	retryAt: Model.Field({select: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
 	// The share that saved the note again after it was deleted: Undo in the share sheet belongs to that share alone from then on.
 	savedAgainAs: Model.Field({select: Schema.OptionFromNullOr(NoteId)}),
-	screenText: Model.FieldOption(Schema.String),
+	// The site its link is from, whose icon the list shows.
+	site: Model.FieldOption(Schema.String),
 	source: Source,
 	status: NoteStatus,
 	summary: Schema.String,
 	text: Schema.String,
 	title: Schema.String,
-	topics: Model.FieldOption(Schema.String),
-	transcript: Model.FieldOption(Schema.String),
 	url: Model.FieldOption(Schema.String)
 }) {
 	static readonly table = 'notes'
@@ -178,33 +168,25 @@ export class Note extends Model.Class<Note>('Note')({
 // What the list shows per note: the note without its long texts and requester, and its tags in the order the AI gave them.
 export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	...Struct.omit(Model.fields(Note), [
-		'body',
-		'content',
 		'deleteAt',
 		'document',
 		'identity',
-		'image',
 		'lessons',
 		'openUrlOrder',
 		'readAt',
 		'requester',
-		'rereadIssue',
 		'retries',
 		'retryAt',
 		'savedAgainAs',
-		'screenText',
+		'site',
 		'source',
 		'status',
-		'text',
-		'topics',
-		'transcript'
+		'text'
 	]),
-	// The first picture of the document, the cover of a note not read whole yet.
+	// The address of its site's own icon, once Stash has it.
+	icon: Model.FieldOption(Schema.String),
+	// The first picture of the document, or the photo saved; a new read gives it a new address.
 	picture: Model.FieldOption(Schema.String),
-	// How many pictures the read document keeps, counted from its pictures; none before it is read whole. A copy saved before the count was sent reads as none, so it still opens offline.
-	pictures: Schema.Int.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
-	// Only the state of a saved copy's update goes over the wire. The provider's message stays private.
-	reread: Schema.Literals(['none', 'reading', 'failed']),
 	// The scheduler alone decides whether another attempt is due.
 	retryAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	status: NoteStatus,
@@ -246,6 +228,16 @@ export class NoteChangeVersion extends Model.Class<NoteChangeVersion>('NoteChang
 	version: Schema.Int
 }) {
 	static readonly table = 'note_changes'
+}
+
+// A site's icon, or none where it could not be had.
+export class SiteIcon extends Model.Class<SiteIcon>('SiteIcon')({
+	checkedAt: Schema.DateTimeUtcFromMillis,
+	hash: Model.FieldOption(Schema.String),
+	icon: Model.FieldOption(Schema.Uint8Array),
+	site: Schema.String
+}) {
+	static readonly table = 'site_icons'
 }
 
 // A capture id whose note was deleted, or joined another note; a resend of it never brings the note back.
@@ -301,6 +293,9 @@ function topicOf(text: string) {
 	const words = pipe(text, String.toLowerCase, String.split(/[^\p{L}\p{N}]+/u), HashSet.fromIterable)
 	return Array.findFirst(TOPIC_WORDS, entry => Array.some(entry[1], word => HashSet.has(words, word)))
 }
+
+export type TagSymbols = typeof TagSymbols.Type
+export const TagSymbols = Schema.Record(TagName, TagSymbol)
 
 // A tag's mark when the organizer named none it can draw: the topic its name says, else the one its definition says, else a plain tag.
 export function tagSymbolOf(name: string, definition = ''): TagSymbol {
@@ -397,7 +392,7 @@ export class Organization extends Schema.Class<Organization, {readonly brand: un
 export type NoteChange = typeof NoteChange.Type
 export const NoteChange = Schema.TaggedUnion({
 	fail: {failure: Failure, issue: Schema.String},
-	// The note read whole: its document replaces what an older read left, which it keeps until then.
+	// The note read whole.
 	read: {
 		author: Schema.Option(Schema.String),
 		document: Schema.String,
@@ -407,8 +402,6 @@ export const NoteChange = Schema.TaggedUnion({
 		title: Schema.String
 	},
 	remove: {into: Schema.Option(NoteId)},
-	// A note saved before documents whose post could not be read again.
-	reread: {issue: Schema.String},
 	// Organizing again on behalf of whoever asked, whose keys pay for it.
 	retry: {requester: UserId},
 	share: {capture: Capture, location: Schema.OptionFromOptional(CaptureLocation)},
@@ -428,24 +421,13 @@ export class Rule extends Schema.Class<Rule, {readonly brand: unique symbol}>('s
 	}
 }
 
-// Every revision of a tag's page stays.
-export class PageRevision extends Model.Class<PageRevision>('PageRevision')({
-	createdAt: Schema.DateTimeUtcFromMillis,
-	revision: Schema.Int,
+// The rules on a tag's page, as they were last written.
+export class WrittenPage extends Model.Class<WrittenPage>('WrittenPage')({
 	rules: Schema.fromJsonString(Schema.Array(Rule)),
 	tag: TagName
 }) {
-	static readonly table = 'page_revisions'
+	static readonly table = 'pages'
 }
-
-// A tag's page as it stands: its rules, newest revision first kept in `page_revisions`.
-export class Page extends Schema.Class<Page, {readonly brand: unique symbol}>('stash/Page')({
-	definition: Schema.Option(Schema.String),
-	revision: Schema.Int,
-	rules: Schema.Array(Rule),
-	tag: TagName,
-	updatedAt: Schema.Option(Schema.DateTimeUtcFromMillis)
-}) {}
 
 export const NotesRpcs = RpcGroup.make(
 	Rpc.make('notes.article', {error: NotesError, payload: {id: NoteId}, stream: true, success: Schema.String}),
@@ -456,6 +438,8 @@ export const NotesRpcs = RpcGroup.make(
 		success: NotesEvent
 	}),
 	Rpc.make('notes.search', {error: NotesError, payload: {query: Schema.String}, stream: true, success: MatchesEvent}),
+	// The symbol each tag wears, by its name.
+	Rpc.make('notes.symbols', {error: NotesError, stream: true, success: TagSymbols}),
 	Rpc.make('notes.capture', {error: NotesError, payload: Capture, success: NoteId}),
 	Rpc.make('notes.retry', {error: NotesError, payload: {id: NoteId}, success: Schema.Void}),
 	// Hides the note at once and deletes it for good once its time to undo is over; false when it was already deleted.

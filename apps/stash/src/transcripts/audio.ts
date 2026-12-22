@@ -24,7 +24,6 @@ import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {filterSpeech, recoverSpeech} from './speech.ts'
-import type {TranscriptionProgress} from './speech.ts'
 
 import {MediaError, Refusal, Transcript, TranscriptionResponse} from '#media/contract.ts'
 import type {MediaBudget} from '#media/contract.ts'
@@ -32,7 +31,7 @@ import {captionTranscript, LOCAL_ONLY} from '#media/media-text.ts'
 import type {Media} from '#media/server.ts'
 
 export const MAX_TRANSCRIPTION_DURATION = Duration.hours(2)
-export const NO_SPEECH = {complete: false, text: Option.none<string>()}
+export const NO_SPEECH = Option.none<string>()
 
 const transcriptOf = Effect.fnUntraced(function* (
 	response: TranscriptionResponse,
@@ -106,7 +105,7 @@ export function audioReader(
 	return Effect.fnUntraced(function* (
 		budget: MediaBudget,
 		userId: UserId,
-		input: {file: string; progress?: TranscriptionProgress; seconds: Option.Option<Duration.Duration>}
+		input: {file: string; seconds: Option.Option<Duration.Duration>}
 	) {
 		const media = yield* tools.probe(budget, input.file)
 		for (const track of Array.filter(media.streams, stream => stream.codec_type === 'subtitle')) {
@@ -118,7 +117,7 @@ export function audioReader(
 			)
 			if (converted.exitCode === 0) {
 				const transcript = captionTranscript({authored: true, vtt: new TextDecoder().decode(converted.stdout)})
-				if (String.isNonEmpty(String.trim(transcript))) return {complete: true, text: Option.some(transcript)}
+				if (String.isNonEmpty(String.trim(transcript))) return Option.some(transcript)
 			}
 		}
 		if (!Array.some(media.streams, stream => stream.codec_type === 'audio')) return NO_SPEECH
@@ -205,7 +204,6 @@ export function audioReader(
 		)
 		return yield* recoverSpeech(
 			chunks,
-			Duration.toSeconds(limit),
 			Effect.fnUntraced(function* (file, duration, index) {
 				const audio = yield* Effect.mapError(fs.readFile(path.join(work, file)), cause =>
 					MediaError.make({
@@ -251,8 +249,7 @@ export function audioReader(
 					Effect.flatMap(response => transcriptOf(response, duration, index)),
 					Effect.withSpan('Media.transcribeAudio', {attributes: {kind: 'transcribe'}})
 				)
-			}),
-			Option.fromUndefinedOr(input.progress)
+			})
 		)
 	}, Effect.scoped)
 }

@@ -24,7 +24,6 @@ import type {Component} from 'effect/ui'
 
 import {ageOf, agoOf, dayOf, inZone} from '@deslop/components/format'
 import {focusTarget} from '@deslop/components/keys'
-import {executableMark} from '@deslop/components/marks'
 import {LOADING, READY} from '@deslop/components/panes'
 import {NO_DELETIONS, deletionsOf, isDeleting, rowsRead, shownRows} from '@deslop/components/undo'
 import {blockingFailure, failedPane, readCause} from '@deslop/runtime/client/live-stream'
@@ -34,28 +33,21 @@ import {Account} from '@deslop/runtime/shared/schema'
 
 import {Action, Fetched, LoadPictures, Refused, ShareId, StashRoute, WriteFailure, articleOf, queryOf} from '#reads'
 
-import {artwork} from './artwork.gen.ts'
 import {savedMatches} from './shared.ts'
 
-import {NoteId, NoteItem, NotesError, TagName} from '#notes/contract.ts'
+import {NoteId, NoteItem, NotesError, TagName, TagSymbols, tagSymbolOf} from '#notes/contract.ts'
 import {
 	CaptureOffer,
 	DroppedItem,
 	captureTarget,
-	coverPath,
 	isYouTube,
 	openTarget,
 	FROM,
 	Query,
+	siteOf,
 	sourceOf
 } from '#notes/shared.ts'
 import {tagLabel} from '#rules/shared.ts'
-
-const SITES: Readonly<Record<string, string>> = {
-	'developer.chrome.com': 'Chrome',
-	'nodejs.org': 'Node.js',
-	'typescriptlang.org': 'TypeScript'
-}
 
 export type ReadFailure = typeof ReadFailure.Type
 export const ReadFailure = Schema.Union([
@@ -110,11 +102,17 @@ export const Model = Schema.Struct({
 	notes: ReadNotes,
 	problem: Schema.OptionFromUndefinedOr(Schema.String),
 	refused: Schema.Array(Refused),
+	// Counts the taps on the row of the note already open, which lead it to its top.
+	returns: Schema.Int,
 	// A search typed on a note went back to the list, whose address takes the search once it lands.
 	retyped: Schema.Boolean,
 	route: StashRoute,
 	savedSignOut: Schema.Boolean,
 	search: Schema.Struct({result: ReadMatches, revision: Schema.Int, text: Schema.String}),
+	// The symbol each tag wears, as the organizer chose it.
+	symbols: AsyncResult.Schema({error: ReadFailure, success: TagSymbols}),
+	// The tags in the order they first stood in, so none moves under a finger as notes come and go.
+	tags: Schema.Array(TagName),
 	// The rows' pictures this device keeps, by their picture's key, as local files: the iPhone draws them offline and never sends its session to fetch them while drawing.
 	thumbnails: Schema.Record(Schema.String, Thumbnail),
 	// The open note's picture the viewer shows over everything, by its key, until it closes or the note goes.
@@ -130,6 +128,8 @@ export const Message = UiSchema.TaggedEnum({
 	ApplyTag: {tag: TagName},
 	Article: {id: NoteId, result: Model.fields.article},
 	Back: {},
+	// The note the open Duo shows by itself is being read, so it becomes the one chosen.
+	Choose: {id: NoteId},
 	// Escape in the web's search field, or leaving it empty.
 	CloseSearch: {},
 	// The viewer's close, a swipe down on the iPhone, Escape or a click outside the picture on the web.
@@ -166,6 +166,7 @@ export const Message = UiSchema.TaggedEnum({
 		problem: Schema.OptionFromUndefinedOr(Schema.String),
 		saved: Schema.Option(NoteId)
 	},
+	Symbols: {result: Model.fields.symbols},
 	// Pictures that arrived, or could not be kept or drawn, since the last ones.
 	Thumbnails: {fetched: Schema.Array(Fetched)},
 	// Brings back the note deleted last.
@@ -196,11 +197,14 @@ export function initialModel(route: StashRoute): Model {
 		notes: AsyncResult.initial(),
 		problem: Option.none(),
 		refused: [],
+		returns: 0,
 		retyped: false,
 		route,
 		savedSignOut: false,
 		// A reload or a link keeps the search its address carries.
 		search: {result: AsyncResult.initial(), revision: 0, text: Option.getOrElse(queryOf(route), Function.constant(''))},
+		symbols: AsyncResult.initial(),
+		tags: [],
 		thumbnails: {},
 		viewing: Option.none(),
 		waiting: [],
@@ -233,14 +237,12 @@ function writtenNote(action: Action) {
 
 // Whether two readings of a note left it read the same: a repeat share that only moves its original link, or tags rebalanced apart from any read, is no read.
 const sameRead = Schema.toEquivalence(
-	NoteItem.json.mapFields(
-		Struct.pick(['coverRevision', 'failure', 'issue', 'pictures', 'reread', 'retryAt', 'status', 'summary', 'title'])
-	)
+	NoteItem.json.mapFields(Struct.pick(['failure', 'issue', 'picture', 'retryAt', 'status', 'summary', 'title']))
 )
 
-// Whether the server is reading a note now: a first read, or a kept copy being read again.
+// Whether the server is reading a note now.
 export function isReading(note: NoteItem) {
-	return note.status === 'organizing' || note.reread === 'reading'
+	return note.status === 'organizing'
 }
 
 // Whether a retried note's read is over: gone, or no longer reading once it was seen reading or came back changed.
@@ -373,6 +375,32 @@ export function fetchedPictures(model: Model, fetched: readonly Fetched[]) {
 	}
 }
 
+// A tag of the rail and how many notes carry it.
+export type TagCount = {readonly count: number; readonly tag: TagName}
+
+// Every tag and how many notes carry it, the most used first, then by name, counted once per list.
+const counts = new WeakMap<readonly NoteItem[], readonly TagCount[]>()
+
+function tagCounts(notes: readonly NoteItem[]) {
+	const known = counts.get(notes)
+	if (Predicate.isNotUndefined(known)) return known
+	const counted = pipe(
+		notes,
+		Array.flatMap(Struct.get('tags')),
+		Array.groupBy(Function.identity),
+		Record.values,
+		Array.map(found => ({count: found.length, tag: Array.headNonEmpty(found)}) satisfies TagCount),
+		Array.sort(
+			Order.combine(
+				Order.flip(Order.mapInput(Order.Number, (entry: TagCount) => entry.count)),
+				Order.mapInput(Order.String, (entry: TagCount) => entry.tag)
+			)
+		)
+	)
+	counts.set(notes, counted)
+	return counted
+}
+
 // New notes arrived: a retried note stops waiting once its read landed, and a deleted note stays hidden until the read drops it.
 export function landed(model: Model, notes: Model['notes']) {
 	const listed = Option.getOrElse(AsyncResult.value(notes), Array.empty<NoteItem>)
@@ -396,6 +424,7 @@ export function landed(model: Model, notes: Model['notes']) {
 				rowsRead(model.deletions, read, () => Option.getOrUndefined(AsyncResult.value(model.notes)) !== read)
 		}),
 		notes,
+		tags: Array.union(model.tags, Array.map(tagCounts(listed), Struct.get('tag'))),
 		thumbnails:
 			AsyncResult.isSuccess(notes) && !AsyncResult.isSuccess(model.notes) ? retryPictures(model) : model.thumbnails,
 		waiting
@@ -466,7 +495,7 @@ export function writing(model: Model) {
 	return Array.some(model.waiting, found => !found.settled) || isDeleting(model.deletions)
 }
 
-// Source marks are bundled. Never send a saved URL to an icon service. The notes view names a save's source with the same words.
+// Where a link is from, in words, and the symbol that stands for it where it has no picture. The notes view names a save's source with the same words.
 export function sourceMark(link: Option.Option<string>, options: {readonly photo: boolean}) {
 	return Option.match(link, {
 		onNone: () => ({
@@ -475,31 +504,10 @@ export function sourceMark(link: Option.Option<string>, options: {readonly photo
 		}),
 		onSome: href => {
 			const site = sourceOf(href)
-			if (site === 'X') return {label: site, pale: true, source: artwork.x}
-			if (site === 'TikTok') return {label: site, pale: true, source: artwork.tiktok}
-			if (isYouTube(href)) return {label: 'YouTube', source: artwork.youtube}
-			const host = String.replace(new URL(href).hostname, /^www\./u, '')
-			if (host === 'github.com' || host === 'gist.github.com') {
-				return {label: 'GitHub', pale: true, source: artwork.github}
-			}
-
-			return pipe(
-				Record.get(SITES, host),
-				Option.flatMap(name => Option.map(executableMark(name), source => ({label: name, source}))),
-				Option.getOrElse(() => ({label: host, symbol: 'link' as const}))
-			)
+			if (site === 'X' || site === 'TikTok') return {label: site, symbol: 'link' as const}
+			return {label: isYouTube(href) ? 'YouTube' : siteOf(href), symbol: 'link' as const}
 		}
 	})
-}
-
-// New shares use the URL as the provisional title and older sites often saved the hostname as author.
-function caption(value: string) {
-	return Option.liftPredicate(
-		String.trim(value),
-		text =>
-			String.isNonEmpty(text) &&
-			Option.isNone(String.match(text, /^(?:https?:\/\/|(?:[\w-]+\.)+[a-z]{2,}(?:[/?#:]|$))/iu))
-	)
 }
 
 // Resolve the device zone and its day once per clock tick, including after a change of zone.
@@ -520,73 +528,110 @@ export function localToday(now: DateTime.Utc) {
 	return localClock(now).day
 }
 
-function localDay(at: DateTime.Utc, now: DateTime.Utc) {
-	return dayOf(DateTime.setZone(at, localClock(now).zone), now)
-}
-
 // Saved within the last day: its row carries the new mark and ends on its age rather than its day.
 function isFresh(at: DateTime.Utc, now: DateTime.Utc) {
 	return Duration.toHours(DateTime.distance(at, now)) < 24
 }
 
-// When a note was saved, as its row's trailing figure: its age within a day, as `now` or `2 h`, else its day, as `13 Dec`.
-function savedFigure(at: DateTime.Utc, now: DateTime.Utc) {
-	return isFresh(at, now) ? ageOf(at, now) : localDay(at, now)
+// When a note was saved, as the iPhone's list says it: `now`, `24 min` or `2 h` within a day, then `Yesterday`, else its `day`, as `20 Dec`.
+function savedSince(at: DateTime.Utc, now: DateTime.Utc, day: string) {
+	const distance = DateTime.distance(at, now)
+	const minutes = Math.floor(Duration.toMinutes(distance))
+	if (minutes < 1) return 'now'
+	if (minutes < 60) return `${minutes}\u00a0min`
+	if (isFresh(at, now)) return `${Math.floor(minutes / 60)}\u00a0h`
+	if (minutes >= 48 * 60) return day
+	const zone = localClock(now).zone
+	const yesterday = pipe(now, DateTime.setZone(zone), DateTime.subtract({days: 1}))
+	return DateTime.formatIsoDate(DateTime.setZone(at, zone)) === DateTime.formatIsoDate(yesterday) ? 'Yesterday' : day
 }
 
 export function noteRow(note: NoteItem, now: DateTime.Utc) {
 	const link = openTarget(note)
 	const photo = Option.isSome(note.file)
-	const day = localDay(note.createdAt, now)
+	const day = dayOf(DateTime.setZone(note.createdAt, localClock(now).zone), now)
+	const fresh = isFresh(note.createdAt, now)
 	const mark = sourceMark(link, {photo})
-	const cover = Option.fromUndefinedOr(coverPath(note))
 	// Only the listing's own saved, revisioned pictures (including generated video stills) can be requested.
 	const prefix = `/api/notes/${note.id}/pictures/`
-	const picture = pipe(
+	const picture = Option.filter(
 		note.picture,
-		Option.filter(
-			path =>
-				String.startsWith(path, prefix) &&
-				Option.isSome(String.match(String.slice(path, prefix.length), /^\d{1,4}(?:\?v=\.read-[a-zA-Z0-9]+)?$/u))
-		),
-		Option.orElse(() => cover)
+		path =>
+			String.startsWith(path, prefix) &&
+			Option.isSome(String.match(String.slice(path, prefix.length), /^\d{1,4}(?:\?v=\.read-[a-zA-Z0-9]+)?$/u))
 	)
-	const author = Option.flatMap(note.author, caption)
+	// Older sites were saved with their address as the author.
+	const author = pipe(
+		note.author,
+		Option.map(String.trim),
+		Option.filter(
+			name =>
+				String.isNonEmpty(name) &&
+				!Array.some(Array.getSomes([link, note.url]), href =>
+					String.includes(`${new URL(href).hostname}/`, `${name}/`)
+				) &&
+				Option.isNone(String.match(name, /^https?:\/\//iu))
+		)
+	)
+	// Only the listing's own kept icons can be requested, never an address a note brings.
+	const icon = Option.filter(note.icon, String.startsWith('/api/icons/'))
+	const from = pipe(
+		author,
+		Option.filter(name => name !== mark.label),
+		Option.match({
+			onNone: () => ({short: mark.label, whole: mark.label}),
+			onSome: name => ({short: name, whole: `${name} on ${mark.label}`})
+		})
+	)
 	return {
 		author,
-		// Who posted it, as "lena.makes"; the source is carried by its mark.
-		byline: Option.getOrElse(author, Function.constant('')),
-		cover,
 		// The day it was saved, as "13 Dec".
 		day,
 		description: note.summary,
-		// Where it is from, under its title: a site's domain, as `example.com`, or the platform, as `X`.
-		facts: mark.label,
+		// Who posted it, under its title, where its site's icon says the rest: `lena.makes`, else `lena.makes on X`, or the site alone, as `example.com`.
+		facts: Option.isSome(icon) ? from.short : from.whole,
 		// When it was saved as its row ends: `now`, `2 h`, or `13 Dec`.
-		figure: savedFigure(note.createdAt, now),
+		figure: fresh ? ageOf(note.createdAt, now) : day,
 		// Saved within the last day, which its row marks as new.
-		fresh: isFresh(note.createdAt, now),
+		fresh,
+		// Who posted it and where, in words, as `lena.makes on X`.
+		from: from.whole,
+		// Its site's own icon, by its key.
+		icon,
 		id: note.id,
 		link,
 		mark,
 		picture,
+		since: savedSince(note.createdAt, now, day),
 		title:
 			photo && note.status !== 'ready'
 				? `Photo · ${day} ${inZone(DateTime.setZone(note.createdAt, localClock(now).zone), 'second')}`
-				: Option.getOrElse(caption(note.title), () =>
-						Option.match(link, {
-							onNone: () => mark.label,
-							onSome: href => String.replace(href, /^https?:\/\/(?:www\.)?|\/?(?:[?#].*)?$/giu, '')
-						})
+				: pipe(
+						Option.some(String.trim(note.title)),
+						// New shares use the URL as the provisional title.
+						Option.filter(
+							text =>
+								String.isNonEmpty(text) &&
+								Option.isNone(String.match(text, /^(?:https?:\/\/|(?:[\w-]+\.)+[a-z]{2,}(?:[/?#:]|$))/iu))
+						),
+						Option.orElse(() =>
+							Option.map(link, href => String.replace(href, /^https?:\/\/(?:www\.)?|\/?(?:[?#].*)?$/giu, ''))
+						),
+						Option.getOrElse(Function.constant(mark.label))
 					),
 		// When it was saved, in words: `24m ago` within a day, else `13 Dec`.
-		when: isFresh(note.createdAt, now) ? String.uncapitalize(agoOf(note.createdAt, now)) : day
+		when: fresh ? String.uncapitalize(agoOf(note.createdAt, now)) : day
 	}
 }
 
-// On a failed document picture, try the independently kept original cover before the source mark.
+// A note's picture, unless it would not load.
 export function availablePicture(thumbnails: Model['thumbnails'], note: ReturnType<typeof noteRow>) {
-	return Array.findFirst(Array.getSomes([note.picture, note.cover]), key => thumbnails[key] !== 'failed')
+	return Option.filter(note.picture, key => thumbnails[key] !== 'failed')
+}
+
+// A note's site icon, unless it would not load.
+export function availableIcon(thumbnails: Model['thumbnails'], note: ReturnType<typeof noteRow>) {
+	return Option.filter(note.icon, key => thumbnails[key] !== 'failed')
 }
 
 // The picture a list says would not load, by its key: it names one the device never got by that, and one it keeps by its file.
@@ -653,39 +698,24 @@ export function tagMatches(notes: readonly NoteItem[], query: string) {
 	})
 }
 
-// A tag of the rail and how many notes carry it.
-export type TagCount = {readonly count: number; readonly tag: TagName}
-
-// Every tag and how many notes carry it, the most used first, then by name, counted once per list.
-const counts = new WeakMap<readonly NoteItem[], readonly TagCount[]>()
-
-function tagCounts(notes: readonly NoteItem[]) {
-	const known = counts.get(notes)
-	if (Predicate.isNotUndefined(known)) return known
-	const counted = pipe(
-		notes,
-		Array.flatMap(Struct.get('tags')),
-		Array.groupBy(Function.identity),
-		Record.values,
-		Array.map(found => ({count: found.length, tag: Array.headNonEmpty(found)}) satisfies TagCount),
-		Array.sort(
-			Order.combine(
-				Order.flip(Order.mapInput(Order.Number, (entry: TagCount) => entry.count)),
-				Order.mapInput(Order.String, (entry: TagCount) => entry.tag)
-			)
-		)
+// The symbol a tag wears: the organizer's, or the one its name says until that is read.
+export function symbolOf(model: Model, tag: TagName) {
+	return pipe(
+		AsyncResult.value(model.symbols),
+		Option.flatMap(symbols => Record.get(symbols, tag)),
+		Option.getOrElse(() => tagSymbolOf(tag))
 	)
-	counts.set(notes, counted)
-	return counted
 }
 
-// The tags over the list, the most used first, then by name: each a tap from narrowing the notes to it, the one chosen marked, chosen only while a note carries it. None while a search runs, which looks through every note, or with fewer than two tags to choose between and none chosen, so a chosen tag always keeps All in reach.
+// The tags over the list, the most used first, then by name, as they stood when Stash opened: each a tap from narrowing the notes to it, the one chosen marked, chosen only while a note carries it. None while a search runs, which looks through every note, or with fewer than two tags to choose between and none chosen, so a chosen tag always keeps All in reach.
 export function tagRail(
 	notes: readonly NoteItem[],
-	options: {readonly query: string; readonly tag: Option.Option<TagName>}
+	options: {readonly order: readonly TagName[]; readonly query: string; readonly tag: Option.Option<TagName>}
 ) {
 	const searching = String.isNonEmpty(String.trim(options.query))
-	const tags = tagCounts(notes)
+	const places = Record.fromEntries(Array.map(options.order, (tag, at) => [tag, at]))
+	// One not seen before stands after them.
+	const tags = Array.sortWith(tagCounts(notes), entry => places[entry.tag] ?? options.order.length, Order.Number)
 	const chosen = Option.filter(options.tag, tag => !searching && Array.some(tags, entry => entry.tag === tag))
 	return {chosen, tags: !searching && (tags.length > 1 || Option.isSome(chosen)) ? tags : Array.empty<TagCount>()}
 }

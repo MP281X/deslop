@@ -42,12 +42,6 @@ export const balanceTags = Effect.fn('Pages.rebalance')(function* (userId: UserI
 			WHERE note_tags.tag = ${tag} ORDER BY notes.createdAt DESC, notes.id DESC
 		`
 	})
-	const unread = SqlSchema.findOne({
-		Request: Schema.Void,
-		Result: Schema.Struct({count: Schema.Int}),
-		execute: () =>
-			sql`SELECT count(*) AS count FROM saved_notes WHERE document IS NULL AND rereadIssue IS NULL AND status = 'ready'`
-	})
 
 	const split = Effect.fnUntraced(function* (
 		tag: TagRow,
@@ -140,19 +134,18 @@ export const balanceTags = Effect.fn('Pages.rebalance')(function* (userId: UserI
 				yield* sql`DELETE FROM note_tags WHERE tag = ${tag.name}`
 				yield* sql`DELETE FROM tags WHERE name = ${tag.name}`
 				// Its page goes with it, so a later tag of the same name starts from its own notes.
-				yield* sql`DELETE FROM page_revisions WHERE tag = ${tag.name}`
+				yield* sql`DELETE FROM pages WHERE tag = ${tag.name}`
 				yield* indexTags(sql, sql`id IN ${sql.in(ids)}`)
 				return true
 			}),
 			sql.withTransaction,
 			asNotesError,
-			Effect.tap(changed => (changed ? Reactivity.invalidate({noteDetail: ids, notes: [], pages: []}) : Effect.void))
+			Effect.tap(changed => (changed ? Reactivity.invalidate({noteDetail: ids, notes: []}) : Effect.void))
 		)
 	})
 
 	// Refresh the census only after a move. A pass over balanced tags reads it once.
 	const initial = yield* tags
-	if ((yield* asNotesError(unread())).count > 0) return initial
 	const now = yield* DateTime.now
 	return yield* Effect.reduce(
 		initial,

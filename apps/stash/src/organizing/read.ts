@@ -31,7 +31,6 @@ import {Media} from '#media/server.ts'
 import {commentOf, fitPictures, hasVideo, parseUrl, webUrl} from '#notes/content.ts'
 import {Extraction, NoteId, NotesError, Organization, Picture, TagName} from '#notes/contract.ts'
 import type {Note} from '#notes/contract.ts'
-import {coverName} from '#notes/cover.ts'
 import {Notes} from '#notes/server.ts'
 import {canonical, captureTarget, sourceOf, UNCONFIRMED} from '#notes/shared.ts'
 import {asNotesError} from '#notes/writes.ts'
@@ -104,26 +103,24 @@ function* makeReader() {
 		const [details, stills] = yield* Effect.all(
 			[
 				transcripts.read(budget, userId, url, Option.some(video)).pipe(
-					Effect.flatMap(found =>
-						Effect.map(
-							found.transcript(() => Effect.void),
-							answer => Heard.make({info: found.info, transcript: Option.getOrElse(answer.text, Function.constant(''))})
-						)
-					),
-					Effect.mapError(cause => {
-						if (Option.contains(cause.reason, 'Unconfirmed')) {
+					Effect.mapBoth({
+						onFailure: cause => {
+							if (Option.contains(cause.reason, 'Unconfirmed')) {
+								return NotesError.make({
+									cause: Option.some(cause),
+									message: UNCONFIRMED,
+									reason: Option.some('Unconfirmed')
+								})
+							}
+							const refused = Option.contains(cause.reason, 'Refused')
 							return NotesError.make({
 								cause: Option.some(cause),
-								message: UNCONFIRMED,
-								reason: Option.some('Unconfirmed')
+								message: refused ? Struct.get(cause, 'message') : 'Stash could not hear the video.',
+								reason: Option.some(refused ? 'Unavailable' : 'Unreachable')
 							})
-						}
-						const refused = Option.contains(cause.reason, 'Refused')
-						return NotesError.make({
-							cause: Option.some(cause),
-							message: refused ? Struct.get(cause, 'message') : 'Stash could not hear the video.',
-							reason: Option.some(refused ? 'Unavailable' : 'Unreachable')
-						})
+						},
+						onSuccess: found =>
+							Heard.make({info: found.info, transcript: Option.getOrElse(found.transcript, Function.constant(''))})
 					}),
 					effect => step(name, Heard, effect)
 				),
@@ -240,14 +237,12 @@ function* makeReader() {
 	const documentOf = Effect.fnUntraced(function* (note: Note, step: Step) {
 		const comment = String.trim(note.text)
 		if (Option.isSome(note.file)) {
-			const photo = yield* Effect.mapError(
-				fs.readFile(path.join(notes.directories.images, coverName(note.id, 'original'))),
-				cause =>
-					NotesError.make({
-						cause: Option.some(cause),
-						message: 'The saved photo could not be read.',
-						reason: Option.some('UnreadablePhoto')
-					})
+			const photo = yield* Effect.mapError(fs.readFile(path.join(notes.directories.images, note.id)), cause =>
+				NotesError.make({
+					cause: Option.some(cause),
+					message: 'The saved photo could not be read.',
+					reason: Option.some('UnreadablePhoto')
+				})
 			)
 			return {
 				author: Option.none<string>(),

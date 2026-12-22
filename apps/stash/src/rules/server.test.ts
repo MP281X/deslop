@@ -79,7 +79,7 @@ const pageWhere = Effect.fnUntraced(function* (check: (page: string) => boolean)
 
 it.layer(fixture)(test =>
 	test.effect(
-		'keeps a revision that only moved a heading or cited another note, and hides deleted notes and dead tags',
+		'writes a page that only moved a heading or cited another note, and hides deleted notes and dead tags',
 		Effect.fnUntraced(function* () {
 			yield* read(FIRST)
 			yield* pageWhere(String.includes('## Layout\n- Align to a grid'))

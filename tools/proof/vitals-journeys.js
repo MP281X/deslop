@@ -16,8 +16,8 @@ function seedStash(db, now) {
 	const tag = db.prepare('INSERT OR IGNORE INTO tags (name, definition, createdAt) VALUES (?, NULL, ?)')
 	for (const name of TOPICS) tag.run(name, now - 40 * DAY)
 	const note = db.prepare(
-		`INSERT INTO notes (id, createdAt, requester, source, status, title, summary, text, content, url, identity, readAt, document)
-		VALUES (?, ?, 'github:0', 'Website', 'ready', ?, ?, ?, ?, ?, ?, ?, ?)`
+		`INSERT INTO notes (id, createdAt, requester, source, status, title, summary, text, url, identity, readAt, document)
+		VALUES (?, ?, 'github:0', 'Website', 'ready', ?, ?, ?, ?, ?, ?, ?)`
 	)
 	const tagged = db.prepare('INSERT INTO note_tags (noteId, tag, position) VALUES (?, ?, ?)')
 	for (let index = 0; index < 40; index++) {
@@ -31,7 +31,6 @@ function seedStash(db, now) {
 			now - index * 5 * HOUR,
 			title,
 			summary,
-			text,
 			text,
 			`https://example.com/${topic}/${index + 1}`,
 			`scratch:${index + 1}`,

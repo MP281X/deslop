@@ -19,7 +19,7 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 import {commentOf} from './content.ts'
 import {CaptureLocation, Note, NoteChangeResult} from './contract.ts'
 import type {Capture, Failure, FileType, NoteChange, NoteId} from './contract.ts'
-import {captureTarget, sourceOf} from './shared.ts'
+import {captureTarget, siteOf, sourceOf} from './shared.ts'
 
 const earlier = Order.isLessThan(Order.Tuple([DateTime.Order, Order.String]))
 
@@ -75,13 +75,7 @@ export function changeNote(note: Note, update: NoteChange) {
 						onNone: () => ({}),
 						onSome: found => ({openUrl: Option.some(found.url), openUrlOrder: Option.some(found.order)})
 					}),
-					...(String.isEmpty(words)
-						? {}
-						: {
-								// Words saved after the organization read the note stay visible under its body as the owner's own lines, without paying for another pass.
-								body: Option.map(note.body, body => `${body}\n> ${words}`),
-								text: `${note.text}\n${words}`
-							})
+					...(String.isEmpty(words) ? {} : {text: `${note.text}\n${words}`})
 				}
 			})
 		}),
@@ -90,25 +84,16 @@ export function changeNote(note: Note, update: NoteChange) {
 				note: {
 					...fields,
 					author: Option.orElse(change.author, () => note.author),
-					body: Option.none(),
-					content: '',
 					document: Option.some(change.document),
 					failure: Option.none(),
 					issue: Option.none(),
 					lessons: Option.some(change.lessons),
 					readAt: Option.some(change.readAt),
-					rereadIssue: Option.none(),
-					screenText: Option.none(),
 					status: 'ready' as const,
 					summary: change.summary,
-					title: change.title,
-					topics: Option.none(),
-					transcript: Option.none()
+					title: change.title
 				}
 			})
-		),
-		Match.tag('reread', change =>
-			NoteChangeResult.cases.Changed.make({note: {...fields, rereadIssue: Option.some(change.issue)}})
 		),
 		Match.tag('fail', change =>
 			NoteChangeResult.cases.Changed.make({
@@ -158,23 +143,18 @@ export function newNote(
 ) {
 	return {
 		author: Option.none(),
-		body: Option.none(),
-		content: '',
-		coverRevision: Option.as(file, 'original'),
 		document: Option.none(),
 		failure: Option.none(),
 		file,
 		id: input.id,
 		identity,
-		image: file,
 		issue: Option.none(),
 		lessons: Option.none(),
 		openUrl: Option.map(location, Struct.get('url')),
 		openUrlOrder: Option.map(location, Struct.get('order')),
 		readAt: Option.none(),
 		requester,
-		rereadIssue: Option.none(),
-		screenText: Option.none(),
+		site: Option.map(url, siteOf),
 		source: Option.match(url, {onNone: Function.constant('Note' as const), onSome: sourceOf}),
 		status: 'organizing' as const,
 		summary: '',
@@ -189,8 +169,6 @@ export function newNote(
 				),
 			onSome: Function.constant('photo')
 		}),
-		topics: Option.none(),
-		transcript: Option.none(),
 		url
 	} satisfies Omit<typeof Note.insert.Type, 'createdAt'>
 }
