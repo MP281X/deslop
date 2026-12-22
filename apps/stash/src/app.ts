@@ -573,18 +573,28 @@ const Screen = Component.define({
 				),
 				Option.match({
 					onNone: () => settled($, input),
-					// A link saved again after its note was deleted takes that delete back, whichever of the two the server ran first.
-					onSome: undone =>
-						openArticle(
-							$.set({
-								...settle($.model, input),
-								capturing: Option.none(),
-								deletions: undone.deletions,
-								duplicate: input.saved,
-								emptied: Option.none()
-							}),
-							undone.row.id
-						).run(restore(undone))
+					// A link saved again after its note was deleted brings it back: the save waited for the delete, so the server has done it. Only a delete never confirmed may still run, so that one is undone too.
+					onSome: undone => {
+						const answered = Array.some(
+							$.model.deletions.items,
+							item => item.attempt === undone.attempt && item.stage === 'deleted'
+						)
+						const next = {
+							...settle($.model, input),
+							capturing: Option.none<NoteId>(),
+							deletions: answered
+								? undoAnswered(undone.deletions, {
+										attempt: undone.attempt,
+										failure: Option.none(),
+										listed: valueOf($.model.notes)
+									}).deletions
+								: undone.deletions,
+							duplicate: input.saved,
+							emptied: Option.none<NoteId>()
+						}
+						const opened = openArticle($.set(showing($.model, next)), undone.row.id)
+						return answered ? opened : opened.run(restore(undone))
+					}
 				})
 			),
 		// A picture that fails while the viewer shows it closes the viewer for good, so a retry never reopens it unasked.

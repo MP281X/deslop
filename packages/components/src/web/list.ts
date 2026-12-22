@@ -78,7 +78,7 @@ function press(key: string) {
 		)
 }
 
-// The click that ends a press which already did its work: a finger lifted off its menu, or a press that only closed one. Enter's click, which no pointer made, still counts.
+// The click that ends a press which only closed a menu. Enter's click, which no pointer made, still counts.
 function swallow(event: MouseEvent) {
 	if (event.detail === 0) return
 	event.preventDefault()
@@ -103,6 +103,8 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 	const pending = MutableRef.make(Option.none<number>())
 	// Until when Delete leaves the rows alone: the row that takes focus from a deleted one stands a moment first, so a double press takes one.
 	const settles = MutableRef.make(0)
+	// A finger rests on the menu it opened, until it lifts.
+	const held = MutableRef.make(false)
 
 	function countOf() {
 		return pipe(node.dataset['count'] ?? '', Number.parse, Option.getOrElse(Function.constant(0)))
@@ -201,6 +203,10 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			drawn.hidePopover()
 			if (event.button === 0) addEventListener('click', swallow, {capture: true, once: true})
 		})
+	}
+	// That finger lifting is no press of the row or the menu under it, which would take focus or run an item.
+	function onLift(event: TouchEvent) {
+		if (MutableRef.getAndSet(held, false)) event.preventDefault()
 	}
 	// Focus gone elsewhere, such as to the search ⌘K opens, closes the menu.
 	function onFocus(event: FocusEvent) {
@@ -319,6 +325,8 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			observer.observe(node, {attributeFilter: ['aria-current', 'data-asked'], childList: true, subtree: true})
 			node.addEventListener('focusin', settle)
 			node.addEventListener('contextmenu', onContextMenu)
+			node.addEventListener('touchend', onLift)
+			node.addEventListener('touchcancel', onLift)
 			// The page's own keys wait at the window, so one a list takes is never taken twice.
 			document.addEventListener('keydown', onRowKey)
 			document.addEventListener('keydown', onMenuKey)
@@ -329,6 +337,8 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 				observer.disconnect()
 				node.removeEventListener('focusin', settle)
 				node.removeEventListener('contextmenu', onContextMenu)
+				node.removeEventListener('touchend', onLift)
+				node.removeEventListener('touchcancel', onLift)
 				document.removeEventListener('keydown', onRowKey)
 				document.removeEventListener('keydown', onMenuKey)
 				document.removeEventListener('focusin', onFocus)
@@ -358,7 +368,7 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 				Effect.sync(() => {
 					// A browser that sends its own contextmenu has opened it by now.
 					if (Option.isSome(openMenu())) return
-					addEventListener('click', swallow, {capture: true, once: true})
+					MutableRef.set(held, true)
 					down.target?.dispatchEvent(
 						new MouseEvent('contextmenu', {
 							bubbles: true,

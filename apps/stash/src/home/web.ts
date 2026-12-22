@@ -157,7 +157,12 @@ export function Stash(h: WebHost, screen: StashScreen) {
 						// How many notes need a look, which it opens under it with Read again in each row; nothing while none does.
 						!screen.home.verdict.ok &&
 							Table(h, {
-								columns: TRACKS,
+								// Its rows share the table's columns, whose gaps come out of a fixed width.
+								columns: [
+									COLUMNS.name,
+									{...COLUMNS.picture, width: 'max-content'},
+									{...COLUMNS.figure, width: 'max-content'}
+								],
 								groups: [
 									VerdictRow(h, {
 										expanded: screen.home.lookOpen,
