@@ -11,6 +11,7 @@ import {metricStorage} from './metric-storage.ts'
 import {serviceRuns} from './service-runs.ts'
 
 import {
+	DroppedTrace,
 	LOG_LEVELS,
 	Log,
 	Span,
@@ -41,8 +42,8 @@ const MCP_LISTINGS = [
 	'tools/list'
 ]
 
-// How many spans, and how many logs, one batch deletes, so it gives the database back within a few milliseconds.
-export const REMOVED_ROWS = 512
+// How many spans one batch deletes, so it gives the database back within a few milliseconds.
+export const REMOVED_SPANS = 512
 // How many earlier runs of a name are read to find its app's own, as apps share names such as `sqlite`.
 const EARLIER_RUNS = 32
 
@@ -328,7 +329,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 		return sql`(
 			SELECT * FROM (
 				SELECT *, sum(spans) OVER (ORDER BY receivedAt, id) AS held FROM (SELECT * FROM ${traces} ORDER BY receivedAt, id LIMIT 128)
-			) WHERE held <= ${REMOVED_ROWS} OR held = spans
+			) WHERE held <= ${REMOVED_SPANS} OR held = spans
 		)`
 	}
 	const findVictims = SqlSchema.findAll({
@@ -358,22 +359,23 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			WHERE id IN (SELECT value FROM json_each(${yield* encodeIds(Array.dedupe(Array.getSomes(Array.map(rows, Struct.get('statement')))))}))
 			AND NOT EXISTS (SELECT 1 FROM spans WHERE statement = statements.id)`
 	})
-	// Deletes these traces with all they hold. One can hold a hundred thousand spans, so a batch lets go of a bounded number. While more are left the traces are out of every page, under an id no late span can name, and the oldest there are, so the next batch goes on with them.
+	// Deletes the spans of traces that are gone, a bounded number at a time, as one trace can hold a hundred thousand; whether there were any. A new trace takes the id after the last one, so spans that stand at or past it all go at once.
+	const dropSpans = Effect.fnUntraced(function* () {
+		const gone = yield* decodeSpans(
+			yield* sql`DELETE FROM ${sql(StoredSpan.table)} WHERE id IN (
+				SELECT spans.id FROM dropped_traces CROSS JOIN spans ON spans.trace = dropped_traces.trace
+				LIMIT iif((SELECT max(trace) FROM dropped_traces) > (SELECT coalesce(max(id), 0) FROM traces), -1, ${REMOVED_SPANS})
+			) RETURNING resource, statement`
+		)
+		if (Array.isReadonlyArrayEmpty(gone)) return false
+		yield* sql`DELETE FROM ${sql(DroppedTrace.table)} WHERE NOT EXISTS (SELECT 1 FROM spans WHERE trace = dropped_traces.trace)`
+		yield* deleteOrphans(gone)
+		return true
+	})
+	// Deletes these traces with their logs and links, then the first of their spans. Whatever spans are left belong to no trace: no page shows them, no late span joins them, and `dropSpans` goes on with them.
 	const removeTraces = Effect.fnUntraced(function* (rows: readonly TraceChange[]) {
 		if (Array.isReadonlyArrayEmpty(rows)) return {changed: false, ids: []}
 		const victims = sql`(SELECT value FROM json_each(${yield* encodeIds(Array.map(rows, Struct.get('trace')))}))`
-		const some = yield* decodeSpans(
-			yield* sql`DELETE FROM ${sql(StoredSpan.table)} WHERE id IN (
-				SELECT spans.id FROM traces CROSS JOIN spans ON spans.trace = traces.id
-				WHERE traces.id IN ${victims} AND spans.span IS NOT traces.root LIMIT ${REMOVED_ROWS}
-			) RETURNING resource, statement`
-		)
-		const logs = yield* decodeSpans(
-			yield* sql`DELETE FROM ${sql(StoredLog.table)} WHERE id IN (
-				SELECT id FROM logs WHERE trace IN ${victims} LIMIT ${REMOVED_ROWS}
-			) RETURNING resource, NULL AS statement`
-		)
-		yield* deleteOrphans([...some, ...logs])
 		const keys = yield* changesOf(
 			rows,
 			yield* decodeEndpoints(
@@ -385,26 +387,24 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 		`
 			)
 		)
-		if (some.length === REMOVED_ROWS || logs.length === REMOVED_ROWS) {
-			yield* sql`UPDATE traces SET traceId = randomblob(16), receivedAt = 0, waits = 1 WHERE id IN ${victims}`
-			return keys
-		}
-		const rest = yield* decodeSpans(
+		const named = yield* decodeSpans(
 			yield* sql`
 			SELECT resource, NULL AS statement FROM traces WHERE id IN ${victims}
-			UNION SELECT resource, statement FROM spans WHERE trace IN ${victims}
+			UNION SELECT resource, NULL FROM logs WHERE trace IN ${victims}
 		`
 		)
+		yield* sql`INSERT INTO ${sql(DroppedTrace.table)} SELECT DISTINCT trace FROM spans WHERE trace IN ${victims}`
 		yield* sql`DELETE FROM ${sql(StoredSpanLink.table)} WHERE trace IN ${victims}`
-		yield* sql`DELETE FROM ${sql(StoredSpan.table)} WHERE trace IN ${victims}`
+		yield* sql`DELETE FROM ${sql(StoredLog.table)} WHERE trace IN ${victims}`
 		yield* sql`DELETE FROM ${sql(StoredTrace.table)} WHERE id IN ${victims}`
-		yield* deleteOrphans(rest)
+		yield* dropSpans()
+		yield* deleteOrphans(named)
 		return keys
 	})
 	const deleteTraces = Effect.fnUntraced(function* (cutoff: Option.Option<Trace['receivedAt']>) {
 		return yield* removeTraces(yield* findVictims(cutoff))
 	})
-	// The oldest traces not judged yet, and whether each is routine: a server's own pass or a handshake between programs, finished, passed and without a warning. A request, a subscription and what one of them started are not, nor is a trace whose first span never came or one that a link ties to another. The first passes after a failure stay with it, as they say the route recovered.
+	// The oldest traces not judged yet, and whether each is routine: a server's own pass or a handshake between programs, answered, with no step that failed, was refused, stopped or never ended, and no warning. A request, a subscription and what one of them started are not, nor is a trace whose first span never came or one that a link ties to another. The first passes after a failure stay with it, as they say the route recovered.
 	const findUnjudged = SqlSchema.findAll({
 		Request: Trace.fields.receivedAt,
 		Result: Schema.Struct({...TraceChange.fields, routine: Schema.BooleanFromBit}),
@@ -412,16 +412,21 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			SELECT traces.id AS trace, coalesce(
 				traces.broken IS NULL AND ${effectiveRuntime(sql, sql`resources.service`, sql`resources.runtime`)} = 'server'
 				AND CASE
-					WHEN traces.name IN ${sql.in(HANDSHAKES)} THEN root.attributes ->> '$."http.response.status_code"' < 400
-					WHEN root.attributes ->> '$."http.route"' = ${MCP_PATH} THEN root.attributes ->> '$."http.response.status_code"' < 400 AND NOT EXISTS (
+					WHEN traces.name IN ${sql.in(HANDSHAKES)} THEN root.attributes ->> '$."http.response.status_code"' IS NOT NULL
+					WHEN root.attributes ->> '$."http.route"' = ${MCP_PATH} THEN root.attributes ->> '$."http.response.status_code"' IS NOT NULL AND NOT EXISTS (
 						SELECT 1 FROM spans WHERE trace = traces.id AND attributes ->> '$."mcp.method.name"' NOT IN ${sql.in(MCP_LISTINGS)}
 					)
 					ELSE traces.rooted AND NOT traces.waits AND root.attributes ->> '$."http.request.method"' IS NULL
-						AND root.attributes ->> '$."rpc.method"' IS NULL
+						AND root.attributes ->> '$."rpc.method"' IS NULL AND root.attributes ->> '$."mcp.method.name"' IS NULL
 				END
 				AND NOT EXISTS (SELECT 1 FROM span_links WHERE trace = traces.id)
 				AND NOT EXISTS (SELECT 1 FROM span_links WHERE linkedTrace = traces.traceId)
-				AND NOT EXISTS (SELECT 1 FROM spans WHERE trace = traces.id AND (status != 0 OR duration IS NULL))
+				AND NOT EXISTS (
+					SELECT 1 FROM spans WHERE trace = traces.id AND (
+						status != 0 OR duration IS NULL OR attributes ->> '$."effect.fiber.interrupted"'
+						OR attributes ->> '$."error.type"' IS NOT NULL OR attributes ->> '$."http.response.status_code"' >= 400
+					)
+				)
 				AND NOT EXISTS (SELECT 1 FROM logs WHERE trace = traces.id AND severity >= ${LOG_LEVELS.warn})
 				AND NOT EXISTS (
 					SELECT 1 FROM (
@@ -465,6 +470,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 	return {
 		deleteTraces,
 		dropRoutine,
+		dropSpans,
 		listRuns: serviceRuns(sql),
 		retainedSize,
 		saveExport,

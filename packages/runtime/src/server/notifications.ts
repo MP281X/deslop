@@ -423,7 +423,13 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 				})
 				if (enabled) {
 					yield* Stream.merge(options.events, Stream.fromQueue(wake)).pipe(
-						Stream.runForEach(() => Effect.catch(check, () => Effect.logWarning('Notifications could not be checked'))),
+						Stream.runForEach(() =>
+							pipe(
+								check,
+								Effect.withSpan('Notifications.check', {root: true}),
+								Effect.catch(() => Effect.logWarning('Notifications could not be checked'))
+							)
+						),
 						Effect.withTracerEnabled(options.ephemeral !== true),
 						Effect.forkScoped
 					)

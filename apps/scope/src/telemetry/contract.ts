@@ -125,6 +125,11 @@ export class StoredTrace extends Model.Class<StoredTrace>('StoredTrace')({
 	static readonly table = 'traces'
 }
 
+// A trace deleted before all its spans were.
+export class DroppedTrace extends Model.Class<DroppedTrace>('DroppedTrace')({trace: Schema.Int}) {
+	static readonly table = 'dropped_traces'
+}
+
 // A span with constant attribute keys and its SQL statement stripped from its attributes; its row id keys its search entry.
 export class StoredSpan extends Model.Class<StoredSpan>('StoredSpan')({
 	attributes: Model.JsonFromString(Attributes),

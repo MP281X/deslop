@@ -83,7 +83,7 @@ export const ingestionHttp = layerHttp(
 export const ingestionTools = Toolkit.make(
 	Tool.make('check_ingestion', {
 		description:
-			'Check missing or stale exporters by app, release, run start and last event; each service shows the run with the newest stored span or log time, with its start as the process reported it, and an absent service sent nothing for a day, and in thirty days no request or failure. Rejections are global because unauthenticated exports cannot be assigned to an app; use list_operations after ingestion resumes.',
+			'Check missing or stale exporters by app, release, run start and last event; each service shows the run with the newest stored span or log time, with its start as the process reported it, and an absent service has no span or log stored: routine successes go after a day, the rest after thirty. Rejections are global because unauthenticated exports cannot be assigned to an app; use list_operations after ingestion resumes.',
 		failure: TelemetryError,
 		parameters: Schema.Struct({app: Schema.OptionFromOptionalKey(AppName)}),
 		success: Schema.Struct({

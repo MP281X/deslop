@@ -27,7 +27,7 @@ import {TestClock} from 'effect/testing'
 import {type Attribute, LogsRequest, MetricsRequest, TracesRequest} from './contract.ts'
 import {EVICTED_POINTS} from './metric-storage.ts'
 import {Ingestion} from './server.ts'
-import {REMOVED_ROWS, ingestionStore} from './storage.ts'
+import {REMOVED_SPANS, ingestionStore} from './storage.ts'
 
 import {FindTracesParams, SearchLogsParams} from '#search/contract.ts'
 import {Search} from '#search/server.ts'
@@ -707,6 +707,24 @@ it.layer(metricLayer)(test =>
 						links: [{spanId: OWN_ID, traceId: String.padStart('11', 32, 'c')}],
 						name: 'tools/call'
 					}),
+					// A tool called without a request of its own, a listing answered with an error, a pass that was stopped and one refused by whom it asked.
+					spanIn(14, {attributes: [attribute('mcp.method.name', 'tools/call')], name: 'tools/call'}),
+					spanIn(15, {...mcp, name: 'POST /mcp'}),
+					spanIn(15, {
+						...called,
+						attributes: [attribute('mcp.method.name', 'tools/list'), attribute('error.type', '-32602')],
+						name: 'tools/list'
+					}),
+					spanIn(16, {
+						attributes: [{key: 'effect.fiber.interrupted', value: {boolValue: true}}],
+						name: 'Exposures.reconcile'
+					}),
+					spanIn(17, {name: 'Commits.refresh'}),
+					spanIn(17, {
+						...called,
+						attributes: [{key: 'http.response.status_code', value: {intValue: 403}}],
+						name: 'GET /commits'
+					}),
 					// A subscription is a request however it is named.
 					spanIn(13, {attributes: [{key: 'rpc.stream', value: {boolValue: true}}], name: 'Notes.watch'})
 				]),
@@ -722,13 +740,17 @@ it.layer(metricLayer)(test =>
 				Array.map(row => [row.name, row.spans])
 			)
 			yield* TestClock.adjust('23 hours')
-			assert.lengthOf(yield* left, 13)
+			assert.lengthOf(yield* left, 17)
 			yield* TestClock.adjust('2 hours')
 			assert.deepStrictEqual(yield* left, [
 				['POST /mcp', 1],
 				['POST /mcp', 1],
 				['tools/call', 1],
 				['Notes.watch', 1],
+				['tools/call', 1],
+				['POST /mcp', 2],
+				['Exposures.reconcile', 1],
+				['Commits.refresh', 2],
 				['Push.failed', 1],
 				['GET /api/notes', 1],
 				['notes.capture', 1],
@@ -787,15 +809,17 @@ it.layer(metricLayer)(test =>
 			yield* ingestion.ingestTraces(
 				yield* serverExport('@deslop/stash-server', [
 					spanIn(14, {name: 'Push.round'}),
-					...Array.makeBy(Number.increment(REMOVED_ROWS), step =>
+					...Array.makeBy(Number.increment(REMOVED_SPANS), step =>
 						spanIn(14, {name: 'step', parentSpanId: OWN_ID, spanId: String.padStart(`${step}`, 16, 'd')})
-					)
+					),
+					spanIn(15, {attributes: [attribute('rpc.method', 'notes.capture')], name: 'notes.capture'})
 				]),
 				'identified'
 			)
 			// The first batch has run and the next one waits.
 			yield* TestClock.adjust('25 hours')
-			assert.lengthOf(yield* sql`SELECT id FROM spans`, 2)
+			assert.lengthOf(yield* sql`SELECT id FROM spans`, 3)
+			assert.deepStrictEqual(yield* names, [['notes.capture', 1]])
 			yield* ingestion.ingestTraces(
 				yield* serverExport('@deslop/stash-server', [
 					spanIn(14, {name: 'late', parentSpanId: OWN_ID, spanId: '0000000000000002', status: {code: 2}})
@@ -803,7 +827,11 @@ it.layer(metricLayer)(test =>
 				'identified'
 			)
 			yield* TestClock.adjust('1 second')
-			assert.deepStrictEqual(yield* names, [['late', 1]])
+			assert.lengthOf(yield* sql`SELECT id FROM spans`, 2)
+			assert.deepStrictEqual(yield* names, [
+				['notes.capture', 1],
+				['late', 1]
+			])
 		})
 	)
 )

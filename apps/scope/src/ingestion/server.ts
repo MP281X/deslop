@@ -72,12 +72,13 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			yield* sql`INSERT INTO log_search (log_search, rank) VALUES ('merge', 64)`
 			state.size = yield* store.retainedSize()
 			while (state.size.bytes > RETAINED_BYTES && state.size.traces) {
-				yield* publish(yield* store.deleteTraces(Option.none()))
+				if (!(yield* store.dropSpans())) yield* publish(yield* store.deleteTraces(Option.none()))
 				state.size = yield* store.retainedSize()
 			}
 		})
 
 		const pruneBatch = Effect.fnUntraced(function* (cutoff: DateTime.Utc) {
+			if (yield* store.dropSpans()) return true
 			const change = yield* store.deleteTraces(Option.some(cutoff))
 			yield* publish(change)
 			const metrics = yield* store.deleteMetrics(Option.some(cutoff))
@@ -93,7 +94,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		// Thirty days of telemetry cover the longest time frame. A batch holds the event loop, so requests and exporters get it back after each.
 		yield* Effect.gen(function* () {
 			const now = yield* DateTime.now
-			// What a batch left half deleted goes first, as the oldest there is.
+			// The spans a batch left go before more traces do.
 			while (
 				(yield* pruneBatch(DateTime.subtractDuration(now, Duration.days(30)))) ||
 				(yield* dropBatch(DateTime.subtractDuration(now, Duration.days(1))))

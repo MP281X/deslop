@@ -44,6 +44,7 @@ export class Commits extends Context.Service<Commits, {readonly latest: Stream.S
 					Effect.forEach(CommitApp.literals, app => newest(app, kept), {concurrency: CommitApp.literals.length})
 				),
 				Effect.flatMap(read => SubscriptionRef.set(latest, Array.getSomes(read))),
+				Effect.withSpan('Commits.refresh', {root: true}),
 				Effect.repeat(Schedule.spaced('15 minutes')),
 				Effect.forkScoped
 			)
