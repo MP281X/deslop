@@ -41,6 +41,8 @@ private struct PhotoPager: View {
   // loses another picture, the strip goes back to it.
   @State private var shown: String?
   @State private var place: ScrollPosition
+  // Whether the swipe under way may still turn the page: one the fold or a changed list cut short may not.
+  @State private var turning = false
   @State private var zoomed = false
   @State private var drop: CGFloat = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -85,12 +87,14 @@ private struct PhotoPager: View {
         .scrollIndicators(.hidden)
         // A zoomed picture pans under the finger; the strip waits until it is whole again.
         .scrollDisabled(zoomed)
-        .onScrollPhaseChange { _, phase, context in
+        .onScrollPhaseChange { before, phase, context in
+          if before == .idle || phase == .interacting { turning = true }
+          guard phase == .idle else { return }
           let page = context.geometry.containerSize.width
-          // A swipe the fold cut short stands between two pages of the size before it, so it turns nothing.
-          guard phase == .idle, page > 0, page == screen.size.width else { return }
-          let at = Int((context.geometry.contentOffset.x / page).rounded())
-          if props.keys.indices.contains(at) { shown = props.keys[at] }
+          let at = page > 0 ? Int((context.geometry.contentOffset.x / page).rounded()) : -1
+          guard turning, page == screen.size.width, props.keys.indices.contains(at) else { return stay() }
+          turning = false
+          shown = props.keys[at]
         }
         // A page of another size fits its picture whole again.
         .onChange(of: screen.size) {
@@ -115,6 +119,7 @@ private struct PhotoPager: View {
   }
 
   private func stay() {
+    turning = false
     if let shown { place.scrollTo(id: shown) }
   }
 
