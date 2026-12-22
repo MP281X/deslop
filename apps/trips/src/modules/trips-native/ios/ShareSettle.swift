@@ -1,3 +1,4 @@
+import DeslopComponents
 import ExpoModulesCore
 import Foundation
 import UIKit
@@ -51,7 +52,7 @@ public final class TripsAppSubscriber: ExpoAppDelegateSubscriber {
 }
 
 // What the queue holds: the shares the server took cleanly are let go and counted; every other one waits, as it is
-// sending, interrupted or answered, for Trips to read its cause and offer Retry or Discard.
+// sending, interrupted or answered, for Trips to read its cause and offer Retry or Discard. One that only failed to arrive is sent again by itself first: Trips takes each id once, so a second send adds nothing.
 actor PendingShares {
   static let shared = PendingShares()
   private static let foreground: URLSession = {
@@ -61,8 +62,11 @@ actor PendingShares {
     configuration.timeoutIntervalForRequest = 240
     return URLSession(configuration: configuration, delegate: ShareRedirectGuard(), delegateQueue: nil)
   }()
-  // The shares Retry is sending now, which a look reports as on their way whatever their age.
+  // The shares being sent again now, which a look reports as on their way whatever their age.
   private var retrying = Set<String>()
+  // When each was last sent again by itself.
+  private var resent: [String: Date] = [:]
+  private static let pause: TimeInterval = 300
 
   func settle() async throws -> [String: Any] {
     let queue = try ShareQueue(app: .main)
@@ -92,7 +96,14 @@ actor PendingShares {
           continue
         }
       }
-      guard let answer = ShareAnswer.read(for: body) else {
+      let answered = ShareAnswer.read(for: body)
+      if answered?.passing != false, now.timeIntervalSince(resent[id] ?? .distantPast) > Self.pause {
+        resent[id] = now
+        Task { try? await retry(id) }
+        queued.append(["_tag": "Sending", "id": id])
+        continue
+      }
+      guard let answer = answered else {
         queued.append(["_tag": "Interrupted", "id": id])
         continue
       }
@@ -141,6 +152,7 @@ actor PendingShares {
   }
 
   private static func remove(_ body: URL) {
+    ShareFailure.settled(ShareQueue.id(body))
     try? FileManager.default.removeItem(at: body)
     try? FileManager.default.removeItem(at: ShareAnswer.file(for: body))
   }

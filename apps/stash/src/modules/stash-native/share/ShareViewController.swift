@@ -3,79 +3,11 @@ import PDFKit
 import UIKit
 import UniformTypeIdentifiers
 
-// Tapping Stash queues the share in the App Group as a file the background session sends, and the card shows the post
-// with Undo before it closes; Stash sends it again until the server takes or refuses it. A share that cannot be queued
-// stays, to say why.
-final class ShareViewController: ShareCardController {
-  override func viewDidLoad() {
-    super.viewDidLoad()
-    guard let context = extensionContext else { return }
-    let post = SharedPost(
-      preview: preview(context), detail: { [unowned self] show in await self.detail(context, show) },
-      queue: { [unowned self] in try await self.queue(context) })
-    show(ShareSheet(post: post) { [weak self] in self?.finish(kept: $0) })
-  }
+// Tapping Stash queues the share in the App Group as a file the background session sends; Stash sends it again until the server takes or refuses it.
+final class ShareViewController: ShareAndForgetController {
+  override var failure: String { "Not saved" }
 
-  private func preview(_ context: NSExtensionContext) -> SharePreview {
-    let items = context.inputItems.compactMap { $0 as? NSExtensionItem }
-    let providers = items.flatMap { $0.attachments ?? [] }
-    func text(_ shared: NSAttributedString?) -> String? {
-      guard let text = shared?.string.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
-      return text
-    }
-    let title = items.lazy.compactMap { text($0.attributedContentText) ?? text($0.attributedTitle) }.first
-      ?? providers.lazy.compactMap(\.suggestedName).first
-    let kind = SharedKind(providers)
-    return SharePreview(title: title ?? kind.name, source: title == nil ? "" : kind.name, picture: nil, symbol: kind.symbol)
-  }
-
-  // The post itself: what the sharing app hands over, then what its site says of it.
-  private func detail(_ context: NSExtensionContext, _ show: @MainActor (SharePreview) -> Void) async {
-    var read = preview(context)
-    let providers = context.inputItems.compactMap { ($0 as? NSExtensionItem)?.attachments }.flatMap { $0 }
-    // Text that only its attachment holds.
-    if read.source.isEmpty, let words = await SharedText.words(of: providers) {
-      read.source = read.title
-      read.title = words
-      show(read)
-    }
-    let hasPicture = providers.contains {
-      $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) || $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
-    }
-    let link: URL? = await link(of: providers, title: read.source.isEmpty ? nil : read.title)
-    guard let link else {
-      read.picture = await SharedPicture.first(of: providers)
-      return show(read)
-    }
-    // An app such as TikTok shares its link as the text itself, which names nothing.
-    let named = !read.source.isEmpty && !read.title.contains("://")
-    if !named { read.title = SharedLink.words(link) }
-    read.source = SharedLink.source(link)
-    show(read)
-    let post = await SharedLink.post(link)
-    // The post's own words, over the page's title a browser shares it with.
-    if let title = post.title, post.own || !named { read.title = title }
-    // A short link names its site and author only once it is followed.
-    read.source = SharedLink.source(post.address ?? link)
-    show(read)
-    if !hasPicture { read.picture = await SharedLink.picture(post.picture) }
-    if read.picture == nil { read.picture = await SharedPicture.first(of: providers) }
-    show(read)
-  }
-
-  private func link(of providers: [NSItemProvider], title: String?) async -> URL? {
-    if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }),
-      let url: URL = await within(3, { done in _ = provider.loadObject(ofClass: URL.self) { url, _ in done(url) } }), !url.isFileURL
-    {
-      return url
-    }
-    // Text that is a link, or ends in one, is read as that link, as Stash reads it.
-    guard let title, let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return nil }
-    let url = detector.firstMatch(in: title, range: NSRange(title.startIndex..., in: title))?.url
-    return url?.scheme?.hasPrefix("http") == true ? url : nil
-  }
-
-  private func queue(_ context: NSExtensionContext) async throws -> ShareUndo {
+  override func queue(_ context: NSExtensionContext) async throws {
     let upload = try Upload()
     var providers = ShareProviders(context)
     let shared = try await SharedText.read(from: context, providers: &providers)
@@ -83,8 +15,7 @@ final class ShareViewController: ShareCardController {
     // A shared web page keeps its link even when it also offers an image.
     if !shared.preferText, let jpeg = try await SharedPhoto.jpeg(from: &providers) {
       try Task.checkCancellation()
-      let queued = try upload.queue(jpeg, named: "\(id).jpg", to: "api/files/\(id)", type: "image/jpeg", id: id)
-      return { try await queued.undo() }
+      return try upload.queue(jpeg, named: "\(id).jpg", to: "api/files/\(id)", type: "image/jpeg", id: id)
     }
     guard !shared.text.isEmpty else {
       if providers.timedOut { throw ProviderFailure.timedOut }
@@ -94,144 +25,9 @@ final class ShareViewController: ShareCardController {
     }
     // The server keeps a capture of at most 20,000 UTF-16 units, as JavaScript counts a string.
     guard shared.text.utf16.count <= 20_000 else { throw TextTooLong() }
-    // Undone meanwhile: nothing is queued. Nothing waits between this and the queue, so the two cannot cross.
-    try Task.checkCancellation()
     let payload = try JSONEncoder().encode(Capture(id: id, text: shared.text))
-    let queued = try upload.queue(payload, named: "\(id).json", to: "api/capture", type: "application/json", id: id)
-    return { try await queued.undo() }
+    try upload.queue(payload, named: "\(id).json", to: "api/capture", type: "application/json", id: id)
   }
-}
-
-// What the card names a share by before it is read, and where a link comes from.
-private struct SharedKind {
-  let name: String
-  let symbol: String
-
-  init(_ providers: [NSItemProvider]) {
-    func has(_ type: UTType) -> Bool { providers.contains { $0.hasItemConformingToTypeIdentifier(type.identifier) } }
-    let kind =
-      if has(.url) && !has(.fileURL) { ("Link", "link") }
-      else if has(.pdf) { ("PDF", "doc.richtext") }
-      else if has(.image) { ("Photo", "photo") }
-      else { ("Text", "text.alignleft") }
-    name = kind.0
-    symbol = kind.1
-  }
-}
-
-// How a link reads on the card, as Stash's own note page says it.
-private enum SharedLink {
-  private static let sites = [
-    "tiktok.com": "TikTok", "x.com": "X", "twitter.com": "X", "youtube.com": "YouTube", "youtu.be": "YouTube",
-    "instagram.com": "Instagram", "threads.net": "Threads", "threads.com": "Threads", "reddit.com": "Reddit", "github.com": "GitHub",
-  ]
-
-  // `mira on X` where the address names who posted it, else its site.
-  static func source(_ url: URL) -> String {
-    let host = host(url)
-    guard let site = sites[host] else { return host }
-    let path = url.pathComponents.filter { $0 != "/" }
-    let author =
-      path.first { $0.hasPrefix("@") && $0.count > 1 }?.dropFirst()
-      ?? (site == "X" && path.count > 2 && path[1] == "status" && path[0] != "i" ? path[0][...] : nil)
-    return author.map { "\($0) on \(site)" } ?? site
-  }
-
-  // The address without what says nothing, while its title is still on its way.
-  static func words(_ url: URL) -> String {
-    let path = url.path()
-    return host(url) + (path == "/" ? "" : path)
-  }
-
-  // What a link's page says of itself. `own` marks the post's own words, not a page's title.
-  struct Post {
-    var title: String?
-    var picture: URL?
-    var own = false
-    var address: URL?
-  }
-
-  // The title and the picture a page names in its head, read no further than that. Every site that lets its links be previewed in a chat answers this at once, X and TikTok too, which show a browser without an account only their sign-in page.
-  static func post(_ link: URL) async -> Post {
-    if sites[host(link)] == "YouTube" { return await video(link) }
-    var request = URLRequest(url: link)
-    request.setValue("Mozilla/5.0 (compatible; Stash) facebookexternalhit/1.1 Facebot Twitterbot/1.0", forHTTPHeaderField: "User-Agent")
-    guard let (bytes, response) = try? await session.bytes(for: request), response.mimeType == "text/html" else { return Post() }
-    var head = Data()
-    do {
-      for try await byte in bytes {
-        head.append(byte)
-        if byte == UInt8(ascii: ">"), head.suffix(7) == Data("</head>".utf8) || head.count > 600_000 { break }
-      }
-    } catch { return Post(address: response.url) }
-    let html = String(decoding: head, as: UTF8.self)
-    let tags = html.matches(of: #/<meta\s[^>]*>/#.ignoresCase()).map(\.output)
-    func named(_ name: String) -> String? {
-      tags.first { $0.contains("\"\(name)\"") || $0.contains("'\(name)'") }?
-        .firstMatch(of: #/content\s*=\s*(?:"([^"]*)"|'([^']*)')/#.ignoresCase())
-        .flatMap { $0.output.1 ?? $0.output.2 }.map(plain).flatMap { $0.isEmpty ? nil : $0 }
-    }
-    let address = response.url ?? link
-    let title = named("og:title") ?? html.firstMatch(of: #/<title[^>]*>([^<]+)</#.ignoresCase()).map { plain($0.output.1) }
-    var post = Post(
-      title: title, picture: named("og:image").flatMap { URL(string: $0, relativeTo: address)?.absoluteURL }, address: address)
-    switch sites[host(address)] {
-    case "X":
-      // The first line of what it says, without the link that ends it. A post without a picture names its author's instead.
-      let words = named("og:description")?.replacing(#/\s*https:\/\/t\.co\/\S+\s*$/#, with: "")
-      post.title = words?.split(whereSeparator: \.isNewline).first.map(String.init) ?? post.title
-      post.own = words != nil
-      if post.picture?.path().contains("/profile_images/") == true { post.picture = nil }
-    case "TikTok":
-      // `Watch the full video now! TikTok · Alex` names only who made it.
-      post.title = title?.split(separator: " · ").last.map(String.init)
-      post.own = true
-    default: break
-    }
-    return post
-  }
-
-  // YouTube names a video only in its public answer about a link.
-  private static func video(_ link: URL) async -> Post {
-    struct Answer: Decodable { let title: String, thumbnail_url: String? }
-    var feed = URLComponents(string: "https://www.youtube.com/oembed")
-    feed?.queryItems = [URLQueryItem(name: "format", value: "json"), URLQueryItem(name: "url", value: link.absoluteString)]
-    guard let url = feed?.url, let (data, _) = try? await session.data(from: url),
-      let answer = try? JSONDecoder().decode(Answer.self, from: data)
-    else { return Post() }
-    return Post(title: answer.title, picture: answer.thumbnail_url.flatMap(URL.init), own: true, address: link)
-  }
-
-  private static func plain(_ text: Substring) -> String {
-    [("&quot;", "\""), ("&#39;", "'"), ("&#x27;", "'"), ("&apos;", "'"), ("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " "), ("&amp;", "&")]
-      .reduce(String(text)) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-  }
-
-  private static let session: URLSession = {
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.timeoutIntervalForResource = 5
-    return URLSession(configuration: configuration)
-  }()
-
-  static func picture(_ url: URL?) async -> UIImage? {
-    guard let url, url.scheme == "https", let (data, _) = try? await session.data(from: url), data.count < 12_000_000
-    else { return nil }
-    let picture = await SharedPicture.first(of: [NSItemProvider(item: data as NSData, typeIdentifier: UTType.image.identifier)])
-    // An icon in the picture's place says nothing at the card's width.
-    return picture.flatMap { $0.size.width * $0.scale >= 300 ? $0 : nil }
-  }
-
-  private static func host(_ url: URL) -> String {
-    guard var host = url.host()?.lowercased() else { return url.absoluteString }
-    for prefix in ["www.", "m.", "mobile.", "vm.", "vt."] where host.hasPrefix(prefix) { host.removeFirst(prefix.count) }
-    return host
-  }
-}
-
-// Why Undo could not take the share back.
-private struct UndoFailed: LocalizedError {
-  var errorDescription: String? { "Stash did not confirm it. If it is still there, delete it in Stash." }
 }
 
 private struct TextTooLong: LocalizedError {
@@ -262,7 +58,7 @@ private struct Upload {
 
   // The task carries the body's name, so whichever process hears the answer records it beside the body; the server
   // keys each save by its id, so a resend is not a duplicate.
-  func queue(_ payload: Data, named name: String, to path: String, type: String, id: String) throws -> QueuedUpload {
+  func queue(_ payload: Data, named name: String, to path: String, type: String, id: String) throws {
     let body = store.folder.appendingPathComponent(name)
     try payload.write(to: body, options: .atomic)
     let configuration = store.backgroundConfiguration("\(store.group).share.\(id)")
@@ -272,48 +68,6 @@ private struct Upload {
     task.taskDescription = body.lastPathComponent
     task.resume()
     session.finishTasksAndInvalidate()
-    return QueuedUpload(store: store, id: id, body: body, task: task)
-  }
-}
-
-// A share on its way, which Undo drops before the upload takes it, or asks Stash to take back once it may have arrived.
-private struct QueuedUpload: @unchecked Sendable {
-  let store: ShareStore
-  let id: String
-  let body: URL
-  let task: URLSessionUploadTask
-
-  func undo() async throws {
-    let manager = FileManager.default
-    let outcome = ShareAnswer.file(for: body)
-    // One of the two removes it: here, or the app once Stash took it. Where it is removed here, the app leaves its answer.
-    let queued: Bool
-    do {
-      try manager.removeItem(at: body)
-      queued = true
-    } catch CocoaError.fileNoSuchFile {
-      queued = false
-    } catch {
-      // Its file would be sent again, so it is not taken back while that stands.
-      throw UndoFailed()
-    }
-    task.cancel()
-    // How much was sent is known only once the upload has ended.
-    for _ in 0..<40 where task.state != .completed { try? await Task.sleep(for: .milliseconds(50)) }
-    let answer = try? JSONDecoder().decode(ShareAnswer.self, from: Data(contentsOf: outcome))
-    try? manager.removeItem(at: outcome)
-    // Only a final refusal says Stash does not have it. A lost or failed reply may follow a save.
-    let arrived = !queued || (answer.map { !$0.final } ?? (task.countOfBytesSent > 0))
-    // Stash also refuses the upload if it arrives later, so the request is sent even when nothing seems to have left.
-    do {
-      let (_, response) = try await StashServer.foreground.data(for: store.undoRequest(id))
-      guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
-        throw UndoFailed()
-      }
-    } catch {
-      // A share that never left the phone has nothing on the server to take back.
-      if arrived { throw UndoFailed() }
-    }
   }
 }
 
@@ -389,15 +143,6 @@ private enum SharedText {
     let body = texts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     let extra = links.filter { link in !body.contains { $0.contains(link) } }
     return ((body + extra).joined(separator: "\n"), !links.isEmpty)
-  }
-
-  // What the card names plain text by when only its attachment holds it.
-  static func words(of providers: [NSItemProvider]) async -> String? {
-    guard let provider = providers.first, let type = plainType(of: provider),
-      let text = try? await registeredText(type, from: provider, until: .now() + 3)
-    else { return nil }
-    let words = text.prefix(400).trimmingCharacters(in: .whitespacesAndNewlines)
-    return words.isEmpty ? nil : words
   }
 
   private static func plainType(of provider: NSItemProvider) -> String? {

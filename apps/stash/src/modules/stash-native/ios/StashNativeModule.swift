@@ -1,4 +1,5 @@
 import CryptoKit
+import DeslopComponents
 import ExpoModulesCore
 import ExpoUI
 import Foundation
@@ -161,7 +162,7 @@ private actor PendingShares {
     var refused: [[String: String]] = []
     for body in bodies {
       guard let route = Self.route(for: body) else {
-        // An answer whose body was already let go, by a resend or an Undo, which reads it within seconds.
+        // An answer whose body was already let go.
         let written = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now
         if body.pathExtension == "outcome", !names.contains(body.deletingPathExtension().lastPathComponent),
           now.timeIntervalSince(written) > Self.backgroundGrace
@@ -201,7 +202,6 @@ private actor PendingShares {
   private static func send(_ body: URL, route: (path: String, type: String), store: ShareStore) async throws
     -> ShareAnswer
   {
-    try ShareAnswer.resending.record(for: body)
     let (data, response) = try await StashServer.foreground.upload(
       for: store.request(route.path, type: route.type), fromFile: body)
     let answer = ShareAnswer(data: data, response: response)
@@ -213,6 +213,7 @@ private actor PendingShares {
   func discard(id: String) throws {
     guard UUID(uuidString: id) != nil else { throw URLError(.badURL) }
     let store = try ShareStore(app: .main)
+    ShareFailure.settled(id)
     for kind in ["json", "jpg"] {
       let body = store.folder.appendingPathComponent(id).appendingPathExtension(kind)
       try Self.delete(body)
@@ -226,9 +227,9 @@ private actor PendingShares {
     } catch CocoaError.fileNoSuchFile {}
   }
 
-  // An Undo that removed the body first still has the answer to read.
   private static func remove(_ body: URL) {
-    guard (try? FileManager.default.removeItem(at: body)) != nil else { return }
+    ShareFailure.settled(body.deletingPathExtension().lastPathComponent)
+    try? FileManager.default.removeItem(at: body)
     try? FileManager.default.removeItem(at: ShareAnswer.file(for: body))
   }
 

@@ -102,7 +102,7 @@ const projectTargets = Effect.fnUntraced(function* (
 			yield* fs.copy(path.join(swift, item), path.join(output, item))
 		}
 		for (const item of sharedSwift[target] ?? []) {
-			// A package's file is named by its import, such as '@deslop/components/ios/ShareCard.swift'; any other is the module's own.
+			// A package's file is named by its import, such as '@deslop/components/ios/ShareAndForget.swift'; any other is the module's own.
 			const source = String.startsWith(item, '@') ? path.join('node_modules', item) : path.join(module, 'ios', item)
 			yield* fs.copyFile(source, path.join(output, path.basename(item)))
 		}
