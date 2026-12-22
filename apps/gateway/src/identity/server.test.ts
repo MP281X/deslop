@@ -13,6 +13,7 @@ import {
 	Redacted,
 	Result,
 	Schema,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -384,7 +385,8 @@ it.layer(
 				Recipient.make({owner: admin.id, session: browser.session})
 			])
 			assert.deepStrictEqual(yield* check, ['denied', 'member', 'denied'])
-			yield* people.admit(AdmitParams.make({allow: true, id: ID}), admin)
+			const asked = Option.flatMap(yield* people.find(ID), Struct.get('requestedAt'))
+			yield* people.admit(AdmitParams.make({allow: true, id: ID, requestedAt: asked}), admin)
 			assert.deepStrictEqual(yield* check, ['member', 'member', 'denied'])
 			yield* sessions.remove(phone.id, ID)
 			assert.deepStrictEqual(yield* check, ['denied', 'member', 'denied'])

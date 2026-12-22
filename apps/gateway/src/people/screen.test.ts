@@ -110,7 +110,7 @@ it('keeps actionable service failures visible', () => {
 })
 
 function sentAnswer(act: PersonAct, id: string) {
-	return Option.some(Admission.sent(AdmissionTarget.make({act, id: UserId.make(id)})))
+	return Option.some(Admission.sent(AdmissionTarget.make({act, id: UserId.make(id), requestedAt: Option.none()})))
 }
 
 function shownAfter(act: PersonAct, id: string) {
@@ -161,7 +161,7 @@ it('keeps an accepted answer done while the next request is answered, before the
 		],
 		NOW
 	)
-	const accepted = [AdmissionTarget.make({act: 'approve', id: UserId.make('github:2')})]
+	const accepted = [AdmissionTarget.make({act: 'approve', id: UserId.make('github:2'), requestedAt: Option.none()})]
 	assert.deepStrictEqual(lines(answeredRows(rows, shownAnswers(accepted, sentAnswer('deny', 'github:4')))), [
 		'ada: Allowed · GitHub',
 		'grace: Denied · GitHub',
@@ -177,8 +177,8 @@ it('keeps each answered row in its place once the read has moved it, until the p
 	// The read now has ada as a member and grace gone; a new request arrived.
 	const read = peopleRows([personOf('github:5', 'linus', 'Waiting'), ken, personOf('github:2', 'ada', 'Member')], NOW)
 	const answers = [
-		AdmissionTarget.make({act: 'approve', id: UserId.make('github:2')}),
-		AdmissionTarget.make({act: 'deny', id: UserId.make('github:4')})
+		AdmissionTarget.make({act: 'approve', id: UserId.make('github:2'), requestedAt: Option.none()}),
+		AdmissionTarget.make({act: 'deny', id: UserId.make('github:4'), requestedAt: Option.none()})
 	]
 	const groups = peopleGroups(answeredRows(read, answers, frame))
 	assert.deepStrictEqual(lines(groups.waiting), [
@@ -193,7 +193,9 @@ it('keeps each answered row in its place once the read has moved it, until the p
 	assert.strictEqual(standing.members, 2)
 	const removed = standingOf(
 		peopleGroups(
-			answeredRows(peopleRows([ken], NOW), [AdmissionTarget.make({act: 'remove', id: UserId.make('github:3')})])
+			answeredRows(peopleRows([ken], NOW), [
+				AdmissionTarget.make({act: 'remove', id: UserId.make('github:3'), requestedAt: Option.none()})
+			])
 		)
 	)
 	assert.strictEqual(removed.members, 0)
@@ -208,19 +210,27 @@ it('lists everyone but the admin reading', () => {
 
 it('keeps an accepted answer shown until the people read reflects it', () => {
 	const accepted = Admission.settled(
-		Admission.sent(AdmissionTarget.make({act: 'approve', id: UserId.make('github:2')})),
+		Admission.sent(AdmissionTarget.make({act: 'approve', id: UserId.make('github:2'), requestedAt: Option.none()})),
 		Option.none()
 	)
 	assert.isFalse(Admission.shown(accepted, [personOf('github:2', 'ada', 'Waiting')]))
 	assert.isTrue(Admission.shown(accepted, [personOf('github:2', 'ada', 'Member')]))
-	const removed = Admission.make({act: 'remove', error: Option.none(), id: UserId.make('github:3'), pending: false})
+	// Asked again since: the answer was to the earlier request, so the new one waits for its own.
+	assert.isTrue(Admission.shown(accepted, [personOf('github:2', 'ada', 'Waiting', {requestedAt: Option.some(NOW)})]))
+	const removed = Admission.make({
+		act: 'remove',
+		error: Option.none(),
+		id: UserId.make('github:3'),
+		pending: false,
+		requestedAt: Option.none()
+	})
 	assert.isFalse(Admission.shown(removed, [personOf('github:3', 'ken', 'Member')]))
 	assert.isTrue(Admission.shown(removed, []))
 })
 
 it('lets an admin remove a request they approved before the read shows it as a member', () => {
 	const person = personOf('github:2', 'ada', 'Waiting')
-	const approved = [AdmissionTarget.make({act: 'approve', id: person.id})]
+	const approved = [AdmissionTarget.make({act: 'approve', id: person.id, requestedAt: Option.none()})]
 	assert.deepStrictEqual(
 		[fits(person, 'remove', []), fits(person, 'remove', approved), fits(person, 'approve', approved)],
 		[false, true, false]

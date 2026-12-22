@@ -10,7 +10,6 @@ import {observe} from '@deslop/runtime/client/atom'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError, UserId} from '@deslop/runtime/shared/auth'
-import type {AskedAct} from '@deslop/runtime/shared/identity'
 import {SignedAccount} from '@deslop/runtime/shared/identity'
 
 import type {GatewayScreen, ShellScreen} from '#app'
@@ -19,7 +18,7 @@ import {Admit, GatewayReadFailure, GatewayReads, GatewayRoute, Remove, ReturnTo,
 import {WAITING_TITLE} from './shared.ts'
 
 import {keysFields, keysMessages} from '#ai-proxy/screen.ts'
-import {Asking, fits, isPending, peopleFields, peopleMessages, questionOf, shownAnswers} from '#people/screen.ts'
+import {AdmissionTarget, fits, isPending, peopleFields, peopleMessages, shownAnswers} from '#people/screen.ts'
 import type {Answer} from '#people/screen.ts'
 import {revokeFields, revokeMessages} from '#revokes/screen.ts'
 import {sessionsFields, sessionsMessages} from '#sessions/screen.ts'
@@ -147,46 +146,35 @@ export function answeringAdmin(model: Model) {
 	)
 }
 
-// The act a choice gives an admin, while no other write is on its way and the act still fits the person.
+// The act a choice gives an admin, on the request its person has open, while no other write is on its way and the act still fits the person.
 export function answerOf(model: Model, answer: Answer) {
 	return Option.all({
 		admin: answeringAdmin(model),
-		answer: Option.liftPredicate(
-			answer,
-			found =>
-				!isPending(model.admission) &&
-				Option.exists(readValue(model.people), rows =>
-					Array.some(
-						rows,
-						person => person.id === found.id && fits(person, found.act, shownAnswers(model.answered, model.admission))
-					)
+		target: pipe(
+			readValue(model.people),
+			Option.filter(() => !isPending(model.admission)),
+			Option.flatMap(
+				Array.findFirst(
+					person => person.id === answer.id && fits(person, answer.act, shownAnswers(model.answered, model.admission))
 				)
-		)
-	})
-}
-
-// The removal an admin confirms, while no other write is on its way and the act still fits the person.
-export function confirmable(model: Model, asked: {readonly act: AskedAct; readonly id: UserId}) {
-	return Option.all({
-		admin: answeringAdmin(model),
-		target: Option.liftPredicate(
-			Asking.make(asked),
-			target =>
-				!isPending(model.admission) &&
-				Option.isSome(questionOf(model.people, Option.some(target), shownAnswers(model.answered, model.admission)))
+			),
+			Option.map(person => AdmissionTarget.make({...answer, requestedAt: person.requestedAt}))
 		)
 	})
 }
 
 // The write an act sends: approving or denying answers a request, removing takes a member out.
-export function actOn(viewer: UserId, answer: {readonly act: Answer['act']; readonly id: UserId}) {
+export function actOn(viewer: UserId, answer: AdmissionTarget) {
 	const settle = {
 		onFailure: (error: {readonly message: string}) =>
 			Message.Admission({error: Option.some(error.message), id: answer.id, viewer}),
 		onSuccess: () => Message.Admission({error: Option.none(), id: answer.id, viewer})
 	}
 	if (answer.act === 'remove') return pipe(Remove.make({id: answer.id}), Command.match(settle))
-	return pipe(Admit.make({allow: answer.act === 'approve', id: answer.id}), Command.match(settle))
+	return pipe(
+		Admit.make({allow: answer.act === 'approve', ...Struct.pick(answer, ['id', 'requestedAt'])}),
+		Command.match(settle)
+	)
 }
 
 export function accessState(account: AccountRead, viewer: Option.Option<SignedAccount>) {
@@ -213,7 +201,11 @@ export function withSignOut(screen: ShellScreen) {
 			entries: [...notices, ...screen.entries]
 		}
 	}
-	return screen
+	// Signing out waits for a revoke or its Undo still on its way, so none is cut off unanswered.
+	return {
+		...screen,
+		accountSignOut: {...screen.accountSignOut, pending: screen.revoking || screen.accountSignOut.pending}
+	}
 }
 
 type AccessProblemOptions = MessageOptions & {

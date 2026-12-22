@@ -28,7 +28,7 @@ import {SpendRange} from './contract.ts'
 import {type UsageLine, modelOf, routesOf} from './shared.ts'
 
 import {AiUsageWindow, UseSum} from '#ai-metering/contract.ts'
-import type {AiUsageRoute, AiUse} from '#ai-metering/contract.ts'
+import type {AiUsageRoute, AiUse, AppSpend} from '#ai-metering/contract.ts'
 
 export type UsageRead = typeof UsageRead.Type
 export const UsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiUsageWindow})
@@ -112,19 +112,32 @@ export function appTitle(app: string) {
 	return pipe(String.split(app, '-'), Array.map(String.capitalize), Array.join(' '))
 }
 
-// When a slot starts: its hour within a day, else its day.
+function slotAt(window: AiUsageWindow, index: number) {
+	return DateTime.addDuration(window.range.from, Duration.times(window.range.size, index))
+}
+
+// When a slot starts, as the axis marks it: its hour within a day, else its day.
+function slotTick(window: AiUsageWindow, range: SpendRange, index: number) {
+	return inZone(slotAt(window, index), range === '24h' ? 'minute' : 'day')
+}
+
+// The same as a readout says it: a week has several slots a day, so each also says its hour.
 function slotLabel(window: AiUsageWindow, range: SpendRange, index: number) {
-	return inZone(
-		DateTime.addDuration(window.range.from, Duration.times(window.range.size, index)),
-		range === '24h' ? 'minute' : 'day'
-	)
+	const tick = slotTick(window, range, index)
+	return range === '7d' ? `${tick}, ${inZone(slotAt(window, index), 'minute')}` : tick
+}
+
+// What some apps spent in one slot, `~` before it when any of their calls there is estimated or missing its cost.
+function slotFigure(apps: readonly AppSpend[], index: number, costUsd: number) {
+	const costUncertain = Array.some(apps, app => Array.contains(app.uncertain, index))
+	return figureText(spendFigure({...UseSum.initialValue, costUncertain, costUsd}))
 }
 
 // What the spend shows over its span: every call's, its chart slot by slot, oldest first, with its costliest slot, then each app's and each model's. A slot with no calls spent nothing.
 function figuresOf(window: AiUsageWindow, range: SpendRange) {
 	const apps = linesBy(window.routes, Struct.get('app'), appTitle)
 	const spent = Record.fromIterableWith(window.apps, found =>
-		Tuple.make(Option.getOrElse(found.app, Function.constant('')), found.slots)
+		Tuple.make(Option.getOrElse(found.app, Function.constant('')), found)
 	)
 	const points = Array.makeBy(
 		pipe(window.range.from, DateTime.distance(window.range.to), Duration.toMillis) /
@@ -134,7 +147,7 @@ function figuresOf(window: AiUsageWindow, range: SpendRange) {
 	return {
 		apps,
 		// Each app's spend slot by slot, in the order of the apps, for one stacked bar a slot.
-		bars: Array.map(apps, line => ({id: line.id, name: line.name, slots: spent[line.id] ?? []})),
+		bars: Array.map(apps, line => ({id: line.id, name: line.name, slots: spent[line.id]?.slots ?? []})),
 		empty: Array.isReadonlyArrayEmpty(window.routes),
 		models: linesBy(window.routes, modelOf, Function.identity),
 		// The costliest slot, for the chart's readout: `peak $1.20 at 14:00`, or on a day for spans of days.
@@ -146,7 +159,9 @@ function figuresOf(window: AiUsageWindow, range: SpendRange) {
 				onEmpty: () => Option.none<{readonly index: number; readonly value: number}>(),
 				onNonEmpty: slots => Option.some(Array.max(slots, Order.mapInput(Order.Number, Struct.get('value'))))
 			}),
-			Option.map(slot => `peak ${figureText(usdFigure(slot.value))} at ${slotLabel(window, range, slot.index)}`)
+			Option.map(
+				slot => `peak ${slotFigure(window.apps, slot.index, slot.value)} at ${slotLabel(window, range, slot.index)}`
+			)
 		),
 		// What each person's calls came to, by their id, in everyone's spend.
 		people: Record.fromIterableWith(window.people, found => Tuple.make(found.person, figureText(spendFigure(found)))),
@@ -156,16 +171,19 @@ function figuresOf(window: AiUsageWindow, range: SpendRange) {
 		readouts: Array.map(points, (value, index) => ({
 			label: slotLabel(window, range, index),
 			parts: Array.flatMap(apps, line => {
-				const part = spent[line.id]?.[index] ?? 0
-				return part > 0 ? [{label: line.name, value: figureText(usdFigure(part))}] : []
+				const found = spent[line.id]
+				const part = found?.slots[index] ?? 0
+				return Predicate.isNotUndefined(found) && part > 0
+					? [{label: line.name, value: slotFigure([found], index, part)}]
+					: []
 			}),
-			value: figureText(usdFigure(value))
+			value: slotFigure(window.apps, index, value)
 		})),
 		routes: routesOf(window.routes),
 		// Three slots named under the chart: eight hours, three days or ten apart.
 		ticks: Array.makeBy(3, index => {
 			const at = index * {'7d': 12, '24h': 8, '30d': 10}[range]
-			return {at, label: slotLabel(window, range, at)}
+			return {at, label: slotTick(window, range, at)}
 		}),
 		total: lineOf('total', USAGE_WORDS.total, UseSum.combineAll(window.routes))
 	}

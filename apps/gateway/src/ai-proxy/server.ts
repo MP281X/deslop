@@ -307,6 +307,9 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						Match.when(String.startsWith('openai/'), Function.constant('openai' as const)),
 						Match.orElse(Function.constant('opencode' as const))
 					)
+					yield* admit(admission)
+					const sent = yield* prepareInference(request, rest)
+					// Read only now that the whole upload is in, so a key revoked meanwhile never starts a call.
 					const foundKey = Option.getOrUndefined(yield* asAuthError(findKey({owner: person.id, provider})))
 					if (Predicate.isUndefined(foundKey)) {
 						return failure(
@@ -315,8 +318,6 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						)
 					}
 					const key = AiKeyIdentity.make({keyId: foundKey.keyId, owner: foundKey.owner, provider: foundKey.provider})
-					yield* admit(admission)
-					const sent = yield* prepareInference(request, rest)
 					const forwarded = kept(request.headers, REQUEST_HEADERS, REQUEST_PREFIXES[provider])
 					const answer = yield* Effect.withSpan(
 						withOutcome(

@@ -50,8 +50,16 @@ export class RefusedKey extends Schema.Class<RefusedKey, {readonly brand: unique
 	provider: AiProvider
 }) {}
 
+export type RequestTime = typeof RequestTime.Type
+// A request's time as a notice's id writes it.
+export const RequestTime = Schema.FiniteFromString.pipe(Schema.decodeTo(Schema.DateTimeUtcFromMillis))
+
 // How long a new browser sign-in stays news.
 const NEW_SIGN_IN = Duration.days(1)
+
+export type AccessNotice = typeof AccessNotice.Type
+// A waiting request's notice, by who asked and when.
+export const AccessNotice = Schema.TemplateLiteralParser(['access:', UserId, ':', RequestTime])
 
 // What Gateway owes its people now: each waiting request to the admins, and to each payer their spike, refused keys and sign-ins from outside the tailnet.
 export function gatewayNotices(state: {
@@ -192,8 +200,10 @@ export const gatewayNotifications = Layer.unwrap(
 					User.make({admin: true, id: request.owner, name: request.owner}),
 					'Only an admin can answer an access request'
 				)
+				// The request it told of, so an old notice never answers a newer one from the same person.
+				const asked = yield* Schema.decodeUnknownEffect(AccessNotice)(request.notice.id)
 				yield* people.admit(
-					AdmitParams.make({allow: request.action === 'approve', id: yield* Schema.decodeEffect(UserId)(subject)}),
+					AdmitParams.make({allow: request.action === 'approve', id: asked[1], requestedAt: Option.some(asked[3])}),
 					admin
 				)
 			}),

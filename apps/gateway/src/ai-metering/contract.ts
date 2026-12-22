@@ -39,7 +39,9 @@ export class AiUsageRoute extends Schema.Class<AiUsageRoute, {readonly brand: un
 // What one app's calls cost in each of the range's slots, oldest first.
 export class AppSpend extends Schema.Class<AppSpend, {readonly brand: unique symbol}>('gateway/AppSpend')({
 	app: Schema.OptionFromNullOr(AiApp),
-	slots: Schema.Array(Schema.Finite)
+	slots: Schema.Array(Schema.Finite),
+	// Which of them hold a call whose cost is estimated or missing.
+	uncertain: Schema.Array(Schema.Int)
 }) {}
 
 // What one person's calls came to over the span.

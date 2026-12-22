@@ -26,8 +26,9 @@ import {CLIENT_HEADER, SessionId, UserId} from '@deslop/runtime/shared/auth'
 import type {ListedSession} from '@deslop/runtime/shared/identity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
+import {LiveSession} from './contract.ts'
 import type {SessionAct} from './contract.ts'
-import {Sessions} from './server.ts'
+import {Sessions, readable} from './server.ts'
 
 import {machineCaller} from '#tailnet/server.ts'
 import type {Machine} from '#tailnet/server.ts'
@@ -356,4 +357,16 @@ it.layer(layer)(test =>
 			}
 		})
 	)
+)
+
+it.effect(
+	'a stored row that does not read hides only itself',
+	Effect.fnUntraced(function* () {
+		const rows = yield* readable(LiveSession, [
+			{lastActivityAt: 1, userId: 'github:40'},
+			{lastActivityAt: 9e15, userId: 'github:40'},
+			{lastActivityAt: 2, userId: 'github:41'}
+		])
+		assert.deepStrictEqual(Array.map(rows, Struct.get('userId')), ['github:40', 'github:41'])
+	})
 )

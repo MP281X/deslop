@@ -60,6 +60,18 @@ function sessionRows(user: UserId) {
 	return `sessionRows:${user}` as const
 }
 
+// Each row is read alone, so one that no longer reads is left out of a list, never the whole list with it. Its cookie still opens nothing: signing in reads that one row and refuses.
+export const readable = Effect.fn('Sessions.readable')(function* <S extends Schema.ConstraintDecoder<unknown>>(
+	schema: S,
+	rows: readonly unknown[]
+) {
+	const read = Array.getSomes(Array.map(rows, row => Schema.decodeUnknownOption(schema)(row)))
+	if (read.length < rows.length) {
+		yield* Effect.logWarning(`${rows.length - read.length} stored rows could not be read`)
+	}
+	return read
+})
+
 export class Sessions extends Context.Service<
 	Sessions,
 	{
@@ -177,22 +189,18 @@ export class Sessions extends Context.Service<
 				}, asAuthError('Cannot read the session'))
 				const list = Effect.fn('Sessions.list')(function* (user: UserId) {
 					const since = cutoff(yield* DateTime.now)
-					return yield* SqlSchema.findAll({
-						Request: Schema.Void,
-						Result: CookieSession,
-						execute: () =>
-							sql`SELECT * FROM ${table} WHERE userId = ${user} AND lastSeenAt > ${since}
-								ORDER BY coalesce(lastActivityAt, createdAt) DESC, createdAt DESC`
-					})()
+					return yield* readable(
+						CookieSession,
+						yield* sql`SELECT * FROM ${table} WHERE userId = ${user} AND lastSeenAt > ${since}
+							ORDER BY coalesce(lastActivityAt, createdAt) DESC, createdAt DESC`
+					)
 				}, asAuthError('Cannot list sessions'))
 				const everyLive = Effect.gen(function* () {
 					const since = cutoff(yield* DateTime.now)
-					return yield* SqlSchema.findAll({
-						Request: Schema.Void,
-						Result: LiveSession,
-						execute: () =>
-							sql`SELECT userId, lastActivityAt FROM ${table} WHERE lastSeenAt > ${since} ORDER BY lastActivityAt DESC`
-					})()
+					return yield* readable(
+						LiveSession,
+						yield* sql`SELECT userId, lastActivityAt FROM ${table} WHERE lastSeenAt > ${since} ORDER BY lastActivityAt DESC`
+					)
 				}).pipe(Effect.withSpan('Sessions.live'), asAuthError('Cannot list sessions'))
 				// The minutes of the range's newest slots, summed into its slots, which are whole multiples of the slot length.
 				const counted = Effect.fnUntraced(function* (user: UserId, range: TimeFrame) {
@@ -328,12 +336,10 @@ export class Sessions extends Context.Service<
 					others: viewer => {
 						const read = Effect.gen(function* () {
 							const since = cutoff(yield* DateTime.now)
-							return yield* SqlSchema.findAll({
-								Request: Schema.Void,
-								Result: DirectorySession,
-								execute: () =>
-									sql`SELECT id,userId,browser,createdAt,lastActivityAt FROM ${table} WHERE userId <> ${viewer} AND lastSeenAt > ${since} ORDER BY coalesce(lastActivityAt,createdAt) DESC,createdAt DESC`
-							})()
+							return yield* readable(
+								DirectorySession,
+								yield* sql`SELECT id,userId,browser,createdAt,lastActivityAt FROM ${table} WHERE userId <> ${viewer} AND lastSeenAt > ${since} ORDER BY coalesce(lastActivityAt,createdAt) DESC,createdAt DESC`
+							)
 						}).pipe(asAuthError('Cannot list browser sessions'))
 						return sql.reactive(['sessions'], read).pipe(
 							Stream.merge(

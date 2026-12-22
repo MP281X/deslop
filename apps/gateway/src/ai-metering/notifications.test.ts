@@ -1,11 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, Predicate, Struct} from 'effect'
+import {Array, DateTime, Duration, Option, Predicate, Schema, Struct} from 'effect'
 
 import {noticePayload} from '@deslop/runtime/server/notifications'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 
-import {NewSession, RefusedKey, Spend, Waiting, gatewayNotices, unusualSpend} from './notifications.ts'
+import {AccessNotice, NewSession, RefusedKey, Spend, Waiting, gatewayNotices, unusualSpend} from './notifications.ts'
 
 const NOTHING = {keys: [], sessions: [], spend: [], waiting: []}
 const owner = UserId.make('github:1')
@@ -42,6 +42,17 @@ it('names each request apart, so a notification from an earlier one answers noth
 		return Array.map(gatewayNotices({...NOTHING, waiting: [person]}), Struct.get('id'))
 	})
 	assert.lengthOf(Array.dedupe(ids), 2)
+	// Its answer carries that request's own time back.
+	assert.deepStrictEqual(
+		Array.map(ids, id => {
+			const asked = Schema.decodeUnknownSync(AccessNotice)(id)
+			return [asked[1], DateTime.formatIso(asked[3])]
+		}),
+		[
+			['github:9', '2026-12-18T16:38:00.000Z'],
+			['github:9', '2026-12-19T08:00:00.000Z']
+		]
+	)
 })
 
 it('words a spike with its multiple, its biggest provider and app, and ~ while estimated, at most every three hours', () => {

@@ -40,7 +40,16 @@ export function spendWindow(range: UsageRange, read: SpendRead) {
 					const slot = Math.floor((bucket.at - from) / size)
 					slots[slot] = (slots[slot] ?? 0) + bucket.costUsd
 				}
-				return AppSpend.make({app: Array.headNonEmpty(found).app, slots})
+				return AppSpend.make({
+					app: Array.headNonEmpty(found).app,
+					slots,
+					uncertain: pipe(
+						found,
+						Array.filter(Struct.get('costUncertain')),
+						Array.map(bucket => Math.floor((bucket.at - from) / size)),
+						Array.dedupe
+					)
+				})
 			})
 		),
 		people: pipe(

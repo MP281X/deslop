@@ -24,6 +24,7 @@ import {
 	UNDO_SHOWN,
 	deleteAnswered,
 	deleteRow,
+	isDeleting,
 	offeredUndo,
 	undoAnswered,
 	undoDelete,
@@ -67,7 +68,6 @@ import {
 	adminOf,
 	answerOf,
 	answeringAdmin,
-	confirmable,
 	failureOf,
 	isMember,
 	isViewer,
@@ -341,6 +341,8 @@ const Screen = Component.define({
 					groups.waiting,
 					person => Option.isNone(person.answered) || Option.contains(answered.answering, person.id)
 				),
+				// A revoke or its Undo still on its way, which signing out waits for.
+				revoking: isDeleting(model.deletions),
 				// Whom the figures on screen are of.
 				spender: pipe(
 					model.usageScope.person,
@@ -565,7 +567,9 @@ const Screen = Component.define({
 				...reconcile(
 					Array.appendAll(
 						$.model.answered,
-						Array.map(Option.toArray($.model.admission), found => AdmissionTarget.make({act: found.act, id: found.id}))
+						Array.map(Option.toArray($.model.admission), found =>
+							AdmissionTarget.make(Struct.pick(found, ['act', 'id', 'requestedAt']))
+						)
 					),
 					$.model.people
 				),
@@ -577,27 +581,27 @@ const Screen = Component.define({
 				onNone: () => $.model,
 				onSome: found => {
 					// Approving and denying a waiting request act directly; only removing an existing member asks first.
-					if (found.answer.act === 'remove') {
-						return $.evolve({asking: Option.some(Asking.make({act: 'remove', id: found.answer.id}))})
+					if (found.target.act === 'remove') {
+						return $.evolve({asking: Option.some(Asking.make({act: 'remove', id: found.target.id}))})
 					}
 					// Keep the row under the finger while the answer is being saved.
 					const answered = $.evolve({
-						admission: Option.some(Admission.sent(AdmissionTarget.make({act: found.answer.act, id: found.answer.id}))),
+						admission: Option.some(Admission.sent(found.target)),
 						frame: frameOf($.model)
-					}).run(actOn(found.admin.id, found.answer))
+					}).run(actOn(found.admin.id, found.target))
 					// Answered here, the link's request is done with, so nothing then says that somebody else answered it.
-					if (!isHome($.model.route) || !Option.contains($.model.route.search.request, found.answer.id)) return answered
+					if (!isHome($.model.route) || !Option.contains($.model.route.search.request, found.target.id)) return answered
 					return answered.run(inPlace(personRoute($.model.route, $.model.route.search.person)))
 				}
 			}),
 		Back: $ => $.run(inPlace(GatewayRoute.Home({search: {}}))),
 		CancelAsk: $ => $.evolve({asking: Option.none()}),
 		Confirm: ($, message) =>
-			Option.match(confirmable($.model, message), {
+			Option.match(answerOf($.model, message), {
 				onNone: () => $.evolve({asking: Option.none()}),
 				onSome: found =>
 					$.evolve({
-						admission: Option.some(Admission.sent(AdmissionTarget.make({act: found.target.act, id: found.target.id}))),
+						admission: Option.some(Admission.sent(found.target)),
 						asking: Option.none(),
 						frame: frameOf($.model)
 					}).run(actOn(found.admin.id, found.target), ...leaveGone($.model, Option.some(found.target.id)))

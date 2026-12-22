@@ -30,6 +30,7 @@ import {
 	ListedPerson,
 	PeopleReadError,
 	actsFor,
+	isSameRequest,
 	personSessions,
 	PersonAct
 } from '@deslop/runtime/shared/identity'
@@ -48,7 +49,12 @@ export const PeopleRead = AsyncResult.Schema({
 
 export class AdmissionTarget extends Schema.Class<AdmissionTarget, {readonly brand: unique symbol}>(
 	'gateway/AdmissionTarget'
-)({act: PersonAct, id: UserId}) {}
+)({
+	act: PersonAct,
+	id: UserId,
+	// The request it answers, for an approval or a denial.
+	requestedAt: ListedPerson.fields.requestedAt
+}) {}
 
 // An admin's write to one person, approve, deny or remove, from when it is sent until the people read shows it. The list shows it done from the moment it is sent.
 export class Admission extends Schema.Class<Admission, {readonly brand: unique symbol}>('gateway/Admission')({
@@ -58,19 +64,22 @@ export class Admission extends Schema.Class<Admission, {readonly brand: unique s
 }) {
 	// A write sent for this person, not yet acknowledged.
 	static sent(target: AdmissionTarget) {
-		return Admission.make({act: target.act, error: Option.none(), id: target.id, pending: true})
+		return Admission.make({...Struct.pick(target, ['act', 'id', 'requestedAt']), error: Option.none(), pending: true})
 	}
 
 	// A write the server refused stays, with why, until dismissed; an accepted one stays shown until the directory reflects it.
 	static settled(admission: Admission, error: Option.Option<string>) {
-		return Admission.make({act: admission.act, error, id: admission.id, pending: false})
+		return Admission.make({...Struct.pick(admission, ['act', 'id', 'requestedAt']), error, pending: false})
 	}
 
-	// Whether the people read already shows the accepted write: an answered request no longer waits, and a removed member is gone.
-	static shown(admission: Answer, people: readonly ListedPerson[]) {
+	// Whether the people read already shows the accepted write: an answered request no longer waits, whether or not its person asked again since, and a removed member is gone.
+	static shown(admission: Schema.Struct.Type<typeof AdmissionTarget.fields>, people: readonly ListedPerson[]) {
 		const person = Array.findFirst(people, found => found.id === admission.id)
 		if (admission.act === 'remove') return Option.isNone(person)
-		return !Option.exists(person, found => found.role === 'Waiting')
+		return !Option.exists(
+			person,
+			found => found.role === 'Waiting' && isSameRequest(found.requestedAt, admission.requestedAt)
+		)
 	}
 }
 

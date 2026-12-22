@@ -31,6 +31,9 @@ export class Person extends Schema.Class<Person, {readonly brand: unique symbol}
 	since: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
 }) {}
 
+// Whether two times name the same request: one asked again is another.
+export const isSameRequest = Option.makeEquivalence(DateTime.Equivalence)
+
 export type PersonAct = typeof PersonAct.Type
 export const PersonAct = Schema.Literals(['approve', 'deny', 'remove'])
 // What an admin can do to someone in a role: answer a request, remove a member, nothing to an admin.
@@ -98,7 +101,9 @@ export class ListedPerson extends Schema.Class<ListedPerson, {readonly brand: un
 
 export class AdmitParams extends Schema.Class<AdmitParams, {readonly brand: unique symbol}>('gateway/AdmitParams')({
 	allow: Schema.Boolean,
-	id: UserId
+	id: UserId,
+	// Which of their requests this answers, so an answer that comes late never lands on a newer one.
+	requestedAt: Person.fields.requestedAt
 }) {}
 
 export class PeopleReadError extends Schema.TaggedError<PeopleReadError, {readonly brand: unique symbol}>()(

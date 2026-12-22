@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Number, Option, Schema, String, Struct} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {figureText} from '@deslop/components/format'
 import {AiModelId} from '@deslop/runtime/shared/ai'
@@ -141,6 +141,32 @@ describe('usage', () => {
 		assert.strictEqual(usage.points[22], 0.25)
 		assert.strictEqual(Number.sumAll(usage.points), 1.5)
 		assert.isTrue(Option.exists(usage.peak, String.startsWith('peak $1.25 at ')))
+	})
+
+	it('marks an estimated slot with ~ in the chart’s peak and readouts, and only the app it came from', () => {
+		const usage = usageOf(
+			windowOf([
+				bucket({app: Option.some('trips'), costUncertain: true, costUsd: 0.5}),
+				bucket({app: Option.some('scope'), costUsd: 0.25}),
+				bucket({
+					app: Option.some('trips'),
+					at: DateTime.toEpochMillis(DateTime.subtract(AT, {hours: 2})),
+					costUsd: 0.25
+				})
+			]),
+			'24h'
+		)
+		assert.isTrue(Option.exists(usage.peak, String.startsWith('peak ~$0.75 at ')))
+		assert.deepStrictEqual(pipe(usage.readouts, Array.takeRight(2), Array.map(Struct.pick(['parts', 'value']))), [
+			{parts: [{label: 'Trips', value: '$0.25'}], value: '$0.25'},
+			{
+				parts: [
+					{label: 'Trips', value: '~$0.50'},
+					{label: 'Scope', value: '$0.25'}
+				],
+				value: '~$0.75'
+			}
+		])
 	})
 
 	it('names an app Gateway does not list by its words', () => {
