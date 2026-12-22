@@ -554,6 +554,15 @@ export function migrations(files: Context.Context<NoteFiles>) {
 				const sql = yield* SqlClient.SqlClient
 				yield* sql`ALTER TABLE notes DROP COLUMN coverRevision`
 				yield* sql`ALTER TABLE notes DROP COLUMN image`
+			}),
+			// Only a page as it stands is read, so each tag in use keeps its newest one.
+			'0026_one_page': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* sql`CREATE TABLE pages (tag TEXT PRIMARY KEY, rules TEXT NOT NULL) STRICT, WITHOUT ROWID`
+				yield* sql`INSERT INTO pages (tag, rules)
+					SELECT tag, rules FROM page_revisions JOIN tags ON tags.name = tag
+					WHERE revision = (SELECT max(revision) FROM page_revisions AS newer WHERE newer.tag = page_revisions.tag)`
+				yield* sql`DROP TABLE page_revisions`
 			})
 		}),
 		table: 'notes_migrations'

@@ -145,7 +145,7 @@ export class Note extends Model.Class<Note>('Note')({
 	openUrl: Model.FieldOption(Schema.String),
 	// Receipt time in milliseconds and the id that brought this URL, even if its note joined another.
 	openUrlOrder: CaptureOrder.pipe(Schema.fromJsonString, Model.Sensitive, Model.FieldOption),
-	// When the document was last read whole; the pages take every note read since their last revision.
+	// When the document was last read whole; the pages take every note read since they were last written.
 	readAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	// Whose AI keys organize the note, so a restart resumes it on their behalf; it never leaves the server.
 	requester: Model.Sensitive(User.fields.id),
@@ -402,24 +402,6 @@ export class Rule extends Schema.Class<Rule, {readonly brand: unique symbol}>('s
 			: Result.failVoid
 	}
 }
-
-// Every revision of a tag's page stays.
-export class PageRevision extends Model.Class<PageRevision>('PageRevision')({
-	createdAt: Schema.DateTimeUtcFromMillis,
-	revision: Schema.Int,
-	rules: Schema.fromJsonString(Schema.Array(Rule)),
-	tag: TagName
-}) {
-	static readonly table = 'page_revisions'
-}
-
-// A tag's page as it stands: its rules, newest revision first kept in `page_revisions`.
-export class Page extends Schema.Class<Page, {readonly brand: unique symbol}>('stash/Page')({
-	definition: Schema.Option(Schema.String),
-	revision: Schema.Int,
-	rules: Schema.Array(Rule),
-	tag: TagName
-}) {}
 
 export const NotesRpcs = RpcGroup.make(
 	Rpc.make('notes.article', {error: NotesError, payload: {id: NoteId}, stream: true, success: Schema.String}),
