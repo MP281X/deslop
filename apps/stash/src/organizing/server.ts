@@ -67,7 +67,10 @@ export const layerOrganizing = Layer.effectDiscard(
 		})
 		yield* Stream.tick('1 minute').pipe(
 			Stream.runForEach(() =>
-				Effect.catch(retryDue, error => Effect.logWarning('The failed notes could not be listed', error))
+				retryDue.pipe(
+					Effect.withSpan('Notes.retryDue', {root: true}),
+					Effect.catch(error => Effect.logWarning('The failed notes could not be listed', error))
+				)
 			),
 			Effect.forkScoped
 		)

@@ -73,7 +73,10 @@ export class SiteIcons extends Context.Service<SiteIcons>()('@deslop/stash/notes
 		yield* Stream.merge(Stream.tick('1 hour'), sql.reactive(['notes'], Effect.void)).pipe(
 			Stream.debounce('1 second'),
 			Stream.runForEach(() =>
-				Effect.catch(pass, error => Effect.logWarning('The sites without an icon could not be listed', error))
+				pass.pipe(
+					Effect.withSpan('SiteIcons.pass', {root: true}),
+					Effect.catch(error => Effect.logWarning('The sites without an icon could not be listed', error))
+				)
 			),
 			Effect.forkScoped
 		)

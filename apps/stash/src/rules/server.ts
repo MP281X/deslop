@@ -166,7 +166,12 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 
 		yield* Stream.merge(Stream.tick('30 minutes'), Stream.fromQueue(signals)).pipe(
 			Stream.debounce('30 seconds'),
-			Stream.runForEach(() => Effect.catch(pass, error => Effect.logWarning('The pages were not rewritten', error))),
+			Stream.runForEach(() =>
+				pass.pipe(
+					Effect.withSpan('Pages.pass', {root: true}),
+					Effect.catch(error => Effect.logWarning('The pages were not rewritten', error))
+				)
+			),
 			Effect.forkScoped
 		)
 
