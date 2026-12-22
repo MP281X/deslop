@@ -2,7 +2,7 @@
 function targetConfig(config) {
 	return {
 		bundleIdentifier: '.share',
-		deploymentTarget: '26.0',
+		deploymentTarget: '27.1',
 		displayName: 'Stash',
 		entitlements: {
 			'com.apple.security.application-groups': [`group.${config.ios.bundleIdentifier}`],

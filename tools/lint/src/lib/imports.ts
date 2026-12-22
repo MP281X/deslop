@@ -160,6 +160,9 @@ export function droppedEffectImports(input: {context: Context; dropped: ESTree.N
 	})
 }
 
+// Every fold of Effect's Array and Stream.
+export const FOLDS = ['mapAccum', 'reduce', 'reduceRight', 'scan', 'scanRight']
+
 export type ImportedMemberOptions = {
 	context: Context
 	importedName: string

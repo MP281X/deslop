@@ -72,13 +72,11 @@
 			"signIn": true,
 			"ios": {
 				"appleTeamId": "99K7MQUK7F",
-				"deploymentTarget": "26.0",
 				"icon": "./src/iphone/app.icon",
 				"infoPlist": {
 					"NSSupportsLiveActivities": true,
 					"NSSupportsLiveActivitiesFrequentUpdates": true
 				},
-				"supportsTablet": false,
 				"usesBroadcastPushNotifications": true
 			},
 			"name": "Trips",

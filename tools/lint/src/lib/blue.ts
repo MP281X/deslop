@@ -34,7 +34,7 @@ function hueOf(red: number, green: number, blue: number, top: number, spread: nu
 }
 
 // Whether an sRGB colour, each channel 0–1, reads as blue.
-export function blueRgb(red: number, green: number, blue: number) {
+function blueRgb(red: number, green: number, blue: number) {
 	const top = Number.max(red, Number.max(green, blue))
 	const spread = top - Number.min(red, Number.min(green, blue))
 	return spread >= GREY_SPREAD && Number.between(hueOf(red, green, blue, top, spread), HSL_BAND)

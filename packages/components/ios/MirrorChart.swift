@@ -267,24 +267,16 @@ struct MirrorChart: View {
   }
 }
 
-// A floating Liquid Glass readout capsule over the scrubbed slot on iOS 26, falling back to regularMaterial earlier.
+// A floating Liquid Glass readout capsule over the scrubbed slot.
 private struct ScrubReadout: View {
   let text: String
 
   var body: some View {
-    let label = Text(text)
+    Text(text)
       .font(.caption2.monospacedDigit())
       .padding(.horizontal, 8)
       .padding(.vertical, 3)
-    if #available(iOS 26.0, *) {
-#if compiler(>=6.2)
-      label.glassEffect(.regular, in: .capsule)
-#else
-      label.background(.regularMaterial, in: Capsule())
-#endif
-    } else {
-      label.background(.regularMaterial, in: Capsule())
-    }
+      .glassEffect(.regular, in: .capsule)
   }
 }
 

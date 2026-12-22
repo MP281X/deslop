@@ -64,7 +64,7 @@ export function title(theme: {readonly scheme: string}) {
 }`
 					},
 					{
-						'packages/components/src/native/tile.ts': `declare const Modifier: {cases: {font: {make: (value: object) => object}}}
+						'packages/components/src/native/mark.ts': `declare const Modifier: {cases: {font: {make: (value: object) => object}}}
 export const glyph = Modifier.cases.font.make({size: 17})`
 					}
 				],

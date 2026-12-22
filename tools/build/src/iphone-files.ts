@@ -27,8 +27,7 @@ export const NativeManifest = Schema.fromJsonString(
 				serverPlist: Schema.OptionFromOptional(Schema.Boolean),
 				shareIcon: Schema.OptionFromOptional(Schema.String),
 				sharedSwift: Schema.OptionFromOptional(Schema.Record(Schema.String, Schema.Array(Schema.String))),
-				signIn: Schema.OptionFromOptional(Schema.Boolean),
-				style: Schema.OptionFromOptional(Schema.Literal('dark'))
+				signIn: Schema.OptionFromOptional(Schema.Boolean)
 			})
 		}),
 		name: Schema.String
@@ -57,6 +56,7 @@ export default {
 	ios: {
 		${Option.contains(options.signIn, true) ? 'associatedDomains: [`webcredentials:${new URL(origins.gatewayOrigin).hostname}`],' : ''}
 		bundleIdentifier: ${encode(bundleIds(slug).release)},
+		deploymentTarget: '27.1',
 		...ios,
 		...variant.ios,
 		infoPlist: {
@@ -80,7 +80,7 @@ export default {
 	}
 	scheme: variant.scheme ?? origins.scheme,
 	slug: ${encode(slug)},
-	userInterfaceStyle: '${Option.getOrElse(options.style, Function.constant('automatic'))}'
+	userInterfaceStyle: 'automatic'
 } satisfies ExpoConfig
 `
 }

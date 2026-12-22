@@ -3,7 +3,6 @@
 	"private": true,
 	"bin": {
 		"deslop-iphone": "./src/iphone.ts",
-		"deslop-release": "./src/release.ts",
 		"deslop-web": "./src/web.ts"
 	},
 	"type": "module",

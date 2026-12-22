@@ -73,9 +73,7 @@
 			"inlineModule": true,
 			"signIn": true,
 			"ios": {
-				"deploymentTarget": "26.0",
 				"icon": "./src/iphone/app.icon",
-				"supportsTablet": true,
 				"entitlements": {
 					"aps-environment": "production",
 					"com.apple.developer.usernotifications.time-sensitive": true

@@ -187,20 +187,16 @@
 		flex: none;
 		align-items: center;
 		justify-content: center;
-		gap: 0.375rem;
 		margin-inline-start: auto;
-		min-height: 28px;
-		padding-inline: 10px;
-		background: var(--fill);
-		background-clip: padding-box;
+		width: 28px;
+		height: 28px;
+		padding: 0;
+		background: none;
 		color: inherit;
-		border: 1px solid var(--line);
+		border: 0;
 		border-radius: 0;
-		white-space: nowrap;
-		user-select: none;
-		font: 500 0.75rem/1rem var(--font-sans);
 		&:hover {
-			background-color: var(--press);
+			background: var(--press);
 		}
 		@media (pointer: coarse) {
 			&::before {

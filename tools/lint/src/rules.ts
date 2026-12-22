@@ -10,7 +10,6 @@ import {effectCallForm} from '#lint/effect-call-form.ts'
 import {effectOperators} from '#lint/effect-operators.ts'
 import {featureRpc} from '#lint/feature-rpc.ts'
 import {fixedOrFlexibleFrame} from '#lint/fixed-or-flexible-frame.ts'
-import {glossary} from '#lint/glossary.ts'
 import {isolateItemFailure} from '#lint/isolate-item-failure.ts'
 import {libraryOperation} from '#lint/library-operation.ts'
 import {mcpViewPrimitives} from '#lint/mcp-view-primitives.ts'
@@ -28,12 +27,10 @@ import {noFloatingDerivedType} from '#lint/no-floating-derived-type.ts'
 import {noImportSideEffects} from '#lint/no-import-side-effects.ts'
 import {noNativeMethodCall} from '#lint/no-native-method-call.ts'
 import {noPassThroughName} from '#lint/no-pass-through-name.ts'
-import {noPickedFailure} from '#lint/no-picked-failure.ts'
 import {noPropertyAlias} from '#lint/no-property-alias.ts'
 import {noRedundantAnnotation} from '#lint/no-redundant-annotation.ts'
 import {noReinventedSchema} from '#lint/no-reinvented-schema.ts'
 import {noRenamedImport} from '#lint/no-renamed-import.ts'
-import {noRepeatedGuard} from '#lint/no-repeated-guard.ts'
 import {noRepeatedSearch} from '#lint/no-repeated-search.ts'
 import {noRestrictedSyntax} from '#lint/no-restricted-syntax.ts'
 import {noStoredSchemaOperation} from '#lint/no-stored-schema-operation.ts'
@@ -77,7 +74,6 @@ export const RULES = {
 	'effect-operators': effectOperators,
 	'feature-rpc': featureRpc,
 	'fixed-or-flexible-frame': fixedOrFlexibleFrame,
-	glossary,
 	'isolate-item-failure': isolateItemFailure,
 	'library-operation': libraryOperation,
 	'mcp-view-primitives': mcpViewPrimitives,
@@ -95,12 +91,10 @@ export const RULES = {
 	'no-import-side-effects': noImportSideEffects,
 	'no-native-method-call': noNativeMethodCall,
 	'no-pass-through-name': noPassThroughName,
-	'no-picked-failure': noPickedFailure,
 	'no-property-alias': noPropertyAlias,
 	'no-redundant-annotation': noRedundantAnnotation,
 	'no-reinvented-schema': noReinventedSchema,
 	'no-renamed-import': noRenamedImport,
-	'no-repeated-guard': noRepeatedGuard,
 	'no-repeated-search': noRepeatedSearch,
 	'no-restricted-syntax': noRestrictedSyntax,
 	'no-stored-schema-operation': noStoredSchemaOperation,

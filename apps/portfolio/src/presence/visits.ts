@@ -24,8 +24,8 @@ export type Visit = {
 	readonly quiet: boolean
 	readonly report: Option.Option<VisitReport>
 	readonly reportDue: Option.Option<DateTime.Utc>
-	// The hour it counted in, and whether it folded into that hour's digest.
-	readonly slot: Option.Option<{readonly folded: boolean; readonly hour: number}>
+	// Whether it folded into its hour's digest, once it counted.
+	readonly slot: Option.Option<{readonly folded: boolean}>
 }
 
 export type HourTally = {readonly count: number; readonly sites: Record<string, number>; readonly start: DateTime.Utc}
@@ -145,7 +145,7 @@ export const VisitLog = {
 				}
 				return Tuple.make(
 					Option.some(next),
-					Struct.assign(visit, {slot: Option.some({folded: next.count > VISIT.digestAfter, hour})})
+					Struct.assign(visit, {slot: Option.some({folded: next.count > VISIT.digestAfter})})
 				)
 			})
 		)

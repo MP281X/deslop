@@ -4,7 +4,7 @@ import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree, Reference} from 'vite-plus/lint/plugins'
 
 import {memberName, outermost, resolveBinding, variableFromScope} from '#lib/ast.ts'
-import {importedMember, isImportBinding} from '#lib/imports.ts'
+import {FOLDS, importedMember, isImportBinding} from '#lib/imports.ts'
 
 function copyingMethod(context: Context, node: ESTree.Node) {
 	if (node.type !== 'MemberExpression' || node.optional) return Option.none<{arity: number; both: boolean}>()
@@ -84,9 +84,7 @@ function copySite(context: Context, reference: Reference['identifier']) {
 
 function isFold(context: Context, node: ESTree.MemberExpression) {
 	if (importedMember({context, importedName: 'Array', node})) {
-		return Option.exists(memberName(node), name =>
-			Array.contains(['mapAccum', 'reduce', 'reduceRight', 'scan', 'scanRight'], name)
-		)
+		return Option.exists(memberName(node), name => Array.contains(FOLDS, name))
 	}
 	return (
 		Option.contains(memberName(node), 'reduce') &&

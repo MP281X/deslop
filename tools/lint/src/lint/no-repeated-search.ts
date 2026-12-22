@@ -12,7 +12,7 @@ import {
 	typeWrapped,
 	variableFromScope
 } from '#lib/ast.ts'
-import {importedMember, isImportBinding} from '#lib/imports.ts'
+import {FOLDS, importedMember, isImportBinding} from '#lib/imports.ts'
 
 // Effect's Array functions that look one item up by testing each with a callback.
 const SEARCHES = [
@@ -147,9 +147,7 @@ function walked(context: Context, loop: ESTree.Node) {
 		return Option.some<ESTree.Node>(loop.parent.callee.object)
 	}
 	if (loop.parent.callee.type !== 'MemberExpression') return Option.none()
-	const fold = Option.exists(memberName(loop.parent.callee), name =>
-		Array.contains(['mapAccum', 'reduce', 'reduceRight', 'scan', 'scanRight'], name)
-	)
+	const fold = Option.exists(memberName(loop.parent.callee), name => Array.contains(FOLDS, name))
 	if (loop.parent.arguments.length === (fold ? 3 : 2)) return Array.head(loop.parent.arguments)
 	return appliedTo(context, loop.parent)
 }

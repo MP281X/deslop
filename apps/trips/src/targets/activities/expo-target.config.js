@@ -1,6 +1,6 @@
 const config = {
 	bundleIdentifier: '.activities',
-	deploymentTarget: '26.0',
+	deploymentTarget: '27.1',
 	displayName: 'Trips',
 	frameworks: ['ActivityKit', 'SwiftUI', 'WidgetKit'],
 	name: 'TripsActivities',

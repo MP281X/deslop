@@ -1,6 +1,6 @@
 // Written from apps/*/package.json by tools/create/src/app-catalog.ts; `vp create app` and `deslop-lint manifests --fix` rewrite it.
 
-// Service names include backends that emit telemetry without shipping a user interface.
+// The names Scope knows a service by.
 export const SERVICE_NAMES = ['deploy', 'gateway', 'opm', 'portfolio', 'scope', 'stash', 'trips'] as const
 
 // Apps with a web client and an iPhone target.

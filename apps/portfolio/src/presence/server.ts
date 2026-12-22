@@ -98,7 +98,6 @@ function identity(session: Guest) {
 
 type Socket = {
 	connection: number
-	counted: MutableRef.MutableRef<boolean>
 	due: Option.Option<DateTime.Utc>
 	page: Page
 	point: MutableRef.MutableRef<{color: Color; x: number; y: number}>
@@ -121,16 +120,12 @@ export class Presence extends Context.Service<
 		readonly report: (payload: VisitReport, connection: number) => Effect.Effect<void, PresenceError>
 		// Visits as they can be told now: each counted visit, present or just ended, and the hours with their tallies.
 		readonly seen: Effect.Effect<ReturnType<typeof VisitLog.told>>
-		readonly visits: Stream.Stream<void>
 	}
 >()('@deslop/portfolio/presence/server/Presence') {
 	static readonly layer = Layer.effect(
 		this,
 		// Visitor state should not outlive the running room.
 		Effect.gen(function* () {
-			// Only the first meaningful move per live cursor signals a visit. Neither keys nor coordinates enter the queue.
-			const silent = MutableHashSet.empty<VisitorId>()
-			const visits = yield* Queue.sliding<void>(1)
 			const visitChanges = yield* Queue.sliding<void>(1)
 			const log = MutableRef.make(NO_VISITS)
 			const random = yield* SecureRandom.SecureRandom
@@ -208,7 +203,6 @@ export class Presence extends Context.Service<
 						const tabs = {...before, [socket.page]: Number.increment(before[socket.page])}
 						if (person.isOwner) MutableHashSet.add(owners, id)
 						else MutableHashSet.remove(owners, id)
-						if (person.isOwner || MutableRef.get(socket.counted)) MutableHashSet.add(silent, id)
 						MutableRef.update(log, VisitLog.enter(id, now, {quiet: person.isOwner}))
 						MutableHashMap.set(connections, connection, {id, socket})
 						return [
@@ -243,7 +237,6 @@ export class Presence extends Context.Service<
 										Struct.pick(['color', 'x', 'y'])
 									)
 								)
-								MutableRef.set(socket.counted, MutableHashSet.has(silent, leaving))
 								MutableHashMap.remove(connections, connection)
 								const guest = Option.getOrUndefined(Record.get(scene.guests, key))
 								if (Predicate.isUndefined(guest)) return scene
@@ -254,7 +247,6 @@ export class Presence extends Context.Service<
 										visitors: repaged(scene.visitors, leaving, tabs)
 									}
 								}
-								MutableHashSet.remove(silent, leaving)
 								MutableRef.update(log, VisitLog.leave(leaving))
 								Queue.offerUnsafe(visitChanges, undefined)
 								const visitors = Array.filter(scene.visitors, Predicate.not(Visitor.withId(leaving)))
@@ -282,7 +274,6 @@ export class Presence extends Context.Service<
 						// Gateway can change the room key, but it doesn't start a new visit.
 						const socket: Socket = {
 							connection,
-							counted: MutableRef.make(false),
 							due: Option.none(),
 							page: payload.page,
 							point: MutableRef.make({
@@ -328,10 +319,6 @@ export class Presence extends Context.Service<
 						)
 						if (Predicate.isUndefined(visitors)) return Option.none()
 						if (joined.socket.verified) MutableRef.update(log, VisitLog.human(id))
-						if (joined.socket.verified && !MutableHashSet.has(silent, id)) {
-							MutableHashSet.add(silent, id)
-							Queue.offerUnsafe(visits, undefined)
-						}
 						return Option.some({...scene, visitors})
 					})
 				}),
@@ -348,8 +335,7 @@ export class Presence extends Context.Service<
 					MutableRef.set(log, next)
 					Queue.offerUnsafe(visitChanges, undefined)
 				}),
-				seen: Effect.map(DateTime.now, now => VisitLog.told(MutableRef.updateAndGet(log, VisitLog.settle(now)))),
-				visits: Stream.fromQueue(visits)
+				seen: Effect.map(DateTime.now, now => VisitLog.told(MutableRef.updateAndGet(log, VisitLog.settle(now))))
 			})
 		})
 	)
