@@ -180,6 +180,7 @@ private final class TitleHold: ObservableObject {
       if list !== oldValue {
         width = list?.bounds.width ?? 0
         observe()
+        watchTop()
         watchPage()
         pin()
         holdPage()
@@ -187,6 +188,7 @@ private final class TitleHold: ObservableObject {
     }
   }
   private var width: CGFloat = 0
+  private var topObservation: NSKeyValueObservation?
   // A page held at its top under its whole title until the reader takes it, recovering the title a few times at most.
   private var pageHeld = false
   private var pageSized = false
@@ -394,6 +396,27 @@ private final class TitleHold: ObservableObject {
     list.layoutIfNeeded()
   }
 
+  // A list can lay out before the bar over it is there, such as an open note's after a relaunch, and again as its text lands: it then stands exactly the bar's height down, its first line under the bar. One the reader has not moved goes back to its top. A list under a large title is `pin`'s.
+  private func watchTop() {
+    guard let list = list as? UICollectionView else {
+      topObservation = nil
+      return
+    }
+    topObservation = list.observe(\.contentOffset, options: .initial) { [weak self] _, _ in
+      // After the layout that moved it.
+      DispatchQueue.main.async { self?.uncover() }
+    }
+  }
+
+  private func uncover() {
+    guard let list = list as? UICollectionView, !seen, position?.placed != true, !list.isTracking, !list.isDecelerating,
+      let bar = Self.bar(of: list), !bar.isHidden
+    else { return }
+    let top = -list.adjustedContentInset.top
+    guard bar.frame.height > 1, abs(list.contentOffset.y - top - bar.frame.height) <= 1 else { return }
+    list.setContentOffset(CGPoint(x: list.contentOffset.x, y: top), animated: false)
+  }
+
   // The column laid out. A fold moves a page to the other panel without
   // remounting it, and the system lays it out again under a collapsed bar, so
   // a new width holds the page afresh.
@@ -401,6 +424,7 @@ private final class TitleHold: ObservableObject {
     guard let list else { return }
     if list is UICollectionView {
       growBar(of: list)
+      uncover()
       cover()
       return
     }
