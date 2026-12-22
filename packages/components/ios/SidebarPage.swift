@@ -132,6 +132,10 @@ public struct SidebarPage<Content: View>: View {
   @State private var wanted: String?
   // The items asked of the app for it and not answered yet. A slide passes several faster than they open, and one asked for before the last has answered would be dropped.
   @State private var asked: [String] = []
+  @State private var top = TopRail()
+  @Environment(\.itemPictures) private var pictures
+  @Environment(\.itemWants) private var wants
+  @Environment(\.itemLost) private var lost
 
   public init(
     account: SidebarAccount?, items: [SidebarItem], selected: String?, inks: AppInks, open: @escaping (String) -> Void,
@@ -173,6 +177,7 @@ public struct SidebarPage<Content: View>: View {
             .undoBar(undo, inks: inks, undo: bringBack)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+              along(pose)
               profile(pose.window)
               actions(pose.window)
             }
@@ -181,12 +186,21 @@ public struct SidebarPage<Content: View>: View {
           // The items alone measure from the screen's edges; the page keeps its safe area, which a stack that pushes over it would not give back.
           GeometryReader { screen in
             let strip = pose.strip(screen, controls: controls.count + (hasAccount ? 1 : 0))
-            let free = pose.across ? strip.width : strip.height
-            if let room = SidebarRail.room(items.ids.count, in: free, most: pose.open ? 9 : 7) {
-              SidebarRail(
-                now: .init(items: items, room: room), free: free, selected: wanted ?? selected ?? "", window: pose.window,
-                across: pose.across, inks: inks, open: choose)
-                .frame(width: strip.width, height: strip.height, alignment: pose.across ? .leading : .bottom)
+            if pose.across {
+              // They stand in the top bar itself, and only this view can tell their room.
+              Color.clear.onChange(
+                of: TopRail.Shown(
+                  items: items, free: strip.width, selected: wanted ?? selected, accent: inks.accent, pictures: pictures, window: pose.window),
+                initial: true
+              ) {
+                top.rail = SidebarRail.room(items.ids.count, in: strip.width, most: 1) == nil ? nil : AnyView(
+                  rail(pose, free: strip.width) { [weak top] in top?.choose($0) }
+                    .environment(\.itemPictures, pictures).environment(\.itemWants, wants).environment(\.itemLost, lost)
+                )
+              }
+            } else {
+              rail(pose, free: strip.height, open: choose)
+                .frame(width: strip.width, height: strip.height, alignment: .bottom)
                 .position(x: strip.midX, y: strip.midY)
             }
           }
@@ -202,10 +216,28 @@ public struct SidebarPage<Content: View>: View {
       if let answered { asked.removeSubrange(...answered) }
       settle(on: answered != nil && wanted != selected)
     }
+    .onChange(of: top.chosen) { if let chosen = $1 { choose(chosen.id) } }
     .task(id: asked) {
       // One the app will not open is let go.
       try? await Task.sleep(for: .seconds(1))
       if !Task.isCancelled, !asked.isEmpty { settle(on: wanted != asked.last) }
+    }
+  }
+
+  @ViewBuilder
+  private func rail(_ pose: PagePose, free: CGFloat, open: @escaping (String) -> Void) -> some View {
+    if let room = SidebarRail.room(items.ids.count, in: free, most: pose.open ? 9 : 7) {
+      SidebarRail(
+        now: .init(items: items, room: room), free: free, selected: wanted ?? selected ?? "", window: pose.window,
+        across: pose.across, inks: inks, open: open)
+    }
+  }
+
+  // Along the top the items are the bar's own, since a bar lies over the page and takes the touches of all it covers.
+  private func along(_ pose: PagePose) -> some ToolbarContent {
+    // One that comes to the bar with nothing to show can stay empty there, so it comes with its items.
+    ForEach(pose.across && items.ids.count > 1 && top.rail != nil ? [pose.window] : [], id: \.self) { _ in
+      ToolbarItem(placement: .topBarLeading) { TopRailView(top: top) }.sharedBackgroundVisibility(.hidden)
     }
   }
 
@@ -353,8 +385,9 @@ public struct PagePose {
     if across {
       // The bar is 58 points tall, its controls 48 and at most 60 apart, and they end where the clock begins.
       let end = taken.filter { $0.minY < insets.top && $0.midX > size.width / 2 }.map(\.minX).min() ?? size.width - 16
-      let room = end - CGFloat(controls) * 60 - gap - 16
-      return CGRect(x: 16, y: max(insets.top - 58, 0), width: max(room, 0), height: 48)
+      // With less than 28 between them the bar puts the last control away in a menu.
+      let room = end - CGFloat(controls) * 60 - 28 - 20
+      return CGRect(x: 20, y: max(insets.top - 58, 0), width: max(room, 0), height: 48)
     }
     // The controls stand 52 apart from under the clock, or from the top with the clock and the camera at the foot.
     let middle = size.height / 2
@@ -367,6 +400,38 @@ public struct PagePose {
       x: (leading ? center : size.width - center) - SidebarRail.breadth / 2, y: start, width: SidebarRail.breadth,
       height: max(foot - start, 0))
   }
+}
+
+// The items along the top. The bar keeps an item as it first drew it, so its view reads what changed here itself, and says here which one was chosen: the page it was drawn from may be an older one.
+@MainActor
+@Observable
+private final class TopRail {
+  @MainActor
+  struct Shown: @MainActor Equatable {
+    let items: SidebarItems
+    let free: CGFloat
+    let selected: String?
+    let accent: Color
+    let pictures: [String: String]
+    let window: String
+  }
+
+  struct Choice: Equatable {
+    let id: String
+    // The same one chosen again is another choice.
+    let count: Int
+  }
+
+  var rail: AnyView?
+  private(set) var chosen: Choice?
+
+  func choose(_ id: String) { chosen = Choice(id: id, count: (chosen?.count ?? 0) + 1) }
+}
+
+private struct TopRailView: View {
+  let top: TopRail
+
+  var body: some View { top.rail }
 }
 
 // The items under the thumb. A tap opens one, and a slide opens each it comes to, at once, with a tick. Only a list too long for its room scrolls, on a flick; there a slide starts from a thumb that rests.
@@ -466,6 +531,11 @@ private struct SidebarRail: View {
   // Where they all fit nothing scrolls, so the thumb slides as soon as it moves.
   private var slide: some Gesture {
     DragGesture(minimumDistance: 6).updating($sliding) { _, on, _ in on = true }.onChanged { moved($0.location) }
+      // A fast thumb lifts further along than it was last seen.
+      .onEnded {
+        moved($0.location)
+        ended()
+      }
   }
 
   private func moved(_ at: CGPoint) {
@@ -644,7 +714,10 @@ private struct RestingSlide: UIGestureRecognizerRepresentable {
   func handleUIGestureRecognizerAction(_ hold: UILongPressGestureRecognizer, context: Context) {
     switch hold.state {
     case .began, .changed: moved(context.converter.localLocation)
-    case .ended, .cancelled, .failed: ended()
+    case .ended:
+      moved(context.converter.localLocation)
+      ended()
+    case .cancelled, .failed: ended()
     default: break
     }
   }
