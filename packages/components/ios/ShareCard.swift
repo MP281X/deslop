@@ -56,8 +56,16 @@ class ShareCardController: UIViewController {
   }
 }
 
+// Written out rather than as an `@Entry`, whose macro warns about a closure; replaying that warning from its stored compile results seems to crash Xcode.
+private struct ShareCardResized: EnvironmentKey {
+  static let defaultValue: @MainActor @Sendable (CGFloat) -> Void = { _ in }
+}
+
 extension EnvironmentValues {
-  @Entry fileprivate var shareCardResized: @MainActor (CGFloat) -> Void = { _ in }
+  fileprivate var shareCardResized: @MainActor @Sendable (CGFloat) -> Void {
+    get { self[ShareCardResized.self] }
+    set { self[ShareCardResized.self] = newValue }
+  }
 }
 
 // Where a share stands.
