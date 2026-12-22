@@ -21,11 +21,13 @@ import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {
 	NO_DELETIONS,
+	OPEN_SETTLES,
 	UNDO_SHOWN,
 	deleteAnswered,
 	deleteRow,
 	isDeleting,
 	offeredUndo,
+	openSettled,
 	undoAnswered,
 	undoDelete,
 	undoEnds,
@@ -80,12 +82,12 @@ function send(asked: {readonly attempt: number; readonly row: Revocable; readonl
 	)
 }
 
-// Takes a key or a browser away at the tap and offers Undo. The server ends it at once and keeps it only a moment.
+// Takes a key or a browser away at the tap and offers Undo. The server ends it at once and keeps it only a moment. The row that moves up in its place counts as opened there, so a double press takes one, never two.
 function revoke($: Step, id: string) {
 	const rows = shown($.model).rows
 	return Option.match(
 		Option.all({
-			gone: deleteRow($.model.deletions, {id, open: Option.none(), rows}),
+			gone: deleteRow($.model.deletions, {id, open: Option.some(id), rows}),
 			row: Array.findFirst(rows, row => row.id === id && canRevoke($.model, row))
 		}),
 		{
@@ -208,6 +210,11 @@ const Screen = Component.define({
 					Stream.fromEffect(Effect.delay(Effect.succeed(Message.UndoExpired({attempt})), UNDO_SHOWN))
 				)
 			),
+			...Array.map(Option.toArray($.model.deletions.settling), moved =>
+				Subscription.make('settled', moved, () =>
+					Stream.fromEffect(Effect.delay(Effect.succeed(Message.OpenSettled()), OPEN_SETTLES))
+				)
+			),
 			Router.subscription(GatewayRoute, $.model.route, route => Message.Route({route})),
 			home &&
 				Subscription.make(
@@ -303,6 +310,7 @@ const Screen = Component.define({
 				replacing: Option.some(message.provider)
 			})
 		},
+		OpenSettled: $ => $.evolve({deletions: openSettled($.model.deletions)}),
 		// Another span for the spend: the same page, read again over it.
 		PickRange: ($, message) => {
 			if (!isHome($.model.route)) return $.model

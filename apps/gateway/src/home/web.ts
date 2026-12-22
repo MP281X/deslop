@@ -72,7 +72,7 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 														...Array.map(Option.toArray(browser.signOut), act =>
 															screen
 																.revoke(Button(h, {disabled: !act.ready, variant: 'ghost'}), 'click', browser.id)
-																.attr('aria-label', `${SIGN_OUT.label} ${browser.title}`)
+																.attr('aria-label', `${SIGN_OUT.label} ${browser.label}`)
 																.children(SIGN_OUT.label)
 														)
 													)

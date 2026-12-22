@@ -21,6 +21,7 @@ export const revokeFields = {
 }
 const answer = {attempt: Schema.Int, failure: Schema.Option(RevokeFailure)}
 export const revokeMessages = {
+	OpenSettled: {},
 	Restored: answer,
 	Revoke: {id: SessionId},
 	// The very key its dialog showed: one saved since stays.
