@@ -2,6 +2,7 @@ import {Array, Function, Option, Predicate, Schema, String} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import type {View} from 'effect/ui'
 
 import {confirmTitle, DELETE} from '@deslop/components/components'
 import {STATUS} from '@deslop/components/format'
@@ -9,12 +10,13 @@ import type {State} from '@deslop/components/tokens'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 
 import {Action, ShareId} from '#reads'
+import type {SearchQuery, TagFilter} from '#reads'
 
 import {NoteId, PHOTO_TOO_LARGE} from './contract.ts'
 import type {NoteItem} from './contract.ts'
 import {ORGANIZER_DENIED, ORGANIZER_FAILED, UNCONFIRMED} from './shared.ts'
 
-import {Message, noteRow} from '#home/screen.ts'
+import {Message, localToday, noteRow} from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
 
 // Stash's own reasons a save failed that help its owner, word for word. A stored reason can also hold a provider's or a tool's answer, which can name people or links, so any other text shows as the general reason.
@@ -44,6 +46,17 @@ const SHOWN_REASONS = [
 	'The source is too large to read.',
 	'This note was deleted after it was saved.'
 ]
+
+// What every row of a list draws with, the same object until the list itself changes, so a row drawn once is kept until something in it does: how it opens and reports a picture, the search and tag its link carries, and what a search marks in its words.
+export type RowList = RowParts & {
+	readonly found: Option.Option<(value: string) => readonly {readonly match: boolean; readonly text: string}[]>
+	readonly search: {readonly q: SearchQuery; readonly tag: TagFilter}
+}
+
+export type RowParts = {
+	readonly openArticle: View.Part<string, [event: string, id: NoteId]>
+	readonly pictureFailed: View.Part<string, [event: string, key: string]>
+}
 
 // What a note's row says of its state: its word and whether it is under way or failed.
 export type Indicator = {readonly label: string; readonly state: State}
@@ -147,13 +160,26 @@ export function needsLook(note: ReturnType<typeof makeRow>) {
 	return note.indicator?.state === 'error' || note.status === 'failed'
 }
 
-// An article, picture or selection update leaves the list unchanged. A new read or clock tick refreshes it.
-const rows = new WeakMap<NoteItem, {readonly now: DateTime.Utc; readonly row: ReturnType<typeof makeRow>}>()
+// A note keeps the very row it had until its words change: a row past its first day changes only with the day, and a newer one only when its age reads differently, so a clock tick redraws no other row.
+const rows = new WeakMap<
+	NoteItem,
+	{readonly now: DateTime.Utc; readonly row: ReturnType<typeof makeRow>; readonly today: string}
+>()
 
 export function libraryRow(note: NoteItem, now: DateTime.Utc) {
 	const cached = rows.get(note)
-	if (Predicate.isNotUndefined(cached) && cached.now === now) return cached.row
-	const row = makeRow(note, now)
-	rows.set(note, {now, row})
+	const today = localToday(now)
+	if (Predicate.isNotUndefined(cached)) {
+		if (cached.now === now || (!cached.row.fresh && cached.today === today)) return cached.row
+	}
+	const made = makeRow(note, now)
+	const row =
+		Predicate.isNotUndefined(cached) &&
+		cached.today === today &&
+		cached.row.fresh === made.fresh &&
+		cached.row.figure === made.figure
+			? cached.row
+			: made
+	rows.set(note, {now, row, today})
 	return row
 }

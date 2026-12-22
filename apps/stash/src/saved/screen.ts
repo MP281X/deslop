@@ -17,17 +17,16 @@ import {
 	availablePicture,
 	paneOf,
 	rereadingNotes,
+	searchMatches,
 	settle,
 	shareRow,
 	shownNotes,
 	shownShares,
 	tagMatches,
 	tagRail,
-	valueOf,
-	withoutRemoved
+	valueOf
 } from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
-import {savedMatches} from '#home/shared.ts'
 import {NoteId} from '#notes/contract.ts'
 import type {NoteItem, TagName} from '#notes/contract.ts'
 import {ALREADY_SAVED, READING, libraryRow, lineOf, needsLook} from '#notes/screen.ts'
@@ -53,10 +52,8 @@ function taggedNotes(notes: readonly NoteItem[], tag: TagName) {
 
 // What a finished search found, none while nothing is searched or the search still runs, so the detail keeps its note until the matches land.
 function searchFound(model: Model) {
-	const query = String.trim(model.search.text)
-	if (String.isEmpty(query)) return Option.none<readonly NoteItem[]>()
-	if (isSavedRead(model.notes)) return Option.some(savedMatches(shownNotes(model), query))
-	return AsyncResult.value(withoutRemoved(model.search.result, model.waiting))
+	if (String.isEmpty(String.trim(model.search.text))) return Option.none<readonly NoteItem[]>()
+	return AsyncResult.value(searchMatches(model))
 }
 
 // The note the detail shows: the one chosen, else on the home the one opened last while the list still holds it, else the newest ready one, the list's first that opens, so the open Duo's second screen and the wide web's detail are the row the list selects. A search narrows it to what it found: no match leaves no detail, as the list says. The rail's tag narrows only the note the home opens on; a note opened by name always shows.
@@ -133,12 +130,6 @@ export function homeOf(model: Model, now: DateTime.Utc) {
 		Filter.fromPredicate(share => !share.sending)
 	)
 	const read = Array.countBy(rows, row => row.indicator === READING)
-	const matches = withoutRemoved(
-		isSavedRead(model.notes) && String.isNonEmpty(query)
-			? AsyncResult.success(savedMatches(notes, query))
-			: model.search.result,
-		model.waiting
-	)
 	return {
 		// The line under its title only when it says something: how many notes are being read, and when the list is not current, when it last answered or that it is offline. Live and settled, the title stands alone.
 		headLine: pipe(readFreshness(model.notes, {live: AsyncResult.isSuccess(model.notes)}), freshness => {
@@ -154,11 +145,13 @@ export function homeOf(model: Model, now: DateTime.Utc) {
 		rail,
 		results: String.isEmpty(query)
 			? Option.none()
-			: Option.some({
-					read: paneOf(matches),
-					rows: Array.map(valueOf(matches), note => rowOf(model, note, now)),
-					tags: tagMatches(all, query)
-				}),
+			: pipe(searchMatches(model), matches =>
+					Option.some({
+						read: paneOf(matches),
+						rows: Array.map(valueOf(matches), note => rowOf(model, note, now)),
+						tags: tagMatches(all, query)
+					})
+				),
 		// The rest, newest first, the shares still on their way on top.
 		rows: kept,
 		sending,
@@ -195,6 +188,8 @@ export function reading(model: Model, now: DateTime.Utc) {
 			// The one line under its headline, in words: who wrote it and where, and when it was saved, as `Lena Fischer on example.com, saved 21 Dec at 09:12`.
 			meta: `${String.isEmpty(row.byline) || row.byline === row.mark.label ? row.mark.label : `${row.byline} on ${row.mark.label}`}, saved ${row.day} at ${inZone(note.createdAt, 'minute')}`,
 			note: row,
+			// Its text may still land, and with it the shape of its picture.
+			pending: note.status === 'ready' && !offline && Option.isNone(body),
 			// Every picture it shows, its own first, as the viewer turns through them.
 			pictures: pipe(
 				availablePicture(model.thumbnails, row),

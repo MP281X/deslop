@@ -1,5 +1,7 @@
 import {Array, Function, Option, Predicate, String, pipe} from 'effect'
 
+import type {View} from 'effect/ui'
+
 import {deleteItem} from '@deslop/components/components'
 import {NOT_FOUND, countFormat, countOf} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
@@ -26,16 +28,24 @@ import {Cell, Matched, Meta, RowTarget, Table, TableGroup, TableRow, Text} from 
 import type {Target} from '@deslop/components/web/table'
 
 import type {StashScreen} from '#app'
-import {StashRoute, queryParam} from '#reads'
+import {StashRoute} from '#reads'
 
 import {OFFLINE_SUMMARY} from './screen.ts'
 
 import type {TagName} from '#notes/contract.ts'
 import {NOTES, NOTE_GONE, NOTE_WORDS, PICTURES, READ_AGAIN, filterBy, lineOf, openOn} from '#notes/screen.ts'
-import type {libraryRow} from '#notes/screen.ts'
+import type {RowList, libraryRow} from '#notes/screen.ts'
 import {inlineRuns, markdownBlocks, pictureGroups} from '#notes/shared.ts'
 import type {InlinePicture, MarkdownRun} from '#notes/shared.ts'
 import {COLUMNS, TRACKS, cover, filterHref, pictureBox, sourceLogo, thumbnail} from '#notes/web.ts'
+
+// Whether a row waits on a write and whether its note is the open one, each pair one object, so a kept row knows it by identity.
+const PLAIN = {busy: false, current: false}
+const OPEN = {busy: false, current: true}
+const WAITING = {busy: true, current: false}
+const WAITING_OPEN = {busy: true, current: true}
+
+type RowMark = typeof PLAIN
 
 // Read again sits where a failed read shows. While the scheduler owns the next attempt, a write runs or the read it started, it stays in its place, disabled, so nothing beside it moves.
 function retryOf(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
@@ -46,18 +56,45 @@ function retryOf(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
 	}
 }
 
-// The note's own page beside the list, opened in place by a plain click.
-export function opens(screen: StashScreen, note: Pick<ReturnType<typeof libraryRow>, 'id'>) {
-	return {
-		href: StashRoute.Article.href({
-			params: {id: note.id},
-			search: {q: queryParam(screen.searchText), tag: screen.home.rail.chosen}
-		}),
-		open: link => screen.openArticle(link, ROW_OPEN, note.id)
-	} satisfies Target<never>
+function markOf(row: RowMark) {
+	if (row.busy) return row.current ? WAITING_OPEN : WAITING
+	return row.current ? OPEN : PLAIN
 }
 
-// A note's row as a digest sets it: the new mark in the gutter while it is from the last day, its source's logo, its headline opening it beside the list, where it is from with its state word first, its picture at one square size, and when it was saved at the end; in what needs a look, Read again in that place. An MCP view passes the row alone and draws it read-only, without its picture.
+// A note's row as a digest sets it: the new mark in the gutter while it is from the last day, its source's logo, its headline opening it beside the list, where it is from with its state word first, its picture, named by `src` or empty for none, at one square size, and `end`, which is when it was saved or Read again. A search's results mark what it found in each note's title and line.
+function noteEntry(
+	h: WebHost,
+	note: ReturnType<typeof libraryRow>,
+	list: RowList,
+	shown: {readonly end: View.Input<never>; readonly mark: RowMark; readonly src: string}
+) {
+	const opens = {
+		href: StashRoute.Article.href({params: {id: note.id}, search: list.search}),
+		open: link => list.openArticle(link, ROW_OPEN, note.id)
+	} satisfies Target<never>
+	return TableRow(h, {busy: shown.mark.busy, fresh: note.fresh, key: note.id}).children(
+		Cell(h, COLUMNS.name, {name: true}).children(
+			sourceLogo(h, note),
+			RowTarget(h, opens, {current: shown.mark.current, label: note.title}).children(
+				Option.match(list.found, {onNone: () => note.title, onSome: match => Matched(h, match(note.title))})
+			),
+			Meta(
+				h,
+				note.line,
+				Option.map(list.found, match => match(note.line))
+			)
+		),
+		Cell(h, COLUMNS.picture).children(String.isNonEmpty(shown.src) && thumbnail(h, list.pictureFailed, shown.src)),
+		Cell(h, COLUMNS.figure).children(shown.end)
+	)
+}
+
+// A row drawn once and kept until one of these changes, so an update to one note leaves every other row alone.
+function keptEntry(h: WebHost, note: ReturnType<typeof libraryRow>, list: RowList, mark: RowMark, src: string) {
+	return noteEntry(h, note, list, {end: Text(h, {text: note.figure}), mark, src})
+}
+
+// A note's row in the home's lists; in what needs a look, Read again stands where the others say when they were saved. An MCP view passes the row alone and draws it read-only, without its picture.
 export function entry(
 	h: WebHost,
 	note: ReturnType<typeof libraryRow>,
@@ -74,37 +111,24 @@ export function entry(
 			Cell(h, COLUMNS.figure).children(Text(h, {text: note.figure}))
 		)
 	}
-	// A search's results mark what it found in each note's title and line.
-	const found = Option.isSome(options.screen.home.results)
+	const mark = markOf({
+		busy: Array.contains(options.screen.waiting, note.id),
+		current: Option.exists(options.screen.article, shown => shown.note.id === note.id)
+	})
+	const src = Option.getOrElse(options.screen.picture(note), Function.constant(''))
 	const retry = retryOf(options.screen, note)
-	return TableRow(h, {busy: Array.contains(options.screen.waiting, note.id), fresh: note.fresh, key: note.id}).children(
-		Cell(h, COLUMNS.name, {name: true}).children(
-			sourceLogo(h, note),
-			RowTarget(h, opens(options.screen, note), {
-				current: Option.exists(options.screen.article, shown => shown.note.id === note.id),
-				label: note.title
-			}).children(found ? Matched(h, options.screen.matchText(note.title)) : note.title),
-			Meta(
-				h,
-				note.line,
-				Option.liftPredicate(options.screen.matchText(note.line), () => found)
-			)
+	if (options.look !== true || !retry.shown) {
+		return h.lazy(keptEntry, note, options.screen.rows, mark, src)
+	}
+	return noteEntry(h, note, options.screen.rows, {
+		end: options.screen.retryNote(
+			IconButton(h, {disabled: retry.disabled, label: NOTE_WORDS.readAgain(note.title), symbol: 'arrow.clockwise'}),
+			'click',
+			note.id
 		),
-		Cell(h, COLUMNS.picture).children(thumbnail(h, options.screen, note)),
-		Cell(h, COLUMNS.figure).children(
-			options.look === true && retry.shown
-				? options.screen.retryNote(
-						IconButton(h, {
-							disabled: retry.disabled,
-							label: NOTE_WORDS.readAgain(note.title),
-							symbol: 'arrow.clockwise'
-						}),
-						'click',
-						note.id
-					)
-				: Text(h, {text: note.figure})
-		)
-	)
+		mark,
+		src
+	})
 }
 
 // Notes, newest first, in one table; some of more say how many of how many.
@@ -278,8 +302,9 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 						.key(`story:${note.id}`)
 						.children(
 							ArticleHead(h, {meta: found.meta, tags: tagLinks(h, screen, found.tags), title: note.title}),
-							cover(h, screen, note, found.body),
+							// Among the prose, whose pictures scale whole with their column.
 							Prose(h).children(
+								cover(h, screen, note, found),
 								String.isNonEmpty(found.gist) && ProseText(h, 'paragraph').key('gist').children(found.gist),
 								body
 							),

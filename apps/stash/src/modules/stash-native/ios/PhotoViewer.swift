@@ -8,7 +8,7 @@ final class PhotoViewerProps: UIBaseViewProps {
   @Field var keys: [String] = []
   @Field var files: [String] = []
   @Field var alts: [String] = []
-  // The picture tapped, or the one the screen last heard a swipe turn to.
+  // Where the picture tapped stands. Swipes are the viewer's own from then on.
   @Field var index = 0
   var onClose = EventDispatcher()
   var onTurn = EventDispatcher()
@@ -37,12 +37,26 @@ struct PhotoViewerView: ExpoSwiftUI.View {
 private struct PhotoPager: View {
   @ObservedObject var props: PhotoViewerProps
   let close: () -> Void
-  @State private var selection = 0
+  // The key of the picture shown. Only a swipe that settles changes it; when the phone folds or turns, or the note gains or
+  // loses another picture, the strip goes back to it.
+  @State private var shown: String?
+  @State private var place: ScrollPosition
+  // Whether the swipe under way may still turn the page: one the fold or a changed list cut short may not.
+  @State private var turning = false
   @State private var zoomed = false
   @State private var drop: CGFloat = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private var count: Int { props.keys.count }
+  private var selection: Int { shown.flatMap { props.keys.firstIndex(of: $0) } ?? min(max(props.index, 0), max(count - 1, 0)) }
+
+  init(props: PhotoViewerProps, close: @escaping () -> Void) {
+    self.props = props
+    self.close = close
+    let first = props.keys.indices.contains(props.index) ? props.keys[props.index] : props.keys.first
+    _shown = State(initialValue: first)
+    _place = State(initialValue: ScrollPosition(id: first ?? ""))
+  }
 
   var body: some View {
     ZStack(alignment: .top) {
@@ -50,19 +64,45 @@ private struct PhotoPager: View {
       Color.black
         .opacity(1 - min(abs(drop) / 600, 0.5))
         .ignoresSafeArea()
-      TabView(selection: $selection) {
-        ForEach(Array(props.keys.enumerated()), id: \.offset) { at, key in
-          ZoomablePicture(
-            key: key,
-            file: at < props.files.count ? props.files[at] : "",
-            alt: at < props.alts.count ? props.alts[at] : "",
-            zoomed: Binding(get: { at == selection && zoomed }, set: { if at == selection { zoomed = $0 } })
-          )
-          .tag(at)
-          .ignoresSafeArea()
+      // Each page is the whole screen, measured past the safe areas: a page view lays its pages out inside them, which
+      // stood every picture left of centre where the Duo keeps its status at one side.
+      GeometryReader { screen in
+        ScrollView(.horizontal) {
+          LazyHStack(spacing: 0) {
+            ForEach(Array(props.keys.enumerated()), id: \.element) { at, key in
+              ZoomablePicture(
+                key: key,
+                file: at < props.files.count ? props.files[at] : "",
+                alt: at < props.alts.count ? props.alts[at] : "",
+                zoomed: Binding(get: { at == selection && zoomed }, set: { if at == selection { zoomed = $0 } })
+              )
+              .frame(width: screen.size.width, height: screen.size.height)
+              .accessibilityHidden(at != selection)
+            }
+          }
+          .scrollTargetLayout()
         }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition($place)
+        .scrollIndicators(.hidden)
+        // A zoomed picture pans under the finger; the strip waits until it is whole again.
+        .scrollDisabled(zoomed)
+        .onScrollPhaseChange { before, phase, context in
+          if before == .idle || phase == .interacting { turning = true }
+          guard phase == .idle else { return }
+          let page = context.geometry.containerSize.width
+          let at = page > 0 ? Int((context.geometry.contentOffset.x / page).rounded()) : -1
+          guard turning, page == screen.size.width, props.keys.indices.contains(at) else { return stay() }
+          turning = false
+          shown = props.keys[at]
+        }
+        // A page of another size fits its picture whole again.
+        .onChange(of: screen.size) {
+          zoomed = false
+          stay()
+        }
+        .onChange(of: props.keys) { stay() }
       }
-      .tabViewStyle(.page(indexDisplayMode: .never))
       .ignoresSafeArea()
       .offset(y: drop)
       .simultaneousGesture(dismissal, isEnabled: !zoomed)
@@ -71,14 +111,16 @@ private struct PhotoPager: View {
     }
     .preferredColorScheme(.dark)
     .statusBarHidden(drop != 0)
-    .onAppear { selection = clamped(props.index) }
-    .onChange(of: props.index) { _, index in
-      if clamped(index) != selection { selection = clamped(index) }
-    }
-    .onChange(of: selection) { _, shown in
+    .onChange(of: shown) { _, key in
+      guard let key else { return }
       zoomed = false
-      if shown < count, shown != props.index { props.onTurn(["src": props.keys[shown]]) }
+      props.onTurn(["src": key])
     }
+  }
+
+  private func stay() {
+    turning = false
+    if let shown { place.scrollTo(id: shown) }
   }
 
   // Where it stands, as `2 of 4`, and ✕ along the top, both on Liquid Glass over the picture.
@@ -129,10 +171,6 @@ private struct PhotoPager: View {
           withAnimation(reduceMotion ? nil : .snappy) { drop = 0 }
         }
       }
-  }
-
-  private func clamped(_ index: Int) -> Int {
-    min(max(index, 0), max(count - 1, 0))
   }
 }
 

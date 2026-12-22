@@ -12,6 +12,7 @@ import type {noteRow} from '#home/screen.ts'
 import {withTag} from '#home/screen.ts'
 import type {TagName} from '#notes/contract.ts'
 import {NOTE_WORDS} from '#notes/screen.ts'
+import type {RowList} from '#notes/screen.ts'
 import {namedSize} from '#notes/shared.ts'
 import type {PictureSize} from '#notes/shared.ts'
 
@@ -43,10 +44,8 @@ export function sourceLogo(h: WebHost, note: Pick<ReturnType<typeof noteRow>, 'm
 }
 
 // A note's picture in its row at one square size, its fill standing in while it loads; one that fails gives way to the next the note keeps, then to none.
-export function thumbnail(h: WebHost, screen: StashScreen, note: ReturnType<typeof noteRow>) {
-	return Option.getOrUndefined(
-		Option.map(screen.picture(note), src => screen.pictureFailed(Picture(h, src, {size: THUMBNAIL}), 'error', src))
-	)
+export function thumbnail(h: WebHost, failed: RowList['pictureFailed'], src: string) {
+	return failed(Picture(h, src, {size: THUMBNAIL}), 'error', src)
 }
 
 // A picture's box at its own shape, no taller than 320 px and narrower with its column, reserved before it loads so the words under it never move.
@@ -55,8 +54,13 @@ export function pictureBox(size: PictureSize) {
 	return {height, width: Number.round((size.width * height) / size.height, 0)}
 }
 
-// A note's picture over its text at one height, so its gist never moves while it loads; one that fails gives way to the next the note keeps. Once the article names its shape, the whole picture shows at that height, narrower for a portrait photo; until then it fills the column, cropped, as on the iPhone.
-export function cover(h: WebHost, screen: StashScreen, note: ReturnType<typeof noteRow>, markdown: string) {
+// A note's picture over its text, whole, a tap from the viewer; one that fails gives way to the next the note keeps. While the text that names its shape is on its way it holds the column at one height, then stands at its own shape, no taller than that; one the text never names keeps its own shape as it loads.
+export function cover(
+	h: WebHost,
+	screen: StashScreen,
+	note: ReturnType<typeof noteRow>,
+	found: {readonly body: string; readonly pending: boolean}
+) {
 	return Option.getOrUndefined(
 		Option.map(screen.picture(note), src =>
 			// A tap opens the viewer on it, turning through the note's other pictures.
@@ -66,11 +70,11 @@ export function cover(h: WebHost, screen: StashScreen, note: ReturnType<typeof n
 					screen.pictureFailed(
 						Picture(h, src, {
 							alt: note.title,
-							size: Option.match(namedSize(markdown, src), {
-								onNone: () => COVER,
-								onSome: found => ({
+							size: Option.match(namedSize(found.body, src), {
+								onNone: () => (found.pending ? COVER : undefined),
+								onSome: shape => ({
 									height: COVER.height,
-									width: Number.round((found.width * COVER.height) / found.height, 0)
+									width: Number.round((shape.width * COVER.height) / shape.height, 0)
 								})
 							})
 						}),

@@ -3,7 +3,7 @@ import {Effect, FileSystem, Option, Path, pipe} from 'effect'
 import {Image, NotesError} from './contract.ts'
 import type {CoverRevision, Note, NoteId} from './contract.ts'
 
-export function coverName(id: NoteId, revision: CoverRevision) {
+export function coverName(id: string, revision: string) {
 	if (revision === 'original') return id
 	return `${id}.${revision}`
 }

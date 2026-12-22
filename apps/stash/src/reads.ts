@@ -5,7 +5,10 @@ import {
 	Context,
 	DateTime,
 	Effect,
+	Function,
+	HashSet,
 	Layer,
+	MutableRef,
 	Option,
 	Order,
 	Predicate,
@@ -30,7 +33,11 @@ import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {NoteId, NotesError, NotesRpcs, NoteItem, TagName} from '#notes/contract.ts'
+import type {ListVersion} from '#notes/contract.ts'
 import {CaptureOffer, DroppedItem} from '#notes/shared.ts'
+
+// How many notes open offline: with the articles kept beside them, their copy stays inside what a device saves.
+const OFFLINE_NOTES = 1000
 
 export type SearchQuery = typeof SearchQuery.Type
 // The search typed travels in every route as `q`, so a reload or a shared link keeps it.
@@ -97,6 +104,21 @@ const newestFirst = listReducer(
 	Order.String
 )
 
+// A search's ids, in no order of their own: the list they pick from has one.
+const matches = listReducer(Order.String, Function.identity<NoteId>, Order.String)
+
+// The newest notes the offline copy keeps, the same list for the same notes, so opening a note writes a bounded copy instead of weighing the whole library again.
+const offline = new WeakMap<readonly NoteItem[], readonly NoteItem[]>()
+
+function newestOf(notes: readonly NoteItem[]) {
+	if (notes.length <= OFFLINE_NOTES) return notes
+	const known = offline.get(notes)
+	if (Predicate.isNotUndefined(known)) return known
+	const kept = Array.take(notes, OFFLINE_NOTES)
+	offline.set(notes, kept)
+	return kept
+}
+
 export class SavedArticle extends Schema.Class<SavedArticle, {readonly brand: unique symbol}>('stash/SavedArticle')({
 	body: Schema.String,
 	id: NoteId
@@ -118,19 +140,28 @@ export class SavedStash extends Schema.Class<SavedStash, {readonly brand: unique
 			Array.appendAll(Option.match(previous, {onNone: Array.empty<SavedArticle>, onSome: Struct.get('articles')})),
 			Array.dedupeWith((one, other) => one.id === other.id),
 			Array.filter(saved => Array.some(current.notes, note => note.id === saved.id && note.status === 'ready')),
-			Array.take(20)
+			Array.take(20),
+			Array.mapAccum(0, (used, article) => {
+				const next = used + String.length(article.body)
+				return Tuple.make(
+					next,
+					Option.liftPredicate(article, () => next <= 400_000)
+				)
+			}),
+			Tuple.get(1),
+			Array.getSomes
+		)
+		const opened = HashSet.fromIterable(Array.map(articles, Struct.get('id')))
+		const newest = newestOf(current.notes)
+		// An older note opened lately stays listed too, or its article could not be reached.
+		const older = pipe(
+			current.notes,
+			Array.drop(OFFLINE_NOTES),
+			Array.filter(note => HashSet.has(opened, note.id))
 		)
 		return SavedStash.make({
-			articles: Array.getSomes(
-				Array.mapAccum(articles, 0, (used, article) => {
-					const next = used + String.length(article.body)
-					return Tuple.make(
-						next,
-						Option.liftPredicate(article, () => next <= 400_000)
-					)
-				})[1]
-			),
-			notes: current.notes
+			articles,
+			notes: Array.isReadonlyArrayEmpty(older) ? newest : Array.appendAll(newest, older)
 		})
 	}
 
@@ -152,19 +183,25 @@ const makeReads = Effect.fnUntraced(function* () {
 		protocol: shell.protocol
 	}) {}
 
-	function notesAtom(query: Option.Option<string>) {
-		const events = Effect.map(Client, call =>
-			Option.match(query, {
-				onNone: () => call('notes.events', undefined),
-				onSome: found => call('notes.search', {query: found})
+	// The list outlives a dropped connection: opened again, it asks only for what changed since the version it holds. Another account starts over.
+	const notes = shell.stream(Client.runtime, get => {
+		const held = MutableRef.make(Option.none<{readonly notes: readonly NoteItem[]; readonly version: ListVersion}>())
+		const listed = Client.pipe(
+			Effect.map(call => call('notes.events', {version: Option.map(MutableRef.get(held), Struct.get('version'))})),
+			Stream.unwrap,
+			Stream.map(event => {
+				const before = Option.match(MutableRef.get(held), {onNone: Array.empty<NoteItem>, onSome: Struct.get('notes')})
+				// Nothing missed keeps the very list on screen, so nothing is worked out again.
+				const after =
+					!event.reset && Array.isReadonlyArrayEmpty(event.removed) && Array.isReadonlyArrayEmpty(event.upserted)
+						? before
+						: newestFirst(before, event)
+				MutableRef.set(held, Option.some({notes: after, version: event.version}))
+				return after
 			})
 		)
-		return shell.stream(Client.runtime, get =>
-			keepValueThroughOutages(get, foldDeltas(Stream.unwrap(events), newestFirst), reconnectOnDrop)
-		)
-	}
-
-	const notes = notesAtom(Option.none())
+		return keepValueThroughOutages(get, listed, reconnectOnDrop)
+	})
 	const articleAtoms = Atom.family((id: NoteId) => liveAtom(shell, Client, 'notes.article', {id}))
 	// The note open now joins what the copy kept: on the home, the newest ready one its detail opens on.
 	const saved = yield* deviceView(
@@ -217,7 +254,12 @@ const makeReads = Effect.fnUntraced(function* () {
 			)
 		}),
 		savedSignOut: saved.signOut,
-		search: Atom.family((query: string) => notesAtom(Option.some(query)))
+		// The ids of the notes a search matches, which the list already holds.
+		search: Atom.family((query: string) => {
+			const events = Stream.unwrap(Effect.map(Client, call => call('notes.search', {query})))
+			const found = foldDeltas(events, matches)
+			return shell.stream(Client.runtime, get => keepValueThroughOutages(get, found, reconnectOnDrop))
+		})
 	}
 })
 

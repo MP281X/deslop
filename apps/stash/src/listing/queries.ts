@@ -1,6 +1,6 @@
-import {Array, Option, Schema, String, Struct} from 'effect'
+import {Array, Effect, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
-import type {SqlClient} from 'effect/sql'
+import type {SqlClient, SqlError} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
 import {NoteChangeVersion, NoteId, NoteItem, NotesCursor} from '#notes/contract.ts'
@@ -55,37 +55,66 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		})
 	}
 
-	const listItems = SqlSchema.findAll({
-		Request: Search,
-		Result: NoteItem,
-		execute: query =>
-			sql`SELECT ${itemColumns} FROM notes WHERE ${searchCondition(query)} ORDER BY createdAt DESC, id DESC`
+	// One row that cannot be read never hides the others: it is left out, and the log says which.
+	const Row = Schema.Record(Schema.String, Schema.Unknown)
+	function readable<S extends Schema.ConstraintDecoder<unknown>>(schema: S, rows: readonly (typeof Row.Type)[]) {
+		return Effect.catchTag(Schema.decodeEffect(Schema.Array(schema))(rows), 'SchemaError', () =>
+			pipe(
+				rows,
+				Effect.forEach(
+					row =>
+						Schema.decodeEffect(schema)(row).pipe(
+							Effect.asSome,
+							Effect.catchTag('SchemaError', error =>
+								Effect.as(Effect.logWarning('A saved note could not be read', {error, id: row['id']}), Option.none())
+							)
+						),
+					{concurrency: 1}
+				),
+				Effect.map(Array.getSomes)
+			)
+		)
+	}
+
+	const itemRows = SqlSchema.findAll({
+		Request: Schema.Void,
+		Result: Row,
+		execute: () => sql`SELECT ${itemColumns} FROM notes ORDER BY createdAt DESC, id DESC`
+	})
+	const matchingRows = SqlSchema.findAll({
+		Request: Schema.Struct({ids: Schema.Option(Schema.Array(NoteId)), query: Search}),
+		Result: Row,
+		execute: request =>
+			sql`SELECT id FROM notes WHERE ${sql.and([
+				searchCondition(request.query),
+				...Array.map(Option.toArray(request.ids), ids => sql`id IN ${sql.in(ids)}`)
+			])}`
 	})
 	const latestVersion = SqlSchema.findOne({
 		Request: Schema.Void,
 		Result: Schema.Struct({version: Schema.Int}),
 		execute: () => sql`SELECT coalesce(max(version), 0) AS version FROM ${sql(NoteChangeVersion.table)}`
 	})
-	const listChanges = SqlSchema.findAll({
+	const changeRows = SqlSchema.findAll({
 		Request: Schema.Int,
-		Result: NoteChangeVersion,
+		Result: Row,
 		execute: version =>
 			sql`SELECT id, version FROM ${sql(NoteChangeVersion.table)} WHERE version > ${version} ORDER BY version`
 	})
-	const changedItems = SqlSchema.findAll({
-		Request: Schema.Struct({ids: Schema.Array(NoteId), query: Search}),
-		Result: NoteItem,
-		execute: request => sql`
-				SELECT ${itemColumns} FROM notes WHERE id IN ${sql.in(request.ids)} AND ${searchCondition(request.query)}
+	const rowsOf = SqlSchema.findAll({
+		Request: Schema.Array(NoteId),
+		Result: Row,
+		execute: ids => sql`
+				SELECT ${itemColumns} FROM notes WHERE id IN ${sql.in(ids)}
 				ORDER BY createdAt DESC, id DESC
 			`
 	})
-	// A page of matching notes, newest first, after the cursor's note.
-	const pageItems = SqlSchema.findAll({
-		Request: Schema.Struct({cursor: Schema.Option(NotesCursor), limit: Schema.Int, query: Search}),
-		Result: NoteItem,
+	const PageRequest = Schema.Struct({cursor: Schema.Option(NotesCursor), limit: Schema.Int, query: Search})
+	const placeRows = SqlSchema.findAll({
+		Request: Schema.Struct({...PageRequest.fields, skip: Schema.Int}),
+		Result: Row,
 		execute: request => sql`
-				SELECT ${itemColumns} FROM notes
+				SELECT createdAt, id FROM notes
 				WHERE ${sql.and([
 					searchCondition(request.query),
 					...Array.map(
@@ -95,20 +124,37 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 					)
 				])}
 				ORDER BY createdAt DESC, id DESC
-				LIMIT ${request.limit}
+				LIMIT ${Number.increment(request.limit)} OFFSET ${request.skip}
 			`
 	})
 
+	type Page = {readonly cursors: readonly NotesCursor[]; readonly more: boolean}
+	// Where a page of matching notes stands, newest first, after the cursor's note, and whether any stand after it. A page of none but unreadable rows gives way to the next, so the notes after them are still reached.
+	const pageFrom = Effect.fnUntraced(function* (
+		request: typeof PageRequest.Type,
+		skip: number
+	): Effect.fn.Return<Page, SqlError.SqlError | Schema.SchemaError> {
+		const rows = yield* placeRows({...request, skip})
+		const cursors = yield* readable(NotesCursor, Array.take(rows, request.limit))
+		const more = rows.length > request.limit
+		if (more && Array.isReadonlyArrayEmpty(cursors)) return yield* pageFrom(request, skip + request.limit)
+		return {cursors, more}
+	})
+
 	return {
-		changedItems,
 		countMatching: SqlSchema.findOne({
 			Request: Search,
 			Result: Schema.Struct({count: Schema.Int}),
 			execute: query => sql`SELECT count(*) AS count FROM notes WHERE ${searchCondition(query)}`
 		}),
+		// The notes with these ids, newest first.
+		itemsOf: (ids: readonly NoteId[]) => Effect.flatMap(rowsOf(ids), rows => readable(NoteItem, rows)),
 		latestVersion,
-		listChanges,
-		listItems,
-		pageItems
+		// The notes changed since a version.
+		listChanges: (version: number) => Effect.flatMap(changeRows(version), rows => readable(NoteChangeVersion, rows)),
+		listItems: Effect.flatMap(itemRows(), rows => readable(NoteItem, rows)),
+		matchingIds: (request: {readonly ids: Option.Option<readonly NoteId[]>; readonly query: Option.Option<Query>}) =>
+			Effect.flatMap(matchingRows(request), rows => readable(Schema.Struct({id: NoteId}), rows)),
+		page: (request: typeof PageRequest.Type) => pageFrom(request, 0)
 	}
 }

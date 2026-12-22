@@ -483,7 +483,10 @@ it('searches offline summaries and requires every requested tag', () => {
 })
 
 function searched(model: Model, found: readonly NoteItem[]) {
-	return {...model, search: {...model.search, result: AsyncResult.success(found), text: 'paella'}}
+	return {
+		...model,
+		search: {...model.search, result: AsyncResult.success(Array.map(found, Struct.get('id'))), text: 'paella'}
+	}
 }
 
 it('narrows the detail to what a search found: its first note, nothing when it found nothing, an empty pane for an open note it leaves out, and a quiet not-found for one that is gone', () => {
@@ -532,6 +535,20 @@ it('keeps the bodies read last for notes that still exist, newest first, within 
 		Option.some(next)
 	)
 	assert.deepStrictEqual(pruned.articles, [])
+})
+
+it('keeps an older note opened lately beside the newest ones, so its article opens offline', () => {
+	const notes = Array.makeBy(1001, index => ({
+		...note('ready'),
+		id: NoteId.make(`00000000-0000-4000-8000-${String.padStart(`${index}`, 12, '0')}`)
+	}))
+	const oldest = Array.lastNonEmpty(notes).id
+	const copy = SavedStash.keep(
+		{article: Option.some(SavedArticle.make({body: 'Old body', id: oldest})), notes},
+		Option.none()
+	)
+	assert.isTrue(Array.some(copy.notes, kept => kept.id === oldest))
+	assert.strictEqual(SavedStash.keep({article: Option.none(), notes}, Option.none()).notes.length, 1000)
 })
 
 it('returns from an open note to the list, keeping the search', () => {

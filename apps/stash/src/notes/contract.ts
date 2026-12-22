@@ -208,10 +208,25 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 export type NoteDestination = typeof NoteDestination.Type
 export const NoteDestination = Schema.TaggedUnion({Joined: {into: NoteId}, Missing: {}, Removed: {}})
 
+// How far a reader has heard the list. It counts only while the server that gave it runs, since a restart may follow a restored backup whose versions name other changes.
+export class ListVersion extends Schema.Class<ListVersion, {readonly brand: unique symbol}>('stash/ListVersion')({
+	epoch: Schema.String,
+	version: Schema.Int
+}) {}
+
+// What changed in the list, up to a version a reader sends back when it opens again, so it hears only what it missed.
 export class NotesEvent extends Schema.Class<NotesEvent, {readonly brand: unique symbol}>('stash/NotesEvent')({
 	removed: Schema.Array(NoteId),
 	reset: Schema.Boolean,
-	upserted: Schema.Array(NoteItem.json)
+	upserted: Schema.Array(NoteItem.json),
+	version: ListVersion
+}) {}
+
+// The notes a search matches, by id alone: the reader already holds every note, and shows these of them.
+export class MatchesEvent extends Schema.Class<MatchesEvent, {readonly brand: unique symbol}>('stash/MatchesEvent')({
+	removed: Schema.Array(NoteId),
+	reset: Schema.Boolean,
+	upserted: Schema.Array(NoteId)
 }) {}
 
 export class Capture extends Schema.Class<Capture, {readonly brand: unique symbol}>('stash/Capture')({
@@ -428,8 +443,13 @@ export class Page extends Schema.Class<Page, {readonly brand: unique symbol}>('s
 
 export const NotesRpcs = RpcGroup.make(
 	Rpc.make('notes.article', {error: NotesError, payload: {id: NoteId}, stream: true, success: Schema.String}),
-	Rpc.make('notes.events', {error: NotesError, stream: true, success: NotesEvent}),
-	Rpc.make('notes.search', {error: NotesError, payload: {query: Schema.String}, stream: true, success: NotesEvent}),
+	Rpc.make('notes.events', {
+		error: NotesError,
+		payload: {version: Schema.OptionFromOptional(ListVersion)},
+		stream: true,
+		success: NotesEvent
+	}),
+	Rpc.make('notes.search', {error: NotesError, payload: {query: Schema.String}, stream: true, success: MatchesEvent}),
 	Rpc.make('notes.capture', {error: NotesError, payload: Capture, success: NoteId}),
 	Rpc.make('notes.retry', {error: NotesError, payload: {id: NoteId}, success: Schema.Void}),
 	Rpc.make('notes.remove', {error: NotesError, payload: {id: NoteId}, success: Schema.Boolean})
