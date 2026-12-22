@@ -108,9 +108,13 @@
 	padding-inline-end: 32px;
 }
 
-/* Room for "500 MB". */
+/* Room for "500 MB", or for "20.0 GB" in every chart of a page that has one, so their hours stay in line. */
 .ui-plot[data-grid] {
-	padding-inline-end: calc(40px + 8px);
+	padding-inline-end: calc(44px + 8px);
+}
+
+:is(.ui-answer, .ui-mcp):has(.ui-plot[data-wide]) .ui-plot[data-grid] {
+	padding-inline-end: calc(28px + 32px);
 }
 
 .ui-bars[data-held] {

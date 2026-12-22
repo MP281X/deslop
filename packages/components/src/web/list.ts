@@ -26,9 +26,9 @@ import {VirtualList, VirtualListScrollTarget} from 'effect/ui/kit'
 
 import {Menu} from './controls.ts'
 import {observeByFrame, scrollerOf, watch} from './layout.ts'
-import {DELETE_KEY, menuKeyOf} from './menu.ts'
-import {tableHead, tableTracks} from './table.ts'
-import type {ColumnOptions, TableRow} from './table.ts'
+import {DELETE_KEY, menuKeyOf, swallow} from './menu.ts'
+import {RowTarget, tableHead, tableTracks} from './table.ts'
+import type {ColumnOptions, TableRow, Target} from './table.ts'
 
 import {countFormat} from '#src/shared/format.ts'
 import type {MenuItem, ToolbarOptions} from '#src/shared/model.ts'
@@ -36,10 +36,13 @@ import {OPEN_SETTLES} from '#src/shared/undo.ts'
 
 const ROW = '[data-row-link]'
 const ITEM = '[data-key]'
+const HEADING = '[data-heading]'
 // How long a finger rests on a row before its menu opens, and how far it may drift meanwhile.
 const HOLD = '500 millis'
 // How near the window's edge a menu may stand.
 const EDGE = 8
+// How far apart two presses land and still count as one press made twice.
+const NEAR = 12
 // Rows drawn before the browser has measured the pane: a tall screen's worth.
 const FIRST_ROWS = 32
 // The keys a row answers by itself: its menu's letters, but for those that walk or jump in every app, and delete.
@@ -58,6 +61,10 @@ export type ListGroupOptions<A, M = never> = {
 	readonly key: string
 	// What the heading offers, asked for as a row's menu is.
 	readonly menu?: RowMenuOptions | undefined
+	// Where the heading itself leads, such as a person's spend; the row keys then reach it too.
+	readonly open?: Target<M> | undefined
+	// What it leads to is on show.
+	readonly opened?: boolean | undefined
 	readonly rows: readonly A[]
 	readonly title?: string | undefined
 	readonly trailing?: View.Input<M>
@@ -81,13 +88,6 @@ function press(key: string) {
 			),
 			item => item.click()
 		)
-}
-
-// The click that ends a press which only closed a menu. Enter's click, which no pointer made, still counts.
-function swallow(event: MouseEvent) {
-	if (event.detail === 0) return
-	event.preventDefault()
-	event.stopPropagation()
 }
 
 function reveal(link: HTMLElement) {
@@ -114,6 +114,8 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 	const settles = MutableRef.make(0)
 	// The open row, as last drawn.
 	const opened = MutableRef.make(Option.none<string>())
+	// The last press that acted on a row, and where.
+	const acted = MutableRef.make({at: -Infinity, x: 0, y: 0})
 	// A finger rests on the menu it opened, until it lifts.
 	const held = MutableRef.make(false)
 
@@ -148,10 +150,26 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			})
 		)
 	}
+	// A heading stays on top far from its first rows, so the list scrolls by its height towards the row until it is drawn.
+	function approach(index: number) {
+		const scroller = scrollerOf(node)
+		const above = pipe(
+			Array.fromIterable(node.querySelectorAll<HTMLElement>(`[data-index]:not(${HEADING})`)),
+			Array.head,
+			Option.flatMap(row => Number.parse(row.dataset['index'] ?? '')),
+			Option.exists(drawn => index < drawn)
+		)
+		scroller.scrollTop += above ? -scroller.clientHeight : scroller.clientHeight
+	}
+	function onHeading() {
+		return Option.exists(focusedRow(node), link => Predicate.isNotNull(link.closest(HEADING)))
+	}
 	// The neighbour's own row, once in view, has those around it drawn.
 	function step(at: number, by: number) {
-		go(seek(at, by), () => {
-			Option.map(rowAt(at), reveal)
+		const target = seek(at, by)
+		go(target, () => {
+			if (onHeading()) Option.map(target, approach)
+			else Option.map(rowAt(at), reveal)
 		})
 	}
 	const walks: Readonly<Record<string, (at: number) => void>> = {
@@ -209,18 +227,32 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			Option.filter(
 				item =>
 					item.hasAttribute('data-menu') ||
-					(node.hasAttribute('data-menus') && Predicate.isNotNull(item.querySelector(ROW)))
+					(node.hasAttribute('data-menus') && !item.matches(HEADING) && Predicate.isNotNull(item.querySelector(ROW)))
 			)
 		)
 	}
 
-	// A press outside an open menu closes it and does nothing else; a right click then opens another row's.
+	// A press outside an open menu closes it, and the page's keys layer lets that press do nothing else; a right click then opens another row's.
 	function onPointerDown(event: PointerEvent) {
-		removeEventListener('click', swallow, true)
-		Option.map(menuBeside(event), drawn => {
-			drawn.hidePopover()
-			if (event.button === 0) addEventListener('click', swallow, {capture: true, once: true})
-		})
+		Option.map(menuBeside(event), drawn => drawn.hidePopover())
+	}
+	// A double press acts once: the row that slides under the pointer as its neighbour leaves is not the one it was meant for.
+	function onClick(event: MouseEvent) {
+		if (event.detail === 0 || !(event.target instanceof Element) || !node.contains(event.target)) return
+		const before = MutableRef.get(acted)
+		if (
+			event.timeStamp - before.at < Duration.toMillis(OPEN_SETTLES) &&
+			Math.hypot(event.clientX - before.x, event.clientY - before.y) < NEAR
+		) {
+			swallow(event)
+			// What folds, toggles or opens a menu is pressed as often as wanted.
+		} else if (
+			Predicate.isNotNull(
+				event.target.closest('button:not([data-row-link], [aria-expanded], [aria-pressed], [popovertarget])')
+			)
+		) {
+			MutableRef.set(acted, {at: event.timeStamp, x: event.clientX, y: event.clientY})
+		}
 	}
 	// That finger lifting is no press of the row or the menu under it, which would take focus or run an item.
 	function onLift(event: TouchEvent) {
@@ -264,7 +296,14 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 				})
 			}
 			function settle() {
-				pipe(MutableRef.get(pending), Option.flatMap(rowAt), Option.map(focus))
+				Option.map(MutableRef.get(pending), index =>
+					Option.match(rowAt(index), {
+						onNone: () => {
+							if (onHeading()) approach(index)
+						},
+						onSome: focus
+					})
+				)
 				const all = Array.fromIterable(node.querySelectorAll<HTMLElement>(ROW))
 				const current = Array.findFirst(all, link => link.matches('[aria-current="true"]'))
 				// Focus on the open row, or on nothing, such as after a press on Undo, goes along when another opens in its place, so the keys act on the item on show.
@@ -350,6 +389,8 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			const observer = observeByFrame(settle)
 			observer.observe(node, {attributeFilter: ['aria-current', 'data-asked'], childList: true, subtree: true})
 			node.addEventListener('focusin', settle)
+			// Before the page's own handlers, which hear a click on its way down.
+			addEventListener('click', onClick, true)
 			node.addEventListener('contextmenu', onContextMenu)
 			node.addEventListener('touchend', onLift)
 			node.addEventListener('touchcancel', onLift)
@@ -362,6 +403,7 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			return () => {
 				observer.disconnect()
 				node.removeEventListener('focusin', settle)
+				removeEventListener('click', onClick, true)
 				node.removeEventListener('contextmenu', onContextMenu)
 				node.removeEventListener('touchend', onLift)
 				node.removeEventListener('touchcancel', onLift)
@@ -457,7 +499,13 @@ export function List<M, A extends {readonly id: string}>(
 				.class('ui-table')
 				.attrs({
 					'data-count': `${lines.length}`,
-					'data-headings': pipe(headings, Array.map(String.String), Array.join(' ')),
+					// Those the row keys pass over.
+					'data-headings': pipe(
+						headings,
+						Array.filter(index => Predicate.isUndefined(lines[index]?.group.open)),
+						Array.map(String.String),
+						Array.join(' ')
+					),
 					'data-list': '',
 					'data-menus': Predicate.isUndefined(options.menu) ? undefined : ''
 				})
@@ -485,9 +533,14 @@ export function List<M, A extends {readonly id: string}>(
 										onNone: () =>
 											h.div
 												.class('ui-group')
-												.attr('data-menu', Predicate.isUndefined(line.group.menu) ? undefined : '')
+												.attrs({
+													'data-heading': '',
+													'data-menu': Predicate.isUndefined(line.group.menu) ? undefined : ''
+												})
 												.children(
-													h.span.children(line.group.title),
+													Predicate.isUndefined(line.group.open)
+														? h.span.children(line.group.title)
+														: RowTarget(h, line.group.open, {current: line.group.opened}).children(line.group.title),
 													Predicate.isNotUndefined(line.group.count) &&
 														h.span.class('ui-count').children(countFormat.format(line.group.count)),
 													Predicate.isNotUndefined(line.group.trailing) && h.span.children(line.group.trailing)

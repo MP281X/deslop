@@ -7,6 +7,13 @@ export const ROW_OPEN = 'design-open'
 // A control that destroys or declines, a danger button, icon button or menu item: focus never lands on one after an action, so a following Enter can't delete or deny.
 export const DESTRUCTIVE = ':is([data-variant="danger"], [data-danger])'
 
+// The click that ends a press which only closed a menu or came twice. Enter's click, which no pointer made, still counts.
+export function swallow(event: MouseEvent) {
+	if (event.detail === 0) return
+	event.preventDefault()
+	event.stopPropagation()
+}
+
 // Letters that already walk or jump in every app.
 const TAKEN = HashSet.make('G', 'J', 'K')
 export const DELETE_KEY = 'Delete'

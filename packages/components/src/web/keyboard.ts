@@ -20,7 +20,7 @@ import {HtmlSubscription} from 'effect/ui/html'
 
 import {observeByFrame} from './layout.ts'
 import {appHref} from './links.ts'
-import {DESTRUCTIVE} from './menu.ts'
+import {DESTRUCTIVE, swallow} from './menu.ts'
 import {APPLE, keyLabel} from './platform.ts'
 
 import {APP_NAMES, APP_TITLES} from '#src/shared/apps.gen.ts'
@@ -37,6 +37,7 @@ const FIELD = '[data-command] input'
 // The general line the ? sheet replaces with each section's G letter.
 const JUMP_LABEL = 'Jump to a section'
 const SIDEBAR_LABEL = 'Toggle the sidebar'
+const UNDO_LABEL = 'Undo the last delete'
 // The most a query draws; more matches wait for a narrower one.
 const SHOWN = 50
 // Where the window is wide enough for the sidebar's own column.
@@ -195,6 +196,7 @@ function stepRow(step: number) {
 			Option.flatMap(Option.fromNullishOr(document.activeElement), focused =>
 				Array.findFirst(panes, pane => pane.contains(focused))
 			),
+			Array.findFirst(panes, pane => pane.matches(LIST) && Option.isSome(first(pane, ROW))),
 			Array.findFirst(panes, pane => Option.isSome(first(pane, ROW))),
 			Array.head(panes)
 		]),
@@ -375,6 +377,8 @@ export const SHORTCUTS: readonly ShortcutOptions[] = [
 	{keys: ['G', 'letter'], label: JUMP_LABEL, needs: '[data-section-key]'},
 	{keys: ['1', '2', '3'], label: 'Switch the view', needs: `${LIST} > header`},
 	{keys: ['⌘', '\\'], label: SIDEBAR_LABEL},
+	// Only while there is one to take back.
+	{keys: ['⌘', 'Z'], label: UNDO_LABEL, needs: '[data-undo]'},
 	{keys: ['?'], label: 'Show these shortcuts'}
 ]
 
@@ -632,6 +636,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	const active = MutableRef.make(0)
 	const release = MutableRef.make(Function.constVoid)
 	const watching = MutableRef.make(Option.none<MutationObserver>())
+	// Whether the last thing pressed was Tab.
+	const tabbed = MutableRef.make(false)
 	// When G was pressed, for the letter after it.
 	const armed = MutableRef.make(Option.none<number>())
 
@@ -685,7 +691,10 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			...pipe(
 				SHORTCUTS,
 				Array.filter(
-					shortcut => !barred || Predicate.isUndefined(shortcut.needs) || Option.isSome(first(document, shortcut.needs))
+					shortcut =>
+						(!barred && shortcut.label !== UNDO_LABEL) ||
+						Predicate.isUndefined(shortcut.needs) ||
+						Option.isSome(first(document, shortcut.needs))
 				),
 				Array.flatMap(shortcut =>
 					shortcut.label === JUMP_LABEL && Array.isReadonlyArrayNonEmpty(jumps) ? jumps : [shortcut]
@@ -960,7 +969,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 
 	function onFocusIn(event: FocusEvent) {
 		if (event.target instanceof Element && event.target.matches(FIELD)) {
-			open()
+			// Tab only passes through: the bar opens over the page once something is typed, or by Enter or ↓.
+			if (!MutableRef.get(tabbed)) open()
 			return
 		}
 		// Focus that leaves the field and the panel closes the bar.
@@ -1024,6 +1034,29 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		k: () => stepRow(-1)
 	}
 
+	function onAnyKey(event: KeyboardEvent) {
+		MutableRef.set(tabbed, event.key === 'Tab')
+	}
+
+	// A press outside an open menu closes it and does nothing else; the button that opened it closes it by itself.
+	function onAnyPress(event: PointerEvent) {
+		MutableRef.set(tabbed, false)
+		removeEventListener('click', swallow, true)
+		const menus = elements(document, ':is([popover="auto"], [data-list-menu]):popover-open')
+		const target = event.target instanceof Element ? event.target : document.body
+		if (
+			event.button !== 0 ||
+			Array.isReadonlyArrayEmpty(menus) ||
+			Array.some(
+				menus,
+				menu => menu.contains(target) || Predicate.isNotNull(target.closest(`[popovertarget="${CSS.escape(menu.id)}"]`))
+			)
+		) {
+			return
+		}
+		addEventListener('click', swallow, {capture: true, once: true})
+	}
+
 	// App keys come first: a key a screen already took, such as its own Escape, is not taken again.
 	function onKeyDown(event: KeyboardEvent) {
 		if (event.isComposing || (event.defaultPrevented && event.key !== 'Escape')) return
@@ -1070,6 +1103,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		if (event.target === sheet) sheet.close()
 	})
 	parts.scrim.addEventListener('click', close)
+	addEventListener('keydown', onAnyKey, true)
+	addEventListener('pointerdown', onAnyPress, true)
 	document.addEventListener('focusin', onFocusIn)
 	document.addEventListener('input', onInput)
 	document.addEventListener('keydown', onFieldKey)
@@ -1079,6 +1114,9 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	if (options.arrived) requestAnimationFrame(open)
 	return () => {
 		removeEventListener('keydown', onKeyDown)
+		removeEventListener('keydown', onAnyKey, true)
+		removeEventListener('pointerdown', onAnyPress, true)
+		removeEventListener('click', swallow, true)
 		document.removeEventListener('focusin', onFocusIn)
 		document.removeEventListener('input', onInput)
 		document.removeEventListener('keydown', onFieldKey)

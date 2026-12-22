@@ -17,7 +17,7 @@ import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {focusStop, rowAfter} from './focus.ts'
-import {holdPlace, standingOf, watch} from './layout.ts'
+import {holdPlace, observeByFrame, standingOf, watch} from './layout.ts'
 import type {Standing} from './layout.ts'
 import {DESTRUCTIVE, ROW_OPEN} from './menu.ts'
 
@@ -327,7 +327,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 
 // The page's list of any length, and the rows it draws, without its headings.
 const LIST_DRAWN = `${LIST_SCROLL} [data-list]`
-const ROWS = `${LIST_DRAWN} [data-key]:has([data-row-link])`
+const ROWS = `${LIST_DRAWN} [data-key]:not([data-heading]):has([data-row-link])`
 
 // A one-bar page scrolls as two columns, or folded as one: the page, then the list under it. On its bar, a fold, an unfold and Back each find the place last looked at in the other shape: the row at the top of the list, or how far down the page.
 export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unknown) =>
@@ -337,8 +337,10 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 		}
 		const bar = node
 		const shell = node.parentElement
+		// A page whose columns draw their own headers keeps its place by itself.
+		if (!shell.hasAttribute('data-bar')) return Function.constVoid
 		function scrollsAsOne() {
-			return shell.hasAttribute('data-bar') && getComputedStyle(shell).overflowY === 'auto'
+			return getComputedStyle(shell).overflowY === 'auto'
 		}
 		function listOf() {
 			return Option.fromNullishOr(shell.querySelector<HTMLElement>(LIST_SCROLL))
@@ -362,29 +364,8 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 				onSome: list => shell.scrollTop + list.getBoundingClientRect().top - edge()
 			})
 		}
-		function scrolled(event: Event) {
-			// What a change of shape itself scrolls says nothing, nor does the way back to a row, nor an opened item's own scroll.
-			if (
-				!(event.target instanceof HTMLElement) ||
-				place.shape !== shapeOf() ||
-				Option.exists(MutableRef.get(held), hold => hold.holding())
-			) {
-				return
-			}
-			if (place.one && event.target === shell) {
-				place.list = shell.scrollTop > listStart()
-				if (place.list) place.inList = shell.scrollTop - listStart()
-				else place.inPage = shell.scrollTop
-			} else if (!place.one && event.target.matches(`[data-pane="list"] > *`)) {
-				place.list = true
-				place.inList = event.target.scrollTop
-			} else if (!place.one && !shell.hasAttribute('data-open') && event.target.matches(`[data-pane="detail"] > *`)) {
-				place.list = false
-				place.inPage = event.target.scrollTop
-				return
-			} else {
-				return
-			}
+		// The row at the top now. A long scroll ends before the rows it leads to are drawn, so they say it again once they are.
+		function remember() {
 			const from = edge()
 			const rows = Array.fromIterable(shell.querySelectorAll<HTMLElement>(ROWS))
 			const within = Option.fromNullishOr(shell.querySelector<HTMLElement>(LIST_DRAWN))
@@ -401,6 +382,30 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 					})
 				)
 			)
+		}
+		function holding() {
+			return Option.exists(MutableRef.get(held), hold => hold.holding())
+		}
+		function scrolled(event: Event) {
+			// What a change of shape itself scrolls says nothing, nor does the way back to a row, nor an opened item's own scroll.
+			if (!(event.target instanceof HTMLElement) || place.shape !== shapeOf() || holding()) {
+				return
+			}
+			if (place.one && event.target === shell) {
+				place.list = shell.scrollTop > listStart()
+				if (place.list) place.inList = shell.scrollTop - listStart()
+				else place.inPage = shell.scrollTop
+			} else if (!place.one && event.target.matches(`[data-pane="list"] > *`)) {
+				place.list = true
+				place.inList = event.target.scrollTop
+			} else if (!place.one && !shell.hasAttribute('data-open') && event.target.matches(`[data-pane="detail"] > *`)) {
+				place.list = false
+				place.inPage = event.target.scrollTop
+				return
+			} else {
+				return
+			}
+			remember()
 		}
 		// The list back at its row, or where its rows are not a list's, as far down as it was.
 		function holdRow() {
@@ -439,6 +444,27 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 		}
 		const resized = new ResizeObserver(settle)
 		resized.observe(shell)
+		// The rows that land where their bones stood are a shape of the same page, with no place to restore yet.
+		const landed = new MutationObserver(() => {
+			if (place.one === scrollsAsOne()) place.shape = shapeOf()
+			else settle()
+		})
+		const drawn = observeByFrame(() => {
+			if (
+				place.list &&
+				place.shape === shapeOf() &&
+				!holding() &&
+				shell.querySelector(LIST_SCROLL)?.checkVisibility() === true
+			) {
+				remember()
+			}
+		})
+		Option.map(Option.fromNullishOr(shell.querySelector(':scope > [data-pane="list"]')), pane => {
+			// Its width changes by itself too, as a scrollbar takes its room.
+			resized.observe(pane)
+			landed.observe(pane, {childList: true})
+			drawn.observe(pane, {childList: true, subtree: true})
+		})
 		// Opening an item and Back change the shape without a resize.
 		const opened = new MutationObserver(settle)
 		opened.observe(shell, {attributeFilter: ['data-open']})
@@ -446,6 +472,8 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 		return () => {
 			resized.disconnect()
 			opened.disconnect()
+			landed.disconnect()
+			drawn.disconnect()
 			Option.map(MutableRef.get(held), hold => hold.stop())
 			shell.removeEventListener('scroll', scrolled, {capture: true})
 		}

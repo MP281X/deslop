@@ -511,9 +511,13 @@ export function Plot<M>(
 	}
 ) {
 	const top = Number.max(options.top, 1e-9)
+	const lines = [0, top / 2, top]
 	return h.div
 		.class('ui-bars ui-plot')
-		.attr('data-grid', '')
+		.attrs({
+			'data-grid': '',
+			'data-wide': Array.some(lines, line => String.length(options.format(line)) > 6) ? '' : undefined
+		})
 		.style({'--bars-height': options.height})
 		.children(
 			h.div
@@ -525,7 +529,7 @@ export function Plot<M>(
 							.key('grid')
 							.class('ui-bars-grid')
 							.attr('aria-hidden', 'true')
-							.children(gridLines(h, {format: options.format, lines: [0, top / 2, top], top})),
+							.children(gridLines(h, {format: options.format, lines, top})),
 						Array.map(options.series, series => {
 							const paths = plotPaths(series.points, top, {edges: true})
 							return h

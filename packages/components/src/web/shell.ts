@@ -459,6 +459,54 @@ function column<M>(
 		.children(!place.headless && head(h, pane, {...place, heading: Option.fromUndefinedOr(heading)}), paneBody)
 }
 
+export type PagesOptions = {readonly label: string; readonly pages: readonly NavPage[]}
+
+// The app's other pages under their label, such as Scope's apps, where it has them. They stand in every state, loaded or not, so nothing below them moves when a read lands.
+function pagesNav<M>(h: Html.H<M>, extra: PagesOptions) {
+	return h.nav
+		.key('pages')
+		.class('ui-sidebar')
+		.onMount(NavigateMenu({}))
+		.attrs({'aria-label': extra.label, 'data-pages': '', id: PAGES, popover: 'auto'})
+		.children(
+			h.div
+				.class('ui-sidebar-body')
+				.children(
+					Array.isReadonlyArrayNonEmpty(extra.pages) && h.div.key('extra').class('ui-nav-label').children(extra.label),
+					...Array.map(extra.pages, page => navItem(h, page))
+				)
+		)
+}
+
+// What an item shows. Beside a list still waiting for its first answer it `waits` with it, in bones at its own width.
+function detailColumn<M>(
+	h: Html.H<M>,
+	pane: PaneOptions<M>,
+	place: {
+		readonly back: Option.Option<BackOptions>
+		readonly detailKey: Option.Option<string>
+		readonly headless: boolean
+		readonly notice?: string | undefined
+		readonly retry: Press
+		readonly waits: boolean
+	}
+) {
+	return column(h, place.waits && Option.isNone(place.back) ? {...pane, read: LOADING, waiting: undefined} : pane, {
+		back: place.back,
+		contentKey: Option.match(place.detailKey, {onNone: Function.constant('default'), onSome: key => `detail:${key}`}),
+		count: Option.none(),
+		headless: place.headless,
+		name: 'detail',
+		notice: place.notice,
+		retry: place.retry
+	}).onMount(DetailDrawn({}))
+}
+
+// An attribute that is there or not.
+function present(options: {readonly on: boolean}) {
+	return options.on ? '' : undefined
+}
+
 // An app's page: its shell, or a reader, and what opens over it, such as a dialog or a toast.
 export function Screen<M>(h: Html.H<M>) {
 	return h.div
@@ -482,7 +530,7 @@ export function Shell<M>(
 		// A fold retains the element and scroll offset. A different selection starts at the top.
 		readonly detailKey?: Option.Option<string> | undefined
 		// Pages that are not sections, such as Scope's apps, under their label after the sections.
-		readonly extra?: {readonly label: string; readonly pages: readonly NavPage[]} | undefined
+		readonly extra?: PagesOptions | undefined
 		// Kept mounted while something covers it, such as the list under a reader, so Back restores its scroll.
 		readonly hidden?: boolean | undefined
 		readonly list: PaneOptions<M>
@@ -508,25 +556,29 @@ export function Shell<M>(
 	// One section and no other pages: the column's header is the one bar, with no bar of the app's own.
 	const barred = options.bar === true
 	const single = !barred && options.sections.length <= 1 && Predicate.isUndefined(options.extra)
-	// Beside a list still waiting for its first answer, the detail waits with it, in bones at its own width.
-	const detailPane = Option.map(Option.fromUndefinedOr(options.detail), detail =>
-		options.beside === true && PaneRead.is('Loading')(options.list.read) && Option.isNone(options.back)
-			? {...detail, read: LOADING, waiting: undefined}
-			: detail
-	)
+	const shownDetail =
+		Predicate.isNotUndefined(options.detail) &&
+		detailColumn(h, options.detail, {
+			back: options.back,
+			detailKey,
+			headless: barred,
+			notice: options.notice,
+			retry: options.retry,
+			waits: options.beside === true && PaneRead.is('Loading')(options.list.read)
+		})
 	return h.main
 		.class('ui-shell')
 		.onMount(KeepPlace({}))
 		.attrs({
 			'data-app': options.app,
-			'data-bar': barred ? '' : undefined,
-			'data-beside': options.beside === true ? '' : undefined,
-			'data-list-alone': options.listAlone === true ? '' : undefined,
-			'data-list-end': options.listAtEnd === true ? '' : undefined,
-			'data-monochrome-marks': options.monochromeMarks === true ? '' : undefined,
+			'data-bar': present({on: barred}),
+			'data-beside': present({on: options.beside === true}),
+			'data-list-alone': present({on: options.listAlone === true}),
+			'data-list-end': present({on: options.listAtEnd === true}),
+			'data-monochrome-marks': present({on: options.monochromeMarks === true}),
 			'data-open': Option.isSome(options.back) ? Option.getOrElse(detailKey, Function.constant('')) : undefined,
-			'data-single': single ? '' : undefined,
-			hidden: options.hidden === true ? '' : undefined
+			'data-single': present({on: single}),
+			hidden: present({on: options.hidden === true})
 		})
 		.children(
 			appBar(h, {
@@ -543,25 +595,9 @@ export function Shell<M>(
 				sections: options.sections,
 				sidebar: Predicate.isNotUndefined(options.extra)
 			}),
-			// The app's other pages under their label, such as Scope's apps, where it has them. They stand in every state, loaded or not, so nothing below them moves when a read lands.
-			...Option.toArray(
-				Option.map(Option.fromUndefinedOr(options.extra), extra =>
-					h.nav
-						.key('pages')
-						.class('ui-sidebar')
-						.onMount(NavigateMenu({}))
-						.attrs({'aria-label': extra.label, 'data-pages': '', id: PAGES, popover: 'auto'})
-						.children(
-							h.div
-								.class('ui-sidebar-body')
-								.children(
-									Array.isReadonlyArrayNonEmpty(extra.pages) &&
-										h.div.key('extra').class('ui-nav-label').children(extra.label),
-									...Array.map(extra.pages, page => navItem(h, page))
-								)
-						)
-				)
-			),
+			...Option.toArray(Option.map(Option.fromUndefinedOr(options.extra), extra => pagesNav(h, extra))),
+			// The page before the list that stands at its end, so Tab and a screen reader go as the eye does.
+			options.listAtEnd === true && shownDetail,
 			column(h, options.list, {
 				back: Option.none(),
 				contentKey: `content:${options.listKey ?? ''}`,
@@ -577,19 +613,7 @@ export function Shell<M>(
 				notice: options.notice,
 				retry: options.retry
 			}),
-			...Option.toArray(
-				Option.map(detailPane, detail =>
-					column(h, detail, {
-						back: options.back,
-						contentKey: Option.match(detailKey, {onNone: Function.constant('default'), onSome: key => `detail:${key}`}),
-						count: Option.none(),
-						headless: barred,
-						name: 'detail',
-						notice: options.notice,
-						retry: options.retry
-					}).onMount(DetailDrawn({}))
-				)
-			)
+			options.listAtEnd !== true && shownDetail
 		)
 }
 

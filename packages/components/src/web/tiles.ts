@@ -15,6 +15,8 @@ import type {Press} from '#src/shared/model.ts'
 
 // Tiles drawn before the browser has measured the pane: a tall screen's worth.
 const FIRST_TILES = 40
+// How far under the edge a tile fetched from afar lands: the line over it still shows.
+const FETCHED_UNDER = 160
 
 // One tile: its picture over one line, its number, its name and a quiet word at the end, such as its date.
 export type TileOptions<M> = Target<M> & {
@@ -92,9 +94,22 @@ function tileAt(tile: HTMLElement) {
 const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLElement) => {
 	// The tile focus is on its way to, until it is drawn.
 	const pending = MutableRef.make(Option.none<number>())
+	// The focused tile a new width may leave undrawn: the tiles as a whole hold its focus until it is drawn again.
+	const focused = MutableRef.make(Option.none<number>())
+	const held = MutableRef.make(Option.none<ReturnType<typeof holdPlace>>())
 
 	function linkAt(tile: number) {
 		return Option.fromNullishOr(node.querySelector<HTMLElement>(`[data-tile="${tile}"] [data-row-link]`))
+	}
+	function edge() {
+		return scrollerOf(node).getBoundingClientRect().top
+	}
+	function holding() {
+		return Option.exists(MutableRef.get(held), hold => hold.holding())
+	}
+	function keep(tile: number, standing: Standing) {
+		Option.map(MutableRef.get(held), before => before.stop())
+		MutableRef.set(held, Option.some(holdPlace({edge, selector: `[data-tile="${tile}"]`, standing, within: node})))
 	}
 	function focus(link: HTMLElement) {
 		MutableRef.set(pending, Option.none())
@@ -105,8 +120,11 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
 		pipe(
 			Option.liftPredicate(event.target, (target): target is HTMLElement => target instanceof HTMLElement),
-			Option.flatMapNullishOr(target => target.closest<HTMLElement>('[data-tile]')?.dataset['tile']),
-			Option.flatMap(Number.parse),
+			Option.flatMap(target =>
+				target === node
+					? MutableRef.get(focused)
+					: Option.map(Option.fromNullishOr(target.closest<HTMLElement>('[data-tile]')), tileAt)
+			),
 			Option.flatMap(at =>
 				tileBeside(event.key, Option.getOrElse(MutableRef.get(pending), Function.constant(at)), {
 					columns: columnsOf(node),
@@ -116,11 +134,14 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			),
 			Option.map(tile => {
 				event.preventDefault()
+				if (event.key === 'Home') node.scrollIntoView({behavior: 'instant', block: 'start'})
 				Option.match(linkAt(tile), {
 					// One far off is not drawn: once the page has scrolled there, it is, and takes focus.
 					onNone: () => {
 						MutableRef.set(pending, Option.some(tile))
-						node.scrollIntoView({behavior: 'instant', block: event.key === 'Home' ? 'start' : 'end'})
+						MutableRef.set(focused, Option.some(tile))
+						if (event.key === 'End') node.scrollIntoView({behavior: 'instant', block: 'end'})
+						else if (event.key !== 'Home') keep(tile, {guess: tile / countOf(node), under: FETCHED_UNDER})
 					},
 					onSome: focus
 				})
@@ -131,15 +152,6 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		const drawnAt = MutableRef.make({columns: 0, width: 0})
 		// The tile at the top, and where it stands.
 		const top = MutableRef.make(Option.none<{readonly at: number; readonly standing: Standing}>())
-		const held = MutableRef.make(Option.none<ReturnType<typeof holdPlace>>())
-		// The focused tile, until it is drawn in its new place.
-		const focused = MutableRef.make(Option.none<number>())
-		function holding() {
-			return Option.exists(MutableRef.get(held), hold => hold.holding())
-		}
-		function edge() {
-			return scrollerOf(node).getBoundingClientRect().top
-		}
 		// The first tile in view, unless the one held is on its line, so folding back and forth never creeps.
 		function remember() {
 			// What a new width itself scrolls says nothing, nor does the way back to the tile held.
@@ -169,10 +181,13 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			// Drawn anew, the tile that had focus takes it back from the page, or from the neighbour the list gave it to.
 			pipe(
 				MutableRef.get(focused),
-				Option.filter(holding),
-				Option.flatMap(linkAt),
-				Option.filter(link => link !== document.activeElement),
-				Option.map(link => link.focus({preventScroll: true}))
+				Option.filter(() => holding() || document.activeElement === node),
+				Option.map(tile => Option.getOrElse(linkAt(tile), Function.constant(node))),
+				Option.filter(target => target !== document.activeElement),
+				Option.map(target => {
+					if (target === node) target.setAttribute('tabindex', '-1')
+					target.focus({preventScroll: true})
+				})
 			)
 			pipe(MutableRef.get(pending), Option.flatMap(linkAt), Option.map(focus))
 			const all = Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile] [data-row-link]'))
@@ -193,21 +208,17 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			if (columns === MutableRef.getAndSet(drawnAt, {columns, width: node.clientWidth}).columns) return
 			Queue.offerUnsafe(out, columns)
 			// A tile moves between the large one's lines and the rest, which draws it anew.
-			MutableRef.set(
-				focused,
-				pipe(
-					Option.fromNullishOr(document.activeElement?.closest<HTMLElement>('[data-tile]')),
-					Option.filter(tile => node.contains(tile)),
-					Option.map(tileAt)
+			if (document.activeElement !== node) {
+				MutableRef.set(
+					focused,
+					pipe(
+						Option.fromNullishOr(document.activeElement?.closest<HTMLElement>('[data-tile]')),
+						Option.filter(tile => node.contains(tile)),
+						Option.map(tileAt)
+					)
 				)
-			)
-			Option.map(MutableRef.get(held), hold => hold.stop())
-			MutableRef.set(
-				held,
-				Option.map(MutableRef.get(top), tile =>
-					holdPlace({edge, selector: `[data-tile="${tile.at}"]`, standing: tile.standing, within: node})
-				)
-			)
+			}
+			Option.map(MutableRef.get(top), tile => keep(tile.at, tile.standing))
 		})
 		resized.observe(node)
 		node.addEventListener('keydown', onKeyDown)

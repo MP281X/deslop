@@ -26,11 +26,16 @@
 	scroll-margin-top: calc(2 * var(--control));
 }
 
+/* What stands over a row's link stays under the heading its rows scroll beneath. */
+.ui-list {
+	isolation: isolate;
+}
+
 .ui-list > .ui-group {
 	position: sticky;
 	/* A pixel under the scroller's edge, filled by its own colour: flush with it, the list takes the heading that stands there for the place it was scrolled to, and jumps back to the group's start. */
 	top: 1px;
-	z-index: 1;
+	z-index: 2;
 	background: color-mix(in srgb, var(--ink) 3%, var(--panel));
 	box-shadow: 0 -1px color-mix(in srgb, var(--ink) 3%, var(--panel));
 }
@@ -146,7 +151,7 @@ button.ui-tr-link {
 	cursor: pointer;
 }
 
-.ui-tr:has(.ui-tr-link:focus-visible) {
+:is(.ui-tr, .ui-group):has(.ui-tr-link:focus-visible) {
 	outline: 2px solid var(--ink);
 	outline-offset: -2px;
 }
@@ -171,7 +176,7 @@ button.ui-tr-link {
 .ui-tr[data-head] {
 	position: sticky;
 	top: 0;
-	z-index: 1;
+	z-index: 2;
 	min-height: var(--control);
 	background: var(--panel);
 	color: var(--faint);
@@ -195,13 +200,18 @@ button.ui-tr-link {
 	color: var(--fg);
 }
 
-.ui-tr:has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
+:is(.ui-tr, .ui-list > .ui-group):has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
 	background: var(--selected);
 }
 
 @media (hover: hover) {
 	.ui-tr:has(.ui-tr-link:hover):not(:has(.ui-tr-link[aria-current='true'])) {
 		background: var(--fill);
+	}
+	/* A heading that opens something, whose tint stays opaque over the rows. */
+	.ui-list > .ui-group:has(.ui-tr-link:hover) {
+		background: color-mix(in srgb, var(--ink) 8%, var(--panel));
+		color: var(--fg);
 	}
 }
 

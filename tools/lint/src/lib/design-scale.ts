@@ -28,6 +28,8 @@ const FONT_WEIGHTS = [400, 500, 600]
 const RADII = [0]
 // The one round corner, and the frame of a one-bar page's panel, which alone may draw it.
 const PAGE_CORNER = 'var(--page-corner)'
+// However it is spelt, such as with a fallback.
+const PAGE_CORNER_USED = /--page-corner\b/u
 // The 4 px grid.
 const SPACE = [0, 4, 8, 12, 16, 24, 32]
 // The line 20, a segment 28 inside a control 32, a row 40, a touch target 44 and a header bar 48. A derived distance is written as its derivation from the steps, the line, the control heights and the 1 px hairline, as `calc((32px - 28px) / 2)`.
@@ -129,7 +131,7 @@ export function offScale(property: string, value: string): Option.Option<string>
 		)
 	}
 	if (Option.isSome(String.match(key, /^border\w*radius$/u))) {
-		if (String.includes(value, PAGE_CORNER)) {
+		if (PAGE_CORNER_USED.test(value)) {
 			return Option.some(`${property}: ${PAGE_CORNER} is the page panel's alone. Corners are square; a circle is 50%.`)
 		}
 		return pipe(

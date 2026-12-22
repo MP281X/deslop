@@ -6,6 +6,11 @@
 	padding: 24px;
 }
 
+/* Only standing in for a tile out of sight. */
+.ui-tiles:focus {
+	outline: none;
+}
+
 .ui-tiles-grid {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(min(176px, (100% - 2 * 16px) / 3.01), 1fr));

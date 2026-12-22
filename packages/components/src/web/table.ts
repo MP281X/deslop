@@ -383,7 +383,7 @@ export function VerdictRow<M>(
 		)
 }
 
-// The end of a row or of a group's heading that shows a value at rest, such as when a device was last seen, and under a pointer or the keyboard the one thing to do there, such as Sign out, in the same place. Under a finger the value stays and the row's menu holds the act, so give it there too. `label` says it whole, such as Sign out of Safari.
+// The end of a row or of a group's heading that shows a value at rest, such as when a device was last seen, and under a pointer or the keyboard the one thing to end or remove there, such as Sign out, in the same place: focus never lands on it by itself and the command bar never offers it. Under a finger the value stays and the row's menu holds the act, so give it there too. `label` says it whole, such as Sign out of Safari.
 export function Swap<M>(
 	h: Html.H<M>,
 	options: {
@@ -396,7 +396,7 @@ export function Swap<M>(
 		.children(
 			h.span.children(options.rest),
 			options.act
-				.press(h.button.attrs({'aria-label': options.act.label, type: 'button'}), 'click')
+				.press(h.button.attrs({'aria-label': options.act.label, 'data-danger': '', type: 'button'}), 'click')
 				.children(options.act.text)
 		)
 }

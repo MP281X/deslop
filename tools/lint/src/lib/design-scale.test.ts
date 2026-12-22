@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Struct} from 'effect'
+import {Array, Struct, pipe} from 'effect'
 
 import {stylesheetFindings} from '#lib/design-scale.ts'
 
@@ -32,8 +32,12 @@ it("gives the round corner to the page's panel alone", () => {
 		[]
 	)
 	assert.deepStrictEqual(
-		Array.map(stylesheetFindings('.ui-menu {\n\tborder-radius: var(--page-corner);\n}\n'), Struct.get('line')),
-		[2]
+		pipe(
+			['var(--page-corner)', 'var( --page-corner )', 'var(--page-corner, 0px)'],
+			Array.flatMap(corner => stylesheetFindings(`.ui-menu {\n\tborder-radius: ${corner};\n}\n`)),
+			Array.map(Struct.get('line'))
+		),
+		[2, 2, 2]
 	)
 	assert.deepStrictEqual(
 		Array.map(stylesheetFindings('.ui-shell[data-bar]::after {\n\tborder-radius: 10px;\n}\n'), Struct.get('line')),
