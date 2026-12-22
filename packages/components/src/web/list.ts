@@ -160,6 +160,10 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 	function openMenu() {
 		return Option.filter(menu(), found => found.matches(':popover-open'))
 	}
+	// The open menu, when something happens outside it.
+	function menuBeside(event: Event) {
+		return Option.filter(openMenu(), drawn => !(event.target instanceof Node && drawn.contains(event.target)))
+	}
 	// Once the menu asked for is drawn, it does what was asked.
 	function answer() {
 		pipe(
@@ -184,22 +188,14 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 	// A press outside an open menu closes it and does nothing else; a right click then opens another row's.
 	function onPointerDown(event: PointerEvent) {
 		removeEventListener('click', swallow, true)
-		pipe(
-			openMenu(),
-			Option.filter(drawn => !(event.target instanceof Node && drawn.contains(event.target))),
-			Option.map(drawn => {
-				drawn.hidePopover()
-				if (event.button === 0) addEventListener('click', swallow, {capture: true, once: true})
-			})
-		)
+		Option.map(menuBeside(event), drawn => {
+			drawn.hidePopover()
+			if (event.button === 0) addEventListener('click', swallow, {capture: true, once: true})
+		})
 	}
 	// Focus gone elsewhere, such as to the search ⌘K opens, closes the menu.
 	function onFocus(event: FocusEvent) {
-		pipe(
-			openMenu(),
-			Option.filter(drawn => !(event.target instanceof Node && drawn.contains(event.target))),
-			Option.map(drawn => drawn.hidePopover())
-		)
+		Option.map(menuBeside(event), drawn => drawn.hidePopover())
 	}
 	// In the open menu, an item's own key presses it and Escape closes it.
 	function onMenuKey(event: KeyboardEvent) {
