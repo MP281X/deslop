@@ -20,7 +20,7 @@ private enum NotificationTap {
   }
 }
 
-// The button sets a server names as a notice's `actions`, each the category `deslop.<set>`. Buttons that change access ask for Face ID or the passcode first.
+// The button sets a server names as a notice's `actions`, each the category `deslop.<set>`. One that ends a session asks for Face ID or the passcode first.
 private enum NotificationButtons {
   static func categories() -> Set<UNNotificationCategory> {
     func button(_ id: String, _ title: String, _ symbol: String, _ options: UNNotificationActionOptions = []) -> UNNotificationAction {
@@ -30,10 +30,6 @@ private enum NotificationButtons {
     let sets: [String: [UNNotificationAction]] = [
       "mute": [mute],
       "crash": [button("open", "Open in Scope", "waveform.path.ecg", [.foreground]), mute],
-      "access": [
-        button("approve", "Allow", "checkmark", [.authenticationRequired]),
-        button("deny", "Deny", "xmark", [.destructive, .authenticationRequired]),
-      ],
       "session": [button("sign-out", "Sign out", "rectangle.portrait.and.arrow.right", [.destructive, .authenticationRequired])],
       "retry": [button("retry", "Retry", "arrow.clockwise")],
     ]

@@ -28,15 +28,12 @@ export type RowAlignment = typeof RowAlignment.Type
 export const RowAlignment = Schema.Literals(['bottom', 'center', 'firstTextBaseline', 'top'])
 export type ButtonRole = typeof ButtonRole.Type
 export const ButtonRole = Schema.Literals(['cancel', 'destructive'])
-export type Touches = typeof Touches.Type
-export const Touches = Schema.Literals(['auto', 'box-none'])
 
-// This package's own picture view: a remote URL, drawn as a template or in its own colours, optionally cropping to fill.
+// This package's own picture view: a remote URL, optionally cropping to fill.
 type RemoteImageEncoded = {
 	readonly fill?: boolean
 	readonly progress?: boolean
 	readonly scan?: boolean
-	readonly template?: boolean
 	readonly url?: string
 }
 
@@ -58,12 +55,10 @@ export type SwiftUIViewsEncoded = {
 		readonly colorScheme?: Scheme | undefined
 		readonly matchContentsHorizontal?: boolean
 		readonly matchContentsVertical?: boolean
-		readonly pointerEvents?: Touches
 		readonly seedColor?: ColorValue
 	}
 	// Expo's ImageView takes no size or colour: a symbol's point size is a `font` modifier, its colour a `foregroundStyle`.
 	Image: {readonly systemName?: SFSymbol; readonly uiImage?: string}
-	Progress: {readonly value?: number | null}
 	// The React Native host inside SwiftUI sizes itself from its content.
 	RNHost: {
 		readonly expoInternalBoundedByHost?: boolean
@@ -71,14 +66,12 @@ export type SwiftUIViewsEncoded = {
 		readonly matchContentsHorizontal?: boolean
 		readonly matchContentsVertical?: boolean
 	}
-	Section: {readonly isExpanded?: boolean; readonly title?: string | undefined}
+	Section: {readonly title?: string | undefined}
 	SecureField: {readonly autoFocus?: boolean; readonly placeholder?: string; readonly text?: number | undefined}
 	// A slot names the part of its parent it fills; its extra props are the parent's settings for that part.
 	Slot: {readonly extraProps?: Readonly<Record<string, Schema.Json>>; readonly name: string}
-	Spacer: {readonly minLength?: number}
 	Stack: {readonly alignment?: RowAlignment; readonly spacing?: number}
-	// A `date` (epoch milliseconds) drawn in `dateStyle` instead of `text`, which the system keeps current by itself, such as an uptime counting up.
-	Text: {readonly date?: number; readonly dateStyle?: 'relative'; readonly text?: string}
+	Text: {readonly text?: string}
 	Toggle: {readonly isOn?: boolean; readonly label?: string; readonly systemImage?: SFSymbol | undefined}
 	Unavailable: {
 		readonly description?: string | undefined
@@ -122,14 +115,14 @@ export const system = {
 	Menu: expoView<SwiftUIPropsEncoded<object>>('Menu'),
 	// The screen binds `path` to its own state and hears each step the stack takes, such as a swipe back.
 	Navigation: expoView<SwiftUIPropsEncoded<object>>('Navigation'),
-	Progress: expoView<SwiftUIViewEncoded<'Progress'>>('Progress'),
+	Progress: expoView<SwiftUIPropsEncoded<object>>('Progress'),
 	RNHost: expoView<SwiftUIViewEncoded<'RNHost'>>('RNHost'),
 	Scroll: expoView<SwiftUIPropsEncoded<object>>('Scroll'),
 	Section: expoView<SwiftUIViewEncoded<'Section'>>('Section'),
 	SecureField: expoView<SwiftUIViewEncoded<'SecureField'>>('SecureField'),
 	Sheet: expoView<SwiftUIPropsEncoded<object>>('Sheet'),
 	Slot: expoView<SwiftUIViewEncoded<'Slot'>>('Slot'),
-	Spacer: expoView<SwiftUIViewEncoded<'Spacer'>>('Spacer'),
+	Spacer: expoView<SwiftUIPropsEncoded<object>>('Spacer'),
 	Stack: expoView<SwiftUIViewEncoded<'Stack'>>('Stack'),
 	Text: expoView<SwiftUIViewEncoded<'Text'>>('Text'),
 	Toggle: expoView<SwiftUIViewEncoded<'Toggle'>>('Toggle'),
@@ -145,7 +138,6 @@ export const system = {
 		if (Option.isNone(String.match(source, /^data:/iu))) {
 			return remoteImage<M>()
 				.prop('url', source)
-				.prop('template', false)
 				.prop('fill', fill)
 				.prop('progress', options.progress === true)
 				.prop('scan', options.scan === true)

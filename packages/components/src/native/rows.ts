@@ -7,16 +7,13 @@ import type {Theme} from './theme.ts'
 
 import {asciiJson} from '#src/shared/format.ts'
 import type {Press, SFSymbol, ToolbarOptions} from '#src/shared/model.ts'
-import {State, iphonePalettes} from '#src/shared/tokens.ts'
+import type {State} from '#src/shared/tokens.ts'
+import {iphonePalettes} from '#src/shared/tokens.ts'
 
 // The names of the pictures drawn lately, so one shared by thousands of rows is read once.
 const PICTURE_NAMES = MutableRef.make<Readonly<Record<string, string>>>({})
 // Lists hold a few logos each; past this many the names are worked out again, so pictures long gone are not kept.
 const PICTURES_NAMED = 128
-
-// The ink of a state's words; the app's own tint marks what is new or to pick up.
-export type RowTone = typeof RowTone.Type
-export const RowTone = Schema.Literals([...State.literals, 'accent'])
 
 // Where a row offers an act: behind a long press alone, also under a swipe, the first one taken by a full swipe, or as a round button standing in the row.
 export type ActPlace = typeof ActPlace.Type
@@ -48,13 +45,13 @@ export type RowPointsEncoded = readonly (number | undefined)[]
 export type RowChartOptions = {
 	readonly bars?: boolean | undefined
 	readonly points: RowPointsEncoded
-	readonly tone?: RowTone | undefined
+	readonly tone?: State | undefined
 	// The points in the tone, by their index; all of them by default.
 	readonly toned?: readonly number[] | undefined
 }
 
 // Where the row's part lies within the whole, from 0 to 1, such as a span within its run.
-export type RowSpanOptions = {readonly from: number; readonly to: number; readonly tone?: RowTone | undefined}
+export type RowSpanOptions = {readonly from: number; readonly to: number; readonly tone?: State | undefined}
 
 // One row as plain data. Only the title is needed; a part left out takes no room.
 export type RowOptions = {
@@ -62,8 +59,6 @@ export type RowOptions = {
 	readonly chart?: RowChartOptions | undefined
 	readonly dimmed?: boolean | undefined
 	readonly end?: ItemMarkOptions | undefined
-	// The words a search matched, lit where they start a word of the title or the line.
-	readonly found?: readonly string[] | undefined
 	// A dot in the app's tint before the title. Given at all, even as false, the row keeps the dot's room, so a list's titles start on one edge.
 	readonly fresh?: boolean | undefined
 	readonly id: string
@@ -74,7 +69,7 @@ export type RowOptions = {
 	// Under the title: a state in its tone, then a quiet `rest`.
 	readonly line?: string | undefined
 	readonly lineMark?: ItemMarkOptions | undefined
-	readonly lineTone?: RowTone | undefined
+	readonly lineTone?: State | undefined
 	// How many lines the title may take; one by default.
 	readonly lines?: number | undefined
 	readonly mark?: ItemMarkOptions | undefined
@@ -91,7 +86,7 @@ export type RowOptions = {
 	readonly strong?: boolean | undefined
 	readonly title: string
 	readonly value?: string | undefined
-	readonly valueTone?: RowTone | undefined
+	readonly valueTone?: State | undefined
 }
 
 // Each row as a picture, this many to a line.
@@ -122,9 +117,9 @@ export type RowSectionOptions<M> = {
 // The one thing a page says first, large, and the line under it.
 export type RowLeadOptions = {
 	readonly line?: string | undefined
-	readonly lineTone?: RowTone | undefined
+	readonly lineTone?: State | undefined
 	readonly title: string
-	readonly tone?: RowTone | undefined
+	readonly tone?: State | undefined
 }
 
 type RowListEncoded = {
