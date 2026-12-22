@@ -60,6 +60,7 @@ import {
 	loadPicture,
 	paneOf,
 	retryPictures,
+	settle,
 	landedShares,
 	shownNotes,
 	valueOf,
@@ -73,7 +74,7 @@ import {
 } from '#home/screen.ts'
 import {SECTIONS, matchText} from '#home/shared.ts'
 import {NoteId} from '#notes/contract.ts'
-import type {TagName} from '#notes/contract.ts'
+import type {NoteItem, TagName} from '#notes/contract.ts'
 import {RowChoice, admittedToStash, libraryRow, rowMessage} from '#notes/screen.ts'
 import type {RowList, RowParts} from '#notes/screen.ts'
 import {captureId, openTarget} from '#notes/shared.ts'
@@ -119,6 +120,13 @@ function toldDelete(
 	return $.set(showing($.model, {...$.model, deletions: answered.deletions, ...written($.model, problem)}))
 }
 
+// Asks the server for the note an Undo brought back.
+function restore(undone: {readonly attempt: number; readonly row: NoteItem}) {
+	return Command.map(Delete.make({id: undone.row.id, undo: true}), failure =>
+		Message.Restored({attempt: undone.attempt, failure})
+	)
+}
+
 // Deletes a note at the tap and offers Undo. The open one gives its place to the next in the list, else the previous, else the empty page.
 function deleteNote($: Step, id: NoteId, now: DateTime.Utc) {
 	return Option.match(
@@ -128,6 +136,8 @@ function deleteNote($: Step, id: NoteId, now: DateTime.Utc) {
 			onSome: gone => {
 				const next = {
 					...$.model,
+					// A save sent before this answers nothing about it.
+					capturing: Option.none<NoteId>(),
 					deletions: gone.deletions,
 					// A read again of it answers nothing any more.
 					waiting: Array.filter($.model.waiting, found => found.id !== id)
@@ -552,7 +562,31 @@ const Screen = Component.define({
 			return $.set(showing($.model, {...$.model, search: {...$.model.search, result: input.result}}))
 		},
 		SearchText: ($, input) => searchFor($, input.text),
-		Settled: settled,
+		Settled: ($, input) =>
+			pipe(
+				undoDelete($.model.deletions),
+				Option.filter(
+					undone =>
+						Action.isAnyOf(['Capture'])(input.action) &&
+						Option.contains($.model.capturing, input.action.id) &&
+						Option.contains(input.saved, undone.row.id)
+				),
+				Option.match({
+					onNone: () => settled($, input),
+					// A link saved again after its note was deleted takes that delete back, whichever of the two the server ran first.
+					onSome: undone =>
+						openArticle(
+							$.set({
+								...settle($.model, input),
+								capturing: Option.none(),
+								deletions: undone.deletions,
+								duplicate: input.saved,
+								emptied: Option.none()
+							}),
+							undone.row.id
+						).run(restore(undone))
+				})
+			),
 		// A picture that fails while the viewer shows it closes the viewer for good, so a retry never reopens it unasked.
 		Thumbnail: ($, input) =>
 			$.evolve({
@@ -574,11 +608,7 @@ const Screen = Component.define({
 					return Option.match(undone.opens, {
 						onNone: () => $.set(showing($.model, next)),
 						onSome: row => showInstead($, next, Option.some(row.id))
-					}).run(
-						Command.map(Delete.make({id: undone.row.id, undo: true}), failure =>
-							Message.Restored({attempt: undone.attempt, failure})
-						)
-					)
+					}).run(restore(undone))
 				}
 			}),
 		UndoExpired: ($, input) =>

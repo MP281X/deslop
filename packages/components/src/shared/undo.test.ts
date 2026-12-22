@@ -6,7 +6,6 @@ import {
 	NO_DELETIONS,
 	deleteAnswered,
 	deleteRow,
-	gotBack,
 	isDeleting,
 	offeredUndo,
 	openAfterDelete,
@@ -162,9 +161,6 @@ it('keeps a row away while Undo is offered, whatever a late list says, then lets
 	for (const state of [stale, late]) {
 		assert.deepStrictEqual(ids(shownRows(undoExpired(state, left.attempt), LISTED)), ['a', 'b', 'c'])
 	}
-	// Saved again here, it is back at once.
-	const again = gotBack(late, 'b')
-	assert.deepStrictEqual([ids(shownRows(again, LISTED)), offeredUndo(again)], [['a', 'b', 'c'], Option.none()])
 })
 
 it('shows an undone row until the next list, which decides', () => {

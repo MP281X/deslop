@@ -226,7 +226,7 @@ export function deleteAnswered<Row extends DeletedRow>(
 	)
 }
 
-// The list was read again: what it already says is no longer held here. A list read before a delete landed still has the row, which stays hidden, as does every row Undo is still offered for, since what a late list says may be about an earlier delete; after that, one that had let it go and has it again got it from elsewhere. One unsure, or whose Undo is on its way, is let go as soon as it came back; once an Undo was answered, the next list decides.
+// The list was read again: what it already says is no longer held here. A list read before a delete landed still has the row, which stays hidden, as does every row Undo is still offered for, since what a late list says may be about an earlier delete; after that, one that had let it go and has it again got it from elsewhere, such as the same link saved again. One unsure, or whose Undo is on its way, is let go as soon as it came back; once an Undo was answered, the next list decides.
 export function rowsRead<Row extends DeletedRow>(state: Deletions<Row>, listed: readonly DeletedRow[]): Deletions<Row> {
 	if (Array.isReadonlyArrayEmpty(state.items)) return state
 	const ids = HashSet.fromIterable(Array.map(listed, Struct.get('id')))
@@ -271,11 +271,6 @@ export function undoAnswered<Row extends DeletedRow>(
 		}),
 		failed: Option.isSome(reply.failure)
 	}
-}
-
-// The person got the item back another way, such as by saving the same link again: it shows, and nothing is left to undo.
-export function gotBack<Row extends DeletedRow>(state: Deletions<Row>, id: string): Deletions<Row> {
-	return {...state, items: Array.filter(state.items, item => item.row.id !== id)}
 }
 
 // The offer ran out, `UNDO_SHOWN` after its delete; a later delete's stays. The list has been read since, so it alone says what is left of this delete and those before it, but for one still unanswered.
