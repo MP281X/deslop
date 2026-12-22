@@ -22,6 +22,7 @@ import {Identity} from './server.ts'
 
 import {Sessions} from '#sessions/server.ts'
 import {StatusJson, WhoisJson} from '#tailnet/contract.ts'
+import type {Status} from '#tailnet/contract.ts'
 import {Tailnet, machineCaller} from '#tailnet/server.ts'
 
 // Two Tailscale accounts whose ids differ only past 2^53, as `tailscale` writes them.
@@ -66,24 +67,26 @@ function layerSessions(admins: string) {
 	)
 }
 
-function layerIdentity(options: {readonly tagged: boolean}) {
+const outage = AuthError.make({message: 'tailscaled is not running', reason: AuthReason.cases.Unavailable.make({})})
+
+// What `tailscale status` says of this machine, with whatever else it says of it.
+function statusOf(more: string) {
+	return asAuthError('Cannot read the tailnet owner')(
+		Schema.decodeEffect(StatusJson)(
+			`{"Self": {"UserID": ${OWN}${more}}, "User": {"${ELSE}": ${PROFILES[ELSE]}, "${OWN}": ${PROFILES[OWN]}}}`
+		)
+	)
+}
+
+function layerIdentity(status: Effect.Effect<Status, AuthError>) {
 	return Identity.layer.pipe(
 		Layer.provideMerge(layerSessions('1')),
 		Layer.provide(
 			Layer.succeed(Tailnet, {
-				status: asAuthError('Cannot read the tailnet owner')(
-					Schema.decodeEffect(StatusJson)(
-						`{"Self": {"UserID": ${OWN}${options.tagged ? ', "Tags": ["tag:server"]' : ''}}, "User": {"${ELSE}": ${PROFILES[ELSE]}, "${OWN}": ${PROFILES[OWN]}}}`
-					)
-				),
+				status,
 				whois: Effect.fn('Tailnet.whois')(function* (address: string) {
 					const answer = DEVICES[address]
-					if (Predicate.isUndefined(answer)) {
-						return yield* AuthError.make({
-							message: 'tailscaled is not running',
-							reason: AuthReason.cases.Unavailable.make({})
-						})
-					}
+					if (Predicate.isUndefined(answer)) return yield* outage
 					return yield* asAuthError('Cannot identify the tailnet caller')(Schema.decodeEffect(WhoisJson)(answer))
 				})
 			})
@@ -118,7 +121,7 @@ const named = Effect.fnUntraced(function* (caller: {readonly address?: string; r
 	)
 })
 
-it.layer(Layer.provideMerge(layerIdentity({tagged: false}), store))(test => {
+it.layer(Layer.provideMerge(layerIdentity(statusOf('')), store))(test => {
 	test.effect(
 		'names the owner by their session, their own untagged device and this machine, and nobody else at all',
 		Effect.fnUntraced(function* () {
@@ -186,13 +189,23 @@ it.layer(Layer.provideMerge(layerIdentity({tagged: false}), store))(test => {
 	)
 })
 
-it.layer(Layer.provideMerge(layerIdentity({tagged: true}), store))(test =>
+it.layer(Layer.provideMerge(layerIdentity(statusOf(', "Tags": ["tag:server"]')), store))(test =>
 	test.effect(
 		'a tagged machine belongs to nobody, so neither it nor any device is the owner’s',
 		Effect.fnUntraced(function* () {
 			for (const address of ['127.0.0.1', '100.64.0.1']) {
 				assert.deepStrictEqual(yield* named({address}), SIGN_IN, address)
 			}
+		})
+	)
+)
+
+it.layer(Layer.provideMerge(layerIdentity(outage), store))(test =>
+	test.effect(
+		'without Tailscale this machine is still the owner’s, and another device is an outage',
+		Effect.fnUntraced(function* () {
+			assert.deepStrictEqual(yield* named({address: '127.0.0.1'}), [OWNER, OWNER, false])
+			assert.strictEqual((yield* named({address: '100.64.0.1'}))[0], 'Unavailable')
 		})
 	)
 )

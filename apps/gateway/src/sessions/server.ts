@@ -134,7 +134,7 @@ export class Sessions extends Context.Service<
 					Effect.gen(function* () {
 						const now = yield* DateTime.now
 						const rows = yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({total: Schema.Int})))(
-							yield* sql`SELECT count(*) AS total FROM ${table} WHERE lastSeenAt > ${cutoff(now)}`
+							yield* sql`SELECT count(*) AS total FROM ${table} WHERE userId = ${owner} AND lastSeenAt > ${cutoff(now)}`
 						)
 						yield* Metric.update(activeSessions, rows[0]?.total ?? 0)
 					}),
@@ -210,7 +210,9 @@ export class Sessions extends Context.Service<
 						const found = yield* SqlSchema.findOneOption({
 							Request: Schema.Void,
 							Result: CookieSession,
-							execute: () => sql`UPDATE ${table} SET lastSeenAt = max(lastSeenAt, ${now})${active}
+							// Someone else's, from before, runs out however often it asks.
+							execute:
+								() => sql`UPDATE ${table} SET lastSeenAt = iif(userId = ${owner}, max(lastSeenAt, ${now}), lastSeenAt)${active}
 								WHERE id = ${id} AND lastSeenAt > ${cutoff(at)} RETURNING *`
 						})()
 						if (Option.isSome(found)) {

@@ -4,7 +4,7 @@ Gateway is the identity service and the AI gateway for one person. It names ever
 
 Two things open the apps, and nothing else does:
 
-- **Tailscale.** An untagged device of the same Tailscale account as this machine, and this machine itself. A tagged device, one shared in or another account's is asked to sign in.
+- **Tailscale.** An untagged device of the same Tailscale account as this machine, and this machine itself, also while Tailscale is down. A tagged device, one shared in or another account's is asked to sign in.
 - **GitHub.** The one account in `GITHUB_ADMINS`. Any other account sees "This account has no access".
 
 For hosted GitHub sign-in, pass `--domain` and set the GitHub OAuth application's public `GITHUB_CLIENT_ID` and that one numeric account id, `GITHUB_ADMINS`, as flags or in `~/.deslop/gateway.env`; Gateway does not start with a domain until both and `GITHUB_CLIENT_SECRET` are set. Register `https://gateway.<domain>/auth/github/callback` as the GitHub callback. Keep `GITHUB_CLIENT_SECRET` only in that file.

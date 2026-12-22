@@ -10,7 +10,8 @@ import {
 	Predicate,
 	Record,
 	Redacted,
-	String
+	String,
+	pipe
 } from 'effect'
 
 import type {Headers} from 'effect/http'
@@ -60,16 +61,22 @@ export class Identity extends Context.Service<
 			const owner = yield* ownerId
 			const checks = Metric.counter('auth.checks', {description: 'Caller checks by method and result'})
 
-			// The Tailscale account of whoever asks from this machine or from another device of its owner.
+			// The name of whoever asks from this machine or from another device of its owner. Without Tailscale this machine is still itself, so the apps on it keep calling; no other device can be told apart then.
 			const device = Effect.fnUntraced(function* (address: string) {
 				if (isMachine(address)) {
-					const status = yield* tailnet.status
-					return isTrusted(status.Self) ? Record.get(status.User, status.Self.UserID) : Option.none()
+					const status = Option.getOrUndefined(yield* Effect.option(tailnet.status))
+					if (Predicate.isUndefined(status)) return Option.some<string>(owner)
+					return pipe(
+						status.Self,
+						Option.liftPredicate(isTrusted),
+						Option.flatMap(self => Record.get(status.User, self.UserID)),
+						Option.map(found => Profile.nameOf(found))
+					)
 				}
 				if (!isTailnetAddress(address)) return Option.none()
 				const status = yield* tailnet.status
 				const found = yield* tailnet.whois(address)
-				return Option.liftPredicate(found.UserProfile, () => isOwn(status.Self, found))
+				return isOwn(status.Self, found) ? Option.some(Profile.nameOf(found.UserProfile)) : Option.none()
 			})
 			const identify = Effect.fnUntraced(function* (request: IdentifyRequest) {
 				if (local) {
@@ -91,10 +98,10 @@ export class Identity extends Context.Service<
 				}
 				const address = Option.getOrUndefined(request.address)
 				if (Predicate.isUndefined(address)) return yield* signInFirst
-				const profile = Option.getOrUndefined(yield* device(address))
-				if (Predicate.isUndefined(profile)) return yield* signInFirst
+				const name = Option.getOrUndefined(yield* device(address))
+				if (Predicate.isUndefined(name)) return yield* signInFirst
 				yield* Effect.annotateCurrentSpan({method: 'tailnet', result: 'allowed'})
-				return Account.make({id: owner, name: Profile.nameOf(profile), signOut: false})
+				return Account.make({id: owner, name, signOut: false})
 			}, asAuthError('Cannot identify the caller'))
 			// Every check is counted by how it named its caller and how it ended.
 			function checked(request: IdentifyRequest) {
