@@ -29,6 +29,6 @@ Tailnet HTTPS: `<host>.tailnet-8c4c.ts.net`. Reuse existing sessions and keep-aw
 
 - `mp281x@worker`: production and previews. Search Git history with `--branches --remotes` to skip T3 checkpoints.
 - `matteopaludgnach@macbook-pro`: Duo Simulator. Scratch builds use `xyz.mp281x.scratch.<app>` and matching extension IDs; re-sign with `codesign -f -s -` (extensions first) to drop restricted entitlements.
-- Project `preview`, `stop` and `settle` scripts isolate data and ports 20000–29999 locally (`127.0.0.1`). Deslop needs `APP=<app>` at the worktree root. Expose phone previews externally on demand via the `deploy` MCP (tailnet only).
+- Project `preview`, `stop` and `settle` scripts isolate data and ports 20000–29999 locally (`127.0.0.1`). Deslop needs `APP=<app>` at the worktree root. Open a preview on the phone on demand, tailnet only, with `tailscale serve --bg --https=<port> http://127.0.0.1:<port>`, and close it with `tailscale serve --https=<port> off`.
 
 [Dual](references/dual.md) for Dual accounts, Jira, previews and traces. [Maintenance](references/maintenance.md) for host maintenance, agent links and machine provisioning.

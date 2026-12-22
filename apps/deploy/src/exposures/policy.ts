@@ -1,12 +1,10 @@
-import {Array, Effect, Function, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import {Array, Function, Option, Schema, String, pipe} from 'effect'
 
 import {RuntimeConfig} from '@deslop/runtime/shared/schema'
 
-import {ExposeInput, Exposure} from './contract.ts'
-import type {ReachInput} from './contract.ts'
+import {Exposure} from './contract.ts'
 
-import {ExposureName, PortOwner} from '#inventory/contract.ts'
-import type {Serve} from '#proxies/contract.ts'
+import {PortOwner} from '#inventory/contract.ts'
 import {CADDY_ADMIN_PORT} from '#proxies/server.ts'
 
 // Why a port is never published whatever listens on it, known without connecting to it; none for any other port.
@@ -47,24 +45,8 @@ export function publishable(fields: Parameters<typeof Exposure.makeOption>[0]) {
 	)
 }
 
-// A Deslop app is saved under its own name, any other listener under its tailnet port; only a Deslop app can be public.
-export const reachExposure = Effect.fn('Policy.reachExposure')(function* (
-	input: ReachInput,
-	listener: Extract<Listener, {readonly _tag: 'Found'}>
-) {
-	const name = Option.match(listener.runtime, {onNone: () => `tailnet:${input.port}`, onSome: runtime => runtime.name})
-	return ExposeInput.make({
-		kind: input.kind,
-		name: yield* Schema.decodeEffect(ExposeInput.fields.name)(ExposureName.make(name)),
-		port: input.port
-	})
-})
-
 // Why `exposure` may not be published over what now listens on its port; none when it may.
-export function refusal(
-	exposure: Schema.Struct.Type<typeof ExposeInput.fields> & Pick<Exposure, 'hostname'>,
-	listener: typeof Listener.cases.Found.Type
-) {
+export function refusal(exposure: Exposure, listener: typeof Listener.cases.Found.Type) {
 	const reserved = reservedPort(exposure.port)
 	if (Option.isSome(reserved)) return reserved
 	// A managed unit and its runtime must name the same app; the runtime alone can name a preview.
@@ -76,49 +58,29 @@ export function refusal(
 	if (Option.exists(listener.runtime, runtime => Option.exists(owner, unit => runtime.name !== unit))) {
 		return Option.some(`The runtime on port ${exposure.port} does not match its service`)
 	}
-	const own = Option.flatMap(listener.runtime, publicHost)
-	if (exposure.kind === 'public' && Option.isNone(own)) {
-		return Option.some('Only an app that runs with a domain can be public, at its own name on that domain')
-	}
-
 	return pipe(
 		listener.runtime,
-		Option.map(Struct.get('name')),
-		Option.orElse(() => owner),
-		Option.flatMap(name =>
-			Option.match(listener.runtime, {
-				onNone: () => Option.some(`${name} did not say how it runs; publish it once it answers`),
-				onSome: runtime =>
-					Option.match(runtime.gateway, {
-						// Without a domain the app treats every caller as its developer.
-						onNone: () => Option.some(`${name} runs without a domain, so Deploy never publishes it`),
-						onSome: () => {
-							if (exposure.name !== name) {
-								return Option.some(`Port ${exposure.port} belongs to ${name}; publish it only under the name ${name}`)
-							}
-							if (exposure.kind === 'public' && !Option.contains(own, exposure.hostname)) {
-								return Option.some(`Publish ${name} only at ${Option.getOrElse(own, Function.constant(''))}`)
-							}
-							return Option.none()
-						}
-					})
-			})
-		)
+		Option.flatMap(runtime => Option.map(publicHost(runtime), hostname => ({hostname, name: runtime.name}))),
+		Option.match({
+			onNone: () => Option.some('Only an app that runs with a domain can be public, at its own name on that domain'),
+			onSome: own => {
+				if (exposure.name !== own.name) {
+					return Option.some(`Port ${exposure.port} belongs to ${own.name}; publish it only under the name ${own.name}`)
+				}
+				if (exposure.hostname !== own.hostname) return Option.some(`Publish ${own.name} only at ${own.hostname}`)
+				return Option.none()
+			}
+		})
 	)
 }
 
-// Why `exposure` may not be saved beside the owned ones: its name is taken, or an owned exposure holds its hostname as a public site or on the same port; none when it may.
+// Why `exposure` may not be saved beside the owned ones: its name is taken, or an owned exposure holds its hostname; none when it may.
 export function ownedConflict(owned: readonly Exposure[], exposure: Exposure) {
 	if (Array.some(owned, row => row.name === exposure.name)) {
 		return Option.some('Remove the existing owned exposure, and let its removal finish, before changing it')
 	}
-	if (
-		Array.some(
-			owned,
-			row => row.hostname === exposure.hostname && (row.kind === 'public' || row.port === exposure.port)
-		)
-	) {
-		return Option.some('This hostname or port already has an owned exposure')
+	if (Array.some(owned, row => row.hostname === exposure.hostname)) {
+		return Option.some('This hostname already has an owned exposure')
 	}
 	return Option.none()
 }
@@ -129,45 +91,18 @@ export function restoreRefusal(row: Exposure, listener: PortOwner) {
 	if (PortOwner.isAnyOf(['Absent'])(listener)) {
 		return Option.some(`Nothing listens on 127.0.0.1:${row.port}, so it is not published until its owner does`)
 	}
-	return pipe(
-		row.owner,
-		Option.filter(saved => saved !== listener.owner),
-		Option.map(saved => {
-			// A bare executable's ownership stamp is private, not a process label.
-			if (String.startsWith(saved, 'process:') || String.startsWith(listener.owner, 'process:')) {
-				return `Port ${row.port} now has a different listener, so Deploy withdraws this site; it returns when its saved owner listens again`
-			}
-			return `Port ${row.port} now belongs to ${listener.owner}, not ${saved}, so Deploy withdraws this site; it returns when ${saved} listens again`
-		})
-	)
-}
-
-// Whether this tailnet row's own mapping, and only that, is what Tailscale Serve holds for its port.
-export function ownsMapping(status: Serve, row: Exposure) {
-	return (
-		!Option.exists(status.AllowFunnel, permissions => permissions[`${row.hostname}:${row.port}`] === true) &&
-		pipe(
-			status.Web,
-			Option.flatMap(Record.get(`${row.hostname}:${row.port}`)),
-			Option.exists(
-				value =>
-					Record.size(value.Handlers) === 1 &&
-					pipe(
-						value.Handlers,
-						Record.get('/'),
-						Option.flatMap(Struct.get('Proxy')),
-						Option.exists(proxy => proxy === `http://127.0.0.1:${row.port}`)
-					)
-			)
+	if (row.owner === listener.owner) return Option.none()
+	// A bare executable's ownership stamp is private, not a process label.
+	if (String.startsWith(row.owner, 'process:') || String.startsWith(listener.owner, 'process:')) {
+		return Option.some(
+			`Port ${row.port} now has a different listener, so Deploy withdraws this site; it returns when its saved owner listens again`
 		)
+	}
+	return Option.some(
+		`Port ${row.port} now belongs to ${listener.owner}, not ${row.owner}, so Deploy withdraws this site; it returns when ${row.owner} listens again`
 	)
-}
-
-export function servesPort(status: Serve, port: number) {
-	return Option.exists(status.TCP, ports => Record.has(ports, `${port}`))
 }
 
 export function exposureUrl(row: Exposure) {
-	if (row.kind === 'tailnet') return `https://${row.hostname}:${row.port}`
 	return `https://${row.hostname}`
 }

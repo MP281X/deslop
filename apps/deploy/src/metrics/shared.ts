@@ -22,7 +22,7 @@ import {AppUse, HistoryPoint, MachineHistory, MachineHistoryFrame} from './contr
 import type {AppSample, BandId, Sample} from './contract.ts'
 
 import {EXECUTABLE_TRACK_PREFIX, INSTANCE_TRACK_PREFIX, ProcessTrack} from '#inventory/contract.ts'
-import type {AppId, Process, ProcessLabel} from '#inventory/contract.ts'
+import type {AppId, Process} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
 export type HistoryRows<K, A> = HashMap.HashMap<K, A>
@@ -237,10 +237,6 @@ export function sameHistoryInfo<S extends {readonly time: DateTime.Utc}>(before:
 	return pipe(after, Struct.omit(['time']), Equal.equals(earlier))
 }
 
-export function processKey(label: ProcessLabel) {
-	return `${EXECUTABLE_TRACK_PREFIX}${label.name.length}:${label.name}${label.detail.length}:${label.detail}`
-}
-
 // An instance keeps its key through exec and reparenting. A snapshot without identity
 // can only describe the whole executable, like the older stored readings.
 export function processTrackUsage(rows: readonly Process[]) {
@@ -248,7 +244,10 @@ export function processTrackUsage(rows: readonly Process[]) {
 	return pipe(
 		rows,
 		Array.groupBy(row =>
-			Option.match(row.instance, {onNone: () => processKey(row.label), onSome: key => `${INSTANCE_TRACK_PREFIX}${key}`})
+			Option.match(row.instance, {
+				onNone: () => `${EXECUTABLE_TRACK_PREFIX}${row.name}`,
+				onSome: key => `${INSTANCE_TRACK_PREFIX}${key}`
+			})
 		),
 		Record.toEntries,
 		Array.map(group => {
@@ -257,8 +256,8 @@ export function processTrackUsage(rows: readonly Process[]) {
 			return ProcessTrack.make({
 				cpu: Option.liftPredicate(Number.sumAll(measured), () => measured.length === group[1].length),
 				key: group[0],
-				label: first.label,
 				memory: Number.sumAll(Array.map(group[1], Struct.get('memory'))),
+				name: first.name,
 				parentKey: pipe(
 					first.instance,
 					Option.filter(() => first.pid !== first.parent),

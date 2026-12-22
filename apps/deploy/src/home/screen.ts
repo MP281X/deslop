@@ -1,10 +1,11 @@
-import {Array, DateTime, Function, MutableHashMap, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Function, MutableHashMap, Number, Option, Schema, Struct, pipe} from 'effect'
 
+import {SLOTS} from '@deslop/components/board'
 import type {State} from '@deslop/components/tokens'
 
 import type {AppId} from '#inventory/contract.ts'
 import type {Board} from '#machine/screen.ts'
-import {cpuAt, memoryAt} from '#machine/screen.ts'
+import {cpuAt, memoryAt, slotNumber} from '#machine/screen.ts'
 
 export type Metric = typeof Metric.Type
 export const Metric = Schema.Literals(['cpu', 'memory'])
@@ -34,9 +35,9 @@ export function timeline(board: Board, id: Option.Option<AppId>) {
 	)
 }
 
-// A moment on the board's slots: slot `i` is drawn at `i`, so a moment within it lands where its reading does.
-export function slotPosition(board: Board, time: DateTime.Utc) {
-	return DateTime.toEpochMillis(time) / board.slot - board.first - 0.5
+// The slot a moment falls in, before 0 where the board doesn't reach back to it; one after its newest reading is that one's.
+export function slotOf(board: Board, time: DateTime.Utc) {
+	return Number.min(slotNumber(board.slot, DateTime.toEpochMillis(time)) - board.first, Number.decrement(SLOTS))
 }
 
 // Rows that need a look: failures, then warnings and repeated restarts. A lone restart, such as an update, needs none.

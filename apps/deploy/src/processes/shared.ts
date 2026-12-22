@@ -2,7 +2,7 @@ import {Array, Function, MutableHashSet, Number, Option, Order, Record, String, 
 
 import {countFormat} from '@deslop/components/format'
 
-import {AppId, ProcessLabel, Program} from '#inventory/contract.ts'
+import {AppId, Program} from '#inventory/contract.ts'
 import type {ProcessTrack} from '#inventory/contract.ts'
 
 // The bands memory is shown in, each with the finest change its figure tells.
@@ -31,11 +31,7 @@ export const NAMES: Readonly<Record<string, string>> = {
 	tsserver: 'TypeScript Server'
 }
 
-export type ProcessIdentity = {
-	readonly key: string
-	readonly label: ProcessLabel
-	readonly parentKey: Option.Option<string>
-}
+export type ProcessIdentity = {readonly key: string; readonly name: string; readonly parentKey: Option.Option<string>}
 
 // The program's own name, such as `Claude Code` for `claude`.
 export function processName(program: string) {
@@ -61,13 +57,13 @@ function shownMemory(bytes: number) {
 export function programsOf(processes: readonly ProcessTrack[]) {
 	return pipe(
 		processes,
-		Array.groupBy(process => processName(process.label.name)),
+		Array.groupBy(process => processName(process.name)),
 		Record.values,
 		Array.map(group =>
 			Program.make({
 				count: group.length,
 				memory: shownMemory(Number.sumAll(Array.map(group, Struct.get('memory')))),
-				name: group[0].label.name
+				name: group[0].name
 			})
 		),
 		Array.sort(
@@ -102,7 +98,7 @@ function processForest<A extends ProcessIdentity>(rows: readonly A[]) {
 	function build(siblings: readonly A[]): readonly Branch<A>[] {
 		const titles = pipe(
 			siblings,
-			Array.groupBy(row => processName(row.label.name)),
+			Array.groupBy(row => processName(row.name)),
 			Record.toEntries,
 			Array.flatMap(entry =>
 				pipe(
@@ -118,7 +114,7 @@ function processForest<A extends ProcessIdentity>(rows: readonly A[]) {
 		return Array.flatMap(siblings, row => {
 			if (MutableHashSet.has(seen, row.key)) return []
 			MutableHashSet.add(seen, row.key)
-			return [{children: build(children[row.key] ?? []), row, title: titles[row.key] ?? processName(row.label.name)}]
+			return [{children: build(children[row.key] ?? []), row, title: titles[row.key] ?? processName(row.name)}]
 		})
 	}
 
@@ -131,8 +127,9 @@ export type ProcessNode = {
 	children: readonly ProcessNode[]
 	cpu: Option.Option<number>
 	key: string
-	label: ProcessLabel
 	memory: number
+	// Its program's name, numbered beside siblings of the same one.
+	name: string
 	// The executable it runs, such as `claude`, whose brand marks it however its title is numbered beside its siblings.
 	program: string
 }
@@ -153,9 +150,9 @@ export function processTree(rows: readonly ProcessTrack[]) {
 			children,
 			cpu: pipe(tree, Array.map(Struct.get('cpu')), Option.all, Option.map(Number.sumAll)),
 			key: branch.row.key,
-			label: ProcessLabel.make({detail: '', name: branch.title}),
 			memory: Number.sumAll(Array.map(tree, Struct.get('memory'))),
-			program: branch.row.label.name
+			name: branch.title,
+			program: branch.row.name
 		}
 	}
 	return pipe(processForest(rows), Array.map(build), Array.sort(byUsage))

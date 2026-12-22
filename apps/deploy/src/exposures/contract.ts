@@ -4,27 +4,21 @@ import {Model} from 'effect/schema'
 
 import {ExposureName} from '#inventory/contract.ts'
 
-// Who can reach a port: Deploy picks the address, the machine's tailnet name or a public app's own name on its domain.
-export class ReachInput extends Schema.Class<ReachInput, {readonly brand: unique symbol}>('deploy/ReachInput')({
-	kind: Schema.Literals(['tailnet', 'public']),
+// The name an app is published under, and the port it listens on.
+export class ExposeInput extends Schema.Class<ExposeInput, {readonly brand: unique symbol}>('deploy/ExposeInput')({
+	name: ExposureName.check(Schema.isNonEmpty(), Schema.isMaxLength(260)),
 	port: Schema.Int.check(Schema.isBetween({maximum: 65_535, minimum: 1024}))
 }) {}
 
-// MCP callers choose the exact ownership name.
-export class ExposeInput extends ReachInput.extend<ExposeInput>('deploy/ExposeInput')({
-	name: ExposureName.check(Schema.isNonEmpty(), Schema.isMaxLength(260))
-}) {}
-
-// An HTTPS mapping Deploy owns on this machine: a tailnet port, or a public hostname in front of a local port.
+// A public hostname Deploy owns in front of a local port.
 export class Exposure extends Model.Class<Exposure>('Exposure')({
 	hostname: Schema.String.check(
 		Schema.isMaxLength(253),
 		Schema.isPattern(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u)
 	),
-	kind: ExposeInput.fields.kind,
 	name: ExposeInput.fields.name,
 	// Who listened on the port when it was published; Deploy withdraws the site from a new owner of the port and publishes it again when this owner listens again.
-	owner: Model.FieldOption(Schema.String),
+	owner: Schema.String,
 	port: ExposeInput.fields.port,
 	// What should be true on the machine: `removing` is saved before any external change and never published again.
 	state: Schema.Literals(['active', 'removing'])

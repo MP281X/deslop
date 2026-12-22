@@ -22,23 +22,12 @@ import {installService} from '@deslop/runtime/server/services'
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 import {RUNTIME_PATH, RuntimeConfig} from '@deslop/runtime/shared/schema'
 
-import {Serve, TailnetStatus} from './contract.ts'
-
 import type {Exposure} from '#exposures/contract.ts'
 import {CADDY_UNIT} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 
 // The Caddyfile binds Caddy's management listener here, on loopback.
 export const CADDY_ADMIN_PORT = 20_219
-
-function asDeployError<A, E, R>(effect: Effect.Effect<A, E, R>) {
-	return Effect.mapError(effect, cause =>
-		DeployError.make({
-			cause: Option.some(cause),
-			message: 'Tailscale Serve could not be read or changed; check permissions and its status'
-		})
-	)
-}
 
 // The Deslop runtime a port's server reports, if it answers as one. A local server need not speak Deslop, but a redirect cannot attest to the local origin.
 export const readRuntime = Effect.fn('Proxies.readRuntime')(function* (
@@ -67,20 +56,15 @@ export const readRuntime = Effect.fn('Proxies.readRuntime')(function* (
 	)
 })
 
-// This worker's HTTPS front: Caddy for public hostnames, Tailscale Serve for tailnet ports, and what a port's server says it is.
+// This worker's HTTPS front, Caddy, and what a port's server says it is.
 export class Proxies extends Context.Service<
 	Proxies,
 	{
-		// Caddy serves exactly these public rows.
+		// Caddy serves exactly these rows.
 		readonly apply: (rows: readonly Exposure[]) => Effect.Effect<void, DeployError>
 		// The Deslop runtime a port's server reports, if it answers as one.
 		readonly runtime: (port: number) => Effect.Effect<Option.Option<RuntimeConfig>, DeployError>
-		readonly serve: (port: number) => Effect.Effect<void, DeployError>
-		readonly serveStatus: Effect.Effect<Serve, DeployError>
-		// This worker's Tailscale DNS name, without its trailing dot.
-		readonly tailnetName: Effect.Effect<Option.Option<string>, DeployError>
-		readonly unserve: (port: number) => Effect.Effect<void, DeployError>
-		// Caddy accepts these public rows; nothing changes.
+		// Caddy accepts these rows; nothing changes.
 		readonly validate: (rows: readonly Exposure[]) => Effect.Effect<void, DeployError>
 	}
 >()('@deslop/deploy/proxies/server/Proxies') {
@@ -128,7 +112,6 @@ export class Proxies extends Context.Service<
 						staged,
 						`{\n\tadmin 127.0.0.1:${CADDY_ADMIN_PORT}\n\tgrace_period 10s\n\tpersist_config off\n\tstorage file_system {\n\t\troot ${yield* Schema.encodeEffect(Schema.fromJsonString(Schema.String))(path.join(directory, 'caddy'))}\n\t}\n}\n\n${pipe(
 							rows,
-							Array.filter(row => row.kind === 'public'),
 							Array.map(row => `${row.hostname} {\n\tencode\n\treverse_proxy 127.0.0.1:${row.port}\n}\n`),
 							Array.join('\n')
 						)}`
@@ -141,26 +124,19 @@ export class Proxies extends Context.Service<
 						function* (rows) {
 							const config = yield* written(rows)
 							yield* fs.rename(config.staged, configFile)
-							// A reload keeps Caddy's process, so one still running an earlier release's binary restarts onto this one.
-							const running = yield* run('systemctl', [
-								'--user',
-								'show',
-								'--property=MainPID',
-								'--value',
-								CADDY_UNIT
-							]).pipe(
-								Effect.map(String.trim),
-								Effect.flatMap(pid => (pid === '0' ? Effect.succeed('') : fs.readLink(`/proc/${pid}/exe`))),
-								Effect.option
+							// A reload keeps Caddy's process, and every release of Deploy unpacks Caddy again. Only a build known to differ restarts it: `cmp` exits 1 for that and 2 when it could not compare, as with no process, which the start below covers.
+							const pid = yield* run('systemctl', ['--user', 'show', '--property=MainPID', '--value', CADDY_UNIT])
+							const outdated = yield* Effect.match(
+								run('cmp', ['--silent', `/proc/${String.trim(pid)}/exe`, config.binary]),
+								{
+									onFailure: cause => Schema.is(AppError)(cause) && Option.contains(cause.exitCode, 1),
+									onSuccess: Function.constFalse
+								}
 							)
 							yield* installService(
 								'deploy-caddy',
 								[config.binary, 'run', '--config', configFile, '--adapter', 'caddyfile'],
-								pipe(
-									running,
-									Option.filter(current => current === config.binary),
-									Option.match({onNone: Function.constUndefined, onSome: () => ({restart: false as const})})
-								)
+								outdated ? {} : {restart: false}
 							).pipe(
 								Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
 								Effect.provideService(FileSystem.FileSystem, fs),
@@ -185,21 +161,6 @@ export class Proxies extends Context.Service<
 						)
 					),
 					runtime: Effect.fn('Proxies.runtime')(port => readRuntime(http, port)),
-					serve: Effect.fn('Proxies.serve')(function* (port) {
-						yield* asDeployError(run('tailscale', ['serve', '--bg', `--https=${port}`, `http://127.0.0.1:${port}`]))
-					}),
-					serveStatus: run('tailscale', ['serve', 'status', '--json']).pipe(
-						Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Serve))),
-						asDeployError
-					),
-					tailnetName: run('tailscale', ['status', '--json']).pipe(
-						Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(TailnetStatus))),
-						Effect.map(status => Option.map(status.Self, self => String.replace(self.DNSName, /\.$/u, ''))),
-						asDeployError
-					),
-					unserve: Effect.fn('Proxies.unserve')(function* (port) {
-						yield* asDeployError(run('tailscale', ['serve', `--https=${port}`, 'off']))
-					}),
 					validate: Effect.fn('Proxies.validate')(
 						function* (rows) {
 							yield* written(rows)

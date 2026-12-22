@@ -7,7 +7,6 @@ import {AsyncResult} from 'effect/reactivity'
 import {ActivityOverview} from '@deslop/runtime/shared/activity'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
-import {scopeApp} from './reads.ts'
 import {inventoryAge, inventoryStatus} from './workspace/screen.ts'
 
 import {
@@ -21,6 +20,7 @@ import {
 } from '#inventory/contract.ts'
 import {totals} from '#inventory/scope.ts'
 import {rowsOf} from '#inventory/screen.ts'
+import {deslopApp} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 
 const now = DateTime.makeUnsafe(0)
@@ -43,7 +43,7 @@ function unitItem(id: ItemId) {
 function inventory(ids: readonly ItemId[], options: {readonly failed: boolean}) {
 	return AsyncResult.success(
 		InventoryWatch.make({
-			host: Option.none(),
+			host: 'orion',
 			rows: Array.map(ids, id => InventoryRow.make({exposures: [], item: unitItem(id), listeners: [], programs: []})),
 			scopeOrigin: Option.none(),
 			sources: [
@@ -57,11 +57,11 @@ function inventory(ids: readonly ItemId[], options: {readonly failed: boolean}) 
 it('maps only owned app units to their exact Scope source over the hour on screen', () => {
 	const service = unitItem(ItemId.make('user:deslop-stash.service'))
 	const similar = unitItem(ItemId.make('user:deslop-stash-mirror.service'))
-	assert.deepStrictEqual(scopeApp(service), Option.some('stash'))
-	assert.deepStrictEqual(scopeApp(similar), Option.some('stash-mirror'))
-	assert.deepStrictEqual(scopeApp({...service, owned: Option.none()}), Option.none())
-	assert.deepStrictEqual(scopeApp({...service, scope: Option.some('system')}), Option.none())
-	assert.deepStrictEqual(scopeApp(unitItem(ItemId.make('user:preview-stash.service'))), Option.none())
+	assert.deepStrictEqual(deslopApp(service), Option.some('stash'))
+	assert.deepStrictEqual(deslopApp(similar), Option.some('stash-mirror'))
+	assert.deepStrictEqual(deslopApp({...service, owned: Option.none()}), Option.none())
+	assert.deepStrictEqual(deslopApp({...service, scope: Option.some('system')}), Option.none())
+	assert.deepStrictEqual(deslopApp(unitItem(ItemId.make('user:preview-stash.service'))), Option.none())
 })
 
 it('says a kept inventory failed to refresh and how old it is, and nothing of a live one', () => {

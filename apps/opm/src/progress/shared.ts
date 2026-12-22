@@ -37,23 +37,6 @@ export function turnedAt(shown: Progress, now: DateTime.Utc) {
 	)
 }
 
-// A place kept by an app from before times were noted was read after the server's last word, and before anything read since.
-export function datedAfter(heard: DateTime.Utc) {
-	const next = DateTime.add(heard, {milliseconds: 1})
-	function dated(place: TimedPosition) {
-		return TimedPosition.make(Struct.assign(place, {readAt: Option.orElseSome(place.readAt, Function.constant(next))}))
-	}
-	// All alike, so a page already sent is still known as the same one.
-	return (place: Unsent) =>
-		Unsent.make(
-			Struct.assign(place, {
-				position: dated(place.position),
-				seen: Option.map(place.seen, dated),
-				sent: Array.map(place.sent, dated)
-			})
-		)
-}
-
 // Turning back keeps a chapter finished, as it does on the server. A page is read on from the place kept, sent or not, unless it was turned over a later one in the same run of the server.
 export function recorded(places: UnsentPlaces, save: PlannedSave, readAt: DateTime.Utc): UnsentPlaces {
 	const key = save.intent.chapter

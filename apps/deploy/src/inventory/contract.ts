@@ -41,12 +41,6 @@ export const OptionalTextFromEmpty = pipe(
 	})
 )
 
-export class ProcessLabel extends Schema.Class<ProcessLabel, {readonly brand: unique symbol}>('deploy/ProcessLabel')({
-	// What the process is, from its executable rather than the command line.
-	detail: Schema.String,
-	name: Schema.String
-}) {}
-
 // Only executable-derived history keys and labels are safe to publish.
 export const EXECUTABLE_TRACK_PREFIX = 'executable:'
 export const INSTANCE_TRACK_PREFIX = `${EXECUTABLE_TRACK_PREFIX}instance:`
@@ -54,8 +48,8 @@ export const INSTANCE_TRACK_PREFIX = `${EXECUTABLE_TRACK_PREFIX}instance:`
 export class Process extends Schema.Class<Process, {readonly brand: unique symbol}>('deploy/Process')({
 	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
 	instance: pipe(Schema.OptionFromOptionalKey(Schema.String), Schema.withConstructorDefault(Effect.succeedNone)),
-	label: ProcessLabel,
 	memory: Schema.Finite,
+	// What the process is, from its executable rather than the command line.
 	name: Schema.String,
 	parent: ProcessId,
 	pid: ProcessId
@@ -65,8 +59,8 @@ export class Process extends Schema.Class<Process, {readonly brand: unique symbo
 export class ProcessTrack extends Schema.Class<ProcessTrack, {readonly brand: unique symbol}>('deploy/ProcessTrack')({
 	cpu: Process.fields.cpu,
 	key: Schema.String,
-	label: ProcessLabel,
 	memory: Process.fields.memory,
+	name: Process.fields.name,
 	parentKey: pipe(Schema.OptionFromOptionalKey(Schema.String), Schema.withConstructorDefault(Effect.succeedNone))
 }) {}
 
@@ -97,10 +91,9 @@ export const InventoryFields = Schema.Struct({
 		Schema.Literals(['quiet', 'warning', 'error']),
 		Schema.withConstructorDefault(Effect.succeed('quiet' as const))
 	),
-	hostname: pipe(Schema.OptionFromOptionalKey(Schema.String), Schema.withConstructorDefault(Effect.succeedNone)),
 	http: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
 	id: ItemId,
-	kind: Schema.Literals(['service', 'container', 'port', 'exposure', 'peer']),
+	kind: Schema.Literals(['service', 'container', 'port', 'exposure']),
 	links: pipe(
 		Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
 		Schema.withConstructorDefault(Effect.succeedNone)
@@ -124,13 +117,9 @@ export const InventoryFields = Schema.Struct({
 		Schema.OptionFromOptionalKey(Schema.Literals(['tcp', 'udp'])),
 		Schema.withConstructorDefault(Effect.succeedNone)
 	),
-	publicAccess: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
-	// Where Public would serve a listener: its Deslop app's own name on its domain, only for an app that runs with one.
-	publicHost: pipe(Schema.OptionFromOptionalKey(Schema.String), Schema.withConstructorDefault(Effect.succeedNone)),
 	running: pipe(Schema.Boolean, Schema.withConstructorDefault(Effect.succeed(false))),
 	scheduled: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
 	scope: pipe(Schema.OptionFromOptionalKey(ServiceScope), Schema.withConstructorDefault(Effect.succeedNone)),
-	self: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
 	// When its current run began, in epoch milliseconds; absent while it isn't running or the start wasn't read.
 	started: pipe(
 		Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
@@ -150,7 +139,7 @@ export type InventoryItem = typeof InventoryItem.Type
 export const InventoryItem = Schema.Union([
 	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('service'), name: UnitId})),
 	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('exposure'), name: ExposureName})),
-	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literals(['container', 'peer'])})),
+	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('container')})),
 	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('port')}))
 ])
 
@@ -169,6 +158,8 @@ export const PortOwner = Schema.TaggedUnion({
 
 // Everything the collectors read, on the server alone.
 export class Snapshot extends Schema.Class<Snapshot, {readonly brand: unique symbol}>('deploy/Snapshot')({
+	// The machine's own name.
+	host: Schema.String,
 	items: Schema.Array(InventoryItem),
 	sources: Schema.Array(SourceRead),
 	time: DateTimeUtcFromFiniteMillis
@@ -193,8 +184,7 @@ export class InventoryRow extends Schema.Class<InventoryRow, {readonly brand: un
 export class InventoryWatch extends Schema.Class<InventoryWatch, {readonly brand: unique symbol}>(
 	'deploy/InventoryWatch'
 )({
-	host: Schema.OptionFromOptionalKey(Schema.String),
-	...Struct.pick(Snapshot.fields, ['sources', 'time']),
+	...Struct.pick(Snapshot.fields, ['host', 'sources', 'time']),
 	rows: Schema.Array(InventoryRow),
 	scopeOrigin: RuntimeConfig.fields.traces
 }) {}
@@ -244,7 +234,6 @@ export class InventoryQuery extends Schema.Class<InventoryQuery, {readonly brand
 type ProcessSummaryEncoded = {
 	readonly children?: readonly ProcessSummaryEncoded[]
 	readonly cpu?: number
-	readonly detail?: string
 	readonly mib: number
 	readonly name: string
 	readonly program: string
@@ -256,7 +245,6 @@ export class ProcessSummary extends Schema.Class<ProcessSummary, {readonly brand
 		Schema.Array(Schema.suspend((): Schema.Codec<ProcessSummary, ProcessSummaryEncoded> => ProcessSummary))
 	),
 	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
-	detail: Schema.OptionFromOptionalKey(Schema.String),
 	mib: Schema.Int,
 	name: Schema.String,
 	// The executable behind the name, so a numbered `Claude Code 2` keeps Claude's brand.
@@ -287,7 +275,6 @@ export class Job extends Schema.Class<Job, {readonly brand: unique symbol}>('dep
 
 export class HttpsExposure extends Schema.Class<HttpsExposure, {readonly brand: unique symbol}>('deploy/HttpsExposure')(
 	{
-		access: Schema.Literals(['tailnet', 'public']),
 		// Why the machine does not yet serve it as saved: a removal still finishing, a failed change Deploy retries, or a port that changed owner.
 		failure: Schema.OptionFromOptionalKey(Schema.String),
 		id: ItemId,

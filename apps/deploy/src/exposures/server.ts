@@ -24,22 +24,20 @@ import type {SqlError} from 'effect/sql'
 
 import type {Admin} from '@deslop/runtime/shared/auth'
 
-import {ExposeInput, Exposure, ReachInput} from './contract.ts'
+import {Exposure} from './contract.ts'
+import type {ExposeInput} from './contract.ts'
 import {migrations} from './migrations.ts'
 import {
 	Listener,
 	exposureUrl,
 	ownedConflict,
-	ownsMapping,
 	publicHost,
 	publishable,
-	reachExposure,
 	refusal,
 	reservedPort,
-	restoreRefusal,
-	servesPort
+	restoreRefusal
 } from './policy.ts'
-import {decision, exposureItems, reconcileCaddy, reconcileTailnet} from './publication.ts'
+import {decision, exposureItems, reconcileCaddy} from './publication.ts'
 import {makeReconciler} from './reconciler.ts'
 
 import {PortOwner} from '#inventory/contract.ts'
@@ -98,15 +96,11 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			Request: Exposure.fields.name,
 			execute: name => sql`DELETE FROM ${sql(Exposure.table)} WHERE name = ${name} AND state = 'removing'`
 		})
-		const recordOwner = SqlSchema.void({
-			Request: Schema.Struct({name: Exposure.fields.name, owner: Schema.String}),
-			execute: row => sql`UPDATE ${sql(Exposure.table)} SET owner = ${row.owner} WHERE name = ${row.name}`
-		})
 		const owned = readOwned(sql)
 		const lock = yield* Semaphore.make(1)
-		// A pass reads the rows and changes the proxies inside one hold, and a removal is saved inside another, so no pass publishes a row from before its removal was saved.
+		// A pass reads the rows and changes Caddy inside one hold, and a removal is saved inside another, so no pass publishes a row from before its removal was saved.
 		const passLock = yield* Semaphore.make(1)
-		// The public sites Caddy last loaded in this process; none until the first pass loads them, so Caddy restarts onto this release's binary, and none again after a failed load, since what Caddy then holds is unknown.
+		// The sites Caddy last loaded in this process; none until the first pass loads them, so Caddy restarts onto this release's binary, and none again after a failed load, since what Caddy then holds is unknown.
 		const loaded = yield* Ref.make(Option.none<readonly Exposure[]>())
 		// Why each exposure is not yet as saved, from the last pass.
 		const problems = yield* Ref.make<Record<ExposureName, string>>({})
@@ -114,9 +108,6 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 
 		const revision = yield* SubscriptionRef.make(0)
 		const changed = SubscriptionRef.update(revision, Number.increment)
-		function deleting(name: ExposureName) {
-			return pipe(deleteRemoved(name), asStorageDeployError, Effect.andThen(changed))
-		}
 		const listener = Effect.fnUntraced(function* (owner: PortOwner, port: number) {
 			if (!PortOwner.isAnyOf(['Found'])(owner)) return owner
 			return yield* Effect.match(proxies.runtime(port), {
@@ -133,7 +124,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 					? inventory.portOwnership
 					: Effect.succeed({containers: [], listeners: []} satisfies PortSources)
 			)
-			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- Publication replaces the complete routing table. A failed owner write must abort before any route is published.
+			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- A row that cannot be judged is a held decision, so no item fails, and publication needs every one of them.
 			const decided = yield* Effect.forEach(
 				rows,
 				Effect.fnUntraced(function* (row) {
@@ -142,10 +133,6 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 					const reserved = reservedPort(row.port)
 					if (Option.isSome(reserved)) return decision(row, reserved, {unreadable: false})
 					const owner = portEvidence(sources, row.port)
-					// Legacy rows record the first owner they find, even if publication is refused.
-					if (PortOwner.isAnyOf(['Found'])(owner) && Option.isNone(row.owner)) {
-						yield* asStorageDeployError(recordOwner({name: row.name, owner: owner.owner}))
-					}
 					const ownershipHold = restoreRefusal(row, owner)
 					if (Option.isSome(ownershipHold)) {
 						return decision(row, ownershipHold, {unreadable: PortOwner.isAnyOf(['Unavailable'])(owner)})
@@ -158,23 +145,12 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				}),
 				{concurrency: 8}
 			)
-			const [publicProblems, tailnetProblems] = yield* Effect.all(
-				[
-					reconcileCaddy(
-						proxies,
-						loaded,
-						deleting,
-						Array.filter(decided, entry => entry.row.kind === 'public')
-					),
-					reconcileTailnet(
-						proxies,
-						deleting,
-						Array.filter(decided, entry => entry.row.kind === 'tailnet' && !entry.unreadable)
-					)
-				],
-				{concurrency: 2}
+			const refused = yield* reconcileCaddy(
+				proxies,
+				loaded,
+				name => pipe(deleteRemoved(name), asStorageDeployError, Effect.andThen(changed)),
+				decided
 			)
-			const refused = {...publicProblems, ...tailnetProblems}
 			const found = {
 				...Record.fromIterableWith(
 					Array.getSomes(
@@ -241,43 +217,35 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		}
 
 		const publish = Effect.fnUntraced(
-			function* (reach: ReachInput, name: Option.Option<ExposureName>) {
-				yield* Effect.annotateCurrentSpan({kind: reach.kind, port: reach.port})
-				const reserved = reservedPort(reach.port)
+			function* (input: ExposeInput) {
+				yield* Effect.annotateCurrentSpan({exposure: input.name, port: input.port})
+				const reserved = reservedPort(input.port)
 				if (Option.isSome(reserved)) return yield* DeployError.make({message: reserved.value})
 				const found = yield* listener(
-					portEvidence(yield* Effect.result(inventory.portOwnership), reach.port),
-					reach.port
+					portEvidence(yield* Effect.result(inventory.portOwnership), input.port),
+					input.port
 				)
 				if (Listener.isAnyOf(['Unavailable'])(found)) {
 					return yield* DeployError.make({message: found.reason})
 				}
 				if (Listener.isAnyOf(['Absent'])(found)) {
 					return yield* DeployError.make({
-						message: `Nothing listens on 127.0.0.1:${reach.port}; start it before publishing it`
+						message: `Nothing listens on 127.0.0.1:${input.port}; start it before publishing it`
 					})
 				}
-				// The tailnet address is this machine's Tailscale name; the public one the app's own name on its domain.
-				const tailnet = reach.kind === 'tailnet'
-				const hostname = yield* Option.match(
-					yield* tailnet ? proxies.tailnetName : Effect.succeed(Option.flatMap(found.runtime, publicHost)),
-					{
+				const hostname = yield* pipe(
+					found.runtime,
+					Option.flatMap(publicHost),
+					Option.match({
 						onNone: () =>
 							DeployError.make({
-								message: tailnet
-									? 'This machine has no Tailscale DNS name'
-									: 'Only an app that runs with a domain can be public, at its own name on that domain'
+								message: 'Only an app that runs with a domain can be public, at its own name on that domain'
 							}),
 						onSome: Effect.succeed
-					}
+					})
 				)
-				const input = yield* Option.match(name, {
-					onNone: () => reachExposure(reach, found),
-					onSome: chosen => Effect.succeed(ExposeInput.make(Struct.assign(reach, {name: chosen})))
-				})
-				yield* Effect.annotateCurrentSpan({exposure: input.name})
 				const exposure = yield* Option.match(
-					publishable(Struct.assign(input, {hostname, owner: Option.some(found.owner), state: 'active' as const})),
+					publishable(Struct.assign(input, {hostname, owner: found.owner, state: 'active' as const})),
 					{
 						onNone: () => DeployError.make({message: `${hostname} is not a name DNS can publish`}),
 						onSome: Effect.succeed
@@ -288,25 +256,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				const current = yield* owned
 				const conflict = ownedConflict(current, exposure)
 				if (Option.isSome(conflict)) return yield* DeployError.make({message: conflict.value})
-				if (exposure.kind === 'tailnet') {
-					const status = yield* proxies.serveStatus
-					if (
-						servesPort(status, exposure.port) ||
-						Option.exists(
-							status.AllowFunnel,
-							permissions => permissions[`${exposure.hostname}:${exposure.port}`] === true
-						)
-					) {
-						return yield* DeployError.make({
-							message: 'This Tailscale port or Funnel permission already exists and is not owned by Deploy'
-						})
-					}
-				} else {
-					yield* proxies.validate([
-						...Array.filter(current, row => row.kind === 'public' && row.state === 'active'),
-						exposure
-					])
-				}
+				yield* proxies.validate([...Array.filter(current, row => row.state === 'active'), exposure])
 				// Wake the view after the saved write, and again only if settlement changes what it shows.
 				yield* asStorageDeployError(insertExposure(exposure))
 				yield* changed
@@ -320,13 +270,11 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		return {
 			changes: SubscriptionRef.changes(revision),
 			// Each change takes the caller's admin capability, so no route reaches it on a declaration alone.
-			expose: Effect.fn('Exposures.expose')((input: ExposeInput, _admin: Admin) =>
-				publish(ReachInput.make(Struct.pick(input, ['kind', 'port'])), Option.some(input.name))
-			),
+			expose: Effect.fn('Exposures.expose')((input: ExposeInput, _admin: Admin) => publish(input)),
 			hide: Effect.fn('Exposures.hide')(
 				function* (name: ExposureName, _admin: Admin) {
 					yield* Effect.annotateCurrentSpan({exposure: name})
-					const exposure = yield* pipe(
+					yield* pipe(
 						yield* owned,
 						Array.findFirst(row => row.name === name),
 						Effect.fromOption,
@@ -334,19 +282,6 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 							DeployError.make({cause: Option.some(cause), message: 'Deploy does not own this exposure'})
 						)
 					)
-					if (exposure.kind === 'tailnet' && exposure.state === 'active') {
-						// An unreadable status does not stop the removal: the pass checks ownership again before it changes Serve.
-						if (
-							Option.exists(
-								yield* Effect.option(proxies.serveStatus),
-								status => servesPort(status, exposure.port) && !ownsMapping(status, exposure)
-							)
-						) {
-							return yield* DeployError.make({
-								message: 'This mapping was changed outside Deploy; refusing to remove it'
-							})
-						}
-					}
 					// The intent is saved before anything external changes, and a saved removal is never published again.
 					yield* markRemoving(name).pipe(asStorageDeployError, Effect.andThen(changed), Semaphore.withPermit(passLock))
 					yield* settle(name, 'The removal is saved and Deploy finishes it on its own')
@@ -360,8 +295,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			).pipe(
 				Effect.map(read => exposureItems(read.current, read.failing, read.failure)),
 				Effect.withSpan('Exposures.items')
-			),
-			reach: Effect.fn('Exposures.reach')((input: ReachInput, _admin: Admin) => publish(input, Option.none()))
+			)
 		}
 	})
 }) {
@@ -380,8 +314,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				changes: Stream.empty,
 				expose: Function.constant(scratchControlRefusal),
 				hide: Function.constant(scratchControlRefusal),
-				items: Effect.map(readOwned(sql), rows => exposureItems(rows, {}, Option.none())),
-				reach: Function.constant(scratchControlRefusal)
+				items: Effect.map(readOwned(sql), rows => exposureItems(rows, {}, Option.none()))
 			})
 		),
 		Layer.effect(this),

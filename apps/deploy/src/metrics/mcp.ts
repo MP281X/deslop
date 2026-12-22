@@ -22,7 +22,7 @@ import {bandName, chartWindow, roundedPercent} from './shared.ts'
 
 import {AppId} from '#inventory/contract.ts'
 import type {Snapshot} from '#inventory/contract.ts'
-import {machineHost, ownerNames} from '#inventory/shared.ts'
+import {ownerNames} from '#inventory/shared.ts'
 
 export type ResourceLimit = typeof ResourceLimit.Type
 export const ResourceLimit = pipe(
@@ -121,7 +121,7 @@ export class ResourceSummary extends Schema.Class<ResourceSummary, {readonly bra
 		apps: Schema.Array(AppResourceUsage),
 		cpuPct: MetricSummary,
 		diskPct: MetricSummary,
-		host: Schema.OptionFromOptionalKey(Schema.String),
+		host: Schema.String,
 		memoryPct: MetricSummary,
 		// The window it was read over, so its view reads the same one.
 		minutes: HistoryQuery.fields.minutes,
@@ -316,7 +316,7 @@ export function focusedResourceHistory(
 		diskPct: MetricSummary.of(diskSeries, value.history.slots, Struct.get('storageCoverage')),
 		error: value.history.error,
 		from: chartWindow(input.minutes, value.history.time).start,
-		host: Option.map(machineHost(value.snapshot.items), hostname => Array.headNonEmpty(String.split(hostname, '.'))),
+		host: value.snapshot.host,
 		memoryPct: MetricSummary.of(memorySeries, value.history.slots, Struct.get('memoryCoverage')),
 		minutes: input.minutes,
 		now: Option.map(latest, point =>

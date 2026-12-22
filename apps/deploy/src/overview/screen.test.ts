@@ -8,7 +8,7 @@ import {savedRead} from '@deslop/runtime/client/snapshot'
 
 import {appsOf, lengthOf, machineLine, openedOn, opensOn, troubleAnswer} from './screen.ts'
 
-import {AppId, InventoryItem, InventoryWatch, ItemId, ProcessLabel, ProcessTrack, UnitId} from '#inventory/contract.ts'
+import {AppId, InventoryItem, InventoryWatch, ItemId, ProcessTrack, UnitId} from '#inventory/contract.ts'
 import {OUT_OF_MEMORY, STOPPED_CLEAN, listRow} from '#inventory/shared.ts'
 import {boardOf} from '#machine/screen.ts'
 import {AppStarts, AppStop} from '#metrics/contract.ts'
@@ -34,17 +34,12 @@ function service(name: string) {
 }
 
 function track(key: string, name: string, memory: number) {
-	return ProcessTrack.make({
-		cpu: Option.some(1),
-		key: `executable:instance:${key}`,
-		label: ProcessLabel.make({detail: '', name}),
-		memory
-	})
+	return ProcessTrack.make({cpu: Option.some(1), key: `executable:instance:${key}`, memory, name})
 }
 
 function watched(...items: readonly InventoryItem[]) {
 	return InventoryWatch.make({
-		host: Option.some('orion.example.net'),
+		host: 'orion',
 		rows: Array.map(items, item => listRow({exposures: [], item, listeners: []})),
 		scopeOrigin: Option.none(),
 		sources: [],

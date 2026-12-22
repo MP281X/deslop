@@ -8,7 +8,6 @@ import {
 	ChapterRow,
 	SeriesLatest,
 	ChapterNumber,
-	ProgressVersion,
 	ReadingSave,
 	ChaptersError,
 	ReadingError,
@@ -25,6 +24,7 @@ import {
 import type {ChapterEntry, ChapterKey, ProgressPoint, Reading} from './contract.ts'
 import {LATEST} from './mcp-app.ts'
 import {Chapters} from './server.ts'
+import {baseOf} from './shared.ts'
 
 import {latestCovers} from '#library/screen.ts'
 import {latestTiles} from '#library/web.ts'
@@ -124,14 +124,7 @@ export const latestToolHandlers = latestTools.toLayer(
 				yield* Effect.filterOrFail(
 					chapters.write(
 						ReadingSave.make({
-							base: ProgressVersion.make({
-								epoch: read.epoch,
-								version: pipe(
-									read.positions,
-									HashMap.get(key),
-									Option.match({onNone: Function.constant(0), onSome: found => found.version})
-								)
-							}),
+							base: baseOf(read, key),
 							intent: ReadingIntent.cases.Mark.make({chapter: key, read: input.read})
 						})
 					),

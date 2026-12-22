@@ -28,7 +28,7 @@ import {executeProcess} from '@deslop/runtime/server/process'
 
 import {InventoryItem, ItemId, Process, ProcessIdFromString, Timer, UnitId} from './contract.ts'
 import type {AppId, ServiceScope} from './contract.ts'
-import {executableLabel} from './labels.ts'
+import {executableName} from './labels.ts'
 import {statFields} from './listeners.ts'
 import {appUnitName, jobUnit, ownedUnits, packagedUnits, readRows, unitFailures, unitStarts} from './parse.ts'
 import type {Read} from './parse.ts'
@@ -299,7 +299,7 @@ export const processes = Effect.fn('Sources.processes')(function* (ownerOf: (cgr
 				const owner = yield* Effect.fromOption(ownerOf(cgroup))
 				const status = yield* fs.readFileString(`/proc/${pid}/status`)
 				const processStat = yield* fs.readFileString(`/proc/${pid}/stat`)
-				const label = executableLabel(yield* Effect.option(fs.readLink(`/proc/${pid}/exe`)))
+				const executable = executableName(yield* Effect.option(fs.readLink(`/proc/${pid}/exe`)))
 				const counters = yield* processCounters(processStat)
 				// PID and start ticks identify an incarnation only within one boot. Keep all three out of history.
 				const identity = encoder.encode(`${boot}:${pid}:${Duration.toMillis(counters.start)}`)
@@ -335,7 +335,7 @@ export const processes = Effect.fn('Sources.processes')(function* (ownerOf: (cgr
 					cgroup,
 					owner,
 					process: Process.make(
-						Struct.assign(parsed, {cpu: Option.none(), instance: Option.some(instance), label, name: label.name})
+						Struct.assign(parsed, {cpu: Option.none(), instance: Option.some(instance), name: executable})
 					),
 					...counters
 				}

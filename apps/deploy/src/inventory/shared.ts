@@ -63,12 +63,9 @@ function appPort(item: InventoryItem) {
 
 export function important(item: InventoryItem) {
 	if (item.health === 'error') return true
-	if (item.kind === 'exposure') return Option.contains(item.owned, true) || Option.contains(item.publicAccess, true)
-	if (item.kind === 'container') {
-		return item.active
-	}
+	if (item.kind === 'exposure') return true
+	if (item.kind === 'container') return item.active
 	if (item.kind === 'port') return appPort(item)
-	if (item.kind !== 'service') return false
 	if (Option.isSome(String.match(item.name, /^(?:deslop-|preview-|t3code)/u))) return true
 	// An idle timer target stays in Jobs between runs. Hide routine packaged services.
 	return (
@@ -96,6 +93,16 @@ export function itemOwner(item: InventoryItem) {
 export function ownerOf(item: InventoryItem) {
 	if (item.kind !== 'service' || !Option.contains(item.owned, true)) return Option.none()
 	return Option.some(itemOwner(item))
+}
+
+// The Deslop app a service runs, from its unit `deslop-<app>.service`, whose name is the package's without its scope.
+export function deslopApp(item: InventoryItem) {
+	return pipe(
+		ownerOf(item),
+		Option.filter(() => Option.contains(item.scope, 'user')),
+		Option.flatMap(() => String.match(item.name, /^deslop-(?<app>[a-z0-9-]+)\.service$/u)),
+		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['app']))
+	)
 }
 
 // Matched once, at load: a redraw names every row, so building the match per name would cost more than the name.
@@ -220,37 +227,17 @@ export function workloads(items: readonly InventoryItem[]) {
 			(Option.contains(listener.address, 'container') || !HashSet.has(represented, socket(listener)))
 	)
 	const rows = [...grouped, ...Array.map(loose, item => ({item, listeners: [item]}))]
-	const exposures = [
-		...Array.filter(items, item => item.kind === 'exposure' && Option.contains(item.owned, true)),
-		...Array.filter(items, item => item.kind === 'exposure' && !Option.contains(item.owned, true))
-	]
-	const exposuresBySocket = pipe(
-		exposures,
-		Array.map((item, index) => ({index, item})),
-		Array.groupBy(entry => `${Option.getOrElse(entry.item.port, Function.constant(0))}`)
-	)
+	const exposures = Array.filter(items, item => item.kind === 'exposure')
 	const visible = pipe(
 		rows,
 		Array.map(row => {
-			const exposed = pipe(
-				Array.flatMap(
-					Array.dedupe(
-						pipe(
-							row.listeners,
-							Array.filter(
-								listener =>
-									Option.isSome(listener.port) &&
-									Option.contains(listener.protocol, 'tcp') &&
-									Option.exists(listener.address, ipv4Reachable)
-							),
-							Array.map(Struct.get('port')),
-							Array.getSomes
-						)
-					),
-					port => exposuresBySocket[`${port}`] ?? []
+			const ports = pipe(
+				row.listeners,
+				Array.filter(
+					listener => Option.contains(listener.protocol, 'tcp') && Option.exists(listener.address, ipv4Reachable)
 				),
-				Array.sortWith(Struct.get('index'), Order.Number),
-				Array.map(Struct.get('item'))
+				Array.map(Struct.get('port')),
+				Array.getSomes
 			)
 			return {
 				...row,
@@ -264,15 +251,12 @@ export function workloads(items: readonly InventoryItem[]) {
 								id: ItemId.make(`${row.item.id}:url:${url}`),
 								kind: 'exposure' as const,
 								name: ExposureName.make(row.item.name),
-								owned: Option.some(false),
-								publicAccess: Option.some(true),
 								url: Option.some(url)
 							}))
 						),
-						...exposed
+						...Array.filter(exposures, item => Option.exists(item.port, port => Array.contains(ports, port)))
 					],
-					(a: InventoryItem, b: InventoryItem) =>
-						Equal.equals(a.url, b.url) && Equal.equals(a.publicAccess, b.publicAccess)
+					(a: InventoryItem, b: InventoryItem) => Equal.equals(a.url, b.url)
 				)
 			}
 		}),
@@ -291,10 +275,9 @@ export function workloads(items: readonly InventoryItem[]) {
 	const remaining = pipe(
 		exposures,
 		Array.filter(item => !HashSet.has(linkedIds, item.id) && !HashSet.has(linkedUrls, item.url)),
-		Array.map(item => ({exposures: [item], item, listeners: []})),
-		Array.filter(row => important(row.item))
+		Array.map(item => ({exposures: [item], item, listeners: []}))
 	)
-	return Array.map([...visible, ...remaining], row => {
+	return Array.map([...visible, ...remaining], (row: Row) => {
 		if (row.item.kind === 'container') return row
 		const candidates = pipe(
 			row.listeners,
@@ -351,17 +334,9 @@ export function listedApps(items: readonly InventoryItem[]) {
 	)
 }
 
-export function machineHost(items: readonly InventoryItem[]) {
-	return pipe(
-		items,
-		Array.findFirst(item => Option.contains(item.self, true)),
-		Option.flatMap(Struct.get('hostname'))
-	)
-}
-
 // What the list says beside its rows.
 export function listStatus(snapshot: Snapshot) {
-	return {host: machineHost(snapshot.items), sources: snapshot.sources, time: snapshot.time}
+	return Struct.pick(snapshot, ['host', 'sources', 'time'])
 }
 
 // Each workload with the processes it runs now.

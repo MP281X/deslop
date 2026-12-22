@@ -128,11 +128,6 @@ export function savedPage(chapter: ChapterList[number]) {
 
 export class Progress extends Schema.Class<Progress, {readonly brand: unique symbol}>('opm/Progress')({
 	...ProgressVersion.fields,
-	// Whether it was read by an app that keeps when each chapter was read. A copy saved before that is read whole once more, as the server names it by the same version.
-	dated: Schema.Boolean.pipe(
-		Schema.withConstructorDefault(Effect.succeed(true)),
-		Schema.withDecodingDefaultTypeKey(Effect.succeed(false))
-	),
 	positions: Schema.HashMap(ChapterKey, ProgressPoint)
 }) {}
 
@@ -265,7 +260,10 @@ export function progressWith(previous: Progress, event: ProgressEvent): Progress
 	})
 }
 
-export function baseOf(progress: Progress, key: ChapterKey): ProgressVersion {
+export function baseOf(
+	progress: {readonly epoch: string; readonly positions: Progress['positions']},
+	key: ChapterKey
+): ProgressVersion {
 	return ProgressVersion.make({
 		epoch: progress.epoch,
 		version: pipe(

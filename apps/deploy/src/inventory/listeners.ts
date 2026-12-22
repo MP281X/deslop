@@ -22,49 +22,34 @@ import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import {InventoryItem, ItemId} from './contract.ts'
 import type {ProcessId, ServiceScope, UnitId} from './contract.ts'
-import {executableLabel} from './labels.ts'
+import {executableName} from './labels.ts'
 import {probeSocket, readRows, socketLine, socketUnit, wholeRead} from './parse.ts'
 import type {Command} from './sources.ts'
 
-import {publicHost} from '#exposures/policy.ts'
-import {readRuntime} from '#proxies/server.ts'
+type Probe = (port: number, identity: string) => Effect.Effect<Option.Option<{http: boolean; ui: boolean}>>
 
-type Probe = (
-	port: number,
-	identity: string
-) => Effect.Effect<Option.Option<{http: boolean; publicHost: Option.Option<string>; ui: boolean}>>
-
-// Whether a listener answers HTTP and serves a page, and where Public would serve it.
+// Whether a listener answers HTTP and serves a page.
 const makeProbe = Effect.fnUntraced(function* (http: Context.Context<HttpClient.HttpClient>) {
 	// A refused or timed-out HEAD is a negative protocol probe, not a replacement for a required collector read.
 	function head(port: number) {
-		return Effect.flatMap(
-			Effect.useSpan('Deploy.probe', {root: true, sampled: false}, span =>
-				fetchDecoded(
-					HttpClientRequest.head(`http://127.0.0.1:${port}/`, {headers: HttpTraceContext.toHeaders(span)}),
-					value =>
-						Effect.succeed({
-							http: true,
-							ui:
-								value.status >= 200 &&
-								value.status < 400 &&
-								String.includes(value.headers['content-type'] ?? '', 'text/html')
-						}),
-					Duration.millis(700)
-				).pipe(
-					Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
-					Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
-					Effect.provideContext(http),
-					Effect.option
-				)
-			),
-			Option.match({
-				onNone: () => Effect.succeedNone,
-				onSome: answer =>
-					Effect.map(Effect.option(readRuntime(http, port)), runtime =>
-						Option.some({...answer, publicHost: Option.flatMap(Option.flatten(runtime), publicHost)})
-					)
-			})
+		return Effect.useSpan('Deploy.probe', {root: true, sampled: false}, span =>
+			fetchDecoded(
+				HttpClientRequest.head(`http://127.0.0.1:${port}/`, {headers: HttpTraceContext.toHeaders(span)}),
+				value =>
+					Effect.succeed({
+						http: true,
+						ui:
+							value.status >= 200 &&
+							value.status < 400 &&
+							String.includes(value.headers['content-type'] ?? '', 'text/html')
+					}),
+				Duration.millis(700)
+			).pipe(
+				Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
+				Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
+				Effect.provideContext(http),
+				Effect.option
+			)
 		)
 	}
 	// A process that keeps its PID can still change what it serves, so an answer is asked again after ten minutes.
@@ -183,7 +168,7 @@ export function makeListeners(
 					Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['app'])),
 					Option.orElse(() => {
 						if (Option.isNone(origin.executable)) return Option.none()
-						return Option.some(executableLabel(origin.executable).name)
+						return Option.some(executableName(origin.executable))
 					})
 				)
 				const response = yield* probeSocket(socket, Option.getOrElse(process, Function.constant('')))
@@ -204,7 +189,6 @@ export function makeListeners(
 						port: Option.some(socket.port),
 						process,
 						protocol: Option.some(socket.protocol),
-						publicHost: Option.flatMap(response, Struct.get('publicHost')),
 						scope: Option.map(origin.unit, Struct.get('scope')),
 						state: socket.state,
 						ui: Option.some(Option.exists(response, Struct.get('ui'))),

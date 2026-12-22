@@ -81,33 +81,34 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 	return result.stdout
 }, Effect.scoped)
 
-// The app's native tools ship zstd-compressed in its `bin/`; the first use of a release unpacks one into the data directory.
+// The app's native tools ship zstd-compressed in its `bin/`; the first use in a release unpacks one into the data directory. It replaces the earlier release's at the same path, so a service installed from there always finds one to start.
 const tool = Effect.fnUntraced(function* (name: string) {
 	yield* Effect.annotateCurrentSpan('tool', name)
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const version = (yield* packageMetadata).version
 	const tools = path.join(yield* dataDirectory, 'tools')
-	const target = path.join(tools, version, name)
-	if (yield* fs.exists(target)) return target
-	yield* fs.makeDirectory(path.dirname(target), {recursive: true})
+	const target = path.join(tools, name)
+	// Names the release the tool came from. It goes before the tool changes and returns after, so an unpacking that was cut short runs again.
+	const unpacked = `${target}.version`
+	if (Option.contains(yield* Effect.option(fs.readFileString(unpacked)), version) && (yield* fs.exists(target))) {
+		return target
+	}
+	yield* fs.makeDirectory(tools, {recursive: true})
 	yield* Effect.scoped(
 		Effect.gen(function* () {
-			const temporary = path.join(yield* fs.makeTempDirectoryScoped({directory: path.dirname(target)}), name)
+			const temporary = path.join(yield* fs.makeTempDirectoryScoped({directory: tools}), name)
 			yield* pipe(
 				fs.stream(path.join(packageRoot, 'bin', `${name}.zst`)),
 				NodeStream.pipeThroughSimple(() => createZstdDecompress()),
 				Stream.run(fs.sink(temporary))
 			)
 			yield* fs.chmod(temporary, 0o755)
+			yield* fs.remove(unpacked, {force: true})
 			yield* fs.rename(temporary, target)
 		})
 	)
-	yield* pipe(
-		yield* fs.readDirectory(tools),
-		Array.filter(entry => entry !== version),
-		Effect.forEach(entry => fs.remove(path.join(tools, entry), {recursive: true}), {concurrency: 1})
-	)
+	yield* fs.writeFileString(unpacked, version)
 	return target
 })
 

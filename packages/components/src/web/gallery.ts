@@ -400,10 +400,9 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 					)
 			},
 			label: 'CPU',
-			marks: {at: [14, 27, 41, 53], tone: 'error'},
 			series: [
 				{key: 'machine', points: WAVE, quiet: true},
-				{key: 'app', points: Array.map(WAVE, Option.map(Number.multiply(0.3))), tone: 'error'}
+				{key: 'app', points: Array.map(WAVE, Option.map(Number.multiply(0.3))), starts: [14, 27, 41, 53], tone: 'error'}
 			],
 			slots: 60,
 			ticks: [

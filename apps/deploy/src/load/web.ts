@@ -11,11 +11,11 @@ import type {LoadChart} from './screen.ts'
 export type LoadPlotOptions = {
 	// What the chart is about, which names what its pointer reads; none leaves the chart a picture, as in an answer.
 	readonly hover?: string | undefined
-	// The ink of the line and its restarts while its app needs the person.
+	// The ink of the line while its app needs the person.
 	readonly tone: Option.Option<Tone>
 }
 
-// One measure over the span on its own scale, an app's CPU before the whole machine's, with a dot at each restart. Until it is read its scale stands in place, so nothing moves when it lands.
+// One measure over the span on its own scale, an app's CPU before the whole machine's, with a gap at each restart. Until it is read its scale stands in place, so nothing moves when it lands.
 export function LoadPlot(h: WebHost, chart: LoadChart, options: LoadPlotOptions) {
 	const tone = Option.getOrUndefined(options.tone)
 	return Plot(h, {
@@ -45,11 +45,10 @@ export function LoadPlot(h: WebHost, chart: LoadChart, options: LoadPlotOptions)
 					}
 				: undefined,
 		label: `${chart.title}, ${chart.read ? String.uncapitalize(chart.spoken) : chart.note}`,
-		marks: Array.isReadonlyArrayNonEmpty(chart.restarts) ? {at: chart.restarts, tone: tone ?? 'inactive'} : undefined,
 		series: chart.read
 			? [
 					...Option.toArray(Option.map(chart.whole, points => ({key: 'machine', points, quiet: true}))),
-					{key: 'lead', points: chart.lead, tone}
+					{key: 'lead', points: chart.lead, starts: chart.starts, tone}
 				]
 			: [],
 		slots: SLOTS,

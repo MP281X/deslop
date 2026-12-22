@@ -3,7 +3,7 @@ import type {Stream} from 'effect'
 
 import type {Admin} from '@deslop/runtime/shared/auth'
 
-import type {ExposeInput, ReachInput} from '#exposures/contract.ts'
+import type {ExposeInput} from '#exposures/contract.ts'
 import {Exposures} from '#exposures/server.ts'
 import {Snapshot, SourceRead} from '#inventory/contract.ts'
 import type {ExposureName, InventoryItem, InventoryRow, ItemId} from '#inventory/contract.ts'
@@ -17,7 +17,6 @@ export class Machine extends Context.Service<
 	{
 		readonly expose: (input: ExposeInput, admin: Admin) => Effect.Effect<string, DeployError>
 		readonly hide: (name: ExposureName, admin: Admin) => Effect.Effect<void, DeployError>
-		readonly reach: (input: ReachInput, admin: Admin) => Effect.Effect<string, DeployError>
 		// The inventory and owned exposures, refreshed only while watched or read.
 		readonly snapshot: Effect.Effect<Snapshot>
 		// The rows the list shows, by id, with what it says beside them.
@@ -41,6 +40,7 @@ export class Machine extends Context.Service<
 					})
 				})
 				return Snapshot.make({
+					host: snapshot.host,
 					items: [...snapshot.items, ...owned.items],
 					sources: [...snapshot.sources, SourceRead.make({error: owned.error, name: 'Exposures'})],
 					time: snapshot.time
@@ -55,7 +55,6 @@ export class Machine extends Context.Service<
 			return Machine.of({
 				expose: exposures.expose,
 				hide: exposures.hide,
-				reach: exposures.reach,
 				snapshot: inventory.ensureFresh.pipe(Effect.andThen(inventory.snapshot), Effect.flatMap(view)),
 				watch: yield* watchInventory(list, inventory, exposures.changes)
 			})

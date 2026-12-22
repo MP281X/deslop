@@ -16,21 +16,19 @@ type LoadChartEncoded = LoadChartOptions & {
 	readonly height: number
 	readonly machine: ReturnType<typeof fixedLinePoints>
 	readonly points: ReturnType<typeof fixedLinePoints>
-	readonly restartColor: ColorValue
 	readonly slots: number
 	readonly times: readonly string[]
 }
 
 const chart = packageView<LoadChartEncoded>('LoadChartView', {}, 'DeployLoad')
 
-// One measure as a card: its name and peak, then its history, which a finger across reads moment by moment.
+// One measure as a card: its name, then its history, which a finger across reads moment by moment.
 export function LoadChart(
 	options: LoadChartOptions,
 	lookOptions: {
 		// The app's ink; without one the line takes the text colour.
 		readonly color?: string | undefined
 		readonly height: number
-		readonly restartColor: string
 	}
 ) {
 	return chart<never>()
@@ -42,15 +40,13 @@ export function LoadChart(
 			'grid',
 			Array.map([0, 0.5, 1], share => options.scaled(options.top * share))
 		)
-		.prop('peak', options.peak)
 		.prop('figures', options.read ? Array.makeBy(SLOTS, options.figure) : [])
 		.prop('times', options.read ? Array.makeBy(SLOTS, options.time) : [])
-		.prop('restarts', options.restarts)
+		.prop('starts', options.starts)
 		.prop('ticks', options.ticks)
 		.prop('slots', SLOTS)
 		.prop('height', lookOptions.height)
 		.prop('color', lookOptions.color)
-		.prop('restartColor', lookOptions.restartColor)
 		.prop('note', options.note)
 		.prop('spoken', options.spoken)
 }

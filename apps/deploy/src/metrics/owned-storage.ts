@@ -21,7 +21,7 @@ import {AppStorage} from './contract.ts'
 
 import {AppId} from '#inventory/contract.ts'
 import type {InventoryItem, ServiceScope} from '#inventory/contract.ts'
-import {T3_CODE, itemOwner, ownerOf} from '#inventory/shared.ts'
+import {T3_CODE, deslopApp, itemOwner} from '#inventory/shared.ts'
 
 // The directories systemd makes for a unit, by property: under the user's home for a user unit, under the machine's roots for a system one.
 const UNIT_DIRECTORIES = {
@@ -89,16 +89,6 @@ export function unitDirectories(text: string, scope: ServiceScope, home: string)
 			)
 		}),
 		Record.fromEntries
-	)
-}
-
-// A Deslop app's unit, whose data directory its name gives.
-function deslopApp(item: InventoryItem) {
-	return pipe(
-		ownerOf(item),
-		Option.filter(() => Option.contains(item.scope, 'user')),
-		Option.flatMap(() => String.match(item.name, /^deslop-(?<app>[a-z0-9-]+)\.service$/u)),
-		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['app']))
 	)
 }
 

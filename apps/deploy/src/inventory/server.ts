@@ -1,4 +1,4 @@
-import {userInfo} from 'node:os'
+import {hostname, userInfo} from 'node:os'
 
 import {
 	Array,
@@ -62,6 +62,7 @@ export class Inventory extends Context.Service<
 			const command = commandRunner(spawner)
 			const processState = yield* Ref.make(Option.none<ReturnType<typeof processReadings>>())
 			const uid = userInfo().uid
+			const host = Array.headNonEmpty(String.split(hostname(), '.'))
 			const listeners = yield* makeListeners(command, fs, http, uid)
 			// Ownership never consults a last-known display snapshot.
 			const portOwnership = Effect.all(
@@ -128,6 +129,7 @@ export class Inventory extends Context.Service<
 							Array.length(Array.filter(items, item => item.health === 'error'))
 						)
 						return Snapshot.make({
+							host,
 							items,
 							sources: [
 								...Array.map(sources, source => source.source),
@@ -139,7 +141,9 @@ export class Inventory extends Context.Service<
 				),
 				'Inventory.snapshot'
 			)
-			const snapshot = yield* SubscriptionRef.make(Snapshot.make({items: [], sources: [], time: yield* DateTime.now}))
+			const snapshot = yield* SubscriptionRef.make(
+				Snapshot.make({host, items: [], sources: [], time: yield* DateTime.now})
+			)
 			const ensureFresh = yield* Effect.cachedWithTTL(
 				pipe(
 					snapshot,
@@ -156,6 +160,7 @@ export class Inventory extends Context.Service<
 				serviceSnapshot: Effect.gen(function* () {
 					const sources = yield* services
 					return Snapshot.make({
+						host,
 						items: Array.flatMap(sources, source => source.items),
 						sources: Array.map(sources, source => source.source),
 						time: yield* DateTime.now

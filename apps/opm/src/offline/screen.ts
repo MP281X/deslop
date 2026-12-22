@@ -9,7 +9,6 @@ import {savedRead} from '@deslop/runtime/client/snapshot'
 import {Manifest} from '#chapters/contract.ts'
 import {PageDevice, SavedChapters, withoutCovers} from '#chapters/shared.ts'
 import type {Catalogue, Progress, Unsent} from '#chapters/shared.ts'
-import {datedAfter} from '#progress/shared.ts'
 
 export function denied(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return AsyncResult.isFailure(read) && isDeniedCause(read.cause)
@@ -30,14 +29,10 @@ export const chapterSnapshot = Effect.gen(function* () {
 	const snapshot = shell.snapshot(SavedChapters, {compact: withoutCovers})
 	const copy = Option.getOrUndefined(yield* snapshot.load)
 	const launched = yield* DateTime.now
-	const heard = Option.getOrElse(copy?.value.updatedAt ?? Option.none(), () => copy?.savedAt ?? launched)
 	const remembered = MutableRef.make({
 		generation: 0,
-		savedAt: heard,
-		// Dated here, so whatever is saved next keeps the date.
-		value: Predicate.isUndefined(copy)
-			? NOTHING_SAVED
-			: SavedChapters.make(Struct.assign(copy.value, {unsent: Array.map(copy.value.unsent, datedAfter(heard))}))
+		savedAt: Option.getOrElse(copy?.value.updatedAt ?? Option.none(), () => copy?.savedAt ?? launched),
+		value: copy?.value ?? NOTHING_SAVED
 	})
 	const permit = Semaphore.makeUnsafe(1)
 	const slowAtom = Atom.make(Effect.delay(Effect.void, '2 seconds'))

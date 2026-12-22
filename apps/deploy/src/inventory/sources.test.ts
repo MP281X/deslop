@@ -13,13 +13,7 @@ const PREVIOUS = {
 		{
 			cgroup: 'fixture',
 			owner: AppId.make('service:user:fixture.service'),
-			process: Schema.decodeSync(Process)({
-				label: {detail: '', name: 'node'},
-				memory: 1024,
-				name: 'node',
-				parent: 1,
-				pid: 42
-			}),
+			process: Schema.decodeSync(Process)({memory: 1024, name: 'node', parent: 1, pid: 42}),
 			start: Duration.millis(100),
 			ticks: Duration.millis(10)
 		}
@@ -138,10 +132,10 @@ it.layer(Digest.layerWebCrypto)(test => {
 				read.records
 			)
 			const wire = yield* Schema.encodeEffect(Schema.fromJsonString(Snapshot))(
-				Snapshot.make({items, sources: [], time: read.time})
+				Snapshot.make({host: 'orion', items, sources: [], time: read.time})
 			)
 			assert.strictEqual(Array.fromIterable(String.matchAll(wire, /"(?:pid|parent)":/gu)).length, 0)
-			assert.include(wire, '"label":{"detail":"","name":"node"}')
+			assert.include(wire, '"name":"node"')
 			assert.strictEqual(Array.fromIterable(String.matchAll(wire, /_MARKER/gu)).length, 0)
 		})
 	)
