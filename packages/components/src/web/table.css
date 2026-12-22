@@ -30,27 +30,29 @@
 
 /* What stands over a row's link stays under the heading its rows scroll beneath, and no heading reaches past the list. */
 .ui-list {
+	position: relative;
 	isolation: isolate;
 	overflow: visible clip;
 }
 
-/* The list measures its lines where they stand, so a heading's own line never moves: what sticks is drawn inside it, on a track that runs down over the rows below and takes no room or press of theirs. */
+/* The list measures its lines where they stand, so a heading's own line never moves: what sticks is drawn inside it, on a track as tall as the list that runs down over the rows below and takes no press of theirs. */
 .ui-heading {
-	display: flow-root;
+	height: var(--control);
 	scroll-margin-top: var(--over);
 }
 
 .ui-heading-track {
-	/* Longer than any list, which cuts it at its own end. */
-	--track: 9999999px;
-	margin-bottom: calc(-1 * var(--track));
+	position: absolute;
+	inset-inline: 0;
+	height: 100%;
 	pointer-events: none;
 }
 
-.ui-heading-track::after {
-	display: block;
-	height: var(--track);
-	content: '';
+/* On paper nothing sticks. */
+@media print {
+	.ui-heading-track {
+		position: static;
+	}
 }
 
 .ui-heading-track > .ui-group {
@@ -59,6 +61,14 @@
 	z-index: 2;
 	background: color-mix(in srgb, var(--ink) 3%, var(--panel));
 	pointer-events: auto;
+}
+
+/* One line, as its place in the list is; a longer name is cut. */
+.ui-heading-track > .ui-group > :first-child {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .ui-table:has([data-list-menu]:popover-open) .ui-tr[data-asked] {
