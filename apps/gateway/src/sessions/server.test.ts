@@ -336,6 +336,7 @@ it.layer(layer)(test =>
 			const reasons = {
 				'also revoked by an admin': (act: SessionAct) => sessions.revoke({...act, by: admin}),
 				'its lease ran out': () => TestClock.adjust('20 seconds'),
+				'signed out from a notification': (act: SessionAct) => sessions.remove(act.id, person),
 				'signed out itself': (_act: SessionAct, secret: string) => sessions.forget(secret),
 				'the person lost access': () => sessions.forgetPerson(person)
 			}

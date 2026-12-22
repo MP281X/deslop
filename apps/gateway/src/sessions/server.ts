@@ -339,7 +339,9 @@ export class Sessions extends Context.Service<
 					},
 					remove: Effect.fn('Sessions.remove')(function* (id: string, user: UserId) {
 						const removed = yield* sql`DELETE FROM ${table} WHERE id = ${id} AND userId = ${user} RETURNING userId`
-						if (Array.isReadonlyArrayEmpty(removed)) return yield* unavailable
+						// One already revoked can no longer come back either.
+						const waiting = yield* sql`DELETE FROM ${revoked} WHERE id = ${id} AND userId = ${user} RETURNING id`
+						if (Array.isReadonlyArrayEmpty(removed) && Array.isReadonlyArrayEmpty(waiting)) return yield* unavailable
 						yield* changed(user, {identity: true})
 					}, asAuthError('Cannot sign out the session; no changes committed')),
 					requests: (user, range) =>
