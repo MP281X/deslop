@@ -189,9 +189,8 @@ struct RowListView: ExpoSwiftUI.View {
   @State private var pictures: [String: String] = [:]
   @State private var wants: ItemWants?
   @State private var position = ReadingPosition()
-  // What the rows show, and how often that changed: another place starts at its own top once its rows are there.
+  // What the rows show: another place starts at its own top.
   @State private var place: String?
-  @State private var places = 0
   // The row just tapped, until the screen has opened it.
   @State private var opening: String?
   // The row the screen last opened, so a list that comes back on screen opens nothing again.
@@ -248,10 +247,7 @@ struct RowListView: ExpoSwiftUI.View {
     // A row or a few that come or go move; another list altogether stands there at once.
     let few = !blocks.isEmpty && abs(count(blocks) - count(next)) <= 12 && blocks.map(\.id) == next.map(\.id)
     withAnimation(few && !reduceMotion ? .smooth(duration: 0.3) : nil) { blocks = next }
-    if let place, place != feed.place {
-      (outer ?? position).forget()
-      places += 1
-    }
+    if let place, place != feed.place { start() }
     place = feed.place
     noteRows()
   }
@@ -297,32 +293,26 @@ struct RowListView: ExpoSwiftUI.View {
   }
 
   var body: some View {
-    ScrollViewReader { reader in
-      List {
-        if let lead {
-          Section { PageLead(lead: lead, inks: props.inks).bareRow().id(Self.top) }
-        }
-        ForEach(blocks.filter { isShown($0.section) }) { block in section(block) }
-        if props.more {
-          Section {
-            ProgressView().frame(maxWidth: .infinity).bareRow()
-              .onAppear { props.onMore([:]) }
-              .id("more \(count(blocks))")
-          }
-        }
+    List {
+      if let lead {
+        Section { PageLead(lead: lead, inks: props.inks).bareRow() }
       }
-      // Only the edges of tiles are lower than a row, whose own height `RowCell` then keeps.
-      .environment(\.defaultMinListRowHeight, hasTiles ? 1 : rowHeight)
-      .listStyle(.insetGrouped)
-      .listSectionSpacing(pose == nil ? .compact : .custom(12))
-      .modifier(PageMargins())
-      .modifier(Refreshes(enabled: props.refreshes) { props.onRefresh([:]) })
-      .onChange(of: "\(places) \(returns)") {
-        guard let first = lead == nil ? blocks.first(where: { !$0.rows.isEmpty })?.rows.first?.id : Self.top else { return }
-        (outer ?? position).forget()
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { reader.scrollTo(first, anchor: .top) }
+      ForEach(blocks.filter { isShown($0.section) }) { block in section(block) }
+      if props.more {
+        Section {
+          ProgressView().frame(maxWidth: .infinity).bareRow()
+            .onAppear { props.onMore([:]) }
+            .id("more \(count(blocks))")
+        }
       }
     }
+    // Only the edges of tiles are lower than a row, whose own height `RowCell` then keeps.
+    .environment(\.defaultMinListRowHeight, hasTiles ? 1 : rowHeight)
+    .listStyle(.insetGrouped)
+    .listSectionSpacing(pose == nil ? .compact : .custom(12))
+    .modifier(PageMargins())
+    .modifier(Refreshes(enabled: props.refreshes) { props.onRefresh([:]) })
+    .onChange(of: returns) { start() }
     // Inside a split, its column keeps the reading place; alone, the list keeps its own across a fold.
     .background { if outer == nil { ListPlace(position: position) } }
     .onChange(of: Pose(wide: wide, width: width)) {
@@ -335,7 +325,12 @@ struct RowListView: ExpoSwiftUI.View {
       if opened != nil { drawer?.wrappedValue = .detailOnly }
       opened = selected
       // Beside the list a row may be shown before any tap; only one tapped is still open once folded.
-      if !selected.isEmpty, !beside || selected == opening { shown?.wrappedValue = .detail }
+      if selected.isEmpty {
+        // The screen closed what was open, such as for the notes of one of its tags: the folded list shows again.
+        if !beside { shown?.wrappedValue = .sidebar }
+      } else if !beside || selected == opening {
+        shown?.wrappedValue = .detail
+      }
       opening = nil
     }
     // Back, folded: nothing is open any more.
@@ -349,8 +344,6 @@ struct RowListView: ExpoSwiftUI.View {
     .onChange(of: Feed(rows: props.rows, sections: props.sections, lead: props.lead, place: props.place), initial: true) { take($1) }
     .onAppear { if wants == nil { wants = ItemWants { [props] keys in props.onWants(["keys": keys]) } } }
   }
-
-  fileprivate static let top = "list:top"
 
   @ViewBuilder
   private func section(_ block: Block) -> some View {
@@ -399,9 +392,16 @@ struct RowListView: ExpoSwiftUI.View {
     }
   }
 
+  private func start() { (outer ?? position).start(animated: !reduceMotion) }
+
   private func open(_ id: String) {
-    // The one already open comes back over the folded list.
-    if id == props.selected { shown?.wrappedValue = .detail } else { opening = id }
+    // The one already open comes back over the folded list, or from under the drawer.
+    if id == props.selected {
+      shown?.wrappedValue = .detail
+      drawer?.wrappedValue = .detailOnly
+    } else {
+      opening = id
+    }
     props.onOpen(["selection": [id]])
   }
 

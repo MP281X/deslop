@@ -297,7 +297,7 @@ public struct PagePose {
   func railRoom(controls: Int) -> CGFloat {
     if let short {
       // The system's strip starts 82 points down there, 52 to a control; whole stops fill what is left over the foot.
-      let left = short - 82 - CGFloat(controls) * 52 - 28
+      let left = short - 82 - CGFloat(controls) * 52 - 22
       return SidebarRail.length(max(Int((left - SidebarRail.length(0)) / SidebarRail.step), 2))
     }
     return across ? room : room - CGFloat(max(controls - 1, 0)) * SidebarRail.step

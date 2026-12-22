@@ -76,11 +76,16 @@ final class ReadingPosition {
     Self.live.add(self)
   }
 
-  // The app sent the list to its top, so a fold brings back no earlier place.
-  func forget() {
+  // Sends the list to its top, whatever stands first there, so a fold brings back no earlier place.
+  func start(animated: Bool) {
     top = nil
     read = nil
     forgotten += 1
+    // Once the rows it shows now are laid out.
+    DispatchQueue.main.async { [weak self] in
+      guard let list = self?.list else { return }
+      list.setContentOffset(CGPoint(x: list.contentOffset.x, y: -list.adjustedContentInset.top), animated: animated)
+    }
   }
 
   // Counts the jumps to the top, so a restore still on its way gives up.
