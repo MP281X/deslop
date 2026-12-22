@@ -12,6 +12,7 @@ import {MONO_LINE, chipFlow, turningChevron} from '@deslop/components/native/pan
 import {sidebarPage} from '@deslop/components/native/sidebar'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
+import type {Theme} from '@deslop/components/native/theme'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
 
@@ -100,17 +101,30 @@ function heading(title: string) {
 	])
 }
 
-// An entry's first line: its name, and its years in mono at the trailing edge, as the web sets periods.
-function titleLine(name: string, period: string) {
+// A name with its detail at the trailing edge, or under it at the accessibility text sizes, where both on one line would break inside words.
+function sideBySide(theme: Theme, name: Leaf<never>, detail: Leaf<never>, modifiers: readonly Modifier[] = []) {
+	if (theme.large) {
+		return system
+			.Column<never>()
+			.prop('alignment', 'leading')
+			.prop('modifiers', [...modifiers, FILL])
+			.children(name, detail)
+	}
 	return system
 		.Stack<never>()
 		.prop('alignment', 'firstTextBaseline')
 		.prop('spacing', 8)
-		.children(
-			text(name, [HEADLINE, Modifier.cases.layoutPriority.make({priority: 1})]),
-			system.Spacer<never>(),
-			text(period, [MONO_LINE, SECONDARY])
-		)
+		.prop('modifiers', modifiers)
+		.children(name, system.Spacer<never>(), detail)
+}
+
+// An entry's first line: its name, and its years in mono, as the web sets periods.
+function titleLine(theme: Theme, name: string, period: string) {
+	return sideBySide(
+		theme,
+		text(name, [HEADLINE, Modifier.cases.layoutPriority.make({priority: 1})]),
+		text(period, [MONO_LINE, SECONDARY])
+	)
 }
 
 // Who is looking now, the first thing on the page and always there, so nothing under it moves when someone comes or goes: the count over their names, a tap opening each name and where they are, a second closing them. Signed out, a tap signs the owner in; unreachable, it reads again.
@@ -264,7 +278,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 							.prop('spacing', 4)
 							.prop('modifiers', [FILL])
 							.children(
-								titleLine(job.company, job.period),
+								titleLine(theme, job.company, job.period),
 								text(Array.join(job.details, ' · '), [SUBHEADLINE, SECONDARY])
 							),
 						mark: index === 0 ? 'current' : 'past',
@@ -339,20 +353,18 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 					.prop('spacing', 2)
 					.prop('modifiers', [FILL, GUTTER])
 					.children(
-						titleLine(study.title, study.period),
+						titleLine(theme, study.title, study.period),
 						text(Array.join(study.details, ' · '), [SUBHEADLINE, SECONDARY, FILL])
 					)
 			),
 			heading(SECTION_TITLES.languages),
 			...Array.map(ProfileScreen.languages, language =>
-				system
-					.Stack<never>()
-					.prop('modifiers', [FILL, GUTTER, Modifier.cases.padding.make({bottom: Option.some(4)})])
-					.children(
-						text(language.language, [Modifier.cases.font.make({textStyle: Option.some('body')})]),
-						system.Spacer<never>(),
-						text(language.level, [SUBHEADLINE, SECONDARY])
-					)
+				sideBySide(
+					theme,
+					text(language.language, [Modifier.cases.font.make({textStyle: Option.some('body')})]),
+					text(language.level, [SUBHEADLINE, SECONDARY]),
+					[FILL, GUTTER, Modifier.cases.padding.make({bottom: Option.some(4)})]
+				)
 			)
 		]
 		return h.view.style(frame(theme)).children(
