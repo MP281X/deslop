@@ -321,10 +321,13 @@ const Screen = Component.define({
 		// A saved copy is read before Gateway answers and while it cannot be reached, so the articles it kept open offline.
 		const readable = admitted || isSavedRead($.model.notes)
 		const query = String.trim($.model.search.text)
-		// `/` opens the web's search over saved notes, or returns to it once open, such as after it found nothing; Escape goes Back while a note is open.
+		// `/` opens the web's search over saved notes, or returns to it once open, such as after it found nothing.
 		const searchable = Array.isReadonlyArrayNonEmpty(valueOf($.model.notes))
 
-		const leave = isDetail($.model.route) ? Option.some(Message.Back()) : Option.none()
+		// Escape leaves the open note, then the search its list still shows.
+		const leave = isDetail($.model.route)
+			? Option.some(Message.Back())
+			: Option.liftPredicate(Message.CloseSearch(), () => String.isNonEmpty(query))
 		return [
 			pageKeys<Message>({
 				'/': searchable ? Option.some(Message.OpenSearch()) : Option.none(),

@@ -174,7 +174,12 @@ export function Stash(h: WebHost, screen: StashScreen) {
 				bar: true,
 				beside: Predicate.isTagged(screen.notesRead, 'Loading') || Option.isSome(screen.article),
 				detail: article(h, screen),
-				detailKey: screen.selection.id,
+				// The note itself, so the one the home opens on keeps its scroll when it becomes the chosen one.
+				detailKey: pipe(
+					screen.article,
+					Option.map(shown => shown.note.id),
+					Option.orElse(() => screen.selection.id)
+				),
 				list: {
 					// Its first read waits as the tag rail over rows led by their marks.
 					bones: {mark: true, slots: ['rail']},
