@@ -1,4 +1,4 @@
-import {Array, HashSet, Option, Predicate, String, pipe} from 'effect'
+import {Array, Option, String, pipe} from 'effect'
 
 import {rowList, rowsOf} from '@deslop/components/native/rows'
 import type {RowOptions} from '@deslop/components/native/rows'
@@ -21,11 +21,11 @@ const FILTER_SYMBOLS = {chapters: 'books.vertical.fill', manga: 'book.closed.fil
 const TILES = {narrow: 3, shape: 0.71, wide: 5}
 
 // A cover under its number, dimmed once read; the ones begun show how far.
-const tile = rowsOf((chapter: ChapterRow, failed: boolean) => ({
+const tile = rowsOf((chapter: ChapterRow) => ({
 	dimmed: chapter.muted,
 	id: chapter.data.id,
 	label: chapter.spoken,
-	mark: {kind: 'picture', source: failed ? undefined : chapter.cover},
+	mark: {kind: 'picture', source: chapter.cover},
 	progress: chapter.progressRatio,
 	title: chapter.name,
 	value: chapter.number
@@ -83,9 +83,7 @@ export function chapterGrid(screen: OpmScreen, theme: Theme) {
 				if (screen.waiting) return grid(WAITING, {leads: true})
 				if (screen.chapters.empty) return unavailable<never>(system, {symbol: CHAPTERS.symbol, title: NO_CHAPTERS})
 				return grid(
-					Array.map(gridOf(screen.shelf), chapter =>
-						tile(chapter, Predicate.isNotUndefined(chapter.cover) && HashSet.has(screen.failedArt, chapter.cover))
-					),
+					Array.map(gridOf(screen.shelf, screen.failedArt), chapter => tile(chapter, undefined)),
 					{leads: Option.isSome(screen.shelf.pinned)}
 				)
 			},

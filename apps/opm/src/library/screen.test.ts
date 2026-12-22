@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, HashMap, Option, Struct, Tuple, pipe} from 'effect'
+import {Array, DateTime, HashMap, HashSet, Option, Struct, Tuple, pipe} from 'effect'
 
 import {ProgressPoint, ChapterEntry, ChapterNumber, Position, keyOf} from '#chapters/contract.ts'
 import type {Series} from '#chapters/contract.ts'
@@ -128,7 +128,7 @@ it('keeps every row a mark does not touch, and the whole list while nothing chan
 const both = indexLibrary([
 	...Array.map([245, 244, 243], (number, index) =>
 		ChapterEntry.make({
-			cover: Option.none<string>(),
+			cover: Option.some(`cover:${number}`),
 			number: ChapterNumber.make(number),
 			pageCount: 10,
 			postedAt: Option.some(DateTime.makeUnsafe((30 - index * 7) * DAY)),
@@ -194,7 +194,16 @@ it('pins the chapter to pick up, then lists what is new, then the rest, each cha
 	assert.deepStrictEqual(idsOf(shelf.fresh), ['manga:245', 'webcomic:160'])
 	assert.deepStrictEqual(idsOf(shelf.earlier), ['webcomic:159', 'manga:243'])
 	assert.deepStrictEqual(shelf.found, Option.none())
-	assert.deepStrictEqual(idsOf(gridOf(shelf)), ['manga:244', 'manga:245', 'webcomic:160', 'webcomic:159', 'manga:243'])
+	assert.deepStrictEqual(idsOf(gridOf(shelf, HashSet.empty())), [
+		'manga:244',
+		'manga:245',
+		'webcomic:160',
+		'webcomic:159',
+		'manga:243'
+	])
+	// A cover that failed is left out, so its chapter's name stands there.
+	const drawn = Array.map(gridOf(shelf, HashSet.make('cover:244')), Struct.get('cover'))
+	assert.deepStrictEqual(drawn, [undefined, 'cover:245', undefined, undefined, 'cover:243'])
 	// Each series counts its own new chapters, and none before one of its chapters is finished.
 	assert.strictEqual(newIn(shelves.manga), 1)
 	assert.strictEqual(newIn(shelvesOf([]).manga), 0)

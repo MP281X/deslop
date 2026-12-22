@@ -1,3 +1,4 @@
+import type {HashSet} from 'effect'
 import {
 	DateTime,
 	Effect,
@@ -10,6 +11,7 @@ import {
 	Option,
 	Order,
 	Predicate,
+	Record,
 	Schema,
 	String,
 	Struct,
@@ -293,9 +295,20 @@ export function shelfOf(shelves: Shelves, section: SectionId, query: string) {
 	return shelf
 }
 
-// A shelf as one run of covers, in the order it lists them.
-export function gridOf(shelf: Shelf) {
-	return [...Option.toArray(shelf.pinned), ...shelf.fresh, ...shelf.earlier]
+type Grid = {readonly failedArt: HashSet.HashSet<string>; readonly rows: readonly ChapterRow[]}
+const cachedGrids = new WeakMap<Shelf, Grid>()
+
+// A shelf as one run of covers, in the order it lists them, without the art that failed. The same shelf and failures are the same run, so a page turned over the grid does not gather thousands of covers again.
+export function gridOf(shelf: Shelf, failedArt: Grid['failedArt']) {
+	const cached = cachedGrids.get(shelf)
+	if (cached?.failedArt === failedArt) return cached.rows
+	// By name in a record, as hashing the address of every cover is slow on a phone.
+	const failed = Record.fromIterableBy(failedArt, Function.identity)
+	const rows = Array.map([...Option.toArray(shelf.pinned), ...shelf.fresh, ...shelf.earlier], row =>
+		Predicate.isNotUndefined(row.cover) && Record.has(failed, row.cover) ? {...row, cover: undefined} : row
+	)
+	cachedGrids.set(shelf, {failedArt, rows})
+	return rows
 }
 
 // How many of a series' chapters are new.
@@ -308,6 +321,12 @@ export function newCount(count: number) {
 }
 
 export type Selection = {readonly places: Places; readonly positions: Progress['positions']}
+
+// Whether two hold the very same value, without comparing what is in it.
+function sameValue<Value>(one: Option.Option<Value>, other: Option.Option<Value>) {
+	return Option.getOrUndefined(one) === Option.getOrUndefined(other)
+}
+
 // Where one chapter stands, with what it was read from.
 type Mark = {
 	readonly place: Option.Option<Place>
@@ -332,10 +351,14 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 	const marks = Array.map(entries, (chapter, index) => {
 		// A row keeps its key, whose hash is worked out once.
 		const key = previous?.rows[index]?.identity ?? keyOf(chapter)
-		const place = HashMap.get(saved.places, key)
-		const point = HashMap.get(saved.positions, key)
 		const was = previous?.marks[index]
-		if (Predicate.isNotUndefined(was) && Equal.equals(was.place, place) && Equal.equals(was.point, point)) return was
+		const place = HashMap.get(saved.places, key)
+		// Most saves move no point, and a map of thousands is slow to ask on a phone.
+		const point =
+			Predicate.isNotUndefined(was) && previous?.positions === saved.positions
+				? was.point
+				: HashMap.get(saved.positions, key)
+		if (Predicate.isNotUndefined(was) && sameValue(was.place, place) && sameValue(was.point, point)) return was
 		// The reader moves immediately. The shelf reports a finish only once acknowledged.
 		const committed = Option.filter(place, found => PlaceState.isAnyOf(['Saved'])(found.state))
 		const reading = shownReading(committed, Option.flatMap(point, Struct.get('reading')))
