@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, DateTime, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Cause, DateTime, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -18,7 +18,7 @@ import {chosenPerson, homeOf, leaveGone, seatsOf, linkedRequest} from './screen.
 
 import {AiKeyEntry, AiKeyId} from '#ai-proxy/contract.ts'
 import type {Model} from '#identity/screen.ts'
-import {Writes, answerOf} from '#identity/screen.ts'
+import {Writes, answerOf, failureOf} from '#identity/screen.ts'
 import {Answer, answerId, peopleRows} from '#people/screen.ts'
 import {canRevoke, listed, replaced, revokedText, settled, shown, withoutFailed} from '#revokes/screen.ts'
 import {DirectorySession} from '#sessions/contract.ts'
@@ -296,4 +296,17 @@ it('puts a failed revoke’s row back and stops offering it, whatever was revoke
 	assert.deepStrictEqual(ids({...model, deletions: first}), [keyId, 'phone', 'mac'])
 	assert.isTrue(Option.isSome(offeredUndo(first)))
 	assert.isTrue(Option.isNone(offeredUndo(withoutFailed(first, both.deletions.attempts))))
+})
+
+it('tells of every failed revoke at once, each by its own name', () => {
+	const [first, second] = [
+		{text: 'No answer.', title: 'The Anthropic key may still work'},
+		{text: 'No answer.', title: 'Chrome on Mac may still be signed in'}
+	] as const
+	const model = modelOf()
+	assert.deepStrictEqual(failureOf({...model, refused: [first]}), Option.some({...first, count: 1}))
+	const both = Option.getOrThrow(failureOf({...model, refused: [first, second]}))
+	assert.isTrue(Array.every([first, second], found => String.includes(both.text, found.title)))
+	assert.strictEqual(both.count, 2)
+	assert.isTrue(Option.isNone(failureOf(model)))
 })

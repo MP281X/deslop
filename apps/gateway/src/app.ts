@@ -92,7 +92,8 @@ import {
 	questionOf,
 	requestsOf,
 	listedRows,
-	requestRows
+	requestRows,
+	isPending
 } from '#people/screen.ts'
 import type {Actable, PersonRow} from '#people/screen.ts'
 import {
@@ -231,7 +232,9 @@ const Screen = Component.define({
 			answering: pipe(model.admission, Option.filter(Struct.get('pending')), Option.map(Struct.get('id'))),
 			choose,
 			failure: failureOf(model),
-			failureDismiss: p.part((el, event: string) => el.on(event, Message.DismissFailure())),
+			failureDismiss: p.part((el, event: string) =>
+				el.on(event, Message.DismissFailure({refused: model.refused.length}))
+			),
 			highlight: p.part(chooseToolbar(Schema.String, choice => Message.Highlight({model: choice.id}))),
 			keys: {
 				busy: model.keyBusy,
@@ -405,8 +408,12 @@ const Screen = Component.define({
 				)
 			),
 			!Array.makeEquivalence((one: string, other: string) => one === other)(requests, $.model.standing) &&
+				// None of them stands from the moment one moves, even one that comes straight back.
 				Subscription.make('standing', requests, stood =>
-					Stream.fromEffect(Effect.delay(Effect.succeed(Message.Stood({requests: stood})), OPEN_SETTLES))
+					Stream.concat(
+						Stream.succeed(Message.Stood({requests: []})),
+						Stream.fromEffect(Effect.delay(Effect.succeed(Message.Stood({requests: stood})), OPEN_SETTLES))
+					)
 				),
 			home &&
 				!isSavedRead($.model.account) &&
@@ -624,9 +631,9 @@ const Screen = Component.define({
 			Option.exists(adminOf($.model.account), admin => admin.id === message.viewer)
 				? $.evolve({devices: message.result}).run(...leaveGone({...$.model, devices: message.result}))
 				: $.model,
-		DismissFailure: $ =>
-			Array.isReadonlyArrayNonEmpty($.model.refused)
-				? $.evolve({refused: Array.tailNonEmpty($.model.refused)})
+		DismissFailure: ($, message) =>
+			message.refused > 0
+				? $.evolve({refused: Array.drop($.model.refused, message.refused)})
 				: $.evolve({admission: Option.filter($.model.admission, Struct.get('pending'))}),
 		DismissReplaceKey: $ =>
 			$.model.keyBusy
@@ -711,7 +718,7 @@ const Screen = Component.define({
 						questionOf(message.result, Option.some(target), shownAnswers($.model.answered, $.model.admission))
 					)
 				),
-				...(Option.isNone($.model.admission) && reconcile($.model.answered, message.result)),
+				...(!isPending($.model.admission) && reconcile($.model.answered, message.result)),
 				people: message.result
 			}).run(...leaveGone({...$.model, people: message.result}))
 		},

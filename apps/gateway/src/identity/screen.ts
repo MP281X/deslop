@@ -61,7 +61,8 @@ const identityMessages = {
 	Account: {result: AccountRead},
 
 	Devices: {result: DevicesRead, viewer: UserId},
-	DismissFailure: {},
+	// How many failed revokes its alert told of; none when it was a failed answer.
+	DismissFailure: {refused: Schema.Int},
 	SignIn: {},
 	SignInFailed: {error: AuthError}
 }
@@ -250,11 +251,23 @@ export function accessProblem(screen: AccessScreen) {
 	} satisfies AccessProblemOptions
 }
 
-// The write that failed last, shown as an alert.
+// The writes that failed and are not dismissed yet, in one alert; `count` tells one with more in it apart.
 export function failureOf(model: Model) {
-	return Option.orElse(Array.head(model.refused), () =>
-		Option.flatMap(model.admission, found => Option.map(found.error, text => ({text, title: 'Access update'})))
-	)
+	if (!Array.isReadonlyArrayNonEmpty(model.refused)) {
+		return Option.flatMap(model.admission, found =>
+			Option.map(found.error, text => ({count: 0, text, title: 'Access update'}))
+		)
+	}
+	if (model.refused.length === 1) return Option.some({...Array.headNonEmpty(model.refused), count: 1})
+	return Option.some({
+		count: model.refused.length,
+		text: pipe(
+			model.refused,
+			Array.map(found => `${found.title}. ${found.text}`),
+			Array.join('\n')
+		),
+		title: 'Some changes failed'
+	})
 }
 
 // Once sign-out settles, a sealed host cannot read its own account to show the sign-in screen.

@@ -1,4 +1,4 @@
-import {Array, Option, pipe} from 'effect'
+import {Array, Option, Predicate, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -31,18 +31,16 @@ const PEOPLE_WIDTH = 340
 
 // Over the page: the key being replaced, else why the last write failed, else the question before a removal, asked by the system as it belongs to the whole page, else a sign-out the server did not confirm.
 function over(h: PhoneHost, screen: ListedScreen, theme: Theme) {
-	if (Option.isSome(screen.keys.replacing) || Option.isSome(screen.failure)) {
+	const replacing = Option.getOrUndefined(screen.keys.replacing)
+	if (Predicate.isNotUndefined(replacing)) {
+		return overlay(h, system, {sheet: replaceSheet(h, screen, theme, replacing)})
+	}
+	const failed = Option.getOrUndefined(screen.failure)
+	if (Predicate.isNotUndefined(failed)) {
+		// Another failure is another alert: the system never opens one it has closed again, nor redraws one that is open.
 		return overlay(h, system, {
-			sheet: Option.match(screen.keys.replacing, {
-				onNone: () =>
-					Option.getOrUndefined(
-						Option.map(screen.failure, failed =>
-							failureAlert({cause: failed.text, dismiss: screen.failureDismiss, title: failed.title})
-						)
-					),
-				onSome: provider => replaceSheet(h, screen, theme, provider)
-			})
-		})
+			sheet: failureAlert({cause: failed.text, dismiss: screen.failureDismiss, title: failed.title})
+		})?.key(`failed:${failed.count}`)
 	}
 	return pipe(
 		screen.kind === 'directory' ? screen.ask : Option.none(),

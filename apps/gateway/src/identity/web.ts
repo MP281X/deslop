@@ -1,4 +1,4 @@
-import {Array, Option} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -60,18 +60,16 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 		...Array.map(Option.toArray(screen.kind === 'directory' ? askDialog(h, screen) : Option.none()), asked =>
 			Dialog(h, asked)
 		),
-		// A failed write first, else a sign-out the server did not confirm, as the iPhone's alerts, else what was just revoked, which Undo brings back; a failed read is the pane's notice.
-		...Option.toArray(
-			Option.match(screen.failure, {
-				onNone: () =>
-					Option.orElse(accountNotice(h, screen.accountSignOut), () =>
-						Option.map(screen.undo, offer => UndoToast(h, offer))
-					),
-				onSome: found =>
-					Option.some(
-						failureToast(h, failureAlert({cause: found.text, dismiss: screen.failureDismiss, title: found.title}))
-					)
-			})
+		// What was just revoked first, since only its Undo runs out; then a failed write, whose row is already back, then a sign-out the server did not confirm. A failed read is the pane's notice.
+		...pipe(
+			Option.map(screen.undo, offer => UndoToast(h, offer)),
+			Option.orElse(() =>
+				Option.map(screen.failure, found =>
+					failureToast(h, failureAlert({cause: found.text, dismiss: screen.failureDismiss, title: found.title}))
+				)
+			),
+			Option.orElse(() => accountNotice(h, screen.accountSignOut)),
+			Option.toArray
 		)
 	)
 }
