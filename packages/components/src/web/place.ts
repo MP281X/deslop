@@ -327,7 +327,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 
 // The page's list of any length, and the rows it draws, without its headings.
 const LIST_DRAWN = `${LIST_SCROLL} [data-list]`
-const ROWS = `${LIST_DRAWN} [data-key]:not([data-heading]):has([data-row-link])`
+const ROWS = `${LIST_DRAWN} [data-key]:not(:has([data-heading])):has([data-row-link])`
 
 // A one-bar page scrolls as two columns, or folded as one: the page, then the list under it. On its bar, a fold, an unfold and Back each find the place last looked at in the other shape: the row at the top of the list, or how far down the page.
 export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unknown) =>

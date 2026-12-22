@@ -13,36 +13,62 @@
 
 /* A list of any length, where only the rows in view exist: each row lays out its own columns, and a group's heading stays on top while its rows scroll under it. */
 .ui-table[data-list] {
+	/* What stands over its headings: nothing, its own head, a page's bar. */
+	--over: 0px;
 	display: block;
+}
+
+.ui-table[data-list]:has(> [data-head]) {
+	--over: var(--control);
 }
 
 .ui-table[data-list] .ui-tr {
 	grid-template-columns: var(--columns);
 	/* A row brought into view clears the heading over it. */
-	scroll-margin-top: var(--control);
+	scroll-margin-top: calc(var(--over) + var(--control));
 }
 
-.ui-table[data-list]:has(> [data-head]) .ui-tr {
-	scroll-margin-top: calc(2 * var(--control));
-}
-
-/* What stands over a row's link stays under the heading its rows scroll beneath. */
+/* What stands over a row's link stays under the heading its rows scroll beneath, and no heading reaches past the list. */
 .ui-list {
+	position: relative;
 	isolation: isolate;
+	overflow: visible clip;
 }
 
-.ui-list > .ui-group {
+/* The list measures its lines where they stand, so a heading's own line never moves: what sticks is drawn inside it, on a track as tall as the list that runs down over the rows below and takes no press of theirs. */
+.ui-heading {
+	height: var(--control);
+	scroll-margin-top: var(--over);
+}
+
+.ui-heading-track {
+	position: absolute;
+	inset-inline: 0;
+	height: 100%;
+	pointer-events: none;
+}
+
+/* On paper nothing sticks. */
+@media print {
+	.ui-heading-track {
+		position: static;
+	}
+}
+
+.ui-heading-track > .ui-group {
 	position: sticky;
-	/* A pixel under the scroller's edge, filled by its own colour: flush with it, the list takes the heading that stands there for the place it was scrolled to, and jumps back to the group's start. */
-	top: 1px;
+	top: var(--over);
 	z-index: 2;
 	background: color-mix(in srgb, var(--ink) 3%, var(--panel));
-	box-shadow: 0 -1px color-mix(in srgb, var(--ink) 3%, var(--panel));
+	pointer-events: auto;
 }
 
-.ui-table:has(> [data-head]) > .ui-list > .ui-group {
-	top: var(--control);
-	box-shadow: none;
+/* One line, as its place in the list is; a longer name is cut. */
+.ui-heading-track > .ui-group > :first-child {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .ui-table:has([data-list-menu]:popover-open) .ui-tr[data-asked] {
@@ -50,14 +76,14 @@
 }
 
 /* Over the rows that scroll under it, a heading's tint stays opaque. */
-.ui-table:has([data-list-menu]:popover-open) .ui-group[data-asked] {
+.ui-table:has([data-list-menu]:popover-open) [data-asked] .ui-group {
 	background: color-mix(in srgb, var(--ink) 8%, var(--panel));
 }
 
 @media (pointer: coarse) {
 	/* A finger resting on a row opens its menu, not the browser's own. */
 	.ui-table[data-menus] .ui-tr,
-	.ui-group[data-menu] {
+	.ui-heading[data-menu] {
 		-webkit-touch-callout: none;
 		user-select: none;
 	}
@@ -200,7 +226,7 @@ button.ui-tr-link {
 	color: var(--fg);
 }
 
-:is(.ui-tr, .ui-list > .ui-group):has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
+:is(.ui-tr, .ui-heading-track > .ui-group):has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
 	background: var(--selected);
 }
 
@@ -209,7 +235,7 @@ button.ui-tr-link {
 		background: var(--fill);
 	}
 	/* A heading that opens something, whose tint stays opaque over the rows. */
-	.ui-list > .ui-group:has(.ui-tr-link:hover) {
+	.ui-heading-track > .ui-group:has(.ui-tr-link:hover) {
 		background: color-mix(in srgb, var(--ink) 8%, var(--panel));
 		color: var(--fg);
 	}

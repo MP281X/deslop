@@ -95,6 +95,11 @@ function reveal(link: HTMLElement) {
 	;(link.closest(ITEM) ?? link).scrollIntoView({block: 'nearest'})
 }
 
+// A heading may be drawn far below its own line, on top of the list.
+function boxOf(item: HTMLElement) {
+	return (item.querySelector(HEADING) ?? item).getBoundingClientRect()
+}
+
 function keyOf(link: HTMLElement) {
 	return Option.fromNullishOr(link.closest<HTMLElement>(ITEM)?.dataset['key'])
 }
@@ -144,7 +149,7 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			: Option.some(next)
 	}
 	// A row far off is not drawn: once the list has scrolled there, it is, and takes focus.
-	function go(target: Option.Option<number>, scroll: () => void) {
+	function go(target: Option.Option<number>, scroll: () => unknown) {
 		Option.map(target, index =>
 			Option.match(rowAt(index), {
 				onNone: () => {
@@ -155,32 +160,17 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			})
 		)
 	}
-	// A heading stays on top far from its first rows, so the list scrolls by its height towards the row until it is drawn.
-	function approach(index: number) {
-		const scroller = scrollerOf(node)
-		const above = pipe(
-			Array.fromIterable(node.querySelectorAll<HTMLElement>(`[data-index]:not(${HEADING})`)),
-			Array.head,
-			Option.flatMap(row => Number.parse(row.dataset['index'] ?? '')),
-			Option.exists(drawn => index < drawn)
-		)
-		scroller.scrollTop += above ? -scroller.clientHeight : scroller.clientHeight
-	}
-	function onHeading() {
-		return Option.exists(focusedRow(node), link => Predicate.isNotNull(link.closest(HEADING)))
-	}
 	// The neighbour's own row, once in view, has those around it drawn.
 	function step(at: number, by: number) {
-		const target = seek(at, by)
-		go(target, () => {
-			if (onHeading()) Option.map(target, approach)
-			else Option.map(rowAt(at), reveal)
-		})
+		go(seek(at, by), () => Option.map(rowAt(at), reveal))
 	}
 	const walks: Readonly<Record<string, (at: number) => void>> = {
 		ArrowDown: at => step(at, 1),
 		ArrowUp: at => step(at, -1),
-		End: () => go(seek(countOf(), -1), () => node.scrollIntoView({behavior: 'instant', block: 'end'})),
+		End: () =>
+			go(seek(countOf(), -1), () => {
+				node.scrollIntoView({behavior: 'instant', block: 'end'})
+			}),
 		// To what stands over the rows too, such as tags to narrow them by.
 		Home: () => {
 			const scroller = scrollerOf(node)
@@ -232,7 +222,9 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			Option.filter(
 				item =>
 					item.hasAttribute('data-menu') ||
-					(node.hasAttribute('data-menus') && !item.matches(HEADING) && Predicate.isNotNull(item.querySelector(ROW)))
+					(node.hasAttribute('data-menus') &&
+						Predicate.isNull(item.querySelector(HEADING)) &&
+						Predicate.isNotNull(item.querySelector(ROW)))
 			)
 		)
 	}
@@ -322,14 +314,7 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 				})
 			}
 			function settle() {
-				Option.map(MutableRef.get(pending), index =>
-					Option.match(rowAt(index), {
-						onNone: () => {
-							if (onHeading()) approach(index)
-						},
-						onSome: focus
-					})
-				)
+				pipe(MutableRef.get(pending), Option.flatMap(rowAt), Option.map(focus))
 				const all = Array.fromIterable(node.querySelectorAll<HTMLElement>(ROW))
 				const current = Array.findFirst(all, link => link.matches('[aria-current="true"]'))
 				// Focus on the open row, or on nothing, such as after a press on Undo, goes along when another opens in its place, so the keys act on the item on show.
@@ -393,7 +378,7 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 					Option.map(item => {
 						if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
 							event.preventDefault()
-							const box = item.getBoundingClientRect()
+							const box = boxOf(item)
 							open(item, box.left + 16, box.bottom)
 						} else if (!event.repeat && Array.contains(ROW_KEYS, menuKeyOf(event.key))) {
 							event.preventDefault()
@@ -548,18 +533,24 @@ export function List<M, A extends {readonly id: string}>(
 									const drawn = Option.match(line.row, {
 										onNone: () =>
 											h.div
-												.class('ui-group')
-												.attrs({
-													'data-heading': '',
-													'data-menu': Predicate.isUndefined(line.group.menu) ? undefined : ''
-												})
+												.class('ui-heading')
+												.attr('data-menu', Predicate.isUndefined(line.group.menu) ? undefined : '')
 												.children(
-													Predicate.isUndefined(line.group.open)
-														? h.span.children(line.group.title)
-														: RowTarget(h, line.group.open, {current: line.group.opened}).children(line.group.title),
-													Predicate.isNotUndefined(line.group.count) &&
-														h.span.class('ui-count').children(countFormat.format(line.group.count)),
-													Predicate.isNotUndefined(line.group.trailing) && h.span.children(line.group.trailing)
+													h.div.class('ui-heading-track').children(
+														h.div
+															.class('ui-group')
+															.attr('data-heading', '')
+															.children(
+																Predicate.isUndefined(line.group.open)
+																	? h.span.children(line.group.title)
+																	: RowTarget(h, line.group.open, {current: line.group.opened}).children(
+																			line.group.title
+																		),
+																Predicate.isNotUndefined(line.group.count) &&
+																	h.span.class('ui-count').children(countFormat.format(line.group.count)),
+																Predicate.isNotUndefined(line.group.trailing) && h.span.children(line.group.trailing)
+															)
+													)
 												),
 										onSome: options.row
 									}).attr('data-asked', Option.contains(list.asked, line.key) ? '' : undefined)
