@@ -18,6 +18,7 @@ import {
 	isNewRelease,
 	keyOf,
 	lastFinished,
+	lastRead,
 	readingAt,
 	Position
 } from './contract.ts'
@@ -91,7 +92,8 @@ export function latestOf(entries: readonly ChapterEntry[], positions: Positions)
 		const newer = Array.filter(own, (entry, index) => isNewRelease(readings[index] ?? 'unread', entry.number, finished))
 		const resume = pipe(
 			own,
-			Array.findFirst((_, index) => readings[index] === 'reading'),
+			Array.filter((_, index) => readings[index] === 'reading'),
+			lastRead(entry => pipe(positions, HashMap.get(keyOf(entry)), Option.flatMap(Struct.get('readAt')))),
 			Option.orElse(() => Array.last(newer)),
 			Option.filter(entry => entry !== own[0])
 		)

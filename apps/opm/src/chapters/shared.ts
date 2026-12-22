@@ -128,6 +128,11 @@ export function savedPage(chapter: ChapterList[number]) {
 
 export class Progress extends Schema.Class<Progress, {readonly brand: unique symbol}>('opm/Progress')({
 	...ProgressVersion.fields,
+	// Whether it was read by an app that keeps when each chapter was read. A copy saved before that is read whole once more, as the server names it by the same version.
+	dated: Schema.Boolean.pipe(
+		Schema.withConstructorDefault(Effect.succeed(true)),
+		Schema.withDecodingDefaultTypeKey(Effect.succeed(false))
+	),
 	positions: Schema.HashMap(ChapterKey, ProgressPoint)
 }) {}
 
@@ -150,15 +155,23 @@ export function catalogueWith(previous: Catalogue, event: CatalogueEvent) {
 	return Catalogue.make({entries: reduceChapters(previous.entries, event), revision: event.revision})
 }
 
+// A place with when it was read; none in a copy saved before that was noted.
+export class TimedPosition extends Schema.Class<TimedPosition, {readonly brand: unique symbol}>('opm/TimedPosition')({
+	...Position.fields,
+	readAt: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis).pipe(
+		Schema.withConstructorDefault(Effect.succeedNone)
+	)
+}) {}
+
 // The place an iPhone reached in a chapter that the server has not acknowledged, one for each chapter.
 export class Unsent extends Schema.Class<Unsent, {readonly brand: unique symbol}>('opm/Unsent')({
 	// The version it was read over, and the place the server held there.
 	base: ProgressVersion,
 	key: ChapterKey,
-	position: Position,
-	seen: Schema.OptionFromOptionalKey(Position),
+	position: TimedPosition,
+	seen: Schema.OptionFromOptionalKey(TimedPosition),
 	// The places sent without an answer: the server may stand at any of them.
-	sent: Schema.Array(Position)
+	sent: Schema.Array(TimedPosition)
 }) {}
 
 export class SavedChapters extends Schema.Class<SavedChapters, {readonly brand: unique symbol}>('opm/SavedChapters')({

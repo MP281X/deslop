@@ -1,14 +1,15 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, HashMap, Option, Struct, Tuple} from 'effect'
+import {Array, DateTime, Effect, HashMap, Option, Struct, Tuple} from 'effect'
 
-import {catalogueEvent, progressEvent, readable} from './catalogue.ts'
+import {catalogueEvent, progressEvent, readTime, readable} from './catalogue.ts'
 import {
 	ChapterEntry,
 	ChapterNumber,
 	Position,
 	ProgressPoint,
 	ProgressVersion,
+	ReadingIntent,
 	ReadingPosition,
 	keyOf
 } from './contract.ts'
@@ -93,10 +94,34 @@ it('sends the places set after the version a reader holds, and every place after
 	assert.deepStrictEqual(progressWith(held, restarted), now)
 })
 
+it('dates a place kept on a phone as it says, never later than its arrival nor before its chapter was last read', () => {
+	const chapter = keyOf({number: ChapterNumber.make(7), series: 'manga'})
+	const now = DateTime.makeUnsafe(100_000)
+	function datedAt(said: Option.Option<number>, before: Option.Option<number>) {
+		return DateTime.toEpochMillis(
+			readTime(
+				ReadingIntent.cases.Resume.make({chapter, done: false, page: 1, readAt: Option.map(said, DateTime.makeUnsafe)}),
+				now,
+				Option.map(before, DateTime.makeUnsafe)
+			)
+		)
+	}
+	assert.strictEqual(datedAt(Option.some(40_000), Option.none()), 40_000)
+	// An app that does not say counts from its arrival, and so does a time still to come.
+	assert.strictEqual(datedAt(Option.none(), Option.none()), 100_000)
+	assert.strictEqual(datedAt(Option.some(900_000), Option.none()), 100_000)
+	assert.strictEqual(datedAt(Option.some(40_000), Option.some(70_000)), 70_000)
+	assert.strictEqual(datedAt(Option.some(40_000), Option.some(900_000)), 100_000)
+	assert.strictEqual(
+		DateTime.toEpochMillis(readTime(ReadingIntent.cases.Turn.make({chapter, page: 1}), now, Option.none())),
+		100_000
+	)
+})
+
 it.effect(
 	'leaves out a stored row that does not decode or whose number names no chapter',
 	Effect.fnUntraced(function* () {
-		const row = {done: 0, page: 1, series: 'manga'}
+		const row = {done: 0, page: 1, readAt: 1000, series: 'manga'}
 		const rows = Array.map([-1, 1e-7, 1e21, 0, 236.5], number => ({...row, number}))
 		const read = yield* readable(ReadingPosition.select)([...rows, {...row, number: 7, page: -1}])
 		assert.deepStrictEqual(Array.map(read, Struct.get('number')), [0, 236.5])

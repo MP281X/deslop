@@ -22,8 +22,8 @@ import type {Atom, AtomRegistry} from 'effect/reactivity'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {WriteError} from '@deslop/runtime/client/protocol'
 
-import {ReadingIntent, ReadingWrite, ReadingSave} from '#chapters/contract.ts'
-import type {ChapterKey, Position, ProgressVersion} from '#chapters/contract.ts'
+import {ReadingIntent, ReadingWrite, ReadingSave, byReadTime} from '#chapters/contract.ts'
+import type {ChapterKey, ProgressVersion} from '#chapters/contract.ts'
 import {Place, PlaceState, Unsent, pendingPlaces, settlePlace} from '#chapters/shared.ts'
 import type {PlannedSave, Places, Progress} from '#chapters/shared.ts'
 import {isSettled, rebased} from '#progress/shared.ts'
@@ -179,7 +179,7 @@ export function unsentWrites<E>(
 	const send = Effect.fnUntraced(function* (generation: number, key: ChapterKey) {
 		const place = Option.getOrUndefined(HashMap.get(registry.get(unsentAtom), key))
 		if (Predicate.isUndefined(place) || isSettled(place) || !access.active(generation)) return 'done' as const
-		const position: Position = place.position
+		const position = place.position
 		// Marked before it leaves: the app can close, or the connection drop, with the server already standing there.
 		change(key, place.base, kept =>
 			Option.some(Unsent.make(Struct.assign(kept, {sent: Array.dedupe([...kept.sent, position])})))
@@ -188,7 +188,12 @@ export function unsentWrites<E>(
 			write(
 				ReadingSave.make({
 					base: place.base,
-					intent: ReadingIntent.cases.Resume.make({chapter: key, done: position.done, page: position.page})
+					intent: ReadingIntent.cases.Resume.make({
+						chapter: key,
+						done: position.done,
+						page: position.page,
+						readAt: position.readAt
+					})
 				}),
 				() => access.active(generation)
 			)
@@ -217,18 +222,22 @@ export function unsentWrites<E>(
 			ReadingWrite.match(answer, {
 				Saved: saved =>
 					Option.some(Unsent.make(Struct.assign(kept, {base: saved.base, seen: Option.some(position), sent: []}))),
-				Stale: server => rebased(kept, server)
+				// This one was refused, so only one sent before it can be what the server holds.
+				Stale: server => rebased(Unsent.make(Struct.assign(kept, {sent: place.sent})), server)
 			})
 		)
 		return 'again' as const
 	})
 	return Effect.fnUntraced(function* (generation: number) {
-		// One chapter the server cannot take now does not hold back the others.
+		// In the order they were read, which holds even where the server can only go by when each arrives. One chapter it cannot take now does not hold back the others.
 		return Array.every(
-			yield* Effect.forEach(
-				HashMap.keys(registry.get(unsentAtom)),
-				key => Effect.repeat(send(generation, key), {until: (step: SendStep) => step !== 'again'}),
-				{concurrency: 1}
+			yield* pipe(
+				HashMap.values(registry.get(unsentAtom)),
+				Array.sortWith(place => place.position.readAt, byReadTime),
+				Effect.forEach(
+					place => Effect.repeat(send(generation, place.key), {until: (step: SendStep) => step !== 'again'}),
+					{concurrency: 1}
+				)
 			),
 			step => step === 'done'
 		)

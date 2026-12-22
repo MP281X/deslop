@@ -1,4 +1,6 @@
 import {
+	DateTime,
+	Effect,
 	Array,
 	Function,
 	HashMap,
@@ -93,6 +95,8 @@ export class ReadingPosition extends Model.Class<ReadingPosition>('ReadingPositi
 	done: Schema.BooleanFromBit,
 	number: StoredNumber,
 	page: Schema.Natural,
+	// When it was last read, none for a place kept from before that was noted.
+	readAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	series: Series
 }) {
 	static readonly table = 'reading'
@@ -103,7 +107,15 @@ export type ReadingIntent = typeof ReadingIntent.Type
 export const ReadingIntent = Schema.TaggedUnion({
 	Finish: {chapter: ChapterIdentity},
 	Mark: {chapter: ChapterIdentity, read: Schema.Boolean},
-	Resume: {chapter: ChapterIdentity, done: Schema.Boolean, page: Schema.Natural},
+	Resume: {
+		chapter: ChapterIdentity,
+		done: Schema.Boolean,
+		page: Schema.Natural,
+		// When it was read, by the iPhone's clock; none from an app that does not say.
+		readAt: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis).pipe(
+			Schema.withConstructorDefault(Effect.succeedNone)
+		)
+	},
 	Turn: {chapter: ChapterIdentity, page: Schema.Natural}
 })
 
@@ -193,9 +205,25 @@ export function readingAt(positions: HashMap.HashMap<ChapterKey, ProgressPoint>,
 // A chapter's committed point: where reading stands, none once it was never opened or marked Unread, and the version that set it.
 export class ProgressPoint extends Schema.Class<ProgressPoint, {readonly brand: unique symbol}>('opm/ProgressPoint')({
 	key: ChapterKey,
+	// When it was last read, where that is known.
+	readAt: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis).pipe(
+		Schema.withConstructorDefault(Effect.succeedNone)
+	),
 	reading: Schema.OptionFromOptionalKey(Position),
 	version: Schema.Natural
 }) {}
+
+// None, where nobody noted the time, comes before every time.
+export const byReadTime = Order.mapInput(Option.makeOrder(Order.Number), (readAt: ProgressPoint['readAt']) =>
+	Option.map(readAt, DateTime.toEpochMillis)
+)
+
+// The chapter to pick up among those part read: the one read last. Those whose time nobody noted follow, in the order given.
+export function lastRead<Chapter>(readAt: (chapter: Chapter) => ProgressPoint['readAt']) {
+	const byReadAt = Order.mapInput(byReadTime, readAt)
+	return (partRead: readonly Chapter[]) =>
+		pipe(partRead, Option.liftPredicate(Array.isReadonlyArrayNonEmpty), Option.map(Array.max(byReadAt)))
+}
 
 export class ProgressEvent extends Schema.Class<ProgressEvent, {readonly brand: unique symbol}>('opm/ProgressEvent')({
 	...ProgressVersion.fields,

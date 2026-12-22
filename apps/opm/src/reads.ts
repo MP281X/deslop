@@ -1,4 +1,5 @@
 import {
+	DateTime,
 	Array,
 	Struct,
 	Tuple,
@@ -46,7 +47,15 @@ import {
 import type {Places} from '#chapters/shared.ts'
 import {NOTHING_SAVED, chapterSnapshot} from '#offline/screen.ts'
 import {progressWrites, unsentWrites} from '#progress/screen.ts'
-import {isSettled, manifestWithUnsent, reconciled, recorded, stillUnsent, withUnsent} from '#progress/shared.ts'
+import {
+	isSettled,
+	manifestWithUnsent,
+	reconciled,
+	recorded,
+	stillUnsent,
+	turnedAt,
+	withUnsent
+} from '#progress/shared.ts'
 import type {UnsentPlaces} from '#progress/shared.ts'
 import type {ChapterBundle} from '#push/contract.ts'
 
@@ -153,7 +162,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	const progressAtom = liveRead(
 		Stream.unwrap(
 			Effect.map(Client, call => {
-				const held = snapshot.held().progress
+				const held = Option.filter(snapshot.held().progress, Struct.get('dated'))
 				const start = Option.getOrElse(held, Function.constant(NO_PROGRESS))
 				return call('chapters.progress', {held: Option.map(held, progress => ProgressVersion.make(progress))}).pipe(
 					Stream.scan(Function.constant(start), progressWith),
@@ -224,7 +233,15 @@ const makeReads = Effect.fnUntraced(function* () {
 	const keep = Effect.fnUntraced(function* (request: {generation: number; updates: readonly PlannedSave[]}) {
 		if (request.generation !== owner.get(snapshot.shell.credentials) || owner.get(snapshot.shell.blocked)) return
 		if (Option.contains(owner.get(snapshot.refusedAtom), request.generation)) return
-		owner.set(unsentAtom, Array.reduce(request.updates, owner.get(unsentAtom), recorded))
+		const shown = Option.getOrElse(
+			AsyncResult.value(owner.get(progressViewAtom).progress),
+			Function.constant(NO_PROGRESS)
+		)
+		const readAt = turnedAt(shown, yield* DateTime.now)
+		owner.set(
+			unsentAtom,
+			Array.reduce(request.updates, owner.get(unsentAtom), (places, update) => recorded(places, update, readAt))
+		)
 		yield* Queue.offer(rounds, undefined)
 	})
 	if (Predicate.isNotUndefined(snapshot.device)) {

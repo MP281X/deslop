@@ -39,7 +39,10 @@ const library = indexLibrary(
 	)
 )
 
-function saved(opened: readonly {done: boolean; number: number; page: number}[]) {
+function saved(
+	opened: readonly {done: boolean; number: number; page: number}[],
+	readAt: Readonly<Record<number, number>> = {}
+) {
 	return {
 		places: HashMap.empty(),
 		positions: HashMap.fromIterable(
@@ -49,6 +52,7 @@ function saved(opened: readonly {done: boolean; number: number; page: number}[])
 					key,
 					ProgressPoint.make({
 						key,
+						readAt: Option.map(Option.fromUndefinedOr(readAt[point.number]), DateTime.makeUnsafe),
 						reading: Option.some(Position.make({done: point.done, page: point.page})),
 						version: 0
 					})
@@ -284,6 +288,17 @@ it('picks up the newest chapter part read, and nothing once every opened chapter
 	const finished = libraryRows(library, 'manga', at, saved([{done: true, number: 243, page: 9}]))
 	assert.deepStrictEqual(numberOf(finished), Option.none())
 	assert.deepStrictEqual(numberOf([]), Option.none())
+})
+
+it('picks up the chapter read last, and moves on when another is read or its time is corrected', () => {
+	const at = DateTime.makeUnsafe(4)
+	function pickedUp(readAt: Readonly<Record<number, number>>) {
+		const opened = Array.map([244, 243, 242], number => ({done: false, number, page: 2}))
+		return numberOf(libraryRows(library, 'manga', at, saved(opened, readAt)))
+	}
+	assert.deepStrictEqual(pickedUp({242: 20, 243: 10}), Option.some('242'))
+	assert.deepStrictEqual(pickedUp({242: 20, 243: 30}), Option.some('243'))
+	assert.deepStrictEqual(pickedUp({242: 20, 243: 15}), Option.some('242'))
 })
 
 it('counts a chapter opened at its first page as part read, which makes nothing new', () => {
