@@ -252,14 +252,16 @@ export function shelfOf(shelves: Shelves, section: SectionId, query: string) {
 	return shelf
 }
 
-type Grid = {readonly failedArt: HashSet.HashSet<string>; readonly rows: readonly ChapterRow[]}
-const cachedGrids = new WeakMap<Shelf, Grid>()
+const cachedGrids = new WeakMap<
+	Shelf,
+	{readonly failedArt: HashSet.HashSet<string>; readonly rows: readonly ChapterRow[]}
+>()
 
 // A cover's width over its height: a manga page's, on every surface.
 export const COVER_SHAPE = 0.71
 
 // A shelf as one run of covers, in the order it lists them or what a search found, without the art that failed. The same shelf and failures are the same run, so a page turned over the grid does not gather thousands of covers again.
-export function gridOf(shelf: Shelf, failedArt: Grid['failedArt']) {
+export function gridOf(shelf: Shelf, failedArt: HashSet.HashSet<string>) {
 	const cached = cachedGrids.get(shelf)
 	if (cached?.failedArt === failedArt) return cached.rows
 	// By name in a record, as hashing the address of every cover is slow on a phone.
