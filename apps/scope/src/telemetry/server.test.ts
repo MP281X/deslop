@@ -21,9 +21,10 @@ import {
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
 
+import {AppName} from '@deslop/runtime/shared/activity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {AppName, RouteQuery, ServiceName, SpanId, SpanLocator, TraceId, ourService} from './contract.ts'
+import {RouteQuery, ServiceName, SpanId, SpanLocator, TraceId, ourService} from './contract.ts'
 import type {LogCursor} from './contract.ts'
 import {routeIncidents, scopeNotices} from './notifications.ts'
 import {Telemetry} from './server.ts'

@@ -3,6 +3,7 @@ import {DateTime, Effect, Function, Schema, pipe, Array, Number, Option, Record,
 import {Tool, Toolkit} from 'effect/ai'
 
 import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
+import {TelemetryError} from '@deslop/runtime/shared/activity'
 
 import {
 	FindTracesParams,
@@ -19,7 +20,7 @@ import {attributeWindow, sliceWhole, withinBudget} from './results.ts'
 import {Search} from './server.ts'
 
 import {logsView, operationsView} from '#list/web.ts'
-import {LogCursor, TelemetryError} from '#telemetry/contract.ts'
+import {LogCursor} from '#telemetry/contract.ts'
 import {LOGS, ROUTES, TRACES, tracesView} from '#traces/mcp-app.ts'
 import {foundRuns} from '#traces/screen.ts'
 

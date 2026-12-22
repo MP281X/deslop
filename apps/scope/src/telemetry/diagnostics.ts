@@ -20,6 +20,7 @@ import {
 import type {SqlClient, SqlError} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
+import {TelemetryError} from '@deslop/runtime/shared/activity'
 import {liveRead} from '@deslop/runtime/shared/live-read'
 
 import {
@@ -35,7 +36,6 @@ import {
 	SpanMetadata,
 	StoredAttributes,
 	StoredSpanLink,
-	TelemetryError,
 	TraceId,
 	TraceIds,
 	TraceRead

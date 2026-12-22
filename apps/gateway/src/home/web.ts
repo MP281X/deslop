@@ -1,10 +1,10 @@
 import {Array, Function, Option, Predicate, String} from 'effect'
 
-import {APP_PORTS} from '@deslop/components/apps'
 import {figureText} from '@deslop/components/format'
 import {Range} from '@deslop/components/range'
 import {Segmented, SegmentButton, IconButton} from '@deslop/components/web/controls'
 import {Block, Readout} from '@deslop/components/web/detail'
+import {appHref} from '@deslop/components/web/links'
 import type {WebHost} from '@deslop/components/web/page'
 import {Sankey, SankeyPanel} from '@deslop/components/web/sankey'
 import {navSections} from '@deslop/components/web/shell'
@@ -28,13 +28,6 @@ export function sidebar(screen: ListedScreen) {
 		href: Function.constant('/'),
 		press: () => (el, event) => screen.directory.open(el, event, 'usage')
 	})
-}
-
-function scopeHref(path: string) {
-	const url = new URL(path, location.origin)
-	if (String.startsWith(url.hostname, 'gateway.')) url.hostname = String.replace(url.hostname, /^gateway\./u, 'scope.')
-	else url.port = String.String(APP_PORTS.scope)
-	return url.href
 }
 
 function tree(h: WebHost, screen: ListedScreen) {
@@ -127,7 +120,7 @@ export function page(h: WebHost, screen: ListedScreen) {
 					),
 					Sankey(h, {
 						...screen.flow,
-						href: scopeHref,
+						href: path => appHref('scope', path),
 						manage: id => (el, event) => screen.manage(el, event, () => Option.some(id)),
 						model: id => (el, event) => screen.highlight(el, event, () => Option.some(id)),
 						writable: screen.keys.writable && !screen.keys.busy

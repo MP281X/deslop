@@ -2,10 +2,10 @@ import {assert, it} from '@effect/vitest'
 
 import {Duration, Option} from 'effect'
 
+import {AppName} from '@deslop/runtime/shared/activity'
+
 import {HeatSlot, History} from './contract.ts'
 import {heatOf} from './shared.ts'
-
-import {AppName} from '#telemetry/contract.ts'
 
 const FIRST = 29_000_000
 

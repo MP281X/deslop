@@ -2,9 +2,9 @@ import {Array, ByteSize, Effect, Option, Schema, String, Struct, pipe} from 'eff
 
 import {HttpIncomingMessage, HttpServerError, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import type {MalformedExportError, RejectedRecords} from './contract.ts'
+import type {TelemetryError} from '@deslop/runtime/shared/activity'
 
-import type {TelemetryError} from '#telemetry/contract.ts'
+import type {MalformedExportError, RejectedRecords} from './contract.ts'
 
 const OTLP_FAILURES = {
 	body: {code: 3, message: 'Invalid or oversized OTLP body', status: 400},

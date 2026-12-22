@@ -5,6 +5,7 @@ import {HttpMiddleware, HttpServerRequest, HttpServerResponse} from 'effect/http
 
 import {Auth, optionalUser, route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
+import {AppName, TelemetryError} from '@deslop/runtime/shared/activity'
 import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 
 import {
@@ -19,8 +20,6 @@ import type {MalformedExportError, Origin, RejectedRecords} from './contract.ts'
 import type {IngestRoute} from './otlp-http.ts'
 import {reply} from './otlp-http.ts'
 import {Ingestion} from './server.ts'
-
-import {AppName, TelemetryError} from '#telemetry/contract.ts'
 
 // Any page, server or phone may export without signing in, as OTLP receivers take it.
 const cors = HttpMiddleware.cors({allowedHeaders: ['content-type'], allowedMethods: ['POST']})

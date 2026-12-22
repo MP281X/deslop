@@ -4,10 +4,11 @@ import type {SqlClient} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
 import {SERVICE_NAMES} from '@deslop/components/apps'
+import {AppName} from '@deslop/runtime/shared/activity'
 
 import {ServiceRun} from './contract.ts'
 
-import {AppName, ServiceName, appName} from '#telemetry/contract.ts'
+import {ServiceName, appName} from '#telemetry/contract.ts'
 import {finite} from '#telemetry/numbers.ts'
 import {effectiveRuntime} from '#telemetry/senders.ts'
 

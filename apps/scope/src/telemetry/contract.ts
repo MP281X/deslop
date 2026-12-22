@@ -5,18 +5,9 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {SERVICE_NAMES} from '@deslop/components/apps'
+import {AppName, Runtime, TelemetryError} from '@deslop/runtime/shared/activity'
 import {RpcMember} from '@deslop/runtime/shared/auth'
-import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
-
-export class TelemetryError extends Schema.TaggedError<TelemetryError, {readonly brand: unique symbol}>()(
-	'TelemetryError',
-	{
-		// Neither RPC nor MCP encodes the diagnostic.
-		cause: LocalCause,
-		message: Schema.String
-	}
-) {}
 
 // What a read of a trace the store keeps nothing of says.
 export const MISSING =
@@ -69,14 +60,8 @@ export const LogId = pipe(Schema.Int, Schema.brand('ScopeLogId'))
 export type ServiceName = typeof ServiceName.Type
 export const ServiceName = pipe(Schema.String, Schema.brand('ScopeServiceName'))
 
-export type AppName = typeof AppName.Type
-export const AppName = pipe(Schema.String, Schema.brand('ScopeAppName'))
-
 export type ReleaseVersion = typeof ReleaseVersion.Type
 export const ReleaseVersion = pipe(Schema.String, Schema.brand('ScopeReleaseVersion'))
-
-export type Runtime = typeof Runtime.Type
-export const Runtime = Schema.Literals(['web', 'mobile', 'server', 'unknown'])
 
 // An attribute's one value: a string, number or boolean as OTLP wrapped it, unwrapped; anything else stays as sent.
 export type Attributes = typeof Attributes.Type

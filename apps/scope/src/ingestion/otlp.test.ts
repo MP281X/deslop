@@ -2,11 +2,13 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Effect, Option, Schema, Struct} from 'effect'
 
+import {TelemetryError} from '@deslop/runtime/shared/activity'
+
 import {LogsRequest, MetricsRequest, Nano, TracesRequest} from './contract.ts'
 import {metricsOf} from './metric-parsing.ts'
 import {logGroups, logOf, logTimeOf, senderOf, spansOf} from './otlp.ts'
 
-import {LogId, TelemetryError} from '#telemetry/contract.ts'
+import {LogId} from '#telemetry/contract.ts'
 
 const RECEIVED = DateTime.makeUnsafe(3_600_000)
 

@@ -3,13 +3,13 @@ import {Effect, Option, Schema, Stream, Struct} from 'effect'
 import {Tool, Toolkit} from 'effect/ai'
 
 import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
+import {TelemetryError} from '@deslop/runtime/shared/activity'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {MetricDetail, MetricList, MetricQuery} from './contract.ts'
 import {MetricReads} from './server.ts'
 import {metricView} from './web.ts'
 
-import {TelemetryError} from '#telemetry/contract.ts'
 import {METRIC} from '#traces/mcp-app.ts'
 
 const queryMetric = Tool.make('query_metric', {

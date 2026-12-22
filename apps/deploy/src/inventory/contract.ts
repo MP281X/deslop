@@ -2,10 +2,10 @@ import {Effect, Function, Option, Schema, SchemaGetter, String, Struct, pipe} fr
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
+import {ActivityWatch} from '@deslop/runtime/shared/activity'
 import {AuthError, RpcMember} from '@deslop/runtime/shared/auth'
-import {LocalCause} from '@deslop/runtime/shared/cause'
 import {RuntimeConfig} from '@deslop/runtime/shared/schema'
-import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
+import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployError} from '#machine/contract.ts'
 
@@ -328,31 +328,5 @@ export const AppLifecycleEvent = Schema.fromJsonString(
 	})
 )
 
-// Scope's activity.watch binary wire format. Decode all fields, but only forward per-app failure totals.
-class Count extends Schema.Class<Count, {readonly brand: unique symbol}>('deploy/Count')({
-	at: Schema.Int,
-	failures: Schema.Int,
-	runs: Schema.Int
-}) {}
-export class ScopeActivity extends Schema.Class<ScopeActivity, {readonly brand: unique symbol}>('deploy/ScopeActivity')(
-	{
-		apps: Schema.Array(Schema.Struct({name: Schema.String, slots: Schema.Array(Count)})),
-		first: Schema.Int,
-		operations: Schema.Array(
-			Schema.Struct({
-				app: Schema.String,
-				name: Schema.String,
-				runtime: Schema.Literals(['web', 'mobile', 'server', 'unknown']),
-				slots: Schema.Array(Schema.Struct({...Count.fields, p95Ms: DurationFromFiniteMillis}))
-			})
-		),
-		slot: Schema.Finite
-	}
-) {}
-class TelemetryError extends Schema.TaggedError<TelemetryError, {readonly brand: unique symbol}>()('TelemetryError', {
-	cause: LocalCause,
-	message: Schema.String
-}) {}
-export const activity = RpcGroup.make(
-	Rpc.make('activity.watch', {error: TelemetryError, payload: TimeFrame, stream: true, success: ScopeActivity})
-).middleware(RpcMember)
+// What Deploy reads of Scope.
+export const ScopeRpcs = RpcGroup.make(ActivityWatch).middleware(RpcMember)

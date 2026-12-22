@@ -13,7 +13,9 @@ import {
 	pipe
 } from 'effect'
 
-import {AppName, CountedOperation, OperationKey, Runtime} from './contract.ts'
+import {AppName, Runtime} from '@deslop/runtime/shared/activity'
+
+import {CountedOperation, OperationKey} from './contract.ts'
 import {classifyOperationState} from './shared.ts'
 
 export type Column = typeof Column.Type

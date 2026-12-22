@@ -15,10 +15,12 @@ import {
 	pipe
 } from 'effect'
 
+import {Runtime} from '@deslop/runtime/shared/activity'
+
 import {Nano} from './contract.ts'
 import type {Attribute, ExportedLog, LogsRequest, Resource, TracesRequest} from './contract.ts'
 
-import {Log, ReleaseVersion, Runtime, ServiceName, Span, SpanLink, SpanLocator} from '#telemetry/contract.ts'
+import {Log, ReleaseVersion, ServiceName, Span, SpanLink, SpanLocator} from '#telemetry/contract.ts'
 import type {Attributes, LogId} from '#telemetry/contract.ts'
 
 // OTLP's attribute list as one object, each primitive unwrapped; an array or map keeps the shape OTLP sent.

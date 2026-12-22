@@ -3,10 +3,11 @@ import {Array, Order, Predicate, Record, Schema, pipe} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
+import {AppName, TelemetryError} from '@deslop/runtime/shared/activity'
 import {RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {AppName, Attributes, TelemetryError} from '#telemetry/contract.ts'
+import {Attributes} from '#telemetry/contract.ts'
 
 // The stored series number of a kind: 0 sum (a counter), 1 gauge, 2 histogram.
 export type MetricKindNumber = typeof MetricKindNumber.Type

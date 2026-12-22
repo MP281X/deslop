@@ -1,5 +1,8 @@
 import {Array, DateTime, Function, Number, Option, Order, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
 
+import {Runtime} from '@deslop/runtime/shared/activity'
+import type {AppName} from '@deslop/runtime/shared/activity'
+
 import {
 	MetricAttributes,
 	MetricDetail,
@@ -13,7 +16,7 @@ import {
 import type {MetricKindNumber, MetricTemporality} from './contract.ts'
 
 import {SLOTS} from '#activity/contract.ts'
-import {appName, type AppName, type Attributes, Runtime, ServiceName} from '#telemetry/contract.ts'
+import {appName, type Attributes, ServiceName} from '#telemetry/contract.ts'
 import {
 	condensed,
 	counterSteps,

@@ -43,6 +43,7 @@
 		"./web/icon.css": "./src/web/icon.css",
 		"./web/layout": "./src/web/layout.ts",
 		"./web/list": "./src/web/list.ts",
+		"./web/links": "./src/web/links.ts",
 		"./web/menu": "./src/web/menu.ts",
 		"./web/page": "./src/web/page.ts",
 		"./web/photos": "./src/web/photos.ts",

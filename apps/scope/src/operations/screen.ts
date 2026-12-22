@@ -5,6 +5,8 @@ import {UiSchema} from 'effect/ui'
 
 import {Range} from '@deslop/components/range'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
+import {AppName} from '@deslop/runtime/shared/activity'
+import type {Runtime} from '@deslop/runtime/shared/activity'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -16,7 +18,6 @@ import {History} from '#activity/contract.ts'
 import {Section} from '#activity/shared.ts'
 import {MetricDetail, MetricList} from '#metrics/contract.ts'
 import {
-	AppName,
 	SourceLog,
 	SourceLogQuery,
 	LogId,
@@ -30,7 +31,6 @@ import {
 	TraceId,
 	TraceRead
 } from '#telemetry/contract.ts'
-import type {Runtime} from '#telemetry/contract.ts'
 import {DiagnosticStates, DiagnosticUpdate, LogScope, diagnosticReads} from '#telemetry/screen.ts'
 
 export const SIDES: Record<Runtime, string> = {mobile: 'iOS', server: 'Server', unknown: '', web: 'Web'}

@@ -1,8 +1,9 @@
 import {String, Array, Duration, Effect, Function, Number, Option, Schema, SchemaGetter, Struct, pipe} from 'effect'
 
+import {AppName} from '@deslop/runtime/shared/activity'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {AppName, ReleaseVersion, Side, Span, SpanId, TraceId} from '#telemetry/contract.ts'
+import {ReleaseVersion, Side, Span, SpanId, TraceId} from '#telemetry/contract.ts'
 
 export type Nano = typeof Nano.Type
 // OTLP accepts decimal strings and safe JSON integers. Encode as decimals so a log's digest does not depend on the input spelling.

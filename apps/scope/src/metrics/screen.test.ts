@@ -2,10 +2,11 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Option, Struct} from 'effect'
 
+import {AppName} from '@deslop/runtime/shared/activity'
+
 import {figureText, metricRows, scaleText} from './screen.ts'
 
 import {MetricFigure, MetricList, MetricSummary} from '#metrics/contract.ts'
-import {AppName} from '#telemetry/contract.ts'
 
 function summary(app: string, name: string, state: {readonly failing: boolean}) {
 	return MetricSummary.make({

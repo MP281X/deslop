@@ -4,13 +4,13 @@ import {Array, Cause, DateTime, Option, Schema, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {ActivityOverview} from '@deslop/runtime/shared/activity'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {DeployRoute, scopeApp} from './reads.ts'
 import {inventoryAge, inventoryStatus, selectHistory} from './workspace/screen.ts'
 
 import {
-	ScopeActivity,
 	FailureCount,
 	AppId,
 	InventoryItem,
@@ -150,7 +150,7 @@ it('retains the selected workload through a transport outage and clears the noti
 })
 
 it('sums failures across activity slots, omitting apps with no failures', () => {
-	const reading = Schema.decodeSync(ScopeActivity)({
+	const reading = Schema.decodeSync(ActivityOverview)({
 		apps: [
 			{
 				name: 'stash',

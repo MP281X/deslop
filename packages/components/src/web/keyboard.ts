@@ -19,10 +19,11 @@ import {
 import {HtmlSubscription} from 'effect/ui/html'
 
 import {observeByFrame} from './layout.ts'
+import {appHref} from './links.ts'
 import {DESTRUCTIVE} from './menu.ts'
 import {APPLE, keyLabel} from './platform.ts'
 
-import {APP_NAMES, APP_PORTS, APP_TITLES, SERVICE_NAMES} from '#src/shared/apps.gen.ts'
+import {APP_NAMES, APP_TITLES} from '#src/shared/apps.gen.ts'
 import {appMarks} from '#src/shared/marks.ts'
 
 // A page opened from another app's palette arrives with the palette open, so the next keys name its row.
@@ -136,19 +137,6 @@ function typing(event: KeyboardEvent) {
 					'textarea, select, [contenteditable]:not([contenteditable="false"]), input:not([type="button"], [type="checkbox"], [type="color"], [type="file"], [type="image"], [type="radio"], [type="range"], [type="reset"], [type="submit"])'
 				)
 		)
-	)
-}
-
-// Another app's address: its subdomain in place of this one's, or on a host without a domain, its port.
-function appOrigin(app: string, port: number) {
-	const labels = String.split(location.host, '.')
-	return pipe(
-		Array.head(labels),
-		Option.filter(label => labels.length > 1 && Array.contains(SERVICE_NAMES, label)),
-		Option.match({
-			onNone: () => `${location.protocol}//${location.hostname}:${port}`,
-			onSome: () => `${location.protocol}//${Array.join([app, ...Array.drop(labels, 1)], '.')}`
-		})
 	)
 }
 
@@ -534,7 +522,7 @@ function defaultChosen(matches: readonly Omit<Entry, 'run'>[]) {
 function otherApps() {
 	return pipe(
 		APP_NAMES,
-		Array.filter(app => appOrigin(app, APP_PORTS[app]) !== location.origin),
+		Array.filter(app => appHref(app) !== `${location.origin}/`),
 		Array.map(
 			app =>
 				({
@@ -558,7 +546,7 @@ function otherApps() {
 							return image
 						})
 					),
-					run: () => location.assign(`${appOrigin(app, APP_PORTS[app])}/${ARRIVE}`)
+					run: () => location.assign(appHref(app, `/${ARRIVE}`))
 				}) satisfies Entry
 		)
 	)

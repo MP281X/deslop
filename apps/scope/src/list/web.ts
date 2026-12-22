@@ -1,7 +1,6 @@
-import {Array, Filter, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
+import {Array, Filter, Number, Option, Predicate, Record, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
-import {APP_PORTS} from '@deslop/components/apps'
 import {READING, inZone, middle} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import {sectionOf} from '@deslop/components/sections'
@@ -11,12 +10,14 @@ import {Bars} from '@deslop/components/web/chart'
 import {Button, LinkButton} from '@deslop/components/web/controls'
 import {Block, BlockLabel} from '@deslop/components/web/detail'
 import {Empty} from '@deslop/components/web/feedback'
+import {appHref} from '@deslop/components/web/links'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {bones} from '@deslop/components/web/place'
 import {quantity} from '@deslop/components/web/status'
 import {Cell, Ends, Meta, RowFoldGap, RowTarget, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions, Target} from '@deslop/components/web/table'
+import type {AppName} from '@deslop/runtime/shared/activity'
 
 import type {ScopeScreen} from '#app'
 import {deployPath} from '#reads'
@@ -28,7 +29,7 @@ import type {RouteFace, RouteRow} from '#directory/screen.ts'
 import {failingName} from '#metrics/screen.ts'
 import type {OperationsAnswer} from '#search/contract.ts'
 import {SEARCH_WORDS} from '#search/screen.ts'
-import {appName, type AppName, type LogLevel} from '#telemetry/contract.ts'
+import {appName, type LogLevel} from '#telemetry/contract.ts'
 import {logSummary} from '#telemetry/shared.ts'
 import {TRACE_WORDS} from '#traces/screen.ts'
 import type {runRow} from '#traces/screen.ts'
@@ -95,10 +96,7 @@ function pageRoute(
 }
 
 export function deployLink(h: WebHost, app: AppName) {
-	const origin = String.startsWith(location.hostname, 'scope.')
-		? String.replace(location.origin, '//scope.', '//deploy.')
-		: `${location.protocol}//${location.hostname}:${APP_PORTS.deploy}`
-	return LinkButton(h, {external: true, href: origin + deployPath(app), variant: 'ghost'})
+	return LinkButton(h, {external: true, href: appHref('deploy', deployPath(app)), variant: 'ghost'})
 		.attr('aria-label', `Open ${appTitle(app)} in Deploy`)
 		.children('Deploy', Icon(h, 'arrow.up.right', 14))
 }
