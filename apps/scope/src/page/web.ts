@@ -294,7 +294,8 @@ export function pagePane(h: WebHost, screen: ScopeScreen): PaneOptions<never> {
 				...(page.landing ? [] : runBlock(h, screen)),
 				!page.landing &&
 					Array.isReadonlyArrayNonEmpty(page.routes) &&
-					Stack(h)
+					// On a folded front page the list of apps comes after this, and hundreds of routes would bury it: an app opened shows them.
+					Stack(h, {beside: true})
 						.key('routes')
 						.children(
 							Table(h, {
