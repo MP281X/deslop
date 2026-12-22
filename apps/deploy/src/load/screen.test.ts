@@ -4,7 +4,7 @@ import {Array, DateTime, Option, Record} from 'effect'
 
 import type {Range} from '@deslop/components/range'
 
-import {loadChart} from './screen.ts'
+import {loadChart, sparkOf} from './screen.ts'
 
 import type {Metric} from '#home/screen.ts'
 import {AppId} from '#inventory/contract.ts'
@@ -82,5 +82,14 @@ it('begins an app’s line again in the slot it came back in, once for restarts 
 	)
 	const hour = chartOf('memory', 74e6, {restarts, span: '1h'})
 	assert.deepStrictEqual([hour.starts, hour.spoken], [[30, 59], 'Peak 74\u00a0MB, 3 restarts'])
-	assert.deepStrictEqual(chartOf('cpu', 74e6, {restarts, span: '30d'}).starts, [59])
+	const month = chartOf('cpu', 74e6, {restarts, span: '30d'})
+	assert.deepStrictEqual([month.starts, month.spoken], [[], 'Peak 3\u00a0%'])
+})
+
+it('leaves a row’s line open where nothing was read, and draws none for a row never read', () => {
+	assert.deepStrictEqual(
+		sparkOf([Option.some(30), Option.none(), Option.some(90)]),
+		Option.some([Option.some(0.5), Option.none(), Option.some(1)])
+	)
+	assert.isTrue(Option.isNone(sparkOf([Option.none()])))
 })

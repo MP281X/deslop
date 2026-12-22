@@ -22,8 +22,8 @@ struct RowContent: Decodable, Equatable {
   }
 
   struct Chart: Decodable, Equatable {
-    // Each a fraction of the chart's height.
-    let points: [Double]
+    // Each a fraction of the chart's height; one not read leaves the line open.
+    let points: [Double?]
     // The points in the tone, by their index; all of them without it.
     var toned: [Int]?
     var tone: String?
@@ -700,7 +700,7 @@ private struct RowChart: View {
       if chart.bars == true {
         let slot = size.width / CGFloat(count)
         for (at, point) in chart.points.enumerated() {
-          let height = max(2, size.height * min(max(point, 0), 1))
+          let height = max(2, size.height * min(max(point ?? 0, 0), 1))
           let bar = Path(
             roundedRect: CGRect(x: CGFloat(at) * slot + slot * 0.15, y: size.height - height, width: slot * 0.7, height: height),
             cornerRadius: 1)
@@ -708,20 +708,26 @@ private struct RowChart: View {
           context.fill(bar, with: marked ? .style(ink) : .style(.tertiary))
         }
       } else if chart.points.count > 1 {
-        var line = Path()
-        for (at, point) in chart.points.enumerated() {
-          let place = CGPoint(
-            x: size.width * CGFloat(at) / CGFloat(count - 1), y: 1 + (size.height - 2) * (1 - min(max(point, 0), 1)))
-          if at == 0 { line.move(to: place) } else { line.addLine(to: place) }
+        let places = chart.points.enumerated().map { at, point in
+          point.map {
+            CGPoint(x: size.width * CGFloat(at) / CGFloat(count - 1), y: 1 + (size.height - 2) * (1 - min(max($0, 0), 1)))
+          }
         }
-        var under = line
-        under.addLine(to: CGPoint(x: size.width, y: size.height))
-        under.addLine(to: CGPoint(x: 0, y: size.height))
-        under.closeSubpath()
         var quiet = context
         quiet.opacity = 0.25
-        quiet.fill(under, with: .style(ink))
-        context.stroke(line, with: .style(ink), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+        for run in places.split(separator: nil).map({ $0.compactMap(\.self) }) {
+          guard let first = run.first, let last = run.last else { continue }
+          var line = Path()
+          line.move(to: first)
+          // A lone reading is a line to itself, which its round ends draw as a dot.
+          for place in run.count == 1 ? run[...] : run.dropFirst() { line.addLine(to: place) }
+          var under = line
+          under.addLine(to: CGPoint(x: last.x, y: size.height))
+          under.addLine(to: CGPoint(x: first.x, y: size.height))
+          under.closeSubpath()
+          quiet.fill(under, with: .style(ink))
+          context.stroke(line, with: .style(ink), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+        }
       }
     }
     .accessibilityHidden(true)

@@ -29,7 +29,10 @@ function appRow(entry: AppEntry) {
 	return {
 		acts: Array.map(entry.app.sites, site => ({id: site.url, label: `Open ${site.label}`, symbol: 'safari' as const})),
 		chart: Option.getOrUndefined(
-			Option.map(entry.spark, points => ({points, tone: entry.needs ? entry.tone : undefined}))
+			Option.map(entry.spark, points => ({
+				points: Array.map(points, Option.getOrUndefined),
+				tone: entry.needs ? entry.tone : undefined
+			}))
 		),
 		id: entry.id,
 		label: spokenOf(entry),

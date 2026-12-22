@@ -41,10 +41,13 @@ export type RowActOptions = {
 	readonly symbol: SFSymbol
 }
 
-// The row's history, each point a fraction of its height: a line at the row's end, or bars across it under its words.
+// Each a fraction of the chart's height, as the row's JSON holds them; one not read leaves the line open.
+export type RowPointsEncoded = readonly (number | undefined)[]
+
+// The row's history: a line at the row's end, or bars across it under its words.
 export type RowChartOptions = {
 	readonly bars?: boolean | undefined
-	readonly points: readonly number[]
+	readonly points: RowPointsEncoded
 	readonly tone?: RowTone | undefined
 	// The points in the tone, by their index; all of them by default.
 	readonly toned?: readonly number[] | undefined
