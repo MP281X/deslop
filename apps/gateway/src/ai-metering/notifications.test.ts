@@ -31,7 +31,15 @@ it('asks the admins about each waiting person, time-sensitive, with Approve and 
 	if (Predicate.isUndefined(request)) return assert.fail('Expected a request')
 	assert.deepStrictEqual(
 		[request.audience, request.level, request.title, request.subject, request.path],
-		['admin', 'time-sensitive', 'river-fox wants access', Option.some('github:9'), Option.some('/?request=github%3A9')]
+		[
+			'admin',
+			'time-sensitive',
+			'river-fox wants access',
+			Option.some('github:9'),
+			Option.some(
+				`/?request=github%3A9&requested=${DateTime.toEpochMillis(DateTime.makeUnsafe('2026-12-18T16:38:00Z'))}`
+			)
+		]
 	)
 	assert.strictEqual(noticePayload(request).aps.category, 'deslop.access')
 })

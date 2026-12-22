@@ -20,7 +20,7 @@ import {AiKeyEntry, AiKeyId} from '#ai-proxy/contract.ts'
 import type {Model} from '#identity/screen.ts'
 import {Writes, answerOf} from '#identity/screen.ts'
 import {Answer, answerId, peopleRows} from '#people/screen.ts'
-import {canRevoke, listed, replaced, revokedText, settled, shown} from '#revokes/screen.ts'
+import {asListed, canRevoke, listed, replaced, revokedText, settled, shown} from '#revokes/screen.ts'
 import {DirectorySession} from '#sessions/contract.ts'
 import {OnlineDevice} from '#tailnet/contract.ts'
 import {SPEND_RANGE} from '#usage/contract.ts'
@@ -109,6 +109,7 @@ function modelOf(fields: Partial<Model> = {}) {
 		route: GatewayRoute.Home({search: {}}),
 		sessions: AsyncResult.success([phone, mac]),
 		signInError: Option.none(),
+		standing: [],
 		usage: AsyncResult.initial(),
 		usageScope: SpendScope.make({person: Option.none(), range: SPEND_RANGE}),
 		writes: Writes.make({count: 0, feedback: 'success'}),
@@ -250,12 +251,12 @@ it('draws once the people and their devices are read, and says which read could 
 })
 
 it('opens a link on its own waiting request, and says so once somebody answered it', () => {
-	function opened(role: Role, id: UserId) {
+	function opened(role: Role, id: UserId, requested: ListedPerson['requestedAt'] = Option.none()) {
 		return Option.flatMap(
 			linkedRequest(
 				modelOf({
 					people: AsyncResult.success([personOf(LENA, 'lena', role)]),
-					route: GatewayRoute.Home({search: {request: Option.some(id)}})
+					route: GatewayRoute.Home({search: {request: Option.some(id), requested}})
 				})
 			),
 			Struct.get('answered')
@@ -264,12 +265,14 @@ it('opens a link on its own waiting request, and says so once somebody answered 
 	assert.deepStrictEqual(opened('Waiting', LENA), Option.none())
 	assert.deepStrictEqual(opened('Member', LENA), Option.some('lena already has access'))
 	assert.deepStrictEqual(opened('Waiting', UserId.make('github:9')), Option.some('That request was already answered'))
+	// They asked again since: an old link never leads to the newer request.
+	assert.deepStrictEqual(opened('Waiting', LENA, Option.some(now)), Option.some('That request was already answered'))
 })
 
 it('answers only the request its button was drawn for', () => {
 	const asked = Struct.assign(personOf(LENA, 'lena', 'Waiting'), {requestedAt: Option.some(hoursAgo(2))})
 	const press = Schema.decodeSync(Answer)(answerId('approve', asked))
-	assert.deepStrictEqual(press, {act: 'approve', id: LENA, requestedAt: asked.requestedAt})
+	assert.deepStrictEqual(press, {act: 'approve', at: asked.requestedAt, id: LENA})
 	function answers(requestedAt: ListedPerson['requestedAt'], answer = press) {
 		const people = AsyncResult.success([ListedPerson.make({...asked, requestedAt})])
 		return Option.isSome(answerOf(modelOf({people}), answer))
@@ -278,7 +281,20 @@ it('answers only the request its button was drawn for', () => {
 	// They asked again before the press arrived.
 	assert.isFalse(answers(Option.some(now)))
 	// A request kept from before times were recorded has none, nor does its button.
-	const untimed = Schema.decodeSync(Answer)(answerId('deny', {id: LENA, requestedAt: Option.none()}))
+	const untimed = Schema.decodeSync(Answer)(
+		answerId('deny', {id: LENA, requestedAt: Option.none(), since: Option.none()})
+	)
 	assert.isTrue(answers(Option.none(), untimed))
 	assert.isFalse(answers(asked.requestedAt, untimed))
+})
+
+it('says a revoke failed even when an earlier one’s news had taken its row off the list', () => {
+	const first = revoked(modelOf(), 'mac')
+	// The list tells of the first revoke only now, after its Undo and a second revoke.
+	const late = settled({...first, sessions: AsyncResult.success([])})
+	const reply = {attempt: late.deletions.attempts, failure: Option.some('refused' as const)}
+	assert.isFalse(deleteAnswered(late.deletions, reply).failed)
+	const told = deleteAnswered(asListed(late.deletions, reply.attempt), reply)
+	assert.isTrue(told.failed)
+	assert.deepStrictEqual(ids({...modelOf(), deletions: told.deletions}), ids(modelOf()))
 })

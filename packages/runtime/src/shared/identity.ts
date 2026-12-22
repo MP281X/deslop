@@ -31,7 +31,7 @@ export class Person extends Schema.Class<Person, {readonly brand: unique symbol}
 	since: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
 }) {}
 
-// Whether two times name the same request: one asked again is another.
+// Whether two times name the same request or membership: one asked for or given again is another.
 export const isSameRequest = Option.makeEquivalence(DateTime.Equivalence)
 
 export type PersonAct = typeof PersonAct.Type
@@ -116,7 +116,12 @@ export const PeopleRpcs = RpcGroup.make(
 		RpcAdmin
 	),
 	Rpc.make('people.admit', {error: AuthError, payload: AdmitParams, success: Person}).middleware(RpcAdmin),
-	Rpc.make('people.remove', {error: AuthError, payload: {id: UserId}, success: Person}).middleware(RpcAdmin)
+	Rpc.make('people.remove', {
+		error: AuthError,
+		// Since when the member it was asked about has been in, so it never takes out someone let in again meanwhile. An iPhone app from before leaves it out.
+		payload: {id: UserId, since: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis)},
+		success: Person
+	}).middleware(RpcAdmin)
 ).middleware(RpcMember)
 
 // The account asking for itself, and whether this browser can sign out of it.

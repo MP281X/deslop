@@ -1,4 +1,4 @@
-import {Array, Option, Record, Result, Struct, pipe} from 'effect'
+import {Array, Option, Predicate, Record, Result, Struct, pipe} from 'effect'
 
 import {SIGN_OUT} from '@deslop/components/components'
 import {noneWithin} from '@deslop/components/format'
@@ -18,12 +18,11 @@ import {ACTS} from '@deslop/runtime/shared/identity'
 
 import {GatewayRoute} from '#reads'
 
-import {EVERYONE, PEOPLE_GROUPS} from './screen.ts'
+import {EVERYONE, PEOPLE_GROUPS, linkedRow} from './screen.ts'
 import type {Person} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
 import {requestPath} from '#people/contract.ts'
-import {answerId} from '#people/screen.ts'
 import {personAction} from '#people/web.ts'
 import {SpendRange} from '#usage/contract.ts'
 import {spendBars, spendFlow, spendLead} from '#usage/web.ts'
@@ -46,11 +45,8 @@ function requestRow(h: WebHost, screen: ListedScreen, person: Request) {
 				Avatar(h, {initial: person.mark.initial, url: person.mark.url}),
 				RowTarget(
 					h,
-					{href: requestPath(person.id), open: link => screen.openRequest(link, ROW_OPEN, person.id)},
-					{
-						current: Option.exists(screen.linked, linked => linked.id === person.id),
-						label: `${person.name}, ${person.line}`
-					}
+					{href: requestPath(person), open: link => screen.openRequest(link, ROW_OPEN, person)},
+					{current: Option.contains(linkedRow(screen), person.id), label: `${person.name}, ${person.line}`}
 				)
 					.attr('title', person.name)
 					.children(person.name),
@@ -76,8 +72,8 @@ function personTarget(screen: ListedScreen, person: UserId) {
 // What a person spent, and for a member an admin may remove, Remove in its place and in the heading's menu.
 function personEnd(h: WebHost, screen: ListedScreen, person: Person) {
 	const spent = Option.getOrUndefined(Option.flatMap(screen.usage, usage => Record.get(usage.people, person.id)))
-	if (!person.removable) return {trailing: spent}
-	const id = answerId('remove', person)
+	const id = Option.getOrUndefined(person.remove)
+	if (Predicate.isUndefined(id)) return {trailing: spent}
 	const label = `${ACTS.remove.label} ${person.name}`
 	const disabled = Option.isSome(screen.answering)
 	return {
@@ -114,7 +110,7 @@ export function directory(h: WebHost, screen: ListedScreen) {
 			List<never, PeopleRow>(h, {
 				columns: [NAME, END],
 				// Only a link to one request marks a row, which it then brings into view.
-				current: Option.map(screen.linked, Struct.get('id')),
+				current: linkedRow(screen),
 				groups: [
 					{
 						count: screen.requests.length,

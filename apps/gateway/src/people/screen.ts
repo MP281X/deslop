@@ -43,7 +43,7 @@ import {RequestTime} from './contract.ts'
 
 import {lastActiveOf} from '#sessions/screen.ts'
 
-// What a button writes for a request whose time was never recorded, and for someone who asks for nothing.
+// What a button writes for a request or a membership whose time was never recorded.
 const UNTIMED = 'untimed'
 
 export type PeopleRead = typeof PeopleRead.Type
@@ -56,10 +56,27 @@ export class AdmissionTarget extends Schema.Class<AdmissionTarget, {readonly bra
 	'gateway/AdmissionTarget'
 )({
 	act: PersonAct,
-	id: UserId,
-	// The request it answers, for an approval or a denial.
-	requestedAt: ListedPerson.fields.requestedAt
+	// What it was drawn for: the time of the request an approval or a denial answers, or since when the member a removal takes out has been in. Someone who asked again or came back since is another.
+	at: ListedPerson.fields.requestedAt,
+	id: UserId
 }) {}
+
+// Who an act is about, with the times that tell one request or membership of theirs from the next.
+export type Actable = {
+	readonly id: UserId
+	readonly requestedAt: ListedPerson['requestedAt']
+	readonly since: ListedPerson['since']
+}
+
+// The time that names what an act on a person is about.
+function actedAt(person: Actable, act: PersonAct) {
+	return act === 'remove' ? person.since : person.requestedAt
+}
+
+// Whether an act was drawn for the person as they stand now.
+export function isDrawnFor(person: Actable, answer: Answer) {
+	return isSameRequest(actedAt(person, answer.act), answer.at)
+}
 
 // An admin's write to one person, approve, deny or remove, from when it is sent until the people read shows it. The list shows it done from the moment it is sent.
 export class Admission extends Schema.Class<Admission, {readonly brand: unique symbol}>('gateway/Admission')({
@@ -69,38 +86,39 @@ export class Admission extends Schema.Class<Admission, {readonly brand: unique s
 }) {
 	// A write sent for this person, not yet acknowledged.
 	static sent(target: AdmissionTarget) {
-		return Admission.make({...Struct.pick(target, ['act', 'id', 'requestedAt']), error: Option.none(), pending: true})
+		return Admission.make({...Struct.pick(target, ['act', 'at', 'id']), error: Option.none(), pending: true})
 	}
 
 	// A write the server refused stays, with why, until dismissed; an accepted one stays shown until the directory reflects it.
 	static settled(admission: Admission, error: Option.Option<string>) {
-		return Admission.make({...Struct.pick(admission, ['act', 'id', 'requestedAt']), error, pending: false})
+		return Admission.make({...Struct.pick(admission, ['act', 'at', 'id']), error, pending: false})
 	}
 
-	// Whether the people read already shows the accepted write: an answered request no longer waits, whether or not its person asked again since, and a removed member is gone.
+	// Whether the people read already shows the accepted write: an answered request no longer waits and a removed member is gone, whether or not that person asked again or came back since.
 	static shown(admission: Schema.Struct.Type<typeof AdmissionTarget.fields>, people: readonly ListedPerson[]) {
-		const person = Array.findFirst(people, found => found.id === admission.id)
-		if (admission.act === 'remove') return Option.isNone(person)
-		return !Option.exists(
-			person,
-			found => found.role === 'Waiting' && isSameRequest(found.requestedAt, admission.requestedAt)
+		return !Array.some(
+			people,
+			found =>
+				found.id === admission.id &&
+				(admission.act === 'remove' || found.role === 'Waiting') &&
+				isDrawnFor(found, admission)
 		)
 	}
 }
 
 export type Answer = typeof Answer.Type
-// A press on a person's button, naming the very request it was drawn for: a newer one from the same person needs its own.
+// A press on a person's button, naming the very request or membership it was drawn for: a newer one of the same person needs its own.
 export const Answer = pipe(
 	// The time stands last, since an id holds a colon too.
 	Schema.TemplateLiteralParser([PersonAct, ':', UserId, ':', Schema.Union([Schema.Literal(UNTIMED), RequestTime])]),
 	Schema.decodeTo(Schema.toType(Schema.Struct(AdmissionTarget.fields)), {
 		decode: SchemaGetter.transform(parts => ({
 			act: parts[0],
-			id: parts[2],
-			requestedAt: parts[4] === UNTIMED ? Option.none() : Option.some(parts[4])
+			at: parts[4] === UNTIMED ? Option.none() : Option.some(parts[4]),
+			id: parts[2]
 		})),
 		encode: SchemaGetter.transform(answer =>
-			Tuple.make(answer.act, ':', answer.id, ':', Option.getOrElse(answer.requestedAt, Function.constant(UNTIMED)))
+			Tuple.make(answer.act, ':', answer.id, ':', Option.getOrElse(answer.at, Function.constant(UNTIMED)))
 		)
 	})
 )
@@ -108,6 +126,7 @@ export const Answer = pipe(
 // The person an admin is asked to confirm denying or removing.
 export class Asking extends Schema.Class<Asking, {readonly brand: unique symbol}>('gateway/Asking')({
 	act: AskedAct,
+	at: AdmissionTarget.fields.at,
 	id: UserId
 }) {}
 
@@ -118,14 +137,17 @@ export const peopleFields = {
 	asking: Schema.OptionFromOptional(Asking),
 	// Empty until an answer is sent on this page; an answered row keeps its place in it until the directory reflects it.
 	frame: Schema.Array(ListedPerson),
-	people: PeopleRead
+	people: PeopleRead,
+	// The requests in the order they have stood long enough to be seen, so a tap meant for one never answers the next, moved up under the finger.
+	standing: Schema.Array(UserId)
 }
 export const peopleMessages = {
 	Admission: {error: Schema.OptionFromOptionalKey(Schema.String), id: UserId, viewer: UserId},
 	Answer: {answer: Answer},
 	CancelAsk: {},
 	Confirm: {act: AskedAct, id: UserId},
-	People: {result: PeopleRead, viewer: UserId}
+	People: {result: PeopleRead, viewer: UserId},
+	Stood: {requests: Schema.Array(UserId)}
 }
 
 // An answer is on its way, so no other answer can be given yet.
@@ -195,6 +217,7 @@ function personRow(person: ListedPerson, now: DateTime.Utc) {
 		// Which request its buttons answer.
 		requestedAt: person.requestedAt,
 		role: person.role,
+		since: person.since,
 		source,
 		// How long a request has waited, as its row says it: `2h ago`.
 		waited: Option.match(asked, {onNone: () => STATUS.waiting, onSome: at => agoOf(at, now)}),
@@ -202,11 +225,40 @@ function personRow(person: ListedPerson, now: DateTime.Utc) {
 	}
 }
 
-// Whether an act fits a person as the rows show them: a request approved and not refused is a member until the read says so, so Remove already fits.
-export function fits(person: {readonly id: UserId; readonly role: Role}, act: PersonAct, answers: readonly Answer[]) {
-	const approved =
-		person.role === 'Waiting' && Array.some(answers, answer => answer.id === person.id && answer.act === 'approve')
-	return Array.contains(actsFor(approved ? 'Member' : person.role), act)
+// Whether an act fits a person as the rows show them: once answered, nothing does until the read has it, so a second press never sends another.
+export function fits(person: Actable & {readonly role: Role}, act: PersonAct, answers: readonly Answer[]) {
+	return (
+		Array.contains(actsFor(person.role), act) &&
+		!Array.some(answers, answer => answer.id === person.id && isDrawnFor(person, answer))
+	)
+}
+
+// The requests an admin sees waiting, in the order their rows stand: as when the first answer was sent, then those since.
+export function requestsOf(model: {
+	readonly answered: readonly AdmissionTarget[]
+	readonly frame: readonly ListedPerson[]
+	readonly people: PeopleRead
+}) {
+	const read = Option.getOrElse(readValue(model.people), Array.empty<ListedPerson>)
+	const known = Record.fromIterableWith(read, person => Tuple.make(person.id, person))
+	const framed = Record.fromIterableWith(model.frame, person => Tuple.make(person.id, person.id))
+	return pipe(
+		[
+			...Array.getSomes(Array.map(model.frame, person => Record.get(known, person.id))),
+			...Array.filter(read, person => !Record.has(framed, person.id))
+		],
+		Array.filter(person => person.role === 'Waiting' && fits(person, 'deny', model.answered)),
+		Array.map(Struct.get('id'))
+	)
+}
+
+// Whether a request has stood in its place long enough to be the one a tap means.
+export function hasStood(model: Parameters<typeof requestsOf>[0] & {readonly standing: readonly UserId[]}, id: UserId) {
+	return pipe(
+		requestsOf(model),
+		Array.findFirstIndex(found => found === id),
+		Option.exists(index => pipe(model.standing, Array.get(index), Option.contains(id)))
+	)
 }
 
 // The question before an admin denies or removes someone, for as long as that act still fits them as the rows show them.
@@ -215,7 +267,10 @@ export function questionOf(people: PeopleRead, asking: Option.Option<Asking>, an
 		pipe(
 			readValue(people),
 			Option.flatMap(rows =>
-				Array.findFirst(rows, person => person.id === asked.id && fits(person, asked.act, answers))
+				Array.findFirst(
+					rows,
+					person => person.id === asked.id && isDrawnFor(person, asked) && fits(person, asked.act, answers)
+				)
 			),
 			Option.map(person => ({
 				act: asked.act,
@@ -318,10 +373,6 @@ export function actionLabel(act: PersonAct) {
 }
 
 // What an act's control names, which `Answer` reads back.
-export function answerId(
-	act: PersonAct,
-	person: {readonly id: UserId; readonly requestedAt?: ListedPerson['requestedAt']}
-) {
-	const asked = Option.flatten(Option.fromUndefinedOr(person.requestedAt))
-	return `${act}:${person.id}:${Option.match(asked, {onNone: Function.constant(UNTIMED), onSome: DateTime.toEpochMillis})}` as const
+export function answerId(act: PersonAct, person: Actable) {
+	return `${act}:${person.id}:${Option.match(actedAt(person, act), {onNone: Function.constant(UNTIMED), onSome: DateTime.toEpochMillis})}` as const
 }

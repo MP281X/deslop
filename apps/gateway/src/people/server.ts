@@ -135,7 +135,10 @@ export class People extends Context.Service<
 			fullName: Option.Option<string>,
 			tailnet: boolean
 		) => Effect.Effect<Member, AuthError>
-		readonly remove: (id: UserId, admin: Admin) => Effect.Effect<Person, AuthError>
+		readonly remove: (
+			member: {readonly id: UserId; readonly since: ListedPerson['since']},
+			admin: Admin
+		) => Effect.Effect<Person, AuthError>
 		readonly watch: (admin: Admin) => Stream.Stream<readonly ListedPerson[], PeopleReadError>
 	}
 >()('@deslop/gateway/people/server/People') {
@@ -311,14 +314,14 @@ export class People extends Context.Service<
 						asAuthError('Cannot register the person')
 					),
 					remove: Effect.fn('People.remove')(
-						function* (id) {
-							if (isAdmin(admins, id)) {
+						function* (member) {
+							if (isAdmin(admins, member.id)) {
 								return yield* AuthError.make({
 									message: 'Admins cannot be removed',
 									reason: AuthReason.cases.Refused.make({})
 								})
 							}
-							const row = yield* existing(id)
+							const row = yield* existing(member.id)
 							// Only a member is removed; a request is answered with Deny, which keeps what the tailnet lets them do.
 							if (personOf(admins, row).role !== 'Member') {
 								return yield* AuthError.make({
@@ -326,7 +329,13 @@ export class People extends Context.Service<
 									reason: AuthReason.cases.Failed.make({})
 								})
 							}
-							yield* removeRow(id)
+							if (Option.isSome(member.since) && !isSameRequest(row.since, member.since)) {
+								return yield* AuthError.make({
+									message: 'This person was let in again since. Nothing changed.',
+									reason: AuthReason.cases.Failed.make({})
+								})
+							}
+							yield* removeRow(member.id)
 							return personOf(admins, row)
 						},
 						mutate,

@@ -14,7 +14,9 @@ import {
 	Asking,
 	answeredRows,
 	fits,
+	hasStood,
 	questionOf,
+	requestsOf,
 	shownAnswers,
 	peopleGroups,
 	peopleOf,
@@ -110,7 +112,7 @@ it('keeps actionable service failures visible', () => {
 })
 
 function sentAnswer(act: PersonAct, id: string) {
-	return Option.some(Admission.sent(AdmissionTarget.make({act, id: UserId.make(id), requestedAt: Option.none()})))
+	return Option.some(Admission.sent(AdmissionTarget.make({act, at: Option.none(), id: UserId.make(id)})))
 }
 
 function shownAfter(act: PersonAct, id: string) {
@@ -161,7 +163,7 @@ it('keeps an accepted answer done while the next request is answered, before the
 		],
 		NOW
 	)
-	const accepted = [AdmissionTarget.make({act: 'approve', id: UserId.make('github:2'), requestedAt: Option.none()})]
+	const accepted = [AdmissionTarget.make({act: 'approve', at: Option.none(), id: UserId.make('github:2')})]
 	assert.deepStrictEqual(lines(answeredRows(rows, shownAnswers(accepted, sentAnswer('deny', 'github:4')))), [
 		'ada: Allowed · GitHub',
 		'grace: Denied · GitHub',
@@ -177,8 +179,8 @@ it('keeps each answered row in its place once the read has moved it, until the p
 	// The read now has ada as a member and grace gone; a new request arrived.
 	const read = peopleRows([personOf('github:5', 'linus', 'Waiting'), ken, personOf('github:2', 'ada', 'Member')], NOW)
 	const answers = [
-		AdmissionTarget.make({act: 'approve', id: UserId.make('github:2'), requestedAt: Option.none()}),
-		AdmissionTarget.make({act: 'deny', id: UserId.make('github:4'), requestedAt: Option.none()})
+		AdmissionTarget.make({act: 'approve', at: Option.none(), id: UserId.make('github:2')}),
+		AdmissionTarget.make({act: 'deny', at: Option.none(), id: UserId.make('github:4')})
 	]
 	const groups = peopleGroups(answeredRows(read, answers, frame))
 	assert.deepStrictEqual(lines(groups.waiting), [
@@ -194,7 +196,7 @@ it('keeps each answered row in its place once the read has moved it, until the p
 	const removed = standingOf(
 		peopleGroups(
 			answeredRows(peopleRows([ken], NOW), [
-				AdmissionTarget.make({act: 'remove', id: UserId.make('github:3'), requestedAt: Option.none()})
+				AdmissionTarget.make({act: 'remove', at: Option.none(), id: UserId.make('github:3')})
 			])
 		)
 	)
@@ -210,7 +212,7 @@ it('lists everyone but the admin reading', () => {
 
 it('keeps an accepted answer shown until the people read reflects it', () => {
 	const accepted = Admission.settled(
-		Admission.sent(AdmissionTarget.make({act: 'approve', id: UserId.make('github:2'), requestedAt: Option.none()})),
+		Admission.sent(AdmissionTarget.make({act: 'approve', at: Option.none(), id: UserId.make('github:2')})),
 		Option.none()
 	)
 	assert.isFalse(Admission.shown(accepted, [personOf('github:2', 'ada', 'Waiting')]))
@@ -219,27 +221,47 @@ it('keeps an accepted answer shown until the people read reflects it', () => {
 	assert.isTrue(Admission.shown(accepted, [personOf('github:2', 'ada', 'Waiting', {requestedAt: Option.some(NOW)})]))
 	const removed = Admission.make({
 		act: 'remove',
+		at: Option.none(),
 		error: Option.none(),
 		id: UserId.make('github:3'),
-		pending: false,
-		requestedAt: Option.none()
+		pending: false
 	})
 	assert.isFalse(Admission.shown(removed, [personOf('github:3', 'ken', 'Member')]))
 	assert.isTrue(Admission.shown(removed, []))
+	// Let in again since: another membership.
+	assert.isTrue(Admission.shown(removed, [personOf('github:3', 'ken', 'Member', {since: Option.some(NOW)})]))
 })
 
-it('lets an admin remove a request they approved before the read shows it as a member', () => {
-	const person = personOf('github:2', 'ada', 'Waiting')
-	const approved = [AdmissionTarget.make({act: 'approve', id: person.id, requestedAt: Option.none()})]
-	assert.deepStrictEqual(
-		[fits(person, 'remove', []), fits(person, 'remove', approved), fits(person, 'approve', approved)],
-		[false, true, false]
-	)
-	const asking = Option.some(Asking.make({act: 'remove', id: person.id}))
-	const people = AsyncResult.success([person])
-	assert.isTrue(Option.isNone(questionOf(people, asking, [])))
-	assert.deepStrictEqual(
-		Option.map(questionOf(people, asking, approved), Struct.get('label')),
-		Option.some('Remove @ada?')
-	)
+it('offers nothing more on someone already answered, until they ask again or are let in again', () => {
+	const ada = personOf('github:2', 'ada', 'Waiting')
+	const again = personOf('github:2', 'ada', 'Waiting', {requestedAt: Option.some(NOW)})
+	for (const act of ['approve', 'deny'] as const) {
+		const answers = [AdmissionTarget.make({act, at: Option.none(), id: ada.id})]
+		assert.deepStrictEqual([fits(ada, 'approve', []), fits(ada, 'approve', answers)], [true, false])
+		assert.isFalse(fits(ada, 'deny', answers))
+		assert.isTrue(fits(again, 'deny', answers))
+	}
+})
+
+it('asks to remove only the very membership the question was about', () => {
+	const ken = personOf('github:3', 'ken', 'Member', {since: Option.some(hoursAgo(5))})
+	const asking = Option.some(Asking.make({act: 'remove', at: ken.since, id: ken.id}))
+	function asked(person: ListedPerson) {
+		return Option.map(questionOf(AsyncResult.success([person]), asking, []), Struct.get('label'))
+	}
+	assert.deepStrictEqual(asked(ken), Option.some('Remove @ken?'))
+	assert.isTrue(Option.isNone(asked(personOf('github:3', 'ken', 'Member', {since: Option.some(NOW)}))))
+})
+
+it('answers a request only once it has stood in its place, never the one that moved up under the finger', () => {
+	const [ada, grace] = [personOf('github:2', 'ada', 'Waiting'), personOf('github:4', 'grace', 'Waiting')] as const
+	const before = {answered: [], frame: [], people: AsyncResult.success([ada, grace])}
+	const standing = requestsOf(before)
+	assert.isTrue(hasStood({...before, standing}, grace.id))
+	const after = {...before, answered: [AdmissionTarget.make({act: 'approve', at: Option.none(), id: ada.id})]}
+	assert.isFalse(hasStood({...after, standing}, grace.id))
+	assert.isTrue(hasStood({...after, standing: requestsOf(after)}, grace.id))
+	// Nor does one that just arrived above push another under it.
+	const arrived = {...before, people: AsyncResult.success([personOf('github:5', 'linus', 'Waiting'), ada, grace])}
+	assert.isFalse(hasStood({...arrived, standing}, ada.id))
 })

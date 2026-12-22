@@ -64,7 +64,7 @@ export const peopleHandlers = PeopleRpcs.toLayer(
 				return yield* people.admit(input, yield* CurrentAdmin)
 			}),
 			'people.remove': Effect.fnUntraced(function* (input) {
-				return yield* people.remove(input.id, yield* CurrentAdmin)
+				return yield* people.remove(input, yield* CurrentAdmin)
 			}),
 			'people.watch': () => Stream.unwrap(Effect.map(CurrentAdmin, people.watch))
 		}

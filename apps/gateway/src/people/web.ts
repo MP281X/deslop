@@ -47,7 +47,7 @@ export function peopleAnswer(
 		h,
 		Array.map([...people.waiting, ...people.members], person => ({
 			end: person.waiting
-				? LinkButton(h, {href: new URL(requestPath(person.id), gateway).href}).children('Answer')
+				? LinkButton(h, {href: new URL(requestPath(person), gateway).href}).children('Answer')
 				: person.age,
 			key: person.id,
 			lead: Avatar(h, {initial: person.mark.initial, url: person.mark.url}),

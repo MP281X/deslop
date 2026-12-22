@@ -390,7 +390,7 @@ it.layer(
 			assert.deepStrictEqual(yield* check, ['member', 'member', 'denied'])
 			yield* sessions.remove(phone.id, ID)
 			assert.deepStrictEqual(yield* check, ['denied', 'member', 'denied'])
-			yield* people.remove(ID, admin)
+			yield* people.remove({id: ID, since: Option.none()}, admin)
 			assert.deepStrictEqual(yield* check, ['denied', 'denied', 'denied'])
 			// An admin's own session is an admin's without any stored answer, as Identity sees it.
 			const signedIn = yield* people.register(admin, Option.none(), false)

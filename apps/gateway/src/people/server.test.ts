@@ -9,7 +9,7 @@ import {TestClock} from 'effect/testing'
 import {requireAdmin} from '@deslop/runtime/server/auth'
 import {Origins} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
-import {User, UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, User, UserId} from '@deslop/runtime/shared/auth'
 import {AdmitParams} from '@deslop/runtime/shared/identity'
 
 import {People} from './server.ts'
@@ -245,7 +245,11 @@ it.layer(layer())(test =>
 			yield* people.register(user, Option.none(), false)
 			yield* people.admit(yield* answerTo(user.id, {allow: false}), admin)
 			assert.deepStrictEqual(Option.map(yield* people.bound(tailnetId), Struct.get('id')), Option.some(user.id))
-			yield* people.remove(user.id, admin)
+			// Asked about an earlier membership, a removal takes nobody out.
+			const stale = yield* Effect.flip(people.remove({id: user.id, since: Option.some(DateTime.makeUnsafe(1))}, admin))
+			assert.instanceOf(stale, AuthError)
+			assert.isTrue(Option.isSome(yield* people.bound(tailnetId)))
+			yield* people.remove({id: user.id, since: Option.none()}, admin)
 			assert.isTrue(Option.isNone(yield* people.bound(tailnetId)))
 			yield* people.bind(tailnetId, other.id)
 			assert.deepStrictEqual(Option.map(yield* people.bound(tailnetId), Struct.get('id')), Option.some(other.id))
@@ -284,7 +288,7 @@ it.layer(layer())(test =>
 			)
 			const waiting = {id: UserId.make('github:8'), name: 'waiting'}
 			yield* people.register(waiting, Option.none(), false)
-			const refused = yield* Effect.flip(people.remove(waiting.id, admin))
+			const refused = yield* Effect.flip(people.remove({id: waiting.id, since: Option.none()}, admin))
 			assert.equal(refused.reason._tag, 'Failed')
 			assert.deepStrictEqual(
 				Option.flatMap(yield* people.find(waiting.id), Struct.get('status')),

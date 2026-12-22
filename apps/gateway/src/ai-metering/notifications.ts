@@ -72,7 +72,7 @@ export function gatewayNotices(state: {
 				body: 'Signed in with GitHub',
 				id: NoticeId.make(`access:${person.id}:${DateTime.toEpochMillis(person.requestedAt)}`),
 				level: 'time-sensitive',
-				path: Option.some(requestPath(person.id)),
+				path: Option.some(requestPath({id: person.id, requestedAt: Option.some(person.requestedAt)})),
 				subject: Option.some(person.id),
 				thread: 'access',
 				title: `${person.name} wants access`

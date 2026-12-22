@@ -10,7 +10,7 @@ import {observe} from '@deslop/runtime/client/atom'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError, UserId} from '@deslop/runtime/shared/auth'
-import {SignedAccount, isSameRequest} from '@deslop/runtime/shared/identity'
+import {ListedPerson, SignedAccount} from '@deslop/runtime/shared/identity'
 
 import type {GatewayScreen, ShellScreen} from '#app'
 import {Admit, GatewayReadFailure, GatewayReads, GatewayRoute, Remove, ReturnTo, isHome, readValue} from '#reads'
@@ -18,7 +18,15 @@ import {Admit, GatewayReadFailure, GatewayReads, GatewayRoute, Remove, ReturnTo,
 import {WAITING_TITLE} from './shared.ts'
 
 import {keysFields, keysMessages} from '#ai-proxy/screen.ts'
-import {AdmissionTarget, fits, isPending, peopleFields, peopleMessages, shownAnswers} from '#people/screen.ts'
+import {
+	AdmissionTarget,
+	fits,
+	isDrawnFor,
+	isPending,
+	peopleFields,
+	peopleMessages,
+	shownAnswers
+} from '#people/screen.ts'
 import type {Answer} from '#people/screen.ts'
 import {revokeFields, revokeMessages} from '#revokes/screen.ts'
 import {sessionsFields, sessionsMessages} from '#sessions/screen.ts'
@@ -82,7 +90,7 @@ export const Message = UiSchema.TaggedEnum({
 	// The bar's query, edited.
 	Highlight: {model: Schema.String},
 	// A person an admin opens, or everyone.
-	OpenRequest: {id: UserId},
+	OpenRequest: {id: UserId, requestedAt: ListedPerson.fields.requestedAt},
 	Pick: {person: Schema.OptionFromOptional(UserId)},
 	Route: {route: GatewayRoute}
 })
@@ -146,7 +154,7 @@ export function answeringAdmin(model: Model) {
 	)
 }
 
-// The act a choice gives an admin, on the request it was drawn for, while no other write is on its way and the act still fits the person.
+// The act a choice gives an admin, on the request or membership it was drawn for, while no other write is on its way and the act still fits the person.
 export function answerOf(model: Model, answer: Answer) {
 	return Option.all({
 		admin: answeringAdmin(model),
@@ -158,7 +166,7 @@ export function answerOf(model: Model, answer: Answer) {
 					person =>
 						person.id === answer.id &&
 						fits(person, answer.act, shownAnswers(model.answered, model.admission)) &&
-						(answer.act === 'remove' || isSameRequest(person.requestedAt, answer.requestedAt))
+						isDrawnFor(person, answer)
 				)
 			),
 			Option.map(() => AdmissionTarget.make(answer))
@@ -173,9 +181,9 @@ export function actOn(viewer: UserId, answer: AdmissionTarget) {
 			Message.Admission({error: Option.some(error.message), id: answer.id, viewer}),
 		onSuccess: () => Message.Admission({error: Option.none(), id: answer.id, viewer})
 	}
-	if (answer.act === 'remove') return pipe(Remove.make({id: answer.id}), Command.match(settle))
+	if (answer.act === 'remove') return pipe(Remove.make({id: answer.id, since: answer.at}), Command.match(settle))
 	return pipe(
-		Admit.make({allow: answer.act === 'approve', ...Struct.pick(answer, ['id', 'requestedAt'])}),
+		Admit.make({allow: answer.act === 'approve', id: answer.id, requestedAt: answer.at}),
 		Command.match(settle)
 	)
 }

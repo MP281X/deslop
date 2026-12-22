@@ -1,4 +1,4 @@
-import {Array, Option, Struct, pipe} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -24,7 +24,6 @@ import type {ListedScreen} from './screen.ts'
 import {replaceSheet} from '#ai-proxy/iphone.ts'
 import {beside, main, sidebarItems} from '#home/iphone.ts'
 import {EVERYONE} from '#home/screen.ts'
-import {answerId} from '#people/screen.ts'
 import {SpendRange} from '#usage/contract.ts'
 
 // How wide the people stand beside the spend, so its flow keeps the rest.
@@ -116,13 +115,13 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 			controls: {
 				actions: pipe(
 					screen.person,
-					Option.filter(Struct.get('removable')),
+					Option.flatMap(person => Option.map(person.remove, id => ({id, name: person.name}))),
 					Option.toArray,
 					Array.map(person =>
 						Control.cases.Command.make({
 							destructive: true,
 							disabled: Option.isSome(screen.answering),
-							id: answerId('remove', person),
+							id: person.id,
 							label: `${ACTS.remove.label} ${person.name}`,
 							symbol: Option.some(ACTS.remove.symbol)
 						})

@@ -10,14 +10,14 @@ import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {sections} from '@deslop/components/sections'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import type {SessionId, UserId} from '@deslop/runtime/shared/auth'
-import {ListedPerson} from '@deslop/runtime/shared/identity'
+import {ListedPerson, isSameRequest} from '@deslop/runtime/shared/identity'
 import type {SignedAccount} from '@deslop/runtime/shared/identity'
 
 import {GatewayRoute, isHome, readValue} from '#reads'
 import type {Reader} from '#reads'
 
 import type {Model} from '#identity/screen.ts'
-import {problem} from '#people/screen.ts'
+import {answerId, problem} from '#people/screen.ts'
 import type {PersonRow} from '#people/screen.ts'
 import {canRevoke, shown} from '#revokes/screen.ts'
 import {Revocable} from '#revokes/shared.ts'
@@ -90,17 +90,33 @@ export function linkedRequest(model: Model) {
 		return Option.none<LinkedRequest>()
 	}
 	const people = model.people.value
+	const requested = model.route.search.requested
 	return Option.map(model.route.search.request, id => ({
 		answered: pipe(
 			people,
 			Array.findFirst(person => person.id === id),
 			Option.match({
 				onNone: () => Option.some('That request was already answered'),
-				onSome: person => (person.role === 'Waiting' ? Option.none() : Option.some(`${person.name} already has access`))
+				onSome: person => {
+					if (person.role !== 'Waiting') return Option.some(`${person.name} already has access`)
+					// They asked again since: the link's own request was answered.
+					return Option.isSome(requested) && !isSameRequest(requested, person.requestedAt)
+						? Option.some('That request was already answered')
+						: Option.none()
+				}
 			})
 		),
 		id
 	}))
+}
+
+// The row a link opened on, which stands out while its own request still waits.
+export function linkedRow(screen: {readonly linked: Option.Option<LinkedRequest>}) {
+	return pipe(
+		screen.linked,
+		Option.filter(linked => Option.isNone(linked.answered)),
+		Option.map(Struct.get('id'))
+	)
 }
 
 export function deviceSymbol(os: string): SFSymbol {
@@ -141,11 +157,12 @@ export function seatsOf(
 		Array.dedupeWith((one, other) => one.id === other.id),
 		Array.map(person => ({
 			...person,
-			// An admin stays; anyone else let in can be removed. It cannot be undone, so it is the one act that asks first.
-			removable: pipe(
+			// An admin stays; anyone else let in can be removed. It cannot be undone, so it is the one act that asks first, about this very membership.
+			remove: pipe(
 				known,
 				HashMap.get(person.id),
-				Option.exists(found => found.role === 'Member')
+				Option.filter(found => found.role === 'Member'),
+				Option.map(found => answerId('remove', found))
 			),
 			seats: [
 				...pipe(
@@ -208,7 +225,7 @@ export function chosenPerson(model: Model) {
 
 // The same page over `person`, or everyone, done with the request a link opened on.
 export function personRoute(route: Extract<GatewayRoute, {_tag: 'Home'}>, person: Option.Option<UserId>) {
-	return GatewayRoute.Home({search: {...route.search, person, request: Option.none()}})
+	return GatewayRoute.Home({search: {...route.search, person, request: Option.none(), requested: Option.none()}})
 }
 
 // Whether the live reads still know someone, or have yet to say.

@@ -42,6 +42,7 @@ import {RpcContracts} from '#contracts'
 
 import {AiKeyEntry, AiSetKey} from '#ai-proxy/contract.ts'
 import type {KeyUndo} from '#ai-proxy/contract.ts'
+import {RequestTime} from '#people/contract.ts'
 import {Revocable} from '#revokes/shared.ts'
 import {SPEND_RANGE, SpendRange} from '#usage/contract.ts'
 
@@ -68,7 +69,11 @@ export const GatewayRoute = Route.union({
 			// The span the spend reads over; thirty days when none is chosen, or a link names one no longer offered.
 			range: Schema.OptionFromOptional(SpendRange).pipe(Schema.catchDecoding(() => Effect.succeedSome(Option.none()))),
 			// The sign-in request a link opened on, brought into view; opening it answers nothing.
-			request: Schema.OptionFromOptional(UserId)
+			request: Schema.OptionFromOptional(UserId),
+			// When that request was made, so a link to one already answered never leads to a newer one.
+			requested: Schema.OptionFromOptional(RequestTime).pipe(
+				Schema.catchDecoding(() => Effect.succeedSome(Option.none()))
+			)
 		}
 	}),
 	NotFound: Route.make('/*')
@@ -178,8 +183,8 @@ const makeReads = Effect.fnUntraced(function* () {
 				'afterAdmission'
 			)
 		),
-		remove: Effect.fnUntraced(function* (id: UserId) {
-			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('people.remove', {id}))
+		remove: Effect.fnUntraced(function* (input: {readonly id: UserId; readonly since: ListedPerson['since']}) {
+			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('people.remove', input))
 		}),
 		removeKey: Effect.fnUntraced(function* (key: KeyUndo) {
 			yield* writeOutcome(
@@ -257,13 +262,13 @@ export class Admit extends Command.Service<Admit>()('Gateway/Admit', {
 }
 
 export class Remove extends Command.Service<Remove>()('Gateway/Remove', {
-	args: {id: UserId},
+	args: {id: UserId, since: ListedPerson.fields.since},
 	error: GatewayWriteFailure
 }) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* GatewayReads
-			return args => reads.remove(args.id)
+			return args => reads.remove(args)
 		})
 	)
 }
@@ -314,7 +319,8 @@ export const revoker = Effect.fn('Gateway.revoker')(function* (reads: RevokeCall
 						RevokeFailure.make({
 							kind: Match.value(error).pipe(
 								// A revoke nobody confirmed puts its row back, as one never sent does: what may still work must not look revoked.
-								Match.when({outcome: 'uncertain'}, () => (request.undo ? ('unsure' as const) : ('unsent' as const))),
+								// An Undo nobody confirmed leaves it to the list too, and is not offered again: it may have landed.
+								Match.when({outcome: 'uncertain'}, () => (request.undo ? ('refused' as const) : ('unsent' as const))),
 								Match.when(Schema.is(WriteError), Function.constant('unsent' as const)),
 								Match.orElse(Function.constant('refused' as const))
 							),

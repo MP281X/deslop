@@ -21,6 +21,7 @@ import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {
 	NO_DELETIONS,
+	OPEN_SETTLES,
 	UNDO_SHOWN,
 	deleteAnswered,
 	deleteRow,
@@ -91,10 +92,13 @@ import {
 	peopleGroups,
 	peopleOf,
 	problem,
-	questionOf
+	hasStood,
+	questionOf,
+	requestsOf
 } from '#people/screen.ts'
-import type {PersonRow} from '#people/screen.ts'
+import type {Actable, PersonRow} from '#people/screen.ts'
 import {
+	asListed,
 	canRevoke,
 	forgotten,
 	listed,
@@ -224,6 +228,7 @@ const Screen = Component.define({
 		route: $.props.route,
 		sessions: AsyncResult.initial(),
 		signInError: Option.none(),
+		standing: [],
 		usage: AsyncResult.initial(),
 		usageScope: SpendScope.make({person: Option.none(), range: rangeOf($.props.route)}),
 		writes: Writes.make({count: 0, feedback: 'success'})
@@ -279,7 +284,9 @@ const Screen = Component.define({
 			},
 			manage: p.part(chooseToolbar(AiProvider, choice => Message.OpenReplaceKey({provider: choice.id}))),
 			openPerson: p.part((el, event: string, id: UserId) => el.on(event, Message.Pick({person: Option.some(id)}))),
-			openRequest: p.part((el, event: string, id: UserId) => el.on(event, Message.OpenRequest({id}))),
+			openRequest: p.part((el, event: string, person: Actable) =>
+				el.on(event, Message.OpenRequest(Struct.pick(person, ['id', 'requestedAt'])))
+			),
 			// Another span's or person's spend is on its way; the last one's stays until it lands.
 			pending: !isSameScope(model.usageScope, picked),
 			pick: p.part(
@@ -418,6 +425,7 @@ const Screen = Component.define({
 		})
 	},
 	subscriptions: $ => {
+		const requests = requestsOf($.model)
 		const home = isHome($.model.route)
 		const member = memberOf($.model.account)
 		const person = chosenPerson($.model)
@@ -428,6 +436,10 @@ const Screen = Component.define({
 					Stream.fromEffect(Effect.delay(Effect.succeed(Message.UndoExpired({attempt})), UNDO_SHOWN))
 				)
 			),
+			!Array.makeEquivalence((one: UserId, other: UserId) => one === other)(requests, $.model.standing) &&
+				Subscription.make('standing', requests, stood =>
+					Stream.fromEffect(Effect.delay(Effect.succeed(Message.Stood({requests: stood})), OPEN_SETTLES))
+				),
 			home &&
 				!isSavedRead($.model.account) &&
 				pipe(
@@ -563,6 +575,7 @@ const Screen = Component.define({
 				replacing: Option.none(),
 				sessions: sameSessionOwner(previous, next) ? $.model.sessions : AsyncResult.initial(),
 				signInError: Option.none(),
+				standing: [],
 				usage: AsyncResult.initial()
 			}).run(...returning, ...refresh)
 		},
@@ -584,7 +597,7 @@ const Screen = Component.define({
 					Array.appendAll(
 						$.model.answered,
 						Array.map(Option.toArray($.model.admission), found =>
-							AdmissionTarget.make(Struct.pick(found, ['act', 'id', 'requestedAt']))
+							AdmissionTarget.make(Struct.pick(found, ['act', 'at', 'id']))
 						)
 					),
 					$.model.people
@@ -598,8 +611,12 @@ const Screen = Component.define({
 				onSome: found => {
 					// Approving and denying a waiting request act directly; only removing an existing member asks first.
 					if (found.target.act === 'remove') {
-						return $.evolve({asking: Option.some(Asking.make({act: 'remove', id: found.target.id}))})
+						return $.evolve({
+							asking: Option.some(Asking.make({act: 'remove', at: found.target.at, id: found.target.id}))
+						})
 					}
+					// Another took this place a moment ago: the tap was meant for that one.
+					if (!hasStood($.model, found.target.id)) return $.model
 					// Keep the row under the finger while the answer is being saved.
 					const answered = $.evolve({
 						admission: Option.some(Admission.sent(found.target)),
@@ -613,15 +630,23 @@ const Screen = Component.define({
 		Back: $ => $.run(inPlace(GatewayRoute.Home({search: {}}))),
 		CancelAsk: $ => $.evolve({asking: Option.none()}),
 		Confirm: ($, message) =>
-			Option.match(answerOf($.model, {act: message.act, id: message.id, requestedAt: Option.none()}), {
-				onNone: () => $.evolve({asking: Option.none()}),
-				onSome: found =>
-					$.evolve({
-						admission: Option.some(Admission.sent(found.target)),
-						asking: Option.none(),
-						frame: frameOf($.model)
-					}).run(actOn(found.admin.id, found.target), ...leaveGone($.model, Option.some(found.target.id)))
-			}),
+			Option.match(
+				// Only the question still on screen, about the very membership it was asked for.
+				pipe(
+					$.model.asking,
+					Option.filter(asked => asked.id === message.id && asked.act === message.act),
+					Option.flatMap(asked => answerOf($.model, asked))
+				),
+				{
+					onNone: () => $.evolve({asking: Option.none()}),
+					onSome: found =>
+						$.evolve({
+							admission: Option.some(Admission.sent(found.target)),
+							asking: Option.none(),
+							frame: frameOf($.model)
+						}).run(actOn(found.admin.id, found.target), ...leaveGone($.model, Option.some(found.target.id)))
+				}
+			),
 		Devices: ($, message) =>
 			Option.exists(adminOf($.model.account), admin => admin.id === message.viewer)
 				? $.evolve({devices: message.result}).run(...leaveGone({...$.model, devices: message.result}))
@@ -698,7 +723,7 @@ const Screen = Component.define({
 				replacing: Option.some(message.provider)
 			})
 		},
-		OpenRequest: ($, message) => searched($, {request: Option.some(message.id)}),
+		OpenRequest: ($, message) => searched($, {request: Option.some(message.id), requested: message.requestedAt}),
 		Others: ($, message) => {
 			if (!Option.exists(adminOf($.model.account), admin => admin.id === message.viewer)) return $.model
 			return $.set(settled({...$.model, others: message.result}))
@@ -722,12 +747,16 @@ const Screen = Component.define({
 		// Another span for the spend: the same page, read again over it.
 		PickRange: ($, message) =>
 			searched($, {range: Option.liftPredicate(message.range, found => found !== SPEND_RANGE)}),
-
 		Restored: ($, message) => {
 			if (!isViewer($.model.account, message.viewer)) return $.model
 			const answer = undoAnswered($.model.deletions, {
 				attempt: message.attempt,
-				failure: Option.map(message.failure, Struct.get('kind')),
+				// Offered again only once the list has shown the revoke landed; until then the list alone says what is left of it.
+				failure: Option.map(message.failure, failure =>
+					Array.some($.model.deletions.items, item => item.attempt === message.attempt && item.missing)
+						? failure.kind
+						: 'refused'
+				),
 				listed: listed($.model)
 			})
 			return $.evolve(ended($.model, 'Couldn’t undo', answer, message.failure))
@@ -745,10 +774,11 @@ const Screen = Component.define({
 			),
 		Revoked: ($, message) => {
 			if (!isViewer($.model.account, message.viewer)) return $.model
-			const answer = deleteAnswered($.model.deletions, {
-				attempt: message.attempt,
-				failure: Option.map(message.failure, Struct.get('kind'))
-			})
+			// A failed revoke puts its row back and always says so: a list that lacks the row may be telling of an earlier one.
+			const answer = deleteAnswered(
+				Option.isSome(message.failure) ? asListed($.model.deletions, message.attempt) : $.model.deletions,
+				{attempt: message.attempt, failure: Option.map(message.failure, Struct.get('kind'))}
+			)
 			const title = pipe(
 				$.model.deletions.items,
 				Array.findFirst(item => item.attempt === message.attempt),
@@ -794,6 +824,7 @@ const Screen = Component.define({
 			)
 		},
 		SignInFailed: ($, message) => $.evolve({signInError: Option.some(message.error.message)}),
+		Stood: ($, message) => $.evolve({standing: message.requests}),
 		Undo: ($, message) =>
 			Option.match(
 				Option.all({undone: undoDelete($.model.deletions, message.attempt), viewer: memberOf($.model.account)}),

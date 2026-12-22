@@ -12,7 +12,7 @@ import {PaneRead} from '@deslop/components/panes'
 import {APP_TINTS} from '@deslop/components/tokens'
 import {ACTS} from '@deslop/runtime/shared/identity'
 
-import {EVERYONE, PEOPLE_GROUPS, paneNotice} from './screen.ts'
+import {EVERYONE, PEOPLE_GROUPS, paneNotice, linkedRow} from './screen.ts'
 import type {Person} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
@@ -117,11 +117,6 @@ function lead(screen: ListedScreen) {
 	}
 }
 
-// The request a link opened on stands out among the others.
-function linkedRow(screen: ListedScreen) {
-	return Option.getOrUndefined(Option.map(screen.linked, Struct.get('id')))
-}
-
 // The spend, then who wants access or, on one person's page, what they are signed in on. Open wide, both stand beside it instead.
 export function main(screen: ListedScreen, theme: Theme) {
 	if (PaneRead.is('Loading')(screen.home.read)) return loadingView<never>(system, {grouped: true})
@@ -142,7 +137,7 @@ export function main(screen: ListedScreen, theme: Theme) {
 				onSome: person => [{...seats(person, {named: false}), shown: 'narrow' as const}]
 			})
 		],
-		selected: linkedRow(screen),
+		selected: Option.getOrUndefined(linkedRow(screen)),
 		theme
 	})
 }
@@ -162,7 +157,7 @@ export function beside(screen: ListedScreen, theme: Theme, _layout: ColumnLayout
 				Array.map(person => seats(person, {named: true}))
 			)
 		],
-		selected: linkedRow(screen),
+		selected: Option.getOrUndefined(linkedRow(screen)),
 		theme
 	})
 }

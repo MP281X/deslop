@@ -115,6 +115,14 @@ export function replaced(model: Model, provider: AiProvider) {
 	)
 }
 
+// The deletes with one read as still listed, so its failure is told whatever an earlier list said.
+export function asListed(deletions: Model['deletions'], attempt: number) {
+	return {
+		...deletions,
+		items: Array.map(deletions.items, item => (item.attempt === attempt ? {...item, missing: false} : item))
+	}
+}
+
 // What Undo stands beside: `Signed out Safari, lena-k`, `Revoked Anthropic key`.
 export function revokedText(row: Revocable, nameOf: (person: UserId) => Option.Option<string>) {
 	return Revocable.match(row, {
