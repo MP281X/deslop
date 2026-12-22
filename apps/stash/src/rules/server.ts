@@ -24,7 +24,7 @@ import {TagRow} from './balance.ts'
 import {balanceTags} from './rebalance.ts'
 import {citingLive, pageMarkdown} from './shared.ts'
 
-import {Lesson, NamedTag, NoteId, NotesError, Rule, TagName} from '#notes/contract.ts'
+import {Lesson, NamedTag, NoteId, NotesError, Rule, TagName, WrittenPage} from '#notes/contract.ts'
 import {asNotesError} from '#notes/writes.ts'
 import {Organizer} from '#tags/server.ts'
 
@@ -50,8 +50,12 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		})
 		const written = SqlSchema.findOneOption({
 			Request: TagName,
-			Result: Schema.Struct({rules: Schema.fromJsonString(Schema.Array(Rule))}),
-			execute: tag => sql`SELECT rules FROM pages WHERE tag = ${tag}`
+			Result: Schema.Struct({rules: WrittenPage.fields.rules}),
+			execute: tag => sql`SELECT rules FROM ${sql(WrittenPage.table)} WHERE tag = ${tag}`
+		})
+		const keep = SqlSchema.void({
+			Request: WrittenPage,
+			execute: page => sql`INSERT OR REPLACE INTO ${sql(WrittenPage.table)} ${sql.insert(page)}`
 		})
 		const lessonsSince = SqlSchema.findAll({
 			Request: Schema.Struct({since: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis), tag: TagName}),
@@ -127,16 +131,11 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 						tag: TagRow.entry(tag)
 					})
 			})
-			const encoded = yield* Effect.mapError(
-				Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Rule)))(rules),
-				cause =>
-					NotesError.make({cause: Option.some(cause), message: 'The page could not be stored.', reason: Option.none()})
-			)
 			yield* pipe(
 				Effect.gen(function* () {
 					// Moved headings and citations alone are written too, so the lessons this write consumes are never lost.
 					if (Predicate.isUndefined(material.current) || !sameRules(material.current.rules, rules)) {
-						yield* sql`INSERT OR REPLACE INTO pages (tag, rules) VALUES (${tag.name}, ${encoded})`
+						yield* keep(WrittenPage.make({rules, tag: tag.name}))
 					}
 					yield* markWritten({name: tag.name, writtenAt: newest})
 				}),

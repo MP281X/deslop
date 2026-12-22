@@ -230,6 +230,16 @@ export class NoteChangeVersion extends Model.Class<NoteChangeVersion>('NoteChang
 	static readonly table = 'note_changes'
 }
 
+// A site's icon, or none where it could not be had.
+export class SiteIcon extends Model.Class<SiteIcon>('SiteIcon')({
+	checkedAt: Schema.DateTimeUtcFromMillis,
+	hash: Model.FieldOption(Schema.String),
+	icon: Model.FieldOption(Schema.Uint8Array),
+	site: Schema.String
+}) {
+	static readonly table = 'site_icons'
+}
+
 // A capture id whose note was deleted, or joined another note; a resend of it never brings the note back.
 export class RetiredNote extends Model.Class<RetiredNote>('RetiredNote')({
 	id: NoteId,
@@ -409,6 +419,14 @@ export class Rule extends Schema.Class<Rule, {readonly brand: unique symbol}>('s
 			? Result.succeed(Rule.make({heading: rule.heading, notes, rule: rule.rule}))
 			: Result.failVoid
 	}
+}
+
+// The rules on a tag's page, as they were last written.
+export class WrittenPage extends Model.Class<WrittenPage>('WrittenPage')({
+	rules: Schema.fromJsonString(Schema.Array(Rule)),
+	tag: TagName
+}) {
+	static readonly table = 'pages'
 }
 
 export const NotesRpcs = RpcGroup.make(
