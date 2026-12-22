@@ -844,6 +844,14 @@
 	background: var(--press);
 }
 
+/* Its words open under the triangle that was pressed. */
+.ui-shell[data-bar] > .ui-bar .ui-head-notice > [popover] {
+	inset: auto;
+	margin-block: 4px;
+	position-area: block-end span-inline-start;
+	position-try-fallbacks: block-end span-inline-end;
+}
+
 /* A page with only a list, such as covers, takes the whole window. */
 .ui-shell[data-bar]:not(:has(> [data-pane='detail'])) > [data-pane='list'] {
 	max-width: none;

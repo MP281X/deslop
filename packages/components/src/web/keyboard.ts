@@ -29,6 +29,8 @@ import {appMarks} from '#src/shared/marks.ts'
 // A page opened from another app's palette arrives with the palette open, so the next keys name its row.
 const ARRIVE = '#palette'
 const ROW = '[data-row-link]'
+const FOLDS = '[role="listitem"] [aria-expanded]'
+const MOVE_LABEL = 'Move through the rows'
 const LIST = '[data-pane="list"]'
 // The bar's field, which grows into the command bar.
 const FIELD = '[data-command] input'
@@ -354,18 +356,20 @@ function applyTheme(theme: string) {
 	})
 }
 
-// The keyboard map, as the ? sheet lists it: the same keys in every app.
-export const SHORTCUTS: readonly {readonly keys: readonly string[]; readonly label: string}[] = [
+type ShortcutOptions = {readonly keys: readonly string[]; readonly label: string; readonly needs?: string | undefined}
+
+// The keyboard map, as the ? sheet lists it: the same keys in every app. A one-bar page leaves out those that act on what it does not draw, which `needs` finds.
+export const SHORTCUTS: readonly ShortcutOptions[] = [
 	{keys: ['⌘', 'K'], label: 'Search or jump to'},
 	{keys: ['/'], label: 'Search or jump to'},
-	{keys: ['↑', '↓'], label: 'Move through the rows'},
+	{keys: ['↑', '↓'], label: MOVE_LABEL},
 	{keys: ['↵'], label: 'Open the row'},
-	{keys: ['→'], label: 'Expand the row'},
-	{keys: ['←'], label: 'Collapse the row, or go back'},
-	{keys: ['Space'], label: 'Expand or collapse the row'},
+	{keys: ['→'], label: 'Expand the row', needs: FOLDS},
+	{keys: ['←'], label: 'Collapse the row, or go back', needs: FOLDS},
+	{keys: ['Space'], label: 'Expand or collapse the row', needs: FOLDS},
 	{keys: ['Esc'], label: 'Close, clear or go back'},
-	{keys: ['G', 'letter'], label: JUMP_LABEL},
-	{keys: ['1', '2', '3'], label: 'Switch the view'},
+	{keys: ['G', 'letter'], label: JUMP_LABEL, needs: '[data-section-key]'},
+	{keys: ['1', '2', '3'], label: 'Switch the view', needs: `${LIST} > header`},
 	{keys: ['⌘', '\\'], label: SIDEBAR_LABEL},
 	{keys: ['?'], label: 'Show these shortcuts'}
 ]
@@ -672,16 +676,22 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 				}))
 			)
 		)
+		const barred = Option.isSome(first(document, 'main[data-bar]'))
 		sheetList.replaceChildren(
 			...pipe(
 				SHORTCUTS,
+				Array.filter(
+					shortcut => !barred || Predicate.isUndefined(shortcut.needs) || Option.isSome(first(document, shortcut.needs))
+				),
 				Array.flatMap(shortcut =>
 					shortcut.label === JUMP_LABEL && Array.isReadonlyArrayNonEmpty(jumps) ? jumps : [shortcut]
 				),
 				Array.filter(shortcut => shortcut.label !== SIDEBAR_LABEL || hasSidebar()),
 				Array.flatMap(shortcut => {
 					const keys = document.createElement('dt')
-					keys.append(...Array.map(shortcut.keys, kbd))
+					keys.append(
+						...Array.map([...shortcut.keys, ...(barred && shortcut.label === MOVE_LABEL ? ['J', 'K'] : [])], kbd)
+					)
 					const label = document.createElement('dd')
 					label.textContent = shortcut.label
 					return [keys, label]
