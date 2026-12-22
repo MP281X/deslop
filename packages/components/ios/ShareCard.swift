@@ -203,6 +203,8 @@ struct ShareCard<Content: View>: View {
       actions
     }
     .frame(minHeight: 50)
+    // One piece while the card grows around it, such as for a picture that arrives.
+    .geometryGroup()
   }
 
   private var ink: AnyShapeStyle {
@@ -229,18 +231,16 @@ struct ShareCard<Content: View>: View {
   private var actions: some View {
     HStack(spacing: 8) {
       switch phase {
-      case .reading(let slow):
-        if slow { Button("Close") { leave() } }
-        takeBack
-      case .added:
-        if held || voiceOver { Button("Done") { leave() } }
-        takeBack
+      case .reading(let slow): if slow { Button("Close") { leave() } }
+      case .added: if held || voiceOver { Button("Done") { leave() } }
       case .failed(_, let worth):
         if worth { Button("Try Again") { Task { await again() } } }
         Button("Close") { leave() }
       case .undone(.some): Button("Close") { leave() }
       case .undoing, .undone: EmptyView()
       }
+      // The same button while it reads and once it is added.
+      if takesBack { Button("Undo") { Task { await undo() } } }
     }
     .buttonStyle(.glass)
     .tint(inks.accent)
@@ -249,7 +249,12 @@ struct ShareCard<Content: View>: View {
     .fixedSize()
   }
 
-  private var takeBack: some View { Button("Undo") { Task { await undo() } } }
+  private var takesBack: Bool {
+    switch phase {
+    case .reading, .added: true
+    case .undoing, .undone, .failed: false
+    }
+  }
 }
 
 // The shared item as it was sent, with a line passing down it while it is read.

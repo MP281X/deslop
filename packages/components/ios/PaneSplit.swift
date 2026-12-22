@@ -155,8 +155,7 @@ final class ReadingPosition {
   static let barChanged = Notification.Name("DeslopBarCollapsed")
   private static var collapsed = false
   private static func noteBar() {
-    let now = barCollapsed(below: collapsedBar)
-    guard now != collapsed else { return }
+    guard let now = barCollapsed(below: collapsedBar), now != collapsed else { return }
     collapsed = now
     NotificationCenter.default.post(name: barChanged, object: nil)
   }
@@ -164,20 +163,21 @@ final class ReadingPosition {
   static let collapsedBar: CGFloat = 70
   private static let waitingLimit = 30
 
-  // Whether a list on screen sits under a bar collapsed below `height`, as a
-  // scrolled list's is, so a column about to be pushed over it knows before
-  // its own list exists.
-  static func barCollapsed(below height: CGFloat) -> Bool {
-    live.allObjects.contains { position in
-      guard let list = position.list, list.window != nil else { return false }
+  // Whether the list on screen sits under a bar collapsed below `height`, as a
+  // scrolled list's is, so a column that waits off screen knows it before it
+  // shows; none while no list is on screen, such as between two notes.
+  static func barCollapsed(below height: CGFloat) -> Bool? {
+    let bars = live.allObjects.compactMap { position -> UINavigationBar? in
+      guard let list = position.list, list.window != nil else { return nil }
       var responder: UIResponder? = list
       while let current = responder, !(current is UIViewController) {
         responder = current.next
       }
       guard let bar = (responder as? UIViewController)?.navigationController?.navigationBar,
-        bar.window != nil, !bar.isHidden else { return false }
-      return bar.frame.height < height
+        bar.window != nil, !bar.isHidden else { return nil }
+      return bar
     }
+    return bars.isEmpty ? nil : bars.contains { $0.frame.height < height }
   }
 
   // A list mounted with a tab or a fold can lay out before its rows arrive; a place waiting for them is tried again on its next layouts, a few times at most.
@@ -287,8 +287,8 @@ extension EnvironmentValues {
   @Entry var readingPosition: ReadingPosition? = nil
   // Both columns show side by side.
   @Entry var paneBeside = false
-  // Folded, this column is pushed over the list: the detail of a split.
-  @Entry var paneCovers = false
+  // Folded, the detail is pushed over the list, so each column waits off screen while the other shows.
+  @Entry var paneStacked = false
   // The list beside the detail: a sidebar, whose rows have no lines between them and whose selection is its fill.
   @Entry var paneSidebar = false
   // The list draws Apple's inset groups.
@@ -771,7 +771,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
       AnyView(view)
         .environment(\.readingPosition, position)
         .environment(\.paneBeside, width == .regular && !props.single)
-        .environment(\.paneCovers, index == 1 && width != .regular && !props.single && !props.compactDetail)
+        .environment(\.paneStacked, width != .regular && !props.single && !props.compactDetail)
         .environment(\.paneSidebar, index == 0 && width == .regular && !props.single)
         // The list beside the detail is narrower than the folded screen.
         .environment(\.paneNarrow, index == 0 && width == .regular && !props.single && !bent)

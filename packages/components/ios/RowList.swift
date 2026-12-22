@@ -368,7 +368,7 @@ struct RowListView: ExpoSwiftUI.View {
           RowCell(row: row, selected: row.id == props.selected, inks: props.inks, send: send).equatable()
             .environment(\.itemId, row.id)
             .frame(minHeight: hasTiles ? 30 : nil)
-            .listRowBackground(row.id == props.selected ? Color(uiColor: .systemGray4) : nil)
+            .listRowBackground(row.id == props.selected ? OpenRowFill() : nil)
             // A bar already parts its row from the next.
             .listRowSeparator(RowDecoder.row(row)?.span == nil ? .automatic : .hidden)
         }
@@ -409,6 +409,30 @@ struct RowListView: ExpoSwiftUI.View {
   private var send: RowSend {
     RowSend(open: open, act: { [props] in props.onAct(["row": $0, "act": $1]) })
   }
+}
+
+// The open row's fill. The list draws a row's background once and hands it a stale appearance as the phone turns light or dark, so it follows the window's.
+private struct OpenRowFill: UIViewRepresentable {
+  final class Fill: UIView {
+    private var follows: (any UITraitChangeRegistration)?
+
+    override func willMove(toWindow next: UIWindow?) {
+      super.willMove(toWindow: next)
+      if let follows { window?.unregisterForTraitChanges(follows) }
+      follows = next?.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (window: UIWindow, _) in
+        self?.fill(window)
+      }
+      if let next { fill(next) }
+    }
+
+    private func fill(_ window: UIWindow) {
+      backgroundColor = .systemGray4.resolvedColor(with: window.traitCollection)
+    }
+  }
+
+  func makeUIView(context: Context) -> Fill { Fill() }
+
+  func updateUIView(_ view: Fill, context: Context) {}
 }
 
 // What a row asks of the screen; never a reason to redraw it.

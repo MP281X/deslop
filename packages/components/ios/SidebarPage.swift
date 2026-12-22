@@ -162,7 +162,7 @@ public struct SidebarPage<Content: View>: View {
   public var body: some View {
     GeometryReader { bounds in
       let pose = PagePose(bounds, open: width == .regular)
-      ZStack(alignment: pose.across ? .bottom : pose.leading ? .bottomLeading : .bottomTrailing) {
+      ZStack {
         NavigationStack {
           content(pose)
             .environment(\.pagePose, pose)
@@ -179,18 +179,25 @@ public struct SidebarPage<Content: View>: View {
             room: pose.railRoom(controls: controls.count + (hasAccount ? 1 : 0)), inks: inks, open: open)
             .padding(.bottom, pose.across ? 14 : 20)
             .offset(x: pose.railOffset)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: pose.across ? .bottom : pose.leading ? .bottomLeading : .bottomTrailing)
+            // The items alone measure from the screen's edges; the page keeps its safe area, which a stack that pushes over it would not give back.
+            .ignoresSafeArea(edges: pose.across ? .bottom : .vertical)
         }
       }
-      .ignoresSafeArea(edges: pose.across ? .bottom : .vertical)
     }
     .tint(inks.accent)
   }
 
+  // The bar keeps an item as it first drew it, so one that changed is another item, as is one in another ink, such as after a switch to light.
+  private struct Drawn: Hashable {
+    let control: SidebarControl
+    let ink: Color
+  }
+
   // Each an image alone, for the same reason as the account's.
-  @ToolbarContentBuilder
   private var actions: some ToolbarContent {
-    // The bar keeps an item as it first drew it, so one that changed is another item.
-    ForEach(controls, id: \.self) { control in
+    ForEach(controls.map { Drawn(control: $0, ink: ink($0)) }, id: \.self) { drawn in
+      let control = drawn.control
       ToolbarItem(placement: .topBarTrailing) {
         if let items = control.items {
           Menu {
