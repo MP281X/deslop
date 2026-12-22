@@ -171,16 +171,18 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 		if (!twice) MutableRef.set(settles, performance.now() + Duration.toMillis(OPEN_SETTLES))
 		return twice
 	}
-	// Once the menu asked for is drawn, it does what was asked.
+	// Once the list has drawn what was asked for, the menu does it, or nothing when the row offers none: what a row could not do then is never done later.
 	function answer() {
-		pipe(
-			Option.all({asked: MutableRef.get(ask), drawn: menu()}),
-			Option.filter(found => found.drawn.getAttribute('data-list-menu') === found.asked.row),
-			Option.map(found => {
-				MutableRef.set(ask, Option.none())
-				found.asked.act(found.drawn)
-			})
-		)
+		Option.map(MutableRef.get(ask), asked => {
+			const row = node.querySelector(`[data-key="${CSS.escape(asked.row)}"]`)
+			if (Predicate.isNotNull(row) && !row.hasAttribute('data-asked')) return
+			MutableRef.set(ask, Option.none())
+			pipe(
+				menu(),
+				Option.filter(drawn => drawn.getAttribute('data-list-menu') === asked.row),
+				Option.map(asked.act)
+			)
+		})
 	}
 	// The row an element stands in, where rows have menus.
 	function menuRow(target: Option.Option<Element>) {
@@ -314,7 +316,7 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 				)
 			}
 			const observer = observeByFrame(settle)
-			observer.observe(node, {attributeFilter: ['aria-current'], childList: true, subtree: true})
+			observer.observe(node, {attributeFilter: ['aria-current', 'data-asked'], childList: true, subtree: true})
 			node.addEventListener('focusin', settle)
 			node.addEventListener('contextmenu', onContextMenu)
 			// The page's own keys wait at the window, so one a list takes is never taken twice.

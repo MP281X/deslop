@@ -32,7 +32,7 @@ import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
-import {Action, LoadPicture, Refused, ShareId, StashRoute, articleOf, queryOf} from '#reads'
+import {Action, LoadPicture, Refused, ShareId, StashRoute, WriteFailure, articleOf, queryOf} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
 import {savedMatches} from './shared.ts'
@@ -146,7 +146,7 @@ export const Message = UiSchema.TaggedEnum({
 	ConfirmDelete: {id: NoteId},
 	// Deletes at once and offers Undo.
 	DeleteNote: {id: NoteId},
-	Deleted: {attempt: Schema.Int, problem: Schema.OptionFromUndefinedOr(Schema.String)},
+	Deleted: {attempt: Schema.Int, failure: Schema.Option(WriteFailure)},
 	DismissDelete: {},
 	DismissedProblem: {},
 	DropRead: {input: Schema.OptionFromOptional(DroppedItem), problem: Schema.OptionFromOptional(Schema.String)},
@@ -165,7 +165,7 @@ export const Message = UiSchema.TaggedEnum({
 	// The note opened in a deleted one's place has been on screen for a moment.
 	OpenSettled: {},
 	Refused: {refused: Schema.Option(Schema.Array(Refused))},
-	Restored: {attempt: Schema.Int, problem: Schema.OptionFromUndefinedOr(Schema.String)},
+	Restored: {attempt: Schema.Int, failure: Schema.Option(WriteFailure)},
 	RetryPictures: {},
 	Route: {route: StashRoute},
 	Run: {action: Action},

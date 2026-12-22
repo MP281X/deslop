@@ -27,6 +27,7 @@ import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {selection, slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
+import type {WriteFailure} from './reads.ts'
 import {
 	Action,
 	Delete,
@@ -104,9 +105,18 @@ function start($: Step, action: Action) {
 	})
 }
 
-// Asks the server to bring a deleted note back.
-function restore(id: NoteId, attempt: number) {
-	return Command.map(Delete.make({id, undo: true}), problem => Message.Restored({attempt, problem}))
+// What a delete or an Undo came to, with why it failed when that is news.
+function toldDelete(
+	$: Step,
+	answered: {readonly deletions: Model['deletions']; readonly failed: boolean},
+	failure: Option.Option<WriteFailure>
+) {
+	const problem = pipe(
+		failure,
+		Option.filter(() => answered.failed),
+		Option.map(Struct.get('text'))
+	)
+	return $.set(showing($.model, {...$.model, deletions: answered.deletions, ...written($.model, problem)}))
 }
 
 // Deletes a note at the tap and offers Undo. The open one gives its place to the next in the list, else the previous, else the empty page.
@@ -122,8 +132,8 @@ function deleteNote($: Step, id: NoteId, now: DateTime.Utc) {
 					// A read again of it answers nothing any more.
 					waiting: Array.filter($.model.waiting, found => found.id !== id)
 				}
-				const send = Command.map(Delete.make({id, undo: false}), problem =>
-					Message.Deleted({attempt: gone.attempt, problem})
+				const send = Command.map(Delete.make({id, undo: false}), failure =>
+					Message.Deleted({attempt: gone.attempt, failure})
 				)
 				return Option.match(gone.opens, {
 					onNone: () => $.set(showing($.model, next)).run(send),
@@ -448,13 +458,16 @@ const Screen = Component.define({
 				? deleteNote($.evolve({deleting: Option.none()}), input.id, $.props.now)
 				: $.model,
 		DeleteNote: ($, input) => deleteNote($, input.id, $.props.now),
-		Deleted: ($, input) => {
-			const answered = deleteAnswered($.model.deletions, {attempt: input.attempt, failed: Option.isSome(input.problem)})
-			const problem = Option.filter(input.problem, () => answered.failed)
-			return $.set(showing($.model, {...$.model, deletions: answered.deletions, ...written($.model, problem)})).run(
-				...Array.map(Option.toArray(answered.restore), row => restore(row.id, input.attempt))
-			)
-		},
+		Deleted: ($, input) =>
+			toldDelete(
+				$,
+				deleteAnswered($.model.deletions, {
+					attempt: input.attempt,
+					failed: Option.isSome(input.failure),
+					uncertain: Option.exists(input.failure, Struct.get('uncertain'))
+				}),
+				input.failure
+			),
 		DismissDelete: $ => $.evolve({deleting: Option.none()}),
 		DismissedProblem: $ => $.evolve({problem: Option.none()}),
 		DropRead: ($, input) =>
@@ -492,15 +505,16 @@ const Screen = Component.define({
 		OpenSettled: $ => $.evolve({deletions: openSettled($.model.deletions)}),
 		Refused: ($, input) =>
 			Option.match(input.refused, {onNone: () => $.model, onSome: refused => $.set(landedShares($.model, refused))}),
-		Restored: ($, input) => {
-			const answered = undoAnswered($.model.deletions, {
-				attempt: input.attempt,
-				failed: Option.isSome(input.problem),
-				listed: valueOf($.model.notes)
-			})
-			const problem = Option.filter(input.problem, () => answered.failed)
-			return $.set(showing($.model, {...$.model, deletions: answered.deletions, ...written($.model, problem)}))
-		},
+		Restored: ($, input) =>
+			toldDelete(
+				$,
+				undoAnswered($.model.deletions, {
+					attempt: input.attempt,
+					failed: Option.isSome(input.failure),
+					listed: valueOf($.model.notes)
+				}),
+				input.failure
+			),
 		RetryPictures: $ => $.evolve({thumbnails: retryPictures($.model)}),
 		Route: ($, input) => {
 			// A search the address brings, through Back, Forward or a link, replaces the one typed; the address's echo of what was typed never does, since typing only replaces the address's `q`.
@@ -551,7 +565,11 @@ const Screen = Component.define({
 					return Option.match(undone.opens, {
 						onNone: () => $.set(showing($.model, next)),
 						onSome: row => showInstead($, next, Option.some(row.id))
-					}).run(restore(undone.row.id, undone.attempt))
+					}).run(
+						Command.map(Delete.make({id: undone.row.id, undo: true}), failure =>
+							Message.Restored({attempt: undone.attempt, failure})
+						)
+					)
 				}
 			}),
 		UndoExpired: ($, input) =>

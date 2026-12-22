@@ -25,7 +25,7 @@ import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {Command, Route} from 'effect/ui'
 
 import {foldDeltas, keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
-import {writeOutcome} from '@deslop/runtime/client/protocol'
+import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
@@ -348,9 +348,10 @@ function problemText(cause: Cause.Cause<unknown>) {
 const confirmed = Effect.timeoutOrElse({
 	duration: '1 minute',
 	orElse: () =>
-		NotesError.make({
+		WriteError.make({
+			cause: 'timeout',
 			message: 'Stash could not confirm the action. Check your notes before repeating it.',
-			reason: Option.none()
+			outcome: 'uncertain'
 		})
 })
 
@@ -391,10 +392,16 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 	)
 }
 
+// Why a write failed, and whether it may have taken effect all the same.
+export class WriteFailure extends Schema.Class<WriteFailure, {readonly brand: unique symbol}>('Stash/WriteFailure')({
+	text: Schema.String,
+	uncertain: Schema.Boolean
+}) {}
+
 // Deletes a note, or brings it back while the server still keeps it, and answers with what went wrong, if anything.
 export class Delete extends Command.Service<Delete>()('Stash/Delete', {
 	args: {id: NoteId, undo: Schema.Boolean},
-	success: Schema.OptionFromUndefinedOr(Schema.String)
+	success: Schema.Option(WriteFailure)
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
@@ -407,7 +414,18 @@ export class Delete extends Command.Service<Delete>()('Stash/Delete', {
 					: reads.remove(request.id)
 				).pipe(
 					confirmed,
-					Effect.matchCause({onFailure: cause => Option.some(problemText(cause)), onSuccess: Option.none<string>})
+					Effect.matchCause({
+						onFailure: cause => {
+							const error = Cause.squash(cause)
+							return Option.some(
+								WriteFailure.make({
+									text: problemText(cause),
+									uncertain: Schema.is(WriteError)(error) && error.outcome === 'uncertain'
+								})
+							)
+						},
+						onSuccess: Option.none<WriteFailure>
+					})
 				)
 		)
 	)
