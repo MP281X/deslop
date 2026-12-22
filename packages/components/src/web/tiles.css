@@ -126,8 +126,8 @@
 		grid-template-columns: repeat(3, minmax(0, 1fr));
 		gap: 16px 8px;
 	}
-	/* Three across leave a line room for its number and one word more. */
-	.ui-tile:not([data-tile='0']) .ui-tile-line > span:last-child {
+	/* Three across leave a line room for its number and one word more; under the large one there is room for all. */
+	.ui-tile-line > span:last-child:not([data-leads] [data-tile='0'] *) {
 		display: none;
 	}
 }
