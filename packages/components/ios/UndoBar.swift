@@ -67,7 +67,7 @@ private struct UndoBar: ViewModifier {
     .padding(.leading, 20)
     .frame(minHeight: 48)
     // Dense enough that the page's own words under it stay out of its line.
-    .glassEffect(.regular.tint(Color(white: scheme == .dark ? 0.13 : 0.93).opacity(0.85)).interactive(), in: .rect(cornerRadius: 24))
+    .glassEffect(.regular.tint(Color(white: scheme == .dark ? 0.13 : 0.82).opacity(0.85)).interactive(), in: .rect(cornerRadius: 24))
     .frame(maxWidth: 420)
   }
 }

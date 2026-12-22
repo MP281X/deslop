@@ -100,7 +100,7 @@ final class ReadingPosition {
 
   // Jumps to the top still waiting for the layout.
   private var queued = 0
-  // Only a return to the top moves the list in an animation.
+  // The app itself animates the list only on a return to the top.
   private var returning: Bool { queued > 0 || list?.isScrollAnimating == true }
 
   // Counts the jumps to the top, so a restore still on its way gives up.
