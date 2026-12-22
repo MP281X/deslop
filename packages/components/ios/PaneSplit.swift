@@ -84,6 +84,14 @@ final class ReadingPosition {
     // Once the rows it shows now are laid out.
     DispatchQueue.main.async { [weak self] in
       guard let list = self?.list else { return }
+      let near = list.bounds.height - list.adjustedContentInset.top
+      if animated, list.contentOffset.y > near {
+        // Rows measured on the way up push the list back from its top, so it measures the first ones and glides over the last screen alone.
+        for y in [-list.adjustedContentInset.top, near] {
+          list.setContentOffset(CGPoint(x: list.contentOffset.x, y: y), animated: false)
+          list.layoutIfNeeded()
+        }
+      }
       list.setContentOffset(CGPoint(x: list.contentOffset.x, y: -list.adjustedContentInset.top), animated: animated)
     }
   }
