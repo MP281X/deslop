@@ -11,6 +11,7 @@ import {
 	Metric,
 	Number,
 	Option,
+	PubSub,
 	RcMap,
 	Schedule,
 	Schema,
@@ -26,7 +27,15 @@ import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {sweepDeletions, undoUntil} from '@deslop/runtime/server/deletions'
-import {AuthError, AuthReason, SessionId, UserId, asAuthError} from '@deslop/runtime/shared/auth'
+import {
+	AccessChange,
+	AuthError,
+	AuthReason,
+	PersonPrint,
+	SessionId,
+	UserId,
+	asAuthError
+} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 import {ListedSession, RevokeId, SlotRequests, IDLE_DAYS, SLOTS, SLOT_MINUTES} from '@deslop/runtime/shared/identity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -41,6 +50,8 @@ import type {Machine} from '#tailnet/server.ts'
 const KEPT_DAYS = 30
 // Slide the window even when there are no new requests.
 const REFRESH = Duration.minutes(1)
+// An app that misses two takes its connection for dead.
+const SIGN_OF_LIFE = Duration.seconds(20)
 
 function minuteOf(at: DateTime.Utc) {
 	return Math.floor(DateTime.toEpochMillis(at) / Duration.toMillis(Duration.minutes(1)))
@@ -101,6 +112,8 @@ export class Sessions extends Context.Service<
 	{
 		// Which sessions are still live, answered only to an app on this machine.
 		readonly active: (machine: Machine, ids: readonly SessionId[]) => Effect.Effect<readonly SessionId[], AuthError>
+		// Whose access each committed change touched, told only to an app on this machine: nothing first, once it listens, then nothing every 20 seconds as a sign of life.
+		readonly changes: (machine: Machine) => Stream.Stream<Option.Option<AccessChange>>
 		// Counts one request a session sent: allowed, or denied when its person may not enter.
 		readonly count: (id: string, allowed: boolean) => Effect.Effect<void, AuthError>
 		readonly create: (user: UserId, address: Option.Option<string>, browser: string) => Effect.Effect<string, AuthError>
@@ -109,7 +122,8 @@ export class Sessions extends Context.Service<
 			purpose: IdentifyPurpose
 		) => Effect.Effect<Option.Option<CookieSession>, AuthError>
 		readonly forget: (secret: string) => Effect.Effect<void, AuthError>
-		readonly forgetPerson: (user: UserId) => Effect.Effect<void, AuthError>
+		// Ends every session of a person; `removed` when they lose all access with it, wherever they come from.
+		readonly forgetPerson: (user: UserId, options: {readonly removed: boolean}) => Effect.Effect<void, AuthError>
 		readonly list: (user: UserId) => Effect.Effect<CookieSession[], AuthError>
 		readonly live: Effect.Effect<LiveSession[], AuthError>
 		// Whether this secret opens a session: now, and again after any session changes.
@@ -156,6 +170,14 @@ export class Sessions extends Context.Service<
 				function changed(user: UserId, options: {readonly identity: boolean}) {
 					const keys = options.identity ? ['sessions', sessionRows(user)] : [sessionRows(user)]
 					return sql.afterCommit(Effect.sync(() => reactivity.invalidateUnsafe(keys)))
+				}
+				const told = yield* PubSub.unbounded<AccessChange>()
+				// Said once the change is committed, so an app that asks right after hears the new answer.
+				function tell(change: AccessChange) {
+					return sql.afterCommit(Effect.asVoid(PubSub.publish(told, change)))
+				}
+				function tellSession(id: SessionId) {
+					return tell(AccessChange.make({person: Option.none(), sessions: [id]}))
 				}
 				const insert = SqlSchema.void({
 					Request: CookieSession.insert,
@@ -292,6 +314,18 @@ export class Sessions extends Context.Service<
 							row => row.id
 						)
 					}, asAuthError('Cannot read active sessions')),
+					changes: () =>
+						PubSub.subscribe(told).pipe(
+							Effect.map(heard =>
+								Stream.tick(SIGN_OF_LIFE).pipe(
+									Stream.drop(1),
+									Stream.map(() => Option.none<AccessChange>()),
+									Stream.merge(Stream.map(Stream.fromSubscription(heard), Option.some)),
+									Stream.prepend([Option.none<AccessChange>()])
+								)
+							),
+							Stream.unwrap
+						),
 					count: Effect.fn('Sessions.count')(
 						function* (id, allowed) {
 							const at = yield* DateTime.now
@@ -333,7 +367,7 @@ export class Sessions extends Context.Service<
 					current,
 					forget: Effect.fn('Sessions.forget')(
 						function* (secret) {
-							const id = yield* hash(secret)
+							const id = SessionId.make(yield* hash(secret))
 
 							// Signing out itself also takes back an Undo someone else may still have, in one transaction, so no revoke or Undo lands between the two.
 							yield* sql`DELETE FROM ${revoked} WHERE id = ${id}`
@@ -342,17 +376,30 @@ export class Sessions extends Context.Service<
 								Result: Schema.Struct({userId: UserId}),
 								execute: () => sql`DELETE FROM ${table} WHERE id = ${id} RETURNING userId`
 							})()
-							if (Option.isSome(row)) yield* changed(row.value.userId, {identity: true})
+							if (Option.isNone(row)) return
+							yield* changed(row.value.userId, {identity: true})
+							yield* tellSession(id)
 						},
 						sql.withTransaction,
 						asAuthError('Cannot sign out; no changes committed')
 					),
 					forgetPerson: Effect.fn('Sessions.forgetPerson')(
-						function* (user) {
-							yield* sql`DELETE FROM ${table} WHERE userId = ${user}`
+						function* (user, options) {
+							const ended = yield* SqlSchema.findAll({
+								Request: Schema.Void,
+								Result: Schema.Struct({id: SessionId}),
+								execute: () => sql`DELETE FROM ${table} WHERE userId = ${user} RETURNING id`
+							})()
 							// No Undo outlives the person losing access.
 							yield* sql`DELETE FROM ${revoked} WHERE userId = ${user}`
 							yield* changed(user, {identity: true})
+							if (!options.removed && Array.isReadonlyArrayEmpty(ended)) return
+							yield* tell(
+								AccessChange.make({
+									person: options.removed ? Option.some(PersonPrint.make(yield* hash(user))) : Option.none(),
+									sessions: Array.map(ended, Struct.get('id'))
+								})
+							)
 						},
 						sql.withTransaction,
 						asAuthError('Cannot sign out the person; no changes committed')
@@ -398,6 +445,7 @@ export class Sessions extends Context.Service<
 							const waiting = yield* sql`DELETE FROM ${revoked} WHERE id = ${id} AND userId = ${user} RETURNING id`
 							if (Array.isReadonlyArrayEmpty(removed) && Array.isReadonlyArrayEmpty(waiting)) return yield* unavailable
 							yield* changed(user, {identity: true})
+							if (Array.isReadonlyArrayNonEmpty(removed)) yield* tellSession(SessionId.make(id))
 						},
 						sql.withTransaction,
 						asAuthError('Cannot sign out the session; no changes committed')
@@ -428,6 +476,7 @@ export class Sessions extends Context.Service<
 							}
 							yield* sql`DELETE FROM ${revoked} WHERE id = ${act.id}`
 							yield* changed(act.person, {identity: true})
+							yield* tellSession(act.id)
 						},
 						sql.withTransaction,
 						asAuthError('Cannot bring back the session; no changes committed')
@@ -450,6 +499,7 @@ export class Sessions extends Context.Service<
 							}
 							yield* sql`DELETE FROM ${table} WHERE id = ${act.id}`
 							yield* changed(act.person, {identity: true})
+							yield* tellSession(act.id)
 						},
 						sql.withTransaction,
 						asAuthError('Cannot sign out the session; no changes committed')

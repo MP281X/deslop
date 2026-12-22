@@ -4,7 +4,16 @@ import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {identifyRequestOf, requireAdmin, route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
-import {AuthError, AuthReason, CurrentAdmin, CurrentUser, SessionId} from '@deslop/runtime/shared/auth'
+import {
+	AccessChange,
+	AuthError,
+	AuthReason,
+	CHANGES_PATH,
+	CHANGES_TYPE,
+	CurrentAdmin,
+	CurrentUser,
+	SessionId
+} from '@deslop/runtime/shared/auth'
 import {ListedSession, SessionsRpcs} from '@deslop/runtime/shared/identity'
 
 import {DirectorySession, DirectorySessions} from './contract.ts'
@@ -29,6 +38,32 @@ export const sessionsHttp = layerHttp(
 					const machine = yield* machineCaller(request.headers, 'Only this machine may verify sessions')
 					const requested = yield* HttpServerRequest.schemaBodyJson(SessionIds)
 					return yield* HttpServerResponse.schemaJson(SessionIds)(yield* sessions.active(machine, requested))
+				})
+			)
+		),
+		// Stays open: each app on this machine ends what a caller has open the moment their access changes.
+		route.public(
+			'GET',
+			CHANGES_PATH,
+			authResponse(
+				Effect.gen(function* () {
+					const machine = yield* machineCaller(
+						(yield* HttpServerRequest.HttpServerRequest).headers,
+						'Only this machine may follow access'
+					)
+					return HttpServerResponse.stream(
+						sessions.changes(machine).pipe(
+							Stream.mapEffect(
+								Option.match({
+									onNone: () => Effect.succeed(''),
+									onSome: change => Schema.encodeEffect(Schema.fromJsonString(AccessChange))(change)
+								})
+							),
+							Stream.map(line => `${line}\n`),
+							Stream.encodeText
+						),
+						{contentType: CHANGES_TYPE}
+					)
 				})
 			)
 		)

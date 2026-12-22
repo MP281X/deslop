@@ -10,6 +10,7 @@ import {
 	Redacted,
 	Schema,
 	Stream,
+	Struct,
 	SubscriptionRef
 } from 'effect'
 
@@ -17,7 +18,7 @@ import {Mac, SecureRandom} from 'effect/crypto'
 import {Hex} from 'effect/encoding'
 import {Cookies, Headers, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {Auth, identifyRequestOf, optionalUser, route} from './auth.ts'
+import {Auth, identifyRequestOf, optional, route} from './auth.ts'
 import {layerHttp} from './http.ts'
 import {appName} from './package.ts'
 
@@ -77,11 +78,12 @@ export const makeGuests = Effect.fn('Guests.makeGuests')(function* (app: string)
 					const token = Option.match(request.session, {onNone: Function.constant(''), onSome: Redacted.value})
 					const group = yield* fingerprint(`${id}\0${address}\0${token}`)
 					const latest = yield* RcMap.get(peers, group)
+					const follower = yield* Effect.acquireRelease(auth.follow(clean), Struct.get('leave'))
 					// Never admit a newly opened socket on the strength of an earlier answer.
 					const refresh = SubscriptionRef.updateEffect(
 						latest,
 						Function.constant(
-							optionalUser(auth, clean, 'verify').pipe(
+							optional(follower.recheck).pipe(
 								Effect.timeout('2 seconds'),
 								Effect.option,
 								Effect.map(answer =>
@@ -91,7 +93,13 @@ export const makeGuests = Effect.fn('Guests.makeGuests')(function* (app: string)
 						)
 					)
 					yield* refresh
-					yield* refresh.pipe(Effect.delay(IDENTITY_RECHECK), Effect.forever, Effect.forkScoped)
+					// Every five minutes, and at once when Gateway says their access changed or may have.
+					yield* Effect.raceFirst(follower.named, follower.connected).pipe(
+						Effect.timeoutOrElse({duration: IDENTITY_RECHECK, orElse: () => Effect.void}),
+						Effect.andThen(refresh),
+						Effect.forever,
+						Effect.forkScoped
+					)
 					return SubscriptionRef.changes(latest).pipe(
 						Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
 						Stream.changesWith((a, b) => a.authAvailable === b.authAvailable && Equal.equals(a.user, b.user))

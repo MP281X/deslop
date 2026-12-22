@@ -181,7 +181,7 @@ export class People extends Context.Service<
 						sql`SELECT ${table}.* FROM ${table} JOIN ${bindings} ON ${bindings}.userId = ${table}.id WHERE ${bindings}.tailnetId = ${tailnetId}`
 				})
 				const removeRow = Effect.fnUntraced(function* (id: UserId) {
-					yield* sessions.forgetPerson(id)
+					yield* sessions.forgetPerson(id, {removed: true})
 					// The next sighting of their tailnet user resolves it again; one whose lookup was already under way binds what that lookup answers.
 					yield* sql`DELETE FROM ${bindings} WHERE userId = ${id}`
 					yield* sql`DELETE FROM ${table} WHERE id = ${id}`
@@ -242,7 +242,7 @@ export class People extends Context.Service<
 								yield* sql`UPDATE ${table} SET status = 'Allowed', requestedAt = NULL, since = ${yield* Clock.currentTimeMillis} WHERE id = ${params.id}`
 							} else if (row.tailnet) {
 								// Declining takes back only what the browser asked for: the tailnet still lets them in.
-								yield* sessions.forgetPerson(params.id)
+								yield* sessions.forgetPerson(params.id, {removed: false})
 								yield* sql`UPDATE ${table} SET status = NULL, requestedAt = NULL WHERE id = ${params.id}`
 							} else {
 								yield* removeRow(params.id)

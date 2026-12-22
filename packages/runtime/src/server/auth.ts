@@ -11,7 +11,6 @@ import {
 	Layer,
 	Option,
 	Predicate,
-	Redacted,
 	Ref,
 	Result,
 	Schema,
@@ -20,9 +19,7 @@ import {
 import type {Tracer} from 'effect'
 
 import {Digest} from 'effect/crypto'
-import {Base64Url} from 'effect/encoding'
 import {
-	Cookies,
 	Headers,
 	HttpClient,
 	HttpClientRequest,
@@ -35,6 +32,8 @@ import {
 import {NetAddress} from 'effect/net'
 import {RpcSchema} from 'effect/rpc'
 
+import {listenToGateway, sessionSecret, unheard, whileAdmitted} from '#server/changes.ts'
+import type {Changes, Follower} from '#server/changes.ts'
 import {Origins} from '#server/origins.ts'
 import {
 	asAuthError,
@@ -53,7 +52,6 @@ import {
 	RpcAdmin,
 	RpcMember,
 	RpcPublic,
-	SESSION_COOKIE,
 	User,
 	UserId
 } from '#shared/auth.ts'
@@ -82,10 +80,7 @@ export function identifyRequestOf(headers: Headers.Headers, purpose: IdentifyPur
 		address: Option.fromNullishOr(headers[CLIENT_HEADER]),
 		onBehalfOf: Option.flatMap(Option.fromNullishOr(headers[ON_BEHALF_HEADER]), Schema.decodeOption(UserId)),
 		purpose,
-		session: Option.map(
-			Option.fromNullishOr(Cookies.parseHeader(headers['cookie'] ?? '')[SESSION_COOKIE]),
-			Redacted.make
-		)
+		session: sessionSecret(headers)
 	})
 }
 
@@ -117,6 +112,10 @@ export class Auth extends Context.Service<
 	Auth,
 	{
 		readonly account: (headers: Headers.Headers) => Effect.Effect<Account, AuthError>
+		// Hears whose access changes for as long as something stays open to this caller, and asks afresh who they are.
+		readonly follow: (
+			headers: Headers.Headers
+		) => Effect.Effect<Follower & {readonly recheck: Effect.Effect<Account, AuthError>}>
 		readonly recheck: (headers: Headers.Headers) => Effect.Effect<Account, AuthError>
 		readonly user: (headers: Headers.Headers) => Effect.Effect<User, AuthError>
 	}
@@ -124,7 +123,8 @@ export class Auth extends Context.Service<
 	// A socket stays its person's only while Gateway keeps naming them, checked again every five minutes.
 	static readonly makeContext = (
 		identify: (headers: Headers.Headers, purpose: IdentifyPurpose) => Effect.Effect<Account, AuthError>,
-		refresh = identify
+		refresh = identify,
+		changes: Changes = unheard
 	) => {
 		function user(headers: Headers.Headers, purpose: IdentifyPurpose, options: Tracer.SpanOptionsNoTrace = {}) {
 			return Effect.suspend(() => identify(headers, purpose)).pipe(
@@ -136,8 +136,13 @@ export class Auth extends Context.Service<
 			Context.make(
 				Auth,
 				Auth.of({
-					account: Effect.fn('Auth.account')(headers => identify(headers, 'verify')),
-					recheck: Effect.fn('Auth.recheck')(headers => refresh(headers, 'verify')),
+					account: Effect.fn('Auth.account')(headers => changes.asOf(identify(headers, 'verify'))),
+					follow: Effect.fn('Auth.follow')(headers =>
+						Effect.map(changes.follow(headers), follower =>
+							Struct.assign(follower, {recheck: follower.admit(refresh(headers, 'verify'))})
+						)
+					),
+					recheck: Effect.fn('Auth.recheck')(headers => changes.asOf(refresh(headers, 'verify'))),
 					user(headers) {
 						return user(headers, 'use')
 					}
@@ -145,14 +150,19 @@ export class Auth extends Context.Service<
 			),
 			Context.add(
 				RpcMember,
-				RpcMember.of((effect, request) =>
-					Effect.flatMap(user(request.headers, purposeOf(request.rpc.successSchema)), found =>
-						effect.pipe(
-							Effect.provideService(CurrentUser, found),
-							Effect.raceFirst(recheckUser(user(request.headers, 'verify', {root: true}), found))
+				RpcMember.of((effect, request) => {
+					const asked = user(request.headers, purposeOf(request.rpc.successSchema))
+					const again = user(request.headers, 'verify', {root: true})
+					// A single request is let in as it begins; only what stays open hears of changes in between.
+					if (!RpcSchema.isStreamSchema(request.rpc.successSchema)) {
+						return Effect.flatMap(asked, found =>
+							effect.pipe(Effect.provideService(CurrentUser, found), Effect.raceFirst(recheckUser(again, found)))
 						)
+					}
+					return whileAdmitted(changes, request.headers, {again, first: asked}, found =>
+						Effect.provideService(effect, CurrentUser, found)
 					)
-				)
+				})
 			),
 			Context.add(
 				RpcAdmin,
@@ -187,7 +197,7 @@ export class Auth extends Context.Service<
 				Layer.effectContext(
 					Effect.gen(function* () {
 						const client = Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
-						const digest = yield* Digest.Digest
+						const changes = yield* listenToGateway(issuer)
 						const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
 							if (response.status === 401 || response.status === 403) {
 								const message = Option.getOrElse(
@@ -236,17 +246,11 @@ export class Auth extends Context.Service<
 								const request = identifyRequestOf(headers, purpose)
 								const body = yield* Schema.encodeEffect(Schema.fromJsonString(IdentifyRequest))(request)
 								if (purpose === 'use' && Option.isSome(request.session)) return yield* identify(body)
-								// The cache key holds a fingerprint of the session secret, never the secret itself.
-								const session = yield* Option.match(request.session, {
-									onNone: () => Effect.succeed(''),
-									onSome: secret =>
-										Effect.map(
-											digest.digest(Digest.sha256, new TextEncoder().encode(Redacted.value(secret))),
-											Base64Url.encode
-										)
-								})
+								const session = Option.getOrElse(yield* changes.sessionOf(headers), Function.constant(''))
 								const key = Array.join(
 									[
+										// Any change forgets every reused answer.
+										`${yield* changes.count}`,
 										Option.getOrElse(request.address, Function.constant('')),
 										Option.getOrElse(request.onBehalfOf, Function.constant('')),
 										purpose,
@@ -260,7 +264,7 @@ export class Auth extends Context.Service<
 								return yield* Cache.get(answers, key)
 							}, asAuthError('The request could not be read'))
 						}
-						return Auth.makeContext(lookup({refresh: false}), lookup({refresh: true}))
+						return Auth.makeContext(lookup({refresh: false}), lookup({refresh: true}), changes)
 					})
 				),
 				Digest.layerWebCrypto
@@ -270,15 +274,18 @@ export class Auth extends Context.Service<
 }
 
 // A public surface may know its caller. Only an outage needs a policy decision from the app.
-// Subscriptions recheck without counting a use or relying on a cached answer.
-export function optionalUser(auth: Auth['Service'], headers: Headers.Headers, purpose: IdentifyPurpose = 'use') {
-	return (purpose === 'verify' ? auth.recheck(headers) : auth.user(headers)).pipe(
+export function optional(caller: Effect.Effect<Account | User, AuthError>) {
+	return caller.pipe(
 		Effect.map(user => Option.some(User.make({admin: user.admin, id: user.id, name: user.name}))),
 		Effect.catchIf(
 			error => !Predicate.isTagged(error.reason, 'Unavailable'),
 			() => Effect.succeedNone
 		)
 	)
+}
+
+export function optionalUser(auth: Auth['Service'], headers: Headers.Headers) {
+	return optional(auth.user(headers))
 }
 
 // How a refused or unverifiable caller is answered: plain text with Gateway's status unless the route speaks another protocol.

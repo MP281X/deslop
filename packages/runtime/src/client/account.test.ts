@@ -631,3 +631,52 @@ it.effect(
 		}
 	})
 )
+
+it.effect(
+	'a changed access drops the view and its copy at once, even for the same person, and stays empty until they are named again',
+	Effect.fnUntraced(function* () {
+		const fixture = snapshotFixture()
+		const replies = yield* Queue.unbounded<Effect.Effect<typeof github, AuthError>>()
+		const app = yield* mount(
+			Layer.succeed(Host, {
+				acceptSignIn: Effect.succeedNone,
+				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
+				hasSession: Option.none(),
+				leavesForSignIn: true,
+				read: Effect.flatten(Queue.take(replies)),
+				recordFirstValue: Option.none(),
+				snapshot: Option.some(fixture.host)
+			})
+		)
+		yield* Queue.offer(replies, Effect.succeed(github))
+		yield* AtomRegistry.getResult(app.registry, app.lifecycle.account)
+		yield* app.lifecycle.snapshot(Schema.String).save(0, 'Own flight')
+		assert.isTrue(MutableHashMap.has(fixture.entries, 'copy'))
+
+		yield* app.lifecycle.readmit(0)
+		assert.isFalse(MutableHashMap.has(fixture.entries, 'copy'))
+		assert.isTrue(app.registry.get(app.lifecycle.blocked))
+		assert.strictEqual(app.registry.get(app.lifecycle.credentials), 1)
+		// Every pane of the page hears the same change: only the first lets it in anew.
+		yield* app.lifecycle.readmit(0)
+		assert.strictEqual(app.registry.get(app.lifecycle.credentials), 1)
+
+		// Refused for now, an Undo at Gateway still brings it back by itself, so it does not leave to sign in yet.
+		app.lifecycle.requestSignIn()
+		yield* Queue.offerAll(replies, [
+			Effect.fail(AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})})),
+			Effect.succeed(github)
+		])
+		const answers = yield* AtomRegistry.toStream(app.registry, app.lifecycle.account).pipe(
+			Stream.filter(answer => !AsyncResult.isInitial(answer)),
+			Stream.map(AsyncResult.isSuccess),
+			Stream.takeUntil(Function.identity),
+			Stream.runCollect
+		)
+		assert.deepStrictEqual(answers, [false, true])
+		assert.isFalse(app.registry.get(app.lifecycle.blocked))
+		assert.isFalse(app.registry.get(app.lifecycle.signInRequested))
+		app.lifecycle.requestSignIn()
+		assert.isTrue(app.registry.get(app.lifecycle.signInRequested))
+	})
+)
