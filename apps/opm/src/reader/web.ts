@@ -208,21 +208,6 @@ function navigation(node: HTMLElement, slot: Element, options: {readonly place: 
 	})
 }
 
-function settledPage(node: HTMLElement) {
-	return Stream.filterMap(
-		Predicate.hasProperty(node, 'onscrollend')
-			? Stream.fromEventListener(node, 'scrollend')
-			: Stream.debounce(Stream.fromEventListener(node, 'scroll', {passive: true}), '120 millis'),
-		Filter.fromPredicateOption(() => {
-			const frame = node.getBoundingClientRect()
-			if (frame.width <= 0) return Option.none()
-			const slot = node.children.item(Number.round(Math.abs(node.scrollLeft) / frame.width, 0))
-			if (Predicate.isNull(slot) || Math.abs(slot.getBoundingClientRect().left - frame.left) > 1) return Option.none()
-			return Option.filter(Number.parse(slot.getAttribute('data-turn') ?? ''), Schema.is(Schema.Natural))
-		})
-	)
-}
-
 const Pager = Mount.makeStream(
 	'Opm/Pager',
 	{args: {placed: Schema.Natural, renderer: Schema.Natural, selection: Schema.String}},
@@ -239,7 +224,18 @@ const Pager = Mount.makeStream(
 				if (Predicate.isNull(slot)) return Stream.empty
 				return Stream.merge(
 					navigation(node, slot, {place: change.place}),
-					settledPage(node).pipe(
+					Stream.fromEventListener(node, 'scrollend').pipe(
+						Stream.filterMap(
+							Filter.fromPredicateOption(() => {
+								const frame = node.getBoundingClientRect()
+								if (frame.width <= 0) return Option.none()
+								const turned = node.children.item(Number.round(Math.abs(node.scrollLeft) / frame.width, 0))
+								if (Predicate.isNull(turned) || Math.abs(turned.getBoundingClientRect().left - frame.left) > 1) {
+									return Option.none()
+								}
+								return Option.filter(Number.parse(turned.getAttribute('data-turn') ?? ''), Schema.is(Schema.Natural))
+							})
+						),
 						Stream.filter(page => `${page}` !== state.selection),
 						Stream.map(page => ({from: state.selection, page, placed: state.placed, renderer: state.renderer}))
 					)

@@ -162,7 +162,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	const progressAtom = liveRead(
 		Stream.unwrap(
 			Effect.map(Client, call => {
-				const held = Option.filter(snapshot.held().progress, Struct.get('dated'))
+				const held = snapshot.held().progress
 				const start = Option.getOrElse(held, Function.constant(NO_PROGRESS))
 				return call('chapters.progress', {held: Option.map(held, progress => ProgressVersion.make(progress))}).pipe(
 					Stream.scan(Function.constant(start), progressWith),
