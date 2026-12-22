@@ -9,7 +9,7 @@ import {TestClock} from 'effect/testing'
 import {Auth} from './auth.ts'
 import {makeGuests} from './guests.ts'
 
-import {AuthError, AuthReason, CLIENT_HEADER, ON_BEHALF_HEADER, SESSION_COOKIE, UserId} from '#shared/auth.ts'
+import {AuthError, AuthReason, CLIENT_HEADER, SESSION_COOKIE, UserId} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
 
 const denied = Effect.fail(AuthError.make({message: 'Sign in', reason: AuthReason.cases.SignIn.make({})}))
@@ -50,17 +50,14 @@ it.layer(NodeCrypto.layer)(test => {
 	test.effect(
 		'an open guest stream uses fresh Gateway answers, drops an unverified name and recovers on the same guest',
 		Effect.fnUntraced(function* () {
-			const member = Account.make({admin: false, id: UserId.make('github:7'), name: 'public', signOut: true})
+			const member = Account.make({id: UserId.make('github:7'), name: 'public', signOut: true})
 			const answer = yield* Ref.make<Effect.Effect<Account, AuthError>>(Effect.succeed(member))
 			const auth = Auth.makeContext(
 				() => denied,
-				headers => {
-					assert.isUndefined(headers[ON_BEHALF_HEADER])
-					return Effect.flatten(Ref.get(answer))
-				}
+				() => Effect.flatten(Ref.get(answer))
 			)
 			const captured = yield* (yield* Effect.provide(makeGuests('portfolio'), auth))
-				.watch(Headers.fromInput({[ON_BEHALF_HEADER]: 'github:42'}))
+				.watch(Headers.empty)
 				.pipe(Stream.take(4), Stream.runCollect, Effect.forkScoped)
 			yield* TestClock.adjust('1 second')
 			yield* Ref.set(answer, Effect.never)
@@ -83,7 +80,7 @@ it.layer(NodeCrypto.layer)(test => {
 		'rechecks matching tabs together without sharing identity across credentials or addresses',
 		Effect.fnUntraced(function* () {
 			const answer = yield* Ref.make<Effect.Effect<Account, AuthError>>(
-				Effect.succeed(Account.make({admin: false, id: UserId.make('github:7'), name: 'public', signOut: true}))
+				Effect.succeed(Account.make({id: UserId.make('github:7'), name: 'public', signOut: true}))
 			)
 			const auth = Auth.makeContext(
 				() => denied,

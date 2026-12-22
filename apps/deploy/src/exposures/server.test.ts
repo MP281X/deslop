@@ -22,9 +22,7 @@ import type {Tracer} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
-import {requireAdmin} from '@deslop/runtime/server/auth'
 import {layerDataStore} from '@deslop/runtime/server/store'
-import {User, UserId} from '@deslop/runtime/shared/auth'
 import {AppVersion, RuntimeConfig} from '@deslop/runtime/shared/schema'
 
 import {ExposeInput} from './contract.ts'
@@ -158,8 +156,6 @@ function start(folder: string, standIns: Layer.Layer<Proxies | Inventory>) {
 	)
 }
 
-const admin = requireAdmin(User.make({admin: true, id: UserId.make('github:1'), name: 'admin'}), 'Admin required')
-
 const SECOND = ExposeInput.make({name: ExposureName.make('second'), port: 5174})
 
 function states(items: Effect.Success<typeof Exposures.Service.items>) {
@@ -172,14 +168,13 @@ it.layer(NodeServices.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const host = yield* worker()
 			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
-			const capability = yield* admin
 			MutableRef.update(host.runtime, Record.set('5173', app('web', Option.none())))
-			assert.isTrue(yield* Effect.isFailure(exposures.expose(WEB, capability)))
+			assert.isTrue(yield* Effect.isFailure(exposures.expose(WEB)))
 			MutableRef.update(host.runtime, Record.remove('5173'))
-			assert.isTrue(yield* Effect.isFailure(exposures.expose(WEB, capability)))
+			assert.isTrue(yield* Effect.isFailure(exposures.expose(WEB)))
 			assert.strictEqual(yield* Queue.size(host.asked), 0)
 			MutableRef.update(host.runtime, Record.set('5173', app('web')))
-			assert.strictEqual(yield* exposures.expose(WEB, capability), 'https://web.example.com')
+			assert.strictEqual(yield* exposures.expose(WEB), 'https://web.example.com')
 			assert.deepStrictEqual(yield* Queue.take(host.asked), ['web'])
 			assert.deepStrictEqual(states(yield* exposures.items), [['web', 'configured; check backend', 'quiet']])
 		}, Effect.scoped)
@@ -190,12 +185,11 @@ it.layer(NodeServices.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const host = yield* worker()
-			const capability = yield* admin
 			yield* Effect.scoped(
 				Effect.gen(function* () {
 					const exposures = yield* start(folder, host.layer)
-					yield* exposures.expose(WEB, capability)
-					yield* exposures.expose(SECOND, capability)
+					yield* exposures.expose(WEB)
+					yield* exposures.expose(SECOND)
 				})
 			)
 			yield* Queue.takeAll(host.probed)
@@ -211,7 +205,7 @@ it.layer(NodeServices.layer)(test => {
 				'Socket source is unreadable'
 			)
 			assert.strictEqual(yield* Queue.size(host.probed), 0)
-			assert.isTrue(yield* Effect.isFailure(exposures.expose(WEB, capability)))
+			assert.isTrue(yield* Effect.isFailure(exposures.expose(WEB)))
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], ['second', 'web']])
 			MutableRef.set(host.ownershipUnavailable, false)
 			yield* TestClock.adjust('5 seconds')
@@ -228,11 +222,10 @@ it.layer(NodeServices.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const host = yield* worker()
 			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
-			const capability = yield* admin
 			MutableRef.update(host.runtime, Record.set('5174', app('other')))
-			yield* exposures.expose(WEB, capability)
+			yield* exposures.expose(WEB)
 			MutableRef.set(host.unreadableRuntime, Option.some(5173))
-			yield* exposures.expose(ExposeInput.make({name: ExposureName.make('other'), port: 5174}), capability)
+			yield* exposures.expose(ExposeInput.make({name: ExposureName.make('other'), port: 5174}))
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], ['other', 'web']])
 			assert.deepStrictEqual(states(yield* exposures.items), [
 				['other', 'configured; check backend', 'quiet'],
@@ -249,10 +242,9 @@ it.layer(NodeServices.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const host = yield* worker()
-			const capability = yield* admin
 			yield* Effect.scoped(
 				Effect.gen(function* () {
-					yield* (yield* start(folder, host.layer)).expose(WEB, capability)
+					yield* (yield* start(folder, host.layer)).expose(WEB)
 				})
 			)
 			const exposures = Context.get(
@@ -260,8 +252,8 @@ it.layer(NodeServices.layer)(test => {
 				Exposures
 			)
 			const denied = yield* Effect.result(scratchControlRefusal)
-			assert.deepStrictEqual(yield* Effect.result(exposures.expose(SECOND, capability)), denied)
-			assert.deepStrictEqual(yield* Effect.result(exposures.hide(WEB.name, capability)), denied)
+			assert.deepStrictEqual(yield* Effect.result(exposures.expose(SECOND)), denied)
+			assert.deepStrictEqual(yield* Effect.result(exposures.hide(WEB.name)), denied)
 			assert.deepStrictEqual(states(yield* exposures.items), [['web', 'configured; check backend', 'quiet']])
 		})
 	)
@@ -275,9 +267,9 @@ it.layer(NodeServices.layer)(test => {
 				Effect.gen(function* () {
 					const exposures = yield* start(folder, host.layer)
 					assert.strictEqual(MutableRef.get(host.ownershipReads), 0)
-					assert.strictEqual(yield* exposures.expose(WEB, yield* admin), 'https://web.example.com')
+					assert.strictEqual(yield* exposures.expose(WEB), 'https://web.example.com')
 					MutableRef.set(host.caddyUp, false)
-					assert.instanceOf(yield* Effect.flip(exposures.hide(WEB.name, yield* admin)), DeployError)
+					assert.instanceOf(yield* Effect.flip(exposures.hide(WEB.name)), DeployError)
 					assert.deepStrictEqual(states(yield* exposures.items), [['web', 'removing', 'warning']])
 				})
 			)
@@ -299,7 +291,7 @@ it.layer(NodeServices.layer)(test => {
 			const host = yield* worker()
 			MutableRef.set(host.caddyUp, false)
 			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
-			assert.instanceOf(yield* Effect.flip(exposures.expose(WEB, yield* admin)), DeployError)
+			assert.instanceOf(yield* Effect.flip(exposures.expose(WEB)), DeployError)
 			assert.deepStrictEqual(states(yield* exposures.items), [['web', 'configured; check backend', 'warning']])
 			assert.deepStrictEqual(yield* Queue.take(host.asked), ['web'])
 			MutableRef.set(host.caddyUp, true)
@@ -313,11 +305,11 @@ it.layer(NodeServices.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const host = yield* worker()
 			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
-			yield* exposures.expose(WEB, yield* admin)
+			yield* exposures.expose(WEB)
 			MutableRef.set(host.caddyUp, false)
-			assert.instanceOf(yield* Effect.flip(exposures.expose(SECOND, yield* admin)), DeployError)
+			assert.instanceOf(yield* Effect.flip(exposures.expose(SECOND)), DeployError)
 			MutableRef.set(host.caddyUp, true)
-			yield* exposures.hide(SECOND.name, yield* admin)
+			yield* exposures.hide(SECOND.name)
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], ['second', 'web'], ['web']])
 			assert.deepStrictEqual(states(yield* exposures.items), [['web', 'configured; check backend', 'quiet']])
 		}, Effect.scoped)
@@ -329,7 +321,7 @@ it.layer(NodeServices.layer)(test => {
 			const host = yield* worker()
 			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
 			assert.instanceOf(
-				yield* Effect.flip(exposures.expose(ExposeInput.make(Struct.assign(WEB, {port: 20_219})), yield* admin)),
+				yield* Effect.flip(exposures.expose(ExposeInput.make(Struct.assign(WEB, {port: 20_219})))),
 				DeployError
 			)
 			assert.strictEqual(yield* Queue.size(host.probed), 0)
@@ -344,7 +336,7 @@ it.layer(NodeServices.layer)(test => {
 			MutableRef.set(host.container, Option.some('web'))
 			yield* Effect.scoped(
 				Effect.gen(function* () {
-					yield* (yield* start(folder, host.layer)).expose(WEB, yield* admin)
+					yield* (yield* start(folder, host.layer)).expose(WEB)
 				})
 			)
 			MutableRef.set(host.owner, Option.some('other.service'))
@@ -382,7 +374,7 @@ it.layer(NodeServices.layer)(test => {
 			const host = yield* worker()
 			yield* Effect.scoped(
 				Effect.gen(function* () {
-					yield* (yield* start(folder, host.layer)).expose(WEB, yield* admin)
+					yield* (yield* start(folder, host.layer)).expose(WEB)
 				})
 			)
 			MutableRef.set(host.owner, Option.some('other.service'))
@@ -401,10 +393,10 @@ it.layer(NodeServices.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const host = yield* worker()
 			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
-			yield* exposures.expose(WEB, yield* admin)
+			yield* exposures.expose(WEB)
 			MutableRef.set(host.owner, Option.some('other.service'))
 			MutableRef.set(host.caddyUp, false)
-			assert.instanceOf(yield* Effect.flip(exposures.expose(SECOND, yield* admin)), DeployError)
+			assert.instanceOf(yield* Effect.flip(exposures.expose(SECOND)), DeployError)
 			const reason = pipe(
 				yield* exposures.items,
 				Array.findFirst(item => item.name === WEB.name),
@@ -423,7 +415,7 @@ it.layer(NodeServices.layer)(test => {
 			const host = yield* worker()
 			yield* Effect.scoped(
 				Effect.gen(function* () {
-					yield* (yield* start(folder, host.layer)).expose(WEB, yield* admin)
+					yield* (yield* start(folder, host.layer)).expose(WEB)
 				})
 			)
 			MutableRef.set(host.owner, Option.none())
@@ -450,7 +442,7 @@ it.layer(NodeServices.layer)(test => {
 				Effect.sync(() => MutableRef.set(host.owner, Option.some('other.service')))
 			)
 			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
-			assert.instanceOf(yield* Effect.flip(exposures.expose(WEB, yield* admin)), DeployError)
+			assert.instanceOf(yield* Effect.flip(exposures.expose(WEB)), DeployError)
 			assert.include(
 				Option.getOrThrow(Option.flatMap(Array.head(yield* exposures.items), Struct.get('failure'))).reason,
 				'user:other.service'
@@ -465,13 +457,13 @@ it.layer(NodeServices.layer)(test => {
 			const host = yield* worker()
 			MutableRef.set(host.caddyUp, false)
 			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
-			yield* Effect.flip(exposures.expose(WEB, yield* admin))
+			yield* Effect.flip(exposures.expose(WEB))
 			const release = yield* Deferred.make<void>()
 			MutableRef.set(host.gate, Option.some(release))
 			yield* Queue.takeAll(host.asked)
 			yield* TestClock.adjust('5 seconds')
 			assert.deepStrictEqual(yield* Queue.take(host.asked), ['web'])
-			const removal = yield* Effect.forkChild(exposures.hide(WEB.name, yield* admin), {startImmediately: true})
+			const removal = yield* Effect.forkChild(exposures.hide(WEB.name), {startImmediately: true})
 			yield* Effect.forEach(Array.range(1, 50), () => Effect.yieldNow, {concurrency: 1, discard: true})
 			assert.deepStrictEqual(states(yield* exposures.items), [['web', 'configured; check backend', 'warning']])
 			MutableRef.set(host.gate, Option.none())
@@ -489,7 +481,7 @@ it.layer(NodeServices.layer)(test => {
 			const host = yield* worker()
 			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
 			MutableRef.set(host.gate, Option.some(yield* Deferred.make<void>()))
-			const publish = yield* Effect.forkChild(exposures.expose(WEB, yield* admin))
+			const publish = yield* Effect.forkChild(exposures.expose(WEB))
 			assert.deepStrictEqual(yield* Queue.take(host.asked), ['web'])
 			yield* Fiber.interrupt(publish)
 			yield* TestClock.adjust('45 seconds')
@@ -497,7 +489,7 @@ it.layer(NodeServices.layer)(test => {
 			MutableRef.set(host.gate, Option.none())
 			yield* TestClock.adjust('5 seconds')
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web']])
-			yield* exposures.hide(WEB.name, yield* admin)
+			yield* exposures.hide(WEB.name)
 			assert.isEmpty(yield* exposures.items)
 		}, Effect.scoped)
 	)

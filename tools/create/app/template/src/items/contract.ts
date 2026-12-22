@@ -22,7 +22,7 @@ export class Item extends Model.Class<Item>('Item')({
 	static readonly table = 'items'
 }
 
-// What an admin submits to add an item. Decoding trims the title and refuses an empty one, so the draft is decoded once, at submit, and the server decodes the same way.
+// What is submitted to add an item. Decoding trims the title and refuses an empty one, so the draft is decoded once, at submit, and the server decodes the same way.
 export class CreateItem extends Schema.Class<CreateItem, {readonly brand: unique symbol}>('template-app/CreateItem')({
 	title: Schema.Trim.check(Schema.isNonEmpty())
 }) {}

@@ -72,7 +72,7 @@ function attempt(failure: Failure) {
 	})
 }
 
-// The owner's live read of who is looking, through the shell's socket and account: Gateway lets only its admin watch.
+// The owner's live read of who is looking, through the shell's socket and account: only the owner may watch.
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
 	class Client extends AtomRpc.Service<Client>()('Portfolio/Rpc', {

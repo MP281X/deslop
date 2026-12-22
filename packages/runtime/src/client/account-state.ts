@@ -169,12 +169,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 					// A page must wait for its account; only an iPhone goes on writing the copy it reopened.
 					if (!host.leavesForSignIn) {
 						// A copy names its owner by id alone, and that id and the sign-out are all a save writes back.
-						const owner = Account.make({
-							admin: false,
-							id: found.key.owner,
-							name: found.key.owner,
-							signOut: found.key.signOut
-						})
+						const owner = Account.make({id: found.key.owner, name: found.key.owner, signOut: found.key.signOut})
 						MutableRef.set(reopened, Option.some({epoch: found.key.epoch, owner}))
 					}
 					yield* (yield* FirstValueSink)({

@@ -54,7 +54,7 @@ it('keeps cursors inside the viewport after resizing to smaller screens and hide
 	const SAFARI = {height: 678, width: 382}
 	const point = Option.getOrThrow(roomPosition([{clientX: 1480, clientY: 970}], DESKTOP))
 
-	const onDesktop = cursorLayout({github: false, name: 'You', ...point}, DESKTOP)
+	const onDesktop = cursorLayout({name: 'You', ...point}, DESKTOP)
 	assert.isFalse(onDesktop.over)
 	assert.isTrue(onDesktop.flipped)
 	assert.isAtMost(onDesktop.x, DESKTOP.width)
@@ -62,7 +62,7 @@ it('keeps cursors inside the viewport after resizing to smaller screens and hide
 	assert.isAtMost(onDesktop.y, DESKTOP.height)
 
 	// After resizing down to Duo folded / Safari, the same room coordinates stay strictly on screen.
-	const onDuo = cursorLayout({github: false, name: 'You', ...point}, DUO)
+	const onDuo = cursorLayout({name: 'You', ...point}, DUO)
 	assert.isTrue(onDuo.over)
 	assert.isAtLeast(onDuo.x, 0)
 	assert.isAtMost(onDuo.x, DUO.width)
@@ -70,11 +70,8 @@ it('keeps cursors inside the viewport after resizing to smaller screens and hide
 	assert.isTrue(onDuo.upward)
 	assert.isAtMost(onDuo.y, DUO.height)
 
-	// A long GitHub name near the left edge of a narrow screen hides its label and stays unflipped so the icon stays on screen.
-	const narrowLeft = cursorLayout(
-		{github: true, name: 'a-very-long-github-username-for-testing', x: 0.02, y: 0.999999},
-		SAFARI
-	)
+	// A long name near the left edge of a narrow screen hides its label and stays unflipped so the icon stays on screen.
+	const narrowLeft = cursorLayout({name: 'a-very-long-name-for-a-guest-cursor', x: 0.02, y: 0.999999}, SAFARI)
 	assert.isTrue(narrowLeft.over)
 	assert.isFalse(narrowLeft.flipped)
 	assert.isAtLeast(narrowLeft.x, 0)

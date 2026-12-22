@@ -22,8 +22,6 @@ import {
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 import type {SqlError} from 'effect/sql'
 
-import type {Admin} from '@deslop/runtime/shared/auth'
-
 import {Exposure} from './contract.ts'
 import type {ExposeInput} from './contract.ts'
 import {migrations} from './migrations.ts'
@@ -269,10 +267,9 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 
 		return {
 			changes: SubscriptionRef.changes(revision),
-			// Each change takes the caller's admin capability, so no route reaches it on a declaration alone.
-			expose: Effect.fn('Exposures.expose')((input: ExposeInput, _admin: Admin) => publish(input)),
+			expose: Effect.fn('Exposures.expose')((input: ExposeInput) => publish(input)),
 			hide: Effect.fn('Exposures.hide')(
-				function* (name: ExposureName, _admin: Admin) {
+				function* (name: ExposureName) {
 					yield* Effect.annotateCurrentSpan({exposure: name})
 					yield* pipe(
 						yield* owned,

@@ -190,5 +190,11 @@ export const migrations = {
 			id TEXT PRIMARY KEY, owner TEXT NOT NULL, provider TEXT NOT NULL, secret TEXT NOT NULL, last4 TEXT NOT NULL,
 			lastStatus INTEGER, addedAt INTEGER NOT NULL, revokeId TEXT NOT NULL, deleteAt INTEGER NOT NULL
 		) STRICT`
-	)
+	),
+	// Nothing reads when a key was saved any more. The column stays for the release before, as `ai_keys` has it.
+	'0018_unread_added': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE revoked_keys DROP COLUMN addedAt`
+		yield* sql`ALTER TABLE revoked_keys ADD COLUMN addedAt INTEGER NOT NULL DEFAULT 0`
+	})
 }

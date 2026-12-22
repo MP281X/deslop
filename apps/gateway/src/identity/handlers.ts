@@ -5,11 +5,10 @@ import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {AuthError, AuthReason, failureOptions, IDENTIFY_PATH, IdentifyRequest} from '@deslop/runtime/shared/auth'
-import {IdentityRpcs, SignedAccount} from '@deslop/runtime/shared/identity'
 import {RECIPIENTS_PATH, RecipientRoles, Recipients} from '@deslop/runtime/shared/notifications'
 import {Account} from '@deslop/runtime/shared/schema'
 
-import {Identity, recipientRoles, watchIdentity} from './server.ts'
+import {Identity} from './server.ts'
 
 import {machineCaller} from '#tailnet/server.ts'
 
@@ -21,10 +20,6 @@ export function authResponse<E, R>(effect: Effect.Effect<HttpServerResponse.Http
 		Effect.map(HttpServerResponse.setHeader('cache-control', 'no-store'))
 	)
 }
-
-export const identityHandlers = IdentityRpcs.toLayer(
-	Effect.map(watchIdentity, watch => ({'people.account': (_, options) => watch(options.headers)}))
-)
 
 export const identityHttp = layerHttp(
 	Effect.map(Identity, identity => [
@@ -38,7 +33,7 @@ export const identityHttp = layerHttp(
 						'Only this machine may verify devices'
 					)
 					const requested = yield* HttpServerRequest.schemaBodyJson(Recipients)
-					return yield* HttpServerResponse.schemaJson(RecipientRoles)(yield* recipientRoles(machine, requested))
+					return yield* HttpServerResponse.schemaJson(RecipientRoles)(yield* identity.recipients(machine, requested))
 				})
 			)
 		),
@@ -52,18 +47,14 @@ export const identityHttp = layerHttp(
 						(yield* HttpServerRequest.HttpServerRequest).headers,
 						'Only this machine may identify callers'
 					)
-					const signed = yield* identity.resolve(
-						machine,
-						yield* Effect.mapError(HttpServerRequest.schemaBodyJson(IdentifyRequest), cause =>
-							AuthError.make({
-								cause: Option.some(cause),
-								message: 'Invalid identify request',
-								reason: AuthReason.cases.Refused.make({})
-							})
-						),
-						'members'
+					const request = yield* Effect.mapError(HttpServerRequest.schemaBodyJson(IdentifyRequest), cause =>
+						AuthError.make({
+							cause: Option.some(cause),
+							message: 'Invalid identify request',
+							reason: AuthReason.cases.Refused.make({})
+						})
 					)
-					return yield* HttpServerResponse.schemaJson(Account)(SignedAccount.runtimeAccount(signed))
+					return yield* HttpServerResponse.schemaJson(Account)(yield* identity.resolve(machine, request))
 				})
 			)
 		)

@@ -1,21 +1,5 @@
-import {
-	Array,
-	Context,
-	DateTime,
-	Duration,
-	Effect,
-	Function,
-	Layer,
-	MutableHashMap,
-	Number,
-	Option,
-	Schema,
-	Semaphore,
-	Stream,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Context, Effect, Function, Layer, Option, Schema, Stream, String, Struct, pipe} from 'effect'
+import type {DateTime} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
@@ -29,8 +13,7 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 import {AiCall, AiCallId} from './contract.ts'
 import type {AiUsageEntry, SpendSource} from './contract.ts'
 import {observation} from './observation.ts'
-import {PersonBucket, SpendBucket, spendWindow} from './report.ts'
-import type {SpendRead} from './report.ts'
+import {SpendBucket, spendWindow} from './report.ts'
 
 import type {AiKeyIdentity} from '#ai-proxy/contract.ts'
 import {UsageRange} from '#usage/contract.ts'
@@ -39,15 +22,10 @@ import {shareUsageWindows, usageWindow} from '#usage/window.ts'
 
 // AiProxy's migrations (ai_migrations) own the AI tables.
 
-// Whose calls a report sums: one person's, or everyone's, which only an admin reads.
-export const EVERYONE = 'everyone'
-export type UsageOwner = UserId | typeof EVERYONE
-type UsageScope = {readonly id: UsageOwner; readonly period: SpendRange}
+type UsageScope = {readonly id: UserId; readonly period: SpendRange}
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
-		// An admin's report of everyone's calls, which any call changes.
-		readonly aiSpend: 'everyone'
 		readonly aiUsage: UserId
 	}
 }
@@ -74,34 +52,15 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 			max(tokensKnown IS NOT 1 OR tokens IS NULL OR abs(tokens) >= 1e15) AS tokensUncertain
 		`)
 		const listBuckets = SqlSchema.findAll({
-			Request: Schema.Struct({...UsageRange.fields, owner: Schema.Option(AiCall.fields.owner)}),
+			Request: Schema.Struct({owner: AiCall.fields.owner, span: UsageRange}),
 			Result: SpendBucket,
 			execute: query => sql`
-				SELECT at - at % ${query.size} AS at, app, model, provider, ${sums}
+				SELECT at - at % ${query.span.size} AS at, app, model, provider, ${sums}
 				FROM ${sql(AiCall.table)}
-				WHERE ${Option.match(query.owner, {onNone: () => sql.literal('TRUE'), onSome: owner => sql`owner = ${owner}`})}
-					AND at >= ${query.from} AND at < ${query.to}
+				WHERE owner = ${query.owner} AND at >= ${query.span.from} AND at < ${query.span.to}
 				GROUP BY 1, app, model, provider ORDER BY 1, app, model, provider
 			`
 		})
-		// The same calls by person alone, so everyone's report never holds each route once per person.
-		const listPeople = SqlSchema.findAll({
-			Request: UsageRange,
-			Result: PersonBucket,
-			execute: query => sql`
-				SELECT at - at % ${query.size} AS at, owner AS person, ${sums}
-				FROM ${sql(AiCall.table)} WHERE at >= ${query.from} AND at < ${query.to}
-				GROUP BY 1, owner ORDER BY 1, owner
-			`
-		})
-		// What each report in use has read so far: the span's start, and the moment from which it must read again. A call changes only the slot it was made in, so no report sums its whole span twice.
-		const readings = MutableHashMap.empty<UsageScope, SpendRead & {stale: number; start: number}>()
-		const reading = yield* Semaphore.make(1)
-		function markStale(id: UsageOwner, at: number) {
-			MutableHashMap.forEach(readings, (kept, scope) => {
-				if (scope.id === id) MutableHashMap.set(readings, scope, {...kept, stale: Number.min(kept.stale, at)})
-			})
-		}
 		const saveUsage = Effect.fnUntraced(function* (
 			id: AiCallId,
 			key: AiKeyIdentity,
@@ -122,7 +81,6 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 					costUsd: Option.getOrElse(entry.costUsd, Function.constant(0)),
 					estimated: entry.estimated,
 					id: Option.some(id),
-					keyId: Option.some(key.keyId),
 					// Keep model identifiers, never free-form text or key-shaped values.
 					model: Option.filter(entry.model, model =>
 						Option.isSome(String.match(String.toLowerCase(model), /^(?!(?:sk-|oc_sk_))[a-z0-9][a-z0-9._:/-]{0,255}$/u))
@@ -135,12 +93,7 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 						Option.isSome(tokens) && options.finalUsage && entry.inputReported && entry.outputReported
 					)
 				}),
-				Effect.tap(() => {
-					markStale(key.owner, DateTime.toEpochMillis(entry.at))
-					markStale(EVERYONE, DateTime.toEpochMillis(entry.at))
-					return Effect.void
-				}),
-				Reactivity.mutation({aiSpend: ['everyone'], aiUsage: [key.owner]}),
+				Reactivity.mutation({aiUsage: [key.owner]}),
 				withReactivity
 			)
 		})
@@ -151,70 +104,13 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 				reason: AuthReason.cases.Unavailable.make({})
 			})
 		)
-		const report = Effect.fnUntraced(
-			function* (scope: UsageScope, range: UsageRange) {
-				const kept = pipe(
-					readings,
-					MutableHashMap.get(scope),
-					Option.getOrElse(() => ({
-						people: Array.empty<PersonBucket>(),
-						routes: Array.empty<SpendBucket>(),
-						stale: 0,
-						start: 0
-					}))
-				)
-				const start = DateTime.toEpochMillis(range.from)
-				const end = DateTime.toEpochMillis(range.to)
-				const size = Duration.toMillis(range.size)
-				// A clock set back moves the span over slots already let go, so it is read whole.
-				const from =
-					start < kept.start
-						? start
-						: Number.clamp(Math.floor(kept.stale / size) * size, {maximum: end, minimum: start})
-				// Marked read before it is read, so a call saved meanwhile marks its slot again.
-				MutableHashMap.set(readings, scope, {...kept, stale: end, start})
-				const span = {from: DateTime.makeUnsafe(from), size: range.size, to: range.to}
-				const owner = Option.liftPredicate(scope.id, (id): id is UserId => id !== EVERYONE)
-				// One transaction, so the people and the total beside them come from the same calls.
-				const found = yield* sql.withTransaction(
-					Effect.all(
-						{
-							people: Option.isNone(owner)
-								? listPeople(UsageRange.make(span))
-								: Effect.succeed(Array.empty<PersonBucket>()),
-							routes: listBuckets({...span, owner})
-						},
-						{concurrency: 1}
-					)
-				)
-				function whole<Bucket extends {readonly at: number}>(old: readonly Bucket[], read: readonly Bucket[]) {
-					return [...Array.filter(old, bucket => bucket.at >= start && bucket.at < from), ...read]
-				}
-				const read = {people: whole(kept.people, found.people), routes: whole(kept.routes, found.routes)}
-				MutableHashMap.modify(readings, scope, marked => ({...marked, ...read}))
-				return spendWindow(range, read)
-			},
-			// A read that fails or is cancelled at any point forgets what it marked, and the next one reads the whole span.
-			(effect, scope) =>
-				Effect.onError(effect, () => {
-					MutableHashMap.remove(readings, scope)
-					return Effect.void
-				}),
-			Semaphore.withPermits(reading, 1),
-			asUsageError
-		)
+		const report = Effect.fnUntraced(function* (id: UserId, range: UsageRange) {
+			return spendWindow(range, yield* listBuckets({owner: id, span: range}))
+		}, asUsageError)
 		const reports = yield* shareUsageWindows((scope: UsageScope) =>
-			Effect.as(
-				Effect.addFinalizer(() => {
-					MutableHashMap.remove(readings, scope)
-					return Effect.void
-				}),
-				Stream.map(
-					usageWindow(scope.period, scope.id === EVERYONE ? {aiSpend: [EVERYONE]} : {aiUsage: [scope.id]}, range =>
-						report(scope, range)
-					),
-					Struct.get('report')
-				)
+			Stream.map(
+				usageWindow(scope.period, {aiUsage: [scope.id]}, range => report(scope.id, range)),
+				Struct.get('report')
 			)
 		)
 		return {
@@ -229,8 +125,7 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 					saveUsage(id, key, entry, payer, {finalUsage: final})
 				)
 			}, Effect.uninterruptible),
-			// One person's calls, or everyone's for an admin.
-			usage: (id: UsageOwner, period: SpendRange) =>
+			usage: (id: UserId, period: SpendRange) =>
 				Stream.withSpan(reports({id, period}), 'AiMetering.usage', {
 					attributes: {period, 'rpc.stream': true, userId: id}
 				})

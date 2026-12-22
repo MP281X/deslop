@@ -60,7 +60,6 @@ export function portfolioNotices(
 							onSome: report => `On a ${report.device} · `
 						})
 						return Notice.make({
-							audience: 'admin',
 							body: `${device}${stayOf(stayed)} so far`,
 							id: NoticeId.make(`visit:${visit.id}`),
 							level: 'passive',
@@ -85,7 +84,6 @@ export function portfolioNotices(
 						)
 						const printed = Option.exists(visit.report, Struct.get('printed'))
 						return Notice.make({
-							audience: 'admin',
 							body: Array.join(
 								[
 									...Option.toArray(Option.map(reading, read => `Read ${read}`)),
@@ -109,7 +107,6 @@ export function portfolioNotices(
 			Array.filter(hour => hour.count > VISIT.digestAfter),
 			Array.map(hour =>
 				Notice.make({
-					audience: 'admin',
 					body: pipe(
 						Record.toEntries(hour.sites),
 						Array.sort(longest),
@@ -129,14 +126,13 @@ export function portfolioNotices(
 	]
 }
 
-// Gateway's admin, the owner, grants notification permission on their own phone; nobody else hears of visits, and nothing about them is stored.
+// The owner grants notification permission on their own phone; nobody else hears of visits, and nothing about them is stored.
 export const visitorNotifications = Layer.unwrap(
 	Effect.gen(function* () {
 		const presence = yield* Presence
 		return layerNotifications({
 			app: 'portfolio',
 			cooldown: '0 seconds',
-			eligible: (_, admin) => admin,
 			ephemeral: true,
 			events: Stream.merge(presence.changes, Stream.tick('15 seconds')),
 			read: () => Effect.zipWith(presence.seen, DateTime.now, (told, now) => portfolioNotices(told, now))

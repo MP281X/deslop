@@ -10,7 +10,7 @@ import type {SnapshotEntry, SnapshotStorage} from './snapshot.ts'
 import {AuthError, AuthReason, UserId} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
 
-const OWNER = Account.make({admin: true, id: UserId.make('github:1'), name: 'Owner', signOut: true})
+const OWNER = Account.make({id: UserId.make('github:1'), name: 'Owner', signOut: true})
 
 function snapshotFixture() {
 	const files = MutableHashMap.empty<SnapshotEntry, string>()

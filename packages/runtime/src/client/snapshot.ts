@@ -209,7 +209,7 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 		route: R,
 		previous: Option.Option<NoInfer<A>>
 	) => Option.Option<NoInfer<A>>,
-	options: {readonly admin?: true; readonly compact?: (value: NoInfer<A>) => NoInfer<A>} = {}
+	options: {readonly compact?: (value: NoInfer<A>) => NoInfer<A>} = {}
 ) {
 	const router = yield* Router.Router
 	const registry = yield* AtomRegistry.AtomRegistry
@@ -221,11 +221,9 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 	const refusedAtom = Atom.keepAlive(Atom.make(-1))
 	const availableAtom = Atom.readable(get => {
 		const generation = get(shell.credentials)
-		const account = get(shell.account)
 		if (!get(shell.canReopen) || get(refusedAtom) === generation) {
 			return undefined
 		}
-		if (options.admin && AsyncResult.isSuccess(account) && !account.value.admin) return undefined
 		return Option.getOrUndefined(Option.filter(get(copyAtom), copy => copy.generation === generation))
 	})
 
@@ -236,14 +234,6 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 					const generation = get(shell.credentials)
 					const account = get(shell.account)
 					if (get(shell.blocked) || !AsyncResult.isSuccess(account)) return undefined
-					if (options.admin && !account.value.admin) {
-						return {
-							atoms: MutableHashSet.empty<Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>>(),
-							denied: true,
-							generation,
-							value: Option.none()
-						} as const
-					}
 					const route = Option.getOrUndefined(routes.parse(location.url))
 					if (Predicate.isUndefined(route)) return undefined
 					const denied = MutableRef.make(false)

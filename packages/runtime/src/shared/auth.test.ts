@@ -14,7 +14,6 @@ it('keeps identity headers and the session cookie from the upgrade request and d
 			['x-deslop-client', '100.64.0.1'],
 			['x-deslop-frame', ''],
 			['X-Deslop-Client', '100.64.0.2'],
-			['x-deslop-user', 'github:1'],
 			['Cookie', 'frame-session'],
 			['x-probe-caller', 'member']
 		]),
@@ -24,7 +23,7 @@ it('keeps identity headers and the session cookie from the upgrade request and d
 			['x-probe-caller', 'member']
 		]
 	)
-	assert.deepStrictEqual(upgradeOnlyHeaders([['x-deslop-user', 'github:1']]), [])
+	assert.deepStrictEqual(upgradeOnlyHeaders([['x-deslop-client', '100.64.0.1']]), [])
 	assert.deepStrictEqual(
 		upgradeOnlyHeaders([
 			['x-deslop-frame', ''],

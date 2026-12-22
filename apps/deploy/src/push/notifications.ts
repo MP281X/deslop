@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Effect, Function, Layer, Number, Option, Ref, Stream, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Layer, Number, Option, Ref, Stream, Struct, pipe} from 'effect'
 
 import {layerNotifications} from '@deslop/runtime/server/notifications'
 
@@ -18,7 +18,6 @@ export const deployNotifications = Layer.unwrap(
 		return layerNotifications({
 			app: 'deploy',
 			cooldown: '30 minutes',
-			eligible: Function.constTrue,
 			events: Stream.tick('30 seconds'),
 			read: Effect.fnUntraced(function* () {
 				const now = yield* DateTime.now

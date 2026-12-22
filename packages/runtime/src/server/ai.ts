@@ -9,7 +9,6 @@ import {HttpClient, HttpClientRequest} from 'effect/http'
 import {Origins} from '#server/origins.ts'
 import {appName} from '#server/package.ts'
 import {AI_APP_HEADER, AiApp} from '#shared/ai.ts'
-import {ON_BEHALF_HEADER} from '#shared/auth.ts'
 import type {UserId} from '#shared/auth.ts'
 
 export class AiUnavailableError extends Schema.TaggedError<AiUnavailableError, {readonly brand: unique symbol}>()(
@@ -86,14 +85,11 @@ export class AiGateway extends Context.Service<
 			)
 			const authorize = Effect.fn('AiGateway.authorize')(function* (userId: UserId) {
 				yield* Effect.annotateCurrentSpan('userId', userId)
-				// Gateway trusts this claim only from an app on its own machine, and charges the person's own key.
+				// Gateway knows an app on its own machine by its address, and charges the owner's own key.
 				return (client: HttpClient.HttpClient) =>
-					HttpClient.mapRequest(client, request => {
-						const authorized = HttpClientRequest.setHeader(request, ON_BEHALF_HEADER, userId)
-						return Option.match(app, {
-							onNone: () => authorized,
-							onSome: label => HttpClientRequest.setHeader(authorized, AI_APP_HEADER, label)
-						})
+					Option.match(app, {
+						onNone: () => client,
+						onSome: label => HttpClient.mapRequest(client, HttpClientRequest.setHeader(AI_APP_HEADER, label))
 					})
 			})
 			return AiGateway.of({apiUrl, authorize})

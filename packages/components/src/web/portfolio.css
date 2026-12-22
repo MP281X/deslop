@@ -364,12 +364,7 @@ body,
 }
 .portfolio-name {
 	display: inline-flex;
-	align-items: center;
-	gap: 0.25rem;
 	font: 0.75rem/1 var(--font-mono);
-	& > span {
-		display: flex;
-	}
 }
 /* A visitor's arrow in their colour, outlined in the page's so it reads over any text. */
 .portfolio-arrow {

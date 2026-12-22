@@ -38,9 +38,7 @@ it.layer(Reactivity.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const computations = yield* Ref.make(0)
 			const usage = yield* shareUsageWindows((scope: {owner: string; period: SpendRange}) =>
-				Effect.succeed(
-					usageWindow(scope.period, [], Function.constant(Ref.updateAndGet(computations, Number.increment)))
-				)
+				usageWindow(scope.period, [], Function.constant(Ref.updateAndGet(computations, Number.increment)))
 			)
 			function sample(owner: string, period: SpendRange) {
 				return Effect.map(Stream.runHead(usage({owner, period})), head => Option.getOrThrow(head).report)

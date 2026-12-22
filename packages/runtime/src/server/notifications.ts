@@ -63,7 +63,7 @@ export const MUTE = Duration.hours(1)
 // A closed receipt still holds back reopening the same incident; nothing waits longer than a day.
 const RECEIPT_MEMORY = Duration.days(1)
 
-// One incident of one app, such as a failing route, a person waiting or a visit. It is the phone's notification identifier too.
+// One incident of one app, such as a failing route, a refused key or a visit. It is the phone's notification identifier too.
 export type NoticeId = typeof NoticeId.Type
 export const NoticeId = pipe(Schema.NonEmptyString, Schema.brand('NoticeId'))
 
@@ -71,7 +71,6 @@ export const NoticeId = pipe(Schema.NonEmptyString, Schema.brand('NoticeId'))
 // `subject` names what a button acts on and never leaves the server.
 export class Notice extends Schema.Class<Notice, {readonly brand: unique symbol}>('runtime/Notice')({
 	actions: Schema.OptionFromOptionalKey(NoticeButtons).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	audience: Schema.Union([Schema.Literals(['admin', 'members']), Schema.Struct({owner: UserId})]),
 	body: Schema.String,
 	// The browser session the notice is about is not news to the phone signed in with it.
 	except: Schema.OptionFromOptionalKey(SessionId).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
@@ -93,14 +92,6 @@ export class Notice extends Schema.Class<Notice, {readonly brand: unique symbol}
 	thread: Schema.String,
 	title: Schema.String
 }) {
-	// Whether a phone of this owner, whose account Gateway checked as this role, may show the notice.
-	static reaches(notice: Notice, owner: UserId, role: RecipientRoles[number]) {
-		if (role === 'denied') return false
-		if (notice.audience === 'members') return true
-		if (notice.audience === 'admin') return role === 'admin'
-		return notice.audience.owner === owner
-	}
-
 	// What makes a notice worth sending again. A body that only counts on, such as runs failed or minutes so far, is not.
 	static print(notice: Notice) {
 		return `${Hash.string(`${notice.title}\u0000${notice.level}\u0000${notice.revision}`)}`
@@ -161,7 +152,6 @@ export class Registered extends Schema.Class<Registered, {readonly brand: unique
 	static plan(
 		device: Registered,
 		notices: readonly Notice[],
-		role: RecipientRoles[number],
 		now: DateTime.Utc,
 		options: {readonly cooldown: Duration.Input; readonly muted: (id: NoticeId) => boolean}
 	) {
@@ -169,9 +159,7 @@ export class Registered extends Schema.Class<Registered, {readonly brand: unique
 		const cooldown = Duration.fromInputUnsafe(options.cooldown)
 		const reaching = Array.filter(
 			notices,
-			notice =>
-				Notice.reaches(notice, device.owner, role) &&
-				!Option.exists(notice.except, session => Option.contains(device.session, session))
+			notice => !Option.exists(notice.except, session => Option.contains(device.session, session))
 		)
 		const kept = Array.filter(
 			device.receipts,
@@ -295,12 +283,12 @@ export const notificationStore = Effect.fn('Notifications.notificationStore')(fu
 			function* (
 				device: Registered,
 				notices: readonly Notice[],
-				role: RecipientRoles[number],
+				access: {readonly allowed: boolean},
 				settings: {app: string; cooldown: Duration.Input; muted: (id: NoticeId) => boolean}
 			) {
 				if (MutableHashSet.has(changed, Redacted.value(device.token))) return
-				if (role === 'denied') return yield* Effect.asVoid(forget(device))
-				const plan = Registered.plan(device, notices, role, yield* DateTime.now, settings)
+				if (!access.allowed) return yield* Effect.asVoid(forget(device))
+				const plan = Registered.plan(device, notices, yield* DateTime.now, settings)
 				const receipts = MutableRef.make(Record.fromIterableBy(plan.kept, Struct.get('id')))
 				const dirty = MutableRef.make(plan.kept.length !== device.receipts.length)
 				const target = {bundle: bundleIds(settings.app).release, token: device.token}
@@ -358,11 +346,6 @@ export const notificationStore = Effect.fn('Notifications.notificationStore')(fu
 	}
 })
 
-// A person's mute of one incident, until when.
-function muteKey(owner: UserId, id: NoticeId) {
-	return `${owner}\n${id}`
-}
-
 // One scan per app and one machine-only Gateway check for the batch. A failed read leaves all receipts alone.
 export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 	readonly act?: (request: {
@@ -372,11 +355,10 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 	}) => Effect.Effect<void, E2, R2>
 	readonly app: string
 	readonly cooldown: Duration.Input
-	readonly eligible: (owner: UserId, admin: boolean) => boolean
 	// Keeps receipts and mutes in memory only, so nothing about a notice outlives the process.
 	readonly ephemeral?: true
 	readonly events: Stream.Stream<void, never, R>
-	readonly read: (owners: readonly UserId[]) => Effect.Effect<readonly Notice[], E, R>
+	readonly read: () => Effect.Effect<readonly Notice[], E, R>
 }) {
 	return Layer.provide(
 		layerHttp(
@@ -392,18 +374,10 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 					Option.isSome(domain) &&
 					Option.exists(home, root => directory === path.join(root, '.deslop', options.app)) &&
 					!Number.between(yield* Config.Port('PORT'), SCRATCH_PORTS)
-				// Mutes are per person and incident, and as disposable as the hour they last.
-				const mutes = MutableHashMap.empty<string, number>()
+				// Until when each incident is muted, as disposable as the hour that lasts.
+				const mutes = MutableHashMap.empty<NoticeId, number>()
 				// A pressed button checks again at once, so its effect reaches the phone without waiting for the next tick.
 				const wake = yield* Queue.sliding<void>(1)
-				function mutedFor(owner: UserId, now: DateTime.Utc) {
-					return (id: NoticeId) =>
-						pipe(
-							mutes,
-							MutableHashMap.get(muteKey(owner, id)),
-							Option.exists(until => until > DateTime.toEpochMillis(now))
-						)
-				}
 				const roles = Effect.fnUntraced(function* (devices: readonly Registered[]) {
 					const request = yield* HttpClientRequest.bodyJson(
 						HttpClientRequest.post(new URL(RECIPIENTS_PATH, (yield* Effect.fromOption(domain)).gateway)),
@@ -417,12 +391,18 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 				const check = Effect.gen(function* () {
 					const devices = yield* store.targets()
 					if (Array.isReadonlyArrayEmpty(devices)) return
-					const notices = yield* options.read(Array.dedupe(Array.map(devices, Struct.get('owner'))))
+					const notices = yield* options.read()
 					const now = yield* DateTime.now
-					// Gateway is asked only about phones owed something even at the widest reach.
+					function muted(id: NoticeId) {
+						return pipe(
+							mutes,
+							MutableHashMap.get(id),
+							Option.exists(until => until > DateTime.toEpochMillis(now))
+						)
+					}
+					// Gateway is asked only about phones owed something.
 					const candidates = Array.filter(devices, device => {
-						const muted = mutedFor(device.owner, now)
-						const plan = Registered.plan(device, notices, 'admin', now, {cooldown: options.cooldown, muted})
+						const plan = Registered.plan(device, notices, now, {cooldown: options.cooldown, muted})
 						return plan.kept.length !== device.receipts.length || Array.isReadonlyArrayNonEmpty(plan.steps)
 					})
 					if (Array.isReadonlyArrayEmpty(candidates)) return
@@ -431,15 +411,13 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 					// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- store.deliver logs and recovers inside the device callback, so delivery to another device can continue.
 					yield* Effect.forEach(
 						candidates,
-						(device, index) => {
-							const role = checked[index] ?? 'denied'
-							return store.deliver(
+						(device, index) =>
+							store.deliver(
 								device,
 								notices,
-								options.eligible(device.owner, role === 'admin') ? role : 'denied',
-								{app: options.app, cooldown: options.cooldown, muted: mutedFor(device.owner, now)}
-							)
-						},
+								{allowed: checked[index] === 'admin'},
+								{app: options.app, cooldown: options.cooldown, muted}
+							),
 						{concurrency: 4, discard: true}
 					)
 				})
@@ -454,22 +432,17 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 				const act = Effect.fnUntraced(function* (request: NoticeActionRequest) {
 					const device = Option.getOrUndefined(yield* store.find(Redacted.value(request.token)))
 					if (Predicate.isUndefined(device)) return 404
-					const role = Option.getOrUndefined(Option.flatMap(yield* roles([device]), Array.head))
-					if (Predicate.isUndefined(role) || !options.eligible(device.owner, role === 'admin')) return 403
+					if (!pipe(yield* roles([device]), Option.flatMap(Array.head), Option.contains('admin'))) return 403
 					const notice = Option.getOrUndefined(
 						Array.findFirst(
-							yield* options.read([device.owner]),
-							found =>
-								found.id === request.notice &&
-								!found.replaces &&
-								Notice.reaches(found, device.owner, role) &&
-								Notice.allows(found, request.action)
+							yield* options.read(),
+							found => found.id === request.notice && !found.replaces && Notice.allows(found, request.action)
 						)
 					)
 					if (Predicate.isUndefined(notice)) return 404
 					if (request.action === 'mute') {
 						const until = DateTime.toEpochMillis(DateTime.addDuration(yield* DateTime.now, MUTE))
-						MutableHashMap.set(mutes, muteKey(device.owner, notice.id), until)
+						MutableHashMap.set(mutes, notice.id, until)
 						return 204
 					}
 					if (Predicate.isUndefined(options.act)) return 404
@@ -477,23 +450,20 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 					Queue.offerUnsafe(wake, undefined)
 					return 204
 				})
-				const eligible = Effect.map(CurrentUser, user => enabled && options.eligible(user.id, user.admin))
 				return [
 					route.member(
 						'GET',
 						NOTIFICATIONS_PATH,
-						Effect.flatMap(eligible, allowed =>
-							Effect.map(
-								HttpServerResponse.schemaJson(Schema.Boolean)(allowed),
-								HttpServerResponse.setHeader('cache-control', 'no-store')
-							)
+						Effect.map(
+							HttpServerResponse.schemaJson(Schema.Boolean)(enabled),
+							HttpServerResponse.setHeader('cache-control', 'no-store')
 						)
 					),
 					route.member(
 						'POST',
 						NOTIFICATIONS_PATH,
 						Effect.gen(function* () {
-							if (!(yield* eligible)) return HttpServerResponse.empty({status: 403})
+							if (!enabled) return HttpServerResponse.empty({status: 403})
 							const request = yield* HttpServerRequest.HttpServerRequest
 							const secret = identifyRequestOf(request.headers, 'verify').session
 							const session = Option.isNone(secret)

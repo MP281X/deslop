@@ -7,55 +7,61 @@ import type {HttpRouter} from 'effect/http'
 import type {Rpc, RpcGroup, RpcMiddleware} from 'effect/rpc'
 import {TestClock} from 'effect/testing'
 
-import {Auth, asAdmin, gate, optionalUser, refusedText} from './auth.ts'
+import {Auth, gate, optionalUser, refusedText} from './auth.ts'
 import type {AccessRoute} from './auth.ts'
 import type {Routes} from './cli.ts'
 import type {layerHttp, layerRpc} from './http.ts'
 import {Origins} from './origins.ts'
 
-import {AuthError, AuthReason, CurrentAdmin, CurrentUser, DEVELOPER, SESSION_COOKIE} from '#shared/auth.ts'
-import type {RpcAdmin, RpcMember, User} from '#shared/auth.ts'
+import {AuthError, AuthReason, CurrentUser, DEVELOPER, SESSION_COOKIE} from '#shared/auth.ts'
+import type {RpcMember, User} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
+
+function authOver(client: HttpClient.HttpClient) {
+	return Auth.layer.pipe(
+		Layer.provide([
+			Layer.succeed(HttpClient.HttpClient, client),
+			Layer.succeed(
+				Origins,
+				Origins.of({
+					app: new URL('https://app.example.test'),
+					domain: Option.some({
+						gateway: new URL('https://gateway.example.test'),
+						traces: new URL('https://scope.example.test')
+					})
+				})
+			)
+		]),
+		Layer.build,
+		Effect.map(context => Context.get(context, Auth))
+	)
+}
 
 it.effect(
 	'verification reuses its answer but two uses by the same browser both reach Gateway',
 	Effect.fnUntraced(function* () {
 		const lookups = yield* Ref.make(0)
 		const Identify = Schema.fromJsonString(Schema.Struct({purpose: Schema.String}))
-		const client = HttpClient.make(request => {
-			const body: typeof request.body = request.body
-			if (!Predicate.isTagged(body, 'Uint8Array')) return Effect.die('Identify must send a JSON body')
-			return Option.match(Schema.decodeOption(Identify)(new TextDecoder().decode(body.body)), {
-				onNone: () => Effect.die('Identify must send an IdentifyRequest JSON body'),
-				onSome: decoded =>
-					Array.contains(['use', 'verify'], decoded.purpose)
-						? Effect.gen(function* () {
-								yield* Ref.update(lookups, Number.increment)
-								return HttpClientResponse.fromWeb(
-									request,
-									HttpServerResponse.toWeb(HttpServerResponse.jsonUnsafe(Struct.assign(DEVELOPER, {signOut: true})))
-								)
-							})
-						: Effect.die('Identify must send an IdentifyRequest JSON body')
+		const auth = yield* authOver(
+			HttpClient.make(request => {
+				const body: typeof request.body = request.body
+				if (!Predicate.isTagged(body, 'Uint8Array')) return Effect.die('Identify must send a JSON body')
+				return Option.match(Schema.decodeOption(Identify)(new TextDecoder().decode(body.body)), {
+					onNone: () => Effect.die('Identify must send an IdentifyRequest JSON body'),
+					onSome: decoded =>
+						Array.contains(['use', 'verify'], decoded.purpose)
+							? Effect.gen(function* () {
+									yield* Ref.update(lookups, Number.increment)
+									return HttpClientResponse.fromWeb(
+										request,
+										HttpServerResponse.toWeb(
+											HttpServerResponse.jsonUnsafe(Struct.assign(DEVELOPER, {admin: true, signOut: true}))
+										)
+									)
+								})
+							: Effect.die('Identify must send an IdentifyRequest JSON body')
+				})
 			})
-		})
-		const auth = Context.get(
-			yield* Layer.build(
-				Layer.provide(Auth.layer, [
-					Layer.succeed(HttpClient.HttpClient, client),
-					Layer.succeed(
-						Origins,
-						Origins.of({
-							app: new URL('https://app.example.test'),
-							domain: Option.some({
-								gateway: new URL('https://gateway.example.test'),
-								traces: new URL('https://scope.example.test')
-							})
-						})
-					)
-				])
-			),
-			Auth
 		)
 		const headers = Headers.fromInput({cookie: `${SESSION_COOKIE}=scratch`})
 		yield* auth.account(headers)
@@ -68,15 +74,39 @@ it.effect(
 	})
 )
 
-// One stand-in Gateway: no header is anonymous, `member` and `admin` name people, `outage` cannot be answered.
+function answering(account: {readonly admin: boolean}) {
+	return authOver(
+		HttpClient.make(request =>
+			Effect.succeed(
+				HttpClientResponse.fromWeb(
+					request,
+					HttpServerResponse.toWeb(
+						HttpServerResponse.jsonUnsafe({...account, id: 'github:2', name: 'someone', signOut: true})
+					)
+				)
+			)
+		)
+	)
+}
+
+it.effect(
+	'lets in only whom Gateway names the owner: a member an older Gateway still answers for is nobody',
+	Effect.fnUntraced(function* () {
+		const headers = Headers.fromInput({cookie: `${SESSION_COOKIE}=scratch`})
+		assert.strictEqual((yield* (yield* answering({admin: true})).user(headers)).id, 'github:2')
+		assert.isTrue(yield* Effect.isFailure((yield* answering({admin: false})).user(headers)))
+	})
+)
+
+// One stand-in Gateway: no header is anonymous, `owner` is the one person let in, `outage` cannot be answered.
 const gateAuth = Context.get(
 	Auth.makeContext(headers => {
 		const caller = headers['x-caller']
 		if (caller === 'outage') {
 			return Effect.fail(AuthError.make({message: 'Gateway is down', reason: AuthReason.cases.Unavailable.make({})}))
 		}
-		if (caller === 'member' || caller === 'admin') {
-			return Effect.succeed(Account.make(Struct.assign(DEVELOPER, {admin: caller === 'admin', signOut: false})))
+		if (caller === 'owner') {
+			return Effect.succeed(Account.make({id: DEVELOPER.id, name: DEVELOPER.name, signOut: false}))
 		}
 		return Effect.fail(AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})}))
 	}),
@@ -84,10 +114,10 @@ const gateAuth = Context.get(
 )
 
 it.effect(
-	'optional identity leaves an outage to the app and never admits an anonymous caller as a member',
+	'optional identity leaves an outage to the app and never admits an anonymous caller',
 	Effect.fnUntraced(function* () {
 		assert.isTrue(Option.isNone(yield* optionalUser(gateAuth, Headers.empty)))
-		assert.isTrue(Option.isSome(yield* optionalUser(gateAuth, Headers.fromInput({'x-caller': 'member'}))))
+		assert.isTrue(Option.isSome(yield* optionalUser(gateAuth, Headers.fromInput({'x-caller': 'owner'}))))
 		const outage = yield* Effect.flip(optionalUser(gateAuth, Headers.fromInput({'x-caller': 'outage'})))
 		assert.strictEqual(outage.reason._tag, 'Unavailable')
 	})
@@ -100,21 +130,18 @@ function status(caller: string, handler: (user: User) => Effect.Effect<HttpServe
 }
 
 it.effect(
-	'the gate refuses anonymous callers, keeps members from admin routes and answers an outage as one',
+	'the gate refuses anonymous callers and answers an outage as one',
 	Effect.fnUntraced(function* () {
-		const admin = asAdmin(Effect.as(CurrentAdmin, HttpServerResponse.empty({status: 200})), refusedText)
 		assert.deepStrictEqual(
 			yield* Effect.all(
 				[
 					status('none', user => Effect.provideService(admitted, CurrentUser, user)),
-					status('member', user => Effect.provideService(admitted, CurrentUser, user)),
-					status('outage', user => Effect.provideService(admitted, CurrentUser, user)),
-					status('member', admin),
-					status('admin', admin)
+					status('owner', user => Effect.provideService(admitted, CurrentUser, user)),
+					status('outage', user => Effect.provideService(admitted, CurrentUser, user))
 				],
 				{concurrency: 1}
 			),
-			[401, 200, 503, 403, 200]
+			[401, 200, 503]
 		)
 	})
 )
@@ -137,12 +164,11 @@ type Canary<Middleware extends RpcMiddleware.AnyService> = Rpc.Rpc<
 it('the compiler refuses a surface that does not name who may call it', () => {
 	const refused: [
 		RefusedGroup<Canary<never>>,
-		RefusedGroup<Canary<typeof RpcAdmin>>,
-		RefusedGroup<Canary<typeof RpcMember | typeof RpcAdmin>>,
+		RefusedGroup<Canary<typeof RpcMember>>,
 		RefusedRoutes<ReturnType<typeof HttpRouter.add<never, never>>>,
 		RefusedRoutes<ReturnType<typeof layerHttp<readonly [AccessRoute<never, CurrentUser>], never, never>>>
-	] = [true, true, false, true, true]
-	assert.deepStrictEqual(refused, [true, true, false, true, true])
+	] = [true, false, true, true]
+	assert.deepStrictEqual(refused, [true, false, true, true])
 })
 
 type Sends<Payload extends Schema.Top> = Rpc.Rpc<'canary.write', Payload, Schema.Void, Schema.Never, typeof RpcMember>

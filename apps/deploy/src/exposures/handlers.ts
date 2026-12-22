@@ -2,7 +2,6 @@ import {Effect, Schema} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {requireAdmin} from '@deslop/runtime/server/auth'
 import {AuthError, CurrentUser} from '@deslop/runtime/shared/auth'
 
 import {ExposeInput} from './contract.ts'
@@ -39,15 +38,10 @@ export const exposuresToolHandlers = exposuresTools.toLayer(
 		const machine = yield* Machine
 		return exposuresTools.of({
 			create_exposure: Effect.fnUntraced(function* (input) {
-				return {
-					url: yield* machine.expose(
-						input,
-						yield* requireAdmin(yield* CurrentUser, 'Only an admin can create exposures')
-					)
-				}
+				return {url: yield* machine.expose(input)}
 			}),
 			remove_exposure: Effect.fnUntraced(function* (input) {
-				yield* machine.hide(input.name, yield* requireAdmin(yield* CurrentUser, 'Only an admin can remove exposures'))
+				yield* machine.hide(input.name)
 				return input
 			})
 		})

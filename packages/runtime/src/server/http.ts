@@ -332,7 +332,7 @@ const layerRpcProtocol = Layer.effect(
 	})
 )
 
-// The RPCs of a group that carry neither RpcPublic nor RpcMember; RpcAdmin needs RpcMember outside it.
+// The RPCs of a group that carry neither RpcPublic nor RpcMember.
 export type Undeclared<R> =
 	R extends Rpc.Rpc<infer Tag, infer _Payload, infer _Success, infer _Error, infer Middleware, infer _Requires>
 		? [Extract<Middleware, typeof RpcPublic | typeof RpcMember>] extends [never]
@@ -359,7 +359,7 @@ export function layerRpc<Rpcs extends Rpc.Any, E, R>(options: {
 	).pipe(Layer.provide(options.handlers), Layer.provide(layerRpcStream), Layer.provide(layerRpcMetrics))
 }
 
-// Codex speaks MCP's stateless 2026-07-28 revision; Claude still opens a session, which it ends with DELETE. Every tool is a member's: callers are named as on every route, by tailnet, Gateway's cookie or an app's on-behalf claim, and an admin tool proves its caller with `requireAdmin`.
+// Codex speaks MCP's stateless 2026-07-28 revision; Claude still opens a session, which it ends with DELETE. Every tool is a member's: callers are named as on every route, by tailnet or Gateway's cookie.
 export function layerMcp<E, R>(options: {instructions: string; registrations: Layer.Layer<never, E, R>}) {
 	return Layer.unwrap(
 		Effect.gen(function* () {

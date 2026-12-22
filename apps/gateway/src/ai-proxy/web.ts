@@ -12,7 +12,7 @@ import {isSaved} from './contract.ts'
 import type {FixedKeyRow} from './contract.ts'
 import {inputValue, keyLine, replaceWords} from './screen.ts'
 
-import type {ListedScreen} from '#identity/screen.ts'
+import type {GatewayScreen} from '#home/screen.ts'
 import {SPEND_RANGE} from '#usage/contract.ts'
 import {spendContext} from '#usage/screen.ts'
 import type {Usage} from '#usage/screen.ts'
@@ -22,7 +22,7 @@ const FORM = 'gateway-replace-key'
 const FIELD = 'gateway-key-entry'
 
 // The paste field for a provider's new key: a pasted key saves at once, a typed one on its Add or Replace, or Return.
-export function replaceDialog(h: WebHost, screen: ListedScreen) {
+export function replaceDialog(h: WebHost, screen: GatewayScreen) {
 	const keys = screen.keys
 	return Dialog(
 		h,

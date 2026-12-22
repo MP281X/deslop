@@ -16,13 +16,14 @@ import {
 
 import {Mac, SecureRandom} from 'effect/crypto'
 import {Hex} from 'effect/encoding'
-import {Cookies, Headers, HttpServerRequest, HttpServerResponse} from 'effect/http'
+import type {Headers} from 'effect/http'
+import {Cookies, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {Auth, identifyRequestOf, optional, route} from './auth.ts'
 import {layerHttp} from './http.ts'
 import {appName} from './package.ts'
 
-import {IDENTITY_RECHECK, ON_BEHALF_HEADER} from '#shared/auth.ts'
+import {IDENTITY_RECHECK} from '#shared/auth.ts'
 import type {User} from '#shared/auth.ts'
 import {GUEST_PATH} from '#shared/schema.ts'
 
@@ -72,13 +73,12 @@ export const makeGuests = Effect.fn('Guests.makeGuests')(function* (app: string)
 						{onNone: () => random.uuidV4(), onSome: Effect.succeed}
 					)
 					const id = GuestId.make(yield* fingerprint(secret))
-					const clean = Headers.remove(headers, ON_BEHALF_HEADER)
-					const request = identifyRequestOf(clean, 'verify')
+					const request = identifyRequestOf(headers, 'verify')
 					const address = Option.getOrElse(request.address, Function.constant(''))
 					const token = Option.match(request.session, {onNone: Function.constant(''), onSome: Redacted.value})
 					const group = yield* fingerprint(`${id}\0${address}\0${token}`)
 					const latest = yield* RcMap.get(peers, group)
-					const follower = yield* Effect.acquireRelease(auth.follow(clean), Struct.get('leave'))
+					const follower = yield* Effect.acquireRelease(auth.follow(headers), Struct.get('leave'))
 					// Never admit a newly opened socket on the strength of an earlier answer.
 					const refresh = SubscriptionRef.updateEffect(
 						latest,
@@ -93,7 +93,7 @@ export const makeGuests = Effect.fn('Guests.makeGuests')(function* (app: string)
 						)
 					)
 					yield* refresh
-					// Every five minutes, and at once when Gateway says their access changed or may have.
+					// Every five minutes, and at once when Gateway says their session changed or may have.
 					yield* Effect.raceFirst(follower.named, follower.connected).pipe(
 						Effect.timeoutOrElse({duration: IDENTITY_RECHECK, orElse: () => Effect.void}),
 						Effect.andThen(refresh),

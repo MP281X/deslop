@@ -30,7 +30,6 @@
 		"#github/*": "./src/github/*",
 		"#home/*": "./src/home/*",
 		"#identity/*": "./src/identity/*",
-		"#people/*": "./src/people/*",
 		"#reads": "./src/reads.ts",
 		"#revokes/*": "./src/revokes/*",
 		"#sessions/*": "./src/sessions/*",

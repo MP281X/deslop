@@ -227,8 +227,8 @@ it.layer(NodeServices.layer)(test => {
 			}
 			assert.strictEqual((yield* server.settled(3)).status, 'failed')
 			assert.deepStrictEqual(
-				Array.map(yield* server.exhausted, notice => [notice.audience, notice.id, notice.subject, notice.path]),
-				[[{owner: USER}, `save:${FIRST}`, Option.some(FIRST), Option.some(`/notes/${FIRST}`)]]
+				Array.map(yield* server.exhausted, notice => [notice.id, notice.subject, notice.path]),
+				[[`save:${FIRST}`, Option.some(FIRST), Option.some(`/notes/${FIRST}`)]]
 			)
 			yield* server.notes.retry(USER, FIRST)
 			assert.strictEqual((yield* server.settled()).status, 'ready')

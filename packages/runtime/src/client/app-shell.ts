@@ -110,7 +110,7 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 							})
 						}
 						if (Array.some(reads, read => AsyncResult.isFailure(read) && isDeniedCause(read.cause))) {
-							return Option.some({signIn: false, signInFailed: false, text: 'Access denied'})
+							return Option.some({signIn: false, signInFailed: false, text: 'This account has no access'})
 						}
 						return Option.none()
 					},

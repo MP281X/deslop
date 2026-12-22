@@ -1,8 +1,6 @@
 import {Array, Context, Effect, HashMap, Layer, Option, Ref} from 'effect'
 import type {Stream} from 'effect'
 
-import type {Admin} from '@deslop/runtime/shared/auth'
-
 import type {ExposeInput} from '#exposures/contract.ts'
 import {Exposures} from '#exposures/server.ts'
 import {Snapshot, SourceRead} from '#inventory/contract.ts'
@@ -15,8 +13,8 @@ import type {HistorySnapshot} from '#metrics/shared.ts'
 export class Machine extends Context.Service<
 	Machine,
 	{
-		readonly expose: (input: ExposeInput, admin: Admin) => Effect.Effect<string, DeployError>
-		readonly hide: (name: ExposureName, admin: Admin) => Effect.Effect<void, DeployError>
+		readonly expose: (input: ExposeInput) => Effect.Effect<string, DeployError>
+		readonly hide: (name: ExposureName) => Effect.Effect<void, DeployError>
 		// The inventory and owned exposures, refreshed only while watched or read.
 		readonly snapshot: Effect.Effect<Snapshot>
 		// The rows the list shows, by id, with what it says beside them.

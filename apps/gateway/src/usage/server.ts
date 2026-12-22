@@ -11,7 +11,7 @@ import {AiProxy} from '#ai-proxy/server.ts'
 // One delete statement removes at most this many rows, so a long sweep never holds the database for long.
 const SWEEP_BATCH = 5000
 
-// Thirty days is the longest report, so the sweep removes every older AI call, whoever made it.
+// Thirty days is the longest report, so the sweep removes every older AI call.
 export class Usage extends Context.Service<Usage>()('@deslop/gateway/usage/server/Usage', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient

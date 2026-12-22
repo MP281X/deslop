@@ -79,7 +79,6 @@ export function ProfilePage(elements: WebVocabulary, host: PresenceHost) {
 								return VisitorCursor(h, {
 									...layout,
 									color: visitor.color,
-									github: visitor.github,
 									id: visitor.id,
 									labelled: !layout.over,
 									name: visitor.name

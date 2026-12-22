@@ -10,9 +10,9 @@ import {iphonePalettes} from '@deslop/components/tokens'
 import {spendContext} from './screen.ts'
 import {appInk} from './shared.ts'
 
-import type {ListedScreen} from '#identity/screen.ts'
+import type {GatewayScreen} from '#home/screen.ts'
 
-type Flow = ListedScreen['flow']
+type Flow = GatewayScreen['flow']
 
 const spendView = packageView<{readonly error: string; readonly page: string}>(
 	'SpendView',
@@ -39,7 +39,7 @@ function valueOf(field: string) {
 }
 
 // The span's spend over time, a bar for each slot in its apps' inks, then how it went from app to model to key. A model lights its ribbons, a key opens to be replaced, an app opens its traces in Scope.
-export function spend(screen: ListedScreen, theme: Theme) {
+export function spend(screen: GatewayScreen, theme: Theme) {
 	const usage = Option.getOrUndefined(screen.usage)
 	function linkOf(link: Flow['left'][number]) {
 		return {...Struct.pick(link, ['active', 'from', 'share', 'to']), color: link.tint[theme.scheme]}
@@ -53,7 +53,6 @@ export function spend(screen: ListedScreen, theme: Theme) {
 		})),
 		keys: Array.map(screen.flow.targets, node => ({...nodeOf(node), tone: node.refused ? 'error' : undefined})),
 		left: Array.map(screen.flow.left, linkOf),
-		manageable: screen.flow.manageable,
 		models: Array.map(screen.flow.models, nodeOf),
 		pending: screen.pending,
 		readouts: Array.map(usage?.readouts ?? [], (readout, at) => ({at, label: `${readout.label} ${readout.value}`})),

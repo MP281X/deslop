@@ -1,4 +1,4 @@
-import {Effect, Layer} from 'effect'
+import {Array, Effect, Layer} from 'effect'
 
 import {Migrator, SqlClient} from 'effect/sql'
 
@@ -20,7 +20,22 @@ export const sessionsMigrations = Layer.effectDiscard(
 				SqlClient.SqlClient,
 				sql =>
 					sql`CREATE TABLE revoked_sessions (id TEXT PRIMARY KEY, userId TEXT NOT NULL, address TEXT, browser TEXT NOT NULL, createdAt INTEGER NOT NULL, lastSeenAt INTEGER NOT NULL, lastActivityAt INTEGER, revokedBy TEXT NOT NULL, revokeId TEXT NOT NULL, deleteAt INTEGER NOT NULL) STRICT`
-			)
+			),
+			// One person: a session keeps the name it signed in with, and the people, their Tailscale accounts and the request counts go. A release from before makes the people's tables again by itself, so going back to it lets the owner in; it still writes the counts, so that table stays, empty.
+			'0003_one_person': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* sql`ALTER TABLE cookie_sessions ADD COLUMN name TEXT NOT NULL DEFAULT ''`
+				yield* sql`ALTER TABLE revoked_sessions ADD COLUMN name TEXT NOT NULL DEFAULT ''`
+				const people = yield* sql`SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'members'`
+				if (Array.isReadonlyArrayNonEmpty(people)) {
+					yield* sql`UPDATE cookie_sessions SET name = coalesce((SELECT name FROM members WHERE members.id = userId), '')`
+					yield* sql`UPDATE revoked_sessions SET name = coalesce((SELECT name FROM members WHERE members.id = userId), '')`
+				}
+				yield* sql`DROP TABLE IF EXISTS members`
+				yield* sql`DROP TABLE IF EXISTS tailnet_bindings`
+				yield* sql`DROP TABLE IF EXISTS members_migrations`
+				yield* sql`DELETE FROM session_requests`
+			})
 		}),
 		table: 'cookie_sessions_migrations'
 	})

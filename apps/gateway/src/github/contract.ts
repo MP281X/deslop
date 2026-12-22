@@ -39,17 +39,6 @@ export class PendingSignIn extends Schema.Class<PendingSignIn, {readonly brand: 
 export type PendingSignInJson = typeof PendingSignInJson.Type
 export const PendingSignInJson = Schema.fromJsonString(PendingSignIn)
 
-export class WaitingSignIn extends Schema.Class<WaitingSignIn, {readonly brand: unique symbol}>(
-	'gateway/WaitingSignIn'
-)({
-	...AppSignIn.fields,
-	expires: Schema.DateTimeUtcFromMillis,
-	session: Schema.RedactedFromValue(Schema.NonEmptyString)
-}) {}
-
-export type WaitingSignInJson = typeof WaitingSignInJson.Type
-export const WaitingSignInJson = Schema.fromJsonString(WaitingSignIn)
-
 export class CallbackParams extends Schema.Class<CallbackParams, {readonly brand: unique symbol}>(
 	'gateway/CallbackParams'
 )({code: Schema.NonEmptyString, state: GitHubOAuthState}) {}
@@ -68,6 +57,5 @@ export const GitHubToken = Schema.Union([GitHubGrant, GitHubRefusal])
 
 export class GitHubUser extends Schema.Class<GitHubUser, {readonly brand: unique symbol}>('gateway/GitHubUser')({
 	id: GitHubId,
-	login: Schema.NonEmptyString,
-	name: Schema.OptionFromOptionalNullOr(Schema.String)
+	login: Schema.NonEmptyString
 }) {}

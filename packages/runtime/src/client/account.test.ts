@@ -32,7 +32,7 @@ import {AuthError, AuthReason, UserId} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
 
-const github = Account.make({admin: true, id: UserId.make('github:1'), name: 'Owner', signOut: true})
+const github = Account.make({id: UserId.make('github:1'), name: 'Owner', signOut: true})
 const tailnet = Account.make(Struct.assign(github, {signOut: false}))
 
 class Host extends Context.Service<Host, AccountHost>()('@deslop/runtime/client/account.test/Host') {}
@@ -531,7 +531,7 @@ it.effect(
 		const first = yield* Effect.forkChild(phone.copy.save(0, 'Alice, page 5'), {startImmediately: true})
 		yield* Deferred.await(phone.waiting)
 		const second = yield* Effect.forkChild(phone.copy.save(0, 'Alice, page 6'), {startImmediately: true})
-		const bob = Account.make({admin: false, id: UserId.make('github:2'), name: 'Bob', signOut: true})
+		const bob = Account.make({id: UserId.make('github:2'), name: 'Bob', signOut: true})
 		yield* Deferred.succeed(phone.answer, bob)
 		yield* Deferred.succeed(phone.release, undefined)
 		yield* Fiber.joinAll([first, second])

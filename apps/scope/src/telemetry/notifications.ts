@@ -1,4 +1,4 @@
-import {Array, Clock, DateTime, Duration, Effect, Function, Number, Option, Schema, Stream, pipe} from 'effect'
+import {Array, Clock, DateTime, Duration, Effect, Number, Option, Schema, Stream, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -134,7 +134,6 @@ export function scopeNotices(routes: readonly RouteIncident[]) {
 					const id = NoticeId.make(`failing:${routeOf(route)}:${DateTime.toEpochMillis(start)}`)
 					if (!route.open) {
 						return Notice.make({
-							audience: 'members',
 							body: `${route.name} · no failures for ${spanOf(RULES.quiet)}`,
 							id,
 							level: 'passive',
@@ -146,7 +145,6 @@ export function scopeNotices(routes: readonly RouteIncident[]) {
 					}
 					return Notice.make({
 						actions: Option.some('mute'),
-						audience: 'members',
 						body: `${countFormat.format(route.hourFailures)} of ${countOf(route.hourRuns, 'run', 'runs')} of ${route.name} failed this hour`,
 						id,
 						// The newest failing run, its failing span open.
@@ -167,7 +165,6 @@ export function scopeNotices(routes: readonly RouteIncident[]) {
 			// A slow route is passive and opens the route's latency.
 			Option.liftPredicate(
 				Notice.make({
-					audience: 'members',
 					body: `${route.name} · ${route.slowRuns} of ${countOf(route.slowWindowRuns, 'run', 'runs')} took over ${durationOf(RULES.slow)} in the last ${windowOf(Duration.minutes(3))}`,
 					id: NoticeId.make(`slow:${routeOf(route)}`),
 					level: 'passive',
@@ -184,7 +181,6 @@ export function scopeNotices(routes: readonly RouteIncident[]) {
 export const scopeNotifications = layerNotifications({
 	app: 'scope',
 	cooldown: '30 minutes',
-	eligible: Function.constTrue,
 	events: Stream.tick('1 minute'),
 	read: () => Effect.map(routeIncidents, scopeNotices)
 })

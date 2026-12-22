@@ -1,10 +1,14 @@
-import {Schema} from 'effect'
+import {Effect, Schema} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {AuthError, RpcAdmin, RpcMember, SessionId, UserId} from '@deslop/runtime/shared/auth'
-import {RevokeId} from '@deslop/runtime/shared/identity'
+import {AuthError, RpcMember, SessionId, UserId} from '@deslop/runtime/shared/auth'
+
+import {RevokeId} from '#revokes/contract.ts'
+
+// A session ends this many days after its last accepted request.
+export const IDLE_DAYS = 30
 
 // One browser signed in at Gateway; its cookie holds the secret whose hash is the id.
 export class CookieSession extends Model.Class<CookieSession>('CookieSession')({
@@ -14,12 +18,15 @@ export class CookieSession extends Model.Class<CookieSession>('CookieSession')({
 	id: SessionId,
 	lastActivityAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	lastSeenAt: Schema.DateTimeUtcFromMillis,
+	// The GitHub login it signed in with.
+	name: Schema.String,
+	// The GitHub account it signed in with: only the owner's opens anything.
 	userId: UserId
 }) {
 	static readonly table = 'cookie_sessions'
 }
 
-// A browser just signed out, kept until `deleteAt` for Undo by whoever did it: no check reads it, so its cookie opens nothing.
+// A browser just signed out, kept until `deleteAt` for Undo: no check reads it, so its cookie opens nothing.
 export class RevokedSession extends Model.Class<RevokedSession>('RevokedSession')({
 	...CookieSession.fields,
 	deleteAt: Schema.DateTimeUtcFromMillis,
@@ -29,38 +36,25 @@ export class RevokedSession extends Model.Class<RevokedSession>('RevokedSession'
 	static readonly table = 'revoked_sessions'
 }
 
-// What the people list needs of a live session: who it belongs to and when it last did something.
-export class LiveSession extends Schema.Class<LiveSession, {readonly brand: unique symbol}>('gateway/LiveSession')({
-	lastActivityAt: CookieSession.fields.lastActivityAt,
-	userId: CookieSession.fields.userId
+// The session a revoke ends or its Undo brings back, and that very revoke.
+export const sessionRevoke = {id: SessionId, revoke: RevokeId}
+export type SessionRevoke = Schema.Struct.Type<typeof sessionRevoke>
+
+// A browser as the page lists it; `current` marks the one asking.
+export class ListedSession extends Schema.Class<ListedSession, {readonly brand: unique symbol}>(
+	'gateway/ListedSession'
+)({
+	address: Schema.OptionFromNullOr(Schema.String),
+	browser: Schema.String,
+	createdAt: Schema.DateTimeUtcFromMillis,
+	current: Schema.Boolean,
+	host: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	id: SessionId,
+	lastActivityAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
 }) {}
 
-// Who asks to end or bring back whose session.
-export type SessionAct = {readonly by: UserId; readonly id: SessionId; readonly person: UserId}
-
-// What one session sent in one clock minute as stored, the minute counted in whole minutes since the epoch.
-export class RequestCount extends Model.Class<RequestCount>('RequestCount')({
-	allowed: Schema.Int,
-	denied: Schema.Int,
-	minute: Schema.Int,
-	sessionId: SessionId
-}) {
-	static readonly table = 'session_requests'
-}
-
-// A directory row carries activity times and the browser family, without the user agent or address.
-export class DirectorySession extends Schema.Class<DirectorySession, {readonly brand: unique symbol}>(
-	'gateway/DirectorySession'
-)({...LiveSession.fields, browser: Schema.String, createdAt: CookieSession.fields.createdAt, id: SessionId}) {}
-
-export const DirectorySessions = RpcGroup.make(
-	Rpc.make('sessions.others', {error: AuthError, stream: true, success: Schema.Array(DirectorySession)}).middleware(
-		RpcAdmin
-	),
-	// Undoes the caller's own `sessions.end` or `sessions.revoke`, the very one it names.
-	Rpc.make('sessions.restore', {error: AuthError, payload: {id: SessionId, person: UserId, revoke: RevokeId}}),
-	Rpc.make('sessions.revoke', {
-		error: AuthError,
-		payload: {id: SessionId, person: UserId, revoke: Schema.OptionFromOptionalKey(RevokeId)}
-	}).middleware(RpcAdmin)
+export const SessionsRpcs = RpcGroup.make(
+	Rpc.make('sessions.end', {error: AuthError, payload: sessionRevoke}),
+	Rpc.make('sessions.restore', {error: AuthError, payload: sessionRevoke}),
+	Rpc.make('sessions.watch', {error: AuthError, stream: true, success: Schema.Array(ListedSession)})
 ).middleware(RpcMember)

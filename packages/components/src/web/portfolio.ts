@@ -249,14 +249,8 @@ export function CursorTrails<M>(
 		)
 }
 
-// A visitor's name, after GitHub's mark where they signed in with it; the mark says so to VoiceOver.
-export function VisitorName<M>(h: Html.H<M>, person: {readonly github: boolean; readonly name: string}) {
-	return h.span
-		.class('portfolio-name')
-		.children(
-			person.github && h.span.attrs({'aria-label': 'GitHub', role: 'img'}).children(Icon(h, 'github', 14)),
-			person.name
-		)
+function VisitorName<M>(h: Html.H<M>, name: string) {
+	return h.span.class('portfolio-name').children(name)
 }
 
 // A visitor's arrow in their colour.
@@ -279,7 +273,6 @@ export function VisitorCursor<M>(
 	cursor: {
 		readonly color: string
 		readonly flipped: boolean
-		readonly github: boolean
 		readonly id: string
 		readonly labelled: boolean
 		readonly name: string
@@ -292,7 +285,7 @@ export function VisitorCursor<M>(
 		.key(cursor.id)
 		.class('portfolio-cursor', cursor.flipped && 'flipped', cursor.upward && 'upward')
 		.style({'--cursor-color': cursor.color, '--cursor-transform': `translate3d(${cursor.x}px, ${cursor.y}px, 0)`})
-		.children(VisitorArrow(h), cursor.labelled && VisitorName(h, cursor))
+		.children(VisitorArrow(h), cursor.labelled && VisitorName(h, cursor.name))
 }
 
 // The side of the reading column a recent commit's trail stands on.
@@ -328,7 +321,7 @@ export function CommitTrails<M>(
 						Array.makeBy(trail.place.cells, cell =>
 							h.i.key(`${cell}`).style({'--step': `${cell / Number.max(1, Number.decrement(trail.place.cells))}`})
 						),
-						VisitorName(h, {github: false, name: trail.name})
+						VisitorName(h, trail.name)
 					)
 			)
 		)
@@ -416,12 +409,7 @@ const Roster = Mount.make('Portfolio/Roster', {}, (root: HTMLElement) =>
 // Who is looking now, the owner never among them: the count, which opens the list of their names.
 export type Looking = {
 	readonly color: string
-	readonly people: readonly {
-		readonly color: string
-		readonly github: boolean
-		readonly id: string
-		readonly name: string
-	}[]
+	readonly people: readonly {readonly color: string; readonly id: string; readonly name: string}[]
 }
 
 // The page's foot: the legal line at its start, where it never moves, and who is looking at its end once the room answers.
@@ -455,7 +443,7 @@ export function ProfileFooter<M>(
 										h.li
 											.key(person.id)
 											.style({'--cursor-color': person.color})
-											.children(VisitorArrow(h), VisitorName(h, person))
+											.children(VisitorArrow(h), VisitorName(h, person.name))
 									)
 								)
 						)

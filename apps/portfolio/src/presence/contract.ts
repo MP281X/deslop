@@ -2,7 +2,7 @@ import {Array, Number, Option, Record, String, Schema, Struct, pipe} from 'effec
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
-import {AuthError, RpcAdmin, RpcMember, RpcPublic} from '@deslop/runtime/shared/auth'
+import {AuthError, RpcMember, RpcPublic} from '@deslop/runtime/shared/auth'
 
 import {SectionName} from '#profile/shared.ts'
 
@@ -44,7 +44,6 @@ export const Page = Schema.Literals(['profile', 'cv'])
 // Anyone can send a cursor, and every page draws and resends it: positions stay on the viewport and labels stay short.
 export class Visitor extends Schema.Class<Visitor, {readonly brand: unique symbol}>('portfolio/Visitor')({
 	color: Color,
-	github: Schema.Boolean,
 	id: VisitorId,
 	name: Schema.NonEmptyString.check(Schema.isMaxLength(39)),
 	// Whether one of the visitor's tabs shows the CV, and whether one shows the profile, where their cursor is drawn.
@@ -128,9 +127,9 @@ export class VisitReport extends Schema.Class<VisitReport, {readonly brand: uniq
 	}
 }
 
-// Someone looking now, as the owner's iPhone lists them: their public name and the pages they have open. No position, no report.
+// Someone looking now, as the owner's iPhone lists them: their guest name and the pages they have open. No position, no report.
 export class Looker extends Schema.Class<Looker, {readonly brand: unique symbol}>('portfolio/Looker')(
-	Struct.pick(Visitor.fields, ['github', 'id', 'name', 'onCv', 'onProfile'])
+	Struct.pick(Visitor.fields, ['id', 'name', 'onCv', 'onProfile'])
 ) {}
 
 // Everyone looking now, the owner never among them. Live only: nothing of it is stored.
@@ -138,14 +137,12 @@ export class Looking extends Schema.Class<Looking, {readonly brand: unique symbo
 	visitors: Schema.Array(Looker)
 }) {}
 
-// The socket owns its cursor. Only the server names it. Only the owner, Gateway's admin, watches who is looking.
+// The socket owns its cursor. Only the server names it. Only the owner watches who is looking.
 export const PresenceRpcs = RpcGroup.make(
 	Rpc.make('presence.join', {error: PresenceError, payload: JoinVisitor, stream: true, success: Scene}).middleware(
 		RpcPublic
 	),
 	Rpc.make('presence.move', {error: PresenceError, payload: MoveVisitor}).middleware(RpcPublic),
 	Rpc.make('presence.report', {error: PresenceError, payload: VisitReport}).middleware(RpcPublic),
-	Rpc.make('presence.watch', {error: AuthError, stream: true, success: Looking})
-		.middleware(RpcAdmin)
-		.middleware(RpcMember)
+	Rpc.make('presence.watch', {error: AuthError, stream: true, success: Looking}).middleware(RpcMember)
 )

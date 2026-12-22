@@ -19,7 +19,6 @@ import {AsyncResult} from 'effect/reactivity'
 import {appTitle} from '@deslop/components/components'
 import {Figure, compactCountFormat, figureText, inZone, noneWithin, usdFigure} from '@deslop/components/format'
 import type {Range} from '@deslop/components/range'
-import {UserId} from '@deslop/runtime/shared/auth'
 
 import {GatewayReadFailure, readValue} from '#reads'
 
@@ -32,27 +31,14 @@ import type {AiUsageRoute, AiUse, AppSpend} from '#ai-metering/contract.ts'
 export type UsageRead = typeof UsageRead.Type
 export const UsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiUsageWindow})
 
-// Whose spend and over which span: everyone's an admin may read, or the reader's own, unless it names a person.
-export class SpendScope extends Schema.Class<SpendScope, {readonly brand: unique symbol}>('gateway/SpendScope')({
-	person: Schema.OptionFromOptional(UserId),
-	range: SpendRange
-}) {}
-export const isSameScope = Schema.toEquivalence(SpendScope)
-
 // The AI spend and what it covers, with the messages that fill them: the last one read stays until the one picked arrives.
-export const usageFields = {highlight: Schema.String, usage: UsageRead, usageScope: SpendScope}
-export const usageMessages = {
-	PickRange: {range: SpendRange},
-	Usage: {admin: Schema.Boolean, result: UsageRead, scope: SpendScope, viewer: UserId}
-}
+export const usageFields = {highlight: Schema.String, usage: UsageRead, usageRange: SpendRange}
+export const usageMessages = {PickRange: {range: SpendRange}, Usage: {range: SpendRange, result: UsageRead}}
 
 // What the spend says, on the web, the iPhone and the MCP view.
 export const USAGE_WORDS = {
-	apps: 'By app',
-	models: 'By model',
 	// Calls that named no app or no model.
 	other: 'Other',
-	spend: 'AI spend',
 	tokens: 'tokens',
 	total: 'Total'
 } as const
@@ -158,8 +144,6 @@ function figuresOf(window: AiUsageWindow, range: SpendRange) {
 				slot => `peak ${slotFigure(window.apps, slot.index, slot.value)} at ${slotLabel(window, range, slot.index)}`
 			)
 		),
-		// What each person's calls came to, by their id, in everyone's spend.
-		people: Record.fromIterableWith(window.people, found => Tuple.make(found.person, figureText(spendFigure(found)))),
 		points,
 		providers: linesBy(window.routes, Struct.get('provider'), Function.identity),
 		// What each slot spent and when, as the chart reads it out: `9 Dec $3.28`, then the apps that spent it.
@@ -184,7 +168,7 @@ function figuresOf(window: AiUsageWindow, range: SpendRange) {
 	}
 }
 
-// A page update that leaves the spend's read and span alone, such as answering a request, reuses its figures.
+// A page update that leaves the spend's read and span alone, such as revoking a key, reuses its figures.
 const figures = new WeakMap<
 	AiUsageWindow,
 	{readonly figures: ReturnType<typeof figuresOf>; readonly range: SpendRange}

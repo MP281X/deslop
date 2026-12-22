@@ -20,7 +20,8 @@ export class Recipient extends Schema.Class<Recipient, {readonly brand: unique s
 export type Recipients = typeof Recipients.Type
 export const Recipients = Schema.Array(Recipient)
 export type RecipientRoles = typeof RecipientRoles.Type
-export const RecipientRoles = Schema.Array(Schema.Literals(['admin', 'member', 'denied']))
+// Whether each device is still its owner's: `admin` is, in the word releases from before one person also read. Such a release may still answer `member`, which opens nothing here.
+export const RecipientRoles = Schema.Array(Schema.Literals(['admin', 'denied', 'member']))
 
 // How a notice may interrupt: passive never sounds or lights the screen, time-sensitive breaks through Focus.
 export type NoticeLevel = typeof NoticeLevel.Type
@@ -28,14 +29,13 @@ export const NoticeLevel = Schema.Literals(['passive', 'active', 'time-sensitive
 
 // The button sets the phone registers. Each names a notification category, `deslop.<set>`, whose buttons are listed in NotificationDevice.swift.
 export type NoticeButtons = typeof NoticeButtons.Type
-export const NoticeButtons = Schema.Literals(['mute', 'crash', 'access', 'session', 'retry'])
+export const NoticeButtons = Schema.Literals(['mute', 'crash', 'session', 'retry'])
 
 // What a button asks the server to do. `open` buttons never reach the server: the phone opens the notice's link itself.
 export type NoticeAction = typeof NoticeAction.Type
-export const NoticeAction = Schema.Literals(['mute', 'retry', 'approve', 'deny', 'sign-out'])
+export const NoticeAction = Schema.Literals(['mute', 'retry', 'sign-out'])
 
 export const BUTTON_ACTIONS: Record<NoticeButtons, readonly NoticeAction[]> = {
-	access: ['approve', 'deny'],
 	crash: ['mute'],
 	mute: ['mute'],
 	retry: ['retry'],
