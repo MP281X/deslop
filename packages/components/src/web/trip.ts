@@ -42,12 +42,30 @@ export type RideOptions = {
 	readonly symbol: SymbolName
 }
 
-// Opens the line at the trip on show, with what came before it above.
+// A trip whose stops just appeared moves the line only as far as its first ride needs, so one in view moves nothing.
+function reveal(line: HTMLElement, changes: readonly MutationRecord[]) {
+	const trip = line.querySelector('[data-shown]:not([data-leads])')
+	const from = trip?.querySelector('[data-node="start"]')?.parentElement
+	if (!Array.some(changes, change => Array.contains([...change.addedNodes], from))) return
+	trip?.querySelector('[data-node="end"]')?.scrollIntoView({block: 'nearest'})
+	from?.scrollIntoView({block: 'nearest'})
+}
+
+// Opens the line at the trip on show, with what came before it above, and keeps a trip opened at its edge in view.
 const OpensAtShown = Mount.make('OpenTripLine', {}, (line: HTMLElement) =>
-	Effect.sync(() => {
-		line.querySelector('[data-shown]')?.scrollIntoView({behavior: 'instant', block: 'start'})
-		return Component.noop
-	})
+	Effect.as(
+		Effect.acquireUseRelease(
+			Effect.sync(() => {
+				line.querySelector('[data-shown]')?.scrollIntoView({behavior: 'instant', block: 'start'})
+				const opens = new MutationObserver(changes => reveal(line, changes))
+				opens.observe(line, {childList: true, subtree: true})
+				return opens
+			}),
+			() => Effect.never,
+			opens => Effect.sync(() => opens.disconnect())
+		),
+		Component.noop
+	)
 )
 
 // Every trip on one vertical line, and the tickets of the one on show beside it where both fit. The tickets come first for the keyboard, ahead of every later trip.

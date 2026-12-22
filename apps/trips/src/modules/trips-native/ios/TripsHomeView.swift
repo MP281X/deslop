@@ -76,10 +76,12 @@ struct TripsHomeView: ExpoSwiftUI.View {
   @ObservedObject var props: TripsHomeProps
   // The last page that decoded, so a value cut short never blanks the line.
   @State private var page: TripsPage?
-  // The trip a tap on the line is opening, which stays where it was tapped.
-  @State private var tapped: String?
+  // The trips taps on the line are opening, in turn, each of which stays where it was tapped.
+  @State private var tapped: [String] = []
   // Counts what leads the line to the trip on show: its date in the sidebar, or a link.
   @State private var leads = 0
+  // The closed trip a tap just opened, whose first ride comes into view.
+  @State private var reveals: String?
   // The ride whose ticket was asked for beside the line; the one the trip is at until then.
   @State private var ridden: String?
   @State private var code: OpenCode?
@@ -104,13 +106,17 @@ struct TripsHomeView: ExpoSwiftUI.View {
       guard let next = try? JSONDecoder().decode(TripsPage.self, from: Data(value.utf8)) else { return }
       // Another trip opened from anywhere but the line; one that only lost a train is still the same.
       let moved = next.opened != page?.opened
+      let answered = tapped.firstIndex { $0 == next.opened }
       let led = next.linked && page?.linked != true
-        || moved && next.opened != nil && next.opened != tapped
+        || moved && next.opened != nil && answered == nil
           && Set(next.trains(next.opened)).isDisjoint(with: page?.trains(page?.opened) ?? [])
       let shown = page?.selected
+      let opens = moved && answered != nil && page?.trains(next.opened).isEmpty == true
       withAnimation(reduceMotion || page == nil ? nil : .smooth(duration: 0.3)) { page = next }
       if led { leads += 1 }
-      if moved { tapped = nil }
+      reveals = opens ? next.opened : nil
+      // One answer can stand for the taps before it; any other trip is newer than them all, and a trip that folds answers none.
+      if moved, next.opened != nil { tapped.removeFirst(answered.map { $0 + 1 } ?? tapped.count) }
       // A trip left and opened again shows the ticket it is at, not the one last asked for.
       if let ridden, !next.trains(next.selected).contains(ridden), next.selected != shown { self.ridden = nil }
       if let code, next.ride(code.ride)?.codes.indices.contains(code.index) != true { self.code = nil }
@@ -132,7 +138,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
   private func content(_ pose: PagePose) -> some View {
     if let page, !page.line.isEmpty {
       LinePage(
-        page: page, pose: pose, leads: leads, ridden: ridden, inks: inks, zoom: zoom, actions: actions,
+        page: page, pose: pose, leads: leads, reveals: reveals, ridden: ridden, inks: inks, zoom: zoom, actions: actions,
         settle: settle, reload: reload)
     } else if let page, let problem = page.problem {
       ScrollView { ToldCards(page: page, inks: inks, settle: settle).padding(.horizontal, 16) }
@@ -167,14 +173,14 @@ struct TripsHomeView: ExpoSwiftUI.View {
       act: { props.onAct(["id": $0]) },
       code: { code = OpenCode(ride: $0.id, index: $1) },
       open: { stop in
-        tapped = stop.id
+        tapped.append(stop.id)
         open(stop.id, alone: false)
       },
       fold: { props.onFoldTrip(["id": $0.id]) },
       show: { stop, ride in
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { ridden = ride.id }
         guard stop.id != page?.selected else { return }
-        tapped = stop.id
+        tapped.append(stop.id)
         open(stop.id, alone: false)
       })
   }
@@ -182,6 +188,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
   // A date of the sidebar leads the line to its trip, which opens alone; the one on show leads back to its top, as a tab's does.
   private func jump(_ trip: String) {
     if trip == page?.selected { return leads += 1 }
+    tapped = []
     open(trip, alone: true)
   }
 
@@ -215,6 +222,7 @@ private struct LinePage: View {
   let page: TripsPage
   let pose: PagePose
   let leads: Int
+  let reveals: String?
   let ridden: String?
   let inks: AppInks
   let zoom: Namespace.ID
@@ -225,12 +233,13 @@ private struct LinePage: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(
-    page: TripsPage, pose: PagePose, leads: Int, ridden: String?, inks: AppInks, zoom: Namespace.ID, actions: LineActions,
+    page: TripsPage, pose: PagePose, leads: Int, reveals: String?, ridden: String?, inks: AppInks, zoom: Namespace.ID, actions: LineActions,
     settle: @escaping (TripsPage.Share, Bool) -> Void, reload: @escaping () async -> Void
   ) {
     self.page = page
     self.pose = pose
     self.leads = leads
+    self.reveals = reveals
     self.ridden = ridden
     self.inks = inks
     self.zoom = zoom
@@ -258,21 +267,27 @@ private struct LinePage: View {
   }
 
   private func line(_ height: CGFloat) -> some View {
-    ScrollView {
-      LineStack(room: height - top - pose.foot, lead: page.line.firstIndex { $0.trip?.lead != nil } ?? 0) { stops }
-        .scrollTargetLayout()
-      .padding(.leading, Self.margin)
-      .padding(.trailing, pose.wide ? 40 : pose.open ? 20 : 11)
+    ScrollViewReader { reader in
+      ScrollView {
+        LineStack(room: height - top - pose.foot, lead: page.line.firstIndex { $0.trip?.lead != nil } ?? 0) { stops }
+          .scrollTargetLayout()
+        .padding(.leading, Self.margin)
+        .padding(.trailing, pose.wide ? 40 : pose.open ? 20 : 11)
+      }
+      .holdsSwipes()
+      .scrollPosition($place, anchor: .top)
+      .contentMargins(.top, top, for: .scrollContent)
+      .contentMargins(.bottom, pose.foot, for: .scrollContent)
+      .scrollIndicators(.hidden)
+      .refreshable { await reload() }
+      // The next trip stands at the top from the first frame.
+      .onAppear { if let trip = page.selected { place.scrollTo(id: trip, anchor: .top) } }
+      .onChange(of: leads) { lead() }
+      .onChange(of: reveals) { _, trip in
+        // Only as far as it needs: a ride in view moves nothing.
+        if let trip { withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { reader.scrollTo(FirstRide(trip: trip)) } }
+      }
     }
-    .holdsSwipes()
-    .scrollPosition($place, anchor: .top)
-    .contentMargins(.top, top, for: .scrollContent)
-    .contentMargins(.bottom, pose.foot, for: .scrollContent)
-    .scrollIndicators(.hidden)
-    .refreshable { await reload() }
-    // The next trip stands at the top from the first frame.
-    .onAppear { if let trip = page.selected { place.scrollTo(id: trip, anchor: .top) } }
-    .onChange(of: leads) { lead() }
   }
 
   private func lead() {
@@ -324,6 +339,11 @@ private struct LinePage: View {
       .contentMargins(.bottom, pose.foot, for: .scrollContent)
     }
   }
+}
+
+// Names the first ride of a trip on the line, so a trip opened at the screen's edge can come into view.
+struct FirstRide: Hashable {
+  let trip: String
 }
 
 // The trips under each other, with room enough after the next one for it to stand at the top, however little follows it.

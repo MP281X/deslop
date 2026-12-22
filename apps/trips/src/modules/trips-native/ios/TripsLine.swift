@@ -208,6 +208,7 @@ struct StopView: View, Equatable {
             ride: ride, now: ride.id == trip.at, shown: shown, starts: trip.lead != nil && ride.id == trip.rides.first?.id,
             ticketed: ticketed, inks: inks, zoom: zoom, actions: actions
           ) { actions.show(stop, ride) }
+          .id(ride.id == trip.rides.first?.id ? AnyHashable(FirstRide(trip: stop.id)) : AnyHashable(ride.id))
         }
         .transition(.opacity)
       }

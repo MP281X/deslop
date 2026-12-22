@@ -29,6 +29,10 @@
 	scroll-margin-top: 16px;
 }
 
+.ui-line-rail[data-node='end'] {
+	scroll-margin-bottom: 16px;
+}
+
 .ui-line :is(.ui-line-row, .ui-line-stop, .ui-line-ride, .ui-line-change) {
 	display: grid;
 	grid-template-columns: var(--when) var(--rail) minmax(0, 1fr) max-content;
