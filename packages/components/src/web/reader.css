@@ -60,36 +60,6 @@ html[data-design='house']:has(.ui-reader):not(:has(.ui-gallery)) {
 	background: var(--canvas);
 }
 
-/* The scrubber along the foot shows and hides with the title, on the canvas so it never sits on a scan; it runs right to left, as the pages read. */
-.ui-reader > .ui-reader-scrub {
-	display: flex;
-	position: absolute;
-	/* Over the home indicator, whose band is the reader's own black. */
-	inset: auto 0 env(safe-area-inset-bottom);
-	z-index: 1;
-	align-items: center;
-	box-sizing: border-box;
-	height: var(--bar);
-	padding: 0 var(--gutter);
-	opacity: 0;
-	pointer-events: none;
-}
-
-.ui-reader > .ui-reader-scrub:is(:hover, :focus-within),
-.ui-reader:is([data-chrome], [data-pointed]) > .ui-reader-scrub {
-	background: var(--canvas);
-	opacity: 1;
-	pointer-events: auto;
-}
-
-.ui-reader-scrub > input {
-	flex: 1;
-	min-width: 0;
-	margin: 0;
-	accent-color: var(--accent);
-	direction: rtl;
-}
-
 .ui-reader-page {
 	display: grid;
 	position: relative;

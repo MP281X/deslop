@@ -7,6 +7,3 @@ export const APPLE = String.includes(navigator.platform, 'Mac') || String.starts
 export function keyLabel(key: string) {
 	return APPLE ? key : String.trim(String.replaceAll(key, /⌘\s*/gu, 'Ctrl '))
 }
-
-// The modifier as `aria-keyshortcuts` names it on this platform.
-export const MOD_KEY = APPLE ? 'Meta' : 'Control'

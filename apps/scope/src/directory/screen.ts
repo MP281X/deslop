@@ -1,9 +1,10 @@
 import {Array, DateTime, Duration, Function, Option, Order, String, Struct, pipe} from 'effect'
 
+import {appTitle} from '@deslop/components/components'
 import {READING, countFormat, countOf, durationOf} from '@deslop/components/format'
 import type {AppName, Runtime} from '@deslop/runtime/shared/activity'
 
-import {STATE_INFO, appTitle} from '#activity/shared.ts'
+import {STATE_INFO} from '#activity/shared.ts'
 import {SIDES} from '#operations/screen.ts'
 import type {OperationsAnswer} from '#search/contract.ts'
 import {OperationKey, type OperationState, type Overview} from '#telemetry/contract.ts'

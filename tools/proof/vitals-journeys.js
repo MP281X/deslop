@@ -382,7 +382,9 @@ export const journeys = {
 		steps: [
 			{label: 'services', wait: 'fjord'},
 			{click: 'fjord', label: 'open fjord', result: true, until: '~peak 2.4\u00a0GB'},
-			{click: 'willow', label: 'open willow', result: true, until: '~peak 4.5\u00a0GB'}
+			// Folded, the open app stands alone, and its list draws only the rows in view.
+			{click: '[data-back]', folded: true, label: 'back', until: 'iris'},
+			{click: 'iris', label: 'open iris', result: true, until: '~peak 2.8\u00a0GB'}
 		]
 	},
 	gateway: {
@@ -390,7 +392,8 @@ export const journeys = {
 		// Match the same request on both sides of the action’s rename.
 		servers: [{app: 'gateway', seed: seedGateway, tools: gatewayTools}],
 		steps: [
-			{label: 'requests', wait: allowAda},
+			// A row answers once it has stood half a second, so a quick tap never lets in the next person.
+			{idle: 600, label: 'requests', wait: allowAda},
 			{click: allowAda, label: 'approve', gone: allowAda, result: true}
 		]
 	},
@@ -426,8 +429,8 @@ export const journeys = {
 		servers: [{app: 'stash', seed: seedStash}],
 		steps: [
 			{label: 'list', wait: 'Scratch save 01: design notes worth keeping'},
-			{click: 'Scratch save 02: typography notes worth keeping', label: 'open'},
-			{click: 'Delete', gone: 'Scratch save 02: typography notes worth keeping', label: 'delete', result: true}
+			{click: 'Scratch save 02: typography notes worth keeping', idle: 600, label: 'open'},
+			{gone: 'Scratch save 02: typography notes worth keeping', label: 'delete', press: 'Delete', result: true}
 		]
 	},
 	trips: {
@@ -437,8 +440,7 @@ export const journeys = {
 			{label: 'trips', wait: 'a[aria-label*="London to Venice"]'},
 			{click: 'a[aria-label*="London to Venice"]', label: 'open trip'},
 			{click: 'More for SA 506', label: 'menu'},
-			{click: '~Delete SA 506', label: 'delete'},
-			{click: 'dialog button:last-child', gone: 'a[aria-label*="London to Venice"]', label: 'confirm', result: true}
+			{click: '~Delete SA 506', gone: 'a[aria-label*="London to Venice"]', label: 'delete', result: true}
 		]
 	}
 }

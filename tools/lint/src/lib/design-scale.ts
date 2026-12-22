@@ -26,7 +26,7 @@ const FONT_SIZES = [11, 12, 13, 16, 24, 40]
 const FONT_WEIGHTS = [400, 500, 600]
 // Square corners; a circle is 50%.
 const RADII = [0]
-// The one round corner, and the frame of a one-bar page's panel, which alone may draw it.
+// The one round corner, and the frame of a page's panel, which alone may draw it.
 const PAGE_CORNER = 'var(--page-corner)'
 // However it is spelt, such as with a fallback.
 const PAGE_CORNER_USED = /--page-corner\b/u
@@ -203,7 +203,7 @@ export function stylesheetFindings(css: string) {
 							String.trim(value) === PAGE_CORNER &&
 							Option.exists(
 								selectorOf(String.slice(css, 0, found.index)),
-								head => String.trim(head) === '.ui-shell[data-bar]::after'
+								head => String.trim(head) === '.ui-shell::after'
 							)
 						) {
 							return Option.none()

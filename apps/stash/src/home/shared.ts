@@ -96,7 +96,7 @@ export function savedMatches(notes: readonly NoteItem[], query: string) {
 // What the bar's search finds, as the web's field names it.
 export const SEARCH_LABEL = 'Search notes, #tag or from:site'
 
-// Stash has one section, its notes: the web's sidebar, the iPhone's section menu and the G jump read it.
+// Stash has one section, its notes: the web's titles and the iPhone's empty states read it.
 export const SECTIONS = sections([
-	{id: 'notes', key: 'n', label: 'Notes', symbol: 'doc.text'}
+	{id: 'notes', label: 'Notes', symbol: 'doc.text'}
 ] as const satisfies readonly Section<'notes'>[])

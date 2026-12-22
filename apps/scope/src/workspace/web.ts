@@ -31,7 +31,6 @@ export function ScopeWebApp(elements: WebVocabulary) {
 							},
 							() => screen.opened
 						),
-						bar: true,
 						beside: true,
 						detail: pagePane(h, screen),
 						detailKey: Option.some(screen.page.place),
@@ -49,8 +48,7 @@ export function ScopeWebApp(elements: WebVocabulary) {
 						},
 						name: 'Scope',
 						notice: screen.page.notice ?? screen.disclosures.notice,
-						retry: screen.retry,
-						sections: []
+						retry: screen.retry
 					}),
 					...Option.toArray(accountNotice(h, screen.accountSignOut))
 				),

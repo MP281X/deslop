@@ -7,14 +7,12 @@ import {ownKey, pageKeys} from '@deslop/components/keys'
 import {chooseRow, chooseToolbar, lostPicture, searchEdit, wantPictures} from '@deslop/components/model'
 import {
 	OPEN_SETTLES,
-	UNDO_SHOWN,
 	deleteAnswered,
 	deleteRow,
 	offeredUndo,
 	openSettled,
 	undoAnswered,
 	undoDelete,
-	undoEnds,
 	undoExpired
 } from '@deslop/components/undo'
 import type {UndoOptions} from '@deslop/components/undo'
@@ -22,6 +20,7 @@ import {headLine} from '@deslop/components/verdict'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
+import {undoEnding, undoText} from '@deslop/runtime/client/deletes'
 import {observeRead, observeSearch} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
 import {isSavedRead, readFreshness, savedNotice} from '@deslop/runtime/client/snapshot'
@@ -298,12 +297,7 @@ const Screen = Component.define({
 				item =>
 					({
 						attempt: item.attempt,
-						// Offered again after it failed, it says why.
-						text: pipe(
-							model.problem,
-							Option.filter(() => item.stage === 'unsure'),
-							Option.getOrElse(() => `Deleted “${libraryRow(item.row, p.props.now).title}”`)
-						),
+						text: undoText(item, {problem: model.problem, title: libraryRow(item.row, p.props.now).title}),
 						undo: p.part((el, event: string) => el.on(event, Message.Undo({attempt: item.attempt})))
 					}) satisfies UndoOptions
 			),
@@ -393,13 +387,7 @@ const Screen = Component.define({
 					Stream.fromEffect(Effect.as(Effect.sleep('15 seconds'), Message.Unstick({id: found})))
 				)
 			),
-			...Option.toArray(
-				Option.map(undoEnds($.model.deletions), attempt =>
-					Subscription.make('undo', attempt, offered =>
-						Stream.fromEffect(Effect.as(Effect.sleep(UNDO_SHOWN), Message.UndoExpired({attempt: offered})))
-					)
-				)
-			),
+			...undoEnding($.model.deletions, attempt => Message.UndoExpired({attempt})),
 			// A note opened in a deleted one's place can be deleted in turn a moment after its text is there, or will not come.
 			...Option.toArray(
 				pipe(

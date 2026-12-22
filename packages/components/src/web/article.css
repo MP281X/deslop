@@ -108,11 +108,11 @@
 
 /* On a page with room, the words stand back from its edges. */
 @container pane (width >= 900px) {
-	.ui-shell[data-bar] .ui-article {
+	.ui-shell .ui-article {
 		max-width: calc(72ch + 2 * (32px + 24px));
 		padding: calc(32px + 16px) calc(32px + 24px);
 	}
-	.ui-shell[data-bar] .ui-article-head {
+	.ui-shell .ui-article-head {
 		gap: 16px;
 		margin-bottom: 32px;
 	}

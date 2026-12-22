@@ -9,7 +9,6 @@ import {Icon} from './icon.ts'
 
 import {countFormat} from '#src/shared/format.ts'
 import type {SymbolName} from '#src/shared/model.ts'
-import type {Tone} from '#src/shared/tokens.ts'
 
 export type BlockOptions = {
 	// Rows or a table that run to the column's edges, the label keeping the gutter.
@@ -117,54 +116,7 @@ export function Readout<M>(
 		)
 }
 
-export type ReadoutOptions<M = never> = {
-	// Its minutes under it, such as a Spark of calls per minute.
-	readonly chart?: View.Input<M>
-	readonly label: string
-	// A quiet line under the figure, such as the station a time is at.
-	readonly note?: string | undefined
-	readonly tone?: Tone | undefined
-	// The figure's unit, small after it, such as `GB`, so a narrow strip keeps the number large.
-	readonly unit?: string | undefined
-	readonly value: string
-	// What the figure was before it moved, struck through before it, such as a train's booked time beside its late one.
-	readonly was?: string | undefined
-}
-
-// Several figures side by side, each under its label and over its chart where it has one, such as a metric's count, sum and rate, or an app's calls, p95 and failures over the hour.
-export function Readouts<M>(
-	h: Html.H<M>,
-	key: string,
-	items: readonly ReadoutOptions<M>[],
-	options: {
-		// Every figure on one line at any width, such as a machine's CPU · RAM · Disk over a narrow list.
-		readonly strip?: boolean
-	} = {}
-) {
-	if (Array.isReadonlyArrayEmpty(items)) return false
-	return h.div
-		.key(key)
-		.class('ui-readouts')
-		.attr('data-strip', options.strip === true ? '' : undefined)
-		.children(
-			Array.map(items, item =>
-				h.div.key(item.label).children(
-					h.small.children(item.label),
-					h.p.class('ui-readout').children(
-						// Read aloud as `was 10:16`; a struck line alone says nothing to a screen reader.
-						Predicate.isNotUndefined(item.was) && h.s.children(h.span.class('ui-hidden').children('was '), item.was),
-						h.b
-							.attr('data-tone', item.tone)
-							.children(item.value, Predicate.isNotUndefined(item.unit) && h.i.children(item.unit))
-					),
-					Predicate.isNotUndefined(item.note) && h.span.class('ui-meta').attr('title', item.note).children(item.note),
-					item.chart
-				)
-			)
-		)
-}
-
-// A link out of the app inside prose, facts or a stop, which reads as the text it sits in and opens in a new tab.
+// A link out of the app inside prose or facts, which reads as the text it sits in and opens in a new tab.
 export function ExternalLink<M>(
 	h: Html.H<M>,
 	options: {readonly href: string; readonly label?: string | undefined; readonly title?: string | undefined}

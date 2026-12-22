@@ -15,7 +15,7 @@ import type {ItemsScreen} from '#app'
 import {CreateItem, Item, ItemId, ItemsError} from './contract.ts'
 
 // The app's one section: the iPhone's section Menu, and the mark of an empty list on both platforms.
-export const SECTIONS = sections([{id: 'items', key: 'i', label: 'Items', symbol: 'doc.text'}] as const)
+export const SECTIONS = sections([{id: 'items', label: 'Items', symbol: 'doc.text'}] as const)
 
 export type ItemsRead = typeof ItemsRead.Type
 export const ItemsRead = AsyncResult.Schema({

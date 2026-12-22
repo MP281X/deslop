@@ -32,7 +32,6 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 					label: 'Deploy',
 					press: screen.selection.back
 				})),
-				bar: true,
 				beside: true,
 				detail: Option.match(screen.overview, {
 					onNone: () => ({content: Function.constUndefined, read, title: ''}) satisfies PaneOptions<never>,
@@ -59,8 +58,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 				},
 				name: 'Deploy',
 				notice: screen.notice,
-				retry: screen.retry,
-				sections: []
+				retry: screen.retry
 			}),
 			...Option.toArray(accountNotice(h, screen.accountSignOut))
 		)

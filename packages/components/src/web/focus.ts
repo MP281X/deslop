@@ -26,6 +26,13 @@ function arrowed(key: string, items: readonly HTMLElement[], orientation: ListNa
 	return {at, next: ListNavigation.target(key, {at, last: Number.decrement(items.length), orientation})}
 }
 
+// A menu's items as drawn: one the screen hides, such as the shortcuts with no pointer to hover, takes no focus.
+function stopsOf(menu: HTMLElement) {
+	return Array.filter(Array.fromIterable(menu.querySelectorAll<HTMLElement>(MENU_STOPS)), item =>
+		item.checkVisibility()
+	)
+}
+
 function menuReturn(menu: HTMLElement) {
 	const origin = menu.parentElement?.querySelector<HTMLElement>('[data-menu-origin]')
 	if (Predicate.isNotNullish(origin)) return origin
@@ -56,7 +63,7 @@ export const NavigateMenu = Mount.makeStream(
 					Option.map(opener, element => element.focus({preventScroll: true}))
 					return
 				}
-				const items = Array.fromIterable(node.querySelectorAll<HTMLElement>(MENU_STOPS))
+				const items = stopsOf(node)
 				// Arrows wrap at either end; an empty menu has no target and keeps the key.
 				const move = arrowed(event.key, items, 'vertical')
 				if (Predicate.isUndefined(move.next) || move.next < 0) return
@@ -81,12 +88,6 @@ export const NavigateMenu = Mount.makeStream(
 					unhold()
 					return
 				}
-				// A menu already drawn in place, such as the sidebar in its own column, opens no drawer over itself: its trigger moves focus into it.
-				if (node.checkVisibility()) {
-					event.preventDefault()
-					node.querySelector<HTMLElement>(MENU_STOPS)?.focus()
-					return
-				}
 				unhold()
 				MutableRef.set(release, HtmlSubscription.holdModal(node))
 				// Handle activation before the host's document listener can disable the chosen item.
@@ -104,10 +105,13 @@ export const NavigateMenu = Mount.makeStream(
 			function onToggle(event: ToggleEvent) {
 				// A menu of choices opens on the one checked, such as the range shown; others on their first item.
 				if (event.newState === 'open') {
-					;(
-						node.querySelector<HTMLElement>(`${MENU_STOPS}[aria-pressed="true"]`) ??
-						node.querySelector<HTMLElement>(MENU_STOPS)
-					)?.focus()
+					const items = stopsOf(node)
+					pipe(
+						items,
+						Array.findFirst(item => item.matches('[aria-pressed="true"]')),
+						Option.orElse(() => Array.head(items)),
+						Option.map(item => item.focus())
+					)
 					return
 				}
 				const anchor = MutableRef.get(returnTo)

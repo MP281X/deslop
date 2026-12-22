@@ -87,7 +87,6 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 					press: screen.selection.back,
 					symbol: 'list.bullet'
 				})),
-				bar: true,
 				beside: true,
 				detail: Shown.match(shownDetail(screen, read), {
 					Item: found =>
@@ -125,8 +124,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 					title: 'template-app'
 				},
 				name: 'template-app',
-				retry: screen.retry,
-				sections: []
+				retry: screen.retry
 			}),
 			// Add's dialog: the title field, and Cancel and Add at its foot; closed, it stays drawn so it can fade out.
 			Dialog(

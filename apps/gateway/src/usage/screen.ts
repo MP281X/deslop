@@ -9,7 +9,6 @@ import {
 	Predicate,
 	Record,
 	Schema,
-	String,
 	Struct,
 	Tuple,
 	pipe
@@ -17,7 +16,7 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {APP_NAMES, APP_TITLES} from '@deslop/components/apps'
+import {appTitle} from '@deslop/components/components'
 import {Figure, compactCountFormat, figureText, inZone, noneWithin, usdFigure} from '@deslop/components/format'
 import type {Range} from '@deslop/components/range'
 import {UserId} from '@deslop/runtime/shared/auth'
@@ -104,12 +103,6 @@ function linesBy(
 		),
 		...(Array.isReadonlyArrayNonEmpty(unnamed) ? [lineOf('', USAGE_WORDS.other, UseSum.combineAll(unnamed))] : [])
 	]
-}
-
-// An app by the title its manifest gives it, such as OPM; one Gateway does not list by its words, as `my-app` reads My App.
-export function appTitle(app: string) {
-	if (Schema.is(Schema.Literals(APP_NAMES))(app)) return APP_TITLES[app]
-	return pipe(String.split(app, '-'), Array.map(String.capitalize), Array.join(' '))
 }
 
 function slotAt(window: AiUsageWindow, index: number) {

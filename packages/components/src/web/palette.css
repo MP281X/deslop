@@ -70,3 +70,7 @@
 	height: 14px;
 	object-fit: contain;
 }
+
+.ui-palette-list > .ui-menu-item > img[data-picture] {
+	object-fit: cover;
+}

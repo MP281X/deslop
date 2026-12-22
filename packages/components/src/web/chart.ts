@@ -6,13 +6,10 @@ import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {ExternalLink} from './detail.ts'
 import {Hover} from './hover.ts'
 import type {HoverOptions} from './hover.ts'
-import {Icon} from './icon.ts'
 import {watch} from './layout.ts'
 
-import type {SymbolName} from '#src/shared/model.ts'
 import {drawsChart, mirrorSpans} from '#src/shared/slots.ts'
 import type {MirrorBar, MirrorTick, PlotPoint} from '#src/shared/slots.ts'
 import type {Tone} from '#src/shared/tokens.ts'
@@ -762,83 +759,4 @@ export const Waterfall = {
 				),
 				h.span.children(options.unit)
 			)
-}
-
-// A process tree: each process under its parent.
-export function Tree<M>(h: Html.H<M>, label: string) {
-	return h.div.class('ui-tree').attrs({'aria-label': label, role: 'group'})
-}
-
-// One process: its depth, a symbol or the gap where its parent's fold would be, its name, its arguments and its memory.
-export function TreeRow<M>(
-	h: Html.H<M>,
-	options: {
-		readonly depth: number
-		readonly key: string
-		readonly lead?: View.Input<M>
-		readonly meta?: string | undefined
-		readonly name: string
-		readonly symbol?: SymbolName | undefined
-		readonly trailing?: string | undefined
-	}
-) {
-	return h.div
-		.key(options.key)
-		.class('ui-tree-row')
-		.style({'--depth': `${options.depth}`})
-		.children(
-			options.lead ??
-				Option.match(Option.fromUndefinedOr(options.symbol), {
-					onNone: () => h.span.class('ui-tree-gap'),
-					onSome: symbol => Icon(h, symbol, 14)
-				}),
-			h.span.attr('title', options.name).children(options.name),
-			Predicate.isNotUndefined(options.meta) &&
-				h.span.class('ui-meta').attr('title', options.meta).children(options.meta),
-			Predicate.isNotUndefined(options.trailing) && h.span.class('ui-meta').children(options.trailing)
-		)
-}
-
-// A timeline: stops down a rail with the legs between them.
-export function Timeline<M>(h: Html.H<M>, label: string) {
-	return h.div.class('ui-timeline').attrs({'aria-label': label, role: 'list'})
-}
-
-// Where a stop is, in the text's full weight; with a link, it leads there on a map, `label` saying so.
-export type StopPlaceOptions = {
-	readonly link?: {readonly href: string; readonly label: string; readonly title: string} | undefined
-	readonly name: string
-}
-
-// One stop: its time, its mark on the rail, and what happens there: its place, its quiet lines, such as its platform, then what acts on it; minor stops, such as a change, draw a smaller mark.
-export function Stop<M>(
-	h: Html.H<M>,
-	options: {
-		readonly key: string
-		readonly lines?: readonly string[]
-		readonly minor?: boolean
-		readonly place?: StopPlaceOptions | undefined
-		readonly time: string
-		readonly tone?: Tone | undefined
-		readonly trailing?: View.Input<M>
-	}
-) {
-	return h.div
-		.key(options.key)
-		.class('ui-stop')
-		.attrs({'data-minor': options.minor === true ? '' : undefined, 'data-tone': options.tone, role: 'listitem'})
-		.children(
-			h.span.class('ui-stop-time').children(options.time),
-			h.span.class('ui-stop-rail').attr('aria-hidden', 'true'),
-			h.div.class('ui-stop-body').children(
-				Predicate.isNotUndefined(options.place) &&
-					h.strong.children(
-						Predicate.isUndefined(options.place.link)
-							? options.place.name
-							: ExternalLink(h, options.place.link).children(options.place.name)
-					),
-				Array.map(options.lines ?? [], line => h.span.children(line)),
-				options.trailing
-			)
-		)
 }

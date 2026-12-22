@@ -423,6 +423,7 @@ function pageDriver(send, shots) {
 		})
 	}
 	const KEYS = {
+		Delete: {code: 'Delete', key: 'Delete', keyCode: 46},
 		Enter: {code: 'Enter', key: 'Enter', keyCode: 13, text: '\r'},
 		Escape: {code: 'Escape', key: 'Escape', keyCode: 27}
 	}

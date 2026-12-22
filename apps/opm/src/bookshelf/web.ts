@@ -26,7 +26,6 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 				app: 'opm',
 				// A chapter has no detail of its own: it opens in the reader, so the chapters take the width.
 				back: Option.none(),
-				bar: true,
 				// Keep the chapters mounted so Back restores their scroll position.
 				hidden: Predicate.isNotUndefined(screen.reader),
 				list: {
@@ -64,8 +63,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 				search: screen
 					.searchInput(SearchInput(h, {label: SEARCH_CHAPTERS, placeholder: SEARCH_OR_JUMP}), 'input')
 					.attr('name', 'search')
-					.value(screen.query),
-				sections: []
+					.value(screen.query)
 			}).key('library'),
 			Predicate.isNotUndefined(screen.reader) && ChapterReader(h, screen, screen.reader),
 			...Option.toArray(

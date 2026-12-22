@@ -20,7 +20,7 @@ import {HtmlSubscription} from 'effect/ui/html'
 
 import {observeByFrame} from './layout.ts'
 import {appHref} from './links.ts'
-import {DESTRUCTIVE, PRESSES, swallow} from './menu.ts'
+import {DELETE_KEY, DESTRUCTIVE, PRESSES, swallow} from './menu.ts'
 import {APPLE, keyLabel} from './platform.ts'
 
 import {APP_NAMES, APP_TITLES} from '#src/shared/apps.gen.ts'
@@ -29,38 +29,24 @@ import {appMarks} from '#src/shared/marks.ts'
 // A page opened from another app's palette arrives with the palette open, so the next keys name its row.
 const ARRIVE = '#palette'
 const ROW = '[data-row-link]'
-const FOLDS = '[role="listitem"] [aria-expanded]'
-const MOVE_LABEL = 'Move through the rows'
 const LIST = '[data-pane="list"]'
 // The bar's field, which grows into the command bar.
 const FIELD = '[data-command] input'
-// The general line the ? sheet replaces with each section's G letter.
-const JUMP_LABEL = 'Jump to a section'
-const SIDEBAR_LABEL = 'Toggle the sidebar'
+// The line the ? sheet follows with the keys a row has of its own.
+const OPEN_LABEL = 'Open the row'
 const UNDO_LABEL = 'Undo the last delete'
 // The most a query draws; more matches wait for a narrower one.
 const SHOWN = 50
-// Where the window is wide enough for the sidebar's own column.
-const WIDE = '(width >= 1100px)'
-// The theme chosen in the account menu, kept per browser.
-const THEME_KEY = 'deslop:theme'
-// How long after G its letter still jumps.
-const JUMP_MS = 1500
-
-// The command bar's groups, in the order they stand: what needs a look, the list's rows, the app's sections, actions, then the other apps.
+// The command bar's groups, in the order they stand: the list's rows, actions, then the other apps.
 export type Group = typeof Group.Type
-export const Group = Schema.Literals(['Needs a look', 'Matches', 'Go to', 'Actions', 'Apps'])
+export const Group = Schema.Literals(['Matches', 'Actions', 'Apps'])
 
-// What a key asks of the focused row's fold.
-export type FoldIntent = typeof FoldIntent.Type
-export const FoldIntent = Schema.Literals(['open', 'close', 'toggle'])
-
-// What the command bar offers: a row of the current list, an action on this page or on one of its rows, a section of this app or another app.
+// What the command bar offers: a row of the current list, an action on this page or on one of its rows, or another app.
 export type Entry = {
 	// The control a row, or a row's own write, runs: two of one name stay two, and the chosen one stays chosen as the page redraws.
 	readonly control: Option.Option<Element>
 	readonly group: Group
-	// The keys that do the same without the bar, such as `G M`.
+	// The keys that do the same without the bar, such as `?`.
 	readonly keys: readonly string[]
 	readonly kind: string
 	readonly label: string
@@ -79,11 +65,6 @@ function paletteKeys(event: KeyboardEvent) {
 
 function elements(scope: ParentNode, selector: string) {
 	return Array.fromIterable(scope.querySelectorAll<HTMLElement>(selector))
-}
-
-// ⌘\, or Ctrl+\ off Apple devices: the sidebar's chord.
-function sidebarKeys(event: KeyboardEvent) {
-	return (APPLE ? event.metaKey : event.ctrlKey) && event.key === '\\'
 }
 
 function first(scope: ParentNode, selector: string) {
@@ -111,9 +92,13 @@ function nameOf(element: Element) {
 	)
 }
 
-// The symbol or picture an element already draws, for its entry.
+// The symbol or picture an element already draws, for its entry; a picture fills its square there too.
 function markOf(element: Element) {
-	return Option.map(first(element, '[style*="--icon"], img[alt=""]'), mark => mark.cloneNode(true))
+	return Option.map(first(element, '[style*="--icon"], img[alt=""]'), mark => {
+		const copy = document.importNode(mark, true)
+		copy.toggleAttribute('data-picture', Predicate.isNotNull(mark.closest('[data-picture]')))
+		return copy
+	})
 }
 
 // A slider's arrows move the slider, such as a chart's scrubber.
@@ -221,81 +206,8 @@ function stepRow(step: number) {
 	)
 }
 
-// The focused row's item, with its fold where it has one, such as an app's processes.
-function focusedRow() {
-	return pipe(
-		Option.fromNullishOr(document.activeElement),
-		Option.filter((element): element is HTMLElement => element instanceof HTMLElement && element.matches(ROW)),
-		Option.map(link => ({
-			fold: Option.fromNullishOr(
-				(link.closest('[role="listitem"]') ?? link.parentElement)?.querySelector<HTMLElement>('button[aria-expanded]')
-			),
-			link
-		}))
-	)
-}
-
-// Space toggles the focused row's fold; → opens it and ← closes it, each doing nothing where the row is already so.
-function fold(want: FoldIntent) {
-	return Option.flatMap(focusedRow(), row =>
-		Option.flatMap(row.fold, button => {
-			const open = button.getAttribute('aria-expanded') === 'true'
-			if ((want === 'open' && open) || (want === 'close' && !open)) return Option.none()
-			button.click()
-			// The fold redraws its row; focus stays on the row's link.
-			requestAnimationFrame(() => {
-				if (row.link.isConnected) row.link.focus({preventScroll: true})
-			})
-			return Option.some(undefined)
-		})
-	)
-}
-
-// The row an element stands in, or the row whose opened part holds it, such as a member's Remove.
-function rowOf(element: Element) {
-	return Option.fromNullishOr(
-		element.closest('[data-row-more]')?.previousElementSibling ?? element.closest('[role="listitem"]')
-	)
-}
-
-// Fold the open row, else back out of the open item or a reader, returning focus to its row: Escape's and ←'s second meaning.
+// Back out of the open item or a reader, returning focus to its row: Escape's and ←'s second meaning.
 function back() {
-	// The open row holding focus folds first, then focus stands on its link. A row open elsewhere stays open: Escape away from it means back. With focus on the page, as Safari leaves it after a click, the list's one open row folds.
-
-	const folded = Option.map(
-		Predicate.isNull(document.activeElement) || document.activeElement === document.body
-			? pipe(
-					first(document, LIST),
-					Option.map(list =>
-						Array.filter(
-							elements(list, '[role="listitem"] button[aria-expanded="true"]'),
-							button => button.checkVisibility() && Predicate.isNull(button.closest('[data-verdict]'))
-						)
-					),
-					Option.filter(open => open.length === 1),
-					Option.flatMap(Array.head)
-				)
-			: pipe(
-					Option.fromNullishOr(document.activeElement),
-					Option.flatMap(rowOf),
-					Option.flatMap(item => first(item, 'button[aria-expanded="true"]')),
-					Option.filter(button => button.checkVisibility())
-				),
-		button => {
-			const item = rowOf(button)
-			button.click()
-			requestAnimationFrame(() => {
-				pipe(
-					item,
-					Option.filter(Struct.get('isConnected')),
-					Option.flatMap(found => first(found, ROW)),
-					Option.orElse(() => Option.filter(Option.some(button), Struct.get('isConnected'))),
-					Option.map(target => target.focus({preventScroll: true}))
-				)
-			})
-		}
-	)
-	if (Option.isSome(folded)) return folded
 	const opened: Option.Option<HTMLElement> = Option.flatMap(first(document, LIST), homeRow)
 	const backed = Option.map(first(document, ':is([data-app][data-open], [data-reader]) [data-back]'), found =>
 		found.click()
@@ -314,69 +226,15 @@ function back() {
 	return backed
 }
 
-// The visible control of the list's view switch at `index`, such as CPU · RAM · Disk.
-function viewAt(index: number) {
-	return pipe(
-		first(document, `${LIST} > header`),
-		Option.map(header => elements(header, '.ui-segmented > :is(a, button)')),
-		Option.flatMap(Array.get(index)),
-		Option.filter(control => control.checkVisibility()),
-		Option.map(control => control.click())
-	)
-}
+export type ShortcutOptions = {readonly keys: readonly string[]; readonly label: string}
 
-// The sidebar's state is kept per app.
-function sidebarKey() {
-	return `deslop:sidebar:${document.querySelector('[data-app]')?.getAttribute('data-app') ?? ''}`
-}
-
-// Only an app with pages beyond its sections draws the sidebar.
-function hasSidebar() {
-	return Option.isSome(first(document, '#ui-pages'))
-}
-
-// A column that hides where the window is wide, a sheet over the list where it isn't.
-function toggleSidebar() {
-	if (!hasSidebar()) return
-	if (matchMedia(WIDE).matches) {
-		const hidden = !document.documentElement.hasAttribute('data-sidebar-hidden')
-		document.documentElement.toggleAttribute('data-sidebar-hidden', hidden)
-		localStorage.setItem(sidebarKey(), hidden ? 'hidden' : 'shown')
-		return
-	}
-	Option.map(first(document, '#ui-pages'), pages => pages.togglePopover())
-}
-
-// The system's theme, or light or dark whatever the system says.
-function applyTheme(theme: string) {
-	const chosen = theme === 'light' || theme === 'dark' ? theme : 'system'
-	document.documentElement.style.colorScheme = chosen === 'system' ? '' : chosen
-	if (chosen === 'system') localStorage.removeItem(THEME_KEY)
-	else localStorage.setItem(THEME_KEY, chosen)
-	Array.forEach(elements(document, '[data-theme-choice]'), button => {
-		button.setAttribute('aria-pressed', button.getAttribute('data-theme-choice') === chosen ? 'true' : 'false')
-	})
-}
-
-export type ShortcutOptions = {
-	readonly keys: readonly string[]
-	readonly label: string
-	readonly needs?: string | undefined
-}
-
-// The keyboard map, as the ? sheet lists it: the same keys in every app. A one-bar page leaves out those that act on what it does not draw, which `needs` finds.
+// The keyboard map, as the ? sheet lists it: the same keys in every app.
 export const SHORTCUTS: readonly ShortcutOptions[] = [
 	{keys: ['⌘', 'K'], label: 'Search or jump to'},
 	{keys: ['/'], label: 'Search or jump to'},
-	{keys: ['↑', '↓'], label: MOVE_LABEL},
-	{keys: ['↵'], label: 'Open the row'},
-	{keys: ['→'], label: 'Expand the row', needs: FOLDS},
-	{keys: ['←'], label: 'Collapse the row, or go back', needs: FOLDS},
-	{keys: ['Space'], label: 'Expand or collapse the row', needs: FOLDS},
+	{keys: ['↑', '↓', 'J', 'K'], label: 'Move through the rows'},
+	{keys: ['↵'], label: OPEN_LABEL},
 	{keys: ['Esc'], label: 'Close, clear or go back'},
-	{keys: ['G', 'letter'], label: JUMP_LABEL, needs: '[data-section-key]'},
-	{keys: ['1', '2', '3'], label: 'Switch the view', needs: `${LIST} > header`},
-	{keys: ['⌘', '\\'], label: SIDEBAR_LABEL},
 	// Shown only while there is one to take back.
 	{keys: ['⌘', 'Z'], label: UNDO_LABEL},
 	{keys: ['?'], label: 'Show these shortcuts'}
@@ -595,35 +453,6 @@ function onBack(event: MouseEvent) {
 	settleBack(new URL(document.URL), 30)
 }
 
-// A row of the list as an entry: its link's label, else its name cell, else what it says.
-function rowEntry(link: HTMLElement, group: Group) {
-	const item = Option.fromNullishOr(link.closest('[role="listitem"]'))
-	return {
-		control: Option.some<Element>(link),
-		group,
-		keys: [],
-		kind: 'Row',
-		label: pipe(
-			Option.some(nameOf(link)),
-			Option.filter(String.isNonEmpty),
-			Option.orElse(() =>
-				pipe(
-					item,
-					Option.flatMap(found => first(found, '[data-name]')),
-					Option.orElse(() => item),
-					Option.map(nameOf)
-				)
-			),
-			Option.getOrElse(Function.constant(''))
-		),
-		mark: Option.flatMap(item, markOf),
-		run: () => {
-			link.focus()
-			link.click()
-		}
-	} satisfies Entry
-}
-
 function commandField() {
 	return Option.filter(first(document, FIELD), (input): input is HTMLInputElement => input instanceof HTMLInputElement)
 }
@@ -638,8 +467,6 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	const watching = MutableRef.make(Option.none<MutationObserver>())
 	// Whether the last thing pressed was Tab.
 	const tabbed = MutableRef.make(false)
-	// When G was pressed, for the letter after it.
-	const armed = MutableRef.make(Option.none<number>())
 
 	// The ? sheet: every shortcut once, closed by Escape or a press outside.
 	const sheet = document.createElement('dialog')
@@ -675,37 +502,24 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		})
 	}
 
-	function showShortcuts() {
-		close()
-		// G's letters are the sections the app draws now, each by its name; an app without them keeps the general line.
-		const jumps = Array.flatMap(elements(document, 'nav[data-pages] [data-section-key]'), link =>
-			Option.toArray(
-				Option.map(Option.fromNullishOr(link.getAttribute('data-section-key')), key => ({
-					keys: ['G', String.toUpperCase(key)],
-					label: `Go to ${nameOf(link)}`
-				}))
-			)
-		)
-		const barred = Option.isSome(first(document, 'main[data-bar]'))
+	// `row` is the row it was asked on, if any: only its own menu counts then, once its list has drawn it.
+	function fillSheet(row: Option.Option<string>) {
+		const menu = Option.match(row, {onNone: Function.constant(''), onSome: key => `="${CSS.escape(key)}"`})
+		// What a row's own keys do, such as O to open its original, as its menu names them.
+		const rowKeys = Array.map(elements(document, `[data-list-menu${menu}] [aria-keyshortcuts]`), item => {
+			const key = item.getAttribute('aria-keyshortcuts') ?? ''
+			return {
+				keys: [key === DELETE_KEY ? '⌫' : key],
+				label: pipe(first(item, 'span:not(.ui-icon)'), Option.map(nameOf), Option.getOrElse(Function.constant('')))
+			}
+		})
 		sheetList.replaceChildren(
 			...pipe(
 				SHORTCUTS,
-				Array.filter(
-					shortcut =>
-						!barred ||
-						shortcut.label === UNDO_LABEL ||
-						Predicate.isUndefined(shortcut.needs) ||
-						Option.isSome(first(document, shortcut.needs))
-				),
-				Array.flatMap(shortcut =>
-					shortcut.label === JUMP_LABEL && Array.isReadonlyArrayNonEmpty(jumps) ? jumps : [shortcut]
-				),
-				Array.filter(shortcut => shortcut.label !== SIDEBAR_LABEL || hasSidebar()),
+				Array.flatMap(shortcut => (shortcut.label === OPEN_LABEL ? [shortcut, ...rowKeys] : [shortcut])),
 				Array.flatMap(shortcut => {
 					const keys = document.createElement('dt')
-					keys.append(
-						...Array.map([...shortcut.keys, ...(barred && shortcut.label === MOVE_LABEL ? ['J', 'K'] : [])], kbd)
-					)
+					keys.append(...Array.map(shortcut.keys, kbd))
 					const label = document.createElement('dd')
 					label.textContent = shortcut.label
 					if (shortcut.label === UNDO_LABEL) for (const part of [keys, label]) part.setAttribute('data-undoes', '')
@@ -713,20 +527,28 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 				})
 			)
 		)
+	}
+
+	function showShortcuts() {
+		close()
+		const row = pipe(
+			Option.fromNullishOr(document.activeElement),
+			Option.filter(focused => focused.matches(ROW)),
+			Option.flatMapNullishOr(focused => focused.closest('[data-key]')?.getAttribute('data-key'))
+		)
+		fillSheet(row)
 		if (!sheet.isConnected) document.body.append(sheet)
-		if (!sheet.open) sheet.showModal()
+		if (sheet.open) return
+		sheet.showModal()
+		// A list draws the menu of the row ? was pressed on a moment later.
+		const drawn = observeByFrame(() => fillSheet(row))
+		drawn.observe(root, {childList: true, subtree: true})
+		sheet.addEventListener('close', drawn.disconnect, {once: true})
+		// Its Escape is its own, never also the page's.
+		sheet.addEventListener('close', HtmlSubscription.holdModal(sheet), {once: true})
 	}
 
 	const builtIn: readonly Entry[] = [
-		{
-			control: Option.none(),
-			group: 'Actions',
-			keys: ['⌘', '\\'],
-			kind: 'Action',
-			label: 'Toggle sidebar',
-			mark: Option.none(),
-			run: toggleSidebar
-		},
 		{
 			control: Option.none(),
 			group: 'Actions',
@@ -797,16 +619,44 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		)
 	}
 
-	// What the page draws now: what needs a look, the list's rows, the sections, the columns' actions and the other apps.
+	// What the page draws now: the list's rows, the bar's actions, the rows' own and the other apps.
 	function collect() {
 		const list = first(document, LIST)
-		const links = Option.match(list, {onNone: Array.empty<HTMLElement>, onSome: pane => elements(pane, ROW)})
-		const needsLook = Array.filter(links, link => Predicate.isNotNull(link.closest('[data-verdict]')))
-		const rows = Array.filter(links, link => Predicate.isNull(link.closest('[data-verdict]')))
+		// A row as an entry: its link's label, else its name cell, else what it says.
+		const rows = pipe(
+			list,
+			Option.match({onNone: Array.empty<HTMLElement>, onSome: pane => elements(pane, ROW)}),
+			Array.map(link => {
+				const item = Option.fromNullishOr(link.closest('[role="listitem"]'))
+				return {
+					control: Option.some<Element>(link),
+					group: 'Matches',
+					keys: [],
+					kind: 'Row',
+					label: pipe(
+						Option.some(nameOf(link)),
+						Option.filter(String.isNonEmpty),
+						Option.orElse(() =>
+							pipe(
+								item,
+								Option.flatMap(found => first(found, '[data-name]')),
+								Option.orElse(() => item),
+								Option.map(nameOf)
+							)
+						),
+						Option.getOrElse(Function.constant(''))
+					),
+					mark: Option.flatMap(item, markOf),
+					run: () => {
+						link.focus()
+						link.click()
+					}
+				} satisfies Entry
+			})
+		)
 		const actions = pipe(
-			// With one bar over both columns, their controls stand at its end.
-			elements(document, '[data-pane] > header, [data-bar] > .ui-bar > .ui-bar-end'),
-			// A folded column's actions wait until it shows, so none acts on an item out of sight.
+			elements(document, '.ui-shell > .ui-bar > .ui-bar-end'),
+			// A page under a reader keeps its actions to itself, so none acts on what is out of sight.
 			Array.filter(bar => bar.checkVisibility()),
 			Array.flatMap(bar =>
 				elements(
@@ -834,7 +684,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 					}) satisfies Entry
 			)
 		)
-		// A row's own write, such as Approve or End beside its link, named for its item; disclosure and toggles stay on the row. A destructive control, such as Deny or Delete, is never a command: it stays where the eye is on its item.
+		// A row's own write, such as Approve or End beside its link, named for its item; toggles stay on the row. A destructive control, such as Deny or Delete, is never a command: it stays where the eye is on its item.
 		const rowActions = pipe(
 			list,
 			Option.match({
@@ -858,38 +708,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 					}) satisfies Entry
 			)
 		)
-		const sections = Array.map(
-			elements(document, 'nav[data-pages] [data-menu-item]'),
-			link =>
-				({
-					control: Option.none(),
-					group: 'Go to',
-					keys: Option.match(Option.fromNullishOr(link.getAttribute('data-section-key')), {
-						onNone: Array.empty<string>,
-						onSome: key => ['G', String.toUpperCase(key)]
-					}),
-					kind: 'Page',
-					label: pipe(
-						first(link, 'span:not(.ui-icon, .ui-count)'),
-						Option.map(nameOf),
-						Option.getOrElse(() => nameOf(link))
-					),
-					mark: markOf(link),
-					run: () => link.click()
-				}) satisfies Entry
-		)
-		MutableRef.set(
-			all,
-			entriesOf([
-				...Array.map(needsLook, link => rowEntry(link, 'Needs a look')),
-				...Array.map(rows, link => rowEntry(link, 'Matches')),
-				...sections,
-				...actions,
-				...rowActions,
-				...Array.filter(builtIn, entry => entry.run !== toggleSidebar || hasSidebar()),
-				...otherApps()
-			])
-		)
+		MutableRef.set(all, entriesOf([...rows, ...actions, ...rowActions, ...builtIn, ...otherApps()]))
 		draw()
 	}
 
@@ -995,22 +814,11 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 
 	function onPress(event: MouseEvent) {
 		if (!(event.target instanceof Element)) return
-		if (Predicate.isNotNull(event.target.closest('[data-sidebar-toggle]'))) {
-			event.preventDefault()
-			toggleSidebar()
-			return
-		}
-		if (Predicate.isNotNull(event.target.closest('[data-shortcuts-open]'))) {
-			showShortcuts()
-			return
-		}
-		const theme = event.target.closest('[data-theme-choice]')
-		if (Predicate.isNotNull(theme)) applyTheme(theme.getAttribute('data-theme-choice') ?? 'system')
+		if (Predicate.isNotNull(event.target.closest('[data-shortcuts-open]'))) showShortcuts()
 	}
 
 	// What each key does outside text fields, held sheets and menus; none leaves the key to the page.
 	const keys: Readonly<Record<string, (event: KeyboardEvent) => Option.Option<void>>> = {
-		' ': () => fold('toggle'),
 		'/': event => {
 			if (event.repeat) return Option.none()
 			open()
@@ -1020,18 +828,10 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			showShortcuts()
 			return Option.some(undefined)
 		},
-		'1': () => viewAt(0),
-		'2': () => viewAt(1),
-		'3': () => viewAt(2),
 		ArrowDown: () => stepRow(1),
-		ArrowLeft: () => Option.orElse(fold('close'), () => (Option.isSome(focusedRow()) ? back() : Option.none())),
-		ArrowRight: () => fold('open'),
+		ArrowLeft: () => (document.activeElement?.matches(ROW) === true ? back() : Option.none()),
 		ArrowUp: () => stepRow(-1),
 		Escape: event => (typing(event) || event.defaultPrevented ? Option.none() : back()),
-		g: event => {
-			MutableRef.set(armed, Option.some(event.timeStamp))
-			return Option.some(undefined)
-		},
 		j: () => stepRow(1),
 		k: () => stepRow(-1)
 	}
@@ -1068,29 +868,13 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			;(document.documentElement.hasAttribute('data-command-open') ? close : open)()
 			return
 		}
-		if (sidebarKeys(event)) {
-			event.preventDefault()
-			toggleSidebar()
-			return
-		}
 		if (event.ctrlKey || event.metaKey || event.altKey) return
-		// Shift alone types nothing: a G jump to a capital letter still waits for the letter.
-		if (event.key === 'Shift' || sliding(event) || (event.key !== 'Escape' && typing(event))) return
+		if (sliding(event) || (event.key !== 'Escape' && typing(event))) return
 		// A sheet, menu or popover holds the keys while it is open.
 		if (Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))) return
-		// G, then a section's letter: its jump, while the letter follows soon enough; otherwise the key's own action.
 		if (
 			pipe(
-				MutableRef.getAndSet(armed, Option.none()),
-				Option.filter(at => event.timeStamp - at < JUMP_MS && event.key.length === 1),
-				Option.flatMap(() =>
-					first(document, `nav[data-pages] [data-section-key="${CSS.escape(String.toLowerCase(event.key))}"]`)
-				),
-				Option.map(link => () => {
-					link.click()
-					return Option.some(undefined)
-				}),
-				Option.orElse(() => Record.get(keys, event.key)),
+				Record.get(keys, event.key),
 				Option.flatMap(press => press(event)),
 				Option.isSome
 			)
@@ -1099,8 +883,6 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		}
 	}
 
-	if (localStorage.getItem(sidebarKey()) === 'hidden') document.documentElement.setAttribute('data-sidebar-hidden', '')
-	applyTheme(localStorage.getItem(THEME_KEY) ?? 'system')
 	sheet.addEventListener('click', event => {
 		if (event.target === sheet) sheet.close()
 	})
@@ -1134,7 +916,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 // One installation per page, however many views it mounts.
 const installed = MutableRef.make(false)
 
-// The command bar and the keys every app shares: rows walk with ↑↓ or j and k, open with Enter, expand with → or Space, collapse or back out with ← and Escape; G jumps to a section, 1–3 switch the view, ⌘\ toggles the sidebar and ? lists them.
+// The command bar and the keys every app shares: rows walk with ↑↓ or j and k and open with Enter, Escape and ← go back, and ? lists them.
 export function layerKeyboard(root: HTMLElement) {
 	const arrived = location.hash === ARRIVE
 	if (arrived) history.replaceState(history.state, '', `${location.pathname}${location.search}`)

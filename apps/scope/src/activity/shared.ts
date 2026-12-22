@@ -1,6 +1,5 @@
 import {Option, Record, Schema, String} from 'effect'
 
-import {APP_TITLES} from '@deslop/components/apps'
 import {appMarks} from '@deslop/components/marks'
 import type {SymbolName} from '@deslop/components/model'
 import {sections, STATE_SYMBOLS} from '@deslop/components/sections'
@@ -24,13 +23,8 @@ export function sourceMark(app: string) {
 	)
 }
 
-// An app's name as its own title writes it, such as OPM.
-export function appTitle(app: string) {
-	return Option.getOrUndefined(Record.get<string, string>(APP_TITLES, app)) ?? String.capitalize(app)
-}
-
 export type Section = typeof Section.Type
 export const Section = Schema.Literal('overview')
 export const SECTIONS = sections([
-	{id: 'overview', key: 'o', label: 'Scope', symbol: 'waveform.path.ecg'}
+	{id: 'overview', label: 'Scope', symbol: 'waveform.path.ecg'}
 ] as const satisfies readonly SectionOptions<Section>[])
