@@ -76,6 +76,8 @@ export function quantity<M>(h: Html.H<M>, fraction: number, value: Figure, optio
 export type MarkTileOptions = MarkOptions & {
 	// A picture that could not load answers here, so the caller can fall back to the item's logo or symbol.
 	readonly failed?: Press | undefined
+	// As large as a row's picture, to stand in the same column where an item has none.
+	readonly large?: boolean | undefined
 	// A white logo, such as X's, which needs a dark square in light mode.
 	readonly pale?: boolean | undefined
 	// A picture that fills the square, such as a cover.
@@ -95,13 +97,14 @@ export function Mark<M>(h: Html.H<M>, options: MarkTileOptions) {
 		.class('ui-mark')
 		.attrs({
 			'aria-hidden': 'true',
+			'data-large': options.large === true ? '' : undefined,
 			'data-pale': options.pale === true ? '' : undefined,
 			'data-picture': Predicate.isNotUndefined(options.picture) ? '' : undefined,
 			'data-plain': options.plain === true ? '' : undefined
 		})
 		.children(
 			Option.match(source, {
-				onNone: () => Icon(h, options.symbol ?? 'app', 14),
+				onNone: () => Icon(h, options.symbol ?? 'app', options.large === true ? 20 : 14),
 				onSome: src => {
 					// A long list loads only the marks in view, as a picture does.
 					const img = h.img

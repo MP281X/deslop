@@ -110,6 +110,6 @@
 		gap: 8px;
 	}
 	.ui-flow-names > * > span:last-child > span {
-		max-width: 96px;
+		max-width: 72px;
 	}
 }

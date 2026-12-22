@@ -337,7 +337,9 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 				shell.scrollTop = place.list ? listStart() + place.inList : place.inPage
 				return
 			}
+			shell.scrollTop = 0
 			shell.querySelector(LIST_SCROLL)?.scrollTo({top: place.inList})
+			// An item opened starts at its top, however far down the list it was.
 			if (!shell.hasAttribute('data-open')) {
 				shell.querySelector(':scope > [data-pane="detail"] > [data-scroll]')?.scrollTo({top: place.inPage})
 			}

@@ -446,6 +446,17 @@
 	object-fit: cover;
 }
 
+/* The size of a row's picture. */
+.ui-mark[data-large] {
+	width: 36px;
+	height: 36px;
+}
+
+.ui-mark[data-large]:not([data-picture]) > img {
+	width: 20px;
+	height: 20px;
+}
+
 .ui-mark[data-person] {
 	position: relative;
 	border-radius: 50%;

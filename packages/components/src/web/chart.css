@@ -108,6 +108,11 @@
 	padding-inline-end: 32px;
 }
 
+/* Room for "100 %". */
+.ui-plot[data-grid] {
+	padding-inline-end: calc(32px + 8px);
+}
+
 .ui-bars[data-held] {
 	opacity: 0.4;
 	pointer-events: none;

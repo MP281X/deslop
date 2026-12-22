@@ -9,6 +9,8 @@
 .ui-tiles-grid {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(min(176px, (100% - 2 * 16px) / 3.01), 1fr));
+	/* Each keeps its own height, which the list measures: one stretched to its line's would count the room left out before it. */
+	align-items: start;
 	gap: 24px 16px;
 }
 

@@ -60,6 +60,18 @@
 
 .ui-answer-lead > div {
 	margin-inline-start: auto;
+	color: var(--muted);
+}
+
+.ui-answer-lead > div a {
+	color: inherit;
+	text-decoration: none;
+}
+
+@media (hover: hover) {
+	.ui-answer-lead > div a:hover {
+		color: var(--fg);
+	}
 }
 
 /* The things an answer names, a line each. */

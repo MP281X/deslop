@@ -96,18 +96,18 @@ export function AnswerTiles<M>(
 	h: Html.H<M>,
 	tiles: readonly {readonly alt: string; readonly key: string; readonly label: string; readonly src: string}[]
 ) {
-	return h.ul
-		.class('ui-answer-tiles')
-		.children(
-			Array.map(tiles, tile =>
-				h.li
-					.key(tile.key)
-					.children(
-						h.img.attrs({alt: tile.alt, decoding: 'async', referrerpolicy: 'no-referrer', src: tile.src}),
-						h.span.children(tile.label)
-					)
-			)
+	return h.ul.class('ui-answer-tiles').children(
+		Array.map(tiles, tile =>
+			h.li
+				.key(tile.key)
+				.attr('aria-label', tile.alt)
+				.children(
+					// A cover that does not load leaves its quiet tile: with words of its own, the browser would draw them and its broken mark.
+					h.img.attrs({alt: '', decoding: 'async', referrerpolicy: 'no-referrer', src: tile.src}),
+					h.span.children(tile.label)
+				)
 		)
+	)
 }
 
 // The parts of an answer as plain lines, each value in its own column, as a chat reads them; a cell of two values is a span between them.

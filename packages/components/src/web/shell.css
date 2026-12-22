@@ -904,34 +904,56 @@
 		overflow-x: auto;
 		scrollbar-width: none;
 	}
+	/* A failed refresh keeps its warning, which opens its words. */
+	.ui-shell[data-bar] > .ui-bar .ui-head-notice {
+		flex: none;
+	}
+	.ui-shell[data-bar] > .ui-bar .ui-head-notice > button > span:not(.ui-icon) {
+		display: none;
+	}
 	/* Folded, with nothing opened, the page its bar stands for comes first and the list follows it in the same scroll, so the answer needs no tap. */
-	.ui-shell[data-bar][data-beside]:not([data-open]) {
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) {
 		grid-template-rows: var(--bar) max-content max-content;
 		align-content: start;
 		overflow-y: auto;
 	}
-	.ui-shell[data-bar][data-beside]:not([data-open]) > .ui-bar {
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) > .ui-bar {
 		position: sticky;
-		z-index: 1;
+		z-index: 2;
 		top: 0;
 	}
-	.ui-shell[data-bar][data-beside]:not([data-open]) > .ui-pane {
+	/* What stays on top of its rows stays under the bar. */
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) :is(.ui-tr[data-head], .ui-list > .ui-group) {
+		top: var(--bar);
+	}
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone])
+		.ui-table:has(> [data-head])
+		> .ui-list
+		> .ui-group {
+		top: calc(var(--bar) + var(--control));
+	}
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) .ui-table[data-list] .ui-tr {
+		scroll-margin-top: calc(var(--bar) + var(--control));
+	}
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) > .ui-pane {
 		display: flex;
 		grid-row: 3;
 	}
-	.ui-shell[data-bar][data-beside]:not([data-open]) > [data-pane='detail'] {
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) > [data-pane='detail'] {
 		grid-row: 2;
 	}
-	.ui-shell[data-bar][data-beside]:not([data-open]) > .ui-pane > .ui-pane-body {
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) > .ui-pane > .ui-pane-body {
 		overflow: visible;
 	}
 	/* A search is about the list, so its matches take the page's place until it is cleared. */
-	.ui-shell[data-bar][data-beside]:not([data-open]):has(> .ui-bar .ui-search > input:not(:placeholder-shown))
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]):has(
+			> .ui-bar .ui-search > input:not(:placeholder-shown)
+		)
 		> [data-pane='detail'] {
 		display: none;
 	}
 	/* The list waits for the page above it, whose height only its answer tells, so it never moves once drawn. */
-	.ui-shell[data-bar][data-beside]:not([data-open]):has(> [data-pane='detail'][aria-busy='true'])
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]):has(> [data-pane='detail'][aria-busy='true'])
 		> .ui-pane:not([data-pane='detail']) {
 		visibility: hidden;
 	}

@@ -486,6 +486,8 @@ export function Shell<M>(
 		// Kept mounted while something covers it, such as the list under a reader, so Back restores its scroll.
 		readonly hidden?: boolean | undefined
 		readonly list: PaneOptions<M>
+		// Folded, a one-bar page's list stands alone and an opened item covers it, for items too long to read past, such as a note. Otherwise the page comes first, then the list in the same scroll.
+		readonly listAlone?: boolean | undefined
 		// The list stands at the page's end, beside what it is about, such as Gateway's people beside what they spent. Folded it still comes after the page, so it marks no current row, which would scroll the page to it.
 		readonly listAtEnd?: boolean | undefined
 		// What the list shows, such as its section: a fold or a cover keeps the list's scroll offset, and each key returns to where it was last left.
@@ -519,6 +521,7 @@ export function Shell<M>(
 			'data-app': options.app,
 			'data-bar': barred ? '' : undefined,
 			'data-beside': options.beside === true ? '' : undefined,
+			'data-list-alone': options.listAlone === true ? '' : undefined,
 			'data-list-end': options.listAtEnd === true ? '' : undefined,
 			'data-monochrome-marks': options.monochromeMarks === true ? '' : undefined,
 			'data-open': Option.isSome(options.back) ? Option.getOrElse(detailKey, Function.constant('')) : undefined,
