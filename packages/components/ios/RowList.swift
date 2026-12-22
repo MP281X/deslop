@@ -193,6 +193,8 @@ struct RowListView: ExpoSwiftUI.View {
   @State private var place: String?
   // The row just tapped, until the screen has opened it.
   @State private var opening: String?
+  // Counts the taps on the row already open.
+  @State private var again = 0
   // The row the screen last opened, so a list that comes back on screen opens nothing again.
   @State private var opened: String?
   @Environment(\.pagePose) private var pose
@@ -333,6 +335,11 @@ struct RowListView: ExpoSwiftUI.View {
       }
       opening = nil
     }
+    // The one already open comes back over the folded list, or from under the drawer.
+    .onChange(of: again) {
+      shown?.wrappedValue = .detail
+      drawer?.wrappedValue = .detailOnly
+    }
     // Back, folded: nothing is open any more.
     .onChange(of: shown?.wrappedValue) { before, column in
       if before == .detail, column == .sidebar, !beside, !props.selected.isEmpty { props.onOpen(["selection": []]) }
@@ -362,7 +369,7 @@ struct RowListView: ExpoSwiftUI.View {
           RowCell(row: row, selected: row.id == props.selected, inks: props.inks, send: send).equatable()
             .environment(\.itemId, row.id)
             .frame(minHeight: hasTiles ? 30 : nil)
-            .listRowBackground(row.id == props.selected ? Color(uiColor: .systemGray5) : nil)
+            .listRowBackground(row.id == props.selected ? Color(uiColor: .systemGray4) : nil)
             // A bar already parts its row from the next.
             .listRowSeparator(RowDecoder.row(row)?.span == nil ? .automatic : .hidden)
         }
@@ -395,13 +402,8 @@ struct RowListView: ExpoSwiftUI.View {
   private func start() { (outer ?? position).start(animated: !reduceMotion) }
 
   private func open(_ id: String) {
-    // The one already open comes back over the folded list, or from under the drawer.
-    if id == props.selected {
-      shown?.wrappedValue = .detail
-      drawer?.wrappedValue = .detailOnly
-    } else {
-      opening = id
-    }
+    // A row that did not change keeps the closure it was first drawn with, so only state may be touched here, never the pose.
+    if id == props.selected { again += 1 } else { opening = id }
     props.onOpen(["selection": [id]])
   }
 
