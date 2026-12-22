@@ -26,7 +26,7 @@ import {VirtualList, VirtualListScrollTarget} from 'effect/ui/kit'
 
 import {Menu} from './controls.ts'
 import {observeByFrame, scrollerOf, watch} from './layout.ts'
-import {DELETE_KEY, menuKeyOf, swallow} from './menu.ts'
+import {DELETE_KEY, PRESSES, menuKeyOf, swallow} from './menu.ts'
 import {RowTarget, tableHead, tableTracks} from './table.ts'
 import type {ColumnOptions, TableRow, Target} from './table.ts'
 
@@ -236,17 +236,23 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 	function onPointerDown(event: PointerEvent) {
 		Option.map(menuBeside(event), drawn => drawn.hidePopover())
 	}
-	// A double press acts once: the row that slides under the pointer as its neighbour leaves is not the one it was meant for.
-	function onClick(event: MouseEvent) {
-		if (event.detail === 0 || !(event.target instanceof Element) || !node.contains(event.target)) return
+	// A double press acts once: the row that slides under the pointer as its neighbour leaves is not the one it was meant for, and takes no focus either.
+	function onTwice(event: MouseEvent) {
 		const before = MutableRef.get(acted)
 		if (
+			Array.some(event.composedPath(), over => over === node) &&
 			event.timeStamp - before.at < Duration.toMillis(OPEN_SETTLES) &&
 			Math.hypot(event.clientX - before.x, event.clientY - before.y) < NEAR
 		) {
 			swallow(event)
-			// What folds, toggles or opens a menu is pressed as often as wanted.
-		} else if (
+		}
+	}
+	// Heard one step after the page's own guards, so a press that only closed a menu is none. What folds, toggles or opens a menu is pressed as often as wanted.
+	function onAct(event: MouseEvent) {
+		if (
+			event.detail > 0 &&
+			Array.some(event.composedPath(), over => over === node) &&
+			event.target instanceof Element &&
 			Predicate.isNotNull(
 				event.target.closest('button:not([data-row-link], [aria-expanded], [aria-pressed], [popovertarget])')
 			)
@@ -390,7 +396,8 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			observer.observe(node, {attributeFilter: ['aria-current', 'data-asked'], childList: true, subtree: true})
 			node.addEventListener('focusin', settle)
 			// Before the page's own handlers, which hear a click on its way down.
-			addEventListener('click', onClick, true)
+			for (const type of PRESSES) addEventListener(type, onTwice, true)
+			document.addEventListener('click', onAct, true)
 			node.addEventListener('contextmenu', onContextMenu)
 			node.addEventListener('touchend', onLift)
 			node.addEventListener('touchcancel', onLift)
@@ -403,7 +410,8 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			return () => {
 				observer.disconnect()
 				node.removeEventListener('focusin', settle)
-				removeEventListener('click', onClick, true)
+				for (const type of PRESSES) removeEventListener(type, onTwice, true)
+				document.removeEventListener('click', onAct, true)
 				node.removeEventListener('contextmenu', onContextMenu)
 				node.removeEventListener('touchend', onLift)
 				node.removeEventListener('touchcancel', onLift)

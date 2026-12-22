@@ -20,7 +20,7 @@ import {HtmlSubscription} from 'effect/ui/html'
 
 import {observeByFrame} from './layout.ts'
 import {appHref} from './links.ts'
-import {DESTRUCTIVE, swallow} from './menu.ts'
+import {DESTRUCTIVE, PRESSES, swallow} from './menu.ts'
 import {APPLE, keyLabel} from './platform.ts'
 
 import {APP_NAMES, APP_TITLES} from '#src/shared/apps.gen.ts'
@@ -377,8 +377,8 @@ export const SHORTCUTS: readonly ShortcutOptions[] = [
 	{keys: ['G', 'letter'], label: JUMP_LABEL, needs: '[data-section-key]'},
 	{keys: ['1', '2', '3'], label: 'Switch the view', needs: `${LIST} > header`},
 	{keys: ['⌘', '\\'], label: SIDEBAR_LABEL},
-	// Only while there is one to take back.
-	{keys: ['⌘', 'Z'], label: UNDO_LABEL, needs: '[data-undo]'},
+	// Shown only while there is one to take back.
+	{keys: ['⌘', 'Z'], label: UNDO_LABEL},
 	{keys: ['?'], label: 'Show these shortcuts'}
 ]
 
@@ -692,7 +692,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 				SHORTCUTS,
 				Array.filter(
 					shortcut =>
-						(!barred && shortcut.label !== UNDO_LABEL) ||
+						!barred ||
+						shortcut.label === UNDO_LABEL ||
 						Predicate.isUndefined(shortcut.needs) ||
 						Option.isSome(first(document, shortcut.needs))
 				),
@@ -707,6 +708,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 					)
 					const label = document.createElement('dd')
 					label.textContent = shortcut.label
+					if (shortcut.label === UNDO_LABEL) for (const part of [keys, label]) part.setAttribute('data-undoes', '')
 					return [keys, label]
 				})
 			)
@@ -1041,7 +1043,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	// A press outside an open menu closes it and does nothing else; the button that opened it closes it by itself.
 	function onAnyPress(event: PointerEvent) {
 		MutableRef.set(tabbed, false)
-		removeEventListener('click', swallow, true)
+		for (const type of PRESSES) removeEventListener(type, swallow, true)
 		const menus = elements(document, ':is([popover="auto"], [data-list-menu]):popover-open')
 		const target = event.target instanceof Element ? event.target : document.body
 		if (
@@ -1054,7 +1056,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		) {
 			return
 		}
-		addEventListener('click', swallow, {capture: true, once: true})
+		for (const type of PRESSES) addEventListener(type, swallow, {capture: true, once: true})
 	}
 
 	// App keys come first: a key a screen already took, such as its own Escape, is not taken again.
@@ -1116,7 +1118,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		removeEventListener('keydown', onKeyDown)
 		removeEventListener('keydown', onAnyKey, true)
 		removeEventListener('pointerdown', onAnyPress, true)
-		removeEventListener('click', swallow, true)
+		for (const type of PRESSES) removeEventListener(type, swallow, true)
 		document.removeEventListener('focusin', onFocusIn)
 		document.removeEventListener('input', onInput)
 		document.removeEventListener('keydown', onFieldKey)

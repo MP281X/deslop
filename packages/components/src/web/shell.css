@@ -637,6 +637,11 @@
 	padding: 16px;
 }
 
+/* Undo's line goes with the last Undo on offer. */
+:root:not(:has([data-undo])) .ui-shortcuts [data-undoes] {
+	display: none;
+}
+
 .ui-shortcuts dt {
 	display: flex;
 	gap: 4px;
